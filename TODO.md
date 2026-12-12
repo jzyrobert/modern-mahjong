@@ -134,7 +134,7 @@ Every subsystem passed its art-director critic before the manual play-tests; the
   - Search / filter the library by player name, faan score, hand length.
   - Heatmap of dangerous tiles overlaid on opponents' discards during playback.
   - Spectate-from-current-frame: jump into a live match and rewind a few moments.
-  - Compress saved frames — currently every delta's full state is stored as JSON. A typical 4-hand match lands at ~2–8 MB; gzip would 5–10× that. v1 uses localStorage with a 50-replay quota cap to keep the budget bounded.
+  - [x] Compress saved frames — saved replay envelopes are gzip-compressed and base64-encoded (`mjgz1:...`) via `fflate` + `base64-js` (while still reading legacy raw JSON envelopes) with a 50-replay quota cap to keep the budget bounded.
 
 ## Out of scope until a maintainer decides
 

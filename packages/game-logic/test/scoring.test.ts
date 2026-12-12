@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_RULES, type GameState, type Tile, emptyState, scoreHand } from '../src/index.js';
+import {
+  DEFAULT_RULES,
+  type GameState,
+  type Tile,
+  emptyState,
+  reduce,
+  scoreHand,
+} from '../src/index.js';
 
 function suit(suit: 'man' | 'pin' | 'sou', rank: number, copy: 0 | 1 | 2 | 3): Tile {
   return { kind: 'suit', suit, rank: rank as 1, copy };
@@ -949,5 +956,155 @@ describe('scoring — boundary negatives', () => {
     const state = stateWith(hand);
     const r = scoreHand({ state, winner: 0, winningTile, selfDraw: false });
     expect(r.breakdown.find((b) => b.name === '平和')).toBeUndefined();
+  });
+
+  it('scores real 14-tile self-drawn seven pairs as 七對子 (not 四暗刻) via scoreHand and reducer', () => {
+    const winningTile = honor('E', 1);
+    const hand14: Tile[] = [
+      suit('man', 1, 0),
+      suit('man', 1, 1),
+      suit('man', 4, 0),
+      suit('man', 4, 1),
+      suit('pin', 7, 0),
+      suit('pin', 7, 1),
+      suit('pin', 9, 0),
+      suit('pin', 9, 1),
+      suit('sou', 2, 0),
+      suit('sou', 2, 1),
+      suit('sou', 5, 0),
+      suit('sou', 5, 1),
+      honor('E', 0),
+      winningTile,
+    ];
+    const state: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, faanMin: 0 }),
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: { 0: hand14, 1: [], 2: [], 3: [] },
+      melds: { 0: [], 1: [], 2: [], 3: [] },
+      wall: [suit('man', 3, 0)],
+      // Keep discards non-empty so 人糊/天糊 don't fire.
+      discards: { 0: [suit('man', 2, 0)], 1: [], 2: [], 3: [] },
+    };
+
+    const direct = scoreHand({ state, winner: 0, winningTile, selfDraw: true });
+    expect(direct.breakdown.find((b) => b.name === '七對子')?.faan).toBe(4);
+    expect(direct.breakdown.find((b) => b.name === '四暗刻')).toBeUndefined();
+    expect(direct.faan).toBe(6); // 七對子 (4) + 門前清 (1) + 自摸 (1)
+
+    const { state: resolved } = reduce(state, { t: 'declareWin', seat: 0, selfDraw: true });
+    expect(resolved.phase).toBe('resolved');
+    expect(resolved.lastResult?.kind).toBe('win');
+    if (resolved.lastResult?.kind === 'win') {
+      expect(resolved.lastResult.faan).toBe(6);
+      expect(resolved.lastResult.breakdown.find((b) => b.name === '七對子')?.faan).toBe(4);
+      expect(resolved.lastResult.breakdown.find((b) => b.name === '四暗刻')).toBeUndefined();
+    }
+  });
+
+  it('handles 14-effective-tile self-draw with exposed gang (3 tiles per meld)', () => {
+    const winningTile = suit('sou', 9, 1);
+    const gangTiles: Tile[] = [
+      suit('man', 1, 0),
+      suit('man', 1, 1),
+      suit('man', 1, 2),
+      suit('man', 1, 3),
+    ];
+    const hand11: Tile[] = [
+      suit('man', 2, 0),
+      suit('man', 2, 1),
+      suit('man', 2, 2),
+      suit('pin', 3, 0),
+      suit('pin', 3, 1),
+      suit('pin', 3, 2),
+      suit('sou', 4, 0),
+      suit('sou', 4, 1),
+      suit('sou', 4, 2),
+      suit('sou', 9, 0),
+      winningTile,
+    ];
+    const state: GameState = {
+      ...emptyState(DEFAULT_RULES),
+      hands: { 0: hand11, 1: [], 2: [], 3: [] },
+      melds: { 0: [{ kind: 'gang-exposed', tiles: gangTiles, from: 1 }], 1: [], 2: [], 3: [] },
+      wall: [suit('man', 5, 0)],
+      discards: { 0: [suit('man', 5, 0)], 1: [], 2: [], 3: [] },
+    };
+    const r = scoreHand({ state, winner: 0, winningTile, selfDraw: true });
+    expect(r.breakdown.find((b) => b.name === '對對和')?.faan).toBe(3);
+    expect(r.breakdown.find((b) => b.name === '自摸')?.faan).toBe(1);
+    expect(r.faan).toBe(4);
+  });
+
+  it('scores overlapping seven-pairs/standard hand according to allowSevenPairs', () => {
+    const winningTile = suit('sou', 8, 1);
+    // 223344m 556677p 88s — both 7 distinct pairs and 4 runs + pair.
+    const hand13: Tile[] = [
+      suit('man', 2, 0),
+      suit('man', 2, 1),
+      suit('man', 3, 0),
+      suit('man', 3, 1),
+      suit('man', 4, 0),
+      suit('man', 4, 1),
+      suit('pin', 5, 0),
+      suit('pin', 5, 1),
+      suit('pin', 6, 0),
+      suit('pin', 6, 1),
+      suit('pin', 7, 0),
+      suit('pin', 7, 1),
+      suit('sou', 8, 0),
+    ];
+    const base = {
+      ...stateWith(hand13),
+      wall: [suit('man', 9, 1)],
+      discards: { 0: [suit('man', 9, 0)], 1: [], 2: [], 3: [] },
+    };
+
+    const withSp = scoreHand({
+      state: { ...base, rules: { ...DEFAULT_RULES, allowSevenPairs: true } },
+      winner: 0,
+      winningTile,
+      selfDraw: true,
+    });
+    expect(withSp.breakdown.find((b) => b.name === '七對子')?.faan).toBe(4);
+    expect(withSp.breakdown.find((b) => b.name === '平和')).toBeUndefined();
+    expect(withSp.faan).toBe(6);
+
+    const withoutSp = scoreHand({
+      state: { ...base, rules: { ...DEFAULT_RULES, allowSevenPairs: false } },
+      winner: 0,
+      winningTile,
+      selfDraw: true,
+    });
+    expect(withoutSp.breakdown.find((b) => b.name === '七對子')).toBeUndefined();
+    expect(withoutSp.breakdown.find((b) => b.name === '平和')?.faan).toBe(1);
+    expect(withoutSp.faan).toBe(3); // 平和 (1) + 門前清 (1) + 自摸 (1)
+  });
+
+  it('suppresses 十三幺 when allowThirteenOrphans is false', () => {
+    const winningTile = honor('B', 0);
+    const hand13: Tile[] = [
+      suit('man', 1, 0),
+      suit('man', 9, 0),
+      suit('pin', 1, 0),
+      suit('pin', 9, 0),
+      suit('sou', 1, 0),
+      suit('sou', 9, 0),
+      honor('E', 0),
+      honor('E', 1),
+      honor('S', 0),
+      honor('W', 0),
+      honor('N', 0),
+      honor('Z', 0),
+      honor('F', 0),
+    ];
+    const state: GameState = {
+      ...stateWith(hand13),
+      rules: { ...DEFAULT_RULES, allowThirteenOrphans: false },
+    };
+    const r = scoreHand({ state, winner: 0, winningTile, selfDraw: false });
+    expect(r.breakdown.find((b) => b.name === '十三幺')).toBeUndefined();
   });
 });

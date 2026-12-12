@@ -5,8 +5,8 @@
   "description": "Modern Hong Kong Mahjong — cross-platform web/mobile game",
   "packageManager": "pnpm@10.33.0",
   "scripts": {
-    "build": "pnpm -r --filter='./packages/*' build",
-    "test": "pnpm -r --filter='./packages/*' test && pnpm --filter @mahjong/client test",
+    "build": "pnpm -r --filter=\"./packages/*\" --fail-if-no-match build",
+    "test": "pnpm -r --filter=\"./packages/*\" --fail-if-no-match test && pnpm --filter @mahjong/server test && pnpm --filter @mahjong/client test",
     "typecheck": "pnpm -r typecheck",
     "lint": "biome check .",
     "format": "biome format --write ."

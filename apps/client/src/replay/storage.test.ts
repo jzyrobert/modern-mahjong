@@ -1,4 +1,7 @@
+import { fromByteArray } from 'base64-js';
+import { gzipSync, strToU8 } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildReplayFixture } from './fixture';
 import {
   approximateStorageBytes,
   clearAll,
@@ -137,5 +140,130 @@ describe('replay storage', () => {
       JSON.stringify({ version: 99, headers: [{ id: 'x' }] }),
     );
     expect(listHeaders()).toEqual([]);
+  });
+
+  it('reads legacy uncompressed JSON envelopes transparently', () => {
+    const legacy = makeRecord({ id: 'legacy-1', localDisplayName: 'Legacy Player' });
+    localStorage.setItem('mj.replay.v1.legacy-1', JSON.stringify({ version: 1, record: legacy }));
+    const loaded = loadRecord('legacy-1');
+    expect(loaded).toEqual(legacy);
+  });
+
+  it('returns null for corrupt compressed payloads without throwing', () => {
+    const rec = makeRecord({ id: 'ok' });
+    expect(saveRecord(rec, 50)).toBe(true);
+    const validRaw = localStorage.getItem('mj.replay.v1.ok')!;
+    expect(validRaw.startsWith('mjgz1:')).toBe(true);
+
+    localStorage.setItem('mj.replay.v1.empty-gz', 'mjgz1:');
+    expect(loadRecord('empty-gz')).toBeNull();
+
+    localStorage.setItem('mj.replay.v1.bad-b64-chars', 'mjgz1:not!valid@base64');
+    expect(loadRecord('bad-b64-chars')).toBeNull();
+
+    localStorage.setItem('mj.replay.v1.bad-b64-len', 'mjgz1:abc');
+    expect(loadRecord('bad-b64-len')).toBeNull();
+
+    localStorage.setItem('mj.replay.v1.bad-gz-bytes', 'mjgz1:AAAA');
+    expect(loadRecord('bad-gz-bytes')).toBeNull();
+
+    localStorage.setItem('mj.replay.v1.truncated-gz', validRaw.slice(0, validRaw.length - 8));
+    expect(loadRecord('truncated-gz')).toBeNull();
+
+    const bogusIsize = gzipSync(strToU8(JSON.stringify({ version: 1, record: rec })));
+    bogusIsize.set([0xff, 0xff, 0xff, 0xff], bogusIsize.length - 4);
+    localStorage.setItem('mj.replay.v1.bogus-isize', `mjgz1:${fromByteArray(bogusIsize)}`);
+    expect(loadRecord('bogus-isize')).toBeNull();
+
+    const wrongVerB64 = Buffer.from(
+      gzipSync(strToU8(JSON.stringify({ version: 2, record: {} }))),
+    ).toString('base64');
+    localStorage.setItem('mj.replay.v1.gz-v2', `mjgz1:${wrongVerB64}`);
+    expect(loadRecord('gz-v2')).toBeNull();
+
+    const badJsonB64 = Buffer.from(gzipSync(strToU8('{not valid json'))).toString('base64');
+    localStorage.setItem('mj.replay.v1.gz-bad-json', `mjgz1:${badJsonB64}`);
+    expect(loadRecord('gz-bad-json')).toBeNull();
+  });
+
+  it('round-trips Unicode characters (CJK, mahjong tiles, emoji) losslessly', () => {
+    const rec = makeRecord({
+      id: 'unicode-1',
+      localDisplayName: '雀神 🀄 東風 🎲',
+      players: {
+        0: { playerId: 'p0', displayName: '明華 🀅', isBot: false },
+        1: { playerId: 'p1', displayName: 'Café 🚀', isBot: true },
+        2: null,
+        3: null,
+      },
+    });
+    rec.bookmarks = [{ seq: 0, kind: 'win', label: '自摸十三幺 🀄🏆' }];
+    expect(saveRecord(rec, 50)).toBe(true);
+    expect(loadRecord('unicode-1')).toEqual(rec);
+  });
+
+  it('round-trips the seeded four-hand fixture with substantial size savings', () => {
+    const rec = buildReplayFixture({ seed: 5, hands: 4 });
+    const rawJsonLen = JSON.stringify({ version: 1, record: rec }).length;
+    expect(saveRecord(rec, 50)).toBe(true);
+
+    const stored = localStorage.getItem(`mj.replay.v1.${rec.header.id}`);
+    expect(stored).not.toBeNull();
+    expect(stored!.startsWith('mjgz1:')).toBe(true);
+    expect(approximateStorageBytes()).toBeLessThan(rawJsonLen * 0.25);
+
+    const loaded = loadRecord(rec.header.id);
+    expect(loaded).toEqual(rec);
+  });
+
+  it('does not prune existing records or leave orphans if index write hits quota', () => {
+    expect(saveRecord(makeRecord({ id: 'r1' }), 2)).toBe(true);
+    expect(saveRecord(makeRecord({ id: 'r2' }), 2)).toBe(true);
+
+    const origSetItem = Storage.prototype.setItem;
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+      this: Storage,
+      key: string,
+      value: string,
+    ) {
+      if (key === 'mj.replay.v1.index') {
+        throw new DOMException('QuotaExceededError', 'QuotaExceededError');
+      }
+      return origSetItem.call(this, key, value);
+    });
+    try {
+      expect(saveRecord(makeRecord({ id: 'r3' }), 2)).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(listHeaders().map((h) => h.id)).toEqual(['r2', 'r1']);
+    expect(loadRecord('r1')).not.toBeNull();
+    expect(loadRecord('r2')).not.toBeNull();
+    expect(loadRecord('r3')).toBeNull();
+  });
+
+  it('restores the previous payload when overwriting an existing record and index write hits quota', () => {
+    expect(saveRecord(makeRecord({ id: 'r1', handsPlayed: 1 }), 2)).toBe(true);
+
+    const origSetItem = Storage.prototype.setItem;
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+      this: Storage,
+      key: string,
+      value: string,
+    ) {
+      if (key === 'mj.replay.v1.index') {
+        throw new DOMException('QuotaExceededError', 'QuotaExceededError');
+      }
+      return origSetItem.call(this, key, value);
+    });
+    try {
+      expect(saveRecord(makeRecord({ id: 'r1', handsPlayed: 9 }), 2)).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(listHeaders().map((h) => h.handsPlayed)).toEqual([1]);
+    expect(loadRecord('r1')?.header.handsPlayed).toBe(1);
   });
 });

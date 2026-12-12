@@ -1,6 +1,6 @@
 import type { Meld } from './hand.js';
 import { scoreHand } from './scoring.js';
-import { isWinning } from './shanten.js';
+import { isWinning, specialShapeOptionsFromRules } from './shanten.js';
 import type { Claim, ClaimRound, GameState, Seat } from './state.js';
 import { computeTurnDeadline, nextSeat } from './state.js';
 import { sameFace } from './tiles.js';
@@ -117,33 +117,79 @@ export function legalClaimsFor(state: GameState, seat: Seat): Claim['kind'][] {
 export function hasMeaningfulClaim(state: GameState, seat: Seat, discard: Tile): boolean {
   if (state.phase !== 'awaitingClaims' || !state.lastDiscard) return false;
   if (state.lastDiscard.from === seat) return false;
-  const allowSpecial = state.rules.allowSevenPairs || state.rules.allowThirteenOrphans;
   // Promoted-gang rob window: the only meaningful action is hu —
   // legalClaimsFor returns just ['pass'] above, so the standard
   // "legal includes a non-pass" branch never fires here.
   if (state.pendingPromotedGang) {
-    return canScoredHu(state, seat, discard, allowSpecial);
+    return canScoredHu(state, seat, discard, true);
   }
   const legal = legalClaimsFor(state, seat);
   if (legal.some((k) => k !== 'pass')) return true;
-  return canScoredHu(state, seat, discard, allowSpecial);
+  return canScoredHu(state, seat, discard, false);
 }
 
-function canScoredHu(state: GameState, seat: Seat, discard: Tile, allowSpecial: boolean): boolean {
+/**
+ * Project the faan score for `seat` claiming `hu` on `tile`. Returns the
+ * faan total if the hand is a legal winning shape under `state.rules` and
+ * meets `state.rules.faanMin`, or `null` otherwise.
+ */
+export function scoredHuFaan(
+  state: GameState,
+  seat: Seat,
+  tile: Tile,
+  robbingKong = state.pendingPromotedGang !== undefined,
+): number | null {
   const winnable = isWinning({
-    hand: [...state.hands[seat], discard],
+    hand: [...state.hands[seat], tile],
     exposedMelds: state.melds[seat].length,
-    allowSpecial,
+    ...specialShapeOptionsFromRules(state.rules),
   });
-  if (!winnable) return false;
+  if (!winnable) return null;
   const score = scoreHand({
     state,
     winner: seat,
-    winningTile: discard,
+    winningTile: tile,
     selfDraw: false,
-    robbingKong: state.pendingPromotedGang !== undefined,
+    robbingKong,
   });
-  return score.faan >= state.rules.faanMin;
+  return score.faan >= state.rules.faanMin ? score.faan : null;
+}
+
+export function canScoredHu(
+  state: GameState,
+  seat: Seat,
+  tile: Tile,
+  robbingKong = state.pendingPromotedGang !== undefined,
+): boolean {
+  return scoredHuFaan(state, seat, tile, robbingKong) !== null;
+}
+
+/**
+ * Project the faan score for `seat` declaring a self-draw win (`tsumo`).
+ * Returns the faan total if `seat` is in a real-draw turn, holds a winning
+ * shape under `state.rules`, and meets `state.rules.faanMin`, or `null`
+ * otherwise.
+ */
+export function scoredTsumoFaan(state: GameState, seat: Seat): number | null {
+  if (state.phase !== 'turn' || state.turn !== seat || !state.hasDrawn || !state.drewThisTurn) {
+    return null;
+  }
+  const hand = state.hands[seat];
+  const winningTile = hand[hand.length - 1];
+  if (!winningTile) return null;
+  const winnable = isWinning({
+    hand,
+    exposedMelds: state.melds[seat].length,
+    ...specialShapeOptionsFromRules(state.rules),
+  });
+  if (!winnable) return null;
+  const score = scoreHand({
+    state,
+    winner: seat,
+    winningTile,
+    selfDraw: true,
+  });
+  return score.faan >= state.rules.faanMin ? score.faan : null;
 }
 
 export function canChi(hand: readonly Tile[], discard: Tile): boolean {

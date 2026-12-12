@@ -1,4 +1,4 @@
-import { shanten } from './shanten.js';
+import { type SpecialShapeOptions, resolveSpecialShapeOptions, shanten } from './shanten.js';
 import type { Seat } from './state.js';
 import { DRAGONS, HONORS, RANKS, SUITS, type Tile, WINDS, type Wind, sameFace } from './tiles.js';
 
@@ -60,10 +60,9 @@ export function yakuhaiPairCount(hand: readonly Tile[], ctx: YakuhaiContext): nu
   return pairs;
 }
 
-export interface UkeireInput {
+export interface UkeireInput extends SpecialShapeOptions {
   hand: readonly Tile[];
   exposedMelds?: number;
-  allowSpecial?: boolean;
 }
 
 /**
@@ -77,8 +76,9 @@ export interface UkeireInput {
  * UI hint.
  */
 export function ukeire(input: UkeireInput): number {
-  const { hand, exposedMelds = 0, allowSpecial = true } = input;
-  const baseShanten = shanten({ hand, exposedMelds, allowSpecial });
+  const { hand, exposedMelds = 0 } = input;
+  const special = resolveSpecialShapeOptions(input);
+  const baseShanten = shanten({ hand, exposedMelds, ...special });
   if (baseShanten < 0) return 0;
   let count = 0;
   for (const face of ALL_FACES) {
@@ -87,7 +87,7 @@ export function ukeire(input: UkeireInput): number {
     for (const t of hand) if (sameFace(t, face)) already++;
     if (already >= 4) continue;
     const test = [...hand, face];
-    if (shanten({ hand: test, exposedMelds, allowSpecial }) < baseShanten) {
+    if (shanten({ hand: test, exposedMelds, ...special }) < baseShanten) {
       count++;
     }
   }
@@ -104,24 +104,24 @@ export function ukeire(input: UkeireInput): number {
  * a shape-only check, mirroring the rule sheet's definition of 聽牌.
  */
 export function waitTiles(input: UkeireInput): Tile[] {
-  const { hand, exposedMelds = 0, allowSpecial = true } = input;
-  if (shanten({ hand, exposedMelds, allowSpecial }) !== 0) return [];
+  const { hand, exposedMelds = 0 } = input;
+  const special = resolveSpecialShapeOptions(input);
+  if (shanten({ hand, exposedMelds, ...special }) !== 0) return [];
   const out: Tile[] = [];
   for (const face of ALL_FACES) {
     let already = 0;
     for (const t of hand) if (sameFace(t, face)) already++;
     if (already >= 4) continue;
-    if (shanten({ hand: [...hand, face], exposedMelds, allowSpecial }) === -1) {
+    if (shanten({ hand: [...hand, face], exposedMelds, ...special }) === -1) {
       out.push(face);
     }
   }
   return out;
 }
 
-export interface DiscardChoiceInput {
+export interface DiscardChoiceInput extends SpecialShapeOptions {
   hand: readonly Tile[];
   exposedMelds?: number;
-  allowSpecial?: boolean;
   yakuhai: YakuhaiContext;
   /** Optional safety scorer — higher = safer to discard. The bot
    *  typically passes `countDiscardedFace` from the live state. */
@@ -158,7 +158,8 @@ export interface DiscardScore {
  * vs. the naive `~uniqueFaces × 34` if every candidate ran ukeire.
  */
 export function rankDiscards(input: DiscardChoiceInput): DiscardScore[] {
-  const { hand, exposedMelds = 0, allowSpecial = true, yakuhai, safety } = input;
+  const { hand, exposedMelds = 0, yakuhai, safety } = input;
+  const special = resolveSpecialShapeOptions(input);
   // First pass: shanten + cheap signals for every distinct candidate.
   interface PartialScore {
     tile: Tile;
@@ -175,7 +176,7 @@ export function rankDiscards(input: DiscardChoiceInput): DiscardScore[] {
     if (seen.has(k)) continue;
     seen.add(k);
     const remaining = removeOneFace(hand, t);
-    const sh = shanten({ hand: remaining, exposedMelds, allowSpecial });
+    const sh = shanten({ hand: remaining, exposedMelds, ...special });
     if (sh < minShanten) minShanten = sh;
     partial.push({
       tile: t,
@@ -191,8 +192,7 @@ export function rankDiscards(input: DiscardChoiceInput): DiscardScore[] {
   const out: DiscardScore[] = partial.map((p) => ({
     tile: p.tile,
     shanten: p.shanten,
-    ukeire:
-      p.shanten === minShanten ? ukeire({ hand: p.remaining, exposedMelds, allowSpecial }) : 0,
+    ukeire: p.shanten === minShanten ? ukeire({ hand: p.remaining, exposedMelds, ...special }) : 0,
     yakuhaiPairs: p.yakuhaiPairs,
     safety: p.safety,
   }));

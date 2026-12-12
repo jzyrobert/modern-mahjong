@@ -1,0 +1,262 @@
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
+const SCHEMA_SQL = readFileSync(
+  resolve(dirname(fileURLToPath(import.meta.url)), '../migrations/0001_stats.sql'),
+  'utf8',
+);
+
+const createD1Adapter = (sqlite) => ({
+  prepare: (sql) => ({ bind: (...params) => ({ sql, params }) }),
+  async batch(statements) {
+    sqlite.exec('BEGIN');
+    try {
+      const results = statements.map(({ sql, params }) => ({
+        results: sqlite.prepare(sql).all(...params),
+      }));
+      sqlite.exec('COMMIT');
+      return results;
+    } catch (err) {
+      sqlite.exec('ROLLBACK');
+      throw err;
+    }
+  },
+});
+
+let handleStats;
+
+async function callStats(env, path, body) {
+  const pending = [];
+  const ctx = { waitUntil: (p) => pending.push(p), passThroughOnException() {} };
+  const req = new Request(
+    `https://example.test${path}`,
+    body && { method: 'POST', body: JSON.stringify(body) },
+  );
+  if (body) req.cf = { country: 'HK' };
+  const res = await handleStats(req, env, ctx);
+  await Promise.all(pending);
+  return res;
+}
+
+const postHand = (env, o = {}) =>
+  callStats(env, '/stats/event', {
+    k: 'handEnd',
+    player: 'p0',
+    platform: 'web',
+    match: 'm0',
+    mode: 'online',
+    room: 'ROOM1',
+    outcome: 'draw',
+    discards: 32,
+    ...o,
+  });
+
+async function postRoomHand(env, base, count = 4) {
+  for (let i = 0; i < count; i++) {
+    const res = await postHand(env, {
+      player: `${base.mode ?? 'online'}-${i}`,
+      match: `m-${base.room ?? 'r'}-${i}`,
+      ...base,
+      ...(typeof base.winner === 'function' ? { winner: base.winner(i) } : {}),
+      ...(typeof base.durationMs === 'function' ? { durationMs: base.durationMs(i) } : {}),
+    });
+    expect(res?.status).toBe(204);
+  }
+}
+
+async function getSummary(env) {
+  const res = await callStats(env, '/stats/summary?days=30');
+  expect(res?.status).toBe(200);
+  return res.json();
+}
+
+describe('stats aggregation', () => {
+  let env;
+
+  beforeEach(async () => {
+    vi.resetModules();
+    ({ handleStats } = await import('../src/stats.ts'));
+    const sqlite = new DatabaseSync(':memory:');
+    sqlite.exec(SCHEMA_SQL);
+    env = { STATS: createD1Adapter(sqlite) };
+    return () => sqlite.close();
+  });
+
+  it('deduplicates online and LAN hands reported by four clients while keeping raw reports', async () => {
+    for (let i = 0; i < 4; i++) {
+      await callStats(env, '/stats/event', { k: 'visit', player: `online-${i}`, platform: 'web' });
+    }
+    await postRoomHand(env, {
+      seed: 101,
+      handNo: 1,
+      outcome: 'win',
+      winner: (i) => (i === 0 ? 'me' : 'human'),
+      selfDraw: true,
+      faan: 3,
+      patterns: ['All Pungs', 'Self-Drawn'],
+      durationMs: (i) => 60_000 + (i - 1.5) * 100,
+    });
+    await postRoomHand(env, {
+      mode: 'lan',
+      platform: 'android',
+      room: 'LAN42',
+      seed: 202,
+      handNo: 2,
+      durationMs: 40_000,
+      discards: 70,
+    });
+
+    const summary = await getSummary(env);
+    expect(summary).toMatchObject({ players: 4, newPlayers: 4 });
+    expect(summary.hands).toEqual(
+      expect.arrayContaining([
+        {
+          mode: 'online',
+          reports: 4,
+          hands: 1,
+          wins: 1,
+          selfDraws: 1,
+          avgFaan: 3,
+          avgDurationMs: 60_000,
+          timedHands: 1,
+          avgDiscards: 32,
+        },
+        {
+          mode: 'lan',
+          reports: 4,
+          hands: 1,
+          wins: 0,
+          selfDraws: 0,
+          avgFaan: null,
+          avgDurationMs: 40_000,
+          timedHands: 1,
+          avgDiscards: 70,
+        },
+      ]),
+    );
+    expect(summary.faan).toEqual([{ faan: 3, n: 1 }]);
+    expect(summary.patterns).toEqual(
+      expect.arrayContaining([
+        { pattern: 'All Pungs', n: 1 },
+        { pattern: 'Self-Drawn', n: 1 },
+      ]),
+    );
+    expect(summary.daily[0]).toMatchObject({ players: 4, matches: 8, hands: 2 });
+    expect(summary.countries).toEqual([{ country: 'HK', players: 4, matches: 8, hands: 2 }]);
+  });
+
+  it('weights scores, patterns, durations (ignoring nulls), and discards once per unique hand alongside solo', async () => {
+    await postRoomHand(env, {
+      room: 'R99',
+      seed: 303,
+      outcome: 'win',
+      winner: (i) => (i === 0 ? 'me' : 'human'),
+      selfDraw: false,
+      faan: 3,
+      patterns: ['Mixed Suit'],
+      durationMs: 60_000,
+      discards: 20,
+    });
+    await postHand(env, {
+      player: 'solo-1',
+      platform: 'ios',
+      match: 'm-solo',
+      mode: 'solo',
+      room: undefined,
+      seed: 404,
+      outcome: 'win',
+      winner: 'me',
+      selfDraw: true,
+      faan: 7,
+      patterns: ['Mixed Suit', 'All Chows'],
+      durationMs: 20_000,
+      discards: 40,
+    });
+    await postHand(env, {
+      player: 'solo-1',
+      platform: 'ios',
+      match: 'm-solo',
+      mode: 'solo',
+      room: undefined,
+      seed: 405,
+      discards: 50,
+    });
+
+    const summary = await getSummary(env);
+    expect(summary.hands.find((r) => r.mode === 'solo')).toEqual({
+      mode: 'solo',
+      reports: 2,
+      hands: 2,
+      wins: 1,
+      selfDraws: 1,
+      avgFaan: 7,
+      avgDurationMs: 20_000,
+      timedHands: 1,
+      avgDiscards: 45,
+    });
+    expect(summary.faan).toEqual([
+      { faan: 3, n: 1 },
+      { faan: 7, n: 1 },
+    ]);
+    expect(summary.patterns).toEqual([
+      { pattern: 'Mixed Suit', n: 2 },
+      { pattern: 'All Chows', n: 1 },
+    ]);
+    expect(summary.soloOutcomes).toEqual(
+      expect.arrayContaining([
+        { winner: 'me', selfDraws: 1, n: 1 },
+        { winner: 'draw', selfDraws: null, n: 1 },
+      ]),
+    );
+  });
+
+  it('handles missing seed and distinct seeds in the same room without dropping reports', async () => {
+    await postRoomHand(env, {
+      room: 'NOSEED',
+      handNo: 5,
+      outcome: 'win',
+      winner: 'me',
+      selfDraw: false,
+      faan: 4,
+      patterns: ['Dragon Pong'],
+      durationMs: 50_000,
+      discards: 28,
+    });
+    await postRoomHand(env, { room: 'MULTI', seed: 501, durationMs: 30_000, discards: 40 });
+    await postRoomHand(env, { room: 'MULTI', seed: 502, durationMs: 30_000, discards: 40 });
+    await postHand(env, {
+      player: 'neither-0',
+      match: 'm-neither',
+      mode: 'lan',
+      room: 'NEITHER',
+      durationMs: 30_000,
+      discards: 60,
+    });
+
+    const summary = await getSummary(env);
+    expect(summary.hands.find((r) => r.mode === 'online')).toMatchObject({
+      reports: 12,
+      hands: 3,
+      wins: 1,
+      timedHands: 3,
+      avgFaan: 4,
+    });
+    expect(summary.hands.find((r) => r.mode === 'lan')).toMatchObject({
+      reports: 1,
+      hands: 1,
+      wins: 0,
+    });
+  });
+
+  it('serves dashboard HTML using timedHands as duration denominator', async () => {
+    const res = await callStats(env, '/stats');
+    expect(res?.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain('r.avgDurationMs * r.timedHands');
+    expect(html).not.toContain('r.avgDurationMs * r.reports');
+  });
+});

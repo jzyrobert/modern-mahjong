@@ -1,5 +1,5 @@
 import type { Action, Tile as MTile, Seat } from '@mahjong/game-logic';
-import { chiOptions, isWinning, legalClaimsFor, scoreHand } from '@mahjong/game-logic';
+import { chiOptions, legalClaimsFor, scoredHuFaan } from '@mahjong/game-logic';
 import { type ReactNode, useEffect, useRef } from 'react';
 import { Animated, Pressable, Text, View } from 'react-native';
 import { useGame } from '../state/game';
@@ -162,35 +162,9 @@ export function ClaimBar({
   const legal = new Set<CallKind>(state ? legalClaimsFor(state, seat) : []);
   let huFaan: number | null = null;
   if (state?.lastDiscard && state.lastDiscard.from !== seat) {
-    const allowSpecial = state.rules.allowSevenPairs || state.rules.allowThirteenOrphans;
-    const winnable = isWinning({
-      hand: [...state.hands[seat], state.lastDiscard.tile],
-      exposedMelds: state.melds[seat].length,
-      allowSpecial,
-    });
-    if (winnable) {
-      // Promoted-gang rob windows boost the score by +1 faan (搶槓);
-      // `state.pendingPromotedGang` being set is the engine signal
-      // that we're in a robWindow. Without this, the user's hu CTA
-      // hides on rob-only-viable hands (the regular ron score falls
-      // below `faanMin` but the rob clears the floor) — see
-      // `apps/client/src/ui/tutorial/lessons/robbing-kong.ts` for the
-      // case that surfaced this gap. Mirrors `canScoredHu` in
-      // `packages/game-logic/src/claims.ts` so the engine's pre-pass
-      // gate (`hasMeaningfulClaim`) and the UI's CTA gate use the
-      // same score.
-      const robbingKong = state.pendingPromotedGang !== undefined;
-      const score = scoreHand({
-        state,
-        winner: seat,
-        winningTile: state.lastDiscard.tile,
-        selfDraw: false,
-        robbingKong,
-      });
-      if (score.faan >= state.rules.faanMin) {
-        legal.add('hu');
-        huFaan = score.faan;
-      }
+    huFaan = scoredHuFaan(state, seat, state.lastDiscard.tile);
+    if (huFaan !== null) {
+      legal.add('hu');
     }
   }
   const collapseToWin = legal.has('hu');

@@ -321,4 +321,74 @@ describe('rankDiscards', () => {
     // Top pick must not be a Z; the pair has yakuhai value worth preserving.
     expect(ranked[0]?.tile.kind === 'honor' && ranked[0].tile.honor === 'Z').toBe(false);
   });
+
+  it('waitTiles, ukeire, and rankDiscards respect independent allowSevenPairs / allowThirteenOrphans', () => {
+    const spTenpai = [
+      SUIT_TILE('man', 1),
+      SUIT_TILE('man', 1),
+      SUIT_TILE('man', 4),
+      SUIT_TILE('man', 4),
+      SUIT_TILE('pin', 7),
+      SUIT_TILE('pin', 7),
+      SUIT_TILE('pin', 9),
+      SUIT_TILE('pin', 9),
+      SUIT_TILE('sou', 2),
+      SUIT_TILE('sou', 2),
+      SUIT_TILE('sou', 5),
+      SUIT_TILE('sou', 5),
+      HONOR('E'),
+    ];
+    expect(
+      waitTiles({ hand: spTenpai, allowSevenPairs: true, allowThirteenOrphans: false }),
+    ).toHaveLength(1);
+    expect(
+      waitTiles({ hand: spTenpai, allowSevenPairs: false, allowThirteenOrphans: true }),
+    ).toEqual([]);
+    expect(
+      ukeire({ hand: spTenpai, allowSevenPairs: true, allowThirteenOrphans: false }),
+    ).toBeGreaterThan(0);
+    expect(ukeire({ hand: spTenpai, allowSevenPairs: false, allowThirteenOrphans: true })).not.toBe(
+      ukeire({ hand: spTenpai, allowSevenPairs: true, allowThirteenOrphans: false }),
+    );
+
+    const toTenpai = [
+      SUIT_TILE('man', 1),
+      SUIT_TILE('man', 9),
+      SUIT_TILE('pin', 1),
+      SUIT_TILE('pin', 9),
+      SUIT_TILE('sou', 1),
+      SUIT_TILE('sou', 9),
+      HONOR('E'),
+      HONOR('E'),
+      HONOR('S'),
+      HONOR('W'),
+      HONOR('N'),
+      HONOR('Z'),
+      HONOR('F'),
+    ];
+    expect(
+      waitTiles({ hand: toTenpai, allowSevenPairs: false, allowThirteenOrphans: true }),
+    ).toHaveLength(1);
+    expect(
+      waitTiles({ hand: toTenpai, allowSevenPairs: true, allowThirteenOrphans: false }),
+    ).toEqual([]);
+
+    // 14-tile hand in seven-pairs tenpai + 1 extra tile (3s):
+    // When allowSevenPairs=true, discarding 3s reaches 0-shanten; when false, it does not.
+    const sp14 = [...spTenpai, SUIT_TILE('sou', 3)];
+    const rankedSpOn = rankDiscards({
+      hand: sp14,
+      yakuhai: ctx,
+      allowSevenPairs: true,
+      allowThirteenOrphans: false,
+    });
+    const rankedSpOff = rankDiscards({
+      hand: sp14,
+      yakuhai: ctx,
+      allowSevenPairs: false,
+      allowThirteenOrphans: true,
+    });
+    expect(rankedSpOn[0]?.shanten).toBe(0);
+    expect(rankedSpOff[0]?.shanten).toBeGreaterThan(0);
+  });
 });

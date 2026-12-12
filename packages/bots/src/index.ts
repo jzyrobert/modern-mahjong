@@ -4,11 +4,12 @@ import {
   type Seat,
   type Tile,
   canChi,
-  isWinning,
+  canScoredHu,
   legalClaimsFor,
   rankDiscards,
   sameFace,
   shanten,
+  specialShapeOptionsFromRules,
 } from '@mahjong/game-logic';
 
 /**
@@ -93,7 +94,7 @@ export const heuristicBot: Bot = {
     const ranked = rankDiscards({
       hand,
       exposedMelds: exposed,
-      allowSpecial: state.rules.allowSevenPairs || state.rules.allowThirteenOrphans,
+      ...specialShapeOptionsFromRules(state.rules),
       yakuhai: {
         dealer: state.dealer,
         prevailingWind: state.prevailingWind,
@@ -185,12 +186,7 @@ function isolationScore(t: Tile, hand: readonly Tile[]): number {
 
 function canDeclareWin(state: GameState, seat: Seat): boolean {
   if (!state.lastDiscard) return false;
-  const concealed = [...state.hands[seat], state.lastDiscard.tile];
-  return isWinning({
-    hand: concealed,
-    exposedMelds: state.melds[seat].length,
-    allowSpecial: state.rules.allowSevenPairs || state.rules.allowThirteenOrphans,
-  });
+  return canScoredHu(state, seat, state.lastDiscard.tile);
 }
 
 function removeOneFace(hand: readonly Tile[], target: Tile): Tile[] {
@@ -217,7 +213,8 @@ function pickChiIfImproving(state: GameState, seat: Seat): Claim | undefined {
 
   const r = tile.rank;
   const exposed = state.melds[seat].length;
-  const before = shanten({ hand, exposedMelds: exposed });
+  const specialRules = specialShapeOptionsFromRules(state.rules);
+  const before = shanten({ hand, exposedMelds: exposed, ...specialRules });
 
   const candidates: [number, number][] = [
     [r - 2, r - 1],
@@ -230,7 +227,7 @@ function pickChiIfImproving(state: GameState, seat: Seat): Claim | undefined {
     const bTile = hand.find((t) => t.kind === 'suit' && t.suit === tile.suit && t.rank === b);
     if (!aTile || !bTile) continue;
     const after = removeOneFace(removeOneFace(hand, aTile), bTile);
-    const sh = shanten({ hand: after, exposedMelds: exposed + 1 });
+    const sh = shanten({ hand: after, exposedMelds: exposed + 1, ...specialRules });
     if (sh < before) {
       return { kind: 'chi', with: [aTile, bTile] };
     }
