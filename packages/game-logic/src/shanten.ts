@@ -1,3 +1,4 @@
+import type { RuleConfig } from './state.js';
 import type { Tile } from './tiles.js';
 
 /**
@@ -202,22 +203,51 @@ function thirteenOrphansShanten(tiles: readonly Tile[]): number {
   return 13 - kinds - (hasPair ? 1 : 0);
 }
 
-export interface ShantenInput {
+export interface SpecialShapeOptions {
+  /** Shorthand default for both `allowSevenPairs` and `allowThirteenOrphans` (defaults to `true`). */
+  allowSpecial?: boolean;
+  /** Allow seven-pairs (七對子) shape. Defaults to `allowSpecial` (true). */
+  allowSevenPairs?: boolean;
+  /** Allow thirteen-orphans (十三幺) shape. Defaults to `allowSpecial` (true). */
+  allowThirteenOrphans?: boolean;
+}
+
+export function resolveSpecialShapeOptions(input: SpecialShapeOptions): {
+  allowSevenPairs: boolean;
+  allowThirteenOrphans: boolean;
+} {
+  const fallback = input.allowSpecial ?? true;
+  return {
+    allowSevenPairs: input.allowSevenPairs ?? fallback,
+    allowThirteenOrphans: input.allowThirteenOrphans ?? fallback,
+  };
+}
+
+export function specialShapeOptionsFromRules(
+  rules: Pick<RuleConfig, 'allowSevenPairs' | 'allowThirteenOrphans'>,
+): { allowSevenPairs: boolean; allowThirteenOrphans: boolean } {
+  return {
+    allowSevenPairs: rules.allowSevenPairs,
+    allowThirteenOrphans: rules.allowThirteenOrphans,
+  };
+}
+
+export interface ShantenInput extends SpecialShapeOptions {
   hand: readonly Tile[];
   exposedMelds?: number;
-  allowSpecial?: boolean;
 }
 
 export function shanten(input: ShantenInput): number {
-  const { hand, exposedMelds = 0, allowSpecial = true } = input;
+  const { hand, exposedMelds = 0 } = input;
+  const { allowSevenPairs, allowThirteenOrphans } = resolveSpecialShapeOptions(input);
   const { suits, honors } = bucket(hand);
 
-  const std = standardShanten(suits, honors, exposedMelds);
-  if (!allowSpecial || exposedMelds > 0) return std;
+  let best = standardShanten(suits, honors, exposedMelds);
+  if (exposedMelds > 0) return best;
 
-  const sp = sevenPairsShanten(hand);
-  const to = thirteenOrphansShanten(hand);
-  return Math.min(std, sp, to);
+  if (allowSevenPairs) best = Math.min(best, sevenPairsShanten(hand));
+  if (allowThirteenOrphans) best = Math.min(best, thirteenOrphansShanten(hand));
+  return best;
 }
 
 export function isWinning(input: ShantenInput): boolean {

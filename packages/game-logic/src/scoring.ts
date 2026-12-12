@@ -44,8 +44,13 @@ export interface ScoreResult {
  */
 export function scoreHand(input: ScoringInput): ScoreResult {
   const { state, winner, winningTile, selfDraw, robbingKong } = input;
-  const concealed = [...state.hands[winner], winningTile];
   const exposed = state.melds[winner];
+  const hand = state.hands[winner];
+  // Real self-draws already include the drawn tile in `state.hands[winner]`
+  // (effective length 14 using 3 tiles per meld). Tests, scoring previews,
+  // and ron/rob-kong calls pass a 13-effective-tile hand excluding `winningTile`.
+  const effectiveLen = hand.length + exposed.length * 3;
+  const concealed = effectiveLen >= 14 ? [...hand] : [...hand, winningTile];
   const breakdown: FaanBreakdown[] = [];
 
   const allTiles = [...concealed, ...exposed.flatMap((m) => m.tiles)];
@@ -156,8 +161,10 @@ export function scoreHand(input: ScoringInput): ScoreResult {
   // hand be fully concealed (no claimed melds) and replace any
   // 對對和 / 平和 scoring entirely. Detected by tile-count signature
   // independent of the standard 4-sets-and-pair decomposition.
-  const isThirteenOrphans = exposed.length === 0 && detectThirteenOrphans(concealed);
-  const isSevenPairs = exposed.length === 0 && detectSevenPairs(concealed);
+  const isThirteenOrphans =
+    state.rules.allowThirteenOrphans && exposed.length === 0 && detectThirteenOrphans(concealed);
+  const isSevenPairs =
+    state.rules.allowSevenPairs && exposed.length === 0 && detectSevenPairs(concealed);
   if (isThirteenOrphans) add('十三幺', 'thirteen orphans', 13, allTiles);
   if (isSevenPairs && !isThirteenOrphans) add('七對子', 'seven pairs', 4, allTiles);
   // Gate the standard-shape patterns (對對和 / 平和 / 四暗刻 / 四槓子)

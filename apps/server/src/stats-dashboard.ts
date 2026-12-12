@@ -193,8 +193,8 @@ td.barcell { width: 40%; }
     var solo = d.soloOutcomes, soloTotal = sum(solo, 'n');
     var me = solo.filter(function (r) { return r.winner === 'me'; })[0] || {};
     var drawn = solo.filter(function (r) { return r.winner === 'draw'; })[0] || {};
-    var durRows = d.hands.filter(function (r) { return r.avgDurationMs; });
-    var avgDur = durRows.length ? sum(durRows.map(function (r) { return { v: r.avgDurationMs * r.reports }; }), 'v') / sum(durRows, 'reports') : 0;
+    var durRows = d.hands.filter(function (r) { return r.avgDurationMs != null && r.timedHands; });
+    var avgDur = durRows.length ? sum(durRows.map(function (r) { return { v: r.avgDurationMs * r.timedHands }; }), 'v') / sum(durRows, 'timedHands') : 0;
     var abandoned = sum(d.modes, 'abandoned');
     var rangeBtns = [7, 30, 90, 365].map(function (n) {
       return '<button data-days="' + n + '" aria-pressed="' + (state.days === n) + '">' + (n === 365 ? '1y' : n + 'd') + '</button>';

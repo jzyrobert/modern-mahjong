@@ -4,12 +4,12 @@ import {
   type Tile as MTile,
   type Seat,
   hasMeaningfulClaim,
-  isWinning,
   nextSeat,
   rankDiscards,
   sameFace,
-  scoreHand,
+  scoredTsumoFaan,
   seatWindFor,
+  specialShapeOptionsFromRules,
   tileId,
   waitTiles,
 } from '@mahjong/game-logic';
@@ -189,17 +189,18 @@ export function Match() {
   const readyHand = showReadyWaits ? state!.hands[seat!] : null;
   const readyHandKey = readyHand ? readyHand.map(tileId).join(',') : '';
   const readyMeldCount = readyHand ? state!.melds[seat!].length : 0;
-  const readyAllowSpecial =
-    !!state && (state.rules.allowSevenPairs || state.rules.allowThirteenOrphans);
+  const readyAllowSevenPairs = !!state?.rules.allowSevenPairs;
+  const readyAllowThirteenOrphans = !!state?.rules.allowThirteenOrphans;
   // biome-ignore lint/correctness/useExhaustiveDependencies: `readyHandKey` is the stable identity for the hand contents; depending on `readyHand` itself would re-fire on every state delta even when the user's hand is unchanged.
   const readyWaits = useMemo<MTile[]>(() => {
     if (!readyHand) return [];
     return waitTiles({
       hand: readyHand,
       exposedMelds: readyMeldCount,
-      allowSpecial: readyAllowSpecial,
+      allowSevenPairs: readyAllowSevenPairs,
+      allowThirteenOrphans: readyAllowThirteenOrphans,
     });
-  }, [readyHandKey, readyMeldCount, readyAllowSpecial]);
+  }, [readyHandKey, readyMeldCount, readyAllowSevenPairs, readyAllowThirteenOrphans]);
 
   // Discard hint — runs the same `rankDiscards` scorer the
   // `heuristicBot` uses against the user's hand and surfaces the top
@@ -213,11 +214,10 @@ export function Match() {
     if (!settings.discardHint) return null;
     if (!state || seat === null) return null;
     if (state.phase !== 'turn' || state.turn !== seat || !state.hasDrawn) return null;
-    const allowSpecial = state.rules.allowSevenPairs || state.rules.allowThirteenOrphans;
     const ranked = rankDiscards({
       hand: state.hands[seat],
       exposedMelds: state.melds[seat].length,
-      allowSpecial,
+      ...specialShapeOptionsFromRules(state.rules),
       yakuhai: { dealer: state.dealer, prevailingWind: state.prevailingWind, seat },
       // No safety scorer here — the hint should match the bot's
       // *strategic* pick rather than shadowing whichever opponent's
@@ -258,30 +258,10 @@ export function Match() {
   // concealed-gang scan each WS delta.
   const tsumoState = state && seat !== null ? state : null;
   const tsumoSeat = seat;
-  const canTsumoMemo =
-    !!tsumoState &&
-    tsumoSeat !== null &&
-    state?.phase === 'turn' &&
-    state.turn === tsumoSeat &&
-    state.hasDrawn &&
-    state.drewThisTurn;
   const tsumoFaan = useMemo<number | null>(() => {
-    if (!canTsumoMemo || !tsumoState || tsumoSeat === null) return null;
-    const allowSpecial = tsumoState.rules.allowSevenPairs || tsumoState.rules.allowThirteenOrphans;
-    if (
-      !isWinning({
-        hand: tsumoState.hands[tsumoSeat],
-        exposedMelds: tsumoState.melds[tsumoSeat].length,
-        allowSpecial,
-      })
-    ) {
-      return null;
-    }
-    const hand = tsumoState.hands[tsumoSeat];
-    const winningTile = hand[hand.length - 1];
-    if (!winningTile) return null;
-    return scoreHand({ state: tsumoState, winner: tsumoSeat, winningTile, selfDraw: true }).faan;
-  }, [canTsumoMemo, tsumoState, tsumoSeat]);
+    if (!tsumoState || tsumoSeat === null) return null;
+    return scoredTsumoFaan(tsumoState, tsumoSeat);
+  }, [tsumoState, tsumoSeat]);
   const concealedGangTile = useMemo<MTile | null>(() => {
     if (!tsumoState || tsumoSeat === null) return null;
     if (tsumoState.phase !== 'turn' || tsumoState.turn !== tsumoSeat || !tsumoState.hasDrawn) {
@@ -423,7 +403,6 @@ export function Match() {
   // then hand off to the appropriate shell.
   const myTurn = state.phase === 'turn' && state.turn === seat;
   const needsDraw = myTurn && !state.hasDrawn;
-  const allowSpecial = state.rules.allowSevenPairs || state.rules.allowThirteenOrphans;
 
   const showClaim =
     state.phase === 'awaitingClaims' &&
@@ -457,15 +436,7 @@ export function Match() {
   // those (otherwise a low-faan hu could be passed, chi'd, and
   // re-declared as tsumo for the 自摸 +1 faan bonus); gating the
   // button match keeps the UI honest.
-  const canTsumo =
-    myTurn &&
-    state.hasDrawn &&
-    state.drewThisTurn &&
-    isWinning({
-      hand: state.hands[seat],
-      exposedMelds: state.melds[seat].length,
-      allowSpecial,
-    });
+  const canTsumo = tsumoFaan !== null;
   // `tsumoFaan` / `concealedGangTile` are memoised above the early
   // returns — see `useMemo` block at ~L235.
 

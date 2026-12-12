@@ -30,7 +30,7 @@ apps/
 
 ```sh
 pnpm install
-pnpm test           # run all package tests
+pnpm test           # run all package, server, and client unit tests
 pnpm -r typecheck   # type-check the whole workspace
 pnpm lint           # biome check
 ```
@@ -78,14 +78,14 @@ The full pre-push check pipeline (the same one CI runs):
 ```sh
 pnpm -r typecheck                  # tsc --noEmit across all packages
 pnpm lint                          # biome check
-pnpm test                          # vitest in every package (engine, bots, protocol, server)
+pnpm test                          # vitest across packages, server, and client
 pnpm --filter @mahjong/client export-web   # rebuild dist/ — required before e2e
 pnpm --filter @mahjong/client e2e          # Playwright against the static bundle
 ```
 
 Notes for anyone running this for the first time:
 
-- **`pnpm test` is fast** (~1s total) — covers engine reducers, shanten, scoring, claim flows, the heuristic ranker, the bots, the protocol schemas, and `MatchSession` snapshot/restore. Run it as the cheap inner loop while iterating on `packages/`.
+- **`pnpm test` runs in a few seconds** (~10s total; requires **Node 22.13+** for the server tests' built-in `node:sqlite`) — covers engine reducers, shanten, scoring, claim flows, the heuristic ranker, the bots, the protocol schemas, `MatchSession` snapshot/restore, server stats aggregation, and client unit tests. Run `pnpm -r --filter="./packages/*" test` as a faster inner loop while iterating on `packages/`.
 - **E2e serves `apps/client/dist/`, not the dev server.** Playwright's `webServer` runs `npx serve dist`. If you skip `export-web` (or forget to rebuild after a code change) you'll be testing a stale bundle and may see confusing failures. CI always runs `export-web` immediately before Playwright; do the same locally.
 - **First-run Playwright setup**: `pnpm --filter @mahjong/client exec playwright install chromium` if you don't have the browser cached. After that, `pnpm --filter @mahjong/client e2e` runs the whole suite (~50s on a laptop). To run a single spec, drop down to Playwright directly:
   ```sh

@@ -191,10 +191,12 @@ export function statementsFor(
   return [upsertMatch, insertHand];
 }
 
-// An online room is played by up to four reporting clients; a hand is
-// counted once per (room, seed). Solo hands are one report each.
+// An online or LAN room is played by up to four reporting clients; a hand is
+// counted once per (mode, room, seed) — or hand_no if seed is missing, falling
+// back to the row id so a report is never dropped. Solo hands are one report each.
 const UNIQUE_HAND = `CASE WHEN room IS NOT NULL AND mode IN ('online','lan')
-  THEN mode || ':' || room || ':' || seed ELSE CAST(id AS TEXT) END`;
+  THEN mode || ':' || room || ':' || COALESCE(CAST(seed AS TEXT), 'h' || CAST(hand_no AS TEXT), 'id' || CAST(id AS TEXT))
+  ELSE CAST(id AS TEXT) END`;
 
 const SUMMARY_QUERIES = {
   players: 'SELECT COUNT(DISTINCT player) AS n FROM visits WHERE day >= ?1',
@@ -205,11 +207,25 @@ const SUMMARY_QUERIES = {
       SUM(hands_finished = 0) AS abandoned,
       AVG(hands_finished) AS avgHands
     FROM matches WHERE day >= ?1 AND mode != 'tutorial' GROUP BY mode ORDER BY matches DESC`,
-  hands: `SELECT mode, COUNT(*) AS reports, COUNT(DISTINCT ${UNIQUE_HAND}) AS hands,
-      SUM(outcome = 'win') AS wins, SUM(self_draw = 1) AS selfDraws,
-      AVG(CASE WHEN outcome = 'win' THEN faan END) AS avgFaan,
-      AVG(duration_ms) AS avgDurationMs, AVG(discards) AS avgDiscards
-    FROM hands WHERE day >= ?1 GROUP BY mode ORDER BY hands DESC`,
+  hands: `SELECT mode,
+      SUM(reports) AS reports,
+      COUNT(*) AS hands,
+      SUM(is_win) AS wins,
+      SUM(is_self_draw) AS selfDraws,
+      AVG(win_faan) AS avgFaan,
+      AVG(avg_duration_ms) AS avgDurationMs,
+      COUNT(avg_duration_ms) AS timedHands,
+      AVG(avg_discards) AS avgDiscards
+    FROM (
+      SELECT mode,
+        COUNT(*) AS reports,
+        MAX(CASE WHEN outcome = 'win' THEN 1 ELSE 0 END) AS is_win,
+        MAX(CASE WHEN self_draw = 1 THEN 1 ELSE 0 END) AS is_self_draw,
+        AVG(CASE WHEN outcome = 'win' THEN faan END) AS win_faan,
+        AVG(duration_ms) AS avg_duration_ms,
+        AVG(discards) AS avg_discards
+      FROM hands WHERE day >= ?1 GROUP BY ${UNIQUE_HAND}, mode
+    ) GROUP BY mode ORDER BY hands DESC`,
   dailyPlayers: 'SELECT day, COUNT(*) AS n FROM visits WHERE day >= ?1 GROUP BY day',
   dailyMatches: `SELECT day, COUNT(*) AS n FROM matches
     WHERE day >= ?1 AND mode != 'tutorial' GROUP BY day`,
@@ -227,10 +243,18 @@ const SUMMARY_QUERIES = {
     WHERE day >= ?1 GROUP BY platform ORDER BY n DESC`,
   soloOutcomes: `SELECT COALESCE(winner, 'draw') AS winner, SUM(self_draw = 1) AS selfDraws,
       COUNT(*) AS n FROM hands WHERE day >= ?1 AND mode = 'solo' GROUP BY winner`,
-  faan: `SELECT faan, COUNT(*) AS n FROM hands
-    WHERE day >= ?1 AND outcome = 'win' AND faan IS NOT NULL GROUP BY faan ORDER BY faan`,
-  patterns: `SELECT p.value AS pattern, COUNT(*) AS n FROM hands, json_each(hands.patterns) AS p
-    WHERE hands.day >= ?1 AND hands.patterns IS NOT NULL
+  faan: `SELECT faan, COUNT(*) AS n FROM (
+      SELECT MAX(faan) AS faan FROM hands
+      WHERE day >= ?1 AND outcome = 'win' AND faan IS NOT NULL
+      GROUP BY ${UNIQUE_HAND}
+    ) GROUP BY faan ORDER BY faan`,
+  patterns: `SELECT p.value AS pattern, COUNT(*) AS n
+    FROM hands, json_each(hands.patterns) AS p
+    WHERE hands.id IN (
+      SELECT MIN(id) FROM hands
+      WHERE day >= ?1 AND patterns IS NOT NULL
+      GROUP BY ${UNIQUE_HAND}
+    )
     GROUP BY p.value ORDER BY n DESC LIMIT 20`,
   botMixes: `SELECT bot_kinds AS mix, COUNT(*) AS n FROM matches
     WHERE day >= ?1 AND mode = 'solo' AND bot_kinds IS NOT NULL

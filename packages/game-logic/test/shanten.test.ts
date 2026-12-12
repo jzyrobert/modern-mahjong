@@ -67,4 +67,42 @@ describe('shanten', () => {
     const concealed = tiles('2m 3m 4m 5p 6p 7p 1s 1s 1s E E');
     expect(shanten({ hand: concealed, exposedMelds: 1 })).toBe(-1);
   });
+
+  it('respects independent allowSevenPairs and allowThirteenOrphans flags across all combinations', () => {
+    const sp = tiles('1m 1m 4m 4m 7p 7p 9p 9p 2s 2s 5s 5s E E');
+    const to = tiles('1m 9m 1p 9p 1s 9s E E S W N Z F B');
+    // Standard + Seven Pairs overlap: 223344m 556677p 88s (4 runs + pair AND 7 distinct pairs).
+    const overlap = tiles('2m 2m 3m 3m 4m 4m 5p 5p 6p 6p 7p 7p 8s 8s');
+
+    const combos: [boolean, boolean, number, number][] = [
+      [true, true, -1, -1],
+      [true, false, -1, 1],
+      [false, true, 1, -1],
+      [false, false, 1, 1],
+    ];
+    for (const [allowSevenPairs, allowThirteenOrphans, spMax, toMin] of combos) {
+      if (allowSevenPairs) {
+        expect(shanten({ hand: sp, allowSevenPairs, allowThirteenOrphans })).toBe(-1);
+      } else {
+        expect(shanten({ hand: sp, allowSevenPairs, allowThirteenOrphans })).toBeGreaterThanOrEqual(
+          spMax,
+        );
+      }
+      if (allowThirteenOrphans) {
+        expect(shanten({ hand: to, allowSevenPairs, allowThirteenOrphans })).toBe(-1);
+      } else {
+        expect(shanten({ hand: to, allowSevenPairs, allowThirteenOrphans })).toBeGreaterThanOrEqual(
+          toMin,
+        );
+      }
+      // Overlap hand always wins as standard even when both special shapes are off.
+      expect(shanten({ hand: overlap, allowSevenPairs, allowThirteenOrphans })).toBe(-1);
+    }
+
+    // allowSpecial shorthand still works and can be overridden per shape.
+    expect(shanten({ hand: sp, allowSpecial: false })).toBeGreaterThanOrEqual(0);
+    expect(shanten({ hand: to, allowSpecial: false })).toBeGreaterThanOrEqual(0);
+    expect(shanten({ hand: sp, allowSpecial: false, allowSevenPairs: true })).toBe(-1);
+    expect(shanten({ hand: to, allowSpecial: false, allowThirteenOrphans: true })).toBe(-1);
+  });
 });

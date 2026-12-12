@@ -1,9 +1,15 @@
-import { applyClaim, hasMeaningfulClaim, legalClaimsFor, resolveClaims } from './claims.js';
+import {
+  applyClaim,
+  canScoredHu,
+  hasMeaningfulClaim,
+  legalClaimsFor,
+  resolveClaims,
+} from './claims.js';
 import type { Meld } from './hand.js';
 import { meldSize, removeFirstFace } from './hand.js';
 import { rollDice, shuffle } from './rng.js';
 import { scoreHand } from './scoring.js';
-import { isWinning } from './shanten.js';
+import { isWinning, specialShapeOptionsFromRules } from './shanten.js';
 import type {
   Claim,
   ClaimRound,
@@ -572,20 +578,14 @@ export function declareGangPromoted(
   // 搶槓 (Robbing the Kong): any non-gang seat whose concealed hand
   // is one tile from a winning shape — and that tile happens to be
   // the one being promoted — gets a window to declare hu before the
-  // gang completes. We open a claim window only if at least one
-  // opponent could rob; otherwise we skip the window entirely so
-  // multiplayer doesn't add a needless 3s pause to the gang.
-  const allowSpecial = state.rules.allowSevenPairs || state.rules.allowThirteenOrphans;
+  // gang completes, provided the resulting rob score meets `faanMin`.
+  // We open a claim window only if at least one opponent can legally
+  // rob; otherwise we skip the window entirely so multiplayer doesn't
+  // add a needless 3s pause or wait on a below-min opponent.
   const robbers: Seat[] = [];
   for (const s of SEATS) {
     if (s === seat) continue;
-    if (
-      isWinning({
-        hand: [...state.hands[s], tile],
-        exposedMelds: state.melds[s].length,
-        allowSpecial,
-      })
-    ) {
+    if (canScoredHu(state, s, tile, true)) {
       robbers.push(s);
     }
   }
@@ -732,7 +732,7 @@ export function declareWin(
   const winning = isWinning({
     hand: concealed,
     exposedMelds,
-    allowSpecial: state.rules.allowSevenPairs || state.rules.allowThirteenOrphans,
+    ...specialShapeOptionsFromRules(state.rules),
   });
   if (!winning) throw new IllegalActionError('SHAPE', 'hand is not winning');
 

@@ -80,6 +80,9 @@ jobs:
       - name: Test (packages)
         run: pnpm -r --filter './packages/*' test
 
+      - name: Test (server)
+        run: pnpm --filter @mahjong/server test
+
       - name: Test (client unit)
         run: pnpm --filter @mahjong/client test
 
@@ -114,7 +117,8 @@ jobs:
   # upload, which on this matrix is slower than re-exporting in
   # parallel (export is ~30 s).
   e2e-shard:
-    runs-on: ubuntu-latest
+    # Playwright in this repo rejects Ubuntu 26.04 (ubuntu-latest) for Chromium.
+    runs-on: ubuntu-24.04
     needs: [changes, test]
     if: needs.changes.outputs.client == 'true'
     strategy:

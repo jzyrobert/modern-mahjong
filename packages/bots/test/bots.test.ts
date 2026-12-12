@@ -201,3 +201,135 @@ describe('bots — self-play smoke test', () => {
     assertTileConservation(state);
   });
 });
+
+describe('bots — independent special shapes & faanMin', () => {
+  const sTile = (
+    suit: 'man' | 'pin' | 'sou',
+    rank: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9,
+    copy: 0 | 1 = 0,
+  ) => ({ kind: 'suit', suit, rank, copy }) as const;
+  const hTile = (honor: 'E' | 'S' | 'W' | 'N' | 'Z' | 'F' | 'B', copy: 0 | 1 = 0) =>
+    ({ kind: 'honor', honor, copy }) as const;
+
+  it('simpleBot and heuristicBot pass on hu below faanMin and claim hu at threshold', () => {
+    // 234m 567m 234p 567s 8s + discarded 8s -> 平和 (1) + 門前清 (1) = 2 faan
+    const hand13 = [
+      sTile('man', 2),
+      sTile('man', 3),
+      sTile('man', 4),
+      sTile('man', 5),
+      sTile('man', 6),
+      sTile('man', 7),
+      sTile('pin', 2),
+      sTile('pin', 3),
+      sTile('pin', 4),
+      sTile('sou', 5),
+      sTile('sou', 6),
+      sTile('sou', 7),
+      sTile('sou', 8, 0),
+    ];
+    const discard = sTile('sou', 8, 1);
+    const makeState = (faanMin: 0 | 1 | 3 | 5): GameState => ({
+      ...emptyState({ ...DEFAULT_RULES, faanMin }),
+      phase: 'awaitingClaims',
+      lastDiscard: { tile: discard, from: 0 },
+      hands: { 0: [], 1: hand13, 2: [], 3: [] },
+      wall: [sTile('pin', 9)],
+      discards: { 0: [discard, sTile('man', 1)], 1: [], 2: [], 3: [] },
+    });
+
+    expect(simpleBot.pickClaim({ state: makeState(3), seat: 1 })).toEqual({ kind: 'pass' });
+    expect(heuristicBot.pickClaim({ state: makeState(3), seat: 1 })).toEqual({ kind: 'pass' });
+    expect(simpleBot.pickClaim({ state: makeState(1), seat: 1 })).toEqual({ kind: 'hu' });
+    expect(heuristicBot.pickClaim({ state: makeState(1), seat: 1 })).toEqual({ kind: 'hu' });
+  });
+
+  it('bots respect allowSevenPairs and allowThirteenOrphans independently on hu claims', () => {
+    const spHand13 = [
+      sTile('man', 1, 0),
+      sTile('man', 1, 1),
+      sTile('man', 4, 0),
+      sTile('man', 4, 1),
+      sTile('pin', 7, 0),
+      sTile('pin', 7, 1),
+      sTile('pin', 9, 0),
+      sTile('pin', 9, 1),
+      sTile('sou', 2, 0),
+      sTile('sou', 2, 1),
+      sTile('sou', 5, 0),
+      sTile('sou', 5, 1),
+      hTile('E', 0),
+    ];
+    const spState = (allowSevenPairs: boolean, allowThirteenOrphans: boolean): GameState => ({
+      ...emptyState({ ...DEFAULT_RULES, allowSevenPairs, allowThirteenOrphans }),
+      phase: 'awaitingClaims',
+      lastDiscard: { tile: hTile('E', 1), from: 0 },
+      hands: { 0: [], 1: spHand13, 2: [], 3: [] },
+    });
+
+    expect(heuristicBot.pickClaim({ state: spState(true, false), seat: 1 })).toEqual({
+      kind: 'hu',
+    });
+    expect(heuristicBot.pickClaim({ state: spState(false, true), seat: 1 })).toEqual({
+      kind: 'pass',
+    });
+
+    const toHand13 = [
+      sTile('man', 1),
+      sTile('man', 9),
+      sTile('pin', 1),
+      sTile('pin', 9),
+      sTile('sou', 1),
+      sTile('sou', 9),
+      hTile('E', 0),
+      hTile('E', 1),
+      hTile('S'),
+      hTile('W'),
+      hTile('N'),
+      hTile('Z'),
+      hTile('F'),
+    ];
+    const toState = (allowSevenPairs: boolean, allowThirteenOrphans: boolean): GameState => ({
+      ...emptyState({ ...DEFAULT_RULES, allowSevenPairs, allowThirteenOrphans }),
+      phase: 'awaitingClaims',
+      lastDiscard: { tile: hTile('B'), from: 0 },
+      hands: { 0: [], 1: toHand13, 2: [], 3: [] },
+    });
+
+    expect(simpleBot.pickClaim({ state: toState(false, true), seat: 1 })).toEqual({ kind: 'hu' });
+    expect(simpleBot.pickClaim({ state: toState(true, false), seat: 1 })).toEqual({
+      kind: 'pass',
+    });
+  });
+
+  it('heuristicBot.pickDiscard preserves seven-pairs tenpai only when allowSevenPairs is true', () => {
+    // 6 pairs (including 5s5s) + extra 5s (3rd copy) + singleton E (14 tiles).
+    // In seven pairs, you cannot use a 3rd copy of 5s as a pair, so discarding 5s
+    // reaches 0-shanten (tenpai on E), while discarding E leaves 1-shanten.
+    const sp14 = [
+      sTile('man', 1, 0),
+      sTile('man', 1, 1),
+      sTile('man', 4, 0),
+      sTile('man', 4, 1),
+      sTile('pin', 7, 0),
+      sTile('pin', 7, 1),
+      sTile('pin', 9, 0),
+      sTile('pin', 9, 1),
+      sTile('sou', 2, 0),
+      sTile('sou', 2, 1),
+      sTile('sou', 5, 0),
+      sTile('sou', 5, 1),
+      { kind: 'suit', suit: 'sou', rank: 5, copy: 2 } as const,
+      hTile('E', 0),
+    ];
+    const spOnState: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, allowSevenPairs: true, allowThirteenOrphans: false }),
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      hands: { 0: sp14, 1: [], 2: [], 3: [] },
+    };
+    const pick = heuristicBot.pickDiscard({ state: spOnState, seat: 0 });
+    expect(pick.kind === 'suit' && pick.suit === 'sou' && pick.rank === 5).toBe(true);
+  });
+});

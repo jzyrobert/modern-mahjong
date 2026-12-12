@@ -14,6 +14,8 @@ import {
   reduce,
   resolveClaims,
   sameFace,
+  scoredHuFaan,
+  scoredTsumoFaan,
   tileId,
 } from '../src/index.js';
 
@@ -806,6 +808,191 @@ describe('drewThisTurn flag', () => {
     const { state: after } = reduce(baseState, { t: 'declareWin', seat: 1, selfDraw: true });
     expect(after.phase).toBe('resolved');
     expect(after.lastResult?.kind).toBe('win');
+  });
+
+  it('scoredTsumoFaan gates on faanMin, drewThisTurn, and independent special-shape rules', () => {
+    const honor = (h: 'E' | 'S' | 'W' | 'N' | 'Z' | 'F' | 'B', copy: 0 | 1 = 0): Tile => ({
+      kind: 'honor',
+      honor: h,
+      copy,
+    });
+    // 234m 567m 234p 567s 8s8s -> 平和 (1) + 門前清 (1) + 自摸 (1) = 3 faan
+    const stdWinning: Tile[] = [
+      { kind: 'suit', suit: 'man', rank: 2, copy: 0 },
+      { kind: 'suit', suit: 'man', rank: 3, copy: 0 },
+      { kind: 'suit', suit: 'man', rank: 4, copy: 0 },
+      { kind: 'suit', suit: 'man', rank: 5, copy: 0 },
+      { kind: 'suit', suit: 'man', rank: 6, copy: 0 },
+      { kind: 'suit', suit: 'man', rank: 7, copy: 0 },
+      { kind: 'suit', suit: 'pin', rank: 2, copy: 0 },
+      { kind: 'suit', suit: 'pin', rank: 3, copy: 0 },
+      { kind: 'suit', suit: 'pin', rank: 4, copy: 0 },
+      { kind: 'suit', suit: 'sou', rank: 5, copy: 0 },
+      { kind: 'suit', suit: 'sou', rank: 6, copy: 0 },
+      { kind: 'suit', suit: 'sou', rank: 7, copy: 0 },
+      { kind: 'suit', suit: 'sou', rank: 8, copy: 0 },
+      { kind: 'suit', suit: 'sou', rank: 8, copy: 1 },
+    ];
+    const base: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, faanMin: 3 }),
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: { 0: stdWinning, 1: [], 2: [], 3: [] },
+      wall: [suit('man', 9)],
+      discards: { 0: [suit('man', 1)], 1: [], 2: [], 3: [] },
+    };
+
+    expect(scoredTsumoFaan(base, 0)).toBe(3);
+    expect(scoredTsumoFaan({ ...base, rules: { ...base.rules, faanMin: 5 } }, 0)).toBeNull();
+    expect(scoredTsumoFaan({ ...base, drewThisTurn: false }, 0)).toBeNull();
+
+    // Seven pairs and thirteen orphans independent through reducer + scoredTsumoFaan
+    const spHand: Tile[] = [
+      { kind: 'suit', suit: 'man', rank: 1, copy: 0 },
+      { kind: 'suit', suit: 'man', rank: 1, copy: 1 },
+      { kind: 'suit', suit: 'man', rank: 4, copy: 0 },
+      { kind: 'suit', suit: 'man', rank: 4, copy: 1 },
+      { kind: 'suit', suit: 'pin', rank: 7, copy: 0 },
+      { kind: 'suit', suit: 'pin', rank: 7, copy: 1 },
+      { kind: 'suit', suit: 'pin', rank: 9, copy: 0 },
+      { kind: 'suit', suit: 'pin', rank: 9, copy: 1 },
+      { kind: 'suit', suit: 'sou', rank: 2, copy: 0 },
+      { kind: 'suit', suit: 'sou', rank: 2, copy: 1 },
+      { kind: 'suit', suit: 'sou', rank: 5, copy: 0 },
+      { kind: 'suit', suit: 'sou', rank: 5, copy: 1 },
+      honor('E', 0),
+      honor('E', 1),
+    ];
+    const toHand: Tile[] = [
+      suit('man', 1),
+      suit('man', 9),
+      { kind: 'suit', suit: 'pin', rank: 1, copy: 0 },
+      { kind: 'suit', suit: 'pin', rank: 9, copy: 0 },
+      { kind: 'suit', suit: 'sou', rank: 1, copy: 0 },
+      { kind: 'suit', suit: 'sou', rank: 9, copy: 0 },
+      honor('E', 0),
+      honor('E', 1),
+      honor('S', 0),
+      honor('W', 0),
+      honor('N', 0),
+      honor('Z', 0),
+      honor('F', 0),
+      honor('B', 0),
+    ];
+
+    const spOnlyState: GameState = {
+      ...base,
+      rules: { ...DEFAULT_RULES, faanMin: 5, allowSevenPairs: true, allowThirteenOrphans: false },
+      hands: { 0: spHand, 1: [], 2: [], 3: [] },
+    };
+    expect(scoredTsumoFaan(spOnlyState, 0)).toBe(6);
+    expect(reduce(spOnlyState, { t: 'declareWin', seat: 0, selfDraw: true }).state.phase).toBe(
+      'resolved',
+    );
+    expect(() =>
+      reduce(
+        {
+          ...spOnlyState,
+          rules: { ...spOnlyState.rules, allowSevenPairs: false, allowThirteenOrphans: true },
+        },
+        { t: 'declareWin', seat: 0, selfDraw: true },
+      ),
+    ).toThrow(/not winning/);
+
+    const toOnlyState: GameState = {
+      ...base,
+      rules: { ...DEFAULT_RULES, faanMin: 5, allowSevenPairs: false, allowThirteenOrphans: true },
+      hands: { 0: toHand, 1: [], 2: [], 3: [] },
+    };
+    expect(scoredTsumoFaan(toOnlyState, 0)).toBe(19);
+    expect(reduce(toOnlyState, { t: 'declareWin', seat: 0, selfDraw: true }).state.phase).toBe(
+      'resolved',
+    );
+    expect(() =>
+      reduce(
+        {
+          ...toOnlyState,
+          rules: { ...toOnlyState.rules, allowSevenPairs: true, allowThirteenOrphans: false },
+        },
+        { t: 'declareWin', seat: 0, selfDraw: true },
+      ),
+    ).toThrow(/not winning/);
+  });
+
+  it('declareGangPromoted never opens rob window for opponents below faanMin', () => {
+    const promotedTile = suit('man', 5);
+    const pengTiles: Tile[] = [
+      { kind: 'suit', suit: 'man', rank: 5, copy: 0 },
+      { kind: 'suit', suit: 'man', rank: 5, copy: 1 },
+      { kind: 'suit', suit: 'man', rank: 5, copy: 2 },
+    ];
+    const promotedFromHand: Tile = { kind: 'suit', suit: 'man', rank: 5, copy: 3 };
+    // Seat 1 has a concealed tenpai waiting on 5m:
+    // 123m 46m 234p 567s 99s -> 門前清 (1) + 平和 (1) + 搶槓 (1) = 3 faan total.
+    const robberTenpai: Tile[] = [
+      { kind: 'suit', suit: 'man', rank: 1, copy: 0 },
+      { kind: 'suit', suit: 'man', rank: 2, copy: 0 },
+      { kind: 'suit', suit: 'man', rank: 3, copy: 0 },
+      { kind: 'suit', suit: 'man', rank: 4, copy: 0 },
+      { kind: 'suit', suit: 'man', rank: 6, copy: 0 },
+      { kind: 'suit', suit: 'pin', rank: 2, copy: 0 },
+      { kind: 'suit', suit: 'pin', rank: 3, copy: 0 },
+      { kind: 'suit', suit: 'pin', rank: 4, copy: 0 },
+      { kind: 'suit', suit: 'sou', rank: 5, copy: 0 },
+      { kind: 'suit', suit: 'sou', rank: 6, copy: 0 },
+      { kind: 'suit', suit: 'sou', rank: 7, copy: 0 },
+      { kind: 'suit', suit: 'sou', rank: 9, copy: 0 },
+      { kind: 'suit', suit: 'sou', rank: 9, copy: 1 },
+    ];
+    const baseState: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, faanMin: 5 }),
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: {
+        0: [promotedFromHand, suit('pin', 1)],
+        1: robberTenpai,
+        2: [],
+        3: [],
+      },
+      melds: {
+        0: [{ kind: 'peng', tiles: pengTiles, from: 2 }],
+        1: [],
+        2: [],
+        3: [],
+      },
+      discards: { 0: [suit('sou', 1)], 1: [], 2: [], 3: [] },
+      wall: [suit('sou', 2)],
+      deadWall: [suit('pin', 9)],
+    };
+
+    // At faanMin: 5, seat 1 only has 3 faan -> must NOT open awaitingClaims.
+    const belowMin = reduce(baseState, {
+      t: 'declareGangPromoted',
+      seat: 0,
+      tile: promotedTile,
+    }).state;
+    expect(belowMin.phase).toBe('turn');
+    expect(belowMin.pendingPromotedGang).toBeUndefined();
+    expect(belowMin.melds[0][0]?.kind).toBe('gang-promoted');
+
+    // At faanMin: 3, seat 1 meets threshold (3 >= 3) -> MUST open rob window,
+    // and scoredHuFaan reflects the 3-faan rob score.
+    const atThresholdState: GameState = {
+      ...baseState,
+      rules: { ...baseState.rules, faanMin: 3 },
+    };
+    const robOpened = reduce(atThresholdState, {
+      t: 'declareGangPromoted',
+      seat: 0,
+      tile: promotedTile,
+    }).state;
+    expect(robOpened.phase).toBe('awaitingClaims');
+    expect(robOpened.pendingPromotedGang?.seat).toBe(0);
+    expect(scoredHuFaan(robOpened, 1, promotedTile)).toBe(3);
   });
 });
 
