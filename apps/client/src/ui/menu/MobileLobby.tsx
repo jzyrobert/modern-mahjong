@@ -355,7 +355,8 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
                   dice (or the classic fan) are fitted into. */}
               <View style={{ width: '30%', minWidth: 220, paddingLeft: 4, paddingTop: 6 }}>
                 <TitleBlock size="sm" align="left" tagline={false} />
-                <HeroBandSlot style={{ flex: 1, minHeight: 120 }} />
+                {/* Bounds unused vertical space when the rack is width-limited on landscape phones. */}
+                <HeroBandSlot style={{ flex: 1, minHeight: 120, maxHeight: 236 }} />
               </View>
               <View style={{ flex: 1, minWidth: 0, gap: 10 }}>
                 <Reveal index={0}>
