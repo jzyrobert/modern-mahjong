@@ -88,7 +88,13 @@ export default function RootLayout() {
  */
 function RouteTree({ chrome }: { chrome: PageChrome }) {
   const hydrated = useIsHydrated();
+  const pathname = usePathname();
   if (!hydrated) return <View style={{ flex: 1, backgroundColor: STATIC_CHROME.background }} />;
+  const hideFullscreenPrompt =
+    pathname === '/learn' ||
+    pathname?.startsWith('/learn/') ||
+    pathname === '/tiles' ||
+    pathname?.startsWith('/tiles/');
   return (
     <>
       <Stack
@@ -101,7 +107,7 @@ function RouteTree({ chrome }: { chrome: PageChrome }) {
       <DiceCeremony />
       <WinCelebration />
       <TutorialOverlay />
-      <FullscreenPrompt />
+      {hideFullscreenPrompt ? null : <FullscreenPrompt />}
     </>
   );
 }

@@ -16,10 +16,11 @@ import { useStableViewportHeight } from '../useStableViewportHeight';
 import { GlassCard } from './GlassCard';
 import { GlassSheet } from './GlassSheet';
 import { HeroBandSlot } from './HeroBandSlot';
+import { AppBarTilesButton, LearnMahjongCta, TileReferenceButton } from './LearnCtas';
 import { LessonProgress, LessonRail, useLessonItems } from './LessonPicker';
 import { Footer, InlineHint, OnlineConnectionStatus } from './Lobby';
 import { LobbyBackdrop } from './LobbyBackdrop';
-import { BrandMark, IdentityPill, TitleBlock } from './LobbyHeader';
+import { IdentityPill, TitleBlock } from './LobbyHeader';
 import { LobbyPreview } from './LobbyPreview';
 import { GlassButton, GoldButton, MenuTextField } from './MenuButtons';
 import { CardHeader, IconSwatch, ModeCard } from './ModeCard';
@@ -135,6 +136,7 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
 
   const tutorialBody = (
     <View style={{ gap: 10 }}>
+      <Text style={TYPE.label}>Guided lessons</Text>
       <LessonProgress done={completedCount} total={LESSON_ORDER.length} />
       <LessonRail items={lessons} onStart={startLesson} gutter={14} />
     </View>
@@ -341,20 +343,23 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
               style={{
                 flexDirection: 'row',
                 alignItems: 'center',
+                gap: 10,
                 minHeight: LANDSCAPE_HEADER_H,
                 paddingRight: LANDSCAPE_CHIP_W,
               }}
             >
-              <View style={{ width: '30%', minWidth: 220 }}>
+              <View style={{ width: '30%', minWidth: 200, maxWidth: 280 }}>
                 <IdentityPill name={name} onChangeName={onChangeName} compact grow />
               </View>
+              <TileReferenceButton />
             </View>
             <View style={{ flexDirection: 'row', gap: 12, alignItems: 'stretch', marginTop: 10 }}>
               {/* Title column stretches to the card stack's height; the
                   slot under the title is the hero band the 3D rack +
                   dice (or the classic fan) are fitted into. */}
-              <View style={{ width: '30%', minWidth: 220, paddingLeft: 4, paddingTop: 6 }}>
+              <View style={{ width: '30%', minWidth: 220, paddingLeft: 4, paddingTop: 6, gap: 8 }}>
                 <TitleBlock size="sm" align="left" tagline={false} />
+                <LearnMahjongCta compact />
                 {/* Bounds unused vertical space when the rack is width-limited on landscape phones. */}
                 <HeroBandSlot style={{ flex: 1, minHeight: 120, maxHeight: 236 }} />
               </View>
@@ -402,6 +407,7 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
             <HeroBandSlot style={{ height: heroBandHeight }} />
           </View>
           <View style={{ padding: 12, gap: 10 }}>
+            <LearnMahjongCta compact />
             <Reveal index={0}>{practiceCard}</Reveal>
             <Reveal index={1}>{onlineCard}</Reveal>
             <Reveal index={2}>
@@ -478,7 +484,7 @@ function AppBar({ name, onChangeName }: { name: string; onChangeName: (v: string
       }}
     >
       <IdentityPill name={name} onChangeName={onChangeName} compact grow />
-      <BrandMark size={22} />
+      <AppBarTilesButton />
     </View>
   );
 }

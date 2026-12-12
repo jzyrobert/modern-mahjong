@@ -46,7 +46,7 @@ export const basicsLesson: Lesson = {
       id: 'welcome',
       caption: {
         title: 'Welcome to mahjong',
-        body: "We'll play one hand together. You're the dealer in seat 0; three bots play the other seats. Tap Got it to begin.",
+        body: "You're the dealer in seat 0 against three bots. Win by making 4 groups and 1 pair. Tap Got it to begin.",
       },
       ctaLabel: 'Got it',
     },
@@ -54,7 +54,7 @@ export const basicsLesson: Lesson = {
       id: 'your-hand',
       caption: {
         title: 'These are your 14 tiles',
-        body: 'Mahjong hands have 13 tiles in steady-state; the dealer opens with 14 and discards one to start the round. Tap Got it once you can see your hand.',
+        body: 'You open with 14 tiles (13 after discarding). Protect your two 5 Bamboo (green sticks) and 6-7-8 Characters (number over red 萬). Tap Got it.',
       },
       targetId: 'own-hand',
       ctaLabel: 'Got it',
@@ -63,7 +63,7 @@ export const basicsLesson: Lesson = {
       id: 'first-discard',
       caption: {
         title: 'Pick a tile to discard',
-        body: "Tap any tile in your hand. Don't worry about strategy yet — we'll get to that.",
+        body: "Try isolated West (西, box under flat roof) — it can't form runs — or tap any tile. Early discards aren't guaranteed safe from opponents.",
       },
       targetId: 'own-hand',
       // Auto-advance the moment the user has discarded once.
@@ -73,7 +73,7 @@ export const basicsLesson: Lesson = {
       id: 'watch-bots',
       caption: {
         title: 'Now watch the bots',
-        body: 'The other three seats take their turns in order, drawing and discarding just like you did. Their discards land in this pool — watch it fill up as the round goes round.',
+        body: 'Each bot draws a tile, then discards one here. Read this public pool to see which tiles are already gone and what suits others drop.',
       },
       // Anchor on the shared discard pool so the caption docks at
       // the top of the screen and the user can actually see tiles
@@ -97,7 +97,7 @@ export const basicsLesson: Lesson = {
       id: 'complete',
       caption: {
         title: 'Lesson complete!',
-        body: "That's the core loop. From here you can play full matches against bots in 'Practice', or jump online to play with friends. Tap Done to wrap up.",
+        body: "Each turn you draw, then either discard or win if you complete your hand. Next, try 'Winning off a discard' to learn how a hand ends. Tap Done.",
       },
       ctaLabel: 'Done',
     },
