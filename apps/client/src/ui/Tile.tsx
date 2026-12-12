@@ -1,5 +1,5 @@
 import { type Tile as MTile, tileLabel } from '@mahjong/game-logic';
-import { memo } from 'react';
+import { memo, useId } from 'react';
 import { Pressable, View, type ViewStyle } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { useGame } from '../state/game';
@@ -229,9 +229,16 @@ const TileBody = memo(function TileBody({
   //                        visible thickness lands on the screen-bottom edge.
   const sideY = shadowEdge === 'top' ? 0 : H * 0.04;
   const faceY = shadowEdge === 'top' ? H * 0.08 : 0;
-  // Stable gradient ids per render — they're scoped to this <Svg> so
-  // duplicates across tiles don't conflict, but the ids must be unique
-  // *within* the SVG element.
+  const rawId = useId();
+  // Sanitize React's `useId()` (which may contain `:` or `«»`) to a valid
+  // alphanumeric SVG/CSS identifier, unique per mounted `TileBody` instance
+  // so `url(#...)` never resolves to a `<Defs>` inside a hidden route.
+  const uid = `mjTile${rawId.replace(/[^a-zA-Z0-9]/g, '')}`;
+  const faceId = `${uid}Face`;
+  const sideDownId = `${uid}SideDown`;
+  const sideUpId = `${uid}SideUp`;
+  const backId = `${uid}Back`;
+  const bevelId = `${uid}Bevel`;
   return (
     <Svg
       width={width}
@@ -240,7 +247,7 @@ const TileBody = memo(function TileBody({
       preserveAspectRatio="xMidYMid meet"
     >
       <Defs>
-        <LinearGradient id="mj-tile-face" x1="0" x2="0" y1="0" y2="1">
+        <LinearGradient id={faceId} x1="0" x2="0" y1="0" y2="1">
           <Stop offset="0%" stopColor="#fcfaf2" />
           <Stop offset="60%" stopColor="#f4eede" />
           <Stop offset="100%" stopColor="#e3dac6" />
@@ -248,23 +255,16 @@ const TileBody = memo(function TileBody({
         {/* Side-face vertical gradient: lighter near the lid (the face
             edge), darker at the tile's outer rim. Two flavours are
             defined in every tile's <Defs> so the rect can pick the
-            right direction by id. We can't share a single id and just
-            flip y1/y2 by `shadowEdge` — SVG fragment lookups via
-            `url(#id)` resolve against the document, not the local
-            <svg>, so the first matching gradient in DOM order wins
-            for every tile. With a single id, a top-opp tile's flipped
-            gradient leaks into every other tile on the felt (or vice
-            versa). Stable per-direction ids keep each rendering
-            consistent regardless of which tile renders first. */}
-        <LinearGradient id="mj-tile-side-down" x1="0" x2="0" y1="0" y2="1">
+            right direction by id. */}
+        <LinearGradient id={sideDownId} x1="0" x2="0" y1="0" y2="1">
           <Stop offset="0%" stopColor="#d8ccb1" />
           <Stop offset="100%" stopColor="#a89572" />
         </LinearGradient>
-        <LinearGradient id="mj-tile-side-up" x1="0" x2="0" y1="1" y2="0">
+        <LinearGradient id={sideUpId} x1="0" x2="0" y1="1" y2="0">
           <Stop offset="0%" stopColor="#d8ccb1" />
           <Stop offset="100%" stopColor="#a89572" />
         </LinearGradient>
-        <LinearGradient id="mj-tile-back" x1="0" x2="0" y1="0" y2="1">
+        <LinearGradient id={backId} x1="0" x2="0" y1="0" y2="1">
           <Stop offset="0%" stopColor={tileBack.top} />
           <Stop offset="100%" stopColor={tileBack.bottom} />
         </LinearGradient>
@@ -273,7 +273,7 @@ const TileBody = memo(function TileBody({
             reads as edge highlighting + edge shadow, not a full
             diagonal wash. Single overlay = cheap; runs on top of any
             face/back fill so it composes with every tile-back skin. */}
-        <LinearGradient id="mj-tile-bevel" x1="1" y1="0" x2="0" y2="1">
+        <LinearGradient id={bevelId} x1="1" y1="0" x2="0" y2="1">
           <Stop offset="0%" stopColor="#ffffff" stopOpacity="0.28" />
           <Stop offset="8%" stopColor="#ffffff" stopOpacity="0" />
           <Stop offset="92%" stopColor="#000000" stopOpacity="0" />
@@ -287,7 +287,7 @@ const TileBody = memo(function TileBody({
         width={W}
         height={H * 0.96}
         rx={R}
-        fill={shadowEdge === 'top' ? 'url(#mj-tile-side-up)' : 'url(#mj-tile-side-down)'}
+        fill={shadowEdge === 'top' ? `url(#${sideUpId})` : `url(#${sideDownId})`}
       />
       {/* face / back */}
       <Rect
@@ -296,11 +296,11 @@ const TileBody = memo(function TileBody({
         width={W}
         height={H * 0.92}
         rx={R}
-        fill={faceDown ? 'url(#mj-tile-back)' : 'url(#mj-tile-face)'}
+        fill={faceDown ? `url(#${backId})` : `url(#${faceId})`}
       />
       {/* NE-light rim bevel — overlays the face/back rect, follows the
           same rounded shape so it doesn't bleed past the corners. */}
-      <Rect x={0} y={faceY} width={W} height={H * 0.92} rx={R} fill="url(#mj-tile-bevel)" />
+      <Rect x={0} y={faceY} width={W} height={H * 0.92} rx={R} fill={`url(#${bevelId})`} />
       {/* hairline stroke */}
       <Rect
         x={1.2}

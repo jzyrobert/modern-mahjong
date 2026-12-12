@@ -13,6 +13,7 @@ import { FullscreenPrompt } from '../FullscreenPrompt';
 import { JoinLanModal } from '../JoinLanModal';
 import { useStableViewportHeight } from '../useStableViewportHeight';
 import { HeroBandSlot } from './HeroBandSlot';
+import { LearnMahjongCta, TileReferenceButton } from './LearnCtas';
 import { LessonGrid, LessonProgress, lessonProgressLabel, useLessonItems } from './LessonPicker';
 import { LobbyBackdrop } from './LobbyBackdrop';
 import { BrandMark, IdentityPill, TitleBlock } from './LobbyHeader';
@@ -154,8 +155,12 @@ function DesktopLobby() {
       style={GROW}
       testID="mode-tutorial"
     >
-      <LessonProgress done={completedCount} total={LESSON_ORDER.length} />
-      <LessonGrid items={lessons} onStart={(id) => transport.joinSoloTutorial(id)} columns={2} />
+      <LearnMahjongCta />
+      <View style={{ gap: 8, marginTop: 2 }}>
+        <Text style={TYPE.label}>Guided lessons</Text>
+        <LessonProgress done={completedCount} total={LESSON_ORDER.length} />
+        <LessonGrid items={lessons} onStart={(id) => transport.joinSoloTutorial(id)} columns={2} />
+      </View>
     </ModeCard>
   );
 
@@ -292,6 +297,7 @@ function DesktopLobby() {
               <BrandMark size={26} />
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minWidth: 0 }}>
                 {inlinePrompt ? <FullscreenPrompt inline /> : null}
+                <TileReferenceButton />
                 <IdentityPill
                   name={name}
                   onChangeName={(v) => {

@@ -45,7 +45,7 @@ export const claimsLesson: Lesson = {
       id: 'intro',
       caption: {
         title: 'Claiming a tile',
-        body: "When an opponent discards a tile that completes a sequence in your hand, you can call 'chi' to grab it instead of drawing. We'll set you up for one — pick anything you don't need to discard.",
+        body: "When the player on your left discards a tile that finishes a 3-tile run, you can call 'chi' to take it instead of drawing. First, discard any tile you don't need.",
       },
       ctaLabel: 'Got it',
     },
@@ -53,7 +53,7 @@ export const claimsLesson: Lesson = {
       id: 'discard',
       caption: {
         title: 'Take your first turn',
-        body: "Tap any tile to discard. Your honour tiles (the ones with single Chinese characters at the end of your hand) are usually a safe pick — they can't form chi sequences. Once you discard, the bots will play, and one of them will throw a tile you can claim.",
+        body: "Tap any tile to discard — single winds or dragons at the right end of your hand can't form runs, so dropping one keeps your run options open. Next, seat 3 will throw a tile you can claim.",
       },
       targetId: 'own-hand',
       completedWhen: (state) => (state.discards[0]?.length ?? 0) >= 1,
@@ -62,7 +62,7 @@ export const claimsLesson: Lesson = {
       id: 'watch',
       caption: {
         title: 'Watch the bots play',
-        body: "The other seats take their turns. Chi can only be called on the seat just before yours — when seat 3 (the one on your left) discards, we'll prompt you if they throw a tile you can claim.",
+        body: 'The bots take their turns. You can only chi a discard from seat 3 (on your left), right before your turn. When they drop a tile that fits your run, the Claim bar will pop up.',
       },
       // Anchor on the discard pool so the caption docks at the top
       // and the user can see tiles landing while the bots play. The
@@ -83,7 +83,7 @@ export const claimsLesson: Lesson = {
       id: 'claim',
       caption: {
         title: 'Claim the chi!',
-        body: 'Seat 3 just discarded a tile that completes a sequence in your hand. Tap "Chi" to take it.',
+        body: 'Seat 3 (on your left) just discarded a tile that finishes your run. Tap "Chi" to claim it instead of drawing.',
       },
       targetId: 'claim-bar',
       // Auto-advance once the user actually claims — `melds[0]`
@@ -96,7 +96,7 @@ export const claimsLesson: Lesson = {
       id: 'complete',
       caption: {
         title: 'Lesson complete!',
-        body: "Nicely done. Claiming pulls you out of turn order — your meld is locked, and now it's your turn to discard. The same flow handles 'peng' (a third copy of one of your tiles) and 'gang' (a fourth).",
+        body: 'Nice! Claiming locks that 3-tile group face up and passes the turn to you to discard. Chi only works from the left player; Peng (3 of a kind) and Gang (4 of a kind) work from any player.',
       },
       ctaLabel: 'Done',
     },

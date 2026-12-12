@@ -1,0 +1,738 @@
+import { usePathname, useRouter } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Platform, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Path } from 'react-native-svg';
+import { useTransport } from '../../net/transport-context';
+import { useGame } from '../../state/game';
+import { Tile } from '../Tile';
+import { GlassSheet } from '../menu/GlassSheet';
+import { GlassButton, GoldButton } from '../menu/MenuButtons';
+import { CheckIcon, ChevronLeftIcon } from '../menu/icons';
+import { HOVER_TRANSITION, MENU, TYPE, glass, heading } from '../menu/theme';
+import { useIsLandscape } from '../useOrientation';
+import { CourseChapters } from './CourseChapters';
+import { CourseDiagram } from './CourseDiagram';
+import { CourseFinish } from './CourseFinish';
+import { STEPS } from './course';
+import { faceTile } from './faces';
+import { useCourseProgress } from './progress';
+
+const DESKTOP_MIN_WIDTH = 960;
+
+function RetryIcon({ size = 14, color = 'currentColor' }: { size?: number; color?: string }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"
+        stroke={color}
+        strokeWidth={2.4}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
+
+function getChapterNumber(stepIndex: number): number {
+  let chapterNum = 0;
+  let lastChapter = '';
+  for (let i = 0; i <= stepIndex && i < STEPS.length; i++) {
+    const item = STEPS[i];
+    if (item && item.chapter !== lastChapter) {
+      chapterNum++;
+      lastChapter = item.chapter;
+    }
+  }
+  return Math.max(1, chapterNum);
+}
+
+/**
+ * Interactive `/learn` beginner course screen. Supports portrait, landscape,
+ * and desktop (1040px workspace with persistent 240px chapter sidebar).
+ */
+export function CourseScreen() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const pathnameRef = useRef(pathname);
+  pathnameRef.current = pathname;
+
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const landscapeHook = useIsLandscape();
+  const isDesktop = width >= DESKTOP_MIN_WIDTH;
+  const isLandscape = !isDesktop && landscapeHook;
+
+  const transport = useTransport();
+  const gameState = useGame((s) => s.state);
+
+  const { completed, current, complete, visit } = useCourseProgress();
+  const stepIndex = Math.max(0, Math.min(current, STEPS.length - 1));
+  const step = STEPS[stepIndex];
+  const stepId = step?.id ?? '';
+  const stepCorrect = step?.correct ?? -1;
+
+  const [selectedByStep, setSelectedByStep] = useState<Record<string, number>>({});
+  const [chaptersOpen, setChaptersOpen] = useState(false);
+  const [showFinish, setShowFinish] = useState(false);
+
+  const mainScrollRef = useRef<ScrollView>(null);
+  const practiceScrollRef = useRef<ScrollView>(null);
+  const shouldScrollFeedbackRef = useRef(false);
+  const scrollRafRef = useRef<number | null>(null);
+  const routedRef = useRef(false);
+
+  const cancelPendingFeedbackScroll = useCallback(() => {
+    if (scrollRafRef.current !== null) {
+      cancelAnimationFrame(scrollRafRef.current);
+      scrollRafRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => cancelPendingFeedbackScroll, [cancelPendingFeedbackScroll]);
+
+  // Route to /match?solo=1 when a guided hand starts from a direct /learn load.
+  // If Index (`app/index.tsx`) is mounted beneath `/learn` in the Stack, its
+  // effect runs on the same commit and unmounts `/learn`, cancelling this timer
+  // so `/match` never double-mounts.
+  useEffect(() => {
+    if (!gameState || routedRef.current) return;
+    if (pathnameRef.current !== '/learn') return;
+    const timer = setTimeout(() => {
+      if (routedRef.current) return;
+      if (pathnameRef.current !== '/learn') return;
+      routedRef.current = true;
+      router.replace('/match?solo=1');
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [gameState, router]);
+
+  const handleBackToLobby = useCallback(() => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/');
+    }
+  }, [router]);
+
+  const handleOpenTiles = useCallback(() => {
+    router.push('/tiles');
+  }, [router]);
+
+  const handleSelectStep = useCallback(
+    (index: number) => {
+      shouldScrollFeedbackRef.current = false;
+      cancelPendingFeedbackScroll();
+      setShowFinish(false);
+      setChaptersOpen(false);
+      visit(index);
+      mainScrollRef.current?.scrollTo({ y: 0, animated: false });
+      practiceScrollRef.current?.scrollTo({ y: 0, animated: false });
+    },
+    [visit, cancelPendingFeedbackScroll],
+  );
+
+  const handleSelectFinish = useCallback(() => {
+    shouldScrollFeedbackRef.current = false;
+    cancelPendingFeedbackScroll();
+    setShowFinish(true);
+    setChaptersOpen(false);
+    mainScrollRef.current?.scrollTo({ y: 0, animated: false });
+  }, [cancelPendingFeedbackScroll]);
+
+  const handleBackStep = useCallback(() => {
+    shouldScrollFeedbackRef.current = false;
+    cancelPendingFeedbackScroll();
+    if (showFinish) {
+      setShowFinish(false);
+      return;
+    }
+    if (stepIndex > 0) {
+      handleSelectStep(stepIndex - 1);
+    }
+  }, [showFinish, stepIndex, handleSelectStep, cancelPendingFeedbackScroll]);
+
+  const handleNextStep = useCallback(() => {
+    if (showFinish || selectedByStep[stepId] !== stepCorrect) return;
+    shouldScrollFeedbackRef.current = false;
+    cancelPendingFeedbackScroll();
+    if (stepIndex < STEPS.length - 1) {
+      handleSelectStep(stepIndex + 1);
+    } else {
+      setShowFinish(true);
+      mainScrollRef.current?.scrollTo({ y: 0, animated: false });
+    }
+  }, [
+    showFinish,
+    selectedByStep,
+    stepId,
+    stepCorrect,
+    stepIndex,
+    handleSelectStep,
+    cancelPendingFeedbackScroll,
+  ]);
+
+  const handleReviewStep = useCallback(
+    (index: number) => {
+      setSelectedByStep({});
+      handleSelectStep(index);
+    },
+    [handleSelectStep],
+  );
+
+  const handleSelectOption = useCallback(
+    (choiceIndex: number) => {
+      if (!stepId) return;
+      shouldScrollFeedbackRef.current = true;
+      setSelectedByStep((prev) => ({ ...prev, [stepId]: choiceIndex }));
+      if (choiceIndex === stepCorrect) {
+        complete(stepId);
+      }
+    },
+    [stepId, stepCorrect, complete],
+  );
+
+  const handleStartGuidedHand = useCallback(() => {
+    transport.joinSoloTutorial('basics');
+  }, [transport]);
+
+  const chapterNumber = useMemo(() => getChapterNumber(stepIndex), [stepIndex]);
+
+  if (!step) return null;
+
+  const selectedOption = selectedByStep[step.id];
+  const hasSelection = selectedOption !== undefined;
+  const selectedChoice = hasSelection ? step.choices[selectedOption] : undefined;
+  const isCorrect = hasSelection && selectedOption === step.correct;
+
+  const headerHeight = isDesktop ? 56 : isLandscape ? 44 : 52;
+  const footerHeight = isDesktop ? 64 : isLandscape ? 52 : 64;
+  const outerGutter = isDesktop ? 24 : 12;
+  const progressPct = showFinish ? 100 : Math.round(((stepIndex + 1) / STEPS.length) * 100);
+
+  const header = (
+    <View
+      style={{
+        paddingTop: insets.top,
+        backgroundColor: MENU.void0,
+        borderBottomWidth: 1,
+        borderBottomColor: MENU.hairlineSoft,
+      }}
+    >
+      <View
+        style={{
+          height: headerHeight,
+          width: '100%',
+          maxWidth: isDesktop ? 1040 + outerGutter * 2 : undefined,
+          alignSelf: 'center',
+          paddingHorizontal: outerGutter,
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 8,
+        }}
+      >
+        <Pressable
+          onPress={handleBackToLobby}
+          accessibilityRole="button"
+          accessibilityLabel="Back to Lobby"
+          style={({ pressed }) => ({
+            minHeight: 44,
+            minWidth: 44,
+            paddingHorizontal: 8,
+            borderRadius: 10,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 4,
+            backgroundColor: pressed ? MENU.fillHi : 'transparent',
+            ...HOVER_TRANSITION,
+          })}
+        >
+          <ChevronLeftIcon size={12} color={MENU.text} />
+          <Text style={[TYPE.sans, { fontSize: 14, fontWeight: '600', color: MENU.text }]}>
+            Lobby
+          </Text>
+        </Pressable>
+
+        {!isDesktop ? (
+          <Pressable
+            testID="course-chapters"
+            onPress={() => setChaptersOpen(true)}
+            accessibilityRole="button"
+            accessibilityLabel="Chapters"
+            style={({ pressed }) => ({
+              minHeight: 44,
+              minWidth: 44,
+              paddingHorizontal: 14,
+              borderRadius: 999,
+              alignItems: 'center',
+              justifyContent: 'center',
+              backgroundColor: pressed ? MENU.fillHi : MENU.fill,
+              borderWidth: 1,
+              borderColor: MENU.hairline,
+              ...HOVER_TRANSITION,
+            })}
+          >
+            <Text style={[TYPE.sans, { fontSize: 13, fontWeight: '600', color: MENU.text }]}>
+              Chapters
+            </Text>
+          </Pressable>
+        ) : (
+          <Text style={[TYPE.label, { color: MENU.goldMuted }]}>Beginner Course</Text>
+        )}
+
+        <Pressable
+          testID="course-tiles"
+          onPress={handleOpenTiles}
+          accessibilityRole="button"
+          accessibilityLabel="Tile reference"
+          style={({ pressed }) => ({
+            minHeight: 44,
+            minWidth: 44,
+            paddingHorizontal: 10,
+            borderRadius: 10,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: pressed ? MENU.fillHi : 'transparent',
+            ...HOVER_TRANSITION,
+          })}
+        >
+          <Text style={[TYPE.sans, { fontSize: 14, fontWeight: '600', color: MENU.gold }]}>
+            Tiles
+          </Text>
+        </Pressable>
+      </View>
+
+      <View
+        style={{
+          width: '100%',
+          maxWidth: isDesktop ? 1040 + outerGutter * 2 : undefined,
+          alignSelf: 'center',
+          paddingHorizontal: outerGutter,
+          paddingBottom: isLandscape ? 6 : 10,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 12,
+        }}
+      >
+        <View
+          style={{
+            flex: 1,
+            height: 4,
+            borderRadius: 999,
+            backgroundColor: MENU.fillHi,
+            overflow: 'hidden',
+          }}
+        >
+          <View
+            style={{
+              height: '100%',
+              width: `${progressPct}%`,
+              backgroundColor: MENU.gold,
+              borderRadius: 999,
+            }}
+          />
+        </View>
+        <Text style={[TYPE.small, { color: MENU.text2, fontWeight: '600' }]}>
+          {showFinish ? 'Summary' : `Step ${stepIndex + 1} of ${STEPS.length}`}
+        </Text>
+      </View>
+    </View>
+  );
+
+  const explanationSection = (
+    <View style={{ gap: isDesktop ? 16 : 10 }}>
+      <View style={{ gap: 4 }}>
+        <Text style={[TYPE.label, { color: MENU.goldMuted }]}>
+          Chapter {chapterNumber} · {step.chapter}
+        </Text>
+        <Text testID="course-title" style={heading(isDesktop ? 34 : 24)}>
+          {step.title}
+        </Text>
+      </View>
+
+      <Text
+        style={[
+          TYPE.sans,
+          {
+            fontSize: isDesktop ? 16 : 15,
+            lineHeight: isDesktop ? 23 : 21,
+            color: MENU.text2,
+          },
+        ]}
+      >
+        {step.body}
+      </Text>
+
+      <CourseDiagram
+        step={step}
+        isDesktop={isDesktop}
+        isLandscape={isLandscape}
+        viewportWidth={width}
+      />
+    </View>
+  );
+
+  const practiceSection = (
+    <View style={{ gap: isDesktop ? 12 : 8 }}>
+      <Text
+        style={[
+          TYPE.sans,
+          {
+            fontSize: isDesktop ? 16 : 15,
+            lineHeight: isDesktop ? 23 : 21,
+            fontWeight: '700',
+            color: MENU.text,
+          },
+        ]}
+      >
+        {step.question}
+      </Text>
+
+      <View style={{ gap: isDesktop ? 8 : 6 }}>
+        {step.choices.map((choice, idx) => {
+          const isSelected = selectedOption === idx;
+          const choiceCorrect = idx === step.correct;
+          const borderColor = isSelected
+            ? choiceCorrect
+              ? MENU.success
+              : MENU.redEdge
+            : MENU.hairline;
+          const bgColor = isSelected
+            ? choiceCorrect
+              ? MENU.successTint
+              : MENU.redTint
+            : MENU.fill;
+
+          return (
+            <Pressable
+              key={`${step.id}-choice-${idx}`}
+              testID={`course-option-${idx}`}
+              accessibilityRole="button"
+              accessibilityLabel={choice.label}
+              accessibilityState={{ selected: isSelected }}
+              onPress={() => handleSelectOption(idx)}
+              style={({ pressed }) => ({
+                minHeight: 44,
+                paddingHorizontal: 12,
+                paddingVertical: isDesktop ? 10 : 8,
+                borderRadius: 12,
+                borderWidth: 1,
+                borderColor,
+                backgroundColor: pressed && !isSelected ? MENU.fillHi : bgColor,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+                ...HOVER_TRANSITION,
+              })}
+            >
+              <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                {choice.tiles && choice.tiles.length > 0 ? (
+                  <View style={{ flexDirection: 'row', gap: 6, flexShrink: 0 }}>
+                    {choice.tiles.map((face, tIdx) => (
+                      <Tile
+                        key={`${step.id}-c${idx}-t${tIdx}-${face}`}
+                        tile={faceTile(face)}
+                        width={isLandscape ? 34 : 40}
+                        height={isLandscape ? 48 : 56}
+                      />
+                    ))}
+                  </View>
+                ) : null}
+                <Text
+                  style={[
+                    TYPE.sans,
+                    {
+                      flex: 1,
+                      fontSize: 14,
+                      lineHeight: 19,
+                      fontWeight: isSelected ? '700' : '500',
+                      color: MENU.text,
+                    },
+                  ]}
+                >
+                  {choice.label}
+                </Text>
+              </View>
+
+              {isSelected ? (
+                <View
+                  style={{
+                    width: 24,
+                    height: 24,
+                    borderRadius: 999,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: choiceCorrect ? MENU.success : MENU.red,
+                  }}
+                >
+                  {choiceCorrect ? (
+                    <CheckIcon size={13} color={MENU.ivory} />
+                  ) : (
+                    <RetryIcon size={13} color={MENU.ivory} />
+                  )}
+                </View>
+              ) : null}
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {selectedChoice ? (
+        <View
+          key={`${step.id}-${selectedOption}`}
+          testID="course-feedback"
+          onLayout={() => {
+            if (!shouldScrollFeedbackRef.current) return;
+            shouldScrollFeedbackRef.current = false;
+            cancelPendingFeedbackScroll();
+            scrollRafRef.current = requestAnimationFrame(() => {
+              scrollRafRef.current = null;
+              const targetScroll = isLandscape ? practiceScrollRef.current : mainScrollRef.current;
+              targetScroll?.scrollToEnd({ animated: true });
+            });
+          }}
+          style={{
+            padding: 12,
+            borderRadius: 12,
+            borderWidth: 1,
+            borderColor: isCorrect ? MENU.success : MENU.redEdge,
+            backgroundColor: isCorrect ? MENU.successTint : MENU.redTint,
+            flexDirection: 'row',
+            alignItems: 'flex-start',
+            gap: 10,
+          }}
+        >
+          <View style={{ paddingTop: 2 }}>
+            {isCorrect ? (
+              <CheckIcon size={16} color={MENU.success} />
+            ) : (
+              <RetryIcon size={16} color={MENU.red} />
+            )}
+          </View>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text
+              style={[
+                TYPE.sans,
+                {
+                  fontSize: 13,
+                  fontWeight: '700',
+                  color: isCorrect ? '#6BCD93' : MENU.gold,
+                },
+              ]}
+            >
+              {isCorrect ? 'Correct' : 'Try again — pick another option'}
+            </Text>
+            <Text style={[TYPE.sans, { fontSize: 14, lineHeight: 20, color: MENU.text }]}>
+              {isCorrect
+                ? selectedChoice.feedback.replace(/^Correct[.,!:]\s*/i, '')
+                : selectedChoice.feedback}
+            </Text>
+          </View>
+        </View>
+      ) : null}
+    </View>
+  );
+
+  const footer = (
+    <View
+      style={{
+        backgroundColor: MENU.void0,
+        borderTopWidth: 1,
+        borderTopColor: MENU.hairlineSoft,
+        paddingBottom: insets.bottom,
+      }}
+    >
+      <View
+        style={{
+          height: footerHeight,
+          width: '100%',
+          maxWidth: isDesktop ? 1040 + outerGutter * 2 : undefined,
+          alignSelf: 'center',
+          paddingHorizontal: outerGutter,
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 12,
+        }}
+      >
+        <GlassButton
+          size={isLandscape ? 'sm' : 'md'}
+          testID="course-back"
+          accessibilityLabel="Previous step"
+          disabled={!showFinish && stepIndex === 0}
+          onPress={handleBackStep}
+          style={{ minHeight: 44, minWidth: 100 }}
+        >
+          ‹ Back
+        </GlassButton>
+
+        {!showFinish ? (
+          isCorrect ? (
+            <GoldButton
+              size={isLandscape ? 'sm' : 'md'}
+              testID="course-next"
+              accessibilityLabel={stepIndex === STEPS.length - 1 ? 'Finish course' : 'Continue'}
+              onPress={handleNextStep}
+              style={{ minHeight: 44, minWidth: 132 }}
+            >
+              {stepIndex === STEPS.length - 1 ? 'Finish →' : 'Continue →'}
+            </GoldButton>
+          ) : (
+            <GlassButton
+              size={isLandscape ? 'sm' : 'md'}
+              testID="course-next"
+              accessibilityLabel={stepIndex === STEPS.length - 1 ? 'Finish course' : 'Continue'}
+              disabled
+              onPress={handleNextStep}
+              style={{ minHeight: 44, minWidth: 132 }}
+            >
+              {stepIndex === STEPS.length - 1 ? 'Finish →' : 'Continue →'}
+            </GlassButton>
+          )
+        ) : (
+          <View />
+        )}
+      </View>
+    </View>
+  );
+
+  const finishNode = (
+    <CourseFinish
+      completed={completed}
+      isDesktop={isDesktop}
+      onStartGuidedHand={handleStartGuidedHand}
+      onJumpToStep={handleReviewStep}
+      onBackToLobby={handleBackToLobby}
+    />
+  );
+
+  return (
+    <View style={{ flex: 1, backgroundColor: MENU.void0 }}>
+      {header}
+
+      {isDesktop ? (
+        <View
+          style={{
+            flex: 1,
+            width: '100%',
+            maxWidth: 1040 + outerGutter * 2,
+            alignSelf: 'center',
+            paddingHorizontal: outerGutter,
+            paddingVertical: 24,
+            flexDirection: 'row',
+            gap: 32,
+          }}
+        >
+          <View
+            style={{
+              width: 240,
+              ...glass({ radius: 16 }),
+              overflow: 'hidden',
+            }}
+          >
+            <CourseChapters
+              currentIndex={stepIndex}
+              completed={completed}
+              isFinishActive={showFinish}
+              onSelectStep={handleSelectStep}
+              onSelectFinish={handleSelectFinish}
+            />
+          </View>
+
+          <ScrollView
+            ref={mainScrollRef}
+            style={{ flex: 1, maxWidth: 720 }}
+            contentContainerStyle={{ gap: 24, paddingBottom: 24 }}
+            showsVerticalScrollIndicator={false}
+          >
+            {showFinish ? (
+              finishNode
+            ) : (
+              <>
+                {explanationSection}
+                {practiceSection}
+              </>
+            )}
+          </ScrollView>
+        </View>
+      ) : isLandscape ? (
+        showFinish ? (
+          <ScrollView
+            ref={mainScrollRef}
+            style={{ flex: 1 }}
+            contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 14 }}
+          >
+            {finishNode}
+          </ScrollView>
+        ) : (
+          <View
+            style={{
+              flex: 1,
+              flexDirection: 'row',
+              paddingHorizontal: 12,
+              gap: 16,
+            }}
+          >
+            <ScrollView
+              ref={mainScrollRef}
+              style={{ flex: 1 }}
+              contentContainerStyle={{ paddingVertical: 12 }}
+              showsVerticalScrollIndicator={false}
+            >
+              {explanationSection}
+            </ScrollView>
+            <ScrollView
+              ref={practiceScrollRef}
+              style={{ flex: 1 }}
+              contentContainerStyle={{ paddingVertical: 12 }}
+              showsVerticalScrollIndicator={false}
+            >
+              {practiceSection}
+            </ScrollView>
+          </View>
+        )
+      ) : (
+        <ScrollView
+          ref={mainScrollRef}
+          style={{ flex: 1 }}
+          contentContainerStyle={{
+            paddingHorizontal: 12,
+            paddingVertical: 10,
+            gap: 12,
+          }}
+          showsVerticalScrollIndicator={false}
+        >
+          {showFinish ? (
+            finishNode
+          ) : (
+            <>
+              {explanationSection}
+              {practiceSection}
+            </>
+          )}
+        </ScrollView>
+      )}
+
+      {footer}
+
+      <GlassSheet
+        open={chaptersOpen}
+        title="Chapters"
+        onClose={() => setChaptersOpen(false)}
+        placement={Platform.OS === 'web' ? 'center' : 'bottom'}
+      >
+        <View style={{ maxHeight: 480 }}>
+          <CourseChapters
+            currentIndex={stepIndex}
+            completed={completed}
+            isFinishActive={showFinish}
+            onSelectStep={handleSelectStep}
+            onSelectFinish={handleSelectFinish}
+          />
+        </View>
+      </GlassSheet>
+    </View>
+  );
+}
