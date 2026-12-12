@@ -7,20 +7,20 @@ import type { CSSProperties, ReactNode } from 'react';
  * semantics for free. Web-only — this tree never renders on native.
  */
 export const GLASS = {
-  bg: 'rgba(14,20,17,0.62)',
-  bgStrong: 'rgba(14,20,17,0.82)',
-  border: '1px solid rgba(255,255,255,0.12)',
-  borderGold: '1px solid rgba(216,168,90,0.55)',
-  shadow: '0 12px 40px rgba(0,0,0,0.35)',
-  blur: 'blur(16px) saturate(140%)',
+  bg: 'rgba(12,25,21,0.88)',
+  bgStrong: 'rgba(12,25,21,0.94)',
+  border: '1px solid rgba(244,238,225,0.14)',
+  borderGold: '1px solid rgba(216,168,90,0.5)',
+  shadow: '0 6px 18px rgba(0,0,0,0.28)',
+  blur: 'blur(8px) saturate(115%)',
   text: 'rgba(255,255,255,0.92)',
-  text2: 'rgba(255,255,255,0.62)',
-  gold: '#d8a85a',
+  text2: 'rgba(244,238,225,0.68)',
+  gold: '#D8A85A',
   goldInk: '#2a2418',
   red: '#b14d3a',
   success: '#3aa066',
   font: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
-  serif: "'Noto Serif TC', 'Noto Serif CJK TC', serif",
+  serif: "Georgia, 'Noto Serif TC', 'Noto Serif CJK TC', serif",
 } as const;
 
 export const glassStyle = (extra?: CSSProperties): CSSProperties => ({
@@ -39,8 +39,8 @@ export const glassStyle = (extra?: CSSProperties): CSSProperties => ({
 export const labelStyle: CSSProperties = {
   fontSize: 11,
   textTransform: 'uppercase',
-  letterSpacing: 2,
-  fontWeight: 700,
+  letterSpacing: 1.6,
+  fontWeight: 600,
   color: GLASS.text2,
   fontFamily: GLASS.font,
 };
@@ -94,9 +94,9 @@ export function GlassButton({
     padding: '0 16px',
     borderRadius: 12,
     fontFamily: GLASS.font,
-    fontWeight: 800,
+    fontWeight: 650,
     fontSize: 13,
-    letterSpacing: 0.3,
+    letterSpacing: 0.2,
     display: 'inline-flex',
     alignItems: 'center',
     justifyContent: 'center',
@@ -109,17 +109,17 @@ export function GlassButton({
   };
   const kinds: Record<GlassButtonKind, CSSProperties> = {
     primary: {
-      background: 'linear-gradient(180deg, #e6ba6c 0%, #d8a85a 100%)',
+      background: 'linear-gradient(180deg, #e2b568 0%, #D8A85A 100%)',
       color: GLASS.goldInk,
-      border: '1px solid rgba(255,235,190,0.55)',
-      boxShadow: '0 8px 24px rgba(216,168,90,0.28), inset 0 1px 0 rgba(255,255,255,0.35)',
+      border: '1px solid rgba(255,235,190,0.5)',
+      boxShadow: '0 4px 14px rgba(216,168,90,0.24), inset 0 1px 0 rgba(255,244,220,0.3)',
     },
     secondary: {
       background: GLASS.bg,
       backdropFilter: GLASS.blur,
       WebkitBackdropFilter: GLASS.blur,
       color: GLASS.text,
-      border: GLASS.borderGold,
+      border: GLASS.border,
       boxShadow: GLASS.shadow,
     },
     destructive: {

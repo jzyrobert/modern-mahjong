@@ -101,9 +101,12 @@ export function collectChromeRects({
 }: CollectOptions): HaloRect[] {
   const out: HaloRect[] = [];
   const targetSel = activeTargetId ? `[${TARGET_ATTR}="${activeTargetId}"]` : null;
+  const handParked =
+    activeTargetId === 'dice-ceremony' && doc.querySelector('[data-hand-parked="true"]') !== null;
   const nodes = Array.from(doc.querySelectorAll<HTMLElement>(SELECTOR));
   for (const el of nodes) {
     if (el.closest(`[${OVERLAY_ATTR}], [${IGNORE_ATTR}]`)) continue;
+    if (handParked && el.dataset.testid === 'own-hand-tile') continue;
     const inTarget = targetSel !== null && el.closest(targetSel) !== null;
     if (inTarget && !focusBand) continue;
     // An element that *contains* the spotlit target is the slot it sits

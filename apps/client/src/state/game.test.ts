@@ -1,6 +1,6 @@
 import type { Event as EngineEvent, OpeningRolls, Tile } from '@mahjong/game-logic';
 import { tileId } from '@mahjong/game-logic';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadSettings, useGame } from './game';
 
 // Re-derivation of LOG_CAPACITY from the module under test — kept
@@ -373,7 +373,41 @@ describe('loadSettings (persisted-shape migration)', () => {
   it('returns DEFAULT_SETTINGS when no value is persisted', () => {
     const s = loadSettings();
     expect(s.lobbyRulePrefs).toEqual({ faanMin: 0, turnTimeoutMs: 0 });
-    expect(s.felt).toBe('sage');
+    expect(s.felt).toBe('jade');
+    expect(s.tileBack).toBe('mint');
+  });
+
+  it('defaults classic renderer and non-web environments to sage/blue when skins are omitted, while preserving explicit overrides', () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ renderer: 'classic' }));
+    const classic = loadSettings();
+    expect(classic.felt).toBe('sage');
+    expect(classic.tileBack).toBe('blue');
+
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ renderer: 'classic', felt: 'jade', tileBack: 'mint' }),
+    );
+    const classicExplicit = loadSettings();
+    expect(classicExplicit.felt).toBe('jade');
+    expect(classicExplicit.tileBack).toBe('mint');
+
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ renderer: '3d', felt: 'sage', tileBack: 'blue' }),
+    );
+    const explicit = loadSettings();
+    expect(explicit.felt).toBe('sage');
+    expect(explicit.tileBack).toBe('blue');
+
+    localStorage.removeItem(STORAGE_KEY);
+    vi.stubGlobal('document', undefined);
+    try {
+      const nativeFresh = loadSettings();
+      expect(nativeFresh.felt).toBe('sage');
+      expect(nativeFresh.tileBack).toBe('blue');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('backfills lobbyRulePrefs when the persisted shape is pre-#372 (key absent)', () => {
@@ -451,8 +485,8 @@ describe('loadSettings (persisted-shape migration)', () => {
     expect(s).toEqual({
       renderer: 'auto',
       quality: 'auto',
-      felt: 'sage',
-      tileBack: 'blue',
+      felt: 'jade',
+      tileBack: 'mint',
       animations: true,
       sound: true,
       discardHint: false,

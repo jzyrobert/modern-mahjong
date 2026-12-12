@@ -95,13 +95,13 @@ export function CardHeader({
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: compact ? 10 : 12 }}>
       <IconSwatch icon={icon} accent={accent} size={compact ? 34 : 40} />
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Text style={[TYPE.cardTitle, compact ? { fontSize: 15, lineHeight: 18 } : null]}>
+        <Text style={[TYPE.cardTitle, compact ? { fontSize: 15, lineHeight: 19 } : null]}>
           {title}
         </Text>
         <Text
           style={[
             TYPE.cardSubtitle,
-            compact ? { fontSize: 11, lineHeight: 14 } : null,
+            compact ? { fontSize: 12, lineHeight: 16 } : null,
             { marginTop: 2 },
           ]}
           numberOfLines={1}

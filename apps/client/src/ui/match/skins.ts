@@ -16,8 +16,8 @@ export const FELT_SKINS: Record<FeltSkin, { name: string; top: string; bottom: s
   },
   jade: {
     name: 'Jade',
-    top: '#3a8b6a',
-    bottom: '#1f5a44',
+    top: '#17483A',
+    bottom: '#10382F',
   },
   ocean: {
     name: 'Ocean',

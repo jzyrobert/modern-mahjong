@@ -168,19 +168,19 @@ export function flightFor(
   const d = (ms: number) => (rm ? Math.min(ms, 120) : ms);
   if (prev === null) return { kind: 'rise', duration: d(320), arc: 0, spin: 0, ease: easeOutCubic };
   if ((prev === 'wall' || prev === 'deadWall') && (next === 'hand' || next === 'oppHand')) {
-    return { kind: 'draw', duration: d(560), arc: rm ? 0 : 1.8, spin: 0, ease: easeInOutCubic };
+    return { kind: 'draw', duration: d(340), arc: rm ? 0 : 0.85, spin: 0, ease: easeInOutCubic };
   }
   if ((prev === 'hand' || prev === 'oppHand') && next === 'discard') {
     return {
       kind: 'discard',
-      duration: d(520),
-      arc: rm ? 0 : 1.4,
-      spin: rm ? 0 : 0.9,
+      duration: d(320),
+      arc: rm ? 0 : 0.7,
+      spin: rm ? 0 : 0.25,
       ease: easeInOutCubic,
     };
   }
   if (prev === 'discard' && next === 'meld') {
-    return { kind: 'claim', duration: d(520), arc: rm ? 0 : 0.7, spin: 0, ease: easeInOutCubic };
+    return { kind: 'claim', duration: d(360), arc: rm ? 0 : 0.4, spin: 0, ease: easeInOutCubic };
   }
   if (prev === 'oppHand' && (next === 'oppHand' || next === 'meld') && next !== prev) {
     return { kind: 'reveal', duration: d(480), arc: rm ? 0 : 0.5, spin: 0, ease: easeInOutCubic };

@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react';
 import { TutorialTarget } from '../../../ui/tutorial/TargetRegistry';
-import { GLASS, glassStyle, labelStyle } from './glass';
+import { GLASS, glassStyle } from './glass';
 
 export interface TurnChipProps {
   /** It is the user's turn (draw or discard). */
@@ -43,7 +43,7 @@ export function TurnChip({
   size = 'default',
 }: TurnChipProps) {
   const minHeight = size === 'large' ? 48 : size === 'dense' ? 34 : 40;
-  const fontSize = size === 'large' ? 13 : size === 'dense' ? 10 : 11;
+  const fontSize = size === 'large' ? 14 : size === 'dense' ? 11.5 : 13;
   const label = isMyTurn
     ? `Your turn · ${needsDraw ? 'draw' : 'discard'}${turnCountdown !== null ? ` · ${turnCountdown}s` : ''}`
     : claimsOpen
@@ -70,10 +70,10 @@ export function TurnChip({
           size === 'large' ? '0 22px 0 16px' : size === 'dense' ? '0 12px 0 10px' : '0 16px 0 12px',
         minHeight,
         borderRadius: 999,
-        border: isMyTurn ? '1px solid rgba(216,168,90,0.7)' : GLASS.border,
-        background: isMyTurn ? 'rgba(216,168,90,0.16)' : GLASS.bg,
+        border: isMyTurn ? '1px solid rgba(216,168,90,0.75)' : GLASS.border,
+        background: isMyTurn ? 'rgba(216,168,90,0.14)' : GLASS.bg,
         boxShadow: isMyTurn
-          ? '0 0 0 1px rgba(216,168,90,0.18), 0 0 22px rgba(216,168,90,0.35), 0 12px 40px rgba(0,0,0,0.35)'
+          ? '0 0 0 1px rgba(216,168,90,0.16), 0 6px 18px rgba(0,0,0,0.28)'
           : GLASS.shadow,
         pointerEvents: 'none',
         whiteSpace: 'nowrap',
@@ -93,9 +93,10 @@ export function TurnChip({
       />
       <span
         style={{
-          ...labelStyle,
+          fontFamily: GLASS.font,
           fontSize,
-          letterSpacing: size === 'large' ? 1.8 : 1.4,
+          fontWeight: 600,
+          letterSpacing: 0.2,
           color: isMyTurn ? GLASS.gold : GLASS.text,
         }}
       >

@@ -82,10 +82,9 @@ function DesktopLobby() {
 
   const onlineCard = (
     <ModeCard
-      accent
       title="Online match"
       subtitle="Play with friends over the internet"
-      icon={<GlobeIcon color={MENU.goldHi} />}
+      icon={<GlobeIcon color={MENU.text} />}
       testID="mode-online"
     >
       <MenuTextField
@@ -126,9 +125,10 @@ function DesktopLobby() {
 
   const practiceCard = (
     <ModeCard
+      accent
       title="Practice vs bots"
       subtitle="Single device · no connection"
-      icon={<BotIcon color={MENU.text} />}
+      icon={<BotIcon color={MENU.goldHi} />}
       testID="mode-practice"
     >
       <Text style={TYPE.body}>
@@ -220,19 +220,19 @@ function DesktopLobby() {
     columns === 3
       ? [
           [
-            <Reveal key="online" index={0}>
-              {onlineCard}
-            </Reveal>,
-            <Reveal key="replays" index={1} style={GROW}>
-              {replaysCard}
-            </Reveal>,
-          ],
-          [
             <Reveal key="practice" index={0}>
               {practiceCard}
             </Reveal>,
             <Reveal key="lan" index={1} style={GROW}>
               {lanCard}
+            </Reveal>,
+          ],
+          [
+            <Reveal key="online" index={0}>
+              {onlineCard}
+            </Reveal>,
+            <Reveal key="replays" index={1} style={GROW}>
+              {replaysCard}
             </Reveal>,
           ],
           [
@@ -243,16 +243,16 @@ function DesktopLobby() {
         ]
       : [
           [
-            <Reveal key="online" index={0}>
-              {onlineCard}
+            <Reveal key="practice" index={0}>
+              {practiceCard}
             </Reveal>,
             <Reveal key="tutorial" index={1} style={GROW}>
               {tutorialCard}
             </Reveal>,
           ],
           [
-            <Reveal key="practice" index={0}>
-              {practiceCard}
+            <Reveal key="online" index={0}>
+              {onlineCard}
             </Reveal>,
             <Reveal key="lan" index={1}>
               {lanCard}

@@ -18,6 +18,7 @@ import {
   LOBBY_PORTRAIT_ELEV_DEG,
   LOBBY_PORTRAIT_FELT_BAND,
   LOBBY_PORTRAIT_WALL_PX,
+  LOBBY_SIDE_SAFE_PX,
   LOBBY_WALL_POINT,
   lobbyCameraFor,
   waitingTableState,
@@ -82,6 +83,7 @@ describe('waiting table', () => {
   test('phone-landscape lobby camera: the near wall row fills the felt band under the panel', () => {
     for (const [w, h] of [
       [915, 412],
+      [844, 390],
       [740, 360],
     ] as const) {
       const p = lobbyCameraFor(w, h, false);
@@ -113,5 +115,11 @@ describe('waiting table', () => {
       target: [0, 0, 1.5],
       fov: 40,
     });
+    // Desktop side-column (1366x768) frames the near-right rail inside the safe margin.
+    const sidePreset = lobbyCameraFor(1366, 768, true);
+    const outer = FELT_HALF + RAIL_WIDTH;
+    expect(px(sidePreset, 1366, 768, new Vector3(outer, 0, outer)).x).toBeLessThanOrEqual(
+      1366 - LOBBY_SIDE_SAFE_PX + 1,
+    );
   });
 });

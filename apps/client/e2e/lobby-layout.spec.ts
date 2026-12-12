@@ -38,8 +38,8 @@ test.describe('Lobby mode cards', () => {
     // three secondary rows). `Practice vs bots` is a primary card
     // even though the subtitle is shorter than its desktop sibling.
     const rowNames = [
-      /^Online match$/,
       /^Practice vs bots$/,
+      /^Online match$/,
       /^Tutorial$/,
       /^LAN \/ offline$/,
       /^Replays$/,

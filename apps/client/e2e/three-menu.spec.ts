@@ -1,17 +1,16 @@
 import { expect, test } from './_helpers';
 
 /**
- * Three.js menu backdrop (`src/three/menu/`). Pins the 3D renderer,
+ * Three.js menu hero (`src/three/menu/`). Pins the 3D renderer,
  * loads the lobby at phone + desktop, and asserts the contract from
  * ARCHITECTURE.md §8: zero console / page errors, `__MAHJONG_PERF__`
- * (the page total over both menu canvases) published within the menu
- * budget (≤ 20 draw calls, ≤ 80 k triangles, ≤ 10 programs), the
- * scenes idle / throttle once the intro has settled, and every DOM hit
- * target the legacy lobby specs rely on still exists over the canvas.
+ * published within the menu budget (≤ 20 draw calls, ≤ 80 k triangles,
+ * ≤ 10 programs), a single WebGL canvas (`menu-3d-hero`) inside the
+ * lobby's hero band (`hero-band`) that settles to zero idle frames once
+ * the intro has finished, and every DOM hit target the legacy lobby
+ * specs rely on still exists.
  *
- * Two canvases draw the menu: the drift field in the fixed backdrop
- * (`menu-3d`) and the hero rack + dice inside the lobby's hero band
- * (`menu-3d-hero`), which is ScrollView content — the rack scrolls
+ * The hero rack + dice canvas is ScrollView content — the rack scrolls
  * with the title on the compositor, so no scroll handler re-aims a
  * camera (`viewOffsetApplies` must not move across a scroll).
  */
@@ -30,12 +29,6 @@ interface PerfSnapshot {
 const MENU_BUDGET = { drawCalls: 20, triangles: 80_000, programs: 10, textures: 10 };
 
 interface MenuDebug {
-  occluders: number;
-  reseeded: boolean;
-  visible: number;
-  parked: number;
-  fades: number[];
-  tiles: { x: number; y: number; r: number; fade: number }[];
   dice: number[];
   diceRects: { x: number; y: number; r: number }[];
   rack: { x: number; y: number; w: number; h: number };
@@ -46,25 +39,17 @@ interface MenuDebug {
   viewOffsetApplies: number;
   /** Hero re-fits (camera ease + tile tweens) since build. */
   heroRelayouts: number;
-  /** Drift field re-fits (eased camera, field re-projected) since build. */
-  driftRelayouts: number;
   /** Hero scenes built on the page (1 = never remounted). */
   heroBuilds: number;
 }
 
-/** The two menu canvases' CSS boxes and drawing-buffer sizes. */
-async function canvasSizes(page: import('@playwright/test').Page) {
+/** The hero canvas's CSS box and drawing-buffer size. */
+async function heroCanvasSize(page: import('@playwright/test').Page) {
   return page.evaluate(() => {
-    const box = (sel: string) => {
-      const c = document.querySelector<HTMLCanvasElement>(sel);
-      if (!c) throw new Error(`missing ${sel}`);
-      const r = c.getBoundingClientRect();
-      return { w: r.width, h: r.height, bufW: c.width, bufH: c.height };
-    };
-    return {
-      hero: box('[data-testid="menu-3d-hero"] canvas'),
-      drift: box('[data-testid="menu-3d"] canvas'),
-    };
+    const c = document.querySelector<HTMLCanvasElement>('[data-testid="menu-3d-hero"] canvas');
+    if (!c) throw new Error('missing [data-testid="menu-3d-hero"] canvas');
+    const r = c.getBoundingClientRect();
+    return { w: r.width, h: r.height, bufW: c.width, bufH: c.height };
   });
 }
 
@@ -88,8 +73,8 @@ async function titleBoxes(
   return { heading, tagline, bottom };
 }
 
-/** The 3D flow's page ground (`MENU.void0`, #0b120f) as CSS reports it. */
-const VOID_RGB = 'rgb(11, 18, 15)';
+/** The 3D flow's page ground (`MENU.void0`, #0b1512) as CSS reports it. */
+const VOID_RGB = 'rgb(11, 21, 18)';
 const CREAM_RGB = 'rgb(241, 234, 220)';
 
 async function pageGround(page: import('@playwright/test').Page) {
@@ -106,19 +91,37 @@ async function pageGround(page: import('@playwright/test').Page) {
  * accent both fall outside), plus the mean luminance and the largest
  * channel value seen. With `hideCanvas` (the default) the WebGL canvas
  * is hidden for the capture so the *DOM* ground is what is measured —
- * a drifting ivory tile face is the same hue as the cream this guards
- * against; the app-bar probe keeps it visible on purpose.
+ * an ivory tile face is the same hue as the cream this guards against;
+ * the app-bar probe keeps it visible on purpose. When `hideForeground`
+ * is set, foreground text and controls (`Text`, headings, buttons,
+ * inputs, icons) are temporarily hidden via CSS so `#F5EFE0` copy in
+ * the strip is excluded while all background wrappers remain visible.
  */
 async function sampleStrip(
   page: import('@playwright/test').Page,
   clip: Box,
-  { hideCanvas = true }: { hideCanvas?: boolean } = {},
+  {
+    hideCanvas = true,
+    hideForeground = false,
+  }: { hideCanvas?: boolean; hideForeground?: boolean } = {},
 ): Promise<{ total: number; cream: number; meanLum: number; maxChannel: number }> {
-  if (hideCanvas)
-    await page.evaluate(() => {
-      for (const c of Array.from(document.querySelectorAll('canvas')))
-        c.style.visibility = 'hidden';
-    });
+  if (hideCanvas || hideForeground)
+    await page.evaluate(
+      ({ canvas, fg }) => {
+        if (canvas) {
+          for (const c of Array.from(document.querySelectorAll('canvas')))
+            c.style.visibility = 'hidden';
+        }
+        if (fg) {
+          const style = document.createElement('style');
+          style.id = '__e2e_hide_fg__';
+          style.textContent =
+            '[role="heading"], [role="button"], button, input, textarea, [dir="auto"], span, svg { visibility: hidden !important; }';
+          document.head.appendChild(style);
+        }
+      },
+      { canvas: hideCanvas, fg: hideForeground },
+    );
   const png = await page.screenshot({ clip, type: 'png' });
   const out = await page.evaluate(async (b64) => {
     const img = new Image();
@@ -144,10 +147,16 @@ async function sampleStrip(
     }
     return { total: d.length / 4, cream, meanLum: lum / (d.length / 4), maxChannel };
   }, png.toString('base64'));
-  if (hideCanvas)
-    await page.evaluate(() => {
-      for (const c of Array.from(document.querySelectorAll('canvas'))) c.style.visibility = '';
-    });
+  if (hideCanvas || hideForeground)
+    await page.evaluate(
+      ({ canvas, fg }) => {
+        if (canvas) {
+          for (const c of Array.from(document.querySelectorAll('canvas'))) c.style.visibility = '';
+        }
+        if (fg) document.getElementById('__e2e_hide_fg__')?.remove();
+      },
+      { canvas: hideCanvas, fg: hideForeground },
+    );
   return out;
 }
 
@@ -210,12 +219,10 @@ async function scrollLobbyTo(page: import('@playwright/test').Page, top: number)
 }
 
 /**
- * Where the two menu canvases live in the DOM: `scroller` is the
- * lobby's ScrollView element; `heroInScroller` / `driftInScroller` say
- * whether each canvas is a descendant of it (the hero must be — that is
- * what makes the compositor move it with the title; the drift field
- * must not — a fixed field behind a scrolling page is depth, one that
- * follows scroll is jitter).
+ * Where the hero canvas lives in the DOM: `scroller` is the lobby's
+ * ScrollView element; `heroInScroller` says whether the hero canvas is
+ * a descendant of it (which is what makes the compositor move it with
+ * the title).
  */
 async function canvasAncestry(page: import('@playwright/test').Page) {
   return page.evaluate(() => {
@@ -227,13 +234,11 @@ async function canvasAncestry(page: import('@playwright/test').Page) {
       }
     }
     const hero = document.querySelector('[data-testid="menu-3d-hero"] canvas');
-    const drift = document.querySelector('[data-testid="menu-3d"] canvas');
     const band = document.querySelector('[data-testid="hero-band"]');
     return {
       scroller: best !== null,
       heroInScroller: !!(best && hero && best.contains(hero)),
       heroInBand: !!(band && hero && band.contains(hero)),
-      driftInScroller: !!(best && drift && best.contains(drift)),
     };
   });
 }
@@ -281,57 +286,10 @@ function readShelfDebug(page: import('@playwright/test').Page): Promise<ShelfDeb
   );
 }
 
-/** Drift tiles that are actually showing (fade > 0.05). */
-function shownTiles(debug: MenuDebug): MenuDebug['tiles'] {
-  return debug.tiles.filter((t) => t.fade > 0.05);
-}
-
-/** Discs (tiles or dice) whose visible area overlaps `box`. */
-function discsOver(
-  discs: readonly { x: number; y: number; r: number }[],
-  box: { x: number; y: number; width: number; height: number },
-  slack = 0,
-): { x: number; y: number; r: number }[] {
-  return discs.filter((t) => {
-    const dx = Math.max(box.x - t.x, 0, t.x - (box.x + box.width));
-    const dy = Math.max(box.y - t.y, 0, t.y - (box.y + box.height));
-    return Math.hypot(dx, dy) < t.r + slack;
-  });
-}
-
 function readMenuDebug(page: import('@playwright/test').Page): Promise<MenuDebug | undefined> {
   return page.evaluate(
     () => (globalThis as { __MAHJONG_MENU_DEBUG__?: MenuDebug }).__MAHJONG_MENU_DEBUG__,
   );
-}
-
-/**
- * Shown drift tiles touching the hero: the tiles' own box or either
- * die's disc. The keep-out is that union, not the joint `rack` box —
- * on a phone the corners of the joint box above and below the dice are
- * open ground the field may use.
- */
-function overRack(debug: MenuDebug): { x: number; y: number; r: number }[] {
-  const shown = shownTiles(debug);
-  const t = debug.rackTiles;
-  const onTiles = discsOver(shown, { x: t.x, y: t.y, width: t.w, height: t.h });
-  const onDice = shown.filter((s) =>
-    debug.diceRects.some((d) => Math.hypot(d.x - s.x, d.y - s.y) < d.r + s.r),
-  );
-  return [...new Set([...onTiles, ...onDice])];
-}
-
-/** Drift tiles whose visible disc overlaps `box` (fade > 0.05 counts). */
-function tilesOver(
-  debug: MenuDebug,
-  box: { x: number; y: number; width: number; height: number },
-): MenuDebug['tiles'] {
-  return debug.tiles.filter((t) => {
-    if (t.fade <= 0.05) return false;
-    const dx = Math.max(box.x - t.x, 0, t.x - (box.x + box.width));
-    const dy = Math.max(box.y - t.y, 0, t.y - (box.y + box.height));
-    return Math.hypot(dx, dy) < t.r;
-  });
 }
 
 function collectErrors(page: import('@playwright/test').Page): () => string[] {
@@ -388,13 +346,14 @@ test.describe('three: menu backdrop', () => {
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Modern Mahjong' })).toBeVisible();
 
-    // The 3D backdrop is mounted (lazy) and both canvases are present:
-    // the drift field behind the page, the hero inside the hero band.
+    // The 3D backdrop is mounted (lazy) with a single WebGL canvas:
+    // the hero inside the hero band, and no drift canvas.
     await expect(page.getByTestId('lobby-backdrop-3d')).toBeAttached();
-    await expect(page.getByTestId('menu-3d').locator('canvas')).toBeAttached({ timeout: 15_000 });
     await expect(page.getByTestId('hero-band').locator('canvas')).toBeAttached({
       timeout: 15_000,
     });
+    await expect(page.locator('canvas')).toHaveCount(1);
+    await expect(page.getByTestId('menu-3d')).toHaveCount(0);
 
     const perf = await readPerf(page);
     expect(perf.drawCalls).toBeLessThanOrEqual(MENU_BUDGET.drawCalls);
@@ -422,32 +381,11 @@ test.describe('three: menu backdrop', () => {
       { timeout: 6000 },
     );
 
-    // The lobby's glass cards, title, footer, match-code field and
-    // primary CTAs register as occluders and the drift field has been
-    // re-seeded around them, so no tile straddles a card edge, crosses
-    // the credits, or ghosts inside the form (round-2 critic: a 索 face
-    // sat beside the ABCDE placeholder and a back crossed "Join match").
+    // The dice pair clears every glass edge too.
     await page.waitForTimeout(300);
     const debug = await readMenuDebug(page);
     if (!debug) throw new Error('menu debug never published');
-    expect(debug.occluders).toBeGreaterThanOrEqual(8);
-    expect(debug.reseeded).toBe(true);
-    const input = await page.getByLabel('Match code').boundingBox();
-    const join = await page.getByRole('button', { name: 'Join match' }).boundingBox();
-    const play = await page.getByRole('button', { name: 'Play vs bots' }).boundingBox();
-    if (!input || !join || !play) throw new Error('missing form boxes');
-    expect(tilesOver(debug, input)).toEqual([]);
-    expect(tilesOver(debug, join)).toEqual([]);
-    expect(tilesOver(debug, play)).toEqual([]);
-    // On phones the field stays out of the card column entirely.
-    const online = await page.getByTestId('mode-online').boundingBox();
-    if (!online) throw new Error('missing online card box');
-    expect(tilesOver(debug, online)).toEqual([]);
-    // The dice pair clears every glass edge too.
     for (const f of debug.dice) expect(f).toBeGreaterThanOrEqual(0.9);
-    // No drift disc touches the hero rack's footprint (a far back used to
-    // poke out from under the bottom-right 中 and read as debris).
-    expect(overRack(debug)).toEqual([]);
 
     // Tutorial row expands into the lesson rail with the testIDs the
     // verifier's `startTutorial` step uses.
@@ -465,7 +403,10 @@ test.describe('three: menu backdrop', () => {
     await page.setViewportSize({ width: 915, height: 412 });
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Modern Mahjong' })).toBeVisible();
-    await expect(page.getByTestId('menu-3d').locator('canvas')).toBeAttached({ timeout: 15_000 });
+    await expect(page.getByTestId('menu-3d-hero').locator('canvas')).toBeAttached({
+      timeout: 15_000,
+    });
+    await expect(page.locator('canvas')).toHaveCount(1);
     await expect.poll(() => allRevealsSettled(page), { timeout: 2500 }).toBe(true);
 
     // Cards start below the root FULLSCREEN / DISMISS chip (≈ y 60) and
@@ -495,30 +436,66 @@ test.describe('three: menu backdrop', () => {
     expect(errors()).toEqual([]);
   });
 
-  test('desktop: after the intro the loop throttles to a slow drift and the pointer wakes it', async ({
+  test('desktop: after the intro the loop settles to zero idle frames and the pointer wakes it', async ({
     page,
   }) => {
     const errors = collectErrors(page);
+    await page.addInitScript(() => {
+      try {
+        localStorage.setItem('mj.settings.v1', JSON.stringify({ quality: 'mid' }));
+      } catch {
+        /* private mode */
+      }
+    });
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Modern Mahjong' })).toBeVisible();
-    await expect(page.getByTestId('menu-3d').locator('canvas')).toBeAttached({ timeout: 15_000 });
+    await expect(page.getByTestId('menu-3d-hero').locator('canvas')).toBeAttached({
+      timeout: 15_000,
+    });
+    await expect(page.locator('canvas')).toHaveCount(1);
 
-    // Let the intro settle (~1.5 s), then sample a full second with the
-    // pointer still: the drift cadence caps renders well below 60 fps.
-    await page.waitForTimeout(2200);
-    const before = await readPerf(page);
+    // Let the intro settle (~1.5 s), wait for the first NEW idle sample,
+    // then compare consecutive idle samples 1 s apart: zero idle frames.
+    await page.waitForFunction(
+      () =>
+        (globalThis as { __MAHJONG_MENU_INTRO__?: string }).__MAHJONG_MENU_INTRO__ === 'settled',
+      null,
+      { timeout: 8000 },
+    );
+    const introSample = (await readPerf(page)).sample;
+    await page.waitForFunction(
+      (s) => {
+        const p = (globalThis as { __MAHJONG_PERF__?: PerfSnapshot }).__MAHJONG_PERF__;
+        return !!p && p.sample > s && p.idle === true;
+      },
+      introSample,
+      { timeout: 6000 },
+    );
+    const idle1 = await readPerf(page);
     await page.waitForFunction(
       (s) =>
         ((globalThis as { __MAHJONG_PERF__?: { sample: number } }).__MAHJONG_PERF__?.sample ?? 0) >
         s,
-      before.sample,
+      idle1.sample,
       { timeout: 5000 },
     );
     const settled = await readPerf(page);
-    expect(settled.fps).toBeLessThanOrEqual(20);
+    expect(settled.idle).toBe(true);
+    expect(settled.renders).toBe(idle1.renders);
     expect(settled.drawCalls).toBeLessThanOrEqual(MENU_BUDGET.drawCalls);
     expect(settled.triangles).toBeLessThanOrEqual(MENU_BUDGET.triangles);
+
+    // Moving the pointer wakes the parallax loop.
+    await page.mouse.move(250, 250);
+    await page.mouse.move(1100, 600);
+    await page.waitForFunction(
+      (r) =>
+        ((globalThis as { __MAHJONG_PERF__?: { renders: number } }).__MAHJONG_PERF__?.renders ??
+          0) > r,
+      settled.renders,
+      { timeout: 5000 },
+    );
 
     // The hero dice never straddle a card edge (they used to sit on the
     // Tutorial card's top-right corner at 1440×900).
@@ -526,17 +503,13 @@ test.describe('three: menu backdrop', () => {
     if (!debug) throw new Error('menu debug never published');
     for (const f of debug.dice) expect(f).toBeGreaterThanOrEqual(0.9);
     const tutorial = await page.getByTestId('mode-tutorial').boundingBox();
-    const input = await page.getByLabel('Match code').boundingBox();
-    if (!tutorial || !input) throw new Error('missing desktop boxes');
-    expect(discsOver(debug.diceRects, tutorial)).toEqual([]);
-    expect(tilesOver(debug, input)).toEqual([]);
-    // No ghost tiles behind the desktop glass: at 40 % size under a 16 px
-    // blur they read as smudges under the card copy, not as depth.
-    expect(tilesOver(debug, tutorial)).toEqual([]);
-    // The rack is a keep-out on every class (round-5 critic: a drift
-    // back sat on the desktop rack's 一萬 corner while it was phone-only).
+    if (!tutorial) throw new Error('missing tutorial box');
+    for (const d of debug.diceRects) {
+      const dx = Math.max(tutorial.x - d.x, 0, d.x - (tutorial.x + tutorial.width));
+      const dy = Math.max(tutorial.y - d.y, 0, d.y - (tutorial.y + tutorial.height));
+      expect(Math.hypot(dx, dy)).toBeGreaterThanOrEqual(d.r);
+    }
     expect(debug.rack.w).toBeGreaterThan(100);
-    expect(overRack(debug)).toEqual([]);
 
     // Desktop lobby contract.
     await expect(page.getByRole('button', { name: 'Create new match' })).toBeVisible();
@@ -561,8 +534,19 @@ test.describe('three: menu backdrop', () => {
     });
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
-    await expect(page.getByTestId('menu-3d').locator('canvas')).toBeAttached({ timeout: 15_000 });
-    await page.waitForTimeout(1500);
+    await expect(page.getByTestId('menu-3d-hero').locator('canvas')).toBeAttached({
+      timeout: 15_000,
+    });
+    await expect(page.locator('canvas')).toHaveCount(1);
+    const baseSample = (await readPerf(page)).sample;
+    await page.waitForFunction(
+      (s) => {
+        const p = (globalThis as { __MAHJONG_PERF__?: PerfSnapshot }).__MAHJONG_PERF__;
+        return !!p && p.sample > s && p.idle === true;
+      },
+      baseSample,
+      { timeout: 6000 },
+    );
     const a = await readPerf(page);
     await page.waitForFunction(
       (s) =>
@@ -576,27 +560,21 @@ test.describe('three: menu backdrop', () => {
     expect(b.renders).toBe(a.renders);
     // The frozen frame is the only frame: the dice must have been run
     // through the keep-out in it (the deferred 450 ms pass never ran
-    // once the loop idled, leaving a die on the Tutorial card's corner)…
+    // once the loop idled, leaving a die on the Tutorial card's corner).
     const debug = await readMenuDebug(page);
     if (!debug) throw new Error('menu debug never published');
-    expect(debug.reseeded).toBe(true);
     for (const f of debug.dice) expect(f).toBeGreaterThanOrEqual(0.9);
     const tutorial = await page.getByTestId('mode-tutorial').boundingBox();
     if (!tutorial) throw new Error('missing tutorial box');
-    expect(discsOver(debug.diceRects, tutorial)).toEqual([]);
-    // …and every shown drift tile sits wholly inside the frame instead of
-    // staying half-cut by the edge forever.
-    for (const t of shownTiles(debug)) {
-      expect(t.x - t.r).toBeGreaterThanOrEqual(-1);
-      expect(t.x + t.r).toBeLessThanOrEqual(1441);
-      expect(t.y - t.r).toBeGreaterThanOrEqual(-1);
-      expect(t.y + t.r).toBeLessThanOrEqual(901);
+    for (const d of debug.diceRects) {
+      const dx = Math.max(tutorial.x - d.x, 0, d.x - (tutorial.x + tutorial.width));
+      const dy = Math.max(tutorial.y - d.y, 0, d.y - (tutorial.y + tutorial.height));
+      expect(Math.hypot(dx, dy)).toBeGreaterThanOrEqual(d.r);
     }
-    expect(shownTiles(debug).length).toBeGreaterThanOrEqual(12);
     expect(errors()).toEqual([]);
   });
 
-  test('reduced motion, portrait: the frozen field still shows tiles in the hero band', async ({
+  test('reduced motion, portrait: single hero canvas settles in the hero band and idles', async ({
     page,
   }) => {
     const errors = collectErrors(page);
@@ -611,112 +589,38 @@ test.describe('three: menu backdrop', () => {
     });
     await page.setViewportSize({ width: 412, height: 915 });
     await page.goto('/');
-    await expect(page.getByTestId('menu-3d').locator('canvas')).toBeAttached({ timeout: 15_000 });
+    await expect(page.getByTestId('menu-3d-hero').locator('canvas')).toBeAttached({
+      timeout: 15_000,
+    });
+    await expect(page.locator('canvas')).toHaveCount(1);
     await expect.poll(() => allRevealsSettled(page), { timeout: 2500 }).toBe(true);
-    await page.waitForTimeout(800);
+    const baseSample = (await readPerf(page)).sample;
+    await page.waitForFunction(
+      (s) => {
+        const p = (globalThis as { __MAHJONG_PERF__?: PerfSnapshot }).__MAHJONG_PERF__;
+        return !!p && p.sample > s && p.idle === true;
+      },
+      baseSample,
+      { timeout: 6000 },
+    );
+    const a = await readPerf(page);
+    await page.waitForFunction(
+      (s) =>
+        ((globalThis as { __MAHJONG_PERF__?: { sample: number } }).__MAHJONG_PERF__?.sample ?? 0) >
+        s,
+      a.sample,
+      { timeout: 5000 },
+    );
+    const b = await readPerf(page);
+    expect(b.idle).toBe(true);
+    expect(b.renders).toBe(a.renders);
     const debug = await readMenuDebug(page);
-    if (!debug) throw new Error('menu debug never published');
-    expect(debug.reseeded).toBe(true);
-    // The frozen portrait field is whatever fits whole in the hero band's
-    // side margins (and, on this tall phone, the strip under the rack),
-    // clear of the rack, the dice and every card — and nothing else: a
-    // tile that could only show as a half-cut disc at the frame edge or
-    // a sliver under the rack is parked (round-3 critic).
-    const shown = shownTiles(debug);
-    expect(shown.length).toBeGreaterThanOrEqual(4);
+    if (!debug?.band) throw new Error('menu debug never published');
     const online = await page.getByTestId('mode-online').boundingBox();
     if (!online) throw new Error('missing online card box');
-    for (const t of shown) {
-      expect(t.fade).toBeGreaterThanOrEqual(0.75);
-      expect(t.y).toBeLessThan(online.y);
-      // ≥ 70 % of the disc inside the frame (the disc over-bounds the tile).
-      expect(t.x - 0.4 * t.r).toBeGreaterThanOrEqual(0);
-      expect(t.x + 0.4 * t.r).toBeLessThanOrEqual(412);
-    }
-    expect(overRack(debug)).toEqual([]);
-    expect(shown.length + debug.parked).toBe(debug.visible);
+    expect(debug.rack.y + debug.rack.h).toBeLessThanOrEqual(online.y + 1.5);
     expect(errors()).toEqual([]);
   });
-
-  for (const reduced of [false, true]) {
-    test(`phone 412×700${reduced ? ', reduced motion' : ''}: the field shows whole tiles down the rack's margins, clear of the rack, dice, title and cards`, async ({
-      page,
-    }) => {
-      // Round-6 menu critic: 1 of 14 tiles visible on the browser phone —
-      // the rack keep-out, the 24 px DOM ramps and the wide field's depth
-      // left no spot an r ≈ 14–26 px disc could fill. The portrait field
-      // now sits deeper (r ≈ 8–13 px), keeps out of the tiles' box and
-      // the two dice discs rather than their joint box, and packs the
-      // band's two margin columns.
-      const errors = collectErrors(page);
-      if (reduced) {
-        await page.addInitScript(() => {
-          try {
-            const key = 'mj.settings.v1';
-            const cur = JSON.parse(localStorage.getItem(key) || '{}');
-            localStorage.setItem(key, JSON.stringify({ ...cur, animations: false }));
-          } catch {
-            /* private mode */
-          }
-        });
-      }
-      await page.setViewportSize({ width: 412, height: 700 });
-      await page.goto('/');
-      await expect(page.getByRole('heading', { name: 'Modern Mahjong' })).toBeVisible();
-      await expect(page.getByTestId('menu-3d').locator('canvas')).toBeAttached({
-        timeout: 15_000,
-      });
-      await page.waitForFunction(
-        () =>
-          (globalThis as { __MAHJONG_MENU_INTRO__?: string }).__MAHJONG_MENU_INTRO__ === 'settled',
-        null,
-        { timeout: 8000 },
-      );
-      await expect.poll(() => allRevealsSettled(page), { timeout: 2500 }).toBe(true);
-      await page.waitForTimeout(600);
-      const debug = await readMenuDebug(page);
-      if (!debug) throw new Error('menu debug never published');
-      expect(debug.reseeded).toBe(true);
-      const shown = shownTiles(debug);
-      // Whole tiles: a shown tile is one the re-seed found room for (≥ 0.75
-      // visibility; the debug `r` is already the faded disc). The frozen
-      // field's tiles are never mid-fade, so every one is at full size.
-      const whole = shown.filter((t) => t.fade >= 0.75);
-      expect(whole.length).toBeGreaterThanOrEqual(reduced ? 4 : 6);
-      if (reduced) expect(shown.length).toBe(whole.length);
-      const title = await titleBoxes(page);
-      const kicker = await page.getByText('Hong Kong Mahjong', { exact: true }).boundingBox();
-      const online = await page.getByTestId('mode-online').boundingBox();
-      const bar = await page.getByTestId('lobby-app-bar').boundingBox();
-      if (!kicker || !online || !bar) throw new Error('missing lobby boxes');
-      // Never over the rack's tiles or dice, the title copy, the app bar
-      // or a card — and every disc wholly inside the frame.
-      expect(overRack(debug)).toEqual([]);
-      expect(tilesOver(debug, title.heading)).toEqual([]);
-      if (title.tagline) expect(tilesOver(debug, title.tagline)).toEqual([]);
-      expect(tilesOver(debug, kicker)).toEqual([]);
-      expect(tilesOver(debug, online)).toEqual([]);
-      expect(tilesOver(debug, bar)).toEqual([]);
-      for (const t of shown) {
-        expect(t.x - t.r).toBeGreaterThanOrEqual(-1);
-        expect(t.x + t.r).toBeLessThanOrEqual(413);
-        expect(t.y - t.r).toBeGreaterThanOrEqual(-1);
-        expect(t.y + t.r).toBeLessThanOrEqual(701);
-        // Inside the hero band's rows — the field is floored there.
-        expect(t.y).toBeGreaterThan(title.bottom);
-        expect(t.y).toBeLessThan(online.y);
-      }
-      // Both margins carry tiles: the field is a frame around the rack,
-      // not a single column.
-      const midX = debug.rackTiles.x + debug.rackTiles.w / 2;
-      expect(whole.some((t) => t.x < midX)).toBe(true);
-      expect(whole.some((t) => t.x > midX)).toBe(true);
-      // Frozen: every visible-slot tile is either shown or parked. (In
-      // motion a tile can be mid-fade under a card without being parked.)
-      if (reduced) expect(shown.length + debug.parked).toBe(debug.visible);
-      expect(errors()).toEqual([]);
-    });
-  }
 
   test('rotated phone (700×412): the landscape lobby keeps its two-row rack and whole row titles', async ({
     page,
@@ -730,7 +634,10 @@ test.describe('three: menu backdrop', () => {
     await page.setViewportSize({ width: 700, height: 412 });
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Modern Mahjong' })).toBeVisible();
-    await expect(page.getByTestId('menu-3d').locator('canvas')).toBeAttached({ timeout: 15_000 });
+    await expect(page.getByTestId('menu-3d-hero').locator('canvas')).toBeAttached({
+      timeout: 15_000,
+    });
+    await expect(page.locator('canvas')).toHaveCount(1);
     await page.waitForFunction(
       () =>
         (globalThis as { __MAHJONG_MENU_INTRO__?: string }).__MAHJONG_MENU_INTRO__ === 'settled',
@@ -904,7 +811,10 @@ test.describe('three: menu backdrop', () => {
     await page.setViewportSize({ width: 412, height: 700 });
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Modern Mahjong' })).toBeVisible();
-    await expect(page.getByTestId('menu-3d').locator('canvas')).toBeAttached({ timeout: 15_000 });
+    await expect(page.getByTestId('menu-3d-hero').locator('canvas')).toBeAttached({
+      timeout: 15_000,
+    });
+    await expect(page.locator('canvas')).toHaveCount(1);
 
     // html / body and the theme-color meta are the void, not the cream
     // the classic shells paint (round-1 feedback: a cream band under the
@@ -913,7 +823,7 @@ test.describe('three: menu backdrop', () => {
     expect(ground.html).toBe(VOID_RGB);
     expect(ground.body).toBe(VOID_RGB);
     expect(ground.themeColor?.toLowerCase()).not.toBe('#f1eadc');
-    expect(ground.themeColor?.toLowerCase()).toBe('#0b120f');
+    expect(ground.themeColor?.toLowerCase()).toBe('#0b1512');
     // The backdrop's gradient overshoots the root so a taller visual
     // viewport shows more void, not an edge.
     const backdrop = await page.getByTestId('lobby-backdrop-3d').boundingBox();
@@ -926,7 +836,7 @@ test.describe('three: menu backdrop', () => {
     await page.setViewportSize({ width: 412, height: 800 });
     await page.waitForTimeout(600);
     const strip = { x: 0, y: 740, width: 412, height: 60 };
-    const top = await sampleStrip(page, strip);
+    const top = await sampleStrip(page, strip, { hideForeground: true });
     expect(top.cream).toBe(0);
     expect(top.meanLum).toBeLessThan(70);
     await scrollLobbyTo(page, 10_000);
@@ -935,7 +845,7 @@ test.describe('three: menu backdrop', () => {
     const credit = await page.getByText(/^Sound by/).boundingBox();
     if (!credit) throw new Error('missing footer credit');
     expect(credit.y + credit.height).toBeLessThanOrEqual(800);
-    const bottom = await sampleStrip(page, strip);
+    const bottom = await sampleStrip(page, strip, { hideForeground: true });
     expect(bottom.cream).toBe(0);
     expect(bottom.meanLum).toBeLessThan(70);
     // The rack scrolled away with the title it is anchored to — it is
@@ -957,25 +867,22 @@ test.describe('three: menu backdrop', () => {
     expect(errors()).toEqual([]);
   });
 
-  test('url bar mid-scroll: a height-only viewport change re-fits neither canvas, a width change does', async ({
+  test('url bar mid-scroll: a height-only viewport change does not re-fit the hero canvas, a width change does', async ({
     page,
   }) => {
     // Android Chrome retracts its URL bar *while* the page scrolls: the
     // viewport grows by 56–100 px, `resize` fires, every 100 %-height
     // box grows. Round-4 feedback ("the tiles flicker when scrolling")
-    // was three things riding that event: the hero band re-sized from
-    // the live height (a hero canvas resize + rack re-fit), the hero
-    // frame re-fitted on the new innerHeight, and the drift canvas
-    // (the root's box) re-fitted the field — each with a cleared
-    // canvas presented before the next rAF redrew it.
+    // was the hero band re-sizing from the live height and the hero
+    // frame re-fitting on the new innerHeight.
     const errors = collectErrors(page);
     await page.setViewportSize({ width: 412, height: 700 });
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Modern Mahjong' })).toBeVisible();
-    await expect(page.getByTestId('menu-3d').locator('canvas')).toBeAttached({ timeout: 15_000 });
     await expect(page.getByTestId('menu-3d-hero').locator('canvas')).toBeAttached({
       timeout: 15_000,
     });
+    await expect(page.locator('canvas')).toHaveCount(1);
     await page.waitForFunction(
       () =>
         (globalThis as { __MAHJONG_MENU_INTRO__?: string }).__MAHJONG_MENU_INTRO__ === 'settled',
@@ -984,10 +891,9 @@ test.describe('three: menu backdrop', () => {
     );
     await page.waitForTimeout(400);
     const before = await readMenuDebug(page);
-    const sizes0 = await canvasSizes(page);
+    const size0 = await heroCanvasSize(page);
     if (!before?.band) throw new Error('menu debug never published');
     expect(before.heroBuilds).toBe(1);
-    expect(sizes0.drift.h).toBe(700);
 
     // Scroll a little, the URL bar retracts (+100 px), scroll on.
     await scrollLobbyTo(page, 60);
@@ -996,22 +902,16 @@ test.describe('three: menu backdrop', () => {
     await scrollLobbyTo(page, 120);
     await page.waitForTimeout(700);
     const after = await readMenuDebug(page);
-    const sizes1 = await canvasSizes(page);
+    const size1 = await heroCanvasSize(page);
     if (!after?.band) throw new Error('menu debug lost');
-    // Nothing re-fitted: no hero re-layout, no camera re-aim, no drift
-    // re-fit, no remount.
+    // Nothing re-fitted: no hero re-layout, no camera re-aim, no remount.
     expect(after.heroRelayouts).toBe(before.heroRelayouts);
     expect(after.viewOffsetApplies).toBe(before.viewOffsetApplies);
-    expect(after.driftRelayouts).toBe(before.driftRelayouts);
     expect(after.heroBuilds).toBe(1);
     // The hero band (and so the hero canvas) kept its size — it is keyed
     // on the width-latched viewport height, not the live one.
     expect(after.band.h).toBe(before.band.h);
-    expect(sizes1.hero).toEqual(sizes0.hero);
-    // The drift canvas is the root's box and does grow — the field keeps
-    // its fit and shows the frame extended into the new strip.
-    expect(sizes1.drift.w).toBe(412);
-    expect(sizes1.drift.h).toBe(800);
+    expect(size1).toEqual(size0);
     // The rack is still where the layout maths puts it.
     expect(Math.abs(after.rack.y - (after.rackGoal?.y ?? Number.NaN))).toBeLessThan(2);
     const perf = await readPerf(page);
@@ -1025,22 +925,14 @@ test.describe('three: menu backdrop', () => {
     if (!back) throw new Error('menu debug lost');
     expect(back.heroRelayouts).toBe(before.heroRelayouts);
     expect(back.viewOffsetApplies).toBe(before.viewOffsetApplies);
-    expect(back.driftRelayouts).toBe(before.driftRelayouts);
-    expect((await canvasSizes(page)).drift.h).toBe(700);
 
-    // A real resize — the width moves — still re-fits both scenes (the
-    // counters are live, and the frame follows the viewport).
+    // A real resize — the width moves — still re-fits the hero scene.
     await page.setViewportSize({ width: 390, height: 700 });
     await page.waitForTimeout(900);
     const widthChanged = await readMenuDebug(page);
     if (!widthChanged) throw new Error('menu debug lost');
     expect(widthChanged.heroRelayouts).toBeGreaterThan(before.heroRelayouts);
-    // …and the drift field re-fits exactly once: the canvas resize and
-    // the hero band's re-measure a frame later coalesce (a rotation
-    // used to cost three eased re-fits).
-    expect(widthChanged.driftRelayouts).toBe(before.driftRelayouts + 1);
     expect(widthChanged.heroBuilds).toBe(1);
-    expect((await canvasSizes(page)).drift.w).toBe(390);
     expect(errors()).toEqual([]);
   });
 
@@ -1057,30 +949,26 @@ test.describe('three: menu backdrop', () => {
       await page.setViewportSize({ width: vp.width, height: vp.height });
       await page.goto('/');
       await expect(page.getByRole('heading', { name: 'Modern Mahjong' })).toBeVisible();
-      await expect(page.getByTestId('menu-3d').locator('canvas')).toBeAttached({
+      await expect(page.getByTestId('menu-3d-hero').locator('canvas')).toBeAttached({
         timeout: 15_000,
       });
+      await expect(page.locator('canvas')).toHaveCount(1);
       await page.waitForFunction(
         () =>
           (globalThis as { __MAHJONG_MENU_INTRO__?: string }).__MAHJONG_MENU_INTRO__ === 'settled',
         null,
         { timeout: 8000 },
       );
-      await expect(page.getByTestId('menu-3d-hero').locator('canvas')).toBeAttached({
-        timeout: 15_000,
-      });
       const bar = await page.getByTestId('lobby-app-bar').boundingBox();
       const chip = await page.getByText('麻', { exact: true }).boundingBox();
       if (!bar || !chip) throw new Error('missing app bar boxes');
 
-      // The hero canvas is ScrollView content inside the hero band; the
-      // drift field's canvas is not (it stays fixed behind the page).
+      // The hero canvas is ScrollView content inside the hero band.
       const where = await canvasAncestry(page);
       expect(where).toEqual({
         scroller: true,
         heroInScroller: true,
         heroInBand: true,
-        driftInScroller: false,
       });
       const before = await readMenuDebug(page);
       if (!before) throw new Error('menu debug never published');
@@ -1149,9 +1037,10 @@ test.describe('three: menu backdrop', () => {
       await page.setViewportSize({ width: vp.width, height: vp.height });
       await page.goto('/');
       await expect(page.getByRole('heading', { name: 'Modern Mahjong' })).toBeVisible();
-      await expect(page.getByTestId('menu-3d').locator('canvas')).toBeAttached({
+      await expect(page.getByTestId('menu-3d-hero').locator('canvas')).toBeAttached({
         timeout: 15_000,
       });
+      await expect(page.locator('canvas')).toHaveCount(1);
       await page.waitForFunction(
         () =>
           (globalThis as { __MAHJONG_MENU_INTRO__?: string }).__MAHJONG_MENU_INTRO__ === 'settled',
@@ -1233,7 +1122,7 @@ test.describe('three: menu backdrop', () => {
     const ground = await pageGround(page);
     expect(ground.body).toBe(VOID_RGB);
     expect(ground.html).toBe(VOID_RGB);
-    expect(ground.themeColor?.toLowerCase()).toBe('#0b120f');
+    expect(ground.themeColor?.toLowerCase()).toBe('#0b1512');
     // The fan is centred in the same measured band as the 3D rack, so
     // it never runs under the title copy either.
     const title = await titleBoxes(page);

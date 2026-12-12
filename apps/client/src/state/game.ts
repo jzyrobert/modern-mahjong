@@ -83,11 +83,18 @@ export interface UserSettings {
   lobbyAccordionOpen: ReadonlyArray<'bots' | 'rules' | 'invite'>;
 }
 
+function defaultSkins(renderer?: RendererChoice): { felt: FeltSkin; tileBack: TileBackSkin } {
+  const isWeb = typeof document !== 'undefined';
+  if (!isWeb || renderer === 'classic') {
+    return { felt: 'sage', tileBack: 'blue' };
+  }
+  return { felt: 'jade', tileBack: 'mint' };
+}
+
 const DEFAULT_SETTINGS: UserSettings = {
   renderer: 'auto',
   quality: 'auto',
-  felt: 'sage',
-  tileBack: 'blue',
+  ...defaultSkins(),
   animations: true,
   sound: true,
   discardHint: false,
@@ -133,21 +140,25 @@ const SETTINGS_STORAGE_KEY = 'mj.settings.v1';
  * round-tripping through the zustand factory.
  */
 export function loadSettings(): UserSettings {
-  if (typeof localStorage === 'undefined') return DEFAULT_SETTINGS;
+  const fallback = (): UserSettings => ({ ...DEFAULT_SETTINGS, ...defaultSkins() });
+  if (typeof localStorage === 'undefined') return fallback();
   try {
     const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
-    if (!raw) return DEFAULT_SETTINGS;
+    if (!raw) return fallback();
     const parsed = JSON.parse(raw) as Partial<UserSettings>;
+    const skins = defaultSkins(parsed.renderer);
     return {
       ...DEFAULT_SETTINGS,
       ...parsed,
+      felt: parsed.felt ?? skins.felt,
+      tileBack: parsed.tileBack ?? skins.tileBack,
       lobbyRulePrefs: {
         ...DEFAULT_SETTINGS.lobbyRulePrefs,
         ...parsed.lobbyRulePrefs,
       },
     };
   } catch {
-    return DEFAULT_SETTINGS;
+    return fallback();
   }
 }
 

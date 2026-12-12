@@ -998,7 +998,7 @@ export const STATES = {
     ],
   },
   'tutorial-drawn-game-2-draw-flight': {
-    // Same step, caught mid-arc: the first bot's draw stretched 30× (the
+    // Same step, caught mid-arc: the first bot's draw stretched 50× (the
     // choreography's slow-motion seam) so the frame shows the tile
     // between the wall and the hidden hand under the tutorial veil. It
     // must read as a flat, back-up tile in transit — not a half-turned
@@ -1006,7 +1006,7 @@ export const STATES = {
     owner: 'tutorial',
     steps: [
       { initScript: 'globalThis.__MAHJONG_TEST_BOT_PACE_MS__ = 30000;' },
-      { initScript: 'globalThis.__MAHJONG_TEST_MOTION_SLOWMO__ = 30;' },
+      { initScript: 'globalThis.__MAHJONG_TEST_MOTION_SLOWMO__ = 50;' },
       { goto: '/' },
       { waitForText: 'Modern Mahjong' },
       { startTutorial: 'drawn-game' },
@@ -1017,7 +1017,7 @@ export const STATES = {
       { waitForPerf: true },
       { clickTestId: 'own-hand-tile', nth: 0 },
       { waitForFunction: `(${ENGINE}?.wall?.length ?? 2) === 1`, timeout: 20000 },
-      // 560 ms × 30 = 16.8 s of flight: the frame lands ~30 % in even
+      // 340 ms × 50 = 17.0 s of flight: the frame lands ~24 % in even
       // after the verifier's own perf wait.
       { waitMs: 4000 },
       ...TUTORIAL_CARD_SHOWN,
@@ -1032,7 +1032,7 @@ export const STATES = {
       // ends the hand under the result panel) lands 24 s in, after the
       // shot; the first lands at 12 s.
       { initScript: 'globalThis.__MAHJONG_TEST_BOT_PACE_MS__ = 12000;' },
-      { initScript: 'globalThis.__MAHJONG_TEST_MOTION_SLOWMO__ = 30;' },
+      { initScript: 'globalThis.__MAHJONG_TEST_MOTION_SLOWMO__ = 49;' },
       { goto: '/' },
       { waitForText: 'Modern Mahjong' },
       { startTutorial: 'drawn-game' },
@@ -1043,7 +1043,7 @@ export const STATES = {
       { waitForPerf: true },
       { clickTestId: 'own-hand-tile', nth: 0 },
       { waitForFunction: `(${ENGINE}?.discardOrder?.length ?? 0) >= 2`, timeout: 30000 },
-      // 520 ms × 30 = 15.6 s of flight: the frame lands ~30 % in even
+      // 320 ms × 49 = 15.7 s of flight: the frame lands ~26 % in even
       // after the verifier's own perf wait.
       { waitMs: 4000 },
       ...TUTORIAL_CARD_SHOWN,
@@ -1251,15 +1251,15 @@ export const STATES = {
   'match-discard-flight': {
     owner: 'table',
     // Motion still: the user's first discard caught mid-arc. Flights are
-    // stretched 8× through the test seam (dispense untouched), bots are
-    // paced out of the frame, and the shot lands ~0.25 of the way along
-    // the 520 ms arc (≈ 130 ms at real speed): tile in the air with its
+    // stretched 13× through the test seam (dispense untouched), bots are
+    // paced out of the frame, and the shot lands ~0.22 of the way along
+    // the 320 ms arc (≈ 70 ms at real speed): tile in the air with its
     // spin, the gold latest-discard pulse already on it, its shadow on
     // the felt, and the gap it left in the hand row closing behind it.
     steps: [
       {
         initScript:
-          'globalThis.__MAHJONG_TEST_MOTION_SLOWMO__ = 8; globalThis.__MAHJONG_TEST_BOT_PACE_MS__ = 8000;',
+          'globalThis.__MAHJONG_TEST_MOTION_SLOWMO__ = 13; globalThis.__MAHJONG_TEST_BOT_PACE_MS__ = 8000;',
       },
       ...START_SOLO,
       { waitForOwnHand: true },
@@ -1588,10 +1588,10 @@ export const STATES = {
   },
   'tutorial-promoted-gang-flight': {
     owner: 'table',
-    // Same, caught mid-flight (draw flights stretched 8×): the tile in
+    // Same, caught mid-flight (draw flights stretched 13×): the tile in
     // the air is the one leaving the dead wall's far end.
     steps: [
-      { initScript: 'globalThis.__MAHJONG_TEST_MOTION_SLOWMO__ = 8;' },
+      { initScript: 'globalThis.__MAHJONG_TEST_MOTION_SLOWMO__ = 13;' },
       ...PROMOTED_GANG_TO_CTA,
       { waitMs: 400 },
       { click: 'role=button[name="Promote gang"]', timeout: 10000 },

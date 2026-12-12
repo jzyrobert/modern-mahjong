@@ -43,7 +43,7 @@ export function GlassCard({
         ...glass({ quiet, radius }),
         ...HOVER_TRANSITION,
         transform: [{ translateY: lifted ? -2 : 0 }],
-        ...(lifted ? { filter: 'brightness(1.05)' } : {}),
+        ...(lifted ? { filter: 'brightness(1.04)' } : {}),
         ...style,
       }}
     >

@@ -8,14 +8,14 @@ import {
   View,
   type ViewStyle,
 } from 'react-native';
-import { HOVER_TRANSITION, MENU, TYPE } from './theme';
+import { CONTROL_WEIGHT, HOVER_TRANSITION, MENU, TYPE } from './theme';
 import { useMenuOccluder } from './useMenuOccluder';
 
 type Size = 'sm' | 'md' | 'lg';
 
 const PAD: Record<Size, { v: number; h: number; font: number; minH: number }> = {
-  sm: { v: 7, h: 12, font: 12, minH: 34 },
-  md: { v: 11, h: 16, font: 13, minH: 44 },
+  sm: { v: 7, h: 12, font: 13, minH: 34 },
+  md: { v: 11, h: 16, font: 14, minH: 44 },
   lg: { v: 13, h: 20, font: 14, minH: 48 },
 };
 
@@ -86,7 +86,9 @@ export function GoldButton({
       testID={testID}
       {...hoverProps}
       style={({ pressed }) => ({
-        backgroundColor: disabled ? 'rgba(216,168,90,0.35)' : pressed ? MENU.goldHi : MENU.gold,
+        backgroundColor: disabled ? 'rgba(20,42,35,0.85)' : pressed ? MENU.goldHi : MENU.gold,
+        borderWidth: disabled ? 1 : 0,
+        borderColor: disabled ? MENU.hairline : 'transparent',
         borderRadius: 12,
         minHeight: p.minH,
         paddingVertical: p.v,
@@ -95,22 +97,24 @@ export function GoldButton({
         justifyContent: 'center',
         flexDirection: 'row',
         gap: 8,
-        opacity: disabled ? 0.7 : 1,
         alignSelf: full ? 'stretch' : 'auto',
-        boxShadow: disabled ? undefined : '0px 6px 18px rgba(216,168,90,0.22)',
+        boxShadow: disabled ? undefined : '0px 4px 12px rgba(216,168,90,0.16)',
         ...motion({ pressed, hovered, disabled }),
         ...style,
       })}
     >
       {icon}
       <Text
-        style={{
-          color: MENU.goldInk,
-          fontWeight: '800',
-          fontSize: p.font,
-          letterSpacing: 0.2,
-          textAlign: 'center',
-        }}
+        style={[
+          TYPE.sans,
+          {
+            color: disabled ? MENU.text2 : MENU.goldInk,
+            fontWeight: CONTROL_WEIGHT,
+            fontSize: p.font,
+            letterSpacing: 0.1,
+            textAlign: 'center',
+          },
+        ]}
       >
         {children}
       </Text>
@@ -144,7 +148,7 @@ export function GlassButton({
       style={({ pressed }) => ({
         backgroundColor: pressed ? MENU.fillHi : MENU.fill,
         borderWidth: 1,
-        borderColor: MENU.goldEdge,
+        borderColor: hovered && !disabled ? MENU.goldEdge : MENU.hairline,
         borderRadius: 12,
         minHeight: p.minH,
         paddingVertical: p.v,
@@ -160,7 +164,12 @@ export function GlassButton({
       })}
     >
       {icon}
-      <Text style={{ color: MENU.text, fontWeight: '700', fontSize: p.font, textAlign: 'center' }}>
+      <Text
+        style={[
+          TYPE.sans,
+          { color: MENU.text, fontWeight: CONTROL_WEIGHT, fontSize: p.font, textAlign: 'center' },
+        ]}
+      >
         {children}
       </Text>
     </Pressable>
@@ -200,7 +209,9 @@ export function DangerButton({
         ...motion({ pressed, hovered, disabled }),
       })}
     >
-      <Text style={{ color: '#e07a66', fontWeight: '700', fontSize: p.font }}>{children}</Text>
+      <Text style={[TYPE.sans, { color: '#e07a66', fontWeight: CONTROL_WEIGHT, fontSize: p.font }]}>
+        {children}
+      </Text>
     </Pressable>
   );
 }
@@ -263,11 +274,11 @@ export function MenuTextField({
           minHeight: compact ? 40 : 44,
           backgroundColor: focused ? 'rgba(216,168,90,0.06)' : MENU.fill,
           fontSize: mono ? 16 : 14,
-          fontWeight: '700',
+          fontWeight: '600',
           fontStyle: monoEmpty ? 'italic' : 'normal',
           color: MENU.text,
           letterSpacing: mono && !monoEmpty ? 4 : 0,
-          ...(mono ? TYPE.mono : {}),
+          ...(mono ? TYPE.mono : TYPE.sans),
           ...(focused ? { boxShadow: '0px 0px 0px 3px rgba(216,168,90,0.18)' } : {}),
         }}
       />
@@ -317,7 +328,7 @@ export function Pill({
         alignSelf: 'flex-start',
       }}
     >
-      <Text style={{ fontSize: 10, fontWeight: '800', letterSpacing: 1.2, color: fg }}>
+      <Text style={[TYPE.sans, { fontSize: 11, fontWeight: '600', letterSpacing: 0.2, color: fg }]}>
         {children}
       </Text>
     </View>

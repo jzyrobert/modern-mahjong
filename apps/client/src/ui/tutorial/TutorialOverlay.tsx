@@ -793,9 +793,27 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
   // rendered frames of the 3D shell still saw the tiles' hit targets in
   // flight and read a 30 px room.)
   const pageSettled = Platform.OS !== 'web' || (chromeScans >= 3 && handInPlace);
+  // Opening dice parks the hand on short phones; wait for placement to settle before reveal.
+  const placementSig = `${placement.kind}|${placement.top}|${placement.left}|${placement.width}|${placedCardHeight ?? 'null'}|${Math.round(room)}|${chosenFrame}`;
+  const [settledPlacement, setSettledPlacement] = useState<{ stepKey: string; sig: string } | null>(
+    null,
+  );
+  useEffect(() => {
+    if (Platform.OS !== 'web' || targetId !== 'dice-ceremony' || revealed) return;
+    const id = setTimeout(() => setSettledPlacement({ stepKey, sig: placementSig }), 140);
+    return () => clearTimeout(id);
+  }, [placementSig, stepKey, targetId, revealed]);
+  const placementAtRest =
+    Platform.OS !== 'web' ||
+    targetId !== 'dice-ceremony' ||
+    (settledPlacement?.stepKey === stepKey && settledPlacement.sig === placementSig);
+  const targetAtRest =
+    Platform.OS !== 'web' || targetId !== 'dice-ceremony' || sameTargetRect(cardRect, liveRect);
   const layoutSettled =
     measurementsSettled &&
     pageSettled &&
+    targetAtRest &&
+    placementAtRest &&
     chosenFrame === frame &&
     (handRect === null || handAtRest);
   useLayoutEffect(() => {
@@ -835,9 +853,16 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
     };
   }, [revealed, stepKey]);
   useLayoutEffect(() => {
-    if (!revealed && waived === stepKey && measurementsSettled && pageSettled)
+    if (
+      !revealed &&
+      waived === stepKey &&
+      measurementsSettled &&
+      pageSettled &&
+      targetAtRest &&
+      placementAtRest
+    )
       setRevealedFor(stepKey);
-  }, [revealed, waived, stepKey, measurementsSettled, pageSettled]);
+  }, [revealed, waived, stepKey, measurementsSettled, pageSettled, targetAtRest, placementAtRest]);
   publishLayout({
     stepKey,
     placement,
@@ -1155,6 +1180,17 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
         {placement.notch !== null ? <Notch placement={placement} fill={glassBg} /> : null}
       </Animated.View>
     </View>
+  );
+}
+
+function sameTargetRect(a: TargetRect | null, b: TargetRect | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    Math.abs(a.x - b.x) < 0.5 &&
+    Math.abs(a.y - b.y) < 0.5 &&
+    Math.abs(a.w - b.w) < 0.5 &&
+    Math.abs(a.h - b.h) < 0.5
   );
 }
 

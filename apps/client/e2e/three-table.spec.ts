@@ -15,6 +15,8 @@ const BUDGET = { drawCalls: 40, triangles: 150_000, programs: 12 };
 interface PerfSnapshot {
   drawCalls: number;
   triangles: number;
+  peakDrawCalls: number;
+  peakTriangles: number;
   programs: number;
   sample: number;
   quality: string;
@@ -202,12 +204,15 @@ test('3D table mounts within budget with the classic hit-targets', async ({ page
     const cb = (await chip.boundingBox())!;
     expect(Math.abs(cb.x + cb.width / 2 - vp.width / 2)).toBeLessThan(40);
     expect(cb.y).toBeGreaterThan(box!.y + box!.height);
+    await expect(page.getByLabel('Open players panel').getByText(/your turn|discard/i)).toHaveCount(
+      0,
+    );
     await expect(page.getByText(/14 dead/i)).toBeVisible();
   }
 
   const perf = await readPerf(page);
-  expect(perf.drawCalls).toBeLessThanOrEqual(BUDGET.drawCalls);
-  expect(perf.triangles).toBeLessThanOrEqual(BUDGET.triangles);
+  expect(perf.peakDrawCalls).toBeLessThanOrEqual(BUDGET.drawCalls);
+  expect(perf.peakTriangles).toBeLessThanOrEqual(BUDGET.triangles);
   expect(perf.programs).toBeLessThanOrEqual(BUDGET.programs);
   expect(errors, 'console / page errors').toEqual([]);
 });
@@ -464,6 +469,14 @@ test('phone portrait holds the hand near the camera at ≥ 44 px per tile', asyn
   await expect(page.getByText(/14 dead/i)).toBeVisible();
   // The hand sits below the table band: the strip and the hand never overlap.
   expect(Math.min(...boxes.map((b) => b.top))).toBeGreaterThan(stripBox.y + stripBox.height);
+  const rack = page.getByTestId('mobile-walnut-rack');
+  await expect(rack).toBeVisible();
+  await expect(rack).toHaveCSS('pointer-events', 'none');
+  const rackBox = (await rack.boundingBox())!;
+  expect(rackBox.y).toBeLessThanOrEqual(Math.min(...boxes.map((b) => b.top)));
+  expect(rackBox.y + rackBox.height).toBeGreaterThanOrEqual(
+    Math.max(...boxes.map((b) => b.top + b.height)),
+  );
   // The action tray sits between the hand and the footer: the turn chip
   // (it is the user's turn — dealer) reads "Your turn · discard" below
   // every hand tile and above the sort control; the chrome pill carries
@@ -526,7 +539,7 @@ test('phone portrait holds the hand near the camera at ≥ 44 px per tile', asyn
   await expect(strip).toHaveAttribute('data-zoom-bar', 'false');
 
   const perf = await readPerf(page);
-  expect(perf.drawCalls).toBeLessThanOrEqual(BUDGET.drawCalls);
+  expect(perf.peakDrawCalls).toBeLessThanOrEqual(BUDGET.drawCalls);
   expect(errors, 'console / page errors').toEqual([]);
 });
 
@@ -603,8 +616,8 @@ test('phone landscape keeps ≥ 44 px hand tiles above the footer with glass chr
   // flat melds clear the yawed far wall's out-swinging half (round-4).
   for (const z of rows.far) expect(z).toBeCloseTo(10.55 + 0.3, 1);
   const perf = await readPerf(page);
-  expect(perf.drawCalls).toBeLessThanOrEqual(BUDGET.drawCalls);
-  expect(perf.triangles).toBeLessThanOrEqual(BUDGET.triangles);
+  expect(perf.peakDrawCalls).toBeLessThanOrEqual(BUDGET.drawCalls);
+  expect(perf.peakTriangles).toBeLessThanOrEqual(BUDGET.triangles);
   expect(errors, 'console / page errors').toEqual([]);
 });
 
@@ -1158,7 +1171,7 @@ test('landscape river zoom stays through the own turn with the hand rail and dra
   await exit.click();
   await expect(table).toHaveAttribute('data-river-zoom', 'false');
   const perf = await readPerf(page);
-  expect(perf.drawCalls).toBeLessThanOrEqual(BUDGET.drawCalls);
+  expect(perf.peakDrawCalls).toBeLessThanOrEqual(BUDGET.drawCalls);
   expect(errors, 'console / page errors').toEqual([]);
 });
 
@@ -1308,7 +1321,7 @@ test('the discard flight stretches under the slow-motion seam and carries the go
       __MAHJONG_TEST_MOTION_SLOWMO__?: number;
       __MAHJONG_TEST_BOT_PACE_MS__?: number;
     };
-    g.__MAHJONG_TEST_MOTION_SLOWMO__ = 8;
+    g.__MAHJONG_TEST_MOTION_SLOWMO__ = 13;
     g.__MAHJONG_TEST_BOT_PACE_MS__ = 8000;
   });
   const errors: string[] = [];
@@ -1334,8 +1347,8 @@ test('the discard flight stretches under the slow-motion seam and carries the go
     tileId,
     { timeout: 20_000 },
   );
-  // The tapped tile leaves the hand on a stretched discard arc (520 ms ×
-  // 8) — the `match-discard-flight` recipe relies on catching it mid-air.
+  // The tapped tile leaves the hand on a stretched discard arc (320 ms ×
+  // 13) — the `match-discard-flight` recipe relies on catching it mid-air.
   // The poll runs alongside the click: on a loaded SwiftShader shard the
   // click's actionability wait alone can eat most of the 4.2 s flight,
   // and the poll must be watching before the tile takes off.
@@ -1564,7 +1577,7 @@ for (const vp of [
     // nothing new compiles — and the hint is gone while the user has yet
     // to draw.
     const withHint = await readPerf(page);
-    expect(withHint.drawCalls).toBeLessThanOrEqual(12);
+    expect(withHint.peakDrawCalls).toBeLessThanOrEqual(12);
     await page
       .locator(`[data-testid="own-hand-tile"][data-tile-id="${before.tileId}"]`)
       .dispatchEvent('click');
@@ -2015,7 +2028,7 @@ test('debug tile sheet renders every face with no errors', async ({ page }) => {
   });
   expect(new Set(snapshot).size).toBe(34);
   const perf = await readPerf(page);
-  expect(perf.drawCalls).toBeLessThanOrEqual(BUDGET.drawCalls);
+  expect(perf.peakDrawCalls).toBeLessThanOrEqual(BUDGET.drawCalls);
   expect(errors).toEqual([]);
 });
 
@@ -2099,7 +2112,7 @@ test('phone landscape promoted-gang lesson reaches the promotion and draws the r
     .toBe(JSON.stringify({ hand: before.hand, dead: 13, melds: ['gang-promoted'] }));
   await expect(page.getByTestId('table-3d')).toBeVisible();
   const perf = await readPerf(page);
-  expect(perf.drawCalls).toBeLessThanOrEqual(BUDGET.drawCalls);
+  expect(perf.peakDrawCalls).toBeLessThanOrEqual(BUDGET.drawCalls);
   expect(errors, 'console / page errors').toEqual([]);
 });
 
@@ -2423,7 +2436,7 @@ test('portrait river zoom is a plan view with no wall; the tray carries the draw
   await page.getByTestId('river-zoom-exit').click();
   await expect(table).toHaveAttribute('data-river-zoom', 'false');
   const perf = await readPerf(page);
-  expect(perf.drawCalls).toBeLessThanOrEqual(BUDGET.drawCalls);
+  expect(perf.peakDrawCalls).toBeLessThanOrEqual(BUDGET.drawCalls);
   expect(errors, 'console / page errors').toEqual([]);
 });
 
@@ -2738,7 +2751,7 @@ for (const [w, h] of [
         false,
       );
     const perf = await readPerf(page);
-    expect(perf.drawCalls).toBeLessThanOrEqual(BUDGET.drawCalls);
+    expect(perf.peakDrawCalls).toBeLessThanOrEqual(BUDGET.drawCalls);
     expect(errors, 'console / page errors').toEqual([]);
   });
 }

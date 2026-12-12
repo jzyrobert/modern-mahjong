@@ -84,8 +84,6 @@ type SceneModule = typeof import('./MenuSceneView');
  * Pull the scene module (three + TilePool + atlas) in with a dynamic
  * import once the lobby has painted and the main thread has gone idle,
  * so the first paint, LCP and TBT are measured on the DOM menu alone.
- * Both menu canvases share the chunk — the second import resolves from
- * the module cache.
  */
 function useLazyScene(pick: (m: SceneModule) => ComponentType): ComponentType | null {
   const [Scene, setScene] = useState<ComponentType | null>(null);
@@ -109,25 +107,14 @@ function useLazyScene(pick: (m: SceneModule) => ComponentType): ComponentType | 
   return Scene;
 }
 
-const pickDrift = (m: SceneModule) => m.MenuSceneView;
 const pickHero = (m: SceneModule) => m.HeroSceneView;
-
-/**
- * Zero-prop menu backdrop that fills its positioned parent: the drift
- * field in the fixed canvas behind the page (`MenuSceneView`).
- *
- * Web-only — `src/three/entry.tsx` exports `null` on native. Whether
- * to mount at all is `resolveMenuBackdrop()`'s call (`LobbyBackdrop`).
- */
-export function Menu3DBackdrop() {
-  const Scene = useLazyScene(pickDrift);
-  return Scene ? <Scene /> : null;
-}
 
 /**
  * Zero-prop hero canvas that fills its positioned parent — the lobby's
  * hero band (`HeroBandSlot`), which is ScrollView content, so the rack
  * + dice scroll with the title on the compositor (`HeroSceneView`).
+ *
+ * Web-only — `src/three/entry.tsx` exports `null` on native.
  */
 export function Menu3DHero() {
   const Scene = useLazyScene(pickHero);

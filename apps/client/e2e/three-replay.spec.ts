@@ -367,7 +367,7 @@ test('library: filled rows are glass and delete confirms in a glass sheet', asyn
   const rows = page.getByRole('button', { name: /^Open replay from / });
   await expect(rows).toHaveCount(2, { timeout: 20_000 });
   const bg = await rows.first().evaluate((el) => getComputedStyle(el).backgroundColor);
-  expect(bg).toBe('rgba(14, 20, 17, 0.62)');
+  expect(bg).toBe('rgba(12, 25, 21, 0.88)');
   await expect(page.getByText('SOLO', { exact: true }).first()).toBeVisible();
 
   await page.getByRole('button', { name: 'Delete replay' }).first().click();

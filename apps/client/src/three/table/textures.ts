@@ -34,41 +34,64 @@ function canvas2d(w: number, h: number): [HTMLCanvasElement, CanvasRenderingCont
 }
 
 /**
- * Tiling cloth normal map — value noise smoothed twice, differentiated
- * into a tangent-space normal. Encodes a faint weave so the felt
- * catches the key light instead of reading as flat vinyl.
+ * Tiling cloth normal map — directional wool-baize fibres smoothed
+ * along the nap and differentiated into a tangent-space normal.
+ * Encodes deep directional cloth fibres without grainy speckle.
  */
 export function buildFeltNormalMap(size = 256, strength = 1.0): Texture {
   const rnd = lcg(7);
   const h = new Float32Array(size * size);
+  // Soft low-frequency base (wide horizontal smoothing for nap, no point noise).
   for (let i = 0; i < h.length; i++) h[i] = rnd();
-  // Two box-blur passes (wrapping) → soft mounds; add a fine weave.
   const tmp = new Float32Array(size * size);
-  for (let pass = 0; pass < 2; pass++) {
+  for (let pass = 0; pass < 3; pass++) {
     for (let y = 0; y < size; y++) {
       for (let x = 0; x < size; x++) {
         let acc = 0;
+        let wsum = 0;
         for (let dy = -1; dy <= 1; dy++) {
-          for (let dx = -1; dx <= 1; dx++) {
+          for (let dx = -2; dx <= 2; dx++) {
+            const w = dx === 0 && dy === 0 ? 2 : 1;
             const xx = (x + dx + size) % size;
             const yy = (y + dy + size) % size;
-            acc += h[yy * size + xx]!;
+            acc += h[yy * size + xx]! * w;
+            wsum += w;
           }
         }
-        tmp[y * size + x] = acc / 9;
+        tmp[y * size + x] = acc / wsum;
       }
     }
     h.set(tmp);
   }
+  // Layered directional cloth fibres (wrapping seamlessly across tile edges),
+  // sized so the weave/nap survives low-resolution downsampling.
+  for (let i = 0; i < 220; i++) {
+    const x0 = rnd() * size;
+    const y0 = rnd() * size;
+    const len = 22 + rnd() * 34;
+    const slope = (rnd() - 0.5) * 0.22;
+    const amp = (rnd() > 0.5 ? 1 : -1) * (0.1 + rnd() * 0.12);
+    const steps = Math.ceil(len);
+    for (let s = 0; s <= steps; s++) {
+      const t = s / steps;
+      const env = Math.sin(t * Math.PI);
+      const px = Math.floor(x0 + s) % size;
+      const py = Math.floor(y0 + s * slope + size) % size;
+      const py2 = (py + 1) % size;
+      h[py * size + px] = h[py * size + px]! + amp * env;
+      h[py2 * size + px] = h[py2 * size + px]! + amp * env * 0.6;
+    }
+  }
+  // Faint twill cross-weave + gentle smoothing so fibres read silky at low res.
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      const weave = 0.5 + 0.5 * Math.sin(x * 1.1) * Math.sin(y * 1.1);
-      h[y * size + x] = h[y * size + x]! * 0.75 + weave * 0.25;
+      const weave = 0.5 + 0.5 * Math.sin(x * 0.42 + y * 0.2) * Math.sin(y * 0.65);
+      h[y * size + x] = h[y * size + x]! * 0.85 + weave * 0.15;
     }
   }
   const [c, ctx] = canvas2d(size, size);
   const img = ctx.createImageData(size, size);
-  const k = 2.2 * strength;
+  const k = 3.0 * strength;
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const l = h[y * size + ((x - 1 + size) % size)]!;
@@ -93,85 +116,106 @@ export function buildFeltNormalMap(size = 256, strength = 1.0): Texture {
   const tex = new CanvasTexture(c);
   tex.wrapS = RepeatWrapping;
   tex.wrapT = RepeatWrapping;
-  tex.repeat.set(9, 9);
+  tex.repeat.set(7, 7);
   tex.minFilter = LinearMipmapLinearFilter;
   return tex;
 }
 
 /**
- * Greyscale multiplier for the felt colour: bright centre, ~22 %
- * darker toward the rail, with a faint cloth grain. Multiplies
- * `material.color`, so skin changes only touch the colour uniform.
+ * Greyscale multiplier for the felt colour: broad ~8% brighter central
+ * pool of illumination with subtle edge falloff and fine low-contrast
+ * cloth grain visible even at low resolution.
  */
 export function buildFeltShadeMap(size = 512): Texture {
   const [c, ctx] = canvas2d(size, size);
   const g = ctx.createRadialGradient(
     size / 2,
     size / 2,
-    size * 0.18,
+    size * 0.08,
     size / 2,
     size / 2,
     size * 0.72,
   );
   g.addColorStop(0, '#ffffff');
-  g.addColorStop(0.55, '#e6e6e6');
-  g.addColorStop(1, '#b4b4b4');
+  g.addColorStop(0.32, '#f8f8f8');
+  g.addColorStop(0.58, '#e8e8e8');
+  g.addColorStop(1, '#c2c2c2');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, size, size);
+  // Fine low-contrast cloth weave/nap bands visible at low resolution without speckle.
+  ctx.lineWidth = 2;
+  for (let y = 0; y < size; y += 6) {
+    ctx.strokeStyle = y % 12 === 0 ? 'rgba(255,255,255,0.022)' : 'rgba(0,0,0,0.024)';
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(size, y);
+    ctx.stroke();
+  }
   const rnd = lcg(3);
-  ctx.globalAlpha = 0.06;
-  for (let i = 0; i < 4000; i++) {
+  ctx.lineWidth = 2.2;
+  for (let i = 0; i < 220; i++) {
     const x = rnd() * size;
     const y = rnd() * size;
-    ctx.fillStyle = rnd() > 0.5 ? '#000' : '#fff';
-    ctx.fillRect(x, y, 1.5, 1.5);
+    const len = 18 + rnd() * 34;
+    const dy = (rnd() - 0.5) * 5;
+    ctx.strokeStyle = rnd() > 0.5 ? 'rgba(255,255,255,0.028)' : 'rgba(0,0,0,0.028)';
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + len, y + dy);
+    ctx.stroke();
   }
-  ctx.globalAlpha = 1;
   const tex = new CanvasTexture(c);
   tex.colorSpace = SRGBColorSpace;
   tex.minFilter = LinearMipmapLinearFilter;
   return tex;
 }
 
-/** Warm wood grain for the rail — streaks along u with gentle wobble. */
+/**
+ * Rich dark walnut rail (`#42281D`) with subtle seamless lengthwise
+ * grain and a single fine continuous brass inlay (`#D8AD68`) aligned
+ * to the flat top of `rail.ts` (`v ∈ [0.239, 0.615]`).
+ */
 export function buildWoodMap(size = 512): Texture {
-  const [c, ctx] = canvas2d(size, size / 4);
   const w = size;
-  const h = size / 4;
+  const h = size / 2;
+  const [c, ctx] = canvas2d(w, h);
   const base = ctx.createLinearGradient(0, 0, 0, h);
-  base.addColorStop(0, '#6b4224');
-  base.addColorStop(0.5, '#5a3419');
-  base.addColorStop(1, '#4b2a13');
+  base.addColorStop(0, '#4a2e22');
+  base.addColorStop(0.5, '#3f261c');
+  base.addColorStop(1, '#321d15');
   ctx.fillStyle = base;
   ctx.fillRect(0, 0, w, h);
   const rnd = lcg(11);
-  ctx.lineWidth = 1;
-  for (let i = 0; i < 140; i++) {
+  for (let i = 0; i < 120; i++) {
     const y0 = rnd() * h;
-    const amp = 1 + rnd() * 3;
-    const freq = 0.004 + rnd() * 0.01;
+    const amp = 0.8 + rnd() * 2.2;
+    const cycles = 1 + Math.floor(rnd() * 3);
+    const freq = (Math.PI * 2 * cycles) / w;
     const phase = rnd() * Math.PI * 2;
-    const dark = rnd() > 0.45;
+    const dark = rnd() > 0.38;
     ctx.strokeStyle = dark
-      ? `rgba(40,20,8,${0.12 + rnd() * 0.22})`
-      : `rgba(190,130,80,${0.08 + rnd() * 0.14})`;
-    ctx.lineWidth = 0.6 + rnd() * 1.6;
+      ? `rgba(16,8,4,${0.2 + rnd() * 0.22})`
+      : `rgba(116,74,52,${0.08 + rnd() * 0.12})`;
+    ctx.lineWidth = 0.7 + rnd() * 1.6;
     ctx.beginPath();
     for (let x = 0; x <= w; x += 4) {
-      const y =
-        y0 + Math.sin(x * freq + phase) * amp + Math.sin(x * freq * 3.1 + phase) * amp * 0.3;
+      const y = y0 + Math.sin(x * freq + phase) * amp + Math.sin(x * freq * 2 + phase) * amp * 0.25;
       if (x === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     }
     ctx.stroke();
   }
-  // Fine speckle.
-  ctx.globalAlpha = 0.08;
-  for (let i = 0; i < 3000; i++) {
-    ctx.fillStyle = rnd() > 0.5 ? '#000' : '#fff';
-    ctx.fillRect(rnd() * w, rnd() * h, 1, 1);
-  }
-  ctx.globalAlpha = 1;
+  // Single fine continuous brass inlay on the flat top of the rail
+  // (rail.ts UVs: flat top runs v = 0.239..0.615; with flipY=true,
+  // v = 0.335 maps to canvas y = (1 - 0.335) * h = 0.665 * h).
+  const inlayY = h * 0.665;
+  ctx.fillStyle = 'rgba(12,6,3,0.65)';
+  ctx.fillRect(0, inlayY - 2.3, w, 4.6);
+  ctx.fillStyle = '#d8ad68';
+  ctx.fillRect(0, inlayY - 1.3, w, 2.6);
+  ctx.fillStyle = '#f0d498';
+  ctx.fillRect(0, inlayY - 0.7, w, 1.0);
+
   const tex = new CanvasTexture(c);
   tex.colorSpace = SRGBColorSpace;
   tex.wrapS = RepeatWrapping;
@@ -185,56 +229,84 @@ export interface PlateInfo {
   /** Live wall count; `null` between hands (the waiting table shows the wind only). */
   wallCount: number | null;
   deadCount?: number | undefined;
+  /** Portrait phone: omit counts so the ivory wind character dominates cleanly. */
+  hideCounts?: boolean | undefined;
 }
 
 /**
- * Centre plate top: lacquer disc, gold ring, prevailing wind glyph and
- * the live wall count. Redrawn (cheaply) whenever either changes.
+ * Centre plate top: recessed dark jade enamel medallion with brass rim,
+ * restrained concentric bevels, prevailing wind glyph and live counts.
+ * Redrawn (cheaply) whenever either changes.
  */
 export function drawPlate(ctx: CanvasRenderingContext2D, size: number, info: PlateInfo): void {
   const r = size / 2;
   ctx.clearRect(0, 0, size, size);
-  const g = ctx.createRadialGradient(r, r * 0.85, r * 0.1, r, r, r);
-  g.addColorStop(0, '#2a2622');
-  g.addColorStop(0.75, '#1a1613');
-  g.addColorStop(1, '#0f0c0a');
+  // Dark jade enamel disc.
+  const g = ctx.createRadialGradient(r, r * 0.85, r * 0.08, r, r, r * 0.96);
+  g.addColorStop(0, '#16382b');
+  g.addColorStop(0.68, '#0f271e');
+  g.addColorStop(1, '#081711');
   ctx.fillStyle = g;
   ctx.beginPath();
   ctx.arc(r, r, r, 0, Math.PI * 2);
   ctx.fill();
-  // Gold rings.
-  ctx.strokeStyle = 'rgba(216,168,90,0.9)';
-  ctx.lineWidth = size * 0.012;
+  // Recessed inner shadow just inside the brass rim.
+  ctx.strokeStyle = 'rgba(0,0,0,0.45)';
+  ctx.lineWidth = size * 0.016;
   ctx.beginPath();
-  ctx.arc(r, r, r * 0.93, 0, Math.PI * 2);
+  ctx.arc(r, r, r * 0.935, 0, Math.PI * 2);
   ctx.stroke();
-  ctx.strokeStyle = 'rgba(216,168,90,0.35)';
-  ctx.lineWidth = size * 0.005;
+  // Outer brass rim + fine inner bevel highlight.
+  ctx.strokeStyle = '#d8ad68';
+  ctx.lineWidth = size * 0.022;
   ctx.beginPath();
-  ctx.arc(r, r, r * 0.86, 0, Math.PI * 2);
+  ctx.arc(r, r, r * 0.965, 0, Math.PI * 2);
   ctx.stroke();
-  // Prevailing wind at the centre with the live wall count toward the
-  // near rim; the dice rest on the far rim (canvas top), clear of both.
-  ctx.fillStyle = '#efe6d2';
-  ctx.font = `700 ${size * 0.34}px ${SERIF}`;
+  ctx.strokeStyle = 'rgba(237,208,148,0.55)';
+  ctx.lineWidth = size * 0.004;
+  ctx.beginPath();
+  ctx.arc(r, r, r * 0.946, 0, Math.PI * 2);
+  ctx.stroke();
+  // Restrained fine concentric bevels.
+  ctx.strokeStyle = 'rgba(0,0,0,0.42)';
+  ctx.lineWidth = size * 0.006;
+  ctx.beginPath();
+  ctx.arc(r, r, r * 0.84, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(216,173,104,0.32)';
+  ctx.lineWidth = size * 0.003;
+  ctx.beginPath();
+  ctx.arc(r, r, r * 0.832, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(216,173,104,0.16)';
+  ctx.lineWidth = size * 0.0025;
+  ctx.beginPath();
+  ctx.arc(r, r, r * 0.78, 0, Math.PI * 2);
+  ctx.stroke();
+  // Prevailing wind at the centre with crisp porcelain contrast.
+  // Portrait phones omit the tiny counts (HUD carries them) so the wind
+  // character dominates cleanly; desktop retains the counts below.
+  const showCounts = !info.hideCounts && info.wallCount !== null;
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.45)';
+  ctx.shadowBlur = size * 0.015;
+  ctx.shadowOffsetY = size * 0.005;
+  ctx.fillStyle = '#f5efe0';
+  ctx.font = `700 ${size * (showCounts ? 0.34 : 0.42)}px ${SERIF}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(WIND_GLYPH[info.prevailingWind], r, r * 1.02);
-  // Wall count only — a caption under it would render at ~3 CSS px
-  // on a phone; the status pill carries the "N left" wording.
-  if (info.wallCount !== null) {
-    ctx.fillStyle = 'rgba(216,168,90,0.95)';
-    ctx.font = `800 ${size * 0.13}px ${SANS}`;
-    ctx.fillText(`${info.wallCount}`, r, r * 1.5);
-    // Dead-wall count under it (desktop-legible; a detail at phone size)
-    // so the stacks still standing after the live wall runs dry are
-    // accounted for on the table itself.
+  ctx.fillText(WIND_GLYPH[info.prevailingWind], r, r * (showCounts ? 0.94 : 1.02));
+  if (showCounts && info.wallCount !== null) {
+    ctx.fillStyle = '#efd496';
+    ctx.font = `800 ${size * 0.145}px ${SANS}`;
+    ctx.fillText(`${info.wallCount}`, r, r * 1.43);
     if (info.deadCount !== undefined && info.deadCount > 0) {
-      ctx.fillStyle = 'rgba(216,168,90,0.7)';
-      ctx.font = `800 ${size * 0.06}px ${SANS}`;
-      ctx.fillText(`${info.deadCount} DEAD`, r, r * 1.7);
+      ctx.fillStyle = 'rgba(216,173,104,0.9)';
+      ctx.font = `700 ${size * 0.075}px ${SANS}`;
+      ctx.fillText(`${info.deadCount} DEAD`, r, r * 1.65);
     }
   }
+  ctx.restore();
 }
 
 export function buildPlateTexture(size = 512): {
@@ -250,30 +322,35 @@ export function buildPlateTexture(size = 512): {
 }
 
 /**
- * Dealer chip face: red lacquer disc with a thin gold ring and a white
- * 莊. The corners outside the disc stay plain lacquer — the chip's
- * side geometry samples the top-left corner.
+ * Dealer chip face: lacquered cinnabar seal (`#B63829`) with a brass
+ * ring and a porcelain 莊. The corners outside the disc stay plain
+ * lacquer — the chip's side geometry samples the top-left corner.
  */
 export function buildDealerMarkerTexture(): Texture {
   const size = 256;
   const [c, ctx] = canvas2d(size, size);
   const r = size / 2;
-  ctx.fillStyle = '#9c3f2f';
+  ctx.fillStyle = '#8e2a1e';
   ctx.fillRect(0, 0, size, size);
   const g = ctx.createRadialGradient(r, r * 0.8, r * 0.1, r, r, r);
-  g.addColorStop(0, '#c2604a');
-  g.addColorStop(0.7, '#b14d3a');
-  g.addColorStop(1, '#8e3a2c');
+  g.addColorStop(0, '#c84332');
+  g.addColorStop(0.68, '#b63829');
+  g.addColorStop(1, '#8e2a1e');
   ctx.fillStyle = g;
   ctx.beginPath();
   ctx.arc(r, r, r, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(216,168,90,0.95)';
-  ctx.lineWidth = size * 0.022;
+  ctx.strokeStyle = 'rgba(216,173,104,0.95)';
+  ctx.lineWidth = size * 0.026;
   ctx.beginPath();
   ctx.arc(r, r, r * 0.86, 0, Math.PI * 2);
   ctx.stroke();
-  ctx.fillStyle = '#fbf3e4';
+  ctx.strokeStyle = 'rgba(245,239,224,0.3)';
+  ctx.lineWidth = size * 0.006;
+  ctx.beginPath();
+  ctx.arc(r, r, r * 0.79, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = '#f5efe0';
   ctx.font = `700 ${size * 0.52}px ${SERIF}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
