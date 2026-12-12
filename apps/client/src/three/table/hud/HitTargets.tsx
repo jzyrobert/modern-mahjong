@@ -236,7 +236,17 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
         // Tiles project ≥ 44 px wide on every preset; the floor only
         // kicks in on very narrow phones, where neighbours may overlap
         // by a few px rather than leave a sub-44 px target.
-        applyRect(tileEls.current.get(id) ?? null, rect, MIN_TOUCH, MIN_TOUCH);
+        // Keep the hit-target covering the settled bottom edge while
+        // lifted vertically so hovering near the bottom edge cannot
+        // bounce between lifted and settled rects in a hover loop.
+        const stableRect =
+          rect && settled && Math.abs(rect.left - settled.left) < 4 && settled.top >= rect.top
+            ? {
+                ...rect,
+                height: Math.max(rect.height, settled.top + settled.height - rect.top),
+              }
+            : rect;
+        applyRect(tileEls.current.get(id) ?? null, stableRect, MIN_TOUCH, MIN_TOUCH);
         const s = settled ?? rect;
         if (s) settledRects.current.set(id, s);
         else settledRects.current.delete(id);
@@ -317,10 +327,14 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
     const d = drag.current;
     if (d && !hand.some((t) => tileId(t) === d.id)) endDrag();
   }, [hand, endDrag]);
+  useEffect(() => {
+    if (!canDiscard) live.current.onHover(null);
+  }, [canDiscard]);
   useEffect(() => endDrag, [endDrag]);
 
   const onTilePointerDown = (e: React.PointerEvent<HTMLButtonElement>, id: number) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
+    live.current.onHover(null);
     if (drag.current) endDrag();
     suppressClick.current = false;
     // The drawn tile always sits last (with its gap) in the 3D row, so it
@@ -341,6 +355,7 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
     const onEnd = (ev: PointerEvent) => {
       const d = drag.current;
       if (!d || ev.pointerId !== d.pointerId) return;
+      if (ev.type === 'pointercancel') live.current.onHover(null);
       endDrag();
     };
     window.addEventListener('pointermove', onMove);
@@ -378,6 +393,7 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
     }
   };
   const onTileClick = (t: MTile) => {
+    live.current.onHover(null);
     if (suppressClick.current) {
       suppressClick.current = false;
       return;
@@ -463,12 +479,13 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
               if (drag.current) e.preventDefault();
             }}
             onKeyDown={(e) => onTileKeyDown(e, id)}
-            onPointerEnter={() => {
-              if (!drag.current?.active) onHover(id);
+            onPointerEnter={(e) => {
+              if (e.pointerType !== 'touch' && !drag.current?.active && canDiscard) onHover(id);
             }}
             onPointerLeave={() => {
               if (!drag.current?.active) onHover(null);
             }}
+            onPointerCancel={() => onHover(null)}
             onFocus={() => onHover(id)}
             onBlur={() => onHover(null)}
             style={{

@@ -49,13 +49,13 @@ The tap targets for the hand are projected `<span>`s
 (`table/hud/HitTargets.tsx`, `data-testid="own-hand-tile"`), drag-to-reorder
 uses pointer events, coach-card placement and the seat-badge keep-outs read
 `getBoundingClientRect`, orientation uses `matchMedia`, sizing uses
-`ResizeObserver` and `window.devicePixelRatio`. 20 files under `src/three`
+`ResizeObserver` and `window.devicePixelRatio`. 19 files under `src/three`
 touch `document` / `window` / `matchMedia` / `getBoundingClientRect` /
 `ResizeObserver` directly:
 
 ```
 core/SceneHost.tsx  core/lights.ts  core/loop.ts  core/perf.ts  core/quality.ts
-core/sizing.ts  menu/DriftScene.ts  menu/HeroScene.ts  menu/dice.ts  renderer.ts
+core/sizing.ts  menu/HeroScene.ts  menu/dice.ts  renderer.ts
 replay/ReplayTable3D.tsx  settings/textures.ts  table/TableScene.ts
 table/hud/ActionRow.tsx  table/hud/HitTargets.tsx  table/hud/LobbyGlass.tsx
 table/hud/LobbyTableBackdrop.tsx  table/hud/ResultVeil.tsx  table/textures.ts

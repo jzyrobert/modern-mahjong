@@ -23,10 +23,20 @@ export interface GlassOptions {
   flat?: boolean;
 }
 
+const SERIF_FONT = Platform.OS === 'web' ? "Georgia, 'Noto Serif TC', serif" : 'serif';
+const SANS_FONT =
+  Platform.OS === 'web'
+    ? "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
+    : undefined;
+const sansFontStyle: TextStyle = SANS_FONT ? { fontFamily: SANS_FONT } : {};
+
+/** Control font weight: 650 on web variable/system fonts, 600 on native. */
+export const CONTROL_WEIGHT = (Platform.OS === 'web' ? '650' : '600') as TextStyle['fontWeight'];
+
 /**
- * Glass panel recipe: translucent ink, 16px backdrop blur on web, 1px
- * hairline, soft shadow. Native has no backdrop-filter, so it uses a
- * more opaque ground to keep text legible over the gradient.
+ * Dark lacquer panel recipe: translucent jade lacquer, restrained 8px
+ * backdrop blur on web, 1px ivory hairline, soft shadow. Native has no
+ * backdrop-filter, so it uses a more opaque ground to keep text legible.
  */
 export function glass({ quiet = false, radius = 16, flat = false }: GlassOptions = {}): ViewStyle {
   const web = Platform.OS === 'web';
@@ -36,15 +46,15 @@ export function glass({ quiet = false, radius = 16, flat = false }: GlassOptions
         ? MENU.glassQuiet
         : MENU.glassBg
       : quiet
-        ? 'rgba(14,20,17,0.82)'
-        : 'rgba(14,20,17,0.9)',
+        ? 'rgba(12,25,21,0.88)'
+        : 'rgba(12,25,21,0.94)',
     borderWidth: 1,
     borderColor: MENU.hairline,
     borderRadius: radius,
     ...(flat ? {} : { boxShadow: quiet ? MENU.shadowSoft : MENU.shadow }),
     ...webStyle({
-      backdropFilter: 'blur(16px) saturate(140%)',
-      WebkitBackdropFilter: 'blur(16px) saturate(140%)',
+      backdropFilter: 'blur(8px) saturate(115%)',
+      WebkitBackdropFilter: 'blur(8px) saturate(115%)',
     }),
   };
 }
@@ -57,19 +67,45 @@ export const HOVER_TRANSITION = webStyle({
 });
 
 export const TYPE = {
-  /** Small uppercase label — 11px / 700 / 2px tracking. */
+  /** Small uppercase section label — 11px / 600 / 1.8px tracking. */
   label: {
+    ...sansFontStyle,
     fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 2,
+    fontWeight: '600',
+    letterSpacing: 1.8,
     textTransform: 'uppercase',
     color: MENU.text2,
   } as TextStyle,
-  body: { fontSize: 13, lineHeight: 19, color: MENU.text2, fontWeight: '500' } as TextStyle,
-  small: { fontSize: 11, lineHeight: 16, color: MENU.text3, fontWeight: '600' } as TextStyle,
-  cardTitle: { fontSize: 17, lineHeight: 20, fontWeight: '800', color: MENU.text } as TextStyle,
-  cardSubtitle: { fontSize: 12, lineHeight: 16, fontWeight: '600', color: MENU.text2 } as TextStyle,
-  serif: { fontFamily: 'Noto Serif TC', fontWeight: '700' } as TextStyle,
+  body: {
+    ...sansFontStyle,
+    fontSize: 14,
+    lineHeight: 20,
+    color: MENU.text2,
+    fontWeight: '500',
+  } as TextStyle,
+  small: {
+    ...sansFontStyle,
+    fontSize: 12,
+    lineHeight: 16,
+    color: MENU.text3,
+    fontWeight: '500',
+  } as TextStyle,
+  cardTitle: {
+    ...sansFontStyle,
+    fontSize: 17,
+    lineHeight: 22,
+    fontWeight: '700',
+    color: MENU.text,
+  } as TextStyle,
+  cardSubtitle: {
+    ...sansFontStyle,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '500',
+    color: MENU.text2,
+  } as TextStyle,
+  sans: sansFontStyle,
+  serif: { fontFamily: SERIF_FONT, fontWeight: '700' } as TextStyle,
   mono: {
     // The app ships no mono face, so name the system stacks explicitly:
     // a bare `'JetBrains Mono'` falls back to the browser default (a
@@ -81,13 +117,14 @@ export const TYPE = {
   } as TextStyle,
 };
 
-/** Display heading style at a given size (≥ 28 → −0.5 tracking). */
+/** Display serif heading style at a given size. */
 export function heading(size: number): TextStyle {
   return {
+    fontFamily: SERIF_FONT,
     fontSize: size,
-    lineHeight: Math.round(size * 1.02),
-    fontWeight: '800',
-    letterSpacing: size >= 40 ? -1 : size >= 28 ? -0.5 : -0.2,
+    lineHeight: Math.round(size * 1.04),
+    fontWeight: '700',
+    letterSpacing: size >= 40 ? -0.6 : size >= 28 ? -0.3 : -0.1,
     color: MENU.text,
   };
 }

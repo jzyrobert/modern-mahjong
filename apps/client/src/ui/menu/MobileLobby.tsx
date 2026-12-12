@@ -169,12 +169,11 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
 
   const onlineCard = (
     <ModeCard
-      accent
       compact
       radius={PHONE_RADIUS}
       title="Online match"
       subtitle="Play with friends over the internet"
-      icon={<GlobeIcon color={MENU.goldHi} size={18} />}
+      icon={<GlobeIcon color={MENU.text} size={18} />}
       style={isLandscape ? { flex: 1 } : undefined}
       testID="mode-online"
     >
@@ -190,16 +189,17 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
       />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
         <GoldButton
-          size="sm"
+          size={isLandscape ? 'sm' : 'md'}
           onPress={() => code && transport.joinOnline(code)}
           disabled={code.length !== 5}
-          style={{ flexGrow: 1 }}
+          style={{ flexGrow: 1, ...(isLandscape ? { minHeight: 40 } : {}) }}
           occlude
         >
           Join match
         </GoldButton>
         <GlassButton
-          size="sm"
+          size={isLandscape ? 'sm' : 'md'}
+          style={{ paddingHorizontal: 12, ...(isLandscape ? { minHeight: 40 } : {}) }}
           onPress={() => {
             const fresh = generateMatchCode();
             setCode(fresh);
@@ -208,7 +208,11 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
         >
           Create
         </GlassButton>
-        <GlassButton size="sm" onPress={() => setBrowseLobbiesOpen(true)}>
+        <GlassButton
+          size={isLandscape ? 'sm' : 'md'}
+          style={{ paddingHorizontal: 12, ...(isLandscape ? { minHeight: 40 } : {}) }}
+          onPress={() => setBrowseLobbiesOpen(true)}
+        >
           Browse
         </GlassButton>
       </View>
@@ -218,23 +222,30 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
 
   const practiceCard = (
     <ModeCard
+      accent
       compact
       radius={PHONE_RADIUS}
       title="Practice vs bots"
       subtitle={isLandscape ? 'vs bots · offline' : 'Single device · no connection'}
-      icon={<BotIcon color={MENU.text} size={18} />}
+      icon={<BotIcon color={MENU.goldHi} size={18} />}
       style={isLandscape ? { flex: 1 } : undefined}
       testID="mode-practice"
     >
-      <Text style={[TYPE.small, { lineHeight: 16 }]}>
+      <Text style={[TYPE.small, { lineHeight: 17 }]}>
         Three bots —{' '}
-        <Text style={{ color: MENU.text2, fontWeight: '800' }}>{BOT_LABELS.heuristic}</Text>,{' '}
-        <Text style={{ color: MENU.text2, fontWeight: '800' }}>{BOT_LABELS.simple}</Text>, and{' '}
-        <Text style={{ color: MENU.text2, fontWeight: '800' }}>{BOT_LABELS.passive}</Text>. Runs
+        <Text style={{ color: MENU.text2, fontWeight: '600' }}>{BOT_LABELS.heuristic}</Text>,{' '}
+        <Text style={{ color: MENU.text2, fontWeight: '600' }}>{BOT_LABELS.simple}</Text>, and{' '}
+        <Text style={{ color: MENU.text2, fontWeight: '600' }}>{BOT_LABELS.passive}</Text>. Runs
         offline.
       </Text>
       {isLandscape ? <View style={{ flex: 1 }} /> : null}
-      <GoldButton size="sm" onPress={transport.joinSolo} full={!isLandscape} occlude>
+      <GoldButton
+        size={isLandscape ? 'sm' : 'md'}
+        onPress={transport.joinSolo}
+        full={!isLandscape}
+        style={isLandscape ? { minHeight: 40 } : undefined}
+        occlude
+      >
         Play vs bots
       </GoldButton>
     </ModeCard>
@@ -349,8 +360,8 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
               <View style={{ flex: 1, minWidth: 0, gap: 10 }}>
                 <Reveal index={0}>
                   <View style={{ flexDirection: 'row', gap: 10, alignItems: 'stretch' }}>
-                    {onlineCard}
                     {practiceCard}
+                    {onlineCard}
                   </View>
                 </Reveal>
                 <Reveal index={1}>
@@ -390,8 +401,8 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
             <HeroBandSlot style={{ height: heroBandHeight }} />
           </View>
           <View style={{ padding: 12, gap: 10 }}>
-            <Reveal index={0}>{onlineCard}</Reveal>
-            <Reveal index={1}>{practiceCard}</Reveal>
+            <Reveal index={0}>{practiceCard}</Reveal>
+            <Reveal index={1}>{onlineCard}</Reveal>
             <Reveal index={2}>
               {expandedRow === 'tutorial' ? (
                 <ExpandedCard
@@ -510,11 +521,13 @@ function SecondaryRow({ icon, title, subtitle, onPress, testID }: SecondaryRowPr
     >
       <IconSwatch icon={icon} size={34} />
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Text style={{ fontSize: 14, fontWeight: '800', color: MENU.text, lineHeight: 17 }}>
+        <Text
+          style={[TYPE.sans, { fontSize: 14, fontWeight: '700', color: MENU.text, lineHeight: 18 }]}
+        >
           {title}
         </Text>
         <Text
-          style={[TYPE.cardSubtitle, { fontSize: 11, lineHeight: 14, marginTop: 1 }]}
+          style={[TYPE.cardSubtitle, { fontSize: 12, lineHeight: 16, marginTop: 1 }]}
           numberOfLines={1}
         >
           {subtitle}

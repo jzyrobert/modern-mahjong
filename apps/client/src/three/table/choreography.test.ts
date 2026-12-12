@@ -75,8 +75,20 @@ describe('flightFor', () => {
     expect(flightFor('hand', 'hand', false).kind).toBe('slide');
   });
   test('discards spin, draws arc, reduced motion collapses to ≤ 120 ms', () => {
-    expect(flightFor('hand', 'discard', false).spin).toBeGreaterThan(0);
-    expect(flightFor('wall', 'hand', false).arc).toBeGreaterThan(0);
+    const draw = flightFor('wall', 'hand', false);
+    const discard = flightFor('hand', 'discard', false);
+    const claim = flightFor('discard', 'meld', false);
+    expect(draw.duration).toBe(340);
+    expect(discard.duration).toBe(320);
+    expect(claim.duration).toBe(360);
+    expect(draw.arc).toBeGreaterThan(0);
+    expect(draw.arc).toBeLessThan(1.0);
+    expect(discard.arc).toBeGreaterThan(0);
+    expect(discard.arc).toBeLessThan(1.0);
+    expect(claim.arc).toBeGreaterThan(0);
+    expect(claim.arc).toBeLessThan(0.6);
+    expect(discard.spin).toBeGreaterThan(0);
+    expect(discard.spin).toBeLessThan(0.4);
     for (const kind of [
       flightFor('wall', 'hand', true),
       flightFor('hand', 'discard', true),

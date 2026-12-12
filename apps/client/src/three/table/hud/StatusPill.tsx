@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { WALL_LOW_THRESHOLD } from '../../../ui/match/GameStatusBar';
 import { TutorialTarget } from '../../../ui/tutorial/TargetRegistry';
-import { GLASS, glassStyle, labelStyle } from './glass';
+import { GLASS, glassStyle } from './glass';
 
 interface StatusPillProps {
   windGlyph: string;
@@ -108,8 +108,9 @@ export function StatusPill({
         <>
           <span
             style={{
-              fontWeight: 800,
-              fontSize: 13,
+              fontFamily: GLASS.font,
+              fontWeight: 500,
+              fontSize: 14,
               color: GLASS.text,
               // The pill has 460 px on desktop; 160 truncated most
               // generated names ("Quick…") with 300 px to spare.
@@ -124,15 +125,17 @@ export function StatusPill({
             {name}
           </span>
           <span
-            style={{ width: 1, height: 18, background: 'rgba(255,255,255,0.14)', flexShrink: 0 }}
+            style={{ width: 1, height: 18, background: 'rgba(244,238,225,0.16)', flexShrink: 0 }}
           />
         </>
       )}
       <span
         aria-label={`${wallCount} tiles remaining in wall`}
         style={{
-          ...labelStyle,
-          letterSpacing: 1,
+          fontFamily: GLASS.font,
+          fontSize: compact ? 11 : 12,
+          fontWeight: 600,
+          letterSpacing: 0.2,
           color: low ? '#f0a08e' : GLASS.text2,
           whiteSpace: 'nowrap',
           flexShrink: 0,
@@ -144,10 +147,12 @@ export function StatusPill({
         <span
           aria-label={`${deadCount} tiles in the dead wall`}
           style={{
-            ...labelStyle,
-            letterSpacing: 1,
+            fontFamily: GLASS.font,
+            fontSize: compact ? 11 : 12,
+            fontWeight: 600,
+            letterSpacing: 0.2,
             color: GLASS.gold,
-            opacity: 0.85,
+            opacity: 0.88,
             whiteSpace: 'nowrap',
             flexShrink: 0,
           }}
@@ -187,7 +192,13 @@ export function StatusPill({
                   ? `${turnCountdown} seconds left in your turn`
                   : 'No turn timer'
               }
-              style={{ ...labelStyle, letterSpacing: 1, color: GLASS.gold }}
+              style={{
+                fontFamily: GLASS.font,
+                fontSize: compact ? 11 : 12,
+                fontWeight: 600,
+                letterSpacing: 0.2,
+                color: GLASS.gold,
+              }}
             >
               {compact
                 ? needsDraw

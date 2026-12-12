@@ -1,6 +1,6 @@
 import { Platform, View } from 'react-native';
 import { useGame } from '../../state/game';
-import { Menu3DBackdrop } from '../../three/entry';
+import { Menu3DHero } from '../../three/entry';
 import { resolveMenuBackdrop } from '../../three/renderer';
 import { ScatteredTiles } from './ScatteredTiles';
 import { MENU, webStyle } from './theme';
@@ -28,13 +28,13 @@ interface LobbyBackdropProps {
 export const BACKDROP_OVERSHOOT_PX = 160;
 
 /**
- * Full-bleed backdrop behind the lobby / replay content: the parlour
- * void (vertical gradient + a soft warm radial glow behind the focal
- * object), then either the lazily-loaded 3D hero or the classic
- * scattered tile-backs. Pointer-transparent so every DOM hit target
- * stays clickable. The gradient layers overshoot the root's bottom
- * edge (`BACKDROP_OVERSHOOT_PX`); the hero layer keeps the root's
- * exact box so the scene's canvas aspect stays the viewport's.
+ * Full-bleed backdrop behind the lobby / replay content: a static
+ * subtly lit `#0B1512` to jade felt ground fading toward the edges
+ * behind the rack (or the parlour void + classic scattered tile-backs
+ * when classic fallback is active). Pointer-transparent so every DOM
+ * hit target stays clickable. The gradient layers overshoot the root's
+ * bottom edge (`BACKDROP_OVERSHOOT_PX`); the hero layer keeps the
+ * root's exact box.
  */
 export function LobbyBackdrop({
   scene = true,
@@ -44,7 +44,7 @@ export function LobbyBackdrop({
   const rendererSetting = useGame((s) => s.settings.renderer);
   // `resolveMenuBackdrop` (not `resolveRenderer`): under `auto` the low
   // quality tier keeps the classic scattered backs — see renderer.ts.
-  const use3d = scene && Menu3DBackdrop !== null && resolveMenuBackdrop(rendererSetting);
+  const use3d = scene && Menu3DHero !== null && resolveMenuBackdrop(rendererSetting);
   const gx = `${Math.round(glow.x * 100)}%`;
   const gy = `${Math.round(glow.y * 100)}%`;
   const overshoot = Platform.OS === 'web' ? BACKDROP_OVERSHOOT_PX : 0;
@@ -68,9 +68,11 @@ export function LobbyBackdrop({
           left: 0,
           right: 0,
           bottom: 0,
-          backgroundColor: MENU.voidMid,
+          backgroundColor: use3d ? '#0B1512' : MENU.voidMid,
           ...webStyle({
-            backgroundImage: `linear-gradient(180deg, ${MENU.void0} 0%, ${MENU.void1} 100%)`,
+            backgroundImage: use3d
+              ? `linear-gradient(180deg, ${MENU.void0} 0%, #0B1512 36%, #0B1512 72%, ${MENU.void0} 100%)`
+              : `linear-gradient(180deg, ${MENU.void0} 0%, ${MENU.void1} 100%)`,
           }),
         }}
       />
@@ -82,7 +84,9 @@ export function LobbyBackdrop({
           right: 0,
           bottom: 0,
           ...webStyle({
-            backgroundImage: `radial-gradient(ellipse 62% 34% at ${gx} ${gy}, rgba(58,74,58,0.55) 0%, rgba(58,74,58,0.18) 45%, rgba(58,74,58,0) 100%), radial-gradient(ellipse 40% 22% at ${gx} ${gy}, rgba(216,168,90,0.07) 0%, rgba(216,168,90,0) 100%)`,
+            backgroundImage: use3d
+              ? `radial-gradient(ellipse 72% 42% at ${gx} ${gy}, rgba(28,66,51,0.72) 0%, rgba(18,44,34,0.42) 48%, rgba(11,21,18,0) 100%), radial-gradient(ellipse 42% 24% at ${gx} ${gy}, rgba(216,168,90,0.08) 0%, rgba(216,168,90,0) 100%)`
+              : `radial-gradient(ellipse 62% 34% at ${gx} ${gy}, rgba(58,74,58,0.55) 0%, rgba(58,74,58,0.18) 45%, rgba(58,74,58,0) 100%), radial-gradient(ellipse 40% 22% at ${gx} ${gy}, rgba(216,168,90,0.07) 0%, rgba(216,168,90,0) 100%)`,
           }),
         }}
       />
@@ -103,11 +107,7 @@ export function LobbyBackdrop({
         testID="lobby-backdrop-hero"
         style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: overshoot }}
       >
-        {use3d && Menu3DBackdrop ? (
-          <Menu3DBackdrop />
-        ) : backs || scene ? (
-          <ScatteredTiles fan={scene} />
-        ) : null}
+        {!use3d && (backs || scene) ? <ScatteredTiles fan={scene} /> : null}
       </View>
     </View>
   );

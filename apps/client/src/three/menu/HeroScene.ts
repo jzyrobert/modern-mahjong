@@ -23,7 +23,6 @@ import { clamp01, easeOutCubic, lerp } from '../core/tween';
 import { TilePool } from '../tiles/TilePool';
 import { TILE_D, TILE_H, TILE_W } from '../tiles/geometry';
 import { createDice } from './dice';
-import { publishHeroDice } from './heroDice';
 import {
   DIE_R,
   HERO_COUNT,
@@ -48,8 +47,7 @@ import { MENU_PARALLAX, PointerSmoother, normalisePointer } from './parallax';
  * moves the rack with the title it belongs to — no scroll listener,
  * no camera re-aim, nothing to lag a frame behind (round-3 feedback:
  * the rack jittering against the title on Android Chrome while the
- * fixed backdrop chased scroll events). The drift field behind the
- * page is the other canvas (`DriftScene`).
+ * fixed backdrop chased scroll events).
  *
  * Framing: the layout maths (`menuLayout`) fit the rack into a band
  * inside a *viewport-sized frame* — the class (portrait / landscape /
@@ -481,10 +479,6 @@ export function buildHeroScene(ctx: SceneContext, opts: HeroSceneOptions): Scene
       projectPoint(_obj.position, DIE_R, debugDiceRects[i]!);
     }
     dice.instanceMatrix.needsUpdate = true;
-    // The drift field keeps out of the dice where they *are* (the
-    // keep-out nudge moves them off the layout's slots) — canvas-local,
-    // like the debug seam.
-    if (fitted) publishHeroDice(debugDiceRects);
     return live;
   };
 
@@ -662,7 +656,6 @@ export function buildHeroScene(ctx: SceneContext, opts: HeroSceneOptions): Scene
     dispose() {
       globalThis.__MAHJONG_MENU_INTRO__ = undefined;
       setHeroDebugProvider(null);
-      publishHeroDice([]);
       window.removeEventListener('resize', onWindowResize);
       if (parallaxOn) window.removeEventListener('pointermove', onPointer);
       lights.dispose();

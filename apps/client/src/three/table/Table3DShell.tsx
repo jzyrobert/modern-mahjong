@@ -43,6 +43,7 @@ import {
   growZoomBlock,
   heldHandFrameFor,
   heldHandParkedBaseline,
+  heldHandTilePx,
   heldHandTopPx,
   landscapeZoomCameraFor,
   portraitDiceBandShort,
@@ -87,6 +88,7 @@ import {
   SIDE_SEAT_OUT_PORTRAIT,
   SIDE_WALL_IN_LOW,
   WALL_OVERHANG_OUTER,
+  heldRowSplit,
   meldsRowWidth,
   orderOwnHand,
   rowTuningFor,
@@ -1039,6 +1041,8 @@ export function Table3DShell(props: Table3DShellProps) {
   // that beat, and the new hand's "your turn" would read as stale chrome
   // under the veil (round-FB1 critic #6).
   const footerTurnChip = !portrait && props.myTurn && !resolved && !shuffling;
+  const footerTurnChipRendered =
+    footerTurnChip && !landscapeRail && !desktopStrip && !landscapeFooterClaim;
   // Desktop: the void band between the hand row's projected bottom and
   // the footer's bottom edge. Everything the footer hosts must fit in
   // it — a control that grows past it lands on the tiles.
@@ -1174,6 +1178,27 @@ export function Table3DShell(props: Table3DShellProps) {
     />
   );
 
+  const walnutRack = (() => {
+    if (!portrait || tileSheet) return null;
+    const rows = heldRowSplit(ownHand.length, drawnTileId !== null);
+    if (rows.length === 0) return null;
+    const m = portraitMetrics(height);
+    const tilePx = heldHandTilePx(width, height);
+    const unparkedBottom = height - m.heldBottom;
+    const handBottom = handParked ? heldHandParkedBaseline(width, height) : unparkedBottom;
+    const blockH =
+      rows.length === 1 ? TILE_H * tilePx : unparkedBottom - heldHandTopPx(width, height);
+    const handTop = handBottom - blockH;
+    const top = Math.round(handTop - 7);
+    const bottom = Math.round(handBottom + 9);
+    return {
+      top,
+      height: bottom - top,
+      twoRows: rows.length > 1,
+      backRowShadowTop: Math.round(7 + TILE_H * tilePx - 2),
+    };
+  })();
+
   return (
     <div
       data-testid="table-3d"
@@ -1200,6 +1225,84 @@ export function Table3DShell(props: Table3DShellProps) {
       }}
     >
       <style>{HUD_CSS}</style>
+      {walnutRack ? (
+        <div
+          data-testid="mobile-walnut-rack"
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            left: 9 + insets.left,
+            right: 9 + insets.right,
+            top: walnutRack.top,
+            height: walnutRack.height,
+            borderRadius: 10,
+            background: 'linear-gradient(180deg, #302017 0%, #493023 48%, #231610 100%)',
+            boxShadow: '0 6px 18px rgba(0,0,0,0.42), inset 0 1px 0 rgba(235,198,148,0.16)',
+            overflow: 'hidden',
+            pointerEvents: 'none',
+          }}
+        >
+          <div
+            style={{
+              position: 'absolute',
+              inset: '4px 4px 5px 4px',
+              borderRadius: 7,
+              background:
+                'repeating-linear-gradient(180deg, rgba(255,220,180,0.028) 0px, rgba(255,220,180,0.028) 1px, transparent 1px, transparent 5px, rgba(16,8,4,0.07) 5px, rgba(16,8,4,0.07) 7px, transparent 7px, transparent 12px), ' +
+                'linear-gradient(180deg, #1b100b 0%, #2a1a12 52%, #20140e 100%)',
+              boxShadow: 'inset 0 2px 6px rgba(0,0,0,0.65), inset 0 -1px 0 rgba(216,168,90,0.08)',
+            }}
+          />
+          {walnutRack.twoRows ? (
+            <>
+              <div
+                style={{
+                  position: 'absolute',
+                  left: 10,
+                  right: 10,
+                  top: walnutRack.backRowShadowTop - 2,
+                  height: 8,
+                  background:
+                    'linear-gradient(180deg, rgba(8,4,2,0) 0%, rgba(8,4,2,0.56) 45%, rgba(8,4,2,0) 100%)',
+                }}
+              />
+              <div
+                style={{
+                  position: 'absolute',
+                  left: 5,
+                  right: 5,
+                  top: walnutRack.backRowShadowTop + 3,
+                  height: 2,
+                  background:
+                    'linear-gradient(180deg, rgba(235,198,148,0.22) 0%, rgba(73,48,35,0.45) 100%)',
+                }}
+              />
+            </>
+          ) : null}
+          <div
+            style={{
+              position: 'absolute',
+              left: 10,
+              right: 10,
+              bottom: 7,
+              height: 6,
+              background:
+                'linear-gradient(180deg, rgba(8,4,2,0) 0%, rgba(8,4,2,0.58) 50%, rgba(8,4,2,0) 100%)',
+            }}
+          />
+          <div
+            style={{
+              position: 'absolute',
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: 5,
+              background: 'linear-gradient(180deg, #493023 0%, #302017 55%, #231610 100%)',
+              borderTop: '1px solid rgba(235,198,148,0.34)',
+            }}
+          />
+        </div>
+      ) : null}
       <SceneHost
         build={build}
         initialCamera={
@@ -1309,8 +1412,8 @@ export function Table3DShell(props: Table3DShellProps) {
               turnCountdown={props.turnCountdown}
               onPress={() => props.setPlayersOpen(true)}
               compact={compact}
-              showTurn={!portrait}
-              turnTarget={!footerTurnChip}
+              showTurn={!portrait && !footerTurnChipRendered}
+              turnTarget={!footerTurnChipRendered}
               style={landscape ? { minHeight: chromeH, padding: '4px 10px 4px 4px' } : undefined}
             />
             {compact ? null : (

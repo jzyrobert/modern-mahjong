@@ -1,28 +1,23 @@
 /**
- * Pointer parallax on the menu — shared by the hero rack (`HeroScene`)
- * and the drift field (`DriftScene`) so both canvases answer the pointer
- * as one scene.
+ * Pointer parallax on the menu (`HeroScene`).
  *
  * Round-4 desktop feedback: "the animation moving when moving the mouse
  * left and right should be reduced in effect". Until then the menu ran
  * the camera rig's default strength (0.35 — tuned for the table, see
  * `core/camera.ts`; the menu must not change that default) plus its
- * own per-tile shifts (hero 0.22 / 0.10, drift 0.35 + 1.1 · depth), all
- * chasing the raw pointer with a 0.16 s time constant, so the rack and
- * the field swung with every mouse pass. The menu now runs every
- * response at 40 % of that, and the pointer it follows is smoothed
- * over 0.42 s *before* it reaches the rig's own 0.15 s lerp — a drift
- * that trails the mouse rather than a swing that tracks it.
+ * own per-tile shifts (hero 0.22 / 0.10), all chasing the raw pointer
+ * with a 0.16 s time constant, so the rack swung with every mouse pass.
+ * The menu now runs every response at 40 % of that, and the pointer it
+ * follows is smoothed over 0.42 s *before* it reaches the rig's own
+ * 0.15 s lerp — a gentle drift that trails the mouse rather than a
+ * swing that tracks it.
  */
 export const MENU_PARALLAX = {
-  /** `CameraRig.parallaxStrength` for both menu cameras (rig default 0.35). */
+  /** `CameraRig.parallaxStrength` for the menu camera (rig default 0.35). */
   cameraStrength: 0.14,
   /** Hero tiles + dice: world-unit shift per unit of smoothed pointer. */
   heroShiftX: 0.09,
   heroShiftY: 0.04,
-  /** Drift tiles: `base + depth · perDepth` world units per unit of pointer. */
-  driftShiftBase: 0.14,
-  driftShiftPerDepth: 0.44,
   /** Exponential smoothing time constant for the pointer, seconds. */
   smoothingS: 0.42,
 } as const;
@@ -33,8 +28,6 @@ export const MENU_PARALLAX_BEFORE = {
   cameraStrength: 0.35,
   heroShiftX: 0.22,
   heroShiftY: 0.1,
-  driftShiftBase: 0.35,
-  driftShiftPerDepth: 1.1,
   smoothingS: 0.16,
 } as const;
 

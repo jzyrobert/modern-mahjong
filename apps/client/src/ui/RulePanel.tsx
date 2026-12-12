@@ -16,6 +16,12 @@ interface RulePanelProps {
   /** Glass only: start collapsed to a one-line summary with a
    *  disclosure (keeps the between-hand result card short on phones). */
   collapsible?: boolean;
+  /** Glass lobby: omit outer card box so it sits inside a shared GlassPanel. */
+  flat?: boolean;
+  /** Glass lobby: tighten vertical row gap. */
+  compact?: boolean;
+  /** Glass lobby (phone landscape): hide disabled timeout input when unlimited. */
+  hideDisabledTimeout?: boolean;
 }
 
 export type RulePanelTheme = 'paper' | 'glass';
@@ -107,6 +113,9 @@ export function RulePanel({
   onAction,
   theme = 'paper',
   collapsible = false,
+  flat = false,
+  compact = false,
+  hideDisabledTimeout = false,
 }: RulePanelProps) {
   const pal = PALETTES[theme];
   const [open, setOpen] = useState(!collapsible);
@@ -161,13 +170,13 @@ export function RulePanel({
     <PaletteContext.Provider value={pal}>
       <View
         style={{
-          backgroundColor: pal.bg,
-          borderColor: pal.border,
-          borderWidth: 1,
-          borderRadius: glass ? 14 : 8,
-          padding: glass ? 12 : 14,
-          marginVertical: glass ? 8 : 12,
-          gap: 12,
+          backgroundColor: flat ? 'transparent' : pal.bg,
+          borderColor: flat ? 'transparent' : pal.border,
+          borderWidth: flat ? 0 : 1,
+          borderRadius: flat ? 0 : glass ? 14 : 8,
+          padding: flat ? 0 : glass ? 12 : 14,
+          marginVertical: flat ? 0 : glass ? 8 : 12,
+          gap: compact ? 8 : 12,
         }}
       >
         {collapsible ? (
@@ -251,15 +260,17 @@ export function RulePanel({
               disabled={disabled}
             />
 
-            <SecondsInput
-              key={turnTimerOff ? TURN_TIMER_DEFAULT_MS : rules.turnTimeoutMs}
-              label="Turn timeout"
-              disabled={disabled || turnTimerOff}
-              ms={turnTimerOff ? TURN_TIMER_DEFAULT_MS : rules.turnTimeoutMs}
-              min={5}
-              max={120}
-              onCommit={(ms) => set({ turnTimeoutMs: ms })}
-            />
+            {hideDisabledTimeout && turnTimerOff ? null : (
+              <SecondsInput
+                key={turnTimerOff ? TURN_TIMER_DEFAULT_MS : rules.turnTimeoutMs}
+                label="Turn timeout"
+                disabled={disabled || turnTimerOff}
+                ms={turnTimerOff ? TURN_TIMER_DEFAULT_MS : rules.turnTimeoutMs}
+                min={5}
+                max={120}
+                onCommit={(ms) => set({ turnTimeoutMs: ms })}
+              />
+            )}
 
             {!isHost && (
               <Text style={{ fontSize: 11, color: pal.hint, opacity: 0.8, marginTop: 4 }}>

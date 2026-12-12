@@ -25,14 +25,14 @@ export const CELL_H = 352;
 export const BACK_CELL = 34;
 export const FACE_COUNT = 34;
 
-export const INK_BLACK = '#2a2418';
-export const INK_RED = '#b03220';
-export const INK_GREEN = '#266c40';
-export const INK_DEEP_GREEN = '#1a4f2c';
-export const INK_HIGHLIGHT = '#f7f1e3';
+export const INK_BLACK = '#1e1912';
+export const INK_RED = '#b52818';
+export const INK_GREEN = '#195c34';
+export const INK_DEEP_GREEN = '#103e22';
+export const INK_HIGHLIGHT = '#f5efe0';
 export const INK_LOTUS_LITE = '#efe7c8';
-export const IVORY = '#f6f0e1';
-export const IVORY_EDGE = '#e6dcc6';
+export const IVORY = '#f5efe0';
+export const IVORY_EDGE = '#e7dec9';
 
 const SERIF =
   "'Noto Serif TC', 'Noto Serif CJK TC', 'Songti TC', 'PMingLiU', 'WenQuanYi Zen Hei', serif";
@@ -144,7 +144,7 @@ export function drawFaceCell(ctx: CanvasRenderingContext2D, cell: number): void 
     CELL_W * 0.95,
   );
   vg.addColorStop(0, 'rgba(0,0,0,0)');
-  vg.addColorStop(1, 'rgba(90,70,40,0.12)');
+  vg.addColorStop(1, 'rgba(85,68,42,0.09)');
   ctx.fillStyle = vg;
   ctx.fillRect(0, 0, CELL_W, CELL_H);
 
@@ -320,10 +320,10 @@ function pinDot(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, 
   circle(ctx, x, y, r);
   ctx.fill();
   ctx.fillStyle = INK_HIGHLIGHT;
-  circle(ctx, x, y, r * 0.55);
+  circle(ctx, x, y, r * 0.5);
   ctx.fill();
   ctx.fillStyle = color;
-  circle(ctx, x, y, r * 0.25);
+  circle(ctx, x, y, r * 0.28);
   ctx.fill();
 }
 
@@ -333,14 +333,14 @@ function drawPinOne(ctx: CanvasRenderingContext2D): void {
   ctx.translate(CX, CY);
   ctx.scale(SC, SC);
   ctx.strokeStyle = INK_GREEN;
-  ctx.lineWidth = 1;
+  ctx.lineWidth = 1.15;
   circle(ctx, 0, 0, 15);
   ctx.stroke();
   for (let i = 0; i < 8; i++) {
     const a = i * 45;
     ctx.save();
     ctx.rotate((a * Math.PI) / 180);
-    ctx.globalAlpha = a % 90 === 0 ? 1 : 0.65;
+    ctx.globalAlpha = a % 90 === 0 ? 1 : 0.75;
     ctx.fillStyle = INK_GREEN;
     ctx.beginPath();
     ctx.moveTo(0, -16);
@@ -371,7 +371,7 @@ function drawPin(ctx: CanvasRenderingContext2D, rank: number): void {
   const layout = PIN_LAYOUTS[rank] ?? [];
   const reds = PIN_RED[rank] ?? [];
   const blacks = PIN_BLACK[rank] ?? [];
-  const r = rank <= 4 ? 5.5 : rank <= 6 ? 4.6 : 3.8;
+  const r = rank <= 4 ? 5.6 : rank <= 6 ? 4.75 : 3.95;
   ctx.save();
   ctx.translate(CX, CY);
   ctx.scale(SC, SC);
@@ -457,11 +457,11 @@ const SOU_RED: Record<number, ReadonlyArray<number>> = {
 /** One hourglass-pinch bamboo segment from `y0` to `y1` (TileGlyph `BAMBOO_PATH`). */
 function bambooSegment(ctx: CanvasRenderingContext2D, y0: number, y1: number): void {
   const ym = (y0 + y1) / 2;
-  ctx.moveTo(-2.4, y0);
-  ctx.quadraticCurveTo(0, y0 + 0.6, 2.4, y0);
-  ctx.quadraticCurveTo(0.9, ym, 2.4, y1);
-  ctx.quadraticCurveTo(0, y1 - 0.6, -2.4, y1);
-  ctx.quadraticCurveTo(-0.9, ym, -2.4, y0);
+  ctx.moveTo(-2.55, y0);
+  ctx.quadraticCurveTo(0, y0 + 0.6, 2.55, y0);
+  ctx.quadraticCurveTo(1.15, ym, 2.55, y1);
+  ctx.quadraticCurveTo(0, y1 - 0.6, -2.55, y1);
+  ctx.quadraticCurveTo(-1.15, ym, -2.55, y0);
   ctx.closePath();
 }
 
@@ -575,7 +575,7 @@ function drawSou(ctx: CanvasRenderingContext2D, rank: number): void {
   }
   const layout = SOU_LAYOUTS[rank] ?? [];
   const reds = SOU_RED[rank] ?? [];
-  const stickScale = rank <= 3 ? 1.0 : rank <= 6 ? 0.88 : 0.7;
+  const stickScale = rank <= 3 ? 1.0 : rank <= 6 ? 0.9 : 0.75;
   ctx.save();
   ctx.translate(CX, CY);
   ctx.scale(SC, SC);

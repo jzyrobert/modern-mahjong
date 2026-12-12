@@ -29,9 +29,9 @@ const MARK_SIZE = { lg: 34, md: 24, sm: 18 } as const;
  * desktop and darkened the rack's top rows on phones (round-2 critic).
  */
 const TITLE_SHADOW = {
-  textShadowColor: 'rgba(11,18,15,0.55)',
+  textShadowColor: 'rgba(11,21,18,0.55)',
   textShadowOffset: { width: 0, height: 1 },
-  textShadowRadius: 12,
+  textShadowRadius: 10,
 } as const;
 
 export function TitleBlock({ size = 'lg', align = 'center', tagline = true }: TitleBlockProps) {
@@ -74,7 +74,7 @@ export function TitleBlock({ size = 'lg', align = 'center', tagline = true }: Ti
             {
               fontSize: MARK_SIZE[size],
               lineHeight: MARK_SIZE[size] + 4,
-              color: 'rgba(239,230,210,0.82)',
+              color: 'rgba(245,239,224,0.82)',
             },
           ]}
         >
@@ -87,8 +87,8 @@ export function TitleBlock({ size = 'lg', align = 'center', tagline = true }: Ti
             TYPE.body,
             TITLE_SHADOW,
             {
-              fontSize: size === 'lg' ? 14 : 12,
-              lineHeight: size === 'lg' ? 20 : 17,
+              fontSize: size === 'lg' ? 14 : 12.5,
+              lineHeight: size === 'lg' ? 20 : 18,
               maxWidth: 520,
               textAlign: center ? 'center' : 'left',
             },
@@ -162,7 +162,12 @@ export function IdentityPill({
           justifyContent: 'center',
         }}
       >
-        <Text style={{ color: MENU.goldHi, fontWeight: '800', fontSize: compact ? 10 : 11 }}>
+        <Text
+          style={[
+            TYPE.sans,
+            { color: MENU.goldHi, fontWeight: '700', fontSize: compact ? 10 : 11 },
+          ]}
+        >
           {initials}
         </Text>
       </View>
@@ -175,15 +180,17 @@ export function IdentityPill({
         placeholder="Display name"
         placeholderTextColor={MENU.text3}
         accessibilityLabel="Display name"
-        style={{
-          fontFamily: 'Nunito',
-          fontSize: 13,
-          fontWeight: '700',
-          color: MENU.text,
-          flex: 1,
-          minWidth: 0,
-          padding: 0,
-        }}
+        style={[
+          TYPE.sans,
+          {
+            fontSize: 13,
+            fontWeight: '600',
+            color: MENU.text,
+            flex: 1,
+            minWidth: 0,
+            padding: 0,
+          },
+        ]}
       />
       <Pressable
         {...webBlurGuard}
@@ -200,12 +207,15 @@ export function IdentityPill({
         })}
       >
         <Text
-          style={{
-            fontSize: 10,
-            fontWeight: '800',
-            color: focused ? MENU.goldInk : MENU.text2,
-            letterSpacing: 1.2,
-          }}
+          style={[
+            TYPE.sans,
+            {
+              fontSize: 10,
+              fontWeight: '700',
+              color: focused ? MENU.goldInk : MENU.text2,
+              letterSpacing: 1.0,
+            },
+          ]}
         >
           {focused ? 'DONE' : 'EDIT'}
         </Text>
@@ -228,7 +238,7 @@ export function BrandMark({ size = 30 }: { size?: number }) {
         backgroundColor: MENU.ivory,
         alignItems: 'center',
         justifyContent: 'center',
-        boxShadow: '0px 4px 12px rgba(0,0,0,0.35)',
+        boxShadow: '0px 3px 10px rgba(0,0,0,0.26)',
       }}
     >
       <Text

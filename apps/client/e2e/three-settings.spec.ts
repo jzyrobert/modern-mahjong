@@ -527,10 +527,11 @@ test.describe('3D in-match sheets', () => {
     await openMenuRow(page, 'Tile reference');
     // (the menu closes as the row opens its sheet; check the row's
     // chrome on the next open below)
-    await expect(page.getByText('Characters (Man)')).toBeVisible();
-    await expect(page.getByText('萬子', { exact: true })).toBeVisible();
+    const tileRefSheet = page.locator('[aria-modal="true"]', { hasText: 'Characters (Man)' });
+    await expect(tileRefSheet.getByText('Characters (Man)')).toBeVisible();
+    await expect(tileRefSheet.getByText('萬子', { exact: true })).toBeVisible();
     expect(
-      await page
+      await tileRefSheet
         .getByText('Tile reference', { exact: true })
         .evaluate((el) => getComputedStyle(el).color),
     ).toBe(GLASS_TEXT);

@@ -103,13 +103,13 @@ export function LessonCard({
       })}
     >
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-        <Text style={[TYPE.label, { fontSize: 10, letterSpacing: 1.6, color: MENU.goldMuted }]}>
+        <Text style={[TYPE.sans, { fontSize: 11, fontWeight: '600', color: MENU.goldMuted }]}>
           {String(item.index).padStart(2, '0')}
         </Text>
         <TickBadge done={item.done} size={18} />
       </View>
       <Text
-        style={{ fontSize: 13, lineHeight: 16, fontWeight: '800', color: MENU.text }}
+        style={[TYPE.sans, { fontSize: 13, lineHeight: 17, fontWeight: '700', color: MENU.text }]}
         numberOfLines={2}
       >
         {item.title}
@@ -121,7 +121,7 @@ export function LessonCard({
   );
 }
 
-/** Grid chip (desktop card): tick + title on one compact row. */
+/** Quiet, lightly divided row (desktop card): tick + title + compact index. */
 export function LessonChip({ item, onPress }: LessonPressableProps) {
   const [hovered, setHovered] = useState(false);
   return (
@@ -134,32 +134,43 @@ export function LessonChip({ item, onPress }: LessonPressableProps) {
         flexDirection: 'row',
         alignItems: 'center',
         gap: 8,
-        paddingVertical: 8,
-        paddingHorizontal: 10,
-        minHeight: 40,
-        borderRadius: 10,
-        backgroundColor: pressed ? MENU.fillHi : hovered ? MENU.fillHi : MENU.fill,
-        borderWidth: 1,
-        borderColor: item.done ? MENU.goldEdge : MENU.hairlineSoft,
+        paddingVertical: 7,
+        paddingHorizontal: 6,
+        minHeight: 36,
+        borderRadius: 6,
+        backgroundColor: pressed ? MENU.fillHi : hovered ? MENU.fill : 'transparent',
+        borderBottomWidth: 1,
+        borderBottomColor: MENU.hairlineSoft,
         ...HOVER_TRANSITION,
-        transform: [{ scale: pressed ? 0.97 : 1 }],
       })}
     >
-      <TickBadge done={item.done} size={18} />
+      <TickBadge done={item.done} size={16} />
       <Text
-        style={{
-          flex: 1,
-          minWidth: 0,
-          fontSize: 12.5,
-          lineHeight: 15,
-          fontWeight: '700',
-          color: MENU.text,
-        }}
+        style={[
+          TYPE.sans,
+          {
+            flex: 1,
+            minWidth: 0,
+            fontSize: 13,
+            lineHeight: 17,
+            fontWeight: '500',
+            color: MENU.text,
+          },
+        ]}
         numberOfLines={2}
       >
         {item.title}
       </Text>
-      <Text style={{ fontSize: 10, fontWeight: '700', color: MENU.goldMuted, letterSpacing: 1 }}>
+      <Text
+        style={[
+          TYPE.sans,
+          {
+            fontSize: 11,
+            fontWeight: '600',
+            color: item.done ? MENU.goldMuted : MENU.text3,
+          },
+        ]}
+      >
         {String(item.index).padStart(2, '0')}
       </Text>
     </Pressable>
@@ -206,11 +217,11 @@ export function LessonRail({ items, onStart, gutter = 12 }: PickerProps & { gutt
   );
 }
 
-/** Two-column chip grid — desktop card body. */
+/** Two-column divided row list — desktop card body. */
 export function LessonGrid({ items, onStart, columns = 2 }: PickerProps & { columns?: number }) {
-  const basis = `${Math.floor(100 / columns) - 1}%` as `${number}%`;
+  const basis = `${Math.floor(100 / columns) - 2}%` as `${number}%`;
   return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 14, rowGap: 0 }}>
       {items.map((item) => (
         <View key={item.id} style={{ flexBasis: basis, flexGrow: 1 }}>
           <LessonChip item={item} onPress={() => onStart(item.id)} />

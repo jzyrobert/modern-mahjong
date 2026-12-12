@@ -297,6 +297,8 @@ export function DiceCeremony() {
   // phone) can hold for hundreds of ms — the user sat behind a blank
   // full-screen dim meanwhile. Native has no DOM and keeps `onLayout`.
   useLayoutEffect(() => {
+    // Re-run when lessonTop shifts the card's y so dice-ceremony registers its final top before paint.
+    void lessonTop;
     if (Platform.OS !== 'web' || !visible) return;
     const rootEl = registry.rootRef.current as unknown as {
       getBoundingClientRect?: () => { left: number; top: number };
@@ -308,13 +310,16 @@ export function DiceCeremony() {
     const r = rootEl.getBoundingClientRect();
     const t = el.getBoundingClientRect();
     if (t.width <= 0 || t.height <= 0) return;
+    setCardH((prev) =>
+      prev !== null && Math.abs(prev - t.height) < 1 ? prev : Math.round(t.height),
+    );
     registry.set('dice-ceremony', {
       x: t.left - r.left,
       y: t.top - r.top,
       w: t.width,
       h: t.height,
     });
-  }, [registry, visible]);
+  }, [registry, visible, lessonTop]);
   if (!visible) return null;
   const rolling = SEATS.filter((s) => rolls.dice[s]);
   const title = rolls.fullRoll ? 'Opening rolls' : 'Dealer rolls';
@@ -382,6 +387,7 @@ export function DiceCeremony() {
           });
         }}
         testID={glass ? 'dice-ceremony-glass' : 'dice-ceremony-paper'}
+        {...(tutorialTargetsDice ? { dataSet: { tutorialTarget: 'dice-ceremony' } } : null)}
         style={
           glass
             ? {

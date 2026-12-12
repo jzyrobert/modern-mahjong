@@ -5,20 +5,10 @@ describe('menu parallax (round 4: gentler pointer response)', () => {
   test('every response is 35–45 % of what the menu answered with before', () => {
     const ratio = (k: keyof typeof MENU_PARALLAX_BEFORE) =>
       MENU_PARALLAX[k] / MENU_PARALLAX_BEFORE[k];
-    for (const k of [
-      'cameraStrength',
-      'heroShiftX',
-      'heroShiftY',
-      'driftShiftBase',
-      'driftShiftPerDepth',
-    ] as const) {
+    for (const k of ['cameraStrength', 'heroShiftX', 'heroShiftY'] as const) {
       expect(ratio(k), k).toBeGreaterThanOrEqual(0.35);
       expect(ratio(k), k).toBeLessThanOrEqual(0.45);
     }
-    // The nearest drift tile (depth 1) moves ≤ 45 % as far as before.
-    const far = MENU_PARALLAX.driftShiftBase + MENU_PARALLAX.driftShiftPerDepth;
-    const farBefore = MENU_PARALLAX_BEFORE.driftShiftBase + MENU_PARALLAX_BEFORE.driftShiftPerDepth;
-    expect(far / farBefore).toBeLessThanOrEqual(0.45);
   });
 
   test('the pointer is smoothed over a longer time constant than before', () => {

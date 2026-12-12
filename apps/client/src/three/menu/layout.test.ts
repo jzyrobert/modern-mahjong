@@ -3,21 +3,11 @@ import { HERO_GAP_BOTTOM_PX, HERO_GAP_TOP_PX, heroBox } from '../../ui/menu/hero
 import { TILE_D, TILE_H } from '../tiles/geometry';
 import {
   DIE_R,
-  DRIFT_COUNT,
-  DRIFT_LIMIT,
   HERO_COUNT,
   HERO_HAND_CELLS,
-  MENU_TILE_COUNT,
   classifyAspect,
   diceCandidateOffsets,
   diceSlots,
-  driftCandidates,
-  driftDepthRange,
-  driftField,
-  driftFogDensity,
-  driftKeepOut,
-  driftKeepOutFor,
-  driftVisible,
   eulerXYZBasis,
   fanSlots,
   fanWidth,
@@ -27,18 +17,13 @@ import {
   heroCells,
   heroElevation,
   heroVisibility,
-  inKeepOut,
   lookAtBasis,
   menuLayout,
-  placeOutsideKeepOut,
   projectToScreen,
   rackFootprint,
   rayBoxDistance,
   restingCentre,
-  screenToField,
   seededRandom,
-  wrapDriftY,
-  wrapUnit,
 } from './layout';
 
 describe('menu layout', () => {
@@ -55,10 +40,9 @@ describe('menu layout', () => {
     for (const n of counts.values()) expect(n).toBeLessThanOrEqual(4);
   });
 
-  test('pool budget: hero + drift instances stay well under the 80k triangle menu budget', () => {
-    expect(MENU_TILE_COUNT).toBe(HERO_COUNT + DRIFT_COUNT);
+  test('pool budget: hero instances stay well under the 80k triangle menu budget', () => {
     // RoundedBoxGeometry(segments 3) → 7×7 quads × 6 faces × 2 = 588 tris per tile.
-    expect(MENU_TILE_COUNT * 588).toBeLessThan(40_000);
+    expect(HERO_COUNT * 588).toBeLessThan(40_000);
   });
 
   test('fitDistance frames exactly the requested width', () => {
@@ -216,7 +200,6 @@ describe('menu layout', () => {
       expect(l.camera.position[2]).toBeGreaterThan(0);
       expect(l.camera.position[1]).toBeGreaterThan(l.camera.target[1]);
       expect(l.fogDensity).toBeGreaterThan(0);
-      expect(l.drift.far).toBeGreaterThan(l.drift.near);
       // Dice rest on the plane, inside the framed width, and never
       // inside the rack's footprint: right of it on wide + portrait
       // viewports (portrait tucks them into the row gap, whose frustum
@@ -229,7 +212,6 @@ describe('menu layout', () => {
         if (l.cls === 'landscape-phone') expect(die.z).toBeGreaterThan(1);
         else expect(die.x).toBeGreaterThan(width / 2);
       }
-      expect(l.keepOut).toEqual(driftKeepOut(classifyAspect(aspect)));
     },
   );
 
@@ -243,125 +225,12 @@ describe('menu layout', () => {
     expect(l.viewCenter.x + frac / 2 + 0.02).toBeLessThan(0.32);
   });
 
-  test('driftVisible thins the field on phones and never exceeds the pool', () => {
-    expect(driftVisible('portrait')).toBeLessThanOrEqual(driftVisible('landscape-phone'));
-    expect(driftVisible('landscape-phone')).toBeLessThan(driftVisible('wide'));
-    expect(driftVisible('wide')).toBe(DRIFT_COUNT);
-    expect(driftVisible('portrait')).toBeGreaterThanOrEqual(12);
-    expect(menuLayout(412 / 915).driftVisible).toBe(driftVisible('portrait'));
-  });
-
   test('diceSlots keeps the two dice apart on every class', () => {
     for (const cls of ['portrait', 'landscape-phone', 'wide'] as const) {
       const [a, b] = diceSlots(cls, 8);
       const gap = Math.hypot(a.x - b.x, a.z - b.z);
       expect(gap).toBeGreaterThan(0.6);
     }
-  });
-
-  test('drift keep-out: seeds under the title are remapped below it and wraps re-enter below it', () => {
-    for (const cls of ['portrait', 'landscape-phone', 'wide'] as const) {
-      const k = driftKeepOut(cls);
-      expect(k.y1).toBeGreaterThan(-DRIFT_LIMIT);
-      expect(k.y1).toBeLessThan(0);
-      for (const t of driftField(DRIFT_COUNT).map((d) => placeOutsideKeepOut(d, k))) {
-        expect(inKeepOut(t.ux, t.uy, k)).toBe(false);
-        expect(t.uy).toBeLessThanOrEqual(DRIFT_LIMIT);
-      }
-      // Inside the band on x: wrap lands just below the band.
-      const xIn = (k.x0 + k.x1) / 2;
-      expect(wrapDriftY(DRIFT_LIMIT + 0.05, xIn, k)).toBeCloseTo(k.y1 + 0.05, 9);
-      // Untouched inside the range.
-      expect(wrapDriftY(0.3, xIn, k)).toBe(0.3);
-    }
-    // Outside the band on x (wide class leaves the sides free): plain wrap.
-    const wide = driftKeepOut('wide');
-    expect(wrapDriftY(DRIFT_LIMIT + 0.05, 0.9, wide)).toBeCloseTo(-DRIFT_LIMIT + 0.05, 9);
-    // Remap preserves order and never leaves the field.
-    const moved = placeOutsideKeepOut({ ux: 0, uy: -1.0 }, wide);
-    expect(moved.uy).toBeGreaterThanOrEqual(wide.y1);
-    expect(moved.uy).toBeLessThan(DRIFT_LIMIT);
-    // A seed already outside is returned unchanged.
-    expect(placeOutsideKeepOut({ ux: 0, uy: 0.5 }, wide)).toEqual({ ux: 0, uy: 0.5 });
-    // No class floors the field on its own: the floor is the padded edge.
-    for (const cls of ['portrait', 'landscape-phone', 'wide'] as const)
-      expect(driftKeepOut(cls).y2).toBe(DRIFT_LIMIT);
-  });
-
-  test('portrait floors the field at the hero band: wraps re-enter at the band top, seeds below are lifted in', () => {
-    // 412×700 phone: title ends at 0.21 of the height, band ends at 0.41.
-    const vc = { x: 0.5, y: 0.31 };
-    const k = driftKeepOutFor('portrait', vc, 0.21, 0.41);
-    expect(k.y1).toBeCloseTo(screenToField(0.21, vc.y), 9);
-    expect(k.y2).toBeCloseTo(screenToField(0.41, vc.y), 9);
-    expect(k.y2).toBeGreaterThan(k.y1);
-    expect(k.y2).toBeLessThan(DRIFT_LIMIT);
-    // Below the floor counts as keep-out, the rows between are open.
-    expect(inKeepOut(0, k.y2 + 0.01, k)).toBe(true);
-    expect(inKeepOut(0, (k.y1 + k.y2) / 2, k)).toBe(false);
-    expect(inKeepOut(0, k.y1 - 0.01, k)).toBe(true);
-    // A tile drifting past the floor re-enters at the band's top.
-    expect(wrapDriftY(k.y2 + 0.03, 0, k)).toBeCloseTo(k.y1 + 0.03, 9);
-    expect(wrapDriftY(k.y2 - 0.01, 0, k)).toBeCloseTo(k.y2 - 0.01, 9);
-    // Every seed lands inside the open rows, in order.
-    const placed = driftField(DRIFT_COUNT).map((d) => placeOutsideKeepOut(d, k));
-    for (const t of placed) {
-      expect(t.uy).toBeGreaterThanOrEqual(k.y1);
-      expect(t.uy).toBeLessThanOrEqual(k.y2);
-    }
-    const below = placeOutsideKeepOut({ ux: 0, uy: 1.0 }, k);
-    const lower = placeOutsideKeepOut({ ux: 0, uy: 0.9 }, k);
-    expect(below.uy).toBeGreaterThan(lower.uy);
-    // Other classes ignore the band bottom.
-    expect(driftKeepOutFor('wide', { x: 0.5, y: 0.33 }, 0.2, 0.4).y2).toBe(DRIFT_LIMIT);
-    expect(driftKeepOutFor('landscape-phone', { x: 0.16, y: 0.58 }, 0.3, 0.9).y2).toBe(DRIFT_LIMIT);
-    // A floor that would meet the ceiling still leaves a sliver of rows.
-    expect(driftKeepOutFor('portrait', vc, 0.5, 0.5).y2).toBeGreaterThan(
-      driftKeepOutFor('portrait', vc, 0.5, 0.5).y1,
-    );
-  });
-
-  test('portrait sits the drift plane deeper and thins its fog to match', () => {
-    const wide = driftDepthRange('wide');
-    const portrait = driftDepthRange('portrait');
-    expect(driftDepthRange('landscape-phone')).toEqual(wide);
-    expect(portrait.near).toBeGreaterThan(wide.far);
-    expect(portrait.far).toBeGreaterThan(portrait.near);
-    // Fog: the far plane of each class ends up about equally present.
-    const fogged = (rho: number, depth: number) => 1 - Math.exp(-((rho * depth) ** 2));
-    const d = 27; // portrait hero distance on a 412 px phone
-    const wideFar = fogged(driftFogDensity('wide', d), d + wide.far / Math.cos(0.64));
-    const portraitFar = fogged(driftFogDensity('portrait', d), d + portrait.far / Math.cos(0.64));
-    expect(Math.abs(portraitFar - wideFar)).toBeLessThan(0.12);
-    expect(portraitFar).toBeLessThan(0.5);
-    expect(driftFogDensity('wide', d)).toBeCloseTo(fogDensityFor(d), 9);
-    const l = menuLayout(412 / 700, {
-      width: 412,
-      height: 700,
-      band: { x: 16, y: 147, w: 380, h: 140 },
-    });
-    expect(l.drift.near).toBe(portrait.near);
-    expect(l.drift.fog).toBeCloseTo(driftFogDensity('portrait', l.distance), 9);
-    expect(l.fogDensity).toBeCloseTo(fogDensityFor(l.distance), 9);
-  });
-
-  test('drift field is deterministic, bounded and mixes faces with backs', () => {
-    const a = driftField(DRIFT_COUNT);
-    const b = driftField(DRIFT_COUNT);
-    expect(a).toEqual(b);
-    expect(a).toHaveLength(DRIFT_COUNT);
-    for (const t of a) {
-      expect(Math.abs(t.ux)).toBeLessThanOrEqual(1);
-      expect(Math.abs(t.uy)).toBeLessThanOrEqual(1);
-      expect(t.depth).toBeGreaterThan(0);
-      expect(t.depth).toBeLessThanOrEqual(1);
-      expect(t.cell).toBeGreaterThanOrEqual(-1);
-      expect(t.cell).toBeLessThan(34);
-      expect(t.stagger).toBeGreaterThanOrEqual(0);
-      expect(t.stagger).toBeLessThan(1);
-    }
-    expect(a.some((t) => t.cell === -1)).toBe(true);
-    expect(a.some((t) => t.cell >= 0)).toBe(true);
   });
 
   test('seededRandom is reproducible and in [0,1)', () => {
@@ -373,29 +242,6 @@ describe('menu layout', () => {
       expect(v).toBeGreaterThanOrEqual(0);
       expect(v).toBeLessThan(1);
     }
-  });
-
-  test('wrapUnit keeps drift coordinates inside the padded range', () => {
-    expect(wrapUnit(1.2)).toBeCloseTo(-1.1, 9);
-    expect(wrapUnit(-1.2)).toBeCloseTo(1.1, 9);
-    expect(wrapUnit(0.3)).toBe(0.3);
-  });
-
-  test('driftCandidates is a deterministic stratified lattice inside the field', () => {
-    const a = driftCandidates();
-    const b = driftCandidates();
-    expect(a).toEqual(b);
-    expect(a).toHaveLength(14 * 20);
-    for (const c of a) {
-      expect(Math.abs(c.ux)).toBeLessThanOrEqual(1);
-      expect(Math.abs(c.uy)).toBeLessThanOrEqual(DRIFT_LIMIT);
-    }
-    // Every column of the lattice is populated — the narrow side
-    // margins a portrait phone leaves open are always probed.
-    const leftEdge = a.filter((c) => c.ux < -0.85).length;
-    const rightEdge = a.filter((c) => c.ux > 0.85).length;
-    expect(leftEdge).toBeGreaterThanOrEqual(20);
-    expect(rightEdge).toBeGreaterThanOrEqual(20);
   });
 
   test('diceCandidateOffsets starts at the layout slot and grows outward, preferring the open side', () => {
@@ -449,24 +295,6 @@ describe('menu layout', () => {
     expect(p.pxPerUnit).toBeCloseTo(412 / l.frameWidth, 6);
   });
 
-  test('screenToField inverts the drift mapping and driftKeepOut is its fixed-anchor case', () => {
-    // Portrait: anchor y 0.3, title band ends at ≈ 0.18 → y1 ≈ −0.62.
-    expect(screenToField(0.18, 0.3)).toBeCloseTo(-0.622, 2);
-    expect(driftKeepOutFor('portrait', { x: 0.5, y: 0.3 }, 0.18).y1).toBeCloseTo(
-      driftKeepOut('portrait').y1,
-      1,
-    );
-    // Landscape: x1 for the 0.36 column edge with anchor x 0.16 ≈ −0.3.
-    expect(driftKeepOutFor('landscape-phone', { x: 0.16, y: 0.58 }, 0.36).x1).toBeCloseTo(
-      driftKeepOut('landscape-phone').x1,
-      1,
-    );
-    // A title that ends lower pushes the band down; never past the field.
-    const low = driftKeepOutFor('portrait', { x: 0.5, y: 0.35 }, 0.3);
-    expect(low.y1).toBeGreaterThan(driftKeepOutFor('portrait', { x: 0.5, y: 0.35 }, 0.2).y1);
-    expect(driftKeepOutFor('portrait', { x: 0.5, y: 0.3 }, 0.9).y1).toBeLessThanOrEqual(0);
-  });
-
   const BANDS = [
     ['phone', 412, 700, { x: 16, y: 136, w: 380, h: 140 }],
     ['phone-small', 360, 640, { x: 16, y: 160, w: 328, h: 130 }],
@@ -504,14 +332,6 @@ describe('menu layout', () => {
         expect(v.occluded).toBe(0);
         expect(v.facing).toBeGreaterThan(0.75);
       }
-      // The keep-out follows the real title bottom (band top) rather
-      // than the class's assumed one, mapped through the fitted centre.
-      expect(l.keepOut.y1).toBeCloseTo(
-        screenToField(band.y / h + 0.02, l.viewCenter.y) < 0
-          ? Math.max(-DRIFT_LIMIT + 0.05, screenToField(band.y / h + 0.02, l.viewCenter.y))
-          : 0,
-        9,
-      );
     },
   );
 

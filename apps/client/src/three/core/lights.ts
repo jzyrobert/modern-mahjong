@@ -61,7 +61,7 @@ export function buildLights(
   if (quality.envReflections) {
     env = buildStudioEnv(renderer);
     scene.environment = env;
-    scene.environmentIntensity = 0.6;
+    scene.environmentIntensity = 0.55;
   }
 
   return {
@@ -96,10 +96,11 @@ export function buildStudioEnv(renderer: WebGLRenderer): Texture {
   g.addColorStop(1, '#1b221d');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 256, 128);
-  // Two soft "light panels" above the table for crisp tile speculars.
-  ctx.fillStyle = 'rgba(255,250,235,0.85)';
-  roundRect(ctx, 40, 10, 60, 26, 10);
-  roundRect(ctx, 150, 14, 70, 22, 10);
+  // Two narrow "light panels" above the table for crisp bevel highlights
+  // without washing out flat tile faces.
+  ctx.fillStyle = 'rgba(255,250,235,0.8)';
+  roundRect(ctx, 40, 12, 60, 18, 9);
+  roundRect(ctx, 150, 16, 70, 16, 8);
   const tex = new CanvasTexture(canvas);
   tex.mapping = EquirectangularReflectionMapping;
   tex.colorSpace = SRGBColorSpace;
