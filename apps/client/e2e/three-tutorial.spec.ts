@@ -19,6 +19,20 @@ import { expect, test } from '@playwright/test';
 
 const BUDGET = { drawCalls: 48, triangles: 160_000, programs: 14 };
 
+/**
+ * Wait for `TutorialOverlay` to finish measuring and reveal (`opacity: 1`).
+ * During the initial deal (0–350 ms) the card stays at `opacity: 0` while
+ * tiles animate into place; reading geometry or clicking before `revealed`
+ * races the hidden pre-layout frame.
+ */
+async function waitForTutorialRevealed(page: import('@playwright/test').Page): Promise<void> {
+  await expect
+    .poll(() => page.evaluate(() => globalThis.__MAHJONG_TEST_TUTORIAL_LAYOUT__?.revealed), {
+      timeout: 15_000,
+    })
+    .toBe(true);
+}
+
 declare global {
   // Published by `TutorialOverlay` (see `publishLayout`).
   var __MAHJONG_TEST_TUTORIAL_LAYOUT__:
@@ -851,6 +865,8 @@ for (const [label, use] of [
         g.__MAHJONG_TEST_START_TUTORIAL__?.('claims');
       });
       await expect(page.getByText('Claiming a tile')).toBeVisible({ timeout: 15_000 });
+      // Wait for the overlay to reveal after the initial deal settles before clicking Next.
+      await waitForTutorialRevealed(page);
       await page.getByTestId('tutorial-next').click();
       await expect(page.getByText('Take your first turn')).toBeVisible();
       await page.getByTestId('own-hand-tile').first().click();
@@ -1279,6 +1295,8 @@ for (const [label, viewport] of [
       }, lesson);
       await expect(page.getByText(title)).toBeVisible({ timeout: 15_000 });
       await expect(page.getByTestId('own-hand-tile').first()).toBeAttached({ timeout: 15_000 });
+      // Wait for the intro card to settle and reveal after the initial deal animation.
+      await waitForTutorialRevealed(page);
     };
 
     /** Whole text, or ≥ 4 lines above the cue — and the card clear of
@@ -1421,11 +1439,7 @@ async function driveToWatchBots(page: import('@playwright/test').Page): Promise<
   await page.getByTestId('own-hand-tile').first().click();
   await expect(page.getByText('Now watch the bots')).toBeVisible({ timeout: 15_000 });
   // The ring follows the river; wait for the card to reveal in its final frame.
-  await expect
-    .poll(() => page.evaluate(() => globalThis.__MAHJONG_TEST_TUTORIAL_LAYOUT__?.revealed), {
-      timeout: 15_000,
-    })
-    .toBe(true);
+  await waitForTutorialRevealed(page);
 }
 
 /** Client boxes of the opponents' seat badges (the 3D shell's `SeatBadge`). */
