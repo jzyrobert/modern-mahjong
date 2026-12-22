@@ -1,8 +1,8 @@
-import { heuristicBot, passiveBot, simpleBot } from '@mahjong/bots';
-import { SEATS, type Seat, TOTAL_TILES, tileId } from '@mahjong/game-logic';
+import { heuristicBot, passiveBot, simpleBot, strongBot } from '@mahjong/bots';
+import { SEATS, type Seat, TOTAL_TILES, type Tile, tileId } from '@mahjong/game-logic';
 import { PROTOCOL_VERSION, type ServerMessage } from '@mahjong/protocol';
 import { describe, expect, it, vi } from 'vitest';
-import { MatchSession, type Outbound, REDACTED_DRAW_TILE } from '../src/index.js';
+import { MatchSession, type Outbound, REDACTED_DRAW_TILE, botByKind } from '../src/index.js';
 
 function pickBroadcasts(outs: Outbound[]): ServerMessage[] {
   return outs.filter((o) => o.kind === 'broadcast').map((o) => (o as { msg: ServerMessage }).msg);
@@ -1569,5 +1569,78 @@ describe('MatchSession — lifecycle, timers & resilience fixes', () => {
     expect(pickSends(nextHand, 'c0').filter((m) => m.t === 'error')).toHaveLength(0);
     expect(fullMatch.getState().dealer).toBe(0);
     expect(fullMatch.getState().prevailingWind).toBe('S');
+  });
+
+  it('supports seating strongBot over the wire, snapshot/restore, turn play, and kong declarations', () => {
+    expect(botByKind('strong')).toBe(strongBot);
+
+    const s = new MatchSession({ botPaceMs: 0 });
+    helloAs(s, 'c0', 'p0', 'Host');
+
+    const seatOut = s.applyClientMessage('c0', { t: 'seatBot', seat: 1, kind: 'strong' });
+    expect(pickSends(seatOut, 'c0').filter((m) => m.t === 'error')).toHaveLength(0);
+    const lobby = pickBroadcasts(seatOut).find((m) => m.t === 'lobby');
+    expect(lobby?.t === 'lobby' && lobby.players[1]?.isBot).toBe(true);
+    expect(lobby?.t === 'lobby' && lobby.players[1]?.botKind).toBe('strong');
+
+    // Snapshot / restore preserves strongBot cleanly.
+    const restored = new MatchSession({ botPaceMs: 0 });
+    restored.restore(JSON.parse(JSON.stringify(s.snapshot())));
+    restored.attachAll(new Map([['p0', 'c0']]));
+    restored.seatBot(2, strongBot);
+    restored.seatBot(3, strongBot);
+
+    // Seed a hand where seat 1 (strongBot) holds 4 copies of East wind so it
+    // exercises `bot.pickTurnAction` → concealed gang declaration on its turn.
+    restored.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'startHand', seed: 11, dealer: 0 },
+    });
+    const snap = restored.snapshot();
+    const fourEast: Tile[] = [0, 1, 2, 3].map((copy) => ({
+      kind: 'honor',
+      honor: 'E',
+      copy: copy as 0 | 1 | 2 | 3,
+    }));
+    const otherTiles = snap.state.hands[1].filter((t) => !(t.kind === 'honor' && t.honor === 'E'));
+    snap.state = {
+      ...snap.state,
+      phase: 'turn',
+      turn: 1,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: {
+        ...snap.state.hands,
+        1: [...fourEast, ...otherTiles.slice(0, 10)],
+      },
+    };
+    const kongSession = new MatchSession({ botPaceMs: 0 });
+    snap.botActionDeadline = 0;
+    kongSession.restore(snap);
+    kongSession.attachAll(new Map([['p0', 'c0']]));
+    const kongOuts = kongSession.fireAlarm(Date.now());
+    const gangEvents = pickSends(kongOuts, 'c0')
+      .filter((m) => m.t === 'delta')
+      .flatMap((m) => (m.t === 'delta' ? m.events : []))
+      .filter((e) => e.t === 'gangDeclared');
+    expect(gangEvents).toContainEqual({ t: 'gangDeclared', seat: 1, kind: 'concealed' });
+
+    // Also drive a full 4-bot hand with strongBot seats to resolution.
+    const sLive = new MatchSession({ botPaceMs: 0 });
+    helloAs(sLive, 'c0', 'p0', 'Host');
+    sLive.applyClientMessage('c0', { t: 'seatBot', seat: 1, kind: 'strong' });
+    sLive.applyClientMessage('c0', { t: 'seatBot', seat: 2, kind: 'strong' });
+    sLive.applyClientMessage('c0', { t: 'seatBot', seat: 3, kind: 'strong' });
+    sLive.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'startHand', seed: 42, dealer: 0 },
+    });
+    sLive.detachConnection('c0');
+    let safety = 0;
+    while (sLive.getState().phase !== 'resolved' && safety < 300) {
+      sLive.fireAlarm(Date.now() + safety * 15_000);
+      safety++;
+    }
+    expect(sLive.getState().phase).toBe('resolved');
   });
 });

@@ -37,8 +37,13 @@ interface Entry {
 
 export class LobbyRegistry implements DurableObject {
   private entries = new Map<string, Entry>();
+  private readonly codeGenerator: () => string;
 
-  constructor(private state: DurableObjectState) {
+  constructor(
+    private state: DurableObjectState,
+    codeGenerator: () => string = generateMatchCode,
+  ) {
+    this.codeGenerator = codeGenerator;
     state.blockConcurrencyWhile(async () => {
       const stored = await state.storage.list<Entry>();
       for (const [code, entry] of stored) this.entries.set(code, entry);
@@ -164,9 +169,20 @@ export class LobbyRegistry implements DurableObject {
       });
     }
 
-    let freshCode = generateMatchCode();
-    for (let i = 0; i < 32 && this.entries.has(freshCode); i++) {
-      freshCode = generateMatchCode();
+    let freshCode: string | null = null;
+    for (let i = 0; i < 32; i++) {
+      const candidate = this.codeGenerator();
+      if (!this.entries.has(candidate)) {
+        freshCode = candidate;
+        break;
+      }
+    }
+    if (freshCode === null) {
+      logEvent('error', 'quick_match_allocation_exhausted', { entries: this.entries.size });
+      return new Response(JSON.stringify({ error: 'unable to allocate match code' }), {
+        status: 503,
+        headers: { 'Content-Type': 'application/json', ...CORS_HEADERS },
+      });
     }
     const resBody: QuickMatchResponse = {
       matchCode: freshCode,

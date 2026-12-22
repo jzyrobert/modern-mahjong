@@ -1,4 +1,4 @@
-import { isValidMatchCode, quickMatchRequestSchema } from '@mahjong/protocol';
+import { PROTOCOL_VERSION, isValidMatchCode, quickMatchRequestSchema } from '@mahjong/protocol';
 import { routePartykitRequest } from 'partyserver';
 import { LobbyRegistry } from './LobbyRegistry.js';
 import { MatchRoom } from './MatchRoom.js';
@@ -38,10 +38,19 @@ export default {
       if (req.method === 'OPTIONS') {
         return new Response(null, { headers: CORS_PREFLIGHT_HEADERS });
       }
-      return new Response(JSON.stringify({ ok: true, statsConfigured: Boolean(env.STATS) }), {
-        status: 200,
-        headers: CORS_JSON_HEADERS,
-      });
+      const d1 = Boolean(env.STATS ?? env.STATS_DB);
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          d1,
+          statsConfigured: d1,
+          protocolVersion: PROTOCOL_VERSION,
+        }),
+        {
+          status: 200,
+          headers: CORS_JSON_HEADERS,
+        },
+      );
     }
 
     // Play statistics: client beacons + the admin dashboard (`stats.ts`).
