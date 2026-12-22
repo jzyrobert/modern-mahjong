@@ -89,6 +89,13 @@ function buildScoringInput(rule: ScoringRule): ScoringInput {
         melds: { 0: [], 1: rule.example.melds, 2: [], 3: [] },
       };
       break;
+    case '三暗刻':
+    case '一條龍':
+      state = {
+        ...state,
+        rules: { ...state.rules, extendedYaku: true },
+      };
+      break;
     default:
       break;
   }

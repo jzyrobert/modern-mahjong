@@ -14,3 +14,5 @@ export * from './claims.js';
 export * from './actions.js';
 export * from './reduce.js';
 export * from './heuristic.js';
+export * from './analysis.js';
+export * from './puzzle.js';

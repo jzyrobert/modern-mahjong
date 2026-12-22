@@ -81,6 +81,9 @@ function validateRules(rules: RuleConfig): void {
   ) {
     throw new IllegalActionError('RULES', `invalid payoutMode: ${String(rules.payoutMode)}`);
   }
+  if (rules.extendedYaku !== undefined && typeof rules.extendedYaku !== 'boolean') {
+    throw new IllegalActionError('RULES', 'extendedYaku must be a boolean');
+  }
   if (rules.discarderPaysAll !== undefined && typeof rules.discarderPaysAll !== 'boolean') {
     throw new IllegalActionError('RULES', 'discarderPaysAll must be a boolean');
   }
@@ -103,6 +106,7 @@ function rulesEqual(a: RuleConfig, b: RuleConfig): boolean {
     a.faanMax === b.faanMax &&
     a.allowSevenPairs === b.allowSevenPairs &&
     a.allowThirteenOrphans === b.allowThirteenOrphans &&
+    a.extendedYaku === b.extendedYaku &&
     a.payoutMode === b.payoutMode &&
     a.discarderPaysAll === b.discarderPaysAll &&
     a.matchLength === b.matchLength &&

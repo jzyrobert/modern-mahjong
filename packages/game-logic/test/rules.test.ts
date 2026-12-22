@@ -272,4 +272,18 @@ describe('engine — HK payout & faanMax rules', () => {
       ),
     ).toEqual({ 0: 512, 1: 0, 2: -512, 3: 0 });
   });
+
+  it('validates opt-in extendedYaku flag in setRules', () => {
+    const init = emptyState(DEFAULT_RULES);
+    expect(init.rules.extendedYaku).toBeUndefined();
+    expect(() =>
+      reduce(init, { t: 'setRules', rules: { extendedYaku: 'yes' as unknown as boolean } }),
+    ).toThrow(IllegalActionError);
+
+    const enabled = reduce(init, { t: 'setRules', rules: { extendedYaku: true } }).state;
+    expect(enabled.rules.extendedYaku).toBe(true);
+
+    const disabled = reduce(enabled, { t: 'setRules', rules: { extendedYaku: false } }).state;
+    expect(disabled.rules.extendedYaku).toBe(false);
+  });
 });

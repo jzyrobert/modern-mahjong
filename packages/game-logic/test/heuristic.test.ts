@@ -256,6 +256,27 @@ describe('waitTiles', () => {
     ];
     expect(waitTiles({ hand })).toEqual([]);
   });
+
+  it('handles exposed-meld tenpai hands even when synthetic tiles omit copy', () => {
+    const suitNoCopy = (suit: 'man' | 'pin' | 'sou', rank: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9) =>
+      ({ kind: 'suit', suit, rank }) as unknown as ReturnType<typeof SUIT_TILE>;
+    // 10 concealed tiles + 1 exposed meld waiting on 3s/6s (4s-5s ryanmen).
+    const hand = [
+      suitNoCopy('man', 1),
+      suitNoCopy('man', 2),
+      suitNoCopy('man', 3),
+      suitNoCopy('pin', 4),
+      suitNoCopy('pin', 5),
+      suitNoCopy('pin', 6),
+      suitNoCopy('pin', 8),
+      suitNoCopy('pin', 8),
+      suitNoCopy('sou', 4),
+      suitNoCopy('sou', 5),
+    ];
+    const waits = waitTiles({ hand, exposedMelds: 1 });
+    expect(waits).toHaveLength(2);
+    expect(ukeire({ hand, exposedMelds: 1 })).toBe(8);
+  });
 });
 
 describe('rankDiscards', () => {

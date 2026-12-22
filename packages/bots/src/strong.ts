@@ -147,10 +147,14 @@ export const strongBot: Bot<'strong'> = {
       });
     }
 
-    // Compute live-copy ukeire for competitive candidates (minShanten and minShanten + 1).
+    // Compute live-copy ukeire for `minShanten` candidates first.
+    let allMinDead = true;
+    let bestMinYaku = Number.NEGATIVE_INFINITY;
     for (const c of candidates) {
-      if (c.shanten <= minShanten + 1) {
+      if (c.shanten === minShanten) {
         c.ukeire = ukeire({ hand: c.remaining, exposedMelds: exposed, ...special, visible });
+        if (c.ukeire > 0) allMinDead = false;
+        if (c.yakuScore > bestMinYaku) bestMinYaku = c.yakuScore;
       }
     }
 
@@ -160,8 +164,20 @@ export const strongBot: Bot<'strong'> = {
     // - BALANCED: moderate threat or 1-shanten
     const lateWall = pub.wallRemaining <= 24;
     const folding = maxThreat >= 1.8 && lateWall && minShanten >= 2;
-    const pushing = minShanten === 0 && candidates.some((c) => c.shanten === 0 && c.ukeire > 0);
+    const pushing = minShanten === 0 && !allMinDead;
     const faanWeight = pub.rules.faanMin >= 5 ? 2.4 : pub.rules.faanMin >= 3 ? 1.6 : 0.6;
+
+    // Only compute `ukeire` for `minShanten + 1` candidates when they can
+    // actually beat a `minShanten` discard (folding, all minShanten waits are
+    // dead, or stepping back improves yaku potential).
+    for (const c of candidates) {
+      if (
+        c.shanten === minShanten + 1 &&
+        (folding || allMinDead || c.yakuScore > bestMinYaku + 0.01)
+      ) {
+        c.ukeire = ukeire({ hand: c.remaining, exposedMelds: exposed, ...special, visible });
+      }
+    }
 
     let best = candidates[0]!;
     let bestUtility = Number.NEGATIVE_INFINITY;

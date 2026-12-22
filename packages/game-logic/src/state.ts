@@ -23,6 +23,11 @@ export interface RuleConfig {
   /** Allow thirteen-orphans winning shape. */
   allowThirteenOrphans: boolean;
   /**
+   * Opt-in extended HK yaku patterns (`三暗刻` +2, `一條龍` +2).
+   * Defaults to `false` (unset) so classic rulesets and tutorial scores stay unchanged.
+   */
+  extendedYaku?: boolean;
+  /**
    * Scoreboard payout formula:
    *  - `'linear'` (default when unset): winner gains `+faan` directly.
    *  - `'hk-exponential'`: zero-sum HK exponential table (`2^faan`, capped at

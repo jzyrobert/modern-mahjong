@@ -363,4 +363,44 @@ describe('strongBot — strategy, defense & benchmark', () => {
     expect(strongWins + passiveWins + draws).toBe(16);
     expect(strongWins).toBeGreaterThan(passiveWins);
   });
+
+  it('evaluates a complex 14-tile single-suit flush hand quickly (<15ms/turn with CI headroom)', () => {
+    const flushHand14: Tile[] = [
+      sTile('man', 1, 0),
+      sTile('man', 2, 0),
+      sTile('man', 2, 1),
+      sTile('man', 3, 0),
+      sTile('man', 3, 1),
+      sTile('man', 4, 0),
+      sTile('man', 4, 1),
+      sTile('man', 5, 0),
+      sTile('man', 5, 1),
+      sTile('man', 6, 0),
+      sTile('man', 7, 0),
+      sTile('man', 7, 1),
+      sTile('man', 8, 0),
+      sTile('man', 9, 0),
+    ];
+    const state: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, faanMin: 3 }),
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: { 0: flushHand14, 1: [], 2: [], 3: [] },
+      wall: new Array(36).fill(sTile('pin', 1)),
+    };
+    // Warm up JIT.
+    for (let i = 0; i < 5; i++) {
+      strongBot.pickDiscard({ state, seat: 0 });
+    }
+    const iterations = 15;
+    const t0 = performance.now();
+    for (let i = 0; i < iterations; i++) {
+      const pick = strongBot.pickDiscard({ state, seat: 0 });
+      expect(pick).toBeDefined();
+    }
+    const avgMs = (performance.now() - t0) / iterations;
+    expect(avgMs).toBeLessThan(15);
+  });
 });

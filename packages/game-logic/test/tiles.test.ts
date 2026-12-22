@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   TOTAL_TILES,
+  type Tile,
   buildWall,
+  faceKey,
   sameFace,
   sameTile,
   shuffle,
@@ -62,5 +64,21 @@ describe('tile model', () => {
     expect(tileLabel({ kind: 'suit', suit: 'man', rank: 5, copy: 0 })).toBe('5m');
     expect(tileLabel({ kind: 'suit', suit: 'pin', rank: 9, copy: 2 })).toBe('9p');
     expect(tileLabel({ kind: 'honor', honor: 'E', copy: 0 })).toBe('E');
+  });
+
+  it('faceKey maps all 34 faces to 0..33 and truly ignores copy (even if omitted)', () => {
+    const keys = new Set<number>();
+    for (const t of buildWall()) {
+      const k = faceKey(t);
+      expect(k).toBe(Math.floor(tileId(t) / 4));
+      keys.add(k);
+    }
+    expect(keys.size).toBe(34);
+
+    // Synthetic tiles omitting `copy` must still resolve to valid 0..33 keys (never NaN).
+    expect(faceKey({ kind: 'suit', suit: 'man', rank: 1 } as unknown as Tile)).toBe(0);
+    expect(faceKey({ kind: 'suit', suit: 'sou', rank: 9 } as unknown as Tile)).toBe(26);
+    expect(faceKey({ kind: 'honor', honor: 'E' } as unknown as Tile)).toBe(27);
+    expect(faceKey({ kind: 'honor', honor: 'B' } as unknown as Tile)).toBe(33);
   });
 });
