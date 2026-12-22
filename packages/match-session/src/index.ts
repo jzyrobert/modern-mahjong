@@ -1,6 +1,7 @@
 export {
   MatchSession,
   botByKind,
+  type HandMetadata,
   type LiveConnectionInfo,
   type MatchSessionOptions,
   type MatchSessionSnapshot,

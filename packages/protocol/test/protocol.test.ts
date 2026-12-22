@@ -1,13 +1,20 @@
+import { DEFAULT_RULES, emptyState, startHand } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
 import {
   BOT_NAME_POOL,
   CODE_ALPHABET,
+  PROTOCOL_VERSION,
   botDisplayName,
   generateMatchCode,
+  hasControlCharacters,
   isValidMatchCode,
   parseClientMessage,
+  parseServerMessage,
   parseStatsEvent,
   pickRandomBotName,
+  quickMatchRequestSchema,
+  sanitizeWireText,
+  serverMessageSchema,
 } from '../src/index.js';
 
 describe('protocol — match codes', () => {
@@ -37,7 +44,8 @@ describe('protocol — bot naming helpers', () => {
     expect(botDisplayName('heuristic')).toBe('Bot (Smart)');
   });
 
-  it('picks an unused name and falls back safely when pool is exhausted', () => {
+  it('has 18 unique short names and picks unused names safely', () => {
+    expect(BOT_NAME_POOL).toHaveLength(18);
     const taken = BOT_NAME_POOL.slice(0, -1);
     expect(pickRandomBotName(taken, () => 0)).toBe(BOT_NAME_POOL[BOT_NAME_POOL.length - 1]);
     expect(pickRandomBotName(BOT_NAME_POOL, () => 0)).toBe(BOT_NAME_POOL[0]);
@@ -48,30 +56,58 @@ describe('protocol — message parsing', () => {
   const sampleSuitTile = { kind: 'suit', suit: 'man', rank: 5, copy: 0 } as const;
   const sampleHonorTile = { kind: 'honor', honor: 'E', copy: 0 } as const;
 
-  it('accepts a well-formed hello (with optional spectate and reconnectToken)', () => {
+  it('accepts a well-formed hello (with optional spectate, reconnectToken, protocolVersion)', () => {
     const r = parseClientMessage({
       t: 'hello',
       playerId: 'p1',
-      displayName: 'me',
+      displayName: '  me  ',
       matchCode: 'ABCDE',
       spectate: true,
       reconnectToken: 'tok-123',
+      protocolVersion: PROTOCOL_VERSION,
     });
     expect(r.ok).toBe(true);
+    if (r.ok && r.msg.t === 'hello') {
+      expect(r.msg.displayName).toBe('me');
+      expect(r.msg.protocolVersion).toBe(PROTOCOL_VERSION);
+    }
   });
 
-  it('rejects missing fields or whitespace-only displayName/chat', () => {
+  it('rejects missing fields, whitespace-only text, and control/bidi characters', () => {
     expect(parseClientMessage({ t: 'hello', playerId: 'p1' }).ok).toBe(false);
     expect(
       parseClientMessage({ t: 'hello', playerId: 'p1', displayName: '   ', matchCode: 'ABCDE' }).ok,
     ).toBe(false);
+    expect(
+      parseClientMessage({
+        t: 'hello',
+        playerId: 'p1',
+        displayName: 'Alice\u0000',
+        matchCode: 'ABCDE',
+      }).ok,
+    ).toBe(false);
+    expect(
+      parseClientMessage({
+        t: 'hello',
+        playerId: 'p1',
+        displayName: 'Alice\u202E',
+        matchCode: 'ABCDE',
+      }).ok,
+    ).toBe(false);
     expect(parseClientMessage({ t: 'chat', text: '   ' }).ok).toBe(false);
+    expect(parseClientMessage({ t: 'chat', text: 'line1\nline2' }).ok).toBe(false);
     expect(parseClientMessage({ t: 'chat', text: 'x'.repeat(281) }).ok).toBe(false);
     expect(parseClientMessage(null).ok).toBe(false);
+
+    expect(hasControlCharacters('hello\u0007')).toBe(true);
+    expect(hasControlCharacters('hello')).toBe(false);
+    expect(sanitizeWireText('  hi\u202E\n ')).toBe('hi');
   });
 
-  it('accepts chat, leave, and ping messages', () => {
-    expect(parseClientMessage({ t: 'chat', text: 'nice hand' }).ok).toBe(true);
+  it('accepts chat, leave, and ping messages and trims chat text', () => {
+    const chat = parseClientMessage({ t: 'chat', text: '  nice hand  ' });
+    expect(chat.ok).toBe(true);
+    if (chat.ok && chat.msg.t === 'chat') expect(chat.msg.text).toBe('nice hand');
     expect(parseClientMessage({ t: 'leave' }).ok).toBe(true);
     expect(parseClientMessage({ t: 'ping' }).ok).toBe(true);
   });
@@ -186,6 +222,71 @@ describe('protocol — message parsing', () => {
     expect(parseClientMessage({ t: 'seatBot', seat: 4, kind: 'heuristic' }).ok).toBe(false);
     expect(parseClientMessage({ t: 'seatBot', seat: 1, kind: 'genius' }).ok).toBe(false);
     expect(parseClientMessage({ t: 'unseatBot', seat: 2 }).ok).toBe(true);
+  });
+});
+
+describe('protocol — serverMessageSchema contract', () => {
+  it('validates all ServerMessage variants after JSON round-trip', () => {
+    const started = startHand(emptyState(DEFAULT_RULES), 5, 0);
+    const messages = [
+      {
+        t: 'state',
+        state: started.state,
+        you: 0,
+        reconnectToken: 'tok-1',
+        protocolVersion: PROTOCOL_VERSION,
+      },
+      {
+        t: 'delta',
+        events: started.events,
+        state: started.state,
+      },
+      {
+        t: 'lobby',
+        players: [
+          { playerId: 'p0', displayName: 'Host', seat: 0, connected: true, isBot: false },
+          {
+            playerId: 'bot-1',
+            displayName: 'Aiko',
+            seat: 1,
+            connected: false,
+            isBot: true,
+            botKind: 'heuristic',
+          },
+        ],
+        host: 'p0',
+        rules: DEFAULT_RULES,
+        viewers: 2,
+      },
+      { t: 'error', code: 'VERSION', detail: 'upgrade client' },
+      { t: 'pong' },
+      { t: 'chat', from: 'spectator', text: 'glhf', ts: 1700000000000 },
+    ];
+
+    for (const msg of messages) {
+      const roundTripped = JSON.parse(JSON.stringify(msg));
+      const parsed = parseServerMessage(roundTripped);
+      expect(parsed.ok, `msg.t=${msg.t}`).toBe(true);
+    }
+  });
+
+  it('rejects malformed server messages', () => {
+    expect(serverMessageSchema.safeParse({ t: 'unknown' }).success).toBe(false);
+    expect(parseServerMessage({ t: 'error' }).ok).toBe(false);
+    expect(parseServerMessage({ t: 'chat', from: 5, text: 'hi', ts: 1 }).ok).toBe(false);
+    expect(parseServerMessage({ t: 'state', you: 0, state: { phase: 'bogus' } }).ok).toBe(false);
+  });
+});
+
+describe('protocol — quickMatchRequestSchema', () => {
+  it('accepts empty object and valid faanMin values, rejects invalid fields', () => {
+    expect(quickMatchRequestSchema.safeParse({}).success).toBe(true);
+    for (const faanMin of [0, 1, 3, 5]) {
+      expect(quickMatchRequestSchema.safeParse({ faanMin }).success).toBe(true);
+    }
+    expect(quickMatchRequestSchema.safeParse({ faanMin: 2 }).success).toBe(false);
+    expect(quickMatchRequestSchema.safeParse({ faanMin: '3' }).success).toBe(false);
+    expect(quickMatchRequestSchema.safeParse({ extra: true }).success).toBe(false);
   });
 });
 

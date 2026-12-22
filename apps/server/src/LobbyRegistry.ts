@@ -1,14 +1,23 @@
-import type { ListLobbiesResponse, LobbySummary } from '@mahjong/protocol';
+import {
+  type ListLobbiesResponse,
+  type LobbySummary,
+  type QuickMatchResponse,
+  generateMatchCode,
+  quickMatchRequestSchema,
+} from '@mahjong/protocol';
+import { logEvent } from './log.js';
 
 /**
  * Singleton Durable Object that tracks public summaries of every live
- * match room so the lobby-browser endpoint can return them in one
- * request.
+ * match room so the lobby-browser and quick-match endpoints can resolve
+ * in one request.
  *
  * Routes:
- *   POST /register   body `{ code, summary }` — upsert.
- *   POST /unregister body `{ code }`         — remove.
- *   GET  /list       — return `{ lobbies: LobbySummary[] }`.
+ *   POST /register    body `{ code, summary }` — upsert.
+ *   POST /unregister  body `{ code }`          — remove.
+ *   GET  /list        — return `{ lobbies: LobbySummary[] }`.
+ *   POST /quick-match body `{ faanMin? }`      — match into an open waiting
+ *                     lobby or allocate a fresh 5-char match code.
  */
 
 export const STALE_MS = 5 * 60 * 1000;
@@ -16,7 +25,7 @@ export const MAX_LOBBIES = 500;
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type',
   'Cache-Control': 'no-store',
 } as const;
@@ -89,7 +98,89 @@ export class LobbyRegistry implements DurableObject {
         },
       });
     }
+    if (req.method === 'POST' && url.pathname === '/quick-match') {
+      return this.handleQuickMatch(req);
+    }
     return new Response('not found', { status: 404 });
+  }
+
+  private async handleQuickMatch(req: Request): Promise<Response> {
+    const text = await req.text();
+    let raw: unknown = {};
+    if (text.trim().length > 0) {
+      try {
+        raw = JSON.parse(text);
+      } catch {
+        return new Response(JSON.stringify({ error: 'invalid JSON' }), {
+          status: 400,
+          headers: { 'Content-Type': 'application/json', ...CORS_HEADERS },
+        });
+      }
+    }
+    const parsed = quickMatchRequestSchema.safeParse(raw);
+    if (!parsed.success) {
+      return new Response(JSON.stringify({ error: 'invalid quick-match options' }), {
+        status: 400,
+        headers: { 'Content-Type': 'application/json', ...CORS_HEADERS },
+      });
+    }
+
+    const faanMin = parsed.data.faanMin;
+    await this.evictStale(Date.now());
+
+    // Find open waiting lobbies with at least one free seat and matching faanMin.
+    // Prefer rooms with more humans already waiting (closest to launching), then
+    // most recently updated, then alphabetical code for deterministic selection.
+    const candidates = [...this.entries.values()].filter((e) => {
+      const s = e.summary;
+      if (s.isInProgress) return false;
+      if (s.humanCount <= 0) return false;
+      if (s.humanCount + s.botCount >= s.totalSeats) return false;
+      if (faanMin !== undefined && s.rules.faanMin !== faanMin) return false;
+      return true;
+    });
+
+    candidates.sort(
+      (a, b) =>
+        b.summary.humanCount - a.summary.humanCount ||
+        b.updatedAt - a.updatedAt ||
+        a.summary.code.localeCompare(b.summary.code),
+    );
+
+    const best = candidates[0];
+    if (best) {
+      const resBody: QuickMatchResponse = {
+        matchCode: best.summary.code,
+        created: false,
+      };
+      logEvent('info', 'quick_match', {
+        matchCode: resBody.matchCode,
+        created: false,
+        faanMin: faanMin ?? null,
+      });
+      return new Response(JSON.stringify(resBody), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json', ...CORS_HEADERS },
+      });
+    }
+
+    let freshCode = generateMatchCode();
+    for (let i = 0; i < 32 && this.entries.has(freshCode); i++) {
+      freshCode = generateMatchCode();
+    }
+    const resBody: QuickMatchResponse = {
+      matchCode: freshCode,
+      created: true,
+    };
+    logEvent('info', 'quick_match', {
+      matchCode: resBody.matchCode,
+      created: true,
+      faanMin: faanMin ?? null,
+    });
+    return new Response(JSON.stringify(resBody), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json', ...CORS_HEADERS },
+    });
   }
 
   private async evictStale(now: number): Promise<void> {

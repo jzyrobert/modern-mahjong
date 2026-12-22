@@ -17,11 +17,13 @@ import {
 import {
   type ClientMessage,
   type LobbySummary,
+  PROTOCOL_VERSION,
   type PublicPlayer,
   type ServerMessage,
   parseClientMessage,
   pickRandomBotName,
   botDisplayName as protocolBotDisplayName,
+  sanitizeWireText,
 } from '@mahjong/protocol';
 import { projectStateFor, redactEventsFor } from './projection';
 
@@ -81,6 +83,18 @@ export interface MatchSessionOptions {
   maxSpectators?: number;
   /** Optional generator for per-seat reconnect tokens. */
   tokenGenerator?: () => string;
+  /**
+   * Optional room match code that `hello.matchCode` must match. When omitted
+   * (e.g. unit tests or LAN), any non-empty matchCode is accepted.
+   */
+  expectedMatchCode?: string;
+}
+
+export interface HandMetadata {
+  handNo: number;
+  publicHandSeed: number;
+  startedAtMs: number | null;
+  winnerKind: 'human' | 'bot' | null;
 }
 
 const DEFAULT_BOT_PACE_MS = 3_000;
@@ -116,6 +130,10 @@ export interface MatchSessionSnapshot {
    * transitions without seeing the real PRNG wall-shuffle seed.
    */
   publicHandSeed?: number;
+  /** 1-based counter of hands started in this room. */
+  handNo?: number;
+  /** Server-clock timestamp when the current hand started. */
+  handStartedAtMs?: number | null;
 }
 
 /**
@@ -141,6 +159,9 @@ export class MatchSession {
   private botActionDeadline: number | null = null;
   private lastEmittedDeadline: number | null = null;
   private publicHandSeed = 0;
+  private handNo = 0;
+  private handStartedAtMs: number | null = null;
+  private expectedMatchCode: string | null = null;
   private stateRevision = 0;
   private dissolved = false;
 
@@ -150,6 +171,28 @@ export class MatchSession {
     this.now = opts.now ?? Date.now;
     this.maxSpectators = opts.maxSpectators ?? DEFAULT_MAX_SPECTATORS;
     this.generateToken = opts.tokenGenerator ?? defaultTokenGenerator;
+    this.expectedMatchCode = opts.expectedMatchCode ?? null;
+  }
+
+  /** Set or clear the expected room match code checked on `hello`. */
+  setExpectedMatchCode(code: string | null): void {
+    this.expectedMatchCode = code && code.length > 0 ? code : null;
+  }
+
+  /** Authoritative metadata for the current/most-recent hand (used for server stats). */
+  getHandMetadata(): HandMetadata {
+    const result = this.state.lastResult;
+    let winnerKind: 'human' | 'bot' | null = null;
+    if (result?.kind === 'win') {
+      const winnerSlot = this.seats[result.winner];
+      winnerKind = winnerSlot.bot !== null && winnerSlot.playerId === null ? 'bot' : 'human';
+    }
+    return {
+      handNo: this.handNo,
+      publicHandSeed: this.publicHandSeed,
+      startedAtMs: this.handStartedAtMs,
+      winnerKind,
+    };
   }
 
   getState(): GameState {
@@ -251,6 +294,8 @@ export class MatchSession {
       seats,
       botActionDeadline: this.botActionDeadline,
       publicHandSeed: this.publicHandSeed,
+      handNo: this.handNo,
+      handStartedAtMs: this.handStartedAtMs,
     };
   }
 
@@ -263,6 +308,8 @@ export class MatchSession {
     this.hostPlayerId = snap.hostPlayerId;
     this.botActionDeadline = snap.botActionDeadline ?? null;
     this.publicHandSeed = snap.publicHandSeed ?? snap.state.seed;
+    this.handNo = snap.handNo ?? 0;
+    this.handStartedAtMs = snap.handStartedAtMs ?? null;
     this.lastEmittedDeadline = null;
     this.dissolved = false;
     for (const seat of SEATS) {
@@ -641,6 +688,8 @@ export class MatchSession {
     this.spectators.clear();
     this.botActionDeadline = null;
     this.publicHandSeed = 0;
+    this.handNo = 0;
+    this.handStartedAtMs = null;
     this.dissolved = true;
     this.markDirty();
   }
@@ -653,8 +702,27 @@ export class MatchSession {
       matchCode: string;
       spectate?: boolean;
       reconnectToken?: string;
+      protocolVersion?: number;
     },
   ): Outbound[] {
+    if (msg.protocolVersion !== undefined && msg.protocolVersion !== PROTOCOL_VERSION) {
+      return [
+        errMsg(
+          connectionId,
+          'VERSION',
+          `unsupported protocol version ${msg.protocolVersion}; expected ${PROTOCOL_VERSION}`,
+        ),
+      ];
+    }
+    if (this.expectedMatchCode !== null && msg.matchCode !== this.expectedMatchCode) {
+      return [errMsg(connectionId, 'MATCH_CODE', 'matchCode does not match room')];
+    }
+
+    const displayName = sanitizeWireText(msg.displayName).slice(0, 32);
+    if (displayName.length === 0) {
+      return [errMsg(connectionId, 'SCHEMA', 'displayName must not be empty')];
+    }
+
     this.dissolved = false;
     const out: Outbound[] = [];
     const currentSeat = this.seatFor(connectionId);
@@ -679,6 +747,7 @@ export class MatchSession {
             t: 'state',
             state: projectStateFor(this.state, 'spectator', this.publicHandSeed),
             you: 'spectator',
+            protocolVersion: PROTOCOL_VERSION,
           },
         },
         this.lobbyBroadcast(),
@@ -693,8 +762,8 @@ export class MatchSession {
         return [errMsg(connectionId, 'ALREADY_SEATED', 'connection already holds another seat')];
       }
       // Idempotent re-hello on the same connection: refresh displayName and resend state.
-      if (held.displayName !== msg.displayName) {
-        held.displayName = msg.displayName;
+      if (held.displayName !== displayName) {
+        held.displayName = displayName;
         this.markDirty();
       }
       const token = held.reconnectToken ?? this.generateToken();
@@ -708,6 +777,7 @@ export class MatchSession {
             state: projectStateFor(this.state, currentSeat, this.publicHandSeed),
             you: currentSeat,
             reconnectToken: token,
+            protocolVersion: PROTOCOL_VERSION,
           },
         },
         this.lobbyBroadcast(),
@@ -732,6 +802,7 @@ export class MatchSession {
             t: 'state',
             state: projectStateFor(this.state, 'spectator', this.publicHandSeed),
             you: 'spectator',
+            protocolVersion: PROTOCOL_VERSION,
           },
         },
         this.lobbyBroadcast(),
@@ -770,7 +841,7 @@ export class MatchSession {
     this.seats[seat] = {
       ...emptySeat(),
       playerId: msg.playerId,
-      displayName: msg.displayName,
+      displayName,
       connectionId,
       reconnectToken: token,
     };
@@ -786,6 +857,7 @@ export class MatchSession {
           state: projectStateFor(this.state, seat, this.publicHandSeed),
           you: seat,
           reconnectToken: token,
+          protocolVersion: PROTOCOL_VERSION,
         },
       },
       this.lobbyBroadcast(),
@@ -979,7 +1051,7 @@ export class MatchSession {
   }
 
   private onChat(connectionId: string, text: string): Outbound[] {
-    const trimmed = text.trim().slice(0, 280);
+    const trimmed = sanitizeWireText(text).slice(0, 280);
     if (trimmed.length === 0) return [];
     const seat = this.seatFor(connectionId);
     return [
@@ -1000,6 +1072,8 @@ export class MatchSession {
     const { state: next, events } = reduce(this.state, action);
     if (action.t === 'startHand') {
       this.publicHandSeed = this.nextPublicHandSeed(next.seed);
+      this.handNo += 1;
+      this.handStartedAtMs = this.now();
     }
     this.state = next;
     this.markDirty();

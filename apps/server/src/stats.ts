@@ -1,4 +1,5 @@
 import { type StatsEvent, parseStatsEvent } from '@mahjong/protocol';
+import { logEvent } from './log.js';
 import { STATS_DASHBOARD_HTML } from './stats-dashboard.js';
 
 /**
@@ -110,7 +111,7 @@ async function ingest(req: Request, env: StatsEnv, ctx: ExecutionContext): Promi
     db
       .batch(statementsFor(db, parsed.event, geoOf(req), Date.now()))
       .then(() => undefined)
-      .catch((e) => console.warn('stats write failed', e)),
+      .catch((e) => logEvent('warn', 'stats_write_error', { error: String(e) })),
   );
   return new Response(null, { status: 204, headers: CORS });
 }
@@ -344,7 +345,7 @@ async function summary(req: Request, env: StatsEnv): Promise<Response> {
   try {
     results = await db.batch(keys.map((k) => db.prepare(SUMMARY_QUERIES[k]).bind(since)));
   } catch (e) {
-    console.error('stats summary query failed', e);
+    logEvent('error', 'stats_summary_error', { days, error: String(e) });
     return json(JSON.stringify({ error: 'stats query failed' }), 500);
   }
   const rows = Object.fromEntries(keys.map((k, i) => [k, results[i]?.results ?? []])) as Record<

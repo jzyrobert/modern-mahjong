@@ -1,6 +1,6 @@
 import { heuristicBot, passiveBot, simpleBot } from '@mahjong/bots';
 import { SEATS, type Seat, TOTAL_TILES, tileId } from '@mahjong/game-logic';
-import type { ServerMessage } from '@mahjong/protocol';
+import { PROTOCOL_VERSION, type ServerMessage } from '@mahjong/protocol';
 import { describe, expect, it, vi } from 'vitest';
 import { MatchSession, type Outbound, REDACTED_DRAW_TILE } from '../src/index.js';
 
@@ -1021,7 +1021,8 @@ describe('MatchSession — bots stay out of the claim timer', () => {
   });
 
   it('human submission triggers resolution + bot-claim polling without waiting on bots', () => {
-    const s = new MatchSession();
+    let fakeNow = Date.now();
+    const s = new MatchSession({ now: () => fakeNow });
     helloAs(s, 'c0', 'p0', 'Host');
     helloAs(s, 'c1', 'p1', 'Guest');
     s.applyClientMessage('c0', { t: 'seatBot', seat: 2, kind: 'passive' });
@@ -1035,19 +1036,12 @@ describe('MatchSession — bots stay out of the claim timer', () => {
     if (s.getState().phase !== 'awaitingClaims' || !s.getState().pendingClaims) return;
     const pending = s.getState().pendingClaims!;
     if (pending.submitted[1]) return; // p1 was pre-passed; nothing to do
-    // p1 passes — engine doesn't auto-resolve because bots haven't submitted,
-    // but MatchSession's maybeFinishClaimWindow polls them once allHumans are in.
-    // Use a future-now so the soft floor is satisfied for the post-action check.
-    const original = Date.now;
-    Date.now = () => pending.deadlineMs + 100;
-    try {
-      s.applyClientMessage('c1', {
-        t: 'action',
-        action: { t: 'declareClaim', seat: 1, claim: { kind: 'pass' } },
-      });
-    } finally {
-      Date.now = original;
-    }
+    // Advance injectable clock past soft floor instead of monkey-patching Date.now.
+    fakeNow = pending.deadlineMs + 100;
+    s.applyClientMessage('c1', {
+      t: 'action',
+      action: { t: 'declareClaim', seat: 1, claim: { kind: 'pass' } },
+    });
     expect(s.getState().phase === 'awaitingClaims').toBe(false);
   });
 });
@@ -1395,5 +1389,79 @@ describe('MatchSession — lifecycle, timers & resilience fixes', () => {
     } finally {
       errorSpy.mockRestore();
     }
+  });
+
+  it('negotiates protocolVersion on hello, enforces expectedMatchCode, and rejects control chars', () => {
+    let clock = 50_000;
+    const s = new MatchSession({ expectedMatchCode: 'ABCDE', now: () => clock });
+
+    // Mismatched protocolVersion returns typed VERSION error.
+    const badVer = s.applyClientMessage('c0', {
+      t: 'hello',
+      playerId: 'p0',
+      displayName: 'Host',
+      matchCode: 'ABCDE',
+      protocolVersion: PROTOCOL_VERSION + 1,
+    });
+    expect(pickSends(badVer, 'c0')[0]).toMatchObject({ t: 'error', code: 'VERSION' });
+
+    // Mismatched matchCode returns typed MATCH_CODE error.
+    const badCode = s.applyClientMessage('c0', {
+      t: 'hello',
+      playerId: 'p0',
+      displayName: 'Host',
+      matchCode: 'ZZZZZ',
+      protocolVersion: PROTOCOL_VERSION,
+    });
+    expect(pickSends(badCode, 'c0')[0]).toMatchObject({ t: 'error', code: 'MATCH_CODE' });
+
+    // Control characters in displayName are rejected at schema boundary.
+    const badName = s.applyClientMessage('c0', {
+      t: 'hello',
+      playerId: 'p0',
+      displayName: 'Host\u202E',
+      matchCode: 'ABCDE',
+    });
+    expect(pickSends(badName, 'c0')[0]).toMatchObject({ t: 'error', code: 'SCHEMA' });
+
+    // Matching version + matchCode succeeds and stamps protocolVersion on state.
+    const ok = s.applyClientMessage('c0', {
+      t: 'hello',
+      playerId: 'p0',
+      displayName: '  Host  ',
+      matchCode: 'ABCDE',
+      protocolVersion: PROTOCOL_VERSION,
+    });
+    const stateMsg = pickSends(ok, 'c0').find((m) => m.t === 'state');
+    expect(stateMsg?.t).toBe('state');
+    if (stateMsg?.t === 'state') {
+      expect(stateMsg.protocolVersion).toBe(PROTOCOL_VERSION);
+    }
+
+    // Omitted protocolVersion remains backwards-compatible.
+    const legacy = s.applyClientMessage('c1', {
+      t: 'hello',
+      playerId: 'p1',
+      displayName: 'Legacy',
+      matchCode: 'ABCDE',
+    });
+    expect(stateYouFor(legacy, 'c1')).toBe(1);
+
+    // Control characters in chat are rejected.
+    const badChat = s.applyClientMessage('c0', { t: 'chat', text: 'bad\x00chat' });
+    expect(pickSends(badChat, 'c0')[0]).toMatchObject({ t: 'error', code: 'SCHEMA' });
+
+    // Hand metadata tracks handNo, startedAtMs, and survives snapshot/restore.
+    seatPassiveBots(s, [2, 3]);
+    clock = 60_000;
+    s.applyClientMessage('c0', { t: 'action', action: { t: 'startHand', seed: 9, dealer: 0 } });
+    const metaBefore = s.getHandMetadata();
+    expect(metaBefore.handNo).toBe(1);
+    expect(metaBefore.startedAtMs).toBe(60_000);
+    expect(metaBefore.publicHandSeed).toBeGreaterThan(0);
+
+    const restored = new MatchSession();
+    restored.restore(JSON.parse(JSON.stringify(s.snapshot())));
+    expect(restored.getHandMetadata()).toEqual(metaBefore);
   });
 });

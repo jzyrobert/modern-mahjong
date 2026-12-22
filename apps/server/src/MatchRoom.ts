@@ -6,11 +6,15 @@ import {
 } from '@mahjong/match-session';
 import { MAX_WS_MESSAGE_BYTES, type ServerMessage } from '@mahjong/protocol';
 import { type Connection, type ConnectionContext, Server, type WSMessage } from 'partyserver';
+import { logEvent } from './log.js';
+import { dayOf } from './stats.js';
 
 export { botByKind } from '@mahjong/match-session';
 
 interface MatchRoomEnv {
   LobbyRegistry?: DurableObjectNamespace;
+  STATS?: D1Database;
+  STATS_DB?: D1Database;
 }
 
 const STORAGE_KEY = 'session-snapshot';
@@ -53,7 +57,8 @@ function byteLengthOf(raw: WSMessage): number {
  * Authoritative match room. One Durable Object per match code. Owns a
  * `MatchSession` that handles all game logic; this class translates
  * partyserver lifecycle calls into session inputs and dispatches
- * `Outbound` effects to sockets, DO storage, alarms, and `LobbyRegistry`.
+ * `Outbound` effects to sockets, DO storage, alarms, `LobbyRegistry`,
+ * and authoritative D1 hand stats.
  */
 export class MatchRoom extends Server {
   static override options = { hibernate: true };
@@ -63,10 +68,12 @@ export class MatchRoom extends Server {
   private lastSummarySentAt = 0;
   private lastPersistedRevision = -1;
   private sessionAlarmDeadline: number | null = null;
+  private lastRecordedHandKey: string | null = null;
   private generalBuckets = new Map<string, TokenBucket>();
   private chatBuckets = new Map<string, TokenBucket>();
 
   override async onStart(): Promise<void> {
+    if (this.name) this.session.setExpectedMatchCode(this.name);
     const snap = await this.ctx?.storage?.get<MatchSessionSnapshot>(STORAGE_KEY);
     if (snap) {
       this.session.restore(snap);
@@ -80,6 +87,11 @@ export class MatchRoom extends Server {
         spectate: conn.state?.spectate === true,
       });
     }
+    logEvent('info', 'room_start', {
+      room: this.name ?? null,
+      restored: Boolean(snap),
+      liveConnections: live.length,
+    });
     if (snap || live.length > 0) {
       await this.dispatch(this.session.reconcileConnections(live));
     }
@@ -87,12 +99,15 @@ export class MatchRoom extends Server {
 
   override onConnect(conn: Connection, ctx: ConnectionContext): void {
     void ctx;
+    if (this.name) this.session.setExpectedMatchCode(this.name);
     conn.send(JSON.stringify({ t: 'pong' } satisfies ServerMessage));
   }
 
   override async onMessage(conn: Connection, raw: WSMessage): Promise<void> {
+    if (this.name) this.session.setExpectedMatchCode(this.name);
     const now = Date.now();
     if (!this.allowMessage(conn.id, now, false)) {
+      logEvent('warn', 'rate_limited', { room: this.name ?? null, connId: conn.id, kind: 'ws' });
       conn.send(
         JSON.stringify({
           t: 'error',
@@ -104,6 +119,7 @@ export class MatchRoom extends Server {
     }
 
     if (byteLengthOf(raw) > MAX_WS_MESSAGE_BYTES) {
+      logEvent('warn', 'frame_too_large', { room: this.name ?? null, connId: conn.id });
       conn.send(
         JSON.stringify({
           t: 'error',
@@ -132,6 +148,7 @@ export class MatchRoom extends Server {
       typeof parsed === 'object' && parsed !== null ? (parsed as { t?: unknown }).t : undefined;
 
     if (msgType === 'chat' && !this.allowMessage(conn.id, now, true)) {
+      logEvent('warn', 'rate_limited', { room: this.name ?? null, connId: conn.id, kind: 'chat' });
       conn.send(
         JSON.stringify({
           t: 'error',
@@ -165,6 +182,7 @@ export class MatchRoom extends Server {
   override async onClose(conn: Connection): Promise<void> {
     this.generalBuckets.delete(conn.id);
     this.chatBuckets.delete(conn.id);
+    logEvent('info', 'room_close', { room: this.name ?? null, connId: conn.id });
     await this.dispatch(this.session.detachConnection(conn.id));
     if (!this.hasAnyConnection()) await this.unregisterFromLobbyRegistry();
   }
@@ -218,6 +236,7 @@ export class MatchRoom extends Server {
       }
     }
     await this.persist();
+    await this.recordAuthoritativeHandStats();
     await this.syncLobbyRegistry();
     await this.scheduleLobbyHeartbeatIfNeeded();
   }
@@ -226,6 +245,8 @@ export class MatchRoom extends Server {
     if (this.session.isDissolved() && !this.hasAnyConnection()) {
       this.sessionAlarmDeadline = null;
       this.lastPersistedRevision = -1;
+      this.lastRecordedHandKey = null;
+      logEvent('info', 'room_dissolved', { room: this.name ?? null });
       if (this.ctx?.storage?.deleteAlarm) await this.ctx.storage.deleteAlarm();
       if (this.ctx?.storage?.deleteAll) {
         await this.ctx.storage.deleteAll();
@@ -239,6 +260,83 @@ export class MatchRoom extends Server {
     if (this.ctx?.storage?.put) {
       await this.ctx.storage.put(STORAGE_KEY, this.session.snapshot());
       this.lastPersistedRevision = rev;
+    }
+  }
+
+  /**
+   * Authoritatively record completed online hands into D1 (`STATS` / `STATS_DB`).
+   * Uses a deterministic `match_id` (`srv:online:<code>:<publicHandSeed>:<handNo>`)
+   * with `WHERE NOT EXISTS` so repeated dispatches or hibernation restarts never
+   * double-insert, and uses the wire `publicHandSeed` so `stats.ts`'s `UNIQUE_HAND`
+   * deduplicates cleanly with any client beacons for the same hand.
+   */
+  private async recordAuthoritativeHandStats(): Promise<void> {
+    const state = this.session.getState();
+    if (state.phase !== 'resolved' || !state.lastResult) return;
+
+    const meta = this.session.getHandMetadata();
+    const room = this.name || null;
+    const handKey = `srv:online:${room ?? 'unknown'}:${meta.publicHandSeed}:${meta.handNo}`;
+    if (handKey === this.lastRecordedHandKey) return;
+
+    const env = this.env as MatchRoomEnv | undefined;
+    const db = env?.STATS ?? env?.STATS_DB;
+    if (!db) {
+      this.lastRecordedHandKey = handKey;
+      return;
+    }
+
+    const now = Date.now();
+    const day = dayOf(now);
+    const result = state.lastResult;
+    const isWin = result.kind === 'win';
+    const patterns = isWin
+      ? JSON.stringify(result.breakdown.map((b) => b.english || b.name))
+      : null;
+    const durationMs = meta.startedAtMs !== null ? Math.max(0, now - meta.startedAtMs) : null;
+
+    try {
+      await db.batch([
+        db
+          .prepare(
+            `INSERT INTO hands
+               (match_id, day, ts, mode, room, seed, hand_no, outcome, winner,
+                self_draw, faan, patterns, duration_ms, discards, country)
+             SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+             WHERE NOT EXISTS (SELECT 1 FROM hands WHERE match_id = ?)`,
+          )
+          .bind(
+            handKey,
+            day,
+            now,
+            'online',
+            room,
+            meta.publicHandSeed,
+            meta.handNo,
+            result.kind,
+            meta.winnerKind,
+            isWin ? (result.selfDraw ? 1 : 0) : null,
+            isWin ? result.faan : null,
+            patterns,
+            durationMs,
+            state.discardOrder.length,
+            null,
+            handKey,
+          ),
+      ]);
+      this.lastRecordedHandKey = handKey;
+      logEvent('info', 'room_hand_recorded', {
+        room,
+        handKey,
+        outcome: result.kind,
+        faan: isWin ? result.faan : null,
+      });
+    } catch (e) {
+      logEvent('warn', 'stats_write_error', {
+        room,
+        handKey,
+        error: String(e),
+      });
     }
   }
 
@@ -309,12 +407,20 @@ export class MatchRoom extends Server {
         body: JSON.stringify(body),
       });
       if (!res.ok) {
-        console.warn(`LobbyRegistry ${path} returned ${res.status}`);
+        logEvent('warn', 'lobby_registry_error', {
+          room: this.name ?? null,
+          path,
+          status: res.status,
+        });
         return false;
       }
       return true;
     } catch (e) {
-      console.warn(`LobbyRegistry ${path} failed`, e);
+      logEvent('warn', 'lobby_registry_error', {
+        room: this.name ?? null,
+        path,
+        error: String(e),
+      });
       return false;
     }
   }
