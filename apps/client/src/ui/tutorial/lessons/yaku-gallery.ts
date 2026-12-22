@@ -37,11 +37,9 @@ import type { Lesson } from '../types';
  *      design).
  *   4. 字一色 (all honors, 10 faan) — every tile is an honor. ONE
  *      exposed peng (claimed ZZZ) so 門前清 / 四暗刻 don't also fire.
- *      The remaining concealed triplets are three winds (S, W, N),
- *      which the engine's structural check for 小四喜 detects (3
- *      wind triplets + any wind pair found in `allTiles` → 小四喜).
- *      So the breakdown is 字一色 + 小四喜 + 三元牌 Z — an unavoidable
- *      honors-only stack acknowledged in the caption.
+ *      The remaining concealed tiles are three wind triplets (S, W, N)
+ *      plus the fourth wind pair (EE), which legitimately scores 小四喜
+ *      (6) alongside 字一色 (10) and 三元牌 Z (1) = 17 faan.
  *   5. 四暗刻 (four concealed triplets, 8 faan) — four pungs, no
  *      exposed melds, ron on the pair. Suppresses 對對和 via the
  *      engine's `!isFourConcealed` gate. Pure 四暗刻 + 門前清.
@@ -218,15 +216,11 @@ const BIG_DRAGONS_HAND: ExampleHand = {
 /**
  * 字一色 example — every tile is an honor. ONE exposed peng (claimed
  * ZZZ) to avoid 門前清 + 四暗刻 stacking. Concealed at scoring:
- * SSS + WWW + NNN + FF (11 tiles). Ron F → FF pair.
+ * SSS + WWW + NNN + EE (11 tiles). Ron E → EE pair.
  *
- * Co-occurrence the engine emits (unavoidable for honors-only winning
- * hands of four-sets-plus-pair shape):
- *   - 小四喜 (6): the engine's check is `windTrips.length === 3` plus
- *     `findN(allTiles, isWind, 2)` succeeding. SSS provides 2 S tiles
- *     to satisfy `findN`, so 小四喜 fires — even though there isn't a
- *     "wind pair separate from the wind triplets" in the traditional
- *     sense. This is an engine-credit detail we surface in the caption.
+ * Co-occurrence the engine emits:
+ *   - 小四喜 (6): three wind triplets (S, W, N) plus a pair of the
+ *     fourth wind (E).
  *   - 三元牌 Z (1): ZZZ triplet (exposed) contributes 1 faan.
  *
  * Breakdown: 字一色 (10) + 小四喜 (6) + 三元牌 Z (1) = 17 faan total.
@@ -242,10 +236,10 @@ const ALL_HONORS_HAND: ExampleHand = {
     t.N(0),
     t.N(1),
     t.N(2),
-    t.F(0),
-    t.F(1),
+    t.E(0),
+    t.E(1),
   ],
-  winningTile: t.F(1),
+  winningTile: t.E(1),
   selfDraw: false,
   melds: [
     {
@@ -490,7 +484,7 @@ export const yakuGalleryLesson: Lesson = {
       id: 'all-honors',
       caption: {
         title: '4 / 7 — 字一色 (all honors)',
-        body: 'Every tile in the hand is an honor — winds and dragons, no suits at all. 字一色 (10 faan) is one of the hardest yaku to land because honors are scarce: only 4 copies of each face exist. When honors-only does land, it always stacks with the wind / dragon triplet yaku that fall out of the shape — here 小四喜 (6) for the three wind triplets plus 三元牌 Z (1) for the dragon peng. Total 17 faan.',
+        body: 'Every tile in the hand is an honor — winds and dragons, no suits at all. 字一色 (10 faan) is one of the hardest yaku to land because honors are scarce: only 4 copies of each face exist. When honors-only does land, it always stacks with the wind / dragon triplet yaku that fall out of the shape — here 小四喜 (6) for the three wind triplets plus the fourth wind pair, and 三元牌 Z (1) for the dragon peng. Total 17 faan.',
       },
       ctaLabel: 'Got it',
       targetId: 'result-panel',

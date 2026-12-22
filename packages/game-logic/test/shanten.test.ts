@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Tile, shanten } from '../src/index.js';
+import { type Tile, rankDiscards, shanten } from '../src/index.js';
 
 function tiles(spec: string): Tile[] {
   // Spec like "1m 2m 3m 4p 5p 6p 7s 8s 9s E E S S"
@@ -104,5 +104,20 @@ describe('shanten', () => {
     expect(shanten({ hand: to, allowSpecial: false })).toBeGreaterThanOrEqual(0);
     expect(shanten({ hand: sp, allowSpecial: false, allowSevenPairs: true })).toBe(-1);
     expect(shanten({ hand: to, allowSpecial: false, allowThirteenOrphans: true })).toBe(-1);
+  });
+
+  it('evaluates 14-tile single-suit flush shanten and rankDiscards rapidly (no exponential blowup)', () => {
+    const flush14 = tiles('1m 1m 2m 2m 3m 3m 4m 4m 5m 5m 6m 6m 7m 8m');
+    const t0 = performance.now();
+    const sh = shanten({ hand: flush14 });
+    const ranked = rankDiscards({
+      hand: flush14,
+      yakuhai: { dealer: 0, prevailingWind: 'E', seat: 0 },
+    });
+    const elapsedMs = performance.now() - t0;
+    expect(sh).toBe(0);
+    expect(ranked.length).toBeGreaterThan(0);
+    // Previously took ~4-9 seconds on unpruned DFS; memoized + pruned runs in a few ms.
+    expect(elapsedMs).toBeLessThan(500);
   });
 });

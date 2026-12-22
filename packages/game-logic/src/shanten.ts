@@ -1,5 +1,5 @@
 import type { RuleConfig } from './state.js';
-import type { Tile } from './tiles.js';
+import type { Honor, Tile } from './tiles.js';
 
 /**
  * Shanten = minimum number of tile swaps needed to reach a winning shape.
@@ -23,6 +23,16 @@ interface BlockResult {
   pair: boolean;
 }
 
+const HONOR_INDEX: Record<Honor, number> = {
+  E: 0,
+  S: 1,
+  W: 2,
+  N: 3,
+  Z: 4,
+  F: 5,
+  B: 6,
+};
+
 function bucket(tiles: readonly Tile[]): { suits: Counts[]; honors: Counts } {
   const suits: Counts[] = [new Array(9).fill(0), new Array(9).fill(0), new Array(9).fill(0)];
   const honors: Counts = new Array(7).fill(0);
@@ -31,8 +41,7 @@ function bucket(tiles: readonly Tile[]): { suits: Counts[]; honors: Counts } {
       const sIdx = t.suit === 'man' ? 0 : t.suit === 'pin' ? 1 : 2;
       suits[sIdx]![t.rank - 1]!++;
     } else {
-      const hIdx = ['E', 'S', 'W', 'N', 'Z', 'F', 'B'].indexOf(t.honor);
-      honors[hIdx]!++;
+      honors[HONOR_INDEX[t.honor]]!++;
     }
   }
   return { suits, honors };
@@ -47,68 +56,123 @@ function dedupe(arr: BlockResult[]): BlockResult[] {
   return [...seen.values()];
 }
 
-/** Enumerate all decompositions of one suit block. */
-function suitMelds(counts: Counts): BlockResult[] {
-  const out: BlockResult[] = [];
-  const stack: { c: Counts; idx: number; g: number; p: number; pair: boolean }[] = [
-    { c: [...counts], idx: 0, g: 0, p: 0, pair: false },
-  ];
+const SUIT_MELDS_CACHE_MAX = 50_000;
+const suitMeldsCache = new Map<number, readonly BlockResult[]>();
 
-  while (stack.length > 0) {
-    let { c, idx, g, p, pair } = stack.pop()!;
+/** Encode a 9-rank suit count vector (each entry 0..4) into a base-5 integer,
+ *  or return -1 if any count exceeds 4 (synthetic inputs). */
+function encodeSuitCounts(counts: Counts): number {
+  let key = 0;
+  for (let i = 0; i < 9; i++) {
+    const v = counts[i]!;
+    if (v > 4) return -1;
+    key = key * 5 + v;
+  }
+  return key;
+}
+
+/** Enumerate all shanten-relevant decompositions of one suit block.
+ *  Uses in-place backtracking with `g + p <= 4` partial pruning and
+ *  per-call state memoization, plus a bounded module-level cache keyed
+ *  by the 9-rank base-5 count vector. */
+function suitMelds(counts: Counts): readonly BlockResult[] {
+  const cacheKey = encodeSuitCounts(counts);
+  if (cacheKey >= 0) {
+    const cached = suitMeldsCache.get(cacheKey);
+    if (cached) return cached;
+  }
+
+  const c = counts.slice();
+  const fastKeyAllowed = cacheKey >= 0;
+  const seenInt = new Set<number>();
+  const seenStr = new Set<string>();
+  const seenOut = new Map<number, BlockResult>();
+
+  function dfs(startIdx: number, g: number, p: number, pair: boolean): void {
+    let idx = startIdx;
     while (idx < 9 && c[idx] === 0) idx++;
+    const maxP = Math.max(0, 4 - g);
+    const cappedP = p > maxP ? maxP : p;
     if (idx === 9) {
-      out.push({ g, p, pair });
-      continue;
+      const outKey = (g << 4) | (cappedP << 1) | (pair ? 1 : 0);
+      if (!seenOut.has(outKey)) seenOut.set(outKey, { g, p: cappedP, pair });
+      return;
     }
+
+    if (fastKeyAllowed && g <= 4) {
+      let rem = 0;
+      for (let i = idx; i < 9; i++) rem = rem * 5 + c[i]!;
+      const stateKey = (((rem * 10 + idx) * 5 + g) * 5 + cappedP) * 2 + (pair ? 1 : 0);
+      if (seenInt.has(stateKey)) return;
+      seenInt.add(stateKey);
+    } else {
+      const stateKey = `${idx}:${c.slice(idx).join(',')}:${g}:${cappedP}:${pair ? 1 : 0}`;
+      if (seenStr.has(stateKey)) return;
+      seenStr.add(stateKey);
+    }
+
     // Branch: triplet
     if (c[idx]! >= 3) {
-      const nc = [...c];
-      nc[idx]! -= 3;
-      stack.push({ c: nc, idx, g: g + 1, p, pair });
+      c[idx]! -= 3;
+      dfs(idx, g + 1, cappedP, pair);
+      c[idx]! += 3;
     }
     // Branch: run
     if (idx + 2 < 9 && c[idx]! >= 1 && c[idx + 1]! >= 1 && c[idx + 2]! >= 1) {
-      const nc = [...c];
-      nc[idx]!--;
-      nc[idx + 1]!--;
-      nc[idx + 2]!--;
-      stack.push({ c: nc, idx, g: g + 1, p, pair });
+      c[idx]!--;
+      c[idx + 1]!--;
+      c[idx + 2]!--;
+      dfs(idx, g + 1, cappedP, pair);
+      c[idx]!++;
+      c[idx + 1]!++;
+      c[idx + 2]!++;
     }
     // Branch: pair as THE pair (if we don't already have one)
     if (!pair && c[idx]! >= 2) {
-      const nc = [...c];
-      nc[idx]! -= 2;
-      stack.push({ c: nc, idx, g, p, pair: true });
+      c[idx]! -= 2;
+      dfs(idx, g, cappedP, true);
+      c[idx]! += 2;
     }
-    // Branch: pair as a non-pair partial (counts toward p)
-    if (c[idx]! >= 2) {
-      const nc = [...c];
-      nc[idx]! -= 2;
-      stack.push({ c: nc, idx, g, p: p + 1, pair });
-    }
-    // Branch: ryanmen/penchan partial
-    if (idx + 1 < 9 && c[idx]! >= 1 && c[idx + 1]! >= 1) {
-      const nc = [...c];
-      nc[idx]!--;
-      nc[idx + 1]!--;
-      stack.push({ c: nc, idx, g, p: p + 1, pair });
-    }
-    // Branch: kanchan partial
-    if (idx + 2 < 9 && c[idx]! >= 1 && c[idx + 2]! >= 1) {
-      const nc = [...c];
-      nc[idx]!--;
-      nc[idx + 2]!--;
-      stack.push({ c: nc, idx, g, p: p + 1, pair });
+    // Partial branches can only improve shanten when g + p < 4.
+    if (g + cappedP < 4) {
+      // Branch: pair as a non-pair partial (counts toward p)
+      if (c[idx]! >= 2) {
+        c[idx]! -= 2;
+        dfs(idx, g, cappedP + 1, pair);
+        c[idx]! += 2;
+      }
+      // Branch: ryanmen/penchan partial
+      if (idx + 1 < 9 && c[idx]! >= 1 && c[idx + 1]! >= 1) {
+        c[idx]!--;
+        c[idx + 1]!--;
+        dfs(idx, g, cappedP + 1, pair);
+        c[idx]!++;
+        c[idx + 1]!++;
+      }
+      // Branch: kanchan partial
+      if (idx + 2 < 9 && c[idx]! >= 1 && c[idx + 2]! >= 1) {
+        c[idx]!--;
+        c[idx + 2]!--;
+        dfs(idx, g, cappedP + 1, pair);
+        c[idx]!++;
+        c[idx + 2]!++;
+      }
     }
     // Branch: floater (skip this tile)
-    {
-      const nc = [...c];
-      nc[idx]!--;
-      stack.push({ c: nc, idx, g, p, pair });
-    }
+    c[idx]!--;
+    dfs(idx, g, cappedP, pair);
+    c[idx]!++;
   }
-  return dedupe(out);
+
+  dfs(0, 0, 0, false);
+  const result = [...seenOut.values()];
+  if (cacheKey >= 0) {
+    if (suitMeldsCache.size >= SUIT_MELDS_CACHE_MAX) {
+      suitMeldsCache.clear();
+    }
+    suitMeldsCache.set(cacheKey, result);
+  }
+  return result;
 }
 
 /** Honors decompose as triplets, pairs, or floaters — no runs. */
@@ -129,7 +193,7 @@ function honorMelds(counts: Counts): BlockResult[] {
   return frontier;
 }
 
-function combineBlocks(blocks: BlockResult[][]): BlockResult[] {
+function combineBlocks(blocks: readonly (readonly BlockResult[])[]): BlockResult[] {
   let acc: BlockResult[] = [{ g: 0, p: 0, pair: false }];
   for (const block of blocks) {
     const next: BlockResult[] = [];

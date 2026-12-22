@@ -235,4 +235,182 @@ describe('reducer — discard / claim', () => {
       reduce(s, { t: 'declareClaim', seat: mark as 1 | 2 | 3, claim: { kind: 'peng' } }),
     ).toThrow(IllegalActionError);
   });
+
+  it('rejects chi claims whose `with` tiles do not form a valid run or are not in hand', () => {
+    const suit = (s: 'man' | 'pin' | 'sou', rank: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9): Tile => ({
+      kind: 'suit',
+      suit: s,
+      rank,
+      copy: 0,
+    });
+    const state: GameState = {
+      ...emptyState(DEFAULT_RULES),
+      phase: 'awaitingClaims',
+      turn: 0,
+      lastDiscard: { tile: suit('man', 5), from: 0 },
+      pendingClaims: {
+        discard: { tile: suit('man', 5), from: 0 },
+        deadlineMs: Date.now() + 10_000,
+        submitted: { 2: { kind: 'pass' }, 3: { kind: 'pass' } },
+      },
+      hands: {
+        0: [],
+        1: [suit('man', 4), suit('man', 6), suit('pin', 1), suit('sou', 9)],
+        2: [],
+        3: [],
+      },
+    };
+    // Seat 1 CAN legally chi 5m with [4m, 6m], so `legalClaimsFor` includes 'chi',
+    // but submitting [1p, 9s] (in-hand non-sequence) or [2m, 3m] (not in hand) must throw.
+    expect(() =>
+      reduce(state, {
+        t: 'declareClaim',
+        seat: 1,
+        claim: { kind: 'chi', with: [suit('pin', 1), suit('sou', 9)] },
+      }),
+    ).toThrow(IllegalActionError);
+    expect(() =>
+      reduce(state, {
+        t: 'declareClaim',
+        seat: 1,
+        claim: { kind: 'chi', with: [suit('man', 2), suit('man', 3)] },
+      }),
+    ).toThrow(IllegalActionError);
+  });
+
+  it('treats reversed chi `with` tile order as idempotent re-submission', () => {
+    const suit = (s: 'man' | 'pin' | 'sou', rank: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9): Tile => ({
+      kind: 'suit',
+      suit: s,
+      rank,
+      copy: 0,
+    });
+    const state: GameState = {
+      ...emptyState(DEFAULT_RULES),
+      phase: 'awaitingClaims',
+      turn: 0,
+      lastDiscard: { tile: suit('man', 5), from: 0 },
+      pendingClaims: {
+        discard: { tile: suit('man', 5), from: 0 },
+        deadlineMs: Date.now() + 10_000,
+        // Seat 2 still pending so seat 1's chi does not auto-resolve yet.
+        submitted: { 3: { kind: 'pass' } },
+      },
+      hands: {
+        0: [],
+        1: [suit('man', 4), suit('man', 6)],
+        2: [suit('man', 5), suit('man', 5)],
+        3: [],
+      },
+    };
+    const { state: afterFirst } = reduce(state, {
+      t: 'declareClaim',
+      seat: 1,
+      claim: { kind: 'chi', with: [suit('man', 4), suit('man', 6)] },
+    });
+    expect(() =>
+      reduce(afterFirst, {
+        t: 'declareClaim',
+        seat: 1,
+        claim: { kind: 'chi', with: [suit('man', 6), suit('man', 4)] },
+      }),
+    ).not.toThrow();
+  });
+
+  it('rejects concealed and promoted gangs before drawing or when deadWall is empty', () => {
+    const m5 = (copy: 0 | 1 | 2 | 3): Tile => ({ kind: 'suit', suit: 'man', rank: 5, copy });
+    const baseConcealed: GameState = {
+      ...emptyState(DEFAULT_RULES),
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: false,
+      hands: { 0: [m5(0), m5(1), m5(2), m5(3)], 1: [], 2: [], 3: [] },
+      deadWall: [{ kind: 'honor', honor: 'E', copy: 0 }],
+    };
+    expect(() =>
+      reduce(baseConcealed, { t: 'declareGangConcealed', seat: 0, tile: m5(0) }),
+    ).toThrow(IllegalActionError);
+    expect(() =>
+      reduce(
+        { ...baseConcealed, hasDrawn: true, deadWall: [] },
+        { t: 'declareGangConcealed', seat: 0, tile: m5(0) },
+      ),
+    ).toThrow(IllegalActionError);
+
+    const basePromoted: GameState = {
+      ...emptyState(DEFAULT_RULES),
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: false,
+      hands: { 0: [m5(3)], 1: [], 2: [], 3: [] },
+      melds: { 0: [{ kind: 'peng', tiles: [m5(0), m5(1), m5(2)], from: 1 }], 1: [], 2: [], 3: [] },
+      deadWall: [{ kind: 'honor', honor: 'E', copy: 0 }],
+    };
+    expect(() => reduce(basePromoted, { t: 'declareGangPromoted', seat: 0, tile: m5(3) })).toThrow(
+      IllegalActionError,
+    );
+    expect(() =>
+      reduce(
+        { ...basePromoted, hasDrawn: true, deadWall: [] },
+        { t: 'declareGangPromoted', seat: 0, tile: m5(3) },
+      ),
+    ).toThrow(IllegalActionError);
+  });
+
+  it('guards declareWin(selfDraw=false) to awaitingClaims + non-discarder and clears lastDiscard on pass/win', () => {
+    const suit = (
+      s: 'man' | 'pin' | 'sou',
+      rank: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9,
+      copy: 0 | 1 = 0,
+    ): Tile => ({ kind: 'suit', suit: s, rank, copy });
+    const tenpai13: Tile[] = [
+      suit('man', 1),
+      suit('man', 2),
+      suit('man', 3),
+      suit('man', 4),
+      suit('man', 5),
+      suit('man', 6),
+      suit('pin', 1),
+      suit('pin', 2),
+      suit('pin', 3),
+      suit('sou', 7),
+      suit('sou', 8),
+      suit('sou', 9),
+      suit('sou', 5, 0),
+    ];
+    const discard5s = suit('sou', 5, 1);
+
+    // Non-awaitingClaims phase must throw even if lastDiscard is populated.
+    const turnWithStaleDiscard: GameState = {
+      ...emptyState(DEFAULT_RULES),
+      phase: 'turn',
+      turn: 1,
+      lastDiscard: { tile: discard5s, from: 0 },
+      hands: { 0: [], 1: tenpai13, 2: [], 3: [] },
+    };
+    expect(() =>
+      reduce(turnWithStaleDiscard, { t: 'declareWin', seat: 1, selfDraw: false }),
+    ).toThrow(IllegalActionError);
+
+    // Discarder cannot ron their own discard.
+    const awaitingSelf: GameState = {
+      ...emptyState(DEFAULT_RULES),
+      phase: 'awaitingClaims',
+      turn: 0,
+      lastDiscard: { tile: discard5s, from: 0 },
+      pendingClaims: { discard: { tile: discard5s, from: 0 }, deadlineMs: 0, submitted: {} },
+      hands: { 0: tenpai13, 1: [], 2: [], 3: [] },
+    };
+    expect(() => reduce(awaitingSelf, { t: 'declareWin', seat: 0, selfDraw: false })).toThrow(
+      IllegalActionError,
+    );
+
+    // All-pass clears lastDiscard.
+    let s = startedHand();
+    const { tile, pengSeat } = pickPengableDiscard(s);
+    s = reduce(s, { t: 'discard', seat: 0, tile }).state;
+    s = reduce(s, { t: 'declareClaim', seat: pengSeat, claim: { kind: 'pass' } }).state;
+    expect(s.phase).toBe('turn');
+    expect(s.lastDiscard).toBeUndefined();
+  });
 });

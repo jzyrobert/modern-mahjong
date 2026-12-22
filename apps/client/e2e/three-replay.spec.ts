@@ -14,7 +14,10 @@ import { type Page, expect, test } from '@playwright/test';
 const BUDGET = { drawCalls: 40, triangles: 150_000, programs: 12 };
 const FIXTURE = 'replay-fixture-5';
 /** Visible frames in the seed-5 two-hand fixture (`fixture.test.ts` pins the record). */
-const TOTAL_FRAMES = 190;
+const TOTAL_FRAMES = 173;
+/** 1-based mid-hand frame query (`FIXTURE_MID_FRAME + 1`). */
+const MID_FRAME = 83;
+const MID_CURSOR = MID_FRAME - 1;
 
 interface PerfSnapshot {
   drawCalls: number;
@@ -160,7 +163,7 @@ test('phone: the 3D table mounts within budget under glass chrome', async ({ pag
   await page.setViewportSize({ width: 412, height: 700 });
   const errors = collectErrors(page);
   await seedLibrary(page);
-  await openPlayer(page, '?frame=100');
+  await openPlayer(page, `?frame=${MID_FRAME}`);
 
   await expect(page.getByTestId('replay-player')).toHaveAttribute(
     'data-viewport',
@@ -170,10 +173,10 @@ test('phone: the 3D table mounts within budget under glass chrome', async ({ pag
   await expect(page.locator('[data-testid^="replay-seat-badge-"]')).toHaveCount(3);
   await expect(page.getByTestId('replay-dock')).toBeVisible();
   await expect(page.getByLabel('Replay timeline')).toBeVisible();
-  await expect(page.getByTestId('replay-frame-counter')).toHaveText(`100/${TOTAL_FRAMES}`);
+  await expect(page.getByTestId('replay-frame-counter')).toHaveText(`${MID_FRAME}/${TOTAL_FRAMES}`);
   // The frame's tiles are on the table: a full river late in hand 1.
   const snap = (await debug(page))!;
-  expect(snap.tiles.filter((t) => t.zone === 'discard').length).toBeGreaterThanOrEqual(36);
+  expect(snap.tiles.filter((t) => t.zone === 'discard').length).toBeGreaterThanOrEqual(30);
   expect(snap.tiles.filter((t) => t.zone === 'meld').length).toBeGreaterThan(0);
 
   // The dock sits under the held hand with air between them: the hand's
@@ -243,7 +246,7 @@ test('desktop: scrubbing springs the tiles and the point of view re-seats the ca
   await page.setViewportSize({ width: 1440, height: 900 });
   const errors = collectErrors(page);
   await seedLibrary(page);
-  await openPlayer(page, '?frame=100');
+  await openPlayer(page, `?frame=${MID_FRAME}`);
 
   const player = page.getByTestId('replay-player');
   await expect(player).toHaveAttribute('data-viewport', 'desktop');
@@ -251,15 +254,19 @@ test('desktop: scrubbing springs the tiles and the point of view re-seats the ca
   await expect(page.getByTestId('replay-footer')).toBeVisible();
   // Wide layouts show the frame counter once, in the status pill.
   await expect(page.getByTestId('replay-frame-counter')).toHaveCount(0);
-  await expect(page.getByTestId('replay-status-pill')).toContainText(`100 / ${TOTAL_FRAMES}`);
-  await expect(player).toHaveAttribute('data-cursor', '99');
+  await expect(page.getByTestId('replay-status-pill')).toContainText(
+    `${MID_FRAME} / ${TOTAL_FRAMES}`,
+  );
+  await expect(player).toHaveAttribute('data-cursor', String(MID_CURSOR));
 
   // Step forward: the cursor advances and the sync put the moved tile in
   // flight (a spring, never a snap) — read from the sync record, not
   // the live poses, so a slow shard can't outrun the tween.
   await page.getByLabel('Step forward').click();
-  await expect(player).toHaveAttribute('data-cursor', '100');
-  await expect(page.getByTestId('replay-status-pill')).toContainText(`101 / ${TOTAL_FRAMES}`);
+  await expect(player).toHaveAttribute('data-cursor', String(MID_CURSOR + 1));
+  await expect(page.getByTestId('replay-status-pill')).toContainText(
+    `${MID_FRAME + 1} / ${TOTAL_FRAMES}`,
+  );
   const stepped = (await debug(page))!.lastSync!;
   expect(stepped.snapped).toBe(false);
   expect(stepped.flights).toBeGreaterThan(0);
@@ -286,10 +293,14 @@ test('desktop: scrubbing springs the tiles and the point of view re-seats the ca
   expect(threeQuarters).toBeLessThan(TOTAL_FRAMES - 1);
   await page.getByLabel('Step forward').click();
   await expect(player).toHaveAttribute('data-cursor', String(threeQuarters + 1));
-  await page.goto(`/replays/${FIXTURE}?frame=100`);
-  await expect(page.getByTestId('replay-player')).toHaveAttribute('data-cursor', '99', {
-    timeout: 20_000,
-  });
+  await page.goto(`/replays/${FIXTURE}?frame=${MID_FRAME}`);
+  await expect(page.getByTestId('replay-player')).toHaveAttribute(
+    'data-cursor',
+    String(MID_CURSOR),
+    {
+      timeout: 20_000,
+    },
+  );
   await waitSettled(page);
 
   // Point of view: the camera sits behind seat 2 (西) and the far seat's
@@ -321,7 +332,7 @@ test('landscape: the chrome cluster keeps clear of the fullscreen prompt', async
   await page.setViewportSize({ width: 915, height: 412 });
   const errors = collectErrors(page);
   await seedLibrary(page);
-  await openPlayer(page, '?frame=100');
+  await openPlayer(page, `?frame=${MID_FRAME}`);
   await expect(page.getByTestId('replay-player')).toHaveAttribute(
     'data-viewport',
     'phone-landscape',
@@ -350,9 +361,11 @@ test('reduced motion: a step snaps the frame instead of tweening', async ({ page
       .__MAHJONG_TEST_GET_STATE__?.()
       .setSettings({ animations: false });
   });
-  await openPlayer(page, '?frame=100');
+  await openPlayer(page, `?frame=${MID_FRAME}`);
   await page.getByLabel('Step forward').click();
-  await expect(page.getByTestId('replay-frame-counter')).toHaveText(`101/${TOTAL_FRAMES}`);
+  await expect(page.getByTestId('replay-frame-counter')).toHaveText(
+    `${MID_FRAME + 1}/${TOTAL_FRAMES}`,
+  );
   const stepped = (await debug(page))!.lastSync!;
   expect(stepped.snapped).toBe(true);
   expect(stepped.flights).toBe(0);

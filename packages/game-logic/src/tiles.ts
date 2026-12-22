@@ -29,6 +29,9 @@ export function tileId(t: Tile): number {
 }
 
 export function tileFromId(id: number): Tile {
+  if (!Number.isInteger(id) || id < 0 || id >= TOTAL_TILES) {
+    throw new RangeError(`tileFromId: id out of range (${id})`);
+  }
   if (id < 27 * 4) {
     const s = Math.floor(id / 36);
     const rank = (Math.floor(id / 4) % 9) + 1;
