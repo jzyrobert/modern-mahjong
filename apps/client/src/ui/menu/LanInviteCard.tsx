@@ -3,6 +3,7 @@ import * as Linking from 'expo-linking';
 import { useEffect, useMemo, useState } from 'react';
 import { Platform, Pressable, Share, Text, View } from 'react-native';
 import { COLORS, SUCCESS_PILL } from '../colors';
+import { QrCodeSvg } from '../qr/QrCodeSvg';
 
 interface LanInviteCardProps {
   /** LAN host URL the embedded NanoHTTPD server is bound to, e.g.
@@ -87,13 +88,18 @@ export function LanInviteCard({ hostUrl, matchCode }: LanInviteCardProps) {
       </View>
 
       {browserUrl ? (
-        <CopyableLink
-          title="Browser link"
-          hint="No app install needed — opens in any browser on the same Wi-Fi."
-          url={browserUrl}
-          canShare={canShare}
-          shareLabel="Share browser link"
-        />
+        <View style={{ flexDirection: 'row', gap: 14, alignItems: 'center', flexWrap: 'wrap' }}>
+          <QrCodeSvg value={browserUrl} size={136} accessibilityLabel="QR code for LAN join URL" />
+          <View style={{ flex: 1, minWidth: 200 }}>
+            <CopyableLink
+              title="Browser link"
+              hint="Scan the QR code or open this link in any browser on the same Wi-Fi."
+              url={browserUrl}
+              canShare={canShare}
+              shareLabel="Share browser link"
+            />
+          </View>
+        </View>
       ) : null}
 
       <CopyableLink

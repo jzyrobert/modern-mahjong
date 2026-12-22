@@ -70,6 +70,7 @@ interface LandscapeShellProps {
   userWindGlyph: string;
   drawnTileId: number | null;
   hintTileId: number | null;
+  selectedTileId?: number | null | undefined;
   readyWaits: readonly MTile[];
   sortMode: SortMode;
   onSortModeChange: (m: SortMode) => void;
@@ -133,6 +134,7 @@ export function LandscapeShell({
   userWindGlyph,
   drawnTileId,
   hintTileId,
+  selectedTileId = null,
   readyWaits,
   sortMode,
   onSortModeChange,
@@ -368,6 +370,7 @@ export function LandscapeShell({
                   sortMode={sortMode}
                   drawnTileId={drawnTileId}
                   hintTileId={hintTileId}
+                  selectedTileId={selectedTileId}
                 />
               </View>
             </TutorialTarget>

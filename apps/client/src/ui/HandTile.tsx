@@ -70,6 +70,8 @@ interface HandTileProps {
    *  but not always, and showing both signals is cleaner than
    *  collapsing them into one). */
   recommended?: boolean;
+  /** True when the tile is raised as the first tap of confirm-discard. */
+  selected?: boolean;
   width: number;
   height: number;
 }
@@ -114,6 +116,7 @@ export function HandTile({
   onReorder,
   drawnTileId,
   recommended = false,
+  selected = false,
   width,
   height,
 }: HandTileProps) {
@@ -383,9 +386,12 @@ export function HandTile({
       {...webKeyboardProps}
       accessible={interactive}
       accessibilityRole={interactive ? 'button' : undefined}
+      accessibilityState={selected ? { selected: true } : undefined}
       accessibilityLabel={
         interactive
-          ? `${tileLabel(tile)}${isDrawn ? ', just drawn' : ''}${onTap ? ', tap to discard' : ''}`
+          ? `${tileLabel(tile)}${isDrawn ? ', just drawn' : ''}${
+              selected ? ', selected, tap again to discard' : onTap ? ', tap to discard' : ''
+            }`
           : undefined
       }
       // The interactive surface lives on this outer Animated.View (the
@@ -455,7 +461,7 @@ export function HandTile({
         <Tile
           tile={tile}
           flipId={`tile-${id}`}
-          raised={isDrawn || dragging}
+          raised={isDrawn || dragging || selected}
           elevation="hand"
           width={width}
           height={height}

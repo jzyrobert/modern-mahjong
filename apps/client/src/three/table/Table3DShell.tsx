@@ -153,6 +153,7 @@ export interface Table3DShellProps {
   userWindGlyph: string;
   drawnTileId: number | null;
   hintTileId: number | null;
+  selectedTileId?: number | null | undefined;
   readyWaits: readonly MTile[];
   sortMode?: SortMode | undefined;
   onSortModeChange?: ((m: SortMode) => void) | undefined;
@@ -414,6 +415,17 @@ export function Table3DShell(props: Table3DShellProps) {
   const tileSheet = globalThis.__MAHJONG_DEBUG_TILE_SHEET__ === true;
 
   const sceneRef = useRef<TableScene | null>(null);
+  const hoverIdRef = useRef<number | null>(null);
+  useEffect(() => {
+    sceneRef.current?.setHover(props.selectedTileId ?? hoverIdRef.current);
+  }, [props.selectedTileId]);
+  const onHoverTile = useCallback(
+    (id: number | null) => {
+      hoverIdRef.current = id;
+      sceneRef.current?.setHover(id ?? props.selectedTileId ?? null);
+    },
+    [props.selectedTileId],
+  );
   const ctxRef = useRef<SceneContext | null>(null);
   const hitRef = useRef<HitTargetsHandle | null>(null);
   const badgeEls = useRef<Partial<Record<Position, HTMLDivElement | null>>>({});
@@ -1372,9 +1384,10 @@ export function Table3DShell(props: Table3DShellProps) {
             hand={ownHand}
             hintTileId={props.hintTileId}
             drawnTileId={drawnTileId}
+            selectedTileId={props.selectedTileId}
             canDiscard={canDiscard}
             onTileTap={props.onTileTap}
-            onHover={(id) => sceneRef.current?.setHover(id)}
+            onHover={onHoverTile}
             sortMode={sortMode}
             onSortModeChange={props.onSortModeChange ?? (() => {})}
             onReorder={(ids) => useGame.getState().setManualOrder([...ids])}

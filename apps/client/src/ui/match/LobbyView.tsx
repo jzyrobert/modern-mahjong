@@ -5,6 +5,7 @@ import * as Clipboard from 'expo-clipboard';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { buildOnlineInviteUrl } from '../../net/invite-url';
 import type { JoinInfo } from '../../net/join-info';
 import { type LobbyState, useGame } from '../../state/game';
 import { Lobby3DView } from '../../three/entry';
@@ -93,17 +94,21 @@ function DesktopLobbyView({
     isLanHost && joinInfo?.kind === 'lan'
       ? `${joinInfo.hostUrl.trim().replace(/\/$/, '')}/match?code=${encodeURIComponent(matchCode ?? '')}`
       : '';
+  const onlineInviteUrl = matchCode && !isSolo && !isLanHost ? buildOnlineInviteUrl(matchCode) : '';
 
-  // "COPIED" pulse for the header-row Copy URL button. Lives in this
-  // component (not its parent) because LobbyView is only mounted on
-  // the waiting branch — moving with the extraction keeps the hook
-  // order in `Match.tsx` stable for the other branches.
+  // "COPIED" pulse for the header-row Copy URL / Copy invite link button.
   const [joinUrlCopied, setJoinUrlCopied] = useState(false);
+  const [inviteCopied, setInviteCopied] = useState(false);
   useEffect(() => {
     if (!joinUrlCopied) return;
     const t = setTimeout(() => setJoinUrlCopied(false), 1500);
     return () => clearTimeout(t);
   }, [joinUrlCopied]);
+  useEffect(() => {
+    if (!inviteCopied) return;
+    const t = setTimeout(() => setInviteCopied(false), 1500);
+    return () => clearTimeout(t);
+  }, [inviteCopied]);
 
   const onCopyHeaderJoinUrl = async () => {
     if (!headerJoinUrl) return;
@@ -114,6 +119,16 @@ function DesktopLobbyView({
       // Clipboard access can be denied on non-HTTPS browsers or
       // backgrounded apps — the LanInviteCard below renders the
       // same URL with its own COPY/SHARE row as a fallback.
+    }
+  };
+
+  const onCopyOnlineInvite = async () => {
+    if (!onlineInviteUrl) return;
+    try {
+      await Clipboard.setStringAsync(onlineInviteUrl);
+      setInviteCopied(true);
+    } catch {
+      /* clipboard denied — code remains selectable */
     }
   };
 
@@ -176,6 +191,35 @@ function DesktopLobbyView({
                   }}
                 >
                   {joinUrlCopied ? 'URL COPIED' : 'COPY JOIN URL'}
+                </Text>
+              </Pressable>
+            ) : onlineInviteUrl ? (
+              <Pressable
+                onPress={onCopyOnlineInvite}
+                accessibilityRole="button"
+                accessibilityLabel={inviteCopied ? 'Invite link copied' : 'Copy invite link'}
+                style={({ pressed }) => ({
+                  backgroundColor: inviteCopied
+                    ? SUCCESS_PILL.bg
+                    : pressed
+                      ? COLORS.creamPressed
+                      : COLORS.creamLow,
+                  borderColor: inviteCopied ? SUCCESS_PILL.border : COLORS.hairline,
+                  borderWidth: 1,
+                  borderRadius: 8,
+                  paddingVertical: 6,
+                  paddingHorizontal: 12,
+                })}
+              >
+                <Text
+                  style={{
+                    fontSize: 11,
+                    fontWeight: '800',
+                    letterSpacing: 0.6,
+                    color: inviteCopied ? SUCCESS_PILL.fg : COLORS.ink,
+                  }}
+                >
+                  {inviteCopied ? 'LINK COPIED' : 'COPY INVITE LINK'}
                 </Text>
               </Pressable>
             ) : null}

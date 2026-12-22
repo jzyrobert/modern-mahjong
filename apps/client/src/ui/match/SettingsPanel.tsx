@@ -173,6 +173,14 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
             />
             <Divider />
             <ToggleRow
+              label="Confirm discard (double-tap)"
+              hint="First tap selects and raises a tile; second tap discards it."
+              value={settings.confirmDiscard}
+              onChange={(confirmDiscard) => setSettings({ confirmDiscard })}
+              testID="toggle-confirm-discard"
+            />
+            <Divider />
+            <ToggleRow
               label="Auto-record replays"
               hint={`Every match saves to your replay library (keeps the last ${settings.replayQuota}).`}
               value={settings.autoRecordReplays}

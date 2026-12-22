@@ -1,0 +1,32 @@
+{
+  "name": "Modern Mahjong",
+  "short_name": "Mahjong",
+  "description": "Four-player Hong Kong Mahjong — online, LAN, solo vs bots, and interactive tutorial.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0B1512",
+  "theme_color": "#0B1512",
+  "categories": ["games", "board"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-1024.png",
+      "sizes": "1024x1024",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable.png",
+      "sizes": "1024x1024",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

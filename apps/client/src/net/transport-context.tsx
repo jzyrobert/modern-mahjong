@@ -23,6 +23,7 @@ import { resolveRenderer } from '../three/renderer';
 import type { JoinInfo } from './join-info';
 import { getActiveLanHostBridge, stopLanHostBridge } from './lan-host-bridge';
 import { computeBackoffMs, shouldRetry } from './reconnect-backoff';
+import { clearReconnectToken, getReconnectToken } from './reconnect-token';
 import { resolveServerHost } from './server-host';
 import {
   type SoloTransportControls,
@@ -186,6 +187,7 @@ export function TransportProvider({ children }: { children: ReactNode }) {
       clearSoloSnapshot();
       const host = resolveServerHost();
       setResolvedHost(host);
+      const reconnectToken = spectate ? undefined : getReconnectToken(code);
       swap(
         createOnlineTransport({
           host,
@@ -193,6 +195,7 @@ export function TransportProvider({ children }: { children: ReactNode }) {
           playerId: getPlayerId(),
           displayName: getDisplayName(),
           ...(spectate ? { spectate: true } : {}),
+          ...(reconnectToken ? { reconnectToken } : {}),
         }),
         code,
       );
@@ -218,12 +221,14 @@ export function TransportProvider({ children }: { children: ReactNode }) {
       // actual URL ("Tried http://192.168.1.42:7777") instead of the
       // useless "Tried (no host)" fallback.
       setResolvedHost(hostUrl);
+      const reconnectToken = getReconnectToken(code);
       swap(
         createLanTransport({
           hostUrl,
           matchCode: code,
           playerId: getPlayerId(),
           displayName: getDisplayName(),
+          ...(reconnectToken ? { reconnectToken } : {}),
         }),
         code,
       );
@@ -451,6 +456,10 @@ export function TransportProvider({ children }: { children: ReactNode }) {
     // of turns. Mirrors the bot-scripts cleanup just above.
     w.__MAHJONG_TEST_WALL_DEPTH__ = undefined;
     resetReconnectState();
+    const activeJoin = reconnectInfoRef.current;
+    if (activeJoin && activeJoin.kind !== 'solo') {
+      clearReconnectToken(activeJoin.code);
+    }
     setTransport(null);
     setMatchCode(null);
     setStatus('idle');

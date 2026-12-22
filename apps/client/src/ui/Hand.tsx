@@ -19,6 +19,8 @@ interface HandProps {
    *  amongst the ordered hand. Off when the discard-hint setting is
    *  off OR it's not the user's discard turn. */
   hintTileId?: number | null;
+  /** Engine `tileId` currently selected for double-tap confirm discard. */
+  selectedTileId?: number | null;
   tileWidth?: number;
   tileHeight?: number;
 }
@@ -46,6 +48,7 @@ export function Hand({
   sortMode = 'suit',
   drawnTileId = null,
   hintTileId = null,
+  selectedTileId = null,
   tileWidth: tileWidthProp,
   tileHeight: tileHeightProp,
 }: HandProps) {
@@ -175,6 +178,7 @@ export function Hand({
             onReorder={draggable ? (toIndex) => onReorder(i, toIndex) : undefined}
             drawnTileId={drawnTileId}
             recommended={hintTileId === id}
+            selected={selectedTileId === id}
             width={tileWidth}
             height={tileHeight}
           />

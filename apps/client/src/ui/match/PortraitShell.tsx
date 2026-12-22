@@ -58,6 +58,7 @@ interface PortraitShellProps {
   userWindFg: string;
   drawnTileId: number | null;
   hintTileId: number | null;
+  selectedTileId?: number | null | undefined;
   readyWaits: readonly MTile[];
   sortMode: SortMode;
   onSortModeChange: (m: SortMode) => void;
@@ -107,6 +108,7 @@ export function PortraitShell({
   userWindFg,
   drawnTileId,
   hintTileId,
+  selectedTileId = null,
   readyWaits,
   sortMode,
   onSortModeChange,
@@ -440,6 +442,7 @@ export function PortraitShell({
               sortMode={sortMode}
               drawnTileId={drawnTileId}
               hintTileId={hintTileId}
+              selectedTileId={selectedTileId}
             />
           </View>
         </TutorialTarget>

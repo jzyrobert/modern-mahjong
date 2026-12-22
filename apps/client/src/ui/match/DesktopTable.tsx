@@ -35,6 +35,7 @@ interface DesktopTableProps {
   /** When non-null, the bottom seat's `Hand` highlights this `tileId`
    *  as the recommended discard. */
   hintTileId: number | null;
+  selectedTileId?: number | null | undefined;
   /** Distinct wait faces when the user's concealed hand is at shanten
    *  0. Empty means no badge is shown. */
   readyWaits: readonly MTile[];
@@ -151,6 +152,7 @@ export function DesktopTable({
   onSortModeChange,
   drawnTileId,
   hintTileId,
+  selectedTileId = null,
   readyWaits,
   latestDiscardId,
   centerHud,
@@ -365,6 +367,7 @@ export function DesktopTable({
         onSortModeChange={onSortModeChange}
         drawnTileId={drawnTileId}
         hintTileId={hintTileId}
+        selectedTileId={selectedTileId}
         readyWaits={readyWaits}
         ownHandClickable={ownHandClickable}
         score={scoreboard[byPos.bottom.seat]}
@@ -569,6 +572,7 @@ interface MyAreaProps {
   onSortModeChange: (m: SortMode) => void;
   drawnTileId: number | null;
   hintTileId: number | null;
+  selectedTileId?: number | null | undefined;
   readyWaits: readonly MTile[];
   ownHandClickable?: ((t: MTile) => void) | undefined;
   score: number;
@@ -590,6 +594,7 @@ function MyArea({
   onSortModeChange,
   drawnTileId,
   hintTileId,
+  selectedTileId = null,
   readyWaits,
   ownHandClickable,
   score,
@@ -648,6 +653,7 @@ function MyArea({
             sortMode={sortMode}
             drawnTileId={drawnTileId}
             hintTileId={hintTileId}
+            selectedTileId={selectedTileId}
           />
         </View>
       </TutorialTarget>
