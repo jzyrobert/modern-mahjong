@@ -1,7 +1,9 @@
 import type { Meld } from './hand.js';
+import { shanten } from './shanten.js';
 import { type FaanBreakdown, type GameState, SEATS, type Seat, seatWindFor } from './state.js';
 import {
   DRAGONS,
+  SUITS,
   WINDS,
   faceKey,
   isDragon,
@@ -10,7 +12,7 @@ import {
   isTerminalOrHonor,
   sameFace,
 } from './tiles.js';
-import type { Tile, Wind } from './tiles.js';
+import type { Suit, Tile, Wind } from './tiles.js';
 
 export interface ScoringInput {
   state: GameState;
@@ -214,6 +216,19 @@ export function scoreHand(input: ScoringInput): ScoreResult {
   }
   if (isFourConcealed) add('四暗刻', 'all concealed triplets', 8, allTiles);
   if (isFourGangs) add('四槓子', 'all gangs', 13, allTiles);
+
+  if (state.rules.extendedYaku && standardShape) {
+    if (!isFourConcealed) {
+      const concealedTrips = maxConcealedTriplets(concealed, exposed, winningTile, selfDraw);
+      if (concealedTrips === 3) {
+        add('三暗刻', 'three concealed triplets', 2, allTiles);
+      }
+    }
+    const straightTiles = findPureStraightTiles(concealed, exposed);
+    if (straightTiles) {
+      add('一條龍', 'pure straight', 2, straightTiles);
+    }
+  }
 
   const seatWind: Wind = seatWindFor(state.dealer, winner);
   const allRuns = standardShape && exposed.every((m) => m.kind === 'chi');
@@ -505,6 +520,213 @@ function detectThirteenOrphans(concealed: readonly Tile[]): boolean {
     else if (c !== 1) return false;
   }
   return pairs === 1;
+}
+
+/**
+ * Exact count of maximum concealed triplets (including `gang-concealed` melds)
+ * achievable across all valid standard decompositions of `concealed`.
+ * On a ron win (`!selfDraw`), a triplet completed by `winningTile` is
+ * considered exposed-by-rule unless `winningTile` can instead be used in the
+ * pair or a sequence within that decomposition.
+ */
+function maxConcealedTriplets(
+  concealed: readonly Tile[],
+  exposed: readonly Meld[],
+  winningTile: Tile,
+  selfDraw: boolean,
+): number {
+  const concealedGangs = exposed.filter((m) => m.kind === 'gang-concealed').length;
+  const neededGroups = 4 - exposed.length;
+  const suitCounts: Record<Suit, number[]> = {
+    man: new Array(9).fill(0),
+    pin: new Array(9).fill(0),
+    sou: new Array(9).fill(0),
+  };
+  const honorCounts = new Map<HonorFace, number>();
+  for (const t of concealed) {
+    if (t.kind === 'honor') {
+      honorCounts.set(t.honor, (honorCounts.get(t.honor) ?? 0) + 1);
+    } else {
+      suitCounts[t.suit][t.rank - 1]!++;
+    }
+  }
+
+  let best = -1;
+
+  function evaluateWithPair(pair: PairFace): void {
+    // Check honors: every non-pair honor must be 0 or 3 (a concealed triplet).
+    let honorTrips = 0;
+    let ronHonorTriplet = false;
+    for (const [h, raw] of honorCounts) {
+      const rem = pair.kind === 'honor' && pair.honor === h ? raw - 2 : raw;
+      if (rem !== 0 && rem !== 3) return;
+      if (rem === 3) {
+        honorTrips++;
+        if (!selfDraw && winningTile.kind === 'honor' && winningTile.honor === h) {
+          ronHonorTriplet = true;
+        }
+      }
+    }
+
+    // Enumerate exact group decompositions per suit, tracking (triplets, ronUsedInRun).
+    const suitResults: { trips: number; ronInRun: boolean }[][] = [];
+    for (const suit of SUITS) {
+      const c = [...suitCounts[suit]];
+      if (pair.kind === 'suit' && pair.suit === suit) c[pair.rank - 1]! -= 2;
+      const winRank =
+        !selfDraw && winningTile.kind === 'suit' && winningTile.suit === suit
+          ? winningTile.rank - 1
+          : -1;
+      const res = decomposeSuitExact(c, winRank);
+      if (res.length === 0) return;
+      suitResults.push(res);
+    }
+
+    for (const r0 of suitResults[0]!) {
+      for (const r1 of suitResults[1]!) {
+        for (const r2 of suitResults[2]!) {
+          const totalConcealedTrips = honorTrips + r0.trips + r1.trips + r2.trips;
+          const totalConcealedGroups = (concealed.length - 2) / 3;
+          if (totalConcealedGroups !== neededGroups) continue;
+
+          // If ron completed the winning tile: did it have to complete a triplet?
+          let penalty = 0;
+          if (!selfDraw) {
+            const winInPair =
+              (pair.kind === 'honor' &&
+                winningTile.kind === 'honor' &&
+                pair.honor === winningTile.honor) ||
+              (pair.kind === 'suit' &&
+                winningTile.kind === 'suit' &&
+                pair.suit === winningTile.suit &&
+                pair.rank === winningTile.rank);
+            const winInRun = r0.ronInRun || r1.ronInRun || r2.ronInRun;
+            if (!winInPair && !winInRun) {
+              if (ronHonorTriplet || winningTile.kind === 'suit') {
+                penalty = 1;
+              }
+            }
+          }
+          const score = concealedGangs + totalConcealedTrips - penalty;
+          if (score > best) best = score;
+        }
+      }
+    }
+  }
+
+  for (const [honor, count] of honorCounts) {
+    if (count >= 2) evaluateWithPair({ kind: 'honor', honor });
+  }
+  for (const suit of SUITS) {
+    for (let i = 0; i < 9; i++) {
+      if (suitCounts[suit][i]! >= 2) {
+        evaluateWithPair({ kind: 'suit', suit, rank: i + 1 });
+      }
+    }
+  }
+  return Math.max(0, best);
+}
+
+/** Exact decomposition of a single suit (after pair removal) into complete groups. */
+function decomposeSuitExact(
+  counts: number[],
+  winRankIdx: number,
+): { trips: number; ronInRun: boolean }[] {
+  const c = counts.slice();
+  const out = new Map<string, { trips: number; ronInRun: boolean }>();
+
+  function dfs(startIdx: number, trips: number, ronInRun: boolean): void {
+    let idx = startIdx;
+    while (idx < 9 && c[idx] === 0) idx++;
+    if (idx === 9) {
+      const k = `${trips}:${ronInRun ? 1 : 0}`;
+      if (!out.has(k)) out.set(k, { trips, ronInRun });
+      return;
+    }
+    if (c[idx]! >= 3) {
+      c[idx]! -= 3;
+      dfs(idx, trips + 1, ronInRun);
+      c[idx]! += 3;
+    }
+    if (idx + 2 < 9 && c[idx]! >= 1 && c[idx + 1]! >= 1 && c[idx + 2]! >= 1) {
+      c[idx]!--;
+      c[idx + 1]!--;
+      c[idx + 2]!--;
+      const coversWin = winRankIdx >= idx && winRankIdx <= idx + 2;
+      dfs(idx, trips, ronInRun || coversWin);
+      c[idx]!++;
+      c[idx + 1]!++;
+      c[idx + 2]!++;
+    }
+  }
+
+  dfs(0, 0, false);
+  return [...out.values()];
+}
+
+/**
+ * Exact detector for 一條龍 (Pure Straight): 1-2-3, 4-5-6, 7-8-9 of a single
+ * suit across exposed chi melds and concealed tiles, with the remaining
+ * concealed tiles still forming a valid standard hand.
+ */
+function findPureStraightTiles(
+  concealed: readonly Tile[],
+  exposed: readonly Meld[],
+): Tile[] | null {
+  const segments: readonly [number, number, number][] = [
+    [1, 2, 3],
+    [4, 5, 6],
+    [7, 8, 9],
+  ];
+  for (const suit of SUITS) {
+    const usedExposedIdx = new Set<number>();
+    const straightTiles: Tile[] = [];
+    const remainingConcealed = [...concealed];
+    let concealedRunsUsed = 0;
+    let ok = true;
+
+    for (const seg of segments) {
+      // First check if an exposed chi already provides this exact segment.
+      const meldIdx = exposed.findIndex((m, idx) => {
+        if (usedExposedIdx.has(idx) || m.kind !== 'chi' || m.tiles.length !== 3) return false;
+        const ranks = m.tiles
+          .map((t) => (t.kind === 'suit' && t.suit === suit ? t.rank : -1))
+          .sort((a, b) => a - b);
+        return ranks[0] === seg[0] && ranks[1] === seg[1] && ranks[2] === seg[2];
+      });
+      if (meldIdx >= 0) {
+        usedExposedIdx.add(meldIdx);
+        straightTiles.push(...exposed[meldIdx]!.tiles);
+        continue;
+      }
+
+      // Otherwise pull the 3 tiles from `remainingConcealed`.
+      const pulled: Tile[] = [];
+      for (const r of seg) {
+        const i = remainingConcealed.findIndex(
+          (t) => t.kind === 'suit' && t.suit === suit && t.rank === r,
+        );
+        if (i < 0) {
+          ok = false;
+          break;
+        }
+        pulled.push(remainingConcealed.splice(i, 1)[0]!);
+      }
+      if (!ok) break;
+      straightTiles.push(...pulled);
+      concealedRunsUsed++;
+    }
+
+    if (!ok) continue;
+    // Verify remaining concealed tiles + (exposed + concealedRunsUsed) complete a valid standard hand.
+    const remShanten = shanten({
+      hand: remainingConcealed,
+      exposedMelds: exposed.length + concealedRunsUsed,
+      allowSpecial: false,
+    });
+    if (remShanten === -1) return straightTiles;
+  }
+  return null;
 }
 
 /**

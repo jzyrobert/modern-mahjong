@@ -1391,3 +1391,249 @@ describe('scoring — boundary negatives', () => {
     expect(won.scoreboard).toEqual({ 0: 3072, 1: -1024, 2: -1024, 3: -1024 });
   });
 });
+
+describe('scoring — opt-in extended yaku (extendedYaku)', () => {
+  it('omits 三暗刻 and 一條龍 when extendedYaku is unset/false', () => {
+    const sanankouHand: Tile[] = [
+      suit('man', 1, 0),
+      suit('man', 1, 1),
+      suit('man', 1, 2),
+      suit('pin', 4, 0),
+      suit('pin', 4, 1),
+      suit('pin', 4, 2),
+      suit('sou', 7, 0),
+      suit('sou', 7, 1),
+      suit('sou', 7, 2),
+      suit('pin', 2, 0),
+      suit('pin', 3, 0),
+      suit('pin', 4, 3),
+      suit('man', 9, 0),
+    ];
+    const r1 = scoreHand({
+      state: stateWith(sanankouHand),
+      winner: 0,
+      winningTile: suit('man', 9, 1),
+      selfDraw: true,
+    });
+    expect(r1.breakdown.find((b) => b.name === '三暗刻')).toBeUndefined();
+
+    const ittsuHand: Tile[] = [
+      suit('man', 1, 0),
+      suit('man', 2, 0),
+      suit('man', 3, 0),
+      suit('man', 4, 0),
+      suit('man', 5, 0),
+      suit('man', 6, 0),
+      suit('man', 7, 0),
+      suit('man', 8, 0),
+      suit('pin', 2, 0),
+      suit('pin', 3, 0),
+      suit('pin', 4, 0),
+      suit('sou', 5, 0),
+      suit('sou', 5, 1),
+    ];
+    const r2 = scoreHand({
+      state: stateWith(ittsuHand),
+      winner: 0,
+      winningTile: suit('man', 9, 0),
+      selfDraw: true,
+    });
+    expect(r2.breakdown.find((b) => b.name === '一條龍')).toBeUndefined();
+  });
+
+  it('scores 三暗刻 (+2) on 3 concealed triplets and respects ron-on-triplet & 四暗刻 exclusivity', () => {
+    const hand: Tile[] = [
+      suit('man', 1, 0),
+      suit('man', 1, 1),
+      suit('man', 1, 2),
+      suit('pin', 4, 0),
+      suit('pin', 4, 1),
+      suit('pin', 4, 2),
+      suit('sou', 7, 0),
+      suit('sou', 7, 1),
+      suit('pin', 2, 0),
+      suit('pin', 3, 0),
+      suit('pin', 4, 3),
+      suit('man', 9, 0),
+      suit('man', 9, 1),
+    ];
+    const extState: GameState = {
+      ...stateWith(hand),
+      rules: { ...DEFAULT_RULES, extendedYaku: true },
+    };
+
+    // Self-draw on 7s completes the 3rd concealed triplet -> 三暗刻 (+2).
+    const zimo = scoreHand({
+      state: extState,
+      winner: 0,
+      winningTile: suit('sou', 7, 2),
+      selfDraw: true,
+    });
+    expect(zimo.breakdown.find((b) => b.name === '三暗刻')?.faan).toBe(2);
+
+    // Ron on 7s exposes the 3rd triplet -> only 2 concealed triplets -> NO 三暗刻.
+    const ronOnTriplet = scoreHand({
+      state: extState,
+      winner: 0,
+      winningTile: suit('sou', 7, 2),
+      selfDraw: false,
+    });
+    expect(ronOnTriplet.breakdown.find((b) => b.name === '三暗刻')).toBeUndefined();
+
+    // Concealed gang counts toward 三暗刻 even with an exposed chi.
+    const gangHand: Tile[] = [
+      suit('man', 1, 0),
+      suit('man', 1, 1),
+      suit('man', 1, 2),
+      suit('pin', 4, 0),
+      suit('pin', 4, 1),
+      suit('pin', 4, 2),
+      suit('man', 9, 0),
+    ];
+    const gangState: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, extendedYaku: true }),
+      hands: { 0: gangHand, 1: [], 2: [], 3: [] },
+      melds: {
+        0: [
+          {
+            kind: 'gang-concealed',
+            tiles: [suit('sou', 7, 0), suit('sou', 7, 1), suit('sou', 7, 2), suit('sou', 7, 3)],
+          },
+          {
+            kind: 'chi',
+            tiles: [suit('pin', 1, 0), suit('pin', 2, 0), suit('pin', 3, 0)],
+            from: 3,
+          },
+        ],
+        1: [],
+        2: [],
+        3: [],
+      },
+      wall: [suit('sou', 2, 0)],
+      discards: { 0: [suit('sou', 3, 0)], 1: [], 2: [], 3: [] },
+    };
+    const withGang = scoreHand({
+      state: gangState,
+      winner: 0,
+      winningTile: suit('man', 9, 1),
+      selfDraw: false,
+    });
+    expect(withGang.breakdown.find((b) => b.name === '三暗刻')?.faan).toBe(2);
+
+    // 四暗刻 must not also award 三暗刻.
+    const fourConcealed: Tile[] = [
+      suit('man', 1, 0),
+      suit('man', 1, 1),
+      suit('man', 1, 2),
+      suit('pin', 4, 0),
+      suit('pin', 4, 1),
+      suit('pin', 4, 2),
+      suit('sou', 7, 0),
+      suit('sou', 7, 1),
+      suit('sou', 7, 2),
+      honor('E', 0),
+      honor('E', 1),
+      honor('E', 2),
+      suit('man', 9, 0),
+    ];
+    const fourRes = scoreHand({
+      state: { ...stateWith(fourConcealed), rules: { ...DEFAULT_RULES, extendedYaku: true } },
+      winner: 0,
+      winningTile: suit('man', 9, 1),
+      selfDraw: true,
+    });
+    expect(fourRes.breakdown.find((b) => b.name === '四暗刻')?.faan).toBe(8);
+    expect(fourRes.breakdown.find((b) => b.name === '三暗刻')).toBeUndefined();
+  });
+
+  it('scores 一條龍 (+2) concealed or via exposed chi, and rejects non-decomposable 1-9 overlaps', () => {
+    const concealedHand: Tile[] = [
+      suit('man', 1, 0),
+      suit('man', 2, 0),
+      suit('man', 3, 0),
+      suit('man', 4, 0),
+      suit('man', 5, 0),
+      suit('man', 6, 0),
+      suit('man', 7, 0),
+      suit('man', 8, 0),
+      suit('pin', 2, 0),
+      suit('pin', 3, 0),
+      suit('pin', 4, 0),
+      suit('sou', 5, 0),
+      suit('sou', 5, 1),
+    ];
+    const r1 = scoreHand({
+      state: { ...stateWith(concealedHand), rules: { ...DEFAULT_RULES, extendedYaku: true } },
+      winner: 0,
+      winningTile: suit('man', 9, 0),
+      selfDraw: false,
+    });
+    const ittsu1 = r1.breakdown.find((b) => b.name === '一條龍');
+    expect(ittsu1?.faan).toBe(2);
+    expect(ittsu1?.tiles).toHaveLength(9);
+
+    // With exposed 1-2-3m chi + concealed 4-5-6m & 7-8-9m.
+    const openHand: Tile[] = [
+      suit('man', 4, 0),
+      suit('man', 5, 0),
+      suit('man', 6, 0),
+      suit('man', 7, 0),
+      suit('man', 8, 0),
+      suit('pin', 2, 0),
+      suit('pin', 3, 0),
+      suit('pin', 4, 0),
+      suit('sou', 5, 0),
+      suit('sou', 5, 1),
+    ];
+    const openState: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, extendedYaku: true }),
+      hands: { 0: openHand, 1: [], 2: [], 3: [] },
+      melds: {
+        0: [
+          {
+            kind: 'chi',
+            tiles: [suit('man', 1, 0), suit('man', 2, 0), suit('man', 3, 0)],
+            from: 3,
+          },
+        ],
+        1: [],
+        2: [],
+        3: [],
+      },
+      wall: [suit('sou', 2, 0)],
+      discards: { 0: [suit('sou', 3, 0)], 1: [], 2: [], 3: [] },
+    };
+    const r2 = scoreHand({
+      state: openState,
+      winner: 0,
+      winningTile: suit('man', 9, 0),
+      selfDraw: false,
+    });
+    expect(r2.breakdown.find((b) => b.name === '一條龍')?.faan).toBe(2);
+
+    // Contains every rank 1..9 of man (11m + 234m + 456m + 777m + 789m),
+    // but removing 123+456+789 leaves 1m, 4m, 777m which cannot form pair + group!
+    const fakeStraight: Tile[] = [
+      suit('man', 1, 0),
+      suit('man', 1, 1),
+      suit('man', 2, 0),
+      suit('man', 3, 0),
+      suit('man', 4, 0),
+      suit('man', 4, 1),
+      suit('man', 5, 0),
+      suit('man', 6, 0),
+      suit('man', 7, 0),
+      suit('man', 7, 1),
+      suit('man', 7, 2),
+      suit('man', 7, 3),
+      suit('man', 8, 0),
+    ];
+    const r3 = scoreHand({
+      state: { ...stateWith(fakeStraight), rules: { ...DEFAULT_RULES, extendedYaku: true } },
+      winner: 0,
+      winningTile: suit('man', 9, 0),
+      selfDraw: false,
+    });
+    expect(r3.breakdown.find((b) => b.name === '一條龍')).toBeUndefined();
+  });
+});
