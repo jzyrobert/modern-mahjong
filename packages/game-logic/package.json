@@ -24,6 +24,6 @@
     "vitest": "2.1.8"
   },
   "dependencies": {
-    "xstate": "^5.31.0"
+    "xstate": "^5.33.5"
   }
 }
