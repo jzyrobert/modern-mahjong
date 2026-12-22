@@ -63,7 +63,10 @@ export function sameTile(a: Tile, b: Tile): boolean {
 
 /** Compact 0..33 integer key identifying a tile's face (ignores copy index). */
 export function faceKey(t: Tile): number {
-  return Math.floor(tileId(t) / 4);
+  if (t.kind === 'suit') {
+    return SUITS.indexOf(t.suit) * 9 + (t.rank - 1);
+  }
+  return 27 + HONORS.indexOf(t.honor);
 }
 
 /** Build the canonical 136-tile multiset (unsorted). */
