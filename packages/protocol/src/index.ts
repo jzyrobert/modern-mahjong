@@ -148,6 +148,15 @@ export interface PublicPlayer {
   botKind?: BotKind;
 }
 
+/** Wire `startHand` action allowing an optional `resetMatch` flag for rematches. */
+export type WireStartHandAction = Extract<Action, { t: 'startHand' }> & {
+  /** Reset scoreboard, match stats, prevailing wind, and hand counter for a fresh rematch. */
+  resetMatch?: boolean;
+};
+
+/** Wire-level action union accepted inside `{ t: 'action', action }` client messages. */
+export type WireAction = Exclude<Action, { t: 'startHand' }> | WireStartHandAction;
+
 export type ClientMessage =
   | {
       t: 'hello';
@@ -170,7 +179,7 @@ export type ClientMessage =
        */
       protocolVersion?: number;
     }
-  | { t: 'action'; action: Action }
+  | { t: 'action'; action: WireAction }
   | { t: 'chat'; text: string }
   | { t: 'leave' }
   /** Client liveness ping — server replies with `{ t: 'pong' }`. */
@@ -366,6 +375,7 @@ const actionSchema = z.discriminatedUnion('t', [
       seed: z.number().int(),
       dealer: seatLiteral.optional(),
       prevailingWind: windSchema.optional(),
+      resetMatch: z.boolean().optional(),
     })
     .strict(),
   z.object({ t: z.literal('setRules'), rules: rulePatchSchema }).strict(),
@@ -632,7 +642,24 @@ export interface LobbySummary {
   totalSeats: 4;
   isInProgress: boolean;
   rules: RuleConfig;
+  /** Optional top-level rule metadata mirrors for fast lobby-browser badges & filtering. */
+  matchLength?: 'endless' | 'east' | 'full';
+  payoutMode?: 'linear' | 'hk-exponential';
+  extendedYaku?: boolean;
 }
+
+export const lobbySummarySchema = z.object({
+  code: z.string().min(1).max(16),
+  hostName: z.string().nullable(),
+  humanCount: z.number().int().min(0).max(4),
+  botCount: z.number().int().min(0).max(4),
+  totalSeats: z.literal(4),
+  isInProgress: z.boolean(),
+  rules: ruleConfigSchema,
+  matchLength: matchLengthSchema.optional(),
+  payoutMode: payoutModeSchema.optional(),
+  extendedYaku: z.boolean().optional(),
+});
 
 export interface ListLobbiesResponse {
   lobbies: LobbySummary[];
@@ -723,6 +750,10 @@ export interface CloudReplayListItem {
   title: string | null;
   views: number;
   sizeBytes: number;
+  /** Optional lightweight metadata extracted from the replay envelope. */
+  handsCount?: number | null;
+  maxFaan?: number | null;
+  mode?: 'online' | 'solo' | 'lan' | null;
 }
 
 export interface CloudReplayListResponse {

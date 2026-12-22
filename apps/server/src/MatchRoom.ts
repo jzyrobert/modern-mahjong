@@ -4,7 +4,7 @@ import {
   type MatchSessionSnapshot,
   type Outbound,
 } from '@mahjong/match-session';
-import { MAX_WS_MESSAGE_BYTES, type ServerMessage } from '@mahjong/protocol';
+import { type LobbySummary, MAX_WS_MESSAGE_BYTES, type ServerMessage } from '@mahjong/protocol';
 import { type Connection, type ConnectionContext, Server, type WSMessage } from 'partyserver';
 import { logEvent } from './log.js';
 import { dayOf } from './stats.js';
@@ -422,6 +422,20 @@ export class MatchRoom extends Server {
     }
   }
 
+  /** Build the enriched public lobby summary (with top-level rule metadata) for `LobbyRegistry`. */
+  buildLobbySummary(): LobbySummary | null {
+    const code = this.name;
+    if (!code) return null;
+    const summary = this.session.publicSummary(code);
+    if (!summary) return null;
+    return {
+      ...summary,
+      matchLength: summary.matchLength ?? summary.rules.matchLength ?? 'endless',
+      payoutMode: summary.payoutMode ?? summary.rules.payoutMode ?? 'linear',
+      extendedYaku: summary.extendedYaku ?? summary.rules.extendedYaku ?? false,
+    };
+  }
+
   /**
    * Push the current public summary to the singleton lobby registry.
    * Refreshes periodically (`LOBBY_HEARTBEAT_MS`) even when unchanged so
@@ -432,7 +446,7 @@ export class MatchRoom extends Server {
   private async syncLobbyRegistry(): Promise<void> {
     const code = this.name;
     if (!code) return;
-    const summary = this.session.publicSummary(code);
+    const summary = this.buildLobbySummary();
     const payload = summary === null ? null : JSON.stringify(summary);
     const now = Date.now();
     const unchanged = payload === this.lastSummaryJSON;

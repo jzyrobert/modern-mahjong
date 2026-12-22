@@ -9,6 +9,7 @@ import {
   generateMatchCode,
   hasControlCharacters,
   isValidMatchCode,
+  lobbySummarySchema,
   parseClientMessage,
   parseServerMessage,
   parseStatsEvent,
@@ -118,6 +119,7 @@ describe('protocol — message parsing', () => {
     const cases = [
       { t: 'startHand', seed: 0 },
       { t: 'startHand', seed: 1, dealer: 2, prevailingWind: 'S' },
+      { t: 'startHand', seed: 2, resetMatch: true },
       {
         t: 'setRules',
         rules: {
@@ -232,6 +234,12 @@ describe('protocol — message parsing', () => {
         action: { t: 'setRules', rules: { extendedYaku: 'yes' } },
       }).ok,
     ).toBe(false);
+    expect(
+      parseClientMessage({
+        t: 'action',
+        action: { t: 'startHand', seed: 1, resetMatch: 'yes' },
+      }).ok,
+    ).toBe(false);
   });
 
   it('rejects an action envelope with no action body or unknown discriminator', () => {
@@ -331,6 +339,31 @@ describe('protocol — quickMatchRequestSchema', () => {
     expect(quickMatchRequestSchema.safeParse({ faanMin: 2 }).success).toBe(false);
     expect(quickMatchRequestSchema.safeParse({ faanMin: '3' }).success).toBe(false);
     expect(quickMatchRequestSchema.safeParse({ extra: true }).success).toBe(false);
+  });
+});
+
+describe('protocol — lobbySummarySchema', () => {
+  it('validates enriched LobbySummary payloads with rule metadata and rejects malformed fields', () => {
+    const valid = {
+      code: 'ABCDE',
+      hostName: 'Alice',
+      humanCount: 2,
+      botCount: 1,
+      totalSeats: 4,
+      isInProgress: false,
+      rules: {
+        ...DEFAULT_RULES,
+        matchLength: 'east',
+        payoutMode: 'hk-exponential',
+        extendedYaku: true,
+      },
+      matchLength: 'east',
+      payoutMode: 'hk-exponential',
+      extendedYaku: true,
+    };
+    expect(lobbySummarySchema.safeParse(valid).success).toBe(true);
+    expect(lobbySummarySchema.safeParse({ ...valid, matchLength: 'quarter' }).success).toBe(false);
+    expect(lobbySummarySchema.safeParse({ ...valid, totalSeats: 3 }).success).toBe(false);
   });
 });
 

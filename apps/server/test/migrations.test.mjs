@@ -213,7 +213,14 @@ describe('D1 SQL migrations parity', () => {
           durationMs: 30_000,
           handsPlayed: 1,
         },
-        frames: [{ seq: 0, ts: 0, state: { phase: 'waiting' }, events: [] }],
+        frames: [
+          {
+            seq: 0,
+            ts: 0,
+            state: { phase: 'resolved', lastResult: { kind: 'win', faan: 6 } },
+            events: [{ t: 'won', faan: 6 }],
+          },
+        ],
         bookmarks: [],
       },
     };
@@ -250,8 +257,13 @@ describe('D1 SQL migrations parity', () => {
     expect(listRes?.status).toBe(200);
     const listed = await listRes.json();
     expect(listed.replays).toHaveLength(1);
-    expect(listed.replays[0].id).toBe(replayId);
-    expect(listed.replays[0].views).toBe(1);
+    expect(listed.replays[0]).toMatchObject({
+      id: replayId,
+      views: 1,
+      handsCount: 1,
+      maxFaan: 6,
+      mode: 'online',
+    });
 
     // 3. Exercise MatchRoom authoritative hand + structured East match-complete D1 writes.
     const { room, map, addConn } = mountRoom('MIGR1', db);

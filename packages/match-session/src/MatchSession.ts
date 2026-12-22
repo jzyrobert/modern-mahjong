@@ -34,6 +34,7 @@ import {
   type SeatMatchStats,
   type ServerMessage,
   type SessionBotKind,
+  type WireAction,
   parseClientMessage,
   pickRandomBotName,
   botDisplayName as protocolBotDisplayName,
@@ -354,6 +355,9 @@ export class MatchSession {
       totalSeats: 4,
       isInProgress: this.state.phase === 'turn' || this.state.phase === 'awaitingClaims',
       rules: this.state.rules,
+      matchLength: this.state.rules.matchLength ?? 'endless',
+      payoutMode: this.state.rules.payoutMode ?? 'linear',
+      extendedYaku: this.state.rules.extendedYaku ?? false,
     };
   }
 
@@ -1051,7 +1055,7 @@ export class MatchSession {
     return null;
   }
 
-  private onAction(connectionId: string, action: Action): Outbound[] {
+  private onAction(connectionId: string, action: WireAction): Outbound[] {
     if (action.t === 'resolveClaims') {
       return [errMsg(connectionId, 'FORBIDDEN', 'resolveClaims is server-only')];
     }
@@ -1075,25 +1079,53 @@ export class MatchSession {
       return [errMsg(connectionId, 'SEATS', 'all seats must be filled before starting')];
     }
 
-    // Automatic round-wind progression & match-length enforcement between hands.
-    let effectiveAction: Action = action;
-    if (action.t === 'startHand' && this.state.phase === 'resolved') {
-      const nextRound = nextRoundState(this.state);
-      if (nextRound.matchComplete) {
-        return [errMsg(connectionId, 'MATCH_COMPLETE', 'configured match length has completed')];
-      }
-      if (action.dealer === undefined && action.prevailingWind === undefined) {
+    // Automatic round-wind progression, match-length enforcement, and
+    // in-room rematch (`resetMatch: true`) between hands.
+    let effectiveAction: Action;
+    if (action.t === 'startHand') {
+      const { resetMatch, ...startHandBase } = action;
+      if (resetMatch === true) {
+        if (this.state.phase !== 'waiting' && this.state.phase !== 'resolved') {
+          return [errMsg(connectionId, 'PHASE', 'resetMatch is only allowed between hands')];
+        }
+        // Reset scoreboard, match stats, wind, and hand counter while preserving room rules & seats.
+        this.state = emptyState(this.state.rules);
+        this.matchStats = emptyMatchStats();
+        this.handNo = 0;
+        this.handStartedAtMs = null;
+        this.markDirty();
         effectiveAction = {
-          ...action,
-          dealer: nextRound.dealer,
-          prevailingWind: nextRound.prevailingWind,
+          ...startHandBase,
+          dealer: startHandBase.dealer ?? 0,
+          prevailingWind: startHandBase.prevailingWind ?? 'E',
         };
-      } else if (action.prevailingWind === undefined && action.dealer === nextRound.dealer) {
-        effectiveAction = {
-          ...action,
-          prevailingWind: nextRound.prevailingWind,
-        };
+      } else if (this.state.phase === 'resolved') {
+        const nextRound = nextRoundState(this.state);
+        if (nextRound.matchComplete) {
+          return [errMsg(connectionId, 'MATCH_COMPLETE', 'configured match length has completed')];
+        }
+        if (startHandBase.dealer === undefined && startHandBase.prevailingWind === undefined) {
+          effectiveAction = {
+            ...startHandBase,
+            dealer: nextRound.dealer,
+            prevailingWind: nextRound.prevailingWind,
+          };
+        } else if (
+          startHandBase.prevailingWind === undefined &&
+          startHandBase.dealer === nextRound.dealer
+        ) {
+          effectiveAction = {
+            ...startHandBase,
+            prevailingWind: nextRound.prevailingWind,
+          };
+        } else {
+          effectiveAction = startHandBase;
+        }
+      } else {
+        effectiveAction = startHandBase;
       }
+    } else {
+      effectiveAction = action;
     }
 
     if (effectiveAction.t === 'declareClaim' && effectiveAction.claim.kind === 'chi') {

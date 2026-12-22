@@ -127,6 +127,22 @@ export class LobbyRegistry implements DurableObject {
         phaseFilter = phaseRaw;
       }
 
+      const matchLengthRaw = url.searchParams.get('matchLength')?.trim() ?? '';
+      let matchLengthFilter: 'endless' | 'east' | 'full' | undefined;
+      if (matchLengthRaw !== '') {
+        if (
+          matchLengthRaw !== 'endless' &&
+          matchLengthRaw !== 'east' &&
+          matchLengthRaw !== 'full'
+        ) {
+          return new Response(JSON.stringify({ error: 'invalid matchLength filter' }), {
+            status: 400,
+            headers: { 'Content-Type': 'application/json', ...CORS_HEADERS },
+          });
+        }
+        matchLengthFilter = matchLengthRaw;
+      }
+
       await this.evictStale(Date.now());
       const lobbies = [...this.entries.values()]
         .map((e) => e.summary)
@@ -138,6 +154,10 @@ export class LobbyRegistry implements DurableObject {
           }
           if (phaseFilter === 'waiting' && s.isInProgress) return false;
           if (phaseFilter === 'turn' && !s.isInProgress) return false;
+          if (matchLengthFilter !== undefined) {
+            const effectiveMatchLength = s.matchLength ?? s.rules.matchLength ?? 'endless';
+            if (effectiveMatchLength !== matchLengthFilter) return false;
+          }
           return true;
         })
         .sort((a, b) => lobbySortRank(a) - lobbySortRank(b) || a.code.localeCompare(b.code));

@@ -2257,5 +2257,40 @@ describe('MatchSession — lifecycle, timers & resilience fixes', () => {
     });
     checkWire(blocked);
     expect(pickSends(blocked, 'c0')[0]).toMatchObject({ t: 'error', code: 'MATCH_COMPLETE' });
+
+    // Host can start an in-room rematch via `startHand` with `resetMatch: true`, cleanly
+    // resetting scoreboard, matchStats, prevailingWind, handNo, and matchSummary while keeping
+    // seats, bots, and room rules intact.
+    const rematchSeed = 2026;
+    const rematchOut = session.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'startHand', seed: rematchSeed, resetMatch: true },
+    });
+    checkWire(rematchOut, rematchSeed);
+    expect(pickSends(rematchOut, 'c0').filter((m) => m.t === 'error')).toHaveLength(0);
+    expect(session.isMatchComplete()).toBe(false);
+    expect(session.getMatchSummary()).toBeNull();
+    expect(session.getHandMetadata().handNo).toBe(1);
+    expect(session.getState().phase).toBe('turn');
+    expect(session.getState().prevailingWind).toBe('E');
+    expect(session.getState().dealer).toBe(0);
+    expect(session.getState().scoreboard).toEqual({ 0: 0, 1: 0, 2: 0, 3: 0 });
+    expect(session.getState().rules).toMatchObject({
+      matchLength: 'east',
+      extendedYaku: true,
+      payoutMode: 'hk-exponential',
+      faanMax: 10,
+    });
+    expect(session.getSeatBotKinds()).toEqual(['strong', 'strong', 'strong']);
+
+    // Sending resetMatch: true mid-hand must be rejected with PHASE without clobbering active state.
+    const midHandReset = session.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'startHand', seed: 2027, resetMatch: true },
+    });
+    checkWire(midHandReset);
+    expect(pickSends(midHandReset, 'c0')[0]).toMatchObject({ t: 'error', code: 'PHASE' });
+    expect(session.getHandMetadata().handNo).toBe(1);
+    expect(session.getState().phase).toBe('turn');
   });
 });

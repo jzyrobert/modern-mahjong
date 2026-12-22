@@ -349,7 +349,51 @@ interface ReplayListRow {
   title: string | null;
   views: number;
   size_bytes: number;
+  hands_count: number | null;
+  max_faan: number | null;
+  mode: string | null;
 }
+
+const VALID_REPLAY_MODES = new Set(['online', 'solo', 'lan']);
+
+function asNullableNonNegInt(val: unknown): number | null {
+  if (val === null || val === undefined) return null;
+  const n = Number(val);
+  return Number.isFinite(n) && n >= 0 ? Math.trunc(n) : null;
+}
+
+function asNullableReplayMode(val: unknown): 'online' | 'solo' | 'lan' | null {
+  return typeof val === 'string' && VALID_REPLAY_MODES.has(val)
+    ? (val as 'online' | 'solo' | 'lan')
+    : null;
+}
+
+const REPLAY_LIST_SELECT = `SELECT id, created_at, title, views, size_bytes,
+  CASE WHEN json_valid(payload)
+    THEN CAST(json_extract(payload, '$.record.header.handsPlayed') AS INTEGER)
+    ELSE NULL
+  END AS hands_count,
+  CASE WHEN json_valid(payload) AND json_type(payload, '$.record.frames') = 'array'
+    THEN (
+      SELECT MAX(faan_val) FROM (
+        SELECT CAST(json_extract(f.value, '$.state.lastResult.faan') AS INTEGER) AS faan_val
+        FROM json_each(replays.payload, '$.record.frames') AS f
+        WHERE json_extract(f.value, '$.state.lastResult.kind') = 'win'
+        UNION ALL
+        SELECT CAST(json_extract(e.value, '$.faan') AS INTEGER) AS faan_val
+        FROM json_each(replays.payload, '$.record.frames') AS f,
+             json_each(f.value, '$.events') AS e
+        WHERE json_type(f.value, '$.events') = 'array'
+          AND json_extract(e.value, '$.t') = 'won'
+      )
+    )
+    ELSE NULL
+  END AS max_faan,
+  CASE WHEN json_valid(payload)
+    THEN json_extract(payload, '$.record.header.joinKind')
+    ELSE NULL
+  END AS mode
+FROM replays`;
 
 async function listReplays(req: Request, env: ReplaysEnv): Promise<Response> {
   const db = env.STATS ?? env.STATS_DB;
@@ -393,8 +437,7 @@ async function listReplays(req: Request, env: ReplaysEnv): Promise<Response> {
       search.length > 0
         ? db
             .prepare(
-              `SELECT id, created_at, title, views, size_bytes
-               FROM replays
+              `${REPLAY_LIST_SELECT}
                WHERE lower(COALESCE(title, '')) LIKE lower(?) ESCAPE '\\'
                ${orderClause}
                LIMIT ? OFFSET ?`,
@@ -402,8 +445,7 @@ async function listReplays(req: Request, env: ReplaysEnv): Promise<Response> {
             .bind(`%${escapeSqlLike(search)}%`, limit, offset)
         : db
             .prepare(
-              `SELECT id, created_at, title, views, size_bytes
-               FROM replays
+              `${REPLAY_LIST_SELECT}
                ${orderClause}
                LIMIT ? OFFSET ?`,
             )
@@ -424,6 +466,9 @@ async function listReplays(req: Request, env: ReplaysEnv): Promise<Response> {
     title: row.title,
     views: Number(row.views ?? 0),
     sizeBytes: Number(row.size_bytes ?? 0),
+    handsCount: asNullableNonNegInt(row.hands_count),
+    maxFaan: asNullableNonNegInt(row.max_faan),
+    mode: asNullableReplayMode(row.mode),
   }));
 
   const body: CloudReplayListResponse = { replays };
