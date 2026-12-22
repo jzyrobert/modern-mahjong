@@ -45,6 +45,7 @@ apps/client/src/three/
 │   ├── sceneRects.ts      World-to-screen rect projection helpers.
 │   └── spotlight.ts       Shared spotlight dim/highlight primitives.
 ├── tiles/         Tile assets. Shared by menu, table, settings, tutorial.
+│   ├── dimensions.ts      Pure tile-dimension constants (shared without importing `three`).
 │   ├── geometry.ts        Rounded-box tile geometry (one BufferGeometry).
 │   ├── faceAtlas.ts       Canvas2D-drawn 136-face atlas (ports TileGlyph
 │   │                      SVG geometry + Noto Serif TC glyphs to Canvas).
@@ -164,10 +165,14 @@ Rules:
   burst are transform/opacity-equivalent operations on Object3D
   instances or instance matrices; no per-frame geometry rebuilds, no
   per-frame material recompiles.
-- **Render on demand.** When no tween is live and the pointer is still,
-  the loop idles (`needsRender=false`) — a still table or settled menu
-  hero costs 0 GPU frames, and pauses entirely on `visibilitychange:
-  hidden`.
+- **Render on demand & idle pause.** When no tween is live and the pointer
+  is still, the loop pauses `requestAnimationFrame` entirely (`core/loop.ts`
+  stops scheduling callbacks and wakes on pointer, camera, spotlight,
+  occluder, or store changes, with a re-entrancy guard inside `tick()`) — a
+  still table or settled menu hero costs 0 GPU frames and 0 idle rAF ticks,
+  and pauses immediately on `visibilitychange: hidden`. The Three.js scene
+  modules are also lazy-loaded behind dynamic imports so non-3D routes
+  (`/learn`, `/tiles`) and initial menu paint avoid parsing `three`.
 - **Anything that must move with scrolled DOM is DOM.** A canvas that
   chases scroll events (re-aiming a camera from a scroll listener) is
   redrawn a frame or more behind the compositor-scrolled page on a real
@@ -332,6 +337,9 @@ feature agent's.
   indexing) get vitest unit tests; they are pure.
 - New Playwright specs live in `apps/client/e2e/three-*.spec.ts`, pin
   `__MAHJONG_TEST_RENDERER__ = '3d'`, and assert on DOM hit-targets +
-  `__MAHJONG_PERF__` + zero console errors. They are slotted into shards
-  per `playwright.config.ts` rules.
+  `__MAHJONG_PERF__` + zero console errors. The 3D table suite is split
+  across three files (`three-table-gameplay.spec.ts`,
+  `three-table-layout.spec.ts`, `three-table-zoom.spec.ts`, sharing
+  `_helpers-three-table.ts`) and balanced across all four CI shards in
+  `playwright.config.ts`.
 - Legacy specs pin `classic` in `e2e/_helpers.ts` and keep running.
