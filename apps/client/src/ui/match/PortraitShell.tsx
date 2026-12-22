@@ -5,6 +5,8 @@ import {
   SEATS,
   type Seat,
   seatWindFor,
+  tileId,
+  tileLabel,
 } from '@mahjong/game-logic';
 import type { ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -42,12 +44,8 @@ interface PortraitShellProps {
   needsDraw: boolean;
   canTsumo: boolean;
   tsumoFaan: number | null;
-  concealedGangTile: MTile | null;
-  /** When set, the user holds an existing peng meld of this face AND
-   *  the fourth copy in their concealed hand — surfaces a "Promote
-   *  gang" button next to the tsumo / concealed-gang affordances.
-   *  Dispatches `declareGangPromoted`. */
-  promotedGangTile: MTile | null;
+  concealedGangTiles: readonly MTile[];
+  promotedGangTiles: readonly MTile[];
   hasClaimOption: boolean;
   nextDrawerSeat: Seat | null;
   aboutToDraw: boolean;
@@ -95,8 +93,8 @@ export function PortraitShell({
   needsDraw,
   canTsumo,
   tsumoFaan,
-  concealedGangTile,
-  promotedGangTile,
+  concealedGangTiles,
+  promotedGangTiles,
   hasClaimOption,
   nextDrawerSeat,
   aboutToDraw,
@@ -261,7 +259,7 @@ export function PortraitShell({
             />
           </TutorialTarget>
         </View>
-        {canTsumo || concealedGangTile || promotedGangTile ? (
+        {canTsumo || concealedGangTiles.length > 0 || promotedGangTiles.length > 0 ? (
           <TutorialTarget
             id="tsumo-button"
             style={{
@@ -292,24 +290,30 @@ export function PortraitShell({
                     : 'Declare win (tsumo)'}
                 </PrimaryButton>
               ) : null}
-              {concealedGangTile ? (
+              {concealedGangTiles.map((tile) => (
                 <PrimaryButton
-                  onPress={() =>
-                    onAction({ t: 'declareGangConcealed', seat, tile: concealedGangTile })
-                  }
+                  key={`cg-${tileId(tile)}`}
+                  onPress={() => onAction({ t: 'declareGangConcealed', seat, tile })}
                 >
-                  Declare gang
+                  {concealedGangTiles.length > 1
+                    ? `Declare gang (${tileLabel(tile)})`
+                    : 'Declare gang'}
                 </PrimaryButton>
-              ) : null}
-              {promotedGangTile ? (
+              ))}
+              {promotedGangTiles.length > 0 ? (
                 <TutorialTarget id="promote-gang">
-                  <PrimaryButton
-                    onPress={() =>
-                      onAction({ t: 'declareGangPromoted', seat, tile: promotedGangTile })
-                    }
-                  >
-                    Promote gang
-                  </PrimaryButton>
+                  <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+                    {promotedGangTiles.map((tile) => (
+                      <PrimaryButton
+                        key={`pg-${tileId(tile)}`}
+                        onPress={() => onAction({ t: 'declareGangPromoted', seat, tile })}
+                      >
+                        {promotedGangTiles.length > 1
+                          ? `Promote gang (${tileLabel(tile)})`
+                          : 'Promote gang'}
+                      </PrimaryButton>
+                    ))}
+                  </View>
                 </TutorialTarget>
               ) : null}
             </View>

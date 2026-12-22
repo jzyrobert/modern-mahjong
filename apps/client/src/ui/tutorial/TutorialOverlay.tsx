@@ -192,18 +192,25 @@ const CLASSIC_HAND_LIFT = 8;
 
 /** Quiet the rig must hold before its motion counts as over. */
 const CAMERA_QUIET_MS = 160;
-/** Longest the first card waits for the rig — a stuck camera never hides a lesson. */
-const CAMERA_WAIT_MAX_MS = 3500;
+/** Longest the first card waits for the 3D table chunk + camera rig to settle. */
+const CAMERA_WAIT_MAX_MS = 10_000;
 /** Grace for a rig that has not stepped yet: the shell can retarget the
  *  camera a beat after mount (inset / size settle), so an idle rig at
  *  mount is not yet proof it will stay put. */
 const CAMERA_FIRST_TICK_GRACE_MS = 240;
 
 /**
- * True once the 3D camera rig has been at rest for `CAMERA_QUIET_MS`
- * (or `CAMERA_WAIT_MAX_MS` has elapsed) since `lessonId` changed. Opens
+ * True once the 3D table has mounted and published its river interior
+ * AND its camera rig has been at rest for `CAMERA_QUIET_MS` (or
+ * `CAMERA_WAIT_MAX_MS` has elapsed) since `lessonId` changed. Opens
  * once per lesson and stays open; always true when `enabled` is false
  * (classic renderer, later steps) or no scene publishes camera motion.
+ *
+ * Waiting for `getRiverInterior() !== null` is essential when the 3D
+ * table loads lazily via `React.lazy`: the menu backdrop may already
+ * have bumped `cameraMotion.ticks > 0`, so without checking that the
+ * table itself has published its interior, the first coach card would
+ * reveal before the table mounted and before soft keep-outs exist.
  */
 function useCameraSettled(lessonId: string | null, enabled: boolean): boolean {
   const rects = tutorialSceneRects;
@@ -211,6 +218,7 @@ function useCameraSettled(lessonId: string | null, enabled: boolean): boolean {
   useEffect(() => {
     if (!enabled || !rects || lessonId === null || openFor === lessonId) return;
     const startedAt = performance.now();
+    let riverSeenAt: number | null = rects.getRiverInterior() !== null ? startedAt : null;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let done = false;
     const open = () => {
@@ -221,24 +229,33 @@ function useCameraSettled(lessonId: string | null, enabled: boolean): boolean {
     const check = () => {
       if (done) return;
       const now = performance.now();
-      const m = rects.getCameraMotion();
       if (now - startedAt >= CAMERA_WAIT_MAX_MS) return open();
       if (timer !== null) clearTimeout(timer);
+      // Wait for TableScene to mount and publish its river interior
+      // (keep-out + settled first frame) before revealing the card.
+      if (rects.getRiverInterior() === null) {
+        timer = setTimeout(check, CAMERA_QUIET_MS);
+        return;
+      }
+      if (riverSeenAt === null) riverSeenAt = now;
+      const m = rects.getCameraMotion();
       if (m.live) {
         timer = setTimeout(check, CAMERA_QUIET_MS);
         return;
       }
-      const quietSince = m.ticks === 0 ? startedAt : Math.max(m.lastLiveAt, startedAt);
+      const quietSince = m.ticks === 0 ? riverSeenAt : Math.max(m.lastLiveAt, riverSeenAt);
       const need = m.ticks === 0 ? CAMERA_FIRST_TICK_GRACE_MS : CAMERA_QUIET_MS;
       const wait = need - (now - quietSince);
       if (wait <= 0) return open();
       timer = setTimeout(check, wait);
     };
-    const unsub = rects.subscribeCamera(check);
+    const unsubCam = rects.subscribeCamera(check);
+    const unsubRiver = rects.subscribe(check);
     check();
     return () => {
       done = true;
-      unsub();
+      unsubCam();
+      unsubRiver();
       if (timer !== null) clearTimeout(timer);
     };
   }, [enabled, rects, lessonId, openFor]);

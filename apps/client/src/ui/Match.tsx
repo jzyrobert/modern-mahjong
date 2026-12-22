@@ -20,6 +20,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { isSeatHost, nameForSeat, useGame } from '../state/game';
 import { Table3DShell } from '../three/entry';
 import { resolveRenderer } from '../three/renderer';
+import { SceneErrorBoundary } from './ErrorBoundary';
 import { PrimaryButton } from './buttons';
 import { COLORS } from './colors';
 import { orderHand } from './handSort';
@@ -28,6 +29,7 @@ import { LobbyView } from './match/LobbyView';
 import { MobileShell } from './match/MobileShell';
 import type { SortMode } from './match/SortPicker';
 import { SpectatorView } from './match/SpectatorView';
+import { findConcealedGangCandidates, findPromotedGangCandidates } from './match/gangCandidates';
 import { type Position, SEAT_COLOR } from './match/seatColor';
 import { type SeatPlacement, layoutFor } from './match/seatPlacement';
 import { FELT_SKINS } from './match/skins';
@@ -262,45 +264,14 @@ export function Match() {
     if (!tsumoState || tsumoSeat === null) return null;
     return scoredTsumoFaan(tsumoState, tsumoSeat);
   }, [tsumoState, tsumoSeat]);
-  const concealedGangTile = useMemo<MTile | null>(() => {
-    if (!tsumoState || tsumoSeat === null) return null;
-    if (tsumoState.phase !== 'turn' || tsumoState.turn !== tsumoSeat || !tsumoState.hasDrawn) {
-      return null;
-    }
-    const hand = tsumoState.hands[tsumoSeat];
-    for (const candidate of hand) {
-      let count = 0;
-      for (const t of hand) if (sameFace(t, candidate)) count++;
-      if (count >= 4) return candidate;
-    }
-    return null;
-  }, [tsumoState, tsumoSeat]);
-  // Promoted-gang derivation. The user can upgrade an existing peng
-  // meld of face F into a `gang-promoted` meld iff (a) it's their
-  // turn, (b) they've drawn, and (c) their concealed hand contains a
-  // tile of face F (the fourth copy — the other three are already in
-  // the meld). Returns the tile-from-hand that the promote button
-  // would dispatch, or null when no promotion is available. Memoised
-  // alongside `concealedGangTile` so the per-tile face scan only
-  // re-runs when state changes — see the same O(n²) note above for
-  // the concealed-gang scan.
-  const promotedGangTile = useMemo<MTile | null>(() => {
-    if (!tsumoState || tsumoSeat === null) return null;
-    if (tsumoState.phase !== 'turn' || tsumoState.turn !== tsumoSeat || !tsumoState.hasDrawn) {
-      return null;
-    }
-    const melds = tsumoState.melds[tsumoSeat];
-    if (melds.length === 0) return null;
-    const hand = tsumoState.hands[tsumoSeat];
-    for (const meld of melds) {
-      if (meld.kind !== 'peng') continue;
-      const meldFace = meld.tiles[0];
-      if (!meldFace) continue;
-      const matching = hand.find((t) => sameFace(t, meldFace));
-      if (matching) return matching;
-    }
-    return null;
-  }, [tsumoState, tsumoSeat]);
+  const concealedGangTiles = useMemo<MTile[]>(
+    () => findConcealedGangCandidates(tsumoState, tsumoSeat),
+    [tsumoState, tsumoSeat],
+  );
+  const promotedGangTiles = useMemo<MTile[]>(
+    () => findPromotedGangCandidates(tsumoState, tsumoSeat),
+    [tsumoState, tsumoSeat],
+  );
 
   // Spectator branch — `you === 'spectator'` means the server routed
   // this connection into the viewer pool (either because seats were
@@ -314,6 +285,10 @@ export function Match() {
         state={state}
         lobby={lobby}
         matchCode={transport.matchCode}
+        connectionStatus={transport.status}
+        reconnectAttempt={transport.reconnectAttempt}
+        reconnectExhausted={transport.reconnectExhausted}
+        onReconnect={transport.reconnectNow}
         onLeave={onLeave}
       />
     );
@@ -471,8 +446,12 @@ export function Match() {
     needsDraw,
     canTsumo,
     tsumoFaan,
-    concealedGangTile,
-    promotedGangTile,
+    concealedGangTiles,
+    promotedGangTiles,
+    connectionStatus: transport.status,
+    reconnectAttempt: transport.reconnectAttempt,
+    reconnectExhausted: transport.reconnectExhausted,
+    onReconnect: transport.reconnectNow,
     hasClaimOption,
     nextDrawerSeat,
     aboutToDraw,
@@ -508,7 +487,13 @@ export function Match() {
   } as const;
 
   if (use3D && Table3DShell) {
-    return <Table3DShell {...sharedProps} />;
+    return (
+      <SceneErrorBoundary
+        onFallbackClassic={() => useGame.getState().setSettings({ renderer: 'classic' })}
+      >
+        <Table3DShell {...sharedProps} />
+      </SceneErrorBoundary>
+    );
   }
 
   if (isDesktop) {

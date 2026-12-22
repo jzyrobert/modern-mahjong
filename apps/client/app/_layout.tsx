@@ -4,6 +4,7 @@ import { TransportProvider } from '@/src/net/transport-context';
 import { useGame } from '@/src/state/game';
 import { resolveRenderer } from '@/src/three/renderer';
 import { DiceCeremony } from '@/src/ui/DiceCeremony';
+import { ErrorRecoveryView } from '@/src/ui/ErrorBoundary';
 import { FlipBagProvider } from '@/src/ui/FlipBag';
 import { FullscreenPrompt } from '@/src/ui/FullscreenPrompt';
 import { ShuffleOverlay } from '@/src/ui/ShuffleOverlay';
@@ -12,7 +13,7 @@ import { type PageChrome, pageChrome, pageSurface } from '@/src/ui/menu/theme';
 import { TargetRegistryProvider } from '@/src/ui/tutorial/TargetRegistry';
 import { TutorialOverlay } from '@/src/ui/tutorial/TutorialOverlay';
 import { useIsHydrated } from '@/src/ui/useIsHydrated';
-import { Stack, usePathname } from 'expo-router';
+import { type ErrorBoundaryProps, Stack, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { Platform, View } from 'react-native';
@@ -40,6 +41,10 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
  * The route tree itself is mounted through `<RouteTree>`, which keeps
  * it out of the static render — see the note there.
  */
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  return <ErrorRecoveryView error={error} onRetry={retry} />;
+}
+
 export default function RootLayout() {
   const chrome = usePageChrome();
   return (

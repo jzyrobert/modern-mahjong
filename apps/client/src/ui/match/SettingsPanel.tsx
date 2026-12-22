@@ -85,6 +85,7 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
             felt={settings.felt}
             tileBack={settings.tileBack}
             height={previewHeight}
+            fallback={<StaticPreview felt={settings.felt} tileBack={settings.tileBack} />}
           />
         ) : (
           <StaticPreview felt={settings.felt} tileBack={settings.tileBack} />
@@ -157,7 +158,7 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
             <Divider />
             <ToggleRow
               label="Animations"
-              hint="Override the OS reduced-motion preference."
+              hint="Turn off to reduce motion (OS reduced-motion preference is always respected)."
               value={settings.animations}
               onChange={(animations) => setSettings({ animations })}
               testID="toggle-animations"

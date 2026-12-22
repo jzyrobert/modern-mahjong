@@ -10,38 +10,119 @@ export interface Transport {
   close(): void;
 }
 
-interface WsTransportOptions {
+export interface HeartbeatOptions {
+  /** Idle interval before sending a liveness probe (ms). 0 disables heartbeat. */
+  pingIntervalMs?: number;
+  /** Maximum wait for a server reply before treating the socket as zombie and closing (ms). */
+  pongTimeoutMs?: number;
+}
+
+export interface WsTransportOptions {
   /** Fully-formed WebSocket URL. */
   wsUrl: string;
   /** Hello payload to send immediately on `open`. */
   hello: ClientMessage & { t: 'hello' };
+  /** Periodic ping/pong liveness check tuning (defaults: 25 s interval, 10 s timeout). */
+  heartbeat?: HeartbeatOptions | undefined;
+  /** Injectable WebSocket constructor for unit tests. */
+  WebSocketImpl?: typeof WebSocket | undefined;
 }
+
+export const DEFAULT_PING_INTERVAL_MS = 25_000;
+export const DEFAULT_PONG_TIMEOUT_MS = 10_000;
 
 /**
  * Generic WebSocket-backed `Transport` factory shared by online + LAN flows.
- * Reconnect / heartbeats are intentionally left to the caller; for v1 a
- * dropped socket flips to `closed` and the UI is expected to surface a
- * "reconnect" affordance.
+ * Runs a lightweight periodic liveness probe when the socket has been idle
+ * for `pingIntervalMs`; if no inbound message arrives within `pongTimeoutMs`,
+ * closes the socket so the caller's backoff reconnect loop recovers zombie
+ * connections (e.g. silent NAT / mobile radio drops).
  */
-function createWsTransport(opts: WsTransportOptions): Transport {
-  const ws = new WebSocket(opts.wsUrl);
+export function createWsTransport(opts: WsTransportOptions): Transport {
+  const WS = opts.WebSocketImpl ?? WebSocket;
+  const ws = new WS(opts.wsUrl);
   const messageListeners = new Set<(m: ServerMessage) => void>();
   const statusListeners = new Set<(s: TransportStatus) => void>();
   let _status: TransportStatus = 'connecting';
 
+  const pingIntervalMs = opts.heartbeat?.pingIntervalMs ?? DEFAULT_PING_INTERVAL_MS;
+  const pongTimeoutMs = opts.heartbeat?.pongTimeoutMs ?? DEFAULT_PONG_TIMEOUT_MS;
+  let lastActivityAt = Date.now();
+  let awaitingPong = false;
+  let pingTimer: ReturnType<typeof setInterval> | null = null;
+  let pongTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function clearHeartbeat() {
+    if (pingTimer !== null) {
+      clearInterval(pingTimer);
+      pingTimer = null;
+    }
+    if (pongTimer !== null) {
+      clearTimeout(pongTimer);
+      pongTimer = null;
+    }
+    awaitingPong = false;
+  }
+
+  function startHeartbeat() {
+    clearHeartbeat();
+    if (pingIntervalMs <= 0) return;
+    pingTimer = setInterval(
+      () => {
+        if (_status !== 'open' || awaitingPong) return;
+        if (Date.now() - lastActivityAt < pingIntervalMs) return;
+        awaitingPong = true;
+        try {
+          ws.send(JSON.stringify({ t: 'ping' }));
+        } catch {
+          clearHeartbeat();
+          ws.close();
+          return;
+        }
+        pongTimer = setTimeout(() => {
+          pongTimer = null;
+          if (_status === 'open' && awaitingPong) {
+            clearHeartbeat();
+            ws.close();
+          }
+        }, pongTimeoutMs);
+      },
+      Math.min(pingIntervalMs, 5_000),
+    );
+  }
+
   function setStatus(s: TransportStatus) {
+    if (_status === s) return;
     _status = s;
     for (const cb of statusListeners) cb(s);
   }
 
   ws.addEventListener('open', () => {
+    lastActivityAt = Date.now();
     setStatus('open');
     ws.send(JSON.stringify(opts.hello));
+    startHeartbeat();
   });
-  ws.addEventListener('close', () => setStatus('closed'));
+  ws.addEventListener('close', () => {
+    clearHeartbeat();
+    setStatus('closed');
+  });
   ws.addEventListener('message', (ev) => {
+    lastActivityAt = Date.now();
+    const hadPendingPing = awaitingPong;
+    if (awaitingPong) {
+      awaitingPong = false;
+      if (pongTimer !== null) {
+        clearTimeout(pongTimer);
+        pongTimer = null;
+      }
+    }
     try {
       const m = JSON.parse(typeof ev.data === 'string' ? ev.data : '') as ServerMessage;
+      // Older servers without an explicit `ping` handler reply with
+      // `BAD_MESSAGE`, which still confirms the TCP socket is alive.
+      // Swallow that synthetic probe error so UI/wire-router logs stay clean.
+      if (hadPendingPing && m.t === 'error' && m.code === 'BAD_MESSAGE') return;
       for (const cb of messageListeners) cb(m);
     } catch {
       /* ignore */
@@ -65,6 +146,7 @@ function createWsTransport(opts: WsTransportOptions): Transport {
       return _status;
     },
     close() {
+      clearHeartbeat();
       ws.close();
     },
   };
@@ -80,7 +162,8 @@ interface MatchOptions {
    * pool, so the client lands on `you === 'spectator'`. Used by the
    * lobby-browser "Watch" affordance.
    */
-  spectate?: boolean;
+  spectate?: boolean | undefined;
+  heartbeat?: HeartbeatOptions | undefined;
 }
 
 /** Online transport via partysocket-routed WebSocket. */
@@ -91,6 +174,7 @@ export function createOnlineTransport(opts: { host: string } & MatchOptions): Tr
   return createWsTransport({
     wsUrl: url.toString().replace(/^http/, 'ws'),
     hello: helloFor(opts),
+    heartbeat: opts.heartbeat,
   });
 }
 
@@ -109,7 +193,11 @@ export function createLanTransport(opts: { hostUrl: string } & MatchOptions): Tr
   url.searchParams.set('matchCode', opts.matchCode);
   url.searchParams.set('playerId', opts.playerId);
   url.searchParams.set('name', opts.displayName);
-  return createWsTransport({ wsUrl: url.toString(), hello: helloFor(opts) });
+  return createWsTransport({
+    wsUrl: url.toString(),
+    hello: helloFor(opts),
+    heartbeat: opts.heartbeat,
+  });
 }
 
 function helloFor(opts: MatchOptions): ClientMessage & { t: 'hello' } {

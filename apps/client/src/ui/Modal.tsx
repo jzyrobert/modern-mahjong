@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import {
   Animated,
+  BackHandler,
   Easing,
   Platform,
   Pressable,
@@ -100,7 +101,7 @@ function useGlassPresence(open: boolean, enabled: boolean, reduce: boolean) {
         toValue: 1,
         duration: reduce ? GLASS_REDUCED_MS : GLASS_ENTER_MS,
         easing: Easing.out(Easing.cubic),
-        useNativeDriver: false,
+        useNativeDriver: true,
       });
       anim.start();
       return () => anim.stop();
@@ -110,7 +111,7 @@ function useGlassPresence(open: boolean, enabled: boolean, reduce: boolean) {
       toValue: 0,
       duration: reduce ? GLASS_REDUCED_MS / 2 : GLASS_LEAVE_MS,
       easing: Easing.in(Easing.cubic),
-      useNativeDriver: false,
+      useNativeDriver: true,
     });
     anim.start(({ finished }) => {
       if (finished) setVisible(false);
@@ -156,6 +157,31 @@ export function Modal({
   const reduce = useReducedMotion();
   const { visible, progress } = useGlassPresence(open, glass, reduce);
   const { width, height } = useWindowDimensions();
+
+  // Escape on web + hardware back on Android when open.
+  useEffect(() => {
+    if (!open) return;
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      const onKeyDown = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          onClose();
+        }
+      };
+      window.addEventListener('keydown', onKeyDown);
+      return () => window.removeEventListener('keydown', onKeyDown);
+    }
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      onClose();
+      return true;
+    });
+    return () => sub.remove();
+  }, [open, onClose]);
+
+  const webDialogProps =
+    Platform.OS === 'web'
+      ? ({ role: 'dialog', 'aria-modal': true, 'aria-label': title } as Record<string, unknown>)
+      : {};
   // Glass bottom sheets stop at 78 % on portrait phones (`sheetLayout`);
   // the paper sheets of the classic shells keep their 90 %.
   const maxFrac = glass && isBottom ? sheetMaxHeightFrac(width, height) : SHEET_MAX_FRAC;
@@ -226,6 +252,8 @@ export function Modal({
         onPress={onClose}
       >
         <Animated.View
+          accessibilityViewIsModal
+          {...webDialogProps}
           style={{
             width: '100%',
             maxWidth,
@@ -289,38 +317,64 @@ export function Modal({
                 onPress={onClose}
                 accessibilityLabel="Close"
                 accessibilityRole="button"
+                hitSlop={6}
                 style={({ pressed }) =>
                   glass
                     ? {
-                        width: 32,
-                        height: 32,
-                        borderRadius: 16,
+                        width: 44,
+                        height: 44,
+                        margin: -6,
+                        borderRadius: 22,
                         alignItems: 'center',
                         justifyContent: 'center',
-                        backgroundColor: pressed
-                          ? 'rgba(255,255,255,0.16)'
-                          : 'rgba(255,255,255,0.08)',
-                        borderWidth: 1,
-                        borderColor: COLORS.glassBorder,
+                        backgroundColor: pressed ? 'rgba(255,255,255,0.12)' : 'transparent',
                       }
                     : {
-                        paddingHorizontal: 10,
-                        paddingVertical: 4,
+                        minWidth: 44,
+                        minHeight: 44,
+                        margin: -8,
+                        alignItems: 'center',
+                        justifyContent: 'center',
                         borderRadius: 8,
                         backgroundColor: pressed ? COLORS.cream : 'transparent',
                       }
                 }
               >
-                <Text
-                  style={{
-                    fontSize: 18,
-                    lineHeight: glass ? 20 : undefined,
-                    color: glass ? 'rgba(255,255,255,0.85)' : COLORS.ink3,
-                    fontWeight: '700',
-                  }}
-                >
-                  ×
-                </Text>
+                {glass ? (
+                  <View
+                    style={{
+                      width: 32,
+                      height: 32,
+                      borderRadius: 16,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      backgroundColor: 'rgba(255,255,255,0.08)',
+                      borderWidth: 1,
+                      borderColor: COLORS.glassBorder,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 18,
+                        lineHeight: 20,
+                        color: 'rgba(255,255,255,0.85)',
+                        fontWeight: '700',
+                      }}
+                    >
+                      ×
+                    </Text>
+                  </View>
+                ) : (
+                  <Text
+                    style={{
+                      fontSize: 18,
+                      color: COLORS.ink3,
+                      fontWeight: '700',
+                    }}
+                  >
+                    ×
+                  </Text>
+                )}
               </Pressable>
             </View>
             {children}

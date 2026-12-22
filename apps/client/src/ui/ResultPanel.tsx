@@ -67,15 +67,16 @@ export function ResultPanel({
   const glass = theme === 'glass';
   const startNext = () => onAction({ t: 'startHand', seed: randomSeed(), dealer: dealerForNext });
 
+  const winnerName =
+    r.kind === 'win' ? (r.winner === mySeat ? 'You' : nameForSeat(lobby, r.winner)) : '';
+  const fromName =
+    r.kind === 'win' && !r.selfDraw
+      ? r.from === mySeat
+        ? 'you'
+        : nameForSeat(lobby, r.from)
+      : null;
+
   if (glass) {
-    const winnerName =
-      r.kind === 'win' ? (r.winner === mySeat ? 'You' : nameForSeat(lobby, r.winner)) : '';
-    const fromName =
-      r.kind === 'win' && !r.selfDraw
-        ? r.from === mySeat
-          ? 'you'
-          : nameForSeat(lobby, r.from)
-        : null;
     return (
       <View style={{ padding: compact ? 10 : 14, gap: compact ? 10 : 12 }}>
         {r.kind === 'win' ? (
@@ -202,10 +203,10 @@ export function ResultPanel({
       {r.kind === 'win' ? (
         <View style={{ gap: 6 }}>
           <Text style={{ fontSize: 18, fontWeight: '900', color: COLORS.ink }}>
-            Seat {r.winner} wins!
+            {winnerName === 'You' ? 'You win!' : `${winnerName} wins!`}
           </Text>
           <Text style={{ fontSize: 13, color: COLORS.ink3 }}>
-            {r.faan} faan ({r.selfDraw ? 'self-draw 自摸' : `from seat ${r.from}`})
+            {r.faan} faan ({r.selfDraw ? 'self-draw 自摸' : `from ${fromName}`})
           </Text>
           <WinningHand winner={r.winner} winningTile={r.tile} />
           <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
@@ -226,7 +227,7 @@ export function ResultPanel({
         </PrimaryButton>
         <GhostButton onPress={onLeave}>Leave match</GhostButton>
         <Text style={{ fontSize: 12, color: COLORS.ink3 }}>
-          (seat {mySeat}; next dealer: seat {dealerForNext})
+          Next dealer: {dealerForNext === mySeat ? 'you' : nameForSeat(lobby, dealerForNext)}
         </Text>
       </View>
 
@@ -347,16 +348,28 @@ function SaveReplayButton({
   const discardThisMatch = useRecorder((s) => s.discardThisMatch);
   const replayQuota = useGame((s) => s.settings.replayQuota);
   const autoRecord = useGame((s) => s.settings.autoRecordReplays);
+  const [saveFailed, setSaveFailed] = useState(false);
   if (!draftActive || autoRecord) return null;
   const onPress = () => {
-    if (savedThisMatch) discardThisMatch();
-    else saveExplicit(replayQuota);
+    if (savedThisMatch) {
+      setSaveFailed(false);
+      discardThisMatch();
+    } else {
+      const ok = saveExplicit(replayQuota);
+      setSaveFailed(!ok);
+    }
   };
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={savedThisMatch ? 'Replay saved — tap to discard' : 'Save replay'}
+      accessibilityLabel={
+        saveFailed
+          ? 'Storage full — delete old replays to save'
+          : savedThisMatch
+            ? 'Replay saved — tap to discard'
+            : 'Save replay'
+      }
       style={({ pressed }) => ({
         ...(inline
           ? { minHeight: 44, paddingHorizontal: 16, borderRadius: 12, justifyContent: 'center' }
@@ -379,23 +392,33 @@ function SaveReplayButton({
           : pressed
             ? COLORS.cream
             : 'white',
-        borderColor: glass ? GLASS.borderGold : COLORS.hairline,
+        borderColor: saveFailed ? COLORS.red : glass ? GLASS.borderGold : COLORS.hairline,
         borderWidth: 1,
         flexDirection: 'row',
         alignItems: 'center',
         gap: 5,
       })}
     >
-      {inline ? null : <Text style={{ fontSize: 13 }}>{savedThisMatch ? '✓' : '💾'}</Text>}
+      {inline ? null : (
+        <Text style={{ fontSize: 13 }}>{saveFailed ? '!' : savedThisMatch ? '✓' : '💾'}</Text>
+      )}
       <Text
         style={{
           fontSize: inline ? 13 : 11,
           fontWeight: '800',
-          color: glass ? GLASS.text : COLORS.ink2,
+          color: saveFailed ? (glass ? '#e59a8b' : COLORS.red) : glass ? GLASS.text : COLORS.ink2,
           letterSpacing: inline ? 0.3 : glass ? 1.5 : 0.4,
         }}
       >
-        {inline ? (savedThisMatch ? 'Saved ✓' : 'Save replay') : savedThisMatch ? 'SAVED' : 'SAVE'}
+        {saveFailed
+          ? 'Storage full'
+          : inline
+            ? savedThisMatch
+              ? 'Saved ✓'
+              : 'Save replay'
+            : savedThisMatch
+              ? 'SAVED'
+              : 'SAVE'}
       </Text>
     </Pressable>
   );

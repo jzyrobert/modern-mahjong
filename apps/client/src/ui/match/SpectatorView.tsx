@@ -2,12 +2,14 @@ import { type GameState, SEATS, type Seat, tileId } from '@mahjong/game-logic';
 import { useMemo } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import type { TransportStatus } from '../../net/transport';
 import type { LobbyState } from '../../state/game';
-import { useGame } from '../../state/game';
+import { nameForSeat, useGame } from '../../state/game';
 import { Scoreboard } from '../Scoreboard';
 import { GhostButton } from '../buttons';
 import { COLORS } from '../colors';
 import { WIND_GLYPH } from '../winds';
+import { ConnectionBanner } from './ConnectionBanner';
 import { GameStatusBar } from './GameStatusBar';
 import { OppHandStrip } from './OppHandStrip';
 import { SharedDiscardPool } from './SharedDiscardPool';
@@ -27,6 +29,10 @@ interface SpectatorViewProps {
   state: GameState;
   lobby: LobbyState | null;
   matchCode: string | null;
+  connectionStatus?: 'idle' | TransportStatus | undefined;
+  reconnectAttempt?: number | undefined;
+  reconnectExhausted?: boolean | undefined;
+  onReconnect?: (() => void) | undefined;
   onLeave: () => void;
 }
 
@@ -46,7 +52,16 @@ interface SpectatorViewProps {
  * them, but a dev-tools sniff still leaks them. Adding a server-side
  * projection that wipes `hands` is a follow-up.
  */
-export function SpectatorView({ state, lobby, matchCode, onLeave }: SpectatorViewProps) {
+export function SpectatorView({
+  state,
+  lobby,
+  matchCode,
+  connectionStatus = 'open',
+  reconnectAttempt = 0,
+  reconnectExhausted = false,
+  onReconnect,
+  onLeave,
+}: SpectatorViewProps) {
   const feltSkin = useGame((s) => s.settings.felt);
   const felt = FELT_SKINS[feltSkin];
 
@@ -77,6 +92,14 @@ export function SpectatorView({ state, lobby, matchCode, onLeave }: SpectatorVie
   return (
     <View style={{ flex: 1, backgroundColor: felt.top }}>
       <SafeAreaView style={{ flex: 1, backgroundColor: felt.top }} edges={['top', 'bottom']}>
+        <ConnectionBanner
+          status={connectionStatus}
+          isSolo={matchCode === 'SOLO'}
+          reconnectAttempt={reconnectAttempt}
+          reconnectExhausted={reconnectExhausted}
+          onReconnect={onReconnect}
+          theme="paper"
+        />
         <View
           style={{
             flexDirection: 'row',
@@ -141,7 +164,7 @@ export function SpectatorView({ state, lobby, matchCode, onLeave }: SpectatorVie
               latestId={latestDiscardId}
             />
           </View>
-          <ResultBanner state={state} />
+          <ResultBanner state={state} lobby={lobby} />
         </ScrollView>
       </SafeAreaView>
     </View>
@@ -187,13 +210,13 @@ function WatchingBadge({ code, viewers }: WatchingBadgeProps) {
  * spectator hasn't joined a lobby roster, so winners are labelled by
  * seat number — matches the seated `ResultPanel`'s fallback.
  */
-function ResultBanner({ state }: { state: GameState }) {
+function ResultBanner({ state, lobby }: { state: GameState; lobby: LobbyState | null }) {
   if (!state.lastResult) return null;
   const r = state.lastResult;
   const label =
     r.kind === 'draw'
       ? 'Drawn — wall empty'
-      : `Seat ${r.winner} ${r.selfDraw ? 'tsumo' : 'ron'} · ${r.faan} faan`;
+      : `${nameForSeat(lobby, r.winner)} ${r.selfDraw ? 'tsumo' : 'ron'} · ${r.faan} faan`;
   return (
     <View
       style={{

@@ -1,6 +1,6 @@
 import type { Seat } from '@mahjong/game-logic';
 import type { CameraPreset } from '../core/camera';
-import { TILE_D, TILE_H, TILE_W } from '../tiles/geometry';
+import { TILE_D, TILE_H, TILE_W } from '../tiles/dimensions';
 import {
   FELT_HALF,
   HAND_Z,

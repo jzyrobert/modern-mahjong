@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Animated,
+  BackHandler,
   Easing,
   Platform,
   Pressable,
@@ -10,6 +11,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { COLORS } from '../colors';
+import { useReducedMotion } from '../tutorial/useReducedMotion';
 // `EmoteRow` import removed while the reaction system is being reworked
 // (the emote panel is commented out below). Re-add when the new
 // reaction surface lands.
@@ -72,11 +74,31 @@ export function MenuSidePanel({
   theme = 'paper',
 }: MenuSheetProps) {
   const glass = theme === 'glass';
+  const reduce = useReducedMotion();
   const [rendered, setRendered] = useState(open);
   // Both `Animated.Value`s start in the closed state so the open
   // animation runs from off-screen → on-screen on first mount.
   const scrim = useRef(new Animated.Value(0)).current;
   const slide = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    if (!open) return;
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      const onKeyDown = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          onClose();
+        }
+      };
+      window.addEventListener('keydown', onKeyDown);
+      return () => window.removeEventListener('keydown', onKeyDown);
+    }
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      onClose();
+      return true;
+    });
+    return () => sub.remove();
+  }, [open, onClose]);
 
   // Mount as soon as `open` flips true so the open animation can run.
   // Unmount happens via the animation-finish callback below, not here,
@@ -93,13 +115,13 @@ export function MenuSidePanel({
     const anim = Animated.parallel([
       Animated.timing(scrim, {
         toValue: open ? 1 : 0,
-        duration: SCRIM_MS,
+        duration: reduce ? 90 : SCRIM_MS,
         easing: Easing.out(Easing.ease),
         useNativeDriver: true,
       }),
       Animated.timing(slide, {
         toValue: open ? 0 : 1,
-        duration: SLIDE_MS,
+        duration: reduce ? 120 : SLIDE_MS,
         easing: Easing.bezier(0.32, 0.72, 0, 1),
         useNativeDriver: true,
       }),
@@ -112,7 +134,7 @@ export function MenuSidePanel({
       if (finished && !open) setRendered(false);
     });
     return () => anim.stop();
-  }, [open, rendered, scrim, slide]);
+  }, [open, rendered, reduce, scrim, slide]);
 
   if (!rendered) return null;
 
@@ -120,6 +142,10 @@ export function MenuSidePanel({
     inputRange: [0, 1],
     outputRange: [0, PANEL_WIDTH],
   });
+  const webDialogProps =
+    Platform.OS === 'web'
+      ? ({ role: 'dialog', 'aria-modal': true, 'aria-label': 'Menu' } as Record<string, unknown>)
+      : {};
 
   return (
     <View
@@ -156,12 +182,15 @@ export function MenuSidePanel({
         />
       </Animated.View>
       <Animated.View
+        accessibilityViewIsModal
+        {...webDialogProps}
         style={{
           position: 'absolute',
           top: 0,
           right: 0,
           bottom: 0,
           width: PANEL_WIDTH,
+          maxWidth: '100%',
           backgroundColor: glass ? GLASS_PANEL.bg : COLORS.paper,
           ...(glass && WEB_BLUR),
           borderLeftWidth: 1,
@@ -245,38 +274,65 @@ function PanelHeader({ onClose, theme }: { onClose: () => void; theme: SheetThem
       <Pressable
         onPress={onClose}
         accessibilityLabel="Close menu"
+        accessibilityRole="button"
+        hitSlop={6}
         style={({ pressed }) =>
           glass
             ? {
-                width: 32,
-                height: 32,
-                borderRadius: 16,
+                width: 44,
+                height: 44,
+                margin: -6,
+                borderRadius: 22,
                 alignItems: 'center',
                 justifyContent: 'center',
-                backgroundColor: pressed ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.08)',
-                borderWidth: 1,
-                borderColor: GLASS_PANEL.border,
+                backgroundColor: pressed ? 'rgba(255,255,255,0.12)' : 'transparent',
               }
             : {
-                paddingVertical: 3,
-                paddingHorizontal: 9,
+                minWidth: 44,
+                minHeight: 44,
+                margin: -8,
+                alignItems: 'center',
+                justifyContent: 'center',
                 borderRadius: 7,
-                borderWidth: 1,
-                borderColor: COLORS.hairline,
-                backgroundColor: pressed ? COLORS.creamLow : COLORS.paperHi,
+                backgroundColor: pressed ? COLORS.creamLow : 'transparent',
               }
         }
       >
-        <Text
-          style={{
-            fontSize: glass ? 18 : 13,
-            lineHeight: glass ? 20 : undefined,
-            fontWeight: '700',
-            color: glass ? 'rgba(255,255,255,0.85)' : COLORS.ink3,
-          }}
-        >
-          {glass ? '×' : '✕'}
-        </Text>
+        {glass ? (
+          <View
+            style={{
+              width: 32,
+              height: 32,
+              borderRadius: 16,
+              alignItems: 'center',
+              justifyContent: 'center',
+              backgroundColor: 'rgba(255,255,255,0.08)',
+              borderWidth: 1,
+              borderColor: GLASS_PANEL.border,
+            }}
+          >
+            <Text
+              style={{
+                fontSize: 18,
+                lineHeight: 20,
+                fontWeight: '700',
+                color: 'rgba(255,255,255,0.85)',
+              }}
+            >
+              ×
+            </Text>
+          </View>
+        ) : (
+          <Text
+            style={{
+              fontSize: 13,
+              fontWeight: '700',
+              color: COLORS.ink3,
+            }}
+          >
+            ✕
+          </Text>
+        )}
       </Pressable>
     </View>
   );

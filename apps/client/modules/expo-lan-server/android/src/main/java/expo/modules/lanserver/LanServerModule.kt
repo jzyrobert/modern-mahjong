@@ -2,6 +2,8 @@ package expo.modules.lanserver
 
 import android.content.Context
 import android.content.res.AssetManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
@@ -14,6 +16,7 @@ import fi.iki.elonen.NanoWSD.WebSocket
 import fi.iki.elonen.NanoWSD.WebSocketFrame
 import java.io.IOException
 import java.io.InputStream
+import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -55,8 +58,10 @@ import java.util.concurrent.ConcurrentHashMap
 class LanServerModule : Module() {
   private var server: WSDServer? = null
   // Map<connectionId, WebSocket> so JS-side `send({ id, data })` can
-  // route to the right open socket.
-  private val sockets = mutableMapOf<String, WebSocket>()
+  // route to the right open socket. ConcurrentHashMap because NanoWSD
+  // mutates it from per-socket reader threads while Expo AsyncFunctions
+  // access it from module worker threads.
+  private val sockets = ConcurrentHashMap<String, WebSocket>()
 
   // mDNS state — at most one advertisement and one active discovery
   // session per process.
@@ -68,6 +73,7 @@ class LanServerModule : Module() {
   // `resolveService` calls (it tolerates one in-flight at a time on
   // older API levels).
   private val resolveQueue = ConcurrentHashMap<String, NsdServiceInfo>()
+  @Volatile
   private var resolveInFlight = false
 
   override fun definition() = ModuleDefinition {
@@ -236,13 +242,16 @@ class LanServerModule : Module() {
     mgr.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
   }
 
+  @Synchronized
   private fun stopNsdDiscovery() {
-    val mgr = nsdManager ?: return
-    val listener = discoveryListener ?: return
-    try {
-      mgr.stopServiceDiscovery(listener)
-    } catch (_: IllegalArgumentException) {
-      // Already stopped.
+    val mgr = nsdManager
+    val listener = discoveryListener
+    if (mgr != null && listener != null) {
+      try {
+        mgr.stopServiceDiscovery(listener)
+      } catch (_: IllegalArgumentException) {
+        // Already stopped.
+      }
     }
     discoveryListener = null
     resolveQueue.clear()
@@ -250,17 +259,22 @@ class LanServerModule : Module() {
   }
 
   @Synchronized
+  private fun finishResolveAndDrain() {
+    resolveInFlight = false
+    drainResolveQueue()
+  }
+
+  @Synchronized
   private fun drainResolveQueue() {
     if (resolveInFlight) return
+    val mgr = nsdManager ?: return
     val (key, info) = resolveQueue.entries.firstOrNull() ?: return
     resolveQueue.remove(key)
     resolveInFlight = true
-    val mgr = nsdManager ?: return
 
     val resolveListener = object : NsdManager.ResolveListener {
       override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
-        resolveInFlight = false
-        drainResolveQueue()
+        finishResolveAndDrain()
       }
 
       override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
@@ -275,18 +289,21 @@ class LanServerModule : Module() {
             ),
           )
         }
-        resolveInFlight = false
-        drainResolveQueue()
+        finishResolveAndDrain()
       }
     }
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-      // The newer overload accepts an Executor; we just hand it to
-      // the main thread via a no-op `Runnable::run` since the
-      // resolve callback is already async.
-      mgr.resolveService(info, Runnable::run, resolveListener)
-    } else {
-      @Suppress("DEPRECATION")
-      mgr.resolveService(info, resolveListener)
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        // The newer overload accepts an Executor; we just hand it to
+        // the main thread via a no-op `Runnable::run` since the
+        // resolve callback is already async.
+        mgr.resolveService(info, Runnable::run, resolveListener)
+      } else {
+        @Suppress("DEPRECATION")
+        mgr.resolveService(info, resolveListener)
+      }
+    } catch (_: Exception) {
+      finishResolveAndDrain()
     }
   }
 
@@ -295,38 +312,68 @@ class LanServerModule : Module() {
   }
 
   /**
-   * Discover all routable IPv4 addresses for LAN hosting. We skip
-   * loopback / link-local and surface real interface IPs (typically
-   * a single Wi-Fi address).
+   * Discover all routable IPv4 addresses for LAN hosting. Prefer the
+   * active Wi-Fi network's `LinkProperties` on API 23+ (replaces
+   * deprecated `WifiManager.connectionInfo.ipAddress`, which returns 0
+   * on Android 12+ without location permissions and avoids selecting
+   * VPN / cellular interfaces ahead of Wi-Fi).
    */
   private fun lanAddresses(context: Context, port: Int): List<String> {
     val out = mutableListOf<String>()
+    fun addUnique(host: String) {
+      val candidate = "http://$host:$port"
+      if (!out.contains(candidate)) out.add(candidate)
+    }
     try {
-      // Prefer the Wi-Fi assigned IP if it's available — that's the
-      // address guests will reach the host on.
-      val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-      val wifiIpInt = wm?.connectionInfo?.ipAddress ?: 0
-      if (wifiIpInt != 0) {
-        @Suppress("DEPRECATION")
-        val wifiIp = "%d.%d.%d.%d".format(
-          wifiIpInt and 0xff,
-          wifiIpInt shr 8 and 0xff,
-          wifiIpInt shr 16 and 0xff,
-          wifiIpInt shr 24 and 0xff,
-        )
-        out.add("http://$wifiIp:$port")
-      }
-      val ifaces = NetworkInterface.getNetworkInterfaces() ?: return out
-      for (iface in ifaces) {
-        if (iface.isLoopback || !iface.isUp) continue
-        for (addr in iface.inetAddresses) {
-          if (addr.isLoopbackAddress || addr.isLinkLocalAddress) continue
-          val host = addr.hostAddress ?: continue
-          if (host.contains(':')) continue // skip IPv6 for now
-          val candidate = "http://$host:$port"
-          if (!out.contains(candidate)) out.add(candidate)
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        val cm = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE)
+          as? ConnectivityManager
+        if (cm != null) {
+          val networks = buildList {
+            cm.activeNetwork?.let { add(it) }
+            @Suppress("DEPRECATION")
+            for (n in cm.allNetworks) if (!contains(n)) add(n)
+          }
+          for (net in networks) {
+            val caps = cm.getNetworkCapabilities(net) ?: continue
+            if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) continue
+            val props = cm.getLinkProperties(net) ?: continue
+            for (linkAddr in props.linkAddresses) {
+              val addr = linkAddr.address
+              if (addr is Inet4Address && !addr.isLoopbackAddress && !addr.isLinkLocalAddress) {
+                addr.hostAddress?.let(::addUnique)
+              }
+            }
+          }
         }
       }
+      if (out.isEmpty() && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+        val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        @Suppress("DEPRECATION")
+        val wifiIpInt = wm?.connectionInfo?.ipAddress ?: 0
+        if (wifiIpInt != 0) {
+          val wifiIp = "%d.%d.%d.%d".format(
+            wifiIpInt and 0xff,
+            wifiIpInt shr 8 and 0xff,
+            wifiIpInt shr 16 and 0xff,
+            wifiIpInt shr 24 and 0xff,
+          )
+          addUnique(wifiIp)
+        }
+      }
+      val ifaces = NetworkInterface.getNetworkInterfaces() ?: return out
+      val fallback = mutableListOf<String>()
+      for (iface in ifaces) {
+        if (iface.isLoopback || !iface.isUp) continue
+        val name = iface.name.lowercase()
+        val deprioritized = name.startsWith("tun") || name.startsWith("rmnet") || name.startsWith("ppp")
+        for (addr in iface.inetAddresses) {
+          if (addr !is Inet4Address || addr.isLoopbackAddress || addr.isLinkLocalAddress) continue
+          val host = addr.hostAddress ?: continue
+          if (deprioritized) fallback.add(host) else addUnique(host)
+        }
+      }
+      for (host in fallback) addUnique(host)
     } catch (_: Exception) { }
     return out
   }
@@ -469,6 +516,11 @@ private class WSDServer(
       lower.endsWith(".woff2") -> "font/woff2"
       lower.endsWith(".ttf") -> "font/ttf"
       lower.endsWith(".otf") -> "font/otf"
+      lower.endsWith(".mp3") -> "audio/mpeg"
+      lower.endsWith(".wav") -> "audio/wav"
+      lower.endsWith(".ogg") -> "audio/ogg"
+      lower.endsWith(".m4a") -> "audio/mp4"
+      lower.endsWith(".webmanifest") -> "application/manifest+json"
       lower.endsWith(".txt") -> "text/plain; charset=utf-8"
       else -> "application/octet-stream"
     }

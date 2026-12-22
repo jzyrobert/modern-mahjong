@@ -26,7 +26,7 @@ import {
   SIDE_SEAT_OUT_PORTRAIT,
   seatAnchor,
 } from '../table/layout';
-import { TILE_D, TILE_H } from '../tiles/geometry';
+import { TILE_D, TILE_H } from '../tiles/dimensions';
 
 /**
  * Pure HUD maths for the 3D replay player (`ReplayTable3D` + the glass

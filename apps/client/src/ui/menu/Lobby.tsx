@@ -402,21 +402,28 @@ export function OnlineConnectionStatus({ compact = false }: { compact?: boolean 
     );
   }
   if (transport.status === 'closed') {
+    const isDev = typeof __DEV__ !== 'undefined' && __DEV__;
     return (
       <View style={{ gap: 2 }}>
         <Text style={{ fontSize: compact ? 11 : 12, color: '#e59a8b', fontWeight: '800' }}>
           Couldn't reach the match server.
         </Text>
         <Text style={TYPE.small}>
-          Tried {transport.resolvedHost || '(no host)'}.{' '}
-          {compact ? null : (
+          {isDev ? (
             <>
-              Make sure{' '}
-              <Text style={[TYPE.mono, { color: MENU.text2 }]}>
-                pnpm --filter @mahjong/server dev
-              </Text>{' '}
-              is running, or set EXPO_PUBLIC_SERVER_URL.
+              Tried {transport.resolvedHost || '(no host)'}.{' '}
+              {compact ? null : (
+                <>
+                  Make sure{' '}
+                  <Text style={[TYPE.mono, { color: MENU.text2 }]}>
+                    pnpm --filter @mahjong/server dev
+                  </Text>{' '}
+                  is running, or set EXPO_PUBLIC_SERVER_URL.
+                </>
+              )}
             </>
+          ) : (
+            'Check your connection and try again.'
           )}
         </Text>
       </View>

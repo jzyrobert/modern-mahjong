@@ -1,8 +1,15 @@
-import type { Action, Tile as MTile, Seat } from '@mahjong/game-logic';
-import type { GameState } from '@mahjong/game-logic';
+import {
+  type Action,
+  type GameState,
+  type Tile as MTile,
+  type Seat,
+  tileId,
+  tileLabel,
+} from '@mahjong/game-logic';
 import type { ReactNode } from 'react';
 import { ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import type { TransportStatus } from '../../net/transport';
 import type { LobbyState } from '../../state/game';
 import { ClaimBar } from '../ClaimBar';
 import { ResultPanel } from '../ResultPanel';
@@ -17,6 +24,7 @@ import { TutorialTarget } from '../tutorial/TargetRegistry';
 import { ChatBubbles } from './ChatBubbles';
 import { ClaimAnnouncementToast } from './ClaimAnnouncementToast';
 import { ClaimMissedToast } from './ClaimMissedToast';
+import { ConnectionBanner } from './ConnectionBanner';
 import { DesktopTable } from './DesktopTable';
 import { DrawTileOverlay } from './DrawTileOverlay';
 import { GameStatusBar } from './GameStatusBar';
@@ -39,12 +47,12 @@ interface DesktopShellProps {
    *  on the "Declare win" label so they can decide whether to commit.
    *  Null when `canTsumo` is false. */
   tsumoFaan: number | null;
-  concealedGangTile: MTile | null;
-  /** When set, the user holds an existing peng meld of this face AND
-   *  the fourth copy in their concealed hand — surfaces a "Promote
-   *  gang" button next to the tsumo / concealed-gang affordances.
-   *  Dispatches `declareGangPromoted`. */
-  promotedGangTile: MTile | null;
+  concealedGangTiles: readonly MTile[];
+  promotedGangTiles: readonly MTile[];
+  connectionStatus?: 'idle' | TransportStatus | undefined;
+  reconnectAttempt?: number | undefined;
+  reconnectExhausted?: boolean | undefined;
+  onReconnect?: (() => void) | undefined;
   hasClaimOption: boolean;
   /** Seat that would draw next once claims resolve. Populated only
    *  during `awaitingClaims`. Drives the "next about to draw" gold
@@ -119,8 +127,12 @@ export function DesktopShell(props: DesktopShellProps) {
     needsDraw,
     canTsumo,
     tsumoFaan,
-    concealedGangTile,
-    promotedGangTile,
+    concealedGangTiles,
+    promotedGangTiles,
+    connectionStatus = 'open',
+    reconnectAttempt = 0,
+    reconnectExhausted = false,
+    onReconnect,
     hasClaimOption,
     nextDrawerSeat,
     aboutToDraw,
@@ -162,9 +174,9 @@ export function DesktopShell(props: DesktopShellProps) {
   // `DrawCue` here too would surface a second `wall-draw-next`
   // element and break Playwright's strict locator.
   const centerHud: ReactNode =
-    canTsumo || concealedGangTile || promotedGangTile ? (
+    canTsumo || concealedGangTiles.length > 0 || promotedGangTiles.length > 0 ? (
       <TutorialTarget id="tsumo-button">
-        <View style={{ flexDirection: 'row', gap: 8 }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           {canTsumo ? (
             <PrimaryButton onPress={() => onAction({ t: 'declareWin', seat, selfDraw: true })}>
               {tsumoFaan !== null
@@ -172,20 +184,28 @@ export function DesktopShell(props: DesktopShellProps) {
                 : 'Declare win (tsumo)'}
             </PrimaryButton>
           ) : null}
-          {concealedGangTile ? (
+          {concealedGangTiles.map((tile) => (
             <PrimaryButton
-              onPress={() => onAction({ t: 'declareGangConcealed', seat, tile: concealedGangTile })}
+              key={`cg-${tileId(tile)}`}
+              onPress={() => onAction({ t: 'declareGangConcealed', seat, tile })}
             >
-              Declare gang
+              {concealedGangTiles.length > 1 ? `Declare gang (${tileLabel(tile)})` : 'Declare gang'}
             </PrimaryButton>
-          ) : null}
-          {promotedGangTile ? (
+          ))}
+          {promotedGangTiles.length > 0 ? (
             <TutorialTarget id="promote-gang">
-              <PrimaryButton
-                onPress={() => onAction({ t: 'declareGangPromoted', seat, tile: promotedGangTile })}
-              >
-                Promote gang
-              </PrimaryButton>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                {promotedGangTiles.map((tile) => (
+                  <PrimaryButton
+                    key={`pg-${tileId(tile)}`}
+                    onPress={() => onAction({ t: 'declareGangPromoted', seat, tile })}
+                  >
+                    {promotedGangTiles.length > 1
+                      ? `Promote gang (${tileLabel(tile)})`
+                      : 'Promote gang'}
+                  </PrimaryButton>
+                ))}
+              </View>
             </TutorialTarget>
           ) : null}
         </View>
@@ -198,6 +218,14 @@ export function DesktopShell(props: DesktopShellProps) {
     // shells); same pattern as `MobileShell` and `Lobby`.
     <View style={{ flex: 1, backgroundColor: COLORS.cream }}>
       <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.cream }} edges={['top', 'bottom']}>
+        <ConnectionBanner
+          status={connectionStatus}
+          isSolo={matchCode === 'SOLO'}
+          reconnectAttempt={reconnectAttempt}
+          reconnectExhausted={reconnectExhausted}
+          onReconnect={onReconnect}
+          theme="paper"
+        />
         <ScrollView
           style={{ flex: 1 }}
           contentContainerStyle={{

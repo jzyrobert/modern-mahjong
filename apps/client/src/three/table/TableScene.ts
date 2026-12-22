@@ -31,7 +31,12 @@ import type { SceneContext } from '../core/SceneHost';
 import { type LightRig, buildLights } from '../core/lights';
 import type { QualityProfile } from '../core/quality';
 import { publishRiverInterior } from '../core/sceneRects';
-import { getSpotlightTiles, spotlightPulse, spotlightVersion } from '../core/spotlight';
+import {
+  getSpotlightTiles,
+  spotlightPulse,
+  spotlightVersion,
+  subscribeSpotlightTiles,
+} from '../core/spotlight';
 import { TilePool, type TilePose } from '../tiles/TilePool';
 import { TILE_D, TILE_H, TILE_RADIUS, TILE_W } from '../tiles/geometry';
 import {
@@ -486,6 +491,7 @@ export class TableScene {
    *  mask rebuilt when the published set's version changes. */
   private readonly spotMask = new Uint8Array(136);
   private spotSeq = -1;
+  private unsubSpotlight: (() => void) | null = null;
   /** Tutorial river clip (additive publish to `core/sceneRects`): the
    *  camera matrix at the last publish, so the eight projections run
    *  only while the camera moves. */
@@ -698,6 +704,7 @@ export class TableScene {
     this.collapseGlow(GLOW_HALO);
     this.collapseGlow(GLOW_HINT);
     scene.add(this.glow);
+    this.unsubSpotlight = subscribeSpotlightTiles(() => this.ctx.loop.requestRender());
 
     // Tiles. River glyphs are minified 3–4× and seen at 30–45° on the
     // wide presets, so the atlas takes the strongest anisotropy the GPU
@@ -1637,6 +1644,8 @@ export class TableScene {
   }
 
   dispose(): void {
+    this.unsubSpotlight?.();
+    this.unsubSpotlight = null;
     publishRiverInterior(null);
     if (this.disposed) return;
     this.disposed = true;
