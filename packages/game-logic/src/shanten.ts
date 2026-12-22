@@ -47,13 +47,19 @@ function bucket(tiles: readonly Tile[]): { suits: Counts[]; honors: Counts } {
   return { suits, honors };
 }
 
-function dedupe(arr: BlockResult[]): BlockResult[] {
-  const seen = new Map<string, BlockResult>();
-  for (const r of arr) {
-    const k = `${r.g}:${r.p}:${r.pair ? 1 : 0}`;
-    if (!seen.has(k)) seen.set(k, r);
+function dedupeFast(arr: BlockResult[]): BlockResult[] {
+  const seen = new Uint8Array(160);
+  const out: BlockResult[] = [];
+  for (let i = 0; i < arr.length; i++) {
+    const r = arr[i]!;
+    const p = r.p > 8 ? 8 : r.p;
+    const k = (r.g * 9 + p) * 2 + (r.pair ? 1 : 0);
+    if (seen[k] === 0) {
+      seen[k] = 1;
+      out.push(p === r.p ? r : { g: r.g, p, pair: r.pair });
+    }
   }
-  return [...seen.values()];
+  return out;
 }
 
 const SUIT_MELDS_CACHE_MAX = 50_000;
@@ -179,32 +185,51 @@ function suitMelds(counts: Counts): readonly BlockResult[] {
 function honorMelds(counts: Counts): BlockResult[] {
   let frontier: BlockResult[] = [{ g: 0, p: 0, pair: false }];
   for (let i = 0; i < 7; i++) {
-    const c = counts[i] ?? 0;
+    const c = counts[i]!;
+    if (c < 2) continue;
     const next: BlockResult[] = [];
-    for (const f of frontier) {
+    for (let j = 0; j < frontier.length; j++) {
+      const f = frontier[j]!;
       // skip
       next.push(f);
       if (c >= 3) next.push({ g: f.g + 1, p: f.p, pair: f.pair });
-      if (!f.pair && c >= 2) next.push({ g: f.g, p: f.p, pair: true });
-      if (c >= 2) next.push({ g: f.g, p: f.p + 1, pair: f.pair });
+      if (!f.pair) next.push({ g: f.g, p: f.p, pair: true });
+      if (f.g + f.p < 4) next.push({ g: f.g, p: f.p + 1, pair: f.pair });
     }
-    frontier = dedupe(next);
+    frontier = dedupeFast(next);
   }
   return frontier;
 }
 
 function combineBlocks(blocks: readonly (readonly BlockResult[])[]): BlockResult[] {
   let acc: BlockResult[] = [{ g: 0, p: 0, pair: false }];
-  for (const block of blocks) {
+  for (let bi = 0; bi < blocks.length; bi++) {
+    const block = blocks[bi]!;
+    if (block.length === 1 && block[0]!.g === 0 && block[0]!.p === 0 && !block[0]!.pair) {
+      continue;
+    }
+    const seen = new Uint8Array(160);
     const next: BlockResult[] = [];
-    for (const a of acc) {
-      for (const b of block) {
+    for (let ai = 0; ai < acc.length; ai++) {
+      const a = acc[ai]!;
+      for (let bj = 0; bj < block.length; bj++) {
+        const b = block[bj]!;
         // Pair from at most one block.
         if (a.pair && b.pair) continue;
-        next.push({ g: a.g + b.g, p: a.p + b.p, pair: a.pair || b.pair });
+        const g = a.g + b.g;
+        const cg = g > 7 ? 7 : g;
+        const rawP = a.p + b.p;
+        const maxP = g < 4 ? 4 - g : 0;
+        const p = rawP > maxP ? maxP : rawP;
+        const pair = a.pair || b.pair;
+        const k = (cg * 9 + p) * 2 + (pair ? 1 : 0);
+        if (seen[k] === 0) {
+          seen[k] = 1;
+          next.push({ g, p, pair });
+        }
       }
     }
-    acc = dedupe(next);
+    acc = next;
   }
   return acc;
 }
@@ -219,7 +244,8 @@ function standardShanten(suits: Counts[], honors: Counts, alreadyGroups: number)
   const combos = combineBlocks(blocks);
 
   let best = Number.POSITIVE_INFINITY;
-  for (const { g, p, pair } of combos) {
+  for (let i = 0; i < combos.length; i++) {
+    const { g, p, pair } = combos[i]!;
     const totalGroups = alreadyGroups + g;
     const usablePartials = Math.max(0, Math.min(p, 4 - totalGroups));
     const sh = 8 - 2 * totalGroups - usablePartials - (pair ? 1 : 0);
@@ -228,17 +254,19 @@ function standardShanten(suits: Counts[], honors: Counts, alreadyGroups: number)
   return best;
 }
 
-function sevenPairsShanten(tiles: readonly Tile[]): number {
-  const { suits, honors } = bucket(tiles);
+function sevenPairsShantenFromBuckets(suits: Counts[], honors: Counts): number {
   let pairs = 0;
   let kinds = 0;
-  for (const block of suits) {
-    for (const c of block) {
+  for (let s = 0; s < 3; s++) {
+    const block = suits[s]!;
+    for (let i = 0; i < 9; i++) {
+      const c = block[i]!;
       if (c >= 2) pairs++;
       if (c >= 1) kinds++;
     }
   }
-  for (const c of honors) {
+  for (let i = 0; i < 7; i++) {
+    const c = honors[i]!;
     if (c >= 2) pairs++;
     if (c >= 1) kinds++;
   }
@@ -247,24 +275,33 @@ function sevenPairsShanten(tiles: readonly Tile[]): number {
   return 6 - pairs + missingKinds;
 }
 
-function thirteenOrphansShanten(tiles: readonly Tile[]): number {
+export function sevenPairsShanten(tiles: readonly Tile[]): number {
   const { suits, honors } = bucket(tiles);
-  const targets: number[] = [
-    suits[0]![0]!,
-    suits[0]![8]!,
-    suits[1]![0]!,
-    suits[1]![8]!,
-    suits[2]![0]!,
-    suits[2]![8]!,
-    ...honors,
-  ];
+  return sevenPairsShantenFromBuckets(suits, honors);
+}
+
+function thirteenOrphansShantenFromBuckets(suits: Counts[], honors: Counts): number {
   let kinds = 0;
   let hasPair = false;
-  for (const c of targets) {
+  for (let s = 0; s < 3; s++) {
+    const c0 = suits[s]![0]!;
+    if (c0 >= 1) kinds++;
+    if (c0 >= 2) hasPair = true;
+    const c8 = suits[s]![8]!;
+    if (c8 >= 1) kinds++;
+    if (c8 >= 2) hasPair = true;
+  }
+  for (let i = 0; i < 7; i++) {
+    const c = honors[i]!;
     if (c >= 1) kinds++;
     if (c >= 2) hasPair = true;
   }
   return 13 - kinds - (hasPair ? 1 : 0);
+}
+
+export function thirteenOrphansShanten(tiles: readonly Tile[]): number {
+  const { suits, honors } = bucket(tiles);
+  return thirteenOrphansShantenFromBuckets(suits, honors);
 }
 
 export interface SpecialShapeOptions {
@@ -309,8 +346,8 @@ export function shanten(input: ShantenInput): number {
   let best = standardShanten(suits, honors, exposedMelds);
   if (exposedMelds > 0) return best;
 
-  if (allowSevenPairs) best = Math.min(best, sevenPairsShanten(hand));
-  if (allowThirteenOrphans) best = Math.min(best, thirteenOrphansShanten(hand));
+  if (allowSevenPairs) best = Math.min(best, sevenPairsShantenFromBuckets(suits, honors));
+  if (allowThirteenOrphans) best = Math.min(best, thirteenOrphansShantenFromBuckets(suits, honors));
   return best;
 }
 

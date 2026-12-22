@@ -122,6 +122,7 @@ export function analyzeDiscardDecision(
   const exposedMelds = state.melds[seat].length;
   const special = specialShapeOptionsFromRules(state.rules);
   const visible = collectPublicVisibleTiles(state, seat);
+  const discardCounts = buildDiscardCounts(state);
 
   const ranked = rankDiscards({
     hand,
@@ -133,7 +134,7 @@ export function analyzeDiscardDecision(
       seat,
     },
     visible,
-    safety: (face) => countVisibleDiscards(state, face),
+    safety: (face) => discardCounts[faceKey(face)]!,
   });
 
   const bestScore = ranked[0]!;
@@ -666,13 +667,12 @@ function collectPublicVisibleTiles(state: GameState, seat: Seat): Tile[] {
   return visible;
 }
 
-function countVisibleDiscards(state: GameState, face: Tile): number {
-  const k = faceKey(face);
-  let n = 0;
+function buildDiscardCounts(state: GameState): Uint8Array {
+  const counts = new Uint8Array(34);
   for (const s of SEATS) {
-    for (const d of state.discards[s]) if (faceKey(d) === k) n++;
+    for (const d of state.discards[s]) counts[faceKey(d)]!++;
   }
-  return n;
+  return counts;
 }
 
 function flushConcentration(tiles: readonly Tile[]): number {
