@@ -1,4 +1,5 @@
 import type { Action, Tile as MTile, Seat } from '@mahjong/game-logic';
+import { tileId, tileLabel } from '@mahjong/game-logic';
 import type { CSSProperties, ReactNode } from 'react';
 import { ReadyHandBadge } from '../../../ui/match/ReadyHandBadge';
 import type { SortMode } from '../../../ui/match/SortPicker';
@@ -71,8 +72,8 @@ export interface ActionCtasProps {
   seat: Seat;
   canTsumo: boolean;
   tsumoFaan: number | null;
-  concealedGangTile: MTile | null;
-  promotedGangTile: MTile | null;
+  concealedGangTiles: readonly MTile[];
+  promotedGangTiles: readonly MTile[];
   readyWaits: readonly MTile[];
   onAction: (a: Action) => void;
   compact: boolean;
@@ -121,8 +122,8 @@ export function ReadyBadgeCta({ waits, compact, dense = false }: ReadyBadgeCtaPr
 export function hasActionCtas(p: ActionCtasProps): boolean {
   return (
     p.canTsumo ||
-    p.concealedGangTile !== null ||
-    p.promotedGangTile !== null ||
+    p.concealedGangTiles.length > 0 ||
+    p.promotedGangTiles.length > 0 ||
     p.readyWaits.length > 0
   );
 }
@@ -134,9 +135,10 @@ export function hasActionCtas(p: ActionCtasProps): boolean {
  * slot above the hand on phones (where the bottom row is full).
  */
 export function ActionCtas(p: ActionCtasProps) {
-  const { seat, canTsumo, tsumoFaan, concealedGangTile, promotedGangTile, readyWaits, compact } = p;
+  const { seat, canTsumo, tsumoFaan, concealedGangTiles, promotedGangTiles, readyWaits, compact } =
+    p;
   const readyBadge = p.readyBadge ?? true;
-  const hasCta = canTsumo || concealedGangTile !== null || promotedGangTile !== null;
+  const hasCta = canTsumo || concealedGangTiles.length > 0 || promotedGangTiles.length > 0;
   if (!hasCta && !(readyBadge && readyWaits.length > 0)) return null;
   return (
     <div
@@ -153,7 +155,7 @@ export function ActionCtas(p: ActionCtasProps) {
       {readyBadge ? <ReadyBadgeCta waits={readyWaits} compact={compact} /> : null}
       {hasCta ? (
         <TutorialTarget id="tsumo-button">
-          <div style={{ display: 'inline-flex', gap: 8, pointerEvents: 'auto' }}>
+          <div style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 8, pointerEvents: 'auto' }}>
             {canTsumo ? (
               <GlassButton
                 kind="primary"
@@ -165,28 +167,34 @@ export function ActionCtas(p: ActionCtasProps) {
                   : 'Declare win (tsumo)'}
               </GlassButton>
             ) : null}
-            {concealedGangTile ? (
+            {concealedGangTiles.map((tile) => (
               <GlassButton
+                key={`cg-${tileId(tile)}`}
                 kind="primary"
                 minHeight={compact ? 40 : 44}
-                onClick={() =>
-                  p.onAction({ t: 'declareGangConcealed', seat, tile: concealedGangTile })
-                }
+                onClick={() => p.onAction({ t: 'declareGangConcealed', seat, tile })}
               >
-                Declare gang
+                {concealedGangTiles.length > 1
+                  ? `Declare gang (${tileLabel(tile)})`
+                  : 'Declare gang'}
               </GlassButton>
-            ) : null}
-            {promotedGangTile ? (
+            ))}
+            {promotedGangTiles.length > 0 ? (
               <TutorialTarget id="promote-gang">
-                <GlassButton
-                  kind="primary"
-                  minHeight={compact ? 40 : 44}
-                  onClick={() =>
-                    p.onAction({ t: 'declareGangPromoted', seat, tile: promotedGangTile })
-                  }
-                >
-                  Promote gang
-                </GlassButton>
+                <div style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 8 }}>
+                  {promotedGangTiles.map((tile) => (
+                    <GlassButton
+                      key={`pg-${tileId(tile)}`}
+                      kind="primary"
+                      minHeight={compact ? 40 : 44}
+                      onClick={() => p.onAction({ t: 'declareGangPromoted', seat, tile })}
+                    >
+                      {promotedGangTiles.length > 1
+                        ? `Promote gang (${tileLabel(tile)})`
+                        : 'Promote gang'}
+                    </GlassButton>
+                  ))}
+                </div>
               </TutorialTarget>
             ) : null}
           </div>

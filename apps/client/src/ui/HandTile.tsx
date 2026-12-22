@@ -1,5 +1,5 @@
 import type { Tile as MTile } from '@mahjong/game-logic';
-import { tileId } from '@mahjong/game-logic';
+import { tileId, tileLabel } from '@mahjong/game-logic';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { Animated, PanResponder, Platform, View } from 'react-native';
 import { useGame } from '../state/game';
@@ -363,9 +363,31 @@ export function HandTile({
   const haloScale = hintPulse.interpolate({ inputRange: [0, 1], outputRange: [1.05, 1.35] });
   const haloOpacity = hintPulse.interpolate({ inputRange: [0, 1], outputRange: [0.85, 0.35] });
 
+  const interactive = !!(onTap || onReorder);
+  const webKeyboardProps =
+    Platform.OS === 'web' && interactive
+      ? ({
+          tabIndex: 0,
+          onKeyDown: (e: { key: string; preventDefault: () => void }) => {
+            if ((e.key === 'Enter' || e.key === ' ') && onTapRef.current) {
+              e.preventDefault();
+              onTapRef.current();
+            }
+          },
+        } as Record<string, unknown>)
+      : {};
+
   return (
     <Animated.View
       {...responder.panHandlers}
+      {...webKeyboardProps}
+      accessible={interactive}
+      accessibilityRole={interactive ? 'button' : undefined}
+      accessibilityLabel={
+        interactive
+          ? `${tileLabel(tile)}${isDrawn ? ', just drawn' : ''}${onTap ? ', tap to discard' : ''}`
+          : undefined
+      }
       // The interactive surface lives on this outer Animated.View (the
       // PanResponder catches both tap and drag and routes through
       // `onTapRef` / `onReorderRef`). The inner Tile has no `onPress`,
@@ -376,7 +398,7 @@ export function HandTile({
       // (tap to discard OR drag to reorder), so the e2e suite can
       // find own-hand tiles even when the discard window is closed
       // (e.g. during bots' turns, when only manual reorder is live).
-      testID={onTap || onReorder ? 'own-hand-tile' : undefined}
+      testID={interactive ? 'own-hand-tile' : undefined}
       style={{
         transform: [{ translateX }, { translateY }, { scale: liftedScale }],
         zIndex: dragging ? 10 : 0,

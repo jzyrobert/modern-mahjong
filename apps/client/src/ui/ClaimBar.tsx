@@ -744,18 +744,20 @@ function CountdownBar({ hardDeadlineMs, totalWindowMs, track }: CountdownBarProp
     const anim = Animated.timing(fraction, {
       toValue: 0,
       duration: remaining,
-      useNativeDriver: false,
+      useNativeDriver: true,
     });
     anim.start();
     return () => anim.stop();
   }, [hardDeadlineMs, totalWindowMs, fraction]);
   if (hardDeadlineMs === null || totalWindowMs === null) return null;
   return (
-    <View style={{ height: 3, backgroundColor: track, width: '100%' }}>
+    <View style={{ height: 3, backgroundColor: track, width: '100%', overflow: 'hidden' }}>
       <Animated.View
         style={{
           height: '100%',
-          width: fraction.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }),
+          width: '100%',
+          transformOrigin: 'left center',
+          transform: [{ scaleX: fraction }],
           backgroundColor: COLORS.redHot,
           opacity: 0.85,
         }}

@@ -78,12 +78,12 @@ function afterPaintWhenIdle(cb: () => void): () => void {
   };
 }
 
-type SceneModule = typeof import('./MenuSceneView');
+type SceneModule = typeof import('../scenes.web');
 
 /**
- * Pull the scene module (three + TilePool + atlas) in with a dynamic
- * import once the lobby has painted and the main thread has gone idle,
- * so the first paint, LCP and TBT are measured on the DOM menu alone.
+ * Pull the shared 3D scenes chunk (three + TilePool + atlas) in with a
+ * dynamic import once the lobby has painted and the main thread has gone
+ * idle, so the first paint, LCP and TBT are measured on the DOM menu alone.
  */
 function useLazyScene(pick: (m: SceneModule) => ComponentType): ComponentType | null {
   const [Scene, setScene] = useState<ComponentType | null>(null);
@@ -91,7 +91,7 @@ function useLazyScene(pick: (m: SceneModule) => ComponentType): ComponentType | 
   useEffect(() => {
     let alive = true;
     const cancel = afterPaintWhenIdle(() => {
-      import('./MenuSceneView')
+      import('../scenes.web')
         .then((m) => {
           if (alive) setScene(() => pick(m));
         })

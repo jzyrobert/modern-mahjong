@@ -77,25 +77,28 @@ function getOrCreatePlayer(pool: Map<number, AudioPlayer>, source: number): Audi
 
 const oneShotPool = new Map<number, AudioPlayer>();
 
-// Eagerly warm up the tile-clack players. Discard is the latency-
-// sensitive cue — paying the native player construction + decode on
-// the first user tap reads as a stutter. The other pools (dice,
-// shuffle) stay lazy because they only fire at hand boundaries.
-for (const src of TILE_SOURCES) getOrCreatePlayer(oneShotPool, src);
-
+// Players are created lazily on first unmuted cue so importing `sound.ts`
+// on the lobby or while `settings.sound === false` never allocates native
+// audio players eagerly.
 function playOneShot(sources: number[], volume = 1): void {
   if (!soundEnabled()) return;
   const pick = sources[Math.floor(Math.random() * sources.length)];
   if (pick === undefined) return;
   const player = getOrCreatePlayer(oneShotPool, pick);
   if (!player) return;
+  const startPlayback = () => {
+    try {
+      player.volume = volume;
+      player.play();
+    } catch {
+      /* autoplay block / disposed player — silent skip */
+    }
+  };
   try {
     player.volume = volume;
-    // Seeking restarts the clip even when the previous play() hasn't
-    // finished — important for rapid back-to-back discards or a
-    // chi/peng claim that fires inside the same tick as the discard.
-    player.seekTo(0).catch(() => {});
-    player.play();
+    // Await seekTo(0) before play() so rapid back-to-back cues don't race
+    // and start playing from the end of the clip before the seek lands.
+    void player.seekTo(0).then(startPlayback, startPlayback);
   } catch {
     /* autoplay block / disposed player — silent skip */
   }

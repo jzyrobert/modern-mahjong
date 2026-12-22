@@ -5,12 +5,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Matrix4 } from 'three';
+import type { TransportStatus } from '../../net/transport';
 import { type LobbyState, nameForSeat, useGame } from '../../state/game';
 import { useActiveTutorialStep } from '../../state/tutorial';
 import { ClaimBar } from '../../ui/ClaimBar';
 import { ChatBubbles } from '../../ui/match/ChatBubbles';
 import { ClaimAnnouncementToast } from '../../ui/match/ClaimAnnouncementToast';
 import { ClaimMissedToast } from '../../ui/match/ClaimMissedToast';
+import { ConnectionBanner } from '../../ui/match/ConnectionBanner';
 import { MatchModals } from '../../ui/match/MatchModals';
 import type { SortMode } from '../../ui/match/SortPicker';
 import { type Position, SEAT_COLOR } from '../../ui/match/seatColor';
@@ -135,8 +137,12 @@ export interface Table3DShellProps {
   needsDraw: boolean;
   canTsumo: boolean;
   tsumoFaan: number | null;
-  concealedGangTile: MTile | null;
-  promotedGangTile: MTile | null;
+  concealedGangTiles: readonly MTile[];
+  promotedGangTiles: readonly MTile[];
+  connectionStatus?: 'idle' | TransportStatus | undefined;
+  reconnectAttempt?: number | undefined;
+  reconnectExhausted?: boolean | undefined;
+  onReconnect?: (() => void) | undefined;
   hasClaimOption: boolean;
   nextDrawerSeat: Seat | null;
   aboutToDraw: boolean;
@@ -917,8 +923,8 @@ export function Table3DShell(props: Table3DShellProps) {
     seat: props.seat,
     canTsumo: props.canTsumo,
     tsumoFaan: props.tsumoFaan,
-    concealedGangTile: props.concealedGangTile,
-    promotedGangTile: props.promotedGangTile,
+    concealedGangTiles: props.concealedGangTiles,
+    promotedGangTiles: props.promotedGangTiles,
     readyWaits: props.readyWaits,
     onAction: props.onAction,
     compact,
@@ -1383,6 +1389,16 @@ export function Table3DShell(props: Table3DShellProps) {
             rects={hudRects}
             onRiverTap={zoomAvailable ? toggleRiverZoom : undefined}
             riverZoomed={compact && riverZoom}
+          />
+
+          {/* Non-blocking disconnect / reconnect banner for online & LAN matches. */}
+          <ConnectionBanner
+            status={props.connectionStatus ?? 'open'}
+            isSolo={props.matchCode === 'SOLO'}
+            reconnectAttempt={props.reconnectAttempt}
+            reconnectExhausted={props.reconnectExhausted}
+            onReconnect={props.onReconnect}
+            theme="glass"
           />
 
           {/* Top chrome. Landscape keeps everything in the left cluster

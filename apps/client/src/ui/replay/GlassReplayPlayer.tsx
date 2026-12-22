@@ -1,5 +1,5 @@
 import { SEATS, type Seat, seatWindFor, tileId } from '@mahjong/game-logic';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Platform, Text, View, type ViewStyle, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePlayback } from '../../replay/playback';
@@ -55,6 +55,45 @@ export interface ReplayPlayerActions {
 export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions | undefined }) {
   const playback = usePlayback();
   const { state, header, pov, cursor, totalFrames, events } = playback;
+  const { togglePlay, step, jumpPrevBookmark, jumpNextBookmark } = playback;
+
+  // Web keyboard transport shortcuts: Space (play/pause), Left/Right (step
+  // one frame), [ / ] (previous / next bookmark). Ignored while typing in
+  // form fields or holding modifier keys.
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === ' ' || e.code === 'Space') {
+        e.preventDefault();
+        togglePlay();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        step(-1);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        step(1);
+      } else if (e.key === '[') {
+        e.preventDefault();
+        jumpPrevBookmark();
+      } else if (e.key === ']') {
+        e.preventDefault();
+        jumpNextBookmark();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [togglePlay, step, jumpPrevBookmark, jumpNextBookmark]);
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const chrome = useMemo(

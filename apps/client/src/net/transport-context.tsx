@@ -20,6 +20,7 @@ import { type SoloSnapshot, clearSoloSnapshot } from '../state/solo-persist';
 import { LESSONS, useTutorial } from '../state/tutorial';
 import type { JoinInfo } from './join-info';
 import { getActiveLanHostBridge, stopLanHostBridge } from './lan-host-bridge';
+import { computeBackoffMs, shouldRetry } from './reconnect-backoff';
 import { resolveServerHost } from './server-host';
 import {
   type SoloTransportControls,
@@ -42,6 +43,12 @@ interface TransportContextValue {
   hasTransport: boolean;
   /** 'idle' before any join, otherwise the underlying transport's status. */
   status: 'idle' | TransportStatus;
+  /** Current automatic reconnect attempt (0 when connected or idle). */
+  reconnectAttempt: number;
+  /** True once automatic reconnect retries have been exhausted. */
+  reconnectExhausted: boolean;
+  /** Immediately reset backoff and attempt to reconnect the current online/LAN match. */
+  reconnectNow: () => void;
   /** Resolved server host string for the most recent online join, for diagnostics. */
   resolvedHost: string;
   /** Last successful join descriptor — null before any join + after `leave`. */
@@ -104,6 +111,8 @@ export function TransportProvider({ children }: { children: ReactNode }) {
   const [transport, setTransport] = useState<Transport | null>(null);
   const [matchCode, setMatchCode] = useState<string | null>(null);
   const [status, setStatus] = useState<'idle' | TransportStatus>('idle');
+  const [reconnectAttempt, setReconnectAttempt] = useState(0);
+  const [reconnectExhausted, setReconnectExhausted] = useState(false);
   const [resolvedHost, setResolvedHost] = useState<string>('');
   /** Re-create info captured the last time we joined, exposed via the
    *  context so route components can rebuild the URL on reload. The
@@ -113,6 +122,24 @@ export function TransportProvider({ children }: { children: ReactNode }) {
    *  handler). */
   const [joinInfo, setJoinInfo] = useState<JoinInfo | null>(null);
   const reconnectInfoRef = useRef<JoinInfo | null>(null);
+  const reconnectAttemptRef = useRef(0);
+  const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearReconnectTimer = useCallback(() => {
+    if (reconnectTimerRef.current !== null) {
+      clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+    }
+  }, []);
+
+  const resetReconnectState = useCallback(() => {
+    clearReconnectTimer();
+    reconnectAttemptRef.current = 0;
+    setReconnectAttempt(0);
+    setReconnectExhausted(false);
+  }, [clearReconnectTimer]);
+
+  useEffect(() => clearReconnectTimer, [clearReconnectTimer]);
 
   const reset = useGame((s) => s.reset);
   const recorderFinalizeMatch = useRecorder((s) => s.finalizeMatch);
@@ -143,9 +170,11 @@ export function TransportProvider({ children }: { children: ReactNode }) {
     setJoinInfo(info);
   }, []);
 
-  const joinOnline = useCallback(
-    (code: string, opts?: { asSpectator?: boolean }) => {
-      const spectate = opts?.asSpectator === true;
+  const openOnline = useCallback(
+    (code: string, opts: { asSpectator?: boolean; resetBackoff?: boolean } = {}) => {
+      const spectate = opts.asSpectator === true;
+      if (opts.resetBackoff !== false) resetReconnectState();
+      else clearReconnectTimer();
       recordJoin({ kind: 'online', code, ...(spectate ? { spectate: true } : {}) });
       // Switching transports invalidates any prior solo snapshot — the
       // engine state about to arrive belongs to a different match.
@@ -163,11 +192,20 @@ export function TransportProvider({ children }: { children: ReactNode }) {
         code,
       );
     },
-    [swap, recordJoin],
+    [swap, recordJoin, resetReconnectState, clearReconnectTimer],
   );
 
-  const joinLan = useCallback(
-    (hostUrl: string, code: string) => {
+  const joinOnline = useCallback(
+    (code: string, opts?: { asSpectator?: boolean }) => {
+      openOnline(code, { ...opts, resetBackoff: true });
+    },
+    [openOnline],
+  );
+
+  const openLan = useCallback(
+    (hostUrl: string, code: string, resetBackoff = true) => {
+      if (resetBackoff) resetReconnectState();
+      else clearReconnectTimer();
       recordJoin({ kind: 'lan', hostUrl, code });
       clearSoloSnapshot();
       // Mirror `joinOnline`: tell the lobby's connection-status line
@@ -185,8 +223,28 @@ export function TransportProvider({ children }: { children: ReactNode }) {
         code,
       );
     },
-    [swap, recordJoin],
+    [swap, recordJoin, resetReconnectState, clearReconnectTimer],
   );
+
+  const joinLan = useCallback(
+    (hostUrl: string, code: string) => {
+      openLan(hostUrl, code, true);
+    },
+    [openLan],
+  );
+
+  const reconnectNow = useCallback(() => {
+    const info = reconnectInfoRef.current;
+    if (!info || info.kind === 'solo') return;
+    if (info.kind === 'online') {
+      openOnline(info.code, {
+        ...(info.spectate ? { asSpectator: true } : {}),
+        resetBackoff: true,
+      });
+    } else if (info.kind === 'lan') {
+      openLan(info.hostUrl, info.code, true);
+    }
+  }, [openOnline, openLan]);
 
   const joinSolo = useCallback(() => {
     recordJoin({ kind: 'solo' });
@@ -387,13 +445,14 @@ export function TransportProvider({ children }: { children: ReactNode }) {
     // solo match doesn't inherit the tiny wall and end after a couple
     // of turns. Mirrors the bot-scripts cleanup just above.
     w.__MAHJONG_TEST_WALL_DEPTH__ = undefined;
+    resetReconnectState();
     setTransport(null);
     setMatchCode(null);
     setStatus('idle');
     reconnectInfoRef.current = null;
     setJoinInfo(null);
     reset();
-  }, [reset, recorderFinalizeMatch]);
+  }, [reset, recorderFinalizeMatch, resetReconnectState]);
 
   const leave = useCallback(() => {
     transport?.send({ t: 'leave' });
@@ -438,33 +497,52 @@ export function TransportProvider({ children }: { children: ReactNode }) {
   );
 
   // Surface "Connecting…" / "Couldn't reach server" feedback to the
-  // lobby. On an online/LAN `closed` flip, also null the transport so
-  // the AppState foreground handler (or a user retry) can rejoin via
-  // the server's reconnect-grace window. Solo never closes unexpectedly.
-  //
-  // When the close arrives while the app is already foregrounded — the
-  // most common shape of "screen-lock blip" on Android, where the WS
-  // close fires *after* the AppState transition has settled — we also
-  // proactively re-join here. Without this, the AppState listener sees
-  // `transport` still non-null at the moment foreground fires and bails
-  // out, then the close lands a tick later but there's no subsequent
-  // foreground edge to retrigger it, so the user stays stuck on a dead
-  // transport until they manually retry.
+  // lobby and drive bounded exponential-backoff reconnection during an
+  // active online/LAN match. On a `closed` flip while foregrounded with
+  // an established match state, schedule a jittered backoff retry up to
+  // `BACKOFF_MAX_RETRIES`, then surface a manual Reconnect CTA instead
+  // of spinning in a tight loop. Initial lobby joins that fail before
+  // any state arrives stay `'closed'` immediately so the user sees the
+  // error line without waiting on retries.
   useEffect(() => {
     if (!transport) return;
     return transport.onStatus((s) => {
       setStatus(s);
+      if (s === 'open') {
+        resetReconnectState();
+        return;
+      }
       if (s !== 'closed') return;
       const info = reconnectInfoRef.current;
       if (!info || info.kind === 'solo') return;
       setTransport(null);
-      if (AppState.currentState === 'active') {
-        if (info.kind === 'online') {
-          joinOnline(info.code, info.spectate ? { asSpectator: true } : undefined);
-        } else if (info.kind === 'lan') joinLan(info.hostUrl, info.code);
+      if (AppState.currentState !== 'active') return;
+      if (useGame.getState().state === null) return;
+      const attempt = reconnectAttemptRef.current;
+      if (!shouldRetry(attempt)) {
+        setReconnectExhausted(true);
+        return;
       }
+      const delayMs = computeBackoffMs(attempt);
+      reconnectAttemptRef.current = attempt + 1;
+      setReconnectAttempt(attempt + 1);
+      clearReconnectTimer();
+      reconnectTimerRef.current = setTimeout(() => {
+        reconnectTimerRef.current = null;
+        const latest = reconnectInfoRef.current;
+        if (!latest || latest.kind === 'solo') return;
+        if (AppState.currentState !== 'active') return;
+        if (latest.kind === 'online') {
+          openOnline(latest.code, {
+            ...(latest.spectate ? { asSpectator: true } : {}),
+            resetBackoff: false,
+          });
+        } else if (latest.kind === 'lan') {
+          openLan(latest.hostUrl, latest.code, false);
+        }
+      }, delayMs);
     });
-  }, [transport, joinOnline, joinLan]);
+  }, [transport, openOnline, openLan, resetReconnectState, clearReconnectTimer]);
 
   useWireRouter({
     transport,
@@ -499,6 +577,9 @@ export function TransportProvider({ children }: { children: ReactNode }) {
       matchCode,
       hasTransport: transport !== null,
       status,
+      reconnectAttempt,
+      reconnectExhausted,
+      reconnectNow,
       resolvedHost,
       joinInfo,
       joinOnline,
@@ -517,6 +598,9 @@ export function TransportProvider({ children }: { children: ReactNode }) {
       matchCode,
       transport,
       status,
+      reconnectAttempt,
+      reconnectExhausted,
+      reconnectNow,
       resolvedHost,
       joinInfo,
       joinOnline,

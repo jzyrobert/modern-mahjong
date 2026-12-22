@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { useTransport } from '../../net/transport-context';
@@ -194,12 +195,15 @@ export function MenuRowsList({
   // restart hatch into the next-up lesson.
   const showTutorialRow = tutorialActive || tutorialsCompleted.length > 0;
   const tutorialTarget = nextLesson(tutorialsCompleted) ?? basicsLesson;
+  const [saveError, setSaveError] = useState(false);
 
   const onSaveMatch = () => {
     if (savedThisMatch) {
+      setSaveError(false);
       discardThisMatch();
     } else {
-      saveExplicit(replayQuota);
+      const ok = saveExplicit(replayQuota);
+      setSaveError(!ok);
     }
   };
   const onToggleAutoRecord = () => {
@@ -256,12 +260,21 @@ export function MenuRowsList({
       {draftActive ? (
         <MenuRow
           icon={savedThisMatch ? 'saved' : 'save'}
-          title={savedThisMatch ? 'Saved · tap to discard' : 'Save this match'}
-          hint={
-            savedThisMatch
-              ? 'Stays available in /replays. Tap to stop persisting further deltas.'
-              : 'Records this match to your replay library.'
+          title={
+            saveError
+              ? 'Save failed · storage full'
+              : savedThisMatch
+                ? 'Saved · tap to discard'
+                : 'Save this match'
           }
+          hint={
+            saveError
+              ? 'Browser storage is full — delete old replays in /replays and try again.'
+              : savedThisMatch
+                ? 'Stays available in /replays. Tap to stop persisting further deltas.'
+                : 'Records this match to your replay library.'
+          }
+          destructive={saveError}
           onPress={onSaveMatch}
           theme={theme}
         />

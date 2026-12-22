@@ -482,67 +482,78 @@ function ReplayRow({
         onCancel={() => setConfirmDelete(false)}
         onConfirm={doDelete}
       />
-      <Pressable
-        onPress={onOpen}
-        accessibilityRole="button"
-        accessibilityLabel={`Open replay from ${dateLabel}`}
-        onHoverIn={() => setHovered(true)}
-        onHoverOut={() => setHovered(false)}
-        style={({ pressed }) => ({
+      <View
+        style={{
           ...glass({ radius: 16 }),
           borderColor: localWon ? MENU.goldEdge : MENU.hairline,
           flexDirection: 'row',
-          gap: 14,
+          gap: 12,
           alignItems: 'stretch',
           padding: 14,
           marginBottom: 10,
-          ...(pressed ? { backgroundColor: 'rgba(24,34,28,0.75)' } : {}),
           ...HOVER_TRANSITION,
-          transform: [{ translateY: hovered && !pressed ? -2 : 0 }, { scale: pressed ? 0.99 : 1 }],
-        })}
+          transform: [{ translateY: hovered ? -2 : 0 }],
+        }}
       >
-        <View style={{ width: 60, flexShrink: 0, alignItems: 'center', gap: 6 }}>
-          {winner ? (
-            <WindEmblem wind={SEAT_WIND_GLYPH[winner.seat]} size={38} />
-          ) : (
-            <View
-              style={{
-                width: 38,
-                height: 38 * 1.32,
-                borderRadius: 6,
-                alignItems: 'center',
-                justifyContent: 'center',
-                backgroundColor: MENU.fill,
-                borderColor: MENU.hairline,
-                borderWidth: 1,
-              }}
-            >
-              <Text style={{ fontSize: 20, fontWeight: '800', color: MENU.text4 }}>—</Text>
+        <Pressable
+          onPress={onOpen}
+          accessibilityRole="button"
+          accessibilityLabel={`Open replay from ${dateLabel}`}
+          onHoverIn={() => setHovered(true)}
+          onHoverOut={() => setHovered(false)}
+          style={({ pressed }) => ({
+            flex: 1,
+            minWidth: 0,
+            flexDirection: 'row',
+            gap: 14,
+            alignItems: 'stretch',
+            borderRadius: 10,
+            opacity: pressed ? 0.85 : 1,
+          })}
+        >
+          <View style={{ width: 60, flexShrink: 0, alignItems: 'center', gap: 6 }}>
+            {winner ? (
+              <WindEmblem wind={SEAT_WIND_GLYPH[winner.seat]} size={38} />
+            ) : (
+              <View
+                style={{
+                  width: 38,
+                  height: 38 * 1.32,
+                  borderRadius: 6,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: MENU.fill,
+                  borderColor: MENU.hairline,
+                  borderWidth: 1,
+                }}
+              >
+                <Text style={{ fontSize: 20, fontWeight: '800', color: MENU.text4 }}>—</Text>
+              </View>
+            )}
+            {localWon ? <Pill tone="gold">★ WON</Pill> : isDraw ? <Pill>DRAW</Pill> : null}
+          </View>
+          <View style={{ flex: 1, minWidth: 0, gap: 10 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <Pill tone={badge.tone}>{badge.label}</Pill>
+              <Text style={{ fontSize: 13, fontWeight: '800', color: MENU.text }}>{dateLabel}</Text>
+              <View style={{ flex: 1 }} />
+              <Text style={TYPE.small}>
+                {header.handsPlayed} hand{header.handsPlayed === 1 ? '' : 's'} · {durationLabel}
+              </Text>
             </View>
-          )}
-          {localWon ? <Pill tone="gold">★ WON</Pill> : isDraw ? <Pill>DRAW</Pill> : null}
-        </View>
-        <View style={{ flex: 1, minWidth: 0, gap: 10 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <Pill tone={badge.tone}>{badge.label}</Pill>
-            <Text style={{ fontSize: 13, fontWeight: '800', color: MENU.text }}>{dateLabel}</Text>
-            <View style={{ flex: 1 }} />
-            <Text style={TYPE.small}>
-              {header.handsPlayed} hand{header.handsPlayed === 1 ? '' : 's'} · {durationLabel}
-            </Text>
+            <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+              {SEATS.map((seat) => (
+                <ScoreChip
+                  key={seat}
+                  seat={seat}
+                  header={header}
+                  position={positions[seat]}
+                  isWinner={winner !== null && seat === winner.seat}
+                />
+              ))}
+            </View>
           </View>
-          <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
-            {SEATS.map((seat) => (
-              <ScoreChip
-                key={seat}
-                seat={seat}
-                header={header}
-                position={positions[seat]}
-                isWinner={winner !== null && seat === winner.seat}
-              />
-            ))}
-          </View>
-        </View>
+        </Pressable>
         <View
           style={{
             flexDirection: narrow ? 'column' : 'row',
@@ -570,22 +581,26 @@ function ReplayRow({
           >
             <TrashIcon size={14} color={MENU.text3} />
           </Pressable>
-          <View
-            style={{
+          <Pressable
+            onPress={onOpen}
+            accessibilityRole="button"
+            accessibilityLabel={`Play replay from ${dateLabel}`}
+            hitSlop={6}
+            style={({ pressed }) => ({
               width: 32,
               height: 32,
               borderRadius: 999,
-              backgroundColor: MENU.goldTint,
+              backgroundColor: pressed ? MENU.goldEdge : MENU.goldTint,
               borderColor: MENU.goldEdge,
               borderWidth: 1,
               alignItems: 'center',
               justifyContent: 'center',
-            }}
+            })}
           >
             <PlayIcon size={14} color={MENU.goldHi} />
-          </View>
+          </Pressable>
         </View>
-      </Pressable>
+      </View>
     </>
   );
 }

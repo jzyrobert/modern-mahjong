@@ -79,14 +79,28 @@ sleep 12
 "$ADB" shell screencap -p /sdcard/01.png
 "$ADB" pull /sdcard/01.png "$OUT_DIR/01-lobby.png" >/dev/null
 
-# The LAN card lives below the fold. The lobby has grown over time
-# (5 tutorial rows + a Replays card before the LAN card) so a fixed
-# scroll count is fragile — instead, scroll a few times and bail out
-# of the loop as soon as "Host LAN match"'s bounds resolve to a real
-# coordinate. uiautomator reports `[0,0][0,0]` for off-screen Views,
-# so without this check `tap` would click the screen corner and the
-# downstream assertion would fail waiting for a /match navigation
-# that never happened.
+# On portrait phones the LAN section starts collapsed behind a
+# `SecondaryRow` ("LAN / offline") — "Host LAN match" does not render
+# until that row is tapped open. Check whether "Host LAN match" is
+# already reachable (tablet / landscape); if not, scroll to and tap
+# "LAN / offline" first, then scroll until "Host LAN match" has real
+# non-zero bounds.
+echo "→ Ensuring 'LAN / offline' section is expanded"
+if ! center_of "Host LAN match" >/dev/null 2>&1; then
+  for attempt in 1 2 3 4 5 6; do
+    lan_coords=$(center_of "LAN / offline" 2>/dev/null || true)
+    read -r lx ly <<<"$lan_coords"
+    if [ -n "${lx:-}" ] && [ -n "${ly:-}" ] && [ "$lx" -gt 0 ] && [ "$ly" -gt 0 ]; then
+      echo "  expanding 'LAN / offline' at $lan_coords after $((attempt - 1)) scroll(s)"
+      "$ADB" shell input tap "$lx" "$ly"
+      sleep 1
+      break
+    fi
+    "$ADB" shell input swipe 540 1500 540 500 600
+    sleep 1
+  done
+fi
+
 echo "→ Scrolling until 'Host LAN match' is reachable"
 for attempt in 1 2 3 4 5 6; do
   coords=$(center_of "Host LAN match" 2>/dev/null || true)

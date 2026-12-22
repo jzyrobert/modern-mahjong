@@ -5,8 +5,11 @@ import type { PerfMonitor } from './perf';
  * The single requestAnimationFrame loop. Render-on-demand: each
  * registered updater returns `true` while it still has motion; when
  * every updater is quiet and nobody called `requestRender()`, the loop
- * keeps ticking (cheap — no GPU work) but skips `renderer.render`. Tab
- * hidden → the loop pauses entirely.
+ * stops scheduling `requestAnimationFrame` entirely (zero 60–120 Hz JS
+ * wakeups while idle) and wakes back up on `requestRender()` / `add()`.
+ * While idle, a lightweight 1 Hz timer keeps `__MAHJONG_PERF__` fresh
+ * so idle state + sample counters stay observable. Tab hidden → both
+ * rAF and idle timer pause.
  */
 export type Updater = (dt: number, now: number) => boolean;
 
@@ -20,9 +23,12 @@ export interface LoopOptions {
   overBudgetWindowMs?: number | undefined;
 }
 
+const IDLE_PUBLISH_MS = 1000;
+
 export class Loop {
   private updaters = new Set<Updater>();
   private raf = 0;
+  private idleTimer: ReturnType<typeof setInterval> | null = null;
   private running = false;
   private last = 0;
   private dirty = true;
@@ -34,9 +40,14 @@ export class Loop {
 
   constructor(private readonly opts: LoopOptions) {}
 
+  private isVisible(): boolean {
+    return typeof document === 'undefined' || document.visibilityState !== 'hidden';
+  }
+
   add(u: Updater): () => void {
     this.updaters.add(u);
     this.dirty = true;
+    if (this.running && !this.raf && this.isVisible()) this.resume();
     return () => {
       this.updaters.delete(u);
     };
@@ -44,6 +55,7 @@ export class Loop {
 
   requestRender(): void {
     this.dirty = true;
+    if (this.running && !this.raf && this.isVisible()) this.resume();
   }
 
   /**
@@ -69,7 +81,7 @@ export class Loop {
     this.running = true;
     this.last = performance.now();
     document.addEventListener('visibilitychange', this.visibilityHandler);
-    if (document.visibilityState !== 'hidden') this.resume();
+    if (this.isVisible()) this.resume();
   }
 
   stop(): void {
@@ -78,19 +90,40 @@ export class Loop {
     this.pause();
   }
 
+  private clearIdleTimer(): void {
+    if (this.idleTimer !== null) {
+      clearInterval(this.idleTimer);
+      this.idleTimer = null;
+    }
+  }
+
+  private enterIdle(): void {
+    this.raf = 0;
+    if (!this.running || !this.isVisible() || this.idleTimer !== null) return;
+    this.idleTimer = setInterval(() => {
+      if (!this.running || this.raf !== 0 || !this.isVisible()) {
+        this.clearIdleTimer();
+        return;
+      }
+      this.opts.perf.maybePublish(performance.now());
+    }, IDLE_PUBLISH_MS);
+  }
+
   private pause(): void {
+    this.clearIdleTimer();
     if (this.raf) cancelAnimationFrame(this.raf);
     this.raf = 0;
   }
 
   private resume(): void {
+    this.clearIdleTimer();
     if (this.raf) return;
     this.last = performance.now();
     this.raf = requestAnimationFrame(this.tick);
   }
 
   private tick = (now: number): void => {
-    this.raf = requestAnimationFrame(this.tick);
+    this.raf = 0;
     // Clamp dt so a background tab returning doesn't teleport tweens.
     const dt = Math.min(0.1, Math.max(0, (now - this.last) / 1000));
     this.last = now;
@@ -124,5 +157,12 @@ export class Loop {
     // the once-a-second window — otherwise a scene that idles after one
     // frame can leave `__MAHJONG_PERF__` frozen at "renders: 0".
     this.opts.perf.maybePublish(now, rendered && !live);
+    if (this.running && this.isVisible()) {
+      if (live || this.dirty) {
+        this.raf = requestAnimationFrame(this.tick);
+      } else {
+        this.enterIdle();
+      }
+    }
   };
 }

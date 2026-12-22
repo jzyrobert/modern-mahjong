@@ -1,6 +1,7 @@
 import type { Action, GameState, Tile as MTile, Seat } from '@mahjong/game-logic';
 import { ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import type { TransportStatus } from '../../net/transport';
 import type { LobbyState } from '../../state/game';
 import type { FeltSkin } from '../../state/game';
 import { ResultPanel } from '../ResultPanel';
@@ -8,6 +9,7 @@ import { TutorialTarget } from '../tutorial/TargetRegistry';
 import { ChatBubbles } from './ChatBubbles';
 import { ClaimAnnouncementToast } from './ClaimAnnouncementToast';
 import { ClaimMissedToast } from './ClaimMissedToast';
+import { ConnectionBanner } from './ConnectionBanner';
 import { DrawTileOverlay } from './DrawTileOverlay';
 import { LandscapeShell } from './LandscapeShell';
 import { MatchModals } from './MatchModals';
@@ -32,15 +34,12 @@ interface MobileShellProps {
    *  on the "Declare win" label so they can decide whether to commit.
    *  Null when `canTsumo` is false. */
   tsumoFaan: number | null;
-  /** When set, the user's concealed hand has 4 copies of this face;
-   *  shows a "Declare gang (concealed)" button next to the tsumo
-   *  affordance. */
-  concealedGangTile: MTile | null;
-  /** When set, the user holds an existing peng meld of this face AND
-   *  the fourth copy is in their concealed hand — surfaces a
-   *  "Promote gang" button next to the tsumo / concealed-gang
-   *  affordances. Dispatches `declareGangPromoted`. */
-  promotedGangTile: MTile | null;
+  concealedGangTiles: readonly MTile[];
+  promotedGangTiles: readonly MTile[];
+  connectionStatus?: 'idle' | TransportStatus | undefined;
+  reconnectAttempt?: number | undefined;
+  reconnectExhausted?: boolean | undefined;
+  onReconnect?: (() => void) | undefined;
   hasClaimOption: boolean;
   /** Seat that would draw next once claims resolve. Drives the
    *  "next about to draw" gold halo on the next-seat's `OppHandStrip`
@@ -129,8 +128,12 @@ export function MobileShell(props: MobileShellProps) {
     needsDraw,
     canTsumo,
     tsumoFaan,
-    concealedGangTile,
-    promotedGangTile,
+    concealedGangTiles,
+    promotedGangTiles,
+    connectionStatus = 'open',
+    reconnectAttempt = 0,
+    reconnectExhausted = false,
+    onReconnect,
     hasClaimOption,
     nextDrawerSeat,
     aboutToDraw,
@@ -170,6 +173,14 @@ export function MobileShell(props: MobileShellProps) {
   return (
     <View style={{ flex: 1, backgroundColor: felt.top }}>
       <SafeAreaView style={{ flex: 1, backgroundColor: felt.top }} edges={['top', 'bottom']}>
+        <ConnectionBanner
+          status={connectionStatus}
+          isSolo={matchCode === 'SOLO'}
+          reconnectAttempt={reconnectAttempt}
+          reconnectExhausted={reconnectExhausted}
+          onReconnect={onReconnect}
+          theme="paper"
+        />
         {isLandscape ? (
           <LandscapeShell
             state={state}
@@ -181,8 +192,8 @@ export function MobileShell(props: MobileShellProps) {
             needsDraw={needsDraw}
             canTsumo={canTsumo}
             tsumoFaan={tsumoFaan}
-            concealedGangTile={concealedGangTile}
-            promotedGangTile={promotedGangTile}
+            concealedGangTiles={concealedGangTiles}
+            promotedGangTiles={promotedGangTiles}
             hasClaimOption={hasClaimOption}
             nextDrawerSeat={nextDrawerSeat}
             aboutToDraw={aboutToDraw}
@@ -214,8 +225,8 @@ export function MobileShell(props: MobileShellProps) {
             needsDraw={needsDraw}
             canTsumo={canTsumo}
             tsumoFaan={tsumoFaan}
-            concealedGangTile={concealedGangTile}
-            promotedGangTile={promotedGangTile}
+            concealedGangTiles={concealedGangTiles}
+            promotedGangTiles={promotedGangTiles}
             hasClaimOption={hasClaimOption}
             nextDrawerSeat={nextDrawerSeat}
             aboutToDraw={aboutToDraw}

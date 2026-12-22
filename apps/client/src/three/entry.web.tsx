@@ -1,96 +1,77 @@
-import type { ComponentType } from 'react';
-import {
-  getCameraMotion,
-  getRiverInterior,
-  subscribeCameraMotion,
-  subscribeRiverInterior,
-} from './core/sceneRects';
-import type { ReplayHudLayout, TutorialSceneRects } from './entry';
+import { type ComponentType, type ReactNode, Suspense, lazy } from 'react';
+import { MENU } from '../ui/menu/palette';
 import { Menu3DHero as MenuHero } from './menu/Menu3DBackdrop';
-import { type ReplayShelf3DProps, ReplayShelf3D as Shelf } from './menu/ReplayShelf3D';
-import { ReplayTable3D as ReplayTable, type ReplayTable3DProps } from './replay/ReplayTable3D';
-import {
-  desktopBadgeSlots,
-  landscapeBadgeSlots,
-  portraitApronFor,
-  replayCameraFor,
-  replayChromeFor,
-} from './replay/layout';
-import {
-  SettingsPreview3D as SettingsPreview,
-  type SettingsPreview3DProps,
-} from './settings/SettingsPreview3D';
-import { Table3DShell as Shell, type Table3DShellProps } from './table/Table3DShell';
-import {
-  PORTRAIT_STRIP_H,
-  PORTRAIT_STRIP_TOP,
-  classifyViewport,
-  portraitDiceBandShort as diceBandShort,
-  portraitDiceLessonTop as diceLessonTop,
-  heldHandTopPx,
-} from './table/cameraPresets';
-import { type Lobby3DViewProps, LobbyGlass } from './table/hud/LobbyGlass';
-import { Tutorial3D as Tutorial } from './tutorial/Tutorial3D';
+import type { ReplayShelf3DProps } from './menu/ReplayShelf3D';
+import type { ReplayTable3DProps } from './replay/ReplayTable3D';
+import type { SettingsPreview3DProps } from './settings/SettingsPreview3D';
+import type { Table3DShellProps } from './table/Table3DShell';
+import type { Lobby3DViewProps } from './table/hud/LobbyGlass';
+
+export {
+  portraitDiceBandShort,
+  portraitDiceLessonTop,
+  portraitHeldHandTop,
+  portraitStripBottom,
+  replayHudLayout,
+  tutorialSceneRects,
+} from './entryHelpers.web';
+
+type ScenesModule = typeof import('./scenes.web');
+
+let scenesPromise: Promise<ScenesModule> | null = null;
+function loadScenes(): Promise<ScenesModule> {
+  if (!scenesPromise) scenesPromise = import('./scenes.web');
+  return scenesPromise;
+}
 
 /**
  * Web entry for the Three.js layer — see `entry.tsx` for the platform
- * split. Types mirror the native stub exactly so call sites can be
- * written once with a null check.
+ * split. Every heavy 3D view is code-split via the single async chunk
+ * `scenes.web.ts` + `React.lazy` so `three` is neither in `entry-*.js`
+ * nor hoisted into `__common-*.js`. `Menu3DHero` defers the same chunk
+ * behind FCP + idle, and pure layout helpers live in `entryHelpers.web.ts`
+ * (zero `three` imports).
  */
-export const Table3DShell: ComponentType<Table3DShellProps> | null = Shell;
+function lazy3D<P extends object>(
+  pick: (m: ScenesModule) => ComponentType<P>,
+  fallback: ReactNode = null,
+): ComponentType<P> {
+  const LazyComp = lazy(() => loadScenes().then((m) => ({ default: pick(m) })));
+  return function Lazy3DWrapper(props: P) {
+    return (
+      <Suspense fallback={fallback}>
+        <LazyComp {...props} />
+      </Suspense>
+    );
+  };
+}
+
+const VOID_FALLBACK = (
+  <div
+    style={{
+      position: 'fixed',
+      inset: 0,
+      backgroundColor: MENU.void0,
+    }}
+  />
+);
+
+export const Table3DShell: ComponentType<Table3DShellProps> | null = lazy3D(
+  (m) => m.Table3DShell,
+  VOID_FALLBACK,
+);
 export const Menu3DHero: ComponentType<Record<string, never>> | null = MenuHero;
-export const SettingsPreview3D: ComponentType<SettingsPreview3DProps> | null = SettingsPreview;
-export const Tutorial3D: ComponentType<Record<string, never>> | null = Tutorial;
-export const Lobby3DView: ComponentType<Lobby3DViewProps> | null = LobbyGlass;
-export const ReplayShelf3D: ComponentType<ReplayShelf3DProps> | null = Shelf;
-export const ReplayTable3D: ComponentType<ReplayTable3DProps> | null = ReplayTable;
-/** Glass replay chrome maths (see `entry.tsx`). */
-export const replayHudLayout: ReplayHudLayout | null = {
-  chrome: replayChromeFor,
-  badgeSlots: (width, height, insets, opts) => {
-    const chrome = replayChromeFor(width, height, insets);
-    if (chrome.cls === 'desktop')
-      return desktopBadgeSlots(
-        replayCameraFor(width, height, insets.top),
-        width,
-        height,
-        chrome,
-        opts ?? {},
-      );
-    if (chrome.cls === 'phone-landscape') return landscapeBadgeSlots(width, chrome, insets);
-    return null;
-  },
-  apron: (width, height, insets) => portraitApronFor(width, height, insets.top),
-};
-/** Scene bounds the tutorial overlay clips its targets to (`core/sceneRects`). */
-export const tutorialSceneRects: TutorialSceneRects | null = {
-  subscribe: subscribeRiverInterior,
-  getRiverInterior,
-  subscribeCamera: subscribeCameraMotion,
-  getCameraMotion,
-};
-/** Top of the held hand on phone portrait (see `entry.tsx`). */
-export const portraitHeldHandTop: ((width: number, height: number) => number | null) | null = (
-  width,
-  height,
-) => (classifyViewport(width, height) === 'phone-portrait' ? heldHandTopPx(width, height) : null);
-/** Short dice band on portrait (see `entry.tsx`). */
-export const portraitDiceBandShort: ((width: number, height: number) => boolean | null) | null = (
-  width,
-  height,
-) => (classifyViewport(width, height) === 'phone-portrait' ? diceBandShort(width, height) : null);
-/** Dice card top while a lesson spotlights it on a short portrait phone (see `entry.tsx`). */
-export const portraitDiceLessonTop:
-  | ((width: number, height: number, topInset: number, diceCardH: number | null) => number | null)
-  | null = (width, height, topInset, diceCardH) =>
-  classifyViewport(width, height) === 'phone-portrait'
-    ? diceLessonTop(width, height, topInset, diceCardH)
-    : null;
-/** Bottom of the portrait seat strip (see `entry.tsx`). */
-export const portraitStripBottom: ((width: number, height: number) => number | null) | null = (
-  width,
-  height,
-) =>
-  classifyViewport(width, height) === 'phone-portrait'
-    ? PORTRAIT_STRIP_TOP + PORTRAIT_STRIP_H
-    : null;
+export const SettingsPreview3D: ComponentType<SettingsPreview3DProps> | null = lazy3D(
+  (m) => m.SettingsPreview3D,
+);
+export const Tutorial3D: ComponentType<Record<string, never>> | null = lazy3D((m) => m.Tutorial3D);
+export const Lobby3DView: ComponentType<Lobby3DViewProps> | null = lazy3D(
+  (m) => m.LobbyGlass,
+  VOID_FALLBACK,
+);
+export const ReplayShelf3D: ComponentType<ReplayShelf3DProps> | null = lazy3D(
+  (m) => m.ReplayShelf3D,
+);
+export const ReplayTable3D: ComponentType<ReplayTable3DProps> | null = lazy3D(
+  (m) => m.ReplayTable3D,
+);
