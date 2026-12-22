@@ -183,7 +183,7 @@ jobs:
           ls -la modern-mahjong-v*.apk
 
       - name: 📦 Upload build artifacts to GitHub
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: app-builds
           # Dev APK temporarily disabled (see commented Build Development
