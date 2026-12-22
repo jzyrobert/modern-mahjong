@@ -1,0 +1,365 @@
+import {
+  type CloudReplayCreateResponse,
+  type CloudReplayResponse,
+  REPLAY_ID_RE,
+  REPLAY_MAX_BYTES,
+  cloudReplayUploadSchema,
+  sanitizeWireText,
+} from '@mahjong/protocol';
+import { logEvent } from './log.js';
+
+/**
+ * Cloud replay share links backed by D1 (`migrations/0003_replays.sql`):
+ *
+ * - `POST /replays`     — validates a replay envelope up to 128 KiB, assigns
+ *                         a URL-safe 10-char ID, persists to D1, prunes stale/
+ *                         overflow rows, and returns `201 { id, createdAt }`.
+ * - `GET  /replays/:id` — validates ID, returns `200 { id, createdAt, title,
+ *                         views, payload }` (publicly cacheable for 5 min),
+ *                         and increments `views` best-effort via `waitUntil`.
+ */
+export interface ReplaysEnv {
+  STATS?: D1Database;
+  STATS_DB?: D1Database;
+}
+
+export const REPLAY_MAX_ROWS = 2_000;
+export const REPLAY_MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000;
+
+const REPLAY_ID_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+const REPLAY_ID_LEN = 10;
+
+const CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type',
+  'Access-Control-Max-Age': '86400',
+} as const;
+
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+} as const;
+
+const JSON_NO_STORE_HEADERS = {
+  ...CORS_HEADERS,
+  ...SECURITY_HEADERS,
+  'Content-Type': 'application/json',
+  'Cache-Control': 'no-store',
+} as const;
+
+const JSON_CACHEABLE_HEADERS = {
+  ...CORS_HEADERS,
+  ...SECURITY_HEADERS,
+  'Content-Type': 'application/json',
+  'Cache-Control': 'public, max-age=300',
+} as const;
+
+const textEncoder = new TextEncoder();
+
+interface RateBucket {
+  tokens: number;
+  lastRefillMs: number;
+}
+
+const UPLOAD_BURST = 10;
+const UPLOAD_RATE_PER_MS = 1 / 10_000; // 1 upload per 10s sustained
+const MAX_RATE_BUCKETS = 1024;
+const uploadBuckets = new Map<string, RateBucket>();
+
+function allowUpload(clientKey: string, now: number): boolean {
+  let bucket = uploadBuckets.get(clientKey);
+  if (!bucket) {
+    if (uploadBuckets.size >= MAX_RATE_BUCKETS) {
+      const oldest = uploadBuckets.keys().next().value;
+      if (oldest !== undefined) uploadBuckets.delete(oldest);
+    }
+    bucket = { tokens: UPLOAD_BURST, lastRefillMs: now };
+    uploadBuckets.set(clientKey, bucket);
+  }
+  const elapsed = Math.max(0, now - bucket.lastRefillMs);
+  bucket.tokens = Math.min(UPLOAD_BURST, bucket.tokens + elapsed * UPLOAD_RATE_PER_MS);
+  bucket.lastRefillMs = now;
+  if (bucket.tokens < 1) return false;
+  bucket.tokens -= 1;
+  return true;
+}
+
+/** Reset per-isolate rate limiter state (exported for unit tests). */
+export function resetReplayRateLimits(): void {
+  uploadBuckets.clear();
+}
+
+/** Generate a URL-safe random 10-char ID using Web Crypto. */
+export function generateReplayId(): string {
+  const bytes = new Uint8Array(REPLAY_ID_LEN);
+  crypto.getRandomValues(bytes);
+  let out = '';
+  for (let i = 0; i < REPLAY_ID_LEN; i++) {
+    out += REPLAY_ID_ALPHABET[bytes[i]! & 63]!;
+  }
+  return out;
+}
+
+async function readTextWithByteLimit(
+  req: Request,
+  maxBytes: number,
+): Promise<{ ok: true; text: string; byteLength: number } | { ok: false; tooLarge: true }> {
+  const contentLength = req.headers.get('content-length');
+  if (contentLength !== null) {
+    const declared = Number(contentLength);
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      return { ok: false, tooLarge: true };
+    }
+  }
+  if (!req.body) return { ok: true, text: '', byteLength: 0 };
+
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        return { ok: false, tooLarge: true };
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { ok: true, text: new TextDecoder().decode(merged), byteLength: total };
+}
+
+export interface HandleReplaysOptions {
+  /** Override max retained rows (defaults to `REPLAY_MAX_ROWS`; injectable for tests). */
+  maxRows?: number;
+  /** Override max retention age in ms (defaults to `REPLAY_MAX_AGE_MS`). */
+  maxAgeMs?: number;
+}
+
+/** Returns a response for `/replays` or `/replays/:id`, or `null` for other paths. */
+export async function handleReplays(
+  req: Request,
+  env: ReplaysEnv,
+  ctx: ExecutionContext,
+  opts: HandleReplaysOptions = {},
+): Promise<Response | null> {
+  const { pathname } = new URL(req.url);
+  if (pathname !== '/replays' && !pathname.startsWith('/replays/')) return null;
+
+  if (req.method === 'OPTIONS') {
+    return new Response(null, { headers: { ...CORS_HEADERS, ...SECURITY_HEADERS } });
+  }
+
+  if (pathname === '/replays' && req.method === 'POST') {
+    return uploadReplay(req, env, opts);
+  }
+
+  if (pathname.startsWith('/replays/') && req.method === 'GET') {
+    const rest = pathname.slice('/replays/'.length);
+    if (rest.includes('/')) {
+      return new Response(JSON.stringify({ error: 'not found' }), {
+        status: 404,
+        headers: JSON_NO_STORE_HEADERS,
+      });
+    }
+    return fetchReplay(decodeURIComponent(rest), env, ctx);
+  }
+
+  return new Response(JSON.stringify({ error: 'not found' }), {
+    status: 404,
+    headers: JSON_NO_STORE_HEADERS,
+  });
+}
+
+async function uploadReplay(
+  req: Request,
+  env: ReplaysEnv,
+  opts: HandleReplaysOptions,
+): Promise<Response> {
+  const db = env.STATS ?? env.STATS_DB;
+  if (!db) {
+    return new Response(JSON.stringify({ error: 'replays not configured' }), {
+      status: 503,
+      headers: JSON_NO_STORE_HEADERS,
+    });
+  }
+
+  const now = Date.now();
+  const clientIp = req.headers.get('cf-connecting-ip') ?? 'anonymous';
+  if (!allowUpload(clientIp, now)) {
+    logEvent('warn', 'replay_rate_limited', {
+      clientKey: clientIp === 'anonymous' ? 'anon' : 'ip',
+    });
+    return new Response(JSON.stringify({ error: 'too many replay uploads' }), {
+      status: 429,
+      headers: JSON_NO_STORE_HEADERS,
+    });
+  }
+
+  const body = await readTextWithByteLimit(req, REPLAY_MAX_BYTES);
+  if (!body.ok) {
+    return new Response(JSON.stringify({ error: 'replay exceeds 128 KiB limit' }), {
+      status: 413,
+      headers: JSON_NO_STORE_HEADERS,
+    });
+  }
+
+  let raw: unknown;
+  try {
+    raw = JSON.parse(body.text);
+  } catch {
+    return new Response(JSON.stringify({ error: 'invalid JSON' }), {
+      status: 400,
+      headers: JSON_NO_STORE_HEADERS,
+    });
+  }
+
+  const parsed = cloudReplayUploadSchema.safeParse(raw);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    const detail = issue
+      ? `${issue.path.length > 0 ? `${issue.path.join('.')}: ` : ''}${issue.message}`.slice(0, 160)
+      : 'invalid replay envelope';
+    return new Response(JSON.stringify({ error: detail }), {
+      status: 400,
+      headers: JSON_NO_STORE_HEADERS,
+    });
+  }
+
+  const { version, record, title: explicitTitle } = parsed.data;
+  const fallbackTitle = `${record.header.matchCode} · ${record.header.handsPlayed} hand${record.header.handsPlayed === 1 ? '' : 's'}`;
+  const title = (explicitTitle ?? sanitizeWireText(fallbackTitle).slice(0, 120)) || null;
+  const serializedPayload = JSON.stringify({ version, record });
+  const sizeBytes = textEncoder.encode(serializedPayload).byteLength;
+  if (sizeBytes > REPLAY_MAX_BYTES) {
+    return new Response(JSON.stringify({ error: 'replay exceeds 128 KiB limit' }), {
+      status: 413,
+      headers: JSON_NO_STORE_HEADERS,
+    });
+  }
+
+  const id = generateReplayId();
+  const maxRows = opts.maxRows ?? REPLAY_MAX_ROWS;
+  const cutoffMs = now - (opts.maxAgeMs ?? REPLAY_MAX_AGE_MS);
+
+  try {
+    await db.batch([
+      db
+        .prepare(
+          `INSERT INTO replays (id, created_at, size_bytes, title, payload, views)
+           VALUES (?, ?, ?, ?, ?, 0)`,
+        )
+        .bind(id, now, sizeBytes, title, serializedPayload),
+      db.prepare('DELETE FROM replays WHERE created_at < ?').bind(cutoffMs),
+      db
+        .prepare(
+          `DELETE FROM replays
+           WHERE id IN (
+             SELECT id FROM replays ORDER BY created_at DESC LIMIT -1 OFFSET ?
+           )`,
+        )
+        .bind(maxRows),
+    ]);
+  } catch (e) {
+    logEvent('error', 'replay_write_error', { id, error: String(e) });
+    return new Response(JSON.stringify({ error: 'failed to store replay' }), {
+      status: 500,
+      headers: JSON_NO_STORE_HEADERS,
+    });
+  }
+
+  logEvent('info', 'replay_created', { id, sizeBytes, frames: record.frames.length });
+  const resBody: CloudReplayCreateResponse = { id, createdAt: now };
+  return new Response(JSON.stringify(resBody), {
+    status: 201,
+    headers: JSON_NO_STORE_HEADERS,
+  });
+}
+
+interface ReplayRow {
+  id: string;
+  created_at: number;
+  title: string | null;
+  views: number;
+  payload: string;
+}
+
+async function fetchReplay(id: string, env: ReplaysEnv, ctx: ExecutionContext): Promise<Response> {
+  const db = env.STATS ?? env.STATS_DB;
+  if (!db) {
+    return new Response(JSON.stringify({ error: 'replays not configured' }), {
+      status: 503,
+      headers: JSON_NO_STORE_HEADERS,
+    });
+  }
+
+  if (!REPLAY_ID_RE.test(id)) {
+    return new Response(JSON.stringify({ error: 'invalid replay id' }), {
+      status: 400,
+      headers: JSON_NO_STORE_HEADERS,
+    });
+  }
+
+  let row: ReplayRow | undefined;
+  try {
+    const res = await db.batch([
+      db.prepare('SELECT id, created_at, title, views, payload FROM replays WHERE id = ?').bind(id),
+    ]);
+    row = res[0]?.results?.[0] as ReplayRow | undefined;
+  } catch (e) {
+    logEvent('error', 'replay_read_error', { id, error: String(e) });
+    return new Response(JSON.stringify({ error: 'failed to load replay' }), {
+      status: 500,
+      headers: JSON_NO_STORE_HEADERS,
+    });
+  }
+
+  if (!row) {
+    return new Response(JSON.stringify({ error: 'replay not found' }), {
+      status: 404,
+      headers: JSON_NO_STORE_HEADERS,
+    });
+  }
+
+  let payload: CloudReplayResponse['payload'];
+  try {
+    payload = JSON.parse(row.payload) as CloudReplayResponse['payload'];
+  } catch (e) {
+    logEvent('error', 'replay_corrupt_payload', { id, error: String(e) });
+    return new Response(JSON.stringify({ error: 'corrupt replay payload' }), {
+      status: 500,
+      headers: JSON_NO_STORE_HEADERS,
+    });
+  }
+
+  ctx.waitUntil(
+    db
+      .batch([db.prepare('UPDATE replays SET views = views + 1 WHERE id = ?').bind(id)])
+      .then(() => undefined)
+      .catch((e) => logEvent('warn', 'replay_view_increment_error', { id, error: String(e) })),
+  );
+
+  const resBody: CloudReplayResponse = {
+    id: row.id,
+    createdAt: Number(row.created_at),
+    title: row.title,
+    views: Number(row.views ?? 0) + 1,
+    payload,
+  };
+  return new Response(JSON.stringify(resBody), {
+    status: 200,
+    headers: JSON_CACHEABLE_HEADERS,
+  });
+}

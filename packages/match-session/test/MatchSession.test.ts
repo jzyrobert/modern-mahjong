@@ -1464,4 +1464,110 @@ describe('MatchSession — lifecycle, timers & resilience fixes', () => {
     restored.restore(JSON.parse(JSON.stringify(s.snapshot())));
     expect(restored.getHandMetadata()).toEqual(metaBefore);
   });
+
+  it('threads injectable now() into reduce() and supports new RuleConfig fields + round-wind progression', () => {
+    let clock = 500_000;
+    const s = new MatchSession({ botPaceMs: 0, now: () => clock });
+    helloAs(s, 'c0', 'p0', 'Host');
+    helloAs(s, 'c1', 'p1', 'Guest1');
+    helloAs(s, 'c2', 'p2', 'Guest2');
+    helloAs(s, 'c3', 'p3', 'Guest3');
+
+    // Apply Wave 2 RuleConfig fields (faanMax, payoutMode, discarderPaysAll, matchLength).
+    const rulesOut = s.applyClientMessage('c0', {
+      t: 'action',
+      action: {
+        t: 'setRules',
+        rules: {
+          faanMin: 0,
+          faanMax: 10,
+          payoutMode: 'hk-exponential',
+          discarderPaysAll: false,
+          matchLength: 'east',
+          turnTimeoutMs: 15_000,
+        },
+      },
+    });
+    expect(pickSends(rulesOut, 'c0').filter((m) => m.t === 'error')).toHaveLength(0);
+    expect(s.getState().rules).toMatchObject({
+      faanMax: 10,
+      payoutMode: 'hk-exponential',
+      discarderPaysAll: false,
+      matchLength: 'east',
+    });
+
+    // startHand uses injected clock (500_000) rather than Date.now().
+    s.applyClientMessage('c0', { t: 'action', action: { t: 'startHand', seed: 5, dealer: 0 } });
+    expect(s.getState().turnDeadlineMs).toBe(515_000);
+    expect(s.getState().roundStartDealer).toBe(0);
+
+    // Discard uses injected clock (502_000) for claim window deadlines when opened.
+    clock = 502_000;
+    const discardTile = s.getState().hands[0][0]!;
+    s.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'discard', seat: 0, tile: discardTile },
+    });
+    if (s.getState().phase === 'awaitingClaims' && s.getState().pendingClaims) {
+      expect(s.getState().pendingClaims!.deadlineMs).toBe(
+        502_000 + s.getState().rules.claimWindowMs,
+      );
+    }
+
+    // Simulate resolved hand where dealer=3 (last dealer of East round) lost to seat 1 → wraps to seat 0.
+    const snap = s.snapshot();
+    snap.state = {
+      ...snap.state,
+      phase: 'resolved',
+      dealer: 3,
+      roundStartDealer: 0,
+      prevailingWind: 'E',
+      lastResult: {
+        kind: 'win',
+        winner: 1,
+        from: 3,
+        tile: { kind: 'honor', honor: 'E', copy: 0 },
+        selfDraw: false,
+        faan: 3,
+        breakdown: [],
+      },
+    };
+
+    // Under matchLength: 'east', starting another hand after East finishes returns MATCH_COMPLETE.
+    const eastDone = new MatchSession({ now: () => clock });
+    eastDone.restore(snap);
+    eastDone.attachAll(
+      new Map([
+        ['p0', 'c0'],
+        ['p1', 'c1'],
+        ['p2', 'c2'],
+        ['p3', 'c3'],
+      ]),
+    );
+    const blocked = eastDone.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'startHand', seed: 99 },
+    });
+    expect(pickSends(blocked, 'c0')[0]).toMatchObject({ t: 'error', code: 'MATCH_COMPLETE' });
+
+    // Under matchLength: 'full', starting the next hand automatically advances prevailingWind E → S and dealer 3 → 0.
+    snap.state = { ...snap.state, rules: { ...snap.state.rules, matchLength: 'full' } };
+    const fullMatch = new MatchSession({ now: () => clock });
+    fullMatch.restore(snap);
+    fullMatch.attachAll(
+      new Map([
+        ['p0', 'c0'],
+        ['p1', 'c1'],
+        ['p2', 'c2'],
+        ['p3', 'c3'],
+      ]),
+    );
+    const nextHand = fullMatch.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'startHand', seed: 99 },
+    });
+    expect(pickSends(nextHand, 'c0').filter((m) => m.t === 'error')).toHaveLength(0);
+    expect(fullMatch.getState().dealer).toBe(0);
+    expect(fullMatch.getState().prevailingWind).toBe('S');
+  });
 });

@@ -10,6 +10,7 @@ import {
   type Seat,
   type Tile,
   emptyState,
+  nextRoundState,
   nextSeat,
   reduce,
   sameFace,
@@ -498,7 +499,7 @@ export class MatchSession {
     const out: Outbound[] = [];
     const seat = this.state.turn;
     if (!this.state.hasDrawn) {
-      out.push(...this.apply({ t: 'draw', seat }));
+      out.push(...this.apply({ t: 'draw', seat }, nowMs));
       if (this.state.phase !== 'turn') {
         out.push(...this.runBots(nowMs));
         return out;
@@ -506,7 +507,7 @@ export class MatchSession {
     }
     const tile = this.safeBotDiscard(passiveBot, seat);
     if (tile) {
-      out.push(...this.apply({ t: 'discard', seat, tile }));
+      out.push(...this.apply({ t: 'discard', seat, tile }, nowMs));
       out.push(...this.runBots(nowMs));
     }
     return out;
@@ -539,17 +540,17 @@ export class MatchSession {
         claim = { kind: 'pass' };
       }
       try {
-        out.push(...this.apply({ t: 'declareClaim', seat, claim }));
+        out.push(...this.apply({ t: 'declareClaim', seat, claim }, nowMs));
       } catch (e) {
         if (e instanceof IllegalActionError) {
-          out.push(...this.apply({ t: 'declareClaim', seat, claim: { kind: 'pass' } }));
+          out.push(...this.apply({ t: 'declareClaim', seat, claim: { kind: 'pass' } }, nowMs));
         } else {
           throw e;
         }
       }
     }
     if (this.state.phase === 'awaitingClaims') {
-      out.push(...this.apply({ t: 'resolveClaims', nowMs }));
+      out.push(...this.apply({ t: 'resolveClaims', nowMs }, nowMs));
     }
     return out;
   }
@@ -910,15 +911,36 @@ export class MatchSession {
       return [errMsg(connectionId, 'SEATS', 'all seats must be filled before starting')];
     }
 
-    if (action.t === 'declareClaim' && action.claim.kind === 'chi') {
-      const chiErr = this.validateChiClaim(action.seat, action.claim.with);
+    // Automatic round-wind progression & match-length enforcement between hands.
+    let effectiveAction: Action = action;
+    if (action.t === 'startHand' && this.state.phase === 'resolved') {
+      const nextRound = nextRoundState(this.state);
+      if (nextRound.matchComplete) {
+        return [errMsg(connectionId, 'MATCH_COMPLETE', 'configured match length has completed')];
+      }
+      if (action.dealer === undefined && action.prevailingWind === undefined) {
+        effectiveAction = {
+          ...action,
+          dealer: nextRound.dealer,
+          prevailingWind: nextRound.prevailingWind,
+        };
+      } else if (action.prevailingWind === undefined && action.dealer === nextRound.dealer) {
+        effectiveAction = {
+          ...action,
+          prevailingWind: nextRound.prevailingWind,
+        };
+      }
+    }
+
+    if (effectiveAction.t === 'declareClaim' && effectiveAction.claim.kind === 'chi') {
+      const chiErr = this.validateChiClaim(effectiveAction.seat, effectiveAction.claim.with);
       if (chiErr !== null) return [errMsg(connectionId, 'CLAIM', chiErr)];
     }
 
     const nowMs = this.now();
     let out: Outbound[];
     try {
-      out = this.apply(action);
+      out = this.apply(effectiveAction, nowMs);
     } catch (e) {
       if (e instanceof IllegalActionError) {
         return [errMsg(connectionId, e.code, e.message)];
@@ -1068,12 +1090,12 @@ export class MatchSession {
   }
 
   /** Apply an action through the engine and return per-viewer projected deltas. */
-  private apply(action: Action): Outbound[] {
-    const { state: next, events } = reduce(this.state, action);
+  private apply(action: Action, nowMs: number = this.now()): Outbound[] {
+    const { state: next, events } = reduce(this.state, action, nowMs);
     if (action.t === 'startHand') {
       this.publicHandSeed = this.nextPublicHandSeed(next.seed);
       this.handNo += 1;
-      this.handStartedAtMs = this.now();
+      this.handStartedAtMs = nowMs;
     }
     this.state = next;
     this.markDirty();
@@ -1172,10 +1194,10 @@ export class MatchSession {
             claim = { kind: 'pass' };
           }
           try {
-            out.push(...this.apply({ t: 'declareClaim', seat, claim }));
+            out.push(...this.apply({ t: 'declareClaim', seat, claim }, nowMs));
           } catch (e) {
             if (e instanceof IllegalActionError) {
-              out.push(...this.apply({ t: 'declareClaim', seat, claim: { kind: 'pass' } }));
+              out.push(...this.apply({ t: 'declareClaim', seat, claim: { kind: 'pass' } }, nowMs));
             } else {
               throw e;
             }
@@ -1199,7 +1221,7 @@ export class MatchSession {
       }
       if (!state.hasDrawn) {
         try {
-          out.push(...this.apply({ t: 'draw', seat }));
+          out.push(...this.apply({ t: 'draw', seat }, nowMs));
         } catch (e) {
           if (e instanceof IllegalActionError) return out;
           throw e;
@@ -1214,7 +1236,7 @@ export class MatchSession {
       this.botActionDeadline = null;
       this.markDirty();
       try {
-        out.push(...this.apply({ t: 'declareWin', seat, selfDraw: true }));
+        out.push(...this.apply({ t: 'declareWin', seat, selfDraw: true }, nowMs));
         continue;
       } catch (e) {
         if (!(e instanceof IllegalActionError)) throw e;
@@ -1222,12 +1244,12 @@ export class MatchSession {
       const tile = this.safeBotDiscard(bot, seat);
       if (!tile) return out;
       try {
-        out.push(...this.apply({ t: 'discard', seat, tile }));
+        out.push(...this.apply({ t: 'discard', seat, tile }, nowMs));
       } catch (e) {
         if (e instanceof IllegalActionError) {
           const fallback = this.state.hands[seat][0];
           if (!fallback) return out;
-          out.push(...this.apply({ t: 'discard', seat, tile: fallback }));
+          out.push(...this.apply({ t: 'discard', seat, tile: fallback }, nowMs));
         } else {
           throw e;
         }

@@ -357,6 +357,24 @@ describe('worker router (src/index.ts)', () => {
     );
     expect(tooLarge.status).toBe(413);
   });
+
+  it('routes /replays requests through worker.fetch', async () => {
+    const env = makeEnv();
+    const pre = await worker.fetch(
+      new Request('https://worker.test/replays', { method: 'OPTIONS' }),
+      env,
+      fakeCtx,
+    );
+    expect(pre.status).toBe(200);
+    expect(pre.headers.get('Access-Control-Allow-Origin')).toBe('*');
+
+    const unbound = await worker.fetch(
+      new Request('https://worker.test/replays', { method: 'POST', body: '{}' }),
+      env,
+      fakeCtx,
+    );
+    expect(unbound.status).toBe(503);
+  });
 });
 
 describe('LobbyRegistry DO', () => {

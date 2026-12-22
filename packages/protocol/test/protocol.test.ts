@@ -5,6 +5,7 @@ import {
   CODE_ALPHABET,
   PROTOCOL_VERSION,
   botDisplayName,
+  cloudReplayUploadSchema,
   generateMatchCode,
   hasControlCharacters,
   isValidMatchCode,
@@ -115,8 +116,18 @@ describe('protocol — message parsing', () => {
   it('accepts every client-allowed action discriminator with valid strict payloads', () => {
     const cases = [
       { t: 'startHand', seed: 0 },
-      { t: 'startHand', seed: 1, dealer: 2 },
-      { t: 'setRules', rules: { faanMin: 3, turnTimeoutMs: 20_000 } },
+      { t: 'startHand', seed: 1, dealer: 2, prevailingWind: 'S' },
+      {
+        t: 'setRules',
+        rules: {
+          faanMin: 3,
+          faanMax: 13,
+          payoutMode: 'hk-exponential',
+          discarderPaysAll: false,
+          matchLength: 'east',
+          turnTimeoutMs: 20_000,
+        },
+      },
       { t: 'draw', seat: 0 },
       { t: 'discard', seat: 1, tile: sampleHonorTile },
       { t: 'declareClaim', seat: 2, claim: { kind: 'pass' } },
@@ -187,6 +198,30 @@ describe('protocol — message parsing', () => {
       parseClientMessage({
         t: 'action',
         action: { t: 'setRules', rules: { extraProp: 'evil' } },
+      }).ok,
+    ).toBe(false);
+    expect(
+      parseClientMessage({
+        t: 'action',
+        action: { t: 'setRules', rules: { faanMax: 0 } },
+      }).ok,
+    ).toBe(false);
+    expect(
+      parseClientMessage({
+        t: 'action',
+        action: { t: 'setRules', rules: { faanMax: 101 } },
+      }).ok,
+    ).toBe(false);
+    expect(
+      parseClientMessage({
+        t: 'action',
+        action: { t: 'setRules', rules: { payoutMode: 'bogus' } },
+      }).ok,
+    ).toBe(false);
+    expect(
+      parseClientMessage({
+        t: 'action',
+        action: { t: 'setRules', rules: { matchLength: 'quarter' } },
       }).ok,
     ).toBe(false);
   });
@@ -287,6 +322,39 @@ describe('protocol — quickMatchRequestSchema', () => {
     expect(quickMatchRequestSchema.safeParse({ faanMin: 2 }).success).toBe(false);
     expect(quickMatchRequestSchema.safeParse({ faanMin: '3' }).success).toBe(false);
     expect(quickMatchRequestSchema.safeParse({ extra: true }).success).toBe(false);
+  });
+});
+
+describe('protocol — cloudReplayUploadSchema', () => {
+  it('accepts valid replay envelopes and rejects empty frames or control-char titles', () => {
+    const valid = {
+      version: 1,
+      title: '  Great Hand  ',
+      record: {
+        header: {
+          matchCode: 'ABCDE',
+          joinKind: 'online',
+          startedAt: 1000,
+          endedAt: 2000,
+          durationMs: 1000,
+          handsPlayed: 1,
+        },
+        frames: [{ seq: 0, ts: 0, state: { phase: 'waiting' }, events: [] }],
+        bookmarks: [{ seq: 0, kind: 'hand-start', label: 'Start' }],
+      },
+    };
+    const parsed = cloudReplayUploadSchema.safeParse(valid);
+    expect(parsed.success).toBe(true);
+    if (parsed.success) expect(parsed.data.title).toBe('Great Hand');
+
+    expect(
+      cloudReplayUploadSchema.safeParse({ ...valid, record: { ...valid.record, frames: [] } })
+        .success,
+    ).toBe(false);
+    expect(cloudReplayUploadSchema.safeParse({ ...valid, title: 'bad\x00title' }).success).toBe(
+      false,
+    );
+    expect(cloudReplayUploadSchema.safeParse({ ...valid, version: 2 }).success).toBe(false);
   });
 });
 

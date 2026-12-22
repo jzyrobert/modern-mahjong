@@ -3,11 +3,12 @@ import { routePartykitRequest } from 'partyserver';
 import { LobbyRegistry } from './LobbyRegistry.js';
 import { MatchRoom } from './MatchRoom.js';
 import { logEvent } from './log.js';
+import { type ReplaysEnv, handleReplays } from './replays.js';
 import { type StatsEnv, handleStats } from './stats.js';
 
 export { MatchRoom, LobbyRegistry };
 
-export interface Env extends StatsEnv {
+export interface Env extends StatsEnv, ReplaysEnv {
   MatchRoom: DurableObjectNamespace;
   LobbyRegistry: DurableObjectNamespace;
 }
@@ -46,6 +47,10 @@ export default {
     // Play statistics: client beacons + the admin dashboard (`stats.ts`).
     const stats = await handleStats(req, env, ctx);
     if (stats) return stats;
+
+    // Cloud replay share links (`POST /replays`, `GET /replays/:id`).
+    const replays = await handleReplays(req, env, ctx);
+    if (replays) return replays;
 
     // Public lobby-browser endpoint. Proxies to the singleton
     // `LobbyRegistry` DO, which keeps the live summary map.
