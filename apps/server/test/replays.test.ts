@@ -4,7 +4,12 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { REPLAY_ID_RE, REPLAY_MAX_BYTES } from '@mahjong/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type HandleReplaysOptions, handleReplays, resetReplayRateLimits } from '../src/replays.js';
+import {
+  type HandleReplaysOptions,
+  handleReplays,
+  replayEtag,
+  resetReplayRateLimits,
+} from '../src/replays.js';
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
 const SCHEMA_SQL = readFileSync(
@@ -354,5 +359,99 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
     const emptyOffset = await callReplays(env, '/replays?q=flush&limit=10&offset=1');
     const emptyData = (await emptyOffset!.json()) as { replays: unknown[] };
     expect(emptyData.replays).toHaveLength(0);
+  });
+
+  it('returns ETag on GET /replays/:id and answers matching If-None-Match with 304 without querying D1', async () => {
+    const postRes = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.9' },
+      body: JSON.stringify(sampleReplayEnvelope({ title: 'Cached Replay' })),
+    });
+    expect(postRes?.status).toBe(201);
+    const { id } = (await postRes!.json()) as { id: string };
+    const expectedEtag = replayEtag(id);
+    expect(expectedEtag).toBe(`"replay-${id}-v1"`);
+
+    const getRes = await callReplays(env, `/replays/${id}`);
+    expect(getRes?.status).toBe(200);
+    expect(getRes?.headers.get('ETag')).toBe(expectedEtag);
+    expect(getRes?.headers.get('Access-Control-Expose-Headers')).toContain('ETag');
+
+    // Wrap D1 with a batch spy to prove 304 short-circuits before touching D1.
+    const batchSpy = vi.spyOn(env.STATS, 'batch');
+    try {
+      // Exact strong ETag match -> 304 Not Modified with CORS + cache headers.
+      const hitStrong = await callReplays(env, `/replays/${id}`, {
+        headers: { 'If-None-Match': expectedEtag },
+      });
+      expect(hitStrong?.status).toBe(304);
+      expect(hitStrong?.headers.get('ETag')).toBe(expectedEtag);
+      expect(hitStrong?.headers.get('Cache-Control')).toBe('public, max-age=300');
+      expect(hitStrong?.headers.get('Access-Control-Allow-Origin')).toBe('*');
+      expect(await hitStrong!.text()).toBe('');
+
+      // Weak ETag and comma-separated tag list also return 304.
+      const hitWeak = await callReplays(env, `/replays/${id}`, {
+        headers: { 'If-None-Match': `"other-tag", W/${expectedEtag}` },
+      });
+      expect(hitWeak?.status).toBe(304);
+      expect(batchSpy).not.toHaveBeenCalled();
+
+      // Non-matching ETag still queries D1 and returns 200.
+      const miss = await callReplays(env, `/replays/${id}`, {
+        headers: { 'If-None-Match': '"replay-different-v1"' },
+      });
+      expect(miss?.status).toBe(200);
+      expect(batchSpy).toHaveBeenCalled();
+
+      // Wildcard `*` on nonexistent replay still queries D1 and returns 404.
+      const missingWildcard = await callReplays(env, '/replays/AbCdEf1234', {
+        headers: { 'If-None-Match': '*' },
+      });
+      expect(missingWildcard?.status).toBe(404);
+    } finally {
+      batchSpy.mockRestore();
+    }
+  });
+
+  it('supports GET /replays?sort=views|recent alongside search/pagination and rejects invalid sort with 400', async () => {
+    vi.useFakeTimers();
+    const ids: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      vi.setSystemTime(4_000_000 + i * 10_000);
+      const res = await callReplays(env, '/replays', {
+        method: 'POST',
+        headers: { 'CF-Connecting-IP': `10.3.0.${i}` },
+        body: JSON.stringify(sampleReplayEnvelope({ title: `Table ${i}` })),
+      });
+      expect(res?.status).toBe(201);
+      ids.push(((await res!.json()) as { id: string }).id);
+    }
+
+    // Give Table 0 three views, Table 1 one view, Table 2 zero views (newest).
+    for (let i = 0; i < 3; i++) await callReplays(env, `/replays/${ids[0]}`);
+    await callReplays(env, `/replays/${ids[1]}`);
+
+    const byViews = await callReplays(env, '/replays?sort=views');
+    expect(byViews?.status).toBe(200);
+    const viewsData = (await byViews!.json()) as { replays: Array<{ id: string; views: number }> };
+    expect(viewsData.replays.map((r) => r.id)).toEqual([ids[0], ids[1], ids[2]]);
+    expect(viewsData.replays.map((r) => r.views)).toEqual([3, 1, 0]);
+
+    // Combine sort=views with ?q= and pagination.
+    const filtered = await callReplays(env, '/replays?sort=views&q=table&limit=2&offset=0');
+    expect(filtered?.status).toBe(200);
+    const filteredData = (await filtered!.json()) as { replays: Array<{ id: string }> };
+    expect(filteredData.replays.map((r) => r.id)).toEqual([ids[0], ids[1]]);
+
+    // Explicit sort=recent preserves newest-first order.
+    const byRecent = await callReplays(env, '/replays?sort=recent');
+    expect(byRecent?.status).toBe(200);
+    const recentData = (await byRecent!.json()) as { replays: Array<{ id: string }> };
+    expect(recentData.replays.map((r) => r.id)).toEqual([ids[2], ids[1], ids[0]]);
+
+    // Invalid sort parameter is rejected against the allowlist with 400.
+    const invalid = await callReplays(env, '/replays?sort=views;DROP%20TABLE%20replays');
+    expect(invalid?.status).toBe(400);
   });
 });

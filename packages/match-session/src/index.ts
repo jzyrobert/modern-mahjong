@@ -1,6 +1,8 @@
 export {
+  CURRENT_SNAPSHOT_VERSION,
   MatchSession,
   botByKind,
+  migrateMatchSessionSnapshot,
   type HandMetadata,
   type LiveConnectionInfo,
   type MatchSessionOptions,

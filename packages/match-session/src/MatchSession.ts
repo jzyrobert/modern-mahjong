@@ -30,6 +30,7 @@ import {
   type MatchSummary,
   PROTOCOL_VERSION,
   type PublicPlayer,
+  SESSION_BOT_KINDS,
   type SeatMatchStats,
   type ServerMessage,
   type SessionBotKind,
@@ -128,6 +129,11 @@ const DEFAULT_BOT_PACE_MS = 3_000;
 const DEFAULT_MAX_SPECTATORS = 50;
 const DEFAULT_ABANDONED_ROOM_TTL_MS = 30 * 60 * 1000;
 const WIND_ORDER = ['E', 'S', 'W', 'N'] as const;
+const VALID_PHASES = new Set(['waiting', 'dealing', 'turn', 'awaitingClaims', 'resolved']);
+const VALID_BOT_KINDS = new Set<string>(SESSION_BOT_KINDS);
+
+/** Current DO snapshot schema version written by `MatchSession.snapshot()`. */
+export const CURRENT_SNAPSHOT_VERSION = 1 as const;
 
 interface SerializableSeat {
   playerId: string | null;
@@ -147,6 +153,8 @@ interface SerializableSeat {
  */
 export interface MatchSessionSnapshot {
   version: 1;
+  /** Explicit schema version for forward/backward DO migrations (optional on legacy inputs). */
+  snapshotVersion?: 1;
   state: GameState;
   hostPlayerId: string | null;
   seats: Record<Seat, SerializableSeat>;
@@ -256,6 +264,18 @@ export class MatchSession {
       windsCompleted,
       standings,
     };
+  }
+
+  /** Sorted bot strategy kinds for pure-bot seats (used for authoritative match telemetry). */
+  getSeatBotKinds(): SessionBotKind[] {
+    const kinds: SessionBotKind[] = [];
+    for (const s of SEATS) {
+      const slot = this.seats[s];
+      if (slot.bot !== null && slot.playerId === null) {
+        kinds.push(slot.bot.kind);
+      }
+    }
+    return kinds.sort();
   }
 
   /** Set or clear the expected room match code checked on `hello`. */
@@ -373,6 +393,7 @@ export class MatchSession {
     }
     return {
       version: 1,
+      snapshotVersion: CURRENT_SNAPSHOT_VERSION,
       state: this.state,
       hostPlayerId: this.hostPlayerId,
       seats,
@@ -386,22 +407,25 @@ export class MatchSession {
   }
 
   restore(snap: MatchSessionSnapshot): void {
-    if (snap.version !== 1) {
-      console.warn(`MatchSession: ignoring snapshot with unknown version ${snap.version}`);
+    const migrated = migrateMatchSessionSnapshot(snap);
+    if (!migrated) {
+      console.warn('MatchSession: ignoring invalid or unsupported snapshot');
       return;
     }
-    this.state = { ...snap.state, drewThisTurn: snap.state.drewThisTurn ?? false };
-    this.hostPlayerId = snap.hostPlayerId;
-    this.botActionDeadline = snap.botActionDeadline ?? null;
-    this.publicHandSeed = snap.publicHandSeed ?? snap.state.seed;
-    this.handNo = snap.handNo ?? 0;
-    this.handStartedAtMs = snap.handStartedAtMs ?? null;
-    this.abandonedSinceMs = snap.abandonedSinceMs ?? null;
-    this.matchStats = snap.matchStats ? cloneMatchStats(snap.matchStats) : emptyMatchStats();
+    this.state = migrated.state;
+    this.hostPlayerId = migrated.hostPlayerId;
+    this.botActionDeadline = migrated.botActionDeadline;
+    this.publicHandSeed = migrated.publicHandSeed ?? migrated.state.seed;
+    this.handNo = migrated.handNo ?? 0;
+    this.handStartedAtMs = migrated.handStartedAtMs ?? null;
+    this.abandonedSinceMs = migrated.abandonedSinceMs ?? null;
+    this.matchStats = migrated.matchStats
+      ? cloneMatchStats(migrated.matchStats)
+      : emptyMatchStats();
     this.lastEmittedDeadline = null;
     this.dissolved = false;
     for (const seat of SEATS) {
-      const ser = snap.seats[seat];
+      const ser = migrated.seats[seat];
       this.seats[seat] = {
         playerId: ser.playerId,
         displayName: ser.displayName,
@@ -1253,7 +1277,36 @@ export class MatchSession {
     }
     this.state = next;
     this.markDirty();
-    return this.deltaBroadcast(events);
+    const out = this.deltaBroadcast(events);
+    if (prevPhase !== 'resolved' && this.isMatchComplete()) {
+      out.push(...this.matchCompleteStateBroadcast());
+    }
+    return out;
+  }
+
+  /**
+   * Push a targeted `state` message carrying `matchSummary` to every live
+   * participant and spectator when a structured (`east` / `full`) match
+   * completes so clients can present the match-end podium immediately.
+   */
+  private matchCompleteStateBroadcast(): Outbound[] {
+    const out: Outbound[] = [];
+    for (const seat of SEATS) {
+      const connId = this.seats[seat].connectionId;
+      if (connId === null) continue;
+      out.push({
+        kind: 'sendTo',
+        connectionId: connId,
+        msg: this.stateMsgFor(seat),
+      });
+    }
+    if (this.spectators.size > 0) {
+      const specMsg = this.stateMsgFor('spectator');
+      for (const connId of this.spectators) {
+        out.push({ kind: 'sendTo', connectionId: connId, msg: specMsg });
+      }
+    }
+    return out;
   }
 
   private nextPublicHandSeed(actualSeed: number): number {
@@ -1547,6 +1600,136 @@ function randomUint31(): number {
 
 function botDisplayName(bot: Bot<AnyBotKind>): string {
   return protocolBotDisplayName(bot.kind);
+}
+
+function isPlainRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function asNullableString(v: unknown): string | null {
+  return typeof v === 'string' && v.length > 0 ? v : null;
+}
+
+function asNullableFiniteNumber(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
+function asNonNegInt(v: unknown): number {
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.trunc(v) : 0;
+}
+
+function sanitizeSeatNumbers(raw: unknown): Record<Seat, number> {
+  const rec = isPlainRecord(raw) ? raw : {};
+  return {
+    0: asNonNegInt(rec[0]),
+    1: asNonNegInt(rec[1]),
+    2: asNonNegInt(rec[2]),
+    3: asNonNegInt(rec[3]),
+  };
+}
+
+function sanitizeMatchStats(raw: unknown): SerializableMatchStats {
+  if (!isPlainRecord(raw)) return emptyMatchStats();
+  return {
+    totalHands: asNonNegInt(raw.totalHands),
+    draws: asNonNegInt(raw.draws),
+    wins: sanitizeSeatNumbers(raw.wins),
+    selfDrawWins: sanitizeSeatNumbers(raw.selfDrawWins),
+    highestFaan: sanitizeSeatNumbers(raw.highestFaan),
+  };
+}
+
+function hasValidSeatMap(raw: unknown, expectArrays: boolean): boolean {
+  if (!isPlainRecord(raw)) return false;
+  for (const s of SEATS) {
+    const val = raw[s];
+    if (expectArrays ? !Array.isArray(val) : typeof val !== 'number' || !Number.isFinite(val)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Defensively validates and migrates a persisted DO snapshot (including
+ * pre-versioned snapshots missing `snapshotVersion` or newer optional fields)
+ * into a clean v1 `MatchSessionSnapshot`. Returns `null` if the snapshot is
+ * structurally unusable or from an unsupported future version so `MatchRoom.onStart`
+ * never crashes on corrupted storage.
+ */
+export function migrateMatchSessionSnapshot(raw: unknown): MatchSessionSnapshot | null {
+  if (!isPlainRecord(raw)) return null;
+
+  // Reject unknown future versions while accepting legacy pre-versioned snapshots
+  // (where `snapshotVersion` and/or `version` may be absent).
+  if (raw.snapshotVersion !== undefined && raw.snapshotVersion !== CURRENT_SNAPSHOT_VERSION) {
+    return null;
+  }
+  if (raw.version !== undefined && raw.version !== 1) {
+    return null;
+  }
+
+  const rawState = raw.state;
+  if (!isPlainRecord(rawState)) return null;
+  if (typeof rawState.phase !== 'string' || !VALID_PHASES.has(rawState.phase)) return null;
+  if (!isPlainRecord(rawState.rules)) return null;
+  if (
+    !hasValidSeatMap(rawState.hands, true) ||
+    !hasValidSeatMap(rawState.melds, true) ||
+    !hasValidSeatMap(rawState.discards, true) ||
+    !hasValidSeatMap(rawState.scoreboard, false)
+  ) {
+    return null;
+  }
+
+  const state: GameState = {
+    ...(rawState as unknown as GameState),
+    rules: { ...DEFAULT_RULES, ...(rawState.rules as Partial<GameState['rules']>) },
+    seed: typeof rawState.seed === 'number' && Number.isFinite(rawState.seed) ? rawState.seed : 0,
+    wall: Array.isArray(rawState.wall) ? (rawState.wall as Tile[]) : [],
+    deadWall: Array.isArray(rawState.deadWall) ? (rawState.deadWall as Tile[]) : [],
+    discardOrder: Array.isArray(rawState.discardOrder)
+      ? (rawState.discardOrder as GameState['discardOrder'])
+      : [],
+    hasDrawn: Boolean(rawState.hasDrawn),
+    drewThisTurn: Boolean(rawState.drewThisTurn),
+    gangReplacementCount: asNonNegInt(rawState.gangReplacementCount),
+  };
+
+  const rawSeats = isPlainRecord(raw.seats) ? raw.seats : {};
+  const seats = {} as Record<Seat, SerializableSeat>;
+  for (const seat of SEATS) {
+    const entry = isPlainRecord(rawSeats[seat]) ? rawSeats[seat] : null;
+    const rawBotKind = entry?.botKind;
+    const botKind: SessionBotKind | null =
+      typeof rawBotKind === 'string' && VALID_BOT_KINDS.has(rawBotKind)
+        ? (rawBotKind as SessionBotKind)
+        : null;
+    const botAutoInstalled = Boolean(entry?.botAutoInstalled);
+    seats[seat] = {
+      playerId: asNullableString(entry?.playerId),
+      displayName: asNullableString(entry?.displayName),
+      botKind: botKind ?? (botAutoInstalled ? 'passive' : null),
+      disconnectedSinceMs: asNullableFiniteNumber(entry?.disconnectedSinceMs),
+      botAutoInstalled,
+      formerPlayerId: asNullableString(entry?.formerPlayerId),
+      reconnectToken: asNullableString(entry?.reconnectToken),
+    };
+  }
+
+  return {
+    version: 1,
+    snapshotVersion: CURRENT_SNAPSHOT_VERSION,
+    state,
+    hostPlayerId: asNullableString(raw.hostPlayerId),
+    seats,
+    botActionDeadline: asNullableFiniteNumber(raw.botActionDeadline),
+    publicHandSeed: asNullableFiniteNumber(raw.publicHandSeed) ?? state.seed,
+    handNo: asNonNegInt(raw.handNo),
+    handStartedAtMs: asNullableFiniteNumber(raw.handStartedAtMs),
+    abandonedSinceMs: asNullableFiniteNumber(raw.abandonedSinceMs),
+    matchStats: sanitizeMatchStats(raw.matchStats),
+  };
 }
 
 export function botByKind(kind: SessionBotKind): Bot<AnyBotKind> {

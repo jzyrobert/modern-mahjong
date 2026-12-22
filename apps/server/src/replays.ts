@@ -34,7 +34,8 @@ const REPLAY_ID_LEN = 10;
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type',
+  'Access-Control-Allow-Headers': 'Content-Type, If-None-Match',
+  'Access-Control-Expose-Headers': 'ETag',
   'Access-Control-Max-Age': '86400',
 } as const;
 
@@ -66,6 +67,31 @@ const JSON_LIST_CACHE_HEADERS = {
 
 const REPLAY_LIST_DEFAULT_LIMIT = 20;
 const REPLAY_LIST_MAX_LIMIT = 50;
+
+/** Allowed `?sort=` values for `GET /replays`. */
+export const REPLAY_SORT_OPTIONS = ['recent', 'views'] as const;
+export type ReplaySortOption = (typeof REPLAY_SORT_OPTIONS)[number];
+
+/** Compute the immutable entity tag for a stored replay ID. */
+export function replayEtag(id: string): string {
+  return `"replay-${id}-v1"`;
+}
+
+/**
+ * Return true iff an HTTP `If-None-Match` header contains a strong or weak
+ * entity tag matching `expectedEtag`. Deliberately ignores `*` so unknown IDs
+ * still check D1 and return 404 rather than a false 304.
+ */
+function ifNoneMatchMatches(header: string | null, expectedEtag: string): boolean {
+  if (!header) return false;
+  for (const part of header.split(',')) {
+    const trimmed = part.trim();
+    if (!trimmed || trimmed === '*') continue;
+    const normalized = trimmed.startsWith('W/') ? trimmed.slice(2).trim() : trimmed;
+    if (normalized === expectedEtag) return true;
+  }
+  return false;
+}
 
 const textEncoder = new TextEncoder();
 
@@ -195,7 +221,7 @@ export async function handleReplays(
         headers: JSON_NO_STORE_HEADERS,
       });
     }
-    return fetchReplay(decodeURIComponent(rest), env, ctx);
+    return fetchReplay(req, decodeURIComponent(rest), env, ctx);
   }
 
   return new Response(JSON.stringify({ error: 'not found' }), {
@@ -338,6 +364,17 @@ async function listReplays(req: Request, env: ReplaysEnv): Promise<Response> {
   const rawLimit = params.get('limit');
   const rawOffset = params.get('offset');
   const rawQuery = params.get('q');
+  const rawSort = params.get('sort')?.trim() ?? '';
+  let sort: ReplaySortOption = 'recent';
+  if (rawSort !== '') {
+    if (rawSort !== 'recent' && rawSort !== 'views') {
+      return new Response(JSON.stringify({ error: 'invalid sort option' }), {
+        status: 400,
+        headers: JSON_NO_STORE_HEADERS,
+      });
+    }
+    sort = rawSort;
+  }
   const parsedLimit =
     rawLimit === null || rawLimit.trim() === '' ? REPLAY_LIST_DEFAULT_LIMIT : Number(rawLimit);
   const parsedOffset = rawOffset === null || rawOffset.trim() === '' ? 0 : Number(rawOffset);
@@ -346,6 +383,9 @@ async function listReplays(req: Request, env: ReplaysEnv): Promise<Response> {
     : REPLAY_LIST_DEFAULT_LIMIT;
   const offset = Number.isFinite(parsedOffset) ? Math.max(Math.trunc(parsedOffset), 0) : 0;
   const search = rawQuery ? sanitizeWireText(rawQuery).slice(0, 80) : '';
+
+  const orderClause =
+    sort === 'views' ? 'ORDER BY views DESC, created_at DESC' : 'ORDER BY created_at DESC';
 
   let rows: ReplayListRow[];
   try {
@@ -356,7 +396,7 @@ async function listReplays(req: Request, env: ReplaysEnv): Promise<Response> {
               `SELECT id, created_at, title, views, size_bytes
                FROM replays
                WHERE lower(COALESCE(title, '')) LIKE lower(?) ESCAPE '\\'
-               ORDER BY created_at DESC
+               ${orderClause}
                LIMIT ? OFFSET ?`,
             )
             .bind(`%${escapeSqlLike(search)}%`, limit, offset)
@@ -364,7 +404,7 @@ async function listReplays(req: Request, env: ReplaysEnv): Promise<Response> {
             .prepare(
               `SELECT id, created_at, title, views, size_bytes
                FROM replays
-               ORDER BY created_at DESC
+               ${orderClause}
                LIMIT ? OFFSET ?`,
             )
             .bind(limit, offset);
@@ -393,7 +433,12 @@ async function listReplays(req: Request, env: ReplaysEnv): Promise<Response> {
   });
 }
 
-async function fetchReplay(id: string, env: ReplaysEnv, ctx: ExecutionContext): Promise<Response> {
+async function fetchReplay(
+  req: Request,
+  id: string,
+  env: ReplaysEnv,
+  ctx: ExecutionContext,
+): Promise<Response> {
   const db = env.STATS ?? env.STATS_DB;
   if (!db) {
     return new Response(JSON.stringify({ error: 'replays not configured' }), {
@@ -406,6 +451,19 @@ async function fetchReplay(id: string, env: ReplaysEnv, ctx: ExecutionContext): 
     return new Response(JSON.stringify({ error: 'invalid replay id' }), {
       status: 400,
       headers: JSON_NO_STORE_HEADERS,
+    });
+  }
+
+  const etag = replayEtag(id);
+  if (ifNoneMatchMatches(req.headers.get('if-none-match'), etag)) {
+    return new Response(null, {
+      status: 304,
+      headers: {
+        ...CORS_HEADERS,
+        ...SECURITY_HEADERS,
+        'Cache-Control': 'public, max-age=300',
+        ETag: etag,
+      },
     });
   }
 
@@ -457,6 +515,9 @@ async function fetchReplay(id: string, env: ReplaysEnv, ctx: ExecutionContext): 
   };
   return new Response(JSON.stringify(resBody), {
     status: 200,
-    headers: JSON_CACHEABLE_HEADERS,
+    headers: {
+      ...JSON_CACHEABLE_HEADERS,
+      ETag: etag,
+    },
   });
 }

@@ -1,4 +1,14 @@
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
+const STATS_SCHEMA_SQL = readFileSync(
+  resolve(dirname(fileURLToPath(import.meta.url)), '../migrations/0001_stats.sql'),
+  'utf8',
+);
 
 // `partyserver` imports `cloudflare:workers`, which is unavailable in Node's
 // ESM loader during vitest unit runs. Provide a minimal mock implementing the
@@ -940,6 +950,153 @@ describe('MatchRoom DO hardening & lifecycle', () => {
       expect(warnSpy).toHaveBeenCalled();
     } finally {
       warnSpy.mockRestore();
+    }
+  });
+
+  it('authoritatively persists completed structured east/full match summaries to D1 matches once (idempotent) and survives corrupt DO snapshots', async () => {
+    const sqlite = new DatabaseSync(':memory:') as {
+      exec(sql: string): void;
+      prepare(sql: string): { all(...params: unknown[]): Record<string, unknown>[] };
+      close(): void;
+    };
+    sqlite.exec(STATS_SCHEMA_SQL);
+    const d1 = {
+      prepare(sql: string) {
+        return {
+          bind(...params: unknown[]) {
+            return { sql, params };
+          },
+        };
+      },
+      async batch(stmts: { sql: string; params: unknown[] }[]) {
+        sqlite.exec('BEGIN');
+        try {
+          const results = stmts.map(({ sql, params }) => ({
+            results: sqlite.prepare(sql).all(...params),
+          }));
+          sqlite.exec('COMMIT');
+          return results;
+        } catch (err) {
+          sqlite.exec('ROLLBACK');
+          throw err;
+        }
+      },
+    } as unknown as D1Database;
+
+    try {
+      const backing = createFakeDoStorage();
+      const first = mountMatchRoom({ code: 'EAST1', storage: backing, statsDb: d1 });
+      const host = first.addConn('cHost');
+      await first.room.onMessage(
+        host as never,
+        JSON.stringify({ t: 'hello', playerId: 'pHost', displayName: 'Host', matchCode: 'EAST1' }),
+      );
+      await first.room.onMessage(
+        host as never,
+        JSON.stringify({ t: 'seatBot', seat: 1, kind: 'strong' }),
+      );
+      await first.room.onMessage(
+        host as never,
+        JSON.stringify({ t: 'seatBot', seat: 2, kind: 'passive' }),
+      );
+      await first.room.onMessage(
+        host as never,
+        JSON.stringify({ t: 'seatBot', seat: 3, kind: 'passive' }),
+      );
+      await first.room.onMessage(
+        host as never,
+        JSON.stringify({
+          t: 'action',
+          action: { t: 'setRules', rules: { matchLength: 'east', faanMin: 0 } },
+        }),
+      );
+      await first.room.onMessage(
+        host as never,
+        JSON.stringify({ t: 'action', action: { t: 'startHand', seed: 19, dealer: 0 } }),
+      );
+
+      // Fast-forward stored snapshot to final East hand (dealer=3, seat 0 holds a winning 14-tile hand -> non-dealer self-draw win completes East round).
+      const winningHand = [
+        { kind: 'suit', suit: 'man', rank: 1, copy: 0 },
+        { kind: 'suit', suit: 'man', rank: 1, copy: 1 },
+        { kind: 'suit', suit: 'man', rank: 1, copy: 2 },
+        { kind: 'suit', suit: 'man', rank: 2, copy: 0 },
+        { kind: 'suit', suit: 'man', rank: 2, copy: 1 },
+        { kind: 'suit', suit: 'man', rank: 2, copy: 2 },
+        { kind: 'suit', suit: 'pin', rank: 3, copy: 0 },
+        { kind: 'suit', suit: 'pin', rank: 3, copy: 1 },
+        { kind: 'suit', suit: 'pin', rank: 3, copy: 2 },
+        { kind: 'suit', suit: 'sou', rank: 4, copy: 0 },
+        { kind: 'suit', suit: 'sou', rank: 4, copy: 1 },
+        { kind: 'suit', suit: 'sou', rank: 4, copy: 2 },
+        { kind: 'honor', honor: 'Z', copy: 0 },
+        { kind: 'honor', honor: 'Z', copy: 1 },
+      ];
+      const snap = backing.map.get('session-snapshot') as {
+        handNo: number;
+        state: Record<string, unknown>;
+      };
+      snap.handNo = 4;
+      snap.state = {
+        ...snap.state,
+        phase: 'turn',
+        dealer: 3,
+        roundStartDealer: 0,
+        prevailingWind: 'E',
+        turn: 0,
+        hasDrawn: true,
+        drewThisTurn: true,
+        hands: {
+          ...(snap.state.hands as Record<number, unknown[]>),
+          0: winningHand,
+        },
+      };
+      backing.map.set('session-snapshot', snap);
+
+      // Wake a fresh MatchRoom instance from storage and finish the final hand.
+      const woken = mountMatchRoom({ code: 'EAST1', storage: backing, statsDb: d1 });
+      const hostWake = woken.addConn('cHost', { playerId: 'pHost', spectate: false });
+      await woken.room.onStart();
+
+      await woken.room.onMessage(
+        hostWake as never,
+        JSON.stringify({ t: 'action', action: { t: 'declareWin', seat: 0, selfDraw: true } }),
+      );
+
+      const rows = sqlite.prepare('SELECT * FROM matches').all();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        player: 'server',
+        mode: 'online',
+        room: 'EAST1',
+        humans: 1,
+        bots: 3,
+        bot_kinds: 'passive,passive,strong',
+        platform: 'server',
+        hands_started: 4,
+        hands_finished: 4,
+      });
+
+      // Repeating alarm or waking another DO instance on the same completed match stays idempotent (still 1 row).
+      vi.setSystemTime(Date.now() + 5_000);
+      await woken.room.alarm();
+      const wokenAgain = mountMatchRoom({ code: 'EAST1', storage: backing, statsDb: d1 });
+      wokenAgain.addConn('cHost', { playerId: 'pHost', spectate: false });
+      await wokenAgain.room.onStart();
+      expect(sqlite.prepare('SELECT * FROM matches').all()).toHaveLength(1);
+
+      // Corrupted persisted DO snapshot must never crash MatchRoom.onStart().
+      const corruptStorage = createFakeDoStorage();
+      corruptStorage.map.set('session-snapshot', { snapshotVersion: 99, broken: true });
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      try {
+        const safeRoom = mountMatchRoom({ code: 'CORRP', storage: corruptStorage });
+        await expect(safeRoom.room.onStart()).resolves.toBeUndefined();
+      } finally {
+        warnSpy.mockRestore();
+      }
+    } finally {
+      sqlite.close();
     }
   });
 });
