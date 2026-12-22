@@ -17,6 +17,7 @@ import {
   type AnyBotKind,
   type Bot,
   allBots,
+  heuristicBot,
   passiveBot,
   publicViewOf,
   runBotTurns,
@@ -402,5 +403,112 @@ describe('strongBot — strategy, defense & benchmark', () => {
     }
     const avgMs = (performance.now() - t0) / iterations;
     expect(avgMs).toBeLessThan(15);
+  });
+
+  it('steers toward extendedYaku patterns (無字 / 一條龍) when extendedYaku is enabled', () => {
+    // 1-2-3-4-5-6-7-8m + 2-3-4p + 8-8s + lone honor W -> shedding W preserves both 一條龍 and 無字.
+    const hand14: Tile[] = [
+      sTile('man', 1),
+      sTile('man', 2),
+      sTile('man', 3),
+      sTile('man', 4),
+      sTile('man', 5),
+      sTile('man', 6),
+      sTile('man', 7),
+      sTile('man', 8),
+      sTile('pin', 2),
+      sTile('pin', 3),
+      sTile('pin', 4),
+      sTile('sou', 8, 0),
+      sTile('sou', 8, 1),
+      hTile('W'),
+    ];
+    const state: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, faanMin: 3, extendedYaku: true }),
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: { 0: hand14, 1: [], 2: [], 3: [] },
+      wall: new Array(36).fill(sTile('pin', 9)),
+    };
+    const pick = strongBot.pickDiscard({ state, seat: 0 });
+    expect(pick.kind === 'honor' && pick.honor === 'W').toBe(true);
+  });
+
+  it('plays cleanly across a deterministic multi-regime matrix (faanMin 0, faanMin 3, extendedYaku + hk-exponential)', () => {
+    const regimes = [
+      soloRulesFrom({ ...DEFAULT_RULES, faanMin: 0 }),
+      soloRulesFrom({ ...DEFAULT_RULES, faanMin: 3 }),
+      soloRulesFrom({
+        ...DEFAULT_RULES,
+        faanMin: 3,
+        extendedYaku: true,
+        payoutMode: 'hk-exponential',
+        faanMax: 10,
+      }),
+    ];
+    const seats: Record<Seat, Bot<AnyBotKind>> = {
+      0: strongBot,
+      1: heuristicBot,
+      2: strongBot,
+      3: passiveBot,
+    };
+
+    let completedHands = 0;
+    const t0 = performance.now();
+
+    for (let rIdx = 0; rIdx < regimes.length; rIdx++) {
+      const rules = regimes[rIdx]!;
+      for (let h = 0; h < 4; h++) {
+        let state = reduce(
+          emptyState(rules),
+          { t: 'startHand', seed: 5000 + rIdx * 100 + h, dealer: (h % 4) as Seat },
+          1_700_000_000_000,
+        ).state;
+        let steps = 0;
+        while (state.phase !== 'resolved' && steps < 400) {
+          steps++;
+          if (state.phase === 'turn') {
+            runBotTurns(
+              () => state,
+              seats,
+              (action) => {
+                ({ state } = reduce(state, action, 1_700_000_000_000 + steps * 100));
+              },
+            );
+          } else if (state.phase === 'awaitingClaims' && state.pendingClaims) {
+            for (const seat of SEATS) {
+              if (state.phase !== 'awaitingClaims' || !state.pendingClaims) break;
+              if (seat === state.lastDiscard?.from) continue;
+              if (state.pendingClaims.submitted[seat] !== undefined) continue;
+              const claim = seats[seat].pickClaim({ state, seat });
+              ({ state } = reduce(
+                state,
+                { t: 'declareClaim', seat, claim },
+                1_700_000_000_000 + steps * 100,
+              ));
+            }
+            if (state.phase === 'awaitingClaims') {
+              ({ state } = reduce(state, { t: 'resolveClaims', nowMs: 1_700_000_999_000 }));
+            }
+          }
+        }
+        expect(state.phase).toBe('resolved');
+        assertTileConservation(state);
+        // Zero-sum scoreboard check under hk-exponential; non-negative sum under linear.
+        const scoreSum = SEATS.reduce((acc: number, s) => acc + state.scoreboard[s], 0);
+        if (rules.payoutMode === 'hk-exponential') {
+          expect(scoreSum).toBe(0);
+        } else {
+          expect(scoreSum).toBeGreaterThanOrEqual(0);
+        }
+        completedHands++;
+      }
+    }
+
+    expect(completedHands).toBe(12);
+    // Entire 12-hand 3-regime matrix completes rapidly.
+    expect(performance.now() - t0).toBeLessThan(15_000);
   });
 });

@@ -6,6 +6,7 @@ import {
   emptyState,
   reduce,
   scoreHand,
+  tenpaiWaitBreakdown,
 } from '../src/index.js';
 
 function suit(suit: 'man' | 'pin' | 'sou', rank: number, copy: 0 | 1 | 2 | 3): Tile {
@@ -1635,5 +1636,218 @@ describe('scoring — opt-in extended yaku (extendedYaku)', () => {
       selfDraw: false,
     });
     expect(r3.breakdown.find((b) => b.name === '一條龍')).toBeUndefined();
+  });
+
+  it('scores 全求人 (+1) on 4 claimed melds + ron only when extendedYaku is enabled', () => {
+    const fourOpenMelds = [
+      {
+        kind: 'chi' as const,
+        tiles: [suit('man', 1, 0), suit('man', 2, 0), suit('man', 3, 0)],
+        from: 3 as const,
+      },
+      {
+        kind: 'chi' as const,
+        tiles: [suit('pin', 4, 0), suit('pin', 5, 0), suit('pin', 6, 0)],
+        from: 3 as const,
+      },
+      {
+        kind: 'chi' as const,
+        tiles: [suit('sou', 7, 0), suit('sou', 8, 0), suit('sou', 9, 0)],
+        from: 3 as const,
+      },
+      {
+        kind: 'peng' as const,
+        tiles: [honor('E', 0), honor('E', 1), honor('E', 2)],
+        from: 1 as const,
+      },
+    ];
+    const baseOpen: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, extendedYaku: true }),
+      hands: { 0: [suit('man', 5, 0)], 1: [], 2: [], 3: [] },
+      melds: { 0: fourOpenMelds, 1: [], 2: [], 3: [] },
+      wall: [suit('sou', 2, 0)],
+      discards: { 0: [suit('sou', 3, 0)], 1: [], 2: [], 3: [] },
+    };
+
+    // Ron with 4 claimed melds + extendedYaku -> 全求人 (+1).
+    const ronRes = scoreHand({
+      state: baseOpen,
+      winner: 0,
+      winningTile: suit('man', 5, 1),
+      selfDraw: false,
+    });
+    expect(ronRes.breakdown.find((b) => b.name === '全求人')?.faan).toBe(1);
+
+    // Self-draw must NOT award 全求人.
+    const tsumoRes = scoreHand({
+      state: baseOpen,
+      winner: 0,
+      winningTile: suit('man', 5, 1),
+      selfDraw: true,
+    });
+    expect(tsumoRes.breakdown.find((b) => b.name === '全求人')).toBeUndefined();
+
+    // A concealed gang breaks 全求人 (not all 4 sets are claimed melds).
+    const withConcealedGang: GameState = {
+      ...baseOpen,
+      melds: {
+        ...baseOpen.melds,
+        0: [
+          ...fourOpenMelds.slice(0, 3),
+          {
+            kind: 'gang-concealed',
+            tiles: [honor('E', 0), honor('E', 1), honor('E', 2), honor('E', 3)],
+          },
+        ],
+      },
+    };
+    const gangRes = scoreHand({
+      state: withConcealedGang,
+      winner: 0,
+      winningTile: suit('man', 5, 1),
+      selfDraw: false,
+    });
+    expect(gangRes.breakdown.find((b) => b.name === '全求人')).toBeUndefined();
+
+    // Disabled when extendedYaku is unset/false.
+    const defaultRes = scoreHand({
+      state: { ...baseOpen, rules: DEFAULT_RULES },
+      winner: 0,
+      winningTile: suit('man', 5, 1),
+      selfDraw: false,
+    });
+    expect(defaultRes.breakdown.find((b) => b.name === '全求人')).toBeUndefined();
+  });
+
+  it('scores 無字 (+1) when zero honors are present only when extendedYaku is enabled', () => {
+    const suitedHand: Tile[] = [
+      suit('man', 1, 0),
+      suit('man', 2, 0),
+      suit('man', 3, 0),
+      suit('pin', 4, 0),
+      suit('pin', 5, 0),
+      suit('pin', 6, 0),
+      suit('sou', 7, 0),
+      suit('sou', 8, 0),
+      suit('sou', 9, 0),
+      suit('pin', 2, 0),
+      suit('pin', 3, 0),
+      suit('sou', 8, 1),
+      suit('sou', 8, 2),
+    ];
+    const ext = scoreHand({
+      state: { ...stateWith(suitedHand), rules: { ...DEFAULT_RULES, extendedYaku: true } },
+      winner: 0,
+      winningTile: suit('pin', 4, 1),
+      selfDraw: false,
+    });
+    expect(ext.breakdown.find((b) => b.name === '無字')?.faan).toBe(1);
+
+    // Off by default.
+    const off = scoreHand({
+      state: stateWith(suitedHand),
+      winner: 0,
+      winningTile: suit('pin', 4, 1),
+      selfDraw: false,
+    });
+    expect(off.breakdown.find((b) => b.name === '無字')).toBeUndefined();
+
+    // With an honor pair -> NO 無字.
+    const withHonorPair: Tile[] = [...suitedHand.slice(0, 11), honor('W', 0), honor('W', 1)];
+    const hasHonor = scoreHand({
+      state: { ...stateWith(withHonorPair), rules: { ...DEFAULT_RULES, extendedYaku: true } },
+      winner: 0,
+      winningTile: suit('pin', 4, 1),
+      selfDraw: false,
+    });
+    expect(hasHonor.breakdown.find((b) => b.name === '無字')).toBeUndefined();
+  });
+});
+
+describe('tenpaiWaitBreakdown', () => {
+  it('returns [] when the seat is not in tenpai', () => {
+    const notTenpai: Tile[] = [
+      suit('man', 1, 0),
+      suit('man', 4, 0),
+      suit('man', 7, 0),
+      suit('pin', 2, 0),
+      suit('pin', 5, 0),
+      suit('pin', 8, 0),
+      suit('sou', 3, 0),
+      suit('sou', 6, 0),
+      suit('sou', 9, 0),
+      honor('E', 0),
+      honor('S', 0),
+      honor('W', 0),
+      honor('N', 0),
+    ];
+    expect(tenpaiWaitBreakdown(stateWith(notTenpai), 0)).toEqual([]);
+  });
+
+  it('previews live remaining copies (preserving opponent concealed-gang fog-of-war) and ron/tsumo faan', () => {
+    // Concealed hand waiting on 3s and 6s (123m 456p 789s 45s 88p):
+    //   ron: 門前清 (1) + 平和 (1) = 2 faan
+    //   tsumo: 自摸 (1) + 門前清 (1) + 平和 (1) = 3 faan
+    const hand: Tile[] = [
+      suit('man', 1, 0),
+      suit('man', 2, 0),
+      suit('man', 3, 0),
+      suit('pin', 4, 0),
+      suit('pin', 5, 0),
+      suit('pin', 6, 0),
+      suit('sou', 7, 0),
+      suit('sou', 8, 0),
+      suit('sou', 9, 0),
+      suit('sou', 4, 0),
+      suit('sou', 5, 0),
+      suit('pin', 8, 0),
+      suit('pin', 8, 1),
+    ];
+    const state: GameState = {
+      ...stateWith(hand),
+      rules: { ...DEFAULT_RULES, faanMin: 3 },
+      wall: [suit('man', 9, 0)],
+      discards: {
+        0: [suit('sou', 3, 0)],
+        1: [suit('sou', 3, 1)],
+        2: [],
+        3: [],
+      },
+      // Opponent's concealed gang of 6s must NOT be deducted (fog-of-war)!
+      melds: {
+        0: [],
+        1: [
+          {
+            kind: 'gang-concealed',
+            tiles: [suit('sou', 6, 0), suit('sou', 6, 1), suit('sou', 6, 2), suit('sou', 6, 3)],
+          },
+        ],
+        2: [],
+        3: [],
+      },
+    };
+
+    const preview = tenpaiWaitBreakdown(state, 0);
+    expect(preview).toHaveLength(2);
+    const wait3s = preview.find(
+      (w) => w.face.kind === 'suit' && w.face.suit === 'sou' && w.face.rank === 3,
+    );
+    const wait6s = preview.find(
+      (w) => w.face.kind === 'suit' && w.face.suit === 'sou' && w.face.rank === 6,
+    );
+    expect(wait3s).toBeDefined();
+    expect(wait6s).toBeDefined();
+
+    // Two 3s are in public discards -> 2 remaining; opponent concealed gang 6s is hidden -> 4 remaining.
+    expect(wait3s?.remainingCopies).toBe(2);
+    expect(wait6s?.remainingCopies).toBe(4);
+    expect(wait3s?.ronFaan).toBe(2);
+    expect(wait3s?.tsumoFaan).toBe(3);
+    expect(wait3s?.tsumoEntries.some((e) => e.name === '自摸')).toBe(true);
+    expect(wait3s?.meetsFaanMin).toBe(true);
+
+    // Under faanMin: 5, neither ron (2) nor tsumo (3) meets faanMin.
+    const highMin = tenpaiWaitBreakdown({ ...state, rules: { ...DEFAULT_RULES, faanMin: 5 } }, 0);
+    expect(highMin.every((w) => !w.meetsFaanMin)).toBe(true);
   });
 });

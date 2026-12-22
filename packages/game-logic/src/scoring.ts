@@ -1,5 +1,6 @@
 import type { Meld } from './hand.js';
-import { shanten } from './shanten.js';
+import { waitTiles } from './heuristic.js';
+import { shanten, specialShapeOptionsFromRules } from './shanten.js';
 import { type FaanBreakdown, type GameState, SEATS, type Seat, seatWindFor } from './state.js';
 import {
   DRAGONS,
@@ -217,16 +218,26 @@ export function scoreHand(input: ScoringInput): ScoreResult {
   if (isFourConcealed) add('四暗刻', 'all concealed triplets', 8, allTiles);
   if (isFourGangs) add('四槓子', 'all gangs', 13, allTiles);
 
-  if (state.rules.extendedYaku && standardShape) {
-    if (!isFourConcealed) {
-      const concealedTrips = maxConcealedTriplets(concealed, exposed, winningTile, selfDraw);
-      if (concealedTrips === 3) {
-        add('三暗刻', 'three concealed triplets', 2, allTiles);
+  if (state.rules.extendedYaku) {
+    if (standardShape) {
+      if (!isFourConcealed) {
+        const concealedTrips = maxConcealedTriplets(concealed, exposed, winningTile, selfDraw);
+        if (concealedTrips === 3) {
+          add('三暗刻', 'three concealed triplets', 2, allTiles);
+        }
+      }
+      const straightTiles = findPureStraightTiles(concealed, exposed);
+      if (straightTiles) {
+        add('一條龍', 'pure straight', 2, straightTiles);
+      }
+      // 全求人 (All Melded): all 4 sets are claimed (non-concealed) melds and win is by ron.
+      if (!selfDraw && claimedMelds.length === 4) {
+        add('全求人', 'all melded', 1, allTiles);
       }
     }
-    const straightTiles = findPureStraightTiles(concealed, exposed);
-    if (straightTiles) {
-      add('一條龍', 'pure straight', 2, straightTiles);
+    // 無字 (No Honors): zero wind or dragon tiles anywhere in concealed hand or melds.
+    if (!hasHonors) {
+      add('無字', 'no honors', 1, allTiles);
     }
   }
 
@@ -300,6 +311,57 @@ export function scoreHand(input: ScoringInput): ScoreResult {
   const rawFaan = breakdown.reduce((s, b) => s + b.faan, 0);
   const faan = state.rules.faanMax !== undefined ? Math.min(rawFaan, state.rules.faanMax) : rawFaan;
   return { faan, breakdown };
+}
+
+export interface TenpaiWaitEntry {
+  face: Tile;
+  /** Remaining copies of `face` out of 4 after discounting own hand, discards, and visible melds. */
+  remainingCopies: number;
+  ronFaan: number;
+  ronEntries: FaanBreakdown[];
+  tsumoFaan: number;
+  tsumoEntries: FaanBreakdown[];
+  /** True when at least one of ron or tsumo on `face` satisfies `state.rules.faanMin`. */
+  meetsFaanMin: boolean;
+}
+
+/**
+ * Preview every winning wait tile for `seat` when in tenpai, including live
+ * remaining copies (respecting opponent fog-of-war on concealed gangs) and
+ * exact ron / tsumo faan breakdowns under the table's current `RuleConfig`.
+ * Returns `[]` when `seat` is not in tenpai (`shanten !== 0`).
+ */
+export function tenpaiWaitBreakdown(state: GameState, seat: Seat): TenpaiWaitEntry[] {
+  const hand = state.hands[seat];
+  const exposedMelds = state.melds[seat].length;
+  const special = specialShapeOptionsFromRules(state.rules);
+  const waits = waitTiles({ hand, exposedMelds, ...special });
+  if (waits.length === 0) return [];
+
+  const visibleCounts = new Uint8Array(34);
+  for (const t of hand) visibleCounts[faceKey(t)]!++;
+  for (const s of SEATS) {
+    for (const d of state.discards[s]) visibleCounts[faceKey(d)]!++;
+    for (const m of state.melds[s]) {
+      if (m.kind === 'gang-concealed' && s !== seat) continue;
+      for (const t of m.tiles) visibleCounts[faceKey(t)]!++;
+    }
+  }
+
+  return waits.map((face) => {
+    const remainingCopies = Math.max(0, 4 - visibleCounts[faceKey(face)]!);
+    const ron = scoreHand({ state, winner: seat, winningTile: face, selfDraw: false });
+    const tsumo = scoreHand({ state, winner: seat, winningTile: face, selfDraw: true });
+    return {
+      face,
+      remainingCopies,
+      ronFaan: ron.faan,
+      ronEntries: ron.breakdown,
+      tsumoFaan: tsumo.faan,
+      tsumoEntries: tsumo.breakdown,
+      meetsFaanMin: ron.faan >= state.rules.faanMin || tsumo.faan >= state.rules.faanMin,
+    };
+  });
 }
 
 /** Return the first `n` same-face tiles matching `pred`, or [] if not enough exist. */

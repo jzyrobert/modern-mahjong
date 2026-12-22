@@ -748,6 +748,48 @@ export const SCORING_RULES: ScoringRule[] = [
     },
   },
   {
+    name: '全求人',
+    english: 'All melded',
+    faan: 1,
+    category: 'shape',
+    description:
+      'All four sets are claimed melds (chi, peng, or open/promoted gang) and the final pair is completed by winning off a discard. Enabled with extended yaku rules.',
+    example: {
+      concealed: [s('man', 5)],
+      melds: [chi('man', 1), chi('pin', 4), chi('sou', 7), peng(h('E'))],
+      winningTile: s('man', 5),
+      note: 'Extended yaku option; won by ron.',
+    },
+  },
+  {
+    name: '無字',
+    english: 'No honors',
+    faan: 1,
+    category: 'composition',
+    description:
+      'Hand and melds contain only suited tiles — zero winds or dragons. Enabled with extended yaku rules.',
+    example: {
+      concealed: [
+        s('man', 1),
+        s('man', 2),
+        s('man', 3),
+        s('pin', 4),
+        s('pin', 5),
+        s('pin', 6),
+        s('sou', 7),
+        s('sou', 8),
+        s('sou', 9),
+        s('pin', 2),
+        s('pin', 3),
+        s('sou', 8),
+        s('sou', 8),
+      ],
+      melds: [],
+      winningTile: s('pin', 4),
+      note: 'Extended yaku option.',
+    },
+  },
+  {
     name: '四槓子',
     english: 'All gangs',
     faan: 13,

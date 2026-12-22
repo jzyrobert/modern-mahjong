@@ -1,9 +1,10 @@
 import type { Event } from './actions-types.js';
+import { canScoredHu, chiOptions, legalClaimsFor } from './claims.js';
 import { removeFirstFace } from './hand.js';
-import { type DiscardScore, rankDiscards, ukeire } from './heuristic.js';
-import { specialShapeOptionsFromRules } from './shanten.js';
-import { type GameState, SEATS, type Seat } from './state.js';
-import { type Suit, type Tile, faceKey, sameFace } from './tiles.js';
+import { type DiscardScore, isYakuhaiFace, rankDiscards, ukeire } from './heuristic.js';
+import { shanten, specialShapeOptionsFromRules } from './shanten.js';
+import { type Claim, type GameState, SEATS, type Seat } from './state.js';
+import { type Suit, type Tile, faceKey, sameFace, tileLabel } from './tiles.js';
 
 export type DecisionGrade = 'optimal' | 'good' | 'inaccuracy' | 'mistake';
 
@@ -16,6 +17,17 @@ export type DecisionReason =
   | 'dead-wait'
   | 'breaks-yakuhai-pair'
   | 'breaks-flush';
+
+export type ClaimDecisionReason =
+  | 'takes-win'
+  | 'missed-win'
+  | 'improves-shanten'
+  | 'improves-waits'
+  | 'worsens-shanten'
+  | 'opens-into-low-faan'
+  | 'dead-wait'
+  | 'disciplined-pass'
+  | 'missed-strong-claim';
 
 export interface DiscardAnalysis {
   seat: Seat;
@@ -36,6 +48,24 @@ export interface DiscardAnalysis {
   reasons: DecisionReason[];
 }
 
+export interface ClaimOptionScore {
+  claim: Claim;
+  shanten: number;
+  ukeire: number;
+  utility: number;
+  fitsFaanStrategy: boolean;
+}
+
+export interface ClaimAnalysis {
+  seat: Seat;
+  discardedTile: Tile;
+  actualClaim: Claim;
+  bestClaim: Claim;
+  options: ClaimOptionScore[];
+  grade: DecisionGrade;
+  reasons: ClaimDecisionReason[];
+}
+
 export interface ReplayFrameLike {
   seq: number;
   state: GameState;
@@ -47,14 +77,35 @@ export interface TrajectoryDecision {
   analysis: DiscardAnalysis;
 }
 
+export interface TrajectoryClaimDecision {
+  seq: number;
+  analysis: ClaimAnalysis;
+}
+
+export interface KeyMoment {
+  seq: number;
+  kind: 'discard-mistake' | 'claim-mistake' | 'tenpai-reached';
+  grade: DecisionGrade;
+  summary: string;
+}
+
+export interface TrajectoryOptions {
+  /** When true, also analyze non-trivial claim windows for `seat`. Defaults to `false`. */
+  includeClaims?: boolean;
+}
+
 export interface HandTrajectorySummary {
   seat: Seat;
   decisions: TrajectoryDecision[];
+  /** Populated when `options.includeClaims === true`; empty array otherwise. */
+  claimDecisions: TrajectoryClaimDecision[];
   counts: Record<DecisionGrade, number>;
   /** Weighted 0..100 accuracy score (`optimal=1`, `good=0.75`, `inaccuracy=0.35`, `mistake=0`). */
   accuracyPct: number;
-  /** All `'mistake'` decisions ordered worst-first (`shantenDelta` desc, `ukeireDelta` desc). */
+  /** All `'mistake'` discard decisions ordered worst-first (`shantenDelta` desc, `ukeireDelta` desc). */
   blunders: TrajectoryDecision[];
+  /** Top replay jump-to moments (worst mistakes & first tenpai pivot). */
+  keyMoments: KeyMoment[];
 }
 
 /**
@@ -163,37 +214,305 @@ export function analyzeDiscardDecision(
 }
 
 /**
- * Analyze every discard made by `seat` across a sequence of replay frames,
- * returning per-decision grades, weighted accuracy %, and worst-first blunders.
+ * Analyze a claim decision (`chi` / `peng` / `gang` / `hu` / `pass`) made by
+ * `seat` during an `awaitingClaims` window.
+ */
+export function analyzeClaimDecision(
+  state: GameState,
+  seat: Seat,
+  actualClaim: Claim,
+): ClaimAnalysis {
+  if (state.phase !== 'awaitingClaims' || !state.lastDiscard || state.lastDiscard.from === seat) {
+    throw new Error('analyzeClaimDecision: state must be in awaitingClaims for another seat');
+  }
+
+  const discardedTile = state.lastDiscard.tile;
+  const hand = state.hands[seat];
+  const exposed = state.melds[seat].length;
+  const special = specialShapeOptionsFromRules(state.rules);
+  const visible = collectPublicVisibleTiles(state, seat);
+  const yakuhai = {
+    dealer: state.dealer,
+    prevailingWind: state.prevailingWind,
+    seat,
+  };
+  const legal = legalClaimsFor(state, seat);
+
+  const passShanten = shanten({ hand, exposedMelds: exposed, ...special });
+  const passUkeire = ukeire({ hand, exposedMelds: exposed, ...special, visible });
+  const passOption: ClaimOptionScore = {
+    claim: { kind: 'pass' },
+    shanten: passShanten,
+    ukeire: passUkeire,
+    // Modest bonus for preserving a concealed hand when no claim strictly helps.
+    utility: -passShanten * 30 + Math.min(passUkeire, 24) * 1.2 + (exposed === 0 ? 4 : 0),
+    fitsFaanStrategy: true,
+  };
+
+  // Immediate win check (`hu`).
+  if (canScoredHu(state, seat, discardedTile)) {
+    const huOption: ClaimOptionScore = {
+      claim: { kind: 'hu' },
+      shanten: -1,
+      ukeire: 0,
+      utility: 1_000,
+      fitsFaanStrategy: true,
+    };
+    const options = [huOption, passOption];
+    if (actualClaim.kind === 'hu') {
+      return {
+        seat,
+        discardedTile,
+        actualClaim,
+        bestClaim: { kind: 'hu' },
+        options,
+        grade: 'optimal',
+        reasons: ['takes-win'],
+      };
+    }
+    return {
+      seat,
+      discardedTile,
+      actualClaim,
+      bestClaim: { kind: 'hu' },
+      options,
+      grade: 'mistake',
+      reasons: ['missed-win'],
+    };
+  }
+
+  const options: ClaimOptionScore[] = [passOption];
+
+  if (legal.includes('gang') && state.deadWall.length > 0) {
+    const after = removeFirstFace(
+      removeFirstFace(removeFirstFace(hand, discardedTile), discardedTile),
+      discardedTile,
+    );
+    const sh = shanten({ hand: after, exposedMelds: exposed + 1, ...special });
+    const uk = ukeire({ hand: after, exposedMelds: exposed + 1, ...special, visible });
+    const fits = claimFitsFaanTarget(state, seat, 'gang', discardedTile, after);
+    const deadPenalty = sh >= 0 && uk === 0 ? -40 : 0;
+    const yakuhaiBonus = isYakuhaiFace(discardedTile, yakuhai) ? 10 : 0;
+    options.push({
+      claim: { kind: 'gang' },
+      shanten: sh,
+      ukeire: uk,
+      utility:
+        -sh * 30 + Math.min(uk, 24) * 1.2 + yakuhaiBonus + 2 + (fits ? 0 : -24) + deadPenalty,
+      fitsFaanStrategy: fits,
+    });
+  }
+
+  if (legal.includes('peng')) {
+    const after = removeFirstFace(removeFirstFace(hand, discardedTile), discardedTile);
+    const ranked = rankDiscards({
+      hand: after,
+      exposedMelds: exposed + 1,
+      ...special,
+      yakuhai,
+      visible,
+    });
+    const top = ranked[0]!;
+    const afterDiscard = removeFirstFace(after, top.tile);
+    const fits = claimFitsFaanTarget(state, seat, 'peng', discardedTile, afterDiscard);
+    const deadPenalty = top.shanten >= 0 && top.ukeire === 0 ? -40 : 0;
+    const yakuhaiBonus = isYakuhaiFace(discardedTile, yakuhai) ? 10 : 0;
+    options.push({
+      claim: { kind: 'peng' },
+      shanten: top.shanten,
+      ukeire: top.ukeire,
+      utility:
+        -top.shanten * 30 +
+        Math.min(top.ukeire, 24) * 1.2 +
+        yakuhaiBonus +
+        (fits ? 0 : -24) +
+        deadPenalty,
+      fitsFaanStrategy: fits,
+    });
+  }
+
+  if (legal.includes('chi')) {
+    for (const [a, b] of chiOptions(hand, discardedTile)) {
+      const after = removeFirstFace(removeFirstFace(hand, a), b);
+      const ranked = rankDiscards({
+        hand: after,
+        exposedMelds: exposed + 1,
+        ...special,
+        yakuhai,
+        visible,
+      });
+      const top = ranked[0]!;
+      const afterDiscard = removeFirstFace(after, top.tile);
+      const fits = claimFitsFaanTarget(state, seat, 'chi', discardedTile, afterDiscard);
+      const deadPenalty = top.shanten >= 0 && top.ukeire === 0 ? -40 : 0;
+      options.push({
+        claim: { kind: 'chi', with: [a, b] },
+        shanten: top.shanten,
+        ukeire: top.ukeire,
+        utility:
+          -top.shanten * 30 + Math.min(top.ukeire, 24) * 1.2 + (fits ? 0 : -26) + deadPenalty,
+        fitsFaanStrategy: fits,
+      });
+    }
+  }
+
+  options.sort((a, b) => b.utility - a.utility);
+  const bestOpt = options[0]!;
+  const actualOpt =
+    options.find((o) => claimsMatch(o.claim, actualClaim)) ??
+    options.find((o) => o.claim.kind === actualClaim.kind) ??
+    passOption;
+
+  const gap = bestOpt.utility - actualOpt.utility;
+  const reasons: ClaimDecisionReason[] = [];
+  let grade: DecisionGrade;
+
+  if (actualClaim.kind === 'pass') {
+    if (bestOpt.claim.kind === 'pass' || gap <= 4) {
+      grade = 'optimal';
+      reasons.push('disciplined-pass');
+    } else if (gap <= 14) {
+      grade = 'good';
+      reasons.push('disciplined-pass');
+    } else if (gap <= 28) {
+      grade = 'inaccuracy';
+      reasons.push('missed-strong-claim');
+    } else {
+      grade = 'mistake';
+      reasons.push('missed-strong-claim');
+    }
+  } else {
+    const deadWait = actualOpt.shanten >= 0 && actualOpt.ukeire === 0 && passUkeire > 0;
+    const worsensShanten = actualOpt.shanten > passShanten;
+    if (deadWait) reasons.push('dead-wait');
+    if (worsensShanten) reasons.push('worsens-shanten');
+    if (!actualOpt.fitsFaanStrategy) reasons.push('opens-into-low-faan');
+
+    if (deadWait || worsensShanten) {
+      grade = 'mistake';
+    } else if (!actualOpt.fitsFaanStrategy) {
+      grade = gap >= 18 ? 'mistake' : 'inaccuracy';
+    } else if (gap <= 2) {
+      grade = 'optimal';
+      reasons.push(actualOpt.shanten < passShanten ? 'improves-shanten' : 'improves-waits');
+    } else if (gap <= 10) {
+      grade = 'good';
+      reasons.push(actualOpt.shanten < passShanten ? 'improves-shanten' : 'improves-waits');
+    } else {
+      grade = 'inaccuracy';
+    }
+  }
+
+  return {
+    seat,
+    discardedTile,
+    actualClaim,
+    bestClaim: bestOpt.claim,
+    options,
+    grade,
+    reasons,
+  };
+}
+
+/**
+ * Analyze every discard (and optionally every non-trivial claim window) made
+ * by `seat` across a sequence of replay frames, returning per-decision grades,
+ * weighted accuracy %, worst-first blunders, and top replay `keyMoments`.
  */
 export function analyzeHandTrajectory(
   frames: readonly ReplayFrameLike[],
   seat: Seat,
+  options?: TrajectoryOptions,
 ): HandTrajectorySummary {
+  const includeClaims = options?.includeClaims === true;
   const decisions: TrajectoryDecision[] = [];
+  const claimDecisions: TrajectoryClaimDecision[] = [];
   const counts: Record<DecisionGrade, number> = {
     optimal: 0,
     good: 0,
     inaccuracy: 0,
     mistake: 0,
   };
+  const analyzedClaimWindows = new Set<number>();
+  let firstTenpaiMoment: KeyMoment | null = null;
 
   for (let i = 1; i < frames.length; i++) {
     const prev = frames[i - 1]!;
     const curr = frames[i]!;
-    if (prev.state.phase !== 'turn' || prev.state.turn !== seat || !prev.state.hasDrawn) {
-      continue;
-    }
-    const discarded = curr.events.find((e) => e.t === 'discarded' && e.seat === seat);
-    if (!discarded || discarded.t !== 'discarded') continue;
-    if (!prev.state.hands[seat].some((t) => sameFace(t, discarded.tile))) continue;
 
-    const analysis = analyzeDiscardDecision(prev.state, seat, discarded.tile);
-    decisions.push({ seq: curr.seq, analysis });
-    counts[analysis.grade]++;
+    // 1. Discard decision analysis.
+    if (prev.state.phase === 'turn' && prev.state.turn === seat && prev.state.hasDrawn) {
+      const discarded = curr.events.find((e) => e.t === 'discarded' && e.seat === seat);
+      if (
+        discarded &&
+        discarded.t === 'discarded' &&
+        prev.state.hands[seat].some((t) => sameFace(t, discarded.tile))
+      ) {
+        const analysis = analyzeDiscardDecision(prev.state, seat, discarded.tile);
+        decisions.push({ seq: curr.seq, analysis });
+        counts[analysis.grade]++;
+        if (
+          !firstTenpaiMoment &&
+          analysis.actualScore.shanten === 0 &&
+          analysis.actualScore.ukeire > 0
+        ) {
+          firstTenpaiMoment = {
+            seq: curr.seq,
+            kind: 'tenpai-reached',
+            grade: analysis.grade,
+            summary: `Reached tenpai discarding ${tileLabel(analysis.actualDiscard)} (${analysis.actualScore.ukeire} live waits)`,
+          };
+        }
+      }
+    }
+
+    // 2. Optional claim decision analysis.
+    if (
+      includeClaims &&
+      prev.state.phase === 'awaitingClaims' &&
+      prev.state.lastDiscard &&
+      prev.state.lastDiscard.from !== seat
+    ) {
+      const windowId = prev.state.discardOrder.length;
+      if (
+        !analyzedClaimWindows.has(windowId) &&
+        prev.state.pendingClaims?.submitted[seat] === undefined
+      ) {
+        const legal = legalClaimsFor(prev.state, seat);
+        const canWin = canScoredHu(prev.state, seat, prev.state.lastDiscard.tile);
+        if (canWin || legal.length > 1) {
+          let actualClaim: Claim | null = null;
+          const newlySubmitted = curr.state.pendingClaims?.submitted[seat];
+          if (newlySubmitted) {
+            actualClaim = newlySubmitted;
+          } else if (curr.state.phase !== 'awaitingClaims') {
+            const wonEvt = curr.events.find((e) => e.t === 'won' && e.seat === seat && !e.selfDraw);
+            const resolvedEvt = curr.events.find((e) => e.t === 'claimsResolved');
+            if (wonEvt) {
+              actualClaim = { kind: 'hu' };
+            } else if (
+              resolvedEvt &&
+              resolvedEvt.t === 'claimsResolved' &&
+              resolvedEvt.result.kind === 'win' &&
+              resolvedEvt.result.seat === seat
+            ) {
+              actualClaim = resolvedEvt.result.claim;
+            } else {
+              actualClaim = { kind: 'pass' };
+            }
+          }
+          if (actualClaim) {
+            analyzedClaimWindows.add(windowId);
+            const analysis = analyzeClaimDecision(prev.state, seat, actualClaim);
+            claimDecisions.push({ seq: curr.seq, analysis });
+            counts[analysis.grade]++;
+          }
+        }
+      }
+    }
   }
 
-  const total = decisions.length;
+  const total = decisions.length + claimDecisions.length;
   const weighted =
     counts.optimal * 1 + counts.good * 0.75 + counts.inaccuracy * 0.35 + counts.mistake * 0;
   const accuracyPct = total === 0 ? 100 : Math.round((weighted / total) * 100);
@@ -207,7 +526,132 @@ export function analyzeHandTrajectory(
       return b.analysis.ukeireDelta - a.analysis.ukeireDelta;
     });
 
-  return { seat, decisions, counts, accuracyPct, blunders };
+  // Build top keyMoments for replay jump-to UX: worst claim/discard mistakes + tenpai pivot.
+  const keyMoments: KeyMoment[] = [];
+  for (const cd of claimDecisions) {
+    if (cd.analysis.grade !== 'mistake') continue;
+    const reason = cd.analysis.reasons[0] ?? 'missed-strong-claim';
+    const tile = tileLabel(cd.analysis.discardedTile);
+    keyMoments.push({
+      seq: cd.seq,
+      kind: 'claim-mistake',
+      grade: 'mistake',
+      summary:
+        reason === 'missed-win'
+          ? `Missed winning claim on ${tile}`
+          : `Suboptimal ${cd.analysis.actualClaim.kind} on ${tile} (best: ${cd.analysis.bestClaim.kind})`,
+    });
+  }
+  for (const b of blunders) {
+    const a = b.analysis;
+    keyMoments.push({
+      seq: b.seq,
+      kind: 'discard-mistake',
+      grade: 'mistake',
+      summary: a.reasons.includes('breaks-tenpai')
+        ? `Broke tenpai discarding ${tileLabel(a.actualDiscard)} (best: ${tileLabel(a.bestScore.tile)})`
+        : a.reasons.includes('dead-wait')
+          ? `Walked into dead wait discarding ${tileLabel(a.actualDiscard)}`
+          : `Discarded ${tileLabel(a.actualDiscard)} (+${a.shantenDelta} shanten; best: ${tileLabel(a.bestScore.tile)})`,
+    });
+  }
+  if (firstTenpaiMoment) {
+    keyMoments.push(firstTenpaiMoment);
+  }
+
+  return {
+    seat,
+    decisions,
+    claimDecisions,
+    counts,
+    accuracyPct,
+    blunders,
+    keyMoments: keyMoments.slice(0, 5),
+  };
+}
+
+function claimsMatch(a: Claim, b: Claim): boolean {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === 'chi' && b.kind === 'chi') {
+    const [a0, a1] = a.with;
+    const [b0, b1] = b.with;
+    return (sameFace(a0, b0) && sameFace(a1, b1)) || (sameFace(a0, b1) && sameFace(a1, b0));
+  }
+  return true;
+}
+
+function claimFitsFaanTarget(
+  state: GameState,
+  seat: Seat,
+  claimKind: 'chi' | 'peng' | 'gang',
+  claimedTile: Tile,
+  remainingHand: readonly Tile[],
+): boolean {
+  const faanMin = state.rules.faanMin;
+  if (faanMin === 0) return true;
+
+  const yakuhai = {
+    dealer: state.dealer,
+    prevailingWind: state.prevailingWind,
+    seat,
+  };
+  const melds = state.melds[seat];
+  let guaranteedFaan = 0;
+  for (const m of melds) {
+    if (m.kind !== 'chi' && m.tiles[0] && isYakuhaiFace(m.tiles[0], yakuhai)) {
+      guaranteedFaan += 1;
+    }
+  }
+  if (claimKind !== 'chi' && isYakuhaiFace(claimedTile, yakuhai)) {
+    guaranteedFaan += 1;
+  }
+  if (state.rules.extendedYaku) {
+    const allSuited =
+      claimedTile.kind === 'suit' &&
+      remainingHand.every((t) => t.kind === 'suit') &&
+      melds.every((m) => m.tiles.every((t) => t.kind === 'suit'));
+    if (allSuited) guaranteedFaan += 1; // 無字
+    const claimedCount = melds.filter((m) => m.kind !== 'gang-concealed').length + 1;
+    if (claimedCount === 4) guaranteedFaan += 1; // 全求人 potential
+  }
+  if (guaranteedFaan >= faanMin) return true;
+
+  // Flush compatibility (混一色 / 清一色).
+  const meldTiles = [...melds.flatMap((m) => m.tiles), claimedTile];
+  const meldSuits = new Set<Suit>();
+  for (const t of meldTiles) if (t.kind === 'suit') meldSuits.add(t.suit);
+  if (meldSuits.size <= 1) {
+    const targetSuit = [...meldSuits][0];
+    const suitMatches = remainingHand.filter(
+      (t) => t.kind === 'honor' || (targetSuit !== undefined && t.suit === targetSuit),
+    ).length;
+    if (
+      remainingHand.length === 0 ||
+      (targetSuit !== undefined && suitMatches >= Math.ceil(remainingHand.length * 0.72)) ||
+      (targetSuit === undefined && remainingHand.every((t) => t.kind === 'honor'))
+    ) {
+      return true;
+    }
+  }
+
+  // 對對和 (3 faan).
+  if (claimKind !== 'chi' && melds.every((m) => m.kind !== 'chi') && faanMin <= 3) {
+    const counts = new Map<number, number>();
+    for (const t of remainingHand) {
+      const k = faceKey(t);
+      counts.set(k, (counts.get(k) ?? 0) + 1);
+    }
+    let pairsOrTrips = 0;
+    for (const c of counts.values()) if (c >= 2) pairsOrTrips++;
+    if (melds.length > 0 || pairsOrTrips >= 2) return true;
+  }
+
+  // 平和 (1 faan).
+  if (claimKind === 'chi' && faanMin === 1 && melds.every((m) => m.kind === 'chi')) {
+    return true;
+  }
+
+  return false;
 }
 
 function collectPublicVisibleTiles(state: GameState, seat: Seat): Tile[] {
