@@ -9,12 +9,16 @@ up the rules without re-deriving them.
 Hong Kong mahjong client + server, monorepo via pnpm workspaces.
 
 - `packages/game-logic` — pure TS engine, XState v5 reducer with property
-  fuzzing. State, scoring, shanten, claims, openings.
+  fuzzing. State, scoring (incl. opt-in `extendedYaku`), shanten, claims,
+  openings, named `RULE_PRESETS`, `getTurnCoachingHint`,
+  `tenpaiWaitBreakdown`, replay analysis, and `generateTacticalPuzzle`.
 - `packages/protocol` — wire contract (`ServerMessage` / `ClientMessage`
-  unions + zod schemas).
-- `packages/bots` — opponent strategies.
+  unions + zod schemas, `extendedYaku` rules, `matchSummary`).
+- `packages/bots` — opponent strategies (incl. rules-aware `strongBot`
+  with suji & turn-recency defense).
 - `packages/match-session` — engine wrapper used by both the server and
-  the solo client transport; owns snapshot / restore.
+  the solo client transport; owns versioned snapshot / restore
+  (`snapshotVersion: 1` via `migrateMatchSessionSnapshot`).
 - `apps/server` — partyserver Durable Object on Cloudflare; thin shell
   around `MatchSession`.
 - `apps/client` — Expo Router + Metro app (web + native). On web with
@@ -24,9 +28,10 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   `LandscapeShell.tsx`, and `MobileShell.tsx`. Supports typed i18n
   (`src/i18n/`: `en` / `zh-HK` / `zh-Hans` + Cantonese/Mandarin claim
   terminology) and opt-in high-contrast `tileAssist`. Additional routes:
-  `/learn` (interactive beginner course), `/tiles` (pocket tile guide),
-  `/replays` (local replay library + search/filter + player), and `/stats`
-  (local personal stats & yaku checklist).
+  `/puzzle` (daily & random tactical puzzles + streaks), `/learn`
+  (interactive beginner course), `/tiles` (pocket tile guide), `/replays`
+  (local replay library + search/filter + interactive Replay Review +
+  player), and `/stats` (local personal stats & yaku checklist).
   Sounds, animations, and recorder hooks fan in through
   `transport-context.tsx` (universal, not per-shell) — that's also where
   engine events (`drew`, `discarded`, `opened`, `claimsResolved`,
@@ -445,10 +450,13 @@ short edge is near the breakpoint and the keyboard opens.
   action gate, and the spectator viewer count. `apps/client/src/docs-links.test.ts`
   verifies relative markdown links and concrete inline paths in top-level
   docs exist on disk, and `biome.json` enforces `noExplicitAny: "error"`.
-- Wave 4–5 UI surfaces (Lobby Settings i18n/terminology/tileAssist
-  persistence, Personal Stats modal, `/replays` search & filter chips) are
-  exercised by `apps/client/e2e/wave45-features.spec.ts` (slotted into
-  `shard-1`).
+- Wave 4–6 UI surfaces are covered by `apps/client/e2e/wave45-features.spec.ts`
+  (Lobby Settings i18n/terminology/tileAssist persistence, Personal Stats
+  modal, `/replays` search & filter chips — `shard-1`) and
+  `apps/client/e2e/wave6-features.spec.ts` (`/puzzle` grading & modes,
+  Replay Review + "Guess my move", Extended HK Yaku toggle — `shard-2`).
+  Multi-route Lighthouse CI (`apps/client/lighthouserc.json`) checks `/`,
+  `/learn`, `/tiles`, and `/puzzle`.
 
 ## Three.js render layer (`apps/client/src/three/`)
 

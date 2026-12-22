@@ -139,15 +139,21 @@ Worker endpoints & observability:
   fresh 5-char match code (`{ matchCode, created }`). Protected by
   per-IP sliding-window rate limiting (returns `429` + `Retry-After` on
   burst abuse; same limiter guards `POST /stats/event`).
-- `POST /replays` / `GET /replays?q=&offset=&limit=` / `GET /replays/:id` —
-  cloud replay share links stored in D1 (`0003_replays.sql`, 128 KiB
-  streaming cap, filtered & paginated metadata list, view counter,
-  automatic pruning).
+- `POST /replays` / `GET /replays?q=&sort=recent|views&offset=&limit=` /
+  `GET /replays/:id` — cloud replay share links stored in D1
+  (`0003_replays.sql`, 128 KiB streaming cap, filtered/sorted/paginated
+  metadata list, strong `ETag` + `If-None-Match` → `304 Not Modified`
+  short-circuit before D1, view counter, automatic pruning).
 - `GET /stats` / `GET /stats/summary?days=N` — unauthenticated, unlinked
-  aggregate dashboard (memoised per isolate for 60 s).
-- **Abandoned-room DO TTL cleanup:** `MatchRoom` schedules an alarm when
-  all human sockets disconnect (30 min default; cancelled on reconnect)
-  to evict abandoned state and prune its `LobbyRegistry` entry.
+  aggregate dashboard (memoised per isolate for 60 s). `MatchRoom` also
+  records completed structured (`east`/`full`) matches idempotently into
+  D1 `matches` (`INSERT OR IGNORE`) with human/bot counts and hand totals.
+- **Abandoned-room DO TTL cleanup & snapshot safety:** `MatchRoom`
+  schedules an alarm when all human sockets disconnect (30 min default;
+  cancelled on reconnect) to evict abandoned state and prune its
+  `LobbyRegistry` entry. Persisted DO snapshots carry `snapshotVersion: 1`
+  and pass through `migrateMatchSessionSnapshot()` so legacy or corrupt
+  snapshots never crash `MatchRoom.onStart()`.
 - `[observability]` (`enabled = true` in `apps/server/wrangler.toml`,
   `compatibility_date = "2025-12-01"`, deployed via `wrangler@3.114.17` on
   Node 24 GitHub Actions) + structured JSON logging (`apps/server/src/log.ts`)

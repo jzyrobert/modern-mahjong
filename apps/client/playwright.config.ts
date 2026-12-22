@@ -58,6 +58,7 @@ const SHARD_2_SPECS = [
   'match-reload-stranded.spec.ts',
   'overlay-portrait.spec.ts',
   'replay-screenshot-landscape.spec.ts',
+  'wave6-features.spec.ts',
   // 3D menu (~64 s) + 3D replay (~54 s) + 3D table gameplay/drag/hints (~327 s).
   'three-menu.spec.ts',
   'three-replay.spec.ts',

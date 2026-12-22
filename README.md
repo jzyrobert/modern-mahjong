@@ -11,33 +11,41 @@ packages/
   game-logic/     # Pure TS engine: tiles, state, shanten, scoring (incl. HK
                   # exponential payouts, faanMax cap, 全帶么, opt-in extendedYaku:
                   # 三暗刻/一條龍/全求人/無字, multi-hand wind progression),
-                  # claims, tenpaiWaitBreakdown, replay decision analysis
+                  # named RULE_PRESETS, claims, tenpaiWaitBreakdown, interactive
+                  # coaching (getTurnCoachingHint), replay decision analysis
                   # (analyzeDiscardDecision / analyzeClaimDecision), tactical
-                  # puzzle generator (generatePuzzle), deterministic
+                  # puzzle generator (generateTacticalPuzzle), deterministic
                   # `reduce(state, action, nowMs?)`. Driven by a state-scoped
                   # XState v5 machine — see `docs/state-diagram.md`.
   protocol/       # Shared client ↔ server message types, `PROTOCOL_VERSION`,
-                  # structured `matchSummary`, and strict zod schemas
-                  # (`clientMessageSchema`, `serverMessageSchema`)
-  bots/           # AI strategies (simple / heuristic / rules-aware strong /
-                  # passive) with kong support and `PublicPlayerView`
+                  # structured `matchSummary`, `extendedYaku` wire sync, and
+                  # strict zod schemas (`clientMessageSchema`, `serverMessageSchema`)
+  bots/           # AI strategies (simple / heuristic / rules-aware strong with
+                  # suji + turn-recency defense / passive) with kong support and
+                  # `PublicPlayerView`
   match-session/  # Shared engine session wrapper (server DO + solo/LAN host);
-                  # owns snapshot/restore, seat auth, hidden-info state projection,
-                  # reconnect grace, `serverMessageSchema` contract tests, and timers
+                  # owns versioned snapshot/restore (`snapshotVersion: 1`), seat
+                  # auth, hidden-info state projection, reconnect grace,
+                  # `serverMessageSchema` contract tests, and timers
 apps/
   server/         # partyserver Worker (online matches + 30-min abandoned-room
-                  # DO TTL cleanup, lobby registry, rate-limited `POST /quick-match`
-                  # & `POST /stats/event`, `POST/GET /replays?q=&offset=&limit=`,
-                  # `GET`/`HEAD /health`, D1 stats + `[observability]`)
+                  # DO TTL cleanup, authoritative match-complete D1 telemetry,
+                  # lobby registry, rate-limited `POST /quick-match` &
+                  # `POST /stats/event`, `POST/GET /replays?q=&sort=&offset=&limit=`,
+                  # `GET /replays/:id` with ETag/`304`, `GET`/`HEAD /health`,
+                  # D1 stats + `[observability]`)
   client/         # Expo Router + Metro offline PWA — one codebase for web
                   # (lazy-loaded Three.js 3D default incl. 3D spectators + classic
                   # fallback via react-native-web, `manifest.webmanifest` + `sw.js`,
                   # typed i18n `en`/`zh-HK`/`zh-Hans` + Cantonese/Mandarin terms,
                   # opt-in high-contrast corner-index `tileAssist`) + Android
                   # (+ iOS local dev), packaged via EAS Build.
-                  # Routes: `/` (lobby + Quick Match + invite links/QR), `/match`,
+                  # Routes: `/` (lobby + Quick Match + invite links/QR), `/match`
+                  # (incl. live Tenpai Faan Preview + Match-End Podium),
+                  # `/puzzle` (daily & random tactical puzzles + streaks),
                   # `/learn` (beginner course), `/tiles` (pocket tile guide),
-                  # `/replays` (local library + search/filter + cloud share links),
+                  # `/replays` (local library + search/filter + interactive
+                  # Replay Review + cloud share links),
                   # `/stats` (local personal stats & yaku checklist).
   client/src/three/
                   # Web-only Three.js 3D render layer — see `ARCHITECTURE.md`
