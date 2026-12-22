@@ -21,7 +21,7 @@ import {
   ReplayStatusPill,
   SEAT_BADGE_H,
 } from './glassParts';
-import { ExportIcon } from './icons';
+import { ExportIcon, ShareLinkIcon } from './icons';
 import { positionMapFor, povSeat } from './seats';
 
 /**
@@ -48,7 +48,8 @@ import { positionMapFor, povSeat } from './seats';
 export interface ReplayPlayerActions {
   onBack: () => void;
   onExport: () => void;
-  onDelete: () => void;
+  onShare?: (() => void) | undefined;
+  onDelete?: (() => void) | undefined;
   exportLabel: string | null;
 }
 
@@ -200,14 +201,25 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
         size={buttonSize}
         testID="replay-export"
       />
-      <ChromeIconButton
-        label="Delete replay"
-        icon={<TrashIcon size={15} color="#e59a8b" />}
-        onPress={actions.onDelete}
-        size={buttonSize}
-        danger
-        testID="replay-delete"
-      />
+      {actions.onShare ? (
+        <ChromeIconButton
+          label="Share link"
+          icon={<ShareLinkIcon size={15} color={MENU.goldHi} />}
+          onPress={actions.onShare}
+          size={buttonSize}
+          testID="replay-share"
+        />
+      ) : null}
+      {actions.onDelete ? (
+        <ChromeIconButton
+          label="Delete replay"
+          icon={<TrashIcon size={15} color="#e59a8b" />}
+          onPress={actions.onDelete}
+          size={buttonSize}
+          danger
+          testID="replay-delete"
+        />
+      ) : null}
     </>
   ) : null;
 

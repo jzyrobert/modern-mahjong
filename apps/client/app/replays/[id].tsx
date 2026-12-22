@@ -1,5 +1,7 @@
 import '@/src/replay/fixture';
 
+import { resolveServerHost } from '@/src/net/server-host';
+import { uploadCloudReplay } from '@/src/replay/cloud';
 import { exportRecordToClipboard } from '@/src/replay/exportImport';
 import { PlaybackProvider } from '@/src/replay/playback';
 import { deleteRecord, loadRecord } from '@/src/replay/storage';
@@ -13,6 +15,7 @@ import { GoldButton } from '@/src/ui/menu/MenuButtons';
 import { MENU, TYPE, heading } from '@/src/ui/menu/theme';
 import { ConfirmDeleteSheet } from '@/src/ui/replay/ConfirmDeleteSheet';
 import { ReplayPlayer } from '@/src/ui/replay/ReplayPlayer';
+import * as Clipboard from 'expo-clipboard';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Platform, Pressable, Text, View } from 'react-native';
@@ -53,6 +56,23 @@ export default function ReplayDetail() {
     }
   };
 
+  const onShare = async () => {
+    setExportLabel('Uploading share link…');
+    const res = await uploadCloudReplay(record, { host: resolveServerHost() });
+    if (!res.ok) {
+      setExportLabel(res.error);
+      setTimeout(() => setExportLabel(null), 3500);
+      return;
+    }
+    try {
+      await Clipboard.setStringAsync(res.shareUrl);
+      setExportLabel('Share link copied to clipboard');
+    } catch {
+      setExportLabel(res.shareUrl);
+    }
+    setTimeout(() => setExportLabel(null), 3000);
+  };
+
   const doDelete = () => {
     deleteRecord(record.header.id);
     router.replace('/replays');
@@ -68,6 +88,7 @@ export default function ReplayDetail() {
             actions={{
               onBack: () => router.replace('/replays'),
               onExport,
+              onShare,
               onDelete: () => setConfirmDelete(true),
               exportLabel,
             }}
@@ -132,6 +153,20 @@ export default function ReplayDetail() {
               </Text>
             </View>
           ) : null}
+          <Pressable
+            onPress={onShare}
+            accessibilityLabel="Share link"
+            style={({ pressed }) => ({
+              paddingHorizontal: 10,
+              paddingVertical: 8,
+              borderRadius: 8,
+              borderColor: COLORS.hairline,
+              borderWidth: 1,
+              backgroundColor: pressed ? COLORS.cream : 'white',
+            })}
+          >
+            <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.ink }}>Share link</Text>
+          </Pressable>
           <Pressable
             onPress={onExport}
             accessibilityLabel="Export replay JSON"

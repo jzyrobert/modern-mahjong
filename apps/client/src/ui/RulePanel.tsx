@@ -1,4 +1,4 @@
-import { FAAN_OPTIONS } from '@mahjong/game-logic';
+import { FAAN_OPTIONS, type MatchLength, type PayoutMode } from '@mahjong/game-logic';
 import type { Action, RuleConfig } from '@mahjong/protocol';
 import { createContext, useContext, useState } from 'react';
 import { Pressable, Switch, Text, TextInput, View } from 'react-native';
@@ -93,6 +93,25 @@ const PaletteContext = createContext<RulePalette>(PALETTES.paper);
 const TURN_TIMER_OFF = 0;
 const TURN_TIMER_DEFAULT_MS = 20_000;
 
+const MATCH_LENGTH_OPTIONS: ReadonlyArray<{ value: MatchLength; label: string }> = [
+  { value: 'endless', label: 'Endless' },
+  { value: 'east', label: 'East (4)' },
+  { value: 'full', label: '4-Wind' },
+];
+
+const PAYOUT_MODE_OPTIONS: ReadonlyArray<{ value: PayoutMode; label: string }> = [
+  { value: 'linear', label: 'Linear' },
+  { value: 'hk-exponential', label: 'HK 2^faan' },
+];
+
+/** `100` is the wire-safe uncapped ceiling (`faanMaxSchema` accepts 1..100). */
+const FAAN_CAP_OPTIONS: ReadonlyArray<{ value: number; label: string }> = [
+  { value: 100, label: 'No cap' },
+  { value: 8, label: '8' },
+  { value: 10, label: '10' },
+  { value: 13, label: '13' },
+];
+
 /**
  * Match-rules editor.
  * Faan-min becomes a row of selectable chips and turn-timer surfaces
@@ -119,6 +138,10 @@ export function RulePanel({
 }: RulePanelProps) {
   const pal = PALETTES[theme];
   const [open, setOpen] = useState(!collapsible);
+  // In compact 3D phone-landscape/sideScene layouts, keep advanced scoring &
+  // match-length options tucked behind a lightweight disclosure so the panel
+  // height stays identical unless expanded.
+  const [advancedOpen, setAdvancedOpen] = useState(!compact);
   const setSettings = useGame((s) => s.setSettings);
   const set = (patch: Partial<RuleConfig>) => {
     onAction({ t: 'setRules', rules: patch });
@@ -143,11 +166,20 @@ export function RulePanel({
   };
   const disabled = !isHost;
   const turnTimerOff = rules.turnTimeoutMs === TURN_TIMER_OFF;
+  const activeLength: MatchLength = rules.matchLength ?? 'endless';
+  const activePayout: PayoutMode = rules.payoutMode ?? 'linear';
+  const activeFaanCap = rules.faanMax === undefined || rules.faanMax >= 100 ? 100 : rules.faanMax;
 
   const glass = theme === 'glass';
+  const extraParts: string[] = [];
+  if (activeLength !== 'endless') {
+    extraParts.push(activeLength === 'east' ? 'East (4)' : '4-Wind');
+  }
+  if (activePayout === 'hk-exponential') extraParts.push('HK 2^faan');
+  if (activeFaanCap < 100) extraParts.push(`cap ${activeFaanCap}`);
   const summary = `Min ${rules.faanMin} faan · ${
     turnTimerOff ? 'no timer' : `${Math.round(rules.turnTimeoutMs / 1000)} s turns`
-  }`;
+  }${extraParts.length > 0 ? ` · ${extraParts.join(' · ')}` : ''}`;
   const heading = glass ? (
     <Text
       style={{
@@ -272,6 +304,67 @@ export function RulePanel({
               />
             )}
 
+            {compact ? (
+              <Pressable
+                onPress={() => setAdvancedOpen((v) => !v)}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  advancedOpen ? 'Hide match length and payout options' : 'Match length and payout'
+                }
+                accessibilityState={{ expanded: advancedOpen }}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  paddingVertical: 2,
+                }}
+              >
+                <Text style={{ fontSize: 12, fontWeight: '700', color: pal.hint }}>
+                  {MATCH_LENGTH_OPTIONS.find((o) => o.value === activeLength)?.label} ·{' '}
+                  {PAYOUT_MODE_OPTIONS.find((o) => o.value === activePayout)?.label} ·{' '}
+                  {activeFaanCap >= 100 ? 'No cap' : `Cap ${activeFaanCap}`}
+                </Text>
+                <Text style={{ fontSize: 11, fontWeight: '800', color: pal.hint }}>
+                  {advancedOpen ? '▴' : '▾'}
+                </Text>
+              </Pressable>
+            ) : null}
+
+            {advancedOpen ? (
+              <>
+                <Row label="Match length">
+                  <ChipRadioGroup
+                    groupLabel="Match length"
+                    options={MATCH_LENGTH_OPTIONS}
+                    value={activeLength}
+                    disabled={disabled}
+                    onSelect={(matchLength) => set({ matchLength })}
+                  />
+                </Row>
+
+                <Row label="Payout">
+                  <ChipRadioGroup
+                    groupLabel="Payout mode"
+                    options={PAYOUT_MODE_OPTIONS}
+                    value={activePayout}
+                    disabled={disabled}
+                    onSelect={(payoutMode) => set({ payoutMode })}
+                  />
+                </Row>
+
+                <Row label="Faan cap">
+                  <ChipRadioGroup
+                    groupLabel="Faan cap"
+                    options={FAAN_CAP_OPTIONS}
+                    value={activeFaanCap}
+                    disabled={disabled}
+                    onSelect={(faanMax) => set({ faanMax })}
+                  />
+                </Row>
+              </>
+            ) : null}
+
             {!isHost && (
               <Text style={{ fontSize: 11, color: pal.hint, opacity: 0.8, marginTop: 4 }}>
                 Only the lobby host can change rules.
@@ -281,6 +374,66 @@ export function RulePanel({
         ) : null}
       </View>
     </PaletteContext.Provider>
+  );
+}
+
+function ChipRadioGroup<T extends string | number>({
+  groupLabel,
+  options,
+  value,
+  disabled,
+  onSelect,
+}: {
+  groupLabel: string;
+  options: ReadonlyArray<{ value: T; label: string }>;
+  value: T;
+  disabled: boolean;
+  onSelect: (v: T) => void;
+}) {
+  const pal = useContext(PaletteContext);
+  return (
+    <View
+      accessibilityRole="radiogroup"
+      accessibilityLabel={groupLabel}
+      style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}
+    >
+      {options.map((opt) => {
+        const active = opt.value === value;
+        return (
+          <Pressable
+            key={String(opt.value)}
+            disabled={disabled}
+            onPress={() => onSelect(opt.value)}
+            accessibilityRole="radio"
+            accessibilityLabel={`${groupLabel}: ${opt.label}`}
+            accessibilityState={{ selected: active, disabled }}
+            style={({ pressed }) => ({
+              borderWidth: 1,
+              borderColor: active ? pal.chipActiveBorder : pal.chipBorder,
+              backgroundColor: active
+                ? pal.chipActiveBg
+                : pressed && !disabled
+                  ? pal.chipPressedBg
+                  : pal.chipBg,
+              borderRadius: 8,
+              paddingHorizontal: 10,
+              paddingVertical: 6,
+              opacity: disabled ? 0.6 : 1,
+            })}
+          >
+            <Text
+              style={{
+                fontSize: 12,
+                fontWeight: active ? '800' : '600',
+                color: active ? pal.chipActiveFg : pal.chipFg,
+              }}
+            >
+              {opt.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
   );
 }
 

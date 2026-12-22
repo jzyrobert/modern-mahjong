@@ -1,4 +1,9 @@
-import type { ClientMessage, ListLobbiesResponse, ServerMessage } from '@mahjong/protocol';
+import {
+  type ClientMessage,
+  type ListLobbiesResponse,
+  PROTOCOL_VERSION,
+  type ServerMessage,
+} from '@mahjong/protocol';
 
 export type TransportStatus = 'connecting' | 'open' | 'closed';
 
@@ -212,6 +217,7 @@ function helloFor(opts: MatchOptions): ClientMessage & { t: 'hello' } {
     playerId: opts.playerId,
     displayName: opts.displayName,
     matchCode: opts.matchCode,
+    protocolVersion: PROTOCOL_VERSION,
     ...(opts.spectate ? { spectate: true } : {}),
     ...(opts.reconnectToken ? { reconnectToken: opts.reconnectToken } : {}),
   };

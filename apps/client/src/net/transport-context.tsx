@@ -1,6 +1,6 @@
 import type { Action, Seat } from '@mahjong/game-logic';
 import { emptyState, soloRulesFrom, startHand } from '@mahjong/game-logic';
-import type { BotKind, ListLobbiesResponse } from '@mahjong/protocol';
+import type { BotKind, ListLobbiesResponse, RuleConfig } from '@mahjong/protocol';
 import {
   type ReactNode,
   createContext,
@@ -16,12 +16,14 @@ import { getDisplayName, getPlayerId } from '../identity';
 import { stop as lanStop, unadvertise as lanUnadvertise } from '../native/lan-server';
 import { useRecorder } from '../replay/recorder';
 import { useGame } from '../state/game';
+import { usePersonalStats } from '../state/personal-stats';
 import { type SoloSnapshot, clearSoloSnapshot } from '../state/solo-persist';
 import { LESSONS, useTutorial } from '../state/tutorial';
 import { preload3DScenes } from '../three/entry';
 import { resolveRenderer } from '../three/renderer';
 import type { JoinInfo } from './join-info';
 import { getActiveLanHostBridge, stopLanHostBridge } from './lan-host-bridge';
+import { type QuickMatchResult, requestQuickMatch } from './quick-match';
 import { computeBackoffMs, shouldRetry } from './reconnect-backoff';
 import { clearReconnectToken, getReconnectToken } from './reconnect-token';
 import { resolveServerHost } from './server-host';
@@ -50,6 +52,10 @@ interface TransportContextValue {
   reconnectAttempt: number;
   /** True once automatic reconnect retries have been exhausted. */
   reconnectExhausted: boolean;
+  /** True when the server rejected `hello` with a protocol `VERSION` mismatch. */
+  versionMismatch: boolean;
+  /** Dismiss the version-mismatch notice. */
+  dismissVersionMismatch: () => void;
   /** Immediately reset backoff and attempt to reconnect the current online/LAN match. */
   reconnectNow: () => void;
   /** Resolved server host string for the most recent online join, for diagnostics. */
@@ -62,6 +68,8 @@ interface TransportContextValue {
    * lobby-browser "Watch" path.
    */
   joinOnline: (code: string, opts?: { asSpectator?: boolean }) => void;
+  /** Request an open matching room (or create one) via `POST /quick-match` and join immediately. */
+  quickMatch: (faanMin?: RuleConfig['faanMin']) => Promise<QuickMatchResult>;
   joinLan: (hostUrl: string, code: string) => void;
   joinSolo: () => void;
   /** Tutorial entry point. Forces all bots to `passive`, seeds the
@@ -116,6 +124,7 @@ export function TransportProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<'idle' | TransportStatus>('idle');
   const [reconnectAttempt, setReconnectAttempt] = useState(0);
   const [reconnectExhausted, setReconnectExhausted] = useState(false);
+  const [versionMismatch, setVersionMismatch] = useState(false);
   const [resolvedHost, setResolvedHost] = useState<string>('');
   /** Re-create info captured the last time we joined, exposed via the
    *  context so route components can rebuild the URL on reload. The
@@ -203,9 +212,26 @@ export function TransportProvider({ children }: { children: ReactNode }) {
     [swap, recordJoin, resetReconnectState, clearReconnectTimer],
   );
 
+  const dismissVersionMismatch = useCallback(() => setVersionMismatch(false), []);
+
   const joinOnline = useCallback(
     (code: string, opts?: { asSpectator?: boolean }) => {
+      setVersionMismatch(false);
       openOnline(code, { ...opts, resetBackoff: true });
+    },
+    [openOnline],
+  );
+
+  const quickMatch = useCallback(
+    async (faanMin?: RuleConfig['faanMin']): Promise<QuickMatchResult> => {
+      setVersionMismatch(false);
+      const host = resolveServerHost();
+      setResolvedHost(host);
+      const result = await requestQuickMatch(host, { faanMin });
+      if (result.ok) {
+        openOnline(result.matchCode, { resetBackoff: true });
+      }
+      return result;
     },
     [openOnline],
   );
@@ -566,6 +592,22 @@ export function TransportProvider({ children }: { children: ReactNode }) {
     teardown,
   });
 
+  // Side-channel listener on the live transport for:
+  //   1. `VERSION` errors → surface an "App update available" notice.
+  //   2. Non-tutorial `delta` hand endings → update local personal stats.
+  useEffect(() => {
+    if (!transport) return;
+    return transport.onMessage((m) => {
+      if (m.t === 'error' && m.code === 'VERSION') {
+        setVersionMismatch(true);
+        return;
+      }
+      if (m.t === 'delta' && useTutorial.getState().active === null) {
+        usePersonalStats.getState().recordEvents(m.events, useGame.getState().you);
+      }
+    });
+  }, [transport]);
+
   useReconnectOnForeground({ reconnectInfoRef, joinOnline, joinLan });
 
   // Daily-active beacon (deduped per UTC day inside `reportVisit`).
@@ -593,10 +635,13 @@ export function TransportProvider({ children }: { children: ReactNode }) {
       status,
       reconnectAttempt,
       reconnectExhausted,
+      versionMismatch,
+      dismissVersionMismatch,
       reconnectNow,
       resolvedHost,
       joinInfo,
       joinOnline,
+      quickMatch,
       joinLan,
       joinSolo,
       joinSoloTutorial,
@@ -614,10 +659,13 @@ export function TransportProvider({ children }: { children: ReactNode }) {
       status,
       reconnectAttempt,
       reconnectExhausted,
+      versionMismatch,
+      dismissVersionMismatch,
       reconnectNow,
       resolvedHost,
       joinInfo,
       joinOnline,
+      quickMatch,
       joinLan,
       joinSolo,
       joinSoloTutorial,

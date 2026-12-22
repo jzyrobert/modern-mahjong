@@ -13,6 +13,7 @@ import { BrowseLobbyModal } from '../BrowseLobbyModal';
 import { FullscreenPrompt } from '../FullscreenPrompt';
 import { JoinLanModal } from '../JoinLanModal';
 import { SettingsPanel } from '../match/SettingsPanel';
+import { PersonalStatsModal } from '../stats/PersonalStatsModal';
 import { useStableViewportHeight } from '../useStableViewportHeight';
 import { HeroBandSlot } from './HeroBandSlot';
 import { LearnMahjongCta, TileReferenceButton } from './LearnCtas';
@@ -30,6 +31,7 @@ import {
   GlobeIcon,
   PlayIcon,
   SettingsIcon,
+  TrophyIcon,
   TutorialIcon,
   WifiIcon,
 } from './icons';
@@ -72,9 +74,26 @@ function DesktopLobby() {
   const [joinLanOpen, setJoinLanOpen] = useState(false);
   const [browseLobbiesOpen, setBrowseLobbiesOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [statsOpen, setStatsOpen] = useState(false);
+  const [quickMatching, setQuickMatching] = useState(false);
+  const [quickMatchError, setQuickMatchError] = useState<string | null>(null);
   const [replayCount, setReplayCount] = useState(0);
+  const lobbyFaanMin = useGame((s) => s.settings.lobbyRulePrefs.faanMin);
   const inviteHandledRef = useRef(false);
   const { canHostLan, hostStatus, hostError, onHostLan } = useLanHost(transport);
+
+  const onQuickMatch = async () => {
+    if (quickMatching) return;
+    setQuickMatching(true);
+    setQuickMatchError(null);
+    const res = await transport.quickMatch(lobbyFaanMin);
+    setQuickMatching(false);
+    if (res.ok) {
+      setCode(res.matchCode);
+    } else {
+      setQuickMatchError(res.error);
+    }
+  };
 
   useEffect(() => {
     setReplayCount(listHeaders().length);
@@ -141,6 +160,14 @@ function DesktopLobby() {
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <GlassButton
           style={{ flex: 1 }}
+          testID="quick-match-button"
+          disabled={quickMatching}
+          onPress={onQuickMatch}
+        >
+          {quickMatching ? 'Finding…' : 'Quick Match'}
+        </GlassButton>
+        <GlassButton
+          style={{ flex: 1 }}
           onPress={() => {
             const fresh = generateMatchCode();
             setCode(fresh);
@@ -153,6 +180,11 @@ function DesktopLobby() {
           Browse open lobbies
         </GlassButton>
       </View>
+      {quickMatchError ? (
+        <Text style={{ fontSize: 12, color: '#e59a8b', fontWeight: '700', lineHeight: 16 }}>
+          {quickMatchError}
+        </Text>
+      ) : null}
       <OnlineConnectionStatus />
     </ModeCard>
   );
@@ -333,6 +365,16 @@ function DesktopLobby() {
                 <TileReferenceButton />
                 <GlassButton
                   size="md"
+                  testID="lobby-stats-button"
+                  accessibilityLabel="Personal stats"
+                  icon={<TrophyIcon size={15} color={MENU.goldHi} />}
+                  onPress={() => setStatsOpen(true)}
+                  style={{ paddingHorizontal: 12 }}
+                >
+                  Stats
+                </GlassButton>
+                <GlassButton
+                  size="md"
                   testID="lobby-settings-button"
                   accessibilityLabel="Settings"
                   icon={<SettingsIcon size={15} color={MENU.text2} />}
@@ -383,6 +425,7 @@ function DesktopLobby() {
           }}
         />
         <SettingsPanel open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+        <PersonalStatsModal open={statsOpen} onClose={() => setStatsOpen(false)} />
       </SafeAreaView>
     </View>
   );
@@ -437,6 +480,35 @@ export function Footer({
 export function OnlineConnectionStatus({ compact = false }: { compact?: boolean }) {
   const transport = useTransport();
   const state = useGame((s) => s.state);
+  if (transport.versionMismatch) {
+    return (
+      <View
+        testID="version-mismatch-banner"
+        style={{
+          gap: 6,
+          backgroundColor: 'rgba(216,168,90,0.14)',
+          borderColor: MENU.goldEdge,
+          borderWidth: 1,
+          borderRadius: 10,
+          padding: 10,
+        }}
+      >
+        <Text style={{ fontSize: compact ? 11 : 12, color: MENU.goldHi, fontWeight: '800' }}>
+          App update available — please refresh
+        </Text>
+        <Text style={TYPE.small}>
+          The match server is running a newer protocol version. Reload the page to update.
+        </Text>
+        {Platform.OS === 'web' && typeof window !== 'undefined' ? (
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <GlassButton size="sm" onPress={() => window.location.reload()}>
+              Refresh now
+            </GlassButton>
+          </View>
+        ) : null}
+      </View>
+    );
+  }
   if (transport.status === 'idle' || state) return null;
   if (transport.status === 'connecting') {
     return (
