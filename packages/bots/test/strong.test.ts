@@ -818,4 +818,95 @@ describe('strongBot — strategy, defense & benchmark', () => {
 
     expect(totalHands).toBeGreaterThanOrEqual(12);
   });
+
+  it('breaks equal-ukeire tenpai ties by preferring ryanmen over kanchan', () => {
+    // Hand: 123p 789p 456s 88s + 3m 5m 6m (14 tiles):
+    //   - discard 3m -> 56m ryanmen waiting 4m/7m; put 4 copies of 7m in discards -> 4 live copies!
+    //   - discard 6m -> 35m kanchan waiting 4m -> 4 live copies!
+    // Both discards yield identical shanten=0 and ukeire=4, and both 3m/6m have comparable danger
+    // (put 3m and 6m both in seat 1/2/3 discards -> identical danger = 0), so waitShapeBonus
+    // cleanly breaks the tie for ryanmen (discard 3m) over kanchan (discard 6m)!
+    const hand14: Tile[] = [
+      sTile('pin', 1),
+      sTile('pin', 2),
+      sTile('pin', 3),
+      sTile('pin', 7),
+      sTile('pin', 8),
+      sTile('pin', 9),
+      sTile('sou', 4),
+      sTile('sou', 5),
+      sTile('sou', 6),
+      sTile('sou', 8, 0),
+      sTile('sou', 8, 1),
+      sTile('man', 3),
+      sTile('man', 5),
+      sTile('man', 6),
+    ];
+    const state: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, faanMin: 0 }),
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: { 0: hand14, 1: [], 2: [], 3: [] },
+      discards: {
+        0: [sTile('man', 7, 0), sTile('man', 7, 1)],
+        1: [sTile('man', 7, 2), sTile('man', 3, 1), sTile('man', 6, 1)],
+        2: [sTile('man', 7, 3), sTile('man', 3, 2), sTile('man', 6, 2)],
+        3: [sTile('man', 3, 3), sTile('man', 6, 3)],
+      },
+      wall: new Array(30).fill(sTile('pin', 4)),
+    };
+    const pick = strongBot.pickDiscard({ state, seat: 0 });
+    expect(sameFace(pick, sTile('man', 3))).toBe(true);
+  });
+
+  it('prefers safe keishiki-tenpai retention over reckless middle discard when wall <= 12', () => {
+    // Late wall (8 tiles left) against an opponent showing 2 exposed melds.
+    // Hand: 123p 789p 456s 88s + 3m 5m 6m:
+    //   - discard 6m -> genbutsu to all opponents (danger 0!), keeps tenpai (4 live waits on 4m)
+    //   - discard 3m -> unprotected live tile against open-meld threat (high danger!)
+    const hand14: Tile[] = [
+      sTile('pin', 1),
+      sTile('pin', 2),
+      sTile('pin', 3),
+      sTile('pin', 7),
+      sTile('pin', 8),
+      sTile('pin', 9),
+      sTile('sou', 4),
+      sTile('sou', 5),
+      sTile('sou', 6),
+      sTile('sou', 8, 0),
+      sTile('sou', 8, 1),
+      sTile('man', 3),
+      sTile('man', 5),
+      sTile('man', 6),
+    ];
+    const state: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, faanMin: 0 }),
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: { 0: hand14, 1: [], 2: [], 3: [] },
+      melds: {
+        0: [],
+        1: [
+          { kind: 'peng', tiles: [hTile('E', 0), hTile('E', 1), hTile('E', 2)], from: 0 },
+          { kind: 'peng', tiles: [hTile('Z', 0), hTile('Z', 1), hTile('Z', 2)], from: 2 },
+        ],
+        2: [],
+        3: [],
+      },
+      discards: {
+        0: [],
+        1: [sTile('man', 6, 1)],
+        2: [sTile('man', 6, 2)],
+        3: [sTile('man', 6, 3)],
+      },
+      wall: new Array(8).fill(sTile('pin', 4)),
+    };
+    const pick = strongBot.pickDiscard({ state, seat: 0 });
+    expect(sameFace(pick, sTile('man', 6))).toBe(true);
+  });
 });
