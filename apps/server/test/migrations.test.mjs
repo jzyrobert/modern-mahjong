@@ -1,0 +1,338 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('partyserver', () => {
+  class MockServer {
+    ctx;
+    env;
+    name = '';
+    constructor(ctx, env) {
+      this.ctx = ctx;
+      this.env = env;
+    }
+    getConnection() {
+      return undefined;
+    }
+    getConnections() {
+      return [];
+    }
+    broadcast() {}
+  }
+  return { Server: MockServer, routePartykitRequest: async () => null };
+});
+
+import { MatchRoom } from '../src/MatchRoom.ts';
+import { handleReplays, resetReplayRateLimits } from '../src/replays.ts';
+
+const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
+const MIGRATIONS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../migrations');
+
+function createD1Adapter(sqlite) {
+  return {
+    prepare: (sql) => ({ bind: (...params) => ({ sql, params }) }),
+    async batch(statements) {
+      sqlite.exec('BEGIN');
+      try {
+        const results = statements.map(({ sql, params }) => ({
+          results: sqlite.prepare(sql.replace(/\?1\b/g, '?')).all(...params),
+        }));
+        sqlite.exec('COMMIT');
+        return results;
+      } catch (err) {
+        sqlite.exec('ROLLBACK');
+        throw err;
+      }
+    },
+  };
+}
+
+function makeCtx() {
+  const pending = [];
+  return {
+    ctx: {
+      waitUntil: (p) => pending.push(p),
+      passThroughOnException() {},
+    },
+    flush: () => Promise.all(pending),
+  };
+}
+
+function mountRoom(code, db) {
+  const map = new Map();
+  const conns = new Map();
+  const storage = {
+    async get(k) {
+      return map.get(k);
+    },
+    async put(k, v) {
+      map.set(k, v);
+    },
+    async delete(k) {
+      return map.delete(k);
+    },
+    async deleteAll() {
+      map.clear();
+    },
+    async setAlarm() {},
+    async deleteAlarm() {},
+  };
+  const ctx = { storage, getWebSockets: () => [], waitUntil: () => undefined };
+  const env = { STATS: db };
+  const room = new MatchRoom(ctx, env);
+  Object.defineProperty(room, 'name', { value: code, configurable: true });
+  Object.defineProperty(room, 'ctx', { value: ctx, configurable: true });
+  Object.defineProperty(room, 'env', { value: env, configurable: true });
+  Object.defineProperty(room, 'getConnection', {
+    value: (id) => conns.get(id),
+    configurable: true,
+  });
+  Object.defineProperty(room, 'getConnections', {
+    value: () => conns.values(),
+    configurable: true,
+  });
+  Object.defineProperty(room, 'broadcast', { value: () => undefined, configurable: true });
+  return {
+    room,
+    map,
+    addConn(id, initialState = null) {
+      const c = {
+        id,
+        state: initialState,
+        send() {},
+        close() {},
+        setState(next) {
+          this.state = next;
+        },
+      };
+      conns.set(id, c);
+      return c;
+    },
+  };
+}
+
+describe('D1 SQL migrations parity', () => {
+  let sqlite;
+  let db;
+  let handleStats;
+
+  beforeEach(async () => {
+    vi.resetModules();
+    resetReplayRateLimits();
+    ({ handleStats } = await import('../src/stats.ts'));
+    sqlite = new DatabaseSync(':memory:');
+    const files = readdirSync(MIGRATIONS_DIR)
+      .filter((f) => f.endsWith('.sql'))
+      .sort();
+    expect(files).toEqual(['0001_stats.sql', '0002_stats_indexes.sql', '0003_replays.sql']);
+    for (const file of files) {
+      sqlite.exec(readFileSync(resolve(MIGRATIONS_DIR, file), 'utf8'));
+    }
+    db = createD1Adapter(sqlite);
+    return () => sqlite.close();
+  });
+
+  it('applies all migrations idempotently and runs stats.ts, replays.ts, and MatchRoom queries cleanly end-to-end', async () => {
+    // Re-applying every migration in order must remain idempotent.
+    const files = readdirSync(MIGRATIONS_DIR)
+      .filter((f) => f.endsWith('.sql'))
+      .sort();
+    for (const file of files) {
+      expect(() => sqlite.exec(readFileSync(resolve(MIGRATIONS_DIR, file), 'utf8'))).not.toThrow();
+    }
+
+    const tables = sqlite
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+      .all()
+      .map((r) => r.name);
+    expect(tables).toEqual(expect.arrayContaining(['hands', 'matches', 'replays', 'visits']));
+
+    const env = { STATS: db };
+
+    // 1. Exercise stats.ts ingest (`visit`, `tutorial`, `handStart`, `handEnd`).
+    const statsEvents = [
+      { k: 'visit', player: 'mig-p1', platform: 'web' },
+      {
+        k: 'tutorial',
+        player: 'mig-p1',
+        platform: 'web',
+        match: 'tut-1',
+        mode: 'tutorial',
+        room: 'basics',
+      },
+      {
+        k: 'handStart',
+        player: 'mig-p1',
+        platform: 'web',
+        match: 'solo-1',
+        mode: 'solo',
+        humans: 1,
+        bots: 3,
+      },
+      {
+        k: 'handEnd',
+        player: 'mig-p1',
+        platform: 'web',
+        match: 'solo-1',
+        mode: 'solo',
+        seed: 7,
+        handNo: 1,
+        outcome: 'win',
+        winner: 'me',
+        selfDraw: true,
+        faan: 4,
+        patterns: ['All Pungs', 'Self-Drawn'],
+        durationMs: 45_000,
+        discards: 26,
+      },
+    ];
+    for (const evt of statsEvents) {
+      const { ctx, flush } = makeCtx();
+      const req = new Request('https://worker.test/stats/event', {
+        method: 'POST',
+        body: JSON.stringify(evt),
+      });
+      req.cf = { country: 'HK', city: 'Hong Kong' };
+      const res = await handleStats(req, env, ctx);
+      await flush();
+      expect(res?.status).toBe(204);
+    }
+
+    // 2. Exercise replays.ts upload, fetch (+view increment), ETag 304, and sorted search list.
+    const replayPayload = {
+      version: 1,
+      title: 'Migration Parity Replay',
+      record: {
+        header: {
+          matchCode: 'MIGR1',
+          joinKind: 'online',
+          startedAt: 1_700_000_000_000,
+          endedAt: 1_700_000_030_000,
+          durationMs: 30_000,
+          handsPlayed: 1,
+        },
+        frames: [{ seq: 0, ts: 0, state: { phase: 'waiting' }, events: [] }],
+        bookmarks: [],
+      },
+    };
+    const { ctx: c1, flush: f1 } = makeCtx();
+    const createRes = await handleReplays(
+      new Request('https://worker.test/replays', {
+        method: 'POST',
+        body: JSON.stringify(replayPayload),
+      }),
+      env,
+      c1,
+    );
+    await f1();
+    expect(createRes?.status).toBe(201);
+    const { id: replayId } = await createRes.json();
+
+    const { ctx: c2, flush: f2 } = makeCtx();
+    const getRes = await handleReplays(
+      new Request(`https://worker.test/replays/${replayId}`),
+      env,
+      c2,
+    );
+    await f2();
+    expect(getRes?.status).toBe(200);
+    expect(getRes?.headers.get('ETag')).toBe(`"replay-${replayId}-v1"`);
+
+    const { ctx: c3, flush: f3 } = makeCtx();
+    const listRes = await handleReplays(
+      new Request('https://worker.test/replays?sort=views&q=parity'),
+      env,
+      c3,
+    );
+    await f3();
+    expect(listRes?.status).toBe(200);
+    const listed = await listRes.json();
+    expect(listed.replays).toHaveLength(1);
+    expect(listed.replays[0].id).toBe(replayId);
+    expect(listed.replays[0].views).toBe(1);
+
+    // 3. Exercise MatchRoom authoritative hand + structured East match-complete D1 writes.
+    const { room, map, addConn } = mountRoom('MIGR1', db);
+    const host = addConn('cHost');
+    await room.onMessage(
+      host,
+      JSON.stringify({ t: 'hello', playerId: 'pHost', displayName: 'Host', matchCode: 'MIGR1' }),
+    );
+    for (const seat of [1, 2, 3]) {
+      await room.onMessage(host, JSON.stringify({ t: 'seatBot', seat, kind: 'passive' }));
+    }
+    await room.onMessage(
+      host,
+      JSON.stringify({
+        t: 'action',
+        action: { t: 'setRules', rules: { matchLength: 'east', faanMin: 0 } },
+      }),
+    );
+    await room.onMessage(
+      host,
+      JSON.stringify({ t: 'action', action: { t: 'startHand', seed: 12, dealer: 0 } }),
+    );
+    const snap = map.get('session-snapshot');
+    snap.handNo = 4;
+    snap.state = {
+      ...snap.state,
+      phase: 'turn',
+      dealer: 3,
+      roundStartDealer: 0,
+      prevailingWind: 'E',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: {
+        ...snap.state.hands,
+        0: [
+          { kind: 'suit', suit: 'man', rank: 1, copy: 0 },
+          { kind: 'suit', suit: 'man', rank: 1, copy: 1 },
+          { kind: 'suit', suit: 'man', rank: 1, copy: 2 },
+          { kind: 'suit', suit: 'man', rank: 2, copy: 0 },
+          { kind: 'suit', suit: 'man', rank: 2, copy: 1 },
+          { kind: 'suit', suit: 'man', rank: 2, copy: 2 },
+          { kind: 'suit', suit: 'pin', rank: 3, copy: 0 },
+          { kind: 'suit', suit: 'pin', rank: 3, copy: 1 },
+          { kind: 'suit', suit: 'pin', rank: 3, copy: 2 },
+          { kind: 'suit', suit: 'sou', rank: 4, copy: 0 },
+          { kind: 'suit', suit: 'sou', rank: 4, copy: 1 },
+          { kind: 'suit', suit: 'sou', rank: 4, copy: 2 },
+          { kind: 'honor', honor: 'Z', copy: 0 },
+          { kind: 'honor', honor: 'Z', copy: 1 },
+        ],
+      },
+    };
+    map.set('session-snapshot', snap);
+    const woken = mountRoom('MIGR1', db);
+    woken.map.set('session-snapshot', snap);
+    const hostWake = woken.addConn('cHost', { playerId: 'pHost', spectate: false });
+    await woken.room.onStart();
+    await woken.room.onMessage(
+      hostWake,
+      JSON.stringify({ t: 'action', action: { t: 'declareWin', seat: 0, selfDraw: true } }),
+    );
+
+    // 4. Exercise stats.ts summary across ALL tables (visits, matches, hands, replays).
+    const { ctx: c4, flush: f4 } = makeCtx();
+    const summaryRes = await handleStats(
+      new Request('https://worker.test/stats/summary?days=30'),
+      env,
+      c4,
+    );
+    await f4();
+    expect(summaryRes?.status).toBe(200);
+    const summary = await summaryRes.json();
+    expect(summary).toMatchObject({
+      players: 1,
+      newPlayers: 1,
+      totalReplays: 1,
+      recentReplays: 1,
+      totalReplayViews: 1,
+    });
+    expect(summary.modes.some((m) => m.mode === 'online')).toBe(true);
+    expect(summary.hands.some((h) => h.mode === 'online' && h.wins === 1)).toBe(true);
+  });
+});

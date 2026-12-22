@@ -193,6 +193,43 @@ td.barcell { width: 40%; }
     return out;
   }
 
+  function buildReplaysCard(d) {
+    var card = document.createElement('div');
+    card.className = 'card';
+    card.setAttribute('data-card', 'replays');
+    var heading = document.createElement('h2');
+    heading.textContent = 'Shared replays';
+    card.appendChild(heading);
+
+    var table = document.createElement('table');
+    var headRow = document.createElement('tr');
+    var thMetric = document.createElement('th');
+    thMetric.textContent = 'Metric';
+    var thValue = document.createElement('th');
+    thValue.textContent = 'Count';
+    headRow.appendChild(thMetric);
+    headRow.appendChild(thValue);
+    table.appendChild(headRow);
+
+    var rows = [
+      ['Total shared replays', fmt(d.totalReplays || 0)],
+      ['Shared in window', fmt(d.recentReplays || 0)],
+      ['Total views', fmt(d.totalReplayViews || 0)],
+    ];
+    rows.forEach(function (pair) {
+      var tr = document.createElement('tr');
+      var tdLabel = document.createElement('td');
+      tdLabel.textContent = pair[0];
+      var tdVal = document.createElement('td');
+      tdVal.textContent = pair[1];
+      tr.appendChild(tdLabel);
+      tr.appendChild(tdVal);
+      table.appendChild(tr);
+    });
+    card.appendChild(table);
+    return card;
+  }
+
   function render() {
     var d = state.data;
     charts = [];
@@ -268,6 +305,9 @@ td.barcell { width: 40%; }
         ], 'n') + '</div>' +
       '</section>' +
       '<p class="note">Geography comes from Cloudflare at request time; no IP addresses are stored. Players are counted by an anonymous per-device id.</p>';
+
+    var gridEl = app.querySelector('.grid');
+    if (gridEl) gridEl.appendChild(buildReplaysCard(d));
 
     charts.forEach(drawChart);
     app.querySelectorAll('[data-days]').forEach(function (b) {

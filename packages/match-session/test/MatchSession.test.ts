@@ -1,5 +1,12 @@
 import { heuristicBot, passiveBot, simpleBot, strongBot } from '@mahjong/bots';
-import { SEATS, type Seat, TOTAL_TILES, type Tile, tileId } from '@mahjong/game-logic';
+import {
+  type GameState,
+  SEATS,
+  type Seat,
+  TOTAL_TILES,
+  type Tile,
+  tileId,
+} from '@mahjong/game-logic';
 import { PROTOCOL_VERSION, type ServerMessage, serverMessageSchema } from '@mahjong/protocol';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -1954,5 +1961,301 @@ describe('MatchSession — lifecycle, timers & resilience fixes', () => {
     expect(hostState?.t === 'state' && hostState.matchSummary?.matchLength).toBe('east');
     expect(specState?.t === 'state' && specState.matchSummary?.matchLength).toBe('east');
     expect(serverMessageSchema.safeParse(JSON.parse(JSON.stringify(hostState))).success).toBe(true);
+  });
+
+  it('runs a full 4-hand east round with extendedYaku, hk-exponential, strong bots, mid-match DO hibernation, redaction, and schema checks', () => {
+    let clock = 2_000_000;
+    const makeSession = () =>
+      new MatchSession({
+        botPaceMs: 0,
+        reconnectGraceMs: 60_000,
+        now: () => clock,
+        expectedMatchCode: 'EAST4',
+      });
+
+    let session = makeSession();
+    const seenDealers = new Set<Seat>();
+    const observedHands: number[] = [];
+    let validatedWireMessages = 0;
+    let verifiedActiveRedaction = false;
+    let completionHostState: Extract<ServerMessage, { t: 'state' }> | undefined;
+    let completionSpecState: Extract<ServerMessage, { t: 'state' }> | undefined;
+
+    function checkWire(outs: Outbound[], realSeed?: number): void {
+      let lastHostState: GameState | undefined;
+      let lastSpecState: GameState | undefined;
+      for (const o of outs) {
+        if (o.kind !== 'sendTo' && o.kind !== 'broadcast') continue;
+        const wire = JSON.parse(JSON.stringify(o.msg)) as ServerMessage;
+        const parsed = serverMessageSchema.safeParse(wire);
+        if (!parsed.success) {
+          throw new Error(`serverMessageSchema failed (${wire.t}): ${parsed.error.message}`);
+        }
+        validatedWireMessages++;
+
+        if (o.kind === 'sendTo' && wire.t === 'state' && wire.matchSummary) {
+          if (o.connectionId === 'c0') completionHostState = wire;
+          if (o.connectionId === 'cSpec') completionSpecState = wire;
+        }
+
+        // Verify per-message redaction invariants during active play.
+        if (
+          o.kind === 'sendTo' &&
+          (wire.t === 'delta' || wire.t === 'state') &&
+          (wire.state.phase === 'turn' || wire.state.phase === 'awaitingClaims')
+        ) {
+          if (realSeed !== undefined) {
+            expect(wire.state.seed).not.toBe(realSeed);
+          }
+          if (o.connectionId === 'c0') {
+            lastHostState = wire.state;
+            if (wire.state.pendingClaims) {
+              for (const opp of [1, 2, 3] as const) {
+                expect(wire.state.pendingClaims.submitted[opp]).toBeUndefined();
+              }
+            }
+          } else if (o.connectionId === 'cSpec') {
+            lastSpecState = wire.state;
+            if (wire.state.pendingClaims) {
+              expect(Object.keys(wire.state.pendingClaims.submitted)).toHaveLength(0);
+            }
+          }
+        }
+      }
+
+      // Compare the final projected state in the batch against current authoritative state.
+      const auth = session.getState();
+      if (auth.phase === 'turn' || auth.phase === 'awaitingClaims') {
+        if (lastHostState) {
+          expect(lastHostState.hands[0]).toEqual(auth.hands[0]);
+          expect(lastHostState.hands[1]).toHaveLength(auth.hands[1].length);
+          verifiedActiveRedaction = true;
+        }
+        if (lastSpecState) {
+          expect(lastSpecState.hands[0]).toHaveLength(auth.hands[0].length);
+        }
+      }
+    }
+
+    // 1. Join host + spectator, seat 3 strong bots, configure competitive East rules.
+    checkWire(
+      session.applyClientMessage('c0', {
+        t: 'hello',
+        playerId: 'p0',
+        displayName: 'Host',
+        matchCode: 'EAST4',
+        protocolVersion: PROTOCOL_VERSION,
+      }),
+    );
+    checkWire(
+      session.applyClientMessage('cSpec', {
+        t: 'hello',
+        playerId: 'pSpec',
+        displayName: 'Watcher',
+        matchCode: 'EAST4',
+        spectate: true,
+      }),
+    );
+    for (const seat of [1, 2, 3] as const) {
+      checkWire(session.applyClientMessage('c0', { t: 'seatBot', seat, kind: 'strong' }));
+    }
+    checkWire(
+      session.applyClientMessage('c0', {
+        t: 'action',
+        action: {
+          t: 'setRules',
+          rules: {
+            matchLength: 'east',
+            extendedYaku: true,
+            payoutMode: 'hk-exponential',
+            faanMin: 0,
+            faanMax: 10,
+          },
+        },
+      }),
+    );
+    expect(session.getState().rules).toMatchObject({
+      matchLength: 'east',
+      extendedYaku: true,
+      payoutMode: 'hk-exponential',
+      faanMax: 10,
+    });
+
+    // Helper: clean winning 14-tile hand for a non-dealer when we want to force a dealer rotation
+    // after real strong-bot turns have been exercised.
+    const cleanWinHand: Tile[] = [
+      { kind: 'suit', suit: 'man', rank: 1, copy: 0 },
+      { kind: 'suit', suit: 'man', rank: 1, copy: 1 },
+      { kind: 'suit', suit: 'man', rank: 1, copy: 2 },
+      { kind: 'suit', suit: 'man', rank: 2, copy: 0 },
+      { kind: 'suit', suit: 'man', rank: 2, copy: 1 },
+      { kind: 'suit', suit: 'man', rank: 2, copy: 2 },
+      { kind: 'suit', suit: 'pin', rank: 3, copy: 0 },
+      { kind: 'suit', suit: 'pin', rank: 3, copy: 1 },
+      { kind: 'suit', suit: 'pin', rank: 3, copy: 2 },
+      { kind: 'suit', suit: 'sou', rank: 4, copy: 0 },
+      { kind: 'suit', suit: 'sou', rank: 4, copy: 1 },
+      { kind: 'suit', suit: 'sou', rank: 4, copy: 2 },
+      { kind: 'honor', honor: 'Z', copy: 0 },
+      { kind: 'honor', honor: 'Z', copy: 1 },
+    ];
+
+    // 2. Drive hands until the 4-dealer East round completes (performing DO hibernation after hand 2).
+    let handIdx = 0;
+    let hibernated = false;
+    while (!session.isMatchComplete() && handIdx < 8) {
+      handIdx++;
+      const seed = 100 + handIdx * 17;
+      checkWire(
+        session.applyClientMessage('c0', {
+          t: 'action',
+          action: handIdx === 1 ? { t: 'startHand', seed, dealer: 0 } : { t: 'startHand', seed },
+        }),
+        seed,
+      );
+      expect(session.getState().prevailingWind).toBe('E');
+      seenDealers.add(session.getState().dealer);
+      observedHands.push(session.getHandMetadata().handNo);
+
+      // Let host + strong bots play real turns (up to 40 steps) with full wire validation.
+      let steps = 0;
+      while (session.getState().phase !== 'resolved' && steps < 40) {
+        const st = session.getState();
+        if (st.phase === 'awaitingClaims' && st.pendingClaims) {
+          if (st.pendingClaims.discard.from !== 0 && !st.pendingClaims.submitted[0]) {
+            checkWire(
+              session.applyClientMessage('c0', {
+                t: 'action',
+                action: { t: 'declareClaim', seat: 0, claim: { kind: 'pass' } },
+              }),
+              seed,
+            );
+          }
+          clock += 15_000;
+          checkWire(session.fireAlarm(clock), seed);
+        } else if (st.phase === 'turn' && st.turn === 0) {
+          if (!st.hasDrawn) {
+            checkWire(
+              session.applyClientMessage('c0', { t: 'action', action: { t: 'draw', seat: 0 } }),
+              seed,
+            );
+          }
+          if (session.getState().phase === 'turn' && session.getState().turn === 0) {
+            // Try self-draw win if legal; otherwise discard first tile.
+            const winAttempt = session.applyClientMessage('c0', {
+              t: 'action',
+              action: { t: 'declareWin', seat: 0, selfDraw: true },
+            });
+            if (session.getState().phase === 'resolved') {
+              checkWire(winAttempt, seed);
+            } else {
+              const tile = session.getState().hands[0][0]!;
+              checkWire(
+                session.applyClientMessage('c0', {
+                  t: 'action',
+                  action: { t: 'discard', seat: 0, tile },
+                }),
+                seed,
+              );
+            }
+          }
+        } else {
+          clock += 5_000;
+          checkWire(session.fireAlarm(clock), seed);
+        }
+        steps++;
+      }
+
+      // If the hand is still active after 40 real strong-bot turns, finish cleanly with a
+      // non-dealer win so the dealer rotates deterministically (0 -> 1 -> 2 -> 3 -> complete).
+      if (session.getState().phase !== 'resolved') {
+        const snap = session.snapshot();
+        const winnerSeat: Seat = snap.state.dealer === 0 ? 1 : 0;
+        snap.state = {
+          ...snap.state,
+          phase: 'turn',
+          turn: winnerSeat,
+          hasDrawn: true,
+          drewThisTurn: true,
+          pendingClaims: undefined,
+          hands: { ...snap.state.hands, [winnerSeat]: cleanWinHand },
+        };
+        if (winnerSeat === 1) snap.botActionDeadline = clock;
+        session = makeSession();
+        session.restore(JSON.parse(JSON.stringify(snap)));
+        checkWire(
+          session.reconcileConnections(
+            [
+              { connectionId: 'c0', playerId: 'p0', spectate: false },
+              { connectionId: 'cSpec', spectate: true },
+            ],
+            clock,
+          ),
+        );
+        if (winnerSeat === 0) {
+          checkWire(
+            session.applyClientMessage('c0', {
+              t: 'action',
+              action: { t: 'declareWin', seat: 0, selfDraw: true },
+            }),
+            seed,
+          );
+        } else {
+          clock += 1_000;
+          checkWire(session.fireAlarm(clock), seed);
+        }
+      }
+
+      expect(session.getState().phase).toBe('resolved');
+
+      // Zero-sum hk-exponential scoreboard invariant after every hand.
+      const sb = session.getState().scoreboard;
+      expect(sb[0] + sb[1] + sb[2] + sb[3]).toBe(0);
+
+      // Simulate DO hibernation snapshot/restore mid-match after Hand 2.
+      if (handIdx === 2 && !hibernated) {
+        const persisted = JSON.parse(JSON.stringify(session.snapshot()));
+        expect(persisted.snapshotVersion).toBe(CURRENT_SNAPSHOT_VERSION);
+        session = makeSession();
+        session.restore(persisted);
+        checkWire(
+          session.reconcileConnections(
+            [
+              { connectionId: 'c0', playerId: 'p0', spectate: false },
+              { connectionId: 'cSpec', spectate: true },
+            ],
+            clock,
+          ),
+        );
+        expect(session.getState().rules.extendedYaku).toBe(true);
+        expect(session.getSeatBotKinds()).toEqual(['strong', 'strong', 'strong']);
+        hibernated = true;
+      }
+    }
+
+    // 3. Verify complete East round invariants, live matchSummary, and MATCH_COMPLETE gate.
+    expect(hibernated).toBe(true);
+    expect(verifiedActiveRedaction).toBe(true);
+    expect(validatedWireMessages).toBeGreaterThan(50);
+    expect([...seenDealers].sort()).toEqual([0, 1, 2, 3]);
+    expect(observedHands.length).toBeGreaterThanOrEqual(4);
+    expect(session.isMatchComplete()).toBe(true);
+
+    const summary = session.getMatchSummary();
+    expect(summary).not.toBeNull();
+    expect(summary?.matchLength).toBe('east');
+    expect(summary?.windsCompleted).toBe(1);
+    expect(summary?.totalHands).toBeGreaterThanOrEqual(4);
+    expect(summary?.standings).toHaveLength(4);
+    expect(completionHostState?.matchSummary).toEqual(summary);
+    expect(completionSpecState?.matchSummary).toEqual(summary);
+
+    // A 5th/next startHand after East round completes must be rejected with MATCH_COMPLETE.
+    const blocked = session.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'startHand', seed: 999 },
+    });
+    checkWire(blocked);
+    expect(pickSends(blocked, 'c0')[0]).toMatchObject({ t: 'error', code: 'MATCH_COMPLETE' });
   });
 });
