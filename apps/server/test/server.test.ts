@@ -52,7 +52,12 @@ vi.mock('partyserver', () => {
   return { Server: MockServer, routePartykitRequest };
 });
 
-import { PROTOCOL_VERSION, isValidMatchCode } from '@mahjong/protocol';
+import {
+  type LobbySummary,
+  PROTOCOL_VERSION,
+  isValidMatchCode,
+  lobbySummarySchema,
+} from '@mahjong/protocol';
 import { LobbyRegistry, MAX_LOBBIES, STALE_MS } from '../src/LobbyRegistry.js';
 import { LOBBY_HEARTBEAT_MS, MatchRoom } from '../src/MatchRoom.js';
 import worker, { type Env, resetQuickMatchRateLimits } from '../src/index.js';
@@ -460,7 +465,7 @@ describe('LobbyRegistry DO', () => {
     vi.useRealTimers();
   });
 
-  const sampleSummary = (code: string) => ({
+  const sampleSummary = (code: string): LobbySummary => ({
     code,
     hostName: 'Alice',
     humanCount: 1,
@@ -729,6 +734,49 @@ describe('LobbyRegistry DO', () => {
     expect((await registry.fetch(new Request('http://internal/list?phase=bogus'))).status).toBe(
       400,
     );
+    expect(
+      (await registry.fetch(new Request('http://internal/list?matchLength=quarter'))).status,
+    ).toBe(400);
+
+    // Filter by matchLength (using both top-level matchLength and fallback to rules.matchLength / 'endless').
+    await register('EAST0', {
+      humanCount: 1,
+      botCount: 0,
+      matchLength: 'east',
+      payoutMode: 'hk-exponential',
+      extendedYaku: true,
+      rules: {
+        ...sampleSummary('EAST0').rules,
+        matchLength: 'east',
+        payoutMode: 'hk-exponential',
+        extendedYaku: true,
+      },
+    });
+    await register('FULLR', {
+      humanCount: 1,
+      botCount: 0,
+      rules: { ...sampleSummary('FULLR').rules, matchLength: 'full' },
+    });
+
+    const eastOnly = (await (
+      await registry.fetch(new Request('http://internal/list?matchLength=east'))
+    ).json()) as { lobbies: { code: string; matchLength?: string; extendedYaku?: boolean }[] };
+    expect(eastOnly.lobbies.map((l) => l.code)).toEqual(['EAST0']);
+    expect(eastOnly.lobbies[0]).toMatchObject({
+      matchLength: 'east',
+      payoutMode: 'hk-exponential',
+      extendedYaku: true,
+    });
+
+    const fullOnly = (await (
+      await registry.fetch(new Request('http://internal/list?matchLength=full'))
+    ).json()) as { lobbies: { code: string }[] };
+    expect(fullOnly.lobbies.map((l) => l.code)).toEqual(['FULLR']);
+
+    const endlessOnly = (await (
+      await registry.fetch(new Request('http://internal/list?matchLength=endless'))
+    ).json()) as { lobbies: { code: string }[] };
+    expect(endlessOnly.lobbies.map((l) => l.code)).toEqual(['OPEN0', 'OPEN3', 'FULL1', 'ACTV1']);
   });
 });
 
@@ -761,6 +809,14 @@ describe('MatchRoom DO hardening & lifecycle', () => {
       JSON.stringify({ t: 'hello', playerId: 'pHost', displayName: 'Host', matchCode: 'ABCDE' }),
     );
     expect(host.state).toEqual({ playerId: 'pHost', spectate: false });
+    const summary = room.buildLobbySummary();
+    expect(summary).toMatchObject({
+      code: 'ABCDE',
+      matchLength: 'endless',
+      payoutMode: 'linear',
+      extendedYaku: false,
+    });
+    expect(lobbySummarySchema.safeParse(summary).success).toBe(true);
 
     // Malicious spectator attempting to spoof host playerId with spectate: true
     const spec = addConn('cSpec');

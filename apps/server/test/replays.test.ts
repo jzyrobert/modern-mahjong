@@ -454,4 +454,95 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
     const invalid = await callReplays(env, '/replays?sort=views;DROP%20TABLE%20replays');
     expect(invalid?.status).toBe(400);
   });
+
+  it('extracts lightweight list metadata (handsCount, maxFaan, mode) with graceful null fallback', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(6_000_000);
+    const winEnvelope = sampleReplayEnvelope({
+      title: 'Big Win Match',
+      record: {
+        header: {
+          id: 'local-win',
+          matchCode: 'WIN88',
+          joinKind: 'solo',
+          startedAt: 1_700_000_000_000,
+          endedAt: 1_700_000_090_000,
+          durationMs: 90_000,
+          handsPlayed: 3,
+        },
+        frames: [
+          {
+            seq: 0,
+            ts: 0,
+            state: { phase: 'resolved', lastResult: { kind: 'win', faan: 4 } },
+            events: [{ t: 'won', faan: 4 }],
+          },
+          {
+            seq: 1,
+            ts: 5000,
+            state: { phase: 'resolved', lastResult: { kind: 'win', faan: 8 } },
+            events: [{ t: 'won', faan: 8 }],
+          },
+        ],
+        bookmarks: [],
+      },
+    });
+    expect(
+      (
+        await callReplays(env, '/replays', {
+          method: 'POST',
+          headers: { 'CF-Connecting-IP': '10.4.0.1' },
+          body: JSON.stringify(winEnvelope),
+        })
+      )?.status,
+    ).toBe(201);
+
+    vi.setSystemTime(6_010_000);
+    expect(
+      (
+        await callReplays(env, '/replays', {
+          method: 'POST',
+          headers: { 'CF-Connecting-IP': '10.4.0.2' },
+          body: JSON.stringify(sampleReplayEnvelope({ title: 'Draw Only' })),
+        })
+      )?.status,
+    ).toBe(201);
+
+    // Seed a malformed legacy payload directly into SQLite to verify graceful null fallback.
+    sqlite
+      .prepare(
+        'INSERT INTO replays (id, created_at, size_bytes, title, payload, views) VALUES (?, ?, ?, ?, ?, ?)',
+      )
+      .all('Corrupt123', 6_020_000, 12, 'Corrupt Row', '{not-valid-json', 0);
+
+    const listRes = await callReplays(env, '/replays');
+    expect(listRes?.status).toBe(200);
+    const data = (await listRes!.json()) as {
+      replays: Array<{
+        title: string | null;
+        handsCount?: number | null;
+        maxFaan?: number | null;
+        mode?: string | null;
+      }>;
+    };
+    expect(data.replays).toHaveLength(3);
+    expect(data.replays[0]).toMatchObject({
+      title: 'Corrupt Row',
+      handsCount: null,
+      maxFaan: null,
+      mode: null,
+    });
+    expect(data.replays[1]).toMatchObject({
+      title: 'Draw Only',
+      handsCount: 2,
+      maxFaan: null,
+      mode: 'online',
+    });
+    expect(data.replays[2]).toMatchObject({
+      title: 'Big Win Match',
+      handsCount: 3,
+      maxFaan: 8,
+      mode: 'solo',
+    });
+  });
 });
