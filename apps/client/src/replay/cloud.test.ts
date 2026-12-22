@@ -5,6 +5,7 @@ import {
   buildReplayShareUrl,
   fetchCloudReplay,
   fetchSharedReplays,
+  formatCommunityReplayMeta,
   parseShareParam,
   uploadCloudReplay,
 } from './cloud';
@@ -175,5 +176,30 @@ describe('replay/cloud', () => {
       fetchImpl: offlineFetch,
     });
     expect(offline.ok).toBe(false);
+  });
+
+  test('formats optional community replay metadata badges', () => {
+    expect(
+      formatCommunityReplayMeta({
+        id: 'AbCdEf1234',
+        createdAt: 1,
+        title: null,
+        views: 3,
+        sizeBytes: 1024,
+        handsCount: 2,
+        maxFaan: 6,
+        mode: 'online',
+      }),
+    ).toBe('2 hands · 6 faan · ONLINE');
+
+    expect(
+      formatCommunityReplayMeta({
+        id: 'AbCdEf1234',
+        createdAt: 1,
+        title: null,
+        views: 0,
+        sizeBytes: 1024,
+      }),
+    ).toBeNull();
   });
 });

@@ -1,0 +1,65 @@
+import {
+  type DecisionGrade,
+  type HeatmapSeverity,
+  type ReplayFrameLike,
+  type Seat,
+  analyzeHandTrajectory,
+  buildDecisionHeatmap,
+} from '@mahjong/game-logic';
+import { mapRawSeqToVisibleCursor } from './analysisHelpers';
+
+export interface ScaledHeatmapMarker {
+  seq: number;
+  visibleCursor: number;
+  /** Normalized horizontal position in [0, 1] along the visible replay timeline. */
+  ratio: number;
+  severity: HeatmapSeverity;
+  grade: DecisionGrade;
+  kind: 'discard' | 'claim';
+  label: string;
+}
+
+export const HEATMAP_COLORS: Record<HeatmapSeverity, string> = {
+  0: '#6dd19c', // optimal
+  1: '#d8a85a', // good
+  2: '#f0b27a', // inaccuracy
+  3: '#eb8f80', // mistake
+};
+
+/**
+ * Build timeline-ready heatmap markers for `seat` scaled onto the visible
+ * cursor axis `[0..totalFrames - 1]`. Deduplicates multiple markers falling
+ * on the same visible cursor by keeping the highest-severity decision so
+ * mistakes are never hidden behind optimal ticks.
+ */
+export function buildScaledHeatmap(
+  rawFrames: readonly ReplayFrameLike[],
+  seat: Seat,
+  visibleSeqs: readonly number[],
+  totalFrames: number,
+): ScaledHeatmapMarker[] {
+  if (rawFrames.length < 2 || totalFrames <= 1) return [];
+  const trajectory = analyzeHandTrajectory(rawFrames, seat, { includeClaims: true });
+  const rawMarkers = buildDecisionHeatmap(trajectory, rawFrames);
+  const byCursor = new Map<number, ScaledHeatmapMarker>();
+  const denom = Math.max(1, totalFrames - 1);
+
+  for (const m of rawMarkers) {
+    const visibleCursor = mapRawSeqToVisibleCursor(m.seq, visibleSeqs);
+    const ratio = Math.max(0, Math.min(1, visibleCursor / denom));
+    const existing = byCursor.get(visibleCursor);
+    if (!existing || m.severity >= existing.severity) {
+      byCursor.set(visibleCursor, {
+        seq: m.seq,
+        visibleCursor,
+        ratio,
+        severity: m.severity,
+        grade: m.grade,
+        kind: m.kind,
+        label: m.label,
+      });
+    }
+  }
+
+  return [...byCursor.values()].sort((a, b) => a.visibleCursor - b.visibleCursor);
+}

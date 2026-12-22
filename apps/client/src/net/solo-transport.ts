@@ -623,7 +623,13 @@ export function createSoloTransport(opts: SoloOptions): Transport & SoloTranspor
       }
       if (msg.t !== 'action') return;
       try {
-        applyAction(msg.action);
+        if (msg.action.t === 'startHand' && msg.action.resetMatch) {
+          state = emptyState(state.rules);
+          const { resetMatch: _resetMatch, ...handAction } = msg.action;
+          applyAction(handAction);
+        } else {
+          applyAction(msg.action);
+        }
         // When the user's discard had no bot claim contest, the
         // engine's `allIn` fast path put state back into `phase:
         // 'turn'` for the next seat — drive the bot loop immediately.

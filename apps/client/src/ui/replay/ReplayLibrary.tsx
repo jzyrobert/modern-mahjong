@@ -16,7 +16,12 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
 import { resolveServerHost } from '../../net/server-host';
-import { type SharedReplaySort, fetchSharedReplays, uploadCloudReplay } from '../../replay/cloud';
+import {
+  type SharedReplaySort,
+  fetchSharedReplays,
+  formatCommunityReplayMeta,
+  uploadCloudReplay,
+} from '../../replay/cloud';
 import { REPLAY_FILTERS, type ReplayFilter, filterReplayHeaders } from '../../replay/filter';
 import {
   approximateStorageBytes,
@@ -294,40 +299,43 @@ export function ReplayLibrary() {
                   </Text>
                 </GlassCard>
               ) : (
-                communityState.replays.map((item) => (
-                  <Pressable
-                    key={item.id}
-                    testID={`community-replay-${item.id}`}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Open shared replay ${item.title ?? item.id}`}
-                    onPress={() => router.push(`/replays?share=${encodeURIComponent(item.id)}`)}
-                    style={({ pressed }) => ({
-                      ...glass({ radius: 14 }),
-                      padding: 14,
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 12,
-                      opacity: pressed ? 0.9 : 1,
-                    })}
-                  >
-                    <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-                      <Text
-                        style={{ fontSize: 14, fontWeight: '800', color: MENU.text }}
-                        numberOfLines={1}
-                      >
-                        {item.title ?? `Shared match #${item.id.slice(0, 6)}`}
-                      </Text>
-                      <Text style={TYPE.small}>
-                        {`${new Date(item.createdAt).toLocaleDateString()} · ${formatBytes(item.sizeBytes)}`}
-                      </Text>
-                    </View>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                      <Pill tone="gold">{`${item.views} ${t.replaysViewsSuffix}`}</Pill>
-                      <PlayIcon size={14} color={MENU.goldHi} />
-                    </View>
-                  </Pressable>
-                ))
+                communityState.replays.map((item) => {
+                  const metaBadge = formatCommunityReplayMeta(item);
+                  return (
+                    <Pressable
+                      key={item.id}
+                      testID={`community-replay-${item.id}`}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Open shared replay ${item.title ?? item.id}`}
+                      onPress={() => router.push(`/replays?share=${encodeURIComponent(item.id)}`)}
+                      style={({ pressed }) => ({
+                        ...glass({ radius: 14 }),
+                        padding: 14,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 12,
+                        opacity: pressed ? 0.9 : 1,
+                      })}
+                    >
+                      <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                        <Text
+                          style={{ fontSize: 14, fontWeight: '800', color: MENU.text }}
+                          numberOfLines={1}
+                        >
+                          {item.title ?? `Shared match #${item.id.slice(0, 6)}`}
+                        </Text>
+                        <Text style={TYPE.small}>
+                          {`${new Date(item.createdAt).toLocaleDateString()} · ${formatBytes(item.sizeBytes)}${metaBadge ? ` · ${metaBadge}` : ''}`}
+                        </Text>
+                      </View>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                        <Pill tone="gold">{`${item.views} ${t.replaysViewsSuffix}`}</Pill>
+                        <PlayIcon size={14} color={MENU.goldHi} />
+                      </View>
+                    </Pressable>
+                  );
+                })
               )}
             </View>
           ) : empty ? (
@@ -1220,6 +1228,7 @@ function CommunityControls({
               onPress={() => onSortChange(opt.value)}
               accessibilityRole="radio"
               accessibilityState={{ selected: active, checked: active }}
+              aria-checked={active}
               style={({ pressed }) => ({
                 paddingHorizontal: 11,
                 paddingVertical: 6,

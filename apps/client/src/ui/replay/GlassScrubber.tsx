@@ -11,6 +11,7 @@ import { type PlaybackPov, usePlayback } from '../../replay/playback';
 import { HOVER_TRANSITION, MENU, TYPE, glass } from '../menu/theme';
 import { type ReplayChapter, shortChapterResult, splitChapterResult } from './chapters';
 import { MICRO } from './glassParts';
+import { HEATMAP_COLORS, buildScaledHeatmap } from './heatmapHelpers';
 import {
   PauseIcon,
   PlayGlyphIcon,
@@ -144,6 +145,22 @@ function Timeline({
     [],
   );
   const segments = useMemo(() => timelineSegments(chapters, compact), [chapters, compact]);
+  const analyzedSeat =
+    typeof playback.pov === 'number'
+      ? playback.pov
+      : typeof playback.header.localSeat === 'number'
+        ? playback.header.localSeat
+        : 0;
+  const heatmapMarkers = useMemo(
+    () =>
+      buildScaledHeatmap(
+        playback.rawFrames,
+        analyzedSeat,
+        playback.visibleSeqs,
+        playback.totalFrames,
+      ),
+    [playback.rawFrames, analyzedSeat, playback.visibleSeqs, playback.totalFrames],
+  );
   const onPress = useCallback(
     (e: { nativeEvent: unknown }) => {
       if (trackWidth <= 0 || playback.totalFrames <= 1) return;
@@ -198,6 +215,47 @@ function Timeline({
           ))
         )}
       </View>
+      {/* Decision heatmap markers along the timeline bottom edge */}
+      {heatmapMarkers.length > 0 ? (
+        <View
+          testID="replay-heatmap-strip"
+          pointerEvents="box-none"
+          style={{
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: 7,
+          }}
+        >
+          {heatmapMarkers.map((m) => {
+            const x = trackWidth > 0 ? ratioToX(segments, m.ratio, trackWidth) : null;
+            const left: DimensionValue = x !== null ? x : `${m.ratio * 100}%`;
+            const isMajor = m.severity >= 2;
+            return (
+              <Pressable
+                key={`${m.seq}-${m.visibleCursor}`}
+                onPress={(ev) => {
+                  ev.stopPropagation?.();
+                  playback.goto(m.visibleCursor);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={m.label}
+                style={{
+                  position: 'absolute',
+                  left,
+                  bottom: 0,
+                  width: isMajor ? 6 : 4,
+                  height: isMajor ? 6 : 4,
+                  marginLeft: isMajor ? -3 : -2,
+                  borderRadius: 3,
+                  backgroundColor: HEATMAP_COLORS[m.severity],
+                }}
+              />
+            );
+          })}
+        </View>
+      ) : null}
       {/* Gold playhead */}
       <View
         pointerEvents="none"

@@ -17,11 +17,13 @@ import { useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { buildRematchAction } from '../net/rematch';
 import { playClaimChime, playTimerTick } from '../sound';
 import { isSeatHost, nameForSeat, useGame } from '../state/game';
 import { useTutorial } from '../state/tutorial';
 import { Table3DShell } from '../three/entry';
 import { resolveRenderer } from '../three/renderer';
+import { randomSeed } from '../util';
 import { SceneErrorBoundary } from './ErrorBoundary';
 import { PrimaryButton } from './buttons';
 import { COLORS } from './colors';
@@ -567,6 +569,13 @@ export function Match() {
     seat,
   });
 
+  const onRematch = isHost
+    ? () => {
+        setSummaryDismissed(true);
+        transport.send(buildRematchAction(randomSeed()));
+      }
+    : undefined;
+
   const overlays = (
     <>
       {showPracticeHint ? <CoachingHintBar state={state} seat={seat} /> : null}
@@ -576,6 +585,7 @@ export function Match() {
         mySeat={seat}
         onClose={() => setSummaryDismissed(true)}
         onLeave={onLeave}
+        onRematch={onRematch}
       />
     </>
   );

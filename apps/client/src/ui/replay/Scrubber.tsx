@@ -1,9 +1,10 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { type LayoutChangeEvent, Pressable, Text, View } from 'react-native';
 import { type PlaybackPov, usePlayback } from '../../replay/playback';
 import type { ReplayBookmark, ReplayBookmarkKind } from '../../replay/types';
 import { COLORS } from '../colors';
 import type { ReplayChapter } from './chapters';
+import { HEATMAP_COLORS, buildScaledHeatmap } from './heatmapHelpers';
 import { pressX, xToCursor } from './timeline';
 
 const PIP_COLOR: Record<ReplayBookmarkKind, string> = {
@@ -56,6 +57,22 @@ export function Scrubber({
 
   const cursorRatio = playback.totalFrames > 1 ? playback.cursor / (playback.totalFrames - 1) : 0;
   const showChapters = chapters && chapters.length > 0;
+  const analyzedSeat =
+    typeof playback.pov === 'number'
+      ? playback.pov
+      : typeof playback.header.localSeat === 'number'
+        ? playback.header.localSeat
+        : 0;
+  const heatmapMarkers = useMemo(
+    () =>
+      buildScaledHeatmap(
+        playback.rawFrames,
+        analyzedSeat,
+        playback.visibleSeqs,
+        playback.totalFrames,
+      ),
+    [playback.rawFrames, analyzedSeat, playback.visibleSeqs, playback.totalFrames],
+  );
 
   return (
     <View
@@ -116,6 +133,28 @@ export function Scrubber({
                   onPress={() => playback.goto(b.seq)}
                 />
               ))}
+          {/* Decision heatmap ticks */}
+          {heatmapMarkers.map((m) => (
+            <Pressable
+              key={`${m.seq}-${m.visibleCursor}`}
+              onPress={(ev) => {
+                ev.stopPropagation?.();
+                playback.goto(m.visibleCursor);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={m.label}
+              style={{
+                position: 'absolute',
+                left: `${m.ratio * 100}%`,
+                top: m.severity >= 2 ? -2 : 0,
+                width: m.severity >= 2 ? 5 : 3,
+                height: m.severity >= 2 ? 10 : 6,
+                marginLeft: m.severity >= 2 ? -2.5 : -1.5,
+                borderRadius: 2,
+                backgroundColor: HEATMAP_COLORS[m.severity],
+              }}
+            />
+          ))}
           {/* Cursor knob */}
           <View
             pointerEvents="none"

@@ -1,6 +1,11 @@
-import type { Action, Seat } from '@mahjong/game-logic';
+import type { Seat } from '@mahjong/game-logic';
 import { emptyState, soloRulesFrom, startHand } from '@mahjong/game-logic';
-import type { ListLobbiesResponse, RuleConfig, SessionBotKind } from '@mahjong/protocol';
+import type {
+  ListLobbiesResponse,
+  RuleConfig,
+  SessionBotKind,
+  WireAction,
+} from '@mahjong/protocol';
 import {
   type ReactNode,
   createContext,
@@ -23,6 +28,7 @@ import { preload3DScenes } from '../three/entry';
 import { resolveRenderer } from '../three/renderer';
 import type { JoinInfo } from './join-info';
 import { getActiveLanHostBridge, stopLanHostBridge } from './lan-host-bridge';
+import type { LobbyListFilters } from './lobby-filters';
 import { type QuickMatchResult, requestQuickMatch } from './quick-match';
 import { computeBackoffMs, shouldRetry } from './reconnect-backoff';
 import { clearReconnectToken, getReconnectToken } from './reconnect-token';
@@ -82,7 +88,7 @@ interface TransportContextValue {
    *  See `apps/client/app/match.tsx`. */
   joinSoloResume: (snap: SoloSnapshot) => void;
   leave: () => void;
-  send: (action: Action) => void;
+  send: (action: WireAction) => void;
   sendChat: (text: string) => void;
   /** Solo: live-update + persist `settings.botSkills`. Online/LAN: send to host. */
   seatBot: (seat: Seat, kind: SessionBotKind) => void;
@@ -92,7 +98,7 @@ interface TransportContextValue {
    *  Returns null on any error (offline, server doesn't support it,
    *  parse failure). The lobby-browser modal calls this on open + on
    *  manual refresh. */
-  fetchOpenLobbies: () => Promise<ListLobbiesResponse | null>;
+  fetchOpenLobbies: (filters?: LobbyListFilters) => Promise<ListLobbiesResponse | null>;
 }
 
 const TransportContext = createContext<TransportContextValue | null>(null);
@@ -443,9 +449,9 @@ export function TransportProvider({ children }: { children: ReactNode }) {
     [transport],
   );
 
-  const fetchOpenLobbies = useCallback(async () => {
+  const fetchOpenLobbies = useCallback(async (filters?: LobbyListFilters) => {
     const host = resolveServerHost();
-    return fetchLobbyList(host);
+    return fetchLobbyList(host, filters);
   }, []);
 
   // Tear down all local transport / match state. Used by both an
@@ -520,7 +526,7 @@ export function TransportProvider({ children }: { children: ReactNode }) {
   }, [transport, teardown]);
 
   const send = useCallback(
-    (action: Action) => {
+    (action: WireAction) => {
       if (action.t === 'declareClaim' && action.claim.kind !== 'pass') {
         lastMeaningfulClaimRef.current = Date.now();
       }
