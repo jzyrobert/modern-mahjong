@@ -1,0 +1,576 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+// `partyserver` imports `cloudflare:workers`, which is unavailable in Node's
+// ESM loader during vitest unit runs. Provide a minimal mock implementing the
+// `Server` base class and `routePartykitRequest` delegation surface.
+vi.mock('partyserver', () => {
+  class MockServer {
+    ctx: unknown;
+    env: unknown;
+    name = '';
+    constructor(ctx: unknown, env: unknown) {
+      this.ctx = ctx;
+      this.env = env;
+    }
+    getConnection() {
+      return undefined;
+    }
+    getConnections() {
+      return [];
+    }
+    broadcast() {}
+  }
+
+  async function routePartykitRequest(
+    req: Request,
+    env: Record<string, unknown>,
+  ): Promise<Response | null> {
+    const url = new URL(req.url);
+    const m = /^\/parties\/([^/]+)\/([^/]+)/.exec(url.pathname);
+    if (!m) return null;
+    const bindingName = m[1]!
+      .split('-')
+      .map((part) => part[0]!.toUpperCase() + part.slice(1))
+      .join('');
+    const ns = env[bindingName] as DurableObjectNamespace | undefined;
+    if (!ns) return null;
+    const id = ns.idFromName(m[2]!);
+    const stub = ns.get(id);
+    return stub.fetch(req);
+  }
+
+  return { Server: MockServer, routePartykitRequest };
+});
+
+import { LobbyRegistry, MAX_LOBBIES, STALE_MS } from '../src/LobbyRegistry.js';
+import { LOBBY_HEARTBEAT_MS, MatchRoom } from '../src/MatchRoom.js';
+import worker, { type Env } from '../src/index.js';
+
+function createFakeDoStorage() {
+  const map = new Map<string, unknown>();
+  let alarm: number | null = null;
+  let putCalls = 0;
+  let deleteAllCalls = 0;
+  let deleteAlarmCalls = 0;
+  return {
+    map,
+    getAlarm: () => alarm,
+    getPutCalls: () => putCalls,
+    getDeleteAllCalls: () => deleteAllCalls,
+    getDeleteAlarmCalls: () => deleteAlarmCalls,
+    storage: {
+      async get<T>(key: string): Promise<T | undefined> {
+        return map.get(key) as T | undefined;
+      },
+      async put(key: string, value: unknown): Promise<void> {
+        putCalls++;
+        map.set(key, value);
+      },
+      async delete(key: string | string[]): Promise<boolean | number> {
+        if (Array.isArray(key)) {
+          let n = 0;
+          for (const k of key) if (map.delete(k)) n++;
+          return n;
+        }
+        return map.delete(key);
+      },
+      async deleteAll(): Promise<void> {
+        deleteAllCalls++;
+        map.clear();
+      },
+      async list<T>(): Promise<Map<string, T>> {
+        return new Map(map as Map<string, T>);
+      },
+      async setAlarm(ms: number): Promise<void> {
+        alarm = ms;
+      },
+      async deleteAlarm(): Promise<void> {
+        deleteAlarmCalls++;
+        alarm = null;
+      },
+    },
+  };
+}
+
+function createFakeLobbyState(initialEntries: Record<string, unknown> = {}) {
+  const backing = createFakeDoStorage();
+  for (const [k, v] of Object.entries(initialEntries)) backing.map.set(k, v);
+  const state = {
+    storage: backing.storage,
+    blockConcurrencyWhile(fn: () => Promise<void>) {
+      return fn();
+    },
+  } as unknown as DurableObjectState;
+  return { state, backing };
+}
+
+interface FakeConn {
+  id: string;
+  state: unknown;
+  sent: unknown[];
+  closed: boolean;
+  send(data: string): void;
+  close(): void;
+  setState(next: unknown): void;
+}
+
+function makeFakeConn(id: string, initialState: unknown = null): FakeConn {
+  const conn: FakeConn = {
+    id,
+    state: initialState,
+    sent: [],
+    closed: false,
+    send(data: string) {
+      this.sent.push(JSON.parse(data));
+    },
+    close() {
+      this.closed = true;
+    },
+    setState(next: unknown) {
+      this.state = next;
+    },
+  };
+  return conn;
+}
+
+function mountMatchRoom(opts?: {
+  code?: string;
+  registryFetch?: (url: string, init?: RequestInit) => Promise<Response>;
+  storage?: ReturnType<typeof createFakeDoStorage>;
+}) {
+  const backing = opts?.storage ?? createFakeDoStorage();
+  const conns = new Map<string, FakeConn>();
+  const broadcasts: unknown[] = [];
+  const registryCalls: { url: string; body: unknown }[] = [];
+
+  const registryStub = {
+    async fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+      const url = typeof input === 'string' ? input : input.toString();
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      registryCalls.push({ url, body });
+      if (opts?.registryFetch) return opts.registryFetch(url, init);
+      return new Response('ok', { status: 200 });
+    },
+  };
+
+  const env = {
+    LobbyRegistry: {
+      idFromName: (name: string) => name,
+      get: () => registryStub,
+    },
+  };
+
+  const ctx = {
+    storage: backing.storage,
+    getWebSockets: () => [],
+    waitUntil: () => undefined,
+  };
+
+  const room = new MatchRoom(ctx as unknown as DurableObjectState, env as never);
+  Object.defineProperty(room, 'name', { value: opts?.code ?? 'ABCDE', configurable: true });
+  Object.defineProperty(room, 'ctx', { value: ctx, configurable: true });
+  Object.defineProperty(room, 'env', { value: env, configurable: true });
+  Object.defineProperty(room, 'getConnection', {
+    value: (id: string) => conns.get(id),
+    configurable: true,
+  });
+  Object.defineProperty(room, 'getConnections', {
+    value: () => conns.values(),
+    configurable: true,
+  });
+  Object.defineProperty(room, 'broadcast', {
+    value: (msg: string) => {
+      const parsed = JSON.parse(msg);
+      broadcasts.push(parsed);
+      for (const c of conns.values()) c.sent.push(parsed);
+    },
+    configurable: true,
+  });
+
+  return {
+    room,
+    conns,
+    broadcasts,
+    registryCalls,
+    backing,
+    addConn(id: string, initialState: unknown = null) {
+      const c = makeFakeConn(id, initialState);
+      conns.set(id, c);
+      return c;
+    },
+    removeConn(id: string) {
+      conns.delete(id);
+    },
+  };
+}
+
+describe('worker router (src/index.ts)', () => {
+  const fakeCtx = {
+    waitUntil: () => undefined,
+    passThroughOnException: () => undefined,
+  } as unknown as ExecutionContext;
+
+  function makeEnv(overrides?: Partial<Env>): Env {
+    const matchRoomStub = {
+      fetch: vi.fn(async () => new Response('match-room-ok', { status: 200 })),
+    };
+    const lobbyStub = {
+      fetch: vi.fn(
+        async () =>
+          new Response(JSON.stringify({ lobbies: [] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+      ),
+    };
+    return {
+      MatchRoom: {
+        idFromName: vi.fn((name: string) => `mr:${name}` as unknown as DurableObjectId),
+        get: vi.fn(() => matchRoomStub as unknown as DurableObjectStub),
+      } as unknown as DurableObjectNamespace,
+      LobbyRegistry: {
+        idFromName: vi.fn((name: string) => `lr:${name}` as unknown as DurableObjectId),
+        get: vi.fn(() => lobbyStub as unknown as DurableObjectStub),
+      } as unknown as DurableObjectNamespace,
+      ...overrides,
+    };
+  }
+
+  it('serves GET /health with ok status and statsConfigured flag', async () => {
+    const env = makeEnv();
+    const res = await worker.fetch(new Request('https://worker.test/health'), env, fakeCtx);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, statsConfigured: false });
+  });
+
+  it('proxies GET /lobbies and answers OPTIONS preflight', async () => {
+    const env = makeEnv();
+    const pre = await worker.fetch(
+      new Request('https://worker.test/lobbies', { method: 'OPTIONS' }),
+      env,
+      fakeCtx,
+    );
+    expect(pre.status).toBe(200);
+    expect(pre.headers.get('Access-Control-Allow-Origin')).toBe('*');
+
+    const res = await worker.fetch(new Request('https://worker.test/lobbies'), env, fakeCtx);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ lobbies: [] });
+  });
+
+  it('rejects invalid match codes with 400 and blocks direct LobbyRegistry party routing with 404', async () => {
+    const env = makeEnv();
+    const badCode = await worker.fetch(
+      new Request('https://worker.test/parties/match-room/bad-code-123'),
+      env,
+      fakeCtx,
+    );
+    expect(badCode.status).toBe(400);
+
+    const forbiddenParty = await worker.fetch(
+      new Request('https://worker.test/parties/lobby-registry/global/register', {
+        method: 'POST',
+        body: '{}',
+      }),
+      env,
+      fakeCtx,
+    );
+    expect(forbiddenParty.status).toBe(404);
+  });
+
+  it('routes valid 5-char match codes to MatchRoom and returns 404 for unknown paths', async () => {
+    const env = makeEnv();
+    const ok = await worker.fetch(
+      new Request('https://worker.test/parties/match-room/ABCDE'),
+      env,
+      fakeCtx,
+    );
+    expect(ok.status).toBe(200);
+    expect(await ok.text()).toBe('match-room-ok');
+
+    const nf = await worker.fetch(new Request('https://worker.test/nope'), env, fakeCtx);
+    expect(nf.status).toBe(404);
+  });
+});
+
+describe('LobbyRegistry DO', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const sampleSummary = (code: string) => ({
+    code,
+    hostName: 'Alice',
+    humanCount: 1,
+    botCount: 0,
+    totalSeats: 4 as const,
+    isInProgress: false,
+    rules: {
+      faanMin: 0 as const,
+      allowSevenPairs: true,
+      allowThirteenOrphans: true,
+      turnTimeoutMs: 0,
+      claimWindowMs: 3000,
+    },
+  });
+
+  it('registers, sorts, lists, and unregisters lobbies with CORS headers', async () => {
+    const { state } = createFakeLobbyState();
+    const registry = new LobbyRegistry(state);
+
+    for (const code of ['ZZZZZ', 'AAAAA']) {
+      const res = await registry.fetch(
+        new Request('http://internal/register', {
+          method: 'POST',
+          body: JSON.stringify({ code, summary: sampleSummary(code) }),
+        }),
+      );
+      expect(res.status).toBe(200);
+    }
+
+    const listRes = await registry.fetch(new Request('http://internal/list'));
+    expect(listRes.status).toBe(200);
+    expect(listRes.headers.get('Access-Control-Allow-Origin')).toBe('*');
+    const data = (await listRes.json()) as { lobbies: { code: string }[] };
+    expect(data.lobbies.map((l) => l.code)).toEqual(['AAAAA', 'ZZZZZ']);
+
+    await registry.fetch(
+      new Request('http://internal/unregister', {
+        method: 'POST',
+        body: JSON.stringify({ code: 'AAAAA' }),
+      }),
+    );
+    const after = (await (await registry.fetch(new Request('http://internal/list'))).json()) as {
+      lobbies: { code: string }[];
+    };
+    expect(after.lobbies.map((l) => l.code)).toEqual(['ZZZZZ']);
+  });
+
+  it('hydrates from persistent storage and evicts entries older than STALE_MS', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000_000);
+    const { state, backing } = createFakeLobbyState({
+      STALE: { summary: sampleSummary('STALE'), updatedAt: 1_000_000 - STALE_MS - 1 },
+      FRESH: { summary: sampleSummary('FRESH'), updatedAt: 1_000_000 - 10_000 },
+    });
+    const registry = new LobbyRegistry(state);
+    await Promise.resolve();
+
+    const listRes = await registry.fetch(new Request('http://internal/list'));
+    const data = (await listRes.json()) as { lobbies: { code: string }[] };
+    expect(data.lobbies.map((l) => l.code)).toEqual(['FRESH']);
+    expect(backing.map.has('STALE')).toBe(false);
+  });
+
+  it('rejects malformed JSON and invalid payloads with 400 and enforces MAX_LOBBIES cap', async () => {
+    const { state } = createFakeLobbyState();
+    const registry = new LobbyRegistry(state);
+
+    expect(
+      (
+        await registry.fetch(
+          new Request('http://internal/register', { method: 'POST', body: '{bad' }),
+        )
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await registry.fetch(
+          new Request('http://internal/register', { method: 'POST', body: JSON.stringify({}) }),
+        )
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await registry.fetch(
+          new Request('http://internal/unregister', { method: 'POST', body: '{bad' }),
+        )
+      ).status,
+    ).toBe(400);
+
+    for (let i = 0; i < MAX_LOBBIES + 5; i++) {
+      const code = `R${String(i).padStart(4, '0')}`;
+      await registry.fetch(
+        new Request('http://internal/register', {
+          method: 'POST',
+          body: JSON.stringify({ code, summary: sampleSummary(code) }),
+        }),
+      );
+    }
+    const listRes = await registry.fetch(new Request('http://internal/list'));
+    const data = (await listRes.json()) as { lobbies: { code: string }[] };
+    expect(data.lobbies.length).toBeLessThanOrEqual(MAX_LOBBIES);
+  });
+});
+
+describe('MatchRoom DO hardening & lifecycle', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(10_000_000);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('rejects oversized WS frames (>16 KiB) with TOO_LARGE before JSON parsing', async () => {
+    const { room, addConn } = mountMatchRoom();
+    const conn = addConn('c1');
+    await room.onMessage(conn as never, 'x'.repeat(17_000));
+    expect(conn.sent).toContainEqual({
+      t: 'error',
+      code: 'TOO_LARGE',
+      detail: 'message exceeds size limit',
+    });
+  });
+
+  it('never calls conn.setState before validation or attaches host playerId to a spectator', async () => {
+    const { room, addConn } = mountMatchRoom();
+    const host = addConn('cHost');
+    await room.onMessage(
+      host as never,
+      JSON.stringify({ t: 'hello', playerId: 'pHost', displayName: 'Host', matchCode: 'ABCDE' }),
+    );
+    expect(host.state).toEqual({ playerId: 'pHost', spectate: false });
+
+    // Malicious spectator attempting to spoof host playerId with spectate: true
+    const spec = addConn('cSpec');
+    await room.onMessage(
+      spec as never,
+      JSON.stringify({
+        t: 'hello',
+        playerId: 'pHost',
+        displayName: 'Watcher',
+        matchCode: 'ABCDE',
+        spectate: true,
+      }),
+    );
+    expect(spec.state).toEqual({ spectate: true });
+
+    // Rejected hijack attempt must not store host playerId on attacker's socket
+    const attacker = addConn('cAtk');
+    await room.onMessage(
+      attacker as never,
+      JSON.stringify({
+        t: 'hello',
+        playerId: 'pHost',
+        displayName: 'Evil',
+        matchCode: 'ABCDE',
+      }),
+    );
+    expect(attacker.state).toBeNull();
+    expect(attacker.sent).toContainEqual(
+      expect.objectContaining({ t: 'error', code: 'SEAT_TAKEN' }),
+    );
+  });
+
+  it('dirty-tracks persist() so chat and SCHEMA errors do not rewrite DO storage', async () => {
+    const { room, addConn, backing } = mountMatchRoom();
+    const host = addConn('cHost');
+    await room.onMessage(
+      host as never,
+      JSON.stringify({ t: 'hello', playerId: 'pHost', displayName: 'Host', matchCode: 'ABCDE' }),
+    );
+    const putsAfterHello = backing.getPutCalls();
+    expect(putsAfterHello).toBe(1);
+
+    await room.onMessage(host as never, JSON.stringify({ t: 'chat', text: 'hello table' }));
+    await room.onMessage(host as never, JSON.stringify({ t: 'hello', playerId: '' }));
+    expect(backing.getPutCalls()).toBe(putsAfterHello);
+  });
+
+  it('enforces per-connection chat rate limiting', async () => {
+    const { room, addConn } = mountMatchRoom();
+    const host = addConn('cHost');
+    await room.onMessage(
+      host as never,
+      JSON.stringify({ t: 'hello', playerId: 'pHost', displayName: 'Host', matchCode: 'ABCDE' }),
+    );
+    host.sent.length = 0;
+
+    for (let i = 0; i < 6; i++) {
+      await room.onMessage(host as never, JSON.stringify({ t: 'chat', text: `msg ${i}` }));
+    }
+    expect(host.sent).toContainEqual(expect.objectContaining({ t: 'error', code: 'RATE_LIMIT' }));
+  });
+
+  it('reconciles live spectators and dead-socket seats on hibernation wake (onStart)', async () => {
+    const backing = createFakeDoStorage();
+    const first = mountMatchRoom({ storage: backing });
+    const host = first.addConn('cHost');
+    const guest = first.addConn('cGuest');
+    await first.room.onMessage(
+      host as never,
+      JSON.stringify({ t: 'hello', playerId: 'pHost', displayName: 'Host', matchCode: 'ABCDE' }),
+    );
+    await first.room.onMessage(
+      guest as never,
+      JSON.stringify({ t: 'hello', playerId: 'pGuest', displayName: 'Guest', matchCode: 'ABCDE' }),
+    );
+
+    // Simulate hibernation wake: host and a spectator survived; guest's socket vanished.
+    const woken = mountMatchRoom({ storage: backing });
+    const hostWake = woken.addConn('cHost', { playerId: 'pHost', spectate: false });
+    woken.addConn('cSpec', { spectate: true });
+    await woken.room.onStart();
+
+    const lobby = [...hostWake.sent].reverse().find((m) => (m as { t?: string }).t === 'lobby') as {
+      viewers: number;
+      players: { seat: number; connected: boolean; isBot: boolean }[];
+    };
+    expect(lobby).toBeDefined();
+    expect(lobby.viewers).toBe(1);
+    expect(lobby.players[0]?.connected).toBe(true);
+    // Guest's vanished socket should have been converted to a passive stand-in bot
+    expect(lobby.players[1]?.connected).toBe(false);
+    expect(lobby.players[1]?.isBot).toBe(true);
+  });
+
+  it('retries LobbyRegistry after transient failure and refreshes on LOBBY_HEARTBEAT_MS', async () => {
+    let failFirst = true;
+    const { room, addConn, registryCalls } = mountMatchRoom({
+      registryFetch: async () => {
+        if (failFirst) {
+          failFirst = false;
+          return new Response('boom', { status: 500 });
+        }
+        return new Response('ok', { status: 200 });
+      },
+    });
+    const host = addConn('cHost');
+    await room.onMessage(
+      host as never,
+      JSON.stringify({ t: 'hello', playerId: 'pHost', displayName: 'Host', matchCode: 'ABCDE' }),
+    );
+    expect(registryCalls).toHaveLength(1);
+
+    // Next message retries because the first call failed (lastSummaryJSON was not cached).
+    await room.onMessage(host as never, JSON.stringify({ t: 'ping' }));
+    expect(registryCalls).toHaveLength(2);
+
+    // Immediate ping skips duplicate register while fresh.
+    await room.onMessage(host as never, JSON.stringify({ t: 'ping' }));
+    expect(registryCalls).toHaveLength(2);
+
+    // Advancing past LOBBY_HEARTBEAT_MS triggers a fresh heartbeat registration on alarm.
+    vi.setSystemTime(Date.now() + LOBBY_HEARTBEAT_MS + 1);
+    await room.alarm();
+    expect(registryCalls).toHaveLength(3);
+  });
+
+  it('deletes DO storage when a room is dissolved by HOST_LEFT and empties out', async () => {
+    const { room, addConn, removeConn, backing } = mountMatchRoom();
+    const host = addConn('cHost');
+    await room.onMessage(
+      host as never,
+      JSON.stringify({ t: 'hello', playerId: 'pHost', displayName: 'Host', matchCode: 'ABCDE' }),
+    );
+    expect(backing.map.size).toBe(1);
+
+    // Host leaves explicitly → closes socket, dissolves room; onClose removes last connection.
+    removeConn('cHost');
+    await room.onMessage(host as never, JSON.stringify({ t: 'leave' }));
+    expect(backing.getDeleteAllCalls()).toBeGreaterThanOrEqual(1);
+    expect(backing.map.size).toBe(0);
+  });
+});
