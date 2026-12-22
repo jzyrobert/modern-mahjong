@@ -103,6 +103,8 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
   // the hero band (and with it the hero canvas and the card stack).
   const height = useStableViewportHeight();
   const lobby = useGame((s) => s.lobby);
+  const roomNotice = useGame((s) => s.roomNotice);
+  const setRoomNotice = useGame((s) => s.setRoomNotice);
   const lessons = useLessonItems();
   const completedCount = lessons.filter((l) => l.done).length;
   const [name, setName] = useState(() => getDisplayName());
@@ -510,6 +512,30 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
           </View>
           <View style={{ padding: 12, gap: 10 }}>
             <LearnMahjongCta compact />
+            {roomNotice ? (
+              <View
+                testID="room-notice-banner"
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  paddingHorizontal: 12,
+                  paddingVertical: 9,
+                  borderRadius: PHONE_RADIUS,
+                  backgroundColor: MENU.redTint,
+                  borderWidth: 1,
+                  borderColor: MENU.redEdge,
+                }}
+              >
+                <Text style={{ fontSize: 12, fontWeight: '700', color: MENU.text, flex: 1 }}>
+                  {roomNotice}
+                </Text>
+                <GlassButton size="sm" onPress={() => setRoomNotice(null)}>
+                  {t.dismiss}
+                </GlassButton>
+              </View>
+            ) : null}
             <Reveal index={0}>{practiceCard}</Reveal>
             <Reveal index={1}>{onlineCard}</Reveal>
             <Reveal index={2}>

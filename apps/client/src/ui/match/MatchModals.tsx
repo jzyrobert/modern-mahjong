@@ -1,4 +1,6 @@
 import type { Seat } from '@mahjong/game-logic';
+import { useEffect, useState } from 'react';
+import { Platform } from 'react-native';
 import { useGame } from '../../state/game';
 import { resolveRenderer } from '../../three/renderer';
 import { GameLog } from './GameLog';
@@ -7,7 +9,9 @@ import { MenuSidePanel } from './MenuSidePanel';
 import { PlayersSheet } from './PlayersSheet';
 import { ScoringRulesSheet } from './ScoringRulesSheet';
 import { SettingsPanel } from './SettingsPanel';
+import { ShortcutsModal } from './ShortcutsModal';
 import { TileReferenceSheet } from './TileReferenceSheet';
+import { matchShortcutAction } from './keyboardShortcuts';
 import type { SheetTheme } from './sheetTheme';
 
 interface MatchModalsProps {
@@ -75,9 +79,26 @@ export function MatchModals({
   const resolvedTheme: SheetTheme =
     theme ?? (resolveRenderer(rendererChoice) === '3d' ? 'glass' : 'paper');
   const MenuComponent = menuVariant === 'sidePanel' ? MenuSidePanel : MenuSheet;
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+
+  // Web hotkey: `?` toggles the keyboard-shortcuts dialog (ignored while
+  // typing in any input/textarea/contentEditable).
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (matchShortcutAction(e) === 'toggle-shortcuts') {
+        e.preventDefault();
+        setShortcutsOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   return (
     <>
       <SettingsPanel open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       <GameLog
         open={logOpen}
         onClose={() => setLogOpen(false)}
@@ -107,6 +128,7 @@ export function MatchModals({
         onOpenLog={() => setLogOpen(true)}
         onOpenReference={() => setReferenceOpen(true)}
         onOpenScoring={() => setScoringOpen(true)}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
         onLeave={onLeave}
         onSendChat={onSendChat}
         theme={resolvedTheme}

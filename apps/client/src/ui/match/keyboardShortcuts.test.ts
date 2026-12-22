@@ -1,0 +1,43 @@
+import { describe, expect, it } from 'vitest';
+import {
+  MATCH_SHORTCUTS,
+  REPLAY_SHORTCUTS,
+  isEditableEventTarget,
+  matchShortcutAction,
+} from './keyboardShortcuts';
+
+describe('keyboardShortcuts', () => {
+  it('detects editable form inputs and contentEditable targets', () => {
+    expect(isEditableEventTarget({ tagName: 'INPUT' })).toBe(true);
+    expect(isEditableEventTarget({ tagName: 'textarea' })).toBe(true);
+    expect(isEditableEventTarget({ tagName: 'SELECT' })).toBe(true);
+    expect(isEditableEventTarget({ tagName: 'DIV', isContentEditable: true })).toBe(true);
+    expect(
+      isEditableEventTarget({
+        tagName: 'DIV',
+        getAttribute: (name: string) => (name === 'role' ? 'textbox' : null),
+      }),
+    ).toBe(true);
+    expect(isEditableEventTarget({ tagName: 'DIV' })).toBe(false);
+    expect(isEditableEventTarget(null)).toBe(false);
+  });
+
+  it('resolves ? and H hotkeys while ignoring modifiers and editable targets', () => {
+    expect(matchShortcutAction({ key: '?' })).toBe('toggle-shortcuts');
+    expect(matchShortcutAction({ key: 'h' })).toBe('toggle-hint');
+    expect(matchShortcutAction({ key: 'H' })).toBe('toggle-hint');
+
+    expect(matchShortcutAction({ key: '?', ctrlKey: true })).toBeNull();
+    expect(matchShortcutAction({ key: 'h', metaKey: true })).toBeNull();
+    expect(matchShortcutAction({ key: '?', target: { tagName: 'INPUT' } })).toBeNull();
+    expect(
+      matchShortcutAction({ key: 'h', target: { tagName: 'DIV', isContentEditable: true } }),
+    ).toBeNull();
+    expect(matchShortcutAction({ key: 'a' })).toBeNull();
+  });
+
+  it('exposes non-empty match and replay shortcut reference tables', () => {
+    expect(MATCH_SHORTCUTS.length).toBeGreaterThanOrEqual(3);
+    expect(REPLAY_SHORTCUTS.length).toBeGreaterThanOrEqual(3);
+  });
+});

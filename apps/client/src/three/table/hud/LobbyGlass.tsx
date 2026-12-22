@@ -5,6 +5,7 @@ import * as Clipboard from 'expo-clipboard';
 import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { canModerateGuestSeat } from '../../../net/host-controls';
 import { buildOnlineInviteUrl } from '../../../net/invite-url';
 import type { JoinInfo } from '../../../net/join-info';
 import type { LobbyState } from '../../../state/game';
@@ -37,6 +38,8 @@ export interface Lobby3DViewProps {
   onLeave: () => void;
   onSeatBot: (seat: Seat, kind: SessionBotKind) => void;
   onUnseatBot: (seat: Seat) => void;
+  onTransferHost?: ((seat: Seat) => void) | undefined;
+  onKickSeat?: ((seat: Seat) => void) | undefined;
 }
 
 /** Deep jade void gradient matching the menu backdrop. */
@@ -326,6 +329,48 @@ export function LobbyGlass(props: Lobby3DViewProps) {
                 {you ? <span style={{ color: GLASS.gold }}>You · </span> : null}
                 {status}
               </span>
+              {canModerateGuestSeat({ isHost, isSolo, mySeat: seat, player: p }) ? (
+                <div style={{ display: 'flex', gap: 6, marginTop: 4, flexWrap: 'wrap' }}>
+                  {props.onTransferHost ? (
+                    <button
+                      type="button"
+                      data-testid={`make-host-seat-${s}`}
+                      onClick={() => props.onTransferHost?.(s)}
+                      style={{
+                        fontSize: 10,
+                        fontWeight: 700,
+                        color: GLASS.gold,
+                        background: 'rgba(216,168,90,0.14)',
+                        border: GLASS.borderGold,
+                        borderRadius: 6,
+                        padding: '3px 7px',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Make host
+                    </button>
+                  ) : null}
+                  {props.onKickSeat ? (
+                    <button
+                      type="button"
+                      data-testid={`kick-seat-${s}`}
+                      onClick={() => props.onKickSeat?.(s)}
+                      style={{
+                        fontSize: 10,
+                        fontWeight: 700,
+                        color: '#f0a08e',
+                        background: 'rgba(177,77,58,0.18)',
+                        border: '1px solid rgba(240,160,142,0.45)',
+                        borderRadius: 6,
+                        padding: '3px 7px',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Kick
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
           );
         })}

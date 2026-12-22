@@ -1,10 +1,12 @@
 import { type GameState, type Seat, faceKey, tileId } from '@mahjong/game-logic';
 import { useEffect, useMemo, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Platform, Pressable, Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { Tile } from '../Tile';
 import { MENU, TYPE } from '../menu/theme';
 import { buildPracticeHint } from './coachingHelpers';
+import { matchShortcutAction } from './keyboardShortcuts';
+import { formatWaitShapeBadge } from './waitShapeLabels';
 
 interface CoachingHintBarProps {
   state: GameState;
@@ -18,7 +20,7 @@ interface CoachingHintBarProps {
  * claim bars. Dismissal resets automatically whenever the hand changes.
  */
 export function CoachingHintBar({ state, seat }: CoachingHintBarProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const handKey = state.hands[seat].map(tileId).join(',');
   const [dismissedForKey, setDismissedForKey] = useState<string | null>(null);
 
@@ -27,6 +29,20 @@ export function CoachingHintBar({ state, seat }: CoachingHintBarProps) {
       setDismissedForKey(null);
     }
   }, [handKey, dismissedForKey]);
+
+  // Web hotkey: `H` toggles the coaching hint bar during solo play without
+  // firing while typing inside editable fields.
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (matchShortcutAction(e) === 'toggle-hint') {
+        e.preventDefault();
+        setDismissedForKey((cur) => (cur === handKey ? null : handKey));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handKey]);
 
   const hint = useMemo(() => buildPracticeHint(state, seat), [state, seat]);
 
@@ -92,6 +108,23 @@ export function CoachingHintBar({ state, seat }: CoachingHintBarProps) {
             >
               {badgeText}
             </Text>
+            {hint.waitShape ? (
+              <View
+                testID="coaching-wait-shape"
+                style={{
+                  paddingHorizontal: 6,
+                  paddingVertical: 1,
+                  borderRadius: 999,
+                  backgroundColor: MENU.goldTint,
+                  borderWidth: 1,
+                  borderColor: MENU.goldEdge,
+                }}
+              >
+                <Text style={{ fontSize: 10, fontWeight: '800', color: MENU.goldHi }}>
+                  {formatWaitShapeBadge(hint.waitShape.kind, locale)}
+                </Text>
+              </View>
+            ) : null}
           </View>
           <Text style={{ fontSize: 12, lineHeight: 16, color: MENU.text, fontWeight: '600' }}>
             {hint.summary}

@@ -281,4 +281,31 @@ describe('useWireRouter', () => {
     expect(routerReplaceMock).toHaveBeenCalledWith('/');
     expect(warnSpy).toHaveBeenCalled();
   });
+
+  it('handles KICKED by closing transport, tearing down, storing roomNotice, and returning to lobby', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { transport, emit } = createMockTransport();
+    const reconnectInfoRef: { current: JoinInfo | null } = {
+      current: { kind: 'online', code: 'ROOM3' },
+    };
+    const lastMeaningfulClaimRef = { current: 0 };
+    const teardown = vi.fn();
+
+    await mount({
+      transport,
+      reconnectInfoRef,
+      lastMeaningfulClaimRef,
+      claimRaceWindowMs: 5_000,
+      teardown,
+    });
+
+    await act(async () => {
+      emit({ t: 'error', code: 'KICKED', detail: 'Removed by room host' });
+    });
+
+    expect(transport.close).toHaveBeenCalledTimes(1);
+    expect(teardown).toHaveBeenCalledTimes(1);
+    expect(routerReplaceMock).toHaveBeenCalledWith('/');
+    expect(useGame.getState().roomNotice).toBe('Removed by room host');
+  });
 });

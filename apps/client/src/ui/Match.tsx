@@ -441,6 +441,8 @@ export function Match() {
         onLeave={onLeave}
         onSeatBot={transport.seatBot}
         onUnseatBot={transport.unseatBot}
+        onTransferHost={transport.transferHost}
+        onKickSeat={transport.kickSeat}
       />
     );
   }

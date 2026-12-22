@@ -67,6 +67,8 @@ function DesktopLobby() {
   // resize the hero column (and with it the hero canvas).
   const height = useStableViewportHeight();
   const lobby = useGame((s) => s.lobby);
+  const roomNotice = useGame((s) => s.roomNotice);
+  const setRoomNotice = useGame((s) => s.setRoomNotice);
   const lessons = useLessonItems();
   const completedCount = lessons.filter((l) => l.done).length;
   // Lazy initialiser — `getDisplayName()` reads from preferences.
@@ -402,6 +404,41 @@ function DesktopLobby() {
             </View>
             <HeroBandSlot style={{ flex: 1, minHeight: 120 }} />
           </View>
+
+          {roomNotice ? (
+            <View
+              testID="room-notice-banner"
+              style={{
+                maxWidth: 1120,
+                width: '100%',
+                alignSelf: 'center',
+                paddingHorizontal: 24,
+                marginBottom: 12,
+              }}
+            >
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                  paddingHorizontal: 14,
+                  paddingVertical: 10,
+                  borderRadius: 12,
+                  backgroundColor: MENU.redTint,
+                  borderWidth: 1,
+                  borderColor: MENU.redEdge,
+                }}
+              >
+                <Text style={{ fontSize: 13, fontWeight: '700', color: MENU.text, flex: 1 }}>
+                  {roomNotice}
+                </Text>
+                <GlassButton size="sm" onPress={() => setRoomNotice(null)}>
+                  {t.dismiss}
+                </GlassButton>
+              </View>
+            </View>
+          ) : null}
 
           <Columns columns={stacks} gap={14} />
 

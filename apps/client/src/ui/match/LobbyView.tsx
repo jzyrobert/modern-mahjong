@@ -5,6 +5,7 @@ import * as Clipboard from 'expo-clipboard';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { canModerateGuestSeat } from '../../net/host-controls';
 import { buildOnlineInviteUrl } from '../../net/invite-url';
 import type { JoinInfo } from '../../net/join-info';
 import { type LobbyState, useGame } from '../../state/game';
@@ -39,6 +40,8 @@ interface LobbyViewProps {
   onLeave: () => void;
   onSeatBot: (seat: Seat, kind: SessionBotKind) => void;
   onUnseatBot: (seat: Seat) => void;
+  onTransferHost?: ((seat: Seat) => void) | undefined;
+  onKickSeat?: ((seat: Seat) => void) | undefined;
 }
 
 /**
@@ -83,6 +86,8 @@ function DesktopLobbyView({
   onLeave,
   onSeatBot,
   onUnseatBot,
+  onTransferHost,
+  onKickSeat,
 }: LobbyViewProps) {
   const isSolo = matchCode === 'SOLO';
   const isLanHost = !!(isHost && joinInfo?.kind === 'lan' && joinInfo.hostUrl && matchCode);
@@ -241,6 +246,14 @@ function DesktopLobbyView({
             <LanInviteCard hostUrl={joinInfo.hostUrl} matchCode={matchCode ?? ''} />
           ) : null}
           {lobby ? <LobbyPreview lobby={lobby} matchCode={matchCode} /> : null}
+          {lobby && isHost && seat !== null && !isSolo ? (
+            <GuestModerationCard
+              players={lobby.players}
+              mySeat={seat}
+              onTransferHost={onTransferHost}
+              onKickSeat={onKickSeat}
+            />
+          ) : null}
           {lobby && isHost && seat !== null ? (
             <LobbySeatControls
               players={lobby.players}
@@ -475,6 +488,97 @@ function LobbySeatControls({ players, mySeat, isSolo, onSeat, onUnseat }: LobbyS
                 <Text style={{ fontSize: 12, fontWeight: '800', color: COLORS.ink3 }}>REMOVE</Text>
               </Pressable>
             ) : null}
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+function GuestModerationCard({
+  players,
+  mySeat,
+  onTransferHost,
+  onKickSeat,
+}: {
+  players: readonly PublicPlayer[];
+  mySeat: Seat;
+  onTransferHost?: ((seat: Seat) => void) | undefined;
+  onKickSeat?: ((seat: Seat) => void) | undefined;
+}) {
+  const guests = players.filter((p) =>
+    canModerateGuestSeat({ isHost: true, isSolo: false, mySeat, player: p }),
+  );
+  if (guests.length === 0 || (!onTransferHost && !onKickSeat)) return null;
+  return (
+    <View
+      style={{
+        marginTop: 12,
+        backgroundColor: COLORS.paperHi,
+        borderColor: COLORS.hairline,
+        borderWidth: 1,
+        borderRadius: 14,
+        padding: 14,
+        gap: 8,
+      }}
+    >
+      <Text style={{ fontSize: 14, fontWeight: '900', color: COLORS.ink }}>Guest seats</Text>
+      {guests.map((p) => {
+        const guestSeat = p.seat as Seat;
+        return (
+          <View
+            key={guestSeat}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              flexWrap: 'wrap',
+            }}
+          >
+            <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.ink }}>
+              {`${SEAT_WIND_GLYPH[guestSeat]} Seat ${guestSeat} · ${p.displayName}`}
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 6 }}>
+              {onTransferHost ? (
+                <Pressable
+                  testID={`make-host-seat-${guestSeat}`}
+                  onPress={() => onTransferHost(guestSeat)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Make seat ${guestSeat} host`}
+                  style={({ pressed }) => ({
+                    paddingHorizontal: 10,
+                    paddingVertical: 6,
+                    borderRadius: 8,
+                    borderWidth: 1,
+                    borderColor: COLORS.hairline,
+                    backgroundColor: pressed ? COLORS.creamPressed : 'white',
+                  })}
+                >
+                  <Text style={{ fontSize: 12, fontWeight: '800', color: COLORS.ink }}>
+                    Make host
+                  </Text>
+                </Pressable>
+              ) : null}
+              {onKickSeat ? (
+                <Pressable
+                  testID={`kick-seat-${guestSeat}`}
+                  onPress={() => onKickSeat(guestSeat)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Kick seat ${guestSeat}`}
+                  style={({ pressed }) => ({
+                    paddingHorizontal: 10,
+                    paddingVertical: 6,
+                    borderRadius: 8,
+                    borderWidth: 1,
+                    borderColor: COLORS.red,
+                    backgroundColor: pressed ? COLORS.creamPressed : COLORS.accentSalmonSwatch,
+                  })}
+                >
+                  <Text style={{ fontSize: 12, fontWeight: '800', color: COLORS.red }}>Kick</Text>
+                </Pressable>
+              ) : null}
+            </View>
           </View>
         );
       })}

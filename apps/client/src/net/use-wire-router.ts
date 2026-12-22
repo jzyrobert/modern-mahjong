@@ -201,6 +201,13 @@ export function useWireRouter({
             transport?.close();
             teardown();
             router.replace('/');
+          } else if (m.code === 'KICKED') {
+            transport?.close();
+            teardown();
+            useGame
+              .getState()
+              .setRoomNotice(m.detail?.trim() || 'You were removed from the room by the host.');
+            router.replace('/');
           }
           return;
         }

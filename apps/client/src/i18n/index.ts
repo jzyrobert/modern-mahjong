@@ -155,6 +155,15 @@ export interface MessageCatalog {
   lobbyFilterOpenSeats: string;
   lobbyFilterAllFaan: string;
   lobbyFilterAllLengths: string;
+  // Wave 9: Host moderation, Wait shapes, Keyboard shortcuts
+  makeHost: string;
+  kickPlayer: string;
+  kickedNotice: string;
+  keyboardShortcuts: string;
+  keyboardShortcutsHint: string;
+  shortcutsMatchSection: string;
+  shortcutsReplaySection: string;
+  waitShapeLabel: string;
 }
 
 const EN: MessageCatalog = {
@@ -289,6 +298,14 @@ const EN: MessageCatalog = {
   lobbyFilterOpenSeats: 'Open seats',
   lobbyFilterAllFaan: 'Any faan',
   lobbyFilterAllLengths: 'Any length',
+  makeHost: 'Make host',
+  kickPlayer: 'Kick',
+  kickedNotice: 'You were removed from the room by the host.',
+  keyboardShortcuts: 'Keyboard shortcuts',
+  keyboardShortcutsHint: 'Hotkeys for live matches and replay playback.',
+  shortcutsMatchSection: 'Match controls',
+  shortcutsReplaySection: 'Replay playback',
+  waitShapeLabel: 'Wait shape',
 };
 
 const ZH_HK: MessageCatalog = {
@@ -416,6 +433,14 @@ const ZH_HK: MessageCatalog = {
   lobbyFilterOpenSeats: '有空位',
   lobbyFilterAllFaan: '不限番數',
   lobbyFilterAllLengths: '不限局制',
+  makeHost: '設為房主',
+  kickPlayer: '踢出',
+  kickedNotice: '你已被房主移出房間。',
+  keyboardShortcuts: '鍵盤快捷鍵',
+  keyboardShortcutsHint: '檢視對局與回放的鍵盤快捷操作。',
+  shortcutsMatchSection: '對局快捷鍵',
+  shortcutsReplaySection: '回放控制',
+  waitShapeLabel: '聽牌型態',
 };
 
 const ZH_HANS: MessageCatalog = {
@@ -543,6 +568,14 @@ const ZH_HANS: MessageCatalog = {
   lobbyFilterOpenSeats: '有空位',
   lobbyFilterAllFaan: '不限番数',
   lobbyFilterAllLengths: '不限局制',
+  makeHost: '设为房主',
+  kickPlayer: '踢出',
+  kickedNotice: '你已被房主移出房间。',
+  keyboardShortcuts: '键盘快捷键',
+  keyboardShortcutsHint: '查看对局与回放的键盘快捷操作。',
+  shortcutsMatchSection: '对局快捷键',
+  shortcutsReplaySection: '回放控制',
+  waitShapeLabel: '听牌形态',
 };
 
 export const MESSAGES: Record<Locale, MessageCatalog> = {
