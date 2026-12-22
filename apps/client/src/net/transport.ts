@@ -163,6 +163,12 @@ interface MatchOptions {
    * lobby-browser "Watch" affordance.
    */
   spectate?: boolean | undefined;
+  /**
+   * Optional per-match secret reconnect token returned by the server in the
+   * initial `state` message, sent on `hello` to authenticate mid-drop seat
+   * takeovers.
+   */
+  reconnectToken?: string | undefined;
   heartbeat?: HeartbeatOptions | undefined;
 }
 
@@ -207,6 +213,7 @@ function helloFor(opts: MatchOptions): ClientMessage & { t: 'hello' } {
     displayName: opts.displayName,
     matchCode: opts.matchCode,
     ...(opts.spectate ? { spectate: true } : {}),
+    ...(opts.reconnectToken ? { reconnectToken: opts.reconnectToken } : {}),
   };
 }
 

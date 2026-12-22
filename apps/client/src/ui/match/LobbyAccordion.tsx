@@ -20,6 +20,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { buildOnlineInviteUrl } from '../../net/invite-url';
 import type { JoinInfo } from '../../net/join-info';
 import { type LobbyState, useGame } from '../../state/game';
 import { randomSeed } from '../../util';
@@ -161,7 +162,9 @@ function PortraitBody(props: LobbyAccordionProps) {
           {/* SOLO matches don't have a server-side code worth sharing —
               the legacy LobbyView already hid the share affordance for
               this case, so keep parity here. */}
-          {matchCode && !isSolo ? <MatchCodeChip matchCode={matchCode} compact={false} /> : null}
+          {matchCode && !isSolo ? (
+            <MatchCodeChip matchCode={matchCode} showInviteLink={!isLanHost} compact={false} />
+          ) : null}
           <SeatGrid players={players} compact={false} />
           {/* The handoff puts Bots above Rules unconditionally. For
               non-hosts there's nothing actionable in Bots (skill
@@ -285,7 +288,9 @@ function LandscapeBody(props: LobbyAccordionProps) {
                 {isSolo ? 'SOLO' : isLanHost ? 'LAN' : `${humanCount}/4`}
               </Text>
             </View>
-            {matchCode && !isSolo ? <MatchCodeChip matchCode={matchCode} compact /> : null}
+            {matchCode && !isSolo ? (
+              <MatchCodeChip matchCode={matchCode} showInviteLink={!isLanHost} compact />
+            ) : null}
             <SeatGrid players={players} compact />
           </ScrollView>
           {/* Right column: accordion rows */}
@@ -374,13 +379,27 @@ function HeaderRow({ humanCount, compact }: { humanCount: number; compact: boole
   );
 }
 
-function MatchCodeChip({ matchCode, compact }: { matchCode: string; compact: boolean }) {
+function MatchCodeChip({
+  matchCode,
+  compact,
+  showInviteLink = false,
+}: {
+  matchCode: string;
+  compact: boolean;
+  showInviteLink?: boolean;
+}) {
   const [copied, setCopied] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
     const t = setTimeout(() => setCopied(false), 1500);
     return () => clearTimeout(t);
   }, [copied]);
+  useEffect(() => {
+    if (!linkCopied) return;
+    const t = setTimeout(() => setLinkCopied(false), 1500);
+    return () => clearTimeout(t);
+  }, [linkCopied]);
   const onCopy = async () => {
     try {
       await Clipboard.setStringAsync(matchCode);
@@ -390,65 +409,110 @@ function MatchCodeChip({ matchCode, compact }: { matchCode: string; compact: boo
       // visible code text. Same fallback pattern as `LobbyPreview`.
     }
   };
+  const onCopyLink = async () => {
+    try {
+      await Clipboard.setStringAsync(buildOnlineInviteUrl(matchCode));
+      setLinkCopied(true);
+    } catch {
+      /* silent */
+    }
+  };
   return (
-    <Pressable
-      onPress={onCopy}
-      accessibilityRole="button"
-      accessibilityLabel={copied ? 'Match code copied' : `Copy match code ${matchCode}`}
-      style={({ pressed }) => ({
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: compact ? 6 : 10,
-        backgroundColor: copied ? SUCCESS_PILL.bg : pressed ? COLORS.creamPressed : COLORS.paperHi,
-        borderColor: copied ? SUCCESS_PILL.border : COLORS.hairline,
-        borderWidth: 1,
-        borderRadius: compact ? 8 : 10,
-        paddingVertical: compact ? 6 : 8,
-        paddingHorizontal: compact ? 8 : 12,
-      })}
-    >
-      <View
-        style={{
-          width: compact ? 7 : 8,
-          height: compact ? 7 : 8,
-          borderRadius: 4,
-          backgroundColor: COLORS.success,
-        }}
-      />
-      <Text
-        style={{
-          fontFamily: 'JetBrains Mono',
-          fontSize: compact ? 13 : 16,
-          fontWeight: '800',
-          letterSpacing: compact ? 2 : 3,
-          color: COLORS.ink,
-        }}
-      >
-        {matchCode}
-      </Text>
-      <View style={{ flex: 1 }} />
-      <View
-        style={{
-          backgroundColor: copied ? SUCCESS_PILL.bg : COLORS.creamLow,
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: compact ? 6 : 8 }}>
+      <Pressable
+        onPress={onCopy}
+        accessibilityRole="button"
+        accessibilityLabel={copied ? 'Match code copied' : `Copy match code ${matchCode}`}
+        style={({ pressed }) => ({
+          flex: 1,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: compact ? 6 : 10,
+          backgroundColor: copied
+            ? SUCCESS_PILL.bg
+            : pressed
+              ? COLORS.creamPressed
+              : COLORS.paperHi,
           borderColor: copied ? SUCCESS_PILL.border : COLORS.hairline,
           borderWidth: 1,
-          borderRadius: compact ? 5 : 6,
-          paddingVertical: compact ? 3 : 4,
-          paddingHorizontal: compact ? 7 : 10,
-        }}
+          borderRadius: compact ? 8 : 10,
+          paddingVertical: compact ? 6 : 8,
+          paddingHorizontal: compact ? 8 : 12,
+        })}
       >
+        <View
+          style={{
+            width: compact ? 7 : 8,
+            height: compact ? 7 : 8,
+            borderRadius: 4,
+            backgroundColor: COLORS.success,
+          }}
+        />
         <Text
           style={{
-            fontSize: compact ? 9 : 11,
+            fontFamily: 'JetBrains Mono',
+            fontSize: compact ? 13 : 16,
             fontWeight: '800',
-            letterSpacing: 0.6,
-            color: copied ? SUCCESS_PILL.fg : COLORS.ink,
+            letterSpacing: compact ? 2 : 3,
+            color: COLORS.ink,
           }}
         >
-          {copied ? 'COPIED' : 'COPY'}
+          {matchCode}
         </Text>
-      </View>
-    </Pressable>
+        <View style={{ flex: 1 }} />
+        <View
+          style={{
+            backgroundColor: copied ? SUCCESS_PILL.bg : COLORS.creamLow,
+            borderColor: copied ? SUCCESS_PILL.border : COLORS.hairline,
+            borderWidth: 1,
+            borderRadius: compact ? 5 : 6,
+            paddingVertical: compact ? 3 : 4,
+            paddingHorizontal: compact ? 7 : 10,
+          }}
+        >
+          <Text
+            style={{
+              fontSize: compact ? 9 : 11,
+              fontWeight: '800',
+              letterSpacing: 0.6,
+              color: copied ? SUCCESS_PILL.fg : COLORS.ink,
+            }}
+          >
+            {copied ? 'COPIED' : 'COPY'}
+          </Text>
+        </View>
+      </Pressable>
+      {showInviteLink ? (
+        <Pressable
+          onPress={onCopyLink}
+          accessibilityRole="button"
+          accessibilityLabel={linkCopied ? 'Invite link copied' : 'Copy invite link'}
+          style={({ pressed }) => ({
+            backgroundColor: linkCopied
+              ? SUCCESS_PILL.bg
+              : pressed
+                ? COLORS.creamPressed
+                : COLORS.paperHi,
+            borderColor: linkCopied ? SUCCESS_PILL.border : COLORS.hairline,
+            borderWidth: 1,
+            borderRadius: compact ? 8 : 10,
+            paddingVertical: compact ? 6 : 8,
+            paddingHorizontal: compact ? 8 : 10,
+          })}
+        >
+          <Text
+            style={{
+              fontSize: compact ? 10 : 11,
+              fontWeight: '800',
+              letterSpacing: 0.5,
+              color: linkCopied ? SUCCESS_PILL.fg : COLORS.ink,
+            }}
+          >
+            {linkCopied ? 'LINK COPIED' : 'COPY LINK'}
+          </Text>
+        </Pressable>
+      ) : null}
+    </View>
   );
 }
 

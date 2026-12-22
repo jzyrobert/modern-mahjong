@@ -490,6 +490,7 @@ describe('loadSettings (persisted-shape migration)', () => {
       animations: true,
       sound: true,
       discardHint: false,
+      confirmDiscard: false,
       botSkills: ['heuristic', 'simple', 'passive'],
       autoRecordReplays: false,
       replayQuota: 50,

@@ -60,6 +60,8 @@ interface HitTargetsProps {
   hand: readonly MTile[];
   hintTileId: number | null;
   drawnTileId: number | null;
+  /** Engine `tileId` selected for two-tap confirm-discard (raised in 3D). */
+  selectedTileId?: number | null | undefined;
   canDiscard: boolean;
   onTileTap: (t: MTile) => void;
   onHover: (id: number | null) => void;
@@ -185,6 +187,7 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
     hand,
     hintTileId,
     drawnTileId,
+    selectedTileId = null,
     canDiscard,
     onTileTap,
     onHover,
@@ -460,6 +463,7 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
       {hand.map((t) => {
         const id = tileId(t);
         const hinted = hintTileId === id;
+        const selected = selectedTileId === id;
         return (
           <button
             key={id}
@@ -470,7 +474,10 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
             }}
             data-testid="own-hand-tile"
             data-tile-id={id}
-            aria-label={`${tileName(t)}${id === drawnTileId ? ', just drawn' : ''}${canDiscard ? ', tap to discard' : ''}${id === drawnTileId ? '' : ', drag to reorder'}`}
+            aria-pressed={selected || undefined}
+            aria-label={`${tileName(t)}${id === drawnTileId ? ', just drawn' : ''}${
+              selected ? ', selected, tap again to discard' : canDiscard ? ', tap to discard' : ''
+            }${id === drawnTileId ? '' : ', drag to reorder'}`}
             aria-keyshortcuts={id === drawnTileId ? undefined : 'Shift+ArrowLeft Shift+ArrowRight'}
             className="mj-hit"
             onClick={() => onTileClick(t)}

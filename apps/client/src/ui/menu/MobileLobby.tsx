@@ -1,8 +1,9 @@
+import { parseInviteQuery } from '@/src/net/invite-url';
 import { useTransport } from '@/src/net/transport-context';
 import { BOT_LABELS, generateMatchCode } from '@mahjong/protocol';
 import { useRouter } from 'expo-router';
-import { type ReactNode, useEffect, useState } from 'react';
-import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { Platform, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getDisplayName, setDisplayName } from '../../identity';
 import { listHeaders } from '../../replay/storage';
@@ -11,6 +12,7 @@ import { useGame } from '../../state/game';
 import { LESSON_ORDER } from '../../state/tutorial';
 import { BrowseLobbyModal } from '../BrowseLobbyModal';
 import { JoinLanModal } from '../JoinLanModal';
+import { SettingsPanel } from '../match/SettingsPanel';
 import { useIsLandscape } from '../useOrientation';
 import { useStableViewportHeight } from '../useStableViewportHeight';
 import { GlassCard } from './GlassCard';
@@ -32,6 +34,7 @@ import {
   ChevronRightIcon,
   GlobeIcon,
   PlayIcon,
+  SettingsIcon,
   TutorialIcon,
   WifiIcon,
 } from './icons';
@@ -100,16 +103,32 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
   const completedCount = lessons.filter((l) => l.done).length;
   const [name, setName] = useState(() => getDisplayName());
   const [code, setCode] = useState('');
+  const [inviteHint, setInviteHint] = useState<string | null>(null);
   const [joinLanOpen, setJoinLanOpen] = useState(false);
   const [browseLobbiesOpen, setBrowseLobbiesOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [headers, setHeaders] = useState<readonly ReplayHeader[]>([]);
   const [expandedRow, setExpandedRow] = useState<'tutorial' | 'lan' | null>(null);
   const [openSheet, setOpenSheet] = useState<'tutorial' | 'lan' | null>(null);
+  const inviteHandledRef = useRef(false);
   const { canHostLan, hostStatus, hostError, onHostLan } = useLanHost(transport);
 
   useEffect(() => {
     setHeaders(listHeaders());
   }, []);
+
+  useEffect(() => {
+    if (inviteHandledRef.current || Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const parsed = parseInviteQuery(window.location.search);
+    if (!parsed) return;
+    inviteHandledRef.current = true;
+    setCode(parsed.code);
+    if (parsed.kind === 'spectate') {
+      transport.joinOnline(parsed.code, { asSpectator: true });
+    } else {
+      setInviteHint(`Invite ready for room ${parsed.code} — tap Join match.`);
+    }
+  }, [transport]);
 
   const toggle = (row: 'tutorial' | 'lan') => {
     if (isLandscape) setOpenSheet((s) => (s === row ? null : row));
@@ -218,6 +237,11 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
           Browse
         </GlassButton>
       </View>
+      {inviteHint ? (
+        <Text style={[TYPE.small, { color: MENU.goldHi }]} testID="invite-query-hint">
+          {inviteHint}
+        </Text>
+      ) : null}
       <OnlineConnectionStatus compact />
     </ModeCard>
   );
@@ -315,6 +339,7 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
         onClose={() => setBrowseLobbiesOpen(false)}
         onJoin={(matchCode, opts) => transport.joinOnline(matchCode, opts)}
       />
+      <SettingsPanel open={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </>
   );
 
@@ -352,6 +377,16 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
                 <IdentityPill name={name} onChangeName={onChangeName} compact grow />
               </View>
               <TileReferenceButton />
+              <GlassButton
+                size="md"
+                testID="lobby-settings-button"
+                accessibilityLabel="Settings"
+                icon={<SettingsIcon size={15} color={MENU.text2} />}
+                onPress={() => setSettingsOpen(true)}
+                style={{ paddingHorizontal: 10 }}
+              >
+                Settings
+              </GlassButton>
             </View>
             <View style={{ flexDirection: 'row', gap: 12, alignItems: 'stretch', marginTop: 10 }}>
               {/* Title column stretches to the card stack's height; the
@@ -401,7 +436,11 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
           contentContainerStyle={{ paddingBottom: 24 }}
           stickyHeaderIndices={[0]}
         >
-          <AppBar name={name} onChangeName={onChangeName} />
+          <AppBar
+            name={name}
+            onChangeName={onChangeName}
+            onOpenSettings={() => setSettingsOpen(true)}
+          />
           <View style={{ paddingHorizontal: 16, paddingTop: 18 }}>
             <TitleBlock size="md" align="left" />
             <HeroBandSlot style={{ height: heroBandHeight }} />
@@ -463,8 +502,17 @@ const LANDSCAPE_ROW_CELL = { flexGrow: 1, flexBasis: LANDSCAPE_ROW_MIN_W, minWid
  * bar stays inside the void family whatever passes beneath — the 6 %
  * leak of the blur reads as a faint warmth, not a colour.
  */
-function AppBar({ name, onChangeName }: { name: string; onChangeName: (v: string) => void }) {
+function AppBar({
+  name,
+  onChangeName,
+  onOpenSettings,
+}: {
+  name: string;
+  onChangeName: (v: string) => void;
+  onOpenSettings: () => void;
+}) {
   const occluder = useMenuOccluder('glass');
+  const [settingsHovered, setSettingsHovered] = useState(false);
   return (
     <View
       ref={occluder.ref}
@@ -473,7 +521,7 @@ function AppBar({ name, onChangeName }: { name: string; onChangeName: (v: string
       style={{
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 10,
+        gap: 8,
         paddingHorizontal: 12,
         paddingVertical: 8,
         ...glass({ quiet: true, radius: 0, flat: true }),
@@ -485,6 +533,28 @@ function AppBar({ name, onChangeName }: { name: string; onChangeName: (v: string
     >
       <IdentityPill name={name} onChangeName={onChangeName} compact grow />
       <AppBarTilesButton />
+      <Pressable
+        testID="lobby-settings-button"
+        accessibilityRole="button"
+        accessibilityLabel="Settings"
+        onPress={onOpenSettings}
+        onHoverIn={() => setSettingsHovered(true)}
+        onHoverOut={() => setSettingsHovered(false)}
+        style={({ pressed }) => ({
+          width: 44,
+          height: 44,
+          borderRadius: 12,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: pressed ? MENU.fillHi : MENU.fill,
+          borderWidth: 1,
+          borderColor: settingsHovered ? MENU.goldEdge : MENU.hairline,
+          ...HOVER_TRANSITION,
+          transform: [{ scale: pressed ? 0.97 : 1 }],
+        })}
+      >
+        <SettingsIcon size={18} color={MENU.text} />
+      </Pressable>
     </View>
   );
 }

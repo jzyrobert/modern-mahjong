@@ -1,6 +1,7 @@
 import '@/src/polyfills';
 
 import { TransportProvider } from '@/src/net/transport-context';
+import { registerServiceWorker } from '@/src/pwa/registerSw';
 import { useGame } from '@/src/state/game';
 import { resolveRenderer } from '@/src/three/renderer';
 import { DiceCeremony } from '@/src/ui/DiceCeremony';
@@ -47,6 +48,9 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
 
 export default function RootLayout() {
   const chrome = usePageChrome();
+  useEffect(() => {
+    registerServiceWorker();
+  }, []);
   return (
     <View style={{ flex: 1 }}>
       <SafeAreaProvider>

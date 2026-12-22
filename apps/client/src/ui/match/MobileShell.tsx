@@ -64,6 +64,7 @@ interface MobileShellProps {
   /** When non-null, `Hand` highlights the matching `tileId` as the
    *  heuristic ranker's recommended discard. */
   hintTileId: number | null;
+  selectedTileId?: number | null | undefined;
   /** Distinct wait faces when the user's concealed hand is at shanten
    *  0 (聽牌). Empty array → no badge rendered. */
   readyWaits: readonly MTile[];
@@ -146,6 +147,7 @@ export function MobileShell(props: MobileShellProps) {
     userWindFg,
     drawnTileId,
     hintTileId,
+    selectedTileId = null,
     readyWaits,
     sortMode,
     onSortModeChange,
@@ -204,6 +206,7 @@ export function MobileShell(props: MobileShellProps) {
             userWindGlyph={userWindGlyph}
             drawnTileId={drawnTileId}
             hintTileId={hintTileId}
+            selectedTileId={selectedTileId}
             readyWaits={readyWaits}
             sortMode={sortMode}
             onSortModeChange={onSortModeChange}
@@ -239,6 +242,7 @@ export function MobileShell(props: MobileShellProps) {
             userWindFg={userWindFg}
             drawnTileId={drawnTileId}
             hintTileId={hintTileId}
+            selectedTileId={selectedTileId}
             readyWaits={readyWaits}
             sortMode={sortMode}
             onSortModeChange={onSortModeChange}

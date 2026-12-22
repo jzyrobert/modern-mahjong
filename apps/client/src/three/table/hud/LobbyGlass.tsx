@@ -5,6 +5,7 @@ import * as Clipboard from 'expo-clipboard';
 import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { buildOnlineInviteUrl } from '../../../net/invite-url';
 import type { JoinInfo } from '../../../net/join-info';
 import type { LobbyState } from '../../../state/game';
 import { RulePanel } from '../../../ui/RulePanel';
@@ -225,8 +226,10 @@ export function LobbyGlass(props: Lobby3DViewProps) {
     isLanHost && joinInfo?.kind === 'lan'
       ? `${joinInfo.hostUrl.trim().replace(/\/$/, '')}/match?code=${encodeURIComponent(matchCode ?? '')}`
       : '';
+  const onlineInviteUrl = matchCode && !isSolo && !isLanHost ? buildOnlineInviteUrl(matchCode) : '';
   const [codeCopied, copyCode] = useCopied();
   const [urlCopied, copyUrl] = useCopied();
+  const [inviteCopied, copyInvite] = useCopied();
   const filled = allSeatsFilled(lobby);
   const humans = lobby?.players.filter((p) => !p.isBot && p.connected).length ?? 0;
 
@@ -685,35 +688,48 @@ export function LobbyGlass(props: Lobby3DViewProps) {
               </span>
             </div>
             {matchCode && !isSolo ? (
-              <button
-                type="button"
-                aria-label={codeCopied ? 'Match code copied' : `Copy match code ${matchCode}`}
-                onClick={() => copyCode(matchCode)}
-                className="mj-glass-btn"
-                style={glassStyle({
-                  borderRadius: 999,
-                  padding: '0 14px 0 8px',
-                  height: 44,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 10,
-                  cursor: 'pointer',
-                  border: codeCopied ? '1px solid rgba(58,160,102,0.7)' : GLASS.borderGold,
-                })}
-              >
-                <span style={labelStyle}>Code</span>
-                <span
-                  style={{
-                    fontFamily: "'JetBrains Mono', ui-monospace, monospace",
-                    fontSize: 15,
-                    fontWeight: 700,
-                    letterSpacing: 3,
-                    color: codeCopied ? GLASS.success : GLASS.gold,
-                  }}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  aria-label={codeCopied ? 'Match code copied' : `Copy match code ${matchCode}`}
+                  onClick={() => copyCode(matchCode)}
+                  className="mj-glass-btn"
+                  style={glassStyle({
+                    borderRadius: 999,
+                    padding: '0 14px 0 8px',
+                    height: 44,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 10,
+                    cursor: 'pointer',
+                    border: codeCopied ? '1px solid rgba(58,160,102,0.7)' : GLASS.borderGold,
+                  })}
                 >
-                  {codeCopied ? 'COPIED' : matchCode}
-                </span>
-              </button>
+                  <span style={labelStyle}>Code</span>
+                  <span
+                    style={{
+                      fontFamily: "'JetBrains Mono', ui-monospace, monospace",
+                      fontSize: 15,
+                      fontWeight: 700,
+                      letterSpacing: 3,
+                      color: codeCopied ? GLASS.success : GLASS.gold,
+                    }}
+                  >
+                    {codeCopied ? 'COPIED' : matchCode}
+                  </span>
+                </button>
+                {onlineInviteUrl ? (
+                  <GlassButton
+                    kind={inviteCopied ? 'primary' : 'secondary'}
+                    minHeight={44}
+                    ariaLabel={inviteCopied ? 'Invite link copied' : 'Copy invite link'}
+                    onClick={() => copyInvite(onlineInviteUrl)}
+                    style={{ fontSize: 13, fontWeight: 650, letterSpacing: 0 }}
+                  >
+                    {inviteCopied ? 'Link copied' : 'Copy invite link'}
+                  </GlassButton>
+                ) : null}
+              </div>
             ) : null}
           </header>
           {merged ? (

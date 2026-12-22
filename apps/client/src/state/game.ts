@@ -43,6 +43,10 @@ export interface UserSettings {
    *  same seat would discard. Off by default so the user's first
    *  match isn't pre-coached. */
   discardHint: boolean;
+  /** When true, discarding takes two taps: first tap raises/selects the
+   *  tile, second tap on the same tile discards it. Off by default so
+   *  single-tap discard remains the fast default. */
+  confirmDiscard: boolean;
   /** Per-seat bot kind for solo / practice matches. Indexed by seat
    *  1..3 (seat 0 is the user). The default mirrors the historical
    *  hard-coded mix in `createSoloTransport`. Persisted across
@@ -98,6 +102,7 @@ const DEFAULT_SETTINGS: UserSettings = {
   animations: true,
   sound: true,
   discardHint: false,
+  confirmDiscard: false,
   botSkills: ['heuristic', 'simple', 'passive'],
   autoRecordReplays: false,
   replayQuota: 50,

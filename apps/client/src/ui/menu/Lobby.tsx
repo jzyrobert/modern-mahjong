@@ -1,7 +1,8 @@
+import { parseInviteQuery } from '@/src/net/invite-url';
 import { useTransport } from '@/src/net/transport-context';
 import { BOT_LABELS, generateMatchCode } from '@mahjong/protocol';
 import { useRouter } from 'expo-router';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Platform, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getDisplayName, setDisplayName } from '../../identity';
@@ -11,6 +12,7 @@ import { LESSON_ORDER } from '../../state/tutorial';
 import { BrowseLobbyModal } from '../BrowseLobbyModal';
 import { FullscreenPrompt } from '../FullscreenPrompt';
 import { JoinLanModal } from '../JoinLanModal';
+import { SettingsPanel } from '../match/SettingsPanel';
 import { useStableViewportHeight } from '../useStableViewportHeight';
 import { HeroBandSlot } from './HeroBandSlot';
 import { LearnMahjongCta, TileReferenceButton } from './LearnCtas';
@@ -22,7 +24,15 @@ import { GlassButton, GoldButton, MenuTextField, Pill } from './MenuButtons';
 import { MobileLobby, useIsPhoneViewport } from './MobileLobby';
 import { Columns, ModeCard } from './ModeCard';
 import { Reveal } from './Reveal';
-import { BotIcon, BoxIcon, GlobeIcon, PlayIcon, TutorialIcon, WifiIcon } from './icons';
+import {
+  BotIcon,
+  BoxIcon,
+  GlobeIcon,
+  PlayIcon,
+  SettingsIcon,
+  TutorialIcon,
+  WifiIcon,
+} from './icons';
 import { MENU, TYPE } from './theme';
 import { useLanHost } from './useLanHost';
 import { useMenuOccluder } from './useMenuOccluder';
@@ -58,14 +68,32 @@ function DesktopLobby() {
   // Lazy initialiser — `getDisplayName()` reads from preferences.
   const [name, setName] = useState(() => getDisplayName());
   const [code, setCode] = useState('');
+  const [inviteHint, setInviteHint] = useState<string | null>(null);
   const [joinLanOpen, setJoinLanOpen] = useState(false);
   const [browseLobbiesOpen, setBrowseLobbiesOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [replayCount, setReplayCount] = useState(0);
+  const inviteHandledRef = useRef(false);
   const { canHostLan, hostStatus, hostError, onHostLan } = useLanHost(transport);
 
   useEffect(() => {
     setReplayCount(listHeaders().length);
   }, []);
+
+  // Parse ?join=<CODE> or ?spectate=<CODE> on web mount to prefill/open
+  // the online join flow from a shared invite URL.
+  useEffect(() => {
+    if (inviteHandledRef.current || Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const parsed = parseInviteQuery(window.location.search);
+    if (!parsed) return;
+    inviteHandledRef.current = true;
+    setCode(parsed.code);
+    if (parsed.kind === 'spectate') {
+      transport.joinOnline(parsed.code, { asSpectator: true });
+    } else {
+      setInviteHint(`Invite ready for room ${parsed.code} — tap Join match to enter.`);
+    }
+  }, [transport]);
 
   const columns = width >= 960 ? 3 : 2;
   // A landscape phone whose URL bar has retracted (915 × 512) lands
@@ -105,6 +133,11 @@ function DesktopLobby() {
       >
         Join match
       </GoldButton>
+      {inviteHint ? (
+        <Text style={[TYPE.small, { color: MENU.goldHi }]} testID="invite-query-hint">
+          {inviteHint}
+        </Text>
+      ) : null}
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <GlassButton
           style={{ flex: 1 }}
@@ -298,6 +331,16 @@ function DesktopLobby() {
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minWidth: 0 }}>
                 {inlinePrompt ? <FullscreenPrompt inline /> : null}
                 <TileReferenceButton />
+                <GlassButton
+                  size="md"
+                  testID="lobby-settings-button"
+                  accessibilityLabel="Settings"
+                  icon={<SettingsIcon size={15} color={MENU.text2} />}
+                  onPress={() => setSettingsOpen(true)}
+                  style={{ paddingHorizontal: 12 }}
+                >
+                  Settings
+                </GlassButton>
                 <IdentityPill
                   name={name}
                   onChangeName={(v) => {
@@ -339,6 +382,7 @@ function DesktopLobby() {
             transport.joinOnline(matchCode, opts);
           }}
         />
+        <SettingsPanel open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       </SafeAreaView>
     </View>
   );

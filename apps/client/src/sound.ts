@@ -215,3 +215,120 @@ export function startShuffle(): () => void {
     );
   };
 }
+
+// ─── Subtle Web Audio API synthesized cues (zero binary assets) ────
+
+let webAudioCtx: AudioContext | null = null;
+
+function getWebAudioContext(): AudioContext | null {
+  if (typeof globalThis === 'undefined') return null;
+  const Ctor =
+    (
+      globalThis as {
+        AudioContext?: typeof AudioContext;
+        webkitAudioContext?: typeof AudioContext;
+      }
+    ).AudioContext ??
+    (globalThis as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!Ctor) return null;
+  try {
+    if (!webAudioCtx) webAudioCtx = new Ctor();
+    if (webAudioCtx.state === 'suspended') {
+      void webAudioCtx.resume().catch(() => {});
+    }
+    return webAudioCtx;
+  } catch {
+    return null;
+  }
+}
+
+function scheduleTone(
+  ctx: AudioContext,
+  opts: {
+    freq: number;
+    startOffsetS: number;
+    durationS: number;
+    gain: number;
+    type: OscillatorType;
+  },
+): void {
+  const start = ctx.currentTime + opts.startOffsetS;
+  const end = start + opts.durationS;
+  const osc = ctx.createOscillator();
+  const amp = ctx.createGain();
+  osc.type = opts.type;
+  osc.frequency.setValueAtTime(opts.freq, start);
+  amp.gain.setValueAtTime(0.0001, start);
+  amp.gain.exponentialRampToValueAtTime(Math.max(0.0002, opts.gain), start + 0.012);
+  amp.gain.exponentialRampToValueAtTime(0.0001, end);
+  osc.connect(amp);
+  amp.connect(ctx.destination);
+  osc.start(start);
+  osc.stop(end + 0.01);
+}
+
+/**
+ * Warm pentatonic triad arpeggio played when a hand resolves with a win.
+ * Respects `settings.sound` and silently no-ops where Web Audio is unavailable.
+ */
+export function playWinFanfare(): void {
+  if (!soundEnabled()) return;
+  const ctx = getWebAudioContext();
+  if (!ctx) return;
+  try {
+    const notes = [523.25, 659.25, 783.99, 1046.5]; // C5, E5, G5, C6
+    notes.forEach((freq, i) => {
+      scheduleTone(ctx, {
+        freq,
+        startOffsetS: i * 0.085,
+        durationS: i === notes.length - 1 ? 0.32 : 0.16,
+        gain: 0.1,
+        type: 'triangle',
+      });
+    });
+  } catch {
+    /* autoplay / audio graph failure — silent skip */
+  }
+}
+
+/**
+ * Subtle two-note bell chime when a meaningful claim window opens for the
+ * local player.
+ */
+export function playClaimChime(): void {
+  if (!soundEnabled()) return;
+  const ctx = getWebAudioContext();
+  if (!ctx) return;
+  try {
+    scheduleTone(ctx, { freq: 659.25, startOffsetS: 0, durationS: 0.1, gain: 0.08, type: 'sine' });
+    scheduleTone(ctx, {
+      freq: 880,
+      startOffsetS: 0.075,
+      durationS: 0.14,
+      gain: 0.08,
+      type: 'sine',
+    });
+  } catch {
+    /* silent skip */
+  }
+}
+
+/**
+ * Soft woodblock tick during the final 5 seconds of a turn or claim countdown.
+ */
+export function playTimerTick(): void {
+  if (!soundEnabled()) return;
+  const ctx = getWebAudioContext();
+  if (!ctx) return;
+  try {
+    scheduleTone(ctx, {
+      freq: 920,
+      startOffsetS: 0,
+      durationS: 0.045,
+      gain: 0.06,
+      type: 'triangle',
+    });
+  } catch {
+    /* silent skip */
+  }
+}

@@ -14,9 +14,10 @@ import {
   waitTiles,
 } from '@mahjong/game-logic';
 import { useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { playClaimChime, playTimerTick } from '../sound';
 import { isSeatHost, nameForSeat, useGame } from '../state/game';
 import { Table3DShell } from '../three/entry';
 import { resolveRenderer } from '../three/renderer';
@@ -29,6 +30,7 @@ import { LobbyView } from './match/LobbyView';
 import { MobileShell } from './match/MobileShell';
 import type { SortMode } from './match/SortPicker';
 import { SpectatorView } from './match/SpectatorView';
+import { resolveDiscardTap } from './match/confirmDiscard';
 import { findConcealedGangCandidates, findPromotedGangCandidates } from './match/gangCandidates';
 import { type Position, SEAT_COLOR } from './match/seatColor';
 import { type SeatPlacement, layoutFor } from './match/seatPlacement';
@@ -250,6 +252,61 @@ export function Match() {
   const turnDeadline = state?.phase === 'turn' ? (state.turnDeadlineMs ?? null) : null;
   const turnCountdown = useSecondsUntil(turnDeadline);
 
+  // Selected tile for the opt-in "Confirm discard (double-tap)" setting.
+  const [selectedTileId, setSelectedTileId] = useState<number | null>(null);
+  const canDiscardNow =
+    state !== null &&
+    seat !== null &&
+    state.phase === 'turn' &&
+    state.turn === seat &&
+    state.hasDrawn;
+  useEffect(() => {
+    if (!canDiscardNow || !settings.confirmDiscard) {
+      setSelectedTileId(null);
+      return;
+    }
+    if (
+      selectedTileId !== null &&
+      state !== null &&
+      seat !== null &&
+      !state.hands[seat].some((t) => tileId(t) === selectedTileId)
+    ) {
+      setSelectedTileId(null);
+    }
+  }, [canDiscardNow, settings.confirmDiscard, selectedTileId, state, seat]);
+
+  // Subtle Web Audio cues: claim opportunity chime (rising edge) + low-timer
+  // woodblock tick in the final 5 seconds of the local player's active clock.
+  const activeClaimOption =
+    state !== null &&
+    seat !== null &&
+    state.phase === 'awaitingClaims' &&
+    state.lastDiscard !== undefined &&
+    state.lastDiscard.from !== seat &&
+    state.pendingClaims?.submitted[seat] === undefined &&
+    hasMeaningfulClaim(state, seat, state.lastDiscard.tile);
+  const prevClaimOptionRef = useRef(false);
+  useEffect(() => {
+    if (activeClaimOption && !prevClaimOptionRef.current) {
+      playClaimChime();
+    }
+    prevClaimOptionRef.current = activeClaimOption;
+  }, [activeClaimOption]);
+
+  const activeLowSeconds =
+    canDiscardNow && turnCountdown !== null && turnCountdown >= 1 && turnCountdown <= 5
+      ? turnCountdown
+      : activeClaimOption && drawCountdown !== null && drawCountdown >= 1 && drawCountdown <= 5
+        ? drawCountdown
+        : null;
+  const prevLowSecondsRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (activeLowSeconds !== null && activeLowSeconds !== prevLowSecondsRef.current) {
+      playTimerTick();
+    }
+    prevLowSecondsRef.current = activeLowSeconds;
+  }, [activeLowSeconds]);
+
   // Tsumo + concealed-gang derivations. Hoisted above the early returns
   // below so the `useMemo` calls run unconditionally on every render
   // (Rules of Hooks); guards inside return `null` when the engine state
@@ -419,7 +476,10 @@ export function Match() {
     state.phase === 'awaitingClaims' && state.lastDiscard ? tileId(state.lastDiscard.tile) : null;
 
   const onTileTap = (t: MTile) => {
-    if (myTurn && state.hasDrawn) {
+    if (!myTurn || !state.hasDrawn) return;
+    const outcome = resolveDiscardTap(settings.confirmDiscard, selectedTileId, tileId(t));
+    setSelectedTileId(outcome.nextSelectedId);
+    if (outcome.action === 'discard') {
       onAction({ t: 'discard', seat, tile: t });
     }
   };
@@ -464,6 +524,7 @@ export function Match() {
     userWindFg,
     drawnTileId,
     hintTileId,
+    selectedTileId,
     readyWaits,
     sortMode,
     onSortModeChange,

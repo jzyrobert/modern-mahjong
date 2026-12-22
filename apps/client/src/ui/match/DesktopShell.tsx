@@ -77,6 +77,7 @@ interface DesktopShellProps {
   /** When non-null, the user's hand highlights the matching `tileId`
    *  as the heuristic ranker's recommended discard. */
   hintTileId: number | null;
+  selectedTileId?: number | null | undefined;
   /** Distinct wait faces when the user's concealed hand is at shanten 0
    *  (聽牌). Empty array means no badge. Computed in `Match.tsx`. */
   readyWaits: readonly MTile[];
@@ -145,6 +146,7 @@ export function DesktopShell(props: DesktopShellProps) {
     userWindFg,
     drawnTileId,
     hintTileId,
+    selectedTileId = null,
     readyWaits,
     sortMode,
     onSortModeChange,
@@ -288,6 +290,7 @@ export function DesktopShell(props: DesktopShellProps) {
               onSortModeChange={onSortModeChange}
               drawnTileId={drawnTileId}
               hintTileId={hintTileId}
+              selectedTileId={selectedTileId}
               readyWaits={readyWaits}
               latestDiscardId={latestDiscardId}
               centerHud={centerHud}

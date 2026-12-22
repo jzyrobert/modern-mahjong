@@ -2,12 +2,13 @@ import type { ServerMessage } from '@mahjong/protocol';
 import { router } from 'expo-router';
 import { type MutableRefObject, useEffect } from 'react';
 import { useRecorder } from '../replay/recorder';
-import { playDiceRoll, playTileClick } from '../sound';
+import { playDiceRoll, playTileClick, playWinFanfare } from '../sound';
 import { useGame } from '../state/game';
 import { saveSoloSnapshot } from '../state/solo-persist';
 import { useTutorial } from '../state/tutorial';
 import { detectAutoDiscardSeats } from './auto-discard';
 import { type JoinInfo, matchCodeFor } from './join-info';
+import { setReconnectToken } from './reconnect-token';
 import { statsOnEvents } from './stats';
 import type { Transport } from './transport';
 
@@ -94,6 +95,9 @@ export function useWireRouter({
         case 'state': {
           setState(m.state, m.you);
           const join = reconnectInfoRef.current;
+          if (m.reconnectToken && join && join.kind !== 'solo') {
+            setReconnectToken(join.code, m.reconnectToken);
+          }
           // Tutorial sessions don't tee into the replay library —
           // saving them would pollute the user's saved-matches list
           // with throwaway lesson runs. Auto-record stays honoured
@@ -162,6 +166,8 @@ export function useWireRouter({
               // Concealed / promoted gangs don't flow through
               // `claimsResolved` but still flip tiles into a meld.
               playTileClick();
+            } else if (event.t === 'won') {
+              playWinFanfare();
             }
           }
           break;

@@ -4,7 +4,7 @@ import { useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { Platform, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { deleteRecord, listHeaders } from '../../replay/storage';
+import { approximateStorageBytes, clearAll, deleteRecord, listHeaders } from '../../replay/storage';
 import type { ReplayHeader } from '../../replay/types';
 import { winnerOf } from '../../replay/winner';
 import { useGame } from '../../state/game';
@@ -13,8 +13,9 @@ import { hasWebGL2, resolveRenderer } from '../../three/renderer';
 import { Tile } from '../Tile';
 import { type Position, SEAT_COLOR } from '../match/seatColor';
 import { GlassCard } from '../menu/GlassCard';
+import { GlassSheet } from '../menu/GlassSheet';
 import { LobbyBackdrop } from '../menu/LobbyBackdrop';
-import { GlassButton, GoldButton, Pill } from '../menu/MenuButtons';
+import { DangerButton, GlassButton, GoldButton, Pill } from '../menu/MenuButtons';
 import { Reveal } from '../menu/Reveal';
 import { WindEmblem } from '../menu/WindEmblem';
 import { ChevronLeftIcon, ImportIcon, PlayIcon, TrashIcon } from '../menu/icons';
@@ -40,12 +41,22 @@ import { summarise, summaryLine } from './summary';
 export function ReplayLibrary() {
   const router = useRouter();
   const [headers, setHeaders] = useState<readonly ReplayHeader[]>(() => listHeaders());
+  const [storageBytes, setStorageBytes] = useState<number>(() => approximateStorageBytes());
   const [importOpen, setImportOpen] = useState(false);
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const autoRecord = useGame((s) => s.settings.autoRecordReplays);
   const setSettings = useGame((s) => s.setSettings);
   const { height } = useWindowDimensions();
 
-  const refresh = useCallback(() => setHeaders(listHeaders()), []);
+  const refresh = useCallback(() => {
+    setHeaders(listHeaders());
+    setStorageBytes(approximateStorageBytes());
+  }, []);
+  const onClearAllConfirmed = useCallback(() => {
+    setConfirmClearOpen(false);
+    clearAll();
+    refresh();
+  }, [refresh]);
   const onOpenReplay = (id: string) => {
     router.push(`/replays/${id}`);
   };
@@ -84,6 +95,13 @@ export function ReplayLibrary() {
               enabled={autoRecord}
               onToggle={() => setSettings({ autoRecordReplays: !autoRecord })}
             />
+            {!empty ? (
+              <StorageBar
+                count={headers.length}
+                bytes={storageBytes}
+                onClearAll={() => setConfirmClearOpen(true)}
+              />
+            ) : null}
           </Reveal>
           {empty ? (
             <View
@@ -132,6 +150,31 @@ export function ReplayLibrary() {
           refresh();
         }}
       />
+      <GlassSheet
+        open={confirmClearOpen}
+        title="Clear all replays?"
+        onClose={() => setConfirmClearOpen(false)}
+        maxWidth={420}
+      >
+        <View style={{ padding: 16, gap: 14 }}>
+          <Text style={TYPE.body}>
+            This removes all {headers.length} saved replay{headers.length === 1 ? '' : 's'} (
+            {formatBytes(storageBytes)}) from this device. There is no undo.
+          </Text>
+          <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }}>
+            <GlassButton size="sm" onPress={() => setConfirmClearOpen(false)}>
+              Cancel
+            </GlassButton>
+            <DangerButton
+              size="sm"
+              onPress={onClearAllConfirmed}
+              accessibilityLabel="Confirm clear all replays"
+            >
+              Clear all
+            </DangerButton>
+          </View>
+        </View>
+      </GlassSheet>
     </View>
   );
 }
@@ -738,4 +781,47 @@ function formatDuration(ms: number): string {
   const s = total % 60;
   if (m === 0) return `${s}s`;
   return `${m}m ${s}s`;
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function StorageBar({
+  count,
+  bytes,
+  onClearAll,
+}: {
+  count: number;
+  bytes: number;
+  onClearAll: () => void;
+}) {
+  return (
+    <View
+      testID="replay-storage-bar"
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 10,
+        paddingHorizontal: 4,
+        paddingTop: 4,
+        paddingBottom: 2,
+      }}
+    >
+      <Text style={[TYPE.small, { color: MENU.text3 }]}>
+        {count} saved · {formatBytes(bytes)} used
+      </Text>
+      <GlassButton
+        size="sm"
+        onPress={onClearAll}
+        accessibilityLabel="Clear all replays"
+        icon={<TrashIcon size={13} color={MENU.text2} />}
+      >
+        Clear all
+      </GlassButton>
+    </View>
+  );
 }
