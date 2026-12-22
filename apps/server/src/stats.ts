@@ -1,5 +1,6 @@
 import { type StatsEvent, parseStatsEvent } from '@mahjong/protocol';
 import { logEvent } from './log.js';
+import { SlidingWindowLimiter, clientIpOf } from './rate-limit.js';
 import { STATS_DASHBOARD_HTML } from './stats-dashboard.js';
 
 /**
@@ -11,6 +12,12 @@ export interface StatsEnv {
 }
 
 const MAX_BODY_BYTES = 4096;
+const statsIngestLimiter = new SlidingWindowLimiter(60, 60_000);
+
+/** Reset per-isolate `/stats/event` rate limiter (exported for unit tests). */
+export function resetStatsRateLimits(): void {
+  statsIngestLimiter.reset();
+}
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
@@ -96,6 +103,19 @@ async function readTextWithByteLimit(
 
 async function ingest(req: Request, env: StatsEnv, ctx: ExecutionContext): Promise<Response> {
   if (!env.STATS) return new Response(null, { status: 503, headers: CORS });
+  const ip = clientIpOf(req);
+  const limit = statsIngestLimiter.check(ip, Date.now());
+  if (!limit.allowed) {
+    logEvent('warn', 'stats_rate_limited', { retryAfterSec: limit.retryAfterSec });
+    return new Response(JSON.stringify({ error: 'too many stats beacons' }), {
+      status: 429,
+      headers: {
+        ...CORS,
+        'Content-Type': 'application/json',
+        'Retry-After': String(limit.retryAfterSec),
+      },
+    });
+  }
   const body = await readTextWithByteLimit(req, MAX_BODY_BYTES);
   if (!body.ok) return new Response(null, { status: 413, headers: CORS });
   let raw: unknown;

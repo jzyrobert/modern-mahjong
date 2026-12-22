@@ -180,6 +180,24 @@ export type ClientMessage =
   /** Host-only; frees the seat for a joiner. */
   | { t: 'unseatBot'; seat: Seat };
 
+export interface SeatMatchStats {
+  seat: Seat;
+  displayName: string;
+  isBot: boolean;
+  score: number;
+  wins: number;
+  selfDrawWins: number;
+  highestFaan: number;
+}
+
+export interface MatchSummary {
+  matchLength: 'endless' | 'east' | 'full';
+  totalHands: number;
+  draws: number;
+  windsCompleted: number;
+  standings: SeatMatchStats[];
+}
+
 export type ServerMessage =
   | {
       t: 'state';
@@ -189,6 +207,8 @@ export type ServerMessage =
       reconnectToken?: string;
       /** Server wire protocol version (`PROTOCOL_VERSION`). */
       protocolVersion?: number;
+      /** Populated when a structured match (`east` / `full`) has completed. */
+      matchSummary?: MatchSummary;
     }
   | { t: 'delta'; events: Event[]; state: GameState }
   | {
@@ -535,6 +555,24 @@ export const publicPlayerSchema = z.object({
 
 const viewerSchema = z.union([seatLiteral, z.literal('spectator')]);
 
+export const seatMatchStatsSchema = z.object({
+  seat: seatLiteral,
+  displayName: z.string(),
+  isBot: z.boolean(),
+  score: z.number(),
+  wins: z.number().int().min(0),
+  selfDrawWins: z.number().int().min(0),
+  highestFaan: z.number().int().min(0),
+});
+
+export const matchSummarySchema = z.object({
+  matchLength: matchLengthSchema,
+  totalHands: z.number().int().min(0),
+  draws: z.number().int().min(0),
+  windsCompleted: z.number().int().min(0),
+  standings: z.array(seatMatchStatsSchema),
+});
+
 export const serverMessageSchema = z.discriminatedUnion('t', [
   z.object({
     t: z.literal('state'),
@@ -542,6 +580,7 @@ export const serverMessageSchema = z.discriminatedUnion('t', [
     you: viewerSchema,
     reconnectToken: z.string().optional(),
     protocolVersion: z.number().int().positive().optional(),
+    matchSummary: matchSummarySchema.optional(),
   }),
   z.object({
     t: z.literal('delta'),

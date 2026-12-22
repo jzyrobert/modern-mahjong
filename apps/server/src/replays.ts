@@ -102,6 +102,11 @@ export function resetReplayRateLimits(): void {
   uploadBuckets.clear();
 }
 
+/** Escape SQL LIKE wildcards (`\`, `%`, `_`) so user search input matches literally. */
+function escapeSqlLike(input: string): string {
+  return input.replace(/[\\%_]/g, '\\$&');
+}
+
 /** Generate a URL-safe random 10-char ID using Web Crypto. */
 export function generateReplayId(): string {
   const bytes = new Uint8Array(REPLAY_ID_LEN);
@@ -332,6 +337,7 @@ async function listReplays(req: Request, env: ReplaysEnv): Promise<Response> {
   const params = new URL(req.url).searchParams;
   const rawLimit = params.get('limit');
   const rawOffset = params.get('offset');
+  const rawQuery = params.get('q');
   const parsedLimit =
     rawLimit === null || rawLimit.trim() === '' ? REPLAY_LIST_DEFAULT_LIMIT : Number(rawLimit);
   const parsedOffset = rawOffset === null || rawOffset.trim() === '' ? 0 : Number(rawOffset);
@@ -339,19 +345,30 @@ async function listReplays(req: Request, env: ReplaysEnv): Promise<Response> {
     ? Math.min(Math.max(Math.trunc(parsedLimit), 1), REPLAY_LIST_MAX_LIMIT)
     : REPLAY_LIST_DEFAULT_LIMIT;
   const offset = Number.isFinite(parsedOffset) ? Math.max(Math.trunc(parsedOffset), 0) : 0;
+  const search = rawQuery ? sanitizeWireText(rawQuery).slice(0, 80) : '';
 
   let rows: ReplayListRow[];
   try {
-    const res = await db.batch([
-      db
-        .prepare(
-          `SELECT id, created_at, title, views, size_bytes
-           FROM replays
-           ORDER BY created_at DESC
-           LIMIT ? OFFSET ?`,
-        )
-        .bind(limit, offset),
-    ]);
+    const stmt =
+      search.length > 0
+        ? db
+            .prepare(
+              `SELECT id, created_at, title, views, size_bytes
+               FROM replays
+               WHERE lower(COALESCE(title, '')) LIKE lower(?) ESCAPE '\\'
+               ORDER BY created_at DESC
+               LIMIT ? OFFSET ?`,
+            )
+            .bind(`%${escapeSqlLike(search)}%`, limit, offset)
+        : db
+            .prepare(
+              `SELECT id, created_at, title, views, size_bytes
+               FROM replays
+               ORDER BY created_at DESC
+               LIMIT ? OFFSET ?`,
+            )
+            .bind(limit, offset);
+    const res = await db.batch([stmt]);
     rows = (res[0]?.results ?? []) as ReplayListRow[];
   } catch (e) {
     logEvent('error', 'replay_list_error', { limit, offset, error: String(e) });

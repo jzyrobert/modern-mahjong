@@ -326,4 +326,26 @@ describe('stats aggregation', () => {
       .get('match-1');
     expect(row).toEqual({ player: 'owner', hands_started: 1 });
   });
+
+  it('rate-limits POST /stats/event per IP with 429, Retry-After, and CORS', async () => {
+    for (let i = 0; i < 60; i++) {
+      const ok = await callStats(
+        env,
+        '/stats/event',
+        { k: 'visit', player: `rl-${i}`, platform: 'web' },
+        { headers: { 'CF-Connecting-IP': '203.0.113.55' } },
+      );
+      expect(ok.status).toBe(204);
+    }
+
+    const limited = await callStats(
+      env,
+      '/stats/event',
+      { k: 'visit', player: 'rl-over', platform: 'web' },
+      { headers: { 'CF-Connecting-IP': '203.0.113.55' } },
+    );
+    expect(limited.status).toBe(429);
+    expect(Number(limited.headers.get('Retry-After'))).toBeGreaterThanOrEqual(1);
+    expect(limited.headers.get('Access-Control-Allow-Origin')).toBe('*');
+  });
 });

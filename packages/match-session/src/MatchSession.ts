@@ -27,8 +27,10 @@ import {
   type BotKind,
   type ClientMessage,
   type LobbySummary,
+  type MatchSummary,
   PROTOCOL_VERSION,
   type PublicPlayer,
+  type SeatMatchStats,
   type ServerMessage,
   type SessionBotKind,
   parseClientMessage,
@@ -99,6 +101,12 @@ export interface MatchSessionOptions {
    * (e.g. unit tests or LAN), any non-empty matchCode is accepted.
    */
   expectedMatchCode?: string;
+  /**
+   * How long a room with zero connected humans may linger before an
+   * abandonment alarm dissolves it and clears persisted DO storage.
+   * Default 30 minutes; set `<= 0` to disable.
+   */
+  abandonedRoomTtlMs?: number;
 }
 
 export interface HandMetadata {
@@ -108,8 +116,18 @@ export interface HandMetadata {
   winnerKind: 'human' | 'bot' | null;
 }
 
+interface SerializableMatchStats {
+  totalHands: number;
+  draws: number;
+  wins: Record<Seat, number>;
+  selfDrawWins: Record<Seat, number>;
+  highestFaan: Record<Seat, number>;
+}
+
 const DEFAULT_BOT_PACE_MS = 3_000;
 const DEFAULT_MAX_SPECTATORS = 50;
+const DEFAULT_ABANDONED_ROOM_TTL_MS = 30 * 60 * 1000;
+const WIND_ORDER = ['E', 'S', 'W', 'N'] as const;
 
 interface SerializableSeat {
   playerId: string | null;
@@ -145,6 +163,10 @@ export interface MatchSessionSnapshot {
   handNo?: number;
   /** Server-clock timestamp when the current hand started. */
   handStartedAtMs?: number | null;
+  /** Server-clock timestamp when the room became human-empty, or null. */
+  abandonedSinceMs?: number | null;
+  /** Accumulated per-seat hand statistics for structured match summaries. */
+  matchStats?: SerializableMatchStats;
 }
 
 /**
@@ -164,6 +186,7 @@ export class MatchSession {
   private spectators: Set<string> = new Set();
   private readonly reconnectGraceMs: number;
   private readonly botPaceMs: number;
+  private readonly abandonedRoomTtlMs: number;
   private readonly now: () => number;
   private readonly maxSpectators: number;
   private readonly generateToken: () => string;
@@ -172,6 +195,8 @@ export class MatchSession {
   private publicHandSeed = 0;
   private handNo = 0;
   private handStartedAtMs: number | null = null;
+  private abandonedSinceMs: number | null = null;
+  private matchStats: SerializableMatchStats = emptyMatchStats();
   private expectedMatchCode: string | null = null;
   private stateRevision = 0;
   private dissolved = false;
@@ -179,10 +204,58 @@ export class MatchSession {
   constructor(opts: MatchSessionOptions = {}) {
     this.reconnectGraceMs = opts.reconnectGraceMs ?? 300_000;
     this.botPaceMs = opts.botPaceMs ?? DEFAULT_BOT_PACE_MS;
+    this.abandonedRoomTtlMs = opts.abandonedRoomTtlMs ?? DEFAULT_ABANDONED_ROOM_TTL_MS;
     this.now = opts.now ?? Date.now;
     this.maxSpectators = opts.maxSpectators ?? DEFAULT_MAX_SPECTATORS;
     this.generateToken = opts.tokenGenerator ?? defaultTokenGenerator;
     this.expectedMatchCode = opts.expectedMatchCode ?? null;
+  }
+
+  /** Number of seats currently held by a connected human player. */
+  connectedHumanCount(): number {
+    let n = 0;
+    for (const s of SEATS) {
+      if (this.seats[s].playerId !== null && this.seats[s].connectionId !== null) n++;
+    }
+    return n;
+  }
+
+  /** True when a structured match (`east` or `full`) has finished its final wind. */
+  isMatchComplete(): boolean {
+    return this.state.phase === 'resolved' && nextRoundState(this.state).matchComplete;
+  }
+
+  /**
+   * Returns a ranked standings & hand-statistics summary when a structured
+   * match (`east` / `full`) has completed, or `null` otherwise.
+   */
+  getMatchSummary(): MatchSummary | null {
+    if (!this.isMatchComplete()) return null;
+    const nextRound = nextRoundState(this.state);
+    const windIdx = WIND_ORDER.indexOf(this.state.prevailingWind);
+    const wrapped = nextRound.prevailingWind !== this.state.prevailingWind;
+    const windsCompleted = Math.max(0, windIdx) + (wrapped ? 1 : 0);
+
+    const standings: SeatMatchStats[] = SEATS.map((seat) => {
+      const slot = this.seats[seat];
+      return {
+        seat,
+        displayName: slot.displayName ?? (slot.bot ? botDisplayName(slot.bot) : `Seat ${seat}`),
+        isBot: slot.bot !== null && slot.playerId === null,
+        score: this.state.scoreboard[seat],
+        wins: this.matchStats.wins[seat],
+        selfDrawWins: this.matchStats.selfDrawWins[seat],
+        highestFaan: this.matchStats.highestFaan[seat],
+      };
+    }).sort((a, b) => b.score - a.score || b.wins - a.wins || a.seat - b.seat);
+
+    return {
+      matchLength: this.state.rules.matchLength ?? 'endless',
+      totalHands: Math.max(this.matchStats.totalHands, this.handNo),
+      draws: this.matchStats.draws,
+      windsCompleted,
+      standings,
+    };
   }
 
   /** Set or clear the expected room match code checked on `hello`. */
@@ -307,6 +380,8 @@ export class MatchSession {
       publicHandSeed: this.publicHandSeed,
       handNo: this.handNo,
       handStartedAtMs: this.handStartedAtMs,
+      abandonedSinceMs: this.abandonedSinceMs,
+      matchStats: cloneMatchStats(this.matchStats),
     };
   }
 
@@ -321,6 +396,8 @@ export class MatchSession {
     this.publicHandSeed = snap.publicHandSeed ?? snap.state.seed;
     this.handNo = snap.handNo ?? 0;
     this.handStartedAtMs = snap.handStartedAtMs ?? null;
+    this.abandonedSinceMs = snap.abandonedSinceMs ?? null;
+    this.matchStats = snap.matchStats ? cloneMatchStats(snap.matchStats) : emptyMatchStats();
     this.lastEmittedDeadline = null;
     this.dissolved = false;
     for (const seat of SEATS) {
@@ -421,6 +498,7 @@ export class MatchSession {
     }
 
     const out: Outbound[] = [];
+    this.refreshAbandonment(nowMs);
     if (lobbyChanged) out.push(this.lobbyBroadcast());
     if (botsNeeded) out.push(...this.runBots(nowMs));
     out.push(...this.maybeScheduleAlarm());
@@ -453,6 +531,7 @@ export class MatchSession {
     }
     if (this.spectators.delete(connectionId)) changed = true;
     if (!changed) return [];
+    this.refreshAbandonment(nowMs);
     const out: Outbound[] = [this.lobbyBroadcast()];
     out.push(...this.runBots(nowMs));
     out.push(...this.maybeScheduleAlarm());
@@ -464,6 +543,30 @@ export class MatchSession {
     // cached deadline so `maybeScheduleAlarm` always re-arms if any
     // deadline still remains (even if it equals the prior timestamp).
     this.lastEmittedDeadline = null;
+
+    // Abandoned-room TTL cleanup: if no human has been connected for
+    // `abandonedRoomTtlMs`, dissolve the room and clear storage so reused
+    // match codes never resurrect stale games.
+    if (
+      this.abandonedSinceMs !== null &&
+      this.abandonedRoomTtlMs > 0 &&
+      nowMs - this.abandonedSinceMs >= this.abandonedRoomTtlMs &&
+      this.connectedHumanCount() === 0
+    ) {
+      const out: Outbound[] = [];
+      if (this.spectators.size > 0) {
+        out.push({
+          kind: 'broadcast',
+          msg: { t: 'error', code: 'ROOM_EXPIRED', detail: 'room closed due to inactivity' },
+        });
+        for (const specConn of this.spectators) {
+          out.push({ kind: 'closeConnection', connectionId: specConn });
+        }
+      }
+      this.resetDissolved();
+      out.push({ kind: 'clearAlarm' });
+      return out;
+    }
 
     const out: Outbound[] = [];
     out.push(...this.expireGraceTimers(nowMs));
@@ -669,9 +772,10 @@ export class MatchSession {
         this.seats[leaverSeat] = emptySeat();
       }
       this.markDirty();
+      const nowMs = this.now();
+      this.refreshAbandonment(nowMs);
       out.push(this.lobbyBroadcast());
       if (inHand) {
-        const nowMs = this.now();
         out.push(...this.runBots(nowMs));
         out.push(...this.maybeFinishClaimWindow(nowMs));
       }
@@ -701,8 +805,54 @@ export class MatchSession {
     this.publicHandSeed = 0;
     this.handNo = 0;
     this.handStartedAtMs = null;
+    this.abandonedSinceMs = null;
+    this.matchStats = emptyMatchStats();
     this.dissolved = true;
     this.markDirty();
+  }
+
+  private hasAnyRoomState(): boolean {
+    if (this.hostPlayerId !== null || this.state.phase !== 'waiting' || this.handNo > 0) {
+      return true;
+    }
+    for (const s of SEATS) {
+      const slot = this.seats[s];
+      if (slot.playerId !== null || slot.bot !== null || slot.formerPlayerId !== null) return true;
+    }
+    return false;
+  }
+
+  private refreshAbandonment(nowMs: number): void {
+    if (this.abandonedRoomTtlMs <= 0 || this.dissolved) {
+      this.abandonedSinceMs = null;
+      return;
+    }
+    if (this.connectedHumanCount() > 0) {
+      if (this.abandonedSinceMs !== null) {
+        this.abandonedSinceMs = null;
+        this.markDirty();
+      }
+      return;
+    }
+    if (this.abandonedSinceMs === null && this.hasAnyRoomState()) {
+      this.abandonedSinceMs = nowMs;
+      this.markDirty();
+    }
+  }
+
+  private stateMsgFor(
+    viewer: Seat | 'spectator',
+    reconnectToken?: string,
+  ): Extract<ServerMessage, { t: 'state' }> {
+    const matchSummary = this.getMatchSummary();
+    return {
+      t: 'state',
+      state: projectStateFor(this.state, viewer, this.publicHandSeed),
+      you: viewer,
+      ...(reconnectToken !== undefined ? { reconnectToken } : {}),
+      protocolVersion: PROTOCOL_VERSION,
+      ...(matchSummary !== null ? { matchSummary } : {}),
+    };
   }
 
   private onHello(
@@ -754,12 +904,7 @@ export class MatchSession {
         {
           kind: 'sendTo',
           connectionId,
-          msg: {
-            t: 'state',
-            state: projectStateFor(this.state, 'spectator', this.publicHandSeed),
-            you: 'spectator',
-            protocolVersion: PROTOCOL_VERSION,
-          },
+          msg: this.stateMsgFor('spectator'),
         },
         this.lobbyBroadcast(),
       );
@@ -779,17 +924,12 @@ export class MatchSession {
       }
       const token = held.reconnectToken ?? this.generateToken();
       held.reconnectToken = token;
+      this.refreshAbandonment(this.now());
       return [
         {
           kind: 'sendTo',
           connectionId,
-          msg: {
-            t: 'state',
-            state: projectStateFor(this.state, currentSeat, this.publicHandSeed),
-            you: currentSeat,
-            reconnectToken: token,
-            protocolVersion: PROTOCOL_VERSION,
-          },
+          msg: this.stateMsgFor(currentSeat, token),
         },
         this.lobbyBroadcast(),
         ...this.maybeScheduleAlarm(),
@@ -809,12 +949,7 @@ export class MatchSession {
         {
           kind: 'sendTo',
           connectionId,
-          msg: {
-            t: 'state',
-            state: projectStateFor(this.state, 'spectator', this.publicHandSeed),
-            you: 'spectator',
-            protocolVersion: PROTOCOL_VERSION,
-          },
+          msg: this.stateMsgFor('spectator'),
         },
         this.lobbyBroadcast(),
       ];
@@ -857,19 +992,14 @@ export class MatchSession {
       reconnectToken: token,
     };
     if (this.hostPlayerId === null) this.hostPlayerId = msg.playerId;
+    this.refreshAbandonment(this.now());
     this.markDirty();
 
     out.push(
       {
         kind: 'sendTo',
         connectionId,
-        msg: {
-          t: 'state',
-          state: projectStateFor(this.state, seat, this.publicHandSeed),
-          you: seat,
-          reconnectToken: token,
-          protocolVersion: PROTOCOL_VERSION,
-        },
+        msg: this.stateMsgFor(seat, token),
       },
       this.lobbyBroadcast(),
     );
@@ -1101,11 +1231,25 @@ export class MatchSession {
 
   /** Apply an action through the engine and return per-viewer projected deltas. */
   private apply(action: Action, nowMs: number = this.now()): Outbound[] {
+    const prevPhase = this.state.phase;
     const { state: next, events } = reduce(this.state, action, nowMs);
     if (action.t === 'startHand') {
       this.publicHandSeed = this.nextPublicHandSeed(next.seed);
       this.handNo += 1;
       this.handStartedAtMs = nowMs;
+    }
+    if (prevPhase !== 'resolved' && next.phase === 'resolved' && next.lastResult) {
+      this.matchStats.totalHands += 1;
+      if (next.lastResult.kind === 'win') {
+        const w = next.lastResult.winner;
+        this.matchStats.wins[w] += 1;
+        if (next.lastResult.selfDraw) this.matchStats.selfDrawWins[w] += 1;
+        if (next.lastResult.faan > this.matchStats.highestFaan[w]) {
+          this.matchStats.highestFaan[w] = next.lastResult.faan;
+        }
+      } else {
+        this.matchStats.draws += 1;
+      }
     }
     this.state = next;
     this.markDirty();
@@ -1153,6 +1297,10 @@ export class MatchSession {
       const slot = this.seats[seat];
       if (slot.disconnectedSinceMs === null) continue;
       const deadline = slot.disconnectedSinceMs + this.reconnectGraceMs;
+      if (soonest === null || deadline < soonest) soonest = deadline;
+    }
+    if (this.abandonedSinceMs !== null && this.abandonedRoomTtlMs > 0) {
+      const deadline = this.abandonedSinceMs + this.abandonedRoomTtlMs;
       if (soonest === null || deadline < soonest) soonest = deadline;
     }
     if (soonest === this.lastEmittedDeadline) return [];
@@ -1346,6 +1494,26 @@ function errMsg(connectionId: string, code: string, detail?: string): Outbound {
   const msg: ServerMessage =
     detail !== undefined ? { t: 'error', code, detail } : { t: 'error', code };
   return { kind: 'sendTo', connectionId, msg };
+}
+
+function emptyMatchStats(): SerializableMatchStats {
+  return {
+    totalHands: 0,
+    draws: 0,
+    wins: { 0: 0, 1: 0, 2: 0, 3: 0 },
+    selfDrawWins: { 0: 0, 1: 0, 2: 0, 3: 0 },
+    highestFaan: { 0: 0, 1: 0, 2: 0, 3: 0 },
+  };
+}
+
+function cloneMatchStats(stats: SerializableMatchStats): SerializableMatchStats {
+  return {
+    totalHands: stats.totalHands,
+    draws: stats.draws,
+    wins: { ...stats.wins },
+    selfDrawWins: { ...stats.selfDrawWins },
+    highestFaan: { ...stats.highestFaan },
+  };
 }
 
 function emptySeat(): SeatState {

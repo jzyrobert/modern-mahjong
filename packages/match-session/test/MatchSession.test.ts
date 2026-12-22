@@ -1,6 +1,6 @@
 import { heuristicBot, passiveBot, simpleBot, strongBot } from '@mahjong/bots';
 import { SEATS, type Seat, TOTAL_TILES, type Tile, tileId } from '@mahjong/game-logic';
-import { PROTOCOL_VERSION, type ServerMessage } from '@mahjong/protocol';
+import { PROTOCOL_VERSION, type ServerMessage, serverMessageSchema } from '@mahjong/protocol';
 import { describe, expect, it, vi } from 'vitest';
 import { MatchSession, type Outbound, REDACTED_DRAW_TILE, botByKind } from '../src/index.js';
 
@@ -1642,5 +1642,157 @@ describe('MatchSession — lifecycle, timers & resilience fixes', () => {
       safety++;
     }
     expect(sLive.getState().phase).toBe('resolved');
+  });
+
+  it('schedules abandoned-room TTL cleanup when human-empty, cancels on reconnect, and dissolves on expiry', () => {
+    let clock = 10_000;
+    const s = new MatchSession({
+      reconnectGraceMs: 5_000,
+      abandonedRoomTtlMs: 30_000,
+      now: () => clock,
+    });
+    helloAs(s, 'c0', 'p0', 'Host');
+    s.applyClientMessage('cSpec', {
+      t: 'hello',
+      playerId: 'pSpec',
+      displayName: 'Watcher',
+      matchCode: 'X',
+      spectate: true,
+    });
+    expect(s.connectedHumanCount()).toBe(1);
+
+    // Last human disconnects → grace expires at 15_000, abandonment TTL at 40_000.
+    const detachOut = s.detachConnection('c0', clock);
+    expect(s.connectedHumanCount()).toBe(0);
+    expect(detachOut).toContainEqual({ kind: 'scheduleAlarm', deadlineMs: 15_000 });
+
+    // Reconnecting before TTL cancels abandonment.
+    clock = 12_000;
+    helloAs(s, 'c0b', 'p0', 'Host');
+    expect(s.connectedHumanCount()).toBe(1);
+    clock = 100_000;
+    s.fireAlarm(clock);
+    expect(s.isDissolved()).toBe(false);
+
+    // Disconnect again and let grace expire, then let abandonment TTL expire.
+    s.detachConnection('c0b', clock);
+    clock = 106_000;
+    const afterGrace = s.fireAlarm(clock);
+    expect(s.isDissolved()).toBe(false);
+    expect(afterGrace).toContainEqual({ kind: 'scheduleAlarm', deadlineMs: 130_000 });
+
+    clock = 130_000;
+    const expiredOut = s.fireAlarm(clock);
+    expect(s.isDissolved()).toBe(true);
+    expect(expiredOut).toContainEqual({ kind: 'clearAlarm' });
+    expect(expiredOut).toContainEqual({ kind: 'closeConnection', connectionId: 'cSpec' });
+    expect(pickBroadcasts(expiredOut)).toContainEqual(
+      expect.objectContaining({ t: 'error', code: 'ROOM_EXPIRED' }),
+    );
+    expect(s.publicSummary('X')).toBeNull();
+  });
+
+  it('emits ranked matchSummary on state when an east-round match completes and validates against serverMessageSchema', () => {
+    const clock = 50_000;
+    const s = new MatchSession({ botPaceMs: 0, now: () => clock });
+    helloAs(s, 'c0', 'p0', 'Alice');
+    helloAs(s, 'c1', 'p1', 'Bob');
+    helloAs(s, 'c2', 'p2', 'Cara');
+    helloAs(s, 'c3', 'p3', 'Dan');
+    s.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'setRules', rules: { matchLength: 'east', faanMin: 0 } },
+    });
+    s.applyClientMessage('c0', { t: 'action', action: { t: 'startHand', seed: 5, dealer: 0 } });
+    expect(s.isMatchComplete()).toBe(false);
+    expect(s.getMatchSummary()).toBeNull();
+
+    // Simulate end of final East hand (dealer=3 lost to seat 1 → East round wraps to seat 0).
+    const snap = s.snapshot();
+    snap.handNo = 4;
+    snap.matchStats = {
+      totalHands: 4,
+      draws: 1,
+      wins: { 0: 1, 1: 2, 2: 0, 3: 0 },
+      selfDrawWins: { 0: 0, 1: 1, 2: 0, 3: 0 },
+      highestFaan: { 0: 3, 1: 6, 2: 0, 3: 0 },
+    };
+    snap.state = {
+      ...snap.state,
+      phase: 'resolved',
+      dealer: 3,
+      roundStartDealer: 0,
+      prevailingWind: 'E',
+      scoreboard: { 0: 3, 1: 10, 2: 0, 3: 0 },
+      lastResult: {
+        kind: 'win',
+        winner: 1,
+        from: 3,
+        tile: { kind: 'honor', honor: 'E', copy: 0 },
+        selfDraw: false,
+        faan: 6,
+        breakdown: [],
+      },
+    };
+
+    const done = new MatchSession({ now: () => clock });
+    done.restore(snap);
+    expect(done.isMatchComplete()).toBe(true);
+    const summary = done.getMatchSummary();
+    expect(summary).toEqual({
+      matchLength: 'east',
+      totalHands: 4,
+      draws: 1,
+      windsCompleted: 1,
+      standings: [
+        {
+          seat: 1,
+          displayName: 'Bob',
+          isBot: false,
+          score: 10,
+          wins: 2,
+          selfDrawWins: 1,
+          highestFaan: 6,
+        },
+        {
+          seat: 0,
+          displayName: 'Alice',
+          isBot: false,
+          score: 3,
+          wins: 1,
+          selfDrawWins: 0,
+          highestFaan: 3,
+        },
+        {
+          seat: 2,
+          displayName: 'Cara',
+          isBot: false,
+          score: 0,
+          wins: 0,
+          selfDrawWins: 0,
+          highestFaan: 0,
+        },
+        {
+          seat: 3,
+          displayName: 'Dan',
+          isBot: false,
+          score: 0,
+          wins: 0,
+          selfDrawWins: 0,
+          highestFaan: 0,
+        },
+      ],
+    });
+
+    // Reconnecting player receives `matchSummary` on `state` and it validates cleanly against serverMessageSchema.
+    const reconn = helloAs(done, 'c0r', 'p0', 'Alice');
+    const stateMsg = pickSends(reconn, 'c0r').find((m) => m.t === 'state');
+    expect(stateMsg?.t).toBe('state');
+    if (stateMsg?.t === 'state') {
+      expect(stateMsg.matchSummary).toEqual(summary);
+      expect(serverMessageSchema.safeParse(JSON.parse(JSON.stringify(stateMsg))).success).toBe(
+        true,
+      );
+    }
   });
 });
