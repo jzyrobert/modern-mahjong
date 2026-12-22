@@ -132,12 +132,15 @@ is about half that.
    play-test round used, via the Pages preview). Wrapping the `expo export`
    output in `react-native-webview` keeps the renderer, the HUD and the whole
    verification loop unchanged. Cost is a few days, mostly re-plumbing the
-   native-only features (LAN host discovery, `@capacitor/preferences`
-   storage, fullscreen / orientation lock) across the WebView bridge, plus
-   deciding whether the classic shells stay as the offline fallback.
-2. **Leave native on the classic shells and point Android users at the PWA
-   install** for the 3D experience. Zero engineering; the preview alias is
-   already installable, and the classic shells remain fully tested.
+   native-only features (LAN host discovery, native `localStorage`
+   persistence via `expo-sqlite/localStorage/install`, fullscreen /
+   orientation lock) across the WebView bridge, plus deciding whether the
+   classic shells stay as the offline fallback.
+2. **Leave native on the classic shells and point Android users at the web
+   build / PWA install** for the 3D experience (adding a Web App Manifest
+   and service worker in `apps/client/app/+html.tsx` is still needed for
+   true standalone/offline PWA install). Minimal engineering, and the
+   classic shells remain fully tested.
 
 Recommendation if the 3D look is wanted on the store build: do (1) first,
 measure retention / complaints, and only then decide whether the ~1 month of

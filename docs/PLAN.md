@@ -1,8 +1,18 @@
 # Modern Hong Kong Mahjong — Detailed Design Plan
 
+> [!NOTE]
+> **Historical archive.** This document captures the original ground-up
+> design (Vite + Capacitor + `framer-motion` + `immer` + `partysocket`).
+> The live implementation has since migrated to **Expo Router + Metro**,
+> a **Three.js 3D web renderer** (`apps/client/src/three/`), an **XState
+> v5** engine (`packages/game-logic`), **`packages/match-session`**, and
+> **`expo-lan-server`**. For current architecture and operations, see
+> [`../README.md`](../README.md), [`../ARCHITECTURE.md`](../ARCHITECTURE.md),
+> [`./DEPLOY.md`](./DEPLOY.md), and [`../TODO.md`](../TODO.md).
+
 ## Context
 
-This document captures the original ground-up design for the project. The repository now contains an implemented monorepo, but the goals, architecture, and tradeoffs below remain the reference. Live progress against this plan is tracked in [`../TODO.md`](../TODO.md).
+This document captures the original ground-up design for the project. Live progress and current scope are tracked in [`../TODO.md`](../TODO.md).
 
 **Goals**
 
