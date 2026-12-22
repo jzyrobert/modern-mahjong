@@ -571,6 +571,194 @@ export function analyzeHandTrajectory(
   };
 }
 
+export type HeatmapSeverity = 0 | 1 | 2 | 3;
+
+export interface DecisionHeatmapMarker {
+  /** 0-indexed position in `frames` when supplied, or `seq` fallback. */
+  frameIndex: number;
+  seq: number;
+  kind: 'discard' | 'claim';
+  /** 0 = optimal, 1 = good, 2 = inaccuracy, 3 = mistake. */
+  severity: HeatmapSeverity;
+  grade: DecisionGrade;
+  label: string;
+}
+
+export interface SeatAccuracyEntry {
+  seat: Seat;
+  decisions: number;
+  optimal: number;
+  good: number;
+  inaccuracy: number;
+  blunders: number;
+  accuracyPct: number;
+}
+
+const GRADE_SEVERITY: Record<DecisionGrade, HeatmapSeverity> = {
+  optimal: 0,
+  good: 1,
+  inaccuracy: 2,
+  mistake: 3,
+};
+
+/**
+ * Convert a `HandTrajectorySummary` into a chronological timeline scrubber
+ * heatmap (`severity` 0..3) suitable for replay timeline visualization.
+ * Pass `frames` when available to map each marker to its exact 0-indexed frame
+ * slot; otherwise `frameIndex` falls back to `seq`.
+ */
+export function buildDecisionHeatmap(
+  trajectory: HandTrajectorySummary,
+  frames?: readonly ReplayFrameLike[],
+): DecisionHeatmapMarker[] {
+  const seqToIndex = new Map<number, number>();
+  if (frames) {
+    for (let i = 0; i < frames.length; i++) {
+      seqToIndex.set(frames[i]!.seq, i);
+    }
+  }
+
+  const markers: DecisionHeatmapMarker[] = [];
+  for (const d of trajectory.decisions) {
+    const a = d.analysis;
+    const label =
+      a.grade === 'optimal'
+        ? `Optimal: discarded ${tileLabel(a.actualDiscard)}`
+        : `${capitalizeGrade(a.grade)}: discarded ${tileLabel(a.actualDiscard)} (best: ${tileLabel(a.bestScore.tile)})`;
+    markers.push({
+      frameIndex: seqToIndex.get(d.seq) ?? d.seq,
+      seq: d.seq,
+      kind: 'discard',
+      severity: GRADE_SEVERITY[a.grade],
+      grade: a.grade,
+      label,
+    });
+  }
+  for (const c of trajectory.claimDecisions) {
+    const a = c.analysis;
+    const tile = tileLabel(a.discardedTile);
+    const label =
+      a.grade === 'optimal'
+        ? `Optimal claim: ${a.actualClaim.kind} on ${tile}`
+        : `Claim ${a.grade}: ${a.actualClaim.kind} on ${tile} (best: ${a.bestClaim.kind})`;
+    markers.push({
+      frameIndex: seqToIndex.get(c.seq) ?? c.seq,
+      seq: c.seq,
+      kind: 'claim',
+      severity: GRADE_SEVERITY[a.grade],
+      grade: a.grade,
+      label,
+    });
+  }
+
+  markers.sort((a, b) => a.seq - b.seq);
+  return markers;
+}
+
+/**
+ * Compute per-seat decision accuracy across all 4 seats in a single pass over
+ * `frames` so replay viewers can compare every player's play quality at once.
+ */
+export function compareSeatAccuracy(
+  frames: readonly ReplayFrameLike[],
+  options?: TrajectoryOptions,
+): SeatAccuracyEntry[] {
+  const includeClaims = options?.includeClaims === true;
+  const perSeat: Record<Seat, Record<DecisionGrade, number>> = {
+    0: { optimal: 0, good: 0, inaccuracy: 0, mistake: 0 },
+    1: { optimal: 0, good: 0, inaccuracy: 0, mistake: 0 },
+    2: { optimal: 0, good: 0, inaccuracy: 0, mistake: 0 },
+    3: { optimal: 0, good: 0, inaccuracy: 0, mistake: 0 },
+  };
+  const analyzedClaimWindows: Record<Seat, Set<number>> = {
+    0: new Set(),
+    1: new Set(),
+    2: new Set(),
+    3: new Set(),
+  };
+
+  for (let i = 1; i < frames.length; i++) {
+    const prev = frames[i - 1]!;
+    const curr = frames[i]!;
+
+    // 1. Discard decision for the active turn seat.
+    if (prev.state.phase === 'turn' && prev.state.hasDrawn) {
+      const seat = prev.state.turn;
+      const discarded = curr.events.find((e) => e.t === 'discarded' && e.seat === seat);
+      if (
+        discarded &&
+        discarded.t === 'discarded' &&
+        prev.state.hands[seat].some((t) => sameFace(t, discarded.tile))
+      ) {
+        const analysis = analyzeDiscardDecision(prev.state, seat, discarded.tile);
+        perSeat[seat][analysis.grade]++;
+      }
+    }
+
+    // 2. Optional claim decisions for non-discarder seats.
+    if (includeClaims && prev.state.phase === 'awaitingClaims' && prev.state.lastDiscard) {
+      const windowId = prev.state.discardOrder.length;
+      const discardFrom = prev.state.lastDiscard.from;
+      const discardTile = prev.state.lastDiscard.tile;
+      for (const seat of SEATS) {
+        if (seat === discardFrom) continue;
+        if (analyzedClaimWindows[seat].has(windowId)) continue;
+        if (prev.state.pendingClaims?.submitted[seat] !== undefined) continue;
+
+        const legal = legalClaimsFor(prev.state, seat);
+        const canWin = canScoredHu(prev.state, seat, discardTile);
+        if (!canWin && legal.length <= 1) continue;
+
+        let actualClaim: Claim | null = null;
+        const newlySubmitted = curr.state.pendingClaims?.submitted[seat];
+        if (newlySubmitted) {
+          actualClaim = newlySubmitted;
+        } else if (curr.state.phase !== 'awaitingClaims') {
+          const wonEvt = curr.events.find((e) => e.t === 'won' && e.seat === seat && !e.selfDraw);
+          const resolvedEvt = curr.events.find((e) => e.t === 'claimsResolved');
+          if (wonEvt) {
+            actualClaim = { kind: 'hu' };
+          } else if (
+            resolvedEvt &&
+            resolvedEvt.t === 'claimsResolved' &&
+            resolvedEvt.result.kind === 'win' &&
+            resolvedEvt.result.seat === seat
+          ) {
+            actualClaim = resolvedEvt.result.claim;
+          } else {
+            actualClaim = { kind: 'pass' };
+          }
+        }
+        if (actualClaim) {
+          analyzedClaimWindows[seat].add(windowId);
+          const analysis = analyzeClaimDecision(prev.state, seat, actualClaim);
+          perSeat[seat][analysis.grade]++;
+        }
+      }
+    }
+  }
+
+  return SEATS.map((seat) => {
+    const c = perSeat[seat];
+    const total = c.optimal + c.good + c.inaccuracy + c.mistake;
+    const weighted = c.optimal * 1 + c.good * 0.75 + c.inaccuracy * 0.35;
+    const accuracyPct = total === 0 ? 100 : Math.round((weighted / total) * 100);
+    return {
+      seat,
+      decisions: total,
+      optimal: c.optimal,
+      good: c.good,
+      inaccuracy: c.inaccuracy,
+      blunders: c.mistake,
+      accuracyPct,
+    };
+  });
+}
+
+function capitalizeGrade(grade: DecisionGrade): string {
+  return `${grade[0]!.toUpperCase()}${grade.slice(1)}`;
+}
+
 function claimsMatch(a: Claim, b: Claim): boolean {
   if (a.kind !== b.kind) return false;
   if (a.kind === 'chi' && b.kind === 'chi') {

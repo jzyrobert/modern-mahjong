@@ -3,10 +3,13 @@ import {
   DEFAULT_RULES,
   type GameState,
   type ReplayFrameLike,
+  SEATS,
   type Tile,
   analyzeClaimDecision,
   analyzeDiscardDecision,
   analyzeHandTrajectory,
+  buildDecisionHeatmap,
+  compareSeatAccuracy,
   emptyState,
   reduce,
   sameFace,
@@ -470,5 +473,71 @@ describe('analyzeClaimDecision & trajectory includeClaims/keyMoments', () => {
 
     expect(summary.decisions.length).toBeGreaterThanOrEqual(5);
     expect(elapsedMs).toBeLessThan(100);
+  });
+});
+
+describe('buildDecisionHeatmap & compareSeatAccuracy', () => {
+  it('builds chronological timeline heatmap markers and matches per-seat analyzeHandTrajectory', () => {
+    const start = reduce(
+      emptyState(soloRulesFrom(DEFAULT_RULES)),
+      { t: 'startHand', seed: 33, dealer: 0 },
+      1_700_000_000_000,
+    );
+    const frames: ReplayFrameLike[] = [{ seq: 0, state: start.state, events: start.events }];
+    let state = start.state;
+    let seq = 1;
+
+    while (frames.length < 48 && state.phase !== 'resolved') {
+      if (state.phase === 'turn') {
+        if (!state.hasDrawn) {
+          const r = reduce(state, { t: 'draw', seat: state.turn }, 1_700_000_000_000 + seq * 100);
+          state = r.state;
+          frames.push({ seq: seq++, state, events: r.events });
+        } else {
+          const tile = state.hands[state.turn][0]!;
+          const r = reduce(
+            state,
+            { t: 'discard', seat: state.turn, tile },
+            1_700_000_000_000 + seq * 100,
+          );
+          state = r.state;
+          frames.push({ seq: seq++, state, events: r.events });
+        }
+      } else if (state.phase === 'awaitingClaims') {
+        const r = reduce(state, { t: 'resolveClaims', nowMs: 1_700_000_999_000 });
+        state = r.state;
+        frames.push({ seq: seq++, state, events: r.events });
+      }
+    }
+
+    // 1. Verify compareSeatAccuracy agrees 100% with per-seat analyzeHandTrajectory across all 4 seats.
+    const comparison = compareSeatAccuracy(frames, { includeClaims: true });
+    expect(comparison).toHaveLength(4);
+    for (const seat of SEATS) {
+      const entry = comparison[seat]!;
+      const single = analyzeHandTrajectory(frames, seat, { includeClaims: true });
+      expect(entry.seat).toBe(seat);
+      expect(entry.decisions).toBe(single.decisions.length + single.claimDecisions.length);
+      expect(entry.optimal).toBe(single.counts.optimal);
+      expect(entry.good).toBe(single.counts.good);
+      expect(entry.inaccuracy).toBe(single.counts.inaccuracy);
+      expect(entry.blunders).toBe(single.counts.mistake);
+      expect(entry.accuracyPct).toBe(single.accuracyPct);
+    }
+
+    // 2. Verify buildDecisionHeatmap maps seq -> exact frameIndex, sorted ascending, valid severity.
+    const traj0 = analyzeHandTrajectory(frames, 0, { includeClaims: true });
+    const heatmap = buildDecisionHeatmap(traj0, frames);
+    expect(heatmap.length).toBe(traj0.decisions.length + traj0.claimDecisions.length);
+    for (let i = 0; i < heatmap.length; i++) {
+      const m = heatmap[i]!;
+      expect(frames[m.frameIndex]?.seq).toBe(m.seq);
+      expect(m.severity).toBeGreaterThanOrEqual(0);
+      expect(m.severity).toBeLessThanOrEqual(3);
+      expect(m.label.length).toBeGreaterThan(0);
+      if (i > 0) {
+        expect(m.seq).toBeGreaterThanOrEqual(heatmap[i - 1]!.seq);
+      }
+    }
   });
 });
