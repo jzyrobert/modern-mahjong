@@ -1,7 +1,18 @@
+import { type ClaimAnalysis, analyzeClaimDecision } from './analysis.js';
+import { canScoredHu, legalClaimsFor } from './claims.js';
 import { type DiscardScore, rankDiscards, ukeire, waitTiles } from './heuristic.js';
 import { mulberry32 } from './rng.js';
 import { shanten } from './shanten.js';
 import {
+  type Claim,
+  DEFAULT_RULES,
+  type GameState,
+  type RuleConfig,
+  type Seat,
+  emptyState,
+} from './state.js';
+import {
+  DRAGONS,
   HONORS,
   type Honor,
   SUITS,
@@ -14,7 +25,7 @@ import {
   tileLabel,
 } from './tiles.js';
 
-export type PuzzleKind = 'best-discard' | 'find-waits';
+export type PuzzleKind = 'best-discard' | 'find-waits' | 'claim-or-pass';
 
 export interface BestDiscardPuzzle {
   kind: 'best-discard';
@@ -46,7 +57,27 @@ export interface FindWaitsPuzzle {
   explanation: string;
 }
 
-export type TacticalPuzzle = BestDiscardPuzzle | FindWaitsPuzzle;
+export interface ClaimOrPassPuzzle {
+  kind: 'claim-or-pass';
+  seedKey: string;
+  /** 13 sorted tiles in the player's concealed hand. */
+  hand: Tile[];
+  /** Opponent's discarded tile triggering the claim window. */
+  discardedTile: Tile;
+  /** Opponent seat that discarded (`3` = left neighbor allowing chi, `1`/`2` for peng/hu). */
+  discardFrom: Seat;
+  /** Table rules active for this scenario (controls `faanMin` / `extendedYaku`). */
+  rules: RuleConfig;
+  /** All legal claim kinds available to the player (including `'hu'` when scorable). */
+  legalClaims: Claim['kind'][];
+  /** Engine-verified optimal claim choice (`hu` / `peng` / `chi` / `gang` / `pass`). */
+  optimalClaim: Claim;
+  /** Full `analyzeClaimDecision` evaluation for `optimalClaim`. */
+  analysis: ClaimAnalysis;
+  explanation: string;
+}
+
+export type TacticalPuzzle = BestDiscardPuzzle | FindWaitsPuzzle | ClaimOrPassPuzzle;
 
 export interface PuzzleOptions {
   kind?: PuzzleKind;
@@ -58,6 +89,7 @@ export interface PuzzleOptions {
  *
  *   - `'best-discard'`: 14-tile hand with a clear shanten/live-ukeire optimal discard.
  *   - `'find-waits'`: 13-tile tenpai hand asking the player to identify all winning waits.
+ *   - `'claim-or-pass'`: 13-tile `awaitingClaims` scenario choosing optimal claim vs pass.
  */
 export function generateTacticalPuzzle(
   seedOrDateKey: string | number,
@@ -67,6 +99,10 @@ export function generateTacticalPuzzle(
   seedOrDateKey: string | number,
   options: { kind: 'find-waits' },
 ): FindWaitsPuzzle;
+export function generateTacticalPuzzle(
+  seedOrDateKey: string | number,
+  options: { kind: 'claim-or-pass' },
+): ClaimOrPassPuzzle;
 export function generateTacticalPuzzle(
   seedOrDateKey: string | number,
   options?: PuzzleOptions,
@@ -82,6 +118,9 @@ export function generateTacticalPuzzle(
 
   if (kind === 'find-waits') {
     return buildFindWaitsPuzzle(seedKey, rand);
+  }
+  if (kind === 'claim-or-pass') {
+    return buildClaimOrPassPuzzle(seedKey, rand);
   }
   return buildBestDiscardPuzzle(seedKey, rand);
 }
@@ -400,6 +439,237 @@ function buildBestDiscardPuzzle(seedKey: string, rand: () => number): BestDiscar
     ranked,
     explanation: `Discard ${optimalTiles.map(tileLabel).join(' / ')} to reach tenpai with ${best.ukeire} live accepting tiles.`,
   };
+}
+
+function buildClaimPuzzleState(
+  hand: Tile[],
+  discardedTile: Tile,
+  discardFrom: Seat,
+  rules: RuleConfig,
+): GameState {
+  const dummyWall: Tile[] = [
+    { kind: 'suit', suit: 'sou', rank: 1, copy: 3 },
+    { kind: 'suit', suit: 'pin', rank: 9, copy: 3 },
+  ];
+  const dummyDead: Tile[] = [{ kind: 'honor', honor: 'N', copy: 3 }];
+  return {
+    ...emptyState(rules),
+    phase: 'awaitingClaims',
+    dealer: 0,
+    turn: discardFrom,
+    hasDrawn: false,
+    drewThisTurn: false,
+    hands: { 0: hand, 1: [], 2: [], 3: [] },
+    lastDiscard: { tile: discardedTile, from: discardFrom },
+    pendingClaims: {
+      discard: { tile: discardedTile, from: discardFrom },
+      deadlineMs: 1_700_000_010_000,
+      submitted: {},
+    },
+    wall: dummyWall,
+    deadWall: dummyDead,
+    discards: { 0: [], 1: [], 2: [], 3: [] },
+  };
+}
+
+function buildClaimOrPassPuzzle(seedKey: string, rand: () => number): ClaimOrPassPuzzle {
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const bag = new TileBag();
+    const s1 = SUITS[Math.floor(rand() * 3)]!;
+    const s2 = SUITS[(SUITS.indexOf(s1) + 1) % 3]!;
+    const s3 = SUITS[(SUITS.indexOf(s1) + 2) % 3]!;
+    const scenario = (attempt + Math.floor(rand() * 4)) % 4;
+
+    let hand: Tile[] | null = null;
+    let discardedTile: Tile | null = null;
+    let discardFrom: Seat = 3;
+    let rules: RuleConfig = { ...DEFAULT_RULES };
+    let expectedKind: Claim['kind'] = 'pass';
+
+    if (scenario === 0) {
+      // Winning ron (`hu`): 3 runs + pair + ryanmen waiting on discardedTile under faanMin: 1.
+      const g1 = bag.takeGroup(s1, rand);
+      const g2 = bag.takeGroup(s2, rand);
+      const g3 = bag.takeGroup(s3, rand);
+      const pairRank = 2 + Math.floor(rand() * 7);
+      const p1 = bag.takeSuit(s2, pairRank);
+      const p2 = bag.takeSuit(s2, pairRank);
+      const rBase = 3 + Math.floor(rand() * 4);
+      const r1 = bag.takeSuit(s1, rBase);
+      const r2 = bag.takeSuit(s1, rBase + 1);
+      const winTile = bag.takeSuit(s1, rand() < 0.5 ? rBase - 1 : rBase + 2);
+      if (g1 && g2 && g3 && p1 && p2 && r1 && r2 && winTile) {
+        hand = [...g1, ...g2, ...g3, p1, p2, r1, r2];
+        discardedTile = winTile;
+        discardFrom = 2;
+        rules = { ...DEFAULT_RULES, faanMin: 1 };
+        expectedKind = 'hu';
+      }
+    } else if (scenario === 1) {
+      // Strong yakuhai `peng` (dragon) advancing shanten under faanMin: 1.
+      const dragon = DRAGONS[Math.floor(rand() * DRAGONS.length)]!;
+      const g1 = bag.takeGroup(s1, rand);
+      const g2 = bag.takeGroup(s2, rand);
+      const rBase = 3 + Math.floor(rand() * 4);
+      const r1 = bag.takeSuit(s3, rBase);
+      const r2 = bag.takeSuit(s3, rBase + 1);
+      const pRank = 2 + Math.floor(rand() * 7);
+      const p1 = bag.takeSuit(s2, pRank);
+      const p2 = bag.takeSuit(s2, pRank);
+      const d1 = bag.takeHonor(dragon);
+      const d2 = bag.takeHonor(dragon);
+      const d3 = bag.takeHonor(dragon);
+      const fl = bag.takeSuit(s1, 9);
+      if (g1 && g2 && r1 && r2 && p1 && p2 && d1 && d2 && d3 && fl) {
+        hand = [...g1, ...g2, r1, r2, p1, p2, d1, d2, fl];
+        discardedTile = d3;
+        discardFrom = 2;
+        rules = { ...DEFAULT_RULES, faanMin: 1 };
+        expectedKind = 'peng';
+      }
+    } else if (scenario === 2) {
+      // Disciplined `pass` under faanMin: 3 — left neighbor offers low-faan off-suit chi.
+      const t1 = bag.takeSuit(s1, 1);
+      const t2 = bag.takeSuit(s1, 2);
+      const t3 = bag.takeSuit(s1, 4);
+      const t4 = bag.takeSuit(s1, 5);
+      const t5 = bag.takeSuit(s1, 7);
+      const t6 = bag.takeSuit(s1, 8);
+      const c1 = bag.takeSuit(s2, 2);
+      const c2 = bag.takeSuit(s2, 3);
+      const disc = bag.takeSuit(s2, 4);
+      const t7 = bag.takeSuit(s3, 5);
+      const t8 = bag.takeSuit(s3, 6);
+      const w1 = bag.takeHonor('W');
+      const w2 = bag.takeHonor('W');
+      const t9 = bag.takeSuit(s3, 8);
+      if (t1 && t2 && t3 && t4 && t5 && t6 && c1 && c2 && disc && t7 && t8 && t9 && w1 && w2) {
+        hand = [t1, t2, t3, t4, t5, t6, c1, c2, t7, t8, t9, w1, w2];
+        discardedTile = disc;
+        discardFrom = 3;
+        rules = { ...DEFAULT_RULES, faanMin: 3 };
+        expectedKind = 'pass';
+      }
+    } else {
+      // Flush-compatible `chi` into tenpai under faanMin: 3 (half flush 混一色).
+      const g1 = bag.takeSuit(s1, 1);
+      const g2 = bag.takeSuit(s1, 2);
+      const g3 = bag.takeSuit(s1, 3);
+      const g4 = bag.takeSuit(s1, 7);
+      const g5 = bag.takeSuit(s1, 8);
+      const g6 = bag.takeSuit(s1, 9);
+      const c1 = bag.takeSuit(s1, 4);
+      const c2 = bag.takeSuit(s1, 5);
+      const disc = bag.takeSuit(s1, 6);
+      const z1 = bag.takeHonor('Z');
+      const z2 = bag.takeHonor('Z');
+      const f1 = bag.takeSuit(s1, 2);
+      const f2 = bag.takeSuit(s1, 3);
+      const f3 = bag.takeSuit(s2, 9);
+      if (g1 && g2 && g3 && g4 && g5 && g6 && c1 && c2 && disc && z1 && z2 && f1 && f2 && f3) {
+        hand = [g1, g2, g3, g4, g5, g6, c1, c2, z1, z2, f1, f2, f3];
+        discardedTile = disc;
+        discardFrom = 3;
+        rules = { ...DEFAULT_RULES, faanMin: 3 };
+        expectedKind = 'chi';
+      }
+    }
+
+    if (!hand || hand.length !== 13 || !discardedTile) continue;
+    const sorted = sortHand(hand);
+    const state = buildClaimPuzzleState(sorted, discardedTile, discardFrom, rules);
+    const rawLegal = legalClaimsFor(state, 0);
+    const canHu = canScoredHu(state, 0, discardedTile);
+    const legalClaims: Claim['kind'][] = canHu
+      ? ['hu', ...rawLegal.filter((k) => k !== 'hu')]
+      : rawLegal;
+    if (legalClaims.length < 2) continue;
+
+    // Evaluate pass first to get the engine-verified `bestClaim`.
+    const probe = analyzeClaimDecision(state, 0, { kind: 'pass' });
+    if (probe.bestClaim.kind !== expectedKind) continue;
+    const analysis = analyzeClaimDecision(state, 0, probe.bestClaim);
+    if (analysis.grade !== 'optimal') continue;
+    // Verify at least one alternative legal claim is strictly worse.
+    const altClaim: Claim =
+      probe.bestClaim.kind === 'pass'
+        ? (probe.options.find((o) => o.claim.kind !== 'pass')?.claim ?? { kind: 'pass' })
+        : { kind: 'pass' };
+    if (altClaim.kind === probe.bestClaim.kind) continue;
+    const altEval = analyzeClaimDecision(state, 0, altClaim);
+    if (altEval.grade === 'optimal') continue;
+
+    const explanation = formatClaimExplanation(probe.bestClaim, discardedTile, rules, analysis);
+    return {
+      kind: 'claim-or-pass',
+      seedKey,
+      hand: sorted,
+      discardedTile,
+      discardFrom,
+      rules,
+      legalClaims,
+      optimalClaim: probe.bestClaim,
+      analysis,
+      explanation,
+    };
+  }
+
+  // Deterministic guaranteed fallback: tenpai hand winning on 3s under faanMin: 1 -> `hu`.
+  const bag = new TileBag();
+  const fallbackHand = sortHand([
+    bag.takeSuit('man', 1)!,
+    bag.takeSuit('man', 2)!,
+    bag.takeSuit('man', 3)!,
+    bag.takeSuit('pin', 4)!,
+    bag.takeSuit('pin', 5)!,
+    bag.takeSuit('pin', 6)!,
+    bag.takeSuit('sou', 7)!,
+    bag.takeSuit('sou', 8)!,
+    bag.takeSuit('sou', 9)!,
+    bag.takeSuit('sou', 4)!,
+    bag.takeSuit('sou', 5)!,
+    bag.takeSuit('pin', 8)!,
+    bag.takeSuit('pin', 8)!,
+  ]);
+  const discardedTile = bag.takeSuit('sou', 3)!;
+  const rules: RuleConfig = { ...DEFAULT_RULES, faanMin: 1 };
+  const state = buildClaimPuzzleState(fallbackHand, discardedTile, 2, rules);
+  const analysis = analyzeClaimDecision(state, 0, { kind: 'hu' });
+  return {
+    kind: 'claim-or-pass',
+    seedKey,
+    hand: fallbackHand,
+    discardedTile,
+    discardFrom: 2,
+    rules,
+    legalClaims: ['hu', 'pass'],
+    optimalClaim: { kind: 'hu' },
+    analysis,
+    explanation: formatClaimExplanation({ kind: 'hu' }, discardedTile, rules, analysis),
+  };
+}
+
+function formatClaimExplanation(
+  bestClaim: Claim,
+  tile: Tile,
+  rules: RuleConfig,
+  analysis: ClaimAnalysis,
+): string {
+  const label = tileLabel(tile);
+  if (bestClaim.kind === 'hu') {
+    return `Declare Hu on ${label} for an immediate winning hand.`;
+  }
+  if (bestClaim.kind === 'pass') {
+    return `Pass on ${label}: opening here breaks your closed hand without a clean ${rules.faanMin}-faan path.`;
+  }
+  if (bestClaim.kind === 'peng') {
+    return `Call Peng on ${label} to lock value and advance your hand (${analysis.reasons.join(', ')}).`;
+  }
+  if (bestClaim.kind === 'chi') {
+    const withStr = bestClaim.with.map(tileLabel).join('+');
+    return `Call Chi on ${label} (with ${withStr}) to advance cleanly toward a qualifying hand.`;
+  }
+  return `Call Gang on ${label} to advance your hand and draw a replacement tile.`;
 }
 
 /** Deterministic 32-bit FNV-1a string hash. */

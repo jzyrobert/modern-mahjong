@@ -2,15 +2,18 @@ import {
   type Action,
   DEFAULT_RULES,
   type GameState,
+  RULE_PRESETS,
   SEATS,
   type Seat,
   type Tile,
   assertTileConservation,
   buildWall,
   emptyState,
+  nextRoundState,
   reduce,
   sameFace,
   soloRulesFrom,
+  startNextHand,
 } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
 import {
@@ -737,5 +740,82 @@ describe('strongBot — strategy, defense & benchmark', () => {
       wall: new Array(36).fill(sTile('pin', 2)),
     };
     expect(strongBot.pickClaim({ state: claimState, seat: 0 })).toEqual({ kind: 'peng' });
+  });
+
+  it('completes 4x strongBot self-play stress hands across all 4 RULE_PRESETS with zero illegal actions or deadlocks', () => {
+    const seats: Record<Seat, Bot<AnyBotKind>> = {
+      0: strongBot,
+      1: strongBot,
+      2: strongBot,
+      3: strongBot,
+    };
+
+    let totalHands = 0;
+
+    for (let pIdx = 0; pIdx < RULE_PRESETS.length; pIdx++) {
+      const preset = RULE_PRESETS[pIdx]!;
+      const rules = soloRulesFrom({ ...DEFAULT_RULES, ...preset.rules });
+      let state = reduce(
+        emptyState(rules),
+        { t: 'startHand', seed: 8000 + pIdx * 50, dealer: 0 },
+        1_700_000_000_000,
+      ).state;
+
+      // Play up to 3 consecutive hands per preset via `startNextHand` (stopping early if match completes).
+      for (let h = 0; h < 3; h++) {
+        let steps = 0;
+        while (state.phase !== 'resolved' && steps < 450) {
+          steps++;
+          if (state.phase === 'turn') {
+            runBotTurns(
+              () => state,
+              seats,
+              (action) => {
+                ({ state } = reduce(state, action, 1_700_000_000_000 + steps * 100));
+              },
+            );
+          } else if (state.phase === 'awaitingClaims' && state.pendingClaims) {
+            for (const seat of SEATS) {
+              if (state.phase !== 'awaitingClaims' || !state.pendingClaims) break;
+              if (seat === state.lastDiscard?.from) continue;
+              if (state.pendingClaims.submitted[seat] !== undefined) continue;
+              const claim = seats[seat].pickClaim({ state, seat });
+              ({ state } = reduce(
+                state,
+                { t: 'declareClaim', seat, claim },
+                1_700_000_000_000 + steps * 100,
+              ));
+            }
+            if (state.phase === 'awaitingClaims') {
+              ({ state } = reduce(state, { t: 'resolveClaims', nowMs: 1_700_000_999_000 }));
+            }
+          }
+        }
+
+        expect(state.phase).toBe('resolved');
+        assertTileConservation(state);
+        const sum = SEATS.reduce((acc: number, s) => acc + state.scoreboard[s], 0);
+        if (rules.payoutMode === 'hk-exponential') {
+          expect(sum).toBe(0);
+        } else {
+          expect(sum).toBeGreaterThanOrEqual(0);
+        }
+        totalHands++;
+
+        const nextRound = nextRoundState(state);
+        if (nextRound.matchComplete) break;
+        if (h < 2) {
+          state = startNextHand(
+            state,
+            8001 + pIdx * 50 + h,
+            1_700_000_000_000 + (h + 1) * 50_000,
+          ).state;
+          expect(state.dealer).toBe(nextRound.dealer);
+          expect(state.prevailingWind).toBe(nextRound.prevailingWind);
+        }
+      }
+    }
+
+    expect(totalHands).toBeGreaterThanOrEqual(12);
   });
 });

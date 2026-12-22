@@ -79,4 +79,40 @@ describe('generateTacticalPuzzle', () => {
       }
     }
   });
+
+  it('generates deterministic, verified claim-or-pass puzzles across 40 seeds under 10ms each', () => {
+    const a = generateTacticalPuzzle('2026-12-22', { kind: 'claim-or-pass' });
+    const b = generateTacticalPuzzle('2026-12-22', { kind: 'claim-or-pass' });
+    expect(a).toEqual(b);
+
+    // Default kind without options stays backwards-compatible ('best-discard' | 'find-waits').
+    for (let i = 0; i < 10; i++) {
+      const def = generateTacticalPuzzle(`default-check-${i}`);
+      expect(def.kind === 'best-discard' || def.kind === 'find-waits').toBe(true);
+    }
+
+    const totalSeeds = 40;
+    const puzzles = [];
+    const t0 = performance.now();
+    for (let i = 0; i < totalSeeds; i++) {
+      puzzles.push(generateTacticalPuzzle(`claim-seed-${i}`, { kind: 'claim-or-pass' }));
+    }
+    const avgMs = (performance.now() - t0) / totalSeeds;
+    expect(avgMs).toBeLessThan(10);
+
+    const seenKinds = new Set<string>();
+    for (const p of puzzles) {
+      expect(p.kind).toBe('claim-or-pass');
+      expect(p.hand).toHaveLength(13);
+      expect(new Set([...p.hand, p.discardedTile].map(tileId)).size).toBe(14);
+      expect(p.legalClaims.length).toBeGreaterThanOrEqual(2);
+      expect(p.legalClaims).toContain(p.optimalClaim.kind);
+      expect(p.analysis.grade).toBe('optimal');
+      expect(p.analysis.bestClaim.kind).toBe(p.optimalClaim.kind);
+      expect(p.explanation.length).toBeGreaterThan(0);
+      seenKinds.add(p.optimalClaim.kind);
+    }
+    // Across 40 seeds, covers multiple distinct optimal decisions (hu, peng, pass, chi).
+    expect(seenKinds.size).toBeGreaterThanOrEqual(3);
+  });
 });
