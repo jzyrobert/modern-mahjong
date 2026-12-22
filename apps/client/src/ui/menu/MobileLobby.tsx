@@ -5,6 +5,7 @@ import { useRouter } from 'expo-router';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useI18n } from '../../i18n';
 import { getDisplayName, setDisplayName } from '../../identity';
 import { listHeaders } from '../../replay/storage';
 import type { ReplayHeader } from '../../replay/types';
@@ -97,6 +98,7 @@ interface MobileLobbyProps {
 export function MobileLobby({ isLandscape }: MobileLobbyProps) {
   const router = useRouter();
   const transport = useTransport();
+  const { t } = useI18n();
   // Width-latched: the URL bar retracting mid-scroll must not resize
   // the hero band (and with it the hero canvas and the card stack).
   const height = useStableViewportHeight();
@@ -192,11 +194,11 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {canHostLan ? (
           <GoldButton size="sm" onPress={onHostLan} disabled={hostStatus === 'starting'}>
-            {hostStatus === 'starting' ? 'Starting host…' : 'Host LAN match'}
+            {hostStatus === 'starting' ? 'Starting host…' : t.hostLanMatch}
           </GoldButton>
         ) : null}
         <GlassButton size="sm" onPress={() => setJoinLanOpen(true)}>
-          Join LAN match
+          {t.joinLanMatch}
         </GlassButton>
       </View>
       {hostError ? (
@@ -211,8 +213,8 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
     <ModeCard
       compact
       radius={PHONE_RADIUS}
-      title="Online match"
-      subtitle="Play with friends over the internet"
+      title={t.onlineMatch}
+      subtitle={t.onlineSubtitle}
       icon={<GlobeIcon color={MENU.text} size={18} />}
       style={isLandscape ? { flex: 1 } : undefined}
       testID="mode-online"
@@ -235,7 +237,7 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
           style={{ flexGrow: 1, ...(isLandscape ? { minHeight: 40 } : {}) }}
           occlude
         >
-          Join match
+          {t.joinMatch}
         </GoldButton>
         <GlassButton
           size={isLandscape ? 'sm' : 'md'}
@@ -244,7 +246,7 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
           style={{ paddingHorizontal: 12, ...(isLandscape ? { minHeight: 40 } : {}) }}
           onPress={onQuickMatch}
         >
-          {quickMatching ? 'Finding…' : 'Quick Match'}
+          {quickMatching ? 'Finding…' : t.quickMatch}
         </GlassButton>
         <GlassButton
           size={isLandscape ? 'sm' : 'md'}
@@ -284,8 +286,8 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
       accent
       compact
       radius={PHONE_RADIUS}
-      title="Practice vs bots"
-      subtitle={isLandscape ? 'vs bots · offline' : 'Single device · no connection'}
+      title={t.practiceVsBots}
+      subtitle={isLandscape ? 'vs bots · offline' : t.practiceSubtitle}
       icon={<BotIcon color={MENU.goldHi} size={18} />}
       style={isLandscape ? { flex: 1 } : undefined}
       testID="mode-practice"
@@ -305,7 +307,7 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
         style={isLandscape ? { minHeight: 40 } : undefined}
         occlude
       >
-        Play vs bots
+        {t.playVsBots}
       </GoldButton>
     </ModeCard>
   );
@@ -313,7 +315,7 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
   const tutorialRow = (
     <SecondaryRow
       icon={<TutorialIcon color={MENU.text} size={18} />}
-      title="Tutorial"
+      title={t.tutorial}
       subtitle={tutorialSubtitle}
       onPress={() => toggle('tutorial')}
       testID="mode-tutorial"
@@ -322,7 +324,7 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
   const lanRow = (
     <SecondaryRow
       icon={<WifiIcon color={MENU.text} size={18} />}
-      title="LAN / offline"
+      title={t.lanOffline}
       subtitle={lanSubtitle}
       onPress={() => toggle('lan')}
       testID="mode-lan"
@@ -331,7 +333,7 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
   const replaysRow = (
     <SecondaryRow
       icon={<PlayIcon color={MENU.text} size={18} />}
-      title="Replays"
+      title={t.replays}
       subtitle={replaySubtitle}
       onPress={() => router.push('/replays')}
       testID="mode-replays"
@@ -342,7 +344,7 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
     <>
       <GlassSheet
         open={openSheet === 'tutorial'}
-        title="Tutorial"
+        title={t.tutorial}
         onClose={() => setOpenSheet(null)}
       >
         <View style={{ padding: 14, gap: 10 }}>
@@ -354,7 +356,7 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
       </GlassSheet>
       <GlassSheet
         open={openSheet === 'lan'}
-        title="LAN / offline"
+        title={t.lanOffline}
         onClose={() => setOpenSheet(null)}
       >
         <ScrollView contentContainerStyle={{ padding: 14, gap: 10 }}>{lanBody}</ScrollView>
@@ -414,22 +416,22 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
               <GlassButton
                 size="md"
                 testID="lobby-stats-button"
-                accessibilityLabel="Personal stats"
+                accessibilityLabel={t.personalStatsTitle}
                 icon={<TrophyIcon size={15} color={MENU.goldHi} />}
                 onPress={() => setStatsOpen(true)}
                 style={{ paddingHorizontal: 10 }}
               >
-                Stats
+                {t.stats}
               </GlassButton>
               <GlassButton
                 size="md"
                 testID="lobby-settings-button"
-                accessibilityLabel="Settings"
+                accessibilityLabel={t.settings}
                 icon={<SettingsIcon size={15} color={MENU.text2} />}
                 onPress={() => setSettingsOpen(true)}
                 style={{ paddingHorizontal: 10 }}
               >
-                Settings
+                {t.settings}
               </GlassButton>
             </View>
             <View style={{ flexDirection: 'row', gap: 12, alignItems: 'stretch', marginTop: 10 }}>
@@ -498,7 +500,7 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
               {expandedRow === 'tutorial' ? (
                 <ExpandedCard
                   icon={<TutorialIcon color={MENU.text} size={18} />}
-                  title="Tutorial"
+                  title={t.tutorial}
                   subtitle={`${completedCount}/${LESSON_ORDER.length} complete · swipe for more`}
                   onCollapse={() => toggle('tutorial')}
                 >
@@ -512,7 +514,7 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
               {expandedRow === 'lan' ? (
                 <ExpandedCard
                   icon={<WifiIcon color={MENU.text} size={18} />}
-                  title="LAN / offline"
+                  title={t.lanOffline}
                   subtitle={lanSubtitle}
                   onCollapse={() => toggle('lan')}
                 >

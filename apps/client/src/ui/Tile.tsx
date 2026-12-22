@@ -1,11 +1,12 @@
 import { type Tile as MTile, tileLabel } from '@mahjong/game-logic';
 import { memo, useId } from 'react';
-import { Pressable, View, type ViewStyle } from 'react-native';
+import { Pressable, Text, View, type ViewStyle } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { useGame } from '../state/game';
 import { FlipView } from './FlipBag';
 import { TileGlyph } from './TileGlyph';
 import { TILE_BACK_SKINS } from './match/skins';
+import { CORNER_TONE_HEX, tileCornerIndex } from './tileAssist';
 
 interface TileProps {
   tile: MTile;
@@ -111,6 +112,8 @@ function TileComponent({
   // so unrelated settings changes (felt, sound) don't re-render every
   // tile — only flips of `tileBack` itself trigger a re-render.
   const tileBackId = useGame((s) => s.settings.tileBack);
+  const tileAssist = useGame((s) => s.settings.tileAssist);
+  const corner = !faceDown && tileAssist ? tileCornerIndex(tile) : null;
   const lift = selected ? -10 : raised ? -4 : 0;
   // Compose the cast shadow from elevation + the gold raised-glow. RN's
   // `boxShadow` takes a comma-separated CSS-string just like the web
@@ -144,6 +147,7 @@ function TileComponent({
         selected={selected}
         tileBackId={tileBackId}
         shadowEdge={shadowEdge}
+        highContrast={tileAssist}
       />
       {!faceDown ? (
         <View
@@ -162,6 +166,25 @@ function TileComponent({
           }}
         >
           <TileGlyph t={tile} width={width} />
+          {corner ? (
+            <Text
+              testID="tile-corner-index"
+              style={{
+                position: 'absolute',
+                top: Math.max(1, Math.round(width * 0.04)),
+                left: Math.max(2, Math.round(width * 0.07)),
+                fontSize: Math.max(7, Math.round(width * 0.23)),
+                lineHeight: Math.max(8, Math.round(width * 0.25)),
+                fontWeight: '900',
+                color: CORNER_TONE_HEX[corner.tone],
+                backgroundColor: 'rgba(255,253,247,0.88)',
+                paddingHorizontal: 1,
+                borderRadius: 2,
+              }}
+            >
+              {corner.text}
+            </Text>
+          ) : null}
         </View>
       ) : null}
     </View>
@@ -204,6 +227,7 @@ interface TileBodyProps {
   tileBackId: keyof typeof TILE_BACK_SKINS;
   /** Which edge carries the cream side-strip thickness. See `TileProps.shadowEdge`. */
   shadowEdge: 'bottom' | 'top';
+  highContrast: boolean;
 }
 
 /** Layered SVG: side rect, face/back rect, NE-light bevel overlay, hairline stroke, optional selection ring. */
@@ -214,6 +238,7 @@ const TileBody = memo(function TileBody({
   selected,
   tileBackId,
   shadowEdge,
+  highContrast,
 }: TileBodyProps) {
   const tileBack = TILE_BACK_SKINS[tileBackId];
   // Reference geometry — the legacy Tile uses 36×50 with rx ≈ 18% of width.
@@ -248,9 +273,9 @@ const TileBody = memo(function TileBody({
     >
       <Defs>
         <LinearGradient id={faceId} x1="0" x2="0" y1="0" y2="1">
-          <Stop offset="0%" stopColor="#fcfaf2" />
-          <Stop offset="60%" stopColor="#f4eede" />
-          <Stop offset="100%" stopColor="#e3dac6" />
+          <Stop offset="0%" stopColor={highContrast ? '#ffffff' : '#fcfaf2'} />
+          <Stop offset="60%" stopColor={highContrast ? '#fbf9f2' : '#f4eede'} />
+          <Stop offset="100%" stopColor={highContrast ? '#ece6d6' : '#e3dac6'} />
         </LinearGradient>
         {/* Side-face vertical gradient: lighter near the lid (the face
             edge), darker at the tile's outer rim. Two flavours are

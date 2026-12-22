@@ -1,4 +1,4 @@
-import { type Bot, type BotKind, bots as botRegistry, passiveBot } from '@mahjong/bots';
+import { type AnyBotKind, type Bot, allBots, passiveBot } from '@mahjong/bots';
 import {
   type Action,
   type Claim,
@@ -12,7 +12,12 @@ import {
   sameFace,
   soloRulesFrom,
 } from '@mahjong/game-logic';
-import { type ServerMessage, pickRandomBotName } from '@mahjong/protocol';
+import {
+  type BotKind,
+  type ServerMessage,
+  type SessionBotKind,
+  pickRandomBotName,
+} from '@mahjong/protocol';
 import type { Transport, TransportStatus } from './transport';
 
 /**
@@ -94,7 +99,7 @@ interface SoloOptions {
   /** Per-seat bot kind for seats 1..3. Defaults to the historical
    *  mix `[heuristic, simple, passive]` so callers that haven't
    *  opted into custom skills get the same behaviour as before. */
-  botSkills?: [BotKind, BotKind, BotKind];
+  botSkills?: [SessionBotKind, SessionBotKind, SessionBotKind];
   /** Optional pre-built engine state to start the loop from — used
    *  by the solo reload-survival path (see
    *  `apps/client/src/state/solo-persist.ts`). When provided, the
@@ -112,11 +117,15 @@ interface SoloOptions {
  *  (online, LAN) don't expose this — bot skill selection only makes
  *  sense for the in-process solo loop. */
 export interface SoloTransportControls {
-  setBotSkill: (seat: 1 | 2 | 3, kind: BotKind) => void;
+  setBotSkill: (seat: 1 | 2 | 3, kind: SessionBotKind) => void;
 }
 
 const BOT_PLAYER_IDS = ['bot-1', 'bot-2', 'bot-3'] as const;
-const DEFAULT_BOT_SKILLS: [BotKind, BotKind, BotKind] = ['heuristic', 'simple', 'passive'];
+const DEFAULT_BOT_SKILLS: [SessionBotKind, SessionBotKind, SessionBotKind] = [
+  'heuristic',
+  'simple',
+  'passive',
+];
 
 /** Production defaults for the per-bot claim-submission delay. Read
  *  via `botClaimDelayMs()` so the `__MAHJONG_TEST_*` override applies
@@ -184,7 +193,7 @@ export function createSoloTransport(opts: SoloOptions): Transport & SoloTranspor
   };
   let state: GameState = opts.seedState ?? emptyState(soloRules);
   const initialSkills = opts.botSkills ?? DEFAULT_BOT_SKILLS;
-  const botKinds: Record<1 | 2 | 3, BotKind> = {
+  const botKinds: Record<1 | 2 | 3, SessionBotKind> = {
     1: initialSkills[0],
     2: initialSkills[1],
     3: initialSkills[2],
@@ -202,11 +211,11 @@ export function createSoloTransport(opts: SoloOptions): Transport & SoloTranspor
     2: botName2,
     3: botName3,
   };
-  const bots: Record<Seat, Bot | null> = {
+  const bots: Record<Seat, Bot<AnyBotKind> | null> = {
     0: null,
-    1: withTestScript(1, botRegistry[botKinds[1]]),
-    2: withTestScript(2, botRegistry[botKinds[2]]),
-    3: withTestScript(3, botRegistry[botKinds[3]]),
+    1: withTestScript(1, allBots[botKinds[1]]),
+    2: withTestScript(2, allBots[botKinds[2]]),
+    3: withTestScript(3, allBots[botKinds[3]]),
   };
   const messageListeners = new Set<(m: ServerMessage) => void>();
   const statusListeners = new Set<(s: TransportStatus) => void>();
@@ -513,6 +522,20 @@ export function createSoloTransport(opts: SoloOptions): Transport & SoloTranspor
             }
           }
         }
+        // Optional bot kong action (e.g. `strongBot` declaring concealed or
+        // promoted kongs when dead-wall replacements remain).
+        if (turnBot.pickTurnAction && state.deadWall.length > 0) {
+          const turnAction = turnBot.pickTurnAction({ state, seat: turnSeat });
+          if (turnAction) {
+            try {
+              applyAction(turnAction);
+              driveBots();
+              return;
+            } catch (e) {
+              if (!(e instanceof IllegalActionError)) throw e;
+            }
+          }
+        }
         const tile = turnBot.pickDiscard({ state, seat: turnSeat });
         applyAction({ t: 'discard', seat: turnSeat, tile });
         driveBots();
@@ -538,7 +561,8 @@ export function createSoloTransport(opts: SoloOptions): Transport & SoloTranspor
           seat: 1,
           connected: true,
           isBot: true,
-          botKind: botKinds[1],
+          // `PublicPlayer.botKind` is typed as `BotKind` while `botKindSchema` already accepts `SessionBotKind`.
+          botKind: botKinds[1] as BotKind,
         },
         {
           playerId: BOT_PLAYER_IDS[1],
@@ -546,7 +570,7 @@ export function createSoloTransport(opts: SoloOptions): Transport & SoloTranspor
           seat: 2,
           connected: true,
           isBot: true,
-          botKind: botKinds[2],
+          botKind: botKinds[2] as BotKind,
         },
         {
           playerId: BOT_PLAYER_IDS[2],
@@ -554,7 +578,7 @@ export function createSoloTransport(opts: SoloOptions): Transport & SoloTranspor
           seat: 3,
           connected: true,
           isBot: true,
-          botKind: botKinds[3],
+          botKind: botKinds[3] as BotKind,
         },
       ],
       host: opts.playerId,
@@ -646,28 +670,21 @@ export function createSoloTransport(opts: SoloOptions): Transport & SoloTranspor
      *  decisions — a hand already in flight keeps using the bot
      *  whose closure is in-flight, but we only allow this between
      *  hands so that's a non-issue in practice. */
-    setBotSkill(seat: 1 | 2 | 3, kind: BotKind) {
+    setBotSkill(seat: 1 | 2 | 3, kind: SessionBotKind) {
       if (closed) return;
       botKinds[seat] = kind;
-      bots[seat] = withTestScript(seat, botRegistry[kind]);
+      bots[seat] = withTestScript(seat, allBots[kind]);
       emitLobby();
     },
   };
 }
 
-/**
- * Wrap a bot so that — when the e2e test override
- * `globalThis.__MAHJONG_TEST_BOT_SCRIPTS__[seat]` is set — its next
- * `pickDiscard` / `pickClaim` calls are pulled from the script and
- * the wrapped bot is only consulted as a fallback. The script is
- * read on every call so a test can mutate it via
- * `page.evaluate(() => globalThis.__MAHJONG_TEST_BOT_SCRIPTS__[1] = …)`
- * mid-match (e.g. after reading the dealt hand). In production the
- * global is undefined and this is a thin pass-through.
- */
-function withTestScript(seat: Seat, fallback: Bot): Bot {
+function withTestScript(seat: Seat, fallback: Bot<AnyBotKind>): Bot<AnyBotKind> {
   return {
     kind: fallback.kind,
+    ...(fallback.pickTurnAction
+      ? { pickTurnAction: (view) => fallback.pickTurnAction!(view) }
+      : {}),
     pickDiscard(view) {
       const script = globalThis.__MAHJONG_TEST_BOT_SCRIPTS__?.[seat];
       const target = script?.discards?.shift();

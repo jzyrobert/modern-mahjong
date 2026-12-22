@@ -64,6 +64,7 @@ declare global {
 export function ReplayTable3D(props: ReplayTable3DProps) {
   const felt = useGame((s) => s.settings.felt);
   const tileBack = useGame((s) => s.settings.tileBack);
+  const tileAssist = useGame((s) => s.settings.tileAssist);
   const inputRef = useRef(props);
   inputRef.current = props;
   const sceneRef = useRef<TableScene | null>(null);
@@ -110,6 +111,7 @@ export function ReplayTable3D(props: ReplayTable3DProps) {
       const scene = acquireTableScene(ctx, {
         felt: useGame.getState().settings.felt,
         tileBack: useGame.getState().settings.tileBack,
+        tileAssist: useGame.getState().settings.tileAssist,
         reducedMotion: ctx.reducedMotion,
       });
       sceneRef.current = scene;
@@ -150,6 +152,10 @@ export function ReplayTable3D(props: ReplayTable3DProps) {
   useEffect(() => {
     sceneRef.current?.setSkins(felt, tileBack);
   }, [felt, tileBack]);
+
+  useEffect(() => {
+    sceneRef.current?.setFaceAssist(tileAssist);
+  }, [tileAssist]);
 
   // Test / verifier seam: live tile poses + in-flight count (the specs
   // wait for `flights === 0` before reading the table).

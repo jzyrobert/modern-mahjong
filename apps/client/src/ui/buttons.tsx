@@ -80,6 +80,7 @@ interface GhostButtonProps {
   onPress?: () => void;
   disabled?: boolean;
   full?: boolean;
+  testID?: string;
 }
 
 /**
@@ -90,11 +91,13 @@ export function GhostButton({
   onPress,
   disabled = false,
   full = false,
+  testID,
 }: GhostButtonProps) {
   return (
     <Pressable
       onPress={disabled ? undefined : onPress}
       disabled={disabled}
+      testID={testID}
       accessibilityRole="button"
       accessibilityState={{ disabled }}
       style={({ pressed }) => ({

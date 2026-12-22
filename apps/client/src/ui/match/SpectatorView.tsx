@@ -1,10 +1,12 @@
 import { type GameState, SEATS, type Seat, tileId } from '@mahjong/game-logic';
-import { useMemo } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { useMemo, useState } from 'react';
+import { Platform, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { TransportStatus } from '../../net/transport';
 import type { LobbyState } from '../../state/game';
 import { nameForSeat, useGame } from '../../state/game';
+import { ReplayTable3D } from '../../three/entry';
+import { hasWebGL2, resolveRenderer } from '../../three/renderer';
 import { Scoreboard } from '../Scoreboard';
 import { GhostButton } from '../buttons';
 import { COLORS } from '../colors';
@@ -37,20 +39,13 @@ interface SpectatorViewProps {
 }
 
 /**
- * Read-only watch UI. Reuses `OppHandStrip` for every seat (all hands
- * appear face-down, since a spectator has no seat) and the existing
- * `SharedDiscardPool` for the centre pile.
+ * Read-only watch UI.
  *
- * Camera POV is anchored to the dealer — that's the natural "front"
- * of the table from a spectator's perspective (their wall is broken,
- * they roll dice, etc.). The four strips stack top → right → bottom →
- * left so dealer reads as "bottom" of the layout. Mobile-first;
- * desktop just gets more horizontal room.
- *
- * The state filtering is deliberately client-only for v1 — the server
- * sends the full GameState. We hide hand contents by never rendering
- * them, but a dev-tools sniff still leaks them. Adding a server-side
- * projection that wipes `hands` is a follow-up.
+ * On web when the renderer resolves to 3D and WebGL2 is available, renders
+ * the live `ReplayTable3D` table (anchored behind the dealer with all hands
+ * concealed) behind a floating glass-friendly status header + scoreboard +
+ * result banner, with a one-tap toggle to switch back to the classic 2D
+ * stack. Native and non-WebGL browsers render the classic 2D layout directly.
  */
 export function SpectatorView({
   state,
@@ -63,7 +58,18 @@ export function SpectatorView({
   onLeave,
 }: SpectatorViewProps) {
   const feltSkin = useGame((s) => s.settings.felt);
+  const rendererSetting = useGame((s) => s.settings.renderer);
   const felt = FELT_SKINS[feltSkin];
+  const [preferClassic, setPreferClassic] = useState(false);
+  const [webglFailed, setWebglFailed] = useState(false);
+
+  const can3D =
+    Platform.OS === 'web' &&
+    resolveRenderer(rendererSetting) === '3d' &&
+    hasWebGL2() &&
+    ReplayTable3D !== null &&
+    !webglFailed;
+  const show3D = can3D && !preferClassic;
 
   // POV seat — dealer anchors the four strips so the layout has a
   // stable "bottom of the table." `layoutFor` returns the positions
@@ -89,6 +95,86 @@ export function SpectatorView({
   const showCode = matchCode !== null && matchCode !== 'SOLO';
   const viewers = lobby?.viewers ?? null;
 
+  const headerBar = (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        paddingHorizontal: 12,
+        paddingTop: 12,
+        paddingBottom: 8,
+      }}
+    >
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <GameStatusBar
+          windGlyph={WIND_GLYPH[state.prevailingWind]}
+          windBg={SPECTATOR_WIND_BG}
+          windFg={SPECTATOR_WIND_FG}
+          name={dealerName}
+          wallCount={state.wall.length}
+          isMyTurn={false}
+          trailing={<WatchingBadge code={showCode ? matchCode : null} viewers={viewers} />}
+        />
+      </View>
+      {can3D ? (
+        <GhostButton testID="spectator-toggle-view" onPress={() => setPreferClassic((v) => !v)}>
+          {show3D ? 'Classic view' : '3D table'}
+        </GhostButton>
+      ) : null}
+      <GhostButton onPress={onLeave}>Stop watching</GhostButton>
+    </View>
+  );
+
+  if (show3D && ReplayTable3D) {
+    return (
+      <View testID="spectator-3d-shell" style={{ flex: 1, backgroundColor: '#0b120f' }}>
+        <View style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}>
+          <ReplayTable3D
+            state={state}
+            me={state.dealer}
+            revealAll={false}
+            drawnTileId={null}
+            latestDiscardId={latestDiscardId}
+            topInset={0}
+            onFatal={() => setWebglFailed(true)}
+          />
+        </View>
+        <SafeAreaView
+          style={{ flex: 1, justifyContent: 'space-between' }}
+          edges={['top', 'bottom']}
+          pointerEvents="box-none"
+        >
+          <View pointerEvents="box-none">
+            <ConnectionBanner
+              status={connectionStatus}
+              isSolo={matchCode === 'SOLO'}
+              reconnectAttempt={reconnectAttempt}
+              reconnectExhausted={reconnectExhausted}
+              onReconnect={onReconnect}
+              theme="glass"
+            />
+            {headerBar}
+          </View>
+          <View
+            pointerEvents="box-none"
+            style={{
+              paddingHorizontal: 12,
+              paddingBottom: 12,
+              gap: 8,
+              maxWidth: 560,
+              width: '100%',
+              alignSelf: 'center',
+            }}
+          >
+            <ResultBanner state={state} lobby={lobby} />
+            <Scoreboard />
+          </View>
+        </SafeAreaView>
+      </View>
+    );
+  }
+
   return (
     <View style={{ flex: 1, backgroundColor: felt.top }}>
       <SafeAreaView style={{ flex: 1, backgroundColor: felt.top }} edges={['top', 'bottom']}>
@@ -100,29 +186,7 @@ export function SpectatorView({
           onReconnect={onReconnect}
           theme="paper"
         />
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 8,
-            paddingHorizontal: 12,
-            paddingTop: 12,
-            paddingBottom: 8,
-          }}
-        >
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <GameStatusBar
-              windGlyph={WIND_GLYPH[state.prevailingWind]}
-              windBg={SPECTATOR_WIND_BG}
-              windFg={SPECTATOR_WIND_FG}
-              name={dealerName}
-              wallCount={state.wall.length}
-              isMyTurn={false}
-              trailing={<WatchingBadge code={showCode ? matchCode : null} viewers={viewers} />}
-            />
-          </View>
-          <GhostButton onPress={onLeave}>Stop watching</GhostButton>
-        </View>
+        {headerBar}
         <ScrollView
           style={{ flex: 1 }}
           contentContainerStyle={{

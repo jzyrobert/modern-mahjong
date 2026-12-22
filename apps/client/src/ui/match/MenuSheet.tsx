@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
+import { useI18n } from '../../i18n';
 import { useTransport } from '../../net/transport-context';
 import { useRecorder } from '../../replay/recorder';
 import { useGame } from '../../state/game';
@@ -95,10 +96,11 @@ export function MenuSheet({
   theme = 'paper',
 }: MenuSheetProps) {
   const glass = theme === 'glass';
+  const { t } = useI18n();
   return (
     <Modal
       open={open}
-      title="Menu"
+      title={t.menuTitle}
       onClose={onClose}
       placement="bottom"
       maxWidth={520}
@@ -161,6 +163,7 @@ export function MenuRowsList({
     onClose();
     cb();
   };
+  const { t, locale } = useI18n();
   const draftActive = useRecorder((s) => s.draft !== null);
   const savedThisMatch = useRecorder((s) => s.savedThisMatch);
   const saveExplicit = useRecorder((s) => s.saveExplicit);
@@ -199,30 +202,36 @@ export function MenuRowsList({
     <>
       <MenuRow
         icon="settings"
-        title="Settings"
-        hint="Renderer, quality, felt, tile back, sound, animations."
+        title={t.settings}
+        hint={
+          locale === 'en'
+            ? 'Renderer, quality, felt, tile back, sound, animations.'
+            : t.menuSettingsHint
+        }
         onPress={handle(onOpenSettings)}
         testID="open-settings"
         theme={theme}
       />
       <MenuRow
         icon="log"
-        title="Game log"
-        hint="Recent engine events for this hand."
+        title={t.menuGameLog}
+        hint={locale === 'en' ? 'Recent engine events for this hand.' : t.menuGameLogHint}
         onPress={handle(onOpenLog)}
         theme={theme}
       />
       <MenuRow
         icon="reference"
-        title="Tile reference"
-        hint="All 136 tiles grouped by suit + honors."
+        title={t.menuTileReference}
+        hint={locale === 'en' ? 'All 136 tiles grouped by suit + honors.' : t.menuTileReferenceHint}
         onPress={handle(onOpenReference)}
         theme={theme}
       />
       <MenuRow
         icon="scoring"
-        title="Scoring rules"
-        hint="Every fan pattern with worked example hands."
+        title={t.menuScoringRules}
+        hint={
+          locale === 'en' ? 'Every fan pattern with worked example hands.' : t.menuScoringRulesHint
+        }
         onPress={handle(onOpenScoring)}
         theme={theme}
       />
@@ -274,8 +283,8 @@ export function MenuRowsList({
       />
       <MenuRow
         icon="leave"
-        title="Leave match"
-        hint="Disconnects and returns to the lobby."
+        title={t.menuLeaveMatch}
+        hint={locale === 'en' ? 'Disconnects and returns to the lobby.' : t.menuLeaveMatchHint}
         onPress={handle(onLeave)}
         destructive
         theme={theme}

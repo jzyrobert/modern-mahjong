@@ -396,6 +396,7 @@ const FULLSCREEN_PROMPT_W = 124;
 export function Table3DShell(props: Table3DShellProps) {
   const felt = useGame((s) => s.settings.felt);
   const tileBack = useGame((s) => s.settings.tileBack);
+  const tileAssist = useGame((s) => s.settings.tileAssist);
   const manualOrder = useGame((s) => s.manualOrder);
   const shuffling = useGame((s) => s.shuffling);
   const drawAnimation = useGame((s) => s.drawAnimation);
@@ -810,6 +811,7 @@ export function Table3DShell(props: Table3DShellProps) {
       const scene = acquireTableScene(ctx, {
         felt: useGame.getState().settings.felt,
         tileBack: useGame.getState().settings.tileBack,
+        tileAssist: useGame.getState().settings.tileAssist,
         reducedMotion: ctx.reducedMotion,
         tileSheet,
       });
@@ -901,6 +903,11 @@ export function Table3DShell(props: Table3DShellProps) {
   useEffect(() => {
     sceneRef.current?.setSkins(felt, tileBack);
   }, [felt, tileBack]);
+
+  // Live tile-assist atlas swap.
+  useEffect(() => {
+    sceneRef.current?.setFaceAssist(tileAssist);
+  }, [tileAssist]);
 
   // River zoom: ease the camera and re-derive the held-hand frame from
   // the new preset (the hand keeps its screen position; the table

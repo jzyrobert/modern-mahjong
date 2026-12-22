@@ -5,6 +5,7 @@ import { useRouter } from 'expo-router';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Platform, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useI18n } from '../../i18n';
 import { getDisplayName, setDisplayName } from '../../identity';
 import { listHeaders } from '../../replay/storage';
 import { useGame } from '../../state/game';
@@ -60,6 +61,7 @@ export function Lobby() {
 function DesktopLobby() {
   const router = useRouter();
   const transport = useTransport();
+  const { t } = useI18n();
   const { width } = useWindowDimensions();
   // Width-latched: a tablet's URL bar retracting mid-scroll must not
   // resize the hero column (and with it the hero canvas).
@@ -130,8 +132,8 @@ function DesktopLobby() {
 
   const onlineCard = (
     <ModeCard
-      title="Online match"
-      subtitle="Play with friends over the internet"
+      title={t.onlineMatch}
+      subtitle={t.onlineSubtitle}
       icon={<GlobeIcon color={MENU.text} />}
       testID="mode-online"
     >
@@ -150,7 +152,7 @@ function DesktopLobby() {
         disabled={code.length !== 5}
         occlude
       >
-        Join match
+        {t.joinMatch}
       </GoldButton>
       {inviteHint ? (
         <Text style={[TYPE.small, { color: MENU.goldHi }]} testID="invite-query-hint">
@@ -164,7 +166,7 @@ function DesktopLobby() {
           disabled={quickMatching}
           onPress={onQuickMatch}
         >
-          {quickMatching ? 'Finding…' : 'Quick Match'}
+          {quickMatching ? 'Finding…' : t.quickMatch}
         </GlassButton>
         <GlassButton
           style={{ flex: 1 }}
@@ -174,10 +176,10 @@ function DesktopLobby() {
             transport.joinOnline(fresh);
           }}
         >
-          Create new match
+          {t.createNewMatch}
         </GlassButton>
         <GlassButton style={{ flex: 1 }} onPress={() => setBrowseLobbiesOpen(true)}>
-          Browse open lobbies
+          {t.browseOpenLobbies}
         </GlassButton>
       </View>
       {quickMatchError ? (
@@ -192,8 +194,8 @@ function DesktopLobby() {
   const practiceCard = (
     <ModeCard
       accent
-      title="Practice vs bots"
-      subtitle="Single device · no connection"
+      title={t.practiceVsBots}
+      subtitle={t.practiceSubtitle}
       icon={<BotIcon color={MENU.goldHi} />}
       testID="mode-practice"
     >
@@ -207,14 +209,14 @@ function DesktopLobby() {
         <Pill>{BOT_LABELS.passive}</Pill>
       </View>
       <GoldButton full onPress={transport.joinSolo} occlude>
-        Play vs bots
+        {t.playVsBots}
       </GoldButton>
     </ModeCard>
   );
 
   const tutorialCard = (
     <ModeCard
-      title="Tutorial"
+      title={t.tutorial}
       subtitle={lessonProgressLabel(completedCount, LESSON_ORDER.length)}
       icon={<TutorialIcon color={MENU.text} />}
       style={GROW}
@@ -232,8 +234,8 @@ function DesktopLobby() {
   const lanCard = (
     <ModeCard
       quiet
-      title="LAN / offline"
-      subtitle="Same-Wi-Fi matches"
+      title={t.lanOffline}
+      subtitle={t.lanSubtitle}
       icon={<WifiIcon color={MENU.text} />}
       style={columns === 3 ? GROW : undefined}
       testID="mode-lan"
@@ -249,10 +251,10 @@ function DesktopLobby() {
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {canHostLan ? (
           <GoldButton onPress={onHostLan} disabled={hostStatus === 'starting'}>
-            {hostStatus === 'starting' ? 'Starting host…' : 'Host LAN match'}
+            {hostStatus === 'starting' ? 'Starting host…' : t.hostLanMatch}
           </GoldButton>
         ) : null}
-        <GlassButton onPress={() => setJoinLanOpen(true)}>Join LAN match</GlassButton>
+        <GlassButton onPress={() => setJoinLanOpen(true)}>{t.joinLanMatch}</GlassButton>
       </View>
       {hostError ? (
         <Text style={{ fontSize: 12, color: '#e59a8b', fontWeight: '700', lineHeight: 16 }}>
@@ -265,8 +267,8 @@ function DesktopLobby() {
   const replaysCard = (
     <ModeCard
       quiet
-      title="Replays"
-      subtitle="Watch saved matches with the scrubber"
+      title={t.replays}
+      subtitle={t.replaysSubtitle}
       icon={<PlayIcon color={MENU.text} />}
       style={GROW}
       testID="mode-replays"
@@ -276,7 +278,7 @@ function DesktopLobby() {
           ? `${replayCount} saved replay${replayCount === 1 ? '' : 's'}. Step through any past hand and see every player's tiles.`
           : 'No replays yet. Hit "Save this match" from the in-match menu, or flip on auto-record.'}
       </Text>
-      <GlassButton onPress={() => router.push('/replays')}>Open library</GlassButton>
+      <GlassButton onPress={() => router.push('/replays')}>{t.openLibrary}</GlassButton>
     </ModeCard>
   );
 
@@ -366,22 +368,22 @@ function DesktopLobby() {
                 <GlassButton
                   size="md"
                   testID="lobby-stats-button"
-                  accessibilityLabel="Personal stats"
+                  accessibilityLabel={t.personalStatsTitle}
                   icon={<TrophyIcon size={15} color={MENU.goldHi} />}
                   onPress={() => setStatsOpen(true)}
                   style={{ paddingHorizontal: 12 }}
                 >
-                  Stats
+                  {t.stats}
                 </GlassButton>
                 <GlassButton
                   size="md"
                   testID="lobby-settings-button"
-                  accessibilityLabel="Settings"
+                  accessibilityLabel={t.settings}
                   icon={<SettingsIcon size={15} color={MENU.text2} />}
                   onPress={() => setSettingsOpen(true)}
                   style={{ paddingHorizontal: 12 }}
                 >
-                  Settings
+                  {t.settings}
                 </GlassButton>
                 <IdentityPill
                   name={name}

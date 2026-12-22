@@ -1,8 +1,8 @@
-import type { BotKind } from '@mahjong/bots';
 import type { Claim, Event as EngineEvent, GameState, Seat, Tile } from '@mahjong/game-logic';
 import { tileId } from '@mahjong/game-logic';
-import type { PublicPlayer, RuleConfig } from '@mahjong/protocol';
+import type { PublicPlayer, RuleConfig, SessionBotKind } from '@mahjong/protocol';
 import { create } from 'zustand';
+import type { Locale, Terminology } from '../i18n';
 
 export interface LobbyState {
   players: PublicPlayer[];
@@ -47,11 +47,17 @@ export interface UserSettings {
    *  tile, second tap on the same tile discards it. Off by default so
    *  single-tap discard remains the fast default. */
   confirmDiscard: boolean;
+  /** High-contrast / Western corner-index tile faces (`1M`–`9S`, `E/S/W/N`, `C/F/B`). */
+  tileAssist: boolean;
+  /** UI display language (`en` default so existing English selectors stay intact). */
+  locale: Locale;
+  /** Claim terminology (`mandarin` default: Chi/Peng/Gang/Win; `cantonese`: Sheung/Pung/Kong/Sik Wu). */
+  terminology: Terminology;
   /** Per-seat bot kind for solo / practice matches. Indexed by seat
    *  1..3 (seat 0 is the user). The default mirrors the historical
    *  hard-coded mix in `createSoloTransport`. Persisted across
    *  sessions so the user's last-picked skill set survives reloads. */
-  botSkills: [BotKind, BotKind, BotKind];
+  botSkills: [SessionBotKind, SessionBotKind, SessionBotKind];
   /** When true, every match auto-saves to the replay library on
    *  teardown. Default off — the user opts in either by flipping this
    *  setting once, or by hitting "Save this match" from the in-match
@@ -103,6 +109,9 @@ const DEFAULT_SETTINGS: UserSettings = {
   sound: true,
   discardHint: false,
   confirmDiscard: false,
+  tileAssist: false,
+  locale: 'en',
+  terminology: 'mandarin',
   botSkills: ['heuristic', 'simple', 'passive'],
   autoRecordReplays: false,
   replayQuota: 50,
