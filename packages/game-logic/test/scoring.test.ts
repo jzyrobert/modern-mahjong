@@ -1307,4 +1307,87 @@ describe('scoring — boundary negatives', () => {
     expect(r.breakdown.find((b) => b.name === '門前清')?.faan).toBe(1);
     expect(r.breakdown.find((b) => b.name === '四暗刻')?.faan).toBe(8);
   });
+
+  it('全帶么 scores 2 faan when every set (including runs) and pair contains a terminal/honor', () => {
+    const winningTile = honor('E', 1);
+    const hand: Tile[] = [
+      suit('man', 1, 0),
+      suit('man', 2, 0),
+      suit('man', 3, 0),
+      suit('man', 7, 0),
+      suit('man', 8, 0),
+      suit('man', 9, 0),
+      suit('pin', 1, 0),
+      suit('pin', 2, 0),
+      suit('pin', 3, 0),
+      suit('sou', 9, 0),
+      suit('sou', 9, 1),
+      suit('sou', 9, 2),
+      honor('E', 0),
+    ];
+    const state = stateWith(hand);
+    const r = scoreHand({ state, winner: 0, winningTile, selfDraw: false });
+    expect(r.breakdown.find((b) => b.name === '全帶么')?.faan).toBe(2);
+
+    // Replacing 1p2p3p with 2p3p4p (no terminal in that run) must suppress 全帶么.
+    const nonOutsideHand: Tile[] = [
+      suit('man', 1, 0),
+      suit('man', 2, 0),
+      suit('man', 3, 0),
+      suit('man', 7, 0),
+      suit('man', 8, 0),
+      suit('man', 9, 0),
+      suit('pin', 2, 0),
+      suit('pin', 3, 0),
+      suit('pin', 4, 0),
+      suit('sou', 9, 0),
+      suit('sou', 9, 1),
+      suit('sou', 9, 2),
+      honor('E', 0),
+    ];
+    const r2 = scoreHand({
+      state: stateWith(nonOutsideHand),
+      winner: 0,
+      winningTile,
+      selfDraw: false,
+    });
+    expect(r2.breakdown.find((b) => b.name === '全帶么')).toBeUndefined();
+  });
+
+  it('caps total faan at rules.faanMax and applies hk-exponential zero-sum payout in declareWin', () => {
+    // 13-orphans hand (13 faan + 門前清 1 + 自摸 1 + 混么九 4 = 19 raw faan)
+    const hand14: Tile[] = [
+      suit('man', 1, 0),
+      suit('man', 9, 0),
+      suit('pin', 1, 0),
+      suit('pin', 9, 0),
+      suit('sou', 1, 0),
+      suit('sou', 9, 0),
+      honor('E', 0),
+      honor('S', 0),
+      honor('W', 0),
+      honor('N', 0),
+      honor('Z', 0),
+      honor('F', 0),
+      honor('B', 0),
+      honor('B', 1),
+    ];
+    const state: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, faanMax: 10, payoutMode: 'hk-exponential' }),
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: { 0: hand14, 1: [], 2: [], 3: [] },
+      wall: [suit('man', 5, 0)],
+      discards: { 0: [suit('man', 4, 0)], 1: [], 2: [], 3: [] },
+    };
+    const { state: won } = reduce(state, { t: 'declareWin', seat: 0, selfDraw: true });
+    expect(won.lastResult?.kind).toBe('win');
+    if (won.lastResult?.kind === 'win') {
+      expect(won.lastResult.faan).toBe(10);
+    }
+    // base = 2^10 = 1024; self-draw -> +3072 to winner, -1024 to each opponent.
+    expect(won.scoreboard).toEqual({ 0: 3072, 1: -1024, 2: -1024, 3: -1024 });
+  });
 });

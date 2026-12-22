@@ -1,13 +1,14 @@
+import type { Meld } from './hand.js';
 import { type FaanBreakdown, type GameState, SEATS, type Seat, seatWindFor } from './state.js';
 import {
   DRAGONS,
   WINDS,
+  faceKey,
   isDragon,
   isHonor,
   isTerminal,
   isTerminalOrHonor,
   sameFace,
-  tileId,
 } from './tiles.js';
 import type { Tile, Wind } from './tiles.js';
 
@@ -169,11 +170,24 @@ export function scoreHand(input: ScoringInput): ScoreResult {
     state.rules.allowSevenPairs && exposed.length === 0 && detectSevenPairs(concealed);
   if (isThirteenOrphans) add('十三幺', 'thirteen orphans', 13, allTiles);
   if (isSevenPairs && !isThirteenOrphans) add('七對子', 'seven pairs', 4, allTiles);
-  // Gate the standard-shape patterns (對對和 / 平和 / 四暗刻 / 四槓子)
+  // Gate the standard-shape patterns (對對和 / 平和 / 四暗刻 / 四槓子 / 全帶么)
   // on having ruled out the special shapes — a 7-pair hand of
-  // non-consecutive ranks would otherwise pass `hasNoConcealedRun`
-  // and falsely trigger the all-triplets path.
+  // non-consecutive ranks would otherwise pass `isAllTripletsConcealed`
+  // or outside-hand checks and falsely trigger standard-shape patterns.
   const standardShape = !isThirteenOrphans && !isSevenPairs;
+
+  // 全帶么 (Mixed outside hand): every group (including sequences 1-2-3 /
+  // 7-8-9) and the pair contains at least one terminal or honor. Subsumed
+  // by 字一色 / 清么九 / 混么九 when no runs are present.
+  if (
+    standardShape &&
+    !allHonors &&
+    !everyTerminal &&
+    !everyTerminalOrHonor &&
+    isMixedOutsideHand(concealed, exposed)
+  ) {
+    add('全帶么', 'mixed outside hand', 2, allTiles);
+  }
 
   const allTriplets =
     standardShape && exposed.every((m) => m.kind !== 'chi') && isAllTripletsConcealed(concealed);
@@ -268,7 +282,8 @@ export function scoreHand(input: ScoringInput): ScoreResult {
     add(`門風 ${seatWind}`, 'seat-wind triplet', 1, seatTrip);
   }
 
-  const faan = breakdown.reduce((s, b) => s + b.faan, 0);
+  const rawFaan = breakdown.reduce((s, b) => s + b.faan, 0);
+  const faan = state.rules.faanMax !== undefined ? Math.min(rawFaan, state.rules.faanMax) : rawFaan;
   return { faan, breakdown };
 }
 
@@ -418,11 +433,52 @@ function isNineGatesShape(
   return true;
 }
 
-/** Collapse a tile to a face-id Map key (ignores `copy`). */
-function faceKey(t: Tile): number {
-  // Tile IDs are `<face-base> + copy`; dividing out the copy bits
-  // gives a stable per-face key suitable for Map lookups.
-  return Math.floor(tileId(t) / 4);
+/**
+ * Exact O(1) detector for 全帶么 (Mixed Outside Hand): every exposed meld
+ * must contain a terminal or honor, and concealed tiles must decompose into
+ * terminal/honor triplets + `1-2-3` / `7-8-9` runs + one terminal/honor pair.
+ * Because ranks 2/3 can only live in `1-2-3` runs and 7/8 only in `7-8-9`
+ * runs, the decomposition is unique and requires no backtracking.
+ */
+function isMixedOutsideHand(concealed: readonly Tile[], exposed: readonly Meld[]): boolean {
+  for (const m of exposed) {
+    if (!m.tiles.some(isTerminalOrHonor)) return false;
+  }
+  const suitCounts: Record<'man' | 'pin' | 'sou', number[]> = {
+    man: new Array(9).fill(0),
+    pin: new Array(9).fill(0),
+    sou: new Array(9).fill(0),
+  };
+  const honorCounts = new Map<HonorFace, number>();
+  for (const t of concealed) {
+    if (t.kind === 'honor') {
+      honorCounts.set(t.honor, (honorCounts.get(t.honor) ?? 0) + 1);
+    } else {
+      if (t.rank >= 4 && t.rank <= 6) return false;
+      suitCounts[t.suit][t.rank - 1]!++;
+    }
+  }
+  let pairs = 0;
+  for (const c of honorCounts.values()) {
+    if (c === 2) pairs++;
+    else if (c !== 3) return false;
+  }
+  for (const suit of ['man', 'pin', 'sou'] as const) {
+    const c = suitCounts[suit];
+    // Ranks 2 and 3 can only form 1-2-3 runs.
+    if (c[1] !== c[2]) return false;
+    const lowRem = c[0]! - c[1]!;
+    if (lowRem < 0) return false;
+    if (lowRem === 2) pairs++;
+    else if (lowRem !== 0 && lowRem !== 3) return false;
+    // Ranks 7 and 8 can only form 7-8-9 runs.
+    if (c[6] !== c[7]) return false;
+    const highRem = c[8]! - c[7]!;
+    if (highRem < 0) return false;
+    if (highRem === 2) pairs++;
+    else if (highRem !== 0 && highRem !== 3) return false;
+  }
+  return pairs === 1;
 }
 
 function countFaces(tiles: readonly Tile[]): Map<number, number> {

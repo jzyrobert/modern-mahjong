@@ -16,6 +16,7 @@ import {
   sameFace,
   scoredHuFaan,
   scoredTsumoFaan,
+  soloRulesFrom,
   tileId,
 } from '../src/index.js';
 
@@ -420,11 +421,7 @@ describe('discard reducer — pre-pass + auto-resolve', () => {
     // Use a peng-able discard so the round doesn't auto-resolve via
     // the "all pre-passed in solo" path — we want to inspect
     // `pendingClaims` mid-window.
-    const soloRules = {
-      ...DEFAULT_RULES,
-      claimSoftWindowMs: undefined,
-      claimHardWindowMs: undefined,
-    };
+    const soloRules = soloRulesFrom(DEFAULT_RULES);
     const south = honor('S');
     const state = buildState(
       [south, ...fillerForSeat(0, 13)],
@@ -443,11 +440,7 @@ describe('discard reducer — pre-pass + auto-resolve', () => {
   });
 
   it('auto-resolves at discard time when every seat is pre-passed (solo)', () => {
-    const soloRules = {
-      ...DEFAULT_RULES,
-      claimSoftWindowMs: undefined,
-      claimHardWindowMs: undefined,
-    };
+    const soloRules = soloRulesFrom(DEFAULT_RULES);
     const east = honor('E');
     const state = buildState(
       [east, ...fillerForSeat(0, 13)],
@@ -596,11 +589,7 @@ describe('discard reducer — pre-pass + auto-resolve', () => {
   });
 
   it('declareClaim auto-resolves immediately in solo (no fairness gate)', () => {
-    const soloRules = {
-      ...DEFAULT_RULES,
-      claimSoftWindowMs: undefined,
-      claimHardWindowMs: undefined,
-    };
+    const soloRules = soloRulesFrom(DEFAULT_RULES);
     const south = honor('S');
     const state = buildState(
       [south, ...fillerForSeat(0, 13)],

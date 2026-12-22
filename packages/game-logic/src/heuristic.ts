@@ -1,6 +1,7 @@
+import { removeFirstFace } from './hand.js';
 import { type SpecialShapeOptions, resolveSpecialShapeOptions, shanten } from './shanten.js';
-import type { Seat } from './state.js';
-import { DRAGONS, HONORS, RANKS, SUITS, type Tile, WINDS, type Wind, sameFace } from './tiles.js';
+import { type Seat, seatWindFor } from './state.js';
+import { DRAGONS, HONORS, RANKS, SUITS, type Tile, type Wind, faceKey, sameFace } from './tiles.js';
 
 /**
  * The 34 unique tile faces — one per suit/rank pair plus one per
@@ -21,9 +22,7 @@ export const ALL_FACES: readonly Tile[] = (() => {
 })();
 
 /** Seat wind for `seat` given the dealer. WINDS[0]=E so dealer's seat is East. */
-export function seatWind(dealer: Seat, seat: Seat): Wind {
-  return WINDS[(seat - dealer + 4) % 4]!;
-}
+export const seatWind = seatWindFor;
 
 export interface YakuhaiContext {
   dealer: Seat;
@@ -84,7 +83,7 @@ export function ukeire(input: UkeireInput): number {
   const baseShanten = shanten({ hand, exposedMelds, ...special });
   if (baseShanten < 0) return 0;
 
-  const usedCounts = new Map<string, number>();
+  const usedCounts = new Map<number, number>();
   for (const t of hand) {
     const k = faceKey(t);
     usedCounts.set(k, (usedCounts.get(k) ?? 0) + 1);
@@ -185,14 +184,14 @@ export function rankDiscards(input: DiscardChoiceInput): DiscardScore[] {
     yakuhaiPairs: number;
     safety: number;
   }
-  const seen = new Set<string>();
+  const seen = new Set<number>();
   const partial: PartialScore[] = [];
   let minShanten = Number.POSITIVE_INFINITY;
   for (const t of hand) {
     const k = faceKey(t);
     if (seen.has(k)) continue;
     seen.add(k);
-    const remaining = removeOneFace(hand, t);
+    const remaining = removeFirstFace(hand, t);
     const sh = shanten({ hand: remaining, exposedMelds, ...special });
     if (sh < minShanten) minShanten = sh;
     partial.push({
@@ -241,15 +240,4 @@ function compareDiscardScore(a: DiscardScore, b: DiscardScore): number {
   if (a.ukeire !== b.ukeire) return b.ukeire - a.ukeire;
   if (a.yakuhaiPairs !== b.yakuhaiPairs) return b.yakuhaiPairs - a.yakuhaiPairs;
   return b.safety - a.safety;
-}
-
-function faceKey(t: Tile): string {
-  return t.kind === 'suit' ? `s:${t.suit}:${t.rank}` : `h:${t.honor}`;
-}
-
-function removeOneFace(hand: readonly Tile[], target: Tile): Tile[] {
-  const out = [...hand];
-  const i = out.findIndex((t) => sameFace(t, target));
-  if (i >= 0) out.splice(i, 1);
-  return out;
 }
