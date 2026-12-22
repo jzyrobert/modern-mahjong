@@ -18,3 +18,4 @@ export * from './analysis.js';
 export * from './puzzle.js';
 export * from './presets.js';
 export * from './coaching.js';
+export * from './drills.js';
