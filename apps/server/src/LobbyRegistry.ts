@@ -90,12 +90,59 @@ export class LobbyRegistry implements DurableObject {
       return new Response('ok');
     }
     if (req.method === 'GET' && url.pathname === '/list') {
+      const faanMinRaw = url.searchParams.get('faanMin')?.trim() ?? '';
+      let faanMinFilter: 0 | 1 | 3 | 5 | undefined;
+      if (faanMinRaw !== '') {
+        const parsed = Number(faanMinRaw);
+        if (parsed !== 0 && parsed !== 1 && parsed !== 3 && parsed !== 5) {
+          return new Response(JSON.stringify({ error: 'invalid faanMin filter' }), {
+            status: 400,
+            headers: { 'Content-Type': 'application/json', ...CORS_HEADERS },
+          });
+        }
+        faanMinFilter = parsed;
+      }
+
+      const openSeatRaw = url.searchParams.get('hasOpenSeat')?.trim() ?? '';
+      let openSeatFilter: boolean | undefined;
+      if (openSeatRaw !== '') {
+        if (openSeatRaw !== 'true' && openSeatRaw !== 'false') {
+          return new Response(JSON.stringify({ error: 'invalid hasOpenSeat filter' }), {
+            status: 400,
+            headers: { 'Content-Type': 'application/json', ...CORS_HEADERS },
+          });
+        }
+        openSeatFilter = openSeatRaw === 'true';
+      }
+
+      const phaseRaw = url.searchParams.get('phase')?.trim() ?? '';
+      let phaseFilter: 'waiting' | 'turn' | undefined;
+      if (phaseRaw !== '') {
+        if (phaseRaw !== 'waiting' && phaseRaw !== 'turn') {
+          return new Response(JSON.stringify({ error: 'invalid phase filter' }), {
+            status: 400,
+            headers: { 'Content-Type': 'application/json', ...CORS_HEADERS },
+          });
+        }
+        phaseFilter = phaseRaw;
+      }
+
       await this.evictStale(Date.now());
-      const body: ListLobbiesResponse = {
-        lobbies: [...this.entries.values()]
-          .map((e) => e.summary)
-          .sort((a, b) => a.code.localeCompare(b.code)),
-      };
+      const lobbies = [...this.entries.values()]
+        .map((e) => e.summary)
+        .filter((s) => {
+          if (faanMinFilter !== undefined && s.rules.faanMin !== faanMinFilter) return false;
+          if (openSeatFilter !== undefined) {
+            const hasOpen = s.humanCount + s.botCount < s.totalSeats;
+            if (hasOpen !== openSeatFilter) return false;
+          }
+          if (phaseFilter === 'waiting' && s.isInProgress) return false;
+          if (phaseFilter === 'turn' && !s.isInProgress) return false;
+          return true;
+        })
+        .sort((a, b) => lobbySortRank(a) - lobbySortRank(b) || a.code.localeCompare(b.code));
+
+      const body: ListLobbiesResponse = { lobbies };
       return new Response(JSON.stringify(body), {
         headers: {
           'Content-Type': 'application/json',
@@ -226,4 +273,15 @@ export class LobbyRegistry implements DurableObject {
     }
     if (evictCodes.length > 0) await this.state.storage.delete(evictCodes);
   }
+}
+
+/**
+ * Sort priority for public lobby listing:
+ *   0 — joinable waiting room (has open seat and not yet in progress)
+ *   1 — full waiting room (waiting, all 4 seats occupied)
+ *   2 — active in-progress match
+ */
+function lobbySortRank(s: LobbySummary): number {
+  if (s.isInProgress) return 2;
+  return s.humanCount + s.botCount < s.totalSeats ? 0 : 1;
 }

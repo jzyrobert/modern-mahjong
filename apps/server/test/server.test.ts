@@ -290,7 +290,7 @@ describe('worker router (src/index.ts)', () => {
     });
   });
 
-  it('proxies GET /lobbies and answers OPTIONS preflight', async () => {
+  it('proxies GET /lobbies (forwarding filter query params) and answers OPTIONS preflight', async () => {
     const env = makeEnv();
     const pre = await worker.fetch(
       new Request('https://worker.test/lobbies', { method: 'OPTIONS' }),
@@ -300,9 +300,20 @@ describe('worker router (src/index.ts)', () => {
     expect(pre.status).toBe(200);
     expect(pre.headers.get('Access-Control-Allow-Origin')).toBe('*');
 
-    const res = await worker.fetch(new Request('https://worker.test/lobbies'), env, fakeCtx);
+    const res = await worker.fetch(
+      new Request('https://worker.test/lobbies?faanMin=3&hasOpenSeat=true&phase=waiting'),
+      env,
+      fakeCtx,
+    );
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ lobbies: [] });
+
+    const stub = (env.LobbyRegistry.get as ReturnType<typeof vi.fn>).mock.results[0]?.value as {
+      fetch: ReturnType<typeof vi.fn>;
+    };
+    expect(stub.fetch).toHaveBeenCalledWith(
+      'http://internal/list?faanMin=3&hasOpenSeat=true&phase=waiting',
+    );
   });
 
   it('rejects invalid match codes with 400 and blocks direct LobbyRegistry party routing with 404', async () => {
@@ -657,6 +668,67 @@ describe('LobbyRegistry DO', () => {
       new Request('http://internal/quick-match', { method: 'POST', body: '{}' }),
     );
     expect(errRes.status).toBe(503);
+  });
+
+  it('sorts joinable waiting rooms first and filters GET /list by faanMin, hasOpenSeat, and phase', async () => {
+    const { state } = createFakeLobbyState();
+    const registry = new LobbyRegistry(state);
+
+    const register = (code: string, patch: Partial<ReturnType<typeof sampleSummary>>) =>
+      registry.fetch(
+        new Request('http://internal/register', {
+          method: 'POST',
+          body: JSON.stringify({ code, summary: { ...sampleSummary(code), ...patch } }),
+        }),
+      );
+
+    await register('ACTV1', { humanCount: 2, botCount: 2, isInProgress: true });
+    await register('FULL1', { humanCount: 2, botCount: 2, isInProgress: false });
+    await register('OPEN3', {
+      humanCount: 1,
+      botCount: 0,
+      isInProgress: false,
+      rules: { ...sampleSummary('OPEN3').rules, faanMin: 3 },
+    });
+    await register('OPEN0', { humanCount: 1, botCount: 1, isInProgress: false });
+
+    // Default unfiltered list: open waiting rooms first (alphabetical), then full waiting, then in-progress.
+    const allRes = await registry.fetch(new Request('http://internal/list'));
+    expect(allRes.status).toBe(200);
+    const all = (await allRes.json()) as { lobbies: { code: string }[] };
+    expect(all.lobbies.map((l) => l.code)).toEqual(['OPEN0', 'OPEN3', 'FULL1', 'ACTV1']);
+
+    // Filter by faanMin=3.
+    const faan3 = (await (
+      await registry.fetch(new Request('http://internal/list?faanMin=3'))
+    ).json()) as { lobbies: { code: string }[] };
+    expect(faan3.lobbies.map((l) => l.code)).toEqual(['OPEN3']);
+
+    // Filter by hasOpenSeat=true.
+    const openOnly = (await (
+      await registry.fetch(new Request('http://internal/list?hasOpenSeat=true'))
+    ).json()) as { lobbies: { code: string }[] };
+    expect(openOnly.lobbies.map((l) => l.code)).toEqual(['OPEN0', 'OPEN3']);
+
+    // Filter by phase=turn vs phase=waiting.
+    const activeOnly = (await (
+      await registry.fetch(new Request('http://internal/list?phase=turn'))
+    ).json()) as { lobbies: { code: string }[] };
+    expect(activeOnly.lobbies.map((l) => l.code)).toEqual(['ACTV1']);
+
+    const waitingOpen = (await (
+      await registry.fetch(new Request('http://internal/list?phase=waiting&hasOpenSeat=true'))
+    ).json()) as { lobbies: { code: string }[] };
+    expect(waitingOpen.lobbies.map((l) => l.code)).toEqual(['OPEN0', 'OPEN3']);
+
+    // Invalid filter values return 400.
+    expect((await registry.fetch(new Request('http://internal/list?faanMin=99'))).status).toBe(400);
+    expect(
+      (await registry.fetch(new Request('http://internal/list?hasOpenSeat=maybe'))).status,
+    ).toBe(400);
+    expect((await registry.fetch(new Request('http://internal/list?phase=bogus'))).status).toBe(
+      400,
+    );
   });
 });
 

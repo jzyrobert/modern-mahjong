@@ -373,11 +373,40 @@ async function summary(req: Request, env: StatsEnv): Promise<Response> {
     Record<string, unknown>[]
   >;
 
+  // Shared replay totals (`0003_replays.sql`). Queried separately with graceful
+  // fallback so older D1 deployments that have not yet migrated `replays` keep
+  // serving `/stats/summary` without error.
+  const sinceMs = Date.parse(`${since}T00:00:00Z`);
+  let totalReplays = 0;
+  let recentReplays = 0;
+  let totalReplayViews = 0;
+  try {
+    const replayRes = await db.batch([
+      db
+        .prepare(
+          `SELECT COUNT(*) AS totalReplays,
+                  COALESCE(SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), 0) AS recentReplays,
+                  COALESCE(SUM(views), 0) AS totalReplayViews
+           FROM replays`,
+        )
+        .bind(sinceMs),
+    ]);
+    const rRow = replayRes[0]?.results?.[0] as Record<string, unknown> | undefined;
+    totalReplays = Number(rRow?.totalReplays ?? 0);
+    recentReplays = Number(rRow?.recentReplays ?? 0);
+    totalReplayViews = Number(rRow?.totalReplayViews ?? 0);
+  } catch {
+    // Graceful fallback when the `replays` table is not present yet.
+  }
+
   const body = JSON.stringify({
     days,
     since,
     players: Number(rows.players[0]?.n ?? 0),
     newPlayers: Number(rows.newPlayers[0]?.n ?? 0),
+    totalReplays,
+    recentReplays,
+    totalReplayViews,
     modes: rows.modes,
     hands: rows.hands,
     daily: mergeByKey('day', {

@@ -75,14 +75,14 @@ export default {
     if (replays) return replays;
 
     // Public lobby-browser endpoint. Proxies to the singleton
-    // `LobbyRegistry` DO, which keeps the live summary map.
+    // `LobbyRegistry` DO, forwarding optional filter query parameters.
     if (url.pathname === '/lobbies' && (req.method === 'GET' || req.method === 'OPTIONS')) {
       if (req.method === 'OPTIONS') {
         return new Response(null, { headers: CORS_PREFLIGHT_HEADERS });
       }
       const id = env.LobbyRegistry.idFromName('global');
       const stub = env.LobbyRegistry.get(id);
-      return stub.fetch('http://internal/list');
+      return stub.fetch(`http://internal/list${url.search}`);
     }
 
     // Quick-match queue: match into an open waiting lobby (optionally filtered
