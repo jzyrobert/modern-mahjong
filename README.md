@@ -9,28 +9,35 @@ The web build runs at <https://modern-mahjong.pages.dev>. See the design plan in
 ```
 packages/
   game-logic/     # Pure TS engine: tiles, state, shanten, scoring (incl. HK
-                  # exponential payouts, faanMax cap, 全帶么, multi-hand wind
-                  # progression), claims, deterministic `reduce(state, action,
-                  # nowMs?)`. Driven by a state-scoped XState v5 machine — see
-                  # `docs/state-diagram.md`.
+                  # exponential payouts, faanMax cap, 全帶么, opt-in extendedYaku:
+                  # 三暗刻/一條龍/全求人/無字, multi-hand wind progression),
+                  # claims, tenpaiWaitBreakdown, replay decision analysis
+                  # (analyzeDiscardDecision / analyzeClaimDecision), tactical
+                  # puzzle generator (generatePuzzle), deterministic
+                  # `reduce(state, action, nowMs?)`. Driven by a state-scoped
+                  # XState v5 machine — see `docs/state-diagram.md`.
   protocol/       # Shared client ↔ server message types, `PROTOCOL_VERSION`,
-                  # and strict zod schemas (`clientMessageSchema`, `serverMessageSchema`)
-  bots/           # AI strategies (simple / heuristic / strong / passive) with
-                  # kong support and `PublicPlayerView`
+                  # structured `matchSummary`, and strict zod schemas
+                  # (`clientMessageSchema`, `serverMessageSchema`)
+  bots/           # AI strategies (simple / heuristic / rules-aware strong /
+                  # passive) with kong support and `PublicPlayerView`
   match-session/  # Shared engine session wrapper (server DO + solo/LAN host);
                   # owns snapshot/restore, seat auth, hidden-info state projection,
                   # reconnect grace, `serverMessageSchema` contract tests, and timers
 apps/
-  server/         # partyserver Worker (online matches, lobby registry,
-                  # `POST /quick-match`, `POST/GET /replays`, `GET /health`,
-                  # D1 stats + `[observability]`)
+  server/         # partyserver Worker (online matches + 30-min abandoned-room
+                  # DO TTL cleanup, lobby registry, rate-limited `POST /quick-match`
+                  # & `POST /stats/event`, `POST/GET /replays?q=&offset=&limit=`,
+                  # `GET`/`HEAD /health`, D1 stats + `[observability]`)
   client/         # Expo Router + Metro offline PWA — one codebase for web
-                  # (lazy-loaded Three.js 3D default + classic fallback via
-                  # react-native-web, `manifest.webmanifest` + `sw.js`) +
-                  # Android (+ iOS local dev), packaged via EAS Build.
+                  # (lazy-loaded Three.js 3D default incl. 3D spectators + classic
+                  # fallback via react-native-web, `manifest.webmanifest` + `sw.js`,
+                  # typed i18n `en`/`zh-HK`/`zh-Hans` + Cantonese/Mandarin terms,
+                  # opt-in high-contrast corner-index `tileAssist`) + Android
+                  # (+ iOS local dev), packaged via EAS Build.
                   # Routes: `/` (lobby + Quick Match + invite links/QR), `/match`,
                   # `/learn` (beginner course), `/tiles` (pocket tile guide),
-                  # `/replays` (local library + filter + cloud share links),
+                  # `/replays` (local library + search/filter + cloud share links),
                   # `/stats` (local personal stats & yaku checklist).
   client/src/three/
                   # Web-only Three.js 3D render layer — see `ARCHITECTURE.md`
@@ -104,7 +111,7 @@ pnpm --filter @mahjong/client e2e          # Playwright against the static bundl
 
 Notes for anyone running this for the first time:
 
-- **`pnpm test` runs in a few seconds** (~10s total; requires **Node 22.13+** for the server tests' built-in `node:sqlite`) — covers engine reducers, shanten, scoring, claim flows, the heuristic ranker, the bots, the protocol schemas, `MatchSession` snapshot/restore, server stats aggregation, and client unit tests. Run `pnpm -r --filter="./packages/*" test` as a faster inner loop while iterating on `packages/`.
+- **`pnpm test` runs in a few seconds** (~10s total; requires **Node 22.13+** for the server tests' built-in `node:sqlite`) — covers engine reducers, shanten, scoring, claim flows, the heuristic ranker, the bots, the protocol schemas, `MatchSession` snapshot/restore, server stats aggregation, Playwright shard validation, doc-link integrity (`apps/client/src/docs-links.test.ts`), and client unit tests. Run `pnpm -r --filter="./packages/*" test` as a faster inner loop while iterating on `packages/`.
 - **E2e serves `apps/client/dist/`, not the dev server.** Playwright's `webServer` runs `npx serve dist`. If you skip `export-web` (or forget to rebuild after a code change) you'll be testing a stale bundle and may see confusing failures. CI always runs `export-web` immediately before Playwright; do the same locally.
 - **First-run Playwright setup**: `pnpm --filter @mahjong/client exec playwright install chromium` if you don't have the browser cached. After that, `pnpm --filter @mahjong/client e2e` runs the whole suite (~50s on a laptop). To run a single spec, drop down to Playwright directly:
   ```sh

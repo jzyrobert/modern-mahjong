@@ -48,6 +48,7 @@ const SHARD_1_SPECS = [
   'lobby-name-edit.spec.ts',
   'lobby-rule-prefs.spec.ts',
   'players-sheet.spec.ts',
+  'wave45-features.spec.ts',
   // 3D tutorial coach-marks (~271 s) + 3D settings preview (~133 s).
   'three-settings.spec.ts',
   'three-tutorial.spec.ts',
