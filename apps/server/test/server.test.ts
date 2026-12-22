@@ -60,7 +60,11 @@ import {
 } from '@mahjong/protocol';
 import { LobbyRegistry, MAX_LOBBIES, STALE_MS } from '../src/LobbyRegistry.js';
 import { LOBBY_HEARTBEAT_MS, MatchRoom } from '../src/MatchRoom.js';
-import worker, { type Env, resetQuickMatchRateLimits } from '../src/index.js';
+import worker, {
+  type Env,
+  resetLobbiesRateLimits,
+  resetQuickMatchRateLimits,
+} from '../src/index.js';
 
 function createFakeDoStorage() {
   const map = new Map<string, unknown>();
@@ -262,6 +266,7 @@ describe('worker router (src/index.ts)', () => {
 
   beforeEach(() => {
     resetQuickMatchRateLimits();
+    resetLobbiesRateLimits();
   });
 
   it('serves GET and HEAD /health with ok, d1, statsConfigured, and protocolVersion diagnostics', async () => {
@@ -457,6 +462,67 @@ describe('worker router (src/index.ts)', () => {
       fakeCtx,
     );
     expect(unbound.status).toBe(503);
+  });
+
+  it('attaches X-Request-Id on all HTTP responses (reusing cf-ray or generating hex) and logs requestId', async () => {
+    const env = makeEnv();
+
+    // Reuses Cloudflare cf-ray header when present.
+    const withRay = await worker.fetch(
+      new Request('https://worker.test/health', { headers: { 'cf-ray': '8a1b2c3d4e5f-HKG' } }),
+      env,
+      fakeCtx,
+    );
+    expect(withRay.status).toBe(200);
+    expect(withRay.headers.get('X-Request-Id')).toBe('8a1b2c3d4e5f-HKG');
+    expect(withRay.headers.get('Access-Control-Expose-Headers')).toContain('X-Request-Id');
+
+    // Generates a 16-char hex ID when cf-ray is absent (including on 404 responses).
+    const generated = await worker.fetch(new Request('https://worker.test/nope'), env, fakeCtx);
+    expect(generated.status).toBe(404);
+    expect(generated.headers.get('X-Request-Id')).toMatch(/^[0-9a-f]{16}$/);
+  });
+
+  it('sets Cache-Control: public, max-age=2 on unfiltered GET /lobbies and rate-limits at 60/60s with 429', async () => {
+    const env = makeEnv();
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const unfiltered = await worker.fetch(
+        new Request('https://worker.test/lobbies', {
+          headers: { 'CF-Connecting-IP': '198.51.100.77', 'cf-ray': 'ray-lob-1' },
+        }),
+        env,
+        fakeCtx,
+      );
+      expect(unfiltered.status).toBe(200);
+      expect(unfiltered.headers.get('Cache-Control')).toBe('public, max-age=2');
+      expect(unfiltered.headers.get('X-Request-Id')).toBe('ray-lob-1');
+
+      for (let i = 1; i < 60; i++) {
+        const res = await worker.fetch(
+          new Request('https://worker.test/lobbies', {
+            headers: { 'CF-Connecting-IP': '198.51.100.77' },
+          }),
+          env,
+          fakeCtx,
+        );
+        expect(res.status).toBe(200);
+      }
+
+      const limited = await worker.fetch(
+        new Request('https://worker.test/lobbies', {
+          headers: { 'CF-Connecting-IP': '198.51.100.77', 'cf-ray': 'ray-lob-429' },
+        }),
+        env,
+        fakeCtx,
+      );
+      expect(limited.status).toBe(429);
+      expect(Number(limited.headers.get('Retry-After'))).toBeGreaterThanOrEqual(1);
+      expect(limited.headers.get('X-Request-Id')).toBe('ray-lob-429');
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('"requestId":"ray-lob-429"'));
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 });
 
@@ -700,13 +766,14 @@ describe('LobbyRegistry DO', () => {
     // Default unfiltered list: open waiting rooms first (alphabetical), then full waiting, then in-progress.
     const allRes = await registry.fetch(new Request('http://internal/list'));
     expect(allRes.status).toBe(200);
+    expect(allRes.headers.get('Cache-Control')).toBe('public, max-age=2');
     const all = (await allRes.json()) as { lobbies: { code: string }[] };
     expect(all.lobbies.map((l) => l.code)).toEqual(['OPEN0', 'OPEN3', 'FULL1', 'ACTV1']);
 
-    // Filter by faanMin=3.
-    const faan3 = (await (
-      await registry.fetch(new Request('http://internal/list?faanMin=3'))
-    ).json()) as { lobbies: { code: string }[] };
+    // Filter by faanMin=3 (filtered responses stay no-store).
+    const faan3Res = await registry.fetch(new Request('http://internal/list?faanMin=3'));
+    expect(faan3Res.headers.get('Cache-Control')).toBe('no-store');
+    const faan3 = (await faan3Res.json()) as { lobbies: { code: string }[] };
     expect(faan3.lobbies.map((l) => l.code)).toEqual(['OPEN3']);
 
     // Filter by hasOpenSeat=true.

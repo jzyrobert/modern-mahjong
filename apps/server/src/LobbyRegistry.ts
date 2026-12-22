@@ -162,11 +162,17 @@ export class LobbyRegistry implements DurableObject {
         })
         .sort((a, b) => lobbySortRank(a) - lobbySortRank(b) || a.code.localeCompare(b.code));
 
+      const isFiltered =
+        faanMinFilter !== undefined ||
+        openSeatFilter !== undefined ||
+        phaseFilter !== undefined ||
+        matchLengthFilter !== undefined;
       const body: ListLobbiesResponse = { lobbies };
       return new Response(JSON.stringify(body), {
         headers: {
           'Content-Type': 'application/json',
           ...CORS_HEADERS,
+          'Cache-Control': isFiltered ? 'no-store' : 'public, max-age=2',
         },
       });
     }

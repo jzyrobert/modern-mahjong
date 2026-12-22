@@ -187,7 +187,11 @@ export type ClientMessage =
   /** Host-only; server enforces seat-empty + between-hands phase. */
   | { t: 'seatBot'; seat: Seat; kind: SessionBotKind }
   /** Host-only; frees the seat for a joiner. */
-  | { t: 'unseatBot'; seat: Seat };
+  | { t: 'unseatBot'; seat: Seat }
+  /** Host-only; transfers host privileges to another connected human seat between hands. */
+  | { t: 'transferHost'; seat: Seat }
+  /** Host-only; removes a guest or bot from a seat while in the waiting room. */
+  | { t: 'kickSeat'; seat: Seat };
 
 export interface SeatMatchStats {
   seat: Seat;
@@ -276,6 +280,20 @@ export const unseatBotSchema = z.object({
   t: z.literal('unseatBot'),
   seat: seatLiteral,
 });
+
+export const transferHostSchema = z
+  .object({
+    t: z.literal('transferHost'),
+    seat: seatLiteral,
+  })
+  .strict();
+
+export const kickSeatSchema = z
+  .object({
+    t: z.literal('kickSeat'),
+    seat: seatLiteral,
+  })
+  .strict();
 
 const suitSchema = z.enum(['man', 'pin', 'sou']);
 const suitRankSchema = z.union([
@@ -400,6 +418,8 @@ export const clientMessageSchema = z.union([
   pingSchema,
   seatBotSchema,
   unseatBotSchema,
+  transferHostSchema,
+  kickSeatSchema,
 ]);
 
 export type ParsedClientMessage = z.infer<typeof clientMessageSchema>;

@@ -8,7 +8,7 @@ import {
   cloudReplayUploadSchema,
   sanitizeWireText,
 } from '@mahjong/protocol';
-import { logEvent } from './log.js';
+import { logEvent, requestIdOf } from './log.js';
 
 /**
  * Cloud replay share links backed by D1 (`migrations/0003_replays.sql`):
@@ -189,6 +189,8 @@ export interface HandleReplaysOptions {
   maxRows?: number;
   /** Override max retention age in ms (defaults to `REPLAY_MAX_AGE_MS`). */
   maxAgeMs?: number;
+  /** Optional correlation ID forwarded from the Worker router. */
+  requestId?: string;
 }
 
 /** Returns a response for `/replays` or `/replays/:id`, or `null` for other paths. */
@@ -205,12 +207,14 @@ export async function handleReplays(
     return new Response(null, { headers: { ...CORS_HEADERS, ...SECURITY_HEADERS } });
   }
 
+  const requestId = opts.requestId ?? requestIdOf(req);
+
   if (pathname === '/replays' && req.method === 'POST') {
-    return uploadReplay(req, env, opts);
+    return uploadReplay(req, env, opts, requestId);
   }
 
   if (pathname === '/replays' && req.method === 'GET') {
-    return listReplays(req, env);
+    return listReplays(req, env, requestId);
   }
 
   if (pathname.startsWith('/replays/') && req.method === 'GET') {
@@ -221,7 +225,7 @@ export async function handleReplays(
         headers: JSON_NO_STORE_HEADERS,
       });
     }
-    return fetchReplay(req, decodeURIComponent(rest), env, ctx);
+    return fetchReplay(req, decodeURIComponent(rest), env, ctx, requestId);
   }
 
   return new Response(JSON.stringify({ error: 'not found' }), {
@@ -234,6 +238,7 @@ async function uploadReplay(
   req: Request,
   env: ReplaysEnv,
   opts: HandleReplaysOptions,
+  requestId: string,
 ): Promise<Response> {
   const db = env.STATS ?? env.STATS_DB;
   if (!db) {
@@ -247,6 +252,7 @@ async function uploadReplay(
   const clientIp = req.headers.get('cf-connecting-ip') ?? 'anonymous';
   if (!allowUpload(clientIp, now)) {
     logEvent('warn', 'replay_rate_limited', {
+      requestId,
       clientKey: clientIp === 'anonymous' ? 'anon' : 'ip',
     });
     return new Response(JSON.stringify({ error: 'too many replay uploads' }), {
@@ -320,14 +326,14 @@ async function uploadReplay(
         .bind(maxRows),
     ]);
   } catch (e) {
-    logEvent('error', 'replay_write_error', { id, error: String(e) });
+    logEvent('error', 'replay_write_error', { requestId, id, error: String(e) });
     return new Response(JSON.stringify({ error: 'failed to store replay' }), {
       status: 500,
       headers: JSON_NO_STORE_HEADERS,
     });
   }
 
-  logEvent('info', 'replay_created', { id, sizeBytes, frames: record.frames.length });
+  logEvent('info', 'replay_created', { requestId, id, sizeBytes, frames: record.frames.length });
   const resBody: CloudReplayCreateResponse = { id, createdAt: now };
   return new Response(JSON.stringify(resBody), {
     status: 201,
@@ -395,7 +401,7 @@ const REPLAY_LIST_SELECT = `SELECT id, created_at, title, views, size_bytes,
   END AS mode
 FROM replays`;
 
-async function listReplays(req: Request, env: ReplaysEnv): Promise<Response> {
+async function listReplays(req: Request, env: ReplaysEnv, requestId: string): Promise<Response> {
   const db = env.STATS ?? env.STATS_DB;
   if (!db) {
     return new Response(JSON.stringify({ error: 'replays not configured' }), {
@@ -453,7 +459,7 @@ async function listReplays(req: Request, env: ReplaysEnv): Promise<Response> {
     const res = await db.batch([stmt]);
     rows = (res[0]?.results ?? []) as ReplayListRow[];
   } catch (e) {
-    logEvent('error', 'replay_list_error', { limit, offset, error: String(e) });
+    logEvent('error', 'replay_list_error', { requestId, limit, offset, error: String(e) });
     return new Response(JSON.stringify({ error: 'failed to list replays' }), {
       status: 500,
       headers: JSON_NO_STORE_HEADERS,
@@ -483,6 +489,7 @@ async function fetchReplay(
   id: string,
   env: ReplaysEnv,
   ctx: ExecutionContext,
+  requestId: string,
 ): Promise<Response> {
   const db = env.STATS ?? env.STATS_DB;
   if (!db) {
@@ -519,7 +526,7 @@ async function fetchReplay(
     ]);
     row = res[0]?.results?.[0] as ReplayRow | undefined;
   } catch (e) {
-    logEvent('error', 'replay_read_error', { id, error: String(e) });
+    logEvent('error', 'replay_read_error', { requestId, id, error: String(e) });
     return new Response(JSON.stringify({ error: 'failed to load replay' }), {
       status: 500,
       headers: JSON_NO_STORE_HEADERS,
@@ -537,7 +544,7 @@ async function fetchReplay(
   try {
     payload = JSON.parse(row.payload) as CloudReplayResponse['payload'];
   } catch (e) {
-    logEvent('error', 'replay_corrupt_payload', { id, error: String(e) });
+    logEvent('error', 'replay_corrupt_payload', { requestId, id, error: String(e) });
     return new Response(JSON.stringify({ error: 'corrupt replay payload' }), {
       status: 500,
       headers: JSON_NO_STORE_HEADERS,
@@ -548,7 +555,9 @@ async function fetchReplay(
     db
       .batch([db.prepare('UPDATE replays SET views = views + 1 WHERE id = ?').bind(id)])
       .then(() => undefined)
-      .catch((e) => logEvent('warn', 'replay_view_increment_error', { id, error: String(e) })),
+      .catch((e) =>
+        logEvent('warn', 'replay_view_increment_error', { requestId, id, error: String(e) }),
+      ),
   );
 
   const resBody: CloudReplayResponse = {

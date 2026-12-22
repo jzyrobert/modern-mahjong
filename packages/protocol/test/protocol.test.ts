@@ -268,12 +268,18 @@ describe('protocol — message parsing', () => {
     }
   });
 
-  it('accepts valid seatBot / unseatBot (including strong) and rejects invalid ones', () => {
+  it('accepts valid seatBot / unseatBot / transferHost / kickSeat and rejects invalid ones', () => {
     expect(parseClientMessage({ t: 'seatBot', seat: 1, kind: 'heuristic' }).ok).toBe(true);
     expect(parseClientMessage({ t: 'seatBot', seat: 1, kind: 'strong' }).ok).toBe(true);
     expect(parseClientMessage({ t: 'seatBot', seat: 4, kind: 'heuristic' }).ok).toBe(false);
     expect(parseClientMessage({ t: 'seatBot', seat: 1, kind: 'genius' }).ok).toBe(false);
     expect(parseClientMessage({ t: 'unseatBot', seat: 2 }).ok).toBe(true);
+    expect(parseClientMessage({ t: 'transferHost', seat: 1 }).ok).toBe(true);
+    expect(parseClientMessage({ t: 'transferHost', seat: 4 }).ok).toBe(false);
+    expect(parseClientMessage({ t: 'transferHost', seat: 1, extra: true }).ok).toBe(false);
+    expect(parseClientMessage({ t: 'kickSeat', seat: 2 }).ok).toBe(true);
+    expect(parseClientMessage({ t: 'kickSeat', seat: -1 }).ok).toBe(false);
+    expect(parseClientMessage({ t: 'kickSeat', seat: 2, reason: 'spam' }).ok).toBe(false);
   });
 });
 
