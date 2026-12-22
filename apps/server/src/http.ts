@@ -1,0 +1,105 @@
+/**
+ * Unified HTTP response security, CORS, and request-correlation middleware
+ * shared across all Cloudflare Worker routes (`index.ts`, `stats.ts`,
+ * `replays.ts`).
+ */
+
+export const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+} as const;
+
+export const DEFAULT_CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, HEAD, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, If-None-Match',
+  'Access-Control-Expose-Headers': 'ETag, X-Request-Id',
+  'Access-Control-Max-Age': '86400',
+} as const;
+
+export const DASHBOARD_SECURITY_HEADERS = {
+  'Content-Type': 'text/html; charset=utf-8',
+  'Cache-Control': 'no-store',
+  'Content-Security-Policy':
+    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+} as const;
+
+/** Build a hardened CORS preflight (`OPTIONS`) response. */
+export function corsPreflightResponse(
+  methods: string = DEFAULT_CORS_HEADERS['Access-Control-Allow-Methods'],
+  allowHeaders: string = DEFAULT_CORS_HEADERS['Access-Control-Allow-Headers'],
+): Response {
+  return new Response(null, {
+    status: 200,
+    headers: {
+      ...DEFAULT_CORS_HEADERS,
+      'Access-Control-Allow-Methods': methods,
+      'Access-Control-Allow-Headers': allowHeaders,
+      ...SECURITY_HEADERS,
+    },
+  });
+}
+
+/** Build a hardened JSON response with CORS and security headers. */
+export function jsonResponse(
+  body: unknown,
+  opts: {
+    status?: number;
+    cacheControl?: string;
+    headers?: Record<string, string>;
+  } = {},
+): Response {
+  return new Response(JSON.stringify(body), {
+    status: opts.status ?? 200,
+    headers: {
+      ...DEFAULT_CORS_HEADERS,
+      ...SECURITY_HEADERS,
+      'Content-Type': 'application/json',
+      'Cache-Control': opts.cacheControl ?? 'no-store',
+      ...opts.headers,
+    },
+  });
+}
+
+/** Build a hardened `405 Method Not Allowed` response with an `Allow` header. */
+export function methodNotAllowedResponse(allow: string): Response {
+  return jsonResponse({ error: 'method not allowed' }, { status: 405, headers: { Allow: allow } });
+}
+
+/**
+ * Apply unified security headers (`X-Content-Type-Options`, `Referrer-Policy`),
+ * `X-Request-Id`, and CORS exposure to any Worker HTTP response while leaving
+ * `101` WebSocket upgrade responses untouched.
+ */
+export function hardenResponse(res: Response, requestId: string): Response {
+  if (res.status === 101) return res;
+  const headers = new Headers(res.headers);
+  if (!headers.has('X-Content-Type-Options')) {
+    headers.set('X-Content-Type-Options', 'nosniff');
+  }
+  if (!headers.has('Referrer-Policy')) {
+    headers.set('Referrer-Policy', 'no-referrer');
+  }
+  headers.set('X-Request-Id', requestId);
+
+  const isHtml = (headers.get('Content-Type') ?? '').toLowerCase().includes('text/html');
+  if (!isHtml && !headers.has('Access-Control-Allow-Origin')) {
+    headers.set('Access-Control-Allow-Origin', '*');
+  }
+  if (headers.has('Access-Control-Allow-Origin')) {
+    const existing = headers.get('Access-Control-Expose-Headers');
+    if (!existing) {
+      headers.set('Access-Control-Expose-Headers', 'X-Request-Id');
+    } else if (!existing.toLowerCase().includes('x-request-id')) {
+      headers.set('Access-Control-Expose-Headers', `${existing}, X-Request-Id`);
+    }
+  }
+  return new Response(res.body, {
+    status: res.status,
+    statusText: res.statusText,
+    headers,
+  });
+}

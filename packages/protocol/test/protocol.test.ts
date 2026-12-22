@@ -4,10 +4,12 @@ import {
   BOT_NAME_POOL,
   CODE_ALPHABET,
   PROTOCOL_VERSION,
+  REPLAY_MAX_FRAMES,
   botDisplayName,
   cloudReplayUploadSchema,
   generateMatchCode,
   hasControlCharacters,
+  hasDangerousObjectKeys,
   isValidMatchCode,
   lobbySummarySchema,
   parseClientMessage,
@@ -403,6 +405,30 @@ describe('protocol — cloudReplayUploadSchema', () => {
       false,
     );
     expect(cloudReplayUploadSchema.safeParse({ ...valid, version: 2 }).success).toBe(false);
+
+    // Frame cap (<= REPLAY_MAX_FRAMES = 2000) and recursive prototype-pollution key rejection.
+    expect(REPLAY_MAX_FRAMES).toBe(2000);
+    const tooManyFrames = Array.from({ length: REPLAY_MAX_FRAMES + 1 }, (_, i) => ({
+      seq: i,
+      ts: i,
+      state: {},
+      events: [],
+    }));
+    expect(
+      cloudReplayUploadSchema.safeParse({
+        ...valid,
+        record: { ...valid.record, frames: tooManyFrames },
+      }).success,
+    ).toBe(false);
+
+    const polluted = JSON.parse(
+      JSON.stringify(valid).replace('"phase":"waiting"', '"__proto__":{"polluted":true}'),
+    );
+    expect(hasDangerousObjectKeys(polluted)).toBe(true);
+    expect(cloudReplayUploadSchema.safeParse(polluted).success).toBe(false);
+    expect(hasDangerousObjectKeys({ nested: { constructor: {} } })).toBe(true);
+    expect(hasDangerousObjectKeys({ nested: { prototype: {} } })).toBe(true);
+    expect(hasDangerousObjectKeys(valid)).toBe(false);
   });
 });
 

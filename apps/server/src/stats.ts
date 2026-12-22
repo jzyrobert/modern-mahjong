@@ -1,4 +1,11 @@
 import { type StatsEvent, parseStatsEvent } from '@mahjong/protocol';
+import {
+  DASHBOARD_SECURITY_HEADERS,
+  SECURITY_HEADERS,
+  corsPreflightResponse,
+  hardenResponse,
+  methodNotAllowedResponse,
+} from './http.js';
 import { logEvent, requestIdOf } from './log.js';
 import { SlidingWindowLimiter, clientIpOf } from './rate-limit.js';
 import { STATS_DASHBOARD_HTML } from './stats-dashboard.js';
@@ -23,16 +30,7 @@ const CORS = {
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type',
   'Access-Control-Max-Age': '86400',
-} as const;
-
-const DASHBOARD_SECURITY_HEADERS = {
-  'Content-Type': 'text/html; charset=utf-8',
-  'Cache-Control': 'no-store',
-  'Content-Security-Policy':
-    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
-  'X-Content-Type-Options': 'nosniff',
-  'X-Frame-Options': 'DENY',
-  'Referrer-Policy': 'no-referrer',
+  ...SECURITY_HEADERS,
 } as const;
 
 /** Allowed summary ranges — bounds `summaryCache` to 6 keys max and blocks cache-busting DoS. */
@@ -47,13 +45,29 @@ export async function handleStats(
 ): Promise<Response | null> {
   const { pathname } = new URL(req.url);
   if (pathname !== '/stats' && !pathname.startsWith('/stats/')) return null;
-  if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
-  if (pathname === '/stats/event' && req.method === 'POST') return ingest(req, env, ctx, requestId);
-  if (pathname === '/stats/summary' && req.method === 'GET') return summary(req, env, requestId);
-  if (pathname === '/stats' && req.method === 'GET') {
-    return new Response(STATS_DASHBOARD_HTML, { headers: DASHBOARD_SECURITY_HEADERS });
+  if (req.method === 'OPTIONS') {
+    return hardenResponse(corsPreflightResponse('GET, POST, OPTIONS', 'Content-Type'), requestId);
   }
-  return new Response('Not found', { status: 404, headers: CORS });
+  let res: Response;
+  if (pathname === '/stats/event') {
+    res =
+      req.method === 'POST'
+        ? await ingest(req, env, ctx, requestId)
+        : methodNotAllowedResponse('POST, OPTIONS');
+  } else if (pathname === '/stats/summary') {
+    res =
+      req.method === 'GET'
+        ? await summary(req, env, requestId)
+        : methodNotAllowedResponse('GET, OPTIONS');
+  } else if (pathname === '/stats') {
+    res =
+      req.method === 'GET'
+        ? new Response(STATS_DASHBOARD_HTML, { headers: DASHBOARD_SECURITY_HEADERS })
+        : methodNotAllowedResponse('GET, OPTIONS');
+  } else {
+    res = new Response('Not found', { status: 404, headers: CORS });
+  }
+  return hardenResponse(res, requestId);
 }
 
 /**

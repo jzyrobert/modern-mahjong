@@ -6,8 +6,15 @@ import {
   REPLAY_ID_RE,
   REPLAY_MAX_BYTES,
   cloudReplayUploadSchema,
+  hasDangerousObjectKeys,
   sanitizeWireText,
 } from '@mahjong/protocol';
+import {
+  SECURITY_HEADERS,
+  corsPreflightResponse,
+  hardenResponse,
+  methodNotAllowedResponse,
+} from './http.js';
 import { logEvent, requestIdOf } from './log.js';
 
 /**
@@ -35,13 +42,8 @@ const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, If-None-Match',
-  'Access-Control-Expose-Headers': 'ETag',
+  'Access-Control-Expose-Headers': 'ETag, X-Request-Id',
   'Access-Control-Max-Age': '86400',
-} as const;
-
-const SECURITY_HEADERS = {
-  'X-Content-Type-Options': 'nosniff',
-  'Referrer-Policy': 'no-referrer',
 } as const;
 
 const JSON_NO_STORE_HEADERS = {
@@ -203,35 +205,34 @@ export async function handleReplays(
   const { pathname } = new URL(req.url);
   if (pathname !== '/replays' && !pathname.startsWith('/replays/')) return null;
 
-  if (req.method === 'OPTIONS') {
-    return new Response(null, { headers: { ...CORS_HEADERS, ...SECURITY_HEADERS } });
-  }
-
   const requestId = opts.requestId ?? requestIdOf(req);
 
-  if (pathname === '/replays' && req.method === 'POST') {
-    return uploadReplay(req, env, opts, requestId);
+  if (req.method === 'OPTIONS') {
+    return hardenResponse(
+      corsPreflightResponse('GET, POST, OPTIONS', 'Content-Type, If-None-Match'),
+      requestId,
+    );
   }
 
-  if (pathname === '/replays' && req.method === 'GET') {
-    return listReplays(req, env, requestId);
-  }
-
-  if (pathname.startsWith('/replays/') && req.method === 'GET') {
+  let res: Response;
+  if (pathname === '/replays') {
+    if (req.method === 'POST') res = await uploadReplay(req, env, opts, requestId);
+    else if (req.method === 'GET') res = await listReplays(req, env, requestId);
+    else res = methodNotAllowedResponse('GET, POST, OPTIONS');
+  } else {
     const rest = pathname.slice('/replays/'.length);
     if (rest.includes('/')) {
-      return new Response(JSON.stringify({ error: 'not found' }), {
+      res = new Response(JSON.stringify({ error: 'not found' }), {
         status: 404,
         headers: JSON_NO_STORE_HEADERS,
       });
+    } else if (req.method !== 'GET') {
+      res = methodNotAllowedResponse('GET, OPTIONS');
+    } else {
+      res = await fetchReplay(req, decodeURIComponent(rest), env, ctx, requestId);
     }
-    return fetchReplay(req, decodeURIComponent(rest), env, ctx, requestId);
   }
-
-  return new Response(JSON.stringify({ error: 'not found' }), {
-    status: 404,
-    headers: JSON_NO_STORE_HEADERS,
-  });
+  return hardenResponse(res, requestId);
 }
 
 async function uploadReplay(
@@ -279,6 +280,13 @@ async function uploadReplay(
     });
   }
 
+  if (hasDangerousObjectKeys(raw)) {
+    return new Response(JSON.stringify({ error: 'payload contains forbidden keys' }), {
+      status: 400,
+      headers: JSON_NO_STORE_HEADERS,
+    });
+  }
+
   const parsed = cloudReplayUploadSchema.safeParse(raw);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
@@ -293,7 +301,8 @@ async function uploadReplay(
 
   const { version, record, title: explicitTitle } = parsed.data;
   const fallbackTitle = `${record.header.matchCode} · ${record.header.handsPlayed} hand${record.header.handsPlayed === 1 ? '' : 's'}`;
-  const title = (explicitTitle ?? sanitizeWireText(fallbackTitle).slice(0, 120)) || null;
+  const cleanExplicit = explicitTitle ? sanitizeWireText(explicitTitle).slice(0, 120) : '';
+  const title = cleanExplicit || sanitizeWireText(fallbackTitle).slice(0, 120) || null;
   const serializedPayload = JSON.stringify({ version, record });
   const sizeBytes = textEncoder.encode(serializedPayload).byteLength;
   if (sizeBytes > REPLAY_MAX_BYTES) {

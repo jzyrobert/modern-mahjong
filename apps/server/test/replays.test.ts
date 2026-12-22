@@ -545,4 +545,56 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
       mode: 'solo',
     });
   });
+
+  it('rejects prototype-pollution keys and >2000 frames with 400 and returns 405 on unsupported methods', async () => {
+    const pollutedBody = JSON.stringify(sampleReplayEnvelope()).replace(
+      '"phase":"waiting"',
+      '"__proto__":{"admin":true}',
+    );
+    const protoRes = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '10.5.0.1' },
+      body: pollutedBody,
+    });
+    expect(protoRes?.status).toBe(400);
+    expect(protoRes?.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(protoRes?.headers.get('Referrer-Policy')).toBe('no-referrer');
+    expect(protoRes?.headers.get('X-Request-Id')).toBeTruthy();
+
+    const ctorRes = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '10.5.0.2' },
+      body: JSON.stringify(
+        sampleReplayEnvelope({
+          record: {
+            ...sampleReplayEnvelope().record,
+            frames: [{ seq: 0, ts: 0, state: { constructor: { evil: 1 } }, events: [] }],
+          },
+        }),
+      ),
+    });
+    expect(ctorRes?.status).toBe(400);
+
+    const tooManyFrames = Array.from({ length: 2001 }, (_, i) => ({
+      seq: i,
+      ts: i,
+      state: {},
+      events: [],
+    }));
+    const frameCapRes = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '10.5.0.3' },
+      body: JSON.stringify(
+        sampleReplayEnvelope({
+          record: { ...sampleReplayEnvelope().record, frames: tooManyFrames },
+        }),
+      ),
+    });
+    expect(frameCapRes?.status).toBe(400);
+
+    const methodNotAllowed = await callReplays(env, '/replays', { method: 'DELETE' });
+    expect(methodNotAllowed?.status).toBe(405);
+    expect(methodNotAllowed?.headers.get('Allow')).toContain('POST');
+    expect(methodNotAllowed?.headers.get('X-Content-Type-Options')).toBe('nosniff');
+  });
 });
