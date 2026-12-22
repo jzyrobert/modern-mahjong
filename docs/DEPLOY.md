@@ -129,20 +129,29 @@ stored). Client beacons are skipped under automation
 spectators.
 
 Worker endpoints & observability:
-- `GET /health` — lightweight deploy-verification endpoint returning
-  `{ ok: true, d1: boolean, statsConfigured: boolean, protocolVersion }`.
+- `GET /health` & `HEAD /health` — lightweight deploy-verification and
+  uptime-monitor endpoint returning
+  `{ ok: true, d1: boolean, statsConfigured: boolean, protocolVersion }`
+  (empty body on `HEAD`).
 - `GET /lobbies` — live public lobby list from the `LobbyRegistry` DO.
 - `POST /quick-match` — matches into an open public waiting lobby
   (optionally filtered by `faanMin`) or allocates a collision-checked
-  fresh 5-char match code (`{ matchCode, created }`).
-- `POST /replays` / `GET /replays` / `GET /replays/:id` — cloud replay
-  share links stored in D1 (`0003_replays.sql`, 128 KiB streaming cap,
-  paginated metadata list, view counter, automatic pruning).
+  fresh 5-char match code (`{ matchCode, created }`). Protected by
+  per-IP sliding-window rate limiting (returns `429` + `Retry-After` on
+  burst abuse; same limiter guards `POST /stats/event`).
+- `POST /replays` / `GET /replays?q=&offset=&limit=` / `GET /replays/:id` —
+  cloud replay share links stored in D1 (`0003_replays.sql`, 128 KiB
+  streaming cap, filtered & paginated metadata list, view counter,
+  automatic pruning).
 - `GET /stats` / `GET /stats/summary?days=N` — unauthenticated, unlinked
   aggregate dashboard (memoised per isolate for 60 s).
-- `[observability]` (`enabled = true` in `apps/server/wrangler.toml`) +
-  structured JSON logging (`apps/server/src/log.ts`) capture room
-  lifecycle and error events in Cloudflare Workers Logs.
+- **Abandoned-room DO TTL cleanup:** `MatchRoom` schedules an alarm when
+  all human sockets disconnect (30 min default; cancelled on reconnect)
+  to evict abandoned state and prune its `LobbyRegistry` entry.
+- `[observability]` (`enabled = true` in `apps/server/wrangler.toml`,
+  `compatibility_date = "2025-12-01"`, deployed via `wrangler@3.114.17` on
+  Node 24 GitHub Actions) + structured JSON logging (`apps/server/src/log.ts`)
+  capture room lifecycle and error events in Cloudflare Workers Logs.
 
 - The database already exists (created out of band; its id is in
   `wrangler.toml`), and deploying a Worker with a D1 binding needs only

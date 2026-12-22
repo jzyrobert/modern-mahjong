@@ -48,7 +48,9 @@ apps/client/src/three/
 │   ├── dimensions.ts      Pure tile-dimension constants (shared without importing `three`).
 │   ├── geometry.ts        Rounded-box tile geometry (one BufferGeometry).
 │   ├── faceAtlas.ts       Canvas2D-drawn 136-face atlas (ports TileGlyph
-│   │                      SVG geometry + Noto Serif TC glyphs to Canvas).
+│   │                      SVG geometry + Noto Serif TC glyphs to Canvas;
+│   │                      supports opt-in high-contrast `tileAssist` corner
+│   │                      indices).
 │   ├── materials.ts       Face / back / side materials, skin-aware
 │   │                      (reads FELT_SKINS / TILE_BACK_SKINS).
 │   └── TilePool.ts        InstancedMesh pool: 136 tiles max, per-instance
@@ -111,10 +113,11 @@ apps/client/src/three/
 │   │                      to screen so the existing coach-mark overlay
 │   │                      (TutorialOverlay) keeps working unchanged.
 │   └── Tutorial3D.tsx
-└── replay/        Replay player (`/replays/[id]` under the 3D renderer).
+└── replay/        Replay player (`/replays/[id]`) & 3D web spectator
     ├── ReplayTable3D.tsx  Read-only table: the match's TableScene fed
-    │                      `frames[cursor].state`, camera behind the
-    │                      point-of-view seat, no hit targets; a cursor
+    │                      `frames[cursor].state` (or live projected state
+    │                      when mounted by `SpectatorView`), camera behind
+    │                      the point-of-view seat, no hit targets; a cursor
     │                      step springs the moved tiles (snaps under
     │                      reduced motion).
     └── layout.ts          HUD bands + seat-badge docks per viewport
@@ -268,7 +271,8 @@ runs the same software GL without pinning `'3d'`, so it exercises the
 - **If a downloaded texture is ever added**: vendor it under
   `apps/client/assets/cc0/<source>/<name>/` with a `LICENSE.txt` naming
   the source URL and "CC0 1.0", downsized to ≤ 1024² and ≤ 300 kB per
-  map, and list it in `docs/ASSETS.md`. Agents must not fetch assets
+  map, and create an asset manifest (docs/ASSETS.md, currently absent
+  because all 3D textures are procedural). Agents must not fetch assets
   at build or run time.
 - No emoji, no stock icons, no AI-generated images committed as assets.
   Icons are inline SVG paths (existing `menu/icons.tsx`).

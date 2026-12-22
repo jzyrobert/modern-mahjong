@@ -19,10 +19,14 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   around `MatchSession`.
 - `apps/client` — Expo Router + Metro app (web + native). On web with
   WebGL2, `Match.tsx` defaults to the Three.js 3D shell
-  (`src/three/table/Table3DShell.tsx`); classic/native builds use
-  `DesktopShell.tsx` (wide), `LandscapeShell.tsx`, and `MobileShell.tsx`.
-  Additional routes: `/learn` (interactive beginner course), `/tiles`
-  (pocket tile guide), and `/replays` (local replay library + player).
+  (`src/three/table/Table3DShell.tsx`) and `SpectatorView` renders on
+  `ReplayTable3D`; classic/native builds use `DesktopShell.tsx` (wide),
+  `LandscapeShell.tsx`, and `MobileShell.tsx`. Supports typed i18n
+  (`src/i18n/`: `en` / `zh-HK` / `zh-Hans` + Cantonese/Mandarin claim
+  terminology) and opt-in high-contrast `tileAssist`. Additional routes:
+  `/learn` (interactive beginner course), `/tiles` (pocket tile guide),
+  `/replays` (local replay library + search/filter + player), and `/stats`
+  (local personal stats & yaku checklist).
   Sounds, animations, and recorder hooks fan in through
   `transport-context.tsx` (universal, not per-shell) — that's also where
   engine events (`drew`, `discarded`, `opened`, `claimsResolved`,
@@ -438,7 +442,13 @@ short edge is near the breakpoint and the keyboard opens.
 - `pnpm test` covers engine, protocol, bots, match-session, server, and
   client unit tests; `packages/match-session/test/MatchSession.test.ts`
   in particular guards the snapshot/restore round-trip, the host-only
-  action gate, and the spectator viewer count.
+  action gate, and the spectator viewer count. `apps/client/src/docs-links.test.ts`
+  verifies relative markdown links and concrete inline paths in top-level
+  docs exist on disk, and `biome.json` enforces `noExplicitAny: "error"`.
+- Wave 4–5 UI surfaces (Lobby Settings i18n/terminology/tileAssist
+  persistence, Personal Stats modal, `/replays` search & filter chips) are
+  exercised by `apps/client/e2e/wave45-features.spec.ts` (slotted into
+  `shard-1`).
 
 ## Three.js render layer (`apps/client/src/three/`)
 
