@@ -9,6 +9,7 @@
   },
   "scripts": {
     "build": "pnpm -r --filter=\"./packages/*\" --fail-if-no-match build",
+    "build:all": "pnpm build && pnpm --filter @mahjong/server build && pnpm --filter @mahjong/client export-web",
     "check": "pnpm -r typecheck && pnpm lint && pnpm test",
     "test": "pnpm -r --filter=\"./packages/*\" --fail-if-no-match test && pnpm --filter @mahjong/server test && pnpm --filter @mahjong/client test",
     "typecheck": "pnpm -r typecheck",
@@ -17,8 +18,8 @@
   },
   "devDependencies": {
     "@biomejs/biome": "1.9.4",
-    "typescript": "~5.9.2",
-    "vitest": "2.1.8"
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   },
   "pnpm": {
     "overrides": {
