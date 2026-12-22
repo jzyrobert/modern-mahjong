@@ -1,10 +1,28 @@
 import { SEATS, type Seat } from '@mahjong/game-logic';
 import type { Tile as MTile } from '@mahjong/game-logic';
+import * as Clipboard from 'expo-clipboard';
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { Platform, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import {
+  Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { approximateStorageBytes, clearAll, deleteRecord, listHeaders } from '../../replay/storage';
+import { resolveServerHost } from '../../net/server-host';
+import { uploadCloudReplay } from '../../replay/cloud';
+import { REPLAY_FILTERS, type ReplayFilter, filterReplayHeaders } from '../../replay/filter';
+import {
+  approximateStorageBytes,
+  clearAll,
+  deleteRecord,
+  listHeaders,
+  loadRecord,
+} from '../../replay/storage';
 import type { ReplayHeader } from '../../replay/types';
 import { winnerOf } from '../../replay/winner';
 import { useGame } from '../../state/game';
@@ -23,6 +41,7 @@ import { HOVER_TRANSITION, MENU, TYPE, glass, heading } from '../menu/theme';
 import { SEAT_WIND_GLYPH } from '../winds';
 import { ConfirmDeleteSheet } from './ConfirmDeleteSheet';
 import { ReplayImportModal } from './ReplayImportModal';
+import { ShareLinkIcon } from './icons';
 import { summarise, summaryLine } from './summary';
 
 /**
@@ -44,6 +63,9 @@ export function ReplayLibrary() {
   const [storageBytes, setStorageBytes] = useState<number>(() => approximateStorageBytes());
   const [importOpen, setImportOpen] = useState(false);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+  const [filter, setFilter] = useState<ReplayFilter>('all');
+  const [query, setQuery] = useState('');
+  const [shareToast, setShareToast] = useState<string | null>(null);
   const autoRecord = useGame((s) => s.settings.autoRecordReplays);
   const setSettings = useGame((s) => s.setSettings);
   const { height } = useWindowDimensions();
@@ -60,8 +82,34 @@ export function ReplayLibrary() {
   const onOpenReplay = (id: string) => {
     router.push(`/replays/${id}`);
   };
+  const onShareReplay = useCallback(async (id: string) => {
+    const rec = loadRecord(id);
+    if (!rec) {
+      setShareToast('Replay could not be read from storage.');
+      setTimeout(() => setShareToast(null), 2800);
+      return;
+    }
+    setShareToast('Uploading share link…');
+    const res = await uploadCloudReplay(rec, { host: resolveServerHost() });
+    if (!res.ok) {
+      setShareToast(res.error);
+      setTimeout(() => setShareToast(null), 3500);
+      return;
+    }
+    try {
+      await Clipboard.setStringAsync(res.shareUrl);
+      setShareToast('Share link copied to clipboard');
+    } catch {
+      setShareToast(res.shareUrl);
+    }
+    setTimeout(() => setShareToast(null), 3000);
+  }, []);
 
-  const groups = useMemo(() => groupByDate(headers), [headers]);
+  const filteredHeaders = useMemo(
+    () => filterReplayHeaders(headers, filter, query),
+    [headers, filter, query],
+  );
+  const groups = useMemo(() => groupByDate(filteredHeaders), [filteredHeaders]);
   const summary = useMemo(() => summarise(headers), [headers]);
   const empty = headers.length === 0;
 
@@ -96,11 +144,30 @@ export function ReplayLibrary() {
               onToggle={() => setSettings({ autoRecordReplays: !autoRecord })}
             />
             {!empty ? (
-              <StorageBar
-                count={headers.length}
-                bytes={storageBytes}
-                onClearAll={() => setConfirmClearOpen(true)}
-              />
+              <>
+                <StorageBar
+                  count={headers.length}
+                  bytes={storageBytes}
+                  onClearAll={() => setConfirmClearOpen(true)}
+                />
+                <FilterBar
+                  filter={filter}
+                  onFilterChange={setFilter}
+                  query={query}
+                  onQueryChange={setQuery}
+                />
+                {shareToast ? (
+                  <Text
+                    testID="replay-share-toast"
+                    style={[
+                      TYPE.small,
+                      { color: MENU.goldHi, paddingHorizontal: 4, paddingTop: 4 },
+                    ]}
+                  >
+                    {shareToast}
+                  </Text>
+                ) : null}
+              </>
             ) : null}
           </Reveal>
           {empty ? (
@@ -122,6 +189,17 @@ export function ReplayLibrary() {
                 <EmptyState onImport={() => setImportOpen(true)} />
               </Reveal>
             </View>
+          ) : filteredHeaders.length === 0 ? (
+            <View style={{ paddingHorizontal: 20, paddingTop: 24, alignItems: 'center' }}>
+              <GlassCard hover={false} style={{ padding: 20, alignItems: 'center', gap: 8 }}>
+                <Text style={{ fontSize: 15, fontWeight: '800', color: MENU.text }}>
+                  No matching replays
+                </Text>
+                <Text style={[TYPE.small, { textAlign: 'center' }]}>
+                  Try clearing the search query or switching filter chips.
+                </Text>
+              </GlassCard>
+            </View>
           ) : (
             groups.map((g, gi) =>
               g.headers.length === 0 ? null : (
@@ -132,6 +210,7 @@ export function ReplayLibrary() {
                         key={h.id}
                         header={h}
                         onOpen={() => onOpenReplay(h.id)}
+                        onShare={() => void onShareReplay(h.id)}
                         onDeleted={refresh}
                       />
                     ))}
@@ -493,10 +572,12 @@ const JOIN_BADGE: Record<
 function ReplayRow({
   header,
   onOpen,
+  onShare,
   onDeleted,
 }: {
   header: ReplayHeader;
   onOpen: () => void;
+  onShare: () => void;
   onDeleted: () => void;
 }) {
   const winner = winnerOf(header);
@@ -610,6 +691,24 @@ function ReplayRow({
             backgroundColor: MENU.glassBg,
           }}
         >
+          <Pressable
+            onPress={onShare}
+            accessibilityRole="button"
+            accessibilityLabel={`Share link for replay from ${dateLabel}`}
+            hitSlop={6}
+            style={({ pressed }) => ({
+              width: 32,
+              height: 32,
+              borderRadius: 999,
+              alignItems: 'center',
+              justifyContent: 'center',
+              borderWidth: 1,
+              borderColor: pressed ? MENU.goldEdge : MENU.hairlineSoft,
+              backgroundColor: pressed ? MENU.goldTint : 'transparent',
+            })}
+          >
+            <ShareLinkIcon size={14} color={MENU.text2} />
+          </Pressable>
           <Pressable
             onPress={onDelete}
             accessibilityRole="button"
@@ -822,6 +921,94 @@ function StorageBar({
       >
         Clear all
       </GlassButton>
+    </View>
+  );
+}
+
+function FilterBar({
+  filter,
+  onFilterChange,
+  query,
+  onQueryChange,
+}: {
+  filter: ReplayFilter;
+  onFilterChange: (f: ReplayFilter) => void;
+  query: string;
+  onQueryChange: (q: string) => void;
+}) {
+  return (
+    <View
+      testID="replay-filter-bar"
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        flexWrap: 'wrap',
+        gap: 8,
+        paddingTop: 8,
+        paddingBottom: 4,
+      }}
+    >
+      <View
+        accessibilityRole="radiogroup"
+        accessibilityLabel="Filter replays"
+        style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}
+      >
+        {REPLAY_FILTERS.map((opt) => {
+          const active = opt.id === filter;
+          return (
+            <Pressable
+              key={opt.id}
+              onPress={() => onFilterChange(opt.id)}
+              accessibilityRole="radio"
+              accessibilityLabel={`Filter replays: ${opt.label}`}
+              accessibilityState={{ selected: active }}
+              style={({ pressed }) => ({
+                paddingHorizontal: 11,
+                paddingVertical: 6,
+                borderRadius: 999,
+                borderWidth: 1,
+                borderColor: active ? MENU.goldEdge : MENU.hairline,
+                backgroundColor: active
+                  ? MENU.goldTint
+                  : pressed
+                    ? 'rgba(255,255,255,0.08)'
+                    : MENU.fill,
+              })}
+            >
+              <Text
+                style={{
+                  fontSize: 12,
+                  fontWeight: active ? '800' : '600',
+                  color: active ? MENU.goldHi : MENU.text2,
+                }}
+              >
+                {opt.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      <TextInput
+        value={query}
+        onChangeText={onQueryChange}
+        placeholder="Search player or room…"
+        placeholderTextColor={MENU.text3}
+        accessibilityLabel="Search replays"
+        testID="replay-search-input"
+        style={{
+          flex: 1,
+          minWidth: 160,
+          paddingHorizontal: 12,
+          paddingVertical: 7,
+          borderRadius: 999,
+          borderWidth: 1,
+          borderColor: MENU.hairline,
+          backgroundColor: MENU.fill,
+          color: MENU.text,
+          fontSize: 12,
+          fontWeight: '600',
+        }}
+      />
     </View>
   );
 }

@@ -1,0 +1,175 @@
+import {
+  type CloudReplayCreateResponse,
+  type CloudReplayResponse,
+  REPLAY_ID_RE,
+  REPLAY_MAX_BYTES,
+} from '@mahjong/protocol';
+import { toHttpHost } from '../net/quick-match';
+import type { ReplayRecord } from './types';
+
+const DEFAULT_PUBLIC_ORIGIN = 'https://modern-mahjong.pages.dev';
+
+export type CloudReplayUploadResult =
+  | { ok: true; id: string; shareUrl: string; createdAt: number }
+  | { ok: false; error: string };
+
+export type CloudReplayFetchResult =
+  | { ok: true; id: string; title: string | null; views: number; record: ReplayRecord }
+  | { ok: false; error: string };
+
+/** Parse `?share=<id>` from a URL search string. Returns null if missing or malformed. */
+export function parseShareParam(search: string): string | null {
+  if (!search) return null;
+  try {
+    const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+    const raw = params.get('share');
+    if (!raw) return null;
+    const trimmed = raw.trim();
+    return REPLAY_ID_RE.test(trimmed) ? trimmed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function buildReplayShareUrl(id: string, origin?: string): string {
+  const base =
+    origin && /^https?:\/\//i.test(origin.trim())
+      ? origin.trim().replace(/\/+$/, '')
+      : typeof window !== 'undefined' &&
+          window.location?.origin &&
+          /^https?:\/\//i.test(window.location.origin)
+        ? window.location.origin.replace(/\/+$/, '')
+        : DEFAULT_PUBLIC_ORIGIN;
+  return `${base}/replays?share=${encodeURIComponent(id)}`;
+}
+
+function utf8ByteLength(str: string): number {
+  if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(str).byteLength;
+  return str.length;
+}
+
+/**
+ * Upload a saved replay to `POST /replays` and return a shareable
+ * `/replays?share=<id>` URL. Enforces `REPLAY_MAX_BYTES` client-side
+ * before hitting the network so oversized matches fail fast.
+ */
+export async function uploadCloudReplay(
+  record: ReplayRecord,
+  opts: {
+    host: string;
+    origin?: string | undefined;
+    title?: string | undefined;
+    fetchImpl?: typeof fetch | undefined;
+  },
+): Promise<CloudReplayUploadResult> {
+  const doFetch = opts.fetchImpl ?? (typeof fetch !== 'undefined' ? fetch : null);
+  if (!doFetch) return { ok: false, error: 'Network unavailable.' };
+
+  const title =
+    opts.title ??
+    `${record.header.joinKind.toUpperCase()} · ${record.header.handsPlayed} hand${
+      record.header.handsPlayed === 1 ? '' : 's'
+    }`;
+  const body = JSON.stringify({ version: 1, title, record });
+  if (utf8ByteLength(body) > REPLAY_MAX_BYTES) {
+    return {
+      ok: false,
+      error: `Replay exceeds the ${Math.round(REPLAY_MAX_BYTES / 1024)} KB cloud share limit — use JSON Export instead.`,
+    };
+  }
+
+  let endpoint: string;
+  try {
+    endpoint = `${toHttpHost(opts.host)}/replays`;
+  } catch {
+    return { ok: false, error: 'Invalid match server URL.' };
+  }
+
+  try {
+    const res = await doFetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+    });
+    if (!res.ok) {
+      if (res.status === 413) {
+        return { ok: false, error: 'Replay is too large to share via link — use JSON Export.' };
+      }
+      if (res.status === 503) {
+        return { ok: false, error: 'Cloud replay sharing is not enabled on this server.' };
+      }
+      if (res.status === 429) {
+        return { ok: false, error: 'Too many uploads — try again shortly.' };
+      }
+      return { ok: false, error: `Share failed (HTTP ${res.status}).` };
+    }
+    const data = (await res.json()) as Partial<CloudReplayCreateResponse>;
+    if (typeof data.id !== 'string' || !REPLAY_ID_RE.test(data.id)) {
+      return { ok: false, error: 'Server returned an invalid share ID.' };
+    }
+    return {
+      ok: true,
+      id: data.id,
+      createdAt: typeof data.createdAt === 'number' ? data.createdAt : Date.now(),
+      shareUrl: buildReplayShareUrl(data.id, opts?.origin),
+    };
+  } catch {
+    return { ok: false, error: 'Could not reach the server to upload replay.' };
+  }
+}
+
+/**
+ * Fetch a shared cloud replay from `GET /replays/:id` so it can be opened
+ * directly in the replay player.
+ */
+export async function fetchCloudReplay(
+  shareId: string,
+  opts: {
+    host: string;
+    fetchImpl?: typeof fetch | undefined;
+  },
+): Promise<CloudReplayFetchResult> {
+  const trimmed = shareId.trim();
+  if (!REPLAY_ID_RE.test(trimmed)) {
+    return { ok: false, error: 'Invalid replay share link.' };
+  }
+  const doFetch = opts.fetchImpl ?? (typeof fetch !== 'undefined' ? fetch : null);
+  if (!doFetch) return { ok: false, error: 'Network unavailable.' };
+
+  let endpoint: string;
+  try {
+    endpoint = `${toHttpHost(opts.host)}/replays/${encodeURIComponent(trimmed)}`;
+  } catch {
+    return { ok: false, error: 'Invalid match server URL.' };
+  }
+
+  try {
+    const res = await doFetch(endpoint, { method: 'GET' });
+    if (res.status === 404) {
+      return { ok: false, error: 'This shared replay link has expired or does not exist.' };
+    }
+    if (!res.ok) {
+      return { ok: false, error: `Could not load shared replay (HTTP ${res.status}).` };
+    }
+    const data = (await res.json()) as Partial<CloudReplayResponse>;
+    const record = data.payload?.record as ReplayRecord | undefined;
+    if (
+      !record ||
+      !record.header ||
+      !Array.isArray(record.frames) ||
+      record.frames.length === 0 ||
+      !Array.isArray(record.bookmarks)
+    ) {
+      return { ok: false, error: 'Shared replay payload is malformed.' };
+    }
+    return {
+      ok: true,
+      id: typeof data.id === 'string' ? data.id : trimmed,
+      title: typeof data.title === 'string' ? data.title : null,
+      views: typeof data.views === 'number' ? data.views : 0,
+      record,
+    };
+  } catch {
+    return { ok: false, error: 'Could not reach the server to load this shared replay.' };
+  }
+}

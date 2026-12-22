@@ -1,4 +1,4 @@
-import type { Action, Seat } from '@mahjong/game-logic';
+import type { Action, MatchLength, PayoutMode, Seat } from '@mahjong/game-logic';
 import { FAAN_OPTIONS, SEATS } from '@mahjong/game-logic';
 import {
   BOT_LABELS,
@@ -830,6 +830,9 @@ interface RulesBodyProps {
 function RulesBody({ rules, disabled, onSet }: RulesBodyProps) {
   const timerOff = rules.turnTimeoutMs === 0;
   const secs = timerOff ? 0 : Math.round(rules.turnTimeoutMs / 1000);
+  const activeLength: MatchLength = rules.matchLength ?? 'endless';
+  const activePayout: PayoutMode = rules.payoutMode ?? 'linear';
+  const activeFaanCap = rules.faanMax === undefined || rules.faanMax >= 100 ? 100 : rules.faanMax;
   return (
     <View style={{ gap: 8 }}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, alignItems: 'center' }}>
@@ -917,6 +920,160 @@ function RulesBody({ rules, disabled, onSet }: RulesBodyProps) {
                 borderRadius: 6,
                 paddingVertical: 5,
                 alignItems: 'center',
+                opacity: disabled ? 0.6 : 1,
+              })}
+            >
+              <Text
+                style={{
+                  fontSize: 11,
+                  fontWeight: active ? '900' : '600',
+                  color: active ? COLORS.red : COLORS.ink,
+                }}
+              >
+                {opt.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, alignItems: 'center' }}>
+        <Text
+          style={{
+            fontSize: 10,
+            fontWeight: '800',
+            color: COLORS.ink3,
+            letterSpacing: 0.6,
+            width: '100%',
+            marginBottom: 2,
+          }}
+        >
+          MATCH LENGTH
+        </Text>
+        {(
+          [
+            { value: 'endless', label: 'Endless' },
+            { value: 'east', label: 'East (4)' },
+            { value: 'full', label: '4-Wind' },
+          ] as const
+        ).map((opt) => {
+          const active = activeLength === opt.value;
+          return (
+            <Pressable
+              key={opt.value}
+              disabled={disabled}
+              onPress={() => onSet({ matchLength: opt.value })}
+              accessibilityRole="radio"
+              accessibilityLabel={`Match length: ${opt.label}`}
+              accessibilityState={{ selected: active, disabled }}
+              style={({ pressed }) => ({
+                borderWidth: 1,
+                borderColor: active ? COLORS.red : COLORS.hairline,
+                backgroundColor: active
+                  ? COLORS.accentSalmonSwatch
+                  : pressed && !disabled
+                    ? COLORS.creamPressed
+                    : '#fff',
+                borderRadius: 6,
+                paddingHorizontal: 10,
+                paddingVertical: 5,
+                opacity: disabled ? 0.6 : 1,
+              })}
+            >
+              <Text
+                style={{
+                  fontSize: 11,
+                  fontWeight: active ? '900' : '600',
+                  color: active ? COLORS.red : COLORS.ink,
+                }}
+              >
+                {opt.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, alignItems: 'center' }}>
+        <Text
+          style={{
+            fontSize: 10,
+            fontWeight: '800',
+            color: COLORS.ink3,
+            letterSpacing: 0.6,
+            width: '100%',
+            marginBottom: 2,
+          }}
+        >
+          PAYOUT & FAAN CAP
+        </Text>
+        {(
+          [
+            { value: 'linear', label: 'Linear' },
+            { value: 'hk-exponential', label: 'HK 2^faan' },
+          ] as const
+        ).map((opt) => {
+          const active = activePayout === opt.value;
+          return (
+            <Pressable
+              key={opt.value}
+              disabled={disabled}
+              onPress={() => onSet({ payoutMode: opt.value })}
+              accessibilityRole="radio"
+              accessibilityLabel={`Payout mode: ${opt.label}`}
+              accessibilityState={{ selected: active, disabled }}
+              style={({ pressed }) => ({
+                borderWidth: 1,
+                borderColor: active ? COLORS.red : COLORS.hairline,
+                backgroundColor: active
+                  ? COLORS.accentSalmonSwatch
+                  : pressed && !disabled
+                    ? COLORS.creamPressed
+                    : '#fff',
+                borderRadius: 6,
+                paddingHorizontal: 10,
+                paddingVertical: 5,
+                opacity: disabled ? 0.6 : 1,
+              })}
+            >
+              <Text
+                style={{
+                  fontSize: 11,
+                  fontWeight: active ? '900' : '600',
+                  color: active ? COLORS.red : COLORS.ink,
+                }}
+              >
+                {opt.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+        {(
+          [
+            { value: 100, label: 'No cap' },
+            { value: 8, label: 'Cap 8' },
+            { value: 10, label: 'Cap 10' },
+            { value: 13, label: 'Cap 13' },
+          ] as const
+        ).map((opt) => {
+          const active = activeFaanCap === opt.value;
+          return (
+            <Pressable
+              key={opt.value}
+              disabled={disabled}
+              onPress={() => onSet({ faanMax: opt.value })}
+              accessibilityRole="radio"
+              accessibilityLabel={`Faan cap: ${opt.label}`}
+              accessibilityState={{ selected: active, disabled }}
+              style={({ pressed }) => ({
+                borderWidth: 1,
+                borderColor: active ? COLORS.red : COLORS.hairline,
+                backgroundColor: active
+                  ? COLORS.accentSalmonSwatch
+                  : pressed && !disabled
+                    ? COLORS.creamPressed
+                    : '#fff',
+                borderRadius: 6,
+                paddingHorizontal: 8,
+                paddingVertical: 5,
                 opacity: disabled ? 0.6 : 1,
               })}
             >

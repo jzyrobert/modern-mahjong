@@ -13,6 +13,7 @@ import { LESSON_ORDER } from '../../state/tutorial';
 import { BrowseLobbyModal } from '../BrowseLobbyModal';
 import { JoinLanModal } from '../JoinLanModal';
 import { SettingsPanel } from '../match/SettingsPanel';
+import { PersonalStatsModal } from '../stats/PersonalStatsModal';
 import { useIsLandscape } from '../useOrientation';
 import { useStableViewportHeight } from '../useStableViewportHeight';
 import { GlassCard } from './GlassCard';
@@ -35,6 +36,7 @@ import {
   GlobeIcon,
   PlayIcon,
   SettingsIcon,
+  TrophyIcon,
   TutorialIcon,
   WifiIcon,
 } from './icons';
@@ -107,11 +109,28 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
   const [joinLanOpen, setJoinLanOpen] = useState(false);
   const [browseLobbiesOpen, setBrowseLobbiesOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [statsOpen, setStatsOpen] = useState(false);
+  const [quickMatching, setQuickMatching] = useState(false);
+  const [quickMatchError, setQuickMatchError] = useState<string | null>(null);
   const [headers, setHeaders] = useState<readonly ReplayHeader[]>([]);
   const [expandedRow, setExpandedRow] = useState<'tutorial' | 'lan' | null>(null);
   const [openSheet, setOpenSheet] = useState<'tutorial' | 'lan' | null>(null);
+  const lobbyFaanMin = useGame((s) => s.settings.lobbyRulePrefs.faanMin);
   const inviteHandledRef = useRef(false);
   const { canHostLan, hostStatus, hostError, onHostLan } = useLanHost(transport);
+
+  const onQuickMatch = async () => {
+    if (quickMatching) return;
+    setQuickMatching(true);
+    setQuickMatchError(null);
+    const res = await transport.quickMatch(lobbyFaanMin);
+    setQuickMatching(false);
+    if (res.ok) {
+      setCode(res.matchCode);
+    } else {
+      setQuickMatchError(res.error);
+    }
+  };
 
   useEffect(() => {
     setHeaders(listHeaders());
@@ -220,6 +239,15 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
         </GoldButton>
         <GlassButton
           size={isLandscape ? 'sm' : 'md'}
+          testID="quick-match-button"
+          disabled={quickMatching}
+          style={{ paddingHorizontal: 12, ...(isLandscape ? { minHeight: 40 } : {}) }}
+          onPress={onQuickMatch}
+        >
+          {quickMatching ? 'Finding…' : 'Quick Match'}
+        </GlassButton>
+        <GlassButton
+          size={isLandscape ? 'sm' : 'md'}
           style={{ paddingHorizontal: 12, ...(isLandscape ? { minHeight: 40 } : {}) }}
           onPress={() => {
             const fresh = generateMatchCode();
@@ -237,6 +265,11 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
           Browse
         </GlassButton>
       </View>
+      {quickMatchError ? (
+        <Text style={{ fontSize: 11, color: '#e59a8b', fontWeight: '700', lineHeight: 15 }}>
+          {quickMatchError}
+        </Text>
+      ) : null}
       {inviteHint ? (
         <Text style={[TYPE.small, { color: MENU.goldHi }]} testID="invite-query-hint">
           {inviteHint}
@@ -340,6 +373,7 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
         onJoin={(matchCode, opts) => transport.joinOnline(matchCode, opts)}
       />
       <SettingsPanel open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <PersonalStatsModal open={statsOpen} onClose={() => setStatsOpen(false)} />
     </>
   );
 
@@ -377,6 +411,16 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
                 <IdentityPill name={name} onChangeName={onChangeName} compact grow />
               </View>
               <TileReferenceButton />
+              <GlassButton
+                size="md"
+                testID="lobby-stats-button"
+                accessibilityLabel="Personal stats"
+                icon={<TrophyIcon size={15} color={MENU.goldHi} />}
+                onPress={() => setStatsOpen(true)}
+                style={{ paddingHorizontal: 10 }}
+              >
+                Stats
+              </GlassButton>
               <GlassButton
                 size="md"
                 testID="lobby-settings-button"
@@ -439,6 +483,7 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
           <AppBar
             name={name}
             onChangeName={onChangeName}
+            onOpenStats={() => setStatsOpen(true)}
             onOpenSettings={() => setSettingsOpen(true)}
           />
           <View style={{ paddingHorizontal: 16, paddingTop: 18 }}>
@@ -505,13 +550,16 @@ const LANDSCAPE_ROW_CELL = { flexGrow: 1, flexBasis: LANDSCAPE_ROW_MIN_W, minWid
 function AppBar({
   name,
   onChangeName,
+  onOpenStats,
   onOpenSettings,
 }: {
   name: string;
   onChangeName: (v: string) => void;
+  onOpenStats: () => void;
   onOpenSettings: () => void;
 }) {
   const occluder = useMenuOccluder('glass');
+  const [statsHovered, setStatsHovered] = useState(false);
   const [settingsHovered, setSettingsHovered] = useState(false);
   return (
     <View
@@ -521,8 +569,8 @@ function AppBar({
       style={{
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 8,
-        paddingHorizontal: 12,
+        gap: 6,
+        paddingHorizontal: 10,
         paddingVertical: 8,
         ...glass({ quiet: true, radius: 0, flat: true }),
         backgroundColor: MENU.glassSolid,
@@ -533,6 +581,28 @@ function AppBar({
     >
       <IdentityPill name={name} onChangeName={onChangeName} compact grow />
       <AppBarTilesButton />
+      <Pressable
+        testID="lobby-stats-button"
+        accessibilityRole="button"
+        accessibilityLabel="Personal stats"
+        onPress={onOpenStats}
+        onHoverIn={() => setStatsHovered(true)}
+        onHoverOut={() => setStatsHovered(false)}
+        style={({ pressed }) => ({
+          width: 44,
+          height: 44,
+          borderRadius: 12,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: pressed ? MENU.fillHi : MENU.fill,
+          borderWidth: 1,
+          borderColor: statsHovered ? MENU.goldEdge : MENU.hairline,
+          ...HOVER_TRANSITION,
+          transform: [{ scale: pressed ? 0.97 : 1 }],
+        })}
+      >
+        <TrophyIcon size={17} color={MENU.goldHi} />
+      </Pressable>
       <Pressable
         testID="lobby-settings-button"
         accessibilityRole="button"
