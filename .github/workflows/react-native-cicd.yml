@@ -46,7 +46,7 @@ jobs:
       contents: write
     steps:
       - name: 🏗 Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           # Full history so `git rev-list --count HEAD` returns the true
           # commit count on main — that count drives versionCode (must
@@ -55,7 +55,7 @@ jobs:
           fetch-depth: 0
 
       - name: Setup Java 17 (Android Gradle Plugin)
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
@@ -163,7 +163,7 @@ jobs:
           ls -la modern-mahjong-v*.apk
 
       - name: 📦 Upload build artifacts to GitHub
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: app-builds
           # Dev APK temporarily disabled (see commented Build Development
@@ -182,7 +182,7 @@ jobs:
       # over an older one is recognised as an upgrade.
       - name: 🚀 Create GitHub Release with APK
         if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ steps.version.outputs.version_name }}
           name: v${{ steps.version.outputs.version_name }}

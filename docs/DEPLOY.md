@@ -116,24 +116,28 @@ repo's `CLOUDFLARE_API_TOKEN` (Workers + Pages scopes only) can do.
 
 ## Play statistics (D1) & Worker observability
 
-The Worker records anonymous play stats into the D1 database
-`modern-mahjong-stats` (binding `STATS` in `apps/server/wrangler.toml`,
-schemas in `apps/server/migrations/0001_stats.sql` and
-`0002_stats_indexes.sql`). Clients beacon `POST /stats/event` — one visit
-per player per day, plus hand start / end and tutorial starts — and
-`MatchRoom` also emits authoritative online hand records directly to D1
-(deduplicated by deterministic hand key). The Worker stamps country /
-region / city from `request.cf` (no IPs stored). Client beacons are
-skipped under automation (`navigator.webdriver`), Do-Not-Track / Global
-Privacy Control, and for spectators.
+The Worker records anonymous play stats and shared cloud replays into the
+D1 database `modern-mahjong-stats` (binding `STATS` in
+`apps/server/wrangler.toml`, migrations in `apps/server/migrations/`:
+`0001_stats.sql`, `0002_stats_indexes.sql`, `0003_replays.sql`). Clients
+beacon `POST /stats/event` — one visit per player per day, plus hand
+start / end and tutorial starts — and `MatchRoom` also emits authoritative
+online hand records directly to D1 (deduplicated by deterministic hand
+key). The Worker stamps country / region / city from `request.cf` (no IPs
+stored). Client beacons are skipped under automation
+(`navigator.webdriver`), Do-Not-Track / Global Privacy Control, and for
+spectators.
 
 Worker endpoints & observability:
 - `GET /health` — lightweight deploy-verification endpoint returning
-  `{ ok: true, statsConfigured: boolean }`.
+  `{ ok: true, d1: boolean, statsConfigured: boolean, protocolVersion }`.
 - `GET /lobbies` — live public lobby list from the `LobbyRegistry` DO.
 - `POST /quick-match` — matches into an open public waiting lobby
-  (optionally filtered by `faanMin`) or allocates a fresh 5-char match
-  code (`{ matchCode, created }`).
+  (optionally filtered by `faanMin`) or allocates a collision-checked
+  fresh 5-char match code (`{ matchCode, created }`).
+- `POST /replays` / `GET /replays` / `GET /replays/:id` — cloud replay
+  share links stored in D1 (`0003_replays.sql`, 128 KiB streaming cap,
+  paginated metadata list, view counter, automatic pruning).
 - `GET /stats` / `GET /stats/summary?days=N` — unauthenticated, unlinked
   aggregate dashboard (memoised per isolate for 60 s).
 - `[observability]` (`enabled = true` in `apps/server/wrangler.toml`) +
@@ -146,8 +150,8 @@ Worker endpoints & observability:
   Only the `wrangler d1 …` commands below need D1 permissions.
 - New schema changes go in a new `migrations/000N_*.sql` and are applied
   with `pnpm --filter @mahjong/server exec wrangler d1 migrations apply
-  modern-mahjong-stats --remote` (`0001_stats.sql` and
-  `0002_stats_indexes.sql` are `IF NOT EXISTS`-safe to re-run).
+  modern-mahjong-stats --remote` (`0001_stats.sql`, `0002_stats_indexes.sql`,
+  and `0003_replays.sql` are `IF NOT EXISTS`-safe to re-run).
 - Ad-hoc queries: `pnpm --filter @mahjong/server exec wrangler d1 execute
   modern-mahjong-stats --remote --command "SELECT country, COUNT(*) FROM hands GROUP BY 1"`.
 
