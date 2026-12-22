@@ -22,7 +22,7 @@ applies to mid-hand transitions only.
 
 | Component | Property | Type | Notes |
 | --- | --- | --- | --- |
-| `TableScene` / `TilePool` (3D web) | instance matrices (`choreography.ts` + `tween.ts`) | WebGL GPU | Render-on-demand loop; 0 GPU frames when idle. |
+| `TableScene` / `TilePool` (3D web) | instance matrices (`choreography.ts` + `tween.ts`) | WebGL GPU | Lazy-loaded `three` chunk; idle rAF pause (`core/loop.ts`) stops scheduling callbacks when nothing animates (0 GPU frames & 0 idle rAF ticks). |
 | `Tile` (`FlipView`, classic) | `transform` (`FlipBag` rect cache) | transform | RN `Animated.spring` FLIP layout transitions (no `framer-motion`). |
 | `Tile` (press, classic) | `scale` | transform | |
 | `WallEdge` (pulse halo, classic) | `scale`, `opacity` | transform + opacity | Separate halo `<View>` overlay driven by `Animated.loop` so the tile's static shadow stays untouched. |
@@ -47,11 +47,13 @@ and do not animate.
 - For the 3D renderer, check `window.__MAHJONG_PERF__` or run
   `pnpm --filter @mahjong/client shot` to verify draw-call, triangle,
   texture, and JS p95 frame-time budgets (`ARCHITECTURE.md` §4 & §6).
-- The Lighthouse CI job (`lighthouse` step on every PR) enforces a
-  Performance score ≥ 0.9 (median of 3 runs) against the static
-  Expo Web export served via `npx serve dist -l 4173 -s`. A
-  regression in animation paint cost would surface here as a drop
-  in **Speed Index** or **Total Blocking Time**.
+- The Lighthouse CI job (`lighthouse` step on every PR, configured in
+  `apps/client/lighthouserc.json`) audits `/`, `/learn`, and `/tiles`
+  against the static Expo Web export served via `npx serve dist -l 4173 -s`
+  (median of 3 runs each) and enforces Performance ≥ 0.9,
+  Accessibility ≥ 0.9, and Best Practices ≥ 0.85 as hard CI errors. A
+  regression in animation paint cost or bundle chunking surfaces here as
+  a drop in **Speed Index** or **Total Blocking Time**.
 
 ## Future regressions to watch for
 

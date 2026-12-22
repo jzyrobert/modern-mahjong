@@ -114,33 +114,42 @@ Cloudflare, so the CNAME is proxied and TLS is automatic):
 That is a dashboard / DNS-API action on the zone, not something the
 repo's `CLOUDFLARE_API_TOKEN` (Workers + Pages scopes only) can do.
 
-## Play statistics (D1)
+## Play statistics (D1) & Worker observability
 
 The Worker records anonymous play stats into the D1 database
 `modern-mahjong-stats` (binding `STATS` in `apps/server/wrangler.toml`,
-schema in `apps/server/migrations/`). Clients beacon `POST /stats/event`
-— one visit per player per day, plus hand start / end and tutorial
-starts — and the Worker stamps country / region / city from
-`request.cf` (no IPs stored). Beacons are skipped under automation
-(`navigator.webdriver`), Do-Not-Track / Global Privacy Control, and for
-spectators.
+schemas in `apps/server/migrations/0001_stats.sql` and
+`0002_stats_indexes.sql`). Clients beacon `POST /stats/event` — one visit
+per player per day, plus hand start / end and tutorial starts — and
+`MatchRoom` also emits authoritative online hand records directly to D1
+(deduplicated by deterministic hand key). The Worker stamps country /
+region / city from `request.cf` (no IPs stored). Client beacons are
+skipped under automation (`navigator.webdriver`), Do-Not-Track / Global
+Privacy Control, and for spectators.
 
-The dashboard is `https://<worker>/stats` (e.g.
-`https://modern-mahjong-server.jzyrobert.workers.dev/stats`). It is
-deliberately unauthenticated and not linked from the app — the numbers
-are aggregate and anonymous. `GET /stats/summary?days=N` returns the raw
-JSON (memoised per isolate for 60 s).
+Worker endpoints & observability:
+- `GET /health` — lightweight deploy-verification endpoint returning
+  `{ ok: true, statsConfigured: boolean }`.
+- `GET /lobbies` — live public lobby list from the `LobbyRegistry` DO.
+- `POST /quick-match` — matches into an open public waiting lobby
+  (optionally filtered by `faanMin`) or allocates a fresh 5-char match
+  code (`{ matchCode, created }`).
+- `GET /stats` / `GET /stats/summary?days=N` — unauthenticated, unlinked
+  aggregate dashboard (memoised per isolate for 60 s).
+- `[observability]` (`enabled = true` in `apps/server/wrangler.toml`) +
+  structured JSON logging (`apps/server/src/log.ts`) capture room
+  lifecycle and error events in Cloudflare Workers Logs.
 
 - The database already exists (created out of band; its id is in
   `wrangler.toml`), and deploying a Worker with a D1 binding needs only
   Workers edit, so the CI `CLOUDFLARE_API_TOKEN` needs no D1 scope.
   Only the `wrangler d1 …` commands below need D1 permissions.
 - New schema changes go in a new `migrations/000N_*.sql` and are applied
-  with `pnpm exec wrangler d1 migrations apply modern-mahjong-stats
-  --remote` (`0001` was applied by hand at creation and is
-  `IF NOT EXISTS`-safe to re-run).
-- Ad-hoc queries: `pnpm exec wrangler d1 execute modern-mahjong-stats
-  --remote --command "SELECT country, COUNT(*) FROM hands GROUP BY 1"`.
+  with `pnpm --filter @mahjong/server exec wrangler d1 migrations apply
+  modern-mahjong-stats --remote` (`0001_stats.sql` and
+  `0002_stats_indexes.sql` are `IF NOT EXISTS`-safe to re-run).
+- Ad-hoc queries: `pnpm --filter @mahjong/server exec wrangler d1 execute
+  modern-mahjong-stats --remote --command "SELECT country, COUNT(*) FROM hands GROUP BY 1"`.
 
 ## Custom domain (optional)
 
@@ -203,6 +212,20 @@ signing keystore and switch to the `production-apk` (or
 `production` app-bundle) profile in `apps/client/eas.json` —
 configured but not wired into the workflow until release time.
 
+### Android manifest notes (`apps/client/app.json`)
+
+- **`android.edgeToEdgeEnabled: false`** — kept disabled intentionally
+  (#301) so the game felt stops cleanly above translucent system
+  navigation bars on real devices. Revisit with full inset padding
+  verification before targeting Android 16+ (`targetSdkVersion` 36,
+  where edge-to-edge becomes mandatory).
+- **`expo-build-properties` `android.usesCleartextTraffic: true`** —
+  required so the embedded LAN host (`expo-lan-server`) and LAN guests
+  can communicate over plain `http://` / `ws://` on local Wi-Fi
+  (RFC1918 addresses). Replace with a scoped `network_security_config.xml`
+  config plugin only if Play Store review requires restricting cleartext
+  strictly to local subnets.
+
 ## iOS
 
 Deferred. iOS builds need a `macos-latest` runner + Apple
@@ -213,13 +236,34 @@ workflow. Until then, iOS dev is local-only via
 
 ## Rolling back a bad deploy
 
-To roll back to a previous green deploy without reverting code:
+### Cloudflare Pages (web client)
 
 1. **Cloudflare Pages dashboard → modern-mahjong → Deployments** → find a known-good deploy → "Rollback to this deployment".
 2. The page root URL flips back to the rollback target within ~30 s.
 3. After diagnosing, fix forward on a new branch and re-deploy.
 
 The Vite-era artifacts (everything before #80) are still in the deployment history if a deeper rollback is ever needed.
+
+### Cloudflare Worker (server + Durable Objects)
+
+1. List recent deployments and roll back to the previous known-good version:
+   ```sh
+   pnpm --filter @mahjong/server exec wrangler deployments list
+   pnpm --filter @mahjong/server exec wrangler rollback
+   ```
+2. Verify `GET https://<worker>/health` returns `{"ok":true,"statsConfigured":true}`.
+3. **Durable Object migration caution:** `apps/server/wrangler.toml` `[[migrations]]` tags (`v1` `MatchRoom`, `v2` `LobbyRegistry`) are append-only in Cloudflare. Never rename, reorder, or delete an applied migration tag; if a new DO class is introduced and rolled back, keep its migration tag intact until any replacement migration lands.
+
+### Cloudflare D1 (`modern-mahjong-stats`)
+
+D1 keeps continuous Time Travel bookmarks (30 days on Workers Paid). To inspect or restore before a bad migration or data issue:
+
+```sh
+pnpm --filter @mahjong/server exec wrangler d1 time-travel info modern-mahjong-stats
+pnpm --filter @mahjong/server exec wrangler d1 time-travel restore modern-mahjong-stats --bookmark=<BOOKMARK_ID>
+```
+
+Prefer additive, `IF NOT EXISTS`-safe SQL migrations (`000N_*.sql`) so rolling back Worker code remains compatible with newer tables/indexes without needing a D1 restore.
 
 ## Why these tools
 

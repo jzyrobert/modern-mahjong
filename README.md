@@ -8,18 +8,23 @@ The web build runs at <https://modern-mahjong.pages.dev>. See the design plan in
 
 ```
 packages/
-  game-logic/     # Pure TS engine: tiles, state, shanten, scoring, claims.
-                  # The reducer is an XState v5 state machine driven via the
-                  # stateless `transition()` API — see `docs/state-diagram.md`.
-  protocol/       # Shared client ↔ server message types + zod schemas
+  game-logic/     # Pure TS engine: tiles, state, shanten, scoring (incl. HK
+                  # exponential payouts, faanMax cap, 全帶么, multi-hand wind
+                  # progression), claims, deterministic `reduce(state, action,
+                  # nowMs?)`. Driven by a state-scoped XState v5 machine — see
+                  # `docs/state-diagram.md`.
+  protocol/       # Shared client ↔ server message types, `PROTOCOL_VERSION`,
+                  # and strict zod schemas (`clientMessageSchema`, `serverMessageSchema`)
   bots/           # AI strategies (simple / heuristic / passive)
   match-session/  # Shared engine session wrapper (server DO + solo/LAN host);
-                  # owns snapshot/restore, reconnect grace, and timers
+                  # owns snapshot/restore, seat auth, hidden-info state projection,
+                  # reconnect grace, and timers
 apps/
-  server/         # partyserver Worker (online matches, lobby registry, D1 stats)
-  client/         # Expo Router + Metro app — one codebase for web (Three.js 3D
-                  # default + classic fallback via react-native-web) + Android
-                  # (+ iOS local dev), packaged via EAS Build.
+  server/         # partyserver Worker (online matches, lobby registry,
+                  # `POST /quick-match`, `GET /health`, D1 stats + `[observability]`)
+  client/         # Expo Router + Metro app — one codebase for web (lazy-loaded
+                  # Three.js 3D default + classic fallback via react-native-web)
+                  # + Android (+ iOS local dev), packaged via EAS Build.
                   # Routes: `/` (lobby), `/match`, `/learn` (beginner course),
                   # `/tiles` (pocket tile guide), `/replays` (library + player).
   client/src/three/
@@ -38,6 +43,7 @@ apps/
 ```sh
 pnpm install
 pnpm check          # typecheck + lint + all unit tests (Node 22.13+ required)
+pnpm build:all      # build packages + dry-run server bundle + export web client
 pnpm test           # run all package, server, and client unit tests
 pnpm -r typecheck   # type-check the whole workspace
 pnpm lint           # biome check
@@ -108,9 +114,9 @@ To build a real Android APK locally see [`docs/DEPLOY.md`](./docs/DEPLOY.md#andr
 
 ## Architecture
 
-The same `@mahjong/game-logic` package is the single source of truth on both server and client. Clients send `Action` messages over a thin `Transport` interface; the server runs them through the engine and broadcasts the resulting state. All claim races (`chi`/`peng`/`gang`/`hu`) are resolved server-authoritatively in the room actor's single-threaded event loop.
+The same `@mahjong/game-logic` package is the single source of truth on both server and client. Clients send `Action` messages over a thin `Transport` interface (with exponential-backoff reconnection and heartbeat keepalives); the server validates payloads, verifies seat ownership, runs them through the engine, and broadcasts per-viewer projected state (hiding opponents' concealed hands, walls, and PRNG seed until resolution). All claim races (`chi`/`peng`/`gang`/`hu`) are resolved server-authoritatively in the room actor's single-threaded event loop.
 
-The engine itself is an XState v5 state machine (`packages/game-logic/src/machine.ts`) — `waiting` / `turn` / `awaitingClaims.{normal,robWindow}` / `resolved` — invoked via the stateless `transition()` API so `reduce(state, action) → {state, events}` stays pure and JSON-serializable. The committed Mermaid diagram in [`docs/state-diagram.md`](./docs/state-diagram.md) is auto-generated from the machine via `pnpm --filter @mahjong/game-logic diagram` and CI fails if it drifts from the source.
+The engine itself is a state-scoped XState v5 state machine (`packages/game-logic/src/machine.ts`) — `waiting` / `turn` / `awaitingClaims.{normal,robWindow}` / `resolved` — invoked via the stateless `transition()` API so `reduce(state, action, nowMs?) → {state, events}` stays pure, deterministic, and JSON-serializable. The committed Mermaid diagram in [`docs/state-diagram.md`](./docs/state-diagram.md) is auto-generated from the machine via `pnpm --filter @mahjong/game-logic diagram` and CI fails if it drifts from the source.
 
 There are three transport flavours, sharing a `createWsTransport` core:
 
