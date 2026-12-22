@@ -1,7 +1,17 @@
 import { removeFirstFace } from './hand.js';
 import { type SpecialShapeOptions, resolveSpecialShapeOptions, shanten } from './shanten.js';
 import { type Seat, seatWindFor } from './state.js';
-import { DRAGONS, HONORS, RANKS, SUITS, type Tile, type Wind, faceKey, sameFace } from './tiles.js';
+import {
+  DRAGONS,
+  HONORS,
+  RANKS,
+  SUITS,
+  type Tile,
+  type Wind,
+  faceKey,
+  isTerminalOrHonor,
+  sameFace,
+} from './tiles.js';
 
 /**
  * The 34 unique tile faces — one per suit/rank pair plus one per
@@ -68,14 +78,80 @@ export interface UkeireInput extends SpecialShapeOptions {
   visible?: readonly Tile[];
 }
 
+interface HandFilterStats {
+  handCounts: Uint8Array;
+  uniqueFaces: number;
+  distinctTOH: number;
+  hasTOHPair: boolean;
+}
+
+function computeHandFilterStats(hand: readonly Tile[]): HandFilterStats {
+  const handCounts = new Uint8Array(34);
+  for (const t of hand) {
+    handCounts[faceKey(t)]!++;
+  }
+  let uniqueFaces = 0;
+  let distinctTOH = 0;
+  let hasTOHPair = false;
+  for (let k = 0; k < 34; k++) {
+    const c = handCounts[k]!;
+    if (c === 0) continue;
+    uniqueFaces++;
+    const isTOH = k >= 27 || k % 9 === 0 || k % 9 === 8;
+    if (isTOH) {
+      distinctTOH++;
+      if (c >= 2) hasTOHPair = true;
+    }
+  }
+  return { handCounts, uniqueFaces, distinctTOH, hasTOHPair };
+}
+
+/**
+ * Exact pruning predicate: returns false only when adding `face` to `hand` is
+ * mathematically guaranteed not to strictly reduce `baseShanten` under
+ * standard, seven-pairs, or thirteen-orphans scoring.
+ */
+function couldFaceImproveHand(
+  face: Tile,
+  k: number,
+  baseShanten: number,
+  exposedMelds: number,
+  special: { allowSevenPairs: boolean; allowThirteenOrphans: boolean },
+  stats: HandFilterStats,
+): boolean {
+  if (stats.handCounts[k]! > 0) return true;
+  if (face.kind === 'suit') {
+    const base = face.suit === 'man' ? 0 : face.suit === 'pin' ? 9 : 18;
+    const r = face.rank - 1;
+    if (
+      (r >= 1 && stats.handCounts[base + r - 1]! > 0) ||
+      (r >= 2 && stats.handCounts[base + r - 2]! > 0) ||
+      (r <= 7 && stats.handCounts[base + r + 1]! > 0) ||
+      (r <= 6 && stats.handCounts[base + r + 2]! > 0)
+    ) {
+      return true;
+    }
+  }
+  if (exposedMelds === 0) {
+    if (special.allowSevenPairs && stats.uniqueFaces < 7) return true;
+    if (
+      special.allowThirteenOrphans &&
+      isTerminalOrHonor(face) &&
+      12 - stats.distinctTOH - (stats.hasTOHPair ? 1 : 0) < baseShanten
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Live-tile ukeire: total remaining live copies (out of 4 per face, minus
  * copies already in `hand` and any caller-supplied `visible` tiles) across
  * every tile face that would strictly reduce shanten when added to `hand`.
  *
- * Pure: makes ~34 shanten calls per invocation. Memoise at the call
- * site (e.g. `useMemo` keyed by hand-tileIds) for hot paths like the
- * UI hint.
+ * Pure: prunes provably disconnected faces before calling `shanten`. Memoise
+ * at the call site (e.g. `useMemo` keyed by hand-tileIds) for hot UI paths.
  */
 export function ukeire(input: UkeireInput): number {
   const { hand, exposedMelds = 0, visible } = input;
@@ -83,23 +159,23 @@ export function ukeire(input: UkeireInput): number {
   const baseShanten = shanten({ hand, exposedMelds, ...special });
   if (baseShanten < 0) return 0;
 
-  const usedCounts = new Map<number, number>();
-  for (const t of hand) {
-    const k = faceKey(t);
-    usedCounts.set(k, (usedCounts.get(k) ?? 0) + 1);
-  }
+  const stats = computeHandFilterStats(hand);
+  const usedCounts = new Uint8Array(stats.handCounts);
   if (visible) {
     for (const t of visible) {
-      const k = faceKey(t);
-      usedCounts.set(k, (usedCounts.get(k) ?? 0) + 1);
+      usedCounts[faceKey(t)]!++;
     }
   }
 
+  const test = [...hand, ALL_FACES[0]!];
+  const lastIdx = hand.length;
   let liveCopies = 0;
-  for (const face of ALL_FACES) {
-    const remaining = 4 - (usedCounts.get(faceKey(face)) ?? 0);
+  for (let k = 0; k < ALL_FACES.length; k++) {
+    const remaining = 4 - usedCounts[k]!;
     if (remaining <= 0) continue;
-    const test = [...hand, face];
+    const face = ALL_FACES[k]!;
+    if (!couldFaceImproveHand(face, k, baseShanten, exposedMelds, special, stats)) continue;
+    test[lastIdx] = face;
     if (shanten({ hand: test, exposedMelds, ...special }) < baseShanten) {
       liveCopies += remaining;
     }
@@ -112,20 +188,25 @@ export function ukeire(input: UkeireInput): number {
  * added to `hand`, complete it into a winning shape. Returns `[]` when
  * the hand isn't tenpai (`shanten !== 0`).
  *
- * Same ~34 shanten calls as `ukeire`; memoise at the call site if
- * invoked per render. Yakuhai / faan-min are NOT considered — this is
- * a shape-only check, mirroring the rule sheet's definition of 聽牌.
+ * Prunes provably disconnected faces before calling `shanten`; memoise at
+ * the call site if invoked per render. Yakuhai / faan-min are NOT
+ * considered — this is a shape-only check, mirroring the rule sheet's
+ * definition of 聽牌.
  */
 export function waitTiles(input: UkeireInput): Tile[] {
   const { hand, exposedMelds = 0 } = input;
   const special = resolveSpecialShapeOptions(input);
   if (shanten({ hand, exposedMelds, ...special }) !== 0) return [];
+  const stats = computeHandFilterStats(hand);
+  const test = [...hand, ALL_FACES[0]!];
+  const lastIdx = hand.length;
   const out: Tile[] = [];
-  for (const face of ALL_FACES) {
-    let already = 0;
-    for (const t of hand) if (sameFace(t, face)) already++;
-    if (already >= 4) continue;
-    if (shanten({ hand: [...hand, face], exposedMelds, ...special }) === -1) {
+  for (let k = 0; k < ALL_FACES.length; k++) {
+    if (stats.handCounts[k]! >= 4) continue;
+    const face = ALL_FACES[k]!;
+    if (!couldFaceImproveHand(face, k, 0, exposedMelds, special, stats)) continue;
+    test[lastIdx] = face;
+    if (shanten({ hand: test, exposedMelds, ...special }) === -1) {
       out.push(face);
     }
   }
