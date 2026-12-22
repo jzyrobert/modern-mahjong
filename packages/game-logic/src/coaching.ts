@@ -1,7 +1,13 @@
 import { analyzeDiscardDecision } from './analysis.js';
 import { removeFirstFace } from './hand.js';
 import { ukeire } from './heuristic.js';
-import { type TenpaiWaitEntry, scoreHand, tenpaiWaitBreakdown } from './scoring.js';
+import {
+  type TenpaiWaitEntry,
+  type WaitShapeInfo,
+  classifyWaitShape,
+  scoreHand,
+  tenpaiWaitBreakdown,
+} from './scoring.js';
 import { isWinning, shanten, specialShapeOptionsFromRules } from './shanten.js';
 import { type GameState, SEATS, type Seat } from './state.js';
 import { type Tile, tileLabel } from './tiles.js';
@@ -21,6 +27,8 @@ export interface TurnCoachingHint {
   summary: string;
   /** Wait breakdown when the hand is (or reaches) tenpai, ordered by live copies desc. */
   waits: TenpaiWaitEntry[];
+  /** Classified wait shape when the hand is (or reaches) tenpai. */
+  waitShape?: WaitShapeInfo;
 }
 
 /**
@@ -79,6 +87,7 @@ export function getTurnCoachingHint(state: GameState, seat: Seat): TurnCoachingH
         hands: { ...state.hands, [seat]: postHand },
       };
       const waits = sortWaits(tenpaiWaitBreakdown(previewState, seat));
+      const waitShape = classifyWaitShape({ hand: postHand, exposedMelds, ...special });
       const waitNames = waits
         .slice(0, 4)
         .map((w) => tileLabel(w.face))
@@ -96,6 +105,7 @@ export function getTurnCoachingHint(state: GameState, seat: Seat): TurnCoachingH
         ukeire: best.ukeire,
         summary: `Discard ${discardNames} for tenpai waiting on ${waitNames} (${best.ukeire} live copies)${faanNote}.`,
         waits,
+        ...(waitShape ? { waitShape } : {}),
       };
     }
 
@@ -115,6 +125,7 @@ export function getTurnCoachingHint(state: GameState, seat: Seat): TurnCoachingH
   const currentShanten = shanten({ hand, exposedMelds, ...special });
   if (currentShanten === 0) {
     const waits = sortWaits(tenpaiWaitBreakdown(state, seat));
+    const waitShape = classifyWaitShape({ hand, exposedMelds, ...special });
     const live = waits.reduce((acc, w) => acc + w.remainingCopies, 0);
     const waitNames = waits
       .slice(0, 4)
@@ -128,6 +139,7 @@ export function getTurnCoachingHint(state: GameState, seat: Seat): TurnCoachingH
       ukeire: live,
       summary: `Ready (tenpai) waiting on ${waitNames} (${live} live copies).`,
       waits,
+      ...(waitShape ? { waitShape } : {}),
     };
   }
 

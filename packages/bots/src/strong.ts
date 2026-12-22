@@ -5,9 +5,11 @@ import {
   type Seat,
   type Suit,
   type Tile,
+  type WaitShapeKind,
   canChi,
   canScoredHu,
   chiOptions,
+  classifyWaitShape,
   faceKey,
   isTerminalOrHonor,
   isYakuhaiFace,
@@ -175,6 +177,7 @@ export const strongBot: Bot<'strong'> = {
       : 1.0;
 
     const lateWall = pub.wallRemaining <= 24;
+    const veryLateWall = pub.wallRemaining <= 12;
     const foldThreshold = isExponential ? 1.55 : 1.8;
     const folding = maxThreat >= foldThreshold && lateWall && minShanten >= 2;
     const pushing = minShanten === 0 && !allMinDead;
@@ -209,9 +212,28 @@ export const strongBot: Bot<'strong'> = {
         const shantenPenalty = isDeadWait ? (c.shanten + 2.5) * 32 : c.shanten * 32;
         const ukeireBonus = Math.min(c.ukeire, 28) * 1.45;
         const yakuBonus = c.yakuScore * faanWeight * 3.5 * expYakuBoost;
-        const baseDangerWeight = pushing ? 0.15 : maxThreat >= 1.5 ? 0.85 : 0.35;
+        // Break equal-ukeire tenpai ties using wait-shape quality (ryanmen/multi > kanchan/penchan).
+        let waitShapeBonus = 0;
+        if (c.shanten === 0 && c.ukeire > 0) {
+          const shape = classifyWaitShape({
+            hand: c.remaining,
+            exposedMelds: exposed,
+            ...special,
+          });
+          if (shape) waitShapeBonus = waitShapeUtilityBonus(shape.kind);
+        }
+        // Late-wall safe tenpai retention (keishiki-tenpai): when <= 12 tiles remain,
+        // prefer safe tenpai discards over risky live-middle discards while holding tenpai.
+        const keishikiBonus = veryLateWall && c.shanten === 0 && c.danger <= 2.0 ? 6.0 : 0;
+        const baseDangerWeight =
+          veryLateWall && pushing ? 0.65 : pushing ? 0.15 : maxThreat >= 1.5 ? 0.85 : 0.35;
         utility =
-          -shantenPenalty + ukeireBonus + yakuBonus - c.danger * baseDangerWeight * expDangerMult;
+          -shantenPenalty +
+          ukeireBonus +
+          yakuBonus +
+          waitShapeBonus +
+          keishikiBonus -
+          c.danger * baseDangerWeight * expDangerMult;
       }
       utility += c.tieBreak * 0.001;
 
@@ -726,6 +748,26 @@ function buildFaceCounts(tiles: readonly Tile[]): Map<number, number> {
     counts.set(k, (counts.get(k) ?? 0) + 1);
   }
   return counts;
+}
+
+function waitShapeUtilityBonus(kind: WaitShapeKind): number {
+  switch (kind) {
+    case 'multi':
+      return 1.6;
+    case 'ryanmen':
+      return 1.2;
+    case 'seven-pairs':
+    case 'thirteen-orphans':
+      return 0.8;
+    case 'shanpon':
+      return 0.4;
+    case 'tanki':
+      return 0.2;
+    case 'kanchan':
+      return 0;
+    case 'penchan':
+      return -0.2;
+  }
 }
 
 function deterministicTieBreak(pub: PublicPlayerView, tile: Tile): number {
