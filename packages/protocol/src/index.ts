@@ -19,6 +19,12 @@ export const PROTOCOL_VERSION = 1 as const;
 /** Maximum raw WebSocket frame size accepted by `MatchRoom` and `LanHostBridge`. */
 export const MAX_WS_MESSAGE_BYTES = 16_384;
 
+/** Maximum serialized cloud replay upload size (128 KiB). */
+export const REPLAY_MAX_BYTES = 128 * 1024;
+
+/** Valid URL-safe cloud replay share ID format. */
+export const REPLAY_ID_RE = /^[A-Za-z0-9_-]{6,32}$/;
+
 /** True for ASCII C0/DEL, C1 control characters, and Unicode bidi override controls. */
 function isControlCodePoint(code: number): boolean {
   return (
@@ -249,6 +255,9 @@ const windSchema = z.enum(['E', 'S', 'W', 'N']);
 const honorSchema = z.enum(['E', 'S', 'W', 'N', 'Z', 'F', 'B']);
 const copySchema = z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]);
 export const faanMinSchema = z.union([z.literal(0), z.literal(1), z.literal(3), z.literal(5)]);
+export const faanMaxSchema = z.number().int().min(1).max(100);
+export const payoutModeSchema = z.enum(['linear', 'hk-exponential']);
+export const matchLengthSchema = z.enum(['endless', 'east', 'full']);
 
 export const tileSchema = z.discriminatedUnion('kind', [
   z
@@ -285,8 +294,12 @@ export const claimSchema = z.discriminatedUnion('kind', [
 
 export const ruleConfigSchema = z.object({
   faanMin: faanMinSchema,
+  faanMax: faanMaxSchema.optional(),
   allowSevenPairs: z.boolean(),
   allowThirteenOrphans: z.boolean(),
+  payoutMode: payoutModeSchema.optional(),
+  discarderPaysAll: z.boolean().optional(),
+  matchLength: matchLengthSchema.optional(),
   turnTimeoutMs: z.number().int().min(0).max(300_000),
   claimWindowMs: z.number().int().min(0).max(60_000),
   claimSoftWindowMs: z.number().int().min(0).max(120_000).optional(),
@@ -296,8 +309,12 @@ export const ruleConfigSchema = z.object({
 export const rulePatchSchema = z
   .object({
     faanMin: faanMinSchema.optional(),
+    faanMax: faanMaxSchema.optional(),
     allowSevenPairs: z.boolean().optional(),
     allowThirteenOrphans: z.boolean().optional(),
+    payoutMode: payoutModeSchema.optional(),
+    discarderPaysAll: z.boolean().optional(),
+    matchLength: matchLengthSchema.optional(),
     turnTimeoutMs: z.number().int().min(0).max(300_000).optional(),
     claimWindowMs: z.number().int().min(0).max(60_000).optional(),
     claimSoftWindowMs: z.number().int().min(0).max(120_000).optional(),
@@ -317,6 +334,7 @@ const actionSchema = z.discriminatedUnion('t', [
       t: z.literal('startHand'),
       seed: z.number().int(),
       dealer: seatLiteral.optional(),
+      prevailingWind: windSchema.optional(),
     })
     .strict(),
   z.object({ t: z.literal('setRules'), rules: rulePatchSchema }).strict(),
@@ -437,6 +455,7 @@ export const gameStateSchema = z.object({
   seed: z.number(),
   prevailingWind: windSchema,
   dealer: seatLiteral,
+  roundStartDealer: seatLiteral.optional(),
   turn: seatLiteral,
   hasDrawn: z.boolean(),
   drewThisTurn: z.boolean(),
@@ -582,6 +601,70 @@ export type QuickMatchRequest = z.infer<typeof quickMatchRequestSchema>;
 export interface QuickMatchResponse {
   matchCode: string;
   created: boolean;
+}
+
+/**
+ * Cloud replay share envelope (`POST /replays` & `GET /replays/:id`).
+ * Mirrors the client's `ReplayEnvelope` (`{ version: 1, record: { header, frames, bookmarks } }`)
+ * with an optional sanitized display `title`.
+ */
+export const cloudReplayUploadSchema = z.object({
+  version: z.literal(1),
+  title: cleanText(120).optional(),
+  record: z.object({
+    header: z
+      .object({
+        id: z.string().min(1).max(64).optional(),
+        matchCode: z.string().min(1).max(32),
+        joinKind: z.enum(['online', 'solo', 'lan']),
+        startedAt: z.number(),
+        endedAt: z.number(),
+        durationMs: z.number().min(0),
+        handsPlayed: z.number().int().min(0),
+        engineVersion: z.string().max(32).optional(),
+        localDisplayName: z.string().max(64).optional(),
+        localSeat: viewerSchema.optional(),
+        players: z.record(z.string(), z.unknown()).optional(),
+        finalScoreboard: seatRecord(z.number()).optional(),
+        rules: ruleConfigSchema.optional(),
+      })
+      .passthrough(),
+    frames: z
+      .array(
+        z.object({
+          seq: z.number().int().min(0),
+          ts: z.number().min(0),
+          state: z.record(z.string(), z.unknown()),
+          events: z.array(z.record(z.string(), z.unknown())),
+        }),
+      )
+      .min(1)
+      .max(5_000),
+    bookmarks: z
+      .array(
+        z.object({
+          seq: z.number().int().min(0),
+          kind: z.string().min(1).max(32),
+          label: z.string().max(120),
+        }),
+      )
+      .max(500),
+  }),
+});
+
+export type CloudReplayUpload = z.infer<typeof cloudReplayUploadSchema>;
+
+export interface CloudReplayCreateResponse {
+  id: string;
+  createdAt: number;
+}
+
+export interface CloudReplayResponse {
+  id: string;
+  createdAt: number;
+  title: string | null;
+  views: number;
+  payload: Omit<CloudReplayUpload, 'title'>;
 }
 
 /** Match codes: 5 chars from a confusion-resistant alphabet (no 0/O/1/I/L). */

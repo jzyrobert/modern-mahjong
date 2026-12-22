@@ -1,0 +1,279 @@
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { REPLAY_ID_RE, REPLAY_MAX_BYTES } from '@mahjong/protocol';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { type HandleReplaysOptions, handleReplays, resetReplayRateLimits } from '../src/replays.js';
+
+const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
+const SCHEMA_SQL = readFileSync(
+  resolve(dirname(fileURLToPath(import.meta.url)), '../migrations/0003_replays.sql'),
+  'utf8',
+);
+
+interface SqliteDb {
+  exec(sql: string): void;
+  prepare(sql: string): { all(...params: unknown[]): Record<string, unknown>[] };
+  close(): void;
+}
+
+function createD1Adapter(sqlite: SqliteDb): D1Database {
+  return {
+    prepare(sql: string) {
+      return {
+        bind(...params: unknown[]) {
+          return { sql, params };
+        },
+      };
+    },
+    async batch(statements: { sql: string; params: unknown[] }[]) {
+      sqlite.exec('BEGIN');
+      try {
+        const results = statements.map(({ sql, params }) => ({
+          results: sqlite.prepare(sql).all(...params),
+        }));
+        sqlite.exec('COMMIT');
+        return results;
+      } catch (err) {
+        sqlite.exec('ROLLBACK');
+        throw err;
+      }
+    },
+  } as unknown as D1Database;
+}
+
+function sampleReplayEnvelope(overrides: Record<string, unknown> = {}) {
+  return {
+    version: 1,
+    record: {
+      header: {
+        id: 'local-1',
+        matchCode: 'ABCDE',
+        joinKind: 'online',
+        startedAt: 1_700_000_000_000,
+        endedAt: 1_700_000_060_000,
+        durationMs: 60_000,
+        handsPlayed: 2,
+        engineVersion: '0.1.0',
+      },
+      frames: [
+        { seq: 0, ts: 0, state: { phase: 'waiting' }, events: [] },
+        { seq: 1, ts: 1200, state: { phase: 'turn' }, events: [{ t: 'handStarted', seed: 1 }] },
+      ],
+      bookmarks: [{ seq: 1, kind: 'hand-start', label: 'Hand 1' }],
+    },
+    ...overrides,
+  };
+}
+
+async function callReplays(
+  env: { STATS?: D1Database; STATS_DB?: D1Database },
+  path: string,
+  init: RequestInit = {},
+  opts?: HandleReplaysOptions,
+) {
+  const pending: Promise<unknown>[] = [];
+  const ctx = {
+    waitUntil: (p: Promise<unknown>) => pending.push(p),
+    passThroughOnException: () => undefined,
+  } as unknown as ExecutionContext;
+  const req = new Request(`https://worker.test${path}`, init);
+  const res = await handleReplays(req, env, ctx, opts);
+  await Promise.all(pending);
+  return res;
+}
+
+describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
+  let sqlite: SqliteDb;
+  let env: { STATS: D1Database };
+
+  beforeEach(() => {
+    resetReplayRateLimits();
+    sqlite = new DatabaseSync(':memory:');
+    sqlite.exec(SCHEMA_SQL);
+    env = { STATS: createD1Adapter(sqlite) };
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    sqlite.close();
+  });
+
+  it('stores a valid replay (201), fetches it back (200) with caching headers, and increments views', async () => {
+    const postRes = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.1' },
+      body: JSON.stringify(sampleReplayEnvelope({ title: '  Big Flush Win  ' })),
+    });
+    expect(postRes?.status).toBe(201);
+    expect(postRes?.headers.get('Access-Control-Allow-Origin')).toBe('*');
+    expect(postRes?.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(postRes?.headers.get('Referrer-Policy')).toBe('no-referrer');
+
+    const created = (await postRes!.json()) as { id: string; createdAt: number };
+    expect(REPLAY_ID_RE.test(created.id)).toBe(true);
+    expect(created.id).toHaveLength(10);
+    expect(typeof created.createdAt).toBe('number');
+
+    const get1 = await callReplays(env, `/replays/${created.id}`);
+    expect(get1?.status).toBe(200);
+    expect(get1?.headers.get('Cache-Control')).toBe('public, max-age=300');
+    expect(get1?.headers.get('Access-Control-Allow-Origin')).toBe('*');
+    expect(get1?.headers.get('X-Content-Type-Options')).toBe('nosniff');
+
+    const body1 = (await get1!.json()) as {
+      id: string;
+      createdAt: number;
+      title: string;
+      views: number;
+      payload: { version: number; record: { frames: unknown[] } };
+    };
+    expect(body1.id).toBe(created.id);
+    expect(body1.title).toBe('Big Flush Win');
+    expect(body1.views).toBe(1);
+    expect(body1.payload.version).toBe(1);
+    expect(body1.payload.record.frames).toHaveLength(2);
+
+    const get2 = await callReplays(env, `/replays/${created.id}`);
+    const body2 = (await get2!.json()) as { views: number };
+    expect(body2.views).toBe(2);
+  });
+
+  it('derives a clean default title when omitted and handles CORS preflight', async () => {
+    const opt = await callReplays(env, '/replays', { method: 'OPTIONS' });
+    expect(opt?.status).toBe(200);
+    expect(opt?.headers.get('Access-Control-Allow-Origin')).toBe('*');
+    expect(opt?.headers.get('Access-Control-Allow-Methods')).toContain('POST');
+
+    const postRes = await callReplays(env, '/replays', {
+      method: 'POST',
+      body: JSON.stringify(sampleReplayEnvelope()),
+    });
+    expect(postRes?.status).toBe(201);
+    const { id } = (await postRes!.json()) as { id: string };
+    const getRes = await callReplays(env, `/replays/${id}`);
+    const data = (await getRes!.json()) as { title: string };
+    expect(data.title).toBe('ABCDE · 2 hands');
+  });
+
+  it('returns 400 on malformed JSON, invalid envelope, or invalid replay id, and 404 on missing id', async () => {
+    expect(
+      (await callReplays(env, '/replays', { method: 'POST', body: '{not json' }))?.status,
+    ).toBe(400);
+    expect(
+      (
+        await callReplays(env, '/replays', {
+          method: 'POST',
+          body: JSON.stringify({ version: 2, record: {} }),
+        })
+      )?.status,
+    ).toBe(400);
+    expect(
+      (
+        await callReplays(env, '/replays', {
+          method: 'POST',
+          body: JSON.stringify(sampleReplayEnvelope({ title: 'bad\u202Etitle' })),
+        })
+      )?.status,
+    ).toBe(400);
+    expect((await callReplays(env, '/replays/bad!id'))?.status).toBe(400);
+    expect((await callReplays(env, '/replays/short'))?.status).toBe(400);
+    expect((await callReplays(env, '/replays/AbCdEf1234'))?.status).toBe(404);
+    expect((await callReplays(env, '/replays/AbCdEf1234/extra'))?.status).toBe(404);
+    expect(await callReplays(env, '/other-path')).toBeNull();
+  });
+
+  it('enforces 128 KiB streaming byte cap (413) and returns 503 when D1 is unbound', async () => {
+    expect(
+      (
+        await callReplays({}, '/replays', {
+          method: 'POST',
+          body: JSON.stringify(sampleReplayEnvelope()),
+        })
+      )?.status,
+    ).toBe(503);
+    expect((await callReplays({}, '/replays/AbCdEf1234'))?.status).toBe(503);
+
+    // Oversized body without Content-Length (streamed rejection)
+    const huge = 'x'.repeat(REPLAY_MAX_BYTES + 100);
+    const tooLarge = await callReplays(env, '/replays', { method: 'POST', body: huge });
+    expect(tooLarge?.status).toBe(413);
+
+    // Oversized declared Content-Length header
+    const tooLargeHeader = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'Content-Length': String(REPLAY_MAX_BYTES + 1) },
+      body: '{}',
+    });
+    expect(tooLargeHeader?.status).toBe(413);
+  });
+
+  it('prunes oldest rows past maxRows and stale rows past maxAgeMs', async () => {
+    vi.useFakeTimers();
+    const ids: string[] = [];
+
+    for (let i = 0; i < 4; i++) {
+      vi.setSystemTime(1_000_000 + i * 1_000);
+      const res = await callReplays(
+        env,
+        '/replays',
+        {
+          method: 'POST',
+          headers: { 'CF-Connecting-IP': `10.0.0.${i}` },
+          body: JSON.stringify(sampleReplayEnvelope({ title: `R${i}` })),
+        },
+        { maxRows: 2, maxAgeMs: 60_000 },
+      );
+      expect(res?.status).toBe(201);
+      const data = (await res!.json()) as { id: string };
+      ids.push(data.id);
+    }
+
+    // Only the 2 newest rows should remain after maxRows=2 pruning.
+    expect((await callReplays(env, `/replays/${ids[0]}`))?.status).toBe(404);
+    expect((await callReplays(env, `/replays/${ids[1]}`))?.status).toBe(404);
+    expect((await callReplays(env, `/replays/${ids[2]}`))?.status).toBe(200);
+    expect((await callReplays(env, `/replays/${ids[3]}`))?.status).toBe(200);
+
+    // Advance past maxAgeMs=60_000 and insert a fresh replay → older rows get pruned by age.
+    vi.setSystemTime(1_000_000 + 200_000);
+    const freshRes = await callReplays(
+      env,
+      '/replays',
+      {
+        method: 'POST',
+        headers: { 'CF-Connecting-IP': '10.0.0.99' },
+        body: JSON.stringify(sampleReplayEnvelope({ title: 'Fresh' })),
+      },
+      { maxRows: 10, maxAgeMs: 60_000 },
+    );
+    expect(freshRes?.status).toBe(201);
+    const { id: freshId } = (await freshRes!.json()) as { id: string };
+
+    expect((await callReplays(env, `/replays/${ids[2]}`))?.status).toBe(404);
+    expect((await callReplays(env, `/replays/${ids[3]}`))?.status).toBe(404);
+    expect((await callReplays(env, `/replays/${freshId}`))?.status).toBe(200);
+  });
+
+  it('rate-limits excessive uploads per client IP with 429', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(5_000_000);
+
+    for (let i = 0; i < 10; i++) {
+      const res = await callReplays(env, '/replays', {
+        method: 'POST',
+        headers: { 'CF-Connecting-IP': '203.0.113.7' },
+        body: JSON.stringify(sampleReplayEnvelope({ title: `Burst ${i}` })),
+      });
+      expect(res?.status).toBe(201);
+    }
+
+    const limited = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '203.0.113.7' },
+      body: JSON.stringify(sampleReplayEnvelope({ title: 'Over limit' })),
+    });
+    expect(limited?.status).toBe(429);
+  });
+});
