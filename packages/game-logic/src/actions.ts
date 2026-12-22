@@ -20,21 +20,25 @@ import type {
   OpeningRolls,
   RuleConfig,
   Seat,
+  Wind,
 } from './state.js';
 import {
   DEFAULT_RULES,
   FAAN_OPTIONS,
   SEATS,
+  computeHandPayout,
   computeTurnDeadline,
   emptyState,
+  nextRoundState,
   nextSeat,
+  nextWind,
 } from './state.js';
 import { sameFace, sameTile } from './tiles.js';
 import type { Tile } from './tiles.js';
 import { buildWall } from './tiles.js';
 
 export type Action =
-  | { t: 'startHand'; seed: number; dealer?: Seat }
+  | { t: 'startHand'; seed: number; dealer?: Seat; prevailingWind?: Wind }
   | { t: 'setRules'; rules: Partial<RuleConfig> }
   | { t: 'draw'; seat: Seat } // server-issued automatically at turn boundaries
   | { t: 'discard'; seat: Seat; tile: Tile }
@@ -91,24 +95,28 @@ export class IllegalActionError extends Error {
  * declareClaim / canFinalizeHu / resolveClaims / applyClaim / declareWin
  * chain, see `docs/CLAIM_FLOW.md` in the repo root.
  */
-function legacyReduce(state: GameState, action: Action): { state: GameState; events: Event[] } {
+function legacyReduce(
+  state: GameState,
+  action: Action,
+  nowMs?: number,
+): { state: GameState; events: Event[] } {
   switch (action.t) {
     case 'startHand':
-      return startHand(state, action.seed, action.dealer);
+      return startHand(state, action.seed, action.dealer, action.prevailingWind, nowMs);
     case 'setRules':
       return setRules(state, action.rules);
     case 'draw':
       return drawTile(state, action.seat);
     case 'discard':
-      return discard(state, action.seat, action.tile);
+      return discard(state, action.seat, action.tile, nowMs);
     case 'declareClaim':
-      return declareClaim(state, action.seat, action.claim);
+      return declareClaim(state, action.seat, action.claim, nowMs);
     case 'resolveClaims':
       return resolveAndApply(state, action.nowMs);
     case 'declareGangConcealed':
       return declareGangConcealed(state, action.seat, action.tile);
     case 'declareGangPromoted':
-      return declareGangPromoted(state, action.seat, action.tile);
+      return declareGangPromoted(state, action.seat, action.tile, nowMs);
     case 'declareWin':
       return declareWin(state, action.seat, action.selfDraw);
   }
@@ -173,6 +181,32 @@ function validateRules(rules: RuleConfig): void {
   ) {
     throw new IllegalActionError('RULES', 'claimSoftWindowMs cannot exceed claimHardWindowMs');
   }
+  if (rules.faanMax !== undefined) {
+    if (!Number.isInteger(rules.faanMax) || rules.faanMax < 1 || rules.faanMax < rules.faanMin) {
+      throw new IllegalActionError(
+        'RULES',
+        `invalid faanMax: ${String(rules.faanMax)} (must be integer >= max(1, faanMin))`,
+      );
+    }
+  }
+  if (
+    rules.payoutMode !== undefined &&
+    rules.payoutMode !== 'linear' &&
+    rules.payoutMode !== 'hk-exponential'
+  ) {
+    throw new IllegalActionError('RULES', `invalid payoutMode: ${String(rules.payoutMode)}`);
+  }
+  if (rules.discarderPaysAll !== undefined && typeof rules.discarderPaysAll !== 'boolean') {
+    throw new IllegalActionError('RULES', 'discarderPaysAll must be a boolean');
+  }
+  if (
+    rules.matchLength !== undefined &&
+    rules.matchLength !== 'endless' &&
+    rules.matchLength !== 'east' &&
+    rules.matchLength !== 'full'
+  ) {
+    throw new IllegalActionError('RULES', `invalid matchLength: ${String(rules.matchLength)}`);
+  }
   if (rules.claimHardWindowMs !== undefined && rules.claimWindowMs > rules.claimHardWindowMs) {
     throw new IllegalActionError('RULES', 'claimWindowMs cannot exceed claimHardWindowMs');
   }
@@ -181,8 +215,12 @@ function validateRules(rules: RuleConfig): void {
 function rulesEqual(a: RuleConfig, b: RuleConfig): boolean {
   return (
     a.faanMin === b.faanMin &&
+    a.faanMax === b.faanMax &&
     a.allowSevenPairs === b.allowSevenPairs &&
     a.allowThirteenOrphans === b.allowThirteenOrphans &&
+    a.payoutMode === b.payoutMode &&
+    a.discarderPaysAll === b.discarderPaysAll &&
+    a.matchLength === b.matchLength &&
     a.turnTimeoutMs === b.turnTimeoutMs &&
     a.claimWindowMs === b.claimWindowMs &&
     a.claimSoftWindowMs === b.claimSoftWindowMs &&
@@ -194,6 +232,8 @@ export function startHand(
   prev: GameState,
   seed: number,
   dealerInput: Seat | undefined,
+  prevailingWindInput?: Wind,
+  nowMs?: number,
 ): { state: GameState; events: Event[] } {
   if (prev.phase !== 'waiting' && prev.phase !== 'resolved') {
     throw new IllegalActionError('PHASE', 'cannot start a new hand while one is in progress');
@@ -226,6 +266,17 @@ export function startHand(
     }
     dealer = bestSeat;
   }
+  const roundStartDealer: Seat = prev.roundStartDealer ?? dealer;
+  let prevailingWind: Wind = prevailingWindInput ?? prev.prevailingWind;
+  if (
+    prevailingWindInput === undefined &&
+    prev.phase === 'resolved' &&
+    dealerInput !== undefined &&
+    dealerInput !== prev.dealer &&
+    dealerInput === roundStartDealer
+  ) {
+    prevailingWind = nextWind(prev.prevailingWind);
+  }
   const wall = shuffle(buildWall(), seed);
   // Last 14 tiles are the dead wall (gang replacements).
   const deadWall = wall.splice(wall.length - 14, 14);
@@ -241,6 +292,7 @@ export function startHand(
     ...fresh,
     seed,
     dealer,
+    roundStartDealer,
     turn: dealer,
     hasDrawn: true, // dealer effectively just drew their 14th tile
     drewThisTurn: true,
@@ -249,9 +301,9 @@ export function startHand(
     deadWall,
     hands,
     scoreboard: prev.scoreboard,
-    prevailingWind: prev.prevailingWind,
+    prevailingWind,
     openingRolls,
-    turnDeadlineMs: computeTurnDeadline(prev.rules),
+    turnDeadlineMs: computeTurnDeadline(prev.rules, nowMs),
   };
   return {
     state,
@@ -260,6 +312,26 @@ export function startHand(
       { t: 'opened', rolls: openingRolls },
     ],
   };
+}
+
+/**
+ * Convenience helper to advance a resolved hand to the next hand in a
+ * multi-hand match, automatically applying HK dealer rotation, prevailing
+ * wind progression (`E → S → W → N`), and `rules.matchLength` completion check.
+ */
+export function startNextHand(
+  prev: GameState,
+  seed: number,
+  nowMs?: number,
+): { state: GameState; events: Event[] } {
+  if (prev.phase !== 'resolved') {
+    throw new IllegalActionError('PHASE', 'startNextHand requires a resolved hand');
+  }
+  const next = nextRoundState(prev);
+  if (next.matchComplete) {
+    throw new IllegalActionError('MATCH', 'match is already complete for configured matchLength');
+  }
+  return startHand(prev, seed, next.dealer, next.prevailingWind, nowMs);
 }
 
 /** Salt offset for the break-position roll, kept clear of seat-indexed salts (0..3). */
@@ -306,6 +378,7 @@ export function discard(
   state: GameState,
   seat: Seat,
   tile: Tile,
+  nowMs?: number,
 ): { state: GameState; events: Event[] } {
   if (state.phase !== 'turn') throw new IllegalActionError('PHASE', 'discard outside turn phase');
   if (state.turn !== seat) throw new IllegalActionError('SEAT', 'not your turn');
@@ -319,7 +392,7 @@ export function discard(
   const discards = { ...state.discards, [seat]: [...state.discards[seat], tile] };
   const discardOrder = [...state.discardOrder, { tile, from: seat }];
 
-  const now = Date.now();
+  const now = nowMs ?? Date.now();
   const { deadlineMs, softExpiryMs, hardDeadlineMs } = computeClaimDeadlines(state.rules, now);
 
   // Pre-pass non-discarder seats that have no meaningful claim against
@@ -389,6 +462,7 @@ export function declareClaim(
   state: GameState,
   seat: Seat,
   claim: Claim,
+  nowMs?: number,
 ): { state: GameState; events: Event[] } {
   if (state.phase !== 'awaitingClaims' || !state.pendingClaims) {
     throw new IllegalActionError('PHASE', 'no claim window open');
@@ -470,7 +544,7 @@ export function declareClaim(
   // shouldn't be auto-passed before the soft floor.)
   const discardFrom = state.pendingClaims.discard.from;
   const allIn = SEATS.every((s) => s === discardFrom || submitted[s]);
-  const now = Date.now();
+  const now = nowMs ?? Date.now();
   if (allIn) {
     return resolveAndApply(newState, now);
   }
@@ -517,7 +591,7 @@ export function resolveAndApply(
     const gang = state.pendingPromotedGang;
     if (resolution.kind === 'pass') {
       // Nobody could / nobody did rob — finalize the gang.
-      const finalized = finalizePromotion(state, gang.seat, gang.tile, gang.meldIdx);
+      const finalized = finalizePromotion(state, gang.seat, gang.tile, gang.meldIdx, nowMs);
       return {
         state: finalized,
         events: [...events, { t: 'gangDeclared', seat: gang.seat, kind: 'promoted' }],
@@ -579,7 +653,7 @@ export function resolveAndApply(
     );
     return { state: finalized.state, events: [...events, ...finalized.events] };
   }
-  const stateAfterClaim = applyClaim(state, resolution);
+  const stateAfterClaim = applyClaim(state, resolution, nowMs);
   return { state: stateAfterClaim, events };
 }
 
@@ -640,6 +714,7 @@ export function declareGangPromoted(
   state: GameState,
   seat: Seat,
   tile: Tile,
+  nowMs?: number,
 ): { state: GameState; events: Event[] } {
   if (state.phase !== 'turn') throw new IllegalActionError('PHASE', 'wrong phase for gang');
   if (state.turn !== seat) throw new IllegalActionError('SEAT', 'not your turn');
@@ -672,7 +747,7 @@ export function declareGangPromoted(
 
   if (robbers.length === 0) {
     return {
-      state: finalizePromotion(state, seat, tile, meldIdx),
+      state: finalizePromotion(state, seat, tile, meldIdx, nowMs),
       events: [{ t: 'gangDeclared', seat, kind: 'promoted' }],
     };
   }
@@ -682,7 +757,7 @@ export function declareGangPromoted(
   // the meld on all-pass). Pre-pass every seat that *can't* rob so
   // the window auto-resolves the moment the eligible robbers weigh
   // in.
-  const now = Date.now();
+  const now = nowMs ?? Date.now();
   const { deadlineMs, softExpiryMs, hardDeadlineMs } = computeClaimDeadlines(state.rules, now);
   const submitted: Partial<Record<Seat, Claim>> = {};
   for (const s of SEATS) {
@@ -746,7 +821,13 @@ function computeClaimDeadlines(
  *  Used both by the no-robbers fast path in `declareGangPromoted` and
  *  by the all-pass branch in `resolveAndApply` once the rob window
  *  closes. */
-function finalizePromotion(state: GameState, seat: Seat, tile: Tile, meldIdx: number): GameState {
+function finalizePromotion(
+  state: GameState,
+  seat: Seat,
+  tile: Tile,
+  meldIdx: number,
+  nowMs?: number,
+): GameState {
   const newHand = [...state.hands[seat]];
   const handIdx = newHand.findIndex((t) => sameFace(t, tile));
   if (handIdx < 0) throw new IllegalActionError('TILE', 'no matching tile in hand');
@@ -778,7 +859,7 @@ function finalizePromotion(state: GameState, seat: Seat, tile: Tile, meldIdx: nu
     pendingClaims: undefined,
     pendingPromotedGang: undefined,
     lastDiscard: undefined,
-    turnDeadlineMs: computeTurnDeadline(state.rules),
+    turnDeadlineMs: computeTurnDeadline(state.rules, nowMs),
   };
 }
 
@@ -862,6 +943,16 @@ export function declareWin(
       newDiscardOrder = orderCopy;
     }
   }
+  const payout = computeHandPayout(
+    { winner: seat, from: fromSeat, selfDraw, faan: score.faan },
+    state.rules,
+  );
+  const scoreboard: Record<Seat, number> = {
+    0: state.scoreboard[0] + payout[0],
+    1: state.scoreboard[1] + payout[1],
+    2: state.scoreboard[2] + payout[2],
+    3: state.scoreboard[3] + payout[3],
+  };
   return {
     state: {
       ...state,
@@ -882,7 +973,7 @@ export function declareWin(
         faan: score.faan,
         breakdown: score.breakdown,
       },
-      scoreboard: { ...state.scoreboard, [seat]: state.scoreboard[seat] + score.faan },
+      scoreboard,
     },
     events: [
       {

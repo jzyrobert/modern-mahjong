@@ -61,6 +61,11 @@ export function sameTile(a: Tile, b: Tile): boolean {
   return tileId(a) === tileId(b);
 }
 
+/** Compact 0..33 integer key identifying a tile's face (ignores copy index). */
+export function faceKey(t: Tile): number {
+  return Math.floor(tileId(t) / 4);
+}
+
 /** Build the canonical 136-tile multiset (unsorted). */
 export function buildWall(): Tile[] {
   const wall: Tile[] = [];

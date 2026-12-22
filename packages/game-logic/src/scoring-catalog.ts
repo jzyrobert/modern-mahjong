@@ -355,6 +355,33 @@ export const SCORING_RULES: ScoringRule[] = [
     },
   },
   {
+    name: '全帶么',
+    english: 'Mixed outside hand',
+    faan: 2,
+    category: 'composition',
+    description:
+      'Every set (including 1-2-3 and 7-8-9 runs) and the pair contains at least one terminal (1/9) or honor.',
+    example: {
+      concealed: [
+        s('man', 1),
+        s('man', 2),
+        s('man', 3),
+        s('man', 7),
+        s('man', 8),
+        s('man', 9),
+        s('pin', 1),
+        s('pin', 2),
+        s('pin', 3),
+        s('sou', 9),
+        s('sou', 9),
+        s('sou', 9),
+        h('E'),
+      ],
+      melds: [],
+      winningTile: h('E'),
+    },
+  },
+  {
     name: '清么九',
     english: 'All terminals',
     faan: 13,

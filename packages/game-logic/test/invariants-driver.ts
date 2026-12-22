@@ -2,16 +2,20 @@ import {
   type Action,
   DEFAULT_RULES,
   type GameState,
+  type RuleConfig,
   SEATS,
   type Seat,
   type Tile,
+  canScoredHu,
   chiOptions,
   emptyState,
-  isWinning,
+  faceKey,
   legalClaimsFor,
   meldSize,
   reduce,
   sameFace,
+  scoredTsumoFaan,
+  soloRulesFrom,
   tileId,
 } from '../src/index.js';
 
@@ -26,12 +30,11 @@ import {
 // Solo rules: drop the fairness gate so claim resolution is synchronous
 // and `awaitingClaims` can't pin us forever waiting on a wall-clock
 // deadline that won't tick during a synchronous test.
-export const SOLO_RULES = (() => {
-  const { claimSoftWindowMs: _s, claimHardWindowMs: _h, ...rest } = DEFAULT_RULES;
-  void _s;
-  void _h;
-  return { ...rest, faanMin: 0, turnTimeoutMs: 0 } as const;
-})();
+export const SOLO_RULES: RuleConfig = {
+  ...soloRulesFrom(DEFAULT_RULES),
+  faanMin: 0,
+  turnTimeoutMs: 0,
+};
 
 export const MAX_STEPS = 400;
 
@@ -41,8 +44,12 @@ export interface Driver {
   trace: Action[];
 }
 
-export function startDriver(seed: number, dealer: Seat = 0): Driver {
-  const init = emptyState(SOLO_RULES);
+export function startDriver(
+  seed: number,
+  dealer: Seat = 0,
+  rules: RuleConfig = SOLO_RULES,
+): Driver {
+  const init = emptyState(rules);
   const start = reduce(init, { t: 'startHand', seed, dealer }).state;
   return { state: start, steps: 0, trace: [{ t: 'startHand', seed, dealer }] };
 }
@@ -113,25 +120,21 @@ export function legalActions(state: GameState): Action[] {
       out.push({ t: 'draw', seat });
     } else {
       for (const tile of state.hands[seat]) out.push({ t: 'discard', seat, tile });
-      const seen = new Set<string>();
-      for (const tile of state.hands[seat]) {
-        const k = tile.kind === 'suit' ? `s:${tile.suit}:${tile.rank}` : `h:${tile.honor}`;
-        if (seen.has(k)) continue;
-        seen.add(k);
-        if (hasFourOf(state.hands[seat], tile)) {
-          out.push({ t: 'declareGangConcealed', seat, tile });
+      if (state.deadWall.length > 0) {
+        const seen = new Set<number>();
+        for (const tile of state.hands[seat]) {
+          const k = faceKey(tile);
+          if (seen.has(k)) continue;
+          seen.add(k);
+          if (hasFourOf(state.hands[seat], tile)) {
+            out.push({ t: 'declareGangConcealed', seat, tile });
+          }
+        }
+        for (const tile of promotionTargets(state, seat)) {
+          out.push({ t: 'declareGangPromoted', seat, tile });
         }
       }
-      for (const tile of promotionTargets(state, seat)) {
-        out.push({ t: 'declareGangPromoted', seat, tile });
-      }
-      if (
-        isWinning({
-          hand: state.hands[seat],
-          exposedMelds: state.melds[seat].length,
-          allowSpecial: state.rules.allowSevenPairs || state.rules.allowThirteenOrphans,
-        })
-      ) {
+      if (scoredTsumoFaan(state, seat) !== null) {
         out.push({ t: 'declareWin', seat, selfDraw: true });
       }
     }
@@ -153,12 +156,7 @@ export function legalActions(state: GameState): Action[] {
           }
         }
       }
-      const winnable = isWinning({
-        hand: [...state.hands[seat], state.pendingClaims.discard.tile],
-        exposedMelds: state.melds[seat].length,
-        allowSpecial: state.rules.allowSevenPairs || state.rules.allowThirteenOrphans,
-      });
-      if (winnable) {
+      if (canScoredHu(state, seat, state.pendingClaims.discard.tile)) {
         out.push({ t: 'declareClaim', seat, claim: { kind: 'hu' } });
       }
     }
@@ -305,10 +303,13 @@ export function checkInvariants(state: GameState): InvariantViolation | null {
     if (r.faan < 0) {
       return { invariant: 'win-result-shape', detail: `negative faan: ${r.faan}` };
     }
-    if (r.breakdown.reduce((acc, b) => acc + b.faan, 0) !== r.faan) {
+    const rawSum = r.breakdown.reduce((acc, b) => acc + b.faan, 0);
+    const expectedFaan =
+      state.rules.faanMax !== undefined ? Math.min(rawSum, state.rules.faanMax) : rawSum;
+    if (expectedFaan !== r.faan) {
       return {
         invariant: 'win-result-shape',
-        detail: 'breakdown faan sum does not match total faan',
+        detail: `breakdown faan sum (${rawSum}, capped=${expectedFaan}) does not match total faan (${r.faan})`,
       };
     }
   }

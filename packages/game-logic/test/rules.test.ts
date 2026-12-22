@@ -3,9 +3,14 @@ import {
   DEFAULT_RULES,
   type GameState,
   IllegalActionError,
+  type Seat,
+  computeHandPayout,
   emptyState,
   nextDealer,
+  nextRoundState,
+  nextWind,
   reduce,
+  startNextHand,
 } from '../src/index.js';
 
 describe('engine — setRules', () => {
@@ -120,5 +125,151 @@ describe('engine — nextDealer', () => {
       lastResult: { kind: 'draw', reason: 'wall-empty' },
     };
     expect(nextDealer(state)).toBe(3);
+  });
+});
+
+describe('engine — wind progression & matchLength', () => {
+  function resolvedWin(base: GameState, winner: Seat): GameState {
+    return {
+      ...base,
+      phase: 'resolved',
+      lastResult: {
+        kind: 'win',
+        winner,
+        from: winner,
+        tile: { kind: 'honor', honor: 'E', copy: 0 },
+        selfDraw: true,
+        faan: 3,
+        breakdown: [],
+      },
+    };
+  }
+
+  it('cycles prevailingWind E -> S -> W -> N -> E after each full 4-dealer round', () => {
+    expect(nextWind('E')).toBe('S');
+    expect(nextWind('S')).toBe('W');
+    expect(nextWind('W')).toBe('N');
+    expect(nextWind('N')).toBe('E');
+
+    // Start match with seat 2 as initial East dealer.
+    let s = reduce(emptyState(DEFAULT_RULES), { t: 'startHand', seed: 1, dealer: 2 }).state;
+    expect(s.dealer).toBe(2);
+    expect(s.roundStartDealer).toBe(2);
+    expect(s.prevailingWind).toBe('E');
+
+    // Dealer win retains dealer and prevailingWind.
+    s = startNextHand(resolvedWin(s, 2), 2).state;
+    expect(s.dealer).toBe(2);
+    expect(s.prevailingWind).toBe('E');
+
+    // Non-dealer wins rotate dealer 2 -> 3 -> 0 -> 1 (still East), then 1 -> 2 wraps to South.
+    s = startNextHand(resolvedWin(s, 3), 3).state;
+    expect([s.dealer, s.prevailingWind]).toEqual([3, 'E']);
+    s = startNextHand(resolvedWin(s, 0), 4).state;
+    expect([s.dealer, s.prevailingWind]).toEqual([0, 'E']);
+    s = startNextHand(resolvedWin(s, 1), 5).state;
+    expect([s.dealer, s.prevailingWind]).toEqual([1, 'E']);
+
+    // Wrap back to seat 2 -> South wind!
+    s = startNextHand(resolvedWin(s, 2), 6).state;
+    expect([s.dealer, s.prevailingWind]).toEqual([2, 'S']);
+
+    // Direct `reduce(..., { t: 'startHand', dealer: nextDealer(s) })` also advances wind on wrap.
+    for (let i = 0; i < 4; i++) {
+      const nonDealer = ((s.dealer + 1) % 4) as Seat;
+      const done = resolvedWin(s, nonDealer);
+      s = reduce(done, { t: 'startHand', seed: 10 + i, dealer: nextDealer(done) }).state;
+    }
+    expect([s.dealer, s.prevailingWind]).toEqual([2, 'W']);
+  });
+
+  it('reports matchComplete for east and full matchLength policies', () => {
+    const eastRules = { ...DEFAULT_RULES, matchLength: 'east' as const };
+    let s = reduce(emptyState(eastRules), { t: 'startHand', seed: 1, dealer: 0 }).state;
+    for (let i = 0; i < 3; i++) {
+      const done = resolvedWin(s, ((s.dealer + 1) % 4) as Seat);
+      expect(nextRoundState(done).matchComplete).toBe(false);
+      s = startNextHand(done, 2 + i).state;
+    }
+    const endOfEast = resolvedWin(s, 0); // dealer=3, winner=0 -> wraps back to 0
+    expect(nextRoundState(endOfEast)).toEqual({
+      dealer: 0,
+      prevailingWind: 'S',
+      matchComplete: true,
+    });
+    expect(() => startNextHand(endOfEast, 99)).toThrow(IllegalActionError);
+
+    const fullRules = { ...DEFAULT_RULES, matchLength: 'full' as const };
+    const endOfNorth: GameState = {
+      ...endOfEast,
+      rules: fullRules,
+      prevailingWind: 'N',
+    };
+    expect(nextRoundState(endOfNorth).matchComplete).toBe(true);
+    expect(nextRoundState({ ...endOfNorth, prevailingWind: 'W' }).matchComplete).toBe(false);
+  });
+});
+
+describe('engine — HK payout & faanMax rules', () => {
+  it('validates faanMax, payoutMode, discarderPaysAll, and matchLength in setRules', () => {
+    const init = emptyState(DEFAULT_RULES);
+    expect(() => reduce(init, { t: 'setRules', rules: { faanMin: 3, faanMax: 2 } })).toThrow(
+      IllegalActionError,
+    );
+    expect(() => reduce(init, { t: 'setRules', rules: { faanMax: 0 } })).toThrow(
+      IllegalActionError,
+    );
+    expect(() =>
+      reduce(init, { t: 'setRules', rules: { payoutMode: 'invalid' as unknown as 'linear' } }),
+    ).toThrow(IllegalActionError);
+    expect(() =>
+      reduce(init, { t: 'setRules', rules: { matchLength: 'south' as unknown as 'east' } }),
+    ).toThrow(IllegalActionError);
+
+    const ok = reduce(init, {
+      t: 'setRules',
+      rules: {
+        faanMax: 10,
+        payoutMode: 'hk-exponential',
+        discarderPaysAll: false,
+        matchLength: 'east',
+      },
+    }).state;
+    expect(ok.rules.faanMax).toBe(10);
+    expect(ok.rules.payoutMode).toBe('hk-exponential');
+    expect(ok.rules.discarderPaysAll).toBe(false);
+    expect(ok.rules.matchLength).toBe('east');
+  });
+
+  it('computes zero-sum HK exponential payouts for self-draw, discarderPaysAll, and split ron', () => {
+    // 3 faan -> base = 2^3 = 8
+    expect(
+      computeHandPayout(
+        { winner: 1, from: 1, selfDraw: true, faan: 3 },
+        { payoutMode: 'hk-exponential' },
+      ),
+    ).toEqual({ 0: -8, 1: 24, 2: -8, 3: -8 });
+
+    expect(
+      computeHandPayout(
+        { winner: 1, from: 0, selfDraw: false, faan: 3 },
+        { payoutMode: 'hk-exponential', discarderPaysAll: true },
+      ),
+    ).toEqual({ 0: -16, 1: 16, 2: 0, 3: 0 });
+
+    expect(
+      computeHandPayout(
+        { winner: 1, from: 0, selfDraw: false, faan: 3 },
+        { payoutMode: 'hk-exponential', discarderPaysAll: false },
+      ),
+    ).toEqual({ 0: -16, 1: 32, 2: -8, 3: -8 });
+
+    // Respects faanMax cap (e.g. 15 faan capped at 8 -> base = 256)
+    expect(
+      computeHandPayout(
+        { winner: 0, from: 2, selfDraw: false, faan: 15 },
+        { payoutMode: 'hk-exponential', faanMax: 8 },
+      ),
+    ).toEqual({ 0: 512, 1: 0, 2: -512, 3: 0 });
   });
 });

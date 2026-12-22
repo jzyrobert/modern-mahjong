@@ -245,6 +245,7 @@ export function chiOptions(hand: readonly Tile[], discard: Tile): [Tile, Tile][]
 export function applyClaim(
   state: GameState,
   resolution: Extract<ClaimResolution, { kind: 'win' }>,
+  nowMs?: number,
 ): GameState {
   if (!state.lastDiscard) throw new Error('applyClaim: no lastDiscard');
   const { seat, claim } = resolution;
@@ -264,7 +265,7 @@ export function applyClaim(
       turn: seat,
       // declareWin chains immediately; this turn deadline is
       // transient. Set it anyway so the field stays consistent.
-      turnDeadlineMs: computeTurnDeadline(state.rules),
+      turnDeadlineMs: computeTurnDeadline(state.rules, nowMs),
     };
   }
 
@@ -355,7 +356,7 @@ export function applyClaim(
     // discard. An exposed gang on this discard restarts the chain at
     // 1 (the replacement draw); chi/peng start fresh at 0.
     gangReplacementCount: gangChained ? 1 : 0,
-    turnDeadlineMs: computeTurnDeadline(state.rules),
+    turnDeadlineMs: computeTurnDeadline(state.rules, nowMs),
   };
 }
 
