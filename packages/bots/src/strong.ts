@@ -353,6 +353,9 @@ function tileDanger(
     baseDanger = 12;
   }
 
+  const recent4 = new Set(pub.discardOrder.slice(-4).map((e) => faceKey(e.tile)));
+  const recent6 = new Set(pub.discardOrder.slice(-6).map((e) => faceKey(e.tile)));
+
   let total = 0;
   for (const opp of threats) {
     if (opp.genbutsu.has(k)) continue; // 100% safe against this opponent
@@ -366,15 +369,59 @@ function tileDanger(
         mult *= 0.25;
       }
     }
+
+    // Suji safety: suited tiles protected by opponent's own discards (e.g. 1+7 -> 4,
+    // 2+8 -> 5, 3+9 -> 6, or 4/5/6 -> outer 1/2/3/7/8/9) cannot deal into ryanmen waits.
+    mult *= sujiSafetyMultiplier(tile, opp.genbutsu);
+
+    // Turn-recency genbutsu: tiles discarded by any seat recently while an opponent
+    // already shows 2+ exposed melds (without triggering ron) are much safer.
+    if (pub.melds[opp.seat].length >= 2 && recent6.has(k)) {
+      mult *= 0.28;
+    } else if (recent4.has(k)) {
+      mult *= 0.45;
+    }
+
     total += baseDanger * mult;
   }
 
-  // Recent discards (last 4 across table) are usually safer than unplayed middle tiles.
-  const recent = pub.discardOrder.slice(-4);
-  if (recent.some((e) => faceKey(e.tile) === k)) {
-    total *= 0.4;
-  }
   return total;
+}
+
+/**
+ * Suji safety multiplier against a single opponent's `genbutsu` discard set.
+ * Returns `< 1` when ryanmen waits on `tile` are ruled out by the opponent's
+ * discarded suji partners (double-suji 4/5/6 = 0.42, half-suji = 0.72, outer
+ * single-suji 1-3/7-9 = 0.55..0.60).
+ */
+function sujiSafetyMultiplier(tile: Tile, genbutsu: ReadonlySet<number>): number {
+  if (tile.kind !== 'suit') return 1.0;
+  const suitBase = tile.suit === 'man' ? 0 : tile.suit === 'pin' ? 9 : 18;
+  const hasRank = (r: number): boolean => genbutsu.has(suitBase + (r - 1));
+
+  switch (tile.rank) {
+    case 4:
+    case 5:
+    case 6: {
+      const lowSafe = hasRank(tile.rank - 3);
+      const highSafe = hasRank(tile.rank + 3);
+      if (lowSafe && highSafe) return 0.35;
+      if (lowSafe || highSafe) return 0.7;
+      return 1.0;
+    }
+    case 1:
+      return hasRank(4) ? 0.55 : 1.0;
+    case 2:
+      return hasRank(5) ? 0.58 : 1.0;
+    case 3:
+      return hasRank(6) ? 0.6 : 1.0;
+    case 7:
+      return hasRank(4) ? 0.6 : 1.0;
+    case 8:
+      return hasRank(5) ? 0.58 : 1.0;
+    case 9:
+      return hasRank(6) ? 0.55 : 1.0;
+  }
 }
 
 /**

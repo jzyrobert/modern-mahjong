@@ -16,3 +16,5 @@ export * from './reduce.js';
 export * from './heuristic.js';
 export * from './analysis.js';
 export * from './puzzle.js';
+export * from './presets.js';
+export * from './coaching.js';
