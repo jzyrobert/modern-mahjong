@@ -3,6 +3,16 @@ name: deploy
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'LICENSE'
+      - 'docs/**'
+      - '.github/screenshots/**'
+      - '.github/dependabot.yml'
+      - '.github/workflows/preview.yml'
+      - '.github/workflows/react-native-cicd.yml'
+      - '.github/workflows/android-lifecycle-smoke.yml'
+      - 'apps/client/e2e/**'
   workflow_dispatch:
 
 # Don't interrupt an in-flight deploy — wait for it to finish before queuing the next.

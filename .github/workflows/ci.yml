@@ -61,6 +61,7 @@ jobs:
               - 'packages/protocol/**'
               - 'packages/bots/**'
               - 'packages/match-session/**'
+              - 'package.json'
               - 'pnpm-lock.yaml'
               - 'pnpm-workspace.yaml'
               - 'tsconfig*.json'
@@ -88,6 +89,11 @@ jobs:
 
       - name: Lint
         run: pnpm lint
+
+      - name: Check state diagram is up to date
+        run: |
+          pnpm --filter @mahjong/game-logic diagram
+          git diff --exit-code docs/state-diagram.md
 
   build-server:
     runs-on: ubuntu-latest

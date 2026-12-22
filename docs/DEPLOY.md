@@ -180,15 +180,16 @@ client uses Expo Router + Metro now; the developer flow is:
 
 ## Android APK
 
-Non-doc pushes to `main` trigger `react-native-cicd.yml`, which
+Client/package pushes to `main` trigger `react-native-cicd.yml`, which
 runs `eas build --local` on the GitHub Actions runner for the
 `production-apk` profile in `apps/client/eas.json`, stamps a monotonic
 `versionCode` / `versionName` (`0.1.<commit-count>`), uploads
 `modern-mahjong-v0.1.<N>.apk` as the `app-builds` workflow artifact
 (7-day retention), and publishes it directly on a **GitHub Release**
 (`v0.1.<N>`). The `development` APK step is currently commented out in
-`react-native-cicd.yml` (re-enable there if a dev-client APK is needed);
-use `workflow_dispatch` to run a manual build on demand.
+`react-native-cicd.yml` (re-enable there if a dev-client APK is needed).
+Server-only, docs-only, and E2E-only pushes do not trigger an Android
+build; use `workflow_dispatch` to run a manual build on demand.
 
 The local-EAS flow runs entirely on the GitHub runner — no EAS
 cloud minutes / paid plan needed. The `EXPO_TOKEN` repo secret is
