@@ -2,6 +2,7 @@ import type { Wind } from '@mahjong/game-logic';
 import {
   CanvasTexture,
   LinearMipmapLinearFilter,
+  NoColorSpace,
   RepeatWrapping,
   SRGBColorSpace,
   type Texture,
@@ -38,7 +39,7 @@ function canvas2d(w: number, h: number): [HTMLCanvasElement, CanvasRenderingCont
  * along the nap and differentiated into a tangent-space normal.
  * Encodes deep directional cloth fibres without grainy speckle.
  */
-export function buildFeltNormalMap(size = 256, strength = 1.0): Texture {
+export function buildFeltNormalMap(size = 256, strength = 1.0, repeat = 7): Texture {
   const rnd = lcg(7);
   const h = new Float32Array(size * size);
   // Soft low-frequency base (wide horizontal smoothing for nap, no point noise).
@@ -116,7 +117,8 @@ export function buildFeltNormalMap(size = 256, strength = 1.0): Texture {
   const tex = new CanvasTexture(c);
   tex.wrapS = RepeatWrapping;
   tex.wrapT = RepeatWrapping;
-  tex.repeat.set(7, 7);
+  tex.repeat.set(repeat, repeat);
+  tex.colorSpace = NoColorSpace;
   tex.minFilter = LinearMipmapLinearFilter;
   return tex;
 }
@@ -170,14 +172,24 @@ export function buildFeltShadeMap(size = 512): Texture {
   return tex;
 }
 
+export interface WoodMapOptions {
+  /** Canvas height in px; defaults to `size / 2`. */
+  height?: number;
+  /** Draw the flat-top brass inlay aligned to `rail.ts` UVs. Defaults to `true`. */
+  inlay?: boolean;
+  /** Optional anisotropic filtering level (e.g. `4` for close-up previews). */
+  anisotropy?: number;
+}
+
 /**
  * Rich dark walnut rail (`#42281D`) with subtle seamless lengthwise
- * grain and a single fine continuous brass inlay (`#D8AD68`) aligned
+ * grain and an optional fine continuous brass inlay (`#D8AD68`) aligned
  * to the flat top of `rail.ts` (`v ∈ [0.239, 0.615]`).
  */
-export function buildWoodMap(size = 512): Texture {
+export function buildWoodMap(size = 512, options: WoodMapOptions = {}): Texture {
   const w = size;
-  const h = size / 2;
+  const h = options.height ?? size / 2;
+  const inlay = options.inlay ?? true;
   const [c, ctx] = canvas2d(w, h);
   const base = ctx.createLinearGradient(0, 0, 0, h);
   base.addColorStop(0, '#4a2e22');
@@ -205,22 +217,25 @@ export function buildWoodMap(size = 512): Texture {
     }
     ctx.stroke();
   }
-  // Single fine continuous brass inlay on the flat top of the rail
-  // (rail.ts UVs: flat top runs v = 0.239..0.615; with flipY=true,
-  // v = 0.335 maps to canvas y = (1 - 0.335) * h = 0.665 * h).
-  const inlayY = h * 0.665;
-  ctx.fillStyle = 'rgba(12,6,3,0.65)';
-  ctx.fillRect(0, inlayY - 2.3, w, 4.6);
-  ctx.fillStyle = '#d8ad68';
-  ctx.fillRect(0, inlayY - 1.3, w, 2.6);
-  ctx.fillStyle = '#f0d498';
-  ctx.fillRect(0, inlayY - 0.7, w, 1.0);
+  if (inlay) {
+    // Single fine continuous brass inlay on the flat top of the rail
+    // (rail.ts UVs: flat top runs v = 0.239..0.615; with flipY=true,
+    // v = 0.335 maps to canvas y = (1 - 0.335) * h = 0.665 * h).
+    const inlayY = h * 0.665;
+    ctx.fillStyle = 'rgba(12,6,3,0.65)';
+    ctx.fillRect(0, inlayY - 2.3, w, 4.6);
+    ctx.fillStyle = '#d8ad68';
+    ctx.fillRect(0, inlayY - 1.3, w, 2.6);
+    ctx.fillStyle = '#f0d498';
+    ctx.fillRect(0, inlayY - 0.7, w, 1.0);
+  }
 
   const tex = new CanvasTexture(c);
   tex.colorSpace = SRGBColorSpace;
   tex.wrapS = RepeatWrapping;
   tex.wrapT = RepeatWrapping;
   tex.minFilter = LinearMipmapLinearFilter;
+  if (options.anisotropy !== undefined) tex.anisotropy = options.anisotropy;
   return tex;
 }
 

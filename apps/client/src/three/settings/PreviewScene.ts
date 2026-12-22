@@ -288,12 +288,17 @@ export class PreviewScene implements SceneHandle {
     this.pool.dispose();
     this.felt.geometry.dispose();
     this.rail.geometry.dispose();
+    this.feltMat.map = null;
+    this.feltMat.normalMap = null;
     this.feltMat.dispose();
+    this.railMat.map = null;
     this.railMat.dispose();
     for (const t of this.textures) t.dispose();
+    this.textures.length = 0;
     if (this.ownEnv) {
       this.ctx.scene.environment = null;
       this.ownEnv.dispose();
+      this.ownEnv = null;
     }
     this.lights.dispose();
   }

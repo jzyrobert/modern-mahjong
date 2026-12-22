@@ -9,7 +9,6 @@ import { Modal } from '../Modal';
 import { COLORS } from '../colors';
 import { CheckIcon, TrophyIcon, TutorialIcon } from '../menu/icons';
 import { basicsLesson } from '../tutorial/lessons/basics';
-import { EMOTES } from './ChatBar';
 import { SheetBody } from './SheetBody';
 import { type SheetTheme, sheetPalette } from './sheetTheme';
 
@@ -21,10 +20,7 @@ export interface MenuSheetProps {
   onOpenReference: () => void;
   onOpenScoring: () => void;
   onLeave: () => void;
-  /** Send an emote (single emoji string) — drives the floating
-   *  `<ChatBubbles>` overlay. Optional so callers that don't wire
-   *  chat (e.g. older shells) can omit it; when undefined the emote
-   *  row is hidden. */
+  /** Optional chat callback kept for caller compatibility. */
   onSendChat?: ((text: string) => void) | undefined;
   /** `paper` (default) is the classic cream sheet; `glass` is the 3D
    *  HUD's dark frosted panel with inline SVG row icons. */
@@ -96,7 +92,6 @@ export function MenuSheet({
   onOpenReference,
   onOpenScoring,
   onLeave,
-  onSendChat,
   theme = 'paper',
 }: MenuSheetProps) {
   const glass = theme === 'glass';
@@ -117,19 +112,6 @@ export function MenuSheet({
           instead of clipping Leave off the bottom, and still hugs its
           content when everything fits. */}
       <SheetBody theme={theme} contentContainerStyle={{ padding: 14, gap: glass ? 6 : 8 }}>
-        {/* Emote row temporarily disabled — the reaction system is being
-            reworked. Re-enable (or replace with the new reaction surface)
-            once the redesign lands. */}
-        {/*
-        {onSendChat ? (
-          <EmoteRow
-            onSendChat={(emote) => {
-              onSendChat(emote);
-              onClose();
-            }}
-          />
-        ) : null}
-        */}
         <MenuRowsList
           onClose={onClose}
           onOpenSettings={onOpenSettings}
@@ -299,66 +281,6 @@ export function MenuRowsList({
         theme={theme}
       />
     </>
-  );
-}
-
-/**
- * Six-emote row inside the menu. On the desktop shell the same
- * emotes also live in a persistent `<ChatBar>` along the bottom of
- * the felt — the menu copy is for when the user is already in the
- * menu and wants to react without closing it. Tapping an emote
- * sends it and closes the menu, mirroring how the other menu rows
- * behave.
- *
- * Exported so the desktop `<MenuSidePanel>` can render it above its
- * scroll area (the design pins emote outside the scrolling region
- * for the side-panel variant).
- */
-export function EmoteRow({ onSendChat }: { onSendChat: (emote: string) => void }) {
-  return (
-    <View
-      style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 6,
-        padding: 10,
-        borderRadius: 10,
-        backgroundColor: COLORS.paperHi,
-        borderColor: COLORS.hairline,
-        borderWidth: 1,
-      }}
-    >
-      <Text
-        style={{
-          fontSize: 11,
-          fontWeight: '900',
-          color: COLORS.ink3,
-          letterSpacing: 0.6,
-          paddingRight: 4,
-        }}
-      >
-        EMOTE
-      </Text>
-      <View style={{ flex: 1, flexDirection: 'row', justifyContent: 'space-around' }}>
-        {EMOTES.map((emote) => (
-          <Pressable
-            key={emote}
-            onPress={() => onSendChat(emote)}
-            accessibilityLabel={`Send ${emote}`}
-            style={({ pressed }) => ({
-              width: 36,
-              height: 36,
-              borderRadius: 10,
-              alignItems: 'center',
-              justifyContent: 'center',
-              transform: [{ scale: pressed ? 0.92 : 1 }],
-            })}
-          >
-            <Text style={{ fontSize: 22, lineHeight: 26 }}>{emote}</Text>
-          </Pressable>
-        ))}
-      </View>
-    </View>
   );
 }
 

@@ -12,9 +12,6 @@ import {
 } from 'react-native';
 import { COLORS } from '../colors';
 import { useReducedMotion } from '../tutorial/useReducedMotion';
-// `EmoteRow` import removed while the reaction system is being reworked
-// (the emote panel is commented out below). Re-add when the new
-// reaction surface lands.
 import { MenuRowsList, type MenuSheetProps } from './MenuSheet';
 import { type SheetTheme, sheetPalette } from './sheetTheme';
 
@@ -51,8 +48,8 @@ const WEB_BLUR: ViewStyle | null =
  *   - 300-px wide panel anchored to the right edge, full viewport
  *     height. Slides in/out via `translateX` ±300 over 260 ms with
  *     the design-spec bezier curve.
- *   - Header (Menu label + ✕ button), then the `<EmoteRow>` block,
- *     then a `<ScrollView>` of `<MenuRowsList>` rows.
+ *   - Header (Menu label + ✕ button), then a `<ScrollView>` of
+ *     `<MenuRowsList>` rows.
  *
  * The panel mounts when `open` flips true and unmounts only after
  * the close animation finishes — so the slide-out is visible AND
@@ -70,7 +67,6 @@ export function MenuSidePanel({
   onOpenReference,
   onOpenScoring,
   onLeave,
-  onSendChat,
   theme = 'paper',
 }: MenuSheetProps) {
   const glass = theme === 'glass';
@@ -198,29 +194,14 @@ export function MenuSidePanel({
           boxShadow: glass ? '-12px 0 40px rgba(0,0,0,0.35)' : '-8px 0 32px rgba(0,0,0,0.13)',
           transform: [{ translateX }],
           zIndex: 20,
-          // The panel column owns its own flex stack: header
-          // (fixed), emote (fixed), scroll area (flex 1).
+          // The panel column owns its own flex stack: header (fixed) +
+          // scroll area (flex 1).
           display: 'flex',
           flexDirection: 'column',
           overflow: 'hidden',
         }}
       >
         <PanelHeader onClose={onClose} theme={theme} />
-        {/* Emote row temporarily disabled — the reaction system is being
-            reworked. Re-enable (or replace with the new reaction surface)
-            once the redesign lands. */}
-        {/*
-        {onSendChat ? (
-          <View style={{ paddingTop: 10, paddingHorizontal: 11, paddingBottom: 4 }}>
-            <EmoteRow
-              onSendChat={(emote) => {
-                onSendChat(emote);
-                onClose();
-              }}
-            />
-          </View>
-        ) : null}
-        */}
         <ScrollView
           style={{ flex: 1 }}
           contentContainerStyle={{
