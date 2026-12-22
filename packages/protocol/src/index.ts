@@ -8,13 +8,44 @@ import { z } from 'zod';
  *
  * `Action` and `GameState` are intentionally re-used from the game-logic
  * package; zod schemas strictly validate every client-to-server payload
- * (including `Tile`, `Claim`, and `RuleConfig` patches) so malformed
- * payloads are fast-rejected at the wire boundary before reaching the
- * engine reducer.
+ * (including `Tile`, `Claim`, and `RuleConfig` patches) and server-to-client
+ * messages (`serverMessageSchema`) so malformed payloads are fast-rejected
+ * at the wire boundary.
  */
+
+/** Current wire protocol version. Clients may send this in `hello.protocolVersion`. */
+export const PROTOCOL_VERSION = 1 as const;
 
 /** Maximum raw WebSocket frame size accepted by `MatchRoom` and `LanHostBridge`. */
 export const MAX_WS_MESSAGE_BYTES = 16_384;
+
+/** True for ASCII C0/DEL, C1 control characters, and Unicode bidi override controls. */
+function isControlCodePoint(code: number): boolean {
+  return (
+    code <= 0x1f ||
+    (code >= 0x7f && code <= 0x9f) ||
+    (code >= 0x202a && code <= 0x202e) ||
+    (code >= 0x2066 && code <= 0x2069)
+  );
+}
+
+/** Strip control / bidi-override characters and trim surrounding whitespace. */
+export function sanitizeWireText(input: string): string {
+  let out = '';
+  for (let i = 0; i < input.length; i++) {
+    const code = input.charCodeAt(i);
+    if (!isControlCodePoint(code)) out += input[i]!;
+  }
+  return out.trim();
+}
+
+/** True iff `input` contains any forbidden control or bidi-override character. */
+export function hasControlCharacters(input: string): boolean {
+  for (let i = 0; i < input.length; i++) {
+    if (isControlCodePoint(input.charCodeAt(i))) return true;
+  }
+  return false;
+}
 
 /**
  * Bot strategy identifier. Must stay in sync with the registry in
@@ -40,12 +71,6 @@ export const BOT_LABELS = {
 
 /**
  * User-facing "this seat is a bot" status label — e.g. `Bot (Easy)`.
- * Pre-2026-05 this also served as the bot's displayName, so the only
- * thing distinguishing one bot from another in the lobby/scoreboard
- * was their difficulty. Now bots are assigned a human-like name from
- * `BOT_NAME_POOL` at seat time (see `pickRandomBotName`) and this
- * label is rendered as a chip / inline marker beside that name, so
- * the table reads "Riley · Bot (Easy)" instead of "Bot (Easy)".
  */
 export function botDisplayName(kind: BotKind): string {
   return `Bot (${BOT_LABELS[kind]})`;
@@ -53,20 +78,9 @@ export function botDisplayName(kind: BotKind): string {
 
 /**
  * Pool of human-readable first names the server picks from when seating
- * a bot. Kept short, gender-neutral, and visually distinct from each
- * other so a four-handed table is easy to read at a glance. Lives in
- * the protocol package because both the authoritative server
- * (`MatchSession`) and the in-process solo transport need to draw from
- * the same list — otherwise online and solo would project different
- * name styles into the same `PublicPlayer.displayName` field.
+ * a bot. All entries are <= 4 characters by design so portrait layouts
+ * align vertically across rows.
  */
-// All entries are <= 4 characters by design: the portrait
-// `DenseOppRow` reserves a fixed-width slot for the name so the
-// bot-status chip aligns vertically across rows. Keeping every name
-// short means the slot can stay tight (44 px, see
-// `apps/client/src/ui/match/PortraitShell.tsx`). Add only names that
-// fit the same budget — longer ones force the slot wider, which
-// pushes the chip noticeably to the right.
 export const BOT_NAME_POOL: readonly string[] = [
   'Aiko',
   'Bao',
@@ -126,19 +140,20 @@ export type ClientMessage =
       displayName: string;
       matchCode: string;
       /**
-       * Skip seat assignment and join purely as a spectator. The server
-       * forces the connection into the viewer pool regardless of seat
-       * availability; the client sees `you === 'spectator'` and renders
-       * the read-only watch view. Omitted = legacy behaviour (take the
-       * next available seat, fall back to spectator only when full).
+       * Skip seat assignment and join purely as a spectator.
        */
       spectate?: boolean;
       /**
        * Optional server-issued per-match reconnect token returned in the
-       * initial `state` response. Allows authenticated seamless takeover
-       * when reconnecting while an old socket is still half-open.
+       * initial `state` response.
        */
       reconnectToken?: string;
+      /**
+       * Optional client wire protocol version (`PROTOCOL_VERSION`). When
+       * provided and mismatched, the server rejects with a `VERSION` error;
+       * omitted for backwards compatibility with older clients.
+       */
+      protocolVersion?: number;
     }
   | { t: 'action'; action: Action }
   | { t: 'chat'; text: string }
@@ -157,6 +172,8 @@ export type ServerMessage =
       you: Seat | 'spectator';
       /** Per-match secret reconnect token issued to seated players. */
       reconnectToken?: string;
+      /** Server wire protocol version (`PROTOCOL_VERSION`). */
+      protocolVersion?: number;
     }
   | { t: 'delta'; events: Event[]; state: GameState }
   | {
@@ -165,35 +182,38 @@ export type ServerMessage =
       host: string | null;
       rules: RuleConfig;
       /**
-       * Live count of non-seated spectator connections — clients without
-       * a seat (joined a full room or explicitly opted in as observer).
-       * Defaults to 0 when the server hasn't been upgraded; older clients
-       * just ignore the field.
+       * Live count of non-seated spectator connections — defaults to 0 on
+       * older servers.
        */
       viewers?: number;
     }
   | { t: 'error'; code: string; detail?: string }
   | { t: 'pong' }
   /**
-   * Server-broadcast chat / emote. `from` is the sender's seat, or
-   * 'spectator' if they're connected without a seat. `ts` is the server
-   * clock at receive — clients use it to scope auto-dismissal and to
-   * order overlapping bubbles deterministically.
+   * Server-broadcast chat / emote.
    */
   | { t: 'chat'; from: Seat | 'spectator'; text: string; ts: number };
 
+const cleanText = (max: number) =>
+  z
+    .string()
+    .refine((s) => !hasControlCharacters(s), 'must not contain control characters')
+    .transform((s) => s.trim())
+    .pipe(z.string().min(1).max(max));
+
 export const helloSchema = z.object({
   t: z.literal('hello'),
-  playerId: z.string().trim().min(1).max(64),
-  displayName: z.string().trim().min(1).max(32),
-  matchCode: z.string().trim().min(1).max(16),
+  playerId: cleanText(64),
+  displayName: cleanText(32),
+  matchCode: cleanText(16),
   spectate: z.boolean().optional(),
   reconnectToken: z.string().min(1).max(128).optional(),
+  protocolVersion: z.number().int().positive().optional(),
 });
 
 export const chatSchema = z.object({
   t: z.literal('chat'),
-  text: z.string().trim().min(1).max(280),
+  text: cleanText(280),
 });
 
 export const leaveSchema = z.object({ t: z.literal('leave') });
@@ -225,8 +245,10 @@ const suitRankSchema = z.union([
   z.literal(8),
   z.literal(9),
 ]);
+const windSchema = z.enum(['E', 'S', 'W', 'N']);
 const honorSchema = z.enum(['E', 'S', 'W', 'N', 'Z', 'F', 'B']);
 const copySchema = z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]);
+export const faanMinSchema = z.union([z.literal(0), z.literal(1), z.literal(3), z.literal(5)]);
 
 export const tileSchema = z.discriminatedUnion('kind', [
   z
@@ -246,6 +268,13 @@ export const tileSchema = z.discriminatedUnion('kind', [
     .strict(),
 ]);
 
+const nonPassClaimSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('chi'), with: z.tuple([tileSchema, tileSchema]) }).strict(),
+  z.object({ kind: z.literal('peng') }).strict(),
+  z.object({ kind: z.literal('gang') }).strict(),
+  z.object({ kind: z.literal('hu') }).strict(),
+]);
+
 export const claimSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('pass') }).strict(),
   z.object({ kind: z.literal('chi'), with: z.tuple([tileSchema, tileSchema]) }).strict(),
@@ -254,9 +283,19 @@ export const claimSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('hu') }).strict(),
 ]);
 
+export const ruleConfigSchema = z.object({
+  faanMin: faanMinSchema,
+  allowSevenPairs: z.boolean(),
+  allowThirteenOrphans: z.boolean(),
+  turnTimeoutMs: z.number().int().min(0).max(300_000),
+  claimWindowMs: z.number().int().min(0).max(60_000),
+  claimSoftWindowMs: z.number().int().min(0).max(120_000).optional(),
+  claimHardWindowMs: z.number().int().min(0).max(120_000).optional(),
+});
+
 export const rulePatchSchema = z
   .object({
-    faanMin: z.union([z.literal(0), z.literal(1), z.literal(3), z.literal(5)]).optional(),
+    faanMin: faanMinSchema.optional(),
     allowSevenPairs: z.boolean().optional(),
     allowThirteenOrphans: z.boolean().optional(),
     turnTimeoutMs: z.number().int().min(0).max(300_000).optional(),
@@ -271,8 +310,6 @@ export const rulePatchSchema = z
  *
  * `resolveClaims` is intentionally excluded — it is a server-internal
  * engine action driven by `MatchSession` timers / all-submitted checks.
- * Allowing clients to send it would let a discarder instantly auto-pass
- * every opponent before they can react.
  */
 const actionSchema = z.discriminatedUnion('t', [
   z
@@ -324,41 +361,227 @@ export function parseClientMessage(
   return { ok: true, msg: r.data as ClientMessage };
 }
 
+// ─── Server-to-client schemas ────────────────────────────────────────
+
+const meldKindSchema = z.enum(['chi', 'peng', 'gang-exposed', 'gang-concealed', 'gang-promoted']);
+
+export const meldSchema = z.object({
+  kind: meldKindSchema,
+  tiles: z.array(tileSchema),
+  from: seatLiteral.optional(),
+});
+
+const discardEntrySchema = z.object({
+  tile: tileSchema,
+  from: seatLiteral,
+});
+
+const seatRecord = <T extends z.ZodTypeAny>(item: T) =>
+  z.object({
+    0: item,
+    1: item,
+    2: item,
+    3: item,
+  });
+
+const partialSeatRecord = <T extends z.ZodTypeAny>(item: T) =>
+  z.object({
+    0: item.optional(),
+    1: item.optional(),
+    2: item.optional(),
+    3: item.optional(),
+  });
+
+const diePairSchema = z.tuple([z.number().int(), z.number().int()]);
+
+export const openingRollsSchema = z.object({
+  dice: partialSeatRecord(diePairSchema),
+  breakPosition: z.number().int(),
+  fullRoll: z.boolean(),
+});
+
+export const claimRoundSchema = z.object({
+  discard: discardEntrySchema,
+  deadlineMs: z.number(),
+  softExpiryMs: z.number().optional(),
+  hardDeadlineMs: z.number().optional(),
+  submitted: partialSeatRecord(claimSchema),
+});
+
+export const faanBreakdownSchema = z.object({
+  name: z.string(),
+  english: z.string(),
+  faan: z.number(),
+  tiles: z.array(tileSchema),
+});
+
+export const handResultSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('win'),
+    winner: seatLiteral,
+    from: seatLiteral,
+    tile: tileSchema,
+    selfDraw: z.boolean(),
+    faan: z.number(),
+    breakdown: z.array(faanBreakdownSchema),
+  }),
+  z.object({
+    kind: z.literal('draw'),
+    reason: z.literal('wall-empty'),
+  }),
+]);
+
+export const gameStateSchema = z.object({
+  phase: z.enum(['waiting', 'dealing', 'turn', 'awaitingClaims', 'resolved']),
+  rules: ruleConfigSchema,
+  seed: z.number(),
+  prevailingWind: windSchema,
+  dealer: seatLiteral,
+  turn: seatLiteral,
+  hasDrawn: z.boolean(),
+  drewThisTurn: z.boolean(),
+  wall: z.array(tileSchema),
+  deadWall: z.array(tileSchema),
+  hands: seatRecord(z.array(tileSchema)),
+  melds: seatRecord(z.array(meldSchema)),
+  discards: seatRecord(z.array(tileSchema)),
+  discardOrder: z.array(discardEntrySchema),
+  lastDiscard: discardEntrySchema.optional(),
+  pendingClaims: claimRoundSchema.optional(),
+  pendingPromotedGang: z
+    .object({
+      seat: seatLiteral,
+      tile: tileSchema,
+      meldIdx: z.number().int().min(0),
+    })
+    .optional(),
+  turnDeadlineMs: z.number().optional(),
+  scoreboard: seatRecord(z.number()),
+  lastResult: handResultSchema.optional(),
+  openingRolls: openingRollsSchema.optional(),
+  gangReplacementCount: z.number().int().min(0),
+});
+
+const claimResolutionSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('pass') }),
+  z.object({
+    kind: z.literal('win'),
+    seat: seatLiteral,
+    claim: nonPassClaimSchema,
+  }),
+]);
+
+export const engineEventSchema = z.discriminatedUnion('t', [
+  z.object({ t: z.literal('handStarted'), seed: z.number() }),
+  z.object({ t: z.literal('opened'), rolls: openingRollsSchema }),
+  z.object({ t: z.literal('rulesChanged'), rules: ruleConfigSchema }),
+  z.object({ t: z.literal('drew'), seat: seatLiteral, tile: tileSchema }),
+  z.object({ t: z.literal('discarded'), seat: seatLiteral, tile: tileSchema }),
+  z.object({ t: z.literal('claimsOpened'), deadlineMs: z.number() }),
+  z.object({ t: z.literal('claimsResolved'), result: claimResolutionSchema }),
+  z.object({
+    t: z.literal('gangDeclared'),
+    seat: seatLiteral,
+    kind: z.enum(['concealed', 'promoted', 'exposed']),
+  }),
+  z.object({
+    t: z.literal('won'),
+    seat: seatLiteral,
+    from: seatLiteral,
+    tile: tileSchema,
+    selfDraw: z.boolean(),
+    faan: z.number(),
+    breakdown: z.array(faanBreakdownSchema),
+  }),
+  z.object({ t: z.literal('drawn-game'), reason: z.literal('wall-empty') }),
+]);
+
+export const publicPlayerSchema = z.object({
+  playerId: z.string(),
+  displayName: z.string(),
+  seat: seatLiteral.nullable(),
+  connected: z.boolean(),
+  isBot: z.boolean(),
+  botKind: z.enum(BOT_KINDS).optional(),
+});
+
+const viewerSchema = z.union([seatLiteral, z.literal('spectator')]);
+
+export const serverMessageSchema = z.discriminatedUnion('t', [
+  z.object({
+    t: z.literal('state'),
+    state: gameStateSchema,
+    you: viewerSchema,
+    reconnectToken: z.string().optional(),
+    protocolVersion: z.number().int().positive().optional(),
+  }),
+  z.object({
+    t: z.literal('delta'),
+    events: z.array(engineEventSchema),
+    state: gameStateSchema,
+  }),
+  z.object({
+    t: z.literal('lobby'),
+    players: z.array(publicPlayerSchema),
+    host: z.string().nullable(),
+    rules: ruleConfigSchema,
+    viewers: z.number().int().min(0).optional(),
+  }),
+  z.object({
+    t: z.literal('error'),
+    code: z.string(),
+    detail: z.string().optional(),
+  }),
+  z.object({ t: z.literal('pong') }),
+  z.object({
+    t: z.literal('chat'),
+    from: viewerSchema,
+    text: z.string(),
+    ts: z.number(),
+  }),
+]);
+
+export type ParsedServerMessage = z.infer<typeof serverMessageSchema>;
+
+export function parseServerMessage(
+  raw: unknown,
+): { ok: true; msg: ServerMessage } | { ok: false; error: string } {
+  const r = serverMessageSchema.safeParse(raw);
+  if (!r.success) return { ok: false, error: formatSchemaError(r.error) };
+  return { ok: true, msg: r.data as ServerMessage };
+}
+
 /**
  * Public summary of an active online match — surfaced by the server's
- * `GET /lobbies` endpoint and consumed by the client's lobby-browser
- * UI. The fields are restricted to information that should be public
- * to any potential joiner; the full lobby roster + engine state stays
- * private to seated/spectating connections.
- *
- * `isInProgress` is informational — even mid-hand rooms expose a
- * spectate route via the existing viewer slot, so the browser doesn't
- * gate join by it.
+ * `GET /lobbies` endpoint and consumed by the client's lobby-browser UI.
  */
 export interface LobbySummary {
   code: string;
-  /** Display name of the seat-0 host, or null if the host slot is
-   *  empty (e.g. mid-host-rotation grace). */
   hostName: string | null;
-  /** Number of seats currently filled by a connected human. 0..4. */
   humanCount: number;
-  /** Number of seats currently filled by a bot. 0..4. */
   botCount: number;
-  /** Always 4 in HK rules. Exposed in case future variants land. */
   totalSeats: 4;
-  /** True when the room is past `phase: 'waiting'` / `'resolved'` —
-   *  i.e. a hand is currently being played. The browser shows a "PLAYING"
-   *  chip but lets the user join anyway (as a spectator if no seats are
-   *  open, or — once seats are still mid-hand — they'd queue for the
-   *  next deal). */
   isInProgress: boolean;
-  /** Rules snapshot from the host's settings — surfaced so the browser
-   *  can preview faan threshold + special-hand toggles before joining. */
   rules: RuleConfig;
 }
 
 export interface ListLobbiesResponse {
   lobbies: LobbySummary[];
+}
+
+/** Request payload for `POST /quick-match`. */
+export const quickMatchRequestSchema = z
+  .object({
+    faanMin: faanMinSchema.optional(),
+  })
+  .strict();
+
+export type QuickMatchRequest = z.infer<typeof quickMatchRequestSchema>;
+
+/** Response payload for `POST /quick-match`. */
+export interface QuickMatchResponse {
+  matchCode: string;
+  created: boolean;
 }
 
 /** Match codes: 5 chars from a confusion-resistant alphabet (no 0/O/1/I/L). */
@@ -378,12 +601,7 @@ export function isValidMatchCode(code: string): boolean {
 }
 
 /**
- * Play-statistics beacon (`POST /stats/event` on the Worker). Fire-and-
- * forget from the client: one `visit` per player per UTC day, one
- * `handStart` / `handEnd` per hand, one `tutorial` per lesson begun.
- * The Worker stamps geography from `request.cf`; nothing here is
- * personally identifying (`player` is the random local `playerId`).
- * Strings are length-capped so a hostile client can't bloat the table.
+ * Play-statistics beacon (`POST /stats/event` on the Worker).
  */
 export const STATS_MODES = ['solo', 'online', 'lan', 'tutorial'] as const;
 export const STATS_PLATFORMS = ['web', 'android', 'ios', 'other'] as const;

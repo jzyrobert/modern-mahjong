@@ -1,7 +1,8 @@
-import { isValidMatchCode } from '@mahjong/protocol';
+import { isValidMatchCode, quickMatchRequestSchema } from '@mahjong/protocol';
 import { routePartykitRequest } from 'partyserver';
 import { LobbyRegistry } from './LobbyRegistry.js';
 import { MatchRoom } from './MatchRoom.js';
+import { logEvent } from './log.js';
 import { type StatsEnv, handleStats } from './stats.js';
 
 export { MatchRoom, LobbyRegistry };
@@ -13,12 +14,19 @@ export interface Env extends StatsEnv {
 
 const CORS_PREFLIGHT_HEADERS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type',
   'Access-Control-Max-Age': '86400',
 } as const;
 
+const CORS_JSON_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Content-Type': 'application/json',
+  'Cache-Control': 'no-store',
+} as const;
+
 const PARTY_PATH_RE = /^\/parties\/([^/]+)\/([^/]+)(?:\/.*)?$/;
+const MAX_QUICK_MATCH_BYTES = 1024;
 
 export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -31,11 +39,7 @@ export default {
       }
       return new Response(JSON.stringify({ ok: true, statsConfigured: Boolean(env.STATS) }), {
         status: 200,
-        headers: {
-          'Content-Type': 'application/json',
-          'Cache-Control': 'no-store',
-          'Access-Control-Allow-Origin': '*',
-        },
+        headers: CORS_JSON_HEADERS,
       });
     }
 
@@ -52,6 +56,61 @@ export default {
       const id = env.LobbyRegistry.idFromName('global');
       const stub = env.LobbyRegistry.get(id);
       return stub.fetch('http://internal/list');
+    }
+
+    // Quick-match queue: match into an open waiting lobby (optionally filtered
+    // by `faanMin`) or allocate a fresh 5-char match code.
+    if (url.pathname === '/quick-match' && (req.method === 'POST' || req.method === 'OPTIONS')) {
+      if (req.method === 'OPTIONS') {
+        return new Response(null, { headers: CORS_PREFLIGHT_HEADERS });
+      }
+      const contentLength = req.headers.get('content-length');
+      if (contentLength !== null && Number(contentLength) > MAX_QUICK_MATCH_BYTES) {
+        return new Response(JSON.stringify({ error: 'payload too large' }), {
+          status: 413,
+          headers: CORS_JSON_HEADERS,
+        });
+      }
+      const text = await req.text();
+      if (new TextEncoder().encode(text).byteLength > MAX_QUICK_MATCH_BYTES) {
+        return new Response(JSON.stringify({ error: 'payload too large' }), {
+          status: 413,
+          headers: CORS_JSON_HEADERS,
+        });
+      }
+      let raw: unknown = {};
+      if (text.trim().length > 0) {
+        try {
+          raw = JSON.parse(text);
+        } catch {
+          return new Response(JSON.stringify({ error: 'invalid JSON' }), {
+            status: 400,
+            headers: CORS_JSON_HEADERS,
+          });
+        }
+      }
+      const parsed = quickMatchRequestSchema.safeParse(raw);
+      if (!parsed.success) {
+        return new Response(JSON.stringify({ error: 'invalid quick-match options' }), {
+          status: 400,
+          headers: CORS_JSON_HEADERS,
+        });
+      }
+      try {
+        const id = env.LobbyRegistry.idFromName('global');
+        const stub = env.LobbyRegistry.get(id);
+        return await stub.fetch('http://internal/quick-match', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(parsed.data),
+        });
+      } catch (e) {
+        logEvent('error', 'quick_match_failed', { error: String(e) });
+        return new Response(JSON.stringify({ error: 'quick-match unavailable' }), {
+          status: 503,
+          headers: CORS_JSON_HEADERS,
+        });
+      }
     }
 
     // Restrict partyserver routing strictly to `MatchRoom` with valid

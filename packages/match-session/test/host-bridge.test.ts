@@ -276,6 +276,42 @@ describe('LanHostBridge — dispose', () => {
     expect(fake.listenerCount('close')).toBe(0);
   });
 
+  it('forwards sessionOptions (e.g. maxSpectators) to the underlying MatchSession', async () => {
+    const fake = makeFakeNative();
+    new LanHostBridge({
+      native: fake.native,
+      sessionOptions: { maxSpectators: 1 },
+    });
+
+    fake.emit('connection', { id: 's1', query: '' });
+    fake.emit('message', {
+      id: 's1',
+      data: JSON.stringify({
+        t: 'hello',
+        playerId: 'ps1',
+        displayName: 'Spec1',
+        matchCode: 'ABCDE',
+        spectate: true,
+      }),
+    });
+    fake.emit('connection', { id: 's2', query: '' });
+    fake.emit('message', {
+      id: 's2',
+      data: JSON.stringify({
+        t: 'hello',
+        playerId: 'ps2',
+        displayName: 'Spec2',
+        matchCode: 'ABCDE',
+        spectate: true,
+      }),
+    });
+    await flush();
+
+    const s2Err = parseSends(fake.sends.filter((s) => s.id === 's2')).find((m) => m.t === 'error');
+    expect(s2Err).toMatchObject({ t: 'error', code: 'ROOM_FULL' });
+    expect(fake.closed).toContain('s2');
+  });
+
   it('post-dispose events are no-ops (no further sends)', async () => {
     const fake = makeFakeNative();
     const bridge = new LanHostBridge({ native: fake.native });

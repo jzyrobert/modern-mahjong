@@ -42,6 +42,7 @@ vi.mock('partyserver', () => {
   return { Server: MockServer, routePartykitRequest };
 });
 
+import { isValidMatchCode } from '@mahjong/protocol';
 import { LobbyRegistry, MAX_LOBBIES, STALE_MS } from '../src/LobbyRegistry.js';
 import { LOBBY_HEARTBEAT_MS, MatchRoom } from '../src/MatchRoom.js';
 import worker, { type Env } from '../src/index.js';
@@ -137,6 +138,7 @@ function mountMatchRoom(opts?: {
   code?: string;
   registryFetch?: (url: string, init?: RequestInit) => Promise<Response>;
   storage?: ReturnType<typeof createFakeDoStorage>;
+  statsDb?: D1Database;
 }) {
   const backing = opts?.storage ?? createFakeDoStorage();
   const conns = new Map<string, FakeConn>();
@@ -158,6 +160,7 @@ function mountMatchRoom(opts?: {
       idFromName: (name: string) => name,
       get: () => registryStub,
     },
+    ...(opts?.statsDb ? { STATS: opts.statsDb } : {}),
   };
 
   const ctx = {
@@ -215,13 +218,19 @@ describe('worker router (src/index.ts)', () => {
       fetch: vi.fn(async () => new Response('match-room-ok', { status: 200 })),
     };
     const lobbyStub = {
-      fetch: vi.fn(
-        async () =>
-          new Response(JSON.stringify({ lobbies: [] }), {
+      fetch: vi.fn(async (input: RequestInfo | URL) => {
+        const u = typeof input === 'string' ? input : input.toString();
+        if (u.endsWith('/quick-match')) {
+          return new Response(JSON.stringify({ matchCode: 'ABCDE', created: true }), {
             status: 200,
-            headers: { 'Content-Type': 'application/json' },
-          }),
-      ),
+            headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
+          });
+        }
+        return new Response(JSON.stringify({ lobbies: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }),
     };
     return {
       MatchRoom: {
@@ -291,6 +300,63 @@ describe('worker router (src/index.ts)', () => {
     const nf = await worker.fetch(new Request('https://worker.test/nope'), env, fakeCtx);
     expect(nf.status).toBe(404);
   });
+
+  it('handles POST /quick-match with validation, CORS preflight, and size limits', async () => {
+    const env = makeEnv();
+    const pre = await worker.fetch(
+      new Request('https://worker.test/quick-match', { method: 'OPTIONS' }),
+      env,
+      fakeCtx,
+    );
+    expect(pre.status).toBe(200);
+    expect(pre.headers.get('Access-Control-Allow-Origin')).toBe('*');
+
+    const okEmpty = await worker.fetch(
+      new Request('https://worker.test/quick-match', { method: 'POST' }),
+      env,
+      fakeCtx,
+    );
+    expect(okEmpty.status).toBe(200);
+    expect(await okEmpty.json()).toEqual({ matchCode: 'ABCDE', created: true });
+
+    const okFiltered = await worker.fetch(
+      new Request('https://worker.test/quick-match', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ faanMin: 3 }),
+      }),
+      env,
+      fakeCtx,
+    );
+    expect(okFiltered.status).toBe(200);
+
+    const badJson = await worker.fetch(
+      new Request('https://worker.test/quick-match', { method: 'POST', body: '{bad' }),
+      env,
+      fakeCtx,
+    );
+    expect(badJson.status).toBe(400);
+
+    const badFaan = await worker.fetch(
+      new Request('https://worker.test/quick-match', {
+        method: 'POST',
+        body: JSON.stringify({ faanMin: 99 }),
+      }),
+      env,
+      fakeCtx,
+    );
+    expect(badFaan.status).toBe(400);
+
+    const tooLarge = await worker.fetch(
+      new Request('https://worker.test/quick-match', {
+        method: 'POST',
+        body: 'x'.repeat(2048),
+      }),
+      env,
+      fakeCtx,
+    );
+    expect(tooLarge.status).toBe(413);
+  });
 });
 
 describe('LobbyRegistry DO', () => {
@@ -306,7 +372,7 @@ describe('LobbyRegistry DO', () => {
     totalSeats: 4 as const,
     isInProgress: false,
     rules: {
-      faanMin: 0 as const,
+      faanMin: 0 as 0 | 1 | 3 | 5,
       allowSevenPairs: true,
       allowThirteenOrphans: true,
       turnTimeoutMs: 0,
@@ -400,6 +466,71 @@ describe('LobbyRegistry DO', () => {
     const listRes = await registry.fetch(new Request('http://internal/list'));
     const data = (await listRes.json()) as { lobbies: { code: string }[] };
     expect(data.lobbies.length).toBeLessThanOrEqual(MAX_LOBBIES);
+  });
+
+  it('matches open waiting lobbies by faanMin and human count, or allocates a fresh code', async () => {
+    const { state } = createFakeLobbyState();
+    const registry = new LobbyRegistry(state);
+
+    // Empty registry → allocates a fresh valid 5-char match code.
+    const createdRes = await registry.fetch(
+      new Request('http://internal/quick-match', {
+        method: 'POST',
+        body: JSON.stringify({}),
+      }),
+    );
+    expect(createdRes.status).toBe(200);
+    const created = (await createdRes.json()) as { matchCode: string; created: boolean };
+    expect(created.created).toBe(true);
+    expect(isValidMatchCode(created.matchCode)).toBe(true);
+
+    // Seed several rooms: full, in-progress, 1-human (faanMin 0), 2-human (faanMin 0), 1-human (faanMin 3).
+    const register = (code: string, patch: Partial<ReturnType<typeof sampleSummary>>) =>
+      registry.fetch(
+        new Request('http://internal/register', {
+          method: 'POST',
+          body: JSON.stringify({ code, summary: { ...sampleSummary(code), ...patch } }),
+        }),
+      );
+
+    await register('FULL1', { humanCount: 4, botCount: 0 });
+    await register('PLAY1', { humanCount: 2, botCount: 1, isInProgress: true });
+    await register('ONEH0', { humanCount: 1, botCount: 0 });
+    await register('TWOH0', { humanCount: 2, botCount: 0 });
+    await register('FAAN3', {
+      humanCount: 1,
+      botCount: 0,
+      rules: { ...sampleSummary('FAAN3').rules, faanMin: 3 },
+    });
+
+    // Unfiltered quick-match picks the open waiting room with the most humans (TWOH0).
+    const matchAny = (await (
+      await registry.fetch(new Request('http://internal/quick-match', { method: 'POST' }))
+    ).json()) as { matchCode: string; created: boolean };
+    expect(matchAny).toEqual({ matchCode: 'TWOH0', created: false });
+
+    // Filtered by faanMin: 3 picks FAAN3.
+    const matchFaan3 = (await (
+      await registry.fetch(
+        new Request('http://internal/quick-match', {
+          method: 'POST',
+          body: JSON.stringify({ faanMin: 3 }),
+        }),
+      )
+    ).json()) as { matchCode: string; created: boolean };
+    expect(matchFaan3).toEqual({ matchCode: 'FAAN3', created: false });
+
+    // Filtered by faanMin: 5 (no open room) allocates a fresh code.
+    const matchFaan5 = (await (
+      await registry.fetch(
+        new Request('http://internal/quick-match', {
+          method: 'POST',
+          body: JSON.stringify({ faanMin: 5 }),
+        }),
+      )
+    ).json()) as { matchCode: string; created: boolean };
+    expect(matchFaan5.created).toBe(true);
+    expect(isValidMatchCode(matchFaan5.matchCode)).toBe(true);
   });
 });
 
@@ -572,5 +703,103 @@ describe('MatchRoom DO hardening & lifecycle', () => {
     await room.onMessage(host as never, JSON.stringify({ t: 'leave' }));
     expect(backing.getDeleteAllCalls()).toBeGreaterThanOrEqual(1);
     expect(backing.map.size).toBe(0);
+  });
+
+  it('rejects hello whose matchCode does not match the room code', async () => {
+    const { room, addConn } = mountMatchRoom({ code: 'ABCDE' });
+    const conn = addConn('c1');
+    await room.onMessage(
+      conn as never,
+      JSON.stringify({ t: 'hello', playerId: 'p1', displayName: 'Alice', matchCode: 'ZZZZZ' }),
+    );
+    expect(conn.sent).toContainEqual(expect.objectContaining({ t: 'error', code: 'MATCH_CODE' }));
+    expect(conn.state).toBeNull();
+  });
+
+  it('authoritatively records completed online hands to D1 once (idempotent) and tolerates D1 failures', async () => {
+    const executed: { sql: string; params: unknown[] }[] = [];
+    const fakeDb = {
+      prepare(sql: string) {
+        return {
+          bind(...params: unknown[]) {
+            return { sql, params };
+          },
+        };
+      },
+      async batch(stmts: { sql: string; params: unknown[] }[]) {
+        executed.push(...stmts);
+        return stmts.map(() => ({ results: [] }));
+      },
+    } as unknown as D1Database;
+
+    const { room, addConn } = mountMatchRoom({ code: 'STATS', statsDb: fakeDb });
+    const host = addConn('cHost');
+    await room.onMessage(
+      host as never,
+      JSON.stringify({ t: 'hello', playerId: 'pHost', displayName: 'Host', matchCode: 'STATS' }),
+    );
+    for (const seat of [1, 2, 3] as const) {
+      await room.onMessage(host as never, JSON.stringify({ t: 'seatBot', seat, kind: 'passive' }));
+    }
+    await room.onMessage(
+      host as never,
+      JSON.stringify({ t: 'action', action: { t: 'startHand', seed: 42, dealer: 0 } }),
+    );
+
+    // Disconnect host so passive stand-in + alarms drive the hand to completion.
+    await room.onClose(host as never);
+    let safety = 0;
+    while (executed.length === 0 && safety < 400) {
+      vi.setSystemTime(Date.now() + 5_000);
+      await room.alarm();
+      safety++;
+    }
+
+    expect(executed).toHaveLength(1);
+    expect(executed[0]!.sql).toContain('INSERT INTO hands');
+    expect(executed[0]!.sql).toContain('WHERE NOT EXISTS');
+    expect(executed[0]!.params[3]).toBe('online');
+    expect(executed[0]!.params[4]).toBe('STATS');
+    expect(executed[0]!.params[6]).toBe(1); // hand_no = 1
+
+    // Additional alarm tick on the same resolved hand must not duplicate the write.
+    vi.setSystemTime(Date.now() + 5_000);
+    await room.alarm();
+    expect(executed).toHaveLength(1);
+
+    // Throwing D1 binding must not crash room dispatch.
+    const failingDb = {
+      prepare: () => ({ bind: () => ({}) }),
+      batch: async () => {
+        throw new Error('D1 transient error');
+      },
+    } as unknown as D1Database;
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const broken = mountMatchRoom({ code: 'FAIL1', statsDb: failingDb });
+      const h2 = broken.addConn('cH2');
+      await broken.room.onMessage(
+        h2 as never,
+        JSON.stringify({ t: 'hello', playerId: 'p2', displayName: 'H2', matchCode: 'FAIL1' }),
+      );
+      for (const seat of [1, 2, 3] as const) {
+        await broken.room.onMessage(
+          h2 as never,
+          JSON.stringify({ t: 'seatBot', seat, kind: 'passive' }),
+        );
+      }
+      await broken.room.onMessage(
+        h2 as never,
+        JSON.stringify({ t: 'action', action: { t: 'startHand', seed: 42, dealer: 0 } }),
+      );
+      await broken.room.onClose(h2 as never);
+      for (let i = 0; i < 400; i++) {
+        vi.setSystemTime(Date.now() + 5_000);
+        await broken.room.alarm();
+      }
+      expect(warnSpy).toHaveBeenCalled();
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 });
