@@ -321,4 +321,38 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
     const data2 = (await page2!.json()) as { replays: Array<{ id: string }> };
     expect(data2.replays.map((r) => r.id)).toEqual([ids[0]]);
   });
+
+  it('supports case-insensitive title search (?q=) with safe SQL LIKE wildcard escaping', async () => {
+    vi.useFakeTimers();
+    const titles = ['Full Flush 100%', 'All_Pungs Special', 'Seven Pairs'];
+    for (let i = 0; i < titles.length; i++) {
+      vi.setSystemTime(3_000_000 + i * 5_000);
+      const res = await callReplays(env, '/replays', {
+        method: 'POST',
+        headers: { 'CF-Connecting-IP': `10.2.0.${i}` },
+        body: JSON.stringify(sampleReplayEnvelope({ title: titles[i] })),
+      });
+      expect(res?.status).toBe(201);
+    }
+
+    // Case-insensitive substring match.
+    const flushRes = await callReplays(env, '/replays?q=flush');
+    expect(flushRes?.status).toBe(200);
+    const flushData = (await flushRes!.json()) as { replays: Array<{ title: string }> };
+    expect(flushData.replays.map((r) => r.title)).toEqual(['Full Flush 100%']);
+
+    // Literal `%` and `_` wildcards are escaped (do NOT match every row).
+    const pctRes = await callReplays(env, '/replays?q=%25');
+    const pctData = (await pctRes!.json()) as { replays: Array<{ title: string }> };
+    expect(pctData.replays.map((r) => r.title)).toEqual(['Full Flush 100%']);
+
+    const underRes = await callReplays(env, '/replays?q=_');
+    const underData = (await underRes!.json()) as { replays: Array<{ title: string }> };
+    expect(underData.replays.map((r) => r.title)).toEqual(['All_Pungs Special']);
+
+    // Pagination works with ?q=.
+    const emptyOffset = await callReplays(env, '/replays?q=flush&limit=10&offset=1');
+    const emptyData = (await emptyOffset!.json()) as { replays: unknown[] };
+    expect(emptyData.replays).toHaveLength(0);
+  });
 });

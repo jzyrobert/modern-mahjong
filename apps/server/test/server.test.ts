@@ -45,7 +45,7 @@ vi.mock('partyserver', () => {
 import { PROTOCOL_VERSION, isValidMatchCode } from '@mahjong/protocol';
 import { LobbyRegistry, MAX_LOBBIES, STALE_MS } from '../src/LobbyRegistry.js';
 import { LOBBY_HEARTBEAT_MS, MatchRoom } from '../src/MatchRoom.js';
-import worker, { type Env } from '../src/index.js';
+import worker, { type Env, resetQuickMatchRateLimits } from '../src/index.js';
 
 function createFakeDoStorage() {
   const map = new Map<string, unknown>();
@@ -245,8 +245,21 @@ describe('worker router (src/index.ts)', () => {
     };
   }
 
-  it('serves GET /health with ok, d1, statsConfigured, and protocolVersion diagnostics', async () => {
+  beforeEach(() => {
+    resetQuickMatchRateLimits();
+  });
+
+  it('serves GET and HEAD /health with ok, d1, statsConfigured, and protocolVersion diagnostics', async () => {
     const env = makeEnv();
+    const headRes = await worker.fetch(
+      new Request('https://worker.test/health', { method: 'HEAD' }),
+      env,
+      fakeCtx,
+    );
+    expect(headRes.status).toBe(200);
+    expect(headRes.headers.get('Access-Control-Allow-Origin')).toBe('*');
+    expect(await headRes.text()).toBe('');
+
     const res = await worker.fetch(new Request('https://worker.test/health'), env, fakeCtx);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
@@ -371,6 +384,35 @@ describe('worker router (src/index.ts)', () => {
       fakeCtx,
     );
     expect(tooLarge.status).toBe(413);
+  });
+
+  it('rate-limits POST /quick-match per IP with 429 and Retry-After', async () => {
+    const env = makeEnv();
+    for (let i = 0; i < 20; i++) {
+      const ok = await worker.fetch(
+        new Request('https://worker.test/quick-match', {
+          method: 'POST',
+          headers: { 'CF-Connecting-IP': '198.51.100.42' },
+          body: '{}',
+        }),
+        env,
+        fakeCtx,
+      );
+      expect(ok.status).toBe(200);
+    }
+
+    const limited = await worker.fetch(
+      new Request('https://worker.test/quick-match', {
+        method: 'POST',
+        headers: { 'CF-Connecting-IP': '198.51.100.42' },
+        body: '{}',
+      }),
+      env,
+      fakeCtx,
+    );
+    expect(limited.status).toBe(429);
+    expect(Number(limited.headers.get('Retry-After'))).toBeGreaterThanOrEqual(1);
+    expect(limited.headers.get('Access-Control-Allow-Origin')).toBe('*');
   });
 
   it('routes /replays requests through worker.fetch', async () => {
@@ -777,6 +819,30 @@ describe('MatchRoom DO hardening & lifecycle', () => {
     await room.onMessage(host as never, JSON.stringify({ t: 'leave' }));
     expect(backing.getDeleteAllCalls()).toBeGreaterThanOrEqual(1);
     expect(backing.map.size).toBe(0);
+  });
+
+  it('cleans up DO storage and unregisters from LobbyRegistry after abandoned-room TTL expires', async () => {
+    const { room, addConn, removeConn, backing, registryCalls } = mountMatchRoom({ code: 'ABAND' });
+    const host = addConn('cHost');
+    await room.onMessage(
+      host as never,
+      JSON.stringify({ t: 'hello', playerId: 'pHost', displayName: 'Host', matchCode: 'ABAND' }),
+    );
+    expect(backing.map.size).toBe(1);
+
+    // Host drops socket → room becomes human-empty (no explicit leave).
+    removeConn('cHost');
+    await room.onClose(host as never);
+    // Storage is still retained during grace + abandonment TTL.
+    expect(backing.map.size).toBe(1);
+
+    // Advance past 30-min abandoned-room TTL and fire DO alarm → dissolves and wipes DO storage.
+    vi.setSystemTime(Date.now() + 31 * 60 * 1000);
+    await room.alarm();
+    expect(backing.getDeleteAllCalls()).toBeGreaterThanOrEqual(1);
+    expect(backing.getDeleteAlarmCalls()).toBeGreaterThanOrEqual(1);
+    expect(backing.map.size).toBe(0);
+    expect(registryCalls.some((c) => c.url.endsWith('/unregister'))).toBe(true);
   });
 
   it('rejects hello whose matchCode does not match the room code', async () => {

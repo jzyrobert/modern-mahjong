@@ -253,6 +253,7 @@ export class MatchRoom extends Server {
       } else if (this.ctx?.storage?.delete) {
         await this.ctx.storage.delete(STORAGE_KEY);
       }
+      await this.unregisterFromLobbyRegistry();
       return;
     }
     const rev = this.session.getStateRevision();

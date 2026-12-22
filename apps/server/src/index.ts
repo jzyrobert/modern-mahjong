@@ -3,6 +3,7 @@ import { routePartykitRequest } from 'partyserver';
 import { LobbyRegistry } from './LobbyRegistry.js';
 import { MatchRoom } from './MatchRoom.js';
 import { logEvent } from './log.js';
+import { SlidingWindowLimiter, clientIpOf } from './rate-limit.js';
 import { type ReplaysEnv, handleReplays } from './replays.js';
 import { type StatsEnv, handleStats } from './stats.js';
 
@@ -15,7 +16,7 @@ export interface Env extends StatsEnv, ReplaysEnv {
 
 const CORS_PREFLIGHT_HEADERS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, HEAD, POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type',
   'Access-Control-Max-Age': '86400',
 } as const;
@@ -28,15 +29,27 @@ const CORS_JSON_HEADERS = {
 
 const PARTY_PATH_RE = /^\/parties\/([^/]+)\/([^/]+)(?:\/.*)?$/;
 const MAX_QUICK_MATCH_BYTES = 1024;
+const quickMatchLimiter = new SlidingWindowLimiter(20, 60_000);
+
+/** Reset per-isolate `/quick-match` rate limiter (exported for unit tests). */
+export function resetQuickMatchRateLimits(): void {
+  quickMatchLimiter.reset();
+}
 
 export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
 
-    // Lightweight health / deploy-verification endpoint.
-    if (url.pathname === '/health' && (req.method === 'GET' || req.method === 'OPTIONS')) {
+    // Lightweight health / uptime-monitor / deploy-verification endpoint.
+    if (
+      url.pathname === '/health' &&
+      (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS')
+    ) {
       if (req.method === 'OPTIONS') {
         return new Response(null, { headers: CORS_PREFLIGHT_HEADERS });
+      }
+      if (req.method === 'HEAD') {
+        return new Response(null, { status: 200, headers: CORS_JSON_HEADERS });
       }
       const d1 = Boolean(env.STATS ?? env.STATS_DB);
       return new Response(
@@ -77,6 +90,17 @@ export default {
     if (url.pathname === '/quick-match' && (req.method === 'POST' || req.method === 'OPTIONS')) {
       if (req.method === 'OPTIONS') {
         return new Response(null, { headers: CORS_PREFLIGHT_HEADERS });
+      }
+      const ip = clientIpOf(req);
+      const limit = quickMatchLimiter.check(ip, Date.now());
+      if (!limit.allowed) {
+        logEvent('warn', 'quick_match_rate_limited', {
+          retryAfterSec: limit.retryAfterSec,
+        });
+        return new Response(JSON.stringify({ error: 'too many quick-match requests' }), {
+          status: 429,
+          headers: { ...CORS_JSON_HEADERS, 'Retry-After': String(limit.retryAfterSec) },
+        });
       }
       const contentLength = req.headers.get('content-length');
       if (contentLength !== null && Number(contentLength) > MAX_QUICK_MATCH_BYTES) {
