@@ -1,8 +1,11 @@
 import type { Tile as MTile } from '@mahjong/game-logic';
 import { tileId } from '@mahjong/game-logic';
-import { Text, View } from 'react-native';
+import { useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
+import { useGame } from '../../state/game';
 import { Tile } from '../Tile';
 import { COLORS } from '../colors';
+import { TenpaiPreview } from './TenpaiPreview';
 
 interface ReadyHandBadgeProps {
   /** Distinct wait faces (`waitTiles` output). Empty → component returns null. */
@@ -42,9 +45,8 @@ const GLASS_TILE_H = 33;
  * Compact pill rendered above the user's hand when their concealed hand
  * is tenpai (聽牌 — shanten 0). Shows the gold "聽" glyph plus a row of
  * mini-tile thumbnails for every face that would complete the hand.
- * The waits are computed in `Match.tsx` via the engine's `waitTiles`
- * helper and threaded through both shells; this component is a pure
- * presentation layer.
+ * Tapping the badge opens `TenpaiPreview` with live remaining copy counts
+ * and exact Ron / Self-Draw faan breakdowns.
  *
  * Returns null when there are no waits so the surrounding flex layout
  * collapses without a leftover empty row.
@@ -57,65 +59,85 @@ export function ReadyHandBadge({
   dense = false,
   large = false,
 }: ReadyHandBadgeProps) {
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const state = useGame((s) => s.state);
+  const you = useGame((s) => s.you);
   if (waits.length === 0) return null;
+  const canPreview = state !== null && typeof you === 'number';
   const glass = theme === 'glass';
   const tight = glass && dense;
   const big = glass && large && !dense;
   const tw = tileWidth ?? (glass ? GLASS_TILE_W : DEFAULT_TILE_W);
   const th = tileHeight ?? (glass ? GLASS_TILE_H : DEFAULT_TILE_H);
   return (
-    <View
-      testID="ready-hand-badge"
-      accessibilityLabel={`Ready hand — waiting on ${waits.length} tile${waits.length === 1 ? '' : 's'}`}
-      style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        alignSelf: 'flex-start',
-        gap: tight ? 8 : glass ? 12 : 8,
-        paddingVertical: tight ? 4 : big ? 8 : glass ? 7 : 4,
-        paddingHorizontal: tight ? 10 : big ? 18 : glass ? 14 : 10,
-        borderRadius: glass ? 999 : 14,
-        backgroundColor: glass ? 'rgba(14, 20, 17, 0.88)' : 'rgba(255, 250, 234, 0.95)',
-        borderColor: glass ? 'rgba(216, 168, 90, 0.75)' : '#dca84a',
-        borderWidth: 1,
-        boxShadow: glass
-          ? '0px 0px 0px 3px rgba(216,168,90,0.14), 0px 0px 24px rgba(216,168,90,0.3), 0px 12px 40px rgba(0,0,0,0.35)'
-          : '0px 0px 6px rgba(220, 168, 74, 0.45)',
-        flexShrink: 1,
-        flexWrap: 'wrap',
-        rowGap: 4,
-      }}
-    >
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: glass ? 7 : 4 }}>
-        <Text
-          style={{
-            fontFamily: 'Noto Serif TC',
-            fontSize: tight ? 18 : big ? 28 : glass ? 22 : 14,
-            lineHeight: tight ? 22 : big ? 32 : glass ? 26 : undefined,
-            fontWeight: '900',
-            color: glass ? '#d8a85a' : '#a16b1c',
-          }}
-        >
-          聽
-        </Text>
-        {tight ? null : (
+    <>
+      <Pressable
+        testID="ready-hand-badge"
+        disabled={!canPreview}
+        onPress={() => setPreviewOpen(true)}
+        // Intentionally omit `accessibilityRole="button"`: `ReadyHandBadge` can
+        // sit inside the 3D desktop `claim-float` container where E2E queries
+        // `claim-float` -> `getByRole('button')` to measure the claim buttons.
+        accessibilityLabel={`Ready hand — waiting on ${waits.length} tile${waits.length === 1 ? '' : 's'}. Tap for faan preview`}
+        style={({ pressed }) => ({
+          flexDirection: 'row',
+          alignItems: 'center',
+          alignSelf: 'flex-start',
+          gap: tight ? 8 : glass ? 12 : 8,
+          paddingVertical: tight ? 4 : big ? 8 : glass ? 7 : 4,
+          paddingHorizontal: tight ? 10 : big ? 18 : glass ? 14 : 10,
+          borderRadius: glass ? 999 : 14,
+          backgroundColor: glass ? 'rgba(14, 20, 17, 0.88)' : 'rgba(255, 250, 234, 0.95)',
+          borderColor: glass ? 'rgba(216, 168, 90, 0.75)' : '#dca84a',
+          borderWidth: 1,
+          boxShadow: glass
+            ? '0px 0px 0px 3px rgba(216,168,90,0.14), 0px 0px 24px rgba(216,168,90,0.3), 0px 12px 40px rgba(0,0,0,0.35)'
+            : '0px 0px 6px rgba(220, 168, 74, 0.45)',
+          flexShrink: 1,
+          flexWrap: 'wrap',
+          rowGap: 4,
+          opacity: pressed ? 0.9 : 1,
+        })}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: glass ? 7 : 4 }}>
           <Text
             style={{
-              fontSize: big ? 13 : glass ? 11 : 10,
+              fontFamily: 'Noto Serif TC',
+              fontSize: tight ? 18 : big ? 28 : glass ? 22 : 14,
+              lineHeight: tight ? 22 : big ? 32 : glass ? 26 : undefined,
               fontWeight: '900',
-              color: glass ? 'rgba(255,255,255,0.92)' : COLORS.ink,
-              letterSpacing: big ? 2.4 : glass ? 2 : 1,
+              color: glass ? '#d8a85a' : '#a16b1c',
             }}
           >
-            READY
+            聽
           </Text>
-        )}
-      </View>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: glass ? 4 : 3 }}>
-        {waits.map((tile) => (
-          <Tile key={tileId(tile)} tile={tile} width={tw} height={th} />
-        ))}
-      </View>
-    </View>
+          {tight ? null : (
+            <Text
+              style={{
+                fontSize: big ? 13 : glass ? 11 : 10,
+                fontWeight: '900',
+                color: glass ? 'rgba(255,255,255,0.92)' : COLORS.ink,
+                letterSpacing: big ? 2.4 : glass ? 2 : 1,
+              }}
+            >
+              READY
+            </Text>
+          )}
+        </View>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: glass ? 4 : 3 }}>
+          {waits.map((tile) => (
+            <Tile key={tileId(tile)} tile={tile} width={tw} height={th} />
+          ))}
+        </View>
+      </Pressable>
+      {canPreview ? (
+        <TenpaiPreview
+          open={previewOpen}
+          onClose={() => setPreviewOpen(false)}
+          state={state}
+          seat={you}
+        />
+      ) : null}
+    </>
   );
 }

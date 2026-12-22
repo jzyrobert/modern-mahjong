@@ -97,6 +97,18 @@ export interface MessageCatalog {
   statsHighestFaan: string;
   statsYakuCollection: string;
   statsReset: string;
+  // Wave 6: Daily puzzle, Replay review, Tenpai preview, Podium, Extended yaku
+  dailyPuzzle: string;
+  dailyPuzzleSubtitle: string;
+  bestDiscardChallenge: string;
+  findWaitsChallenge: string;
+  randomPractice: string;
+  replayReview: string;
+  guessMyMove: string;
+  tenpaiPreviewTitle: string;
+  matchSummaryTitle: string;
+  extendedYakuLabel: string;
+  extendedYakuHint: string;
 }
 
 const EN: MessageCatalog = {
@@ -171,6 +183,18 @@ const EN: MessageCatalog = {
   statsHighestFaan: 'Highest faan',
   statsYakuCollection: 'Yaku collection',
   statsReset: 'Reset stats',
+  dailyPuzzle: 'Daily Puzzle',
+  dailyPuzzleSubtitle: 'Sharpen discard & wait reading every day',
+  bestDiscardChallenge: 'Best Discard',
+  findWaitsChallenge: 'Find All Waits',
+  randomPractice: 'Random Practice',
+  replayReview: 'Review',
+  guessMyMove: 'Guess my move',
+  tenpaiPreviewTitle: 'Tenpai wait breakdown',
+  matchSummaryTitle: 'Final standings',
+  extendedYakuLabel: 'Extended HK yaku',
+  extendedYakuHint:
+    'Adds Three Concealed Pungs (三暗刻), Pure Straight (一條龍), All Melded (全求人) & No Honors (無字).',
 };
 
 const ZH_HK: MessageCatalog = {
@@ -243,6 +267,17 @@ const ZH_HK: MessageCatalog = {
   statsHighestFaan: '最高番數',
   statsYakuCollection: '番種圖鑑收集',
   statsReset: '重設戰績',
+  dailyPuzzle: '每日一題',
+  dailyPuzzleSubtitle: '每日練習何切與聽牌讀牌',
+  bestDiscardChallenge: '最佳何切',
+  findWaitsChallenge: '找出所有聽牌',
+  randomPractice: '隨機練習',
+  replayReview: '牌局覆盤',
+  guessMyMove: '猜猜我會打邊隻',
+  tenpaiPreviewTitle: '聽牌番數預覽',
+  matchSummaryTitle: '最終排名',
+  extendedYakuLabel: '擴充港式番種',
+  extendedYakuHint: '啟用三暗刻、一條龍、全求人與無字。',
 };
 
 const ZH_HANS: MessageCatalog = {
@@ -315,6 +350,17 @@ const ZH_HANS: MessageCatalog = {
   statsHighestFaan: '最高番数',
   statsYakuCollection: '番种收集',
   statsReset: '重置战绩',
+  dailyPuzzle: '每日一题',
+  dailyPuzzleSubtitle: '每日练习何切与听牌读牌',
+  bestDiscardChallenge: '最佳何切',
+  findWaitsChallenge: '找出所有听牌',
+  randomPractice: '随机练习',
+  replayReview: '牌局复盘',
+  guessMyMove: '猜猜我会打哪张',
+  tenpaiPreviewTitle: '听牌番数预览',
+  matchSummaryTitle: '最终排名',
+  extendedYakuLabel: '扩展港式番种',
+  extendedYakuHint: '启用三暗刻、一条龙、全求人与无字。',
 };
 
 export const MESSAGES: Record<Locale, MessageCatalog> = {

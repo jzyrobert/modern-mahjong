@@ -1,6 +1,6 @@
 import type { Claim, Event as EngineEvent, GameState, Seat, Tile } from '@mahjong/game-logic';
 import { tileId } from '@mahjong/game-logic';
-import type { PublicPlayer, RuleConfig, SessionBotKind } from '@mahjong/protocol';
+import type { MatchSummary, PublicPlayer, RuleConfig, SessionBotKind } from '@mahjong/protocol';
 import { create } from 'zustand';
 import type { Locale, Terminology } from '../i18n';
 
@@ -336,7 +336,9 @@ interface ClientGameStore {
    * Cleared on `reset`; persists across hands inside one match.
    */
   discardSortMode: 'order' | 'player';
-  setState: (state: GameState, you?: Seat | 'spectator') => void;
+  /** Structured standings summary sent when an East / 4-Wind match completes. */
+  matchSummary: MatchSummary | null;
+  setState: (state: GameState, you?: Seat | 'spectator', matchSummary?: MatchSummary) => void;
   setLobby: (l: LobbyState) => void;
   setShuffling: (shuffling: boolean) => void;
   setSettings: (patch: Partial<UserSettings>) => void;
@@ -405,7 +407,18 @@ export const useGame = create<ClientGameStore>((set) => ({
   drawAnimationLastSeq: 0,
   wallSourceContext: null,
   discardSortMode: 'order',
-  setState: (state, you) => set((prev) => ({ state, you: you ?? prev.you })),
+  matchSummary: null,
+  setState: (state, you, matchSummary) =>
+    set((prev) => ({
+      state,
+      you: you ?? prev.you,
+      matchSummary:
+        matchSummary !== undefined
+          ? matchSummary
+          : !state || state.phase === 'waiting'
+            ? null
+            : prev.matchSummary,
+    })),
   setLobby: (lobby) => set({ lobby }),
   setShuffling: (shuffling) => set({ shuffling }),
   setSettings: (patch) =>
@@ -547,6 +560,7 @@ export const useGame = create<ClientGameStore>((set) => ({
       drawAnimationLastSeq: 0,
       wallSourceContext: null,
       discardSortMode: 'order',
+      matchSummary: null,
     }),
 }));
 

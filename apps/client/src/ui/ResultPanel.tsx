@@ -11,6 +11,7 @@ import { ScoringBreakdownModal } from './ScoringBreakdownModal';
 import { Tile } from './Tile';
 import { GhostButton, PrimaryButton } from './buttons';
 import { COLORS } from './colors';
+import { MatchSummaryModal } from './match/MatchSummaryModal';
 import { MeldStrip } from './match/MeldStrip';
 
 interface ResultPanelProps {
@@ -61,8 +62,10 @@ export function ResultPanel({
 }: ResultPanelProps) {
   const state = useGame((s) => s.state);
   const lobby = useGame((s) => s.lobby);
+  const matchSummary = useGame((s) => s.matchSummary);
   const { t } = useI18n();
   const [breakdownOpen, setBreakdownOpen] = useState(false);
+  const [summaryOpen, setSummaryOpen] = useState(false);
   if (!state || !state.lastResult) return null;
   const r = state.lastResult;
   const dealerForNext = nextDealer(state);
@@ -159,6 +162,9 @@ export function ResultPanel({
 
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <GlassCta disabled={!isHost} onPress={startNext} label={t.startNextHand} />
+          {matchSummary ? (
+            <GlassChip onPress={() => setSummaryOpen(true)} label={t.matchSummaryTitle} />
+          ) : null}
           <GlassChip onPress={onLeave} label={t.menuLeaveMatch} />
           <Text
             style={{
@@ -185,6 +191,13 @@ export function ResultPanel({
             fromName={fromName ?? undefined}
           />
         ) : null}
+        <MatchSummaryModal
+          open={summaryOpen}
+          summary={matchSummary}
+          mySeat={mySeat}
+          onClose={() => setSummaryOpen(false)}
+          onLeave={onLeave}
+        />
       </View>
     );
   }
@@ -227,6 +240,9 @@ export function ResultPanel({
         <PrimaryButton disabled={!isHost} onPress={startNext}>
           {t.startNextHand}
         </PrimaryButton>
+        {matchSummary ? (
+          <GhostButton onPress={() => setSummaryOpen(true)}>{t.matchSummaryTitle}</GhostButton>
+        ) : null}
         <GhostButton onPress={onLeave}>{t.menuLeaveMatch}</GhostButton>
         <Text style={{ fontSize: 12, color: COLORS.ink3 }}>
           Next dealer: {dealerForNext === mySeat ? 'you' : nameForSeat(lobby, dealerForNext)}
@@ -243,6 +259,13 @@ export function ResultPanel({
           fromName={r.selfDraw ? undefined : r.from === mySeat ? 'you' : nameForSeat(lobby, r.from)}
         />
       ) : null}
+      <MatchSummaryModal
+        open={summaryOpen}
+        summary={matchSummary}
+        mySeat={mySeat}
+        onClose={() => setSummaryOpen(false)}
+        onLeave={onLeave}
+      />
     </View>
   );
 }

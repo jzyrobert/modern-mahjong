@@ -1,0 +1,129 @@
+import { create } from 'zustand';
+
+export interface PuzzleStreakState {
+  currentStreak: number;
+  bestStreak: number;
+  totalSolved: number;
+  lastSolvedDate: string | null;
+  /** Up to the 90 most recent YYYY-MM-DD daily keys solved. */
+  solvedDates: string[];
+}
+
+export const EMPTY_PUZZLE_STREAK: PuzzleStreakState = {
+  currentStreak: 0,
+  bestStreak: 0,
+  totalSolved: 0,
+  lastSolvedDate: null,
+  solvedDates: [],
+};
+
+const STORAGE_KEY = 'mj.puzzle-streak.v1';
+const MAX_SOLVED_HISTORY = 90;
+
+/** Local calendar date key (`YYYY-MM-DD`) so daily puzzles roll over at local midnight. */
+export function todayDateKey(now: Date = new Date()): string {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/** Return the `YYYY-MM-DD` date key immediately preceding `dateKey`. */
+export function previousDateKey(dateKey: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
+  if (!match) return '';
+  const dt = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  dt.setUTCDate(dt.getUTCDate() - 1);
+  const y = dt.getUTCFullYear();
+  const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(dt.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/**
+ * Record a solved daily puzzle for `dateKey`. Idempotent when `dateKey` is
+ * already recorded; extends `currentStreak` when `lastSolvedDate` is yesterday,
+ * otherwise starts a fresh streak of 1.
+ */
+export function recordDailyPuzzleSolve(
+  prev: PuzzleStreakState,
+  dateKey: string,
+): PuzzleStreakState {
+  if (prev.solvedDates.includes(dateKey)) return prev;
+  const isConsecutive =
+    prev.lastSolvedDate !== null && prev.lastSolvedDate === previousDateKey(dateKey);
+  const currentStreak = isConsecutive ? prev.currentStreak + 1 : 1;
+  const bestStreak = Math.max(prev.bestStreak, currentStreak);
+  const solvedDates = [...prev.solvedDates, dateKey].slice(-MAX_SOLVED_HISTORY);
+  return {
+    currentStreak,
+    bestStreak,
+    totalSolved: prev.totalSolved + 1,
+    lastSolvedDate: dateKey,
+    solvedDates,
+  };
+}
+
+export function loadPuzzleStreak(): PuzzleStreakState {
+  try {
+    if (typeof localStorage === 'undefined') return EMPTY_PUZZLE_STREAK;
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return EMPTY_PUZZLE_STREAK;
+    const parsed = JSON.parse(raw) as Partial<PuzzleStreakState>;
+    const solvedDates = Array.isArray(parsed.solvedDates)
+      ? parsed.solvedDates
+          .filter((d): d is string => typeof d === 'string')
+          .slice(-MAX_SOLVED_HISTORY)
+      : [];
+    return {
+      currentStreak:
+        typeof parsed.currentStreak === 'number' && parsed.currentStreak >= 0
+          ? Math.floor(parsed.currentStreak)
+          : 0,
+      bestStreak:
+        typeof parsed.bestStreak === 'number' && parsed.bestStreak >= 0
+          ? Math.floor(parsed.bestStreak)
+          : 0,
+      totalSolved:
+        typeof parsed.totalSolved === 'number' && parsed.totalSolved >= 0
+          ? Math.floor(parsed.totalSolved)
+          : solvedDates.length,
+      lastSolvedDate: typeof parsed.lastSolvedDate === 'string' ? parsed.lastSolvedDate : null,
+      solvedDates,
+    };
+  } catch {
+    return EMPTY_PUZZLE_STREAK;
+  }
+}
+
+export function persistPuzzleStreak(state: PuzzleStreakState): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    }
+  } catch {
+    // Private browsing or quota full — keep in-memory state.
+  }
+}
+
+interface PuzzleStreakStore {
+  streak: PuzzleStreakState;
+  markDailySolved: (dateKey?: string) => void;
+  reset: () => void;
+}
+
+export const usePuzzleStreak = create<PuzzleStreakStore>((set) => ({
+  streak: loadPuzzleStreak(),
+  markDailySolved: (dateKey = todayDateKey()) =>
+    set((prev) => {
+      const next = recordDailyPuzzleSolve(prev.streak, dateKey);
+      if (next === prev.streak) return prev;
+      persistPuzzleStreak(next);
+      return { streak: next };
+    }),
+  reset: () =>
+    set(() => {
+      persistPuzzleStreak(EMPTY_PUZZLE_STREAK);
+      return { streak: EMPTY_PUZZLE_STREAK };
+    }),
+}));
