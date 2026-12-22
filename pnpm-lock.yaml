@@ -4,6 +4,15 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+catalogs:
+  default:
+    typescript:
+      specifier: ~5.9.2
+      version: 5.9.3
+    vitest:
+      specifier: 2.1.8
+      version: 2.1.8
+
 overrides:
   lightningcss: 1.30.1
 
@@ -15,10 +24,10 @@ importers:
         specifier: 1.9.4
         version: 1.9.4
       typescript:
-        specifier: ~5.9.2
+        specifier: 'catalog:'
         version: 5.9.3
       vitest:
-        specifier: 2.1.8
+        specifier: 'catalog:'
         version: 2.1.8(@types/node@22.10.1)(jsdom@25.0.1)(lightningcss@1.30.1)(terser@5.46.2)
 
   apps/client:
@@ -129,6 +138,9 @@ importers:
       babel-preset-expo:
         specifier: 54.0.10
         version: 54.0.10(@babel/core@7.29.0)(@babel/runtime@7.29.2)(expo@54.0.34)(react-refresh@0.14.2)
+      expo-modules-core:
+        specifier: 3.0.30
+        version: 3.0.30(react-native@0.81.5(@babel/core@7.29.0)(@react-native/metro-config@0.85.2(@babel/core@7.29.0))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)
       jsdom:
         specifier: ^25.0.1
         version: 25.0.1
@@ -136,10 +148,10 @@ importers:
         specifier: 14.2.6
         version: 14.2.6
       typescript:
-        specifier: ~5.9.2
+        specifier: 'catalog:'
         version: 5.9.3
       vitest:
-        specifier: 2.1.8
+        specifier: 'catalog:'
         version: 2.1.8(@types/node@22.10.1)(jsdom@25.0.1)(lightningcss@1.30.1)(terser@5.46.2)
       ws:
         specifier: ^8.18.0
@@ -183,10 +195,10 @@ importers:
         version: link:../game-logic
     devDependencies:
       typescript:
-        specifier: ~5.9.2
+        specifier: 'catalog:'
         version: 5.9.3
       vitest:
-        specifier: 2.1.8
+        specifier: 'catalog:'
         version: 2.1.8(@types/node@22.10.1)(jsdom@25.0.1)(lightningcss@1.30.1)(terser@5.46.2)
 
   packages/game-logic:
@@ -208,10 +220,10 @@ importers:
         specifier: ^4.21.0
         version: 4.21.0
       typescript:
-        specifier: ~5.9.2
+        specifier: 'catalog:'
         version: 5.9.3
       vitest:
-        specifier: 2.1.8
+        specifier: 'catalog:'
         version: 2.1.8(@types/node@22.10.1)(jsdom@25.0.1)(lightningcss@1.30.1)(terser@5.46.2)
 
   packages/match-session:
@@ -227,10 +239,10 @@ importers:
         version: link:../protocol
     devDependencies:
       typescript:
-        specifier: ~5.9.2
+        specifier: 'catalog:'
         version: 5.9.3
       vitest:
-        specifier: 2.1.8
+        specifier: 'catalog:'
         version: 2.1.8(@types/node@22.10.1)(jsdom@25.0.1)(lightningcss@1.30.1)(terser@5.46.2)
 
   packages/protocol:
@@ -243,10 +255,10 @@ importers:
         version: 3.23.8
     devDependencies:
       typescript:
-        specifier: ~5.9.2
+        specifier: 'catalog:'
         version: 5.9.3
       vitest:
-        specifier: 2.1.8
+        specifier: 'catalog:'
         version: 2.1.8(@types/node@22.10.1)(jsdom@25.0.1)(lightningcss@1.30.1)(terser@5.46.2)
 
 packages:
@@ -3745,8 +3757,8 @@ packages:
     resolution: {integrity: sha512-ONPnazC96VKDntab9j9JKwIWhZ4ZUceB4A9Epu4Ssg0hYFmtHZSeQ+n15nIwTFmcBUKtExOer8WTJ4GF9MO64A==}
     hasBin: true
 
-  legacy-javascript@0.0.1:
-    resolution: {integrity: sha512-lPyntS4/aS7jpuvOlitZDFifBCb4W8L/3QU0PLbUTUj+zYah8rfVjYic88yG7ZKTxhS5h9iz7duT8oUXKszLhg==}
+  legacy-javascript@0.0.4:
+    resolution: {integrity: sha512-UTmeKBVxnfJcpmpOvzzNnLsQT99BXHpPlc/ZKddIRmWmrR0fw6335I3lq4+sJoP60UTbBNaYsGYVPc65YB1x3A==}
 
   leven@3.1.0:
     resolution: {integrity: sha512-qsda+H8jTaUaN/x5vzW2rzc+8Rw4TAQ/4KjB46IwK5VH+IlVeeeje/EoZRpiXvIqjFgK84QffqPztGI3VBLG1A==}
@@ -5124,8 +5136,8 @@ packages:
   third-party-web@0.26.7:
     resolution: {integrity: sha512-buUzX4sXC4efFX6xg2bw6/eZsCUh8qQwSavC4D9HpONMFlRbcHhD8Je5qwYdCpViR6q0qla2wPP+t91a2vgolg==}
 
-  third-party-web@0.29.2:
-    resolution: {integrity: sha512-fegtha91tq2DHphyoiBXVHjVi2YG9zFaRnboT9C28tO1en9Y3wJsfspuy40F+u5wl3hHVbw7cnd1b67kEGHb8g==}
+  third-party-web@0.30.0:
+    resolution: {integrity: sha512-p+PfyL5U0ediGzvwPzMSdD9MnC8rHW6nWJJVLIQvqN7RsSqfaZ+7n4c9GILqH36EYR0eXB9CzAeCRnKFr/9uJg==}
 
   three@0.185.1:
     resolution: {integrity: sha512-5aojFCXKwnjBRZvUnt3WFfEcvUJgkN5LlijRFN95hMy8WVkG4I0QNcJE+OuWvuJ0bOdStrbfXn0pkd6/QyiAlg==}
@@ -7090,8 +7102,8 @@ snapshots:
 
   '@paulirish/trace_engine@0.0.53':
     dependencies:
-      legacy-javascript: 0.0.1
-      third-party-web: 0.29.2
+      legacy-javascript: 0.0.4
+      third-party-web: 0.30.0
 
   '@playwright/test@1.59.1':
     dependencies:
@@ -9582,7 +9594,7 @@ snapshots:
 
   lan-network@0.2.1: {}
 
-  legacy-javascript@0.0.1: {}
+  legacy-javascript@0.0.4: {}
 
   leven@3.1.0: {}
 
@@ -11417,7 +11429,7 @@ snapshots:
 
   third-party-web@0.26.7: {}
 
-  third-party-web@0.29.2: {}
+  third-party-web@0.30.0: {}
 
   three@0.185.1: {}
 

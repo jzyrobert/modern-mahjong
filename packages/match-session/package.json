@@ -19,7 +19,7 @@
     "@mahjong/protocol": "workspace:*"
   },
   "devDependencies": {
-    "typescript": "~5.9.2",
-    "vitest": "2.1.8"
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   }
 }

@@ -13,21 +13,20 @@ const PW_PORT = process.env.PW_PORT ?? '4173';
  * splits by file in alphabetical order — that put all 5 screenshot
  * specs into shard 3. The explicit projects below hand-balance the
  * spec load using measured CI durations (SwiftShader on 2-core
- * `ubuntu-24.04` runners).
+ * `ubuntu-24.04` runners, total ~1,866 s test time across 4 shards).
  *
  * Shard membership is by spec filename (relative to `testDir`).
  * Shards 1–3 use `testMatch`; shard 4 uses `testIgnore` covering
  * everything assigned elsewhere, so a newly-added spec falls into
  * shard 4 by default rather than disappearing.
  *
- * `three-table.spec.ts` alone accounts for ~893 s of test time (~7.5 m
- * wall clock on CI), so it owns `shard-3` exclusively while the
- * remaining ~973 s of specs are split evenly across `shard-1`
- * (`three-tutorial` + light specs, ~329 s), `shard-2` (`three-menu` +
- * `three-replay` + screenshot/online specs, ~332 s), and `shard-4`
- * (`three-settings` + remaining fast specs via catch-all, ~312 s).
- * Splitting `three-table.spec.ts` into 2–3 focused spec files is the
- * next lever to pull CI wall time below ~4 m.
+ * The 3D table suite is split into three balanced files
+ * (`three-table-{gameplay,layout,zoom}.spec.ts`) so each shard lands
+ * near ~466 s of test time (~3.9 m wall clock on CI):
+ *   - `shard-1` (~462 s): `three-tutorial` (~271 s) + `three-settings` (~133 s) + fast lobby/claim specs
+ *   - `shard-2` (~465 s): `three-table-gameplay` (~327 s) + `three-menu` (~64 s) + `three-replay` (~54 s) + landscape replay shot
+ *   - `shard-3` (~466 s): `three-table-zoom` (~332 s) + screenshot/online/solo-match specs
+ *   - `shard-4` (~473 s, catch-all): `three-table-layout` (~234 s) + remaining fast tutorial/solo/online specs
  *
  * Re-balance when new heavy specs land. Measure locally with
  *   `pnpm --filter @mahjong/client exec playwright test --project=shard-N`
@@ -49,42 +48,34 @@ const SHARD_1_SPECS = [
   'lobby-name-edit.spec.ts',
   'lobby-rule-prefs.spec.ts',
   'players-sheet.spec.ts',
-  // 3D tutorial coach-marks (~271 s test time on SwiftShader).
+  // 3D tutorial coach-marks (~271 s) + 3D settings preview (~133 s).
+  'three-settings.spec.ts',
   'three-tutorial.spec.ts',
 ];
 
 const SHARD_2_SPECS = [
-  'manual-sort-drag.spec.ts',
-  'match-chrome-portrait.spec.ts',
   'match-reload-stranded.spec.ts',
-  'menu-sheet.spec.ts',
+  'overlay-portrait.spec.ts',
+  'replay-screenshot-landscape.spec.ts',
+  // 3D menu (~64 s) + 3D replay (~54 s) + 3D table gameplay/drag/hints (~327 s).
+  'three-menu.spec.ts',
+  'three-replay.spec.ts',
+  'three-table-gameplay.spec.ts',
+];
+
+const SHARD_3_SPECS = [
+  'manual-sort-drag.spec.ts',
   'mobile-portrait.spec.ts',
   'online-bots-lobby.spec.ts',
-  'online-dice-once.spec.ts',
   'online-foreground-rejoin.spec.ts',
-  'online-host-leave.spec.ts',
-  'online-multi-player.spec.ts',
-  'online-reload-survival.spec.ts',
-  'overlay-portrait.spec.ts',
   'post-game-save-replay.spec.ts',
   'replay.spec.ts',
   'replay-library-screenshot-portrait.spec.ts',
   'replay-screenshot-desktop.spec.ts',
-  'replay-screenshot-landscape.spec.ts',
   'replay-screenshot-portrait.spec.ts',
-  'scoring-rules-sheet.spec.ts',
-  'shuffle-on-rejoin.spec.ts',
   'solo-match.spec.ts',
-  // 3D menu backdrop (~64 s) + 3D replay player (~54 s).
-  'three-menu.spec.ts',
-  'three-replay.spec.ts',
-];
-
-const SHARD_3_SPECS = [
-  // Runs solo: ~893 s test time (~7.5 m wall clock on CI SwiftShader).
-  // Kept isolated from all other specs (notably `three-settings`, now
-  // in shard 4) to minimise CI critical-path time until split.
-  'three-table.spec.ts',
+  // 3D table river-zoom & wall/meld clearance (~332 s).
+  'three-table-zoom.spec.ts',
 ];
 
 const ASSIGNED_SPECS = [...SHARD_1_SPECS, ...SHARD_2_SPECS, ...SHARD_3_SPECS];
