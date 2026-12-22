@@ -426,4 +426,49 @@ describe('analyzeClaimDecision & trajectory includeClaims/keyMoments', () => {
     expect(withClaims.claimDecisions[0]?.analysis.reasons).toContain('missed-win');
     expect(withClaims.keyMoments.some((m) => m.kind === 'claim-mistake' && m.seq === 1)).toBe(true);
   });
+
+  it('grades an 80-frame full-hand replay trajectory in under 100ms', () => {
+    const start = reduce(
+      emptyState(soloRulesFrom(DEFAULT_RULES)),
+      { t: 'startHand', seed: 77, dealer: 0 },
+      1_700_000_000_000,
+    );
+    const frames: ReplayFrameLike[] = [{ seq: 0, state: start.state, events: start.events }];
+    let state = start.state;
+    let seq = 1;
+
+    while (frames.length < 85 && state.phase !== 'resolved') {
+      if (state.phase === 'turn') {
+        if (!state.hasDrawn) {
+          const r = reduce(state, { t: 'draw', seat: state.turn }, 1_700_000_000_000 + seq * 100);
+          state = r.state;
+          frames.push({ seq: seq++, state, events: r.events });
+        } else {
+          const tile = state.hands[state.turn][state.hands[state.turn].length - 1]!;
+          const r = reduce(
+            state,
+            { t: 'discard', seat: state.turn, tile },
+            1_700_000_000_000 + seq * 100,
+          );
+          state = r.state;
+          frames.push({ seq: seq++, state, events: r.events });
+        }
+      } else if (state.phase === 'awaitingClaims') {
+        const r = reduce(state, { t: 'resolveClaims', nowMs: 1_700_000_999_000 });
+        state = r.state;
+        frames.push({ seq: seq++, state, events: r.events });
+      }
+    }
+    expect(frames.length).toBeGreaterThanOrEqual(80);
+
+    // Warm up JIT.
+    analyzeHandTrajectory(frames, 0, { includeClaims: true });
+
+    const t0 = performance.now();
+    const summary = analyzeHandTrajectory(frames, 0, { includeClaims: true });
+    const elapsedMs = performance.now() - t0;
+
+    expect(summary.decisions.length).toBeGreaterThanOrEqual(5);
+    expect(elapsedMs).toBeLessThan(100);
+  });
 });

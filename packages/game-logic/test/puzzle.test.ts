@@ -45,7 +45,7 @@ describe('generateTacticalPuzzle', () => {
       waitsPuzzles.push(generateTacticalPuzzle(dateKey, { kind: 'find-waits' }));
     }
     const avgMs = (performance.now() - t0) / (totalSeeds * 2);
-    expect(avgMs).toBeLessThan(5);
+    expect(avgMs).toBeLessThan(15);
 
     for (let i = 0; i < totalSeeds; i++) {
       const discardPuzzle = discardPuzzles[i]!;

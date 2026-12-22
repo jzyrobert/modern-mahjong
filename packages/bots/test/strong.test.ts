@@ -610,4 +610,132 @@ describe('strongBot — strategy, defense & benchmark', () => {
     const pick = strongBot.pickDiscard({ state, seat: 0 });
     expect(sameFace(pick, sTile('pin', 5))).toBe(true);
   });
+
+  it('pursues 七對子 (seven pairs) by keeping pairs and passing disruptive pengs', () => {
+    // 6 distinct pairs + 2 singletons (1m, 9s) -> 7-pairs tenpai! Must discard a singleton (1m or 9s),
+    // never break any of the 6 pairs.
+    const hand14: Tile[] = [
+      sTile('man', 2, 0),
+      sTile('man', 2, 1),
+      sTile('man', 5, 0),
+      sTile('man', 5, 1),
+      sTile('pin', 3, 0),
+      sTile('pin', 3, 1),
+      sTile('pin', 7, 0),
+      sTile('pin', 7, 1),
+      sTile('sou', 4, 0),
+      sTile('sou', 4, 1),
+      hTile('W', 0),
+      hTile('W', 1),
+      sTile('man', 1),
+      sTile('sou', 9),
+    ];
+    const state: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, faanMin: 3, allowSevenPairs: true }),
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: { 0: hand14, 1: [], 2: [], 3: [] },
+      wall: new Array(36).fill(sTile('pin', 1)),
+    };
+    const pick = strongBot.pickDiscard({ state, seat: 0 });
+    expect(sameFace(pick, sTile('man', 1)) || sameFace(pick, sTile('sou', 9))).toBe(true);
+
+    // When tenpai for 7-pairs (13 tiles) and opponent discards 2m, must PASS peng (do not destroy 七對子!).
+    const hand13 = hand14.slice(0, 13);
+    const claimState: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, faanMin: 3, allowSevenPairs: true }),
+      phase: 'awaitingClaims',
+      turn: 1,
+      hands: { 0: hand13, 1: [], 2: [], 3: [] },
+      lastDiscard: { tile: sTile('man', 2, 2), from: 1 },
+      pendingClaims: {
+        discard: { tile: sTile('man', 2, 2), from: 1 },
+        deadlineMs: 1_700_000_010_000,
+        submitted: {},
+      },
+      wall: new Array(36).fill(sTile('pin', 1)),
+    };
+    expect(strongBot.pickClaim({ state: claimState, seat: 0 })).toEqual({ kind: 'pass' });
+  });
+
+  it('pursues 十三幺 (thirteen orphans) by shedding middle tiles and passing disruptive pengs', () => {
+    // 11 distinct terminals/honors + pair on B + 1 stray middle tile 5p -> 1-shanten for 十三幺!
+    const hand14: Tile[] = [
+      sTile('man', 1),
+      sTile('man', 9),
+      sTile('pin', 1),
+      sTile('pin', 9),
+      sTile('sou', 1),
+      sTile('sou', 9),
+      hTile('E'),
+      hTile('S'),
+      hTile('W'),
+      hTile('Z'),
+      hTile('F'),
+      hTile('B', 0),
+      hTile('B', 1),
+      sTile('pin', 5),
+    ];
+    const state: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, faanMin: 3, allowThirteenOrphans: true }),
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: { 0: hand14, 1: [], 2: [], 3: [] },
+      wall: new Array(36).fill(sTile('pin', 2)),
+    };
+    const pick = strongBot.pickDiscard({ state, seat: 0 });
+    expect(sameFace(pick, sTile('pin', 5))).toBe(true);
+
+    // Must pass a peng on B when pursuing 1-shanten 十三幺.
+    const claimState: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, faanMin: 3, allowThirteenOrphans: true }),
+      phase: 'awaitingClaims',
+      turn: 2,
+      hands: { 0: hand14.slice(0, 13), 1: [], 2: [], 3: [] },
+      lastDiscard: { tile: hTile('B', 2), from: 2 },
+      pendingClaims: {
+        discard: { tile: hTile('B', 2), from: 2 },
+        deadlineMs: 1_700_000_010_000,
+        submitted: {},
+      },
+      wall: new Array(36).fill(sTile('pin', 2)),
+    };
+    expect(strongBot.pickClaim({ state: claimState, seat: 0 })).toEqual({ kind: 'pass' });
+  });
+
+  it('claims a needed yakuhai peng (dragon Z) under faanMin: 1 when it advances the hand', () => {
+    const hand13: Tile[] = [
+      sTile('man', 1),
+      sTile('man', 2),
+      sTile('man', 3),
+      sTile('pin', 4),
+      sTile('pin', 5),
+      sTile('pin', 6),
+      sTile('sou', 4),
+      sTile('sou', 5),
+      sTile('pin', 8, 0),
+      sTile('pin', 8, 1),
+      hTile('Z', 0),
+      hTile('Z', 1),
+      sTile('man', 9),
+    ];
+    const claimState: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, faanMin: 1 }),
+      phase: 'awaitingClaims',
+      turn: 2,
+      hands: { 0: hand13, 1: [], 2: [], 3: [] },
+      lastDiscard: { tile: hTile('Z', 2), from: 2 },
+      pendingClaims: {
+        discard: { tile: hTile('Z', 2), from: 2 },
+        deadlineMs: 1_700_000_010_000,
+        submitted: {},
+      },
+      wall: new Array(36).fill(sTile('pin', 2)),
+    };
+    expect(strongBot.pickClaim({ state: claimState, seat: 0 })).toEqual({ kind: 'peng' });
+  });
 });

@@ -89,10 +89,9 @@ export function scoreHand(input: ScoringInput): ScoreResult {
 
   // 海底撈月: win on the last tile from the live wall, or the final
   // discard before the wall would otherwise empty into a draw-game.
-  // Excluded when the win came off a gang replacement (the winning
-  // tile was from the dead wall, not the live wall) — that's already
-  // covered by 槓上開花 / 槓上槓.
-  if (state.wall.length === 0 && state.gangReplacementCount === 0) {
+  // Excluded when the win came off a gang replacement (槓上開花 / 槓上槓)
+  // or robbing a promoted kong (搶槓).
+  if (state.wall.length === 0 && state.gangReplacementCount === 0 && !robbingKong) {
     add('海底撈月', 'last tile', 1, [winningTile]);
   }
 
@@ -120,6 +119,7 @@ export function scoreHand(input: ScoringInput): ScoreResult {
   } else if (
     selfDraw &&
     winner !== state.dealer &&
+    totalDiscards >= 1 &&
     state.discards[winner].length === 0 &&
     totalMelds === 0
   ) {

@@ -16,8 +16,10 @@ import {
   removeFirstFace,
   sameFace,
   seatWindFor,
+  sevenPairsShanten,
   shanten,
   specialShapeOptionsFromRules,
+  thirteenOrphansShanten,
   ukeire,
 } from '@mahjong/game-logic';
 import type { Bot, PlayerView } from './index.js';
@@ -241,6 +243,16 @@ export const strongBot: Bot<'strong'> = {
     const lateFold = maxThreat >= 2 && pub.wallRemaining <= 16 && beforeShanten >= 2;
     if (lateFold) return { kind: 'pass' };
 
+    // Preserve concealed special-hand pursuits (七對子 <= 1-shanten or 十三幺 <= 2-shanten).
+    if (exposed === 0) {
+      if (pub.rules.allowThirteenOrphans && thirteenOrphansShanten(pub.hand) <= 2) {
+        return { kind: 'pass' };
+      }
+      if (pub.rules.allowSevenPairs && sevenPairsShanten(pub.hand) <= 1) {
+        return { kind: 'pass' };
+      }
+    }
+
     if (legal.includes('gang') && pub.deadWallRemaining > 0) {
       const after = removeFirstFace(removeFirstFace(removeFirstFace(pub.hand, tile), tile), tile);
       if (claimFitsFaanStrategy(pub, 'gang', tile, after)) {
@@ -258,7 +270,23 @@ export const strongBot: Bot<'strong'> = {
           prevailingWind: pub.prevailingWind,
           seat,
         });
-        if (
+        if (beforeShanten === 0) {
+          // Already tenpai: only open for a yakuhai peng if we stay tenpai with live waits
+          // and either gain ukeire or need the yakuhai faan.
+          const beforeUkeire = ukeire({
+            hand: pub.hand,
+            exposedMelds: exposed,
+            ...special,
+            visible,
+          });
+          if (
+            evalAfter.shanten === 0 &&
+            evalAfter.ukeire > 0 &&
+            (evalAfter.ukeire > beforeUkeire || (isYakuhai && pub.rules.faanMin >= 1))
+          ) {
+            return { kind: 'peng' };
+          }
+        } else if (
           evalAfter.shanten < beforeShanten ||
           (isYakuhai && evalAfter.shanten === beforeShanten && evalAfter.ukeire > 0)
         ) {
@@ -506,12 +534,20 @@ function yakuPotential(remaining: readonly Tile[], pub: PublicPlayerView): numbe
     else if (trips >= 2 && pairs >= 1) score += 0.9;
   }
 
-  // 5. Seven-pairs affinity when allowed and hand is closed.
-  if (pub.rules.allowSevenPairs && melds.length === 0) {
-    let distinctPairs = 0;
-    for (const c of counts.values()) if (c >= 2) distinctPairs++;
-    if (distinctPairs >= 5) score += 2.4;
-    else if (distinctPairs === 4) score += 1.0;
+  // 5. Special-hand affinity when closed: 七對子 (Seven Pairs) & 十三幺 (Thirteen Orphans).
+  if (melds.length === 0) {
+    if (pub.rules.allowSevenPairs) {
+      const spSh = sevenPairsShanten(remaining);
+      if (spSh <= 0) score += 4.2;
+      else if (spSh === 1) score += 2.4;
+      else if (spSh === 2) score += 0.8;
+    }
+    if (pub.rules.allowThirteenOrphans) {
+      const toSh = thirteenOrphansShanten(remaining);
+      if (toSh <= 0) score += 12.0;
+      else if (toSh === 1) score += 8.0;
+      else if (toSh === 2) score += 4.5;
+    }
   }
 
   // 6. Outside-hand (全帶么 / 混么九) mild nudge when nearly all tiles are terminals/honors.
