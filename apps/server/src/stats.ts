@@ -1,5 +1,5 @@
 import { type StatsEvent, parseStatsEvent } from '@mahjong/protocol';
-import { logEvent } from './log.js';
+import { logEvent, requestIdOf } from './log.js';
 import { SlidingWindowLimiter, clientIpOf } from './rate-limit.js';
 import { STATS_DASHBOARD_HTML } from './stats-dashboard.js';
 
@@ -43,12 +43,13 @@ export async function handleStats(
   req: Request,
   env: StatsEnv,
   ctx: ExecutionContext,
+  requestId: string = requestIdOf(req),
 ): Promise<Response | null> {
   const { pathname } = new URL(req.url);
   if (pathname !== '/stats' && !pathname.startsWith('/stats/')) return null;
   if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
-  if (pathname === '/stats/event' && req.method === 'POST') return ingest(req, env, ctx);
-  if (pathname === '/stats/summary' && req.method === 'GET') return summary(req, env);
+  if (pathname === '/stats/event' && req.method === 'POST') return ingest(req, env, ctx, requestId);
+  if (pathname === '/stats/summary' && req.method === 'GET') return summary(req, env, requestId);
   if (pathname === '/stats' && req.method === 'GET') {
     return new Response(STATS_DASHBOARD_HTML, { headers: DASHBOARD_SECURITY_HEADERS });
   }
@@ -101,12 +102,17 @@ async function readTextWithByteLimit(
   return { ok: true, text: new TextDecoder().decode(merged) };
 }
 
-async function ingest(req: Request, env: StatsEnv, ctx: ExecutionContext): Promise<Response> {
+async function ingest(
+  req: Request,
+  env: StatsEnv,
+  ctx: ExecutionContext,
+  requestId: string,
+): Promise<Response> {
   if (!env.STATS) return new Response(null, { status: 503, headers: CORS });
   const ip = clientIpOf(req);
   const limit = statsIngestLimiter.check(ip, Date.now());
   if (!limit.allowed) {
-    logEvent('warn', 'stats_rate_limited', { retryAfterSec: limit.retryAfterSec });
+    logEvent('warn', 'stats_rate_limited', { requestId, retryAfterSec: limit.retryAfterSec });
     return new Response(JSON.stringify({ error: 'too many stats beacons' }), {
       status: 429,
       headers: {
@@ -131,7 +137,7 @@ async function ingest(req: Request, env: StatsEnv, ctx: ExecutionContext): Promi
     db
       .batch(statementsFor(db, parsed.event, geoOf(req), Date.now()))
       .then(() => undefined)
-      .catch((e) => logEvent('warn', 'stats_write_error', { error: String(e) })),
+      .catch((e) => logEvent('warn', 'stats_write_error', { requestId, error: String(e) })),
   );
   return new Response(null, { status: 204, headers: CORS });
 }
@@ -345,7 +351,7 @@ const SUMMARY_QUERIES = {
 const SUMMARY_TTL_MS = 60_000;
 const summaryCache = new Map<number, { at: number; body: string }>();
 
-async function summary(req: Request, env: StatsEnv): Promise<Response> {
+async function summary(req: Request, env: StatsEnv, requestId: string): Promise<Response> {
   const json = (body: string, status = 200) =>
     new Response(body, {
       status,
@@ -365,7 +371,7 @@ async function summary(req: Request, env: StatsEnv): Promise<Response> {
   try {
     results = await db.batch(keys.map((k) => db.prepare(SUMMARY_QUERIES[k]).bind(since)));
   } catch (e) {
-    logEvent('error', 'stats_summary_error', { days, error: String(e) });
+    logEvent('error', 'stats_summary_error', { requestId, days, error: String(e) });
     return json(JSON.stringify({ error: 'stats query failed' }), 500);
   }
   const rows = Object.fromEntries(keys.map((k, i) => [k, results[i]?.results ?? []])) as Record<

@@ -2293,4 +2293,127 @@ describe('MatchSession — lifecycle, timers & resilience fixes', () => {
     expect(session.getHandMetadata().handNo).toBe(1);
     expect(session.getState().phase).toBe('turn');
   });
+
+  it('supports host-only transferHost and waiting-room kickSeat with full validation and schema compliance', () => {
+    const s = new MatchSession({ botPaceMs: 0 });
+    helloAs(s, 'c0', 'p0', 'Host');
+    helloAs(s, 'c1', 'p1', 'Guest1');
+    s.applyClientMessage('c0', { t: 'seatBot', seat: 2, kind: 'strong' });
+
+    const assertValidWire = (outs: Outbound[]) => {
+      for (const o of outs) {
+        if (o.kind !== 'sendTo' && o.kind !== 'broadcast') continue;
+        expect(serverMessageSchema.safeParse(JSON.parse(JSON.stringify(o.msg))).success).toBe(true);
+      }
+    };
+
+    // transferHost rejections: non-host, self, bot, empty seat.
+    const nonHostTransfer = s.applyClientMessage('c1', { t: 'transferHost', seat: 1 });
+    assertValidWire(nonHostTransfer);
+    expect(pickSends(nonHostTransfer, 'c1')[0]).toMatchObject({ t: 'error', code: 'HOST' });
+
+    expect(
+      pickSends(s.applyClientMessage('c0', { t: 'transferHost', seat: 0 }), 'c0')[0],
+    ).toMatchObject({
+      t: 'error',
+      code: 'INVALID_TARGET',
+    });
+    expect(
+      pickSends(s.applyClientMessage('c0', { t: 'transferHost', seat: 2 }), 'c0')[0],
+    ).toMatchObject({
+      t: 'error',
+      code: 'INVALID_TARGET',
+    });
+    expect(
+      pickSends(s.applyClientMessage('c0', { t: 'transferHost', seat: 3 }), 'c0')[0],
+    ).toMatchObject({
+      t: 'error',
+      code: 'INVALID_TARGET',
+    });
+
+    // transferHost to disconnected human is also rejected.
+    helloAs(s, 'c3', 'p3', 'Guest3');
+    s.detachConnection('c3', 1_000);
+    expect(
+      pickSends(s.applyClientMessage('c0', { t: 'transferHost', seat: 3 }), 'c0')[0],
+    ).toMatchObject({
+      t: 'error',
+      code: 'INVALID_TARGET',
+    });
+
+    // Happy path: transfer host from p0 -> p1.
+    const transferred = s.applyClientMessage('c0', { t: 'transferHost', seat: 1 });
+    assertValidWire(transferred);
+    const lobbyAfter = pickBroadcasts(transferred).find((m) => m.t === 'lobby');
+    expect(lobbyAfter?.t === 'lobby' && lobbyAfter.host).toBe('p1');
+
+    // Old host p0 can no longer execute host-only actions; new host p1 can.
+    expect(
+      pickSends(
+        s.applyClientMessage('c0', {
+          t: 'action',
+          action: { t: 'setRules', rules: { faanMin: 3 } },
+        }),
+        'c0',
+      )[0],
+    ).toMatchObject({ t: 'error', code: 'HOST' });
+    expect(
+      pickSends(
+        s.applyClientMessage('c1', {
+          t: 'action',
+          action: { t: 'setRules', rules: { faanMin: 3 } },
+        }),
+        'c1',
+      ).filter((m) => m.t === 'error'),
+    ).toHaveLength(0);
+
+    // kickSeat rejections: non-host, self, empty seat.
+    expect(
+      pickSends(s.applyClientMessage('c0', { t: 'kickSeat', seat: 2 }), 'c0')[0],
+    ).toMatchObject({
+      t: 'error',
+      code: 'HOST',
+    });
+    expect(
+      pickSends(s.applyClientMessage('c1', { t: 'kickSeat', seat: 1 }), 'c1')[0],
+    ).toMatchObject({
+      t: 'error',
+      code: 'INVALID_TARGET',
+    });
+
+    // Happy path: new host p1 kicks seated bot (seat 2) and connected human (seat 0).
+    const kickBotOut = s.applyClientMessage('c1', { t: 'kickSeat', seat: 2 });
+    assertValidWire(kickBotOut);
+    expect(pickBroadcasts(kickBotOut).find((m) => m.t === 'lobby')?.t).toBe('lobby');
+    expect(
+      pickSends(s.applyClientMessage('c1', { t: 'kickSeat', seat: 2 }), 'c1')[0],
+    ).toMatchObject({
+      t: 'error',
+      code: 'EMPTY',
+    });
+
+    const kickHumanOut = s.applyClientMessage('c1', { t: 'kickSeat', seat: 0 });
+    assertValidWire(kickHumanOut);
+    expect(pickSends(kickHumanOut, 'c0')[0]).toMatchObject({ t: 'error', code: 'KICKED' });
+    expect(kickHumanOut).toContainEqual({ kind: 'closeConnection', connectionId: 'c0' });
+    const lobbyAfterKick = pickBroadcasts(kickHumanOut).find((m) => m.t === 'lobby');
+    expect(lobbyAfterKick?.t === 'lobby' && lobbyAfterKick.players[0]?.connected).toBe(false);
+
+    // Mid-hand: both transferHost and kickSeat are rejected with PHASE.
+    helloAs(s, 'c0new', 'p0new', 'Joiner');
+    s.applyClientMessage('c1', { t: 'seatBot', seat: 2, kind: 'passive' });
+    s.applyClientMessage('c1', { t: 'action', action: { t: 'startHand', seed: 5, dealer: 0 } });
+    expect(
+      pickSends(s.applyClientMessage('c1', { t: 'transferHost', seat: 0 }), 'c1')[0],
+    ).toMatchObject({
+      t: 'error',
+      code: 'PHASE',
+    });
+    expect(
+      pickSends(s.applyClientMessage('c1', { t: 'kickSeat', seat: 0 }), 'c1')[0],
+    ).toMatchObject({
+      t: 'error',
+      code: 'PHASE',
+    });
+  });
 });

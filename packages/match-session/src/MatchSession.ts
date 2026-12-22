@@ -739,6 +739,10 @@ export class MatchSession {
         return this.onSeatBot(connectionId, msg.seat, msg.kind);
       case 'unseatBot':
         return this.onUnseatBot(connectionId, msg.seat);
+      case 'transferHost':
+        return this.onTransferHost(connectionId, msg.seat);
+      case 'kickSeat':
+        return this.onKickSeat(connectionId, msg.seat);
     }
   }
 
@@ -1252,6 +1256,72 @@ export class MatchSession {
     this.seats[seat] = emptySeat();
     this.markDirty();
     return [this.lobbyBroadcast(), ...this.maybeScheduleAlarm()];
+  }
+
+  /**
+   * Host-only transfer of host privileges to another connected human player.
+   * Allowed in `waiting` or `resolved` (between hands); rejects bots, empty
+   * seats, disconnected players, self-transfer, and non-hosts.
+   */
+  private onTransferHost(connectionId: string, seat: Seat): Outbound[] {
+    const gate = this.requireHostBetweenHands(connectionId, 'transfer host');
+    if (gate) return gate;
+    const slot = this.seats[seat];
+    if (slot.playerId === null) {
+      return [errMsg(connectionId, 'INVALID_TARGET', 'target seat does not hold a human player')];
+    }
+    if (slot.playerId === this.hostPlayerId) {
+      return [errMsg(connectionId, 'INVALID_TARGET', 'cannot transfer host to yourself')];
+    }
+    if (slot.connectionId === null) {
+      return [errMsg(connectionId, 'INVALID_TARGET', 'target player must be connected')];
+    }
+    this.hostPlayerId = slot.playerId;
+    this.markDirty();
+    return [this.lobbyBroadcast()];
+  }
+
+  /**
+   * Host-only seat removal in the `waiting` room. Removes a guest human or bot
+   * from `seat`; if human and connected, notifies them with a `KICKED` error
+   * and closes their socket. Cannot kick self, empty seats, or mid-hand/post-hand.
+   */
+  private onKickSeat(connectionId: string, seat: Seat): Outbound[] {
+    const sender = this.playerIdFor(connectionId);
+    if (sender === null || sender !== this.hostPlayerId) {
+      return [errMsg(connectionId, 'HOST', 'only the host can kick seats')];
+    }
+    if (this.state.phase !== 'waiting') {
+      return [errMsg(connectionId, 'PHASE', 'kicking seats is only allowed in the waiting room')];
+    }
+    const slot = this.seats[seat];
+    if (
+      slot.connectionId === connectionId ||
+      (slot.playerId !== null && slot.playerId === this.hostPlayerId)
+    ) {
+      return [errMsg(connectionId, 'INVALID_TARGET', 'host cannot kick themselves')];
+    }
+    if (slot.playerId === null && slot.bot === null) {
+      return [errMsg(connectionId, 'EMPTY', 'seat is already empty')];
+    }
+
+    const kickedConnId = slot.connectionId;
+    const wasHuman = slot.playerId !== null;
+    this.seats[seat] = emptySeat();
+    this.markDirty();
+
+    const out: Outbound[] = [];
+    if (wasHuman && kickedConnId !== null) {
+      out.push({
+        kind: 'sendTo',
+        connectionId: kickedConnId,
+        msg: { t: 'error', code: 'KICKED', detail: 'removed by host' },
+      });
+      out.push({ kind: 'closeConnection', connectionId: kickedConnId });
+    }
+    out.push(this.lobbyBroadcast());
+    out.push(...this.maybeScheduleAlarm());
+    return out;
   }
 
   private playerIdFor(connectionId: string): string | null {
