@@ -123,6 +123,7 @@ describe('protocol — message parsing', () => {
         rules: {
           faanMin: 3,
           faanMax: 13,
+          extendedYaku: true,
           payoutMode: 'hk-exponential',
           discarderPaysAll: false,
           matchLength: 'east',
@@ -225,6 +226,12 @@ describe('protocol — message parsing', () => {
         action: { t: 'setRules', rules: { matchLength: 'quarter' } },
       }).ok,
     ).toBe(false);
+    expect(
+      parseClientMessage({
+        t: 'action',
+        action: { t: 'setRules', rules: { extendedYaku: 'yes' } },
+      }).ok,
+    ).toBe(false);
   });
 
   it('rejects an action envelope with no action body or unknown discriminator', () => {
@@ -292,7 +299,7 @@ describe('protocol — serverMessageSchema contract', () => {
           },
         ],
         host: 'p0',
-        rules: DEFAULT_RULES,
+        rules: { ...DEFAULT_RULES, extendedYaku: true },
         viewers: 2,
       },
       { t: 'error', code: 'VERSION', detail: 'upgrade client' },

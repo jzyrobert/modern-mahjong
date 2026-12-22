@@ -2,7 +2,14 @@ import { heuristicBot, passiveBot, simpleBot, strongBot } from '@mahjong/bots';
 import { SEATS, type Seat, TOTAL_TILES, type Tile, tileId } from '@mahjong/game-logic';
 import { PROTOCOL_VERSION, type ServerMessage, serverMessageSchema } from '@mahjong/protocol';
 import { describe, expect, it, vi } from 'vitest';
-import { MatchSession, type Outbound, REDACTED_DRAW_TILE, botByKind } from '../src/index.js';
+import {
+  CURRENT_SNAPSHOT_VERSION,
+  MatchSession,
+  type Outbound,
+  REDACTED_DRAW_TILE,
+  botByKind,
+  migrateMatchSessionSnapshot,
+} from '../src/index.js';
 
 function pickBroadcasts(outs: Outbound[]): ServerMessage[] {
   return outs.filter((o) => o.kind === 'broadcast').map((o) => (o as { msg: ServerMessage }).msg);
@@ -1794,5 +1801,158 @@ describe('MatchSession — lifecycle, timers & resilience fixes', () => {
         true,
       );
     }
+  });
+
+  it('supports extendedYaku rule patch over the wire and preserves it across snapshot/restore', () => {
+    const s = new MatchSession({ botPaceMs: 0 });
+    helloAs(s, 'c0', 'p0', 'Host');
+    const out = s.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'setRules', rules: { extendedYaku: true, faanMin: 3 } },
+    });
+    expect(pickSends(out, 'c0').filter((m) => m.t === 'error')).toHaveLength(0);
+    expect(s.getState().rules.extendedYaku).toBe(true);
+    expect(s.getState().rules.faanMin).toBe(3);
+
+    const restored = new MatchSession({ botPaceMs: 0 });
+    restored.restore(JSON.parse(JSON.stringify(s.snapshot())));
+    expect(restored.getState().rules.extendedYaku).toBe(true);
+  });
+
+  it('emits snapshotVersion: 1 and safely migrates legacy or rejects corrupted DO snapshots', () => {
+    const s = new MatchSession({ botPaceMs: 0 });
+    helloAs(s, 'c0', 'p0', 'Host');
+    s.seatBot(1, strongBot, 'Aiko');
+    const snap = s.snapshot();
+    expect(snap.snapshotVersion).toBe(CURRENT_SNAPSHOT_VERSION);
+    expect(snap.version).toBe(1);
+
+    // 1. Pre-versioned legacy snapshot (no snapshotVersion, no matchStats, no handNo, no drewThisTurn).
+    const {
+      snapshotVersion: _sv,
+      version: _v,
+      matchStats: _ms,
+      handNo: _hn,
+      publicHandSeed: _phs,
+      state: rawState,
+      ...restLegacy
+    } = snap;
+    const { drewThisTurn: _dtt, gangReplacementCount: _grc, ...restState } = rawState;
+    const legacyRaw = JSON.parse(JSON.stringify({ ...restLegacy, state: restState })) as Record<
+      string,
+      unknown
+    >;
+    const migrated = migrateMatchSessionSnapshot(legacyRaw);
+    expect(migrated).not.toBeNull();
+    expect(migrated?.snapshotVersion).toBe(1);
+    expect(migrated?.state.drewThisTurn).toBe(false);
+    expect(migrated?.handNo).toBe(0);
+
+    const fromLegacy = new MatchSession();
+    fromLegacy.restore(legacyRaw as never);
+    expect(fromLegacy.getState().phase).toBe('waiting');
+    expect(fromLegacy.getSeatBotKinds()).toEqual(['strong']);
+
+    // 2. Partial/sanitizable seat corruption (unknown botKind + missing seat 3 + NaN matchStats).
+    const semiCorrupt = JSON.parse(JSON.stringify(snap)) as Record<string, unknown>;
+    const seatsObj = semiCorrupt.seats as Record<string, Record<string, unknown> | undefined>;
+    seatsObj[1]!.botKind = 'deleted-future-bot';
+    seatsObj[3] = undefined;
+    semiCorrupt.matchStats = { totalHands: -5, draws: 'bad', wins: { 0: Number.NaN } };
+    const sanitized = new MatchSession();
+    expect(() => sanitized.restore(semiCorrupt as never)).not.toThrow();
+    expect(sanitized.getSeatBotKinds()).toEqual([]);
+
+    // 3. Future snapshotVersion or structurally corrupted snapshots are ignored cleanly without throwing.
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      expect(migrateMatchSessionSnapshot(null)).toBeNull();
+      expect(migrateMatchSessionSnapshot('corrupt')).toBeNull();
+      expect(migrateMatchSessionSnapshot({ ...snap, snapshotVersion: 99 })).toBeNull();
+      expect(migrateMatchSessionSnapshot({ ...snap, version: 2 })).toBeNull();
+      expect(migrateMatchSessionSnapshot({ version: 1, state: { phase: 'bogus' } })).toBeNull();
+      expect(migrateMatchSessionSnapshot({ version: 1, state: { phase: 'waiting' } })).toBeNull();
+
+      const fresh = new MatchSession();
+      expect(() => fresh.restore(null as never)).not.toThrow();
+      expect(() => fresh.restore({ snapshotVersion: 99, state: {} } as never)).not.toThrow();
+      expect(() => fresh.restore({ version: 1, state: { phase: 'bogus' } } as never)).not.toThrow();
+      expect(fresh.getState().phase).toBe('waiting');
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('pushes a live state message with matchSummary when the final hand of an east match resolves', () => {
+    const clock = 50_000;
+    const s2 = new MatchSession({ botPaceMs: 0, now: () => clock });
+    helloAs(s2, 'c0', 'p0', 'Host');
+    s2.applyClientMessage('cSpec', {
+      t: 'hello',
+      playerId: 'pSpec',
+      displayName: 'Spec',
+      matchCode: 'X',
+      spectate: true,
+    });
+    seatPassiveBots(s2, [1, 2, 3]);
+    s2.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'setRules', rules: { matchLength: 'east', faanMin: 0 } },
+    });
+    s2.applyClientMessage('c0', { t: 'action', action: { t: 'startHand', seed: 12, dealer: 0 } });
+
+    // Fast-forward snapshot to final East hand (dealer=3, seat 0 holds a winning 14-tile hand -> non-dealer self-draw win completes East round).
+    const winningHand: Tile[] = [
+      { kind: 'suit', suit: 'man', rank: 1, copy: 0 },
+      { kind: 'suit', suit: 'man', rank: 1, copy: 1 },
+      { kind: 'suit', suit: 'man', rank: 1, copy: 2 },
+      { kind: 'suit', suit: 'man', rank: 2, copy: 0 },
+      { kind: 'suit', suit: 'man', rank: 2, copy: 1 },
+      { kind: 'suit', suit: 'man', rank: 2, copy: 2 },
+      { kind: 'suit', suit: 'pin', rank: 3, copy: 0 },
+      { kind: 'suit', suit: 'pin', rank: 3, copy: 1 },
+      { kind: 'suit', suit: 'pin', rank: 3, copy: 2 },
+      { kind: 'suit', suit: 'sou', rank: 4, copy: 0 },
+      { kind: 'suit', suit: 'sou', rank: 4, copy: 1 },
+      { kind: 'suit', suit: 'sou', rank: 4, copy: 2 },
+      { kind: 'honor', honor: 'Z', copy: 0 },
+      { kind: 'honor', honor: 'Z', copy: 1 },
+    ];
+    const snap = s2.snapshot();
+    snap.handNo = 4;
+    snap.state = {
+      ...snap.state,
+      phase: 'turn',
+      dealer: 3,
+      roundStartDealer: 0,
+      prevailingWind: 'E',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: {
+        ...snap.state.hands,
+        0: winningHand,
+      },
+    };
+    const finalHand = new MatchSession({ botPaceMs: 0, now: () => clock });
+    finalHand.restore(snap);
+    finalHand.reconcileConnections([
+      { connectionId: 'c0', playerId: 'p0', spectate: false },
+      { connectionId: 'cSpec', spectate: true },
+    ]);
+
+    const winOut = finalHand.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'declareWin', seat: 0, selfDraw: true },
+    });
+
+    expect(finalHand.getState().phase).toBe('resolved');
+    expect(finalHand.isMatchComplete()).toBe(true);
+
+    const hostState = pickSends(winOut, 'c0').find((m) => m.t === 'state');
+    const specState = pickSends(winOut, 'cSpec').find((m) => m.t === 'state');
+    expect(hostState?.t === 'state' && hostState.matchSummary?.matchLength).toBe('east');
+    expect(specState?.t === 'state' && specState.matchSummary?.matchLength).toBe('east');
+    expect(serverMessageSchema.safeParse(JSON.parse(JSON.stringify(hostState))).success).toBe(true);
   });
 });

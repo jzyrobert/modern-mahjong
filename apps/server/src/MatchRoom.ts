@@ -69,6 +69,7 @@ export class MatchRoom extends Server {
   private lastPersistedRevision = -1;
   private sessionAlarmDeadline: number | null = null;
   private lastRecordedHandKey: string | null = null;
+  private lastRecordedMatchKey: string | null = null;
   private generalBuckets = new Map<string, TokenBucket>();
   private chatBuckets = new Map<string, TokenBucket>();
 
@@ -237,6 +238,7 @@ export class MatchRoom extends Server {
     }
     await this.persist();
     await this.recordAuthoritativeHandStats();
+    await this.recordAuthoritativeMatchSummary();
     await this.syncLobbyRegistry();
     await this.scheduleLobbyHeartbeatIfNeeded();
   }
@@ -246,6 +248,7 @@ export class MatchRoom extends Server {
       this.sessionAlarmDeadline = null;
       this.lastPersistedRevision = -1;
       this.lastRecordedHandKey = null;
+      this.lastRecordedMatchKey = null;
       logEvent('info', 'room_dissolved', { room: this.name ?? null });
       if (this.ctx?.storage?.deleteAlarm) await this.ctx.storage.deleteAlarm();
       if (this.ctx?.storage?.deleteAll) {
@@ -336,6 +339,84 @@ export class MatchRoom extends Server {
       logEvent('warn', 'stats_write_error', {
         room,
         handKey,
+        error: String(e),
+      });
+    }
+  }
+
+  /**
+   * Authoritatively record completion of a structured (`east` / `full`) online
+   * match into D1 `matches`. Uses a deterministic primary key (`matchKey`) with
+   * `INSERT OR IGNORE` so repeated dispatches or hibernation restarts never
+   * double-write, skips cleanly when D1 is unbound, and catches transient errors.
+   */
+  private async recordAuthoritativeMatchSummary(): Promise<void> {
+    const summary = this.session.getMatchSummary();
+    if (!summary || (summary.matchLength !== 'east' && summary.matchLength !== 'full')) return;
+
+    const meta = this.session.getHandMetadata();
+    const room = this.name || null;
+    const matchKey = `srv:match:${room ?? 'unknown'}:${summary.matchLength}:${meta.publicHandSeed}:${summary.totalHands}`;
+    if (matchKey === this.lastRecordedMatchKey) return;
+
+    const env = this.env as MatchRoomEnv | undefined;
+    const db = env?.STATS ?? env?.STATS_DB;
+    if (!db) {
+      this.lastRecordedMatchKey = matchKey;
+      return;
+    }
+
+    const now = Date.now();
+    const day = dayOf(now);
+    const humans = summary.standings.filter((s) => !s.isBot).length;
+    const bots = summary.standings.length - humans;
+    const botKinds = this.session.getSeatBotKinds();
+    const botKindsStr = botKinds.length > 0 ? botKinds.join(',') : null;
+
+    try {
+      await db.batch([
+        db
+          .prepare(
+            `INSERT OR IGNORE INTO matches
+               (id, player, mode, room, humans, bots, bot_kinds, platform,
+                country, region, city, continent, day, started_at, last_at,
+                hands_started, hands_finished)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .bind(
+            matchKey,
+            'server',
+            'online',
+            room,
+            humans,
+            bots,
+            botKindsStr,
+            'server',
+            null,
+            null,
+            null,
+            null,
+            day,
+            meta.startedAtMs ?? now,
+            now,
+            summary.totalHands,
+            summary.totalHands,
+          ),
+      ]);
+      this.lastRecordedMatchKey = matchKey;
+      logEvent('info', 'room_match_completed', {
+        room,
+        matchKey,
+        matchLength: summary.matchLength,
+        totalHands: summary.totalHands,
+        draws: summary.draws,
+        windsCompleted: summary.windsCompleted,
+        winnerSeat: summary.standings[0]?.seat ?? null,
+      });
+    } catch (e) {
+      logEvent('warn', 'match_summary_write_error', {
+        room,
+        matchKey,
         error: String(e),
       });
     }
