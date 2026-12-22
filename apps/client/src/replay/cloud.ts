@@ -1,11 +1,19 @@
 import {
   type CloudReplayCreateResponse,
+  type CloudReplayListItem,
+  type CloudReplayListResponse,
   type CloudReplayResponse,
   REPLAY_ID_RE,
   REPLAY_MAX_BYTES,
 } from '@mahjong/protocol';
 import { toHttpHost } from '../net/quick-match';
 import type { ReplayRecord } from './types';
+
+export type SharedReplaySort = 'recent' | 'views';
+
+export type CloudReplayListResult =
+  | { ok: true; replays: CloudReplayListItem[] }
+  | { ok: false; error: string };
 
 const DEFAULT_PUBLIC_ORIGIN = 'https://modern-mahjong.pages.dev';
 
@@ -171,5 +179,67 @@ export async function fetchCloudReplay(
     };
   } catch {
     return { ok: false, error: 'Could not reach the server to load this shared replay.' };
+  }
+}
+
+/**
+ * Browse community shared cloud replays via `GET /replays?sort=recent|views&q=&limit=&offset=`.
+ */
+export async function fetchSharedReplays(opts: {
+  host: string;
+  q?: string | undefined;
+  sort?: SharedReplaySort | undefined;
+  limit?: number | undefined;
+  offset?: number | undefined;
+  fetchImpl?: typeof fetch | undefined;
+}): Promise<CloudReplayListResult> {
+  const doFetch = opts.fetchImpl ?? (typeof fetch !== 'undefined' ? fetch : null);
+  if (!doFetch) return { ok: false, error: 'Network unavailable.' };
+
+  let base: string;
+  try {
+    base = toHttpHost(opts.host);
+  } catch {
+    return { ok: false, error: 'Invalid match server URL.' };
+  }
+
+  const params = new URLSearchParams();
+  if (opts.sort === 'recent' || opts.sort === 'views') params.set('sort', opts.sort);
+  const trimmedQ = opts.q?.trim() ?? '';
+  if (trimmedQ.length > 0) params.set('q', trimmedQ);
+  if (typeof opts.limit === 'number' && Number.isFinite(opts.limit) && opts.limit > 0) {
+    params.set('limit', String(Math.floor(opts.limit)));
+  }
+  if (typeof opts.offset === 'number' && Number.isFinite(opts.offset) && opts.offset > 0) {
+    params.set('offset', String(Math.floor(opts.offset)));
+  }
+  const qs = params.toString();
+  const endpoint = `${base}/replays${qs ? `?${qs}` : ''}`;
+
+  try {
+    const res = await doFetch(endpoint, { method: 'GET' });
+    if (res.status === 503) {
+      return { ok: false, error: 'Community replays are not enabled on this server.' };
+    }
+    if (!res.ok) {
+      return { ok: false, error: `Could not load community replays (HTTP ${res.status}).` };
+    }
+    const data = (await res.json()) as Partial<CloudReplayListResponse>;
+    if (!Array.isArray(data.replays)) {
+      return { ok: false, error: 'Server returned an invalid replay list.' };
+    }
+    const replays: CloudReplayListItem[] = data.replays.filter(
+      (item): item is CloudReplayListItem =>
+        item !== null &&
+        typeof item === 'object' &&
+        typeof item.id === 'string' &&
+        REPLAY_ID_RE.test(item.id) &&
+        typeof item.createdAt === 'number' &&
+        typeof item.views === 'number' &&
+        typeof item.sizeBytes === 'number',
+    );
+    return { ok: true, replays };
+  } catch {
+    return { ok: false, error: 'Could not reach the server to browse community replays.' };
   }
 }

@@ -43,6 +43,9 @@ export interface UserSettings {
    *  same seat would discard. Off by default so the user's first
    *  match isn't pre-coached. */
   discardHint: boolean;
+  /** Opt-in solo-only coaching banner showing recommended discard, shanten,
+   *  and live ukeire via `getTurnCoachingHint`. Never shown in multiplayer. */
+  practiceHints: boolean;
   /** When true, discarding takes two taps: first tap raises/selects the
    *  tile, second tap on the same tile discards it. Off by default so
    *  single-tap discard remains the fast default. */
@@ -108,6 +111,7 @@ const DEFAULT_SETTINGS: UserSettings = {
   animations: true,
   sound: true,
   discardHint: false,
+  practiceHints: false,
   confirmDiscard: false,
   tileAssist: false,
   locale: 'en',

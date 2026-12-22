@@ -5,6 +5,12 @@ import { Pressable, Switch, Text, TextInput, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { useGame } from '../state/game';
 import { COLORS, SWITCH_TRACK } from './colors';
+import {
+  RULE_PRESETS,
+  type RulePresetId,
+  matchingPresetId,
+  presetRulePatch,
+} from './match/rulePresets';
 import { GLASS_SWITCH, glassSwitchProps } from './match/sheetTheme';
 
 interface RulePanelProps {
@@ -144,6 +150,10 @@ export function RulePanel({
   // match-length options tucked behind a lightweight disclosure so the panel
   // height stays identical unless expanded.
   const [advancedOpen, setAdvancedOpen] = useState(!compact);
+  // In the 3D glass lobby (`flat`), keep the 4 preset chips tucked behind a
+  // zero-extra-height toggle on the Rules header row so the 412×915 portrait
+  // panel never overflows its vertical budget at rest.
+  const [presetsOpen, setPresetsOpen] = useState(!flat && !compact);
   const setSettings = useGame((s) => s.setSettings);
   const set = (patch: Partial<RuleConfig>) => {
     onAction({ t: 'setRules', rules: patch });
@@ -172,6 +182,20 @@ export function RulePanel({
   const activePayout: PayoutMode = rules.payoutMode ?? 'linear';
   const activeFaanCap = rules.faanMax === undefined || rules.faanMax >= 100 ? 100 : rules.faanMax;
   const activeExtendedYaku = rules.extendedYaku === true;
+  const activePreset = matchingPresetId(rules);
+  const presetOptions: ReadonlyArray<{ value: RulePresetId; label: string }> = RULE_PRESETS.map(
+    (p) => ({
+      value: p.id,
+      label:
+        p.id === 'casual'
+          ? t.presetCasual
+          : p.id === 'classic-3faan'
+            ? t.presetClassic3Faan
+            : p.id === 'competitive-east'
+              ? t.presetCompetitiveEast
+              : t.presetFull4Wind,
+    }),
+  );
 
   const glass = theme === 'glass';
   const extraParts: string[] = [];
@@ -238,12 +262,84 @@ export function RulePanel({
               {open ? '▴' : '▾'}
             </Text>
           </Pressable>
+        ) : flat || compact ? (
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+            }}
+          >
+            {heading}
+            <Pressable
+              onPress={() => setPresetsOpen((v) => !v)}
+              testID="toggle-rule-presets"
+              accessibilityRole="button"
+              accessibilityLabel={
+                presetsOpen ? `Hide ${t.rulePresetsLabel}` : `Show ${t.rulePresetsLabel}`
+              }
+              accessibilityState={{ expanded: presetsOpen }}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
+            >
+              <Text style={{ fontSize: 11, fontWeight: '700', color: pal.hint }}>
+                {`${t.rulePresetsLabel} ${presetsOpen ? '▴' : '▾'}`}
+              </Text>
+            </Pressable>
+          </View>
         ) : (
           heading
         )}
 
         {open ? (
           <>
+            {presetsOpen ? (
+              <Row label={t.rulePresetsLabel}>
+                <View
+                  accessibilityRole="radiogroup"
+                  accessibilityLabel={t.rulePresetsLabel}
+                  style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}
+                >
+                  {presetOptions.map((opt) => {
+                    const active = activePreset === opt.value;
+                    return (
+                      <Pressable
+                        key={opt.value}
+                        disabled={disabled}
+                        testID={`rule-preset-${opt.value}`}
+                        onPress={() => set(presetRulePatch(opt.value))}
+                        accessibilityRole="radio"
+                        accessibilityLabel={`${t.rulePresetsLabel}: ${opt.label}`}
+                        accessibilityState={{ selected: active, checked: active, disabled }}
+                        style={({ pressed }) => ({
+                          borderWidth: 1,
+                          borderColor: active ? pal.chipActiveBorder : pal.chipBorder,
+                          backgroundColor: active
+                            ? pal.chipActiveBg
+                            : pressed && !disabled
+                              ? pal.chipPressedBg
+                              : pal.chipBg,
+                          borderRadius: 8,
+                          paddingHorizontal: 10,
+                          paddingVertical: 6,
+                          opacity: disabled ? 0.6 : 1,
+                        })}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 12,
+                            fontWeight: active ? '800' : '600',
+                            color: active ? pal.chipActiveFg : pal.chipFg,
+                          }}
+                        >
+                          {opt.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </Row>
+            ) : null}
             <Row label="Minimum faan">
               <View
                 accessibilityRole="radiogroup"

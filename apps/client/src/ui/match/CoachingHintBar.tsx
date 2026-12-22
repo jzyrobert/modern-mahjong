@@ -1,0 +1,120 @@
+import { type GameState, type Seat, faceKey, tileId } from '@mahjong/game-logic';
+import { useEffect, useMemo, useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
+import { useI18n } from '../../i18n';
+import { Tile } from '../Tile';
+import { MENU, TYPE } from '../menu/theme';
+import { buildPracticeHint } from './coachingHelpers';
+
+interface CoachingHintBarProps {
+  state: GameState;
+  seat: Seat;
+}
+
+/**
+ * Compact, non-blocking, dismissible solo-only coaching banner powered by
+ * `getTurnCoachingHint(state, seat)`. Floats cleanly near the top-center
+ * with `pointerEvents="box-none"` so it never interferes with hand taps or
+ * claim bars. Dismissal resets automatically whenever the hand changes.
+ */
+export function CoachingHintBar({ state, seat }: CoachingHintBarProps) {
+  const { t } = useI18n();
+  const handKey = state.hands[seat].map(tileId).join(',');
+  const [dismissedForKey, setDismissedForKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (dismissedForKey !== null && dismissedForKey !== handKey) {
+      setDismissedForKey(null);
+    }
+  }, [handKey, dismissedForKey]);
+
+  const hint = useMemo(() => buildPracticeHint(state, seat), [state, seat]);
+
+  if (dismissedForKey === handKey) return null;
+
+  const badgeText =
+    hint.kind === 'tsumo'
+      ? 'TSUMO'
+      : hint.shanten === 0
+        ? `Tenpai · ${hint.ukeire} live`
+        : `${hint.shanten}-shanten · ${hint.ukeire} live`;
+
+  return (
+    <View
+      pointerEvents="box-none"
+      style={{
+        position: 'absolute',
+        top: 64,
+        left: 12,
+        right: 12,
+        alignItems: 'center',
+        zIndex: 18,
+      }}
+    >
+      <View
+        testID="coaching-hint-bar"
+        style={{
+          maxWidth: 480,
+          width: '100%',
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 10,
+          paddingHorizontal: 12,
+          paddingVertical: 8,
+          borderRadius: 12,
+          backgroundColor: 'rgba(11, 21, 18, 0.92)',
+          borderWidth: 1,
+          borderColor: MENU.goldEdge,
+          boxShadow: '0px 8px 24px rgba(0,0,0,0.35)',
+        }}
+      >
+        {hint.recommendedTiles.length > 0 ? (
+          <View style={{ flexDirection: 'row', gap: 3, flexShrink: 0 }}>
+            {hint.recommendedTiles.slice(0, 2).map((tile) => (
+              <Tile key={faceKey(tile)} tile={tile} width={24} height={33} />
+            ))}
+          </View>
+        ) : null}
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <Text style={[TYPE.label, { fontSize: 10, color: MENU.goldHi }]}>
+              {t.practiceHintTitle}
+            </Text>
+            <Text
+              style={[
+                TYPE.mono,
+                {
+                  fontSize: 10,
+                  fontWeight: '800',
+                  color: hint.kind === 'tsumo' || hint.shanten === 0 ? '#6dd19c' : MENU.text2,
+                },
+              ]}
+            >
+              {badgeText}
+            </Text>
+          </View>
+          <Text style={{ fontSize: 12, lineHeight: 16, color: MENU.text, fontWeight: '600' }}>
+            {hint.summary}
+          </Text>
+        </View>
+        <Pressable
+          onPress={() => setDismissedForKey(handKey)}
+          testID="dismiss-coaching-hint"
+          accessibilityRole="button"
+          accessibilityLabel={t.dismiss}
+          hitSlop={8}
+          style={({ pressed }) => ({
+            width: 28,
+            height: 28,
+            borderRadius: 14,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: pressed ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.06)',
+          })}
+        >
+          <Text style={{ fontSize: 12, fontWeight: '800', color: MENU.text2 }}>✕</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}

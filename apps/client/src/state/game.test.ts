@@ -490,6 +490,7 @@ describe('loadSettings (persisted-shape migration)', () => {
       animations: true,
       sound: true,
       discardHint: false,
+      practiceHints: false,
       confirmDiscard: false,
       tileAssist: false,
       locale: 'en',

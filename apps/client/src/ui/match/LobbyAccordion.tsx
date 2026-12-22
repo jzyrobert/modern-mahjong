@@ -28,6 +28,12 @@ import { COLORS, SUCCESS_PILL } from '../colors';
 import { useIsLandscape } from '../useOrientation';
 import { SEAT_WIND_GLYPH } from '../winds';
 import { BOT_DIFFICULTY_OPTIONS } from './botOptions';
+import {
+  PRESET_SHORT_LABELS,
+  RULE_PRESETS,
+  matchingPresetId,
+  presetRulePatch,
+} from './rulePresets';
 
 /**
  * Phone-class redesign of the pre-game waiting room. Replaces the
@@ -829,8 +835,60 @@ function RulesBody({ rules, disabled, onSet }: RulesBodyProps) {
   const activeLength: MatchLength = rules.matchLength ?? 'endless';
   const activePayout: PayoutMode = rules.payoutMode ?? 'linear';
   const activeFaanCap = rules.faanMax === undefined || rules.faanMax >= 100 ? 100 : rules.faanMax;
+  const activePreset = matchingPresetId(rules);
   return (
     <View style={{ gap: 8 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, alignItems: 'center' }}>
+        <Text
+          style={{
+            fontSize: 10,
+            fontWeight: '800',
+            color: COLORS.ink3,
+            letterSpacing: 0.6,
+            width: '100%',
+            marginBottom: 2,
+          }}
+        >
+          PRESETS
+        </Text>
+        {RULE_PRESETS.map((preset) => {
+          const active = activePreset === preset.id;
+          return (
+            <Pressable
+              key={preset.id}
+              disabled={disabled}
+              testID={`rule-preset-${preset.id}`}
+              onPress={() => onSet(presetRulePatch(preset.id))}
+              accessibilityRole="radio"
+              accessibilityLabel={`Presets: ${PRESET_SHORT_LABELS[preset.id]}`}
+              accessibilityState={{ selected: active, checked: active, disabled }}
+              style={({ pressed }) => ({
+                borderWidth: 1,
+                borderColor: active ? COLORS.red : COLORS.hairline,
+                backgroundColor: active
+                  ? COLORS.accentSalmonSwatch
+                  : pressed && !disabled
+                    ? COLORS.creamPressed
+                    : '#fff',
+                borderRadius: 6,
+                paddingHorizontal: 9,
+                paddingVertical: 5,
+                opacity: disabled ? 0.6 : 1,
+              })}
+            >
+              <Text
+                style={{
+                  fontSize: 11,
+                  fontWeight: active ? '900' : '600',
+                  color: active ? COLORS.red : COLORS.ink,
+                }}
+              >
+                {PRESET_SHORT_LABELS[preset.id]}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, alignItems: 'center' }}>
         <Text
           style={{

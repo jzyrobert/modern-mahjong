@@ -124,7 +124,7 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                 key={seat}
                 onPress={() => setSelectedSeat(seat)}
                 accessibilityRole="radio"
-                accessibilityState={{ selected: active }}
+                accessibilityState={{ selected: active, checked: active }}
                 style={{
                   paddingHorizontal: 10,
                   paddingVertical: 6,
@@ -168,7 +168,7 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                   justifyContent: 'space-between',
                 }}
               >
-                <Text style={TYPE.label}>Decision accuracy</Text>
+                <Text style={TYPE.label}>{t.reviewAccuracy}</Text>
                 <Text
                   testID="replay-accuracy-pct"
                   style={[TYPE.mono, { fontSize: 22, fontWeight: '800', color: MENU.goldHi }]}
@@ -238,7 +238,7 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                     setGuessedTile(null);
                   }}
                 >
-                  {guessMode ? 'Hide' : 'Practice'}
+                  {guessMode ? t.reviewHide : t.reviewPractice}
                 </GlassButton>
               </View>
 
@@ -305,7 +305,7 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                         </Text>
                         <View style={{ flexDirection: 'row', gap: 8, marginTop: 2 }}>
                           <GoldButton size="sm" onPress={jumpNextDecision}>
-                            Next decision →
+                            {t.reviewNextDecision}
                           </GoldButton>
                         </View>
                       </View>
@@ -326,11 +326,9 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
 
             {/* Key turning points */}
             <View style={{ gap: 8 }}>
-              <Text style={TYPE.label}>Key moments</Text>
+              <Text style={TYPE.label}>{t.reviewKeyMoments}</Text>
               {review.keyMoments.length === 0 ? (
-                <Text style={[TYPE.small, { color: G.text2 }]}>
-                  No major mistakes detected for this seat.
-                </Text>
+                <Text style={[TYPE.small, { color: G.text2 }]}>{t.reviewNoMistakes}</Text>
               ) : (
                 review.keyMoments.map((km, idx) => {
                   const meta = GRADE_META[km.grade];

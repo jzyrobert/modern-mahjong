@@ -19,18 +19,21 @@ import { Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { playClaimChime, playTimerTick } from '../sound';
 import { isSeatHost, nameForSeat, useGame } from '../state/game';
+import { useTutorial } from '../state/tutorial';
 import { Table3DShell } from '../three/entry';
 import { resolveRenderer } from '../three/renderer';
 import { SceneErrorBoundary } from './ErrorBoundary';
 import { PrimaryButton } from './buttons';
 import { COLORS } from './colors';
 import { orderHand } from './handSort';
+import { CoachingHintBar } from './match/CoachingHintBar';
 import { DesktopShell } from './match/DesktopShell';
 import { LobbyView } from './match/LobbyView';
 import { MatchSummaryModal } from './match/MatchSummaryModal';
 import { MobileShell } from './match/MobileShell';
 import type { SortMode } from './match/SortPicker';
 import { SpectatorView } from './match/SpectatorView';
+import { shouldShowPracticeHint } from './match/coachingHelpers';
 import { resolveDiscardTap } from './match/confirmDiscard';
 import { findConcealedGangCandidates, findPromotedGangCandidates } from './match/gangCandidates';
 import { type Position, SEAT_COLOR } from './match/seatColor';
@@ -79,6 +82,7 @@ export function Match() {
   const drawnTileId = useGame((s) => s.drawnTileId);
   const settings = useGame((s) => s.settings);
   const matchSummary = useGame((s) => s.matchSummary);
+  const tutorialActive = useTutorial((s) => s.active !== null);
   const [summaryDismissed, setSummaryDismissed] = useState(false);
   // Re-open automatically whenever a fresh matchSummary arrives.
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset dismissal on new matchSummary reference
@@ -555,14 +559,25 @@ export function Match() {
     setMenuOpen,
   } as const;
 
-  const summaryModal = (
-    <MatchSummaryModal
-      open={matchSummary !== null && !summaryDismissed}
-      summary={matchSummary}
-      mySeat={seat}
-      onClose={() => setSummaryDismissed(true)}
-      onLeave={onLeave}
-    />
+  const showPracticeHint = shouldShowPracticeHint({
+    enabled: settings.practiceHints,
+    isSolo: transport.matchCode === 'SOLO',
+    tutorialActive,
+    state,
+    seat,
+  });
+
+  const overlays = (
+    <>
+      {showPracticeHint ? <CoachingHintBar state={state} seat={seat} /> : null}
+      <MatchSummaryModal
+        open={matchSummary !== null && !summaryDismissed}
+        summary={matchSummary}
+        mySeat={seat}
+        onClose={() => setSummaryDismissed(true)}
+        onLeave={onLeave}
+      />
+    </>
   );
 
   if (use3D && Table3DShell) {
@@ -573,7 +588,7 @@ export function Match() {
         >
           <Table3DShell {...sharedProps} />
         </SceneErrorBoundary>
-        {summaryModal}
+        {overlays}
       </>
     );
   }
@@ -582,7 +597,7 @@ export function Match() {
     return (
       <>
         <DesktopShell {...sharedProps} />
-        {summaryModal}
+        {overlays}
       </>
     );
   }
@@ -590,7 +605,7 @@ export function Match() {
   return (
     <>
       <MobileShell {...sharedProps} felt={felt} byPosition={byPosition} isLandscape={isLandscape} />
-      {summaryModal}
+      {overlays}
     </>
   );
 }

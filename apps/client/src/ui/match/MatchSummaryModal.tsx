@@ -150,7 +150,7 @@ export function MatchSummaryModal({
 
         <View style={{ flexDirection: 'row', gap: 10, justifyContent: 'flex-end' }}>
           <GlassButton size="md" onPress={onClose}>
-            Back to table
+            {t.podiumBackToTable}
           </GlassButton>
           <GoldButton size="md" onPress={onLeave}>
             {t.menuLeaveMatch}
