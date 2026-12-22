@@ -511,4 +511,103 @@ describe('strongBot — strategy, defense & benchmark', () => {
     // Entire 12-hand 3-regime matrix completes rapidly.
     expect(performance.now() - t0).toBeLessThan(15_000);
   });
+
+  it('prefers full double-suji middle tile over unprotected live tiles when folding', () => {
+    // Opponent seat 1 shows 2 exposed melds and discarded 1m + 7m -> 4m is double-suji safe
+    // (12 * 0.42 = 5.04), safer than every unprotected 2/4/6/8 tile in seat 0's 3-shanten hand.
+    const hand14: Tile[] = [
+      sTile('man', 2),
+      sTile('man', 4),
+      sTile('man', 6),
+      sTile('man', 8),
+      sTile('pin', 2, 0),
+      sTile('pin', 2, 1),
+      sTile('pin', 4),
+      sTile('pin', 6),
+      sTile('pin', 8),
+      sTile('sou', 2),
+      sTile('sou', 4),
+      sTile('sou', 6),
+      sTile('sou', 8, 0),
+      sTile('sou', 8, 1),
+    ];
+    const state: GameState = {
+      ...emptyState(DEFAULT_RULES),
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: { 0: hand14, 1: [], 2: [], 3: [] },
+      melds: {
+        0: [],
+        1: [
+          { kind: 'peng', tiles: [hTile('E', 0), hTile('E', 1), hTile('E', 2)], from: 0 },
+          { kind: 'peng', tiles: [hTile('Z', 0), hTile('Z', 1), hTile('Z', 2)], from: 2 },
+          { kind: 'peng', tiles: [hTile('F', 0), hTile('F', 1), hTile('F', 2)], from: 3 },
+        ],
+        2: [],
+        3: [],
+      },
+      discards: {
+        0: [],
+        1: [sTile('man', 1), sTile('man', 7)],
+        2: [],
+        3: [],
+      },
+      wall: new Array(10).fill(sTile('pin', 9)),
+    };
+    const pick = strongBot.pickDiscard({ state, seat: 0 });
+    expect(sameFace(pick, sTile('man', 4))).toBe(true);
+  });
+
+  it('prefers recently table-passed tile over live tiles against an open-meld threat', () => {
+    // Opponent seat 1 shows 2 exposed melds; seat 2 just discarded 5p without seat 1 winning ->
+    // 5p is turn-recency safe (12 * 0.28 = 3.36) in seat 0's 3-shanten hand.
+    const hand14: Tile[] = [
+      sTile('man', 2),
+      sTile('man', 4, 0),
+      sTile('man', 4, 1),
+      sTile('man', 6),
+      sTile('man', 8),
+      sTile('pin', 2, 0),
+      sTile('pin', 2, 1),
+      sTile('pin', 5),
+      sTile('pin', 8),
+      sTile('sou', 2),
+      sTile('sou', 4),
+      sTile('sou', 6),
+      sTile('sou', 8, 0),
+      sTile('sou', 8, 1),
+    ];
+    const state: GameState = {
+      ...emptyState(DEFAULT_RULES),
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: { 0: hand14, 1: [], 2: [], 3: [] },
+      melds: {
+        0: [],
+        1: [
+          { kind: 'peng', tiles: [hTile('Z', 0), hTile('Z', 1), hTile('Z', 2)], from: 3 },
+          { kind: 'chi', tiles: [sTile('man', 1), sTile('man', 2, 1), sTile('man', 3)], from: 0 },
+        ],
+        2: [],
+        3: [],
+      },
+      discards: {
+        0: [],
+        1: [hTile('W')],
+        2: [sTile('pin', 5, 1)],
+        3: [],
+      },
+      discardOrder: [
+        { from: 1, tile: hTile('W') },
+        { from: 2, tile: sTile('pin', 5, 1) },
+      ],
+      wall: new Array(10).fill(sTile('pin', 9)),
+    };
+    const pick = strongBot.pickDiscard({ state, seat: 0 });
+    expect(sameFace(pick, sTile('pin', 5))).toBe(true);
+  });
 });
