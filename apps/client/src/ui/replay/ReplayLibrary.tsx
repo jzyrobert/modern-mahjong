@@ -1,8 +1,9 @@
 import { SEATS, type Seat } from '@mahjong/game-logic';
 import type { Tile as MTile } from '@mahjong/game-logic';
+import type { CloudReplayListItem } from '@mahjong/protocol';
 import * as Clipboard from 'expo-clipboard';
 import { useRouter } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Platform,
   Pressable,
@@ -13,8 +14,9 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useI18n } from '../../i18n';
 import { resolveServerHost } from '../../net/server-host';
-import { uploadCloudReplay } from '../../replay/cloud';
+import { type SharedReplaySort, fetchSharedReplays, uploadCloudReplay } from '../../replay/cloud';
 import { REPLAY_FILTERS, type ReplayFilter, filterReplayHeaders } from '../../replay/filter';
 import {
   approximateStorageBytes,
@@ -59,6 +61,8 @@ import { summarise, summaryLine } from './summary';
  */
 export function ReplayLibrary() {
   const router = useRouter();
+  const { t } = useI18n();
+  const [tab, setTab] = useState<'local' | 'community'>('local');
   const [headers, setHeaders] = useState<readonly ReplayHeader[]>(() => listHeaders());
   const [storageBytes, setStorageBytes] = useState<number>(() => approximateStorageBytes());
   const [importOpen, setImportOpen] = useState(false);
@@ -66,9 +70,43 @@ export function ReplayLibrary() {
   const [filter, setFilter] = useState<ReplayFilter>('all');
   const [query, setQuery] = useState('');
   const [shareToast, setShareToast] = useState<string | null>(null);
+  const [communitySort, setCommunitySort] = useState<SharedReplaySort>('recent');
+  const [communityQuery, setCommunityQuery] = useState('');
+  const [communityState, setCommunityState] = useState<
+    | { status: 'idle' }
+    | { status: 'loading' }
+    | { status: 'error'; message: string }
+    | { status: 'ready'; replays: readonly CloudReplayListItem[] }
+  >({ status: 'idle' });
   const autoRecord = useGame((s) => s.settings.autoRecordReplays);
   const setSettings = useGame((s) => s.setSettings);
   const { height } = useWindowDimensions();
+
+  const loadCommunity = useCallback(async (q: string, sort: SharedReplaySort) => {
+    setCommunityState({ status: 'loading' });
+    const res = await fetchSharedReplays({
+      host: resolveServerHost(),
+      q,
+      sort,
+      limit: 25,
+    });
+    if (res.ok) {
+      setCommunityState({ status: 'ready', replays: res.replays });
+    } else {
+      setCommunityState({ status: 'error', message: res.error });
+    }
+  }, []);
+
+  useEffect(() => {
+    if (tab !== 'community') return;
+    const handle = setTimeout(
+      () => {
+        void loadCommunity(communityQuery, communitySort);
+      },
+      communityQuery.length > 0 ? 220 : 0,
+    );
+    return () => clearTimeout(handle);
+  }, [tab, communityQuery, communitySort, loadCommunity]);
 
   const refresh = useCallback(() => {
     setHeaders(listHeaders());
@@ -139,38 +177,160 @@ export function ReplayLibrary() {
             onImport={() => setImportOpen(true)}
           />
           <Reveal index={0} style={{ paddingHorizontal: 20 }}>
-            <AutoRecordRibbon
-              enabled={autoRecord}
-              onToggle={() => setSettings({ autoRecordReplays: !autoRecord })}
-            />
-            {!empty ? (
-              <>
-                <StorageBar
-                  count={headers.length}
-                  bytes={storageBytes}
-                  onClearAll={() => setConfirmClearOpen(true)}
-                />
-                <FilterBar
-                  filter={filter}
-                  onFilterChange={setFilter}
-                  query={query}
-                  onQueryChange={setQuery}
-                />
-                {shareToast ? (
-                  <Text
-                    testID="replay-share-toast"
-                    style={[
-                      TYPE.small,
-                      { color: MENU.goldHi, paddingHorizontal: 4, paddingTop: 4 },
-                    ]}
+            <View
+              accessibilityRole="tablist"
+              style={{
+                flexDirection: 'row',
+                gap: 6,
+                marginBottom: 10,
+              }}
+            >
+              {(
+                [
+                  { id: 'local', label: t.replaysTabLocal },
+                  { id: 'community', label: t.replaysTabCommunity },
+                ] as const
+              ).map((item) => {
+                const active = tab === item.id;
+                return (
+                  <Pressable
+                    key={item.id}
+                    testID={`replays-tab-${item.id}`}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: active }}
+                    onPress={() => setTab(item.id)}
+                    style={({ pressed }) => ({
+                      paddingHorizontal: 14,
+                      paddingVertical: 7,
+                      borderRadius: 999,
+                      borderWidth: 1,
+                      borderColor: active ? MENU.goldEdge : MENU.hairline,
+                      backgroundColor: active ? MENU.goldTint : pressed ? MENU.fillHi : MENU.fill,
+                    })}
                   >
-                    {shareToast}
-                  </Text>
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        fontWeight: active ? '800' : '600',
+                        color: active ? MENU.goldHi : MENU.text2,
+                      }}
+                    >
+                      {item.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            {tab === 'local' ? (
+              <>
+                <AutoRecordRibbon
+                  enabled={autoRecord}
+                  onToggle={() => setSettings({ autoRecordReplays: !autoRecord })}
+                />
+                {!empty ? (
+                  <>
+                    <StorageBar
+                      count={headers.length}
+                      bytes={storageBytes}
+                      onClearAll={() => setConfirmClearOpen(true)}
+                    />
+                    <FilterBar
+                      filter={filter}
+                      onFilterChange={setFilter}
+                      query={query}
+                      onQueryChange={setQuery}
+                    />
+                    {shareToast ? (
+                      <Text
+                        testID="replay-share-toast"
+                        style={[
+                          TYPE.small,
+                          { color: MENU.goldHi, paddingHorizontal: 4, paddingTop: 4 },
+                        ]}
+                      >
+                        {shareToast}
+                      </Text>
+                    ) : null}
+                  </>
                 ) : null}
               </>
-            ) : null}
+            ) : (
+              <CommunityControls
+                query={communityQuery}
+                onQueryChange={setCommunityQuery}
+                sort={communitySort}
+                onSortChange={setCommunitySort}
+                recentLabel={t.replaysSortRecent}
+                viewsLabel={t.replaysSortViews}
+                placeholder={t.replaysCommunitySearchPlaceholder}
+              />
+            )}
           </Reveal>
-          {empty ? (
+          {tab === 'community' ? (
+            <View style={{ paddingHorizontal: 20, paddingTop: 14, gap: 10 }}>
+              {communityState.status === 'loading' || communityState.status === 'idle' ? (
+                <GlassCard hover={false} style={{ padding: 20, alignItems: 'center' }}>
+                  <Text style={TYPE.small}>Loading shared replays…</Text>
+                </GlassCard>
+              ) : communityState.status === 'error' ? (
+                <GlassCard hover={false} style={{ padding: 20, alignItems: 'center', gap: 10 }}>
+                  <Text style={{ fontSize: 15, fontWeight: '800', color: MENU.text }}>
+                    {t.replaysCommunityOffline}
+                  </Text>
+                  <Text style={[TYPE.small, { textAlign: 'center' }]}>
+                    {communityState.message}
+                  </Text>
+                  <GlassButton
+                    size="sm"
+                    onPress={() => void loadCommunity(communityQuery, communitySort)}
+                  >
+                    Retry
+                  </GlassButton>
+                </GlassCard>
+              ) : communityState.replays.length === 0 ? (
+                <GlassCard hover={false} style={{ padding: 20, alignItems: 'center', gap: 8 }}>
+                  <Text style={[TYPE.body, { textAlign: 'center' }]}>
+                    {t.replaysCommunityEmpty}
+                  </Text>
+                </GlassCard>
+              ) : (
+                communityState.replays.map((item) => (
+                  <Pressable
+                    key={item.id}
+                    testID={`community-replay-${item.id}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Open shared replay ${item.title ?? item.id}`}
+                    onPress={() => router.push(`/replays?share=${encodeURIComponent(item.id)}`)}
+                    style={({ pressed }) => ({
+                      ...glass({ radius: 14 }),
+                      padding: 14,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 12,
+                      opacity: pressed ? 0.9 : 1,
+                    })}
+                  >
+                    <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                      <Text
+                        style={{ fontSize: 14, fontWeight: '800', color: MENU.text }}
+                        numberOfLines={1}
+                      >
+                        {item.title ?? `Shared match #${item.id.slice(0, 6)}`}
+                      </Text>
+                      <Text style={TYPE.small}>
+                        {`${new Date(item.createdAt).toLocaleDateString()} · ${formatBytes(item.sizeBytes)}`}
+                      </Text>
+                    </View>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      <Pill tone="gold">{`${item.views} ${t.replaysViewsSuffix}`}</Pill>
+                      <PlayIcon size={14} color={MENU.goldHi} />
+                    </View>
+                  </Pressable>
+                ))
+              )}
+            </View>
+          ) : empty ? (
             <View
               style={{
                 flex: 1,
@@ -995,6 +1155,104 @@ function FilterBar({
         placeholderTextColor={MENU.text3}
         accessibilityLabel="Search replays"
         testID="replay-search-input"
+        style={{
+          flex: 1,
+          minWidth: 160,
+          paddingHorizontal: 12,
+          paddingVertical: 7,
+          borderRadius: 999,
+          borderWidth: 1,
+          borderColor: MENU.hairline,
+          backgroundColor: MENU.fill,
+          color: MENU.text,
+          fontSize: 12,
+          fontWeight: '600',
+        }}
+      />
+    </View>
+  );
+}
+
+function CommunityControls({
+  query,
+  onQueryChange,
+  sort,
+  onSortChange,
+  recentLabel,
+  viewsLabel,
+  placeholder,
+}: {
+  query: string;
+  onQueryChange: (q: string) => void;
+  sort: SharedReplaySort;
+  onSortChange: (s: SharedReplaySort) => void;
+  recentLabel: string;
+  viewsLabel: string;
+  placeholder: string;
+}) {
+  return (
+    <View
+      testID="community-replay-controls"
+      style={{
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 8,
+        paddingVertical: 4,
+      }}
+    >
+      <View
+        accessibilityRole="radiogroup"
+        accessibilityLabel="Sort shared replays"
+        style={{ flexDirection: 'row', gap: 6 }}
+      >
+        {(
+          [
+            { value: 'recent' as const, label: recentLabel },
+            { value: 'views' as const, label: viewsLabel },
+          ] as const
+        ).map((opt) => {
+          const active = sort === opt.value;
+          return (
+            <Pressable
+              key={opt.value}
+              testID={`community-sort-${opt.value}`}
+              onPress={() => onSortChange(opt.value)}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: active, checked: active }}
+              style={({ pressed }) => ({
+                paddingHorizontal: 11,
+                paddingVertical: 6,
+                borderRadius: 999,
+                borderWidth: 1,
+                borderColor: active ? MENU.goldEdge : MENU.hairline,
+                backgroundColor: active
+                  ? MENU.goldTint
+                  : pressed
+                    ? 'rgba(255,255,255,0.08)'
+                    : MENU.fill,
+              })}
+            >
+              <Text
+                style={{
+                  fontSize: 12,
+                  fontWeight: active ? '800' : '600',
+                  color: active ? MENU.goldHi : MENU.text2,
+                }}
+              >
+                {opt.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      <TextInput
+        value={query}
+        onChangeText={onQueryChange}
+        placeholder={placeholder}
+        placeholderTextColor={MENU.text3}
+        accessibilityLabel={placeholder}
+        testID="community-search-input"
         style={{
           flex: 1,
           minWidth: 160,

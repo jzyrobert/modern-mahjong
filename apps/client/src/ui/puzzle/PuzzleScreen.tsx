@@ -153,7 +153,7 @@ export function PuzzleScreen() {
               icon={<ChevronLeftIcon size={12} color={MENU.text2} />}
               onPress={() => router.replace('/')}
             >
-              Lobby
+              {t.puzzleBackToLobby}
             </GlassButton>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <Pill tone="gold">
@@ -175,7 +175,7 @@ export function PuzzleScreen() {
                 >
                   <TrophyIcon size={12} color="#6dd19c" />
                   <Text style={{ fontSize: 11, fontWeight: '800', color: '#6dd19c' }}>
-                    Today solved
+                    {t.puzzleTodaySolved}
                   </Text>
                 </View>
               ) : null}
@@ -192,7 +192,11 @@ export function PuzzleScreen() {
           </View>
 
           {/* Mode tabs */}
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          <View
+            accessibilityRole="radiogroup"
+            accessibilityLabel="Puzzle mode"
+            style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}
+          >
             <ModeChip
               active={mode === 'daily-discard'}
               label={`Daily: ${t.bestDiscardChallenge}`}
@@ -264,7 +268,7 @@ function ModeChip({
       onPress={onPress}
       testID={testID}
       accessibilityRole="radio"
-      accessibilityState={{ selected: active }}
+      accessibilityState={{ selected: active, checked: active }}
       style={({ pressed }) => ({
         paddingHorizontal: 12,
         paddingVertical: 8,
@@ -302,6 +306,7 @@ function BestDiscardCard({
   tileW: number;
   tileH: number;
 }) {
+  const { t } = useI18n();
   const optimalKeys = useMemo(() => new Set(puzzle.optimalTiles.map(faceKey)), [puzzle]);
   const answered = pickedDiscardKey !== null;
   const isCorrect = answered && optimalKeys.has(pickedDiscardKey);
@@ -312,10 +317,8 @@ function BestDiscardCard({
   return (
     <GlassCard style={{ padding: 18, gap: 16 }}>
       <View style={{ gap: 4 }}>
-        <Text style={TYPE.cardTitle}>Best Discard (14 tiles)</Text>
-        <Text style={TYPE.cardSubtitle}>
-          Tap the tile you would discard to maximize shanten and live tile acceptance (ukeire).
-        </Text>
+        <Text style={TYPE.cardTitle}>{t.puzzleBestDiscardTitle}</Text>
+        <Text style={TYPE.cardSubtitle}>{t.puzzleBestDiscardSubtitle}</Text>
       </View>
 
       <View
@@ -414,7 +417,7 @@ function BestDiscardCard({
 
           <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
             <GoldButton size="sm" onPress={onNextRandom}>
-              Next random puzzle
+              {t.puzzleNextRandom}
             </GoldButton>
           </View>
         </View>
@@ -444,6 +447,7 @@ function FindWaitsCard({
   tileH: number;
   compact: boolean;
 }) {
+  const { t } = useI18n();
   const expectedSet = useMemo(() => new Set(puzzle.waits.map(faceKey)), [puzzle]);
   const selectedSet = useMemo(() => new Set(selectedWaitKeys), [selectedWaitKeys]);
   const exactMatch =
@@ -457,10 +461,8 @@ function FindWaitsCard({
   return (
     <GlassCard style={{ padding: 18, gap: 16 }}>
       <View style={{ gap: 4 }}>
-        <Text style={TYPE.cardTitle}>Find All Waits (13 tiles · Tenpai)</Text>
-        <Text style={TYPE.cardSubtitle}>
-          This hand is ready (tenpai). Select every winning wait tile below, then check your answer.
-        </Text>
+        <Text style={TYPE.cardTitle}>{t.puzzleFindWaitsTitle}</Text>
+        <Text style={TYPE.cardSubtitle}>{t.puzzleFindWaitsSubtitle}</Text>
       </View>
 
       <View
@@ -522,7 +524,7 @@ function FindWaitsCard({
             onPress={onSubmit}
             testID="puzzle-check-waits"
           >
-            {`Check waits (${selectedWaitKeys.length} selected)`}
+            {`${t.puzzleCheckWaits} (${selectedWaitKeys.length} selected)`}
           </GoldButton>
         </View>
       ) : (
@@ -556,7 +558,7 @@ function FindWaitsCard({
           <Text style={[TYPE.body, { color: MENU.text }]}>{puzzle.explanation}</Text>
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <GoldButton size="sm" onPress={onNextRandom}>
-              Next random puzzle
+              {t.puzzleNextRandom}
             </GoldButton>
           </View>
         </View>

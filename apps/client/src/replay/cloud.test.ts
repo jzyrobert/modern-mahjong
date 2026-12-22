@@ -1,7 +1,13 @@
 import { DEFAULT_RULES, emptyState } from '@mahjong/game-logic';
 import { REPLAY_MAX_BYTES } from '@mahjong/protocol';
 import { describe, expect, test, vi } from 'vitest';
-import { buildReplayShareUrl, fetchCloudReplay, parseShareParam, uploadCloudReplay } from './cloud';
+import {
+  buildReplayShareUrl,
+  fetchCloudReplay,
+  fetchSharedReplays,
+  parseShareParam,
+  uploadCloudReplay,
+} from './cloud';
 import type { ReplayRecord } from './types';
 
 function sampleRecord(): ReplayRecord {
@@ -119,5 +125,55 @@ describe('replay/cloud', () => {
       fetchImpl: notFound,
     });
     expect(miss.ok).toBe(false);
+  });
+
+  test('lists community shared replays with sort, search, limit, and offset', async () => {
+    const mockFetch = vi.fn(async (url: string | URL | Request) => {
+      const parsed = new URL(String(url));
+      expect(parsed.pathname).toBe('/replays');
+      expect(parsed.searchParams.get('sort')).toBe('views');
+      expect(parsed.searchParams.get('q')).toBe('SOLO');
+      expect(parsed.searchParams.get('limit')).toBe('25');
+      expect(parsed.searchParams.get('offset')).toBe('10');
+      return new Response(
+        JSON.stringify({
+          replays: [
+            {
+              id: 'AbCdEf1234',
+              createdAt: 1_700_000_000_000,
+              title: 'SOLO · 2 hands',
+              views: 12,
+              sizeBytes: 4096,
+            },
+            { id: 'bad/id', createdAt: 1, title: 'ignored', views: 0, sizeBytes: 1 },
+          ],
+        }),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+
+    const res = await fetchSharedReplays({
+      host: 'https://api.example.com',
+      sort: 'views',
+      q: ' SOLO ',
+      limit: 25,
+      offset: 10,
+      fetchImpl: mockFetch,
+    });
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.replays).toHaveLength(1);
+      expect(res.replays[0]?.id).toBe('AbCdEf1234');
+      expect(res.replays[0]?.views).toBe(12);
+    }
+
+    const offlineFetch = vi.fn(async () => {
+      throw new Error('offline');
+    }) as unknown as typeof fetch;
+    const offline = await fetchSharedReplays({
+      host: 'https://api.example.com',
+      fetchImpl: offlineFetch,
+    });
+    expect(offline.ok).toBe(false);
   });
 });

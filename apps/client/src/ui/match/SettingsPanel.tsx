@@ -202,6 +202,14 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
             />
             <Divider />
             <ToggleRow
+              label={t.practiceHints}
+              hint={t.practiceHintsHint}
+              value={settings.practiceHints}
+              onChange={(practiceHints) => setSettings({ practiceHints })}
+              testID="toggle-practice-hints"
+            />
+            <Divider />
+            <ToggleRow
               label={t.confirmDiscard}
               hint={t.confirmDiscardHint}
               value={settings.confirmDiscard}

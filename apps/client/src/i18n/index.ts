@@ -109,6 +109,43 @@ export interface MessageCatalog {
   matchSummaryTitle: string;
   extendedYakuLabel: string;
   extendedYakuHint: string;
+  // Wave 7: Rule presets, Solo practice hints, Community replays, Full i18n polish
+  practiceHints: string;
+  practiceHintsHint: string;
+  practiceHintTitle: string;
+  dismiss: string;
+  rulePresetsLabel: string;
+  presetCasual: string;
+  presetClassic3Faan: string;
+  presetCompetitiveEast: string;
+  presetFull4Wind: string;
+  replaysTabLocal: string;
+  replaysTabCommunity: string;
+  replaysSortRecent: string;
+  replaysSortViews: string;
+  replaysCommunityEmpty: string;
+  replaysCommunityOffline: string;
+  replaysCommunitySearchPlaceholder: string;
+  replaysViewsSuffix: string;
+  puzzleBestDiscardTitle: string;
+  puzzleBestDiscardSubtitle: string;
+  puzzleFindWaitsTitle: string;
+  puzzleFindWaitsSubtitle: string;
+  puzzleCheckWaits: string;
+  puzzleNextRandom: string;
+  puzzleBackToLobby: string;
+  puzzleTodaySolved: string;
+  reviewAccuracy: string;
+  reviewKeyMoments: string;
+  reviewNoMistakes: string;
+  reviewPractice: string;
+  reviewHide: string;
+  reviewNextDecision: string;
+  tenpaiLiveTiles: string;
+  tenpaiTableMin: string;
+  tenpaiQualifies: string;
+  tenpaiDead: string;
+  podiumBackToTable: string;
 }
 
 const EN: MessageCatalog = {
@@ -195,6 +232,45 @@ const EN: MessageCatalog = {
   extendedYakuLabel: 'Extended HK yaku',
   extendedYakuHint:
     'Adds Three Concealed Pungs (三暗刻), Pure Straight (一條龍), All Melded (全求人) & No Honors (無字).',
+  practiceHints: 'Solo practice hints',
+  practiceHintsHint:
+    'Show a live coaching tip with recommended discard, shanten, and live ukeire in solo matches only.',
+  practiceHintTitle: 'Practice coach',
+  dismiss: 'Dismiss',
+  rulePresetsLabel: 'Presets',
+  presetCasual: 'Casual',
+  presetClassic3Faan: 'Classic 3-Faan',
+  presetCompetitiveEast: 'Competitive East',
+  presetFull4Wind: 'Full 4-Wind HK',
+  replaysTabLocal: 'Local',
+  replaysTabCommunity: 'Community',
+  replaysSortRecent: 'Recent',
+  replaysSortViews: 'Most viewed',
+  replaysCommunityEmpty: 'No shared replays yet — share one from your local library!',
+  replaysCommunityOffline: 'Community replays unavailable',
+  replaysCommunitySearchPlaceholder: 'Search shared replays…',
+  replaysViewsSuffix: 'views',
+  puzzleBestDiscardTitle: 'Best Discard (14 tiles)',
+  puzzleBestDiscardSubtitle:
+    'Tap the tile you would discard to maximize shanten and live tile acceptance (ukeire).',
+  puzzleFindWaitsTitle: 'Find All Waits (13 tiles · Tenpai)',
+  puzzleFindWaitsSubtitle:
+    'This hand is ready (tenpai). Select every winning wait tile below, then check your answer.',
+  puzzleCheckWaits: 'Check waits',
+  puzzleNextRandom: 'Next random puzzle',
+  puzzleBackToLobby: 'Lobby',
+  puzzleTodaySolved: 'Today solved',
+  reviewAccuracy: 'Decision accuracy',
+  reviewKeyMoments: 'Key moments',
+  reviewNoMistakes: 'No major mistakes detected for this seat.',
+  reviewPractice: 'Practice',
+  reviewHide: 'Hide',
+  reviewNextDecision: 'Next decision →',
+  tenpaiLiveTiles: 'Live winning tiles',
+  tenpaiTableMin: 'Table min',
+  tenpaiQualifies: 'Qualifies',
+  tenpaiDead: 'Dead (0 left)',
+  podiumBackToTable: 'Back to table',
 };
 
 const ZH_HK: MessageCatalog = {
@@ -278,6 +354,42 @@ const ZH_HK: MessageCatalog = {
   matchSummaryTitle: '最終排名',
   extendedYakuLabel: '擴充港式番種',
   extendedYakuHint: '啟用三暗刻、一條龍、全求人與無字。',
+  practiceHints: '單人練習教練提示',
+  practiceHintsHint: '僅於單人對局輪到你時顯示建議捨牌、向聽數與有效牌張數。',
+  practiceHintTitle: '牌局教練',
+  dismiss: '隱藏',
+  rulePresetsLabel: '快速預設',
+  presetCasual: '休閒 0 番',
+  presetClassic3Faan: '經典 3 番',
+  presetCompetitiveEast: '競技東風局',
+  presetFull4Wind: '完整四風圈',
+  replaysTabLocal: '本機回放',
+  replaysTabCommunity: '社群精選',
+  replaysSortRecent: '最新分享',
+  replaysSortViews: '最多觀看',
+  replaysCommunityEmpty: '暫無社群分享回放 — 可從本機回放分享第一局！',
+  replaysCommunityOffline: '暫時無法連線至社群回放',
+  replaysCommunitySearchPlaceholder: '搜尋社群回放…',
+  replaysViewsSuffix: '次觀看',
+  puzzleBestDiscardTitle: '最佳何切（14 隻）',
+  puzzleBestDiscardSubtitle: '點選你會打出的牌，以追求最少向聽數與最多有效進張。',
+  puzzleFindWaitsTitle: '找出所有聽牌（13 隻 · 聽牌）',
+  puzzleFindWaitsSubtitle: '此手牌已聽牌，請於下方選出所有食糊牌後核對答案。',
+  puzzleCheckWaits: '核對聽牌',
+  puzzleNextRandom: '下一題隨機練習',
+  puzzleBackToLobby: '大廳',
+  puzzleTodaySolved: '今日已完成',
+  reviewAccuracy: '決策準確率',
+  reviewKeyMoments: '關鍵轉折',
+  reviewNoMistakes: '此座位未發現明顯失誤。',
+  reviewPractice: '練習',
+  reviewHide: '收起',
+  reviewNextDecision: '下一個決策 →',
+  tenpaiLiveTiles: '剩餘有效食糊牌',
+  tenpaiTableMin: '起糊番數',
+  tenpaiQualifies: '符合起糊',
+  tenpaiDead: '已斷張（剩 0）',
+  podiumBackToTable: '返回牌桌',
 };
 
 const ZH_HANS: MessageCatalog = {
@@ -361,6 +473,42 @@ const ZH_HANS: MessageCatalog = {
   matchSummaryTitle: '最终排名',
   extendedYakuLabel: '扩展港式番种',
   extendedYakuHint: '启用三暗刻、一条龙、全求人与无字。',
+  practiceHints: '单人练习教练提示',
+  practiceHintsHint: '仅在单人练习轮到你时显示推荐舍牌、向听数与有效进张。',
+  practiceHintTitle: '牌局教练',
+  dismiss: '关闭',
+  rulePresetsLabel: '快速预设',
+  presetCasual: '休闲 0 番',
+  presetClassic3Faan: '经典 3 番',
+  presetCompetitiveEast: '竞技东风局',
+  presetFull4Wind: '完整四风圈',
+  replaysTabLocal: '本地回放',
+  replaysTabCommunity: '社区精选',
+  replaysSortRecent: '最新分享',
+  replaysSortViews: '最多观看',
+  replaysCommunityEmpty: '暂无社区分享回放 — 可从本地回放分享第一局！',
+  replaysCommunityOffline: '暂时无法连接社区回放',
+  replaysCommunitySearchPlaceholder: '搜索社区回放…',
+  replaysViewsSuffix: '次观看',
+  puzzleBestDiscardTitle: '最佳何切（14 张）',
+  puzzleBestDiscardSubtitle: '点击你要打出的牌，追求最少向听数与最多有效进张。',
+  puzzleFindWaitsTitle: '找出所有听牌（13 张 · 听牌）',
+  puzzleFindWaitsSubtitle: '当前手牌已听牌，请在下方选出所有和牌后核对答案。',
+  puzzleCheckWaits: '核对听牌',
+  puzzleNextRandom: '下一题随机练习',
+  puzzleBackToLobby: '大厅',
+  puzzleTodaySolved: '今日已完成',
+  reviewAccuracy: '决策准确率',
+  reviewKeyMoments: '关键转折',
+  reviewNoMistakes: '该座位未发现明显失误。',
+  reviewPractice: '练习',
+  reviewHide: '收起',
+  reviewNextDecision: '下一个决策 →',
+  tenpaiLiveTiles: '剩余有效和牌',
+  tenpaiTableMin: '起和番数',
+  tenpaiQualifies: '符合起和',
+  tenpaiDead: '已绝张（剩 0）',
+  podiumBackToTable: '返回牌桌',
 };
 
 export const MESSAGES: Record<Locale, MessageCatalog> = {
