@@ -16,12 +16,12 @@ import {
   tileId,
   ukeire,
 } from '@mahjong/game-logic';
+import { type BotTurnAction, strongBot } from './strong.js';
+import { type PublicPlayerView, publicViewOf, visibleTilesFromView } from './view.js';
 
 /**
- * The minimum information a bot is allowed to see — the same projection of
- * GameState that a human at this seat would see (own hand revealed,
- * opponents' hands hidden but counts known). Bots that read more than this
- * would be cheating.
+ * Input passed to bot decision hooks. Bots should rely only on the seat's
+ * own hand and publicly visible table fields (see `publicViewOf`).
  */
 export interface PlayerView {
   state: GameState;
@@ -29,9 +29,16 @@ export interface PlayerView {
 }
 
 export type BotKind = 'simple' | 'heuristic' | 'passive';
+export type AnyBotKind = BotKind | 'strong';
 
-export interface Bot {
-  kind: BotKind;
+export interface Bot<K extends AnyBotKind = BotKind> {
+  kind: K;
+  /**
+   * Optional pre-discard turn action (e.g. concealed or promoted gang) after
+   * drawing when no self-draw win is available. Returning `null` proceeds to
+   * normal `pickDiscard`.
+   */
+  pickTurnAction?(view: PlayerView): BotTurnAction | null;
   /** Pick a discard tile from the player's hand (called when it's their turn after drawing). */
   pickDiscard(view: PlayerView): Tile;
   /**
@@ -171,6 +178,12 @@ export const bots: Record<BotKind, Bot> = {
   passive: passiveBot,
 };
 
+export const allBots: Record<AnyBotKind, Bot<AnyBotKind>> = {
+  ...bots,
+  strong: strongBot,
+};
+
+export { type BotTurnAction, strongBot, type PublicPlayerView, publicViewOf, visibleTilesFromView };
 export { runBotTurns } from './run.js';
 
 // --- helpers -----------------------------------------------------------

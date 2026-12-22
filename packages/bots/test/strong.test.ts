@@ -1,0 +1,366 @@
+import {
+  type Action,
+  DEFAULT_RULES,
+  type GameState,
+  SEATS,
+  type Seat,
+  type Tile,
+  assertTileConservation,
+  buildWall,
+  emptyState,
+  reduce,
+  sameFace,
+  soloRulesFrom,
+} from '@mahjong/game-logic';
+import { describe, expect, it } from 'vitest';
+import {
+  type AnyBotKind,
+  type Bot,
+  allBots,
+  passiveBot,
+  publicViewOf,
+  runBotTurns,
+  strongBot,
+  visibleTilesFromView,
+} from '../src/index.js';
+
+const sTile = (
+  suit: 'man' | 'pin' | 'sou',
+  rank: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9,
+  copy: 0 | 1 | 2 | 3 = 0,
+): Tile => ({ kind: 'suit', suit, rank, copy });
+
+const hTile = (honor: 'E' | 'S' | 'W' | 'N' | 'Z' | 'F' | 'B', copy: 0 | 1 | 2 | 3 = 0): Tile => ({
+  kind: 'honor',
+  honor,
+  copy,
+});
+
+describe('publicViewOf — fog-of-war projection', () => {
+  it('exposes own hand and public counts while masking opponents concealed gangs', () => {
+    const base = reduce(emptyState(DEFAULT_RULES), { t: 'startHand', seed: 7, dealer: 0 }).state;
+    const withGangs: GameState = {
+      ...base,
+      melds: {
+        0: [
+          {
+            kind: 'gang-concealed',
+            tiles: [hTile('Z', 0), hTile('Z', 1), hTile('Z', 2), hTile('Z', 3)],
+          },
+        ],
+        1: [
+          {
+            kind: 'gang-concealed',
+            tiles: [hTile('F', 0), hTile('F', 1), hTile('F', 2), hTile('F', 3)],
+          },
+        ],
+        2: [{ kind: 'peng', tiles: [hTile('E', 0), hTile('E', 1), hTile('E', 2)], from: 0 }],
+        3: [],
+      },
+    };
+    const view = publicViewOf(withGangs, 0);
+    expect(view.hand).toBe(withGangs.hands[0]);
+    expect(view.handCounts[1]).toBe(withGangs.hands[1].length);
+    expect(view.wallRemaining).toBe(withGangs.wall.length);
+    expect(view.deadWallRemaining).toBe(withGangs.deadWall.length);
+    // Own concealed gang tiles remain visible; opponent concealed gang tiles are redacted.
+    expect(view.melds[0][0]?.tiles).toHaveLength(4);
+    expect(view.melds[1][0]?.tiles).toHaveLength(0);
+    // Exposed peng of opponent remains visible.
+    expect(view.melds[2][0]?.tiles).toHaveLength(3);
+
+    const visible = visibleTilesFromView(view);
+    expect(visible.some((t) => t.kind === 'honor' && t.honor === 'F')).toBe(false);
+    expect(visible.some((t) => t.kind === 'honor' && t.honor === 'E')).toBe(true);
+  });
+});
+
+describe('strongBot — kong declarations & 搶槓 via runBotTurns', () => {
+  it('declares a concealed gang via runBotTurns and proceeds to discard cleanly', () => {
+    const pool = [...buildWall()];
+    const take = (target: Tile): Tile => {
+      const idx = pool.findIndex((t) => sameFace(t, target));
+      if (idx < 0) throw new Error('pool exhausted');
+      return pool.splice(idx, 1)[0]!;
+    };
+    const seat0Hand = [
+      take(sTile('man', 5)),
+      take(sTile('man', 5)),
+      take(sTile('man', 5)),
+      take(sTile('man', 5)),
+      take(sTile('pin', 1)),
+      take(sTile('pin', 2)),
+      take(sTile('pin', 3)),
+      take(sTile('sou', 4)),
+      take(sTile('sou', 5)),
+      take(sTile('sou', 6)),
+      take(hTile('E')),
+      take(hTile('E')),
+      take(sTile('pin', 8)),
+      take(sTile('sou', 1)),
+    ];
+    const seat1 = pool.splice(0, 13);
+    const seat2 = pool.splice(0, 13);
+    const seat3 = pool.splice(0, 13);
+    const deadWall = pool.splice(pool.length - 14, 14);
+    let state: GameState = {
+      ...emptyState(soloRulesFrom(DEFAULT_RULES)),
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: { 0: seat0Hand, 1: seat1, 2: seat2, 3: seat3 },
+      wall: pool,
+      deadWall,
+    };
+    assertTileConservation(state);
+
+    const dispatched: Action[] = [];
+    runBotTurns(
+      () => state,
+      { 0: strongBot, 1: null, 2: null, 3: null },
+      (action) => {
+        dispatched.push(action);
+        ({ state } = reduce(state, action, 1_700_000_000_000));
+      },
+    );
+
+    expect(dispatched[0]?.t).toBe('declareGangConcealed');
+    expect(state.melds[0].some((m) => m.kind === 'gang-concealed')).toBe(true);
+    expect(state.deadWall.length).toBe(13);
+    assertTileConservation(state);
+  });
+
+  it('declares a promoted gang via runBotTurns, opening a 搶槓 rob window for a tenpai opponent', () => {
+    const pool = [...buildWall()];
+    const take = (target: Tile): Tile => {
+      const idx = pool.findIndex((t) => sameFace(t, target));
+      if (idx < 0) throw new Error('pool exhausted');
+      return pool.splice(idx, 1)[0]!;
+    };
+    const peng5p = [take(sTile('pin', 5)), take(sTile('pin', 5)), take(sTile('pin', 5))];
+    const seat0Hand = [
+      take(sTile('pin', 5)),
+      take(sTile('man', 1)),
+      take(sTile('man', 2)),
+      take(sTile('man', 3)),
+      take(sTile('man', 4)),
+      take(sTile('man', 5)),
+      take(sTile('man', 6)),
+      take(sTile('sou', 7)),
+      take(sTile('sou', 8)),
+      take(sTile('sou', 9)),
+      take(hTile('E')),
+    ];
+    // Seat 1 waits on 5p (4p-5p-6p) -> eligible to rob seat 0's promoted gang!
+    const seat1Hand = [
+      take(sTile('pin', 4)),
+      take(sTile('pin', 6)),
+      take(sTile('man', 1)),
+      take(sTile('man', 1)),
+      take(sTile('man', 1)),
+      take(hTile('S')),
+      take(hTile('S')),
+      take(sTile('sou', 1)),
+      take(sTile('sou', 2)),
+      take(sTile('sou', 3)),
+      take(sTile('pin', 7)),
+      take(sTile('pin', 8)),
+      take(sTile('pin', 9)),
+    ];
+    const seat2 = pool.splice(0, 13);
+    const seat3 = pool.splice(0, 13);
+    const deadWall = pool.splice(pool.length - 14, 14);
+    let state: GameState = {
+      ...emptyState(soloRulesFrom(DEFAULT_RULES)),
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: { 0: seat0Hand, 1: seat1Hand, 2: seat2, 3: seat3 },
+      melds: { 0: [{ kind: 'peng', tiles: peng5p, from: 2 }], 1: [], 2: [], 3: [] },
+      wall: pool,
+      deadWall,
+    };
+    assertTileConservation(state);
+
+    runBotTurns(
+      () => state,
+      { 0: strongBot, 1: null, 2: null, 3: null },
+      (action) => {
+        ({ state } = reduce(state, action, 1_700_000_000_000));
+      },
+    );
+
+    // Promoted gang opened a rob window for seat 1 (human) to declare 搶槓!
+    expect(state.phase).toBe('awaitingClaims');
+    expect(state.pendingPromotedGang?.seat).toBe(0);
+
+    const { state: robbed } = reduce(
+      state,
+      { t: 'declareClaim', seat: 1, claim: { kind: 'hu' } },
+      1_700_000_001_000,
+    );
+    expect(robbed.phase).toBe('resolved');
+    expect(robbed.lastResult?.kind).toBe('win');
+    if (robbed.lastResult?.kind === 'win') {
+      expect(robbed.lastResult.winner).toBe(1);
+      expect(robbed.lastResult.breakdown.some((b) => b.name === '搶槓')).toBe(true);
+    }
+  });
+});
+
+describe('strongBot — strategy, defense & benchmark', () => {
+  it('steers toward a flush under faanMin: 3 by shedding off-suit tiles', () => {
+    // 11 man tiles + 2 honors + 1 lone off-suit 5p -> must shed 5p to preserve 混一色.
+    const hand14 = [
+      sTile('man', 1),
+      sTile('man', 2),
+      sTile('man', 3),
+      sTile('man', 4),
+      sTile('man', 5),
+      sTile('man', 6),
+      sTile('man', 7),
+      sTile('man', 8),
+      sTile('man', 8, 1),
+      sTile('man', 9),
+      sTile('man', 9, 1),
+      hTile('Z', 0),
+      hTile('Z', 1),
+      sTile('pin', 5),
+    ];
+    const state: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, faanMin: 3 }),
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: { 0: hand14, 1: [], 2: [], 3: [] },
+      wall: new Array(40).fill(sTile('sou', 1)),
+    };
+    const pick = strongBot.pickDiscard({ state, seat: 0 });
+    expect(pick.kind === 'suit' && pick.suit === 'pin' && pick.rank === 5).toBe(true);
+  });
+
+  it('folds defensively when far from tenpai late against an opponent showing a man flush', () => {
+    // Seat 1 has 3 exposed man melds (clear flush threat!), wallRemaining = 10.
+    // Seat 0 is far from tenpai (>= 2-shanten) and holds live 5m (extremely dangerous!)
+    // alongside 9s which seat 1 already discarded (100% safe genbutsu).
+    const hand14 = [
+      sTile('man', 5),
+      sTile('pin', 2),
+      sTile('pin', 4),
+      sTile('pin', 7),
+      sTile('pin', 9),
+      sTile('sou', 1),
+      sTile('sou', 3),
+      sTile('sou', 6),
+      sTile('sou', 9),
+      hTile('W'),
+      hTile('N'),
+      hTile('F'),
+      sTile('man', 4),
+      sTile('man', 6),
+    ];
+    const state: GameState = {
+      ...emptyState(DEFAULT_RULES),
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: { 0: hand14, 1: [], 2: [], 3: [] },
+      melds: {
+        0: [],
+        1: [
+          { kind: 'chi', tiles: [sTile('man', 1), sTile('man', 2), sTile('man', 3)], from: 0 },
+          {
+            kind: 'peng',
+            tiles: [sTile('man', 9, 0), sTile('man', 9, 1), sTile('man', 9, 2)],
+            from: 2,
+          },
+          { kind: 'chi', tiles: [sTile('man', 7), sTile('man', 8), sTile('man', 9, 3)], from: 0 },
+        ],
+        2: [],
+        3: [],
+      },
+      discards: {
+        0: [],
+        1: [sTile('sou', 9, 1), sTile('pin', 1), sTile('sou', 2)],
+        2: [sTile('sou', 9, 2)],
+        3: [sTile('sou', 9, 3)],
+      },
+      wall: new Array(10).fill(sTile('pin', 1)),
+    };
+    const pick = strongBot.pickDiscard({ state, seat: 0 });
+    // Must not feed live middle man tiles (4m/5m/6m); should fold safe 9s genbutsu.
+    expect(pick.kind === 'suit' && pick.suit === 'man').toBe(false);
+    expect(sameFace(pick, sTile('sou', 9))).toBe(true);
+  });
+
+  it('is registered in allBots and deterministic across identical calls', () => {
+    expect(allBots.strong).toBe(strongBot);
+    const state = reduce(emptyState(DEFAULT_RULES), { t: 'startHand', seed: 42, dealer: 0 }).state;
+    const a = strongBot.pickDiscard({ state, seat: 0 });
+    const b = strongBot.pickDiscard({ state, seat: 0 });
+    expect(a).toEqual(b);
+  });
+
+  it('outperforms passiveBot across a deterministic 16-hand match with zero stalls', () => {
+    const seats: Record<Seat, Bot<AnyBotKind>> = {
+      0: strongBot,
+      1: passiveBot,
+      2: strongBot,
+      3: passiveBot,
+    };
+    let strongWins = 0;
+    let passiveWins = 0;
+    let draws = 0;
+
+    for (let handIdx = 0; handIdx < 16; handIdx++) {
+      let state = reduce(
+        emptyState(soloRulesFrom(DEFAULT_RULES)),
+        { t: 'startHand', seed: 1000 + handIdx, dealer: (handIdx % 4) as Seat },
+        1_700_000_000_000,
+      ).state;
+      let steps = 0;
+      while (state.phase !== 'resolved' && steps < 400) {
+        steps++;
+        if (state.phase === 'turn') {
+          runBotTurns(
+            () => state,
+            seats,
+            (action) => {
+              ({ state } = reduce(state, action, 1_700_000_000_000 + steps * 100));
+            },
+          );
+        } else if (state.phase === 'awaitingClaims' && state.pendingClaims) {
+          for (const seat of SEATS) {
+            if (state.phase !== 'awaitingClaims' || !state.pendingClaims) break;
+            if (seat === state.lastDiscard?.from) continue;
+            if (state.pendingClaims.submitted[seat] !== undefined) continue;
+            const claim = seats[seat].pickClaim({ state, seat });
+            ({ state } = reduce(
+              state,
+              { t: 'declareClaim', seat, claim },
+              1_700_000_000_000 + steps * 100,
+            ));
+          }
+          if (state.phase === 'awaitingClaims') {
+            ({ state } = reduce(state, { t: 'resolveClaims', nowMs: 1_700_000_999_000 }));
+          }
+        }
+      }
+      expect(state.phase).toBe('resolved');
+      assertTileConservation(state);
+      if (state.lastResult?.kind === 'win') {
+        if (state.lastResult.winner === 0 || state.lastResult.winner === 2) strongWins++;
+        else passiveWins++;
+      } else {
+        draws++;
+      }
+    }
+
+    expect(strongWins + passiveWins + draws).toBe(16);
+    expect(strongWins).toBeGreaterThan(passiveWins);
+  });
+});
