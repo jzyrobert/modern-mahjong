@@ -4,6 +4,7 @@ import {
   type GameState,
   type ReplayFrameLike,
   type Tile,
+  analyzeClaimDecision,
   analyzeDiscardDecision,
   analyzeHandTrajectory,
   emptyState,
@@ -263,5 +264,166 @@ describe('analyzeHandTrajectory', () => {
         ).toBe(true);
       }
     }
+    // Backwards-compatible default: claimDecisions stays empty unless includeClaims is true.
+    expect(summary.claimDecisions).toEqual([]);
+    expect(summary.keyMoments.length).toBeLessThanOrEqual(5);
+  });
+});
+
+describe('analyzeClaimDecision & trajectory includeClaims/keyMoments', () => {
+  function claimState(
+    hand: Tile[],
+    discardedTile: Tile,
+    from: 0 | 1 | 2 | 3 = 3,
+    overrides?: Partial<GameState>,
+  ): GameState {
+    return {
+      ...emptyState(DEFAULT_RULES),
+      phase: 'awaitingClaims',
+      turn: from,
+      hasDrawn: false,
+      drewThisTurn: false,
+      hands: { 0: hand, 1: [], 2: [], 3: [] },
+      lastDiscard: { tile: discardedTile, from },
+      pendingClaims: {
+        discard: { tile: discardedTile, from },
+        deadlineMs: 1_700_000_010_000,
+        submitted: {},
+      },
+      wall: new Array(30).fill(s('sou', 1)),
+      deadWall: new Array(14).fill(s('sou', 2)),
+      ...overrides,
+    };
+  }
+
+  it('grades taking hu as optimal and passing a legal hu as mistake (missed-win)', () => {
+    // Seat 0 waits on 3s/6s (門前清 + 平和 = 2 faan; under faanMin: 0 -> legal hu).
+    const tenpaiHand = [
+      s('man', 1),
+      s('man', 2),
+      s('man', 3),
+      s('pin', 4),
+      s('pin', 5),
+      s('pin', 6),
+      s('sou', 7),
+      s('sou', 8),
+      s('sou', 9),
+      s('sou', 4),
+      s('sou', 5),
+      s('pin', 8, 0),
+      s('pin', 8, 1),
+    ];
+    const st = claimState(tenpaiHand, s('sou', 3), 3, {
+      rules: { ...DEFAULT_RULES, faanMin: 0 },
+    });
+
+    const took = analyzeClaimDecision(st, 0, { kind: 'hu' });
+    expect(took.grade).toBe('optimal');
+    expect(took.reasons).toContain('takes-win');
+    expect(took.bestClaim.kind).toBe('hu');
+
+    const passed = analyzeClaimDecision(st, 0, { kind: 'pass' });
+    expect(passed.grade).toBe('mistake');
+    expect(passed.reasons).toContain('missed-win');
+    expect(passed.bestClaim.kind).toBe('hu');
+  });
+
+  it('rewards disciplined pass over low-faan chi under faanMin: 3 and rewards strong yakuhai peng', () => {
+    // Under faanMin: 3, seat 0 holds a concealed half-flush-leaning mixed hand where a random
+    // off-suit chi opens the hand into low faan (no flush, no yakuhai, no all-triplets).
+    const mixedHand = [
+      s('man', 1),
+      s('man', 2),
+      s('man', 4),
+      s('man', 5),
+      s('man', 7),
+      s('man', 8),
+      s('pin', 2),
+      s('pin', 3),
+      s('sou', 5),
+      s('sou', 6),
+      s('sou', 8),
+      h('W', 0),
+      h('W', 1),
+    ];
+    const chiSt = claimState(mixedHand, s('pin', 4), 3, {
+      rules: { ...DEFAULT_RULES, faanMin: 3 },
+    });
+    const badChi = analyzeClaimDecision(chiSt, 0, {
+      kind: 'chi',
+      with: [s('pin', 2), s('pin', 3)],
+    });
+    expect(badChi.reasons).toContain('opens-into-low-faan');
+    expect(badChi.grade === 'inaccuracy' || badChi.grade === 'mistake').toBe(true);
+
+    const goodPass = analyzeClaimDecision(chiSt, 0, { kind: 'pass' });
+    expect(goodPass.grade === 'optimal' || goodPass.grade === 'good').toBe(true);
+    expect(goodPass.reasons).toContain('disciplined-pass');
+
+    // Strong yakuhai peng (Z) that strictly improves shanten -> optimal!
+    const yakuhaiHand = [
+      s('man', 1),
+      s('man', 2),
+      s('man', 3),
+      s('pin', 4),
+      s('pin', 5),
+      s('pin', 6),
+      s('sou', 4),
+      s('sou', 5),
+      s('pin', 8, 0),
+      s('pin', 8, 1),
+      h('Z', 0),
+      h('Z', 1),
+      s('man', 9),
+    ];
+    const pengSt = claimState(yakuhaiHand, h('Z', 2), 2, {
+      rules: { ...DEFAULT_RULES, faanMin: 1 },
+    });
+    const tookPeng = analyzeClaimDecision(pengSt, 0, { kind: 'peng' });
+    expect(tookPeng.grade).toBe('optimal');
+    expect(tookPeng.reasons).toContain('improves-shanten');
+  });
+
+  it('captures claim decisions and keyMoments when includeClaims is true', () => {
+    const tenpaiHand = [
+      s('man', 1),
+      s('man', 2),
+      s('man', 3),
+      s('pin', 4),
+      s('pin', 5),
+      s('pin', 6),
+      s('sou', 7),
+      s('sou', 8),
+      s('sou', 9),
+      s('sou', 4),
+      s('sou', 5),
+      s('pin', 8, 0),
+      s('pin', 8, 1),
+    ];
+    const st0 = claimState(tenpaiHand, s('sou', 3), 3, {
+      rules: { ...DEFAULT_RULES, faanMin: 0 },
+    });
+    const res = reduce(
+      st0,
+      { t: 'declareClaim', seat: 0, claim: { kind: 'pass' } },
+      1_700_000_000_500,
+    );
+    const frames: ReplayFrameLike[] = [
+      { seq: 0, state: st0, events: [] },
+      {
+        seq: 1,
+        state: res.state,
+        events: res.events,
+      },
+    ];
+
+    const withoutClaims = analyzeHandTrajectory(frames, 0);
+    expect(withoutClaims.claimDecisions).toHaveLength(0);
+
+    const withClaims = analyzeHandTrajectory(frames, 0, { includeClaims: true });
+    expect(withClaims.claimDecisions).toHaveLength(1);
+    expect(withClaims.claimDecisions[0]?.analysis.grade).toBe('mistake');
+    expect(withClaims.claimDecisions[0]?.analysis.reasons).toContain('missed-win');
+    expect(withClaims.keyMoments.some((m) => m.kind === 'claim-mistake' && m.seq === 1)).toBe(true);
   });
 });

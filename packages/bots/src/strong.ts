@@ -162,10 +162,22 @@ export const strongBot: Bot<'strong'> = {
     // - FOLD: strong opponent threat + late wall + we are far from tenpai (>= 2-shanten)
     // - PUSH: tenpai (with live wait) or early/safe table
     // - BALANCED: moderate threat or 1-shanten
+    const isExponential = pub.rules.payoutMode === 'hk-exponential';
+    const soloLiability = pub.rules.discarderPaysAll !== false;
+    const capRiskScale =
+      pub.rules.faanMax !== undefined ? Math.min(1.4, 0.7 + pub.rules.faanMax * 0.06) : 1.35;
+    const expDangerMult = isExponential
+      ? soloLiability
+        ? 1.25 * capRiskScale
+        : 1.1 * capRiskScale
+      : 1.0;
+
     const lateWall = pub.wallRemaining <= 24;
-    const folding = maxThreat >= 1.8 && lateWall && minShanten >= 2;
+    const foldThreshold = isExponential ? 1.55 : 1.8;
+    const folding = maxThreat >= foldThreshold && lateWall && minShanten >= 2;
     const pushing = minShanten === 0 && !allMinDead;
     const faanWeight = pub.rules.faanMin >= 5 ? 2.4 : pub.rules.faanMin >= 3 ? 1.6 : 0.6;
+    const expYakuBoost = isExponential && pushing ? 1.15 : 1.0;
 
     // Only compute `ukeire` for `minShanten + 1` candidates when they can
     // actually beat a `minShanten` discard (folding, all minShanten waits are
@@ -188,14 +200,16 @@ export const strongBot: Bot<'strong'> = {
 
       if (folding) {
         // Minimize deal-in danger first, keeping hand progression as secondary tiebreak.
-        utility = -c.danger * 6.0 - c.shanten * 12.0 + c.ukeire * 0.4 + c.yakuScore * 0.5;
+        utility =
+          -c.danger * 6.0 * expDangerMult - c.shanten * 12.0 + c.ukeire * 0.4 + c.yakuScore * 0.5;
       } else {
         // Offensive efficiency: shanten dominates, with live ukeire + yaku targeting + danger penalty.
         const shantenPenalty = isDeadWait ? (c.shanten + 2.5) * 32 : c.shanten * 32;
         const ukeireBonus = Math.min(c.ukeire, 28) * 1.45;
-        const yakuBonus = c.yakuScore * faanWeight * 3.5;
-        const dangerWeight = pushing ? 0.15 : maxThreat >= 1.5 ? 0.85 : 0.35;
-        utility = -shantenPenalty + ukeireBonus + yakuBonus - c.danger * dangerWeight;
+        const yakuBonus = c.yakuScore * faanWeight * 3.5 * expYakuBoost;
+        const baseDangerWeight = pushing ? 0.15 : maxThreat >= 1.5 ? 0.85 : 0.35;
+        utility =
+          -shantenPenalty + ukeireBonus + yakuBonus - c.danger * baseDangerWeight * expDangerMult;
       }
       utility += c.tieBreak * 0.001;
 
@@ -459,7 +473,59 @@ function yakuPotential(remaining: readonly Tile[], pub: PublicPlayerView): numbe
     score += 0.8;
   }
 
+  // 7. Opt-in extendedYaku targeting: 三暗刻, 一條龍, 全求人, 無字.
+  if (pub.rules.extendedYaku) {
+    // 三暗刻 (+2): count concealed triplets + concealed gangs.
+    let concealedTrips = melds.filter((m) => m.kind === 'gang-concealed').length;
+    let concealedPairs = 0;
+    for (const c of counts.values()) {
+      if (c >= 3) concealedTrips++;
+      else if (c === 2) concealedPairs++;
+    }
+    if (concealedTrips >= 3) score += 2.2;
+    else if (concealedTrips === 2 && concealedPairs >= 1) score += 0.9;
+
+    // 一條龍 (+2): distinct rank coverage across remaining tiles + exposed chi melds.
+    const suitMasks: Record<Suit, number> = { man: 0, pin: 0, sou: 0 };
+    for (const t of remaining) {
+      if (t.kind === 'suit') suitMasks[t.suit] |= 1 << (t.rank - 1);
+    }
+    for (const m of melds) {
+      if (m.kind !== 'chi') continue;
+      for (const t of m.tiles) {
+        if (t.kind === 'suit') suitMasks[t.suit] |= 1 << (t.rank - 1);
+      }
+    }
+    const maxStraightRanks = Math.max(
+      popcount9(suitMasks.man),
+      popcount9(suitMasks.pin),
+      popcount9(suitMasks.sou),
+    );
+    if (maxStraightRanks >= 8) score += 2.0;
+    else if (maxStraightRanks === 7) score += 1.0;
+    else if (maxStraightRanks === 6) score += 0.4;
+
+    // 無字 (+1): zero honors across hand + melds.
+    if (!meldHasHonors && remaining.every((t) => t.kind === 'suit')) {
+      score += 0.75;
+    }
+
+    // 全求人 (+1): 3+ non-concealed claimed melds already open.
+    const claimedMelds = melds.filter((m) => m.kind !== 'gang-concealed').length;
+    if (claimedMelds >= 3) score += 0.7;
+  }
+
   return score;
+}
+
+function popcount9(mask: number): number {
+  let n = 0;
+  let v = mask & 0x1ff;
+  while (v !== 0) {
+    v &= v - 1;
+    n++;
+  }
+  return n;
 }
 
 function claimFitsFaanStrategy(
@@ -485,6 +551,28 @@ function claimFitsFaanStrategy(
   }
   if (claimKind !== 'chi' && isYakuhaiFace(claimedTile, yakuhaiCtx)) {
     guaranteedFaan += 1;
+  }
+  if (pub.rules.extendedYaku) {
+    const allSuited =
+      claimedTile.kind === 'suit' &&
+      remainingHand.every((t) => t.kind === 'suit') &&
+      melds.every((m) => m.tiles.every((t) => t.kind === 'suit'));
+    if (allSuited) guaranteedFaan += 1; // 無字
+    const claimedAfter = melds.filter((m) => m.kind !== 'gang-concealed').length + 1;
+    if (claimedAfter === 4) guaranteedFaan += 1; // 全求人 potential
+    if (claimKind === 'chi' && claimedTile.kind === 'suit') {
+      let mask = 1 << (claimedTile.rank - 1);
+      for (const t of remainingHand) {
+        if (t.kind === 'suit' && t.suit === claimedTile.suit) mask |= 1 << (t.rank - 1);
+      }
+      for (const m of melds) {
+        if (m.kind !== 'chi') continue;
+        for (const t of m.tiles) {
+          if (t.kind === 'suit' && t.suit === claimedTile.suit) mask |= 1 << (t.rank - 1);
+        }
+      }
+      if (popcount9(mask) >= 7) guaranteedFaan += 2; // 一條龍 potential
+    }
   }
   if (guaranteedFaan >= faanMin) return true;
 
