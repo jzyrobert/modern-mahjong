@@ -485,12 +485,12 @@ function ReplayRow({
       <View
         style={{
           ...glass({ radius: 16 }),
+          backgroundColor: 'transparent',
           borderColor: localWon ? MENU.goldEdge : MENU.hairline,
           flexDirection: 'row',
-          gap: 12,
           alignItems: 'stretch',
-          padding: 14,
           marginBottom: 10,
+          overflow: 'hidden',
           ...HOVER_TRANSITION,
           transform: [{ translateY: hovered ? -2 : 0 }],
         }}
@@ -507,8 +507,8 @@ function ReplayRow({
             flexDirection: 'row',
             gap: 14,
             alignItems: 'stretch',
-            borderRadius: 10,
-            opacity: pressed ? 0.85 : 1,
+            padding: 14,
+            backgroundColor: pressed ? 'rgba(24,34,28,0.75)' : MENU.glassBg,
           })}
         >
           <View style={{ width: 60, flexShrink: 0, alignItems: 'center', gap: 6 }}>
@@ -561,6 +561,10 @@ function ReplayRow({
             justifyContent: 'center',
             gap: 8,
             flexShrink: 0,
+            paddingLeft: 12,
+            paddingRight: 14,
+            paddingVertical: 14,
+            backgroundColor: MENU.glassBg,
           }}
         >
           <Pressable

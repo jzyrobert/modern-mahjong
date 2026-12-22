@@ -16,6 +16,7 @@ import {
   getOccluders,
   occluderFactor,
   occluderVersion,
+  subscribeOccluders,
 } from '../../ui/menu/menuOccluders';
 import type { SceneContext, SceneHandle } from '../core/SceneHost';
 import { buildLights } from '../core/lights';
@@ -426,6 +427,7 @@ export function buildHeroScene(ctx: SceneContext, opts: HeroSceneOptions): Scene
   const onPointer = (e: PointerEvent) => {
     const n = normalisePointer(e.clientX, e.clientY, window.innerWidth, window.innerHeight);
     pointer.set(n.x, n.y);
+    loop.requestRender();
   };
   if (parallaxOn) window.addEventListener('pointermove', onPointer, { passive: true });
 
@@ -602,6 +604,14 @@ export function buildHeroScene(ctx: SceneContext, opts: HeroSceneOptions): Scene
     heroBuilds: () => heroBuilds,
   });
 
+  let settleWakeTimer: ReturnType<typeof setTimeout> | null = null;
+  let diceWakeTimer: ReturnType<typeof setTimeout> | null = null;
+  const unsubOccluders = subscribeOccluders(() => {
+    if (performance.now() - introStart < OCCLUDER_SETTLE_MS) {
+      loop.requestRender();
+    }
+  });
+
   return {
     update(dt, now) {
       let live = false;
@@ -622,7 +632,23 @@ export function buildHeroScene(ctx: SceneContext, opts: HeroSceneOptions): Scene
         domOccluders = getOccluders();
         if (now - introStart < OCCLUDER_SETTLE_MS) dicePlaced = false;
       }
-      if (!dicePlaced) placeDice(now);
+      if (!dicePlaced) {
+        placeDice(now);
+        if (
+          !dicePlaced &&
+          domOccluders.length > 0 &&
+          now < dicePlaceAfter &&
+          diceWakeTimer === null
+        ) {
+          diceWakeTimer = setTimeout(
+            () => {
+              diceWakeTimer = null;
+              loop.requestRender();
+            },
+            Math.max(10, Math.ceil(dicePlaceAfter - now) + 5),
+          );
+        }
+      }
 
       // Hero + dice: animate while any tween is running or the
       // parallax offset is still settling. A frame that wrote poses
@@ -641,8 +667,18 @@ export function buildHeroScene(ctx: SceneContext, opts: HeroSceneOptions): Scene
         pool.markDirty();
         pool.commit();
       }
-      if (globalThis.__MAHJONG_MENU_INTRO__ === 'running' && !heroLive && now >= settleAt) {
-        globalThis.__MAHJONG_MENU_INTRO__ = 'settled';
+      if (globalThis.__MAHJONG_MENU_INTRO__ === 'running' && !heroLive) {
+        if (snap || now >= settleAt) {
+          globalThis.__MAHJONG_MENU_INTRO__ = 'settled';
+        } else if (settleWakeTimer === null) {
+          settleWakeTimer = setTimeout(
+            () => {
+              settleWakeTimer = null;
+              loop.requestRender();
+            },
+            Math.max(10, Math.ceil(settleAt - now) + 5),
+          );
+        }
       }
       firstFrame = false;
       return live || wrote;
@@ -654,6 +690,15 @@ export function buildHeroScene(ctx: SceneContext, opts: HeroSceneOptions): Scene
       applyLayout(width, height, performance.now());
     },
     dispose() {
+      unsubOccluders();
+      if (settleWakeTimer !== null) {
+        clearTimeout(settleWakeTimer);
+        settleWakeTimer = null;
+      }
+      if (diceWakeTimer !== null) {
+        clearTimeout(diceWakeTimer);
+        diceWakeTimer = null;
+      }
       globalThis.__MAHJONG_MENU_INTRO__ = undefined;
       setHeroDebugProvider(null);
       window.removeEventListener('resize', onWindowResize);

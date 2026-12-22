@@ -255,6 +255,7 @@ function createRuntime(
     },
   });
   rt.loop = loop;
+  rig.onWake = () => loop.requestRender();
   rt.ctx = {
     renderer,
     scene,

@@ -24,6 +24,8 @@ export const Lobby3DView: ComponentType<Lobby3DViewProps> | null = null;
 export const ReplayShelf3D: ComponentType<ReplayShelf3DProps> | null = null;
 /** Read-only 3D table for the replay player (`replay/ReplayTable3D`). */
 export const ReplayTable3D: ComponentType<ReplayTable3DProps> | null = null;
+/** Warm the lazy 3D chunk ahead of route transition (no-op on native). */
+export function preload3DScenes(): void {}
 /**
  * HUD bands + seat-badge docks for the glass replay chrome
  * (`replay/layout`): the chrome row, portrait seat strip, the dock under

@@ -24,6 +24,11 @@ function loadScenes(): Promise<ScenesModule> {
   return scenesPromise;
 }
 
+/** Kick off the shared 3D chunk fetch ahead of navigating into a 3D route. */
+export function preload3DScenes(): void {
+  void loadScenes();
+}
+
 /**
  * Web entry for the Three.js layer — see `entry.tsx` for the platform
  * split. Every heavy 3D view is code-split via the single async chunk

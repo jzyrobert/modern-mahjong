@@ -18,6 +18,8 @@ import { useRecorder } from '../replay/recorder';
 import { useGame } from '../state/game';
 import { type SoloSnapshot, clearSoloSnapshot } from '../state/solo-persist';
 import { LESSONS, useTutorial } from '../state/tutorial';
+import { preload3DScenes } from '../three/entry';
+import { resolveRenderer } from '../three/renderer';
 import type { JoinInfo } from './join-info';
 import { getActiveLanHostBridge, stopLanHostBridge } from './lan-host-bridge';
 import { computeBackoffMs, shouldRetry } from './reconnect-backoff';
@@ -154,6 +156,9 @@ export function TransportProvider({ children }: { children: ReactNode }) {
   const lastMeaningfulClaimRef = useRef<number>(0);
 
   const swap = useCallback((next: Transport, code: string | null) => {
+    if (resolveRenderer(useGame.getState().settings.renderer) === '3d') {
+      preload3DScenes();
+    }
     setTransport((prev) => {
       prev?.close();
       return next;
