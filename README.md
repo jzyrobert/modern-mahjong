@@ -15,18 +15,23 @@ packages/
                   # `docs/state-diagram.md`.
   protocol/       # Shared client ↔ server message types, `PROTOCOL_VERSION`,
                   # and strict zod schemas (`clientMessageSchema`, `serverMessageSchema`)
-  bots/           # AI strategies (simple / heuristic / passive)
+  bots/           # AI strategies (simple / heuristic / strong / passive) with
+                  # kong support and `PublicPlayerView`
   match-session/  # Shared engine session wrapper (server DO + solo/LAN host);
                   # owns snapshot/restore, seat auth, hidden-info state projection,
-                  # reconnect grace, and timers
+                  # reconnect grace, `serverMessageSchema` contract tests, and timers
 apps/
   server/         # partyserver Worker (online matches, lobby registry,
-                  # `POST /quick-match`, `GET /health`, D1 stats + `[observability]`)
-  client/         # Expo Router + Metro app — one codebase for web (lazy-loaded
-                  # Three.js 3D default + classic fallback via react-native-web)
-                  # + Android (+ iOS local dev), packaged via EAS Build.
-                  # Routes: `/` (lobby), `/match`, `/learn` (beginner course),
-                  # `/tiles` (pocket tile guide), `/replays` (library + player).
+                  # `POST /quick-match`, `POST/GET /replays`, `GET /health`,
+                  # D1 stats + `[observability]`)
+  client/         # Expo Router + Metro offline PWA — one codebase for web
+                  # (lazy-loaded Three.js 3D default + classic fallback via
+                  # react-native-web, `manifest.webmanifest` + `sw.js`) +
+                  # Android (+ iOS local dev), packaged via EAS Build.
+                  # Routes: `/` (lobby + Quick Match + invite links/QR), `/match`,
+                  # `/learn` (beginner course), `/tiles` (pocket tile guide),
+                  # `/replays` (local library + filter + cloud share links),
+                  # `/stats` (local personal stats & yaku checklist).
   client/src/three/
                   # Web-only Three.js 3D render layer — see `ARCHITECTURE.md`
   client/modules/expo-lan-server/
@@ -121,5 +126,5 @@ The engine itself is a state-scoped XState v5 state machine (`packages/game-logi
 There are three transport flavours, sharing a `createWsTransport` core:
 
 - **Online** — a `partyserver` Durable Object on Cloudflare Workers. Each match code maps 1:1 to a single-threaded DO actor.
-- **Solo** — an in-process engine loop that seats three bots (heuristic / simple / passive). No WebSocket, no server.
+- **Solo** — an in-process engine loop that seats three bots (strong / heuristic / simple / passive). No WebSocket, no server. Works offline when installed as a PWA.
 - **LAN** — guests connect to `ws://<host-lan-ip>:<port>/`. The host runs an embedded HTTP+WS server inside the app, exposed via the `expo-lan-server` native module (autolinked into every native build). On Android the host auto-populates its URL + advertises `_modernmahjong._tcp.` over mDNS; the guest's Join LAN modal subscribes to discovery and shows tap-to-pick nearby hosts. iOS native builds load the Swift skeleton — `start()` throws "not implemented" until Telegraph (or equivalent) is wired up. Web / Expo Go fall back to manual host-URL entry. Full activation notes: [`apps/client/modules/expo-lan-server/README.md`](./apps/client/modules/expo-lan-server/README.md).

@@ -28,7 +28,9 @@ Live tracker for queued and out-of-scope work. The full design lives in [`docs/P
 - Beginner course & pocket tile guide: `/learn` interactive beginner course from scratch and `/tiles` standalone printable pocket tile guide (#441).
 - Backend security, quick-match & ops hardening: strict Zod wire validation + `serverMessageSchema` + `PROTOCOL_VERSION` negotiation, seat ownership + reconnect-token auth, server-side hidden-information projection, `POST /quick-match` queue, `GET /health`, Workers `[observability]` + structured JSON logs, and `apps/server/test/server.test.ts` (#445, #462).
 - Engine & bot Wave 1–2 upgrades: HK scoring accuracy (`全帶么`, `faanMax` cap, `payoutMode: 'hk-exponential'` + `discarderPaysAll`), multi-hand wind progression (`matchLength: 'endless' | 'east' | 'full'`), pure deterministic `reduce(state, action, nowMs?)`, state-scoped XState transitions with real `docs/state-diagram.md` edges, shanten cache perf, smarter bots, and `packages/game-logic/test/**/*` typechecking (#444, #463).
-- Client resilience, performance & CI/DX polish: lazy `three` chunking, true idle rAF pause (`core/loop.ts`), root `ErrorBoundary`, WS reconnect backoff + heartbeat, `three-table` 3-way E2E shard split + 4-shard rebalance, CI state-diagram drift check, grouped Dependabot, pnpm `catalog:`, and multi-route Lighthouse CI (`/`, `/learn`, `/tiles`) with accessibility + best-practices enforced as errors (#442, #443, #457, #461).
+- Client resilience, performance & CI/DX polish: lazy `three` chunking, true idle rAF pause (`core/loop.ts`), root `ErrorBoundary`, WS reconnect backoff + heartbeat, `three-table` 3-way E2E shard split + 4-shard rebalance, 0 skipped E2E tests, deduplicated 3D settings textures, CI state-diagram drift check, Node 24 GitHub Actions, grouped Dependabot, pnpm `catalog:`, expanded client Vitest coverage (`.test.tsx`, `sound`, `use-wire-router`), and multi-route Lighthouse CI (`/`, `/learn`, `/tiles`) with accessibility + best-practices enforced as errors (#442, #443, #457, #461, #465, #469).
+- Offline PWA, invites, personal stats & cloud replays: installable Web App Manifest + offline service worker (`manifest.webmanifest` + `sw.js`), authenticated `reconnectToken` wiring, `?join=`/`?spectate=` invite URLs + zero-dep inline SVG QR code, Lobby Settings, opt-in double-tap confirm discard, Web Audio cues (win fanfare / claim chime / countdown tick), Quick Match UI, local personal stats & yaku checklist, match-rules UI (`faanMax`, `payoutMode`, `matchLength`), and D1 cloud replay share links (`0003_replays.sql`, `POST/GET /replays`) + library search/filter (#464, #466, #468, #471).
+- Strong bot AI & engine modularity: kong-capable `strongBot` (`'Master'`) tier wired end-to-end through `MatchSession` and `protocol`, `PublicPlayerView`, modular `actions.ts` split, and full `serverMessageSchema` contract test suite (#467, #468).
 
 ## Open
 
@@ -116,7 +118,7 @@ Every subsystem passed its art-director critic before the manual play-tests; the
   - [x] [low] The lobby Rules card's "No turn timer" toggle still coral / teal — _round 6 follow-up: the glass switch._
   - [x] [low] A 412×700 → 700×412 rotation fitted the rack into a 216 px column and truncated the row titles — _round 6 follow-up: a landscape viewport with a short edge ≤ 480 is a landscape phone (`classifyViewport`); the Replays row wraps to its own line; `phone-landscape-short` shot viewport._
   - [ ] [low] The 700×412 lobby still scrolls slightly (the wrapped Replays row) — _menu @ phone-landscape-short (round-6 follow-up)_
-  - [ ] [low] Settings preview budget lifted to 18 programs / 20 textures with the page measured at 17 / 19 — audit the preview's texture set (shared atlas + felt + rail should be ~4–5) before the next feature lands there; keep the ceiling at measured + 1 — _settings @ all viewports (round-6 critic)_
+  - [x] [low] Settings preview budget lifted to 18 programs / 20 textures with the page measured at 17 / 19 — _deduplicated `settings/textures.ts` onto `table/textures.ts` (≤ 256²) and hardened `PreviewScene.dispose()` texture/material cleanup (#469)._
 - **settings** (latest critic: **8.8/10, pass**; 8.6 → 8.6 → 8.8):
   - [x] [medium] Desktop: Players and Game log are phone bottom-sheets pasted onto a 1440×900 canvas — _round 6: centred 516 px glass panels on desktop; phones keep bottom sheets._
   - [x] [medium] Phone landscape: breakdown TOTAL and older log rows fall below the fold with no scroll cue — _round 6: TOTAL pinned, fade + chevron._
@@ -133,9 +135,9 @@ Every subsystem passed its art-director critic before the manual play-tests; the
 
 - Maestro / UIAutomator UI driving so the Android lifecycle smoke can drive a match into mid-hand, background it, and assert the snapshot really did restore (the current smoke only catches crash-on-resume, not state loss).
 - Replay-system follow-ups (deferred from the v1 PR):
-  - Cloud share-links (requires a server endpoint that stores replays and a recipient-side fetch path; v1 is local-only via clipboard).
+  - [x] Cloud share-links — D1 `0003_replays.sql` + `POST /replays`, `GET /replays`, `GET /replays/:id` + client share/import UI (#466, #468, #471).
   - "What would you have done?" diff mode — pause at a frame, let the user pick a discard, then reveal what was actually played.
-  - Search / filter the library by player name, faan score, hand length.
+  - [x] Search / filter the library by player name / outcome / mode (#471).
   - Heatmap of dangerous tiles overlaid on opponents' discards during playback.
   - Spectate-from-current-frame: jump into a live match and rewind a few moments.
   - [x] Compress saved frames — saved replay envelopes are gzip-compressed and base64-encoded (`mjgz1:...`) via `fflate` + `base64-js` (while still reading legacy raw JSON envelopes) with a 50-replay quota cap to keep the budget bounded.

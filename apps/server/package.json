@@ -18,9 +18,9 @@
     "partyserver": "0.0.71"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "4.20241218.0",
-    "typescript": "~5.9.2",
-    "vitest": "2.1.8",
-    "wrangler": "3.95.0"
+    "@cloudflare/workers-types": "4.20260702.1",
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "wrangler": "3.114.17"
   }
 }

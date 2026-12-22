@@ -102,7 +102,8 @@ apps/client/src/three/
 │   ├── SettingsPreview3D.tsx  SceneHost wrapper mounted inside SettingsPanel.
 │   ├── colorMath.ts       Skin color / luminance helpers.
 │   ├── previewConfig.ts   Preview camera & layout config.
-│   └── textures.ts        Preview felt & rail procedural textures.
+│   └── textures.ts        Compact preview wrappers delegating to
+│                          `table/textures.ts` (≤ 256² felt & walnut grain).
 ├── tutorial/      Tutorial subsystem.
 │   ├── Spotlight.ts       3D spotlight + rim highlight on the target
 │   │                      tiles / slots (world-space, not DOM rects).

@@ -22,7 +22,7 @@ applies to mid-hand transitions only.
 
 | Component | Property | Type | Notes |
 | --- | --- | --- | --- |
-| `TableScene` / `TilePool` (3D web) | instance matrices (`choreography.ts` + `tween.ts`) | WebGL GPU | Lazy-loaded `three` chunk; idle rAF pause (`core/loop.ts`) stops scheduling callbacks when nothing animates (0 GPU frames & 0 idle rAF ticks). |
+| `TableScene` / `TilePool` (3D web) | instance matrices (`choreography.ts` + `tween.ts`) | WebGL GPU | Lazy-loaded `three` chunk; idle rAF pause (`core/loop.ts`) stops scheduling callbacks when nothing animates (0 GPU frames & 0 idle rAF ticks); Settings preview reuses `table/textures.ts` at ≤ 256² with explicit disposal. |
 | `Tile` (`FlipView`, classic) | `transform` (`FlipBag` rect cache) | transform | RN `Animated.spring` FLIP layout transitions (no `framer-motion`). |
 | `Tile` (press, classic) | `scale` | transform | |
 | `WallEdge` (pulse halo, classic) | `scale`, `opacity` | transform + opacity | Separate halo `<View>` overlay driven by `Animated.loop` so the tile's static shadow stays untouched. |
