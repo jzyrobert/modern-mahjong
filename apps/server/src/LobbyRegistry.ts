@@ -3,18 +3,7 @@ import type { ListLobbiesResponse, LobbySummary } from '@mahjong/protocol';
 /**
  * Singleton Durable Object that tracks public summaries of every live
  * match room so the lobby-browser endpoint can return them in one
- * request. Lives separately from the per-match `MatchRoom` DOs so
- * `GET /lobbies` doesn't have to fan out across an unbounded
- * namespace.
- *
- * State is persisted to `ctx.storage` so the registry survives
- * isolate eviction — without this, CF evicts the DO after ~10s of
- * idleness (no WebSockets keep it warm) and the next `/list` returns
- * an empty map until a `MatchRoom` happens to push a *changed*
- * summary. `MatchRoom`'s diff-dedupe means a waiting lobby with a
- * stable summary would never re-register on its own. The 5-minute
- * staleness cap still evicts orphaned entries from a `MatchRoom`
- * that dropped without sending an `unregister`.
+ * request.
  *
  * Routes:
  *   POST /register   body `{ code, summary }` — upsert.
@@ -22,7 +11,9 @@ import type { ListLobbiesResponse, LobbySummary } from '@mahjong/protocol';
  *   GET  /list       — return `{ lobbies: LobbySummary[] }`.
  */
 
-const STALE_MS = 5 * 60 * 1000;
+export const STALE_MS = 5 * 60 * 1000;
+export const MAX_LOBBIES = 500;
+
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, OPTIONS',
@@ -39,9 +30,6 @@ export class LobbyRegistry implements DurableObject {
   private entries = new Map<string, Entry>();
 
   constructor(private state: DurableObjectState) {
-    // Hydrate from persistent storage on isolate start so an eviction
-    // doesn't silently empty the lobby list. `blockConcurrencyWhile`
-    // holds incoming fetches until the map is populated.
     state.blockConcurrencyWhile(async () => {
       const stored = await state.storage.list<Entry>();
       for (const [code, entry] of stored) this.entries.set(code, entry);
@@ -51,40 +39,47 @@ export class LobbyRegistry implements DurableObject {
   async fetch(req: Request): Promise<Response> {
     const url = new URL(req.url);
     if (req.method === 'POST' && url.pathname === '/register') {
-      const body = (await req.json()) as { code?: string; summary?: LobbySummary };
-      if (typeof body.code !== 'string' || !body.summary) {
+      let body: { code?: unknown; summary?: unknown };
+      try {
+        body = (await req.json()) as { code?: unknown; summary?: unknown };
+      } catch {
+        return new Response('bad json', { status: 400 });
+      }
+      if (
+        typeof body.code !== 'string' ||
+        body.code.length === 0 ||
+        body.code.length > 16 ||
+        typeof body.summary !== 'object' ||
+        body.summary === null
+      ) {
         return new Response('bad body', { status: 400 });
       }
-      const entry: Entry = { summary: body.summary, updatedAt: Date.now() };
+      const now = Date.now();
+      const entry: Entry = { summary: body.summary as LobbySummary, updatedAt: now };
       this.entries.set(body.code, entry);
       await this.state.storage.put(body.code, entry);
+      await this.enforceCap(now);
       return new Response('ok');
     }
     if (req.method === 'POST' && url.pathname === '/unregister') {
-      const body = (await req.json()) as { code?: string };
-      if (typeof body.code !== 'string') return new Response('bad body', { status: 400 });
+      let body: { code?: unknown };
+      try {
+        body = (await req.json()) as { code?: unknown };
+      } catch {
+        return new Response('bad json', { status: 400 });
+      }
+      if (typeof body.code !== 'string' || body.code.length === 0 || body.code.length > 16) {
+        return new Response('bad body', { status: 400 });
+      }
       this.entries.delete(body.code);
       await this.state.storage.delete(body.code);
       return new Response('ok');
     }
     if (req.method === 'GET' && url.pathname === '/list') {
-      const now = Date.now();
-      // Lazy-evict stale entries on read so a long-quiet room doesn't
-      // linger in the list. Re-listing is cheap; this is the only
-      // sweep — the registry itself doesn't run timers.
-      const stale: string[] = [];
-      for (const [code, entry] of this.entries) {
-        if (now - entry.updatedAt > STALE_MS) {
-          this.entries.delete(code);
-          stale.push(code);
-        }
-      }
-      if (stale.length > 0) await this.state.storage.delete(stale);
+      await this.evictStale(Date.now());
       const body: ListLobbiesResponse = {
         lobbies: [...this.entries.values()]
           .map((e) => e.summary)
-          // Sort by match code so the client-side render stays
-          // consistent across polls — arbitrary but stable.
           .sort((a, b) => a.code.localeCompare(b.code)),
       };
       return new Response(JSON.stringify(body), {
@@ -95,5 +90,33 @@ export class LobbyRegistry implements DurableObject {
       });
     }
     return new Response('not found', { status: 404 });
+  }
+
+  private async evictStale(now: number): Promise<void> {
+    const stale: string[] = [];
+    for (const [code, entry] of this.entries) {
+      if (now - entry.updatedAt > STALE_MS) {
+        this.entries.delete(code);
+        stale.push(code);
+      }
+    }
+    if (stale.length > 0) await this.state.storage.delete(stale);
+  }
+
+  /** Bound map + storage size by evicting stale entries, then oldest entries if still over cap. */
+  private async enforceCap(now: number): Promise<void> {
+    if (this.entries.size <= MAX_LOBBIES) return;
+    await this.evictStale(now);
+    if (this.entries.size <= MAX_LOBBIES) return;
+    const byAge = [...this.entries.entries()].sort((a, b) => a[1].updatedAt - b[1].updatedAt);
+    const excess = this.entries.size - MAX_LOBBIES;
+    const evictCodes: string[] = [];
+    for (let i = 0; i < excess; i++) {
+      const code = byAge[i]?.[0];
+      if (!code) break;
+      this.entries.delete(code);
+      evictCodes.push(code);
+    }
+    if (evictCodes.length > 0) await this.state.storage.delete(evictCodes);
   }
 }

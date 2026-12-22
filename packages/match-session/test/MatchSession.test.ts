@@ -1,8 +1,8 @@
 import { heuristicBot, passiveBot, simpleBot } from '@mahjong/bots';
-import { SEATS, type Seat } from '@mahjong/game-logic';
+import { SEATS, type Seat, TOTAL_TILES, tileId } from '@mahjong/game-logic';
 import type { ServerMessage } from '@mahjong/protocol';
 import { describe, expect, it, vi } from 'vitest';
-import { MatchSession, type Outbound } from '../src/MatchSession.js';
+import { MatchSession, type Outbound, REDACTED_DRAW_TILE } from '../src/index.js';
 
 function pickBroadcasts(outs: Outbound[]): ServerMessage[] {
   return outs.filter((o) => o.kind === 'broadcast').map((o) => (o as { msg: ServerMessage }).msg);
@@ -861,7 +861,7 @@ describe('MatchSession — bot pacing', () => {
       const after = s.fireAlarm(drawAlarm! + 50);
       const events: string[] = [];
       for (const o of after) {
-        if (o.kind === 'broadcast' && o.msg.t === 'delta') {
+        if (o.kind === 'sendTo' && o.msg.t === 'delta') {
           for (const e of o.msg.events) events.push(e.t);
         }
       }
@@ -889,10 +889,11 @@ describe('MatchSession — bot pacing', () => {
 
       const b = new MatchSession({ botPaceMs: PACE });
       b.restore(snapAny as Parameters<MatchSession['restore']>[0]);
+      b.attachAll(new Map([['p0', 'c0']]));
       const out = b.fireAlarm(deadline + 50);
       const events: string[] = [];
       for (const o of out) {
-        if (o.kind === 'broadcast' && o.msg.t === 'delta') {
+        if (o.kind === 'sendTo' && o.msg.t === 'delta') {
           for (const e of o.msg.events) events.push(e.t);
         }
       }
@@ -1068,5 +1069,331 @@ describe('MatchSession — illegal action error path', () => {
     });
     const errs = pickSends(out, 'c0').filter((m) => m.t === 'error');
     expect(errs[0]?.t).toBe('error');
+  });
+});
+
+describe('MatchSession — seat authorization & wire security', () => {
+  it('enforces seat ownership on gameplay actions and blocks spectators/unauthenticated sockets', () => {
+    const s = new MatchSession();
+    helloAs(s, 'c0', 'p0', 'Host');
+    helloAs(s, 'c1', 'p1', 'Guest');
+    seatPassiveBots(s, [2, 3]);
+    s.applyClientMessage('c0', {
+      t: 'hello',
+      playerId: 'p0',
+      displayName: 'Host',
+      matchCode: 'X',
+    });
+    s.applyClientMessage('cSpec', {
+      t: 'hello',
+      playerId: 'pSpec',
+      displayName: 'Watcher',
+      matchCode: 'X',
+      spectate: true,
+    });
+    s.applyClientMessage('c0', { t: 'action', action: { t: 'startHand', seed: 5, dealer: 0 } });
+
+    const dealerTile = s.getState().hands[0][0]!;
+
+    // Guest (seat 1) cannot discard for seat 0.
+    const guestSpoof = s.applyClientMessage('c1', {
+      t: 'action',
+      action: { t: 'discard', seat: 0, tile: dealerTile },
+    });
+    expect(pickSends(guestSpoof, 'c1')[0]).toMatchObject({ t: 'error', code: 'SEAT' });
+
+    // Spectator cannot discard for seat 0.
+    const specSpoof = s.applyClientMessage('cSpec', {
+      t: 'action',
+      action: { t: 'discard', seat: 0, tile: dealerTile },
+    });
+    expect(pickSends(specSpoof, 'cSpec')[0]).toMatchObject({ t: 'error', code: 'SEAT' });
+
+    // Unauthenticated socket (never sent hello) cannot act.
+    const unauth = s.applyClientMessage('cAnon', {
+      t: 'action',
+      action: { t: 'draw', seat: 0 },
+    });
+    expect(pickSends(unauth, 'cAnon')[0]).toMatchObject({ t: 'error', code: 'SEAT' });
+
+    // resolveClaims is rejected over the wire (SCHEMA).
+    const forceResolve = s.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'resolveClaims', nowMs: 0 },
+    });
+    expect(pickSends(forceResolve, 'c0')[0]).toMatchObject({ t: 'error', code: 'SCHEMA' });
+
+    // declareWin with selfDraw: false is rejected over the wire (FORBIDDEN).
+    const ronDirect = s.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'declareWin', seat: 0, selfDraw: false },
+    });
+    expect(pickSends(ronDirect, 'c0')[0]).toMatchObject({ t: 'error', code: 'FORBIDDEN' });
+  });
+
+  it('rejects invalid chi tile tuples before they can corrupt pendingClaims', () => {
+    const s = new MatchSession();
+    helloAs(s, 'c0', 'p0', 'Host');
+    helloAs(s, 'c1', 'p1', 'Guest1');
+    helloAs(s, 'c2', 'p2', 'Guest2');
+    helloAs(s, 'c3', 'p3', 'Guest3');
+    s.applyClientMessage('c0', { t: 'action', action: { t: 'startHand', seed: 5, dealer: 0 } });
+    // Pick a suit tile from seat 0's hand that seat 1 can claim or just try a bogus chi.
+    const tile = s.getState().hands[0][0]!;
+    s.applyClientMessage('c0', { t: 'action', action: { t: 'discard', seat: 0, tile } });
+    if (s.getState().phase !== 'awaitingClaims') return;
+    const bogusChi = s.applyClientMessage('c1', {
+      t: 'action',
+      action: {
+        t: 'declareClaim',
+        seat: 1,
+        claim: {
+          kind: 'chi',
+          with: [
+            { kind: 'honor', honor: 'E', copy: 0 },
+            { kind: 'honor', honor: 'S', copy: 0 },
+          ],
+        },
+      },
+    });
+    expect(pickSends(bogusChi, 'c1')[0]).toMatchObject({ t: 'error', code: 'CLAIM' });
+  });
+
+  it('prevents live seat hijacking without reconnectToken, allows authenticated takeover, and blocks multi-seating', () => {
+    const s = new MatchSession({ maxSpectators: 2 });
+    const hostJoin = helloAs(s, 'c0', 'p0', 'Host');
+    const hostState = pickSends(hostJoin, 'c0').find((m) => m.t === 'state');
+    expect(hostState?.t).toBe('state');
+    const token = hostState?.t === 'state' ? hostState.reconnectToken : undefined;
+    expect(typeof token).toBe('string');
+
+    // Attacker on another socket trying to hijack p0 without token is rejected.
+    const hijack = helloAs(s, 'cEvil', 'p0', 'Evil');
+    expect(pickSends(hijack, 'cEvil')[0]).toMatchObject({ t: 'error', code: 'SEAT_TAKEN' });
+
+    // Same connection cannot claim a second seat with a different playerId.
+    const multiSeat = helloAs(s, 'c0', 'pOther', 'Clone');
+    expect(pickSends(multiSeat, 'c0')[0]).toMatchObject({ t: 'error', code: 'ALREADY_SEATED' });
+
+    // Authenticated takeover with matching reconnectToken succeeds and closes old socket.
+    const takeover = s.applyClientMessage('c0New', {
+      t: 'hello',
+      playerId: 'p0',
+      displayName: 'Host',
+      matchCode: 'X',
+      reconnectToken: token,
+    });
+    expect(stateYouFor(takeover, 'c0New')).toBe(0);
+    expect(takeover).toContainEqual({ kind: 'closeConnection', connectionId: 'c0' });
+
+    // Spectator cap enforced cleanly.
+    s.applyClientMessage('s1', {
+      t: 'hello',
+      playerId: 'ps1',
+      displayName: 'S1',
+      matchCode: 'X',
+      spectate: true,
+    });
+    s.applyClientMessage('s2', {
+      t: 'hello',
+      playerId: 'ps2',
+      displayName: 'S2',
+      matchCode: 'X',
+      spectate: true,
+    });
+    const overCap = s.applyClientMessage('s3', {
+      t: 'hello',
+      playerId: 'ps3',
+      displayName: 'S3',
+      matchCode: 'X',
+      spectate: true,
+    });
+    expect(pickSends(overCap, 's3')[0]).toMatchObject({ t: 'error', code: 'ROOM_FULL' });
+    expect(overCap).toContainEqual({ kind: 'closeConnection', connectionId: 's3' });
+  });
+
+  it('replies pong to client ping and broadcasts sanitized chat', () => {
+    const s = new MatchSession({ now: () => 12_345 });
+    helloAs(s, 'c0', 'p0', 'Host');
+    const pong = s.applyClientMessage('c0', { t: 'ping' });
+    expect(pickSends(pong, 'c0')).toEqual([{ t: 'pong' }]);
+
+    const chat = s.applyClientMessage('c0', { t: 'chat', text: '  gg!  ' });
+    expect(pickBroadcasts(chat)).toEqual([{ t: 'chat', from: 0, text: 'gg!', ts: 12_345 }]);
+  });
+});
+
+describe('MatchSession — hidden-information redaction', () => {
+  it('projects opponent hands, wall, deadWall, seed, submitted claims, and opponent drew events with unique 0..135 tileIds', () => {
+    const s = new MatchSession({ botPaceMs: 0 });
+    helloAs(s, 'c0', 'p0', 'Host');
+    helloAs(s, 'c1', 'p1', 'Guest1');
+    helloAs(s, 'c2', 'p2', 'Guest2');
+    helloAs(s, 'c3', 'p3', 'Guest3');
+    s.applyClientMessage('cSpec', {
+      t: 'hello',
+      playerId: 'pSpec',
+      displayName: 'Watcher',
+      matchCode: 'X',
+      spectate: true,
+    });
+
+    const startOuts = s.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'startHand', seed: 5, dealer: 0 },
+    });
+
+    const real = s.getState();
+    const p0Delta = pickSends(startOuts, 'c0').find((m) => m.t === 'delta');
+    const p1Delta = pickSends(startOuts, 'c1').find((m) => m.t === 'delta');
+    const specDelta = pickSends(startOuts, 'cSpec').find((m) => m.t === 'delta');
+    expect(p0Delta?.t).toBe('delta');
+    expect(p1Delta?.t).toBe('delta');
+    expect(specDelta?.t).toBe('delta');
+    if (p0Delta?.t !== 'delta' || p1Delta?.t !== 'delta' || specDelta?.t !== 'delta') return;
+
+    // Seed is projected to an opaque shared publicHandSeed !== real.seed (5).
+    expect(p0Delta.state.seed).not.toBe(real.seed);
+    expect(p1Delta.state.seed).toBe(p0Delta.state.seed);
+    expect(specDelta.state.seed).toBe(p0Delta.state.seed);
+
+    // Seat 0 sees its own exact hand; opponent hands keep length but don't leak real tiles.
+    expect(p0Delta.state.hands[0]).toEqual(real.hands[0]);
+    expect(p0Delta.state.hands[1]).toHaveLength(real.hands[1].length);
+    expect(p0Delta.state.hands[1]).not.toEqual(real.hands[1]);
+
+    // Spectator sees no real hands, all lengths preserved, and every tileId across all zones is unique in 0..135.
+    const specIds = new Set<number>([
+      ...specDelta.state.wall.map(tileId),
+      ...specDelta.state.deadWall.map(tileId),
+      ...SEATS.flatMap((seat) => specDelta.state.hands[seat].map(tileId)),
+    ]);
+    expect(specIds.size).toBe(TOTAL_TILES);
+    expect(specDelta.state.hands[0]).not.toEqual(real.hands[0]);
+
+    // Seat 0 discards, seat 1 draws → seat 1 gets real drawn tile, seat 0 & spectator get REDACTED_DRAW_TILE.
+    const dOut = s.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'discard', seat: 0, tile: real.hands[0][0]! },
+    });
+    if (s.getState().phase === 'awaitingClaims') {
+      s.fireAlarm((s.getState().pendingClaims?.hardDeadlineMs ?? Date.now()) + 1);
+    }
+    if (s.getState().phase === 'turn' && s.getState().turn === 1 && !s.getState().hasDrawn) {
+      const drawOut = s.applyClientMessage('c1', { t: 'action', action: { t: 'draw', seat: 1 } });
+      const c1Draw = pickSends(drawOut, 'c1')
+        .filter((m) => m.t === 'delta')
+        .flatMap((m) => (m.t === 'delta' ? m.events : []))
+        .find((e) => e.t === 'drew');
+      const c0Draw = pickSends(drawOut, 'c0')
+        .filter((m) => m.t === 'delta')
+        .flatMap((m) => (m.t === 'delta' ? m.events : []))
+        .find((e) => e.t === 'drew');
+      expect(c1Draw?.t === 'drew' && c1Draw.tile).toEqual(
+        s.getState().hands[1][s.getState().hands[1].length - 1],
+      );
+      expect(c0Draw?.t === 'drew' && c0Draw.tile).toEqual(REDACTED_DRAW_TILE);
+    }
+    void dOut;
+  });
+});
+
+describe('MatchSession — lifecycle, timers & resilience fixes', () => {
+  it('mid-hand guest leave installs a replaceable passiveBot instead of deadlocking', () => {
+    const s = new MatchSession({ botPaceMs: 0 });
+    helloAs(s, 'c0', 'p0', 'Host');
+    helloAs(s, 'c1', 'p1', 'Guest1');
+    seatPassiveBots(s, [2, 3]);
+    s.applyClientMessage('c0', { t: 'action', action: { t: 'startHand', seed: 5, dealer: 1 } });
+    expect(s.getState().phase).toBe('turn');
+    expect(s.getState().turn).toBe(1);
+
+    // Guest1 leaves explicitly mid-hand while it is their turn.
+    const leaveOut = s.applyClientMessage('c1', { t: 'leave' });
+    expect(leaveOut).toContainEqual({ kind: 'closeConnection', connectionId: 'c1' });
+    // Passive stand-in took over immediately and advanced past seat 1's turn!
+    const lobby = pickBroadcasts(leaveOut).find((m) => m.t === 'lobby');
+    expect(lobby?.t === 'lobby' && lobby.players[1]?.isBot).toBe(true);
+    expect(s.getState().turn === 1 && s.getState().hasDrawn).toBe(false);
+
+    // A new player can immediately take over the abandoned stand-in seat.
+    const newJoin = helloAs(s, 'cNew', 'pNew', 'Joiner');
+    expect(stateYouFor(newJoin, 'cNew')).toBe(1);
+  });
+
+  it('fireAlarm clears lastEmittedDeadline so a still-pending deadline is always re-armed', () => {
+    const s = new MatchSession({ reconnectGraceMs: 10_000, now: () => 1_000 });
+    helloAs(s, 'c0', 'p0', 'Host');
+    const detachOut = s.detachConnection('c0', 1_000);
+    expect(detachOut).toContainEqual({ kind: 'scheduleAlarm', deadlineMs: 11_000 });
+
+    // Early alarm wake (runtime consumed alarm before 11_000) MUST re-emit scheduleAlarm(11_000).
+    const earlyOut = s.fireAlarm(5_000);
+    expect(earlyOut).toContainEqual({ kind: 'scheduleAlarm', deadlineMs: 11_000 });
+  });
+
+  it('HOST_LEFT dissolve resets room state and emits clearAlarm', () => {
+    const s = new MatchSession({ reconnectGraceMs: 10_000 });
+    helloAs(s, 'c0', 'p0', 'Host');
+    helloAs(s, 'c1', 'p1', 'Guest');
+    s.detachConnection('c1', 1_000); // arms grace alarm
+    const out = s.applyClientMessage('c0', { t: 'leave' });
+    expect(out).toContainEqual({ kind: 'clearAlarm' });
+    expect(s.isDissolved()).toBe(true);
+    expect(s.publicSummary('ABCDE')).toBeNull();
+  });
+
+  it('reconcileConnections restores spectators and converts dead-socket seats to stand-in bots', () => {
+    const a = new MatchSession();
+    helloAs(a, 'c0', 'p0', 'Host');
+    helloAs(a, 'c1', 'p1', 'Guest');
+    const snap = JSON.parse(JSON.stringify(a.snapshot()));
+
+    const b = new MatchSession();
+    b.restore(snap);
+    const out = b.reconcileConnections(
+      [
+        { connectionId: 'c0', playerId: 'p0', spectate: false },
+        { connectionId: 'cSpec', spectate: true },
+      ],
+      5_000,
+    );
+    expect(b.isSpectator('cSpec')).toBe(true);
+    const lobby = pickBroadcasts(out).find((m) => m.t === 'lobby');
+    expect(lobby?.t === 'lobby' && lobby.viewers).toBe(1);
+    expect(lobby?.t === 'lobby' && lobby.players[1]?.isBot).toBe(true);
+    expect(out).toContainEqual({ kind: 'scheduleAlarm', deadlineMs: 305_000 });
+  });
+
+  it('guards against throwing bot.pickDiscard without dropping already-applied human deltas', () => {
+    const s = new MatchSession({ botPaceMs: 0 });
+    helloAs(s, 'c0', 'p0', 'Host');
+    const explodingBot = {
+      kind: 'simple' as const,
+      pickDiscard() {
+        throw new Error('bot crash');
+      },
+      pickClaim() {
+        return { kind: 'pass' as const };
+      },
+    };
+    s.seatBot(1, explodingBot);
+    s.seatBot(2, passiveBot);
+    s.seatBot(3, passiveBot);
+    s.applyClientMessage('c0', { t: 'action', action: { t: 'startHand', seed: 5, dealer: 0 } });
+
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const tile = s.getState().hands[0][0]!;
+      const out = s.applyClientMessage('c0', {
+        t: 'action',
+        action: { t: 'discard', seat: 0, tile },
+      });
+      // Human's discard delta was still delivered (no error swallowed/dropped).
+      const deltas = pickSends(out, 'c0').filter((m) => m.t === 'delta');
+      expect(deltas.length).toBeGreaterThan(0);
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });

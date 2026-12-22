@@ -1,5 +1,10 @@
-import { MatchSession, type MatchSessionSnapshot, type Outbound } from '@mahjong/match-session';
-import type { ServerMessage } from '@mahjong/protocol';
+import {
+  type LiveConnectionInfo,
+  MatchSession,
+  type MatchSessionSnapshot,
+  type Outbound,
+} from '@mahjong/match-session';
+import { MAX_WS_MESSAGE_BYTES, type ServerMessage } from '@mahjong/protocol';
 import { type Connection, type ConnectionContext, Server, type WSMessage } from 'partyserver';
 
 export { botByKind } from '@mahjong/match-session';
@@ -9,47 +14,75 @@ interface MatchRoomEnv {
 }
 
 const STORAGE_KEY = 'session-snapshot';
+/** Refresh `LobbyRegistry` every 2 min (< its 5-min stale cap) while active. */
+export const LOBBY_HEARTBEAT_MS = 2 * 60 * 1000;
 
 /** Per-WS state we persist via partyserver `Connection.setState`. Survives DO hibernation. */
 interface ConnState {
-  playerId: string;
+  playerId?: string;
+  spectate?: boolean;
+}
+
+interface TokenBucket {
+  tokens: number;
+  lastRefillMs: number;
+}
+
+const GENERAL_BURST = 30;
+const GENERAL_RATE_PER_MS = 10 / 1_000;
+const CHAT_BURST = 5;
+const CHAT_RATE_PER_MS = 0.5 / 1_000;
+
+const textEncoder = new TextEncoder();
+
+function consumeToken(bucket: TokenBucket, max: number, ratePerMs: number, now: number): boolean {
+  const elapsed = Math.max(0, now - bucket.lastRefillMs);
+  bucket.tokens = Math.min(max, bucket.tokens + elapsed * ratePerMs);
+  bucket.lastRefillMs = now;
+  if (bucket.tokens < 1) return false;
+  bucket.tokens -= 1;
+  return true;
+}
+
+function byteLengthOf(raw: WSMessage): number {
+  if (typeof raw === 'string') return textEncoder.encode(raw).byteLength;
+  return raw.byteLength;
 }
 
 /**
  * Authoritative match room. One Durable Object per match code. Owns a
- * MatchSession that handles all game logic; this class is the thin
- * adapter that translates partyserver lifecycle calls into session
- * inputs and dispatches the resulting Outbound messages to the right
- * connections / broadcast / DO alarm. Snapshot-and-restore wires the
- * session through DO storage so a hibernated room rehydrates correctly.
- *
- * After every dispatch this room also pings the singleton
- * `LobbyRegistry` DO with a public-safe summary so `GET /lobbies` has
- * fresh data for the lobby browser. The registry is fire-and-forget;
- * a failed RPC just means the next dispatch's ping will catch up.
+ * `MatchSession` that handles all game logic; this class translates
+ * partyserver lifecycle calls into session inputs and dispatches
+ * `Outbound` effects to sockets, DO storage, alarms, and `LobbyRegistry`.
  */
 export class MatchRoom extends Server {
   static override options = { hibernate: true };
 
   private session = new MatchSession();
-  /** Last `LobbySummary` payload we sent to the registry. We diff
-   *  against this to avoid re-emitting identical pings on every state
-   *  delta during steady-state play (every discard event triggers a
-   *  `dispatch`; the summary only changes on lobby-shape changes). */
   private lastSummaryJSON: string | null = null;
+  private lastSummarySentAt = 0;
+  private lastPersistedRevision = -1;
+  private sessionAlarmDeadline: number | null = null;
+  private generalBuckets = new Map<string, TokenBucket>();
+  private chatBuckets = new Map<string, TokenBucket>();
 
   override async onStart(): Promise<void> {
     const snap = await this.ctx?.storage?.get<MatchSessionSnapshot>(STORAGE_KEY);
-    if (snap) this.session.restore(snap);
-    // Cloudflare keeps WebSockets alive across hibernation but the JS heap
-    // is rebuilt from scratch — so the in-memory seat→connection mapping
-    // is gone. Each conn carries the player's identity via `setState`
-    // (set on hello below); rebuild the mapping by walking live conns.
-    const byPlayer = new Map<string, string>();
-    for (const conn of this.getConnections<ConnState>()) {
-      if (conn.state?.playerId) byPlayer.set(conn.state.playerId, conn.id);
+    if (snap) {
+      this.session.restore(snap);
+      this.lastPersistedRevision = this.session.getStateRevision();
     }
-    if (byPlayer.size > 0) await this.dispatch(this.session.attachAll(byPlayer));
+    const live: LiveConnectionInfo[] = [];
+    for (const conn of this.getConnections<ConnState>()) {
+      live.push({
+        connectionId: conn.id,
+        playerId: conn.state?.playerId ?? null,
+        spectate: conn.state?.spectate === true,
+      });
+    }
+    if (snap || live.length > 0) {
+      await this.dispatch(this.session.reconcileConnections(live));
+    }
   }
 
   override onConnect(conn: Connection, ctx: ConnectionContext): void {
@@ -58,6 +91,29 @@ export class MatchRoom extends Server {
   }
 
   override async onMessage(conn: Connection, raw: WSMessage): Promise<void> {
+    const now = Date.now();
+    if (!this.allowMessage(conn.id, now, false)) {
+      conn.send(
+        JSON.stringify({
+          t: 'error',
+          code: 'RATE_LIMIT',
+          detail: 'too many messages',
+        } satisfies ServerMessage),
+      );
+      return;
+    }
+
+    if (byteLengthOf(raw) > MAX_WS_MESSAGE_BYTES) {
+      conn.send(
+        JSON.stringify({
+          t: 'error',
+          code: 'TOO_LARGE',
+          detail: 'message exceeds size limit',
+        } satisfies ServerMessage),
+      );
+      return;
+    }
+
     let parsed: unknown;
     try {
       parsed = JSON.parse(typeof raw === 'string' ? raw : new TextDecoder().decode(raw));
@@ -71,29 +127,63 @@ export class MatchRoom extends Server {
       );
       return;
     }
-    // Stash the player's identity on the WS so wake-from-hibernation can
-    // rebind seat ↔ connection. setState mirrors to the runtime's
-    // serialised attachment, which survives the DO restart.
-    if (
-      typeof parsed === 'object' &&
-      parsed !== null &&
-      (parsed as { t?: unknown }).t === 'hello'
-    ) {
-      const playerId = (parsed as { playerId?: unknown }).playerId;
-      if (typeof playerId === 'string') conn.setState({ playerId } satisfies ConnState);
+
+    const msgType =
+      typeof parsed === 'object' && parsed !== null ? (parsed as { t?: unknown }).t : undefined;
+
+    if (msgType === 'chat' && !this.allowMessage(conn.id, now, true)) {
+      conn.send(
+        JSON.stringify({
+          t: 'error',
+          code: 'RATE_LIMIT',
+          detail: 'chat rate limit exceeded',
+        } satisfies ServerMessage),
+      );
+      return;
     }
-    await this.dispatch(this.session.applyClientMessage(conn.id, parsed));
+
+    const outs = this.session.applyClientMessage(conn.id, parsed);
+
+    // Only persist `conn.setState` AFTER `MatchSession` validates `hello`
+    // and confirms seat or spectator assignment. Never store an unverified
+    // `playerId` or attach a seated `playerId` onto a spectator socket.
+    if (msgType === 'hello') {
+      const assignedSeat = this.session.seatForConnection(conn.id);
+      if (assignedSeat !== null) {
+        const confirmedPlayerId = this.session.playerIdForConnection(conn.id);
+        if (confirmedPlayerId) {
+          conn.setState({ playerId: confirmedPlayerId, spectate: false } satisfies ConnState);
+        }
+      } else if (this.session.isSpectator(conn.id)) {
+        conn.setState({ spectate: true } satisfies ConnState);
+      }
+    }
+
+    await this.dispatch(outs);
   }
 
   override async onClose(conn: Connection): Promise<void> {
+    this.generalBuckets.delete(conn.id);
+    this.chatBuckets.delete(conn.id);
     await this.dispatch(this.session.detachConnection(conn.id));
-    // If the room has emptied out, drop our registry entry so it
-    // doesn't linger in the browser until the staleness sweep fires.
     if (!this.hasAnyConnection()) await this.unregisterFromLobbyRegistry();
   }
 
   override async alarm(): Promise<void> {
+    this.sessionAlarmDeadline = null;
     await this.dispatch(this.session.fireAlarm(Date.now()));
+  }
+
+  private allowMessage(connId: string, now: number, isChat: boolean): boolean {
+    const map = isChat ? this.chatBuckets : this.generalBuckets;
+    const max = isChat ? CHAT_BURST : GENERAL_BURST;
+    const rate = isChat ? CHAT_RATE_PER_MS : GENERAL_RATE_PER_MS;
+    let bucket = map.get(connId);
+    if (!bucket) {
+      bucket = { tokens: max, lastRefillMs: now };
+      map.set(connId, bucket);
+    }
+    return consumeToken(bucket, max, rate, now);
   }
 
   private hasAnyConnection(): boolean {
@@ -118,59 +208,114 @@ export class MatchRoom extends Server {
           break;
         }
         case 'scheduleAlarm':
+          this.sessionAlarmDeadline = out.deadlineMs;
           if (this.ctx?.storage?.setAlarm) await this.ctx.storage.setAlarm(out.deadlineMs);
+          break;
+        case 'clearAlarm':
+          this.sessionAlarmDeadline = null;
+          if (this.ctx?.storage?.deleteAlarm) await this.ctx.storage.deleteAlarm();
           break;
       }
     }
     await this.persist();
     await this.syncLobbyRegistry();
+    await this.scheduleLobbyHeartbeatIfNeeded();
   }
 
   private async persist(): Promise<void> {
+    if (this.session.isDissolved() && !this.hasAnyConnection()) {
+      this.sessionAlarmDeadline = null;
+      this.lastPersistedRevision = -1;
+      if (this.ctx?.storage?.deleteAlarm) await this.ctx.storage.deleteAlarm();
+      if (this.ctx?.storage?.deleteAll) {
+        await this.ctx.storage.deleteAll();
+      } else if (this.ctx?.storage?.delete) {
+        await this.ctx.storage.delete(STORAGE_KEY);
+      }
+      return;
+    }
+    const rev = this.session.getStateRevision();
+    if (rev === this.lastPersistedRevision) return;
     if (this.ctx?.storage?.put) {
       await this.ctx.storage.put(STORAGE_KEY, this.session.snapshot());
+      this.lastPersistedRevision = rev;
     }
   }
 
-  /** Push the current public summary to the singleton lobby registry.
-   *  Skipped when the registry binding isn't configured (e.g. tests
-   *  that mount `MatchRoom` directly without wrangler bindings). */
+  /**
+   * Push the current public summary to the singleton lobby registry.
+   * Refreshes periodically (`LOBBY_HEARTBEAT_MS`) even when unchanged so
+   * active lobbies aren't evicted by `LobbyRegistry`'s 5-min stale cap,
+   * and only caches `lastSummaryJSON` after a 2xx RPC response so a
+   * transient failure retries on the next dispatch/alarm.
+   */
   private async syncLobbyRegistry(): Promise<void> {
     const code = this.name;
     if (!code) return;
     const summary = this.session.publicSummary(code);
     const payload = summary === null ? null : JSON.stringify(summary);
-    if (payload === this.lastSummaryJSON) return;
-    this.lastSummaryJSON = payload;
-    if (summary === null) {
-      await this.callLobbyRegistry('/unregister', { code });
-    } else {
-      await this.callLobbyRegistry('/register', { code, summary });
+    const now = Date.now();
+    const unchanged = payload === this.lastSummaryJSON;
+    const fresh = payload === null || now - this.lastSummarySentAt < LOBBY_HEARTBEAT_MS;
+    if (unchanged && fresh) return;
+
+    const ok =
+      summary === null
+        ? await this.callLobbyRegistry('/unregister', { code })
+        : await this.callLobbyRegistry('/register', { code, summary });
+    if (ok) {
+      this.lastSummaryJSON = payload;
+      this.lastSummarySentAt = now;
     }
+  }
+
+  /**
+   * Arm a heartbeat alarm while an active room is advertised in
+   * `LobbyRegistry` and no sooner game/grace alarm is pending, so an idle
+   * waiting room stays listed beyond `LobbyRegistry`'s 5-min stale window.
+   */
+  private async scheduleLobbyHeartbeatIfNeeded(): Promise<void> {
+    if (!this.ctx?.storage?.setAlarm) return;
+    if (!this.hasAnyConnection()) return;
+    if (this.lastSummaryJSON === null) return;
+    const nextHeartbeat = this.lastSummarySentAt + LOBBY_HEARTBEAT_MS;
+    if (this.sessionAlarmDeadline !== null && this.sessionAlarmDeadline <= nextHeartbeat) {
+      return;
+    }
+    await this.ctx.storage.setAlarm(nextHeartbeat);
   }
 
   private async unregisterFromLobbyRegistry(): Promise<void> {
     const code = this.name;
     if (!code) return;
-    this.lastSummaryJSON = null;
-    await this.callLobbyRegistry('/unregister', { code });
+    const ok = await this.callLobbyRegistry('/unregister', { code });
+    if (ok) {
+      this.lastSummaryJSON = null;
+      this.lastSummarySentAt = Date.now();
+    }
   }
 
-  /** Fire-and-forget POST to the singleton `LobbyRegistry` DO. A failed
-   *  RPC just means the next dispatch will catch up; warn so regressions
-   *  show up in `wrangler tail` without spamming connected clients. */
-  private async callLobbyRegistry(path: '/register' | '/unregister', body: unknown): Promise<void> {
+  private async callLobbyRegistry(
+    path: '/register' | '/unregister',
+    body: unknown,
+  ): Promise<boolean> {
     const registry = (this.env as MatchRoomEnv | undefined)?.LobbyRegistry;
-    if (!registry) return;
+    if (!registry) return false;
     try {
       const stub = registry.get(registry.idFromName('global'));
-      await stub.fetch(`http://internal${path}`, {
+      const res = await stub.fetch(`http://internal${path}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
+      if (!res.ok) {
+        console.warn(`LobbyRegistry ${path} returned ${res.status}`);
+        return false;
+      }
+      return true;
     } catch (e) {
       console.warn(`LobbyRegistry ${path} failed`, e);
+      return false;
     }
   }
 }

@@ -103,14 +103,19 @@ td.barcell { width: 40%; }
         return r.json();
       })
       .then(function (d) { state.data = d; render(); })
-      .catch(function (e) { app.innerHTML = '<p class="err">' + esc(e.message) + '</p>'; });
+      .catch(function (e) {
+        var p = document.createElement('p');
+        p.className = 'err';
+        p.textContent = e && e.message ? e.message : 'Summary failed.';
+        app.replaceChildren(p);
+      });
   }
 
   function sum(rows, key) { return rows.reduce(function (a, r) { return a + Number(r[key] || 0); }, 0); }
 
   function barTable(rows, cols, valueKey, empty) {
     var withBar = valueKey !== null;
-    if (!rows.length) return '<div class="empty">' + (empty || 'No data yet') + '</div>';
+    if (!rows.length) return '<div class="empty">' + esc(empty || 'No data yet') + '</div>';
     var max = withBar ? Math.max.apply(null, rows.map(function (r) { return Number(r[valueKey] || 0); })) || 1 : 1;
     var head = '<tr>' + cols.map(function (c) { return '<th>' + esc(c.label) + '</th>'; }).join('') + (withBar ? '<th></th>' : '') + '</tr>';
     var body = rows.map(function (r) {
@@ -120,9 +125,7 @@ td.barcell { width: 40%; }
     return '<table>' + head + body + '</table>';
   }
 
-  // Single-series column chart with hover tooltip. rows: [{label, value, tip}].
-  // Drawn after insertion at the container's real pixel width so text
-  // never stretches; \`render\` re-draws on resize.
+  // Single-series column chart with hover tooltip. rows: [{label, value, tipTitle, tipDetail}].
   var charts = [];
   function columns(id, rows, opts) {
     if (!rows.length) return '<div class="empty">No data yet</div>';
@@ -162,7 +165,10 @@ td.barcell { width: 40%; }
       g.addEventListener('mouseenter', function () {
         var r = rows[Number(g.getAttribute('data-i'))];
         var box = g.getBoundingClientRect(), host = el.getBoundingClientRect();
-        tip.innerHTML = r.tip; tip.style.display = 'block';
+        var titleEl = document.createElement('b');
+        titleEl.textContent = r.tipTitle;
+        tip.replaceChildren(titleEl, document.createElement('br'), document.createTextNode(r.tipDetail));
+        tip.style.display = 'block';
         var half = tip.offsetWidth / 2, cx = box.left - host.left + box.width / 2;
         tip.style.left = Math.min(Math.max(cx, half), host.width - half) + 'px';
         tip.style.top = Math.max(0, (box.top - host.top) - 4) + 'px';
@@ -180,7 +186,8 @@ td.barcell { width: 40%; }
       var r = byDay[day] || {};
       out.push({
         label: day.slice(5), value: Number(r[state.metric] || 0),
-        tip: '<b>' + day + '</b><br>' + fmt(r.players || 0) + ' players · ' + fmt(r.matches || 0) + ' matches · ' + fmt(r.hands || 0) + ' hands',
+        tipTitle: day,
+        tipDetail: fmt(r.players || 0) + ' players · ' + fmt(r.matches || 0) + ' matches · ' + fmt(r.hands || 0) + ' hands',
       });
     }
     return out;
@@ -202,7 +209,7 @@ td.barcell { width: 40%; }
     var metricBtns = ['players', 'matches', 'hands'].map(function (m) {
       return '<button data-metric="' + m + '" aria-pressed="' + (state.metric === m) + '">' + m[0].toUpperCase() + m.slice(1) + '</button>';
     }).join('');
-    var tile = function (v, l, s) { return '<div class="card tile"><div class="v">' + v + '</div><div class="l">' + l + '</div>' + (s ? '<div class="s">' + s + '</div>' : '') + '</div>'; };
+    var tile = function (v, l, s) { return '<div class="card tile"><div class="v">' + esc(v) + '</div><div class="l">' + esc(l) + '</div>' + (s ? '<div class="s">' + esc(s) + '</div>' : '') + '</div>'; };
     var countries = d.countries.slice().sort(function (a, b) { return (b.players || 0) - (a.players || 0) || (b.hands || 0) - (a.hands || 0); }).slice(0, 25);
 
     app.innerHTML =
@@ -241,7 +248,7 @@ td.barcell { width: 40%; }
           { label: 'Players', key: 'n' },
         ], 'n') + '</div>' +
         '<div class="card"><h2>Winning hand size (faan)</h2>' + columns('faan', d.faan.map(function (r) {
-          return { label: String(r.faan), value: Number(r.n), tip: '<b>' + r.faan + ' faan</b><br>' + fmt(r.n) + ' wins' };
+          return { label: String(r.faan), value: Number(r.n), tipTitle: r.faan + ' faan', tipDetail: fmt(r.n) + ' wins' };
         }), { maxLabels: 14 }) + '</div>' +
         '<div class="card"><h2>Most common scoring patterns</h2>' + barTable(d.patterns, [
           { label: 'Pattern', key: 'pattern', fmt: function (r) { return r.pattern; } }, { label: 'Wins', key: 'n' },

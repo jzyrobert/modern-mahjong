@@ -5,10 +5,11 @@ import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
-const SCHEMA_SQL = readFileSync(
-  resolve(dirname(fileURLToPath(import.meta.url)), '../migrations/0001_stats.sql'),
-  'utf8',
-);
+const MIGRATIONS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../migrations');
+const SCHEMA_SQL = [
+  readFileSync(resolve(MIGRATIONS_DIR, '0001_stats.sql'), 'utf8'),
+  readFileSync(resolve(MIGRATIONS_DIR, '0002_stats_indexes.sql'), 'utf8'),
+].join('\n');
 
 const createD1Adapter = (sqlite) => ({
   prepare: (sql) => ({ bind: (...params) => ({ sql, params }) }),
@@ -16,7 +17,10 @@ const createD1Adapter = (sqlite) => ({
     sqlite.exec('BEGIN');
     try {
       const results = statements.map(({ sql, params }) => ({
-        results: sqlite.prepare(sql).all(...params),
+        // Node 22.18 `node:sqlite` rejects numbered `?1` placeholders with
+        // `column index out of range`; normalize single-param `?1` to `?`
+        // so the test adapter works identically across all Node 22.x releases.
+        results: sqlite.prepare(sql.replace(/\?1\b/g, '?')).all(...params),
       }));
       sqlite.exec('COMMIT');
       return results;
@@ -29,14 +33,16 @@ const createD1Adapter = (sqlite) => ({
 
 let handleStats;
 
-async function callStats(env, path, body) {
+async function callStats(env, path, body, init = {}) {
   const pending = [];
   const ctx = { waitUntil: (p) => pending.push(p), passThroughOnException() {} };
   const req = new Request(
     `https://example.test${path}`,
-    body && { method: 'POST', body: JSON.stringify(body) },
+    body !== undefined
+      ? { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body), ...init }
+      : init,
   );
-  if (body) req.cf = { country: 'HK' };
+  if (body !== undefined) req.cf = { country: 'HK' };
   const res = await handleStats(req, env, ctx);
   await Promise.all(pending);
   return res;
@@ -68,19 +74,20 @@ async function postRoomHand(env, base, count = 4) {
   }
 }
 
-async function getSummary(env) {
-  const res = await callStats(env, '/stats/summary?days=30');
+async function getSummary(env, days = 30) {
+  const res = await callStats(env, `/stats/summary?days=${days}`);
   expect(res?.status).toBe(200);
   return res.json();
 }
 
 describe('stats aggregation', () => {
   let env;
+  let sqlite;
 
   beforeEach(async () => {
     vi.resetModules();
     ({ handleStats } = await import('../src/stats.ts'));
-    const sqlite = new DatabaseSync(':memory:');
+    sqlite = new DatabaseSync(':memory:');
     sqlite.exec(SCHEMA_SQL);
     env = { STATS: createD1Adapter(sqlite) };
     return () => sqlite.close();
@@ -252,11 +259,71 @@ describe('stats aggregation', () => {
     });
   });
 
-  it('serves dashboard HTML using timedHands as duration denominator', async () => {
+  it('serves hardened dashboard HTML using timedHands and safe DOM tooltips (no tip.innerHTML)', async () => {
     const res = await callStats(env, '/stats');
     expect(res?.status).toBe(200);
+    expect(res?.headers.get('Content-Security-Policy')).toContain("default-src 'none'");
+    expect(res?.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(res?.headers.get('X-Frame-Options')).toBe('DENY');
+    expect(res?.headers.get('Referrer-Policy')).toBe('no-referrer');
     const html = await res.text();
     expect(html).toContain('r.avgDurationMs * r.timedHands');
     expect(html).not.toContain('r.avgDurationMs * r.reports');
+    expect(html).not.toContain('tip.innerHTML');
+  });
+
+  it('enforces 413 byte limit, 400 validation, 503 missing binding, 500 D1 error handling, and CORS', async () => {
+    expect((await callStats({}, '/stats/event', { k: 'visit' })).status).toBe(503);
+    expect((await callStats({}, '/stats/summary')).status).toBe(503);
+    expect((await callStats(env, '/stats/event', '{not json')).status).toBe(400);
+    expect((await callStats(env, '/stats/event', { k: 'unknown' })).status).toBe(400);
+    expect((await callStats(env, '/stats/event', 'x'.repeat(5000))).status).toBe(413);
+    expect((await callStats(env, '/stats/unknown')).status).toBe(404);
+
+    const opt = await callStats(env, '/stats/event', undefined, { method: 'OPTIONS' });
+    expect(opt.status).toBe(200);
+    expect(opt.headers.get('Access-Control-Allow-Origin')).toBe('*');
+
+    const brokenEnv = {
+      STATS: {
+        prepare: () => ({ bind: () => ({}) }),
+        batch: async () => {
+          throw new Error('D1 unavailable');
+        },
+      },
+    };
+    const errRes = await callStats(brokenEnv, '/stats/summary?days=30');
+    expect(errRes.status).toBe(500);
+    expect(errRes.headers.get('Access-Control-Allow-Origin')).toBe('*');
+  });
+
+  it('snaps arbitrary days values to bounded buckets so cache keys stay bounded', async () => {
+    const s1 = await getSummary(env, 29);
+    const s2 = await getSummary(env, 31);
+    expect(s1.days).toBe(30);
+    expect(s2.days).toBe(30);
+    const s3 = await getSummary(env, 9999);
+    expect(s3.days).toBe(365);
+  });
+
+  it('prevents cross-player match counter tampering on ON CONFLICT(id)', async () => {
+    await callStats(env, '/stats/event', {
+      k: 'handStart',
+      player: 'owner',
+      platform: 'web',
+      match: 'match-1',
+      mode: 'solo',
+    });
+    await callStats(env, '/stats/event', {
+      k: 'handStart',
+      player: 'attacker',
+      platform: 'web',
+      match: 'match-1',
+      mode: 'solo',
+    });
+    const row = sqlite
+      .prepare('SELECT player, hands_started FROM matches WHERE id = ?')
+      .get('match-1');
+    expect(row).toEqual({ player: 'owner', hands_started: 1 });
   });
 });

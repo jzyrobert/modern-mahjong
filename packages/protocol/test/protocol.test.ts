@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BOT_NAME_POOL,
   CODE_ALPHABET,
+  botDisplayName,
   generateMatchCode,
   isValidMatchCode,
   parseClientMessage,
   parseStatsEvent,
+  pickRandomBotName,
 } from '../src/index.js';
 
 describe('protocol — match codes', () => {
@@ -27,42 +30,74 @@ describe('protocol — match codes', () => {
   });
 });
 
+describe('protocol — bot naming helpers', () => {
+  it('formats bot display names from BOT_LABELS', () => {
+    expect(botDisplayName('passive')).toBe('Bot (Easy)');
+    expect(botDisplayName('simple')).toBe('Bot (Standard)');
+    expect(botDisplayName('heuristic')).toBe('Bot (Smart)');
+  });
+
+  it('picks an unused name and falls back safely when pool is exhausted', () => {
+    const taken = BOT_NAME_POOL.slice(0, -1);
+    expect(pickRandomBotName(taken, () => 0)).toBe(BOT_NAME_POOL[BOT_NAME_POOL.length - 1]);
+    expect(pickRandomBotName(BOT_NAME_POOL, () => 0)).toBe(BOT_NAME_POOL[0]);
+  });
+});
+
 describe('protocol — message parsing', () => {
-  it('accepts a well-formed hello', () => {
+  const sampleSuitTile = { kind: 'suit', suit: 'man', rank: 5, copy: 0 } as const;
+  const sampleHonorTile = { kind: 'honor', honor: 'E', copy: 0 } as const;
+
+  it('accepts a well-formed hello (with optional spectate and reconnectToken)', () => {
     const r = parseClientMessage({
       t: 'hello',
       playerId: 'p1',
       displayName: 'me',
       matchCode: 'ABCDE',
+      spectate: true,
+      reconnectToken: 'tok-123',
     });
     expect(r.ok).toBe(true);
   });
 
-  it('rejects a missing field', () => {
-    const r = parseClientMessage({ t: 'hello', playerId: 'p1' });
-    expect(r.ok).toBe(false);
+  it('rejects missing fields or whitespace-only displayName/chat', () => {
+    expect(parseClientMessage({ t: 'hello', playerId: 'p1' }).ok).toBe(false);
+    expect(
+      parseClientMessage({ t: 'hello', playerId: 'p1', displayName: '   ', matchCode: 'ABCDE' }).ok,
+    ).toBe(false);
+    expect(parseClientMessage({ t: 'chat', text: '   ' }).ok).toBe(false);
+    expect(parseClientMessage({ t: 'chat', text: 'x'.repeat(281) }).ok).toBe(false);
+    expect(parseClientMessage(null).ok).toBe(false);
   });
 
-  it('accepts an action envelope (discriminator + seat validated, tile passed through)', () => {
-    const r = parseClientMessage({
-      t: 'action',
-      action: { t: 'discard', seat: 0, tile: { kind: 'honor', honor: 'E', copy: 0 } },
-    });
-    expect(r.ok).toBe(true);
+  it('accepts chat, leave, and ping messages', () => {
+    expect(parseClientMessage({ t: 'chat', text: 'nice hand' }).ok).toBe(true);
+    expect(parseClientMessage({ t: 'leave' }).ok).toBe(true);
+    expect(parseClientMessage({ t: 'ping' }).ok).toBe(true);
   });
 
-  it('accepts every action discriminator with minimum valid scalars', () => {
+  it('accepts every client-allowed action discriminator with valid strict payloads', () => {
     const cases = [
       { t: 'startHand', seed: 0 },
       { t: 'startHand', seed: 1, dealer: 2 },
-      { t: 'setRules', rules: {} },
+      { t: 'setRules', rules: { faanMin: 3, turnTimeoutMs: 20_000 } },
       { t: 'draw', seat: 0 },
-      { t: 'discard', seat: 1, tile: {} },
+      { t: 'discard', seat: 1, tile: sampleHonorTile },
       { t: 'declareClaim', seat: 2, claim: { kind: 'pass' } },
-      { t: 'resolveClaims', nowMs: 1700000000000 },
-      { t: 'declareGangConcealed', seat: 3, tile: {} },
-      { t: 'declareGangPromoted', seat: 0, tile: {} },
-      { t: 'declareWin', seat: 1, selfDraw: false },
+      {
+        t: 'declareClaim',
+        seat: 1,
+        claim: {
+          kind: 'chi',
+          with: [sampleSuitTile, { kind: 'suit', suit: 'man', rank: 6, copy: 0 }],
+        },
+      },
+      { t: 'declareClaim', seat: 2, claim: { kind: 'peng' } },
+      { t: 'declareClaim', seat: 2, claim: { kind: 'gang' } },
+      { t: 'declareClaim', seat: 2, claim: { kind: 'hu' } },
+      { t: 'declareGangConcealed', seat: 3, tile: sampleHonorTile },
+      { t: 'declareGangPromoted', seat: 0, tile: sampleSuitTile },
+      { t: 'declareWin', seat: 1, selfDraw: true },
     ];
     for (const action of cases) {
       const r = parseClientMessage({ t: 'action', action });
@@ -70,64 +105,99 @@ describe('protocol — message parsing', () => {
     }
   });
 
-  it('rejects an action envelope with no action body', () => {
-    const r = parseClientMessage({ t: 'action' });
+  it('rejects server-only resolveClaims over the wire', () => {
+    const r = parseClientMessage({
+      t: 'action',
+      action: { t: 'resolveClaims', nowMs: 1700000000000 },
+    });
     expect(r.ok).toBe(false);
   });
 
-  it('rejects an action with an unknown discriminator', () => {
-    const r = parseClientMessage({ t: 'action', action: { t: 'discardX', seat: 0, tile: {} } });
+  it('rejects malformed tile, claim, and rules payloads', () => {
+    expect(
+      parseClientMessage({ t: 'action', action: { t: 'discard', seat: 0, tile: {} } }).ok,
+    ).toBe(false);
+    expect(
+      parseClientMessage({
+        t: 'action',
+        action: { t: 'discard', seat: 0, tile: { kind: 'suit', suit: 'man', rank: 10, copy: 0 } },
+      }).ok,
+    ).toBe(false);
+    expect(
+      parseClientMessage({
+        t: 'action',
+        action: { t: 'declareClaim', seat: 1, claim: { kind: 'chi' } },
+      }).ok,
+    ).toBe(false);
+    expect(
+      parseClientMessage({
+        t: 'action',
+        action: { t: 'declareClaim', seat: 1, claim: { kind: 'chi', with: [sampleSuitTile] } },
+      }).ok,
+    ).toBe(false);
+    expect(
+      parseClientMessage({
+        t: 'action',
+        action: { t: 'setRules', rules: { faanMin: 99 } },
+      }).ok,
+    ).toBe(false);
+    expect(
+      parseClientMessage({
+        t: 'action',
+        action: { t: 'setRules', rules: { turnTimeoutMs: -500 } },
+      }).ok,
+    ).toBe(false);
+    expect(
+      parseClientMessage({
+        t: 'action',
+        action: { t: 'setRules', rules: { extraProp: 'evil' } },
+      }).ok,
+    ).toBe(false);
+  });
+
+  it('rejects an action envelope with no action body or unknown discriminator', () => {
+    expect(parseClientMessage({ t: 'action' }).ok).toBe(false);
+    expect(
+      parseClientMessage({ t: 'action', action: { t: 'discardX', seat: 0, tile: sampleHonorTile } })
+        .ok,
+    ).toBe(false);
+  });
+
+  it('rejects invalid seat values and missing declareWin.selfDraw', () => {
+    expect(parseClientMessage({ t: 'action', action: { t: 'draw', seat: 'foo' } }).ok).toBe(false);
+    expect(parseClientMessage({ t: 'action', action: { t: 'draw', seat: 4 } }).ok).toBe(false);
+    expect(parseClientMessage({ t: 'action', action: { t: 'draw', seat: -1 } }).ok).toBe(false);
+    expect(parseClientMessage({ t: 'action', action: { t: 'declareWin', seat: 0 } }).ok).toBe(
+      false,
+    );
+  });
+
+  it('returns compact non-JSON error messages on failure', () => {
+    const r = parseClientMessage({ t: 'hello', playerId: '' });
     expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error.length).toBeLessThanOrEqual(160);
+      expect(r.error).not.toContain('\n');
+    }
   });
 
-  it('rejects an action with a non-numeric seat', () => {
-    const r = parseClientMessage({ t: 'action', action: { t: 'draw', seat: 'foo' } });
-    expect(r.ok).toBe(false);
-  });
-
-  it('rejects an action with an out-of-range seat', () => {
-    const r1 = parseClientMessage({ t: 'action', action: { t: 'draw', seat: 4 } });
-    expect(r1.ok).toBe(false);
-    const r2 = parseClientMessage({ t: 'action', action: { t: 'draw', seat: -1 } });
-    expect(r2.ok).toBe(false);
-  });
-
-  it('rejects declareWin missing selfDraw', () => {
-    const r = parseClientMessage({ t: 'action', action: { t: 'declareWin', seat: 0 } });
-    expect(r.ok).toBe(false);
-  });
-
-  it('rejects resolveClaims with a non-numeric nowMs', () => {
-    const r = parseClientMessage({ t: 'action', action: { t: 'resolveClaims', nowMs: 'now' } });
-    expect(r.ok).toBe(false);
-  });
-
-  it('accepts a seatBot message', () => {
-    const r = parseClientMessage({ t: 'seatBot', seat: 1, kind: 'heuristic' });
-    expect(r.ok).toBe(true);
-  });
-
-  it('rejects seatBot with an out-of-range seat', () => {
-    const r = parseClientMessage({ t: 'seatBot', seat: 4, kind: 'heuristic' });
-    expect(r.ok).toBe(false);
-  });
-
-  it('rejects seatBot with an unknown bot kind', () => {
-    const r = parseClientMessage({ t: 'seatBot', seat: 1, kind: 'genius' });
-    expect(r.ok).toBe(false);
-  });
-
-  it('accepts an unseatBot message', () => {
-    const r = parseClientMessage({ t: 'unseatBot', seat: 2 });
-    expect(r.ok).toBe(true);
+  it('accepts valid seatBot / unseatBot and rejects invalid ones', () => {
+    expect(parseClientMessage({ t: 'seatBot', seat: 1, kind: 'heuristic' }).ok).toBe(true);
+    expect(parseClientMessage({ t: 'seatBot', seat: 4, kind: 'heuristic' }).ok).toBe(false);
+    expect(parseClientMessage({ t: 'seatBot', seat: 1, kind: 'genius' }).ok).toBe(false);
+    expect(parseClientMessage({ t: 'unseatBot', seat: 2 }).ok).toBe(true);
   });
 });
 
 describe('protocol — stats events', () => {
   const base = { player: 'p1', platform: 'web' as const };
 
-  it('accepts a visit and a finished hand', () => {
+  it('accepts visit, tutorial, handStart, and finished hand', () => {
     expect(parseStatsEvent({ k: 'visit', ...base }).ok).toBe(true);
+    expect(
+      parseStatsEvent({ k: 'tutorial', ...base, match: 't1', mode: 'tutorial', room: 'basics' }).ok,
+    ).toBe(true);
+    expect(parseStatsEvent({ k: 'handStart', ...base, match: 'm1', mode: 'solo' }).ok).toBe(true);
     const r = parseStatsEvent({
       k: 'handEnd',
       ...base,

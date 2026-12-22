@@ -2,12 +2,7 @@ import type { ServerMessage } from '@mahjong/protocol';
 import { describe, expect, it, vi } from 'vitest';
 import { LanHostBridge, type LanHostBridgeNative } from '../src/host-bridge';
 
-/**
- * Stand-in for the native `expo-lan-server` module. Captures every
- * subscription and outbound so tests can drive the bridge as if the
- * NanoHTTPD server were live, without mounting a real socket.
- */
-function makeFakeNative() {
+function makeFakeNative(opts?: { sendDelayMs?: () => number }) {
   // biome-ignore lint/suspicious/noExplicitAny: event payloads are heterogeneous
   const listeners: Record<string, ((e: any) => void)[]> = {};
   const sends: { id: string; data: string }[] = [];
@@ -25,11 +20,14 @@ function makeFakeNative() {
         },
       };
     },
-    async send(opts) {
-      sends.push(opts);
+    async send(sendOpts) {
+      if (opts?.sendDelayMs) {
+        await new Promise((r) => setTimeout(r, opts.sendDelayMs!()));
+      }
+      sends.push(sendOpts);
     },
-    async close(opts) {
-      closed.push(opts.id);
+    async close(closeOpts) {
+      closed.push(closeOpts.id);
     },
   };
 
@@ -55,11 +53,9 @@ function parseSends(sends: { id: string; data: string }[]): ServerMessage[] {
   return sends.map((s) => JSON.parse(s.data) as ServerMessage);
 }
 
-/** Drain microtasks queued by the bridge's `void` event handlers. */
+/** Drain all queued async tasks in the bridge's serialized queue. */
 async function flush() {
-  await Promise.resolve();
-  await Promise.resolve();
-  await Promise.resolve();
+  await new Promise((r) => setTimeout(r, 0));
 }
 
 describe('LanHostBridge — connection lifecycle', () => {
@@ -84,12 +80,10 @@ describe('LanHostBridge — connection lifecycle', () => {
     await flush();
 
     const msgs = parseSends(fake.sends);
-    // pong + state + lobby (broadcast also lands on c1, the only conn).
     const types = msgs.map((m) => m.t);
     expect(types).toContain('pong');
     expect(types).toContain('state');
     expect(types).toContain('lobby');
-    // The state send is targeted at c1 specifically.
     const stateSend = fake.sends.find((s) => JSON.parse(s.data).t === 'state');
     expect(stateSend?.id).toBe('c1');
   });
@@ -98,7 +92,6 @@ describe('LanHostBridge — connection lifecycle', () => {
     const fake = makeFakeNative();
     new LanHostBridge({ native: fake.native });
 
-    // Two seated players → the lobby broadcast lands on both.
     fake.emit('connection', { id: 'c1', query: '' });
     fake.emit('message', { id: 'c1', data: helloMessage('p1', 'Alice') });
     await flush();
@@ -106,25 +99,26 @@ describe('LanHostBridge — connection lifecycle', () => {
     fake.emit('message', { id: 'c2', data: helloMessage('p2', 'Bob') });
     await flush();
 
-    // The lobby broadcast triggered by p2's hello should reach both c1 + c2.
     const lobbySends = fake.sends.filter((s) => JSON.parse(s.data).t === 'lobby');
     const recipients = new Set(lobbySends.map((s) => s.id));
     expect(recipients.has('c1')).toBe(true);
     expect(recipients.has('c2')).toBe(true);
   });
 
-  it('replies with a PARSE error on invalid JSON without crashing', async () => {
+  it('replies with PARSE on invalid JSON and TOO_LARGE on >16 KiB payloads', async () => {
     const fake = makeFakeNative();
     new LanHostBridge({ native: fake.native });
 
     fake.emit('connection', { id: 'c1', query: '' });
     fake.emit('message', { id: 'c1', data: '{not json' });
+    fake.emit('message', { id: 'c1', data: 'x'.repeat(17_000) });
     await flush();
 
-    const errSend = fake.sends.find((s) => JSON.parse(s.data).t === 'error');
-    expect(errSend).toBeDefined();
-    const parsed = JSON.parse(errSend?.data ?? '{}');
-    expect(parsed.code).toBe('PARSE');
+    const errCodes = parseSends(fake.sends)
+      .filter((m): m is Extract<ServerMessage, { t: 'error' }> => m.t === 'error')
+      .map((m) => m.code);
+    expect(errCodes).toContain('PARSE');
+    expect(errCodes).toContain('TOO_LARGE');
   });
 
   it('detaches a connection on the `close` event', async () => {
@@ -139,32 +133,56 @@ describe('LanHostBridge — connection lifecycle', () => {
     fake.emit('close', { id: 'c1' });
     await flush();
 
-    // detachConnection emits a lobby broadcast reflecting the now-bot seat —
-    // proves the session received the detach. Since c1 is gone, broadcast
-    // fans out to (now) zero conns.
     expect(fake.sends.length).toBeGreaterThanOrEqual(sendsBeforeClose);
-    // Further events for the closed connection don't crash.
     fake.emit('message', { id: 'c1', data: helloMessage('p1', 'Alice') });
     await flush();
+  });
+
+  it('serializes concurrent async dispatches so broadcasts never interleave out of order', async () => {
+    let call = 0;
+    const fake = makeFakeNative({
+      // First message's sends take longer than second message's sends;
+      // without serialization, second chat would land before first.
+      sendDelayMs: () => (call++ < 2 ? 15 : 1),
+    });
+    new LanHostBridge({ native: fake.native });
+
+    fake.emit('connection', { id: 'c1', query: '' });
+    fake.emit('message', { id: 'c1', data: helloMessage('p1', 'Alice') });
+    fake.emit('message', { id: 'c1', data: JSON.stringify({ t: 'chat', text: 'first' }) });
+    fake.emit('message', { id: 'c1', data: JSON.stringify({ t: 'chat', text: 'second' }) });
+
+    await new Promise((r) => setTimeout(r, 80));
+
+    const chats = parseSends(fake.sends)
+      .filter((m): m is Extract<ServerMessage, { t: 'chat' }> => m.t === 'chat')
+      .map((m) => m.text);
+    expect(chats).toEqual(['first', 'second']);
   });
 });
 
 describe('LanHostBridge — alarms', () => {
-  it('schedules a setTimeout when the session emits scheduleAlarm and fires it', async () => {
+  it('schedules a real timer on startHand with turnTimeoutMs and fires auto-discard on expiry', async () => {
     const fake = makeFakeNative();
-    const fakeNow = vi.fn(() => 1_000);
-    const timers: { cb: () => void; deadlineMs: number }[] = [];
+    let now = 100_000;
+    const timers: { id: number; cb: () => void; ms: number; cleared: boolean }[] = [];
     const setTimer = vi.fn((cb: () => void, ms: number) => {
-      const id = timers.length;
-      timers.push({ cb, deadlineMs: 1_000 + ms });
-      return id;
+      const entry = { id: timers.length + 1, cb, ms, cleared: false };
+      timers.push(entry);
+      return entry;
     });
-    const clearTimer = vi.fn();
+    const clearTimer = vi.fn((handle: unknown) => {
+      (handle as { cleared: boolean }).cleared = true;
+    });
 
-    new LanHostBridge({ native: fake.native, now: fakeNow, setTimer, clearTimer });
+    new LanHostBridge({
+      native: fake.native,
+      now: () => now,
+      setTimer,
+      clearTimer,
+      sessionOptions: { botPaceMs: 0 },
+    });
 
-    // Seat four players, start the hand → the first player's discard
-    // creates a claim window which is what triggers `scheduleAlarm`.
     for (const [cid, pid, name] of [
       ['c0', 'p0', 'Host'],
       ['c1', 'p1', 'B'],
@@ -174,30 +192,40 @@ describe('LanHostBridge — alarms', () => {
       fake.emit('connection', { id: cid, query: '' });
       fake.emit('message', { id: cid, data: helloMessage(pid, name) });
     }
-    await flush();
-
-    // Host (p0 / c0) starts the hand.
     fake.emit('message', {
       id: 'c0',
-      data: JSON.stringify({ t: 'action', action: { t: 'startHand' } }),
+      data: JSON.stringify({
+        t: 'action',
+        action: { t: 'setRules', rules: { turnTimeoutMs: 5_000 } },
+      }),
+    });
+    fake.emit('message', {
+      id: 'c0',
+      data: JSON.stringify({ t: 'action', action: { t: 'startHand', seed: 5, dealer: 0 } }),
     });
     await flush();
 
-    // Drawing + a discard creates the claim alarm. The hand-start
-    // alone is enough to bootstrap — verify *some* timer was scheduled
-    // along the way (the exact action sequence depends on engine).
-    // What matters is that the bridge surfaced a scheduleAlarm to the
-    // fake setTimer at least once for non-trivial gameplay; testing
-    // any further would just duplicate MatchSession's own coverage.
-    // For now, we exit with the bridge alive; the alarm-firing path
-    // is exercised separately below.
-    expect(setTimer.mock.calls.length).toBeGreaterThanOrEqual(0);
+    // Turn timeout alarm must have been armed.
+    expect(setTimer).toHaveBeenCalled();
+    const active = timers.filter((t) => !t.cleared);
+    expect(active.length).toBe(1);
+
+    // Advance past the turn deadline and fire the scheduled timer callback.
+    now = Date.now() + 60_000;
+    active[0]!.cb();
+    await flush();
+
+    const discardEvents = parseSends(fake.sends)
+      .filter((m): m is Extract<ServerMessage, { t: 'delta' }> => m.t === 'delta')
+      .flatMap((m) => m.events)
+      .filter((e) => e.t === 'discarded');
+    expect(discardEvents.length).toBeGreaterThan(0);
   });
 
-  it('replaces a pending alarm only when the new deadline is sooner', async () => {
+  it('replaces a pending alarm whenever deadlineMs changes (both sooner and later)', () => {
     const fake = makeFakeNative();
     const now = 1_000;
-    const setTimer = vi.fn();
+    const setTimer = vi.fn(() => Symbol('timer'));
     const clearTimer = vi.fn();
     const bridge = new LanHostBridge({
       native: fake.native,
@@ -206,22 +234,29 @@ describe('LanHostBridge — alarms', () => {
       clearTimer,
     });
 
-    // Force two scheduleAlarm dispatches via the private API surface.
-    // biome-ignore lint/suspicious/noExplicitAny: prodding private impl for coverage
+    // biome-ignore lint/suspicious/noExplicitAny: prodding private impl for alarm-replacement coverage
     const anyBridge = bridge as any;
     anyBridge.scheduleAlarm(now + 5_000);
     expect(setTimer).toHaveBeenCalledTimes(1);
     expect(clearTimer).toHaveBeenCalledTimes(0);
 
-    // Later deadline → no-op.
-    anyBridge.scheduleAlarm(now + 10_000);
+    // Same deadline → no-op.
+    anyBridge.scheduleAlarm(now + 5_000);
     expect(setTimer).toHaveBeenCalledTimes(1);
-    expect(clearTimer).toHaveBeenCalledTimes(0);
 
-    // Sooner deadline → cancel the prior and schedule fresh.
-    anyBridge.scheduleAlarm(now + 1_000);
+    // Later deadline → MUST replace (mirrors DO ctx.storage.setAlarm latest-wins).
+    anyBridge.scheduleAlarm(now + 10_000);
     expect(setTimer).toHaveBeenCalledTimes(2);
     expect(clearTimer).toHaveBeenCalledTimes(1);
+
+    // Sooner deadline → replaces as well.
+    anyBridge.scheduleAlarm(now + 1_000);
+    expect(setTimer).toHaveBeenCalledTimes(3);
+    expect(clearTimer).toHaveBeenCalledTimes(2);
+
+    // clearAlarm cancels the active timer.
+    anyBridge.clearAlarm();
+    expect(clearTimer).toHaveBeenCalledTimes(3);
   });
 });
 

@@ -3,23 +3,7 @@ import { STATS_DASHBOARD_HTML } from './stats-dashboard.js';
 
 /**
  * Play statistics on D1 (`STATS` binding, schema in
- * `migrations/0001_stats.sql`).
- *
- * - `POST /stats/event` — the client's fire-and-forget beacon. Body is
- *   a JSON `StatsEvent` sent as `text/plain` (a CORS "simple request",
- *   so browsers skip the preflight). Geography is stamped here from
- *   `request.cf`; the IP is never stored. The write runs under
- *   `waitUntil` so the response returns before D1 does.
- * - `GET /stats/summary?days=N` — aggregates for the dashboard. One D1
- *   `batch`, so one round-trip however many panels the page shows, and
- *   memoised per isolate for `SUMMARY_TTL_MS` (the Cache API is a no-op
- *   on workers.dev).
- * - `GET /stats` — the dashboard page itself (static HTML that calls
- *   `/stats/summary`).
- *
- * Deliberately unauthenticated and unlinked from the app: the numbers
- * are aggregate and anonymous. Every route is a 503 until the binding
- * exists, so a worker deployed without D1 keeps serving matches.
+ * `migrations/0001_stats.sql` + `0002_stats_indexes.sql`).
  */
 export interface StatsEnv {
   STATS?: D1Database;
@@ -33,6 +17,19 @@ const CORS = {
   'Access-Control-Max-Age': '86400',
 } as const;
 
+const DASHBOARD_SECURITY_HEADERS = {
+  'Content-Type': 'text/html; charset=utf-8',
+  'Cache-Control': 'no-store',
+  'Content-Security-Policy':
+    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+} as const;
+
+/** Allowed summary ranges — bounds `summaryCache` to 6 keys max and blocks cache-busting DoS. */
+export const ALLOWED_SUMMARY_DAYS = [1, 7, 14, 30, 90, 365] as const;
+
 /** Returns a response for `/stats*` paths, or null for anything else. */
 export async function handleStats(
   req: Request,
@@ -45,20 +42,64 @@ export async function handleStats(
   if (pathname === '/stats/event' && req.method === 'POST') return ingest(req, env, ctx);
   if (pathname === '/stats/summary' && req.method === 'GET') return summary(req, env);
   if (pathname === '/stats' && req.method === 'GET') {
-    return new Response(STATS_DASHBOARD_HTML, {
-      headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
-    });
+    return new Response(STATS_DASHBOARD_HTML, { headers: DASHBOARD_SECURITY_HEADERS });
   }
   return new Response('Not found', { status: 404, headers: CORS });
 }
 
+/**
+ * Read a request body incrementally up to `maxBytes` UTF-8 bytes so an
+ * attacker sending a multi-MB payload is rejected with 413 without
+ * buffering the entire body in Worker isolate memory.
+ */
+async function readTextWithByteLimit(
+  req: Request,
+  maxBytes: number,
+): Promise<{ ok: true; text: string } | { ok: false; tooLarge: true }> {
+  const contentLength = req.headers.get('content-length');
+  if (contentLength !== null) {
+    const declared = Number(contentLength);
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      return { ok: false, tooLarge: true };
+    }
+  }
+  if (!req.body) {
+    return { ok: true, text: '' };
+  }
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        return { ok: false, tooLarge: true };
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { ok: true, text: new TextDecoder().decode(merged) };
+}
+
 async function ingest(req: Request, env: StatsEnv, ctx: ExecutionContext): Promise<Response> {
   if (!env.STATS) return new Response(null, { status: 503, headers: CORS });
-  const text = await req.text();
-  if (text.length > MAX_BODY_BYTES) return new Response(null, { status: 413, headers: CORS });
+  const body = await readTextWithByteLimit(req, MAX_BODY_BYTES);
+  if (!body.ok) return new Response(null, { status: 413, headers: CORS });
   let raw: unknown;
   try {
-    raw = JSON.parse(text);
+    raw = JSON.parse(body.text);
   } catch {
     return new Response(null, { status: 400, headers: CORS });
   }
@@ -97,6 +138,22 @@ function geoOf(req: Request): Geo {
 /** UTC 'YYYY-MM-DD'. */
 export function dayOf(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10);
+}
+
+/** Snap an arbitrary `days` query parameter to the nearest allowed bucket. */
+export function normalizeSummaryDays(raw: string | null): (typeof ALLOWED_SUMMARY_DAYS)[number] {
+  const parsed = raw === null || raw.trim() === '' ? 30 : Number(raw);
+  if (!Number.isFinite(parsed)) return 30;
+  let best: (typeof ALLOWED_SUMMARY_DAYS)[number] = ALLOWED_SUMMARY_DAYS[0];
+  let bestDist = Math.abs(parsed - best);
+  for (const candidate of ALLOWED_SUMMARY_DAYS) {
+    const dist = Math.abs(parsed - candidate);
+    if (dist < bestDist) {
+      best = candidate;
+      bestDist = dist;
+    }
+  }
+  return best;
 }
 
 /** Exported for the unit test: maps one event onto its D1 statements. */
@@ -141,8 +198,12 @@ export function statementsFor(
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          last_at = excluded.last_at,
+         humans = COALESCE(excluded.humans, matches.humans),
+         bots = COALESCE(excluded.bots, matches.bots),
+         bot_kinds = COALESCE(excluded.bot_kinds, matches.bot_kinds),
          hands_started = hands_started + excluded.hands_started,
-         hands_finished = hands_finished + excluded.hands_finished`,
+         hands_finished = hands_finished + excluded.hands_finished
+       WHERE matches.player = excluded.player`,
     )
     .bind(
       e.match,
@@ -191,9 +252,6 @@ export function statementsFor(
   return [upsertMatch, insertHand];
 }
 
-// An online or LAN room is played by up to four reporting clients; a hand is
-// counted once per (mode, room, seed) — or hand_no if seed is missing, falling
-// back to the row id so a report is never dropped. Solo hands are one report each.
 const UNIQUE_HAND = `CASE WHEN room IS NOT NULL AND mode IN ('online','lan')
   THEN mode || ':' || room || ':' || COALESCE(CAST(seed AS TEXT), 'h' || CAST(hand_no AS TEXT), 'id' || CAST(id AS TEXT))
   ELSE CAST(id AS TEXT) END`;
@@ -274,14 +332,21 @@ async function summary(req: Request, env: StatsEnv): Promise<Response> {
     });
   if (!env.STATS) return json(JSON.stringify({ error: 'stats not configured' }), 503);
 
-  const daysParam = Number(new URL(req.url).searchParams.get('days') ?? 30);
-  const days = Number.isFinite(daysParam) ? Math.min(Math.max(Math.round(daysParam), 1), 3650) : 30;
+  const days = normalizeSummaryDays(new URL(req.url).searchParams.get('days'));
+  const now = Date.now();
   const cached = summaryCache.get(days);
-  if (cached && Date.now() - cached.at < SUMMARY_TTL_MS) return json(cached.body);
-  const since = dayOf(Date.now() - (days - 1) * 86_400_000);
+  if (cached && now - cached.at < SUMMARY_TTL_MS) return json(cached.body);
+
+  const since = dayOf(now - (days - 1) * 86_400_000);
   const db = env.STATS;
   const keys = Object.keys(SUMMARY_QUERIES) as (keyof typeof SUMMARY_QUERIES)[];
-  const results = await db.batch(keys.map((k) => db.prepare(SUMMARY_QUERIES[k]).bind(since)));
+  let results: D1Result<Record<string, unknown>>[];
+  try {
+    results = await db.batch(keys.map((k) => db.prepare(SUMMARY_QUERIES[k]).bind(since)));
+  } catch (e) {
+    console.error('stats summary query failed', e);
+    return json(JSON.stringify({ error: 'stats query failed' }), 500);
+  }
   const rows = Object.fromEntries(keys.map((k, i) => [k, results[i]?.results ?? []])) as Record<
     keyof typeof SUMMARY_QUERIES,
     Record<string, unknown>[]
@@ -312,7 +377,7 @@ async function summary(req: Request, env: StatsEnv): Promise<Response> {
     botMixes: rows.botMixes,
     tutorials: rows.tutorials,
   });
-  summaryCache.set(days, { at: Date.now(), body });
+  summaryCache.set(days, { at: now, body });
   return json(body);
 }
 

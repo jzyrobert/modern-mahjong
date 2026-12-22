@@ -7,10 +7,14 @@ import { z } from 'zod';
  * LAN, via the embedded `expo-lan-server` HTTP+WS server).
  *
  * `Action` and `GameState` are intentionally re-used from the game-logic
- * package; we attach zod schemas only at the message-envelope level so the
- * server can fast-reject malformed payloads. Action validity beyond shape
- * is enforced by the engine reducer, not here.
+ * package; zod schemas strictly validate every client-to-server payload
+ * (including `Tile`, `Claim`, and `RuleConfig` patches) so malformed
+ * payloads are fast-rejected at the wire boundary before reaching the
+ * engine reducer.
  */
+
+/** Maximum raw WebSocket frame size accepted by `MatchRoom` and `LanHostBridge`. */
+export const MAX_WS_MESSAGE_BYTES = 16_384;
 
 /**
  * Bot strategy identifier. Must stay in sync with the registry in
@@ -87,7 +91,7 @@ export const BOT_NAME_POOL: readonly string[] = [
 /**
  * Pick a name from `BOT_NAME_POOL` that isn't already in use by another
  * seat at this table. The pool comfortably exceeds the table size (4
- * seats, 20 names), so the collision path is only relevant when the
+ * seats, 18 names), so the collision path is only relevant when the
  * pool is bumped down in size for tests — there's a deterministic
  * fallback to the first pool entry so the function never returns
  * undefined.
@@ -129,17 +133,31 @@ export type ClientMessage =
        * next available seat, fall back to spectator only when full).
        */
       spectate?: boolean;
+      /**
+       * Optional server-issued per-match reconnect token returned in the
+       * initial `state` response. Allows authenticated seamless takeover
+       * when reconnecting while an old socket is still half-open.
+       */
+      reconnectToken?: string;
     }
   | { t: 'action'; action: Action }
   | { t: 'chat'; text: string }
   | { t: 'leave' }
+  /** Client liveness ping — server replies with `{ t: 'pong' }`. */
+  | { t: 'ping' }
   /** Host-only; server enforces seat-empty + between-hands phase. */
   | { t: 'seatBot'; seat: Seat; kind: BotKind }
   /** Host-only; frees the seat for a joiner. */
   | { t: 'unseatBot'; seat: Seat };
 
 export type ServerMessage =
-  | { t: 'state'; state: GameState; you: Seat | 'spectator' }
+  | {
+      t: 'state';
+      state: GameState;
+      you: Seat | 'spectator';
+      /** Per-match secret reconnect token issued to seated players. */
+      reconnectToken?: string;
+    }
   | { t: 'delta'; events: Event[]; state: GameState }
   | {
       t: 'lobby';
@@ -166,18 +184,21 @@ export type ServerMessage =
 
 export const helloSchema = z.object({
   t: z.literal('hello'),
-  playerId: z.string().min(1).max(64),
-  displayName: z.string().min(1).max(32),
-  matchCode: z.string().min(1).max(16),
+  playerId: z.string().trim().min(1).max(64),
+  displayName: z.string().trim().min(1).max(32),
+  matchCode: z.string().trim().min(1).max(16),
   spectate: z.boolean().optional(),
+  reconnectToken: z.string().min(1).max(128).optional(),
 });
 
 export const chatSchema = z.object({
   t: z.literal('chat'),
-  text: z.string().min(1).max(280),
+  text: z.string().trim().min(1).max(280),
 });
 
 export const leaveSchema = z.object({ t: z.literal('leave') });
+
+export const pingSchema = z.object({ t: z.literal('ping') });
 
 const seatLiteral = z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]);
 
@@ -192,47 +213,82 @@ export const unseatBotSchema = z.object({
   seat: seatLiteral,
 });
 
+const suitSchema = z.enum(['man', 'pin', 'sou']);
+const suitRankSchema = z.union([
+  z.literal(1),
+  z.literal(2),
+  z.literal(3),
+  z.literal(4),
+  z.literal(5),
+  z.literal(6),
+  z.literal(7),
+  z.literal(8),
+  z.literal(9),
+]);
+const honorSchema = z.enum(['E', 'S', 'W', 'N', 'Z', 'F', 'B']);
+const copySchema = z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]);
+
+export const tileSchema = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.literal('suit'),
+      suit: suitSchema,
+      rank: suitRankSchema,
+      copy: copySchema,
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('honor'),
+      honor: honorSchema,
+      copy: copySchema,
+    })
+    .strict(),
+]);
+
+export const claimSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('pass') }).strict(),
+  z.object({ kind: z.literal('chi'), with: z.tuple([tileSchema, tileSchema]) }).strict(),
+  z.object({ kind: z.literal('peng') }).strict(),
+  z.object({ kind: z.literal('gang') }).strict(),
+  z.object({ kind: z.literal('hu') }).strict(),
+]);
+
+export const rulePatchSchema = z
+  .object({
+    faanMin: z.union([z.literal(0), z.literal(1), z.literal(3), z.literal(5)]).optional(),
+    allowSevenPairs: z.boolean().optional(),
+    allowThirteenOrphans: z.boolean().optional(),
+    turnTimeoutMs: z.number().int().min(0).max(300_000).optional(),
+    claimWindowMs: z.number().int().min(0).max(60_000).optional(),
+    claimSoftWindowMs: z.number().int().min(0).max(120_000).optional(),
+    claimHardWindowMs: z.number().int().min(0).max(120_000).optional(),
+  })
+  .strict();
+
 /**
- * Per-action shape. We validate the discriminator + seat range + the
- * scalar fields the engine assumes are typed correctly, but leave the
- * heavier payloads (`tile`, `claim`, `rules`) as `z.unknown()` — those
- * are owned by the engine reducer, which throws `IllegalActionError`
- * on anything malformed. Mirroring the full `Tile` / `Claim` /
- * `RuleConfig` shape here would duplicate the engine's discriminated
- * union for no real defense-in-depth: the engine's helpers (`sameFace`,
- * `legalClaimsFor`, etc.) already assume those shapes and crash hard
- * if they're wrong.
+ * Strictly validated wire actions allowed from clients.
  *
- * What this catches at the wire boundary:
- *   - unknown `t` discriminators (typo'd action names, or new client
- *     sending an event a stale server doesn't know)
- *   - `seat` outside 0..3 (string, negative, out-of-range integer)
- *   - missing required scalar fields (e.g. `declareWin` without
- *     `selfDraw`, `discard` without `seat`)
- *
- * What still flows through to the engine reducer:
- *   - malformed `tile` payloads (wrong kind, out-of-range rank, etc.)
- *   - malformed `claim` payloads (unknown kind, missing `with` array
- *     on chi, etc.)
- *   - malformed `rules` payloads on `setRules`
- *
- * The union is in the same order as the `Action` type in
- * `@mahjong/game-logic/actions.ts` for one-to-one auditability.
+ * `resolveClaims` is intentionally excluded — it is a server-internal
+ * engine action driven by `MatchSession` timers / all-submitted checks.
+ * Allowing clients to send it would let a discarder instantly auto-pass
+ * every opponent before they can react.
  */
 const actionSchema = z.discriminatedUnion('t', [
-  z.object({
-    t: z.literal('startHand'),
-    seed: z.number(),
-    dealer: seatLiteral.optional(),
-  }),
-  z.object({ t: z.literal('setRules'), rules: z.unknown() }),
-  z.object({ t: z.literal('draw'), seat: seatLiteral }),
-  z.object({ t: z.literal('discard'), seat: seatLiteral, tile: z.unknown() }),
-  z.object({ t: z.literal('declareClaim'), seat: seatLiteral, claim: z.unknown() }),
-  z.object({ t: z.literal('resolveClaims'), nowMs: z.number() }),
-  z.object({ t: z.literal('declareGangConcealed'), seat: seatLiteral, tile: z.unknown() }),
-  z.object({ t: z.literal('declareGangPromoted'), seat: seatLiteral, tile: z.unknown() }),
-  z.object({ t: z.literal('declareWin'), seat: seatLiteral, selfDraw: z.boolean() }),
+  z
+    .object({
+      t: z.literal('startHand'),
+      seed: z.number().int(),
+      dealer: seatLiteral.optional(),
+    })
+    .strict(),
+  z.object({ t: z.literal('setRules'), rules: rulePatchSchema }).strict(),
+  z.object({ t: z.literal('draw'), seat: seatLiteral }).strict(),
+  z.object({ t: z.literal('discard'), seat: seatLiteral, tile: tileSchema }).strict(),
+  z.object({ t: z.literal('declareClaim'), seat: seatLiteral, claim: claimSchema }).strict(),
+  z.object({ t: z.literal('declareGangConcealed'), seat: seatLiteral, tile: tileSchema }).strict(),
+  z.object({ t: z.literal('declareGangPromoted'), seat: seatLiteral, tile: tileSchema }).strict(),
+  z.object({ t: z.literal('declareWin'), seat: seatLiteral, selfDraw: z.boolean() }).strict(),
 ]);
 
 export const actionEnvelopeSchema = z.object({
@@ -245,18 +301,26 @@ export const clientMessageSchema = z.union([
   actionEnvelopeSchema,
   chatSchema,
   leaveSchema,
+  pingSchema,
   seatBotSchema,
   unseatBotSchema,
 ]);
 
 export type ParsedClientMessage = z.infer<typeof clientMessageSchema>;
 
+/** Compact, non-stack-leaking error summary for wire `SCHEMA` rejections. */
+function formatSchemaError(err: z.ZodError): string {
+  const first = err.issues[0];
+  if (!first) return 'invalid message schema';
+  const path = first.path.length > 0 ? `${first.path.join('.')}: ` : '';
+  return `${path}${first.message}`.slice(0, 160);
+}
+
 export function parseClientMessage(
   raw: unknown,
 ): { ok: true; msg: ClientMessage } | { ok: false; error: string } {
   const r = clientMessageSchema.safeParse(raw);
-  if (!r.success) return { ok: false, error: r.error.message };
-  // Cast Action through; the engine validates it.
+  if (!r.success) return { ok: false, error: formatSchemaError(r.error) };
   return { ok: true, msg: r.data as ClientMessage };
 }
 
@@ -368,7 +432,7 @@ export function parseStatsEvent(
   raw: unknown,
 ): { ok: true; event: StatsEvent } | { ok: false; error: string } {
   const r = statsEventSchema.safeParse(raw);
-  return r.success ? { ok: true, event: r.data } : { ok: false, error: r.error.message };
+  return r.success ? { ok: true, event: r.data } : { ok: false, error: formatSchemaError(r.error) };
 }
 
 export type { Action, Claim, Event, GameState, RuleConfig, Seat };

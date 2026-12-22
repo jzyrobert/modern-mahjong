@@ -1,6 +1,7 @@
 export {
   MatchSession,
   botByKind,
+  type LiveConnectionInfo,
   type MatchSessionOptions,
   type MatchSessionSnapshot,
   type Outbound,
@@ -10,3 +11,4 @@ export {
   type LanHostBridgeNative,
   type LanHostBridgeOptions,
 } from './host-bridge';
+export { REDACTED_DRAW_TILE, projectStateFor, redactEventsFor } from './projection';
