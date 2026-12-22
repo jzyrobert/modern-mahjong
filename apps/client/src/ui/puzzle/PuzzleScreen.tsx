@@ -1,5 +1,7 @@
 import {
   type BestDiscardPuzzle,
+  type Claim,
+  type ClaimOrPassPuzzle,
   type FindWaitsPuzzle,
   HONORS,
   type Tile as MTile,
@@ -24,8 +26,15 @@ import { LobbyBackdrop } from '../menu/LobbyBackdrop';
 import { GlassButton, GoldButton, Pill } from '../menu/MenuButtons';
 import { ChevronLeftIcon, TrophyIcon } from '../menu/icons';
 import { MENU, TYPE, heading } from '../menu/theme';
+import { formatClaimChoice, gradeClaimChoice } from './claimPuzzleHelpers';
 
-type Mode = 'daily-discard' | 'daily-waits' | 'random-discard' | 'random-waits';
+type Mode =
+  | 'daily-discard'
+  | 'daily-waits'
+  | 'daily-claim'
+  | 'random-discard'
+  | 'random-waits'
+  | 'random-claim';
 
 const RANKS: readonly SuitRank[] = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 
@@ -63,9 +72,17 @@ export function PuzzleScreen() {
     if (mode === 'daily-waits') {
       return generateTacticalPuzzle(`${dateKey}:waits`, { kind: 'find-waits' });
     }
+    if (mode === 'daily-claim') {
+      return generateTacticalPuzzle(`${dateKey}:claim`, { kind: 'claim-or-pass' });
+    }
     if (mode === 'random-discard') {
       return generateTacticalPuzzle(`rand-discard-${dateKey}-${randomSeedCounter}`, {
         kind: 'best-discard',
+      });
+    }
+    if (mode === 'random-claim') {
+      return generateTacticalPuzzle(`rand-claim-${dateKey}-${randomSeedCounter}`, {
+        kind: 'claim-or-pass',
       });
     }
     return generateTacticalPuzzle(`rand-waits-${dateKey}-${randomSeedCounter}`, {
@@ -73,7 +90,7 @@ export function PuzzleScreen() {
     });
   }, [mode, dateKey, randomSeedCounter]);
 
-  const isDaily = mode === 'daily-discard' || mode === 'daily-waits';
+  const isDaily = mode === 'daily-discard' || mode === 'daily-waits' || mode === 'daily-claim';
   const solvedToday = streak.solvedDates.includes(dateKey);
 
   // Best-discard state
@@ -81,6 +98,8 @@ export function PuzzleScreen() {
   // Find-waits state
   const [selectedWaitKeys, setSelectedWaitKeys] = useState<number[]>([]);
   const [waitsSubmitted, setWaitsSubmitted] = useState(false);
+  // Claim-or-pass state
+  const [pickedClaimKind, setPickedClaimKind] = useState<Claim['kind'] | null>(null);
 
   const switchMode = (next: Mode, bumpSeed = false) => {
     setMode(next);
@@ -88,6 +107,16 @@ export function PuzzleScreen() {
     setPickedDiscardKey(null);
     setSelectedWaitKeys([]);
     setWaitsSubmitted(false);
+    setPickedClaimKind(null);
+  };
+
+  const onPickClaim = (kind: Claim['kind']) => {
+    if (puzzle.kind !== 'claim-or-pass' || pickedClaimKind !== null) return;
+    setPickedClaimKind(kind);
+    const graded = gradeClaimChoice(puzzle, kind);
+    if (graded.isOptimal && isDaily) {
+      markDailySolved(dateKey);
+    }
   };
 
   const onPickDiscard = (tile: MTile) => {
@@ -210,6 +239,12 @@ export function PuzzleScreen() {
               testID="puzzle-mode-daily-waits"
             />
             <ModeChip
+              active={mode === 'daily-claim'}
+              label={`Daily: ${t.claimOrPassChallenge}`}
+              onPress={() => switchMode('daily-claim')}
+              testID="puzzle-mode-daily-claim"
+            />
+            <ModeChip
               active={mode === 'random-discard'}
               label={`Practice: ${t.bestDiscardChallenge}`}
               onPress={() => switchMode('random-discard', true)}
@@ -221,6 +256,12 @@ export function PuzzleScreen() {
               onPress={() => switchMode('random-waits', true)}
               testID="puzzle-mode-random-waits"
             />
+            <ModeChip
+              active={mode === 'random-claim'}
+              label={`Practice: ${t.claimOrPassChallenge}`}
+              onPress={() => switchMode('random-claim', true)}
+              testID="puzzle-mode-random-claim"
+            />
           </View>
 
           {/* Puzzle card */}
@@ -230,6 +271,15 @@ export function PuzzleScreen() {
               pickedDiscardKey={pickedDiscardKey}
               onPick={onPickDiscard}
               onNextRandom={() => switchMode('random-discard', true)}
+              tileW={tileW}
+              tileH={tileH}
+            />
+          ) : puzzle.kind === 'claim-or-pass' ? (
+            <ClaimOrPassCard
+              puzzle={puzzle}
+              pickedKind={pickedClaimKind}
+              onPick={onPickClaim}
+              onNextRandom={() => switchMode('random-claim', true)}
               tileW={tileW}
               tileH={tileH}
             />
@@ -269,6 +319,7 @@ function ModeChip({
       testID={testID}
       accessibilityRole="radio"
       accessibilityState={{ selected: active, checked: active }}
+      aria-checked={active}
       style={({ pressed }) => ({
         paddingHorizontal: 12,
         paddingVertical: 8,
@@ -563,6 +614,156 @@ function FindWaitsCard({
           </View>
         </View>
       )}
+    </GlassCard>
+  );
+}
+
+function ClaimOrPassCard({
+  puzzle,
+  pickedKind,
+  onPick,
+  onNextRandom,
+  tileW,
+  tileH,
+}: {
+  puzzle: ClaimOrPassPuzzle;
+  pickedKind: Claim['kind'] | null;
+  onPick: (kind: Claim['kind']) => void;
+  onNextRandom: () => void;
+  tileW: number;
+  tileH: number;
+}) {
+  const { t } = useI18n();
+  const answered = pickedKind !== null;
+  const graded = answered ? gradeClaimChoice(puzzle, pickedKind) : null;
+
+  return (
+    <GlassCard style={{ padding: 18, gap: 16 }}>
+      <View style={{ gap: 4 }}>
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+            flexWrap: 'wrap',
+          }}
+        >
+          <Text style={TYPE.cardTitle}>{t.puzzleClaimOrPassTitle}</Text>
+          <Pill tone="gold">{`Min ${puzzle.rules.faanMin} faan`}</Pill>
+        </View>
+        <Text style={TYPE.cardSubtitle}>{t.puzzleClaimOrPassSubtitle}</Text>
+      </View>
+
+      {/* Opponent's discarded tile */}
+      <View style={{ alignItems: 'center', gap: 6 }}>
+        <Text style={TYPE.label}>Opponent discarded</Text>
+        <View
+          testID="puzzle-discard-tile"
+          style={{
+            padding: 4,
+            borderRadius: 9,
+            borderWidth: 2,
+            borderColor: MENU.gold,
+            backgroundColor: 'rgba(216,168,90,0.14)',
+          }}
+        >
+          <Tile tile={puzzle.discardedTile} width={tileW + 4} height={tileH + 6} />
+        </View>
+      </View>
+
+      {/* Player's 13-tile hand */}
+      <View
+        testID="puzzle-hand"
+        style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5, justifyContent: 'center' }}
+      >
+        {puzzle.hand.map((tile) => (
+          <Tile key={tileId(tile)} tile={tile} width={tileW} height={tileH} />
+        ))}
+      </View>
+
+      {/* Legal claim action choices */}
+      <View
+        style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }}
+        testID="puzzle-claim-choices"
+      >
+        {puzzle.legalClaims.map((kind) => {
+          const picked = pickedKind === kind;
+          const isBest = answered && puzzle.optimalClaim.kind === kind;
+          return (
+            <Pressable
+              key={kind}
+              disabled={answered}
+              testID={`puzzle-claim-${kind}`}
+              onPress={() => onPick(kind)}
+              accessibilityRole="button"
+              accessibilityLabel={formatClaimChoice(kind)}
+              style={({ pressed }) => ({
+                paddingHorizontal: 16,
+                paddingVertical: 10,
+                borderRadius: 10,
+                borderWidth: 1.5,
+                borderColor: isBest
+                  ? '#6dd19c'
+                  : picked
+                    ? '#eb8f80'
+                    : kind === 'hu'
+                      ? MENU.goldEdge
+                      : MENU.hairline,
+                backgroundColor: isBest
+                  ? 'rgba(58,160,102,0.22)'
+                  : picked
+                    ? 'rgba(177,77,58,0.22)'
+                    : pressed
+                      ? MENU.fillHi
+                      : MENU.fill,
+              })}
+            >
+              <Text
+                style={{
+                  fontSize: 13,
+                  fontWeight: '800',
+                  color: isBest ? '#6dd19c' : picked ? '#eb8f80' : MENU.text,
+                }}
+              >
+                {formatClaimChoice(kind)}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {graded ? (
+        <View
+          testID="puzzle-result"
+          style={{
+            padding: 14,
+            borderRadius: 12,
+            backgroundColor: graded.isOptimal ? 'rgba(58,160,102,0.16)' : 'rgba(177,77,58,0.18)',
+            borderWidth: 1,
+            borderColor: graded.isOptimal ? 'rgba(109,209,156,0.45)' : 'rgba(235,143,128,0.45)',
+            gap: 10,
+          }}
+        >
+          <Text
+            style={{
+              fontSize: 16,
+              fontWeight: '800',
+              color: graded.isOptimal ? '#6dd19c' : '#eb8f80',
+            }}
+          >
+            {graded.isOptimal
+              ? `Optimal call: ${formatClaimChoice(graded.optimalKind)}!`
+              : `Best call was ${formatClaimChoice(graded.optimalKind)}`}
+          </Text>
+          <Text style={[TYPE.body, { color: MENU.text }]}>{puzzle.explanation}</Text>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <GoldButton size="sm" onPress={onNextRandom}>
+              {t.puzzleNextRandom}
+            </GoldButton>
+          </View>
+        </View>
+      ) : null}
     </GlassCard>
   );
 }

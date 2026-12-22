@@ -4,6 +4,7 @@ import {
   PROTOCOL_VERSION,
   type ServerMessage,
 } from '@mahjong/protocol';
+import { type LobbyListFilters, buildLobbyListUrl } from './lobby-filters';
 
 export type TransportStatus = 'connecting' | 'open' | 'closed';
 
@@ -236,12 +237,13 @@ function helloFor(opts: MatchOptions): ClientMessage & { t: 'hello' } {
  * the same port). Mirrors `createOnlineTransport`'s symmetric
  * rewrite of http → ws on the WS upgrade URL.
  */
-export async function fetchLobbyList(host: string): Promise<ListLobbiesResponse | null> {
+export async function fetchLobbyList(
+  host: string,
+  filters?: LobbyListFilters,
+): Promise<ListLobbiesResponse | null> {
   try {
-    const url = new URL('/lobbies', host);
-    if (url.protocol === 'ws:') url.protocol = 'http:';
-    else if (url.protocol === 'wss:') url.protocol = 'https:';
-    const res = await fetch(url.toString(), { method: 'GET' });
+    const endpoint = buildLobbyListUrl(host, filters);
+    const res = await fetch(endpoint, { method: 'GET' });
     if (!res.ok) return null;
     return (await res.json()) as ListLobbiesResponse;
   } catch {

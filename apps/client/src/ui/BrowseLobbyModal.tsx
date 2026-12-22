@@ -1,6 +1,8 @@
-import type { LobbySummary } from '@mahjong/protocol';
+import type { LobbySummary, RuleConfig } from '@mahjong/protocol';
 import { useCallback, useEffect, useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
+import { useI18n } from '../i18n';
+import { type LobbyListFilters, lobbyRuleBadges } from '../net/lobby-filters';
 import { useTransport } from '../net/transport-context';
 import { Modal } from './Modal';
 import { GhostButton, PrimaryButton } from './buttons';
@@ -13,27 +15,32 @@ interface BrowseLobbyModalProps {
 }
 
 type FetchStatus = 'idle' | 'loading' | 'error';
+type FaanFilter = 'any' | RuleConfig['faanMin'];
+type LengthFilter = 'any' | 'endless' | 'east' | 'full';
 
 /**
- * Bottom-sheet modal listing every public match the server currently
- * advertises. Fetches `GET /lobbies` on open + on manual refresh, and
- * surfaces each lobby as a row with host name + player count + a Join
- * affordance.
- *
- * Empty state: friendly nudge that no one's hosting right now. Error
- * state: surfaces the failure (server offline, older server without
- * the endpoint, etc.) — the user retries via the top Refresh button.
- * Loading state: spinner-less "Loading…" line — the lobby list is
- * small enough that a real spinner would feel out of place.
+ * Bottom-sheet modal listing public matches advertised by the server.
+ * Fetches `GET /lobbies` with optional `?faanMin=&matchLength=&hasOpenSeat=`
+ * filters and surfaces each lobby with host name, rule badges, open seat
+ * count, and explicit Join / Watch buttons.
  */
 export function BrowseLobbyModal({ open, onClose, onJoin }: BrowseLobbyModalProps) {
   const transport = useTransport();
+  const { t } = useI18n();
   const [lobbies, setLobbies] = useState<LobbySummary[]>([]);
   const [status, setStatus] = useState<FetchStatus>('idle');
+  const [openOnly, setOpenOnly] = useState(false);
+  const [faanFilter, setFaanFilter] = useState<FaanFilter>('any');
+  const [lengthFilter, setLengthFilter] = useState<LengthFilter>('any');
 
   const refresh = useCallback(async () => {
     setStatus('loading');
-    const res = await transport.fetchOpenLobbies();
+    const filters: LobbyListFilters = {
+      ...(openOnly ? { hasOpenSeat: true } : {}),
+      ...(faanFilter !== 'any' ? { faanMin: faanFilter } : {}),
+      ...(lengthFilter !== 'any' ? { matchLength: lengthFilter } : {}),
+    };
+    const res = await transport.fetchOpenLobbies(filters);
     if (res === null) {
       setLobbies([]);
       setStatus('error');
@@ -41,7 +48,7 @@ export function BrowseLobbyModal({ open, onClose, onJoin }: BrowseLobbyModalProp
     }
     setLobbies(res.lobbies);
     setStatus('idle');
-  }, [transport]);
+  }, [transport, openOnly, faanFilter, lengthFilter]);
 
   useEffect(() => {
     if (open) void refresh();
@@ -49,7 +56,7 @@ export function BrowseLobbyModal({ open, onClose, onJoin }: BrowseLobbyModalProp
 
   return (
     <Modal open={open} onClose={onClose} title="Browse open lobbies" placement="bottom">
-      <View style={{ padding: 16, gap: 12, maxHeight: 520 }}>
+      <View style={{ padding: 16, gap: 12, maxHeight: 560 }}>
         <View
           style={{
             flexDirection: 'row',
@@ -58,14 +65,67 @@ export function BrowseLobbyModal({ open, onClose, onJoin }: BrowseLobbyModalProp
             gap: 8,
           }}
         >
-          <Text style={{ fontSize: 12, color: COLORS.ink3 }}>
+          <Text style={{ fontSize: 12, color: COLORS.ink3, flex: 1 }}>
             Live online matches with at least one human host. Tap Join to take a seat, or Watch to
             spectate.
           </Text>
           <GhostButton onPress={refresh}>Refresh</GhostButton>
         </View>
+
+        {/* Lobby filter chips */}
+        <View style={{ gap: 6 }} testID="lobby-browser-filters">
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+            <FilterChip
+              label={t.lobbyFilterOpenSeats}
+              active={openOnly}
+              role="checkbox"
+              testID="lobby-filter-open-seats"
+              onPress={() => setOpenOnly((v) => !v)}
+            />
+            <View
+              accessibilityRole="radiogroup"
+              accessibilityLabel="Minimum faan filter"
+              style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}
+            >
+              {(['any', 0, 1, 3, 5] as const).map((f) => (
+                <FilterChip
+                  key={String(f)}
+                  label={f === 'any' ? t.lobbyFilterAllFaan : `${f}番+`}
+                  active={faanFilter === f}
+                  role="radio"
+                  testID={`lobby-filter-faan-${f}`}
+                  onPress={() => setFaanFilter(f)}
+                />
+              ))}
+            </View>
+          </View>
+          <View
+            accessibilityRole="radiogroup"
+            accessibilityLabel="Match length filter"
+            style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}
+          >
+            {(
+              [
+                { value: 'any', label: t.lobbyFilterAllLengths },
+                { value: 'endless', label: 'Endless' },
+                { value: 'east', label: 'East' },
+                { value: 'full', label: '4-Wind' },
+              ] as const
+            ).map((opt) => (
+              <FilterChip
+                key={opt.value}
+                label={opt.label}
+                active={lengthFilter === opt.value}
+                role="radio"
+                testID={`lobby-filter-length-${opt.value}`}
+                onPress={() => setLengthFilter(opt.value)}
+              />
+            ))}
+          </View>
+        </View>
+
         <StatusBanner status={status} hasLobbies={lobbies.length > 0} />
-        <ScrollView style={{ maxHeight: 380 }} contentContainerStyle={{ gap: 8 }}>
+        <ScrollView style={{ maxHeight: 340 }} contentContainerStyle={{ gap: 8 }}>
           {lobbies.map((l) => (
             <LobbyRow
               key={l.code}
@@ -83,6 +143,48 @@ export function BrowseLobbyModal({ open, onClose, onJoin }: BrowseLobbyModalProp
         </ScrollView>
       </View>
     </Modal>
+  );
+}
+
+function FilterChip({
+  label,
+  active,
+  role,
+  testID,
+  onPress,
+}: {
+  label: string;
+  active: boolean;
+  role: 'radio' | 'checkbox';
+  testID: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      testID={testID}
+      accessibilityRole={role}
+      accessibilityState={{ checked: active, selected: active }}
+      aria-checked={active}
+      style={({ pressed }) => ({
+        paddingHorizontal: 9,
+        paddingVertical: 5,
+        borderRadius: 999,
+        borderWidth: 1,
+        borderColor: active ? COLORS.red : COLORS.hairline,
+        backgroundColor: active ? COLORS.accentSalmonSwatch : pressed ? COLORS.creamLow : 'white',
+      })}
+    >
+      <Text
+        style={{
+          fontSize: 11,
+          fontWeight: active ? '800' : '600',
+          color: active ? COLORS.red : COLORS.ink,
+        }}
+      >
+        {label}
+      </Text>
+    </Pressable>
   );
 }
 
@@ -131,10 +233,8 @@ function LobbyRow({ lobby, onJoin, onWatch }: LobbyRowProps) {
   const seatsTaken = lobby.humanCount + lobby.botCount;
   const seatsOpen = lobby.totalSeats - seatsTaken;
   const canJoin = seatsOpen > 0;
-  // The whole row is no longer a single Pressable — when both Join and
-  // Watch are available the outer press surface would have to pick one,
-  // which is ambiguous. Render as a non-interactive card and put the
-  // affordances on explicit buttons.
+  const badges = lobbyRuleBadges(lobby);
+
   return (
     <View
       style={{
@@ -150,7 +250,7 @@ function LobbyRow({ lobby, onJoin, onWatch }: LobbyRowProps) {
       }}
     >
       <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           <Text style={{ fontSize: 14, fontWeight: '900', color: COLORS.ink }} numberOfLines={1}>
             {lobby.hostName ?? '(no host)'}
           </Text>
@@ -178,6 +278,21 @@ function LobbyRow({ lobby, onJoin, onWatch }: LobbyRowProps) {
               </Text>
             </View>
           ) : null}
+          {badges.map((badge) => (
+            <View
+              key={badge}
+              style={{
+                paddingHorizontal: 6,
+                paddingVertical: 2,
+                borderRadius: 6,
+                backgroundColor: COLORS.creamLow,
+                borderWidth: 1,
+                borderColor: COLORS.hairline,
+              }}
+            >
+              <Text style={{ fontSize: 9, fontWeight: '800', color: COLORS.ink3 }}>{badge}</Text>
+            </View>
+          ))}
         </View>
         <Text style={{ fontSize: 11, color: COLORS.ink3 }}>
           {lobby.humanCount} human{lobby.humanCount === 1 ? '' : 's'}

@@ -146,6 +146,15 @@ export interface MessageCatalog {
   tenpaiQualifies: string;
   tenpaiDead: string;
   podiumBackToTable: string;
+  // Wave 8: Claim-or-Pass puzzles, All-Seats review, Rematch, Lobby filters
+  claimOrPassChallenge: string;
+  puzzleClaimOrPassTitle: string;
+  puzzleClaimOrPassSubtitle: string;
+  reviewAllSeats: string;
+  podiumRematch: string;
+  lobbyFilterOpenSeats: string;
+  lobbyFilterAllFaan: string;
+  lobbyFilterAllLengths: string;
 }
 
 const EN: MessageCatalog = {
@@ -271,6 +280,15 @@ const EN: MessageCatalog = {
   tenpaiQualifies: 'Qualifies',
   tenpaiDead: 'Dead (0 left)',
   podiumBackToTable: 'Back to table',
+  claimOrPassChallenge: 'Claim or Pass',
+  puzzleClaimOrPassTitle: 'Claim or Pass (13 tiles + discard)',
+  puzzleClaimOrPassSubtitle:
+    'An opponent just discarded the highlighted tile. Choose the optimal claim or pass.',
+  reviewAllSeats: 'All seats',
+  podiumRematch: 'Rematch',
+  lobbyFilterOpenSeats: 'Open seats',
+  lobbyFilterAllFaan: 'Any faan',
+  lobbyFilterAllLengths: 'Any length',
 };
 
 const ZH_HK: MessageCatalog = {
@@ -390,6 +408,14 @@ const ZH_HK: MessageCatalog = {
   tenpaiQualifies: '符合起糊',
   tenpaiDead: '已斷張（剩 0）',
   podiumBackToTable: '返回牌桌',
+  claimOrPassChallenge: '鳴牌或過',
+  puzzleClaimOrPassTitle: '鳴牌決策（13 隻 + 對手捨牌）',
+  puzzleClaimOrPassSubtitle: '對手剛打出標示的麻雀牌，請選擇最佳鳴牌或過牌。',
+  reviewAllSeats: '全場準確率',
+  podiumRematch: '再來一局',
+  lobbyFilterOpenSeats: '有空位',
+  lobbyFilterAllFaan: '不限番數',
+  lobbyFilterAllLengths: '不限局制',
 };
 
 const ZH_HANS: MessageCatalog = {
@@ -509,6 +535,14 @@ const ZH_HANS: MessageCatalog = {
   tenpaiQualifies: '符合起和',
   tenpaiDead: '已绝张（剩 0）',
   podiumBackToTable: '返回牌桌',
+  claimOrPassChallenge: '鸣牌或过',
+  puzzleClaimOrPassTitle: '鸣牌决策（13 张 + 对手舍牌）',
+  puzzleClaimOrPassSubtitle: '对手刚打出高亮牌，请选择最佳鸣牌或过牌。',
+  reviewAllSeats: '全场准确率',
+  podiumRematch: '再来一局',
+  lobbyFilterOpenSeats: '有空位',
+  lobbyFilterAllFaan: '不限番数',
+  lobbyFilterAllLengths: '不限局制',
 };
 
 export const MESSAGES: Record<Locale, MessageCatalog> = {

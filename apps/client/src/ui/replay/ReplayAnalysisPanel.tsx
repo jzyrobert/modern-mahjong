@@ -4,6 +4,7 @@ import {
   SEATS,
   type Seat,
   analyzeDiscardDecision,
+  compareSeatAccuracy,
   sameFace,
   sortHand,
   tileId,
@@ -63,6 +64,10 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
     () => (open ? buildReplayReview(rawFrames, selectedSeat, visibleSeqs) : null),
     [open, rawFrames, selectedSeat, visibleSeqs],
   );
+  const allSeatsAccuracy = useMemo(
+    () => (open ? compareSeatAccuracy(rawFrames, { includeClaims: true }) : []),
+    [open, rawFrames],
+  );
 
   const guessMove = useMemo(
     () =>
@@ -115,7 +120,11 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
         }}
       >
         {/* Seat picker */}
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+        <View
+          accessibilityRole="radiogroup"
+          accessibilityLabel="Select player to review"
+          style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}
+        >
           {SEATS.map((seat) => {
             const active = selectedSeat === seat;
             const name = header.players[seat]?.displayName ?? `Seat ${seat}`;
@@ -125,6 +134,7 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                 onPress={() => setSelectedSeat(seat)}
                 accessibilityRole="radio"
                 accessibilityState={{ selected: active, checked: active }}
+                aria-checked={active}
                 style={{
                   paddingHorizontal: 10,
                   paddingVertical: 6,
@@ -323,6 +333,66 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                 )
               ) : null}
             </View>
+
+            {/* All seats accuracy comparison */}
+            {allSeatsAccuracy.length > 0 ? (
+              <View style={{ gap: 8 }} testID="replay-all-seats-accuracy">
+                <Text style={TYPE.label}>{t.reviewAllSeats}</Text>
+                <View style={{ gap: 6 }}>
+                  {allSeatsAccuracy.map((entry) => {
+                    const name = header.players[entry.seat]?.displayName ?? `Seat ${entry.seat}`;
+                    const isSelected = entry.seat === selectedSeat;
+                    return (
+                      <Pressable
+                        key={entry.seat}
+                        onPress={() => setSelectedSeat(entry.seat)}
+                        accessibilityRole="button"
+                        style={({ pressed }) => ({
+                          paddingHorizontal: 10,
+                          paddingVertical: 8,
+                          borderRadius: 10,
+                          backgroundColor: isSelected
+                            ? MENU.goldTint
+                            : pressed
+                              ? G.surfaceHi
+                              : G.surface,
+                          borderWidth: 1,
+                          borderColor: isSelected ? MENU.goldEdge : G.hairline,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 8,
+                        })}
+                      >
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <Text
+                            style={{ fontSize: 12, fontWeight: '800', color: G.text }}
+                            numberOfLines={1}
+                          >
+                            {name}
+                          </Text>
+                          <Text style={[TYPE.small, { color: G.text2 }]}>
+                            {`${entry.optimal} optimal · ${entry.blunders} mistake${entry.blunders === 1 ? '' : 's'} (${entry.decisions})`}
+                          </Text>
+                        </View>
+                        <Text
+                          style={[
+                            TYPE.mono,
+                            {
+                              fontSize: 14,
+                              fontWeight: '800',
+                              color: entry.accuracyPct >= 80 ? '#6dd19c' : MENU.goldHi,
+                            },
+                          ]}
+                        >
+                          {`${entry.accuracyPct}%`}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            ) : null}
 
             {/* Key turning points */}
             <View style={{ gap: 8 }}>

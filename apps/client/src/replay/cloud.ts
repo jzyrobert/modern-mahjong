@@ -243,3 +243,21 @@ export async function fetchSharedReplays(opts: {
     return { ok: false, error: 'Could not reach the server to browse community replays.' };
   }
 }
+
+/**
+ * Format compact metadata badges (e.g. `"2 hands · 6 faan · ONLINE"`) for a
+ * community replay list item when the server supplied extracted metadata.
+ */
+export function formatCommunityReplayMeta(item: CloudReplayListItem): string | null {
+  const parts: string[] = [];
+  if (typeof item.handsCount === 'number' && item.handsCount > 0) {
+    parts.push(`${item.handsCount} hand${item.handsCount === 1 ? '' : 's'}`);
+  }
+  if (typeof item.maxFaan === 'number' && item.maxFaan > 0) {
+    parts.push(`${item.maxFaan} faan`);
+  }
+  if (item.mode === 'online' || item.mode === 'solo' || item.mode === 'lan') {
+    parts.push(item.mode.toUpperCase());
+  }
+  return parts.length > 0 ? parts.join(' · ') : null;
+}

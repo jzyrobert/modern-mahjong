@@ -311,6 +311,7 @@ export function RulePanel({
                         accessibilityRole="radio"
                         accessibilityLabel={`${t.rulePresetsLabel}: ${opt.label}`}
                         accessibilityState={{ selected: active, checked: active, disabled }}
+                        aria-checked={active}
                         style={({ pressed }) => ({
                           borderWidth: 1,
                           borderColor: active ? pal.chipActiveBorder : pal.chipBorder,

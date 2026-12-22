@@ -3,6 +3,8 @@ import { nextDealer, sameTile, sortHand, tileId } from '@mahjong/game-logic';
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useI18n } from '../i18n';
+import { buildRematchAction } from '../net/rematch';
+import { useTransport } from '../net/transport-context';
 import { useRecorder } from '../replay/recorder';
 import { nameForSeat, useGame } from '../state/game';
 import { randomSeed } from '../util';
@@ -63,6 +65,7 @@ export function ResultPanel({
   const state = useGame((s) => s.state);
   const lobby = useGame((s) => s.lobby);
   const matchSummary = useGame((s) => s.matchSummary);
+  const transport = useTransport();
   const { t } = useI18n();
   const [breakdownOpen, setBreakdownOpen] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
@@ -71,6 +74,12 @@ export function ResultPanel({
   const dealerForNext = nextDealer(state);
   const glass = theme === 'glass';
   const startNext = () => onAction({ t: 'startHand', seed: randomSeed(), dealer: dealerForNext });
+  const onRematch = isHost
+    ? () => {
+        setSummaryOpen(false);
+        transport.send(buildRematchAction(randomSeed()));
+      }
+    : undefined;
 
   const winnerName =
     r.kind === 'win' ? (r.winner === mySeat ? 'You' : nameForSeat(lobby, r.winner)) : '';
@@ -197,6 +206,7 @@ export function ResultPanel({
           mySeat={mySeat}
           onClose={() => setSummaryOpen(false)}
           onLeave={onLeave}
+          onRematch={onRematch}
         />
       </View>
     );
@@ -265,6 +275,7 @@ export function ResultPanel({
         mySeat={mySeat}
         onClose={() => setSummaryOpen(false)}
         onLeave={onLeave}
+        onRematch={onRematch}
       />
     </View>
   );

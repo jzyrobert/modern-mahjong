@@ -15,6 +15,8 @@ interface MatchSummaryModalProps {
   mySeat: Seat | null;
   onClose: () => void;
   onLeave: () => void;
+  /** Host-only rematch callback sending `startHand` with `resetMatch: true`. */
+  onRematch?: (() => void) | undefined;
 }
 
 const G = GLASS_SHEET;
@@ -30,6 +32,7 @@ export function MatchSummaryModal({
   mySeat,
   onClose,
   onLeave,
+  onRematch,
 }: MatchSummaryModalProps) {
   const { t } = useI18n();
   if (!summary) return null;
@@ -148,13 +151,20 @@ export function MatchSummaryModal({
           })}
         </View>
 
-        <View style={{ flexDirection: 'row', gap: 10, justifyContent: 'flex-end' }}>
+        <View
+          style={{ flexDirection: 'row', gap: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}
+        >
           <GlassButton size="md" onPress={onClose}>
             {t.podiumBackToTable}
           </GlassButton>
-          <GoldButton size="md" onPress={onLeave}>
+          {onRematch ? (
+            <GoldButton size="md" testID="rematch-button" onPress={onRematch}>
+              {t.podiumRematch}
+            </GoldButton>
+          ) : null}
+          <GlassButton size="md" onPress={onLeave}>
             {t.menuLeaveMatch}
-          </GoldButton>
+          </GlassButton>
         </View>
       </SheetBody>
     </Modal>

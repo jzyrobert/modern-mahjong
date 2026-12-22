@@ -862,6 +862,7 @@ function RulesBody({ rules, disabled, onSet }: RulesBodyProps) {
               accessibilityRole="radio"
               accessibilityLabel={`Presets: ${PRESET_SHORT_LABELS[preset.id]}`}
               accessibilityState={{ selected: active, checked: active, disabled }}
+              aria-checked={active}
               style={({ pressed }) => ({
                 borderWidth: 1,
                 borderColor: active ? COLORS.red : COLORS.hairline,
