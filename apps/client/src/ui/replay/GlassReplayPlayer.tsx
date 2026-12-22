@@ -7,9 +7,10 @@ import { ReplayTable3D, replayHudLayout } from '../../three/entry';
 import { Tile } from '../Tile';
 import { type Position, SEAT_COLOR } from '../match/seatColor';
 import { GlassCard } from '../menu/GlassCard';
-import { ChevronLeftIcon, TrashIcon } from '../menu/icons';
+import { ChevronLeftIcon, TrashIcon, TrophyIcon } from '../menu/icons';
 import { MENU, TYPE, webStyle } from '../menu/theme';
 import { GlassScrubber } from './GlassScrubber';
+import { ReplayAnalysisPanel } from './ReplayAnalysisPanel';
 import { useChapters } from './chapters';
 import {
   ChromeIconButton,
@@ -113,6 +114,7 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
     [width, height, insets],
   );
   const [tableFailed, setTableFailed] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
 
   const me = povSeat(pov, header.localSeat);
   const positions = useMemo(() => positionMapFor(pov, header.localSeat), [pov, header.localSeat]);
@@ -185,43 +187,54 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
       <TableFallback me={me} />
     );
 
-  const chromeButtons = actions ? (
+  const chromeButtons = (
     <>
       <ChromeIconButton
-        label="← Library"
-        icon={<ChevronLeftIcon size={12} color={iconColor} />}
-        onPress={actions.onBack}
+        label="Review decisions"
+        icon={<TrophyIcon size={15} color={MENU.goldHi} />}
+        onPress={() => setReviewOpen(true)}
         size={buttonSize}
-        testID="replay-back"
+        testID="replay-review"
       />
-      <ChromeIconButton
-        label="Export replay JSON"
-        icon={<ExportIcon size={16} color={iconColor} />}
-        onPress={actions.onExport}
-        size={buttonSize}
-        testID="replay-export"
-      />
-      {actions.onShare ? (
-        <ChromeIconButton
-          label="Share link"
-          icon={<ShareLinkIcon size={15} color={MENU.goldHi} />}
-          onPress={actions.onShare}
-          size={buttonSize}
-          testID="replay-share"
-        />
-      ) : null}
-      {actions.onDelete ? (
-        <ChromeIconButton
-          label="Delete replay"
-          icon={<TrashIcon size={15} color="#e59a8b" />}
-          onPress={actions.onDelete}
-          size={buttonSize}
-          danger
-          testID="replay-delete"
-        />
+      {actions ? (
+        <>
+          <ChromeIconButton
+            label="← Library"
+            icon={<ChevronLeftIcon size={12} color={iconColor} />}
+            onPress={actions.onBack}
+            size={buttonSize}
+            testID="replay-back"
+          />
+          <ChromeIconButton
+            label="Export replay JSON"
+            icon={<ExportIcon size={16} color={iconColor} />}
+            onPress={actions.onExport}
+            size={buttonSize}
+            testID="replay-export"
+          />
+          {actions.onShare ? (
+            <ChromeIconButton
+              label="Share link"
+              icon={<ShareLinkIcon size={15} color={MENU.goldHi} />}
+              onPress={actions.onShare}
+              size={buttonSize}
+              testID="replay-share"
+            />
+          ) : null}
+          {actions.onDelete ? (
+            <ChromeIconButton
+              label="Delete replay"
+              icon={<TrashIcon size={15} color="#e59a8b" />}
+              onPress={actions.onDelete}
+              size={buttonSize}
+              danger
+              testID="replay-delete"
+            />
+          ) : null}
+        </>
       ) : null}
     </>
-  ) : null;
+  );
 
   const youBadge = (
     <ReplaySeatBadge {...badgeFor(me)} fluid dense={compact} testID="replay-you-badge" />
@@ -410,6 +423,7 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
           )}
         </View>
       )}
+      <ReplayAnalysisPanel open={reviewOpen} onClose={() => setReviewOpen(false)} />
     </View>
   );
 }

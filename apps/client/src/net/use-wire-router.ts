@@ -93,7 +93,7 @@ export function useWireRouter({
       const isStateUpdate = m.t === 'state' || m.t === 'delta' || m.t === 'lobby';
       switch (m.t) {
         case 'state': {
-          setState(m.state, m.you);
+          setState(m.state, m.you, m.matchSummary);
           const join = reconnectInfoRef.current;
           if (m.reconnectToken && join && join.kind !== 'solo') {
             setReconnectToken(join.code, m.reconnectToken);

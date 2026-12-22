@@ -2,6 +2,7 @@ import { FAAN_OPTIONS, type MatchLength, type PayoutMode } from '@mahjong/game-l
 import type { Action, RuleConfig } from '@mahjong/protocol';
 import { createContext, useContext, useState } from 'react';
 import { Pressable, Switch, Text, TextInput, View } from 'react-native';
+import { useI18n } from '../i18n';
 import { useGame } from '../state/game';
 import { COLORS, SWITCH_TRACK } from './colors';
 import { GLASS_SWITCH, glassSwitchProps } from './match/sheetTheme';
@@ -137,6 +138,7 @@ export function RulePanel({
   hideDisabledTimeout = false,
 }: RulePanelProps) {
   const pal = PALETTES[theme];
+  const { t } = useI18n();
   const [open, setOpen] = useState(!collapsible);
   // In compact 3D phone-landscape/sideScene layouts, keep advanced scoring &
   // match-length options tucked behind a lightweight disclosure so the panel
@@ -169,6 +171,7 @@ export function RulePanel({
   const activeLength: MatchLength = rules.matchLength ?? 'endless';
   const activePayout: PayoutMode = rules.payoutMode ?? 'linear';
   const activeFaanCap = rules.faanMax === undefined || rules.faanMax >= 100 ? 100 : rules.faanMax;
+  const activeExtendedYaku = rules.extendedYaku === true;
 
   const glass = theme === 'glass';
   const extraParts: string[] = [];
@@ -177,6 +180,7 @@ export function RulePanel({
   }
   if (activePayout === 'hk-exponential') extraParts.push('HK 2^faan');
   if (activeFaanCap < 100) extraParts.push(`cap ${activeFaanCap}`);
+  if (activeExtendedYaku) extraParts.push('Extended yaku');
   const summary = `Min ${rules.faanMin} faan · ${
     turnTimerOff ? 'no timer' : `${Math.round(rules.turnTimeoutMs / 1000)} s turns`
   }${extraParts.length > 0 ? ` · ${extraParts.join(' · ')}` : ''}`;
@@ -362,6 +366,13 @@ export function RulePanel({
                     onSelect={(faanMax) => set({ faanMax })}
                   />
                 </Row>
+
+                <ToggleRow
+                  label={t.extendedYakuLabel}
+                  value={activeExtendedYaku}
+                  onChange={(extendedYaku) => set({ extendedYaku })}
+                  disabled={disabled}
+                />
               </>
             ) : null}
 

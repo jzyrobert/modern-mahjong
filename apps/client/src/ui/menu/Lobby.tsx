@@ -211,6 +211,9 @@ function DesktopLobby() {
       <GoldButton full onPress={transport.joinSolo} occlude>
         {t.playVsBots}
       </GoldButton>
+      <GlassButton full testID="daily-puzzle-button" onPress={() => router.push('/puzzle')}>
+        {t.dailyPuzzle}
+      </GlassButton>
     </ModeCard>
   );
 

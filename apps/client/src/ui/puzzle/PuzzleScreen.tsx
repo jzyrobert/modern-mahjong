@@ -1,0 +1,566 @@
+import {
+  type BestDiscardPuzzle,
+  type FindWaitsPuzzle,
+  HONORS,
+  type Tile as MTile,
+  SUITS,
+  type SuitRank,
+  type TacticalPuzzle,
+  faceKey,
+  generateTacticalPuzzle,
+  sameFace,
+  tileId,
+  tileLabel,
+} from '@mahjong/game-logic';
+import { useRouter } from 'expo-router';
+import { useMemo, useState } from 'react';
+import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useI18n } from '../../i18n';
+import { todayDateKey, usePuzzleStreak } from '../../state/puzzle-streak';
+import { Tile } from '../Tile';
+import { GlassCard } from '../menu/GlassCard';
+import { LobbyBackdrop } from '../menu/LobbyBackdrop';
+import { GlassButton, GoldButton, Pill } from '../menu/MenuButtons';
+import { ChevronLeftIcon, TrophyIcon } from '../menu/icons';
+import { MENU, TYPE, heading } from '../menu/theme';
+
+type Mode = 'daily-discard' | 'daily-waits' | 'random-discard' | 'random-waits';
+
+const RANKS: readonly SuitRank[] = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+
+const ALL_34_GROUPS: ReadonlyArray<{ label: string; tiles: readonly MTile[] }> = [
+  ...SUITS.map((suit) => ({
+    label: suit === 'man' ? 'Man (萬)' : suit === 'pin' ? 'Pin (筒)' : 'Sou (索)',
+    tiles: RANKS.map((rank) => ({ kind: 'suit' as const, suit, rank, copy: 0 as const })),
+  })),
+  {
+    label: 'Honors',
+    tiles: HONORS.map((honor) => ({ kind: 'honor' as const, honor, copy: 0 as const })),
+  },
+];
+
+/**
+ * `/puzzle` — Daily & random tactical mahjong puzzle trainer powered by
+ * `generateTacticalPuzzle` from `@mahjong/game-logic`.
+ */
+export function PuzzleScreen() {
+  const router = useRouter();
+  const { t } = useI18n();
+  const { width } = useWindowDimensions();
+  const compact = width < 520;
+  const dateKey = useMemo(() => todayDateKey(), []);
+  const streak = usePuzzleStreak((s) => s.streak);
+  const markDailySolved = usePuzzleStreak((s) => s.markDailySolved);
+
+  const [mode, setMode] = useState<Mode>('daily-discard');
+  const [randomSeedCounter, setRandomSeedCounter] = useState(1);
+
+  const puzzle: TacticalPuzzle = useMemo(() => {
+    if (mode === 'daily-discard') {
+      return generateTacticalPuzzle(`${dateKey}:discard`, { kind: 'best-discard' });
+    }
+    if (mode === 'daily-waits') {
+      return generateTacticalPuzzle(`${dateKey}:waits`, { kind: 'find-waits' });
+    }
+    if (mode === 'random-discard') {
+      return generateTacticalPuzzle(`rand-discard-${dateKey}-${randomSeedCounter}`, {
+        kind: 'best-discard',
+      });
+    }
+    return generateTacticalPuzzle(`rand-waits-${dateKey}-${randomSeedCounter}`, {
+      kind: 'find-waits',
+    });
+  }, [mode, dateKey, randomSeedCounter]);
+
+  const isDaily = mode === 'daily-discard' || mode === 'daily-waits';
+  const solvedToday = streak.solvedDates.includes(dateKey);
+
+  // Best-discard state
+  const [pickedDiscardKey, setPickedDiscardKey] = useState<number | null>(null);
+  // Find-waits state
+  const [selectedWaitKeys, setSelectedWaitKeys] = useState<number[]>([]);
+  const [waitsSubmitted, setWaitsSubmitted] = useState(false);
+
+  const switchMode = (next: Mode, bumpSeed = false) => {
+    setMode(next);
+    if (bumpSeed) setRandomSeedCounter((n) => n + 1);
+    setPickedDiscardKey(null);
+    setSelectedWaitKeys([]);
+    setWaitsSubmitted(false);
+  };
+
+  const onPickDiscard = (tile: MTile) => {
+    if (puzzle.kind !== 'best-discard' || pickedDiscardKey !== null) return;
+    const fk = faceKey(tile);
+    setPickedDiscardKey(fk);
+    const isOptimal = puzzle.optimalTiles.some((opt) => sameFace(opt, tile));
+    if (isOptimal && isDaily) {
+      markDailySolved(dateKey);
+    }
+  };
+
+  const toggleWaitChoice = (tile: MTile) => {
+    if (waitsSubmitted) return;
+    const fk = faceKey(tile);
+    setSelectedWaitKeys((prev) =>
+      prev.includes(fk) ? prev.filter((x) => x !== fk) : [...prev, fk],
+    );
+  };
+
+  const submitWaits = () => {
+    if (puzzle.kind !== 'find-waits' || waitsSubmitted) return;
+    setWaitsSubmitted(true);
+    const expected = new Set(puzzle.waits.map(faceKey));
+    const chosen = new Set(selectedWaitKeys);
+    const exactMatch = expected.size === chosen.size && [...expected].every((k) => chosen.has(k));
+    if (exactMatch && isDaily) {
+      markDailySolved(dateKey);
+    }
+  };
+
+  const tileW = compact ? 36 : 46;
+  const tileH = compact ? 50 : 64;
+
+  return (
+    <View style={{ flex: 1, backgroundColor: MENU.void0 }} testID="puzzle-screen">
+      <LobbyBackdrop scene={false} backs={false} glow={{ x: 0.5, y: 0.25 }} />
+      <SafeAreaView style={{ flex: 1 }} edges={['top', 'bottom']}>
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={{
+            padding: compact ? 14 : 24,
+            paddingBottom: 40,
+            maxWidth: 880,
+            width: '100%',
+            alignSelf: 'center',
+            gap: 16,
+          }}
+        >
+          {/* Top navigation + streak pill */}
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+              flexWrap: 'wrap',
+            }}
+          >
+            <GlassButton
+              size="sm"
+              testID="puzzle-back-button"
+              icon={<ChevronLeftIcon size={12} color={MENU.text2} />}
+              onPress={() => router.replace('/')}
+            >
+              Lobby
+            </GlassButton>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Pill tone="gold">
+                {`Streak ${streak.currentStreak} · Best ${streak.bestStreak}`}
+              </Pill>
+              {solvedToday ? (
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 4,
+                    paddingHorizontal: 9,
+                    paddingVertical: 4,
+                    borderRadius: 999,
+                    backgroundColor: MENU.successTint,
+                    borderWidth: 1,
+                    borderColor: 'rgba(109,209,156,0.45)',
+                  }}
+                >
+                  <TrophyIcon size={12} color="#6dd19c" />
+                  <Text style={{ fontSize: 11, fontWeight: '800', color: '#6dd19c' }}>
+                    Today solved
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+          </View>
+
+          {/* Header */}
+          <View style={{ gap: 6 }}>
+            <Text style={TYPE.label}>{isDaily ? `Daily · ${dateKey}` : t.randomPractice}</Text>
+            <Text accessibilityRole="header" style={heading(compact ? 26 : 34)}>
+              {t.dailyPuzzle}
+            </Text>
+            <Text style={TYPE.body}>{t.dailyPuzzleSubtitle}</Text>
+          </View>
+
+          {/* Mode tabs */}
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            <ModeChip
+              active={mode === 'daily-discard'}
+              label={`Daily: ${t.bestDiscardChallenge}`}
+              onPress={() => switchMode('daily-discard')}
+              testID="puzzle-mode-daily-discard"
+            />
+            <ModeChip
+              active={mode === 'daily-waits'}
+              label={`Daily: ${t.findWaitsChallenge}`}
+              onPress={() => switchMode('daily-waits')}
+              testID="puzzle-mode-daily-waits"
+            />
+            <ModeChip
+              active={mode === 'random-discard'}
+              label={`Practice: ${t.bestDiscardChallenge}`}
+              onPress={() => switchMode('random-discard', true)}
+              testID="puzzle-mode-random-discard"
+            />
+            <ModeChip
+              active={mode === 'random-waits'}
+              label={`Practice: ${t.findWaitsChallenge}`}
+              onPress={() => switchMode('random-waits', true)}
+              testID="puzzle-mode-random-waits"
+            />
+          </View>
+
+          {/* Puzzle card */}
+          {puzzle.kind === 'best-discard' ? (
+            <BestDiscardCard
+              puzzle={puzzle}
+              pickedDiscardKey={pickedDiscardKey}
+              onPick={onPickDiscard}
+              onNextRandom={() => switchMode('random-discard', true)}
+              tileW={tileW}
+              tileH={tileH}
+            />
+          ) : (
+            <FindWaitsCard
+              puzzle={puzzle}
+              selectedWaitKeys={selectedWaitKeys}
+              submitted={waitsSubmitted}
+              onToggle={toggleWaitChoice}
+              onSubmit={submitWaits}
+              onNextRandom={() => switchMode('random-waits', true)}
+              tileW={tileW}
+              tileH={tileH}
+              compact={compact}
+            />
+          )}
+        </ScrollView>
+      </SafeAreaView>
+    </View>
+  );
+}
+
+function ModeChip({
+  active,
+  label,
+  onPress,
+  testID,
+}: {
+  active: boolean;
+  label: string;
+  onPress: () => void;
+  testID: string;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      testID={testID}
+      accessibilityRole="radio"
+      accessibilityState={{ selected: active }}
+      style={({ pressed }) => ({
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: active ? MENU.goldEdge : MENU.hairline,
+        backgroundColor: active ? MENU.goldTint : pressed ? MENU.fillHi : MENU.fill,
+      })}
+    >
+      <Text
+        style={{
+          fontSize: 12,
+          fontWeight: active ? '800' : '600',
+          color: active ? MENU.goldHi : MENU.text2,
+        }}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+function BestDiscardCard({
+  puzzle,
+  pickedDiscardKey,
+  onPick,
+  onNextRandom,
+  tileW,
+  tileH,
+}: {
+  puzzle: BestDiscardPuzzle;
+  pickedDiscardKey: number | null;
+  onPick: (t: MTile) => void;
+  onNextRandom: () => void;
+  tileW: number;
+  tileH: number;
+}) {
+  const optimalKeys = useMemo(() => new Set(puzzle.optimalTiles.map(faceKey)), [puzzle]);
+  const answered = pickedDiscardKey !== null;
+  const isCorrect = answered && optimalKeys.has(pickedDiscardKey);
+  const pickedRank = answered
+    ? (puzzle.ranked.find((r) => faceKey(r.tile) === pickedDiscardKey) ?? null)
+    : null;
+
+  return (
+    <GlassCard style={{ padding: 18, gap: 16 }}>
+      <View style={{ gap: 4 }}>
+        <Text style={TYPE.cardTitle}>Best Discard (14 tiles)</Text>
+        <Text style={TYPE.cardSubtitle}>
+          Tap the tile you would discard to maximize shanten and live tile acceptance (ukeire).
+        </Text>
+      </View>
+
+      <View
+        testID="puzzle-hand"
+        style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5, justifyContent: 'center' }}
+      >
+        {puzzle.hand.map((tile) => {
+          const fk = faceKey(tile);
+          const picked = pickedDiscardKey === fk;
+          const isBest = answered && optimalKeys.has(fk);
+          return (
+            <Pressable
+              key={tileId(tile)}
+              disabled={answered}
+              onPress={() => onPick(tile)}
+              accessibilityRole="button"
+              accessibilityLabel={`Discard ${tileLabel(tile)}`}
+              style={({ pressed }) => ({
+                padding: 2,
+                borderRadius: 7,
+                borderWidth: 2,
+                borderColor: isBest
+                  ? '#6dd19c'
+                  : picked
+                    ? '#eb8f80'
+                    : pressed
+                      ? MENU.gold
+                      : 'transparent',
+                transform: [{ translateY: picked || isBest ? -5 : pressed ? -3 : 0 }],
+              })}
+            >
+              <Tile tile={tile} width={tileW} height={tileH} />
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {answered ? (
+        <View
+          testID="puzzle-result"
+          style={{
+            padding: 14,
+            borderRadius: 12,
+            backgroundColor: isCorrect ? 'rgba(58,160,102,0.16)' : 'rgba(177,77,58,0.18)',
+            borderWidth: 1,
+            borderColor: isCorrect ? 'rgba(109,209,156,0.45)' : 'rgba(235,143,128,0.45)',
+            gap: 10,
+          }}
+        >
+          <Text
+            style={{
+              fontSize: 16,
+              fontWeight: '800',
+              color: isCorrect ? '#6dd19c' : '#eb8f80',
+            }}
+          >
+            {isCorrect
+              ? 'Optimal discard!'
+              : `Not quite — ${pickedRank ? `${pickedRank.shanten}-shanten, ${pickedRank.ukeire} live tiles` : 'sub-optimal'}`}
+          </Text>
+          <Text style={[TYPE.body, { color: MENU.text }]}>{puzzle.explanation}</Text>
+
+          <View style={{ gap: 6 }}>
+            <Text style={TYPE.label}>Top candidates</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {puzzle.ranked.slice(0, 4).map((r) => (
+                <View
+                  key={faceKey(r.tile)}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 8,
+                    paddingHorizontal: 10,
+                    paddingVertical: 6,
+                    borderRadius: 10,
+                    backgroundColor: 'rgba(255,255,255,0.05)',
+                    borderWidth: 1,
+                    borderColor: optimalKeys.has(faceKey(r.tile))
+                      ? 'rgba(109,209,156,0.45)'
+                      : MENU.hairline,
+                  }}
+                >
+                  <Tile tile={r.tile} width={26} height={36} />
+                  <View>
+                    <Text style={{ fontSize: 12, fontWeight: '800', color: MENU.text }}>
+                      {tileLabel(r.tile)}
+                    </Text>
+                    <Text style={{ fontSize: 11, color: MENU.text2 }}>
+                      {r.shanten === 0 ? 'Tenpai' : `${r.shanten}-shanten`} · {r.ukeire} live
+                    </Text>
+                  </View>
+                </View>
+              ))}
+            </View>
+          </View>
+
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+            <GoldButton size="sm" onPress={onNextRandom}>
+              Next random puzzle
+            </GoldButton>
+          </View>
+        </View>
+      ) : null}
+    </GlassCard>
+  );
+}
+
+function FindWaitsCard({
+  puzzle,
+  selectedWaitKeys,
+  submitted,
+  onToggle,
+  onSubmit,
+  onNextRandom,
+  tileW,
+  tileH,
+  compact,
+}: {
+  puzzle: FindWaitsPuzzle;
+  selectedWaitKeys: readonly number[];
+  submitted: boolean;
+  onToggle: (t: MTile) => void;
+  onSubmit: () => void;
+  onNextRandom: () => void;
+  tileW: number;
+  tileH: number;
+  compact: boolean;
+}) {
+  const expectedSet = useMemo(() => new Set(puzzle.waits.map(faceKey)), [puzzle]);
+  const selectedSet = useMemo(() => new Set(selectedWaitKeys), [selectedWaitKeys]);
+  const exactMatch =
+    submitted &&
+    expectedSet.size === selectedSet.size &&
+    [...expectedSet].every((k) => selectedSet.has(k));
+
+  const pickerW = compact ? 28 : 34;
+  const pickerH = compact ? 38 : 47;
+
+  return (
+    <GlassCard style={{ padding: 18, gap: 16 }}>
+      <View style={{ gap: 4 }}>
+        <Text style={TYPE.cardTitle}>Find All Waits (13 tiles · Tenpai)</Text>
+        <Text style={TYPE.cardSubtitle}>
+          This hand is ready (tenpai). Select every winning wait tile below, then check your answer.
+        </Text>
+      </View>
+
+      <View
+        testID="puzzle-hand"
+        style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5, justifyContent: 'center' }}
+      >
+        {puzzle.hand.map((tile) => (
+          <Tile key={tileId(tile)} tile={tile} width={tileW} height={tileH} />
+        ))}
+      </View>
+
+      <View style={{ gap: 10 }}>
+        {ALL_34_GROUPS.map((group) => (
+          <View key={group.label} style={{ gap: 6 }}>
+            <Text style={TYPE.label}>{group.label}</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
+              {group.tiles.map((tile) => {
+                const fk = faceKey(tile);
+                const selected = selectedSet.has(fk);
+                const isWait = expectedSet.has(fk);
+                let borderColor = 'transparent';
+                if (submitted) {
+                  if (isWait && selected) borderColor = '#6dd19c';
+                  else if (isWait && !selected) borderColor = MENU.gold;
+                  else if (!isWait && selected) borderColor = '#eb8f80';
+                } else if (selected) {
+                  borderColor = MENU.goldHi;
+                }
+                return (
+                  <Pressable
+                    key={fk}
+                    disabled={submitted}
+                    onPress={() => onToggle(tile)}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: selected }}
+                    accessibilityLabel={`Wait ${tileLabel(tile)}`}
+                    style={{
+                      padding: 2,
+                      borderRadius: 6,
+                      borderWidth: 2,
+                      borderColor,
+                      backgroundColor: selected ? 'rgba(216,168,90,0.18)' : 'transparent',
+                      opacity: submitted && !isWait && !selected ? 0.35 : 1,
+                    }}
+                  >
+                    <Tile tile={tile} width={pickerW} height={pickerH} />
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        ))}
+      </View>
+
+      {!submitted ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <GoldButton
+            disabled={selectedWaitKeys.length === 0}
+            onPress={onSubmit}
+            testID="puzzle-check-waits"
+          >
+            {`Check waits (${selectedWaitKeys.length} selected)`}
+          </GoldButton>
+        </View>
+      ) : (
+        <View
+          testID="puzzle-result"
+          style={{
+            padding: 14,
+            borderRadius: 12,
+            backgroundColor: exactMatch ? 'rgba(58,160,102,0.16)' : 'rgba(216,168,90,0.14)',
+            borderWidth: 1,
+            borderColor: exactMatch ? 'rgba(109,209,156,0.45)' : MENU.goldEdge,
+            gap: 10,
+          }}
+        >
+          <Text
+            style={{
+              fontSize: 16,
+              fontWeight: '800',
+              color: exactMatch ? '#6dd19c' : MENU.goldHi,
+            }}
+          >
+            {exactMatch
+              ? `Perfect! Found all ${puzzle.waits.length} waits.`
+              : `Winning waits (${puzzle.waits.length}):`}
+          </Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+            {puzzle.waits.map((w) => (
+              <Tile key={faceKey(w)} tile={w} width={34} height={46} />
+            ))}
+          </View>
+          <Text style={[TYPE.body, { color: MENU.text }]}>{puzzle.explanation}</Text>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <GoldButton size="sm" onPress={onNextRandom}>
+              Next random puzzle
+            </GoldButton>
+          </View>
+        </View>
+      )}
+    </GlassCard>
+  );
+}

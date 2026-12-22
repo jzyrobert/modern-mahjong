@@ -44,6 +44,10 @@ export type PlaybackPov = Seat | 'all';
 interface PlaybackContextValue {
   header: ReplayHeader;
   bookmarks: readonly ReplayBookmark[];
+  /** Full recorded frame sequence (for decision / trajectory analysis). */
+  rawFrames: readonly ReplayFrame[];
+  /** Mapping from visible cursor index -> raw frame index. */
+  visibleSeqs: readonly number[];
   totalFrames: number;
   cursor: number;
   state: GameState;
@@ -254,6 +258,8 @@ export function PlaybackProvider({ record, children, initialCursor }: PlaybackPr
     return {
       header: record.header,
       bookmarks: visibleBookmarks,
+      rawFrames: record.frames,
+      visibleSeqs,
       totalFrames,
       cursor,
       state: frame.state,

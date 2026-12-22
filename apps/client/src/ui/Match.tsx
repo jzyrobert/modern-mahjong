@@ -27,6 +27,7 @@ import { COLORS } from './colors';
 import { orderHand } from './handSort';
 import { DesktopShell } from './match/DesktopShell';
 import { LobbyView } from './match/LobbyView';
+import { MatchSummaryModal } from './match/MatchSummaryModal';
 import { MobileShell } from './match/MobileShell';
 import type { SortMode } from './match/SortPicker';
 import { SpectatorView } from './match/SpectatorView';
@@ -77,6 +78,13 @@ export function Match() {
   const you = useGame((s) => s.you);
   const drawnTileId = useGame((s) => s.drawnTileId);
   const settings = useGame((s) => s.settings);
+  const matchSummary = useGame((s) => s.matchSummary);
+  const [summaryDismissed, setSummaryDismissed] = useState(false);
+  // Re-open automatically whenever a fresh matchSummary arrives.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset dismissal on new matchSummary reference
+  useEffect(() => {
+    setSummaryDismissed(false);
+  }, [matchSummary]);
   const { width: viewportWidth, height: viewportHeight } = useWindowDimensions();
   const isDesktop = viewportWidth >= DESKTOP_WIDTH && viewportHeight >= DESKTOP_HEIGHT;
   // Landscape phones still hit `MobileShell` (height < DESKTOP_HEIGHT
@@ -547,21 +555,42 @@ export function Match() {
     setMenuOpen,
   } as const;
 
+  const summaryModal = (
+    <MatchSummaryModal
+      open={matchSummary !== null && !summaryDismissed}
+      summary={matchSummary}
+      mySeat={seat}
+      onClose={() => setSummaryDismissed(true)}
+      onLeave={onLeave}
+    />
+  );
+
   if (use3D && Table3DShell) {
     return (
-      <SceneErrorBoundary
-        onFallbackClassic={() => useGame.getState().setSettings({ renderer: 'classic' })}
-      >
-        <Table3DShell {...sharedProps} />
-      </SceneErrorBoundary>
+      <>
+        <SceneErrorBoundary
+          onFallbackClassic={() => useGame.getState().setSettings({ renderer: 'classic' })}
+        >
+          <Table3DShell {...sharedProps} />
+        </SceneErrorBoundary>
+        {summaryModal}
+      </>
     );
   }
 
   if (isDesktop) {
-    return <DesktopShell {...sharedProps} />;
+    return (
+      <>
+        <DesktopShell {...sharedProps} />
+        {summaryModal}
+      </>
+    );
   }
 
   return (
-    <MobileShell {...sharedProps} felt={felt} byPosition={byPosition} isLandscape={isLandscape} />
+    <>
+      <MobileShell {...sharedProps} felt={felt} byPosition={byPosition} isLandscape={isLandscape} />
+      {summaryModal}
+    </>
   );
 }

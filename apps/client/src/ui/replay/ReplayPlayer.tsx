@@ -1,6 +1,6 @@
 import { SEATS, type Seat, seatWindFor, tileId } from '@mahjong/game-logic';
 import { useMemo, useState } from 'react';
-import { Animated, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { Animated, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { usePlayback } from '../../replay/playback';
 import { useGame } from '../../state/game';
 import { Hand } from '../Hand';
@@ -12,6 +12,7 @@ import { type Position, SEAT_COLOR } from '../match/seatColor';
 import { FELT_SKINS } from '../match/skins';
 import { WIND_GLYPH } from '../winds';
 import { GlassReplayPlayer, type ReplayPlayerActions } from './GlassReplayPlayer';
+import { ReplayAnalysisPanel } from './ReplayAnalysisPanel';
 import { Scrubber } from './Scrubber';
 import { useChapters } from './chapters';
 import { EVENT_BORDER, describeEvent, eventIndexHint, eventKind } from './events';
@@ -273,8 +274,35 @@ function StatusPill({ density }: { density: Density }) {
         >
           FRAME {cursor + 1}/{totalFrames}
         </Text>
+        <Divider />
+        <ReviewPillButton />
       </View>
     </View>
+  );
+}
+
+function ReviewPillButton() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Pressable
+        onPress={() => setOpen(true)}
+        testID="replay-review"
+        accessibilityRole="button"
+        accessibilityLabel="Review decisions"
+        style={({ pressed }) => ({
+          paddingHorizontal: 8,
+          paddingVertical: 3,
+          borderRadius: 6,
+          backgroundColor: pressed ? COLORS.creamLow : '#f0e3d0',
+          borderWidth: 1,
+          borderColor: '#dca84a',
+        })}
+      >
+        <Text style={{ fontSize: 10, fontWeight: '800', color: '#8a5912' }}>Review</Text>
+      </Pressable>
+      <ReplayAnalysisPanel open={open} onClose={() => setOpen(false)} />
+    </>
   );
 }
 

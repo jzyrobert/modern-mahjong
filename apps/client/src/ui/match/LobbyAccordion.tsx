@@ -1086,6 +1086,38 @@ function RulesBody({ rules, disabled, onSet }: RulesBodyProps) {
           );
         })}
       </View>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, alignItems: 'center' }}>
+        <Pressable
+          disabled={disabled}
+          onPress={() => onSet({ extendedYaku: !(rules.extendedYaku === true) })}
+          accessibilityRole="switch"
+          accessibilityLabel="Extended HK yaku"
+          accessibilityState={{ checked: rules.extendedYaku === true, disabled }}
+          style={({ pressed }) => ({
+            borderWidth: 1,
+            borderColor: rules.extendedYaku ? COLORS.red : COLORS.hairline,
+            backgroundColor: rules.extendedYaku
+              ? COLORS.accentSalmonSwatch
+              : pressed && !disabled
+                ? COLORS.creamPressed
+                : '#fff',
+            borderRadius: 6,
+            paddingHorizontal: 10,
+            paddingVertical: 5,
+            opacity: disabled ? 0.6 : 1,
+          })}
+        >
+          <Text
+            style={{
+              fontSize: 11,
+              fontWeight: rules.extendedYaku ? '900' : '600',
+              color: rules.extendedYaku ? COLORS.red : COLORS.ink,
+            }}
+          >
+            {rules.extendedYaku ? 'Extended HK yaku: ON' : 'Extended HK yaku: OFF'}
+          </Text>
+        </Pressable>
+      </View>
     </View>
   );
 }

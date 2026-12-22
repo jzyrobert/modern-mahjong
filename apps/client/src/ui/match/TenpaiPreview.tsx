@@ -1,0 +1,168 @@
+import {
+  type GameState,
+  type Seat,
+  faceKey,
+  tenpaiWaitBreakdown,
+  tileLabel,
+} from '@mahjong/game-logic';
+import { useMemo } from 'react';
+import { Text, View, useWindowDimensions } from 'react-native';
+import { useI18n } from '../../i18n';
+import { Modal } from '../Modal';
+import { Tile } from '../Tile';
+import { MENU, TYPE } from '../menu/theme';
+import { SheetBody } from './SheetBody';
+import { isWideSheetViewport } from './sheetLayout';
+import { GLASS_SHEET } from './sheetTheme';
+import { formatWaitStatus, summarizeTenpaiWaits } from './tenpaiPreviewHelpers';
+
+interface TenpaiPreviewProps {
+  open: boolean;
+  onClose: () => void;
+  state: GameState;
+  seat: Seat;
+}
+
+const G = GLASS_SHEET;
+
+/**
+ * Live Tenpai Faan Preview modal powered by `tenpaiWaitBreakdown(state, seat)`.
+ * Shows every wait tile, remaining live copies, exact Ron / Self-Draw faan,
+ * yaku patterns, and whether each wait satisfies `state.rules.faanMin`.
+ */
+export function TenpaiPreview({ open, onClose, state, seat }: TenpaiPreviewProps) {
+  const { t } = useI18n();
+  const { width, height } = useWindowDimensions();
+  const isDesktop = isWideSheetViewport(width, height);
+
+  const entries = useMemo(
+    () => (open ? tenpaiWaitBreakdown(state, seat) : []),
+    [open, state, seat],
+  );
+  const summary = useMemo(() => summarizeTenpaiWaits(entries), [entries]);
+
+  return (
+    <Modal
+      open={open}
+      title={t.tenpaiPreviewTitle}
+      onClose={onClose}
+      variant="glass"
+      placement={isDesktop ? 'right' : 'bottom'}
+      maxWidth={isDesktop ? 420 : 540}
+    >
+      <SheetBody
+        theme="glass"
+        testID="tenpai-preview-modal"
+        contentContainerStyle={{
+          padding: isDesktop ? 18 : 14,
+          paddingBottom: 26,
+          gap: 14,
+        }}
+      >
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            padding: 12,
+            borderRadius: 12,
+            backgroundColor: G.surface,
+            borderWidth: 1,
+            borderColor: G.hairline,
+          }}
+        >
+          <View>
+            <Text style={TYPE.label}>Live winning tiles</Text>
+            <Text style={[TYPE.mono, { fontSize: 18, fontWeight: '800', color: MENU.goldHi }]}>
+              {`${summary.totalLiveCopies} left`}
+            </Text>
+          </View>
+          <View style={{ alignItems: 'flex-end' }}>
+            <Text style={TYPE.label}>Table min</Text>
+            <Text style={[TYPE.mono, { fontSize: 15, fontWeight: '800', color: G.text }]}>
+              {`${state.rules.faanMin} faan`}
+            </Text>
+          </View>
+        </View>
+
+        <View style={{ gap: 10 }}>
+          {entries.map((entry) => {
+            const dead = entry.remainingCopies === 0;
+            const blocked = !entry.meetsFaanMin;
+            return (
+              <View
+                key={faceKey(entry.face)}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 12,
+                  padding: 12,
+                  borderRadius: 12,
+                  backgroundColor: G.surface,
+                  borderWidth: 1,
+                  borderColor: dead
+                    ? 'rgba(235,143,128,0.4)'
+                    : blocked
+                      ? 'rgba(240,178,122,0.4)'
+                      : MENU.goldEdge,
+                  opacity: dead ? 0.65 : 1,
+                }}
+              >
+                <Tile tile={entry.face} width={36} height={50} />
+                <View style={{ flex: 1, gap: 4 }}>
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                    }}
+                  >
+                    <Text style={{ fontSize: 14, fontWeight: '800', color: G.text }}>
+                      {tileLabel(entry.face)}
+                    </Text>
+                    <Text
+                      style={{
+                        fontSize: 11,
+                        fontWeight: '800',
+                        color: dead ? '#eb8f80' : blocked ? '#f0b27a' : '#6dd19c',
+                      }}
+                    >
+                      {dead
+                        ? 'Dead (0 left)'
+                        : blocked
+                          ? `Below ${state.rules.faanMin}番 min`
+                          : 'Qualifies'}
+                    </Text>
+                  </View>
+                  <Text style={[TYPE.small, { color: G.text2 }]}>
+                    {formatWaitStatus(entry, state.rules.faanMin)}
+                  </Text>
+                  {entry.tsumoEntries.length > 0 ? (
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 2 }}>
+                      {entry.tsumoEntries.map((f, i) => (
+                        <View
+                          key={`${f.name}-${i}`}
+                          style={{
+                            paddingHorizontal: 6,
+                            paddingVertical: 2,
+                            borderRadius: 6,
+                            backgroundColor: 'rgba(255,255,255,0.06)',
+                          }}
+                        >
+                          <Text style={{ fontSize: 10, fontWeight: '700', color: MENU.goldHi }}>
+                            {`${f.name} +${f.faan}`}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  ) : null}
+                </View>
+              </View>
+            );
+          })}
+        </View>
+      </SheetBody>
+    </Modal>
+  );
+}

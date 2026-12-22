@@ -300,15 +300,31 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
         offline.
       </Text>
       {isLandscape ? <View style={{ flex: 1 }} /> : null}
-      <GoldButton
-        size={isLandscape ? 'sm' : 'md'}
-        onPress={transport.joinSolo}
-        full={!isLandscape}
-        style={isLandscape ? { minHeight: 40 } : undefined}
-        occlude
+      <View
+        style={{
+          flexDirection: isLandscape ? 'row' : 'column',
+          gap: 6,
+        }}
       >
-        {t.playVsBots}
-      </GoldButton>
+        <GoldButton
+          size={isLandscape ? 'sm' : 'md'}
+          onPress={transport.joinSolo}
+          full={!isLandscape}
+          style={isLandscape ? { flex: 1, minHeight: 40 } : undefined}
+          occlude
+        >
+          {t.playVsBots}
+        </GoldButton>
+        <GlassButton
+          size={isLandscape ? 'sm' : 'md'}
+          testID="daily-puzzle-button"
+          onPress={() => router.push('/puzzle')}
+          full={!isLandscape}
+          style={isLandscape ? { minHeight: 40, paddingHorizontal: 10 } : undefined}
+        >
+          {t.dailyPuzzle}
+        </GlassButton>
+      </View>
     </ModeCard>
   );
 

@@ -1,0 +1,373 @@
+import {
+  type DiscardAnalysis,
+  type Tile as MTile,
+  SEATS,
+  type Seat,
+  analyzeDiscardDecision,
+  sameFace,
+  sortHand,
+  tileId,
+  tileLabel,
+} from '@mahjong/game-logic';
+import { useEffect, useMemo, useState } from 'react';
+import { Pressable, Text, View, useWindowDimensions } from 'react-native';
+import { useI18n } from '../../i18n';
+import { usePlayback } from '../../replay/playback';
+import { Modal } from '../Modal';
+import { Tile } from '../Tile';
+import { SheetBody } from '../match/SheetBody';
+import { isWideSheetViewport } from '../match/sheetLayout';
+import { GLASS_SHEET } from '../match/sheetTheme';
+import { GlassButton, GoldButton } from '../menu/MenuButtons';
+import { MENU, TYPE } from '../menu/theme';
+import { GRADE_META, buildReplayReview, findGuessableMove } from './analysisHelpers';
+
+interface ReplayAnalysisPanelProps {
+  open: boolean;
+  onClose: () => void;
+}
+
+const G = GLASS_SHEET;
+
+/**
+ * Interactive replay review sheet ("What Would You Have Done?"):
+ *   - Full-hand accuracy %, grade counts (Optimal / Good / Inaccuracy / Mistake)
+ *   - Clickable Key Moments & blunders that scrub straight to the frame
+ *   - Interactive "Guess my move" mode that hides the actual discard on a
+ *     decision frame, lets the user pick a tile from the 14-tile hand, and
+ *     grades their choice against both the engine optimum and the actual play.
+ */
+export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps) {
+  const { rawFrames, visibleSeqs, cursor, header, pov, goto, pause } = usePlayback();
+  const { t } = useI18n();
+  const { width, height } = useWindowDimensions();
+  const isDesktop = isWideSheetViewport(width, height);
+
+  const defaultSeat: Seat =
+    typeof pov === 'number' ? pov : typeof header.localSeat === 'number' ? header.localSeat : 0;
+  const [selectedSeat, setSelectedSeat] = useState<Seat>(defaultSeat);
+  const [guessMode, setGuessMode] = useState(false);
+  const [guessedTile, setGuessedTile] = useState<MTile | null>(null);
+
+  useEffect(() => {
+    if (typeof pov === 'number') setSelectedSeat(pov);
+  }, [pov]);
+
+  // Clear previous guess whenever the cursor or seat changes.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset guess on cursor/seat navigation
+  useEffect(() => {
+    setGuessedTile(null);
+  }, [cursor, selectedSeat]);
+
+  const review = useMemo(
+    () => (open ? buildReplayReview(rawFrames, selectedSeat, visibleSeqs) : null),
+    [open, rawFrames, selectedSeat, visibleSeqs],
+  );
+
+  const guessMove = useMemo(
+    () =>
+      open && guessMode ? findGuessableMove(rawFrames, visibleSeqs, cursor, selectedSeat) : null,
+    [open, guessMode, rawFrames, visibleSeqs, cursor, selectedSeat],
+  );
+
+  const guessGrade: DiscardAnalysis | null = useMemo(() => {
+    if (!guessMove || !guessedTile) return null;
+    try {
+      return analyzeDiscardDecision(guessMove.preState, guessMove.seat, guessedTile);
+    } catch {
+      return null;
+    }
+  }, [guessMove, guessedTile]);
+
+  const jumpToCursor = (targetCursor: number, closeSheet = false) => {
+    pause();
+    goto(targetCursor);
+    if (closeSheet) onClose();
+  };
+
+  const jumpNextDecision = () => {
+    if (!review) return;
+    // Jump to the frame right BEFORE the next discard decision so the user sees the 14-tile hand.
+    const next = review.decisionCursors.find((d) => Math.max(0, d.visibleCursor - 1) > cursor);
+    const fallback = review.decisionCursors[0];
+    const picked = next ?? fallback;
+    if (picked) {
+      jumpToCursor(Math.max(0, picked.visibleCursor - 1), false);
+    }
+  };
+
+  return (
+    <Modal
+      open={open}
+      title={t.replayReview}
+      onClose={onClose}
+      variant="glass"
+      placement={isDesktop ? 'right' : 'bottom'}
+      maxWidth={isDesktop ? 460 : 620}
+    >
+      <SheetBody
+        theme="glass"
+        testID="replay-analysis-panel"
+        contentContainerStyle={{
+          padding: isDesktop ? 18 : 14,
+          paddingBottom: 28,
+          gap: 16,
+        }}
+      >
+        {/* Seat picker */}
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          {SEATS.map((seat) => {
+            const active = selectedSeat === seat;
+            const name = header.players[seat]?.displayName ?? `Seat ${seat}`;
+            return (
+              <Pressable
+                key={seat}
+                onPress={() => setSelectedSeat(seat)}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: active }}
+                style={{
+                  paddingHorizontal: 10,
+                  paddingVertical: 6,
+                  borderRadius: 9,
+                  borderWidth: 1,
+                  borderColor: active ? MENU.goldEdge : G.hairline,
+                  backgroundColor: active ? MENU.goldTint : G.surface,
+                }}
+              >
+                <Text
+                  style={{
+                    fontSize: 12,
+                    fontWeight: active ? '800' : '600',
+                    color: active ? MENU.goldHi : G.text2,
+                  }}
+                >
+                  {name}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        {review ? (
+          <>
+            {/* Accuracy summary */}
+            <View
+              style={{
+                padding: 14,
+                borderRadius: 12,
+                backgroundColor: G.surface,
+                borderWidth: 1,
+                borderColor: G.hairline,
+                gap: 10,
+              }}
+            >
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'baseline',
+                  justifyContent: 'space-between',
+                }}
+              >
+                <Text style={TYPE.label}>Decision accuracy</Text>
+                <Text
+                  testID="replay-accuracy-pct"
+                  style={[TYPE.mono, { fontSize: 22, fontWeight: '800', color: MENU.goldHi }]}
+                >
+                  {`${review.trajectory.accuracyPct}%`}
+                </Text>
+              </View>
+              <Text style={[TYPE.small, { color: G.text2 }]}>
+                {`${review.trajectory.decisions.length} discards · ${review.trajectory.claimDecisions.length} claim windows analyzed`}
+              </Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                {(['optimal', 'good', 'inaccuracy', 'mistake'] as const).map((g) => {
+                  const meta = GRADE_META[g];
+                  return (
+                    <View
+                      key={g}
+                      style={{
+                        paddingHorizontal: 8,
+                        paddingVertical: 4,
+                        borderRadius: 8,
+                        backgroundColor: meta.bg,
+                        borderWidth: 1,
+                        borderColor: meta.border,
+                      }}
+                    >
+                      <Text style={{ fontSize: 11, fontWeight: '800', color: meta.color }}>
+                        {`${meta.label}: ${review.trajectory.counts[g]}`}
+                      </Text>
+                    </View>
+                  );
+                })}
+              </View>
+            </View>
+
+            {/* Interactive "What Would You Have Done?" practice toggle */}
+            <View
+              style={{
+                padding: 14,
+                borderRadius: 12,
+                backgroundColor: guessMode ? 'rgba(216,168,90,0.09)' : G.surface,
+                borderWidth: 1,
+                borderColor: guessMode ? MENU.goldEdge : G.hairline,
+                gap: 10,
+              }}
+            >
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                }}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 13, fontWeight: '800', color: G.text }}>
+                    {t.guessMyMove}
+                  </Text>
+                  <Text style={[TYPE.small, { color: G.text2 }]}>
+                    Pick a discard before revealing what was played.
+                  </Text>
+                </View>
+                <GlassButton
+                  size="sm"
+                  testID="toggle-guess-mode"
+                  onPress={() => {
+                    setGuessMode((v) => !v);
+                    setGuessedTile(null);
+                  }}
+                >
+                  {guessMode ? 'Hide' : 'Practice'}
+                </GlassButton>
+              </View>
+
+              {guessMode ? (
+                guessMove ? (
+                  <View style={{ gap: 10 }}>
+                    <Text style={[TYPE.small, { color: MENU.goldHi }]}>
+                      {guessedTile
+                        ? 'Decision graded:'
+                        : `Frame ${cursor + 1}: tap which tile you would discard`}
+                    </Text>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
+                      {sortHand(guessMove.preState.hands[guessMove.seat]).map((tile) => {
+                        const isGuessed = guessedTile !== null && sameFace(guessedTile, tile);
+                        const isBest =
+                          guessedTile !== null &&
+                          guessMove.actualAnalysis.bestDiscards.some((b) => sameFace(b, tile));
+                        return (
+                          <Pressable
+                            key={tileId(tile)}
+                            disabled={guessedTile !== null}
+                            onPress={() => setGuessedTile(tile)}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Guess discard ${tileLabel(tile)}`}
+                            style={{
+                              padding: 1,
+                              borderRadius: 6,
+                              borderWidth: 2,
+                              borderColor: isBest
+                                ? '#6dd19c'
+                                : isGuessed
+                                  ? MENU.goldHi
+                                  : 'transparent',
+                            }}
+                          >
+                            <Tile tile={tile} width={30} height={42} />
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+
+                    {guessGrade ? (
+                      <View
+                        style={{
+                          padding: 10,
+                          borderRadius: 10,
+                          backgroundColor: GRADE_META[guessGrade.grade].bg,
+                          borderWidth: 1,
+                          borderColor: GRADE_META[guessGrade.grade].border,
+                          gap: 6,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 13,
+                            fontWeight: '800',
+                            color: GRADE_META[guessGrade.grade].color,
+                          }}
+                        >
+                          {`Your pick (${tileLabel(guessGrade.actualDiscard)}): ${GRADE_META[guessGrade.grade].label} · ${guessGrade.actualScore.shanten}-shanten, ${guessGrade.actualScore.ukeire} live`}
+                        </Text>
+                        <Text style={[TYPE.small, { color: G.text }]}>
+                          {`Actual play: ${tileLabel(guessMove.actualDiscard)} (${GRADE_META[guessMove.actualAnalysis.grade].label}) · Engine best: ${guessMove.actualAnalysis.bestDiscards.map(tileLabel).join(' / ')} (${guessMove.actualAnalysis.bestScore.ukeire} live)`}
+                        </Text>
+                        <View style={{ flexDirection: 'row', gap: 8, marginTop: 2 }}>
+                          <GoldButton size="sm" onPress={jumpNextDecision}>
+                            Next decision →
+                          </GoldButton>
+                        </View>
+                      </View>
+                    ) : null}
+                  </View>
+                ) : (
+                  <View style={{ gap: 8 }}>
+                    <Text style={[TYPE.small, { color: G.text2 }]}>
+                      No discard decision for this player at the current frame.
+                    </Text>
+                    <GoldButton size="sm" onPress={jumpNextDecision}>
+                      Jump to next decision →
+                    </GoldButton>
+                  </View>
+                )
+              ) : null}
+            </View>
+
+            {/* Key turning points */}
+            <View style={{ gap: 8 }}>
+              <Text style={TYPE.label}>Key moments</Text>
+              {review.keyMoments.length === 0 ? (
+                <Text style={[TYPE.small, { color: G.text2 }]}>
+                  No major mistakes detected for this seat.
+                </Text>
+              ) : (
+                review.keyMoments.map((km, idx) => {
+                  const meta = GRADE_META[km.grade];
+                  return (
+                    <Pressable
+                      key={`${km.seq}-${idx}`}
+                      onPress={() => jumpToCursor(km.visibleCursor, !isDesktop)}
+                      accessibilityRole="button"
+                      style={({ pressed }) => ({
+                        padding: 10,
+                        borderRadius: 10,
+                        backgroundColor: pressed ? G.surfaceHi : G.surface,
+                        borderWidth: 1,
+                        borderColor: meta.border,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 10,
+                      })}
+                    >
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <Text style={{ fontSize: 12, fontWeight: '800', color: meta.color }}>
+                          {`${meta.label} · Frame ${km.visibleCursor + 1}`}
+                        </Text>
+                        <Text style={[TYPE.small, { color: G.text }]}>{km.summary}</Text>
+                      </View>
+                      <Text style={{ fontSize: 12, fontWeight: '800', color: MENU.goldHi }}>
+                        Jump →
+                      </Text>
+                    </Pressable>
+                  );
+                })
+              )}
+            </View>
+          </>
+        ) : null}
+      </SheetBody>
+    </Modal>
+  );
+}
