@@ -5,7 +5,7 @@ name: Android lifecycle smoke
 # match, send the app to the background, sleep through a >30 s
 # timeout window, and resume — asserting the app process stays
 # alive and no fatal crash hits logcat. The DO snapshot/restore
-# round-trip is unit-tested in `apps/server/test/MatchSession.test.ts`;
+# round-trip is unit-tested in `packages/match-session/test/MatchSession.test.ts`;
 # this workflow is the missing real-WebView lifecycle leg of that
 # verification.
 #
@@ -76,7 +76,7 @@ jobs:
       - name: Build preview APK locally
         working-directory: apps/client
         run: |
-          npm i -g eas-cli@latest
+          npm i -g eas-cli@28.3.1
           eas build \
             --platform android \
             --profile preview \

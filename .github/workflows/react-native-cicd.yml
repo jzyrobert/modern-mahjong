@@ -3,12 +3,19 @@ name: React Native CI/CD
 on:
   push:
     branches: [main, master]
-    paths-ignore:
-      - "**.md"
-      - "LICENSE"
-      - "docs/**"
-  pull_request:
-    branches: [main, master]
+    paths:
+      - 'apps/client/**'
+      - '!apps/client/e2e/**'
+      - '!apps/client/**/*.md'
+      - 'packages/**'
+      - '!packages/**/*.md'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'tsconfig.base.json'
+      - '.easignore'
+      - '.github/actions/setup/**'
+      - '.github/workflows/react-native-cicd.yml'
   workflow_dispatch:
     inputs:
       buildType:
@@ -53,37 +60,10 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      # Must install pnpm BEFORE setup-node@v4 because `cache: "pnpm"`
-      # invokes `pnpm store path` to find the cache dir — without pnpm
-      # on PATH the Node.js step errors out with:
-      #   Unable to locate executable file: pnpm.
-      - name: 🏗 Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 10.33.0
+      - uses: ./.github/actions/setup
 
-      - name: 🏗 Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-          cache: "pnpm"
-
-      - name: 📦 Get pnpm cache directory path
-        id: pnpm-cache-dir-path
-        run: echo "dir=$(pnpm store path)" >> $GITHUB_OUTPUT
-
-      - name: 📦 Setup pnpm cache
-        uses: actions/cache@v3
-        with:
-          path: ${{ steps.pnpm-cache-dir-path.outputs.dir }}
-          key: ${{ runner.os }}-pnpm-${{ hashFiles('**/pnpm-lock.yaml') }}
-          restore-keys: |
-            ${{ runner.os }}-pnpm-
-
-      - name: 📦 Install dependencies
-        run: |
-          pnpm install
-          pnpm add -g eas-cli@latest
+      - name: 📦 Install EAS CLI
+        run: npm install -g eas-cli@28.3.1
 
       - name: 🔄 Verify EAS CLI installation
         run: |
