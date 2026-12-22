@@ -1,4 +1,5 @@
 import {
+  type Action,
   DEFAULT_RULES,
   type GameState,
   IllegalActionError,
@@ -8,8 +9,8 @@ import {
   emptyState,
   reduce,
 } from '@mahjong/game-logic';
-import { describe, expect, it, vi } from 'vitest';
-import { heuristicBot, passiveBot, simpleBot } from '../src/index.js';
+import { describe, expect, it } from 'vitest';
+import { heuristicBot, passiveBot, runBotTurns, simpleBot } from '../src/index.js';
 
 function startedHand(seed: number): GameState {
   const init = emptyState(DEFAULT_RULES);
@@ -119,29 +120,20 @@ describe('passive bot — claim coin-flip', () => {
     throw new Error('failed to find seed with pengable seat-1 discard');
   }
 
-  it('returns pass when Math.random < 0.5 (pin to 0.1)', () => {
-    const state = stateWithPengableDiscardForSeat1();
-    const spy = vi.spyOn(Math, 'random').mockReturnValue(0.1);
-    try {
-      const claim = passiveBot.pickClaim({ state, seat: 1 });
-      expect(claim).toEqual({ kind: 'pass' });
-    } finally {
-      spy.mockRestore();
-    }
-  });
+  it('is deterministic for identical state/seat and yields both pass and peng across seeds', () => {
+    const baseState = stateWithPengableDiscardForSeat1();
+    const first = passiveBot.pickClaim({ state: baseState, seat: 1 });
+    const second = passiveBot.pickClaim({ state: baseState, seat: 1 });
+    expect(second).toEqual(first);
 
-  it('returns peng when Math.random >= 0.5 and a peng is legal (pin to 0.9)', () => {
-    const state = stateWithPengableDiscardForSeat1();
-    const spy = vi.spyOn(Math, 'random').mockReturnValue(0.9);
-    try {
-      const claim = passiveBot.pickClaim({ state, seat: 1 });
-      // Seat 1 holds two copies of the discarded face, so peng is the
-      // only meaningful claim on the priority chain (no win shape,
-      // no fourth copy for gang).
-      expect(claim.kind).toBe('peng');
-    } finally {
-      spy.mockRestore();
+    const outcomes = new Set<string>();
+    for (let seed = 0; seed < 40; seed++) {
+      const claim = passiveBot.pickClaim({ state: { ...baseState, seed }, seat: 1 });
+      outcomes.add(claim.kind);
+      if (outcomes.size === 2) break;
     }
+    expect(outcomes.has('pass')).toBe(true);
+    expect(outcomes.has('peng')).toBe(true);
   });
 });
 
@@ -331,5 +323,206 @@ describe('bots — independent special shapes & faanMin', () => {
     };
     const pick = heuristicBot.pickDiscard({ state: spOnState, seat: 0 });
     expect(pick.kind === 'suit' && pick.suit === 'sou' && pick.rank === 5).toBe(true);
+  });
+
+  it('heuristicBot does not chi its own winning tile and break tenpai when hu is blocked by faanMin', () => {
+    // 123m 456m 789m 5p5p 3s4s (tenpai on 2s/5s, 2 faan: 平和 + 門前清).
+    // At faanMin: 3, hu on 2s is illegal, and chi 2s-3s-4s would force a
+    // discard that breaks tenpai (shanten 0 -> 1). Must pass.
+    const tenpai13 = [
+      sTile('man', 1),
+      sTile('man', 2),
+      sTile('man', 3),
+      sTile('man', 4),
+      sTile('man', 5),
+      sTile('man', 6),
+      sTile('man', 7),
+      sTile('man', 8),
+      sTile('man', 9),
+      sTile('pin', 5, 0),
+      sTile('pin', 5, 1),
+      sTile('sou', 3),
+      sTile('sou', 4),
+    ];
+    const state: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, faanMin: 3 }),
+      phase: 'awaitingClaims',
+      lastDiscard: { tile: sTile('sou', 2), from: 0 },
+      hands: { 0: [], 1: tenpai13, 2: [], 3: [] },
+      wall: [sTile('pin', 9)],
+      discards: { 0: [sTile('pin', 1), sTile('sou', 2)], 1: [], 2: [], 3: [] },
+    };
+    expect(heuristicBot.pickClaim({ state, seat: 1 })).toEqual({ kind: 'pass' });
+  });
+
+  it('heuristicBot avoids blind peng when it worsens shanten or violates faanMin strategy', () => {
+    // Seven-pairs tenpai (shanten 0) holding 5m5m pair among 6 pairs + E singleton.
+    // Penging 5m destroys seven pairs and drops standard shanten to >= 2 -> must pass.
+    const spTenpai13 = [
+      sTile('man', 1, 0),
+      sTile('man', 1, 1),
+      sTile('man', 5, 0),
+      sTile('man', 5, 1),
+      sTile('pin', 3, 0),
+      sTile('pin', 3, 1),
+      sTile('pin', 7, 0),
+      sTile('pin', 7, 1),
+      sTile('sou', 2, 0),
+      sTile('sou', 2, 1),
+      sTile('sou', 8, 0),
+      sTile('sou', 8, 1),
+      hTile('E', 0),
+    ];
+    const state: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, faanMin: 0, allowSevenPairs: true }),
+      phase: 'awaitingClaims',
+      lastDiscard: { tile: sTile('man', 5), from: 0 },
+      hands: { 0: [], 1: spTenpai13, 2: [], 3: [] },
+      wall: [sTile('pin', 9)],
+    };
+    expect(heuristicBot.pickClaim({ state, seat: 1 })).toEqual({ kind: 'pass' });
+
+    // At faanMin: 3, a mixed-suit sequence hand holding a non-yakuhai 5p5p pair
+    // should not blindly peng 5p (forfeiting 門前清 with no 3-faan open path).
+    const mixedHand13 = [
+      sTile('man', 1),
+      sTile('man', 2),
+      sTile('man', 3),
+      sTile('pin', 4),
+      sTile('pin', 5, 0),
+      sTile('pin', 5, 1),
+      sTile('pin', 6),
+      sTile('sou', 2),
+      sTile('sou', 3),
+      sTile('sou', 7),
+      sTile('sou', 8),
+      sTile('man', 7),
+      sTile('man', 8),
+    ];
+    const faan3State: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, faanMin: 3 }),
+      phase: 'awaitingClaims',
+      lastDiscard: { tile: sTile('pin', 5), from: 0 },
+      hands: { 0: [], 1: mixedHand13, 2: [], 3: [] },
+      wall: [sTile('pin', 9)],
+    };
+    expect(heuristicBot.pickClaim({ state: faan3State, seat: 1 })).toEqual({ kind: 'pass' });
+  });
+});
+
+describe('runBotTurns', () => {
+  const sTile = (
+    suit: 'man' | 'pin' | 'sou',
+    rank: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9,
+    copy: 0 | 1 = 0,
+  ) => ({ kind: 'suit', suit, rank, copy }) as const;
+
+  it('draws and discards without dispatching speculative failing declareWin actions', () => {
+    let state = startedHand(10);
+    // Advance to seat 1's turn with hasDrawn=false.
+    const humanDiscard = state.hands[0][0]!;
+    ({ state } = reduce(state, { t: 'discard', seat: 0, tile: humanDiscard }));
+    if (state.phase === 'awaitingClaims') {
+      ({ state } = reduce(state, { t: 'resolveClaims', nowMs: Date.now() }));
+    }
+    expect(state.phase).toBe('turn');
+    expect(state.turn).toBe(1);
+    expect(state.hasDrawn).toBe(false);
+
+    const dispatched: Action[] = [];
+    runBotTurns(
+      () => state,
+      { 0: null, 1: passiveBot, 2: null, 3: null },
+      (action) => {
+        dispatched.push(action);
+        ({ state } = reduce(state, action));
+      },
+    );
+
+    expect(dispatched.map((a) => a.t)).toEqual(['draw', 'discard']);
+    expect(dispatched.some((a) => a.t === 'declareWin')).toBe(false);
+  });
+
+  it('declares self-draw win via scoredTsumoFaan when hand wins and meets faanMin', () => {
+    const winning14 = [
+      sTile('man', 2),
+      sTile('man', 3),
+      sTile('man', 4),
+      sTile('man', 5),
+      sTile('man', 6),
+      sTile('man', 7),
+      sTile('pin', 2),
+      sTile('pin', 3),
+      sTile('pin', 4),
+      sTile('sou', 5),
+      sTile('sou', 6),
+      sTile('sou', 7),
+      sTile('sou', 8, 0),
+      sTile('sou', 8, 1),
+    ];
+    let state: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, faanMin: 3 }),
+      phase: 'turn',
+      turn: 1,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: { 0: [], 1: winning14, 2: [], 3: [] },
+      wall: [sTile('man', 9)],
+      discards: { 0: [sTile('man', 1)], 1: [sTile('pin', 1)], 2: [], 3: [] },
+    };
+
+    const dispatched: Action[] = [];
+    runBotTurns(
+      () => state,
+      { 0: null, 1: heuristicBot, 2: null, 3: null },
+      (action) => {
+        dispatched.push(action);
+        ({ state } = reduce(state, action));
+      },
+    );
+
+    expect(dispatched).toEqual([{ t: 'declareWin', seat: 1, selfDraw: true }]);
+    expect(state.phase).toBe('resolved');
+  });
+
+  it('falls through to discard when self-draw hand is below faanMin without throwing', () => {
+    const lowFaan14 = [
+      sTile('man', 2),
+      sTile('man', 3),
+      sTile('man', 4),
+      sTile('man', 5),
+      sTile('man', 6),
+      sTile('man', 7),
+      sTile('pin', 2),
+      sTile('pin', 3),
+      sTile('pin', 4),
+      sTile('sou', 5),
+      sTile('sou', 6),
+      sTile('sou', 7),
+      sTile('sou', 8, 0),
+      sTile('sou', 8, 1),
+    ];
+    let state: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, faanMin: 5 }),
+      phase: 'turn',
+      turn: 1,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: { 0: [], 1: lowFaan14, 2: [], 3: [] },
+      wall: [sTile('man', 9)],
+      discards: { 0: [sTile('man', 1)], 1: [sTile('pin', 1)], 2: [], 3: [] },
+    };
+
+    const dispatched: Action[] = [];
+    runBotTurns(
+      () => state,
+      { 0: null, 1: passiveBot, 2: null, 3: null },
+      (action) => {
+        dispatched.push(action);
+        ({ state } = reduce(state, action));
+      },
+    );
+
+    expect(dispatched.map((a) => a.t)).toEqual(['discard']);
   });
 });

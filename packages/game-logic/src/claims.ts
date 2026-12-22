@@ -89,7 +89,7 @@ export function legalClaimsFor(state: GameState, seat: Seat): Claim['kind'][] {
   const hand = state.hands[seat];
   const same = hand.filter((t) => sameFace(t, tile));
   if (same.length >= 2) out.push('peng');
-  if (same.length >= 3) out.push('gang');
+  if (same.length >= 3 && state.deadWall.length > 0) out.push('gang');
   if (seat === nextSeat(state.lastDiscard.from)) {
     if (canChi(hand, tile)) out.push('chi');
   }

@@ -51,10 +51,10 @@ const DEFAULT_FRAME_GAP_MS = 900;
 
 /**
  * Visible-frame cursor the `replay-player-mid` recipe opens the default
- * fixture (seed 5, two hands) on: late in hand 1, with 40 discards on
- * the table and seven exposed melds. `fixture.test.ts` pins it.
+ * fixture (seed 5, two hands) on: late in hand 1, with 32 discards on
+ * the table and six exposed melds. `fixture.test.ts` pins it.
  */
-export const FIXTURE_MID_FRAME = 99;
+export const FIXTURE_MID_FRAME = 82;
 
 export function replayFixtureId(seed: number): string {
   return `replay-fixture-${seed}`;

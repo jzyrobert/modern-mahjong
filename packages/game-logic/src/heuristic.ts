@@ -63,35 +63,49 @@ export function yakuhaiPairCount(hand: readonly Tile[], ctx: YakuhaiContext): nu
 export interface UkeireInput extends SpecialShapeOptions {
   hand: readonly Tile[];
   exposedMelds?: number;
+  /** Optional public tiles visible outside `hand` (discards + exposed melds)
+   *  used to subtract already-dead copies from each accepting face's remaining
+   *  live tile count (out of 4). */
+  visible?: readonly Tile[];
 }
 
 /**
- * Effective-tile count: how many distinct tile faces, when added to
- * `hand`, would strictly reduce shanten. A higher ukeire on the same
- * shanten means a more flexible wait — more incoming faces accept the
- * hand, fewer wasted draws.
+ * Live-tile ukeire: total remaining live copies (out of 4 per face, minus
+ * copies already in `hand` and any caller-supplied `visible` tiles) across
+ * every tile face that would strictly reduce shanten when added to `hand`.
  *
  * Pure: makes ~34 shanten calls per invocation. Memoise at the call
  * site (e.g. `useMemo` keyed by hand-tileIds) for hot paths like the
  * UI hint.
  */
 export function ukeire(input: UkeireInput): number {
-  const { hand, exposedMelds = 0 } = input;
+  const { hand, exposedMelds = 0, visible } = input;
   const special = resolveSpecialShapeOptions(input);
   const baseShanten = shanten({ hand, exposedMelds, ...special });
   if (baseShanten < 0) return 0;
-  let count = 0;
-  for (const face of ALL_FACES) {
-    // A 5th copy of a face the hand already has 4 of can't help.
-    let already = 0;
-    for (const t of hand) if (sameFace(t, face)) already++;
-    if (already >= 4) continue;
-    const test = [...hand, face];
-    if (shanten({ hand: test, exposedMelds, ...special }) < baseShanten) {
-      count++;
+
+  const usedCounts = new Map<string, number>();
+  for (const t of hand) {
+    const k = faceKey(t);
+    usedCounts.set(k, (usedCounts.get(k) ?? 0) + 1);
+  }
+  if (visible) {
+    for (const t of visible) {
+      const k = faceKey(t);
+      usedCounts.set(k, (usedCounts.get(k) ?? 0) + 1);
     }
   }
-  return count;
+
+  let liveCopies = 0;
+  for (const face of ALL_FACES) {
+    const remaining = 4 - (usedCounts.get(faceKey(face)) ?? 0);
+    if (remaining <= 0) continue;
+    const test = [...hand, face];
+    if (shanten({ hand: test, exposedMelds, ...special }) < baseShanten) {
+      liveCopies += remaining;
+    }
+  }
+  return liveCopies;
 }
 
 /**
@@ -123,6 +137,9 @@ export interface DiscardChoiceInput extends SpecialShapeOptions {
   hand: readonly Tile[];
   exposedMelds?: number;
   yakuhai: YakuhaiContext;
+  /** Optional public tiles visible outside `hand` (discards + exposed melds)
+   *  forwarded to `ukeire` so live-copy weighting discounts dead tiles. */
+  visible?: readonly Tile[];
   /** Optional safety scorer — higher = safer to discard. The bot
    *  typically passes `countDiscardedFace` from the live state. */
   safety?: (face: Tile) => number;
@@ -158,7 +175,7 @@ export interface DiscardScore {
  * vs. the naive `~uniqueFaces × 34` if every candidate ran ukeire.
  */
 export function rankDiscards(input: DiscardChoiceInput): DiscardScore[] {
-  const { hand, exposedMelds = 0, yakuhai, safety } = input;
+  const { hand, exposedMelds = 0, yakuhai, visible, safety } = input;
   const special = resolveSpecialShapeOptions(input);
   // First pass: shanten + cheap signals for every distinct candidate.
   interface PartialScore {
@@ -186,21 +203,40 @@ export function rankDiscards(input: DiscardChoiceInput): DiscardScore[] {
       safety: safety ? safety(t) : 0,
     });
   }
-  // Second pass: ukeire is only meaningful as a tiebreak on min-shanten
-  // candidates. Worsening discards keep `ukeire: 0` — they're never
-  // going to be picked as long as min-shanten candidates exist.
+  // Second pass: compute live-copy ukeire for min-shanten candidates.
+  // If every min-shanten candidate turns out to be a dead wait (ukeire === 0,
+  // e.g. a 4-copy impossible tanki like `1111m` + 3 sets, or waits completely
+  // exhausted in discards/melds), also evaluate non-min candidates so a live
+  // higher-shanten discard beats a dead lower-shanten trap.
+  const ukeireInputBase = {
+    exposedMelds,
+    ...special,
+    ...(visible !== undefined ? { visible } : {}),
+  };
   const out: DiscardScore[] = partial.map((p) => ({
     tile: p.tile,
     shanten: p.shanten,
-    ukeire: p.shanten === minShanten ? ukeire({ hand: p.remaining, exposedMelds, ...special }) : 0,
+    ukeire: p.shanten === minShanten ? ukeire({ hand: p.remaining, ...ukeireInputBase }) : 0,
     yakuhaiPairs: p.yakuhaiPairs,
     safety: p.safety,
   }));
+  const anyMinHasLiveWait = out.some((c) => c.shanten === minShanten && c.ukeire > 0);
+  if (!anyMinHasLiveWait) {
+    for (let i = 0; i < out.length; i++) {
+      const p = partial[i]!;
+      if (p.shanten !== minShanten) {
+        out[i]!.ukeire = ukeire({ hand: p.remaining, ...ukeireInputBase });
+      }
+    }
+  }
   out.sort(compareDiscardScore);
   return out;
 }
 
 function compareDiscardScore(a: DiscardScore, b: DiscardScore): number {
+  const aDead = a.shanten >= 0 && a.ukeire === 0;
+  const bDead = b.shanten >= 0 && b.ukeire === 0;
+  if (aDead !== bDead) return aDead ? 1 : -1;
   if (a.shanten !== b.shanten) return a.shanten - b.shanten;
   if (a.ukeire !== b.ukeire) return b.ukeire - a.ukeire;
   if (a.yakuhaiPairs !== b.yakuhaiPairs) return b.yakuhaiPairs - a.yakuhaiPairs;

@@ -32,6 +32,42 @@ describe('engine — setRules', () => {
     const { state } = reduce(resolved, { t: 'setRules', rules: { faanMin: 1 } });
     expect(state.rules.faanMin).toBe(1);
   });
+
+  it('rejects invalid numeric RuleConfig invariants', () => {
+    const init = emptyState(DEFAULT_RULES);
+    expect(() => reduce(init, { t: 'setRules', rules: { faanMin: 2 as unknown as 0 } })).toThrow(
+      IllegalActionError,
+    );
+    expect(() => reduce(init, { t: 'setRules', rules: { turnTimeoutMs: -1 } })).toThrow(
+      IllegalActionError,
+    );
+    expect(() => reduce(init, { t: 'setRules', rules: { claimWindowMs: -500 } })).toThrow(
+      IllegalActionError,
+    );
+    expect(() =>
+      reduce(init, {
+        t: 'setRules',
+        rules: { claimSoftWindowMs: 15_000, claimHardWindowMs: 10_000 },
+      }),
+    ).toThrow(IllegalActionError);
+    expect(() =>
+      reduce(init, {
+        t: 'setRules',
+        rules: { claimWindowMs: 15_000, claimHardWindowMs: 10_000 },
+      }),
+    ).toThrow(IllegalActionError);
+  });
+
+  it('rejects startHand while a hand is already in progress', () => {
+    const inTurn = reduce(emptyState(DEFAULT_RULES), {
+      t: 'startHand',
+      seed: 1,
+      dealer: 0,
+    }).state;
+    expect(() => reduce(inTurn, { t: 'startHand', seed: 2, dealer: 0 })).toThrow(
+      IllegalActionError,
+    );
+  });
 });
 
 describe('engine — nextDealer', () => {

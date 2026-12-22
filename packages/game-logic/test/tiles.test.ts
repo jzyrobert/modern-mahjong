@@ -32,6 +32,13 @@ describe('tile model', () => {
     }
   });
 
+  it('tileFromId throws RangeError for out-of-range or non-integer ids', () => {
+    expect(() => tileFromId(-1)).toThrow(RangeError);
+    expect(() => tileFromId(136)).toThrow(RangeError);
+    expect(() => tileFromId(1.5)).toThrow(RangeError);
+    expect(() => tileFromId(Number.NaN)).toThrow(RangeError);
+  });
+
   it('sameFace ignores copy index but distinguishes face', () => {
     const w = buildWall();
     const fiveMan = w.find((t) => t.kind === 'suit' && t.suit === 'man' && t.rank === 5)!;

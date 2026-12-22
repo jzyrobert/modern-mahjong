@@ -1,4 +1,4 @@
-import { type FaanBreakdown, type GameState, SEATS, type Seat } from './state.js';
+import { type FaanBreakdown, type GameState, SEATS, type Seat, seatWindFor } from './state.js';
 import {
   DRAGONS,
   WINDS,
@@ -9,7 +9,7 @@ import {
   sameFace,
   tileId,
 } from './tiles.js';
-import type { Honor, Tile, Wind } from './tiles.js';
+import type { Tile, Wind } from './tiles.js';
 
 export interface ScoringInput {
   state: GameState;
@@ -64,9 +64,11 @@ export function scoreHand(input: ScoringInput): ScoreResult {
   // gang. Always a ron (the gang seat held the tile), so it's
   // mutually exclusive with 自摸.
   if (robbingKong) add('搶槓', 'robbing the kong', 1, [winningTile]);
-  // 門前清: no melds claimed from anyone, regardless of self-draw vs ron.
+  // 門前清: no claimed melds from opponents, regardless of self-draw vs ron.
+  // A concealed gang (`gang-concealed`) keeps the hand closed.
   // Stacks with 自摸 (a self-draw on a fully concealed hand scores both).
-  if (exposed.length === 0) add('門前清', 'concealed hand', 1, [winningTile]);
+  const claimedMelds = exposed.filter((m) => m.kind !== 'gang-concealed');
+  if (claimedMelds.length === 0) add('門前清', 'concealed hand', 1, [winningTile]);
 
   // 槓上開花 / 槓上槓: win on a gang-replacement draw. The engine
   // increments `state.gangReplacementCount` inside
@@ -115,7 +117,7 @@ export function scoreHand(input: ScoringInput): ScoreResult {
     selfDraw &&
     winner !== state.dealer &&
     state.discards[winner].length === 0 &&
-    state.melds[winner].length === 0
+    totalMelds === 0
   ) {
     add('人糊', 'blessing of man', 13, allTiles);
   }
@@ -174,13 +176,14 @@ export function scoreHand(input: ScoringInput): ScoreResult {
   const standardShape = !isThirteenOrphans && !isSevenPairs;
 
   const allTriplets =
-    standardShape && exposed.every((m) => m.kind !== 'chi') && hasNoConcealedRun(concealed);
-  // 四暗刻: every triplet is concealed. Requires no exposed melds at
-  // all (a peng / exposed gang would expose a triplet). On a ron win
-  // the winning tile must complete the pair — if it completes a
+    standardShape && exposed.every((m) => m.kind !== 'chi') && isAllTripletsConcealed(concealed);
+  // 四暗刻: every triplet/gang is concealed. Concealed gangs stay closed,
+  // whereas any claimed meld (chi / peng / exposed or promoted gang) breaks it.
+  // On a ron win the winning tile must complete the pair — if it completes a
   // triplet, that triplet is exposed-by-rule (only 三暗刻).
   const winFaceCount = concealed.filter((t) => sameFace(t, winningTile)).length;
-  const isFourConcealed = allTriplets && exposed.length === 0 && (selfDraw || winFaceCount === 2);
+  const isFourConcealed =
+    allTriplets && claimedMelds.length === 0 && (selfDraw || winFaceCount === 2);
   // 四槓子: every set is a gang. The hand size grows because each
   // gang is 4 tiles + a dead-wall replacement, but `state.melds` still
   // has length 4.
@@ -198,11 +201,12 @@ export function scoreHand(input: ScoringInput): ScoreResult {
   if (isFourConcealed) add('四暗刻', 'all concealed triplets', 8, allTiles);
   if (isFourGangs) add('四槓子', 'all gangs', 13, allTiles);
 
+  const seatWind: Wind = seatWindFor(state.dealer, winner);
   const allRuns = standardShape && exposed.every((m) => m.kind === 'chi');
   if (
     allRuns &&
     hasOnlyRunsConcealed(concealed) &&
-    !pairIsYakuhai(concealed, state.prevailingWind, winner)
+    !pairIsYakuhai(concealed, state.prevailingWind, seatWind)
   ) {
     add('平和', 'all sequences', 1, allTiles);
   }
@@ -215,8 +219,11 @@ export function scoreHand(input: ScoringInput): ScoreResult {
   if (dragonTrips.length === 3) {
     add('大三元', 'big three dragons', 8, allDragonTripTiles);
   } else if (dragonTrips.length === 2) {
-    const dragonPair = findN(allTiles, isDragon, 2);
-    if (dragonPair.length === 2) {
+    const dragonTripFaces = new Set(dragonTrips.map((x) => x.d));
+    const dragonPair = DRAGONS.filter((d) => !dragonTripFaces.has(d))
+      .map((d) => findN(allTiles, (t) => t.kind === 'honor' && t.honor === d, 2))
+      .find((tiles) => tiles.length === 2);
+    if (dragonPair) {
       add('小三元', 'small three dragons', 5, [...allDragonTripTiles, ...dragonPair]);
     }
   }
@@ -229,12 +236,11 @@ export function scoreHand(input: ScoringInput): ScoreResult {
   if (windTrips.length === 4) {
     add('大四喜', 'big four winds', 13, allWindTripTiles);
   } else if (windTrips.length === 3) {
-    const windPair = findN(
-      allTiles,
-      (t) => t.kind === 'honor' && (WINDS as readonly Honor[]).includes(t.honor),
-      2,
-    );
-    if (windPair.length === 2) {
+    const windTripFaces = new Set(windTrips.map((x) => x.w));
+    const windPair = WINDS.filter((w) => !windTripFaces.has(w))
+      .map((w) => findN(allTiles, (t) => t.kind === 'honor' && t.honor === w, 2))
+      .find((tiles) => tiles.length === 2);
+    if (windPair) {
       add('小四喜', 'small four winds', 6, [...allWindTripTiles, ...windPair]);
     }
   }
@@ -245,7 +251,6 @@ export function scoreHand(input: ScoringInput): ScoreResult {
     add(`三元牌 ${trip.d}`, 'dragon triplet', 1, trip.tiles);
   }
 
-  const seatWind: Wind = WINDS[(winner - state.dealer + 4) % 4]!;
   const prevailingTrip = findN(
     allTiles,
     (t) => t.kind === 'honor' && t.honor === state.prevailingWind,
@@ -284,16 +289,20 @@ function findN(tiles: readonly Tile[], pred: (t: Tile) => boolean, n: number): T
   return [];
 }
 
-/** Heuristic: scan the concealed tiles for any set of 3 consecutive same-suit ranks present. */
-function hasNoConcealedRun(concealed: readonly Tile[]): boolean {
-  for (const suit of ['man', 'pin', 'sou'] as const) {
-    const counts = new Array(9).fill(0);
-    for (const t of concealed) if (t.kind === 'suit' && t.suit === suit) counts[t.rank - 1]!++;
-    for (let i = 0; i <= 6; i++) {
-      if (counts[i]! > 0 && counts[i + 1]! > 0 && counts[i + 2]! > 0) return false;
-    }
+/**
+ * Exact concealed all-triplets check: every face in `concealed` must form
+ * either a triplet (count 3) or the single pair (count 2). Unlike a naive
+ * consecutive-rank scan, this correctly recognizes adjacent triplets such
+ * as `111m 222m 333m 555p 99s`.
+ */
+function isAllTripletsConcealed(concealed: readonly Tile[]): boolean {
+  const counts = countFaces(concealed);
+  let pairs = 0;
+  for (const c of counts.values()) {
+    if (c === 2) pairs++;
+    else if (c !== 3) return false;
   }
-  return true;
+  return pairs === 1;
 }
 
 /**
@@ -455,15 +464,16 @@ function detectSevenPairs(concealed: readonly Tile[]): boolean {
   return true;
 }
 
-function pairIsYakuhai(concealed: readonly Tile[], prevailing: Wind, winner: Seat): boolean {
+function pairIsYakuhai(concealed: readonly Tile[], prevailing: Wind, seatWind: Wind): boolean {
   const seen = new Map<string, Tile>();
   for (const t of concealed) {
     const key = t.kind === 'suit' ? `s:${t.suit}:${t.rank}` : `h:${t.honor}`;
     if (seen.has(key)) {
       const pair = seen.get(key)!;
       if (isDragon(pair)) return true;
-      if (pair.kind === 'honor' && pair.honor === prevailing) return true;
-      void winner;
+      if (pair.kind === 'honor' && (pair.honor === prevailing || pair.honor === seatWind)) {
+        return true;
+      }
     }
     seen.set(key, t);
   }

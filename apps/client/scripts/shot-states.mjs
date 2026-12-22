@@ -565,7 +565,7 @@ const REPLAY_READY = `(() => {
   if (root.dataset.theme !== 'glass') return true;
   return !!document.querySelector('[data-testid="replay-table-3d"] canvas') && !document.querySelector('[data-testid="scene-veil"]');
 })()`;
-/** Open the seed-5 fixture in the player (`query` e.g. '?frame=100'). */
+/** Open the seed-5 fixture in the player (`query` e.g. '?frame=83'). */
 const OPEN_REPLAY = (query) => [
   { goto: `/replays/replay-fixture-5${query}` },
   { waitFor: '[data-testid="replay-player"]', timeout: 30000 },
@@ -736,9 +736,9 @@ export const STATES = {
   },
   'replay-player-mid': {
     owner: 'replay',
-    // Late in hand 1 — a full river and seven exposed melds
+    // Late in hand 1 — a full river and six exposed melds
     // (`FIXTURE_MID_FRAME` in `src/replay/fixture.ts`, 1-based here).
-    steps: [...SEED_REPLAYS, ...OPEN_REPLAY('?frame=100'), ...REPLAY_SETTLED],
+    steps: [...SEED_REPLAYS, ...OPEN_REPLAY('?frame=83'), ...REPLAY_SETTLED],
   },
   'replay-player-end': {
     owner: 'replay',
@@ -751,7 +751,7 @@ export const STATES = {
     // behind seat 2 and only its hand faces the viewer.
     steps: [
       ...SEED_REPLAYS,
-      ...OPEN_REPLAY('?frame=100'),
+      ...OPEN_REPLAY('?frame=83'),
       ...REPLAY_SETTLED,
       { click: 'role=button[name="POV W"]', timeout: 10000 },
       ...REPLAY_SETTLED,

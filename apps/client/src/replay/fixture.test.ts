@@ -41,7 +41,7 @@ describe('buildReplayFixture', () => {
     expect(visible.length).toBeGreaterThan(FIXTURE_MID_FRAME + 20);
     const st = rec.frames[visible[FIXTURE_MID_FRAME]!]!.state;
     expect(st.phase).toBe('turn');
-    expect(st.discardOrder.length).toBeGreaterThanOrEqual(36);
+    expect(st.discardOrder.length).toBeGreaterThanOrEqual(30);
     expect(Object.values(st.melds).reduce((n, m) => n + m.length, 0)).toBeGreaterThanOrEqual(4);
     // Hand 2 starts after it, so the end frame is a different hand's result.
     const starts = rec.frames

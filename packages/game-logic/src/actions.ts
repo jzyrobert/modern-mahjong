@@ -1,6 +1,7 @@
 import {
   applyClaim,
   canScoredHu,
+  chiOptions,
   hasMeaningfulClaim,
   legalClaimsFor,
   resolveClaims,
@@ -20,7 +21,14 @@ import type {
   RuleConfig,
   Seat,
 } from './state.js';
-import { DEFAULT_RULES, SEATS, computeTurnDeadline, emptyState, nextSeat } from './state.js';
+import {
+  DEFAULT_RULES,
+  FAAN_OPTIONS,
+  SEATS,
+  computeTurnDeadline,
+  emptyState,
+  nextSeat,
+} from './state.js';
 import { sameFace, sameTile } from './tiles.js';
 import type { Tile } from './tiles.js';
 import { buildWall } from './tiles.js';
@@ -120,6 +128,7 @@ export function setRules(
     throw new IllegalActionError('PHASE', 'rules can only change between hands');
   }
   const merged: RuleConfig = { ...state.rules, ...patch };
+  validateRules(merged);
   if (rulesEqual(merged, state.rules)) {
     return { state, events: [] };
   }
@@ -127,6 +136,46 @@ export function setRules(
     state: { ...state, rules: merged },
     events: [{ t: 'rulesChanged', rules: merged }],
   };
+}
+
+function validateRules(rules: RuleConfig): void {
+  if (!FAAN_OPTIONS.includes(rules.faanMin)) {
+    throw new IllegalActionError('RULES', `invalid faanMin: ${String(rules.faanMin)}`);
+  }
+  if (
+    typeof rules.allowSevenPairs !== 'boolean' ||
+    typeof rules.allowThirteenOrphans !== 'boolean'
+  ) {
+    throw new IllegalActionError('RULES', 'special-shape rule flags must be booleans');
+  }
+  if (!Number.isFinite(rules.turnTimeoutMs) || rules.turnTimeoutMs < 0) {
+    throw new IllegalActionError('RULES', 'turnTimeoutMs must be a non-negative finite number');
+  }
+  if (!Number.isFinite(rules.claimWindowMs) || rules.claimWindowMs < 0) {
+    throw new IllegalActionError('RULES', 'claimWindowMs must be a non-negative finite number');
+  }
+  if (
+    rules.claimSoftWindowMs !== undefined &&
+    (!Number.isFinite(rules.claimSoftWindowMs) || rules.claimSoftWindowMs < 0)
+  ) {
+    throw new IllegalActionError('RULES', 'claimSoftWindowMs must be a non-negative finite number');
+  }
+  if (
+    rules.claimHardWindowMs !== undefined &&
+    (!Number.isFinite(rules.claimHardWindowMs) || rules.claimHardWindowMs < 0)
+  ) {
+    throw new IllegalActionError('RULES', 'claimHardWindowMs must be a non-negative finite number');
+  }
+  if (
+    rules.claimSoftWindowMs !== undefined &&
+    rules.claimHardWindowMs !== undefined &&
+    rules.claimSoftWindowMs > rules.claimHardWindowMs
+  ) {
+    throw new IllegalActionError('RULES', 'claimSoftWindowMs cannot exceed claimHardWindowMs');
+  }
+  if (rules.claimHardWindowMs !== undefined && rules.claimWindowMs > rules.claimHardWindowMs) {
+    throw new IllegalActionError('RULES', 'claimWindowMs cannot exceed claimHardWindowMs');
+  }
 }
 
 function rulesEqual(a: RuleConfig, b: RuleConfig): boolean {
@@ -146,6 +195,9 @@ export function startHand(
   seed: number,
   dealerInput: Seat | undefined,
 ): { state: GameState; events: Event[] } {
+  if (prev.phase !== 'waiting' && prev.phase !== 'resolved') {
+    throw new IllegalActionError('PHASE', 'cannot start a new hand while one is in progress');
+  }
   const rules: RuleConfig = prev.rules ?? DEFAULT_RULES;
   const fresh = emptyState(rules);
   const openingRolls = computeOpeningRolls(prev, seed);
@@ -231,7 +283,13 @@ export function drawTile(state: GameState, seat: Seat): { state: GameState; even
   if (state.hasDrawn) throw new IllegalActionError('STATE', 'already drew this turn');
   if (state.wall.length === 0) {
     return {
-      state: { ...state, phase: 'resolved', lastResult: { kind: 'draw', reason: 'wall-empty' } },
+      state: {
+        ...state,
+        phase: 'resolved',
+        lastDiscard: undefined,
+        turnDeadlineMs: undefined,
+        lastResult: { kind: 'draw', reason: 'wall-empty' },
+      },
       events: [{ t: 'drawn-game', reason: 'wall-empty' }],
     };
   }
@@ -380,6 +438,21 @@ export function declareClaim(
     if (!legal.includes(claim.kind)) {
       throw new IllegalActionError('CLAIM', `${claim.kind} is not legal for seat ${seat}`);
     }
+    if (claim.kind === 'chi') {
+      const discardTile = state.lastDiscard?.tile;
+      const options = discardTile ? chiOptions(state.hands[seat], discardTile) : [];
+      const [a, b] = claim.with;
+      const validPair = options.some(
+        ([optA, optB]) =>
+          (sameFace(a, optA) && sameFace(b, optB)) || (sameFace(a, optB) && sameFace(b, optA)),
+      );
+      if (!validPair) {
+        throw new IllegalActionError(
+          'CLAIM',
+          `chi tiles do not form a valid run with the discard for seat ${seat}`,
+        );
+      }
+    }
   }
   const submitted = { ...state.pendingClaims.submitted, [seat]: claim };
   const newState: GameState = {
@@ -460,17 +533,11 @@ export function resolveAndApply(
     const robbedHand = removeFirstFace(state.hands[gang.seat], gang.tile);
     const stateAfterRob: GameState = {
       ...state,
-      phase: 'turn',
       hands: { ...state.hands, [gang.seat]: robbedHand },
       pendingClaims: undefined,
       turn: resolution.seat,
       hasDrawn: false,
       drewThisTurn: false,
-      // declareWin chains immediately and clears phase to 'resolved',
-      // so this deadline is transient — set it anyway so the field
-      // stays consistent for any caller that observes the
-      // intermediate state.
-      turnDeadlineMs: computeTurnDeadline(state.rules, nowMs),
     };
     const finalized = declareWin(stateAfterRob, resolution.seat, false);
     return { state: finalized.state, events: [...events, ...finalized.events] };
@@ -484,6 +551,7 @@ export function resolveAndApply(
         ...state,
         phase: 'turn',
         pendingClaims: undefined,
+        lastDiscard: undefined,
         turn: next,
         hasDrawn: false,
         drewThisTurn: false,
@@ -503,11 +571,15 @@ export function resolveAndApply(
   // gap and matches the existing chi/peng/gang path which already
   // returns a fully-applied state. The pre-filter above ensures
   // declareWin won't throw FAAN/SHAPE on the chained call.
-  const stateAfterClaim = applyClaim(state, resolution);
   if (resolution.claim.kind === 'hu') {
-    const finalized = declareWin(stateAfterClaim, resolution.seat, false);
+    const finalized = declareWin(
+      { ...state, pendingClaims: undefined, turn: resolution.seat },
+      resolution.seat,
+      false,
+    );
     return { state: finalized.state, events: [...events, ...finalized.events] };
   }
+  const stateAfterClaim = applyClaim(state, resolution);
   return { state: stateAfterClaim, events };
 }
 
@@ -532,6 +604,10 @@ export function declareGangConcealed(
 ): { state: GameState; events: Event[] } {
   if (state.phase !== 'turn') throw new IllegalActionError('PHASE', 'wrong phase for gang');
   if (state.turn !== seat) throw new IllegalActionError('SEAT', 'not your turn');
+  if (!state.hasDrawn) throw new IllegalActionError('STATE', 'must draw before declaring gang');
+  if (state.deadWall.length === 0) {
+    throw new IllegalActionError('STATE', 'no replacement tiles left in dead wall');
+  }
   const matching = state.hands[seat].filter((t) => sameFace(t, tile));
   if (matching.length < 4) throw new IllegalActionError('TILE', 'not 4 in hand');
   const newHand = state.hands[seat].filter((t) => !sameFace(t, tile));
@@ -567,6 +643,10 @@ export function declareGangPromoted(
 ): { state: GameState; events: Event[] } {
   if (state.phase !== 'turn') throw new IllegalActionError('PHASE', 'wrong phase for gang');
   if (state.turn !== seat) throw new IllegalActionError('SEAT', 'not your turn');
+  if (!state.hasDrawn) throw new IllegalActionError('STATE', 'must draw before declaring gang');
+  if (state.deadWall.length === 0) {
+    throw new IllegalActionError('STATE', 'no replacement tiles left in dead wall');
+  }
   const meldIdx = state.melds[seat].findIndex(
     (m) => m.kind === 'peng' && m.tiles.some((t) => sameFace(t, tile)),
   );
@@ -724,7 +804,13 @@ export function declareWin(
     }
     winningTile = state.hands[seat][state.hands[seat].length - 1]!;
   } else {
+    if (state.phase !== 'awaitingClaims') {
+      throw new IllegalActionError('PHASE', 'discard win requires awaitingClaims phase');
+    }
     if (!state.lastDiscard) throw new IllegalActionError('STATE', 'no discard to win on');
+    if (state.lastDiscard.from === seat) {
+      throw new IllegalActionError('SEAT', 'cannot win on your own discard');
+    }
     winningTile = state.lastDiscard.tile;
   }
   const concealed = selfDraw ? state.hands[seat] : [...state.hands[seat], winningTile];
@@ -780,7 +866,10 @@ export function declareWin(
     state: {
       ...state,
       phase: 'resolved',
+      pendingClaims: undefined,
       pendingPromotedGang: undefined,
+      lastDiscard: undefined,
+      turnDeadlineMs: undefined,
       hands: { ...state.hands, [seat]: winnerHand },
       discards: newDiscards,
       discardOrder: newDiscardOrder,
@@ -824,7 +913,10 @@ function countExposedGroups(melds: readonly Meld[]): number {
 function sameClaim(a: Claim, b: Claim): boolean {
   if (a.kind !== b.kind) return false;
   if (a.kind === 'chi' && b.kind === 'chi') {
-    return sameFace(a.with[0], b.with[0]) && sameFace(a.with[1], b.with[1]);
+    return (
+      (sameFace(a.with[0], b.with[0]) && sameFace(a.with[1], b.with[1])) ||
+      (sameFace(a.with[0], b.with[1]) && sameFace(a.with[1], b.with[0]))
+    );
   }
   return true;
 }

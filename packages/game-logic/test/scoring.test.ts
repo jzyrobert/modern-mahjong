@@ -1107,4 +1107,204 @@ describe('scoring — boundary negatives', () => {
     const r = scoreHand({ state, winner: 0, winningTile, selfDraw: false });
     expect(r.breakdown.find((b) => b.name === '十三幺')).toBeUndefined();
   });
+
+  it('two dragon triplets WITHOUT a third dragon pair must NOT score 小三元', () => {
+    const winningTile = suit('man', 9, 1);
+    const hand: Tile[] = [
+      honor('Z', 0),
+      honor('Z', 1),
+      honor('Z', 2),
+      honor('F', 0),
+      honor('F', 1),
+      honor('F', 2),
+      suit('man', 1, 0),
+      suit('man', 2, 0),
+      suit('man', 3, 0),
+      suit('pin', 4, 0),
+      suit('pin', 5, 0),
+      suit('pin', 6, 0),
+      suit('man', 9, 0),
+    ];
+    const state = stateWith(hand);
+    const r = scoreHand({ state, winner: 0, winningTile, selfDraw: false });
+    expect(r.breakdown.find((b) => b.name === '小三元')).toBeUndefined();
+    expect(r.breakdown.find((b) => b.name === '大三元')).toBeUndefined();
+    expect(r.breakdown.filter((b) => b.name.startsWith('三元牌'))).toHaveLength(2);
+  });
+
+  it('three wind triplets WITHOUT a fourth wind pair must NOT score 小四喜', () => {
+    const winningTile = suit('man', 9, 1);
+    const hand: Tile[] = [
+      honor('E', 0),
+      honor('E', 1),
+      honor('E', 2),
+      honor('S', 0),
+      honor('S', 1),
+      honor('S', 2),
+      honor('W', 0),
+      honor('W', 1),
+      honor('W', 2),
+      suit('pin', 4, 0),
+      suit('pin', 5, 0),
+      suit('pin', 6, 0),
+      suit('man', 9, 0),
+    ];
+    const state = stateWith(hand);
+    const r = scoreHand({ state, winner: 0, winningTile, selfDraw: false });
+    expect(r.breakdown.find((b) => b.name === '小四喜')).toBeUndefined();
+    expect(r.breakdown.find((b) => b.name === '大四喜')).toBeUndefined();
+  });
+
+  it('consecutive concealed triplets (111m 222m 333m 555p 99s) score 四暗刻 and 對對和', () => {
+    const winningTile = suit('sou', 9, 1);
+    const hand: Tile[] = [
+      suit('man', 1, 0),
+      suit('man', 1, 1),
+      suit('man', 1, 2),
+      suit('man', 2, 0),
+      suit('man', 2, 1),
+      suit('man', 2, 2),
+      suit('man', 3, 0),
+      suit('man', 3, 1),
+      suit('man', 3, 2),
+      suit('pin', 5, 0),
+      suit('pin', 5, 1),
+      suit('pin', 5, 2),
+      suit('sou', 9, 0),
+    ];
+    const state = stateWith(hand);
+    const selfDrawRes = scoreHand({ state, winner: 0, winningTile, selfDraw: true });
+    expect(selfDrawRes.breakdown.find((b) => b.name === '四暗刻')?.faan).toBe(8);
+
+    // With one exposed peng, consecutive concealed triplets still score 對對和.
+    const exposedState: GameState = {
+      ...state,
+      hands: { 0: hand.slice(0, 9).concat([suit('sou', 9, 0)]), 1: [], 2: [], 3: [] },
+      melds: {
+        0: [
+          {
+            kind: 'peng',
+            tiles: [suit('pin', 5, 0), suit('pin', 5, 1), suit('pin', 5, 2)],
+            from: 1,
+          },
+        ],
+        1: [],
+        2: [],
+        3: [],
+      },
+    };
+    const openRes = scoreHand({ state: exposedState, winner: 0, winningTile, selfDraw: false });
+    expect(openRes.breakdown.find((b) => b.name === '對對和')?.faan).toBe(3);
+  });
+
+  it('平和 is suppressed when the pair is the winner’s seat wind', () => {
+    const winningTile = honor('S', 1);
+    const hand: Tile[] = [
+      suit('man', 1, 0),
+      suit('man', 2, 0),
+      suit('man', 3, 0),
+      suit('man', 4, 0),
+      suit('man', 5, 0),
+      suit('man', 6, 0),
+      suit('pin', 1, 0),
+      suit('pin', 2, 0),
+      suit('pin', 3, 0),
+      suit('sou', 4, 0),
+      suit('sou', 5, 0),
+      suit('sou', 6, 0),
+      honor('S', 0),
+    ];
+    // dealer=0, prevailing=E -> seat 1's seat wind is S (yakuhai), seat 2's is W (non-yakuhai).
+    const base = {
+      ...emptyState(DEFAULT_RULES),
+      dealer: 0 as const,
+      prevailingWind: 'E' as const,
+      wall: [suit('pin', 9, 3)],
+      discards: { 0: [suit('pin', 9, 0)], 1: [suit('pin', 9, 1)], 2: [suit('pin', 9, 2)], 3: [] },
+    };
+    const seat1Res = scoreHand({
+      state: { ...base, hands: { 0: [], 1: hand, 2: [], 3: [] } },
+      winner: 1,
+      winningTile,
+      selfDraw: false,
+    });
+    expect(seat1Res.breakdown.find((b) => b.name === '平和')).toBeUndefined();
+
+    const seat2Res = scoreHand({
+      state: { ...base, hands: { 0: [], 1: [], 2: hand, 3: [] } },
+      winner: 2,
+      winningTile,
+      selfDraw: false,
+    });
+    expect(seat2Res.breakdown.find((b) => b.name === '平和')?.faan).toBe(1);
+  });
+
+  it('人糊 does not fire when another seat has already claimed a meld', () => {
+    const winningTile = suit('man', 5, 0);
+    const hand: Tile[] = [
+      suit('man', 1, 0),
+      suit('man', 2, 0),
+      suit('man', 3, 0),
+      suit('pin', 4, 0),
+      suit('pin', 5, 0),
+      suit('pin', 6, 0),
+      suit('sou', 7, 0),
+      suit('sou', 8, 0),
+      suit('sou', 9, 0),
+      suit('man', 5, 1),
+      suit('man', 5, 2),
+      honor('E', 0),
+      honor('E', 1),
+    ];
+    const state: GameState = {
+      ...emptyState(DEFAULT_RULES),
+      hands: { 0: [], 1: hand, 2: [], 3: [] },
+      melds: {
+        0: [],
+        1: [],
+        2: [{ kind: 'peng', tiles: [honor('W', 0), honor('W', 1), honor('W', 2)], from: 0 }],
+        3: [],
+      },
+      discards: { 0: [], 1: [], 2: [suit('pin', 9, 0)], 3: [] },
+      wall: [suit('pin', 9, 1)],
+    };
+    const r = scoreHand({ state, winner: 1, winningTile, selfDraw: true });
+    expect(r.breakdown.find((b) => b.name === '人糊')).toBeUndefined();
+  });
+
+  it('concealed gang preserves 門前清 and 四暗刻', () => {
+    const winningTile = suit('sou', 9, 1);
+    const hand: Tile[] = [
+      suit('man', 1, 0),
+      suit('man', 1, 1),
+      suit('man', 1, 2),
+      suit('pin', 4, 0),
+      suit('pin', 4, 1),
+      suit('pin', 4, 2),
+      suit('sou', 7, 0),
+      suit('sou', 7, 1),
+      suit('sou', 7, 2),
+      suit('sou', 9, 0),
+    ];
+    const state: GameState = {
+      ...emptyState(DEFAULT_RULES),
+      hands: { 0: hand, 1: [], 2: [], 3: [] },
+      melds: {
+        0: [
+          {
+            kind: 'gang-concealed',
+            tiles: [honor('E', 0), honor('E', 1), honor('E', 2), honor('E', 3)],
+          },
+        ],
+        1: [],
+        2: [],
+        3: [],
+      },
+      wall: [suit('man', 9, 0)],
+      discards: { 0: [suit('man', 9, 1)], 1: [], 2: [], 3: [] },
+    };
+    const r = scoreHand({ state, winner: 0, winningTile, selfDraw: true });
+    expect(r.breakdown.find((b) => b.name === '門前清')?.faan).toBe(1);
+    expect(r.breakdown.find((b) => b.name === '四暗刻')?.faan).toBe(8);
+  });
 });
