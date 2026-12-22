@@ -190,8 +190,9 @@ window — only the promoted-from-peng case is robbable in HK rules.
 
 ## Solo's quirks (recap)
 
-`apps/client/src/net/solo-transport.ts` patches `DEFAULT_RULES` to remove
-`claimSoftWindowMs` and `claimHardWindowMs`. With both unset:
+`apps/client/src/net/solo-transport.ts` uses `soloRulesFrom(DEFAULT_RULES)`
+(`packages/game-logic/src/state.ts`) to strip `claimSoftWindowMs` and
+`claimHardWindowMs`. With both unset:
 
 - `noFairnessGate === true`, so the discard reducer can fold-resolve when
   every seat is pre-passed.

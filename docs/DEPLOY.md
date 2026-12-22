@@ -7,7 +7,7 @@ two deployed) by GitHub Actions on every push to `main`:
 | --------------- | -------------------------------------------- | ------------------------------------------------------ |
 | Client (web)    | Cloudflare Pages (`modern-mahjong`)          | Free                                                   |
 | Server          | Cloudflare Workers + Durable Objects         | Workers Paid ($5/mo) — Durable Objects require this    |
-| Client (Android) | APK uploaded as a workflow artifact          | Free                                                   |
+| Client (Android) | Versioned production APK attached to a GitHub Release (+ workflow artifact) | Free |
 
 > **Toolchain note.** The client runs on Expo Router + Metro
 > (`expo export --platform web` writes `apps/client/dist/`); the
@@ -43,7 +43,7 @@ In **GitHub → Settings → Secrets and variables → Actions → New repositor
 | `CLOUDFLARE_API_TOKEN`     | The token from step 2.                                                                                                                                 |
 | `CLOUDFLARE_ACCOUNT_ID`    | Your account ID from step 1.                                                                                                                           |
 | `EXPO_PUBLIC_SERVER_URL`   | The deployed Worker's URL — fill in **after the first server deploy** (see below). Example: `https://modern-mahjong-server.your-subdomain.workers.dev`. Expo's runtime reads any env var prefixed with `EXPO_PUBLIC_*`. |
-| `EXPO_TOKEN`               | Generated at `expo.dev → Account Settings → Access Tokens`. Authenticates `eas build --local` on the GitHub Actions runner. No EAS cloud usage; just identity for the CLI. Required for the `build-mobile-android` job. |
+| `EXPO_TOKEN`               | Generated at `expo.dev → Account Settings → Access Tokens`. Authenticates `eas build --local` on the GitHub Actions runner. No EAS cloud usage; just identity for the CLI. Required for the `build-and-deploy` job in `react-native-cicd.yml` (and `android-lifecycle-smoke.yml`). |
 
 ### 4. First deploy
 
@@ -180,14 +180,15 @@ client uses Expo Router + Metro now; the developer flow is:
 
 ## Android APK
 
-Every push to `main` triggers `react-native-cicd.yml`, which runs
-`eas build --local` on the GitHub Actions runner for both the
-`development` and `production-apk` profiles in
-`apps/client/eas.json` and uploads the pair as the `app-builds`
-workflow artifact (`app-dev.apk` + `app-prod.apk`). Download from
-the run summary page — artifacts expire after 7 days. PR runs do
-not build APKs (the workflow's `build-and-deploy` job is gated to
-`push` events).
+Non-doc pushes to `main` trigger `react-native-cicd.yml`, which
+runs `eas build --local` on the GitHub Actions runner for the
+`production-apk` profile in `apps/client/eas.json`, stamps a monotonic
+`versionCode` / `versionName` (`0.1.<commit-count>`), uploads
+`modern-mahjong-v0.1.<N>.apk` as the `app-builds` workflow artifact
+(7-day retention), and publishes it directly on a **GitHub Release**
+(`v0.1.<N>`). The `development` APK step is currently commented out in
+`react-native-cicd.yml` (re-enable there if a dev-client APK is needed);
+use `workflow_dispatch` to run a manual build on demand.
 
 The local-EAS flow runs entirely on the GitHub runner — no EAS
 cloud minutes / paid plan needed. The `EXPO_TOKEN` repo secret is

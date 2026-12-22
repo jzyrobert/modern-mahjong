@@ -41,9 +41,9 @@ apps/client/src/three/
 │   ├── lights.ts          Key + fill + rim, baked-ish env (PMREM of a
 │   │                      procedural gradient sky), soft contact shadows.
 │   ├── tween.ts           Tiny spring / ease helpers (no GSAP dependency).
-│   ├── postfx.ts          Optional bloom + vignette, high tier only.
-│   └── hud/               Shared HTML-over-canvas primitives (glass panel,
-│                          pill, button) used by every subsystem's HUD.
+│   ├── sizing.ts          Canvas / viewport sizing helpers.
+│   ├── sceneRects.ts      World-to-screen rect projection helpers.
+│   └── spotlight.ts       Shared spotlight dim/highlight primitives.
 ├── tiles/         Tile assets. Shared by menu, table, settings, tutorial.
 │   ├── geometry.ts        Rounded-box tile geometry (one BufferGeometry).
 │   ├── faceAtlas.ts       Canvas2D-drawn 136-face atlas (ports TileGlyph
@@ -68,9 +68,14 @@ apps/client/src/three/
 │   │                      slightly askew square of a real table. Rows
 │   │                      keep `ROW_OVERHANG_GAP` from an overhang's tip
 │   │                      (`rowLeftLimit`).
+│   ├── cameraPresets.ts   Per-viewport table & river-zoom camera framing.
 │   ├── choreography.ts    Diffs successive GameStates into tile motions
 │   │                      (draw, discard, claim, dispense, gang).
+│   ├── dragReorder.ts     Pointer drag-to-reorder maths for the held hand.
 │   ├── picking.ts         Raycast → tile / wall-slot; hover + press.
+│   ├── rail.ts            Mitred wooden rail geometry builder.
+│   ├── textures.ts        Procedural felt, rail, plate, dice, chip & glow
+│   │                      canvas textures.
 │   ├── Table3DShell.tsx   The shell `Match.tsx` mounts. Composes
 │   │                      SceneHost + TableScene + HUD.
 │   └── hud/               Match HUD (turn pill, claim bar, result panel,
@@ -82,17 +87,21 @@ apps/client/src/three/
 │   │                      ScrollView content, so it scrolls with the title
 │   │                      on the compositor. Renders the band's sub-frame
 │   │                      of a viewport-sized frame (`setViewOffset`).
+│   ├── dice.ts            Procedural menu dice canvas atlas & mesh.
 │   ├── layout.ts          Pure fit maths for the hero + shelf (unit-tested).
+│   ├── parallax.ts        Menu-specific pointer parallax tuning.
 │   ├── menuDebug.ts       `__MAHJONG_MENU_DEBUG__` diagnostics for the hero.
-│   ├── MenuSceneView.tsx  The `HeroSceneView` SceneHost view;
-│   │                      Menu3DBackdrop.tsx lazy-loads it after first
-│   │                      paint + idle.
+│   ├── Menu3DBackdrop.tsx Lazy-loads the backdrop after first paint + idle.
+│   ├── MenuSceneView.tsx  The `HeroSceneView` SceneHost view.
+│   ├── ReplayShelf3D.tsx  SceneHost wrapper for the replay empty-state shelf.
 │   └── ShelfScene.ts      Replay library's empty-state shelf.
 ├── settings/      Settings subsystem (panel + live preview).
 │   ├── PreviewScene.ts    One tile + felt swatch, orbiting slowly; skin
 │   │                      changes re-tint live.
-│   ├── Settings3D.tsx
-│   └── quality.tsx        Renderer / quality controls (classic ↔ 3D).
+│   ├── SettingsPreview3D.tsx  SceneHost wrapper mounted inside SettingsPanel.
+│   ├── colorMath.ts       Skin color / luminance helpers.
+│   ├── previewConfig.ts   Preview camera & layout config.
+│   └── textures.ts        Preview felt & rail procedural textures.
 ├── tutorial/      Tutorial subsystem.
 │   ├── Spotlight.ts       3D spotlight + rim highlight on the target
 │   │                      tiles / slots (world-space, not DOM rects).
@@ -193,8 +202,9 @@ Rules:
   The tutorial overlay is untouched; `tutorial/targets.ts` feeds it
   projected rects through the existing `TargetRegistry`.
 - Native builds resolve to `'classic'` always (the three tree is
-  `.web.tsx`-split at the entry; a `three-entry.native.tsx` exports null
-  components), so the Android APK size and behaviour don't change.
+  `.web.tsx`-split at the entry: `entry.tsx` is the universal/native stub
+  exporting null components and Metro picks `entry.web.tsx` on web), so
+  the Android APK size and behaviour don't change.
 - Context loss: `SceneHost` listens for `webglcontextlost`, shows the
   glass "Restoring table…" veil, rebuilds on `webglcontextrestored`; after
   two losses in a session it falls back to classic and persists nothing.

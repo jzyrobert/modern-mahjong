@@ -1,41 +1,40 @@
 # Performance audit — animations + tile transitions
 
-**Goal**: every animation in the app runs on the compositor (GPU) — only
-`transform` and `opacity` mutate per frame. No `width`, `top`, `left`,
-`box-shadow`, `background-color`, or other paint-triggering keyframes in
-animated properties. Static visual styling (resting `box-shadow` for
-tile depth, etc.) is fine — only animated props matter.
+**Goal**: every animation in the app runs off the main-thread layout/paint
+path — classic RN shells animate only `transform` and `opacity` (never
+`width`, `top`, `left`, `box-shadow`, or `background-color`), and the web
+Three.js 3D renderer drives all tile/camera motion inside its imperative
+render loop (`apps/client/src/three/core/tween.ts` and
+`table/choreography.ts`; see [`ARCHITECTURE.md`](../ARCHITECTURE.md) §4
+for the 3D draw-call/frame-time budgets). Static visual styling (resting
+shadows for tile depth, etc.) is fine — only animated props matter.
 
-Tile transitions are bounded at **≤ 250 ms** so the table never feels
-sluggish. The shared `SPRING` config in `Tile.tsx`
-(`stiffness: 420, damping: 32, mass: 0.6`) settles in roughly **150 ms**
-for typical UI deltas — comfortably under budget.
-
-`Tile` also defines a `SLOW_SPRING` (~400 ms settling) that's used **only
-during the between-hand shuffle window** (`useGame.shuffling === true`).
-It's still transform-only, but lets the table-wide layoutId tile flight
-during the dispense actually be readable instead of a 150 ms blur. The
-budget of ≤ 250 ms intentionally only applies to mid-hand transitions —
-once-per-hand shuffle motion can take longer.
+In the classic shells, tile transitions are bounded at **≤ 250 ms** so the
+table never feels sluggish, driven by `FlipBag` / `FlipView`
+(`apps/client/src/ui/FlipBag.tsx`, which replaced `framer-motion` during
+the Expo migration). During the between-hand shuffle window
+(`useGame.shuffling === true`), `Tile.tsx` switches to a slower spring
+(~400 ms settling) so table-wide tile flights during dispense stay
+readable instead of a 150 ms blur. The ≤ 250 ms budget intentionally
+applies to mid-hand transitions only.
 
 ## Animations inventory
 
 | Component | Property | Type | Notes |
 | --- | --- | --- | --- |
-| `Tile` (FLIP) | `transform` (auto via `layoutId`) | transform | framer-motion uses transform for FLIP layout transitions. |
-| `Tile` (whileTap) | `scale` | transform | |
-| `WallEdge` (pulse halo) | `scale`, `opacity` | transform + opacity | Implemented as a separate halo `<View>` overlay so the underlying tile's static `box-shadow` stays. The halo grows + fades, no per-frame paint. |
+| `TableScene` / `TilePool` (3D web) | instance matrices (`choreography.ts` + `tween.ts`) | WebGL GPU | Render-on-demand loop; 0 GPU frames when idle. |
+| `Tile` (`FlipView`, classic) | `transform` (`FlipBag` rect cache) | transform | RN `Animated.spring` FLIP layout transitions (no `framer-motion`). |
+| `Tile` (press, classic) | `scale` | transform | |
+| `WallEdge` (pulse halo, classic) | `scale`, `opacity` | transform + opacity | Separate halo `<View>` overlay driven by `Animated.loop` so the tile's static shadow stays untouched. |
 | `ShuffleOverlay` (backdrop) | `opacity` | opacity | |
-| `ShuffleOverlay` (spinning tile) | `x`, `y`, `rotate`, `opacity` | transform + opacity | |
+| `ShuffleOverlay` (spinning tile) | `translateX`, `translateY`, `rotate`, `opacity` | transform + opacity | |
 | `DiceCeremony` (backdrop) | `opacity` | opacity | |
 | `DiceCeremony` (die) | `rotate`, `scale`, `opacity` | transform + opacity | |
-| `ScoringBreakdownModal` | static `box-shadow` only | n/a | Modal fade comes from `Modal.tsx` (no animated props). |
+| `ScoringBreakdownModal` / glass sheets | `transform`, `opacity` | transform + opacity | Glass modals drive a 280/180 ms presence tween (`useGlassPresence`). |
 
 No animation in the codebase mutates a paint-triggering property per
-frame. The `box-shadow` strings that appear in the source are all
-**static** styles for resting depth — `Tile.tsx`, `ShuffleOverlay`'s
-spinning-tile rest style, the dice rest shadow, etc. They're set once
-and don't change.
+frame. The static shadows in the source are set once for resting depth
+and do not animate.
 
 ## How to verify
 
@@ -45,6 +44,9 @@ and don't change.
 - Open **More tools → Layers**. Animated elements should each get their
   own composited layer (look for `transform: translate3d(...)` in the
   compositing reasons).
+- For the 3D renderer, check `window.__MAHJONG_PERF__` or run
+  `pnpm --filter @mahjong/client shot` to verify draw-call, triangle,
+  texture, and JS p95 frame-time budgets (`ARCHITECTURE.md` §4 & §6).
 - The Lighthouse CI job (`lighthouse` step on every PR) enforces a
   Performance score ≥ 0.9 (median of 3 runs) against the static
   Expo Web export served via `npx serve dist -l 4173 -s`. A
@@ -53,13 +55,11 @@ and don't change.
 
 ## Future regressions to watch for
 
-- Any new `motion.*` element that animates `box-shadow`, `width`,
-  `height`, `top`, `left`, or `background-color`. If you need a glow
-  effect, render it as an absolutely-positioned overlay `<View>` and
-  animate its `opacity`/`scale` (as `WallEdge.tsx` does for the
-  next-draw pulse).
-- `framer-motion` `layout` prop on a deep tree — `layoutId` is OK
-  because each ID is unique. But `layout` (without ID) can trigger
-  child re-mounts.
+- Any new RN `Animated` / CSS keyframe animating `box-shadow`, `width`,
+  `height`, `top`, `left`, or `background-color`. For glow effects,
+  render an absolutely-positioned overlay `<View>` and animate its
+  `opacity`/`scale` (as `WallEdge.tsx` does for the next-draw pulse).
+- Per-frame React `setState` or geometry/material rebuilds inside the 3D
+  render loop — keep 3D motion in `tween.ts` / `choreography.ts`.
 - Long springs. Anything > 250 ms feels slow on a phone. Prefer a
   shorter `duration` or stiffer spring.

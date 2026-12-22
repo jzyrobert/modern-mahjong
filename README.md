@@ -8,28 +8,36 @@ The web build runs at <https://modern-mahjong.pages.dev>. See the design plan in
 
 ```
 packages/
-  game-logic/   # Pure TS engine: tiles, state, shanten, scoring, claims.
-                # The reducer is an XState v5 state machine driven via the
-                # stateless `transition()` API — see `docs/state-diagram.md`.
-  protocol/     # Shared client ↔ server message types + zod schemas
-  bots/         # AI strategies (simple / heuristic / passive)
+  game-logic/     # Pure TS engine: tiles, state, shanten, scoring, claims.
+                  # The reducer is an XState v5 state machine driven via the
+                  # stateless `transition()` API — see `docs/state-diagram.md`.
+  protocol/       # Shared client ↔ server message types + zod schemas
+  bots/           # AI strategies (simple / heuristic / passive)
+  match-session/  # Shared engine session wrapper (server DO + solo/LAN host);
+                  # owns snapshot/restore, reconnect grace, and timers
 apps/
-  server/       # partyserver Worker (online matches)
-  client/       # Expo Router + Metro app — one codebase for web (react-native-web)
-                # + Android + iOS, packaged via EAS Build
+  server/         # partyserver Worker (online matches, lobby registry, D1 stats)
+  client/         # Expo Router + Metro app — one codebase for web (Three.js 3D
+                  # default + classic fallback via react-native-web) + Android
+                  # (+ iOS local dev), packaged via EAS Build.
+                  # Routes: `/` (lobby), `/match`, `/learn` (beginner course),
+                  # `/tiles` (pocket tile guide), `/replays` (library + player).
+  client/src/three/
+                  # Web-only Three.js 3D render layer — see `ARCHITECTURE.md`
   client/modules/expo-lan-server/
-                # Local Expo Module for the LAN host's embedded
-                # HTTP+WS server (NanoHTTPD-WebSockets) + mDNS
-                # advertise/discover (NsdManager). Android Kotlin
-                # implementation is complete; iOS is a Swift
-                # skeleton that throws on `start()`. Autolinked
-                # into every native build via `package.json`.
+                  # Local Expo Module for the LAN host's embedded
+                  # HTTP+WS server (NanoHTTPD-WebSockets) + mDNS
+                  # advertise/discover (NsdManager). Android Kotlin
+                  # implementation is complete; iOS is a Swift
+                  # skeleton that throws on `start()`. Autolinked
+                  # into every native build via `package.json`.
 ```
 
 ## Quick start
 
 ```sh
 pnpm install
+pnpm check          # typecheck + lint + all unit tests (Node 22.13+ required)
 pnpm test           # run all package, server, and client unit tests
 pnpm -r typecheck   # type-check the whole workspace
 pnpm lint           # biome check
@@ -96,13 +104,13 @@ Notes for anyone running this for the first time:
 - **Load-bearing test IDs**: `data-testid="own-hand-tile"`, `wall-draw-next`, and `hand-tile-recommended` are exercised by the e2e suite. Refactors to `Hand`, `Wall`, or `HandTile` need to keep these on the live click target — see `CLAUDE.md` for the full list.
 - **Property tests**: `packages/game-logic/test/property.test.ts` and `invariants.test.ts` run random-action fast-check sequences against the XState reducer to guard against regressions. `fuzz-campaign.test.ts` is the long-running variant (`MAHJONG_FUZZ=1` env opt-in; defaults to 30 min split across three properties).
 
-To build a real Android APK locally see [`docs/DEPLOY.md`](./docs/DEPLOY.md#android-apk); CI also produces development + production APKs on every push to `main` as the `app-builds` workflow artifact (`react-native-cicd.yml`).
+To build a real Android APK locally see [`docs/DEPLOY.md`](./docs/DEPLOY.md#android-apk); CI also produces a versioned production APK on pushes to `main` (attached to a GitHub Release + `app-builds` artifact via `react-native-cicd.yml`).
 
 ## Architecture
 
 The same `@mahjong/game-logic` package is the single source of truth on both server and client. Clients send `Action` messages over a thin `Transport` interface; the server runs them through the engine and broadcasts the resulting state. All claim races (`chi`/`peng`/`gang`/`hu`) are resolved server-authoritatively in the room actor's single-threaded event loop.
 
-The engine itself is an XState v5 state machine (`packages/game-logic/src/machine.ts`) — `waiting` / `turn` / `awaitingClaims.{normal,robWindow}` / `resolved` — invoked via the stateless `transition()` API so `reduce(state, action) → {state, events}` stays pure and JSON-serializable. The committed Mermaid diagram in [`docs/state-diagram.md`](./docs/state-diagram.md) is auto-generated from the machine and CI fails if it drifts from the source.
+The engine itself is an XState v5 state machine (`packages/game-logic/src/machine.ts`) — `waiting` / `turn` / `awaitingClaims.{normal,robWindow}` / `resolved` — invoked via the stateless `transition()` API so `reduce(state, action) → {state, events}` stays pure and JSON-serializable. The committed Mermaid diagram in [`docs/state-diagram.md`](./docs/state-diagram.md) is auto-generated from the machine via `pnpm --filter @mahjong/game-logic diagram`.
 
 There are three transport flavours, sharing a `createWsTransport` core:
 

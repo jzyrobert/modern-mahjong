@@ -11,24 +11,23 @@ const PW_PORT = process.env.PW_PORT ?? '4173';
 /**
  * Per-shard spec assignments. Playwright's default `--shard=N/M`
  * splits by file in alphabetical order — that put all 5 screenshot
- * specs (replay-library-screenshots × 2 ≈ 42 s, replay-screenshots ×
- * 3 ≈ 41 s) into shard 3, leaving it ~50 s slower than the other
- * three on every CI run. The explicit projects below hand-balance
- * the spec load so each shard lands within ~30 % of the median.
+ * specs into shard 3. The explicit projects below hand-balance the
+ * spec load using measured CI durations (SwiftShader on 2-core
+ * `ubuntu-24.04` runners).
  *
  * Shard membership is by spec filename (relative to `testDir`).
  * Shards 1–3 use `testMatch`; shard 4 uses `testIgnore` covering
  * everything assigned elsewhere, so a newly-added spec falls into
  * shard 4 by default rather than disappearing.
  *
- * The five screenshot specs (`replay-library-screenshot-{portrait,
- * desktop}` ≈ 21 s each, `replay-screenshot-{portrait,landscape,
- * desktop}` ≈ 14 s each) were split out from two umbrella files
- * specifically so each one can land in a different shard. Current
- * distribution: shard-1 has library-portrait, shard-2 has
- * replay-landscape, shard-3 has replay-portrait + replay-desktop,
- * and shard-4 catches library-desktop via its `testIgnore`. Aim for
- * one heavy spec per shard when re-balancing.
+ * `three-table.spec.ts` alone accounts for ~893 s of test time (~7.5 m
+ * wall clock on CI), so it owns `shard-3` exclusively while the
+ * remaining ~973 s of specs are split evenly across `shard-1`
+ * (`three-tutorial` + light specs, ~329 s), `shard-2` (`three-menu` +
+ * `three-replay` + screenshot/online specs, ~332 s), and `shard-4`
+ * (`three-settings` + remaining fast specs via catch-all, ~312 s).
+ * Splitting `three-table.spec.ts` into 2–3 focused spec files is the
+ * next lever to pull CI wall time below ~4 m.
  *
  * Re-balance when new heavy specs land. Measure locally with
  *   `pnpm --filter @mahjong/client exec playwright test --project=shard-N`
@@ -49,16 +48,13 @@ const SHARD_1_SPECS = [
   'lobby-match-code-focus.spec.ts',
   'lobby-name-edit.spec.ts',
   'lobby-rule-prefs.spec.ts',
-  'manual-sort-drag.spec.ts',
-  // 1 of 5 screenshot specs lands here (~21 s).
-  'replay-library-screenshot-portrait.spec.ts',
-  // 3D tutorial coach-marks (17 tests, ~60 s on SwiftShader): here rather
-  // than beside the other 3D specs so shard 3 stops carrying every
-  // SwiftShader scene at once.
+  'players-sheet.spec.ts',
+  // 3D tutorial coach-marks (~271 s test time on SwiftShader).
   'three-tutorial.spec.ts',
 ];
 
 const SHARD_2_SPECS = [
+  'manual-sort-drag.spec.ts',
   'match-chrome-portrait.spec.ts',
   'match-reload-stranded.spec.ts',
   'menu-sheet.spec.ts',
@@ -70,32 +66,25 @@ const SHARD_2_SPECS = [
   'online-multi-player.spec.ts',
   'online-reload-survival.spec.ts',
   'overlay-portrait.spec.ts',
+  'post-game-save-replay.spec.ts',
   'replay.spec.ts',
-  // 3D replay player: the match's TableScene fed a recorded frame
-  // (~25 s on SwiftShader: five fixture-seeded page loads).
-  'three-replay.spec.ts',
-  // 1 of 5 screenshot specs lands here (~14 s).
+  'replay-library-screenshot-portrait.spec.ts',
+  'replay-screenshot-desktop.spec.ts',
   'replay-screenshot-landscape.spec.ts',
+  'replay-screenshot-portrait.spec.ts',
   'scoring-rules-sheet.spec.ts',
-  // 3D menu backdrop (~70 s on SwiftShader: budget + DOM contract over
-  // the canvas, page chrome, the hero rack under the title at five
-  // viewports). Here, the lightest shard, so shard 3 does not carry
-  // every SwiftShader scene at once.
+  'shuffle-on-rejoin.spec.ts',
+  'solo-match.spec.ts',
+  // 3D menu backdrop (~64 s) + 3D replay player (~54 s).
   'three-menu.spec.ts',
+  'three-replay.spec.ts',
 ];
 
 const SHARD_3_SPECS = [
-  'players-sheet.spec.ts',
-  'post-game-save-replay.spec.ts',
-  // 2 of 5 screenshot specs land here (~14 s each = ~28 s).
-  'replay-screenshot-portrait.spec.ts',
-  'replay-screenshot-desktop.spec.ts',
-  'shuffle-on-rejoin.spec.ts',
-  'solo-match.spec.ts',
-  // 3D table smoke (~20 s on SwiftShader).
+  // Runs solo: ~893 s test time (~7.5 m wall clock on CI SwiftShader).
+  // Kept isolated from all other specs (notably `three-settings`, now
+  // in shard 4) to minimise CI critical-path time until split.
   'three-table.spec.ts',
-  // 3D render layer — settings panel + live preview (~15 s).
-  'three-settings.spec.ts',
 ];
 
 const ASSIGNED_SPECS = [...SHARD_1_SPECS, ...SHARD_2_SPECS, ...SHARD_3_SPECS];
