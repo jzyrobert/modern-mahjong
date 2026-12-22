@@ -39,10 +39,11 @@ describe('protocol — match codes', () => {
 });
 
 describe('protocol — bot naming helpers', () => {
-  it('formats bot display names from BOT_LABELS', () => {
+  it('formats bot display names from BOT_LABELS and SESSION_BOT_LABELS', () => {
     expect(botDisplayName('passive')).toBe('Bot (Easy)');
     expect(botDisplayName('simple')).toBe('Bot (Standard)');
     expect(botDisplayName('heuristic')).toBe('Bot (Smart)');
+    expect(botDisplayName('strong')).toBe('Bot (Master)');
   });
 
   it('has 18 unique short names and picks unused names safely', () => {
@@ -252,8 +253,9 @@ describe('protocol — message parsing', () => {
     }
   });
 
-  it('accepts valid seatBot / unseatBot and rejects invalid ones', () => {
+  it('accepts valid seatBot / unseatBot (including strong) and rejects invalid ones', () => {
     expect(parseClientMessage({ t: 'seatBot', seat: 1, kind: 'heuristic' }).ok).toBe(true);
+    expect(parseClientMessage({ t: 'seatBot', seat: 1, kind: 'strong' }).ok).toBe(true);
     expect(parseClientMessage({ t: 'seatBot', seat: 4, kind: 'heuristic' }).ok).toBe(false);
     expect(parseClientMessage({ t: 'seatBot', seat: 1, kind: 'genius' }).ok).toBe(false);
     expect(parseClientMessage({ t: 'unseatBot', seat: 2 }).ok).toBe(true);

@@ -62,12 +62,16 @@ export const BOT_KINDS = ['simple', 'heuristic', 'passive'] as const;
 export type BotKind = (typeof BOT_KINDS)[number];
 
 /**
- * Canonical user-facing label for each bot strategy. The internal kind
- * names are an implementation detail of `@mahjong/bots` (`passive` was
- * named for its docstring, not for what users want to see in a lobby
- * card). All UI surfaces — server `botDisplayName`, solo lobby
- * projection, picker text, home-page blurb — read from this map so the
- * label stays in lockstep.
+ * Extended bot strategy union supported by `MatchSession` and the wire schema,
+ * adding the Wave 3 `'strong'` tier while keeping `BotKind` unchanged for
+ * backwards compatibility with client/solo registries.
+ */
+export const SESSION_BOT_KINDS = ['simple', 'heuristic', 'passive', 'strong'] as const;
+export type SessionBotKind = (typeof SESSION_BOT_KINDS)[number];
+export const botKindSchema = z.enum(SESSION_BOT_KINDS);
+
+/**
+ * Canonical user-facing label for each bot strategy.
  */
 export const BOT_LABELS = {
   passive: 'Easy',
@@ -75,11 +79,16 @@ export const BOT_LABELS = {
   heuristic: 'Smart',
 } as const satisfies Record<BotKind, string>;
 
+export const SESSION_BOT_LABELS = {
+  ...BOT_LABELS,
+  strong: 'Master',
+} as const satisfies Record<SessionBotKind, string>;
+
 /**
- * User-facing "this seat is a bot" status label — e.g. `Bot (Easy)`.
+ * User-facing "this seat is a bot" status label — e.g. `Bot (Easy)` or `Bot (Master)`.
  */
-export function botDisplayName(kind: BotKind): string {
-  return `Bot (${BOT_LABELS[kind]})`;
+export function botDisplayName(kind: SessionBotKind): string {
+  return `Bot (${SESSION_BOT_LABELS[kind]})`;
 }
 
 /**
@@ -167,7 +176,7 @@ export type ClientMessage =
   /** Client liveness ping — server replies with `{ t: 'pong' }`. */
   | { t: 'ping' }
   /** Host-only; server enforces seat-empty + between-hands phase. */
-  | { t: 'seatBot'; seat: Seat; kind: BotKind }
+  | { t: 'seatBot'; seat: Seat; kind: SessionBotKind }
   /** Host-only; frees the seat for a joiner. */
   | { t: 'unseatBot'; seat: Seat };
 
@@ -231,7 +240,7 @@ const seatLiteral = z.union([z.literal(0), z.literal(1), z.literal(2), z.literal
 export const seatBotSchema = z.object({
   t: z.literal('seatBot'),
   seat: seatLiteral,
-  kind: z.enum(BOT_KINDS),
+  kind: botKindSchema,
 });
 
 export const unseatBotSchema = z.object({
@@ -521,7 +530,7 @@ export const publicPlayerSchema = z.object({
   seat: seatLiteral.nullable(),
   connected: z.boolean(),
   isBot: z.boolean(),
-  botKind: z.enum(BOT_KINDS).optional(),
+  botKind: botKindSchema.optional(),
 });
 
 const viewerSchema = z.union([seatLiteral, z.literal('spectator')]);
@@ -667,6 +676,18 @@ export interface CloudReplayResponse {
   payload: Omit<CloudReplayUpload, 'title'>;
 }
 
+export interface CloudReplayListItem {
+  id: string;
+  createdAt: number;
+  title: string | null;
+  views: number;
+  sizeBytes: number;
+}
+
+export interface CloudReplayListResponse {
+  replays: CloudReplayListItem[];
+}
+
 /** Match codes: 5 chars from a confusion-resistant alphabet (no 0/O/1/I/L). */
 export const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
@@ -703,7 +724,7 @@ const statsMatch = {
   room: z.string().max(32).optional(),
   humans: z.number().int().min(0).max(4).optional(),
   bots: z.number().int().min(0).max(4).optional(),
-  botKinds: z.array(z.enum(BOT_KINDS)).max(4).optional(),
+  botKinds: z.array(botKindSchema).max(4).optional(),
 };
 const count = z.number().int().min(0).max(1_000_000);
 

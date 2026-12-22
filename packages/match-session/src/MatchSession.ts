@@ -1,4 +1,12 @@
-import { type Bot, type BotKind, heuristicBot, passiveBot, simpleBot } from '@mahjong/bots';
+import {
+  type AnyBotKind,
+  type Bot,
+  type BotTurnAction,
+  heuristicBot,
+  passiveBot,
+  simpleBot,
+  strongBot,
+} from '@mahjong/bots';
 import {
   type Action,
   type Claim,
@@ -16,11 +24,13 @@ import {
   sameFace,
 } from '@mahjong/game-logic';
 import {
+  type BotKind,
   type ClientMessage,
   type LobbySummary,
   PROTOCOL_VERSION,
   type PublicPlayer,
   type ServerMessage,
+  type SessionBotKind,
   parseClientMessage,
   pickRandomBotName,
   botDisplayName as protocolBotDisplayName,
@@ -31,7 +41,7 @@ import { projectStateFor, redactEventsFor } from './projection';
 interface SeatState {
   playerId: string | null;
   displayName: string | null;
-  bot: Bot | null;
+  bot: Bot<AnyBotKind> | null;
   /** Connection ID of the currently-attached client, if any. */
   connectionId: string | null;
   /** Server time when the seat's owner disconnected, or null if connected/empty. */
@@ -104,7 +114,7 @@ const DEFAULT_MAX_SPECTATORS = 50;
 interface SerializableSeat {
   playerId: string | null;
   displayName: string | null;
-  botKind: BotKind | null;
+  botKind: SessionBotKind | null;
   disconnectedSinceMs: number | null;
   botAutoInstalled: boolean;
   /** Added later; older snapshots without this field default to null on restore. */
@@ -255,7 +265,7 @@ export class MatchSession {
   }
 
   /** Test/seeding helper: place a bot in a specific seat. */
-  seatBot(seat: Seat, bot: Bot, displayName?: string): void {
+  seatBot(seat: Seat, bot: Bot<AnyBotKind>, displayName?: string): void {
     this.seats[seat] = {
       ...emptySeat(),
       displayName: displayName ?? this.allocateBotName(seat),
@@ -1017,7 +1027,7 @@ export class MatchSession {
     return null;
   }
 
-  private onSeatBot(connectionId: string, seat: Seat, kind: BotKind): Outbound[] {
+  private onSeatBot(connectionId: string, seat: Seat, kind: SessionBotKind): Outbound[] {
     const gate = this.requireHostBetweenHands(connectionId, 'seat bots');
     if (gate) return gate;
     const slot = this.seats[seat];
@@ -1158,7 +1168,7 @@ export class MatchSession {
     return slot.bot === null && slot.connectionId !== null;
   }
 
-  private safeBotDiscard(bot: Bot, seat: Seat): Tile | null {
+  private safeBotDiscard(bot: Bot<AnyBotKind>, seat: Seat): Tile | null {
     try {
       const picked = bot.pickDiscard({ state: this.state, seat });
       if (picked) return picked;
@@ -1241,6 +1251,22 @@ export class MatchSession {
       } catch (e) {
         if (!(e instanceof IllegalActionError)) throw e;
       }
+      if (bot.pickTurnAction && this.state.deadWall.length > 0) {
+        let turnAction: BotTurnAction | null = null;
+        try {
+          turnAction = bot.pickTurnAction({ state: this.state, seat });
+        } catch (e) {
+          console.error('bot pickTurnAction threw', e);
+        }
+        if (turnAction !== null) {
+          try {
+            out.push(...this.apply(turnAction, nowMs));
+            continue;
+          } catch (e) {
+            if (!(e instanceof IllegalActionError)) throw e;
+          }
+        }
+      }
       const tile = this.safeBotDiscard(bot, seat);
       if (!tile) return out;
       try {
@@ -1300,7 +1326,7 @@ export class MatchSession {
         seat,
         connected: slot.connectionId !== null,
         isBot: slot.bot !== null,
-        ...(slot.bot ? { botKind: slot.bot.kind } : {}),
+        ...(slot.bot ? { botKind: slot.bot.kind as BotKind } : {}),
       };
     });
     return {
@@ -1351,11 +1377,11 @@ function randomUint31(): number {
   return Math.floor(Math.random() * 0x7ffffffe) + 1;
 }
 
-function botDisplayName(bot: Bot): string {
+function botDisplayName(bot: Bot<AnyBotKind>): string {
   return protocolBotDisplayName(bot.kind);
 }
 
-export function botByKind(kind: BotKind): Bot {
+export function botByKind(kind: SessionBotKind): Bot<AnyBotKind> {
   switch (kind) {
     case 'simple':
       return simpleBot;
@@ -1363,5 +1389,7 @@ export function botByKind(kind: BotKind): Bot {
       return heuristicBot;
     case 'passive':
       return passiveBot;
+    case 'strong':
+      return strongBot;
   }
 }

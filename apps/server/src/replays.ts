@@ -1,5 +1,7 @@
 import {
   type CloudReplayCreateResponse,
+  type CloudReplayListItem,
+  type CloudReplayListResponse,
   type CloudReplayResponse,
   REPLAY_ID_RE,
   REPLAY_MAX_BYTES,
@@ -54,6 +56,16 @@ const JSON_CACHEABLE_HEADERS = {
   'Content-Type': 'application/json',
   'Cache-Control': 'public, max-age=300',
 } as const;
+
+const JSON_LIST_CACHE_HEADERS = {
+  ...CORS_HEADERS,
+  ...SECURITY_HEADERS,
+  'Content-Type': 'application/json',
+  'Cache-Control': 'public, max-age=30',
+} as const;
+
+const REPLAY_LIST_DEFAULT_LIMIT = 20;
+const REPLAY_LIST_MAX_LIMIT = 50;
 
 const textEncoder = new TextEncoder();
 
@@ -164,6 +176,10 @@ export async function handleReplays(
 
   if (pathname === '/replays' && req.method === 'POST') {
     return uploadReplay(req, env, opts);
+  }
+
+  if (pathname === '/replays' && req.method === 'GET') {
+    return listReplays(req, env);
   }
 
   if (pathname.startsWith('/replays/') && req.method === 'GET') {
@@ -294,6 +310,70 @@ interface ReplayRow {
   title: string | null;
   views: number;
   payload: string;
+}
+
+interface ReplayListRow {
+  id: string;
+  created_at: number;
+  title: string | null;
+  views: number;
+  size_bytes: number;
+}
+
+async function listReplays(req: Request, env: ReplaysEnv): Promise<Response> {
+  const db = env.STATS ?? env.STATS_DB;
+  if (!db) {
+    return new Response(JSON.stringify({ error: 'replays not configured' }), {
+      status: 503,
+      headers: JSON_NO_STORE_HEADERS,
+    });
+  }
+
+  const params = new URL(req.url).searchParams;
+  const rawLimit = params.get('limit');
+  const rawOffset = params.get('offset');
+  const parsedLimit =
+    rawLimit === null || rawLimit.trim() === '' ? REPLAY_LIST_DEFAULT_LIMIT : Number(rawLimit);
+  const parsedOffset = rawOffset === null || rawOffset.trim() === '' ? 0 : Number(rawOffset);
+  const limit = Number.isFinite(parsedLimit)
+    ? Math.min(Math.max(Math.trunc(parsedLimit), 1), REPLAY_LIST_MAX_LIMIT)
+    : REPLAY_LIST_DEFAULT_LIMIT;
+  const offset = Number.isFinite(parsedOffset) ? Math.max(Math.trunc(parsedOffset), 0) : 0;
+
+  let rows: ReplayListRow[];
+  try {
+    const res = await db.batch([
+      db
+        .prepare(
+          `SELECT id, created_at, title, views, size_bytes
+           FROM replays
+           ORDER BY created_at DESC
+           LIMIT ? OFFSET ?`,
+        )
+        .bind(limit, offset),
+    ]);
+    rows = (res[0]?.results ?? []) as ReplayListRow[];
+  } catch (e) {
+    logEvent('error', 'replay_list_error', { limit, offset, error: String(e) });
+    return new Response(JSON.stringify({ error: 'failed to list replays' }), {
+      status: 500,
+      headers: JSON_NO_STORE_HEADERS,
+    });
+  }
+
+  const replays: CloudReplayListItem[] = rows.map((row) => ({
+    id: row.id,
+    createdAt: Number(row.created_at),
+    title: row.title,
+    views: Number(row.views ?? 0),
+    sizeBytes: Number(row.size_bytes ?? 0),
+  }));
+
+  const body: CloudReplayListResponse = { replays };
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: JSON_LIST_CACHE_HEADERS,
+  });
 }
 
 async function fetchReplay(id: string, env: ReplaysEnv, ctx: ExecutionContext): Promise<Response> {

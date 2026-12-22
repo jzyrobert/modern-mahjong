@@ -276,4 +276,49 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
     });
     expect(limited?.status).toBe(429);
   });
+
+  it('lists paginated recent public replay metadata via GET /replays without raw payload', async () => {
+    expect((await callReplays({}, '/replays', { method: 'GET' }))?.status).toBe(503);
+
+    vi.useFakeTimers();
+    const ids: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      vi.setSystemTime(2_000_000 + i * 10_000);
+      const res = await callReplays(env, '/replays', {
+        method: 'POST',
+        headers: { 'CF-Connecting-IP': `10.1.0.${i}` },
+        body: JSON.stringify(sampleReplayEnvelope({ title: `Match ${i}` })),
+      });
+      expect(res?.status).toBe(201);
+      ids.push(((await res!.json()) as { id: string }).id);
+    }
+
+    // Newest first, capped limit, excludes payload field.
+    const page1 = await callReplays(env, '/replays?limit=2&offset=0');
+    expect(page1?.status).toBe(200);
+    expect(page1?.headers.get('Access-Control-Allow-Origin')).toBe('*');
+    expect(page1?.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(page1?.headers.get('Cache-Control')).toBe('public, max-age=30');
+    const data1 = (await page1!.json()) as {
+      replays: Array<{
+        id: string;
+        createdAt: number;
+        title: string | null;
+        views: number;
+        sizeBytes: number;
+        payload?: unknown;
+      }>;
+    };
+    expect(data1.replays).toHaveLength(2);
+    expect(data1.replays.map((r) => r.id)).toEqual([ids[2], ids[1]]);
+    expect(data1.replays[0]!.title).toBe('Match 2');
+    expect(data1.replays[0]!.sizeBytes).toBeGreaterThan(0);
+    expect(data1.replays[0]!.payload).toBeUndefined();
+
+    // Offset pagination returns the remaining oldest entry; excessive limit clamps safely.
+    const page2 = await callReplays(env, '/replays?limit=999&offset=2');
+    expect(page2?.status).toBe(200);
+    const data2 = (await page2!.json()) as { replays: Array<{ id: string }> };
+    expect(data2.replays.map((r) => r.id)).toEqual([ids[0]]);
+  });
 });

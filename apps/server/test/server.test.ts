@@ -42,7 +42,7 @@ vi.mock('partyserver', () => {
   return { Server: MockServer, routePartykitRequest };
 });
 
-import { isValidMatchCode } from '@mahjong/protocol';
+import { PROTOCOL_VERSION, isValidMatchCode } from '@mahjong/protocol';
 import { LobbyRegistry, MAX_LOBBIES, STALE_MS } from '../src/LobbyRegistry.js';
 import { LOBBY_HEARTBEAT_MS, MatchRoom } from '../src/MatchRoom.js';
 import worker, { type Env } from '../src/index.js';
@@ -245,11 +245,26 @@ describe('worker router (src/index.ts)', () => {
     };
   }
 
-  it('serves GET /health with ok status and statsConfigured flag', async () => {
+  it('serves GET /health with ok, d1, statsConfigured, and protocolVersion diagnostics', async () => {
     const env = makeEnv();
     const res = await worker.fetch(new Request('https://worker.test/health'), env, fakeCtx);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, statsConfigured: false });
+    expect(await res.json()).toEqual({
+      ok: true,
+      d1: false,
+      statsConfigured: false,
+      protocolVersion: PROTOCOL_VERSION,
+    });
+
+    const envWithDb = makeEnv({ STATS: {} as D1Database });
+    const res2 = await worker.fetch(new Request('https://worker.test/health'), envWithDb, fakeCtx);
+    expect(res2.status).toBe(200);
+    expect(await res2.json()).toEqual({
+      ok: true,
+      d1: true,
+      statsConfigured: true,
+      protocolVersion: PROTOCOL_VERSION,
+    });
   });
 
   it('proxies GET /lobbies and answers OPTIONS preflight', async () => {
@@ -549,6 +564,47 @@ describe('LobbyRegistry DO', () => {
     ).json()) as { matchCode: string; created: boolean };
     expect(matchFaan5.created).toBe(true);
     expect(isValidMatchCode(matchFaan5.matchCode)).toBe(true);
+  });
+
+  it('retries colliding fresh match codes and returns 503 if code allocation exhausts retries', async () => {
+    const { state } = createFakeLobbyState();
+    const seq = ['TAKEN', 'TAKEN', 'FRESH'];
+    let idx = 0;
+    const registry = new LobbyRegistry(state, () => seq[idx++] ?? 'TAKEN');
+
+    // Register TAKEN as an in-progress room so quick-match must allocate a fresh code.
+    await registry.fetch(
+      new Request('http://internal/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          code: 'TAKEN',
+          summary: { ...sampleSummary('TAKEN'), isInProgress: true },
+        }),
+      }),
+    );
+
+    const okRes = await registry.fetch(
+      new Request('http://internal/quick-match', { method: 'POST', body: '{}' }),
+    );
+    expect(okRes.status).toBe(200);
+    expect(await okRes.json()).toEqual({ matchCode: 'FRESH', created: true });
+
+    // Exhaust all 32 retries with a colliding generator → returns 503 cleanly.
+    const { state: s2 } = createFakeLobbyState();
+    const stuck = new LobbyRegistry(s2, () => 'TAKEN');
+    await stuck.fetch(
+      new Request('http://internal/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          code: 'TAKEN',
+          summary: { ...sampleSummary('TAKEN'), isInProgress: true },
+        }),
+      }),
+    );
+    const errRes = await stuck.fetch(
+      new Request('http://internal/quick-match', { method: 'POST', body: '{}' }),
+    );
+    expect(errRes.status).toBe(503);
   });
 });
 
