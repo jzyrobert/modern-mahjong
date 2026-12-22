@@ -1,6 +1,6 @@
 import type { Action, Seat } from '@mahjong/game-logic';
 import { emptyState, soloRulesFrom, startHand } from '@mahjong/game-logic';
-import type { BotKind, ListLobbiesResponse, RuleConfig } from '@mahjong/protocol';
+import type { ListLobbiesResponse, RuleConfig, SessionBotKind } from '@mahjong/protocol';
 import {
   type ReactNode,
   createContext,
@@ -85,7 +85,7 @@ interface TransportContextValue {
   send: (action: Action) => void;
   sendChat: (text: string) => void;
   /** Solo: live-update + persist `settings.botSkills`. Online/LAN: send to host. */
-  seatBot: (seat: Seat, kind: BotKind) => void;
+  seatBot: (seat: Seat, kind: SessionBotKind) => void;
   /** No-op for solo (the user always holds seat 0). Online/LAN: send to host. */
   unseatBot: (seat: Seat) => void;
   /** Fetch the public lobby list from the configured online server.
@@ -420,12 +420,12 @@ export function TransportProvider({ children }: { children: ReactNode }) {
   );
 
   const seatBot = useCallback(
-    (seat: Seat, kind: BotKind) => {
+    (seat: Seat, kind: SessionBotKind) => {
       if (reconnectInfoRef.current?.kind === 'solo' && seat >= 1 && seat <= 3) {
         const solo = transport as (Transport & Partial<SoloTransportControls>) | null;
         solo?.setBotSkill?.(seat as 1 | 2 | 3, kind);
         const cur = useGame.getState().settings.botSkills;
-        const next: [BotKind, BotKind, BotKind] = [...cur];
+        const next: [SessionBotKind, SessionBotKind, SessionBotKind] = [...cur];
         next[seat - 1] = kind;
         useGame.getState().setSettings({ botSkills: next });
         return;

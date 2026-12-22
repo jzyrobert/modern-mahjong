@@ -1,6 +1,7 @@
 import { SCORING_RULES } from '@mahjong/game-logic';
 import { useMemo, useState } from 'react';
 import { Pressable, Text, View, useWindowDimensions } from 'react-native';
+import { useI18n } from '../../i18n';
 import { usePersonalStats } from '../../state/personal-stats';
 import { Modal } from '../Modal';
 import { SheetBody } from '../match/SheetBody';
@@ -25,6 +26,7 @@ const G = GLASS_SHEET;
 export function PersonalStatsModal({ open, onClose }: PersonalStatsModalProps) {
   const stats = usePersonalStats((s) => s.stats);
   const resetStats = usePersonalStats((s) => s.resetStats);
+  const { t } = useI18n();
   const [confirmReset, setConfirmReset] = useState(false);
   const { width, height } = useWindowDimensions();
   const isDesktop = isWideSheetViewport(width, height);
@@ -49,7 +51,7 @@ export function PersonalStatsModal({ open, onClose }: PersonalStatsModalProps) {
   return (
     <Modal
       open={open}
-      title="Personal stats"
+      title={t.personalStatsTitle}
       onClose={() => {
         setConfirmReset(false);
         onClose();
@@ -73,21 +75,25 @@ export function PersonalStatsModal({ open, onClose }: PersonalStatsModalProps) {
 
         {/* Summary KPI grid */}
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          <StatTile label="Hands" value={String(stats.handsPlayed)} />
-          <StatTile label="Win rate" value={stats.handsPlayed > 0 ? `${winRate}%` : '—'} accent />
+          <StatTile label={t.statsHands} value={String(stats.handsPlayed)} />
           <StatTile
-            label="Wins"
+            label={t.statsWinRate}
+            value={stats.handsPlayed > 0 ? `${winRate}%` : '—'}
+            accent
+          />
+          <StatTile
+            label={t.statsWins}
             value={String(stats.wins)}
             sub={`${stats.selfDrawWins} self-draw`}
           />
-          <StatTile label="Draws" value={String(stats.draws)} />
+          <StatTile label={t.statsDraws} value={String(stats.draws)} />
           <StatTile
-            label="Streak"
+            label={t.statsStreak}
             value={String(stats.currentStreak)}
             sub={`Best ${stats.bestStreak}`}
           />
           <StatTile
-            label="Highest faan"
+            label={t.statsHighestFaan}
             value={stats.highestFaan > 0 ? `${stats.highestFaan}` : '—'}
             sub={`Avg ${avgFaan}`}
             accent
@@ -112,7 +118,7 @@ export function PersonalStatsModal({ open, onClose }: PersonalStatsModalProps) {
                 textTransform: 'uppercase',
               }}
             >
-              Yaku collection
+              {t.statsYakuCollection}
             </Text>
             <Text style={[TYPE.mono, { fontSize: 11, color: MENU.goldHi, fontWeight: '800' }]}>
               {discoveredCount}/{uniqueRules.length} ({pct}%)
@@ -235,7 +241,9 @@ export function PersonalStatsModal({ open, onClose }: PersonalStatsModalProps) {
                 opacity: stats.handsPlayed === 0 ? 0.45 : 1,
               })}
             >
-              <Text style={{ fontSize: 12, fontWeight: '700', color: G.text2 }}>Reset stats</Text>
+              <Text style={{ fontSize: 12, fontWeight: '700', color: G.text2 }}>
+                {t.statsReset}
+              </Text>
             </Pressable>
           )}
         </View>

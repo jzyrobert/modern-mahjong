@@ -2,6 +2,7 @@ import type { Action, Tile as MTile, Seat } from '@mahjong/game-logic';
 import { chiOptions, legalClaimsFor, scoredHuFaan } from '@mahjong/game-logic';
 import { type ReactNode, useEffect, useRef } from 'react';
 import { Animated, Pressable, Text, View } from 'react-native';
+import { useI18n } from '../i18n';
 import { useGame } from '../state/game';
 import { TILE_CORNER_RADIUS_RATIO, Tile } from './Tile';
 import { COLORS } from './colors';
@@ -464,7 +465,9 @@ function ClaimAction({
   pal,
   onPress,
 }: ClaimActionProps) {
+  const { claims } = useI18n();
   const meta = KIND[kind];
+  const term = claims[kind];
   const glassKind = pal.glassButtons && !ghost ? (primary ? 'primary' : 'secondary') : null;
   const surface = glassKind ? GLASS_BTN[glassKind] : null;
   const fg = ghost ? pal.ghostFg : surface ? surface.fg : meta.fg;
@@ -480,7 +483,7 @@ function ClaimAction({
       <Pressable
         onPress={onPress}
         accessibilityRole="button"
-        accessibilityLabel={meta.en}
+        accessibilityLabel={term.label}
         style={({ pressed }) => ({
           flexDirection: 'row',
           alignItems: 'center',
@@ -518,7 +521,7 @@ function ClaimAction({
             color: fg,
           }}
         >
-          {meta.glyph}
+          {term.glyph}
         </Text>
         <Text
           style={{
@@ -529,7 +532,7 @@ function ClaimAction({
             textTransform: 'uppercase',
           }}
         >
-          {faan != null ? `${meta.en} · ${faan} faan` : meta.en}
+          {faan != null ? `${term.label} · ${faan} faan` : term.label}
         </Text>
       </Pressable>
       {meldTiles && meldTiles.length > 0 ? (
@@ -575,6 +578,7 @@ interface ChiChipGroupProps {
  *  uncovering anything. Portrait flexes into a wrap row; landscape /
  *  desktop stack full-width chips inside the vertical column. */
 function ChiChipGroup({ discard, options, fullWidth, sizing, pal, onPick }: ChiChipGroupProps) {
+  const { claims } = useI18n();
   // Chi chip tiles ride a hair smaller than the main meld preview so
   // the chip itself stays compact even at desktop sizing — the chip
   // is already showing 3 tiles + a numeric label inside a Pressable.
@@ -606,7 +610,7 @@ function ChiChipGroup({ discard, options, fullWidth, sizing, pal, onPick }: ChiC
             color: pal.chiFg,
           }}
         >
-          吃
+          {claims.chi.glyph}
         </Text>
         <Text
           style={{
@@ -616,7 +620,7 @@ function ChiChipGroup({ discard, options, fullWidth, sizing, pal, onPick }: ChiC
             letterSpacing: 0.5,
           }}
         >
-          CHI
+          {claims.chi.label.toUpperCase()}
         </Text>
         <View style={{ flex: 1, height: 1, backgroundColor: pal.divider, opacity: 0.6 }} />
       </View>

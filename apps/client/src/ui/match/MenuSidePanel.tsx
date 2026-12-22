@@ -10,6 +10,7 @@ import {
   View,
   type ViewStyle,
 } from 'react-native';
+import { useI18n } from '../../i18n';
 import { COLORS } from '../colors';
 import { useReducedMotion } from '../tutorial/useReducedMotion';
 import { MenuRowsList, type MenuSheetProps } from './MenuSheet';
@@ -229,6 +230,7 @@ export function MenuSidePanel({
 function PanelHeader({ onClose, theme }: { onClose: () => void; theme: SheetTheme }) {
   const glass = theme === 'glass';
   const P = sheetPalette(theme);
+  const { t } = useI18n();
   return (
     <View
       style={{
@@ -250,7 +252,7 @@ function PanelHeader({ onClose, theme }: { onClose: () => void; theme: SheetThem
           color: P.text,
         }}
       >
-        Menu
+        {t.menuTitle}
       </Text>
       <Pressable
         onPress={onClose}

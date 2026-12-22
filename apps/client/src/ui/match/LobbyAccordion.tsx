@@ -1,10 +1,9 @@
 import type { Action, MatchLength, PayoutMode, Seat } from '@mahjong/game-logic';
 import { FAAN_OPTIONS, SEATS } from '@mahjong/game-logic';
 import {
-  BOT_LABELS,
-  type BotKind,
   type PublicPlayer,
   type RuleConfig,
+  type SessionBotKind,
   botDisplayName,
 } from '@mahjong/protocol';
 import * as Clipboard from 'expo-clipboard';
@@ -28,6 +27,7 @@ import { GhostButton, PrimaryButton } from '../buttons';
 import { COLORS, SUCCESS_PILL } from '../colors';
 import { useIsLandscape } from '../useOrientation';
 import { SEAT_WIND_GLYPH } from '../winds';
+import { BOT_DIFFICULTY_OPTIONS } from './botOptions';
 
 /**
  * Phone-class redesign of the pre-game waiting room. Replaces the
@@ -61,11 +61,7 @@ const TURN_TIMER_OPTIONS: ReadonlyArray<{ key: 0 | 10 | 20 | 45; label: string }
   { key: 45, label: '45s' },
 ];
 
-const BOT_KIND_OPTIONS: ReadonlyArray<{ kind: BotKind; label: string }> = [
-  { kind: 'passive', label: BOT_LABELS.passive },
-  { kind: 'simple', label: BOT_LABELS.simple },
-  { kind: 'heuristic', label: BOT_LABELS.heuristic },
-];
+const BOT_KIND_OPTIONS = BOT_DIFFICULTY_OPTIONS;
 
 type AccordionSection = 'bots' | 'rules' | 'invite';
 
@@ -78,7 +74,7 @@ interface LobbyAccordionProps {
   joinInfo: JoinInfo | null;
   onAction: (action: Action) => void;
   onLeave: () => void;
-  onSeatBot: (seat: Seat, kind: BotKind) => void;
+  onSeatBot: (seat: Seat, kind: SessionBotKind) => void;
   onUnseatBot: (seat: Seat) => void;
 }
 
@@ -692,7 +688,7 @@ interface BotsBodyProps {
   players: readonly PublicPlayer[];
   mySeat: Seat;
   isSolo: boolean;
-  onSeat: (seat: Seat, kind: BotKind) => void;
+  onSeat: (seat: Seat, kind: SessionBotKind) => void;
   onUnseat: (seat: Seat) => void;
   compact: boolean;
 }

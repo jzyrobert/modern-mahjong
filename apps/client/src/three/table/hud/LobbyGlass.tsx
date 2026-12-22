@@ -1,6 +1,6 @@
 import type { Action, Seat } from '@mahjong/game-logic';
 import { SEATS } from '@mahjong/game-logic';
-import { BOT_LABELS, type BotKind, type PublicPlayer, type RuleConfig } from '@mahjong/protocol';
+import type { PublicPlayer, RuleConfig, SessionBotKind } from '@mahjong/protocol';
 import * as Clipboard from 'expo-clipboard';
 import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useWindowDimensions } from 'react-native';
@@ -9,6 +9,7 @@ import { buildOnlineInviteUrl } from '../../../net/invite-url';
 import type { JoinInfo } from '../../../net/join-info';
 import type { LobbyState } from '../../../state/game';
 import { RulePanel } from '../../../ui/RulePanel';
+import { BOT_DIFFICULTY_OPTIONS, labelForBotKind } from '../../../ui/match/botOptions';
 import { SEAT_WIND_GLYPH } from '../../../ui/winds';
 import { randomSeed } from '../../../util';
 import {
@@ -34,7 +35,7 @@ export interface Lobby3DViewProps {
   joinInfo: JoinInfo | null;
   onAction: (action: Action) => void;
   onLeave: () => void;
-  onSeatBot: (seat: Seat, kind: BotKind) => void;
+  onSeatBot: (seat: Seat, kind: SessionBotKind) => void;
   onUnseatBot: (seat: Seat) => void;
 }
 
@@ -44,19 +45,7 @@ const VOID_BG =
   'radial-gradient(ellipse 42% 24% at 50% 42%, rgba(216,168,90,0.08) 0%, rgba(216,168,90,0) 100%), ' +
   'linear-gradient(180deg, #0b120f 0%, #0B1512 36%, #0B1512 72%, #0b120f 100%)';
 
-const BOT_KIND_OPTIONS: ReadonlyArray<{ kind: BotKind; label: string; hint: string }> = [
-  {
-    kind: 'passive',
-    label: BOT_LABELS.passive,
-    hint: 'Discards the last drawn tile, never claims.',
-  },
-  { kind: 'simple', label: BOT_LABELS.simple, hint: 'Drops the most isolated tile.' },
-  {
-    kind: 'heuristic',
-    label: BOT_LABELS.heuristic,
-    hint: 'Minimises shanten + claims to improve.',
-  },
-];
+const BOT_KIND_OPTIONS = BOT_DIFFICULTY_OPTIONS;
 
 /** Height of the scroll cue fade at the bottom of an overflowing panel. */
 const PANEL_FADE_H = 22;
@@ -280,7 +269,7 @@ export function LobbyGlass(props: Lobby3DViewProps) {
           const status = !p
             ? 'Empty'
             : p.isBot
-              ? `Bot · ${BOT_LABELS[p.botKind ?? 'simple']}`
+              ? `Bot · ${labelForBotKind(p.botKind)}`
               : p.connected
                 ? 'Online'
                 : 'Disconnected';

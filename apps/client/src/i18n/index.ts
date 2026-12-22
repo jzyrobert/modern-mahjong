@@ -1,0 +1,404 @@
+import { useGame } from '../state/game';
+
+/**
+ * Lightweight, zero-dependency typed i18n module (`en`, `zh-HK`, `zh-Hans`)
+ * plus Cantonese vs Mandarin claim terminology toggle.
+ *
+ * Defaults (`locale: 'en'`, `terminology: 'mandarin'`) preserve every
+ * existing accessible name and E2E selector verbatim.
+ */
+
+export type Locale = 'en' | 'zh-HK' | 'zh-Hans';
+export type Terminology = 'mandarin' | 'cantonese';
+
+export const LOCALE_OPTIONS: ReadonlyArray<{ value: Locale; label: string }> = [
+  { value: 'en', label: 'English' },
+  { value: 'zh-HK', label: '繁體中文' },
+  { value: 'zh-Hans', label: '简体中文' },
+];
+
+export const TERMINOLOGY_OPTIONS: ReadonlyArray<{ value: Terminology; label: string }> = [
+  { value: 'mandarin', label: 'Mandarin' },
+  { value: 'cantonese', label: 'Cantonese' },
+];
+
+export interface MessageCatalog {
+  // Lobby & navigation
+  onlineMatch: string;
+  onlineSubtitle: string;
+  practiceVsBots: string;
+  practiceSubtitle: string;
+  tutorial: string;
+  lanOffline: string;
+  lanSubtitle: string;
+  replays: string;
+  replaysSubtitle: string;
+  joinMatch: string;
+  createNewMatch: string;
+  browseOpenLobbies: string;
+  quickMatch: string;
+  playVsBots: string;
+  joinLanMatch: string;
+  hostLanMatch: string;
+  openLibrary: string;
+  settings: string;
+  stats: string;
+  tileReference: string;
+  // Settings
+  settingsTitle: string;
+  sectionRenderer: string;
+  sectionQuality: string;
+  sectionFelt: string;
+  sectionTileBack: string;
+  sectionLanguage: string;
+  sectionBehaviour: string;
+  languageLabel: string;
+  terminologyLabel: string;
+  terminologyHint: string;
+  soundEffects: string;
+  soundEffectsHint: string;
+  animations: string;
+  animationsHint: string;
+  discardHint: string;
+  discardHintHint: string;
+  confirmDiscard: string;
+  confirmDiscardHint: string;
+  tileAssist: string;
+  tileAssistHint: string;
+  autoRecordReplays: string;
+  // Menu
+  menuTitle: string;
+  menuSettingsHint: string;
+  menuGameLog: string;
+  menuGameLogHint: string;
+  menuTileReference: string;
+  menuTileReferenceHint: string;
+  menuScoringRules: string;
+  menuScoringRulesHint: string;
+  menuSaveMatch: string;
+  menuSavedMatch: string;
+  menuLeaveMatch: string;
+  menuLeaveMatchHint: string;
+  // Result panel
+  youWin: string;
+  winsSuffix: string;
+  drawnWallEmpty: string;
+  startNextHand: string;
+  viewBreakdown: string;
+  selfDrawLabel: string;
+  ronFromPrefix: string;
+  // Personal stats
+  personalStatsTitle: string;
+  statsHands: string;
+  statsWinRate: string;
+  statsWins: string;
+  statsDraws: string;
+  statsStreak: string;
+  statsHighestFaan: string;
+  statsYakuCollection: string;
+  statsReset: string;
+}
+
+const EN: MessageCatalog = {
+  onlineMatch: 'Online match',
+  onlineSubtitle: 'Play with friends over the internet',
+  practiceVsBots: 'Practice vs bots',
+  practiceSubtitle: 'Single device · no connection',
+  tutorial: 'Tutorial',
+  lanOffline: 'LAN / offline',
+  lanSubtitle: 'Same-Wi-Fi matches',
+  replays: 'Replays',
+  replaysSubtitle: 'Watch saved matches with the scrubber',
+  joinMatch: 'Join match',
+  createNewMatch: 'Create new match',
+  browseOpenLobbies: 'Browse open lobbies',
+  quickMatch: 'Quick Match',
+  playVsBots: 'Play vs bots',
+  joinLanMatch: 'Join LAN match',
+  hostLanMatch: 'Host LAN match',
+  openLibrary: 'Open library',
+  settings: 'Settings',
+  stats: 'Stats',
+  tileReference: 'Tile reference',
+  settingsTitle: 'Settings',
+  sectionRenderer: 'Renderer',
+  sectionQuality: 'Quality',
+  sectionFelt: 'Felt',
+  sectionTileBack: 'Tile back',
+  sectionLanguage: 'Language',
+  sectionBehaviour: 'Behaviour',
+  languageLabel: 'Display language',
+  terminologyLabel: 'Claim terms',
+  terminologyHint:
+    'Choose Mandarin (Chi / Peng / Gang / Win) or Cantonese (Sheung / Pung / Kong / Sik Wu).',
+  soundEffects: 'Sound effects',
+  soundEffectsHint: 'Tile clack on discards + claims, dice roll, between-hand shuffle.',
+  animations: 'Animations',
+  animationsHint: 'Turn off to reduce motion (OS reduced-motion preference is always respected).',
+  discardHint: 'Discard hint',
+  discardHintHint: "Highlight the heuristic ranker's recommended discard on your turn.",
+  confirmDiscard: 'Confirm discard (double-tap)',
+  confirmDiscardHint: 'First tap selects and raises a tile; second tap discards it.',
+  tileAssist: 'Tile corner indices & high contrast',
+  tileAssistHint:
+    'Show Western corner indices (1M–9S, E/S/W/N, C/F/B) with crisp high-contrast faces.',
+  autoRecordReplays: 'Auto-record replays',
+  menuTitle: 'Menu',
+  menuSettingsHint: 'Table felt, tile back, renderer, language & behaviour',
+  menuGameLog: 'Game log',
+  menuGameLogHint: 'Recent draws, discards and claims',
+  menuTileReference: 'Tile reference',
+  menuTileReferenceHint: 'Suits, winds, dragons & Western names',
+  menuScoringRules: 'Scoring rules',
+  menuScoringRulesHint: 'Hong Kong faan table with examples',
+  menuSaveMatch: 'Save this match',
+  menuSavedMatch: 'Saved to replay library',
+  menuLeaveMatch: 'Leave match',
+  menuLeaveMatchHint: 'Return to the main lobby',
+  youWin: 'You win!',
+  winsSuffix: 'wins!',
+  drawnWallEmpty: 'Drawn — wall empty',
+  startNextHand: 'Start next hand',
+  viewBreakdown: 'View breakdown',
+  selfDrawLabel: 'self-draw 自摸',
+  ronFromPrefix: 'ron from',
+  personalStatsTitle: 'Personal stats',
+  statsHands: 'Hands',
+  statsWinRate: 'Win rate',
+  statsWins: 'Wins',
+  statsDraws: 'Draws',
+  statsStreak: 'Streak',
+  statsHighestFaan: 'Highest faan',
+  statsYakuCollection: 'Yaku collection',
+  statsReset: 'Reset stats',
+};
+
+const ZH_HK: MessageCatalog = {
+  onlineMatch: '線上對局',
+  onlineSubtitle: '與朋友經互聯網開枱',
+  practiceVsBots: '單人練習',
+  practiceSubtitle: '單機離線 · 與電腦對戰',
+  tutorial: '新手教學',
+  lanOffline: '區域網 / 離線',
+  lanSubtitle: '同 Wi-Fi 面對面開枱',
+  replays: '對局回放',
+  replaysSubtitle: '重溫已儲存的牌局記錄',
+  joinMatch: '加入牌局',
+  createNewMatch: '建立新牌局',
+  browseOpenLobbies: '瀏覽公開房間',
+  quickMatch: '快速配對',
+  playVsBots: '開始練習',
+  joinLanMatch: '加入區域網牌局',
+  hostLanMatch: '建立區域網房間',
+  openLibrary: '開啟回放庫',
+  settings: '設定',
+  stats: '戰績',
+  tileReference: '牌面圖鑑',
+  settingsTitle: '設定',
+  sectionRenderer: '畫面引擎',
+  sectionQuality: '畫質',
+  sectionFelt: '枱布',
+  sectionTileBack: '牌背',
+  sectionLanguage: '語言與術語',
+  sectionBehaviour: '操作與音效',
+  languageLabel: '顯示語言',
+  terminologyLabel: '叫牌術語',
+  terminologyHint: '切換粵語（上 / 碰 / 槓 / 食糊）或國語（吃 / 碰 / 槓 / 糊）。',
+  soundEffects: '音效',
+  soundEffectsHint: '打牌、叫牌、擲骰及洗牌音效。',
+  animations: '動畫效果',
+  animationsHint: '關閉可減少動態效果（亦會遵循系統設定）。',
+  discardHint: '出牌建議',
+  discardHintHint: '輪到你時標示演算法建議的捨牌。',
+  confirmDiscard: '雙擊確認打牌',
+  confirmDiscardHint: '點一下選取並提起麻雀牌，再點一下打出。',
+  tileAssist: '角標與高對比牌面',
+  tileAssistHint: '於牌角顯示 1M–9S、E/S/W/N、C/F/B 標記並加強對比度。',
+  autoRecordReplays: '自動儲存回放',
+  menuTitle: '選單',
+  menuSettingsHint: '枱布、牌背、語言與操作設定',
+  menuGameLog: '牌局紀錄',
+  menuGameLogHint: '檢視最近摸牌、打牌與鳴牌',
+  menuTileReference: '牌面圖鑑',
+  menuTileReferenceHint: '萬、筒、索、風牌與三元牌對照',
+  menuScoringRules: '計番表',
+  menuScoringRulesHint: '香港麻雀番種與例牌',
+  menuSaveMatch: '儲存此局回放',
+  menuSavedMatch: '已儲存至回放庫',
+  menuLeaveMatch: '離開牌局',
+  menuLeaveMatchHint: '返回主大廳',
+  youWin: '你食糊了！',
+  winsSuffix: '食糊！',
+  drawnWallEmpty: '流局 — 牌牆已盡',
+  startNextHand: '開始下一局',
+  viewBreakdown: '檢視番種明細',
+  selfDrawLabel: '自摸',
+  ronFromPrefix: '出銃：',
+  personalStatsTitle: '個人戰績',
+  statsHands: '局數',
+  statsWinRate: '勝率',
+  statsWins: '勝局',
+  statsDraws: '流局',
+  statsStreak: '連勝',
+  statsHighestFaan: '最高番數',
+  statsYakuCollection: '番種圖鑑收集',
+  statsReset: '重設戰績',
+};
+
+const ZH_HANS: MessageCatalog = {
+  onlineMatch: '联机对战',
+  onlineSubtitle: '与好友在线开局',
+  practiceVsBots: '单人练习',
+  practiceSubtitle: '单机离线 · 人机对战',
+  tutorial: '新手教程',
+  lanOffline: '局域网 / 离线',
+  lanSubtitle: '同 Wi-Fi 局域网联机',
+  replays: '对局回放',
+  replaysSubtitle: '回看已保存的对局记录',
+  joinMatch: '加入对局',
+  createNewMatch: '创建新对局',
+  browseOpenLobbies: '浏览公开房间',
+  quickMatch: '快速匹配',
+  playVsBots: '开始人机练习',
+  joinLanMatch: '加入局域网对局',
+  hostLanMatch: '创建局域网房间',
+  openLibrary: '打开回放库',
+  settings: '设置',
+  stats: '战绩',
+  tileReference: '牌面图鉴',
+  settingsTitle: '设置',
+  sectionRenderer: '画面渲染',
+  sectionQuality: '画质',
+  sectionFelt: '桌布',
+  sectionTileBack: '牌背',
+  sectionLanguage: '语言与术语',
+  sectionBehaviour: '操作与音效',
+  languageLabel: '显示语言',
+  terminologyLabel: '报牌术语',
+  terminologyHint: '切换普通话（吃 / 碰 / 杠 / 和）或粤语（上 / 碰 / 杠 / 食糊）。',
+  soundEffects: '音效',
+  soundEffectsHint: '打牌、鸣牌、掷骰与洗牌音效。',
+  animations: '动画效果',
+  animationsHint: '关闭以减少动态效果（始终遵循系统减少动态偏好）。',
+  discardHint: '出牌提示',
+  discardHintHint: '轮到你出牌时高亮推荐舍牌。',
+  confirmDiscard: '双击确认出牌',
+  confirmDiscardHint: '单击选中并抬起牌，再次点击打出。',
+  tileAssist: '角标与高对比牌面',
+  tileAssistHint: '在牌角显示 1M–9S、E/S/W/N、C/F/B 标记并增强对比度。',
+  autoRecordReplays: '自动保存回放',
+  menuTitle: '菜单',
+  menuSettingsHint: '桌布、牌背、语言与操作设置',
+  menuGameLog: '牌局记录',
+  menuGameLogHint: '查看最近摸牌、出牌与鸣牌',
+  menuTileReference: '牌面图鉴',
+  menuTileReferenceHint: '万、筒、索、风牌与箭牌对照',
+  menuScoringRules: '计番规则',
+  menuScoringRulesHint: '港式麻将番种与示例',
+  menuSaveMatch: '保存本局回放',
+  menuSavedMatch: '已保存到回放库',
+  menuLeaveMatch: '离开对局',
+  menuLeaveMatchHint: '返回主大厅',
+  youWin: '你和牌了！',
+  winsSuffix: '和牌！',
+  drawnWallEmpty: '流局 — 牌墙已空',
+  startNextHand: '开始下一局',
+  viewBreakdown: '查看番种明细',
+  selfDrawLabel: '自摸',
+  ronFromPrefix: '点炮：',
+  personalStatsTitle: '个人战绩',
+  statsHands: '总盘数',
+  statsWinRate: '胜率',
+  statsWins: '胜盘',
+  statsDraws: '流局',
+  statsStreak: '连胜',
+  statsHighestFaan: '最高番数',
+  statsYakuCollection: '番种收集',
+  statsReset: '重置战绩',
+};
+
+export const MESSAGES: Record<Locale, MessageCatalog> = {
+  en: EN,
+  'zh-HK': ZH_HK,
+  'zh-Hans': ZH_HANS,
+};
+
+export interface ClaimTerm {
+  glyph: string;
+  label: string;
+}
+
+export interface ClaimTerms {
+  chi: ClaimTerm;
+  peng: ClaimTerm;
+  gang: ClaimTerm;
+  hu: ClaimTerm;
+  pass: ClaimTerm;
+}
+
+/**
+ * Resolve claim button glyph + label for a given locale and terminology.
+ * Default (`en`, `mandarin`) matches the legacy `ClaimBar` labels verbatim
+ * (`吃/Chi`, `碰/Peng`, `槓/Gang`, `糊/Win`, `過/Pass`).
+ */
+export function claimTermsFor(locale: Locale, terminology: Terminology): ClaimTerms {
+  if (locale === 'en') {
+    if (terminology === 'cantonese') {
+      return {
+        chi: { glyph: '上', label: 'Sheung' },
+        peng: { glyph: '碰', label: 'Pung' },
+        gang: { glyph: '槓', label: 'Kong' },
+        hu: { glyph: '食糊', label: 'Sik Wu' },
+        pass: { glyph: '過', label: 'Pass' },
+      };
+    }
+    return {
+      chi: { glyph: '吃', label: 'Chi' },
+      peng: { glyph: '碰', label: 'Peng' },
+      gang: { glyph: '槓', label: 'Gang' },
+      hu: { glyph: '糊', label: 'Win' },
+      pass: { glyph: '過', label: 'Pass' },
+    };
+  }
+
+  if (locale === 'zh-HK') {
+    const cantonese = terminology === 'cantonese';
+    return {
+      chi: { glyph: cantonese ? '上' : '吃', label: cantonese ? '上' : '吃' },
+      peng: { glyph: '碰', label: '碰' },
+      gang: { glyph: '槓', label: '槓' },
+      hu: { glyph: cantonese ? '食糊' : '糊', label: cantonese ? '食糊' : '糊' },
+      pass: { glyph: '過', label: '過' },
+    };
+  }
+
+  // zh-Hans
+  const cantonese = terminology === 'cantonese';
+  return {
+    chi: { glyph: cantonese ? '上' : '吃', label: cantonese ? '上' : '吃' },
+    peng: { glyph: '碰', label: '碰' },
+    gang: { glyph: '杠', label: '杠' },
+    hu: { glyph: cantonese ? '食糊' : '和', label: cantonese ? '食糊' : '和' },
+    pass: { glyph: '过', label: '过' },
+  };
+}
+
+export function getMessages(locale: Locale): MessageCatalog {
+  return MESSAGES[locale] ?? EN;
+}
+
+export function useI18n(): {
+  locale: Locale;
+  terminology: Terminology;
+  t: MessageCatalog;
+  claims: ClaimTerms;
+} {
+  const locale = useGame((s) => s.settings.locale);
+  const terminology = useGame((s) => s.settings.terminology);
+  return {
+    locale,
+    terminology,
+    t: getMessages(locale),
+    claims: claimTermsFor(locale, terminology),
+  };
+}

@@ -225,6 +225,8 @@ export interface TableSceneOptions {
   felt: FeltSkin;
   tileBack: TileBackSkin;
   reducedMotion: boolean;
+  /** High-contrast corner indices on tile faces. */
+  tileAssist?: boolean | undefined;
   /** Debug: show every face standing in rows instead of the table. */
   tileSheet?: boolean | undefined;
 }
@@ -714,6 +716,7 @@ export class TableScene {
     this.pool = new TilePool(opts.tileBack, {
       anisotropy: Math.max(1, Math.min(maxAniso, quality.tier === 'low' ? quality.anisotropy : 16)),
       atlasScale: quality.tier === 'high' ? 1.25 : 1,
+      tileAssist: opts.tileAssist,
     });
     setTileBackFinish(this.pool.material, TABLE_BACK_FINISH);
     setTileBackGradient(this.pool.material, TABLE_BACK_GRADIENT);
@@ -785,6 +788,7 @@ export class TableScene {
     this.pool.hideAll();
     this.pool.commit();
     this.setSkins(opts.felt, opts.tileBack);
+    this.setFaceAssist(opts.tileAssist ?? false);
     this.ctx.renderer.shadowMap.autoUpdate = false;
     this.ctx.renderer.shadowMap.needsUpdate = true;
   }
@@ -831,6 +835,12 @@ export class TableScene {
   setSkins(felt: FeltSkin, tileBack: TileBackSkin): void {
     this.feltMat.color.copy(feltColors(felt).top);
     this.pool.setBackSkin(tileBack);
+    this.ctx.loop.requestRender();
+  }
+
+  /** Live tile-assist atlas swap — uniform update, no rebuild. */
+  setFaceAssist(tileAssist: boolean): void {
+    this.pool.setFaceAssist(tileAssist);
     this.ctx.loop.requestRender();
   }
 

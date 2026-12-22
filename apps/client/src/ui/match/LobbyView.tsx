@@ -1,6 +1,6 @@
 import type { Action, Seat } from '@mahjong/game-logic';
 import { DEFAULT_RULES, SEATS } from '@mahjong/game-logic';
-import { BOT_LABELS, type BotKind, type PublicPlayer, type RuleConfig } from '@mahjong/protocol';
+import type { PublicPlayer, RuleConfig, SessionBotKind } from '@mahjong/protocol';
 import * as Clipboard from 'expo-clipboard';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
@@ -18,6 +18,7 @@ import { LanInviteCard } from '../menu/LanInviteCard';
 import { LobbyPreview } from '../menu/LobbyPreview';
 import { SEAT_WIND_GLYPH } from '../winds';
 import { LobbyAccordion } from './LobbyAccordion';
+import { BOT_DIFFICULTY_OPTIONS } from './botOptions';
 
 // Phone-class viewport gate, kept in sync with `Match.tsx`'s shell
 // switch so the lobby + the live match agree on what counts as
@@ -36,7 +37,7 @@ interface LobbyViewProps {
   joinInfo: JoinInfo | null;
   onAction: (action: Action) => void;
   onLeave: () => void;
-  onSeatBot: (seat: Seat, kind: BotKind) => void;
+  onSeatBot: (seat: Seat, kind: SessionBotKind) => void;
   onUnseatBot: (seat: Seat) => void;
 }
 
@@ -347,28 +348,13 @@ function allSeatsFilled(lobby: { players: readonly PublicPlayer[] } | null): boo
   return true;
 }
 
-// Picker rows in lobby-row order (Easy → Standard → Smart). `label`
-// pulls from the canonical `BOT_LABELS` map in `@mahjong/protocol` so
-// it stays in lockstep with `botDisplayName(kind)` everywhere else.
-const BOT_KIND_OPTIONS: ReadonlyArray<{ kind: BotKind; label: string; hint: string }> = [
-  {
-    kind: 'passive',
-    label: BOT_LABELS.passive,
-    hint: 'Discards the last drawn tile, never claims.',
-  },
-  { kind: 'simple', label: BOT_LABELS.simple, hint: 'Drops the most isolated tile.' },
-  {
-    kind: 'heuristic',
-    label: BOT_LABELS.heuristic,
-    hint: 'Minimises shanten + claims to improve.',
-  },
-];
+const BOT_KIND_OPTIONS = BOT_DIFFICULTY_OPTIONS;
 
 interface LobbySeatControlsProps {
   players: readonly PublicPlayer[];
   mySeat: Seat;
   isSolo: boolean;
-  onSeat: (seat: Seat, kind: BotKind) => void;
+  onSeat: (seat: Seat, kind: SessionBotKind) => void;
   onUnseat: (seat: Seat) => void;
 }
 

@@ -2,6 +2,7 @@ import type { Action, Tile as MTile, Seat } from '@mahjong/game-logic';
 import { nextDealer, sameTile, sortHand, tileId } from '@mahjong/game-logic';
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
+import { useI18n } from '../i18n';
 import { useRecorder } from '../replay/recorder';
 import { nameForSeat, useGame } from '../state/game';
 import { randomSeed } from '../util';
@@ -60,6 +61,7 @@ export function ResultPanel({
 }: ResultPanelProps) {
   const state = useGame((s) => s.state);
   const lobby = useGame((s) => s.lobby);
+  const { t } = useI18n();
   const [breakdownOpen, setBreakdownOpen] = useState(false);
   if (!state || !state.lastResult) return null;
   const r = state.lastResult;
@@ -90,7 +92,7 @@ export function ResultPanel({
                 color: GLASS.gold,
               }}
             >
-              {r.faan} faan · {r.selfDraw ? 'self-draw 自摸' : `ron from ${fromName}`}
+              {r.faan} faan · {r.selfDraw ? t.selfDrawLabel : `${t.ronFromPrefix} ${fromName}`}
             </Text>
             <Text
               style={{
@@ -101,7 +103,7 @@ export function ResultPanel({
                 paddingRight: 72,
               }}
             >
-              {winnerName === 'You' ? 'You win!' : `${winnerName} wins!`}
+              {winnerName === 'You' ? t.youWin : `${winnerName} ${t.winsSuffix}`}
             </Text>
             <WinningHand
               winner={r.winner}
@@ -111,7 +113,7 @@ export function ResultPanel({
               tileWidth={handTileWidth}
             />
             <View style={{ flexDirection: 'row', gap: 8, marginTop: 2, flexWrap: 'wrap' }}>
-              <GlassChip onPress={() => setBreakdownOpen(true)} label="View breakdown" />
+              <GlassChip onPress={() => setBreakdownOpen(true)} label={t.viewBreakdown} />
               {/* Inline, not the card's corner: the gold 和 seal owns that
                   corner in the win veil (round-FB3 feedback: the seal sat
                   on top of the SAVE control). */}
@@ -156,8 +158,8 @@ export function ResultPanel({
         />
 
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <GlassCta disabled={!isHost} onPress={startNext} label="Start next hand" />
-          <GlassChip onPress={onLeave} label="Leave match" />
+          <GlassCta disabled={!isHost} onPress={startNext} label={t.startNextHand} />
+          <GlassChip onPress={onLeave} label={t.menuLeaveMatch} />
           <Text
             style={{
               fontSize: 11,
@@ -203,14 +205,14 @@ export function ResultPanel({
       {r.kind === 'win' ? (
         <View style={{ gap: 6 }}>
           <Text style={{ fontSize: 18, fontWeight: '900', color: COLORS.ink }}>
-            {winnerName === 'You' ? 'You win!' : `${winnerName} wins!`}
+            {winnerName === 'You' ? t.youWin : `${winnerName} ${t.winsSuffix}`}
           </Text>
           <Text style={{ fontSize: 13, color: COLORS.ink3 }}>
-            {r.faan} faan ({r.selfDraw ? 'self-draw 自摸' : `from ${fromName}`})
+            {r.faan} faan ({r.selfDraw ? t.selfDrawLabel : `from ${fromName}`})
           </Text>
           <WinningHand winner={r.winner} winningTile={r.tile} />
           <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
-            <GhostButton onPress={() => setBreakdownOpen(true)}>View breakdown</GhostButton>
+            <GhostButton onPress={() => setBreakdownOpen(true)}>{t.viewBreakdown}</GhostButton>
           </View>
         </View>
       ) : (
@@ -223,9 +225,9 @@ export function ResultPanel({
 
       <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
         <PrimaryButton disabled={!isHost} onPress={startNext}>
-          Start next hand
+          {t.startNextHand}
         </PrimaryButton>
-        <GhostButton onPress={onLeave}>Leave match</GhostButton>
+        <GhostButton onPress={onLeave}>{t.menuLeaveMatch}</GhostButton>
         <Text style={{ fontSize: 12, color: COLORS.ink3 }}>
           Next dealer: {dealerForNext === mySeat ? 'you' : nameForSeat(lobby, dealerForNext)}
         </Text>

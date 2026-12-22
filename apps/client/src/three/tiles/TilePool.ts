@@ -47,6 +47,8 @@ export interface TilePoolOptions {
   atlasScale?: number | undefined;
   /** Anisotropic filtering for the face atlas. */
   anisotropy?: number | undefined;
+  /** Render corner indices + high-contrast face ground on the atlas. */
+  tileAssist?: boolean | undefined;
 }
 
 const _obj = new Object3D();
@@ -62,11 +64,21 @@ export class TilePool {
   private backVariantAttr: InstancedBufferAttribute;
   private dirty = true;
   private committed = false;
+  private readonly atlasScale: number | undefined;
+  private readonly anisotropy: number | undefined;
+  private tileAssist: boolean;
   private readonly prevTransform = new Float64Array(TOTAL_TILES * 8);
   private readonly prevFaceCell = new Int16Array(TOTAL_TILES).fill(-2);
 
   constructor(backSkin: TileBackSkin, opts: TilePoolOptions = {}) {
-    const atlas = buildFaceAtlas({ scale: opts.atlasScale, anisotropy: opts.anisotropy });
+    this.atlasScale = opts.atlasScale;
+    this.anisotropy = opts.anisotropy;
+    this.tileAssist = opts.tileAssist ?? false;
+    const atlas = buildFaceAtlas({
+      scale: this.atlasScale,
+      anisotropy: this.anisotropy,
+      tileAssist: this.tileAssist,
+    });
     this.material = createTileMaterial(atlas.texture, backSkin);
     // Per-pool clone of the shared rounded-box: the instanced
     // attributes below are attached to the geometry, so two live
@@ -136,6 +148,19 @@ export class TilePool {
 
   setBackSkin(skin: TileBackSkin): void {
     setTileBackSkin(this.material, skin);
+  }
+
+  /** Swap the face atlas between standard and corner-index high-contrast mode. */
+  setFaceAssist(tileAssist: boolean): void {
+    if (this.tileAssist === tileAssist) return;
+    this.tileAssist = tileAssist;
+    const atlas = buildFaceAtlas({
+      scale: this.atlasScale,
+      anisotropy: this.anisotropy,
+      tileAssist,
+    });
+    this.material.tileUniforms.uAtlas.value = atlas.texture;
+    this.material.needsUpdate = true;
   }
 
   /** Write changed poses into the GPU buffers. Cheap when nothing changed. */

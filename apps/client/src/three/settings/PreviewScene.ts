@@ -52,6 +52,7 @@ import { buildClothNormal, buildFeltVignette, buildWoodGrain } from './textures'
 export interface PreviewSkins {
   felt: FeltSkin;
   tileBack: TileBackSkin;
+  tileAssist?: boolean | undefined;
 }
 
 const _flatUp = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI / 2);
@@ -151,7 +152,7 @@ export class PreviewScene implements SceneHandle {
     this.stage.add(this.rail);
 
     // Tiles.
-    this.pool = new TilePool(skins.tileBack);
+    this.pool = new TilePool(skins.tileBack, { tileAssist: skins.tileAssist });
     // Matte back so the skin colour reads true instead of washing out
     // under the clearcoat's env reflection.
     setTileBackFinish(this.pool.material, PREVIEW_BACK_FINISH);
@@ -213,10 +214,11 @@ export class PreviewScene implements SceneHandle {
     this.ctx.loop.requestRender();
   }
 
-  /** Re-tint felt + tile backs. Uniform writes only — no rebuild. */
+  /** Re-tint felt + tile backs (+ swap face atlas for tile assist). Uniform writes only — no rebuild. */
   setSkins(skins: PreviewSkins): void {
     this.feltTarget.copy(feltColors(skins.felt).top);
     this.setBackTargets(skins.tileBack);
+    if (skins.tileAssist !== undefined) this.pool.setFaceAssist(skins.tileAssist);
     if (this.reducedMotion) this.snapTints();
     this.wake();
   }
