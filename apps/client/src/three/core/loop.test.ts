@@ -118,4 +118,29 @@ describe('Loop.renderNow', () => {
     expect(queue).toHaveLength(0);
     loop.stop();
   });
+
+  test('re-entrant requestRender inside an updater never duplicates rAF callbacks', () => {
+    const render = vi.fn();
+    const { perf } = fakePerf();
+    const loop = new Loop({ renderer: {} as never, render, perf });
+    let remaining = 4;
+    loop.add(() => {
+      if (remaining > 0) {
+        remaining--;
+        loop.requestRender();
+        return true;
+      }
+      return false;
+    });
+    loop.start();
+    expect(queue).toHaveLength(1);
+    for (let i = 1; i <= 4; i++) {
+      frame(i * 16);
+      expect(render).toHaveBeenCalledTimes(i);
+      expect(queue).toHaveLength(1);
+    }
+    frame(80); // remaining === 0 → updater returns false, loop idles
+    expect(queue).toHaveLength(0);
+    loop.stop();
+  });
 });

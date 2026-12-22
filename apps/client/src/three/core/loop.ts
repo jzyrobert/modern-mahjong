@@ -23,13 +23,14 @@ export interface LoopOptions {
   overBudgetWindowMs?: number | undefined;
 }
 
-const IDLE_PUBLISH_MS = 1000;
+const IDLE_PUBLISH_MS = 1020;
 
 export class Loop {
   private updaters = new Set<Updater>();
   private raf = 0;
   private idleTimer: ReturnType<typeof setInterval> | null = null;
   private running = false;
+  private inTick = false;
   private last = 0;
   private dirty = true;
   private overSince = 0;
@@ -47,7 +48,7 @@ export class Loop {
   add(u: Updater): () => void {
     this.updaters.add(u);
     this.dirty = true;
-    if (this.running && !this.raf && this.isVisible()) this.resume();
+    if (this.running && !this.raf && !this.inTick && this.isVisible()) this.resume();
     return () => {
       this.updaters.delete(u);
     };
@@ -55,7 +56,7 @@ export class Loop {
 
   requestRender(): void {
     this.dirty = true;
-    if (this.running && !this.raf && this.isVisible()) this.resume();
+    if (this.running && !this.raf && !this.inTick && this.isVisible()) this.resume();
   }
 
   /**
@@ -124,42 +125,47 @@ export class Loop {
 
   private tick = (now: number): void => {
     this.raf = 0;
-    // Clamp dt so a background tab returning doesn't teleport tweens.
-    const dt = Math.min(0.1, Math.max(0, (now - this.last) / 1000));
-    this.last = now;
-    const t0 = performance.now();
+    this.inTick = true;
     let live = false;
-    for (const u of this.updaters) {
-      if (u(dt, now)) live = true;
-    }
-    let rendered = false;
-    if (live || this.dirty) {
-      this.dirty = false;
-      rendered = true;
-      this.opts.render();
-      const cost = performance.now() - t0;
-      this.opts.perf.recordFrame(cost, now);
-      const budget = this.opts.overBudgetMs ?? 12;
-      const win = this.opts.overBudgetWindowMs ?? 2000;
-      if (this.opts.onOverBudget && this.opts.perf.p95() > budget) {
-        if (this.overSince === 0) this.overSince = now;
-        else if (now - this.overSince > win) {
-          this.overSince = 0;
-          this.opts.onOverBudget();
-        }
-      } else {
-        this.overSince = 0;
+    try {
+      // Clamp dt so a background tab returning doesn't teleport tweens.
+      const dt = Math.min(0.1, Math.max(0, (now - this.last) / 1000));
+      this.last = now;
+      const t0 = performance.now();
+      for (const u of this.updaters) {
+        if (u(dt, now)) live = true;
       }
+      let rendered = false;
+      if (live || this.dirty) {
+        this.dirty = false;
+        rendered = true;
+        this.opts.render();
+        const cost = performance.now() - t0;
+        this.opts.perf.recordFrame(cost, now);
+        const budget = this.opts.overBudgetMs ?? 12;
+        const win = this.opts.overBudgetWindowMs ?? 2000;
+        if (this.opts.onOverBudget && this.opts.perf.p95() > budget) {
+          if (this.overSince === 0) this.overSince = now;
+          else if (now - this.overSince > win) {
+            this.overSince = 0;
+            this.opts.onOverBudget();
+          }
+        } else {
+          this.overSince = 0;
+        }
+      }
+      // A render with no live updater is the render → idle transition
+      // (first frame on a still scene, a resize, a one-shot re-tint).
+      // Publish right away so the last frame's numbers are never lost to
+      // the once-a-second window — otherwise a scene that idles after one
+      // frame can leave `__MAHJONG_PERF__` frozen at "renders: 0".
+      this.opts.perf.maybePublish(now, rendered && !live);
+    } finally {
+      this.inTick = false;
     }
-    // A render with no live updater is the render → idle transition
-    // (first frame on a still scene, a resize, a one-shot re-tint).
-    // Publish right away so the last frame's numbers are never lost to
-    // the once-a-second window — otherwise a scene that idles after one
-    // frame can leave `__MAHJONG_PERF__` frozen at "renders: 0".
-    this.opts.perf.maybePublish(now, rendered && !live);
     if (this.running && this.isVisible()) {
       if (live || this.dirty) {
-        this.raf = requestAnimationFrame(this.tick);
+        if (!this.raf) this.raf = requestAnimationFrame(this.tick);
       } else {
         this.enterIdle();
       }
