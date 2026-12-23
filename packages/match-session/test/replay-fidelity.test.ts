@@ -7,10 +7,13 @@ import {
   analyzeMatchFrames,
   buildDecisionHeatmap,
   compareSeatAccuracy,
+  decodeFrameDeltas,
+  encodeFrameDeltas,
   summarizeFrameDanger,
 } from '@mahjong/game-logic';
 import {
   PROTOCOL_VERSION,
+  REPLAY_MAX_BYTES,
   type ServerMessage,
   cloudReplayUploadSchema,
   serverMessageSchema,
@@ -186,6 +189,75 @@ describe('cross-package MatchSession -> Protocol -> Engine Analysis replay fidel
     const serializedEnvelope = JSON.parse(JSON.stringify(envelope)) as unknown;
     const uploadParsed = cloudReplayUploadSchema.safeParse(serializedEnvelope);
     expect(uploadParsed.success).toBe(true);
+
+    // Compact delta-v1 codec round-trip across ALL wire frames of the full East match:
+    // proves raw uncompressed > 256 KiB compresses well under REPLAY_MAX_BYTES, passes
+    // cloudReplayUploadSchema preserving record.frameMeta, decodes to 100% deep-equal states,
+    // and produces identical analyzeMatchFrames results.
+    const rawAllBytes = Buffer.byteLength(
+      JSON.stringify({
+        version: 1,
+        record: { header: envelope.record.header, frames: wireFrames, bookmarks },
+      }),
+      'utf8',
+    );
+    expect(rawAllBytes).toBeGreaterThan(REPLAY_MAX_BYTES);
+
+    const compactFrames = encodeFrameDeltas(wireFrames.map((f) => f.state));
+    const maxFaan = wireFrames.reduce((best, f) => {
+      const fromState = f.state.lastResult?.kind === 'win' ? f.state.lastResult.faan : 0;
+      const fromEvents = f.events.reduce(
+        (evBest, ev) => (ev.t === 'won' ? Math.max(evBest, ev.faan) : evBest),
+        0,
+      );
+      return Math.max(best, fromState, fromEvents);
+    }, 0);
+    const compactEnvelope = {
+      version: 1 as const,
+      title: 'East Match Fidelity Compact Delta',
+      encoding: 'delta-v1' as const,
+      summary: {
+        handsCount: matchSummary!.totalHands,
+        maxFaan,
+        mode: 'online' as const,
+      },
+      compactFrames,
+      record: {
+        header: envelope.record.header,
+        frames: [],
+        frameMeta: wireFrames.map(({ seq, ts, events }) => ({ seq, ts, events })),
+        bookmarks,
+      },
+    };
+    const compactJson = JSON.stringify(compactEnvelope);
+    const compactBytes = Buffer.byteLength(compactJson, 'utf8');
+    expect(compactBytes).toBeLessThan(REPLAY_MAX_BYTES);
+    expect(rawAllBytes / compactBytes).toBeGreaterThan(4);
+
+    const compactParsed = cloudReplayUploadSchema.safeParse(JSON.parse(compactJson));
+    expect(compactParsed.success).toBe(true);
+    if (compactParsed.success) {
+      expect(compactParsed.data.encoding).toBe('delta-v1');
+      expect(compactParsed.data.record.frameMeta).toHaveLength(wireFrames.length);
+      const decodedStates = decodeFrameDeltas(
+        compactParsed.data.compactFrames as ReturnType<typeof encodeFrameDeltas>,
+      );
+      expect(decodedStates).toHaveLength(wireFrames.length);
+      for (let i = 0; i < wireFrames.length; i++) {
+        expect(decodedStates[i]).toEqual(wireFrames[i]!.state);
+      }
+      const reconstructedFrames: RecordedFrame[] = decodedStates.map((state, i) => {
+        const meta = compactParsed.data.record.frameMeta![i]!;
+        return {
+          seq: meta.seq,
+          ts: meta.ts ?? 0,
+          state,
+          events: meta.events as Event[],
+        };
+      });
+      const decodedAnalysis = analyzeMatchFrames(reconstructedFrames, 0);
+      expect(decodedAnalysis).toEqual(analyzeMatchFrames(wireFrames, 0));
+    }
 
     // Run full multi-hand analytics (`analyzeMatchFrames`) on BOTH wire-projected and authoritative frames.
     const wireAnalysis = analyzeMatchFrames(wireFrames, 0);

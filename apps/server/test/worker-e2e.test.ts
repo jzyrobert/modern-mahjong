@@ -3,8 +3,19 @@ import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  type CompactFrameStream,
+  type Event,
+  type GameState,
+  analyzeMatchFrames,
+  decodeFrameDeltas,
+  encodeFrameDeltas,
+} from '@mahjong/game-logic';
+import { MatchSession, type Outbound } from '@mahjong/match-session';
+import {
   type LobbySummary,
   PROTOCOL_VERSION,
+  REPLAY_MAX_BYTES,
+  type ServerMessage,
   isValidMatchCode,
   lobbyAggregateSchema,
   lobbySummarySchema,
@@ -589,5 +600,281 @@ describe('full-worker end-to-end integration (index.ts + real LobbyRegistry DO +
     expect(postSummary.totalReplays).toBe(2);
     expect(postSummary.totalReplayViews).toBe(2);
     expect(postSummary.totalReplayBytes).toBeGreaterThan(0);
+  });
+
+  it('drives a real multi-hand East MatchSession -> encodeFrameDeltas -> POST /replays -> D1 filter -> GET /replays/:id & /raw -> decodeFrameDeltas -> analyzeMatchFrames', async () => {
+    const call = async (path: string, init: RequestInit = {}, ray = 'ray-delta-e2e') => {
+      const pending: Promise<unknown>[] = [];
+      const ctx = {
+        waitUntil: (p: Promise<unknown>) => {
+          pending.push(p);
+        },
+        passThroughOnException: () => undefined,
+      } as unknown as ExecutionContext;
+      const headers = new Headers(init.headers);
+      headers.set('cf-ray', ray);
+      const res = await worker.fetch(
+        new Request(`https://worker.test${path}`, { ...init, headers }),
+        env,
+        ctx,
+      );
+      await Promise.all(pending);
+      return res;
+    };
+
+    // 1. Drive a real multi-hand East match through MatchSession (1 human + 3 bots).
+    let clock = 1_700_000_000_000;
+    const session = new MatchSession({
+      botPaceMs: 0,
+      now: () => clock,
+      expectedMatchCode: 'DLTE2',
+    });
+
+    interface RecordedFrame {
+      seq: number;
+      ts: number;
+      state: GameState;
+      events: Event[];
+    }
+    const frames: RecordedFrame[] = [];
+    const bookmarks: Array<{ seq: number; kind: string; label: string }> = [];
+
+    const capture = (outs: Outbound[]) => {
+      for (const out of outs) {
+        if (out.kind !== 'sendTo' || out.connectionId !== 'c0') continue;
+        const msg = JSON.parse(JSON.stringify(out.msg)) as ServerMessage;
+        if (msg.t !== 'delta') continue;
+        const seq = frames.length;
+        const ts = clock - 1_700_000_000_000;
+        frames.push({ seq, ts, state: msg.state, events: msg.events });
+        for (const ev of msg.events) {
+          if (ev.t === 'handStarted') {
+            bookmarks.push({
+              seq,
+              kind: 'hand-start',
+              label: `Hand ${session.getHandMetadata().handNo}`,
+            });
+          } else if (ev.t === 'won' || ev.t === 'drawn-game') {
+            bookmarks.push({ seq, kind: ev.t === 'won' ? 'win' : 'draw', label: ev.t });
+          }
+        }
+      }
+    };
+
+    capture(
+      session.applyClientMessage('c0', {
+        t: 'hello',
+        playerId: 'pHost',
+        displayName: 'Host',
+        matchCode: 'DLTE2',
+        protocolVersion: PROTOCOL_VERSION,
+      }),
+    );
+    capture(session.applyClientMessage('c0', { t: 'seatBot', seat: 1, kind: 'strong' }));
+    capture(session.applyClientMessage('c0', { t: 'seatBot', seat: 2, kind: 'heuristic' }));
+    capture(session.applyClientMessage('c0', { t: 'seatBot', seat: 3, kind: 'passive' }));
+    capture(
+      session.applyClientMessage('c0', {
+        t: 'action',
+        action: { t: 'setRules', rules: { matchLength: 'east', faanMin: 0 } },
+      }),
+    );
+
+    let seed = 101;
+    let handsCompleted = 0;
+    let guard = 0;
+    while (!session.isMatchComplete() && handsCompleted < 16 && guard++ < 4_000) {
+      const st = session.getState();
+      if (st.phase === 'waiting' || st.phase === 'resolved') {
+        if (st.phase === 'resolved') handsCompleted++;
+        if (session.isMatchComplete()) break;
+        clock += 500;
+        capture(
+          session.applyClientMessage('c0', {
+            t: 'action',
+            action: { t: 'startHand', seed: seed++ },
+          }),
+        );
+        continue;
+      }
+      if (st.phase === 'awaitingClaims' && st.pendingClaims) {
+        if (st.pendingClaims.discard.from !== 0 && !st.pendingClaims.submitted[0]) {
+          clock += 200;
+          capture(
+            session.applyClientMessage('c0', {
+              t: 'action',
+              action: { t: 'declareClaim', seat: 0, claim: { kind: 'pass' } },
+            }),
+          );
+        }
+        clock += 10_000;
+        capture(session.fireAlarm(clock));
+        continue;
+      }
+      if (st.phase === 'turn' && st.turn === 0) {
+        clock += 300;
+        if (!st.hasDrawn) {
+          capture(
+            session.applyClientMessage('c0', { t: 'action', action: { t: 'draw', seat: 0 } }),
+          );
+        }
+        const cur = session.getState();
+        if (cur.phase === 'turn' && cur.turn === 0 && cur.hands[0].length > 0) {
+          const tile = cur.hands[0][cur.hands[0].length - 1]!;
+          clock += 300;
+          capture(
+            session.applyClientMessage('c0', {
+              t: 'action',
+              action: { t: 'discard', seat: 0, tile },
+            }),
+          );
+        }
+        continue;
+      }
+      clock += 5_000;
+      capture(session.fireAlarm(clock));
+    }
+
+    expect(session.isMatchComplete()).toBe(true);
+    const matchSummary = session.getMatchSummary()!;
+    expect(matchSummary.totalHands).toBeGreaterThanOrEqual(4);
+    expect(frames.length).toBeGreaterThan(50);
+
+    const header = {
+      id: 'delta-e2e-1',
+      matchCode: 'DLTE2',
+      joinKind: 'online' as const,
+      startedAt: 1_700_000_000_000,
+      endedAt: clock,
+      durationMs: clock - 1_700_000_000_000,
+      handsPlayed: matchSummary.totalHands,
+      engineVersion: '0.1.0',
+      localSeat: 0 as const,
+      finalScoreboard: session.getState().scoreboard,
+      rules: session.getState().rules,
+    };
+
+    // 2. Assert raw uncompressed JSON exceeds REPLAY_MAX_BYTES (256 KiB), while delta-v1 is well under it.
+    const rawUncompressedBytes = Buffer.byteLength(
+      JSON.stringify({ version: 1, record: { header, frames, bookmarks } }),
+      'utf8',
+    );
+    expect(rawUncompressedBytes).toBeGreaterThan(REPLAY_MAX_BYTES);
+
+    const compactFrames = encodeFrameDeltas(frames.map((f) => f.state));
+    const maxFaan = frames.reduce((best, f) => {
+      const fromState = f.state.lastResult?.kind === 'win' ? f.state.lastResult.faan : 0;
+      const fromEvents = f.events.reduce(
+        (evBest, ev) => (ev.t === 'won' ? Math.max(evBest, ev.faan) : evBest),
+        0,
+      );
+      return Math.max(best, fromState, fromEvents);
+    }, 0);
+
+    const uploadBody = JSON.stringify({
+      version: 1,
+      title: 'Real East Match Delta E2E',
+      encoding: 'delta-v1',
+      summary: {
+        handsCount: matchSummary.totalHands,
+        maxFaan,
+        mode: 'online',
+      },
+      compactFrames,
+      record: {
+        header,
+        frames: [],
+        frameMeta: frames.map(({ seq, ts, events }) => ({ seq, ts, events })),
+        bookmarks,
+      },
+    });
+    const compactBytes = Buffer.byteLength(uploadBody, 'utf8');
+    expect(compactBytes).toBeLessThan(REPLAY_MAX_BYTES);
+
+    // 3. Upload via POST /replays into real migrated node:sqlite through worker.fetch.
+    const postRes = await call(
+      '/replays',
+      {
+        method: 'POST',
+        headers: { 'CF-Connecting-IP': '198.51.100.250' },
+        body: uploadBody,
+      },
+      'ray-delta-post',
+    );
+    expect(postRes.status).toBe(201);
+    assertHardenedHeaders(postRes, 'ray-delta-post');
+    const { id } = (await postRes.json()) as { id: string; createdAt: number };
+
+    // 4. Verify D1 list/filter surfaces exact handsCount, maxFaan, and mode.
+    const listRes = await call(`/replays?mode=online&minFaan=${maxFaan}`, {}, 'ray-delta-list');
+    expect(listRes.status).toBe(200);
+    assertHardenedHeaders(listRes, 'ray-delta-list');
+    const listed = (await listRes.json()) as {
+      replays: Array<{
+        id: string;
+        handsCount: number | null;
+        maxFaan: number | null;
+        mode: string | null;
+      }>;
+    };
+    expect(listed.replays).toHaveLength(1);
+    expect(listed.replays[0]).toMatchObject({
+      id,
+      handsCount: matchSummary.totalHands,
+      maxFaan,
+      mode: 'online',
+    });
+
+    // 5. Fetch via BOTH GET /replays/:id and GET /replays/:id/raw, decode with decodeFrameDeltas,
+    // assert 100% exact deepEqual on every GameState frame, and run analyzeMatchFrames cleanly.
+    const expectedAnalysis = analyzeMatchFrames(frames, 0);
+
+    const getRes = await call(
+      `/replays/${id}`,
+      { headers: { 'CF-Connecting-IP': '203.0.113.250' } },
+      'ray-delta-get',
+    );
+    expect(getRes.status).toBe(200);
+    assertHardenedHeaders(getRes, 'ray-delta-get');
+    const getBody = (await getRes.json()) as {
+      payload: {
+        encoding?: string;
+        summary?: { handsCount: number; maxFaan: number; mode: string };
+        compactFrames: CompactFrameStream;
+        record: { frameMeta?: Array<{ seq: number; ts?: number; events: Event[] }> };
+      };
+    };
+    expect(getBody.payload.encoding).toBe('delta-v1');
+    expect(getBody.payload.summary).toEqual({
+      handsCount: matchSummary.totalHands,
+      maxFaan,
+      mode: 'online',
+    });
+    expect(getBody.payload.record.frameMeta).toHaveLength(frames.length);
+
+    const rawRes = await call(`/replays/${id}/raw`, {}, 'ray-delta-raw');
+    expect(rawRes.status).toBe(200);
+    assertHardenedHeaders(rawRes, 'ray-delta-raw');
+    const rawBody = (await rawRes.json()) as typeof getBody.payload;
+    expect(rawBody.encoding).toBe('delta-v1');
+    expect(rawBody.record.frameMeta).toHaveLength(frames.length);
+
+    for (const fetched of [getBody.payload, rawBody]) {
+      const decodedStates = decodeFrameDeltas(fetched.compactFrames);
+      expect(decodedStates).toHaveLength(frames.length);
+      for (let i = 0; i < frames.length; i++) {
+        expect(decodedStates[i]).toEqual(frames[i]!.state);
+      }
+      const reconstructed: RecordedFrame[] = decodedStates.map((state, i) => ({
+        seq: fetched.record.frameMeta![i]!.seq,
+        ts: fetched.record.frameMeta![i]!.ts ?? 0,
+        state,
+        events: fetched.record.frameMeta![i]!.events,
+      }));
+      const decodedAnalysis = analyzeMatchFrames(reconstructed, 0);
+      expect(decodedAnalysis.hands.length).toBeGreaterThanOrEqual(4);
+      expect(decodedAnalysis.totalDecisions).toBeGreaterThan(0);
+      expect(decodedAnalysis).toEqual(expectedAnalysis);
+    }
   });
 });

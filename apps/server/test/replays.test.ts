@@ -1404,4 +1404,156 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
     });
     expect(badSummary?.status).toBe(400);
   });
+
+  it('handles ?minFaan=0 vs ?minFaan=3 on drawn delta-v1 replays (maxFaan=0), preserves frameMeta, and rejects deeply nested or oversized delta arrays with 400', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(30_000_000);
+
+    // 1. Drawn compact delta-v1 replay with summary.maxFaan === 0 and record.frameMeta.
+    const drawnDeltaRes = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.140' },
+      body: JSON.stringify({
+        version: 1,
+        title: 'Drawn Delta Match',
+        encoding: 'delta-v1',
+        summary: { handsCount: 2, maxFaan: 0, mode: 'online' },
+        compactFrames: { v: 1, base: { p: 'waiting' }, deltas: [{ p: 'resolved' }] },
+        record: {
+          header: {
+            matchCode: 'DRAW0',
+            joinKind: 'online',
+            startedAt: 1_700_000_000_000,
+            endedAt: 1_700_000_020_000,
+            durationMs: 20_000,
+            handsPlayed: 2,
+          },
+          frames: [],
+          frameMeta: [
+            { seq: 0, ts: 0, events: [] },
+            { seq: 1, ts: 20_000, events: [{ t: 'drawn-game' }] },
+          ],
+          bookmarks: [{ seq: 1, kind: 'draw', label: 'Wall Empty' }],
+        },
+      }),
+    });
+    expect(drawnDeltaRes?.status).toBe(201);
+    const { id: drawnDeltaId } = (await drawnDeltaRes!.json()) as { id: string };
+
+    // 2. High-faan winning compact delta-v1 replay (summary.maxFaan === 6).
+    vi.setSystemTime(30_010_000);
+    const highDeltaRes = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.141' },
+      body: JSON.stringify({
+        version: 1,
+        title: 'High Faan Delta Match',
+        encoding: 'delta-v1',
+        summary: { handsCount: 4, maxFaan: 6, mode: 'online' },
+        compactFrames: { v: 1, base: { p: 'waiting' }, deltas: [{ p: 'resolved' }] },
+        record: {
+          header: {
+            matchCode: 'WIN06',
+            joinKind: 'online',
+            startedAt: 1_700_000_000_000,
+            endedAt: 1_700_000_040_000,
+            durationMs: 40_000,
+            handsPlayed: 4,
+          },
+          frames: [],
+          bookmarks: [],
+        },
+      }),
+    });
+    expect(highDeltaRes?.status).toBe(201);
+    const { id: highDeltaId } = (await highDeltaRes!.json()) as { id: string };
+
+    // 3. Legacy draw-only full replay (maxFaan === null).
+    vi.setSystemTime(30_020_000);
+    const legacyDrawRes = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.142' },
+      body: JSON.stringify(sampleReplayEnvelope({ title: 'Legacy Null MaxFaan' })),
+    });
+    expect(legacyDrawRes?.status).toBe(201);
+    const { id: legacyDrawId } = (await legacyDrawRes!.json()) as { id: string };
+
+    // Unfiltered list returns all 3 with exact maxFaan values (null, 6, 0).
+    const allRes = (await (await callReplays(env, '/replays?mode=online'))!.json()) as {
+      replays: Array<{ id: string; maxFaan: number | null }>;
+    };
+    expect(allRes.replays.map((r) => ({ id: r.id, maxFaan: r.maxFaan }))).toEqual([
+      { id: legacyDrawId, maxFaan: null },
+      { id: highDeltaId, maxFaan: 6 },
+      { id: drawnDeltaId, maxFaan: 0 },
+    ]);
+
+    // ?minFaan=0 includes drawnDeltaId (maxFaan === 0) AND highDeltaId (6), excluding null legacyDrawId.
+    const min0 = (await (await callReplays(env, '/replays?mode=online&minFaan=0'))!.json()) as {
+      replays: Array<{ id: string; maxFaan: number | null }>;
+    };
+    expect(min0.replays.map((r) => ({ id: r.id, maxFaan: r.maxFaan }))).toEqual([
+      { id: highDeltaId, maxFaan: 6 },
+      { id: drawnDeltaId, maxFaan: 0 },
+    ]);
+
+    // ?minFaan=3 excludes drawnDeltaId (0) and returns ONLY highDeltaId (6).
+    const min3 = (await (await callReplays(env, '/replays?mode=online&minFaan=3'))!.json()) as {
+      replays: Array<{ id: string; maxFaan: number | null }>;
+    };
+    expect(min3.replays.map((r) => ({ id: r.id, maxFaan: r.maxFaan }))).toEqual([
+      { id: highDeltaId, maxFaan: 6 },
+    ]);
+
+    // GET /replays/:id & /raw preserve record.frameMeta intact.
+    const fetchedDrawn = (await (await callReplays(env, `/replays/${drawnDeltaId}`))!.json()) as {
+      payload: { record: { frameMeta?: Array<{ seq: number; ts?: number; events: unknown[] }> } };
+    };
+    expect(fetchedDrawn.payload.record.frameMeta).toEqual([
+      { seq: 0, ts: 0, events: [] },
+      { seq: 1, ts: 20_000, events: [{ t: 'drawn-game' }] },
+    ]);
+
+    // Rejects deeply nested compactFrames (>32 levels) with 400.
+    let nested: Record<string, unknown> = { ok: 1 };
+    for (let i = 0; i < 36; i++) nested = { d: nested };
+    const deepRes = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.143' },
+      body: JSON.stringify({
+        version: 1,
+        encoding: 'delta-v1',
+        compactFrames: nested,
+        record: { ...sampleReplayEnvelope().record, frames: [] },
+      }),
+    });
+    expect(deepRes?.status).toBe(400);
+
+    // Rejects oversized `compactFrames.d` (> 2000 items, even well under 256 KiB) with 400.
+    const oversizedD = Array.from({ length: 2001 }, () => ({}));
+    const bigDRes = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.144' },
+      body: JSON.stringify({
+        version: 1,
+        encoding: 'delta-v1',
+        compactFrames: { v: 1, base: {}, d: oversizedD },
+        record: { ...sampleReplayEnvelope().record, frames: [] },
+      }),
+    });
+    expect(bigDRes?.status).toBe(400);
+
+    // Rejects oversized `compactFrames.deltas` (> 2000 items) with 400.
+    const bigDeltasRes = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.145' },
+      body: JSON.stringify({
+        version: 1,
+        encoding: 'delta-v1',
+        compactFrames: { v: 1, base: {}, deltas: oversizedD },
+        record: { ...sampleReplayEnvelope().record, frames: [] },
+      }),
+    });
+    expect(bigDeltasRes?.status).toBe(400);
+  });
 });

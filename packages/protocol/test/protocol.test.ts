@@ -608,6 +608,72 @@ describe('protocol — cloudReplayUploadSchema', () => {
     );
     expect(cloudReplayUploadSchema.safeParse(pollutedCompact).success).toBe(false);
 
+    // Oversized object-shaped compactFrames.deltas and compactFrames.d arrays (> REPLAY_MAX_FRAMES) are rejected.
+    const oversizedDeltas = Array.from({ length: REPLAY_MAX_FRAMES + 1 }, () => ({}));
+    expect(
+      cloudReplayUploadSchema.safeParse({
+        version: 1,
+        encoding: 'delta-v1',
+        compactFrames: { v: 1, base: {}, deltas: oversizedDeltas },
+        record: baseRecord,
+      }).success,
+    ).toBe(false);
+    expect(
+      cloudReplayUploadSchema.safeParse({
+        version: 1,
+        encoding: 'delta-v1',
+        compactFrames: { v: 1, base: {}, d: oversizedDeltas },
+        record: baseRecord,
+      }).success,
+    ).toBe(false);
+
+    // Deeply nested compactFrames (> 32 depth) are rejected by hasDangerousObjectKeys.
+    let deeplyNested: Record<string, unknown> = { leaf: 1 };
+    for (let i = 0; i < 36; i++) deeplyNested = { next: deeplyNested };
+    expect(
+      cloudReplayUploadSchema.safeParse({
+        version: 1,
+        encoding: 'delta-v1',
+        compactFrames: deeplyNested,
+        record: baseRecord,
+      }).success,
+    ).toBe(false);
+
+    // Optional record.frameMeta is validated and preserved (not stripped) for delta-v1 payloads,
+    // and capped at REPLAY_MAX_FRAMES.
+    const withFrameMeta = cloudReplayUploadSchema.safeParse({
+      version: 1,
+      encoding: 'delta-v1',
+      compactFrames: { v: 1, base: {}, deltas: [] },
+      record: {
+        ...baseRecord,
+        frameMeta: [
+          { seq: 0, ts: 0, events: [] },
+          { seq: 1, at: 250, events: [{ t: 'discarded' }] },
+        ],
+      },
+    });
+    expect(withFrameMeta.success).toBe(true);
+    if (withFrameMeta.success) {
+      expect(withFrameMeta.data.record.frameMeta).toHaveLength(2);
+      expect(withFrameMeta.data.record.frameMeta?.[1]).toMatchObject({ seq: 1, at: 250 });
+    }
+    expect(
+      cloudReplayUploadSchema.safeParse({
+        version: 1,
+        encoding: 'delta-v1',
+        compactFrames: { v: 1, base: {}, deltas: [] },
+        record: {
+          ...baseRecord,
+          frameMeta: Array.from({ length: REPLAY_MAX_FRAMES + 1 }, (_, seq) => ({
+            seq,
+            ts: seq,
+            events: [],
+          })),
+        },
+      }).success,
+    ).toBe(false);
+
     // Unknown encoding & invalid summary bounds are rejected.
     expect(
       cloudReplayUploadSchema.safeParse({
