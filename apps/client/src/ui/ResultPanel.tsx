@@ -340,14 +340,21 @@ function WinningHand({
   if (!state) return null;
   const melds = state.melds[winner];
   const clusters = groupWinningConcealedTiles(state.hands[winner], melds, state.rules);
-  // Compact glass (phone): 14 tiles + inner gaps (9×1px) + 4 group gaps (4×4px)
-  // + winning tile frame (6px) = 339px <= 356px card interior at 412px, keeping
-  // single-row fit intact while visually separating sets + pair.
+  const groupedTiles = clusters.flatMap((cluster, clusterIdx) =>
+    cluster.tiles.map((tile, tileIdx) => ({
+      tile,
+      groupStart: clusterIdx > 0 && tileIdx === 0,
+    })),
+  );
+  // Keep every tile a direct child of the row (14 children for a full
+  // concealed hand) and separate sets/pair with a tight `marginLeft` on
+  // each group's leading tile so both 360px compact glass and 852×393
+  // paper landscape stay strictly within a single row.
   const tw = tileWidth ?? (glass && compact ? 22 : 26);
   const th =
     tileWidth !== undefined ? Math.round(tileWidth * (36 / 26)) : glass && compact ? 30 : 36;
   const gap = glass && compact ? 1 : 2;
-  const groupGap = glass && compact ? 4 : 8;
+  const groupMargin = clusters.length > 5 ? 2 : 3;
   return (
     <View
       // `testID` so the scoring-intro / yaku-gallery regression
@@ -357,46 +364,41 @@ function WinningHand({
       style={{ gap: 6, marginTop: 4 }}
     >
       {melds.length > 0 ? <MeldStrip melds={melds} tileWidth={22} tileHeight={30} /> : null}
-      <View
-        style={{
-          flexDirection: 'row',
-          flexWrap: 'wrap',
-          gap: groupGap,
-          alignItems: 'center',
-        }}
-      >
-        {clusters.map((cluster) => (
-          <View
-            key={cluster.tiles.map(tileId).join('-')}
-            testID="winning-hand-group"
-            style={{ flexDirection: 'row', gap, alignItems: 'center' }}
-          >
-            {cluster.tiles.map((t) => {
-              // `sameTile` matches by id (suit/rank + copy), so only the
-              // exact physical winning tile gets the gold frame even when
-              // the winner holds another copy of the same face.
-              const isWin = sameTile(t, winningTile);
-              if (isWin) {
-                return (
-                  <View
-                    key={tileId(t)}
-                    style={{
-                      padding: 2,
-                      borderRadius: 4,
-                      backgroundColor: glass ? 'rgba(216,168,90,0.22)' : '#fff5d6',
-                      borderColor: glass ? GLASS.gold : '#d4a73a',
-                      borderWidth: 1,
-                      boxShadow: glass ? '0 0 12px rgba(216,168,90,0.55)' : undefined,
-                    }}
-                  >
-                    <Tile tile={t} width={tw} height={th} />
-                  </View>
-                );
-              }
-              return <Tile key={tileId(t)} tile={t} width={tw} height={th} />;
-            })}
-          </View>
-        ))}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap, alignItems: 'center' }}>
+        {groupedTiles.map(({ tile: t, groupStart }) => {
+          // `sameTile` matches by id (suit/rank + copy), so only the
+          // exact physical winning tile gets the gold frame even when
+          // the winner holds another copy of the same face.
+          const isWin = sameTile(t, winningTile);
+          const marginStyle = groupStart ? { marginLeft: groupMargin } : undefined;
+          if (isWin) {
+            return (
+              <View
+                key={tileId(t)}
+                style={{
+                  padding: 2,
+                  borderRadius: 4,
+                  backgroundColor: glass ? 'rgba(216,168,90,0.22)' : '#fff5d6',
+                  borderColor: glass ? GLASS.gold : '#d4a73a',
+                  borderWidth: 1,
+                  boxShadow: glass ? '0 0 12px rgba(216,168,90,0.55)' : undefined,
+                  ...(marginStyle ?? {}),
+                }}
+              >
+                <Tile tile={t} width={tw} height={th} />
+              </View>
+            );
+          }
+          return (
+            <Tile
+              key={tileId(t)}
+              tile={t}
+              width={tw}
+              height={th}
+              {...(marginStyle ? { style: marginStyle } : {})}
+            />
+          );
+        })}
       </View>
     </View>
   );
