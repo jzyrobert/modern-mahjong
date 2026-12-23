@@ -91,7 +91,28 @@ test.describe('Wave 21 features: /puzzle discard comparison & local .json replay
     const download = await downloadPromise;
     const downloadPath = await download.path();
     expect(downloadPath).toBeTruthy();
-    const replayBuffer = readFileSync(downloadPath!);
+
+    // Parse the exported version-1 envelope and trim to 12 frames so the
+    // uncompressed JSON stays cleanly under `MAX_LOCAL_REPLAY_IMPORT_BYTES` (512 KiB).
+    const envelope = JSON.parse(readFileSync(downloadPath!, 'utf-8')) as {
+      version?: number;
+      record?: {
+        frames?: unknown[];
+        bookmarks?: Array<{ seq?: number }>;
+      };
+    };
+    expect(envelope.version).toBe(1);
+    expect(Array.isArray(envelope.record?.frames)).toBe(true);
+    expect(envelope.record?.frames?.length ?? 0).toBeGreaterThan(0);
+    if (envelope.record?.frames) {
+      envelope.record.frames = envelope.record.frames.slice(0, 12);
+    }
+    if (Array.isArray(envelope.record?.bookmarks)) {
+      envelope.record.bookmarks = envelope.record.bookmarks.filter(
+        (b) => typeof b.seq === 'number' && b.seq < 12,
+      );
+    }
+    const replayBuffer = Buffer.from(JSON.stringify(envelope), 'utf-8');
 
     // Wipe localStorage and reload so the library is completely empty before importing.
     await page.evaluate(() => {
