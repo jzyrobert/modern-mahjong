@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
+import { useI18n } from '../../i18n';
 import { useTransport } from '../../net/transport-context';
 import { useGame } from '../../state/game';
 import { Tile } from '../Tile';
@@ -64,6 +65,7 @@ export function CourseScreen() {
   const isLandscape = !isDesktop && landscapeHook;
 
   const transport = useTransport();
+  const { t, locale } = useI18n();
   const gameState = useGame((s) => s.state);
 
   const { completed, current, complete, visit } = useCourseProgress();
@@ -250,7 +252,7 @@ export function CourseScreen() {
         >
           <ChevronLeftIcon size={12} color={MENU.text} />
           <Text style={[TYPE.sans, { fontSize: 14, fontWeight: '600', color: MENU.text }]}>
-            Lobby
+            {t.puzzleBackToLobby}
           </Text>
         </Pressable>
 
@@ -259,7 +261,7 @@ export function CourseScreen() {
             testID="course-chapters"
             onPress={() => setChaptersOpen(true)}
             accessibilityRole="button"
-            accessibilityLabel="Chapters"
+            accessibilityLabel={t.learnChapters}
             style={({ pressed }) => ({
               minHeight: 44,
               minWidth: 44,
@@ -274,18 +276,18 @@ export function CourseScreen() {
             })}
           >
             <Text style={[TYPE.sans, { fontSize: 13, fontWeight: '600', color: MENU.text }]}>
-              Chapters
+              {t.learnChapters}
             </Text>
           </Pressable>
         ) : (
-          <Text style={[TYPE.label, { color: MENU.goldMuted }]}>Beginner Course</Text>
+          <Text style={[TYPE.label, { color: MENU.goldMuted }]}>{t.learnBeginnerCourse}</Text>
         )}
 
         <Pressable
           testID="course-tiles"
           onPress={handleOpenTiles}
           accessibilityRole="button"
-          accessibilityLabel="Tile reference"
+          accessibilityLabel={t.tileReference}
           style={({ pressed }) => ({
             minHeight: 44,
             minWidth: 44,
@@ -298,7 +300,7 @@ export function CourseScreen() {
           })}
         >
           <Text style={[TYPE.sans, { fontSize: 14, fontWeight: '600', color: MENU.gold }]}>
-            Tiles
+            {t.learnTiles}
           </Text>
         </Pressable>
       </View>
@@ -334,7 +336,11 @@ export function CourseScreen() {
           />
         </View>
         <Text style={[TYPE.small, { color: MENU.text2, fontWeight: '600' }]}>
-          {showFinish ? 'Summary' : `Step ${stepIndex + 1} of ${STEPS.length}`}
+          {showFinish
+            ? t.learnSummary
+            : locale === 'en'
+              ? `Step ${stepIndex + 1} of ${STEPS.length}`
+              : `${stepIndex + 1} / ${STEPS.length}`}
         </Text>
       </View>
     </View>
@@ -344,7 +350,9 @@ export function CourseScreen() {
     <View style={{ gap: isDesktop ? 16 : 10 }}>
       <View style={{ gap: 4 }}>
         <Text style={[TYPE.label, { color: MENU.goldMuted }]}>
-          Chapter {chapterNumber} · {step.chapter}
+          {locale === 'en'
+            ? `${t.learnChapterPrefix} ${chapterNumber} · ${step.chapter}`
+            : `${t.learnChapterPrefix} ${chapterNumber} 章 · ${step.chapter}`}
         </Text>
         <Text testID="course-title" style={heading(isDesktop ? 34 : 24)}>
           {step.title}
@@ -522,7 +530,7 @@ export function CourseScreen() {
                 },
               ]}
             >
-              {isCorrect ? 'Correct' : 'Try again — pick another option'}
+              {isCorrect ? t.learnCorrect : t.learnTryAgain}
             </Text>
             <Text style={[TYPE.sans, { fontSize: 14, lineHeight: 20, color: MENU.text }]}>
               {isCorrect
@@ -565,7 +573,7 @@ export function CourseScreen() {
           onPress={handleBackStep}
           style={{ minHeight: 44, minWidth: 100 }}
         >
-          ‹ Back
+          {t.learnBack}
         </GlassButton>
 
         {!showFinish ? (
@@ -577,7 +585,7 @@ export function CourseScreen() {
               onPress={handleNextStep}
               style={{ minHeight: 44, minWidth: 132 }}
             >
-              {stepIndex === STEPS.length - 1 ? 'Finish →' : 'Continue →'}
+              {stepIndex === STEPS.length - 1 ? t.learnFinish : t.learnContinue}
             </GoldButton>
           ) : (
             <GlassButton
@@ -588,7 +596,7 @@ export function CourseScreen() {
               onPress={handleNextStep}
               style={{ minHeight: 44, minWidth: 132 }}
             >
-              {stepIndex === STEPS.length - 1 ? 'Finish →' : 'Continue →'}
+              {stepIndex === STEPS.length - 1 ? t.learnFinish : t.learnContinue}
             </GlassButton>
           )
         ) : (
@@ -719,7 +727,7 @@ export function CourseScreen() {
 
       <GlassSheet
         open={chaptersOpen}
-        title="Chapters"
+        title={t.learnChapters}
         onClose={() => setChaptersOpen(false)}
         placement={Platform.OS === 'web' ? 'center' : 'bottom'}
       >

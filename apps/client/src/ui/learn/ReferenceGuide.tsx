@@ -1,4 +1,5 @@
 import { Pressable, Text, View } from 'react-native';
+import { type MessageCatalog, useI18n } from '../../i18n';
 import { Tile } from '../Tile';
 import { COLORS } from '../colors';
 import { type SheetTheme, microLabel, sheetPalette } from '../match/sheetTheme';
@@ -52,6 +53,23 @@ export const PHYSICAL_SET_SUMMARY = '34 faces · 4 copies each · Tap to enlarge
 export const PHYSICAL_SET_NOTES =
   '1 Dot is a large medallion, 1 Bamboo is a bird, and White Dragon is an empty frame or blank. Some sets use simplified characters like 万, 东, and 发. Extra numbered Flowers and Seasons are set aside here—ask your table for house rules.';
 
+export function localizedFamilyName(id: string, fallback: string, t: MessageCatalog): string {
+  switch (id) {
+    case 'man':
+      return t.tilesFamilyMan;
+    case 'pin':
+      return t.tilesFamilyPin;
+    case 'sou':
+      return t.tilesFamilySou;
+    case 'winds':
+      return t.tilesFamilyWinds;
+    case 'dragons':
+      return t.tilesFamilyDragons;
+    default:
+      return fallback;
+  }
+}
+
 /** Rank digit (`1`–`9`) for suit tiles; full English label for winds and dragons. */
 export function faceShortCaption(face: Face): string {
   if (face.length === 2) return face[1] ?? face;
@@ -83,6 +101,8 @@ export function ReferenceFamilyGrid({
   maxGridWidth,
   onSelectFace,
 }: ReferenceFamilyGridProps) {
+  const { t } = useI18n();
+  const displayName = localizedFamilyName(family.id, family.name, t);
   const meta = FAMILY_META[family.id] ?? {
     han: '',
     legacyTitle: family.name,
@@ -174,7 +194,7 @@ export function ReferenceFamilyGrid({
               gap: 8,
             }}
           >
-            <Text style={heading(18)}>{family.name}</Text>
+            <Text style={heading(18)}>{displayName}</Text>
             <Text style={{ fontSize: 12, fontWeight: '600', color: MENU.text3 }}>
               {meta.countLabel}
             </Text>

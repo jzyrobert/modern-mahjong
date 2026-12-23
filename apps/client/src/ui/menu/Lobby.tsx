@@ -1,6 +1,8 @@
 import { parseInviteQuery } from '@/src/net/invite-url';
+import { fetchLobbySummary, formatLiveActivityLabel } from '@/src/net/lobby-filters';
+import { resolveServerHost } from '@/src/net/server-host';
 import { useTransport } from '@/src/net/transport-context';
-import { BOT_LABELS, generateMatchCode } from '@mahjong/protocol';
+import { BOT_LABELS, type LobbyAggregateSummary, generateMatchCode } from '@mahjong/protocol';
 import { useRouter } from 'expo-router';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Platform, ScrollView, Text, View, useWindowDimensions } from 'react-native';
@@ -82,6 +84,7 @@ function DesktopLobby() {
   const [quickMatching, setQuickMatching] = useState(false);
   const [quickMatchError, setQuickMatchError] = useState<string | null>(null);
   const [replayCount, setReplayCount] = useState(0);
+  const [liveSummary, setLiveSummary] = useState<LobbyAggregateSummary | null>(null);
   const lobbyFaanMin = useGame((s) => s.settings.lobbyRulePrefs.faanMin);
   const inviteHandledRef = useRef(false);
   const { canHostLan, hostStatus, hostError, onHostLan } = useLanHost(transport);
@@ -102,6 +105,22 @@ function DesktopLobby() {
   useEffect(() => {
     setReplayCount(listHeaders().length);
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetchLobbySummary(resolveServerHost()).then((summary) => {
+      if (!cancelled) setLiveSummary(summary);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const liveActivityLabel = formatLiveActivityLabel(liveSummary, {
+    open: t.lobbyLiveOpen,
+    playing: t.lobbyLivePlaying,
+    watching: t.lobbyLiveWatching,
+  });
 
   // Parse ?join=<CODE> or ?spectate=<CODE> on web mount to prefill/open
   // the online join flow from a shared invite URL.
@@ -188,6 +207,14 @@ function DesktopLobby() {
         <Text style={{ fontSize: 12, color: '#e59a8b', fontWeight: '700', lineHeight: 16 }}>
           {quickMatchError}
         </Text>
+      ) : null}
+      {liveActivityLabel ? (
+        <View
+          testID="lobby-live-activity"
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
+        >
+          <Pill tone="gold">{liveActivityLabel}</Pill>
+        </View>
       ) : null}
       <OnlineConnectionStatus />
     </ModeCard>

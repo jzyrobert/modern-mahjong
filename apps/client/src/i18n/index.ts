@@ -209,6 +209,30 @@ export interface MessageCatalog {
   replayDangerSafest: string;
   replayDangerNoThreats: string;
   replayDangerThreatsLabel: string;
+  // Wave 15: Yaku coaching targets, Live lobby activity, /learn & /tiles i18n
+  coachingAimPrefix: string;
+  lobbyLiveOpen: string;
+  lobbyLivePlaying: string;
+  lobbyLiveWatching: string;
+  learnBeginnerCourse: string;
+  learnChapters: string;
+  learnTiles: string;
+  learnSummary: string;
+  learnChapterPrefix: string;
+  learnBack: string;
+  learnContinue: string;
+  learnFinish: string;
+  learnCorrect: string;
+  learnTryAgain: string;
+  tilesLookup: string;
+  tilesPocketCard: string;
+  tilesAll: string;
+  tilesPhysicalSummary: string;
+  tilesFamilyMan: string;
+  tilesFamilyPin: string;
+  tilesFamilySou: string;
+  tilesFamilyWinds: string;
+  tilesFamilyDragons: string;
 }
 
 const EN: MessageCatalog = {
@@ -393,6 +417,29 @@ const EN: MessageCatalog = {
   replayDangerSafest: 'Safest discards',
   replayDangerNoThreats: 'No active opponent threats on this frame.',
   replayDangerThreatsLabel: 'Threats',
+  coachingAimPrefix: 'Aim',
+  lobbyLiveOpen: 'open',
+  lobbyLivePlaying: 'playing',
+  lobbyLiveWatching: 'watching',
+  learnBeginnerCourse: 'Beginner Course',
+  learnChapters: 'Chapters',
+  learnTiles: 'Tiles',
+  learnSummary: 'Summary',
+  learnChapterPrefix: 'Chapter',
+  learnBack: '‹ Back',
+  learnContinue: 'Continue →',
+  learnFinish: 'Finish →',
+  learnCorrect: 'Correct',
+  learnTryAgain: 'Try again — pick another option',
+  tilesLookup: 'Lookup',
+  tilesPocketCard: 'Pocket card',
+  tilesAll: 'All',
+  tilesPhysicalSummary: '34 faces · 4 copies each · Tap to enlarge.',
+  tilesFamilyMan: 'Characters',
+  tilesFamilyPin: 'Dots',
+  tilesFamilySou: 'Bamboo',
+  tilesFamilyWinds: 'Winds',
+  tilesFamilyDragons: 'Dragons',
 };
 
 const ZH_HK: MessageCatalog = {
@@ -569,6 +616,29 @@ const ZH_HK: MessageCatalog = {
   replayDangerSafest: '最安全牌',
   replayDangerNoThreats: '此幀暫無明顯對手聽牌威脅。',
   replayDangerThreatsLabel: '警戒對象',
+  coachingAimPrefix: '目標番種',
+  lobbyLiveOpen: '公開房',
+  lobbyLivePlaying: '人對局中',
+  lobbyLiveWatching: '人觀戰',
+  learnBeginnerCourse: '新手入門課程',
+  learnChapters: '章節',
+  learnTiles: '牌面',
+  learnSummary: '總結',
+  learnChapterPrefix: '第',
+  learnBack: '‹ 上一步',
+  learnContinue: '繼續 →',
+  learnFinish: '完成 →',
+  learnCorrect: '答對了',
+  learnTryAgain: '再試一次 — 選擇其他選項',
+  tilesLookup: '圖鑑查詢',
+  tilesPocketCard: '隨身速查卡',
+  tilesAll: '全部',
+  tilesPhysicalSummary: '共 34 種牌面 · 各 4 隻 · 點選放大檢視。',
+  tilesFamilyMan: '萬子',
+  tilesFamilyPin: '筒子',
+  tilesFamilySou: '索子',
+  tilesFamilyWinds: '風牌',
+  tilesFamilyDragons: '三元牌',
 };
 
 const ZH_HANS: MessageCatalog = {
@@ -745,6 +815,29 @@ const ZH_HANS: MessageCatalog = {
   replayDangerSafest: '最安全牌',
   replayDangerNoThreats: '当前帧暂无明显对手听牌威胁。',
   replayDangerThreatsLabel: '警戒对象',
+  coachingAimPrefix: '目标番种',
+  lobbyLiveOpen: '公开房',
+  lobbyLivePlaying: '人对局中',
+  lobbyLiveWatching: '人观战',
+  learnBeginnerCourse: '新手入门课程',
+  learnChapters: '章节',
+  learnTiles: '牌面',
+  learnSummary: '总结',
+  learnChapterPrefix: '第',
+  learnBack: '‹ 上一步',
+  learnContinue: '继续 →',
+  learnFinish: '完成 →',
+  learnCorrect: '回答正确',
+  learnTryAgain: '再试一次 — 选择其他选项',
+  tilesLookup: '图鉴查询',
+  tilesPocketCard: '随身速查卡',
+  tilesAll: '全部',
+  tilesPhysicalSummary: '共 34 种牌面 · 各 4 张 · 点击放大查看。',
+  tilesFamilyMan: '万子',
+  tilesFamilyPin: '筒子',
+  tilesFamilySou: '索子',
+  tilesFamilyWinds: '风牌',
+  tilesFamilyDragons: '箭牌',
 };
 
 export const MESSAGES: Record<Locale, MessageCatalog> = {

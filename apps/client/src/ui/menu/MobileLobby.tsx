@@ -1,6 +1,8 @@
 import { parseInviteQuery } from '@/src/net/invite-url';
+import { fetchLobbySummary, formatLiveActivityLabel } from '@/src/net/lobby-filters';
+import { resolveServerHost } from '@/src/net/server-host';
 import { useTransport } from '@/src/net/transport-context';
-import { BOT_LABELS, generateMatchCode } from '@mahjong/protocol';
+import { BOT_LABELS, type LobbyAggregateSummary, generateMatchCode } from '@mahjong/protocol';
 import { useRouter } from 'expo-router';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
@@ -26,7 +28,7 @@ import { Footer, InlineHint, OnlineConnectionStatus } from './Lobby';
 import { LobbyBackdrop } from './LobbyBackdrop';
 import { IdentityPill, TitleBlock } from './LobbyHeader';
 import { LobbyPreview } from './LobbyPreview';
-import { GlassButton, GoldButton, MenuTextField } from './MenuButtons';
+import { GlassButton, GoldButton, MenuTextField, Pill } from './MenuButtons';
 import { CardHeader, IconSwatch, ModeCard } from './ModeCard';
 import { Reveal } from './Reveal';
 import { PHONE_SHORT_EDGE_MAX } from './heroAnchor';
@@ -117,6 +119,7 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
   const [quickMatching, setQuickMatching] = useState(false);
   const [quickMatchError, setQuickMatchError] = useState<string | null>(null);
   const [headers, setHeaders] = useState<readonly ReplayHeader[]>([]);
+  const [liveSummary, setLiveSummary] = useState<LobbyAggregateSummary | null>(null);
   const [expandedRow, setExpandedRow] = useState<'tutorial' | 'lan' | null>(null);
   const [openSheet, setOpenSheet] = useState<'tutorial' | 'lan' | null>(null);
   const lobbyFaanMin = useGame((s) => s.settings.lobbyRulePrefs.faanMin);
@@ -139,6 +142,22 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
   useEffect(() => {
     setHeaders(listHeaders());
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetchLobbySummary(resolveServerHost()).then((summary) => {
+      if (!cancelled) setLiveSummary(summary);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const liveActivityLabel = formatLiveActivityLabel(liveSummary, {
+    open: t.lobbyLiveOpen,
+    playing: t.lobbyLivePlaying,
+    watching: t.lobbyLiveWatching,
+  });
 
   useEffect(() => {
     if (inviteHandledRef.current || Platform.OS !== 'web' || typeof window === 'undefined') return;
@@ -278,6 +297,14 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
         <Text style={[TYPE.small, { color: MENU.goldHi }]} testID="invite-query-hint">
           {inviteHint}
         </Text>
+      ) : null}
+      {liveActivityLabel ? (
+        <View
+          testID="lobby-live-activity"
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
+        >
+          <Pill tone="gold">{liveActivityLabel}</Pill>
+        </View>
       ) : null}
       <OnlineConnectionStatus compact />
     </ModeCard>
