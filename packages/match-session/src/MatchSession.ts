@@ -920,12 +920,24 @@ export class MatchSession {
     const out: Outbound[] = [];
     const currentSeat = this.seatFor(connectionId);
 
-    // Explicit spectate request.
+    // Explicit spectate request (including downgrading a non-host seated guest between hands).
     if (msg.spectate) {
       if (currentSeat !== null) {
-        out.push(...this.detachConnection(connectionId));
-      }
-      if (!this.spectators.has(connectionId) && this.spectators.size >= this.maxSpectators) {
+        const held = this.seats[currentSeat];
+        if (held.playerId !== null && held.playerId === this.hostPlayerId) {
+          return [errMsg(connectionId, 'HOST', 'host must transfer host before spectating')];
+        }
+        if (this.state.phase !== 'waiting' && this.state.phase !== 'resolved') {
+          return [errMsg(connectionId, 'PHASE', 'cannot switch to spectator mid-hand')];
+        }
+        if (!this.spectators.has(connectionId) && this.spectators.size >= this.maxSpectators) {
+          return [errMsg(connectionId, 'ROOM_FULL', 'spectator limit reached')];
+        }
+        // Cleanly vacate the guest's seat between hands (no zombie passive stand-in).
+        this.seats[currentSeat] = emptySeat();
+        this.markDirty();
+        this.refreshAbandonment(this.now());
+      } else if (!this.spectators.has(connectionId) && this.spectators.size >= this.maxSpectators) {
         return [
           errMsg(connectionId, 'ROOM_FULL', 'spectator limit reached'),
           { kind: 'closeConnection', connectionId },
@@ -939,6 +951,7 @@ export class MatchSession {
           msg: this.stateMsgFor('spectator'),
         },
         this.lobbyBroadcast(),
+        ...this.maybeScheduleAlarm(),
       );
       return out;
     }

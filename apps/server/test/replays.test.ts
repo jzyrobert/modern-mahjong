@@ -6,8 +6,11 @@ import { REPLAY_ID_RE, REPLAY_MAX_BYTES } from '@mahjong/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type HandleReplaysOptions,
+  REPLAY_VIEW_DEDUP_MAX_KEYS,
+  REPLAY_VIEW_DEDUP_MS,
   handleReplays,
   replayEtag,
+  replayViewDedupSize,
   resetReplayRateLimits,
 } from '../src/replays.js';
 
@@ -121,7 +124,9 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
     expect(created.id).toHaveLength(10);
     expect(typeof created.createdAt).toBe('number');
 
-    const get1 = await callReplays(env, `/replays/${created.id}`);
+    const get1 = await callReplays(env, `/replays/${created.id}`, {
+      headers: { 'CF-Connecting-IP': '198.51.100.10' },
+    });
     expect(get1?.status).toBe(200);
     expect(get1?.headers.get('Cache-Control')).toBe('public, max-age=300');
     expect(get1?.headers.get('Access-Control-Allow-Origin')).toBe('*');
@@ -140,7 +145,9 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
     expect(body1.payload.version).toBe(1);
     expect(body1.payload.record.frames).toHaveLength(2);
 
-    const get2 = await callReplays(env, `/replays/${created.id}`);
+    const get2 = await callReplays(env, `/replays/${created.id}`, {
+      headers: { 'CF-Connecting-IP': '198.51.100.11' },
+    });
     const body2 = (await get2!.json()) as { views: number };
     expect(body2.views).toBe(2);
   });
@@ -428,9 +435,15 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
       ids.push(((await res!.json()) as { id: string }).id);
     }
 
-    // Give Table 0 three views, Table 1 one view, Table 2 zero views (newest).
-    for (let i = 0; i < 3; i++) await callReplays(env, `/replays/${ids[0]}`);
-    await callReplays(env, `/replays/${ids[1]}`);
+    // Give Table 0 three distinct-IP views, Table 1 one view, Table 2 zero views (newest).
+    for (let i = 0; i < 3; i++) {
+      await callReplays(env, `/replays/${ids[0]}`, {
+        headers: { 'CF-Connecting-IP': `10.9.0.${i}` },
+      });
+    }
+    await callReplays(env, `/replays/${ids[1]}`, {
+      headers: { 'CF-Connecting-IP': '10.9.0.99' },
+    });
 
     const byViews = await callReplays(env, '/replays?sort=views');
     expect(byViews?.status).toBe(200);
@@ -596,5 +609,98 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
     expect(methodNotAllowed?.status).toBe(405);
     expect(methodNotAllowed?.headers.get('Allow')).toContain('POST');
     expect(methodNotAllowed?.headers.get('X-Content-Type-Options')).toBe('nosniff');
+  });
+
+  it('deduplicates replay view counts per (IP, replayId) within 60s and bounds dedup memory', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(10_000_000);
+
+    const postRes = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.20' },
+      body: JSON.stringify(sampleReplayEnvelope({ title: 'Dedup Replay' })),
+    });
+    expect(postRes?.status).toBe(201);
+    const { id } = (await postRes!.json()) as { id: string };
+
+    // First view from IP A counts (views = 1).
+    const v1 = (await (await callReplays(env, `/replays/${id}`, {
+      headers: { 'CF-Connecting-IP': '203.0.113.1' },
+    }))!.json()) as { views: number };
+    expect(v1.views).toBe(1);
+
+    // Reload spam from IP A within 60s does NOT increment views.
+    vi.setSystemTime(10_000_000 + 30_000);
+    const vSpam = (await (await callReplays(env, `/replays/${id}`, {
+      headers: { 'CF-Connecting-IP': '203.0.113.1' },
+    }))!.json()) as { views: number };
+    expect(vSpam.views).toBe(1);
+
+    // Distinct IP B within 60s DOES count (views = 2).
+    const v2 = (await (await callReplays(env, `/replays/${id}`, {
+      headers: { 'CF-Connecting-IP': '203.0.113.2' },
+    }))!.json()) as { views: number };
+    expect(v2.views).toBe(2);
+
+    // Same IP A after 60s cooldown expires counts again (views = 3).
+    vi.setSystemTime(10_000_000 + REPLAY_VIEW_DEDUP_MS + 1);
+    const v3 = (await (await callReplays(env, `/replays/${id}`, {
+      headers: { 'CF-Connecting-IP': '203.0.113.1' },
+    }))!.json()) as { views: number };
+    expect(v3.views).toBe(3);
+
+    // Evicts oldest entries so dedup cache never exceeds REPLAY_VIEW_DEDUP_MAX_KEYS (2,000).
+    for (let i = 0; i < REPLAY_VIEW_DEDUP_MAX_KEYS + 25; i++) {
+      await callReplays(env, `/replays/${id}`, {
+        headers: { 'CF-Connecting-IP': `10.10.${Math.floor(i / 250)}.${i % 250}` },
+      });
+    }
+    expect(replayViewDedupSize()).toBeLessThanOrEqual(REPLAY_VIEW_DEDUP_MAX_KEYS);
+  });
+
+  it('serves HEAD /replays/:id with 200/304/404, ETag, Cache-Control, empty body, and zero view increment', async () => {
+    const postRes = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.30' },
+      body: JSON.stringify(sampleReplayEnvelope({ title: 'Head Probe Replay' })),
+    });
+    expect(postRes?.status).toBe(201);
+    const { id } = (await postRes!.json()) as { id: string };
+    const expectedEtag = replayEtag(id);
+
+    // HEAD 200 returns ETag + Cache-Control + security/CORS headers, empty body, and does NOT increment views.
+    const headOk = await callReplays(env, `/replays/${id}`, {
+      method: 'HEAD',
+      headers: { 'CF-Connecting-IP': '203.0.113.80' },
+    });
+    expect(headOk?.status).toBe(200);
+    expect(headOk?.headers.get('ETag')).toBe(expectedEtag);
+    expect(headOk?.headers.get('Cache-Control')).toBe('public, max-age=300');
+    expect(headOk?.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(headOk?.headers.get('Referrer-Policy')).toBe('no-referrer');
+    expect(headOk?.headers.get('Access-Control-Allow-Origin')).toBe('*');
+    expect(await headOk!.text()).toBe('');
+
+    // Confirm views is still 0 in DB (next GET sees 1).
+    const getAfterHead = (await (await callReplays(env, `/replays/${id}`, {
+      headers: { 'CF-Connecting-IP': '203.0.113.80' },
+    }))!.json()) as { views: number };
+    expect(getAfterHead.views).toBe(1);
+
+    // HEAD with matching If-None-Match returns 304 without body.
+    const head304 = await callReplays(env, `/replays/${id}`, {
+      method: 'HEAD',
+      headers: { 'If-None-Match': expectedEtag },
+    });
+    expect(head304?.status).toBe(304);
+    expect(head304?.headers.get('ETag')).toBe(expectedEtag);
+    expect(await head304!.text()).toBe('');
+
+    // HEAD on missing ID returns 404 without body; invalid ID returns 400.
+    const head404 = await callReplays(env, '/replays/AbCdEf1234', { method: 'HEAD' });
+    expect(head404?.status).toBe(404);
+    expect(await head404!.text()).toBe('');
+    const head400 = await callReplays(env, '/replays/bad!id', { method: 'HEAD' });
+    expect(head400?.status).toBe(400);
   });
 });

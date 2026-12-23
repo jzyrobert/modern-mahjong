@@ -2416,4 +2416,102 @@ describe('MatchSession — lifecycle, timers & resilience fixes', () => {
       code: 'PHASE',
     });
   });
+
+  it('handles clean spectator <-> seat transitions without duplicate entries, zombie bots, or stale state', () => {
+    const s = new MatchSession({ botPaceMs: 0 });
+    helloAs(s, 'c0', 'p0', 'Host');
+
+    const assertValidWire = (outs: Outbound[]) => {
+      for (const o of outs) {
+        if (o.kind !== 'sendTo' && o.kind !== 'broadcast') continue;
+        expect(serverMessageSchema.safeParse(JSON.parse(JSON.stringify(o.msg))).success).toBe(true);
+      }
+    };
+
+    // 1. Join as spectator -> viewers = 1, isSpectator = true, seat = null.
+    const joinSpec = s.applyClientMessage('c1', {
+      t: 'hello',
+      playerId: 'p1',
+      displayName: 'FlexUser',
+      matchCode: 'X',
+      spectate: true,
+    });
+    assertValidWire(joinSpec);
+    expect(s.isSpectator('c1')).toBe(true);
+    expect(s.seatForConnection('c1')).toBeNull();
+    expect(pickBroadcasts(joinSpec).find((m) => m.t === 'lobby')).toMatchObject({ viewers: 1 });
+
+    // 2. Upgrade live spectator socket into open seat 1 via non-spectate hello.
+    const upgrade = s.applyClientMessage('c1', {
+      t: 'hello',
+      playerId: 'p1',
+      displayName: 'FlexUser',
+      matchCode: 'X',
+    });
+    assertValidWire(upgrade);
+    expect(s.isSpectator('c1')).toBe(false);
+    expect(s.seatForConnection('c1')).toBe(1);
+    const upgradeState = pickSends(upgrade, 'c1').find((m) => m.t === 'state');
+    expect(upgradeState?.t === 'state' && upgradeState.you).toBe(1);
+    expect(upgradeState?.t === 'state' && Boolean(upgradeState.reconnectToken)).toBe(true);
+    const lobbyUp = pickBroadcasts(upgrade).find((m) => m.t === 'lobby');
+    expect(lobbyUp?.t === 'lobby' && lobbyUp.viewers).toBe(0);
+    expect(lobbyUp?.t === 'lobby' && lobbyUp.players[1]?.connected).toBe(true);
+
+    // 3. Host cannot downgrade directly to spectator without transferring host first.
+    const hostDowngrade = s.applyClientMessage('c0', {
+      t: 'hello',
+      playerId: 'p0',
+      displayName: 'Host',
+      matchCode: 'X',
+      spectate: true,
+    });
+    assertValidWire(hostDowngrade);
+    expect(pickSends(hostDowngrade, 'c0')[0]).toMatchObject({ t: 'error', code: 'HOST' });
+    expect(s.seatForConnection('c0')).toBe(0);
+    expect(s.isSpectator('c0')).toBe(false);
+
+    // 4. Non-host guest cleanly downgrades back to spectator in waiting room (no zombie bot!).
+    const downgrade = s.applyClientMessage('c1', {
+      t: 'hello',
+      playerId: 'p1',
+      displayName: 'FlexUser',
+      matchCode: 'X',
+      spectate: true,
+    });
+    assertValidWire(downgrade);
+    expect(s.seatForConnection('c1')).toBeNull();
+    expect(s.isSpectator('c1')).toBe(true);
+    const downState = pickSends(downgrade, 'c1').find((m) => m.t === 'state');
+    expect(downState?.t === 'state' && downState.you).toBe('spectator');
+    const lobbyDown = pickBroadcasts(downgrade).find((m) => m.t === 'lobby');
+    expect(lobbyDown?.t === 'lobby' && lobbyDown.viewers).toBe(1);
+    expect(lobbyDown?.t === 'lobby' && lobbyDown.players[1]?.connected).toBe(false);
+    expect(lobbyDown?.t === 'lobby' && lobbyDown.players[1]?.isBot).toBe(false);
+
+    // 5. Re-upgrade to seat 1, start hand, verify mid-hand downgrade is rejected with PHASE.
+    const reUpgrade = s.applyClientMessage('c1', {
+      t: 'hello',
+      playerId: 'p1',
+      displayName: 'FlexUser',
+      matchCode: 'X',
+    });
+    assertValidWire(reUpgrade);
+    expect(s.seatForConnection('c1')).toBe(1);
+    expect(s.isSpectator('c1')).toBe(false);
+    seatPassiveBots(s, [2, 3]);
+    s.applyClientMessage('c0', { t: 'action', action: { t: 'startHand', seed: 11, dealer: 0 } });
+
+    const midHandDown = s.applyClientMessage('c1', {
+      t: 'hello',
+      playerId: 'p1',
+      displayName: 'FlexUser',
+      matchCode: 'X',
+      spectate: true,
+    });
+    assertValidWire(midHandDown);
+    expect(pickSends(midHandDown, 'c1')[0]).toMatchObject({ t: 'error', code: 'PHASE' });
+    expect(s.seatForConnection('c1')).toBe(1);
+    expect(s.isSpectator('c1')).toBe(false);
+  });
 });
