@@ -272,6 +272,8 @@ describe('stats aggregation', () => {
     expect(html).not.toContain('tip.innerHTML');
     expect(html).toContain('buildReplaysCard');
     expect(html).toContain('Shared replays');
+    expect(html).toContain('Compact (delta-v1)');
+    expect(html).toContain('deltaReplays');
     expect(html).toContain('Storage used');
     expect(html).toContain('fmtBytes');
   });
@@ -282,30 +284,44 @@ describe('stats aggregation', () => {
     expect(fallback).toMatchObject({
       totalReplays: 0,
       recentReplays: 0,
+      deltaReplays: 0,
       totalReplayViews: 0,
       totalReplayBytes: 0,
     });
 
-    // Apply 0003_replays.sql and seed both a recent replay and an older replay outside a 7d window.
+    // Apply 0003_replays.sql and seed a recent delta-v1 replay, an older legacy replay, and a corrupt row.
     sqlite.exec(readFileSync(resolve(MIGRATIONS_DIR, '0003_replays.sql'), 'utf8'));
     const now = Date.now();
     sqlite
       .prepare(
         'INSERT INTO replays (id, created_at, size_bytes, title, payload, views) VALUES (?, ?, ?, ?, ?, ?)',
       )
-      .run('RecentRep1', now - 1_000, 128, 'Recent', '{}', 5);
+      .run(
+        'RecentRep1',
+        now - 1_000,
+        128,
+        'Recent',
+        JSON.stringify({ version: 1, encoding: 'delta-v1' }),
+        5,
+      );
     sqlite
       .prepare(
         'INSERT INTO replays (id, created_at, size_bytes, title, payload, views) VALUES (?, ?, ?, ?, ?, ?)',
       )
       .run('OldReplay2', now - 40 * 86_400_000, 384, 'Old', '{}', 12);
+    sqlite
+      .prepare(
+        'INSERT INTO replays (id, created_at, size_bytes, title, payload, views) VALUES (?, ?, ?, ?, ?, ?)',
+      )
+      .run('BadJsonRp3', now - 50 * 86_400_000, 16, 'Corrupt', '{not-json', 0);
 
     const summary7d = await getSummary(env, 7);
     expect(summary7d).toMatchObject({
-      totalReplays: 2,
+      totalReplays: 3,
       recentReplays: 1,
+      deltaReplays: 1,
       totalReplayViews: 17,
-      totalReplayBytes: 512,
+      totalReplayBytes: 528,
     });
 
     // HEAD /stats/summary returns 200 with matching ETag and empty body, and 304 on If-None-Match.

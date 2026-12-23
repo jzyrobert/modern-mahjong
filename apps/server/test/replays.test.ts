@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DEFAULT_RULES, emptyState, encodeFrameDeltas, startHand } from '@mahjong/game-logic';
 import { REPLAY_ID_RE, REPLAY_MAX_BYTES } from '@mahjong/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -1409,6 +1410,11 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
     vi.useFakeTimers();
     vi.setSystemTime(30_000_000);
 
+    const validCompactStream = encodeFrameDeltas([
+      emptyState(DEFAULT_RULES),
+      startHand(emptyState(DEFAULT_RULES), 42, 0).state,
+    ]);
+
     // 1. Drawn compact delta-v1 replay with summary.maxFaan === 0 and record.frameMeta.
     const drawnDeltaRes = await callReplays(env, '/replays', {
       method: 'POST',
@@ -1418,7 +1424,7 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
         title: 'Drawn Delta Match',
         encoding: 'delta-v1',
         summary: { handsCount: 2, maxFaan: 0, mode: 'online' },
-        compactFrames: { v: 1, base: { p: 'waiting' }, deltas: [{ p: 'resolved' }] },
+        compactFrames: validCompactStream,
         record: {
           header: {
             matchCode: 'DRAW0',
@@ -1450,7 +1456,7 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
         title: 'High Faan Delta Match',
         encoding: 'delta-v1',
         summary: { handsCount: 4, maxFaan: 6, mode: 'online' },
-        compactFrames: { v: 1, base: { p: 'waiting' }, deltas: [{ p: 'resolved' }] },
+        compactFrames: { stream: validCompactStream, meta: [{ seq: 0, ts: 0, events: [] }] },
         record: {
           header: {
             matchCode: 'WIN06',
@@ -1555,5 +1561,110 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
       }),
     });
     expect(bigDeltasRes?.status).toBe(400);
+  });
+
+  it('validates delta-v1 CompactFrameStream payloads (both bare and client { stream, meta } shapes) and rejects corrupt streams with hardened 400 responses', async () => {
+    const validStream = encodeFrameDeltas([
+      emptyState(DEFAULT_RULES),
+      startHand(emptyState(DEFAULT_RULES), 77, 0).state,
+    ]);
+    const emptyFramesRecord = { ...sampleReplayEnvelope().record, frames: [] };
+
+    // Valid bare CompactFrameStream & valid client `{ stream, meta }` envelope both succeed (201).
+    const bareOk = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.160' },
+      body: JSON.stringify({
+        version: 1,
+        title: 'Valid Bare Stream',
+        encoding: 'delta-v1',
+        summary: { handsCount: 1, maxFaan: 0, mode: 'online' },
+        compactFrames: validStream,
+        record: emptyFramesRecord,
+      }),
+    });
+    expect(bareOk?.status).toBe(201);
+
+    const wrappedOk = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.161' },
+      body: JSON.stringify({
+        version: 1,
+        title: 'Valid Client Stream Wrapper',
+        encoding: 'delta-v1',
+        summary: { handsCount: 1, maxFaan: 0, mode: 'online' },
+        compactFrames: {
+          stream: validStream,
+          meta: [
+            { seq: 0, ts: 0, events: [] },
+            { seq: 1, ts: 100, events: [] },
+          ],
+        },
+        record: emptyFramesRecord,
+      }),
+    });
+    expect(wrappedOk?.status).toBe(201);
+
+    // Corrupt CompactFrameStream cases: bad codec version, corrupt tile code, invalid meld kind,
+    // out-of-bounds patch index, and corrupt wrapped `stream` — all rejected with hardened 400.
+    const corruptCases: Array<{ label: string; compactFrames: unknown }> = [
+      {
+        label: 'bad-version-bare',
+        compactFrames: { ...validStream, v: 2 },
+      },
+      {
+        label: 'corrupt-tile-code-wrapped',
+        compactFrames: {
+          stream: {
+            ...validStream,
+            base: { ...validStream.base!, w: [999] },
+          },
+          meta: [],
+        },
+      },
+      {
+        label: 'invalid-meld-kind',
+        compactFrames: {
+          ...validStream,
+          base: {
+            ...validStream.base!,
+            m: [[{ k: 'bogus-meld', t: [0, 1, 2] }], [], [], []],
+          },
+        },
+      },
+      {
+        label: 'oob-patch-index',
+        compactFrames: {
+          stream: {
+            ...validStream,
+            deltas: [{ w: { del: 9_999 } }],
+          },
+        },
+      },
+      {
+        label: 'null-wrapped-stream',
+        compactFrames: { stream: null, meta: [] },
+      },
+    ];
+
+    for (const [idx, c] of corruptCases.entries()) {
+      const res = await callReplays(env, '/replays', {
+        method: 'POST',
+        headers: { 'CF-Connecting-IP': `198.51.100.${170 + idx}` },
+        body: JSON.stringify({
+          version: 1,
+          title: c.label,
+          encoding: 'delta-v1',
+          compactFrames: c.compactFrames,
+          record: emptyFramesRecord,
+        }),
+      });
+      expect(res?.status, `expected 400 for ${c.label}`).toBe(400);
+      expect(res?.headers.get('Access-Control-Allow-Origin')).toBe('*');
+      expect(res?.headers.get('X-Content-Type-Options')).toBe('nosniff');
+      expect(res?.headers.get('X-Request-Id')).toBeTruthy();
+      const errBody = (await res!.json()) as { error: string };
+      expect(errBody.error).toContain('compactFrames');
+    }
   });
 });

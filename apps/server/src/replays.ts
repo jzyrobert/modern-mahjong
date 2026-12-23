@@ -1,3 +1,4 @@
+import { validateCompactFrameStream } from '@mahjong/game-logic';
 import {
   type CloudReplayCreateResponse,
   type CloudReplayListItem,
@@ -5,6 +6,7 @@ import {
   type CloudReplayResponse,
   REPLAY_ID_RE,
   REPLAY_MAX_BYTES,
+  REPLAY_MAX_FRAMES,
   REPLAY_MODES,
   type ReplayMode,
   cloudReplayUploadSchema,
@@ -395,6 +397,25 @@ export async function handleReplays(
   return hardenResponse(res, requestId);
 }
 
+function extractCompactStreamForValidation(compactFrames: unknown): {
+  shouldValidate: boolean;
+  stream: unknown;
+} {
+  if (typeof compactFrames !== 'object' || compactFrames === null || Array.isArray(compactFrames)) {
+    return { shouldValidate: false, stream: undefined };
+  }
+  const obj = compactFrames as Record<string, unknown>;
+  // Client envelope shape (`{ stream: CompactFrameStream, meta?: [...] }`).
+  if ('stream' in obj) {
+    return { shouldValidate: true, stream: obj.stream };
+  }
+  // Bare `CompactFrameStream` shape (`{ v: 1, base, deltas }`).
+  if ('v' in obj) {
+    return { shouldValidate: true, stream: obj };
+  }
+  return { shouldValidate: false, stream: undefined };
+}
+
 async function uploadReplay(
   req: Request,
   env: ReplaysEnv,
@@ -475,6 +496,38 @@ async function uploadReplay(
   }
 
   const { version, encoding, summary, compactFrames, record, title: explicitTitle } = parsed.data;
+  if (encoding === 'delta-v1') {
+    if (
+      typeof compactFrames === 'object' &&
+      compactFrames !== null &&
+      !Array.isArray(compactFrames) &&
+      'meta' in compactFrames &&
+      Array.isArray((compactFrames as Record<string, unknown>).meta) &&
+      ((compactFrames as Record<string, unknown>).meta as unknown[]).length > REPLAY_MAX_FRAMES
+    ) {
+      return new Response(
+        JSON.stringify({ error: `compactFrames.meta: exceeds ${REPLAY_MAX_FRAMES} frame limit` }),
+        { status: 400, headers: JSON_NO_STORE_HEADERS },
+      );
+    }
+    const candidate = extractCompactStreamForValidation(compactFrames);
+    if (candidate.shouldValidate) {
+      const checked = validateCompactFrameStream(candidate.stream, {
+        maxFrames: REPLAY_MAX_FRAMES,
+      });
+      if (!checked.ok) {
+        const detail =
+          `compactFrames: ${sanitizeWireText(checked.error) || 'invalid compact frame stream'}`.slice(
+            0,
+            160,
+          );
+        return new Response(JSON.stringify({ error: detail }), {
+          status: 400,
+          headers: JSON_NO_STORE_HEADERS,
+        });
+      }
+    }
+  }
   const fallbackTitle = `${record.header.matchCode} · ${record.header.handsPlayed} hand${record.header.handsPlayed === 1 ? '' : 's'}`;
   const cleanExplicit = explicitTitle ? sanitizeWireText(explicitTitle).slice(0, 120) : '';
   const title = cleanExplicit || sanitizeWireText(fallbackTitle).slice(0, 120) || null;

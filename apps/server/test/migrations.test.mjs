@@ -377,8 +377,6 @@ describe('D1 SQL migrations parity', () => {
     expect(deltaFetched.payload.encoding).toBe('delta-v1');
     expect(deltaFetched.payload.summary).toEqual({ handsCount: 3, maxFaan: 8, mode: 'online' });
     expect(deltaFetched.payload.compactFrames).toEqual(deltaReplayPayload.compactFrames);
-    // Clean up compact delta test row before single-replay summary count check below.
-    sqlite.prepare('DELETE FROM replays WHERE id = ?').run(deltaId);
 
     // 3. Exercise MatchRoom authoritative hand + structured East match-complete D1 writes.
     const { room, map, addConn } = mountRoom('MIGR1', db);
@@ -455,9 +453,10 @@ describe('D1 SQL migrations parity', () => {
     expect(summary).toMatchObject({
       players: 1,
       newPlayers: 1,
-      totalReplays: 1,
-      recentReplays: 1,
-      totalReplayViews: 1,
+      totalReplays: 2,
+      recentReplays: 2,
+      deltaReplays: 1,
+      totalReplayViews: 2,
     });
     expect(summary.totalReplayBytes).toBeGreaterThan(0);
     expect(summary.modes.some((m) => m.mode === 'online')).toBe(true);

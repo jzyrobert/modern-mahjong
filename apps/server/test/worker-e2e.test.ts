@@ -593,11 +593,13 @@ describe('full-worker end-to-end integration (index.ts + real LobbyRegistry DO +
     const postSummary = (await postPruneStats.json()) as {
       players: number;
       totalReplays: number;
+      deltaReplays: number;
       totalReplayViews: number;
       totalReplayBytes: number;
     };
     expect(postSummary.players).toBe(1);
     expect(postSummary.totalReplays).toBe(2);
+    expect(postSummary.deltaReplays).toBe(1);
     expect(postSummary.totalReplayViews).toBe(2);
     expect(postSummary.totalReplayBytes).toBeGreaterThan(0);
   });
@@ -876,5 +878,16 @@ describe('full-worker end-to-end integration (index.ts + real LobbyRegistry DO +
       expect(decodedAnalysis.totalDecisions).toBeGreaterThan(0);
       expect(decodedAnalysis).toEqual(expectedAnalysis);
     }
+
+    // 6. Verify /stats/summary reports deltaReplays === 1 for the uploaded compact East match replay.
+    const deltaStatsRes = await call('/stats/summary?days=30', {}, 'ray-delta-stats');
+    expect(deltaStatsRes.status).toBe(200);
+    assertHardenedHeaders(deltaStatsRes, 'ray-delta-stats');
+    expect(await deltaStatsRes.json()).toMatchObject({
+      totalReplays: 1,
+      recentReplays: 1,
+      deltaReplays: 1,
+      totalReplayViews: 1,
+    });
   });
 });
