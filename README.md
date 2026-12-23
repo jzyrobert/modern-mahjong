@@ -22,8 +22,10 @@ packages/
                   # `summarizeFrameDanger` / fog-of-war safe
                   # `estimateOpponentThreat`) + hand-efficiency simulator
                   # (analyzeDiscardDecision / analyzeClaimDecision /
-                  # compareDiscardCandidates / buildDecisionHeatmap /
-                  # compareSeatAccuracy / evaluateHandEfficiency), compact hand notation
+                  # compareDiscardCandidates / fog-of-war safe
+                  # `simulateDiscardOutcome` next-draw probability simulator /
+                  # buildDecisionHeatmap / compareSeatAccuracy /
+                  # evaluateHandEfficiency), compact hand notation
                   # (`parseHandNotation` with `+ <tile>` suffix /
                   # `formatHandNotation` / `normalizeHandNotation`), custom hand
                   # scoring sandbox (`evaluateCustomHand`), winning-hand pattern
@@ -48,7 +50,8 @@ packages/
                   # critical-threat flush defense, low-wall endgame folding &
                   # 海底/河底 awareness / passive) with
                   # kong support, 4-tier calibration guardrails, 16-hand 4-wind
-                  # (`一雀`) stress suite & `PublicPlayerView`
+                  # (`一雀`) & 12-hand `classic-3faan` `strongBot` vs
+                  # `heuristicBot` stress suites & `PublicPlayerView`
   match-session/  # Shared engine session wrapper (server DO + solo/LAN host);
                   # owns versioned snapshot/restore (`snapshotVersion: 1`), seat
                   # auth, host `transferHost`/`kickSeat` (with kick-token revocation),
@@ -63,6 +66,7 @@ packages/
 apps/
   server/         # partyserver Worker (online matches + 30-min abandoned-room
                   # DO TTL cleanup + bounded per-socket rate-limit hygiene +
+                  # in-memory `MatchRoom.getRoomMetrics()` operational counters +
                   # structured `MatchSession.getDiagnostics()` lifecycle logs,
                   # authoritative match-complete D1 telemetry, unified `http.ts`
                   # security/CORS/`X-Request-Id` middleware, bounded-memory
@@ -98,6 +102,7 @@ apps/
                   # `"Open in Calculator"` win bridge in `ResultPanel` +
                   # searchable `ScoringRulesSheet`), `/puzzle` (Best Discard /
                   # Find Waits / Claim-or-Pass / 5-category Skill Drills +
+                  # side-by-side `"Why was optimal better?"` discard comparison +
                   # streaks), `/calculator` (zero-3D interactive HK Mahjong Hand
                   # Calculator & scoring sandbox with presets, visual winning-hand
                   # decomposition & shanten hand structure breakdown, shareable
@@ -106,9 +111,10 @@ apps/
                   # (beginner course), `/tiles` (pocket tile guide + searchable
                   # HK scoring patterns reference), `/replays`
                   # (Local + Community shared replays browser with Mode & Min-Faan
-                  # filter chips + one-tap local/cloud `"Download JSON"` export +
-                  # interactive Replay Review + `"Open in Calculator"` bridge +
-                  # multi-hand match breakdown + opt-in Discard Danger Heatmap &
+                  # filter chips + one-tap local/cloud `.json` export & file
+                  # import + interactive Replay Review with side-by-side discard
+                  # comparison + `"Open in Calculator"` bridge + multi-hand match
+                  # breakdown + opt-in Discard Danger Heatmap &
                   # opponent tenpai pressure meters + opening-hand
                   # efficiency + timeline heatmap + 4-seat accuracy),
                   # `/stats` (local personal stats & yaku checklist).

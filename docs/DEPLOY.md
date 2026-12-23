@@ -163,7 +163,9 @@ Worker endpoints & observability:
   `HEAD /replays/:id` probe without incrementing views, direct portable
   JSON downloads via `GET`/`HEAD /replays/:id/raw` with
   `Content-Disposition: attachment; filename="mahjong-replay-<id>.json"`,
-  `ETag`/`304`, and zero view inflation, automatic pruning).
+  `ETag`/`304`, and zero view inflation (raw-download → re-upload
+  round-trip & unicode/UTF-8 title hygiene verified in `replays.test.ts`
+  and `migrations.test.mjs`), automatic pruning).
 - `GET /stats` / `GET` & `HEAD /stats/summary?days=N` — unauthenticated,
   unlinked aggregate dashboard (memoised per isolate for 60 s,
   `Cache-Control: public, max-age=30` + `ETag`/`304`, `HEAD` returns
@@ -207,10 +209,12 @@ Worker endpoints & observability:
   `[observability]` (`enabled = true` in `apps/server/wrangler.toml`,
   `compatibility_date = "2025-12-01"`, deployed via `wrangler@3.114.17` on
   Node 24 GitHub Actions) + structured JSON logging (`apps/server/src/log.ts`,
-  including `MatchSession.getDiagnostics()` snapshots on `room_start`,
-  `room_close`, `room_ws_error`, and `room_dissolved`) and `X-Request-Id`
-  response/log correlation capture room lifecycle and error events in
-  Cloudflare Workers Logs.
+  including `MatchSession.getDiagnostics()` snapshots and in-memory
+  `MatchRoom.getRoomMetrics()` operational counters (`messagesHandled`,
+  `errorsReturned`, `rateLimitedCount`, `hibernationWakes`) on
+  `room_start`, `room_close`, `room_ws_error`, and `room_dissolved`) and
+  `X-Request-Id` response/log correlation capture room lifecycle and
+  error events in Cloudflare Workers Logs.
 
 - The database already exists (created out of band; its id is in
   `wrangler.toml`), and deploying a Worker with a D1 binding needs only
