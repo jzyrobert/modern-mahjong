@@ -7,6 +7,8 @@ import {
   emptyState,
   getRulePreset,
   getTurnCoachingHint,
+  gradeTenpaiHand,
+  parseHandNotation,
   reduce,
   sameFace,
 } from '../src/index.js';
@@ -170,5 +172,87 @@ describe('getTurnCoachingHint', () => {
     expect(waitHint.shanten).toBe(0);
     expect(waitHint.waits).toHaveLength(2);
     expect(waitHint.ukeire).toBe(8);
+    expect(waitHint.tenpaiGrade?.grade).toBe('strong');
+    expect(waitHint.tenpaiGrade?.scorableLiveCopies).toBe(8);
+  });
+});
+
+describe('gradeTenpaiHand', () => {
+  function mustParse(notation: string) {
+    const res = parseHandNotation(notation);
+    if (!res.ok) throw new Error(res.error.message);
+    return res;
+  }
+
+  it('classifies elite, strong, playable, weak, and dead tenpai hands accurately and returns null off-tenpai', () => {
+    // Non-tenpai -> null.
+    const nonTenpai = mustParse('123m 456p 789s 45s 8p 1p');
+    expect(gradeTenpaiHand({ concealed: nonTenpai.concealed })).toBeNull();
+
+    // Elite: 3-way sanmenchan 23456s + 123m 456p 88p -> 11 live copies (1s:4, 4s:3, 7s:4).
+    const sanmenchan = mustParse('123m 456p 23456s 88p');
+    const elite = gradeTenpaiHand({ concealed: sanmenchan.concealed });
+    expect(elite?.grade).toBe('elite');
+    expect(elite?.scorableLiveCopies).toBe(11);
+    expect(elite?.waitShape?.kind).toBe('multi');
+    expect(elite?.reasons).toContain('multi-way-wait');
+
+    // Strong: 8-copy ryanmen 45s.
+    const ryanmen = mustParse('123m 456p 789s 45s 88p');
+    const strong = gradeTenpaiHand({ concealed: ryanmen.concealed });
+    expect(strong?.grade).toBe('strong');
+    expect(strong?.scorableLiveCopies).toBe(8);
+    expect(strong?.reasons).toContain('wide-wait');
+
+    // Strong via high faan (>= 5) even with 3 live copies: pure full flush tanki (清一色 7+ faan).
+    const flushTanki = mustParse('123456789m 222m 5m');
+    const strongHighFaan = gradeTenpaiHand({
+      concealed: flushTanki.concealed,
+      rules: { faanMin: 3 },
+    });
+    expect(strongHighFaan?.grade).toBe('strong');
+    expect(strongHighFaan?.maxFaan).toBeGreaterThanOrEqual(7);
+    expect(strongHighFaan?.reasons).toContain('high-faan');
+
+    // Playable: 4-copy kanchan wait (35m -> 4m).
+    const kanchan = mustParse('123p 789p 456s 88s 35m');
+    const playable = gradeTenpaiHand({ concealed: kanchan.concealed, rules: { faanMin: 0 } });
+    expect(playable?.grade).toBe('playable');
+    expect(playable?.scorableLiveCopies).toBe(4);
+    expect(playable?.reasons).toContain('narrow-wait');
+
+    // Weak: 2 live copies remaining on kanchan wait (2x 4m already visible).
+    const weak = gradeTenpaiHand({
+      concealed: kanchan.concealed,
+      rules: { faanMin: 0 },
+      visible: [s('man', 4, 0), s('man', 4, 1)],
+    });
+    expect(weak?.grade).toBe('weak');
+    expect(weak?.scorableLiveCopies).toBe(2);
+    expect(weak?.reasons).toContain('narrow-wait');
+
+    // Dead (0 live copies): all 4 copies of 4m visible.
+    const deadNoCopies = gradeTenpaiHand({
+      concealed: kanchan.concealed,
+      rules: { faanMin: 0 },
+      visible: [s('man', 4, 0), s('man', 4, 1), s('man', 4, 2), s('man', 4, 3)],
+    });
+    expect(deadNoCopies?.grade).toBe('dead');
+    expect(deadNoCopies?.totalLiveCopies).toBe(0);
+    expect(deadNoCopies?.minScorableFaan).toBeNull();
+    expect(deadNoCopies?.reasons).toContain('no-live-waits');
+
+    // Dead (below faanMin): open low-faan hand under faanMin: 3.
+    const openLow = mustParse('456p 789s 45s 88p [123m]');
+    const deadBelowMin = gradeTenpaiHand({
+      concealed: openLow.concealed,
+      melds: openLow.melds,
+      rules: { faanMin: 3 },
+    });
+    expect(deadBelowMin?.grade).toBe('dead');
+    expect(deadBelowMin?.totalLiveCopies).toBe(8);
+    expect(deadBelowMin?.scorableLiveCopies).toBe(0);
+    expect(deadBelowMin?.minScorableFaan).toBeNull();
+    expect(deadBelowMin?.reasons).toContain('below-faan-min');
   });
 });
