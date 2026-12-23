@@ -17,6 +17,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
 import { Tile } from '../Tile';
 import { formatYakuTargets } from '../match/coachingHelpers';
+import { formatTenpaiGradeBadge, getTenpaiGradePalette } from '../match/tenpaiPreviewHelpers';
 import { formatWaitShapeBadge } from '../match/waitShapeLabels';
 import { GlassCard } from '../menu/GlassCard';
 import { LobbyBackdrop } from '../menu/LobbyBackdrop';
@@ -793,6 +794,29 @@ export function CalculatorScreen() {
                     <Pill tone="gold">
                       {formatWaitShapeBadge(evaluation.result.waitShape.kind, locale)}
                     </Pill>
+                  ) : null}
+                  {evaluation.tenpaiGrade ? (
+                    <View
+                      testID="calculator-tenpai-grade"
+                      style={{
+                        paddingHorizontal: 10,
+                        paddingVertical: 4,
+                        borderRadius: 999,
+                        backgroundColor: getTenpaiGradePalette(evaluation.tenpaiGrade.grade).bg,
+                        borderWidth: 1,
+                        borderColor: getTenpaiGradePalette(evaluation.tenpaiGrade.grade).border,
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 12,
+                          fontWeight: '800',
+                          color: getTenpaiGradePalette(evaluation.tenpaiGrade.grade).color,
+                        }}
+                      >
+                        {formatTenpaiGradeBadge(evaluation.tenpaiGrade, t)}
+                      </Text>
+                    </View>
                   ) : null}
                 </View>
 

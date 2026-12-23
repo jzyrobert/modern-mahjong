@@ -14,6 +14,7 @@ import {
   type Seat,
   type SuitRank,
   type TaatsuKind,
+  type TenpaiQualityGrade,
   type Tile,
   WINDS,
   type Wind,
@@ -22,6 +23,7 @@ import {
   evaluateCustomHand,
   faceKey,
   formatHandNotation,
+  gradeTenpaiHand,
   normalizeHandNotation,
   parseHandNotation,
   sameTile,
@@ -173,6 +175,8 @@ export type CalculatorEvaluation =
       result: CustomHandEvaluation;
       /** Shanten structure breakdown for non-winning ('waiting' / 'discard') hands. */
       structure?: HandStructureBreakdown;
+      /** Tenpai quality grade for 13-tile tenpai hands (`mode === 'waiting' && shanten === 0`). */
+      tenpaiGrade?: TenpaiQualityGrade;
     };
 
 const DEFAULT_PUBLIC_ORIGIN = 'https://modern-mahjong.pages.dev';
@@ -328,12 +332,25 @@ export function evaluateCalculatorNotation(
     result.mode !== 'win' && parsed.concealed.length > 0
       ? describeHandStructure(parsed.concealed, parsed.melds.length)
       : undefined;
+  const fullConcealed =
+    parsed.winningTile !== undefined ? [...parsed.concealed, parsed.winningTile] : parsed.concealed;
+  const tenpaiGrade =
+    result.mode === 'waiting' && result.shanten === 0
+      ? (gradeTenpaiHand({
+          concealed: fullConcealed,
+          melds: parsed.melds,
+          rules,
+          seatWind: ctx.seatWind,
+          prevailingWind: ctx.prevailingWind,
+        }) ?? undefined)
+      : undefined;
   return {
     kind: 'ok',
     parsed,
     canonical: formatHandNotation(parsed.concealed, parsed.melds, parsed.winningTile),
     result,
     ...(structure !== undefined ? { structure } : {}),
+    ...(tenpaiGrade !== undefined ? { tenpaiGrade } : {}),
   };
 }
 

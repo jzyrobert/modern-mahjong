@@ -1,6 +1,12 @@
-import { type YakuTarget, emptyState, reduce } from '@mahjong/game-logic';
+import { type YakuTarget, emptyState, parseHandNotation, reduce } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
-import { buildPracticeHint, formatYakuTargets, shouldShowPracticeHint } from './coachingHelpers';
+import { getMessages } from '../../i18n';
+import {
+  buildPracticeHint,
+  formatCoachingTenpaiGrade,
+  formatYakuTargets,
+  shouldShowPracticeHint,
+} from './coachingHelpers';
 
 describe('coachingHelpers', () => {
   const started = reduce(emptyState(), { t: 'startHand', seed: 19, dealer: 0 }).state;
@@ -112,5 +118,32 @@ describe('coachingHelpers', () => {
       '混一色（3番 · 72%）',
       '对对和（3番 · 58%）',
     ]);
+  });
+
+  it('formats inline coaching tenpai grades when a live turn reaches tenpai', () => {
+    expect(formatCoachingTenpaiGrade(undefined, getMessages('en'))).toBeNull();
+
+    const parsed = parseHandNotation('123m 456p 789s 23m 9s CC');
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    const tenpaiTurn = {
+      ...started,
+      hands: {
+        ...started.hands,
+        0: parsed.concealed,
+      },
+      discards: { 0: [], 1: [], 2: [], 3: [] },
+    };
+    const hint = buildPracticeHint(tenpaiTurn, 0);
+    expect(hint.kind).toBe('tenpai');
+    expect(hint.tenpaiGrade).toBeDefined();
+    expect(formatCoachingTenpaiGrade(hint.tenpaiGrade, getMessages('en'))).toBe('Strong · 7 live');
+    expect(formatCoachingTenpaiGrade(hint.tenpaiGrade, getMessages('zh-HK'))).toBe(
+      '強勢聽牌 · 7 生張',
+    );
+    expect(formatCoachingTenpaiGrade(hint.tenpaiGrade, getMessages('zh-Hans'))).toBe(
+      '强势听牌 · 7 生张',
+    );
   });
 });

@@ -395,4 +395,40 @@ describe('calculatorHelpers', () => {
       gangReplacementCount: 1,
     });
   });
+
+  it('attaches tenpaiGrade for 13-tile tenpai hands and omits it otherwise', () => {
+    const ryanmen = evaluateCalculatorNotation('123m 456p 789s 23m CC', DEFAULT_CALCULATOR_CONTEXT);
+    expect(ryanmen.kind).toBe('ok');
+    if (ryanmen.kind === 'ok') {
+      expect(ryanmen.result.mode).toBe('waiting');
+      expect(ryanmen.tenpaiGrade?.grade).toBe('strong');
+      // 1m has 3 remaining copies (one is in 123m) + 4 copies of 4m = 7 live outs.
+      expect(ryanmen.tenpaiGrade?.totalLiveCopies).toBe(7);
+    }
+
+    const nineGates = evaluateCalculatorNotation('1112345678999m', DEFAULT_CALCULATOR_CONTEXT);
+    expect(nineGates.kind).toBe('ok');
+    if (nineGates.kind === 'ok') {
+      expect(nineGates.tenpaiGrade?.grade).toBe('elite');
+      expect(nineGates.tenpaiGrade?.totalLiveCopies).toBe(23);
+    }
+
+    const oneShanten = evaluateCalculatorNotation(
+      '123m 456p 789s 23m 9s C',
+      DEFAULT_CALCULATOR_CONTEXT,
+    );
+    expect(oneShanten.kind).toBe('ok');
+    if (oneShanten.kind === 'ok') {
+      expect(oneShanten.tenpaiGrade).toBeUndefined();
+    }
+
+    const winHand = evaluateCalculatorNotation(
+      CALCULATOR_PRESETS[0]!.notation,
+      DEFAULT_CALCULATOR_CONTEXT,
+    );
+    expect(winHand.kind).toBe('ok');
+    if (winHand.kind === 'ok') {
+      expect(winHand.tenpaiGrade).toBeUndefined();
+    }
+  });
 });

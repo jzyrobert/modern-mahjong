@@ -3,6 +3,7 @@ import {
   type Seat,
   classifyWaitShape,
   faceKey,
+  gradeTenpaiHand,
   specialShapeOptionsFromRules,
   tenpaiWaitBreakdown,
   tileLabel,
@@ -16,7 +17,13 @@ import { MENU, TYPE } from '../menu/theme';
 import { SheetBody } from './SheetBody';
 import { isWideSheetViewport } from './sheetLayout';
 import { GLASS_SHEET } from './sheetTheme';
-import { formatWaitStatus, summarizeTenpaiWaits } from './tenpaiPreviewHelpers';
+import {
+  formatTenpaiGradeBadge,
+  formatWaitStatus,
+  getTenpaiGradePalette,
+  resolveTenpaiCallout,
+  summarizeTenpaiWaits,
+} from './tenpaiPreviewHelpers';
 import { formatWaitShapeBadge } from './waitShapeLabels';
 
 interface TenpaiPreviewProps {
@@ -54,6 +61,15 @@ export function TenpaiPreview({ open, onClose, state, seat }: TenpaiPreviewProps
     [open, state, seat],
   );
   const summary = useMemo(() => summarizeTenpaiWaits(entries), [entries]);
+  const tenpaiGrade = useMemo(
+    () => (open ? gradeTenpaiHand(state, seat) : null),
+    [open, state, seat],
+  );
+  const gradePalette = tenpaiGrade ? getTenpaiGradePalette(tenpaiGrade.grade) : null;
+  const gradeCallout = useMemo(
+    () => (tenpaiGrade ? resolveTenpaiCallout(tenpaiGrade, summary, t) : null),
+    [tenpaiGrade, summary, t],
+  );
 
   return (
     <Modal
@@ -93,6 +109,23 @@ export function TenpaiPreview({ open, onClose, state, seat }: TenpaiPreviewProps
               {`${summary.totalLiveCopies} ${t.tenpaiLeftSuffix}`}
             </Text>
           </View>
+          {tenpaiGrade && gradePalette ? (
+            <View
+              testID="tenpai-grade-badge"
+              style={{
+                paddingHorizontal: 10,
+                paddingVertical: 5,
+                borderRadius: 999,
+                backgroundColor: gradePalette.bg,
+                borderWidth: 1,
+                borderColor: gradePalette.border,
+              }}
+            >
+              <Text style={{ fontSize: 12, fontWeight: '800', color: gradePalette.color }}>
+                {formatTenpaiGradeBadge(tenpaiGrade, t)}
+              </Text>
+            </View>
+          ) : null}
           {waitShape ? (
             <View
               testID="tenpai-wait-shape"
@@ -117,6 +150,24 @@ export function TenpaiPreview({ open, onClose, state, seat }: TenpaiPreviewProps
             </Text>
           </View>
         </View>
+
+        {gradeCallout && gradePalette ? (
+          <View
+            testID="tenpai-grade-callout"
+            style={{
+              paddingHorizontal: 12,
+              paddingVertical: 8,
+              borderRadius: 10,
+              backgroundColor: gradePalette.bg,
+              borderWidth: 1,
+              borderColor: gradePalette.border,
+            }}
+          >
+            <Text style={{ fontSize: 12, fontWeight: '700', color: gradePalette.color }}>
+              {gradeCallout}
+            </Text>
+          </View>
+        ) : null}
 
         <View style={{ gap: 10 }}>
           {entries.map((entry) => {

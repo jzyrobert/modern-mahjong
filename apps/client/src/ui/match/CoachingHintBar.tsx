@@ -4,8 +4,9 @@ import { Platform, Pressable, Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { Tile } from '../Tile';
 import { MENU, TYPE } from '../menu/theme';
-import { buildPracticeHint, formatYakuTargets } from './coachingHelpers';
+import { buildPracticeHint, formatCoachingTenpaiGrade, formatYakuTargets } from './coachingHelpers';
 import { matchShortcutAction } from './keyboardShortcuts';
+import { getTenpaiGradePalette } from './tenpaiPreviewHelpers';
 import { formatWaitShapeBadge } from './waitShapeLabels';
 
 interface CoachingHintBarProps {
@@ -49,6 +50,10 @@ export function CoachingHintBar({ state, seat }: CoachingHintBarProps) {
     () => formatYakuTargets(hint.yakuTargets, locale, 2),
     [hint.yakuTargets, locale],
   );
+  const tenpaiGradeLabel = formatCoachingTenpaiGrade(hint.tenpaiGrade, t);
+  const tenpaiGradePalette = hint.tenpaiGrade
+    ? getTenpaiGradePalette(hint.tenpaiGrade.grade)
+    : null;
 
   if (dismissedForKey === handKey) return null;
 
@@ -126,6 +131,26 @@ export function CoachingHintBar({ state, seat }: CoachingHintBarProps) {
               >
                 <Text style={{ fontSize: 10, fontWeight: '800', color: MENU.goldHi }}>
                   {formatWaitShapeBadge(hint.waitShape.kind, locale)}
+                </Text>
+              </View>
+            ) : null}
+            {tenpaiGradeLabel && tenpaiGradePalette ? (
+              <View
+                testID="coaching-tenpai-grade"
+                style={{
+                  paddingHorizontal: 6,
+                  paddingVertical: 1,
+                  borderRadius: 999,
+                  backgroundColor: tenpaiGradePalette.bg,
+                  borderWidth: 1,
+                  borderColor: tenpaiGradePalette.border,
+                }}
+              >
+                <Text
+                  numberOfLines={1}
+                  style={{ fontSize: 10, fontWeight: '800', color: tenpaiGradePalette.color }}
+                >
+                  {tenpaiGradeLabel}
                 </Text>
               </View>
             ) : null}
