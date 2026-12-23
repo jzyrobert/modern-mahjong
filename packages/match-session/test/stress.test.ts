@@ -546,4 +546,147 @@ describe('MatchSession — adversarial & chaotic multiplayer stress suite', () =
 
     bridge.dispose();
   });
+
+  it('broadcasts 60+ actions across 4 seated players and 20 live spectators with schema validity, bounded memory, and fast latency', () => {
+    let clock = 8_000_000;
+    const session = new MatchSession({
+      botPaceMs: 0,
+      now: () => clock,
+      expectedMatchCode: 'PERF1',
+    });
+
+    // Seat 4 human players + churn >70 kicks first to verify revokedTokens stays capped <= 64.
+    session.applyClientMessage('c0', {
+      t: 'hello',
+      playerId: 'p0',
+      displayName: 'Host',
+      matchCode: 'PERF1',
+      protocolVersion: PROTOCOL_VERSION,
+    });
+    for (let i = 0; i < 72; i++) {
+      session.applyClientMessage(`cKick_${i}`, {
+        t: 'hello',
+        playerId: `pKick_${i}`,
+        displayName: `Kicked${i}`,
+        matchCode: 'PERF1',
+      });
+      session.applyClientMessage('c0', { t: 'kickSeat', seat: 1 });
+    }
+    expect(session.getDiagnostics().revokedTokens).toBeLessThanOrEqual(64);
+
+    for (const [conn, pid, name] of [
+      ['c1', 'p1', 'Guest1'],
+      ['c2', 'p2', 'Guest2'],
+      ['c3', 'p3', 'Guest3'],
+    ] as const) {
+      session.applyClientMessage(conn, {
+        t: 'hello',
+        playerId: pid,
+        displayName: name,
+        matchCode: 'PERF1',
+        protocolVersion: PROTOCOL_VERSION,
+      });
+    }
+
+    // Attach 20 live spectators.
+    for (let i = 0; i < 20; i++) {
+      const out = session.applyClientMessage(`cSpec_${i}`, {
+        t: 'hello',
+        playerId: `pSpec_${i}`,
+        displayName: `Spec${i}`,
+        matchCode: 'PERF1',
+        spectate: true,
+      });
+      expect(sendsFor(out, `cSpec_${i}`)[0]?.t).toBe('state');
+    }
+    expect(session.getDiagnostics().spectators).toBe(20);
+
+    const startedAt = performance.now();
+    let actionsExecuted = 0;
+    let totalDeltasDelivered = 0;
+    let seed = 31;
+
+    const startNewHand = () => {
+      const outs = session.applyClientMessage('c0', {
+        t: 'action',
+        action: { t: 'startHand', seed: seed++, dealer: 0 },
+      });
+      actionsExecuted++;
+      const deltas = outs.filter((o) => o.kind === 'sendTo' && o.msg.t === 'delta');
+      expect(deltas.length).toBe(24); // 4 seats + 20 spectators
+      totalDeltasDelivered += deltas.length;
+      assertSchemaAndRedaction(outs, session, { realSeed: seed - 1 });
+    };
+
+    startNewHand();
+
+    // Drive at least 60 live player actions across 4 seats + 20 spectators.
+    const connForSeat = (seat: Seat) => `c${seat}`;
+    while (actionsExecuted < 65) {
+      const st = session.getState();
+      if (st.phase === 'resolved') {
+        startNewHand();
+        continue;
+      }
+      if (st.phase === 'awaitingClaims' && st.pendingClaims) {
+        for (const seat of SEATS) {
+          if (seat === st.pendingClaims.discard.from) continue;
+          if (st.pendingClaims.submitted[seat] !== undefined) continue;
+          const outs = session.applyClientMessage(connForSeat(seat), {
+            t: 'action',
+            action: { t: 'declareClaim', seat, claim: { kind: 'pass' } },
+          });
+          actionsExecuted++;
+          const deltas = outs.filter((o) => o.kind === 'sendTo' && o.msg.t === 'delta');
+          totalDeltasDelivered += deltas.length;
+          assertSchemaAndRedaction(outs, session, { realSeed: seed - 1 });
+          if (session.getState().phase !== 'awaitingClaims') break;
+        }
+        if (session.getState().phase === 'awaitingClaims') {
+          clock += 10_000;
+          const outs = session.fireAlarm(clock);
+          totalDeltasDelivered += outs.filter(
+            (o) => o.kind === 'sendTo' && o.msg.t === 'delta',
+          ).length;
+          assertSchemaAndRedaction(outs, session, { realSeed: seed - 1 });
+        }
+        continue;
+      }
+      if (st.phase === 'turn') {
+        const seat = st.turn;
+        if (!st.hasDrawn) {
+          const outs = session.applyClientMessage(connForSeat(seat), {
+            t: 'action',
+            action: { t: 'draw', seat },
+          });
+          actionsExecuted++;
+          const deltas = outs.filter((o) => o.kind === 'sendTo' && o.msg.t === 'delta');
+          expect(deltas.length).toBeGreaterThanOrEqual(24);
+          totalDeltasDelivered += deltas.length;
+          assertSchemaAndRedaction(outs, session, { realSeed: seed - 1 });
+        } else {
+          const tile = st.hands[seat][0]!;
+          const outs = session.applyClientMessage(connForSeat(seat), {
+            t: 'action',
+            action: { t: 'discard', seat, tile },
+          });
+          actionsExecuted++;
+          const deltas = outs.filter((o) => o.kind === 'sendTo' && o.msg.t === 'delta');
+          expect(deltas.length).toBeGreaterThanOrEqual(24);
+          totalDeltasDelivered += deltas.length;
+          assertSchemaAndRedaction(outs, session, { realSeed: seed - 1 });
+        }
+      }
+    }
+
+    const elapsedMs = performance.now() - startedAt;
+    const diag = session.getDiagnostics();
+    expect(actionsExecuted).toBeGreaterThanOrEqual(65);
+    expect(totalDeltasDelivered).toBeGreaterThanOrEqual(60 * 24);
+    expect(diag.spectators).toBe(20);
+    expect(diag.recentFrames).toBeLessThanOrEqual(24);
+    expect(diag.revokedTokens).toBeLessThanOrEqual(64);
+    // Generous CI headroom (typically completes in < 300ms even with full Zod validation per delta).
+    expect(elapsedMs).toBeLessThan(10_000);
+  });
 });

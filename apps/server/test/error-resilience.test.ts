@@ -1,4 +1,4 @@
-import { PROTOCOL_VERSION } from '@mahjong/protocol';
+import { PROTOCOL_VERSION, REPLAY_MAX_BYTES } from '@mahjong/protocol';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('partyserver', () => {
@@ -418,5 +418,102 @@ describe('Worker fault-injection resilience suite', () => {
       errSpy.mockRestore();
       warnSpy.mockRestore();
     }
+  });
+
+  it('rejects every malformed or oversized POST body across /replays, /quick-match, and /stats/event with hardened 400/413 JSON (never 500)', async () => {
+    const okStub = {
+      fetch: async () =>
+        new Response(JSON.stringify({ matchCode: 'ABCDE', created: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    };
+    const healthyEnv: Env = {
+      MatchRoom: makeThrowingDoNamespace(),
+      LobbyRegistry: {
+        idFromName: () => 'id' as unknown as DurableObjectId,
+        get: () => okStub as unknown as DurableObjectStub,
+      } as unknown as DurableObjectNamespace,
+      STATS: {
+        prepare: () => ({ bind: () => ({}) }),
+        batch: async () => [{ results: [] }],
+      } as unknown as D1Database,
+    };
+    const { ctx, flush } = makeCtx();
+
+    const invalidUtf8 = new Uint8Array([0xff, 0xfe, 0x00, 0x80]);
+    const bomInvalidJson = new Uint8Array([
+      0xef,
+      0xbb,
+      0xbf,
+      ...new TextEncoder().encode('{"unexpected":true}'),
+    ]);
+
+    type MalformedCase = {
+      label: string;
+      body: BodyInit;
+      expectedStatus: number;
+      skipOnQuickMatch?: boolean;
+    };
+    const matrix: MalformedCase[] = [
+      { label: 'empty', body: '', expectedStatus: 400, skipOnQuickMatch: true },
+      { label: 'truncated-json', body: '{"version": 1, "record":', expectedStatus: 400 },
+      { label: 'primitive-null', body: 'null', expectedStatus: 400 },
+      { label: 'primitive-bool', body: 'true', expectedStatus: 400 },
+      { label: 'primitive-number', body: '123', expectedStatus: 400 },
+      { label: 'primitive-string', body: '"str"', expectedStatus: 400 },
+      { label: 'array-json', body: '[]', expectedStatus: 400 },
+      { label: 'invalid-utf8', body: invalidUtf8, expectedStatus: 400 },
+      { label: 'utf8-bom-unexpected', body: bomInvalidJson, expectedStatus: 400 },
+    ];
+
+    const routes: Array<{ path: string; oversizeBytes: number }> = [
+      { path: '/replays', oversizeBytes: REPLAY_MAX_BYTES + 64 },
+      { path: '/quick-match', oversizeBytes: 1024 + 64 },
+      { path: '/stats/event', oversizeBytes: 4096 + 64 },
+    ];
+
+    let ipCounter = 1;
+    for (const route of routes) {
+      for (const item of matrix) {
+        if (item.skipOnQuickMatch && route.path === '/quick-match') continue;
+        const ray = `ray-mal-${route.path.replace(/\W+/g, '')}-${item.label}`;
+        const res = await worker.fetch(
+          new Request(`https://worker.test${route.path}`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'CF-Connecting-IP': `198.51.100.${ipCounter++}`,
+              'cf-ray': ray,
+            },
+            body: item.body,
+          }),
+          healthyEnv,
+          ctx,
+        );
+        const text = await res.text();
+        assertHardenedJsonError(res, item.expectedStatus, ray, text);
+      }
+
+      // Oversized body returns hardened 413 JSON (never 500).
+      const oversizeRay = `ray-oversize-${route.path.replace(/\W+/g, '')}`;
+      const oversizeRes = await worker.fetch(
+        new Request(`https://worker.test${route.path}`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'CF-Connecting-IP': `198.51.100.${ipCounter++}`,
+            'cf-ray': oversizeRay,
+          },
+          body: 'x'.repeat(route.oversizeBytes),
+        }),
+        healthyEnv,
+        ctx,
+      );
+      const oversizeText = await oversizeRes.text();
+      assertHardenedJsonError(oversizeRes, 413, oversizeRay, oversizeText);
+    }
+
+    await flush();
   });
 });
