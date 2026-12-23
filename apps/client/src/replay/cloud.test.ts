@@ -6,6 +6,7 @@ import {
   buildReplayShareUrl,
   decodeCloudReplayPayload,
   decodeCloudReplayPayloadResult,
+  deleteSharedReplay,
   encodeCloudReplayPayload,
   fetchCloudReplay,
   fetchSharedReplays,
@@ -478,6 +479,57 @@ describe('replay/cloud', () => {
     if (r3.ok) {
       expect(r3.totalCount).toBe(6);
       expect(r3.hasMore).toBe(false);
+    }
+  });
+
+  test('captures deleteToken on upload and deletes shared replays via DELETE /replays/:id with X-Delete-Token', async () => {
+    const uploadFetch = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          id: 'DelTok1234',
+          createdAt: 1_700_000_000_000,
+          deleteToken: 'secret_delete_token_abc',
+        }),
+        { status: 201 },
+      );
+    }) as unknown as typeof fetch;
+
+    const uploaded = await uploadCloudReplay(sampleRecord(), {
+      host: 'https://api.example.com',
+      fetchImpl: uploadFetch,
+    });
+    expect(uploaded.ok).toBe(true);
+    if (uploaded.ok) {
+      expect(uploaded.deleteToken).toBe('secret_delete_token_abc');
+    }
+
+    const deleteFetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      expect(String(url)).toBe('https://api.example.com/replays/DelTok1234');
+      expect(init?.method).toBe('DELETE');
+      const headers = init?.headers as Record<string, string> | undefined;
+      expect(headers?.['X-Delete-Token']).toBe('secret_delete_token_abc');
+      return new Response(JSON.stringify({ ok: true, id: 'DelTok1234', deleted: true }), {
+        status: 200,
+      });
+    }) as unknown as typeof fetch;
+
+    const deleted = await deleteSharedReplay(
+      'https://api.example.com',
+      'DelTok1234',
+      'secret_delete_token_abc',
+      { fetchImpl: deleteFetch },
+    );
+    expect(deleted).toEqual({ ok: true, id: 'DelTok1234', deleted: true });
+
+    const forbiddenFetch = vi.fn(
+      async () => new Response(JSON.stringify({ error: 'forbidden' }), { status: 403 }),
+    ) as unknown as typeof fetch;
+    const denied = await deleteSharedReplay('https://api.example.com', 'DelTok1234', 'wrong', {
+      fetchImpl: forbiddenFetch,
+    });
+    expect(denied.ok).toBe(false);
+    if (!denied.ok) {
+      expect(denied.status).toBe(403);
     }
   });
 });
