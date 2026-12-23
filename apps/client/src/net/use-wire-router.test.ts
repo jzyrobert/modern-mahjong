@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useRecorder } from '../replay/recorder';
 import { useGame } from '../state/game';
 import { useTutorial } from '../state/tutorial';
+import { activeDvrFrame, createSpectatorDvr, stepBackward } from '../ui/match/spectatorDvr';
 import type { JoinInfo } from './join-info';
 import { clearAllReconnectTokens, getReconnectToken } from './reconnect-token';
 import type { Transport } from './transport';
@@ -307,5 +308,49 @@ describe('useWireRouter', () => {
     expect(teardown).toHaveBeenCalledTimes(1);
     expect(routerReplaceMock).toHaveBeenCalledWith('/');
     expect(useGame.getState().roomNotice).toBe('Removed by room host');
+  });
+
+  it('stores typed recentFrames on mid-hand spectator join and immediately seeds Spectator DVR', async () => {
+    const { transport, emit } = createMockTransport();
+    const reconnectInfoRef: { current: JoinInfo | null } = {
+      current: { kind: 'online', code: 'SPEC1' },
+    };
+
+    await mount({
+      transport,
+      reconnectInfoRef,
+      lastMeaningfulClaimRef: { current: 0 },
+      claimRaceWindowMs: 4_000,
+      teardown: vi.fn(),
+    });
+
+    const f1 = { ...emptyState(DEFAULT_RULES), phase: 'turn' as const, seed: 77, turn: 0 as const };
+    const f2 = { ...emptyState(DEFAULT_RULES), phase: 'turn' as const, seed: 77, turn: 1 as const };
+    const f3 = { ...emptyState(DEFAULT_RULES), phase: 'turn' as const, seed: 77, turn: 2 as const };
+
+    await act(async () => {
+      emit({
+        t: 'state',
+        state: f3,
+        you: 'spectator',
+        recentFrames: [
+          { seq: 1, state: f1 },
+          { seq: 2, state: f2 },
+        ],
+      });
+    });
+
+    const stored = useGame.getState().spectatorRecentFrames;
+    expect(stored).toHaveLength(2);
+    expect(stored?.[0]?.seq).toBe(1);
+    expect(stored?.[1]?.seq).toBe(2);
+
+    // Verify Spectator DVR seeds immediately and rewinds to frame 2 cleanly.
+    const dvr = createSpectatorDvr(useGame.getState().state!, stored);
+    expect(activeDvrFrame(dvr).totalFrames).toBe(3);
+    expect(activeDvrFrame(dvr).isLive).toBe(true);
+    const rewound = stepBackward(dvr);
+    expect(activeDvrFrame(rewound).state.turn).toBe(1);
+    expect(activeDvrFrame(rewound).turnsBehind).toBe(1);
   });
 });

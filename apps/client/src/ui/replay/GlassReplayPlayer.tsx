@@ -1,7 +1,8 @@
 import { SEATS, type Seat, seatWindFor, tileId } from '@mahjong/game-logic';
 import { useEffect, useMemo, useState } from 'react';
-import { Platform, Text, View, type ViewStyle, useWindowDimensions } from 'react-native';
+import { Platform, Pressable, Text, View, type ViewStyle, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useI18n } from '../../i18n';
 import { usePlayback } from '../../replay/playback';
 import { ReplayTable3D, replayHudLayout } from '../../three/entry';
 import { Tile } from '../Tile';
@@ -11,6 +12,7 @@ import { ChevronLeftIcon, TrashIcon, TrophyIcon } from '../menu/icons';
 import { MENU, TYPE, webStyle } from '../menu/theme';
 import { GlassScrubber } from './GlassScrubber';
 import { ReplayAnalysisPanel } from './ReplayAnalysisPanel';
+import { ReplayDangerCard } from './ReplayDangerCard';
 import { useChapters } from './chapters';
 import {
   ChromeIconButton,
@@ -113,8 +115,10 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
     () => replayHudLayout?.apron(width, height, insets) ?? null,
     [width, height, insets],
   );
+  const { t } = useI18n();
   const [tableFailed, setTableFailed] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [dangerOpen, setDangerOpen] = useState(false);
 
   const me = povSeat(pov, header.localSeat);
   const positions = useMemo(() => positionMapFor(pov, header.localSeat), [pov, header.localSeat]);
@@ -189,6 +193,38 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
 
   const chromeButtons = (
     <>
+      <Pressable
+        onPress={() => setDangerOpen((v) => !v)}
+        testID="toggle-replay-danger"
+        accessibilityRole="switch"
+        accessibilityState={{ checked: dangerOpen }}
+        aria-checked={dangerOpen}
+        accessibilityLabel={t.replayDangerMap}
+        style={({ pressed }) => ({
+          height: buttonSize,
+          paddingHorizontal: landscape ? 10 : 12,
+          borderRadius: 999,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: dangerOpen
+            ? MENU.goldTint
+            : pressed
+              ? 'rgba(255,255,255,0.14)'
+              : MENU.glassBg,
+          borderWidth: 1,
+          borderColor: dangerOpen ? MENU.goldEdge : MENU.hairline,
+        })}
+      >
+        <Text
+          style={{
+            fontSize: 11,
+            fontWeight: '800',
+            color: dangerOpen ? MENU.goldHi : MENU.text2,
+          }}
+        >
+          {t.replayDangerMap}
+        </Text>
+      </Pressable>
       <ChromeIconButton
         label="Review decisions"
         icon={<TrophyIcon size={15} color={MENU.goldHi} />}
@@ -352,6 +388,31 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
           }}
         />
       )}
+
+      {/* Opt-in live Discard Danger Heatmap overlay */}
+      {dangerOpen ? (
+        <View
+          testID="replay-danger-overlay"
+          style={{
+            position: 'absolute',
+            right: pad + insets.right,
+            top: portrait
+              ? chrome.stripTop + chrome.stripH + 8
+              : chrome.chromeTop + chrome.chromeH + 8,
+            width: portrait ? Math.min(340, width - (pad + insets.left + insets.right) * 2) : 320,
+            maxWidth: '92%',
+            zIndex: 6,
+          }}
+        >
+          <ReplayDangerCard
+            state={state}
+            viewerSeat={me}
+            header={header}
+            theme="glass"
+            compact={compact}
+          />
+        </View>
+      ) : null}
 
       {/* Portrait dock under the held hand */}
       {portrait ? (

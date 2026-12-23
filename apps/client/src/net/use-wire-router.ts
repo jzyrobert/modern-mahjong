@@ -6,7 +6,7 @@ import { playDiceRoll, playTileClick, playWinFanfare } from '../sound';
 import { useGame } from '../state/game';
 import { saveSoloSnapshot } from '../state/solo-persist';
 import { useTutorial } from '../state/tutorial';
-import { extractRecentFramesFromMessage } from '../ui/match/spectatorDvr';
+import { SPECTATOR_DVR_MAX_FRAMES } from '../ui/match/spectatorDvr';
 import { detectAutoDiscardSeats } from './auto-discard';
 import { type JoinInfo, matchCodeFor } from './join-info';
 import { setReconnectToken } from './reconnect-token';
@@ -95,9 +95,12 @@ export function useWireRouter({
       switch (m.t) {
         case 'state': {
           setState(m.state, m.you, m.matchSummary);
-          const recentFrames = extractRecentFramesFromMessage(m);
-          if (recentFrames) {
-            useGame.getState().setSpectatorRecentFrames(recentFrames);
+          if (m.recentFrames && m.recentFrames.length > 0) {
+            useGame
+              .getState()
+              .setSpectatorRecentFrames(m.recentFrames.slice(-SPECTATOR_DVR_MAX_FRAMES));
+          } else if (m.you !== 'spectator' || m.state.phase === 'waiting') {
+            useGame.getState().setSpectatorRecentFrames(null);
           }
           const join = reconnectInfoRef.current;
           if (m.reconnectToken && join && join.kind !== 'solo') {
