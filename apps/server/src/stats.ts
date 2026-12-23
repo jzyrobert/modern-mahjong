@@ -32,7 +32,7 @@ export function resetStatsSummaryCache(): void {
 }
 const CORS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, HEAD, POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, If-None-Match',
   'Access-Control-Expose-Headers': 'ETag, X-Request-Id',
   'Access-Control-Max-Age': '86400',
@@ -98,7 +98,7 @@ export async function handleStats(
   if (pathname !== '/stats' && !pathname.startsWith('/stats/')) return null;
   if (req.method === 'OPTIONS') {
     return hardenResponse(
-      corsPreflightResponse('GET, POST, OPTIONS', 'Content-Type, If-None-Match'),
+      corsPreflightResponse('GET, HEAD, POST, OPTIONS', 'Content-Type, If-None-Match'),
       requestId,
     );
   }
@@ -111,8 +111,10 @@ export async function handleStats(
   } else if (pathname === '/stats/summary') {
     res =
       req.method === 'GET'
-        ? await summary(req, env, requestId)
-        : methodNotAllowedResponse('GET, OPTIONS');
+        ? await summary(req, env, requestId, false)
+        : req.method === 'HEAD'
+          ? await summary(req, env, requestId, true)
+          : methodNotAllowedResponse('GET, HEAD, OPTIONS');
   } else if (pathname === '/stats') {
     res =
       req.method === 'GET'
@@ -471,9 +473,14 @@ function summaryIfNoneMatchMatches(header: string | null, expectedEtag: string):
   return false;
 }
 
-async function summary(req: Request, env: StatsEnv, requestId: string): Promise<Response> {
+async function summary(
+  req: Request,
+  env: StatsEnv,
+  requestId: string,
+  headOnly: boolean,
+): Promise<Response> {
   const errJson = (body: string, status: number) =>
-    new Response(body, {
+    new Response(headOnly ? null : body, {
       status,
       headers: { ...CORS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
     });
@@ -484,7 +491,7 @@ async function summary(req: Request, env: StatsEnv, requestId: string): Promise<
         headers: { ...CORS, 'Cache-Control': 'public, max-age=30', ETag: etag },
       });
     }
-    return new Response(body, {
+    return new Response(headOnly ? null : body, {
       status: 200,
       headers: {
         ...CORS,

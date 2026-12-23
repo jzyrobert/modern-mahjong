@@ -307,6 +307,20 @@ describe('stats aggregation', () => {
       totalReplayViews: 17,
       totalReplayBytes: 512,
     });
+
+    // HEAD /stats/summary returns 200 with matching ETag and empty body, and 304 on If-None-Match.
+    const headRes = await callStats(env, '/stats/summary?days=7', undefined, { method: 'HEAD' });
+    expect(headRes.status).toBe(200);
+    expect(await headRes.text()).toBe('');
+    expect(headRes.headers.get('Cache-Control')).toBe('public, max-age=30');
+    const etag = headRes.headers.get('ETag');
+    expect(etag).toBeTruthy();
+    const head304 = await callStats(env, '/stats/summary?days=7', undefined, {
+      method: 'HEAD',
+      headers: { 'If-None-Match': etag },
+    });
+    expect(head304.status).toBe(304);
+    expect(await head304.text()).toBe('');
   });
 
   it('enforces 413 byte limit, 400 validation, 503 missing binding, 500 D1 error handling, and CORS', async () => {

@@ -610,6 +610,7 @@ export class MatchSession {
     this.refreshAbandonment(nowMs);
     const out: Outbound[] = [this.lobbyBroadcast()];
     out.push(...this.runBots(nowMs));
+    out.push(...this.maybeFinishClaimWindow(nowMs));
     out.push(...this.maybeScheduleAlarm());
     return out;
   }

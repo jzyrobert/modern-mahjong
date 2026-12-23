@@ -3034,4 +3034,202 @@ describe('MatchSession — lifecycle, timers & resilience fixes', () => {
       hasPendingAlarm: false,
     });
   });
+
+  it('resolves awaitingClaims synchronously when a pending human leaves or disconnects mid-claim without waiting for hardDeadlineMs', () => {
+    let clock = 700_000;
+    const s = new MatchSession({ botPaceMs: 0, now: () => clock });
+    helloAs(s, 'c0', 'p0', 'Host');
+    helloAs(s, 'c1', 'p1', 'Guest1');
+    seatPassiveBots(s, [2, 3]);
+    s.applyClientMessage('c0', { t: 'action', action: { t: 'startHand', seed: 5, dealer: 0 } });
+
+    // Seed seat 1 with a pair matching seat 0's discard tile so seat 1 has a real peng claim
+    // and stays pending in `awaitingClaims`.
+    const snap = s.snapshot();
+    const targetTile = snap.state.hands[0].find((t) => t.kind === 'suit')!;
+    const twinA: Tile =
+      targetTile.kind === 'suit'
+        ? {
+            kind: 'suit',
+            suit: targetTile.suit,
+            rank: targetTile.rank,
+            copy: ((targetTile.copy + 1) % 4) as 0 | 1 | 2 | 3,
+          }
+        : targetTile;
+    const twinB: Tile =
+      targetTile.kind === 'suit'
+        ? {
+            kind: 'suit',
+            suit: targetTile.suit,
+            rank: targetTile.rank,
+            copy: ((targetTile.copy + 2) % 4) as 0 | 1 | 2 | 3,
+          }
+        : targetTile;
+    snap.state = {
+      ...snap.state,
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      hands: {
+        ...snap.state.hands,
+        1: [twinA, twinB, ...snap.state.hands[1].slice(2)],
+      },
+    };
+    const claimSession = new MatchSession({ botPaceMs: 1_000, now: () => clock });
+    claimSession.restore(snap);
+    claimSession.reconcileConnections([
+      { connectionId: 'c0', playerId: 'p0', spectate: false },
+      { connectionId: 'c1', playerId: 'p1', spectate: false },
+    ]);
+
+    // Host discards targetTile -> opens awaitingClaims with seat 1 (human) unsubmitted.
+    claimSession.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'discard', seat: 0, tile: targetTile },
+    });
+    expect(claimSession.getState().phase).toBe('awaitingClaims');
+    expect(claimSession.getState().pendingClaims?.submitted[1]).toBeUndefined();
+
+    // Seat 1 sends `leave` mid-claim -> auto-installed passiveBot immediately submits & resolves the claim window!
+    clock += 100; // well before soft/hard claim deadlines!
+    const leaveOut = claimSession.applyClientMessage('c1', { t: 'leave' });
+    expect(leaveOut).toContainEqual({ kind: 'closeConnection', connectionId: 'c1' });
+    expect(claimSession.getState().phase).toBe('turn');
+    expect(claimSession.getState().pendingClaims).toBeUndefined();
+
+    // Also verify mid-claim disconnect (`detachConnection`) resolves synchronously.
+    const detachSession = new MatchSession({ botPaceMs: 1_000, now: () => clock });
+    detachSession.restore(snap);
+    detachSession.reconcileConnections([
+      { connectionId: 'c0', playerId: 'p0', spectate: false },
+      { connectionId: 'c1', playerId: 'p1', spectate: false },
+    ]);
+    detachSession.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'discard', seat: 0, tile: targetTile },
+    });
+    expect(detachSession.getState().phase).toBe('awaitingClaims');
+    expect(detachSession.getState().pendingClaims?.submitted[1]).toBeUndefined();
+    detachSession.detachConnection('c1', clock + 100);
+    expect(detachSession.getState().phase).toBe('turn');
+    expect(detachSession.getState().pendingClaims).toBeUndefined();
+  });
+
+  it('preserves seated reconnectTokens and revokedTokens across resetMatch: true and enforces maxSpectators under rapid joins', () => {
+    let clock = 800_000;
+    const s = new MatchSession({ botPaceMs: 0, maxSpectators: 3, now: () => clock });
+    const h0 = helloAs(s, 'c0', 'p0', 'Host');
+    const h1 = helloAs(s, 'c1', 'p1', 'Guest1');
+    const hKick = helloAs(s, 'cKick', 'pKick', 'KickedGuest');
+    const hostToken = pickSends(h0, 'c0').find((m) => m.t === 'state');
+    const guestToken = pickSends(h1, 'c1').find((m) => m.t === 'state');
+    const kickedToken = pickSends(hKick, 'cKick').find((m) => m.t === 'state');
+    const p0Tok = hostToken?.t === 'state' ? hostToken.reconnectToken : undefined;
+    const p1Tok = guestToken?.t === 'state' ? guestToken.reconnectToken : undefined;
+    const kickedTok = kickedToken?.t === 'state' ? kickedToken.reconnectToken : undefined;
+    expect(p0Tok).toBeTruthy();
+    expect(p1Tok).toBeTruthy();
+    expect(kickedTok).toBeTruthy();
+
+    // Kick seat 2 -> revokes kickedTok.
+    s.applyClientMessage('c0', { t: 'kickSeat', seat: 2 });
+    expect(s.getDiagnostics().revokedTokens).toBe(1);
+
+    seatPassiveBots(s, [2, 3]);
+    s.applyClientMessage('c0', { t: 'action', action: { t: 'startHand', seed: 11, dealer: 0 } });
+
+    // Resolve the hand cleanly, then trigger resetMatch: true.
+    let guard = 0;
+    while (s.getState().phase !== 'resolved' && guard++ < 400) {
+      const st = s.getState();
+      if (st.phase === 'awaitingClaims' && st.pendingClaims) {
+        for (const seat of [0, 1] as const) {
+          if (st.pendingClaims.discard.from !== seat && !st.pendingClaims.submitted[seat]) {
+            s.applyClientMessage(`c${seat}`, {
+              t: 'action',
+              action: { t: 'declareClaim', seat, claim: { kind: 'pass' } },
+            });
+          }
+        }
+        clock += 15_000;
+        s.fireAlarm(clock);
+      } else if (st.phase === 'turn' && (st.turn === 0 || st.turn === 1)) {
+        const seat = st.turn;
+        if (!st.hasDrawn) {
+          s.applyClientMessage(`c${seat}`, { t: 'action', action: { t: 'draw', seat } });
+        }
+        const cur = s.getState();
+        if (cur.phase === 'turn' && cur.turn === seat) {
+          s.applyClientMessage(`c${seat}`, {
+            t: 'action',
+            action: { t: 'discard', seat, tile: cur.hands[seat][0]! },
+          });
+        }
+      } else {
+        clock += 5_000;
+        s.fireAlarm(clock);
+      }
+    }
+    expect(s.getState().phase).toBe('resolved');
+
+    const rematchOut = s.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'startHand', seed: 99, resetMatch: true },
+    });
+    expect(pickSends(rematchOut, 'c0').filter((m) => m.t === 'error')).toHaveLength(0);
+    expect(s.getDiagnostics().handNo).toBe(1);
+    expect(s.getDiagnostics().revokedTokens).toBe(1);
+
+    // Kicked player's token stays revoked after resetMatch: true.
+    const blockedKick = s.applyClientMessage('cKickRetry', {
+      t: 'hello',
+      playerId: 'pKick',
+      displayName: 'KickedGuest',
+      matchCode: 'X',
+      reconnectToken: kickedTok,
+    });
+    expect(pickSends(blockedKick, 'cKickRetry')[0]).toMatchObject({ t: 'error', code: 'AUTH' });
+
+    // Seated player's original reconnectToken STILL works after resetMatch: true.
+    const takeover = s.applyClientMessage('c1New', {
+      t: 'hello',
+      playerId: 'p1',
+      displayName: 'Guest1',
+      matchCode: 'X',
+      reconnectToken: p1Tok,
+    });
+    expect(stateYouFor(takeover, 'c1New')).toBe(1);
+    expect(takeover).toContainEqual({ kind: 'closeConnection', connectionId: 'c1' });
+
+    // Rapid concurrent spectator joins enforce maxSpectators (3) on both explicit spectate and full-room overflow.
+    for (let i = 0; i < 6; i++) {
+      const out = s.applyClientMessage(`cSpec_${i}`, {
+        t: 'hello',
+        playerId: `pSpec_${i}`,
+        displayName: `Spec${i}`,
+        matchCode: 'X',
+        spectate: i % 2 === 0,
+      });
+      if (i < 3) {
+        expect(stateYouFor(out, `cSpec_${i}`)).toBe('spectator');
+      } else {
+        expect(pickSends(out, `cSpec_${i}`)[0]).toMatchObject({ t: 'error', code: 'ROOM_FULL' });
+        expect(out).toContainEqual({ kind: 'closeConnection', connectionId: `cSpec_${i}` });
+      }
+    }
+    expect(s.getDiagnostics().spectators).toBe(3);
+
+    // Leaving frees a spectator slot immediately.
+    s.applyClientMessage('cSpec_0', { t: 'leave' });
+    expect(s.getDiagnostics().spectators).toBe(2);
+    const joinAfterLeave = s.applyClientMessage('cSpec_fresh', {
+      t: 'hello',
+      playerId: 'pSpec_fresh',
+      displayName: 'Fresh',
+      matchCode: 'X',
+      spectate: true,
+    });
+    expect(stateYouFor(joinAfterLeave, 'cSpec_fresh')).toBe('spectator');
+    expect(s.getDiagnostics().spectators).toBe(3);
+  });
 });

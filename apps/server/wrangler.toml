@@ -30,3 +30,7 @@ binding = "STATS"
 database_name = "modern-mahjong-stats"
 database_id = "d6023ad8-3156-4dd5-a881-b5fe78d46277"
 migrations_dir = "migrations"
+
+# Daily retention pruning (`scheduled()` in `src/index.ts` -> `pruneOldStats`).
+[triggers]
+crons = ["17 4 * * *"]
