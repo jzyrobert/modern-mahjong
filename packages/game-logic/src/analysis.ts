@@ -1,8 +1,26 @@
 import type { Event } from './actions-types.js';
 import { canScoredHu, chiOptions, legalClaimsFor } from './claims.js';
+import {
+  type TileDangerAssessment,
+  createDangerEvaluationCache,
+  dangerContextFromState,
+  evaluateTileDangerWithCache,
+} from './danger.js';
 import { removeFirstFace } from './hand.js';
-import { type DiscardScore, isYakuhaiFace, rankDiscards, ukeire, waitTiles } from './heuristic.js';
-import { type WaitShapeInfo, classifyWaitShape, tenpaiWaitBreakdown } from './scoring-tenpai.js';
+import {
+  type DiscardScore,
+  isYakuhaiFace,
+  rankDiscards,
+  ukeire,
+  waitTiles,
+  yakuhaiPairCount,
+} from './heuristic.js';
+import {
+  type WaitShapeInfo,
+  type WaitShapeKind,
+  classifyWaitShape,
+  tenpaiWaitBreakdown,
+} from './scoring-tenpai.js';
 import { shanten, specialShapeOptionsFromRules } from './shanten.js';
 import {
   type Claim,
@@ -281,6 +299,197 @@ export function analyzeDiscardDecision(
     shantenDelta,
     ukeireDelta,
     grade,
+    reasons,
+  };
+}
+
+export type DiscardComparisonReason =
+  | 'identical-face'
+  | 'avoids-dead-wait'
+  | 'better-shanten'
+  | 'meets-faan-min'
+  | 'more-live-waits'
+  | 'better-wait-shape'
+  | 'safer-discard'
+  | 'keeps-yakuhai-pair';
+
+export interface DiscardCandidateMetrics {
+  tile: Tile;
+  shanten: number;
+  ukeire: number;
+  waits: Tile[];
+  waitShape: WaitShapeInfo | null;
+  danger: TileDangerAssessment;
+  /** True when tenpai has >= 1 live wait meeting `state.rules.faanMin`, or `null` if not tenpai. */
+  meetsFaanMin: boolean | null;
+  yakuhaiPairs: number;
+}
+
+export interface DiscardComparisonResult {
+  seat: Seat;
+  a: DiscardCandidateMetrics;
+  b: DiscardCandidateMetrics;
+  /** `a.shanten - b.shanten` (`< 0` means `a` has better/lower shanten). */
+  shantenDelta: number;
+  /** `a.ukeire - b.ukeire` (`> 0` means `a` keeps more live accepting tiles). */
+  ukeireDelta: number;
+  /** `a.danger.score - b.danger.score` (`< 0` means `a` is safer to discard). */
+  dangerScoreDelta: number;
+  preferred: 'a' | 'b' | 'tie';
+  reasons: DiscardComparisonReason[];
+}
+
+const WAIT_SHAPE_RANK: Readonly<Record<WaitShapeKind, number>> = {
+  multi: 6,
+  ryanmen: 5,
+  'seven-pairs': 4,
+  'thirteen-orphans': 4,
+  shanpon: 3,
+  tanki: 2,
+  kanchan: 1,
+  penchan: 0,
+};
+
+/**
+ * Compare two candidate discards (`tileA` vs `tileB`) side-by-side from `seat`'s
+ * hand across shanten, live ukeire, tenpai waits & wait shape, `faanMin`
+ * scorable-wait status, deal-in danger (`assessTileDanger`), and yakuhai pair
+ * retention. Copy-safe (`faceKey`/`sameFace`).
+ */
+export function compareDiscardCandidates(
+  state: GameState,
+  seat: Seat,
+  tileA: Tile,
+  tileB: Tile,
+): DiscardComparisonResult {
+  const hand = state.hands[seat];
+  if (hand.length === 0) {
+    throw new Error('compareDiscardCandidates: seat hand is empty');
+  }
+  if (!hand.some((t) => sameFace(t, tileA))) {
+    throw new Error('compareDiscardCandidates: tileA not found in seat hand');
+  }
+  if (!hand.some((t) => sameFace(t, tileB))) {
+    throw new Error('compareDiscardCandidates: tileB not found in seat hand');
+  }
+
+  const exposedMelds = state.melds[seat].length;
+  const special = specialShapeOptionsFromRules(state.rules);
+  const visible = collectPublicVisibleTiles(state, seat);
+  const yakuhai = {
+    dealer: state.dealer,
+    prevailingWind: state.prevailingWind,
+    seat,
+  };
+  const dangerCtx = dangerContextFromState(state, seat);
+  const dangerCache = createDangerEvaluationCache(dangerCtx);
+
+  const evalCandidate = (tile: Tile): DiscardCandidateMetrics => {
+    const remaining = removeFirstFace(hand, tile);
+    const sh = shanten({ hand: remaining, exposedMelds, ...special });
+    const uk = ukeire({ hand: remaining, exposedMelds, ...special, visible });
+    const waits = sh === 0 ? waitTiles({ hand: remaining, exposedMelds, ...special }) : [];
+    const waitShape =
+      sh === 0 ? classifyWaitShape({ hand: remaining, exposedMelds, ...special }) : null;
+    const danger = evaluateTileDangerWithCache(tile, dangerCtx, dangerCache);
+    const meetsFaanMin =
+      sh === 0
+        ? state.rules.faanMin === 0
+          ? uk > 0
+          : hasQualifyingLiveTenpaiWait(state, seat, remaining)
+        : null;
+    return {
+      tile,
+      shanten: sh,
+      ukeire: uk,
+      waits,
+      waitShape,
+      danger,
+      meetsFaanMin,
+      yakuhaiPairs: yakuhaiPairCount(remaining, yakuhai),
+    };
+  };
+
+  const a = evalCandidate(tileA);
+  const b = evalCandidate(tileB);
+  const shantenDelta = a.shanten - b.shanten;
+  const ukeireDelta = a.ukeire - b.ukeire;
+  const dangerScoreDelta = a.danger.score - b.danger.score;
+
+  if (sameFace(tileA, tileB)) {
+    return {
+      seat,
+      a,
+      b,
+      shantenDelta: 0,
+      ukeireDelta: 0,
+      dangerScoreDelta: 0,
+      preferred: 'tie',
+      reasons: ['identical-face'],
+    };
+  }
+
+  const reasons: DiscardComparisonReason[] = [];
+  let preferred: 'a' | 'b' | 'tie' = 'tie';
+
+  const aDead = a.shanten >= 0 && a.ukeire === 0;
+  const bDead = b.shanten >= 0 && b.ukeire === 0;
+  const aUnscorable = state.rules.faanMin > 0 && a.shanten === 0 && a.meetsFaanMin === false;
+  const bUnscorable = state.rules.faanMin > 0 && b.shanten === 0 && b.meetsFaanMin === false;
+
+  if (aDead !== bDead) {
+    preferred = aDead ? 'b' : 'a';
+    reasons.push('avoids-dead-wait');
+  } else if (aUnscorable !== bUnscorable) {
+    preferred = aUnscorable ? 'b' : 'a';
+    reasons.push('meets-faan-min');
+  } else if (a.shanten !== b.shanten) {
+    preferred = a.shanten < b.shanten ? 'a' : 'b';
+    reasons.push('better-shanten');
+  } else if (a.ukeire !== b.ukeire) {
+    preferred = a.ukeire > b.ukeire ? 'a' : 'b';
+    reasons.push('more-live-waits');
+  } else if (
+    a.waitShape &&
+    b.waitShape &&
+    WAIT_SHAPE_RANK[a.waitShape.kind] !== WAIT_SHAPE_RANK[b.waitShape.kind]
+  ) {
+    preferred = WAIT_SHAPE_RANK[a.waitShape.kind] > WAIT_SHAPE_RANK[b.waitShape.kind] ? 'a' : 'b';
+    reasons.push('better-wait-shape');
+  } else if (a.danger.score !== b.danger.score) {
+    preferred = a.danger.score < b.danger.score ? 'a' : 'b';
+    reasons.push('safer-discard');
+  } else if (a.yakuhaiPairs !== b.yakuhaiPairs) {
+    preferred = a.yakuhaiPairs > b.yakuhaiPairs ? 'a' : 'b';
+    reasons.push('keeps-yakuhai-pair');
+  }
+
+  // Append supporting advantages for the preferred discard (without duplicating primary reason).
+  if (preferred !== 'tie') {
+    const win = preferred === 'a' ? a : b;
+    const lose = preferred === 'a' ? b : a;
+    if (win.shanten < lose.shanten && !reasons.includes('better-shanten')) {
+      reasons.push('better-shanten');
+    }
+    if (win.ukeire > lose.ukeire && !reasons.includes('more-live-waits')) {
+      reasons.push('more-live-waits');
+    }
+    if (win.danger.score < lose.danger.score && !reasons.includes('safer-discard')) {
+      reasons.push('safer-discard');
+    }
+    if (win.yakuhaiPairs > lose.yakuhaiPairs && !reasons.includes('keeps-yakuhai-pair')) {
+      reasons.push('keeps-yakuhai-pair');
+    }
+  }
+
+  return {
+    seat,
+    a,
+    b,
+    shantenDelta,
+    ukeireDelta,
+    dangerScoreDelta,
+    preferred,
     reasons,
   };
 }

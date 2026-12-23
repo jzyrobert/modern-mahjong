@@ -431,6 +431,27 @@ export function assessTileDanger(
 }
 
 /**
+ * Estimate an individual opponent's tenpai pressure from a fog-of-war-safe
+ * `DangerContextInput` (used by both `estimateOpponentThreat` and bots built on
+ * `PublicPlayerView` without ever peeking at private `GameState` fields).
+ */
+export function estimateOpponentThreatFromContext(
+  ctx: DangerContextInput,
+  opponentSeat: Seat,
+  phase: GameState['phase'] = 'turn',
+  precomputedFlushSuit?: Suit | null,
+): OpponentThreatEstimate {
+  let flushSuit: Suit | null;
+  if (precomputedFlushSuit !== undefined) {
+    flushSuit = precomputedFlushSuit;
+  } else {
+    const threats = assessOpponentThreats(ctx);
+    flushSuit = threats.find((t) => t.seat === opponentSeat)?.flushSuit ?? null;
+  }
+  return buildOpponentThreatEstimateFromContext(ctx, opponentSeat, phase, flushSuit);
+}
+
+/**
  * Estimate an individual opponent's tenpai pressure strictly from publicly
  * observable table signals (meld count, single-suit meld flush tells,
  * all-triplets tells, off-suit/middle discard patterns, and remaining wall).
@@ -442,9 +463,7 @@ export function estimateOpponentThreat(
   opponentSeat: Seat,
 ): OpponentThreatEstimate {
   const ctx = dangerContextFromState(state, viewerSeat);
-  const threats = assessOpponentThreats(ctx);
-  const info = threats.find((t) => t.seat === opponentSeat);
-  return buildOpponentThreatEstimate(state, opponentSeat, info?.flushSuit ?? null);
+  return estimateOpponentThreatFromContext(ctx, opponentSeat, state.phase);
 }
 
 /**
@@ -455,6 +474,7 @@ export function estimateOpponentThreat(
  */
 export function summarizeFrameDanger(state: GameState, viewerSeat: Seat): FrameDangerSummary {
   const map = computeDiscardDangerMap(state, viewerSeat);
+  const ctx = dangerContextFromState(state, viewerSeat);
   const latestDiscard =
     state.lastDiscard ?? state.discardOrder[state.discardOrder.length - 1] ?? null;
   const lastDiscardDanger = latestDiscard
@@ -482,7 +502,7 @@ export function summarizeFrameDanger(state: GameState, viewerSeat: Seat): FrameD
     .sort((a, b) => b.level - a.level || a.seat - b.seat);
 
   const opponentThreats = map.threats
-    .map((t) => buildOpponentThreatEstimate(state, t.seat, t.flushSuit))
+    .map((t) => buildOpponentThreatEstimateFromContext(ctx, t.seat, state.phase, t.flushSuit))
     .sort((a, b) => b.estimatedTenpaiPct - a.estimatedTenpaiPct || a.seat - b.seat);
 
   return {
@@ -496,17 +516,18 @@ export function summarizeFrameDanger(state: GameState, viewerSeat: Seat): FrameD
   };
 }
 
-function buildOpponentThreatEstimate(
-  state: GameState,
+function buildOpponentThreatEstimateFromContext(
+  ctx: DangerContextInput,
   opponentSeat: Seat,
+  phase: GameState['phase'],
   suspectedFlushSuit: Suit | null,
 ): OpponentThreatEstimate {
-  const melds = state.melds[opponentSeat];
+  const melds = ctx.melds[opponentSeat];
   const exposedMelds = melds.length;
-  const discards = state.discards[opponentSeat];
-  const wallRemaining = state.wall.length;
+  const discards = ctx.discards[opponentSeat];
+  const wallRemaining = ctx.wallRemaining;
 
-  if (state.phase === 'waiting') {
+  if (phase === 'waiting') {
     return {
       seat: opponentSeat,
       exposedMelds,

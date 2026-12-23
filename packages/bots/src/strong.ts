@@ -12,6 +12,7 @@ import {
   chiOptions,
   classifyWaitShape,
   createDangerEvaluationCache,
+  estimateOpponentThreatFromContext,
   evaluateTileDangerWithCache,
   faceKey,
   isTerminalOrHonor,
@@ -111,6 +112,15 @@ export const strongBot: Bot<'strong'> = {
     const dangerCtx = dangerCtxFromView(pub);
     const dangerCache = createDangerEvaluationCache(dangerCtx);
     const maxThreat = Math.max(0, ...dangerCache.threats.map((t) => t.level));
+    const threatEstimates = dangerCache.threats.map((t) =>
+      estimateOpponentThreatFromContext(dangerCtx, t.seat, pub.phase, t.flushSuit),
+    );
+    const criticalThreats = threatEstimates.filter((t) => t.pressureLevel === 'critical');
+    const hasCriticalThreat = criticalThreats.length > 0;
+    const criticalFlushSuits = new Set<Suit>();
+    for (const ct of criticalThreats) {
+      if (ct.suspectedFlushSuit !== null) criticalFlushSuits.add(ct.suspectedFlushSuit);
+    }
 
     interface Candidate {
       tile: Tile;
@@ -174,9 +184,13 @@ export const strongBot: Bot<'strong'> = {
     const endgameWall = pub.wallRemaining <= 8;
     const haiteiWindow = pub.wallRemaining <= 4;
     const foldThreshold = isExponential ? 1.55 : 1.8;
-    // In the final 8 wall tiles (<=2 draws per seat), a >=2-shanten hand cannot
-    // realistically complete in time; fold defensively even against moderate threats.
-    const folding = minShanten >= 2 && ((maxThreat >= foldThreshold && lateWall) || endgameWall);
+    // In the final 8 wall tiles (<=2 draws per seat), or against a critical-pressure
+    // opponent inside the last 32 tiles, a >=2-shanten hand folds defensively.
+    const folding =
+      minShanten >= 2 &&
+      ((maxThreat >= foldThreshold && lateWall) ||
+        endgameWall ||
+        (hasCriticalThreat && pub.wallRemaining <= 32));
     const pushing = minShanten === 0 && !allMinDead;
     const faanWeight = pub.rules.faanMin >= 5 ? 2.4 : pub.rules.faanMin >= 3 ? 1.6 : 0.6;
     const expYakuBoost = isExponential && pushing ? 1.15 : 1.0;
@@ -198,12 +212,19 @@ export const strongBot: Bot<'strong'> = {
 
     for (const c of candidates) {
       const isDeadWait = c.shanten >= 0 && c.ukeire === 0;
+      const feedsCriticalFlush =
+        c.tile.kind === 'suit' && criticalFlushSuits.has(c.tile.suit) && c.danger > 0;
       let utility: number;
 
       if (folding) {
-        // Minimize deal-in danger first, keeping hand progression as secondary tiebreak.
+        // Minimize deal-in danger first, heavily penalizing any live tile in a critical flush suit.
+        const criticalFlushPenalty = feedsCriticalFlush ? 45 * expDangerMult : 0;
         utility =
-          -c.danger * 6.0 * expDangerMult - c.shanten * 12.0 + c.ukeire * 0.4 + c.yakuScore * 0.5;
+          -c.danger * 6.0 * expDangerMult -
+          criticalFlushPenalty -
+          c.shanten * 12.0 +
+          c.ukeire * 0.4 +
+          c.yakuScore * 0.5;
       } else {
         // Offensive efficiency: shanten dominates, with live ukeire + yaku targeting + danger penalty.
         const shantenPenalty = isDeadWait ? (c.shanten + 2.5) * 32 : c.shanten * 32;
@@ -228,6 +249,7 @@ export const strongBot: Bot<'strong'> = {
           haiteiWindow && c.shanten === 0 && c.ukeire > 0 && pub.rules.faanMin >= 1 ? 8.0 : 0;
         const baseDangerWeight =
           veryLateWall && pushing ? 0.65 : pushing ? 0.15 : maxThreat >= 1.5 ? 0.85 : 0.35;
+        const criticalFlushPenalty = feedsCriticalFlush && !pushing ? 18 * expDangerMult : 0;
         utility =
           -shantenPenalty +
           ukeireBonus +
@@ -235,6 +257,7 @@ export const strongBot: Bot<'strong'> = {
           waitShapeBonus +
           keishikiBonus +
           haiteiBonus -
+          criticalFlushPenalty -
           c.danger * baseDangerWeight * expDangerMult;
       }
       utility += c.tieBreak * 0.001;
@@ -260,12 +283,21 @@ export const strongBot: Bot<'strong'> = {
     const exposed = pub.melds[seat].length;
     const beforeShanten = shanten({ hand: pub.hand, exposedMelds: exposed, ...special });
     const visible = visibleTilesFromView(pub);
-    const threats = assessOpponentThreats(dangerCtxFromView(pub));
+    const dangerCtx = dangerCtxFromView(pub);
+    const threats = assessOpponentThreats(dangerCtx);
     const maxThreat = Math.max(0, ...threats.map((t) => t.level));
+    const hasCriticalThreat = threats.some(
+      (t) =>
+        estimateOpponentThreatFromContext(dangerCtx, t.seat, pub.phase, t.flushSuit)
+          .pressureLevel === 'critical',
+    );
 
-    // Don't open a far-from-tenpai hand late against a dangerous opponent or in endgame (wall <= 8).
+    // Don't open a far-from-tenpai hand late against a dangerous/critical opponent or in endgame (wall <= 8).
     const lateFold =
-      beforeShanten >= 2 && ((maxThreat >= 2 && pub.wallRemaining <= 16) || pub.wallRemaining <= 8);
+      beforeShanten >= 2 &&
+      ((maxThreat >= 2 && pub.wallRemaining <= 16) ||
+        (hasCriticalThreat && pub.wallRemaining <= 24) ||
+        pub.wallRemaining <= 8);
     if (lateFold) return { kind: 'pass' };
 
     // Preserve concealed special-hand pursuits (七對子 <= 1-shanten or 十三幺 <= 2-shanten).
