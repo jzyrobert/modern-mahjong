@@ -1,12 +1,14 @@
 import {
   type GameState,
   type Seat,
+  type TenpaiQualityGrade,
   type TurnCoachingHint,
   type YakuTarget,
   type YakuTargetId,
   getTurnCoachingHint,
 } from '@mahjong/game-logic';
-import type { Locale } from '../../i18n';
+import type { Locale, MessageCatalog } from '../../i18n';
+import { formatTenpaiGradeBadge } from './tenpaiPreviewHelpers';
 
 export interface PracticeHintGate {
   enabled: boolean;
@@ -83,4 +85,16 @@ export function formatYakuTargets(
     const name = YAKU_TARGET_NAMES[locale][target.id] ?? target.nameZh;
     return `${name}（${target.targetFaan}番 · ${target.progressPct}%）`;
   });
+}
+
+/**
+ * Format a compact inline Tenpai Quality chip for `CoachingHintBar` when
+ * `hint.tenpaiGrade` is present.
+ */
+export function formatCoachingTenpaiGrade(
+  grade: TenpaiQualityGrade | undefined,
+  t: MessageCatalog,
+): string | null {
+  if (!grade) return null;
+  return formatTenpaiGradeBadge(grade, t);
 }

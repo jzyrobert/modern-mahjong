@@ -345,6 +345,17 @@ export interface MessageCatalog {
   calcUpgradeDraw: string;
   calcUpgradeTenpaiBadge: string;
   calcUpgradeTrySwap: string;
+  // Wave 27: Tenpai Quality Grade badges & callouts
+  tenpaiGradeElite: string;
+  tenpaiGradeStrong: string;
+  tenpaiGradePlayable: string;
+  tenpaiGradeWeak: string;
+  tenpaiGradeDead: string;
+  tenpaiCalloutNoLive: string;
+  tenpaiCalloutBelowMin: string;
+  tenpaiCalloutHasDead: string;
+  tenpaiCalloutPartialScorable: string;
+  tenpaiOutsUnit: string;
 }
 
 const EN: MessageCatalog = {
@@ -655,6 +666,16 @@ const EN: MessageCatalog = {
   calcUpgradeDraw: 'Draw',
   calcUpgradeTenpaiBadge: 'Tenpai!',
   calcUpgradeTrySwap: 'Try swap',
+  tenpaiGradeElite: 'Elite',
+  tenpaiGradeStrong: 'Strong',
+  tenpaiGradePlayable: 'Playable',
+  tenpaiGradeWeak: 'Weak',
+  tenpaiGradeDead: 'Dead',
+  tenpaiCalloutNoLive: 'No live tiles left — consider folding or pivoting.',
+  tenpaiCalloutBelowMin: 'No live wait meets the table minimum faan.',
+  tenpaiCalloutHasDead: 'Some waits are already dead (0 left).',
+  tenpaiCalloutPartialScorable: 'Only some waits meet the minimum faan.',
+  tenpaiOutsUnit: 'live',
 };
 
 const ZH_HK: MessageCatalog = {
@@ -955,6 +976,16 @@ const ZH_HK: MessageCatalog = {
   calcUpgradeDraw: '換入',
   calcUpgradeTenpaiBadge: '即聽牌！',
   calcUpgradeTrySwap: '試換',
+  tenpaiGradeElite: '頂級聽牌',
+  tenpaiGradeStrong: '強勢聽牌',
+  tenpaiGradePlayable: '可戰聽牌',
+  tenpaiGradeWeak: '弱聽牌',
+  tenpaiGradeDead: '死聽',
+  tenpaiCalloutNoLive: '已無生張可糊，建議改聽或防守。',
+  tenpaiCalloutBelowMin: '目前生張均未達起糊番數。',
+  tenpaiCalloutHasDead: '部分聽牌已絕張（剩 0 隻）。',
+  tenpaiCalloutPartialScorable: '僅部分聽牌符合起糊番數。',
+  tenpaiOutsUnit: '生張',
 };
 
 const ZH_HANS: MessageCatalog = {
@@ -1255,6 +1286,16 @@ const ZH_HANS: MessageCatalog = {
   calcUpgradeDraw: '换入',
   calcUpgradeTenpaiBadge: '即听牌！',
   calcUpgradeTrySwap: '试换',
+  tenpaiGradeElite: '顶级听牌',
+  tenpaiGradeStrong: '强势听牌',
+  tenpaiGradePlayable: '可战听牌',
+  tenpaiGradeWeak: '弱听牌',
+  tenpaiGradeDead: '死听',
+  tenpaiCalloutNoLive: '已无生张可和，建议改听或防守。',
+  tenpaiCalloutBelowMin: '目前生张均未达起和番数。',
+  tenpaiCalloutHasDead: '部分听牌已绝张（剩 0 张）。',
+  tenpaiCalloutPartialScorable: '仅部分听牌符合起和番数。',
+  tenpaiOutsUnit: '生张',
 };
 
 export const MESSAGES: Record<Locale, MessageCatalog> = {
