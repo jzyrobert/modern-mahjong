@@ -97,6 +97,7 @@ export class MatchRoom extends Server {
       room: this.name ?? null,
       restored: Boolean(snap),
       liveConnections: live.length,
+      diagnostics: this.session.getDiagnostics(),
     });
     if (snap || live.length > 0) {
       await this.dispatch(this.session.reconcileConnections(live));
@@ -187,19 +188,26 @@ export class MatchRoom extends Server {
 
   override async onClose(conn: Connection): Promise<void> {
     this.dropSocketBuckets(conn.id);
-    logEvent('info', 'room_close', { room: this.name ?? null, connId: conn.id });
-    await this.dispatch(this.session.detachConnection(conn.id));
+    const outs = this.session.detachConnection(conn.id);
+    logEvent('info', 'room_close', {
+      room: this.name ?? null,
+      connId: conn.id,
+      diagnostics: this.session.getDiagnostics(),
+    });
+    await this.dispatch(outs);
     if (!this.hasAnyConnection()) await this.unregisterFromLobbyRegistry();
   }
 
   override async onError(conn: Connection, error: unknown): Promise<void> {
     this.dropSocketBuckets(conn.id);
+    const outs = this.session.detachConnection(conn.id);
     logEvent('warn', 'room_ws_error', {
       room: this.name ?? null,
       connId: conn.id,
       error: String(error),
+      diagnostics: this.session.getDiagnostics(),
     });
-    await this.dispatch(this.session.detachConnection(conn.id));
+    await this.dispatch(outs);
     if (!this.hasAnyConnection()) await this.unregisterFromLobbyRegistry();
   }
 
@@ -308,7 +316,10 @@ export class MatchRoom extends Server {
       this.lastRecordedMatchKey = null;
       this.generalBuckets.clear();
       this.chatBuckets.clear();
-      logEvent('info', 'room_dissolved', { room: this.name ?? null });
+      logEvent('info', 'room_dissolved', {
+        room: this.name ?? null,
+        diagnostics: this.session.getDiagnostics(),
+      });
       if (this.ctx?.storage?.deleteAlarm) await this.ctx.storage.deleteAlarm();
       if (this.ctx?.storage?.deleteAll) {
         await this.ctx.storage.deleteAll();

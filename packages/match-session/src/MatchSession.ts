@@ -120,6 +120,18 @@ export interface HandMetadata {
   winnerKind: 'human' | 'bot' | null;
 }
 
+export interface MatchSessionDiagnostics {
+  phase: GameState['phase'];
+  handNo: number;
+  seatedHumans: number;
+  seatedBots: number;
+  spectators: number;
+  recentFrames: number;
+  revokedTokens: number;
+  dissolved: boolean;
+  hasPendingAlarm: boolean;
+}
+
 interface SerializableMatchStats {
   totalHands: number;
   draws: number;
@@ -368,6 +380,28 @@ export class MatchSession {
       matchLength: this.state.rules.matchLength ?? 'endless',
       payoutMode: this.state.rules.payoutMode ?? 'linear',
       extendedYaku: this.state.rules.extendedYaku ?? false,
+    };
+  }
+
+  /** Structured snapshot of live session counters & lifecycle state for observability. */
+  getDiagnostics(): MatchSessionDiagnostics {
+    let seatedHumans = 0;
+    let seatedBots = 0;
+    for (const seat of SEATS) {
+      const slot = this.seats[seat];
+      if (slot.bot !== null && slot.playerId === null) seatedBots++;
+      else if (slot.playerId !== null) seatedHumans++;
+    }
+    return {
+      phase: this.state.phase,
+      handNo: this.handNo,
+      seatedHumans,
+      seatedBots,
+      spectators: this.spectators.size,
+      recentFrames: this.spectatorHistory.length,
+      revokedTokens: this.revokedTokens.size,
+      dissolved: this.dissolved,
+      hasPendingAlarm: this.computeSoonestAlarmDeadline() !== null,
     };
   }
 
@@ -1500,7 +1534,7 @@ export class MatchSession {
     this.stateRevision++;
   }
 
-  private maybeScheduleAlarm(): Outbound[] {
+  private computeSoonestAlarmDeadline(): number | null {
     let soonest: number | null = null;
     if (this.state.phase === 'awaitingClaims' && this.state.pendingClaims) {
       const pending = this.state.pendingClaims;
@@ -1533,6 +1567,11 @@ export class MatchSession {
       const deadline = this.abandonedSinceMs + this.abandonedRoomTtlMs;
       if (soonest === null || deadline < soonest) soonest = deadline;
     }
+    return soonest;
+  }
+
+  private maybeScheduleAlarm(): Outbound[] {
+    const soonest = this.computeSoonestAlarmDeadline();
     if (soonest === this.lastEmittedDeadline) return [];
     const hadAlarm = this.lastEmittedDeadline !== null;
     this.lastEmittedDeadline = soonest;

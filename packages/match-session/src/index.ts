@@ -6,6 +6,7 @@ export {
   migrateMatchSessionSnapshot,
   type HandMetadata,
   type LiveConnectionInfo,
+  type MatchSessionDiagnostics,
   type MatchSessionOptions,
   type MatchSessionSnapshot,
   type Outbound,

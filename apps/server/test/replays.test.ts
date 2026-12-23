@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type HandleReplaysOptions,
   REPLAY_LIST_MAX_LIMIT,
+  REPLAY_LIST_MAX_MIN_FAAN,
   REPLAY_LIST_MAX_OFFSET,
   REPLAY_LIST_MAX_QUERY_LEN,
   REPLAY_VIEW_DEDUP_MAX_KEYS,
@@ -757,5 +758,108 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
     const tooLongQ = 'a'.repeat(REPLAY_LIST_MAX_QUERY_LEN + 1);
     const rejectedQ = await callReplays(env, `/replays?q=${tooLongQ}`);
     expect(rejectedQ?.status).toBe(400);
+  });
+
+  it('filters GET /replays by ?mode= and ?minFaan= alongside ?q=, ?sort=, ?limit=, ?offset= and rejects invalid filters with 400', async () => {
+    vi.useFakeTimers();
+    const seedReplay = async (
+      idx: number,
+      title: string,
+      joinKind: 'online' | 'solo' | 'lan',
+      faan: number | null,
+    ) => {
+      vi.setSystemTime(12_000_000 + idx * 5_000);
+      const base = sampleReplayEnvelope({ title });
+      const frames =
+        faan === null
+          ? base.record.frames
+          : [
+              ...base.record.frames,
+              {
+                seq: 2,
+                ts: 2_400,
+                state: { phase: 'resolved', lastResult: { kind: 'win', faan } },
+                events: [{ t: 'won', faan }],
+              },
+            ];
+      const res = await callReplays(env, '/replays', {
+        method: 'POST',
+        headers: { 'CF-Connecting-IP': `198.51.100.${50 + idx}` },
+        body: JSON.stringify({
+          ...base,
+          record: {
+            ...base.record,
+            header: { ...base.record.header, joinKind },
+            frames,
+          },
+        }),
+      });
+      expect(res?.status).toBe(201);
+      return ((await res!.json()) as { id: string }).id;
+    };
+
+    const idOnlineHigh = await seedReplay(0, 'Dragon Flush Table', 'online', 8);
+    const idOnlineLow = await seedReplay(1, 'Dragon Chicken Table', 'online', 0);
+    const idSoloMid = await seedReplay(2, 'Dragon Solo Practice', 'solo', 4);
+    const idLanDraw = await seedReplay(3, 'Dragon LAN Draw', 'lan', null);
+
+    // Bump views on idSoloMid to verify combined sort=views + mode/minFaan filters.
+    await callReplays(env, `/replays/${idSoloMid}`, {
+      headers: { 'CF-Connecting-IP': '203.0.113.51' },
+    });
+    await callReplays(env, `/replays/${idOnlineHigh}`, {
+      headers: { 'CF-Connecting-IP': '203.0.113.52' },
+    });
+    await callReplays(env, `/replays/${idOnlineHigh}`, {
+      headers: { 'CF-Connecting-IP': '203.0.113.53' },
+    });
+
+    // ?mode= filters cleanly across online, solo, lan.
+    const onlineOnly = (await (await callReplays(env, '/replays?mode=online'))!.json()) as {
+      replays: Array<{ id: string; mode: string }>;
+    };
+    expect(onlineOnly.replays.map((r) => r.id)).toEqual([idOnlineLow, idOnlineHigh]);
+
+    const soloOnly = (await (await callReplays(env, '/replays?mode=solo'))!.json()) as {
+      replays: Array<{ id: string }>;
+    };
+    expect(soloOnly.replays.map((r) => r.id)).toEqual([idSoloMid]);
+
+    const lanOnly = (await (await callReplays(env, '/replays?mode=lan'))!.json()) as {
+      replays: Array<{ id: string }>;
+    };
+    expect(lanOnly.replays.map((r) => r.id)).toEqual([idLanDraw]);
+
+    // ?minFaan= filters accurately (excludes drawn-only NULL max_faan and lower faan).
+    const faan4Plus = (await (await callReplays(env, '/replays?minFaan=4&sort=views'))!.json()) as {
+      replays: Array<{ id: string; maxFaan: number }>;
+    };
+    expect(faan4Plus.replays.map((r) => r.id)).toEqual([idOnlineHigh, idSoloMid]);
+
+    const faan0Plus = (await (await callReplays(env, '/replays?minFaan=0'))!.json()) as {
+      replays: Array<{ id: string }>;
+    };
+    expect(faan0Plus.replays.map((r) => r.id)).toEqual([idSoloMid, idOnlineLow, idOnlineHigh]);
+
+    // Combined ?mode=online&minFaan=3&q=dragon&sort=views&limit=5&offset=0.
+    const combined = (await (await callReplays(
+      env,
+      '/replays?mode=online&minFaan=3&q=dragon&sort=views&limit=5&offset=0',
+    ))!.json()) as { replays: Array<{ id: string }> };
+    expect(combined.replays.map((r) => r.id)).toEqual([idOnlineHigh]);
+
+    // Invalid ?mode= and ?minFaan= values return 400.
+    for (const badMode of ['tutorial', 'pvp', 'ONLINE', "online' OR 1=1"]) {
+      const res = await callReplays(env, `/replays?mode=${encodeURIComponent(badMode)}`);
+      expect(res?.status, `mode=${badMode}`).toBe(400);
+    }
+    for (const badMinFaan of ['-1', '1.5', 'abc', String(REPLAY_LIST_MAX_MIN_FAAN + 1)]) {
+      const res = await callReplays(env, `/replays?minFaan=${encodeURIComponent(badMinFaan)}`);
+      expect(res?.status, `minFaan=${badMinFaan}`).toBe(400);
+    }
+    // Boundary minFaan=100 is accepted (200, empty).
+    const maxBoundary = await callReplays(env, `/replays?minFaan=${REPLAY_LIST_MAX_MIN_FAAN}`);
+    expect(maxBoundary?.status).toBe(200);
+    expect(((await maxBoundary!.json()) as { replays: unknown[] }).replays).toEqual([]);
   });
 });

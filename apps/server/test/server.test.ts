@@ -1714,4 +1714,65 @@ describe('MatchRoom DO hardening & lifecycle', () => {
       warnSpy.mockRestore();
     }
   });
+
+  it('includes MatchSession diagnostics in room_start, room_close, room_ws_error, and room_dissolved structured logs', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const { room, addConn, removeConn } = mountMatchRoom({ code: 'DIAG1' });
+      const host = addConn('cHost');
+      const spec = addConn('cSpec');
+      await room.onStart();
+      await room.onMessage(
+        host as never,
+        JSON.stringify({ t: 'hello', playerId: 'pHost', displayName: 'Host', matchCode: 'DIAG1' }),
+      );
+      await room.onMessage(
+        spec as never,
+        JSON.stringify({
+          t: 'hello',
+          playerId: 'pSpec',
+          displayName: 'Spec',
+          matchCode: 'DIAG1',
+          spectate: true,
+        }),
+      );
+
+      // WebSocket error emits room_ws_error with structured diagnostics.
+      removeConn('cSpec');
+      await room.onError(spec as never, new Error('socket hang up'));
+      const errLogs = warnSpy.mock.calls.map(
+        (c) => JSON.parse(String(c[0])) as Record<string, unknown>,
+      );
+      const wsErr = errLogs.find((e) => e.event === 'room_ws_error');
+      expect(wsErr?.diagnostics).toMatchObject({
+        phase: 'waiting',
+        seatedHumans: 1,
+        spectators: 0,
+        dissolved: false,
+      });
+
+      // Host leaves -> dissolves room and logs room_dissolved with diagnostics.dissolved = true.
+      removeConn('cHost');
+      await room.onMessage(host as never, JSON.stringify({ t: 'leave' }));
+      const infoLogs = logSpy.mock.calls.map(
+        (c) => JSON.parse(String(c[0])) as Record<string, unknown>,
+      );
+      expect(infoLogs.find((e) => e.event === 'room_start')?.diagnostics).toMatchObject({
+        phase: 'waiting',
+        handNo: 0,
+        dissolved: false,
+      });
+      expect(infoLogs.find((e) => e.event === 'room_dissolved')?.diagnostics).toMatchObject({
+        phase: 'waiting',
+        seatedHumans: 0,
+        spectators: 0,
+        dissolved: true,
+        hasPendingAlarm: false,
+      });
+    } finally {
+      logSpy.mockRestore();
+      warnSpy.mockRestore();
+    }
+  });
 });
