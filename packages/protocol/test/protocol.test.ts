@@ -3,11 +3,14 @@ import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
 import {
   BOT_NAME_POOL,
+  CLOUD_REPLAY_SORTS,
   CODE_ALPHABET,
   type ClientMessage,
   type CloudReplayDeleteResponse,
   type CloudReplayListItem,
   type CloudReplayListResponse,
+  type CloudReplayMetaResponse,
+  type CloudReplaySort,
   type CloudReplaySummary,
   type LobbyAggregateSummary,
   type LobbyRoomPreviewResponse,
@@ -29,6 +32,8 @@ import {
   cloudReplayDeleteResponseSchema,
   type cloudReplayListItemSchema,
   cloudReplayListResponseSchema,
+  cloudReplayMetaResponseSchema,
+  cloudReplaySortSchema,
   cloudReplaySummarySchema,
   cloudReplayUploadSchema,
   generateMatchCode,
@@ -813,8 +818,12 @@ describe('protocol — full schema strictness & compile-time type-parity audit',
     AssertAssignable<ReplayMode, z.infer<typeof replayModeSchema>>,
     AssertAssignable<z.infer<typeof replayEncodingSchema>, ReplayEncoding>,
     AssertAssignable<ReplayEncoding, z.infer<typeof replayEncodingSchema>>,
+    AssertAssignable<z.infer<typeof cloudReplaySortSchema>, CloudReplaySort>,
+    AssertAssignable<CloudReplaySort, z.infer<typeof cloudReplaySortSchema>>,
     AssertAssignable<z.infer<typeof cloudReplaySummarySchema>, CloudReplaySummary>,
     AssertAssignable<CloudReplaySummary, z.infer<typeof cloudReplaySummarySchema>>,
+    AssertAssignable<z.infer<typeof cloudReplayMetaResponseSchema>, CloudReplayMetaResponse>,
+    AssertAssignable<CloudReplayMetaResponse, z.infer<typeof cloudReplayMetaResponseSchema>>,
     AssertAssignable<
       NormalizeOptional<z.infer<typeof cloudReplayListItemSchema>>,
       CloudReplayListItem
@@ -830,6 +839,10 @@ describe('protocol — full schema strictness & compile-time type-parity audit',
     AssertAssignable<z.infer<typeof statsEventSchema>, StatsEvent>,
     AssertAssignable<StatsEvent, z.infer<typeof statsEventSchema>>,
   ] = [
+    true,
+    true,
+    true,
+    true,
     true,
     true,
     true,
@@ -877,6 +890,57 @@ describe('protocol — full schema strictness & compile-time type-parity audit',
     for (const bad of ['delta-v2', 'FULL', '', 1, null]) {
       expect(replayEncodingSchema.safeParse(bad).success).toBe(false);
     }
+
+    // CLOUD_REPLAY_SORTS / cloudReplaySortSchema accept exact enum ('recent' | 'views' | 'faan').
+    expect(CLOUD_REPLAY_SORTS).toEqual(['recent', 'views', 'faan']);
+    for (const sort of CLOUD_REPLAY_SORTS) {
+      expect(cloudReplaySortSchema.safeParse(sort).success).toBe(true);
+    }
+    for (const bad of ['newest', 'FAAN', '', 0, null]) {
+      expect(cloudReplaySortSchema.safeParse(bad).success).toBe(false);
+    }
+
+    // cloudReplayMetaResponseSchema accepts full/delta-v1 with summary or null summary and rejects invalid bounds.
+    const validMeta = {
+      ok: true as const,
+      id: 'AbCdEf1234',
+      title: 'High Faan Match',
+      createdAt: 1_700_000_000_000,
+      views: 12,
+      encoding: 'delta-v1' as const,
+      byteLength: 18_432,
+      summary: { handsCount: 4, maxFaan: 10, mode: 'online' as const },
+    };
+    expect(cloudReplayMetaResponseSchema.safeParse(validMeta).success).toBe(true);
+    expect(
+      cloudReplayMetaResponseSchema.safeParse({
+        ...validMeta,
+        title: null,
+        encoding: 'full',
+        summary: null,
+      }).success,
+    ).toBe(true);
+    expect(cloudReplayMetaResponseSchema.safeParse({ ...validMeta, ok: false }).success).toBe(
+      false,
+    );
+    expect(cloudReplayMetaResponseSchema.safeParse({ ...validMeta, id: 'bad!' }).success).toBe(
+      false,
+    );
+    expect(cloudReplayMetaResponseSchema.safeParse({ ...validMeta, views: -1 }).success).toBe(
+      false,
+    );
+    expect(cloudReplayMetaResponseSchema.safeParse({ ...validMeta, byteLength: -1 }).success).toBe(
+      false,
+    );
+    expect(
+      cloudReplayMetaResponseSchema.safeParse({ ...validMeta, encoding: 'gzip' }).success,
+    ).toBe(false);
+    expect(
+      cloudReplayMetaResponseSchema.safeParse({
+        ...validMeta,
+        summary: { handsCount: 4, maxFaan: 10, mode: 'online', extra: true },
+      }).success,
+    ).toBe(false);
 
     // cloudReplayListResponseSchema accepts legacy { replays } and paginated { replays, totalCount, hasMore },
     // while rejecting negative/non-integer totalCount or non-boolean hasMore.

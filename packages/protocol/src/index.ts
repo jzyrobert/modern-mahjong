@@ -782,6 +782,10 @@ export const REPLAY_ENCODINGS = ['full', 'delta-v1'] as const;
 export type ReplayEncoding = (typeof REPLAY_ENCODINGS)[number];
 export const replayEncodingSchema = z.enum(REPLAY_ENCODINGS);
 
+export const CLOUD_REPLAY_SORTS = ['recent', 'views', 'faan'] as const;
+export type CloudReplaySort = (typeof CLOUD_REPLAY_SORTS)[number];
+export const cloudReplaySortSchema = z.enum(CLOUD_REPLAY_SORTS);
+
 export const cloudReplaySummarySchema = z
   .object({
     handsCount: z.number().int().min(0).max(10_000),
@@ -956,6 +960,29 @@ export interface CloudReplayResponse {
   views: number;
   payload: Omit<CloudReplayUpload, 'title'>;
 }
+
+/** Lightweight metadata response served by `GET /replays/:id/meta` without full frame payloads. */
+export interface CloudReplayMetaResponse {
+  ok: true;
+  id: string;
+  title: string | null;
+  createdAt: number;
+  views: number;
+  encoding: ReplayEncoding;
+  byteLength: number;
+  summary: CloudReplaySummary | null;
+}
+
+export const cloudReplayMetaResponseSchema = z.object({
+  ok: z.literal(true),
+  id: z.string().regex(REPLAY_ID_RE),
+  title: z.string().nullable(),
+  createdAt: z.number().int().min(0),
+  views: z.number().int().min(0),
+  encoding: replayEncodingSchema,
+  byteLength: z.number().int().min(0),
+  summary: cloudReplaySummarySchema.nullable(),
+});
 
 export interface CloudReplayListItem {
   id: string;

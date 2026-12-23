@@ -17,6 +17,7 @@ import {
   REPLAY_MAX_BYTES,
   type ServerMessage,
   cloudReplayDeleteResponseSchema,
+  cloudReplayMetaResponseSchema,
   isValidMatchCode,
   lobbyAggregateSchema,
   lobbyRoomPreviewResponseSchema,
@@ -51,7 +52,12 @@ import worker, {
   resetLobbiesRateLimits,
   resetQuickMatchRateLimits,
 } from '../src/index.js';
-import { replayEtag, replayRawEtag, resetReplayRateLimits } from '../src/replays.js';
+import {
+  replayEtag,
+  replayMetaEtag,
+  replayRawEtag,
+  resetReplayRateLimits,
+} from '../src/replays.js';
 import { resetStatsRateLimits, resetStatsSummaryCache } from '../src/stats.js';
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
@@ -649,6 +655,59 @@ describe('full-worker end-to-end integration (index.ts + real LobbyRegistry DO +
     assertHardenedHeaders(deltaRawHead, 'ray-rep-delta-raw-head');
     expect(deltaRawHead.headers.get('X-Replay-Encoding')).toBe('delta-v1');
     expect(await deltaRawHead.text()).toBe('');
+
+    // 5c. Highest-faan sort (`?sort=faan`) and lightweight `GET`/`HEAD`/`OPTIONS /replays/:id/meta` (+ 304) through full Worker stack.
+    const faanSortedRes = await call('/replays?sort=faan', {}, 'ray-rep-faan-sort');
+    expect(faanSortedRes.status).toBe(200);
+    assertHardenedHeaders(faanSortedRes, 'ray-rep-faan-sort');
+    const faanSortedData = (await faanSortedRes.json()) as {
+      replays: Array<{ id: string; maxFaan: number | null }>;
+    };
+    expect(faanSortedData.replays.map((r) => r.id)).toEqual([createdDelta.id, created.id]);
+
+    const deltaMetaGet = await call(`/replays/${createdDelta.id}/meta`, {}, 'ray-rep-meta-get');
+    expect(deltaMetaGet.status).toBe(200);
+    assertHardenedHeaders(deltaMetaGet, 'ray-rep-meta-get');
+    expect(deltaMetaGet.headers.get('Cache-Control')).toBe('public, max-age=30');
+    expect(deltaMetaGet.headers.get('X-Replay-Encoding')).toBe('delta-v1');
+    expect(deltaMetaGet.headers.get('ETag')).toBe(replayMetaEtag(createdDelta.id, 1));
+    const deltaMetaBody = cloudReplayMetaResponseSchema.parse(await deltaMetaGet.json());
+    expect(deltaMetaBody).toMatchObject({
+      ok: true,
+      id: createdDelta.id,
+      title: 'Full Worker E2E Compact Flush',
+      views: 1,
+      encoding: 'delta-v1',
+      summary: { handsCount: 4, maxFaan: 9, mode: 'online' },
+    });
+    expect(deltaMetaBody.byteLength).toBeGreaterThan(0);
+
+    const deltaMetaHead = await call(
+      `/replays/${createdDelta.id}/meta`,
+      { method: 'HEAD' },
+      'ray-rep-meta-head',
+    );
+    expect(deltaMetaHead.status).toBe(200);
+    assertHardenedHeaders(deltaMetaHead, 'ray-rep-meta-head');
+    expect(deltaMetaHead.headers.get('X-Replay-Encoding')).toBe('delta-v1');
+    expect(await deltaMetaHead.text()).toBe('');
+
+    const deltaMeta304 = await call(
+      `/replays/${createdDelta.id}/meta`,
+      { headers: { 'If-None-Match': replayMetaEtag(createdDelta.id, 1) } },
+      'ray-rep-meta-304',
+    );
+    expect(deltaMeta304.status).toBe(304);
+    assertHardenedHeaders(deltaMeta304, 'ray-rep-meta-304');
+
+    const deltaMetaOpt = await call(
+      `/replays/${createdDelta.id}/meta`,
+      { method: 'OPTIONS' },
+      'ray-rep-meta-opt',
+    );
+    expect(deltaMetaOpt.status).toBe(200);
+    assertHardenedHeaders(deltaMetaOpt, 'ray-rep-meta-opt');
+    expect(deltaMetaOpt.headers.get('Access-Control-Allow-Methods')).toBe('GET, HEAD, OPTIONS');
     const deltaFetched = (await deltaGet.json()) as {
       views: number;
       payload: { encoding?: string; summary?: unknown; compactFrames?: unknown };
