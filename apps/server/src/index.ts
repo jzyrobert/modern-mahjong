@@ -39,6 +39,7 @@ const PARTY_PATH_RE = /^\/parties\/([^/]+)\/([^/]+)(?:\/.*)?$/;
 const MAX_QUICK_MATCH_BYTES = 1024;
 const quickMatchLimiter = new SlidingWindowLimiter(20, 60_000);
 const lobbiesLimiter = new SlidingWindowLimiter(60, 60_000);
+const healthCheckLimiter = new SlidingWindowLimiter(30, 60_000);
 
 /** Reset per-isolate `/quick-match` rate limiter (exported for unit tests). */
 export function resetQuickMatchRateLimits(): void {
@@ -48,6 +49,11 @@ export function resetQuickMatchRateLimits(): void {
 /** Reset per-isolate `/lobbies` rate limiter (exported for unit tests). */
 export function resetLobbiesRateLimits(): void {
   lobbiesLimiter.reset();
+}
+
+/** Reset per-isolate `/health?check=db` rate limiter (exported for unit tests). */
+export function resetHealthCheckRateLimits(): void {
+  healthCheckLimiter.reset();
 }
 
 export default {
@@ -105,20 +111,109 @@ async function handleRequest(
   const pathname = normalizePathname(url.pathname);
 
   // Lightweight health / uptime-monitor / deploy-verification endpoint.
+  // Default `GET`/`HEAD /health` is zero-query instant; `?check=db` (or `?check=1`)
+  // performs a rate-limited live D1 connectivity check (`SELECT 1 AS ok`).
   if (pathname === '/health') {
     if (req.method === 'OPTIONS') return corsPreflightResponse('GET, HEAD, OPTIONS');
-    if (req.method === 'HEAD') {
-      return new Response(null, { status: 200, headers: CORS_JSON_HEADERS });
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      return methodNotAllowedResponse('GET, HEAD, OPTIONS');
     }
-    if (req.method !== 'GET') return methodNotAllowedResponse('GET, HEAD, OPTIONS');
-    const d1 = Boolean(env.STATS ?? env.STATS_DB);
-    return jsonResponse({
-      ok: true,
-      d1,
-      statsConfigured: d1,
-      lobbiesConfigured: Boolean(env.LobbyRegistry),
-      protocolVersion: PROTOCOL_VERSION,
-    });
+    const checkParam = url.searchParams.get('check')?.trim().toLowerCase();
+    const checkDb = checkParam === 'db' || checkParam === '1';
+    const db = env.STATS ?? env.STATS_DB;
+    const d1 = Boolean(db);
+    const lobbiesConfigured = Boolean(env.LobbyRegistry);
+
+    if (!checkDb) {
+      if (req.method === 'HEAD') {
+        return new Response(null, { status: 200, headers: CORS_JSON_HEADERS });
+      }
+      return jsonResponse({
+        ok: true,
+        d1,
+        statsConfigured: d1,
+        lobbiesConfigured,
+        protocolVersion: PROTOCOL_VERSION,
+      });
+    }
+
+    const ip = clientIpOf(req);
+    const limit = healthCheckLimiter.check(ip, Date.now());
+    if (!limit.allowed) {
+      logEvent('warn', 'health_check_rate_limited', {
+        requestId,
+        retryAfterSec: limit.retryAfterSec,
+      });
+      if (req.method === 'HEAD') {
+        return new Response(null, {
+          status: 429,
+          headers: { ...CORS_JSON_HEADERS, 'Retry-After': String(limit.retryAfterSec) },
+        });
+      }
+      return jsonResponse(
+        { error: 'too many health check requests' },
+        { status: 429, headers: { 'Retry-After': String(limit.retryAfterSec) } },
+      );
+    }
+
+    if (!db) {
+      if (req.method === 'HEAD') {
+        return new Response(null, { status: 503, headers: CORS_JSON_HEADERS });
+      }
+      return jsonResponse(
+        {
+          ok: false,
+          d1: false,
+          d1Healthy: false,
+          statsConfigured: false,
+          lobbiesConfigured,
+          protocolVersion: PROTOCOL_VERSION,
+          error: 'database not configured',
+        },
+        { status: 503 },
+      );
+    }
+
+    const started = Date.now();
+    try {
+      await db.batch([db.prepare('SELECT 1 AS ok').bind()]);
+      const d1LatencyMs = Math.max(0, Date.now() - started);
+      if (req.method === 'HEAD') {
+        return new Response(null, { status: 200, headers: CORS_JSON_HEADERS });
+      }
+      return jsonResponse({
+        ok: true,
+        d1: true,
+        d1Healthy: true,
+        d1LatencyMs,
+        statsConfigured: true,
+        lobbiesConfigured,
+        protocolVersion: PROTOCOL_VERSION,
+      });
+    } catch (e) {
+      const d1LatencyMs = Math.max(0, Date.now() - started);
+      logEvent('error', 'health_db_check_failed', {
+        requestId,
+        d1LatencyMs,
+        error: String(e),
+      });
+      if (req.method === 'HEAD') {
+        return new Response(null, { status: 503, headers: CORS_JSON_HEADERS });
+      }
+      return jsonResponse(
+        {
+          ok: false,
+          d1: true,
+          d1Healthy: false,
+          d1LatencyMs,
+          statsConfigured: true,
+          lobbiesConfigured,
+          protocolVersion: PROTOCOL_VERSION,
+          error: 'database check failed',
+        },
+        { status: 503 },
+      );
+    }
   }
 
   // Play statistics: client beacons + the admin dashboard (`stats.ts`).
