@@ -1,25 +1,35 @@
 import { type ClaimAnalysis, analyzeClaimDecision } from './analysis.js';
 import { canScoredHu, legalClaimsFor } from './claims.js';
+import { type WinningHandDecomposition, decomposeWinningHand } from './decomposition.js';
+import type { Meld } from './hand.js';
 import { type DiscardScore, rankDiscards, ukeire, waitTiles } from './heuristic.js';
 import { mulberry32 } from './rng.js';
+import { EXTENDED_YAKU_RULE_NAMES, SCORING_RULES, type ScoringRule } from './scoring-catalog.js';
+import { scoreHand } from './scoring-core.js';
 import { shanten } from './shanten.js';
 import {
   type Claim,
   DEFAULT_RULES,
+  type FaanBreakdown,
   type GameState,
   type RuleConfig,
   type Seat,
   emptyState,
 } from './state.js';
 import {
+  type Copy,
   DRAGONS,
+  type Dragon,
   HONORS,
   type Honor,
   SUITS,
   type Suit,
   type SuitRank,
   type Tile,
+  WINDS,
+  type Wind,
   buildWall,
+  faceKey,
   sameFace,
   sortHand,
   tileLabel,
@@ -680,4 +690,267 @@ function fnv1a32(input: string): number {
     h = Math.imul(h, 0x01000193);
   }
   return h >>> 0;
+}
+
+export interface PatternQuiz {
+  kind: 'score-faan';
+  seedKey: string;
+  /** Featured catalog pattern name (e.g. `'混一色'`, `'對對和'`, `'七對子'`). */
+  featuredRule: string;
+  /** Concealed tiles prior to the winning tile (`13 - melds.length * 3` sorted tiles). */
+  concealed: Tile[];
+  /** Exposed or concealed melds belonging to the winning seat. */
+  melds: Meld[];
+  /** The tile that completed the winning hand. */
+  winningTile: Tile;
+  /** Complete concealed hand including `winningTile` (sorted). */
+  fullConcealed: Tile[];
+  /** True for self-draw (自摸), false for discard win (榮和). */
+  selfDraw: boolean;
+  /** True when winning by robbing an opponent's promoted kong (搶槓). */
+  robbingKong: boolean;
+  /** True when winning on the last live wall tile (海底撈月). */
+  lastTile: boolean;
+  /** Consecutive kong-replacement draws (`0`, `1` = 槓上開花, `2` = 槓上槓). */
+  gangReplacementCount: number;
+  /** Winning player's seat wind. */
+  seatWind: Wind;
+  /** Prevailing round wind. */
+  prevailingWind: Wind;
+  /** Rule configuration active for scoring this hand. */
+  rules: RuleConfig;
+  /** Exact ground-truth faan computed by `scoreHand`. */
+  correctFaan: number;
+  /** Exact `scoreHand` faan breakdown. */
+  breakdown: FaanBreakdown[];
+  /** Optimal visual group decomposition from `decomposeWinningHand`. */
+  decomposition: WinningHandDecomposition;
+  /** 4 sorted unique non-negative multiple-choice faan options containing `correctFaan`. */
+  choices: number[];
+  /** Concise explanation summarizing the scored patterns and total faan. */
+  explanation: string;
+}
+
+const QUIZ_ELIGIBLE_RULES: readonly ScoringRule[] = SCORING_RULES.filter(
+  (r) => r.category !== 'blessing',
+);
+
+function permuteList<T>(items: readonly T[], rand: () => number): T[] {
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    const tmp = out[i]!;
+    out[i] = out[j]!;
+    out[j] = tmp;
+  }
+  return out;
+}
+
+function remapTile(
+  tile: Tile,
+  suitMap: Readonly<Record<Suit, Suit>>,
+  dragonMap: Readonly<Record<Dragon, Dragon>>,
+  windMap: Readonly<Record<Wind, Wind>>,
+  copyCounts: Uint8Array,
+): Tile {
+  let mapped: Tile;
+  if (tile.kind === 'suit') {
+    mapped = { kind: 'suit', suit: suitMap[tile.suit], rank: tile.rank, copy: 0 };
+  } else if (tile.honor === 'Z' || tile.honor === 'F' || tile.honor === 'B') {
+    mapped = { kind: 'honor', honor: dragonMap[tile.honor], copy: 0 };
+  } else {
+    mapped = { kind: 'honor', honor: windMap[tile.honor], copy: 0 };
+  }
+  const k = faceKey(mapped);
+  const copy = Math.min(3, copyCounts[k]!) as Copy;
+  copyCounts[k] = copy + 1;
+  return { ...mapped, copy };
+}
+
+function buildPlausibleFaanChoices(correctFaan: number, rand: () => number): number[] {
+  const maxChoice = Math.max(13, correctFaan);
+  const offsets =
+    correctFaan >= 12
+      ? [-5, -4, -3, -2, -1, 1]
+      : correctFaan <= 2
+        ? [1, 2, 3, 4, -1]
+        : [-2, -1, 1, 2, -3, 3, -4, 4];
+  const shuffled = permuteList(offsets, rand);
+  const picked = new Set<number>([correctFaan]);
+  for (const delta of shuffled) {
+    if (picked.size >= 4) break;
+    const candidate = correctFaan + delta;
+    if (candidate >= 1 && candidate <= maxChoice) {
+      picked.add(candidate);
+    }
+  }
+  for (let v = 1; picked.size < 4 && v <= maxChoice; v++) {
+    picked.add(v);
+  }
+  return [...picked].sort((a, b) => a - b);
+}
+
+/**
+ * Generate a fast (<5ms), deterministic HK Mahjong winning-hand scoring quiz
+ * (`kind: 'score-faan'`) from any date key or numeric seed. Draws from
+ * `SCORING_RULES`, applies deterministic suit/dragon/wind permutations and
+ * realistic win-condition context, verifies exact ground-truth faan via
+ * `scoreHand` and structure via `decomposeWinningHand`, and returns 4 distinct
+ * plausible faan multiple-choice options.
+ */
+export function generatePatternQuiz(seedOrDateKey: string | number): PatternQuiz {
+  const seedKey = String(seedOrDateKey);
+  const hash = fnv1a32(`pattern-quiz:${seedKey}`);
+  const rand = mulberry32(hash);
+
+  const rule = QUIZ_ELIGIBLE_RULES[Math.floor(rand() * QUIZ_ELIGIBLE_RULES.length)]!;
+  const permSuits = permuteList(SUITS, rand);
+  const suitMap: Record<Suit, Suit> = {
+    man: permSuits[0]!,
+    pin: permSuits[1]!,
+    sou: permSuits[2]!,
+  };
+  const permDragons = permuteList(DRAGONS, rand);
+  const dragonMap: Record<Dragon, Dragon> = {
+    Z: permDragons[0]!,
+    F: permDragons[1]!,
+    B: permDragons[2]!,
+  };
+  const permWinds = permuteList(WINDS, rand);
+  const windMap: Record<Wind, Wind> = {
+    E: permWinds[0]!,
+    S: permWinds[1]!,
+    W: permWinds[2]!,
+    N: permWinds[3]!,
+  };
+
+  const copyCounts = new Uint8Array(34);
+  const concealed = sortHand(
+    rule.example.concealed.map((t) => remapTile(t, suitMap, dragonMap, windMap, copyCounts)),
+  );
+  const melds: Meld[] = rule.example.melds.map((m) => ({
+    kind: m.kind,
+    tiles: m.tiles.map((t) => remapTile(t, suitMap, dragonMap, windMap, copyCounts)),
+    ...(m.kind !== 'gang-concealed' ? { from: 3 as const } : {}),
+  }));
+  const winningTile = remapTile(rule.example.winningTile, suitMap, dragonMap, windMap, copyCounts);
+  const fullConcealed = sortHand([...concealed, winningTile]);
+
+  let selfDraw = rand() < 0.5;
+  let robbingKong = false;
+  let lastTile = false;
+  let gangReplacementCount = 0;
+  let prevailingWind: Wind = windMap.E;
+  let seatWind: Wind = windMap.E;
+
+  switch (rule.name) {
+    case '自摸':
+    case '四暗刻':
+      selfDraw = true;
+      break;
+    case '搶槓':
+      selfDraw = false;
+      robbingKong = true;
+      break;
+    case '海底撈月':
+      lastTile = true;
+      break;
+    case '槓上開花':
+      selfDraw = true;
+      gangReplacementCount = 1;
+      break;
+    case '槓上槓':
+      selfDraw = true;
+      gangReplacementCount = 2;
+      break;
+    case '全求人':
+      selfDraw = false;
+      break;
+    case '圈風':
+      prevailingWind = windMap.E;
+      seatWind = rand() < 0.35 ? windMap.E : windMap.S;
+      break;
+    case '門風':
+      prevailingWind = rand() < 0.35 ? windMap.S : windMap.E;
+      seatWind = windMap.S;
+      break;
+    default: {
+      prevailingWind = WINDS[Math.floor(rand() * 4)]!;
+      seatWind = WINDS[Math.floor(rand() * 4)]!;
+      break;
+    }
+  }
+
+  const extendedYaku = EXTENDED_YAKU_RULE_NAMES.has(rule.name);
+  const rules: RuleConfig = {
+    ...DEFAULT_RULES,
+    faanMin: 0,
+    faanMax: 13,
+    allowSevenPairs: true,
+    allowThirteenOrphans: true,
+    extendedYaku,
+  };
+
+  const winner = WINDS.indexOf(seatWind) as Seat;
+  const filler: Tile = { kind: 'suit', suit: 'sou', rank: 1, copy: 3 };
+  const hands: Record<Seat, Tile[]> = { 0: [], 1: [], 2: [], 3: [] };
+  hands[winner] = concealed;
+  const allMelds: Record<Seat, Meld[]> = { 0: [], 1: [], 2: [], 3: [] };
+  allMelds[winner] = melds;
+  const discards: Record<Seat, Tile[]> = { 0: [], 1: [], 2: [], 3: [] };
+  // Non-empty discard river prevents spurious 天糊/地糊/人糊 bonuses.
+  discards[winner] = [filler];
+
+  const state: GameState = {
+    ...emptyState(rules),
+    phase: 'turn',
+    dealer: 0,
+    prevailingWind,
+    turn: winner,
+    hasDrawn: true,
+    drewThisTurn: selfDraw,
+    hands,
+    melds: allMelds,
+    discards,
+    wall: lastTile ? [] : [filler],
+    deadWall: [filler],
+    gangReplacementCount,
+  };
+
+  const scored = scoreHand({
+    state,
+    winner,
+    winningTile,
+    selfDraw,
+    ...(robbingKong ? { robbingKong: true } : {}),
+  });
+  const decomposition = decomposeWinningHand(fullConcealed, melds, rules);
+  if (!decomposition) {
+    throw new Error(`generatePatternQuiz: failed to decompose winning hand for ${rule.name}`);
+  }
+  const choices = buildPlausibleFaanChoices(scored.faan, rand);
+  const summary = scored.breakdown.map((b) => `${b.name} (+${b.faan})`).join(' · ');
+  const explanation = `${scored.faan} faan: ${summary}`;
+
+  return {
+    kind: 'score-faan',
+    seedKey,
+    featuredRule: rule.name,
+    concealed,
+    melds,
+    winningTile,
+    fullConcealed,
+    selfDraw,
+    robbingKong,
+    lastTile,
+    gangReplacementCount,
+    seatWind,
+    prevailingWind,
+    rules,
+    correctFaan: scored.faan,
+    breakdown: scored.breakdown,
+    decomposition,
+    choices,
+    explanation,
+  };
 }
