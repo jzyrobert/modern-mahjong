@@ -17,7 +17,7 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   `computeDiscardDangerMap` / `assessTileDanger` / `summarizeFrameDanger` /
   fog-of-war safe `estimateOpponentThreat` (`danger.ts`), replay analysis +
   `analyzeMatchFrames` / `compareDiscardCandidates` /
-  `compareClaimDecision` /
+  `compareClaimDecision` / `buildPlayerReportCard` (`report-card.ts`) /
   `simulateDiscardOutcome` / `buildDecisionHeatmap` / `compareSeatAccuracy` /
   `evaluateHandEfficiency`, compact hand notation (`notation.ts` with
   `+ <tile>` winning-tile suffix & `normalizeHandNotation`) + custom hand
@@ -40,7 +40,8 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   `resetMatch`, `transferHost`/`kickSeat`, enriched `lobbySummarySchema`,
   `lobbyRoomPreviewResponseSchema` & `normalizeMatchCode`,
   `REPLAY_MAX_BYTES = 256 KiB`, `cloudReplayListResponseSchema`
-  (`totalCount`/`hasMore`), & compact `delta-v1` cloud replay schema).
+  (`totalCount`/`hasMore`), `cloudReplayDeleteResponseSchema` (optional
+  `deleteToken`), & compact `delta-v1` cloud replay schema).
 - `packages/bots` — opponent strategies (incl. rules-aware `strongBot`
   with suji, turn-recency, special-hand 7-pairs/13-orphans, wait-shape,
   critical-threat flush defense, `gradeTenpaiHand` push/fold & claim
@@ -68,7 +69,7 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   terminology) and opt-in high-contrast `tileAssist`. Additional routes:
   `/puzzle` (daily & random tactical puzzles + `"Score the Hand!"` faan
   quiz + streaks + side-by-side `DiscardComparisonCard` with next-draw
-  odds + `"Explore in Calculator"` bridge), `/calculator`
+  odds + `ClaimComparisonCard` + `"Explore in Calculator"` bridge), `/calculator`
   (zero-3D interactive HK Mahjong Hand Calculator & scoring sandbox with
   visual winning-hand decomposition, shanten hand structure breakdown,
   Tenpai Quality Grade badge (`tenpaiPreviewHelpers.ts`), 1-tile hand
@@ -84,7 +85,7 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   compact cloud replay uploads/downloads (`cloud.ts`) + one-tap local/cloud
   `.json` export & 8 MiB file import (`full` & `delta-v1`) + interactive
   Replay Review with
-  side-by-side `DiscardComparisonCard` + multi-hand match breakdown +
+  side-by-side `DiscardComparisonCard` & `ClaimComparisonCard` + multi-hand match breakdown +
   opponent tenpai pressure meters in `ReplayDangerCard` + player), and
   `/stats` (local personal stats & yaku checklist). Also includes
   decomposed winning-hand grouping in `ResultPanel`, tap-to-expand
