@@ -56,6 +56,7 @@ import {
   type LobbySummary,
   PROTOCOL_VERSION,
   isValidMatchCode,
+  lobbyAggregateSchema,
   lobbySummarySchema,
 } from '@mahjong/protocol';
 import { LobbyRegistry, MAX_LOBBIES, STALE_MS } from '../src/LobbyRegistry.js';
@@ -237,13 +238,36 @@ describe('worker router (src/index.ts)', () => {
       fetch: vi.fn(async () => new Response('match-room-ok', { status: 200 })),
     };
     const lobbyStub = {
-      fetch: vi.fn(async (input: RequestInfo | URL) => {
-        const u = typeof input === 'string' ? input : input.toString();
+      fetch: vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const u =
+          typeof input === 'string'
+            ? input
+            : input instanceof Request
+              ? input.url
+              : input.toString();
+        const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
         if (u.endsWith('/quick-match')) {
           return new Response(JSON.stringify({ matchCode: 'ABCDE', created: true }), {
             status: 200,
             headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
           });
+        }
+        if (u.endsWith('/summary')) {
+          const headers = {
+            'Content-Type': 'application/json',
+            'Access-Control-Allow-Origin': '*',
+            'Cache-Control': 'public, max-age=5',
+          };
+          if (method === 'HEAD') return new Response(null, { status: 200, headers });
+          return new Response(
+            JSON.stringify({
+              openLobbies: 2,
+              activeMatches: 1,
+              totalPlayers: 7,
+              totalViewers: 3,
+            }),
+            { status: 200, headers },
+          );
         }
         return new Response(JSON.stringify({ lobbies: [] }), {
           status: 200,
@@ -531,6 +555,7 @@ describe('worker router (src/index.ts)', () => {
       { req: new Request('https://worker.test/health'), status: 200 },
       { req: new Request('https://worker.test/health', { method: 'DELETE' }), status: 405 },
       { req: new Request('https://worker.test/lobbies', { method: 'POST' }), status: 405 },
+      { req: new Request('https://worker.test/lobbies/summary', { method: 'POST' }), status: 405 },
       { req: new Request('https://worker.test/quick-match', { method: 'GET' }), status: 405 },
       { req: new Request('https://worker.test/stats', { method: 'POST' }), status: 405 },
       { req: new Request('https://worker.test/stats/summary', { method: 'POST' }), status: 405 },
@@ -559,6 +584,7 @@ describe('worker router (src/index.ts)', () => {
     for (const path of [
       '/health',
       '/lobbies',
+      '/lobbies/summary',
       '/quick-match',
       '/stats/event',
       '/replays',
@@ -597,6 +623,78 @@ describe('worker router (src/index.ts)', () => {
       expect(bodyText).not.toContain('/srv/db.ts');
     } finally {
       errSpy.mockRestore();
+    }
+  });
+
+  it('serves GET and HEAD /lobbies/summary with Cache-Control, X-Request-Id, and rate limiting', async () => {
+    const env = makeEnv();
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const headRes = await worker.fetch(
+        new Request('https://worker.test/lobbies/summary', {
+          method: 'HEAD',
+          headers: { 'CF-Connecting-IP': '198.51.100.88', 'cf-ray': 'ray-sum-head' },
+        }),
+        env,
+        fakeCtx,
+      );
+      expect(headRes.status).toBe(200);
+      expect(headRes.headers.get('Cache-Control')).toBe('public, max-age=5');
+      expect(headRes.headers.get('X-Request-Id')).toBe('ray-sum-head');
+      expect(headRes.headers.get('Access-Control-Allow-Origin')).toBe('*');
+      expect(await headRes.text()).toBe('');
+
+      const getRes = await worker.fetch(
+        new Request('https://worker.test/lobbies/summary', {
+          headers: { 'CF-Connecting-IP': '198.51.100.88', 'cf-ray': 'ray-sum-get' },
+        }),
+        env,
+        fakeCtx,
+      );
+      expect(getRes.status).toBe(200);
+      expect(getRes.headers.get('Cache-Control')).toBe('public, max-age=5');
+      expect(getRes.headers.get('X-Request-Id')).toBe('ray-sum-get');
+      const parsed = lobbyAggregateSchema.parse(await getRes.json());
+      expect(parsed).toEqual({
+        openLobbies: 2,
+        activeMatches: 1,
+        totalPlayers: 7,
+        totalViewers: 3,
+      });
+
+      const badMethod = await worker.fetch(
+        new Request('https://worker.test/lobbies/summary', { method: 'DELETE' }),
+        env,
+        fakeCtx,
+      );
+      expect(badMethod.status).toBe(405);
+      expect(badMethod.headers.get('Allow')).toBe('GET, HEAD, OPTIONS');
+
+      // Exhaust remaining 58 requests in the 60/min window for this IP.
+      for (let i = 2; i < 60; i++) {
+        const res = await worker.fetch(
+          new Request('https://worker.test/lobbies/summary', {
+            headers: { 'CF-Connecting-IP': '198.51.100.88' },
+          }),
+          env,
+          fakeCtx,
+        );
+        expect(res.status).toBe(200);
+      }
+
+      const limited = await worker.fetch(
+        new Request('https://worker.test/lobbies/summary', {
+          headers: { 'CF-Connecting-IP': '198.51.100.88', 'cf-ray': 'ray-sum-429' },
+        }),
+        env,
+        fakeCtx,
+      );
+      expect(limited.status).toBe(429);
+      expect(Number(limited.headers.get('Retry-After'))).toBeGreaterThanOrEqual(1);
+      expect(limited.headers.get('X-Request-Id')).toBe('ray-sum-429');
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('"requestId":"ray-sum-429"'));
+    } finally {
+      warnSpy.mockRestore();
     }
   });
 });
@@ -668,6 +766,57 @@ describe('LobbyRegistry DO', () => {
     const data = (await listRes.json()) as { lobbies: { code: string }[] };
     expect(data.lobbies.map((l) => l.code)).toEqual(['FRESH']);
     expect(backing.map.has('STALE')).toBe(false);
+  });
+
+  it('aggregates live lobby counts on GET and HEAD /summary while ignoring stale entries', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(2_000_000);
+    const { state, backing } = createFakeLobbyState({
+      STALE: {
+        summary: { ...sampleSummary('STALE'), humanCount: 3, viewers: 4 },
+        updatedAt: 2_000_000 - STALE_MS - 1,
+      },
+      OPEN1: {
+        summary: { ...sampleSummary('OPEN1'), humanCount: 2, botCount: 1, viewers: 1 },
+        updatedAt: 2_000_000 - 1_000,
+      },
+      FULLW: {
+        summary: { ...sampleSummary('FULLW'), humanCount: 4, botCount: 0, viewers: 0 },
+        updatedAt: 2_000_000 - 1_000,
+      },
+      PLAY1: {
+        summary: {
+          ...sampleSummary('PLAY1'),
+          humanCount: 3,
+          botCount: 1,
+          isInProgress: true,
+          viewers: 5,
+        },
+        updatedAt: 2_000_000 - 1_000,
+      },
+    });
+    const registry = new LobbyRegistry(state);
+    await Promise.resolve();
+
+    const getRes = await registry.fetch(new Request('http://internal/summary'));
+    expect(getRes.status).toBe(200);
+    expect(getRes.headers.get('Cache-Control')).toBe('public, max-age=5');
+    expect(getRes.headers.get('Access-Control-Allow-Origin')).toBe('*');
+    const summary = lobbyAggregateSchema.parse(await getRes.json());
+    expect(summary).toEqual({
+      openLobbies: 1,
+      activeMatches: 1,
+      totalPlayers: 9,
+      totalViewers: 6,
+    });
+    expect(backing.map.has('STALE')).toBe(false);
+
+    const headRes = await registry.fetch(
+      new Request('http://internal/summary', { method: 'HEAD' }),
+    );
+    expect(headRes.status).toBe(200);
+    expect(headRes.headers.get('Cache-Control')).toBe('public, max-age=5');
+    expect(await headRes.text()).toBe('');
   });
 
   it('rejects malformed JSON and invalid payloads with 400 and enforces MAX_LOBBIES cap', async () => {

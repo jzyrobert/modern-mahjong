@@ -364,6 +364,7 @@ export class MatchSession {
       totalSeats: 4,
       isInProgress: this.state.phase === 'turn' || this.state.phase === 'awaitingClaims',
       rules: this.state.rules,
+      viewers: this.spectators.size,
       matchLength: this.state.rules.matchLength ?? 'endless',
       payoutMode: this.state.rules.payoutMode ?? 'linear',
       extendedYaku: this.state.rules.extendedYaku ?? false,

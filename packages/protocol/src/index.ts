@@ -707,6 +707,8 @@ export interface LobbySummary {
   totalSeats: 4;
   isInProgress: boolean;
   rules: RuleConfig;
+  /** Live non-seated spectator count for this room (optional on older servers). */
+  viewers?: number;
   /** Optional top-level rule metadata mirrors for fast lobby-browser badges & filtering. */
   matchLength?: 'endless' | 'east' | 'full';
   payoutMode?: 'linear' | 'hk-exponential';
@@ -721,9 +723,25 @@ export const lobbySummarySchema = z.object({
   totalSeats: z.literal(4),
   isInProgress: z.boolean(),
   rules: ruleConfigSchema,
+  viewers: z.number().int().min(0).optional(),
   matchLength: matchLengthSchema.optional(),
   payoutMode: payoutModeSchema.optional(),
   extendedYaku: z.boolean().optional(),
+});
+
+/** Aggregate live lobby/player/spectator counts served by `GET /lobbies/summary`. */
+export interface LobbyAggregateSummary {
+  openLobbies: number;
+  activeMatches: number;
+  totalPlayers: number;
+  totalViewers: number;
+}
+
+export const lobbyAggregateSchema = z.object({
+  openLobbies: z.number().int().min(0),
+  activeMatches: z.number().int().min(0),
+  totalPlayers: z.number().int().min(0),
+  totalViewers: z.number().int().min(0),
 });
 
 export interface ListLobbiesResponse {

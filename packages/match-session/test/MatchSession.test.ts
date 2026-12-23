@@ -2717,4 +2717,245 @@ describe('MatchSession — lifecycle, timers & resilience fixes', () => {
     const afterState = pickSends(afterDissolve, 'cSpecAfter').find((m) => m.t === 'state');
     expect(afterState?.t === 'state' && afterState.recentFrames).toBeUndefined();
   });
+
+  it('enforces concealed-gang fog-of-war in live deltas and spectator recentFrames across gangs, moderation, and transitions', () => {
+    let clock = 200_000;
+    const s = new MatchSession({ botPaceMs: 0, now: () => clock });
+    const h0 = helloAs(s, 'c0', 'p0', 'Host');
+    const h1 = helloAs(s, 'c1', 'p1', 'Guest1');
+    const hKicked = helloAs(s, 'cKicked', 'pKicked', 'TempGuest');
+    const hostStateMsg = pickSends(h0, 'c0').find((m) => m.t === 'state');
+    const guestStateMsg = pickSends(h1, 'c1').find((m) => m.t === 'state');
+    const kickedStateMsg = pickSends(hKicked, 'cKicked').find((m) => m.t === 'state');
+    const hostToken = hostStateMsg?.t === 'state' ? hostStateMsg.reconnectToken : undefined;
+    const guestToken = guestStateMsg?.t === 'state' ? guestStateMsg.reconnectToken : undefined;
+    const kickedToken = kickedStateMsg?.t === 'state' ? kickedStateMsg.reconnectToken : undefined;
+    expect(hostToken).toBeTruthy();
+    expect(guestToken).toBeTruthy();
+    expect(kickedToken).toBeTruthy();
+
+    // Waiting-room kickSeat revokes seat 2's token cleanly before match start.
+    const kickOut = s.applyClientMessage('c0', { t: 'kickSeat', seat: 2 });
+    expect(pickSends(kickOut, 'c0').filter((m) => m.t === 'error')).toHaveLength(0);
+
+    seatPassiveBots(s, [2, 3]);
+    s.applyClientMessage('c0', { t: 'action', action: { t: 'startHand', seed: 19, dealer: 0 } });
+
+    // Seed seat 0 with 4 White Dragons ('B', high tileIds 132..135) for a concealed gang,
+    // plus an exposed peng of 9-sou + 4th 9-sou in hand for a promoted gang.
+    const fourDragons: Tile[] = [0, 1, 2, 3].map((copy) => ({
+      kind: 'honor',
+      honor: 'B',
+      copy: copy as 0 | 1 | 2 | 3,
+    }));
+    const sou9 = (copy: 0 | 1 | 2 | 3): Tile => ({ kind: 'suit', suit: 'sou', rank: 9, copy });
+    const snap = s.snapshot();
+    const filteredHand0 = snap.state.hands[0].filter(
+      (t) =>
+        !(t.kind === 'honor' && t.honor === 'B') &&
+        !(t.kind === 'suit' && t.suit === 'sou' && t.rank === 9),
+    );
+    snap.state = {
+      ...snap.state,
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: {
+        ...snap.state.hands,
+        0: [...fourDragons, sou9(3), ...filteredHand0.slice(0, 6)],
+      },
+      melds: {
+        ...snap.state.melds,
+        0: [{ kind: 'peng', tiles: [sou9(0), sou9(1), sou9(2)], from: 3 }],
+      },
+    };
+    const gangSession = new MatchSession({ botPaceMs: 0, now: () => clock });
+    gangSession.restore(snap);
+    gangSession.reconcileConnections([
+      { connectionId: 'c0', playerId: 'p0', spectate: false },
+      { connectionId: 'c1', playerId: 'p1', spectate: false },
+    ]);
+
+    // 1. Seat 0 declares concealed gang of White Dragons ('B').
+    const cgOut = gangSession.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'declareGangConcealed', seat: 0, tile: fourDragons[0]! },
+    });
+    const hostDelta = pickSends(cgOut, 'c0').find((m) => m.t === 'delta');
+    const oppDelta = pickSends(cgOut, 'c1').find((m) => m.t === 'delta');
+    expect(hostDelta?.t === 'delta').toBe(true);
+    expect(oppDelta?.t === 'delta').toBe(true);
+    if (hostDelta?.t === 'delta' && oppDelta?.t === 'delta') {
+      const hostCg = hostDelta.state.melds[0].find((m) => m.kind === 'gang-concealed');
+      const oppCg = oppDelta.state.melds[0].find((m) => m.kind === 'gang-concealed');
+      expect(hostCg?.tiles.every((t) => t.kind === 'honor' && t.honor === 'B')).toBe(true);
+      // Opponent MUST NOT see the 4 White Dragons in the concealed gang during active play!
+      expect(oppCg?.tiles).toHaveLength(4);
+      expect(oppCg?.tiles.every((t) => t.kind === 'honor' && t.honor === 'B')).toBe(false);
+    }
+
+    // 2. Seat 0 declares promoted gang on 9-sou (opens rob window, publicly visible) -> resolve.
+    gangSession.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'declareGangPromoted', seat: 0, tile: sou9(3) },
+    });
+    if (gangSession.getState().phase === 'awaitingClaims') {
+      gangSession.applyClientMessage('c1', {
+        t: 'action',
+        action: { t: 'declareClaim', seat: 1, claim: { kind: 'pass' } },
+      });
+      clock += 15_000;
+      gangSession.fireAlarm(clock);
+    }
+
+    // 3. Spectator joins mid-hand -> receives recentFrames where concealed gang faces are NEVER leaked
+    //    and zero reconnectTokens appear anywhere in the payload!
+    const specJoin = gangSession.applyClientMessage('cSpec', {
+      t: 'hello',
+      playerId: 'pSpec',
+      displayName: 'Watcher',
+      matchCode: 'X',
+      spectate: true,
+    });
+    const specState = pickSends(specJoin, 'cSpec').find((m) => m.t === 'state');
+    expect(specState?.t).toBe('state');
+    if (specState?.t !== 'state') throw new Error('expected spectator state');
+    const serialized = JSON.stringify(specState);
+    expect(serverMessageSchema.safeParse(JSON.parse(serialized)).success).toBe(true);
+    expect(serialized).not.toContain(hostToken!);
+    expect(specState.recentFrames).toBeDefined();
+    expect(specState.recentFrames!.length).toBeGreaterThanOrEqual(2);
+    expect(specState.recentFrames!.length).toBeLessThanOrEqual(MAX_SPECTATOR_HISTORY);
+
+    for (const frame of specState.recentFrames!) {
+      if (frame.state.phase !== 'resolved') {
+        for (const meld of frame.state.melds[0]) {
+          if (meld.kind === 'gang-concealed') {
+            expect(meld.tiles).toHaveLength(4);
+            expect(meld.tiles.every((t) => t.kind === 'honor' && t.honor === 'B')).toBe(false);
+          }
+        }
+      }
+    }
+
+    // 4. Spectator count is reflected in publicSummary for GET /lobbies/summary aggregation.
+    expect(gangSession.publicSummary('X')?.viewers).toBe(1);
+    expect(serialized).not.toContain(guestToken!);
+    expect(serialized).not.toContain(kickedToken!);
+
+    // 5. Spectator -> Seat -> Spectator transition mid-hand:
+    //    Guest1 leaves (installing a replaceable stand-in bot), spectator takes seat 1
+    //    (viewers drops to 0 and recentFrames is omitted), then leaves & rejoins as spectator
+    //    (viewers returns to 1 and recentFrames remains strictly redacted with zero tokens).
+    gangSession.applyClientMessage('c1', { t: 'leave' });
+    gangSession.detachConnection('cSpec', clock);
+    expect(gangSession.publicSummary('X')?.viewers).toBe(0);
+    const takeSeatOut = helloAs(gangSession, 'cSpecSeat', 'pSpec', 'Watcher');
+    const seatedMsg = pickSends(takeSeatOut, 'cSpecSeat').find((m) => m.t === 'state');
+    expect(seatedMsg?.t === 'state' && seatedMsg.you).toBe(1);
+    expect(seatedMsg?.t === 'state' && seatedMsg.recentFrames).toBeUndefined();
+    expect(gangSession.publicSummary('X')?.viewers).toBe(0);
+
+    gangSession.applyClientMessage('cSpecSeat', { t: 'leave' });
+    const backToSpec = gangSession.applyClientMessage('cSpec2', {
+      t: 'hello',
+      playerId: 'pSpec',
+      displayName: 'Watcher',
+      matchCode: 'X',
+      spectate: true,
+    });
+    expect(gangSession.publicSummary('X')?.viewers).toBe(1);
+    const backState = pickSends(backToSpec, 'cSpec2').find((m) => m.t === 'state');
+    expect(backState?.t).toBe('state');
+    if (backState?.t === 'state') {
+      const backJson = JSON.stringify(backState);
+      expect(backJson).not.toContain(hostToken!);
+      expect(backJson).not.toContain(guestToken!);
+      expect(backJson).not.toContain(kickedToken!);
+      expect(backState.recentFrames!.length).toBeLessThanOrEqual(MAX_SPECTATOR_HISTORY);
+      for (const frame of backState.recentFrames!) {
+        if (frame.state.phase !== 'resolved') {
+          for (const meld of frame.state.melds[0]) {
+            if (meld.kind === 'gang-concealed') {
+              expect(meld.tiles.every((t) => t.kind === 'honor' && t.honor === 'B')).toBe(false);
+            }
+          }
+        }
+      }
+    }
+
+    // 6. Play through >24 turns to end of hand and verify recentFrames stays capped at 24.
+    let guard = 0;
+    while (gangSession.getState().phase !== 'resolved' && guard++ < 300) {
+      const st = gangSession.getState();
+      if (st.phase === 'awaitingClaims' && st.pendingClaims) {
+        if (st.pendingClaims.discard.from !== 0 && !st.pendingClaims.submitted[0]) {
+          gangSession.applyClientMessage('c0', {
+            t: 'action',
+            action: { t: 'declareClaim', seat: 0, claim: { kind: 'pass' } },
+          });
+        }
+        clock += 15_000;
+        gangSession.fireAlarm(clock);
+      } else if (st.phase === 'turn' && st.turn === 0) {
+        if (!st.hasDrawn) {
+          gangSession.applyClientMessage('c0', { t: 'action', action: { t: 'draw', seat: 0 } });
+        }
+        if (gangSession.getState().phase === 'turn' && gangSession.getState().turn === 0) {
+          gangSession.applyClientMessage('c0', {
+            t: 'action',
+            action: { t: 'discard', seat: 0, tile: gangSession.getState().hands[0][0]! },
+          });
+        }
+      } else {
+        clock += 5_000;
+        gangSession.fireAlarm(clock);
+      }
+    }
+
+    const postHandSpec = gangSession.applyClientMessage('cSpecEnd', {
+      t: 'hello',
+      playerId: 'pSpecEnd',
+      displayName: 'EndWatcher',
+      matchCode: 'X',
+      spectate: true,
+    });
+    const postHandState = pickSends(postHandSpec, 'cSpecEnd').find((m) => m.t === 'state');
+    expect(postHandState?.t).toBe('state');
+    if (postHandState?.t === 'state') {
+      expect(postHandState.recentFrames!.length).toBeLessThanOrEqual(MAX_SPECTATOR_HISTORY);
+      const postJson = JSON.stringify(postHandState);
+      expect(postJson).not.toContain(hostToken!);
+      expect(postJson).not.toContain(guestToken!);
+      expect(postJson).not.toContain(kickedToken!);
+    }
+
+    // 7. Between hands (resolved): transferHost & resetMatch work cleanly and reset recentFrames.
+    expect(gangSession.getState().phase).toBe('resolved');
+    helloAs(gangSession, 'c1Return', 'p1Return', 'GuestReturn');
+    const transferOut = gangSession.applyClientMessage('c0', { t: 'transferHost', seat: 1 });
+    expect(pickSends(transferOut, 'c0').filter((m) => m.t === 'error')).toHaveLength(0);
+    const transferBack = gangSession.applyClientMessage('c1Return', {
+      t: 'transferHost',
+      seat: 0,
+    });
+    expect(pickSends(transferBack, 'c1Return').filter((m) => m.t === 'error')).toHaveLength(0);
+
+    gangSession.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'startHand', seed: 4242, resetMatch: true },
+    });
+    const resetSpec = gangSession.applyClientMessage('cSpecReset', {
+      t: 'hello',
+      playerId: 'pSpecReset',
+      displayName: 'ResetWatcher',
+      matchCode: 'X',
+      spectate: true,
+    });
+    const resetState = pickSends(resetSpec, 'cSpecReset').find((m) => m.t === 'state');
+    expect(resetState?.t === 'state' && resetState.recentFrames?.[0]?.seq).toBe(0);
+    expect(JSON.stringify(resetState)).not.toContain(hostToken!);
+    expect(JSON.stringify(resetState)).not.toContain(kickedToken!);
+  });
 });

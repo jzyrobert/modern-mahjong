@@ -83,6 +83,40 @@ async function handleRequest(
   const replays = await handleReplays(req, env, ctx, { requestId });
   if (replays) return replays;
 
+  // Live aggregate counts across all registered lobbies (open rooms, active matches,
+  // players, spectators) for lightweight lobby badges & monitoring probes.
+  if (url.pathname === '/lobbies/summary') {
+    if (req.method === 'OPTIONS') return corsPreflightResponse('GET, HEAD, OPTIONS');
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      return methodNotAllowedResponse('GET, HEAD, OPTIONS');
+    }
+    const ip = clientIpOf(req);
+    const limit = lobbiesLimiter.check(ip, Date.now());
+    if (!limit.allowed) {
+      logEvent('warn', 'lobbies_summary_rate_limited', {
+        requestId,
+        retryAfterSec: limit.retryAfterSec,
+      });
+      return jsonResponse(
+        { error: 'too many lobby summary requests' },
+        { status: 429, headers: { 'Retry-After': String(limit.retryAfterSec) } },
+      );
+    }
+    const id = env.LobbyRegistry.idFromName('global');
+    const stub = env.LobbyRegistry.get(id);
+    const res = await stub.fetch('http://internal/summary', { method: req.method });
+    if (res.status === 200) {
+      const headers = new Headers(res.headers);
+      headers.set('Cache-Control', 'public, max-age=5');
+      return new Response(req.method === 'HEAD' ? null : res.body, {
+        status: res.status,
+        statusText: res.statusText,
+        headers,
+      });
+    }
+    return res;
+  }
+
   // Public lobby-browser endpoint. Proxies to the singleton
   // `LobbyRegistry` DO, forwarding optional filter query parameters.
   if (url.pathname === '/lobbies') {

@@ -12,6 +12,7 @@ import {
   hasControlCharacters,
   hasDangerousObjectKeys,
   isValidMatchCode,
+  lobbyAggregateSchema,
   lobbySummarySchema,
   parseClientMessage,
   parseServerMessage,
@@ -389,10 +390,41 @@ describe('protocol — lobbySummarySchema', () => {
       matchLength: 'east',
       payoutMode: 'hk-exponential',
       extendedYaku: true,
+      viewers: 3,
     };
     expect(lobbySummarySchema.safeParse(valid).success).toBe(true);
     expect(lobbySummarySchema.safeParse({ ...valid, matchLength: 'quarter' }).success).toBe(false);
     expect(lobbySummarySchema.safeParse({ ...valid, totalSeats: 3 }).success).toBe(false);
+    expect(lobbySummarySchema.safeParse({ ...valid, viewers: -1 }).success).toBe(false);
+  });
+});
+
+describe('protocol — lobbyAggregateSchema', () => {
+  it('validates aggregate lobby counts and rejects negative or non-integer values', () => {
+    expect(
+      lobbyAggregateSchema.safeParse({
+        openLobbies: 2,
+        activeMatches: 5,
+        totalPlayers: 14,
+        totalViewers: 7,
+      }).success,
+    ).toBe(true);
+    expect(
+      lobbyAggregateSchema.safeParse({
+        openLobbies: -1,
+        activeMatches: 0,
+        totalPlayers: 0,
+        totalViewers: 0,
+      }).success,
+    ).toBe(false);
+    expect(
+      lobbyAggregateSchema.safeParse({
+        openLobbies: 1.5,
+        activeMatches: 0,
+        totalPlayers: 0,
+        totalViewers: 0,
+      }).success,
+    ).toBe(false);
   });
 });
 
