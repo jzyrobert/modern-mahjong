@@ -524,6 +524,30 @@ describe('worker router (src/index.ts)', () => {
       warnSpy.mockRestore();
     }
   });
+
+  it('enforces unified security, CORS, X-Request-Id, and 405 Method Not Allowed headers across all routes', async () => {
+    const env = makeEnv();
+    const cases = [
+      { req: new Request('https://worker.test/health'), status: 200 },
+      { req: new Request('https://worker.test/health', { method: 'DELETE' }), status: 405 },
+      { req: new Request('https://worker.test/lobbies', { method: 'POST' }), status: 405 },
+      { req: new Request('https://worker.test/quick-match', { method: 'GET' }), status: 405 },
+      { req: new Request('https://worker.test/stats/summary', { method: 'POST' }), status: 405 },
+      { req: new Request('https://worker.test/nope'), status: 404 },
+      { req: new Request('https://worker.test/parties/match-room/bad'), status: 400 },
+    ];
+    for (const { req, status } of cases) {
+      const res = await worker.fetch(req, env, fakeCtx);
+      expect(res.status, `${req.method} ${req.url}`).toBe(status);
+      expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
+      expect(res.headers.get('Referrer-Policy')).toBe('no-referrer');
+      expect(res.headers.get('X-Request-Id')).toBeTruthy();
+      expect(res.headers.get('Access-Control-Allow-Origin')).toBe('*');
+      if (status === 405) {
+        expect(res.headers.get('Allow')).toBeTruthy();
+      }
+    }
+  });
 });
 
 describe('LobbyRegistry DO', () => {

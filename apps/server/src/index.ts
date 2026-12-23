@@ -2,7 +2,14 @@ import { PROTOCOL_VERSION, isValidMatchCode, quickMatchRequestSchema } from '@ma
 import { routePartykitRequest } from 'partyserver';
 import { LobbyRegistry } from './LobbyRegistry.js';
 import { MatchRoom } from './MatchRoom.js';
-import { logEvent, requestIdOf, withRequestId } from './log.js';
+import {
+  SECURITY_HEADERS,
+  corsPreflightResponse,
+  hardenResponse,
+  jsonResponse,
+  methodNotAllowedResponse,
+} from './http.js';
+import { logEvent, requestIdOf } from './log.js';
 import { SlidingWindowLimiter, clientIpOf } from './rate-limit.js';
 import { type ReplaysEnv, handleReplays } from './replays.js';
 import { type StatsEnv, handleStats } from './stats.js';
@@ -14,15 +21,9 @@ export interface Env extends StatsEnv, ReplaysEnv {
   LobbyRegistry: DurableObjectNamespace;
 }
 
-const CORS_PREFLIGHT_HEADERS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, HEAD, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type',
-  'Access-Control-Max-Age': '86400',
-} as const;
-
 const CORS_JSON_HEADERS = {
   'Access-Control-Allow-Origin': '*',
+  ...SECURITY_HEADERS,
   'Content-Type': 'application/json',
   'Cache-Control': 'no-store',
 } as const;
@@ -46,7 +47,7 @@ export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const requestId = requestIdOf(req);
     const res = await handleRequest(req, env, ctx, requestId);
-    return withRequestId(res, requestId);
+    return hardenResponse(res, requestId);
   },
 };
 
@@ -59,29 +60,19 @@ async function handleRequest(
   const url = new URL(req.url);
 
   // Lightweight health / uptime-monitor / deploy-verification endpoint.
-  if (
-    url.pathname === '/health' &&
-    (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS')
-  ) {
-    if (req.method === 'OPTIONS') {
-      return new Response(null, { headers: CORS_PREFLIGHT_HEADERS });
-    }
+  if (url.pathname === '/health') {
+    if (req.method === 'OPTIONS') return corsPreflightResponse('GET, HEAD, OPTIONS');
     if (req.method === 'HEAD') {
       return new Response(null, { status: 200, headers: CORS_JSON_HEADERS });
     }
+    if (req.method !== 'GET') return methodNotAllowedResponse('GET, HEAD, OPTIONS');
     const d1 = Boolean(env.STATS ?? env.STATS_DB);
-    return new Response(
-      JSON.stringify({
-        ok: true,
-        d1,
-        statsConfigured: d1,
-        protocolVersion: PROTOCOL_VERSION,
-      }),
-      {
-        status: 200,
-        headers: CORS_JSON_HEADERS,
-      },
-    );
+    return jsonResponse({
+      ok: true,
+      d1,
+      statsConfigured: d1,
+      protocolVersion: PROTOCOL_VERSION,
+    });
   }
 
   // Play statistics: client beacons + the admin dashboard (`stats.ts`).
@@ -94,10 +85,9 @@ async function handleRequest(
 
   // Public lobby-browser endpoint. Proxies to the singleton
   // `LobbyRegistry` DO, forwarding optional filter query parameters.
-  if (url.pathname === '/lobbies' && (req.method === 'GET' || req.method === 'OPTIONS')) {
-    if (req.method === 'OPTIONS') {
-      return new Response(null, { headers: CORS_PREFLIGHT_HEADERS });
-    }
+  if (url.pathname === '/lobbies') {
+    if (req.method === 'OPTIONS') return corsPreflightResponse('GET, OPTIONS');
+    if (req.method !== 'GET') return methodNotAllowedResponse('GET, OPTIONS');
     const ip = clientIpOf(req);
     const limit = lobbiesLimiter.check(ip, Date.now());
     if (!limit.allowed) {
@@ -105,10 +95,10 @@ async function handleRequest(
         requestId,
         retryAfterSec: limit.retryAfterSec,
       });
-      return new Response(JSON.stringify({ error: 'too many lobby list requests' }), {
-        status: 429,
-        headers: { ...CORS_JSON_HEADERS, 'Retry-After': String(limit.retryAfterSec) },
-      });
+      return jsonResponse(
+        { error: 'too many lobby list requests' },
+        { status: 429, headers: { 'Retry-After': String(limit.retryAfterSec) } },
+      );
     }
     const id = env.LobbyRegistry.idFromName('global');
     const stub = env.LobbyRegistry.get(id);
@@ -127,10 +117,9 @@ async function handleRequest(
 
   // Quick-match queue: match into an open waiting lobby (optionally filtered
   // by `faanMin`) or allocate a fresh 5-char match code.
-  if (url.pathname === '/quick-match' && (req.method === 'POST' || req.method === 'OPTIONS')) {
-    if (req.method === 'OPTIONS') {
-      return new Response(null, { headers: CORS_PREFLIGHT_HEADERS });
-    }
+  if (url.pathname === '/quick-match') {
+    if (req.method === 'OPTIONS') return corsPreflightResponse('POST, OPTIONS');
+    if (req.method !== 'POST') return methodNotAllowedResponse('POST, OPTIONS');
     const ip = clientIpOf(req);
     const limit = quickMatchLimiter.check(ip, Date.now());
     if (!limit.allowed) {
@@ -138,42 +127,30 @@ async function handleRequest(
         requestId,
         retryAfterSec: limit.retryAfterSec,
       });
-      return new Response(JSON.stringify({ error: 'too many quick-match requests' }), {
-        status: 429,
-        headers: { ...CORS_JSON_HEADERS, 'Retry-After': String(limit.retryAfterSec) },
-      });
+      return jsonResponse(
+        { error: 'too many quick-match requests' },
+        { status: 429, headers: { 'Retry-After': String(limit.retryAfterSec) } },
+      );
     }
     const contentLength = req.headers.get('content-length');
     if (contentLength !== null && Number(contentLength) > MAX_QUICK_MATCH_BYTES) {
-      return new Response(JSON.stringify({ error: 'payload too large' }), {
-        status: 413,
-        headers: CORS_JSON_HEADERS,
-      });
+      return jsonResponse({ error: 'payload too large' }, { status: 413 });
     }
     const text = await req.text();
     if (new TextEncoder().encode(text).byteLength > MAX_QUICK_MATCH_BYTES) {
-      return new Response(JSON.stringify({ error: 'payload too large' }), {
-        status: 413,
-        headers: CORS_JSON_HEADERS,
-      });
+      return jsonResponse({ error: 'payload too large' }, { status: 413 });
     }
     let raw: unknown = {};
     if (text.trim().length > 0) {
       try {
         raw = JSON.parse(text);
       } catch {
-        return new Response(JSON.stringify({ error: 'invalid JSON' }), {
-          status: 400,
-          headers: CORS_JSON_HEADERS,
-        });
+        return jsonResponse({ error: 'invalid JSON' }, { status: 400 });
       }
     }
     const parsed = quickMatchRequestSchema.safeParse(raw);
     if (!parsed.success) {
-      return new Response(JSON.stringify({ error: 'invalid quick-match options' }), {
-        status: 400,
-        headers: CORS_JSON_HEADERS,
-      });
+      return jsonResponse({ error: 'invalid quick-match options' }, { status: 400 });
     }
     try {
       const id = env.LobbyRegistry.idFromName('global');
@@ -185,10 +162,7 @@ async function handleRequest(
       });
     } catch (e) {
       logEvent('error', 'quick_match_failed', { requestId, error: String(e) });
-      return new Response(JSON.stringify({ error: 'quick-match unavailable' }), {
-        status: 503,
-        headers: CORS_JSON_HEADERS,
-      });
+      return jsonResponse({ error: 'quick-match unavailable' }, { status: 503 });
     }
   }
 

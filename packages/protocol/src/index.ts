@@ -22,8 +22,34 @@ export const MAX_WS_MESSAGE_BYTES = 16_384;
 /** Maximum serialized cloud replay upload size (128 KiB). */
 export const REPLAY_MAX_BYTES = 128 * 1024;
 
+/** Maximum frame count permitted in a cloud replay upload. */
+export const REPLAY_MAX_FRAMES = 2_000;
+
 /** Valid URL-safe cloud replay share ID format. */
 export const REPLAY_ID_RE = /^[A-Za-z0-9_-]{6,32}$/;
+
+const DANGEROUS_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+/**
+ * Recursively detects dangerous prototype-pollution keys (`__proto__`,
+ * `constructor`, `prototype`) or excessive nesting depth in untrusted JSON.
+ */
+export function hasDangerousObjectKeys(value: unknown, maxDepth = 32): boolean {
+  if (maxDepth < 0) return true;
+  if (value === null || typeof value !== 'object') return false;
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) {
+      if (hasDangerousObjectKeys(value[i], maxDepth - 1)) return true;
+    }
+    return false;
+  }
+  const obj = value as Record<string, unknown>;
+  for (const key of Object.keys(obj)) {
+    if (DANGEROUS_OBJECT_KEYS.has(key)) return true;
+    if (hasDangerousObjectKeys(obj[key], maxDepth - 1)) return true;
+  }
+  return false;
+}
 
 /** True for ASCII C0/DEL, C1 control characters, and Unicode bidi override controls. */
 function isControlCodePoint(code: number): boolean {
@@ -705,7 +731,7 @@ export interface QuickMatchResponse {
  * Mirrors the client's `ReplayEnvelope` (`{ version: 1, record: { header, frames, bookmarks } }`)
  * with an optional sanitized display `title`.
  */
-export const cloudReplayUploadSchema = z.object({
+const cloudReplayBodySchema = z.object({
   version: z.literal(1),
   title: cleanText(120).optional(),
   record: z.object({
@@ -736,7 +762,7 @@ export const cloudReplayUploadSchema = z.object({
         }),
       )
       .min(1)
-      .max(5_000),
+      .max(REPLAY_MAX_FRAMES),
     bookmarks: z
       .array(
         z.object({
@@ -748,6 +774,11 @@ export const cloudReplayUploadSchema = z.object({
       .max(500),
   }),
 });
+
+export const cloudReplayUploadSchema = z
+  .unknown()
+  .refine((val) => !hasDangerousObjectKeys(val), 'payload contains forbidden keys')
+  .pipe(cloudReplayBodySchema);
 
 export type CloudReplayUpload = z.infer<typeof cloudReplayUploadSchema>;
 
