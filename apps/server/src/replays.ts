@@ -69,7 +69,10 @@ const JSON_LIST_CACHE_HEADERS = {
 } as const;
 
 const REPLAY_LIST_DEFAULT_LIMIT = 20;
-const REPLAY_LIST_MAX_LIMIT = 50;
+export const REPLAY_LIST_MAX_LIMIT = 50;
+export const REPLAY_LIST_MAX_OFFSET = 10_000;
+export const REPLAY_LIST_MAX_QUERY_LEN = 120;
+const NON_NEG_INT_RE = /^\d+$/;
 
 /** Allowed `?sort=` values for `GET /replays`. */
 export const REPLAY_SORT_OPTIONS = ['recent', 'views'] as const;
@@ -484,14 +487,51 @@ async function listReplays(req: Request, env: ReplaysEnv, requestId: string): Pr
     }
     sort = rawSort;
   }
-  const parsedLimit =
-    rawLimit === null || rawLimit.trim() === '' ? REPLAY_LIST_DEFAULT_LIMIT : Number(rawLimit);
-  const parsedOffset = rawOffset === null || rawOffset.trim() === '' ? 0 : Number(rawOffset);
-  const limit = Number.isFinite(parsedLimit)
-    ? Math.min(Math.max(Math.trunc(parsedLimit), 1), REPLAY_LIST_MAX_LIMIT)
-    : REPLAY_LIST_DEFAULT_LIMIT;
-  const offset = Number.isFinite(parsedOffset) ? Math.max(Math.trunc(parsedOffset), 0) : 0;
-  const search = rawQuery ? sanitizeWireText(rawQuery).slice(0, 80) : '';
+  let limit = REPLAY_LIST_DEFAULT_LIMIT;
+  if (rawLimit !== null && rawLimit.trim() !== '') {
+    const trimmedLimit = rawLimit.trim();
+    if (!NON_NEG_INT_RE.test(trimmedLimit)) {
+      return new Response(JSON.stringify({ error: 'invalid limit parameter' }), {
+        status: 400,
+        headers: JSON_NO_STORE_HEADERS,
+      });
+    }
+    const parsedLimit = Number(trimmedLimit);
+    if (!Number.isFinite(parsedLimit) || parsedLimit < 1) {
+      return new Response(JSON.stringify({ error: 'invalid limit parameter' }), {
+        status: 400,
+        headers: JSON_NO_STORE_HEADERS,
+      });
+    }
+    limit = Math.min(Math.trunc(parsedLimit), REPLAY_LIST_MAX_LIMIT);
+  }
+
+  let offset = 0;
+  if (rawOffset !== null && rawOffset.trim() !== '') {
+    const trimmedOffset = rawOffset.trim();
+    if (!NON_NEG_INT_RE.test(trimmedOffset)) {
+      return new Response(JSON.stringify({ error: 'invalid offset parameter' }), {
+        status: 400,
+        headers: JSON_NO_STORE_HEADERS,
+      });
+    }
+    const parsedOffset = Number(trimmedOffset);
+    if (!Number.isFinite(parsedOffset) || parsedOffset < 0) {
+      return new Response(JSON.stringify({ error: 'invalid offset parameter' }), {
+        status: 400,
+        headers: JSON_NO_STORE_HEADERS,
+      });
+    }
+    offset = Math.min(Math.trunc(parsedOffset), REPLAY_LIST_MAX_OFFSET);
+  }
+
+  if (rawQuery !== null && rawQuery.length > REPLAY_LIST_MAX_QUERY_LEN) {
+    return new Response(JSON.stringify({ error: 'query parameter too long' }), {
+      status: 400,
+      headers: JSON_NO_STORE_HEADERS,
+    });
+  }
+  const search = rawQuery ? sanitizeWireText(rawQuery).slice(0, REPLAY_LIST_MAX_QUERY_LEN) : '';
 
   const orderClause =
     sort === 'views' ? 'ORDER BY views DESC, created_at DESC' : 'ORDER BY created_at DESC';

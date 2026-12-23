@@ -60,7 +60,7 @@ import {
   lobbySummarySchema,
 } from '@mahjong/protocol';
 import { LobbyRegistry, MAX_LOBBIES, STALE_MS } from '../src/LobbyRegistry.js';
-import { LOBBY_HEARTBEAT_MS, MatchRoom } from '../src/MatchRoom.js';
+import { LOBBY_HEARTBEAT_MS, MAX_SOCKET_BUCKETS, MatchRoom } from '../src/MatchRoom.js';
 import worker, {
   type Env,
   resetLobbiesRateLimits,
@@ -1619,5 +1619,99 @@ describe('MatchRoom DO hardening & lifecycle', () => {
     removeConn('cA');
     expect(backing.map.size).toBe(1);
     expect(room.buildLobbySummary()?.hostName).toBe('Bob');
+  });
+
+  it('prunes per-socket rate-limiter buckets on onClose, onError, closeConnection, alarm, and onStart without leaking across ephemeral spectators', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const { room, addConn, removeConn } = mountMatchRoom({ code: 'LEAK1' });
+      const host = addConn('cHost');
+      await room.onMessage(
+        host as never,
+        JSON.stringify({ t: 'hello', playerId: 'pHost', displayName: 'Host', matchCode: 'LEAK1' }),
+      );
+      await room.onMessage(host as never, JSON.stringify({ t: 'chat', text: 'hi' }));
+      expect(room.getRateLimiterStats()).toEqual({ general: 1, chat: 1 });
+
+      // 1. Ephemeral spectator churn closing normally (onClose) leaks ZERO buckets.
+      for (let i = 0; i < 40; i++) {
+        const id = `cSpecClose_${i}`;
+        const spec = addConn(id);
+        await room.onMessage(
+          spec as never,
+          JSON.stringify({
+            t: 'hello',
+            playerId: `pSpecClose_${i}`,
+            displayName: `Spec${i}`,
+            matchCode: 'LEAK1',
+            spectate: true,
+          }),
+        );
+        await room.onMessage(spec as never, JSON.stringify({ t: 'chat', text: 'wave' }));
+        removeConn(id);
+        await room.onClose(spec as never);
+      }
+      expect(room.getRateLimiterStats()).toEqual({ general: 1, chat: 1 });
+
+      // 2. Socket failing abruptly (onError) drops both general & chat buckets and detaches cleanly.
+      const errConn = addConn('cErr');
+      await room.onMessage(
+        errConn as never,
+        JSON.stringify({
+          t: 'hello',
+          playerId: 'pErr',
+          displayName: 'ErrSpec',
+          matchCode: 'LEAK1',
+          spectate: true,
+        }),
+      );
+      await room.onMessage(errConn as never, JSON.stringify({ t: 'chat', text: 'oops' }));
+      expect(room.getRateLimiterStats()).toEqual({ general: 2, chat: 2 });
+      removeConn('cErr');
+      await room.onError(errConn as never, new Error('ECONNRESET'));
+      expect(room.getRateLimiterStats()).toEqual({ general: 1, chat: 1 });
+
+      // 3. Server-initiated closeConnection (kickSeat / leave) drops both buckets immediately.
+      const guest = addConn('cKickMe');
+      await room.onMessage(
+        guest as never,
+        JSON.stringify({
+          t: 'hello',
+          playerId: 'pKickMe',
+          displayName: 'Guest',
+          matchCode: 'LEAK1',
+        }),
+      );
+      await room.onMessage(guest as never, JSON.stringify({ t: 'chat', text: 'hello' }));
+      expect(room.getRateLimiterStats()).toEqual({ general: 2, chat: 2 });
+      await room.onMessage(host as never, JSON.stringify({ t: 'kickSeat', seat: 1 }));
+      removeConn('cKickMe');
+      expect(room.getRateLimiterStats()).toEqual({ general: 1, chat: 1 });
+
+      // 4. Ghost sockets that vanish without firing onClose/onError are swept on alarm() and onStart().
+      const ghost1 = addConn('cGhost1');
+      await room.onMessage(ghost1 as never, JSON.stringify({ t: 'ping' }));
+      await room.onMessage(ghost1 as never, JSON.stringify({ t: 'chat', text: 'ghost' }));
+      removeConn('cGhost1'); // simulate silent drop (neither onClose nor onError fired)
+      expect(room.getRateLimiterStats()).toEqual({ general: 2, chat: 2 });
+      await room.alarm();
+      expect(room.getRateLimiterStats()).toEqual({ general: 1, chat: 1 });
+
+      const ghost2 = addConn('cGhost2');
+      await room.onMessage(ghost2 as never, JSON.stringify({ t: 'ping' }));
+      removeConn('cGhost2');
+      expect(room.getRateLimiterStats().general).toBe(2);
+      await room.onStart();
+      expect(room.getRateLimiterStats()).toEqual({ general: 1, chat: 1 });
+
+      // 5. Hard cap MAX_SOCKET_BUCKETS bounds memory even under an active burst of distinct socket IDs.
+      for (let i = 0; i < MAX_SOCKET_BUCKETS + 20; i++) {
+        const c = addConn(`cBurst_${i}`);
+        await room.onMessage(c as never, JSON.stringify({ t: 'ping' }));
+      }
+      expect(room.getRateLimiterStats().general).toBeLessThanOrEqual(MAX_SOCKET_BUCKETS);
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 });

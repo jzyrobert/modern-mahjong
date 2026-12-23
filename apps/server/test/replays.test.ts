@@ -6,6 +6,9 @@ import { REPLAY_ID_RE, REPLAY_MAX_BYTES } from '@mahjong/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type HandleReplaysOptions,
+  REPLAY_LIST_MAX_LIMIT,
+  REPLAY_LIST_MAX_OFFSET,
+  REPLAY_LIST_MAX_QUERY_LEN,
   REPLAY_VIEW_DEDUP_MAX_KEYS,
   REPLAY_VIEW_DEDUP_MS,
   handleReplays,
@@ -716,5 +719,43 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
     expect(await head404!.text()).toBe('');
     const head400 = await callReplays(env, '/replays/bad!id', { method: 'HEAD' });
     expect(head400?.status).toBe(400);
+  });
+
+  it('hardens GET /replays query parameters (limit, offset, q length)', async () => {
+    const postRes = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.44' },
+      body: JSON.stringify(sampleReplayEnvelope({ title: 'Guarded Query Match' })),
+    });
+    expect(postRes?.status).toBe(201);
+
+    // Invalid limit values (0, negative, float, non-numeric, huge Infinity) return 400.
+    for (const badLimit of ['0', '-5', '1.5', 'abc', '1e309', 'NaN']) {
+      const res = await callReplays(env, `/replays?limit=${encodeURIComponent(badLimit)}`);
+      expect(res?.status, `limit=${badLimit}`).toBe(400);
+    }
+
+    // Invalid offset values (negative, float, non-numeric) return 400.
+    for (const badOffset of ['-1', '-100', '2.5', 'xyz', 'Infinity']) {
+      const res = await callReplays(env, `/replays?offset=${encodeURIComponent(badOffset)}`);
+      expect(res?.status, `offset=${badOffset}`).toBe(400);
+    }
+
+    // Valid integers above ceiling clamp cleanly to REPLAY_LIST_MAX_LIMIT (50) & REPLAY_LIST_MAX_OFFSET (10_000).
+    const clampedLimit = await callReplays(env, `/replays?limit=${REPLAY_LIST_MAX_LIMIT + 500}`);
+    expect(clampedLimit?.status).toBe(200);
+    const clampedOffset = await callReplays(
+      env,
+      `/replays?offset=${REPLAY_LIST_MAX_OFFSET + 99999}`,
+    );
+    expect(clampedOffset?.status).toBe(200);
+    expect(((await clampedOffset!.json()) as { replays: unknown[] }).replays).toEqual([]);
+
+    // Exact boundary ?q= of REPLAY_LIST_MAX_QUERY_LEN (120) succeeds; 121 chars returns 400.
+    const exactQ = 'a'.repeat(REPLAY_LIST_MAX_QUERY_LEN);
+    expect((await callReplays(env, `/replays?q=${exactQ}`))?.status).toBe(200);
+    const tooLongQ = 'a'.repeat(REPLAY_LIST_MAX_QUERY_LEN + 1);
+    const rejectedQ = await callReplays(env, `/replays?q=${tooLongQ}`);
+    expect(rejectedQ?.status).toBe(400);
   });
 });
