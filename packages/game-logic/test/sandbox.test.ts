@@ -137,5 +137,10 @@ describe('evaluateCustomHand — Hand Calculator / Scoring Sandbox', () => {
     ).toBe(true);
     expect(evalRes.ranked.length).toBeGreaterThan(0);
     expect(evalRes.yakuTargets.length).toBeGreaterThanOrEqual(1);
+    expect(evalRes.bestDiscardOutcome).toBeDefined();
+    expect(evalRes.bestDiscardOutcome?.shanten).toBe(0);
+    expect(evalRes.bestDiscardOutcome?.totalImprovingCopies).toBe(8);
+    expect(evalRes.bestDiscardOutcome?.totalUnseenTiles).toBe(122);
+    expect(evalRes.nextDrawImprovePct).toBe(6.6);
   });
 });

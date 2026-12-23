@@ -1,4 +1,8 @@
-import { analyzeDiscardDecision } from './analysis.js';
+import {
+  type DiscardOutcomeSimulation,
+  analyzeDiscardDecision,
+  simulateDiscardOutcome,
+} from './analysis.js';
 import { type YakuTarget, suggestYakuTargets } from './coaching.js';
 import { type WinningHandDecomposition, decomposeWinningHand } from './decomposition.js';
 import type { Meld } from './hand.js';
@@ -78,6 +82,10 @@ export interface CustomHandDiscardResult {
   bestDiscards: Tile[];
   ranked: DiscardScore[];
   yakuTargets: YakuTarget[];
+  /** Percentage (`0..100`, 1 decimal) of drawing an improving/winning tile after `bestDiscards[0]`. */
+  nextDrawImprovePct?: number;
+  /** Next-draw improvement simulation for `bestDiscards[0]`. */
+  bestDiscardOutcome?: DiscardOutcomeSimulation;
 }
 
 export type CustomHandEvaluation =
@@ -223,6 +231,20 @@ export function evaluateCustomHand(input: CustomHandInput): CustomHandEvaluation
   const sh = shanten({ hand: fullConcealed, exposedMelds: melds.length, ...special });
   const analysis = analyzeDiscardDecision(state, winnerSeat, fullConcealed[0]!);
   const yakuTargets = suggestYakuTargets(state, winnerSeat);
+  const bestDiscard = analysis.bestDiscards[0];
+  let bestDiscardOutcome: DiscardOutcomeSimulation | undefined;
+  if (bestDiscard) {
+    // Strip the 2 synthetic 天糊-guard filler discards so unseen-tile counts reflect `input.visible` accurately.
+    const cleanDiscards: Record<Seat, Tile[]> = {
+      ...state.discards,
+      [winnerSeat]: [],
+    };
+    bestDiscardOutcome = simulateDiscardOutcome(
+      { ...state, discards: cleanDiscards },
+      winnerSeat,
+      bestDiscard,
+    );
+  }
   return {
     mode: 'discard',
     isWinning: false,
@@ -230,6 +252,12 @@ export function evaluateCustomHand(input: CustomHandInput): CustomHandEvaluation
     bestDiscards: analysis.bestDiscards,
     ranked: analysis.ranked,
     yakuTargets,
+    ...(bestDiscardOutcome !== undefined
+      ? {
+          nextDrawImprovePct: bestDiscardOutcome.improvePct,
+          bestDiscardOutcome,
+        }
+      : {}),
   };
 }
 

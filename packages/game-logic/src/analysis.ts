@@ -8,6 +8,7 @@ import {
 } from './danger.js';
 import { removeFirstFace } from './hand.js';
 import {
+  ALL_FACES,
   type DiscardScore,
   isYakuhaiFace,
   rankDiscards,
@@ -323,6 +324,33 @@ export interface DiscardCandidateMetrics {
   /** True when tenpai has >= 1 live wait meeting `state.rules.faanMin`, or `null` if not tenpai. */
   meetsFaanMin: boolean | null;
   yakuhaiPairs: number;
+  /** Percentage (`0..100`, 1 decimal) of drawing an improving/winning tile on the next turn. */
+  nextDrawImprovePct?: number;
+}
+
+export interface ImprovingDrawFace {
+  face: Tile;
+  /** Remaining unseen copies of `face` out of 4 (`0` when all 4 copies are already visible). */
+  remainingCopies: number;
+  /** Resulting shanten immediately after drawing `face` (`-1` means winning draw). */
+  nextShanten: number;
+  /** Best follow-up live ukeire after drawing `face` and discarding optimally (`0` if `nextShanten === -1`). */
+  nextUkeire: number;
+}
+
+export interface DiscardOutcomeSimulation {
+  seat: Seat;
+  discardTile: Tile;
+  /** Resulting shanten of `seat`'s hand after discarding `discardTile`. */
+  shanten: number;
+  /** Distinct tile faces that strictly reduce shanten (or win if tenpai), sorted by `nextShanten` asc then `remainingCopies` desc. */
+  improvingFaces: ImprovingDrawFace[];
+  /** Sum of live `remainingCopies` across all `improvingFaces`. */
+  totalImprovingCopies: number;
+  /** Total unseen tiles remaining across wall and hidden hands (`136 - visibleCount`, respecting concealed-gang fog-of-war). */
+  totalUnseenTiles: number;
+  /** Percentage (`0..100`, rounded to 1 decimal) of drawing an improving/winning tile next turn. */
+  improvePct: number;
 }
 
 export interface DiscardComparisonResult {
@@ -383,11 +411,28 @@ export function compareDiscardCandidates(
   };
   const dangerCtx = dangerContextFromState(state, seat);
   const dangerCache = createDangerEvaluationCache(dangerCtx);
+  const seenCounts = new Uint8Array(34);
+  for (const t of hand) seenCounts[faceKey(t)]!++;
+  for (const t of visible) seenCounts[faceKey(t)]!++;
+  let totalUnseenTiles = 0;
+  for (let k = 0; k < 34; k++) {
+    totalUnseenTiles += Math.max(0, 4 - seenCounts[k]!);
+  }
 
   const evalCandidate = (tile: Tile): DiscardCandidateMetrics => {
     const remaining = removeFirstFace(hand, tile);
     const sh = shanten({ hand: remaining, exposedMelds, ...special });
     const uk = ukeire({ hand: remaining, exposedMelds, ...special, visible });
+    const liveImprovingAfterDiscard = ukeire({
+      hand: remaining,
+      exposedMelds,
+      ...special,
+      visible: [...visible, tile],
+    });
+    const nextDrawImprovePct =
+      totalUnseenTiles === 0
+        ? 0
+        : Math.round((liveImprovingAfterDiscard / totalUnseenTiles) * 1000) / 10;
     const waits = sh === 0 ? waitTiles({ hand: remaining, exposedMelds, ...special }) : [];
     const waitShape =
       sh === 0 ? classifyWaitShape({ hand: remaining, exposedMelds, ...special }) : null;
@@ -407,6 +452,7 @@ export function compareDiscardCandidates(
       danger,
       meetsFaanMin,
       yakuhaiPairs: yakuhaiPairCount(remaining, yakuhai),
+      nextDrawImprovePct,
     };
   };
 
@@ -491,6 +537,113 @@ export function compareDiscardCandidates(
     dangerScoreDelta,
     preferred,
     reasons,
+  };
+}
+
+/**
+ * Simulate the exact next-draw improvement distribution after `seat` discards
+ * `discardTile` from their active hand. Evaluates all 34 tile faces against
+ * public visible tiles, `seat`'s own hand, and concealed-gang fog-of-war
+ * (copy-safe via `faceKey`/`sameFace`).
+ */
+export function simulateDiscardOutcome(
+  state: GameState,
+  seat: Seat,
+  discardTile: Tile,
+): DiscardOutcomeSimulation {
+  const hand = state.hands[seat];
+  if (hand.length === 0) {
+    throw new Error('simulateDiscardOutcome: seat hand is empty');
+  }
+  if (!hand.some((t) => sameFace(t, discardTile))) {
+    throw new Error('simulateDiscardOutcome: discardTile not found in seat hand');
+  }
+
+  const exposedMelds = state.melds[seat].length;
+  const special = specialShapeOptionsFromRules(state.rules);
+  const publicVisible = collectPublicVisibleTiles(state, seat);
+  const remaining = removeFirstFace(hand, discardTile);
+  const baseShanten = shanten({ hand: remaining, exposedMelds, ...special });
+
+  const seenCounts = new Uint8Array(34);
+  for (const t of hand) seenCounts[faceKey(t)]!++;
+  for (const t of publicVisible) seenCounts[faceKey(t)]!++;
+
+  const remainingCounts = new Uint8Array(34);
+  for (const t of remaining) remainingCounts[faceKey(t)]!++;
+
+  let totalUnseenTiles = 0;
+  for (let k = 0; k < 34; k++) {
+    totalUnseenTiles += Math.max(0, 4 - seenCounts[k]!);
+  }
+
+  const improvingFaces: ImprovingDrawFace[] = [];
+  if (baseShanten >= 0) {
+    const yakuhai = {
+      dealer: state.dealer,
+      prevailingWind: state.prevailingWind,
+      seat,
+    };
+    const visibleAfterDiscard = [...publicVisible, discardTile];
+    const testHand = [...remaining, ALL_FACES[0]!];
+    const lastIdx = remaining.length;
+
+    for (let k = 0; k < ALL_FACES.length; k++) {
+      if (remainingCounts[k]! >= 4) continue;
+      const face = ALL_FACES[k]!;
+      testHand[lastIdx] = face;
+      const nextShanten = shanten({ hand: testHand, exposedMelds, ...special });
+      if (nextShanten >= baseShanten) continue;
+
+      const remainingCopies = Math.max(0, 4 - seenCounts[k]!);
+      let nextUkeire = 0;
+      if (nextShanten >= 0) {
+        const rankedNext = rankDiscards({
+          hand: testHand,
+          exposedMelds,
+          ...special,
+          yakuhai,
+          visible: visibleAfterDiscard,
+        });
+        for (const r of rankedNext) {
+          if (r.shanten === nextShanten && r.ukeire > nextUkeire) {
+            nextUkeire = r.ukeire;
+          }
+        }
+      }
+
+      improvingFaces.push({
+        face,
+        remainingCopies,
+        nextShanten,
+        nextUkeire,
+      });
+    }
+  }
+
+  improvingFaces.sort((a, b) => {
+    if (a.nextShanten !== b.nextShanten) return a.nextShanten - b.nextShanten;
+    if (b.remainingCopies !== a.remainingCopies) return b.remainingCopies - a.remainingCopies;
+    if (b.nextUkeire !== a.nextUkeire) return b.nextUkeire - a.nextUkeire;
+    return faceKey(a.face) - faceKey(b.face);
+  });
+
+  let totalImprovingCopies = 0;
+  for (const entry of improvingFaces) {
+    totalImprovingCopies += entry.remainingCopies;
+  }
+
+  const improvePct =
+    totalUnseenTiles === 0 ? 0 : Math.round((totalImprovingCopies / totalUnseenTiles) * 1000) / 10;
+
+  return {
+    seat,
+    discardTile,
+    shanten: baseShanten,
+    improvingFaces,
+    totalImprovingCopies,
+    totalUnseenTiles,
+    improvePct,
   };
 }
 

@@ -282,4 +282,122 @@ describe('bot calibration guardrails across all 4 tiers', () => {
     expect(windsVisited).toEqual(['E', 'S', 'W', 'N']);
     expect(performance.now() - t0).toBeLessThan(25_000);
   });
+
+  it('runs a deterministic 12-hand strongBot vs heuristicBot head-to-head under classic-3faan (hk-exponential) with zero illegal actions and <15ms/turn', () => {
+    const seats: Record<Seat, Bot<AnyBotKind>> = {
+      0: strongBot,
+      1: heuristicBot,
+      2: strongBot,
+      3: heuristicBot,
+    };
+    const preset = getRulePreset('classic-3faan');
+    const rules = soloRulesFrom({
+      ...DEFAULT_RULES,
+      ...preset.rules,
+      payoutMode: 'hk-exponential',
+    });
+
+    let strongWins = 0;
+    let heuristicWins = 0;
+    let draws = 0;
+    let totalTurns = 0;
+    const t0 = performance.now();
+    const outcomes: string[] = [];
+
+    for (let handIdx = 0; handIdx < 12; handIdx++) {
+      let state = reduce(
+        emptyState(rules),
+        { t: 'startHand', seed: 51_000 + handIdx, dealer: (handIdx % 4) as Seat },
+        1_700_000_000_000,
+      ).state;
+      let steps = 0;
+      while (state.phase !== 'resolved' && steps < 450) {
+        steps++;
+        const nowMs = 1_700_000_000_000 + handIdx * 100_000 + steps * 100;
+        if (state.phase === 'turn') {
+          totalTurns++;
+          runBotTurns(
+            () => state,
+            seats,
+            (action) => {
+              // Any illegal bot action throws IllegalActionError and fails the test immediately.
+              ({ state } = reduce(state, action, nowMs));
+            },
+          );
+        } else if (state.phase === 'awaitingClaims' && state.pendingClaims) {
+          for (const seat of SEATS) {
+            if (state.phase !== 'awaitingClaims' || !state.pendingClaims) break;
+            if (seat === state.lastDiscard?.from) continue;
+            if (state.pendingClaims.submitted[seat] !== undefined) continue;
+            const claim = seats[seat].pickClaim({ state, seat });
+            ({ state } = reduce(state, { t: 'declareClaim', seat, claim }, nowMs));
+          }
+          if (state.phase === 'awaitingClaims') {
+            ({ state } = reduce(state, { t: 'resolveClaims', nowMs: nowMs + 10_000 }));
+          }
+        }
+      }
+
+      expect(state.phase).toBe('resolved');
+      assertTileConservation(state);
+      const scoreSum = SEATS.reduce((acc: number, seat) => acc + state.scoreboard[seat], 0);
+      expect(scoreSum).toBe(0);
+
+      if (state.lastResult?.kind === 'win') {
+        expect(state.lastResult.faan).toBeGreaterThanOrEqual(3);
+        outcomes.push(`win:${state.lastResult.winner}:${state.lastResult.faan}`);
+        if (state.lastResult.winner === 0 || state.lastResult.winner === 2) strongWins++;
+        else heuristicWins++;
+      } else {
+        outcomes.push('draw');
+        draws++;
+      }
+    }
+
+    const elapsedMs = performance.now() - t0;
+    const avgMsPerTurn = elapsedMs / Math.max(1, totalTurns);
+    expect(strongWins + heuristicWins + draws).toBe(12);
+    expect(totalTurns).toBeGreaterThan(0);
+    expect(avgMsPerTurn).toBeLessThan(15);
+
+    // Determinism check: replaying seed 51_000 yields the exact same outcome.
+    let replayState = reduce(
+      emptyState(rules),
+      { t: 'startHand', seed: 51_000, dealer: 0 },
+      1_700_000_000_000,
+    ).state;
+    let replaySteps = 0;
+    while (replayState.phase !== 'resolved' && replaySteps < 450) {
+      replaySteps++;
+      const nowMs = 1_700_000_000_000 + replaySteps * 100;
+      if (replayState.phase === 'turn') {
+        runBotTurns(
+          () => replayState,
+          seats,
+          (action) => {
+            ({ state: replayState } = reduce(replayState, action, nowMs));
+          },
+        );
+      } else if (replayState.phase === 'awaitingClaims' && replayState.pendingClaims) {
+        for (const seat of SEATS) {
+          if (replayState.phase !== 'awaitingClaims' || !replayState.pendingClaims) break;
+          if (seat === replayState.lastDiscard?.from) continue;
+          if (replayState.pendingClaims.submitted[seat] !== undefined) continue;
+          const claim = seats[seat].pickClaim({ state: replayState, seat });
+          ({ state: replayState } = reduce(replayState, { t: 'declareClaim', seat, claim }, nowMs));
+        }
+        if (replayState.phase === 'awaitingClaims') {
+          ({ state: replayState } = reduce(replayState, {
+            t: 'resolveClaims',
+            nowMs: nowMs + 10_000,
+          }));
+        }
+      }
+    }
+    const replayOutcome =
+      replayState.lastResult?.kind === 'win'
+        ? `win:${replayState.lastResult.winner}:${replayState.lastResult.faan}`
+        : 'draw';
+    expect(replayOutcome).toBe(outcomes[0]);
+  });
 });
