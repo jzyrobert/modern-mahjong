@@ -1,13 +1,44 @@
 import {
+  type CompactFrameStream,
+  type Event as EngineEvent,
+  decodeFrameDeltas,
+  encodeFrameDeltas,
+} from '@mahjong/game-logic';
+import {
   type CloudReplayCreateResponse,
   type CloudReplayListItem,
   type CloudReplayListResponse,
   type CloudReplayResponse,
+  type CloudReplaySummary,
   REPLAY_ID_RE,
   REPLAY_MAX_BYTES,
 } from '@mahjong/protocol';
 import { toHttpHost } from '../net/quick-match';
-import type { ReplayRecord } from './types';
+import type { ReplayFrame, ReplayRecord } from './types';
+
+export interface CompactReplayFrameMeta {
+  seq: number;
+  ts: number;
+  events: EngineEvent[];
+}
+
+export interface CompactCloudReplayFrames {
+  stream: CompactFrameStream;
+  meta: CompactReplayFrameMeta[];
+}
+
+export interface CompactCloudReplayPayload {
+  version: 1;
+  encoding: 'delta-v1';
+  title?: string | undefined;
+  summary: CloudReplaySummary;
+  record: {
+    header: ReplayRecord['header'];
+    frames: [];
+    bookmarks: ReplayRecord['bookmarks'];
+  };
+  compactFrames: CompactCloudReplayFrames;
+}
 
 export type SharedReplaySort = 'recent' | 'views';
 export type SharedReplayMode = 'online' | 'solo' | 'lan';
@@ -90,9 +121,116 @@ function utf8ByteLength(str: string): number {
 }
 
 /**
- * Upload a saved replay to `POST /replays` and return a shareable
- * `/replays?share=<id>` URL. Enforces `REPLAY_MAX_BYTES` client-side
- * before hitting the network so oversized matches fail fast.
+ * Compute lightweight summary metadata (`handsCount`, `maxFaan`, `mode`) for D1
+ * list/filter extraction on compact `delta-v1` cloud replay uploads.
+ */
+export function summarizeReplayForCloud(record: ReplayRecord): CloudReplaySummary {
+  let maxFaan = 0;
+  for (const frame of record.frames) {
+    const res = frame.state.lastResult;
+    if (res && res.kind === 'win' && typeof res.faan === 'number' && res.faan > maxFaan) {
+      maxFaan = Math.floor(res.faan);
+    }
+  }
+  const handsCount = Math.max(0, Math.min(10_000, Math.floor(record.header.handsPlayed)));
+  return {
+    handsCount,
+    maxFaan: Math.max(0, Math.min(100, maxFaan)),
+    mode: record.header.joinKind,
+  };
+}
+
+/**
+ * Encode a `ReplayRecord` into a lossless `delta-v1` cloud replay upload payload
+ * using `encodeFrameDeltas` from `@mahjong/game-logic` (achieving 10×–40× JSON
+ * size reduction on full multi-hand replays while keeping every frame & event exact).
+ */
+export function encodeCloudReplayPayload(
+  record: ReplayRecord,
+  title?: string,
+): CompactCloudReplayPayload {
+  const stream = encodeFrameDeltas(record.frames.map((f) => f.state));
+  const meta: CompactReplayFrameMeta[] = record.frames.map(({ seq, ts, events }) => ({
+    seq,
+    ts,
+    events,
+  }));
+  return {
+    version: 1,
+    encoding: 'delta-v1',
+    ...(title !== undefined ? { title } : {}),
+    summary: summarizeReplayForCloud(record),
+    record: {
+      header: record.header,
+      frames: [],
+      bookmarks: record.bookmarks,
+    },
+    compactFrames: { stream, meta },
+  };
+}
+
+function isRecordObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
+ * Transparently decode either a `delta-v1` compact cloud replay payload or a
+ * legacy `'full'` replay envelope back into a canonical `ReplayRecord`.
+ * Returns `null` if the payload is malformed or fails lossless delta decoding.
+ */
+export function decodeCloudReplayPayload(payload: unknown): ReplayRecord | null {
+  if (!isRecordObject(payload)) return null;
+  const rawRecord = payload.record;
+  if (!isRecordObject(rawRecord)) return null;
+  const header = rawRecord.header as ReplayRecord['header'] | undefined;
+  const bookmarks = rawRecord.bookmarks as ReplayRecord['bookmarks'] | undefined;
+  if (!header || !isRecordObject(header) || !Array.isArray(bookmarks)) {
+    return null;
+  }
+
+  if (payload.encoding === 'delta-v1') {
+    const compact = payload.compactFrames;
+    if (!isRecordObject(compact)) return null;
+    const streamCandidate = isRecordObject(compact.stream) ? compact.stream : compact;
+    const metaList = Array.isArray(compact.meta)
+      ? (compact.meta as CompactReplayFrameMeta[])
+      : Array.isArray(rawRecord.frameMeta)
+        ? (rawRecord.frameMeta as CompactReplayFrameMeta[])
+        : null;
+
+    let states: ReturnType<typeof decodeFrameDeltas>;
+    try {
+      states = decodeFrameDeltas(streamCandidate as unknown as CompactFrameStream);
+    } catch {
+      return null;
+    }
+    if (states.length === 0) return null;
+    if (metaList !== null && metaList.length !== states.length) return null;
+
+    const frames: ReplayFrame[] = states.map((state, idx) => {
+      const m = metaList?.[idx];
+      return {
+        seq: typeof m?.seq === 'number' ? m.seq : idx,
+        ts: typeof m?.ts === 'number' ? m.ts : idx * 1000,
+        state,
+        events: Array.isArray(m?.events) ? m.events : [],
+      };
+    });
+    return { header, frames, bookmarks };
+  }
+
+  const frames = rawRecord.frames as ReplayRecord['frames'] | undefined;
+  if (!Array.isArray(frames) || frames.length === 0) {
+    return null;
+  }
+  return { header, frames, bookmarks };
+}
+
+/**
+ * Upload a saved replay to `POST /replays` using lossless `delta-v1` frame
+ * compression and return a shareable `/replays?share=<id>` URL. Enforces
+ * `REPLAY_MAX_BYTES` client-side before hitting the network so oversized
+ * matches fail fast.
  */
 export async function uploadCloudReplay(
   record: ReplayRecord,
@@ -111,7 +249,8 @@ export async function uploadCloudReplay(
     `${record.header.joinKind.toUpperCase()} · ${record.header.handsPlayed} hand${
       record.header.handsPlayed === 1 ? '' : 's'
     }`;
-  const body = JSON.stringify({ version: 1, title, record });
+  const payload = encodeCloudReplayPayload(record, title);
+  const body = JSON.stringify(payload);
   if (utf8ByteLength(body) > REPLAY_MAX_BYTES) {
     return {
       ok: false,
@@ -193,14 +332,8 @@ export async function fetchCloudReplay(
       return { ok: false, error: `Could not load shared replay (HTTP ${res.status}).` };
     }
     const data = (await res.json()) as Partial<CloudReplayResponse>;
-    const record = data.payload?.record as ReplayRecord | undefined;
-    if (
-      !record ||
-      !record.header ||
-      !Array.isArray(record.frames) ||
-      record.frames.length === 0 ||
-      !Array.isArray(record.bookmarks)
-    ) {
+    const record = decodeCloudReplayPayload(data.payload);
+    if (!record) {
       return { ok: false, error: 'Shared replay payload is malformed.' };
     }
     return {

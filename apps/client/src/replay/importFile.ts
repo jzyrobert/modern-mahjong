@@ -1,3 +1,4 @@
+import { decodeCloudReplayPayload } from './cloud';
 import { type ImportResult, tryImportRecord } from './exportImport';
 import type { ReplayRecord } from './types';
 
@@ -42,7 +43,11 @@ export function validateReplayImportFileSize(
   return { ok: true };
 }
 
-/** Validate size cap and import a replay JSON text payload via `tryImportRecord`. */
+/**
+ * Validate size cap and import a replay JSON text payload (supporting both
+ * legacy `'full'` envelopes and compact `'delta-v1'` cloud downloads) via
+ * `tryImportRecord`.
+ */
 export function importReplayJsonText(
   text: string,
   quota: number,
@@ -51,6 +56,22 @@ export function importReplayJsonText(
   const sizeCheck = validateReplayImportFileSize(utf8ByteLength(text), messages);
   if (!sizeCheck.ok) {
     return { kind: 'error', error: sizeCheck.error };
+  }
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    if (
+      parsed !== null &&
+      typeof parsed === 'object' &&
+      (parsed as { encoding?: unknown }).encoding === 'delta-v1'
+    ) {
+      const decoded = decodeCloudReplayPayload(parsed);
+      if (!decoded) {
+        return { kind: 'error', error: 'Compact replay payload could not be decoded.' };
+      }
+      return tryImportRecord(JSON.stringify({ version: 1, record: decoded }), quota);
+    }
+  } catch {
+    // Fall through to `tryImportRecord` which reports the JSON parse error cleanly.
   }
   return tryImportRecord(text, quota);
 }

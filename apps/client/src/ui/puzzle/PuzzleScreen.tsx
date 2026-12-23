@@ -21,13 +21,14 @@ import {
   tileId,
   tileLabel,
 } from '@mahjong/game-logic';
-import { useRouter } from 'expo-router';
+import { type Href, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
 import { drillSolvedCount, todayDateKey, usePuzzleStreak } from '../../state/puzzle-streak';
 import { Tile } from '../Tile';
+import { buildCalculatorPathFromHand } from '../calculator/calculatorHelpers';
 import { formatWaitShapeBadge } from '../match/waitShapeLabels';
 import { GlassCard } from '../menu/GlassCard';
 import { LobbyBackdrop } from '../menu/LobbyBackdrop';
@@ -625,10 +626,11 @@ function BestDiscardCard({
             </View>
           </View>
 
-          <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
             <GoldButton size="sm" onPress={onNextRandom}>
               {t.puzzleNextRandom}
             </GoldButton>
+            <ExploreInCalculatorButton concealed={puzzle.hand} />
           </View>
         </View>
       ) : null}
@@ -767,10 +769,11 @@ function FindWaitsCard({
             ))}
           </View>
           <Text style={[TYPE.body, { color: MENU.text }]}>{puzzle.explanation}</Text>
-          <View style={{ flexDirection: 'row', gap: 8 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             <GoldButton size="sm" onPress={onNextRandom}>
               {t.puzzleNextRandom}
             </GoldButton>
+            <ExploreInCalculatorButton concealed={puzzle.hand} />
           </View>
         </View>
       )}
@@ -917,10 +920,11 @@ function ClaimOrPassCard({
               : `Best call was ${formatClaimChoice(graded.optimalKind)}`}
           </Text>
           <Text style={[TYPE.body, { color: MENU.text }]}>{puzzle.explanation}</Text>
-          <View style={{ flexDirection: 'row', gap: 8 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             <GoldButton size="sm" onPress={onNextRandom}>
               {t.puzzleNextRandom}
             </GoldButton>
+            <ExploreInCalculatorButton concealed={puzzle.hand} />
           </View>
         </View>
       ) : null}
@@ -1090,10 +1094,11 @@ function DiscardDrillCard({
               />
             ) : null;
           })()}
-          <View style={{ flexDirection: 'row', gap: 8 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             <GoldButton size="sm" testID="drill-next-button" onPress={onNext}>
               {t.skillDrillsNext}
             </GoldButton>
+            <ExploreInCalculatorButton concealed={drill.hand} />
           </View>
         </View>
       ) : null}
@@ -1243,10 +1248,11 @@ function WaitReadingDrillCard({
             ))}
           </View>
           <Text style={[TYPE.body, { color: MENU.text }]}>{drill.explanation}</Text>
-          <View style={{ flexDirection: 'row', gap: 8 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             <GoldButton size="sm" testID="drill-next-button" onPress={onNext}>
               {t.skillDrillsNext}
             </GoldButton>
+            <ExploreInCalculatorButton concealed={drill.hand} />
           </View>
         </View>
       )}
@@ -1390,13 +1396,31 @@ function YakuhaiDrillCard({
               : `Best call was ${formatClaimChoice(graded.optimalKind)}`}
           </Text>
           <Text style={[TYPE.body, { color: MENU.text }]}>{drill.explanation}</Text>
-          <View style={{ flexDirection: 'row', gap: 8 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             <GoldButton size="sm" testID="drill-next-button" onPress={onNext}>
               {t.skillDrillsNext}
             </GoldButton>
+            <ExploreInCalculatorButton concealed={drill.hand} />
           </View>
         </View>
       ) : null}
     </GlassCard>
+  );
+}
+
+function ExploreInCalculatorButton({ concealed }: { concealed: readonly MTile[] }) {
+  const router = useRouter();
+  const { t } = useI18n();
+  return (
+    <GlassButton
+      size="sm"
+      testID="puzzle-open-calculator"
+      onPress={() => {
+        const path = buildCalculatorPathFromHand({ concealed });
+        router.push(path as Href);
+      }}
+    >
+      {t.puzzleExploreInCalculator}
+    </GlassButton>
   );
 }

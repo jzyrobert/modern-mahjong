@@ -1,9 +1,11 @@
-import { DEFAULT_RULES, emptyState } from '@mahjong/game-logic';
-import { REPLAY_MAX_BYTES } from '@mahjong/protocol';
+import { DEFAULT_RULES, buildWall, emptyState } from '@mahjong/game-logic';
+import { REPLAY_MAX_BYTES, cloudReplayUploadSchema } from '@mahjong/protocol';
 import { describe, expect, test, vi } from 'vitest';
 import {
   buildRawReplayDownloadUrl,
   buildReplayShareUrl,
+  decodeCloudReplayPayload,
+  encodeCloudReplayPayload,
   fetchCloudReplay,
   fetchSharedReplays,
   formatCommunityReplayMeta,
@@ -90,12 +92,12 @@ describe('replay/cloud', () => {
 
   test('rejects oversized replays client-side before fetching', async () => {
     const huge = sampleRecord();
-    huge.bookmarks = Array.from({ length: 2000 }, (_, i) => ({
+    huge.bookmarks = Array.from({ length: 3000 }, (_, i) => ({
       seq: i,
       kind: 'win',
       label: 'x'.repeat(100),
     }));
-    expect(JSON.stringify({ version: 1, record: huge }).length).toBeGreaterThan(REPLAY_MAX_BYTES);
+    expect(JSON.stringify(encodeCloudReplayPayload(huge)).length).toBeGreaterThan(REPLAY_MAX_BYTES);
     const mockFetch = vi.fn() as unknown as typeof fetch;
     const res = await uploadCloudReplay(huge, {
       host: 'https://api.example.com',
@@ -103,6 +105,97 @@ describe('replay/cloud', () => {
     });
     expect(res.ok).toBe(false);
     expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  test('compresses a >1 MB 150-frame multi-hand replay under 100 KiB via delta-v1 and round-trips losslessly', async () => {
+    const rec = sampleRecord();
+    rec.header.handsPlayed = 3;
+    const fullWall = buildWall();
+    const baseState = {
+      ...emptyState(DEFAULT_RULES),
+      phase: 'turn' as const,
+      hands: {
+        0: fullWall.slice(0, 14),
+        1: fullWall.slice(14, 27),
+        2: fullWall.slice(27, 40),
+        3: fullWall.slice(40, 53),
+      },
+      wall: fullWall.slice(53, 122),
+      deadWall: fullWall.slice(122, 136),
+    };
+    rec.frames = Array.from({ length: 150 }, (_, i) => {
+      const drawn = i % 50;
+      const discarded = fullWall.slice(53 + 69 - drawn, 53 + 69);
+      return {
+        seq: i,
+        ts: i * 500,
+        state: {
+          ...baseState,
+          wall: baseState.wall.slice(0, baseState.wall.length - drawn),
+          discards: {
+            0: discarded.filter((_, idx) => idx % 4 === 0),
+            1: discarded.filter((_, idx) => idx % 4 === 1),
+            2: discarded.filter((_, idx) => idx % 4 === 2),
+            3: discarded.filter((_, idx) => idx % 4 === 3),
+          },
+          discardOrder: discarded.map((tile, idx) => ({ tile, from: (idx % 4) as 0 | 1 | 2 | 3 })),
+          turn: (i % 4) as 0 | 1 | 2 | 3,
+          ...(i === 149
+            ? {
+                phase: 'resolved' as const,
+                lastResult: {
+                  kind: 'win' as const,
+                  winner: 0 as const,
+                  from: 0 as const,
+                  tile: fullWall[0]!,
+                  selfDraw: true,
+                  faan: 6,
+                  breakdown: [],
+                },
+              }
+            : {}),
+        },
+        events: [],
+      };
+    });
+
+    const rawUncompressedBytes = JSON.stringify({ version: 1, record: rec }).length;
+    expect(rawUncompressedBytes).toBeGreaterThan(1_000_000);
+
+    const compactPayload = encodeCloudReplayPayload(rec, 'SOLO · 3 hands');
+    const compactJson = JSON.stringify(compactPayload);
+    expect(compactJson.length).toBeLessThan(100 * 1024);
+    expect(compactPayload.encoding).toBe('delta-v1');
+    expect(compactPayload.summary).toEqual({ handsCount: 3, maxFaan: 6, mode: 'solo' });
+
+    const validated = cloudReplayUploadSchema.safeParse(JSON.parse(compactJson));
+    expect(validated.success).toBe(true);
+
+    const decoded = decodeCloudReplayPayload(validated.success ? validated.data : null);
+    expect(decoded).toEqual(rec);
+
+    // Fetch path transparently decodes a delta-v1 payload from GET /replays/:id.
+    const compactFetch = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          id: 'DeltaV1_1234',
+          createdAt: 456,
+          title: 'SOLO · 3 hands',
+          views: 2,
+          payload: validated.success ? validated.data : compactPayload,
+        }),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+
+    const fetched = await fetchCloudReplay('DeltaV1_1234', {
+      host: 'https://api.example.com',
+      fetchImpl: compactFetch,
+    });
+    expect(fetched.ok).toBe(true);
+    if (fetched.ok) {
+      expect(fetched.record).toEqual(rec);
+    }
   });
 
   test('fetches a cloud replay by share id and handles 404', async () => {
