@@ -13,7 +13,7 @@ export const DEFAULT_CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, HEAD, POST, DELETE, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, If-None-Match, X-Delete-Token',
-  'Access-Control-Expose-Headers': 'ETag, X-Request-Id',
+  'Access-Control-Expose-Headers': 'ETag, X-Request-Id, X-Replay-Encoding',
   'Access-Control-Max-Age': '86400',
 } as const;
 

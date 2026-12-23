@@ -516,10 +516,12 @@ describe('D1 SQL migrations parity', () => {
       newPlayers: 1,
       totalReplays: 2,
       recentReplays: 2,
+      replaysLast7d: 2,
       deltaReplays: 1,
       totalReplayViews: 2,
     });
     expect(summary.totalReplayBytes).toBeGreaterThan(0);
+    expect(summary.avgReplayBytes).toBe(Math.round(summary.totalReplayBytes / 2));
     expect(summary.modes.some((m) => m.mode === 'online')).toBe(true);
     expect(summary.hands.some((h) => h.mode === 'online' && h.wins === 1)).toBe(true);
 

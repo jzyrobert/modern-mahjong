@@ -53,7 +53,7 @@ const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, HEAD, POST, DELETE, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, If-None-Match, X-Delete-Token',
-  'Access-Control-Expose-Headers': 'ETag, X-Request-Id, Content-Disposition',
+  'Access-Control-Expose-Headers': 'ETag, X-Request-Id, Content-Disposition, X-Replay-Encoding',
   'Access-Control-Max-Age': '86400',
 } as const;
 
@@ -1053,6 +1053,16 @@ async function listReplays(req: Request, env: ReplaysEnv, requestId: string): Pr
   });
 }
 
+const REPLAY_ENCODING_SQL = `CASE
+  WHEN json_valid(payload) AND json_extract(payload, '$.encoding') = 'delta-v1'
+    THEN 'delta-v1'
+  ELSE 'full'
+END AS encoding`;
+
+function normalizeReplayEncodingHeader(value: unknown): 'delta-v1' | 'full' {
+  return value === 'delta-v1' ? 'delta-v1' : 'full';
+}
+
 async function fetchReplay(
   req: Request,
   id: string,
@@ -1092,10 +1102,12 @@ async function fetchReplay(
   const wildcardIfNoneMatch = hasWildcardIfNoneMatch(ifNoneMatch);
 
   if (headOnly) {
-    let exists = false;
+    let headRow: { id: string; encoding?: unknown } | undefined;
     try {
-      const res = await db.batch([db.prepare('SELECT id FROM replays WHERE id = ?').bind(id)]);
-      exists = Boolean(res[0]?.results?.[0]);
+      const res = await db.batch([
+        db.prepare(`SELECT id, ${REPLAY_ENCODING_SQL} FROM replays WHERE id = ?`).bind(id),
+      ]);
+      headRow = res[0]?.results?.[0] as { id: string; encoding?: unknown } | undefined;
     } catch (e) {
       logEvent('error', 'replay_read_error', { requestId, id, error: String(e) });
       return new Response(null, {
@@ -1103,7 +1115,7 @@ async function fetchReplay(
         headers: JSON_NO_STORE_HEADERS,
       });
     }
-    if (!exists) {
+    if (!headRow) {
       return new Response(null, {
         status: 404,
         headers: JSON_NO_STORE_HEADERS,
@@ -1125,6 +1137,7 @@ async function fetchReplay(
       headers: {
         ...JSON_CACHEABLE_HEADERS,
         ETag: etag,
+        'X-Replay-Encoding': normalizeReplayEncodingHeader(headRow.encoding),
       },
     });
   }
@@ -1186,6 +1199,9 @@ async function fetchReplay(
     );
   }
 
+  const encodingHeader = normalizeReplayEncodingHeader(
+    (payload as { encoding?: unknown }).encoding,
+  );
   const resBody: CloudReplayResponse = {
     id: row.id,
     createdAt: Number(row.created_at),
@@ -1198,6 +1214,7 @@ async function fetchReplay(
     headers: {
       ...JSON_CACHEABLE_HEADERS,
       ETag: etag,
+      'X-Replay-Encoding': encodingHeader,
     },
   });
 }
@@ -1249,10 +1266,12 @@ async function fetchReplayRaw(
   const wildcardIfNoneMatch = hasWildcardIfNoneMatch(ifNoneMatch);
 
   if (headOnly) {
-    let exists = false;
+    let headRow: { id: string; encoding?: unknown } | undefined;
     try {
-      const res = await db.batch([db.prepare('SELECT id FROM replays WHERE id = ?').bind(id)]);
-      exists = Boolean(res[0]?.results?.[0]);
+      const res = await db.batch([
+        db.prepare(`SELECT id, ${REPLAY_ENCODING_SQL} FROM replays WHERE id = ?`).bind(id),
+      ]);
+      headRow = res[0]?.results?.[0] as { id: string; encoding?: unknown } | undefined;
     } catch (e) {
       logEvent('error', 'replay_read_error', { requestId, id, error: String(e) });
       return new Response(null, {
@@ -1260,7 +1279,7 @@ async function fetchReplayRaw(
         headers: JSON_NO_STORE_HEADERS,
       });
     }
-    if (!exists) {
+    if (!headRow) {
       return new Response(null, {
         status: 404,
         headers: JSON_NO_STORE_HEADERS,
@@ -1277,7 +1296,13 @@ async function fetchReplayRaw(
         },
       });
     }
-    return new Response(null, { status: 200, headers: rawHeaders });
+    return new Response(null, {
+      status: 200,
+      headers: {
+        ...rawHeaders,
+        'X-Replay-Encoding': normalizeReplayEncodingHeader(headRow.encoding),
+      },
+    });
   }
 
   let row: { id: string; payload: string } | undefined;
@@ -1313,8 +1338,9 @@ async function fetchReplayRaw(
     });
   }
 
+  let parsedRaw: unknown;
   try {
-    JSON.parse(row.payload);
+    parsedRaw = JSON.parse(row.payload);
   } catch (e) {
     logEvent('error', 'replay_corrupt_payload', { requestId, id, error: String(e) });
     return new Response(JSON.stringify({ error: 'corrupt replay payload' }), {
@@ -1323,5 +1349,16 @@ async function fetchReplayRaw(
     });
   }
 
-  return new Response(row.payload, { status: 200, headers: rawHeaders });
+  const rawEncoding =
+    typeof parsedRaw === 'object' && parsedRaw !== null && !Array.isArray(parsedRaw)
+      ? normalizeReplayEncodingHeader((parsedRaw as { encoding?: unknown }).encoding)
+      : 'full';
+
+  return new Response(row.payload, {
+    status: 200,
+    headers: {
+      ...rawHeaders,
+      'X-Replay-Encoding': rawEncoding,
+    },
+  });
 }

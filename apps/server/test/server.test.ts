@@ -2236,4 +2236,173 @@ describe('MatchRoom DO hardening & lifecycle', () => {
       warnSpy.mockRestore();
     }
   });
+
+  it('handles host disconnect + token reconnect mid-hand, hibernation wake, rematch resetMatch, and post-rematch spectator-to-player join cleanly', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const backing = createFakeDoStorage();
+      const { room, addConn, removeConn, registryCalls } = mountMatchRoom({
+        code: 'RECN1',
+        storage: backing,
+      });
+      await room.onStart();
+
+      // 1. Host, Guest, 2 passive bots, and a Spectator join the room.
+      const host = addConn('cHost');
+      const guest = addConn('cGuest');
+      const spec = addConn('cSpec');
+      await room.onMessage(
+        host as never,
+        JSON.stringify({ t: 'hello', playerId: 'pHost', displayName: 'Host', matchCode: 'RECN1' }),
+      );
+      await room.onMessage(
+        guest as never,
+        JSON.stringify({
+          t: 'hello',
+          playerId: 'pGuest',
+          displayName: 'Guest',
+          matchCode: 'RECN1',
+        }),
+      );
+      await room.onMessage(
+        spec as never,
+        JSON.stringify({
+          t: 'hello',
+          playerId: 'pSpec',
+          displayName: 'Spec',
+          matchCode: 'RECN1',
+          spectate: true,
+        }),
+      );
+      await room.onMessage(
+        host as never,
+        JSON.stringify({ t: 'seatBot', seat: 2, kind: 'passive' }),
+      );
+      await room.onMessage(
+        host as never,
+        JSON.stringify({ t: 'seatBot', seat: 3, kind: 'passive' }),
+      );
+
+      // Extract host's server-issued reconnectToken from initial `state` message.
+      const hostStateMsg = (
+        host.sent as Array<{ t: string; reconnectToken?: string; you?: unknown }>
+      ).find((m) => m.t === 'state');
+      expect(hostStateMsg?.you).toBe(0);
+      expect(typeof hostStateMsg?.reconnectToken).toBe('string');
+      const hostToken = hostStateMsg!.reconnectToken!;
+
+      // Start an active hand.
+      await room.onMessage(
+        host as never,
+        JSON.stringify({
+          t: 'action',
+          action: { t: 'setRules', rules: { matchLength: 'east', faanMin: 0, claimWindowMs: 0 } },
+        }),
+      );
+      await room.onMessage(
+        host as never,
+        JSON.stringify({ t: 'action', action: { t: 'startHand', seed: 11, dealer: 0 } }),
+      );
+
+      // 2. Host disconnects mid-hand (Guest + Spectator stay connected -> room remains registered).
+      removeConn('cHost');
+      await room.onClose(host as never);
+      expect(registryCalls.some((c) => c.url.endsWith('/unregister'))).toBe(false);
+
+      // 3. Rogue socket attempting to hijack Host's seat with wrong reconnectToken gets AUTH error
+      //    and does NOT receive playerId state.
+      const rogue = addConn('cRogue');
+      await room.onMessage(
+        rogue as never,
+        JSON.stringify({
+          t: 'hello',
+          playerId: 'pHost',
+          displayName: 'Host',
+          matchCode: 'RECN1',
+          reconnectToken: 'wrong-token-123',
+        }),
+      );
+      const rogueErr = (rogue.sent as Array<{ t: string; code?: string }>).find(
+        (m) => m.t === 'error',
+      );
+      expect(rogueErr?.code).toBe('AUTH');
+      expect(rogue.state).toBeNull();
+      removeConn('cRogue');
+
+      // 4. Host reconnects on fresh socket `cHost2` with valid reconnectToken during the active hand.
+      const host2 = addConn('cHost2');
+      await room.onMessage(
+        host2 as never,
+        JSON.stringify({
+          t: 'hello',
+          playerId: 'pHost',
+          displayName: 'Host',
+          matchCode: 'RECN1',
+          reconnectToken: hostToken,
+        }),
+      );
+      expect(host2.state).toEqual({ playerId: 'pHost', spectate: false });
+      const reconnectedState = (
+        host2.sent as Array<{ t: string; you?: unknown; reconnectToken?: string }>
+      ).find((m) => m.t === 'state');
+      expect(reconnectedState?.you).toBe(0);
+      expect(reconnectedState?.reconnectToken).toBe(hostToken);
+
+      // 5. Simulate hibernation wake after hand resolves -> unseat bot at seat 3 -> spectator upgrades to seat 3 -> rematch `resetMatch: true`.
+      const snap = backing.map.get('session-snapshot') as {
+        state: { phase: string; lastResult?: unknown };
+      };
+      snap.state.phase = 'resolved';
+      snap.state.lastResult = { kind: 'draw', reason: 'wall-empty' };
+      backing.map.set('session-snapshot', snap);
+
+      const woken = mountMatchRoom({
+        code: 'RECN1',
+        storage: backing,
+      });
+      const hostWake = woken.addConn('cHost2', { playerId: 'pHost', spectate: false });
+      woken.addConn('cGuest', { playerId: 'pGuest', spectate: false });
+      const specWake = woken.addConn('cSpec', { spectate: true });
+      await woken.room.onStart();
+
+      // Host unseats bot at seat 3 between hands; Spectator upgrades into seat 3 cleanly!
+      await woken.room.onMessage(hostWake as never, JSON.stringify({ t: 'unseatBot', seat: 3 }));
+      await woken.room.onMessage(
+        specWake as never,
+        JSON.stringify({ t: 'hello', playerId: 'pSpec', displayName: 'Spec', matchCode: 'RECN1' }),
+      );
+      expect(specWake.state).toEqual({ playerId: 'pSpec', spectate: false });
+      const upgradedState = (
+        specWake.sent as Array<{ t: string; you?: unknown; reconnectToken?: string }>
+      ).find((m) => m.t === 'state');
+      expect(upgradedState?.you).toBe(3);
+      expect(typeof upgradedState?.reconnectToken).toBe('string');
+
+      // Host triggers rematch (`resetMatch: true`) with the newly seated former spectator!
+      hostWake.sent.length = 0;
+      await woken.room.onMessage(
+        hostWake as never,
+        JSON.stringify({
+          t: 'action',
+          action: { t: 'startHand', seed: 22, resetMatch: true },
+        }),
+      );
+      const rematchErrors = (hostWake.sent as Array<{ t: string }>).filter((m) => m.t === 'error');
+      expect(rematchErrors).toHaveLength(0);
+
+      const summaryAfterRematch = woken.room.buildLobbySummary();
+      expect(summaryAfterRematch).toMatchObject({
+        code: 'RECN1',
+        hostName: 'Host',
+        humanCount: 3,
+        botCount: 1,
+        viewers: 0,
+        isInProgress: true,
+      });
+    } finally {
+      logSpy.mockRestore();
+      warnSpy.mockRestore();
+    }
+  });
 });

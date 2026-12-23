@@ -32,6 +32,7 @@ const createD1Adapter = (sqlite) => ({
 });
 
 let handleStats;
+let resetStatsSummaryCache;
 
 async function callStats(env, path, body, init = {}) {
   const pending = [];
@@ -86,7 +87,7 @@ describe('stats aggregation', () => {
 
   beforeEach(async () => {
     vi.resetModules();
-    ({ handleStats } = await import('../src/stats.ts'));
+    ({ handleStats, resetStatsSummaryCache } = await import('../src/stats.ts'));
     sqlite = new DatabaseSync(':memory:');
     sqlite.exec(SCHEMA_SQL);
     env = { STATS: createD1Adapter(sqlite) };
@@ -272,9 +273,13 @@ describe('stats aggregation', () => {
     expect(html).not.toContain('tip.innerHTML');
     expect(html).toContain('buildReplaysCard');
     expect(html).toContain('Shared replays');
+    expect(html).toContain('Shared (last 7d)');
+    expect(html).toContain('replaysLast7d');
     expect(html).toContain('Compact (delta-v1)');
     expect(html).toContain('deltaReplays');
     expect(html).toContain('Storage used');
+    expect(html).toContain('Avg replay size');
+    expect(html).toContain('avgReplayBytes');
     expect(html).toContain('fmtBytes');
   });
 
@@ -284,9 +289,11 @@ describe('stats aggregation', () => {
     expect(fallback).toMatchObject({
       totalReplays: 0,
       recentReplays: 0,
+      replaysLast7d: 0,
       deltaReplays: 0,
       totalReplayViews: 0,
       totalReplayBytes: 0,
+      avgReplayBytes: 0,
     });
 
     // Apply 0003_replays.sql and seed a recent delta-v1 replay, an older legacy replay, and a corrupt row.
@@ -308,20 +315,34 @@ describe('stats aggregation', () => {
       .prepare(
         'INSERT INTO replays (id, created_at, size_bytes, title, payload, views) VALUES (?, ?, ?, ?, ?, ?)',
       )
-      .run('OldReplay2', now - 40 * 86_400_000, 384, 'Old', '{}', 12);
+      .run('OldReplay2', now - 15 * 86_400_000, 384, 'Old', '{}', 12);
     sqlite
       .prepare(
         'INSERT INTO replays (id, created_at, size_bytes, title, payload, views) VALUES (?, ?, ?, ?, ?, ?)',
       )
       .run('BadJsonRp3', now - 50 * 86_400_000, 16, 'Corrupt', '{not-json', 0);
 
+    // 7d window: recentReplays=1, replaysLast7d=1, avgReplayBytes = Math.round((128 + 384 + 16) / 3) = 176.
     const summary7d = await getSummary(env, 7);
     expect(summary7d).toMatchObject({
       totalReplays: 3,
       recentReplays: 1,
+      replaysLast7d: 1,
       deltaReplays: 1,
       totalReplayViews: 17,
       totalReplayBytes: 528,
+      avgReplayBytes: 176,
+    });
+
+    // 30d window: recentReplays=2 (includes 15d-old row), while replaysLast7d stays strictly 1!
+    resetStatsSummaryCache();
+    const summary30d = await getSummary(env, 30);
+    expect(summary30d).toMatchObject({
+      totalReplays: 3,
+      recentReplays: 2,
+      replaysLast7d: 1,
+      deltaReplays: 1,
+      avgReplayBytes: 176,
     });
 
     // HEAD /stats/summary returns 200 with matching ETag and empty body, and 304 on If-None-Match.

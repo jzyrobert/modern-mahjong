@@ -460,7 +460,10 @@ export class MatchRoom extends Server {
    */
   private async recordAuthoritativeMatchSummary(): Promise<void> {
     const summary = this.session.getMatchSummary();
-    if (!summary || (summary.matchLength !== 'east' && summary.matchLength !== 'full')) return;
+    if (!summary || (summary.matchLength !== 'east' && summary.matchLength !== 'full')) {
+      this.lastRecordedMatchKey = null;
+      return;
+    }
 
     const meta = this.session.getHandMetadata();
     const room = this.name || null;

@@ -224,12 +224,14 @@ td.barcell { width: 40%; }
     var rows = [
       ['Total shared replays', fmt(totalRep)],
       ['Shared in window', fmt(d.recentReplays || 0)],
+      ['Shared (last 7d)', fmt(d.replaysLast7d || 0)],
       [
         'Compact (delta-v1)',
         fmt(deltaRep) + (totalRep > 0 ? ' (' + pct(deltaRep, totalRep) + ')' : ''),
       ],
       ['Total views', fmt(d.totalReplayViews || 0)],
       ['Storage used', fmtBytes(d.totalReplayBytes || 0)],
+      ['Avg replay size', fmtBytes(d.avgReplayBytes || 0)],
     ];
     rows.forEach(function (pair) {
       var tr = document.createElement('tr');
