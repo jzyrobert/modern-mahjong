@@ -5,10 +5,14 @@ import {
   type Seat,
   type Suit,
   type Tile,
+  type Wind,
   assertTileConservation,
   emptyState,
+  getRulePreset,
+  nextRoundState,
   reduce,
   soloRulesFrom,
+  startNextHand,
 } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
 import {
@@ -198,5 +202,84 @@ describe('bot calibration guardrails across all 4 tiers', () => {
       expect(p1).toEqual(p2);
       expect(state.hands[0].some((t) => t === p1)).toBe(true);
     }
+  });
+
+  it('completes a full 16+ hand 4-wind (一雀) match across all 4 bot tiers under full-4wind-hk rules', () => {
+    const seats: Record<Seat, Bot<AnyBotKind>> = {
+      0: strongBot,
+      1: heuristicBot,
+      2: passiveBot,
+      3: simpleBot,
+    };
+    const preset = getRulePreset('full-4wind-hk');
+    const rules = soloRulesFrom({ ...DEFAULT_RULES, ...preset.rules });
+    const t0 = performance.now();
+
+    let state = reduce(
+      emptyState(rules),
+      { t: 'startHand', seed: 77_000, dealer: 0 },
+      1_700_000_000_000,
+    ).state;
+
+    const windsVisited: Wind[] = [state.prevailingWind];
+    let handsPlayed = 0;
+    let matchDone = false;
+
+    for (let handIdx = 0; handIdx < 120; handIdx++) {
+      let steps = 0;
+      while (state.phase !== 'resolved' && steps < 450) {
+        steps++;
+        const nowMs = 1_700_000_000_000 + handIdx * 100_000 + steps * 100;
+        if (state.phase === 'turn') {
+          runBotTurns(
+            () => state,
+            seats,
+            (action) => {
+              ({ state } = reduce(state, action, nowMs));
+            },
+          );
+        } else if (state.phase === 'awaitingClaims' && state.pendingClaims) {
+          for (const seat of SEATS) {
+            if (state.phase !== 'awaitingClaims' || !state.pendingClaims) break;
+            if (seat === state.lastDiscard?.from) continue;
+            if (state.pendingClaims.submitted[seat] !== undefined) continue;
+            const claim = seats[seat].pickClaim({ state, seat });
+            ({ state } = reduce(state, { t: 'declareClaim', seat, claim }, nowMs));
+          }
+          if (state.phase === 'awaitingClaims') {
+            ({ state } = reduce(state, { t: 'resolveClaims', nowMs: nowMs + 10_000 }));
+          }
+        }
+      }
+
+      expect(state.phase).toBe('resolved');
+      assertTileConservation(state);
+      // Zero-sum scoreboard invariant holds after every hand under hk-exponential payouts.
+      const scoreSum = SEATS.reduce((acc: number, s) => acc + state.scoreboard[s], 0);
+      expect(scoreSum).toBe(0);
+      handsPlayed++;
+
+      const next = nextRoundState(state);
+      if (next.matchComplete) {
+        matchDone = true;
+        break;
+      }
+
+      state = startNextHand(
+        state,
+        77_001 + handIdx,
+        1_700_000_000_000 + (handIdx + 1) * 100_000,
+      ).state;
+      expect(state.dealer).toBe(next.dealer);
+      expect(state.prevailingWind).toBe(next.prevailingWind);
+      if (windsVisited[windsVisited.length - 1] !== state.prevailingWind) {
+        windsVisited.push(state.prevailingWind);
+      }
+    }
+
+    expect(matchDone).toBe(true);
+    expect(handsPlayed).toBeGreaterThanOrEqual(16);
+    expect(windsVisited).toEqual(['E', 'S', 'W', 'N']);
+    expect(performance.now() - t0).toBeLessThan(25_000);
   });
 });

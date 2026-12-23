@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_RULES,
+  EXTENDED_YAKU_RULE_NAMES,
   type GameState,
   SCORING_RULES,
   type ScoringInput,
@@ -8,6 +9,7 @@ import {
   emptyState,
   isWinning,
   scoreHand,
+  searchScoringRules,
 } from '../src/index.js';
 
 /**
@@ -161,5 +163,40 @@ describe('scoring catalog', () => {
       expect(entry, `expected scoreHand to credit ${r.name} on its catalog example`).toBeDefined();
       expect(entry?.faan).toBe(r.faan);
     }
+  });
+
+  it('searchScoringRules filters accurately across Chinese, English, pinyin, category, faan bounds, and includeExtended', () => {
+    // Empty query returns entire catalog by default, or excludes extended yaku when includeExtended: false.
+    expect(searchScoringRules('')).toHaveLength(SCORING_RULES.length);
+    const baseOnly = searchScoringRules('', { includeExtended: false });
+    expect(baseOnly.length).toBe(SCORING_RULES.length - EXTENDED_YAKU_RULE_NAMES.size);
+    expect(baseOnly.every((r) => !EXTENDED_YAKU_RULE_NAMES.has(r.name))).toBe(true);
+
+    // Chinese name search.
+    const flushZh = searchScoringRules('清一色');
+    expect(flushZh.map((r) => r.name)).toContain('清一色');
+
+    // Pinyin / Cantonese / common English alias searches.
+    expect(searchScoringRules('kokushi').map((r) => r.name)).toContain('十三幺');
+    expect(searchScoringRules('chiitoi').map((r) => r.name)).toContain('七對子');
+    expect(searchScoringRules('tsumo').map((r) => r.name)).toContain('自摸');
+    expect(searchScoringRules('ittsu').map((r) => r.name)).toContain('一條龍');
+    expect(searchScoringRules('ching yat sik').map((r) => r.name)).toContain('清一色');
+    expect(searchScoringRules('big three dragons').map((r) => r.name)).toEqual(['大三元']);
+
+    // Category + faan range filters.
+    const limitHands = searchScoringRules('', { minFaan: 13 });
+    expect(limitHands.length).toBeGreaterThanOrEqual(7);
+    expect(limitHands.every((r) => r.faan >= 13)).toBe(true);
+
+    const lowShape = searchScoringRules('', {
+      category: 'shape',
+      minFaan: 1,
+      maxFaan: 3,
+      includeExtended: false,
+    });
+    expect(lowShape.every((r) => r.category === 'shape' && r.faan >= 1 && r.faan <= 3)).toBe(true);
+    expect(lowShape.map((r) => r.name)).toContain('對對和');
+    expect(lowShape.map((r) => r.name)).not.toContain('一條龍');
   });
 });
