@@ -149,7 +149,7 @@ test.describe('Wave 31 features: /puzzle badges, deep-links & sweep share + Pers
               totalFaan: 18,
               currentStreak: 2,
               bestStreak: 2,
-              discoveredYaku: { 混一色: 2, 平糊: 1 },
+              discoveredYaku: { 混一色: 2, 平和: 1 },
               updatedAt: Date.now(),
             }),
           );
