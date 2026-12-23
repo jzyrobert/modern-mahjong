@@ -1,3 +1,4 @@
+export { MAX_SPECTATOR_HISTORY, type SpectatorFrame } from '@mahjong/protocol';
 export {
   CURRENT_SNAPSHOT_VERSION,
   MatchSession,
