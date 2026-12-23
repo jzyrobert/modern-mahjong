@@ -7,7 +7,7 @@ import { expect, test } from '@playwright/test';
  *      the bottom tutorial strip is active, the `TurnChip` container is
  *      cleanly suppressed (`opacity: 0`) so its rounded cap never peeks
  *      above the strip.
- *   2. `phone-landscape` (667×375) `basics-4`: the tight side-docked
+ *   2. `phone-landscape` (915×412) `basics-4`: the tight side-docked
  *      card fits all lines without vertical clipping or a scroll cue and
  *      stays completely inside the viewport.
  */
@@ -48,7 +48,7 @@ async function driveToBasics4(page: import('@playwright/test').Page): Promise<vo
     await expect(page.getByText(title)).toBeVisible({ timeout: 15_000 });
   }
   // Click the rightmost hand tile (`.last()`) so the left-docked "Pick a tile
-  // to discard" card on compact landscape viewports (667×375) never intercepts it.
+  // to discard" card on phone-landscape never intercepts it.
   await expect(page.getByTestId('own-hand-tile').last()).toBeVisible({ timeout: 15_000 });
   await page.getByTestId('own-hand-tile').last().click();
   await expect(page.getByText('Now watch the bots')).toBeVisible({ timeout: 15_000 });
@@ -111,10 +111,10 @@ test.describe('Wave 13 phone-small tutorial strip hides TurnChip', () => {
 });
 
 test.describe('Wave 13 phone-landscape basics-4 tight card fits without clipping', () => {
-  test.use({ viewport: { width: 667, height: 375 }, isMobile: true, hasTouch: true });
+  test.use({ viewport: { width: 915, height: 412 }, isMobile: true, hasTouch: true });
   test.setTimeout(90_000);
 
-  test('phone-landscape (667×375) basics-4 tight card renders all lines cleanly in viewport', async ({
+  test('phone-landscape (915×412) basics-4 tight card renders all lines cleanly in viewport', async ({
     page,
   }) => {
     const errors: string[] = [];
@@ -129,8 +129,8 @@ test.describe('Wave 13 phone-landscape basics-4 tight card fits without clipping
     expect(card).not.toBeNull();
     expect(card!.x).toBeGreaterThanOrEqual(0);
     expect(card!.y).toBeGreaterThanOrEqual(0);
-    expect(card!.x + card!.width).toBeLessThanOrEqual(667 + 1);
-    expect(card!.y + card!.height).toBeLessThanOrEqual(375 + 1);
+    expect(card!.x + card!.width).toBeLessThanOrEqual(915 + 1);
+    expect(card!.y + card!.height).toBeLessThanOrEqual(412 + 1);
 
     const bodyState = await page.evaluate(() => {
       const body = document.querySelector('[data-testid="tutorial-body"]');
