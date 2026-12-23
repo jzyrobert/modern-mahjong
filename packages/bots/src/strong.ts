@@ -62,10 +62,16 @@ export const strongBot: Bot<'strong'> = {
     const special = specialShapeOptionsFromRules(pub.rules);
     const exposed = pub.melds[pub.seat].length;
     const baseShanten = shanten({ hand: pub.hand, exposedMelds: exposed, ...special });
-    const threats = assessOpponentThreats(dangerCtxFromView(pub));
-    const maxThreat = Math.max(0, ...threats.map((t) => t.level));
+    const haiteiWindow = pub.wallRemaining <= 4;
+    const visible = visibleTilesFromView(pub);
+    const externalVisible = baseShanten === 0 ? externalVisibleTilesFromView(pub) : [];
+    const seatWind = seatWindFor(pub.dealer, pub.seat);
+    const preTenpai =
+      baseShanten === 0 ? bestPreKongTenpaiGrade(pub, special, externalVisible, seatWind) : null;
 
     // 1. Concealed gang (4 of a kind in hand) — preserves 門前清, grants free dead-wall draw.
+    // Decline if it worsens shanten, breaks a scorable tenpai into a dead/collapsed wait,
+    // or leaves 0 live ukeire.
     const counts = new Map<number, Tile[]>();
     for (const t of pub.hand) {
       const k = faceKey(t);
@@ -79,27 +85,131 @@ export const strongBot: Bot<'strong'> = {
       const remaining = pub.hand.filter((t) => !sameFace(t, candidate));
       // After concealed gang, we hold 13 - 3*(exposed+1) tiles before drawing the replacement.
       const shAfter = shanten({ hand: remaining, exposedMelds: exposed + 1, ...special });
-      if (shAfter <= baseShanten) {
-        return { t: 'declareGangConcealed', seat: pub.seat, tile: candidate };
+      if (shAfter > baseShanten) continue;
+
+      if (baseShanten === 0) {
+        const meldsAfter: Meld[] = [
+          ...pub.melds[pub.seat],
+          { kind: 'gang-concealed', tiles: tiles.slice(0, 4) },
+        ];
+        const postGrade =
+          shAfter === 0
+            ? gradeTenpaiHand({
+                concealed: remaining,
+                melds: meldsAfter,
+                rules: pub.rules,
+                visible: externalVisible,
+                seatWind,
+                prevailingWind: pub.prevailingWind,
+              })
+            : null;
+        if (
+          !preservesTenpaiQuality(preTenpai, shAfter, postGrade, pub.rules.faanMin, haiteiWindow)
+        ) {
+          continue;
+        }
+      } else if (ukeire({ hand: remaining, exposedMelds: exposed + 1, ...special, visible }) <= 0) {
+        continue;
       }
+
+      return { t: 'declareGangConcealed', seat: pub.seat, tile: candidate };
     }
 
-    // 2. Promoted gang (4th copy matching an existing peng) — risk of 搶槓 when opponents threaten.
-    const highRobRisk = maxThreat >= 2 && pub.wallRemaining <= 20 && baseShanten > 0;
-    if (!highRobRisk) {
-      for (const meld of pub.melds[pub.seat]) {
-        if (meld.kind !== 'peng') continue;
-        const face = meld.tiles[0];
-        if (!face) continue;
-        const inHand = pub.hand.find((t) => sameFace(t, face));
-        if (!inHand) continue;
-        const remaining = removeFirstFace(pub.hand, inHand);
-        const shAfter = shanten({ hand: remaining, exposedMelds: exposed, ...special });
-        // Promoting doesn't change meld count; ensure dropping the tile doesn't hurt shanten.
-        if (shAfter <= baseShanten + 1) {
-          return { t: 'declareGangPromoted', seat: pub.seat, tile: inHand };
+    // 2. Promoted gang (4th copy matching an existing peng) — preserve shanten/tenpai quality
+    // and guard against gifting a 搶槓 (robbing-the-kong) win to elevated/critical opponents
+    // unless `wallRemaining <= 4` or the promoted tile is safe genbutsu.
+    const dangerCtx = dangerCtxFromView(pub);
+    const threats = assessOpponentThreats(dangerCtx);
+    const genbutsuBySeat = new Map<Seat, ReadonlySet<number>>();
+    for (const t of threats) genbutsuBySeat.set(t.seat, t.genbutsu);
+    const activeThreatEstimates = threats
+      .map((t) => estimateOpponentThreatFromContext(dangerCtx, t.seat, pub.phase, t.flushSuit))
+      .filter((est) => est.pressureLevel === 'elevated' || est.pressureLevel === 'critical');
+
+    for (const meld of pub.melds[pub.seat]) {
+      if (meld.kind !== 'peng') continue;
+      const face = meld.tiles[0];
+      if (!face) continue;
+      const inHand = pub.hand.find((t) => sameFace(t, face));
+      if (!inHand) continue;
+
+      const remaining = removeFirstFace(pub.hand, inHand);
+      const shAfter = shanten({ hand: remaining, exposedMelds: exposed, ...special });
+      // Promoting must never worsen shanten (e.g. breaking a tenpai or sequence that uses `inHand`).
+      if (shAfter > baseShanten) continue;
+
+      if (baseShanten === 0) {
+        const promotedMeld: Meld = {
+          kind: 'gang-promoted',
+          tiles: [...meld.tiles, inHand],
+          ...(meld.from !== undefined ? { from: meld.from } : {}),
+        };
+        const meldsAfter = pub.melds[pub.seat].map((m) => (m === meld ? promotedMeld : m));
+        const postGrade =
+          shAfter === 0
+            ? gradeTenpaiHand({
+                concealed: remaining,
+                melds: meldsAfter,
+                rules: pub.rules,
+                visible: externalVisible,
+                seatWind,
+                prevailingWind: pub.prevailingWind,
+              })
+            : null;
+        if (
+          !preservesTenpaiQuality(preTenpai, shAfter, postGrade, pub.rules.faanMin, haiteiWindow)
+        ) {
+          continue;
         }
       }
+
+      if (!haiteiWindow && activeThreatEstimates.length > 0) {
+        const k = faceKey(inHand);
+        const nonGenbutsuOpps = activeThreatEstimates.filter(
+          (est) => !genbutsuBySeat.get(est.seat)?.has(k),
+        );
+        if (nonGenbutsuOpps.length > 0) {
+          // Evaluate robbing-the-kong danger excluding our own 3-tile peng so suited sequence
+          // waits (e.g. opponent holding 4p-6p or 3p-4p waiting on 5p) are scored accurately.
+          const robCtx: DangerContextInput = {
+            ...dangerCtx,
+            melds: {
+              ...dangerCtx.melds,
+              [pub.seat]: pub.melds[pub.seat].filter((m) => m !== meld),
+            },
+          };
+          const robCache = createDangerEvaluationCache(robCtx);
+          const robAssessment = evaluateTileDangerWithCache(inHand, robCtx, robCache);
+
+          if (inHand.kind === 'suit') {
+            const matchesFlushThreat = nonGenbutsuOpps.some(
+              (opp) => opp.suspectedFlushSuit === inHand.suit,
+            );
+            const criticalSuitThreat = nonGenbutsuOpps.some(
+              (opp) =>
+                opp.pressureLevel === 'critical' &&
+                (opp.suspectedFlushSuit === null || opp.suspectedFlushSuit === inHand.suit),
+            );
+            if (
+              matchesFlushThreat ||
+              robAssessment.danger >= 2 ||
+              (criticalSuitThreat && robAssessment.danger >= 1)
+            ) {
+              continue;
+            }
+          } else if (
+            pub.rules.allowThirteenOrphans &&
+            nonGenbutsuOpps.some(
+              (opp) => opp.pressureLevel === 'critical' && opp.exposedMelds === 0,
+            ) &&
+            robAssessment.danger >= 2
+          ) {
+            continue;
+          }
+        }
+      }
+
+      return { t: 'declareGangPromoted', seat: pub.seat, tile: inHand };
     }
 
     return null;
@@ -486,6 +596,69 @@ function externalVisibleTilesFromView(pub: PublicPlayerView): Tile[] {
     }
   }
   return out;
+}
+
+function bestPreKongTenpaiGrade(
+  pub: PublicPlayerView,
+  special: ReturnType<typeof specialShapeOptionsFromRules>,
+  externalVisible: readonly Tile[],
+  seatWind: ReturnType<typeof seatWindFor>,
+): TenpaiQualityGrade | null {
+  const seen = new Set<number>();
+  const exposed = pub.melds[pub.seat].length;
+  let bestGrade: TenpaiQualityGrade | null = null;
+  let bestRank = Number.NEGATIVE_INFINITY;
+
+  for (const t of pub.hand) {
+    const k = faceKey(t);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    const after = removeFirstFace(pub.hand, t);
+    if (shanten({ hand: after, exposedMelds: exposed, ...special }) !== 0) continue;
+    const grade = gradeTenpaiHand({
+      concealed: after,
+      melds: pub.melds[pub.seat],
+      rules: pub.rules,
+      visible: [...externalVisible, t],
+      seatWind,
+      prevailingWind: pub.prevailingWind,
+    });
+    if (!grade) continue;
+    const rank =
+      tenpaiGradeUtilityBonus(grade.grade) * 10 +
+      grade.scorableLiveCopies * 2 +
+      Math.min(grade.maxFaan, 13);
+    if (rank > bestRank) {
+      bestRank = rank;
+      bestGrade = grade;
+    }
+  }
+  return bestGrade;
+}
+
+function preservesTenpaiQuality(
+  preTenpai: TenpaiQualityGrade | null,
+  postShanten: number,
+  postGrade: TenpaiQualityGrade | null,
+  faanMin: number,
+  haiteiWindow: boolean,
+): boolean {
+  if (!preTenpai || preTenpai.grade === 'dead' || preTenpai.grade === 'weak') {
+    return true;
+  }
+  // Never break an existing scorable playable/strong/elite tenpai into 1+-shanten or a dead wait.
+  if (postShanten > 0 || !postGrade || isTrappedTenpai(postGrade, faanMin, haiteiWindow)) {
+    return false;
+  }
+  // Also decline collapsing an elite/strong wide wait down into a narrow weak wait.
+  if (
+    (preTenpai.grade === 'elite' || preTenpai.grade === 'strong') &&
+    postGrade.grade === 'weak' &&
+    postGrade.scorableLiveCopies + 3 <= preTenpai.scorableLiveCopies
+  ) {
+    return false;
+  }
+  return true;
 }
 
 function isTrappedTenpai(
