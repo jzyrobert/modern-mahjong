@@ -440,4 +440,114 @@ describe('LobbyRegistry 500-room capacity & concurrency stress suite', () => {
       totalViewers: 0,
     });
   });
+
+  it('tracks deterministic stale-pruning & cap-eviction metrics, logs structured events, chunks >128 storage deletes, and supports proactive DO alarm cleanup', async () => {
+    vi.useFakeTimers();
+    const t0 = 60_000_000;
+    vi.setSystemTime(t0);
+
+    // Build backing state with delete batch-size verification (<= 128 keys/call) + alarm hooks.
+    const map = new Map<string, unknown>();
+    const deleteBatchSizes: number[] = [];
+    const scheduledAlarms: number[] = [];
+    let deleteAlarmCalls = 0;
+
+    // Seed 160 stale rooms + 1 corrupted-timestamp room + 5 fresh rooms.
+    for (let i = 0; i < 160; i++) {
+      const code = `Z${String(i).padStart(4, '0')}`;
+      map.set(code, { summary: makeLobby(code), updatedAt: t0 - STALE_MS - 5_000 - i });
+    }
+    map.set('BADTS', { summary: makeLobby('BADTS'), updatedAt: Number.NaN });
+    for (let i = 0; i < 5; i++) {
+      const code = `L${String(i).padStart(4, '0')}`;
+      map.set(code, { summary: makeLobby(code), updatedAt: t0 - 1_000 });
+    }
+
+    const state = {
+      storage: {
+        async get<T>(key: string): Promise<T | undefined> {
+          return map.get(key) as T | undefined;
+        },
+        async put(key: string, value: unknown): Promise<void> {
+          map.set(key, value);
+        },
+        async delete(key: string | string[]): Promise<boolean | number> {
+          if (Array.isArray(key)) {
+            deleteBatchSizes.push(key.length);
+            if (key.length > 128) throw new RangeError('Maximum of 128 keys');
+            let count = 0;
+            for (const k of key) if (map.delete(k)) count++;
+            return count;
+          }
+          return map.delete(key);
+        },
+        async list<T>(): Promise<Map<string, T>> {
+          return new Map(map as Map<string, T>);
+        },
+        async setAlarm(when: number | Date): Promise<void> {
+          scheduledAlarms.push(typeof when === 'number' ? when : when.getTime());
+        },
+        async deleteAlarm(): Promise<void> {
+          deleteAlarmCalls++;
+        },
+      },
+      blockConcurrencyWhile(fn: () => Promise<void>) {
+        return fn();
+      },
+    } as unknown as DurableObjectState;
+
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      const registry = new LobbyRegistry(state);
+      await Promise.resolve();
+      expect(registry.getPruneStats()).toEqual({
+        totalStalePruned: 0,
+        totalCapEvicted: 0,
+        pruneRuns: 0,
+        lastPrunedCount: 0,
+        lastPrunedAt: null,
+      });
+
+      // Proactive alarm() evicts all 161 stale/corrupt rooms in <=128-key chunks (128 + 33),
+      // leaves the 5 fresh rooms intact, logs structured event, and arms next alarm.
+      await registry.alarm();
+      expect(deleteBatchSizes).toEqual([128, 33]);
+      expect(map.size).toBe(5);
+      expect(registry.getPruneStats()).toEqual({
+        totalStalePruned: 161,
+        totalCapEvicted: 0,
+        pruneRuns: 1,
+        lastPrunedCount: 161,
+        lastPrunedAt: t0,
+      });
+      expect(scheduledAlarms).toHaveLength(1);
+      expect(scheduledAlarms[0]).toBe(t0 - 1_000 + STALE_MS + 1_000);
+
+      const pruneEvents = logSpy.mock.calls
+        .map((c) => JSON.parse(String(c[0])) as Record<string, unknown>)
+        .filter((e) => e.event === 'lobby_stale_pruned');
+      expect(pruneEvents).toHaveLength(1);
+      expect(pruneEvents[0]).toMatchObject({
+        event: 'lobby_stale_pruned',
+        reason: 'alarm',
+        prunedCount: 161,
+        remaining: 5,
+      });
+
+      // Advance past STALE_MS so the final 5 rooms expire; alarm() evicts them and clears alarm.
+      vi.setSystemTime(t0 + STALE_MS + 2_000);
+      await registry.alarm();
+      expect(map.size).toBe(0);
+      expect(deleteAlarmCalls).toBe(1);
+      expect(registry.getPruneStats()).toEqual({
+        totalStalePruned: 166,
+        totalCapEvicted: 0,
+        pruneRuns: 2,
+        lastPrunedCount: 5,
+        lastPrunedAt: t0 + STALE_MS + 2_000,
+      });
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
 });

@@ -352,12 +352,35 @@ describe('D1 SQL migrations parity', () => {
     expect(deltaListRes?.status).toBe(200);
     const deltaListed = await deltaListRes.json();
     expect(deltaListed.replays).toHaveLength(2);
+    expect(deltaListed.totalCount).toBe(2);
+    expect(deltaListed.hasMore).toBe(false);
     expect(deltaListed.replays.find((r) => r.id === deltaId)).toMatchObject({
       id: deltaId,
       handsCount: 3,
       maxFaan: 8,
       mode: 'online',
     });
+
+    // Multi-page pagination check on real SQLite (`limit=1&offset=0` -> `hasMore: true`, `offset=1` -> `hasMore: false`, `offset=5` -> empty).
+    const { ctx: cPage1, flush: fPage1 } = makeCtx();
+    const page1Res = await handleReplays(
+      new Request('https://worker.test/replays?mode=online&minFaan=6&limit=1&offset=0'),
+      env,
+      cPage1,
+    );
+    await fPage1();
+    expect(page1Res?.status).toBe(200);
+    expect(await page1Res.json()).toMatchObject({ totalCount: 2, hasMore: true });
+
+    const { ctx: cPage3, flush: fPage3 } = makeCtx();
+    const page3Res = await handleReplays(
+      new Request('https://worker.test/replays?mode=online&minFaan=6&limit=1&offset=5'),
+      env,
+      cPage3,
+    );
+    await fPage3();
+    expect(page3Res?.status).toBe(200);
+    expect(await page3Res.json()).toEqual({ replays: [], totalCount: 2, hasMore: false });
     expect(deltaListed.replays.find((r) => r.id === replayId)).toMatchObject({
       id: replayId,
       handsCount: 1,

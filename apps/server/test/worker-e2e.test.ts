@@ -516,8 +516,29 @@ describe('full-worker end-to-end integration (index.ts + real LobbyRegistry DO +
     assertHardenedHeaders(bothList, 'ray-rep-both-list');
     const bothData = (await bothList.json()) as {
       replays: Array<{ id: string; handsCount: number; maxFaan: number; mode: string }>;
+      totalCount: number;
+      hasMore: boolean;
     };
     expect(bothData.replays).toHaveLength(2);
+    expect(bothData.totalCount).toBe(2);
+    expect(bothData.hasMore).toBe(false);
+
+    // Verify paginated slice reports exact totalCount & hasMore through worker.fetch.
+    const pagedList = await call(
+      '/replays?mode=online&minFaan=7&q=flush&limit=1&offset=0',
+      {},
+      'ray-rep-paged',
+    );
+    expect(pagedList.status).toBe(200);
+    assertHardenedHeaders(pagedList, 'ray-rep-paged');
+    const pagedData = (await pagedList.json()) as {
+      replays: unknown[];
+      totalCount: number;
+      hasMore: boolean;
+    };
+    expect(pagedData.replays).toHaveLength(1);
+    expect(pagedData.totalCount).toBe(2);
+    expect(pagedData.hasMore).toBe(true);
     expect(bothData.replays.find((r) => r.id === createdDelta.id)).toMatchObject({
       handsCount: 4,
       maxFaan: 9,

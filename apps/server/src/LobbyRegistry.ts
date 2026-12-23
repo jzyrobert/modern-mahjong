@@ -23,6 +23,18 @@ import { logEvent } from './log.js';
 
 export const STALE_MS = 5 * 60 * 1000;
 export const MAX_LOBBIES = 500;
+/** Cloudflare Durable Object `storage.delete(string[])` hard batch limit. */
+const MAX_STORAGE_DELETE_BATCH = 128;
+
+export type LobbyPruneReason = 'list' | 'summary' | 'quick_match' | 'cap' | 'alarm';
+
+export interface LobbyPruneStats {
+  totalStalePruned: number;
+  totalCapEvicted: number;
+  pruneRuns: number;
+  lastPrunedCount: number;
+  lastPrunedAt: number | null;
+}
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -39,6 +51,13 @@ interface Entry {
 export class LobbyRegistry implements DurableObject {
   private entries = new Map<string, Entry>();
   private readonly codeGenerator: () => string;
+  private pruneStats: LobbyPruneStats = {
+    totalStalePruned: 0,
+    totalCapEvicted: 0,
+    pruneRuns: 0,
+    lastPrunedCount: 0,
+    lastPrunedAt: null,
+  };
 
   constructor(
     private state: DurableObjectState,
@@ -49,6 +68,21 @@ export class LobbyRegistry implements DurableObject {
       const stored = await state.storage.list<Entry>();
       for (const [code, entry] of stored) this.entries.set(code, entry);
     });
+  }
+
+  /** Return a snapshot of in-memory stale-pruning & cap-eviction counters. */
+  getPruneStats(): LobbyPruneStats {
+    return { ...this.pruneStats };
+  }
+
+  /**
+   * Proactive Durable Object alarm hook: evicts stale lobbies even when no
+   * `/list` or `/summary` reads arrive, and re-arms for the next soonest expiry.
+   */
+  async alarm(): Promise<void> {
+    const now = Date.now();
+    await this.evictStale(now, 'alarm');
+    await this.scheduleNextPruneAlarm();
   }
 
   async fetch(req: Request): Promise<Response> {
@@ -75,6 +109,7 @@ export class LobbyRegistry implements DurableObject {
       this.entries.set(body.code, entry);
       await this.state.storage.put(body.code, entry);
       await this.enforceCap(now);
+      await this.scheduleNextPruneAlarm();
       return new Response('ok');
     }
     if (req.method === 'POST' && url.pathname === '/unregister') {
@@ -145,7 +180,7 @@ export class LobbyRegistry implements DurableObject {
         matchLengthFilter = matchLengthRaw;
       }
 
-      await this.evictStale(Date.now());
+      await this.evictStale(Date.now(), 'list');
       const lobbies = [...this.entries.values()]
         .map((e) => e.summary)
         .filter((s) => {
@@ -179,7 +214,7 @@ export class LobbyRegistry implements DurableObject {
       });
     }
     if ((req.method === 'GET' || req.method === 'HEAD') && url.pathname === '/summary') {
-      await this.evictStale(Date.now());
+      await this.evictStale(Date.now(), 'summary');
       let openLobbies = 0;
       let activeMatches = 0;
       let totalPlayers = 0;
@@ -236,7 +271,7 @@ export class LobbyRegistry implements DurableObject {
     }
 
     const faanMin = parsed.data.faanMin;
-    await this.evictStale(Date.now());
+    await this.evictStale(Date.now(), 'quick_match');
 
     // Find open waiting lobbies with at least one free seat and matching faanMin.
     // Prefer rooms with more humans already waiting (closest to launching), then
@@ -304,21 +339,62 @@ export class LobbyRegistry implements DurableObject {
     });
   }
 
-  private async evictStale(now: number): Promise<void> {
+  private async deleteStorageKeys(keys: string[]): Promise<void> {
+    for (let i = 0; i < keys.length; i += MAX_STORAGE_DELETE_BATCH) {
+      await this.state.storage.delete(keys.slice(i, i + MAX_STORAGE_DELETE_BATCH));
+    }
+  }
+
+  private async scheduleNextPruneAlarm(): Promise<void> {
+    const storage = this.state.storage as DurableObjectStorage & {
+      setAlarm?: (scheduledTime: number | Date) => Promise<void>;
+      deleteAlarm?: () => Promise<void>;
+    };
+    if (typeof storage.setAlarm !== 'function') return;
+    let oldestUpdatedAt: number | null = null;
+    for (const entry of this.entries.values()) {
+      if (typeof entry.updatedAt === 'number' && Number.isFinite(entry.updatedAt)) {
+        if (oldestUpdatedAt === null || entry.updatedAt < oldestUpdatedAt) {
+          oldestUpdatedAt = entry.updatedAt;
+        }
+      }
+    }
+    if (oldestUpdatedAt === null) {
+      if (typeof storage.deleteAlarm === 'function') await storage.deleteAlarm();
+      return;
+    }
+    await storage.setAlarm(oldestUpdatedAt + STALE_MS + 1_000);
+  }
+
+  private async evictStale(now: number, reason: LobbyPruneReason): Promise<number> {
     const stale: string[] = [];
     for (const [code, entry] of this.entries) {
-      if (now - entry.updatedAt > STALE_MS) {
+      const validTimestamp =
+        typeof entry?.updatedAt === 'number' && Number.isFinite(entry.updatedAt);
+      if (!validTimestamp || now - entry.updatedAt > STALE_MS) {
         this.entries.delete(code);
         stale.push(code);
       }
     }
-    if (stale.length > 0) await this.state.storage.delete(stale);
+    if (stale.length > 0) {
+      await this.deleteStorageKeys(stale);
+      this.pruneStats.totalStalePruned += stale.length;
+      this.pruneStats.pruneRuns += 1;
+      this.pruneStats.lastPrunedCount = stale.length;
+      this.pruneStats.lastPrunedAt = now;
+      logEvent('info', 'lobby_stale_pruned', {
+        reason,
+        prunedCount: stale.length,
+        remaining: this.entries.size,
+      });
+    }
+    return stale.length;
   }
 
   /** Bound map + storage size by evicting stale entries, then oldest entries if still over cap. */
   private async enforceCap(now: number): Promise<void> {
     if (this.entries.size <= MAX_LOBBIES) return;
-    await this.evictStale(now);
+    await this.evictStale(now, 'cap');
     if (this.entries.size <= MAX_LOBBIES) return;
     const byAge = [...this.entries.entries()].sort((a, b) => a[1].updatedAt - b[1].updatedAt);
     const excess = this.entries.size - MAX_LOBBIES;
@@ -329,7 +405,14 @@ export class LobbyRegistry implements DurableObject {
       this.entries.delete(code);
       evictCodes.push(code);
     }
-    if (evictCodes.length > 0) await this.state.storage.delete(evictCodes);
+    if (evictCodes.length > 0) {
+      await this.deleteStorageKeys(evictCodes);
+      this.pruneStats.totalCapEvicted += evictCodes.length;
+      logEvent('info', 'lobby_cap_evicted', {
+        evictedCount: evictCodes.length,
+        remaining: this.entries.size,
+      });
+    }
   }
 }
 

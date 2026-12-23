@@ -944,9 +944,30 @@ export interface CloudReplayListItem {
   mode?: ReplayMode | null;
 }
 
+export const cloudReplayListItemSchema = z.object({
+  id: z.string().regex(REPLAY_ID_RE),
+  createdAt: z.number().int().min(0),
+  title: z.string().nullable(),
+  views: z.number().int().min(0),
+  sizeBytes: z.number().int().min(0),
+  handsCount: z.number().int().min(0).nullable().optional(),
+  maxFaan: z.number().int().min(0).nullable().optional(),
+  mode: replayModeSchema.nullable().optional(),
+});
+
 export interface CloudReplayListResponse {
   replays: CloudReplayListItem[];
+  /** Total matching replays across all pages for the active filter set. */
+  totalCount?: number;
+  /** True when additional replays exist past `offset + replays.length`. */
+  hasMore?: boolean;
 }
+
+export const cloudReplayListResponseSchema = z.object({
+  replays: z.array(cloudReplayListItemSchema),
+  totalCount: z.number().int().min(0).optional(),
+  hasMore: z.boolean().optional(),
+});
 
 /** Match codes: 5 chars from a confusion-resistant alphabet (no 0/O/1/I/L). */
 export const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';

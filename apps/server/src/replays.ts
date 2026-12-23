@@ -797,22 +797,43 @@ async function listReplays(req: Request, env: ReplaysEnv, requestId: string): Pr
     bindParams.push(minFaanFilter);
   }
   const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-  bindParams.push(limit, offset);
 
   let rows: ReplayListRow[];
+  let totalCount: number;
   try {
-    const stmt = db
+    const listStmt = db
       .prepare(
         `SELECT * FROM (${REPLAY_LIST_SELECT}) AS r
          ${whereClause}
          ${orderClause}
          LIMIT ? OFFSET ?`,
       )
+      .bind(...bindParams, limit, offset);
+    const countStmt = db
+      .prepare(
+        `SELECT COUNT(*) AS total FROM (${REPLAY_LIST_SELECT}) AS r
+         ${whereClause}`,
+      )
       .bind(...bindParams);
-    const res = await db.batch([stmt]);
+    const res = await db.batch([listStmt, countStmt]);
     rows = (res[0]?.results ?? []) as ReplayListRow[];
+    const countRow = res[1]?.results?.[0] as { total?: unknown } | undefined;
+    const rawTotal = Number(countRow?.total ?? rows.length);
+    totalCount = Number.isFinite(rawTotal) && rawTotal >= 0 ? Math.trunc(rawTotal) : rows.length;
   } catch (e) {
-    logEvent('error', 'replay_list_error', { requestId, limit, offset, error: String(e) });
+    const errText = String(e);
+    if (/no such table/i.test(errText)) {
+      const emptyBody: CloudReplayListResponse = {
+        replays: [],
+        totalCount: 0,
+        hasMore: false,
+      };
+      return new Response(JSON.stringify(emptyBody), {
+        status: 200,
+        headers: JSON_LIST_CACHE_HEADERS,
+      });
+    }
+    logEvent('error', 'replay_list_error', { requestId, limit, offset, error: errText });
     return new Response(JSON.stringify({ error: 'failed to list replays' }), {
       status: 500,
       headers: JSON_NO_STORE_HEADERS,
@@ -830,7 +851,11 @@ async function listReplays(req: Request, env: ReplaysEnv, requestId: string): Pr
     mode: asNullableReplayMode(row.mode),
   }));
 
-  const body: CloudReplayListResponse = { replays };
+  const body: CloudReplayListResponse = {
+    replays,
+    totalCount,
+    hasMore: offset + replays.length < totalCount,
+  };
   return new Response(JSON.stringify(body), {
     status: 200,
     headers: JSON_LIST_CACHE_HEADERS,
