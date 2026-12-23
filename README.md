@@ -65,7 +65,8 @@ packages/
   bots/           # AI strategies (simple / heuristic / rules-aware strong with
                   # suji, turn-recency, special-hand 7-pairs/13-orphans, wait-shape,
                   # critical-threat flush defense, `gradeTenpaiHand` tenpai
-                  # quality push/fold & claim discipline, low-wall endgame folding
+                  # quality push/fold & claim discipline, concealed/added kong
+                  # tenpai preservation & `搶槓` safety, low-wall endgame folding
                   # & 海底/河底 awareness / passive) with
                   # kong support, 4-tier calibration guardrails, 16-hand 4-wind
                   # (`一雀`) & 12-hand `classic-3faan` `strongBot` vs
@@ -106,7 +107,8 @@ apps/
                   # guard), 15s SHA-256 double-click upload dedup, view dedup,
                   # `REPLAY_MAX_FRAMES = 2_000`, prototype-pollution
                   # check & ETag/`304`, `GET`/`HEAD /health` (with
-                  # `lobbiesConfigured`), edge-cached `GET`/`HEAD /stats/summary` +
+                  # `lobbiesConfigured` & rate-limited `?check=db` live D1 probe),
+                  # edge-cached `GET`/`HEAD /stats/summary` +
                   # replay metrics (`totalReplayBytes`, `deltaReplays`,
                   # `replaysLast7d` & `avgReplayBytes` telemetry) +
                   # `pruneOldStats` / daily cron (`wrangler.toml` `17 4 * * *`)
@@ -135,7 +137,9 @@ apps/
                   # tap-to-expand scoring explanations (`scoreRuleTooltip.ts`) &
                   # `"Open in Calculator"` win bridge in `ResultPanel` +
                   # searchable `ScoringRulesSheet`), `/puzzle` (jade-felt table
-                  # staging + 4-challenge daily progress hero + Best Discard /
+                  # staging + 4-challenge daily progress hero, 4/4 Daily Sweep
+                  # sharing, difficulty/tactical badges, `?drill=`/`?mode=` deep
+                  # links + Best Discard /
                   # Find Waits / Claim-or-Pass / `"Score the Hand!"` faan quiz /
                   # 5-category Skill Drills + side-by-side `"Why was optimal
                   # better?"` discard & claim comparisons + `"Explore in Calculator"`
@@ -154,12 +158,14 @@ apps/
                   # lossless `delta-v1` compact cloud replay
                   # uploads/downloads + one-tap local/cloud `.json` export & 8 MiB
                   # file import (`full` & `delta-v1`) + interactive Replay Review with 4-pillar
-                  # `PlayerReportCardView` & drill recommendation + side-by-side discard
+                  # `PlayerReportCardView` & `/puzzle?drill=` recommendation + side-by-side discard
                   # & claim comparisons + `"Open in Calculator"` bridge + multi-hand match
                   # breakdown + opt-in Discard Danger Heatmap &
                   # opponent tenpai pressure meters + opening-hand
                   # efficiency + timeline heatmap + 4-seat accuracy),
-                  # `/stats` (local personal stats & yaku checklist).
+                  # `/stats` (local personal stats modal with outcome breakdown
+                  # bar, Yaku Mastery progress/tier filters, tap-to-expand rule
+                  # explanations & 2-step reset).
   client/src/three/
                   # Web-only Three.js 3D render layer — see `ARCHITECTURE.md`
   client/modules/expo-lan-server/

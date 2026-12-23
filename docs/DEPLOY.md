@@ -133,9 +133,12 @@ Worker endpoints & observability:
 - `GET /health` & `HEAD /health` — lightweight deploy-verification and
   uptime-monitor endpoint returning
   `{ ok: true, d1: boolean, statsConfigured: boolean, lobbiesConfigured: boolean, protocolVersion }`
-  (empty body on `HEAD`, with graceful `500`/`503` JSON fault-resilience
-  guards verified across all top-level routes in
-  `apps/server/test/error-resilience.test.ts`).
+  (zero-query instant by default; pass `?check=db` or `?check=1` for a
+  per-IP rate-limited `30/60s` live D1 `SELECT 1` probe returning
+  `d1Healthy: true` & `d1LatencyMs` on `200`, or `503` when D1 is unbound
+  or fails; empty body on `HEAD`, with graceful `500`/`503` JSON
+  fault-resilience guards verified across all top-level routes in
+  `apps/server/test/error-resilience.test.ts` and `worker-e2e.test.ts`).
 - `GET /lobbies?faanMin=&hasOpenSeat=&phase=&matchLength=`,
   `GET`/`HEAD /lobbies/summary`, & `GET`/`HEAD /lobbies/:code` — live
   public lobby list, aggregate room/player/viewer counts, and single-room
@@ -239,7 +242,9 @@ Worker endpoints & observability:
   (`/replays`, `/quick-match`, `/stats/event`) returns structured
   `400`/`413` JSON on malformed/oversized bodies (verified by the
   malformed-body matrix in `apps/server/test/error-resilience.test.ts`). `SlidingWindowLimiter` enforces a
-  10,000-key memory cap with expired-bucket sweeps + FIFO eviction.
+  10,000-key memory cap with expired-bucket sweeps, LRU/FIFO eviction,
+  backwards clock-jump ordering & bounded `Retry-After` clamping (audited
+  in `apps/server/test/rate-limit.test.ts`).
   `[observability]` (`enabled = true` in `apps/server/wrangler.toml`,
   `compatibility_date = "2025-12-01"`, deployed via `wrangler@3.114.17` on
   Node 24 GitHub Actions) + structured JSON logging (`apps/server/src/log.ts`,

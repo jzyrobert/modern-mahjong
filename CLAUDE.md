@@ -47,7 +47,8 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
 - `packages/bots` — opponent strategies (incl. rules-aware `strongBot`
   with suji, turn-recency, special-hand 7-pairs/13-orphans, wait-shape,
   critical-threat flush defense, `gradeTenpaiHand` push/fold & claim
-  discipline, low-wall endgame folding & `海底`/`河底`
+  discipline, concealed/added kong tenpai preservation & `搶槓` safety,
+  low-wall endgame folding & `海底`/`河底`
   calibration, guarded by `test/calibration.test.ts` incl. 16-hand 4-wind
   `一雀` & 12-hand `classic-3faan` `strongBot` vs `heuristicBot` stress suites).
 - `packages/match-session` — engine wrapper used by both the server and
@@ -70,7 +71,8 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   (`src/i18n/`: `en` / `zh-HK` / `zh-Hans` + Cantonese/Mandarin claim
   terminology) and opt-in high-contrast `tileAssist`. Additional routes:
   `/puzzle` (jade-felt table staging + 4-challenge per-mode daily progress
-  hero + daily & random tactical puzzles + `"Score the Hand!"` faan
+  hero, 4/4 Daily Sweep sharing, difficulty/tactical badges,
+  `?drill=`/`?mode=` URL hydration + daily & random tactical puzzles + `"Score the Hand!"` faan
   quiz + streaks + side-by-side `DiscardComparisonCard` with next-draw
   odds + `ClaimComparisonCard` + `"Explore in Calculator"` bridge), `/calculator`
   (zero-3D interactive HK Mahjong Hand Calculator & scoring sandbox with
@@ -88,10 +90,12 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   delete-token flow (`deleteTokens.ts`) + lossless `delta-v1`
   compact cloud replay uploads/downloads (`cloud.ts`) + one-tap local/cloud
   `.json` export & 8 MiB file import (`full` & `delta-v1`) + interactive
-  Replay Review with 4-pillar `PlayerReportCardView` & drill recommendation +
+  Replay Review with 4-pillar `PlayerReportCardView` & `/puzzle?drill=` recommendation +
   side-by-side `DiscardComparisonCard` & `ClaimComparisonCard` + multi-hand match breakdown +
   opponent tenpai pressure meters in `ReplayDangerCard` + player), and
-  `/stats` (local personal stats & yaku checklist). Also includes
+  Personal Stats modal (`PersonalStatsModal` + `personalStatsHelpers.ts`:
+  outcome breakdown bar, Yaku Mastery progress/status/tier filters,
+  tap-to-expand rule explanations & 2-step reset). Also includes
   decomposed winning-hand grouping in `ResultPanel`, tap-to-expand
   `findScoringRule` pattern explanations (`scoreRuleTooltip.ts`) in
   `CalculatorScreen` & `ScoringBreakdownModal`, and instant
