@@ -22,3 +22,4 @@ export * from './drills.js';
 export * from './danger.js';
 export * from './notation.js';
 export * from './sandbox.js';
+export * from './decomposition.js';
