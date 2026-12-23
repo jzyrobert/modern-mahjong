@@ -398,4 +398,86 @@ describe('replay/cloud', () => {
       }),
     ).toBeNull();
   });
+
+  test('propagates server totalCount/hasMore pagination fields and derives safe fallbacks for older servers', async () => {
+    const withPagination = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          replays: [
+            {
+              id: 'AbCdEf1001',
+              createdAt: 1_700_000_000_000,
+              title: 'Page 1 item',
+              views: 4,
+              sizeBytes: 1024,
+            },
+          ],
+          totalCount: 48,
+          hasMore: true,
+        }),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+
+    const r1 = await fetchSharedReplays({
+      host: 'https://api.example.com',
+      limit: 1,
+      offset: 0,
+      fetchImpl: withPagination,
+    });
+    expect(r1.ok).toBe(true);
+    if (r1.ok) {
+      expect(r1.totalCount).toBe(48);
+      expect(r1.hasMore).toBe(true);
+    }
+
+    // Legacy server omitting totalCount/hasMore derives fallback from limit & offset.
+    const legacyFullPage = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          replays: [
+            {
+              id: 'AbCdEf2001',
+              createdAt: 1_700_000_000_000,
+              title: 'Legacy item 1',
+              views: 2,
+              sizeBytes: 1024,
+            },
+            {
+              id: 'AbCdEf2002',
+              createdAt: 1_700_000_000_000,
+              title: 'Legacy item 2',
+              views: 1,
+              sizeBytes: 1024,
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+
+    const r2 = await fetchSharedReplays({
+      host: 'https://api.example.com',
+      limit: 2,
+      offset: 4,
+      fetchImpl: legacyFullPage,
+    });
+    expect(r2.ok).toBe(true);
+    if (r2.ok) {
+      expect(r2.totalCount).toBe(6);
+      expect(r2.hasMore).toBe(true);
+    }
+
+    const r3 = await fetchSharedReplays({
+      host: 'https://api.example.com',
+      limit: 10,
+      offset: 4,
+      fetchImpl: legacyFullPage,
+    });
+    expect(r3.ok).toBe(true);
+    if (r3.ok) {
+      expect(r3.totalCount).toBe(6);
+      expect(r3.hasMore).toBe(false);
+    }
+  });
 });
