@@ -32,9 +32,11 @@ packages/
                   # decomposition & shanten structure explainer
                   # (`decomposeWinningHand` — cross-validated across all 33
                   # `SCORING_RULES` examples — & `describeHandStructure` in
-                  # `decomposition.ts`), searchable 33-rule
-                  # HK scoring catalog (`searchScoringRules` in
-                  # `scoring-catalog.ts`), tactical puzzles &
+                  # `decomposition.ts`), searchable 33-rule HK scoring catalog
+                  # (`searchScoringRules` & O(1) runtime `findScoringRule` in
+                  # `scoring-catalog.ts`), 40-hand multi-rule XState/scoring/
+                  # decomposition fuzz (`wave22-multi-rule-fuzz.test.ts`),
+                  # tactical puzzles &
                   # skill drills (generateTacticalPuzzle incl. claim-or-pass,
                   # DRILL_CATEGORIES), deterministic `reduce(state, action,
                   # nowMs?)`. Driven by a state-scoped XState v5 machine — see
@@ -74,15 +76,17 @@ apps/
                   # & `GET`/`HEAD /lobbies/summary`, hardened `POST/GET/HEAD
                   # /replays` (plus `GET`/`HEAD /replays/:id/raw` portable JSON
                   # download with `Content-Disposition` & `ETag`/`304`) with
-                  # `?mode=`/`?minFaan=`/`?q=`/`?sort=` filters,
-                  # view dedup, `REPLAY_MAX_FRAMES = 2_000`, prototype-pollution
+                  # `?mode=`/`?minFaan=`/`?q=`/`?sort=` filters, 15s SHA-256
+                  # double-click upload dedup, view dedup,
+                  # `REPLAY_MAX_FRAMES = 2_000`, prototype-pollution
                   # check & ETag/`304`, `GET`/`HEAD /health` (with
                   # `lobbiesConfigured`), edge-cached `GET`/`HEAD /stats/summary` +
                   # replay metrics (`totalReplayBytes` storage telemetry) +
                   # `pruneOldStats` / daily cron (`wrangler.toml` `17 4 * * *`)
                   # Worker `scheduled()` retention pruning +
                   # Worker fault-injection & malformed-POST hardening
-                  # matrix (`error-resilience.test.ts`) + SQL migration parity &
+                  # matrix (`error-resilience.test.ts`) + full-Worker E2E
+                  # integration (`worker-e2e.test.ts`) + SQL migration parity &
                   # 500-room stress suites + `[observability]`)
   client/         # Expo Router + Metro offline PWA — one codebase for web
                   # (lazy-loaded Three.js 3D default incl. 3D spectators + classic
@@ -105,7 +109,8 @@ apps/
                   # side-by-side `"Why was optimal better?"` discard comparison +
                   # streaks), `/calculator` (zero-3D interactive HK Mahjong Hand
                   # Calculator & scoring sandbox with presets, visual winning-hand
-                  # decomposition & shanten hand structure breakdown, shareable
+                  # decomposition & shanten hand structure breakdown, interactive
+                  # next-draw probability & what-if discard explorer, shareable
                   # `/calculator?h=...` deep links with `+ <tile>` support,
                   # compact notation & 34-tile palette), `/learn`
                   # (beginner course), `/tiles` (pocket tile guide + searchable

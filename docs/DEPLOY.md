@@ -154,7 +154,9 @@ Worker endpoints & observability:
   `GET` & `HEAD /replays/:id` / `GET` & `HEAD /replays/:id/raw` — cloud
   replay share links stored in D1
   (`0003_replays.sql`, 128 KiB streaming cap, `REPLAY_MAX_FRAMES = 2_000`
-  and recursive prototype-pollution rejection, validated query bounds
+  and recursive prototype-pollution rejection, 15 s per-`(IP, SHA-256)`
+  double-click upload deduplication returning `200` with existing ID,
+  validated query bounds
   `limit <= 50` / `offset <= 10_000` / `q.length <= 120` + SQLite/D1
   `?mode=solo|online|lan` & `?minFaan=0..100` filters, metadata list
   with lightweight `handsCount`/`maxFaan`/`mode` extraction, strong `ETag`
@@ -181,7 +183,10 @@ Worker endpoints & observability:
   with structured JSON logs and safe unbound-D1 handling. An automated
   `node:sqlite` suite (`apps/server/test/migrations.test.mjs`) applies
   all `apps/server/migrations/*.sql` files in order and validates every
-  runtime SQL and retention query against them.
+  runtime SQL and retention query against them, while
+  `apps/server/test/worker-e2e.test.ts` exercises the complete Worker
+  `fetch` + `scheduled` lifecycle end-to-end against real `node:sqlite`
+  and `LobbyRegistry`.
 - **Abandoned-room DO TTL cleanup, room controls & snapshot safety:**
   `MatchRoom` schedules an alarm when all human sockets disconnect
   (30 min default; cancelled on reconnect) to evict abandoned state and

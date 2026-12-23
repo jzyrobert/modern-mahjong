@@ -23,8 +23,10 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   structure explainer (`decomposeWinningHand` — cross-validated across all
   33 `SCORING_RULES` examples — & `describeHandStructure`
   in `decomposition.ts`), searchable 33-rule scoring catalog
-  (`searchScoringRules` in `scoring-catalog.ts`), `generateTacticalPuzzle`
-  (incl. `'claim-or-pass'`), and `DRILL_CATEGORIES`.
+  (`searchScoringRules` & O(1) runtime `findScoringRule` in
+  `scoring-catalog.ts`), 40-hand multi-rule XState/scoring/decomposition
+  fuzz guardrail (`test/wave22-multi-rule-fuzz.test.ts`),
+  `generateTacticalPuzzle` (incl. `'claim-or-pass'`), and `DRILL_CATEGORIES`.
 - `packages/protocol` — wire contract (`ServerMessage` / `ClientMessage`
   unions + zod schemas with bidirectional compile-time type-parity audit
   in `test/protocol.test.ts`, `extendedYaku` rules, `matchSummary`,
@@ -53,9 +55,10 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   (`src/i18n/`: `en` / `zh-HK` / `zh-Hans` + Cantonese/Mandarin claim
   terminology) and opt-in high-contrast `tileAssist`. Additional routes:
   `/puzzle` (daily & random tactical puzzles + streaks + side-by-side
-  `DiscardComparisonCard`), `/calculator`
+  `DiscardComparisonCard` with next-draw odds), `/calculator`
   (zero-3D interactive HK Mahjong Hand Calculator & scoring sandbox with
-  visual winning-hand decomposition & shanten hand structure breakdown,
+  visual winning-hand decomposition, shanten hand structure breakdown,
+  interactive next-draw probability & what-if discard explorer,
   shareable `/calculator?h=...` deep links, `+ <tile>` support &
   `"Open in Calculator"` bridges from `ResultPanel` / `ReplayAnalysisPanel`),
   `/learn` (interactive beginner course), `/tiles` (pocket tile guide +
