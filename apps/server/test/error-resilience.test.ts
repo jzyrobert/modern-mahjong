@@ -516,4 +516,45 @@ describe('Worker fault-injection resilience suite', () => {
 
     await flush();
   });
+
+  it('handles scheduled() retention pruning gracefully when D1 is unbound or throws', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const { ctx } = makeCtx();
+      const controller = {
+        cron: '0 4 * * *',
+        scheduledTime: Date.UTC(2026, 5, 1),
+        noRetry: () => undefined,
+      } as unknown as ScheduledController;
+
+      // Unbound D1 skips cleanly with structured log.
+      await expect(
+        worker.scheduled(controller, {} as unknown as Env, ctx),
+      ).resolves.toBeUndefined();
+      expect(
+        logSpy.mock.calls.some((call) => {
+          const entry = JSON.parse(String(call[0])) as { event?: string; reason?: string };
+          return entry.event === 'scheduled_prune_skipped' && entry.reason === 'd1_unbound';
+        }),
+      ).toBe(true);
+
+      // Throwing D1 is caught and logged cleanly without rejecting the cron handler.
+      const brokenEnv: Env = {
+        MatchRoom: makeThrowingDoNamespace(),
+        LobbyRegistry: makeThrowingDoNamespace(),
+        STATS: makeThrowingD1(false),
+      };
+      await expect(worker.scheduled(controller, brokenEnv, ctx)).resolves.toBeUndefined();
+      expect(
+        errSpy.mock.calls.some((call) => {
+          const entry = JSON.parse(String(call[0])) as { event?: string; cron?: string };
+          return entry.event === 'scheduled_prune_error' && entry.cron === '0 4 * * *';
+        }),
+      ).toBe(true);
+    } finally {
+      logSpy.mockRestore();
+      errSpy.mockRestore();
+    }
+  });
 });

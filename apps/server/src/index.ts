@@ -12,7 +12,7 @@ import {
 import { logEvent, requestIdOf } from './log.js';
 import { SlidingWindowLimiter, clientIpOf } from './rate-limit.js';
 import { type ReplaysEnv, handleReplays } from './replays.js';
-import { type StatsEnv, handleStats } from './stats.js';
+import { type StatsEnv, handleStats, pruneOldStats } from './stats.js';
 
 export { MatchRoom, LobbyRegistry };
 
@@ -59,6 +59,31 @@ export default {
         jsonResponse({ error: 'internal server error' }, { status: 500 }),
         requestId,
       );
+    }
+  },
+
+  async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    void ctx;
+    const db = env.STATS ?? env.STATS_DB;
+    if (!db) {
+      logEvent('info', 'scheduled_prune_skipped', {
+        cron: controller.cron,
+        reason: 'd1_unbound',
+      });
+      return;
+    }
+    try {
+      const result = await pruneOldStats(db, controller.scheduledTime || Date.now());
+      logEvent('info', 'scheduled_prune_complete', {
+        cron: controller.cron,
+        cutoffDay: result.cutoffDay,
+        prunedReplays: result.prunedReplays,
+      });
+    } catch (e) {
+      logEvent('error', 'scheduled_prune_error', {
+        cron: controller.cron,
+        error: String(e),
+      });
     }
   },
 };

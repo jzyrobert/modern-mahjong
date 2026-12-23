@@ -39,6 +39,51 @@ const CORS = {
   ...SECURITY_HEADERS,
 } as const;
 
+/** Default retention window for play-stats tables (`visits`, `hands`, `matches`). */
+export const DEFAULT_STATS_RETENTION_DAYS = 365;
+/** Default retention window for shared `replays` rows pruned alongside stats. */
+export const DEFAULT_REPLAY_RETENTION_DAYS = 90;
+
+export interface PruneStatsResult {
+  cutoffDay: string;
+  replayCutoffMs: number;
+  prunedReplays: boolean;
+}
+
+/**
+ * Delete rows older than `retentionDays` from `visits`, `hands`, and `matches`,
+ * and best-effort prune `replays` older than `replayRetentionDays` (skipping
+ * cleanly if `0003_replays.sql` has not yet been applied).
+ */
+export async function pruneOldStats(
+  db: D1Database,
+  nowMs: number = Date.now(),
+  retentionDays: number = DEFAULT_STATS_RETENTION_DAYS,
+  replayRetentionDays: number = DEFAULT_REPLAY_RETENTION_DAYS,
+): Promise<PruneStatsResult> {
+  const statsDays = Math.max(1, Math.trunc(retentionDays));
+  const replayDays = Math.max(1, Math.trunc(replayRetentionDays));
+  const cutoffDay = dayOf(nowMs - statsDays * 86_400_000);
+  const replayCutoffMs = nowMs - replayDays * 86_400_000;
+
+  await db.batch([
+    db.prepare('DELETE FROM visits WHERE day < ?').bind(cutoffDay),
+    db.prepare('DELETE FROM hands WHERE day < ?').bind(cutoffDay),
+    db.prepare('DELETE FROM matches WHERE day < ?').bind(cutoffDay),
+  ]);
+
+  let prunedReplays = false;
+  try {
+    await db.batch([db.prepare('DELETE FROM replays WHERE created_at < ?').bind(replayCutoffMs)]);
+    prunedReplays = true;
+  } catch {
+    // Graceful fallback when `replays` table is not present yet.
+  }
+
+  summaryCache.clear();
+  return { cutoffDay, replayCutoffMs, prunedReplays };
+}
+
 /** Allowed summary ranges — bounds `summaryCache` to 6 keys max and blocks cache-busting DoS. */
 export const ALLOWED_SUMMARY_DAYS = [1, 7, 14, 30, 90, 365] as const;
 
@@ -478,13 +523,15 @@ async function summary(req: Request, env: StatsEnv, requestId: string): Promise<
   let totalReplays = 0;
   let recentReplays = 0;
   let totalReplayViews = 0;
+  let totalReplayBytes = 0;
   try {
     const replayRes = await db.batch([
       db
         .prepare(
           `SELECT COUNT(*) AS totalReplays,
                   COALESCE(SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), 0) AS recentReplays,
-                  COALESCE(SUM(views), 0) AS totalReplayViews
+                  COALESCE(SUM(views), 0) AS totalReplayViews,
+                  COALESCE(SUM(size_bytes), 0) AS totalReplayBytes
            FROM replays`,
         )
         .bind(sinceMs),
@@ -493,6 +540,7 @@ async function summary(req: Request, env: StatsEnv, requestId: string): Promise<
     totalReplays = Number(rRow?.totalReplays ?? 0);
     recentReplays = Number(rRow?.recentReplays ?? 0);
     totalReplayViews = Number(rRow?.totalReplayViews ?? 0);
+    totalReplayBytes = Number(rRow?.totalReplayBytes ?? 0);
   } catch {
     // Graceful fallback when the `replays` table is not present yet.
   }
@@ -505,6 +553,7 @@ async function summary(req: Request, env: StatsEnv, requestId: string): Promise<
     totalReplays,
     recentReplays,
     totalReplayViews,
+    totalReplayBytes,
     modes: rows.modes,
     hands: rows.hands,
     daily: mergeByKey('day', {

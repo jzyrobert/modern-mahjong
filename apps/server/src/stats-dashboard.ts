@@ -193,6 +193,14 @@ td.barcell { width: 40%; }
     return out;
   }
 
+  function fmtBytes(bytes) {
+    var n = Number(bytes || 0);
+    if (!isFinite(n) || n <= 0) return '0 B';
+    if (n < 1024) return Math.round(n) + ' B';
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+    return (n / (1024 * 1024)).toFixed(2) + ' MB';
+  }
+
   function buildReplaysCard(d) {
     var card = document.createElement('div');
     card.className = 'card';
@@ -215,6 +223,7 @@ td.barcell { width: 40%; }
       ['Total shared replays', fmt(d.totalReplays || 0)],
       ['Shared in window', fmt(d.recentReplays || 0)],
       ['Total views', fmt(d.totalReplayViews || 0)],
+      ['Storage used', fmtBytes(d.totalReplayBytes || 0)],
     ];
     rows.forEach(function (pair) {
       var tr = document.createElement('tr');
