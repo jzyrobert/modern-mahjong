@@ -176,6 +176,27 @@ export interface MessageCatalog {
   reviewDrawsToTenpai: string;
   reviewWinInDraws: string;
   reviewTenpaiUnreached: string;
+  // Wave 12: Remaining Wave 2-10 screen i18n polish
+  browseRefresh: string;
+  browseJoin: string;
+  browseWatch: string;
+  browseLengthEndless: string;
+  browseLengthEast: string;
+  browseLengthFull: string;
+  podiumFullMatchComplete: string;
+  podiumEastMatchComplete: string;
+  podiumMatchSummary: string;
+  statsSavedLocallyHint: string;
+  statsConfirmErase: string;
+  cancel: string;
+  reset: string;
+  tenpaiLeftSuffix: string;
+  tenpaiFaanUnit: string;
+  reviewGuessHint: string;
+  reviewJumpToNextDecision: string;
+  reviewJump: string;
+  puzzleOpponentDiscarded: string;
+  puzzleTopCandidates: string;
 }
 
 const EN: MessageCatalog = {
@@ -329,6 +350,27 @@ const EN: MessageCatalog = {
   reviewDrawsToTenpai: 'draws to tenpai',
   reviewWinInDraws: 'draws to win',
   reviewTenpaiUnreached: 'Tenpai not reached',
+  browseRefresh: 'Refresh',
+  browseJoin: 'Join',
+  browseWatch: 'Watch',
+  browseLengthEndless: 'Endless',
+  browseLengthEast: 'East',
+  browseLengthFull: '4-Wind',
+  podiumFullMatchComplete: 'Four-Wind Match Complete',
+  podiumEastMatchComplete: 'East Wind Match Complete',
+  podiumMatchSummary: 'Match Summary',
+  statsSavedLocallyHint:
+    'Saved locally on this device across solo, online, and LAN hands (tutorials excluded).',
+  statsConfirmErase: 'Erase all local stats & yaku progress?',
+  cancel: 'Cancel',
+  reset: 'Reset',
+  tenpaiLeftSuffix: 'left',
+  tenpaiFaanUnit: 'faan',
+  reviewGuessHint: 'Pick a discard before revealing what was played.',
+  reviewJumpToNextDecision: 'Jump to next decision →',
+  reviewJump: 'Jump →',
+  puzzleOpponentDiscarded: 'Opponent discarded',
+  puzzleTopCandidates: 'Top candidates',
 };
 
 const ZH_HK: MessageCatalog = {
@@ -475,6 +517,26 @@ const ZH_HK: MessageCatalog = {
   reviewDrawsToTenpai: '巡達聽牌',
   reviewWinInDraws: '巡食糊',
   reviewTenpaiUnreached: '未達聽牌',
+  browseRefresh: '重新整理',
+  browseJoin: '加入',
+  browseWatch: '觀戰',
+  browseLengthEndless: '不限局',
+  browseLengthEast: '東風局',
+  browseLengthFull: '四風圈',
+  podiumFullMatchComplete: '四風圈牌局結束',
+  podiumEastMatchComplete: '東風局結束',
+  podiumMatchSummary: '牌局結算',
+  statsSavedLocallyHint: '儲存於本機裝置，涵蓋單人、線上與區域網對局（不含教學）。',
+  statsConfirmErase: '確定清除所有本機戰績與番種圖鑑？',
+  cancel: '取消',
+  reset: '重設',
+  tenpaiLeftSuffix: '隻剩餘',
+  tenpaiFaanUnit: '番',
+  reviewGuessHint: '先點選你會打出的牌，再揭曉實際對局選擇。',
+  reviewJumpToNextDecision: '跳至下一個決策 →',
+  reviewJump: '跳轉 →',
+  puzzleOpponentDiscarded: '對手捨牌',
+  puzzleTopCandidates: '最佳候選',
 };
 
 const ZH_HANS: MessageCatalog = {
@@ -621,6 +683,26 @@ const ZH_HANS: MessageCatalog = {
   reviewDrawsToTenpai: '巡达听牌',
   reviewWinInDraws: '巡和牌',
   reviewTenpaiUnreached: '未达听牌',
+  browseRefresh: '刷新',
+  browseJoin: '加入',
+  browseWatch: '观战',
+  browseLengthEndless: '无限局',
+  browseLengthEast: '东风局',
+  browseLengthFull: '四风圈',
+  podiumFullMatchComplete: '四风圈对局结束',
+  podiumEastMatchComplete: '东风局结束',
+  podiumMatchSummary: '对局结算',
+  statsSavedLocallyHint: '保存在本机设备，包含单人、联机与局域网对局（不含教程）。',
+  statsConfirmErase: '确定清除所有本机战绩与番种记录？',
+  cancel: '取消',
+  reset: '重置',
+  tenpaiLeftSuffix: '张剩余',
+  tenpaiFaanUnit: '番',
+  reviewGuessHint: '先点击你要打出的牌，再揭晓实际对局选择。',
+  reviewJumpToNextDecision: '跳到下一个决策 →',
+  reviewJump: '跳转 →',
+  puzzleOpponentDiscarded: '对手舍牌',
+  puzzleTopCandidates: '最佳候选',
 };
 
 export const MESSAGES: Record<Locale, MessageCatalog> = {

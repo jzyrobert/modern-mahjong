@@ -90,7 +90,7 @@ export function TenpaiPreview({ open, onClose, state, seat }: TenpaiPreviewProps
           <View>
             <Text style={TYPE.label}>{t.tenpaiLiveTiles}</Text>
             <Text style={[TYPE.mono, { fontSize: 18, fontWeight: '800', color: MENU.goldHi }]}>
-              {`${summary.totalLiveCopies} left`}
+              {`${summary.totalLiveCopies} ${t.tenpaiLeftSuffix}`}
             </Text>
           </View>
           {waitShape ? (
@@ -113,7 +113,7 @@ export function TenpaiPreview({ open, onClose, state, seat }: TenpaiPreviewProps
           <View style={{ alignItems: 'flex-end' }}>
             <Text style={TYPE.label}>{t.tenpaiTableMin}</Text>
             <Text style={[TYPE.mono, { fontSize: 15, fontWeight: '800', color: G.text }]}>
-              {`${state.rules.faanMin} faan`}
+              {`${state.rules.faanMin} ${t.tenpaiFaanUnit}`}
             </Text>
           </View>
         </View>

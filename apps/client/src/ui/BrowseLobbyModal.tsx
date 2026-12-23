@@ -55,7 +55,7 @@ export function BrowseLobbyModal({ open, onClose, onJoin }: BrowseLobbyModalProp
   }, [open, refresh]);
 
   return (
-    <Modal open={open} onClose={onClose} title="Browse open lobbies" placement="bottom">
+    <Modal open={open} onClose={onClose} title={t.browseOpenLobbies} placement="bottom">
       <View style={{ padding: 16, gap: 12, maxHeight: 560 }}>
         <View
           style={{
@@ -69,7 +69,7 @@ export function BrowseLobbyModal({ open, onClose, onJoin }: BrowseLobbyModalProp
             Live online matches with at least one human host. Tap Join to take a seat, or Watch to
             spectate.
           </Text>
-          <GhostButton onPress={refresh}>Refresh</GhostButton>
+          <GhostButton onPress={refresh}>{t.browseRefresh}</GhostButton>
         </View>
 
         {/* Lobby filter chips */}
@@ -107,9 +107,9 @@ export function BrowseLobbyModal({ open, onClose, onJoin }: BrowseLobbyModalProp
             {(
               [
                 { value: 'any', label: t.lobbyFilterAllLengths },
-                { value: 'endless', label: 'Endless' },
-                { value: 'east', label: 'East' },
-                { value: 'full', label: '4-Wind' },
+                { value: 'endless', label: t.browseLengthEndless },
+                { value: 'east', label: t.browseLengthEast },
+                { value: 'full', label: t.browseLengthFull },
               ] as const
             ).map((opt) => (
               <FilterChip
@@ -230,6 +230,7 @@ interface LobbyRowProps {
 }
 
 function LobbyRow({ lobby, onJoin, onWatch }: LobbyRowProps) {
+  const { t } = useI18n();
   const seatsTaken = lobby.humanCount + lobby.botCount;
   const seatsOpen = lobby.totalSeats - seatsTaken;
   const canJoin = seatsOpen > 0;
@@ -302,8 +303,8 @@ function LobbyRow({ lobby, onJoin, onWatch }: LobbyRowProps) {
         </Text>
       </View>
       <View style={{ flexDirection: 'row', gap: 6 }}>
-        {canJoin ? <PrimaryButton onPress={onJoin}>Join</PrimaryButton> : null}
-        <GhostButton onPress={onWatch}>Watch</GhostButton>
+        {canJoin ? <PrimaryButton onPress={onJoin}>{t.browseJoin}</PrimaryButton> : null}
+        <GhostButton onPress={onWatch}>{t.browseWatch}</GhostButton>
       </View>
     </View>
   );

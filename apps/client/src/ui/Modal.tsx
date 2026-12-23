@@ -14,6 +14,11 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLORS as SHARED_COLORS } from './colors';
 import { SHEET_MAX_FRAC, sheetMaxHeightFrac } from './match/sheetLayout';
+import {
+  type FocusableElementLike,
+  captureActiveFocus,
+  restoreFocusIfConnected,
+} from './modalFocus';
 import { useReducedMotion } from './tutorial/useReducedMotion';
 
 interface ModalProps {
@@ -157,6 +162,29 @@ export function Modal({
   const reduce = useReducedMotion();
   const { visible, progress } = useGlassPresence(open, glass, reduce);
   const { width, height } = useWindowDimensions();
+  const previousFocusRef = useRef<FocusableElementLike | null>(null);
+
+  // Save keyboard focus on open and restore it to the trigger element on
+  // close (or unmount while open) on web so Escape/close never drops focus
+  // back to `<body>`.
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    if (open) {
+      previousFocusRef.current = captureActiveFocus();
+      return () => {
+        const prev = previousFocusRef.current;
+        previousFocusRef.current = null;
+        if (typeof requestAnimationFrame === 'function') {
+          requestAnimationFrame(() => {
+            restoreFocusIfConnected(prev);
+          });
+        } else {
+          restoreFocusIfConnected(prev);
+        }
+      };
+    }
+    return undefined;
+  }, [open]);
 
   // Escape on web + hardware back on Android when open.
   useEffect(() => {

@@ -69,9 +69,7 @@ export function PersonalStatsModal({ open, onClose }: PersonalStatsModalProps) {
           gap: 18,
         }}
       >
-        <Text style={[TYPE.small, { color: G.text2 }]}>
-          Saved locally on this device across solo, online, and LAN hands (tutorials excluded).
-        </Text>
+        <Text style={[TYPE.small, { color: G.text2 }]}>{t.statsSavedLocallyHint}</Text>
 
         {/* Summary KPI grid */}
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
@@ -206,12 +204,10 @@ export function PersonalStatsModal({ open, onClose }: PersonalStatsModalProps) {
         >
           {confirmReset ? (
             <>
-              <Text style={[TYPE.small, { color: '#e59a8b', flex: 1 }]}>
-                Erase all local stats & yaku progress?
-              </Text>
+              <Text style={[TYPE.small, { color: '#e59a8b', flex: 1 }]}>{t.statsConfirmErase}</Text>
               <View style={{ flexDirection: 'row', gap: 8 }}>
                 <GlassButton size="sm" onPress={() => setConfirmReset(false)}>
-                  Cancel
+                  {t.cancel}
                 </GlassButton>
                 <DangerButton
                   size="sm"
@@ -221,7 +217,7 @@ export function PersonalStatsModal({ open, onClose }: PersonalStatsModalProps) {
                     setConfirmReset(false);
                   }}
                 >
-                  Reset
+                  {t.reset}
                 </DangerButton>
               </View>
             </>

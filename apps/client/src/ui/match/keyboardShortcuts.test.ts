@@ -3,6 +3,7 @@ import {
   MATCH_SHORTCUTS,
   REPLAY_SHORTCUTS,
   isEditableEventTarget,
+  localizedShortcuts,
   matchShortcutAction,
 } from './keyboardShortcuts';
 
@@ -36,8 +37,17 @@ describe('keyboardShortcuts', () => {
     expect(matchShortcutAction({ key: 'a' })).toBeNull();
   });
 
-  it('exposes non-empty match and replay shortcut reference tables', () => {
+  it('exposes non-empty match and replay shortcut reference tables across all locales', () => {
     expect(MATCH_SHORTCUTS.length).toBeGreaterThanOrEqual(3);
     expect(REPLAY_SHORTCUTS.length).toBeGreaterThanOrEqual(3);
+    for (const locale of ['en', 'zh-HK', 'zh-Hans'] as const) {
+      const loc = localizedShortcuts(locale);
+      expect(loc.match).toHaveLength(MATCH_SHORTCUTS.length);
+      expect(loc.replay).toHaveLength(REPLAY_SHORTCUTS.length);
+      for (const e of [...loc.match, ...loc.replay]) {
+        expect(e.keys.trim().length).toBeGreaterThan(0);
+        expect(e.description.trim().length).toBeGreaterThan(0);
+      }
+    }
   });
 });

@@ -293,9 +293,7 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                   <Text style={{ fontSize: 13, fontWeight: '800', color: G.text }}>
                     {t.guessMyMove}
                   </Text>
-                  <Text style={[TYPE.small, { color: G.text2 }]}>
-                    Pick a discard before revealing what was played.
-                  </Text>
+                  <Text style={[TYPE.small, { color: G.text2 }]}>{t.reviewGuessHint}</Text>
                 </View>
                 <GlassButton
                   size="sm"
@@ -384,7 +382,7 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                       No discard decision for this player at the current frame.
                     </Text>
                     <GoldButton size="sm" onPress={jumpNextDecision}>
-                      Jump to next decision →
+                      {t.reviewJumpToNextDecision}
                     </GoldButton>
                   </View>
                 )
@@ -483,7 +481,7 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                         <Text style={[TYPE.small, { color: G.text }]}>{km.summary}</Text>
                       </View>
                       <Text style={{ fontSize: 12, fontWeight: '800', color: MENU.goldHi }}>
-                        Jump →
+                        {t.reviewJump}
                       </Text>
                     </Pressable>
                   );

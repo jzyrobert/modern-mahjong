@@ -2,11 +2,11 @@ import { type Tile as MTile, tileLabel } from '@mahjong/game-logic';
 import { memo, useId } from 'react';
 import { Pressable, Text, View, type ViewStyle } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
-import { useGame } from '../state/game';
+import { type TileBackSkin, useGame } from '../state/game';
 import { FlipView } from './FlipBag';
 import { TileGlyph } from './TileGlyph';
-import { TILE_BACK_SKINS } from './match/skins';
 import { CORNER_TONE_HEX, tileCornerIndex } from './tileAssist';
+import { resolveTileBodyGradients } from './tileBodySpec';
 
 interface TileProps {
   tile: MTile;
@@ -107,12 +107,11 @@ function TileComponent({
   elevation = 'flat',
   shadowEdge = 'bottom',
 }: TileProps) {
-  // Subscribe to the user's tile-back skin so face-down tiles repaint
-  // when the SettingsPanel changes it. The selector returns a string id
-  // so unrelated settings changes (felt, sound) don't re-render every
-  // tile — only flips of `tileBack` itself trigger a re-render.
-  const tileBackId = useGame((s) => s.settings.tileBack);
-  const tileAssist = useGame((s) => s.settings.tileAssist);
+  // Narrow settings subscriptions by visibility so changing `tileBack`
+  // only re-renders face-down tiles and toggling `tileAssist` only
+  // re-renders face-up tiles.
+  const tileBackId = useGame((s) => (faceDown ? s.settings.tileBack : ('cream' as TileBackSkin)));
+  const tileAssist = useGame((s) => (faceDown ? false : s.settings.tileAssist));
   const corner = !faceDown && tileAssist ? tileCornerIndex(tile) : null;
   const lift = selected ? -10 : raised ? -4 : 0;
   // Compose the cast shadow from elevation + the gold raised-glow. RN's
@@ -224,7 +223,7 @@ interface TileBodyProps {
   selected: boolean | undefined;
   /** TileBack skin id from `useGame.settings.tileBack`. Drives the
    *  back gradient stops; ignored when `faceDown` is false. */
-  tileBackId: keyof typeof TILE_BACK_SKINS;
+  tileBackId: TileBackSkin;
   /** Which edge carries the cream side-strip thickness. See `TileProps.shadowEdge`. */
   shadowEdge: 'bottom' | 'top';
   highContrast: boolean;
@@ -240,7 +239,12 @@ const TileBody = memo(function TileBody({
   shadowEdge,
   highContrast,
 }: TileBodyProps) {
-  const tileBack = TILE_BACK_SKINS[tileBackId];
+  const grads = resolveTileBodyGradients({
+    faceDown: Boolean(faceDown),
+    shadowEdge,
+    tileBackId,
+    highContrast,
+  });
   // Reference geometry — the legacy Tile uses 36×50 with rx ≈ 18% of width.
   const W = 36;
   const H = 50;
@@ -259,10 +263,8 @@ const TileBody = memo(function TileBody({
   // alphanumeric SVG/CSS identifier, unique per mounted `TileBody` instance
   // so `url(#...)` never resolves to a `<Defs>` inside a hidden route.
   const uid = `mjTile${rawId.replace(/[^a-zA-Z0-9]/g, '')}`;
-  const faceId = `${uid}Face`;
-  const sideDownId = `${uid}SideDown`;
-  const sideUpId = `${uid}SideUp`;
-  const backId = `${uid}Back`;
+  const surfaceId = `${uid}Surf`;
+  const sideId = `${uid}Side`;
   const bevelId = `${uid}Bevel`;
   return (
     <Svg
@@ -272,57 +274,34 @@ const TileBody = memo(function TileBody({
       preserveAspectRatio="xMidYMid meet"
     >
       <Defs>
-        <LinearGradient id={faceId} x1="0" x2="0" y1="0" y2="1">
-          <Stop offset="0%" stopColor={highContrast ? '#ffffff' : '#fcfaf2'} />
-          <Stop offset="60%" stopColor={highContrast ? '#fbf9f2' : '#f4eede'} />
-          <Stop offset="100%" stopColor={highContrast ? '#ece6d6' : '#e3dac6'} />
+        {/* Active face OR back gradient (only 1 of the 2 is mounted per tile). */}
+        <LinearGradient id={surfaceId} x1="0" x2="0" y1="0" y2="1">
+          {grads.surfaceStops.map((s) => (
+            <Stop key={s.offset} offset={s.offset} stopColor={s.stopColor} />
+          ))}
         </LinearGradient>
-        {/* Side-face vertical gradient: lighter near the lid (the face
-            edge), darker at the tile's outer rim. Two flavours are
-            defined in every tile's <Defs> so the rect can pick the
-            right direction by id. */}
-        <LinearGradient id={sideDownId} x1="0" x2="0" y1="0" y2="1">
-          <Stop offset="0%" stopColor="#d8ccb1" />
-          <Stop offset="100%" stopColor="#a89572" />
+        {/* Directional side-face gradient oriented toward the active shadowEdge. */}
+        <LinearGradient id={sideId} x1="0" x2="0" y1={grads.sideY1} y2={grads.sideY2}>
+          {grads.sideStops.map((s) => (
+            <Stop key={s.offset} offset={s.offset} stopColor={s.stopColor} />
+          ))}
         </LinearGradient>
-        <LinearGradient id={sideUpId} x1="0" x2="0" y1="1" y2="0">
-          <Stop offset="0%" stopColor="#d8ccb1" />
-          <Stop offset="100%" stopColor="#a89572" />
-        </LinearGradient>
-        <LinearGradient id={backId} x1="0" x2="0" y1="0" y2="1">
-          <Stop offset="0%" stopColor={tileBack.top} />
-          <Stop offset="100%" stopColor={tileBack.bottom} />
-        </LinearGradient>
-        {/* Diagonal NE→SW rim light. Stops cluster at the corners so
-            most of the face surface stays untouched and the bevel
-            reads as edge highlighting + edge shadow, not a full
-            diagonal wash. Single overlay = cheap; runs on top of any
-            face/back fill so it composes with every tile-back skin. */}
+        {/* Diagonal NE→SW rim light overlay. */}
         <LinearGradient id={bevelId} x1="1" y1="0" x2="0" y2="1">
-          <Stop offset="0%" stopColor="#ffffff" stopOpacity="0.28" />
-          <Stop offset="8%" stopColor="#ffffff" stopOpacity="0" />
-          <Stop offset="92%" stopColor="#000000" stopOpacity="0" />
-          <Stop offset="100%" stopColor="#000000" stopOpacity="0.22" />
+          {grads.bevelStops.map((s) => (
+            <Stop
+              key={s.offset}
+              offset={s.offset}
+              stopColor={s.stopColor}
+              stopOpacity={s.stopOpacity}
+            />
+          ))}
         </LinearGradient>
       </Defs>
       {/* side (visible thickness — face is drawn over it on the opposite edge) */}
-      <Rect
-        x={0}
-        y={sideY}
-        width={W}
-        height={H * 0.96}
-        rx={R}
-        fill={shadowEdge === 'top' ? `url(#${sideUpId})` : `url(#${sideDownId})`}
-      />
+      <Rect x={0} y={sideY} width={W} height={H * 0.96} rx={R} fill={`url(#${sideId})`} />
       {/* face / back */}
-      <Rect
-        x={0}
-        y={faceY}
-        width={W}
-        height={H * 0.92}
-        rx={R}
-        fill={faceDown ? `url(#${backId})` : `url(#${faceId})`}
-      />
+      <Rect x={0} y={faceY} width={W} height={H * 0.92} rx={R} fill={`url(#${surfaceId})`} />
       {/* NE-light rim bevel — overlays the face/back rect, follows the
           same rounded shape so it doesn't bleed past the corners. */}
       <Rect x={0} y={faceY} width={W} height={H * 0.92} rx={R} fill={`url(#${bevelId})`} />

@@ -14,6 +14,7 @@ import fi.iki.elonen.NanoHTTPD
 import fi.iki.elonen.NanoWSD
 import fi.iki.elonen.NanoWSD.WebSocket
 import fi.iki.elonen.NanoWSD.WebSocketFrame
+import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.Inet4Address
@@ -426,7 +427,7 @@ private class WSDServer(
       // either upgrades or rejects with 400.
       return super.serveHttp(session)
     }
-    return serveBundleAsset(session.uri)
+    return serveBundleAsset(session.uri, session.headers["range"])
   }
 
   /**
@@ -436,7 +437,7 @@ private class WSDServer(
    * SPA shell), and finally to a plain-text 404 if no bundle was
    * staged into the APK at all.
    */
-  private fun serveBundleAsset(rawUri: String): Response {
+  private fun serveBundleAsset(rawUri: String, rangeHeader: String?): Response {
     val cleaned = sanitizeRequestPath(rawUri)
     val candidate = if (cleaned.isEmpty() || cleaned.endsWith("/")) {
       "${BUNDLE_ROOT}/${cleaned.trimEnd('/')}/index.html".replace("//", "/")
@@ -445,19 +446,19 @@ private class WSDServer(
     }
 
     val direct = openAsset(candidate)
-    if (direct != null) return assetResponse(candidate, direct)
+    if (direct != null) return assetResponse(candidate, direct, rangeHeader)
 
     // Static export ships HTML files alongside the path, not under it
     // (Expo Router writes `/match.html` for the `/match` route, etc.).
     if (!cleaned.contains('.')) {
       val htmlForRoute = "$BUNDLE_ROOT/${cleaned.ifEmpty { "index" }}.html"
       val routed = openAsset(htmlForRoute)
-      if (routed != null) return assetResponse(htmlForRoute, routed)
+      if (routed != null) return assetResponse(htmlForRoute, routed, rangeHeader)
 
       // SPA fallback: serve the root index.html so client-side routing
       // can take over.
       val fallback = openAsset("$BUNDLE_ROOT/index.html")
-      if (fallback != null) return assetResponse("$BUNDLE_ROOT/index.html", fallback)
+      if (fallback != null) return assetResponse("$BUNDLE_ROOT/index.html", fallback, rangeHeader)
     }
 
     return newFixedLengthResponse(
@@ -486,9 +487,8 @@ private class WSDServer(
     return trimmed
   }
 
-  private fun assetResponse(assetPath: String, stream: InputStream): Response {
-    val mime = mimeFor(assetPath)
-    val response = newChunkedResponse(Response.Status.OK, mime, stream)
+  private fun applyAssetHeaders(response: Response, assetPath: String) {
+    response.addHeader("Accept-Ranges", "bytes")
     // Long-cache the hashed `_expo/static/...` files Expo emits;
     // everything else (HTML / sitemap / not-found) stays fresh.
     if (assetPath.contains("/_expo/static/") || assetPath.contains("/assets/")) {
@@ -496,6 +496,90 @@ private class WSDServer(
     } else {
       response.addHeader("Cache-Control", "no-cache")
     }
+  }
+
+  /**
+   * Parse a single RFC 9110 byte-range (`Range: bytes=start-end`, `bytes=start-`,
+   * or suffix `bytes=-length`) against `total` bytes. Returns:
+   *  - `Pair(start, end)` (inclusive, clamped to `total - 1`) for a valid satisfiable range
+   *  - `Pair(-1, -1)` when the range is syntactically invalid or unsatisfiable (`416`)
+   *  - `null` when the header uses a non-bytes unit or multi-range (fall back to `200 OK`)
+   */
+  private fun parseSingleByteRange(rangeHeader: String, total: Int): Pair<Int, Int>? {
+    val trimmed = rangeHeader.trim()
+    if (!trimmed.startsWith("bytes=", ignoreCase = true)) return null
+    val spec = trimmed.substring(6).trim()
+    if (spec.isEmpty() || spec.contains(',')) return null
+    if (total <= 0) return Pair(-1, -1)
+
+    val dash = spec.indexOf('-')
+    if (dash < 0) return Pair(-1, -1)
+    val startStr = spec.substring(0, dash).trim()
+    val endStr = spec.substring(dash + 1).trim()
+
+    if (startStr.isEmpty()) {
+      // Suffix byte-range: `bytes=-N` -> last N bytes (clamped to file size).
+      val suffix = endStr.toLongOrNull() ?: return Pair(-1, -1)
+      if (suffix <= 0L) return Pair(-1, -1)
+      val clamped = minOf(suffix, total.toLong()).toInt()
+      return Pair(total - clamped, total - 1)
+    }
+
+    val startLong = startStr.toLongOrNull() ?: return Pair(-1, -1)
+    if (startLong < 0L || startLong >= total.toLong()) return Pair(-1, -1)
+    val start = startLong.toInt()
+
+    val end = if (endStr.isEmpty()) {
+      total - 1
+    } else {
+      val endLong = endStr.toLongOrNull() ?: return Pair(-1, -1)
+      if (endLong < startLong) return Pair(-1, -1)
+      minOf(endLong, (total - 1).toLong()).toInt()
+    }
+    return Pair(start, end)
+  }
+
+  private fun assetResponse(assetPath: String, stream: InputStream, rangeHeader: String?): Response {
+    val mime = mimeFor(assetPath)
+    if (rangeHeader != null) {
+      val bytes = stream.use { it.readBytes() }
+      val total = bytes.size
+      val parsed = parseSingleByteRange(rangeHeader, total)
+      if (parsed != null) {
+        val (start, end) = parsed
+        if (start < 0) {
+          val rejected = newFixedLengthResponse(
+            Response.Status.RANGE_NOT_SATISFIABLE,
+            "text/plain",
+            "",
+          )
+          rejected.addHeader("Accept-Ranges", "bytes")
+          rejected.addHeader("Content-Range", "bytes */$total")
+          return rejected
+        }
+        val length = end - start + 1
+        val partial = newFixedLengthResponse(
+          Response.Status.PARTIAL_CONTENT,
+          mime,
+          ByteArrayInputStream(bytes, start, length),
+          length.toLong(),
+        )
+        partial.addHeader("Content-Range", "bytes $start-$end/$total")
+        applyAssetHeaders(partial, assetPath)
+        return partial
+      }
+      val full = newFixedLengthResponse(
+        Response.Status.OK,
+        mime,
+        ByteArrayInputStream(bytes),
+        total.toLong(),
+      )
+      applyAssetHeaders(full, assetPath)
+      return full
+    }
+
+    val response = newChunkedResponse(Response.Status.OK, mime, stream)
+    applyAssetHeaders(response, assetPath)
     return response
   }
 
