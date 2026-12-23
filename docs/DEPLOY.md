@@ -151,7 +151,8 @@ Worker endpoints & observability:
   burst abuse; same limiter guards `POST /stats/event`).
 - `POST /replays` /
   `GET /replays?q=&mode=&minFaan=&sort=recent|views&offset=&limit=` /
-  `GET` & `HEAD /replays/:id` — cloud replay share links stored in D1
+  `GET` & `HEAD /replays/:id` / `GET` & `HEAD /replays/:id/raw` — cloud
+  replay share links stored in D1
   (`0003_replays.sql`, 128 KiB streaming cap, `REPLAY_MAX_FRAMES = 2_000`
   and recursive prototype-pollution rejection, validated query bounds
   `limit <= 50` / `offset <= 10_000` / `q.length <= 120` + SQLite/D1
@@ -159,7 +160,10 @@ Worker endpoints & observability:
   with lightweight `handsCount`/`maxFaan`/`mode` extraction, strong `ETag`
   + `If-None-Match` (incl. `*`) → `304 Not Modified` short-circuit before
   D1, bounded 60 s per-`(IP, replayId)` view-count deduplication,
-  `HEAD /replays/:id` probe without incrementing views, automatic pruning).
+  `HEAD /replays/:id` probe without incrementing views, direct portable
+  JSON downloads via `GET`/`HEAD /replays/:id/raw` with
+  `Content-Disposition: attachment; filename="mahjong-replay-<id>.json"`,
+  `ETag`/`304`, and zero view inflation, automatic pruning).
 - `GET /stats` / `GET /stats/summary?days=N` — unauthenticated, unlinked
   aggregate dashboard (memoised per isolate for 60 s, `Cache-Control:
   public, max-age=30` + `ETag`/`304`, including shared replay metrics
@@ -188,7 +192,10 @@ Worker endpoints & observability:
   `apps/server/src/http.ts` enforces `X-Content-Type-Options: nosniff`,
   `Referrer-Policy: no-referrer`, `X-Request-Id`, CORS, strict CSP on
   `/stats` HTML, and `405` + `Allow` across all HTTP routes (leaving
-  `101` WebSocket upgrades untouched). `SlidingWindowLimiter` enforces a
+  `101` WebSocket upgrades untouched), while every POST endpoint
+  (`/replays`, `/quick-match`, `/stats/event`) returns structured
+  `400`/`413` JSON on malformed/oversized bodies (verified by the
+  malformed-body matrix in `apps/server/test/error-resilience.test.ts`). `SlidingWindowLimiter` enforces a
   10,000-key memory cap with expired-bucket sweeps + FIFO eviction.
   `[observability]` (`enabled = true` in `apps/server/wrangler.toml`,
   `compatibility_date = "2025-12-01"`, deployed via `wrangler@3.114.17` on

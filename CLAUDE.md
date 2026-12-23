@@ -18,7 +18,9 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   `buildDecisionHeatmap` / `compareSeatAccuracy` /
   `evaluateHandEfficiency`, compact hand notation (`notation.ts` with
   `+ <tile>` winning-tile suffix & `normalizeHandNotation`) + custom hand
-  scoring sandbox (`sandbox.ts`), searchable 33-rule scoring catalog
+  scoring sandbox (`sandbox.ts`) + winning-hand decomposition & shanten
+  structure explainer (`decomposeWinningHand` / `describeHandStructure`
+  in `decomposition.ts`), searchable 33-rule scoring catalog
   (`searchScoringRules` in `scoring-catalog.ts`), `generateTacticalPuzzle`
   (incl. `'claim-or-pass'`), and `DRILL_CATEGORIES`.
 - `packages/protocol` — wire contract (`ServerMessage` / `ClientMessage`
@@ -32,7 +34,9 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
 - `packages/match-session` — engine wrapper used by both the server and
   the solo client transport; owns versioned snapshot / restore
   (`snapshotVersion: 1` via `migrateMatchSessionSnapshot`), `resetMatch`,
-  clean spectator↔seat transitions, and host `transferHost`/`kickSeat`
+  clean spectator↔seat transitions, single-projection multi-spectator
+  broadcast fanout (guarded by 20-spectator perf benchmark in
+  `test/stress.test.ts`), and host `transferHost`/`kickSeat`
   (with `revokedTokens` persistence).
 - `apps/server` — partyserver Durable Object on Cloudflare; thin shell
   around `MatchSession`.
@@ -44,11 +48,14 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   (`src/i18n/`: `en` / `zh-HK` / `zh-Hans` + Cantonese/Mandarin claim
   terminology) and opt-in high-contrast `tileAssist`. Additional routes:
   `/puzzle` (daily & random tactical puzzles + streaks), `/calculator`
-  (zero-3D interactive HK Mahjong Hand Calculator & scoring sandbox),
+  (zero-3D interactive HK Mahjong Hand Calculator & scoring sandbox with
+  shareable `/calculator?h=...` deep links, `+ <tile>` support &
+  `"Open in Calculator"` bridges from `ResultPanel` / `ReplayAnalysisPanel`),
   `/learn` (interactive beginner course), `/tiles` (pocket tile guide),
   `/replays` (local + community replay library with Mode/Min-Faan filter
   chips + interactive Replay Review + multi-hand match breakdown + player),
-  and `/stats` (local personal stats & yaku checklist).
+  and `/stats` (local personal stats & yaku checklist). Also includes
+  instant `searchScoringRules` filtering in `ScoringRulesSheet`.
   Sounds, animations, and recorder hooks fan in through
   `transport-context.tsx` (universal, not per-shell) — that's also where
   engine events (`drew`, `discarded`, `opened`, `claimsResolved`,
