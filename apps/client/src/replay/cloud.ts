@@ -46,7 +46,12 @@ export type SharedReplaySort = 'recent' | 'views';
 export type SharedReplayMode = 'online' | 'solo' | 'lan';
 
 export type CloudReplayListResult =
-  | { ok: true; replays: CloudReplayListItem[] }
+  | {
+      ok: true;
+      replays: CloudReplayListItem[];
+      totalCount: number;
+      hasMore: boolean;
+    }
   | { ok: false; error: string };
 
 const DEFAULT_PUBLIC_ORIGIN = 'https://modern-mahjong.pages.dev';
@@ -407,11 +412,19 @@ export async function fetchSharedReplays(opts: {
   if (typeof opts.minFaan === 'number' && Number.isFinite(opts.minFaan) && opts.minFaan > 0) {
     params.set('minFaan', String(Math.floor(opts.minFaan)));
   }
-  if (typeof opts.limit === 'number' && Number.isFinite(opts.limit) && opts.limit > 0) {
-    params.set('limit', String(Math.floor(opts.limit)));
+  const requestedLimit =
+    typeof opts.limit === 'number' && Number.isFinite(opts.limit) && opts.limit > 0
+      ? Math.floor(opts.limit)
+      : undefined;
+  const requestedOffset =
+    typeof opts.offset === 'number' && Number.isFinite(opts.offset) && opts.offset > 0
+      ? Math.floor(opts.offset)
+      : 0;
+  if (requestedLimit !== undefined) {
+    params.set('limit', String(requestedLimit));
   }
-  if (typeof opts.offset === 'number' && Number.isFinite(opts.offset) && opts.offset > 0) {
-    params.set('offset', String(Math.floor(opts.offset)));
+  if (requestedOffset > 0) {
+    params.set('offset', String(requestedOffset));
   }
   const qs = params.toString();
   const endpoint = `${base}/replays${qs ? `?${qs}` : ''}`;
@@ -438,7 +451,20 @@ export async function fetchSharedReplays(opts: {
         typeof item.views === 'number' &&
         typeof item.sizeBytes === 'number',
     );
-    return { ok: true, replays };
+    const hasValidServerTotal =
+      typeof data.totalCount === 'number' &&
+      Number.isFinite(data.totalCount) &&
+      data.totalCount >= 0;
+    const totalCount = hasValidServerTotal
+      ? Math.max(replays.length, Math.floor(data.totalCount!))
+      : requestedOffset + replays.length;
+    const hasMore =
+      typeof data.hasMore === 'boolean'
+        ? data.hasMore
+        : hasValidServerTotal
+          ? requestedOffset + replays.length < totalCount
+          : requestedLimit !== undefined && replays.length >= requestedLimit;
+    return { ok: true, replays, totalCount, hasMore };
   } catch {
     return { ok: false, error: 'Could not reach the server to browse community replays.' };
   }

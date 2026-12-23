@@ -356,6 +356,11 @@ export interface MessageCatalog {
   tenpaiCalloutHasDead: string;
   tenpaiCalloutPartialScorable: string;
   tenpaiOutsUnit: string;
+  // Wave 28: Community Replays pagination & total count UI
+  replaysCommunityCountPrefix: string;
+  replaysCommunityCountOf: string;
+  replaysCommunityLoadMore: string;
+  replaysCommunityLoadingMore: string;
 }
 
 const EN: MessageCatalog = {
@@ -676,6 +681,10 @@ const EN: MessageCatalog = {
   tenpaiCalloutHasDead: 'Some waits are already dead (0 left).',
   tenpaiCalloutPartialScorable: 'Only some waits meet the minimum faan.',
   tenpaiOutsUnit: 'live',
+  replaysCommunityCountPrefix: 'Showing',
+  replaysCommunityCountOf: 'of',
+  replaysCommunityLoadMore: 'Load more',
+  replaysCommunityLoadingMore: 'Loading more…',
 };
 
 const ZH_HK: MessageCatalog = {
@@ -986,6 +995,10 @@ const ZH_HK: MessageCatalog = {
   tenpaiCalloutHasDead: '部分聽牌已絕張（剩 0 隻）。',
   tenpaiCalloutPartialScorable: '僅部分聽牌符合起糊番數。',
   tenpaiOutsUnit: '生張',
+  replaysCommunityCountPrefix: '已顯示',
+  replaysCommunityCountOf: '/',
+  replaysCommunityLoadMore: '載入更多',
+  replaysCommunityLoadingMore: '載入更多中…',
 };
 
 const ZH_HANS: MessageCatalog = {
@@ -1296,6 +1309,10 @@ const ZH_HANS: MessageCatalog = {
   tenpaiCalloutHasDead: '部分听牌已绝张（剩 0 张）。',
   tenpaiCalloutPartialScorable: '仅部分听牌符合起和番数。',
   tenpaiOutsUnit: '生张',
+  replaysCommunityCountPrefix: '已显示',
+  replaysCommunityCountOf: '/',
+  replaysCommunityLoadMore: '加载更多',
+  replaysCommunityLoadingMore: '正在加载更多…',
 };
 
 export const MESSAGES: Record<Locale, MessageCatalog> = {

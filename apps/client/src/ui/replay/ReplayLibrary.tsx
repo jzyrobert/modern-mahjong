@@ -3,7 +3,7 @@ import type { Tile as MTile } from '@mahjong/game-logic';
 import type { CloudReplayListItem } from '@mahjong/protocol';
 import * as Clipboard from 'expo-clipboard';
 import { useRouter } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Platform,
   Pressable,
@@ -52,6 +52,11 @@ import { SEAT_WIND_GLYPH } from '../winds';
 import { ConfirmDeleteSheet } from './ConfirmDeleteSheet';
 import { ReplayImportModal } from './ReplayImportModal';
 import { ExportIcon, ShareLinkIcon } from './icons';
+import {
+  COMMUNITY_REPLAYS_PAGE_SIZE,
+  formatCommunityCountLabel,
+  mergeCommunityReplayPages,
+} from './libraryHelpers';
 import { summarise, summaryLine } from './summary';
 
 /**
@@ -86,8 +91,16 @@ export function ReplayLibrary() {
     | { status: 'idle' }
     | { status: 'loading' }
     | { status: 'error'; message: string }
-    | { status: 'ready'; replays: readonly CloudReplayListItem[] }
+    | {
+        status: 'ready';
+        replays: readonly CloudReplayListItem[];
+        totalCount: number;
+        hasMore: boolean;
+        loadingMore: boolean;
+        loadMoreError: string | null;
+      }
   >({ status: 'idle' });
+  const communityReqSeqRef = useRef(0);
   const autoRecord = useGame((s) => s.settings.autoRecordReplays);
   const setSettings = useGame((s) => s.setSettings);
   const { height } = useWindowDimensions();
@@ -99,6 +112,7 @@ export function ReplayLibrary() {
       mode: 'all' | SharedReplayMode,
       minFaan: 0 | 3 | 6,
     ) => {
+      const reqId = ++communityReqSeqRef.current;
       setCommunityState({ status: 'loading' });
       const res = await fetchSharedReplays({
         host: resolveServerHost(),
@@ -106,16 +120,68 @@ export function ReplayLibrary() {
         sort,
         mode: mode === 'all' ? undefined : mode,
         minFaan: minFaan > 0 ? minFaan : undefined,
-        limit: 25,
+        limit: COMMUNITY_REPLAYS_PAGE_SIZE,
+        offset: 0,
       });
+      if (reqId !== communityReqSeqRef.current) return;
       if (res.ok) {
-        setCommunityState({ status: 'ready', replays: res.replays });
+        setCommunityState({
+          status: 'ready',
+          replays: res.replays,
+          totalCount: res.totalCount,
+          hasMore: res.hasMore,
+          loadingMore: false,
+          loadMoreError: null,
+        });
       } else {
         setCommunityState({ status: 'error', message: res.error });
       }
     },
     [],
   );
+
+  const loadMoreCommunity = useCallback(async () => {
+    if (
+      communityState.status !== 'ready' ||
+      !communityState.hasMore ||
+      communityState.loadingMore
+    ) {
+      return;
+    }
+    const reqId = communityReqSeqRef.current;
+    const offset = communityState.replays.length;
+    setCommunityState((prev) =>
+      prev.status === 'ready' ? { ...prev, loadingMore: true, loadMoreError: null } : prev,
+    );
+    const res = await fetchSharedReplays({
+      host: resolveServerHost(),
+      q: communityQuery,
+      sort: communitySort,
+      mode: communityMode === 'all' ? undefined : communityMode,
+      minFaan: communityMinFaan > 0 ? communityMinFaan : undefined,
+      limit: COMMUNITY_REPLAYS_PAGE_SIZE,
+      offset,
+    });
+    if (reqId !== communityReqSeqRef.current) return;
+    if (res.ok) {
+      setCommunityState((prev) => {
+        if (prev.status !== 'ready') return prev;
+        const merged = mergeCommunityReplayPages(prev.replays, res.replays);
+        return {
+          status: 'ready',
+          replays: merged,
+          totalCount: Math.max(merged.length, res.totalCount),
+          hasMore: res.hasMore && res.replays.length > 0,
+          loadingMore: false,
+          loadMoreError: null,
+        };
+      });
+    } else {
+      setCommunityState((prev) =>
+        prev.status === 'ready' ? { ...prev, loadingMore: false, loadMoreError: res.error } : prev,
+      );
+    }
+  }, [communityState, communityQuery, communitySort, communityMode, communityMinFaan]);
 
   useEffect(() => {
     if (tab !== 'community') return;
@@ -354,70 +420,103 @@ export function ReplayLibrary() {
                   </Text>
                 </GlassCard>
               ) : (
-                communityState.replays.map((item) => {
-                  const metaBadge = formatCommunityReplayMeta(item);
-                  return (
-                    <View
-                      key={item.id}
-                      style={{
-                        ...glass({ radius: 14 }),
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        overflow: 'hidden',
-                      }}
-                    >
-                      <Pressable
-                        testID={`community-replay-${item.id}`}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Open shared replay ${item.title ?? item.id}`}
-                        onPress={() => router.push(`/replays?share=${encodeURIComponent(item.id)}`)}
-                        style={({ pressed }) => ({
-                          flex: 1,
-                          minWidth: 0,
-                          padding: 14,
+                <>
+                  <Text
+                    testID="community-replays-count"
+                    style={[TYPE.small, { color: MENU.text2, paddingHorizontal: 4 }]}
+                  >
+                    {formatCommunityCountLabel(
+                      communityState.replays.length,
+                      communityState.totalCount,
+                      t,
+                    )}
+                  </Text>
+                  {communityState.replays.map((item) => {
+                    const metaBadge = formatCommunityReplayMeta(item);
+                    return (
+                      <View
+                        key={item.id}
+                        style={{
+                          ...glass({ radius: 14 }),
                           flexDirection: 'row',
                           alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: 12,
-                          opacity: pressed ? 0.9 : 1,
-                        })}
+                          overflow: 'hidden',
+                        }}
                       >
-                        <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-                          <Text
-                            style={{ fontSize: 14, fontWeight: '800', color: MENU.text }}
-                            numberOfLines={1}
-                          >
-                            {item.title ?? `Shared match #${item.id.slice(0, 6)}`}
+                        <Pressable
+                          testID={`community-replay-${item.id}`}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Open shared replay ${item.title ?? item.id}`}
+                          onPress={() =>
+                            router.push(`/replays?share=${encodeURIComponent(item.id)}`)
+                          }
+                          style={({ pressed }) => ({
+                            flex: 1,
+                            minWidth: 0,
+                            padding: 14,
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 12,
+                            opacity: pressed ? 0.9 : 1,
+                          })}
+                        >
+                          <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                            <Text
+                              style={{ fontSize: 14, fontWeight: '800', color: MENU.text }}
+                              numberOfLines={1}
+                            >
+                              {item.title ?? `Shared match #${item.id.slice(0, 6)}`}
+                            </Text>
+                            <Text style={TYPE.small}>
+                              {`${new Date(item.createdAt).toLocaleDateString()} · ${formatBytes(item.sizeBytes)}${metaBadge ? ` · ${metaBadge}` : ''}`}
+                            </Text>
+                          </View>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                            <Pill tone="gold">{`${item.views} ${t.replaysViewsSuffix}`}</Pill>
+                            <PlayIcon size={14} color={MENU.goldHi} />
+                          </View>
+                        </Pressable>
+                        <Pressable
+                          testID="download-cloud-replay"
+                          accessibilityRole="button"
+                          accessibilityLabel={`${t.replaysDownloadJson} ${item.title ?? item.id}`}
+                          onPress={() => triggerRawReplayDownload(resolveServerHost(), item.id)}
+                          style={({ pressed }) => ({
+                            paddingHorizontal: 12,
+                            paddingVertical: 14,
+                            borderLeftWidth: 1,
+                            borderLeftColor: MENU.hairline,
+                            backgroundColor: pressed ? MENU.fillHi : 'transparent',
+                          })}
+                        >
+                          <Text style={{ fontSize: 11, fontWeight: '800', color: MENU.goldHi }}>
+                            {t.replaysDownloadJson}
                           </Text>
-                          <Text style={TYPE.small}>
-                            {`${new Date(item.createdAt).toLocaleDateString()} · ${formatBytes(item.sizeBytes)}${metaBadge ? ` · ${metaBadge}` : ''}`}
-                          </Text>
-                        </View>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                          <Pill tone="gold">{`${item.views} ${t.replaysViewsSuffix}`}</Pill>
-                          <PlayIcon size={14} color={MENU.goldHi} />
-                        </View>
-                      </Pressable>
-                      <Pressable
-                        testID="download-cloud-replay"
-                        accessibilityRole="button"
-                        accessibilityLabel={`${t.replaysDownloadJson} ${item.title ?? item.id}`}
-                        onPress={() => triggerRawReplayDownload(resolveServerHost(), item.id)}
-                        style={({ pressed }) => ({
-                          paddingHorizontal: 12,
-                          paddingVertical: 14,
-                          borderLeftWidth: 1,
-                          borderLeftColor: MENU.hairline,
-                          backgroundColor: pressed ? MENU.fillHi : 'transparent',
-                        })}
+                        </Pressable>
+                      </View>
+                    );
+                  })}
+                  {communityState.loadMoreError ? (
+                    <Text style={[TYPE.small, { color: '#eb8f80', textAlign: 'center' }]}>
+                      {communityState.loadMoreError}
+                    </Text>
+                  ) : null}
+                  {communityState.hasMore ? (
+                    <View style={{ alignItems: 'center', paddingTop: 6 }}>
+                      <GlassButton
+                        size="sm"
+                        testID="community-replays-load-more"
+                        disabled={communityState.loadingMore}
+                        onPress={() => void loadMoreCommunity()}
                       >
-                        <Text style={{ fontSize: 11, fontWeight: '800', color: MENU.goldHi }}>
-                          {t.replaysDownloadJson}
-                        </Text>
-                      </Pressable>
+                        {communityState.loadingMore
+                          ? t.replaysCommunityLoadingMore
+                          : t.replaysCommunityLoadMore}
+                      </GlassButton>
                     </View>
-                  );
-                })
+                  ) : null}
+                </>
               )}
             </View>
           ) : empty ? (
