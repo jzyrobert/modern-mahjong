@@ -127,6 +127,14 @@ export interface MessageCatalog {
   replaysCommunityOffline: string;
   replaysCommunitySearchPlaceholder: string;
   replaysViewsSuffix: string;
+  puzzleBrand: string;
+  puzzleClub: string;
+  puzzleParlor: string;
+  puzzleMaster: string;
+  puzzleShare: string;
+  puzzleShareManual: string;
+  puzzleSweep: string;
+  puzzleSolved: string;
   puzzleChallenges: string;
   puzzlePractice: string;
   puzzleMode: string;
@@ -501,6 +509,14 @@ const EN: MessageCatalog = {
   replaysCommunityOffline: 'Community replays unavailable',
   replaysCommunitySearchPlaceholder: 'Search shared replays…',
   replaysViewsSuffix: 'views',
+  puzzleBrand: 'HK Mahjong',
+  puzzleClub: 'Club',
+  puzzleParlor: 'Parlor',
+  puzzleMaster: 'Master',
+  puzzleShare: "Share today's results",
+  puzzleShareManual: 'Copy the results below manually.',
+  puzzleSweep: 'Daily Sweep',
+  puzzleSolved: 'Solved',
   puzzleChallenges: 'Today’s daily challenges',
   puzzlePractice: 'Practice & skill drills',
   puzzleMode: 'Puzzle mode',
@@ -718,9 +734,8 @@ const EN: MessageCatalog = {
   scoreRuleExplainHint: 'Tap any pattern for its rule explanation.',
   puzzleExploreInCalculator: 'Explore in Calculator',
   scoreTheHandChallenge: 'Score the Hand',
-  puzzleScoreQuizTitle: 'Score the Hand! (How many faan?)',
-  puzzleScoreQuizSubtitle:
-    'Inspect the winning hand and table context, then pick its exact HK faan total.',
+  puzzleScoreQuizTitle: 'Score the Hand',
+  puzzleScoreQuizSubtitle: 'How many faan is this winning hand worth under Hong Kong rules?',
   puzzleScoreQuizCorrect: 'Spot on!',
   puzzleScoreQuizWrongPrefix: 'Exact score:',
   replaysImportCorruptCompactError: 'Compact replay file is corrupted or malformed.',
@@ -856,6 +871,14 @@ const ZH_HK: MessageCatalog = {
   replaysCommunityOffline: '暫時無法連線至社群回放',
   replaysCommunitySearchPlaceholder: '搜尋社群回放…',
   replaysViewsSuffix: '次觀看',
+  puzzleBrand: '港式麻雀',
+  puzzleClub: '入門',
+  puzzleParlor: '進階',
+  puzzleMaster: '大師',
+  puzzleShare: '分享今日成績',
+  puzzleShareManual: '請手動複製以下成績。',
+  puzzleSweep: '今日全勝',
+  puzzleSolved: '已解答',
   puzzleChallenges: '今日四題',
   puzzlePractice: '練習與專項訓練',
   puzzleMode: '題目模式',
@@ -1205,6 +1228,14 @@ const ZH_HANS: MessageCatalog = {
   replaysCommunityOffline: '暂时无法连接社区回放',
   replaysCommunitySearchPlaceholder: '搜索社区回放…',
   replaysViewsSuffix: '次观看',
+  puzzleBrand: '港式麻将',
+  puzzleClub: '入门',
+  puzzleParlor: '进阶',
+  puzzleMaster: '大师',
+  puzzleShare: '分享今日成绩',
+  puzzleShareManual: '请手动复制以下成绩。',
+  puzzleSweep: '今日全胜',
+  puzzleSolved: '已解答',
   puzzleChallenges: '今日四题',
   puzzlePractice: '练习与专项训练',
   puzzleMode: '题目模式',

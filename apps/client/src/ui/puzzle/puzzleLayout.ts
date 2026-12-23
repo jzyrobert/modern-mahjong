@@ -4,7 +4,7 @@ export function rackLayout(width: number, picker = false) {
   const gap = picker ? 1 : 3;
   const tileWidth = Math.max(
     1,
-    Math.min(picker ? 36 : 54, Math.floor((width + gap) / columns) - gap - 4),
+    Math.min(picker ? 42 : 54, Math.floor((width + gap) / columns) - gap - 4),
   );
   return { tileWidth, tileHeight: Math.round((tileWidth * 50) / 36), columns, gap };
 }

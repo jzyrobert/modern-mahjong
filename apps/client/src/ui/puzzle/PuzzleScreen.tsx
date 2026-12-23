@@ -13,10 +13,11 @@ import { LobbyBackdrop } from '../menu/LobbyBackdrop';
 import { MENU, TYPE, webStyle } from '../menu/theme';
 import { ClaimChallenge } from './ClaimChallenge';
 import { DiscardChallenge } from './DiscardChallenge';
-import { type Mode, ModeChip, PuzzleModes, practiceFor } from './PuzzleModes';
+import { ModeChip, PuzzleModes } from './PuzzleModes';
 import { ScoreQuizCard } from './ScoreQuizCard';
 import { WaitChallenge } from './WaitChallenge';
 import { drillSeedKey, formatDrillCategory } from './drillHelpers';
+import { type Mode, type PuzzleStart, practiceFor } from './puzzleNavigation';
 import { buildDailyScoreQuiz, buildPracticeScoreQuiz } from './scoreQuizHelpers';
 
 function deal(
@@ -72,13 +73,13 @@ function usePuzzleDate() {
   return date;
 }
 
-export function PuzzleScreen() {
+export function PuzzleScreen({ initialMode, initialCategory }: PuzzleStart) {
   const { t, locale } = useI18n();
   const compact = useWindowDimensions().width < 840;
   const date = usePuzzleDate();
   const { streak, markDailySolved, markDrillSolved } = usePuzzleStreak();
-  const [mode, setMode] = useState<Mode>('daily-discard');
-  const [category, setCategory] = useState<DrillCategoryId>('wait-reading');
+  const [mode, setMode] = useState<Mode>(initialMode);
+  const [category, setCategory] = useState<DrillCategoryId>(initialCategory);
   const [index, setIndex] = useState(1);
   const [drillIndex, setDrillIndex] = useState(1);
   // Remount answer state even when a player taps the same daily to try again.
@@ -139,7 +140,8 @@ export function PuzzleScreen() {
                     key={cat.id}
                     active={category === cat.id}
                     testID={`drill-category-${cat.id}`}
-                    label={`${formatDrillCategory(cat.id, locale).title} (${drillSolvedCount(streak, cat.id)})`}
+                    label={formatDrillCategory(cat.id, locale).title}
+                    count={drillSolvedCount(streak, cat.id)}
                     onPress={() => {
                       setCategory(cat.id);
                       setDrillIndex(1);
@@ -148,7 +150,7 @@ export function PuzzleScreen() {
                   />
                 ))}
               </View>
-              <Text style={[TYPE.small, { color: MENU.text2 }]}>
+              <Text style={[TYPE.small, { color: MENU.text2, textAlign: 'center' }]}>
                 #{drillIndex} · {formatDrillCategory(category, locale).description}
               </Text>
             </View>

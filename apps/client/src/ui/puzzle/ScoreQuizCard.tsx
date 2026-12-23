@@ -28,7 +28,7 @@ export function ScoreQuizCard({
   const badges = buildScoreQuizContextBadges(quiz, locale);
   if (quiz.lastTile) badges.push(`${t.puzzleWall} · 0`);
   const { width } = useWindowDimensions();
-  const qTileW = width < 560 ? 30 : 40;
+  const qTileW = width < 390 ? 27 : width < 560 ? 30 : 40;
   const qTileH = Math.round((qTileW * 50) / 36);
   const renderTile = (tile: MTile) => {
     const isWin = sameTile(tile, quiz.winningTile);
@@ -40,9 +40,10 @@ export function ScoreQuizCard({
           style={{
             padding: 2,
             borderRadius: 6,
-            borderWidth: 1.5,
+            borderWidth: 2,
             borderColor: MENU.goldHi,
             backgroundColor: MENU.goldTint,
+            boxShadow: '0px 3px 10px rgba(216,168,90,0.44)',
           }}
         >
           <Tile tile={tile} width={qTileW} height={qTileH} />
@@ -54,6 +55,7 @@ export function ScoreQuizCard({
   return (
     <>
       <PuzzleTable
+        meta={quiz}
         score
         title={t.puzzleScoreQuizTitle}
         subtitle={t.puzzleScoreQuizSubtitle}
@@ -70,7 +72,7 @@ export function ScoreQuizCard({
                 <View
                   key={group.tiles.map(tileId).join('-')}
                   style={{
-                    paddingHorizontal: 7,
+                    paddingHorizontal: width < 560 ? 5 : 8,
                     paddingVertical: 5,
                     borderRadius: 10,
                     borderWidth: 1,
@@ -80,7 +82,9 @@ export function ScoreQuizCard({
                     alignItems: 'center',
                   }}
                 >
-                  <Text style={{ fontSize: 10, fontWeight: '800', color: MENU.text2 }}>
+                  <Text
+                    style={{ ...TYPE.small, fontSize: 11, fontWeight: '700', color: MENU.text }}
+                  >
                     {formatDecomposedGroupLabel(group, locale)}
                   </Text>
                   <View style={{ flexDirection: 'row', gap: 2, alignItems: 'center' }}>
@@ -90,7 +94,7 @@ export function ScoreQuizCard({
               ))}
               <View
                 style={{
-                  paddingHorizontal: 7,
+                  paddingHorizontal: width < 560 ? 5 : 8,
                   paddingVertical: 5,
                   borderRadius: 10,
                   borderWidth: 1,
@@ -100,7 +104,7 @@ export function ScoreQuizCard({
                   alignItems: 'center',
                 }}
               >
-                <Text style={{ fontSize: 10, fontWeight: '800', color: MENU.goldHi }}>
+                <Text style={{ ...TYPE.small, fontSize: 11, fontWeight: '700', color: '#ffdfa0' }}>
                   {t.calcGroupPair}
                 </Text>
                 <View style={{ flexDirection: 'row', gap: 2, alignItems: 'center' }}>
@@ -131,7 +135,7 @@ export function ScoreQuizCard({
             <>
               <View
                 style={{
-                  paddingHorizontal: 7,
+                  paddingHorizontal: width < 560 ? 5 : 8,
                   paddingVertical: 5,
                   borderRadius: 10,
                   borderWidth: 1,
@@ -148,7 +152,7 @@ export function ScoreQuizCard({
               </View>
               <View
                 style={{
-                  paddingHorizontal: 7,
+                  paddingHorizontal: width < 560 ? 5 : 8,
                   paddingVertical: 5,
                   borderRadius: 10,
                   borderWidth: 1,
@@ -171,7 +175,7 @@ export function ScoreQuizCard({
           style={{
             width: '100%',
             alignSelf: 'center',
-            maxWidth: width < 520 ? 260 : 540,
+            maxWidth: width < 520 ? 330 : 540,
             flexDirection: 'row',
             flexWrap: 'wrap',
             gap: 8,
@@ -181,6 +185,7 @@ export function ScoreQuizCard({
           {quiz.choices.map((faan) => (
             <AnswerButton
               key={faan}
+              score={faan}
               label={`${faan} ${t.tenpaiFaanUnit}`}
               testID={`score-quiz-choice-${faan}`}
               answered={answered}

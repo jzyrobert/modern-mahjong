@@ -8,12 +8,12 @@ import {
   faceKey,
 } from '@mahjong/game-logic';
 import { useState } from 'react';
-import { Text, View } from 'react-native';
+import { Text, View, useWindowDimensions } from 'react-native';
 import { useI18n } from '../../i18n';
 import { Tile } from '../Tile';
 import { formatWaitShapeBadge } from '../match/waitShapeLabels';
 import { GoldButton } from '../menu/MenuButtons';
-import { TYPE } from '../menu/theme';
+import { MENU, TYPE } from '../menu/theme';
 import { type ChallengeActions, PuzzleResult } from './PuzzleResult';
 import { PuzzleTable, TileRack } from './PuzzleTable';
 import { formatDrillCategory } from './drillHelpers';
@@ -38,6 +38,7 @@ export function WaitChallenge({
   onNext,
 }: ChallengeActions & { puzzle: FindWaitsPuzzle | WaitReadingDrill }) {
   const { t, locale } = useI18n();
+  const wide = useWindowDimensions().width >= 900;
   const [selected, setSelected] = useState<number[]>([]);
   const [submitted, setSubmitted] = useState(false);
   const expected = new Set(puzzle.waits.map(faceKey));
@@ -52,16 +53,35 @@ export function WaitChallenge({
   return (
     <>
       <PuzzleTable
+        meta={puzzle}
         title={drill ? formatDrillCategory(puzzle.category, locale).title : t.puzzleFindWaitsTitle}
         subtitle={t.puzzleFindWaitsSubtitle}
         badges={drill ? [formatWaitShapeBadge(puzzle.waitShape.kind, locale)] : []}
       >
         <TileRack kind="hand" tiles={puzzle.hand} />
       </PuzzleTable>
-      <View style={{ gap: 10 }}>
+      <View
+        style={{
+          flexDirection: wide ? 'row' : 'column',
+          flexWrap: 'wrap',
+          justifyContent: 'center',
+          gap: wide ? 16 : 12,
+        }}
+      >
         {ALL_34_GROUPS.map((group) => (
-          <View key={group.label} style={{ gap: 6 }}>
-            <Text style={[TYPE.label, { textAlign: 'center' }]}>{labels[group.label]}</Text>
+          <View key={group.label} style={{ gap: 7, width: wide ? '48%' : '100%' }}>
+            <View
+              style={{
+                flexDirection: 'row',
+                gap: 12,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <View style={{ height: 1, backgroundColor: MENU.hairline, flex: 1 }} />
+              <Text style={[TYPE.label, { color: MENU.text }]}>{labels[group.label]}</Text>
+              <View style={{ height: 1, backgroundColor: MENU.hairline, flex: 1 }} />
+            </View>
             <TileRack
               kind="wait"
               tiles={group.tiles}
@@ -101,6 +121,7 @@ export function WaitChallenge({
       ) : (
         <GoldButton
           testID="puzzle-check-waits"
+          style={{ width: '100%', maxWidth: 430, alignSelf: 'center' }}
           disabled={!selected.length}
           onPress={() => {
             setSubmitted(true);

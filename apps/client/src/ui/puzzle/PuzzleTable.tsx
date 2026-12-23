@@ -5,22 +5,26 @@ import { useI18n } from '../../i18n';
 import { TILE_CORNER_RADIUS_RATIO, Tile } from '../Tile';
 import { Pill } from '../menu/MenuButtons';
 import { HOVER_TRANSITION, MENU, TYPE, heading, webStyle } from '../menu/theme';
+import { PuzzleBadges, type PuzzleMeta } from './PuzzleBadges';
 import { rackLayout } from './puzzleLayout';
 
 export function PuzzleTable({
+  meta,
   title,
   subtitle,
   badges = [],
   children,
   score = false,
 }: {
+  meta: PuzzleMeta;
   title: string;
   subtitle: string;
   badges?: string[];
   children: ReactNode;
   score?: boolean;
 }) {
-  const compact = useWindowDimensions().width < 600;
+  const { width } = useWindowDimensions();
+  const compact = width < 600;
   return (
     <View
       style={{
@@ -28,9 +32,9 @@ export function PuzzleTable({
         borderRadius: 18,
         borderWidth: 1,
         borderColor: MENU.goldEdge,
-        paddingVertical: compact ? 20 : 30,
+        paddingVertical: compact ? 18 : 24,
         paddingHorizontal: compact ? 12 : 24,
-        gap: compact ? 16 : 24,
+        gap: compact ? 16 : 20,
         boxShadow: MENU.shadow,
         ...webStyle({
           backgroundImage:
@@ -55,12 +59,13 @@ export function PuzzleTable({
       <View style={{ gap: 8, alignItems: 'center' }}>
         <Text
           style={[
-            heading(compact ? 21 : 27),
+            heading(width < 390 ? 18 : compact ? 20 : 27),
             { textAlign: 'center', lineHeight: compact ? 27 : 34 },
           ]}
         >
           {title}
         </Text>
+        <PuzzleBadges {...meta} />
         <Text
           style={[
             TYPE.body,
@@ -199,6 +204,7 @@ export function TileRack(props: RackProps) {
 export function AnswerButton({
   testID,
   label,
+  score,
   answered,
   best,
   picked,
@@ -206,11 +212,14 @@ export function AnswerButton({
 }: {
   testID: string;
   label: string;
+  score?: number;
   answered: boolean;
   best: boolean;
   picked: boolean;
   onPress: () => void;
 }) {
+  const { t } = useI18n();
+  const compact = useWindowDimensions().width < 520;
   const [hover, setHover] = useState(false);
   const accent = best
     ? '#81efb6'
@@ -230,20 +239,42 @@ export function AnswerButton({
       onHoverOut={() => setHover(false)}
       style={({ pressed }) => ({
         ...HOVER_TRANSITION,
-        transform: [{ translateY: hover && !answered && !pressed ? -2 : 0 }],
-        minWidth: 100,
-        minHeight: 44,
+        transform: [{ translateY: pressed ? 1 : hover && !answered ? -2 : 0 }],
+        boxShadow: answered ? undefined : MENU.shadowSoft,
+        flexBasis: score !== undefined && compact ? '44%' : 90,
+        flexGrow: 1,
+        maxWidth: score !== undefined ? 165 : 182,
+        flexDirection: 'row',
+        gap: 7,
+        minHeight: 50,
         alignItems: 'center',
         justifyContent: 'center',
-        paddingHorizontal: 14,
-        backgroundColor: best ? '#0b382b' : picked ? '#421f1c' : '#112b24',
+        paddingHorizontal: 6,
+        backgroundColor: best
+          ? '#0b382b'
+          : picked
+            ? '#421f1c'
+            : pressed || (hover && !answered)
+              ? '#284d40'
+              : '#112b24',
         borderRadius: 11,
         borderColor: accent,
         borderWidth: 1,
       })}
     >
-      <Text style={[TYPE.body, { color: best || picked ? accent : MENU.text, fontWeight: '700' }]}>
-        {label}
+      {score !== undefined ? (
+        <Text style={[heading(24), { color: best || picked ? accent : MENU.ivory }]}>{score}</Text>
+      ) : null}
+      <Text
+        style={[
+          TYPE.body,
+          {
+            color: best || picked ? accent : score !== undefined ? MENU.goldHi : MENU.text,
+            fontWeight: '700',
+          },
+        ]}
+      >
+        {score !== undefined ? t.tenpaiFaanUnit : label}
       </Text>
     </Pressable>
   );
