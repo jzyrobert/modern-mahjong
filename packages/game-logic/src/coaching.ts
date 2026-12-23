@@ -1,6 +1,6 @@
 import { analyzeDiscardDecision } from './analysis.js';
-import { removeFirstFace } from './hand.js';
-import { isYakuhaiFace, ukeire } from './heuristic.js';
+import { type Meld, removeFirstFace } from './hand.js';
+import { ALL_FACES, isYakuhaiFace, ukeire, waitTiles } from './heuristic.js';
 import {
   type TenpaiWaitEntry,
   type WaitShapeInfo,
@@ -15,12 +15,22 @@ import {
   specialShapeOptionsFromRules,
   thirteenOrphansShanten,
 } from './shanten.js';
-import { type GameState, SEATS, type Seat, seatWindFor } from './state.js';
+import {
+  DEFAULT_RULES,
+  type GameState,
+  type RuleConfig,
+  SEATS,
+  type Seat,
+  emptyState,
+  seatWindFor,
+} from './state.js';
 import {
   DRAGONS,
   SUITS,
   type Suit,
   type Tile,
+  WINDS,
+  type Wind,
   faceKey,
   isTerminalOrHonor,
   tileLabel,
@@ -54,6 +64,38 @@ export interface YakuTarget {
   fitsOpenMelds: boolean;
 }
 
+export type TenpaiGrade = 'elite' | 'strong' | 'playable' | 'weak' | 'dead';
+
+export type TenpaiGradeReason =
+  | 'no-live-waits'
+  | 'below-faan-min'
+  | 'narrow-wait'
+  | 'wide-wait'
+  | 'multi-way-wait'
+  | 'high-faan'
+  | 'partial-scorable';
+
+export interface TenpaiQualityGrade {
+  grade: TenpaiGrade;
+  totalLiveCopies: number;
+  scorableLiveCopies: number;
+  /** Highest faan achievable across live scorable waits (or across all waits if none qualify). */
+  maxFaan: number;
+  /** Lowest qualifying faan among live waits meeting `faanMin`, or `null` when none qualify. */
+  minScorableFaan: number | null;
+  waitShape: WaitShapeInfo | null;
+  reasons: TenpaiGradeReason[];
+}
+
+export interface TenpaiGradeHandInput {
+  concealed: readonly Tile[];
+  melds?: readonly Meld[];
+  rules?: Partial<RuleConfig>;
+  visible?: readonly Tile[];
+  seatWind?: Wind;
+  prevailingWind?: Wind;
+}
+
 export interface TurnCoachingHint {
   seat: Seat;
   kind: CoachingHintKind;
@@ -69,6 +111,8 @@ export interface TurnCoachingHint {
   waits: TenpaiWaitEntry[];
   /** Classified wait shape when the hand is (or reaches) tenpai. */
   waitShape?: WaitShapeInfo;
+  /** Tenpai strength assessment when the hand is (or reaches) tenpai. */
+  tenpaiGrade?: TenpaiQualityGrade;
   /** Top 1–3 realistic HK yaku paths to aim for given hand, melds, winds, and rules. */
   yakuTargets?: YakuTarget[];
 }
@@ -395,6 +439,148 @@ export function suggestYakuTargets(state: GameState, seat: Seat): YakuTarget[] {
 }
 
 /**
+ * Grade the quality of a tenpai hand (`'elite' | 'strong' | 'playable' | 'weak' | 'dead'`)
+ * from either a live `(state, seat)` pair or a standalone hand descriptor
+ * (`{ concealed, melds?, rules?, visible?, seatWind?, prevailingWind? }`).
+ * Returns `null` when the hand is not in tenpai.
+ */
+export function gradeTenpaiHand(state: GameState, seat: Seat): TenpaiQualityGrade | null;
+export function gradeTenpaiHand(input: TenpaiGradeHandInput): TenpaiQualityGrade | null;
+export function gradeTenpaiHand(
+  stateOrInput: GameState | TenpaiGradeHandInput,
+  maybeSeat?: Seat,
+): TenpaiQualityGrade | null {
+  let state: GameState;
+  let seat: Seat;
+
+  if (maybeSeat !== undefined) {
+    state = stateOrInput as GameState;
+    seat = maybeSeat;
+  } else {
+    const input = stateOrInput as TenpaiGradeHandInput;
+    const rules: RuleConfig = { ...DEFAULT_RULES, ...input.rules };
+    const melds: Meld[] = [...(input.melds ?? [])];
+    const seatWind: Wind = input.seatWind ?? 'E';
+    const prevailingWind: Wind = input.prevailingWind ?? 'E';
+    seat = WINDS.indexOf(seatWind) as Seat;
+    const otherSeat = ((seat + 3) % 4) as Seat;
+    const special = specialShapeOptionsFromRules(rules);
+    if (shanten({ hand: input.concealed, exposedMelds: melds.length, ...special }) !== 0) {
+      return null;
+    }
+    const rawWaits = waitTiles({ hand: input.concealed, exposedMelds: melds.length, ...special });
+    if (rawWaits.length === 0) return null;
+
+    const excluded = new Set<number>();
+    for (const t of input.concealed) excluded.add(faceKey(t));
+    for (const m of melds) for (const t of m.tiles) excluded.add(faceKey(t));
+    for (const w of rawWaits) excluded.add(faceKey(w));
+    const filler = ALL_FACES.find((f) => !excluded.has(faceKey(f))) ?? ALL_FACES[0]!;
+    const hands: Record<Seat, Tile[]> = { 0: [], 1: [], 2: [], 3: [] };
+    hands[seat] = [...input.concealed];
+    const allMelds: Record<Seat, Meld[]> = { 0: [], 1: [], 2: [], 3: [] };
+    allMelds[seat] = melds;
+    const discards: Record<Seat, Tile[]> = { 0: [], 1: [], 2: [], 3: [] };
+    // Neutral non-hand/non-wait discards avoid spurious 天糊/地糊/人糊 scoring on synthetic hands.
+    discards[seat] = [filler, { ...filler, copy: 1 }];
+    if (input.visible && input.visible.length > 0) {
+      discards[otherSeat] = [...input.visible];
+    }
+    state = {
+      ...emptyState(rules),
+      phase: 'turn',
+      dealer: 0,
+      prevailingWind,
+      turn: seat,
+      hasDrawn: false,
+      drewThisTurn: false,
+      hands,
+      melds: allMelds,
+      discards,
+      wall: [filler],
+      deadWall: [{ ...filler, copy: 2 }],
+    };
+  }
+
+  const hand = state.hands[seat];
+  const exposedMelds = state.melds[seat].length;
+  const special = specialShapeOptionsFromRules(state.rules);
+  const waits = tenpaiWaitBreakdown(state, seat);
+  if (waits.length === 0) return null;
+
+  const waitShape = classifyWaitShape({ hand, exposedMelds, ...special });
+  return evaluateTenpaiWaits(waits, waitShape, state.rules.faanMin);
+}
+
+function evaluateTenpaiWaits(
+  waits: readonly TenpaiWaitEntry[],
+  waitShape: WaitShapeInfo | null,
+  faanMin: number,
+): TenpaiQualityGrade {
+  let totalLiveCopies = 0;
+  let scorableLiveCopies = 0;
+  let maxScorableFaan = -1;
+  let maxAnyFaan = 0;
+  let minScorableFaan = Number.POSITIVE_INFINITY;
+
+  for (const w of waits) {
+    const bestFaan = Math.max(w.ronFaan, w.tsumoFaan);
+    if (bestFaan > maxAnyFaan) maxAnyFaan = bestFaan;
+    totalLiveCopies += w.remainingCopies;
+    if (w.remainingCopies > 0 && w.meetsFaanMin) {
+      scorableLiveCopies += w.remainingCopies;
+      if (bestFaan > maxScorableFaan) maxScorableFaan = bestFaan;
+      const lowestQualifying = Math.min(
+        w.ronFaan >= faanMin ? w.ronFaan : Number.POSITIVE_INFINITY,
+        w.tsumoFaan >= faanMin ? w.tsumoFaan : Number.POSITIVE_INFINITY,
+      );
+      if (lowestQualifying < minScorableFaan) minScorableFaan = lowestQualifying;
+    }
+  }
+
+  const maxFaan = maxScorableFaan >= 0 ? maxScorableFaan : maxAnyFaan;
+  const resolvedMinFaan = Number.isFinite(minScorableFaan) ? minScorableFaan : null;
+  const isNarrow =
+    waitShape?.kind === 'penchan' || waitShape?.kind === 'kanchan' || waitShape?.kind === 'tanki';
+  const isMulti = waitShape?.kind === 'multi' || waitShape?.kind === 'thirteen-orphans';
+
+  const reasons: TenpaiGradeReason[] = [];
+  let grade: TenpaiGrade;
+
+  if (totalLiveCopies === 0 || scorableLiveCopies === 0) {
+    grade = 'dead';
+    if (totalLiveCopies === 0) reasons.push('no-live-waits');
+    else reasons.push('below-faan-min');
+  } else if (scorableLiveCopies >= 9 || (isMulti && scorableLiveCopies >= 6 && maxFaan >= 5)) {
+    grade = 'elite';
+  } else if (scorableLiveCopies >= 6 || maxFaan >= 5) {
+    grade = 'strong';
+  } else if (scorableLiveCopies <= 2) {
+    grade = 'weak';
+  } else {
+    grade = 'playable';
+  }
+
+  if (scorableLiveCopies > 0) {
+    if (scorableLiveCopies < totalLiveCopies) reasons.push('partial-scorable');
+    if (isMulti) reasons.push('multi-way-wait');
+    else if (scorableLiveCopies >= 6) reasons.push('wide-wait');
+    else if (isNarrow) reasons.push('narrow-wait');
+    if (maxFaan >= 5) reasons.push('high-faan');
+  }
+
+  return {
+    grade,
+    totalLiveCopies,
+    scorableLiveCopies,
+    maxFaan,
+    minScorableFaan: resolvedMinFaan,
+    waitShape,
+    reasons,
+  };
+}
+
+/**
  * Compute an interactive, beginner-friendly coaching hint for `seat` given the
  * live table state:
  *   - `'tsumo'`: immediate legal self-draw win meeting `rules.faanMin`
@@ -480,6 +666,8 @@ export function getTurnCoachingHint(state: GameState, seat: Seat): TurnCoachingH
       };
       const waits = sortWaits(tenpaiWaitBreakdown(previewState, seat));
       const waitShape = classifyWaitShape({ hand: postHand, exposedMelds, ...special });
+      const tenpaiGrade =
+        waits.length > 0 ? evaluateTenpaiWaits(waits, waitShape, state.rules.faanMin) : undefined;
       const waitNames = waits
         .slice(0, 4)
         .map((w) => tileLabel(w.face))
@@ -498,6 +686,7 @@ export function getTurnCoachingHint(state: GameState, seat: Seat): TurnCoachingH
         summary: `Discard ${discardNames} for tenpai waiting on ${waitNames} (${best.ukeire} live copies)${faanNote}.`,
         waits,
         ...(waitShape ? { waitShape } : {}),
+        ...(tenpaiGrade ? { tenpaiGrade } : {}),
         ...yakuProp,
       };
     }
@@ -520,6 +709,8 @@ export function getTurnCoachingHint(state: GameState, seat: Seat): TurnCoachingH
   if (currentShanten === 0) {
     const waits = sortWaits(tenpaiWaitBreakdown(state, seat));
     const waitShape = classifyWaitShape({ hand, exposedMelds, ...special });
+    const tenpaiGrade =
+      waits.length > 0 ? evaluateTenpaiWaits(waits, waitShape, state.rules.faanMin) : undefined;
     const live = waits.reduce((acc, w) => acc + w.remainingCopies, 0);
     const waitNames = waits
       .slice(0, 4)
@@ -534,6 +725,7 @@ export function getTurnCoachingHint(state: GameState, seat: Seat): TurnCoachingH
       summary: `Ready (tenpai) waiting on ${waitNames} (${live} live copies).`,
       waits,
       ...(waitShape ? { waitShape } : {}),
+      ...(tenpaiGrade ? { tenpaiGrade } : {}),
       ...yakuProp,
     };
   }
