@@ -50,10 +50,14 @@ import {
   MIN_STRIP_LINES,
   STACKED_HEADER_MAX_WIDTH,
   STRIP_BREATHING,
+  TIGHT_RELAXED_GAP,
+  TIGHT_RELAXED_PAD_V,
+  TIGHT_RELAX_SAVINGS,
   TIGHT_ROOM,
   bodyCap,
   chooseFrame,
   fitBody,
+  shouldTightRelaxPadding,
 } from './bodyCap';
 import { OVERLAY_ATTR, isChromeCandidate } from './chromeRects';
 import { focusFor } from './focus';
@@ -664,6 +668,14 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
   modeRef.current = strip ? 'strip' : 'card';
   const solid = placement.overlapsChrome;
   const glassBg = solid ? GLASS_BG_SOLID : GLASS_BG;
+  const isPortraitBottomStrip =
+    strip && window.height > window.width && placement.top > window.height * 0.5;
+  useEffect(() => {
+    useTutorial.getState().setBottomStripActive(isPortraitBottomStrip);
+    return () => {
+      useTutorial.getState().setBottomStripActive(false);
+    };
+  }, [isPortraitBottomStrip]);
 
   // Step transition: fade + 8 px slide once the new card is measured.
   // `ready` drops to false on every step change (the measurement is
@@ -776,6 +788,18 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
       ? chromeRef.current.chrome
       : chromeEstimate;
   const lineHeight = strip ? STRIP_LINE_HEIGHT : compact ? 17 : 21;
+  // Tight landscape cards whose last line misses by <= 1 line height drop
+  // vertical padding/gap to fit the whole paragraph without a scroll cue.
+  const tightRelaxed =
+    !strip &&
+    shouldTightRelaxPadding({
+      tight,
+      room,
+      chrome: chromeKnown ? chromeRef.current.chrome : null,
+      contentHeight,
+      lineHeight,
+    });
+  const effectiveChrome = tightRelaxed ? chromeNow - TIGHT_RELAX_SAVINGS : chromeNow;
   // The body gets the room less the chrome (floored at three lines plus
   // the cue gutter); `ScrollBody` snaps it to whole lines once it knows
   // the text height, so a text that fits shows whole with no cue. A
@@ -786,7 +810,7 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
   const stripBreathing = placement.bandEndsAtRegion === false ? 0 : STRIP_BREATHING;
   const bodyMaxHeight = bodyCap(
     strip ? room - stripBreathing : room,
-    chromeNow,
+    effectiveChrome,
     lineHeight,
     strip ? MIN_STRIP_LINES : MIN_SCROLL_LINES,
   );
@@ -1033,16 +1057,19 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
                     : dense
                       ? DENSE_CARD_PAD
                       : 18,
+              paddingVertical: tightRelaxed ? TIGHT_RELAXED_PAD_V : undefined,
               paddingHorizontal: strip ? 14 : undefined,
               gap: strip
                 ? STRIP_GAP
                 : compact
                   ? 6
-                  : tight
-                    ? TIGHT_CARD_GAP
-                    : dense
-                      ? DENSE_CARD_GAP
-                      : 10,
+                  : tightRelaxed
+                    ? TIGHT_RELAXED_GAP
+                    : tight
+                      ? TIGHT_CARD_GAP
+                      : dense
+                        ? DENSE_CARD_GAP
+                        : 10,
               boxShadow: '0 12px 40px rgba(0,0,0,0.35)',
               // A stretched strip covers the chrome beneath it whole; the
               // content sits centred in the extra height.

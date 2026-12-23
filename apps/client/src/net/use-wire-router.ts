@@ -6,6 +6,7 @@ import { playDiceRoll, playTileClick, playWinFanfare } from '../sound';
 import { useGame } from '../state/game';
 import { saveSoloSnapshot } from '../state/solo-persist';
 import { useTutorial } from '../state/tutorial';
+import { extractRecentFramesFromMessage } from '../ui/match/spectatorDvr';
 import { detectAutoDiscardSeats } from './auto-discard';
 import { type JoinInfo, matchCodeFor } from './join-info';
 import { setReconnectToken } from './reconnect-token';
@@ -94,6 +95,10 @@ export function useWireRouter({
       switch (m.t) {
         case 'state': {
           setState(m.state, m.you, m.matchSummary);
+          const recentFrames = extractRecentFramesFromMessage(m);
+          if (recentFrames) {
+            useGame.getState().setSpectatorRecentFrames(recentFrames);
+          }
           const join = reconnectInfoRef.current;
           if (m.reconnectToken && join && join.kind !== 'solo') {
             setReconnectToken(join.code, m.reconnectToken);

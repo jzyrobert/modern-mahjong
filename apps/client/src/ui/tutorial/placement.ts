@@ -148,7 +148,7 @@ export const NARROW_STRIP_HEIGHT_ESTIMATE = 128;
 export const STRIP_MIN_BAND = 100;
 /** How far past its natural height a strip may stretch to swallow the
  *  chrome under it whole (see `CaptionPlacement.height`). */
-export const STRIP_STRETCH_MAX = 48;
+export const STRIP_STRETCH_MAX = 56;
 export function stripHeightEstimate(viewportWidth: number): number {
   return viewportWidth - safeInset(viewportWidth) * 2 < NARROW_STRIP_MAX_WIDTH
     ? NARROW_STRIP_HEIGHT_ESTIMATE
