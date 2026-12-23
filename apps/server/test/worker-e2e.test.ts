@@ -16,6 +16,7 @@ import {
   PROTOCOL_VERSION,
   REPLAY_MAX_BYTES,
   type ServerMessage,
+  cloudReplayDeleteResponseSchema,
   isValidMatchCode,
   lobbyAggregateSchema,
   lobbyRoomPreviewResponseSchema,
@@ -434,9 +435,14 @@ describe('full-worker end-to-end integration (index.ts + real LobbyRegistry DO +
     );
     expect(upload1.status).toBe(201);
     assertHardenedHeaders(upload1, 'ray-rep-post-1');
-    const created = (await upload1.json()) as { id: string; createdAt: number };
+    const created = (await upload1.json()) as {
+      id: string;
+      createdAt: number;
+      deleteToken?: string;
+    };
+    expect(typeof created.deleteToken).toBe('string');
 
-    // Immediate double-click from same IP returns 200 with exact same { id, createdAt }.
+    // Immediate double-click from same IP returns 200 with { id, createdAt } and never leaks deleteToken.
     const uploadDup = await call(
       '/replays',
       { method: 'POST', headers: { 'CF-Connecting-IP': '198.51.100.200' }, body: replayBody },
@@ -444,7 +450,7 @@ describe('full-worker end-to-end integration (index.ts + real LobbyRegistry DO +
     );
     expect(uploadDup.status).toBe(200);
     assertHardenedHeaders(uploadDup, 'ray-rep-post-dup');
-    expect(await uploadDup.json()).toEqual(created);
+    expect(await uploadDup.json()).toEqual({ id: created.id, createdAt: created.createdAt });
 
     const replayList = await call(
       '/replays?mode=online&minFaan=7&sort=recent&q=flush',
@@ -650,6 +656,49 @@ describe('full-worker end-to-end integration (index.ts + real LobbyRegistry DO +
     expect(postSummary.deltaReplays).toBe(1);
     expect(postSummary.totalReplayViews).toBe(2);
     expect(postSummary.totalReplayBytes).toBeGreaterThan(0);
+
+    // 7. Authenticated DELETE /replays/:id through full Worker stack (401 -> 403 -> 200 -> 404).
+    const delMissingTok = await call(
+      `/replays/${created.id}`,
+      { method: 'DELETE', headers: { 'CF-Connecting-IP': '198.51.100.200' } },
+      'ray-rep-del-401',
+    );
+    expect(delMissingTok.status).toBe(401);
+    assertHardenedHeaders(delMissingTok, 'ray-rep-del-401');
+
+    const delWrongTok = await call(
+      `/replays/${created.id}`,
+      {
+        method: 'DELETE',
+        headers: { 'CF-Connecting-IP': '198.51.100.200', 'X-Delete-Token': 'wrong-token' },
+      },
+      'ray-rep-del-403',
+    );
+    expect(delWrongTok.status).toBe(403);
+    assertHardenedHeaders(delWrongTok, 'ray-rep-del-403');
+
+    const delOk = await call(
+      `/replays/${created.id}`,
+      {
+        method: 'DELETE',
+        headers: {
+          'CF-Connecting-IP': '198.51.100.200',
+          'X-Delete-Token': created.deleteToken!,
+        },
+      },
+      'ray-rep-del-200',
+    );
+    expect(delOk.status).toBe(200);
+    assertHardenedHeaders(delOk, 'ray-rep-del-200');
+    expect(cloudReplayDeleteResponseSchema.parse(await delOk.json())).toEqual({
+      ok: true,
+      id: created.id,
+      deleted: true,
+    });
+
+    const getAfterDel = await call(`/replays/${created.id}`, {}, 'ray-rep-after-del');
+    expect(getAfterDel.status).toBe(404);
+    assertHardenedHeaders(getAfterDel, 'ray-rep-after-del');
   });
 
   it('drives a real multi-hand East MatchSession -> encodeFrameDeltas -> POST /replays -> D1 filter -> GET /replays/:id & /raw -> decodeFrameDeltas -> analyzeMatchFrames', async () => {

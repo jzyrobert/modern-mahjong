@@ -3,7 +3,12 @@ import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_RULES, emptyState, encodeFrameDeltas, startHand } from '@mahjong/game-logic';
-import { REPLAY_ID_RE, REPLAY_MAX_BYTES, cloudReplayListResponseSchema } from '@mahjong/protocol';
+import {
+  REPLAY_ID_RE,
+  REPLAY_MAX_BYTES,
+  cloudReplayDeleteResponseSchema,
+  cloudReplayListResponseSchema,
+} from '@mahjong/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type HandleReplaysOptions,
@@ -27,6 +32,10 @@ import {
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
 const SCHEMA_SQL = readFileSync(
   resolve(dirname(fileURLToPath(import.meta.url)), '../migrations/0003_replays.sql'),
+  'utf8',
+);
+const DELETE_TOKEN_MIGRATION_SQL = readFileSync(
+  resolve(dirname(fileURLToPath(import.meta.url)), '../migrations/0004_replay_delete_token.sql'),
   'utf8',
 );
 
@@ -110,6 +119,7 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
     resetReplayRateLimits();
     sqlite = new DatabaseSync(':memory:');
     sqlite.exec(SCHEMA_SQL);
+    sqlite.exec(DELETE_TOKEN_MIGRATION_SQL);
     env = { STATS: createD1Adapter(sqlite) };
   });
 
@@ -1117,16 +1127,23 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
 
     const body = JSON.stringify(sampleReplayEnvelope({ title: 'Double Click Hand' }));
 
-    // 1. Initial upload creates row (201).
+    // 1. Initial upload creates row (201) and returns a one-time deleteToken.
     const first = await callReplays(env, '/replays', {
       method: 'POST',
       headers: { 'CF-Connecting-IP': '198.51.100.90' },
       body,
     });
     expect(first?.status).toBe(201);
-    const firstData = (await first!.json()) as { id: string; createdAt: number };
+    const firstData = (await first!.json()) as {
+      id: string;
+      createdAt: number;
+      deleteToken?: string;
+    };
+    expect(typeof firstData.deleteToken).toBe('string');
+    expect(firstData.deleteToken!.length).toBeGreaterThanOrEqual(32);
 
-    // 2. Duplicate POST from same IP within 15s returns 200 with exact same { id, createdAt } and zero D1 write!
+    // 2. Duplicate POST from same IP within 15s returns 200 with { id, createdAt }, zero D1 write,
+    // and NEVER leaks deleteToken!
     vi.setSystemTime(20_000_000 + 5_000);
     const batchSpy = vi.spyOn(env.STATS, 'batch');
     try {
@@ -1136,7 +1153,13 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
         body,
       });
       expect(dup?.status).toBe(200);
-      expect(await dup!.json()).toEqual(firstData);
+      const dupData = (await dup!.json()) as {
+        id: string;
+        createdAt: number;
+        deleteToken?: string;
+      };
+      expect(dupData).toEqual({ id: firstData.id, createdAt: firstData.createdAt });
+      expect(dupData.deleteToken).toBeUndefined();
       expect(batchSpy).not.toHaveBeenCalled();
     } finally {
       batchSpy.mockRestore();
@@ -1791,6 +1814,191 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
       });
     } finally {
       emptySqlite.close();
+    }
+  });
+
+  it('supports authenticated DELETE /replays/:id with SHA-256 deleteToken, rate limiting, dedup cache eviction, and graceful pre-0004 fallback', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(50_000_000);
+
+    // 1. OPTIONS /replays/:id exposes GET, HEAD, DELETE, OPTIONS and X-Delete-Token;
+    //    unsupported method POST returns 405 with matching Allow header.
+    const optItem = await callReplays(env, '/replays/AbCdEf1234', { method: 'OPTIONS' });
+    expect(optItem?.status).toBe(200);
+    expect(optItem?.headers.get('Access-Control-Allow-Methods')).toBe('GET, HEAD, DELETE, OPTIONS');
+    expect(optItem?.headers.get('Access-Control-Allow-Headers')).toContain('X-Delete-Token');
+
+    const postItem = await callReplays(env, '/replays/AbCdEf1234', { method: 'POST' });
+    expect(postItem?.status).toBe(405);
+    expect(postItem?.headers.get('Allow')).toBe('GET, HEAD, DELETE, OPTIONS');
+
+    // 2. Upload replay -> receives 32-char URL-safe deleteToken; DB stores SHA-256 hex (NOT raw token).
+    const payloadStr = JSON.stringify(sampleReplayEnvelope({ title: 'Deletable Match' }));
+    const createRes = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.210' },
+      body: payloadStr,
+    });
+    expect(createRes?.status).toBe(201);
+    const created = (await createRes!.json()) as {
+      id: string;
+      createdAt: number;
+      deleteToken: string;
+    };
+    expect(created.deleteToken).toMatch(/^[A-Za-z0-9_-]{32}$/);
+    const dbRow = sqlite
+      .prepare('SELECT delete_token_hash FROM replays WHERE id = ?')
+      .all(created.id)[0] as { delete_token_hash: string };
+    expect(dbRow.delete_token_hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(dbRow.delete_token_hash).not.toBe(created.deleteToken);
+
+    // 3. Invalid ID (400), unbound D1 (503), missing/oversized token (401), wrong token (403), missing ID (404).
+    expect(
+      (
+        await callReplays(env, '/replays/bad!id', {
+          method: 'DELETE',
+          headers: { 'X-Delete-Token': created.deleteToken },
+        })
+      )?.status,
+    ).toBe(400);
+    expect(
+      (
+        await callReplays(env, '/replays/%E0%A4%A', {
+          method: 'DELETE',
+          headers: { 'X-Delete-Token': created.deleteToken },
+        })
+      )?.status,
+    ).toBe(400);
+    expect(
+      (
+        await callReplays({}, `/replays/${created.id}`, {
+          method: 'DELETE',
+          headers: { 'X-Delete-Token': created.deleteToken },
+        })
+      )?.status,
+    ).toBe(503);
+    expect((await callReplays(env, `/replays/${created.id}`, { method: 'DELETE' }))?.status).toBe(
+      401,
+    );
+    expect(
+      (
+        await callReplays(env, `/replays/${created.id}`, {
+          method: 'DELETE',
+          headers: { 'X-Delete-Token': 'x'.repeat(129) },
+        })
+      )?.status,
+    ).toBe(401);
+    expect(
+      (
+        await callReplays(env, `/replays/${created.id}`, {
+          method: 'DELETE',
+          headers: { 'X-Delete-Token': 'wrong-token-value-00000000000000' },
+        })
+      )?.status,
+    ).toBe(403);
+    // Replay still exists after rejected 403 attempt.
+    expect((await callReplays(env, `/replays/${created.id}`))?.status).toBe(200);
+    expect(
+      (
+        await callReplays(env, '/replays/NoSuchId99', {
+          method: 'DELETE',
+          headers: { 'X-Delete-Token': created.deleteToken },
+        })
+      )?.status,
+    ).toBe(404);
+
+    // 4. Legacy row with NULL delete_token_hash cannot be deleted (403).
+    sqlite
+      .prepare(
+        'INSERT INTO replays (id, created_at, size_bytes, title, payload, views, delete_token_hash) VALUES (?, ?, ?, ?, ?, 0, NULL)',
+      )
+      .all('LegacyNoTk', 50_000_000, 2, 'Legacy', '{}');
+    expect(
+      (
+        await callReplays(env, '/replays/LegacyNoTk', {
+          method: 'DELETE',
+          headers: { 'X-Delete-Token': created.deleteToken },
+        })
+      )?.status,
+    ).toBe(403);
+
+    // 5. Valid token deletes the replay (200), clears dedup cache, and subsequent GET/DELETE return 404.
+    const delOk = await callReplays(env, `/replays/${created.id}`, {
+      method: 'DELETE',
+      headers: { 'CF-Connecting-IP': '198.51.100.210', 'X-Delete-Token': created.deleteToken },
+    });
+    expect(delOk?.status).toBe(200);
+    expect(delOk?.headers.get('Cache-Control')).toBe('no-store');
+    expect(cloudReplayDeleteResponseSchema.parse(await delOk!.json())).toEqual({
+      ok: true,
+      id: created.id,
+      deleted: true,
+    });
+    expect((await callReplays(env, `/replays/${created.id}`))?.status).toBe(404);
+    expect(
+      (
+        await callReplays(env, `/replays/${created.id}`, {
+          method: 'DELETE',
+          headers: { 'X-Delete-Token': created.deleteToken },
+        })
+      )?.status,
+    ).toBe(404);
+
+    // Re-uploading the exact same payload from the same IP within 15s creates a fresh 201 (dedup entry cleared).
+    vi.setSystemTime(50_005_000);
+    const reupload = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.210' },
+      body: payloadStr,
+    });
+    expect(reupload?.status).toBe(201);
+    expect(((await reupload!.json()) as { id: string }).id).not.toBe(created.id);
+
+    // 6. Rate limiting on DELETE enforces 429 + Retry-After per IP.
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      for (let i = 0; i < 20; i++) {
+        await callReplays(env, '/replays/NoSuchId99', {
+          method: 'DELETE',
+          headers: { 'CF-Connecting-IP': '198.51.100.211', 'X-Delete-Token': 'tok' },
+        });
+      }
+      const limited = await callReplays(env, '/replays/NoSuchId99', {
+        method: 'DELETE',
+        headers: { 'CF-Connecting-IP': '198.51.100.211', 'X-Delete-Token': 'tok' },
+      });
+      expect(limited?.status).toBe(429);
+      expect(Number(limited?.headers.get('Retry-After'))).toBeGreaterThanOrEqual(1);
+    } finally {
+      warnSpy.mockRestore();
+    }
+
+    // 7. Graceful degradation on unmigrated pre-0004 D1 DB (missing delete_token_hash column):
+    //    POST succeeds with 201 omitting deleteToken; DELETE returns 503.
+    const legacySqlite = new DatabaseSync(':memory:') as SqliteDb;
+    try {
+      legacySqlite.exec(SCHEMA_SQL);
+      const legacyEnv = { STATS: createD1Adapter(legacySqlite) };
+      const legCreate = await callReplays(legacyEnv, '/replays', {
+        method: 'POST',
+        headers: { 'CF-Connecting-IP': '198.51.100.212' },
+        body: JSON.stringify(sampleReplayEnvelope({ title: 'Pre-0004 Upload' })),
+      });
+      expect(legCreate?.status).toBe(201);
+      const legData = (await legCreate!.json()) as {
+        id: string;
+        createdAt: number;
+        deleteToken?: string;
+      };
+      expect(legData.deleteToken).toBeUndefined();
+
+      const legDel = await callReplays(legacyEnv, `/replays/${legData.id}`, {
+        method: 'DELETE',
+        headers: { 'CF-Connecting-IP': '198.51.100.213', 'X-Delete-Token': 'any-token' },
+      });
+      expect(legDel?.status).toBe(503);
+    } finally {
+      legacySqlite.close();
     }
   });
 });

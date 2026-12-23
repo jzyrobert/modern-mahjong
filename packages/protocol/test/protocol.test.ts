@@ -5,6 +5,7 @@ import {
   BOT_NAME_POOL,
   CODE_ALPHABET,
   type ClientMessage,
+  type CloudReplayDeleteResponse,
   type CloudReplayListItem,
   type CloudReplayListResponse,
   type CloudReplaySummary,
@@ -25,6 +26,7 @@ import {
   type StatsEvent,
   botDisplayName,
   clientMessageSchema,
+  cloudReplayDeleteResponseSchema,
   type cloudReplayListItemSchema,
   cloudReplayListResponseSchema,
   cloudReplaySummarySchema,
@@ -823,9 +825,13 @@ describe('protocol — full schema strictness & compile-time type-parity audit',
       CloudReplayListResponse
     >,
     AssertAssignable<CloudReplayListResponse, z.infer<typeof cloudReplayListResponseSchema>>,
+    AssertAssignable<z.infer<typeof cloudReplayDeleteResponseSchema>, CloudReplayDeleteResponse>,
+    AssertAssignable<CloudReplayDeleteResponse, z.infer<typeof cloudReplayDeleteResponseSchema>>,
     AssertAssignable<z.infer<typeof statsEventSchema>, StatsEvent>,
     AssertAssignable<StatsEvent, z.infer<typeof statsEventSchema>>,
   ] = [
+    true,
+    true,
     true,
     true,
     true,
@@ -912,6 +918,19 @@ describe('protocol — full schema strictness & compile-time type-parity audit',
       cloudReplayListResponseSchema.safeParse({
         replays: [{ ...listItem, id: 'bad!' }],
       }).success,
+    ).toBe(false);
+
+    // cloudReplayDeleteResponseSchema boundaries.
+    expect(
+      cloudReplayDeleteResponseSchema.safeParse({ ok: true, id: 'AbCdEf1234', deleted: true })
+        .success,
+    ).toBe(true);
+    expect(
+      cloudReplayDeleteResponseSchema.safeParse({ ok: true, id: 'bad!', deleted: true }).success,
+    ).toBe(false);
+    expect(
+      cloudReplayDeleteResponseSchema.safeParse({ ok: true, id: 'AbCdEf1234', deleted: false })
+        .success,
     ).toBe(false);
 
     // clientMessageSchema max-length & enum boundaries.

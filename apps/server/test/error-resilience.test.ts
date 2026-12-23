@@ -219,6 +219,13 @@ describe('Worker fault-injection resilience suite', () => {
         head: true,
       },
       {
+        req: new Request('https://worker.test/replays/AbCdEf1234', {
+          method: 'DELETE',
+          headers: { 'cf-ray': 'ray-unbound-replays-del', 'X-Delete-Token': 'test-token' },
+        }),
+        ray: 'ray-unbound-replays-del',
+      },
+      {
         req: new Request('https://worker.test/parties/match-room/ABCDE', {
           headers: { 'cf-ray': 'ray-unbound-party' },
         }),
@@ -348,6 +355,15 @@ describe('Worker fault-injection resilience suite', () => {
           ray: 'ray-throw-replays-head',
           event: 'replay_read_error',
           head: true,
+        },
+        {
+          req: new Request('https://worker.test/replays/AbCdEf1234', {
+            method: 'DELETE',
+            headers: { 'cf-ray': 'ray-throw-replays-del', 'X-Delete-Token': 'test-token' },
+          }),
+          status: 500,
+          ray: 'ray-throw-replays-del',
+          event: 'replay_delete_error',
         },
       ];
 
