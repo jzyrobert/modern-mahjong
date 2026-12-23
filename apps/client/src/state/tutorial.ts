@@ -110,9 +110,13 @@ interface TutorialState {
    *  which time the open predicate has already evaluated against the
    *  stale value and the modal stays hidden). */
   dismissedTutorialSeed: number | null;
+  /** True while `<TutorialOverlay>` is showing a bottom strip on a portrait
+   *  phone so the 3D shell can hide the turn pill beneath it without peeking. */
+  bottomStripActive: boolean;
   begin(lessonId: string): void;
   advance(): void;
   dismiss(): void;
+  setBottomStripActive(active: boolean): void;
   /** Clear the completion prompt without changing anything else.
    *  Used by the "Continue playing" / "Back to lobby" / "Next lesson"
    *  CTAs in the post-completion card. */
@@ -153,6 +157,9 @@ export const useTutorial = create<TutorialState>((set, get) => ({
   lastNudge: null,
   justCompleted: null,
   dismissedTutorialSeed: null,
+  bottomStripActive: false,
+  setBottomStripActive: (active) =>
+    set((prev) => (prev.bottomStripActive === active ? prev : { bottomStripActive: active })),
   begin: (lessonId) => {
     if (!LESSONS[lessonId]) {
       throw new Error(`Unknown tutorial lesson: ${lessonId}`);
@@ -171,6 +178,7 @@ export const useTutorial = create<TutorialState>((set, get) => ({
       lastNudge: null,
       justCompleted: null,
       dismissedTutorialSeed: null,
+      bottomStripActive: false,
     });
     // Fire the first step's `setupBeforeStep` hook (if any) so the
     // staged engine state lands before the next render commits the
@@ -217,7 +225,13 @@ export const useTutorial = create<TutorialState>((set, get) => ({
       // entirely once stub's last predicate fires.
       const justCompleted = active.lessonId === '_stub' ? null : active.lessonId;
       const seed = useGame.getState().state?.seed ?? null;
-      set({ active: null, lastNudge: null, justCompleted, dismissedTutorialSeed: seed });
+      set({
+        active: null,
+        lastNudge: null,
+        justCompleted,
+        dismissedTutorialSeed: seed,
+        bottomStripActive: false,
+      });
       return;
     }
     set({ active: { lessonId: active.lessonId, stepIndex: nextIndex } });
@@ -227,7 +241,13 @@ export const useTutorial = create<TutorialState>((set, get) => ({
   // `__MAHJONG_TEST_SEED__`) suppress the dice modal in a follow-on
   // non-tutorial match whose seed happens to match.
   dismiss: () =>
-    set({ active: null, lastNudge: null, justCompleted: null, dismissedTutorialSeed: null }),
+    set({
+      active: null,
+      lastNudge: null,
+      justCompleted: null,
+      dismissedTutorialSeed: null,
+      bottomStripActive: false,
+    }),
   dismissCompletion: () => set({ justCompleted: null }),
   setDismissedTutorialSeed: (seed) => set({ dismissedTutorialSeed: seed }),
   nudge: () => {

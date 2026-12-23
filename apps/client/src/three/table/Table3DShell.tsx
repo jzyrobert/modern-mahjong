@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Matrix4 } from 'three';
 import type { TransportStatus } from '../../net/transport';
 import { type LobbyState, nameForSeat, useGame } from '../../state/game';
-import { useActiveTutorialStep } from '../../state/tutorial';
+import { useActiveTutorialStep, useTutorial } from '../../state/tutorial';
 import { ClaimBar } from '../../ui/ClaimBar';
 import { ChatBubbles } from '../../ui/match/ChatBubbles';
 import { ClaimAnnouncementToast } from '../../ui/match/ClaimAnnouncementToast';
@@ -17,6 +17,7 @@ import { MatchModals } from '../../ui/match/MatchModals';
 import type { SortMode } from '../../ui/match/SortPicker';
 import { type Position, SEAT_COLOR } from '../../ui/match/seatColor';
 import { layoutFor } from '../../ui/match/seatPlacement';
+import { computeStripToastLayout } from '../../ui/match/stripToastLayout';
 import { TutorialTarget } from '../../ui/tutorial/TargetRegistry';
 import { type SceneContext, type SceneHandle, SceneHost } from '../core/SceneHost';
 import { TILE_H } from '../tiles/geometry';
@@ -1132,6 +1133,8 @@ export function Table3DShell(props: Table3DShellProps) {
           : stripTop + 40
     : 0;
   const stripCleared = toastInStrip && (announceUp || missedUp);
+  const stripToastLayout = computeStripToastLayout(width, toastInStrip);
+  const tutorialBottomStrip = useTutorial((s) => s.bottomStripActive);
   // Portrait: where the table centre lands in the viewport (0–100 %),
   // for the void's lamp glow — from the projected river square once the
   // scene has one, else the band maths.
@@ -1486,7 +1489,7 @@ export function Table3DShell(props: Table3DShellProps) {
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                gap: 6,
+                gap: stripCleared ? 4 : 6,
                 pointerEvents: 'none',
                 zIndex: 2,
                 // River zoom: the strip becomes a full-bleed glass header;
@@ -1523,8 +1526,9 @@ export function Table3DShell(props: Table3DShellProps) {
                     glyphOnly={stripCleared}
                     style={
                       // The far seat's disc steps beside the left seat's
-                      // (an auto margin keeps the right seat's at the end).
-                      stripCleared && pos === 'top' ? { marginLeft: 6, marginRight: 'auto' } : {}
+                      // (flex `gap: 4` spaces the two discs while `marginRight: 'auto'`
+                      // keeps the right seat's disc pinned to the trailing edge).
+                      stripCleared && pos === 'top' ? { marginRight: 'auto' } : {}
                     }
                   />
                 ) : (
@@ -1611,7 +1615,15 @@ export function Table3DShell(props: Table3DShellProps) {
                     height: trayH,
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, maxWidth: '100%' }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      maxWidth: '100%',
+                      opacity: tutorialBottomStrip ? 0 : 1,
+                    }}
+                  >
                     {/* While the zoom parks the draw control in the tray the
                         gold pill *is* the turn readout — a "YOUR TURN · DRAW"
                         chip beside a "DRAW" pill said it twice (round-4 critic). */}
@@ -1834,6 +1846,9 @@ export function Table3DShell(props: Table3DShellProps) {
                 theme="glass"
                 top={toastTop}
                 solid
+                compact={stripToastLayout.compact}
+                insetLeft={stripToastLayout.insetLeft}
+                insetRight={stripToastLayout.insetRight}
                 onVisibleChange={setAnnounceUp}
               />
             </>

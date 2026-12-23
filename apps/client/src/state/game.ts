@@ -344,8 +344,11 @@ interface ClientGameStore {
   matchSummary: MatchSummary | null;
   /** Transient room notice shown on the Lobby after being kicked or removed. */
   roomNotice: string | null;
+  /** Optional projected recent hand frames sent on mid-hand spectator join for DVR rewind. */
+  spectatorRecentFrames: Array<{ seq: number; state: GameState }> | null;
   setState: (state: GameState, you?: Seat | 'spectator', matchSummary?: MatchSummary) => void;
   setRoomNotice: (notice: string | null) => void;
+  setSpectatorRecentFrames: (frames: Array<{ seq: number; state: GameState }> | null) => void;
   setLobby: (l: LobbyState) => void;
   setShuffling: (shuffling: boolean) => void;
   setSettings: (patch: Partial<UserSettings>) => void;
@@ -416,7 +419,9 @@ export const useGame = create<ClientGameStore>((set) => ({
   discardSortMode: 'order',
   matchSummary: null,
   roomNotice: null,
+  spectatorRecentFrames: null,
   setRoomNotice: (roomNotice) => set({ roomNotice }),
+  setSpectatorRecentFrames: (spectatorRecentFrames) => set({ spectatorRecentFrames }),
   setState: (state, you, matchSummary) =>
     set((prev) => ({
       state,
@@ -570,6 +575,7 @@ export const useGame = create<ClientGameStore>((set) => ({
       wallSourceContext: null,
       discardSortMode: 'order',
       matchSummary: null,
+      spectatorRecentFrames: null,
     }),
 }));
 

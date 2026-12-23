@@ -197,6 +197,11 @@ export interface MessageCatalog {
   reviewJump: string;
   puzzleOpponentDiscarded: string;
   puzzleTopCandidates: string;
+  // Wave 13: Live Spectator DVR rewind controls
+  dvrLive: string;
+  dvrJumpToLive: string;
+  dvrStepBack: string;
+  dvrStepForward: string;
 }
 
 const EN: MessageCatalog = {
@@ -371,6 +376,10 @@ const EN: MessageCatalog = {
   reviewJump: 'Jump →',
   puzzleOpponentDiscarded: 'Opponent discarded',
   puzzleTopCandidates: 'Top candidates',
+  dvrLive: 'LIVE',
+  dvrJumpToLive: 'Jump to live',
+  dvrStepBack: 'Rewind one turn',
+  dvrStepForward: 'Step forward one turn',
 };
 
 const ZH_HK: MessageCatalog = {
@@ -537,6 +546,10 @@ const ZH_HK: MessageCatalog = {
   reviewJump: '跳轉 →',
   puzzleOpponentDiscarded: '對手捨牌',
   puzzleTopCandidates: '最佳候選',
+  dvrLive: '直播',
+  dvrJumpToLive: '返回直播',
+  dvrStepBack: '倒退一巡',
+  dvrStepForward: '前進一巡',
 };
 
 const ZH_HANS: MessageCatalog = {
@@ -703,6 +716,10 @@ const ZH_HANS: MessageCatalog = {
   reviewJump: '跳转 →',
   puzzleOpponentDiscarded: '对手舍牌',
   puzzleTopCandidates: '最佳候选',
+  dvrLive: '直播',
+  dvrJumpToLive: '回到直播',
+  dvrStepBack: '倒退一巡',
+  dvrStepForward: '前进一巡',
 };
 
 export const MESSAGES: Record<Locale, MessageCatalog> = {

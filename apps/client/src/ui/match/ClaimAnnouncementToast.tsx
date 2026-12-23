@@ -49,6 +49,12 @@ interface ClaimAnnouncementToastProps {
    * lets that badge's avatar and name ghost through the glyph.
    */
   solid?: boolean;
+  /** Narrow-phone (`<= 380px`) strip-toast mode with tighter horizontal padding. */
+  compact?: boolean;
+  /** Optional left inset (px) to keep the toast clear of left-side wind discs. */
+  insetLeft?: number;
+  /** Optional right inset (px) to keep the toast clear of right-side wind discs. */
+  insetRight?: number;
 }
 
 const THEMES = {
@@ -83,6 +89,9 @@ export function ClaimAnnouncementToast({
   top = 56,
   onVisibleChange,
   solid = false,
+  compact = false,
+  insetLeft = 0,
+  insetRight = 0,
 }: ClaimAnnouncementToastProps) {
   const pal = THEMES[theme];
   const announcement = useGame((s) => s.claimAnnouncement);
@@ -147,8 +156,8 @@ export function ClaimAnnouncementToast({
       style={{
         position: 'absolute',
         top,
-        left: 0,
-        right: 0,
+        left: insetLeft,
+        right: insetRight,
         alignItems: 'center',
         zIndex: 60,
       }}
@@ -159,14 +168,14 @@ export function ClaimAnnouncementToast({
           backgroundColor: solid ? pal.solidBg : pal.bg,
           borderColor: pal.border,
           borderWidth: pal.borderWidth,
-          borderRadius: theme === 'glass' ? 18 : 14,
+          borderRadius: theme === 'glass' ? (compact ? 14 : 18) : 14,
           // Glass: 7 + 32 + 7 (+ border) ≈ 48 px — the chrome row's height,
           // so the landscape toast slot never runs onto the far wall.
-          paddingVertical: theme === 'glass' ? 7 : 10,
-          paddingHorizontal: theme === 'glass' ? 20 : 16,
+          paddingVertical: theme === 'glass' ? (compact ? 5 : 7) : 10,
+          paddingHorizontal: theme === 'glass' ? (compact ? 12 : 20) : 16,
           flexDirection: 'row',
           alignItems: 'center',
-          gap: theme === 'glass' ? 14 : 10,
+          gap: theme === 'glass' ? (compact ? 8 : 14) : 10,
           boxShadow: pal.shadow,
         }}
       >
@@ -174,10 +183,10 @@ export function ClaimAnnouncementToast({
           testID="claim-toast-glyph"
           style={{
             fontFamily: 'Noto Serif TC',
-            fontSize: theme === 'glass' ? 30 : 22,
+            fontSize: theme === 'glass' ? (compact ? 24 : 30) : 22,
             fontWeight: '800',
             color: pal.glyph,
-            lineHeight: theme === 'glass' ? 32 : 26,
+            lineHeight: theme === 'glass' ? (compact ? 26 : 32) : 26,
           }}
         >
           {label.zh}
@@ -185,17 +194,17 @@ export function ClaimAnnouncementToast({
         <View style={{ flexDirection: 'column' }}>
           <Text
             style={{
-              fontSize: theme === 'glass' ? 12 : 11,
+              fontSize: theme === 'glass' ? (compact ? 10 : 12) : 11,
               fontWeight: '900',
               color: theme === 'glass' ? pal.glyph : pal.label,
-              letterSpacing: theme === 'glass' ? 2.2 : 0.6,
+              letterSpacing: theme === 'glass' ? (compact ? 1.6 : 2.2) : 0.6,
             }}
           >
             {label.en}
           </Text>
           <Text
             style={{
-              fontSize: theme === 'glass' ? 15 : 13,
+              fontSize: theme === 'glass' ? (compact ? 13 : 15) : 13,
               fontWeight: '800',
               color: pal.text,
             }}
