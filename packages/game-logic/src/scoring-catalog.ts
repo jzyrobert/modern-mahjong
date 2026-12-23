@@ -847,3 +847,98 @@ export const SCORING_RULES: ScoringRule[] = [
     },
   },
 ];
+
+export const EXTENDED_YAKU_RULE_NAMES: ReadonlySet<string> = new Set([
+  '三暗刻',
+  '一條龍',
+  '全求人',
+  '無字',
+]);
+
+export interface SearchScoringRulesOptions {
+  category?: ScoringRuleCategory;
+  minFaan?: number;
+  maxFaan?: number;
+  /** When `false`, excludes the 4 opt-in `extendedYaku` rules (三暗刻, 一條龍, 全求人, 無字). Defaults to `true`. */
+  includeExtended?: boolean;
+}
+
+const SCORING_RULE_KEYWORDS: Readonly<Record<string, readonly string[]>> = {
+  自摸: ['zimo', 'tsumo', 'self draw', 'ji moh', '自摸'],
+  門前清: ['menqing', 'menzen', 'closed', 'concealed', 'mun chin ching', '门前清'],
+  槓上開花: ['gangshangkaihua', 'rinshan', 'kong bloom', 'replacement', 'kong draw', '杠上开花'],
+  槓上槓: ['gangshanggang', 'double kong', 'two kongs', '杠上杠'],
+  海底撈月: ['haidi', 'haitei', 'houtei', 'last tile', 'river bottom', 'sea bottom', '海底捞月'],
+  搶槓: ['qianggang', 'chankan', 'rob kong', 'robbing', '抢杠'],
+  平和: ['pinghu', 'pinfu', 'ping wu', 'all chows', 'all runs', 'sequences', '平糊'],
+  混一色: ['hunyise', 'honitsu', 'wan yat sik', 'half flush', 'mixed flush'],
+  清一色: ['qingyise', 'chinitsu', 'ching yat sik', 'full flush', 'pure flush'],
+  九蓮寶燈: ['jiulian', 'chuuren', 'nine gates', 'nine lanterns', '九莲宝灯'],
+  混么九: ['hunyaojiu', 'honroutou', 'mixed terminals', 'terminals honors', '混幺九'],
+  全帶么: ['quandaiyao', 'chanta', 'outside hand', 'mixed outside', '全带幺'],
+  清么九: ['qingyaojiu', 'chinroutou', 'all terminals', 'pure terminals', '清幺九'],
+  字一色: ['ziyise', 'tsuuiisou', 'all honors', 'all honours', 'honors only'],
+  三元牌: ['sanyuan', 'yakuhai', 'dragon', 'zhong', 'fa', 'bai', '中', '發', '白'],
+  小三元: ['xiaosanyuan', 'shousangen', 'small three dragons', 'little dragons'],
+  大三元: ['dasanyuan', 'daisangen', 'big three dragons', 'great dragons'],
+  圈風: ['quanfeng', 'bakaze', 'prevailing wind', 'round wind', 'yakuhai', '圈风'],
+  門風: ['menfeng', 'jikaze', 'seat wind', 'own wind', 'yakuhai', '门风'],
+  小四喜: ['xiaosixi', 'shousuushii', 'small four winds', 'little winds'],
+  大四喜: ['dasixi', 'daisuushii', 'big four winds', 'great winds'],
+  對對和: ['duiduihu', 'toitoi', 'all pungs', 'all triplets', 'pong', '对对和', '對對糊'],
+  七對子: ['qiduizi', 'chiitoi', 'chiitoitsu', 'seven pairs', '7 pairs', '七对子'],
+  十三幺: ['shisanyao', 'kokushi', 'thirteen orphans', '13 orphans', '十三么'],
+  四暗刻: ['sianke', 'suuankou', 'four concealed', '4 concealed triplets'],
+  三暗刻: ['sananke', 'sanankou', 'three concealed', '3 concealed triplets', 'extended'],
+  一條龍: [
+    'yitiaolong',
+    'ittsu',
+    'ikkitsuukan',
+    'pure straight',
+    'dragon straight',
+    '一条龙',
+    'extended',
+  ],
+  全求人: ['quanqiuren', 'all melded', 'fully melded', 'open hand', 'extended'],
+  無字: ['wuzi', 'no honors', 'no honours', 'suited only', '无字', 'extended'],
+  四槓子: ['sigangzi', 'suukantsu', 'four kongs', 'all gangs', '4 gangs', '四杠子'],
+  天糊: ['tianhu', 'tenhou', 'blessing of heaven', 'heavenly hand', '天和'],
+  地糊: ['dihu', 'chiihou', 'blessing of earth', 'earthly hand', '地和'],
+  人糊: ['renhu', 'renhou', 'blessing of man', 'human hand', '人和'],
+};
+
+/**
+ * Search and filter `SCORING_RULES` case-insensitively across Traditional/Simplified
+ * Chinese names, English glosses, pinyin/Cantonese keywords, and descriptions,
+ * with optional category, faan range, and `includeExtended` filters.
+ */
+export function searchScoringRules(
+  query: string,
+  options?: SearchScoringRulesOptions,
+): ScoringRule[] {
+  const category = options?.category;
+  const minFaan = options?.minFaan;
+  const maxFaan = options?.maxFaan;
+  const includeExtended = options?.includeExtended ?? true;
+
+  const tokens = query
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((t) => t.length > 0);
+
+  return SCORING_RULES.filter((rule) => {
+    if (!includeExtended && EXTENDED_YAKU_RULE_NAMES.has(rule.name)) return false;
+    if (category !== undefined && rule.category !== category) return false;
+    if (minFaan !== undefined && rule.faan < minFaan) return false;
+    if (maxFaan !== undefined && rule.faan > maxFaan) return false;
+    if (tokens.length === 0) return true;
+
+    const keywords = SCORING_RULE_KEYWORDS[rule.name] ?? [];
+    const haystack = [rule.name, rule.english, rule.category, rule.description, ...keywords]
+      .join(' ')
+      .toLowerCase();
+
+    return tokens.every((tok) => haystack.includes(tok));
+  });
+}

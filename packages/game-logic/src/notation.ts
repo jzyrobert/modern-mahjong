@@ -20,6 +20,7 @@ export type HandNotationErrorCode =
   | 'INVALID_HONOR_DIGIT'
   | 'DANGLING_DIGITS'
   | 'INVALID_MELD'
+  | 'INVALID_WINNING_TILE'
   | 'TOO_MANY_COPIES';
 
 export interface HandNotationError {
@@ -33,7 +34,9 @@ export type ParseHandNotationResult =
       ok: true;
       concealed: Tile[];
       melds: Meld[];
-      /** Every tile across `concealed` and `melds` with unique `copy` indices (`0..3`). */
+      /** Optional winning tile parsed after a `+` separator (e.g. `"123m456p789s45s88p + 3s"`). */
+      winningTile?: Tile;
+      /** Every tile across `concealed`, `melds`, and `winningTile` with unique `copy` indices (`0..3`). */
       allTiles: Tile[];
     }
   | {
@@ -76,12 +79,31 @@ const SUIT_SUFFIX: Readonly<Record<Suit, string>> = {
  *     plus numeric honor shorthand `1-7z` (`1-4z` = E/S/W/N, `5-7z` = Z/F/B)
  *   - Open melds in square brackets: `[123m]` (chi), `[EEE]` (peng), `[FFFF]` (exposed gang)
  *   - Concealed gangs in parentheses: `(9999m)`
+ *   - Optional winning tile after `+`: `"123m456p789s45s88p + 3s"`
  */
 export function parseHandNotation(input: string): ParseHandNotationResult {
   const trimmed = input.trim();
   if (trimmed.length === 0) {
     return fail('EMPTY_INPUT', 'Hand notation is empty', 0);
   }
+
+  // Locate optional top-level `+` winning-tile separator (outside brackets).
+  let plusIdx = -1;
+  let depth = 0;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i]!;
+    if (ch === '[' || ch === '(') depth++;
+    else if (ch === ']' || ch === ')') depth = Math.max(0, depth - 1);
+    else if (ch === '+' && depth === 0) {
+      if (plusIdx >= 0) {
+        return fail('UNEXPECTED_TOKEN', "Only one '+' winning-tile separator is allowed", i);
+      }
+      plusIdx = i;
+    }
+  }
+
+  const mainInput = plusIdx >= 0 ? input.slice(0, plusIdx) : input;
+  const winInput = plusIdx >= 0 ? input.slice(plusIdx + 1) : null;
 
   const copyCounts = new Uint8Array(34);
   const concealed: Tile[] = [];
@@ -198,8 +220,8 @@ export function parseHandNotation(input: string): ParseHandNotationResult {
   };
 
   let idx = 0;
-  while (idx < input.length) {
-    const ch = input[idx]!;
+  while (idx < mainInput.length) {
+    const ch = mainInput[idx]!;
     if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === ',') {
       idx++;
       continue;
@@ -210,8 +232,8 @@ export function parseHandNotation(input: string): ParseHandNotationResult {
       const closeCh = isConcealedGang ? ')' : ']';
       const startPos = idx;
       let closeIdx = -1;
-      for (let j = idx + 1; j < input.length; j++) {
-        const c = input[j]!;
+      for (let j = idx + 1; j < mainInput.length; j++) {
+        const c = mainInput[j]!;
         if (c === '[' || c === '(') {
           return fail('NESTED_GROUP', `Nested '${c}' inside meld group`, j);
         }
@@ -226,7 +248,7 @@ export function parseHandNotation(input: string): ParseHandNotationResult {
       if (closeIdx < 0) {
         return fail('UNTERMINATED_GROUP', `Missing closing '${closeCh}' for meld group`, startPos);
       }
-      const inner = input.slice(idx + 1, closeIdx);
+      const inner = mainInput.slice(idx + 1, closeIdx);
       const parsed = parseSegment(inner, idx + 1);
       if (!parsed.ok) return parsed;
       const meldRes = classifyParsedMeld(parsed.tiles, isConcealedGang, startPos);
@@ -243,32 +265,59 @@ export function parseHandNotation(input: string): ParseHandNotationResult {
 
     // Consume plain concealed run up to the next group delimiter.
     const segStart = idx;
-    while (idx < input.length) {
-      const c = input[idx]!;
+    while (idx < mainInput.length) {
+      const c = mainInput[idx]!;
       if (c === '[' || c === '(' || c === ']' || c === ')') break;
       idx++;
     }
-    const parsed = parseSegment(input.slice(segStart, idx), segStart);
+    const parsed = parseSegment(mainInput.slice(segStart, idx), segStart);
     if (!parsed.ok) return parsed;
     concealed.push(...parsed.tiles);
     allTiles.push(...parsed.tiles);
+  }
+
+  let winningTile: Tile | undefined;
+  if (winInput !== null) {
+    const parsedWin = parseSegment(winInput, plusIdx + 1);
+    if (!parsedWin.ok) return parsedWin;
+    if (parsedWin.tiles.length !== 1) {
+      return fail(
+        'INVALID_WINNING_TILE',
+        `Expected exactly 1 winning tile after '+' (got ${parsedWin.tiles.length})`,
+        plusIdx + 1,
+      );
+    }
+    winningTile = parsedWin.tiles[0]!;
+    allTiles.push(winningTile);
   }
 
   if (allTiles.length === 0) {
     return fail('EMPTY_INPUT', 'Hand notation contains no tiles', 0);
   }
 
-  return { ok: true, concealed, melds, allTiles };
+  return {
+    ok: true,
+    concealed,
+    melds,
+    ...(winningTile !== undefined ? { winningTile } : {}),
+    allTiles,
+  };
 }
 
 /**
- * Format concealed tiles and optional melds into canonical compact mahjong
- * notation (losslessly round-trippable through `parseHandNotation`):
+ * Format concealed tiles, optional melds, and optional winning tile into
+ * canonical compact mahjong notation (losslessly round-trippable through
+ * `parseHandNotation`):
  *   - Concealed tiles sorted as `123m456p789sESWNZFB`
  *   - Open melds as `[123m]`, `[EEE]`, `[FFFF]`
  *   - Concealed gangs as `(9999m)`
+ *   - Optional winning tile as `+ 3s`
  */
-export function formatHandNotation(tiles: readonly Tile[], melds: readonly Meld[] = []): string {
+export function formatHandNotation(
+  tiles: readonly Tile[],
+  melds: readonly Meld[] = [],
+  winningTile?: Tile,
+): string {
   const parts: string[] = [];
   if (tiles.length > 0) {
     parts.push(formatTileGroup(tiles));
@@ -277,7 +326,22 @@ export function formatHandNotation(tiles: readonly Tile[], melds: readonly Meld[
     const inner = formatTileGroup(meld.tiles);
     parts.push(meld.kind === 'gang-concealed' ? `(${inner})` : `[${inner}]`);
   }
-  return parts.join(' ');
+  const base = parts.join(' ');
+  if (winningTile !== undefined) {
+    const winStr = formatTileGroup([winningTile]);
+    return base.length > 0 ? `${base} + ${winStr}` : `+ ${winStr}`;
+  }
+  return base;
+}
+
+/**
+ * Parse and re-format `input` into canonical compact notation suitable for
+ * shareable `/calculator?h=...` URLs. Returns `null` if `input` is invalid.
+ */
+export function normalizeHandNotation(input: string): string | null {
+  const parsed = parseHandNotation(input);
+  if (!parsed.ok) return null;
+  return formatHandNotation(parsed.concealed, parsed.melds, parsed.winningTile);
 }
 
 function formatTileGroup(tiles: readonly Tile[]): string {
