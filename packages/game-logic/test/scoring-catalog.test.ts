@@ -7,6 +7,7 @@ import {
   type ScoringInput,
   type ScoringRule,
   emptyState,
+  findScoringRule,
   isWinning,
   scoreHand,
   searchScoringRules,
@@ -198,5 +199,51 @@ describe('scoring catalog', () => {
     expect(lowShape.every((r) => r.category === 'shape' && r.faan >= 1 && r.faan <= 3)).toBe(true);
     expect(lowShape.map((r) => r.name)).toContain('對對和');
     expect(lowShape.map((r) => r.name)).not.toContain('一條龍');
+  });
+
+  it('findScoringRule resolves every catalog pattern, dynamic dragon/wind scoreHand entry, and returns null for unknown names', () => {
+    // 1. Every catalog rule resolves by its exact name, and every runtime entry emitted by scoreHand resolves cleanly.
+    for (const r of SCORING_RULES) {
+      expect(findScoringRule(r.name)).toBe(r);
+      const scored = scoreHand(buildScoringInput(r));
+      for (const entry of scored.breakdown) {
+        const found = findScoringRule(entry.name);
+        expect(found, `findScoringRule(${entry.name}) must resolve`).not.toBeNull();
+        expect(found?.faan).toBe(entry.faan);
+      }
+    }
+
+    // 2. All dynamic dragon and wind variants emitted by scoreHand.
+    for (const d of ['Z', 'F', 'B'] as const) {
+      const rule = findScoringRule(`三元牌 ${d}`);
+      expect(rule?.name).toBe('三元牌');
+      expect(rule?.english).toBe('Dragon triplet');
+      expect(rule?.category).toBe('honors');
+      expect(rule?.faan).toBe(1);
+    }
+    for (const w of ['E', 'S', 'W', 'N'] as const) {
+      const prevRule = findScoringRule(`圈風 ${w}`);
+      expect(prevRule?.name).toBe('圈風');
+      expect(prevRule?.english).toBe('Prevailing-wind triplet');
+      expect(prevRule?.faan).toBe(1);
+
+      const seatRule = findScoringRule(`門風 ${w}`);
+      expect(seatRule?.name).toBe('門風');
+      expect(seatRule?.english).toBe('Seat-wind triplet');
+      expect(seatRule?.faan).toBe(1);
+    }
+
+    // 3. Trimming / internal whitespace normalization works cleanly.
+    expect(findScoringRule('  清一色  ')?.name).toBe('清一色');
+    expect(findScoringRule('  門風   W ')?.name).toBe('門風');
+
+    // 4. Unknown names & bogus suffixes return null.
+    expect(findScoringRule('')).toBeNull();
+    expect(findScoringRule('   ')).toBeNull();
+    expect(findScoringRule('不存在的番種')).toBeNull();
+    expect(findScoringRule('三元牌 X')).toBeNull();
+    expect(findScoringRule('圈風 Z')).toBeNull();
+    expect(findScoringRule('門風 F')).toBeNull();
+    expect(findScoringRule('自摸 2')).toBeNull();
   });
 });
