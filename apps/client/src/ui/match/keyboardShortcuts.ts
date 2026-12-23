@@ -1,3 +1,5 @@
+import type { Locale } from '../../i18n';
+
 export type ShortcutAction = 'toggle-shortcuts' | 'toggle-hint';
 
 export interface ShortcutKeyEventLike {
@@ -62,3 +64,44 @@ export const REPLAY_SHORTCUTS: readonly ShortcutEntry[] = [
   { keys: '← / →', description: 'Step backward / forward one frame' },
   { keys: '[ / ]', description: 'Jump to previous / next hand bookmark' },
 ];
+
+const LOCALIZED_SHORTCUTS: Record<
+  Locale,
+  { match: readonly ShortcutEntry[]; replay: readonly ShortcutEntry[] }
+> = {
+  en: {
+    match: MATCH_SHORTCUTS,
+    replay: REPLAY_SHORTCUTS,
+  },
+  'zh-HK': {
+    match: [
+      { keys: '?', description: '開啟或關閉鍵盤快捷鍵說明' },
+      { keys: 'H', description: '切換單人練習教練提示（啟用時）' },
+      { keys: 'Esc', description: '關閉目前彈窗、選單或面板' },
+    ],
+    replay: [
+      { keys: 'Space', description: '播放 / 暫停回放' },
+      { keys: '← / →', description: '後退 / 前進一幀' },
+      { keys: '[ / ]', description: '跳至上一局 / 下一局書籤' },
+    ],
+  },
+  'zh-Hans': {
+    match: [
+      { keys: '?', description: '打开或关闭键盘快捷键说明' },
+      { keys: 'H', description: '切换单人练习教练提示（启用时）' },
+      { keys: 'Esc', description: '关闭当前弹窗、菜单或面板' },
+    ],
+    replay: [
+      { keys: 'Space', description: '播放 / 暂停回放' },
+      { keys: '← / →', description: '后退 / 前进一帧' },
+      { keys: '[ / ]', description: '跳至上一局 / 下一局书签' },
+    ],
+  },
+};
+
+export function localizedShortcuts(locale: Locale): {
+  match: readonly ShortcutEntry[];
+  replay: readonly ShortcutEntry[];
+} {
+  return LOCALIZED_SHORTCUTS[locale] ?? LOCALIZED_SHORTCUTS.en;
+}

@@ -3,7 +3,7 @@ import { useI18n } from '../../i18n';
 import { Modal } from '../Modal';
 import { MENU, TYPE } from '../menu/theme';
 import { SheetBody } from './SheetBody';
-import { MATCH_SHORTCUTS, REPLAY_SHORTCUTS, type ShortcutEntry } from './keyboardShortcuts';
+import { type ShortcutEntry, localizedShortcuts } from './keyboardShortcuts';
 import { GLASS_SHEET } from './sheetTheme';
 
 interface ShortcutsModalProps {
@@ -18,7 +18,8 @@ const G = GLASS_SHEET;
  * the "Keyboard shortcuts" row in the match menu.
  */
 export function ShortcutsModal({ open, onClose }: ShortcutsModalProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const shortcuts = localizedShortcuts(locale);
   return (
     <Modal
       open={open}
@@ -37,8 +38,8 @@ export function ShortcutsModal({ open, onClose }: ShortcutsModalProps) {
           gap: 18,
         }}
       >
-        <ShortcutSection title={t.shortcutsMatchSection} entries={MATCH_SHORTCUTS} />
-        <ShortcutSection title={t.shortcutsReplaySection} entries={REPLAY_SHORTCUTS} />
+        <ShortcutSection title={t.shortcutsMatchSection} entries={shortcuts.match} />
+        <ShortcutSection title={t.shortcutsReplaySection} entries={shortcuts.replay} />
       </SheetBody>
     </Modal>
   );

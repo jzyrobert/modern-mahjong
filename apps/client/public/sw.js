@@ -10,10 +10,10 @@
  *     bypassed completely (never cached).
  */
 
-const STATIC_CACHE = 'mj-static-v1';
-const PAGE_CACHE = 'mj-pages-v1';
+const STATIC_CACHE = 'mj-static-v2';
+const PAGE_CACHE = 'mj-pages-v2';
 const KNOWN_CACHES = [STATIC_CACHE, PAGE_CACHE];
-const PRECACHE_URLS = ['/', '/learn', '/tiles', '/manifest.webmanifest'];
+const PRECACHE_URLS = ['/', '/learn', '/tiles', '/puzzle', '/manifest.webmanifest'];
 
 function isBypassPath(pathname) {
   return (
@@ -21,9 +21,18 @@ function isBypassPath(pathname) {
     pathname.startsWith('/lobbies') ||
     pathname.startsWith('/quick-match') ||
     pathname.startsWith('/stats') ||
+    pathname === '/health' ||
     pathname === '/ws' ||
     pathname.startsWith('/ws/')
   );
+}
+
+/**
+ * Only cache full `200 OK` same-origin responses; `206 Partial Content`
+ * responses have `res.ok === true` but throw `TypeError` in `cache.put()`.
+ */
+function isCacheableResponse(res) {
+  return res.status === 200 && res.type === 'basic';
 }
 
 function isImmutableAsset(pathname) {
@@ -42,7 +51,7 @@ self.addEventListener('install', (event) => {
         Promise.allSettled(
           PRECACHE_URLS.map((url) =>
             fetch(url, { cache: 'no-cache' }).then((res) => {
-              if (res.ok && res.type === 'basic') {
+              if (isCacheableResponse(res)) {
                 return cache.put(url, res);
               }
               return undefined;
@@ -82,6 +91,11 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
   if (isBypassPath(url.pathname)) return;
+  // Never cache same-origin JSON API requests (e.g. cloud `/replays` fetches).
+  if (req.mode !== 'navigate') {
+    const accept = req.headers.get('accept') || '';
+    if (accept.includes('application/json')) return;
+  }
 
   if (isImmutableAsset(url.pathname)) {
     event.respondWith(
@@ -89,7 +103,7 @@ self.addEventListener('fetch', (event) => {
         cache.match(req).then((hit) => {
           if (hit) return hit;
           return fetch(req).then((res) => {
-            if (res.ok && res.type === 'basic') {
+            if (isCacheableResponse(res)) {
               cache.put(req, res.clone());
             }
             return res;
@@ -105,7 +119,7 @@ self.addEventListener('fetch', (event) => {
       caches.open(PAGE_CACHE).then((cache) =>
         fetch(req)
           .then((res) => {
-            if (res.ok && res.type === 'basic') {
+            if (isCacheableResponse(res)) {
               cache.put(url.pathname, res.clone());
             }
             return res;
@@ -122,7 +136,7 @@ self.addEventListener('fetch', (event) => {
     caches.open(PAGE_CACHE).then((cache) =>
       fetch(req)
         .then((res) => {
-          if (res.ok && res.type === 'basic') {
+          if (isCacheableResponse(res)) {
             cache.put(req, res.clone());
           }
           return res;

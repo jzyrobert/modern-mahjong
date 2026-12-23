@@ -39,10 +39,10 @@ export function MatchSummaryModal({
 
   const formatLabel =
     summary.matchLength === 'full'
-      ? 'Four-Wind Match Complete'
+      ? t.podiumFullMatchComplete
       : summary.matchLength === 'east'
-        ? 'East Wind Match Complete'
-        : 'Match Summary';
+        ? t.podiumEastMatchComplete
+        : t.podiumMatchSummary;
 
   return (
     <Modal

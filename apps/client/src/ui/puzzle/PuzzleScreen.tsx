@@ -574,7 +574,7 @@ function BestDiscardCard({
           <Text style={[TYPE.body, { color: MENU.text }]}>{puzzle.explanation}</Text>
 
           <View style={{ gap: 6 }}>
-            <Text style={TYPE.label}>Top candidates</Text>
+            <Text style={TYPE.label}>{t.puzzleTopCandidates}</Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
               {puzzle.ranked.slice(0, 4).map((r) => (
                 <View
@@ -799,7 +799,7 @@ function ClaimOrPassCard({
 
       {/* Opponent's discarded tile */}
       <View style={{ alignItems: 'center', gap: 6 }}>
-        <Text style={TYPE.label}>Opponent discarded</Text>
+        <Text style={TYPE.label}>{t.puzzleOpponentDiscarded}</Text>
         <View
           testID="puzzle-discard-tile"
           style={{
@@ -1250,7 +1250,7 @@ function YakuhaiDrillCard({
       </View>
 
       <View style={{ alignItems: 'center', gap: 6 }}>
-        <Text style={TYPE.label}>Opponent discarded</Text>
+        <Text style={TYPE.label}>{t.puzzleOpponentDiscarded}</Text>
         <View
           testID="puzzle-discard-tile"
           style={{

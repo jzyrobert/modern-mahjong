@@ -105,22 +105,26 @@ function emptyHeader(init: {
 }
 
 function finalize(draft: ActiveDraft): ReplayRecord {
-  const handsPlayed = draft.frames.reduce(
+  const frames = draft.frames.slice();
+  const handsPlayed = frames.reduce(
     (n, f) => n + f.events.filter((e) => e.t === 'handStarted').length,
     0,
   );
-  const lastState = draft.frames[draft.frames.length - 1]?.state ?? null;
+  const lastState = frames[frames.length - 1]?.state ?? null;
+  const now = Date.now();
   const header: ReplayHeader = {
     ...draft.header,
-    endedAt: Date.now(),
-    durationMs: Date.now() - draft.startWallClock,
+    players: { ...draft.header.players },
+    rules: { ...draft.header.rules },
+    endedAt: now,
+    durationMs: now - draft.startWallClock,
     handsPlayed,
-    finalScoreboard: lastState ? { ...lastState.scoreboard } : draft.header.finalScoreboard,
+    finalScoreboard: lastState ? { ...lastState.scoreboard } : { ...draft.header.finalScoreboard },
   };
   return {
     header,
-    frames: draft.frames,
-    bookmarks: deriveBookmarks(draft.frames, header.players),
+    frames,
+    bookmarks: deriveBookmarks(frames, header.players),
   };
 }
 
@@ -153,18 +157,19 @@ export const useRecorder = create<RecorderStore>((set, get) => ({
       state,
       events,
     };
-    // Immutable append + new draft object so zustand's Object.is
-    // comparison fires for any future selector reading frame data.
-    set({ draft: { ...cur, frames: [...cur.frames, frame] } });
+    // O(1) amortized append into the draft's frame buffer (O(N) total across a
+    // match instead of O(N²) array cloning on every WebSocket delta). UI
+    // subscribers only observe `draft !== null` and `savedThisMatch`; `finalize()`
+    // slices a fresh immutable snapshot whenever a replay is exported or saved.
+    cur.frames.push(frame);
   },
 
   onState: (state) => {
     const cur = get().draft;
     if (!cur || cur.frames.length === 0) return;
-    const last = cur.frames[cur.frames.length - 1]!;
-    const replaced: ReplayFrame = { ...last, state };
-    const frames = [...cur.frames.slice(0, -1), replaced];
-    set({ draft: { ...cur, frames } });
+    const lastIdx = cur.frames.length - 1;
+    const last = cur.frames[lastIdx]!;
+    cur.frames[lastIdx] = { ...last, state };
   },
 
   onLobby: (lobby) => {
@@ -179,7 +184,7 @@ export const useRecorder = create<RecorderStore>((set, get) => ({
         isBot: p.isBot,
       };
     }
-    set({ draft: { ...cur, header: { ...cur.header, players: seats } } });
+    cur.header = { ...cur.header, players: seats };
   },
 
   saveExplicit: (quota) => {
