@@ -342,7 +342,10 @@ interface ClientGameStore {
   discardSortMode: 'order' | 'player';
   /** Structured standings summary sent when an East / 4-Wind match completes. */
   matchSummary: MatchSummary | null;
+  /** Transient room notice shown on the Lobby after being kicked or removed. */
+  roomNotice: string | null;
   setState: (state: GameState, you?: Seat | 'spectator', matchSummary?: MatchSummary) => void;
+  setRoomNotice: (notice: string | null) => void;
   setLobby: (l: LobbyState) => void;
   setShuffling: (shuffling: boolean) => void;
   setSettings: (patch: Partial<UserSettings>) => void;
@@ -412,6 +415,8 @@ export const useGame = create<ClientGameStore>((set) => ({
   wallSourceContext: null,
   discardSortMode: 'order',
   matchSummary: null,
+  roomNotice: null,
+  setRoomNotice: (roomNotice) => set({ roomNotice }),
   setState: (state, you, matchSummary) =>
     set((prev) => ({
       state,

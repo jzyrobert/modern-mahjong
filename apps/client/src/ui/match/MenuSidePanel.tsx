@@ -67,6 +67,7 @@ export function MenuSidePanel({
   onOpenLog,
   onOpenReference,
   onOpenScoring,
+  onOpenShortcuts,
   onLeave,
   theme = 'paper',
 }: MenuSheetProps) {
@@ -218,6 +219,7 @@ export function MenuSidePanel({
             onOpenLog={onOpenLog}
             onOpenReference={onOpenReference}
             onOpenScoring={onOpenScoring}
+            onOpenShortcuts={onOpenShortcuts}
             onLeave={onLeave}
             theme={theme}
           />

@@ -26,6 +26,7 @@ import { type SoloSnapshot, clearSoloSnapshot } from '../state/solo-persist';
 import { LESSONS, useTutorial } from '../state/tutorial';
 import { preload3DScenes } from '../three/entry';
 import { resolveRenderer } from '../three/renderer';
+import { buildKickSeatMessage, buildTransferHostMessage } from './host-controls';
 import type { JoinInfo } from './join-info';
 import { getActiveLanHostBridge, stopLanHostBridge } from './lan-host-bridge';
 import type { LobbyListFilters } from './lobby-filters';
@@ -94,6 +95,10 @@ interface TransportContextValue {
   seatBot: (seat: Seat, kind: SessionBotKind) => void;
   /** No-op for solo (the user always holds seat 0). Online/LAN: send to host. */
   unseatBot: (seat: Seat) => void;
+  /** Host-only (online/LAN): transfer room host privileges to another connected human seat. */
+  transferHost: (seat: Seat) => void;
+  /** Host-only (online/LAN waiting room): kick a guest or bot from a seat. */
+  kickSeat: (seat: Seat) => void;
   /** Fetch the public lobby list from the configured online server.
    *  Returns null on any error (offline, server doesn't support it,
    *  parse failure). The lobby-browser modal calls this on open + on
@@ -449,6 +454,22 @@ export function TransportProvider({ children }: { children: ReactNode }) {
     [transport],
   );
 
+  const transferHost = useCallback(
+    (seat: Seat) => {
+      if (reconnectInfoRef.current?.kind === 'solo') return;
+      transport?.send(buildTransferHostMessage(seat));
+    },
+    [transport],
+  );
+
+  const kickSeat = useCallback(
+    (seat: Seat) => {
+      if (reconnectInfoRef.current?.kind === 'solo') return;
+      transport?.send(buildKickSeatMessage(seat));
+    },
+    [transport],
+  );
+
   const fetchOpenLobbies = useCallback(async (filters?: LobbyListFilters) => {
     const host = resolveServerHost();
     return fetchLobbyList(host, filters);
@@ -657,6 +678,8 @@ export function TransportProvider({ children }: { children: ReactNode }) {
       sendChat,
       seatBot,
       unseatBot,
+      transferHost,
+      kickSeat,
       fetchOpenLobbies,
     }),
     [
@@ -681,6 +704,8 @@ export function TransportProvider({ children }: { children: ReactNode }) {
       sendChat,
       seatBot,
       unseatBot,
+      transferHost,
+      kickSeat,
       fetchOpenLobbies,
     ],
   );

@@ -20,6 +20,7 @@ export interface MenuSheetProps {
   onOpenLog: () => void;
   onOpenReference: () => void;
   onOpenScoring: () => void;
+  onOpenShortcuts?: (() => void) | undefined;
   onLeave: () => void;
   /** Optional chat callback kept for caller compatibility. */
   onSendChat?: ((text: string) => void) | undefined;
@@ -34,6 +35,7 @@ export type MenuIconId =
   | 'log'
   | 'reference'
   | 'scoring'
+  | 'shortcuts'
   | 'tutorial'
   | 'save'
   | 'saved'
@@ -46,6 +48,7 @@ const PAPER_ICON: Record<MenuIconId, string> = {
   log: '📜',
   reference: '📖',
   scoring: '🏆',
+  shortcuts: '⌨',
   tutorial: '🎓',
   save: '💾',
   saved: '✓',
@@ -92,6 +95,7 @@ export function MenuSheet({
   onOpenLog,
   onOpenReference,
   onOpenScoring,
+  onOpenShortcuts,
   onLeave,
   theme = 'paper',
 }: MenuSheetProps) {
@@ -120,6 +124,7 @@ export function MenuSheet({
           onOpenLog={onOpenLog}
           onOpenReference={onOpenReference}
           onOpenScoring={onOpenScoring}
+          onOpenShortcuts={onOpenShortcuts}
           onLeave={onLeave}
           theme={theme}
         />
@@ -134,6 +139,7 @@ interface MenuRowsListProps {
   onOpenLog: () => void;
   onOpenReference: () => void;
   onOpenScoring: () => void;
+  onOpenShortcuts?: (() => void) | undefined;
   onLeave: () => void;
   theme?: SheetTheme;
 }
@@ -156,6 +162,7 @@ export function MenuRowsList({
   onOpenLog,
   onOpenReference,
   onOpenScoring,
+  onOpenShortcuts,
   onLeave,
   theme = 'paper',
 }: MenuRowsListProps) {
@@ -235,6 +242,16 @@ export function MenuRowsList({
         onPress={handle(onOpenScoring)}
         theme={theme}
       />
+      {onOpenShortcuts ? (
+        <MenuRow
+          icon="shortcuts"
+          title={t.keyboardShortcuts}
+          hint={t.keyboardShortcutsHint}
+          onPress={handle(onOpenShortcuts)}
+          testID="open-shortcuts"
+          theme={theme}
+        />
+      ) : null}
       {showTutorialRow ? (
         <MenuRow
           icon="tutorial"
@@ -425,6 +442,13 @@ function MenuGlyph({ id, color }: { id: MenuIconId; color: string }) {
       );
     case 'scoring':
       return <TrophyIcon size={size} color={color} />;
+    case 'shortcuts':
+      return (
+        <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+          <Rect x={2.5} y={6} width={19} height={12} rx={2.5} {...stroke} />
+          <Path d="M6.5 10h1M10.5 10h1M14.5 10h1M17.5 10h0.5M7 14h10" {...stroke} />
+        </Svg>
+      );
     case 'tutorial':
       return <TutorialIcon size={size} color={color} />;
     case 'save':

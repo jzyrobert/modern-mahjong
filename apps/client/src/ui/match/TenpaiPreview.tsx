@@ -1,7 +1,9 @@
 import {
   type GameState,
   type Seat,
+  classifyWaitShape,
   faceKey,
+  specialShapeOptionsFromRules,
   tenpaiWaitBreakdown,
   tileLabel,
 } from '@mahjong/game-logic';
@@ -15,6 +17,7 @@ import { SheetBody } from './SheetBody';
 import { isWideSheetViewport } from './sheetLayout';
 import { GLASS_SHEET } from './sheetTheme';
 import { formatWaitStatus, summarizeTenpaiWaits } from './tenpaiPreviewHelpers';
+import { formatWaitShapeBadge } from './waitShapeLabels';
 
 interface TenpaiPreviewProps {
   open: boolean;
@@ -31,12 +34,23 @@ const G = GLASS_SHEET;
  * yaku patterns, and whether each wait satisfies `state.rules.faanMin`.
  */
 export function TenpaiPreview({ open, onClose, state, seat }: TenpaiPreviewProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { width, height } = useWindowDimensions();
   const isDesktop = isWideSheetViewport(width, height);
 
   const entries = useMemo(
     () => (open ? tenpaiWaitBreakdown(state, seat) : []),
+    [open, state, seat],
+  );
+  const waitShape = useMemo(
+    () =>
+      open
+        ? classifyWaitShape({
+            hand: state.hands[seat],
+            exposedMelds: state.melds[seat].length,
+            ...specialShapeOptionsFromRules(state.rules),
+          })
+        : null,
     [open, state, seat],
   );
   const summary = useMemo(() => summarizeTenpaiWaits(entries), [entries]);
@@ -64,6 +78,8 @@ export function TenpaiPreview({ open, onClose, state, seat }: TenpaiPreviewProps
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 10,
             padding: 12,
             borderRadius: 12,
             backgroundColor: G.surface,
@@ -77,6 +93,23 @@ export function TenpaiPreview({ open, onClose, state, seat }: TenpaiPreviewProps
               {`${summary.totalLiveCopies} left`}
             </Text>
           </View>
+          {waitShape ? (
+            <View
+              testID="tenpai-wait-shape"
+              style={{
+                paddingHorizontal: 10,
+                paddingVertical: 5,
+                borderRadius: 999,
+                backgroundColor: MENU.goldTint,
+                borderWidth: 1,
+                borderColor: MENU.goldEdge,
+              }}
+            >
+              <Text style={{ fontSize: 12, fontWeight: '800', color: MENU.goldHi }}>
+                {formatWaitShapeBadge(waitShape.kind, locale)}
+              </Text>
+            </View>
+          ) : null}
           <View style={{ alignItems: 'flex-end' }}>
             <Text style={TYPE.label}>{t.tenpaiTableMin}</Text>
             <Text style={[TYPE.mono, { fontSize: 15, fontWeight: '800', color: G.text }]}>

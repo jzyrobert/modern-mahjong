@@ -19,6 +19,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { canModerateGuestSeat } from '../../net/host-controls';
 import { buildOnlineInviteUrl } from '../../net/invite-url';
 import type { JoinInfo } from '../../net/join-info';
 import { type LobbyState, useGame } from '../../state/game';
@@ -82,6 +83,8 @@ interface LobbyAccordionProps {
   onLeave: () => void;
   onSeatBot: (seat: Seat, kind: SessionBotKind) => void;
   onUnseatBot: (seat: Seat) => void;
+  onTransferHost?: ((seat: Seat) => void) | undefined;
+  onKickSeat?: ((seat: Seat) => void) | undefined;
 }
 
 export function LobbyAccordion(props: LobbyAccordionProps) {
@@ -167,7 +170,15 @@ function PortraitBody(props: LobbyAccordionProps) {
           {matchCode && !isSolo ? (
             <MatchCodeChip matchCode={matchCode} showInviteLink={!isLanHost} compact={false} />
           ) : null}
-          <SeatGrid players={players} compact={false} />
+          <SeatGrid
+            players={players}
+            compact={false}
+            isHost={isHost}
+            isSolo={isSolo}
+            mySeat={mySeat}
+            onTransferHost={props.onTransferHost}
+            onKickSeat={props.onKickSeat}
+          />
           {/* The handoff puts Bots above Rules unconditionally. For
               non-hosts there's nothing actionable in Bots (skill
               picker requires host privileges); hide the row entirely
@@ -293,7 +304,15 @@ function LandscapeBody(props: LobbyAccordionProps) {
             {matchCode && !isSolo ? (
               <MatchCodeChip matchCode={matchCode} showInviteLink={!isLanHost} compact />
             ) : null}
-            <SeatGrid players={players} compact />
+            <SeatGrid
+              players={players}
+              compact
+              isHost={isHost}
+              isSolo={isSolo}
+              mySeat={mySeat}
+              onTransferHost={props.onTransferHost}
+              onKickSeat={props.onKickSeat}
+            />
           </ScrollView>
           {/* Right column: accordion rows */}
           <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 10, gap: 6 }}>
@@ -518,7 +537,23 @@ function MatchCodeChip({
   );
 }
 
-function SeatGrid({ players, compact }: { players: readonly PublicPlayer[]; compact: boolean }) {
+function SeatGrid({
+  players,
+  compact,
+  isHost = false,
+  isSolo = true,
+  mySeat = null,
+  onTransferHost,
+  onKickSeat,
+}: {
+  players: readonly PublicPlayer[];
+  compact: boolean;
+  isHost?: boolean;
+  isSolo?: boolean;
+  mySeat?: Seat | null;
+  onTransferHost?: ((seat: Seat) => void) | undefined;
+  onKickSeat?: ((seat: Seat) => void) | undefined;
+}) {
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: compact ? 4 : 8 }}>
       {SEATS.map((seat) => {
@@ -606,6 +641,48 @@ function SeatGrid({ players, compact }: { players: readonly PublicPlayer[]; comp
                     ? 'ONLINE'
                     : 'OFFLINE'}
               </Text>
+            ) : null}
+            {canModerateGuestSeat({ isHost, isSolo, mySeat, player: p }) ? (
+              <View style={{ flexDirection: 'row', gap: 4, marginTop: 4, flexWrap: 'wrap' }}>
+                {onTransferHost ? (
+                  <Pressable
+                    testID={`make-host-seat-${seat}`}
+                    onPress={() => onTransferHost(seat)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Make seat ${seat} host`}
+                    style={{
+                      paddingHorizontal: 6,
+                      paddingVertical: 3,
+                      borderRadius: 5,
+                      borderWidth: 1,
+                      borderColor: COLORS.hairline,
+                      backgroundColor: 'white',
+                    }}
+                  >
+                    <Text style={{ fontSize: 9, fontWeight: '800', color: COLORS.ink }}>
+                      Make host
+                    </Text>
+                  </Pressable>
+                ) : null}
+                {onKickSeat ? (
+                  <Pressable
+                    testID={`kick-seat-${seat}`}
+                    onPress={() => onKickSeat(seat)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Kick seat ${seat}`}
+                    style={{
+                      paddingHorizontal: 6,
+                      paddingVertical: 3,
+                      borderRadius: 5,
+                      borderWidth: 1,
+                      borderColor: COLORS.red,
+                      backgroundColor: COLORS.accentSalmonSwatch,
+                    }}
+                  >
+                    <Text style={{ fontSize: 9, fontWeight: '800', color: COLORS.red }}>Kick</Text>
+                  </Pressable>
+                ) : null}
+              </View>
             ) : null}
           </View>
         );
