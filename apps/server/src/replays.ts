@@ -182,6 +182,64 @@ function shouldCountReplayView(clientIp: string, replayId: string, now: number):
   return true;
 }
 
+/** Cooldown window (15s) for idempotent double-click replay upload deduplication per `(IP, SHA-256)`. */
+export const REPLAY_UPLOAD_DEDUP_MS = 15_000;
+/** Strict upper bound on tracked upload-dedup keys in Worker isolate memory. */
+export const REPLAY_UPLOAD_DEDUP_MAX_KEYS = 500;
+
+interface CachedUpload {
+  id: string;
+  createdAt: number;
+  expiresAt: number;
+}
+
+const recentReplayUploads = new Map<string, CachedUpload>();
+
+async function sha256Hex(input: string): Promise<string> {
+  const bytes = textEncoder.encode(input);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  const view = new Uint8Array(digest);
+  let hex = '';
+  for (let i = 0; i < view.length; i++) {
+    hex += view[i]!.toString(16).padStart(2, '0');
+  }
+  return hex;
+}
+
+function getDedupedUpload(key: string, now: number): CachedUpload | null {
+  const existing = recentReplayUploads.get(key);
+  if (!existing) return null;
+  if (now >= existing.expiresAt) {
+    recentReplayUploads.delete(key);
+    return null;
+  }
+  return existing;
+}
+
+function recordUploadDedup(key: string, id: string, now: number): void {
+  if (recentReplayUploads.has(key)) {
+    recentReplayUploads.delete(key);
+  } else if (recentReplayUploads.size >= REPLAY_UPLOAD_DEDUP_MAX_KEYS) {
+    const oldest = recentReplayUploads.keys().next().value;
+    if (oldest !== undefined) recentReplayUploads.delete(oldest);
+  }
+  recentReplayUploads.set(key, {
+    id,
+    createdAt: now,
+    expiresAt: now + REPLAY_UPLOAD_DEDUP_MS,
+  });
+}
+
+/** Reset per-isolate upload-deduplication cache (exported for unit tests). */
+export function resetReplayUploadDedupCache(): void {
+  recentReplayUploads.clear();
+}
+
+/** Current size of the upload-deduplication cache (exported for unit tests). */
+export function replayUploadDedupSize(): number {
+  return recentReplayUploads.size;
+}
+
 /** Reset per-isolate view-deduplication state (exported for unit tests). */
 export function resetReplayViewDedup(): void {
   recentReplayViews.clear();
@@ -192,10 +250,11 @@ export function replayViewDedupSize(): number {
   return recentReplayViews.size;
 }
 
-/** Reset per-isolate rate limiter and view-dedup state (exported for unit tests). */
+/** Reset per-isolate rate limiter, upload-dedup, and view-dedup state (exported for unit tests). */
 export function resetReplayRateLimits(): void {
   uploadBuckets.clear();
   recentReplayViews.clear();
+  recentReplayUploads.clear();
 }
 
 /** Escape SQL LIKE wildcards (`\`, `%`, `_`) so user search input matches literally. */
@@ -426,6 +485,18 @@ async function uploadReplay(
     });
   }
 
+  const dedupHash = await sha256Hex(`${title ?? ''}\0${serializedPayload}`);
+  const dedupKey = `${clientIp}:${dedupHash}`;
+  const deduped = getDedupedUpload(dedupKey, now);
+  if (deduped) {
+    logEvent('info', 'replay_upload_deduped', { requestId, id: deduped.id });
+    const resBody: CloudReplayCreateResponse = { id: deduped.id, createdAt: deduped.createdAt };
+    return new Response(JSON.stringify(resBody), {
+      status: 200,
+      headers: JSON_NO_STORE_HEADERS,
+    });
+  }
+
   const id = generateReplayId();
   const maxRows = opts.maxRows ?? REPLAY_MAX_ROWS;
   const cutoffMs = now - (opts.maxAgeMs ?? REPLAY_MAX_AGE_MS);
@@ -456,6 +527,7 @@ async function uploadReplay(
     });
   }
 
+  recordUploadDedup(dedupKey, id, now);
   logEvent('info', 'replay_created', { requestId, id, sizeBytes, frames: record.frames.length });
   const resBody: CloudReplayCreateResponse = { id, createdAt: now };
   return new Response(JSON.stringify(resBody), {
