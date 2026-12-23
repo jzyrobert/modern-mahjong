@@ -18,7 +18,7 @@ import {
  *      with live evaluation rendered cleanly.
  *   3. Instant Scoring Rules Search (`ScoringRulesSheet`):
  *      opens `Scoring rules` inside a solo match, filters by `"三元"`, `"flush"`,
- *      and `"三暗刻"`, and toggles `scoring-rules-extended-toggle` (`aria-checked`)
+ *      and `"一條龍"`, and toggles `scoring-rules-extended-toggle` (`aria-checked`)
  *      to verify extended HK yaku filtering with zero console or page errors.
  */
 
@@ -102,7 +102,7 @@ test.describe('Wave 18 features: /calculator deep links, Open in Calculator & Sc
     expect(errors).toEqual([]);
   });
 
-  test('ScoringRulesSheet: search ("三元" / "flush" / "三暗刻") & Extended HK yaku toggle', async ({
+  test('ScoringRulesSheet: search ("三元" / "flush" / "一條龍") & Extended HK yaku toggle', async ({
     page,
   }) => {
     const errors: string[] = [];
@@ -158,19 +158,19 @@ test.describe('Wave 18 features: /calculator deep links, Open in Calculator & Sc
     await expect(sheet.getByText('混一色', { exact: true }).first()).toBeVisible();
     await expect(sheet.getByText('大三元', { exact: true })).toHaveCount(0);
 
-    // Search an extended HK yaku ("三暗刻") and verify Extended toggle hides/shows it.
-    await searchInput.fill('三暗刻');
-    await expect(sheet.getByText('三暗刻', { exact: true }).first()).toBeVisible();
+    // Search an extended HK yaku ("一條龍") and verify Extended toggle hides/shows it.
+    await searchInput.fill('一條龍');
+    await expect(sheet.getByText('一條龍', { exact: true }).first()).toBeVisible();
     await expect(page.getByTestId('scoring-rules-empty')).toHaveCount(0);
 
     await extendedToggle.click();
     await expect(extendedToggle).toHaveAttribute('aria-checked', 'false');
-    await expect(sheet.getByText('三暗刻', { exact: true })).toHaveCount(0);
+    await expect(sheet.getByText('一條龍', { exact: true })).toHaveCount(0);
     await expect(page.getByTestId('scoring-rules-empty')).toBeVisible();
 
     await extendedToggle.click();
     await expect(extendedToggle).toHaveAttribute('aria-checked', 'true');
-    await expect(sheet.getByText('三暗刻', { exact: true }).first()).toBeVisible();
+    await expect(sheet.getByText('一條龍', { exact: true }).first()).toBeVisible();
 
     await page.keyboard.press('Escape');
     await expect(sheet).not.toBeVisible();
