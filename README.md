@@ -29,44 +29,49 @@ packages/
                   # `lobbySummarySchema`, and strict zod schemas
                   # (`clientMessageSchema`, `serverMessageSchema`)
   bots/           # AI strategies (simple / heuristic / rules-aware strong with
-                  # suji, turn-recency, special-hand 7-pairs/13-orphans, wait-shape
-                  # & late-wall keishiki-tenpai calibration / passive) with kong
-                  # support and `PublicPlayerView`
+                  # suji, turn-recency, special-hand 7-pairs/13-orphans, wait-shape,
+                  # low-wall endgame folding & 海底/河底 awareness / passive) with
+                  # kong support, 4-tier calibration guardrails & `PublicPlayerView`
   match-session/  # Shared engine session wrapper (server DO + solo/LAN host);
                   # owns versioned snapshot/restore (`snapshotVersion: 1`), seat
-                  # auth, host `transferHost`/`kickSeat`, `resetMatch` rematches,
+                  # auth, host `transferHost`/`kickSeat` (with kick-token revocation),
+                  # clean spectator↔seat transitions, `resetMatch` rematches,
                   # hidden-info state projection, reconnect grace,
-                  # `serverMessageSchema` contract tests, and timers
+                  # `serverMessageSchema` contract & adversarial stress tests
 apps/
   server/         # partyserver Worker (online matches + 30-min abandoned-room
                   # DO TTL cleanup, authoritative match-complete D1 telemetry,
-                  # filtered/rate-limited `GET /lobbies`, rate-limited
-                  # `POST /quick-match` & `POST /stats/event`, `POST/GET /replays`
-                  # with sort/search/metadata + ETag/`304`, `GET`/`HEAD /health`,
-                  # `X-Request-Id` tracing, D1 stats + replay metrics +
-                  # SQL migration parity suite + `[observability]`)
+                  # unified `http.ts` security/CORS/`X-Request-Id` middleware,
+                  # bounded-memory `SlidingWindowLimiter`, filtered/rate-limited
+                  # `GET /lobbies`, hardened `POST/GET/HEAD /replays` with view
+                  # dedup, `REPLAY_MAX_FRAMES = 2_000`, prototype-pollution check
+                  # & ETag/`304`, `GET`/`HEAD /health`, edge-cached `/stats/summary`
+                  # + replay metrics + SQL migration parity suite + `[observability]`)
   client/         # Expo Router + Metro offline PWA — one codebase for web
                   # (lazy-loaded Three.js 3D default incl. 3D spectators + classic
                   # fallback via react-native-web, `manifest.webmanifest` + `sw.js`,
                   # full 3-locale i18n `en`/`zh-HK`/`zh-Hans` + Cantonese/Mandarin
-                  # terms, opt-in high-contrast corner-index `tileAssist`) +
+                  # terms, opt-in high-contrast corner-index `tileAssist`,
+                  # repo-wide `aria-checked` guard & modal focus restoration) +
                   # Android (+ iOS local dev), packaged via EAS Build.
                   # Routes: `/` (lobby + Quick Match + filtered lobby browser +
-                  # invite links/QR), `/match` (one-tap rule presets, opt-in solo
-                  # CoachingHintBar, live Tenpai Faan Preview, Match-End Podium +
-                  # in-room Rematch), `/puzzle` (Best Discard / Find Waits /
-                  # Claim-or-Pass daily & random puzzles + streaks), `/learn`
-                  # (beginner course), `/tiles` (pocket tile guide), `/replays`
-                  # (Local + Community shared replays browser + search/filter +
-                  # interactive Replay Review + timeline heatmap + 4-seat
+                  # invite links/QR), `/match` (one-tap rule presets, host
+                  # moderation controls, opt-in solo `CoachingHintBar` + `H` hotkey,
+                  # desktop `ShortcutsModal` via `?`, live Tenpai Faan Preview +
+                  # wait-shape badges, Match-End Podium + in-room Rematch),
+                  # `/puzzle` (Best Discard / Find Waits / Claim-or-Pass /
+                  # 5-category Skill Drills + streaks), `/learn` (beginner course),
+                  # `/tiles` (pocket tile guide), `/replays` (Local + Community
+                  # shared replays browser + search/filter + interactive Replay
+                  # Review + opening-hand efficiency + timeline heatmap + 4-seat
                   # accuracy), `/stats` (local personal stats & yaku checklist).
   client/src/three/
                   # Web-only Three.js 3D render layer — see `ARCHITECTURE.md`
   client/modules/expo-lan-server/
                   # Local Expo Module for the LAN host's embedded
-                  # HTTP+WS server (NanoHTTPD-WebSockets) + mDNS
-                  # advertise/discover (NsdManager). Android Kotlin
-                  # implementation is complete; iOS is a Swift
+                  # HTTP+WS server (NanoHTTPD-WebSockets + HTTP `Range`/`206`
+                  # static asset support) + mDNS advertise/discover (NsdManager).
+                  # Android Kotlin implementation is complete; iOS is a Swift
                   # skeleton that throws on `start()`. Autolinked
                   # into every native build via `package.json`.
 ```

@@ -23,10 +23,10 @@ const PW_PORT = process.env.PW_PORT ?? '4173';
  * The 3D table suite is split into three balanced files
  * (`three-table-{gameplay,layout,zoom}.spec.ts`) so each shard lands
  * near ~466 s of test time (~3.9 m wall clock on CI):
- *   - `shard-1` (~462 s): `three-tutorial` (~271 s) + `three-settings` (~133 s) + fast lobby/claim specs
- *   - `shard-2` (~465 s): `three-table-gameplay` (~327 s) + `three-menu` (~64 s) + `three-replay` (~54 s) + landscape replay shot
- *   - `shard-3` (~466 s): `three-table-zoom` (~332 s) + screenshot/online/solo-match specs
- *   - `shard-4` (~473 s, catch-all): `three-table-layout` (~234 s) + remaining fast tutorial/solo/online specs
+ *   - `shard-1` (~467 s): `three-tutorial` (~271 s) + `three-settings` (~133 s) + fast lobby/claim + `wave45-features` specs
+ *   - `shard-2` (~477 s): `three-table-gameplay` (~327 s) + `three-menu` (~64 s) + `three-replay` (~54 s) + landscape replay shot + `wave6-features`
+ *   - `shard-3` (~478 s): `three-table-zoom` (~332 s) + screenshot/online/solo-match + `wave78-features` specs
+ *   - `shard-4` (~485 s, catch-all): `three-table-layout` (~234 s) + remaining fast tutorial/solo/online + `wave910-features` specs
  *
  * Re-balance when new heavy specs land. Measure locally with
  *   `pnpm --filter @mahjong/client exec playwright test --project=shard-N`

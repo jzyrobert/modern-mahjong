@@ -145,28 +145,40 @@ Worker endpoints & observability:
   per-IP sliding-window rate limiting (returns `429` + `Retry-After` on
   burst abuse; same limiter guards `POST /stats/event`).
 - `POST /replays` / `GET /replays?q=&sort=recent|views&offset=&limit=` /
-  `GET /replays/:id` — cloud replay share links stored in D1
-  (`0003_replays.sql`, 128 KiB streaming cap, filtered/sorted/paginated
+  `GET` & `HEAD /replays/:id` — cloud replay share links stored in D1
+  (`0003_replays.sql`, 128 KiB streaming cap, `REPLAY_MAX_FRAMES = 2_000`
+  and recursive prototype-pollution rejection, filtered/sorted/paginated
   metadata list with lightweight `handsCount`/`maxFaan`/`mode` extraction,
-  strong `ETag` + `If-None-Match` → `304 Not Modified` short-circuit
-  before D1, view counter, automatic pruning).
+  strong `ETag` + `If-None-Match` (incl. `*`) → `304 Not Modified`
+  short-circuit before D1, bounded 60 s per-`(IP, replayId)` view-count
+  deduplication, `HEAD /replays/:id` probe without incrementing views,
+  automatic pruning).
 - `GET /stats` / `GET /stats/summary?days=N` — unauthenticated, unlinked
-  aggregate dashboard (memoised per isolate for 60 s, including shared
-  replay metrics with graceful fallback pre-`0003`). `MatchRoom` also
-  records completed structured (`east`/`full`) matches idempotently into
-  D1 `matches` (`INSERT OR IGNORE`) with human/bot counts and hand totals.
-  An automated `node:sqlite` suite (`apps/server/test/migrations.test.mjs`)
-  applies all `apps/server/migrations/*.sql` files in order and validates
-  every runtime SQL query against them.
+  aggregate dashboard (memoised per isolate for 60 s, `Cache-Control:
+  public, max-age=30` + `ETag`/`304`, including shared replay metrics
+  with graceful fallback pre-`0003`). `MatchRoom` also records completed
+  structured (`east`/`full`) matches idempotently into D1 `matches`
+  (`INSERT OR IGNORE`) with human/bot counts and hand totals. An automated
+  `node:sqlite` suite (`apps/server/test/migrations.test.mjs`) applies all
+  `apps/server/migrations/*.sql` files in order and validates every
+  runtime SQL query against them.
 - **Abandoned-room DO TTL cleanup, room controls & snapshot safety:**
   `MatchRoom` schedules an alarm when all human sockets disconnect
   (30 min default; cancelled on reconnect) to evict abandoned state and
   prune its `LobbyRegistry` entry. Supports host-only `transferHost`,
-  waiting-room `kickSeat`, and post-`MATCH_COMPLETE` `resetMatch: true`
-  rematches. Persisted DO snapshots carry `snapshotVersion: 1` and pass
-  through `migrateMatchSessionSnapshot()` so legacy or corrupt snapshots
-  never crash `MatchRoom.onStart()`.
-- `[observability]` (`enabled = true` in `apps/server/wrangler.toml`,
+  waiting-room `kickSeat` (with bounded `revokedTokens` persistence so
+  kicked tokens cannot hijack back in), clean spectator↔seat transitions,
+  and post-`MATCH_COMPLETE` `resetMatch: true` rematches. Persisted DO
+  snapshots carry `snapshotVersion: 1` and pass through
+  `migrateMatchSessionSnapshot()` so legacy or corrupt snapshots never
+  crash `MatchRoom.onStart()`.
+- **Unified HTTP security, bounded rate limiting & observability:**
+  `apps/server/src/http.ts` enforces `X-Content-Type-Options: nosniff`,
+  `Referrer-Policy: no-referrer`, `X-Request-Id`, CORS, strict CSP on
+  `/stats` HTML, and `405` + `Allow` across all HTTP routes (leaving
+  `101` WebSocket upgrades untouched). `SlidingWindowLimiter` enforces a
+  10,000-key memory cap with expired-bucket sweeps + FIFO eviction.
+  `[observability]` (`enabled = true` in `apps/server/wrangler.toml`,
   `compatibility_date = "2025-12-01"`, deployed via `wrangler@3.114.17` on
   Node 24 GitHub Actions) + structured JSON logging (`apps/server/src/log.ts`)
   and `X-Request-Id` response/log correlation capture room lifecycle and
