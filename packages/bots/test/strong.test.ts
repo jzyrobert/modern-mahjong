@@ -1348,4 +1348,263 @@ describe('strongBot — strategy, defense & benchmark', () => {
     };
     expect(strongBot.pickClaim({ state: chiTrapState, seat: 0 })).toEqual({ kind: 'pass' });
   });
+
+  it('declines concealed and added kongs that break scorable tenpai or collapse waits to dead', () => {
+    // 1. Concealed kong breaks an elite 4-way tenpai (3455556m 123p 789s 9s -> discard 9s waits 3/4/6/7m)
+    //    into 1-shanten (346m 123p 789s 9s [5555m]).
+    const breakTenpaiHand = [
+      sTile('man', 3, 0),
+      sTile('man', 4, 0),
+      sTile('man', 5, 0),
+      sTile('man', 5, 1),
+      sTile('man', 5, 2),
+      sTile('man', 5, 3),
+      sTile('man', 6, 0),
+      sTile('pin', 1, 0),
+      sTile('pin', 2, 0),
+      sTile('pin', 3, 0),
+      sTile('sou', 7, 0),
+      sTile('sou', 8, 0),
+      sTile('sou', 9, 0),
+      sTile('sou', 9, 1),
+    ];
+    const breakConcealedState: GameState = {
+      ...emptyState(soloRulesFrom(DEFAULT_RULES)),
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: { 0: breakTenpaiHand, 1: [], 2: [], 3: [] },
+      wall: new Array(30).fill(sTile('pin', 9, 3)),
+      deadWall: [hTile('N', 3), hTile('W', 3)],
+    };
+    expect(strongBot.pickTurnAction?.({ state: breakConcealedState, seat: 0 })).toBeNull();
+
+    // 2. Concealed kong keeps shanten === 0 yet collapses a live strong tenpai into a 0-live-copy dead wait:
+    //    34m 5555m 678m 123p 88p (discard 3m -> 456m 555m 78m 123p 88p waiting 6m/9m = 6+ live outs!)
+    //    vs concealed kong 5555m -> 34m 678m 123p 88p [5555m] waiting 2m/5m, where all 4 copies of 2m
+    //    are already visible in discards and all 4 copies of 5m are inside the kong (0 live outs -> dead!).
+    const deadAfterKongHand = [
+      sTile('man', 3, 0),
+      sTile('man', 4, 0),
+      sTile('man', 5, 0),
+      sTile('man', 5, 1),
+      sTile('man', 5, 2),
+      sTile('man', 5, 3),
+      sTile('man', 6, 0),
+      sTile('man', 7, 0),
+      sTile('man', 8, 0),
+      sTile('pin', 1, 0),
+      sTile('pin', 2, 0),
+      sTile('pin', 3, 0),
+      sTile('pin', 8, 0),
+      sTile('pin', 8, 1),
+    ];
+    const deadConcealedState: GameState = {
+      ...emptyState(soloRulesFrom(DEFAULT_RULES)),
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: { 0: deadAfterKongHand, 1: [], 2: [], 3: [] },
+      discards: {
+        0: [sTile('man', 2, 0), sTile('man', 2, 1)],
+        1: [sTile('man', 2, 2)],
+        2: [sTile('man', 2, 3)],
+        3: [],
+      },
+      wall: new Array(28).fill(sTile('sou', 1, 3)),
+      deadWall: [hTile('N', 3), hTile('W', 3)],
+    };
+    expect(strongBot.pickTurnAction?.({ state: deadConcealedState, seat: 0 })).toBeNull();
+
+    // 3. Added kong (`declareGangPromoted`) that would break an active tenpai into 1-shanten:
+    //    Open peng [555m], concealed 45m 123p 789s 88p 9s (discard 9s -> tenpai 45m ryanmen;
+    //    promoting 5m drops 5m and breaks tenpai into 1-shanten!).
+    const breakAddedState: GameState = {
+      ...emptyState(soloRulesFrom(DEFAULT_RULES)),
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: {
+        0: [
+          sTile('man', 4, 0),
+          sTile('man', 5, 3),
+          sTile('pin', 1, 0),
+          sTile('pin', 2, 0),
+          sTile('pin', 3, 0),
+          sTile('sou', 7, 0),
+          sTile('sou', 8, 0),
+          sTile('sou', 9, 0),
+          sTile('pin', 8, 0),
+          sTile('pin', 8, 1),
+          sTile('sou', 9, 1),
+        ],
+        1: [],
+        2: [],
+        3: [],
+      },
+      melds: {
+        0: [
+          {
+            kind: 'peng',
+            tiles: [sTile('man', 5, 0), sTile('man', 5, 1), sTile('man', 5, 2)],
+            from: 2,
+          },
+        ],
+        1: [],
+        2: [],
+        3: [],
+      },
+      wall: new Array(30).fill(sTile('sou', 1, 3)),
+      deadWall: [hTile('N', 3), hTile('W', 3)],
+    };
+    expect(strongBot.pickTurnAction?.({ state: breakAddedState, seat: 0 })).toBeNull();
+  });
+
+  it('guards added kongs against 搶槓 robbing risk under opponent threat while declaring safe value kongs', () => {
+    const pinFlushMelds = [
+      {
+        kind: 'chi' as const,
+        tiles: [sTile('pin', 1), sTile('pin', 2), sTile('pin', 3)],
+        from: 0 as const,
+      },
+      {
+        kind: 'chi' as const,
+        tiles: [sTile('pin', 7), sTile('pin', 8), sTile('pin', 9)],
+        from: 0 as const,
+      },
+      {
+        kind: 'peng' as const,
+        tiles: [sTile('pin', 9, 1), sTile('pin', 9, 2), sTile('pin', 9, 3)],
+        from: 2 as const,
+      },
+    ];
+
+    const seat0PromotableHand = [
+      sTile('pin', 5, 3),
+      sTile('man', 1, 0),
+      sTile('man', 2, 0),
+      sTile('man', 3, 0),
+      sTile('man', 4, 0),
+      sTile('man', 5, 0),
+      sTile('man', 6, 0),
+      sTile('sou', 4, 0),
+      sTile('sou', 5, 0),
+      sTile('sou', 8, 0),
+      sTile('sou', 8, 1),
+    ];
+    const peng5p = {
+      kind: 'peng' as const,
+      tiles: [sTile('pin', 5, 0), sTile('pin', 5, 1), sTile('pin', 5, 2)],
+      from: 2 as const,
+    };
+
+    // 1. Opponent seat 1 shows critical exposed pin-flush threat at wall = 24:
+    //    Promoting 5p risks gifting a 搶槓 flush win -> decline!
+    const riskyRobState: GameState = {
+      ...emptyState(soloRulesFrom(DEFAULT_RULES)),
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: { 0: seat0PromotableHand, 1: [], 2: [], 3: [] },
+      melds: { 0: [peng5p], 1: pinFlushMelds, 2: [], 3: [] },
+      discards: {
+        0: [sTile('sou', 1, 0)],
+        1: [sTile('man', 9, 0), sTile('sou', 2, 0), sTile('man', 8, 0), sTile('sou', 9, 0)],
+        2: [],
+        3: [],
+      },
+      wall: new Array(24).fill(sTile('sou', 1, 3)),
+      deadWall: [hTile('N', 3), hTile('W', 3)],
+    };
+    expect(estimateOpponentThreat(riskyRobState, 0, 1).pressureLevel).toBe('critical');
+    expect(strongBot.pickTurnAction?.({ state: riskyRobState, seat: 0 })).toBeNull();
+
+    // 2. Final cycle (wallRemaining <= 4): allow added kong for extra replacement draw / 槓上開花 upside.
+    const endgameRobState: GameState = {
+      ...riskyRobState,
+      wall: new Array(4).fill(sTile('sou', 1, 3)),
+    };
+    expect(strongBot.pickTurnAction?.({ state: endgameRobState, seat: 0 })).toEqual({
+      t: 'declareGangPromoted',
+      seat: 0,
+      tile: sTile('pin', 5, 3),
+    });
+
+    // 3. Safe honor added kong (dragon Z peng) against opponent's exposed pin flush:
+    //    3 copies in our peng + 1 in hand cannot be robbed by an open-meld opponent -> declare!
+    const safeHonorAddedState: GameState = {
+      ...riskyRobState,
+      hands: {
+        0: [hTile('Z', 3), ...seat0PromotableHand.slice(1)],
+        1: [],
+        2: [],
+        3: [],
+      },
+      melds: {
+        0: [{ kind: 'peng', tiles: [hTile('Z', 0), hTile('Z', 1), hTile('Z', 2)], from: 2 }],
+        1: pinFlushMelds,
+        2: [],
+        3: [],
+      },
+    };
+    expect(strongBot.pickTurnAction?.({ state: safeHonorAddedState, seat: 0 })).toEqual({
+      t: 'declareGangPromoted',
+      seat: 0,
+      tile: hTile('Z', 3),
+    });
+
+    // 4. Low-threat table (no elevated/critical opponents) & tenpai preserved: declare safe added kong!
+    const safeAddedState: GameState = {
+      ...riskyRobState,
+      melds: { 0: [peng5p], 1: [], 2: [], 3: [] },
+      discards: { 0: [], 1: [sTile('man', 9, 0)], 2: [], 3: [] },
+      wall: new Array(48).fill(sTile('sou', 1, 3)),
+    };
+    expect(strongBot.pickTurnAction?.({ state: safeAddedState, seat: 0 })).toEqual({
+      t: 'declareGangPromoted',
+      seat: 0,
+      tile: sTile('pin', 5, 3),
+    });
+
+    // 4. Safe value-adding concealed kong (dragon Z quad preserving clean ryanmen tenpai): declare!
+    const safeConcealedState: GameState = {
+      ...emptyState(soloRulesFrom({ ...DEFAULT_RULES, faanMin: 1 })),
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: {
+        0: [
+          hTile('Z', 0),
+          hTile('Z', 1),
+          hTile('Z', 2),
+          hTile('Z', 3),
+          sTile('man', 1, 0),
+          sTile('man', 2, 0),
+          sTile('man', 3, 0),
+          sTile('pin', 4, 0),
+          sTile('pin', 5, 0),
+          sTile('pin', 6, 0),
+          sTile('sou', 4, 0),
+          sTile('sou', 5, 0),
+          sTile('pin', 8, 0),
+          sTile('pin', 8, 1),
+        ],
+        1: [],
+        2: [],
+        3: [],
+      },
+      wall: new Array(36).fill(sTile('sou', 1, 3)),
+      deadWall: [hTile('N', 3), hTile('W', 3)],
+    };
+    expect(strongBot.pickTurnAction?.({ state: safeConcealedState, seat: 0 })).toEqual({
+      t: 'declareGangConcealed',
+      seat: 0,
+      tile: hTile('Z', 0),
+    });
+  });
 });
