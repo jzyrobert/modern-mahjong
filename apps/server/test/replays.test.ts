@@ -10,13 +10,17 @@ import {
   REPLAY_LIST_MAX_MIN_FAAN,
   REPLAY_LIST_MAX_OFFSET,
   REPLAY_LIST_MAX_QUERY_LEN,
+  REPLAY_UPLOAD_DEDUP_MAX_KEYS,
+  REPLAY_UPLOAD_DEDUP_MS,
   REPLAY_VIEW_DEDUP_MAX_KEYS,
   REPLAY_VIEW_DEDUP_MS,
   handleReplays,
   replayEtag,
   replayRawEtag,
+  replayUploadDedupSize,
   replayViewDedupSize,
   resetReplayRateLimits,
+  resetReplayUploadDedupCache,
 } from '../src/replays.js';
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
@@ -1058,10 +1062,10 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
     expect(unicodeSearch.replays.map((r) => r.id)).toEqual([id1]);
 
     // Empty and whitespace-only titles fall back cleanly to generated default title (while control chars still 400).
-    for (const blankTitle of ['', '   ']) {
+    for (const [idx, blankTitle] of ['', '   '].entries()) {
       const blankRes = await callReplays(env, '/replays', {
         method: 'POST',
-        headers: { 'CF-Connecting-IP': '198.51.100.73' },
+        headers: { 'CF-Connecting-IP': `198.51.100.${73 + idx}` },
         body: JSON.stringify({ ...richEnvelope, title: blankTitle }),
       });
       expect(blankRes?.status).toBe(201);
@@ -1073,9 +1077,87 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
     }
     const ctrlTitle = await callReplays(env, '/replays', {
       method: 'POST',
-      headers: { 'CF-Connecting-IP': '198.51.100.74' },
+      headers: { 'CF-Connecting-IP': '198.51.100.79' },
       body: JSON.stringify({ ...richEnvelope, title: '\u0000' }),
     });
     expect(ctrlTitle?.status).toBe(400);
+  });
+
+  it('deduplicates accidental double-click POST /replays within 15s per (IP, SHA-256) and bounds dedup memory at 500 keys', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(20_000_000);
+    resetReplayUploadDedupCache();
+
+    const body = JSON.stringify(sampleReplayEnvelope({ title: 'Double Click Hand' }));
+
+    // 1. Initial upload creates row (201).
+    const first = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.90' },
+      body,
+    });
+    expect(first?.status).toBe(201);
+    const firstData = (await first!.json()) as { id: string; createdAt: number };
+
+    // 2. Duplicate POST from same IP within 15s returns 200 with exact same { id, createdAt } and zero D1 write!
+    vi.setSystemTime(20_000_000 + 5_000);
+    const batchSpy = vi.spyOn(env.STATS, 'batch');
+    try {
+      const dup = await callReplays(env, '/replays', {
+        method: 'POST',
+        headers: { 'CF-Connecting-IP': '198.51.100.90' },
+        body,
+      });
+      expect(dup?.status).toBe(200);
+      expect(await dup!.json()).toEqual(firstData);
+      expect(batchSpy).not.toHaveBeenCalled();
+    } finally {
+      batchSpy.mockRestore();
+    }
+
+    // 3. Different IP with same payload creates a fresh ID (201).
+    const otherIp = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.91' },
+      body,
+    });
+    expect(otherIp?.status).toBe(201);
+    const otherIpData = (await otherIp!.json()) as { id: string };
+    expect(otherIpData.id).not.toBe(firstData.id);
+
+    // 4. Same IP with a different title creates a fresh ID (201).
+    const diffTitle = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.90' },
+      body: JSON.stringify(sampleReplayEnvelope({ title: 'Renamed Hand' })),
+    });
+    expect(diffTitle?.status).toBe(201);
+    expect(((await diffTitle!.json()) as { id: string }).id).not.toBe(firstData.id);
+
+    // 5. Same IP + same payload AFTER 15s window expires creates a fresh ID (201).
+    vi.setSystemTime(20_000_000 + REPLAY_UPLOAD_DEDUP_MS + 1);
+    const afterExpiry = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.90' },
+      body,
+    });
+    expect(afterExpiry?.status).toBe(201);
+    expect(((await afterExpiry!.json()) as { id: string }).id).not.toBe(firstData.id);
+
+    // 6. FIFO bound enforces REPLAY_UPLOAD_DEDUP_MAX_KEYS (500) ceiling.
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      for (let i = 0; i < REPLAY_UPLOAD_DEDUP_MAX_KEYS + 20; i++) {
+        const res = await callReplays(env, '/replays', {
+          method: 'POST',
+          headers: { 'CF-Connecting-IP': `10.20.${Math.floor(i / 250)}.${i % 250}` },
+          body: JSON.stringify(sampleReplayEnvelope({ title: `Cap ${i}` })),
+        });
+        expect(res?.status).toBe(201);
+      }
+      expect(replayUploadDedupSize()).toBeLessThanOrEqual(REPLAY_UPLOAD_DEDUP_MAX_KEYS);
+    } finally {
+      logSpy.mockRestore();
+    }
   });
 });
