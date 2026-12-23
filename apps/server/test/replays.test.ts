@@ -964,4 +964,118 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
     expect((await callReplays({}, `/replays/${id}/raw`))?.status).toBe(503);
     expect((await callReplays({}, `/replays/${id}/raw`, { method: 'HEAD' }))?.status).toBe(503);
   });
+
+  it('supports GET /replays/:id/raw -> POST /replays round-trip, empty/unicode titles, and multi-byte UTF-8 sizeBytes accounting', async () => {
+    const unicodeTitle = '廣東麻雀 · 清一色 8番';
+    const richEnvelope = {
+      version: 1,
+      title: unicodeTitle,
+      record: {
+        header: {
+          id: 'local-utf8',
+          matchCode: 'HK888',
+          joinKind: 'solo' as const,
+          startedAt: 1_700_000_000_000,
+          endedAt: 1_700_000_045_000,
+          durationMs: 45_000,
+          handsPlayed: 3,
+          localDisplayName: '陳大文',
+        },
+        frames: [
+          {
+            seq: 0,
+            ts: 0,
+            state: { phase: 'resolved', lastResult: { kind: 'win', faan: 8 } },
+            events: [{ t: 'won', faan: 8 }],
+          },
+        ],
+        bookmarks: [{ seq: 0, kind: 'win', label: '清一色自摸' }],
+      },
+    };
+
+    const upload1 = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.71' },
+      body: JSON.stringify(richEnvelope),
+    });
+    expect(upload1?.status).toBe(201);
+    const { id: id1 } = (await upload1!.json()) as { id: string };
+
+    // Download portable raw JSON and upload it straight back to POST /replays.
+    const rawRes = await callReplays(env, `/replays/${id1}/raw`);
+    expect(rawRes?.status).toBe(200);
+    const rawText = await rawRes!.text();
+    const expectedUtf8Bytes = new TextEncoder().encode(rawText).byteLength;
+    expect(expectedUtf8Bytes).toBeGreaterThan(rawText.length); // multi-byte CJK chars verified
+
+    const upload2 = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.72' },
+      body: rawText,
+    });
+    expect(upload2?.status).toBe(201);
+    const { id: id2 } = (await upload2!.json()) as { id: string };
+    expect(id2).not.toBe(id1);
+
+    // Re-uploaded raw payload matches byte-for-byte and extracts identical metadata.
+    const rawRes2 = await callReplays(env, `/replays/${id2}/raw`);
+    expect(await rawRes2!.text()).toBe(rawText);
+
+    const listRes = await callReplays(env, '/replays?mode=solo&minFaan=8');
+    expect(listRes?.status).toBe(200);
+    const listed = (await listRes!.json()) as {
+      replays: Array<{
+        id: string;
+        title: string | null;
+        sizeBytes: number;
+        handsCount: number | null;
+        maxFaan: number | null;
+        mode: string | null;
+      }>;
+    };
+    const item1 = listed.replays.find((r) => r.id === id1);
+    const item2 = listed.replays.find((r) => r.id === id2);
+    expect(item1).toMatchObject({
+      title: unicodeTitle,
+      sizeBytes: expectedUtf8Bytes,
+      handsCount: 3,
+      maxFaan: 8,
+      mode: 'solo',
+    });
+    expect(item2).toMatchObject({
+      title: 'HK888 · 3 hands',
+      sizeBytes: expectedUtf8Bytes,
+      handsCount: 3,
+      maxFaan: 8,
+      mode: 'solo',
+    });
+
+    // Unicode title search via ?q= works cleanly.
+    const unicodeSearch = (await (await callReplays(
+      env,
+      `/replays?q=${encodeURIComponent('廣東麻雀')}`,
+    ))!.json()) as { replays: Array<{ id: string }> };
+    expect(unicodeSearch.replays.map((r) => r.id)).toEqual([id1]);
+
+    // Empty and whitespace-only titles fall back cleanly to generated default title (while control chars still 400).
+    for (const blankTitle of ['', '   ']) {
+      const blankRes = await callReplays(env, '/replays', {
+        method: 'POST',
+        headers: { 'CF-Connecting-IP': '198.51.100.73' },
+        body: JSON.stringify({ ...richEnvelope, title: blankTitle }),
+      });
+      expect(blankRes?.status).toBe(201);
+      const { id: blankId } = (await blankRes!.json()) as { id: string };
+      const fetched = (await (await callReplays(env, `/replays/${blankId}`))!.json()) as {
+        title: string;
+      };
+      expect(fetched.title).toBe('HK888 · 3 hands');
+    }
+    const ctrlTitle = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.74' },
+      body: JSON.stringify({ ...richEnvelope, title: '\u0000' }),
+    });
+    expect(ctrlTitle?.status).toBe(400);
+  });
 });

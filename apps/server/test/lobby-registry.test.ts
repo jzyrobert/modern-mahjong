@@ -361,4 +361,83 @@ describe('LobbyRegistry 500-room capacity & concurrency stress suite', () => {
     expect(freshQm.created).toBe(true);
     expect(isValidMatchCode(freshQm.matchCode)).toBe(true);
   });
+
+  it('computes exact /summary counts across empty registry, mixed waiting/full/playing rooms, spectator-only viewers, and post-TTL expiry', async () => {
+    vi.useFakeTimers();
+    const t0 = 50_000_000;
+    vi.setSystemTime(t0);
+    const { state } = createBackingState();
+    const registry = new LobbyRegistry(state);
+    await Promise.resolve();
+
+    // 1. Empty registry -> all zeroes.
+    const emptySummary = lobbyAggregateSchema.parse(
+      await (await registry.fetch(new Request('http://internal/summary'))).json(),
+    );
+    expect(emptySummary).toEqual({
+      openLobbies: 0,
+      activeMatches: 0,
+      totalPlayers: 0,
+      totalViewers: 0,
+    });
+
+    // 2. Register mixed rooms: open waiting (with viewers), full waiting (with viewers),
+    //    active match (with viewers), and a 0-human spectator-observed table.
+    await registry.fetch(
+      postJson('/register', {
+        code: 'OPENA',
+        summary: makeLobby('OPENA', {
+          humanCount: 1,
+          botCount: 1,
+          isInProgress: false,
+          viewers: 2,
+        }),
+      }),
+    );
+    await registry.fetch(
+      postJson('/register', {
+        code: 'FULLW',
+        summary: makeLobby('FULLW', {
+          humanCount: 3,
+          botCount: 1,
+          isInProgress: false,
+          viewers: 1,
+        }),
+      }),
+    );
+    await registry.fetch(
+      postJson('/register', {
+        code: 'PLAYA',
+        summary: makeLobby('PLAYA', { humanCount: 2, botCount: 2, isInProgress: true, viewers: 5 }),
+      }),
+    );
+    await registry.fetch(
+      postJson('/register', {
+        code: 'SPECO',
+        summary: makeLobby('SPECO', { humanCount: 0, botCount: 4, isInProgress: true, viewers: 3 }),
+      }),
+    );
+
+    const mixedSummary = lobbyAggregateSchema.parse(
+      await (await registry.fetch(new Request('http://internal/summary'))).json(),
+    );
+    expect(mixedSummary).toEqual({
+      openLobbies: 1, // OPENA only (FULLW has 4/4 seats; PLAYA & SPECO are inProgress)
+      activeMatches: 2, // PLAYA + SPECO
+      totalPlayers: 6, // 1 + 3 + 2 + 0
+      totalViewers: 11, // 2 + 1 + 5 + 3
+    });
+
+    // 3. Advance past STALE_MS -> all entries expire cleanly and /summary returns zeroes.
+    vi.setSystemTime(t0 + STALE_MS + 1);
+    const expiredSummary = lobbyAggregateSchema.parse(
+      await (await registry.fetch(new Request('http://internal/summary'))).json(),
+    );
+    expect(expiredSummary).toEqual({
+      openLobbies: 0,
+      activeMatches: 0,
+      totalPlayers: 0,
+      totalViewers: 0,
+    });
+  });
 });

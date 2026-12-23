@@ -1858,4 +1858,81 @@ describe('MatchRoom DO hardening & lifecycle', () => {
       warnSpy.mockRestore();
     }
   });
+
+  it('tracks MatchRoom in-memory operational counters (getRoomMetrics) and logs them on room_close and room_dissolved without persisting to DO storage', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const backing = createFakeDoStorage();
+      const { room, addConn, removeConn } = mountMatchRoom({ code: 'METR1', storage: backing });
+      await room.onStart();
+      expect(room.getRoomMetrics()).toEqual({
+        messagesHandled: 0,
+        errorsReturned: 0,
+        rateLimitedCount: 0,
+        hibernationWakes: 1,
+      });
+
+      const host = addConn('cHost');
+      const spec = addConn('cSpec');
+      await room.onMessage(
+        host as never,
+        JSON.stringify({ t: 'hello', playerId: 'pHost', displayName: 'Host', matchCode: 'METR1' }),
+      );
+      await room.onMessage(
+        spec as never,
+        JSON.stringify({
+          t: 'hello',
+          playerId: 'pSpec',
+          displayName: 'Spec',
+          matchCode: 'METR1',
+          spectate: true,
+        }),
+      );
+      // Trigger a parse error and a chat rate-limit error.
+      await room.onMessage(spec as never, '{not-json');
+      for (let i = 0; i < 6; i++) {
+        await room.onMessage(spec as never, JSON.stringify({ t: 'chat', text: `msg ${i}` }));
+      }
+
+      const mid = room.getRoomMetrics();
+      expect(mid.hibernationWakes).toBe(1);
+      expect(mid.messagesHandled).toBe(9);
+      expect(mid.rateLimitedCount).toBe(1);
+      expect(mid.errorsReturned).toBe(2); // 1 parse + 1 chat rate limit
+
+      // Counters are strictly in-memory (zero DO storage overhead).
+      const snapJson = JSON.stringify(backing.map.get('session-snapshot'));
+      expect(snapJson).not.toContain('messagesHandled');
+      expect(snapJson).not.toContain('hibernationWakes');
+
+      // Spectator closes -> room_close log carries live metrics.
+      removeConn('cSpec');
+      await room.onClose(spec as never);
+
+      // Host leaves -> room_dissolved log carries final metrics (incl. HOST_LEFT broadcast error), then resets counters.
+      removeConn('cHost');
+      await room.onMessage(host as never, JSON.stringify({ t: 'leave' }));
+      expect(room.getRoomMetrics()).toEqual({
+        messagesHandled: 0,
+        errorsReturned: 0,
+        rateLimitedCount: 0,
+        hibernationWakes: 0,
+      });
+
+      const infoLogs = logSpy.mock.calls.map(
+        (c) => JSON.parse(String(c[0])) as Record<string, unknown>,
+      );
+      expect(infoLogs.find((e) => e.event === 'room_close')?.metrics).toEqual(mid);
+      expect(infoLogs.find((e) => e.event === 'room_dissolved')?.metrics).toMatchObject({
+        hibernationWakes: 1,
+        messagesHandled: 10,
+        rateLimitedCount: 1,
+        errorsReturned: 3, // +1 HOST_LEFT broadcast error
+      });
+    } finally {
+      logSpy.mockRestore();
+      warnSpy.mockRestore();
+    }
+  });
 });

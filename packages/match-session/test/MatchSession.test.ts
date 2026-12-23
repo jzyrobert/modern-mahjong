@@ -3232,4 +3232,103 @@ describe('MatchSession — lifecycle, timers & resilience fixes', () => {
     expect(stateYouFor(joinAfterLeave, 'cSpec_fresh')).toBe('spectator');
     expect(s.getDiagnostics().spectators).toBe(3);
   });
+
+  it('handles rapid transferHost -> seatBot(strong) -> full hand -> resetMatch combined lifecycle cleanly', () => {
+    let clock = 900_000;
+    const s = new MatchSession({ botPaceMs: 0, now: () => clock });
+    helloAs(s, 'c0', 'p0', 'OldHost');
+    helloAs(s, 'c1', 'p1', 'NewHost');
+
+    // 1. Transfer host from seat 0 -> seat 1.
+    const xfer = s.applyClientMessage('c0', { t: 'transferHost', seat: 1 });
+    expect(pickSends(xfer, 'c0').filter((m) => m.t === 'error')).toHaveLength(0);
+    // Old host is now blocked from host-only seatBot.
+    expect(
+      pickSends(s.applyClientMessage('c0', { t: 'seatBot', seat: 2, kind: 'strong' }), 'c0')[0],
+    ).toMatchObject({
+      t: 'error',
+      code: 'HOST',
+    });
+
+    // 2. New host seats strong bot in seat 2 & passive bot in seat 3, starts hand.
+    expect(
+      pickSends(s.applyClientMessage('c1', { t: 'seatBot', seat: 2, kind: 'strong' }), 'c1').filter(
+        (m) => m.t === 'error',
+      ),
+    ).toHaveLength(0);
+    expect(
+      pickSends(
+        s.applyClientMessage('c1', { t: 'seatBot', seat: 3, kind: 'passive' }),
+        'c1',
+      ).filter((m) => m.t === 'error'),
+    ).toHaveLength(0);
+    expect(
+      pickSends(
+        s.applyClientMessage('c1', {
+          t: 'action',
+          action: { t: 'startHand', seed: 21, dealer: 0 },
+        }),
+        'c1',
+      ).filter((m) => m.t === 'error'),
+    ).toHaveLength(0);
+
+    // 3. Drive hand to resolved.
+    let guard = 0;
+    while (s.getState().phase !== 'resolved' && guard++ < 400) {
+      const st = s.getState();
+      if (st.phase === 'awaitingClaims' && st.pendingClaims) {
+        for (const seat of [0, 1] as const) {
+          if (st.pendingClaims.discard.from !== seat && !st.pendingClaims.submitted[seat]) {
+            s.applyClientMessage(`c${seat}`, {
+              t: 'action',
+              action: { t: 'declareClaim', seat, claim: { kind: 'pass' } },
+            });
+          }
+        }
+        clock += 15_000;
+        s.fireAlarm(clock);
+      } else if (st.phase === 'turn' && (st.turn === 0 || st.turn === 1)) {
+        const seat = st.turn;
+        if (!st.hasDrawn) {
+          s.applyClientMessage(`c${seat}`, { t: 'action', action: { t: 'draw', seat } });
+        }
+        const cur = s.getState();
+        if (cur.phase === 'turn' && cur.turn === seat) {
+          s.applyClientMessage(`c${seat}`, {
+            t: 'action',
+            action: { t: 'discard', seat, tile: cur.hands[seat][0]! },
+          });
+        }
+      } else {
+        clock += 5_000;
+        s.fireAlarm(clock);
+      }
+    }
+    expect(s.getState().phase).toBe('resolved');
+
+    // 4. Old host cannot trigger resetMatch; new host triggers resetMatch cleanly preserving strong bot.
+    expect(
+      pickSends(
+        s.applyClientMessage('c0', {
+          t: 'action',
+          action: { t: 'startHand', seed: 42, resetMatch: true },
+        }),
+        'c0',
+      )[0],
+    ).toMatchObject({ t: 'error', code: 'HOST' });
+
+    const rematch = s.applyClientMessage('c1', {
+      t: 'action',
+      action: { t: 'startHand', seed: 42, resetMatch: true },
+    });
+    expect(pickSends(rematch, 'c1').filter((m) => m.t === 'error')).toHaveLength(0);
+    expect(s.getDiagnostics()).toMatchObject({
+      handNo: 1,
+      seatedHumans: 2,
+      seatedBots: 2,
+      dissolved: false,
+    });
+    expect(s.getSeatBotKinds()).toEqual(['passive', 'strong']);
+    expect(s.publicSummary('COMB1')?.hostName).toBe('NewHost');
+  });
 });
