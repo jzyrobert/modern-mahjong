@@ -137,8 +137,10 @@ Worker endpoints & observability:
   `apps/server/test/error-resilience.test.ts`).
 - `GET /lobbies?faanMin=&hasOpenSeat=&phase=&matchLength=` &
   `GET`/`HEAD /lobbies/summary` — live public lobby list and aggregate
-  room/player/viewer counts from the `LobbyRegistry` DO (500-room cap
-  verified by `apps/server/test/lobby-registry.test.ts`), with
+  room/player/viewer counts from the `LobbyRegistry` DO (500-room cap,
+  chunked `<= 128`-key DO storage stale eviction, proactive `alarm()`
+  cleanup & `getPruneStats()` telemetry verified by
+  `apps/server/test/lobby-registry.test.ts`), with
   joinable-first sorting, enriched rule metadata (`matchLength`,
   `payoutMode`, `extendedYaku`, `viewers`), per-IP sliding-window rate
   limiting (`60/60s`, `429` + `Retry-After`), and short-lived edge caching
@@ -161,7 +163,8 @@ Worker endpoints & observability:
   rejection, 15 s per-`(IP, SHA-256)` double-click upload deduplication
   returning `200` with existing ID, validated query bounds
   `limit <= 50` / `offset <= 10_000` / `q.length <= 120` + SQLite/D1
-  `?mode=solo|online|lan` & `?minFaan=0..100` filters, metadata list
+  `?mode=solo|online|lan` & `?minFaan=0..100` filters, batched
+  `SELECT COUNT(*)` pagination returning exact `totalCount` & `hasMore`
   with lightweight `handsCount`/`maxFaan`/`mode` extraction, strong `ETag`
   + `If-None-Match` (incl. `*`) → `304 Not Modified` short-circuit before
   D1, bounded 60 s per-`(IP, replayId)` view-count deduplication,
