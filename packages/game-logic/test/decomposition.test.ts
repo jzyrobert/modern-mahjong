@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  SCORING_RULES,
   buildWall,
   decomposeWinningHand,
   describeHandStructure,
   evaluateCustomHand,
+  faceKey,
+  isWinning,
   parseHandNotation,
   shanten,
   shuffle,
@@ -99,6 +102,98 @@ describe('decomposeWinningHand', () => {
     expect(res.decomposition?.kind).toBe('standard');
     if (res.decomposition?.kind === 'standard') {
       expect(res.decomposition.groups).toHaveLength(4);
+    }
+  });
+
+  it('cross-validates decomposeWinningHand across all 33 SCORING_RULES catalog examples with 100% tile conservation', () => {
+    expect(SCORING_RULES.length).toBe(33);
+
+    for (const rule of SCORING_RULES) {
+      const fullConcealed = [...rule.example.concealed, rule.example.winningTile];
+      const melds = rule.example.melds;
+      const rulesPatch = {
+        allowSevenPairs: true,
+        allowThirteenOrphans: true,
+        extendedYaku: true,
+      };
+
+      expect(
+        isWinning({
+          hand: fullConcealed,
+          exposedMelds: melds.length,
+          allowSevenPairs: true,
+          allowThirteenOrphans: true,
+        }),
+        `${rule.name} must be winning`,
+      ).toBe(true);
+
+      const decomp = decomposeWinningHand(fullConcealed, melds, rulesPatch);
+      expect(decomp, `${rule.name} must produce a non-null decomposition`).not.toBeNull();
+      if (!decomp) continue;
+
+      const expectedFaces = [...fullConcealed, ...melds.flatMap((m) => m.tiles)]
+        .map(faceKey)
+        .sort((a, b) => a - b);
+
+      if (rule.name === '七對子') {
+        expect(decomp.kind).toBe('seven-pairs');
+        if (decomp.kind === 'seven-pairs') {
+          expect(decomp.pairs).toHaveLength(7);
+          const gotFaces = decomp.pairs
+            .flat()
+            .map(faceKey)
+            .sort((a, b) => a - b);
+          expect(gotFaces).toEqual(expectedFaces);
+        }
+      } else if (rule.name === '十三幺') {
+        expect(decomp.kind).toBe('thirteen-orphans');
+        if (decomp.kind === 'thirteen-orphans') {
+          expect(decomp.singles).toHaveLength(12);
+          expect(decomp.pair).toHaveLength(2);
+          const gotFaces = [...decomp.singles, ...decomp.pair].map(faceKey).sort((a, b) => a - b);
+          expect(gotFaces).toEqual(expectedFaces);
+        }
+      } else {
+        expect(decomp.kind, `${rule.name} must decompose as standard`).toBe('standard');
+        if (decomp.kind !== 'standard') continue;
+        expect(decomp.groups).toHaveLength(4);
+        expect(decomp.pair).toHaveLength(2);
+        expect(faceKey(decomp.pair[0])).toBe(faceKey(decomp.pair[1]));
+
+        const gotFaces = [...decomp.groups.flatMap((g) => g.tiles), ...decomp.pair]
+          .map(faceKey)
+          .sort((a, b) => a - b);
+        expect(gotFaces, `${rule.name} must conserve 100% of tile faces`).toEqual(expectedFaces);
+
+        // Pattern-specific structural assertions.
+        if (rule.name === '平和') {
+          expect(decomp.groups.every((g) => g.type === 'run')).toBe(true);
+        } else if (
+          rule.name === '對對和' ||
+          rule.name === '四暗刻' ||
+          rule.name === '清么九' ||
+          rule.name === '混么九' ||
+          rule.name === '字一色' ||
+          rule.name === '大四喜'
+        ) {
+          expect(decomp.groups.every((g) => g.type === 'triplet' || g.type === 'gang')).toBe(true);
+        } else if (rule.name === '四槓子') {
+          expect(decomp.groups.every((g) => g.type === 'gang')).toBe(true);
+        } else if (rule.name === '三暗刻') {
+          const concealedTrips = decomp.groups.filter(
+            (g) => (!g.open && g.type === 'triplet') || g.concealedGang === true,
+          ).length;
+          expect(concealedTrips).toBeGreaterThanOrEqual(3);
+        } else if (rule.name === '一條龍') {
+          const runStarts = new Set(
+            decomp.groups.filter((g) => g.type === 'run').map((g) => faceKey(g.tiles[0]!)),
+          );
+          const hasStraight = [0, 9, 18].some(
+            (base) => runStarts.has(base) && runStarts.has(base + 3) && runStarts.has(base + 6),
+          );
+          expect(hasStraight).toBe(true);
+        }
+      }
     }
   });
 });
