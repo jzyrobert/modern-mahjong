@@ -1,8 +1,15 @@
 import { parseInviteQuery } from '@/src/net/invite-url';
 import { fetchLobbySummary, formatLiveActivityLabel } from '@/src/net/lobby-filters';
+import { fetchRoomPreview, formatRoomPreviewLabel } from '@/src/net/room-preview';
 import { resolveServerHost } from '@/src/net/server-host';
 import { useTransport } from '@/src/net/transport-context';
-import { BOT_LABELS, type LobbyAggregateSummary, generateMatchCode } from '@mahjong/protocol';
+import {
+  BOT_LABELS,
+  type LobbyAggregateSummary,
+  type LobbySummary,
+  generateMatchCode,
+  normalizeMatchCode,
+} from '@mahjong/protocol';
 import { useRouter } from 'expo-router';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Platform, ScrollView, Text, View, useWindowDimensions } from 'react-native';
@@ -85,6 +92,7 @@ function DesktopLobby() {
   const [quickMatchError, setQuickMatchError] = useState<string | null>(null);
   const [replayCount, setReplayCount] = useState(0);
   const [liveSummary, setLiveSummary] = useState<LobbyAggregateSummary | null>(null);
+  const [roomPreview, setRoomPreview] = useState<LobbySummary | null>(null);
   const lobbyFaanMin = useGame((s) => s.settings.lobbyRulePrefs.faanMin);
   const inviteHandledRef = useRef(false);
   const { canHostLan, hostStatus, hostError, onHostLan } = useLanHost(transport);
@@ -115,6 +123,38 @@ function DesktopLobby() {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    const normalized = normalizeMatchCode(code);
+    if (!normalized) {
+      setRoomPreview(null);
+      return;
+    }
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    let active = true;
+    const timer = setTimeout(() => {
+      void fetchRoomPreview(resolveServerHost(), normalized, {
+        ...(controller ? { signal: controller.signal } : {}),
+      }).then((res) => {
+        if (!active) return;
+        setRoomPreview(res.status === 'found' ? res.lobby : null);
+      });
+    }, 250);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      controller?.abort();
+    };
+  }, [code]);
+
+  const roomPreviewLabel = roomPreview
+    ? formatRoomPreviewLabel(roomPreview, {
+        open: t.roomPreviewOpen,
+        inProgress: t.roomPreviewInProgress,
+        hostFallback: t.roomPreviewHostFallback,
+        faanUnit: t.tenpaiFaanUnit,
+      })
+    : null;
 
   const liveActivityLabel = formatLiveActivityLabel(liveSummary, {
     open: t.lobbyLiveOpen,
@@ -175,6 +215,14 @@ function DesktopLobby() {
       >
         {t.joinMatch}
       </GoldButton>
+      {roomPreviewLabel ? (
+        <View
+          testID="invite-room-preview"
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}
+        >
+          <Pill tone="gold">{roomPreviewLabel}</Pill>
+        </View>
+      ) : null}
       {inviteHint ? (
         <Text style={[TYPE.small, { color: MENU.goldHi }]} testID="invite-query-hint">
           {inviteHint}

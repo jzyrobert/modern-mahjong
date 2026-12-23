@@ -40,7 +40,9 @@ import { LobbyBackdrop } from '../menu/LobbyBackdrop';
 import { GlassButton, GoldButton, Pill } from '../menu/MenuButtons';
 import { ChevronLeftIcon, TrophyIcon } from '../menu/icons';
 import { MENU, TYPE, heading } from '../menu/theme';
+import { ClaimComparisonCard } from '../replay/ClaimComparisonCard';
 import { DiscardComparisonCard } from '../replay/DiscardComparisonCard';
+import { buildPuzzleClaimComparison } from '../replay/claimCompareHelpers';
 import { buildPuzzleDiscardComparison } from '../replay/discardCompareHelpers';
 import { resolveScoreRuleTooltip } from '../scoreRuleTooltip';
 import { formatClaimChoice, gradeClaimChoice } from './claimPuzzleHelpers';
@@ -856,6 +858,13 @@ function ClaimOrPassCard({
   const { t } = useI18n();
   const answered = pickedKind !== null;
   const graded = answered ? gradeClaimChoice(puzzle, pickedKind) : null;
+  const claimComparison = useMemo(
+    () =>
+      pickedKind !== null && graded && !graded.isOptimal
+        ? buildPuzzleClaimComparison(puzzle, pickedKind)
+        : null,
+    [puzzle, pickedKind, graded],
+  );
 
   return (
     <GlassCard style={{ padding: 18, gap: 16 }}>
@@ -977,6 +986,13 @@ function ClaimOrPassCard({
               : `Best call was ${formatClaimChoice(graded.optimalKind)}`}
           </Text>
           <Text style={[TYPE.body, { color: MENU.text }]}>{puzzle.explanation}</Text>
+          {claimComparison ? (
+            <ClaimComparisonCard
+              comparison={claimComparison}
+              chosenLabel={t.compareYourPickLabel}
+              testID="puzzle-claim-compare"
+            />
+          ) : null}
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             <GoldButton size="sm" onPress={onNextRandom}>
               {t.puzzleNextRandom}
