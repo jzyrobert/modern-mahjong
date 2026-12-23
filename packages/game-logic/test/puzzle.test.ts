@@ -264,3 +264,107 @@ describe('generatePatternQuiz', () => {
     expect(seenRules.size).toBeGreaterThanOrEqual(15);
   });
 });
+
+describe('365-day calendar diversity, difficulty tiers, tactical tags & latency audit (2026)', () => {
+  const DATES_2026: string[] = (() => {
+    const out: string[] = [];
+    const d = new Date('2026-01-01T00:00:00Z');
+    for (let i = 0; i < 365; i++) {
+      out.push(d.toISOString().slice(0, 10));
+      d.setUTCDate(d.getUTCDate() + 1);
+    }
+    return out;
+  })();
+
+  const VALID_DIFFICULTIES = new Set(['club', 'parlor', 'master']);
+
+  it('produces balanced claim-or-pass optimal actions (pass/chi/peng/gang/hu), valid metadata, and fast generation across all 365 days', () => {
+    // Warm up JIT.
+    generateTacticalPuzzle('2026-01-01', { kind: 'best-discard' });
+    generateTacticalPuzzle('2026-01-01', { kind: 'find-waits' });
+    generateTacticalPuzzle('2026-01-01', { kind: 'claim-or-pass' });
+    generatePatternQuiz('2026-01-01');
+
+    const claimCounts: Record<string, number> = { pass: 0, chi: 0, peng: 0, gang: 0, hu: 0 };
+    const discardDiffs = new Set<string>();
+    const waitsDiffs = new Set<string>();
+    const claimDiffs = new Set<string>();
+    const quizDiffs = new Set<string>();
+    const discardHands = new Set<string>();
+    const waitsHands = new Set<string>();
+    const claimHands = new Set<string>();
+    const quizRules = new Set<string>();
+
+    const t0 = performance.now();
+    for (const date of DATES_2026) {
+      const bd = generateTacticalPuzzle(date, { kind: 'best-discard' });
+      expect(VALID_DIFFICULTIES.has(bd.difficulty ?? '')).toBe(true);
+      expect((bd.tacticalTag ?? '').length).toBeGreaterThan(0);
+      discardDiffs.add(bd.difficulty!);
+      discardHands.add(bd.hand.map(tileId).join(','));
+
+      const fw = generateTacticalPuzzle(date, { kind: 'find-waits' });
+      expect(VALID_DIFFICULTIES.has(fw.difficulty ?? '')).toBe(true);
+      expect((fw.tacticalTag ?? '').length).toBeGreaterThan(0);
+      waitsDiffs.add(fw.difficulty!);
+      waitsHands.add(fw.hand.map(tileId).join(','));
+
+      const cp = generateTacticalPuzzle(date, { kind: 'claim-or-pass' });
+      expect(VALID_DIFFICULTIES.has(cp.difficulty ?? '')).toBe(true);
+      expect((cp.tacticalTag ?? '').length).toBeGreaterThan(0);
+      expect(cp.legalClaims).toContain(cp.optimalClaim.kind);
+      expect(cp.analysis.grade).toBe('optimal');
+      claimDiffs.add(cp.difficulty!);
+      claimCounts[cp.optimalClaim.kind] = (claimCounts[cp.optimalClaim.kind] ?? 0) + 1;
+      claimHands.add(`${cp.hand.map(tileId).join(',')}|${cp.optimalClaim.kind}`);
+
+      const pq = generatePatternQuiz(date);
+      expect(VALID_DIFFICULTIES.has(pq.difficulty ?? '')).toBe(true);
+      expect((pq.tacticalTag ?? '').length).toBeGreaterThan(0);
+      quizDiffs.add(pq.difficulty!);
+      quizRules.add(pq.featuredRule);
+
+      // Score-faan distractors must be strictly unique, sorted, plausible, and within [faanMin, faanMax].
+      const fMin = pq.rules.faanMin;
+      const fMax = pq.rules.faanMax ?? 13;
+      expect(pq.choices).toHaveLength(4);
+      expect(new Set(pq.choices).size).toBe(4);
+      expect(pq.choices).toContain(pq.correctFaan);
+      for (let j = 0; j < pq.choices.length; j++) {
+        const val = pq.choices[j]!;
+        expect(val).toBeGreaterThanOrEqual(fMin);
+        expect(val).toBeLessThanOrEqual(fMax);
+        expect(Math.abs(val - pq.correctFaan)).toBeLessThanOrEqual(6);
+        if (j > 0) expect(val).toBeGreaterThan(pq.choices[j - 1]!);
+      }
+    }
+    const avgMs = (performance.now() - t0) / (DATES_2026.length * 4);
+    expect(avgMs).toBeLessThan(10);
+
+    // Every optimal claim action appears in a healthy share (no single-answer skew).
+    for (const kind of ['pass', 'chi', 'peng', 'gang', 'hu'] as const) {
+      expect(claimCounts[kind], `claim kind "${kind}" count`).toBeGreaterThanOrEqual(30);
+      expect(claimCounts[kind], `claim kind "${kind}" max skew`).toBeLessThanOrEqual(140);
+    }
+
+    // All 3 difficulty tiers ('club' | 'parlor' | 'master') are represented for every puzzle mode.
+    expect(discardDiffs.size).toBe(3);
+    expect(waitsDiffs.size).toBe(3);
+    expect(claimDiffs.size).toBe(3);
+    expect(quizDiffs.size).toBe(3);
+
+    // High calendar uniqueness across all 365 dates.
+    expect(discardHands.size).toBeGreaterThanOrEqual(350);
+    expect(waitsHands.size).toBeGreaterThanOrEqual(350);
+    expect(claimHands.size).toBeGreaterThanOrEqual(320);
+    expect(quizRules.size).toBeGreaterThanOrEqual(25);
+
+    // Determinism spot-check across start/mid/end of year.
+    for (const sampleDate of ['2026-01-01', '2026-06-15', '2026-12-31']) {
+      expect(generateTacticalPuzzle(sampleDate, { kind: 'claim-or-pass' })).toEqual(
+        generateTacticalPuzzle(sampleDate, { kind: 'claim-or-pass' }),
+      );
+      expect(generatePatternQuiz(sampleDate)).toEqual(generatePatternQuiz(sampleDate));
+    }
+  });
+});

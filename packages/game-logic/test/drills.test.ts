@@ -97,6 +97,56 @@ describe('DRILL_CATEGORIES & generateCategoryDrill', () => {
     const avgMs = (performance.now() - t0) / (DRILL_CATEGORIES.length * seedsPerCategory);
     expect(avgMs).toBeLessThan(10);
   });
+
+  it('maintains high 365-day diversity, balanced yakuhai actions, metadata, and fast generation across all 5 drill categories', () => {
+    const dates: string[] = [];
+    const d = new Date('2026-01-01T00:00:00Z');
+    for (let i = 0; i < 365; i++) {
+      dates.push(d.toISOString().slice(0, 10));
+      d.setUTCDate(d.getUTCDate() + 1);
+    }
+
+    const validDiffs = new Set(['club', 'parlor', 'master']);
+    const uniqueHands: Record<string, Set<string>> = {};
+    for (const cat of DRILL_CATEGORIES) uniqueHands[cat.id] = new Set();
+    const yakuhaiActions: Record<string, number> = { pass: 0, peng: 0 };
+
+    // Warm up JIT.
+    for (const cat of DRILL_CATEGORIES) generateCategoryDrill(cat.id, '2026-01-01');
+
+    const t0 = performance.now();
+    for (const date of dates) {
+      for (const cat of DRILL_CATEGORIES) {
+        const drill = generateCategoryDrill(cat.id, date);
+        expect(validDiffs.has(drill.difficulty ?? '')).toBe(true);
+        expect((drill.tacticalTag ?? '').length).toBeGreaterThan(0);
+        uniqueHands[cat.id]!.add(drill.hand.map(tileId).join(','));
+
+        if (drill.category === 'yakuhai-timing') {
+          yakuhaiActions[drill.optimalClaim.kind] =
+            (yakuhaiActions[drill.optimalClaim.kind] ?? 0) + 1;
+        } else if (drill.category === 'defense-folding') {
+          expect(drill.opponentMelds?.length).toBe(3);
+          expect(drill.opponentDiscards?.length).toBeGreaterThanOrEqual(2);
+          for (const opt of drill.optimalTiles) {
+            expect(drill.opponentDiscards?.some((disc) => sameFace(disc, opt))).toBe(true);
+          }
+        }
+      }
+    }
+    const avgMs = (performance.now() - t0) / (dates.length * DRILL_CATEGORIES.length);
+    expect(avgMs).toBeLessThan(10);
+
+    // Every drill category generates >= 300 distinct hands across 365 calendar days.
+    for (const cat of DRILL_CATEGORIES) {
+      expect(uniqueHands[cat.id]!.size, `${cat.id} unique 365-day hands`).toBeGreaterThanOrEqual(
+        300,
+      );
+    }
+    // Yakuhai timing drill balances peng vs pass without skewing to one answer.
+    expect(yakuhaiActions.peng).toBeGreaterThanOrEqual(120);
+    expect(yakuhaiActions.pass).toBeGreaterThanOrEqual(120);
+  });
 });
 
 describe('evaluateHandEfficiency & classifyWaitShape 50-seed fuzz', () => {

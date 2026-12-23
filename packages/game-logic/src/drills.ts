@@ -2,7 +2,7 @@ import { type ClaimAnalysis, analyzeClaimDecision } from './analysis.js';
 import { canScoredHu, legalClaimsFor } from './claims.js';
 import type { Meld } from './hand.js';
 import { rankDiscards, ukeire } from './heuristic.js';
-import { generateTacticalPuzzle } from './puzzle.js';
+import { type PuzzleDifficulty, generateTacticalPuzzle } from './puzzle.js';
 import { mulberry32 } from './rng.js';
 import { type WaitShapeInfo, classifyWaitShape } from './scoring-tenpai.js';
 import { sevenPairsShanten, shanten } from './shanten.js';
@@ -84,6 +84,8 @@ export interface WaitReadingDrill {
   waitShape: WaitShapeInfo;
   ukeire: number;
   explanation: string;
+  difficulty?: PuzzleDifficulty;
+  tacticalTag?: string;
 }
 
 export interface DiscardDrill {
@@ -100,6 +102,8 @@ export interface DiscardDrill {
   /** Verified optimal discard face(s). */
   optimalTiles: Tile[];
   explanation: string;
+  difficulty?: PuzzleDifficulty;
+  tacticalTag?: string;
 }
 
 export interface YakuhaiTimingDrill {
@@ -116,6 +120,8 @@ export interface YakuhaiTimingDrill {
   optimalClaim: Claim;
   analysis: ClaimAnalysis;
   explanation: string;
+  difficulty?: PuzzleDifficulty;
+  tacticalTag?: string;
 }
 
 export type CategoryDrill = WaitReadingDrill | DiscardDrill | YakuhaiTimingDrill;
@@ -207,6 +213,8 @@ function buildWaitReadingDrill(seedKey: string): WaitReadingDrill {
     waitShape,
     ukeire: base.ukeire,
     explanation: `${waitShape.chinese} (${waitShape.english}): ${base.explanation}`,
+    ...(base.difficulty !== undefined ? { difficulty: base.difficulty } : {}),
+    ...(base.tacticalTag !== undefined ? { tacticalTag: base.tacticalTag } : {}),
   };
 }
 
@@ -247,6 +255,8 @@ function buildFlushBuildingDrill(seedKey: string, rand: () => number): DiscardDr
       hand,
       optimalTiles: [floater],
       explanation: `Discard off-suit ${tileLabel(floater)} to reach 混一色 (half-flush) tenpai with ${live} live winning tiles.`,
+      difficulty: live >= 7 ? 'club' : 'parlor',
+      tacticalTag: 'half-flush-cut',
     };
   }
 
@@ -277,6 +287,8 @@ function buildFlushBuildingDrill(seedKey: string, rand: () => number): DiscardDr
     hand,
     optimalTiles: [floater],
     explanation: `Discard off-suit ${tileLabel(floater)} to lock in 混一色 tenpai.`,
+    difficulty: 'club',
+    tacticalTag: 'half-flush-cut',
   };
 }
 
@@ -316,20 +328,26 @@ function buildYakuhaiTimingDrill(seedKey: string, rand: () => number): YakuhaiTi
       }
     } else {
       // Disciplined pass under faanMin: 3 when left neighbor offers an off-suit non-yakuhai chi.
-      const t1 = bag.takeSuit(s1, 1);
-      const t2 = bag.takeSuit(s1, 2);
-      const t3 = bag.takeSuit(s1, 4);
-      const t4 = bag.takeSuit(s1, 5);
-      const t5 = bag.takeSuit(s1, 7);
-      const t6 = bag.takeSuit(s1, 8);
-      const c1 = bag.takeSuit(s2, 2);
-      const c2 = bag.takeSuit(s2, 3);
-      const disc = bag.takeSuit(s2, 4);
-      const t7 = bag.takeSuit(s3, 5);
-      const t8 = bag.takeSuit(s3, 6);
-      const t9 = bag.takeSuit(s3, 8);
-      const w1 = bag.takeHonor('W');
-      const w2 = bag.takeHonor('W');
+      const nonValueWinds: readonly Honor[] = ['S', 'W', 'N'];
+      const offWind = nonValueWinds[Math.floor(rand() * nonValueWinds.length)]!;
+      const shift1 = Math.floor(rand() * 2); // 0 or 1
+      const chiBase = 2 + Math.floor(rand() * 5); // 2..6
+      const s3Base = 2 + Math.floor(rand() * 5); // 2..6
+      const s3Tail = s3Base <= 4 ? 8 + Math.floor(rand() * 2) : 1 + Math.floor(rand() * 2);
+      const t1 = bag.takeSuit(s1, 1 + shift1);
+      const t2 = bag.takeSuit(s1, 2 + shift1);
+      const t3 = bag.takeSuit(s1, 4 + shift1);
+      const t4 = bag.takeSuit(s1, 5 + shift1);
+      const t5 = bag.takeSuit(s1, 7 + shift1);
+      const t6 = bag.takeSuit(s1, 8 + shift1);
+      const c1 = bag.takeSuit(s2, chiBase);
+      const c2 = bag.takeSuit(s2, chiBase + 1);
+      const disc = bag.takeSuit(s2, chiBase + 2);
+      const t7 = bag.takeSuit(s3, s3Base);
+      const t8 = bag.takeSuit(s3, s3Base + 1);
+      const t9 = bag.takeSuit(s3, s3Tail);
+      const w1 = bag.takeHonor(offWind);
+      const w2 = bag.takeHonor(offWind);
       if (t1 && t2 && t3 && t4 && t5 && t6 && c1 && c2 && disc && t7 && t8 && t9 && w1 && w2) {
         hand = [t1, t2, t3, t4, t5, t6, c1, c2, t7, t8, t9, w1, w2];
         discardedTile = disc;
@@ -377,6 +395,8 @@ function buildYakuhaiTimingDrill(seedKey: string, rand: () => number): YakuhaiTi
         probe.bestClaim.kind === 'peng'
           ? `Call Peng on ${tileLabel(discardedTile)} to lock a 1-faan yakuhai triplet and advance toward tenpai.`
           : `Pass on ${tileLabel(discardedTile)}: opening a non-yakuhai chi breaks your concealed hand under ${rules.faanMin}-faan minimum.`,
+      difficulty: probe.bestClaim.kind === 'pass' ? 'master' : 'parlor',
+      tacticalTag: probe.bestClaim.kind === 'peng' ? 'yakuhai-peng' : 'faan-discipline-pass',
     };
   }
 
@@ -414,6 +434,8 @@ function buildYakuhaiTimingDrill(seedKey: string, rand: () => number): YakuhaiTi
     optimalClaim: { kind: 'peng' },
     analysis,
     explanation: 'Call Peng on Z to secure a 1-faan dragon triplet and advance into tenpai.',
+    difficulty: 'parlor',
+    tacticalTag: 'yakuhai-peng',
   };
 }
 
@@ -488,6 +510,8 @@ function buildSevenPairsDrill(seedKey: string, rand: () => number): DiscardDrill
       hand: sorted,
       optimalTiles,
       explanation: `Discard singleton ${optNames} to keep all 6 pairs and reach 七對子 tenpai (${best.ukeire} live copies).`,
+      difficulty: optimalTiles.length === 1 ? 'parlor' : 'club',
+      tacticalTag: 'seven-pairs-tenpai',
     };
   }
 
@@ -519,62 +543,213 @@ function buildSevenPairsDrill(seedKey: string, rand: () => number): DiscardDrill
     hand,
     optimalTiles: [s1, s2],
     explanation: `Discard singleton ${tileLabel(s1)} or ${tileLabel(s2)} to reach 七對子 tenpai.`,
+    difficulty: 'club',
+    tacticalTag: 'seven-pairs-tenpai',
   };
 }
 
 function buildDefenseFoldingDrill(seedKey: string, rand: () => number): DiscardDrill {
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const bag = new DrillTileBag();
+    const threatSuit = SUITS[Math.floor(rand() * 3)]!;
+    const safeSuit1 = SUITS[(SUITS.indexOf(threatSuit) + 1) % 3]!;
+    const safeSuit2 = SUITS[(SUITS.indexOf(threatSuit) + 2) % 3]!;
+
+    // Build 3 varied exposed melds in `threatSuit` (unmistakable flush threat) while leaving
+    // live middle tiles available for the player's dangerous hand tiles.
+    const lowChiStart = 1 + Math.floor(rand() * 2); // 123 or 234
+    const highChiStart = 6 + Math.floor(rand() * 2); // 678 or 789
+    const tripRank = ([1, 2, 8, 9] as const)[Math.floor(rand() * 4)]!;
+    const m1 = [
+      bag.takeSuit(threatSuit, lowChiStart),
+      bag.takeSuit(threatSuit, lowChiStart + 1),
+      bag.takeSuit(threatSuit, lowChiStart + 2),
+    ];
+    const m2 = [
+      bag.takeSuit(threatSuit, highChiStart),
+      bag.takeSuit(threatSuit, highChiStart + 1),
+      bag.takeSuit(threatSuit, highChiStart + 2),
+    ];
+    const m3 = [
+      bag.takeSuit(threatSuit, tripRank),
+      bag.takeSuit(threatSuit, tripRank),
+      bag.takeSuit(threatSuit, tripRank),
+    ];
+    if (m1.some((t) => !t) || m2.some((t) => !t) || m3.some((t) => !t)) continue;
+    const opponentMelds: Meld[] = [
+      { kind: 'chi', tiles: m1 as Tile[], from: 0 },
+      { kind: 'chi', tiles: m2 as Tile[], from: 0 },
+      { kind: 'peng', tiles: m3 as Tile[], from: 2 },
+    ];
+
+    // Pick a single 100% safe terminal genbutsu face shared between `opponentDiscards` and `hand`
+    // so it is strictly the global lowest-danger tile against all 3 seats simultaneously.
+    const genbutsuSuit = rand() < 0.5 ? safeSuit1 : safeSuit2;
+    const otherSafeSuit = genbutsuSuit === safeSuit1 ? safeSuit2 : safeSuit1;
+    const safeRanks = [1, 9] as const;
+    const safeRank = safeRanks[Math.floor(rand() * safeRanks.length)]!;
+    const genbutsuDiscard = bag.takeSuit(genbutsuSuit, safeRank);
+    const genbutsuInHand = bag.takeSuit(genbutsuSuit, safeRank);
+    if (!genbutsuDiscard || !genbutsuInHand) continue;
+
+    // Additional opponent discards that will NOT appear in the player's hand so `genbutsuInHand`
+    // remains the unique 100% safe genbutsu answer.
+    const extraRanks: number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+    for (let i = extraRanks.length - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      const tmp = extraRanks[i]!;
+      extraRanks[i] = extraRanks[j]!;
+      extraRanks[j] = tmp;
+    }
+    const oppExtra1 = bag.takeSuit(otherSafeSuit, extraRanks[0]!);
+    const oppExtra2 = bag.takeSuit(otherSafeSuit, extraRanks[1]!);
+    if (!oppExtra1 || !oppExtra2) continue;
+    const opponentDiscards = [genbutsuDiscard, oppExtra1, oppExtra2];
+    const oppDiscardKeys = new Set(opponentDiscards.map(faceKey));
+
+    // Player's disconnected >= 2-shanten hand: 1 safe genbutsu + 3 live threatSuit middle tiles
+    // + 7 varied off-suit tiles + 3 honors = 14 tiles.
+    const threatRanks = [3, 4, 5, 6, 7];
+    for (let i = threatRanks.length - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      const tmp = threatRanks[i]!;
+      threatRanks[i] = threatRanks[j]!;
+      threatRanks[j] = tmp;
+    }
+    const handTiles: Tile[] = [genbutsuInHand];
+    let ok = true;
+    for (let i = 0; i < 3; i++) {
+      const t = bag.takeSuit(threatSuit, threatRanks[i]!);
+      if (!t) {
+        ok = false;
+        break;
+      }
+      handTiles.push(t);
+    }
+
+    const genSuitPool = [1, 2, 3, 4, 5, 6, 7, 8, 9].filter(
+      (r) =>
+        Math.abs(r - safeRank) >= 2 &&
+        !oppDiscardKeys.has(faceKey({ kind: 'suit', suit: genbutsuSuit, rank: r as 1, copy: 0 })),
+    );
+    for (let i = genSuitPool.length - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      const tmp = genSuitPool[i]!;
+      genSuitPool[i] = genSuitPool[j]!;
+      genSuitPool[j] = tmp;
+    }
+    for (let i = 0; i < 3; i++) {
+      const t = bag.takeSuit(genbutsuSuit, genSuitPool[i]!);
+      if (!t || oppDiscardKeys.has(faceKey(t))) {
+        ok = false;
+        break;
+      }
+      handTiles.push(t);
+    }
+
+    // Avoid tiles in `otherSafeSuit` that are suji (`±3`) to opponent's extra discards so
+    // `genbutsuInHand` remains unambiguously the safest tile in hand.
+    const oppExtraRanks = new Set([extraRanks[0]!, extraRanks[1]!]);
+    const otherSuitPool = extraRanks
+      .slice(2)
+      .filter((r) => !oppExtraRanks.has(r - 3) && !oppExtraRanks.has(r + 3));
+    if (otherSuitPool.length < 4) continue;
+    for (let i = 0; i < 4; i++) {
+      const t = bag.takeSuit(otherSafeSuit, otherSuitPool[i]!);
+      if (!t || oppDiscardKeys.has(faceKey(t))) {
+        ok = false;
+        break;
+      }
+      handTiles.push(t);
+    }
+
+    const honorPool = [...HONORS];
+    for (let i = honorPool.length - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      const tmp = honorPool[i]!;
+      honorPool[i] = honorPool[j]!;
+      honorPool[j] = tmp;
+    }
+    for (let i = 0; i < 3; i++) {
+      const t = bag.takeHonor(honorPool[i]!);
+      if (!t) {
+        ok = false;
+        break;
+      }
+      handTiles.push(t);
+    }
+
+    if (!ok || handTiles.length !== 14) continue;
+    const sorted = sortHand(handTiles);
+    const handShanten = shanten({ hand: sorted });
+    if (handShanten < 3) continue;
+
+    return {
+      kind: 'discard',
+      category: 'defense-folding',
+      seedKey,
+      prompt: `Opponent shows 3 exposed ${threatSuit} melds late in the hand. Pick the 100% safe genbutsu discard to fold.`,
+      hand: sorted,
+      opponentMelds,
+      opponentDiscards,
+      optimalTiles: [genbutsuInHand],
+      explanation: `Fold with ${tileLabel(genbutsuInHand)} (100% safe genbutsu already discarded by the threatening ${threatSuit}-flush opponent) instead of feeding live ${threatSuit} tiles.`,
+      difficulty: handShanten === 3 ? 'parlor' : 'club',
+      tacticalTag: 'genbutsu-fold',
+    };
+  }
+
+  // Deterministic guaranteed fallback.
   const bag = new DrillTileBag();
-  const threatSuit = SUITS[Math.floor(rand() * 3)]!;
-  const safeSuit1 = SUITS[(SUITS.indexOf(threatSuit) + 1) % 3]!;
-  const safeSuit2 = SUITS[(SUITS.indexOf(threatSuit) + 2) % 3]!;
-
-  // Opponent shows 3 exposed melds in `threatSuit` (unmistakable flush threat!).
-  const m1 = [
-    bag.takeSuit(threatSuit, 1)!,
-    bag.takeSuit(threatSuit, 2)!,
-    bag.takeSuit(threatSuit, 3)!,
-  ];
-  const m2 = [
-    bag.takeSuit(threatSuit, 7)!,
-    bag.takeSuit(threatSuit, 8)!,
-    bag.takeSuit(threatSuit, 9)!,
-  ];
-  const m3 = [
-    bag.takeSuit(threatSuit, 9)!,
-    bag.takeSuit(threatSuit, 9)!,
-    bag.takeSuit(threatSuit, 9)!,
-  ];
+  const threatSuit: Suit = 'man';
   const opponentMelds: Meld[] = [
-    { kind: 'chi', tiles: m1, from: 0 },
-    { kind: 'chi', tiles: m2, from: 0 },
-    { kind: 'peng', tiles: m3, from: 2 },
+    {
+      kind: 'chi',
+      tiles: [
+        bag.takeSuit(threatSuit, 1)!,
+        bag.takeSuit(threatSuit, 2)!,
+        bag.takeSuit(threatSuit, 3)!,
+      ],
+      from: 0,
+    },
+    {
+      kind: 'chi',
+      tiles: [
+        bag.takeSuit(threatSuit, 7)!,
+        bag.takeSuit(threatSuit, 8)!,
+        bag.takeSuit(threatSuit, 9)!,
+      ],
+      from: 0,
+    },
+    {
+      kind: 'peng',
+      tiles: [
+        bag.takeSuit(threatSuit, 9)!,
+        bag.takeSuit(threatSuit, 9)!,
+        bag.takeSuit(threatSuit, 9)!,
+      ],
+      from: 2,
+    },
   ];
-
-  // Safe genbutsu already discarded by the threatening opponent.
-  const safeRank = ([1, 9] as const)[Math.floor(rand() * 2)]!;
-  const genbutsuDiscard = bag.takeSuit(safeSuit1, safeRank)!;
-  const genbutsuInHand = bag.takeSuit(safeSuit1, safeRank)!;
-  const oppExtra = bag.takeSuit(safeSuit2, 2)!;
-  const opponentDiscards = [genbutsuDiscard, oppExtra];
-
-  // Player's disconnected >= 2-shanten hand with live dangerous threatSuit middle tiles + safe genbutsu.
+  const genbutsuDiscard = bag.takeSuit('pin', 9)!;
+  const genbutsuInHand = bag.takeSuit('pin', 9)!;
+  const opponentDiscards = [genbutsuDiscard, bag.takeSuit('sou', 2)!];
   const hand = sortHand([
     genbutsuInHand,
     bag.takeSuit(threatSuit, 4)!,
     bag.takeSuit(threatSuit, 5)!,
     bag.takeSuit(threatSuit, 6)!,
-    bag.takeSuit(safeSuit1, 3)!,
-    bag.takeSuit(safeSuit1, 5)!,
-    bag.takeSuit(safeSuit1, 7)!,
-    bag.takeSuit(safeSuit2, 1)!,
-    bag.takeSuit(safeSuit2, 4)!,
-    bag.takeSuit(safeSuit2, 6)!,
-    bag.takeSuit(safeSuit2, 9)!,
+    bag.takeSuit('pin', 3)!,
+    bag.takeSuit('pin', 5)!,
+    bag.takeSuit('pin', 7)!,
+    bag.takeSuit('sou', 1)!,
+    bag.takeSuit('sou', 4)!,
+    bag.takeSuit('sou', 6)!,
+    bag.takeSuit('sou', 9)!,
     bag.takeHonor('E')!,
     bag.takeHonor('S')!,
     bag.takeHonor('W')!,
   ]);
-
   return {
     kind: 'discard',
     category: 'defense-folding',
@@ -585,6 +760,8 @@ function buildDefenseFoldingDrill(seedKey: string, rand: () => number): DiscardD
     opponentDiscards,
     optimalTiles: [genbutsuInHand],
     explanation: `Fold with ${tileLabel(genbutsuInHand)} (100% safe genbutsu already discarded by the threatening ${threatSuit}-flush opponent) instead of feeding live ${threatSuit} tiles.`,
+    difficulty: 'club',
+    tacticalTag: 'genbutsu-fold',
   };
 }
 
