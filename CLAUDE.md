@@ -12,8 +12,9 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   fuzzing. State, modular scoring (`scoring-{patterns,core,tenpai}.ts`,
   incl. opt-in `extendedYaku`), fast `Uint8Array` shanten, claims,
   openings, named `RULE_PRESETS`, `classifyWaitShape`,
-  `getTurnCoachingHint`, `tenpaiWaitBreakdown`, `computeDiscardDangerMap`
-  / `assessTileDanger` (`danger.ts`), replay analysis +
+  `getTurnCoachingHint` + `suggestYakuTargets`, `tenpaiWaitBreakdown`,
+  `computeDiscardDangerMap` / `assessTileDanger` / `summarizeFrameDanger`
+  (`danger.ts`), replay analysis + `analyzeMatchFrames` /
   `buildDecisionHeatmap` / `compareSeatAccuracy` /
   `evaluateHandEfficiency`, `generateTacticalPuzzle` (incl.
   `'claim-or-pass'`), and `DRILL_CATEGORIES`.
@@ -470,12 +471,14 @@ short edge is near the breakpoint and the keyboard opens.
   Waits grading, Replay Review + "Guess my move", Extended HK Yaku toggle
   — `shard-2`), `apps/client/e2e/wave78-features.spec.ts` (`/puzzle`
   Claim-or-Pass mode, one-tap HK Rule Presets + Solo `CoachingHintBar`,
-  replay heatmap + 4-seat accuracy + Community tab — `shard-3`), and
+  replay heatmap + 4-seat accuracy + Community tab — `shard-3`),
   `apps/client/e2e/wave910-features.spec.ts` (`/puzzle` 5-category Skill
   Drills, Replay Opening-Hand Efficiency, desktop `ShortcutsModal` `?` &
-  `H` hotkey — `shard-4`), and `apps/client/e2e/wave13-features.spec.ts`
-  (3D tutorial `phone-small` `TurnChip` suppression & `phone-landscape`
-  tight-card fit — `shard-1`). Multi-route Lighthouse CI
+  `H` hotkey — `shard-4`), `apps/client/e2e/wave13-features.spec.ts` (3D
+  tutorial `phone-small` `TurnChip` suppression & `phone-landscape`
+  tight-card fit — `shard-1`), and `apps/client/e2e/wave1415-features.spec.ts`
+  (Replay Discard Danger Heatmap, Yaku Coaching Targets, `/learn` & `/tiles`
+  `zh-HK` i18n — `shard-2`). Multi-route Lighthouse CI
   (`apps/client/lighthouserc.json`) checks `/`, `/learn`, `/tiles`, and
   `/puzzle`. `.github/dependabot.yml` guards Expo SDK 54 compatibility by
   ignoring major-version bumps on SDK-pinned Expo/React/Babel packages.
