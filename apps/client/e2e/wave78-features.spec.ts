@@ -133,7 +133,7 @@ test.describe('Wave 7–8 features: claim puzzles, presets, coaching & replay co
     await page.getByRole('button', { name: 'Start match' }).click();
     const hintBar = page.getByTestId('coaching-hint-bar');
     await expect(hintBar).toBeVisible({ timeout: 10_000 });
-    await expect(hintBar.getByText(/(shanten|Tenpai|TSUMO)/)).toBeVisible();
+    await expect(hintBar.getByText(/(shanten|Tenpai|TSUMO)/).first()).toBeVisible();
 
     // Dismissing hides the hint bar cleanly.
     await page.getByTestId('dismiss-coaching-hint').click();
@@ -162,17 +162,18 @@ test.describe('Wave 7–8 features: claim puzzles, presets, coaching & replay co
     await expect(reviewPanel).not.toBeVisible();
 
     // Return to /replays library and verify Local ↔ Community tab switcher.
+    // Use role queries (which ignore hidden Expo Router <Stack> screens).
     await page.getByRole('button', { name: '← Library' }).click();
     await expect(page.getByRole('heading', { name: 'Replays' })).toBeVisible();
 
-    await page.getByTestId('replays-tab-community').click();
+    await page.getByRole('tab', { name: 'Community' }).click();
     await expect(page.getByTestId('community-replay-controls')).toBeVisible();
     await expect(page.getByTestId('community-search-input')).toBeVisible();
     await page.getByTestId('community-sort-views').click();
     await expect(page.getByTestId('community-sort-views')).toHaveAttribute('aria-checked', 'true');
 
     // Switch back to Local tab — local SOLO replay row reappears.
-    await page.getByTestId('replays-tab-local').click();
+    await page.getByRole('tab', { name: 'Local' }).click();
     await expect(page.getByTestId('community-replay-controls')).not.toBeVisible();
     await expect(page.getByText('SOLO', { exact: true }).first()).toBeVisible();
   });
