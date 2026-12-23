@@ -5,19 +5,24 @@ import {
   BOT_NAME_POOL,
   CODE_ALPHABET,
   type ClientMessage,
+  type CloudReplaySummary,
   type LobbyAggregateSummary,
   type LobbySummary,
   MAX_SPECTATOR_HISTORY,
   PROTOCOL_VERSION,
   type QuickMatchRequest,
+  REPLAY_ENCODINGS,
+  REPLAY_MAX_BYTES,
   REPLAY_MAX_FRAMES,
   REPLAY_MODES,
+  type ReplayEncoding,
   type ReplayMode,
   type ServerMessage,
   type SpectatorFrame,
   type StatsEvent,
   botDisplayName,
   clientMessageSchema,
+  cloudReplaySummarySchema,
   cloudReplayUploadSchema,
   generateMatchCode,
   hasControlCharacters,
@@ -30,6 +35,7 @@ import {
   parseStatsEvent,
   pickRandomBotName,
   quickMatchRequestSchema,
+  replayEncodingSchema,
   replayModeSchema,
   ruleConfigSchema,
   rulePatchSchema,
@@ -475,7 +481,8 @@ describe('protocol — cloudReplayUploadSchema', () => {
     );
     expect(cloudReplayUploadSchema.safeParse({ ...valid, version: 2 }).success).toBe(false);
 
-    // Frame cap (<= REPLAY_MAX_FRAMES = 2000) and recursive prototype-pollution key rejection.
+    // Size cap (256 KiB) & frame cap (<= REPLAY_MAX_FRAMES = 2000) and recursive prototype-pollution key rejection.
+    expect(REPLAY_MAX_BYTES).toBe(256 * 1024);
     expect(REPLAY_MAX_FRAMES).toBe(2000);
     const tooManyFrames = Array.from({ length: REPLAY_MAX_FRAMES + 1 }, (_, i) => ({
       seq: i,
@@ -498,6 +505,130 @@ describe('protocol — cloudReplayUploadSchema', () => {
     expect(hasDangerousObjectKeys({ nested: { constructor: {} } })).toBe(true);
     expect(hasDangerousObjectKeys({ nested: { prototype: {} } })).toBe(true);
     expect(hasDangerousObjectKeys(valid)).toBe(false);
+  });
+
+  it('supports compact delta-v1 envelopes, optional summary bounds, and preserves full-encoding validation', () => {
+    const baseRecord = {
+      header: {
+        matchCode: 'HK888',
+        joinKind: 'online' as const,
+        startedAt: 1000,
+        endedAt: 5000,
+        durationMs: 4000,
+        handsPlayed: 4,
+      },
+      frames: [],
+      bookmarks: [{ seq: 0, kind: 'hand-start', label: 'East 1' }],
+    };
+
+    // Valid compact delta-v1 with object compactFrames, summary, and empty record.frames.
+    const compactObj = cloudReplayUploadSchema.safeParse({
+      version: 1,
+      title: 'Compact Delta Match',
+      encoding: 'delta-v1',
+      summary: { handsCount: 4, maxFaan: 8, mode: 'online' },
+      compactFrames: { base: { seq: 0, state: { phase: 'playing' } }, deltas: [{ seq: 1 }] },
+      record: baseRecord,
+    });
+    expect(compactObj.success).toBe(true);
+    if (compactObj.success) {
+      expect(compactObj.data.encoding).toBe('delta-v1');
+      expect(compactObj.data.summary).toEqual({ handsCount: 4, maxFaan: 8, mode: 'online' });
+      expect(compactObj.data.record.frames).toEqual([]);
+    }
+
+    // Valid compact delta-v1 with array compactFrames and omitted record.frames (defaults to []).
+    const compactArr = cloudReplayUploadSchema.safeParse({
+      version: 1,
+      encoding: 'delta-v1',
+      compactFrames: [{ seq: 0, delta: { phase: 'playing' } }],
+      record: { header: baseRecord.header, bookmarks: baseRecord.bookmarks },
+    });
+    expect(compactArr.success).toBe(true);
+    if (compactArr.success) {
+      expect(compactArr.data.record.frames).toEqual([]);
+    }
+
+    // Explicit encoding: 'full' still requires >= 1 frame in record.frames.
+    expect(
+      cloudReplayUploadSchema.safeParse({
+        version: 1,
+        encoding: 'full',
+        record: baseRecord,
+      }).success,
+    ).toBe(false);
+    expect(
+      cloudReplayUploadSchema.safeParse({
+        version: 1,
+        encoding: 'full',
+        summary: { handsCount: 4, maxFaan: 0, mode: 'solo' },
+        record: {
+          ...baseRecord,
+          frames: [{ seq: 0, ts: 0, state: { phase: 'waiting' }, events: [] }],
+        },
+      }).success,
+    ).toBe(true);
+
+    // Invalid delta-v1 compactFrames (missing, null, primitive, empty object, empty array, > REPLAY_MAX_FRAMES).
+    for (const badCompact of [undefined, null, '', 'raw', 42, {}, []]) {
+      expect(
+        cloudReplayUploadSchema.safeParse({
+          version: 1,
+          encoding: 'delta-v1',
+          ...(badCompact !== undefined ? { compactFrames: badCompact } : {}),
+          record: baseRecord,
+        }).success,
+      ).toBe(false);
+    }
+    expect(
+      cloudReplayUploadSchema.safeParse({
+        version: 1,
+        encoding: 'delta-v1',
+        compactFrames: Array.from({ length: REPLAY_MAX_FRAMES + 1 }, (_, seq) => ({ seq })),
+        record: baseRecord,
+      }).success,
+    ).toBe(false);
+
+    // Non-delta-v1 rejects malformed compactFrames.
+    expect(
+      cloudReplayUploadSchema.safeParse({
+        version: 1,
+        encoding: 'full',
+        compactFrames: {},
+        record: {
+          ...baseRecord,
+          frames: [{ seq: 0, ts: 0, state: {}, events: [] }],
+        },
+      }).success,
+    ).toBe(false);
+
+    // Prototype-pollution keys nested inside compactFrames are rejected.
+    const pollutedCompact = JSON.parse(
+      '{"version":1,"encoding":"delta-v1","compactFrames":{"base":{"__proto__":{"pwn":true}}},"record":{"header":{"matchCode":"HK888","joinKind":"online","startedAt":1,"endedAt":2,"durationMs":1,"handsPlayed":1},"frames":[],"bookmarks":[]}}',
+    );
+    expect(cloudReplayUploadSchema.safeParse(pollutedCompact).success).toBe(false);
+
+    // Unknown encoding & invalid summary bounds are rejected.
+    expect(
+      cloudReplayUploadSchema.safeParse({
+        version: 1,
+        encoding: 'delta-v2',
+        compactFrames: [{ seq: 0 }],
+        record: baseRecord,
+      }).success,
+    ).toBe(false);
+    for (const badSummary of [
+      { handsCount: -1, maxFaan: 3, mode: 'online' },
+      { handsCount: 1.5, maxFaan: 3, mode: 'online' },
+      { handsCount: 10_001, maxFaan: 3, mode: 'online' },
+      { handsCount: 1, maxFaan: -1, mode: 'online' },
+      { handsCount: 1, maxFaan: 101, mode: 'online' },
+      { handsCount: 1, maxFaan: 3.5, mode: 'online' },
+      { handsCount: 1, maxFaan: 3, mode: 'tutorial' },
+      { handsCount: 1, maxFaan: 3, mode: 'online', extra: true },
+    ]) {
+      expect(cloudReplaySummarySchema.safeParse(badSummary).success).toBe(false);
+    }
   });
 });
 
@@ -600,9 +731,17 @@ describe('protocol — full schema strictness & compile-time type-parity audit',
     AssertAssignable<SpectatorFrame, z.infer<typeof spectatorFrameSchema>>,
     AssertAssignable<z.infer<typeof replayModeSchema>, ReplayMode>,
     AssertAssignable<ReplayMode, z.infer<typeof replayModeSchema>>,
+    AssertAssignable<z.infer<typeof replayEncodingSchema>, ReplayEncoding>,
+    AssertAssignable<ReplayEncoding, z.infer<typeof replayEncodingSchema>>,
+    AssertAssignable<z.infer<typeof cloudReplaySummarySchema>, CloudReplaySummary>,
+    AssertAssignable<CloudReplaySummary, z.infer<typeof cloudReplaySummarySchema>>,
     AssertAssignable<z.infer<typeof statsEventSchema>, StatsEvent>,
     AssertAssignable<StatsEvent, z.infer<typeof statsEventSchema>>,
   ] = [
+    true,
+    true,
+    true,
+    true,
     true,
     true,
     true,
@@ -625,12 +764,18 @@ describe('protocol — full schema strictness & compile-time type-parity audit',
   it('enforces compile-time type parity, max lengths, strict unknown-key rejection, and enum boundaries across all exported schemas', () => {
     expect(_typeParityChecks.every(Boolean)).toBe(true);
 
-    // replayModeSchema accepts exact REPLAY_MODES and rejects unknown / uppercase variants.
+    // replayModeSchema & replayEncodingSchema accept exact enums and reject unknown variants.
     for (const mode of REPLAY_MODES) {
       expect(replayModeSchema.safeParse(mode).success).toBe(true);
     }
     for (const bad of ['tutorial', 'ONLINE', '', 42, null]) {
       expect(replayModeSchema.safeParse(bad).success).toBe(false);
+    }
+    for (const enc of REPLAY_ENCODINGS) {
+      expect(replayEncodingSchema.safeParse(enc).success).toBe(true);
+    }
+    for (const bad of ['delta-v2', 'FULL', '', 1, null]) {
+      expect(replayEncodingSchema.safeParse(bad).success).toBe(false);
     }
 
     // clientMessageSchema max-length & enum boundaries.

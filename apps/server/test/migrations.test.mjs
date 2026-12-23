@@ -308,6 +308,78 @@ describe('D1 SQL migrations parity', () => {
     // Clean up re-uploaded duplicate before summary count check below.
     sqlite.prepare('DELETE FROM replays WHERE id = ?').run(reupId);
 
+    // 2b. Compact delta-v1 replay with summary: verifies D1 COALESCE extraction & filter parity on real SQLite.
+    const deltaReplayPayload = {
+      version: 1,
+      title: 'Migration Parity Compact Delta',
+      encoding: 'delta-v1',
+      summary: { handsCount: 3, maxFaan: 8, mode: 'online' },
+      compactFrames: { base: { seq: 0, state: { phase: 'playing' } }, deltas: [{ seq: 1 }] },
+      record: {
+        header: {
+          matchCode: 'MIGR2',
+          joinKind: 'online',
+          startedAt: 1_700_000_000_000,
+          endedAt: 1_700_000_050_000,
+          durationMs: 50_000,
+          handsPlayed: 3,
+        },
+        frames: [],
+        bookmarks: [],
+      },
+    };
+    const { ctx: cDeltaPost, flush: fDeltaPost } = makeCtx();
+    const deltaCreateRes = await handleReplays(
+      new Request('https://worker.test/replays', {
+        method: 'POST',
+        headers: { 'CF-Connecting-IP': '198.51.100.55' },
+        body: JSON.stringify(deltaReplayPayload),
+      }),
+      env,
+      cDeltaPost,
+    );
+    await fDeltaPost();
+    expect(deltaCreateRes?.status).toBe(201);
+    const { id: deltaId } = await deltaCreateRes.json();
+
+    const { ctx: cDeltaList, flush: fDeltaList } = makeCtx();
+    const deltaListRes = await handleReplays(
+      new Request('https://worker.test/replays?mode=online&minFaan=6'),
+      env,
+      cDeltaList,
+    );
+    await fDeltaList();
+    expect(deltaListRes?.status).toBe(200);
+    const deltaListed = await deltaListRes.json();
+    expect(deltaListed.replays).toHaveLength(2);
+    expect(deltaListed.replays.find((r) => r.id === deltaId)).toMatchObject({
+      id: deltaId,
+      handsCount: 3,
+      maxFaan: 8,
+      mode: 'online',
+    });
+    expect(deltaListed.replays.find((r) => r.id === replayId)).toMatchObject({
+      id: replayId,
+      handsCount: 1,
+      maxFaan: 6,
+      mode: 'online',
+    });
+
+    const { ctx: cDeltaGet, flush: fDeltaGet } = makeCtx();
+    const deltaGetRes = await handleReplays(
+      new Request(`https://worker.test/replays/${deltaId}`),
+      env,
+      cDeltaGet,
+    );
+    await fDeltaGet();
+    expect(deltaGetRes?.status).toBe(200);
+    const deltaFetched = await deltaGetRes.json();
+    expect(deltaFetched.payload.encoding).toBe('delta-v1');
+    expect(deltaFetched.payload.summary).toEqual({ handsCount: 3, maxFaan: 8, mode: 'online' });
+    expect(deltaFetched.payload.compactFrames).toEqual(deltaReplayPayload.compactFrames);
+    // Clean up compact delta test row before single-replay summary count check below.
+    sqlite.prepare('DELETE FROM replays WHERE id = ?').run(deltaId);
+
     // 3. Exercise MatchRoom authoritative hand + structured East match-complete D1 writes.
     const { room, map, addConn } = mountRoom('MIGR1', db);
     const host = addConn('cHost');

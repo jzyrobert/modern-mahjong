@@ -24,7 +24,7 @@ import { clientIpOf } from './rate-limit.js';
 /**
  * Cloud replay share links backed by D1 (`migrations/0003_replays.sql`):
  *
- * - `POST /replays`     — validates a replay envelope up to 128 KiB, assigns
+ * - `POST /replays`     — validates a replay envelope up to 256 KiB, assigns
  *                         a URL-safe 10-char ID, persists to D1, prunes stale/
  *                         overflow rows, and returns `201 { id, createdAt }`.
  * - `GET  /replays/:id` — validates ID, returns `200 { id, createdAt, title,
@@ -38,6 +38,8 @@ export interface ReplaysEnv {
 
 export const REPLAY_MAX_ROWS = 2_000;
 export const REPLAY_MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000;
+
+const REPLAY_LIMIT_ERROR = `replay exceeds ${Math.round(REPLAY_MAX_BYTES / 1024)} KiB limit`;
 
 const REPLAY_ID_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 const REPLAY_ID_LEN = 10;
@@ -422,7 +424,7 @@ async function uploadReplay(
 
   const body = await readTextWithByteLimit(req, REPLAY_MAX_BYTES);
   if (!body.ok) {
-    return new Response(JSON.stringify({ error: 'replay exceeds 128 KiB limit' }), {
+    return new Response(JSON.stringify({ error: REPLAY_LIMIT_ERROR }), {
       status: 413,
       headers: JSON_NO_STORE_HEADERS,
     });
@@ -472,14 +474,21 @@ async function uploadReplay(
     });
   }
 
-  const { version, record, title: explicitTitle } = parsed.data;
+  const { version, encoding, summary, compactFrames, record, title: explicitTitle } = parsed.data;
   const fallbackTitle = `${record.header.matchCode} · ${record.header.handsPlayed} hand${record.header.handsPlayed === 1 ? '' : 's'}`;
   const cleanExplicit = explicitTitle ? sanitizeWireText(explicitTitle).slice(0, 120) : '';
   const title = cleanExplicit || sanitizeWireText(fallbackTitle).slice(0, 120) || null;
-  const serializedPayload = JSON.stringify({ version, record });
+  const payloadObj: CloudReplayResponse['payload'] = {
+    version,
+    ...(encoding !== undefined ? { encoding } : {}),
+    ...(summary !== undefined ? { summary } : {}),
+    record,
+    ...(compactFrames !== undefined ? { compactFrames } : {}),
+  };
+  const serializedPayload = JSON.stringify(payloadObj);
   const sizeBytes = textEncoder.encode(serializedPayload).byteLength;
   if (sizeBytes > REPLAY_MAX_BYTES) {
-    return new Response(JSON.stringify({ error: 'replay exceeds 128 KiB limit' }), {
+    return new Response(JSON.stringify({ error: REPLAY_LIMIT_ERROR }), {
       status: 413,
       headers: JSON_NO_STORE_HEADERS,
     });
@@ -528,7 +537,13 @@ async function uploadReplay(
   }
 
   recordUploadDedup(dedupKey, id, now);
-  logEvent('info', 'replay_created', { requestId, id, sizeBytes, frames: record.frames.length });
+  logEvent('info', 'replay_created', {
+    requestId,
+    id,
+    sizeBytes,
+    frames: record.frames.length,
+    encoding: encoding ?? 'full',
+  });
   const resBody: CloudReplayCreateResponse = { id, createdAt: now };
   return new Response(JSON.stringify(resBody), {
     status: 201,
@@ -568,30 +583,48 @@ function asNullableReplayMode(val: unknown): ReplayMode | null {
 }
 
 const REPLAY_LIST_SELECT = `SELECT id, created_at, title, views, size_bytes,
-  CASE WHEN json_valid(payload)
-    THEN CAST(json_extract(payload, '$.record.header.handsPlayed') AS INTEGER)
-    ELSE NULL
-  END AS hands_count,
-  CASE WHEN json_valid(payload) AND json_type(payload, '$.record.frames') = 'array'
-    THEN (
-      SELECT MAX(faan_val) FROM (
-        SELECT CAST(json_extract(f.value, '$.state.lastResult.faan') AS INTEGER) AS faan_val
-        FROM json_each(replays.payload, '$.record.frames') AS f
-        WHERE json_extract(f.value, '$.state.lastResult.kind') = 'win'
-        UNION ALL
-        SELECT CAST(json_extract(e.value, '$.faan') AS INTEGER) AS faan_val
-        FROM json_each(replays.payload, '$.record.frames') AS f,
-             json_each(f.value, '$.events') AS e
-        WHERE json_type(f.value, '$.events') = 'array'
-          AND json_extract(e.value, '$.t') = 'won'
+  COALESCE(
+    CASE WHEN json_valid(payload) AND json_type(payload, '$.summary.handsCount') IN ('integer', 'real')
+      THEN CAST(json_extract(payload, '$.summary.handsCount') AS INTEGER)
+      ELSE NULL
+    END,
+    CASE WHEN json_valid(payload)
+      THEN CAST(json_extract(payload, '$.record.header.handsPlayed') AS INTEGER)
+      ELSE NULL
+    END
+  ) AS hands_count,
+  COALESCE(
+    CASE WHEN json_valid(payload) AND json_type(payload, '$.summary.maxFaan') IN ('integer', 'real')
+      THEN CAST(json_extract(payload, '$.summary.maxFaan') AS INTEGER)
+      ELSE NULL
+    END,
+    CASE WHEN json_valid(payload) AND json_type(payload, '$.record.frames') = 'array'
+      THEN (
+        SELECT MAX(faan_val) FROM (
+          SELECT CAST(json_extract(f.value, '$.state.lastResult.faan') AS INTEGER) AS faan_val
+          FROM json_each(replays.payload, '$.record.frames') AS f
+          WHERE json_extract(f.value, '$.state.lastResult.kind') = 'win'
+          UNION ALL
+          SELECT CAST(json_extract(e.value, '$.faan') AS INTEGER) AS faan_val
+          FROM json_each(replays.payload, '$.record.frames') AS f,
+               json_each(f.value, '$.events') AS e
+          WHERE json_type(f.value, '$.events') = 'array'
+            AND json_extract(e.value, '$.t') = 'won'
+        )
       )
-    )
-    ELSE NULL
-  END AS max_faan,
-  CASE WHEN json_valid(payload)
-    THEN json_extract(payload, '$.record.header.joinKind')
-    ELSE NULL
-  END AS mode
+      ELSE NULL
+    END
+  ) AS max_faan,
+  COALESCE(
+    CASE WHEN json_valid(payload) AND json_type(payload, '$.summary.mode') = 'text'
+      THEN json_extract(payload, '$.summary.mode')
+      ELSE NULL
+    END,
+    CASE WHEN json_valid(payload)
+      THEN json_extract(payload, '$.record.header.joinKind')
+      ELSE NULL
+    END
+  ) AS mode
 FROM replays`;
 
 async function listReplays(req: Request, env: ReplaysEnv, requestId: string): Promise<Response> {
