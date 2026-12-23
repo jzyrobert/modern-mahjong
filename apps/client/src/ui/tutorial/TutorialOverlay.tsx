@@ -93,8 +93,16 @@ import { useTutorialController } from './useTutorialController';
 const CARD_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
 const noopSubscribe = () => () => {};
+const EMPTY_SOFT_KEEP_OUTS: readonly {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}[] = [];
 const getRiverInterior = () => tutorialSceneRects?.getRiverInterior() ?? null;
+const getSoftKeepOuts = () => tutorialSceneRects?.getSoftKeepOuts() ?? EMPTY_SOFT_KEEP_OUTS;
 const getNull = () => null;
+const getEmptySoft = () => EMPTY_SOFT_KEEP_OUTS;
 
 /**
  * Web card entrance: a short fade as a compiled CSS keyframe class
@@ -385,16 +393,33 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
     getRiverInterior,
     getNull,
   );
+  const sceneSoftKeepOutsRaw = useSyncExternalStore(
+    tutorialSceneRects?.subscribeSoftKeepOuts ?? noopSubscribe,
+    getSoftKeepOuts,
+    getEmptySoft,
+  );
+  const overlayOrigin =
+    riverInterior || sceneSoftKeepOutsRaw.length > 0 ? originNode()?.getBoundingClientRect() : null;
   let riverBlock: HaloRect | null = null;
   if (riverInterior) {
-    const o = originNode()?.getBoundingClientRect();
     riverBlock = {
-      left: riverInterior.left - (o?.left ?? 0),
-      top: riverInterior.top - (o?.top ?? 0),
+      left: riverInterior.left - (overlayOrigin?.left ?? 0),
+      top: riverInterior.top - (overlayOrigin?.top ?? 0),
       width: riverInterior.right - riverInterior.left,
       height: riverInterior.bottom - riverInterior.top,
     };
   }
+  const sceneSoftBlocks: HaloRect[] =
+    window.width >= 960 && sceneSoftKeepOutsRaw.length > 0
+      ? sceneSoftKeepOutsRaw
+          .map((b) => ({
+            left: b.left - (overlayOrigin?.left ?? 0),
+            top: b.top - (overlayOrigin?.top ?? 0),
+            width: b.right - b.left,
+            height: b.bottom - b.top,
+          }))
+          .filter((b) => b.width > 0 && b.height > 0)
+      : [];
   // A step that asks the player to watch the other seats (the river
   // filling, the wall running out) keeps its card off their badges
   // outright — their turn state is the point; any other card keeps off
@@ -602,6 +627,9 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
   const settledTarget = targetId === null || cardHalo !== null;
   if (targetId === null && riverBlock && !panelRect) cardKeepOutSoft.push([riverBlock]);
   if (!watchesOthers && settledTarget && badgeRects.length > 0) cardKeepOutSoft.push(badgeRects);
+  if (settledTarget && !panelRect && sceneSoftBlocks.length > 0) {
+    cardKeepOutSoft.push(sceneSoftBlocks);
+  }
   // Real chrome (everything but the body), taken once per step from the
   // first pair of measurements — before any cap has moved the body, so
   // the two agree. Later pairs can be a render apart (the body reports

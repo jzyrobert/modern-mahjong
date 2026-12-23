@@ -58,6 +58,49 @@ export function subscribeRiverInterior(cb: () => void): () => void {
   };
 }
 
+// ── Scene soft keep-outs (additive, desktop tutorial) ─────────────────
+// Projected bounds of secondary table landmarks (remaining near-wall &
+// left-wall runs, plus the dealer chip) in client CSS px. Treated as the
+// lowest-priority soft keep-out group on desktop so side-docked and
+// left-column tutorial cards nudge off remaining wall stacks and the
+// dealer chip whenever room exists, without ever displacing the river
+// interior or opponent badges.
+const EMPTY_BOUNDS: readonly ScreenBounds[] = [];
+let softKeepOuts: readonly ScreenBounds[] = EMPTY_BOUNDS;
+let softSeq = 0;
+const softListeners = new Set<() => void>();
+
+function closeList(a: readonly ScreenBounds[], b: readonly ScreenBounds[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (!close(a[i] ?? null, b[i] ?? null)) return false;
+  }
+  return true;
+}
+
+/** Publish secondary table soft keep-outs (client px). Near-identical writes are no-ops. */
+export function publishSoftKeepOuts(bounds: readonly ScreenBounds[]): void {
+  if (closeList(softKeepOuts, bounds)) return;
+  softKeepOuts = bounds.length === 0 ? EMPTY_BOUNDS : bounds.map((b) => ({ ...b }));
+  softSeq++;
+  for (const l of softListeners) l();
+}
+
+export function getSoftKeepOuts(): readonly ScreenBounds[] {
+  return softKeepOuts;
+}
+
+export function softKeepOutsVersion(): number {
+  return softSeq;
+}
+
+export function subscribeSoftKeepOuts(cb: () => void): () => void {
+  softListeners.add(cb);
+  return () => {
+    softListeners.delete(cb);
+  };
+}
+
 // ── Camera liveness (additive, tutorial) ───────────────────────────────
 // `SceneHost` reports after every rig step whether the camera is still
 // easing (a preset change, parallax). The tutorial overlay holds its

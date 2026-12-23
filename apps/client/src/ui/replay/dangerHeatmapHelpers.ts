@@ -1,14 +1,13 @@
 import {
   type DangerLevel,
   type DangerReason,
-  type DiscardDangerMap,
+  type FrameDangerSummary,
   type GameState,
   type OpponentThreatInfo,
   type Seat,
   type Tile,
   type TileDangerAssessment,
-  assessTileDanger,
-  computeDiscardDangerMap,
+  summarizeFrameDanger,
 } from '@mahjong/game-logic';
 import type { Locale } from '../../i18n';
 
@@ -19,7 +18,7 @@ export interface CurrentDiscardDanger {
 }
 
 export interface ReplayDangerSnapshot {
-  map: DiscardDangerMap;
+  summary: FrameDangerSummary;
   currentDiscard: CurrentDiscardDanger | null;
   highestDangerTiles: TileDangerAssessment[];
   safestTiles: TileDangerAssessment[];
@@ -97,74 +96,53 @@ export function formatDangerReason(reason: DangerReason, locale: Locale): string
   return REASON_LABELS[locale][reason];
 }
 
-const HIGH_RISK_LIMIT = 5;
-const SAFEST_LIMIT = 6;
-
-function safetyPriority(item: TileDangerAssessment): number {
-  if (item.reasons.includes('genbutsu')) return 0;
-  if (item.reasons.includes('all-copies-visible')) return 1;
-  if (item.reasons.includes('recent-pass')) return 2;
-  if (item.reasons.includes('suji-safe')) return 3;
-  return 4;
+function hasSafetyReason(entry: TileDangerAssessment): boolean {
+  return (
+    entry.reasons.includes('genbutsu') ||
+    entry.reasons.includes('all-copies-visible') ||
+    entry.reasons.includes('recent-pass') ||
+    entry.reasons.includes('suji-safe')
+  );
 }
 
 /**
- * Compute a per-frame Discard Danger Heatmap snapshot for `viewerSeat` using
- * `computeDiscardDangerMap` and `assessTileDanger` from `@mahjong/game-logic`.
+ * Compute a per-frame Discard Danger Heatmap snapshot for `viewerSeat` by
+ * delegating directly to `summarizeFrameDanger` from `@mahjong/game-logic`.
  */
 export function buildReplayDangerSnapshot(
   state: GameState,
   viewerSeat: Seat,
 ): ReplayDangerSnapshot {
-  const map = computeDiscardDangerMap(state, viewerSeat);
+  const summary = summarizeFrameDanger(state, viewerSeat);
   // Before a hand is dealt (`phase === 'waiting'`), `state.wall` is empty —
   // avoid flagging spurious late-wall danger on pre-deal frame 0.
   if (state.phase === 'waiting') {
     return {
-      map,
+      summary,
       currentDiscard: null,
       highestDangerTiles: [],
       safestTiles: [],
       activeThreatSeats: [],
     };
   }
+
   const latestEntry =
     state.lastDiscard ??
     (state.discardOrder.length > 0 ? state.discardOrder[state.discardOrder.length - 1]! : null);
-  const currentDiscard: CurrentDiscardDanger | null = latestEntry
-    ? {
-        tile: latestEntry.tile,
-        from: latestEntry.from,
-        assessment: assessTileDanger(state, viewerSeat, latestEntry.tile),
-      }
-    : null;
-
-  const highestDangerTiles = map.byFace
-    .filter((entry) => entry.danger >= 2 && entry.score > 0)
-    .sort((a, b) => b.score - a.score || b.danger - a.danger || a.face - b.face)
-    .slice(0, HIGH_RISK_LIMIT);
-
-  const safestTiles = map.byFace
-    .filter(
-      (entry) =>
-        entry.danger <= 1 &&
-        (entry.reasons.includes('genbutsu') ||
-          entry.reasons.includes('all-copies-visible') ||
-          entry.reasons.includes('recent-pass') ||
-          entry.reasons.includes('suji-safe')),
-    )
-    .sort((a, b) => safetyPriority(a) - safetyPriority(b) || a.score - b.score || a.face - b.face)
-    .slice(0, SAFEST_LIMIT);
-
-  const activeThreatSeats = map.threats
-    .filter((th) => th.level > 0)
-    .sort((a, b) => b.level - a.level || a.seat - b.seat);
+  const currentDiscard: CurrentDiscardDanger | null =
+    latestEntry && summary.lastDiscardDanger
+      ? {
+          tile: latestEntry.tile,
+          from: latestEntry.from,
+          assessment: summary.lastDiscardDanger,
+        }
+      : null;
 
   return {
-    map,
+    summary,
     currentDiscard,
-    highestDangerTiles,
-    safestTiles,
-    activeThreatSeats,
+    highestDangerTiles: summary.highestRiskFaces.filter((entry) => entry.danger >= 2),
+    safestTiles: summary.safestFaces.filter((entry) => entry.danger <= 1 && hasSafetyReason(entry)),
+    activeThreatSeats: summary.activeThreats,
   };
 }

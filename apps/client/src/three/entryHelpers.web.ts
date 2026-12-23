@@ -1,8 +1,10 @@
 import {
   getCameraMotion,
   getRiverInterior,
+  getSoftKeepOuts,
   subscribeCameraMotion,
   subscribeRiverInterior,
+  subscribeSoftKeepOuts,
 } from './core/sceneRects';
 import type { ReplayHudLayout, TutorialSceneRects } from './entry';
 import {
@@ -52,6 +54,8 @@ export const replayHudLayout: ReplayHudLayout | null = {
 export const tutorialSceneRects: TutorialSceneRects | null = {
   subscribe: subscribeRiverInterior,
   getRiverInterior,
+  subscribeSoftKeepOuts,
+  getSoftKeepOuts,
   subscribeCamera: subscribeCameraMotion,
   getCameraMotion,
 };

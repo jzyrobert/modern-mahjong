@@ -1569,3 +1569,38 @@ describe('landscape dice strip: stretches over the hand tops under the modal', (
     expect(p.height).toBeUndefined();
   });
 });
+
+describe('desktop wall-run & dealer-chip soft keep-outs', () => {
+  test('side-docked wall card slides up clear of remaining near-wall stacks', () => {
+    const wallHalo = { left: 500, top: 260, width: 440, height: 320 };
+    const hand = { left: 370, top: 710, width: 700, height: 80 };
+    const nearWallRun = { left: 24, top: 520, width: 460, height: 60 };
+    const p = placeCaption({
+      viewport: desktop,
+      halo: wallHalo,
+      cardHeight: 200,
+      keepOut: [hand],
+      keepOutSoft: [[nearWallRun]],
+    });
+    const card = placementRect(p, { viewport: desktop, halo: wallHalo, cardHeight: 200 });
+    expect(intersectionArea(card, nearWallRun)).toBe(0);
+    expect(intersectionArea(card, hand)).toBe(0);
+  });
+
+  test('left-column river card stays clear of dealer chip and left wall when room exists', () => {
+    const riverHalo = { left: 494, top: 260, width: 478, height: 333 };
+    const hand = { left: 371, top: 713, width: 698, height: 77 };
+    const dealerChip = { left: 430, top: 540, width: 44, height: 44 };
+    const leftWallNearEnd = { left: 350, top: 580, width: 120, height: 70 };
+    const p = placeCaption({
+      viewport: desktop,
+      halo: riverHalo,
+      cardHeight: 200,
+      keepOut: [hand],
+      keepOutSoft: [[dealerChip, leftWallNearEnd]],
+    });
+    const card = placementRect(p, { viewport: desktop, halo: riverHalo, cardHeight: 200 });
+    expect(intersectionArea(card, dealerChip)).toBe(0);
+    expect(intersectionArea(card, leftWallNearEnd)).toBe(0);
+  });
+});
