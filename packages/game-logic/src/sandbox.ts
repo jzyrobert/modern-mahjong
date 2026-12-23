@@ -1,5 +1,6 @@
 import { analyzeDiscardDecision } from './analysis.js';
 import { type YakuTarget, suggestYakuTargets } from './coaching.js';
+import { type WinningHandDecomposition, decomposeWinningHand } from './decomposition.js';
 import type { Meld } from './hand.js';
 import { ALL_FACES, type DiscardScore, waitTiles } from './heuristic.js';
 import {
@@ -66,6 +67,8 @@ export interface CustomHandWinResult {
   payout: Record<Seat, number>;
   /** Winner's net point gain (`payout[winnerSeat]`, `0` when `!meetsFaanMin`). */
   winnerPoints: number;
+  /** Optimal visual group decomposition of this winning hand. */
+  decomposition?: WinningHandDecomposition;
 }
 
 export interface CustomHandDiscardResult {
@@ -200,6 +203,8 @@ export function evaluateCustomHand(input: CustomHandInput): CustomHandEvaluation
         )
       : { 0: 0, 1: 0, 2: 0, 3: 0 };
 
+    const decomposition = decomposeWinningHand(fullConcealed, melds, rules);
+
     return {
       mode: 'win',
       isWinning: true,
@@ -210,6 +215,7 @@ export function evaluateCustomHand(input: CustomHandInput): CustomHandEvaluation
       entries: scored.breakdown,
       payout,
       winnerPoints: payout[winnerSeat],
+      ...(decomposition !== null ? { decomposition } : {}),
     };
   }
 
