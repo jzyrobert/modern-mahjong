@@ -9,16 +9,23 @@ up the rules without re-deriving them.
 Hong Kong mahjong client + server, monorepo via pnpm workspaces.
 
 - `packages/game-logic` — pure TS engine, XState v5 reducer with property
-  fuzzing. State, scoring (incl. opt-in `extendedYaku`), shanten, claims,
-  openings, named `RULE_PRESETS`, `getTurnCoachingHint`,
-  `tenpaiWaitBreakdown`, replay analysis, and `generateTacticalPuzzle`.
+  fuzzing. State, modular scoring (`scoring-{patterns,core,tenpai}.ts`,
+  incl. opt-in `extendedYaku`), fast `Uint8Array` shanten, claims,
+  openings, named `RULE_PRESETS`, `classifyWaitShape`,
+  `getTurnCoachingHint`, `tenpaiWaitBreakdown`, replay analysis +
+  `buildDecisionHeatmap` / `compareSeatAccuracy` /
+  `evaluateHandEfficiency`, `generateTacticalPuzzle` (incl.
+  `'claim-or-pass'`), and `DRILL_CATEGORIES`.
 - `packages/protocol` — wire contract (`ServerMessage` / `ClientMessage`
-  unions + zod schemas, `extendedYaku` rules, `matchSummary`).
+  unions + zod schemas, `extendedYaku` rules, `matchSummary`,
+  `resetMatch`, `transferHost`/`kickSeat`, enriched `lobbySummarySchema`).
 - `packages/bots` — opponent strategies (incl. rules-aware `strongBot`
-  with suji & turn-recency defense).
+  with suji, turn-recency, special-hand 7-pairs/13-orphans, wait-shape &
+  late-wall `keishiki-tenpai` calibration).
 - `packages/match-session` — engine wrapper used by both the server and
   the solo client transport; owns versioned snapshot / restore
-  (`snapshotVersion: 1` via `migrateMatchSessionSnapshot`).
+  (`snapshotVersion: 1` via `migrateMatchSessionSnapshot`), `resetMatch`,
+  and host `transferHost`/`kickSeat`.
 - `apps/server` — partyserver Durable Object on Cloudflare; thin shell
   around `MatchSession`.
 - `apps/client` — Expo Router + Metro app (web + native). On web with
@@ -450,11 +457,14 @@ short edge is near the breakpoint and the keyboard opens.
   action gate, and the spectator viewer count. `apps/client/src/docs-links.test.ts`
   verifies relative markdown links and concrete inline paths in top-level
   docs exist on disk, and `biome.json` enforces `noExplicitAny: "error"`.
-- Wave 4–6 UI surfaces are covered by `apps/client/e2e/wave45-features.spec.ts`
+- Wave 4–8 UI surfaces are covered by `apps/client/e2e/wave45-features.spec.ts`
   (Lobby Settings i18n/terminology/tileAssist persistence, Personal Stats
-  modal, `/replays` search & filter chips — `shard-1`) and
-  `apps/client/e2e/wave6-features.spec.ts` (`/puzzle` grading & modes,
-  Replay Review + "Guess my move", Extended HK Yaku toggle — `shard-2`).
+  modal, `/replays` search & filter chips — `shard-1`),
+  `apps/client/e2e/wave6-features.spec.ts` (`/puzzle` Best Discard / Find
+  Waits grading, Replay Review + "Guess my move", Extended HK Yaku toggle
+  — `shard-2`), and `apps/client/e2e/wave78-features.spec.ts` (`/puzzle`
+  Claim-or-Pass mode, one-tap HK Rule Presets + Solo `CoachingHintBar`,
+  replay heatmap + 4-seat accuracy + Community tab — `shard-3`).
   Multi-route Lighthouse CI (`apps/client/lighthouserc.json`) checks `/`,
   `/learn`, `/tiles`, and `/puzzle`.
 
