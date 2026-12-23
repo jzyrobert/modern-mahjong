@@ -1143,3 +1143,253 @@ export function evaluateHandEfficiency(input: HandEfficiencyInput): HandEfficien
     steps,
   };
 }
+
+export interface MatchTurningPoint {
+  /** 0-indexed hand number within the match replay. */
+  handIndex: number;
+  /** Replay frame sequence number where the turning point occurred. */
+  seq: number;
+  kind: KeyMoment['kind'];
+  grade: DecisionGrade;
+  summary: string;
+}
+
+export interface MatchHandSummary {
+  /** 0-indexed hand number within the match replay. */
+  handIndex: number;
+  startSeq: number;
+  endSeq: number;
+  accuracyPct: number;
+  /** Total analyzed decisions (discards + non-trivial claims) in this hand. */
+  decisions: number;
+  /** Total `'mistake'` decisions (discards + claims) in this hand. */
+  blunders: number;
+  counts: Record<DecisionGrade, number>;
+  trajectory: HandTrajectorySummary;
+  /** Opening-hand solo efficiency benchmark when an unredacted 13-tile hand + non-empty wall exist. */
+  openingEfficiency?: HandEfficiencyResult;
+}
+
+export interface MatchAnalysisSummary {
+  seat: Seat;
+  hands: MatchHandSummary[];
+  /** Weighted overall accuracy % (`0..100`) aggregated across every decision in the match. */
+  overallAccuracyPct: number;
+  totalDecisions: number;
+  totalBlunders: number;
+  counts: Record<DecisionGrade, number>;
+  /** Worst mistake (or primary tenpai pivot if blunder-free) across the entire match. */
+  biggestTurningPoint: MatchTurningPoint | null;
+  /** Mean `optimalDrawsToTenpai` across hands with unredacted walls & reachable tenpai, or `null`. */
+  avgOptimalDrawsToTenpai: number | null;
+}
+
+const MATCH_EFFICIENCY_MAX_DRAWS = 18;
+
+/**
+ * Split a multi-hand replay frame stream across hand boundaries, run full
+ * discard + claim trajectory analysis (`includeClaims: true`) and opening-hand
+ * efficiency evaluation per hand, and compute match-level accuracy, turning
+ * point, and average optimal draws to tenpai for `seat`.
+ */
+export function analyzeMatchFrames(
+  frames: readonly ReplayFrameLike[],
+  seat: Seat,
+): MatchAnalysisSummary {
+  const handSlices = splitFramesByHand(frames);
+  const hands: MatchHandSummary[] = [];
+  const totalCounts: Record<DecisionGrade, number> = {
+    optimal: 0,
+    good: 0,
+    inaccuracy: 0,
+    mistake: 0,
+  };
+
+  let biggestTurningPoint: MatchTurningPoint | null = null;
+  let worstSeverity = Number.NEGATIVE_INFINITY;
+  let drawsSum = 0;
+  let drawsCount = 0;
+
+  for (let handIndex = 0; handIndex < handSlices.length; handIndex++) {
+    const slice = handSlices[handIndex]!;
+    const trajectory = analyzeHandTrajectory(slice, seat, { includeClaims: true });
+    const openingEfficiency = extractHandOpeningEfficiency(slice, seat);
+
+    const decisionCount = trajectory.decisions.length + trajectory.claimDecisions.length;
+    const blunderCount = trajectory.counts.mistake;
+
+    totalCounts.optimal += trajectory.counts.optimal;
+    totalCounts.good += trajectory.counts.good;
+    totalCounts.inaccuracy += trajectory.counts.inaccuracy;
+    totalCounts.mistake += trajectory.counts.mistake;
+
+    if (openingEfficiency && openingEfficiency.optimalDrawsToTenpai !== null) {
+      drawsSum += openingEfficiency.optimalDrawsToTenpai;
+      drawsCount++;
+    }
+
+    // Track worst mistake (or fallback tenpai pivot) across all hands.
+    for (const cd of trajectory.claimDecisions) {
+      if (cd.analysis.grade !== 'mistake') continue;
+      const missedWin = cd.analysis.reasons.includes('missed-win');
+      const severity = missedWin ? 1_000 : 120;
+      if (severity > worstSeverity) {
+        worstSeverity = severity;
+        const tile = tileLabel(cd.analysis.discardedTile);
+        biggestTurningPoint = {
+          handIndex,
+          seq: cd.seq,
+          kind: 'claim-mistake',
+          grade: 'mistake',
+          summary: missedWin
+            ? `Missed winning claim on ${tile}`
+            : `Suboptimal ${cd.analysis.actualClaim.kind} on ${tile} (best: ${cd.analysis.bestClaim.kind})`,
+        };
+      }
+    }
+    for (const b of trajectory.blunders) {
+      const a = b.analysis;
+      const critical =
+        a.reasons.includes('breaks-tenpai') ||
+        a.reasons.includes('dead-wait') ||
+        a.reasons.includes('unscorable-tenpai');
+      const severity =
+        (critical ? 200 : 100) + Math.max(0, a.shantenDelta) * 50 + Math.max(0, a.ukeireDelta);
+      if (severity > worstSeverity) {
+        worstSeverity = severity;
+        biggestTurningPoint = {
+          handIndex,
+          seq: b.seq,
+          kind: 'discard-mistake',
+          grade: 'mistake',
+          summary: a.reasons.includes('breaks-tenpai')
+            ? `Broke tenpai discarding ${tileLabel(a.actualDiscard)} (best: ${tileLabel(a.bestScore.tile)})`
+            : a.reasons.includes('dead-wait')
+              ? `Walked into dead wait discarding ${tileLabel(a.actualDiscard)}`
+              : a.reasons.includes('unscorable-tenpai')
+                ? `Entered unscorable tenpai discarding ${tileLabel(a.actualDiscard)}`
+                : `Discarded ${tileLabel(a.actualDiscard)} (+${a.shantenDelta} shanten; best: ${tileLabel(a.bestScore.tile)})`,
+        };
+      }
+    }
+    if (worstSeverity < 10) {
+      const pivot = trajectory.keyMoments.find((km) => km.kind === 'tenpai-reached');
+      if (pivot) {
+        worstSeverity = 10;
+        biggestTurningPoint = {
+          handIndex,
+          seq: pivot.seq,
+          kind: pivot.kind,
+          grade: pivot.grade,
+          summary: pivot.summary,
+        };
+      }
+    }
+
+    hands.push({
+      handIndex,
+      startSeq: slice[0]!.seq,
+      endSeq: slice[slice.length - 1]!.seq,
+      accuracyPct: trajectory.accuracyPct,
+      decisions: decisionCount,
+      blunders: blunderCount,
+      counts: { ...trajectory.counts },
+      trajectory,
+      ...(openingEfficiency !== undefined ? { openingEfficiency } : {}),
+    });
+  }
+
+  const totalDecisions =
+    totalCounts.optimal + totalCounts.good + totalCounts.inaccuracy + totalCounts.mistake;
+  const weighted =
+    totalCounts.optimal * 1 + totalCounts.good * 0.75 + totalCounts.inaccuracy * 0.35;
+  const overallAccuracyPct =
+    totalDecisions === 0 ? 100 : Math.round((weighted / totalDecisions) * 100);
+  const avgOptimalDrawsToTenpai =
+    drawsCount === 0 ? null : Math.round((drawsSum / drawsCount) * 10) / 10;
+
+  return {
+    seat,
+    hands,
+    overallAccuracyPct,
+    totalDecisions,
+    totalBlunders: totalCounts.mistake,
+    counts: totalCounts,
+    biggestTurningPoint,
+    avgOptimalDrawsToTenpai,
+  };
+}
+
+function splitFramesByHand(frames: readonly ReplayFrameLike[]): ReplayFrameLike[][] {
+  const hands: ReplayFrameLike[][] = [];
+  let current: ReplayFrameLike[] = [];
+
+  for (let i = 0; i < frames.length; i++) {
+    const frame = frames[i]!;
+    const prev = i > 0 ? frames[i - 1]! : null;
+    if (frame.state.phase === 'waiting') {
+      if (current.length > 0) {
+        hands.push(current);
+        current = [];
+      }
+      continue;
+    }
+
+    const startsNewHand =
+      current.length > 0 &&
+      prev !== null &&
+      (frame.events.some((e) => e.t === 'handStarted') ||
+        (prev.state.phase === 'resolved' && frame.state.phase !== 'resolved') ||
+        (frame.state.seed !== prev.state.seed &&
+          frame.state.discardOrder.length < prev.state.discardOrder.length));
+
+    if (startsNewHand) {
+      hands.push(current);
+      current = [frame];
+    } else {
+      current.push(frame);
+    }
+  }
+
+  if (current.length > 0) {
+    hands.push(current);
+  }
+  return hands;
+}
+
+function extractHandOpeningEfficiency(
+  handFrames: readonly ReplayFrameLike[],
+  seat: Seat,
+): HandEfficiencyResult | undefined {
+  for (const frame of handFrames) {
+    const state = frame.state;
+    const hand = state.hands[seat];
+    const melds = state.melds[seat];
+    if (hand.length !== 13 || melds.length > 0 || state.wall.length === 0) continue;
+    // Engine draws from the tail of `state.wall` (`wall.pop()`), while
+    // `evaluateHandEfficiency` consumes `wall[0], wall[1], ...`.
+    const orderedDrawWall = [...state.wall].reverse();
+    return evaluateHandEfficiency({
+      hand,
+      wall: orderedDrawWall,
+      rules: state.rules,
+      maxDraws: Math.min(MATCH_EFFICIENCY_MAX_DRAWS, orderedDrawWall.length),
+    });
+  }
+  // Fallback for a dealer who opens with a concealed gang or 天糊 on turn 1
+  // (holding 14 tiles on frame 0 and never passing through a 13-tile 0-meld frame).
+  for (const frame of handFrames) {
+    const state = frame.state;
+    const hand = state.hands[seat];
+    const melds = state.melds[seat];
+    if (hand.length !== 14 || melds.length > 0 || state.wall.length === 0) continue;
+    const orderedDrawWall = [hand[13]!, ...[...state.wall].reverse()];
+    return evaluateHandEfficiency({
+      hand: hand.slice(0, 13),
+      wall: orderedDrawWall,
+      rules: state.rules,
+      maxDraws: Math.min(MATCH_EFFICIENCY_MAX_DRAWS, orderedDrawWall.length),
+    });
+  }
+  return undefined;
+}
