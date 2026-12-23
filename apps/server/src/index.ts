@@ -46,8 +46,20 @@ export function resetLobbiesRateLimits(): void {
 export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const requestId = requestIdOf(req);
-    const res = await handleRequest(req, env, ctx, requestId);
-    return hardenResponse(res, requestId);
+    try {
+      const res = await handleRequest(req, env, ctx, requestId);
+      return hardenResponse(res, requestId);
+    } catch (e) {
+      logEvent('error', 'worker_unhandled_error', {
+        requestId,
+        method: req.method,
+        error: String(e),
+      });
+      return hardenResponse(
+        jsonResponse({ error: 'internal server error' }, { status: 500 }),
+        requestId,
+      );
+    }
   },
 };
 
@@ -71,6 +83,7 @@ async function handleRequest(
       ok: true,
       d1,
       statsConfigured: d1,
+      lobbiesConfigured: Boolean(env.LobbyRegistry),
       protocolVersion: PROTOCOL_VERSION,
     });
   }
@@ -102,19 +115,27 @@ async function handleRequest(
         { status: 429, headers: { 'Retry-After': String(limit.retryAfterSec) } },
       );
     }
-    const id = env.LobbyRegistry.idFromName('global');
-    const stub = env.LobbyRegistry.get(id);
-    const res = await stub.fetch('http://internal/summary', { method: req.method });
-    if (res.status === 200) {
-      const headers = new Headers(res.headers);
-      headers.set('Cache-Control', 'public, max-age=5');
-      return new Response(req.method === 'HEAD' ? null : res.body, {
-        status: res.status,
-        statusText: res.statusText,
-        headers,
-      });
+    if (!env.LobbyRegistry) {
+      return jsonResponse({ error: 'lobby summary unavailable' }, { status: 503 });
     }
-    return res;
+    try {
+      const id = env.LobbyRegistry.idFromName('global');
+      const stub = env.LobbyRegistry.get(id);
+      const res = await stub.fetch('http://internal/summary', { method: req.method });
+      if (res.status === 200) {
+        const headers = new Headers(res.headers);
+        headers.set('Cache-Control', 'public, max-age=5');
+        return new Response(req.method === 'HEAD' ? null : res.body, {
+          status: res.status,
+          statusText: res.statusText,
+          headers,
+        });
+      }
+      return res;
+    } catch (e) {
+      logEvent('error', 'lobbies_summary_failed', { requestId, error: String(e) });
+      return jsonResponse({ error: 'lobby summary unavailable' }, { status: 503 });
+    }
   }
 
   // Public lobby-browser endpoint. Proxies to the singleton
@@ -134,19 +155,27 @@ async function handleRequest(
         { status: 429, headers: { 'Retry-After': String(limit.retryAfterSec) } },
       );
     }
-    const id = env.LobbyRegistry.idFromName('global');
-    const stub = env.LobbyRegistry.get(id);
-    const res = await stub.fetch(`http://internal/list${url.search}`);
-    if (url.search === '' && res.status === 200) {
-      const headers = new Headers(res.headers);
-      headers.set('Cache-Control', 'public, max-age=2');
-      return new Response(res.body, {
-        status: res.status,
-        statusText: res.statusText,
-        headers,
-      });
+    if (!env.LobbyRegistry) {
+      return jsonResponse({ error: 'lobbies unavailable' }, { status: 503 });
     }
-    return res;
+    try {
+      const id = env.LobbyRegistry.idFromName('global');
+      const stub = env.LobbyRegistry.get(id);
+      const res = await stub.fetch(`http://internal/list${url.search}`);
+      if (url.search === '' && res.status === 200) {
+        const headers = new Headers(res.headers);
+        headers.set('Cache-Control', 'public, max-age=2');
+        return new Response(res.body, {
+          status: res.status,
+          statusText: res.statusText,
+          headers,
+        });
+      }
+      return res;
+    } catch (e) {
+      logEvent('error', 'lobbies_list_failed', { requestId, error: String(e) });
+      return jsonResponse({ error: 'lobbies unavailable' }, { status: 503 });
+    }
   }
 
   // Quick-match queue: match into an open waiting lobby (optionally filtered
@@ -186,6 +215,9 @@ async function handleRequest(
     if (!parsed.success) {
       return jsonResponse({ error: 'invalid quick-match options' }, { status: 400 });
     }
+    if (!env.LobbyRegistry) {
+      return jsonResponse({ error: 'quick-match unavailable' }, { status: 503 });
+    }
     try {
       const id = env.LobbyRegistry.idFromName('global');
       const stub = env.LobbyRegistry.get(id);
@@ -213,10 +245,18 @@ async function handleRequest(
     if (!isValidMatchCode(roomCode)) {
       return new Response('Invalid match code', { status: 400 });
     }
+    if (!env.MatchRoom) {
+      return jsonResponse({ error: 'match room unavailable' }, { status: 503 });
+    }
     const partyEnv: Record<string, unknown> = { MatchRoom: env.MatchRoom };
-    return (
-      (await routePartykitRequest(req, partyEnv)) ?? new Response('Not found', { status: 404 })
-    );
+    try {
+      return (
+        (await routePartykitRequest(req, partyEnv)) ?? new Response('Not found', { status: 404 })
+      );
+    } catch (e) {
+      logEvent('error', 'party_route_failed', { requestId, roomCode, error: String(e) });
+      return jsonResponse({ error: 'match room unavailable' }, { status: 503 });
+    }
   }
 
   return new Response('Not found', { status: 404 });
