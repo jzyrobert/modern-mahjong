@@ -2,6 +2,7 @@ import {
   type DecisionGrade,
   type DiscardAnalysis,
   type GameState,
+  type HandEfficiencyResult,
   type HandTrajectorySummary,
   type KeyMoment,
   type ReplayFrameLike,
@@ -9,7 +10,10 @@ import {
   type Tile,
   analyzeDiscardDecision,
   analyzeHandTrajectory,
+  evaluateHandEfficiency,
 } from '@mahjong/game-logic';
+
+export type { HandEfficiencyResult };
 
 export interface MappedKeyMoment extends KeyMoment {
   visibleCursor: number;
@@ -117,6 +121,48 @@ export function findGuessableMove(
     }
   }
 
+  return null;
+}
+
+const EFFICIENCY_MAX_DRAWS = 18;
+
+/**
+ * Extract the opening-hand efficiency benchmark (`evaluateHandEfficiency`) for
+ * `seat` when the replay contains an unredacted 13-tile starting hand and
+ * non-empty draw wall (solo, LAN, or full-state replays). Returns `null` for
+ * redacted replays where the wall or seat hand is unavailable.
+ */
+export function extractOpeningHandEfficiency(
+  rawFrames: readonly ReplayFrameLike[],
+  seat: Seat,
+): HandEfficiencyResult | null {
+  for (const frame of rawFrames) {
+    const state = frame.state;
+    const hand = state.hands[seat];
+    const melds = state.melds[seat];
+    if (
+      !Array.isArray(hand) ||
+      hand.length !== 13 ||
+      (Array.isArray(melds) && melds.length > 0) ||
+      !Array.isArray(state.wall) ||
+      state.wall.length === 0
+    ) {
+      continue;
+    }
+    try {
+      // Engine draws from the tail of `state.wall` (`wall.pop()`), while
+      // `evaluateHandEfficiency` consumes `wall[0], wall[1], ...`.
+      const orderedDrawWall = [...state.wall].reverse();
+      return evaluateHandEfficiency({
+        hand,
+        wall: orderedDrawWall,
+        rules: state.rules,
+        maxDraws: Math.min(EFFICIENCY_MAX_DRAWS, orderedDrawWall.length),
+      });
+    } catch {
+      return null;
+    }
+  }
   return null;
 }
 

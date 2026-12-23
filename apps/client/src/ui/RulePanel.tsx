@@ -356,7 +356,8 @@ export function RulePanel({
                       onPress={() => set({ faanMin: n })}
                       accessibilityRole="radio"
                       accessibilityLabel={`Minimum faan: ${n}`}
-                      accessibilityState={{ selected: active, disabled }}
+                      accessibilityState={{ selected: active, checked: active, disabled }}
+                      aria-checked={active}
                       style={({ pressed }) => ({
                         borderWidth: 1,
                         borderColor: active ? pal.chipActiveBorder : pal.chipBorder,
@@ -514,7 +515,8 @@ function ChipRadioGroup<T extends string | number>({
             onPress={() => onSelect(opt.value)}
             accessibilityRole="radio"
             accessibilityLabel={`${groupLabel}: ${opt.label}`}
-            accessibilityState={{ selected: active, disabled }}
+            accessibilityState={{ selected: active, checked: active, disabled }}
+            aria-checked={active}
             style={({ pressed }) => ({
               borderWidth: 1,
               borderColor: active ? pal.chipActiveBorder : pal.chipBorder,

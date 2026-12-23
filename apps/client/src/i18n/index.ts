@@ -164,6 +164,18 @@ export interface MessageCatalog {
   shortcutsMatchSection: string;
   shortcutsReplaySection: string;
   waitShapeLabel: string;
+  // Wave 10: Skill-targeted drills & Replay hand-efficiency benchmark
+  skillDrillsMode: string;
+  skillDrillsSolved: string;
+  skillDrillsNext: string;
+  skillDrillsOpponentTable: string;
+  skillDrillsOpponentMelds: string;
+  skillDrillsOpponentDiscards: string;
+  reviewOpeningEfficiency: string;
+  reviewAlreadyTenpai: string;
+  reviewDrawsToTenpai: string;
+  reviewWinInDraws: string;
+  reviewTenpaiUnreached: string;
 }
 
 const EN: MessageCatalog = {
@@ -306,6 +318,17 @@ const EN: MessageCatalog = {
   shortcutsMatchSection: 'Match controls',
   shortcutsReplaySection: 'Replay playback',
   waitShapeLabel: 'Wait shape',
+  skillDrillsMode: 'Skill Drills',
+  skillDrillsSolved: 'solved',
+  skillDrillsNext: 'Next drill',
+  skillDrillsOpponentTable: 'Threatening opponent',
+  skillDrillsOpponentMelds: 'Exposed melds',
+  skillDrillsOpponentDiscards: 'Safe discards (genbutsu)',
+  reviewOpeningEfficiency: 'Opening hand efficiency',
+  reviewAlreadyTenpai: 'Already tenpai',
+  reviewDrawsToTenpai: 'draws to tenpai',
+  reviewWinInDraws: 'draws to win',
+  reviewTenpaiUnreached: 'Tenpai not reached',
 };
 
 const ZH_HK: MessageCatalog = {
@@ -441,6 +464,17 @@ const ZH_HK: MessageCatalog = {
   shortcutsMatchSection: '對局快捷鍵',
   shortcutsReplaySection: '回放控制',
   waitShapeLabel: '聽牌型態',
+  skillDrillsMode: '專項訓練',
+  skillDrillsSolved: '題完成',
+  skillDrillsNext: '下一題訓練',
+  skillDrillsOpponentTable: '警戒對手桌面',
+  skillDrillsOpponentMelds: '已副露面子',
+  skillDrillsOpponentDiscards: '安全現物捨牌',
+  reviewOpeningEfficiency: '起手牌效基準',
+  reviewAlreadyTenpai: '起手已聽牌',
+  reviewDrawsToTenpai: '巡達聽牌',
+  reviewWinInDraws: '巡食糊',
+  reviewTenpaiUnreached: '未達聽牌',
 };
 
 const ZH_HANS: MessageCatalog = {
@@ -576,6 +610,17 @@ const ZH_HANS: MessageCatalog = {
   shortcutsMatchSection: '对局快捷键',
   shortcutsReplaySection: '回放控制',
   waitShapeLabel: '听牌形态',
+  skillDrillsMode: '专项训练',
+  skillDrillsSolved: '题完成',
+  skillDrillsNext: '下一题训练',
+  skillDrillsOpponentTable: '警戒对手桌面',
+  skillDrillsOpponentMelds: '已副露面子',
+  skillDrillsOpponentDiscards: '安全现物舍牌',
+  reviewOpeningEfficiency: '起手牌效基准',
+  reviewAlreadyTenpai: '起手已听牌',
+  reviewDrawsToTenpai: '巡达听牌',
+  reviewWinInDraws: '巡和牌',
+  reviewTenpaiUnreached: '未达听牌',
 };
 
 export const MESSAGES: Record<Locale, MessageCatalog> = {

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   EMPTY_PUZZLE_STREAK,
+  drillSolvedCount,
   previousDateKey,
   recordDailyPuzzleSolve,
+  recordDrillSolve,
   todayDateKey,
 } from './puzzle-streak';
 
@@ -36,5 +38,22 @@ describe('puzzle-streak', () => {
     expect(s3.bestStreak).toBe(2);
     expect(s3.totalSolved).toBe(3);
     expect(s3.solvedDates).toEqual(['2026-12-20', '2026-12-21', '2026-12-23']);
+  });
+
+  it('tracks per-category Skill Drill solved counts independently of daily streak', () => {
+    expect(drillSolvedCount(EMPTY_PUZZLE_STREAK, 'wait-reading')).toBe(0);
+    const s1 = recordDrillSolve(EMPTY_PUZZLE_STREAK, 'wait-reading');
+    const s2 = recordDrillSolve(s1, 'wait-reading');
+    const s3 = recordDrillSolve(s2, 'defense-folding');
+
+    expect(drillSolvedCount(s3, 'wait-reading')).toBe(2);
+    expect(drillSolvedCount(s3, 'defense-folding')).toBe(1);
+    expect(drillSolvedCount(s3, 'seven-pairs')).toBe(0);
+    expect(s3.currentStreak).toBe(0);
+
+    // Daily solve preserves drillCounts cleanly.
+    const s4 = recordDailyPuzzleSolve(s3, '2026-12-23');
+    expect(drillSolvedCount(s4, 'wait-reading')).toBe(2);
+    expect(s4.currentStreak).toBe(1);
   });
 });
