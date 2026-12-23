@@ -355,7 +355,6 @@ export function suggestHandUpgrades(input: HandUpgradeInput): HandUpgradeSuggest
     dropTile: Tile;
     addFace: Tile;
     afterShanten: number;
-    swapped: Tile[];
   }
   const candidates: CandidateSwap[] = [];
   let bestAfterShanten = beforeShanten;
@@ -384,7 +383,6 @@ export function suggestHandUpgrades(input: HandUpgradeInput): HandUpgradeSuggest
         dropTile,
         addFace,
         afterShanten: afterSh,
-        swapped: [...test13],
       });
     }
   }
@@ -395,8 +393,9 @@ export function suggestHandUpgrades(input: HandUpgradeInput): HandUpgradeSuggest
   const upgrades: HandUpgradeSuggestion[] = [];
   for (const c of candidates) {
     if (c.afterShanten !== bestAfterShanten) continue;
+    const swapped = [...removeFirstFace(concealed, c.dropTile), c.addFace];
     const afterUkeire = ukeire({
-      hand: c.swapped,
+      hand: swapped,
       exposedMelds,
       ...special,
       visible: outsideVisible,
