@@ -65,7 +65,8 @@ export class LobbyRegistry implements DurableObject {
         body.code.length === 0 ||
         body.code.length > 16 ||
         typeof body.summary !== 'object' ||
-        body.summary === null
+        body.summary === null ||
+        Array.isArray(body.summary)
       ) {
         return new Response('bad body', { status: 400 });
       }

@@ -36,6 +36,8 @@ const GENERAL_BURST = 30;
 const GENERAL_RATE_PER_MS = 10 / 1_000;
 const CHAT_BURST = 5;
 const CHAT_RATE_PER_MS = 0.5 / 1_000;
+/** Hard upper bound on per-socket rate-limit buckets tracked in memory per DO room. */
+export const MAX_SOCKET_BUCKETS = 256;
 
 const textEncoder = new TextEncoder();
 
@@ -81,13 +83,16 @@ export class MatchRoom extends Server {
       this.lastPersistedRevision = this.session.getStateRevision();
     }
     const live: LiveConnectionInfo[] = [];
+    const liveIds = new Set<string>();
     for (const conn of this.getConnections<ConnState>()) {
+      liveIds.add(conn.id);
       live.push({
         connectionId: conn.id,
         playerId: conn.state?.playerId ?? null,
         spectate: conn.state?.spectate === true,
       });
     }
+    this.pruneStaleBuckets(liveIds);
     logEvent('info', 'room_start', {
       room: this.name ?? null,
       restored: Boolean(snap),
@@ -181,16 +186,53 @@ export class MatchRoom extends Server {
   }
 
   override async onClose(conn: Connection): Promise<void> {
-    this.generalBuckets.delete(conn.id);
-    this.chatBuckets.delete(conn.id);
+    this.dropSocketBuckets(conn.id);
     logEvent('info', 'room_close', { room: this.name ?? null, connId: conn.id });
+    await this.dispatch(this.session.detachConnection(conn.id));
+    if (!this.hasAnyConnection()) await this.unregisterFromLobbyRegistry();
+  }
+
+  override async onError(conn: Connection, error: unknown): Promise<void> {
+    this.dropSocketBuckets(conn.id);
+    logEvent('warn', 'room_ws_error', {
+      room: this.name ?? null,
+      connId: conn.id,
+      error: String(error),
+    });
     await this.dispatch(this.session.detachConnection(conn.id));
     if (!this.hasAnyConnection()) await this.unregisterFromLobbyRegistry();
   }
 
   override async alarm(): Promise<void> {
     this.sessionAlarmDeadline = null;
+    this.pruneStaleBuckets();
     await this.dispatch(this.session.fireAlarm(Date.now()));
+  }
+
+  /** Read-only count of active per-socket rate-limit buckets (for diagnostics & tests). */
+  getRateLimiterStats(): { general: number; chat: number } {
+    return { general: this.generalBuckets.size, chat: this.chatBuckets.size };
+  }
+
+  private dropSocketBuckets(connId: string): void {
+    this.generalBuckets.delete(connId);
+    this.chatBuckets.delete(connId);
+  }
+
+  private pruneStaleBuckets(knownLiveIds?: ReadonlySet<string>): void {
+    if (this.generalBuckets.size === 0 && this.chatBuckets.size === 0) return;
+    let liveIds = knownLiveIds;
+    if (!liveIds) {
+      const ids = new Set<string>();
+      for (const conn of this.getConnections()) ids.add(conn.id);
+      liveIds = ids;
+    }
+    for (const id of this.generalBuckets.keys()) {
+      if (!liveIds.has(id)) this.generalBuckets.delete(id);
+    }
+    for (const id of this.chatBuckets.keys()) {
+      if (!liveIds.has(id)) this.chatBuckets.delete(id);
+    }
   }
 
   private allowMessage(connId: string, now: number, isChat: boolean): boolean {
@@ -199,6 +241,14 @@ export class MatchRoom extends Server {
     const rate = isChat ? CHAT_RATE_PER_MS : GENERAL_RATE_PER_MS;
     let bucket = map.get(connId);
     if (!bucket) {
+      if (map.size >= MAX_SOCKET_BUCKETS) {
+        this.pruneStaleBuckets();
+      }
+      while (map.size >= MAX_SOCKET_BUCKETS) {
+        const oldest = map.keys().next().value;
+        if (oldest === undefined) break;
+        map.delete(oldest);
+      }
       bucket = { tokens: max, lastRefillMs: now };
       map.set(connId, bucket);
     }
@@ -222,8 +272,7 @@ export class MatchRoom extends Server {
           this.broadcast(JSON.stringify(out.msg));
           break;
         case 'closeConnection': {
-          this.generalBuckets.delete(out.connectionId);
-          this.chatBuckets.delete(out.connectionId);
+          this.dropSocketBuckets(out.connectionId);
           const conn = this.getConnection(out.connectionId);
           if (conn) {
             // Clear persisted partyserver socket state before closing so a
@@ -257,6 +306,8 @@ export class MatchRoom extends Server {
       this.lastPersistedRevision = -1;
       this.lastRecordedHandKey = null;
       this.lastRecordedMatchKey = null;
+      this.generalBuckets.clear();
+      this.chatBuckets.clear();
       logEvent('info', 'room_dissolved', { room: this.name ?? null });
       if (this.ctx?.storage?.deleteAlarm) await this.ctx.storage.deleteAlarm();
       if (this.ctx?.storage?.deleteAll) {
