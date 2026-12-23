@@ -716,6 +716,70 @@ describe('worker router (src/index.ts)', () => {
       warnSpy.mockRestore();
     }
   });
+
+  it('serves HEAD /stats/summary with 200/304/503, ETag, Cache-Control, empty body, and Allow: GET, HEAD, OPTIONS on 405', async () => {
+    const envUnbound = makeEnv();
+    const head503 = await worker.fetch(
+      new Request('https://worker.test/stats/summary', { method: 'HEAD' }),
+      envUnbound,
+      fakeCtx,
+    );
+    expect(head503.status).toBe(503);
+    expect(await head503.text()).toBe('');
+    expect(head503.headers.get('X-Content-Type-Options')).toBe('nosniff');
+
+    const badMethod = await worker.fetch(
+      new Request('https://worker.test/stats/summary', { method: 'POST' }),
+      envUnbound,
+      fakeCtx,
+    );
+    expect(badMethod.status).toBe(405);
+    expect(badMethod.headers.get('Allow')).toBe('GET, HEAD, OPTIONS');
+
+    const sqlite = new DatabaseSync(':memory:');
+    try {
+      sqlite.exec(STATS_SCHEMA_SQL);
+      const db = {
+        prepare: (sql: string) => ({ bind: (...params: unknown[]) => ({ sql, params }) }),
+        async batch(stmts: Array<{ sql: string; params: unknown[] }>) {
+          return stmts.map(({ sql, params }) => ({
+            results: sqlite.prepare(sql.replace(/\?1\b/g, '?')).all(...params),
+          }));
+        },
+      } as unknown as D1Database;
+      const env = makeEnv({ STATS: db });
+
+      const head200 = await worker.fetch(
+        new Request('https://worker.test/stats/summary?days=14', {
+          method: 'HEAD',
+          headers: { 'cf-ray': 'ray-stats-head-200' },
+        }),
+        env,
+        fakeCtx,
+      );
+      expect(head200.status).toBe(200);
+      expect(await head200.text()).toBe('');
+      expect(head200.headers.get('Cache-Control')).toBe('public, max-age=30');
+      expect(head200.headers.get('X-Request-Id')).toBe('ray-stats-head-200');
+      expect(head200.headers.get('Access-Control-Allow-Origin')).toBe('*');
+      const etag = head200.headers.get('ETag');
+      expect(etag).toBeTruthy();
+
+      const head304 = await worker.fetch(
+        new Request('https://worker.test/stats/summary?days=14', {
+          method: 'HEAD',
+          headers: { 'If-None-Match': etag! },
+        }),
+        env,
+        fakeCtx,
+      );
+      expect(head304.status).toBe(304);
+      expect(head304.headers.get('ETag')).toBe(etag);
+      expect(await head304.text()).toBe('');
+    } finally {
+      sqlite.close();
+    }
+  });
 });
 
 describe('LobbyRegistry DO', () => {
