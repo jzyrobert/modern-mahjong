@@ -24,8 +24,9 @@ packages/
                   # `estimateOpponentThreat`) + hand-efficiency simulator
                   # (analyzeDiscardDecision / analyzeClaimDecision /
                   # compareDiscardCandidates / fog-of-war safe
-                  # `simulateDiscardOutcome` next-draw probability simulator /
-                  # buildDecisionHeatmap / compareSeatAccuracy /
+                  # `compareClaimDecision` side-by-side claim comparator /
+                  # fog-of-war safe `simulateDiscardOutcome` next-draw
+                  # probability simulator / buildDecisionHeatmap / compareSeatAccuracy /
                   # evaluateHandEfficiency), compact hand notation
                   # (`parseHandNotation` with `+ <tile>` suffix /
                   # `formatHandNotation` / `normalizeHandNotation`), custom hand
@@ -49,7 +50,8 @@ packages/
   protocol/       # Shared client ↔ server message types, `PROTOCOL_VERSION`,
                   # structured `matchSummary`, `extendedYaku` wire sync, in-room
                   # `resetMatch`, host `transferHost`/`kickSeat`, enriched
-                  # `lobbySummarySchema`, `REPLAY_MAX_BYTES = 256 KiB`,
+                  # `lobbySummarySchema`, `lobbyRoomPreviewResponseSchema` &
+                  # `normalizeMatchCode`, `REPLAY_MAX_BYTES = 256 KiB`,
                   # `cloudReplayListResponseSchema` (`totalCount`/`hasMore`) &
                   # compact `delta-v1` replay upload schema (`encoding`,
                   # `summary`, `compactFrames`), strict zod schemas
@@ -85,7 +87,8 @@ apps/
                   # percent-encoding middleware, bounded-memory
                   # `SlidingWindowLimiter`, filtered/rate-limited `GET /lobbies`
                   # (with chunked `<=128`-key DO stale-room pruning & `alarm()`
-                  # cleanup in `LobbyRegistry.ts`) & `GET`/`HEAD /lobbies/summary`,
+                  # cleanup in `LobbyRegistry.ts`), `GET`/`HEAD /lobbies/summary`,
+                  # & `GET`/`HEAD /lobbies/:code` single-room preview endpoint,
                   # hardened `POST/GET/HEAD /replays` (with batched
                   # `totalCount`/`hasMore` pagination + `GET`/`HEAD /replays/:id/raw`
                   # download with `Content-Disposition` & `ETag`/`304`) with
@@ -135,7 +138,8 @@ apps/
                   # (beginner course), `/tiles` (pocket tile guide + searchable
                   # HK scoring patterns reference), `/replays`
                   # (Local + Community shared replays browser with Mode & Min-Faan
-                  # filter chips + lossless `delta-v1` compact cloud replay
+                  # filter chips, total count indicator & `"Load more"` pagination +
+                  # lossless `delta-v1` compact cloud replay
                   # uploads/downloads + one-tap local/cloud `.json` export & 8 MiB
                   # file import (`full` & `delta-v1`) + interactive Replay Review with side-by-side discard
                   # comparison + `"Open in Calculator"` bridge + multi-hand match

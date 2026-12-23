@@ -135,9 +135,12 @@ Worker endpoints & observability:
   (empty body on `HEAD`, with graceful `500`/`503` JSON fault-resilience
   guards verified across all top-level routes in
   `apps/server/test/error-resilience.test.ts`).
-- `GET /lobbies?faanMin=&hasOpenSeat=&phase=&matchLength=` &
-  `GET`/`HEAD /lobbies/summary` — live public lobby list and aggregate
-  room/player/viewer counts from the `LobbyRegistry` DO (500-room cap,
+- `GET /lobbies?faanMin=&hasOpenSeat=&phase=&matchLength=`,
+  `GET`/`HEAD /lobbies/summary`, & `GET`/`HEAD /lobbies/:code` — live
+  public lobby list, aggregate room/player/viewer counts, and single-room
+  code preview (`LobbyRoomPreviewResponse` via `normalizeMatchCode`, `400`
+  on invalid/malformed codes, `404` when absent/stale, `Cache-Control:
+  public, max-age=3`) from the `LobbyRegistry` DO (500-room cap,
   chunked `<= 128`-key DO storage stale eviction, proactive `alarm()`
   cleanup & `getPruneStats()` telemetry verified by
   `apps/server/test/lobby-registry.test.ts`), with
@@ -145,7 +148,7 @@ Worker endpoints & observability:
   `payoutMode`, `extendedYaku`, `viewers`), per-IP sliding-window rate
   limiting (`60/60s`, `429` + `Retry-After`), and short-lived edge caching
   (`Cache-Control: public, max-age=2` on unfiltered `/lobbies`, `max-age=5`
-  on `/lobbies/summary`).
+  on `/lobbies/summary`, `max-age=3` on `/lobbies/:code`).
 - `POST /quick-match` — matches into an open public waiting lobby
   (optionally filtered by `faanMin`) or allocates a collision-checked
   fresh 5-char match code (`{ matchCode, created }`). Protected by

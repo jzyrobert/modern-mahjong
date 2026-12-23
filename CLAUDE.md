@@ -17,6 +17,7 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   `computeDiscardDangerMap` / `assessTileDanger` / `summarizeFrameDanger` /
   fog-of-war safe `estimateOpponentThreat` (`danger.ts`), replay analysis +
   `analyzeMatchFrames` / `compareDiscardCandidates` /
+  `compareClaimDecision` /
   `simulateDiscardOutcome` / `buildDecisionHeatmap` / `compareSeatAccuracy` /
   `evaluateHandEfficiency`, compact hand notation (`notation.ts` with
   `+ <tile>` winning-tile suffix & `normalizeHandNotation`) + custom hand
@@ -37,6 +38,7 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   unions + zod schemas with bidirectional compile-time type-parity audit
   in `test/protocol.test.ts`, `extendedYaku` rules, `matchSummary`,
   `resetMatch`, `transferHost`/`kickSeat`, enriched `lobbySummarySchema`,
+  `lobbyRoomPreviewResponseSchema` & `normalizeMatchCode`,
   `REPLAY_MAX_BYTES = 256 KiB`, `cloudReplayListResponseSchema`
   (`totalCount`/`hasMore`), & compact `delta-v1` cloud replay schema).
 - `packages/bots` — opponent strategies (incl. rules-aware `strongBot`
@@ -77,7 +79,8 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   bridges from `ResultPanel` / `ReplayAnalysisPanel` / `/puzzle`),
   `/learn` (interactive beginner course), `/tiles` (pocket tile guide +
   searchable HK scoring patterns reference), `/replays` (local + community
-  replay library with Mode/Min-Faan filter chips + lossless `delta-v1`
+  replay library with Mode/Min-Faan filter chips, total count indicator &
+  `"Load more"` pagination (`libraryHelpers.ts`) + lossless `delta-v1`
   compact cloud replay uploads/downloads (`cloud.ts`) + one-tap local/cloud
   `.json` export & 8 MiB file import (`full` & `delta-v1`) + interactive
   Replay Review with
