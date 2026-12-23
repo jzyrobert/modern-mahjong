@@ -2,7 +2,7 @@ import type { Event } from './actions-types.js';
 import { canScoredHu, chiOptions, legalClaimsFor } from './claims.js';
 import { removeFirstFace } from './hand.js';
 import { type DiscardScore, isYakuhaiFace, rankDiscards, ukeire, waitTiles } from './heuristic.js';
-import { type WaitShapeInfo, classifyWaitShape } from './scoring-tenpai.js';
+import { type WaitShapeInfo, classifyWaitShape, tenpaiWaitBreakdown } from './scoring-tenpai.js';
 import { shanten, specialShapeOptionsFromRules } from './shanten.js';
 import {
   type Claim,
@@ -11,6 +11,7 @@ import {
   type RuleConfig,
   SEATS,
   type Seat,
+  seatWindFor,
 } from './state.js';
 import { type Suit, type Tile, faceKey, sameFace, sortHand, tileLabel } from './tiles.js';
 
@@ -23,6 +24,7 @@ export type DecisionReason =
   | 'increases-shanten'
   | 'drops-live-waits'
   | 'dead-wait'
+  | 'unscorable-tenpai'
   | 'breaks-yakuhai-pair'
   | 'breaks-flush';
 
@@ -127,6 +129,9 @@ export function analyzeDiscardDecision(
   actualDiscard: Tile,
 ): DiscardAnalysis {
   const hand = state.hands[seat];
+  if (hand.length === 0) {
+    throw new Error('analyzeDiscardDecision: seat hand is empty');
+  }
   const exposedMelds = state.melds[seat].length;
   const special = specialShapeOptionsFromRules(state.rules);
   const visible = collectPublicVisibleTiles(state, seat);
@@ -144,6 +149,41 @@ export function analyzeDiscardDecision(
     visible,
     safety: (face) => discardCounts[faceKey(face)]!,
   });
+
+  // Under `faanMin > 0`, verify live tenpai discards actually have at least one
+  // live wait that meets `faanMin` so an unscorable 0-faan tenpai cannot
+  // outrank a `faanMin`-qualifying tenpai or a live 1-shanten pivot.
+  const tenpaiQualifies = new Map<number, boolean>();
+  if (state.rules.faanMin > 0) {
+    let anyTenpai = false;
+    let anyQualifyingTenpai = false;
+    let anyUnscorableTenpai = false;
+    for (const r of ranked) {
+      if (r.shanten === 0 && r.ukeire > 0) {
+        anyTenpai = true;
+        const postHand = removeFirstFace(hand, r.tile);
+        const qualifies = hasQualifyingLiveTenpaiWait(state, seat, postHand);
+        tenpaiQualifies.set(faceKey(r.tile), qualifies);
+        if (qualifies) anyQualifyingTenpai = true;
+        else anyUnscorableTenpai = true;
+      }
+    }
+    if (anyTenpai && anyUnscorableTenpai) {
+      if (!anyQualifyingTenpai) {
+        for (let i = 0; i < ranked.length; i++) {
+          const r = ranked[i]!;
+          if (r.shanten === 1 && r.ukeire === 0) {
+            const postHand = removeFirstFace(hand, r.tile);
+            ranked[i] = {
+              ...r,
+              ukeire: ukeire({ hand: postHand, exposedMelds, ...special, visible }),
+            };
+          }
+        }
+      }
+      ranked.sort((a, b) => compareFaanAwareDiscardScore(a, b, tenpaiQualifies));
+    }
+  }
 
   const bestScore = ranked[0]!;
   const actualIdx = ranked.findIndex((r) => sameFace(r.tile, actualDiscard));
@@ -167,18 +207,33 @@ export function analyzeDiscardDecision(
     ranked[actualIdx] = actualScore;
   }
 
+  const bestQualifies = tenpaiQualifies.get(faceKey(bestScore.tile)) ?? true;
+  const actualQualifies = tenpaiQualifies.get(faceKey(actualScore.tile)) ?? true;
+
   const bestDiscards = ranked
-    .filter((r) => r.shanten === bestScore.shanten && r.ukeire === bestScore.ukeire)
+    .filter(
+      (r) =>
+        r.shanten === bestScore.shanten &&
+        r.ukeire === bestScore.ukeire &&
+        (tenpaiQualifies.get(faceKey(r.tile)) ?? true) === bestQualifies,
+    )
     .map((r) => r.tile);
 
   const shantenDelta = actualScore.shanten - bestScore.shanten;
   const ukeireDelta = bestScore.ukeire - actualScore.ukeire;
   const walkedIntoDeadWait = actualScore.ukeire === 0 && bestScore.ukeire > 0;
-  const isTiedOptimal = shantenDelta === 0 && ukeireDelta === 0 && !walkedIntoDeadWait;
+  const walkedIntoUnscorableTenpai =
+    state.rules.faanMin > 0 &&
+    actualScore.shanten === 0 &&
+    actualScore.ukeire > 0 &&
+    !actualQualifies &&
+    (bestScore.shanten !== 0 || bestQualifies);
+  const isTiedOptimal =
+    shantenDelta === 0 && ukeireDelta === 0 && !walkedIntoDeadWait && !walkedIntoUnscorableTenpai;
   const actualRank = isTiedOptimal ? 1 : actualIdx + 1;
 
   let grade: DecisionGrade;
-  if (shantenDelta > 0 || walkedIntoDeadWait) {
+  if (shantenDelta > 0 || walkedIntoDeadWait || walkedIntoUnscorableTenpai) {
     grade = 'mistake';
   } else if (ukeireDelta <= 0) {
     grade = 'optimal';
@@ -189,14 +244,22 @@ export function analyzeDiscardDecision(
   }
 
   const reasons: DecisionReason[] = [];
-  if (bestScore.shanten === 0 && actualScore.shanten > 0) {
+  if (bestScore.shanten === 0 && bestQualifies && actualScore.shanten > 0) {
     reasons.push('breaks-tenpai');
-  } else if (bestScore.shanten === 0 && actualScore.shanten === 0 && actualScore.ukeire > 0) {
+  } else if (
+    bestScore.shanten === 0 &&
+    actualScore.shanten === 0 &&
+    actualScore.ukeire > 0 &&
+    !walkedIntoUnscorableTenpai
+  ) {
     reasons.push('preserves-tenpai');
   }
   if (shantenDelta > 0) reasons.push('increases-shanten');
   if (walkedIntoDeadWait) reasons.push('dead-wait');
-  if (shantenDelta === 0 && ukeireDelta > 0) reasons.push('drops-live-waits');
+  if (walkedIntoUnscorableTenpai) reasons.push('unscorable-tenpai');
+  if (shantenDelta === 0 && ukeireDelta > 0 && !walkedIntoUnscorableTenpai) {
+    reasons.push('drops-live-waits');
+  }
   if (actualScore.yakuhaiPairs < bestScore.yakuhaiPairs) {
     reasons.push('breaks-yakuhai-pair');
   }
@@ -321,23 +384,25 @@ export function analyzeClaimDecision(
       yakuhai,
       visible,
     });
-    const top = ranked[0]!;
-    const afterDiscard = removeFirstFace(after, top.tile);
-    const fits = claimFitsFaanTarget(state, seat, 'peng', discardedTile, afterDiscard);
-    const deadPenalty = top.shanten >= 0 && top.ukeire === 0 ? -40 : 0;
-    const yakuhaiBonus = isYakuhaiFace(discardedTile, yakuhai) ? 10 : 0;
-    options.push({
-      claim: { kind: 'peng' },
-      shanten: top.shanten,
-      ukeire: top.ukeire,
-      utility:
-        -top.shanten * 30 +
-        Math.min(top.ukeire, 24) * 1.2 +
-        yakuhaiBonus +
-        (fits ? 0 : -24) +
-        deadPenalty,
-      fitsFaanStrategy: fits,
-    });
+    const top = ranked[0];
+    if (top) {
+      const afterDiscard = removeFirstFace(after, top.tile);
+      const fits = claimFitsFaanTarget(state, seat, 'peng', discardedTile, afterDiscard);
+      const deadPenalty = top.shanten >= 0 && top.ukeire === 0 ? -40 : 0;
+      const yakuhaiBonus = isYakuhaiFace(discardedTile, yakuhai) ? 10 : 0;
+      options.push({
+        claim: { kind: 'peng' },
+        shanten: top.shanten,
+        ukeire: top.ukeire,
+        utility:
+          -top.shanten * 30 +
+          Math.min(top.ukeire, 24) * 1.2 +
+          yakuhaiBonus +
+          (fits ? 0 : -24) +
+          deadPenalty,
+        fitsFaanStrategy: fits,
+      });
+    }
   }
 
   if (legal.includes('chi')) {
@@ -350,7 +415,8 @@ export function analyzeClaimDecision(
         yakuhai,
         visible,
       });
-      const top = ranked[0]!;
+      const top = ranked[0];
+      if (!top) continue;
       const afterDiscard = removeFirstFace(after, top.tile);
       const fits = claimFitsFaanTarget(state, seat, 'chi', discardedTile, afterDiscard);
       const deadPenalty = top.shanten >= 0 && top.ukeire === 0 ? -40 : 0;
@@ -777,6 +843,55 @@ function claimsMatch(a: Claim, b: Claim): boolean {
   return true;
 }
 
+function hasQualifyingLiveTenpaiWait(
+  state: GameState,
+  seat: Seat,
+  postHand: readonly Tile[],
+): boolean {
+  const previewState: GameState = {
+    ...state,
+    hands: { ...state.hands, [seat]: [...postHand] },
+  };
+  const waits = tenpaiWaitBreakdown(previewState, seat);
+  return waits.some((w) => w.remainingCopies > 0 && w.meetsFaanMin);
+}
+
+function compareFaanAwareDiscardScore(
+  a: DiscardScore,
+  b: DiscardScore,
+  tenpaiQualifies: ReadonlyMap<number, boolean>,
+): number {
+  const aUnscorable = a.shanten === 0 && tenpaiQualifies.get(faceKey(a.tile)) === false;
+  const bUnscorable = b.shanten === 0 && tenpaiQualifies.get(faceKey(b.tile)) === false;
+  const aDead = (a.shanten >= 0 && a.ukeire === 0) || aUnscorable;
+  const bDead = (b.shanten >= 0 && b.ukeire === 0) || bUnscorable;
+  if (aDead !== bDead) return aDead ? 1 : -1;
+  if (a.shanten !== b.shanten) return a.shanten - b.shanten;
+  if (a.ukeire !== b.ukeire) return b.ukeire - a.ukeire;
+  if (a.yakuhaiPairs !== b.yakuhaiPairs) return b.yakuhaiPairs - a.yakuhaiPairs;
+  return b.safety - a.safety;
+}
+
+function yakuhaiTripletFaan(
+  tile: Tile,
+  yakuhai: { dealer: Seat; prevailingWind: GameState['prevailingWind']; seat: Seat },
+): number {
+  if (!isYakuhaiFace(tile, yakuhai) || tile.kind !== 'honor') return 0;
+  const sWind = seatWindFor(yakuhai.dealer, yakuhai.seat);
+  if (tile.honor === yakuhai.prevailingWind && tile.honor === sWind) return 2;
+  return 1;
+}
+
+function popcount9(mask: number): number {
+  let n = 0;
+  let v = mask & 0x1ff;
+  while (v !== 0) {
+    v &= v - 1;
+    n++;
+  }
+  return n;
+}
+
 function claimFitsFaanTarget(
   state: GameState,
   seat: Seat,
@@ -795,12 +910,12 @@ function claimFitsFaanTarget(
   const melds = state.melds[seat];
   let guaranteedFaan = 0;
   for (const m of melds) {
-    if (m.kind !== 'chi' && m.tiles[0] && isYakuhaiFace(m.tiles[0], yakuhai)) {
-      guaranteedFaan += 1;
+    if (m.kind !== 'chi' && m.tiles[0]) {
+      guaranteedFaan += yakuhaiTripletFaan(m.tiles[0], yakuhai);
     }
   }
-  if (claimKind !== 'chi' && isYakuhaiFace(claimedTile, yakuhai)) {
-    guaranteedFaan += 1;
+  if (claimKind !== 'chi') {
+    guaranteedFaan += yakuhaiTripletFaan(claimedTile, yakuhai);
   }
   if (state.rules.extendedYaku) {
     const allSuited =
@@ -810,6 +925,19 @@ function claimFitsFaanTarget(
     if (allSuited) guaranteedFaan += 1; // 無字
     const claimedCount = melds.filter((m) => m.kind !== 'gang-concealed').length + 1;
     if (claimedCount === 4) guaranteedFaan += 1; // 全求人 potential
+    if (claimKind === 'chi' && claimedTile.kind === 'suit') {
+      let mask = 1 << (claimedTile.rank - 1);
+      for (const t of remainingHand) {
+        if (t.kind === 'suit' && t.suit === claimedTile.suit) mask |= 1 << (t.rank - 1);
+      }
+      for (const m of melds) {
+        if (m.kind !== 'chi') continue;
+        for (const t of m.tiles) {
+          if (t.kind === 'suit' && t.suit === claimedTile.suit) mask |= 1 << (t.rank - 1);
+        }
+      }
+      if (popcount9(mask) >= 7) guaranteedFaan += 2; // 一條龍 potential
+    }
   }
   if (guaranteedFaan >= faanMin) return true;
 

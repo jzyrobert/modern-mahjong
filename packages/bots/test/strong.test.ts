@@ -9,6 +9,7 @@ import {
   assertTileConservation,
   buildWall,
   emptyState,
+  generateCategoryDrill,
   nextRoundState,
   reduce,
   sameFace,
@@ -908,5 +909,245 @@ describe('strongBot — strategy, defense & benchmark', () => {
     };
     const pick = strongBot.pickDiscard({ state, seat: 0 });
     expect(sameFace(pick, sTile('man', 6))).toBe(true);
+  });
+
+  it('folds defensively in low-wall endgame (wall <= 8) when shanten >= 2 even with concealed opponents', () => {
+    // Wall has only 6 tiles remaining (<= 2 draws per seat), no opponent has exposed melds,
+    // and seat 0 is 3-shanten holding dangerous live middle tiles (4m/5m/6m/5p/5s) plus 9s genbutsu
+    // already discarded by all 3 opponents. Must fold 9s rather than tossing live middle tiles!
+    const hand14: Tile[] = [
+      sTile('man', 4),
+      sTile('man', 5),
+      sTile('man', 6),
+      sTile('pin', 2),
+      sTile('pin', 5),
+      sTile('pin', 7),
+      sTile('sou', 3),
+      sTile('sou', 5),
+      sTile('sou', 8),
+      sTile('sou', 9, 0),
+      hTile('E'),
+      hTile('S'),
+      hTile('W'),
+      hTile('N'),
+    ];
+    const state: GameState = {
+      ...emptyState(DEFAULT_RULES),
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: { 0: hand14, 1: [], 2: [], 3: [] },
+      discards: {
+        0: [],
+        1: [sTile('sou', 9, 1)],
+        2: [sTile('sou', 9, 2)],
+        3: [sTile('sou', 9, 3)],
+      },
+      wall: new Array(6).fill(sTile('pin', 1)),
+    };
+    const pick = strongBot.pickDiscard({ state, seat: 0 });
+    expect(sameFace(pick, sTile('sou', 9))).toBe(true);
+  });
+
+  it('rejects peng and chi opens that leave 0 live waits (dead hand) or occur on wall === 0', () => {
+    // 1-shanten hand where peng on Z advances to tenpai on kanchan 4m (3m-5m),
+    // but all 4 copies of 4m are already in table discards (0 live waits)!
+    const pengDeadHand: Tile[] = [
+      sTile('pin', 1),
+      sTile('pin', 2),
+      sTile('pin', 3),
+      sTile('sou', 7),
+      sTile('sou', 8),
+      sTile('sou', 9),
+      sTile('man', 3),
+      sTile('man', 5),
+      sTile('pin', 8, 0),
+      sTile('pin', 8, 1),
+      hTile('Z', 0),
+      hTile('Z', 1),
+      sTile('sou', 1),
+    ];
+    const pengDeadState: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, faanMin: 1 }),
+      phase: 'awaitingClaims',
+      turn: 2,
+      hands: { 0: pengDeadHand, 1: [], 2: [], 3: [] },
+      lastDiscard: { tile: hTile('Z', 2), from: 2 },
+      pendingClaims: {
+        discard: { tile: hTile('Z', 2), from: 2 },
+        deadlineMs: 1_700_000_010_000,
+        submitted: {},
+      },
+      discards: {
+        0: [sTile('man', 4, 0)],
+        1: [sTile('man', 4, 1)],
+        2: [sTile('man', 4, 2)],
+        3: [sTile('man', 4, 3)],
+      },
+      wall: new Array(24).fill(sTile('pin', 9)),
+    };
+    expect(strongBot.pickClaim({ state: pengDeadState, seat: 0 })).toEqual({ kind: 'pass' });
+
+    // 1-shanten hand where chi 456p advances to tenpai on kanchan 2s (1s-3s),
+    // but all 4 copies of 2s are already discarded (0 live waits)!
+    const chiDeadHand: Tile[] = [
+      sTile('man', 1),
+      sTile('man', 2),
+      sTile('man', 3),
+      sTile('sou', 7),
+      sTile('sou', 8),
+      sTile('sou', 9),
+      sTile('pin', 4),
+      sTile('pin', 5),
+      sTile('sou', 1),
+      sTile('sou', 3),
+      sTile('pin', 8, 0),
+      sTile('pin', 8, 1),
+      sTile('man', 9),
+    ];
+    const chiDeadState: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, faanMin: 0 }),
+      phase: 'awaitingClaims',
+      turn: 3,
+      hands: { 0: chiDeadHand, 1: [], 2: [], 3: [] },
+      lastDiscard: { tile: sTile('pin', 6), from: 3 },
+      pendingClaims: {
+        discard: { tile: sTile('pin', 6), from: 3 },
+        deadlineMs: 1_700_000_010_000,
+        submitted: {},
+      },
+      discards: {
+        0: [sTile('sou', 2, 0)],
+        1: [sTile('sou', 2, 1)],
+        2: [sTile('sou', 2, 2)],
+        3: [sTile('sou', 2, 3)],
+      },
+      wall: new Array(24).fill(sTile('pin', 9)),
+    };
+    expect(strongBot.pickClaim({ state: chiDeadState, seat: 0 })).toEqual({ kind: 'pass' });
+
+    // On the final discard (`wall: []`), even a normally live yakuhai peng cannot draw again -> pass!
+    const emptyWallPengState: GameState = {
+      ...pengDeadState,
+      discards: { 0: [], 1: [], 2: [], 3: [] },
+      wall: [],
+    };
+    expect(strongBot.pickClaim({ state: emptyWallPengState, seat: 0 })).toEqual({ kind: 'pass' });
+  });
+
+  it('seizes last-tile 河底撈魚 ron and 海底撈月 tsumo wins unlocked by +1 last-tile faan', () => {
+    // 1. 河底撈魚 (last-discard ron when wall === []):
+    //    Concealed 平和 hand (門前清 +1, 平和 +1 = 2 faan < faanMin: 3),
+    //    plus 海底撈月 (+1 on final discard) = 3 faan >= faanMin: 3!
+    const tenpai13: Tile[] = [
+      sTile('man', 1),
+      sTile('man', 2),
+      sTile('man', 3),
+      sTile('pin', 4),
+      sTile('pin', 5),
+      sTile('pin', 6),
+      sTile('sou', 7),
+      sTile('sou', 8),
+      sTile('sou', 9),
+      sTile('sou', 4),
+      sTile('sou', 5),
+      sTile('pin', 8, 0),
+      sTile('pin', 8, 1),
+    ];
+    const houteiState: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, faanMin: 3 }),
+      phase: 'awaitingClaims',
+      turn: 2,
+      hands: { 0: tenpai13, 1: [], 2: [], 3: [] },
+      lastDiscard: { tile: sTile('sou', 3), from: 2 },
+      pendingClaims: {
+        discard: { tile: sTile('sou', 3), from: 2 },
+        deadlineMs: 1_700_000_010_000,
+        submitted: { 1: { kind: 'pass' }, 3: { kind: 'pass' } },
+      },
+      discards: { 0: [sTile('man', 9, 3)], 1: [], 2: [sTile('sou', 3)], 3: [] },
+      discardOrder: [
+        { from: 0, tile: sTile('man', 9, 3) },
+        { from: 2, tile: sTile('sou', 3) },
+      ],
+      wall: [],
+      deadWall: [hTile('N', 3)],
+    };
+    expect(strongBot.pickClaim({ state: houteiState, seat: 0 })).toEqual({ kind: 'hu' });
+    const { state: wonRon } = reduce(
+      houteiState,
+      { t: 'declareClaim', seat: 0, claim: { kind: 'hu' } },
+      1_700_000_001_000,
+    );
+    expect(wonRon.phase).toBe('resolved');
+    expect(wonRon.lastResult?.kind).toBe('win');
+    if (wonRon.lastResult?.kind === 'win') {
+      expect(wonRon.lastResult.faan).toBe(3);
+      expect(wonRon.lastResult.breakdown.some((b) => b.name === '海底撈月')).toBe(true);
+    }
+
+    // 2. 海底撈月 (last-tile self-draw via runBotTurns):
+    //    Concealed non-平和 hand (111m triplet): 自摸 (+1) + 門前清 (+1) = 2 faan,
+    //    drawing the final wall tile (3s) empties wall -> 海底撈月 (+1) = 3 faan >= faanMin: 3!
+    const haiteiHand13: Tile[] = [
+      sTile('man', 1, 0),
+      sTile('man', 1, 1),
+      sTile('man', 1, 2),
+      sTile('pin', 4),
+      sTile('pin', 5),
+      sTile('pin', 6),
+      sTile('sou', 7),
+      sTile('sou', 8),
+      sTile('sou', 9),
+      sTile('sou', 4),
+      sTile('sou', 5),
+      sTile('pin', 8, 0),
+      sTile('pin', 8, 1),
+    ];
+    let haiteiState: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, faanMin: 3 }),
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: false,
+      drewThisTurn: false,
+      hands: { 0: haiteiHand13, 1: [], 2: [], 3: [] },
+      discards: { 0: [sTile('man', 9, 3)], 1: [], 2: [], 3: [] },
+      wall: [sTile('sou', 3)],
+      deadWall: [hTile('N', 3)],
+    };
+    runBotTurns(
+      () => haiteiState,
+      { 0: strongBot, 1: null, 2: null, 3: null },
+      (action) => {
+        ({ state: haiteiState } = reduce(haiteiState, action, 1_700_000_000_000));
+      },
+    );
+    expect(haiteiState.phase).toBe('resolved');
+    expect(haiteiState.lastResult?.kind).toBe('win');
+    if (haiteiState.lastResult?.kind === 'win') {
+      expect(haiteiState.lastResult.selfDraw).toBe(true);
+      expect(haiteiState.lastResult.faan).toBe(3);
+      expect(haiteiState.lastResult.breakdown.some((b) => b.name === '海底撈月')).toBe(true);
+    }
+  });
+
+  it('agrees with defense-folding drills across 20 seeds by picking the safe genbutsu discard', () => {
+    for (let seed = 0; seed < 20; seed++) {
+      const drill = generateCategoryDrill('defense-folding', `bot-align-${seed}`);
+      const state: GameState = {
+        ...emptyState(DEFAULT_RULES),
+        phase: 'turn',
+        turn: 0,
+        hasDrawn: true,
+        drewThisTurn: true,
+        hands: { 0: drill.hand, 1: [], 2: [], 3: [] },
+        melds: { 0: [], 1: drill.opponentMelds ?? [], 2: [], 3: [] },
+        discards: { 0: [], 1: drill.opponentDiscards ?? [], 2: [], 3: [] },
+        wall: new Array(8).fill(sTile('pin', 1, 3)),
+      };
+      const pick = strongBot.pickDiscard({ state, seat: 0 });
+      expect(drill.optimalTiles.some((opt) => sameFace(opt, pick))).toBe(true);
+    }
   });
 });
