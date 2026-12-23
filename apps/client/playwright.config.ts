@@ -25,7 +25,7 @@ const PW_PORT = process.env.PW_PORT ?? '4173';
  * near ~466 s of test time (~3.9 m wall clock on CI):
  *   - `shard-1` (~488 s): `three-tutorial` (~271 s) + `three-settings` (~133 s) + fast lobby/claim + `wave45-features` + `wave13-features` + `wave17-features` + `wave19-features` specs
  *   - `shard-2` (~491 s): `three-table-gameplay` (~327 s) + `three-menu` (~64 s) + `three-replay` (~54 s) + landscape replay shot + `wave6-features` + `wave1415-features` + `wave20-features`
- *   - `shard-3` (~488 s): `three-table-zoom` (~332 s) + screenshot/online/solo-match + `wave78-features` + `wave16-features` specs
+ *   - `shard-3` (~492 s): `three-table-zoom` (~332 s) + screenshot/online/solo-match + `wave78-features` + `wave16-features` + `wave21-features` specs
  *   - `shard-4` (~490 s, catch-all): `three-table-layout` (~234 s) + remaining fast tutorial/solo/online + `wave910-features` + `wave18-features` specs
  *
  * Re-balance when new heavy specs land. Measure locally with
@@ -83,6 +83,7 @@ const SHARD_3_SPECS = [
   'solo-match.spec.ts',
   'wave78-features.spec.ts',
   'wave16-features.spec.ts',
+  'wave21-features.spec.ts',
   // 3D table river-zoom & wall/meld clearance (~332 s).
   'three-table-zoom.spec.ts',
 ];
