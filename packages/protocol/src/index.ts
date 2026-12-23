@@ -19,8 +19,8 @@ export const PROTOCOL_VERSION = 1 as const;
 /** Maximum raw WebSocket frame size accepted by `MatchRoom` and `LanHostBridge`. */
 export const MAX_WS_MESSAGE_BYTES = 16_384;
 
-/** Maximum serialized cloud replay upload size (128 KiB). */
-export const REPLAY_MAX_BYTES = 128 * 1024;
+/** Maximum serialized cloud replay upload size (256 KiB). */
+export const REPLAY_MAX_BYTES = 256 * 1024;
 
 /** Maximum frame count permitted in a cloud replay upload. */
 export const REPLAY_MAX_FRAMES = 2_000;
@@ -763,54 +763,122 @@ export interface QuickMatchResponse {
   created: boolean;
 }
 
+export const REPLAY_MODES = ['online', 'solo', 'lan'] as const;
+export type ReplayMode = (typeof REPLAY_MODES)[number];
+export const replayModeSchema = z.enum(REPLAY_MODES);
+
+export const REPLAY_ENCODINGS = ['full', 'delta-v1'] as const;
+export type ReplayEncoding = (typeof REPLAY_ENCODINGS)[number];
+export const replayEncodingSchema = z.enum(REPLAY_ENCODINGS);
+
+export const cloudReplaySummarySchema = z
+  .object({
+    handsCount: z.number().int().min(0).max(10_000),
+    maxFaan: z.number().int().min(0).max(100),
+    mode: replayModeSchema,
+  })
+  .strict();
+
+export type CloudReplaySummary = z.infer<typeof cloudReplaySummarySchema>;
+
+function isNonEmptyCompactFrames(value: unknown): boolean {
+  if (Array.isArray(value)) return value.length > 0;
+  if (typeof value === 'object' && value !== null) return Object.keys(value).length > 0;
+  return false;
+}
+
 /**
  * Cloud replay share envelope (`POST /replays` & `GET /replays/:id`).
  * Mirrors the client's `ReplayEnvelope` (`{ version: 1, record: { header, frames, bookmarks } }`)
- * with an optional sanitized display `title`.
+ * with an optional sanitized display `title`, optional `encoding` (`'full' | 'delta-v1'`),
+ * optional precomputed `summary` for D1 list/filter parity, and optional `compactFrames`
+ * for compact delta-encoded replays.
  */
-const cloudReplayBodySchema = z.object({
-  version: z.literal(1),
-  title: cleanText(120).optional(),
-  record: z.object({
-    header: z
-      .object({
-        id: z.string().min(1).max(64).optional(),
-        matchCode: z.string().min(1).max(32),
-        joinKind: z.enum(['online', 'solo', 'lan']),
-        startedAt: z.number(),
-        endedAt: z.number(),
-        durationMs: z.number().min(0),
-        handsPlayed: z.number().int().min(0),
-        engineVersion: z.string().max(32).optional(),
-        localDisplayName: z.string().max(64).optional(),
-        localSeat: viewerSchema.optional(),
-        players: z.record(z.string(), z.unknown()).optional(),
-        finalScoreboard: seatRecord(z.number()).optional(),
-        rules: ruleConfigSchema.optional(),
-      })
-      .passthrough(),
-    frames: z
-      .array(
-        z.object({
-          seq: z.number().int().min(0),
-          ts: z.number().min(0),
-          state: z.record(z.string(), z.unknown()),
-          events: z.array(z.record(z.string(), z.unknown())),
-        }),
-      )
-      .min(1)
-      .max(REPLAY_MAX_FRAMES),
-    bookmarks: z
-      .array(
-        z.object({
-          seq: z.number().int().min(0),
-          kind: z.string().min(1).max(32),
-          label: z.string().max(120),
-        }),
-      )
-      .max(500),
-  }),
-});
+const cloudReplayBodySchema = z
+  .object({
+    version: z.literal(1),
+    title: cleanText(120).optional(),
+    encoding: replayEncodingSchema.optional(),
+    summary: cloudReplaySummarySchema.optional(),
+    compactFrames: z.unknown().optional(),
+    record: z.object({
+      header: z
+        .object({
+          id: z.string().min(1).max(64).optional(),
+          matchCode: z.string().min(1).max(32),
+          joinKind: replayModeSchema,
+          startedAt: z.number(),
+          endedAt: z.number(),
+          durationMs: z.number().min(0),
+          handsPlayed: z.number().int().min(0),
+          engineVersion: z.string().max(32).optional(),
+          localDisplayName: z.string().max(64).optional(),
+          localSeat: viewerSchema.optional(),
+          players: z.record(z.string(), z.unknown()).optional(),
+          finalScoreboard: seatRecord(z.number()).optional(),
+          rules: ruleConfigSchema.optional(),
+        })
+        .passthrough(),
+      frames: z
+        .array(
+          z.object({
+            seq: z.number().int().min(0),
+            ts: z.number().min(0),
+            state: z.record(z.string(), z.unknown()),
+            events: z.array(z.record(z.string(), z.unknown())),
+          }),
+        )
+        .max(REPLAY_MAX_FRAMES)
+        .default([]),
+      bookmarks: z
+        .array(
+          z.object({
+            seq: z.number().int().min(0),
+            kind: z.string().min(1).max(32),
+            label: z.string().max(120),
+          }),
+        )
+        .max(500),
+    }),
+  })
+  .superRefine((data, ctx) => {
+    if (data.encoding === 'delta-v1') {
+      if (!isNonEmptyCompactFrames(data.compactFrames)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['compactFrames'],
+          message: 'compactFrames must be a non-empty object or array when encoding is delta-v1',
+        });
+      }
+    } else if (data.record.frames.length === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.too_small,
+        minimum: 1,
+        type: 'array',
+        inclusive: true,
+        path: ['record', 'frames'],
+        message: 'Array must contain at least 1 element(s)',
+      });
+    }
+    if (data.compactFrames !== undefined && !isNonEmptyCompactFrames(data.compactFrames)) {
+      if (data.encoding !== 'delta-v1') {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['compactFrames'],
+          message: 'compactFrames must be a non-empty object or array',
+        });
+      }
+    } else if (Array.isArray(data.compactFrames) && data.compactFrames.length > REPLAY_MAX_FRAMES) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.too_big,
+        maximum: REPLAY_MAX_FRAMES,
+        type: 'array',
+        inclusive: true,
+        path: ['compactFrames'],
+        message: `Array must contain at most ${REPLAY_MAX_FRAMES} element(s)`,
+      });
+    }
+  });
 
 export const cloudReplayUploadSchema = z
   .unknown()
@@ -831,10 +899,6 @@ export interface CloudReplayResponse {
   views: number;
   payload: Omit<CloudReplayUpload, 'title'>;
 }
-
-export const REPLAY_MODES = ['online', 'solo', 'lan'] as const;
-export type ReplayMode = (typeof REPLAY_MODES)[number];
-export const replayModeSchema = z.enum(REPLAY_MODES);
 
 export interface CloudReplayListItem {
   id: string;

@@ -465,6 +465,78 @@ describe('full-worker end-to-end integration (index.ts + real LobbyRegistry DO +
     expect(raw304.status).toBe(304);
     assertHardenedHeaders(raw304, 'ray-raw-304');
 
+    // 5b. Compact delta-v1 replay with summary -> verifies full + delta-v1 filter parity & payload preservation.
+    const deltaUpload = await call(
+      '/replays',
+      {
+        method: 'POST',
+        headers: { 'CF-Connecting-IP': '198.51.100.201' },
+        body: JSON.stringify({
+          version: 1,
+          title: 'Full Worker E2E Compact Flush',
+          encoding: 'delta-v1',
+          summary: { handsCount: 4, maxFaan: 9, mode: 'online' },
+          compactFrames: {
+            base: { seq: 0, state: { phase: 'playing' } },
+            deltas: [{ seq: 1, patch: { phase: 'resolved' } }],
+          },
+          record: {
+            header: {
+              matchCode: 'DELTA',
+              joinKind: 'online',
+              startedAt: 1_700_000_000_000,
+              endedAt: 1_700_000_060_000,
+              durationMs: 60_000,
+              handsPlayed: 4,
+            },
+            frames: [],
+            bookmarks: [],
+          },
+        }),
+      },
+      'ray-rep-delta-post',
+    );
+    expect(deltaUpload.status).toBe(201);
+    assertHardenedHeaders(deltaUpload, 'ray-rep-delta-post');
+    const createdDelta = (await deltaUpload.json()) as { id: string; createdAt: number };
+
+    const bothList = await call('/replays?mode=online&minFaan=7&q=flush', {}, 'ray-rep-both-list');
+    expect(bothList.status).toBe(200);
+    assertHardenedHeaders(bothList, 'ray-rep-both-list');
+    const bothData = (await bothList.json()) as {
+      replays: Array<{ id: string; handsCount: number; maxFaan: number; mode: string }>;
+    };
+    expect(bothData.replays).toHaveLength(2);
+    expect(bothData.replays.find((r) => r.id === createdDelta.id)).toMatchObject({
+      handsCount: 4,
+      maxFaan: 9,
+      mode: 'online',
+    });
+    expect(bothData.replays.find((r) => r.id === created.id)).toMatchObject({
+      handsCount: 2,
+      maxFaan: 7,
+      mode: 'online',
+    });
+
+    const deltaGet = await call(
+      `/replays/${createdDelta.id}`,
+      { headers: { 'CF-Connecting-IP': '203.0.113.201' } },
+      'ray-rep-delta-get',
+    );
+    expect(deltaGet.status).toBe(200);
+    assertHardenedHeaders(deltaGet, 'ray-rep-delta-get');
+    const deltaFetched = (await deltaGet.json()) as {
+      views: number;
+      payload: { encoding?: string; summary?: unknown; compactFrames?: unknown };
+    };
+    expect(deltaFetched.views).toBe(1);
+    expect(deltaFetched.payload.encoding).toBe('delta-v1');
+    expect(deltaFetched.payload.summary).toEqual({ handsCount: 4, maxFaan: 9, mode: 'online' });
+    expect(deltaFetched.payload.compactFrames).toEqual({
+      base: { seq: 0, state: { phase: 'playing' } },
+      deltas: [{ seq: 1, patch: { phase: 'resolved' } }],
+    });
+
     // 6. Seed aged rows and invoke scheduled() daily retention pruning -> verifies old data deleted, fresh kept.
     const nowMs = Date.now();
     const ancientDay = new Date(nowMs - 400 * 86_400_000).toISOString().slice(0, 10);
@@ -514,8 +586,8 @@ describe('full-worker end-to-end integration (index.ts + real LobbyRegistry DO +
       totalReplayBytes: number;
     };
     expect(postSummary.players).toBe(1);
-    expect(postSummary.totalReplays).toBe(1);
-    expect(postSummary.totalReplayViews).toBe(1);
+    expect(postSummary.totalReplays).toBe(2);
+    expect(postSummary.totalReplayViews).toBe(2);
     expect(postSummary.totalReplayBytes).toBeGreaterThan(0);
   });
 });

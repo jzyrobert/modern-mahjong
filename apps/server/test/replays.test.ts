@@ -205,7 +205,8 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
     expect(await callReplays(env, '/other-path')).toBeNull();
   });
 
-  it('enforces 128 KiB streaming byte cap (413) and returns 503 when D1 is unbound', async () => {
+  it('enforces 256 KiB streaming byte cap (413), accepts >128 KiB payloads, and returns 503 when D1 is unbound', async () => {
+    expect(REPLAY_MAX_BYTES).toBe(256 * 1024);
     expect(
       (
         await callReplays({}, '/replays', {
@@ -216,10 +217,34 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
     ).toBe(503);
     expect((await callReplays({}, '/replays/AbCdEf1234'))?.status).toBe(503);
 
+    // Valid ~160 KiB payload (above the old 128 KiB cap, below 256 KiB) succeeds with 201.
+    const mediumEnvelope = sampleReplayEnvelope({
+      title: 'Medium 160 KiB Replay',
+      record: {
+        ...sampleReplayEnvelope().record,
+        frames: Array.from({ length: 160 }, (_, seq) => ({
+          seq,
+          ts: seq * 100,
+          state: { phase: 'playing', pad: 'a'.repeat(950) },
+          events: [],
+        })),
+      },
+    });
+    const mediumBody = JSON.stringify(mediumEnvelope);
+    expect(mediumBody.length).toBeGreaterThan(128 * 1024);
+    expect(mediumBody.length).toBeLessThan(REPLAY_MAX_BYTES);
+    const mediumRes = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.40' },
+      body: mediumBody,
+    });
+    expect(mediumRes?.status).toBe(201);
+
     // Oversized body without Content-Length (streamed rejection)
     const huge = 'x'.repeat(REPLAY_MAX_BYTES + 100);
     const tooLarge = await callReplays(env, '/replays', { method: 'POST', body: huge });
     expect(tooLarge?.status).toBe(413);
+    expect(await tooLarge!.json()).toEqual({ error: 'replay exceeds 256 KiB limit' });
 
     // Oversized declared Content-Length header
     const tooLargeHeader = await callReplays(env, '/replays', {
@@ -228,6 +253,7 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
       body: '{}',
     });
     expect(tooLargeHeader?.status).toBe(413);
+    expect(await tooLargeHeader!.json()).toEqual({ error: 'replay exceeds 256 KiB limit' });
   });
 
   it('prunes oldest rows past maxRows and stale rows past maxAgeMs', async () => {
@@ -1159,5 +1185,223 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
     } finally {
       logSpy.mockRestore();
     }
+  });
+
+  it('stores delta-v1 compact replays verbatim and applies ?mode= & ?minFaan= filters identically across full and delta-v1 envelopes', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(25_000_000);
+
+    // 1. Legacy 'full' online replay (maxFaan 7 derived from record.frames).
+    const fullOnlineRes = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.120' },
+      body: JSON.stringify({
+        version: 1,
+        title: 'Legacy Full Online',
+        record: {
+          header: {
+            matchCode: 'FULL1',
+            joinKind: 'online',
+            startedAt: 1_700_000_000_000,
+            endedAt: 1_700_000_030_000,
+            durationMs: 30_000,
+            handsPlayed: 3,
+          },
+          frames: [
+            {
+              seq: 0,
+              ts: 0,
+              state: { phase: 'resolved', lastResult: { kind: 'win', faan: 7 } },
+              events: [{ t: 'won', faan: 7 }],
+            },
+          ],
+          bookmarks: [],
+        },
+      }),
+    });
+    expect(fullOnlineRes?.status).toBe(201);
+    const { id: fullOnlineId } = (await fullOnlineRes!.json()) as { id: string };
+
+    // 2. Compact 'delta-v1' online replay with precomputed summary (frames: [], maxFaan 9).
+    vi.setSystemTime(25_010_000);
+    const compactPayload = {
+      version: 1 as const,
+      title: 'Compact Delta Online',
+      encoding: 'delta-v1' as const,
+      summary: { handsCount: 4, maxFaan: 9, mode: 'online' as const },
+      compactFrames: {
+        base: { seq: 0, ts: 0, state: { phase: 'playing' }, events: [] },
+        deltas: [{ seq: 1, ts: 500, patch: { phase: 'resolved' } }],
+      },
+      record: {
+        header: {
+          matchCode: 'DLTA1',
+          joinKind: 'online' as const,
+          startedAt: 1_700_000_000_000,
+          endedAt: 1_700_000_060_000,
+          durationMs: 60_000,
+          handsPlayed: 4,
+        },
+        frames: [],
+        bookmarks: [{ seq: 0, kind: 'hand-start', label: 'East 1' }],
+      },
+    };
+    const deltaOnlineRes = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.121' },
+      body: JSON.stringify(compactPayload),
+    });
+    expect(deltaOnlineRes?.status).toBe(201);
+    const { id: deltaOnlineId } = (await deltaOnlineRes!.json()) as { id: string };
+
+    // 3. Compact 'delta-v1' solo replay with array compactFrames and summary (maxFaan 3).
+    vi.setSystemTime(25_020_000);
+    const deltaSoloRes = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.122' },
+      body: JSON.stringify({
+        version: 1,
+        title: 'Compact Delta Solo',
+        encoding: 'delta-v1',
+        summary: { handsCount: 2, maxFaan: 3, mode: 'solo' },
+        compactFrames: [
+          { seq: 0, op: 'base' },
+          { seq: 1, op: 'delta' },
+        ],
+        record: {
+          header: {
+            matchCode: 'DLTA2',
+            joinKind: 'solo',
+            startedAt: 1_700_000_000_000,
+            endedAt: 1_700_000_020_000,
+            durationMs: 20_000,
+            handsPlayed: 2,
+          },
+          frames: [],
+          bookmarks: [],
+        },
+      }),
+    });
+    expect(deltaSoloRes?.status).toBe(201);
+    const { id: deltaSoloId } = (await deltaSoloRes!.json()) as { id: string };
+
+    // 4. Compact 'delta-v1' LAN replay WITHOUT summary -> falls back to header.handsPlayed & joinKind.
+    vi.setSystemTime(25_030_000);
+    const deltaLanRes = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.123' },
+      body: JSON.stringify({
+        version: 1,
+        title: 'Compact Delta LAN No Summary',
+        encoding: 'delta-v1',
+        compactFrames: { base: { seq: 0 } },
+        record: {
+          header: {
+            matchCode: 'DLTA3',
+            joinKind: 'lan',
+            startedAt: 1_700_000_000_000,
+            endedAt: 1_700_000_010_000,
+            durationMs: 10_000,
+            handsPlayed: 1,
+          },
+          frames: [],
+          bookmarks: [],
+        },
+      }),
+    });
+    expect(deltaLanRes?.status).toBe(201);
+    const { id: deltaLanId } = (await deltaLanRes!.json()) as { id: string };
+
+    // GET /replays/:id & /raw preserve encoding, summary, and compactFrames verbatim.
+    const fetchedDelta = (await (await callReplays(env, `/replays/${deltaOnlineId}`))!.json()) as {
+      payload: {
+        version: number;
+        encoding?: string;
+        summary?: { handsCount: number; maxFaan: number; mode: string };
+        compactFrames?: unknown;
+        record: { frames: unknown[] };
+      };
+    };
+    expect(fetchedDelta.payload).toMatchObject({
+      version: 1,
+      encoding: 'delta-v1',
+      summary: { handsCount: 4, maxFaan: 9, mode: 'online' },
+      compactFrames: compactPayload.compactFrames,
+    });
+    expect(fetchedDelta.payload.record.frames).toEqual([]);
+
+    const rawDelta = (await (await callReplays(env, `/replays/${deltaOnlineId}/raw`))!.json()) as {
+      encoding?: string;
+      summary?: unknown;
+      compactFrames?: unknown;
+    };
+    expect(rawDelta.encoding).toBe('delta-v1');
+    expect(rawDelta.summary).toEqual({ handsCount: 4, maxFaan: 9, mode: 'online' });
+    expect(rawDelta.compactFrames).toEqual(compactPayload.compactFrames);
+
+    // Filter parity: ?mode=online&minFaan=7 returns BOTH delta-v1 (9 faan) and legacy full (7 faan).
+    const online7 = (await (await callReplays(env, '/replays?mode=online&minFaan=7'))!.json()) as {
+      replays: Array<{
+        id: string;
+        handsCount: number | null;
+        maxFaan: number | null;
+        mode: string | null;
+      }>;
+    };
+    expect(online7.replays.map((r) => r.id)).toEqual([deltaOnlineId, fullOnlineId]);
+    expect(online7.replays[0]).toMatchObject({ handsCount: 4, maxFaan: 9, mode: 'online' });
+    expect(online7.replays[1]).toMatchObject({ handsCount: 3, maxFaan: 7, mode: 'online' });
+
+    // ?mode=online&minFaan=9 narrows strictly to the delta-v1 9-faan replay.
+    const online9 = (await (await callReplays(env, '/replays?mode=online&minFaan=9'))!.json()) as {
+      replays: Array<{ id: string }>;
+    };
+    expect(online9.replays.map((r) => r.id)).toEqual([deltaOnlineId]);
+
+    // ?mode=solo&minFaan=3 matches the solo delta-v1 replay.
+    const solo3 = (await (await callReplays(env, '/replays?mode=solo&minFaan=3'))!.json()) as {
+      replays: Array<{ id: string; handsCount: number | null; maxFaan: number | null }>;
+    };
+    expect(solo3.replays).toHaveLength(1);
+    expect(solo3.replays[0]).toMatchObject({ id: deltaSoloId, handsCount: 2, maxFaan: 3 });
+
+    // ?mode=lan falls back cleanly to header.handsPlayed / joinKind with maxFaan: null.
+    const lanList = (await (await callReplays(env, '/replays?mode=lan'))!.json()) as {
+      replays: Array<{
+        id: string;
+        handsCount: number | null;
+        maxFaan: number | null;
+        mode: string | null;
+      }>;
+    };
+    expect(lanList.replays).toHaveLength(1);
+    expect(lanList.replays[0]).toMatchObject({
+      id: deltaLanId,
+      handsCount: 1,
+      maxFaan: null,
+      mode: 'lan',
+    });
+
+    // Rejects invalid delta-v1 uploads with 400.
+    const missingCompact = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.124' },
+      body: JSON.stringify({
+        version: 1,
+        encoding: 'delta-v1',
+        record: compactPayload.record,
+      }),
+    });
+    expect(missingCompact?.status).toBe(400);
+
+    const badSummary = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.125' },
+      body: JSON.stringify({
+        ...compactPayload,
+        summary: { handsCount: 4, maxFaan: 101, mode: 'online' },
+      }),
+    });
+    expect(badSummary?.status).toBe(400);
   });
 });
