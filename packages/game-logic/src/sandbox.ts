@@ -6,7 +6,8 @@ import {
 import { type YakuTarget, suggestYakuTargets } from './coaching.js';
 import { type WinningHandDecomposition, decomposeWinningHand } from './decomposition.js';
 import type { Meld } from './hand.js';
-import { ALL_FACES, type DiscardScore, waitTiles } from './heuristic.js';
+import { removeFirstFace } from './hand.js';
+import { ALL_FACES, type DiscardScore, ukeire, waitTiles } from './heuristic.js';
 import {
   type TenpaiWaitEntry,
   type WaitShapeInfo,
@@ -47,6 +48,31 @@ export interface CustomHandInput {
   visible?: readonly Tile[];
   /** When true, models an empty wall so last-tile `海底撈月` (+1) applies. Defaults to `false`. */
   lastTile?: boolean;
+  /** Consecutive kong-replacement draws (`1` = 槓上開花, `2` = 槓上槓). Defaults to `0`. */
+  gangReplacementCount?: number;
+}
+
+export interface HandUpgradeInput {
+  /** Concealed tiles in hand (`13 - melds.length * 3` tiles). */
+  concealed: readonly Tile[];
+  /** Optional exposed or concealed melds. Defaults to `[]`. */
+  melds?: readonly Meld[];
+  /** Optional table rule overrides merged onto `DEFAULT_RULES`. */
+  rules?: Partial<RuleConfig>;
+  /** Optional public visible tiles outside the hand (enforces 4-copy limit & live ukeire). */
+  visible?: readonly Tile[];
+  /** Maximum suggestions to return. Defaults to `3`. */
+  maxSuggestions?: number;
+}
+
+export interface HandUpgradeSuggestion {
+  dropTile: Tile;
+  addFace: Tile;
+  beforeShanten: number;
+  afterShanten: number;
+  beforeUkeire: number;
+  afterUkeire: number;
+  reachesTenpai: boolean;
 }
 
 export interface CustomHandWaitingResult {
@@ -57,6 +83,8 @@ export interface CustomHandWaitingResult {
   waitShape: WaitShapeInfo | null;
   waitBreakdown: TenpaiWaitEntry[];
   yakuTargets: YakuTarget[];
+  /** Optional top one-tile swap upgrades when `shanten >= 1` on a 13-effective-tile hand. */
+  upgrades?: HandUpgradeSuggestion[];
 }
 
 export interface CustomHandWinResult {
@@ -150,6 +178,7 @@ export function evaluateCustomHand(input: CustomHandInput): CustomHandEvaluation
       discards,
       wall: input.lastTile ? [] : [filler],
       deadWall: [{ ...filler, copy: 2 }],
+      gangReplacementCount: input.gangReplacementCount ?? 0,
     };
   };
 
@@ -171,6 +200,15 @@ export function evaluateCustomHand(input: CustomHandInput): CustomHandEvaluation
 
     const waitBreakdown = sh === 0 ? tenpaiWaitBreakdown(state, winnerSeat) : [];
     const yakuTargets = suggestYakuTargets(state, winnerSeat);
+    const upgrades =
+      effectiveLen === 13 && sh >= 1
+        ? suggestHandUpgrades({
+            concealed: fullConcealed,
+            melds,
+            rules,
+            ...(input.visible !== undefined ? { visible: input.visible } : {}),
+          })
+        : [];
 
     return {
       mode: 'waiting',
@@ -180,6 +218,7 @@ export function evaluateCustomHand(input: CustomHandInput): CustomHandEvaluation
       waitShape,
       waitBreakdown,
       yakuTargets,
+      ...(upgrades.length > 0 ? { upgrades } : {}),
     };
   }
 
@@ -266,4 +305,127 @@ function pickFillerFace(excluded: ReadonlySet<number>): Tile {
     if (!excluded.has(faceKey(face))) return face;
   }
   return ALL_FACES[0]!;
+}
+
+/**
+ * Evaluate single-tile swaps (`dropTile` → `addFace`) on a 13-effective-tile
+ * hand, strictly enforcing the 4-copy limit against own hand + melds + visible
+ * tiles. Uses a two-pass exact shanten-then-ukeire search to return the top
+ * `maxSuggestions` (default `3`) upgrades that strictly improve shanten (or
+ * strictly increase live ukeire at equal shanten) in `<10ms`.
+ */
+export function suggestHandUpgrades(input: HandUpgradeInput): HandUpgradeSuggestion[] {
+  const maxSuggestions = input.maxSuggestions ?? 3;
+  if (maxSuggestions <= 0) return [];
+
+  const melds = input.melds ?? [];
+  const concealed = input.concealed;
+  const effectiveLen = concealed.length + melds.length * 3;
+  if (concealed.length === 0 || effectiveLen !== 13) return [];
+
+  const rules: RuleConfig = { ...DEFAULT_RULES, ...input.rules };
+  const special = specialShapeOptionsFromRules(rules);
+  const exposedMelds = melds.length;
+
+  const beforeShanten = shanten({ hand: concealed, exposedMelds, ...special });
+  if (beforeShanten < 0) return [];
+
+  const outsideVisible: Tile[] = [];
+  for (const m of melds) {
+    for (const t of m.tiles) outsideVisible.push(t);
+  }
+  if (input.visible) {
+    for (const t of input.visible) outsideVisible.push(t);
+  }
+
+  const usedCounts = new Uint8Array(34);
+  for (const t of concealed) usedCounts[faceKey(t)]!++;
+  for (const t of outsideVisible) usedCounts[faceKey(t)]!++;
+
+  const beforeUkeire = ukeire({
+    hand: concealed,
+    exposedMelds,
+    ...special,
+    visible: outsideVisible,
+  });
+
+  // Pass 1: enumerate distinct drop faces × live add faces, keeping only swaps
+  // that achieve <= beforeShanten and tracking the tightest achievable shanten.
+  interface CandidateSwap {
+    dropTile: Tile;
+    addFace: Tile;
+    afterShanten: number;
+    swapped: Tile[];
+  }
+  const candidates: CandidateSwap[] = [];
+  let bestAfterShanten = beforeShanten;
+  const seenDrops = new Set<number>();
+
+  for (const dropTile of concealed) {
+    const dropKey = faceKey(dropTile);
+    if (seenDrops.has(dropKey)) continue;
+    seenDrops.add(dropKey);
+
+    const base12 = removeFirstFace(concealed, dropTile);
+    const test13 = [...base12, ALL_FACES[0]!];
+    const lastIdx = base12.length;
+
+    for (let k = 0; k < ALL_FACES.length; k++) {
+      if (k === dropKey) continue;
+      if (usedCounts[k]! >= 4) continue;
+      const addFace = ALL_FACES[k]!;
+      test13[lastIdx] = addFace;
+      const afterSh = shanten({ hand: test13, exposedMelds, ...special });
+      if (afterSh > bestAfterShanten) continue;
+      if (afterSh < bestAfterShanten) {
+        bestAfterShanten = afterSh;
+      }
+      candidates.push({
+        dropTile,
+        addFace,
+        afterShanten: afterSh,
+        swapped: [...test13],
+      });
+    }
+  }
+
+  if (candidates.length === 0) return [];
+
+  // Pass 2: compute exact live ukeire only for swaps in the winning shanten tier.
+  const upgrades: HandUpgradeSuggestion[] = [];
+  for (const c of candidates) {
+    if (c.afterShanten !== bestAfterShanten) continue;
+    const afterUkeire = ukeire({
+      hand: c.swapped,
+      exposedMelds,
+      ...special,
+      visible: outsideVisible,
+    });
+    const strictlyBetterShanten = c.afterShanten < beforeShanten;
+    if (strictlyBetterShanten) {
+      // Never suggest swapping into a dead-wait shape when a live wait exists.
+      if (afterUkeire <= 0) continue;
+    } else if (afterUkeire <= beforeUkeire) {
+      continue;
+    }
+    upgrades.push({
+      dropTile: c.dropTile,
+      addFace: c.addFace,
+      beforeShanten,
+      afterShanten: c.afterShanten,
+      beforeUkeire,
+      afterUkeire,
+      reachesTenpai: c.afterShanten === 0,
+    });
+  }
+
+  upgrades.sort((a, b) => {
+    if (a.afterShanten !== b.afterShanten) return a.afterShanten - b.afterShanten;
+    if (b.afterUkeire !== a.afterUkeire) return b.afterUkeire - a.afterUkeire;
+    const dropDiff = faceKey(a.dropTile) - faceKey(b.dropTile);
+    if (dropDiff !== 0) return dropDiff;
+    return faceKey(a.addFace) - faceKey(b.addFace);
+  });
+
+  return upgrades.slice(0, maxSuggestions);
 }

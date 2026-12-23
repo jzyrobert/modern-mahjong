@@ -5,10 +5,13 @@ import {
   type Tile,
   WINDS,
   emptyState,
+  evaluateCustomHand,
   findScoringRule,
+  formatHandNotation,
   generatePatternQuiz,
   generateTacticalPuzzle,
   isWinning,
+  parseHandNotation,
   removeFirstFace,
   scoreHand,
   shanten,
@@ -219,5 +222,45 @@ describe('generatePatternQuiz', () => {
 
     // Across 50 seeds, covers broad variety of distinct patterns.
     expect(seenRules.size).toBeGreaterThanOrEqual(12);
+  });
+
+  it('maintains 100% parity across 60 seeds between generatePatternQuiz, formatHandNotation, parseHandNotation, and evaluateCustomHand', () => {
+    const seenRules = new Set<string>();
+
+    for (let i = 0; i < 60; i++) {
+      const q = generatePatternQuiz(`calc-parity-${i}`);
+      seenRules.add(q.featuredRule);
+
+      const notation = formatHandNotation(q.concealed, q.melds, q.winningTile);
+      const parsed = parseHandNotation(notation);
+      expect(parsed.ok, `notation "${notation}" for ${q.featuredRule} must parse cleanly`).toBe(
+        true,
+      );
+      if (!parsed.ok) continue;
+      expect(parsed.winningTile).toBeDefined();
+
+      const evalRes = evaluateCustomHand({
+        concealed: parsed.concealed,
+        melds: parsed.melds,
+        ...(parsed.winningTile !== undefined ? { winningTile: parsed.winningTile } : {}),
+        selfDraw: q.selfDraw,
+        robbingKong: q.robbingKong,
+        lastTile: q.lastTile,
+        gangReplacementCount: q.gangReplacementCount,
+        seatWind: q.seatWind,
+        prevailingWind: q.prevailingWind,
+        rules: q.rules,
+      });
+
+      expect(evalRes.mode, `${q.featuredRule} must evaluate as win`).toBe('win');
+      if (evalRes.mode !== 'win') continue;
+      expect(evalRes.faan).toBe(q.correctFaan);
+      expect(evalRes.entries.map((e) => `${e.name}:${e.faan}`)).toEqual(
+        q.breakdown.map((e) => `${e.name}:${e.faan}`),
+      );
+      expect(evalRes.decomposition).toBeDefined();
+    }
+
+    expect(seenRules.size).toBeGreaterThanOrEqual(15);
   });
 });
