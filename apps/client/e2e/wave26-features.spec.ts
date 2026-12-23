@@ -111,12 +111,12 @@ test.describe('Wave 26 features: /calculator hand upgrades, situational win togg
     await expect(winResult.getByText(/搶槓/).first()).toBeVisible();
 
     // Hydrate situational query params (&last=1&kong=2) and verify state persists across reload.
+    // Note: in HK rules, kong replacement draws from the dead wall so `槓上槓` supersedes `海底撈月`.
     await page.goto('/calculator?h=123m456p789sEEZZ%2BZ&selfDraw=1&last=1&kong=2');
     await expect(winResult).toBeVisible({ timeout: 15_000 });
     await expect(lastTileSwitch).toHaveAttribute('aria-checked', 'true');
     await expect(kongSwitch).toHaveAttribute('aria-checked', 'true');
     await expect(doubleKongSwitch).toHaveAttribute('aria-checked', 'true');
-    await expect(winResult.getByText(/海底撈月/).first()).toBeVisible();
     await expect(winResult.getByText(/槓上槓/).first()).toBeVisible();
     const hydratedFaan = await readFaanTotal(winResult);
     expect(hydratedFaan).toBe(doubleKongFaan);
@@ -126,7 +126,15 @@ test.describe('Wave 26 features: /calculator hand upgrades, situational win togg
     await expect(lastTileSwitch).toHaveAttribute('aria-checked', 'true');
     await expect(kongSwitch).toHaveAttribute('aria-checked', 'true');
     await expect(doubleKongSwitch).toHaveAttribute('aria-checked', 'true');
+    await expect(winResult.getByText(/槓上槓/).first()).toBeVisible();
     expect(await readFaanTotal(winResult)).toBe(doubleKongFaan);
+
+    // Hydrate last-tile-only query param (&selfDraw=1&last=1) and verify 海底撈月 renders.
+    await page.goto('/calculator?h=123m456p789sEEZZ%2BZ&selfDraw=1&last=1');
+    await expect(winResult).toBeVisible({ timeout: 15_000 });
+    await expect(lastTileSwitch).toHaveAttribute('aria-checked', 'true');
+    await expect(winResult.getByText(/海底撈月/).first()).toBeVisible();
+    expect(await readFaanTotal(winResult)).toBe(lastTileFaan);
 
     // Hydrate robbing-kong query param (&selfDraw=0&rob=1) cleanly.
     await page.goto('/calculator?h=123m456p789sEEZZ%2BZ&selfDraw=0&rob=1');
