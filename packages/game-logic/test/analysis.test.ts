@@ -14,7 +14,9 @@ import {
   emptyState,
   reduce,
   sameFace,
+  simulateDiscardOutcome,
   soloRulesFrom,
+  tileLabel,
 } from '../src/index.js';
 
 const s = (
@@ -663,5 +665,233 @@ describe('compareDiscardCandidates', () => {
     expect(cmpSafe.preferred).toBe('a');
     expect(cmpSafe.dangerScoreDelta).toBeLessThan(0);
     expect(cmpSafe.reasons).toContain('safer-discard');
+    expect(cmpSafe.a.nextDrawImprovePct).toBe(
+      simulateDiscardOutcome(safeState, 0, h('W', 0)).improvePct,
+    );
+    expect(cmpSafe.b.nextDrawImprovePct).toBe(
+      simulateDiscardOutcome(safeState, 0, h('N', 0)).improvePct,
+    );
+  });
+});
+
+describe('simulateDiscardOutcome', () => {
+  it('computes exact winning draw probability on a tenpai hand', () => {
+    // 123m 456p 789s 45s 88p + 1p -> discarding 1p reaches tenpai waiting on 3s/6s (8 live copies out of 122 unseen).
+    const hand = [
+      s('man', 1),
+      s('man', 2),
+      s('man', 3),
+      s('pin', 4),
+      s('pin', 5),
+      s('pin', 6),
+      s('sou', 7),
+      s('sou', 8),
+      s('sou', 9),
+      s('sou', 4),
+      s('sou', 5),
+      s('pin', 8, 0),
+      s('pin', 8, 1),
+      s('pin', 1),
+    ];
+    const state = turnState(hand);
+    const sim = simulateDiscardOutcome(state, 0, s('pin', 1));
+
+    expect(sim.seat).toBe(0);
+    expect(sim.shanten).toBe(0);
+    expect(sim.totalImprovingCopies).toBe(8);
+    expect(sim.totalUnseenTiles).toBe(122);
+    expect(sim.improvePct).toBe(6.6); // round(8 / 122 * 100, 1) = 6.6
+    expect(sim.improvingFaces.map((f) => tileLabel(f.face))).toEqual(['3s', '6s']);
+    for (const f of sim.improvingFaces) {
+      expect(f.remainingCopies).toBe(4);
+      expect(f.nextShanten).toBe(-1);
+      expect(f.nextUkeire).toBe(0);
+    }
+    expect(sim.totalImprovingCopies).toBeLessThanOrEqual(sim.totalUnseenTiles);
+  });
+
+  it('evaluates 1-shanten hands with follow-up nextUkeire and sorts by nextShanten asc then remainingCopies desc', () => {
+    // 123m 456p 45s 78s 88p 2m + 9p -> discarding 9p leaves 1-shanten improving on 3s, 6s, 9s.
+    // Put 2 copies of 3s in discards so 3s has 2 remaining copies while 6s and 9s have 4 each.
+    // Among 6s and 9s (both 4 copies, nextShanten=0), 6s completes 45678s (nextUkeire=11) vs 9s (nextUkeire=6 after 2x 3s dead).
+    const hand = [
+      s('man', 1),
+      s('man', 2),
+      s('man', 3),
+      s('pin', 4),
+      s('pin', 5),
+      s('pin', 6),
+      s('sou', 4),
+      s('sou', 5),
+      s('sou', 7),
+      s('sou', 8),
+      s('pin', 8, 0),
+      s('pin', 8, 1),
+      s('man', 2, 1),
+      s('pin', 9),
+    ];
+    const state = turnState(hand, {
+      discards: { 0: [], 1: [s('sou', 3, 0), s('sou', 3, 1)], 2: [], 3: [] },
+    });
+    const sim = simulateDiscardOutcome(state, 0, s('pin', 9));
+
+    expect(sim.shanten).toBe(1);
+    expect(sim.totalUnseenTiles).toBe(136 - 14 - 2);
+    expect(sim.improvingFaces.map((f) => tileLabel(f.face))).toEqual(['6s', '9s', '3s']);
+    expect(sim.improvingFaces[0]).toMatchObject({
+      remainingCopies: 4,
+      nextShanten: 0,
+      nextUkeire: 9, // 3s (2 live) + 6s (3 live) + 9s (4 live) = 9
+    });
+    expect(sim.improvingFaces[1]).toMatchObject({
+      remainingCopies: 4,
+      nextShanten: 0,
+      nextUkeire: 6, // 3s (2 live) + 6s (4 live) = 6
+    });
+    expect(sim.improvingFaces[2]).toMatchObject({
+      remainingCopies: 2,
+      nextShanten: 0,
+      nextUkeire: 8, // 6s (4 live) + 9s (4 live) = 8
+    });
+    expect(sim.totalImprovingCopies).toBe(10);
+    expect(sim.improvePct).toBe(8.3); // round(10 / 120 * 100, 1) = 8.3
+    expect(sim.totalImprovingCopies).toBeLessThanOrEqual(sim.totalUnseenTiles);
+  });
+
+  it('reports 4-copy exhausted faces with remainingCopies === 0 and 0% when all waits are dead', () => {
+    // 123p 789p 456s 88s 3m 5m 6m with all 4 copies of 4m in discards.
+    const hand = [
+      s('pin', 1),
+      s('pin', 2),
+      s('pin', 3),
+      s('pin', 7),
+      s('pin', 8),
+      s('pin', 9),
+      s('sou', 4),
+      s('sou', 5),
+      s('sou', 6),
+      s('sou', 8, 0),
+      s('sou', 8, 1),
+      s('man', 3),
+      s('man', 5),
+      s('man', 6),
+    ];
+    const state = turnState(hand, {
+      discards: {
+        0: [s('man', 4, 0)],
+        1: [s('man', 4, 1)],
+        2: [s('man', 4, 2)],
+        3: [s('man', 4, 3)],
+      },
+    });
+
+    // Discard 3m -> tenpai on 7m (4 live) and 4m (0 live).
+    const simLive = simulateDiscardOutcome(state, 0, s('man', 3));
+    expect(simLive.shanten).toBe(0);
+    expect(simLive.improvingFaces.map((f) => tileLabel(f.face))).toEqual(['7m', '4m']);
+    expect(simLive.improvingFaces[0]?.remainingCopies).toBe(4);
+    expect(simLive.improvingFaces[1]?.remainingCopies).toBe(0);
+    expect(simLive.totalImprovingCopies).toBe(4);
+    expect(simLive.totalUnseenTiles).toBe(118);
+    expect(simLive.improvePct).toBe(3.4);
+
+    // Discard 6m -> dead kanchan wait on 4m (0 live).
+    const simDead = simulateDiscardOutcome(state, 0, s('man', 6));
+    expect(simDead.shanten).toBe(0);
+    expect(simDead.improvingFaces).toHaveLength(1);
+    expect(simDead.improvingFaces[0]?.remainingCopies).toBe(0);
+    expect(simDead.totalImprovingCopies).toBe(0);
+    expect(simDead.improvePct).toBe(0);
+  });
+
+  it('respects concealed-gang fog-of-war for opponents while counting own concealed gangs', () => {
+    const hand = [
+      s('man', 1),
+      s('man', 2),
+      s('man', 3),
+      s('pin', 4),
+      s('pin', 5),
+      s('pin', 6),
+      s('sou', 4),
+      s('sou', 5),
+      s('pin', 8, 0),
+      s('pin', 8, 1),
+      s('pin', 1),
+    ];
+    // Seat 0 holds 11 concealed tiles + own concealed gang of 7s (4 tiles, visible to seat 0).
+    // Opponent seat 1 has a concealed gang of 3s (4 tiles, hidden under fog-of-war!).
+    const state = turnState(hand, {
+      melds: {
+        0: [
+          {
+            kind: 'gang-concealed',
+            tiles: [s('sou', 7, 0), s('sou', 7, 1), s('sou', 7, 2), s('sou', 7, 3)],
+          },
+        ],
+        1: [
+          {
+            kind: 'gang-concealed',
+            tiles: [s('sou', 3, 0), s('sou', 3, 1), s('sou', 3, 2), s('sou', 3, 3)],
+          },
+        ],
+        2: [],
+        3: [],
+      },
+    });
+    const sim = simulateDiscardOutcome(state, 0, s('pin', 1));
+
+    expect(sim.shanten).toBe(0);
+    // Own concealed gang (4 tiles) + 11-tile hand = 15 visible tiles -> 136 - 15 = 121 unseen.
+    // Opponent's concealed gang of 3s MUST NOT be leaked into 3s remainingCopies or unseen count!
+    expect(sim.totalUnseenTiles).toBe(121);
+    const wait3s = sim.improvingFaces.find((f) => sameFace(f.face, s('sou', 3)));
+    const wait6s = sim.improvingFaces.find((f) => sameFace(f.face, s('sou', 6)));
+    expect(wait3s?.remainingCopies).toBe(4);
+    expect(wait6s?.remainingCopies).toBe(4);
+    expect(sim.totalImprovingCopies).toBe(8);
+    expect(sim.totalImprovingCopies).toBeLessThanOrEqual(sim.totalUnseenTiles);
+  });
+
+  it('handles copy-less synthetic tiles and maintains totalImprovingCopies <= totalUnseenTiles across real hands', () => {
+    const handCopyless = [
+      { kind: 'suit', suit: 'man', rank: 1 },
+      { kind: 'suit', suit: 'man', rank: 2 },
+      { kind: 'suit', suit: 'man', rank: 3 },
+      { kind: 'suit', suit: 'pin', rank: 4 },
+      { kind: 'suit', suit: 'pin', rank: 5 },
+      { kind: 'suit', suit: 'pin', rank: 6 },
+      { kind: 'suit', suit: 'sou', rank: 7 },
+      { kind: 'suit', suit: 'sou', rank: 8 },
+      { kind: 'suit', suit: 'sou', rank: 9 },
+      { kind: 'suit', suit: 'sou', rank: 4 },
+      { kind: 'suit', suit: 'sou', rank: 5 },
+      { kind: 'suit', suit: 'pin', rank: 8 },
+      { kind: 'suit', suit: 'pin', rank: 8 },
+      { kind: 'suit', suit: 'pin', rank: 1 },
+    ] as unknown as Tile[];
+    const discardCopyless = { kind: 'suit', suit: 'pin', rank: 1 } as unknown as Tile;
+    const sim = simulateDiscardOutcome(turnState(handCopyless), 0, discardCopyless);
+
+    expect(sim.shanten).toBe(0);
+    expect(sim.totalImprovingCopies).toBe(8);
+    expect(sim.totalUnseenTiles).toBe(122);
+    expect(sim.improvePct).toBe(6.6);
+
+    // Check invariants across every distinct discard on a fresh dealt hand.
+    const dealt = reduce(
+      emptyState(DEFAULT_RULES),
+      { t: 'startHand', seed: 42, dealer: 0 },
+      1_700_000_000_000,
+    ).state;
+    for (const tile of dealt.hands[0]) {
+      const out = simulateDiscardOutcome(dealt, 0, tile);
+      expect(out.totalUnseenTiles).toBe(136 - 14);
+      expect(out.totalImprovingCopies).toBeGreaterThanOrEqual(0);
+      expect(out.totalImprovingCopies).toBeLessThanOrEqual(out.totalUnseenTiles);
+      expect(out.improvePct).toBeGreaterThanOrEqual(0);
+      expect(out.improvePct).toBeLessThanOrEqual(100);
+      const summed = out.improvingFaces.reduce((acc, f) => acc + f.remainingCopies, 0);
+      expect(summed).toBe(out.totalImprovingCopies);
+    }
   });
 });
