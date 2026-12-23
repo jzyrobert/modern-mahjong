@@ -137,7 +137,7 @@ Every subsystem passed its art-director critic before the manual play-tests; the
 
 ### Future (post-MVP)
 
-- Maestro / UIAutomator UI driving so the Android lifecycle smoke can drive a match into mid-hand, background it, and assert the snapshot really did restore (the current smoke only catches crash-on-resume, not state loss).
+- [x] UIAutomator mid-hand Android lifecycle smoke — `apps/client/scripts/android-lifecycle-smoke.sh` now drives the app from Lobby → Solo lobby → active mid-hand match via `uiautomator dump` + bounds taps, backgrounds with `MODERATE` memory trim for 35 s, resumes, and asserts both process survival (zero fatal logcat crashes) and that the active match UI (not the main lobby) is still restored.
 - Replay-system follow-ups (deferred from the v1 PR):
   - [x] Cloud share-links — D1 `0003_replays.sql` + `POST /replays`, `GET /replays`, `GET /replays/:id` + client share/import UI (#466, #468, #471).
   - [x] "What would you have done?" diff mode — interactive Replay Review sheet (`ReplayAnalysisPanel.tsx`) with accuracy %, clickable key moments, and "Guess my move" grading (#470, #475, #479).

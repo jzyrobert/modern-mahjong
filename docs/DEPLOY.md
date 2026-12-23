@@ -256,6 +256,15 @@ signing keystore and switch to the `production-apk` (or
 `production` app-bundle) profile in `apps/client/eas.json` —
 configured but not wired into the workflow until release time.
 
+- **Android lifecycle smoke (`.github/workflows/android-lifecycle-smoke.yml`):**
+  runs on pushes to `main` touching client/manifest files (and via
+  `workflow_dispatch`), builds a local `preview` APK, boots an x86_64
+  Pixel 5 AVD, and runs `apps/client/scripts/android-lifecycle-smoke.sh`
+  using UIAutomator to drive Lobby → Solo waiting room → active mid-hand
+  match, background with a `MODERATE` memory trim for 35 s, resume, and
+  assert both zero fatal logcat crashes and that the active match UI
+  remained restored.
+
 ### Android manifest notes (`apps/client/app.json`)
 
 - **`android.edgeToEdgeEnabled: false`** — kept disabled intentionally
