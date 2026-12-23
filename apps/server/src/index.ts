@@ -1,4 +1,9 @@
-import { PROTOCOL_VERSION, isValidMatchCode, quickMatchRequestSchema } from '@mahjong/protocol';
+import {
+  PROTOCOL_VERSION,
+  isValidMatchCode,
+  normalizeMatchCode,
+  quickMatchRequestSchema,
+} from '@mahjong/protocol';
 import { routePartykitRequest } from 'partyserver';
 import { LobbyRegistry } from './LobbyRegistry.js';
 import { MatchRoom } from './MatchRoom.js';
@@ -203,6 +208,76 @@ async function handleRequest(
     } catch (e) {
       logEvent('error', 'lobbies_list_failed', { requestId, error: String(e) });
       return jsonResponse({ error: 'lobbies unavailable' }, { status: 503 });
+    }
+  }
+
+  // Single-room live preview endpoint (`GET`/`HEAD`/`OPTIONS /lobbies/:code`).
+  // Placed after `/lobbies/summary` so the aggregate summary route takes precedence.
+  if (pathname.startsWith('/lobbies/')) {
+    const rawSegment = pathname.slice('/lobbies/'.length);
+    if (rawSegment.includes('/')) {
+      return new Response('Not found', { status: 404 });
+    }
+    if (req.method === 'OPTIONS') return corsPreflightResponse('GET, HEAD, OPTIONS');
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      return methodNotAllowedResponse('GET, HEAD, OPTIONS');
+    }
+    const decoded = safeDecodePathSegment(rawSegment);
+    const code = decoded === null ? null : normalizeMatchCode(decoded);
+    if (code === null) {
+      return req.method === 'HEAD'
+        ? new Response(null, { status: 400, headers: CORS_JSON_HEADERS })
+        : jsonResponse({ error: 'invalid match code' }, { status: 400 });
+    }
+    const ip = clientIpOf(req);
+    const limit = lobbiesLimiter.check(ip, Date.now());
+    if (!limit.allowed) {
+      logEvent('warn', 'lobbies_preview_rate_limited', {
+        requestId,
+        retryAfterSec: limit.retryAfterSec,
+      });
+      return req.method === 'HEAD'
+        ? new Response(null, {
+            status: 429,
+            headers: { ...CORS_JSON_HEADERS, 'Retry-After': String(limit.retryAfterSec) },
+          })
+        : jsonResponse(
+            { error: 'too many lobby preview requests' },
+            { status: 429, headers: { 'Retry-After': String(limit.retryAfterSec) } },
+          );
+    }
+    if (!env.LobbyRegistry) {
+      return req.method === 'HEAD'
+        ? new Response(null, { status: 503, headers: CORS_JSON_HEADERS })
+        : jsonResponse({ error: 'lobby preview unavailable' }, { status: 503 });
+    }
+    try {
+      const id = env.LobbyRegistry.idFromName('global');
+      const stub = env.LobbyRegistry.get(id);
+      const res = await stub.fetch(`http://internal/room/${encodeURIComponent(code)}`, {
+        method: req.method,
+      });
+      if (res.status === 200) {
+        const headers = new Headers(res.headers);
+        headers.set('Cache-Control', 'public, max-age=3');
+        return new Response(req.method === 'HEAD' ? null : res.body, {
+          status: res.status,
+          statusText: res.statusText,
+          headers,
+        });
+      }
+      return req.method === 'HEAD'
+        ? new Response(null, {
+            status: res.status,
+            statusText: res.statusText,
+            headers: res.headers,
+          })
+        : res;
+    } catch (e) {
+      logEvent('error', 'lobbies_preview_failed', { requestId, code, error: String(e) });
+      return req.method === 'HEAD'
+        ? new Response(null, { status: 503, headers: CORS_JSON_HEADERS })
+        : jsonResponse({ error: 'lobby preview unavailable' }, { status: 503 });
     }
   }
 

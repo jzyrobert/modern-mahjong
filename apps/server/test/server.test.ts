@@ -52,11 +52,13 @@ vi.mock('partyserver', () => {
   return { Server: MockServer, routePartykitRequest };
 });
 
+import { DEFAULT_RULES } from '@mahjong/game-logic';
 import {
   type LobbySummary,
   PROTOCOL_VERSION,
   isValidMatchCode,
   lobbyAggregateSchema,
+  lobbyRoomPreviewResponseSchema,
   lobbySummarySchema,
 } from '@mahjong/protocol';
 import { LobbyRegistry, MAX_LOBBIES, STALE_MS } from '../src/LobbyRegistry.js';
@@ -747,6 +749,8 @@ describe('worker router (src/index.ts)', () => {
       '/lobbies/',
       '/lobbies/summary',
       '/lobbies/summary/',
+      '/lobbies/ABCDE',
+      '/lobbies/ABCDE/',
       '/quick-match',
       '/quick-match/',
       '/stats',
@@ -774,6 +778,171 @@ describe('worker router (src/index.ts)', () => {
         res.headers.get('Access-Control-Allow-Methods'),
         `OPTIONS ${path} Allow-Methods`,
       ).toContain('OPTIONS');
+    }
+  });
+
+  it('serves GET, HEAD, and OPTIONS /lobbies/:code with preview schema, Cache-Control, 400/404/405/429/503 handling', async () => {
+    const sampleLobby = {
+      code: 'ABCDE',
+      hostName: 'Host',
+      humanCount: 2,
+      botCount: 1,
+      totalSeats: 4 as const,
+      isInProgress: false,
+      viewers: 1,
+      rules: DEFAULT_RULES,
+    };
+
+    const previewEnv = makeEnv({
+      LobbyRegistry: {
+        idFromName: () => ({ toString: () => 'global' }) as DurableObjectId,
+        get: () =>
+          ({
+            fetch: async (url: string, init?: RequestInit) => {
+              const head = init?.method === 'HEAD';
+              if (url.endsWith('/room/ABCDE')) {
+                return new Response(
+                  head ? null : JSON.stringify({ ok: true, lobby: sampleLobby }),
+                  {
+                    status: 200,
+                    headers: {
+                      'Content-Type': 'application/json',
+                      'Cache-Control': 'public, max-age=3',
+                    },
+                  },
+                );
+              }
+              return new Response(head ? null : JSON.stringify({ error: 'lobby not found' }), {
+                status: 404,
+                headers: { 'Content-Type': 'application/json' },
+              });
+            },
+          }) as unknown as DurableObjectStub,
+      } as unknown as DurableObjectNamespace,
+    });
+
+    // Live GET /lobbies/ABCDE, lowercase /lobbies/abcde, and trailing slash /lobbies/ABCDE/.
+    for (const path of ['/lobbies/ABCDE', '/lobbies/abcde', '/lobbies/ABCDE/']) {
+      const res = await worker.fetch(
+        new Request(`https://worker.test${path}`, {
+          headers: { 'CF-Connecting-IP': '198.51.100.70', 'cf-ray': 'ray-prev-get' },
+        }),
+        previewEnv,
+        fakeCtx,
+      );
+      expect(res.status, path).toBe(200);
+      expect(res.headers.get('Cache-Control')).toBe('public, max-age=3');
+      expect(res.headers.get('X-Request-Id')).toBe('ray-prev-get');
+      expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
+      expect(res.headers.get('Access-Control-Allow-Origin')).toBe('*');
+      expect(lobbyRoomPreviewResponseSchema.parse(await res.json())).toEqual({
+        ok: true,
+        lobby: sampleLobby,
+      });
+    }
+
+    // HEAD 200 & HEAD 404 return empty body with hardened headers.
+    const headOk = await worker.fetch(
+      new Request('https://worker.test/lobbies/ABCDE', {
+        method: 'HEAD',
+        headers: { 'CF-Connecting-IP': '198.51.100.70' },
+      }),
+      previewEnv,
+      fakeCtx,
+    );
+    expect(headOk.status).toBe(200);
+    expect(headOk.headers.get('Cache-Control')).toBe('public, max-age=3');
+    expect(await headOk.text()).toBe('');
+
+    const headMiss = await worker.fetch(
+      new Request('https://worker.test/lobbies/ZZZZZ', {
+        method: 'HEAD',
+        headers: { 'CF-Connecting-IP': '198.51.100.70' },
+      }),
+      previewEnv,
+      fakeCtx,
+    );
+    expect(headMiss.status).toBe(404);
+    expect(await headMiss.text()).toBe('');
+
+    // GET missing returns 404.
+    const getMiss = await worker.fetch(
+      new Request('https://worker.test/lobbies/ZZZZZ', {
+        headers: { 'CF-Connecting-IP': '198.51.100.70' },
+      }),
+      previewEnv,
+      fakeCtx,
+    );
+    expect(getMiss.status).toBe(404);
+
+    // Invalid & malformed percent-encoded codes return hardened 400 (never 500).
+    for (const bad of ['/lobbies/bad', '/lobbies/0O1IL', '/lobbies/%E0%A4%A']) {
+      const badRes = await worker.fetch(
+        new Request(`https://worker.test${bad}`),
+        previewEnv,
+        fakeCtx,
+      );
+      expect(badRes.status, bad).toBe(400);
+      expect(badRes.headers.get('X-Request-Id')).toBeTruthy();
+      expect(badRes.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    }
+
+    // Extra segment returns 404.
+    const extraRes = await worker.fetch(
+      new Request('https://worker.test/lobbies/ABCDE/extra'),
+      previewEnv,
+      fakeCtx,
+    );
+    expect(extraRes.status).toBe(404);
+
+    // Unsupported methods return 405 with Allow header.
+    const badMethod = await worker.fetch(
+      new Request('https://worker.test/lobbies/ABCDE', { method: 'POST' }),
+      previewEnv,
+      fakeCtx,
+    );
+    expect(badMethod.status).toBe(405);
+    expect(badMethod.headers.get('Allow')).toBe('GET, HEAD, OPTIONS');
+
+    // Unbound LobbyRegistry returns 503 for both GET and HEAD.
+    const unboundEnv = makeEnv({ LobbyRegistry: undefined as unknown as DurableObjectNamespace });
+    const unboundGet = await worker.fetch(
+      new Request('https://worker.test/lobbies/ABCDE'),
+      unboundEnv,
+      fakeCtx,
+    );
+    expect(unboundGet.status).toBe(503);
+    const unboundHead = await worker.fetch(
+      new Request('https://worker.test/lobbies/ABCDE', { method: 'HEAD' }),
+      unboundEnv,
+      fakeCtx,
+    );
+    expect(unboundHead.status).toBe(503);
+    expect(await unboundHead.text()).toBe('');
+
+    // Rate limiting returns 429 with Retry-After.
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      for (let i = 0; i < 60; i++) {
+        await worker.fetch(
+          new Request('https://worker.test/lobbies/ABCDE', {
+            headers: { 'CF-Connecting-IP': '198.51.100.71' },
+          }),
+          previewEnv,
+          fakeCtx,
+        );
+      }
+      const limited = await worker.fetch(
+        new Request('https://worker.test/lobbies/ABCDE', {
+          headers: { 'CF-Connecting-IP': '198.51.100.71' },
+        }),
+        previewEnv,
+        fakeCtx,
+      );
+      expect(limited.status).toBe(429);
+      expect(Number(limited.headers.get('Retry-After'))).toBeGreaterThanOrEqual(1);
+    } finally {
+      warnSpy.mockRestore();
     }
   });
 

@@ -9,6 +9,7 @@ import {
   type CloudReplayListResponse,
   type CloudReplaySummary,
   type LobbyAggregateSummary,
+  type LobbyRoomPreviewResponse,
   type LobbySummary,
   MAX_SPECTATOR_HISTORY,
   PROTOCOL_VERSION,
@@ -33,7 +34,9 @@ import {
   hasDangerousObjectKeys,
   isValidMatchCode,
   lobbyAggregateSchema,
+  lobbyRoomPreviewResponseSchema,
   lobbySummarySchema,
+  normalizeMatchCode,
   parseClientMessage,
   parseServerMessage,
   parseStatsEvent,
@@ -794,6 +797,11 @@ describe('protocol — full schema strictness & compile-time type-parity audit',
     AssertAssignable<LobbySummary, z.infer<typeof lobbySummarySchema>>,
     AssertAssignable<z.infer<typeof lobbyAggregateSchema>, LobbyAggregateSummary>,
     AssertAssignable<LobbyAggregateSummary, z.infer<typeof lobbyAggregateSchema>>,
+    AssertAssignable<
+      NormalizeOptional<z.infer<typeof lobbyRoomPreviewResponseSchema>>,
+      LobbyRoomPreviewResponse
+    >,
+    AssertAssignable<LobbyRoomPreviewResponse, z.infer<typeof lobbyRoomPreviewResponseSchema>>,
     AssertAssignable<z.infer<typeof quickMatchRequestSchema>, QuickMatchRequest>,
     AssertAssignable<NormalizeOptional<z.infer<typeof ruleConfigSchema>>, RuleConfig>,
     AssertAssignable<RuleConfig, z.infer<typeof ruleConfigSchema>>,
@@ -818,6 +826,8 @@ describe('protocol — full schema strictness & compile-time type-parity audit',
     AssertAssignable<z.infer<typeof statsEventSchema>, StatsEvent>,
     AssertAssignable<StatsEvent, z.infer<typeof statsEventSchema>>,
   ] = [
+    true,
+    true,
     true,
     true,
     true,
@@ -1033,6 +1043,30 @@ describe('protocol — full schema strictness & compile-time type-parity audit',
         totalViewers: -1,
       }).success,
     ).toBe(false);
+
+    // normalizeMatchCode & lobbyRoomPreviewResponseSchema boundaries.
+    expect(normalizeMatchCode('  abcde ')).toBe('ABCDE');
+    expect(normalizeMatchCode('HK888')).toBe('HK888');
+    for (const bad of ['', 'ABCD', 'ABCDEF', '0O1IL', 'AB-DE']) {
+      expect(normalizeMatchCode(bad)).toBeNull();
+    }
+    const validLobbySummary = {
+      code: 'ABCDE',
+      hostName: 'Host',
+      humanCount: 1,
+      botCount: 0,
+      totalSeats: 4 as const,
+      isInProgress: false,
+      rules: DEFAULT_RULES,
+      viewers: 2,
+    };
+    expect(
+      lobbyRoomPreviewResponseSchema.safeParse({ ok: true, lobby: validLobbySummary }).success,
+    ).toBe(true);
+    expect(
+      lobbyRoomPreviewResponseSchema.safeParse({ ok: false, lobby: validLobbySummary }).success,
+    ).toBe(false);
+    expect(lobbyRoomPreviewResponseSchema.safeParse({ ok: true, lobby: null }).success).toBe(false);
 
     // quickMatchRequestSchema strictness & prototype-pollution resistance.
     const protoPayload = JSON.parse('{"__proto__":{"x":1}}') as unknown;

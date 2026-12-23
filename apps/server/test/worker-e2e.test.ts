@@ -18,6 +18,7 @@ import {
   type ServerMessage,
   isValidMatchCode,
   lobbyAggregateSchema,
+  lobbyRoomPreviewResponseSchema,
   lobbySummarySchema,
 } from '@mahjong/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -307,6 +308,32 @@ describe('full-worker end-to-end integration (index.ts + real LobbyRegistry DO +
     expect(lobSummaryHead.status).toBe(200);
     assertHardenedHeaders(lobSummaryHead, 'ray-lob-sum-head');
     expect(await lobSummaryHead.text()).toBe('');
+
+    // Single-room preview (`GET`/`HEAD`/`OPTIONS /lobbies/:code`) through full Worker + real LobbyRegistry DO.
+    const previewGet = await call('/lobbies/abcde', {}, 'ray-lob-prev-get');
+    expect(previewGet.status).toBe(200);
+    assertHardenedHeaders(previewGet, 'ray-lob-prev-get');
+    expect(previewGet.headers.get('Cache-Control')).toBe('public, max-age=3');
+    const previewData = lobbyRoomPreviewResponseSchema.parse(await previewGet.json());
+    expect(previewData.lobby.code).toBe('ABCDE');
+
+    const previewHead = await call('/lobbies/ABCDE', { method: 'HEAD' }, 'ray-lob-prev-head');
+    expect(previewHead.status).toBe(200);
+    assertHardenedHeaders(previewHead, 'ray-lob-prev-head');
+    expect(previewHead.headers.get('Cache-Control')).toBe('public, max-age=3');
+    expect(await previewHead.text()).toBe('');
+
+    const previewMiss = await call('/lobbies/ZZZZZ', {}, 'ray-lob-prev-miss');
+    expect(previewMiss.status).toBe(404);
+    assertHardenedHeaders(previewMiss, 'ray-lob-prev-miss');
+
+    const previewMalformed = await call('/lobbies/%E0%A4%A', {}, 'ray-lob-prev-bad');
+    expect(previewMalformed.status).toBe(400);
+    assertHardenedHeaders(previewMalformed, 'ray-lob-prev-bad');
+
+    const previewOpt = await call('/lobbies/ABCDE', { method: 'OPTIONS' }, 'ray-lob-prev-opt');
+    expect(previewOpt.status).toBe(200);
+    assertHardenedHeaders(previewOpt, 'ray-lob-prev-opt');
 
     // 4. POST /stats/event -> GET & HEAD /stats/summary (+ ETag 304).
     for (const evt of [

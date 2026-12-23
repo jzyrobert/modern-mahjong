@@ -2,6 +2,7 @@ import {
   type LobbySummary,
   isValidMatchCode,
   lobbyAggregateSchema,
+  lobbyRoomPreviewResponseSchema,
   lobbySummarySchema,
 } from '@mahjong/protocol';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -549,5 +550,78 @@ describe('LobbyRegistry 500-room capacity & concurrency stress suite', () => {
     } finally {
       logSpy.mockRestore();
     }
+  });
+
+  it('serves GET and HEAD /room/:code with match-code normalization, stale eviction, 404 on missing/expired, and 400 on invalid codes', async () => {
+    vi.useFakeTimers();
+    const t0 = 70_000_000;
+    vi.setSystemTime(t0);
+
+    const { state } = createBackingState();
+    const registry = new LobbyRegistry(state);
+    await Promise.resolve();
+
+    const summary = makeLobby('ABCDE', {
+      hostName: 'Alice',
+      humanCount: 2,
+      botCount: 1,
+      viewers: 3,
+      matchLength: 'east',
+      rules: {
+        faanMin: 3,
+        allowSevenPairs: true,
+        allowThirteenOrphans: true,
+        turnTimeoutMs: 0,
+        claimWindowMs: 3000,
+        matchLength: 'east',
+      },
+    });
+    await registry.fetch(postJson('/register', { code: 'ABCDE', summary }));
+
+    // Live GET /room/ABCDE and lowercase /room/abcde both return 200 with Cache-Control: public, max-age=3.
+    const resUpper = await registry.fetch(new Request('http://internal/room/ABCDE'));
+    expect(resUpper.status).toBe(200);
+    expect(resUpper.headers.get('Cache-Control')).toBe('public, max-age=3');
+    const parsedUpper = lobbyRoomPreviewResponseSchema.parse(await resUpper.json());
+    expect(parsedUpper).toEqual({ ok: true, lobby: summary });
+
+    const resLower = await registry.fetch(new Request('http://internal/room/abcde'));
+    expect(resLower.status).toBe(200);
+    expect(lobbyRoomPreviewResponseSchema.parse(await resLower.json())).toEqual({
+      ok: true,
+      lobby: summary,
+    });
+
+    // HEAD /room/ABCDE returns 200 with empty body and public cache header.
+    const headOk = await registry.fetch(
+      new Request('http://internal/room/ABCDE', { method: 'HEAD' }),
+    );
+    expect(headOk.status).toBe(200);
+    expect(headOk.headers.get('Cache-Control')).toBe('public, max-age=3');
+    expect(await headOk.text()).toBe('');
+
+    // Missing valid code returns 404 (both GET and HEAD).
+    const missGet = await registry.fetch(new Request('http://internal/room/ZZZZZ'));
+    expect(missGet.status).toBe(404);
+    expect(await missGet.json()).toEqual({ error: 'lobby not found' });
+    const missHead = await registry.fetch(
+      new Request('http://internal/room/ZZZZZ', { method: 'HEAD' }),
+    );
+    expect(missHead.status).toBe(404);
+    expect(await missHead.text()).toBe('');
+
+    // Invalid or malformed percent-encoded codes return 400; extra path segments return 404.
+    for (const badPath of ['/room/bad', '/room/0O1IL', '/room/%E0%A4%A']) {
+      const badRes = await registry.fetch(new Request(`http://internal${badPath}`));
+      expect(badRes.status, badPath).toBe(400);
+    }
+    const extraRes = await registry.fetch(new Request('http://internal/room/ABCDE/extra'));
+    expect(extraRes.status).toBe(404);
+
+    // Advance past STALE_MS -> preview prunes stale entry and returns 404.
+    vi.setSystemTime(t0 + STALE_MS + 1_000);
+    const expiredRes = await registry.fetch(new Request('http://internal/room/ABCDE'));
+    expect(expiredRes.status).toBe(404);
+    expect(registry.getPruneStats().totalStalePruned).toBe(1);
   });
 });
