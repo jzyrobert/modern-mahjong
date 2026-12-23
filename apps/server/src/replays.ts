@@ -1,10 +1,14 @@
 import { validateCompactFrameStream } from '@mahjong/game-logic';
 import {
+  CLOUD_REPLAY_SORTS,
   type CloudReplayCreateResponse,
   type CloudReplayDeleteResponse,
   type CloudReplayListItem,
   type CloudReplayListResponse,
+  type CloudReplayMetaResponse,
   type CloudReplayResponse,
+  type CloudReplaySort,
+  type CloudReplaySummary,
   REPLAY_ID_RE,
   REPLAY_MAX_BYTES,
   REPLAY_MAX_FRAMES,
@@ -86,8 +90,8 @@ export const REPLAY_LIST_MAX_MIN_FAAN = 100;
 const NON_NEG_INT_RE = /^\d+$/;
 
 /** Allowed `?sort=` values for `GET /replays`. */
-export const REPLAY_SORT_OPTIONS = ['recent', 'views'] as const;
-export type ReplaySortOption = (typeof REPLAY_SORT_OPTIONS)[number];
+export const REPLAY_SORT_OPTIONS = CLOUD_REPLAY_SORTS;
+export type ReplaySortOption = CloudReplaySort;
 
 /** Compute the immutable entity tag for a stored replay ID. */
 export function replayEtag(id: string): string {
@@ -97,6 +101,11 @@ export function replayEtag(id: string): string {
 /** Compute the immutable entity tag for a raw downloadable replay JSON file. */
 export function replayRawEtag(id: string): string {
   return `"replay-${id}-raw-v1"`;
+}
+
+/** Compute the cache validation entity tag for a replay's lightweight metadata. */
+export function replayMetaEtag(id: string, views: number): string {
+  return `"replay-${id}-meta-${views}-v1"`;
 }
 
 /** True iff an HTTP `If-None-Match` header contains the wildcard `*`. */
@@ -372,12 +381,13 @@ export async function handleReplays(
   const requestId = opts.requestId ?? requestIdOf(req);
 
   if (req.method === 'OPTIONS') {
+    const segments = pathname === '/replays' ? [] : pathname.slice('/replays/'.length).split('/');
     const preflightMethods =
       pathname === '/replays'
         ? 'GET, POST, OPTIONS'
-        : pathname.slice('/replays/'.length).split('/').length === 1
+        : segments.length === 1
           ? 'GET, HEAD, DELETE, OPTIONS'
-          : pathname.slice('/replays/'.length).split('/').length === 2 && pathname.endsWith('/raw')
+          : segments.length === 2 && (segments[1] === 'raw' || segments[1] === 'meta')
             ? 'GET, HEAD, OPTIONS'
             : 'GET, HEAD, POST, DELETE, OPTIONS';
     return hardenResponse(
@@ -427,6 +437,23 @@ export async function handleReplays(
         res = await fetchReplayRaw(req, id, env, requestId, false);
       } else if (req.method === 'HEAD') {
         res = await fetchReplayRaw(req, id, env, requestId, true);
+      } else {
+        res = methodNotAllowedResponse('GET, HEAD, OPTIONS');
+      }
+    } else if (segments.length === 2 && segments[1] === 'meta') {
+      const id = safeDecodePathSegment(segments[0]!);
+      if (id === null) {
+        res = new Response(
+          req.method === 'HEAD' ? null : JSON.stringify({ error: 'invalid replay id' }),
+          {
+            status: 400,
+            headers: JSON_NO_STORE_HEADERS,
+          },
+        );
+      } else if (req.method === 'GET') {
+        res = await fetchReplayMeta(req, id, env, requestId, false);
+      } else if (req.method === 'HEAD') {
+        res = await fetchReplayMeta(req, id, env, requestId, true);
       } else {
         res = methodNotAllowedResponse('GET, HEAD, OPTIONS');
       }
@@ -820,49 +847,55 @@ function asNullableReplayMode(val: unknown): ReplayMode | null {
   return typeof val === 'string' && VALID_REPLAY_MODES.has(val) ? (val as ReplayMode) : null;
 }
 
-const REPLAY_LIST_SELECT = `SELECT id, created_at, title, views, size_bytes,
-  COALESCE(
-    CASE WHEN json_valid(payload) AND json_type(payload, '$.summary.handsCount') IN ('integer', 'real')
-      THEN CAST(json_extract(payload, '$.summary.handsCount') AS INTEGER)
-      ELSE NULL
-    END,
-    CASE WHEN json_valid(payload)
-      THEN CAST(json_extract(payload, '$.record.header.handsPlayed') AS INTEGER)
-      ELSE NULL
-    END
-  ) AS hands_count,
-  COALESCE(
-    CASE WHEN json_valid(payload) AND json_type(payload, '$.summary.maxFaan') IN ('integer', 'real')
-      THEN CAST(json_extract(payload, '$.summary.maxFaan') AS INTEGER)
-      ELSE NULL
-    END,
-    CASE WHEN json_valid(payload) AND json_type(payload, '$.record.frames') = 'array'
-      THEN (
-        SELECT MAX(faan_val) FROM (
-          SELECT CAST(json_extract(f.value, '$.state.lastResult.faan') AS INTEGER) AS faan_val
-          FROM json_each(replays.payload, '$.record.frames') AS f
-          WHERE json_extract(f.value, '$.state.lastResult.kind') = 'win'
-          UNION ALL
-          SELECT CAST(json_extract(e.value, '$.faan') AS INTEGER) AS faan_val
-          FROM json_each(replays.payload, '$.record.frames') AS f,
-               json_each(f.value, '$.events') AS e
-          WHERE json_type(f.value, '$.events') = 'array'
-            AND json_extract(e.value, '$.t') = 'won'
-        )
+const REPLAY_HANDS_COUNT_SQL = `COALESCE(
+  CASE WHEN json_valid(payload) AND json_type(payload, '$.summary.handsCount') IN ('integer', 'real')
+    THEN CAST(json_extract(payload, '$.summary.handsCount') AS INTEGER)
+    ELSE NULL
+  END,
+  CASE WHEN json_valid(payload) AND json_type(payload, '$.record.header.handsPlayed') IN ('integer', 'real')
+    THEN CAST(json_extract(payload, '$.record.header.handsPlayed') AS INTEGER)
+    ELSE NULL
+  END
+)`;
+
+const REPLAY_MAX_FAAN_SQL = `COALESCE(
+  CASE WHEN json_valid(payload) AND json_type(payload, '$.summary.maxFaan') IN ('integer', 'real')
+    THEN CAST(json_extract(payload, '$.summary.maxFaan') AS INTEGER)
+    ELSE NULL
+  END,
+  CASE WHEN json_valid(payload) AND json_type(payload, '$.record.frames') = 'array'
+    THEN (
+      SELECT MAX(faan_val) FROM (
+        SELECT CAST(json_extract(f.value, '$.state.lastResult.faan') AS INTEGER) AS faan_val
+        FROM json_each(replays.payload, '$.record.frames') AS f
+        WHERE json_extract(f.value, '$.state.lastResult.kind') = 'win'
+        UNION ALL
+        SELECT CAST(json_extract(e.value, '$.faan') AS INTEGER) AS faan_val
+        FROM json_each(replays.payload, '$.record.frames') AS f,
+             json_each(f.value, '$.events') AS e
+        WHERE json_type(f.value, '$.events') = 'array'
+          AND json_extract(e.value, '$.t') = 'won'
       )
-      ELSE NULL
-    END
-  ) AS max_faan,
-  COALESCE(
-    CASE WHEN json_valid(payload) AND json_type(payload, '$.summary.mode') = 'text'
-      THEN json_extract(payload, '$.summary.mode')
-      ELSE NULL
-    END,
-    CASE WHEN json_valid(payload)
-      THEN json_extract(payload, '$.record.header.joinKind')
-      ELSE NULL
-    END
-  ) AS mode
+    )
+    ELSE NULL
+  END
+)`;
+
+const REPLAY_MODE_SQL = `COALESCE(
+  CASE WHEN json_valid(payload) AND json_type(payload, '$.summary.mode') = 'text'
+    THEN json_extract(payload, '$.summary.mode')
+    ELSE NULL
+  END,
+  CASE WHEN json_valid(payload) AND json_type(payload, '$.record.header.joinKind') = 'text'
+    THEN json_extract(payload, '$.record.header.joinKind')
+    ELSE NULL
+  END
+)`;
+
+const REPLAY_LIST_SELECT = `SELECT id, created_at, title, views, size_bytes,
+  ${REPLAY_HANDS_COUNT_SQL} AS hands_count,
+  ${REPLAY_MAX_FAAN_SQL} AS max_faan,
+  ${REPLAY_MODE_SQL} AS mode
 FROM replays`;
 
 async function listReplays(req: Request, env: ReplaysEnv, requestId: string): Promise<Response> {
@@ -883,7 +916,7 @@ async function listReplays(req: Request, env: ReplaysEnv, requestId: string): Pr
   const rawMinFaan = params.get('minFaan')?.trim() ?? '';
   let sort: ReplaySortOption = 'recent';
   if (rawSort !== '') {
-    if (rawSort !== 'recent' && rawSort !== 'views') {
+    if (rawSort !== 'recent' && rawSort !== 'views' && rawSort !== 'faan') {
       return new Response(JSON.stringify({ error: 'invalid sort option' }), {
         status: 400,
         headers: JSON_NO_STORE_HEADERS,
@@ -971,7 +1004,11 @@ async function listReplays(req: Request, env: ReplaysEnv, requestId: string): Pr
   const search = rawQuery ? sanitizeWireText(rawQuery).slice(0, REPLAY_LIST_MAX_QUERY_LEN) : '';
 
   const orderClause =
-    sort === 'views' ? 'ORDER BY views DESC, created_at DESC' : 'ORDER BY created_at DESC';
+    sort === 'views'
+      ? 'ORDER BY views DESC, created_at DESC, id DESC'
+      : sort === 'faan'
+        ? 'ORDER BY COALESCE(max_faan, 0) DESC, created_at DESC, id DESC'
+        : 'ORDER BY created_at DESC, id DESC';
 
   const conditions: string[] = [];
   const bindParams: Array<string | number> = [];
@@ -1361,4 +1398,122 @@ async function fetchReplayRaw(
       'X-Replay-Encoding': rawEncoding,
     },
   });
+}
+
+interface ReplayMetaRow {
+  id: string;
+  created_at: number;
+  title: string | null;
+  views: number;
+  byte_length: number;
+  encoding: unknown;
+  hands_count: number | null;
+  max_faan: number | null;
+  mode: string | null;
+}
+
+const REPLAY_META_SELECT = `SELECT id, created_at, title, views,
+  CASE WHEN size_bytes > 0 THEN size_bytes ELSE LENGTH(CAST(payload AS BLOB)) END AS byte_length,
+  ${REPLAY_ENCODING_SQL},
+  ${REPLAY_HANDS_COUNT_SQL} AS hands_count,
+  ${REPLAY_MAX_FAAN_SQL} AS max_faan,
+  ${REPLAY_MODE_SQL} AS mode
+FROM replays
+WHERE id = ?`;
+
+async function fetchReplayMeta(
+  req: Request,
+  id: string,
+  env: ReplaysEnv,
+  requestId: string,
+  headOnly: boolean,
+): Promise<Response> {
+  const db = env.STATS ?? env.STATS_DB;
+  if (!db) {
+    return new Response(headOnly ? null : JSON.stringify({ error: 'replays not configured' }), {
+      status: 503,
+      headers: JSON_NO_STORE_HEADERS,
+    });
+  }
+
+  if (!REPLAY_ID_RE.test(id)) {
+    return new Response(headOnly ? null : JSON.stringify({ error: 'invalid replay id' }), {
+      status: 400,
+      headers: JSON_NO_STORE_HEADERS,
+    });
+  }
+
+  let row: ReplayMetaRow | undefined;
+  try {
+    const res = await db.batch([db.prepare(REPLAY_META_SELECT).bind(id)]);
+    row = res[0]?.results?.[0] as ReplayMetaRow | undefined;
+  } catch (e) {
+    logEvent('error', 'replay_meta_error', { requestId, id, error: String(e) });
+    return new Response(headOnly ? null : JSON.stringify({ error: 'failed to load replay meta' }), {
+      status: 500,
+      headers: JSON_NO_STORE_HEADERS,
+    });
+  }
+
+  if (!row) {
+    return new Response(headOnly ? null : JSON.stringify({ error: 'replay not found' }), {
+      status: 404,
+      headers: JSON_NO_STORE_HEADERS,
+    });
+  }
+
+  const views = Math.max(0, Math.trunc(Number(row.views ?? 0)));
+  const encoding = normalizeReplayEncodingHeader(row.encoding);
+  const etag = replayMetaEtag(row.id, views);
+  const ifNoneMatch = req.headers.get('if-none-match');
+  if (ifNoneMatchMatches(ifNoneMatch, etag) || hasWildcardIfNoneMatch(ifNoneMatch)) {
+    return new Response(null, {
+      status: 304,
+      headers: {
+        ...CORS_HEADERS,
+        ...SECURITY_HEADERS,
+        'Cache-Control': 'public, max-age=30',
+        ETag: etag,
+        'X-Replay-Encoding': encoding,
+      },
+    });
+  }
+
+  const headers = {
+    ...JSON_LIST_CACHE_HEADERS,
+    ETag: etag,
+    'X-Replay-Encoding': encoding,
+  } as const;
+
+  if (headOnly) {
+    return new Response(null, { status: 200, headers });
+  }
+
+  const handsCount = asNullableNonNegInt(row.hands_count);
+  const maxFaan = asNullableNonNegInt(row.max_faan);
+  const mode = asNullableReplayMode(row.mode);
+  const summary: CloudReplaySummary | null =
+    handsCount !== null && mode !== null
+      ? {
+          handsCount: Math.min(handsCount, 10_000),
+          maxFaan: Math.min(maxFaan ?? 0, 100),
+          mode,
+        }
+      : null;
+
+  const byteLengthRaw = Number(row.byte_length ?? 0);
+  const byteLength =
+    Number.isFinite(byteLengthRaw) && byteLengthRaw >= 0 ? Math.trunc(byteLengthRaw) : 0;
+
+  const resBody: CloudReplayMetaResponse = {
+    ok: true,
+    id: row.id,
+    title: row.title,
+    createdAt: Math.max(0, Math.trunc(Number(row.created_at ?? 0))),
+    views,
+    encoding,
+    byteLength,
+    summary,
+  };
+  return new Response(JSON.stringify(resBody), { status: 200, headers });
 }

@@ -219,6 +219,20 @@ describe('Worker fault-injection resilience suite', () => {
         head: true,
       },
       {
+        req: new Request('https://worker.test/replays/AbCdEf1234/meta', {
+          headers: { 'cf-ray': 'ray-unbound-replays-meta-get' },
+        }),
+        ray: 'ray-unbound-replays-meta-get',
+      },
+      {
+        req: new Request('https://worker.test/replays/AbCdEf1234/meta', {
+          method: 'HEAD',
+          headers: { 'cf-ray': 'ray-unbound-replays-meta-head' },
+        }),
+        ray: 'ray-unbound-replays-meta-head',
+        head: true,
+      },
+      {
         req: new Request('https://worker.test/replays/AbCdEf1234', {
           method: 'DELETE',
           headers: { 'cf-ray': 'ray-unbound-replays-del', 'X-Delete-Token': 'test-token' },
@@ -354,6 +368,24 @@ describe('Worker fault-injection resilience suite', () => {
           status: 500,
           ray: 'ray-throw-replays-head',
           event: 'replay_read_error',
+          head: true,
+        },
+        {
+          req: new Request('https://worker.test/replays/AbCdEf1234/meta', {
+            headers: { 'cf-ray': 'ray-throw-replays-meta-get' },
+          }),
+          status: 500,
+          ray: 'ray-throw-replays-meta-get',
+          event: 'replay_meta_error',
+        },
+        {
+          req: new Request('https://worker.test/replays/AbCdEf1234/meta', {
+            method: 'HEAD',
+            headers: { 'cf-ray': 'ray-throw-replays-meta-head' },
+          }),
+          status: 500,
+          ray: 'ray-throw-replays-meta-head',
+          event: 'replay_meta_error',
           head: true,
         },
         {

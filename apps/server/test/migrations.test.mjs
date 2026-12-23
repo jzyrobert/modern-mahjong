@@ -439,6 +439,50 @@ describe('D1 SQL migrations parity', () => {
     expect(deltaFetched.payload.summary).toEqual({ handsCount: 3, maxFaan: 8, mode: 'online' });
     expect(deltaFetched.payload.compactFrames).toEqual(deltaReplayPayload.compactFrames);
 
+    // 2c. Highest-faan sort (`?sort=faan`) and lightweight `GET`/`HEAD /replays/:id/meta` on real SQLite.
+    const { ctx: cFaanSort, flush: fFaanSort } = makeCtx();
+    const faanSortRes = await handleReplays(
+      new Request('https://worker.test/replays?sort=faan'),
+      env,
+      cFaanSort,
+    );
+    await fFaanSort();
+    expect(faanSortRes?.status).toBe(200);
+    const faanSorted = await faanSortRes.json();
+    expect(faanSorted.replays.map((r) => r.id)).toEqual([deltaId, replayId]);
+
+    const { ctx: cMeta, flush: fMeta } = makeCtx();
+    const metaRes = await handleReplays(
+      new Request(`https://worker.test/replays/${deltaId}/meta`),
+      env,
+      cMeta,
+    );
+    await fMeta();
+    expect(metaRes?.status).toBe(200);
+    expect(metaRes?.headers.get('X-Replay-Encoding')).toBe('delta-v1');
+    expect(metaRes?.headers.get('Cache-Control')).toBe('public, max-age=30');
+    const metaEtag = metaRes?.headers.get('ETag');
+    expect(metaEtag).toBe(`"replay-${deltaId}-meta-1-v1"`);
+    expect(await metaRes.json()).toMatchObject({
+      ok: true,
+      id: deltaId,
+      views: 1,
+      encoding: 'delta-v1',
+      summary: { handsCount: 3, maxFaan: 8, mode: 'online' },
+    });
+
+    const { ctx: cMeta304, flush: fMeta304 } = makeCtx();
+    const meta304Res = await handleReplays(
+      new Request(`https://worker.test/replays/${deltaId}/meta`, {
+        method: 'HEAD',
+        headers: { 'If-None-Match': metaEtag },
+      }),
+      env,
+      cMeta304,
+    );
+    await fMeta304();
+    expect(meta304Res?.status).toBe(304);
+
     // 3. Exercise MatchRoom authoritative hand + structured East match-complete D1 writes.
     const { room, map, addConn } = mountRoom('MIGR1', db);
     const host = addConn('cHost');

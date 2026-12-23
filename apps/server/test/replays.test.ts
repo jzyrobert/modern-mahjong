@@ -8,6 +8,7 @@ import {
   REPLAY_MAX_BYTES,
   cloudReplayDeleteResponseSchema,
   cloudReplayListResponseSchema,
+  cloudReplayMetaResponseSchema,
 } from '@mahjong/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -16,12 +17,14 @@ import {
   REPLAY_LIST_MAX_MIN_FAAN,
   REPLAY_LIST_MAX_OFFSET,
   REPLAY_LIST_MAX_QUERY_LEN,
+  REPLAY_SORT_OPTIONS,
   REPLAY_UPLOAD_DEDUP_MAX_KEYS,
   REPLAY_UPLOAD_DEDUP_MS,
   REPLAY_VIEW_DEDUP_MAX_KEYS,
   REPLAY_VIEW_DEDUP_MS,
   handleReplays,
   replayEtag,
+  replayMetaEtag,
   replayRawEtag,
   replayUploadDedupSize,
   replayViewDedupSize,
@@ -2049,5 +2052,308 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
         }
       }
     }
+  });
+
+  it('supports GET /replays?sort=faan across delta-v1 summary and legacy full payloads with deterministic created_at DESC tie-breaking', async () => {
+    expect(REPLAY_SORT_OPTIONS).toEqual(['recent', 'views', 'faan']);
+
+    // Seed mixed full + delta-v1 + drawn (no win) replays with explicit created_at timestamps for deterministic tie checks.
+    const insertReplay = (id: string, createdAt: number, title: string, payload: unknown) => {
+      const json = JSON.stringify(payload);
+      sqlite
+        .prepare(
+          'INSERT INTO replays (id, created_at, size_bytes, title, payload, views) VALUES (?, ?, ?, ?, ?, ?)',
+        )
+        .all(id, createdAt, Buffer.byteLength(json, 'utf8'), title, json, 0);
+    };
+
+    // 1. Legacy full replay with 6-faan win via state.lastResult.faan (t=1000)
+    insertReplay('FullFaan06', 1000, 'Full Six Faan', {
+      version: 1,
+      record: {
+        header: {
+          matchCode: 'FAAN1',
+          joinKind: 'online',
+          startedAt: 100,
+          endedAt: 200,
+          durationMs: 100,
+          handsPlayed: 2,
+        },
+        frames: [
+          {
+            seq: 0,
+            ts: 0,
+            state: { phase: 'resolved', lastResult: { kind: 'win', faan: 6 } },
+            events: [],
+          },
+        ],
+        bookmarks: [],
+      },
+    });
+
+    // 2. Compact delta-v1 replay with 10-faan summary (t=2000)
+    insertReplay('DeltaFan10', 2000, 'Delta Limit Ten', {
+      version: 1,
+      encoding: 'delta-v1',
+      summary: { handsCount: 4, maxFaan: 10, mode: 'online' },
+      compactFrames: { base: {}, deltas: [] },
+      record: {
+        header: {
+          matchCode: 'FAAN2',
+          joinKind: 'online',
+          startedAt: 100,
+          endedAt: 200,
+          durationMs: 100,
+          handsPlayed: 4,
+        },
+        frames: [],
+        bookmarks: [],
+      },
+    });
+
+    // 3. Legacy full replay tied at 6-faan via events[].faan but newer (t=3000) -> MUST rank ahead of FullFaan06!
+    insertReplay('FullTie006', 3000, 'Full Newer Six', {
+      version: 1,
+      record: {
+        header: {
+          matchCode: 'FAAN3',
+          joinKind: 'online',
+          startedAt: 100,
+          endedAt: 200,
+          durationMs: 100,
+          handsPlayed: 1,
+        },
+        frames: [{ seq: 0, ts: 0, state: { phase: 'resolved' }, events: [{ t: 'won', faan: 6 }] }],
+        bookmarks: [],
+      },
+    });
+
+    // 4. Legacy full drawn-only replay (no wins -> max_faan NULL -> treated as 0) (t=4000)
+    insertReplay('FullDraw00', 4000, 'Full Drawn Match', {
+      version: 1,
+      record: {
+        header: {
+          matchCode: 'FAAN4',
+          joinKind: 'solo',
+          startedAt: 100,
+          endedAt: 200,
+          durationMs: 100,
+          handsPlayed: 1,
+        },
+        frames: [{ seq: 0, ts: 0, state: { phase: 'resolved' }, events: [] }],
+        bookmarks: [],
+      },
+    });
+
+    // 5. Compact delta-v1 replay with 13-faan yakuman (t=500) -> oldest, but highest faan so ranks #1!
+    insertReplay('DeltaFan13', 500, 'Delta Yakuman Thirteen', {
+      version: 1,
+      encoding: 'delta-v1',
+      summary: { handsCount: 3, maxFaan: 13, mode: 'solo' },
+      compactFrames: { base: {}, deltas: [] },
+      record: {
+        header: {
+          matchCode: 'FAAN5',
+          joinKind: 'solo',
+          startedAt: 100,
+          endedAt: 200,
+          durationMs: 100,
+          handsPlayed: 3,
+        },
+        frames: [],
+        bookmarks: [],
+      },
+    });
+
+    const res = await callReplays(env, '/replays?sort=faan');
+    expect(res?.status).toBe(200);
+    const body = cloudReplayListResponseSchema.parse(await res!.json());
+    expect(body.replays.map((r) => r.id)).toEqual([
+      'DeltaFan13',
+      'DeltaFan10',
+      'FullTie006',
+      'FullFaan06',
+      'FullDraw00',
+    ]);
+    expect(body.totalCount).toBe(5);
+    expect(body.hasMore).toBe(false);
+
+    // Combine ?sort=faan with ?mode=online&minFaan=6 and pagination.
+    const filtered = await callReplays(env, '/replays?sort=faan&mode=online&minFaan=6&limit=2');
+    expect(filtered?.status).toBe(200);
+    const filteredBody = cloudReplayListResponseSchema.parse(await filtered!.json());
+    expect(filteredBody.replays.map((r) => r.id)).toEqual(['DeltaFan10', 'FullTie006']);
+    expect(filteredBody.totalCount).toBe(3);
+    expect(filteredBody.hasMore).toBe(true);
+  });
+
+  it('serves lightweight GET/HEAD/OPTIONS /replays/:id/meta with ETag/304, zero view increment, zero payload transfer, and strict 400/404/405', async () => {
+    const fullEnvelope = sampleReplayEnvelope({
+      title: 'Meta Full Replay',
+      record: {
+        ...sampleReplayEnvelope().record,
+        frames: [
+          {
+            seq: 0,
+            ts: 0,
+            state: { phase: 'resolved', lastResult: { kind: 'win', faan: 7 } },
+            events: [{ t: 'won', faan: 7 }],
+          },
+        ],
+      },
+    });
+    const fullPost = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.240' },
+      body: JSON.stringify(fullEnvelope),
+    });
+    expect(fullPost?.status).toBe(201);
+    const { id: fullId } = (await fullPost!.json()) as { id: string };
+
+    const validStream = encodeFrameDeltas([
+      emptyState(DEFAULT_RULES),
+      startHand(emptyState(DEFAULT_RULES), 23, 0).state,
+    ]);
+    const deltaPost = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.241' },
+      body: JSON.stringify({
+        version: 1,
+        title: 'Meta Delta Replay',
+        encoding: 'delta-v1',
+        summary: { handsCount: 5, maxFaan: 11, mode: 'online' },
+        compactFrames: validStream,
+        record: { ...sampleReplayEnvelope().record, frames: [] },
+      }),
+    });
+    expect(deltaPost?.status).toBe(201);
+    const { id: deltaId } = (await deltaPost!.json()) as { id: string };
+
+    // Spy on SQL executed by `/meta` to prove it never selects raw `payload` column and never updates `views`.
+    const executedSql: string[] = [];
+    const spyingEnv = {
+      STATS: {
+        prepare(sql: string) {
+          executedSql.push(sql);
+          return env.STATS.prepare(sql);
+        },
+        batch: (stmts: D1PreparedStatement[]) => env.STATS.batch(stmts),
+      } as unknown as D1Database,
+    };
+
+    // 1. GET /replays/:id/meta for full replay.
+    const fullMetaRes = await callReplays(spyingEnv, `/replays/${fullId}/meta`);
+    expect(fullMetaRes?.status).toBe(200);
+    expect(fullMetaRes?.headers.get('Cache-Control')).toBe('public, max-age=30');
+    expect(fullMetaRes?.headers.get('X-Replay-Encoding')).toBe('full');
+    expect(fullMetaRes?.headers.get('ETag')).toBe(replayMetaEtag(fullId, 0));
+    const fullMeta = cloudReplayMetaResponseSchema.parse(await fullMetaRes!.json());
+    expect(fullMeta).toMatchObject({
+      ok: true,
+      id: fullId,
+      title: 'Meta Full Replay',
+      views: 0,
+      encoding: 'full',
+      summary: { handsCount: 2, maxFaan: 7, mode: 'online' },
+    });
+    expect(fullMeta.byteLength).toBeGreaterThan(0);
+    expect(executedSql).toHaveLength(1);
+    expect(executedSql[0]).not.toMatch(/\bUPDATE\b/i);
+    expect(executedSql[0]).not.toMatch(/SELECT[\s\S]*,\s*payload\b/i);
+
+    // 2. GET & HEAD /replays/:id/meta for delta-v1 replay (views remain 0 across repeated meta calls).
+    const deltaMetaRes = await callReplays(env, `/replays/${deltaId}/meta`);
+    expect(deltaMetaRes?.status).toBe(200);
+    expect(deltaMetaRes?.headers.get('X-Replay-Encoding')).toBe('delta-v1');
+    expect(deltaMetaRes?.headers.get('ETag')).toBe(replayMetaEtag(deltaId, 0));
+    const deltaMeta = cloudReplayMetaResponseSchema.parse(await deltaMetaRes!.json());
+    expect(deltaMeta).toMatchObject({
+      ok: true,
+      id: deltaId,
+      title: 'Meta Delta Replay',
+      views: 0,
+      encoding: 'delta-v1',
+      summary: { handsCount: 5, maxFaan: 11, mode: 'online' },
+    });
+    expect(deltaMeta.byteLength).toBeGreaterThan(0);
+
+    const deltaMetaHead = await callReplays(env, `/replays/${deltaId}/meta`, { method: 'HEAD' });
+    expect(deltaMetaHead?.status).toBe(200);
+    expect(deltaMetaHead?.headers.get('Cache-Control')).toBe('public, max-age=30');
+    expect(deltaMetaHead?.headers.get('X-Replay-Encoding')).toBe('delta-v1');
+    expect(deltaMetaHead?.headers.get('ETag')).toBe(replayMetaEtag(deltaId, 0));
+    expect(await deltaMetaHead!.text()).toBe('');
+
+    // 3. Conditional 304 Not Modified on strong ETag, weak ETag, and wildcard `*` (both GET and HEAD).
+    for (const inm of [replayMetaEtag(deltaId, 0), `W/${replayMetaEtag(deltaId, 0)}`, '*']) {
+      const res304 = await callReplays(env, `/replays/${deltaId}/meta`, {
+        headers: { 'If-None-Match': inm },
+      });
+      expect(res304?.status).toBe(304);
+      expect(res304?.headers.get('ETag')).toBe(replayMetaEtag(deltaId, 0));
+      expect(res304?.headers.get('X-Replay-Encoding')).toBe('delta-v1');
+      expect(res304?.headers.get('Cache-Control')).toBe('public, max-age=30');
+      expect(await res304!.text()).toBe('');
+    }
+    const head304 = await callReplays(env, `/replays/${deltaId}/meta`, {
+      method: 'HEAD',
+      headers: { 'If-None-Match': replayMetaEtag(deltaId, 0) },
+    });
+    expect(head304?.status).toBe(304);
+
+    // 4. After a real GET /replays/:id increments views to 1, old ETag returns 200 with updated views & new ETag!
+    const viewRes = await callReplays(env, `/replays/${deltaId}`, {
+      headers: { 'CF-Connecting-IP': '203.0.113.241' },
+    });
+    expect(viewRes?.status).toBe(200);
+    const refreshedMeta = await callReplays(env, `/replays/${deltaId}/meta`, {
+      headers: { 'If-None-Match': replayMetaEtag(deltaId, 0) },
+    });
+    expect(refreshedMeta?.status).toBe(200);
+    expect(refreshedMeta?.headers.get('ETag')).toBe(replayMetaEtag(deltaId, 1));
+    expect((await refreshedMeta!.json()) as { views: number }).toMatchObject({ views: 1 });
+
+    // 5. Legacy row with size_bytes=0 and minimal `{}` payload -> summary: null & LENGTH(CAST(payload AS BLOB)) fallback.
+    sqlite
+      .prepare(
+        'INSERT INTO replays (id, created_at, size_bytes, title, payload, views) VALUES (?, ?, ?, ?, ?, ?)',
+      )
+      .all('LegacyMin1', 1_700_000_000_000, 0, null, '{}', 3);
+    const legacyMetaRes = await callReplays(env, '/replays/LegacyMin1/meta');
+    expect(legacyMetaRes?.status).toBe(200);
+    const legacyMeta = cloudReplayMetaResponseSchema.parse(await legacyMetaRes!.json());
+    expect(legacyMeta).toEqual({
+      ok: true,
+      id: 'LegacyMin1',
+      title: null,
+      createdAt: 1_700_000_000_000,
+      views: 3,
+      encoding: 'full',
+      byteLength: 2,
+      summary: null,
+    });
+
+    // 6. Strict 400 (invalid/malformed ID), 404 (absent, even with If-None-Match: *), 405, and OPTIONS preflight.
+    expect((await callReplays(env, '/replays/bad!id/meta'))?.status).toBe(400);
+    expect((await callReplays(env, '/replays/%E0%A4%A/meta'))?.status).toBe(400);
+    expect((await callReplays(env, '/replays/bad!id/meta', { method: 'HEAD' }))?.status).toBe(400);
+
+    const missGet = await callReplays(env, '/replays/Missing999/meta', {
+      headers: { 'If-None-Match': '*' },
+    });
+    expect(missGet?.status).toBe(404);
+    const missHead = await callReplays(env, '/replays/Missing999/meta', { method: 'HEAD' });
+    expect(missHead?.status).toBe(404);
+    expect(await missHead!.text()).toBe('');
+
+    for (const method of ['POST', 'DELETE', 'PUT'] as const) {
+      const mna = await callReplays(env, `/replays/${fullId}/meta`, { method });
+      expect(mna?.status).toBe(405);
+      expect(mna?.headers.get('Allow')).toBe('GET, HEAD, OPTIONS');
+    }
+
+    const opt = await callReplays(env, `/replays/${fullId}/meta`, { method: 'OPTIONS' });
+    expect(opt?.status).toBe(200);
+    expect(opt?.headers.get('Access-Control-Allow-Methods')).toBe('GET, HEAD, OPTIONS');
   });
 });
