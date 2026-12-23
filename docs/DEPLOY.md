@@ -188,7 +188,10 @@ Worker endpoints & observability:
   runtime SQL and retention query against them, while
   `apps/server/test/worker-e2e.test.ts` exercises the complete Worker
   `fetch` + `scheduled` lifecycle end-to-end against real `node:sqlite`
-  and `LobbyRegistry`.
+  and `LobbyRegistry` (including full multi-hand `MatchSession` →
+  `encodeFrameDeltas` → `POST /replays` `delta-v1` → `GET /replays/:id`
+  & `/raw` → `decodeFrameDeltas` → `analyzeMatchFrames` round-trip
+  fidelity and `compactFrames` DoS bounds).
 - **Abandoned-room DO TTL cleanup, room controls & snapshot safety:**
   `MatchRoom` schedules an alarm when all human sockets disconnect
   (30 min default; cancelled on reconnect) to evict abandoned state and
