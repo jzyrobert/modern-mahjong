@@ -219,9 +219,15 @@ td.barcell { width: 40%; }
     headRow.appendChild(thValue);
     table.appendChild(headRow);
 
+    var totalRep = Number(d.totalReplays || 0);
+    var deltaRep = Number(d.deltaReplays || 0);
     var rows = [
-      ['Total shared replays', fmt(d.totalReplays || 0)],
+      ['Total shared replays', fmt(totalRep)],
       ['Shared in window', fmt(d.recentReplays || 0)],
+      [
+        'Compact (delta-v1)',
+        fmt(deltaRep) + (totalRep > 0 ? ' (' + pct(deltaRep, totalRep) + ')' : ''),
+      ],
       ['Total views', fmt(d.totalReplayViews || 0)],
       ['Storage used', fmtBytes(d.totalReplayBytes || 0)],
     ];

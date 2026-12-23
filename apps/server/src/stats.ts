@@ -529,6 +529,7 @@ async function summary(
   const sinceMs = Date.parse(`${since}T00:00:00Z`);
   let totalReplays = 0;
   let recentReplays = 0;
+  let deltaReplays = 0;
   let totalReplayViews = 0;
   let totalReplayBytes = 0;
   try {
@@ -537,6 +538,7 @@ async function summary(
         .prepare(
           `SELECT COUNT(*) AS totalReplays,
                   COALESCE(SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), 0) AS recentReplays,
+                  COALESCE(SUM(CASE WHEN json_valid(payload) AND json_extract(payload, '$.encoding') = 'delta-v1' THEN 1 ELSE 0 END), 0) AS deltaReplays,
                   COALESCE(SUM(views), 0) AS totalReplayViews,
                   COALESCE(SUM(size_bytes), 0) AS totalReplayBytes
            FROM replays`,
@@ -546,6 +548,7 @@ async function summary(
     const rRow = replayRes[0]?.results?.[0] as Record<string, unknown> | undefined;
     totalReplays = Number(rRow?.totalReplays ?? 0);
     recentReplays = Number(rRow?.recentReplays ?? 0);
+    deltaReplays = Number(rRow?.deltaReplays ?? 0);
     totalReplayViews = Number(rRow?.totalReplayViews ?? 0);
     totalReplayBytes = Number(rRow?.totalReplayBytes ?? 0);
   } catch {
@@ -559,6 +562,7 @@ async function summary(
     newPlayers: Number(rows.newPlayers[0]?.n ?? 0),
     totalReplays,
     recentReplays,
+    deltaReplays,
     totalReplayViews,
     totalReplayBytes,
     modes: rows.modes,
