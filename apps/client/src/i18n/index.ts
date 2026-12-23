@@ -405,6 +405,24 @@ export interface MessageCatalog {
   roomPreviewOpen: string;
   roomPreviewInProgress: string;
   roomPreviewHostFallback: string;
+  // Wave 32: Beginner Course Finish -> Daily Puzzle & Hand Calculator bridge + 3-locale Learn CTAs
+  learnCtaStart: string;
+  learnCtaContinue: string;
+  learnCtaNoChinese: string;
+  learnCtaShortSteps: string;
+  learnCtaStepsDone: string;
+  courseSummaryEyebrow: string;
+  courseCompleteTitle: string;
+  courseReadyTitle: string;
+  courseCompleteBody: string;
+  courseAllChaptersDone: string;
+  courseContinueUnfinished: string;
+  coursePlayGuidedHand: string;
+  courseReviewCourse: string;
+  courseBackToLobby: string;
+  courseWhatsNextEyebrow: string;
+  courseNextPuzzleDesc: string;
+  courseNextCalculatorDesc: string;
 }
 
 const EN: MessageCatalog = {
@@ -771,6 +789,26 @@ const EN: MessageCatalog = {
   roomPreviewOpen: 'Open',
   roomPreviewInProgress: 'In progress',
   roomPreviewHostFallback: 'Room',
+  learnCtaStart: 'Learn mahjong',
+  learnCtaContinue: 'Continue learning',
+  learnCtaNoChinese: 'No Chinese needed',
+  learnCtaShortSteps: 'short steps.',
+  learnCtaStepsDone: 'steps done',
+  courseSummaryEyebrow: 'Course Summary',
+  courseCompleteTitle: 'Course Complete',
+  courseReadyTitle: 'Ready to Practice?',
+  courseCompleteBody:
+    'You finished every step of the beginner course. Put it into practice with a guided hand against the table.',
+  courseAllChaptersDone: 'All 6 chapters answered correctly',
+  courseContinueUnfinished: 'Continue unfinished step →',
+  coursePlayGuidedHand: 'Play a guided hand',
+  courseReviewCourse: 'Review course',
+  courseBackToLobby: 'Back to Lobby',
+  courseWhatsNextEyebrow: "What's Next",
+  courseNextPuzzleDesc:
+    'Sharpen discards, waits, calls, and HK faan scoring with 4 daily challenges.',
+  courseNextCalculatorDesc:
+    'Build any 13- or 14-tile hand to inspect shanten, waits, and live HK faan.',
 };
 
 const ZH_HK: MessageCatalog = {
@@ -1128,6 +1166,23 @@ const ZH_HK: MessageCatalog = {
   roomPreviewOpen: '可加入',
   roomPreviewInProgress: '對局中',
   roomPreviewHostFallback: '房間',
+  learnCtaStart: '學習麻雀',
+  learnCtaContinue: '繼續學習',
+  learnCtaNoChinese: '零基礎入門',
+  learnCtaShortSteps: '個精簡步驟',
+  learnCtaStepsDone: '步驟完成',
+  courseSummaryEyebrow: '課程總結',
+  courseCompleteTitle: '課程完成',
+  courseReadyTitle: '準備好實戰了嗎？',
+  courseCompleteBody: '你已完成新手入門課程的全部步驟，馬上在指導牌局中實戰演練吧。',
+  courseAllChaptersDone: '全部 6 章測驗均已答對',
+  courseContinueUnfinished: '繼續未完成步驟 →',
+  coursePlayGuidedHand: '開始指導牌局',
+  courseReviewCourse: '重溫課程',
+  courseBackToLobby: '返回大廳',
+  courseWhatsNextEyebrow: '下一步練習',
+  courseNextPuzzleDesc: '透過每日 4 項挑戰，練習何切、讀聽牌、鳴牌及港式計番。',
+  courseNextCalculatorDesc: '自由組合 13 或 14 隻牌，即時測試向聽數、叫糊張數與港式番數。',
 };
 
 const ZH_HANS: MessageCatalog = {
@@ -1485,6 +1540,23 @@ const ZH_HANS: MessageCatalog = {
   roomPreviewOpen: '可加入',
   roomPreviewInProgress: '对局中',
   roomPreviewHostFallback: '房间',
+  learnCtaStart: '学习麻将',
+  learnCtaContinue: '继续学习',
+  learnCtaNoChinese: '零基础入门',
+  learnCtaShortSteps: '个精简步骤',
+  learnCtaStepsDone: '步骤完成',
+  courseSummaryEyebrow: '课程总结',
+  courseCompleteTitle: '课程完成',
+  courseReadyTitle: '准备好实战了吗？',
+  courseCompleteBody: '你已完成新手入门课程的全部步骤，马上在指导牌局中实战演练吧。',
+  courseAllChaptersDone: '全部 6 章测验均已答对',
+  courseContinueUnfinished: '继续未完成步骤 →',
+  coursePlayGuidedHand: '开始指导牌局',
+  courseReviewCourse: '重温课程',
+  courseBackToLobby: '返回大厅',
+  courseWhatsNextEyebrow: '下一步练习',
+  courseNextPuzzleDesc: '通过每日 4 项挑战，练习何切、读听牌、鸣牌与港式计番。',
+  courseNextCalculatorDesc: '自由组合 13 或 14 张牌，实时测试向听数、听牌与港式番数。',
 };
 
 export const MESSAGES: Record<Locale, MessageCatalog> = {
