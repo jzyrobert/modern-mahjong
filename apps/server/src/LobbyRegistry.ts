@@ -1,5 +1,6 @@
 import {
   type ListLobbiesResponse,
+  type LobbyAggregateSummary,
   type LobbySummary,
   type QuickMatchResponse,
   generateMatchCode,
@@ -173,6 +174,36 @@ export class LobbyRegistry implements DurableObject {
           'Content-Type': 'application/json',
           ...CORS_HEADERS,
           'Cache-Control': isFiltered ? 'no-store' : 'public, max-age=2',
+        },
+      });
+    }
+    if ((req.method === 'GET' || req.method === 'HEAD') && url.pathname === '/summary') {
+      await this.evictStale(Date.now());
+      let openLobbies = 0;
+      let activeMatches = 0;
+      let totalPlayers = 0;
+      let totalViewers = 0;
+      for (const { summary: s } of this.entries.values()) {
+        totalPlayers += s.humanCount;
+        totalViewers += s.viewers ?? 0;
+        if (s.isInProgress) {
+          activeMatches++;
+        } else if (s.humanCount + s.botCount < s.totalSeats) {
+          openLobbies++;
+        }
+      }
+      const body: LobbyAggregateSummary = {
+        openLobbies,
+        activeMatches,
+        totalPlayers,
+        totalViewers,
+      };
+      return new Response(req.method === 'HEAD' ? null : JSON.stringify(body), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json',
+          ...CORS_HEADERS,
+          'Cache-Control': 'public, max-age=5',
         },
       });
     }

@@ -53,7 +53,10 @@ export function projectStateFor(
   for (const s of SEATS) {
     for (const t of state.discards[s]) visibleIds.add(tileId(t));
     for (const m of state.melds[s]) {
-      for (const t of m.tiles) visibleIds.add(tileId(t));
+      // Concealed gangs remain hidden from opponents and spectators until showdown.
+      if (revealAllHands || s === viewer || m.kind !== 'gang-concealed') {
+        for (const t of m.tiles) visibleIds.add(tileId(t));
+      }
     }
     if (revealAllHands || s === viewer) {
       for (const t of state.hands[s]) visibleIds.add(tileId(t));
@@ -78,8 +81,21 @@ export function projectStateFor(
     return out;
   };
 
+  const projectMelds = (seat: Seat) =>
+    revealAllHands || viewer === seat
+      ? state.melds[seat]
+      : state.melds[seat].map((m) =>
+          m.kind === 'gang-concealed' ? { ...m, tiles: takeHidden(m.tiles.length) } : m,
+        );
+
   const deadWall = takeHidden(state.deadWall.length);
   const wall = takeHidden(state.wall.length);
+  const melds: Record<Seat, GameState['melds'][Seat]> = {
+    0: projectMelds(0),
+    1: projectMelds(1),
+    2: projectMelds(2),
+    3: projectMelds(3),
+  };
   const hands: Record<Seat, Tile[]> = {
     0: revealAllHands || viewer === 0 ? state.hands[0] : takeHidden(state.hands[0].length),
     1: revealAllHands || viewer === 1 ? state.hands[1] : takeHidden(state.hands[1].length),
@@ -102,6 +118,7 @@ export function projectStateFor(
     seed: projectedSeed,
     wall,
     deadWall,
+    melds,
     hands,
     pendingClaims,
   };
