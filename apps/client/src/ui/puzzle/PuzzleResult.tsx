@@ -3,6 +3,7 @@ import { type Href, useRouter } from 'expo-router';
 import { type ReactNode, useEffect, useRef } from 'react';
 import { Text, View, useWindowDimensions } from 'react-native';
 import { useI18n } from '../../i18n';
+import { DAILY_MODES, todayDateKey, usePuzzleStreak } from '../../state/puzzle-streak';
 import { buildCalculatorPathFromHand } from '../calculator/calculatorHelpers';
 import { GlassCard } from '../menu/GlassCard';
 import { GlassButton, GoldButton } from '../menu/MenuButtons';
@@ -38,6 +39,10 @@ export function PuzzleResult({
 }) {
   const { t } = useI18n();
   const router = useRouter();
+  const sweep = usePuzzleStreak(
+    ({ streak }) =>
+      streak.lastSolvedDate === todayDateKey() && streak.solvedModes?.length === DAILY_MODES.length,
+  );
   const banner = useRef<View>(null);
   useEffect(() => {
     // Keep the selected tiles in view above the verdict on short screens.
@@ -68,7 +73,9 @@ export function PuzzleResult({
             {correct ? t.compareOptimalLabel : close ? t.puzzleClose : t.puzzleMissed}
           </Text>
           {daily && correct ? (
-            <Text style={[TYPE.small, { color: MENU.goldHi }]}>{t.puzzleTodaySolved}</Text>
+            <Text style={[TYPE.small, { color: MENU.goldHi }]}>
+              {sweep ? `${t.puzzleSweep} · 4/4` : t.puzzleTodaySolved}
+            </Text>
           ) : null}
         </View>
         <Text style={[TYPE.body, { color: MENU.text }]}>{summary}</Text>

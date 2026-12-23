@@ -13,14 +13,9 @@ import { Tile } from '../Tile';
 import { GlassButton } from '../menu/MenuButtons';
 import { CheckIcon, ChevronLeftIcon, DiceIcon, TrophyIcon } from '../menu/icons';
 import { HOVER_TRANSITION, MENU, TYPE, heading, webStyle } from '../menu/theme';
+import { DailyResults } from './DailyResults';
+import { type Mode, practiceFor } from './puzzleNavigation';
 
-export const practiceFor = {
-  'daily-discard': 'random-discard',
-  'daily-waits': 'random-waits',
-  'daily-claim': 'random-claim',
-  'daily-score': 'practice-score',
-} as const satisfies Record<DailyMode, string>;
-export type Mode = DailyMode | (typeof practiceFor)[DailyMode] | 'skill-drills';
 const symbols: Record<DailyMode, MTile> = {
   'daily-discard': { kind: 'suit', suit: 'man', rank: 1, copy: 0 },
   'daily-waits': { kind: 'suit', suit: 'pin', rank: 5, copy: 0 },
@@ -106,6 +101,14 @@ export function PuzzleModes({
           {t.dailyPuzzle}
         </Text>
       </View>
+      {completed.length > 0 ? (
+        <DailyResults
+          key={dateKey + completed.length}
+          completed={completed}
+          dateKey={dateKey}
+          streak={current}
+        />
+      ) : null}
       <View accessibilityRole="radiogroup" accessibilityLabel={t.puzzleMode} style={{ gap: 12 }}>
         <View
           style={{
@@ -290,34 +293,71 @@ export function ModeChip({
   active,
   label,
   name,
+  count,
   onPress,
   testID,
-}: { active: boolean; label: string; name?: string; onPress: () => void; testID: string }) {
+}: {
+  active: boolean;
+  label: string;
+  name?: string;
+  count?: number;
+  onPress: () => void;
+  testID: string;
+}) {
   const [hover, setHover] = useState(false);
+  const { t } = useI18n();
+  const compact = useWindowDimensions().width < 840;
+  const drill = count !== undefined;
   return (
     <Pressable
       testID={testID}
       onPress={onPress}
       accessibilityRole="radio"
-      accessibilityLabel={name ?? label}
+      accessibilityLabel={drill ? `${label} · ${t.puzzleSolved} (${count})` : (name ?? label)}
       accessibilityState={{ selected: active, checked: active }}
       aria-checked={active}
       onHoverIn={() => setHover(true)}
       onHoverOut={() => setHover(false)}
       style={({ pressed }) => ({
         paddingHorizontal: 9,
-        minHeight: 34,
+        minHeight: drill ? 44 : 34,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        ...(drill ? { flexBasis: compact ? '46%' : '17%', flexGrow: 1, paddingVertical: 6 } : {}),
         justifyContent: 'center',
         borderRadius: 8,
         borderWidth: 1,
-        borderColor: active ? MENU.goldEdge : 'transparent',
+        borderColor: active ? MENU.gold : hover ? MENU.goldEdge : 'transparent',
         backgroundColor: active ? MENU.goldTint : pressed || hover ? MENU.fillHi : MENU.fill,
         ...HOVER_TRANSITION,
       })}
     >
-      <Text style={[TYPE.small, { fontWeight: '600', color: active ? MENU.goldHi : MENU.text2 }]}>
+      <Text
+        style={[
+          TYPE.small,
+          { flexShrink: 1, fontWeight: '600', color: active ? MENU.goldHi : MENU.text2 },
+        ]}
+      >
         {label}
       </Text>
+      {drill ? (
+        <Text
+          style={[
+            TYPE.small,
+            {
+              color: count ? MENU.goldHi : MENU.text2,
+              fontWeight: '700',
+              backgroundColor: MENU.fillHi,
+              paddingHorizontal: 6,
+              paddingVertical: 3,
+              borderRadius: 8,
+            },
+          ]}
+        >
+          ({count})
+        </Text>
+      ) : null}
     </Pressable>
   );
 }

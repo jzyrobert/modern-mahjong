@@ -49,32 +49,53 @@ export function ClaimChallenge({
   return (
     <>
       <PuzzleTable
+        meta={puzzle}
         title={
           drill ? formatDrillCategory(puzzle.category, locale).title : t.puzzleClaimOrPassTitle
         }
         subtitle={t.puzzleClaimOrPassSubtitle}
         badges={badges}
       >
-        <View style={{ alignItems: 'center', gap: 8 }}>
+        <View
+          style={{
+            alignItems: 'center',
+            gap: 8,
+            alignSelf: 'center',
+            width: '100%',
+            maxWidth: 380,
+          }}
+        >
           <Text style={[TYPE.label, { color: MENU.text }]}>{t.puzzleOpponentDiscarded}</Text>
-          <View
-            testID="puzzle-discard-tile"
-            style={{
-              padding: 3,
-              borderRadius: 12,
-              borderWidth: 2,
-              borderColor: MENU.goldHi,
-              backgroundColor: MENU.goldTint,
-              boxShadow: '0px 3px 18px rgba(234,178,71,0.42)',
-            }}
-          >
-            <Tile tile={puzzle.discardedTile} width={50} height={70} elevation="hand" />
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16, width: '100%' }}>
+            <View style={{ height: 1, backgroundColor: MENU.goldEdge, flex: 1 }} />
+            <View
+              testID="puzzle-discard-tile"
+              style={{
+                padding: 3,
+                borderRadius: 12,
+                borderWidth: 2,
+                borderColor: MENU.goldHi,
+                backgroundColor: MENU.goldTint,
+                boxShadow: '0px 3px 18px rgba(234,178,71,0.42)',
+              }}
+            >
+              <Tile tile={puzzle.discardedTile} width={56} height={78} elevation="hand" />
+            </View>
+            <View style={{ height: 1, backgroundColor: MENU.goldEdge, flex: 1 }} />
           </View>
         </View>
         <TileRack kind="hand" tiles={puzzle.hand} />
         <View
           testID="puzzle-claim-choices"
-          style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8 }}
+          style={{
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            justifyContent: 'center',
+            gap: 8,
+            alignSelf: 'center',
+            width: '100%',
+            maxWidth: 610,
+          }}
         >
           {puzzle.legalClaims.map((kind) => (
             <AnswerButton

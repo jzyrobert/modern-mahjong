@@ -6,7 +6,7 @@ import {
   tileLabel,
 } from '@mahjong/game-logic';
 import { useState } from 'react';
-import { Text, View } from 'react-native';
+import { Text, View, useWindowDimensions } from 'react-native';
 import { useI18n } from '../../i18n';
 import { Tile } from '../Tile';
 import { formatCalculatorWind } from '../calculator/calculatorHelpers';
@@ -24,6 +24,8 @@ export function DiscardChallenge({
   daily,
 }: ChallengeActions & { puzzle: BestDiscardPuzzle | DiscardDrill }) {
   const { t, locale } = useI18n();
+  const width = useWindowDimensions().width;
+  const meldWidth = width < 390 ? 25 : 28;
   const [picked, setPicked] = useState<number | null>(null);
   const drill = puzzle.kind === 'discard' ? puzzle : null;
   const optimal = new Set(puzzle.optimalTiles.map(faceKey));
@@ -52,6 +54,7 @@ export function DiscardChallenge({
   return (
     <>
       <PuzzleTable
+        meta={puzzle}
         title={meta?.title ?? t.puzzleBestDiscardTitle}
         subtitle={
           drill && meta
@@ -67,34 +70,50 @@ export function DiscardChallenge({
             testID="drill-opponent-context"
             style={{
               padding: 12,
+              alignItems: 'center',
+              alignSelf: 'center',
+              width: '100%',
+              maxWidth: 580,
               borderRadius: 10,
-              backgroundColor: 'rgba(177,77,58,0.12)',
+              backgroundColor: 'rgba(8,31,25,0.45)',
               borderWidth: 1,
               borderColor: 'rgba(235,143,128,0.35)',
               gap: 8,
             }}
           >
             <Text style={TYPE.label}>{t.skillDrillsOpponentTable}</Text>
-            <View style={{ gap: 6 }}>
+            <View style={{ gap: 6, alignItems: 'center' }}>
               <Text style={[TYPE.small, { color: MENU.text2 }]}>{t.skillDrillsOpponentMelds}</Text>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+              <View
+                style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }}
+              >
                 {drill.opponentMelds.map((meld, idx) => (
                   <View key={`${meld.kind}-${idx}`} style={{ flexDirection: 'row', gap: 2 }}>
                     {meld.tiles.map((tile) => (
-                      <Tile key={tileId(tile)} tile={tile} width={28} height={38} />
+                      <Tile
+                        key={tileId(tile)}
+                        tile={tile}
+                        width={meldWidth}
+                        height={Math.round(meldWidth * 1.38)}
+                      />
                     ))}
                   </View>
                 ))}
               </View>
             </View>
             {drill.opponentDiscards && drill.opponentDiscards.length > 0 ? (
-              <View style={{ gap: 6 }}>
+              <View style={{ gap: 6, alignItems: 'center' }}>
                 <Text style={[TYPE.small, { color: MENU.text2 }]}>
                   {t.skillDrillsOpponentDiscards}
                 </Text>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
                   {drill.opponentDiscards.map((tile) => (
-                    <Tile key={tileId(tile)} tile={tile} width={28} height={38} />
+                    <Tile
+                      key={tileId(tile)}
+                      tile={tile}
+                      width={meldWidth}
+                      height={Math.round(meldWidth * 1.38)}
+                    />
                   ))}
                 </View>
               </View>
