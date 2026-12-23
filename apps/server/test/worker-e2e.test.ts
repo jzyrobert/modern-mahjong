@@ -47,6 +47,7 @@ vi.mock('partyserver', () => {
 import { LobbyRegistry } from '../src/LobbyRegistry.js';
 import worker, {
   type Env,
+  resetHealthCheckRateLimits,
   resetLobbiesRateLimits,
   resetQuickMatchRateLimits,
 } from '../src/index.js';
@@ -164,6 +165,7 @@ describe('full-worker end-to-end integration (index.ts + real LobbyRegistry DO +
   beforeEach(async () => {
     resetQuickMatchRateLimits();
     resetLobbiesRateLimits();
+    resetHealthCheckRateLimits();
     resetStatsRateLimits();
     resetStatsSummaryCache();
     resetReplayRateLimits();
@@ -237,6 +239,34 @@ describe('full-worker end-to-end integration (index.ts + real LobbyRegistry DO +
     expect(healthHead.status).toBe(200);
     assertHardenedHeaders(healthHead, 'ray-health-head');
     expect(await healthHead.text()).toBe('');
+
+    // 1b. Live D1 probe (`GET`/`HEAD /health?check=db` and `?check=1`) against real migrated node:sqlite.
+    const healthDbGet = await call('/health?check=db', {}, 'ray-health-db-get');
+    expect(healthDbGet.status).toBe(200);
+    assertHardenedHeaders(healthDbGet, 'ray-health-db-get');
+    const healthDbBody = (await healthDbGet.json()) as {
+      ok: boolean;
+      d1: boolean;
+      d1Healthy: boolean;
+      d1LatencyMs: number;
+      statsConfigured: boolean;
+      lobbiesConfigured: boolean;
+      protocolVersion: number;
+    };
+    expect(healthDbBody).toMatchObject({
+      ok: true,
+      d1: true,
+      d1Healthy: true,
+      statsConfigured: true,
+      lobbiesConfigured: true,
+      protocolVersion: PROTOCOL_VERSION,
+    });
+    expect(healthDbBody.d1LatencyMs).toBeGreaterThanOrEqual(0);
+
+    const healthDbHead = await call('/health?check=1', { method: 'HEAD' }, 'ray-health-db-head');
+    expect(healthDbHead.status).toBe(200);
+    assertHardenedHeaders(healthDbHead, 'ray-health-db-head');
+    expect(await healthDbHead.text()).toBe('');
 
     // 2. POST /quick-match on empty registry allocates a fresh valid 5-char match code.
     const qmEmpty = await call(
@@ -603,6 +633,22 @@ describe('full-worker end-to-end integration (index.ts + real LobbyRegistry DO +
     expect(deltaHead.status).toBe(200);
     expect(deltaHead.headers.get('X-Replay-Encoding')).toBe('delta-v1');
     expect(await deltaHead.text()).toBe('');
+
+    const deltaRawGet = await call(`/replays/${createdDelta.id}/raw`, {}, 'ray-rep-delta-raw-get');
+    expect(deltaRawGet.status).toBe(200);
+    assertHardenedHeaders(deltaRawGet, 'ray-rep-delta-raw-get');
+    expect(deltaRawGet.headers.get('X-Replay-Encoding')).toBe('delta-v1');
+    expect(deltaRawGet.headers.get('Access-Control-Expose-Headers')).toContain('X-Replay-Encoding');
+
+    const deltaRawHead = await call(
+      `/replays/${createdDelta.id}/raw`,
+      { method: 'HEAD' },
+      'ray-rep-delta-raw-head',
+    );
+    expect(deltaRawHead.status).toBe(200);
+    assertHardenedHeaders(deltaRawHead, 'ray-rep-delta-raw-head');
+    expect(deltaRawHead.headers.get('X-Replay-Encoding')).toBe('delta-v1');
+    expect(await deltaRawHead.text()).toBe('');
     const deltaFetched = (await deltaGet.json()) as {
       views: number;
       payload: { encoding?: string; summary?: unknown; compactFrames?: unknown };
@@ -952,6 +998,7 @@ describe('full-worker end-to-end integration (index.ts + real LobbyRegistry DO +
     );
     expect(getRes.status).toBe(200);
     assertHardenedHeaders(getRes, 'ray-delta-get');
+    expect(getRes.headers.get('X-Replay-Encoding')).toBe('delta-v1');
     const getBody = (await getRes.json()) as {
       payload: {
         encoding?: string;
@@ -971,6 +1018,7 @@ describe('full-worker end-to-end integration (index.ts + real LobbyRegistry DO +
     const rawRes = await call(`/replays/${id}/raw`, {}, 'ray-delta-raw');
     expect(rawRes.status).toBe(200);
     assertHardenedHeaders(rawRes, 'ray-delta-raw');
+    expect(rawRes.headers.get('X-Replay-Encoding')).toBe('delta-v1');
     const rawBody = (await rawRes.json()) as typeof getBody.payload;
     expect(rawBody.encoding).toBe('delta-v1');
     expect(rawBody.record.frameMeta).toHaveLength(frames.length);
@@ -993,15 +1041,111 @@ describe('full-worker end-to-end integration (index.ts + real LobbyRegistry DO +
       expect(decodedAnalysis).toEqual(expectedAnalysis);
     }
 
-    // 6. Verify /stats/summary reports deltaReplays === 1 for the uploaded compact East match replay.
+    // 6. Verify /stats/summary reports deltaReplays === 1, replaysLast7d === 1, and exact avgReplayBytes for the uploaded compact East match replay.
     const deltaStatsRes = await call('/stats/summary?days=30', {}, 'ray-delta-stats');
     expect(deltaStatsRes.status).toBe(200);
     assertHardenedHeaders(deltaStatsRes, 'ray-delta-stats');
-    expect(await deltaStatsRes.json()).toMatchObject({
+    const deltaSummary = (await deltaStatsRes.json()) as {
+      totalReplays: number;
+      recentReplays: number;
+      replaysLast7d: number;
+      deltaReplays: number;
+      totalReplayViews: number;
+      totalReplayBytes: number;
+      avgReplayBytes: number;
+    };
+    expect(deltaSummary).toMatchObject({
       totalReplays: 1,
       recentReplays: 1,
+      replaysLast7d: 1,
       deltaReplays: 1,
       totalReplayViews: 1,
     });
+    expect(deltaSummary.totalReplayBytes).toBeGreaterThan(0);
+    expect(deltaSummary.totalReplayBytes).toBeLessThan(REPLAY_MAX_BYTES);
+    expect(deltaSummary.avgReplayBytes).toBe(deltaSummary.totalReplayBytes);
+  });
+
+  it('returns 503 with hardened headers on GET/HEAD /health?check=db when D1 is unbound or fails', async () => {
+    const ctx = {
+      waitUntil: () => undefined,
+      passThroughOnException: () => undefined,
+    } as unknown as ExecutionContext;
+
+    const envNoDb: Env = {
+      LobbyRegistry: env.LobbyRegistry,
+      MatchRoom: env.MatchRoom,
+    };
+    const unboundGet = await worker.fetch(
+      new Request('https://worker.test/health?check=db', {
+        headers: { 'cf-ray': 'ray-db-unbound-get' },
+      }),
+      envNoDb,
+      ctx,
+    );
+    expect(unboundGet.status).toBe(503);
+    assertHardenedHeaders(unboundGet, 'ray-db-unbound-get');
+    expect(await unboundGet.json()).toMatchObject({
+      ok: false,
+      d1: false,
+      d1Healthy: false,
+      error: 'database not configured',
+    });
+
+    const unboundHead = await worker.fetch(
+      new Request('https://worker.test/health?check=db', {
+        method: 'HEAD',
+        headers: { 'cf-ray': 'ray-db-unbound-head' },
+      }),
+      envNoDb,
+      ctx,
+    );
+    expect(unboundHead.status).toBe(503);
+    assertHardenedHeaders(unboundHead, 'ray-db-unbound-head');
+    expect(await unboundHead.text()).toBe('');
+
+    const brokenEnv: Env = {
+      ...env,
+      STATS: {
+        prepare: () => ({ bind: () => ({}) }),
+        batch: async () => {
+          throw new Error('SQLITE_BUSY: database locked');
+        },
+      } as unknown as D1Database,
+    };
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const brokenGet = await worker.fetch(
+        new Request('https://worker.test/health?check=1', {
+          headers: { 'cf-ray': 'ray-db-broken-get' },
+        }),
+        brokenEnv,
+        ctx,
+      );
+      expect(brokenGet.status).toBe(503);
+      assertHardenedHeaders(brokenGet, 'ray-db-broken-get');
+      const brokenText = await brokenGet.text();
+      expect(brokenText).not.toContain('SQLITE_BUSY');
+      expect(JSON.parse(brokenText)).toMatchObject({
+        ok: false,
+        d1: true,
+        d1Healthy: false,
+        error: 'database check failed',
+      });
+
+      const brokenHead = await worker.fetch(
+        new Request('https://worker.test/health?check=db', {
+          method: 'HEAD',
+          headers: { 'cf-ray': 'ray-db-broken-head' },
+        }),
+        brokenEnv,
+        ctx,
+      );
+      expect(brokenHead.status).toBe(503);
+      assertHardenedHeaders(brokenHead, 'ray-db-broken-head');
+      expect(await brokenHead.text()).toBe('');
+    } finally {
+      errSpy.mockRestore();
+    }
   });
 });

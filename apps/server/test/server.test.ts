@@ -65,6 +65,7 @@ import { LobbyRegistry, MAX_LOBBIES, STALE_MS } from '../src/LobbyRegistry.js';
 import { LOBBY_HEARTBEAT_MS, MAX_SOCKET_BUCKETS, MatchRoom } from '../src/MatchRoom.js';
 import worker, {
   type Env,
+  resetHealthCheckRateLimits,
   resetLobbiesRateLimits,
   resetQuickMatchRateLimits,
 } from '../src/index.js';
@@ -293,6 +294,7 @@ describe('worker router (src/index.ts)', () => {
   beforeEach(() => {
     resetQuickMatchRateLimits();
     resetLobbiesRateLimits();
+    resetHealthCheckRateLimits();
   });
 
   it('serves GET and HEAD /health with ok, d1, statsConfigured, and protocolVersion diagnostics', async () => {
@@ -343,6 +345,213 @@ describe('worker router (src/index.ts)', () => {
       lobbiesConfigured: false,
       protocolVersion: PROTOCOL_VERSION,
     });
+  });
+
+  it('supports GET and HEAD /health?check=db (and ?check=1) live D1 probes with 503 failure handling and rate limiting', async () => {
+    // 1. Unbound D1 -> 503 on both GET and HEAD.
+    const envUnbound = makeEnv();
+    const unboundGet = await worker.fetch(
+      new Request('https://worker.test/health?check=db', {
+        headers: { 'CF-Connecting-IP': '198.51.100.1' },
+      }),
+      envUnbound,
+      fakeCtx,
+    );
+    expect(unboundGet.status).toBe(503);
+    expect(await unboundGet.json()).toEqual({
+      ok: false,
+      d1: false,
+      d1Healthy: false,
+      statsConfigured: false,
+      lobbiesConfigured: true,
+      protocolVersion: PROTOCOL_VERSION,
+      error: 'database not configured',
+    });
+
+    const unboundHead = await worker.fetch(
+      new Request('https://worker.test/health?check=1', {
+        method: 'HEAD',
+        headers: { 'CF-Connecting-IP': '198.51.100.1' },
+      }),
+      envUnbound,
+      fakeCtx,
+    );
+    expect(unboundHead.status).toBe(503);
+    expect(await unboundHead.text()).toBe('');
+
+    // 2. Healthy D1 -> executes SELECT 1 AS ok and returns 200 with d1Healthy & d1LatencyMs.
+    const queries: string[] = [];
+    const healthyDb = {
+      prepare(sql: string) {
+        queries.push(sql);
+        return {
+          bind() {
+            return { sql };
+          },
+        };
+      },
+      async batch() {
+        return [{ results: [{ ok: 1 }] }];
+      },
+    } as unknown as D1Database;
+    const envHealthy = makeEnv({ STATS: healthyDb });
+
+    const okGet = await worker.fetch(
+      new Request('https://worker.test/health?check=DB', {
+        headers: { 'CF-Connecting-IP': '198.51.100.2' },
+      }),
+      envHealthy,
+      fakeCtx,
+    );
+    expect(okGet.status).toBe(200);
+    const okBody = (await okGet.json()) as {
+      ok: boolean;
+      d1: boolean;
+      d1Healthy: boolean;
+      d1LatencyMs: number;
+      statsConfigured: boolean;
+      lobbiesConfigured: boolean;
+      protocolVersion: number;
+    };
+    expect(okBody).toMatchObject({
+      ok: true,
+      d1: true,
+      d1Healthy: true,
+      statsConfigured: true,
+      lobbiesConfigured: true,
+      protocolVersion: PROTOCOL_VERSION,
+    });
+    expect(typeof okBody.d1LatencyMs).toBe('number');
+    expect(okBody.d1LatencyMs).toBeGreaterThanOrEqual(0);
+    expect(queries).toEqual(['SELECT 1 AS ok']);
+
+    const okHead = await worker.fetch(
+      new Request('https://worker.test/health?check=1', {
+        method: 'HEAD',
+        headers: { 'CF-Connecting-IP': '198.51.100.2' },
+      }),
+      envHealthy,
+      fakeCtx,
+    );
+    expect(okHead.status).toBe(200);
+    expect(await okHead.text()).toBe('');
+
+    // 3. Throwing D1 -> logs health_db_check_failed and returns 503 without leaking raw error details.
+    const failingDb = {
+      prepare() {
+        return {
+          bind() {
+            return {};
+          },
+        };
+      },
+      async batch() {
+        throw new Error('D1_ERROR: internal secret connection string xyz');
+      },
+    } as unknown as D1Database;
+    const envFailing = makeEnv({ STATS_DB: failingDb });
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const failGet = await worker.fetch(
+        new Request('https://worker.test/health?check=db', {
+          headers: { 'CF-Connecting-IP': '198.51.100.3' },
+        }),
+        envFailing,
+        fakeCtx,
+      );
+      expect(failGet.status).toBe(503);
+      const failText = await failGet.text();
+      expect(failText).not.toContain('secret connection string');
+      const failJson = JSON.parse(failText) as Record<string, unknown>;
+      expect(failJson).toMatchObject({
+        ok: false,
+        d1: true,
+        d1Healthy: false,
+        statsConfigured: true,
+        lobbiesConfigured: true,
+        protocolVersion: PROTOCOL_VERSION,
+        error: 'database check failed',
+      });
+      expect(typeof failJson.d1LatencyMs).toBe('number');
+
+      const failHead = await worker.fetch(
+        new Request('https://worker.test/health?check=db', {
+          method: 'HEAD',
+          headers: { 'CF-Connecting-IP': '198.51.100.3' },
+        }),
+        envFailing,
+        fakeCtx,
+      );
+      expect(failHead.status).toBe(503);
+      expect(await failHead.text()).toBe('');
+
+      const logged = errSpy.mock.calls.map(
+        (c) => JSON.parse(String(c[0])) as Record<string, unknown>,
+      );
+      expect(logged.some((e) => e.event === 'health_db_check_failed')).toBe(true);
+    } finally {
+      errSpy.mockRestore();
+    }
+
+    // 4. Rate limit (30/min per IP) -> 31st request returns 429 with Retry-After, while default /health stays instant.
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      for (let i = 0; i < 30; i++) {
+        const res = await worker.fetch(
+          new Request('https://worker.test/health?check=db', {
+            headers: { 'CF-Connecting-IP': '198.51.100.99' },
+          }),
+          envHealthy,
+          fakeCtx,
+        );
+        expect(res.status).toBe(200);
+      }
+
+      const limitedGet = await worker.fetch(
+        new Request('https://worker.test/health?check=db', {
+          headers: { 'CF-Connecting-IP': '198.51.100.99' },
+        }),
+        envHealthy,
+        fakeCtx,
+      );
+      expect(limitedGet.status).toBe(429);
+      expect(Number(limitedGet.headers.get('Retry-After'))).toBeGreaterThanOrEqual(1);
+      expect(await limitedGet.json()).toEqual({ error: 'too many health check requests' });
+
+      const limitedHead = await worker.fetch(
+        new Request('https://worker.test/health?check=1', {
+          method: 'HEAD',
+          headers: { 'CF-Connecting-IP': '198.51.100.99' },
+        }),
+        envHealthy,
+        fakeCtx,
+      );
+      expect(limitedHead.status).toBe(429);
+      expect(Number(limitedHead.headers.get('Retry-After'))).toBeGreaterThanOrEqual(1);
+      expect(await limitedHead.text()).toBe('');
+
+      // Default zero-query /health from the same IP is NOT blocked by the DB probe limiter.
+      const defaultHealth = await worker.fetch(
+        new Request('https://worker.test/health', {
+          headers: { 'CF-Connecting-IP': '198.51.100.99' },
+        }),
+        envHealthy,
+        fakeCtx,
+      );
+      expect(defaultHealth.status).toBe(200);
+
+      // Independent IP is unaffected.
+      const otherIp = await worker.fetch(
+        new Request('https://worker.test/health?check=db', {
+          headers: { 'CF-Connecting-IP': '198.51.100.100' },
+        }),
+        envHealthy,
+        fakeCtx,
+      );
+      expect(otherIp.status).toBe(200);
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 
   it('proxies GET /lobbies (forwarding filter query params) and answers OPTIONS preflight', async () => {

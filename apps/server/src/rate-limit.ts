@@ -1,7 +1,7 @@
 /**
  * Lightweight per-isolate sliding-window rate limiter keyed by client IP.
  * Enforces a strict `maxKeys` cap (default 10,000) with expired-bucket sweeps
- * before FIFO eviction so high-cardinality IP floods cannot OOM an isolate or
+ * before LRU eviction so high-cardinality IP floods cannot OOM an isolate or
  * evict actively rate-limited abusive IPs prematurely.
  */
 export const DEFAULT_MAX_LIMITER_KEYS = 10_000;
@@ -9,15 +9,20 @@ const MAX_CLIENT_IP_LEN = 128;
 
 export class SlidingWindowLimiter {
   private readonly buckets = new Map<string, number[]>();
+  private readonly maxRequests: number;
+  private readonly windowMs: number;
+  private readonly maxKeys: number;
 
-  constructor(
-    private readonly maxRequests: number,
-    private readonly windowMs: number,
-    private readonly maxKeys = DEFAULT_MAX_LIMITER_KEYS,
-  ) {}
+  constructor(maxRequests: number, windowMs: number, maxKeys = DEFAULT_MAX_LIMITER_KEYS) {
+    this.maxRequests =
+      Number.isFinite(maxRequests) && maxRequests >= 1 ? Math.trunc(maxRequests) : 1;
+    this.windowMs = Number.isFinite(windowMs) && windowMs >= 1 ? Math.trunc(windowMs) : 1;
+    this.maxKeys = Number.isFinite(maxKeys) && maxKeys >= 1 ? Math.trunc(maxKeys) : 1;
+  }
 
   check(key: string, now: number): { allowed: true } | { allowed: false; retryAfterSec: number } {
-    const cutoff = now - this.windowMs;
+    const safeNow = Number.isFinite(now) ? now : Date.now();
+    const cutoff = safeNow - this.windowMs;
     let timestamps = this.buckets.get(key);
     if (!timestamps) {
       if (this.buckets.size >= this.maxKeys) {
@@ -43,12 +48,24 @@ export class SlidingWindowLimiter {
     }
 
     if (timestamps.length >= this.maxRequests) {
-      const oldest = timestamps[0] ?? now;
-      const retryAfterSec = Math.max(1, Math.ceil((oldest + this.windowMs - now) / 1000));
+      const oldest = timestamps[0] ?? safeNow;
+      const maxRetrySec = Math.max(1, Math.ceil(this.windowMs / 1000));
+      const rawRetrySec = Math.ceil((oldest + this.windowMs - safeNow) / 1000);
+      const retryAfterSec = Math.min(maxRetrySec, Math.max(1, rawRetrySec));
       return { allowed: false, retryAfterSec };
     }
 
-    timestamps.push(now);
+    // Preserve non-decreasing order even if the clock jumps backwards so
+    // oldest/newest invariants and sweepExpired remain exact.
+    if (timestamps.length === 0 || safeNow >= timestamps[timestamps.length - 1]!) {
+      timestamps.push(safeNow);
+    } else {
+      let idx = timestamps.length - 1;
+      while (idx > 0 && timestamps[idx - 1]! > safeNow) {
+        idx--;
+      }
+      timestamps.splice(idx, 0, safeNow);
+    }
     return { allowed: true };
   }
 
