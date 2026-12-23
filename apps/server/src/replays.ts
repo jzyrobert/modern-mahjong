@@ -45,7 +45,7 @@ const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, HEAD, POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, If-None-Match',
-  'Access-Control-Expose-Headers': 'ETag, X-Request-Id',
+  'Access-Control-Expose-Headers': 'ETag, X-Request-Id, Content-Disposition',
   'Access-Control-Max-Age': '86400',
 } as const;
 
@@ -84,6 +84,19 @@ export type ReplaySortOption = (typeof REPLAY_SORT_OPTIONS)[number];
 /** Compute the immutable entity tag for a stored replay ID. */
 export function replayEtag(id: string): string {
   return `"replay-${id}-v1"`;
+}
+
+/** Compute the immutable entity tag for a raw downloadable replay JSON file. */
+export function replayRawEtag(id: string): string {
+  return `"replay-${id}-raw-v1"`;
+}
+
+function safeDecodeSegment(segment: string): string | null {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return null;
+  }
 }
 
 /** True iff an HTTP `If-None-Match` header contains the wildcard `*`. */
@@ -275,17 +288,46 @@ export async function handleReplays(
     else res = methodNotAllowedResponse('GET, POST, OPTIONS');
   } else {
     const rest = pathname.slice('/replays/'.length);
-    if (rest.includes('/')) {
+    const segments = rest.split('/');
+    if (segments.length === 1) {
+      const id = safeDecodeSegment(segments[0]!);
+      if (id === null) {
+        res = new Response(
+          req.method === 'HEAD' ? null : JSON.stringify({ error: 'invalid replay id' }),
+          {
+            status: 400,
+            headers: JSON_NO_STORE_HEADERS,
+          },
+        );
+      } else if (req.method === 'GET') {
+        res = await fetchReplay(req, id, env, ctx, requestId, false);
+      } else if (req.method === 'HEAD') {
+        res = await fetchReplay(req, id, env, ctx, requestId, true);
+      } else {
+        res = methodNotAllowedResponse('GET, HEAD, OPTIONS');
+      }
+    } else if (segments.length === 2 && segments[1] === 'raw') {
+      const id = safeDecodeSegment(segments[0]!);
+      if (id === null) {
+        res = new Response(
+          req.method === 'HEAD' ? null : JSON.stringify({ error: 'invalid replay id' }),
+          {
+            status: 400,
+            headers: JSON_NO_STORE_HEADERS,
+          },
+        );
+      } else if (req.method === 'GET') {
+        res = await fetchReplayRaw(req, id, env, requestId, false);
+      } else if (req.method === 'HEAD') {
+        res = await fetchReplayRaw(req, id, env, requestId, true);
+      } else {
+        res = methodNotAllowedResponse('GET, HEAD, OPTIONS');
+      }
+    } else {
       res = new Response(JSON.stringify({ error: 'not found' }), {
         status: 404,
         headers: JSON_NO_STORE_HEADERS,
       });
-    } else if (req.method === 'GET') {
-      res = await fetchReplay(req, decodeURIComponent(rest), env, ctx, requestId, false);
-    } else if (req.method === 'HEAD') {
-      res = await fetchReplay(req, decodeURIComponent(rest), env, ctx, requestId, true);
-    } else {
-      res = methodNotAllowedResponse('GET, HEAD, OPTIONS');
     }
   }
   return hardenResponse(res, requestId);
@@ -774,4 +816,128 @@ async function fetchReplay(
       ETag: etag,
     },
   });
+}
+
+async function fetchReplayRaw(
+  req: Request,
+  id: string,
+  env: ReplaysEnv,
+  requestId: string,
+  headOnly: boolean,
+): Promise<Response> {
+  const db = env.STATS ?? env.STATS_DB;
+  if (!db) {
+    return new Response(headOnly ? null : JSON.stringify({ error: 'replays not configured' }), {
+      status: 503,
+      headers: JSON_NO_STORE_HEADERS,
+    });
+  }
+
+  if (!REPLAY_ID_RE.test(id)) {
+    return new Response(headOnly ? null : JSON.stringify({ error: 'invalid replay id' }), {
+      status: 400,
+      headers: JSON_NO_STORE_HEADERS,
+    });
+  }
+
+  const etag = replayRawEtag(id);
+  const rawHeaders = {
+    ...CORS_HEADERS,
+    ...SECURITY_HEADERS,
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Disposition': `attachment; filename="mahjong-replay-${id}.json"`,
+    'Cache-Control': 'public, max-age=300',
+    ETag: etag,
+  } as const;
+
+  const ifNoneMatch = req.headers.get('if-none-match');
+  if (ifNoneMatchMatches(ifNoneMatch, etag)) {
+    return new Response(null, {
+      status: 304,
+      headers: {
+        ...CORS_HEADERS,
+        ...SECURITY_HEADERS,
+        'Cache-Control': 'public, max-age=300',
+        ETag: etag,
+      },
+    });
+  }
+  const wildcardIfNoneMatch = hasWildcardIfNoneMatch(ifNoneMatch);
+
+  if (headOnly) {
+    let exists = false;
+    try {
+      const res = await db.batch([db.prepare('SELECT id FROM replays WHERE id = ?').bind(id)]);
+      exists = Boolean(res[0]?.results?.[0]);
+    } catch (e) {
+      logEvent('error', 'replay_read_error', { requestId, id, error: String(e) });
+      return new Response(null, {
+        status: 500,
+        headers: JSON_NO_STORE_HEADERS,
+      });
+    }
+    if (!exists) {
+      return new Response(null, {
+        status: 404,
+        headers: JSON_NO_STORE_HEADERS,
+      });
+    }
+    if (wildcardIfNoneMatch) {
+      return new Response(null, {
+        status: 304,
+        headers: {
+          ...CORS_HEADERS,
+          ...SECURITY_HEADERS,
+          'Cache-Control': 'public, max-age=300',
+          ETag: etag,
+        },
+      });
+    }
+    return new Response(null, { status: 200, headers: rawHeaders });
+  }
+
+  let row: { id: string; payload: string } | undefined;
+  try {
+    const res = await db.batch([
+      db.prepare('SELECT id, payload FROM replays WHERE id = ?').bind(id),
+    ]);
+    row = res[0]?.results?.[0] as { id: string; payload: string } | undefined;
+  } catch (e) {
+    logEvent('error', 'replay_read_error', { requestId, id, error: String(e) });
+    return new Response(JSON.stringify({ error: 'failed to load replay' }), {
+      status: 500,
+      headers: JSON_NO_STORE_HEADERS,
+    });
+  }
+
+  if (!row) {
+    return new Response(JSON.stringify({ error: 'replay not found' }), {
+      status: 404,
+      headers: JSON_NO_STORE_HEADERS,
+    });
+  }
+
+  if (wildcardIfNoneMatch) {
+    return new Response(null, {
+      status: 304,
+      headers: {
+        ...CORS_HEADERS,
+        ...SECURITY_HEADERS,
+        'Cache-Control': 'public, max-age=300',
+        ETag: etag,
+      },
+    });
+  }
+
+  try {
+    JSON.parse(row.payload);
+  } catch (e) {
+    logEvent('error', 'replay_corrupt_payload', { requestId, id, error: String(e) });
+    return new Response(JSON.stringify({ error: 'corrupt replay payload' }), {
+      status: 500,
+      headers: JSON_NO_STORE_HEADERS,
+    });
+  }
+
+  return new Response(row.payload, { status: 200, headers: rawHeaders });
 }

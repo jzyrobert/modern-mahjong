@@ -14,6 +14,7 @@ import {
   REPLAY_VIEW_DEDUP_MS,
   handleReplays,
   replayEtag,
+  replayRawEtag,
   replayViewDedupSize,
   resetReplayRateLimits,
 } from '../src/replays.js';
@@ -861,5 +862,106 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
     const maxBoundary = await callReplays(env, `/replays?minFaan=${REPLAY_LIST_MAX_MIN_FAAN}`);
     expect(maxBoundary?.status).toBe(200);
     expect(((await maxBoundary!.json()) as { replays: unknown[] }).replays).toEqual([]);
+  });
+
+  it('serves portable raw replay download on GET/HEAD /replays/:id/raw with Content-Disposition, ETag 304, zero view inflation, and 405 Allow', async () => {
+    const postRes = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.66' },
+      body: JSON.stringify(sampleReplayEnvelope({ title: 'Portable Download' })),
+    });
+    expect(postRes?.status).toBe(201);
+    const { id } = (await postRes!.json()) as { id: string };
+    const expectedRawEtag = replayRawEtag(id);
+    expect(expectedRawEtag).toBe(`"replay-${id}-raw-v1"`);
+
+    // OPTIONS preflight & 405 on unsupported method.
+    const opt = await callReplays(env, `/replays/${id}/raw`, { method: 'OPTIONS' });
+    expect(opt?.status).toBe(200);
+    const badMethod = await callReplays(env, `/replays/${id}/raw`, { method: 'POST' });
+    expect(badMethod?.status).toBe(405);
+    expect(badMethod?.headers.get('Allow')).toBe('GET, HEAD, OPTIONS');
+
+    // HEAD /replays/:id/raw -> 200 with attachment headers, empty body, zero view inflation.
+    const headRes = await callReplays(env, `/replays/${id}/raw`, { method: 'HEAD' });
+    expect(headRes?.status).toBe(200);
+    expect(headRes?.headers.get('Content-Type')).toBe('application/json; charset=utf-8');
+    expect(headRes?.headers.get('Content-Disposition')).toBe(
+      `attachment; filename="mahjong-replay-${id}.json"`,
+    );
+    expect(headRes?.headers.get('ETag')).toBe(expectedRawEtag);
+    expect(headRes?.headers.get('Cache-Control')).toBe('public, max-age=300');
+    expect(headRes?.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(headRes?.headers.get('Referrer-Policy')).toBe('no-referrer');
+    expect(headRes?.headers.get('Access-Control-Allow-Origin')).toBe('*');
+    expect(headRes?.headers.get('Access-Control-Expose-Headers')).toContain('Content-Disposition');
+    expect(await headRes!.text()).toBe('');
+
+    // GET /replays/:id/raw -> returns portable `{ version, record }` JSON without inflating views.
+    const getRes = await callReplays(env, `/replays/${id}/raw`);
+    expect(getRes?.status).toBe(200);
+    expect(getRes?.headers.get('Content-Type')).toBe('application/json; charset=utf-8');
+    expect(getRes?.headers.get('Content-Disposition')).toBe(
+      `attachment; filename="mahjong-replay-${id}.json"`,
+    );
+    expect(getRes?.headers.get('ETag')).toBe(expectedRawEtag);
+    const rawPayload = (await getRes!.json()) as {
+      version: number;
+      record: { header: { matchCode: string }; frames: unknown[] };
+    };
+    expect(rawPayload.version).toBe(1);
+    expect(rawPayload.record.header.matchCode).toBe('ABCDE');
+    expect(rawPayload.record.frames).toHaveLength(2);
+
+    // Confirm views was NOT inflated by HEAD or GET /raw (first normal GET sees views=1).
+    const normalGet = (await (await callReplays(env, `/replays/${id}`, {
+      headers: { 'CF-Connecting-IP': '203.0.113.99' },
+    }))!.json()) as { views: number };
+    expect(normalGet.views).toBe(1);
+
+    // If-None-Match short-circuits to 304 without touching D1.
+    const batchSpy = vi.spyOn(env.STATS, 'batch');
+    try {
+      const hit304 = await callReplays(env, `/replays/${id}/raw`, {
+        headers: { 'If-None-Match': expectedRawEtag },
+      });
+      expect(hit304?.status).toBe(304);
+      expect(hit304?.headers.get('ETag')).toBe(expectedRawEtag);
+      expect(await hit304!.text()).toBe('');
+      expect(batchSpy).not.toHaveBeenCalled();
+
+      const head304 = await callReplays(env, `/replays/${id}/raw`, {
+        method: 'HEAD',
+        headers: { 'If-None-Match': `W/${expectedRawEtag}` },
+      });
+      expect(head304?.status).toBe(304);
+      expect(batchSpy).not.toHaveBeenCalled();
+    } finally {
+      batchSpy.mockRestore();
+    }
+
+    // Wildcard If-None-Match returns 304 for existing ID and 404 for unknown ID.
+    expect(
+      (
+        await callReplays(env, `/replays/${id}/raw`, {
+          headers: { 'If-None-Match': '*' },
+        })
+      )?.status,
+    ).toBe(304);
+    expect(
+      (
+        await callReplays(env, '/replays/AbCdEf1234/raw', {
+          headers: { 'If-None-Match': '*' },
+        })
+      )?.status,
+    ).toBe(404);
+
+    // Error boundaries: invalid ID, bad percent-encoding, missing ID, extra segments, unbound D1.
+    expect((await callReplays(env, '/replays/bad!id/raw'))?.status).toBe(400);
+    expect((await callReplays(env, '/replays/%E0%A4%A/raw'))?.status).toBe(400);
+    expect((await callReplays(env, '/replays/AbCdEf1234/raw'))?.status).toBe(404);
+    expect((await callReplays(env, '/replays/AbCdEf1234/raw/extra'))?.status).toBe(404);
+    expect((await callReplays({}, `/replays/${id}/raw`))?.status).toBe(503);
+    expect((await callReplays({}, `/replays/${id}/raw`, { method: 'HEAD' }))?.status).toBe(503);
   });
 });

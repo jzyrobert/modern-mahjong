@@ -899,13 +899,14 @@ export class MatchSession {
     this.spectatorSeq = 0;
   }
 
-  private recordSpectatorFrame(state: GameState): void {
-    if (state.phase === 'waiting' || state.phase === 'dealing') return;
+  private recordSpectatorFrame(state: GameState): GameState | null {
+    if (state.phase === 'waiting' || state.phase === 'dealing') return null;
     const projected = projectStateFor(state, 'spectator', this.publicHandSeed);
     this.spectatorHistory.push({ seq: this.spectatorSeq++, state: projected });
     if (this.spectatorHistory.length > MAX_SPECTATOR_HISTORY) {
       this.spectatorHistory.splice(0, this.spectatorHistory.length - MAX_SPECTATOR_HISTORY);
     }
+    return projected;
   }
 
   private revokeToken(token: string | null): void {
@@ -1481,14 +1482,15 @@ export class MatchSession {
       }
     }
     this.state = next;
+    let projectedSpecState: GameState | null = null;
     if (
       action.t !== 'setRules' &&
       !(action.t === 'declareClaim' && next.phase === 'awaitingClaims')
     ) {
-      this.recordSpectatorFrame(next);
+      projectedSpecState = this.recordSpectatorFrame(next);
     }
     this.markDirty();
-    const out = this.deltaBroadcast(events);
+    const out = this.deltaBroadcast(events, projectedSpecState);
     if (prevPhase !== 'resolved' && this.isMatchComplete()) {
       out.push(...this.matchCompleteStateBroadcast());
     }
@@ -1706,7 +1708,7 @@ export class MatchSession {
    * and every connected spectator so no hidden hands, wall order, deadWall,
    * PRNG seed, pending claims, or opponent drawn tiles leak over the wire.
    */
-  private deltaBroadcast(events: Event[]): Outbound[] {
+  private deltaBroadcast(events: Event[], cachedSpecState: GameState | null = null): Outbound[] {
     const out: Outbound[] = [];
     for (const seat of SEATS) {
       const connId = this.seats[seat].connectionId;
@@ -1725,7 +1727,7 @@ export class MatchSession {
       const specMsg: ServerMessage = {
         t: 'delta',
         events: redactEventsFor(events, 'spectator', this.publicHandSeed),
-        state: projectStateFor(this.state, 'spectator', this.publicHandSeed),
+        state: cachedSpecState ?? projectStateFor(this.state, 'spectator', this.publicHandSeed),
       };
       for (const connId of this.spectators) {
         out.push({ kind: 'sendTo', connectionId: connId, msg: specMsg });

@@ -151,15 +151,33 @@ async function ingest(
     });
   }
   const body = await readTextWithByteLimit(req, MAX_BODY_BYTES);
-  if (!body.ok) return new Response(null, { status: 413, headers: CORS });
+  const errHeaders = {
+    ...CORS,
+    'Content-Type': 'application/json',
+    'Cache-Control': 'no-store',
+  } as const;
+  if (!body.ok) {
+    return new Response(JSON.stringify({ error: 'payload too large' }), {
+      status: 413,
+      headers: errHeaders,
+    });
+  }
   let raw: unknown;
   try {
     raw = JSON.parse(body.text);
   } catch {
-    return new Response(null, { status: 400, headers: CORS });
+    return new Response(JSON.stringify({ error: 'invalid JSON' }), {
+      status: 400,
+      headers: errHeaders,
+    });
   }
   const parsed = parseStatsEvent(raw);
-  if (!parsed.ok) return new Response(null, { status: 400, headers: CORS });
+  if (!parsed.ok) {
+    return new Response(JSON.stringify({ error: 'invalid stats event' }), {
+      status: 400,
+      headers: errHeaders,
+    });
+  }
   const db = env.STATS;
   const geo = geoOf(req);
   const now = Date.now();
