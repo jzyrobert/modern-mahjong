@@ -22,6 +22,7 @@ import { GLASS_SHEET } from '../match/sheetTheme';
 import { formatWaitShapeBadge } from '../match/waitShapeLabels';
 import { GlassButton, GoldButton } from '../menu/MenuButtons';
 import { MENU, TYPE } from '../menu/theme';
+import { ReplayDangerCard } from './ReplayDangerCard';
 import {
   GRADE_META,
   buildReplayReview,
@@ -45,7 +46,7 @@ const G = GLASS_SHEET;
  *     grades their choice against both the engine optimum and the actual play.
  */
 export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps) {
-  const { rawFrames, visibleSeqs, cursor, header, pov, goto, pause } = usePlayback();
+  const { state, rawFrames, visibleSeqs, cursor, header, pov, goto, pause } = usePlayback();
   const { t, locale } = useI18n();
   const { width, height } = useWindowDimensions();
   const isDesktop = isWideSheetViewport(width, height);
@@ -55,6 +56,7 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
   const [selectedSeat, setSelectedSeat] = useState<Seat>(defaultSeat);
   const [guessMode, setGuessMode] = useState(false);
   const [guessedTile, setGuessedTile] = useState<MTile | null>(null);
+  const [dangerOpen, setDangerOpen] = useState(false);
 
   useEffect(() => {
     if (typeof pov === 'number') setSelectedSeat(pov);
@@ -386,6 +388,61 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                     </GoldButton>
                   </View>
                 )
+              ) : null}
+            </View>
+
+            {/* Per-frame Discard Danger Heatmap toggle */}
+            <View style={{ gap: 8 }}>
+              <Pressable
+                onPress={() => setDangerOpen((v) => !v)}
+                testID="analysis-toggle-danger"
+                accessibilityRole="switch"
+                accessibilityState={{ checked: dangerOpen }}
+                aria-checked={dangerOpen}
+                accessibilityLabel={t.replayDangerMap}
+                style={({ pressed }) => ({
+                  paddingHorizontal: 12,
+                  paddingVertical: 10,
+                  borderRadius: 12,
+                  backgroundColor: dangerOpen ? MENU.goldTint : pressed ? G.surfaceHi : G.surface,
+                  borderWidth: 1,
+                  borderColor: dangerOpen ? MENU.goldEdge : G.hairline,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                })}
+              >
+                <Text
+                  style={{
+                    fontSize: 13,
+                    fontWeight: '800',
+                    color: dangerOpen ? MENU.goldHi : G.text,
+                  }}
+                >
+                  {t.replayDangerMap}
+                </Text>
+                <Text
+                  style={[
+                    TYPE.mono,
+                    {
+                      fontSize: 11,
+                      fontWeight: '800',
+                      color: dangerOpen ? MENU.goldHi : G.text2,
+                    },
+                  ]}
+                >
+                  {dangerOpen ? 'ON' : 'OFF'}
+                </Text>
+              </Pressable>
+              {dangerOpen ? (
+                <ReplayDangerCard
+                  state={state}
+                  viewerSeat={selectedSeat}
+                  header={header}
+                  theme="glass"
+                  compact
+                  testID="replay-analysis-danger"
+                />
               ) : null}
             </View>
 

@@ -202,6 +202,13 @@ export interface MessageCatalog {
   dvrJumpToLive: string;
   dvrStepBack: string;
   dvrStepForward: string;
+  // Wave 14: Replay Discard Danger Heatmap UI
+  replayDangerMap: string;
+  replayDangerCurrentDiscard: string;
+  replayDangerHighRisk: string;
+  replayDangerSafest: string;
+  replayDangerNoThreats: string;
+  replayDangerThreatsLabel: string;
 }
 
 const EN: MessageCatalog = {
@@ -380,6 +387,12 @@ const EN: MessageCatalog = {
   dvrJumpToLive: 'Jump to live',
   dvrStepBack: 'Rewind one turn',
   dvrStepForward: 'Step forward one turn',
+  replayDangerMap: 'Danger map',
+  replayDangerCurrentDiscard: 'Latest discard',
+  replayDangerHighRisk: 'High-risk live tiles',
+  replayDangerSafest: 'Safest discards',
+  replayDangerNoThreats: 'No active opponent threats on this frame.',
+  replayDangerThreatsLabel: 'Threats',
 };
 
 const ZH_HK: MessageCatalog = {
@@ -550,6 +563,12 @@ const ZH_HK: MessageCatalog = {
   dvrJumpToLive: '返回直播',
   dvrStepBack: '倒退一巡',
   dvrStepForward: '前進一巡',
+  replayDangerMap: '危險熱圖',
+  replayDangerCurrentDiscard: '最新捨牌',
+  replayDangerHighRisk: '高危生張',
+  replayDangerSafest: '最安全牌',
+  replayDangerNoThreats: '此幀暫無明顯對手聽牌威脅。',
+  replayDangerThreatsLabel: '警戒對象',
 };
 
 const ZH_HANS: MessageCatalog = {
@@ -720,6 +739,12 @@ const ZH_HANS: MessageCatalog = {
   dvrJumpToLive: '回到直播',
   dvrStepBack: '倒退一巡',
   dvrStepForward: '前进一巡',
+  replayDangerMap: '危险热图',
+  replayDangerCurrentDiscard: '最新舍牌',
+  replayDangerHighRisk: '高危生张',
+  replayDangerSafest: '最安全牌',
+  replayDangerNoThreats: '当前帧暂无明显对手听牌威胁。',
+  replayDangerThreatsLabel: '警戒对象',
 };
 
 export const MESSAGES: Record<Locale, MessageCatalog> = {

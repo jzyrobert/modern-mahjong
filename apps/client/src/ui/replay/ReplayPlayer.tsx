@@ -1,6 +1,7 @@
 import { SEATS, type Seat, seatWindFor, tileId } from '@mahjong/game-logic';
 import { useMemo, useState } from 'react';
 import { Animated, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { useI18n } from '../../i18n';
 import { usePlayback } from '../../replay/playback';
 import { useGame } from '../../state/game';
 import { Hand } from '../Hand';
@@ -13,10 +14,11 @@ import { FELT_SKINS } from '../match/skins';
 import { WIND_GLYPH } from '../winds';
 import { GlassReplayPlayer, type ReplayPlayerActions } from './GlassReplayPlayer';
 import { ReplayAnalysisPanel } from './ReplayAnalysisPanel';
+import { ReplayDangerCard } from './ReplayDangerCard';
 import { Scrubber } from './Scrubber';
 import { useChapters } from './chapters';
 import { EVENT_BORDER, describeEvent, eventIndexHint, eventKind } from './events';
-import { positionMapFor } from './seats';
+import { positionMapFor, povSeat } from './seats';
 
 export type ReplayPlayerTheme = 'paper' | 'glass';
 
@@ -95,11 +97,38 @@ function PaperReplayPlayer() {
   }, [positions]);
 
   const chapters = useChapters();
+  const [dangerOpen, setDangerOpen] = useState(false);
+  const viewerSeat = povSeat(pov, localSeat);
+  const dangerOverlay = dangerOpen ? (
+    <View
+      testID="replay-danger-overlay"
+      style={{
+        paddingHorizontal: density === 'roomy' ? 16 : 10,
+        paddingBottom: 6,
+        maxWidth: 680,
+        width: '100%',
+        alignSelf: 'center',
+      }}
+    >
+      <ReplayDangerCard
+        state={playback.state}
+        viewerSeat={viewerSeat}
+        header={playback.header}
+        theme="paper"
+        compact={density !== 'roomy'}
+      />
+    </View>
+  ) : null;
 
   if (density === 'roomy') {
     return (
       <FeltPage density={density}>
-        <StatusPill density={density} />
+        <StatusPill
+          density={density}
+          dangerOpen={dangerOpen}
+          onToggleDanger={() => setDangerOpen((v) => !v)}
+        />
+        {dangerOverlay}
         <View
           style={{
             flex: 1,
@@ -126,7 +155,12 @@ function PaperReplayPlayer() {
   if (density === 'landscape') {
     return (
       <FeltPage density={density}>
-        <StatusPill density={density} />
+        <StatusPill
+          density={density}
+          dangerOpen={dangerOpen}
+          onToggleDanger={() => setDangerOpen((v) => !v)}
+        />
+        {dangerOverlay}
         <View
           style={{
             flex: 1,
@@ -151,7 +185,12 @@ function PaperReplayPlayer() {
 
   return (
     <FeltPage density={density}>
-      <StatusPill density={density} />
+      <StatusPill
+        density={density}
+        dangerOpen={dangerOpen}
+        onToggleDanger={() => setDangerOpen((v) => !v)}
+      />
+      {dangerOverlay}
       <View style={{ paddingHorizontal: 10, paddingBottom: 4 }}>
         <MiniOppRow positions={positions} seatColor={seatColor} density={density} />
       </View>
@@ -187,8 +226,17 @@ function useFeltSkin() {
 
 // ─── Status pill ────────────────────────────────────────────────────
 
-function StatusPill({ density }: { density: Density }) {
+function StatusPill({
+  density,
+  dangerOpen,
+  onToggleDanger,
+}: {
+  density: Density;
+  dangerOpen: boolean;
+  onToggleDanger: () => void;
+}) {
   const playback = usePlayback();
+  const { t } = useI18n();
   const { state, header, cursor, totalFrames } = playback;
   const dealer = state.dealer;
   const dealerName = header.players[dealer]?.displayName ?? `Seat ${dealer}`;
@@ -275,6 +323,36 @@ function StatusPill({ density }: { density: Density }) {
           FRAME {cursor + 1}/{totalFrames}
         </Text>
         <Divider />
+        <Pressable
+          onPress={onToggleDanger}
+          testID="toggle-replay-danger"
+          accessibilityRole="switch"
+          accessibilityState={{ checked: dangerOpen }}
+          aria-checked={dangerOpen}
+          accessibilityLabel={t.replayDangerMap}
+          style={({ pressed }) => ({
+            paddingHorizontal: 8,
+            paddingVertical: 3,
+            borderRadius: 6,
+            backgroundColor: dangerOpen
+              ? '#f0e3d0'
+              : pressed
+                ? COLORS.creamLow
+                : 'rgba(255,255,255,0.75)',
+            borderWidth: 1,
+            borderColor: dangerOpen ? '#dca84a' : COLORS.hairline,
+          })}
+        >
+          <Text
+            style={{
+              fontSize: 10,
+              fontWeight: '800',
+              color: dangerOpen ? '#8a5912' : COLORS.ink3,
+            }}
+          >
+            {t.replayDangerMap}
+          </Text>
+        </Pressable>
         <ReviewPillButton />
       </View>
     </View>

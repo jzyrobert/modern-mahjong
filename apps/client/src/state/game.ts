@@ -1,6 +1,12 @@
 import type { Claim, Event as EngineEvent, GameState, Seat, Tile } from '@mahjong/game-logic';
 import { tileId } from '@mahjong/game-logic';
-import type { MatchSummary, PublicPlayer, RuleConfig, SessionBotKind } from '@mahjong/protocol';
+import type {
+  MatchSummary,
+  PublicPlayer,
+  RuleConfig,
+  SessionBotKind,
+  SpectatorFrame,
+} from '@mahjong/protocol';
 import { create } from 'zustand';
 import type { Locale, Terminology } from '../i18n';
 
@@ -345,10 +351,10 @@ interface ClientGameStore {
   /** Transient room notice shown on the Lobby after being kicked or removed. */
   roomNotice: string | null;
   /** Optional projected recent hand frames sent on mid-hand spectator join for DVR rewind. */
-  spectatorRecentFrames: Array<{ seq: number; state: GameState }> | null;
+  spectatorRecentFrames: SpectatorFrame[] | null;
   setState: (state: GameState, you?: Seat | 'spectator', matchSummary?: MatchSummary) => void;
   setRoomNotice: (notice: string | null) => void;
-  setSpectatorRecentFrames: (frames: Array<{ seq: number; state: GameState }> | null) => void;
+  setSpectatorRecentFrames: (frames: SpectatorFrame[] | null) => void;
   setLobby: (l: LobbyState) => void;
   setShuffling: (shuffling: boolean) => void;
   setSettings: (patch: Partial<UserSettings>) => void;
