@@ -12,7 +12,8 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   fuzzing. State, modular scoring (`scoring-{patterns,core,tenpai}.ts`,
   incl. opt-in `extendedYaku`), fast `Uint8Array` shanten, claims,
   openings, named `RULE_PRESETS`, `classifyWaitShape`,
-  `getTurnCoachingHint`, `tenpaiWaitBreakdown`, replay analysis +
+  `getTurnCoachingHint`, `tenpaiWaitBreakdown`, `computeDiscardDangerMap`
+  / `assessTileDanger` (`danger.ts`), replay analysis +
   `buildDecisionHeatmap` / `compareSeatAccuracy` /
   `evaluateHandEfficiency`, `generateTacticalPuzzle` (incl.
   `'claim-or-pass'`), and `DRILL_CATEGORIES`.
@@ -472,9 +473,12 @@ short edge is near the breakpoint and the keyboard opens.
   replay heatmap + 4-seat accuracy + Community tab — `shard-3`), and
   `apps/client/e2e/wave910-features.spec.ts` (`/puzzle` 5-category Skill
   Drills, Replay Opening-Hand Efficiency, desktop `ShortcutsModal` `?` &
-  `H` hotkey — `shard-4`). Multi-route Lighthouse CI
+  `H` hotkey — `shard-4`), and `apps/client/e2e/wave13-features.spec.ts`
+  (3D tutorial `phone-small` `TurnChip` suppression & `phone-landscape`
+  tight-card fit — `shard-1`). Multi-route Lighthouse CI
   (`apps/client/lighthouserc.json`) checks `/`, `/learn`, `/tiles`, and
-  `/puzzle`.
+  `/puzzle`. `.github/dependabot.yml` guards Expo SDK 54 compatibility by
+  ignoring major-version bumps on SDK-pinned Expo/React/Babel packages.
 
 ## Three.js render layer (`apps/client/src/three/`)
 
