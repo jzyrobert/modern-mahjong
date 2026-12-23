@@ -141,6 +141,23 @@ describe('replay/importFile', () => {
     }
     expect(listHeaders()).toHaveLength(1);
     clearAll();
+
+    // Corrupt delta-v1 stream returns a clean localized error without throwing.
+    const corrupt = encodeCloudReplayPayload(rec, 'Corrupt');
+    const badJson = JSON.stringify({
+      ...corrupt,
+      compactFrames: {
+        ...corrupt.compactFrames,
+        stream: { ...corrupt.compactFrames.stream, v: 2 },
+      },
+    });
+    const badRes = importReplayJsonText(badJson, 10, {
+      corruptCompactError: 'Compact replay file is corrupted or malformed.',
+    });
+    expect(badRes).toEqual({
+      kind: 'error',
+      error: 'Compact replay file is corrupted or malformed.',
+    });
   });
 
   it('returns an error gracefully when document is unavailable (native / SSR)', async () => {

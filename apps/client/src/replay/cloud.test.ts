@@ -5,6 +5,7 @@ import {
   buildRawReplayDownloadUrl,
   buildReplayShareUrl,
   decodeCloudReplayPayload,
+  decodeCloudReplayPayloadResult,
   encodeCloudReplayPayload,
   fetchCloudReplay,
   fetchSharedReplays,
@@ -195,6 +196,68 @@ describe('replay/cloud', () => {
     expect(fetched.ok).toBe(true);
     if (fetched.ok) {
       expect(fetched.record).toEqual(rec);
+    }
+  });
+
+  test('rejects corrupt or malformed delta-v1 compact streams cleanly via validateCompactFrameStream without throwing', async () => {
+    const rec = sampleRecord();
+    const valid = encodeCloudReplayPayload(rec, 'SOLO · 1 hand');
+
+    // Bad version
+    const badVersion = {
+      ...valid,
+      compactFrames: { ...valid.compactFrames, stream: { ...valid.compactFrames.stream, v: 99 } },
+    };
+    const r1 = decodeCloudReplayPayloadResult(badVersion);
+    expect(r1.ok).toBe(false);
+
+    // Invalid tile code (999)
+    const badTile = {
+      ...valid,
+      compactFrames: {
+        ...valid.compactFrames,
+        stream: {
+          ...valid.compactFrames.stream,
+          base: { ...valid.compactFrames.stream.base!, w: [999] },
+        },
+      },
+    };
+    const r2 = decodeCloudReplayPayloadResult(badTile);
+    expect(r2.ok).toBe(false);
+
+    // Out-of-bounds wall pop delta
+    const badPop = {
+      ...valid,
+      compactFrames: {
+        stream: { ...valid.compactFrames.stream, deltas: [{ w: { pop: 500 } }] },
+        meta: [valid.compactFrames.meta[0]!, valid.compactFrames.meta[0]!],
+      },
+    };
+    const r3 = decodeCloudReplayPayloadResult(badPop);
+    expect(r3.ok).toBe(false);
+
+    // fetchCloudReplay surfaces a clean error message rather than throwing.
+    const corruptFetch = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            id: 'Corrupt_123',
+            createdAt: 1,
+            title: 'Corrupt',
+            views: 0,
+            payload: badTile,
+          }),
+          { status: 200 },
+        ),
+    ) as unknown as typeof fetch;
+
+    const fetched = await fetchCloudReplay('Corrupt_123', {
+      host: 'https://api.example.com',
+      fetchImpl: corruptFetch,
+    });
+    expect(fetched.ok).toBe(false);
+    if (!fetched.ok) {
+      expect(fetched.error.toLowerCase()).toContain('invalid');
     }
   });
 

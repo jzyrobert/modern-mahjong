@@ -1,4 +1,4 @@
-import { decodeCloudReplayPayload } from './cloud';
+import { decodeCloudReplayPayloadResult } from './cloud';
 import { type ImportResult, tryImportRecord } from './exportImport';
 import type { ReplayRecord } from './types';
 
@@ -8,6 +8,7 @@ export const MAX_LOCAL_REPLAY_IMPORT_BYTES = 8 * 1024 * 1024;
 export interface ReplayImportErrorMessages {
   emptyError?: string | undefined;
   tooLargeError?: string | undefined;
+  corruptCompactError?: string | undefined;
 }
 
 export type LocalReplayImportFileResult =
@@ -64,11 +65,14 @@ export function importReplayJsonText(
       typeof parsed === 'object' &&
       (parsed as { encoding?: unknown }).encoding === 'delta-v1'
     ) {
-      const decoded = decodeCloudReplayPayload(parsed);
-      if (!decoded) {
-        return { kind: 'error', error: 'Compact replay payload could not be decoded.' };
+      const decoded = decodeCloudReplayPayloadResult(parsed);
+      if (!decoded.ok) {
+        return {
+          kind: 'error',
+          error: messages?.corruptCompactError ?? decoded.error,
+        };
       }
-      return tryImportRecord(JSON.stringify({ version: 1, record: decoded }), quota);
+      return tryImportRecord(JSON.stringify({ version: 1, record: decoded.record }), quota);
     }
   } catch {
     // Fall through to `tryImportRecord` which reports the JSON parse error cleanly.

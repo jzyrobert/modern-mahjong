@@ -9,6 +9,7 @@ import {
   type FindWaitsPuzzle,
   HONORS,
   type Tile as MTile,
+  type PatternQuiz,
   SUITS,
   type SuitRank,
   type TacticalPuzzle,
@@ -18,6 +19,7 @@ import {
   generateCategoryDrill,
   generateTacticalPuzzle,
   sameFace,
+  sameTile,
   tileId,
   tileLabel,
 } from '@mahjong/game-logic';
@@ -28,7 +30,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
 import { drillSolvedCount, todayDateKey, usePuzzleStreak } from '../../state/puzzle-streak';
 import { Tile } from '../Tile';
-import { buildCalculatorPathFromHand } from '../calculator/calculatorHelpers';
+import {
+  buildCalculatorPathFromHand,
+  formatDecomposedGroupLabel,
+} from '../calculator/calculatorHelpers';
 import { formatWaitShapeBadge } from '../match/waitShapeLabels';
 import { GlassCard } from '../menu/GlassCard';
 import { LobbyBackdrop } from '../menu/LobbyBackdrop';
@@ -37,6 +42,7 @@ import { ChevronLeftIcon, TrophyIcon } from '../menu/icons';
 import { MENU, TYPE, heading } from '../menu/theme';
 import { DiscardComparisonCard } from '../replay/DiscardComparisonCard';
 import { buildPuzzleDiscardComparison } from '../replay/discardCompareHelpers';
+import { resolveScoreRuleTooltip } from '../scoreRuleTooltip';
 import { formatClaimChoice, gradeClaimChoice } from './claimPuzzleHelpers';
 import {
   drillSeedKey,
@@ -45,14 +51,23 @@ import {
   gradeWaitReadingDrill,
   gradeYakuhaiDrill,
 } from './drillHelpers';
+import {
+  buildDailyScoreQuiz,
+  buildPracticeScoreQuiz,
+  buildScoreQuizCalculatorPath,
+  buildScoreQuizContextBadges,
+  gradeScoreQuizChoice,
+} from './scoreQuizHelpers';
 
 type Mode =
   | 'daily-discard'
   | 'daily-waits'
   | 'daily-claim'
+  | 'daily-score'
   | 'random-discard'
   | 'random-waits'
   | 'random-claim'
+  | 'practice-score'
   | 'skill-drills';
 
 const RANKS: readonly SuitRank[] = [1, 2, 3, 4, 5, 6, 7, 8, 9];
@@ -120,7 +135,17 @@ export function PuzzleScreen() {
     [mode, drillCategory, dateKey, drillIndex],
   );
 
-  const isDaily = mode === 'daily-discard' || mode === 'daily-waits' || mode === 'daily-claim';
+  const activeScoreQuiz: PatternQuiz | null = useMemo(() => {
+    if (mode === 'daily-score') return buildDailyScoreQuiz(dateKey);
+    if (mode === 'practice-score') return buildPracticeScoreQuiz(dateKey, randomSeedCounter);
+    return null;
+  }, [mode, dateKey, randomSeedCounter]);
+
+  const isDaily =
+    mode === 'daily-discard' ||
+    mode === 'daily-waits' ||
+    mode === 'daily-claim' ||
+    mode === 'daily-score';
   const isSkillDrills = mode === 'skill-drills';
   const solvedToday = streak.solvedDates.includes(dateKey);
 
@@ -131,12 +156,15 @@ export function PuzzleScreen() {
   const [waitsSubmitted, setWaitsSubmitted] = useState(false);
   // Claim-or-pass state
   const [pickedClaimKind, setPickedClaimKind] = useState<Claim['kind'] | null>(null);
+  // Score-the-hand quiz state
+  const [pickedScoreFaan, setPickedScoreFaan] = useState<number | null>(null);
 
   const clearAnswers = () => {
     setPickedDiscardKey(null);
     setSelectedWaitKeys([]);
     setWaitsSubmitted(false);
     setPickedClaimKind(null);
+    setPickedScoreFaan(null);
   };
 
   const switchMode = (next: Mode, bumpSeed = false) => {
@@ -186,6 +214,14 @@ export function PuzzleScreen() {
     setPickedClaimKind(kind);
     const graded = gradeClaimChoice(puzzle, kind);
     if (graded.isOptimal && isDaily) {
+      markDailySolved(dateKey);
+    }
+  };
+
+  const onPickScoreFaan = (faan: number) => {
+    if (!activeScoreQuiz || pickedScoreFaan !== null) return;
+    setPickedScoreFaan(faan);
+    if (gradeScoreQuizChoice(activeScoreQuiz, faan).isCorrect && isDaily) {
       markDailySolved(dateKey);
     }
   };
@@ -322,6 +358,12 @@ export function PuzzleScreen() {
               testID="puzzle-mode-daily-claim"
             />
             <ModeChip
+              active={mode === 'daily-score'}
+              label={`Daily: ${t.scoreTheHandChallenge}`}
+              onPress={() => switchMode('daily-score')}
+              testID="puzzle-mode-daily-score"
+            />
+            <ModeChip
               active={mode === 'random-discard'}
               label={`Practice: ${t.bestDiscardChallenge}`}
               onPress={() => switchMode('random-discard', true)}
@@ -338,6 +380,12 @@ export function PuzzleScreen() {
               label={`Practice: ${t.claimOrPassChallenge}`}
               onPress={() => switchMode('random-claim', true)}
               testID="puzzle-mode-random-claim"
+            />
+            <ModeChip
+              active={mode === 'practice-score'}
+              label={`Practice: ${t.scoreTheHandChallenge}`}
+              onPress={() => switchMode('practice-score', true)}
+              testID="puzzle-mode-practice-score"
             />
             <ModeChip
               active={isSkillDrills}
@@ -376,8 +424,17 @@ export function PuzzleScreen() {
             </View>
           ) : null}
 
-          {/* Puzzle or Skill Drill card */}
-          {activeDrill ? (
+          {/* Puzzle, Score Quiz, or Skill Drill card */}
+          {activeScoreQuiz ? (
+            <ScoreQuizCard
+              quiz={activeScoreQuiz}
+              pickedFaan={pickedScoreFaan}
+              onPick={onPickScoreFaan}
+              onNextPractice={() => switchMode('practice-score', true)}
+              tileW={tileW}
+              tileH={tileH}
+            />
+          ) : activeDrill ? (
             activeDrill.kind === 'find-waits' ? (
               <WaitReadingDrillCard
                 drill={activeDrill}
@@ -1408,7 +1465,13 @@ function YakuhaiDrillCard({
   );
 }
 
-function ExploreInCalculatorButton({ concealed }: { concealed: readonly MTile[] }) {
+function ExploreInCalculatorButton({
+  concealed,
+  pathOverride,
+}: {
+  concealed: readonly MTile[];
+  pathOverride?: string | undefined;
+}) {
   const router = useRouter();
   const { t } = useI18n();
   return (
@@ -1416,11 +1479,346 @@ function ExploreInCalculatorButton({ concealed }: { concealed: readonly MTile[] 
       size="sm"
       testID="puzzle-open-calculator"
       onPress={() => {
-        const path = buildCalculatorPathFromHand({ concealed });
+        const path = pathOverride ?? buildCalculatorPathFromHand({ concealed });
         router.push(path as Href);
       }}
     >
       {t.puzzleExploreInCalculator}
     </GlassButton>
+  );
+}
+
+function ScoreQuizCard({
+  quiz,
+  pickedFaan,
+  onPick,
+  onNextPractice,
+  tileW,
+  tileH,
+}: {
+  quiz: PatternQuiz;
+  pickedFaan: number | null;
+  onPick: (faan: number) => void;
+  onNextPractice: () => void;
+  tileW: number;
+  tileH: number;
+}) {
+  const { t, locale } = useI18n();
+  const [expandedRuleKey, setExpandedRuleKey] = useState<string | null>(null);
+  const answered = pickedFaan !== null;
+  const graded = answered ? gradeScoreQuizChoice(quiz, pickedFaan) : null;
+  const contextBadges = useMemo(() => buildScoreQuizContextBadges(quiz, locale), [quiz, locale]);
+  const calcPath = useMemo(() => buildScoreQuizCalculatorPath(quiz), [quiz]);
+
+  const qTileW = Math.max(28, tileW - 8);
+  const qTileH = Math.round(qTileW * (tileH / tileW));
+
+  const renderTile = (tile: MTile) => {
+    const isWin = sameTile(tile, quiz.winningTile);
+    if (isWin) {
+      return (
+        <View
+          key={tileId(tile)}
+          testID="score-quiz-winning-tile"
+          style={{
+            padding: 2,
+            borderRadius: 6,
+            borderWidth: 1.5,
+            borderColor: MENU.goldEdge,
+            backgroundColor: MENU.goldTint,
+          }}
+        >
+          <Tile tile={tile} width={qTileW} height={qTileH} />
+        </View>
+      );
+    }
+    return <Tile key={tileId(tile)} tile={tile} width={qTileW} height={qTileH} />;
+  };
+
+  return (
+    <GlassCard style={{ padding: 18, gap: 16 }} testID="score-quiz-card">
+      <View style={{ gap: 6 }}>
+        <Text style={TYPE.cardTitle}>{t.puzzleScoreQuizTitle}</Text>
+        <Text style={TYPE.cardSubtitle}>{t.puzzleScoreQuizSubtitle}</Text>
+        <View
+          testID="score-quiz-context"
+          style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 2 }}
+        >
+          {contextBadges.map((badge, idx) => (
+            <Pill key={badge} tone={idx === 0 ? 'gold' : 'neutral'}>
+              {badge}
+            </Pill>
+          ))}
+        </View>
+      </View>
+
+      {/* Decomposed winning hand */}
+      <View
+        testID="score-quiz-hand"
+        style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }}
+      >
+        {quiz.decomposition.kind === 'standard' ? (
+          <>
+            {quiz.decomposition.groups.map((group) => (
+              <View
+                key={group.tiles.map(tileId).join('-')}
+                style={{
+                  paddingHorizontal: 7,
+                  paddingVertical: 5,
+                  borderRadius: 10,
+                  borderWidth: 1,
+                  borderColor: group.open || group.concealedGang ? MENU.goldEdge : MENU.hairline,
+                  backgroundColor: group.open || group.concealedGang ? MENU.goldTint : MENU.fill,
+                  gap: 3,
+                  alignItems: 'center',
+                }}
+              >
+                <Text style={{ fontSize: 10, fontWeight: '800', color: MENU.text2 }}>
+                  {formatDecomposedGroupLabel(group, locale)}
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 2, alignItems: 'center' }}>
+                  {group.tiles.map(renderTile)}
+                </View>
+              </View>
+            ))}
+            <View
+              style={{
+                paddingHorizontal: 7,
+                paddingVertical: 5,
+                borderRadius: 10,
+                borderWidth: 1,
+                borderColor: MENU.goldEdge,
+                backgroundColor: MENU.goldTint,
+                gap: 3,
+                alignItems: 'center',
+              }}
+            >
+              <Text style={{ fontSize: 10, fontWeight: '800', color: MENU.goldHi }}>
+                {t.calcGroupPair}
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 2, alignItems: 'center' }}>
+                {quiz.decomposition.pair.map(renderTile)}
+              </View>
+            </View>
+          </>
+        ) : quiz.decomposition.kind === 'seven-pairs' ? (
+          quiz.decomposition.pairs.map((pair) => (
+            <View
+              key={pair.map(tileId).join('-')}
+              style={{
+                paddingHorizontal: 6,
+                paddingVertical: 5,
+                borderRadius: 10,
+                borderWidth: 1,
+                borderColor: MENU.hairline,
+                backgroundColor: MENU.fill,
+                flexDirection: 'row',
+                gap: 2,
+                alignItems: 'center',
+              }}
+            >
+              {pair.map(renderTile)}
+            </View>
+          ))
+        ) : (
+          <>
+            <View
+              style={{
+                paddingHorizontal: 7,
+                paddingVertical: 5,
+                borderRadius: 10,
+                borderWidth: 1,
+                borderColor: MENU.hairline,
+                backgroundColor: MENU.fill,
+                flexDirection: 'row',
+                flexWrap: 'wrap',
+                gap: 2,
+                alignItems: 'center',
+              }}
+            >
+              {quiz.decomposition.singles.map(renderTile)}
+            </View>
+            <View
+              style={{
+                paddingHorizontal: 7,
+                paddingVertical: 5,
+                borderRadius: 10,
+                borderWidth: 1,
+                borderColor: MENU.goldEdge,
+                backgroundColor: MENU.goldTint,
+                flexDirection: 'row',
+                gap: 2,
+                alignItems: 'center',
+              }}
+            >
+              {quiz.decomposition.pair.map(renderTile)}
+            </View>
+          </>
+        )}
+      </View>
+
+      {/* 4 faan choice buttons */}
+      <View
+        testID="score-quiz-choices"
+        style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }}
+      >
+        {quiz.choices.map((faan) => {
+          const picked = pickedFaan === faan;
+          const isBest = answered && faan === quiz.correctFaan;
+          return (
+            <Pressable
+              key={faan}
+              disabled={answered}
+              testID={`score-quiz-choice-${faan}`}
+              onPress={() => onPick(faan)}
+              accessibilityRole="button"
+              accessibilityLabel={`${faan} ${t.tenpaiFaanUnit}`}
+              style={({ pressed }) => ({
+                minWidth: 88,
+                paddingHorizontal: 16,
+                paddingVertical: 11,
+                borderRadius: 12,
+                borderWidth: 1.5,
+                alignItems: 'center',
+                borderColor: isBest
+                  ? '#6dd19c'
+                  : picked
+                    ? '#eb8f80'
+                    : pressed
+                      ? MENU.goldEdge
+                      : MENU.hairline,
+                backgroundColor: isBest
+                  ? 'rgba(58,160,102,0.22)'
+                  : picked
+                    ? 'rgba(177,77,58,0.22)'
+                    : pressed
+                      ? MENU.fillHi
+                      : MENU.fill,
+              })}
+            >
+              <Text
+                style={[
+                  TYPE.mono,
+                  {
+                    fontSize: 15,
+                    fontWeight: '800',
+                    color: isBest ? '#6dd19c' : picked ? '#eb8f80' : MENU.text,
+                  },
+                ]}
+              >
+                {`${faan} ${t.tenpaiFaanUnit}`}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {graded ? (
+        <View
+          testID="puzzle-result"
+          style={{
+            padding: 14,
+            borderRadius: 12,
+            backgroundColor: graded.isCorrect ? 'rgba(58,160,102,0.16)' : 'rgba(177,77,58,0.18)',
+            borderWidth: 1,
+            borderColor: graded.isCorrect ? 'rgba(109,209,156,0.45)' : 'rgba(235,143,128,0.45)',
+            gap: 10,
+          }}
+        >
+          <Text
+            style={{
+              fontSize: 16,
+              fontWeight: '800',
+              color: graded.isCorrect ? '#6dd19c' : '#eb8f80',
+            }}
+          >
+            {graded.isCorrect
+              ? `${t.puzzleScoreQuizCorrect} ${quiz.correctFaan} ${t.tenpaiFaanUnit}`
+              : `${t.puzzleScoreQuizWrongPrefix} ${quiz.correctFaan} ${t.tenpaiFaanUnit}`}
+          </Text>
+
+          <View style={{ gap: 6 }}>
+            {quiz.breakdown.map((entry, idx) => {
+              const entryKey = `${entry.name}-${idx}`;
+              const tooltip = resolveScoreRuleTooltip(entry.name, locale);
+              const expanded = tooltip !== null && expandedRuleKey === entryKey;
+              return (
+                <View
+                  key={entryKey}
+                  style={{
+                    borderRadius: 10,
+                    borderWidth: 1,
+                    borderColor: expanded ? MENU.goldEdge : MENU.hairline,
+                    backgroundColor: MENU.fill,
+                    overflow: 'hidden',
+                  }}
+                >
+                  <Pressable
+                    testID={`score-quiz-entry-${entry.name}`}
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded }}
+                    aria-expanded={expanded}
+                    disabled={!tooltip}
+                    onPress={() =>
+                      setExpandedRuleKey((prev) => (prev === entryKey ? null : entryKey))
+                    }
+                    style={({ pressed }) => ({
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 10,
+                      paddingHorizontal: 12,
+                      paddingVertical: 8,
+                      backgroundColor: pressed && tooltip ? MENU.fillHi : 'transparent',
+                    })}
+                  >
+                    <Text style={{ fontSize: 13, fontWeight: '700', color: MENU.text }}>
+                      {locale === 'en' ? `${entry.name} · ${entry.english}` : entry.name}
+                    </Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <Text style={[TYPE.mono, { fontWeight: '800', color: MENU.goldHi }]}>
+                        {`+${entry.faan} ${t.tenpaiFaanUnit}`}
+                      </Text>
+                      {tooltip ? (
+                        <Text style={{ fontSize: 11, fontWeight: '800', color: MENU.text3 }}>
+                          {expanded ? '▴' : '▾'}
+                        </Text>
+                      ) : null}
+                    </View>
+                  </Pressable>
+                  {expanded && tooltip ? (
+                    <View
+                      testID="score-entry-explanation"
+                      style={{
+                        paddingHorizontal: 12,
+                        paddingBottom: 9,
+                        paddingTop: 4,
+                        borderTopWidth: 1,
+                        borderTopColor: MENU.hairlineSoft,
+                        gap: 3,
+                      }}
+                    >
+                      <Text style={[TYPE.label, { fontSize: 10, color: MENU.goldHi }]}>
+                        {tooltip.categoryLabel}
+                      </Text>
+                      <Text style={[TYPE.small, { color: MENU.text2, lineHeight: 17 }]}>
+                        {tooltip.summary}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+              );
+            })}
+          </View>
+
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            <GoldButton size="sm" onPress={onNextPractice}>
+              {t.puzzleNextRandom}
+            </GoldButton>
+            <ExploreInCalculatorButton concealed={quiz.concealed} pathOverride={calcPath} />
+          </View>
+        </View>
+      ) : null}
+    </GlassCard>
   );
 }
