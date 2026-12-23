@@ -22,8 +22,8 @@ packages/
                   # `summarizeFrameDanger` / fog-of-war safe
                   # `estimateOpponentThreat`) + hand-efficiency simulator
                   # (analyzeDiscardDecision / analyzeClaimDecision /
-                  # buildDecisionHeatmap / compareSeatAccuracy /
-                  # evaluateHandEfficiency), compact hand notation
+                  # compareDiscardCandidates / buildDecisionHeatmap /
+                  # compareSeatAccuracy / evaluateHandEfficiency), compact hand notation
                   # (`parseHandNotation` with `+ <tile>` suffix /
                   # `formatHandNotation` / `normalizeHandNotation`), custom hand
                   # scoring sandbox (`evaluateCustomHand`), winning-hand pattern
@@ -45,7 +45,8 @@ packages/
                   # compile-time type-parity audit (`protocol.test.ts`)
   bots/           # AI strategies (simple / heuristic / rules-aware strong with
                   # suji, turn-recency, special-hand 7-pairs/13-orphans, wait-shape,
-                  # low-wall endgame folding & 海底/河底 awareness / passive) with
+                  # critical-threat flush defense, low-wall endgame folding &
+                  # 海底/河底 awareness / passive) with
                   # kong support, 4-tier calibration guardrails, 16-hand 4-wind
                   # (`一雀`) stress suite & `PublicPlayerView`
   match-session/  # Shared engine session wrapper (server DO + solo/LAN host);
@@ -72,9 +73,10 @@ apps/
                   # `?mode=`/`?minFaan=`/`?q=`/`?sort=` filters,
                   # view dedup, `REPLAY_MAX_FRAMES = 2_000`, prototype-pollution
                   # check & ETag/`304`, `GET`/`HEAD /health` (with
-                  # `lobbiesConfigured`), edge-cached `/stats/summary` + replay
-                  # metrics (`totalReplayBytes` storage telemetry) +
-                  # `pruneOldStats` / Worker `scheduled()` retention pruning +
+                  # `lobbiesConfigured`), edge-cached `GET`/`HEAD /stats/summary` +
+                  # replay metrics (`totalReplayBytes` storage telemetry) +
+                  # `pruneOldStats` / daily cron (`wrangler.toml` `17 4 * * *`)
+                  # Worker `scheduled()` retention pruning +
                   # Worker fault-injection & malformed-POST hardening
                   # matrix (`error-resilience.test.ts`) + SQL migration parity &
                   # 500-room stress suites + `[observability]`)
@@ -92,7 +94,8 @@ apps/
                   # `CoachingHintBar` with yaku path targets + `H` hotkey, desktop
                   # `ShortcutsModal` via `?`, live Tenpai Faan Preview + wait-shape
                   # badges, live Spectator DVR rewind controls, Match-End Podium +
-                  # in-room Rematch + `"Open in Calculator"` win bridge +
+                  # in-room Rematch + decomposed winning-hand grouping &
+                  # `"Open in Calculator"` win bridge in `ResultPanel` +
                   # searchable `ScoringRulesSheet`), `/puzzle` (Best Discard /
                   # Find Waits / Claim-or-Pass / 5-category Skill Drills +
                   # streaks), `/calculator` (zero-3D interactive HK Mahjong Hand
@@ -103,10 +106,10 @@ apps/
                   # (beginner course), `/tiles` (pocket tile guide + searchable
                   # HK scoring patterns reference), `/replays`
                   # (Local + Community shared replays browser with Mode & Min-Faan
-                  # filter chips + one-tap `"Download JSON"` via
-                  # `GET /replays/:id/raw` + interactive Replay Review + `"Open in
-                  # Calculator"` bridge + multi-hand match
-                  # breakdown + opt-in Discard Danger Heatmap + opening-hand
+                  # filter chips + one-tap local/cloud `"Download JSON"` export +
+                  # interactive Replay Review + `"Open in Calculator"` bridge +
+                  # multi-hand match breakdown + opt-in Discard Danger Heatmap &
+                  # opponent tenpai pressure meters + opening-hand
                   # efficiency + timeline heatmap + 4-seat accuracy),
                   # `/stats` (local personal stats & yaku checklist).
   client/src/three/

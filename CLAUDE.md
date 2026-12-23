@@ -15,7 +15,8 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   `getTurnCoachingHint` + `suggestYakuTargets`, `tenpaiWaitBreakdown`,
   `computeDiscardDangerMap` / `assessTileDanger` / `summarizeFrameDanger` /
   fog-of-war safe `estimateOpponentThreat` (`danger.ts`), replay analysis +
-  `analyzeMatchFrames` / `buildDecisionHeatmap` / `compareSeatAccuracy` /
+  `analyzeMatchFrames` / `compareDiscardCandidates` /
+  `buildDecisionHeatmap` / `compareSeatAccuracy` /
   `evaluateHandEfficiency`, compact hand notation (`notation.ts` with
   `+ <tile>` winning-tile suffix & `normalizeHandNotation`) + custom hand
   scoring sandbox (`sandbox.ts`) + winning-hand decomposition & shanten
@@ -30,12 +31,14 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   `resetMatch`, `transferHost`/`kickSeat`, enriched `lobbySummarySchema`).
 - `packages/bots` — opponent strategies (incl. rules-aware `strongBot`
   with suji, turn-recency, special-hand 7-pairs/13-orphans, wait-shape,
-  low-wall endgame folding & `海底`/`河底` calibration, guarded by
-  `test/calibration.test.ts` incl. 16-hand 4-wind `一雀` stress suite).
+  critical-threat flush defense, low-wall endgame folding & `海底`/`河底`
+  calibration, guarded by `test/calibration.test.ts` incl. 16-hand 4-wind
+  `一雀` stress suite).
 - `packages/match-session` — engine wrapper used by both the server and
   the solo client transport; owns versioned snapshot / restore
   (`snapshotVersion: 1` via `migrateMatchSessionSnapshot`), `resetMatch`,
-  clean spectator↔seat transitions, single-projection multi-spectator
+  clean spectator↔seat transitions, mid-claim `leave`/`detachConnection`
+  stand-in resolution, single-projection multi-spectator
   broadcast fanout (guarded by 20-spectator perf benchmark in
   `test/stress.test.ts`), cross-package replay analysis fidelity
   (`test/replay-fidelity.test.ts`), and host `transferHost`/`kickSeat`
@@ -56,10 +59,12 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   `"Open in Calculator"` bridges from `ResultPanel` / `ReplayAnalysisPanel`),
   `/learn` (interactive beginner course), `/tiles` (pocket tile guide +
   searchable HK scoring patterns reference), `/replays` (local + community
-  replay library with Mode/Min-Faan filter chips + one-tap `"Download JSON"`
-  via `GET /replays/:id/raw` + interactive Replay Review + multi-hand match
-  breakdown + player), and `/stats` (local personal stats & yaku checklist).
-  Also includes instant `searchScoringRules` filtering in `ScoringRulesSheet`.
+  replay library with Mode/Min-Faan filter chips + one-tap local/cloud
+  `"Download JSON"` export + interactive Replay Review + multi-hand match
+  breakdown + opponent tenpai pressure meters in `ReplayDangerCard` +
+  player), and `/stats` (local personal stats & yaku checklist). Also
+  includes decomposed winning-hand grouping in `ResultPanel` and instant
+  `searchScoringRules` filtering in `ScoringRulesSheet`.
   Sounds, animations, and recorder hooks fan in through
   `transport-context.tsx` (universal, not per-shell) — that's also where
   engine events (`drew`, `discarded`, `opened`, `claimsResolved`,
