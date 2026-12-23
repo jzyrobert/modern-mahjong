@@ -303,6 +303,15 @@ export interface MessageCatalog {
   replayTenpaiLikelihood: string;
   replaysDownloadFile: string;
   replaysDownloadedToast: string;
+  // Wave 21: Side-by-side discard comparison & local .json replay file import
+  compareWhyOptimalTitle: string;
+  compareOptimalLabel: string;
+  compareYourPickLabel: string;
+  compareActualPlayLabel: string;
+  compareShantenCol: string;
+  compareUkeireCol: string;
+  compareDangerCol: string;
+  replaysImportJsonFile: string;
 }
 
 const EN: MessageCatalog = {
@@ -576,6 +585,14 @@ const EN: MessageCatalog = {
   replayTenpaiLikelihood: 'tenpai est.',
   replaysDownloadFile: 'Download .json',
   replaysDownloadedToast: 'Downloaded replay JSON file',
+  compareWhyOptimalTitle: 'Why was the optimal discard better?',
+  compareOptimalLabel: 'Optimal',
+  compareYourPickLabel: 'Your pick',
+  compareActualPlayLabel: 'Actual play',
+  compareShantenCol: 'Shanten',
+  compareUkeireCol: 'Live',
+  compareDangerCol: 'Danger',
+  replaysImportJsonFile: 'Import .json file',
 };
 
 const ZH_HK: MessageCatalog = {
@@ -840,6 +857,14 @@ const ZH_HK: MessageCatalog = {
   replayTenpaiLikelihood: '估計聽牌',
   replaysDownloadFile: '下載 .json',
   replaysDownloadedToast: '已下載回放 JSON 檔案',
+  compareWhyOptimalTitle: '為何最佳捨牌更優勝？',
+  compareOptimalLabel: '最佳捨牌',
+  compareYourPickLabel: '你的選擇',
+  compareActualPlayLabel: '實戰打出',
+  compareShantenCol: '向聽',
+  compareUkeireCol: '進張',
+  compareDangerCol: '危險',
+  replaysImportJsonFile: '匯入 .json 檔案',
 };
 
 const ZH_HANS: MessageCatalog = {
@@ -1104,6 +1129,14 @@ const ZH_HANS: MessageCatalog = {
   replayTenpaiLikelihood: '听牌估计',
   replaysDownloadFile: '下载 .json',
   replaysDownloadedToast: '已下载回放 JSON 文件',
+  compareWhyOptimalTitle: '为何最优舍牌更好？',
+  compareOptimalLabel: '最优舍牌',
+  compareYourPickLabel: '你的选择',
+  compareActualPlayLabel: '实战打出',
+  compareShantenCol: '向听',
+  compareUkeireCol: '进张',
+  compareDangerCol: '危险',
+  replaysImportJsonFile: '导入 .json 文件',
 };
 
 export const MESSAGES: Record<Locale, MessageCatalog> = {

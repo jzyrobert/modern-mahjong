@@ -34,6 +34,8 @@ import { LobbyBackdrop } from '../menu/LobbyBackdrop';
 import { GlassButton, GoldButton, Pill } from '../menu/MenuButtons';
 import { ChevronLeftIcon, TrophyIcon } from '../menu/icons';
 import { MENU, TYPE, heading } from '../menu/theme';
+import { DiscardComparisonCard } from '../replay/DiscardComparisonCard';
+import { buildPuzzleDiscardComparison } from '../replay/discardCompareHelpers';
 import { formatClaimChoice, gradeClaimChoice } from './claimPuzzleHelpers';
 import {
   drillSeedKey,
@@ -505,6 +507,14 @@ function BestDiscardCard({
   const pickedRank = answered
     ? (puzzle.ranked.find((r) => faceKey(r.tile) === pickedDiscardKey) ?? null)
     : null;
+  const discardComparison = useMemo(() => {
+    if (!answered || isCorrect || !pickedRank || !puzzle.optimalTiles[0]) return null;
+    return buildPuzzleDiscardComparison({
+      hand: puzzle.hand,
+      optimalTile: puzzle.optimalTiles[0],
+      chosenTile: pickedRank.tile,
+    });
+  }, [answered, isCorrect, pickedRank, puzzle]);
 
   return (
     <GlassCard style={{ padding: 18, gap: 16 }}>
@@ -572,6 +582,14 @@ function BestDiscardCard({
               : `Not quite — ${pickedRank ? `${pickedRank.shanten}-shanten, ${pickedRank.ukeire} live tiles` : 'sub-optimal'}`}
           </Text>
           <Text style={[TYPE.body, { color: MENU.text }]}>{puzzle.explanation}</Text>
+
+          {discardComparison ? (
+            <DiscardComparisonCard
+              comparison={discardComparison}
+              chosenLabel={t.compareYourPickLabel}
+              testID="puzzle-discard-compare"
+            />
+          ) : null}
 
           <View style={{ gap: 6 }}>
             <Text style={TYPE.label}>{t.puzzleTopCandidates}</Text>
@@ -1048,6 +1066,30 @@ function DiscardDrillCard({
               : `Best discard: ${drill.optimalTiles.map(tileLabel).join(' / ')}`}
           </Text>
           <Text style={[TYPE.body, { color: MENU.text }]}>{drill.explanation}</Text>
+          {(() => {
+            const chosenTile =
+              !isCorrect && pickedDiscardKey !== null
+                ? (drill.hand.find((tile) => faceKey(tile) === pickedDiscardKey) ?? null)
+                : null;
+            const optimalTile = drill.optimalTiles[0];
+            const drillComparison =
+              chosenTile && optimalTile
+                ? buildPuzzleDiscardComparison({
+                    hand: drill.hand,
+                    optimalTile,
+                    chosenTile,
+                    opponentMelds: drill.opponentMelds,
+                    opponentDiscards: drill.opponentDiscards,
+                  })
+                : null;
+            return drillComparison ? (
+              <DiscardComparisonCard
+                comparison={drillComparison}
+                chosenLabel={t.compareYourPickLabel}
+                testID="puzzle-discard-compare"
+              />
+            ) : null;
+          })()}
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <GoldButton size="sm" testID="drill-next-button" onPress={onNext}>
               {t.skillDrillsNext}
