@@ -172,9 +172,9 @@ test.describe('Wave 7–8 features: claim puzzles, presets, coaching & replay co
     await page.getByTestId('community-sort-views').click();
     await expect(page.getByTestId('community-sort-views')).toHaveAttribute('aria-checked', 'true');
 
-    // Switch back to Local tab — local SOLO replay row reappears.
+    // Switch back to Local tab — local SOLO replay row reappears on the active stack screen.
     await page.getByRole('tab', { name: 'Local' }).click();
     await expect(page.getByTestId('community-replay-controls')).not.toBeVisible();
-    await expect(page.getByText('SOLO', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText('SOLO', { exact: true }).last()).toBeVisible();
   });
 });
