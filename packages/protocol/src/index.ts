@@ -830,6 +830,19 @@ const cloudReplayBodySchema = z
         )
         .max(REPLAY_MAX_FRAMES)
         .default([]),
+      frameMeta: z
+        .array(
+          z
+            .object({
+              seq: z.number().int().min(0),
+              ts: z.number().min(0).optional(),
+              at: z.number().min(0).optional(),
+              events: z.array(z.record(z.string(), z.unknown())),
+            })
+            .passthrough(),
+        )
+        .max(REPLAY_MAX_FRAMES)
+        .optional(),
       bookmarks: z
         .array(
           z.object({
@@ -877,6 +890,25 @@ const cloudReplayBodySchema = z
         path: ['compactFrames'],
         message: `Array must contain at most ${REPLAY_MAX_FRAMES} element(s)`,
       });
+    } else if (
+      typeof data.compactFrames === 'object' &&
+      data.compactFrames !== null &&
+      !Array.isArray(data.compactFrames)
+    ) {
+      const cf = data.compactFrames as Record<string, unknown>;
+      for (const key of ['deltas', 'd'] as const) {
+        const arr = cf[key];
+        if (Array.isArray(arr) && arr.length > REPLAY_MAX_FRAMES) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.too_big,
+            maximum: REPLAY_MAX_FRAMES,
+            type: 'array',
+            inclusive: true,
+            path: ['compactFrames', key],
+            message: `Array must contain at most ${REPLAY_MAX_FRAMES} element(s)`,
+          });
+        }
+      }
     }
   });
 
