@@ -1,5 +1,5 @@
 import type { Action, Tile as MTile, Seat } from '@mahjong/game-logic';
-import { nextDealer, sameTile, seatWindFor, sortHand, tileId } from '@mahjong/game-logic';
+import { nextDealer, sameTile, seatWindFor, tileId } from '@mahjong/game-logic';
 import { type Href, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -17,6 +17,7 @@ import { buildCalculatorPathFromHand } from './calculator/calculatorHelpers';
 import { COLORS } from './colors';
 import { MatchSummaryModal } from './match/MatchSummaryModal';
 import { MeldStrip } from './match/MeldStrip';
+import { groupWinningConcealedTiles } from './resultGrouping';
 
 interface ResultPanelProps {
   onAction: (a: Action) => void;
@@ -337,14 +338,16 @@ function WinningHand({
 }) {
   const state = useGame((s) => s.state);
   if (!state) return null;
-  const concealed = sortHand(state.hands[winner]);
   const melds = state.melds[winner];
-  // Compact glass (phone): 14 tiles + 13 gaps + the winning tile's
-  // frame must fit the 356 px card interior at 412 px, so 22 × 30.
+  const clusters = groupWinningConcealedTiles(state.hands[winner], melds, state.rules);
+  // Compact glass (phone): 14 tiles + inner gaps (9×1px) + 4 group gaps (4×4px)
+  // + winning tile frame (6px) = 339px <= 356px card interior at 412px, keeping
+  // single-row fit intact while visually separating sets + pair.
   const tw = tileWidth ?? (glass && compact ? 22 : 26);
   const th =
     tileWidth !== undefined ? Math.round(tileWidth * (36 / 26)) : glass && compact ? 30 : 36;
-  const gap = glass && compact ? 2 : 3;
+  const gap = glass && compact ? 1 : 2;
+  const groupGap = glass && compact ? 4 : 8;
   return (
     <View
       // `testID` so the scoring-intro / yaku-gallery regression
@@ -354,31 +357,46 @@ function WinningHand({
       style={{ gap: 6, marginTop: 4 }}
     >
       {melds.length > 0 ? <MeldStrip melds={melds} tileWidth={22} tileHeight={30} /> : null}
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap, alignItems: 'center' }}>
-        {concealed.map((t) => {
-          // `sameTile` matches by id (suit/rank + copy), so only the
-          // exact physical winning tile gets the gold frame even when
-          // the winner holds another copy of the same face.
-          const isWin = sameTile(t, winningTile);
-          if (isWin) {
-            return (
-              <View
-                key={tileId(t)}
-                style={{
-                  padding: 2,
-                  borderRadius: 4,
-                  backgroundColor: glass ? 'rgba(216,168,90,0.22)' : '#fff5d6',
-                  borderColor: glass ? GLASS.gold : '#d4a73a',
-                  borderWidth: 1,
-                  boxShadow: glass ? '0 0 12px rgba(216,168,90,0.55)' : undefined,
-                }}
-              >
-                <Tile tile={t} width={tw} height={th} />
-              </View>
-            );
-          }
-          return <Tile key={tileId(t)} tile={t} width={tw} height={th} />;
-        })}
+      <View
+        style={{
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          gap: groupGap,
+          alignItems: 'center',
+        }}
+      >
+        {clusters.map((cluster) => (
+          <View
+            key={cluster.tiles.map(tileId).join('-')}
+            testID="winning-hand-group"
+            style={{ flexDirection: 'row', gap, alignItems: 'center' }}
+          >
+            {cluster.tiles.map((t) => {
+              // `sameTile` matches by id (suit/rank + copy), so only the
+              // exact physical winning tile gets the gold frame even when
+              // the winner holds another copy of the same face.
+              const isWin = sameTile(t, winningTile);
+              if (isWin) {
+                return (
+                  <View
+                    key={tileId(t)}
+                    style={{
+                      padding: 2,
+                      borderRadius: 4,
+                      backgroundColor: glass ? 'rgba(216,168,90,0.22)' : '#fff5d6',
+                      borderColor: glass ? GLASS.gold : '#d4a73a',
+                      borderWidth: 1,
+                      boxShadow: glass ? '0 0 12px rgba(216,168,90,0.55)' : undefined,
+                    }}
+                  >
+                    <Tile tile={t} width={tw} height={th} />
+                  </View>
+                );
+              }
+              return <Tile key={tileId(t)} tile={t} width={tw} height={th} />;
+            })}
+          </View>
+        ))}
       </View>
     </View>
   );

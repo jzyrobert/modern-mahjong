@@ -2,6 +2,9 @@ import {
   type DangerLevel,
   type DangerReason,
   type GameState,
+  type Suit,
+  type ThreatPressureLevel,
+  type ThreatSignal,
   emptyState,
 } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
@@ -9,6 +12,9 @@ import {
   buildReplayDangerSnapshot,
   formatDangerLevel,
   formatDangerReason,
+  formatThreatPressure,
+  formatThreatSignal,
+  formatThreatSuit,
 } from './dangerHeatmapHelpers';
 
 function buildExposedFlushThreatState(): GameState {
@@ -116,5 +122,41 @@ describe('dangerHeatmapHelpers', () => {
     expect(snap.currentDiscard).toBeNull();
     expect(snap.highestDangerTiles).toEqual([]);
     expect(snap.activeThreatSeats).toEqual([]);
+    expect(snap.opponentThreats).toEqual([]);
+    expect(snap.elevatedOpponentThreats).toEqual([]);
+  });
+
+  it('localizes all threat pressure levels, signals, and suits across all 3 locales and exposes elevated threats', () => {
+    const levels: ThreatPressureLevel[] = ['low', 'elevated', 'critical'];
+    const signals: ThreatSignal[] = [
+      'multiple-melds',
+      'three-plus-melds',
+      'exposed-flush-tell',
+      'all-triplets-tell',
+      'late-wall-pressure',
+      'early-middle-discards',
+      'heavy-offsuit-discards',
+    ];
+    const suits: Suit[] = ['man', 'pin', 'sou'];
+    for (const locale of ['en', 'zh-HK', 'zh-Hans'] as const) {
+      for (const lvl of levels) {
+        expect(formatThreatPressure(lvl, locale).trim().length).toBeGreaterThan(0);
+      }
+      for (const sig of signals) {
+        expect(formatThreatSignal(sig, locale).trim().length).toBeGreaterThan(0);
+      }
+      for (const suit of suits) {
+        expect(formatThreatSuit(suit, locale).trim().length).toBeGreaterThan(0);
+      }
+    }
+
+    const snap = buildReplayDangerSnapshot(buildExposedFlushThreatState(), 0);
+    expect(snap.opponentThreats.length).toBe(3);
+    expect(snap.elevatedOpponentThreats.length).toBeGreaterThan(0);
+    const seat1 = snap.elevatedOpponentThreats.find((th) => th.seat === 1);
+    expect(seat1).toBeDefined();
+    expect(seat1?.pressureLevel).toBe('critical');
+    expect(seat1?.suspectedFlushSuit).toBe('man');
+    expect(seat1?.estimatedTenpaiPct).toBeGreaterThan(50);
   });
 });

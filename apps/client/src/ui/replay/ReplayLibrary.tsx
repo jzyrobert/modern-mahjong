@@ -24,6 +24,7 @@ import {
   triggerRawReplayDownload,
   uploadCloudReplay,
 } from '../../replay/cloud';
+import { canDownloadLocalReplay, downloadLocalReplayJson } from '../../replay/exportFile';
 import { REPLAY_FILTERS, type ReplayFilter, filterReplayHeaders } from '../../replay/filter';
 import {
   approximateStorageBytes,
@@ -50,7 +51,7 @@ import { HOVER_TRANSITION, MENU, TYPE, glass, heading } from '../menu/theme';
 import { SEAT_WIND_GLYPH } from '../winds';
 import { ConfirmDeleteSheet } from './ConfirmDeleteSheet';
 import { ReplayImportModal } from './ReplayImportModal';
-import { ShareLinkIcon } from './icons';
+import { ExportIcon, ShareLinkIcon } from './icons';
 import { summarise, summaryLine } from './summary';
 
 /**
@@ -161,6 +162,24 @@ export function ReplayLibrary() {
     }
     setTimeout(() => setShareToast(null), 3000);
   }, []);
+
+  const onDownloadLocalReplay = useCallback(
+    (id: string) => {
+      const rec = loadRecord(id);
+      if (!rec) {
+        setShareToast('Replay could not be read from storage.');
+        setTimeout(() => setShareToast(null), 2800);
+        return;
+      }
+      const res = downloadLocalReplayJson(rec);
+      if (res.ok) {
+        setShareToast(t.replaysDownloadedToast);
+        setTimeout(() => setShareToast(null), 2600);
+      }
+    },
+    [t.replaysDownloadedToast],
+  );
+  const localDownloadAvailable = canDownloadLocalReplay();
 
   const filteredHeaders = useMemo(
     () => filterReplayHeaders(headers, filter, query),
@@ -442,6 +461,9 @@ export function ReplayLibrary() {
                         header={h}
                         onOpen={() => onOpenReplay(h.id)}
                         onShare={() => void onShareReplay(h.id)}
+                        onDownload={
+                          localDownloadAvailable ? () => onDownloadLocalReplay(h.id) : undefined
+                        }
                         onDeleted={refresh}
                       />
                     ))}
@@ -806,11 +828,13 @@ function ReplayRow({
   header,
   onOpen,
   onShare,
+  onDownload,
   onDeleted,
 }: {
   header: ReplayHeader;
   onOpen: () => void;
   onShare: () => void;
+  onDownload?: (() => void) | undefined;
   onDeleted: () => void;
 }) {
   const winner = winnerOf(header);
@@ -942,6 +966,27 @@ function ReplayRow({
           >
             <ShareLinkIcon size={14} color={MENU.text2} />
           </Pressable>
+          {onDownload ? (
+            <Pressable
+              testID="download-local-replay"
+              onPress={onDownload}
+              accessibilityRole="button"
+              accessibilityLabel={`Download JSON for replay from ${dateLabel}`}
+              hitSlop={6}
+              style={({ pressed }) => ({
+                width: 32,
+                height: 32,
+                borderRadius: 999,
+                alignItems: 'center',
+                justifyContent: 'center',
+                borderWidth: 1,
+                borderColor: pressed ? MENU.goldEdge : MENU.hairlineSoft,
+                backgroundColor: pressed ? MENU.goldTint : 'transparent',
+              })}
+            >
+              <ExportIcon size={14} color={MENU.text2} />
+            </Pressable>
+          ) : null}
           <Pressable
             onPress={onDelete}
             accessibilityRole="button"

@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
 import { resolveServerHost } from '../../net/server-host';
 import { parseShareParam, triggerRawReplayDownload } from '../../replay/cloud';
+import { canDownloadLocalReplay, downloadLocalReplayJson } from '../../replay/exportFile';
 import { usePlayback } from '../../replay/playback';
 import { ReplayTable3D, replayHudLayout } from '../../three/entry';
 import { Tile } from '../Tile';
@@ -136,6 +137,16 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
           triggerRawReplayDownload(resolveServerHost(), sharedReplayId);
         }
       : undefined);
+  const handleDownloadLocal =
+    !handleDownloadRaw && canDownloadLocalReplay()
+      ? () => {
+          downloadLocalReplayJson({
+            header: playback.header,
+            frames: [...playback.rawFrames],
+            bookmarks: [...playback.bookmarks],
+          });
+        }
+      : undefined;
 
   const me = povSeat(pov, header.localSeat);
   const positions = useMemo(() => positionMapFor(pov, header.localSeat), [pov, header.localSeat]);
@@ -284,6 +295,27 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
             >
               <Text style={{ fontSize: 11, fontWeight: '800', color: MENU.goldHi }}>
                 {t.replaysDownloadJson}
+              </Text>
+            </Pressable>
+          ) : handleDownloadLocal ? (
+            <Pressable
+              testID="download-local-replay"
+              accessibilityRole="button"
+              accessibilityLabel={t.replaysDownloadFile}
+              onPress={handleDownloadLocal}
+              style={({ pressed }) => ({
+                height: buttonSize,
+                paddingHorizontal: landscape ? 10 : 12,
+                borderRadius: 999,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: pressed ? 'rgba(255,255,255,0.14)' : MENU.glassBg,
+                borderWidth: 1,
+                borderColor: MENU.hairline,
+              })}
+            >
+              <Text style={{ fontSize: 11, fontWeight: '800', color: MENU.text2 }}>
+                {t.replaysDownloadFile}
               </Text>
             </Pressable>
           ) : null}
