@@ -177,7 +177,7 @@ Rules:
   still table or settled menu hero costs 0 GPU frames and 0 idle rAF ticks,
   and pauses immediately on `visibilitychange: hidden`. The Three.js scene
   modules are also lazy-loaded behind dynamic imports so non-3D routes
-  (`/learn`, `/tiles`, `/puzzle`) and initial menu paint avoid parsing `three`.
+  (`/learn`, `/tiles`, `/puzzle`, `/calculator`) and initial menu paint avoid parsing `three`.
 - **Anything that must move with scrolled DOM is DOM.** A canvas that
   chases scroll events (re-aiming a camera from a scroll listener) is
   redrawn a frame or more behind the compositor-scrolled page on a real
@@ -349,13 +349,15 @@ feature agent's.
   `_helpers-three-table.ts`) and balanced across all four CI shards in
   `playwright.config.ts`.
 - Legacy specs pin `classic` in `e2e/_helpers.ts` and keep running,
-  including Wave 4–16 feature specs (`wave45-features.spec.ts` in `shard-1`,
-  `wave6-features.spec.ts` & `wave1415-features.spec.ts` in `shard-2`,
-  `wave78-features.spec.ts` & `wave16-features.spec.ts` in `shard-3`,
-  `wave910-features.spec.ts` in `shard-4`), plus 3D tutorial regression
-  coverage in `wave13-features.spec.ts` (`shard-1`) and
-  `wave16-features.spec.ts` (`shard-3`). Multi-route Lighthouse CI (`apps/client/lighthouserc.json`) audits `/`, `/learn`,
-  `/tiles`, and `/puzzle`. Biome enforces `noExplicitAny: "error"` across
-  the repo, `apps/client/src/ui/ariaChecked.test.ts` guards ARIA
-  `aria-checked` attributes on `switch`/`checkbox`/`radio` controls, and
+  including Wave 4–17 feature specs (`wave45-features.spec.ts` &
+  `wave17-features.spec.ts` in `shard-1`, `wave6-features.spec.ts` &
+  `wave1415-features.spec.ts` in `shard-2`, `wave78-features.spec.ts` &
+  `wave16-features.spec.ts` in `shard-3`, `wave910-features.spec.ts` in
+  `shard-4`), plus 3D tutorial regression coverage in
+  `wave13-features.spec.ts` (`shard-1`) and `wave16-features.spec.ts`
+  (`shard-3`). Multi-route Lighthouse CI (`apps/client/lighthouserc.json`)
+  audits `/`, `/learn`, `/tiles`, `/puzzle`, and `/calculator`. Biome
+  enforces `noExplicitAny: "error"` across the repo,
+  `apps/client/src/ui/ariaChecked.test.ts` guards ARIA `aria-checked`
+  attributes on `switch`/`checkbox`/`radio` controls, and
   `apps/client/src/docs-links.test.ts` guards documentation links/paths.

@@ -16,16 +16,19 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   `computeDiscardDangerMap` / `assessTileDanger` / `summarizeFrameDanger`
   (`danger.ts`), replay analysis + `analyzeMatchFrames` /
   `buildDecisionHeatmap` / `compareSeatAccuracy` /
-  `evaluateHandEfficiency`, compact hand notation (`notation.ts`) +
-  custom hand scoring sandbox (`sandbox.ts`), `generateTacticalPuzzle`
+  `evaluateHandEfficiency`, compact hand notation (`notation.ts` with
+  `+ <tile>` winning-tile suffix & `normalizeHandNotation`) + custom hand
+  scoring sandbox (`sandbox.ts`), searchable 33-rule scoring catalog
+  (`searchScoringRules` in `scoring-catalog.ts`), `generateTacticalPuzzle`
   (incl. `'claim-or-pass'`), and `DRILL_CATEGORIES`.
 - `packages/protocol` — wire contract (`ServerMessage` / `ClientMessage`
-  unions + zod schemas, `extendedYaku` rules, `matchSummary`,
+  unions + zod schemas with bidirectional compile-time type-parity audit
+  in `test/protocol.test.ts`, `extendedYaku` rules, `matchSummary`,
   `resetMatch`, `transferHost`/`kickSeat`, enriched `lobbySummarySchema`).
 - `packages/bots` — opponent strategies (incl. rules-aware `strongBot`
   with suji, turn-recency, special-hand 7-pairs/13-orphans, wait-shape,
   low-wall endgame folding & `海底`/`河底` calibration, guarded by
-  `test/calibration.test.ts`).
+  `test/calibration.test.ts` incl. 16-hand 4-wind `一雀` stress suite).
 - `packages/match-session` — engine wrapper used by both the server and
   the solo client transport; owns versioned snapshot / restore
   (`snapshotVersion: 1` via `migrateMatchSessionSnapshot`), `resetMatch`,
@@ -40,10 +43,12 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   `LandscapeShell.tsx`, and `MobileShell.tsx`. Supports typed i18n
   (`src/i18n/`: `en` / `zh-HK` / `zh-Hans` + Cantonese/Mandarin claim
   terminology) and opt-in high-contrast `tileAssist`. Additional routes:
-  `/puzzle` (daily & random tactical puzzles + streaks), `/learn`
-  (interactive beginner course), `/tiles` (pocket tile guide), `/replays`
-  (local replay library + search/filter + interactive Replay Review +
-  player), and `/stats` (local personal stats & yaku checklist).
+  `/puzzle` (daily & random tactical puzzles + streaks), `/calculator`
+  (zero-3D interactive HK Mahjong Hand Calculator & scoring sandbox),
+  `/learn` (interactive beginner course), `/tiles` (pocket tile guide),
+  `/replays` (local + community replay library with Mode/Min-Faan filter
+  chips + interactive Replay Review + multi-hand match breakdown + player),
+  and `/stats` (local personal stats & yaku checklist).
   Sounds, animations, and recorder hooks fan in through
   `transport-context.tsx` (universal, not per-shell) — that's also where
   engine events (`drew`, `discarded`, `opened`, `claimsResolved`,
