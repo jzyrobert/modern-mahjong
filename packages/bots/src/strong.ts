@@ -178,8 +178,12 @@ export const strongBot: Bot<'strong'> = {
 
     const lateWall = pub.wallRemaining <= 24;
     const veryLateWall = pub.wallRemaining <= 12;
+    const endgameWall = pub.wallRemaining <= 8;
+    const haiteiWindow = pub.wallRemaining <= 4;
     const foldThreshold = isExponential ? 1.55 : 1.8;
-    const folding = maxThreat >= foldThreshold && lateWall && minShanten >= 2;
+    // In the final 8 wall tiles (<=2 draws per seat), a >=2-shanten hand cannot
+    // realistically complete in time; fold defensively even against moderate threats.
+    const folding = minShanten >= 2 && ((maxThreat >= foldThreshold && lateWall) || endgameWall);
     const pushing = minShanten === 0 && !allMinDead;
     const faanWeight = pub.rules.faanMin >= 5 ? 2.4 : pub.rules.faanMin >= 3 ? 1.6 : 0.6;
     const expYakuBoost = isExponential && pushing ? 1.15 : 1.0;
@@ -225,6 +229,10 @@ export const strongBot: Bot<'strong'> = {
         // Late-wall safe tenpai retention (keishiki-tenpai): when <= 12 tiles remain,
         // prefer safe tenpai discards over risky live-middle discards while holding tenpai.
         const keishikiBonus = veryLateWall && c.shanten === 0 && c.danger <= 2.0 ? 6.0 : 0;
+        // Final-cycle的海底撈月 / 河底撈魚 (+1 faan on last tile) awareness: hold live
+        // tenpai during the last rotation (wall <= 4) so the +1 last-tile faan can unlock wins.
+        const haiteiBonus =
+          haiteiWindow && c.shanten === 0 && c.ukeire > 0 && pub.rules.faanMin >= 1 ? 8.0 : 0;
         const baseDangerWeight =
           veryLateWall && pushing ? 0.65 : pushing ? 0.15 : maxThreat >= 1.5 ? 0.85 : 0.35;
         utility =
@@ -232,7 +240,8 @@ export const strongBot: Bot<'strong'> = {
           ukeireBonus +
           yakuBonus +
           waitShapeBonus +
-          keishikiBonus -
+          keishikiBonus +
+          haiteiBonus -
           c.danger * baseDangerWeight * expDangerMult;
       }
       utility += c.tieBreak * 0.001;
@@ -261,8 +270,9 @@ export const strongBot: Bot<'strong'> = {
     const threats = assessThreats(pub);
     const maxThreat = Math.max(0, ...threats.map((t) => t.level));
 
-    // Don't open a far-from-tenpai hand late against a dangerous opponent.
-    const lateFold = maxThreat >= 2 && pub.wallRemaining <= 16 && beforeShanten >= 2;
+    // Don't open a far-from-tenpai hand late against a dangerous opponent or in endgame (wall <= 8).
+    const lateFold =
+      beforeShanten >= 2 && ((maxThreat >= 2 && pub.wallRemaining <= 16) || pub.wallRemaining <= 8);
     if (lateFold) return { kind: 'pass' };
 
     // Preserve concealed special-hand pursuits (七對子 <= 1-shanten or 十三幺 <= 2-shanten).
@@ -279,9 +289,23 @@ export const strongBot: Bot<'strong'> = {
       const after = removeFirstFace(removeFirstFace(removeFirstFace(pub.hand, tile), tile), tile);
       if (claimFitsFaanStrategy(pub, 'gang', tile, after)) {
         const shAfter = shanten({ hand: after, exposedMelds: exposed + 1, ...special });
-        if (shAfter <= beforeShanten) return { kind: 'gang' };
+        const gangUkeire =
+          shAfter >= 0
+            ? ukeire({ hand: after, exposedMelds: exposed + 1, ...special, visible })
+            : 1;
+        if (
+          shAfter <= beforeShanten &&
+          gangUkeire > 0 &&
+          !(pub.wallRemaining <= 8 && shAfter >= 2)
+        ) {
+          return { kind: 'gang' };
+        }
       }
     }
+
+    // With 0 tiles left in the draw wall, opening chi/peng can never draw again
+    // and only forces a risky discard with zero win equity.
+    if (pub.wallRemaining === 0) return { kind: 'pass' };
 
     if (legal.includes('peng')) {
       const after = removeFirstFace(removeFirstFace(pub.hand, tile), tile);
@@ -309,8 +333,8 @@ export const strongBot: Bot<'strong'> = {
             return { kind: 'peng' };
           }
         } else if (
-          evalAfter.shanten < beforeShanten ||
-          (isYakuhai && evalAfter.shanten === beforeShanten && evalAfter.ukeire > 0)
+          evalAfter.ukeire > 0 &&
+          (evalAfter.shanten < beforeShanten || (isYakuhai && evalAfter.shanten === beforeShanten))
         ) {
           return { kind: 'peng' };
         }
@@ -327,7 +351,7 @@ export const strongBot: Bot<'strong'> = {
         const after = removeFirstFace(removeFirstFace(pub.hand, a), b);
         if (!claimFitsFaanStrategy(pub, 'chi', tile, after)) continue;
         const evalAfter = bestPostDiscardEval(after, exposed + 1, special, visible);
-        if (evalAfter.shanten >= beforeShanten) continue;
+        if (evalAfter.shanten >= beforeShanten || evalAfter.ukeire === 0) continue;
         const score = evalAfter.ukeire * 1.5 + yakuPotential(after, pub) * 2.0;
         if (
           evalAfter.shanten < bestShanten ||
@@ -648,13 +672,25 @@ function claimFitsFaanStrategy(
     seat: pub.seat,
   };
   const melds = pub.melds[pub.seat];
+  const sWind = seatWindFor(pub.dealer, pub.seat);
   let guaranteedFaan = 0;
   for (const m of melds) {
     if (m.kind !== 'chi' && m.tiles[0] && isYakuhaiFace(m.tiles[0], yakuhaiCtx)) {
-      guaranteedFaan += 1;
+      const f = m.tiles[0];
+      guaranteedFaan +=
+        f.kind === 'honor' && f.honor === pub.prevailingWind && f.honor === sWind ? 2 : 1;
     }
   }
   if (claimKind !== 'chi' && isYakuhaiFace(claimedTile, yakuhaiCtx)) {
+    guaranteedFaan +=
+      claimedTile.kind === 'honor' &&
+      claimedTile.honor === pub.prevailingWind &&
+      claimedTile.honor === sWind
+        ? 2
+        : 1;
+  }
+  // In the final draw rotation (wall 1..4), 海底撈月 / 河底撈魚 adds +1 potential faan.
+  if (pub.wallRemaining >= 1 && pub.wallRemaining <= 4) {
     guaranteedFaan += 1;
   }
   if (pub.rules.extendedYaku) {

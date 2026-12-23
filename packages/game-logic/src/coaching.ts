@@ -44,6 +44,31 @@ export function getTurnCoachingHint(state: GameState, seat: Seat): TurnCoachingH
   const exposedMelds = state.melds[seat].length;
   const special = specialShapeOptionsFromRules(state.rules);
 
+  if (state.phase === 'resolved') {
+    const currentShanten = hand.length > 0 ? shanten({ hand, exposedMelds, ...special }) : 8;
+    return {
+      seat,
+      kind: 'wait',
+      recommendedTiles: [],
+      shanten: currentShanten,
+      ukeire: 0,
+      summary: 'Hand complete.',
+      waits: [],
+    };
+  }
+
+  if (hand.length === 0) {
+    return {
+      seat,
+      kind: 'wait',
+      recommendedTiles: [],
+      shanten: 8,
+      ukeire: 0,
+      summary: 'Waiting for hand to start.',
+      waits: [],
+    };
+  }
+
   // Active discard turn for `seat` after drawing (or claiming).
   if (state.phase === 'turn' && state.turn === seat && state.hasDrawn && hand.length > 0) {
     // 1. Check for legal self-draw win (requires a real draw, winning shape, and >= faanMin).

@@ -105,7 +105,7 @@ export function isTerminalOrHonor(t: Tile): boolean {
 
 /** Stable order suitable for hand display: man < pin < sou < honors; within suit by rank then copy. */
 export function tileOrder(t: Tile): number {
-  return tileId(t);
+  return faceKey(t) * 4 + (t.copy ?? 0);
 }
 
 export function sortHand(tiles: readonly Tile[]): Tile[] {

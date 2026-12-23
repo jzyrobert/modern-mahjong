@@ -353,6 +353,13 @@ function buildYakuhaiTimingDrill(seedKey: string, rand: () => number): YakuhaiTi
     if (probe.bestClaim.kind !== expectedKind) continue;
     const analysis = analyzeClaimDecision(state, 0, probe.bestClaim);
     if (analysis.grade !== 'optimal') continue;
+    const altClaim: Claim =
+      probe.bestClaim.kind === 'pass'
+        ? (probe.options.find((o) => o.claim.kind !== 'pass')?.claim ?? { kind: 'pass' })
+        : { kind: 'pass' };
+    if (altClaim.kind === probe.bestClaim.kind) continue;
+    const altEval = analyzeClaimDecision(state, 0, altClaim);
+    if (altEval.grade === 'optimal') continue;
 
     return {
       kind: 'claim-or-pass',
