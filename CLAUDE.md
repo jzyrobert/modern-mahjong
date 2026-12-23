@@ -37,10 +37,12 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   unions + zod schemas with bidirectional compile-time type-parity audit
   in `test/protocol.test.ts`, `extendedYaku` rules, `matchSummary`,
   `resetMatch`, `transferHost`/`kickSeat`, enriched `lobbySummarySchema`,
-  `REPLAY_MAX_BYTES = 256 KiB` & compact `delta-v1` cloud replay schema).
+  `REPLAY_MAX_BYTES = 256 KiB`, `cloudReplayListResponseSchema`
+  (`totalCount`/`hasMore`), & compact `delta-v1` cloud replay schema).
 - `packages/bots` — opponent strategies (incl. rules-aware `strongBot`
   with suji, turn-recency, special-hand 7-pairs/13-orphans, wait-shape,
-  critical-threat flush defense, low-wall endgame folding & `海底`/`河底`
+  critical-threat flush defense, `gradeTenpaiHand` push/fold & claim
+  discipline, low-wall endgame folding & `海底`/`河底`
   calibration, guarded by `test/calibration.test.ts` incl. 16-hand 4-wind
   `一雀` & 12-hand `classic-3faan` `strongBot` vs `heuristicBot` stress suites).
 - `packages/match-session` — engine wrapper used by both the server and
@@ -67,7 +69,8 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   odds + `"Explore in Calculator"` bridge), `/calculator`
   (zero-3D interactive HK Mahjong Hand Calculator & scoring sandbox with
   visual winning-hand decomposition, shanten hand structure breakdown,
-  1-tile hand upgrade swaps, situational win context toggles (`lastTile`,
+  Tenpai Quality Grade badge (`tenpaiPreviewHelpers.ts`), 1-tile hand
+  upgrade swaps, situational win context toggles (`lastTile`,
   `robbingKong`, `gangReplacementCount`), interactive next-draw
   probability & what-if discard explorer, shareable `/calculator?h=...`
   deep links (`+ <tile>` & situational params) & `"Open in Calculator"`

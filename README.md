@@ -49,15 +49,17 @@ packages/
   protocol/       # Shared client ↔ server message types, `PROTOCOL_VERSION`,
                   # structured `matchSummary`, `extendedYaku` wire sync, in-room
                   # `resetMatch`, host `transferHost`/`kickSeat`, enriched
-                  # `lobbySummarySchema`, `REPLAY_MAX_BYTES = 256 KiB` &
+                  # `lobbySummarySchema`, `REPLAY_MAX_BYTES = 256 KiB`,
+                  # `cloudReplayListResponseSchema` (`totalCount`/`hasMore`) &
                   # compact `delta-v1` replay upload schema (`encoding`,
                   # `summary`, `compactFrames`), strict zod schemas
                   # (`clientMessageSchema`, `serverMessageSchema`) & bidirectional
                   # compile-time type-parity audit (`protocol.test.ts`)
   bots/           # AI strategies (simple / heuristic / rules-aware strong with
                   # suji, turn-recency, special-hand 7-pairs/13-orphans, wait-shape,
-                  # critical-threat flush defense, low-wall endgame folding &
-                  # 海底/河底 awareness / passive) with
+                  # critical-threat flush defense, `gradeTenpaiHand` tenpai
+                  # quality push/fold & claim discipline, low-wall endgame folding
+                  # & 海底/河底 awareness / passive) with
                   # kong support, 4-tier calibration guardrails, 16-hand 4-wind
                   # (`一雀`) & 12-hand `classic-3faan` `strongBot` vs
                   # `heuristicBot` stress suites & `PublicPlayerView`
@@ -82,8 +84,10 @@ apps/
                   # security/CORS/`X-Request-Id`/URL-normalization & malformed
                   # percent-encoding middleware, bounded-memory
                   # `SlidingWindowLimiter`, filtered/rate-limited `GET /lobbies`
-                  # & `GET`/`HEAD /lobbies/summary`, hardened `POST/GET/HEAD
-                  # /replays` (plus `GET`/`HEAD /replays/:id/raw` portable JSON
+                  # (with chunked `<=128`-key DO stale-room pruning & `alarm()`
+                  # cleanup in `LobbyRegistry.ts`) & `GET`/`HEAD /lobbies/summary`,
+                  # hardened `POST/GET/HEAD /replays` (with batched
+                  # `totalCount`/`hasMore` pagination + `GET`/`HEAD /replays/:id/raw`
                   # download with `Content-Disposition` & `ETag`/`304`) with
                   # `?mode=`/`?minFaan=`/`?q=`/`?sort=` filters (with SQL
                   # `COALESCE` parity across `full` & `delta-v1` envelopes up to
@@ -110,9 +114,10 @@ apps/
                   # Routes: `/` (lobby + Quick Match + live online activity pill
                   # + filtered lobby browser + invite links/QR), `/match` (one-tap
                   # rule presets, host moderation controls, opt-in solo
-                  # `CoachingHintBar` with yaku path targets + `H` hotkey, desktop
-                  # `ShortcutsModal` via `?`, live Tenpai Faan Preview + wait-shape
-                  # badges, live Spectator DVR rewind controls, Match-End Podium +
+                  # `CoachingHintBar` with yaku path targets, Tenpai Quality Grade
+                  # chip & `H` hotkey, desktop `ShortcutsModal` via `?`, live
+                  # Tenpai Faan Preview + wait-shape & Tenpai Quality Grade
+                  # badges + dead/min-faan callouts, live Spectator DVR rewind controls, Match-End Podium +
                   # in-room Rematch + decomposed winning-hand grouping,
                   # tap-to-expand scoring explanations (`scoreRuleTooltip.ts`) &
                   # `"Open in Calculator"` win bridge in `ResultPanel` +
@@ -122,8 +127,8 @@ apps/
                   # better?"` discard comparison + `"Explore in Calculator"`
                   # bridge + streaks), `/calculator` (zero-3D interactive HK Mahjong Hand
                   # Calculator & scoring sandbox with presets, visual winning-hand
-                  # decomposition & shanten hand structure breakdown, 1-tile hand
-                  # upgrade swaps, situational win context switches, interactive
+                  # decomposition & shanten hand structure breakdown, Tenpai
+                  # Quality Grade badge, 1-tile hand upgrade swaps, situational win context switches, interactive
                   # next-draw probability & what-if discard explorer, shareable
                   # `/calculator?h=...` deep links with `+ <tile>` & situational
                   # param support, compact notation & 34-tile palette), `/learn`
