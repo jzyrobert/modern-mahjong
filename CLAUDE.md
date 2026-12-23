@@ -16,8 +16,9 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   `computeDiscardDangerMap` / `assessTileDanger` / `summarizeFrameDanger`
   (`danger.ts`), replay analysis + `analyzeMatchFrames` /
   `buildDecisionHeatmap` / `compareSeatAccuracy` /
-  `evaluateHandEfficiency`, `generateTacticalPuzzle` (incl.
-  `'claim-or-pass'`), and `DRILL_CATEGORIES`.
+  `evaluateHandEfficiency`, compact hand notation (`notation.ts`) +
+  custom hand scoring sandbox (`sandbox.ts`), `generateTacticalPuzzle`
+  (incl. `'claim-or-pass'`), and `DRILL_CATEGORIES`.
 - `packages/protocol` — wire contract (`ServerMessage` / `ClientMessage`
   unions + zod schemas, `extendedYaku` rules, `matchSummary`,
   `resetMatch`, `transferHost`/`kickSeat`, enriched `lobbySummarySchema`).
@@ -476,9 +477,11 @@ short edge is near the breakpoint and the keyboard opens.
   Drills, Replay Opening-Hand Efficiency, desktop `ShortcutsModal` `?` &
   `H` hotkey — `shard-4`), `apps/client/e2e/wave13-features.spec.ts` (3D
   tutorial `phone-small` `TurnChip` suppression & `phone-landscape`
-  tight-card fit — `shard-1`), and `apps/client/e2e/wave1415-features.spec.ts`
+  tight-card fit — `shard-1`), `apps/client/e2e/wave1415-features.spec.ts`
   (Replay Discard Danger Heatmap, Yaku Coaching Targets, `/learn` & `/tiles`
-  `zh-HK` i18n — `shard-2`). Multi-route Lighthouse CI
+  `zh-HK` i18n — `shard-2`), and `apps/client/e2e/wave16-features.spec.ts`
+  (Multi-Hand Replay Match Breakdown & Desktop Tutorial Soft Keep-Outs —
+  `shard-3`). Multi-route Lighthouse CI
   (`apps/client/lighthouserc.json`) checks `/`, `/learn`, `/tiles`, and
   `/puzzle`. `.github/dependabot.yml` guards Expo SDK 54 compatibility by
   ignoring major-version bumps on SDK-pinned Expo/React/Babel packages.

@@ -147,11 +147,13 @@ Worker endpoints & observability:
   fresh 5-char match code (`{ matchCode, created }`). Protected by
   per-IP sliding-window rate limiting (returns `429` + `Retry-After` on
   burst abuse; same limiter guards `POST /stats/event`).
-- `POST /replays` / `GET /replays?q=&sort=recent|views&offset=&limit=` /
+- `POST /replays` /
+  `GET /replays?q=&mode=&minFaan=&sort=recent|views&offset=&limit=` /
   `GET` & `HEAD /replays/:id` — cloud replay share links stored in D1
   (`0003_replays.sql`, 128 KiB streaming cap, `REPLAY_MAX_FRAMES = 2_000`
   and recursive prototype-pollution rejection, validated query bounds
-  `limit <= 50` / `offset <= 10_000` / `q.length <= 120`, metadata list
+  `limit <= 50` / `offset <= 10_000` / `q.length <= 120` + SQLite/D1
+  `?mode=solo|online|lan` & `?minFaan=0..100` filters, metadata list
   with lightweight `handsCount`/`maxFaan`/`mode` extraction, strong `ETag`
   + `If-None-Match` (incl. `*`) → `304 Not Modified` short-circuit before
   D1, bounded 60 s per-`(IP, replayId)` view-count deduplication,
@@ -188,9 +190,11 @@ Worker endpoints & observability:
   10,000-key memory cap with expired-bucket sweeps + FIFO eviction.
   `[observability]` (`enabled = true` in `apps/server/wrangler.toml`,
   `compatibility_date = "2025-12-01"`, deployed via `wrangler@3.114.17` on
-  Node 24 GitHub Actions) + structured JSON logging (`apps/server/src/log.ts`)
-  and `X-Request-Id` response/log correlation capture room lifecycle and
-  error events in Cloudflare Workers Logs.
+  Node 24 GitHub Actions) + structured JSON logging (`apps/server/src/log.ts`,
+  including `MatchSession.getDiagnostics()` snapshots on `room_start`,
+  `room_close`, `room_ws_error`, and `room_dissolved`) and `X-Request-Id`
+  response/log correlation capture room lifecycle and error events in
+  Cloudflare Workers Logs.
 
 - The database already exists (created out of band; its id is in
   `wrangler.toml`), and deploying a Worker with a D1 binding needs only

@@ -22,10 +22,13 @@ packages/
                   # `summarizeFrameDanger`) + hand-efficiency simulator
                   # (analyzeDiscardDecision / analyzeClaimDecision /
                   # buildDecisionHeatmap / compareSeatAccuracy /
-                  # evaluateHandEfficiency), tactical puzzles & skill drills
-                  # (generateTacticalPuzzle incl. claim-or-pass, DRILL_CATEGORIES),
-                  # deterministic `reduce(state, action, nowMs?)`. Driven by a
-                  # state-scoped XState v5 machine — see `docs/state-diagram.md`.
+                  # evaluateHandEfficiency), compact hand notation
+                  # (`parseHandNotation` / `formatHandNotation`), custom hand
+                  # scoring sandbox (`evaluateCustomHand`), tactical puzzles &
+                  # skill drills (generateTacticalPuzzle incl. claim-or-pass,
+                  # DRILL_CATEGORIES), deterministic `reduce(state, action,
+                  # nowMs?)`. Driven by a state-scoped XState v5 machine — see
+                  # `docs/state-diagram.md`.
   protocol/       # Shared client ↔ server message types, `PROTOCOL_VERSION`,
                   # structured `matchSummary`, `extendedYaku` wire sync, in-room
                   # `resetMatch`, host `transferHost`/`kickSeat`, enriched
@@ -40,19 +43,22 @@ packages/
                   # auth, host `transferHost`/`kickSeat` (with kick-token revocation),
                   # clean spectator↔seat transitions, live spectator rewind ring
                   # buffer (`recentFrames`, max 24 projected frames), `resetMatch`
-                  # rematches, hidden-info state projection, reconnect grace,
-                  # `serverMessageSchema` contract & adversarial stress tests
+                  # rematches, structured `getDiagnostics()`, hidden-info state
+                  # projection, reconnect grace, `serverMessageSchema` contract
+                  # & adversarial stress tests
 apps/
   server/         # partyserver Worker (online matches + 30-min abandoned-room
-                  # DO TTL cleanup + bounded per-socket rate-limit hygiene,
+                  # DO TTL cleanup + bounded per-socket rate-limit hygiene +
+                  # structured `MatchSession.getDiagnostics()` lifecycle logs,
                   # authoritative match-complete D1 telemetry, unified `http.ts`
                   # security/CORS/`X-Request-Id` middleware, bounded-memory
                   # `SlidingWindowLimiter`, filtered/rate-limited `GET /lobbies`
                   # & `GET`/`HEAD /lobbies/summary`, hardened `POST/GET/HEAD
-                  # /replays` with query bounds, view dedup, `REPLAY_MAX_FRAMES
-                  # = 2_000`, prototype-pollution check & ETag/`304`, `GET`/`HEAD
-                  # /health`, edge-cached `/stats/summary` + replay metrics +
-                  # SQL migration parity & 500-room stress suites + `[observability]`)
+                  # /replays` with `?mode=`/`?minFaan=`/`?q=`/`?sort=` filters,
+                  # view dedup, `REPLAY_MAX_FRAMES = 2_000`, prototype-pollution
+                  # check & ETag/`304`, `GET`/`HEAD /health`, edge-cached
+                  # `/stats/summary` + replay metrics + SQL migration parity &
+                  # 500-room stress suites + `[observability]`)
   client/         # Expo Router + Metro offline PWA — one codebase for web
                   # (lazy-loaded Three.js 3D default incl. 3D spectators + classic
                   # fallback via react-native-web, `manifest.webmanifest` + `sw.js`,
