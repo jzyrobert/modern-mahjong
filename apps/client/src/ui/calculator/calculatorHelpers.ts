@@ -6,6 +6,7 @@ import {
   type GameState,
   HONORS,
   type HandStructureBreakdown,
+  type HandUpgradeSuggestion,
   type Meld,
   type ParseHandNotationResult,
   type RuleConfig,
@@ -136,12 +137,17 @@ export const CALCULATOR_PALETTE_GROUPS: readonly PaletteGroup[] = [
   },
 ];
 
+export type KongReplacementCount = 0 | 1 | 2;
+
 export interface CalculatorContext {
   selfDraw: boolean;
   seatWind: Wind;
   prevailingWind: Wind;
   extendedYaku: boolean;
   hkExponential: boolean;
+  lastTile: boolean;
+  robbingKong: boolean;
+  gangReplacementCount: KongReplacementCount;
 }
 
 export const DEFAULT_CALCULATOR_CONTEXT: CalculatorContext = {
@@ -150,6 +156,9 @@ export const DEFAULT_CALCULATOR_CONTEXT: CalculatorContext = {
   prevailingWind: 'E',
   extendedYaku: false,
   hkExponential: false,
+  lastTile: false,
+  robbingKong: false,
+  gangReplacementCount: 0,
 };
 
 export type ParsedHandOk = Extract<ParseHandNotationResult, { ok: true }>;
@@ -253,6 +262,24 @@ export function removeConcealedTileAt(concealed: readonly Tile[], index: number)
   return [...concealed.slice(0, index), ...concealed.slice(index + 1)];
 }
 
+/**
+ * Apply a one-tile hand upgrade swap (`dropTile` -> `addFace`) to a concealed hand.
+ * Removes the first concealed tile matching `dropTile`'s face and appends one copy
+ * of `addFace` using the lowest unused copy index (`0..3`), returning `null` if
+ * `dropTile` is absent or `addFace` would exceed the 4-copy / 14-tile cap.
+ */
+export function applyHandUpgradeSwap(
+  concealed: readonly Tile[],
+  melds: readonly Meld[],
+  upgrade: Pick<HandUpgradeSuggestion, 'dropTile' | 'addFace'>,
+): Tile[] | null {
+  const dropKey = faceKey(upgrade.dropTile);
+  const idx = concealed.findIndex((t) => faceKey(t) === dropKey);
+  if (idx < 0) return null;
+  const remaining = removeConcealedTileAt(concealed, idx);
+  return appendTileToHand(remaining, melds, upgrade.addFace);
+}
+
 /** Build the `@mahjong/game-logic` `RuleConfig` from calculator context toggles. */
 export function buildCalculatorRules(opts: {
   extendedYaku: boolean;
@@ -292,6 +319,9 @@ export function evaluateCalculatorNotation(
     selfDraw: ctx.selfDraw,
     seatWind: ctx.seatWind,
     prevailingWind: ctx.prevailingWind,
+    lastTile: ctx.lastTile,
+    robbingKong: ctx.robbingKong,
+    gangReplacementCount: ctx.gangReplacementCount,
     rules,
   });
   const structure =
@@ -367,6 +397,25 @@ function parseBoolParam(raw: string | null | undefined): boolean | null {
   return null;
 }
 
+function normalizeKongReplacementCount(count: number): KongReplacementCount {
+  if (count >= 2) return 2;
+  if (count >= 1) return 1;
+  return 0;
+}
+
+function parseKongParam(raw: string | null | undefined): KongReplacementCount | null {
+  if (!raw) return null;
+  const lower = raw.trim().toLowerCase();
+  if (lower === '0' || lower === 'false') return 0;
+  if (lower === '1' || lower === 'true') return 1;
+  if (lower === '2') return 2;
+  const num = Number.parseInt(lower, 10);
+  if (Number.isFinite(num) && num >= 0) {
+    return normalizeKongReplacementCount(num);
+  }
+  return null;
+}
+
 function firstParamValue(
   input: Record<string, string | string[] | undefined> | URLSearchParams,
   key: string,
@@ -403,6 +452,9 @@ export function parseCalculatorSearchParams(
   const prevailingWind = parseWindParam(firstParamValue(bag, 'prev'));
   const extendedYaku = parseBoolParam(firstParamValue(bag, 'ext'));
   const hkExponential = parseBoolParam(firstParamValue(bag, 'exp'));
+  const lastTile = parseBoolParam(firstParamValue(bag, 'last'));
+  const robbingKong = parseBoolParam(firstParamValue(bag, 'rob'));
+  const gangReplacementCount = parseKongParam(firstParamValue(bag, 'kong'));
 
   return {
     notation,
@@ -412,6 +464,9 @@ export function parseCalculatorSearchParams(
       prevailingWind: prevailingWind ?? DEFAULT_CALCULATOR_CONTEXT.prevailingWind,
       extendedYaku: extendedYaku ?? DEFAULT_CALCULATOR_CONTEXT.extendedYaku,
       hkExponential: hkExponential ?? DEFAULT_CALCULATOR_CONTEXT.hkExponential,
+      lastTile: lastTile ?? DEFAULT_CALCULATOR_CONTEXT.lastTile,
+      robbingKong: robbingKong ?? DEFAULT_CALCULATOR_CONTEXT.robbingKong,
+      gangReplacementCount: gangReplacementCount ?? DEFAULT_CALCULATOR_CONTEXT.gangReplacementCount,
     },
   };
 }
@@ -445,6 +500,15 @@ export function buildCalculatorPath(
   }
   if (merged.hkExponential) {
     params.set('exp', '1');
+  }
+  if (merged.lastTile) {
+    params.set('last', '1');
+  }
+  if (merged.robbingKong) {
+    params.set('rob', '1');
+  }
+  if (merged.gangReplacementCount > 0) {
+    params.set('kong', String(normalizeKongReplacementCount(merged.gangReplacementCount)));
   }
   const qs = params.toString();
   return qs.length > 0 ? `/calculator?${qs}` : '/calculator';
@@ -485,6 +549,9 @@ export function buildCalculatorPathFromHand(opts: {
   prevailingWind?: Wind;
   extendedYaku?: boolean;
   hkExponential?: boolean;
+  lastTile?: boolean;
+  robbingKong?: boolean;
+  gangReplacementCount?: number;
 }): string {
   let concealed = [...opts.concealed];
   if (opts.winningTile !== undefined) {
@@ -500,5 +567,10 @@ export function buildCalculatorPathFromHand(opts: {
     ...(opts.prevailingWind !== undefined ? { prevailingWind: opts.prevailingWind } : {}),
     ...(opts.extendedYaku !== undefined ? { extendedYaku: opts.extendedYaku } : {}),
     ...(opts.hkExponential !== undefined ? { hkExponential: opts.hkExponential } : {}),
+    ...(opts.lastTile !== undefined ? { lastTile: opts.lastTile } : {}),
+    ...(opts.robbingKong !== undefined ? { robbingKong: opts.robbingKong } : {}),
+    ...(opts.gangReplacementCount !== undefined
+      ? { gangReplacementCount: normalizeKongReplacementCount(opts.gangReplacementCount) }
+      : {}),
   });
 }

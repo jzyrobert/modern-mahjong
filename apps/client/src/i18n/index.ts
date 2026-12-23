@@ -333,6 +333,18 @@ export interface MessageCatalog {
   puzzleScoreQuizCorrect: string;
   puzzleScoreQuizWrongPrefix: string;
   replaysImportCorruptCompactError: string;
+  // Wave 26: Calculator 1-tile hand upgrades & situational win context toggles
+  calcSituationalLabel: string;
+  calcLastTile: string;
+  calcRobbingKong: string;
+  calcKongReplacement: string;
+  calcDoubleKong: string;
+  calcHandUpgradesTitle: string;
+  calcHandUpgradesHint: string;
+  calcUpgradeDrop: string;
+  calcUpgradeDraw: string;
+  calcUpgradeTenpaiBadge: string;
+  calcUpgradeTrySwap: string;
 }
 
 const EN: MessageCatalog = {
@@ -632,6 +644,17 @@ const EN: MessageCatalog = {
   puzzleScoreQuizCorrect: 'Spot on!',
   puzzleScoreQuizWrongPrefix: 'Exact score:',
   replaysImportCorruptCompactError: 'Compact replay file is corrupted or malformed.',
+  calcSituationalLabel: 'Situational bonuses',
+  calcLastTile: 'Last tile',
+  calcRobbingKong: 'Robbing kong',
+  calcKongReplacement: 'Kong replacement',
+  calcDoubleKong: '2× Double kong',
+  calcHandUpgradesTitle: 'Suggested 1-tile upgrades',
+  calcHandUpgradesHint: 'Swap one tile to reduce shanten or reach tenpai.',
+  calcUpgradeDrop: 'Drop',
+  calcUpgradeDraw: 'Draw',
+  calcUpgradeTenpaiBadge: 'Tenpai!',
+  calcUpgradeTrySwap: 'Try swap',
 };
 
 const ZH_HK: MessageCatalog = {
@@ -921,6 +944,17 @@ const ZH_HK: MessageCatalog = {
   puzzleScoreQuizCorrect: '完全正確！',
   puzzleScoreQuizWrongPrefix: '正確番數：',
   replaysImportCorruptCompactError: '壓縮回放檔案已損毀或格式無效。',
+  calcSituationalLabel: '特殊條件',
+  calcLastTile: '海底 / 河底',
+  calcRobbingKong: '搶槓',
+  calcKongReplacement: '槓上開花',
+  calcDoubleKong: '槓上槓 (2×)',
+  calcHandUpgradesTitle: '推薦一牌換聽',
+  calcHandUpgradesHint: '替換一隻牌以減少向聽數或直接聽牌。',
+  calcUpgradeDrop: '換出',
+  calcUpgradeDraw: '換入',
+  calcUpgradeTenpaiBadge: '即聽牌！',
+  calcUpgradeTrySwap: '試換',
 };
 
 const ZH_HANS: MessageCatalog = {
@@ -1210,6 +1244,17 @@ const ZH_HANS: MessageCatalog = {
   puzzleScoreQuizCorrect: '回答正确！',
   puzzleScoreQuizWrongPrefix: '正确番数：',
   replaysImportCorruptCompactError: '压缩回放文件已损坏或格式无效。',
+  calcSituationalLabel: '特殊条件',
+  calcLastTile: '海底 / 河底',
+  calcRobbingKong: '抢杠',
+  calcKongReplacement: '杠上开花',
+  calcDoubleKong: '杠上杠 (2×)',
+  calcHandUpgradesTitle: '推荐一牌换听',
+  calcHandUpgradesHint: '替换一张牌以减少向听数或直接听牌。',
+  calcUpgradeDrop: '换出',
+  calcUpgradeDraw: '换入',
+  calcUpgradeTenpaiBadge: '即听牌！',
+  calcUpgradeTrySwap: '试换',
 };
 
 export const MESSAGES: Record<Locale, MessageCatalog> = {

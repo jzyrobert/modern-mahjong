@@ -5,6 +5,7 @@ import {
   CALCULATOR_PRESETS,
   DEFAULT_CALCULATOR_CONTEXT,
   appendTileToHand,
+  applyHandUpgradeSwap,
   buildCalculatorPath,
   buildCalculatorPathFromHand,
   buildCalculatorShareUrl,
@@ -165,9 +166,15 @@ describe('calculatorHelpers', () => {
       prevailingWind: 'W' as const,
       extendedYaku: true,
       hkExponential: true,
+      lastTile: true,
+      robbingKong: true,
+      gangReplacementCount: 2 as const,
     };
     const path = buildCalculatorPath('123m 456p 789s 23m CC + 1m', ctx);
     expect(path.startsWith('/calculator?')).toBe(true);
+    expect(path).toContain('last=1');
+    expect(path).toContain('rob=1');
+    expect(path).toContain('kong=2');
 
     const shareUrl = buildCalculatorShareUrl(
       '123m 456p 789s 23m CC + 1m',
@@ -299,5 +306,93 @@ describe('calculatorHelpers', () => {
     expect(bestSim!.totalImprovingCopies).toBeGreaterThan(0);
     expect(bestSim!.improvePct).toBeGreaterThan(0);
     expect(bestSim!.improvingFaces.length).toBeGreaterThan(0);
+  });
+
+  it('suggests 1-tile upgrades on 13-tile non-tenpai hands and applies swaps cleanly', () => {
+    const ev = evaluateCalculatorNotation('123m 456p 789s 23m 9s C', DEFAULT_CALCULATOR_CONTEXT);
+    expect(ev.kind).toBe('ok');
+    if (ev.kind !== 'ok' || ev.result.mode !== 'waiting') return;
+
+    expect(ev.result.shanten).toBe(1);
+    expect(ev.result.upgrades).toBeDefined();
+    expect(ev.result.upgrades!.length).toBeGreaterThan(0);
+
+    const bestUpgrade = ev.result.upgrades![0]!;
+    expect(bestUpgrade.beforeShanten).toBe(1);
+    expect(bestUpgrade.afterShanten).toBe(0);
+    expect(bestUpgrade.reachesTenpai).toBe(true);
+
+    const swapped = applyHandUpgradeSwap(ev.parsed.concealed, ev.parsed.melds, bestUpgrade);
+    expect(swapped).not.toBeNull();
+    expect(swapped).toHaveLength(13);
+
+    const afterNotation = formatHandNotation(swapped!, ev.parsed.melds);
+    const afterEv = evaluateCalculatorNotation(afterNotation, DEFAULT_CALCULATOR_CONTEXT);
+    expect(afterEv.kind).toBe('ok');
+    if (afterEv.kind === 'ok' && afterEv.result.mode === 'waiting') {
+      expect(afterEv.result.shanten).toBe(0);
+      expect(afterEv.result.waitBreakdown.length).toBeGreaterThan(0);
+    }
+
+    // Attempting to drop a tile not present in concealed returns null.
+    const missingTile: Tile = { kind: 'honor', honor: 'N', copy: 0 };
+    expect(
+      applyHandUpgradeSwap(ev.parsed.concealed, ev.parsed.melds, {
+        dropTile: missingTile,
+        addFace: bestUpgrade.addFace,
+      }),
+    ).toBeNull();
+  });
+
+  it('evaluates situational win bonuses (lastTile, robbingKong, gangReplacementCount) accurately', () => {
+    const baseNotation = '123m 456p 789s 222s 55m';
+
+    const lastSelfDraw = evaluateCalculatorNotation(baseNotation, {
+      ...DEFAULT_CALCULATOR_CONTEXT,
+      selfDraw: true,
+      lastTile: true,
+    });
+    expect(lastSelfDraw.kind).toBe('ok');
+    if (lastSelfDraw.kind === 'ok' && lastSelfDraw.result.mode === 'win') {
+      expect(lastSelfDraw.result.entries.map((e) => e.name)).toContain('海底撈月');
+    }
+
+    const robKong = evaluateCalculatorNotation(baseNotation, {
+      ...DEFAULT_CALCULATOR_CONTEXT,
+      selfDraw: false,
+      robbingKong: true,
+    });
+    expect(robKong.kind).toBe('ok');
+    if (robKong.kind === 'ok' && robKong.result.mode === 'win') {
+      expect(robKong.result.entries.map((e) => e.name)).toContain('搶槓');
+    }
+
+    const kongBloom = evaluateCalculatorNotation(baseNotation, {
+      ...DEFAULT_CALCULATOR_CONTEXT,
+      selfDraw: true,
+      gangReplacementCount: 1,
+    });
+    expect(kongBloom.kind).toBe('ok');
+    if (kongBloom.kind === 'ok' && kongBloom.result.mode === 'win') {
+      expect(kongBloom.result.entries.map((e) => e.name)).toContain('槓上開花');
+    }
+
+    const doubleKong = evaluateCalculatorNotation(baseNotation, {
+      ...DEFAULT_CALCULATOR_CONTEXT,
+      selfDraw: true,
+      gangReplacementCount: 2,
+    });
+    expect(doubleKong.kind).toBe('ok');
+    if (doubleKong.kind === 'ok' && doubleKong.result.mode === 'win') {
+      expect(doubleKong.result.entries.map((e) => e.name)).toContain('槓上槓');
+    }
+
+    // kong=1 round-trip
+    const kong1Path = buildCalculatorPath(baseNotation, { gangReplacementCount: 1 });
+    expect(kong1Path).toContain('kong=1');
+    expect(parseCalculatorSearchParams(kong1Path.slice('/calculator'.length)).context).toEqual({
+      ...DEFAULT_CALCULATOR_CONTEXT,
+      gangReplacementCount: 1,
+    });
   });
 });
