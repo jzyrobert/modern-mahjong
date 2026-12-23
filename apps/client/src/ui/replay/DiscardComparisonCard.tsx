@@ -85,6 +85,14 @@ export function DiscardComparisonCard({
                 <Text style={[TYPE.small, { color: MENU.text }]}>
                   {`${t.compareShantenCol}: ${row.metrics.shanten === 0 ? '0' : row.metrics.shanten} · ${t.compareUkeireCol}: ${row.metrics.ukeire}`}
                 </Text>
+                {typeof row.metrics.nextDrawImprovePct === 'number' ? (
+                  <Text
+                    testID={`discard-compare-next-draw-${row.key}`}
+                    style={[TYPE.mono, { fontSize: 10, fontWeight: '800', color: row.accentColor }]}
+                  >
+                    {`${t.compareNextDrawLabel}: ${row.metrics.nextDrawImprovePct.toFixed(1)}%`}
+                  </Text>
+                ) : null}
                 <Text style={{ fontSize: 10, fontWeight: '700', color: dangerMeta.color }}>
                   {`${t.compareDangerCol}: ${formatDangerLevel(row.metrics.danger.level, locale)} (${row.metrics.danger.score})`}
                 </Text>

@@ -37,6 +37,7 @@ import {
   formatTaatsuKindLabel,
   parseCalculatorSearchParams,
   removeConcealedTileAt,
+  simulateCalculatorDiscard,
 } from './calculatorHelpers';
 
 const EMPTY_TILES: readonly MTile[] = [];
@@ -66,6 +67,7 @@ export function CalculatorScreen() {
     () => initialQuery.notation ?? CALCULATOR_PRESETS[0]!.notation,
   );
   const [ctx, setCtx] = useState<CalculatorContext>(() => initialQuery.context);
+  const [selectedDiscardFace, setSelectedDiscardFace] = useState<number | null>(null);
   const [copied, setCopied] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
 
@@ -89,6 +91,31 @@ export function CalculatorScreen() {
   }, [initialQuery]);
 
   const evaluation = useMemo(() => evaluateCalculatorNotation(notation, ctx), [notation, ctx]);
+
+  const discardCandidates =
+    evaluation.kind === 'ok' && evaluation.result.mode === 'discard'
+      ? evaluation.result.ranked.slice(0, 5)
+      : [];
+  const activeDiscardCandidate =
+    discardCandidates.find((c) => faceKey(c.tile) === selectedDiscardFace) ??
+    discardCandidates[0] ??
+    null;
+  const activeDiscardOutcome = useMemo(() => {
+    if (
+      evaluation.kind !== 'ok' ||
+      evaluation.result.mode !== 'discard' ||
+      !activeDiscardCandidate
+    ) {
+      return null;
+    }
+    const isTopChoice =
+      discardCandidates[0] !== undefined &&
+      faceKey(activeDiscardCandidate.tile) === faceKey(discardCandidates[0].tile);
+    if (isTopChoice && evaluation.result.bestDiscardOutcome) {
+      return evaluation.result.bestDiscardOutcome;
+    }
+    return simulateCalculatorDiscard(evaluation.parsed, ctx, activeDiscardCandidate.tile);
+  }, [evaluation, activeDiscardCandidate, discardCandidates, ctx]);
 
   const concealed = evaluation.kind === 'ok' ? evaluation.parsed.concealed : EMPTY_TILES;
   const melds = evaluation.kind === 'ok' ? evaluation.parsed.melds : EMPTY_MELDS;
@@ -694,44 +721,180 @@ export function CalculatorScreen() {
                 </View>
 
                 <View style={{ gap: 6 }}>
-                  <Text style={TYPE.label}>{t.calcBestDiscardsLabel}</Text>
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                    {evaluation.result.ranked.slice(0, 5).map((cand, idx) => (
-                      <View
-                        key={faceKey(cand.tile)}
-                        style={{
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          gap: 8,
-                          paddingHorizontal: 10,
-                          paddingVertical: 6,
-                          borderRadius: 12,
-                          borderWidth: 1,
-                          borderColor: idx === 0 ? MENU.goldEdge : MENU.hairline,
-                          backgroundColor: idx === 0 ? MENU.goldTint : MENU.fill,
-                        }}
-                      >
-                        <Tile tile={cand.tile} width={28} height={38} />
-                        <View style={{ gap: 2 }}>
-                          <Text
-                            style={{
-                              fontSize: 12,
-                              fontWeight: '800',
-                              color: idx === 0 ? MENU.goldHi : MENU.text,
-                            }}
-                          >
-                            {cand.shanten === 0
-                              ? t.calcTenpaiLabel
-                              : `${t.calcShantenLabel} ${cand.shanten}`}
-                          </Text>
-                          <Text style={[TYPE.small, { color: MENU.text2 }]}>
-                            {`${cand.ukeire} ${t.calcUkeireUnit}`}
-                          </Text>
-                        </View>
-                      </View>
-                    ))}
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <Text style={TYPE.label}>{t.calcBestDiscardsLabel}</Text>
+                    <Text style={[TYPE.small, { color: MENU.text3 }]}>{t.calcWhatIfHint}</Text>
+                  </View>
+                  <View
+                    accessibilityRole="radiogroup"
+                    accessibilityLabel={t.calcBestDiscardsLabel}
+                    style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}
+                  >
+                    {discardCandidates.map((cand) => {
+                      const fk = faceKey(cand.tile);
+                      const isSelected =
+                        activeDiscardCandidate !== null &&
+                        faceKey(activeDiscardCandidate.tile) === fk;
+                      return (
+                        <Pressable
+                          key={fk}
+                          testID={`calculator-discard-option-${fk}`}
+                          accessibilityRole="radio"
+                          accessibilityState={{ checked: isSelected, selected: isSelected }}
+                          aria-checked={isSelected}
+                          onPress={() => setSelectedDiscardFace(fk)}
+                          style={({ pressed }) => ({
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 8,
+                            paddingHorizontal: 10,
+                            paddingVertical: 6,
+                            borderRadius: 12,
+                            borderWidth: 1,
+                            borderColor: isSelected ? MENU.goldEdge : MENU.hairline,
+                            backgroundColor: isSelected
+                              ? MENU.goldTint
+                              : pressed
+                                ? MENU.fillHi
+                                : MENU.fill,
+                          })}
+                        >
+                          <Tile tile={cand.tile} width={28} height={38} />
+                          <View style={{ gap: 2 }}>
+                            <Text
+                              style={{
+                                fontSize: 12,
+                                fontWeight: '800',
+                                color: isSelected ? MENU.goldHi : MENU.text,
+                              }}
+                            >
+                              {cand.shanten === 0
+                                ? t.calcTenpaiLabel
+                                : `${t.calcShantenLabel} ${cand.shanten}`}
+                            </Text>
+                            <Text style={[TYPE.small, { color: MENU.text2 }]}>
+                              {`${cand.ukeire} ${t.calcUkeireUnit}`}
+                            </Text>
+                          </View>
+                        </Pressable>
+                      );
+                    })}
                   </View>
                 </View>
+
+                {activeDiscardOutcome ? (
+                  <View
+                    testID="calculator-draw-prob"
+                    style={{
+                      padding: 12,
+                      borderRadius: 12,
+                      borderWidth: 1,
+                      borderColor: MENU.hairline,
+                      backgroundColor: MENU.fill,
+                      gap: 8,
+                    }}
+                  >
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <Text style={TYPE.label}>{t.calcNextDrawProbTitle}</Text>
+                        <Text style={[TYPE.small, { color: MENU.text2 }]}>
+                          {`${t.calcWhatIfDiscardPrefix} ${tileLabel(activeDiscardOutcome.discardTile)}`}
+                        </Text>
+                      </View>
+                      <Pill tone="gold">
+                        {`${activeDiscardOutcome.improvePct.toFixed(1)}% · ${activeDiscardOutcome.totalImprovingCopies}/${activeDiscardOutcome.totalUnseenTiles}`}
+                      </Pill>
+                    </View>
+
+                    <View
+                      style={{
+                        height: 5,
+                        borderRadius: 999,
+                        backgroundColor: 'rgba(255,255,255,0.08)',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      <View
+                        style={{
+                          height: 5,
+                          width: `${Math.max(0, Math.min(100, activeDiscardOutcome.improvePct))}%`,
+                          borderRadius: 999,
+                          backgroundColor: MENU.goldHi,
+                        }}
+                      />
+                    </View>
+
+                    <Text style={[TYPE.small, { color: MENU.text3 }]}>
+                      {`${activeDiscardOutcome.totalImprovingCopies} / ${activeDiscardOutcome.totalUnseenTiles} ${t.calcLiveDrawsUnit}`}
+                    </Text>
+
+                    {activeDiscardOutcome.improvingFaces.length > 0 ? (
+                      <View style={{ gap: 6 }}>
+                        <Text style={[TYPE.small, { fontWeight: '700', color: MENU.text2 }]}>
+                          {t.calcImprovingDrawsLabel}
+                        </Text>
+                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                          {activeDiscardOutcome.improvingFaces.slice(0, 8).map((item) => (
+                            <View
+                              key={faceKey(item.face)}
+                              style={{
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                gap: 6,
+                                paddingHorizontal: 8,
+                                paddingVertical: 4,
+                                borderRadius: 9,
+                                borderWidth: 1,
+                                borderColor:
+                                  item.nextShanten === -1 ? MENU.goldEdge : MENU.hairline,
+                                backgroundColor:
+                                  item.nextShanten === -1
+                                    ? MENU.goldTint
+                                    : 'rgba(255,255,255,0.03)',
+                              }}
+                            >
+                              <Tile tile={item.face} width={22} height={30} />
+                              <View>
+                                <Text
+                                  style={{
+                                    fontSize: 11,
+                                    fontWeight: '800',
+                                    color: item.nextShanten === -1 ? MENU.goldHi : MENU.text,
+                                  }}
+                                >
+                                  {item.nextShanten === -1
+                                    ? t.calcWinDrawBadge
+                                    : item.nextShanten === 0
+                                      ? t.calcTenpaiLabel
+                                      : `${t.calcShantenLabel} ${item.nextShanten}`}
+                                </Text>
+                                <Text style={[TYPE.small, { fontSize: 10, color: MENU.text3 }]}>
+                                  {`${item.remainingCopies} ${t.tenpaiLeftSuffix}`}
+                                </Text>
+                              </View>
+                            </View>
+                          ))}
+                        </View>
+                      </View>
+                    ) : null}
+                  </View>
+                ) : null}
 
                 {evaluation.result.yakuTargets.length > 0 ? (
                   <View style={{ gap: 6 }}>

@@ -2,24 +2,29 @@ import {
   type CustomHandEvaluation,
   DEFAULT_RULES,
   type DecomposedGroup,
+  type DiscardOutcomeSimulation,
+  type GameState,
   HONORS,
   type HandStructureBreakdown,
   type Meld,
   type ParseHandNotationResult,
   type RuleConfig,
   SUITS,
+  type Seat,
   type SuitRank,
   type TaatsuKind,
   type Tile,
   WINDS,
   type Wind,
   describeHandStructure,
+  emptyState,
   evaluateCustomHand,
   faceKey,
   formatHandNotation,
   normalizeHandNotation,
   parseHandNotation,
   sameTile,
+  simulateDiscardOutcome,
 } from '@mahjong/game-logic';
 import type { Locale } from '../../i18n';
 
@@ -300,6 +305,51 @@ export function evaluateCalculatorNotation(
     result,
     ...(structure !== undefined ? { structure } : {}),
   };
+}
+
+/**
+ * Simulate the next-draw improvement probability (`simulateDiscardOutcome`) for
+ * discarding `discardTile` from a parsed 14-effective-tile calculator hand.
+ */
+export function simulateCalculatorDiscard(
+  parsed: ParsedHandOk,
+  ctx: CalculatorContext,
+  discardTile: Tile,
+): DiscardOutcomeSimulation | null {
+  const fullConcealed =
+    parsed.winningTile !== undefined
+      ? [...parsed.concealed, parsed.winningTile]
+      : [...parsed.concealed];
+  if (fullConcealed.length === 0) return null;
+  const rules = buildCalculatorRules({
+    extendedYaku: ctx.extendedYaku,
+    hkExponential: ctx.hkExponential,
+  });
+  const seatIdx = WINDS.indexOf(ctx.seatWind);
+  const seat = (seatIdx >= 0 ? seatIdx : 0) as Seat;
+  const base = emptyState(rules);
+  const state: GameState = {
+    ...base,
+    phase: 'turn',
+    turn: seat,
+    dealer: 0,
+    prevailingWind: ctx.prevailingWind,
+    hasDrawn: true,
+    drewThisTurn: true,
+    hands: {
+      ...base.hands,
+      [seat]: fullConcealed,
+    },
+    melds: {
+      ...base.melds,
+      [seat]: [...parsed.melds],
+    },
+  };
+  try {
+    return simulateDiscardOutcome(state, seat, discardTile);
+  } catch {
+    return null;
+  }
 }
 
 function parseWindParam(raw: string | null | undefined): Wind | null {

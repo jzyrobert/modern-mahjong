@@ -17,6 +17,7 @@ import {
   formatTaatsuKindLabel,
   parseCalculatorSearchParams,
   removeConcealedTileAt,
+  simulateCalculatorDiscard,
 } from './calculatorHelpers';
 
 describe('calculatorHelpers', () => {
@@ -277,5 +278,26 @@ describe('calculatorHelpers', () => {
     expect(formatTaatsuKindLabel('ryanmen', 'en')).toBe('Two-sided');
     expect(formatTaatsuKindLabel('kanchan', 'zh-HK')).toBe('嵌張搭');
     expect(formatTaatsuKindLabel('penchan', 'zh-Hans')).toBe('边张搭');
+  });
+
+  it('simulates next-draw improvement probability for both optimal and what-if discard choices', () => {
+    const ev = evaluateCalculatorNotation('123m 456p 789s 23m 9s CC', DEFAULT_CALCULATOR_CONTEXT);
+    expect(ev.kind).toBe('ok');
+    if (ev.kind !== 'ok' || ev.result.mode !== 'discard') return;
+
+    expect(ev.result.bestDiscardOutcome).toBeDefined();
+    expect(ev.result.bestDiscardOutcome!.improvePct).toBeGreaterThan(0);
+
+    const bestTile = ev.result.ranked[0]!.tile;
+    const altTile = ev.result.ranked[ev.result.ranked.length - 1]!.tile;
+
+    const bestSim = simulateCalculatorDiscard(ev.parsed, DEFAULT_CALCULATOR_CONTEXT, bestTile);
+    const altSim = simulateCalculatorDiscard(ev.parsed, DEFAULT_CALCULATOR_CONTEXT, altTile);
+    expect(bestSim).not.toBeNull();
+    expect(altSim).not.toBeNull();
+    expect(bestSim!.totalUnseenTiles).toBe(122);
+    expect(bestSim!.totalImprovingCopies).toBeGreaterThan(0);
+    expect(bestSim!.improvePct).toBeGreaterThan(0);
+    expect(bestSim!.improvingFaces.length).toBeGreaterThan(0);
   });
 });
