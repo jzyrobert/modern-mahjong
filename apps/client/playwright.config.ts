@@ -76,6 +76,7 @@ const SHARD_3_SPECS = [
   'replay-screenshot-desktop.spec.ts',
   'replay-screenshot-portrait.spec.ts',
   'solo-match.spec.ts',
+  'wave78-features.spec.ts',
   // 3D table river-zoom & wall/meld clearance (~332 s).
   'three-table-zoom.spec.ts',
 ];

@@ -133,7 +133,12 @@ Worker endpoints & observability:
   uptime-monitor endpoint returning
   `{ ok: true, d1: boolean, statsConfigured: boolean, protocolVersion }`
   (empty body on `HEAD`).
-- `GET /lobbies` — live public lobby list from the `LobbyRegistry` DO.
+- `GET /lobbies?faanMin=&hasOpenSeat=&phase=&matchLength=` — live public
+  lobby list from the `LobbyRegistry` DO with joinable-first sorting,
+  enriched rule metadata (`matchLength`, `payoutMode`, `extendedYaku`),
+  per-IP sliding-window rate limiting (`60/60s`, `429` + `Retry-After`),
+  and short-lived edge caching (`Cache-Control: public, max-age=2` on
+  unfiltered responses).
 - `POST /quick-match` — matches into an open public waiting lobby
   (optionally filtered by `faanMin`) or allocates a collision-checked
   fresh 5-char match code (`{ matchCode, created }`). Protected by
@@ -142,22 +147,30 @@ Worker endpoints & observability:
 - `POST /replays` / `GET /replays?q=&sort=recent|views&offset=&limit=` /
   `GET /replays/:id` — cloud replay share links stored in D1
   (`0003_replays.sql`, 128 KiB streaming cap, filtered/sorted/paginated
-  metadata list, strong `ETag` + `If-None-Match` → `304 Not Modified`
-  short-circuit before D1, view counter, automatic pruning).
+  metadata list with lightweight `handsCount`/`maxFaan`/`mode` extraction,
+  strong `ETag` + `If-None-Match` → `304 Not Modified` short-circuit
+  before D1, view counter, automatic pruning).
 - `GET /stats` / `GET /stats/summary?days=N` — unauthenticated, unlinked
-  aggregate dashboard (memoised per isolate for 60 s). `MatchRoom` also
+  aggregate dashboard (memoised per isolate for 60 s, including shared
+  replay metrics with graceful fallback pre-`0003`). `MatchRoom` also
   records completed structured (`east`/`full`) matches idempotently into
   D1 `matches` (`INSERT OR IGNORE`) with human/bot counts and hand totals.
-- **Abandoned-room DO TTL cleanup & snapshot safety:** `MatchRoom`
-  schedules an alarm when all human sockets disconnect (30 min default;
-  cancelled on reconnect) to evict abandoned state and prune its
-  `LobbyRegistry` entry. Persisted DO snapshots carry `snapshotVersion: 1`
-  and pass through `migrateMatchSessionSnapshot()` so legacy or corrupt
-  snapshots never crash `MatchRoom.onStart()`.
+  An automated `node:sqlite` suite (`apps/server/test/migrations.test.mjs`)
+  applies all `apps/server/migrations/*.sql` files in order and validates
+  every runtime SQL query against them.
+- **Abandoned-room DO TTL cleanup, room controls & snapshot safety:**
+  `MatchRoom` schedules an alarm when all human sockets disconnect
+  (30 min default; cancelled on reconnect) to evict abandoned state and
+  prune its `LobbyRegistry` entry. Supports host-only `transferHost`,
+  waiting-room `kickSeat`, and post-`MATCH_COMPLETE` `resetMatch: true`
+  rematches. Persisted DO snapshots carry `snapshotVersion: 1` and pass
+  through `migrateMatchSessionSnapshot()` so legacy or corrupt snapshots
+  never crash `MatchRoom.onStart()`.
 - `[observability]` (`enabled = true` in `apps/server/wrangler.toml`,
   `compatibility_date = "2025-12-01"`, deployed via `wrangler@3.114.17` on
   Node 24 GitHub Actions) + structured JSON logging (`apps/server/src/log.ts`)
-  capture room lifecycle and error events in Cloudflare Workers Logs.
+  and `X-Request-Id` response/log correlation capture room lifecycle and
+  error events in Cloudflare Workers Logs.
 
 - The database already exists (created out of band; its id is in
   `wrangler.toml`), and deploying a Worker with a D1 binding needs only
