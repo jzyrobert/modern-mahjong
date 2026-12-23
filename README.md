@@ -28,7 +28,8 @@ packages/
                   # evaluateHandEfficiency), compact hand notation
                   # (`parseHandNotation` with `+ <tile>` suffix /
                   # `formatHandNotation` / `normalizeHandNotation`), custom hand
-                  # scoring sandbox (`evaluateCustomHand`), winning-hand pattern
+                  # scoring sandbox (`evaluateCustomHand` & one-tile swap suggester
+                  # `suggestHandUpgrades` in `sandbox.ts`), winning-hand pattern
                   # decomposition & shanten structure explainer
                   # (`decomposeWinningHand` — cross-validated across all 33
                   # `SCORING_RULES` examples — & `describeHandStructure` in
@@ -82,11 +83,12 @@ apps/
                   # download with `Content-Disposition` & `ETag`/`304`) with
                   # `?mode=`/`?minFaan=`/`?q=`/`?sort=` filters (with SQL
                   # `COALESCE` parity across `full` & `delta-v1` envelopes up to
-                  # `256 KiB`), 15s SHA-256 double-click upload dedup, view dedup,
+                  # `256 KiB` + server-side `validateCompactFrameStream` upload
+                  # guard), 15s SHA-256 double-click upload dedup, view dedup,
                   # `REPLAY_MAX_FRAMES = 2_000`, prototype-pollution
                   # check & ETag/`304`, `GET`/`HEAD /health` (with
                   # `lobbiesConfigured`), edge-cached `GET`/`HEAD /stats/summary` +
-                  # replay metrics (`totalReplayBytes` storage telemetry) +
+                  # replay metrics (`totalReplayBytes` & `deltaReplays` telemetry) +
                   # `pruneOldStats` / daily cron (`wrangler.toml` `17 4 * * *`)
                   # Worker `scheduled()` retention pruning +
                   # Worker fault-injection & malformed-POST hardening
@@ -111,9 +113,10 @@ apps/
                   # tap-to-expand scoring explanations (`scoreRuleTooltip.ts`) &
                   # `"Open in Calculator"` win bridge in `ResultPanel` +
                   # searchable `ScoringRulesSheet`), `/puzzle` (Best Discard /
-                  # Find Waits / Claim-or-Pass / 5-category Skill Drills +
-                  # side-by-side `"Why was optimal better?"` discard comparison +
-                  # `"Explore in Calculator"` bridge + streaks), `/calculator` (zero-3D interactive HK Mahjong Hand
+                  # Find Waits / Claim-or-Pass / `"Score the Hand!"` faan quiz /
+                  # 5-category Skill Drills + side-by-side `"Why was optimal
+                  # better?"` discard comparison + `"Explore in Calculator"`
+                  # bridge + streaks), `/calculator` (zero-3D interactive HK Mahjong Hand
                   # Calculator & scoring sandbox with presets, visual winning-hand
                   # decomposition & shanten hand structure breakdown, interactive
                   # next-draw probability & what-if discard explorer, shareable

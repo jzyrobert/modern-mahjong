@@ -19,7 +19,8 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   `simulateDiscardOutcome` / `buildDecisionHeatmap` / `compareSeatAccuracy` /
   `evaluateHandEfficiency`, compact hand notation (`notation.ts` with
   `+ <tile>` winning-tile suffix & `normalizeHandNotation`) + custom hand
-  scoring sandbox (`sandbox.ts`) + winning-hand decomposition & shanten
+  scoring sandbox (`sandbox.ts`, incl. one-tile swap suggester
+  `suggestHandUpgrades`) + winning-hand decomposition & shanten
   structure explainer (`decomposeWinningHand` — cross-validated across all
   33 `SCORING_RULES` examples — & `describeHandStructure`
   in `decomposition.ts`), searchable 33-rule scoring catalog
@@ -59,9 +60,9 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   `LandscapeShell.tsx`, and `MobileShell.tsx`. Supports typed i18n
   (`src/i18n/`: `en` / `zh-HK` / `zh-Hans` + Cantonese/Mandarin claim
   terminology) and opt-in high-contrast `tileAssist`. Additional routes:
-  `/puzzle` (daily & random tactical puzzles + streaks + side-by-side
-  `DiscardComparisonCard` with next-draw odds + `"Explore in Calculator"`
-  bridge), `/calculator`
+  `/puzzle` (daily & random tactical puzzles + `"Score the Hand!"` faan
+  quiz + streaks + side-by-side `DiscardComparisonCard` with next-draw
+  odds + `"Explore in Calculator"` bridge), `/calculator`
   (zero-3D interactive HK Mahjong Hand Calculator & scoring sandbox with
   visual winning-hand decomposition, shanten hand structure breakdown,
   interactive next-draw probability & what-if discard explorer,

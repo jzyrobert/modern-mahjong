@@ -155,7 +155,8 @@ Worker endpoints & observability:
   replay share links stored in D1
   (`0003_replays.sql`, 256 KiB streaming cap supporting both legacy
   `full` and compact `delta-v1` envelopes with optional `summary` /
-  `compactFrames` and D1 SQL `COALESCE` metadata extraction,
+  `compactFrames` (strictly validated server-side via
+  `validateCompactFrameStream`) and D1 SQL `COALESCE` metadata extraction,
   `REPLAY_MAX_FRAMES = 2_000` and recursive prototype-pollution
   rejection, 15 s per-`(IP, SHA-256)` double-click upload deduplication
   returning `200` with existing ID, validated query bounds
@@ -174,8 +175,9 @@ Worker endpoints & observability:
   unlinked aggregate dashboard (memoised per isolate for 60 s,
   `Cache-Control: public, max-age=30` + `ETag`/`304`, `HEAD` returns
   empty body + `Allow: GET, HEAD, OPTIONS` on `405`, including shared
-  replay metrics and `totalReplayBytes` storage usage rendered via pure
-  DOM APIs with graceful `0` fallback pre-`0003`). `MatchRoom` also
+  replay metrics, `totalReplayBytes` storage usage, and `deltaReplays`
+  compact-format share rendered via pure DOM APIs with graceful `0`
+  fallback pre-`0003`). `MatchRoom` also
   records completed structured (`east`/`full`) matches idempotently into
   D1 `matches` (`INSERT OR IGNORE`) with human/bot counts and hand
   totals. `pruneOldStats()` (`apps/server/src/stats.ts`, default 365-day
