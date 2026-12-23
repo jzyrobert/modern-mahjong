@@ -8,7 +8,9 @@ import {
   type Tile,
   assertTileConservation,
   buildWall,
+  computeDiscardDangerMap,
   emptyState,
+  faceKey,
   generateCategoryDrill,
   nextRoundState,
   reduce,
@@ -1149,5 +1151,26 @@ describe('strongBot — strategy, defense & benchmark', () => {
       const pick = strongBot.pickDiscard({ state, seat: 0 });
       expect(drill.optimalTiles.some((opt) => sameFace(opt, pick))).toBe(true);
     }
+  });
+
+  it('aligns strongBot defensive folding with computeDiscardDangerMap lowest-danger tile', () => {
+    const drill = generateCategoryDrill('defense-folding', 'danger-map-sync');
+    const state: GameState = {
+      ...emptyState(DEFAULT_RULES),
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: { 0: drill.hand, 1: [], 2: [], 3: [] },
+      melds: { 0: [], 1: drill.opponentMelds ?? [], 2: [], 3: [] },
+      discards: { 0: [], 1: drill.opponentDiscards ?? [], 2: [], 3: [] },
+      wall: new Array(8).fill(sTile('pin', 1, 3)),
+    };
+    const map = computeDiscardDangerMap(state, 0);
+    const pick = strongBot.pickDiscard({ state, seat: 0 });
+    const pickedAssessment = map.byFace[faceKey(pick)]!;
+    const minScoreInHand = Math.min(...drill.hand.map((t) => map.byFace[faceKey(t)]!.rawDanger));
+    expect(pickedAssessment.rawDanger).toBe(minScoreInHand);
+    expect(pickedAssessment.reasons).toContain('genbutsu');
   });
 });
