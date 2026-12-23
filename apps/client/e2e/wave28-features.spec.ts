@@ -120,7 +120,9 @@ test.describe('Wave 28 features: Community Replays pagination & total count', ()
 
     const countLabel = page.getByTestId('community-replays-count');
     const loadMoreBtn = page.getByTestId('community-replays-load-more');
-    const rows = page.locator('[data-testid^="community-replay-"]');
+    const rows = page.locator(
+      '[data-testid^="community-replay-"]:not([data-testid="community-replay-controls"])',
+    );
 
     // Page 1: 12 of 15 shown, Load more button visible.
     await expect(countLabel).toHaveText('Showing 12 of 15', { timeout: 10_000 });
@@ -215,7 +217,9 @@ test.describe('Wave 28 features: Community Replays pagination & total count', ()
 
     const countLabel = page.getByTestId('community-replays-count');
     const loadMoreBtn = page.getByTestId('community-replays-load-more');
-    const rows = page.locator('[data-testid^="community-replay-"]');
+    const rows = page.locator(
+      '[data-testid^="community-replay-"]:not([data-testid="community-replay-controls"])',
+    );
 
     await expect(countLabel).toHaveText('Showing 12 of 15', { timeout: 10_000 });
     await expect(rows).toHaveCount(12);
