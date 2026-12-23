@@ -1,4 +1,5 @@
 import {
+  type Claim,
   type DiscardAnalysis,
   type Tile as MTile,
   SEATS,
@@ -25,6 +26,7 @@ import { GLASS_SHEET } from '../match/sheetTheme';
 import { formatWaitShapeBadge } from '../match/waitShapeLabels';
 import { GlassButton, GoldButton } from '../menu/MenuButtons';
 import { MENU, TYPE } from '../menu/theme';
+import { ClaimComparisonCard } from './ClaimComparisonCard';
 import { DiscardComparisonCard } from './DiscardComparisonCard';
 import { ReplayDangerCard } from './ReplayDangerCard';
 import {
@@ -34,6 +36,12 @@ import {
   extractOpeningHandEfficiency,
   findGuessableMove,
 } from './analysisHelpers';
+import {
+  findGuessableClaimMove,
+  findReplayClaimComparison,
+  formatClaimActionLabel,
+  gradeReplayClaimGuess,
+} from './claimCompareHelpers';
 import { buildDiscardComparison } from './discardCompareHelpers';
 
 interface ReplayAnalysisPanelProps {
@@ -63,6 +71,7 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
   const [selectedSeat, setSelectedSeat] = useState<Seat>(defaultSeat);
   const [guessMode, setGuessMode] = useState(false);
   const [guessedTile, setGuessedTile] = useState<MTile | null>(null);
+  const [guessedClaimKind, setGuessedClaimKind] = useState<Claim['kind'] | null>(null);
   const [dangerOpen, setDangerOpen] = useState(false);
 
   useEffect(() => {
@@ -73,6 +82,7 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset guess on cursor/seat navigation
   useEffect(() => {
     setGuessedTile(null);
+    setGuessedClaimKind(null);
   }, [cursor, selectedSeat]);
 
   const review = useMemo(
@@ -129,6 +139,33 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
       frameMove.actualDiscard,
     );
   }, [frameMove, guessMode]);
+
+  const actualClaimComparison = useMemo(() => {
+    if (!open || !review || guessMode) return null;
+    return findReplayClaimComparison(
+      rawFrames,
+      visibleSeqs,
+      cursor,
+      selectedSeat,
+      review.trajectory.claimDecisions,
+    );
+  }, [open, review, guessMode, rawFrames, visibleSeqs, cursor, selectedSeat]);
+
+  const guessClaimMove = useMemo(() => {
+    if (!open || !review || !guessMode || frameMove) return null;
+    return findGuessableClaimMove(
+      rawFrames,
+      visibleSeqs,
+      cursor,
+      selectedSeat,
+      review.trajectory.claimDecisions,
+    );
+  }, [open, review, guessMode, frameMove, rawFrames, visibleSeqs, cursor, selectedSeat]);
+
+  const guessClaimResult = useMemo(() => {
+    if (!guessClaimMove || !guessedClaimKind) return null;
+    return gradeReplayClaimGuess(guessClaimMove, guessedClaimKind);
+  }, [guessClaimMove, guessedClaimKind]);
 
   const jumpToCursor = (targetCursor: number, closeSheet = false) => {
     pause();
@@ -380,6 +417,7 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                   onPress={() => {
                     setGuessMode((v) => !v);
                     setGuessedTile(null);
+                    setGuessedClaimKind(null);
                   }}
                 >
                   {guessMode ? t.reviewHide : t.reviewPractice}
@@ -462,6 +500,88 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                       </View>
                     ) : null}
                   </View>
+                ) : guessClaimMove ? (
+                  <View style={{ gap: 10 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      <Tile tile={guessClaimMove.discardedTile} width={28} height={38} />
+                      <Text style={[TYPE.small, { color: MENU.goldHi, flex: 1 }]}>
+                        {guessedClaimKind
+                          ? 'Claim decision graded:'
+                          : `Frame ${cursor + 1}: would you claim ${tileLabel(guessClaimMove.discardedTile)} or pass?`}
+                      </Text>
+                    </View>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                      {guessClaimMove.legalClaims.map((kind) => {
+                        const picked = guessedClaimKind === kind;
+                        const isBest =
+                          guessedClaimKind !== null &&
+                          guessClaimMove.actualAnalysis.bestClaim.kind === kind;
+                        return (
+                          <Pressable
+                            key={kind}
+                            disabled={guessedClaimKind !== null}
+                            onPress={() => setGuessedClaimKind(kind)}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Guess claim ${kind}`}
+                            style={{
+                              paddingHorizontal: 12,
+                              paddingVertical: 7,
+                              borderRadius: 9,
+                              borderWidth: 1.5,
+                              borderColor: isBest ? '#6dd19c' : picked ? '#eb8f80' : G.hairline,
+                              backgroundColor: isBest
+                                ? 'rgba(58,160,102,0.2)'
+                                : picked
+                                  ? 'rgba(177,77,58,0.2)'
+                                  : G.surface,
+                            }}
+                          >
+                            <Text
+                              style={{
+                                fontSize: 12,
+                                fontWeight: '800',
+                                color: isBest ? '#6dd19c' : picked ? '#eb8f80' : G.text,
+                              }}
+                            >
+                              {formatClaimActionLabel({ kind } as Claim, locale)}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                    {guessClaimResult ? (
+                      <View
+                        style={{
+                          padding: 10,
+                          borderRadius: 10,
+                          backgroundColor: GRADE_META[guessClaimResult.analysis.grade].bg,
+                          borderWidth: 1,
+                          borderColor: GRADE_META[guessClaimResult.analysis.grade].border,
+                          gap: 6,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 13,
+                            fontWeight: '800',
+                            color: GRADE_META[guessClaimResult.analysis.grade].color,
+                          }}
+                        >
+                          {`Your pick (${formatClaimActionLabel(guessClaimResult.analysis.actualClaim, locale)}): ${GRADE_META[guessClaimResult.analysis.grade].label}`}
+                        </Text>
+                        <Text style={[TYPE.small, { color: G.text }]}>
+                          {`Actual play: ${formatClaimActionLabel(guessClaimMove.actualAnalysis.actualClaim, locale)} (${GRADE_META[guessClaimMove.actualAnalysis.grade].label}) · Engine best: ${formatClaimActionLabel(guessClaimMove.actualAnalysis.bestClaim, locale)}`}
+                        </Text>
+                        {guessClaimResult.comparison ? (
+                          <ClaimComparisonCard
+                            comparison={guessClaimResult.comparison}
+                            chosenLabel={t.compareYourPickLabel}
+                            testID="replay-claim-compare"
+                          />
+                        ) : null}
+                      </View>
+                    ) : null}
+                  </View>
                 ) : (
                   <View style={{ gap: 8 }}>
                     <Text style={[TYPE.small, { color: G.text2 }]}>
@@ -472,13 +592,24 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                     </GoldButton>
                   </View>
                 )
-              ) : actualMoveComparison ? (
-                <DiscardComparisonCard
-                  comparison={actualMoveComparison}
-                  chosenLabel={t.compareActualPlayLabel}
-                  testID="replay-discard-compare"
-                />
-              ) : null}
+              ) : (
+                <>
+                  {actualMoveComparison ? (
+                    <DiscardComparisonCard
+                      comparison={actualMoveComparison}
+                      chosenLabel={t.compareActualPlayLabel}
+                      testID="replay-discard-compare"
+                    />
+                  ) : null}
+                  {actualClaimComparison ? (
+                    <ClaimComparisonCard
+                      comparison={actualClaimComparison.report}
+                      chosenLabel={t.compareActualPlayLabel}
+                      testID="replay-claim-compare"
+                    />
+                  ) : null}
+                </>
+              )}
             </View>
 
             {/* Multi-hand Match Breakdown (shown when replay spans >= 2 hands) */}

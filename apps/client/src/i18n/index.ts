@@ -361,6 +361,14 @@ export interface MessageCatalog {
   replaysCommunityCountOf: string;
   replaysCommunityLoadMore: string;
   replaysCommunityLoadingMore: string;
+  // Wave 29: ClaimComparisonCard & Live Room Preview pill
+  compareWhyOptimalClaimTitle: string;
+  compareConcealedLabel: string;
+  compareOpenLabel: string;
+  compareWinBadge: string;
+  roomPreviewOpen: string;
+  roomPreviewInProgress: string;
+  roomPreviewHostFallback: string;
 }
 
 const EN: MessageCatalog = {
@@ -685,6 +693,13 @@ const EN: MessageCatalog = {
   replaysCommunityCountOf: 'of',
   replaysCommunityLoadMore: 'Load more',
   replaysCommunityLoadingMore: 'Loading more…',
+  compareWhyOptimalClaimTitle: 'Why was the optimal call better?',
+  compareConcealedLabel: 'Concealed',
+  compareOpenLabel: 'Open',
+  compareWinBadge: 'Win',
+  roomPreviewOpen: 'Open',
+  roomPreviewInProgress: 'In progress',
+  roomPreviewHostFallback: 'Room',
 };
 
 const ZH_HK: MessageCatalog = {
@@ -999,6 +1014,13 @@ const ZH_HK: MessageCatalog = {
   replaysCommunityCountOf: '/',
   replaysCommunityLoadMore: '載入更多',
   replaysCommunityLoadingMore: '載入更多中…',
+  compareWhyOptimalClaimTitle: '為何最佳鳴牌更好？',
+  compareConcealedLabel: '門前清',
+  compareOpenLabel: '副露',
+  compareWinBadge: '食糊',
+  roomPreviewOpen: '可加入',
+  roomPreviewInProgress: '對局中',
+  roomPreviewHostFallback: '房間',
 };
 
 const ZH_HANS: MessageCatalog = {
@@ -1313,6 +1335,13 @@ const ZH_HANS: MessageCatalog = {
   replaysCommunityCountOf: '/',
   replaysCommunityLoadMore: '加载更多',
   replaysCommunityLoadingMore: '正在加载更多…',
+  compareWhyOptimalClaimTitle: '为何最佳鸣牌更好？',
+  compareConcealedLabel: '门前清',
+  compareOpenLabel: '副露',
+  compareWinBadge: '和牌',
+  roomPreviewOpen: '可加入',
+  roomPreviewInProgress: '对局中',
+  roomPreviewHostFallback: '房间',
 };
 
 export const MESSAGES: Record<Locale, MessageCatalog> = {
