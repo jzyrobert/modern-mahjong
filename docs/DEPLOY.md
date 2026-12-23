@@ -133,12 +133,15 @@ Worker endpoints & observability:
   uptime-monitor endpoint returning
   `{ ok: true, d1: boolean, statsConfigured: boolean, protocolVersion }`
   (empty body on `HEAD`).
-- `GET /lobbies?faanMin=&hasOpenSeat=&phase=&matchLength=` — live public
-  lobby list from the `LobbyRegistry` DO with joinable-first sorting,
-  enriched rule metadata (`matchLength`, `payoutMode`, `extendedYaku`),
-  per-IP sliding-window rate limiting (`60/60s`, `429` + `Retry-After`),
-  and short-lived edge caching (`Cache-Control: public, max-age=2` on
-  unfiltered responses).
+- `GET /lobbies?faanMin=&hasOpenSeat=&phase=&matchLength=` &
+  `GET`/`HEAD /lobbies/summary` — live public lobby list and aggregate
+  room/player/viewer counts from the `LobbyRegistry` DO (500-room cap
+  verified by `apps/server/test/lobby-registry.test.ts`), with
+  joinable-first sorting, enriched rule metadata (`matchLength`,
+  `payoutMode`, `extendedYaku`, `viewers`), per-IP sliding-window rate
+  limiting (`60/60s`, `429` + `Retry-After`), and short-lived edge caching
+  (`Cache-Control: public, max-age=2` on unfiltered `/lobbies`, `max-age=5`
+  on `/lobbies/summary`).
 - `POST /quick-match` — matches into an open public waiting lobby
   (optionally filtered by `faanMin`) or allocates a collision-checked
   fresh 5-char match code (`{ matchCode, created }`). Protected by
@@ -147,12 +150,12 @@ Worker endpoints & observability:
 - `POST /replays` / `GET /replays?q=&sort=recent|views&offset=&limit=` /
   `GET` & `HEAD /replays/:id` — cloud replay share links stored in D1
   (`0003_replays.sql`, 128 KiB streaming cap, `REPLAY_MAX_FRAMES = 2_000`
-  and recursive prototype-pollution rejection, filtered/sorted/paginated
-  metadata list with lightweight `handsCount`/`maxFaan`/`mode` extraction,
-  strong `ETag` + `If-None-Match` (incl. `*`) → `304 Not Modified`
-  short-circuit before D1, bounded 60 s per-`(IP, replayId)` view-count
-  deduplication, `HEAD /replays/:id` probe without incrementing views,
-  automatic pruning).
+  and recursive prototype-pollution rejection, validated query bounds
+  `limit <= 50` / `offset <= 10_000` / `q.length <= 120`, metadata list
+  with lightweight `handsCount`/`maxFaan`/`mode` extraction, strong `ETag`
+  + `If-None-Match` (incl. `*`) → `304 Not Modified` short-circuit before
+  D1, bounded 60 s per-`(IP, replayId)` view-count deduplication,
+  `HEAD /replays/:id` probe without incrementing views, automatic pruning).
 - `GET /stats` / `GET /stats/summary?days=N` — unauthenticated, unlinked
   aggregate dashboard (memoised per isolate for 60 s, `Cache-Control:
   public, max-age=30` + `ETag`/`304`, including shared replay metrics
@@ -165,15 +168,18 @@ Worker endpoints & observability:
 - **Abandoned-room DO TTL cleanup, room controls & snapshot safety:**
   `MatchRoom` schedules an alarm when all human sockets disconnect
   (30 min default; cancelled on reconnect) to evict abandoned state and
-  prune its `LobbyRegistry` entry. Supports host-only `transferHost`,
-  waiting-room `kickSeat` (with bounded `revokedTokens` persistence so
-  kicked tokens cannot hijack back in), clean spectator↔seat transitions,
-  live mid-hand spectator rewind ring buffer (`recentFrames`, max 24
-  spectator-projected frames kept strictly in memory so DO snapshot size
-  stays flat), and post-`MATCH_COMPLETE` `resetMatch: true` rematches.
-  Persisted DO snapshots carry `snapshotVersion: 1` and pass through
-  `migrateMatchSessionSnapshot()` so legacy or corrupt snapshots never
-  crash `MatchRoom.onStart()`.
+  prune its `LobbyRegistry` entry, and bounds per-socket rate-limit
+  buckets (`MAX_SOCKET_BUCKETS = 256` with `onError`/`alarm`/`onStart`
+  cleanup so ephemeral spectator churn never leaks memory). Supports
+  host-only `transferHost`, waiting-room `kickSeat` (with bounded
+  `revokedTokens` persistence so kicked tokens cannot hijack back in),
+  clean spectator↔seat transitions, live mid-hand spectator rewind ring
+  buffer (`recentFrames`, max 24 spectator-projected frames with
+  concealed-gang fog-of-war redaction kept strictly in memory so DO
+  snapshot size stays flat), and post-`MATCH_COMPLETE` `resetMatch: true`
+  rematches. Persisted DO snapshots carry `snapshotVersion: 1` and pass
+  through `migrateMatchSessionSnapshot()` so legacy or corrupt snapshots
+  never crash `MatchRoom.onStart()`.
 - **Unified HTTP security, bounded rate limiting & observability:**
   `apps/server/src/http.ts` enforces `X-Content-Type-Options: nosniff`,
   `Referrer-Policy: no-referrer`, `X-Request-Id`, CORS, strict CSP on

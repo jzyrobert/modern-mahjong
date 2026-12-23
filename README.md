@@ -15,9 +15,11 @@ packages/
                   # 無字, multi-hand wind progression), named RULE_PRESETS, claims,
                   # tenpaiWaitBreakdown, classifyWaitShape (兩面/嵌張/邊張/雙碰/
                   # 單釣/多面/七對子/十三幺), interactive coaching
-                  # replay decision analysis + heatmap + 4-seat comparison +
-                  # discard danger heatmap (`computeDiscardDangerMap` /
-                  # `assessTileDanger`) + hand-efficiency simulator
+                  # (getTurnCoachingHint + suggestYakuTargets), replay decision
+                  # analysis + multi-hand analyzer (`analyzeMatchFrames`) +
+                  # heatmap + 4-seat comparison + discard danger heatmap
+                  # (`computeDiscardDangerMap` / `assessTileDanger` /
+                  # `summarizeFrameDanger`) + hand-efficiency simulator
                   # (analyzeDiscardDecision / analyzeClaimDecision /
                   # buildDecisionHeatmap / compareSeatAccuracy /
                   # evaluateHandEfficiency), tactical puzzles & skill drills
@@ -42,32 +44,36 @@ packages/
                   # `serverMessageSchema` contract & adversarial stress tests
 apps/
   server/         # partyserver Worker (online matches + 30-min abandoned-room
-                  # DO TTL cleanup, authoritative match-complete D1 telemetry,
-                  # unified `http.ts` security/CORS/`X-Request-Id` middleware,
-                  # bounded-memory `SlidingWindowLimiter`, filtered/rate-limited
-                  # `GET /lobbies`, hardened `POST/GET/HEAD /replays` with view
-                  # dedup, `REPLAY_MAX_FRAMES = 2_000`, prototype-pollution check
-                  # & ETag/`304`, `GET`/`HEAD /health`, edge-cached `/stats/summary`
-                  # + replay metrics + SQL migration parity suite + `[observability]`)
+                  # DO TTL cleanup + bounded per-socket rate-limit hygiene,
+                  # authoritative match-complete D1 telemetry, unified `http.ts`
+                  # security/CORS/`X-Request-Id` middleware, bounded-memory
+                  # `SlidingWindowLimiter`, filtered/rate-limited `GET /lobbies`
+                  # & `GET`/`HEAD /lobbies/summary`, hardened `POST/GET/HEAD
+                  # /replays` with query bounds, view dedup, `REPLAY_MAX_FRAMES
+                  # = 2_000`, prototype-pollution check & ETag/`304`, `GET`/`HEAD
+                  # /health`, edge-cached `/stats/summary` + replay metrics +
+                  # SQL migration parity & 500-room stress suites + `[observability]`)
   client/         # Expo Router + Metro offline PWA — one codebase for web
                   # (lazy-loaded Three.js 3D default incl. 3D spectators + classic
                   # fallback via react-native-web, `manifest.webmanifest` + `sw.js`,
-                  # full 3-locale i18n `en`/`zh-HK`/`zh-Hans` + Cantonese/Mandarin
-                  # terms, opt-in high-contrast corner-index `tileAssist`,
-                  # repo-wide `aria-checked` guard & modal focus restoration) +
-                  # Android (+ iOS local dev), packaged via EAS Build.
-                  # Routes: `/` (lobby + Quick Match + filtered lobby browser +
-                  # invite links/QR), `/match` (one-tap rule presets, host
-                  # moderation controls, opt-in solo `CoachingHintBar` + `H` hotkey,
-                  # desktop `ShortcutsModal` via `?`, live Tenpai Faan Preview +
-                  # wait-shape badges, live Spectator DVR rewind controls,
-                  # Match-End Podium + in-room Rematch),
-                  # `/puzzle` (Best Discard / Find Waits / Claim-or-Pass /
-                  # 5-category Skill Drills + streaks), `/learn` (beginner course),
-                  # `/tiles` (pocket tile guide), `/replays` (Local + Community
-                  # shared replays browser + search/filter + interactive Replay
-                  # Review + opening-hand efficiency + timeline heatmap + 4-seat
-                  # accuracy), `/stats` (local personal stats & yaku checklist).
+                  # full 3-locale i18n `en`/`zh-HK`/`zh-Hans` incl. `/learn` &
+                  # `/tiles` + Cantonese/Mandarin terms, opt-in high-contrast
+                  # corner-index `tileAssist`, repo-wide `aria-checked` guard &
+                  # modal focus restoration) + Android (+ iOS local dev),
+                  # packaged via EAS Build.
+                  # Routes: `/` (lobby + Quick Match + live online activity pill
+                  # + filtered lobby browser + invite links/QR), `/match` (one-tap
+                  # rule presets, host moderation controls, opt-in solo
+                  # `CoachingHintBar` with yaku path targets + `H` hotkey, desktop
+                  # `ShortcutsModal` via `?`, live Tenpai Faan Preview + wait-shape
+                  # badges, live Spectator DVR rewind controls, Match-End Podium +
+                  # in-room Rematch), `/puzzle` (Best Discard / Find Waits /
+                  # Claim-or-Pass / 5-category Skill Drills + streaks), `/learn`
+                  # (beginner course), `/tiles` (pocket tile guide), `/replays`
+                  # (Local + Community shared replays browser + search/filter +
+                  # interactive Replay Review + opt-in Discard Danger Heatmap +
+                  # opening-hand efficiency + timeline heatmap + 4-seat accuracy),
+                  # `/stats` (local personal stats & yaku checklist).
   client/src/three/
                   # Web-only Three.js 3D render layer — see `ARCHITECTURE.md`
   client/modules/expo-lan-server/
