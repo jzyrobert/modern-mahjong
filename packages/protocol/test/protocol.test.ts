@@ -5,6 +5,8 @@ import {
   BOT_NAME_POOL,
   CODE_ALPHABET,
   type ClientMessage,
+  type CloudReplayListItem,
+  type CloudReplayListResponse,
   type CloudReplaySummary,
   type LobbyAggregateSummary,
   type LobbySummary,
@@ -22,6 +24,8 @@ import {
   type StatsEvent,
   botDisplayName,
   clientMessageSchema,
+  type cloudReplayListItemSchema,
+  cloudReplayListResponseSchema,
   cloudReplaySummarySchema,
   cloudReplayUploadSchema,
   generateMatchCode,
@@ -801,9 +805,23 @@ describe('protocol — full schema strictness & compile-time type-parity audit',
     AssertAssignable<ReplayEncoding, z.infer<typeof replayEncodingSchema>>,
     AssertAssignable<z.infer<typeof cloudReplaySummarySchema>, CloudReplaySummary>,
     AssertAssignable<CloudReplaySummary, z.infer<typeof cloudReplaySummarySchema>>,
+    AssertAssignable<
+      NormalizeOptional<z.infer<typeof cloudReplayListItemSchema>>,
+      CloudReplayListItem
+    >,
+    AssertAssignable<CloudReplayListItem, z.infer<typeof cloudReplayListItemSchema>>,
+    AssertAssignable<
+      NormalizeOptional<z.infer<typeof cloudReplayListResponseSchema>>,
+      CloudReplayListResponse
+    >,
+    AssertAssignable<CloudReplayListResponse, z.infer<typeof cloudReplayListResponseSchema>>,
     AssertAssignable<z.infer<typeof statsEventSchema>, StatsEvent>,
     AssertAssignable<StatsEvent, z.infer<typeof statsEventSchema>>,
   ] = [
+    true,
+    true,
+    true,
+    true,
     true,
     true,
     true,
@@ -843,6 +861,48 @@ describe('protocol — full schema strictness & compile-time type-parity audit',
     for (const bad of ['delta-v2', 'FULL', '', 1, null]) {
       expect(replayEncodingSchema.safeParse(bad).success).toBe(false);
     }
+
+    // cloudReplayListResponseSchema accepts legacy { replays } and paginated { replays, totalCount, hasMore },
+    // while rejecting negative/non-integer totalCount or non-boolean hasMore.
+    const listItem = {
+      id: 'AbCdEf1234',
+      createdAt: 1_700_000_000_000,
+      title: 'East Match',
+      views: 3,
+      sizeBytes: 12_345,
+      handsCount: 4,
+      maxFaan: 8,
+      mode: 'online' as const,
+    };
+    expect(cloudReplayListResponseSchema.safeParse({ replays: [listItem] }).success).toBe(true);
+    expect(
+      cloudReplayListResponseSchema.safeParse({
+        replays: [listItem],
+        totalCount: 10,
+        hasMore: true,
+      }).success,
+    ).toBe(true);
+    expect(
+      cloudReplayListResponseSchema.safeParse({ replays: [], totalCount: 0, hasMore: false })
+        .success,
+    ).toBe(true);
+    expect(
+      cloudReplayListResponseSchema.safeParse({ replays: [], totalCount: -1, hasMore: false })
+        .success,
+    ).toBe(false);
+    expect(
+      cloudReplayListResponseSchema.safeParse({ replays: [], totalCount: 1.5, hasMore: false })
+        .success,
+    ).toBe(false);
+    expect(
+      cloudReplayListResponseSchema.safeParse({ replays: [], totalCount: 1, hasMore: 'yes' })
+        .success,
+    ).toBe(false);
+    expect(
+      cloudReplayListResponseSchema.safeParse({
+        replays: [{ ...listItem, id: 'bad!' }],
+      }).success,
+    ).toBe(false);
 
     // clientMessageSchema max-length & enum boundaries.
     expect(

@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_RULES, emptyState, encodeFrameDeltas, startHand } from '@mahjong/game-logic';
-import { REPLAY_ID_RE, REPLAY_MAX_BYTES } from '@mahjong/protocol';
+import { REPLAY_ID_RE, REPLAY_MAX_BYTES, cloudReplayListResponseSchema } from '@mahjong/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type HandleReplaysOptions,
@@ -1665,6 +1665,132 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
       expect(res?.headers.get('X-Request-Id')).toBeTruthy();
       const errBody = (await res!.json()) as { error: string };
       expect(errBody.error).toContain('compactFrames');
+    }
+  });
+
+  it('returns accurate filtered totalCount & hasMore across multi-page q/mode/minFaan queries, offset >= totalCount, and missing replays table', async () => {
+    vi.useFakeTimers();
+    const baseTime = 40_000_000;
+    const validStream = encodeFrameDeltas([
+      emptyState(DEFAULT_RULES),
+      startHand(emptyState(DEFAULT_RULES), 55, 0).state,
+    ]);
+
+    // Seed 7 replays across modes, titles, and faan values (mix of full + delta-v1):
+    // 5 match mode=online & q=flush & minFaan=5 (ids[0..4]); 2 do not match all filters.
+    const specs: Array<{
+      title: string;
+      mode: 'online' | 'solo';
+      faan: number;
+      delta?: boolean;
+    }> = [
+      { title: 'Flush Alpha 1', mode: 'online', faan: 5 },
+      { title: 'Flush Beta 2', mode: 'online', faan: 7, delta: true },
+      { title: 'Flush Gamma 3', mode: 'online', faan: 6 },
+      { title: 'Flush Delta 4', mode: 'online', faan: 9, delta: true },
+      { title: 'Flush Epsilon 5', mode: 'online', faan: 8 },
+      { title: 'Flush Low Faan', mode: 'online', faan: 2 },
+      { title: 'Flush Solo High', mode: 'solo', faan: 10, delta: true },
+    ];
+
+    const ids: string[] = [];
+    for (const [i, sp] of specs.entries()) {
+      vi.setSystemTime(baseTime + i * 1_000);
+      const body = sp.delta
+        ? {
+            version: 1,
+            title: sp.title,
+            encoding: 'delta-v1',
+            summary: { handsCount: 2, maxFaan: sp.faan, mode: sp.mode },
+            compactFrames: validStream,
+            record: {
+              ...sampleReplayEnvelope().record,
+              header: { ...sampleReplayEnvelope().record.header, joinKind: sp.mode },
+              frames: [],
+            },
+          }
+        : {
+            version: 1,
+            title: sp.title,
+            record: {
+              ...sampleReplayEnvelope().record,
+              header: { ...sampleReplayEnvelope().record.header, joinKind: sp.mode },
+              frames: [
+                {
+                  seq: 0,
+                  ts: 0,
+                  state: { phase: 'resolved', lastResult: { kind: 'win', faan: sp.faan } },
+                  events: [{ t: 'won', faan: sp.faan }],
+                },
+              ],
+            },
+          };
+      const res = await callReplays(env, '/replays', {
+        method: 'POST',
+        headers: { 'CF-Connecting-IP': `198.51.100.${180 + i}` },
+        body: JSON.stringify(body),
+      });
+      expect(res?.status).toBe(201);
+      ids.push(((await res!.json()) as { id: string }).id);
+    }
+
+    const filterQs = 'q=flush&mode=online&minFaan=5';
+
+    // Page 1 (limit=2, offset=0): 2 items, totalCount=5, hasMore=true.
+    const p1 = cloudReplayListResponseSchema.parse(
+      await (await callReplays(env, `/replays?${filterQs}&limit=2&offset=0`))!.json(),
+    );
+    expect(p1.replays.map((r) => r.id)).toEqual([ids[4], ids[3]]);
+    expect(p1.totalCount).toBe(5);
+    expect(p1.hasMore).toBe(true);
+
+    // Page 2 (limit=2, offset=2): 2 items, totalCount=5, hasMore=true.
+    const p2 = cloudReplayListResponseSchema.parse(
+      await (await callReplays(env, `/replays?${filterQs}&limit=2&offset=2`))!.json(),
+    );
+    expect(p2.replays.map((r) => r.id)).toEqual([ids[2], ids[1]]);
+    expect(p2.totalCount).toBe(5);
+    expect(p2.hasMore).toBe(true);
+
+    // Page 3 (limit=2, offset=4): final 1 item, totalCount=5, hasMore=false.
+    const p3 = cloudReplayListResponseSchema.parse(
+      await (await callReplays(env, `/replays?${filterQs}&limit=2&offset=4`))!.json(),
+    );
+    expect(p3.replays.map((r) => r.id)).toEqual([ids[0]]);
+    expect(p3.totalCount).toBe(5);
+    expect(p3.hasMore).toBe(false);
+
+    // Offset past totalCount (offset=5 and offset=50): empty page, totalCount=5, hasMore=false.
+    for (const off of [5, 50]) {
+      const pastEnd = cloudReplayListResponseSchema.parse(
+        await (await callReplays(env, `/replays?${filterQs}&limit=2&offset=${off}`))!.json(),
+      );
+      expect(pastEnd.replays).toEqual([]);
+      expect(pastEnd.totalCount).toBe(5);
+      expect(pastEnd.hasMore).toBe(false);
+    }
+
+    // Unfiltered list returns totalCount=7, hasMore=false with default limit.
+    const all = cloudReplayListResponseSchema.parse(
+      await (await callReplays(env, '/replays'))!.json(),
+    );
+    expect(all.replays).toHaveLength(7);
+    expect(all.totalCount).toBe(7);
+    expect(all.hasMore).toBe(false);
+
+    // Graceful fallback when `replays` table is absent -> 200 { replays: [], totalCount: 0, hasMore: false }.
+    const emptySqlite = new DatabaseSync(':memory:') as SqliteDb;
+    try {
+      const noTableEnv = { STATS: createD1Adapter(emptySqlite) };
+      const missingTableRes = await callReplays(noTableEnv, '/replays?q=flush&mode=online');
+      expect(missingTableRes?.status).toBe(200);
+      expect(cloudReplayListResponseSchema.parse(await missingTableRes!.json())).toEqual({
+        replays: [],
+        totalCount: 0,
+        hasMore: false,
+      });
+    } finally {
+      emptySqlite.close();
     }
   });
 });
