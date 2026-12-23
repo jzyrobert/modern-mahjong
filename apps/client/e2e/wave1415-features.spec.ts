@@ -19,7 +19,9 @@ import {
  *      with zero console or page errors.
  */
 
-const TEST_SEED = 5;
+// Seed 10 deals seat 0 as dealer (`turn: 0`, `hasDrawn: true`) with a strong
+// suit concentration so `suggestYakuTargets(state, 0)` recommends half/full flush.
+const TEST_SEED = 10;
 
 test.describe('Wave 14–15 features: danger heatmap, yaku targets & /learn + /tiles i18n', () => {
   test('replay danger heatmap: toggle shows and hides per-frame danger overlay', async ({
