@@ -1,10 +1,18 @@
 import type { Event } from './actions-types.js';
 import { canScoredHu, chiOptions, legalClaimsFor } from './claims.js';
 import { removeFirstFace } from './hand.js';
-import { type DiscardScore, isYakuhaiFace, rankDiscards, ukeire } from './heuristic.js';
+import { type DiscardScore, isYakuhaiFace, rankDiscards, ukeire, waitTiles } from './heuristic.js';
+import { type WaitShapeInfo, classifyWaitShape } from './scoring-tenpai.js';
 import { shanten, specialShapeOptionsFromRules } from './shanten.js';
-import { type Claim, type GameState, SEATS, type Seat } from './state.js';
-import { type Suit, type Tile, faceKey, sameFace, tileLabel } from './tiles.js';
+import {
+  type Claim,
+  DEFAULT_RULES,
+  type GameState,
+  type RuleConfig,
+  SEATS,
+  type Seat,
+} from './state.js';
+import { type Suit, type Tile, faceKey, sameFace, sortHand, tileLabel } from './tiles.js';
 
 export type DecisionGrade = 'optimal' | 'good' | 'inaccuracy' | 'mistake';
 
@@ -884,4 +892,126 @@ function brokeFlushConcentration(
   const bestConc = flushConcentration(afterBest);
   const actualConc = flushConcentration(afterActual);
   return bestConc >= Math.max(10, afterBest.length - 1) && actualConc < bestConc;
+}
+
+export interface HandEfficiencyInput {
+  /** Initial 13-tile concealed hand. */
+  hand: readonly Tile[];
+  /** Ordered draw wall to pull from turn by turn. */
+  wall: readonly Tile[];
+  /** Optional rule config (defaults to `DEFAULT_RULES`). */
+  rules?: RuleConfig;
+  /** Optional cap on simulated draws (defaults to `wall.length`). */
+  maxDraws?: number;
+}
+
+export interface HandEfficiencyStep {
+  turn: number;
+  drawn: Tile;
+  discarded: Tile;
+  shantenAfter: number;
+  ukeireAfter: number;
+}
+
+export interface HandEfficiencyResult {
+  initialShanten: number;
+  /** Number of draws needed to reach tenpai (`0` if already tenpai, `null` if never reached). */
+  optimalDrawsToTenpai: number | null;
+  /** 1-indexed draw turn when tenpai was first reached (`0` if already tenpai, `null` if never reached). */
+  tenpaiTurn: number | null;
+  /** 1-indexed draw turn if a draw jumped directly into a winning hand (`null` otherwise). */
+  winTurn: number | null;
+  finalShanten: number;
+  finalHand: Tile[];
+  finalWaits: Tile[];
+  finalWaitShape: WaitShapeInfo | null;
+  steps: HandEfficiencyStep[];
+}
+
+/**
+ * Simulate optimal solo shanten/ukeire discard play from a dealt 13-tile hand
+ * against an ordered draw wall, reporting how many draws are needed to reach
+ * tenpai along with the resulting waits and wait-shape classification.
+ */
+export function evaluateHandEfficiency(input: HandEfficiencyInput): HandEfficiencyResult {
+  const rules = input.rules ?? DEFAULT_RULES;
+  const special = specialShapeOptionsFromRules(rules);
+  const yakuhai = { dealer: 0 as const, prevailingWind: 'E' as const, seat: 0 as const };
+  let current = [...input.hand];
+  const initialShanten = shanten({ hand: current, ...special });
+
+  if (initialShanten <= 0) {
+    const sorted = sortHand(current);
+    const finalWaits = initialShanten === 0 ? waitTiles({ hand: sorted, ...special }) : [];
+    const finalWaitShape =
+      initialShanten === 0 ? classifyWaitShape({ hand: sorted, ...special }) : null;
+    return {
+      initialShanten,
+      optimalDrawsToTenpai: initialShanten === 0 ? 0 : null,
+      tenpaiTurn: initialShanten === 0 ? 0 : null,
+      winTurn: initialShanten < 0 ? 0 : null,
+      finalShanten: initialShanten,
+      finalHand: sorted,
+      finalWaits,
+      finalWaitShape,
+      steps: [],
+    };
+  }
+
+  const limit = Math.min(input.wall.length, input.maxDraws ?? input.wall.length);
+  const visible: Tile[] = [];
+  const steps: HandEfficiencyStep[] = [];
+  let finalShanten = initialShanten;
+  let tenpaiTurn: number | null = null;
+  let winTurn: number | null = null;
+
+  for (let turn = 1; turn <= limit; turn++) {
+    const drawn = input.wall[turn - 1]!;
+    const hand14 = [...current, drawn];
+    if (shanten({ hand: hand14, ...special }) === -1) {
+      current = hand14;
+      finalShanten = -1;
+      winTurn = turn;
+      break;
+    }
+
+    const best = rankDiscards({
+      hand: hand14,
+      ...special,
+      yakuhai,
+      visible,
+    })[0]!;
+    current = removeFirstFace(hand14, best.tile);
+    visible.push(best.tile);
+    finalShanten = best.shanten;
+    steps.push({
+      turn,
+      drawn,
+      discarded: best.tile,
+      shantenAfter: best.shanten,
+      ukeireAfter: best.ukeire,
+    });
+
+    if (best.shanten === 0) {
+      tenpaiTurn = turn;
+      break;
+    }
+  }
+
+  const sortedFinal = sortHand(current);
+  const finalWaits = finalShanten === 0 ? waitTiles({ hand: sortedFinal, ...special }) : [];
+  const finalWaitShape =
+    finalShanten === 0 ? classifyWaitShape({ hand: sortedFinal, ...special }) : null;
+
+  return {
+    initialShanten,
+    optimalDrawsToTenpai: tenpaiTurn,
+    tenpaiTurn,
+    winTurn,
+    finalShanten,
+    finalHand: sortedFinal,
+    finalWaits,
+    finalWaitShape,
+    steps,
+  };
 }
