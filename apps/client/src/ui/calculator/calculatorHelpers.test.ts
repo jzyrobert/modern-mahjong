@@ -5,11 +5,15 @@ import {
   CALCULATOR_PRESETS,
   DEFAULT_CALCULATOR_CONTEXT,
   appendTileToHand,
+  buildCalculatorPath,
+  buildCalculatorPathFromHand,
+  buildCalculatorShareUrl,
   canAddTileFace,
   countTileFaceCopies,
   effectiveHandTileCount,
   evaluateCalculatorNotation,
   formatCalculatorWind,
+  parseCalculatorSearchParams,
   removeConcealedTileAt,
 } from './calculatorHelpers';
 
@@ -132,5 +136,82 @@ describe('calculatorHelpers', () => {
     expect(formatCalculatorWind('E', 'en')).toContain('East');
     expect(formatCalculatorWind('E', 'zh-HK')).toBe('東');
     expect(formatCalculatorWind('E', 'zh-Hans')).toBe('东');
+  });
+
+  it('evaluates + <tile> winning-tile notation and counts it toward the 4-copy and 14-tile limits', () => {
+    const ev = evaluateCalculatorNotation('123m 456p 789s 23m CC + 1m', DEFAULT_CALCULATOR_CONTEXT);
+    expect(ev.kind).toBe('ok');
+    if (ev.kind === 'ok') {
+      expect(ev.parsed.winningTile).toBeDefined();
+      expect(ev.canonical).toContain('+ 1m');
+      expect(ev.result.mode).toBe('win');
+      expect(
+        effectiveHandTileCount(ev.parsed.concealed, ev.parsed.melds, ev.parsed.winningTile),
+      ).toBe(14);
+      const oneMan: Tile = { kind: 'suit', suit: 'man', rank: 1, copy: 0 };
+      expect(
+        canAddTileFace(ev.parsed.concealed, ev.parsed.melds, oneMan, ev.parsed.winningTile),
+      ).toBe(false);
+    }
+  });
+
+  it('serializes and parses shareable /calculator?h=... deep links losslessly', () => {
+    const ctx = {
+      selfDraw: false,
+      seatWind: 'S' as const,
+      prevailingWind: 'W' as const,
+      extendedYaku: true,
+      hkExponential: true,
+    };
+    const path = buildCalculatorPath('123m 456p 789s 23m CC + 1m', ctx);
+    expect(path.startsWith('/calculator?')).toBe(true);
+
+    const shareUrl = buildCalculatorShareUrl(
+      '123m 456p 789s 23m CC + 1m',
+      ctx,
+      'https://play.example.com/',
+    );
+    expect(shareUrl.startsWith('https://play.example.com/calculator?')).toBe(true);
+
+    const parsed = parseCalculatorSearchParams(new URL(shareUrl).searchParams);
+    expect(parsed.notation).toBe('12233m456p789sZZ + 1m');
+    expect(parsed.context).toEqual(ctx);
+
+    // Defaults remain compact and omit default query flags.
+    const defaultPath = buildCalculatorPath('123m 456p', DEFAULT_CALCULATOR_CONTEXT);
+    expect(defaultPath).toBe('/calculator?h=123m456p');
+    const parsedDefault = parseCalculatorSearchParams({ h: '123m 456p' });
+    expect(parsedDefault.notation).toBe('123m456p');
+    expect(parsedDefault.context).toEqual(DEFAULT_CALCULATOR_CONTEXT);
+  });
+
+  it('builds Open in Calculator deep links from resolved hands without duplicating the winning tile', () => {
+    const parsed = parseHandNotation('123m 456p 789s 23m 1m CC');
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      const winTile = parsed.concealed.find(
+        (t) => t.kind === 'suit' && t.suit === 'man' && t.rank === 1,
+      )!;
+      const path = buildCalculatorPathFromHand({
+        concealed: parsed.concealed,
+        melds: parsed.melds,
+        winningTile: winTile,
+        selfDraw: false,
+        seatWind: 'N',
+        prevailingWind: 'S',
+        extendedYaku: true,
+        hkExponential: true,
+      });
+      const decoded = parseCalculatorSearchParams(path.slice('/calculator'.length));
+      expect(decoded.notation).not.toBeNull();
+      const ev = evaluateCalculatorNotation(decoded.notation!, decoded.context);
+      expect(ev.kind).toBe('ok');
+      if (ev.kind === 'ok') {
+        expect(
+          effectiveHandTileCount(ev.parsed.concealed, ev.parsed.melds, ev.parsed.winningTile),
+        ).toBe(14);
+        expect(ev.result.mode).toBe('win');
+      }
+    }
   });
 });

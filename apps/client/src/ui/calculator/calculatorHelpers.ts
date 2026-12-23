@@ -13,7 +13,9 @@ import {
   evaluateCustomHand,
   faceKey,
   formatHandNotation,
+  normalizeHandNotation,
   parseHandNotation,
+  sameTile,
 } from '@mahjong/game-logic';
 import type { Locale } from '../../i18n';
 
@@ -110,10 +112,13 @@ export type CalculatorEvaluation =
       result: CustomHandEvaluation;
     };
 
-/** Count copies of each tile face across concealed tiles and exposed melds. */
+const DEFAULT_PUBLIC_ORIGIN = 'https://modern-mahjong.pages.dev';
+
+/** Count copies of each tile face across concealed tiles, exposed melds, and optional winning tile. */
 export function countTileFaceCopies(
   concealed: readonly Tile[],
   melds: readonly Meld[],
+  winningTile?: Tile,
 ): Map<number, number> {
   const counts = new Map<number, number>();
   const bump = (t: Tile) => {
@@ -124,12 +129,17 @@ export function countTileFaceCopies(
   for (const m of melds) {
     for (const t of m.tiles) bump(t);
   }
+  if (winningTile !== undefined) bump(winningTile);
   return counts;
 }
 
 /** Effective hand size (each meld counts as 3 toward the 13/14-tile standard). */
-export function effectiveHandTileCount(concealed: readonly Tile[], melds: readonly Meld[]): number {
-  return concealed.length + melds.length * 3;
+export function effectiveHandTileCount(
+  concealed: readonly Tile[],
+  melds: readonly Meld[],
+  winningTile?: Tile,
+): number {
+  return concealed.length + melds.length * 3 + (winningTile !== undefined ? 1 : 0);
 }
 
 /** True iff another copy of `face` can legally be appended without exceeding 4 copies or 14 tiles. */
@@ -137,9 +147,10 @@ export function canAddTileFace(
   concealed: readonly Tile[],
   melds: readonly Meld[],
   face: Tile,
+  winningTile?: Tile,
 ): boolean {
-  if (effectiveHandTileCount(concealed, melds) >= 14) return false;
-  const counts = countTileFaceCopies(concealed, melds);
+  if (effectiveHandTileCount(concealed, melds, winningTile) >= 14) return false;
+  const counts = countTileFaceCopies(concealed, melds, winningTile);
   return (counts.get(faceKey(face)) ?? 0) < 4;
 }
 
@@ -151,8 +162,9 @@ export function appendTileToHand(
   concealed: readonly Tile[],
   melds: readonly Meld[],
   face: Tile,
+  winningTile?: Tile,
 ): Tile[] | null {
-  if (effectiveHandTileCount(concealed, melds) >= 14) return null;
+  if (effectiveHandTileCount(concealed, melds, winningTile) >= 14) return null;
   const targetKey = faceKey(face);
   const usedCopies = new Set<number>();
   for (const t of concealed) {
@@ -162,6 +174,9 @@ export function appendTileToHand(
     for (const t of m.tiles) {
       if (faceKey(t) === targetKey) usedCopies.add(t.copy);
     }
+  }
+  if (winningTile !== undefined && faceKey(winningTile) === targetKey) {
+    usedCopies.add(winningTile.copy);
   }
   let nextCopy: 0 | 1 | 2 | 3 | null = null;
   for (const c of [0, 1, 2, 3] as const) {
@@ -197,7 +212,8 @@ export function buildCalculatorRules(opts: {
 }
 
 /**
- * Parse compact hand notation and evaluate it through `evaluateCustomHand`.
+ * Parse compact hand notation (including optional `+ <tile>` winning-tile suffix)
+ * and evaluate it through `evaluateCustomHand`.
  * Handles blank strings, invalid notation, waiting (<=13), winning (14), and discard (14) states.
  */
 export function evaluateCalculatorNotation(
@@ -218,6 +234,7 @@ export function evaluateCalculatorNotation(
   const result = evaluateCustomHand({
     concealed: parsed.concealed,
     melds: parsed.melds,
+    ...(parsed.winningTile !== undefined ? { winningTile: parsed.winningTile } : {}),
     selfDraw: ctx.selfDraw,
     seatWind: ctx.seatWind,
     prevailingWind: ctx.prevailingWind,
@@ -226,7 +243,158 @@ export function evaluateCalculatorNotation(
   return {
     kind: 'ok',
     parsed,
-    canonical: formatHandNotation(parsed.concealed, parsed.melds),
+    canonical: formatHandNotation(parsed.concealed, parsed.melds, parsed.winningTile),
     result,
   };
+}
+
+function parseWindParam(raw: string | null | undefined): Wind | null {
+  if (!raw) return null;
+  const upper = raw.trim().toUpperCase();
+  if (upper === 'E' || upper === 'S' || upper === 'W' || upper === 'N') return upper;
+  return null;
+}
+
+function parseBoolParam(raw: string | null | undefined): boolean | null {
+  if (!raw) return null;
+  const lower = raw.trim().toLowerCase();
+  if (lower === '1' || lower === 'true') return true;
+  if (lower === '0' || lower === 'false') return false;
+  return null;
+}
+
+function firstParamValue(
+  input: Record<string, string | string[] | undefined> | URLSearchParams,
+  key: string,
+): string | null {
+  if (input instanceof URLSearchParams) {
+    return input.get(key);
+  }
+  const value = input[key];
+  if (Array.isArray(value)) return value[0] ?? null;
+  return typeof value === 'string' ? value : null;
+}
+
+/**
+ * Parse `/calculator?h=...&selfDraw=...&seat=...&prev=...&ext=...&exp=...` query
+ * parameters from Expo Router's `useLocalSearchParams()`, a `URLSearchParams`
+ * instance, or a raw URL search string.
+ */
+export function parseCalculatorSearchParams(
+  source: Record<string, string | string[] | undefined> | URLSearchParams | string,
+): { notation: string | null; context: CalculatorContext } {
+  const bag: Record<string, string | string[] | undefined> | URLSearchParams =
+    typeof source === 'string'
+      ? new URLSearchParams(source.startsWith('?') ? source.slice(1) : source)
+      : source;
+
+  const rawHand = firstParamValue(bag, 'h')?.trim() ?? '';
+  let notation: string | null = null;
+  if (rawHand.length > 0) {
+    notation = normalizeHandNotation(rawHand) ?? rawHand;
+  }
+
+  const selfDraw = parseBoolParam(firstParamValue(bag, 'selfDraw'));
+  const seatWind = parseWindParam(firstParamValue(bag, 'seat'));
+  const prevailingWind = parseWindParam(firstParamValue(bag, 'prev'));
+  const extendedYaku = parseBoolParam(firstParamValue(bag, 'ext'));
+  const hkExponential = parseBoolParam(firstParamValue(bag, 'exp'));
+
+  return {
+    notation,
+    context: {
+      selfDraw: selfDraw ?? DEFAULT_CALCULATOR_CONTEXT.selfDraw,
+      seatWind: seatWind ?? DEFAULT_CALCULATOR_CONTEXT.seatWind,
+      prevailingWind: prevailingWind ?? DEFAULT_CALCULATOR_CONTEXT.prevailingWind,
+      extendedYaku: extendedYaku ?? DEFAULT_CALCULATOR_CONTEXT.extendedYaku,
+      hkExponential: hkExponential ?? DEFAULT_CALCULATOR_CONTEXT.hkExponential,
+    },
+  };
+}
+
+/**
+ * Build a clean relative `/calculator?h=...` route path with canonicalized hand
+ * notation and compact context parameters.
+ */
+export function buildCalculatorPath(
+  notation: string,
+  context?: Partial<CalculatorContext>,
+): string {
+  const trimmed = notation.trim();
+  const normalized = trimmed.length > 0 ? (normalizeHandNotation(trimmed) ?? trimmed) : '';
+  const params = new URLSearchParams();
+  if (normalized.length > 0) {
+    params.set('h', normalized);
+  }
+  const merged: CalculatorContext = { ...DEFAULT_CALCULATOR_CONTEXT, ...context };
+  if (merged.selfDraw !== DEFAULT_CALCULATOR_CONTEXT.selfDraw) {
+    params.set('selfDraw', merged.selfDraw ? '1' : '0');
+  }
+  if (merged.seatWind !== DEFAULT_CALCULATOR_CONTEXT.seatWind) {
+    params.set('seat', merged.seatWind);
+  }
+  if (merged.prevailingWind !== DEFAULT_CALCULATOR_CONTEXT.prevailingWind) {
+    params.set('prev', merged.prevailingWind);
+  }
+  if (merged.extendedYaku) {
+    params.set('ext', '1');
+  }
+  if (merged.hkExponential) {
+    params.set('exp', '1');
+  }
+  const qs = params.toString();
+  return qs.length > 0 ? `/calculator?${qs}` : '/calculator';
+}
+
+/**
+ * Build an absolute shareable URL (`https://<origin>/calculator?h=...`) for copying
+ * or sharing a hand setup.
+ */
+export function buildCalculatorShareUrl(
+  notation: string,
+  context?: Partial<CalculatorContext>,
+  origin?: string,
+): string {
+  const base =
+    origin && /^https?:\/\//i.test(origin.trim())
+      ? origin.trim().replace(/\/+$/, '')
+      : typeof window !== 'undefined' &&
+          window.location?.origin &&
+          /^https?:\/\//i.test(window.location.origin)
+        ? window.location.origin.replace(/\/+$/, '')
+        : DEFAULT_PUBLIC_ORIGIN;
+  return `${base}${buildCalculatorPath(notation, context)}`;
+}
+
+/**
+ * Build a `/calculator?h=...` deep-link path directly from an in-match or replay hand.
+ * When `winningTile` is already present inside `concealed` (as in resolved `GameState.hands`),
+ * strips that single copy first so `formatHandNotation(remaining, melds, winningTile)`
+ * emits the exact `+ <tile>` suffix without duplicating the winning tile.
+ */
+export function buildCalculatorPathFromHand(opts: {
+  concealed: readonly Tile[];
+  melds?: readonly Meld[];
+  winningTile?: Tile;
+  selfDraw?: boolean;
+  seatWind?: Wind;
+  prevailingWind?: Wind;
+  extendedYaku?: boolean;
+  hkExponential?: boolean;
+}): string {
+  let concealed = [...opts.concealed];
+  if (opts.winningTile !== undefined) {
+    const idx = concealed.findIndex((t) => sameTile(t, opts.winningTile!));
+    if (idx >= 0) {
+      concealed = [...concealed.slice(0, idx), ...concealed.slice(idx + 1)];
+    }
+  }
+  const notation = formatHandNotation(concealed, opts.melds ?? [], opts.winningTile);
+  return buildCalculatorPath(notation, {
+    ...(opts.selfDraw !== undefined ? { selfDraw: opts.selfDraw } : {}),
+    ...(opts.seatWind !== undefined ? { seatWind: opts.seatWind } : {}),
+    ...(opts.prevailingWind !== undefined ? { prevailingWind: opts.prevailingWind } : {}),
+    ...(opts.extendedYaku !== undefined ? { extendedYaku: opts.extendedYaku } : {}),
+    ...(opts.hkExponential !== undefined ? { hkExponential: opts.hkExponential } : {}),
+  });
 }

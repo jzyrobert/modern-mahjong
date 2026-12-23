@@ -1,5 +1,6 @@
 import type { Action, Tile as MTile, Seat } from '@mahjong/game-logic';
-import { nextDealer, sameTile, sortHand, tileId } from '@mahjong/game-logic';
+import { nextDealer, sameTile, seatWindFor, sortHand, tileId } from '@mahjong/game-logic';
+import { type Href, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useI18n } from '../i18n';
@@ -12,6 +13,7 @@ import { RulePanel } from './RulePanel';
 import { ScoringBreakdownModal } from './ScoringBreakdownModal';
 import { Tile } from './Tile';
 import { GhostButton, PrimaryButton } from './buttons';
+import { buildCalculatorPathFromHand } from './calculator/calculatorHelpers';
 import { COLORS } from './colors';
 import { MatchSummaryModal } from './match/MatchSummaryModal';
 import { MeldStrip } from './match/MeldStrip';
@@ -66,6 +68,7 @@ export function ResultPanel({
   const lobby = useGame((s) => s.lobby);
   const matchSummary = useGame((s) => s.matchSummary);
   const transport = useTransport();
+  const router = useRouter();
   const { t } = useI18n();
   const [breakdownOpen, setBreakdownOpen] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
@@ -74,6 +77,22 @@ export function ResultPanel({
   const dealerForNext = nextDealer(state);
   const glass = theme === 'glass';
   const startNext = () => onAction({ t: 'startHand', seed: randomSeed(), dealer: dealerForNext });
+  const openWinInCalculator =
+    r.kind === 'win'
+      ? () => {
+          const path = buildCalculatorPathFromHand({
+            concealed: state.hands[r.winner],
+            melds: state.melds[r.winner],
+            winningTile: r.tile,
+            selfDraw: r.selfDraw,
+            seatWind: seatWindFor(r.winner, state.dealer),
+            prevailingWind: state.prevailingWind,
+            extendedYaku: Boolean(state.rules.extendedYaku),
+            hkExponential: state.rules.payoutMode === 'hk-exponential',
+          });
+          router.push(path as Href);
+        }
+      : undefined;
   const onRematch = isHost
     ? () => {
         setSummaryOpen(false);
@@ -126,6 +145,13 @@ export function ResultPanel({
             />
             <View style={{ flexDirection: 'row', gap: 8, marginTop: 2, flexWrap: 'wrap' }}>
               <GlassChip onPress={() => setBreakdownOpen(true)} label={t.viewBreakdown} />
+              {openWinInCalculator ? (
+                <GlassChip
+                  testID="open-in-calculator"
+                  onPress={openWinInCalculator}
+                  label={t.openInCalculator}
+                />
+              ) : null}
               {/* Inline, not the card's corner: the gold 和 seal owns that
                   corner in the win veil (round-FB3 feedback: the seal sat
                   on top of the SAVE control). */}
@@ -234,8 +260,13 @@ export function ResultPanel({
             {r.faan} faan ({r.selfDraw ? t.selfDrawLabel : `from ${fromName}`})
           </Text>
           <WinningHand winner={r.winner} winningTile={r.tile} />
-          <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 4, flexWrap: 'wrap' }}>
             <GhostButton onPress={() => setBreakdownOpen(true)}>{t.viewBreakdown}</GhostButton>
+            {openWinInCalculator ? (
+              <GhostButton testID="open-in-calculator" onPress={openWinInCalculator}>
+                {t.openInCalculator}
+              </GhostButton>
+            ) : null}
           </View>
         </View>
       ) : (
@@ -497,10 +528,19 @@ function GlassCta({
 }
 
 /** Glass secondary button (translucent fill, gold-tinted hairline). */
-function GlassChip({ label, onPress }: { label: string; onPress: () => void }) {
+function GlassChip({
+  label,
+  onPress,
+  testID,
+}: {
+  label: string;
+  onPress: () => void;
+  testID?: string;
+}) {
   return (
     <Pressable
       onPress={onPress}
+      testID={testID}
       accessibilityRole="button"
       style={({ pressed }) => ({
         minHeight: 44,
