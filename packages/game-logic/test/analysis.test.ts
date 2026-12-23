@@ -9,6 +9,7 @@ import {
   analyzeDiscardDecision,
   analyzeHandTrajectory,
   buildDecisionHeatmap,
+  compareDiscardCandidates,
   compareSeatAccuracy,
   emptyState,
   reduce,
@@ -539,5 +540,128 @@ describe('buildDecisionHeatmap & compareSeatAccuracy', () => {
         expect(m.seq).toBeGreaterThanOrEqual(heatmap[i - 1]!.seq);
       }
     }
+  });
+});
+
+describe('compareDiscardCandidates', () => {
+  it('compares shanten, ukeire, faanMin scorable tenpai, safety tie-breaking, identical-face ties, and copy-less tiles', () => {
+    // 1. Shanten advantage: 123m 456p 789s 45s 88p + 1p -> 1p (tenpai) beats 4s (1-shanten).
+    const tenpaiChoice = [
+      s('man', 1),
+      s('man', 2),
+      s('man', 3),
+      s('pin', 4),
+      s('pin', 5),
+      s('pin', 6),
+      s('sou', 7),
+      s('sou', 8),
+      s('sou', 9),
+      s('sou', 4),
+      s('sou', 5),
+      s('pin', 8, 0),
+      s('pin', 8, 1),
+      s('pin', 1),
+    ];
+    const st1 = turnState(tenpaiChoice);
+    const cmpSh = compareDiscardCandidates(st1, 0, s('pin', 1), s('sou', 4));
+    expect(cmpSh.preferred).toBe('a');
+    expect(cmpSh.shantenDelta).toBe(-1);
+    expect(cmpSh.reasons).toContain('better-shanten');
+    expect(cmpSh.a.waitShape?.kind).toBe('ryanmen');
+    expect(cmpSh.a.waits).toHaveLength(2);
+    expect(cmpSh.b.waits).toEqual([]);
+
+    // Identical face tie (including copy-less synthetic tiles).
+    const copyless1p = { kind: 'suit', suit: 'pin', rank: 1 } as unknown as Tile;
+    const cmpTie = compareDiscardCandidates(st1, 0, s('pin', 1), copyless1p);
+    expect(cmpTie.preferred).toBe('tie');
+    expect(cmpTie.reasons).toEqual(['identical-face']);
+
+    // 2. Ukeire advantage at equal shanten: 123p 789p 456s 88s 3m 5m 6m -> 3m (8 live) beats 6m (4 live).
+    const ukeireHand = [
+      s('pin', 1),
+      s('pin', 2),
+      s('pin', 3),
+      s('pin', 7),
+      s('pin', 8),
+      s('pin', 9),
+      s('sou', 4),
+      s('sou', 5),
+      s('sou', 6),
+      s('sou', 8, 0),
+      s('sou', 8, 1),
+      s('man', 3),
+      s('man', 5),
+      s('man', 6),
+    ];
+    const cmpUk = compareDiscardCandidates(turnState(ukeireHand), 0, s('man', 6), s('man', 3));
+    expect(cmpUk.preferred).toBe('b');
+    expect(cmpUk.shantenDelta).toBe(0);
+    expect(cmpUk.ukeireDelta).toBe(-4);
+    expect(cmpUk.reasons).toContain('more-live-waits');
+
+    // 3. faanMin scorable-tenpai preference: open chi(123m), 456m 789m 222m 5m 5p under faanMin: 3
+    //    with 1 copy of 5m in discards -> 5p (清一色, 1 live copy, qualifies!) beats 5m (0 faan, 3 live copies!).
+    const faanHand = [
+      s('man', 4),
+      s('man', 5),
+      s('man', 6),
+      s('man', 7),
+      s('man', 8),
+      s('man', 9),
+      s('man', 2, 0),
+      s('man', 2, 1),
+      s('man', 2, 2),
+      s('man', 5, 1),
+      s('pin', 5, 0),
+    ];
+    const faanState = turnState(faanHand, {
+      rules: { ...DEFAULT_RULES, faanMin: 3 },
+      melds: {
+        0: [{ kind: 'chi', tiles: [s('man', 1), s('man', 2, 3), s('man', 3)], from: 3 }],
+        1: [],
+        2: [],
+        3: [],
+      },
+      discards: { 0: [s('man', 5, 2)], 1: [], 2: [], 3: [] },
+    });
+    const cmpFaan = compareDiscardCandidates(faanState, 0, s('pin', 5), s('man', 5));
+    expect(cmpFaan.preferred).toBe('a');
+    expect(cmpFaan.a.meetsFaanMin).toBe(true);
+    expect(cmpFaan.b.meetsFaanMin).toBe(false);
+    expect(cmpFaan.reasons[0]).toBe('meets-faan-min');
+
+    // 4. Danger tie-breaking when shanten/ukeire/waitShape tie:
+    //    123m 456p 789s 45s 88p + stray 1p vs stray 9p (actually make 2 isolated floaters: 1p and 5m):
+    //    Both discarding 1p (leaves 1-shanten? Use 123m 456p 45s 78s 88p + 1p + 5m -> wait, both leave identical shanten & ukeire!).
+    //    Use two non-yakuhai honors W vs N where W is genbutsu to all opponents and N is live -> W wins via safer-discard!
+    const safeHand = [
+      s('man', 1),
+      s('man', 2),
+      s('man', 3),
+      s('pin', 4),
+      s('pin', 5),
+      s('pin', 6),
+      s('sou', 4),
+      s('sou', 5),
+      s('sou', 7),
+      s('sou', 8),
+      s('pin', 8, 0),
+      s('pin', 8, 1),
+      h('W', 0),
+      h('N', 0),
+    ];
+    const safeState = turnState(safeHand, {
+      discards: {
+        0: [],
+        1: [h('W', 1)],
+        2: [h('W', 2)],
+        3: [h('W', 3)],
+      },
+    });
+    const cmpSafe = compareDiscardCandidates(safeState, 0, h('W', 0), h('N', 0));
+    expect(cmpSafe.preferred).toBe('a');
+    expect(cmpSafe.dangerScoreDelta).toBeLessThan(0);
+    expect(cmpSafe.reasons).toContain('safer-discard');
   });
 });

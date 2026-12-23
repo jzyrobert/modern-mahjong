@@ -10,6 +10,7 @@ import {
   buildWall,
   computeDiscardDangerMap,
   emptyState,
+  estimateOpponentThreat,
   faceKey,
   generateCategoryDrill,
   nextRoundState,
@@ -1172,5 +1173,64 @@ describe('strongBot — strategy, defense & benchmark', () => {
     const minScoreInHand = Math.min(...drill.hand.map((t) => map.byFace[faceKey(t)]!.rawDanger));
     expect(pickedAssessment.rawDanger).toBe(minScoreInHand);
     expect(pickedAssessment.reasons).toContain('genbutsu');
+  });
+
+  it('folds earlier against a critical-pressure flush opponent (wall = 28) without feeding the suspected flush suit', () => {
+    // Wall has 28 tiles remaining (earlier than the standard <= 24 late-wall window),
+    // yet seat 1 already shows 3 exposed pin melds + 4 off-suit discards -> pressureLevel === 'critical'!
+    // Seat 0 is 3-shanten holding live pin middle tiles (4p/5p/6p) and safe genbutsu 9s.
+    const hand14: Tile[] = [
+      sTile('pin', 4),
+      sTile('pin', 5),
+      sTile('pin', 6),
+      sTile('man', 1),
+      sTile('man', 3),
+      sTile('man', 6),
+      sTile('man', 8),
+      sTile('sou', 2),
+      sTile('sou', 5),
+      sTile('sou', 7),
+      sTile('sou', 9, 0),
+      hTile('E'),
+      hTile('S'),
+      hTile('W'),
+    ];
+    const state: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, faanMin: 3 }),
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: { 0: hand14, 1: [], 2: [], 3: [] },
+      melds: {
+        0: [],
+        1: [
+          { kind: 'chi', tiles: [sTile('pin', 1), sTile('pin', 2), sTile('pin', 3)], from: 0 },
+          { kind: 'chi', tiles: [sTile('pin', 7), sTile('pin', 8), sTile('pin', 9)], from: 0 },
+          {
+            kind: 'peng',
+            tiles: [sTile('pin', 9, 1), sTile('pin', 9, 2), sTile('pin', 9, 3)],
+            from: 2,
+          },
+        ],
+        2: [],
+        3: [],
+      },
+      discards: {
+        0: [],
+        1: [sTile('sou', 9, 1), sTile('man', 2), sTile('man', 9), sTile('sou', 1)],
+        2: [sTile('sou', 9, 2)],
+        3: [sTile('sou', 9, 3)],
+      },
+      wall: new Array(28).fill(sTile('man', 4)),
+    };
+
+    const threat = estimateOpponentThreat(state, 0, 1);
+    expect(threat.pressureLevel).toBe('critical');
+    expect(threat.suspectedFlushSuit).toBe('pin');
+
+    const pick = strongBot.pickDiscard({ state, seat: 0 });
+    expect(pick.kind === 'suit' && pick.suit === 'pin').toBe(false);
+    expect(sameFace(pick, sTile('sou', 9))).toBe(true);
   });
 });
