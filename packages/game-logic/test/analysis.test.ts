@@ -9,6 +9,7 @@ import {
   analyzeDiscardDecision,
   analyzeHandTrajectory,
   buildDecisionHeatmap,
+  compareClaimDecision,
   compareDiscardCandidates,
   compareSeatAccuracy,
   emptyState,
@@ -893,5 +894,237 @@ describe('simulateDiscardOutcome', () => {
       const summed = out.improvingFaces.reduce((acc, f) => acc + f.remainingCopies, 0);
       expect(summed).toBe(out.totalImprovingCopies);
     }
+  });
+});
+
+describe('compareClaimDecision', () => {
+  function claimState(
+    hand: Tile[],
+    discardedTile: Tile,
+    from: 0 | 1 | 2 | 3 = 3,
+    overrides?: Partial<GameState>,
+  ): GameState {
+    return {
+      ...emptyState(DEFAULT_RULES),
+      phase: 'awaitingClaims',
+      turn: from,
+      hasDrawn: false,
+      drewThisTurn: false,
+      hands: { 0: hand, 1: [], 2: [], 3: [] },
+      lastDiscard: { tile: discardedTile, from },
+      pendingClaims: {
+        discard: { tile: discardedTile, from },
+        deadlineMs: 1_700_000_010_000,
+        submitted: {},
+      },
+      discards: { 0: [], 1: [], 2: [], 3: [discardedTile] },
+      wall: new Array(30).fill(s('sou', 1)),
+      deadWall: new Array(14).fill(s('sou', 2)),
+      ...overrides,
+    };
+  }
+
+  it('compares peng/chi/gang vs pass, surfacing tenpai grade, concealed preservation, and shanten improvements', () => {
+    // 1. Strong yakuhai peng into tenpai vs pass:
+    //    123m 456p 45s 88p ZZ 9m -> peng Z + discard 9m enters strong tenpai (8 live outs on 3s/6s)!
+    const yakuhaiHand = [
+      s('man', 1),
+      s('man', 2),
+      s('man', 3),
+      s('pin', 4),
+      s('pin', 5),
+      s('pin', 6),
+      s('sou', 4),
+      s('sou', 5),
+      s('pin', 8, 0),
+      s('pin', 8, 1),
+      h('Z', 0),
+      h('Z', 1),
+      s('man', 9),
+    ];
+    const pengSt = claimState(yakuhaiHand, h('Z', 2), 2, {
+      rules: { ...DEFAULT_RULES, faanMin: 1 },
+      discards: { 0: [], 1: [], 2: [h('Z', 2)], 3: [] },
+    });
+    const cmpPeng = compareClaimDecision(pengSt, 0, h('Z', 2), { kind: 'pass' }, { kind: 'peng' });
+    expect(cmpPeng.isSameAction).toBe(false);
+    expect(cmpPeng.chosen.isConcealed).toBe(true);
+    expect(cmpPeng.optimal.isConcealed).toBe(false);
+    expect(cmpPeng.chosen.shanten).toBe(1);
+    expect(cmpPeng.optimal.shanten).toBe(0);
+    expect(cmpPeng.shantenDelta).toBe(-1);
+    expect(cmpPeng.optimal.tenpaiGrade?.grade).toBe('strong');
+    expect(cmpPeng.optimal.bestDiscard).not.toBeNull();
+    expect(cmpPeng.reasons.some((r) => /strong tenpai/i.test(r))).toBe(true);
+
+    // 2. Exposed gang vs pass on yakuhai dragon Z:
+    const gangHand = [
+      s('man', 1),
+      s('man', 2),
+      s('man', 3),
+      s('pin', 4),
+      s('pin', 5),
+      s('pin', 6),
+      s('sou', 4),
+      s('sou', 5),
+      s('pin', 8, 0),
+      s('pin', 8, 1),
+      h('Z', 0),
+      h('Z', 1),
+      h('Z', 2),
+    ];
+    const gangSt = claimState(gangHand, h('Z', 3), 2, {
+      rules: { ...DEFAULT_RULES, faanMin: 1 },
+      discards: { 0: [], 1: [], 2: [h('Z', 3)], 3: [] },
+    });
+    const cmpGang = compareClaimDecision(gangSt, 0, h('Z', 3), { kind: 'gang' }, { kind: 'pass' });
+    expect(cmpGang.chosen.action.kind).toBe('gang');
+    expect(cmpGang.chosen.isConcealed).toBe(false);
+    expect(cmpGang.optimal.isConcealed).toBe(true);
+    expect(cmpGang.chosen.tenpaiGrade?.grade).toBe('strong');
+    expect(cmpGang.reasons.some((r) => /門前清|concealed/i.test(r))).toBe(true);
+
+    // 3. Matching action returns isSameAction: true.
+    const same = compareClaimDecision(pengSt, 0, h('Z', 2), { kind: 'peng' }, { kind: 'peng' });
+    expect(same.isSameAction).toBe(true);
+    expect(same.shantenDelta).toBe(0);
+    expect(same.ukeireDelta).toBe(0);
+    expect(same.reasons).toEqual(['Matches the optimal claim decision.']);
+  });
+
+  it('flags dead / below-faan-min tenpai traps when opening chi and preserves concealed bonus when passing', () => {
+    // 1. Below-faan-min trap under faanMin: 3:
+    //    456p 789s 45s 88p 23m 9p -> chi [123m] on 1m + discard 9p enters open 0-faan tenpai ('dead')!
+    const chiTrapHand = [
+      s('pin', 4),
+      s('pin', 5),
+      s('pin', 6),
+      s('sou', 7),
+      s('sou', 8),
+      s('sou', 9),
+      s('sou', 4),
+      s('sou', 5),
+      s('pin', 8, 0),
+      s('pin', 8, 1),
+      s('man', 2),
+      s('man', 3),
+      s('pin', 9),
+    ];
+    const chiTrapSt = claimState(chiTrapHand, s('man', 1), 3, {
+      rules: { ...DEFAULT_RULES, faanMin: 3 },
+    });
+    const cmpTrap = compareClaimDecision(
+      chiTrapSt,
+      0,
+      s('man', 1),
+      { kind: 'chi', with: [s('man', 2), s('man', 3)] },
+      { kind: 'pass' },
+    );
+    expect(cmpTrap.chosen.shanten).toBe(0);
+    expect(cmpTrap.chosen.tenpaiGrade?.grade).toBe('dead');
+    expect(cmpTrap.chosen.tenpaiGrade?.reasons).toContain('below-faan-min');
+    expect(cmpTrap.optimal.isConcealed).toBe(true);
+    expect(cmpTrap.reasons.some((r) => /3-faan minimum/i.test(r))).toBe(true);
+    expect(cmpTrap.reasons.some((r) => /門前清|concealed/i.test(r))).toBe(true);
+
+    // 2. 0-live-copy dead tenpai trap: chi completes 123m into kanchan 4m (35m) when all 4x 4m are discarded.
+    const deadWaitHand = [
+      s('pin', 4),
+      s('pin', 5),
+      s('pin', 6),
+      s('sou', 7),
+      s('sou', 8),
+      s('sou', 9),
+      s('man', 3),
+      s('man', 5),
+      s('pin', 8, 0),
+      s('pin', 8, 1),
+      s('sou', 1),
+      s('sou', 2),
+      s('pin', 9),
+    ];
+    const deadWaitSt = claimState(deadWaitHand, s('sou', 3), 3, {
+      rules: { ...DEFAULT_RULES, faanMin: 0 },
+      discards: {
+        0: [s('man', 4, 0)],
+        1: [s('man', 4, 1)],
+        2: [s('man', 4, 2)],
+        3: [s('man', 4, 3), s('sou', 3)],
+      },
+    });
+    const cmpDead = compareClaimDecision(
+      deadWaitSt,
+      0,
+      s('sou', 3),
+      { kind: 'chi', with: [s('sou', 1), s('sou', 2)] },
+      { kind: 'pass' },
+    );
+    expect(cmpDead.chosen.tenpaiGrade?.grade).toBe('dead');
+    expect(cmpDead.chosen.tenpaiGrade?.totalLiveCopies).toBe(0);
+    expect(cmpDead.reasons.some((r) => /0 live winning tiles/i.test(r))).toBe(true);
+  });
+
+  it('is strictly fog-of-war invariant and runs well under 10ms per comparison', () => {
+    const hand = [
+      s('man', 1),
+      s('man', 2),
+      s('man', 3),
+      s('pin', 4),
+      s('pin', 5),
+      s('pin', 6),
+      s('sou', 4),
+      s('sou', 5),
+      s('pin', 8, 0),
+      s('pin', 8, 1),
+      h('Z', 0),
+      h('Z', 1),
+      s('man', 9),
+    ];
+    const baseState = claimState(hand, h('Z', 2), 2, {
+      rules: { ...DEFAULT_RULES, faanMin: 1 },
+      discards: { 0: [], 1: [], 2: [h('Z', 2)], 3: [] },
+    });
+
+    // Mutate hidden wall, opponent hands, and opponent concealed gang with seat 0's wait tiles (3s/6s)!
+    // Fog-of-war invariance requires byte-for-byte identical ClaimComparisonReport output!
+    const mutatedHiddenState: GameState = {
+      ...baseState,
+      wall: [s('sou', 3, 0), s('sou', 3, 1), s('sou', 6, 0)],
+      hands: {
+        ...baseState.hands,
+        1: [s('sou', 3, 2), s('sou', 3, 3), s('sou', 6, 1), s('sou', 6, 2)],
+        2: [s('sou', 6, 3)],
+      },
+      melds: {
+        ...baseState.melds,
+        1: [
+          {
+            kind: 'gang-concealed',
+            tiles: [s('sou', 3, 0), s('sou', 3, 1), s('sou', 3, 2), s('sou', 3, 3)],
+          },
+        ],
+      },
+    };
+
+    const r1 = compareClaimDecision(baseState, 0, h('Z', 2), { kind: 'pass' }, { kind: 'peng' });
+    const r2 = compareClaimDecision(
+      mutatedHiddenState,
+      0,
+      h('Z', 2),
+      { kind: 'pass' },
+      { kind: 'peng' },
+    );
+    expect(r2).toEqual(r1);
+    expect(r1.optimal.tenpaiGrade?.totalLiveCopies).toBe(8);
+
+    // Warmup + average latency well under 10ms.
+    compareClaimDecision(baseState, 0, h('Z', 2), { kind: 'pass' }, { kind: 'peng' });
+    const runs = 10;
+    const t0 = performance.now();
+    for (let i = 0; i < runs; i++) {
+      compareClaimDecision(baseState, 0, h('Z', 2), { kind: 'pass' }, { kind: 'peng' });
+    }
+    const avgMs = (performance.now() - t0) / runs;
+    expect(avgMs).toBeLessThan(10);
   });
 });
