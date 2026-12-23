@@ -150,7 +150,7 @@ test.describe('Wave 30 features: Daily Puzzle 4-challenge progress, Match Report
     );
 
     const deleteHeaders: Array<string | undefined> = [];
-    await page.route('**/replays*', async (route) => {
+    await page.route(/\/replays(?:\/|\?|$)/, async (route) => {
       if (route.request().resourceType() !== 'fetch') {
         await route.continue();
         return;
