@@ -164,19 +164,22 @@ Worker endpoints & observability:
   JSON downloads via `GET`/`HEAD /replays/:id/raw` with
   `Content-Disposition: attachment; filename="mahjong-replay-<id>.json"`,
   `ETag`/`304`, and zero view inflation, automatic pruning).
-- `GET /stats` / `GET /stats/summary?days=N` — unauthenticated, unlinked
-  aggregate dashboard (memoised per isolate for 60 s, `Cache-Control:
-  public, max-age=30` + `ETag`/`304`, including shared replay metrics and
-  `totalReplayBytes` storage usage rendered via pure DOM APIs with
-  graceful `0` fallback pre-`0003`). `MatchRoom` also records completed
-  structured (`east`/`full`) matches idempotently into D1 `matches`
-  (`INSERT OR IGNORE`) with human/bot counts and hand totals.
-  `pruneOldStats()` (`apps/server/src/stats.ts`, default 365-day stats /
-  90-day replay retention) is wired into the Worker's `scheduled()`
-  handler with structured JSON logs and safe unbound-D1 handling. An
-  automated `node:sqlite` suite (`apps/server/test/migrations.test.mjs`)
-  applies all `apps/server/migrations/*.sql` files in order and validates
-  every runtime SQL and retention query against them.
+- `GET /stats` / `GET` & `HEAD /stats/summary?days=N` — unauthenticated,
+  unlinked aggregate dashboard (memoised per isolate for 60 s,
+  `Cache-Control: public, max-age=30` + `ETag`/`304`, `HEAD` returns
+  empty body + `Allow: GET, HEAD, OPTIONS` on `405`, including shared
+  replay metrics and `totalReplayBytes` storage usage rendered via pure
+  DOM APIs with graceful `0` fallback pre-`0003`). `MatchRoom` also
+  records completed structured (`east`/`full`) matches idempotently into
+  D1 `matches` (`INSERT OR IGNORE`) with human/bot counts and hand
+  totals. `pruneOldStats()` (`apps/server/src/stats.ts`, default 365-day
+  stats / 90-day replay retention) is wired into the Worker's
+  `scheduled()` handler and triggered daily at 04:17 UTC via
+  `[triggers] crons = ["17 4 * * *"]` in `apps/server/wrangler.toml`
+  with structured JSON logs and safe unbound-D1 handling. An automated
+  `node:sqlite` suite (`apps/server/test/migrations.test.mjs`) applies
+  all `apps/server/migrations/*.sql` files in order and validates every
+  runtime SQL and retention query against them.
 - **Abandoned-room DO TTL cleanup, room controls & snapshot safety:**
   `MatchRoom` schedules an alarm when all human sockets disconnect
   (30 min default; cancelled on reconnect) to evict abandoned state and
