@@ -8,6 +8,8 @@ import {
   hardenResponse,
   jsonResponse,
   methodNotAllowedResponse,
+  normalizePathname,
+  safeDecodePathSegment,
 } from './http.js';
 import { logEvent, requestIdOf } from './log.js';
 import { SlidingWindowLimiter, clientIpOf } from './rate-limit.js';
@@ -95,9 +97,10 @@ async function handleRequest(
   requestId: string,
 ): Promise<Response> {
   const url = new URL(req.url);
+  const pathname = normalizePathname(url.pathname);
 
   // Lightweight health / uptime-monitor / deploy-verification endpoint.
-  if (url.pathname === '/health') {
+  if (pathname === '/health') {
     if (req.method === 'OPTIONS') return corsPreflightResponse('GET, HEAD, OPTIONS');
     if (req.method === 'HEAD') {
       return new Response(null, { status: 200, headers: CORS_JSON_HEADERS });
@@ -123,7 +126,7 @@ async function handleRequest(
 
   // Live aggregate counts across all registered lobbies (open rooms, active matches,
   // players, spectators) for lightweight lobby badges & monitoring probes.
-  if (url.pathname === '/lobbies/summary') {
+  if (pathname === '/lobbies/summary') {
     if (req.method === 'OPTIONS') return corsPreflightResponse('GET, HEAD, OPTIONS');
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       return methodNotAllowedResponse('GET, HEAD, OPTIONS');
@@ -165,7 +168,7 @@ async function handleRequest(
 
   // Public lobby-browser endpoint. Proxies to the singleton
   // `LobbyRegistry` DO, forwarding optional filter query parameters.
-  if (url.pathname === '/lobbies') {
+  if (pathname === '/lobbies') {
     if (req.method === 'OPTIONS') return corsPreflightResponse('GET, OPTIONS');
     if (req.method !== 'GET') return methodNotAllowedResponse('GET, OPTIONS');
     const ip = clientIpOf(req);
@@ -205,7 +208,7 @@ async function handleRequest(
 
   // Quick-match queue: match into an open waiting lobby (optionally filtered
   // by `faanMin`) or allocate a fresh 5-char match code.
-  if (url.pathname === '/quick-match') {
+  if (pathname === '/quick-match') {
     if (req.method === 'OPTIONS') return corsPreflightResponse('POST, OPTIONS');
     if (req.method !== 'POST') return methodNotAllowedResponse('POST, OPTIONS');
     const ip = clientIpOf(req);
@@ -260,14 +263,14 @@ async function handleRequest(
   // Restrict partyserver routing strictly to `MatchRoom` with valid
   // 5-char match codes so external requests can never instantiate
   // arbitrary DOs or hit `LobbyRegistry` directly.
-  const partyMatch = PARTY_PATH_RE.exec(url.pathname);
+  const partyMatch = PARTY_PATH_RE.exec(pathname);
   if (partyMatch) {
-    const partyName = partyMatch[1] ?? '';
-    const roomCode = decodeURIComponent(partyMatch[2] ?? '');
+    const partyName = safeDecodePathSegment(partyMatch[1] ?? '');
+    const roomCode = safeDecodePathSegment(partyMatch[2] ?? '');
     if (partyName !== 'match-room') {
       return new Response('Not found', { status: 404 });
     }
-    if (!isValidMatchCode(roomCode)) {
+    if (roomCode === null || !isValidMatchCode(roomCode)) {
       return new Response('Invalid match code', { status: 400 });
     }
     if (!env.MatchRoom) {

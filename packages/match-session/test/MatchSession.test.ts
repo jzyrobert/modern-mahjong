@@ -3332,3 +3332,223 @@ describe('MatchSession — lifecycle, timers & resilience fixes', () => {
     expect(s.publicSummary('COMB1')?.hostName).toBe('NewHost');
   });
 });
+
+describe('MatchSession — alarm-skew & clock-jump resilience', () => {
+  it('early alarm wakes (50ms before deadline) re-arm without resolving early or throwing across claim, turn, bot-pace, grace, and abandoned TTL timers', () => {
+    // 1. Claim window (with hardDeadlineMs) AND single-deadline claim window (hardDeadlineMs omitted).
+    let clock = 10_000;
+    const sClaim = new MatchSession({ now: () => clock, botPaceMs: 0 });
+    helloAs(sClaim, 'c0', 'p0', 'East');
+    helloAs(sClaim, 'c1', 'p1', 'South');
+    helloAs(sClaim, 'c2', 'p2', 'West');
+    helloAs(sClaim, 'c3', 'p3', 'North');
+    sClaim.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'startHand', seed: 42, dealer: 0 },
+    });
+    const discardTile = sClaim.getState().hands[0][0]!;
+    sClaim.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'discard', seat: 0, tile: discardTile },
+    });
+
+    if (sClaim.getState().phase === 'awaitingClaims' && sClaim.getState().pendingClaims) {
+      const pending = sClaim.getState().pendingClaims!;
+      const hard = pending.hardDeadlineMs!;
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      try {
+        // 50ms before hardDeadlineMs: stays in awaitingClaims and re-emits scheduleAlarm(hard).
+        const earlyHardOut = sClaim.fireAlarm(hard - 50);
+        expect(sClaim.getState().phase).toBe('awaitingClaims');
+        expect(earlyHardOut).toContainEqual({ kind: 'scheduleAlarm', deadlineMs: hard });
+        expect(errSpy).not.toHaveBeenCalled();
+
+        // Single-deadline snapshot (hardDeadlineMs: undefined): 50ms before deadlineMs MUST NOT throw or resolve early.
+        const snap = JSON.parse(JSON.stringify(sClaim.snapshot()));
+        const { hardDeadlineMs: _omit, ...restPending } = snap.state.pendingClaims;
+        snap.state.pendingClaims = restPending;
+        const sNoHard = new MatchSession({ now: () => clock, botPaceMs: 0 });
+        sNoHard.restore(snap);
+        sNoHard.attachAll(
+          new Map([
+            ['p0', 'c0'],
+            ['p1', 'c1'],
+            ['p2', 'c2'],
+            ['p3', 'c3'],
+          ]),
+        );
+        const earlySoftOut = sNoHard.fireAlarm(pending.deadlineMs - 50);
+        expect(sNoHard.getState().phase).toBe('awaitingClaims');
+        expect(earlySoftOut).toContainEqual({
+          kind: 'scheduleAlarm',
+          deadlineMs: pending.deadlineMs,
+        });
+        expect(errSpy).not.toHaveBeenCalled();
+
+        // At exact deadlineMs, single-deadline claim window resolves cleanly.
+        sNoHard.fireAlarm(pending.deadlineMs);
+        expect(sNoHard.getState().phase).toBe('turn');
+      } finally {
+        errSpy.mockRestore();
+      }
+    }
+
+    // 2. Stalled human turn timeout: 50ms early re-arms exact turnDeadlineMs without auto-discarding.
+    clock = 50_000;
+    const sTurn = new MatchSession({ now: () => clock, botPaceMs: 0 });
+    helloAs(sTurn, 'c0', 'p0', 'Host');
+    seatPassiveBots(sTurn, [1, 2, 3]);
+    sTurn.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'setRules', rules: { turnTimeoutMs: 15_000, claimWindowMs: 0 } },
+    });
+    sTurn.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'startHand', seed: 7, dealer: 0 },
+    });
+    const turnDeadline = sTurn.getState().turnDeadlineMs!;
+    const handLenBefore = sTurn.getState().hands[0].length;
+    const earlyTurn = sTurn.fireAlarm(turnDeadline - 50);
+    expect(sTurn.getState().phase).toBe('turn');
+    expect(sTurn.getState().turn).toBe(0);
+    expect(sTurn.getState().hands[0]).toHaveLength(handLenBefore);
+    expect(earlyTurn).toContainEqual({ kind: 'scheduleAlarm', deadlineMs: turnDeadline });
+
+    // 3. Bot pace deadline: 50ms early re-arms exact botActionDeadline without discarding early.
+    clock = 80_000;
+    const sBot = new MatchSession({ now: () => clock, botPaceMs: 1_000 });
+    helloAs(sBot, 'c0', 'p0', 'Host');
+    seatPassiveBots(sBot, [1, 2, 3]);
+    sBot.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'setRules', rules: { claimWindowMs: 0 } },
+    });
+    const startOut = sBot.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'startHand', seed: 9, dealer: 1 },
+    });
+    const botAlarm = startOut.find((o) => o.kind === 'scheduleAlarm');
+    expect(botAlarm).toBeDefined();
+    if (botAlarm?.kind === 'scheduleAlarm') {
+      const wallBefore = sBot.getState().wall.length;
+      const earlyBot = sBot.fireAlarm(botAlarm.deadlineMs - 50);
+      expect(sBot.getState().wall.length).toBe(wallBefore);
+      expect(earlyBot).toContainEqual({ kind: 'scheduleAlarm', deadlineMs: botAlarm.deadlineMs });
+    }
+
+    // 4. Grace & abandoned-room TTL: 50ms early re-arms without evicting or dissolving.
+    clock = 100_000;
+    const sAbandon = new MatchSession({
+      now: () => clock,
+      reconnectGraceMs: 5_000,
+      abandonedRoomTtlMs: 20_000,
+    });
+    helloAs(sAbandon, 'c0', 'p0', 'Host');
+    sAbandon.detachConnection('c0', clock);
+    const earlyGrace = sAbandon.fireAlarm(clock + 4_950);
+    expect(sAbandon.isDissolved()).toBe(false);
+    expect(earlyGrace).toContainEqual({ kind: 'scheduleAlarm', deadlineMs: clock + 5_000 });
+
+    // Expire grace (at +5_000), then wake 50ms before abandoned TTL (+19_950).
+    sAbandon.fireAlarm(clock + 5_000);
+    const earlyTtl = sAbandon.fireAlarm(clock + 19_950);
+    expect(sAbandon.isDissolved()).toBe(false);
+    expect(earlyTtl).toContainEqual({ kind: 'scheduleAlarm', deadlineMs: clock + 20_000 });
+  });
+
+  it('late post-hibernation alarm wake (60s+ past overlapping deadlines) resolves grace, claims, and abandoned TTL deterministically in order', () => {
+    // Case A: 2 humans + 2 bots; p1 disconnects (grace 5s), p0 discards (opening claim window),
+    // then DO wakes 60s+ past BOTH grace and claim hardDeadlineMs.
+    let clock = 200_000;
+    const s = new MatchSession({
+      now: () => clock,
+      reconnectGraceMs: 5_000,
+      abandonedRoomTtlMs: 300_000,
+      botPaceMs: 0,
+    });
+    helloAs(s, 'c0', 'p0', 'Host');
+    helloAs(s, 'c1', 'p1', 'Guest');
+    seatPassiveBots(s, [2, 3]);
+    s.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'setRules', rules: { turnTimeoutMs: 10_000, claimWindowMs: 2_000 } },
+    });
+    s.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'startHand', seed: 42, dealer: 0 },
+    });
+
+    // p0 discards; if awaitingClaims opens, p1 disconnects right after (still 1 human connected so room stays alive).
+    const tile = s.getState().hands[0][0]!;
+    s.applyClientMessage('c0', { t: 'action', action: { t: 'discard', seat: 0, tile } });
+    s.detachConnection('c1', clock);
+
+    // Jump 65s forward in a single alarm wake (past grace + claim window + turn timeout).
+    clock += 65_000;
+    const lateOut = s.fireAlarm(clock);
+    expect(s.isDissolved()).toBe(false);
+    // p1 was evicted past grace (now bot seat, no longer holding playerId 'p1' live).
+    const lobby = pickBroadcasts(lateOut).find((m) => m.t === 'lobby');
+    expect(lobby?.t === 'lobby' && lobby.players[1]?.isBot).toBe(true);
+    // Claim window resolved cleanly (not stuck in awaitingClaims).
+    expect(s.getState().phase).not.toBe('awaitingClaims');
+
+    // Case B: All humans disconnect while a spectator watches; wake 90s later (past BOTH grace 5s & abandoned TTL 30s).
+    let clockB = 300_000;
+    const sB = new MatchSession({
+      now: () => clockB,
+      reconnectGraceMs: 5_000,
+      abandonedRoomTtlMs: 30_000,
+    });
+    helloAs(sB, 'c0', 'p0', 'Host');
+    sB.applyClientMessage('cSpec', {
+      t: 'hello',
+      playerId: 'pSpec',
+      displayName: 'Watcher',
+      matchCode: 'ABCDE',
+      spectate: true,
+    });
+    sB.detachConnection('c0', clockB);
+
+    clockB += 90_000;
+    const expiredOut = sB.fireAlarm(clockB);
+    expect(sB.isDissolved()).toBe(true);
+    expect(expiredOut).toContainEqual({
+      kind: 'broadcast',
+      msg: { t: 'error', code: 'ROOM_EXPIRED', detail: 'room closed due to inactivity' },
+    });
+    expect(expiredOut).toContainEqual({ kind: 'closeConnection', connectionId: 'cSpec' });
+    expect(expiredOut).toContainEqual({ kind: 'clearAlarm' });
+  });
+
+  it('duplicate and post-dissolve alarm firings are 100% idempotent and emit clearAlarm', () => {
+    let clock = 400_000;
+    const s = new MatchSession({
+      now: () => clock,
+      reconnectGraceMs: 5_000,
+      abandonedRoomTtlMs: 30_000,
+    });
+    helloAs(s, 'c0', 'p0', 'Host');
+    helloAs(s, 'c1', 'p1', 'Guest');
+    s.detachConnection('c1', clock);
+
+    // 1. Expire p1's grace at +5_000; no more deadlines remain (p0 is connected in waiting room).
+    clock += 5_000;
+    const first = s.fireAlarm(clock);
+    expect(first).toContainEqual({ kind: 'clearAlarm' });
+
+    // 2. Duplicate alarm at identical timestamp produces ZERO state mutation / broadcasts and emits clearAlarm.
+    const revBefore = s.getStateRevision();
+    const dup = s.fireAlarm(clock);
+    expect(s.getStateRevision()).toBe(revBefore);
+    expect(dup).toEqual([{ kind: 'clearAlarm' }]);
+
+    // 3. Dissolve via HOST_LEFT, then fire stale/duplicate alarms twice -> 100% idempotent clearAlarm only.
+    s.applyClientMessage('c0', { t: 'leave' });
+    expect(s.isDissolved()).toBe(true);
+    const dissolvedRev = s.getStateRevision();
+    expect(s.fireAlarm(clock + 1_000)).toEqual([{ kind: 'clearAlarm' }]);
+    expect(s.fireAlarm(clock + 1_000)).toEqual([{ kind: 'clearAlarm' }]);
+    expect(s.getStateRevision()).toBe(dissolvedRev);
+  });
+});
