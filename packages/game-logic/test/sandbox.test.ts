@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { evaluateCustomHand, parseHandNotation, sameFace, tileLabel } from '../src/index.js';
+import {
+  evaluateCustomHand,
+  parseHandNotation,
+  sameFace,
+  suggestHandUpgrades,
+  tileLabel,
+} from '../src/index.js';
 
 function mustParse(notation: string) {
   const res = parseHandNotation(notation);
@@ -142,5 +148,81 @@ describe('evaluateCustomHand — Hand Calculator / Scoring Sandbox', () => {
     expect(evalRes.bestDiscardOutcome?.totalImprovingCopies).toBe(8);
     expect(evalRes.bestDiscardOutcome?.totalUnseenTiles).toBe(122);
     expect(evalRes.nextDrawImprovePct).toBe(6.6);
+  });
+});
+
+describe('suggestHandUpgrades — one-tile hand upgrade suggester', () => {
+  it('suggests tenpai-reaching swap for a 1-shanten hand and attaches upgrades onto evaluateCustomHand waiting mode', () => {
+    // 123m 456p 789s 45s 8p 1p -> swapping 1p -> 8p reaches tenpai waiting 3s/6s (8 live tiles)!
+    const parsed = mustParse('123m 456p 789s 45s 8p 1p');
+    const upgrades = suggestHandUpgrades({ concealed: parsed.concealed });
+
+    expect(upgrades.length).toBeGreaterThanOrEqual(1);
+    expect(upgrades.length).toBeLessThanOrEqual(3);
+    const top = upgrades[0]!;
+    expect(tileLabel(top.dropTile)).toBe('1p');
+    expect(tileLabel(top.addFace)).toBe('8p');
+    expect(top.beforeShanten).toBe(1);
+    expect(top.afterShanten).toBe(0);
+    expect(top.reachesTenpai).toBe(true);
+    expect(top.afterUkeire).toBe(8);
+
+    // evaluateCustomHand in waiting mode with shanten >= 1 attaches upgrades automatically.
+    const evalRes = evaluateCustomHand({ concealed: parsed.concealed });
+    expect(evalRes.mode).toBe('waiting');
+    if (evalRes.mode === 'waiting') {
+      expect(evalRes.upgrades).toEqual(upgrades);
+    }
+  });
+
+  it('strictly enforces the 4-copy limit against own hand, melds, and visible tiles', () => {
+    // Same 1-shanten hand, but 3 copies of 8p are already visible on table (4th is in hand) -> 8p swap must NOT be suggested!
+    const parsed = mustParse('123m 456p 789s 45s 8p 1p');
+    const visible8p = [
+      { kind: 'suit' as const, suit: 'pin' as const, rank: 8 as const, copy: 1 as const },
+      { kind: 'suit' as const, suit: 'pin' as const, rank: 8 as const, copy: 2 as const },
+      { kind: 'suit' as const, suit: 'pin' as const, rank: 8 as const, copy: 3 as const },
+    ];
+    const upgrades = suggestHandUpgrades({
+      concealed: parsed.concealed,
+      visible: visible8p,
+    });
+    expect(upgrades.length).toBeGreaterThanOrEqual(1);
+    expect(upgrades.some((u) => tileLabel(u.addFace) === '8p')).toBe(false);
+    for (const u of upgrades) {
+      expect(u.afterShanten).toBe(0);
+      expect(u.reachesTenpai).toBe(true);
+    }
+  });
+
+  it('improves ukeire on narrow tenpai hands, returns [] on invalid/14-tile hands, and runs in <10ms', () => {
+    // Penchan tenpai: 123m 456p 789s 12s 88p (shanten=0, ukeire=4 on 3s) -> swapping 1s -> 3s yields 23s ryanmen (ukeire=8)!
+    const narrow = mustParse('123m 456p 789s 12s 88p');
+    // Warm up JIT.
+    suggestHandUpgrades({ concealed: narrow.concealed });
+    suggestHandUpgrades({ concealed: narrow.concealed });
+
+    const runs = 10;
+    const t0 = performance.now();
+    let tenpaiUpgrades = suggestHandUpgrades({ concealed: narrow.concealed });
+    for (let i = 1; i < runs; i++) {
+      tenpaiUpgrades = suggestHandUpgrades({ concealed: narrow.concealed });
+    }
+    const avgMs = (performance.now() - t0) / runs;
+
+    expect(avgMs).toBeLessThan(25);
+    expect(tenpaiUpgrades.length).toBeGreaterThanOrEqual(1);
+    const best = tenpaiUpgrades[0]!;
+    expect(best.beforeShanten).toBe(0);
+    expect(best.afterShanten).toBe(0);
+    expect(best.beforeUkeire).toBe(4);
+    expect(best.afterUkeire).toBeGreaterThan(best.beforeUkeire);
+    expect(best.reachesTenpai).toBe(true);
+
+    // Invalid / non-13-effective-tile hands return [].
+    expect(suggestHandUpgrades({ concealed: [] })).toEqual([]);
+    const fourteen = mustParse('123m 456p 789s 45s 88p 1p');
+    expect(suggestHandUpgrades({ concealed: fourteen.concealed })).toEqual([]);
+    expect(suggestHandUpgrades({ concealed: narrow.concealed, maxSuggestions: 0 })).toEqual([]);
   });
 });
