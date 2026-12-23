@@ -6,16 +6,19 @@ import {
   analyzeDiscardDecision,
   compareSeatAccuracy,
   sameFace,
+  seatWindFor,
   sortHand,
   tileId,
   tileLabel,
 } from '@mahjong/game-logic';
+import { type Href, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, Text, View, useWindowDimensions } from 'react-native';
 import { useI18n } from '../../i18n';
 import { usePlayback } from '../../replay/playback';
 import { Modal } from '../Modal';
 import { Tile } from '../Tile';
+import { buildCalculatorPathFromHand } from '../calculator/calculatorHelpers';
 import { SheetBody } from '../match/SheetBody';
 import { isWideSheetViewport } from '../match/sheetLayout';
 import { GLASS_SHEET } from '../match/sheetTheme';
@@ -48,6 +51,7 @@ const G = GLASS_SHEET;
  */
 export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps) {
   const { state, rawFrames, visibleSeqs, cursor, header, pov, goto, pause } = usePlayback();
+  const router = useRouter();
   const { t, locale } = useI18n();
   const { width, height } = useWindowDimensions();
   const isDesktop = isWideSheetViewport(width, height);
@@ -107,6 +111,30 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
     if (closeSheet) onClose();
   };
 
+  const canOpenInCalculator =
+    state !== null &&
+    (state.hands[selectedSeat].length > 0 || state.melds[selectedSeat].length > 0);
+
+  const openSelectedHandInCalculator = () => {
+    if (!state || !canOpenInCalculator) return;
+    const winResult =
+      state.lastResult?.kind === 'win' && state.lastResult.winner === selectedSeat
+        ? state.lastResult
+        : undefined;
+    const path = buildCalculatorPathFromHand({
+      concealed: state.hands[selectedSeat],
+      melds: state.melds[selectedSeat],
+      ...(winResult ? { winningTile: winResult.tile, selfDraw: winResult.selfDraw } : {}),
+      seatWind: seatWindFor(selectedSeat, state.dealer),
+      prevailingWind: state.prevailingWind,
+      extendedYaku: Boolean(state.rules.extendedYaku),
+      hkExponential: state.rules.payoutMode === 'hk-exponential',
+    });
+    pause();
+    onClose();
+    router.push(path as Href);
+  };
+
   const jumpNextDecision = () => {
     if (!review) return;
     // Jump to the frame right BEFORE the next discard decision so the user sees the 14-tile hand.
@@ -136,43 +164,62 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
           gap: 16,
         }}
       >
-        {/* Seat picker */}
+        {/* Seat picker + Open in Calculator */}
         <View
-          accessibilityRole="radiogroup"
-          accessibilityLabel="Select player to review"
-          style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}
+          style={{
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+          }}
         >
-          {SEATS.map((seat) => {
-            const active = selectedSeat === seat;
-            const name = header.players[seat]?.displayName ?? `Seat ${seat}`;
-            return (
-              <Pressable
-                key={seat}
-                onPress={() => setSelectedSeat(seat)}
-                accessibilityRole="radio"
-                accessibilityState={{ selected: active, checked: active }}
-                aria-checked={active}
-                style={{
-                  paddingHorizontal: 10,
-                  paddingVertical: 6,
-                  borderRadius: 9,
-                  borderWidth: 1,
-                  borderColor: active ? MENU.goldEdge : G.hairline,
-                  backgroundColor: active ? MENU.goldTint : G.surface,
-                }}
-              >
-                <Text
+          <View
+            accessibilityRole="radiogroup"
+            accessibilityLabel="Select player to review"
+            style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}
+          >
+            {SEATS.map((seat) => {
+              const active = selectedSeat === seat;
+              const name = header.players[seat]?.displayName ?? `Seat ${seat}`;
+              return (
+                <Pressable
+                  key={seat}
+                  onPress={() => setSelectedSeat(seat)}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: active, checked: active }}
+                  aria-checked={active}
                   style={{
-                    fontSize: 12,
-                    fontWeight: active ? '800' : '600',
-                    color: active ? MENU.goldHi : G.text2,
+                    paddingHorizontal: 10,
+                    paddingVertical: 6,
+                    borderRadius: 9,
+                    borderWidth: 1,
+                    borderColor: active ? MENU.goldEdge : G.hairline,
+                    backgroundColor: active ? MENU.goldTint : G.surface,
                   }}
                 >
-                  {name}
-                </Text>
-              </Pressable>
-            );
-          })}
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      fontWeight: active ? '800' : '600',
+                      color: active ? MENU.goldHi : G.text2,
+                    }}
+                  >
+                    {name}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          {canOpenInCalculator ? (
+            <GlassButton
+              size="sm"
+              testID="open-in-calculator"
+              onPress={openSelectedHandInCalculator}
+            >
+              {t.openInCalculator}
+            </GlassButton>
+          ) : null}
         </View>
 
         {review ? (

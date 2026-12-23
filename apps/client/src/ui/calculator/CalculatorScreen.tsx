@@ -7,8 +7,8 @@ import {
   tileLabel,
 } from '@mahjong/game-logic';
 import * as Clipboard from 'expo-clipboard';
-import { useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
@@ -25,12 +25,13 @@ import {
   CALCULATOR_PRESETS,
   CALCULATOR_WINDS,
   type CalculatorContext,
-  DEFAULT_CALCULATOR_CONTEXT,
   appendTileToHand,
+  buildCalculatorShareUrl,
   countTileFaceCopies,
   effectiveHandTileCount,
   evaluateCalculatorNotation,
   formatCalculatorWind,
+  parseCalculatorSearchParams,
   removeConcealedTileAt,
 } from './calculatorHelpers';
 
@@ -46,33 +47,74 @@ const EMPTY_MELDS: readonly Meld[] = [];
  */
 export function CalculatorScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams();
   const { t, locale } = useI18n();
   const { width } = useWindowDimensions();
   const compact = width < 520;
 
-  const [notation, setNotation] = useState<string>(CALCULATOR_PRESETS[0]!.notation);
-  const [ctx, setCtx] = useState<CalculatorContext>(DEFAULT_CALCULATOR_CONTEXT);
+  const initialQuery = useMemo(
+    () => parseCalculatorSearchParams(params as Record<string, string | string[] | undefined>),
+    [params],
+  );
+  const initialSyncKey = useRef<string | null>(null);
+
+  const [notation, setNotation] = useState<string>(
+    () => initialQuery.notation ?? CALCULATOR_PRESETS[0]!.notation,
+  );
+  const [ctx, setCtx] = useState<CalculatorContext>(() => initialQuery.context);
   const [copied, setCopied] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
+
+  // Sync incoming deep-link query changes (e.g. "Open in Calculator" navigation
+  // while the route is mounted or after hydration of static HTML).
+  useEffect(() => {
+    const key = JSON.stringify(initialQuery);
+    if (initialSyncKey.current === null) {
+      initialSyncKey.current = key;
+      if (initialQuery.notation !== null) {
+        setNotation(initialQuery.notation);
+        setCtx(initialQuery.context);
+      }
+      return;
+    }
+    if (initialSyncKey.current !== key && initialQuery.notation !== null) {
+      initialSyncKey.current = key;
+      setNotation(initialQuery.notation);
+      setCtx(initialQuery.context);
+    }
+  }, [initialQuery]);
 
   const evaluation = useMemo(() => evaluateCalculatorNotation(notation, ctx), [notation, ctx]);
 
   const concealed = evaluation.kind === 'ok' ? evaluation.parsed.concealed : EMPTY_TILES;
   const melds = evaluation.kind === 'ok' ? evaluation.parsed.melds : EMPTY_MELDS;
-  const faceCounts = useMemo(() => countTileFaceCopies(concealed, melds), [concealed, melds]);
-  const effectiveCount = effectiveHandTileCount(concealed, melds);
+  const winningTile = evaluation.kind === 'ok' ? evaluation.parsed.winningTile : undefined;
+  const faceCounts = useMemo(
+    () => countTileFaceCopies(concealed, melds, winningTile),
+    [concealed, melds, winningTile],
+  );
+  const effectiveCount = effectiveHandTileCount(concealed, melds, winningTile);
 
   const onAddTile = (face: MTile) => {
     const baseConcealed = evaluation.kind === 'ok' ? evaluation.parsed.concealed : [];
     const baseMelds = evaluation.kind === 'ok' ? evaluation.parsed.melds : [];
-    const nextConcealed = appendTileToHand(baseConcealed, baseMelds, face);
+    const baseWin = evaluation.kind === 'ok' ? evaluation.parsed.winningTile : undefined;
+    const nextConcealed = appendTileToHand(baseConcealed, baseMelds, face, baseWin);
     if (!nextConcealed) return;
-    setNotation(formatHandNotation(nextConcealed, baseMelds));
+    setNotation(formatHandNotation(nextConcealed, baseMelds, baseWin));
   };
 
   const onRemoveTile = (index: number) => {
     if (evaluation.kind !== 'ok') return;
     const nextConcealed = removeConcealedTileAt(evaluation.parsed.concealed, index);
-    setNotation(formatHandNotation(nextConcealed, evaluation.parsed.melds));
+    setNotation(
+      formatHandNotation(nextConcealed, evaluation.parsed.melds, evaluation.parsed.winningTile),
+    );
+  };
+
+  const onRemoveWinningTile = () => {
+    if (evaluation.kind !== 'ok' || !evaluation.parsed.winningTile) return;
+    setNotation(formatHandNotation(evaluation.parsed.concealed, evaluation.parsed.melds));
   };
 
   const onCopyNotation = async () => {
@@ -85,6 +127,19 @@ export function CalculatorScreen() {
     }
     setCopied(true);
     setTimeout(() => setCopied(false), 1800);
+  };
+
+  const onCopyLink = async () => {
+    const text = evaluation.kind === 'ok' ? evaluation.canonical : notation.trim();
+    if (!text) return;
+    const url = buildCalculatorShareUrl(text, ctx);
+    try {
+      await Clipboard.setStringAsync(url);
+    } catch {
+      // Clipboard unavailable in restricted browser contexts; still acknowledge intent.
+    }
+    setLinkCopied(true);
+    setTimeout(() => setLinkCopied(false), 1800);
   };
 
   const paletteGroupLabel = (id: 'man' | 'pin' | 'sou' | 'honors'): string => {
@@ -214,7 +269,15 @@ export function CalculatorScreen() {
                     },
                   ]}
                 />
-                <View style={{ flexDirection: 'row', gap: 8 }}>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  <GlassButton
+                    size="sm"
+                    testID="calculator-copy-link"
+                    onPress={() => void onCopyLink()}
+                    disabled={notation.trim().length === 0}
+                  >
+                    {linkCopied ? t.calcLinkCopied : t.calcCopyLink}
+                  </GlassButton>
                   <GlassButton
                     size="sm"
                     testID="calculator-copy-notation"
@@ -246,11 +309,11 @@ export function CalculatorScreen() {
                 }}
               >
                 <Text style={TYPE.label}>{t.calcHandLabel}</Text>
-                {concealed.length > 0 ? (
+                {concealed.length > 0 || winningTile ? (
                   <Text style={[TYPE.small, { color: MENU.text3 }]}>{t.calcTapToRemoveHint}</Text>
                 ) : null}
               </View>
-              {concealed.length === 0 && melds.length === 0 ? (
+              {concealed.length === 0 && melds.length === 0 && !winningTile ? (
                 <Text style={[TYPE.small, { color: MENU.text3, paddingVertical: 6 }]}>
                   {t.calcEmptyHandHint}
                 </Text>
@@ -302,6 +365,30 @@ export function CalculatorScreen() {
                       ))}
                     </View>
                   ))}
+                  {winningTile ? (
+                    <Pressable
+                      testID="calculator-winning-tile"
+                      accessibilityRole="button"
+                      accessibilityLabel={`Remove ${t.calcWinningTileBadge} ${tileLabel(winningTile)}`}
+                      onPress={onRemoveWinningTile}
+                      style={({ pressed }) => ({
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 4,
+                        marginLeft: 6,
+                        paddingHorizontal: 5,
+                        paddingVertical: 3,
+                        borderRadius: 8,
+                        borderWidth: 1,
+                        borderColor: MENU.goldEdge,
+                        backgroundColor: MENU.goldTint,
+                        opacity: pressed ? 0.72 : 1,
+                      })}
+                    >
+                      <Text style={{ fontSize: 12, fontWeight: '800', color: MENU.goldHi }}>+</Text>
+                      <Tile tile={winningTile} width={handTileW} height={handTileH} />
+                    </Pressable>
+                  ) : null}
                 </View>
               )}
             </View>

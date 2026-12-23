@@ -278,6 +278,14 @@ export interface MessageCatalog {
   replaysFilterFaanAny: string;
   replaysFilterFaan3: string;
   replaysFilterFaan6: string;
+  // Wave 18: Calculator deep-links, Open in Calculator bridge, Scoring Rules search
+  calcCopyLink: string;
+  calcLinkCopied: string;
+  calcWinningTileBadge: string;
+  openInCalculator: string;
+  scoringSearchPlaceholder: string;
+  scoringSearchEmpty: string;
+  scoringShowExtended: string;
 }
 
 const EN: MessageCatalog = {
@@ -529,6 +537,13 @@ const EN: MessageCatalog = {
   replaysFilterFaanAny: 'Any faan',
   replaysFilterFaan3: '3+ faan',
   replaysFilterFaan6: '6+ faan',
+  calcCopyLink: 'Copy link',
+  calcLinkCopied: 'Link copied!',
+  calcWinningTileBadge: 'Win tile',
+  openInCalculator: 'Open in Calculator',
+  scoringSearchPlaceholder: 'Search patterns (English, 中文, pinyin)…',
+  scoringSearchEmpty: 'No scoring patterns match your search.',
+  scoringShowExtended: 'Extended HK yaku',
 };
 
 const ZH_HK: MessageCatalog = {
@@ -771,6 +786,13 @@ const ZH_HK: MessageCatalog = {
   replaysFilterFaanAny: '不限番數',
   replaysFilterFaan3: '3 番+',
   replaysFilterFaan6: '6 番+',
+  calcCopyLink: '複製連結',
+  calcLinkCopied: '已複製連結',
+  calcWinningTileBadge: '食糊牌',
+  openInCalculator: '於計番機開啟',
+  scoringSearchPlaceholder: '搜尋番種（中文、英文、拼音）…',
+  scoringSearchEmpty: '找不到符合條件的番種。',
+  scoringShowExtended: '顯示擴展港式番種',
 };
 
 const ZH_HANS: MessageCatalog = {
@@ -1013,6 +1035,13 @@ const ZH_HANS: MessageCatalog = {
   replaysFilterFaanAny: '不限番数',
   replaysFilterFaan3: '3 番+',
   replaysFilterFaan6: '6 番+',
+  calcCopyLink: '复制链接',
+  calcLinkCopied: '已复制链接',
+  calcWinningTileBadge: '和牌张',
+  openInCalculator: '在计番器中打开',
+  scoringSearchPlaceholder: '搜索番种（中文、英文、拼音）…',
+  scoringSearchEmpty: '未找到匹配的番种。',
+  scoringShowExtended: '显示扩展港式番种',
 };
 
 export const MESSAGES: Record<Locale, MessageCatalog> = {
