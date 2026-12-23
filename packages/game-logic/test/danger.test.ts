@@ -8,6 +8,7 @@ import {
   emptyState,
   faceKey,
   sujiSafetyMultiplier,
+  summarizeFrameDanger,
 } from '../src/index.js';
 
 const s = (
@@ -282,5 +283,63 @@ describe('computeDiscardDangerMap & assessTileDanger', () => {
     }
     const avgMs = (performance.now() - t0) / iterations;
     expect(avgMs).toBeLessThan(2);
+  });
+
+  it('summarizeFrameDanger returns lastDiscardDanger, highestRiskFaces, safestFaces, and activeThreats cleanly', () => {
+    // 1. Fresh hand with zero discards -> lastDiscardDanger is null, no active threats.
+    const fresh = baseState({ wall: new Array(60).fill(s('pin', 1, 3)) });
+    const freshSummary = summarizeFrameDanger(fresh, 0);
+    expect(freshSummary.lastDiscardDanger).toBeNull();
+    expect(freshSummary.activeThreats).toEqual([]);
+    expect(freshSummary.safestFaces).toHaveLength(5);
+    expect(freshSummary.highestRiskFaces).toHaveLength(5);
+
+    // 2. Late hand with exposed man-flush threat on seat 1 and recent 5m discard on table.
+    const threatened = baseState({
+      melds: {
+        0: [],
+        1: [
+          { kind: 'chi', tiles: [s('man', 1), s('man', 2), s('man', 3)], from: 0 },
+          { kind: 'chi', tiles: [s('man', 7), s('man', 8), s('man', 9)], from: 0 },
+          { kind: 'peng', tiles: [s('man', 9, 1), s('man', 9, 2), s('man', 9, 3)], from: 2 },
+        ],
+        2: [],
+        3: [],
+      },
+      discards: {
+        0: [],
+        1: [s('sou', 9, 0)],
+        2: [s('sou', 9, 1), s('man', 5, 0)],
+        3: [s('sou', 9, 2)],
+      },
+      discardOrder: [
+        { from: 1, tile: s('sou', 9, 0) },
+        { from: 2, tile: s('sou', 9, 1) },
+        { from: 3, tile: s('sou', 9, 2) },
+        { from: 2, tile: s('man', 5, 0) },
+      ],
+      lastDiscard: { from: 2, tile: s('man', 5, 0) },
+      wall: new Array(10).fill(s('pin', 1, 3)),
+    });
+
+    const summary = summarizeFrameDanger(threatened, 0);
+    expect(summary.viewerSeat).toBe(0);
+    expect(summary.wallRemaining).toBe(10);
+    expect(summary.lastDiscardDanger).not.toBeNull();
+    expect(summary.lastDiscardDanger?.face).toBe(faceKey(s('man', 5)));
+    expect(summary.activeThreats.map((t) => t.seat)).toContain(1);
+    expect(summary.highestRiskFaces.length).toBe(5);
+    expect(summary.highestRiskFaces[0]!.danger).toBe(3);
+    expect(summary.highestRiskFaces[0]!.reasons).toContain('exposed-flush-threat');
+    // 9s is exact all-opponent genbutsu -> must rank #1 safest with score 0!
+    expect(summary.safestFaces[0]!.face).toBe(faceKey(s('sou', 9)));
+    expect(summary.safestFaces[0]!.score).toBe(0);
+    expect(summary.safestFaces[0]!.reasons).toContain('genbutsu');
+
+    // Performance guardrail: single-pass summarizeFrameDanger < 2ms.
+    for (let i = 0; i < 10; i++) summarizeFrameDanger(threatened, 0);
+    const t0 = performance.now();
+    for (let i = 0; i < 100; i++) summarizeFrameDanger(threatened, 0);
+    expect((performance.now() - t0) / 100).toBeLessThan(2);
   });
 });

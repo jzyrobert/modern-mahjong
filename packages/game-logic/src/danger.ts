@@ -68,6 +68,19 @@ export interface DiscardDangerMap {
   byFace: TileDangerAssessment[];
 }
 
+export interface FrameDangerSummary {
+  viewerSeat: Seat;
+  wallRemaining: number;
+  /** Danger assessment for the frame's latest discard (`null` before any discard occurs). */
+  lastDiscardDanger: TileDangerAssessment | null;
+  /** Up to 5 highest-risk non-safe tile faces, ordered highest danger first. */
+  highestRiskFaces: TileDangerAssessment[];
+  /** Up to 5 safest tile faces, ordered safest (genbutsu / exhausted / suji) first. */
+  safestFaces: TileDangerAssessment[];
+  /** Opponents currently presenting an active threat (`level >= 0.85` or flush tell), most dangerous first. */
+  activeThreats: OpponentThreatInfo[];
+}
+
 export interface DangerEvaluationCache {
   threats: OpponentThreatInfo[];
   visibleCounts: Uint8Array;
@@ -388,6 +401,49 @@ export function assessTileDanger(
   const ctx = dangerContextFromState(state, viewerSeat);
   const cache = createDangerEvaluationCache(ctx);
   return evaluateTileDangerWithCache(tile, ctx, cache);
+}
+
+/**
+ * Summarize a replay frame's table danger in a single fast pass over
+ * `computeDiscardDangerMap`: reports the latest discard's danger rating, top
+ * high-risk live faces, safest defensive faces, and active opponent threats.
+ */
+export function summarizeFrameDanger(state: GameState, viewerSeat: Seat): FrameDangerSummary {
+  const map = computeDiscardDangerMap(state, viewerSeat);
+  const latestDiscard =
+    state.lastDiscard ?? state.discardOrder[state.discardOrder.length - 1] ?? null;
+  const lastDiscardDanger = latestDiscard
+    ? (map.byFace[faceKey(latestDiscard.tile)] ?? null)
+    : null;
+
+  const highestRiskFaces = map.byFace
+    .filter((a) => a.danger >= 1 && a.score > 0)
+    .sort((a, b) => b.score - a.score || b.rawDanger - a.rawDanger || a.face - b.face)
+    .slice(0, 5);
+
+  const safestFaces = [...map.byFace]
+    .sort((a, b) => {
+      if (a.score !== b.score) return a.score - b.score;
+      if (a.rawDanger !== b.rawDanger) return a.rawDanger - b.rawDanger;
+      const aGen = a.reasons.includes('genbutsu') ? 1 : 0;
+      const bGen = b.reasons.includes('genbutsu') ? 1 : 0;
+      if (bGen !== aGen) return bGen - aGen;
+      return a.face - b.face;
+    })
+    .slice(0, 5);
+
+  const activeThreats = map.threats
+    .filter((t) => t.level >= 0.85 || t.flushSuit !== null)
+    .sort((a, b) => b.level - a.level || a.seat - b.seat);
+
+  return {
+    viewerSeat,
+    wallRemaining: map.wallRemaining,
+    lastDiscardDanger,
+    highestRiskFaces,
+    safestFaces,
+    activeThreats,
+  };
 }
 
 function scoreToDangerTier(score: number): DangerTier {

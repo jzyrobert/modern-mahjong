@@ -1,6 +1,6 @@
 import { analyzeDiscardDecision } from './analysis.js';
 import { removeFirstFace } from './hand.js';
-import { ukeire } from './heuristic.js';
+import { isYakuhaiFace, ukeire } from './heuristic.js';
 import {
   type TenpaiWaitEntry,
   type WaitShapeInfo,
@@ -8,11 +8,51 @@ import {
   scoreHand,
   tenpaiWaitBreakdown,
 } from './scoring.js';
-import { isWinning, shanten, specialShapeOptionsFromRules } from './shanten.js';
-import { type GameState, SEATS, type Seat } from './state.js';
-import { type Tile, tileLabel } from './tiles.js';
+import {
+  isWinning,
+  sevenPairsShanten,
+  shanten,
+  specialShapeOptionsFromRules,
+  thirteenOrphansShanten,
+} from './shanten.js';
+import { type GameState, SEATS, type Seat, seatWindFor } from './state.js';
+import {
+  DRAGONS,
+  SUITS,
+  type Suit,
+  type Tile,
+  faceKey,
+  isTerminalOrHonor,
+  tileLabel,
+} from './tiles.js';
 
 export type CoachingHintKind = 'tsumo' | 'tenpai' | 'discard' | 'wait';
+
+export type YakuTargetId =
+  | 'full-flush'
+  | 'half-flush'
+  | 'all-triplets'
+  | 'all-sequences'
+  | 'seven-pairs'
+  | 'thirteen-orphans'
+  | 'yakuhai'
+  | 'mixed-outside'
+  | 'pure-straight'
+  | 'three-concealed-triplets';
+
+export interface YakuTarget {
+  id: YakuTargetId;
+  nameZh: string;
+  nameEn: string;
+  /** Expected faan contribution for completing this target pattern. */
+  targetFaan: number;
+  /** Estimated tiles/draws needed to satisfy this pattern's shape constraint (`0` = already met). */
+  tilesNeeded: number;
+  /** Progress percentage `0..100` toward completing this yaku target. */
+  progressPct: number;
+  /** True when the seat's existing exposed melds are compatible with this pattern. */
+  fitsOpenMelds: boolean;
+}
 
 export interface TurnCoachingHint {
   seat: Seat;
@@ -29,6 +69,329 @@ export interface TurnCoachingHint {
   waits: TenpaiWaitEntry[];
   /** Classified wait shape when the hand is (or reaches) tenpai. */
   waitShape?: WaitShapeInfo;
+  /** Top 1–3 realistic HK yaku paths to aim for given hand, melds, winds, and rules. */
+  yakuTargets?: YakuTarget[];
+}
+
+/**
+ * Identify the top 1–3 realistic Hong Kong Mahjong yaku paths for `seat` given
+ * their concealed hand, open melds, winds, and table `RuleConfig`, ranked by
+ * feasibility and `faanMin` value.
+ */
+export function suggestYakuTargets(state: GameState, seat: Seat): YakuTarget[] {
+  const hand = state.hands[seat];
+  const melds = state.melds[seat];
+  if (hand.length === 0 && melds.length === 0) return [];
+
+  const totalSlots = Math.max(1, hand.length + melds.length * 3);
+  const counts = new Uint8Array(34);
+  const suitHandCounts: Record<Suit, number> = { man: 0, pin: 0, sou: 0 };
+  let honorHandCount = 0;
+  for (const t of hand) {
+    counts[faceKey(t)]!++;
+    if (t.kind === 'suit') suitHandCounts[t.suit]++;
+    else honorHandCount++;
+  }
+
+  const meldSuits = new Set<Suit>();
+  let meldHasHonors = false;
+  let meldHasChi = false;
+  let meldHasNonChi = false;
+  let meldAllOutside = true;
+  let claimedMeldsCount = 0;
+  let concealedGangCount = 0;
+  for (const m of melds) {
+    if (m.kind === 'chi') meldHasChi = true;
+    else meldHasNonChi = true;
+    if (m.kind === 'gang-concealed') concealedGangCount++;
+    else claimedMeldsCount++;
+    if (!m.tiles.some(isTerminalOrHonor)) meldAllOutside = false;
+    for (const t of m.tiles) {
+      if (t.kind === 'suit') meldSuits.add(t.suit);
+      else meldHasHonors = true;
+    }
+  }
+
+  const yakuhaiCtx = {
+    dealer: state.dealer,
+    prevailingWind: state.prevailingWind,
+    seat,
+  };
+  const sWind = seatWindFor(state.dealer, seat);
+
+  let handTriplets = 0;
+  let handPairs = 0;
+  for (let k = 0; k < 34; k++) {
+    const c = counts[k]!;
+    if (c >= 3) handTriplets++;
+    else if (c === 2) handPairs++;
+  }
+
+  const candidates: YakuTarget[] = [];
+
+  // 1. 清一色 (Full Flush, 7 faan) & 2. 混一色 (Half Flush, 3 faan).
+  if (meldSuits.size <= 1) {
+    const fixedSuit = [...meldSuits][0];
+    let targetSuit: Suit = fixedSuit ?? 'man';
+    if (fixedSuit === undefined) {
+      for (const s of SUITS) {
+        if (suitHandCounts[s] > suitHandCounts[targetSuit]) targetSuit = s;
+      }
+    }
+    const meldTileCount = melds.length * 3;
+    const fullMatch = meldHasHonors ? 0 : meldTileCount + suitHandCounts[targetSuit];
+    const fullOff = hand.length - suitHandCounts[targetSuit];
+    const isPureFullFlush = !meldHasHonors && fullOff === 0 && honorHandCount === 0;
+
+    if (!meldHasHonors && (fullMatch >= 8 || fullOff <= 4)) {
+      candidates.push({
+        id: 'full-flush',
+        nameZh: '清一色',
+        nameEn: 'Full flush',
+        targetFaan: 7,
+        tilesNeeded: fullOff,
+        progressPct: clampPct((fullMatch / totalSlots) * 100),
+        fitsOpenMelds: true,
+      });
+    }
+
+    const halfMatch = meldTileCount + suitHandCounts[targetSuit] + honorHandCount;
+    const halfOff = hand.length - (suitHandCounts[targetSuit] + honorHandCount);
+    if (
+      !isPureFullFlush &&
+      (halfMatch >= 9 || (halfOff <= 3 && (honorHandCount > 0 || meldHasHonors)))
+    ) {
+      candidates.push({
+        id: 'half-flush',
+        nameZh: '混一色',
+        nameEn: 'Half flush',
+        targetFaan: 3,
+        tilesNeeded: halfOff,
+        progressPct: clampPct((halfMatch / totalSlots) * 100),
+        fitsOpenMelds: true,
+      });
+    }
+  }
+
+  // 3. 對對和 (All Triplets, 3 faan).
+  if (!meldHasChi) {
+    const trips = melds.length + handTriplets;
+    const effectiveTrips = Math.min(4, trips);
+    const needTrips = 4 - effectiveTrips;
+    const eyeReady = handPairs > 0 ? 1 : 0;
+    const upgradePairs = Math.min(needTrips, handPairs - eyeReady);
+    const freshTrips = needTrips - upgradePairs;
+    const tilesNeeded = upgradePairs + freshTrips * 2 + (eyeReady ? 0 : 1);
+    if ((trips + handPairs >= 3 && tilesNeeded <= 4) || (melds.length >= 2 && tilesNeeded <= 5)) {
+      candidates.push({
+        id: 'all-triplets',
+        nameZh: '對對和',
+        nameEn: 'All triplets',
+        targetFaan: 3,
+        tilesNeeded,
+        progressPct: clampPct(((9 - Math.min(9, tilesNeeded)) / 9) * 100),
+        fitsOpenMelds: true,
+      });
+    }
+  }
+
+  // 4. 平糊 (All Sequences, 1 faan).
+  if (!meldHasNonChi) {
+    const suitedTotal = hand.length - honorHandCount + melds.length * 3;
+    const baseSh = Math.max(0, shanten({ hand, exposedMelds: melds.length, allowSpecial: false }));
+    let yakuhaiInHand = 0;
+    for (const t of hand) {
+      if (isYakuhaiFace(t, yakuhaiCtx)) yakuhaiInHand++;
+    }
+    const tilesNeeded = baseSh + (yakuhaiInHand > 0 ? Math.min(2, yakuhaiInHand) : 0);
+    if (suitedTotal >= 10 && tilesNeeded <= 3) {
+      candidates.push({
+        id: 'all-sequences',
+        nameZh: '平糊',
+        nameEn: 'All sequences',
+        targetFaan: 1,
+        tilesNeeded,
+        progressPct: clampPct(((6 - Math.min(6, tilesNeeded)) / 6) * 100),
+        fitsOpenMelds: true,
+      });
+    }
+  }
+
+  // 5. 七對子 (Seven Pairs, 4 faan) & 6. 十三幺 (Thirteen Orphans, 13 faan).
+  if (melds.length === 0) {
+    if (state.rules.allowSevenPairs) {
+      const spSh = sevenPairsShanten(hand);
+      if (spSh <= 2) {
+        const tilesNeeded = Math.max(0, spSh + 1);
+        candidates.push({
+          id: 'seven-pairs',
+          nameZh: '七對子',
+          nameEn: 'Seven pairs',
+          targetFaan: 4,
+          tilesNeeded,
+          progressPct: clampPct(((7 - Math.min(7, tilesNeeded)) / 7) * 100),
+          fitsOpenMelds: true,
+        });
+      }
+    }
+    if (state.rules.allowThirteenOrphans) {
+      const toSh = thirteenOrphansShanten(hand);
+      if (toSh <= 4) {
+        const tilesNeeded = Math.max(0, toSh + 1);
+        candidates.push({
+          id: 'thirteen-orphans',
+          nameZh: '十三幺',
+          nameEn: 'Thirteen orphans',
+          targetFaan: 13,
+          tilesNeeded,
+          progressPct: clampPct(((14 - Math.min(14, tilesNeeded)) / 14) * 100),
+          fitsOpenMelds: true,
+        });
+      }
+    }
+  }
+
+  // 7. 三元牌 / 風牌 (Yakuhai triplet, 1–2+ faan).
+  let securedYakuhaiFaan = 0;
+  let hasDragonYakuhai = false;
+  let hasWindYakuhai = false;
+  for (const m of melds) {
+    const face = m.tiles[0];
+    if (m.kind !== 'chi' && face && isYakuhaiFace(face, yakuhaiCtx) && face.kind === 'honor') {
+      const isDragon = (DRAGONS as readonly string[]).includes(face.honor);
+      if (isDragon) hasDragonYakuhai = true;
+      else hasWindYakuhai = true;
+      securedYakuhaiFaan += face.honor === state.prevailingWind && face.honor === sWind ? 2 : 1;
+    }
+  }
+  let bestPairYakuhaiFaan = 0;
+  const checkedHonors = new Set<number>();
+  for (const t of hand) {
+    if (t.kind !== 'honor' || !isYakuhaiFace(t, yakuhaiCtx)) continue;
+    const k = faceKey(t);
+    if (checkedHonors.has(k)) continue;
+    checkedHonors.add(k);
+    const c = counts[k]!;
+    const isDragon = (DRAGONS as readonly string[]).includes(t.honor);
+    const faanVal = t.honor === state.prevailingWind && t.honor === sWind ? 2 : 1;
+    if (c >= 3) {
+      securedYakuhaiFaan += faanVal;
+      if (isDragon) hasDragonYakuhai = true;
+      else hasWindYakuhai = true;
+    } else if (c === 2) {
+      if (faanVal > bestPairYakuhaiFaan) bestPairYakuhaiFaan = faanVal;
+      if (isDragon) hasDragonYakuhai = true;
+      else hasWindYakuhai = true;
+    }
+  }
+  if (securedYakuhaiFaan > 0 || bestPairYakuhaiFaan > 0) {
+    const nameZh =
+      hasDragonYakuhai && hasWindYakuhai ? '三元牌／風牌' : hasDragonYakuhai ? '三元牌' : '風牌';
+    const nameEn =
+      hasDragonYakuhai && hasWindYakuhai
+        ? 'Value dragons & winds'
+        : hasDragonYakuhai
+          ? 'Dragon triplet'
+          : 'Value wind triplet';
+    candidates.push({
+      id: 'yakuhai',
+      nameZh,
+      nameEn,
+      targetFaan: securedYakuhaiFaan > 0 ? securedYakuhaiFaan : bestPairYakuhaiFaan,
+      tilesNeeded: securedYakuhaiFaan > 0 ? 0 : 1,
+      progressPct: securedYakuhaiFaan > 0 ? 100 : 67,
+      fitsOpenMelds: true,
+    });
+  }
+
+  // 8. 全帶么 (Mixed Outside Hand, 2 faan).
+  if (meldAllOutside) {
+    let midTiles = 0;
+    let tohCount = melds.length * 2;
+    for (const t of hand) {
+      if (isTerminalOrHonor(t)) tohCount++;
+      else if (t.kind === 'suit' && t.rank >= 4 && t.rank <= 6) midTiles++;
+    }
+    if (midTiles <= 2 && tohCount >= 6) {
+      candidates.push({
+        id: 'mixed-outside',
+        nameZh: '全帶么',
+        nameEn: 'Mixed outside hand',
+        targetFaan: 2,
+        tilesNeeded: midTiles,
+        progressPct: clampPct(((totalSlots - midTiles) / totalSlots) * 100),
+        fitsOpenMelds: true,
+      });
+    }
+  }
+
+  // 9. 一條龍 (Pure Straight, 2 faan) & 10. 三暗刻 (Three Concealed Triplets, 2 faan) — opt-in extendedYaku.
+  if (state.rules.extendedYaku) {
+    const suitMasks: Record<Suit, number> = { man: 0, pin: 0, sou: 0 };
+    for (const t of hand) {
+      if (t.kind === 'suit') suitMasks[t.suit] |= 1 << (t.rank - 1);
+    }
+    for (const m of melds) {
+      if (m.kind !== 'chi') continue;
+      for (const t of m.tiles) {
+        if (t.kind === 'suit') suitMasks[t.suit] |= 1 << (t.rank - 1);
+      }
+    }
+    const maxStraightRanks = Math.max(
+      popcount9(suitMasks.man),
+      popcount9(suitMasks.pin),
+      popcount9(suitMasks.sou),
+    );
+    if (maxStraightRanks >= 6) {
+      candidates.push({
+        id: 'pure-straight',
+        nameZh: '一條龍',
+        nameEn: 'Pure straight',
+        targetFaan: 2,
+        tilesNeeded: 9 - maxStraightRanks,
+        progressPct: clampPct((maxStraightRanks / 9) * 100),
+        fitsOpenMelds: true,
+      });
+    }
+
+    if (claimedMeldsCount <= 1) {
+      const concealedTrips = concealedGangCount + handTriplets;
+      const need = Math.max(0, 3 - concealedTrips);
+      const upgradePairs = Math.min(need, handPairs);
+      const fresh = need - upgradePairs;
+      const tilesNeeded = upgradePairs + fresh * 2;
+      if ((concealedTrips >= 2 || (concealedTrips >= 1 && handPairs >= 2)) && tilesNeeded <= 3) {
+        candidates.push({
+          id: 'three-concealed-triplets',
+          nameZh: '三暗刻',
+          nameEn: 'Three concealed triplets',
+          targetFaan: 2,
+          tilesNeeded,
+          progressPct: clampPct(((6 - Math.min(6, tilesNeeded)) / 6) * 100),
+          fitsOpenMelds: true,
+        });
+      }
+    }
+  }
+
+  const faanMin = state.rules.faanMin;
+  const rankScore = (c: YakuTarget): number => {
+    const faanBonus =
+      faanMin > 0 && c.targetFaan >= faanMin
+        ? 25 + Math.min(c.targetFaan, 13) * 2
+        : Math.min(c.targetFaan, 13) * 1.8;
+    return c.progressPct - c.tilesNeeded * 9 + faanBonus;
+  };
+
+  candidates.sort((a, b) => {
+    const diff = rankScore(b) - rankScore(a);
+    if (Math.abs(diff) > 0.001) return diff;
+    if (a.tilesNeeded !== b.tilesNeeded) return a.tilesNeeded - b.tilesNeeded;
+    if (b.targetFaan !== a.targetFaan) return b.targetFaan - a.targetFaan;
+    return a.id.localeCompare(b.id);
+  });
+
+  return candidates.slice(0, 3);
 }
 
 /**
@@ -69,6 +432,9 @@ export function getTurnCoachingHint(state: GameState, seat: Seat): TurnCoachingH
     };
   }
 
+  const yakuTargets = suggestYakuTargets(state, seat);
+  const yakuProp = yakuTargets.length > 0 ? { yakuTargets } : {};
+
   // Active discard turn for `seat` after drawing (or claiming).
   if (state.phase === 'turn' && state.turn === seat && state.hasDrawn && hand.length > 0) {
     // 1. Check for legal self-draw win (requires a real draw, winning shape, and >= faanMin).
@@ -95,6 +461,7 @@ export function getTurnCoachingHint(state: GameState, seat: Seat): TurnCoachingH
           ukeire: 0,
           summary: `Declare Tsumo on ${tileLabel(winningTile)} for ${scored.faan} faan (${topPatterns}).`,
           waits: [],
+          ...yakuProp,
         };
       }
     }
@@ -131,6 +498,7 @@ export function getTurnCoachingHint(state: GameState, seat: Seat): TurnCoachingH
         summary: `Discard ${discardNames} for tenpai waiting on ${waitNames} (${best.ukeire} live copies)${faanNote}.`,
         waits,
         ...(waitShape ? { waitShape } : {}),
+        ...yakuProp,
       };
     }
 
@@ -143,6 +511,7 @@ export function getTurnCoachingHint(state: GameState, seat: Seat): TurnCoachingH
       ukeire: best.ukeire,
       summary: `Discard ${discardNames} to stay ${best.shanten}-shanten with ${best.ukeire} live improving tiles${yakuhaiNote}.`,
       waits: [],
+      ...yakuProp,
     };
   }
 
@@ -165,6 +534,7 @@ export function getTurnCoachingHint(state: GameState, seat: Seat): TurnCoachingH
       summary: `Ready (tenpai) waiting on ${waitNames} (${live} live copies).`,
       waits,
       ...(waitShape ? { waitShape } : {}),
+      ...yakuProp,
     };
   }
 
@@ -181,7 +551,22 @@ export function getTurnCoachingHint(state: GameState, seat: Seat): TurnCoachingH
         ? `${currentShanten}-shanten with ${liveUkeire} live improving tiles — waiting for your turn.`
         : 'Hand complete.',
     waits: [],
+    ...yakuProp,
   };
+}
+
+function clampPct(value: number): number {
+  return Math.max(0, Math.min(100, Math.round(value)));
+}
+
+function popcount9(mask: number): number {
+  let n = 0;
+  let v = mask & 0x1ff;
+  while (v !== 0) {
+    v &= v - 1;
+    n++;
+  }
+  return n;
 }
 
 function sortWaits(waits: readonly TenpaiWaitEntry[]): TenpaiWaitEntry[] {
