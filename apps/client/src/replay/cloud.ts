@@ -14,8 +14,10 @@ import {
   REPLAY_ID_RE,
   REPLAY_MAX_BYTES,
   REPLAY_MAX_FRAMES,
+  cloudReplayDeleteResponseSchema,
 } from '@mahjong/protocol';
 import { toHttpHost } from '../net/quick-match';
+import { saveReplayDeleteToken } from './deleteTokens';
 import type { ReplayFrame, ReplayRecord } from './types';
 
 export interface CompactReplayFrameMeta {
@@ -57,8 +59,12 @@ export type CloudReplayListResult =
 const DEFAULT_PUBLIC_ORIGIN = 'https://modern-mahjong.pages.dev';
 
 export type CloudReplayUploadResult =
-  | { ok: true; id: string; shareUrl: string; createdAt: number }
+  | { ok: true; id: string; shareUrl: string; createdAt: number; deleteToken?: string }
   | { ok: false; error: string };
+
+export type CloudReplayDeleteResult =
+  | { ok: true; id: string; deleted: true }
+  | { ok: false; error: string; status?: number };
 
 export type CloudReplayFetchResult =
   | { ok: true; id: string; title: string | null; views: number; record: ReplayRecord }
@@ -318,11 +324,19 @@ export async function uploadCloudReplay(
     if (typeof data.id !== 'string' || !REPLAY_ID_RE.test(data.id)) {
       return { ok: false, error: 'Server returned an invalid share ID.' };
     }
+    const deleteToken =
+      typeof data.deleteToken === 'string' && data.deleteToken.trim().length > 0
+        ? data.deleteToken.trim()
+        : undefined;
+    if (deleteToken !== undefined) {
+      saveReplayDeleteToken(data.id, deleteToken);
+    }
     return {
       ok: true,
       id: data.id,
       createdAt: typeof data.createdAt === 'number' ? data.createdAt : Date.now(),
       shareUrl: buildReplayShareUrl(data.id, opts?.origin),
+      ...(deleteToken !== undefined ? { deleteToken } : {}),
     };
   } catch {
     return { ok: false, error: 'Could not reach the server to upload replay.' };
@@ -467,6 +481,69 @@ export async function fetchSharedReplays(opts: {
     return { ok: true, replays, totalCount, hasMore };
   } catch {
     return { ok: false, error: 'Could not reach the server to browse community replays.' };
+  }
+}
+
+/**
+ * Delete an uploaded shared cloud replay via `DELETE /replays/:id` using the
+ * uploader's one-time `X-Delete-Token` header.
+ */
+export async function deleteSharedReplay(
+  serverUrl: string,
+  id: string,
+  deleteToken: string,
+  opts?: { fetchImpl?: typeof fetch | undefined },
+): Promise<CloudReplayDeleteResult> {
+  const trimmedId = id.trim();
+  const trimmedToken = deleteToken.trim();
+  if (!REPLAY_ID_RE.test(trimmedId)) {
+    return { ok: false, error: 'Invalid replay ID.' };
+  }
+  if (!trimmedToken) {
+    return { ok: false, error: 'Missing delete token.' };
+  }
+  const doFetch = opts?.fetchImpl ?? (typeof fetch !== 'undefined' ? fetch : null);
+  if (!doFetch) return { ok: false, error: 'Network unavailable.' };
+
+  let endpoint: string;
+  try {
+    endpoint = `${toHttpHost(serverUrl)}/replays/${encodeURIComponent(trimmedId)}`;
+  } catch {
+    return { ok: false, error: 'Invalid match server URL.' };
+  }
+
+  try {
+    const res = await doFetch(endpoint, {
+      method: 'DELETE',
+      headers: { 'X-Delete-Token': trimmedToken },
+    });
+    if (res.status === 404) {
+      return { ok: false, status: 404, error: 'Shared replay was already removed or expired.' };
+    }
+    if (res.status === 401 || res.status === 403) {
+      return { ok: false, status: res.status, error: 'Not authorized to remove this replay.' };
+    }
+    if (res.status === 429) {
+      return { ok: false, status: 429, error: 'Too many delete requests — try again shortly.' };
+    }
+    if (res.status === 503) {
+      return { ok: false, status: 503, error: 'Replay deletion is not available on this server.' };
+    }
+    if (!res.ok) {
+      return {
+        ok: false,
+        status: res.status,
+        error: `Could not remove replay (HTTP ${res.status}).`,
+      };
+    }
+    const raw: unknown = await res.json();
+    const parsed = cloudReplayDeleteResponseSchema.safeParse(raw);
+    if (!parsed.success) {
+      return { ok: false, error: 'Server returned an unexpected delete response.' };
+    }
+    return { ok: true, id: parsed.data.id, deleted: true };
+  } catch {
+    return { ok: false, error: 'Could not reach the server to remove this replay.' };
   }
 }
 

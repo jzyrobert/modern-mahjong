@@ -28,6 +28,7 @@ import { GlassButton, GoldButton } from '../menu/MenuButtons';
 import { MENU, TYPE } from '../menu/theme';
 import { ClaimComparisonCard } from './ClaimComparisonCard';
 import { DiscardComparisonCard } from './DiscardComparisonCard';
+import { PlayerReportCardView } from './PlayerReportCardView';
 import { ReplayDangerCard } from './ReplayDangerCard';
 import {
   GRADE_META,
@@ -43,6 +44,7 @@ import {
   gradeReplayClaimGuess,
 } from './claimCompareHelpers';
 import { buildDiscardComparison } from './discardCompareHelpers';
+import { buildReplayReportCard } from './reportCardHelpers';
 
 interface ReplayAnalysisPanelProps {
   open: boolean;
@@ -100,6 +102,10 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
   const matchBreakdown = useMemo(
     () => (open ? buildReplayMatchBreakdown(rawFrames, selectedSeat, visibleSeqs) : null),
     [open, rawFrames, selectedSeat, visibleSeqs],
+  );
+  const reportCard = useMemo(
+    () => (open ? buildReplayReportCard(rawFrames, selectedSeat) : null),
+    [open, rawFrames, selectedSeat],
   );
 
   const frameMove = useMemo(
@@ -385,6 +391,19 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                 </View>
               ) : null}
             </View>
+
+            {/* 4-Pillar Match Report Card & Drill Recommender */}
+            {reportCard ? (
+              <PlayerReportCardView
+                card={reportCard}
+                testID="replay-report-card"
+                onPracticeDrill={() => {
+                  pause();
+                  onClose();
+                  router.push('/puzzle' as Href);
+                }}
+              />
+            ) : null}
 
             {/* Interactive "What Would You Have Done?" practice toggle */}
             <View

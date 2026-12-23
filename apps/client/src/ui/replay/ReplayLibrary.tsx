@@ -19,11 +19,17 @@ import { resolveServerHost } from '../../net/server-host';
 import {
   type SharedReplayMode,
   type SharedReplaySort,
+  deleteSharedReplay,
   fetchSharedReplays,
   formatCommunityReplayMeta,
   triggerRawReplayDownload,
   uploadCloudReplay,
 } from '../../replay/cloud';
+import {
+  getReplayDeleteCopy,
+  listReplayDeleteTokens,
+  removeReplayDeleteToken,
+} from '../../replay/deleteTokens';
 import { canDownloadLocalReplay, downloadLocalReplayJson } from '../../replay/exportFile';
 import { REPLAY_FILTERS, type ReplayFilter, filterReplayHeaders } from '../../replay/filter';
 import {
@@ -74,7 +80,8 @@ import { summarise, summaryLine } from './summary';
  */
 export function ReplayLibrary() {
   const router = useRouter();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const deleteCopy = getReplayDeleteCopy(locale);
   const [tab, setTab] = useState<'local' | 'community'>('local');
   const [headers, setHeaders] = useState<readonly ReplayHeader[]>(() => listHeaders());
   const [storageBytes, setStorageBytes] = useState<number>(() => approximateStorageBytes());
@@ -83,6 +90,12 @@ export function ReplayLibrary() {
   const [filter, setFilter] = useState<ReplayFilter>('all');
   const [query, setQuery] = useState('');
   const [shareToast, setShareToast] = useState<string | null>(null);
+  const [deleteTokens, setDeleteTokens] = useState<Record<string, string>>(() =>
+    listReplayDeleteTokens(),
+  );
+  const [confirmUnshareId, setConfirmUnshareId] = useState<string | null>(null);
+  const [unsharingId, setUnsharingId] = useState<string | null>(null);
+  const [communityNotice, setCommunityNotice] = useState<string | null>(null);
   const [communitySort, setCommunitySort] = useState<SharedReplaySort>('recent');
   const [communityMode, setCommunityMode] = useState<'all' | SharedReplayMode>('all');
   const [communityMinFaan, setCommunityMinFaan] = useState<0 | 3 | 6>(0);
@@ -185,6 +198,8 @@ export function ReplayLibrary() {
 
   useEffect(() => {
     if (tab !== 'community') return;
+    setDeleteTokens(listReplayDeleteTokens());
+    setConfirmUnshareId(null);
     const handle = setTimeout(
       () => {
         void loadCommunity(communityQuery, communitySort, communityMode, communityMinFaan);
@@ -193,6 +208,37 @@ export function ReplayLibrary() {
     );
     return () => clearTimeout(handle);
   }, [tab, communityQuery, communitySort, communityMode, communityMinFaan, loadCommunity]);
+
+  const onUnshareCommunityReplay = useCallback(
+    async (id: string) => {
+      const token = deleteTokens[id];
+      if (!token || unsharingId !== null) return;
+      setUnsharingId(id);
+      setCommunityNotice(null);
+      const res = await deleteSharedReplay(resolveServerHost(), id, token);
+      setUnsharingId(null);
+      if (res.ok || res.status === 404) {
+        removeReplayDeleteToken(id);
+        setDeleteTokens(listReplayDeleteTokens());
+        setConfirmUnshareId(null);
+        setCommunityState((prev) => {
+          if (prev.status !== 'ready') return prev;
+          const remaining = prev.replays.filter((r) => r.id !== id);
+          return {
+            ...prev,
+            replays: remaining,
+            totalCount: Math.max(remaining.length, prev.totalCount - 1),
+          };
+        });
+        setCommunityNotice(deleteCopy.deletedNotice);
+        setTimeout(() => setCommunityNotice(null), 2800);
+      } else {
+        setConfirmUnshareId(null);
+        setCommunityNotice(res.error);
+      }
+    },
+    [deleteTokens, unsharingId, deleteCopy.deletedNotice],
+  );
 
   const refresh = useCallback(() => {
     setHeaders(listHeaders());
@@ -219,6 +265,9 @@ export function ReplayLibrary() {
       setShareToast(res.error);
       setTimeout(() => setShareToast(null), 3500);
       return;
+    }
+    if (res.deleteToken) {
+      setDeleteTokens(listReplayDeleteTokens());
     }
     try {
       await Clipboard.setStringAsync(res.shareUrl);
@@ -421,18 +470,39 @@ export function ReplayLibrary() {
                 </GlassCard>
               ) : (
                 <>
-                  <Text
-                    testID="community-replays-count"
-                    style={[TYPE.small, { color: MENU.text2, paddingHorizontal: 4 }]}
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      paddingHorizontal: 4,
+                    }}
                   >
-                    {formatCommunityCountLabel(
-                      communityState.replays.length,
-                      communityState.totalCount,
-                      t,
-                    )}
-                  </Text>
+                    <Text
+                      testID="community-replays-count"
+                      style={[TYPE.small, { color: MENU.text2 }]}
+                    >
+                      {formatCommunityCountLabel(
+                        communityState.replays.length,
+                        communityState.totalCount,
+                        t,
+                      )}
+                    </Text>
+                    {communityNotice ? (
+                      <Text
+                        testID="community-replays-notice"
+                        style={[TYPE.small, { color: MENU.goldHi }]}
+                      >
+                        {communityNotice}
+                      </Text>
+                    ) : null}
+                  </View>
                   {communityState.replays.map((item) => {
                     const metaBadge = formatCommunityReplayMeta(item);
+                    const hasDeleteToken = Boolean(deleteTokens[item.id]);
+                    const isConfirming = confirmUnshareId === item.id;
+                    const isDeleting = unsharingId === item.id;
                     return (
                       <View
                         key={item.id}
@@ -494,6 +564,73 @@ export function ReplayLibrary() {
                             {t.replaysDownloadJson}
                           </Text>
                         </Pressable>
+                        {hasDeleteToken ? (
+                          <View
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              borderLeftWidth: 1,
+                              borderLeftColor: MENU.hairline,
+                            }}
+                          >
+                            <Pressable
+                              testID={`community-replay-delete-${item.id}`}
+                              accessibilityRole="button"
+                              accessibilityLabel={
+                                isConfirming
+                                  ? `${deleteCopy.confirmUnshare} ${item.title ?? item.id}`
+                                  : `${deleteCopy.unshare} ${item.title ?? item.id}`
+                              }
+                              disabled={isDeleting}
+                              onPress={() => {
+                                if (isConfirming) {
+                                  void onUnshareCommunityReplay(item.id);
+                                } else {
+                                  setConfirmUnshareId(item.id);
+                                }
+                              }}
+                              style={({ pressed }) => ({
+                                paddingHorizontal: 11,
+                                paddingVertical: 14,
+                                backgroundColor: isConfirming
+                                  ? 'rgba(177,77,58,0.22)'
+                                  : pressed
+                                    ? MENU.fillHi
+                                    : 'transparent',
+                                opacity: isDeleting ? 0.6 : 1,
+                              })}
+                            >
+                              <Text style={{ fontSize: 11, fontWeight: '800', color: '#eb8f80' }}>
+                                {isDeleting
+                                  ? deleteCopy.unsharing
+                                  : isConfirming
+                                    ? deleteCopy.confirmUnshare
+                                    : deleteCopy.unshare}
+                              </Text>
+                            </Pressable>
+                            {isConfirming && !isDeleting ? (
+                              <Pressable
+                                testID={`community-replay-delete-cancel-${item.id}`}
+                                accessibilityRole="button"
+                                accessibilityLabel={deleteCopy.cancel}
+                                onPress={() => setConfirmUnshareId(null)}
+                                style={({ pressed }) => ({
+                                  paddingHorizontal: 9,
+                                  paddingVertical: 14,
+                                  borderLeftWidth: 1,
+                                  borderLeftColor: MENU.hairline,
+                                  backgroundColor: pressed ? MENU.fillHi : 'transparent',
+                                })}
+                              >
+                                <Text
+                                  style={{ fontSize: 11, fontWeight: '700', color: MENU.text2 }}
+                                >
+                                  {deleteCopy.cancel}
+                                </Text>
+                              </Pressable>
+                            ) : null}
+                          </View>
+                        ) : null}
                       </View>
                     );
                   })}
