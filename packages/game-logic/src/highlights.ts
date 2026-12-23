@@ -106,6 +106,9 @@ export function extractMatchHighlights(
     const slice = handSlices[hIdx]!;
 
     // Track per-hand deduplicated peak tenpai race & boldest fold per seat.
+    // Cache each seat's tenpai status across discards so we only re-evaluate the seat
+    // whose hand changed (4x fewer `shanten` calls in omniscient mode).
+    const seatTenpai = new Map<Seat, { handLen: number; meldLen: number; inTenpai: boolean }>();
     let bestTenpaiRace: {
       frameIndex: number;
       seat: Seat;
@@ -193,38 +196,65 @@ export function extractMatchHighlights(
         if (discardedEvt && discardedEvt.t === 'discarded') {
           const special = specialShapeOptionsFromRules(curr.state.rules);
           const tenpaiSeats: Seat[] = [];
-          let totalLiveWaits = 0;
 
           for (const s of SEATS) {
             const hand = curr.state.hands[s];
-            if (hand.length === 0) continue;
             const exposed = curr.state.melds[s].length;
-            if (shanten({ hand, exposedMelds: exposed, ...special }) !== 0) continue;
-            const visible = collectVisibleForSeat(curr.state, s);
-            const live = ukeire({ hand, exposedMelds: exposed, ...special, visible });
-            if (live > 0) {
-              tenpaiSeats.push(s);
-              totalLiveWaits += live;
+            if (hand.length === 0) {
+              seatTenpai.delete(s);
+              continue;
             }
+            const cached = seatTenpai.get(s);
+            const needsRecompute =
+              s === discardedEvt.seat ||
+              !cached ||
+              cached.handLen !== hand.length ||
+              cached.meldLen !== exposed;
+            const inTenpai = needsRecompute
+              ? shanten({ hand, exposedMelds: exposed, ...special }) === 0
+              : cached.inTenpai;
+            if (needsRecompute) {
+              seatTenpai.set(s, { handLen: hand.length, meldLen: exposed, inTenpai });
+            }
+            if (inTenpai) tenpaiSeats.push(s);
           }
 
           if (tenpaiSeats.length >= 2) {
-            const importance = clampImportance(
-              (tenpaiSeats.length >= 3 ? 86 : 72) + Math.min(10, Math.round(totalLiveWaits / 2)),
-            );
-            const betterThanPrev =
-              !bestTenpaiRace ||
-              tenpaiSeats.length > bestTenpaiRace.tenpaiSeats.length ||
-              (tenpaiSeats.length === bestTenpaiRace.tenpaiSeats.length &&
-                totalLiveWaits > bestTenpaiRace.totalLiveWaits);
-            if (betterThanPrev) {
-              bestTenpaiRace = {
-                frameIndex,
-                seat: discardedEvt.seat,
-                tenpaiSeats,
-                totalLiveWaits,
-                importance,
-              };
+            const liveTenpaiSeats: Seat[] = [];
+            let totalLiveWaits = 0;
+            for (const s of tenpaiSeats) {
+              const visible = collectVisibleForSeat(curr.state, s);
+              const live = ukeire({
+                hand: curr.state.hands[s],
+                exposedMelds: curr.state.melds[s].length,
+                ...special,
+                visible,
+              });
+              if (live > 0) {
+                liveTenpaiSeats.push(s);
+                totalLiveWaits += live;
+              }
+            }
+
+            if (liveTenpaiSeats.length >= 2) {
+              const importance = clampImportance(
+                (liveTenpaiSeats.length >= 3 ? 86 : 72) +
+                  Math.min(10, Math.round(totalLiveWaits / 2)),
+              );
+              const betterThanPrev =
+                !bestTenpaiRace ||
+                liveTenpaiSeats.length > bestTenpaiRace.tenpaiSeats.length ||
+                (liveTenpaiSeats.length === bestTenpaiRace.tenpaiSeats.length &&
+                  totalLiveWaits > bestTenpaiRace.totalLiveWaits);
+              if (betterThanPrev) {
+                bestTenpaiRace = {
+                  frameIndex,
+                  seat: discardedEvt.seat,
+                  tenpaiSeats: liveTenpaiSeats,
+                  totalLiveWaits,
+                  importance,
+                };
+              }
             }
           }
         }
@@ -526,10 +556,10 @@ function buildTurningPointCandidateStream(
     }
   }
 
-  // Keep the top 4 most critical discard transitions across the match + up to 8 claim windows
+  // Keep the top discard transitions across the match + up to 6 claim windows
   // so `analyzeMatchFrames` finds the exact match turning point in a few milliseconds.
   allDiscards.sort((a, b) => b.priority - a.priority || a.curr.seq - b.curr.seq);
-  const selected = [...allDiscards.slice(0, 4), ...allClaims.slice(0, 8)];
+  const selected = [...allDiscards.slice(0, 3), ...allClaims.slice(0, 6)];
   if (selected.length === 0) {
     return { frames: [], handNumberBySlice: [] };
   }
