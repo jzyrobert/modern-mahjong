@@ -272,6 +272,8 @@ describe('stats aggregation', () => {
     expect(html).not.toContain('tip.innerHTML');
     expect(html).toContain('buildReplaysCard');
     expect(html).toContain('Shared replays');
+    expect(html).toContain('Storage used');
+    expect(html).toContain('fmtBytes');
   });
 
   it('includes shared replay totals in /stats/summary with graceful fallback when replays table is absent', async () => {
@@ -281,6 +283,7 @@ describe('stats aggregation', () => {
       totalReplays: 0,
       recentReplays: 0,
       totalReplayViews: 0,
+      totalReplayBytes: 0,
     });
 
     // Apply 0003_replays.sql and seed both a recent replay and an older replay outside a 7d window.
@@ -295,13 +298,14 @@ describe('stats aggregation', () => {
       .prepare(
         'INSERT INTO replays (id, created_at, size_bytes, title, payload, views) VALUES (?, ?, ?, ?, ?, ?)',
       )
-      .run('OldReplay2', now - 40 * 86_400_000, 128, 'Old', '{}', 12);
+      .run('OldReplay2', now - 40 * 86_400_000, 384, 'Old', '{}', 12);
 
     const summary7d = await getSummary(env, 7);
     expect(summary7d).toMatchObject({
       totalReplays: 2,
       recentReplays: 1,
       totalReplayViews: 17,
+      totalReplayBytes: 512,
     });
   });
 

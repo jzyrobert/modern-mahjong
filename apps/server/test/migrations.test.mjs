@@ -117,11 +117,12 @@ describe('D1 SQL migrations parity', () => {
   let sqlite;
   let db;
   let handleStats;
+  let pruneOldStats;
 
   beforeEach(async () => {
     vi.resetModules();
     resetReplayRateLimits();
-    ({ handleStats } = await import('../src/stats.ts'));
+    ({ handleStats, pruneOldStats } = await import('../src/stats.ts'));
     sqlite = new DatabaseSync(':memory:');
     const files = readdirSync(MIGRATIONS_DIR)
       .filter((f) => f.endsWith('.sql'))
@@ -363,7 +364,52 @@ describe('D1 SQL migrations parity', () => {
       recentReplays: 1,
       totalReplayViews: 1,
     });
+    expect(summary.totalReplayBytes).toBeGreaterThan(0);
     expect(summary.modes.some((m) => m.mode === 'online')).toBe(true);
     expect(summary.hands.some((h) => h.mode === 'online' && h.wins === 1)).toBe(true);
+
+    // 5. Exercise pruneOldStats retention cleanup across visits, hands, matches, and replays.
+    const nowMs = Date.now();
+    const oldDay = new Date(nowMs - 400 * 86_400_000).toISOString().slice(0, 10);
+    const oldTs = nowMs - 400 * 86_400_000;
+    const oldReplayTs = nowMs - 100 * 86_400_000;
+    sqlite
+      .prepare('INSERT INTO visits (day, player, ts, platform) VALUES (?, ?, ?, ?)')
+      .run(oldDay, 'ancient-p', oldTs, 'web');
+    sqlite
+      .prepare(
+        'INSERT INTO matches (id, player, mode, day, started_at, last_at) VALUES (?, ?, ?, ?, ?, ?)',
+      )
+      .run('ancient-m', 'ancient-p', 'solo', oldDay, oldTs, oldTs);
+    sqlite
+      .prepare('INSERT INTO hands (match_id, day, ts, mode, outcome) VALUES (?, ?, ?, ?, ?)')
+      .run('ancient-m', oldDay, oldTs, 'solo', 'draw');
+    sqlite
+      .prepare(
+        'INSERT INTO replays (id, created_at, size_bytes, title, payload, views) VALUES (?, ?, ?, ?, ?, ?)',
+      )
+      .run('AncientRp1', oldReplayTs, 256, 'Ancient', '{}', 0);
+
+    const pruned = await pruneOldStats(db, nowMs, 365, 90);
+    expect(pruned.prunedReplays).toBe(true);
+    expect(
+      sqlite.prepare('SELECT COUNT(*) AS n FROM visits WHERE player = ?').get('ancient-p').n,
+    ).toBe(0);
+    expect(
+      sqlite.prepare('SELECT COUNT(*) AS n FROM matches WHERE id = ?').get('ancient-m').n,
+    ).toBe(0);
+    expect(
+      sqlite.prepare('SELECT COUNT(*) AS n FROM hands WHERE match_id = ?').get('ancient-m').n,
+    ).toBe(0);
+    expect(
+      sqlite.prepare('SELECT COUNT(*) AS n FROM replays WHERE id = ?').get('AncientRp1').n,
+    ).toBe(0);
+    // Recent records remain intact after retention pruning.
+    expect(
+      sqlite.prepare('SELECT COUNT(*) AS n FROM visits WHERE player = ?').get('mig-p1').n,
+    ).toBe(1);
+    expect(sqlite.prepare('SELECT COUNT(*) AS n FROM replays WHERE id = ?').get(replayId).n).toBe(
+      1,
+    );
   });
 });
