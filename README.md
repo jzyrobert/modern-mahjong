@@ -15,7 +15,8 @@ packages/
                   # 無字, multi-hand wind progression), named RULE_PRESETS, claims,
                   # tenpaiWaitBreakdown, classifyWaitShape (兩面/嵌張/邊張/雙碰/
                   # 單釣/多面/七對子/十三幺), interactive coaching
-                  # (getTurnCoachingHint + suggestYakuTargets), replay decision
+                  # (getTurnCoachingHint + gradeTenpaiHand tenpai quality grader
+                  # in `coaching.ts` + suggestYakuTargets), replay decision
                   # analysis + multi-hand analyzer (`analyzeMatchFrames`) +
                   # heatmap + 4-seat comparison + discard danger heatmap
                   # (`computeDiscardDangerMap` / `assessTileDanger` /
@@ -36,8 +37,9 @@ packages/
                   # `decomposition.ts`), searchable 33-rule HK scoring catalog
                   # (`searchScoringRules` & O(1) runtime `findScoringRule` in
                   # `scoring-catalog.ts`), 40-hand multi-rule XState/scoring/
-                  # decomposition fuzz (`wave22-multi-rule-fuzz.test.ts`),
-                  # lossless frame-delta replay codec (`encodeFrameDeltas` /
+                  # decomposition fuzz (`wave22-multi-rule-fuzz.test.ts`), rare
+                  # situational/9-way/13-way/4-kong invariants
+                  # (`situational-edge.test.ts`), lossless frame-delta replay codec (`encodeFrameDeltas` /
                   # `decodeFrameDeltas` / non-throwing `validateCompactFrameStream`
                   # in `replay-codec.ts`, 15×–40× byte savings), tactical puzzles &
                   # skill drills (generateTacticalPuzzle incl. claim-or-pass,
@@ -66,7 +68,8 @@ packages/
                   # buffer (`recentFrames`, max 24 projected frames), `resetMatch`
                   # rematches, structured `getDiagnostics()`, hidden-info state
                   # projection (single-projection multi-spectator fanout verified
-                  # by 20-spectator perf benchmark in `stress.test.ts`),
+                  # by 20-spectator perf benchmark in `stress.test.ts`), alarm
+                  # clock-skew & post-hibernation idempotency,
                   # reconnect grace, `serverMessageSchema` contract,
                   # cross-package replay analysis fidelity
                   # (`replay-fidelity.test.ts`) & adversarial stress tests
@@ -76,7 +79,8 @@ apps/
                   # in-memory `MatchRoom.getRoomMetrics()` operational counters +
                   # structured `MatchSession.getDiagnostics()` lifecycle logs,
                   # authoritative match-complete D1 telemetry, unified `http.ts`
-                  # security/CORS/`X-Request-Id` middleware, bounded-memory
+                  # security/CORS/`X-Request-Id`/URL-normalization & malformed
+                  # percent-encoding middleware, bounded-memory
                   # `SlidingWindowLimiter`, filtered/rate-limited `GET /lobbies`
                   # & `GET`/`HEAD /lobbies/summary`, hardened `POST/GET/HEAD
                   # /replays` (plus `GET`/`HEAD /replays/:id/raw` portable JSON
@@ -118,10 +122,11 @@ apps/
                   # better?"` discard comparison + `"Explore in Calculator"`
                   # bridge + streaks), `/calculator` (zero-3D interactive HK Mahjong Hand
                   # Calculator & scoring sandbox with presets, visual winning-hand
-                  # decomposition & shanten hand structure breakdown, interactive
+                  # decomposition & shanten hand structure breakdown, 1-tile hand
+                  # upgrade swaps, situational win context switches, interactive
                   # next-draw probability & what-if discard explorer, shareable
-                  # `/calculator?h=...` deep links with `+ <tile>` support,
-                  # compact notation & 34-tile palette), `/learn`
+                  # `/calculator?h=...` deep links with `+ <tile>` & situational
+                  # param support, compact notation & 34-tile palette), `/learn`
                   # (beginner course), `/tiles` (pocket tile guide + searchable
                   # HK scoring patterns reference), `/replays`
                   # (Local + Community shared replays browser with Mode & Min-Faan
