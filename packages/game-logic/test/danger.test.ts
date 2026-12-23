@@ -6,6 +6,7 @@ import {
   assessTileDanger,
   computeDiscardDangerMap,
   emptyState,
+  estimateOpponentThreat,
   faceKey,
   sujiSafetyMultiplier,
   summarizeFrameDanger,
@@ -341,5 +342,110 @@ describe('computeDiscardDangerMap & assessTileDanger', () => {
     const t0 = performance.now();
     for (let i = 0; i < 100; i++) summarizeFrameDanger(threatened, 0);
     expect((performance.now() - t0) / 100).toBeLessThan(2);
+
+    // summarizeFrameDanger attaches ordered opponentThreats for all 3 opponents.
+    expect(summary.opponentThreats).toHaveLength(3);
+    expect(summary.opponentThreats![0]?.seat).toBe(1);
+    expect(summary.opponentThreats![0]?.pressureLevel).toBe('critical');
+    expect(summary.opponentThreats![0]?.suspectedFlushSuit).toBe('man');
+  });
+
+  it('estimateOpponentThreat scales cleanly from early/low to mid/elevated to late flush/critical while respecting fog-of-war', () => {
+    // 1. Waiting lobby -> 0% low.
+    const waiting = estimateOpponentThreat(emptyState(DEFAULT_RULES), 0, 1);
+    expect(waiting.pressureLevel).toBe('low');
+    expect(waiting.estimatedTenpaiPct).toBe(0);
+    expect(waiting.signals).toEqual([]);
+
+    // 2. Early wall, 0 melds, normal honor discards -> low pressure.
+    const early = baseState({
+      wall: new Array(60).fill(s('pin', 1, 3)),
+      discards: { 0: [], 1: [h('N'), h('W')], 2: [], 3: [] },
+    });
+    const earlyEst = estimateOpponentThreat(early, 0, 1);
+    expect(earlyEst.pressureLevel).toBe('low');
+    expect(earlyEst.exposedMelds).toBe(0);
+    expect(earlyEst.suspectedFlushSuit).toBeNull();
+    expect(earlyEst.estimatedTenpaiPct).toBeLessThan(25);
+
+    // 3. Mid wall, 2 mixed-suit peng melds (all-triplets tell, no flush) + early middle discards -> elevated pressure.
+    const mid = baseState({
+      wall: new Array(34).fill(s('pin', 1, 3)),
+      melds: {
+        0: [],
+        1: [
+          { kind: 'peng', tiles: [s('pin', 2, 0), s('pin', 2, 1), s('pin', 2, 2)], from: 0 },
+          { kind: 'peng', tiles: [s('man', 9, 0), s('man', 9, 1), s('man', 9, 2)], from: 2 },
+        ],
+        2: [],
+        3: [],
+      },
+      discards: {
+        0: [],
+        1: [s('pin', 4), s('pin', 5), s('sou', 5), s('sou', 6)],
+        2: [],
+        3: [],
+      },
+    });
+    const midEst = estimateOpponentThreat(mid, 0, 1);
+    expect(midEst.pressureLevel).toBe('elevated');
+    expect(midEst.signals).toContain('multiple-melds');
+    expect(midEst.signals).toContain('all-triplets-tell');
+    expect(midEst.signals).toContain('early-middle-discards');
+    expect(midEst.estimatedTenpaiPct).toBeGreaterThan(earlyEst.estimatedTenpaiPct);
+
+    // 4. Late wall, 3 exposed man melds + 4 off-suit discards -> critical pressure!
+    const lateFlush = baseState({
+      wall: new Array(10).fill(s('pin', 1, 3)),
+      melds: {
+        0: [],
+        1: [
+          { kind: 'chi', tiles: [s('man', 1), s('man', 2), s('man', 3)], from: 0 },
+          { kind: 'chi', tiles: [s('man', 7), s('man', 8), s('man', 9)], from: 0 },
+          { kind: 'peng', tiles: [s('man', 9, 1), s('man', 9, 2), s('man', 9, 3)], from: 2 },
+        ],
+        2: [],
+        3: [],
+      },
+      discards: {
+        0: [],
+        1: [s('pin', 1), s('pin', 8), s('sou', 2), s('sou', 9)],
+        2: [],
+        3: [],
+      },
+    });
+    const lateEst = estimateOpponentThreat(lateFlush, 0, 1);
+    expect(lateEst.pressureLevel).toBe('critical');
+    expect(lateEst.suspectedFlushSuit).toBe('man');
+    expect(lateEst.estimatedTenpaiPct).toBeGreaterThanOrEqual(80);
+    expect(lateEst.signals).toContain('three-plus-melds');
+    expect(lateEst.signals).toContain('exposed-flush-tell');
+    expect(lateEst.signals).toContain('heavy-offsuit-discards');
+    expect(lateEst.signals).toContain('late-wall-pressure');
+
+    // 5. Fog-of-war: 2 concealed gangs MUST NOT leak flushSuit or all-triplets tell.
+    const concealedGangs = baseState({
+      wall: new Array(30).fill(s('pin', 1, 3)),
+      melds: {
+        0: [],
+        1: [
+          {
+            kind: 'gang-concealed',
+            tiles: [s('man', 2, 0), s('man', 2, 1), s('man', 2, 2), s('man', 2, 3)],
+          },
+          {
+            kind: 'gang-concealed',
+            tiles: [s('man', 8, 0), s('man', 8, 1), s('man', 8, 2), s('man', 8, 3)],
+          },
+        ],
+        2: [],
+        3: [],
+      },
+    });
+    const fogEst = estimateOpponentThreat(concealedGangs, 0, 1);
+    expect(fogEst.exposedMelds).toBe(2);
+    expect(fogEst.suspectedFlushSuit).toBeNull();
+    expect(fogEst.signals).not.toContain('exposed-flush-tell');
+    expect(fogEst.signals).not.toContain('all-triplets-tell');
   });
 });

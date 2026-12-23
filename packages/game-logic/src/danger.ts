@@ -17,6 +17,31 @@ export type DangerReason =
   | 'late-middle-tile'
   | 'live-honor';
 
+export type ThreatPressureLevel = 'low' | 'elevated' | 'critical';
+
+export type ThreatSignal =
+  | 'multiple-melds'
+  | 'three-plus-melds'
+  | 'exposed-flush-tell'
+  | 'all-triplets-tell'
+  | 'late-wall-pressure'
+  | 'early-middle-discards'
+  | 'heavy-offsuit-discards';
+
+export interface OpponentThreatEstimate {
+  seat: Seat;
+  /** Number of declared melds by `seat` (public count; concealed gang faces never inspected). */
+  exposedMelds: number;
+  /** Suspected single-suit flush if visible melds point cleanly to one suit, else `null`. */
+  suspectedFlushSuit: Suit | null;
+  /** Discrete threat pressure tier (`'low' | 'elevated' | 'critical'`). */
+  pressureLevel: ThreatPressureLevel;
+  /** Heuristic estimated tenpai probability percentage (`0..95`). */
+  estimatedTenpaiPct: number;
+  /** Structured observable signals explaining this opponent's threat level. */
+  signals: ThreatSignal[];
+}
+
 export interface OpponentThreatInfo {
   seat: Seat;
   /** Threat weight in [0, 4+]: rises with exposed melds, flush tells, and low wall. */
@@ -79,6 +104,8 @@ export interface FrameDangerSummary {
   safestFaces: TileDangerAssessment[];
   /** Opponents currently presenting an active threat (`level >= 0.85` or flush tell), most dangerous first. */
   activeThreats: OpponentThreatInfo[];
+  /** Per-opponent tenpai pressure estimates for the 3 opponents, ordered highest pressure first. */
+  opponentThreats?: OpponentThreatEstimate[];
 }
 
 export interface DangerEvaluationCache {
@@ -404,9 +431,27 @@ export function assessTileDanger(
 }
 
 /**
+ * Estimate an individual opponent's tenpai pressure strictly from publicly
+ * observable table signals (meld count, single-suit meld flush tells,
+ * all-triplets tells, off-suit/middle discard patterns, and remaining wall).
+ * Respects concealed-gang fog-of-war (never inspects private concealed gang faces).
+ */
+export function estimateOpponentThreat(
+  state: GameState,
+  viewerSeat: Seat,
+  opponentSeat: Seat,
+): OpponentThreatEstimate {
+  const ctx = dangerContextFromState(state, viewerSeat);
+  const threats = assessOpponentThreats(ctx);
+  const info = threats.find((t) => t.seat === opponentSeat);
+  return buildOpponentThreatEstimate(state, opponentSeat, info?.flushSuit ?? null);
+}
+
+/**
  * Summarize a replay frame's table danger in a single fast pass over
  * `computeDiscardDangerMap`: reports the latest discard's danger rating, top
- * high-risk live faces, safest defensive faces, and active opponent threats.
+ * high-risk live faces, safest defensive faces, active opponent threats, and
+ * per-opponent tenpai pressure estimates.
  */
 export function summarizeFrameDanger(state: GameState, viewerSeat: Seat): FrameDangerSummary {
   const map = computeDiscardDangerMap(state, viewerSeat);
@@ -436,6 +481,10 @@ export function summarizeFrameDanger(state: GameState, viewerSeat: Seat): FrameD
     .filter((t) => t.level >= 0.85 || t.flushSuit !== null)
     .sort((a, b) => b.level - a.level || a.seat - b.seat);
 
+  const opponentThreats = map.threats
+    .map((t) => buildOpponentThreatEstimate(state, t.seat, t.flushSuit))
+    .sort((a, b) => b.estimatedTenpaiPct - a.estimatedTenpaiPct || a.seat - b.seat);
+
   return {
     viewerSeat,
     wallRemaining: map.wallRemaining,
@@ -443,6 +492,109 @@ export function summarizeFrameDanger(state: GameState, viewerSeat: Seat): FrameD
     highestRiskFaces,
     safestFaces,
     activeThreats,
+    opponentThreats,
+  };
+}
+
+function buildOpponentThreatEstimate(
+  state: GameState,
+  opponentSeat: Seat,
+  suspectedFlushSuit: Suit | null,
+): OpponentThreatEstimate {
+  const melds = state.melds[opponentSeat];
+  const exposedMelds = melds.length;
+  const discards = state.discards[opponentSeat];
+  const wallRemaining = state.wall.length;
+
+  if (state.phase === 'waiting') {
+    return {
+      seat: opponentSeat,
+      exposedMelds,
+      suspectedFlushSuit: null,
+      pressureLevel: 'low',
+      estimatedTenpaiPct: 0,
+      signals: [],
+    };
+  }
+
+  const signals: ThreatSignal[] = [];
+  const wallProgress = Math.max(0, Math.min(1, (70 - wallRemaining) / 70));
+  let pct = 5 + wallProgress * 33;
+
+  if (exposedMelds >= 3) {
+    pct += 34;
+    signals.push('three-plus-melds', 'multiple-melds');
+  } else if (exposedMelds === 2) {
+    pct += 20;
+    signals.push('multiple-melds');
+  } else if (exposedMelds === 1) {
+    pct += 8;
+  }
+
+  if (suspectedFlushSuit !== null) {
+    pct += 14;
+    signals.push('exposed-flush-tell');
+    const offSuitDiscards = discards.filter(
+      (t) => t.kind === 'suit' && t.suit !== suspectedFlushSuit,
+    ).length;
+    if (offSuitDiscards >= 4) {
+      pct += 6;
+      signals.push('heavy-offsuit-discards');
+    }
+  }
+
+  // All-triplets tell: 2+ visible non-concealed melds with zero chi.
+  const visibleMelds = melds.filter((m) => m.kind !== 'gang-concealed');
+  if (visibleMelds.length >= 2 && visibleMelds.every((m) => m.kind !== 'chi')) {
+    pct += 8;
+    signals.push('all-triplets-tell');
+  }
+
+  if (wallRemaining <= 20) {
+    pct += 10;
+    signals.push('late-wall-pressure');
+  }
+
+  // Early middle discards (3+ middle 4..6 tiles in first 5 discards) indicate
+  // fast/shaped hand or terminal/honor focus.
+  if (discards.length >= 4) {
+    const firstFive = discards.slice(0, 5);
+    let middleCount = 0;
+    for (const d of firstFive) {
+      if (d.kind === 'suit' && d.rank >= 4 && d.rank <= 6) middleCount++;
+    }
+    if (middleCount >= 3) {
+      pct += 7;
+      signals.push('early-middle-discards');
+    }
+  }
+
+  const estimatedTenpaiPct = Math.max(5, Math.min(95, Math.round(pct)));
+  let pressureLevel: ThreatPressureLevel;
+  if (
+    estimatedTenpaiPct >= 65 ||
+    exposedMelds >= 3 ||
+    (exposedMelds >= 2 && suspectedFlushSuit !== null && wallRemaining <= 24)
+  ) {
+    pressureLevel = 'critical';
+  } else if (
+    estimatedTenpaiPct >= 35 ||
+    exposedMelds >= 2 ||
+    suspectedFlushSuit !== null ||
+    wallRemaining <= 20
+  ) {
+    pressureLevel = 'elevated';
+  } else {
+    pressureLevel = 'low';
+  }
+
+  return {
+    seat: opponentSeat,
+    exposedMelds,
+    suspectedFlushSuit,
+    pressureLevel,
+    estimatedTenpaiPct,
+    signals,
   };
 }
 
