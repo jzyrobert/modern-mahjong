@@ -1,12 +1,13 @@
 import type { Event } from './actions-types.js';
 import { canScoredHu, chiOptions, legalClaimsFor } from './claims.js';
+import { type TenpaiGrade, type TenpaiQualityGrade, gradeTenpaiHand } from './coaching.js';
 import {
   type TileDangerAssessment,
   createDangerEvaluationCache,
   dangerContextFromState,
   evaluateTileDangerWithCache,
 } from './danger.js';
-import { removeFirstFace } from './hand.js';
+import { type Meld, removeFirstFace } from './hand.js';
 import {
   ALL_FACES,
   type DiscardScore,
@@ -93,6 +94,37 @@ export interface ClaimAnalysis {
   options: ClaimOptionScore[];
   grade: DecisionGrade;
   reasons: ClaimDecisionReason[];
+}
+
+export interface ClaimOutcomeSnapshot {
+  action: Claim;
+  /** Resulting shanten (`-1` for winning `hu`, `0` for tenpai, `>= 1` otherwise). */
+  shanten: number;
+  /** Remaining live accepting copies after the action (and best follow-up discard for `chi`/`peng`). */
+  ukeire: number;
+  /** Optimal follow-up discard for `chi`/`peng`, or `null` for `pass`/`gang`/`hu`. */
+  bestDiscard: Tile | null;
+  /** Tenpai quality grade via `gradeTenpaiHand` when `shanten === 0`, or `null` otherwise. */
+  tenpaiGrade: TenpaiQualityGrade | null;
+  /** True when `seat` has no open claimed melds (concealed gangs keep the hand concealed). */
+  isConcealed: boolean;
+  /** True when the resulting hand stays compatible with `state.rules.faanMin`. */
+  fitsFaanStrategy: boolean;
+}
+
+export interface ClaimComparisonReport {
+  seat: Seat;
+  discardedTile: Tile;
+  chosen: ClaimOutcomeSnapshot;
+  optimal: ClaimOutcomeSnapshot;
+  /** True when `chosenAction` and `optimalAction` represent the same claim. */
+  isSameAction: boolean;
+  /** `optimal.shanten - chosen.shanten` (`< 0` means optimal achieves better/lower shanten). */
+  shantenDelta: number;
+  /** `optimal.ukeire - chosen.ukeire` (`> 0` means optimal keeps more live accepting copies). */
+  ukeireDelta: number;
+  /** Deterministic human-readable explanations of why `optimal` outperforms `chosen`. */
+  reasons: string[];
 }
 
 export interface ReplayFrameLike {
@@ -851,6 +883,305 @@ export function analyzeClaimDecision(
   };
 }
 
+const TENPAI_GRADE_RANK: Readonly<Record<TenpaiGrade, number>> = {
+  dead: 0,
+  weak: 1,
+  playable: 2,
+  strong: 3,
+  elite: 4,
+};
+
+/**
+ * Fog-of-war-safe side-by-side comparison between a `chosenAction` and an
+ * `optimalAction` (`pass` / `chi` / `peng` / `gang` / `hu`) on `discardedTile`
+ * for `seat`. Never inspects hidden wall tiles, opponents' hands, or opponents'
+ * concealed gangs.
+ */
+export function compareClaimDecision(
+  state: GameState,
+  seat: Seat,
+  discardedTile: Tile,
+  chosenAction: Claim,
+  optimalAction: Claim,
+): ClaimComparisonReport {
+  const chosen = evaluateClaimSnapshot(state, seat, discardedTile, chosenAction);
+  const isSameAction = claimsMatch(chosenAction, optimalAction);
+  const optimal = isSameAction
+    ? chosen
+    : evaluateClaimSnapshot(state, seat, discardedTile, optimalAction);
+
+  const shantenDelta = optimal.shanten - chosen.shanten;
+  const ukeireDelta = optimal.ukeire - chosen.ukeire;
+  const reasons: string[] = [];
+
+  if (isSameAction) {
+    reasons.push('Matches the optimal claim decision.');
+  } else {
+    if (optimal.action.kind === 'hu') {
+      reasons.push('Takes an immediate winning hand (Hu) instead of passing up the win.');
+    }
+
+    if (chosen.tenpaiGrade?.grade === 'dead' && optimal.tenpaiGrade?.grade !== 'dead') {
+      if (chosen.tenpaiGrade.reasons.includes('below-faan-min')) {
+        reasons.push(
+          `Avoids opening into an unscorable tenpai trap below the ${state.rules.faanMin}-faan minimum.`,
+        );
+      } else {
+        reasons.push('Avoids locking into a dead tenpai with 0 live winning tiles remaining.');
+      }
+    }
+
+    if (optimal.shanten === 0 && optimal.tenpaiGrade && optimal.tenpaiGrade.grade !== 'dead') {
+      if (chosen.shanten > 0) {
+        reasons.push(
+          `Enters ${optimal.tenpaiGrade.grade} tenpai (${optimal.tenpaiGrade.scorableLiveCopies} live outs) instead of staying ${chosen.shanten}-shanten.`,
+        );
+      } else if (
+        chosen.tenpaiGrade &&
+        TENPAI_GRADE_RANK[optimal.tenpaiGrade.grade] > TENPAI_GRADE_RANK[chosen.tenpaiGrade.grade]
+      ) {
+        reasons.push(
+          `Reaches stronger ${optimal.tenpaiGrade.grade} tenpai (${optimal.tenpaiGrade.scorableLiveCopies} live outs) over ${chosen.tenpaiGrade.grade} tenpai.`,
+        );
+      }
+    } else if (optimal.shanten >= 0 && optimal.shanten < chosen.shanten) {
+      reasons.push(
+        `Improves hand speed to ${optimal.shanten}-shanten (vs ${chosen.shanten}-shanten).`,
+      );
+    }
+
+    if (optimal.isConcealed && !chosen.isConcealed) {
+      reasons.push(
+        'Preserves concealed-hand bonus (門前清) and defensive flexibility instead of opening early.',
+      );
+    }
+
+    if (!chosen.fitsFaanStrategy && optimal.fitsFaanStrategy) {
+      reasons.push(
+        `Keeps a viable path to the ${state.rules.faanMin}-faan minimum instead of opening into low faan.`,
+      );
+    }
+
+    if (optimal.ukeire > chosen.ukeire && optimal.shanten <= chosen.shanten) {
+      reasons.push(
+        `Keeps more live accepting tiles (${optimal.ukeire} vs ${chosen.ukeire} live copies).`,
+      );
+    }
+
+    if (reasons.length === 0) {
+      reasons.push(
+        `Prefer ${optimal.action.kind} over ${chosen.action.kind} for stronger overall hand efficiency.`,
+      );
+    }
+  }
+
+  return {
+    seat,
+    discardedTile,
+    chosen,
+    optimal,
+    isSameAction,
+    shantenDelta,
+    ukeireDelta,
+    reasons,
+  };
+}
+
+function evaluateClaimSnapshot(
+  state: GameState,
+  seat: Seat,
+  discardedTile: Tile,
+  action: Claim,
+): ClaimOutcomeSnapshot {
+  const hand = state.hands[seat];
+  const existingMelds = state.melds[seat];
+  const special = specialShapeOptionsFromRules(state.rules);
+  const yakuhai = {
+    dealer: state.dealer,
+    prevailingWind: state.prevailingWind,
+    seat,
+  };
+  const seatWind = seatWindFor(state.dealer, seat);
+  const discardFrom: Seat = state.lastDiscard?.from ?? (((seat + 3) % 4) as Seat);
+
+  const publicVisible = collectPublicVisibleTiles(state, seat);
+  const externalVisible = collectExternalVisibleTiles(state, seat);
+  const discardAlreadyInPile =
+    state.lastDiscard !== undefined &&
+    sameFace(state.lastDiscard.tile, discardedTile) &&
+    state.discards[state.lastDiscard.from].some((d) => sameFace(d, discardedTile));
+
+  const passVisible = discardAlreadyInPile ? publicVisible : [...publicVisible, discardedTile];
+  const passExternalVisible = discardAlreadyInPile
+    ? externalVisible
+    : [...externalVisible, discardedTile];
+  const claimVisible = passVisible;
+  const claimExternalVisible = discardAlreadyInPile
+    ? removeFirstFace(externalVisible, discardedTile)
+    : externalVisible;
+
+  if (action.kind === 'hu') {
+    return {
+      action,
+      shanten: -1,
+      ukeire: 0,
+      bestDiscard: null,
+      tenpaiGrade: null,
+      isConcealed: existingMelds.every((m) => m.kind === 'gang-concealed'),
+      fitsFaanStrategy: true,
+    };
+  }
+
+  if (action.kind === 'pass') {
+    const isConcealed = existingMelds.every((m) => m.kind === 'gang-concealed');
+    const sh = shanten({ hand, exposedMelds: existingMelds.length, ...special });
+    const uk = ukeire({
+      hand,
+      exposedMelds: existingMelds.length,
+      ...special,
+      visible: passVisible,
+    });
+    const tenpaiGrade =
+      sh === 0
+        ? gradeTenpaiHand({
+            concealed: hand,
+            melds: existingMelds,
+            rules: state.rules,
+            visible: passExternalVisible,
+            seatWind,
+            prevailingWind: state.prevailingWind,
+          })
+        : null;
+    return {
+      action,
+      shanten: sh,
+      ukeire: uk,
+      bestDiscard: null,
+      tenpaiGrade,
+      isConcealed,
+      fitsFaanStrategy: tenpaiGrade ? !tenpaiGrade.reasons.includes('below-faan-min') : true,
+    };
+  }
+
+  if (action.kind === 'gang') {
+    const after = removeFirstFace(
+      removeFirstFace(removeFirstFace(hand, discardedTile), discardedTile),
+      discardedTile,
+    );
+    const claimedMeld: Meld = {
+      kind: 'gang-exposed',
+      tiles: [discardedTile, discardedTile, discardedTile, discardedTile],
+      from: discardFrom,
+    };
+    const meldsAfter: Meld[] = [...existingMelds, claimedMeld];
+    const sh = shanten({ hand: after, exposedMelds: meldsAfter.length, ...special });
+    const uk = ukeire({
+      hand: after,
+      exposedMelds: meldsAfter.length,
+      ...special,
+      visible: claimVisible,
+    });
+    const tenpaiGrade =
+      sh === 0
+        ? gradeTenpaiHand({
+            concealed: after,
+            melds: meldsAfter,
+            rules: state.rules,
+            visible: claimExternalVisible,
+            seatWind,
+            prevailingWind: state.prevailingWind,
+          })
+        : null;
+    const fits =
+      claimFitsFaanTarget(state, seat, 'gang', discardedTile, after) &&
+      (tenpaiGrade ? !tenpaiGrade.reasons.includes('below-faan-min') : true);
+    return {
+      action,
+      shanten: sh,
+      ukeire: uk,
+      bestDiscard: null,
+      tenpaiGrade,
+      isConcealed: false,
+      fitsFaanStrategy: fits,
+    };
+  }
+
+  // `peng` or `chi`: remove matched hand tiles, add the open meld, then choose best follow-up discard.
+  const isPeng = action.kind === 'peng';
+  const after = isPeng
+    ? removeFirstFace(removeFirstFace(hand, discardedTile), discardedTile)
+    : removeFirstFace(removeFirstFace(hand, action.with[0]), action.with[1]);
+  const claimedMeld: Meld = isPeng
+    ? { kind: 'peng', tiles: [discardedTile, discardedTile, discardedTile], from: discardFrom }
+    : {
+        kind: 'chi',
+        tiles: sortHand([action.with[0], action.with[1], discardedTile]),
+        from: discardFrom,
+      };
+  const meldsAfter: Meld[] = [...existingMelds, claimedMeld];
+
+  const ranked = rankDiscards({
+    hand: after,
+    exposedMelds: meldsAfter.length,
+    ...special,
+    yakuhai,
+    visible: claimVisible,
+  });
+
+  // If any post-claim discard reaches tenpai, prefer the highest-graded scorable tenpai discard.
+  let chosenDiscard = ranked[0]?.tile ?? null;
+  let chosenShanten =
+    ranked[0]?.shanten ?? shanten({ hand: after, exposedMelds: meldsAfter.length, ...special });
+  let chosenUkeire = ranked[0]?.ukeire ?? 0;
+  let chosenGrade: TenpaiQualityGrade | null = null;
+
+  if (ranked.some((r) => r.shanten === 0)) {
+    let bestTenpaiRank = Number.NEGATIVE_INFINITY;
+    for (const r of ranked) {
+      if (r.shanten !== 0) continue;
+      const post = removeFirstFace(after, r.tile);
+      const grade = gradeTenpaiHand({
+        concealed: post,
+        melds: meldsAfter,
+        rules: state.rules,
+        visible: [...claimExternalVisible, r.tile],
+        seatWind,
+        prevailingWind: state.prevailingWind,
+      });
+      const rank = grade
+        ? TENPAI_GRADE_RANK[grade.grade] * 100 + grade.scorableLiveCopies * 4 + grade.maxFaan
+        : -1;
+      if (rank > bestTenpaiRank) {
+        bestTenpaiRank = rank;
+        chosenDiscard = r.tile;
+        chosenShanten = 0;
+        chosenUkeire = grade ? grade.totalLiveCopies : r.ukeire;
+        chosenGrade = grade;
+      }
+    }
+  }
+
+  const remainingAfterDiscard = chosenDiscard ? removeFirstFace(after, chosenDiscard) : after;
+  const fits =
+    claimFitsFaanTarget(
+      state,
+      seat,
+      isPeng ? 'peng' : 'chi',
+      discardedTile,
+      remainingAfterDiscard,
+    ) && (chosenGrade ? !chosenGrade.reasons.includes('below-faan-min') : true);
+
+  return {
+    action,
+    shanten: chosenShanten,
+    ukeire: chosenUkeire,
+    bestDiscard: chosenDiscard,
+    tenpaiGrade: chosenGrade,
+    isConcealed: false,
+    fitsFaanStrategy: fits,
+  };
+}
+
 /**
  * Analyze every discard (and optionally every non-trivial claim window) made
  * by `seat` across a sequence of replay frames, returning per-decision grades,
@@ -1347,6 +1678,19 @@ function collectPublicVisibleTiles(state: GameState, seat: Seat): Tile[] {
     for (const d of state.discards[s]) visible.push(d);
     for (const m of state.melds[s]) {
       if (m.kind === 'gang-concealed' && s !== seat) continue;
+      for (const t of m.tiles) visible.push(t);
+    }
+  }
+  return visible;
+}
+
+function collectExternalVisibleTiles(state: GameState, seat: Seat): Tile[] {
+  const visible: Tile[] = [];
+  for (const s of SEATS) {
+    for (const d of state.discards[s]) visible.push(d);
+    if (s === seat) continue;
+    for (const m of state.melds[s]) {
+      if (m.kind === 'gang-concealed') continue;
       for (const t of m.tiles) visible.push(t);
     }
   }
