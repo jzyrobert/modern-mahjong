@@ -31,7 +31,9 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   fuzz guardrail (`test/wave22-multi-rule-fuzz.test.ts`), lossless
   frame-delta replay codec (`encodeFrameDeltas` / `decodeFrameDeltas` /
   `validateCompactFrameStream` in `replay-codec.ts`),
-  `generateTacticalPuzzle` (incl. `'claim-or-pass'`),
+  `generateTacticalPuzzle` (incl. `'claim-or-pass'` with exposed-`gang`
+  scenario, 365-day diversity audit, `PuzzleDifficulty` tiers &
+  `tacticalTag` metadata),
   `generatePatternQuiz` (`'score-faan'` scoring quizzes in `puzzle.ts`),
   and `DRILL_CATEGORIES`.
 - `packages/protocol` — wire contract (`ServerMessage` / `ClientMessage`
@@ -67,7 +69,8 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   `LandscapeShell.tsx`, and `MobileShell.tsx`. Supports typed i18n
   (`src/i18n/`: `en` / `zh-HK` / `zh-Hans` + Cantonese/Mandarin claim
   terminology) and opt-in high-contrast `tileAssist`. Additional routes:
-  `/puzzle` (daily & random tactical puzzles + `"Score the Hand!"` faan
+  `/puzzle` (jade-felt table staging + 4-challenge per-mode daily progress
+  hero + daily & random tactical puzzles + `"Score the Hand!"` faan
   quiz + streaks + side-by-side `DiscardComparisonCard` with next-draw
   odds + `ClaimComparisonCard` + `"Explore in Calculator"` bridge), `/calculator`
   (zero-3D interactive HK Mahjong Hand Calculator & scoring sandbox with
@@ -80,11 +83,12 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   bridges from `ResultPanel` / `ReplayAnalysisPanel` / `/puzzle`),
   `/learn` (interactive beginner course), `/tiles` (pocket tile guide +
   searchable HK scoring patterns reference), `/replays` (local + community
-  replay library with Mode/Min-Faan filter chips, total count indicator &
-  `"Load more"` pagination (`libraryHelpers.ts`) + lossless `delta-v1`
+  replay library with Mode/Min-Faan filter chips, total count indicator,
+  `"Load more"` pagination (`libraryHelpers.ts`), & uploader `"Unshare"`
+  delete-token flow (`deleteTokens.ts`) + lossless `delta-v1`
   compact cloud replay uploads/downloads (`cloud.ts`) + one-tap local/cloud
   `.json` export & 8 MiB file import (`full` & `delta-v1`) + interactive
-  Replay Review with
+  Replay Review with 4-pillar `PlayerReportCardView` & drill recommendation +
   side-by-side `DiscardComparisonCard` & `ClaimComparisonCard` + multi-hand match breakdown +
   opponent tenpai pressure meters in `ReplayDangerCard` + player), and
   `/stats` (local personal stats & yaku checklist). Also includes
