@@ -13,9 +13,13 @@ import {
   estimateOpponentThreat,
   faceKey,
   generateCategoryDrill,
+  gradeTenpaiHand,
   nextRoundState,
+  parseHandNotation,
   reduce,
+  removeFirstFace,
   sameFace,
+  shanten,
   soloRulesFrom,
   startNextHand,
 } from '@mahjong/game-logic';
@@ -1232,5 +1236,116 @@ describe('strongBot — strategy, defense & benchmark', () => {
     const pick = strongBot.pickDiscard({ state, seat: 0 });
     expect(pick.kind === 'suit' && pick.suit === 'pin').toBe(false);
     expect(sameFace(pick, sTile('sou', 9))).toBe(true);
+  });
+
+  it('prefers elite/strong live scorable tenpai over dead/unscorable or weak traps via gradeTenpaiHand', () => {
+    // 1. Unscorable tenpai trap vs scorable tenpai:
+    //    Open chi [123m], concealed 456m 789m 222m 5m 5p under faanMin: 3:
+    //    - discard 5m -> open mixed-suit tanki on 5p (0 faan, grade === 'dead' below-faan-min!)
+    //    - discard 5p -> open 清一色 tanki on 5m (7 faan, grade === 'strong'!)
+    const parsed = parseHandNotation('4567892225m 5p [123m]');
+    if (!parsed.ok) throw new Error(parsed.error.message);
+    const faanTrapState: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, faanMin: 3 }),
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: { 0: parsed.concealed, 1: [], 2: [], 3: [] },
+      melds: { 0: parsed.melds, 1: [], 2: [], 3: [] },
+      discards: { 0: [sTile('man', 5, 2)], 1: [], 2: [], 3: [] },
+      wall: new Array(28).fill(sTile('sou', 1, 3)),
+    };
+    const trapGrade = gradeTenpaiHand({
+      concealed: removeFirstFace(parsed.concealed, sTile('man', 5)),
+      melds: parsed.melds,
+      rules: faanTrapState.rules,
+      visible: [sTile('man', 5, 2)],
+    });
+    expect(trapGrade?.grade).toBe('dead');
+    expect(trapGrade?.reasons).toContain('below-faan-min');
+
+    const pick1 = strongBot.pickDiscard({ state: faanTrapState, seat: 0 });
+    expect(sameFace(pick1, sTile('pin', 5))).toBe(true);
+
+    // 2. Elite multi-way sanmenchan (11 live copies) vs weak/playable kanchan (2 live copies):
+    //    123m 456p 88p + 23456s + 9s -> discarding 9s keeps elite 3-way 23456s (1s/4s/7s = 11 live)
+    //    vs discarding 2s/6s which narrows waits!
+    const multiParsed = parseHandNotation('123m 456p 88p 234569s');
+    if (!multiParsed.ok) throw new Error(multiParsed.error.message);
+    const multiState: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, faanMin: 0 }),
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: { 0: multiParsed.concealed, 1: [], 2: [], 3: [] },
+      wall: new Array(30).fill(sTile('man', 9, 3)),
+    };
+    const pick2 = strongBot.pickDiscard({ state: multiState, seat: 0 });
+    expect(sameFace(pick2, sTile('sou', 9))).toBe(true);
+
+    // 3. Unscorable tenpai trap vs high-upside 1-shanten rebuild under faanMin: 3:
+    //    Open chi [123m], concealed 456m 789m 56m 2m 88p (11 tiles):
+    //    - discard 2m -> open mixed-suit tenpai (0 ron / 1 tsumo < faanMin: 3 -> grade === 'dead'!)
+    //    - discard 8p -> live 1-shanten rebuilding toward 清一色 (7 faan)!
+    const rebuildParsed = parseHandNotation('456789562m 88p [123m]');
+    if (!rebuildParsed.ok) throw new Error(rebuildParsed.error.message);
+    const rebuildState: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, faanMin: 3 }),
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: { 0: rebuildParsed.concealed, 1: [], 2: [], 3: [] },
+      melds: { 0: rebuildParsed.melds, 1: [], 2: [], 3: [] },
+      wall: new Array(28).fill(sTile('sou', 1, 3)),
+    };
+    const pick3 = strongBot.pickDiscard({ state: rebuildState, seat: 0 });
+    // Must refuse to discard 2m (the sole tenpai discard, which is 'dead' below-faan-min)
+    // and instead step back to a live 1-shanten rebuild!
+    expect(sameFace(pick3, sTile('man', 2))).toBe(false);
+    expect(
+      shanten({ hand: removeFirstFace(rebuildParsed.concealed, pick3), exposedMelds: 1 }),
+    ).toBe(1);
+
+    // 4. Dead-tenpai claim rejection via gradeTenpaiHand (even when heuristic claimFitsFaanStrategy passes):
+    //    Concealed 456p 789s 45s 88p 22m 9p (13 tiles) under faanMin: 3:
+    //    Peng on 2m + discard 9p enters open 0-ron / 1-tsumo tenpai (grade === 'dead' below-faan-min) -> pass!
+    const pengTrapParsed = parseHandNotation('456p 789s 45s 88p 22m 9p');
+    if (!pengTrapParsed.ok) throw new Error(pengTrapParsed.error.message);
+    const pengTrapState: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, faanMin: 3 }),
+      phase: 'awaitingClaims',
+      turn: 2,
+      hands: { 0: pengTrapParsed.concealed, 1: [], 2: [], 3: [] },
+      lastDiscard: { tile: sTile('man', 2, 2), from: 2 },
+      pendingClaims: {
+        discard: { tile: sTile('man', 2, 2), from: 2 },
+        deadlineMs: 1_700_000_010_000,
+        submitted: {},
+      },
+      wall: new Array(28).fill(sTile('pin', 9, 3)),
+    };
+    expect(strongBot.pickClaim({ state: pengTrapState, seat: 0 })).toEqual({ kind: 'pass' });
+
+    // Same trap with chi under faanMin: 3: left neighbor discards 1m -> chi [123m] + discard 9p
+    // enters open 0-faan tenpai (grade === 'dead' below-faan-min) -> pass!
+    const chiTrapParsed = parseHandNotation('456p 789s 45s 88p 23m 9p');
+    if (!chiTrapParsed.ok) throw new Error(chiTrapParsed.error.message);
+    const chiTrapState: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, faanMin: 3 }),
+      phase: 'awaitingClaims',
+      turn: 3,
+      hands: { 0: chiTrapParsed.concealed, 1: [], 2: [], 3: [] },
+      lastDiscard: { tile: sTile('man', 1), from: 3 },
+      pendingClaims: {
+        discard: { tile: sTile('man', 1), from: 3 },
+        deadlineMs: 1_700_000_010_000,
+        submitted: {},
+      },
+      wall: new Array(28).fill(sTile('pin', 9, 3)),
+    };
+    expect(strongBot.pickClaim({ state: chiTrapState, seat: 0 })).toEqual({ kind: 'pass' });
   });
 });

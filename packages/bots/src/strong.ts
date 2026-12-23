@@ -2,19 +2,23 @@ import {
   type Action,
   type Claim,
   type DangerContextInput,
+  type Meld,
+  SEATS,
   type Seat,
   type Suit,
+  type TenpaiGrade,
+  type TenpaiQualityGrade,
   type Tile,
   type WaitShapeKind,
   assessOpponentThreats,
   canChi,
   canScoredHu,
   chiOptions,
-  classifyWaitShape,
   createDangerEvaluationCache,
   estimateOpponentThreatFromContext,
   evaluateTileDangerWithCache,
   faceKey,
+  gradeTenpaiHand,
   isTerminalOrHonor,
   isYakuhaiFace,
   legalClaimsFor,
@@ -127,6 +131,7 @@ export const strongBot: Bot<'strong'> = {
       remaining: Tile[];
       shanten: number;
       ukeire: number;
+      tenpaiGrade: TenpaiQualityGrade | null;
       yakuScore: number;
       danger: number;
       tieBreak: number;
@@ -148,26 +153,46 @@ export const strongBot: Bot<'strong'> = {
         remaining,
         shanten: sh,
         ukeire: 0,
+        tenpaiGrade: null,
         yakuScore: yakuPotential(remaining, pub),
         danger: evaluateTileDangerWithCache(tile, dangerCtx, dangerCache).rawDanger,
         tieBreak: deterministicTieBreak(pub, tile),
       });
     }
 
-    // Compute live-copy ukeire for `minShanten` candidates first.
+    const haiteiWindow = pub.wallRemaining <= 4;
+    const externalVisible = minShanten === 0 ? externalVisibleTilesFromView(pub) : [];
+    const seatWind = seatWindFor(pub.dealer, pub.seat);
+
+    // Compute live-copy ukeire (and tenpai quality grade when minShanten === 0)
+    // for `minShanten` candidates first.
     let allMinDead = true;
     let bestMinYaku = Number.NEGATIVE_INFINITY;
     for (const c of candidates) {
       if (c.shanten === minShanten) {
         c.ukeire = ukeire({ hand: c.remaining, exposedMelds: exposed, ...special, visible });
-        if (c.ukeire > 0) allMinDead = false;
+        if (c.shanten === 0) {
+          c.tenpaiGrade = gradeTenpaiHand({
+            concealed: c.remaining,
+            melds: pub.melds[pub.seat],
+            rules: pub.rules,
+            visible: [...externalVisible, c.tile],
+            seatWind,
+            prevailingWind: pub.prevailingWind,
+          });
+          if (!isTrappedTenpai(c.tenpaiGrade, pub.rules.faanMin, haiteiWindow)) {
+            allMinDead = false;
+          }
+        } else if (c.ukeire > 0) {
+          allMinDead = false;
+        }
         if (c.yakuScore > bestMinYaku) bestMinYaku = c.yakuScore;
       }
     }
 
     // Determine tactical stance:
     // - FOLD: strong opponent threat + late wall + we are far from tenpai (>= 2-shanten)
-    // - PUSH: tenpai (with live wait) or early/safe table
+    // - PUSH: tenpai (with live scorable wait) or early/safe table
     // - BALANCED: moderate threat or 1-shanten
     const isExponential = pub.rules.payoutMode === 'hk-exponential';
     const soloLiability = pub.rules.discarderPaysAll !== false;
@@ -182,7 +207,6 @@ export const strongBot: Bot<'strong'> = {
     const lateWall = pub.wallRemaining <= 24;
     const veryLateWall = pub.wallRemaining <= 12;
     const endgameWall = pub.wallRemaining <= 8;
-    const haiteiWindow = pub.wallRemaining <= 4;
     const foldThreshold = isExponential ? 1.55 : 1.8;
     // In the final 8 wall tiles (<=2 draws per seat), or against a critical-pressure
     // opponent inside the last 32 tiles, a >=2-shanten hand folds defensively.
@@ -197,7 +221,7 @@ export const strongBot: Bot<'strong'> = {
 
     // Only compute `ukeire` for `minShanten + 1` candidates when they can
     // actually beat a `minShanten` discard (folding, all minShanten waits are
-    // dead, or stepping back improves yaku potential).
+    // dead/unscorable, or stepping back improves yaku potential).
     for (const c of candidates) {
       if (
         c.shanten === minShanten + 1 &&
@@ -211,7 +235,9 @@ export const strongBot: Bot<'strong'> = {
     let bestUtility = Number.NEGATIVE_INFINITY;
 
     for (const c of candidates) {
-      const isDeadWait = c.shanten >= 0 && c.ukeire === 0;
+      const deadTenpaiTrap =
+        c.shanten === 0 && isTrappedTenpai(c.tenpaiGrade, pub.rules.faanMin, haiteiWindow);
+      const isDeadWait = (c.shanten >= 0 && c.ukeire === 0) || deadTenpaiTrap;
       const feedsCriticalFlush =
         c.tile.kind === 'suit' && criticalFlushSuits.has(c.tile.suit) && c.danger > 0;
       let utility: number;
@@ -226,24 +252,31 @@ export const strongBot: Bot<'strong'> = {
           c.ukeire * 0.4 +
           c.yakuScore * 0.5;
       } else {
-        // Offensive efficiency: shanten dominates, with live ukeire + yaku targeting + danger penalty.
+        // Offensive efficiency: shanten dominates, with live ukeire + tenpai quality + yaku + danger.
         const shantenPenalty = isDeadWait ? (c.shanten + 2.5) * 32 : c.shanten * 32;
-        const ukeireBonus = Math.min(c.ukeire, 28) * 1.45;
+        const effectiveUkeire =
+          c.shanten === 0 && c.tenpaiGrade && !deadTenpaiTrap
+            ? c.tenpaiGrade.scorableLiveCopies > 0
+              ? c.tenpaiGrade.scorableLiveCopies
+              : c.tenpaiGrade.totalLiveCopies
+            : c.ukeire;
+        const ukeireBonus = Math.min(effectiveUkeire, 28) * 1.45;
         const yakuBonus = c.yakuScore * faanWeight * 3.5 * expYakuBoost;
-        // Break equal-ukeire tenpai ties using wait-shape quality (ryanmen/multi > kanchan/penchan).
-        let waitShapeBonus = 0;
-        if (c.shanten === 0 && c.ukeire > 0) {
-          const shape = classifyWaitShape({
-            hand: c.remaining,
-            exposedMelds: exposed,
-            ...special,
-          });
-          if (shape) waitShapeBonus = waitShapeUtilityBonus(shape.kind);
+        // Tenpai quality bonus from `gradeTenpaiHand`: favors elite/strong live scorable waits
+        // over weak/narrow waits and breaks equal-ukeire ties via wait shape & faan upside.
+        let tenpaiQualityBonus = 0;
+        if (c.shanten === 0 && c.tenpaiGrade && !deadTenpaiTrap) {
+          tenpaiQualityBonus = tenpaiGradeUtilityBonus(c.tenpaiGrade.grade);
+          if (c.tenpaiGrade.waitShape) {
+            tenpaiQualityBonus += waitShapeUtilityBonus(c.tenpaiGrade.waitShape.kind);
+          }
+          tenpaiQualityBonus += Math.min(c.tenpaiGrade.maxFaan, 13) * faanWeight * 0.65;
         }
         // Late-wall safe tenpai retention (keishiki-tenpai): when <= 12 tiles remain,
         // prefer safe tenpai discards over risky live-middle discards while holding tenpai.
-        const keishikiBonus = veryLateWall && c.shanten === 0 && c.danger <= 2.0 ? 6.0 : 0;
-        // Final-cycle的海底撈月 / 河底撈魚 (+1 faan on last tile) awareness: hold live
+        const keishikiBonus =
+          veryLateWall && c.shanten === 0 && !deadTenpaiTrap && c.danger <= 2.0 ? 6.0 : 0;
+        // Final-cycle 海底撈月 / 河底撈魚 (+1 faan on last tile) awareness: hold live
         // tenpai during the last rotation (wall <= 4) so the +1 last-tile faan can unlock wins.
         const haiteiBonus =
           haiteiWindow && c.shanten === 0 && c.ukeire > 0 && pub.rules.faanMin >= 1 ? 8.0 : 0;
@@ -254,7 +287,7 @@ export const strongBot: Bot<'strong'> = {
           -shantenPenalty +
           ukeireBonus +
           yakuBonus +
-          waitShapeBonus +
+          tenpaiQualityBonus +
           keishikiBonus +
           haiteiBonus -
           criticalFlushPenalty -
@@ -332,36 +365,60 @@ export const strongBot: Bot<'strong'> = {
     // and only forces a risky discard with zero win equity.
     if (pub.wallRemaining === 0) return { kind: 'pass' };
 
+    const haiteiWindow = pub.wallRemaining <= 4;
+    const externalVisibleWithoutClaim = removeFirstFace(externalVisibleTilesFromView(pub), tile);
+
     if (legal.includes('peng')) {
       const after = removeFirstFace(removeFirstFace(pub.hand, tile), tile);
       if (claimFitsFaanStrategy(pub, 'peng', tile, after)) {
         const evalAfter = bestPostDiscardEval(after, exposed + 1, special, visible);
+        const pengMeld: Meld = {
+          kind: 'peng',
+          tiles: [tile, tile, tile],
+          from: state.lastDiscard.from,
+        };
+        const claimTenpaiGrade =
+          evalAfter.shanten === 0
+            ? bestPostClaimTenpaiGrade(
+                after,
+                [...pub.melds[seat], pengMeld],
+                pub,
+                externalVisibleWithoutClaim,
+                special,
+              )
+            : null;
+        const pengEntersTrap =
+          evalAfter.shanten === 0 &&
+          isTrappedTenpai(claimTenpaiGrade, pub.rules.faanMin, haiteiWindow);
         const isYakuhai = isYakuhaiFace(tile, {
           dealer: pub.dealer,
           prevailingWind: pub.prevailingWind,
           seat,
         });
-        if (beforeShanten === 0) {
-          // Already tenpai: only open for a yakuhai peng if we stay tenpai with live waits
-          // and either gain ukeire or need the yakuhai faan.
-          const beforeUkeire = ukeire({
-            hand: pub.hand,
-            exposedMelds: exposed,
-            ...special,
-            visible,
-          });
-          if (
-            evalAfter.shanten === 0 &&
+        if (!pengEntersTrap) {
+          if (beforeShanten === 0) {
+            // Already tenpai: only open for a yakuhai peng if we stay tenpai with live waits
+            // and either gain ukeire or need the yakuhai faan.
+            const beforeUkeire = ukeire({
+              hand: pub.hand,
+              exposedMelds: exposed,
+              ...special,
+              visible,
+            });
+            if (
+              evalAfter.shanten === 0 &&
+              evalAfter.ukeire > 0 &&
+              (evalAfter.ukeire > beforeUkeire || (isYakuhai && pub.rules.faanMin >= 1))
+            ) {
+              return { kind: 'peng' };
+            }
+          } else if (
             evalAfter.ukeire > 0 &&
-            (evalAfter.ukeire > beforeUkeire || (isYakuhai && pub.rules.faanMin >= 1))
+            (evalAfter.shanten < beforeShanten ||
+              (isYakuhai && evalAfter.shanten === beforeShanten))
           ) {
             return { kind: 'peng' };
           }
-        } else if (
-          evalAfter.ukeire > 0 &&
-          (evalAfter.shanten < beforeShanten || (isYakuhai && evalAfter.shanten === beforeShanten))
-        ) {
-          return { kind: 'peng' };
         }
       }
     }
@@ -377,7 +434,32 @@ export const strongBot: Bot<'strong'> = {
         if (!claimFitsFaanStrategy(pub, 'chi', tile, after)) continue;
         const evalAfter = bestPostDiscardEval(after, exposed + 1, special, visible);
         if (evalAfter.shanten >= beforeShanten || evalAfter.ukeire === 0) continue;
-        const score = evalAfter.ukeire * 1.5 + yakuPotential(after, pub) * 2.0;
+
+        let gradeBonus = 0;
+        let effectiveUkeire = evalAfter.ukeire;
+        if (evalAfter.shanten === 0) {
+          const chiMeld: Meld = {
+            kind: 'chi',
+            tiles: [a, b, tile],
+            from: state.lastDiscard.from,
+          };
+          const claimTenpaiGrade = bestPostClaimTenpaiGrade(
+            after,
+            [...pub.melds[seat], chiMeld],
+            pub,
+            externalVisibleWithoutClaim,
+            special,
+          );
+          if (isTrappedTenpai(claimTenpaiGrade, pub.rules.faanMin, haiteiWindow)) continue;
+          if (claimTenpaiGrade) {
+            gradeBonus = tenpaiGradeUtilityBonus(claimTenpaiGrade.grade);
+            if (claimTenpaiGrade.scorableLiveCopies > 0) {
+              effectiveUkeire = claimTenpaiGrade.scorableLiveCopies;
+            }
+          }
+        }
+
+        const score = effectiveUkeire * 1.5 + gradeBonus + yakuPotential(after, pub) * 2.0;
         if (
           evalAfter.shanten < bestShanten ||
           (evalAfter.shanten === bestShanten && score > bestScore)
@@ -393,6 +475,92 @@ export const strongBot: Bot<'strong'> = {
     return { kind: 'pass' };
   },
 };
+
+function externalVisibleTilesFromView(pub: PublicPlayerView): Tile[] {
+  const out: Tile[] = [];
+  for (const s of SEATS) {
+    for (const d of pub.discards[s]) out.push(d);
+    if (s === pub.seat) continue;
+    for (const m of pub.melds[s]) {
+      for (const t of m.tiles) out.push(t);
+    }
+  }
+  return out;
+}
+
+function isTrappedTenpai(
+  grade: TenpaiQualityGrade | null,
+  faanMin: number,
+  haiteiWindow: boolean,
+): boolean {
+  if (!grade) return false;
+  if (grade.grade !== 'dead') return false;
+  // In the final rotation (wall <= 4), a live tenpai 1 faan shy of faanMin can still
+  // win via +1 海底撈月 / 河底撈魚 on the last tile.
+  if (
+    haiteiWindow &&
+    grade.totalLiveCopies > 0 &&
+    grade.reasons.includes('below-faan-min') &&
+    grade.maxFaan + 1 >= faanMin
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function tenpaiGradeUtilityBonus(grade: TenpaiGrade): number {
+  switch (grade) {
+    case 'elite':
+      return 5.0;
+    case 'strong':
+      return 2.5;
+    case 'playable':
+      return 0.8;
+    case 'weak':
+      return -1.5;
+    case 'dead':
+      return -20.0;
+  }
+}
+
+function bestPostClaimTenpaiGrade(
+  handAfterClaim: readonly Tile[],
+  meldsAfter: readonly Meld[],
+  pub: PublicPlayerView,
+  externalVisibleWithoutClaim: readonly Tile[],
+  special: ReturnType<typeof specialShapeOptionsFromRules>,
+): TenpaiQualityGrade | null {
+  const seen = new Set<number>();
+  const seatWind = seatWindFor(pub.dealer, pub.seat);
+  let bestGrade: TenpaiQualityGrade | null = null;
+  let bestRank = Number.NEGATIVE_INFINITY;
+
+  for (const t of handAfterClaim) {
+    const k = faceKey(t);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    const remaining = removeFirstFace(handAfterClaim, t);
+    if (shanten({ hand: remaining, exposedMelds: meldsAfter.length, ...special }) !== 0) continue;
+    const grade = gradeTenpaiHand({
+      concealed: remaining,
+      melds: meldsAfter,
+      rules: pub.rules,
+      visible: [...externalVisibleWithoutClaim, t],
+      seatWind,
+      prevailingWind: pub.prevailingWind,
+    });
+    if (!grade) continue;
+    const rank =
+      tenpaiGradeUtilityBonus(grade.grade) * 10 +
+      grade.scorableLiveCopies * 2 +
+      Math.min(grade.maxFaan, 13);
+    if (rank > bestRank) {
+      bestRank = rank;
+      bestGrade = grade;
+    }
+  }
+  return bestGrade;
+}
 
 function dangerCtxFromView(pub: PublicPlayerView): DangerContextInput {
   return {
