@@ -47,8 +47,10 @@ async function driveToBasics4(page: import('@playwright/test').Page): Promise<vo
     await page.getByTestId('tutorial-next').click();
     await expect(page.getByText(title)).toBeVisible({ timeout: 15_000 });
   }
-  await expect(page.getByTestId('own-hand-tile').first()).toBeVisible({ timeout: 15_000 });
-  await page.getByTestId('own-hand-tile').first().click();
+  // Click the rightmost hand tile (`.last()`) so the left-docked "Pick a tile
+  // to discard" card on compact landscape viewports (667×375) never intercepts it.
+  await expect(page.getByTestId('own-hand-tile').last()).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId('own-hand-tile').last().click();
   await expect(page.getByText('Now watch the bots')).toBeVisible({ timeout: 15_000 });
   await expect
     .poll(
