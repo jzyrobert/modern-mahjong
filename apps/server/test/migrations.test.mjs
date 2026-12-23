@@ -127,7 +127,12 @@ describe('D1 SQL migrations parity', () => {
     const files = readdirSync(MIGRATIONS_DIR)
       .filter((f) => f.endsWith('.sql'))
       .sort();
-    expect(files).toEqual(['0001_stats.sql', '0002_stats_indexes.sql', '0003_replays.sql']);
+    expect(files).toEqual([
+      '0001_stats.sql',
+      '0002_stats_indexes.sql',
+      '0003_replays.sql',
+      '0004_replay_delete_token.sql',
+    ]);
     for (const file of files) {
       sqlite.exec(readFileSync(resolve(MIGRATIONS_DIR, file), 'utf8'));
     }
@@ -135,14 +140,23 @@ describe('D1 SQL migrations parity', () => {
     return () => sqlite.close();
   });
 
-  it('applies all migrations idempotently and runs stats.ts, replays.ts, and MatchRoom queries cleanly end-to-end', async () => {
-    // Re-applying every migration in order must remain idempotent.
+  it('applies all migrations cleanly (with IF NOT EXISTS DDL idempotent) and runs stats.ts, replays.ts, and MatchRoom queries end-to-end', async () => {
+    // Re-applying IF NOT EXISTS DDL migrations remains idempotent; ALTER TABLE ADD COLUMN
+    // migrations (e.g. 0004_replay_delete_token.sql) run once via D1's migration tracker.
     const files = readdirSync(MIGRATIONS_DIR)
       .filter((f) => f.endsWith('.sql'))
       .sort();
     for (const file of files) {
-      expect(() => sqlite.exec(readFileSync(resolve(MIGRATIONS_DIR, file), 'utf8'))).not.toThrow();
+      const sql = readFileSync(resolve(MIGRATIONS_DIR, file), 'utf8');
+      if (/\bALTER\s+TABLE\b/i.test(sql)) continue;
+      expect(() => sqlite.exec(sql)).not.toThrow();
     }
+
+    const replayCols = sqlite
+      .prepare('PRAGMA table_info(replays)')
+      .all()
+      .map((r) => r.name);
+    expect(replayCols).toContain('delete_token_hash');
 
     const tables = sqlite
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
@@ -303,10 +317,34 @@ describe('D1 SQL migrations parity', () => {
     );
     await fReup();
     expect(reupRes?.status).toBe(201);
-    const { id: reupId } = await reupRes.json();
+    const { id: reupId, deleteToken: reupDeleteToken } = await reupRes.json();
     expect(reupId).not.toBe(replayId);
-    // Clean up re-uploaded duplicate before summary count check below.
-    sqlite.prepare('DELETE FROM replays WHERE id = ?').run(reupId);
+    expect(typeof reupDeleteToken).toBe('string');
+    // Verify 0004_replay_delete_token.sql authenticated DELETE works on real SQLite (403 wrong token -> 200 valid token).
+    const { ctx: cBadDel, flush: fBadDel } = makeCtx();
+    const badDelRes = await handleReplays(
+      new Request(`https://worker.test/replays/${reupId}`, {
+        method: 'DELETE',
+        headers: { 'X-Delete-Token': 'wrong-token-for-migration-check' },
+      }),
+      env,
+      cBadDel,
+    );
+    await fBadDel();
+    expect(badDelRes?.status).toBe(403);
+
+    const { ctx: cDel, flush: fDel } = makeCtx();
+    const delRes = await handleReplays(
+      new Request(`https://worker.test/replays/${reupId}`, {
+        method: 'DELETE',
+        headers: { 'X-Delete-Token': reupDeleteToken },
+      }),
+      env,
+      cDel,
+    );
+    await fDel();
+    expect(delRes?.status).toBe(200);
+    expect(await delRes.json()).toEqual({ ok: true, id: reupId, deleted: true });
 
     // 2b. Compact delta-v1 replay with summary: verifies D1 COALESCE extraction & filter parity on real SQLite.
     const deltaReplayPayload = {

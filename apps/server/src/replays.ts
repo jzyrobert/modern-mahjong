@@ -1,6 +1,7 @@
 import { validateCompactFrameStream } from '@mahjong/game-logic';
 import {
   type CloudReplayCreateResponse,
+  type CloudReplayDeleteResponse,
   type CloudReplayListItem,
   type CloudReplayListResponse,
   type CloudReplayResponse,
@@ -23,7 +24,7 @@ import {
   safeDecodePathSegment,
 } from './http.js';
 import { logEvent, requestIdOf } from './log.js';
-import { clientIpOf } from './rate-limit.js';
+import { SlidingWindowLimiter, clientIpOf } from './rate-limit.js';
 
 /**
  * Cloud replay share links backed by D1 (`migrations/0003_replays.sql`):
@@ -50,8 +51,8 @@ const REPLAY_ID_LEN = 10;
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, HEAD, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, If-None-Match',
+  'Access-Control-Allow-Methods': 'GET, HEAD, POST, DELETE, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, If-None-Match, X-Delete-Token',
   'Access-Control-Expose-Headers': 'ETag, X-Request-Id, Content-Disposition',
   'Access-Control-Max-Age': '86400',
 } as const;
@@ -133,6 +134,9 @@ const UPLOAD_BURST = 10;
 const UPLOAD_RATE_PER_MS = 1 / 10_000; // 1 upload per 10s sustained
 const MAX_RATE_BUCKETS = 1024;
 const uploadBuckets = new Map<string, RateBucket>();
+const deleteLimiter = new SlidingWindowLimiter(20, 60_000);
+const DELETE_TOKEN_BYTES = 24;
+const MAX_DELETE_TOKEN_LEN = 128;
 
 function allowUpload(clientKey: string, now: number): boolean {
   let bucket = uploadBuckets.get(clientKey);
@@ -251,8 +255,43 @@ export function replayViewDedupSize(): number {
 /** Reset per-isolate rate limiter, upload-dedup, and view-dedup state (exported for unit tests). */
 export function resetReplayRateLimits(): void {
   uploadBuckets.clear();
+  deleteLimiter.reset();
   recentReplayViews.clear();
   recentReplayUploads.clear();
+}
+
+/** Generate a cryptographically random URL-safe 24-byte deletion token (32 base64url chars). */
+export function generateDeleteToken(): string {
+  const bytes = new Uint8Array(DELETE_TOKEN_BYTES);
+  crypto.getRandomValues(bytes);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]!);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/** Constant-time string comparison over UTF-8 bytes to prevent token-hash timing leaks. */
+function constantTimeEqual(a: string, b: string): boolean {
+  const bytesA = textEncoder.encode(a);
+  const bytesB = textEncoder.encode(b);
+  const len = Math.max(bytesA.length, bytesB.length);
+  let diff = bytesA.length ^ bytesB.length;
+  for (let i = 0; i < len; i++) {
+    diff |= (bytesA[i] ?? 0) ^ (bytesB[i] ?? 0);
+  }
+  return diff === 0;
+}
+
+/** Evict any cached upload-dedup or view-dedup entries referencing a deleted replay ID. */
+function clearDedupForReplayId(id: string): void {
+  for (const [key, entry] of recentReplayUploads) {
+    if (entry.id === id) recentReplayUploads.delete(key);
+  }
+  const viewSuffix = `:${id}`;
+  for (const key of recentReplayViews.keys()) {
+    if (key.endsWith(viewSuffix)) recentReplayViews.delete(key);
+  }
 }
 
 /** Escape SQL LIKE wildcards (`\`, `%`, `_`) so user search input matches literally. */
@@ -333,8 +372,16 @@ export async function handleReplays(
   const requestId = opts.requestId ?? requestIdOf(req);
 
   if (req.method === 'OPTIONS') {
+    const preflightMethods =
+      pathname === '/replays'
+        ? 'GET, POST, OPTIONS'
+        : pathname.slice('/replays/'.length).split('/').length === 1
+          ? 'GET, HEAD, DELETE, OPTIONS'
+          : pathname.slice('/replays/'.length).split('/').length === 2 && pathname.endsWith('/raw')
+            ? 'GET, HEAD, OPTIONS'
+            : 'GET, HEAD, POST, DELETE, OPTIONS';
     return hardenResponse(
-      corsPreflightResponse('GET, HEAD, POST, OPTIONS', 'Content-Type, If-None-Match'),
+      corsPreflightResponse(preflightMethods, 'Content-Type, If-None-Match, X-Delete-Token'),
       requestId,
     );
   }
@@ -361,8 +408,10 @@ export async function handleReplays(
         res = await fetchReplay(req, id, env, ctx, requestId, false);
       } else if (req.method === 'HEAD') {
         res = await fetchReplay(req, id, env, ctx, requestId, true);
+      } else if (req.method === 'DELETE') {
+        res = await deleteReplay(req, id, env, requestId);
       } else {
-        res = methodNotAllowedResponse('GET, HEAD, OPTIONS');
+        res = methodNotAllowedResponse('GET, HEAD, DELETE, OPTIONS');
       }
     } else if (segments.length === 2 && segments[1] === 'raw') {
       const id = safeDecodePathSegment(segments[0]!);
@@ -554,33 +603,61 @@ async function uploadReplay(
   }
 
   const id = generateReplayId();
+  const deleteToken = generateDeleteToken();
+  const deleteTokenHash = await sha256Hex(deleteToken);
   const maxRows = opts.maxRows ?? REPLAY_MAX_ROWS;
   const cutoffMs = now - (opts.maxAgeMs ?? REPLAY_MAX_AGE_MS);
+  const pruneStmts = () => [
+    db.prepare('DELETE FROM replays WHERE created_at < ?').bind(cutoffMs),
+    db
+      .prepare(
+        `DELETE FROM replays
+         WHERE id IN (
+           SELECT id FROM replays ORDER BY created_at DESC LIMIT -1 OFFSET ?
+         )`,
+      )
+      .bind(maxRows),
+  ];
 
+  let storedDeleteToken = false;
   try {
     await db.batch([
       db
         .prepare(
-          `INSERT INTO replays (id, created_at, size_bytes, title, payload, views)
-           VALUES (?, ?, ?, ?, ?, 0)`,
+          `INSERT INTO replays (id, created_at, size_bytes, title, payload, views, delete_token_hash)
+           VALUES (?, ?, ?, ?, ?, 0, ?)`,
         )
-        .bind(id, now, sizeBytes, title, serializedPayload),
-      db.prepare('DELETE FROM replays WHERE created_at < ?').bind(cutoffMs),
-      db
-        .prepare(
-          `DELETE FROM replays
-           WHERE id IN (
-             SELECT id FROM replays ORDER BY created_at DESC LIMIT -1 OFFSET ?
-           )`,
-        )
-        .bind(maxRows),
+        .bind(id, now, sizeBytes, title, serializedPayload, deleteTokenHash),
+      ...pruneStmts(),
     ]);
+    storedDeleteToken = true;
   } catch (e) {
-    logEvent('error', 'replay_write_error', { requestId, id, error: String(e) });
-    return new Response(JSON.stringify({ error: 'failed to store replay' }), {
-      status: 500,
-      headers: JSON_NO_STORE_HEADERS,
-    });
+    if (/no such column|has no column named/i.test(String(e))) {
+      // Graceful fallback for D1 deployments that have not yet applied `0004_replay_delete_token.sql`.
+      try {
+        await db.batch([
+          db
+            .prepare(
+              `INSERT INTO replays (id, created_at, size_bytes, title, payload, views)
+               VALUES (?, ?, ?, ?, ?, 0)`,
+            )
+            .bind(id, now, sizeBytes, title, serializedPayload),
+          ...pruneStmts(),
+        ]);
+      } catch (retryErr) {
+        logEvent('error', 'replay_write_error', { requestId, id, error: String(retryErr) });
+        return new Response(JSON.stringify({ error: 'failed to store replay' }), {
+          status: 500,
+          headers: JSON_NO_STORE_HEADERS,
+        });
+      }
+    } else {
+      logEvent('error', 'replay_write_error', { requestId, id, error: String(e) });
+      return new Response(JSON.stringify({ error: 'failed to store replay' }), {
+        status: 500,
+        headers: JSON_NO_STORE_HEADERS,
+      });
+    }
   }
 
   recordUploadDedup(dedupKey, id, now);
@@ -591,9 +668,123 @@ async function uploadReplay(
     frames: record.frames.length,
     encoding: encoding ?? 'full',
   });
-  const resBody: CloudReplayCreateResponse = { id, createdAt: now };
+  const resBody: CloudReplayCreateResponse = {
+    id,
+    createdAt: now,
+    ...(storedDeleteToken ? { deleteToken } : {}),
+  };
   return new Response(JSON.stringify(resBody), {
     status: 201,
+    headers: JSON_NO_STORE_HEADERS,
+  });
+}
+
+async function deleteReplay(
+  req: Request,
+  id: string,
+  env: ReplaysEnv,
+  requestId: string,
+): Promise<Response> {
+  const db = env.STATS ?? env.STATS_DB;
+  if (!db) {
+    return new Response(JSON.stringify({ error: 'replays not configured' }), {
+      status: 503,
+      headers: JSON_NO_STORE_HEADERS,
+    });
+  }
+
+  if (!REPLAY_ID_RE.test(id)) {
+    return new Response(JSON.stringify({ error: 'invalid replay id' }), {
+      status: 400,
+      headers: JSON_NO_STORE_HEADERS,
+    });
+  }
+
+  const now = Date.now();
+  const clientIp = clientIpOf(req);
+  const limit = deleteLimiter.check(clientIp, now);
+  if (!limit.allowed) {
+    logEvent('warn', 'replay_delete_rate_limited', {
+      requestId,
+      clientKey: clientIp === 'anonymous' ? 'anon' : 'ip',
+      retryAfterSec: limit.retryAfterSec,
+    });
+    return new Response(JSON.stringify({ error: 'too many replay delete requests' }), {
+      status: 429,
+      headers: { ...JSON_NO_STORE_HEADERS, 'Retry-After': String(limit.retryAfterSec) },
+    });
+  }
+
+  const rawToken = req.headers.get('x-delete-token')?.trim() ?? '';
+  if (rawToken.length === 0 || rawToken.length > MAX_DELETE_TOKEN_LEN) {
+    return new Response(JSON.stringify({ error: 'missing delete token' }), {
+      status: 401,
+      headers: JSON_NO_STORE_HEADERS,
+    });
+  }
+
+  let row: { id: string; delete_token_hash: string | null } | undefined;
+  try {
+    const res = await db.batch([
+      db.prepare('SELECT id, delete_token_hash FROM replays WHERE id = ?').bind(id),
+    ]);
+    row = res[0]?.results?.[0] as { id: string; delete_token_hash: string | null } | undefined;
+  } catch (e) {
+    const errText = String(e);
+    if (/no such column|has no column named/i.test(errText)) {
+      return new Response(JSON.stringify({ error: 'replay deletion not enabled' }), {
+        status: 503,
+        headers: JSON_NO_STORE_HEADERS,
+      });
+    }
+    logEvent('error', 'replay_delete_error', { requestId, id, error: errText });
+    return new Response(JSON.stringify({ error: 'failed to delete replay' }), {
+      status: 500,
+      headers: JSON_NO_STORE_HEADERS,
+    });
+  }
+
+  if (!row) {
+    return new Response(JSON.stringify({ error: 'replay not found' }), {
+      status: 404,
+      headers: JSON_NO_STORE_HEADERS,
+    });
+  }
+
+  if (typeof row.delete_token_hash !== 'string' || row.delete_token_hash.length === 0) {
+    return new Response(JSON.stringify({ error: 'replay cannot be deleted' }), {
+      status: 403,
+      headers: JSON_NO_STORE_HEADERS,
+    });
+  }
+
+  const providedHash = await sha256Hex(rawToken);
+  if (!constantTimeEqual(row.delete_token_hash, providedHash)) {
+    return new Response(JSON.stringify({ error: 'invalid delete token' }), {
+      status: 403,
+      headers: JSON_NO_STORE_HEADERS,
+    });
+  }
+
+  try {
+    await db.batch([
+      db
+        .prepare('DELETE FROM replays WHERE id = ? AND delete_token_hash = ?')
+        .bind(id, row.delete_token_hash),
+    ]);
+  } catch (e) {
+    logEvent('error', 'replay_delete_error', { requestId, id, error: String(e) });
+    return new Response(JSON.stringify({ error: 'failed to delete replay' }), {
+      status: 500,
+      headers: JSON_NO_STORE_HEADERS,
+    });
+  }
+
+  clearDedupForReplayId(id);
+  logEvent('info', 'replay_deleted', { requestId, id });
+  const resBody: CloudReplayDeleteResponse = { ok: true, id, deleted: true };
+  return new Response(JSON.stringify(resBody), {
+    status: 200,
     headers: JSON_NO_STORE_HEADERS,
   });
 }

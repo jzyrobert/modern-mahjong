@@ -933,7 +933,21 @@ export type CloudReplayUpload = z.infer<typeof cloudReplayUploadSchema>;
 export interface CloudReplayCreateResponse {
   id: string;
   createdAt: number;
+  /** One-time URL-safe deletion token returned on `201` creation when supported by D1. */
+  deleteToken?: string;
 }
+
+export interface CloudReplayDeleteResponse {
+  ok: true;
+  id: string;
+  deleted: true;
+}
+
+export const cloudReplayDeleteResponseSchema = z.object({
+  ok: z.literal(true),
+  id: z.string().regex(REPLAY_ID_RE),
+  deleted: z.literal(true),
+});
 
 export interface CloudReplayResponse {
   id: string;
