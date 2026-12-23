@@ -13,13 +13,14 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   incl. opt-in `extendedYaku`), fast `Uint8Array` shanten, claims,
   openings, named `RULE_PRESETS`, `classifyWaitShape`,
   `getTurnCoachingHint` + `suggestYakuTargets`, `tenpaiWaitBreakdown`,
-  `computeDiscardDangerMap` / `assessTileDanger` / `summarizeFrameDanger`
-  (`danger.ts`), replay analysis + `analyzeMatchFrames` /
-  `buildDecisionHeatmap` / `compareSeatAccuracy` /
+  `computeDiscardDangerMap` / `assessTileDanger` / `summarizeFrameDanger` /
+  fog-of-war safe `estimateOpponentThreat` (`danger.ts`), replay analysis +
+  `analyzeMatchFrames` / `buildDecisionHeatmap` / `compareSeatAccuracy` /
   `evaluateHandEfficiency`, compact hand notation (`notation.ts` with
   `+ <tile>` winning-tile suffix & `normalizeHandNotation`) + custom hand
   scoring sandbox (`sandbox.ts`) + winning-hand decomposition & shanten
-  structure explainer (`decomposeWinningHand` / `describeHandStructure`
+  structure explainer (`decomposeWinningHand` — cross-validated across all
+  33 `SCORING_RULES` examples — & `describeHandStructure`
   in `decomposition.ts`), searchable 33-rule scoring catalog
   (`searchScoringRules` in `scoring-catalog.ts`), `generateTacticalPuzzle`
   (incl. `'claim-or-pass'`), and `DRILL_CATEGORIES`.
@@ -36,7 +37,8 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   (`snapshotVersion: 1` via `migrateMatchSessionSnapshot`), `resetMatch`,
   clean spectator↔seat transitions, single-projection multi-spectator
   broadcast fanout (guarded by 20-spectator perf benchmark in
-  `test/stress.test.ts`), and host `transferHost`/`kickSeat`
+  `test/stress.test.ts`), cross-package replay analysis fidelity
+  (`test/replay-fidelity.test.ts`), and host `transferHost`/`kickSeat`
   (with `revokedTokens` persistence).
 - `apps/server` — partyserver Durable Object on Cloudflare; thin shell
   around `MatchSession`.
@@ -49,13 +51,15 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   terminology) and opt-in high-contrast `tileAssist`. Additional routes:
   `/puzzle` (daily & random tactical puzzles + streaks), `/calculator`
   (zero-3D interactive HK Mahjong Hand Calculator & scoring sandbox with
+  visual winning-hand decomposition & shanten hand structure breakdown,
   shareable `/calculator?h=...` deep links, `+ <tile>` support &
   `"Open in Calculator"` bridges from `ResultPanel` / `ReplayAnalysisPanel`),
-  `/learn` (interactive beginner course), `/tiles` (pocket tile guide),
-  `/replays` (local + community replay library with Mode/Min-Faan filter
-  chips + interactive Replay Review + multi-hand match breakdown + player),
-  and `/stats` (local personal stats & yaku checklist). Also includes
-  instant `searchScoringRules` filtering in `ScoringRulesSheet`.
+  `/learn` (interactive beginner course), `/tiles` (pocket tile guide +
+  searchable HK scoring patterns reference), `/replays` (local + community
+  replay library with Mode/Min-Faan filter chips + one-tap `"Download JSON"`
+  via `GET /replays/:id/raw` + interactive Replay Review + multi-hand match
+  breakdown + player), and `/stats` (local personal stats & yaku checklist).
+  Also includes instant `searchScoringRules` filtering in `ScoringRulesSheet`.
   Sounds, animations, and recorder hooks fan in through
   `transport-context.tsx` (universal, not per-shell) — that's also where
   engine events (`drew`, `discarded`, `opened`, `claimsResolved`,
