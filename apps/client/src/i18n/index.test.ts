@@ -48,4 +48,14 @@ describe('i18n message catalogs', () => {
     expect(claimTermsFor('zh-Hans', 'cantonese').chi.glyph).toBe('上');
     expect(claimTermsFor('zh-Hans', 'cantonese').hu.glyph).toBe('食糊');
   });
+
+  it('preserves exact English labels for Learn CTAs and CourseFinish E2E selectors', () => {
+    const en = getMessages('en');
+    expect(en.learnCtaStart).toBe('Learn mahjong');
+    expect(en.learnCtaContinue).toBe('Continue learning');
+    expect(en.tileReference).toBe('Tile reference');
+    expect(en.courseCompleteTitle).toBe('Course Complete');
+    expect(en.courseReadyTitle).toBe('Ready to Practice?');
+    expect(en.coursePlayGuidedHand).toBe('Play a guided hand');
+  });
 });

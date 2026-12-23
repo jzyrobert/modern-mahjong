@@ -1,7 +1,9 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
+import { useI18n } from '../../i18n';
 import { STEPS } from '../learn/course';
+import { formatLearnCtaContext } from '../learn/courseFinishHelpers';
 import { useCourseProgress } from '../learn/progress';
 import { GlassButton, GoldButton } from './MenuButtons';
 import { TutorialIcon } from './icons';
@@ -50,14 +52,12 @@ export function LearnMahjongCta({
   showContext?: boolean;
 }) {
   const router = useRouter();
+  const { t } = useI18n();
   const completed = useCourseProgress((s) => s.completed);
   const current = useCourseProgress((s) => s.current);
   const started = completed.length > 0 || current > 0;
-  const label = started ? 'Continue learning' : 'Learn mahjong';
-  const total = STEPS.length;
-  const context = started
-    ? `No Chinese needed · ${completed.length}/${total} steps done`
-    : `No Chinese needed · ${total} short steps.`;
+  const label = started ? t.learnCtaContinue : t.learnCtaStart;
+  const context = formatLearnCtaContext(completed.length, STEPS.length, started, t);
 
   return (
     <View style={{ gap: compact ? 4 : 6 }}>
@@ -94,16 +94,17 @@ export function LearnMahjongCta({
  */
 export function TileReferenceButton() {
   const router = useRouter();
+  const { t } = useI18n();
   return (
     <GlassButton
       size="md"
       testID="tile-reference-link"
-      accessibilityLabel="Tile reference"
+      accessibilityLabel={t.tileReference}
       icon={<MiniTileMark size={15} />}
       onPress={() => router.push('/tiles')}
       style={{ paddingHorizontal: 12 }}
     >
-      Tile reference
+      {t.tileReference}
     </GlassButton>
   );
 }
@@ -115,6 +116,7 @@ export function TileReferenceButton() {
  */
 export function AppBarTilesButton() {
   const router = useRouter();
+  const { t } = useI18n();
   const [hovered, setHovered] = useState(false);
   const occluder = useMenuOccluder('solid');
   return (
@@ -123,7 +125,7 @@ export function AppBarTilesButton() {
       onLayout={occluder.onLayout}
       testID="tile-reference-link"
       accessibilityRole="button"
-      accessibilityLabel="Tiles"
+      accessibilityLabel={t.learnTiles}
       onPress={() => router.push('/tiles')}
       onHoverIn={() => setHovered(true)}
       onHoverOut={() => setHovered(false)}
@@ -144,7 +146,7 @@ export function AppBarTilesButton() {
     >
       <MiniTileMark size={15} />
       <Text style={[TYPE.sans, { color: MENU.text, fontWeight: CONTROL_WEIGHT, fontSize: 13 }]}>
-        Tiles
+        {t.learnTiles}
       </Text>
     </Pressable>
   );

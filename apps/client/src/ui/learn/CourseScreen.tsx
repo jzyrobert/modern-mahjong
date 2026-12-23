@@ -121,6 +121,14 @@ export function CourseScreen() {
     router.push('/tiles');
   }, [router]);
 
+  const handleOpenPuzzle = useCallback(() => {
+    router.push('/puzzle');
+  }, [router]);
+
+  const handleOpenCalculator = useCallback(() => {
+    router.push('/calculator');
+  }, [router]);
+
   const handleSelectStep = useCallback(
     (index: number) => {
       shouldScrollFeedbackRef.current = false;
@@ -613,6 +621,8 @@ export function CourseScreen() {
       onStartGuidedHand={handleStartGuidedHand}
       onJumpToStep={handleReviewStep}
       onBackToLobby={handleBackToLobby}
+      onOpenPuzzle={handleOpenPuzzle}
+      onOpenCalculator={handleOpenCalculator}
     />
   );
 
