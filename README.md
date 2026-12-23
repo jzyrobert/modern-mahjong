@@ -19,7 +19,8 @@ packages/
                   # analysis + multi-hand analyzer (`analyzeMatchFrames`) +
                   # heatmap + 4-seat comparison + discard danger heatmap
                   # (`computeDiscardDangerMap` / `assessTileDanger` /
-                  # `summarizeFrameDanger`) + hand-efficiency simulator
+                  # `summarizeFrameDanger` / fog-of-war safe
+                  # `estimateOpponentThreat`) + hand-efficiency simulator
                   # (analyzeDiscardDecision / analyzeClaimDecision /
                   # buildDecisionHeatmap / compareSeatAccuracy /
                   # evaluateHandEfficiency), compact hand notation
@@ -27,7 +28,8 @@ packages/
                   # `formatHandNotation` / `normalizeHandNotation`), custom hand
                   # scoring sandbox (`evaluateCustomHand`), winning-hand pattern
                   # decomposition & shanten structure explainer
-                  # (`decomposeWinningHand` / `describeHandStructure` in
+                  # (`decomposeWinningHand` — cross-validated across all 33
+                  # `SCORING_RULES` examples — & `describeHandStructure` in
                   # `decomposition.ts`), searchable 33-rule
                   # HK scoring catalog (`searchScoringRules` in
                   # `scoring-catalog.ts`), tactical puzzles &
@@ -54,8 +56,9 @@ packages/
                   # rematches, structured `getDiagnostics()`, hidden-info state
                   # projection (single-projection multi-spectator fanout verified
                   # by 20-spectator perf benchmark in `stress.test.ts`),
-                  # reconnect grace, `serverMessageSchema` contract
-                  # & adversarial stress tests
+                  # reconnect grace, `serverMessageSchema` contract,
+                  # cross-package replay analysis fidelity
+                  # (`replay-fidelity.test.ts`) & adversarial stress tests
 apps/
   server/         # partyserver Worker (online matches + 30-min abandoned-room
                   # DO TTL cleanup + bounded per-socket rate-limit hygiene +
@@ -70,7 +73,9 @@ apps/
                   # view dedup, `REPLAY_MAX_FRAMES = 2_000`, prototype-pollution
                   # check & ETag/`304`, `GET`/`HEAD /health` (with
                   # `lobbiesConfigured`), edge-cached `/stats/summary` + replay
-                  # metrics + Worker fault-injection & malformed-POST hardening
+                  # metrics (`totalReplayBytes` storage telemetry) +
+                  # `pruneOldStats` / Worker `scheduled()` retention pruning +
+                  # Worker fault-injection & malformed-POST hardening
                   # matrix (`error-resilience.test.ts`) + SQL migration parity &
                   # 500-room stress suites + `[observability]`)
   client/         # Expo Router + Metro offline PWA — one codebase for web
@@ -91,12 +96,15 @@ apps/
                   # searchable `ScoringRulesSheet`), `/puzzle` (Best Discard /
                   # Find Waits / Claim-or-Pass / 5-category Skill Drills +
                   # streaks), `/calculator` (zero-3D interactive HK Mahjong Hand
-                  # Calculator & scoring sandbox with presets, shareable
+                  # Calculator & scoring sandbox with presets, visual winning-hand
+                  # decomposition & shanten hand structure breakdown, shareable
                   # `/calculator?h=...` deep links with `+ <tile>` support,
                   # compact notation & 34-tile palette), `/learn`
-                  # (beginner course), `/tiles` (pocket tile guide), `/replays`
+                  # (beginner course), `/tiles` (pocket tile guide + searchable
+                  # HK scoring patterns reference), `/replays`
                   # (Local + Community shared replays browser with Mode & Min-Faan
-                  # filter chips + interactive Replay Review + `"Open in
+                  # filter chips + one-tap `"Download JSON"` via
+                  # `GET /replays/:id/raw` + interactive Replay Review + `"Open in
                   # Calculator"` bridge + multi-hand match
                   # breakdown + opt-in Discard Danger Heatmap + opening-hand
                   # efficiency + timeline heatmap + 4-seat accuracy),
