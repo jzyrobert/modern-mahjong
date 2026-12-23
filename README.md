@@ -37,10 +37,10 @@ packages/
                   # `scoring-catalog.ts`), 40-hand multi-rule XState/scoring/
                   # decomposition fuzz (`wave22-multi-rule-fuzz.test.ts`),
                   # lossless frame-delta replay codec (`encodeFrameDeltas` /
-                  # `decodeFrameDeltas` in `replay-codec.ts`, 15×–40× byte
-                  # savings), tactical puzzles &
+                  # `decodeFrameDeltas` / non-throwing `validateCompactFrameStream`
+                  # in `replay-codec.ts`, 15×–40× byte savings), tactical puzzles &
                   # skill drills (generateTacticalPuzzle incl. claim-or-pass,
-                  # DRILL_CATEGORIES), deterministic `reduce(state, action,
+                  # `generatePatternQuiz` scoring quizzes, DRILL_CATEGORIES), deterministic `reduce(state, action,
                   # nowMs?)`. Driven by a state-scoped XState v5 machine — see
                   # `docs/state-diagram.md`.
   protocol/       # Shared client ↔ server message types, `PROTOCOL_VERSION`,
@@ -113,7 +113,7 @@ apps/
                   # searchable `ScoringRulesSheet`), `/puzzle` (Best Discard /
                   # Find Waits / Claim-or-Pass / 5-category Skill Drills +
                   # side-by-side `"Why was optimal better?"` discard comparison +
-                  # streaks), `/calculator` (zero-3D interactive HK Mahjong Hand
+                  # `"Explore in Calculator"` bridge + streaks), `/calculator` (zero-3D interactive HK Mahjong Hand
                   # Calculator & scoring sandbox with presets, visual winning-hand
                   # decomposition & shanten hand structure breakdown, interactive
                   # next-draw probability & what-if discard explorer, shareable
@@ -122,8 +122,9 @@ apps/
                   # (beginner course), `/tiles` (pocket tile guide + searchable
                   # HK scoring patterns reference), `/replays`
                   # (Local + Community shared replays browser with Mode & Min-Faan
-                  # filter chips + one-tap local/cloud `.json` export & 8 MiB file
-                  # import + interactive Replay Review with side-by-side discard
+                  # filter chips + lossless `delta-v1` compact cloud replay
+                  # uploads/downloads + one-tap local/cloud `.json` export & 8 MiB
+                  # file import (`full` & `delta-v1`) + interactive Replay Review with side-by-side discard
                   # comparison + `"Open in Calculator"` bridge + multi-hand match
                   # breakdown + opt-in Discard Danger Heatmap &
                   # opponent tenpai pressure meters + opening-hand
