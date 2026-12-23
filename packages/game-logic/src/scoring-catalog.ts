@@ -11,7 +11,7 @@
  */
 
 import type { MeldKind } from './hand.js';
-import type { Tile } from './tiles.js';
+import { DRAGONS, type Tile, WINDS } from './tiles.js';
 
 export type ScoringRuleCategory =
   | 'win-condition' // self-draw, concealed, kong-replacement, last-tile, robbing-the-kong
@@ -941,4 +941,43 @@ export function searchScoringRules(
 
     return tokens.every((tok) => haystack.includes(tok));
   });
+}
+
+const SCORING_RULE_LOOKUP: ReadonlyMap<string, ScoringRule> = (() => {
+  const map = new Map<string, ScoringRule>();
+  for (const rule of SCORING_RULES) {
+    map.set(rule.name, rule);
+  }
+  const dragonRule = map.get('三元牌');
+  if (dragonRule) {
+    for (const d of DRAGONS) {
+      map.set(`三元牌 ${d}`, dragonRule);
+    }
+  }
+  const prevailingRule = map.get('圈風');
+  if (prevailingRule) {
+    for (const w of WINDS) {
+      map.set(`圈風 ${w}`, prevailingRule);
+    }
+  }
+  const seatRule = map.get('門風');
+  if (seatRule) {
+    for (const w of WINDS) {
+      map.set(`門風 ${w}`, seatRule);
+    }
+  }
+  return map;
+})();
+
+/**
+ * Look up the catalog `ScoringRule` for any runtime `FaanBreakdown.name`
+ * emitted by `scoreHand` — including dynamic honor-suffixed entries such as
+ * `'三元牌 Z'`, `'三元牌 F'`, `'三元牌 B'`, `'圈風 E'`, `'圈風 S'`, `'門風 W'`,
+ * as well as all base and `extendedYaku` pattern names. Returns `null` for
+ * unknown or unrecognized entry names.
+ */
+export function findScoringRule(entryName: string): ScoringRule | null {
+  const normalized = entryName.trim().replace(/\s+/g, ' ');
+  if (normalized.length === 0) return null;
+  return SCORING_RULE_LOOKUP.get(normalized) ?? null;
 }
