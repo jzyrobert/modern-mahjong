@@ -16,6 +16,7 @@ import {
   methodNotAllowedResponse,
 } from './http.js';
 import { logEvent, requestIdOf } from './log.js';
+import { clientIpOf } from './rate-limit.js';
 
 /**
  * Cloud replay share links backed by D1 (`migrations/0003_replays.sql`):
@@ -40,7 +41,7 @@ const REPLAY_ID_LEN = 10;
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, HEAD, POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, If-None-Match',
   'Access-Control-Expose-Headers': 'ETag, X-Request-Id',
   'Access-Control-Max-Age': '86400',
@@ -125,9 +126,48 @@ function allowUpload(clientKey: string, now: number): boolean {
   return true;
 }
 
-/** Reset per-isolate rate limiter state (exported for unit tests). */
+/** Cooldown window (60s) for deduplicating repeated replay view counts per (IP, replayId). */
+export const REPLAY_VIEW_DEDUP_MS = 60_000;
+/** Strict upper bound on tracked view-dedup keys in Worker isolate memory. */
+export const REPLAY_VIEW_DEDUP_MAX_KEYS = 2_000;
+
+const recentReplayViews = new Map<string, number>();
+
+/**
+ * Returns true iff this `(clientIp, replayId)` should increment `views`,
+ * enforcing a 60s per-viewer cooldown with bounded FIFO eviction at 2,000 keys.
+ */
+function shouldCountReplayView(clientIp: string, replayId: string, now: number): boolean {
+  const key = `${clientIp}:${replayId}`;
+  const prev = recentReplayViews.get(key);
+  if (prev !== undefined && now - prev < REPLAY_VIEW_DEDUP_MS) {
+    return false;
+  }
+  if (prev !== undefined) {
+    // Refresh insertion order so eviction always drops the oldest entry.
+    recentReplayViews.delete(key);
+  } else if (recentReplayViews.size >= REPLAY_VIEW_DEDUP_MAX_KEYS) {
+    const oldest = recentReplayViews.keys().next().value;
+    if (oldest !== undefined) recentReplayViews.delete(oldest);
+  }
+  recentReplayViews.set(key, now);
+  return true;
+}
+
+/** Reset per-isolate view-deduplication state (exported for unit tests). */
+export function resetReplayViewDedup(): void {
+  recentReplayViews.clear();
+}
+
+/** Current size of the view-deduplication cache (exported for unit tests). */
+export function replayViewDedupSize(): number {
+  return recentReplayViews.size;
+}
+
+/** Reset per-isolate rate limiter and view-dedup state (exported for unit tests). */
 export function resetReplayRateLimits(): void {
   uploadBuckets.clear();
+  recentReplayViews.clear();
 }
 
 /** Escape SQL LIKE wildcards (`\`, `%`, `_`) so user search input matches literally. */
@@ -209,7 +249,7 @@ export async function handleReplays(
 
   if (req.method === 'OPTIONS') {
     return hardenResponse(
-      corsPreflightResponse('GET, POST, OPTIONS', 'Content-Type, If-None-Match'),
+      corsPreflightResponse('GET, HEAD, POST, OPTIONS', 'Content-Type, If-None-Match'),
       requestId,
     );
   }
@@ -226,10 +266,12 @@ export async function handleReplays(
         status: 404,
         headers: JSON_NO_STORE_HEADERS,
       });
-    } else if (req.method !== 'GET') {
-      res = methodNotAllowedResponse('GET, OPTIONS');
+    } else if (req.method === 'GET') {
+      res = await fetchReplay(req, decodeURIComponent(rest), env, ctx, requestId, false);
+    } else if (req.method === 'HEAD') {
+      res = await fetchReplay(req, decodeURIComponent(rest), env, ctx, requestId, true);
     } else {
-      res = await fetchReplay(req, decodeURIComponent(rest), env, ctx, requestId);
+      res = methodNotAllowedResponse('GET, HEAD, OPTIONS');
     }
   }
   return hardenResponse(res, requestId);
@@ -499,17 +541,18 @@ async function fetchReplay(
   env: ReplaysEnv,
   ctx: ExecutionContext,
   requestId: string,
+  headOnly: boolean,
 ): Promise<Response> {
   const db = env.STATS ?? env.STATS_DB;
   if (!db) {
-    return new Response(JSON.stringify({ error: 'replays not configured' }), {
+    return new Response(headOnly ? null : JSON.stringify({ error: 'replays not configured' }), {
       status: 503,
       headers: JSON_NO_STORE_HEADERS,
     });
   }
 
   if (!REPLAY_ID_RE.test(id)) {
-    return new Response(JSON.stringify({ error: 'invalid replay id' }), {
+    return new Response(headOnly ? null : JSON.stringify({ error: 'invalid replay id' }), {
       status: 400,
       headers: JSON_NO_STORE_HEADERS,
     });
@@ -523,6 +566,33 @@ async function fetchReplay(
         ...CORS_HEADERS,
         ...SECURITY_HEADERS,
         'Cache-Control': 'public, max-age=300',
+        ETag: etag,
+      },
+    });
+  }
+
+  if (headOnly) {
+    let exists = false;
+    try {
+      const res = await db.batch([db.prepare('SELECT id FROM replays WHERE id = ?').bind(id)]);
+      exists = Boolean(res[0]?.results?.[0]);
+    } catch (e) {
+      logEvent('error', 'replay_read_error', { requestId, id, error: String(e) });
+      return new Response(null, {
+        status: 500,
+        headers: JSON_NO_STORE_HEADERS,
+      });
+    }
+    if (!exists) {
+      return new Response(null, {
+        status: 404,
+        headers: JSON_NO_STORE_HEADERS,
+      });
+    }
+    return new Response(null, {
+      status: 200,
+      headers: {
+        ...JSON_CACHEABLE_HEADERS,
         ETag: etag,
       },
     });
@@ -560,20 +630,24 @@ async function fetchReplay(
     });
   }
 
-  ctx.waitUntil(
-    db
-      .batch([db.prepare('UPDATE replays SET views = views + 1 WHERE id = ?').bind(id)])
-      .then(() => undefined)
-      .catch((e) =>
-        logEvent('warn', 'replay_view_increment_error', { requestId, id, error: String(e) }),
-      ),
-  );
+  const baseViews = Number(row.views ?? 0);
+  const countView = shouldCountReplayView(clientIpOf(req), id, Date.now());
+  if (countView) {
+    ctx.waitUntil(
+      db
+        .batch([db.prepare('UPDATE replays SET views = views + 1 WHERE id = ?').bind(id)])
+        .then(() => undefined)
+        .catch((e) =>
+          logEvent('warn', 'replay_view_increment_error', { requestId, id, error: String(e) }),
+        ),
+    );
+  }
 
   const resBody: CloudReplayResponse = {
     id: row.id,
     createdAt: Number(row.created_at),
     title: row.title,
-    views: Number(row.views ?? 0) + 1,
+    views: baseViews + (countView ? 1 : 0),
     payload,
   };
   return new Response(JSON.stringify(resBody), {

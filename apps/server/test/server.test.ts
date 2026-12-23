@@ -525,14 +525,21 @@ describe('worker router (src/index.ts)', () => {
     }
   });
 
-  it('enforces unified security, CORS, X-Request-Id, and 405 Method Not Allowed headers across all routes', async () => {
+  it('enforces unified security, CORS, X-Request-Id, 405 Allow headers, OPTIONS preflight, and safe 500s across all routes', async () => {
     const env = makeEnv();
     const cases = [
       { req: new Request('https://worker.test/health'), status: 200 },
       { req: new Request('https://worker.test/health', { method: 'DELETE' }), status: 405 },
       { req: new Request('https://worker.test/lobbies', { method: 'POST' }), status: 405 },
       { req: new Request('https://worker.test/quick-match', { method: 'GET' }), status: 405 },
+      { req: new Request('https://worker.test/stats', { method: 'POST' }), status: 405 },
       { req: new Request('https://worker.test/stats/summary', { method: 'POST' }), status: 405 },
+      { req: new Request('https://worker.test/stats/event', { method: 'GET' }), status: 405 },
+      { req: new Request('https://worker.test/replays', { method: 'DELETE' }), status: 405 },
+      {
+        req: new Request('https://worker.test/replays/AbCdEf1234', { method: 'POST' }),
+        status: 405,
+      },
       { req: new Request('https://worker.test/nope'), status: 404 },
       { req: new Request('https://worker.test/parties/match-room/bad'), status: 400 },
     ];
@@ -546,6 +553,50 @@ describe('worker router (src/index.ts)', () => {
       if (status === 405) {
         expect(res.headers.get('Allow')).toBeTruthy();
       }
+    }
+
+    // OPTIONS preflight works cleanly on every public API route.
+    for (const path of [
+      '/health',
+      '/lobbies',
+      '/quick-match',
+      '/stats/event',
+      '/replays',
+      '/replays/AbCdEf1234',
+    ]) {
+      const pre = await worker.fetch(
+        new Request(`https://worker.test${path}`, { method: 'OPTIONS' }),
+        env,
+        fakeCtx,
+      );
+      expect(pre.status, `OPTIONS ${path}`).toBe(200);
+      expect(pre.headers.get('Access-Control-Allow-Origin')).toBe('*');
+      expect(pre.headers.get('X-Request-Id')).toBeTruthy();
+    }
+
+    // Internal 500 error formatting never leaks stack traces or raw SQL errors.
+    const brokenDb = {
+      prepare: () => ({ bind: () => ({}) }),
+      batch: async () => {
+        throw new Error('SECRET_INTERNAL_STACK_LEAK at /srv/db.ts:99');
+      },
+    } as unknown as D1Database;
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const envBroken = makeEnv({ STATS: brokenDb });
+      const res500 = await worker.fetch(
+        new Request('https://worker.test/replays/AbCdEf1234'),
+        envBroken,
+        fakeCtx,
+      );
+      expect(res500.status).toBe(500);
+      expect(res500.headers.get('X-Request-Id')).toBeTruthy();
+      expect(res500.headers.get('X-Content-Type-Options')).toBe('nosniff');
+      const bodyText = await res500.text();
+      expect(bodyText).not.toContain('SECRET_INTERNAL_STACK_LEAK');
+      expect(bodyText).not.toContain('/srv/db.ts');
+    } finally {
+      errSpy.mockRestore();
     }
   });
 });
@@ -1317,5 +1368,62 @@ describe('MatchRoom DO hardening & lifecycle', () => {
     } finally {
       sqlite.close();
     }
+  });
+
+  it('updates MatchRoom conn.setState cleanly across spectator -> seat -> spectator transitions and hibernation wake', async () => {
+    const backing = createFakeDoStorage();
+    const { room, addConn } = mountMatchRoom({ code: 'SWAP1', storage: backing });
+    const host = addConn('cHost');
+    const flex = addConn('cFlex');
+
+    await room.onMessage(
+      host as never,
+      JSON.stringify({ t: 'hello', playerId: 'pHost', displayName: 'Host', matchCode: 'SWAP1' }),
+    );
+    await room.onMessage(
+      flex as never,
+      JSON.stringify({
+        t: 'hello',
+        playerId: 'pFlex',
+        displayName: 'Flex',
+        matchCode: 'SWAP1',
+        spectate: true,
+      }),
+    );
+    expect(flex.state).toEqual({ spectate: true });
+
+    // Upgrade spectator -> seat 1.
+    await room.onMessage(
+      flex as never,
+      JSON.stringify({ t: 'hello', playerId: 'pFlex', displayName: 'Flex', matchCode: 'SWAP1' }),
+    );
+    expect(flex.state).toEqual({ playerId: 'pFlex', spectate: false });
+
+    // Downgrade seat 1 -> spectator.
+    await room.onMessage(
+      flex as never,
+      JSON.stringify({
+        t: 'hello',
+        playerId: 'pFlex',
+        displayName: 'Flex',
+        matchCode: 'SWAP1',
+        spectate: true,
+      }),
+    );
+    expect(flex.state).toEqual({ spectate: true });
+
+    // Verify hibernation wake restores host in seat 0 and flex strictly as a spectator (viewers=1, seat 1 empty).
+    const woken = mountMatchRoom({ code: 'SWAP1', storage: backing });
+    const hostWake = woken.addConn('cHost', host.state);
+    woken.addConn('cFlex', flex.state);
+    await woken.room.onStart();
+    const lobby = [...hostWake.sent].reverse().find((m) => (m as { t?: string }).t === 'lobby') as {
+      viewers: number;
+      players: { seat: number; connected: boolean; isBot: boolean }[];
+    };
+    expect(lobby.viewers).toBe(1);
+    expect(lobby.players[0]?.connected).toBe(true);
+    expect(lobby.players[1]?.connected).toBe(false);
+    expect(lobby.players[1]?.isBot).toBe(false);
   });
 });

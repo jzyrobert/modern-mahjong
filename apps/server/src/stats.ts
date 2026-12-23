@@ -28,7 +28,8 @@ export function resetStatsRateLimits(): void {
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type',
+  'Access-Control-Allow-Headers': 'Content-Type, If-None-Match',
+  'Access-Control-Expose-Headers': 'ETag, X-Request-Id',
   'Access-Control-Max-Age': '86400',
   ...SECURITY_HEADERS,
 } as const;
@@ -46,7 +47,10 @@ export async function handleStats(
   const { pathname } = new URL(req.url);
   if (pathname !== '/stats' && !pathname.startsWith('/stats/')) return null;
   if (req.method === 'OPTIONS') {
-    return hardenResponse(corsPreflightResponse('GET, POST, OPTIONS', 'Content-Type'), requestId);
+    return hardenResponse(
+      corsPreflightResponse('GET, POST, OPTIONS', 'Content-Type, If-None-Match'),
+      requestId,
+    );
   }
   let res: Response;
   if (pathname === '/stats/event') {
@@ -363,20 +367,63 @@ const SUMMARY_QUERIES = {
 } as const;
 
 const SUMMARY_TTL_MS = 60_000;
-const summaryCache = new Map<number, { at: number; body: string }>();
+const summaryCache = new Map<number, { at: number; body: string; etag: string }>();
+
+/** Fast deterministic FNV-1a 32-bit hex tag for `/stats/summary` ETag headers. */
+function summaryEtag(days: number, body: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < body.length; i++) {
+    const c = body.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= c ^ (i & 0xff);
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  const hex = (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
+  return `"stats-${days}-${hex}"`;
+}
+
+function summaryIfNoneMatchMatches(header: string | null, expectedEtag: string): boolean {
+  if (!header) return false;
+  for (const part of header.split(',')) {
+    const trimmed = part.trim();
+    if (!trimmed || trimmed === '*') continue;
+    const normalized = trimmed.startsWith('W/') ? trimmed.slice(2).trim() : trimmed;
+    if (normalized === expectedEtag) return true;
+  }
+  return false;
+}
 
 async function summary(req: Request, env: StatsEnv, requestId: string): Promise<Response> {
-  const json = (body: string, status = 200) =>
+  const errJson = (body: string, status: number) =>
     new Response(body, {
       status,
       headers: { ...CORS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
     });
-  if (!env.STATS) return json(JSON.stringify({ error: 'stats not configured' }), 503);
+  const okJson = (body: string, etag: string) => {
+    if (summaryIfNoneMatchMatches(req.headers.get('if-none-match'), etag)) {
+      return new Response(null, {
+        status: 304,
+        headers: { ...CORS, 'Cache-Control': 'public, max-age=30', ETag: etag },
+      });
+    }
+    return new Response(body, {
+      status: 200,
+      headers: {
+        ...CORS,
+        'Content-Type': 'application/json',
+        'Cache-Control': 'public, max-age=30',
+        ETag: etag,
+      },
+    });
+  };
+  if (!env.STATS) return errJson(JSON.stringify({ error: 'stats not configured' }), 503);
 
   const days = normalizeSummaryDays(new URL(req.url).searchParams.get('days'));
   const now = Date.now();
   const cached = summaryCache.get(days);
-  if (cached && now - cached.at < SUMMARY_TTL_MS) return json(cached.body);
+  if (cached && now - cached.at < SUMMARY_TTL_MS) return okJson(cached.body, cached.etag);
 
   const since = dayOf(now - (days - 1) * 86_400_000);
   const db = env.STATS;
@@ -386,7 +433,7 @@ async function summary(req: Request, env: StatsEnv, requestId: string): Promise<
     results = await db.batch(keys.map((k) => db.prepare(SUMMARY_QUERIES[k]).bind(since)));
   } catch (e) {
     logEvent('error', 'stats_summary_error', { requestId, days, error: String(e) });
-    return json(JSON.stringify({ error: 'stats query failed' }), 500);
+    return errJson(JSON.stringify({ error: 'stats query failed' }), 500);
   }
   const rows = Object.fromEntries(keys.map((k, i) => [k, results[i]?.results ?? []])) as Record<
     keyof typeof SUMMARY_QUERIES,
@@ -447,8 +494,9 @@ async function summary(req: Request, env: StatsEnv, requestId: string): Promise<
     botMixes: rows.botMixes,
     tutorials: rows.tutorials,
   });
-  summaryCache.set(days, { at: now, body });
-  return json(body);
+  const etag = summaryEtag(days, body);
+  summaryCache.set(days, { at: now, body, etag });
+  return okJson(body, etag);
 }
 
 /** Joins several `{ <key>, n }` row sets into one row per key. */

@@ -381,4 +381,21 @@ describe('stats aggregation', () => {
     expect(Number(limited.headers.get('Retry-After'))).toBeGreaterThanOrEqual(1);
     expect(limited.headers.get('Access-Control-Allow-Origin')).toBe('*');
   });
+
+  it('serves Cache-Control: public, max-age=30 and ETag on /stats/summary with 304 If-None-Match support', async () => {
+    const res1 = await callStats(env, '/stats/summary?days=30');
+    expect(res1.status).toBe(200);
+    expect(res1.headers.get('Cache-Control')).toBe('public, max-age=30');
+    const etag = res1.headers.get('ETag');
+    expect(etag).toMatch(/^"stats-30-[0-9a-f]{16}"$/);
+    expect(res1.headers.get('Access-Control-Expose-Headers')).toContain('ETag');
+
+    const res304 = await callStats(env, '/stats/summary?days=30', undefined, {
+      headers: { 'If-None-Match': etag },
+    });
+    expect(res304.status).toBe(304);
+    expect(res304.headers.get('ETag')).toBe(etag);
+    expect(res304.headers.get('Cache-Control')).toBe('public, max-age=30');
+    expect(await res304.text()).toBe('');
+  });
 });
