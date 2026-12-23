@@ -42,7 +42,8 @@ apps/client/src/three/
 │   │                      procedural gradient sky), soft contact shadows.
 │   ├── tween.ts           Tiny spring / ease helpers (no GSAP dependency).
 │   ├── sizing.ts          Canvas / viewport sizing helpers.
-│   ├── sceneRects.ts      World-to-screen rect projection helpers.
+│   ├── sceneRects.ts      World-to-screen rect projection helpers + desktop
+│   │                      tutorial soft keep-outs (wall runs & dealer chip).
 │   └── spotlight.ts       Shared spotlight dim/highlight primitives.
 ├── tiles/         Tile assets. Shared by menu, table, settings, tutorial.
 │   ├── dimensions.ts      Pure tile-dimension constants (shared without importing `three`).
@@ -348,11 +349,12 @@ feature agent's.
   `_helpers-three-table.ts`) and balanced across all four CI shards in
   `playwright.config.ts`.
 - Legacy specs pin `classic` in `e2e/_helpers.ts` and keep running,
-  including Wave 4–15 feature specs (`wave45-features.spec.ts` in `shard-1`,
+  including Wave 4–16 feature specs (`wave45-features.spec.ts` in `shard-1`,
   `wave6-features.spec.ts` & `wave1415-features.spec.ts` in `shard-2`,
-  `wave78-features.spec.ts` in `shard-3`, `wave910-features.spec.ts` in
-  `shard-4`), plus 3D tutorial regression coverage in
-  `wave13-features.spec.ts` (`shard-1`). Multi-route Lighthouse CI (`apps/client/lighthouserc.json`) audits `/`, `/learn`,
+  `wave78-features.spec.ts` & `wave16-features.spec.ts` in `shard-3`,
+  `wave910-features.spec.ts` in `shard-4`), plus 3D tutorial regression
+  coverage in `wave13-features.spec.ts` (`shard-1`) and
+  `wave16-features.spec.ts` (`shard-3`). Multi-route Lighthouse CI (`apps/client/lighthouserc.json`) audits `/`, `/learn`,
   `/tiles`, and `/puzzle`. Biome enforces `noExplicitAny: "error"` across
   the repo, `apps/client/src/ui/ariaChecked.test.ts` guards ARIA
   `aria-checked` attributes on `switch`/`checkbox`/`radio` controls, and
