@@ -1,4 +1,12 @@
-import type { Claim, ClaimOptionScore, ClaimOrPassPuzzle } from '@mahjong/game-logic';
+import type {
+  Claim,
+  ClaimComparisonReport,
+  ClaimOptionScore,
+  ClaimOrPassPuzzle,
+} from '@mahjong/game-logic';
+
+import type { Locale } from '../../i18n';
+import { formatComparisonReason } from '../replay/discardCompareHelpers';
 
 export interface ClaimPuzzleGrade {
   isOptimal: boolean;
@@ -33,4 +41,29 @@ export function gradeClaimChoice(
     optimalKind,
     pickedOption,
   };
+}
+
+/** The engine returns English prose. Use the snapshots for localized tactical notes. */
+export function localizeClaimComparison(
+  report: ClaimComparisonReport,
+  locale: Locale,
+): ClaimComparisonReport {
+  if (locale === 'en') return report;
+  const { optimal, chosen } = report;
+  const reasons: string[] = [];
+  if (optimal.shanten >= 0 && optimal.shanten < chosen.shanten)
+    reasons.push(formatComparisonReason('better-shanten', locale));
+  if (optimal.ukeire > chosen.ukeire && optimal.shanten <= chosen.shanten)
+    reasons.push(formatComparisonReason('more-live-waits', locale));
+  if (chosen.tenpaiGrade?.grade === 'dead' && optimal.tenpaiGrade?.grade !== 'dead') {
+    reasons.push(
+      formatComparisonReason(
+        chosen.tenpaiGrade.reasons.includes('below-faan-min')
+          ? 'meets-faan-min'
+          : 'avoids-dead-wait',
+        locale,
+      ),
+    );
+  }
+  return { ...report, reasons };
 }

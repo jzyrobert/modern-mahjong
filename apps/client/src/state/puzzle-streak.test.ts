@@ -1,7 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
+  DAILY_MODES,
   EMPTY_PUZZLE_STREAK,
   drillSolvedCount,
+  loadPuzzleStreak,
+  persistPuzzleStreak,
   previousDateKey,
   recordDailyPuzzleSolve,
   recordDrillSolve,
@@ -55,5 +58,54 @@ describe('puzzle-streak', () => {
     const s4 = recordDailyPuzzleSolve(s3, '2026-12-23');
     expect(drillSolvedCount(s4, 'wait-reading')).toBe(2);
     expect(s4.currentStreak).toBe(1);
+  });
+});
+
+describe('daily challenge progress', () => {
+  const date = '2026-12-23';
+  it('credits four unique challenges but only one streak day, then starts fresh', () => {
+    let state = EMPTY_PUZZLE_STREAK;
+    for (const mode of DAILY_MODES) {
+      state = recordDailyPuzzleSolve(state, date, mode);
+      expect(recordDailyPuzzleSolve(state, date, mode)).toBe(state);
+    }
+    expect(state.solvedModes).toEqual(DAILY_MODES);
+    expect(state.totalSolved).toBe(1);
+    expect(state.currentStreak).toBe(1);
+    const tomorrow = recordDailyPuzzleSolve(state, '2026-12-24', 'daily-claim');
+    expect(tomorrow.solvedModes).toEqual(['daily-claim']);
+    expect(tomorrow.currentStreak).toBe(2);
+    expect(recordDailyPuzzleSolve(tomorrow, date, 'daily-score')).toBe(tomorrow);
+  });
+
+  it('upgrades date-only v1 data without guessing modes and sanitizes restored progress', () => {
+    let saved = JSON.stringify({
+      ...EMPTY_PUZZLE_STREAK,
+      solvedDates: [date],
+      lastSolvedDate: date,
+      currentStreak: 1,
+      totalSolved: 1,
+    });
+    vi.stubGlobal('localStorage', {
+      getItem: () => saved,
+      setItem: (_key: string, value: string) => {
+        saved = value;
+      },
+    });
+    try {
+      const legacy = loadPuzzleStreak();
+      expect(legacy.solvedModes).toEqual([]);
+      const next = recordDailyPuzzleSolve(legacy, date, 'daily-waits');
+      expect(next.totalSolved).toBe(1);
+      persistPuzzleStreak(next);
+      expect(loadPuzzleStreak()).toEqual(next);
+      saved = JSON.stringify({
+        ...next,
+        solvedModes: ['daily-score', 'daily-score', null, 'random-claim'],
+      });
+      expect(loadPuzzleStreak().solvedModes).toEqual(['daily-score']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -1,0 +1,115 @@
+import {
+  type FindWaitsPuzzle,
+  HONORS,
+  type Tile as MTile,
+  SUITS,
+  type SuitRank,
+  type WaitReadingDrill,
+  faceKey,
+} from '@mahjong/game-logic';
+import { useState } from 'react';
+import { Text, View } from 'react-native';
+import { useI18n } from '../../i18n';
+import { Tile } from '../Tile';
+import { formatWaitShapeBadge } from '../match/waitShapeLabels';
+import { GoldButton } from '../menu/MenuButtons';
+import { TYPE } from '../menu/theme';
+import { type ChallengeActions, PuzzleResult } from './PuzzleResult';
+import { PuzzleTable, TileRack } from './PuzzleTable';
+import { formatDrillCategory } from './drillHelpers';
+
+const RANKS: readonly SuitRank[] = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+
+const ALL_34_GROUPS: ReadonlyArray<{ label: string; tiles: readonly MTile[] }> = [
+  ...SUITS.map((suit) => ({
+    label: suit,
+    tiles: RANKS.map((rank) => ({ kind: 'suit' as const, suit, rank, copy: 0 as const })),
+  })),
+  {
+    label: 'Honors',
+    tiles: HONORS.map((honor) => ({ kind: 'honor' as const, honor, copy: 0 as const })),
+  },
+];
+
+export function WaitChallenge({
+  puzzle,
+  onSolve,
+  daily,
+  onNext,
+}: ChallengeActions & { puzzle: FindWaitsPuzzle | WaitReadingDrill }) {
+  const { t, locale } = useI18n();
+  const [selected, setSelected] = useState<number[]>([]);
+  const [submitted, setSubmitted] = useState(false);
+  const expected = new Set(puzzle.waits.map(faceKey));
+  const correct = expected.size === selected.length && selected.every((k) => expected.has(k));
+  const drill = 'category' in puzzle;
+  const labels: Record<string, string> = {
+    man: t.tilesFamilyMan,
+    pin: t.tilesFamilyPin,
+    sou: t.tilesFamilySou,
+    Honors: t.puzzleHonors,
+  };
+  return (
+    <>
+      <PuzzleTable
+        title={drill ? formatDrillCategory(puzzle.category, locale).title : t.puzzleFindWaitsTitle}
+        subtitle={t.puzzleFindWaitsSubtitle}
+        badges={drill ? [formatWaitShapeBadge(puzzle.waitShape.kind, locale)] : []}
+      >
+        <TileRack kind="hand" tiles={puzzle.hand} />
+      </PuzzleTable>
+      <View style={{ gap: 10 }}>
+        {ALL_34_GROUPS.map((group) => (
+          <View key={group.label} style={{ gap: 6 }}>
+            <Text style={[TYPE.label, { textAlign: 'center' }]}>{labels[group.label]}</Text>
+            <TileRack
+              kind="wait"
+              tiles={group.tiles}
+              selected={selected}
+              submitted={submitted}
+              expected={expected}
+              onPick={(tile) => {
+                const fk = faceKey(tile);
+                setSelected((prev) =>
+                  prev.includes(fk) ? prev.filter((key) => key !== fk) : [...prev, fk],
+                );
+              }}
+            />
+          </View>
+        ))}
+      </View>
+      {submitted ? (
+        <PuzzleResult
+          correct={correct}
+          close={selected.some((key) => expected.has(key))}
+          summary={
+            locale === 'en'
+              ? puzzle.explanation
+              : `${t.calcWaitsLabel} ${expected.size} · ${puzzle.ukeire} ${t.puzzleLive}`
+          }
+          daily={daily}
+          drill={drill}
+          onNext={onNext}
+          hand={puzzle.hand}
+        >
+          <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+            {puzzle.waits.map((w) => (
+              <Tile key={faceKey(w)} tile={w} width={34} height={46} />
+            ))}
+          </View>
+        </PuzzleResult>
+      ) : (
+        <GoldButton
+          testID="puzzle-check-waits"
+          disabled={!selected.length}
+          onPress={() => {
+            setSubmitted(true);
+            if (correct) onSolve();
+          }}
+        >
+          {t.puzzleCheckWaits} ({selected.length} {t.puzzleSelected})
+        </GoldButton>
+      )}
+    </>
+  );
+}

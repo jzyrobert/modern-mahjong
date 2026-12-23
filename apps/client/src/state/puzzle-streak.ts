@@ -1,6 +1,9 @@
 import { DRILL_CATEGORIES, type DrillCategoryId } from '@mahjong/game-logic';
 import { create } from 'zustand';
 
+export const DAILY_MODES = ['daily-discard', 'daily-waits', 'daily-claim', 'daily-score'] as const;
+export type DailyMode = (typeof DAILY_MODES)[number];
+
 export interface PuzzleStreakState {
   currentStreak: number;
   bestStreak: number;
@@ -8,6 +11,8 @@ export interface PuzzleStreakState {
   lastSolvedDate: string | null;
   /** Up to the 90 most recent YYYY-MM-DD daily keys solved. */
   solvedDates: string[];
+  /** Completions on lastSolvedDate. Older v1 saves only recorded the day. */
+  solvedModes?: DailyMode[];
   /** Per-category solved counts for Skill Drills (`DRILL_CATEGORIES`). */
   drillCounts: Partial<Record<DrillCategoryId, number>>;
 }
@@ -54,8 +59,12 @@ export function previousDateKey(dateKey: string): string {
 export function recordDailyPuzzleSolve(
   prev: PuzzleStreakState,
   dateKey: string,
+  mode?: DailyMode,
 ): PuzzleStreakState {
-  if (prev.solvedDates.includes(dateKey)) return prev;
+  if (prev.solvedDates.includes(dateKey)) {
+    if (!mode || dateKey !== prev.lastSolvedDate || prev.solvedModes?.includes(mode)) return prev;
+    return { ...prev, solvedModes: [...(prev.solvedModes ?? []), mode] };
+  }
   const isConsecutive =
     prev.lastSolvedDate !== null && prev.lastSolvedDate === previousDateKey(dateKey);
   const currentStreak = isConsecutive ? prev.currentStreak + 1 : 1;
@@ -67,6 +76,7 @@ export function recordDailyPuzzleSolve(
     totalSolved: prev.totalSolved + 1,
     lastSolvedDate: dateKey,
     solvedDates,
+    solvedModes: mode ? [mode] : [],
     drillCounts: prev.drillCounts,
   };
 }
@@ -128,6 +138,9 @@ export function loadPuzzleStreak(): PuzzleStreakState {
           : solvedDates.length,
       lastSolvedDate: typeof parsed.lastSolvedDate === 'string' ? parsed.lastSolvedDate : null,
       solvedDates,
+      solvedModes: DAILY_MODES.filter(
+        (mode) => Array.isArray(parsed.solvedModes) && parsed.solvedModes.includes(mode),
+      ),
       drillCounts: sanitizeDrillCounts(parsed.drillCounts),
     };
   } catch {
@@ -147,16 +160,16 @@ export function persistPuzzleStreak(state: PuzzleStreakState): void {
 
 interface PuzzleStreakStore {
   streak: PuzzleStreakState;
-  markDailySolved: (dateKey?: string) => void;
+  markDailySolved: (dateKey?: string, mode?: DailyMode) => void;
   markDrillSolved: (category: DrillCategoryId) => void;
   reset: () => void;
 }
 
 export const usePuzzleStreak = create<PuzzleStreakStore>((set) => ({
   streak: loadPuzzleStreak(),
-  markDailySolved: (dateKey = todayDateKey()) =>
+  markDailySolved: (dateKey, mode) =>
     set((prev) => {
-      const next = recordDailyPuzzleSolve(prev.streak, dateKey);
+      const next = recordDailyPuzzleSolve(prev.streak, dateKey ?? todayDateKey(), mode);
       if (next === prev.streak) return prev;
       persistPuzzleStreak(next);
       return { streak: next };
