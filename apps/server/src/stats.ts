@@ -5,6 +5,7 @@ import {
   corsPreflightResponse,
   hardenResponse,
   methodNotAllowedResponse,
+  normalizePathname,
 } from './http.js';
 import { logEvent, requestIdOf } from './log.js';
 import { SlidingWindowLimiter, clientIpOf } from './rate-limit.js';
@@ -94,7 +95,7 @@ export async function handleStats(
   ctx: ExecutionContext,
   requestId: string = requestIdOf(req),
 ): Promise<Response | null> {
-  const { pathname } = new URL(req.url);
+  const pathname = normalizePathname(new URL(req.url).pathname);
   if (pathname !== '/stats' && !pathname.startsWith('/stats/')) return null;
   if (req.method === 'OPTIONS') {
     return hardenResponse(

@@ -621,6 +621,10 @@ export class MatchSession {
     // deadline still remains (even if it equals the prior timestamp).
     this.lastEmittedDeadline = null;
 
+    if (this.dissolved) {
+      return [{ kind: 'clearAlarm' }];
+    }
+
     // Abandoned-room TTL cleanup: if no human has been connected for
     // `abandonedRoomTtlMs`, dissolve the room and clear storage so reused
     // match codes never resurrect stale games.
@@ -650,13 +654,12 @@ export class MatchSession {
     if (this.state.phase === 'awaitingClaims' && this.state.pendingClaims) {
       const pending = this.state.pendingClaims;
       const allHumansSubmitted = this.allHumansSubmittedFor(pending);
-      const hard = pending.hardDeadlineMs;
-      const pastHard = hard === undefined ? false : nowMs >= hard;
-      const noLadder = hard === undefined;
-      if (allHumansSubmitted || pastHard || noLadder) {
+      const requiredDeadline = pending.hardDeadlineMs ?? pending.deadlineMs;
+      if (allHumansSubmitted || nowMs >= requiredDeadline) {
         try {
           out.push(...this.resolveClaimWindow(nowMs));
           out.push(...this.runBots(nowMs));
+          out.push(...this.maybeFinishClaimWindow(nowMs));
         } catch (e) {
           console.error('alarm reduce error', e);
         }
@@ -665,6 +668,7 @@ export class MatchSession {
     if (this.botActionDeadline !== null && nowMs >= this.botActionDeadline) {
       try {
         out.push(...this.runBots(nowMs));
+        out.push(...this.maybeFinishClaimWindow(nowMs));
       } catch (e) {
         console.error('alarm bot-pace error', e);
       }
@@ -681,7 +685,14 @@ export class MatchSession {
         console.error('alarm turn-timeout error', e);
       }
     }
-    out.push(...this.maybeScheduleAlarm());
+    const alarmOut = this.maybeScheduleAlarm();
+    if (alarmOut.length > 0) {
+      out.push(...alarmOut);
+    } else if (this.lastEmittedDeadline === null) {
+      // No future deadlines remain: emit an idempotent `clearAlarm` so any
+      // duplicate/stale runtime alarm is explicitly cleared.
+      out.push({ kind: 'clearAlarm' });
+    }
     return out;
   }
 
@@ -692,6 +703,7 @@ export class MatchSession {
       out.push(...this.apply({ t: 'draw', seat }, nowMs));
       if (this.state.phase !== 'turn') {
         out.push(...this.runBots(nowMs));
+        out.push(...this.maybeFinishClaimWindow(nowMs));
         return out;
       }
     }
@@ -699,6 +711,7 @@ export class MatchSession {
     if (tile) {
       out.push(...this.apply({ t: 'discard', seat, tile }, nowMs));
       out.push(...this.runBots(nowMs));
+      out.push(...this.maybeFinishClaimWindow(nowMs));
     }
     return out;
   }
@@ -1555,7 +1568,11 @@ export class MatchSession {
       const deadline = this.state.turnDeadlineMs;
       if (soonest === null || deadline < soonest) soonest = deadline;
     }
-    if (this.botActionDeadline !== null) {
+    if (
+      this.botActionDeadline !== null &&
+      this.state.phase === 'turn' &&
+      this.seats[this.state.turn].bot !== null
+    ) {
       if (soonest === null || this.botActionDeadline < soonest) {
         soonest = this.botActionDeadline;
       }

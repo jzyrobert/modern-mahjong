@@ -70,6 +70,29 @@ export function methodNotAllowedResponse(allow: string): Response {
 }
 
 /**
+ * Normalize a URL pathname by stripping redundant trailing slashes
+ * (e.g. `/health/` -> `/health`, `/replays///` -> `/replays`) while
+ * preserving the root path `/`.
+ */
+export function normalizePathname(pathname: string): string {
+  if (pathname.length <= 1) return pathname;
+  const stripped = pathname.replace(/\/+$/, '');
+  return stripped.length > 0 ? stripped : '/';
+}
+
+/**
+ * Safely percent-decode a single URL path segment, returning `null` on
+ * malformed percent escapes (e.g. `%E0%A4%A`) instead of throwing `URIError`.
+ */
+export function safeDecodePathSegment(segment: string): string | null {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Apply unified security headers (`X-Content-Type-Options`, `Referrer-Policy`),
  * `X-Request-Id`, and CORS exposure to any Worker HTTP response while leaving
  * `101` WebSocket upgrade responses untouched.

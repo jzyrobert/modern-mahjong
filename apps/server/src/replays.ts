@@ -19,6 +19,8 @@ import {
   corsPreflightResponse,
   hardenResponse,
   methodNotAllowedResponse,
+  normalizePathname,
+  safeDecodePathSegment,
 } from './http.js';
 import { logEvent, requestIdOf } from './log.js';
 import { clientIpOf } from './rate-limit.js';
@@ -94,14 +96,6 @@ export function replayEtag(id: string): string {
 /** Compute the immutable entity tag for a raw downloadable replay JSON file. */
 export function replayRawEtag(id: string): string {
   return `"replay-${id}-raw-v1"`;
-}
-
-function safeDecodeSegment(segment: string): string | null {
-  try {
-    return decodeURIComponent(segment);
-  } catch {
-    return null;
-  }
 }
 
 /** True iff an HTTP `If-None-Match` header contains the wildcard `*`. */
@@ -333,7 +327,7 @@ export async function handleReplays(
   ctx: ExecutionContext,
   opts: HandleReplaysOptions = {},
 ): Promise<Response | null> {
-  const { pathname } = new URL(req.url);
+  const pathname = normalizePathname(new URL(req.url).pathname);
   if (pathname !== '/replays' && !pathname.startsWith('/replays/')) return null;
 
   const requestId = opts.requestId ?? requestIdOf(req);
@@ -354,7 +348,7 @@ export async function handleReplays(
     const rest = pathname.slice('/replays/'.length);
     const segments = rest.split('/');
     if (segments.length === 1) {
-      const id = safeDecodeSegment(segments[0]!);
+      const id = safeDecodePathSegment(segments[0]!);
       if (id === null) {
         res = new Response(
           req.method === 'HEAD' ? null : JSON.stringify({ error: 'invalid replay id' }),
@@ -371,7 +365,7 @@ export async function handleReplays(
         res = methodNotAllowedResponse('GET, HEAD, OPTIONS');
       }
     } else if (segments.length === 2 && segments[1] === 'raw') {
-      const id = safeDecodeSegment(segments[0]!);
+      const id = safeDecodePathSegment(segments[0]!);
       if (id === null) {
         res = new Response(
           req.method === 'HEAD' ? null : JSON.stringify({ error: 'invalid replay id' }),

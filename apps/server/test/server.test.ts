@@ -645,6 +645,138 @@ describe('worker router (src/index.ts)', () => {
     }
   });
 
+  it('normalizes trailing slashes, safely rejects malformed percent-encoding (never 500), and serves hardened OPTIONS preflight across every endpoint', async () => {
+    const env = makeEnv({
+      LobbyRegistry: {
+        idFromName: () => ({ toString: () => 'global' }) as DurableObjectId,
+        get: () =>
+          ({
+            fetch: async (url: string) => {
+              if (url.includes('/summary')) {
+                return new Response(
+                  JSON.stringify({
+                    openLobbies: 0,
+                    activeMatches: 0,
+                    totalPlayers: 0,
+                    totalViewers: 0,
+                  }),
+                  { status: 200, headers: { 'Content-Type': 'application/json' } },
+                );
+              }
+              return new Response(JSON.stringify({ lobbies: [] }), {
+                status: 200,
+                headers: { 'Content-Type': 'application/json' },
+              });
+            },
+          }) as unknown as DurableObjectStub,
+      } as unknown as DurableObjectNamespace,
+    });
+
+    const assertHardened = (res: Response, label: string, expectCors = true) => {
+      expect(res.status, `${label} must never 500`).not.toBe(500);
+      expect(res.headers.get('X-Request-Id'), `${label} X-Request-Id`).toBeTruthy();
+      expect(res.headers.get('X-Content-Type-Options'), `${label} nosniff`).toBe('nosniff');
+      expect(res.headers.get('Referrer-Policy'), `${label} no-referrer`).toBe('no-referrer');
+      if (expectCors) {
+        expect(res.headers.get('Access-Control-Allow-Origin'), `${label} CORS`).toBe('*');
+      }
+    };
+
+    // 1. Malformed percent-encoding across every route prefix returns 400 or 404 (NEVER 500).
+    const malformedCases: Array<{ path: string; status: number }> = [
+      { path: '/%E0%A4%A', status: 404 },
+      { path: '/parties/match-room/%E0%A4%A', status: 400 },
+      { path: '/parties/%E0%A4%A/ABCDE', status: 404 },
+      { path: '/replays/%E0%A4%A', status: 400 },
+      { path: '/replays/%E0%A4%A/raw', status: 400 },
+      { path: '/stats/%E0%A4%A', status: 404 },
+    ];
+    for (const c of malformedCases) {
+      const res = await worker.fetch(new Request(`https://worker.test${c.path}`), env, fakeCtx);
+      expect(res.status, `GET ${c.path}`).toBe(c.status);
+      assertHardened(res, `GET ${c.path}`);
+    }
+
+    // 2. Trailing slashes route cleanly to their canonical handlers.
+    const trailingCases: Array<{ req: Request; status: number; isHtml?: boolean }> = [
+      { req: new Request('https://worker.test/health/'), status: 200 },
+      { req: new Request('https://worker.test/health///'), status: 200 },
+      { req: new Request('https://worker.test/lobbies/'), status: 200 },
+      { req: new Request('https://worker.test/lobbies/summary/'), status: 200 },
+      {
+        req: new Request('https://worker.test/quick-match/', {
+          method: 'POST',
+          body: JSON.stringify({}),
+        }),
+        status: 200,
+      },
+      { req: new Request('https://worker.test/stats/'), status: 200, isHtml: true },
+      { req: new Request('https://worker.test/stats/summary/'), status: 503 },
+      {
+        req: new Request('https://worker.test/stats/event/', { method: 'POST', body: '{}' }),
+        status: 503,
+      },
+      { req: new Request('https://worker.test/replays/'), status: 503 },
+      { req: new Request('https://worker.test/replays/AbCdEf1234/'), status: 503 },
+      { req: new Request('https://worker.test/replays/AbCdEf1234/raw/'), status: 503 },
+    ];
+    for (const c of trailingCases) {
+      const res = await worker.fetch(c.req, env, fakeCtx);
+      expect(res.status, `${c.req.method} ${c.req.url}`).toBe(c.status);
+      assertHardened(res, `${c.req.method} ${c.req.url}`, !c.isHtml);
+    }
+
+    // 3. Unknown routes all return hardened 404s.
+    for (const path of [
+      '/',
+      '/unknown',
+      '/stats/unknown',
+      '/replays/AbCdEf1234/extra',
+      '/parties/lobby-registry/global',
+    ]) {
+      const res = await worker.fetch(new Request(`https://worker.test${path}`), env, fakeCtx);
+      expect(res.status, `GET ${path}`).toBe(404);
+      assertHardened(res, `GET ${path}`);
+    }
+
+    // 4. Exhaustive OPTIONS preflight across every endpoint (canonical + trailing slash).
+    const preflightPaths = [
+      '/health',
+      '/health/',
+      '/lobbies',
+      '/lobbies/',
+      '/lobbies/summary',
+      '/lobbies/summary/',
+      '/quick-match',
+      '/quick-match/',
+      '/stats',
+      '/stats/',
+      '/stats/summary',
+      '/stats/summary/',
+      '/stats/event',
+      '/stats/event/',
+      '/replays',
+      '/replays/',
+      '/replays/AbCdEf1234',
+      '/replays/AbCdEf1234/',
+      '/replays/AbCdEf1234/raw',
+      '/replays/AbCdEf1234/raw/',
+    ];
+    for (const path of preflightPaths) {
+      const res = await worker.fetch(
+        new Request(`https://worker.test${path}`, { method: 'OPTIONS' }),
+        env,
+        fakeCtx,
+      );
+      expect(res.status, `OPTIONS ${path}`).toBe(200);
+      assertHardened(res, `OPTIONS ${path}`);
+      expect(
+        res.headers.get('Access-Control-Allow-Methods'),
+        `OPTIONS ${path} Allow-Methods`,
+      ).toContain('OPTIONS');
+    }
+  });
+
   it('serves GET and HEAD /lobbies/summary with Cache-Control, X-Request-Id, and rate limiting', async () => {
     const env = makeEnv();
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
