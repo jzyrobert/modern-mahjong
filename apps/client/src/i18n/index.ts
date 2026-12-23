@@ -239,6 +239,45 @@ export interface MessageCatalog {
   reviewAvgEfficiency: string;
   reviewBiggestTurningPoint: string;
   reviewHandPrefix: string;
+  // Wave 17: Interactive Hand Calculator & Community Replay Filter Chips
+  handCalculator: string;
+  handCalculatorSubtitle: string;
+  calcPresetsLabel: string;
+  calcNotationLabel: string;
+  calcNotationPlaceholder: string;
+  calcCopyNotation: string;
+  calcCopied: string;
+  calcClear: string;
+  calcHandLabel: string;
+  calcEmptyHandHint: string;
+  calcTapToRemoveHint: string;
+  calcSelfDraw: string;
+  calcRon: string;
+  calcSeatWind: string;
+  calcPrevailingWind: string;
+  calcExtendedYaku: string;
+  calcHkExponential: string;
+  calcPaletteLabel: string;
+  calcModeWin: string;
+  calcModeWaiting: string;
+  calcModeDiscard: string;
+  calcShantenLabel: string;
+  calcTenpaiLabel: string;
+  calcWaitsLabel: string;
+  calcBestDiscardsLabel: string;
+  calcYakuTargetsLabel: string;
+  calcMeetsMinFaan: string;
+  calcBelowMinFaan: string;
+  calcPayoutLabel: string;
+  calcNoWaitsHint: string;
+  calcUkeireUnit: string;
+  replaysFilterModeAll: string;
+  replaysFilterModeOnline: string;
+  replaysFilterModeSolo: string;
+  replaysFilterModeLan: string;
+  replaysFilterFaanAny: string;
+  replaysFilterFaan3: string;
+  replaysFilterFaan6: string;
 }
 
 const EN: MessageCatalog = {
@@ -451,6 +490,45 @@ const EN: MessageCatalog = {
   reviewAvgEfficiency: 'Avg draws to tenpai',
   reviewBiggestTurningPoint: 'Biggest turning point',
   reviewHandPrefix: 'Hand',
+  handCalculator: 'Hand Calculator',
+  handCalculatorSubtitle: 'Build any 13- or 14-tile hand to inspect shanten, waits, and HK faan.',
+  calcPresetsLabel: 'Quick examples',
+  calcNotationLabel: 'Hand notation',
+  calcNotationPlaceholder: 'e.g. 123m 456p 789s EE ZZ or [123m]',
+  calcCopyNotation: 'Copy notation',
+  calcCopied: 'Copied!',
+  calcClear: 'Clear',
+  calcHandLabel: 'Current hand',
+  calcEmptyHandHint:
+    'Tap tiles below, pick an example, or type notation like 123m 456p 789s EE ZZ.',
+  calcTapToRemoveHint: 'Tap a concealed tile to remove it.',
+  calcSelfDraw: 'Self-draw',
+  calcRon: 'Ron',
+  calcSeatWind: 'Seat wind',
+  calcPrevailingWind: 'Prevailing wind',
+  calcExtendedYaku: 'Extended HK yaku',
+  calcHkExponential: 'HK 2^faan',
+  calcPaletteLabel: 'Tile palette (tap to add)',
+  calcModeWin: 'Winning hand',
+  calcModeWaiting: '13-tile hand',
+  calcModeDiscard: '14-tile non-winning',
+  calcShantenLabel: 'Shanten',
+  calcTenpaiLabel: 'Tenpai (0 shanten)',
+  calcWaitsLabel: 'Winning waits',
+  calcBestDiscardsLabel: 'Top recommended discards',
+  calcYakuTargetsLabel: 'Yaku paths',
+  calcMeetsMinFaan: 'Meets min faan',
+  calcBelowMinFaan: 'Below min faan',
+  calcPayoutLabel: 'Winner payout',
+  calcNoWaitsHint: 'Not yet tenpai — keep building toward 0 shanten.',
+  calcUkeireUnit: 'tiles',
+  replaysFilterModeAll: 'All',
+  replaysFilterModeOnline: 'Online',
+  replaysFilterModeSolo: 'Solo',
+  replaysFilterModeLan: 'LAN',
+  replaysFilterFaanAny: 'Any faan',
+  replaysFilterFaan3: '3+ faan',
+  replaysFilterFaan6: '6+ faan',
 };
 
 const ZH_HK: MessageCatalog = {
@@ -655,6 +733,44 @@ const ZH_HK: MessageCatalog = {
   reviewAvgEfficiency: '平均聽牌巡數',
   reviewBiggestTurningPoint: '全場最大轉折點',
   reviewHandPrefix: '第',
+  handCalculator: '牌型計番機',
+  handCalculatorSubtitle: '自由組合 13 或 14 隻牌，即時檢視向聽數、叫糊張數與港式番數。',
+  calcPresetsLabel: '快速範例',
+  calcNotationLabel: '牌型簡寫',
+  calcNotationPlaceholder: '例：123m 456p 789s EE ZZ 或 [123m]',
+  calcCopyNotation: '複製牌型',
+  calcCopied: '已複製',
+  calcClear: '清空',
+  calcHandLabel: '目前手牌',
+  calcEmptyHandHint: '點選下方麻雀牌、選擇範例，或輸入如 123m 456p 789s EE ZZ。',
+  calcTapToRemoveHint: '點一下手牌即可移除。',
+  calcSelfDraw: '自摸',
+  calcRon: '出沖',
+  calcSeatWind: '門風',
+  calcPrevailingWind: '圈風',
+  calcExtendedYaku: '擴展港式番種',
+  calcHkExponential: '港式 2^番計分',
+  calcPaletteLabel: '選牌盤（點選加入）',
+  calcModeWin: '食糊牌型',
+  calcModeWaiting: '13 隻手牌',
+  calcModeDiscard: '14 隻未食糊',
+  calcShantenLabel: '向聽數',
+  calcTenpaiLabel: '叫糊（0 向聽）',
+  calcWaitsLabel: '叫糊張數',
+  calcBestDiscardsLabel: '建議打牌',
+  calcYakuTargetsLabel: '可攻番種方向',
+  calcMeetsMinFaan: '達起糊番數',
+  calcBelowMinFaan: '未達起糊番數',
+  calcPayoutLabel: '勝方得分',
+  calcNoWaitsHint: '尚未叫糊 — 請繼續組牌至 0 向聽。',
+  calcUkeireUnit: '隻進張',
+  replaysFilterModeAll: '全部模式',
+  replaysFilterModeOnline: '線上',
+  replaysFilterModeSolo: '單人',
+  replaysFilterModeLan: '區域網',
+  replaysFilterFaanAny: '不限番數',
+  replaysFilterFaan3: '3 番+',
+  replaysFilterFaan6: '6 番+',
 };
 
 const ZH_HANS: MessageCatalog = {
@@ -859,6 +975,44 @@ const ZH_HANS: MessageCatalog = {
   reviewAvgEfficiency: '平均听牌巡数',
   reviewBiggestTurningPoint: '全场最大转折点',
   reviewHandPrefix: '第',
+  handCalculator: '牌型计番器',
+  handCalculatorSubtitle: '自由组合 13 或 14 张牌，实时查看向听数、听牌与港式番数。',
+  calcPresetsLabel: '快速示例',
+  calcNotationLabel: '牌型简写',
+  calcNotationPlaceholder: '例：123m 456p 789s EE ZZ 或 [123m]',
+  calcCopyNotation: '复制牌型',
+  calcCopied: '已复制',
+  calcClear: '清空',
+  calcHandLabel: '当前手牌',
+  calcEmptyHandHint: '点击下方麻将牌、选择示例，或输入如 123m 456p 789s EE ZZ。',
+  calcTapToRemoveHint: '点击暗牌可移除。',
+  calcSelfDraw: '自摸',
+  calcRon: '点炮',
+  calcSeatWind: '门风',
+  calcPrevailingWind: '圈风',
+  calcExtendedYaku: '扩展港式番种',
+  calcHkExponential: '港式 2^番计分',
+  calcPaletteLabel: '选牌盘（点击加入）',
+  calcModeWin: '和牌牌型',
+  calcModeWaiting: '13 张手牌',
+  calcModeDiscard: '14 张未和牌',
+  calcShantenLabel: '向听数',
+  calcTenpaiLabel: '听牌（0 向听）',
+  calcWaitsLabel: '听牌列表',
+  calcBestDiscardsLabel: '推荐舍牌',
+  calcYakuTargetsLabel: '目标番种',
+  calcMeetsMinFaan: '达到起和番',
+  calcBelowMinFaan: '未达起和番',
+  calcPayoutLabel: '胜方得分',
+  calcNoWaitsHint: '尚未听牌 — 继续调整至 0 向听。',
+  calcUkeireUnit: '张进张',
+  replaysFilterModeAll: '全部模式',
+  replaysFilterModeOnline: '联机',
+  replaysFilterModeSolo: '单人',
+  replaysFilterModeLan: '局域网',
+  replaysFilterFaanAny: '不限番数',
+  replaysFilterFaan3: '3 番+',
+  replaysFilterFaan6: '6 番+',
 };
 
 export const MESSAGES: Record<Locale, MessageCatalog> = {

@@ -178,6 +178,34 @@ describe('replay/cloud', () => {
     expect(offline.ok).toBe(false);
   });
 
+  test('passes mode and minFaan filters to GET /replays when set and omits when unset/zero', async () => {
+    const captured: URL[] = [];
+    const mockFetch = vi.fn(async (url: string | URL | Request) => {
+      captured.push(new URL(String(url)));
+      return new Response(JSON.stringify({ replays: [] }), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    await fetchSharedReplays({
+      host: 'https://api.example.com',
+      sort: 'recent',
+      mode: 'online',
+      minFaan: 6,
+      fetchImpl: mockFetch,
+    });
+    await fetchSharedReplays({
+      host: 'https://api.example.com',
+      sort: 'recent',
+      minFaan: 0,
+      fetchImpl: mockFetch,
+    });
+
+    expect(captured).toHaveLength(2);
+    expect(captured[0]?.searchParams.get('mode')).toBe('online');
+    expect(captured[0]?.searchParams.get('minFaan')).toBe('6');
+    expect(captured[1]?.searchParams.has('mode')).toBe(false);
+    expect(captured[1]?.searchParams.has('minFaan')).toBe(false);
+  });
+
   test('formats optional community replay metadata badges', () => {
     expect(
       formatCommunityReplayMeta({

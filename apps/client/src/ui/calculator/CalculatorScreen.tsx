@@ -1,0 +1,696 @@
+import {
+  type Tile as MTile,
+  type Meld,
+  faceKey,
+  formatHandNotation,
+  tileId,
+  tileLabel,
+} from '@mahjong/game-logic';
+import * as Clipboard from 'expo-clipboard';
+import { useRouter } from 'expo-router';
+import { useMemo, useState } from 'react';
+import { Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useI18n } from '../../i18n';
+import { Tile } from '../Tile';
+import { formatYakuTargets } from '../match/coachingHelpers';
+import { formatWaitShapeBadge } from '../match/waitShapeLabels';
+import { GlassCard } from '../menu/GlassCard';
+import { LobbyBackdrop } from '../menu/LobbyBackdrop';
+import { GlassButton, Pill } from '../menu/MenuButtons';
+import { ChevronLeftIcon } from '../menu/icons';
+import { MENU, TYPE, heading } from '../menu/theme';
+import {
+  CALCULATOR_PALETTE_GROUPS,
+  CALCULATOR_PRESETS,
+  CALCULATOR_WINDS,
+  type CalculatorContext,
+  DEFAULT_CALCULATOR_CONTEXT,
+  appendTileToHand,
+  countTileFaceCopies,
+  effectiveHandTileCount,
+  evaluateCalculatorNotation,
+  formatCalculatorWind,
+  removeConcealedTileAt,
+} from './calculatorHelpers';
+
+const EMPTY_TILES: readonly MTile[] = [];
+const EMPTY_MELDS: readonly Meld[] = [];
+
+/**
+ * `/calculator` — Interactive Hong Kong Mahjong Hand Calculator & Scoring Sandbox.
+ *
+ * Uses `parseHandNotation`, `formatHandNotation`, and `evaluateCustomHand` from
+ * `@mahjong/game-logic` with zero Three.js imports so the static route stays fast
+ * and completely decoupled from the 3D scene bundle.
+ */
+export function CalculatorScreen() {
+  const router = useRouter();
+  const { t, locale } = useI18n();
+  const { width } = useWindowDimensions();
+  const compact = width < 520;
+
+  const [notation, setNotation] = useState<string>(CALCULATOR_PRESETS[0]!.notation);
+  const [ctx, setCtx] = useState<CalculatorContext>(DEFAULT_CALCULATOR_CONTEXT);
+  const [copied, setCopied] = useState(false);
+
+  const evaluation = useMemo(() => evaluateCalculatorNotation(notation, ctx), [notation, ctx]);
+
+  const concealed = evaluation.kind === 'ok' ? evaluation.parsed.concealed : EMPTY_TILES;
+  const melds = evaluation.kind === 'ok' ? evaluation.parsed.melds : EMPTY_MELDS;
+  const faceCounts = useMemo(() => countTileFaceCopies(concealed, melds), [concealed, melds]);
+  const effectiveCount = effectiveHandTileCount(concealed, melds);
+
+  const onAddTile = (face: MTile) => {
+    const baseConcealed = evaluation.kind === 'ok' ? evaluation.parsed.concealed : [];
+    const baseMelds = evaluation.kind === 'ok' ? evaluation.parsed.melds : [];
+    const nextConcealed = appendTileToHand(baseConcealed, baseMelds, face);
+    if (!nextConcealed) return;
+    setNotation(formatHandNotation(nextConcealed, baseMelds));
+  };
+
+  const onRemoveTile = (index: number) => {
+    if (evaluation.kind !== 'ok') return;
+    const nextConcealed = removeConcealedTileAt(evaluation.parsed.concealed, index);
+    setNotation(formatHandNotation(nextConcealed, evaluation.parsed.melds));
+  };
+
+  const onCopyNotation = async () => {
+    const text = evaluation.kind === 'ok' ? evaluation.canonical : notation.trim();
+    if (!text) return;
+    try {
+      await Clipboard.setStringAsync(text);
+    } catch {
+      // Clipboard unavailable in restricted browser contexts; still acknowledge intent.
+    }
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
+  };
+
+  const paletteGroupLabel = (id: 'man' | 'pin' | 'sou' | 'honors'): string => {
+    if (id === 'man') return t.tilesFamilyMan;
+    if (id === 'pin') return t.tilesFamilyPin;
+    if (id === 'sou') return t.tilesFamilySou;
+    return `${t.tilesFamilyWinds} · ${t.tilesFamilyDragons}`;
+  };
+
+  const handTileW = compact ? 34 : 42;
+  const handTileH = Math.round(handTileW * 1.35);
+  const paletteTileW = compact ? 30 : 36;
+  const paletteTileH = Math.round(paletteTileW * 1.35);
+
+  return (
+    <View style={{ flex: 1, backgroundColor: MENU.void0 }}>
+      <LobbyBackdrop scene={false} backs={false} />
+      <SafeAreaView style={{ flex: 1, backgroundColor: 'transparent' }} edges={['top', 'bottom']}>
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={{
+            maxWidth: 920,
+            width: '100%',
+            alignSelf: 'center',
+            paddingHorizontal: compact ? 14 : 24,
+            paddingTop: 14,
+            paddingBottom: 48,
+            gap: 14,
+          }}
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Header */}
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+              flexWrap: 'wrap',
+            }}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 1 }}>
+              <GlassButton
+                size="sm"
+                testID="calculator-back-button"
+                accessibilityLabel={t.puzzleBackToLobby}
+                icon={<ChevronLeftIcon size={10} color={MENU.text2} />}
+                onPress={() => router.replace('/')}
+              >
+                {t.puzzleBackToLobby}
+              </GlassButton>
+              <View style={{ flexShrink: 1 }}>
+                <Text style={heading(compact ? 22 : 26)}>{t.handCalculator}</Text>
+                <Text style={[TYPE.small, { marginTop: 2 }]}>{t.handCalculatorSubtitle}</Text>
+              </View>
+            </View>
+            <Pill tone="gold">{`${effectiveCount} / 14`}</Pill>
+          </View>
+
+          {/* Presets + Notation Input */}
+          <GlassCard hover={false} style={{ padding: compact ? 14 : 18, gap: 12 }}>
+            <View style={{ gap: 6 }}>
+              <Text style={TYPE.label}>{t.calcPresetsLabel}</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                {CALCULATOR_PRESETS.map((preset) => {
+                  const active = notation.trim() === preset.notation;
+                  return (
+                    <Pressable
+                      key={preset.id}
+                      testID={`calculator-preset-${preset.id}`}
+                      accessibilityRole="button"
+                      onPress={() => setNotation(preset.notation)}
+                      style={({ pressed }) => ({
+                        paddingHorizontal: 11,
+                        paddingVertical: 6,
+                        borderRadius: 999,
+                        borderWidth: 1,
+                        borderColor: active ? MENU.goldEdge : MENU.hairline,
+                        backgroundColor: active ? MENU.goldTint : pressed ? MENU.fillHi : MENU.fill,
+                      })}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 12,
+                          fontWeight: active ? '800' : '600',
+                          color: active ? MENU.goldHi : MENU.text,
+                        }}
+                      >
+                        {locale === 'en' ? `${preset.labelZh} ${preset.labelEn}` : preset.labelZh}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+
+            <View style={{ gap: 6 }}>
+              <Text style={TYPE.label}>{t.calcNotationLabel}</Text>
+              <View
+                style={{
+                  flexDirection: compact ? 'column' : 'row',
+                  alignItems: compact ? 'stretch' : 'center',
+                  gap: 8,
+                }}
+              >
+                <TextInput
+                  testID="calculator-notation-input"
+                  value={notation}
+                  onChangeText={setNotation}
+                  placeholder={t.calcNotationPlaceholder}
+                  placeholderTextColor={MENU.text3}
+                  accessibilityLabel={t.calcNotationLabel}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  style={[
+                    TYPE.mono,
+                    {
+                      flex: 1,
+                      paddingHorizontal: 12,
+                      paddingVertical: 9,
+                      borderRadius: 12,
+                      borderWidth: 1,
+                      borderColor: evaluation.kind === 'error' ? '#e59a8b' : MENU.hairline,
+                      backgroundColor: MENU.fill,
+                      color: MENU.text,
+                      fontSize: 13,
+                    },
+                  ]}
+                />
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <GlassButton
+                    size="sm"
+                    testID="calculator-copy-notation"
+                    onPress={() => void onCopyNotation()}
+                    disabled={notation.trim().length === 0}
+                  >
+                    {copied ? t.calcCopied : t.calcCopyNotation}
+                  </GlassButton>
+                  <GlassButton
+                    size="sm"
+                    testID="calculator-clear"
+                    onPress={() => setNotation('')}
+                    disabled={notation.length === 0}
+                  >
+                    {t.calcClear}
+                  </GlassButton>
+                </View>
+              </View>
+            </View>
+
+            {/* Current Hand Strip */}
+            <View testID="calculator-hand" style={{ gap: 6 }}>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                }}
+              >
+                <Text style={TYPE.label}>{t.calcHandLabel}</Text>
+                {concealed.length > 0 ? (
+                  <Text style={[TYPE.small, { color: MENU.text3 }]}>{t.calcTapToRemoveHint}</Text>
+                ) : null}
+              </View>
+              {concealed.length === 0 && melds.length === 0 ? (
+                <Text style={[TYPE.small, { color: MENU.text3, paddingVertical: 6 }]}>
+                  {t.calcEmptyHandHint}
+                </Text>
+              ) : (
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    gap: 4,
+                  }}
+                >
+                  {concealed.map((tile, idx) => (
+                    <Pressable
+                      key={tileId(tile)}
+                      testID={`calculator-hand-tile-${idx}`}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Remove ${tileLabel(tile)}`}
+                      onPress={() => onRemoveTile(idx)}
+                      style={({ pressed }) => ({
+                        opacity: pressed ? 0.72 : 1,
+                      })}
+                    >
+                      <Tile tile={tile} width={handTileW} height={handTileH} />
+                    </Pressable>
+                  ))}
+                  {melds.map((meld) => (
+                    <View
+                      key={meld.tiles.map(tileId).join('-')}
+                      style={{
+                        flexDirection: 'row',
+                        gap: 2,
+                        marginLeft: 6,
+                        paddingHorizontal: 4,
+                        paddingVertical: 2,
+                        borderRadius: 8,
+                        borderWidth: 1,
+                        borderColor: MENU.hairline,
+                        backgroundColor: MENU.fill,
+                      }}
+                    >
+                      {meld.tiles.map((mt) => (
+                        <Tile
+                          key={tileId(mt)}
+                          tile={mt}
+                          width={Math.round(handTileW * 0.86)}
+                          height={Math.round(handTileH * 0.86)}
+                        />
+                      ))}
+                    </View>
+                  ))}
+                </View>
+              )}
+            </View>
+          </GlassCard>
+
+          {/* Context Toggles */}
+          <GlassCard hover={false} style={{ padding: compact ? 14 : 18, gap: 12 }}>
+            <View
+              style={{
+                flexDirection: 'row',
+                flexWrap: 'wrap',
+                gap: 14,
+                alignItems: 'flex-start',
+              }}
+            >
+              {/* Self-draw / Ron */}
+              <View style={{ gap: 6 }}>
+                <Text style={TYPE.label}>{`${t.calcSelfDraw} / ${t.calcRon}`}</Text>
+                <View
+                  accessibilityRole="radiogroup"
+                  accessibilityLabel={`${t.calcSelfDraw} / ${t.calcRon}`}
+                  style={{ flexDirection: 'row', gap: 6 }}
+                >
+                  {(
+                    [
+                      { id: 'selfdraw', value: true, label: t.calcSelfDraw },
+                      { id: 'ron', value: false, label: t.calcRon },
+                    ] as const
+                  ).map((opt) => {
+                    const active = ctx.selfDraw === opt.value;
+                    return (
+                      <Pressable
+                        key={opt.id}
+                        testID={`calculator-win-${opt.id}`}
+                        accessibilityRole="radio"
+                        accessibilityState={{ checked: active, selected: active }}
+                        aria-checked={active}
+                        onPress={() => setCtx((prev) => ({ ...prev, selfDraw: opt.value }))}
+                        style={chipStyle(active)}
+                      >
+                        <Text style={chipTextStyle(active)}>{opt.label}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+
+              {/* Seat Wind */}
+              <View style={{ gap: 6 }}>
+                <Text style={TYPE.label}>{t.calcSeatWind}</Text>
+                <View
+                  accessibilityRole="radiogroup"
+                  accessibilityLabel={t.calcSeatWind}
+                  style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}
+                >
+                  {CALCULATOR_WINDS.map((w) => {
+                    const active = ctx.seatWind === w;
+                    return (
+                      <Pressable
+                        key={w}
+                        testID={`calculator-seat-wind-${w}`}
+                        accessibilityRole="radio"
+                        accessibilityState={{ checked: active, selected: active }}
+                        aria-checked={active}
+                        onPress={() => setCtx((prev) => ({ ...prev, seatWind: w }))}
+                        style={chipStyle(active)}
+                      >
+                        <Text style={chipTextStyle(active)}>{formatCalculatorWind(w, locale)}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+
+              {/* Prevailing Wind */}
+              <View style={{ gap: 6 }}>
+                <Text style={TYPE.label}>{t.calcPrevailingWind}</Text>
+                <View
+                  accessibilityRole="radiogroup"
+                  accessibilityLabel={t.calcPrevailingWind}
+                  style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}
+                >
+                  {CALCULATOR_WINDS.map((w) => {
+                    const active = ctx.prevailingWind === w;
+                    return (
+                      <Pressable
+                        key={w}
+                        testID={`calculator-round-wind-${w}`}
+                        accessibilityRole="radio"
+                        accessibilityState={{ checked: active, selected: active }}
+                        aria-checked={active}
+                        onPress={() => setCtx((prev) => ({ ...prev, prevailingWind: w }))}
+                        style={chipStyle(active)}
+                      >
+                        <Text style={chipTextStyle(active)}>{formatCalculatorWind(w, locale)}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            </View>
+
+            {/* Rules switches */}
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              <Pressable
+                testID="calculator-toggle-extended"
+                accessibilityRole="switch"
+                accessibilityState={{ checked: ctx.extendedYaku }}
+                aria-checked={ctx.extendedYaku}
+                onPress={() => setCtx((prev) => ({ ...prev, extendedYaku: !prev.extendedYaku }))}
+                style={chipStyle(ctx.extendedYaku)}
+              >
+                <Text style={chipTextStyle(ctx.extendedYaku)}>
+                  {`${t.calcExtendedYaku}: ${ctx.extendedYaku ? 'ON' : 'OFF'}`}
+                </Text>
+              </Pressable>
+              <Pressable
+                testID="calculator-toggle-hkexp"
+                accessibilityRole="switch"
+                accessibilityState={{ checked: ctx.hkExponential }}
+                aria-checked={ctx.hkExponential}
+                onPress={() => setCtx((prev) => ({ ...prev, hkExponential: !prev.hkExponential }))}
+                style={chipStyle(ctx.hkExponential)}
+              >
+                <Text style={chipTextStyle(ctx.hkExponential)}>
+                  {`${t.calcHkExponential}: ${ctx.hkExponential ? 'ON' : 'OFF'}`}
+                </Text>
+              </Pressable>
+            </View>
+          </GlassCard>
+
+          {/* Live Evaluation Result */}
+          <GlassCard
+            hover={false}
+            testID="calculator-result"
+            style={{ padding: compact ? 14 : 18, gap: 12 }}
+          >
+            {evaluation.kind === 'empty' ? (
+              <Text style={[TYPE.body, { color: MENU.text2 }]}>{t.calcEmptyHandHint}</Text>
+            ) : evaluation.kind === 'error' ? (
+              <Text
+                testID="calculator-error"
+                style={{ fontSize: 13, fontWeight: '700', color: '#e59a8b' }}
+              >
+                {evaluation.message}
+              </Text>
+            ) : evaluation.result.mode === 'win' ? (
+              <View testID="calculator-mode-win" style={{ gap: 10 }}>
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    gap: 8,
+                  }}
+                >
+                  <Pill tone="gold">{t.calcModeWin}</Pill>
+                  <Pill tone="gold">{`${evaluation.result.faan} ${t.tenpaiFaanUnit}`}</Pill>
+                  <Pill tone={evaluation.result.meetsFaanMin ? 'success' : 'neutral'}>
+                    {evaluation.result.meetsFaanMin ? t.calcMeetsMinFaan : t.calcBelowMinFaan}
+                  </Pill>
+                  <Pill>{`${t.calcPayoutLabel}: +${evaluation.result.winnerPoints}`}</Pill>
+                </View>
+
+                <View style={{ gap: 6 }}>
+                  {evaluation.result.entries.map((entry) => (
+                    <View
+                      key={`${entry.name}-${entry.faan}`}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 10,
+                        paddingHorizontal: 12,
+                        paddingVertical: 8,
+                        borderRadius: 10,
+                        borderWidth: 1,
+                        borderColor: MENU.hairline,
+                        backgroundColor: MENU.fill,
+                      }}
+                    >
+                      <Text style={{ fontSize: 13, fontWeight: '700', color: MENU.text }}>
+                        {locale === 'en' ? `${entry.name} · ${entry.english}` : entry.name}
+                      </Text>
+                      <Text style={[TYPE.mono, { fontWeight: '800', color: MENU.goldHi }]}>
+                        {`+${entry.faan} ${t.tenpaiFaanUnit}`}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              </View>
+            ) : evaluation.result.mode === 'waiting' ? (
+              <View testID="calculator-mode-waiting" style={{ gap: 10 }}>
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    gap: 8,
+                  }}
+                >
+                  <Pill>{t.calcModeWaiting}</Pill>
+                  <Pill tone={evaluation.result.shanten === 0 ? 'gold' : 'neutral'}>
+                    {evaluation.result.shanten === 0
+                      ? t.calcTenpaiLabel
+                      : `${t.calcShantenLabel}: ${evaluation.result.shanten}`}
+                  </Pill>
+                  {evaluation.result.waitShape ? (
+                    <Pill tone="gold">
+                      {formatWaitShapeBadge(evaluation.result.waitShape.kind, locale)}
+                    </Pill>
+                  ) : null}
+                </View>
+
+                {evaluation.result.waitBreakdown.length > 0 ? (
+                  <View style={{ gap: 6 }}>
+                    <Text style={TYPE.label}>{t.calcWaitsLabel}</Text>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                      {evaluation.result.waitBreakdown.map((w) => (
+                        <View
+                          key={faceKey(w.face)}
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 8,
+                            paddingHorizontal: 10,
+                            paddingVertical: 6,
+                            borderRadius: 12,
+                            borderWidth: 1,
+                            borderColor: MENU.hairline,
+                            backgroundColor: MENU.fill,
+                          }}
+                        >
+                          <Tile tile={w.face} width={28} height={38} />
+                          <View style={{ gap: 2 }}>
+                            <Text style={{ fontSize: 12, fontWeight: '800', color: MENU.text }}>
+                              {`${t.calcRon} ${w.ronFaan} · ${t.calcSelfDraw} ${w.tsumoFaan}`}
+                            </Text>
+                            <Text style={[TYPE.small, { color: MENU.text3 }]}>
+                              {`${w.remainingCopies} ${t.tenpaiLeftSuffix}`}
+                            </Text>
+                          </View>
+                        </View>
+                      ))}
+                    </View>
+                  </View>
+                ) : (
+                  <Text style={TYPE.small}>{t.calcNoWaitsHint}</Text>
+                )}
+
+                {evaluation.result.yakuTargets.length > 0 ? (
+                  <View style={{ gap: 6 }}>
+                    <Text style={TYPE.label}>{t.calcYakuTargetsLabel}</Text>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                      {formatYakuTargets(evaluation.result.yakuTargets, locale, 3).map((label) => (
+                        <Pill key={label}>{label}</Pill>
+                      ))}
+                    </View>
+                  </View>
+                ) : null}
+              </View>
+            ) : (
+              <View testID="calculator-mode-discard" style={{ gap: 10 }}>
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    gap: 8,
+                  }}
+                >
+                  <Pill>{t.calcModeDiscard}</Pill>
+                  <Pill tone="neutral">
+                    {`${t.calcShantenLabel}: ${evaluation.result.shanten}`}
+                  </Pill>
+                </View>
+
+                <View style={{ gap: 6 }}>
+                  <Text style={TYPE.label}>{t.calcBestDiscardsLabel}</Text>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                    {evaluation.result.ranked.slice(0, 5).map((cand, idx) => (
+                      <View
+                        key={faceKey(cand.tile)}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 8,
+                          paddingHorizontal: 10,
+                          paddingVertical: 6,
+                          borderRadius: 12,
+                          borderWidth: 1,
+                          borderColor: idx === 0 ? MENU.goldEdge : MENU.hairline,
+                          backgroundColor: idx === 0 ? MENU.goldTint : MENU.fill,
+                        }}
+                      >
+                        <Tile tile={cand.tile} width={28} height={38} />
+                        <View style={{ gap: 2 }}>
+                          <Text
+                            style={{
+                              fontSize: 12,
+                              fontWeight: '800',
+                              color: idx === 0 ? MENU.goldHi : MENU.text,
+                            }}
+                          >
+                            {cand.shanten === 0
+                              ? t.calcTenpaiLabel
+                              : `${t.calcShantenLabel} ${cand.shanten}`}
+                          </Text>
+                          <Text style={[TYPE.small, { color: MENU.text2 }]}>
+                            {`${cand.ukeire} ${t.calcUkeireUnit}`}
+                          </Text>
+                        </View>
+                      </View>
+                    ))}
+                  </View>
+                </View>
+
+                {evaluation.result.yakuTargets.length > 0 ? (
+                  <View style={{ gap: 6 }}>
+                    <Text style={TYPE.label}>{t.calcYakuTargetsLabel}</Text>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                      {formatYakuTargets(evaluation.result.yakuTargets, locale, 3).map((label) => (
+                        <Pill key={label}>{label}</Pill>
+                      ))}
+                    </View>
+                  </View>
+                ) : null}
+              </View>
+            )}
+          </GlassCard>
+
+          {/* 34-tile tap-to-add palette */}
+          <GlassCard
+            hover={false}
+            testID="calculator-palette"
+            style={{ padding: compact ? 14 : 18, gap: 12 }}
+          >
+            <Text style={TYPE.label}>{t.calcPaletteLabel}</Text>
+            {CALCULATOR_PALETTE_GROUPS.map((group) => (
+              <View key={group.id} style={{ gap: 6 }}>
+                <Text style={[TYPE.small, { color: MENU.text2, fontWeight: '700' }]}>
+                  {paletteGroupLabel(group.id)}
+                </Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5 }}>
+                  {group.tiles.map((face) => {
+                    const count = faceCounts.get(faceKey(face)) ?? 0;
+                    const disabled = count >= 4 || effectiveCount >= 14;
+                    return (
+                      <Pressable
+                        key={faceKey(face)}
+                        testID={`calculator-palette-${faceKey(face)}`}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Add ${tileLabel(face)}`}
+                        accessibilityState={{ disabled }}
+                        disabled={disabled}
+                        onPress={() => onAddTile(face)}
+                        style={({ pressed }) => ({
+                          opacity: disabled ? 0.32 : pressed ? 0.78 : 1,
+                        })}
+                      >
+                        <Tile tile={face} width={paletteTileW} height={paletteTileH} />
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            ))}
+          </GlassCard>
+        </ScrollView>
+      </SafeAreaView>
+    </View>
+  );
+}
+
+function chipStyle(active: boolean) {
+  return {
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: active ? MENU.goldEdge : MENU.hairline,
+    backgroundColor: active ? MENU.goldTint : MENU.fill,
+  } as const;
+}
+
+function chipTextStyle(active: boolean) {
+  return {
+    fontSize: 12,
+    fontWeight: active ? ('800' as const) : ('600' as const),
+    color: active ? MENU.goldHi : MENU.text2,
+  };
+}

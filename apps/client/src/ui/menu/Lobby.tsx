@@ -240,9 +240,22 @@ function DesktopLobby() {
       <GoldButton full onPress={transport.joinSolo} occlude>
         {t.playVsBots}
       </GoldButton>
-      <GlassButton full testID="daily-puzzle-button" onPress={() => router.push('/puzzle')}>
-        {t.dailyPuzzle}
-      </GlassButton>
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <GlassButton
+          style={{ flex: 1 }}
+          testID="daily-puzzle-button"
+          onPress={() => router.push('/puzzle')}
+        >
+          {t.dailyPuzzle}
+        </GlassButton>
+        <GlassButton
+          style={{ flex: 1 }}
+          testID="hand-calculator-button"
+          onPress={() => router.push('/calculator')}
+        >
+          {t.handCalculator}
+        </GlassButton>
+      </View>
     </ModeCard>
   );
 
