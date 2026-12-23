@@ -1,0 +1,323 @@
+import type { Tile as MTile } from '@mahjong/game-logic';
+import { useRouter } from 'expo-router';
+import { useState } from 'react';
+import { Pressable, Text, View, useWindowDimensions } from 'react-native';
+import { useI18n } from '../../i18n';
+import {
+  DAILY_MODES,
+  type DailyMode,
+  previousDateKey,
+  usePuzzleStreak,
+} from '../../state/puzzle-streak';
+import { Tile } from '../Tile';
+import { GlassButton } from '../menu/MenuButtons';
+import { CheckIcon, ChevronLeftIcon, DiceIcon, TrophyIcon } from '../menu/icons';
+import { HOVER_TRANSITION, MENU, TYPE, heading, webStyle } from '../menu/theme';
+
+export const practiceFor = {
+  'daily-discard': 'random-discard',
+  'daily-waits': 'random-waits',
+  'daily-claim': 'random-claim',
+  'daily-score': 'practice-score',
+} as const satisfies Record<DailyMode, string>;
+export type Mode = DailyMode | (typeof practiceFor)[DailyMode] | 'skill-drills';
+const symbols: Record<DailyMode, MTile> = {
+  'daily-discard': { kind: 'suit', suit: 'man', rank: 1, copy: 0 },
+  'daily-waits': { kind: 'suit', suit: 'pin', rank: 5, copy: 0 },
+  'daily-claim': { kind: 'honor', honor: 'Z', copy: 0 },
+  'daily-score': { kind: 'suit', suit: 'sou', rank: 8, copy: 0 },
+};
+
+export function PuzzleModes({
+  mode,
+  dateKey,
+  onChange,
+}: { mode: Mode; dateKey: string; onChange: (mode: Mode) => void }) {
+  const { t, locale } = useI18n();
+  const router = useRouter();
+  const { width } = useWindowDimensions();
+  const compact = width < 840;
+  const streak = usePuzzleStreak((s) => s.streak);
+  const today = streak.lastSolvedDate === dateKey;
+  const current =
+    today || streak.lastSolvedDate === previousDateKey(dateKey) ? streak.currentStreak : 0;
+  const completed = today ? (streak.solvedModes ?? []) : [];
+  const labels = {
+    'daily-discard': t.bestDiscardChallenge,
+    'daily-waits': t.findWaitsChallenge,
+    'daily-claim': t.claimOrPassChallenge,
+    'daily-score': t.scoreTheHandChallenge,
+  };
+  const date = new Date(`${dateKey}T12:00:00`).toLocaleDateString(
+    locale === 'en' ? 'en-GB' : locale,
+    { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' },
+  );
+  return (
+    <>
+      <View
+        style={{
+          flexDirection: 'row',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 6,
+          flexWrap: 'wrap',
+        }}
+      >
+        <GlassButton
+          size="sm"
+          testID="puzzle-back-button"
+          icon={<ChevronLeftIcon size={12} color={MENU.text2} />}
+          onPress={() => router.replace('/')}
+        >
+          {t.puzzleBackToLobby}
+        </GlassButton>
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 7,
+            paddingHorizontal: 12,
+            paddingVertical: 7,
+            backgroundColor: MENU.goldTint,
+            borderRadius: 99,
+            borderWidth: 1,
+            borderColor: MENU.goldEdge,
+          }}
+        >
+          <TrophyIcon size={15} color={MENU.goldHi} />
+          <Text style={[TYPE.small, { color: MENU.goldHi, fontWeight: '700' }]}>
+            {t.puzzleStreak} {current}
+          </Text>
+          <Text style={[TYPE.small, { color: MENU.text2 }]}>
+            · {t.puzzleBest} {streak.bestStreak}
+          </Text>
+        </View>
+      </View>
+      <View
+        pointerEvents="box-none"
+        style={{ alignItems: 'center', gap: 7, marginTop: compact ? -4 : -32 }}
+      >
+        <View pointerEvents="none" style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <View style={{ height: 1, width: 38, backgroundColor: MENU.goldEdge }} />
+          <Text style={[TYPE.label, { color: MENU.goldHi }]}>{date}</Text>
+          <View style={{ height: 1, width: 38, backgroundColor: MENU.goldEdge }} />
+        </View>
+        <Text accessibilityRole="header" style={heading(compact ? 34 : 44)}>
+          {t.dailyPuzzle}
+        </Text>
+      </View>
+      <View accessibilityRole="radiogroup" accessibilityLabel={t.puzzleMode} style={{ gap: 12 }}>
+        <View
+          style={{
+            flexDirection: 'row',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 6,
+            flexWrap: 'wrap',
+          }}
+        >
+          <Text style={[TYPE.label, { letterSpacing: compact ? 1 : 1.6, color: MENU.text }]}>
+            {t.puzzleChallenges}
+          </Text>
+          <View style={{ flexDirection: 'row', gap: 5, alignItems: 'center' }}>
+            {DAILY_MODES.map((id) => (
+              <View
+                key={id}
+                style={{
+                  width: compact ? 12 : 22,
+                  height: 5,
+                  borderRadius: 5,
+                  backgroundColor: completed.includes(id) ? MENU.goldHi : MENU.hairline,
+                }}
+              />
+            ))}
+            <Text
+              accessibilityLiveRegion="polite"
+              style={[TYPE.small, { marginLeft: 4, color: MENU.goldHi, fontWeight: '700' }]}
+            >
+              {completed.length} / 4
+            </Text>
+          </View>
+        </View>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: compact ? 8 : 12 }}>
+          {DAILY_MODES.map((id) => (
+            <Challenge
+              key={id}
+              id={id}
+              compact={compact}
+              label={labels[id]}
+              active={mode === id}
+              solved={completed.includes(id)}
+              onPress={() => onChange(id)}
+            />
+          ))}
+        </View>
+        <View
+          style={{
+            flexDirection: compact ? 'column' : 'row',
+            gap: compact ? 6 : 12,
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            paddingVertical: compact ? 6 : 10,
+          }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+            <DiceIcon size={16} color={MENU.goldHi} />
+            <Text style={[TYPE.label, { letterSpacing: 1 }]}>{t.puzzlePractice}</Text>
+          </View>
+          <View
+            style={{
+              flexDirection: 'row',
+              flexWrap: 'wrap',
+              flexShrink: 1,
+              justifyContent: 'center',
+              gap: 4,
+            }}
+          >
+            {DAILY_MODES.map((id) => {
+              const next = practiceFor[id];
+              return (
+                <ModeChip
+                  key={next}
+                  active={mode === next}
+                  label={labels[id]}
+                  name={`${t.puzzleTraining}: ${labels[id]}`}
+                  onPress={() => onChange(next)}
+                  testID={`puzzle-mode-${next}`}
+                />
+              );
+            })}
+            <ModeChip
+              active={mode === 'skill-drills'}
+              label={t.skillDrillsMode}
+              onPress={() => onChange('skill-drills')}
+              testID="puzzle-mode-skill-drills"
+            />
+          </View>
+        </View>
+      </View>
+    </>
+  );
+}
+
+function Challenge({
+  id,
+  compact,
+  active,
+  solved,
+  label,
+  onPress,
+}: {
+  id: DailyMode;
+  compact: boolean;
+  active: boolean;
+  solved: boolean;
+  label: string;
+  onPress: () => void;
+}) {
+  const { t } = useI18n();
+  const [hover, setHover] = useState(false);
+  return (
+    <Pressable
+      testID={`puzzle-mode-${id}`}
+      onPress={onPress}
+      accessibilityRole="radio"
+      accessibilityLabel={`${t.puzzleDaily}: ${label}${solved ? ` · ${t.puzzleTodaySolved}` : ''}`}
+      accessibilityState={{ selected: active, checked: active }}
+      aria-checked={active}
+      onHoverIn={() => setHover(true)}
+      onHoverOut={() => setHover(false)}
+      style={({ pressed }) => ({
+        flexGrow: 1,
+        flexBasis: compact ? '46%' : '22%',
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingHorizontal: compact ? 7 : 16,
+        paddingVertical: compact ? 12 : 20,
+        gap: compact ? 5 : 13,
+        backgroundColor: active ? '#275945' : hover ? MENU.fillHi : '#182d26',
+        borderRadius: 14,
+        borderWidth: 1,
+        borderColor: active ? MENU.goldHi : hover ? MENU.goldEdge : MENU.hairline,
+        boxShadow: active ? '0px 4px 16px rgba(216,168,90,0.12)' : MENU.shadowSoft,
+        ...webStyle({
+          backgroundImage: 'linear-gradient(125deg, rgba(255,242,196,0.07), transparent 75%)',
+        }),
+        ...HOVER_TRANSITION,
+        transform: [{ translateY: pressed ? 1 : hover ? -2 : 0 }],
+      })}
+    >
+      <View aria-hidden style={{ transform: [{ rotate: '-9deg' }] }}>
+        <Tile
+          tile={symbols[id]}
+          width={compact ? 22 : 28}
+          height={compact ? 31 : 39}
+          elevation="hand"
+        />
+      </View>
+      <Text
+        style={[
+          TYPE.sans,
+          {
+            flex: 1,
+            fontSize: compact ? 12 : 15,
+            fontWeight: '700',
+            color: active ? '#ffe1a6' : MENU.text,
+          },
+        ]}
+      >
+        {label}
+      </Text>
+      <View
+        style={{
+          width: 16,
+          height: 16,
+          borderRadius: 8,
+          alignItems: 'center',
+          justifyContent: 'center',
+          borderWidth: 1,
+          borderColor: solved ? MENU.gold : MENU.text4,
+          backgroundColor: solved ? MENU.goldHi : 'rgba(0,0,0,0.15)',
+        }}
+      >
+        {solved ? <CheckIcon size={11} color={MENU.goldInk} /> : null}
+      </View>
+    </Pressable>
+  );
+}
+
+export function ModeChip({
+  active,
+  label,
+  name,
+  onPress,
+  testID,
+}: { active: boolean; label: string; name?: string; onPress: () => void; testID: string }) {
+  const [hover, setHover] = useState(false);
+  return (
+    <Pressable
+      testID={testID}
+      onPress={onPress}
+      accessibilityRole="radio"
+      accessibilityLabel={name ?? label}
+      accessibilityState={{ selected: active, checked: active }}
+      aria-checked={active}
+      onHoverIn={() => setHover(true)}
+      onHoverOut={() => setHover(false)}
+      style={({ pressed }) => ({
+        paddingHorizontal: 9,
+        minHeight: 34,
+        justifyContent: 'center',
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: active ? MENU.goldEdge : 'transparent',
+        backgroundColor: active ? MENU.goldTint : pressed || hover ? MENU.fillHi : MENU.fill,
+        ...HOVER_TRANSITION,
+      })}
+    >
+      <Text style={[TYPE.small, { fontWeight: '600', color: active ? MENU.goldHi : MENU.text2 }]}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}

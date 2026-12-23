@@ -127,6 +127,34 @@ export interface MessageCatalog {
   replaysCommunityOffline: string;
   replaysCommunitySearchPlaceholder: string;
   replaysViewsSuffix: string;
+  puzzleChallenges: string;
+  puzzlePractice: string;
+  puzzleMode: string;
+  puzzleDaily: string;
+  puzzleTraining: string;
+  puzzleStreak: string;
+  puzzleBest: string;
+  puzzleClose: string;
+  puzzleMissed: string;
+  puzzleOptimalCall: string;
+  puzzleBestCall: string;
+  puzzleDiscard: string;
+  puzzleWait: string;
+  puzzleHonors: string;
+  puzzleLive: string;
+  puzzleMin: string;
+  puzzleWall: string;
+  puzzleRound: string;
+  puzzleSeat: string;
+  puzzleSelected: string;
+  puzzleTenpai: string;
+  puzzleNext: string;
+  puzzleDiscardNote: string;
+  puzzleClaimWin: string;
+  puzzleClaimPass: string;
+  puzzleClaimPeng: string;
+  puzzleClaimChi: string;
+  puzzleClaimGang: string;
   puzzleBestDiscardTitle: string;
   puzzleBestDiscardSubtitle: string;
   puzzleFindWaitsTitle: string;
@@ -473,16 +501,44 @@ const EN: MessageCatalog = {
   replaysCommunityOffline: 'Community replays unavailable',
   replaysCommunitySearchPlaceholder: 'Search shared replays…',
   replaysViewsSuffix: 'views',
+  puzzleChallenges: 'Today’s daily challenges',
+  puzzlePractice: 'Practice & skill drills',
+  puzzleMode: 'Puzzle mode',
+  puzzleDaily: 'Daily',
+  puzzleTraining: 'Practice',
+  puzzleStreak: 'Streak',
+  puzzleBest: 'Best',
+  puzzleClose: 'Close',
+  puzzleMissed: 'Missed',
+  puzzleOptimalCall: 'Optimal call:',
+  puzzleBestCall: 'Best call was',
+  puzzleDiscard: 'Discard',
+  puzzleWait: 'Wait',
+  puzzleHonors: 'Honors',
+  puzzleLive: 'live',
+  puzzleMin: 'Minimum',
+  puzzleWall: 'Wall remaining',
+  puzzleRound: 'Round',
+  puzzleSeat: 'Seat',
+  puzzleSelected: 'selected',
+  puzzleTenpai: 'Tenpai',
+  puzzleNext: 'Next puzzle',
+  puzzleDiscardNote: 'Keep shanten low and leave as many improving tiles as possible.',
+  puzzleClaimWin: 'Win immediately with the discarded tile.',
+  puzzleClaimPass: 'Keep the hand closed to preserve its scoring potential.',
+  puzzleClaimPeng: 'Secure a valuable triplet and advance the hand.',
+  puzzleClaimChi: 'Complete a sequence and advance the hand.',
+  puzzleClaimGang: 'Make a kong and draw a replacement tile.',
   puzzleBestDiscardTitle: 'Best Discard (14 tiles)',
   puzzleBestDiscardSubtitle:
-    'Tap the tile you would discard to maximize shanten and live tile acceptance (ukeire).',
+    'Tap a tile to discard. Minimize shanten, then maximize live draws (ukeire).',
   puzzleFindWaitsTitle: 'Find All Waits (13 tiles · Tenpai)',
   puzzleFindWaitsSubtitle:
     'This hand is ready (tenpai). Select every winning wait tile below, then check your answer.',
   puzzleCheckWaits: 'Check waits',
   puzzleNextRandom: 'Next random puzzle',
   puzzleBackToLobby: 'Lobby',
-  puzzleTodaySolved: 'Today solved',
+  puzzleTodaySolved: 'Solved today',
   reviewAccuracy: 'Decision accuracy',
   reviewKeyMoments: 'Key moments',
   reviewNoMistakes: 'No major mistakes detected for this seat.',
@@ -800,6 +856,34 @@ const ZH_HK: MessageCatalog = {
   replaysCommunityOffline: '暫時無法連線至社群回放',
   replaysCommunitySearchPlaceholder: '搜尋社群回放…',
   replaysViewsSuffix: '次觀看',
+  puzzleChallenges: '今日四題',
+  puzzlePractice: '練習與專項訓練',
+  puzzleMode: '題目模式',
+  puzzleDaily: '每日',
+  puzzleTraining: '練習',
+  puzzleStreak: '連續日數',
+  puzzleBest: '最高',
+  puzzleClose: '差一點',
+  puzzleMissed: '未答中',
+  puzzleOptimalCall: '最佳選擇：',
+  puzzleBestCall: '最佳選擇是',
+  puzzleDiscard: '打出',
+  puzzleWait: '聽牌',
+  puzzleHonors: '字牌',
+  puzzleLive: '隻有效進張',
+  puzzleMin: '起糊',
+  puzzleWall: '牌牆餘牌',
+  puzzleRound: '圈風',
+  puzzleSeat: '門風',
+  puzzleSelected: '已選',
+  puzzleTenpai: '聽牌',
+  puzzleNext: '下一題',
+  puzzleDiscardNote: '先減少向聽數，再保留最多有效進張。',
+  puzzleClaimWin: '這張捨牌可即時食糊。',
+  puzzleClaimPass: '保持門清，保留足夠番數的機會。',
+  puzzleClaimPeng: '碰出有價值的刻子，加快成手。',
+  puzzleClaimChi: '上牌組成順子，加快成手。',
+  puzzleClaimGang: '開槓後可補牌。',
   puzzleBestDiscardTitle: '最佳何切（14 隻）',
   puzzleBestDiscardSubtitle: '點選你會打出的牌，以追求最少向聽數與最多有效進張。',
   puzzleFindWaitsTitle: '找出所有聽牌（13 隻 · 聽牌）',
@@ -965,7 +1049,7 @@ const ZH_HK: MessageCatalog = {
   replaysDownloadFile: '下載 .json',
   replaysDownloadedToast: '已下載回放 JSON 檔案',
   compareWhyOptimalTitle: '為何最佳捨牌更優勝？',
-  compareOptimalLabel: '最佳捨牌',
+  compareOptimalLabel: '最佳',
   compareYourPickLabel: '你的選擇',
   compareActualPlayLabel: '實戰打出',
   compareShantenCol: '向聽',
@@ -1121,6 +1205,34 @@ const ZH_HANS: MessageCatalog = {
   replaysCommunityOffline: '暂时无法连接社区回放',
   replaysCommunitySearchPlaceholder: '搜索社区回放…',
   replaysViewsSuffix: '次观看',
+  puzzleChallenges: '今日四题',
+  puzzlePractice: '练习与专项训练',
+  puzzleMode: '题目模式',
+  puzzleDaily: '每日',
+  puzzleTraining: '练习',
+  puzzleStreak: '连续天数',
+  puzzleBest: '最高',
+  puzzleClose: '差一点',
+  puzzleMissed: '未答对',
+  puzzleOptimalCall: '最佳选择：',
+  puzzleBestCall: '最佳选择是',
+  puzzleDiscard: '打出',
+  puzzleWait: '听牌',
+  puzzleHonors: '字牌',
+  puzzleLive: '张有效进张',
+  puzzleMin: '起和',
+  puzzleWall: '牌墙余牌',
+  puzzleRound: '圈风',
+  puzzleSeat: '门风',
+  puzzleSelected: '已选',
+  puzzleTenpai: '听牌',
+  puzzleNext: '下一题',
+  puzzleDiscardNote: '先减少向听数，再保留最多有效进张。',
+  puzzleClaimWin: '这张舍牌可以直接和牌。',
+  puzzleClaimPass: '保持门清，保留足够番数的机会。',
+  puzzleClaimPeng: '碰出有价值的刻子，加快成手。',
+  puzzleClaimChi: '吃牌组成顺子，加快成手。',
+  puzzleClaimGang: '开杠后可以补牌。',
   puzzleBestDiscardTitle: '最佳何切（14 张）',
   puzzleBestDiscardSubtitle: '点击你要打出的牌，追求最少向听数与最多有效进张。',
   puzzleFindWaitsTitle: '找出所有听牌（13 张 · 听牌）',
@@ -1286,7 +1398,7 @@ const ZH_HANS: MessageCatalog = {
   replaysDownloadFile: '下载 .json',
   replaysDownloadedToast: '已下载回放 JSON 文件',
   compareWhyOptimalTitle: '为何最优舍牌更好？',
-  compareOptimalLabel: '最优舍牌',
+  compareOptimalLabel: '最优',
   compareYourPickLabel: '你的选择',
   compareActualPlayLabel: '实战打出',
   compareShantenCol: '向听',
