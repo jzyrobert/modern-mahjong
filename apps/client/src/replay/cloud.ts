@@ -3,6 +3,7 @@ import {
   type Event as EngineEvent,
   decodeFrameDeltas,
   encodeFrameDeltas,
+  validateCompactFrameStream,
 } from '@mahjong/game-logic';
 import {
   type CloudReplayCreateResponse,
@@ -12,6 +13,7 @@ import {
   type CloudReplaySummary,
   REPLAY_ID_RE,
   REPLAY_MAX_BYTES,
+  REPLAY_MAX_FRAMES,
 } from '@mahjong/protocol';
 import { toHttpHost } from '../net/quick-match';
 import type { ReplayFrame, ReplayRecord } from './types';
@@ -173,39 +175,53 @@ function isRecordObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+export type CloudReplayDecodeResult =
+  | { ok: true; record: ReplayRecord }
+  | { ok: false; error: string };
+
 /**
- * Transparently decode either a `delta-v1` compact cloud replay payload or a
- * legacy `'full'` replay envelope back into a canonical `ReplayRecord`.
- * Returns `null` if the payload is malformed or fails lossless delta decoding.
+ * Transparently validate and decode either a `delta-v1` compact cloud replay
+ * payload (via non-throwing `validateCompactFrameStream` before `decodeFrameDeltas`)
+ * or a legacy `'full'` replay envelope back into a canonical `ReplayRecord`.
  */
-export function decodeCloudReplayPayload(payload: unknown): ReplayRecord | null {
-  if (!isRecordObject(payload)) return null;
+export function decodeCloudReplayPayloadResult(payload: unknown): CloudReplayDecodeResult {
+  if (!isRecordObject(payload)) {
+    return { ok: false, error: 'Shared replay payload is malformed.' };
+  }
   const rawRecord = payload.record;
-  if (!isRecordObject(rawRecord)) return null;
+  if (!isRecordObject(rawRecord)) {
+    return { ok: false, error: 'Shared replay payload is missing record data.' };
+  }
   const header = rawRecord.header as ReplayRecord['header'] | undefined;
   const bookmarks = rawRecord.bookmarks as ReplayRecord['bookmarks'] | undefined;
   if (!header || !isRecordObject(header) || !Array.isArray(bookmarks)) {
-    return null;
+    return { ok: false, error: 'Shared replay header or bookmarks are malformed.' };
   }
 
   if (payload.encoding === 'delta-v1') {
     const compact = payload.compactFrames;
-    if (!isRecordObject(compact)) return null;
+    if (!isRecordObject(compact)) {
+      return { ok: false, error: 'Compact replay payload is missing frame stream data.' };
+    }
     const streamCandidate = isRecordObject(compact.stream) ? compact.stream : compact;
+    const validated = validateCompactFrameStream(streamCandidate, { maxFrames: REPLAY_MAX_FRAMES });
+    if (!validated.ok) {
+      return { ok: false, error: `Compact replay stream is invalid: ${validated.error}` };
+    }
+
     const metaList = Array.isArray(compact.meta)
       ? (compact.meta as CompactReplayFrameMeta[])
       : Array.isArray(rawRecord.frameMeta)
         ? (rawRecord.frameMeta as CompactReplayFrameMeta[])
         : null;
 
-    let states: ReturnType<typeof decodeFrameDeltas>;
-    try {
-      states = decodeFrameDeltas(streamCandidate as unknown as CompactFrameStream);
-    } catch {
-      return null;
+    const states = decodeFrameDeltas(validated.stream);
+    if (states.length === 0) {
+      return { ok: false, error: 'Compact replay stream contains no frames.' };
     }
-    if (states.length === 0) return null;
-    if (metaList !== null && metaList.length !== states.length) return null;
+    if (metaList !== null && metaList.length !== states.length) {
+      return { ok: false, error: 'Compact replay frame metadata length mismatch.' };
+    }
 
     const frames: ReplayFrame[] = states.map((state, idx) => {
       const m = metaList?.[idx];
@@ -216,14 +232,24 @@ export function decodeCloudReplayPayload(payload: unknown): ReplayRecord | null 
         events: Array.isArray(m?.events) ? m.events : [],
       };
     });
-    return { header, frames, bookmarks };
+    return { ok: true, record: { header, frames, bookmarks } };
   }
 
   const frames = rawRecord.frames as ReplayRecord['frames'] | undefined;
   if (!Array.isArray(frames) || frames.length === 0) {
-    return null;
+    return { ok: false, error: 'Shared replay payload has no frames.' };
   }
-  return { header, frames, bookmarks };
+  return { ok: true, record: { header, frames, bookmarks } };
+}
+
+/**
+ * Transparently decode either a `delta-v1` compact cloud replay payload or a
+ * legacy `'full'` replay envelope back into a canonical `ReplayRecord`.
+ * Returns `null` if the payload is malformed or fails validation.
+ */
+export function decodeCloudReplayPayload(payload: unknown): ReplayRecord | null {
+  const res = decodeCloudReplayPayloadResult(payload);
+  return res.ok ? res.record : null;
 }
 
 /**
@@ -332,16 +358,16 @@ export async function fetchCloudReplay(
       return { ok: false, error: `Could not load shared replay (HTTP ${res.status}).` };
     }
     const data = (await res.json()) as Partial<CloudReplayResponse>;
-    const record = decodeCloudReplayPayload(data.payload);
-    if (!record) {
-      return { ok: false, error: 'Shared replay payload is malformed.' };
+    const decoded = decodeCloudReplayPayloadResult(data.payload);
+    if (!decoded.ok) {
+      return { ok: false, error: decoded.error };
     }
     return {
       ok: true,
       id: typeof data.id === 'string' ? data.id : trimmed,
       title: typeof data.title === 'string' ? data.title : null,
       views: typeof data.views === 'number' ? data.views : 0,
-      record,
+      record: decoded.record,
     };
   } catch {
     return { ok: false, error: 'Could not reach the server to load this shared replay.' };

@@ -326,6 +326,13 @@ export interface MessageCatalog {
   scoreRuleExplainHint: string;
   // Wave 24: Explore in Calculator from /puzzle
   puzzleExploreInCalculator: string;
+  // Wave 25: "Score the Hand!" Faan Quiz & compact stream validation feedback
+  scoreTheHandChallenge: string;
+  puzzleScoreQuizTitle: string;
+  puzzleScoreQuizSubtitle: string;
+  puzzleScoreQuizCorrect: string;
+  puzzleScoreQuizWrongPrefix: string;
+  replaysImportCorruptCompactError: string;
 }
 
 const EN: MessageCatalog = {
@@ -618,6 +625,13 @@ const EN: MessageCatalog = {
   replaysImportTooLargeError: 'Replay file exceeds the 8 MB import limit.',
   scoreRuleExplainHint: 'Tap any pattern for its rule explanation.',
   puzzleExploreInCalculator: 'Explore in Calculator',
+  scoreTheHandChallenge: 'Score the Hand',
+  puzzleScoreQuizTitle: 'Score the Hand! (How many faan?)',
+  puzzleScoreQuizSubtitle:
+    'Inspect the winning hand and table context, then pick its exact HK faan total.',
+  puzzleScoreQuizCorrect: 'Spot on!',
+  puzzleScoreQuizWrongPrefix: 'Exact score:',
+  replaysImportCorruptCompactError: 'Compact replay file is corrupted or malformed.',
 };
 
 const ZH_HK: MessageCatalog = {
@@ -901,6 +915,12 @@ const ZH_HK: MessageCatalog = {
   replaysImportTooLargeError: '回放檔案超過 8 MB 匯入上限。',
   scoreRuleExplainHint: '點選任意番種可查看規則說明。',
   puzzleExploreInCalculator: '於計番機研究',
+  scoreTheHandChallenge: '計番測驗',
+  puzzleScoreQuizTitle: '計番測驗（這手牌幾多番？）',
+  puzzleScoreQuizSubtitle: '觀察食糊牌型及門圈風條件，選出正確的港式麻雀總番數。',
+  puzzleScoreQuizCorrect: '完全正確！',
+  puzzleScoreQuizWrongPrefix: '正確番數：',
+  replaysImportCorruptCompactError: '壓縮回放檔案已損毀或格式無效。',
 };
 
 const ZH_HANS: MessageCatalog = {
@@ -1184,6 +1204,12 @@ const ZH_HANS: MessageCatalog = {
   replaysImportTooLargeError: '回放文件超过 8 MB 导入上限。',
   scoreRuleExplainHint: '点击任意番种可查看规则说明。',
   puzzleExploreInCalculator: '在计番器中研究',
+  scoreTheHandChallenge: '计番测验',
+  puzzleScoreQuizTitle: '计番测验（这手牌多少番？）',
+  puzzleScoreQuizSubtitle: '观察和牌牌型与场风门风条件，选出准确的港式麻将总番数。',
+  puzzleScoreQuizCorrect: '回答正确！',
+  puzzleScoreQuizWrongPrefix: '正确番数：',
+  replaysImportCorruptCompactError: '压缩回放文件已损坏或格式无效。',
 };
 
 export const MESSAGES: Record<Locale, MessageCatalog> = {
