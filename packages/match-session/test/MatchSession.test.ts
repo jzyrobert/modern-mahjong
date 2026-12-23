@@ -11,6 +11,7 @@ import { PROTOCOL_VERSION, type ServerMessage, serverMessageSchema } from '@mahj
 import { describe, expect, it, vi } from 'vitest';
 import {
   CURRENT_SNAPSHOT_VERSION,
+  MAX_SPECTATOR_HISTORY,
   MatchSession,
   type Outbound,
   REDACTED_DRAW_TILE,
@@ -2562,5 +2563,158 @@ describe('MatchSession — lifecycle, timers & resilience fixes', () => {
     });
     expect(pickSends(rulesOut, 'c1').filter((m) => m.t === 'error')).toHaveLength(0);
     expect(restored.getState().rules.faanMin).toBe(3);
+  });
+
+  it('buffers up to MAX_SPECTATOR_HISTORY spectator-redacted recentFrames for mid-hand spectator rewind without bloating DO snapshots', () => {
+    let clock = 100_000;
+    const s = new MatchSession({ botPaceMs: 0, now: () => clock });
+    helloAs(s, 'c0', 'p0', 'Host');
+    seatPassiveBots(s, [1, 2, 3]);
+
+    // Joining as spectator in waiting phase omits recentFrames.
+    const waitSpec = s.applyClientMessage('cSpecWait', {
+      t: 'hello',
+      playerId: 'pSpecWait',
+      displayName: 'EarlySpec',
+      matchCode: 'X',
+      spectate: true,
+    });
+    const waitState = pickSends(waitSpec, 'cSpecWait').find((m) => m.t === 'state');
+    expect(waitState?.t === 'state' && waitState.recentFrames).toBeUndefined();
+
+    // Start hand 1 and play >30 visible steps so the ring buffer wraps past MAX_SPECTATOR_HISTORY (24).
+    const realSeed = 4242;
+    s.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'startHand', seed: realSeed, dealer: 0 },
+    });
+
+    for (let step = 0; step < 35 && s.getState().phase !== 'resolved'; step++) {
+      const st = s.getState();
+      if (st.phase === 'awaitingClaims' && st.pendingClaims) {
+        if (st.pendingClaims.discard.from !== 0 && !st.pendingClaims.submitted[0]) {
+          s.applyClientMessage('c0', {
+            t: 'action',
+            action: { t: 'declareClaim', seat: 0, claim: { kind: 'pass' } },
+          });
+        }
+        clock += 15_000;
+        s.fireAlarm(clock);
+      } else if (st.phase === 'turn' && st.turn === 0) {
+        if (!st.hasDrawn) {
+          s.applyClientMessage('c0', { t: 'action', action: { t: 'draw', seat: 0 } });
+        }
+        if (s.getState().phase === 'turn' && s.getState().turn === 0) {
+          const tile = s.getState().hands[0][0]!;
+          s.applyClientMessage('c0', { t: 'action', action: { t: 'discard', seat: 0, tile } });
+        }
+      } else {
+        clock += 5_000;
+        s.fireAlarm(clock);
+      }
+    }
+
+    // Mid-hand spectator joins -> receives chronological recentFrames capped at 24, strictly redacted, schema-valid.
+    const lateSpec = s.applyClientMessage('cSpecLate', {
+      t: 'hello',
+      playerId: 'pSpecLate',
+      displayName: 'LateSpec',
+      matchCode: 'X',
+      spectate: true,
+    });
+    const lateState = pickSends(lateSpec, 'cSpecLate').find((m) => m.t === 'state');
+    expect(lateState?.t).toBe('state');
+    if (lateState?.t !== 'state') throw new Error('expected spectator state');
+    expect(serverMessageSchema.safeParse(JSON.parse(JSON.stringify(lateState))).success).toBe(true);
+
+    const frames = lateState.recentFrames;
+    expect(frames).toBeDefined();
+    expect(frames!.length).toBeGreaterThan(1);
+    expect(frames!.length).toBeLessThanOrEqual(MAX_SPECTATOR_HISTORY);
+
+    const publicSeed = s.getHandMetadata().publicHandSeed;
+    for (let i = 0; i < frames!.length; i++) {
+      const f = frames![i]!;
+      if (i > 0) expect(f.seq).toBeGreaterThan(frames![i - 1]!.seq);
+      expect(f.state.seed).toBe(publicSeed);
+      expect(f.state.seed).not.toBe(realSeed);
+      if (f.state.pendingClaims) {
+        expect(Object.keys(f.state.pendingClaims.submitted)).toHaveLength(0);
+      }
+    }
+
+    // Verify last frame matches spectator projection (all 4 hands redacted while active, never matching authoritative hidden tiles).
+    const auth = s.getState();
+    const lastFrame = frames![frames!.length - 1]!;
+    if (auth.phase === 'turn' || auth.phase === 'awaitingClaims') {
+      // Every seat's hand in the spectator frame comes from the canonical hidden pool (never reveals real hand 0).
+      expect(lastFrame.state.hands[0]).not.toEqual(auth.hands[0]);
+      expect(lastFrame.state.hands[0]).toHaveLength(auth.hands[0].length);
+      expect(lastFrame.state.wall).toHaveLength(auth.wall.length);
+    }
+
+    // Seated player re-hello NEVER receives recentFrames.
+    const seatedOut = helloAs(s, 'c0', 'p0', 'Host');
+    const seatedState = pickSends(seatedOut, 'c0').find((m) => m.t === 'state');
+    expect(seatedState?.t === 'state' && seatedState.recentFrames).toBeUndefined();
+
+    // DO snapshot does NOT serialize spectatorHistory (keeps persisted storage tiny).
+    const snapJson = JSON.stringify(s.snapshot());
+    expect(snapJson).not.toContain('spectatorHistory');
+    expect(snapJson).not.toContain('recentFrames');
+
+    // Starting a rematch / next hand resets the ring buffer cleanly to seq 0 (1 frame).
+    while (s.getState().phase !== 'resolved') {
+      const st = s.getState();
+      if (st.phase === 'awaitingClaims' && st.pendingClaims) {
+        if (st.pendingClaims.discard.from !== 0 && !st.pendingClaims.submitted[0]) {
+          s.applyClientMessage('c0', {
+            t: 'action',
+            action: { t: 'declareClaim', seat: 0, claim: { kind: 'pass' } },
+          });
+        }
+        clock += 15_000;
+        s.fireAlarm(clock);
+      } else if (st.phase === 'turn' && st.turn === 0) {
+        if (!st.hasDrawn)
+          s.applyClientMessage('c0', { t: 'action', action: { t: 'draw', seat: 0 } });
+        if (s.getState().phase === 'turn' && s.getState().turn === 0) {
+          s.applyClientMessage('c0', {
+            t: 'action',
+            action: { t: 'discard', seat: 0, tile: s.getState().hands[0][0]! },
+          });
+        }
+      } else {
+        clock += 5_000;
+        s.fireAlarm(clock);
+      }
+    }
+
+    s.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'startHand', seed: 9001, resetMatch: true },
+    });
+    const freshSpec = s.applyClientMessage('cSpecFresh', {
+      t: 'hello',
+      playerId: 'pSpecFresh',
+      displayName: 'FreshSpec',
+      matchCode: 'X',
+      spectate: true,
+    });
+    const freshState = pickSends(freshSpec, 'cSpecFresh').find((m) => m.t === 'state');
+    expect(freshState?.t === 'state' && freshState.recentFrames?.length).toBeGreaterThanOrEqual(1);
+    expect(freshState?.t === 'state' && freshState.recentFrames?.[0]?.seq).toBe(0);
+
+    // Dissolving the room clears the ring buffer completely.
+    s.applyClientMessage('c0', { t: 'leave' });
+    const afterDissolve = s.applyClientMessage('cSpecAfter', {
+      t: 'hello',
+      playerId: 'pSpecAfter',
+      displayName: 'After',
+      matchCode: 'X',
+      spectate: true,
+    });
+    const afterState = pickSends(afterDissolve, 'cSpecAfter').find((m) => m.t === 'state');
+    expect(afterState?.t === 'state' && afterState.recentFrames).toBeUndefined();
   });
 });

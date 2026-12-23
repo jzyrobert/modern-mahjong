@@ -25,6 +25,9 @@ export const REPLAY_MAX_BYTES = 128 * 1024;
 /** Maximum frame count permitted in a cloud replay upload. */
 export const REPLAY_MAX_FRAMES = 2_000;
 
+/** Maximum number of recent spectator-projected frames buffered for live rewind. */
+export const MAX_SPECTATOR_HISTORY = 24 as const;
+
 /** Valid URL-safe cloud replay share ID format. */
 export const REPLAY_ID_RE = /^[A-Za-z0-9_-]{6,32}$/;
 
@@ -237,6 +240,11 @@ export interface MatchSummary {
   standings: SeatMatchStats[];
 }
 
+export interface SpectatorFrame {
+  seq: number;
+  state: GameState;
+}
+
 export type ServerMessage =
   | {
       t: 'state';
@@ -248,6 +256,11 @@ export type ServerMessage =
       protocolVersion?: number;
       /** Populated when a structured match (`east` / `full`) has completed. */
       matchSummary?: MatchSummary;
+      /**
+       * Bounded chronological ring buffer of recent spectator-projected hand
+       * frames included on mid-hand spectator join for live DVR rewind.
+       */
+      recentFrames?: SpectatorFrame[];
     }
   | { t: 'delta'; events: Event[]; state: GameState }
   | {
@@ -631,6 +644,11 @@ export const matchSummarySchema = z.object({
   standings: z.array(seatMatchStatsSchema),
 });
 
+export const spectatorFrameSchema = z.object({
+  seq: z.number().int().min(0),
+  state: gameStateSchema,
+});
+
 export const serverMessageSchema = z.discriminatedUnion('t', [
   z.object({
     t: z.literal('state'),
@@ -639,6 +657,7 @@ export const serverMessageSchema = z.discriminatedUnion('t', [
     reconnectToken: z.string().optional(),
     protocolVersion: z.number().int().positive().optional(),
     matchSummary: matchSummarySchema.optional(),
+    recentFrames: z.array(spectatorFrameSchema).max(MAX_SPECTATOR_HISTORY).optional(),
   }),
   z.object({
     t: z.literal('delta'),

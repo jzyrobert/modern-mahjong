@@ -27,6 +27,7 @@ import {
   type BotKind,
   type ClientMessage,
   type LobbySummary,
+  MAX_SPECTATOR_HISTORY,
   type MatchSummary,
   PROTOCOL_VERSION,
   type PublicPlayer,
@@ -34,6 +35,7 @@ import {
   type SeatMatchStats,
   type ServerMessage,
   type SessionBotKind,
+  type SpectatorFrame,
   type WireAction,
   parseClientMessage,
   pickRandomBotName,
@@ -210,6 +212,9 @@ export class MatchSession {
   private abandonedSinceMs: number | null = null;
   private matchStats: SerializableMatchStats = emptyMatchStats();
   private revokedTokens: Set<string> = new Set();
+  /** In-memory ring buffer of spectator-safe projected frames for live rewind (never persisted to DO storage). */
+  private spectatorHistory: SpectatorFrame[] = [];
+  private spectatorSeq = 0;
   private expectedMatchCode: string | null = null;
   private stateRevision = 0;
   private dissolved = false;
@@ -432,6 +437,8 @@ export class MatchSession {
       ? cloneMatchStats(migrated.matchStats)
       : emptyMatchStats();
     this.revokedTokens = new Set(migrated.revokedTokens ?? []);
+    this.spectatorHistory = [];
+    this.spectatorSeq = 0;
     this.lastEmittedDeadline = null;
     this.dissolved = false;
     for (const seat of SEATS) {
@@ -846,8 +853,24 @@ export class MatchSession {
     this.abandonedSinceMs = null;
     this.matchStats = emptyMatchStats();
     this.revokedTokens.clear();
+    this.spectatorHistory = [];
+    this.spectatorSeq = 0;
     this.dissolved = true;
     this.markDirty();
+  }
+
+  private clearSpectatorHistory(): void {
+    this.spectatorHistory = [];
+    this.spectatorSeq = 0;
+  }
+
+  private recordSpectatorFrame(state: GameState): void {
+    if (state.phase === 'waiting' || state.phase === 'dealing') return;
+    const projected = projectStateFor(state, 'spectator', this.publicHandSeed);
+    this.spectatorHistory.push({ seq: this.spectatorSeq++, state: projected });
+    if (this.spectatorHistory.length > MAX_SPECTATOR_HISTORY) {
+      this.spectatorHistory.splice(0, this.spectatorHistory.length - MAX_SPECTATOR_HISTORY);
+    }
   }
 
   private revokeToken(token: string | null): void {
@@ -892,8 +915,13 @@ export class MatchSession {
   private stateMsgFor(
     viewer: Seat | 'spectator',
     reconnectToken?: string,
+    includeRecentFrames = false,
   ): Extract<ServerMessage, { t: 'state' }> {
     const matchSummary = this.getMatchSummary();
+    const recentFrames =
+      viewer === 'spectator' && includeRecentFrames && this.spectatorHistory.length > 0
+        ? this.spectatorHistory.slice()
+        : undefined;
     return {
       t: 'state',
       state: projectStateFor(this.state, viewer, this.publicHandSeed),
@@ -901,6 +929,7 @@ export class MatchSession {
       ...(reconnectToken !== undefined ? { reconnectToken } : {}),
       protocolVersion: PROTOCOL_VERSION,
       ...(matchSummary !== null ? { matchSummary } : {}),
+      ...(recentFrames !== undefined ? { recentFrames } : {}),
     };
   }
 
@@ -968,7 +997,7 @@ export class MatchSession {
         {
           kind: 'sendTo',
           connectionId,
-          msg: this.stateMsgFor('spectator'),
+          msg: this.stateMsgFor('spectator', undefined, true),
         },
         this.lobbyBroadcast(),
         ...this.maybeScheduleAlarm(),
@@ -1016,7 +1045,7 @@ export class MatchSession {
         {
           kind: 'sendTo',
           connectionId,
-          msg: this.stateMsgFor('spectator'),
+          msg: this.stateMsgFor('spectator', undefined, true),
         },
         this.lobbyBroadcast(),
       ];
@@ -1133,6 +1162,7 @@ export class MatchSession {
         this.matchStats = emptyMatchStats();
         this.handNo = 0;
         this.handStartedAtMs = null;
+        this.clearSpectatorHistory();
         this.markDirty();
         effectiveAction = {
           ...startHandBase,
@@ -1400,6 +1430,7 @@ export class MatchSession {
       this.publicHandSeed = this.nextPublicHandSeed(next.seed);
       this.handNo += 1;
       this.handStartedAtMs = nowMs;
+      this.clearSpectatorHistory();
     }
     if (prevPhase !== 'resolved' && next.phase === 'resolved' && next.lastResult) {
       this.matchStats.totalHands += 1;
@@ -1415,6 +1446,12 @@ export class MatchSession {
       }
     }
     this.state = next;
+    if (
+      action.t !== 'setRules' &&
+      !(action.t === 'declareClaim' && next.phase === 'awaitingClaims')
+    ) {
+      this.recordSpectatorFrame(next);
+    }
     this.markDirty();
     const out = this.deltaBroadcast(events);
     if (prevPhase !== 'resolved' && this.isMatchComplete()) {

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BOT_NAME_POOL,
   CODE_ALPHABET,
+  MAX_SPECTATOR_HISTORY,
   PROTOCOL_VERSION,
   REPLAY_MAX_FRAMES,
   botDisplayName,
@@ -297,6 +298,13 @@ describe('protocol — serverMessageSchema contract', () => {
         protocolVersion: PROTOCOL_VERSION,
       },
       {
+        t: 'state',
+        state: started.state,
+        you: 'spectator',
+        protocolVersion: PROTOCOL_VERSION,
+        recentFrames: [{ seq: 0, state: started.state }],
+      },
+      {
         t: 'delta',
         events: started.events,
         state: started.state,
@@ -335,6 +343,19 @@ describe('protocol — serverMessageSchema contract', () => {
     expect(parseServerMessage({ t: 'error' }).ok).toBe(false);
     expect(parseServerMessage({ t: 'chat', from: 5, text: 'hi', ts: 1 }).ok).toBe(false);
     expect(parseServerMessage({ t: 'state', you: 0, state: { phase: 'bogus' } }).ok).toBe(false);
+    const started = startHand(emptyState(DEFAULT_RULES), 5, 0);
+    const tooManyRecent = Array.from({ length: MAX_SPECTATOR_HISTORY + 1 }, (_, seq) => ({
+      seq,
+      state: started.state,
+    }));
+    expect(
+      parseServerMessage({
+        t: 'state',
+        you: 'spectator',
+        state: started.state,
+        recentFrames: tooManyRecent,
+      }).ok,
+    ).toBe(false);
   });
 });
 
