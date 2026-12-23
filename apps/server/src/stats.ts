@@ -25,6 +25,11 @@ const statsIngestLimiter = new SlidingWindowLimiter(60, 60_000);
 export function resetStatsRateLimits(): void {
   statsIngestLimiter.reset();
 }
+
+/** Reset per-isolate `/stats/summary` in-memory cache (exported for unit tests). */
+export function resetStatsSummaryCache(): void {
+  summaryCache.clear();
+}
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
@@ -126,7 +131,12 @@ async function ingest(
   ctx: ExecutionContext,
   requestId: string,
 ): Promise<Response> {
-  if (!env.STATS) return new Response(null, { status: 503, headers: CORS });
+  if (!env.STATS) {
+    return new Response(JSON.stringify({ error: 'stats not configured' }), {
+      status: 503,
+      headers: { ...CORS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+    });
+  }
   const ip = clientIpOf(req);
   const limit = statsIngestLimiter.check(ip, Date.now());
   if (!limit.allowed) {
@@ -151,9 +161,11 @@ async function ingest(
   const parsed = parseStatsEvent(raw);
   if (!parsed.ok) return new Response(null, { status: 400, headers: CORS });
   const db = env.STATS;
+  const geo = geoOf(req);
+  const now = Date.now();
   ctx.waitUntil(
-    db
-      .batch(statementsFor(db, parsed.event, geoOf(req), Date.now()))
+    Promise.resolve()
+      .then(() => db.batch(statementsFor(db, parsed.event, geo, now)))
       .then(() => undefined)
       .catch((e) => logEvent('warn', 'stats_write_error', { requestId, error: String(e) })),
   );

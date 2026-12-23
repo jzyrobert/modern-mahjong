@@ -1,12 +1,23 @@
-import { DEFAULT_RULES, emptyState, startHand } from '@mahjong/game-logic';
+import { DEFAULT_RULES, type RuleConfig, emptyState, startHand } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
+import type { z } from 'zod';
 import {
   BOT_NAME_POOL,
   CODE_ALPHABET,
+  type ClientMessage,
+  type LobbyAggregateSummary,
+  type LobbySummary,
   MAX_SPECTATOR_HISTORY,
   PROTOCOL_VERSION,
+  type QuickMatchRequest,
   REPLAY_MAX_FRAMES,
+  REPLAY_MODES,
+  type ReplayMode,
+  type ServerMessage,
+  type SpectatorFrame,
+  type StatsEvent,
   botDisplayName,
+  clientMessageSchema,
   cloudReplayUploadSchema,
   generateMatchCode,
   hasControlCharacters,
@@ -19,8 +30,13 @@ import {
   parseStatsEvent,
   pickRandomBotName,
   quickMatchRequestSchema,
+  replayModeSchema,
+  ruleConfigSchema,
+  rulePatchSchema,
   sanitizeWireText,
   serverMessageSchema,
+  spectatorFrameSchema,
+  statsEventSchema,
 } from '../src/index.js';
 
 describe('protocol — match codes', () => {
@@ -525,6 +541,276 @@ describe('protocol — stats events', () => {
         outcome: 'win',
         faan: 1e9,
       }).ok,
+    ).toBe(false);
+  });
+});
+
+describe('protocol — full schema strictness & compile-time type-parity audit', () => {
+  // Compile-time bidirectional assignability witness (verified by `tsc --noEmit`).
+  // Under `exactOptionalPropertyTypes: true`, Zod `.optional()` infers `T | undefined`
+  // whereas hand-written interfaces omit `| undefined`; `NormalizeOptional` reconciles
+  // only that optional-undefined variance while preserving strict structural & enum checks.
+  type NormalizeOptional<T> = T extends readonly [infer A, infer B]
+    ? [NormalizeOptional<A>, NormalizeOptional<B>]
+    : T extends readonly (infer U)[]
+      ? NormalizeOptional<U>[]
+      : T extends object
+        ? {
+            [K in keyof T as undefined extends T[K] ? never : K]: NormalizeOptional<T[K]>;
+          } & {
+            [K in keyof T as undefined extends T[K] ? K : never]?: NormalizeOptional<
+              Exclude<T[K], undefined>
+            >;
+          }
+        : T;
+  // Client wire schema intentionally rejects server-only `resolveClaims`, while
+  // `publicPlayerSchema` accepts `SessionBotKind` (superset of legacy `BotKind`).
+  type ClientAllowedMessage =
+    | Exclude<ClientMessage, { t: 'action' }>
+    | {
+        t: 'action';
+        action: Exclude<Extract<ClientMessage, { t: 'action' }>['action'], { t: 'resolveClaims' }>;
+      };
+  type ServerMessageWithSessionBots =
+    | Exclude<ServerMessage, { t: 'lobby' }>
+    | (Omit<Extract<ServerMessage, { t: 'lobby' }>, 'players'> & {
+        players: Array<
+          Omit<Extract<ServerMessage, { t: 'lobby' }>['players'][number], 'botKind'> & {
+            botKind?: 'passive' | 'simple' | 'heuristic' | 'strong';
+          }
+        >;
+      });
+  type AssertAssignable<From, To> = [From] extends [To] ? true : never;
+  const _typeParityChecks: [
+    AssertAssignable<NormalizeOptional<z.infer<typeof clientMessageSchema>>, ClientMessage>,
+    AssertAssignable<ClientAllowedMessage, z.infer<typeof clientMessageSchema>>,
+    AssertAssignable<
+      NormalizeOptional<z.infer<typeof serverMessageSchema>>,
+      ServerMessageWithSessionBots
+    >,
+    AssertAssignable<ServerMessage, z.infer<typeof serverMessageSchema>>,
+    AssertAssignable<NormalizeOptional<z.infer<typeof lobbySummarySchema>>, LobbySummary>,
+    AssertAssignable<LobbySummary, z.infer<typeof lobbySummarySchema>>,
+    AssertAssignable<z.infer<typeof lobbyAggregateSchema>, LobbyAggregateSummary>,
+    AssertAssignable<LobbyAggregateSummary, z.infer<typeof lobbyAggregateSchema>>,
+    AssertAssignable<z.infer<typeof quickMatchRequestSchema>, QuickMatchRequest>,
+    AssertAssignable<NormalizeOptional<z.infer<typeof ruleConfigSchema>>, RuleConfig>,
+    AssertAssignable<RuleConfig, z.infer<typeof ruleConfigSchema>>,
+    AssertAssignable<NormalizeOptional<z.infer<typeof spectatorFrameSchema>>, SpectatorFrame>,
+    AssertAssignable<SpectatorFrame, z.infer<typeof spectatorFrameSchema>>,
+    AssertAssignable<z.infer<typeof replayModeSchema>, ReplayMode>,
+    AssertAssignable<ReplayMode, z.infer<typeof replayModeSchema>>,
+    AssertAssignable<z.infer<typeof statsEventSchema>, StatsEvent>,
+    AssertAssignable<StatsEvent, z.infer<typeof statsEventSchema>>,
+  ] = [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+  ];
+
+  it('enforces compile-time type parity, max lengths, strict unknown-key rejection, and enum boundaries across all exported schemas', () => {
+    expect(_typeParityChecks.every(Boolean)).toBe(true);
+
+    // replayModeSchema accepts exact REPLAY_MODES and rejects unknown / uppercase variants.
+    for (const mode of REPLAY_MODES) {
+      expect(replayModeSchema.safeParse(mode).success).toBe(true);
+    }
+    for (const bad of ['tutorial', 'ONLINE', '', 42, null]) {
+      expect(replayModeSchema.safeParse(bad).success).toBe(false);
+    }
+
+    // clientMessageSchema max-length & enum boundaries.
+    expect(
+      clientMessageSchema.safeParse({
+        t: 'hello',
+        playerId: 'p'.repeat(64),
+        displayName: 'n'.repeat(32),
+        matchCode: 'c'.repeat(16),
+        reconnectToken: 'r'.repeat(128),
+        protocolVersion: 1,
+      }).success,
+    ).toBe(true);
+    expect(
+      clientMessageSchema.safeParse({
+        t: 'hello',
+        playerId: 'p'.repeat(65),
+        displayName: 'ok',
+        matchCode: 'ABCDE',
+      }).success,
+    ).toBe(false);
+    expect(
+      clientMessageSchema.safeParse({
+        t: 'hello',
+        playerId: 'p1',
+        displayName: 'n'.repeat(33),
+        matchCode: 'ABCDE',
+      }).success,
+    ).toBe(false);
+    expect(
+      clientMessageSchema.safeParse({
+        t: 'hello',
+        playerId: 'p1',
+        displayName: 'ok',
+        matchCode: 'c'.repeat(17),
+      }).success,
+    ).toBe(false);
+    expect(
+      clientMessageSchema.safeParse({
+        t: 'hello',
+        playerId: 'p1',
+        displayName: 'ok',
+        matchCode: 'ABCDE',
+        reconnectToken: 'r'.repeat(129),
+      }).success,
+    ).toBe(false);
+    expect(
+      clientMessageSchema.safeParse({
+        t: 'hello',
+        playerId: 'p1',
+        displayName: 'ok',
+        matchCode: 'ABCDE',
+        protocolVersion: 0,
+      }).success,
+    ).toBe(false);
+
+    // ruleConfigSchema & rulePatchSchema boundaries + strictness.
+    expect(ruleConfigSchema.safeParse(DEFAULT_RULES).success).toBe(true);
+    expect(ruleConfigSchema.safeParse({ ...DEFAULT_RULES, claimWindowMs: -1 }).success).toBe(false);
+    expect(ruleConfigSchema.safeParse({ ...DEFAULT_RULES, claimWindowMs: 60_001 }).success).toBe(
+      false,
+    );
+    expect(ruleConfigSchema.safeParse({ ...DEFAULT_RULES, turnTimeoutMs: 300_001 }).success).toBe(
+      false,
+    );
+    expect(
+      rulePatchSchema.safeParse({
+        faanMin: 5,
+        faanMax: 100,
+        turnTimeoutMs: 300_000,
+        claimWindowMs: 60_000,
+        claimSoftWindowMs: 120_000,
+        claimHardWindowMs: 120_000,
+        payoutMode: 'hk-exponential',
+        matchLength: 'full',
+        extendedYaku: true,
+        discarderPaysAll: true,
+      }).success,
+    ).toBe(true);
+    expect(rulePatchSchema.safeParse({ unknownRule: true }).success).toBe(false);
+    expect(rulePatchSchema.safeParse({ turnTimeoutMs: 300_001 }).success).toBe(false);
+    expect(rulePatchSchema.safeParse({ claimHardWindowMs: 120_001 }).success).toBe(false);
+
+    // spectatorFrameSchema boundaries.
+    const started = startHand(emptyState(DEFAULT_RULES), 11, 0);
+    expect(spectatorFrameSchema.safeParse({ seq: 0, state: started.state }).success).toBe(true);
+    expect(spectatorFrameSchema.safeParse({ seq: -1, state: started.state }).success).toBe(false);
+    expect(spectatorFrameSchema.safeParse({ seq: 1.5, state: started.state }).success).toBe(false);
+
+    // lobbySummarySchema & lobbyAggregateSchema boundaries.
+    expect(
+      lobbySummarySchema.safeParse({
+        code: '',
+        hostName: null,
+        humanCount: 0,
+        botCount: 0,
+        totalSeats: 4,
+        isInProgress: false,
+        rules: DEFAULT_RULES,
+      }).success,
+    ).toBe(false);
+    expect(
+      lobbySummarySchema.safeParse({
+        code: 'A'.repeat(17),
+        hostName: null,
+        humanCount: 0,
+        botCount: 0,
+        totalSeats: 4,
+        isInProgress: false,
+        rules: DEFAULT_RULES,
+      }).success,
+    ).toBe(false);
+    expect(
+      lobbySummarySchema.safeParse({
+        code: 'ABCDE',
+        hostName: null,
+        humanCount: 5,
+        botCount: 0,
+        totalSeats: 4,
+        isInProgress: false,
+        rules: DEFAULT_RULES,
+      }).success,
+    ).toBe(false);
+    expect(
+      lobbyAggregateSchema.safeParse({
+        openLobbies: 0,
+        activeMatches: 0,
+        totalPlayers: 0,
+        totalViewers: -1,
+      }).success,
+    ).toBe(false);
+
+    // quickMatchRequestSchema strictness & prototype-pollution resistance.
+    const protoPayload = JSON.parse('{"__proto__":{"x":1}}') as unknown;
+    expect(hasDangerousObjectKeys(protoPayload)).toBe(true);
+    expect(quickMatchRequestSchema.safeParse(protoPayload).success).toBe(false);
+    expect(({} as Record<string, unknown>).x).toBeUndefined();
+    expect(
+      cloudReplayUploadSchema.safeParse(
+        JSON.parse(
+          '{"version":1,"record":{"header":{"matchCode":"ABCDE","joinKind":"online","startedAt":1,"endedAt":2,"durationMs":1,"handsPlayed":1,"__proto__":{"pwn":true}},"frames":[{"seq":0,"ts":0,"state":{},"events":[]}],"bookmarks":[]}}',
+        ),
+      ).success,
+    ).toBe(false);
+
+    // statsEventSchema bounds (patterns cap 24, faan max 100, botKinds cap 4).
+    expect(
+      statsEventSchema.safeParse({
+        k: 'handEnd',
+        player: 'p1',
+        platform: 'web',
+        match: 'm1',
+        mode: 'solo',
+        outcome: 'win',
+        faan: 100,
+        patterns: Array.from({ length: 24 }, (_, i) => `p${i}`),
+        botKinds: ['passive', 'simple', 'heuristic', 'strong'],
+      }).success,
+    ).toBe(true);
+    expect(
+      statsEventSchema.safeParse({
+        k: 'handEnd',
+        player: 'p1',
+        platform: 'web',
+        match: 'm1',
+        mode: 'solo',
+        outcome: 'win',
+        faan: 101,
+      }).success,
+    ).toBe(false);
+    expect(
+      statsEventSchema.safeParse({
+        k: 'handEnd',
+        player: 'p1',
+        platform: 'web',
+        match: 'm1',
+        mode: 'solo',
+        outcome: 'win',
+        patterns: Array.from({ length: 25 }, (_, i) => `p${i}`),
+      }).success,
     ).toBe(false);
   });
 });

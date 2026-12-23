@@ -310,6 +310,7 @@ describe('worker router (src/index.ts)', () => {
       ok: true,
       d1: false,
       statsConfigured: false,
+      lobbiesConfigured: true,
       protocolVersion: PROTOCOL_VERSION,
     });
 
@@ -320,6 +321,24 @@ describe('worker router (src/index.ts)', () => {
       ok: true,
       d1: true,
       statsConfigured: true,
+      lobbiesConfigured: true,
+      protocolVersion: PROTOCOL_VERSION,
+    });
+
+    const envNoLobbies = makeEnv({
+      LobbyRegistry: undefined as unknown as DurableObjectNamespace,
+    });
+    const res3 = await worker.fetch(
+      new Request('https://worker.test/health'),
+      envNoLobbies,
+      fakeCtx,
+    );
+    expect(res3.status).toBe(200);
+    expect(await res3.json()).toEqual({
+      ok: true,
+      d1: false,
+      statsConfigured: false,
+      lobbiesConfigured: false,
       protocolVersion: PROTOCOL_VERSION,
     });
   });
