@@ -20,12 +20,14 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   unions + zod schemas, `extendedYaku` rules, `matchSummary`,
   `resetMatch`, `transferHost`/`kickSeat`, enriched `lobbySummarySchema`).
 - `packages/bots` — opponent strategies (incl. rules-aware `strongBot`
-  with suji, turn-recency, special-hand 7-pairs/13-orphans, wait-shape &
-  late-wall `keishiki-tenpai` calibration).
+  with suji, turn-recency, special-hand 7-pairs/13-orphans, wait-shape,
+  low-wall endgame folding & `海底`/`河底` calibration, guarded by
+  `test/calibration.test.ts`).
 - `packages/match-session` — engine wrapper used by both the server and
   the solo client transport; owns versioned snapshot / restore
   (`snapshotVersion: 1` via `migrateMatchSessionSnapshot`), `resetMatch`,
-  and host `transferHost`/`kickSeat`.
+  clean spectator↔seat transitions, and host `transferHost`/`kickSeat`
+  (with `revokedTokens` persistence).
 - `apps/server` — partyserver Durable Object on Cloudflare; thin shell
   around `MatchSession`.
 - `apps/client` — Expo Router + Metro app (web + native). On web with
@@ -453,20 +455,26 @@ short edge is near the breakpoint and the keyboard opens.
   must keep these testIds on the live click-target.
 - `pnpm test` covers engine, protocol, bots, match-session, server, and
   client unit tests; `packages/match-session/test/MatchSession.test.ts`
-  in particular guards the snapshot/restore round-trip, the host-only
-  action gate, and the spectator viewer count. `apps/client/src/docs-links.test.ts`
-  verifies relative markdown links and concrete inline paths in top-level
-  docs exist on disk, and `biome.json` enforces `noExplicitAny: "error"`.
-- Wave 4–8 UI surfaces are covered by `apps/client/e2e/wave45-features.spec.ts`
+  and `stress.test.ts` guard snapshot/restore round-trips, host gates,
+  adversarial security/reconnect bursts, and spectator transitions.
+  `apps/client/src/ui/ariaChecked.test.ts` ensures every RN Web
+  `switch`/`checkbox`/`radio` passes direct `aria-checked`,
+  `apps/client/src/docs-links.test.ts` verifies relative markdown links
+  and concrete inline paths in top-level docs exist on disk, and
+  `biome.json` enforces `noExplicitAny: "error"`.
+- Wave 4–10 UI surfaces are covered by `apps/client/e2e/wave45-features.spec.ts`
   (Lobby Settings i18n/terminology/tileAssist persistence, Personal Stats
   modal, `/replays` search & filter chips — `shard-1`),
   `apps/client/e2e/wave6-features.spec.ts` (`/puzzle` Best Discard / Find
   Waits grading, Replay Review + "Guess my move", Extended HK Yaku toggle
-  — `shard-2`), and `apps/client/e2e/wave78-features.spec.ts` (`/puzzle`
+  — `shard-2`), `apps/client/e2e/wave78-features.spec.ts` (`/puzzle`
   Claim-or-Pass mode, one-tap HK Rule Presets + Solo `CoachingHintBar`,
-  replay heatmap + 4-seat accuracy + Community tab — `shard-3`).
-  Multi-route Lighthouse CI (`apps/client/lighthouserc.json`) checks `/`,
-  `/learn`, `/tiles`, and `/puzzle`.
+  replay heatmap + 4-seat accuracy + Community tab — `shard-3`), and
+  `apps/client/e2e/wave910-features.spec.ts` (`/puzzle` 5-category Skill
+  Drills, Replay Opening-Hand Efficiency, desktop `ShortcutsModal` `?` &
+  `H` hotkey — `shard-4`). Multi-route Lighthouse CI
+  (`apps/client/lighthouserc.json`) checks `/`, `/learn`, `/tiles`, and
+  `/puzzle`.
 
 ## Three.js render layer (`apps/client/src/three/`)
 
