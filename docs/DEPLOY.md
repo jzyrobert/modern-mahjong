@@ -131,8 +131,10 @@ spectators.
 Worker endpoints & observability:
 - `GET /health` & `HEAD /health` — lightweight deploy-verification and
   uptime-monitor endpoint returning
-  `{ ok: true, d1: boolean, statsConfigured: boolean, protocolVersion }`
-  (empty body on `HEAD`).
+  `{ ok: true, d1: boolean, statsConfigured: boolean, lobbiesConfigured: boolean, protocolVersion }`
+  (empty body on `HEAD`, with graceful `500`/`503` JSON fault-resilience
+  guards verified across all top-level routes in
+  `apps/server/test/error-resilience.test.ts`).
 - `GET /lobbies?faanMin=&hasOpenSeat=&phase=&matchLength=` &
   `GET`/`HEAD /lobbies/summary` — live public lobby list and aggregate
   room/player/viewer counts from the `LobbyRegistry` DO (500-room cap
@@ -316,7 +318,7 @@ The Vite-era artifacts (everything before #80) are still in the deployment histo
    pnpm --filter @mahjong/server exec wrangler deployments list
    pnpm --filter @mahjong/server exec wrangler rollback
    ```
-2. Verify `GET https://<worker>/health` returns `{"ok":true,"statsConfigured":true}`.
+2. Verify `GET https://<worker>/health` returns `{"ok":true,"statsConfigured":true,"lobbiesConfigured":true,...}`.
 3. **Durable Object migration caution:** `apps/server/wrangler.toml` `[[migrations]]` tags (`v1` `MatchRoom`, `v2` `LobbyRegistry`) are append-only in Cloudflare. Never rename, reorder, or delete an applied migration tag; if a new DO class is introduced and rolled back, keep its migration tag intact until any replacement migration lands.
 
 ### Cloudflare D1 (`modern-mahjong-stats`)

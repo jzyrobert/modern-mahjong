@@ -23,8 +23,11 @@ packages/
                   # (analyzeDiscardDecision / analyzeClaimDecision /
                   # buildDecisionHeatmap / compareSeatAccuracy /
                   # evaluateHandEfficiency), compact hand notation
-                  # (`parseHandNotation` / `formatHandNotation`), custom hand
-                  # scoring sandbox (`evaluateCustomHand`), tactical puzzles &
+                  # (`parseHandNotation` with `+ <tile>` suffix /
+                  # `formatHandNotation` / `normalizeHandNotation`), custom hand
+                  # scoring sandbox (`evaluateCustomHand`), searchable 33-rule
+                  # HK scoring catalog (`searchScoringRules` in
+                  # `scoring-catalog.ts`), tactical puzzles &
                   # skill drills (generateTacticalPuzzle incl. claim-or-pass,
                   # DRILL_CATEGORIES), deterministic `reduce(state, action,
                   # nowMs?)`. Driven by a state-scoped XState v5 machine — see
@@ -32,12 +35,14 @@ packages/
   protocol/       # Shared client ↔ server message types, `PROTOCOL_VERSION`,
                   # structured `matchSummary`, `extendedYaku` wire sync, in-room
                   # `resetMatch`, host `transferHost`/`kickSeat`, enriched
-                  # `lobbySummarySchema`, and strict zod schemas
-                  # (`clientMessageSchema`, `serverMessageSchema`)
+                  # `lobbySummarySchema`, strict zod schemas
+                  # (`clientMessageSchema`, `serverMessageSchema`) & bidirectional
+                  # compile-time type-parity audit (`protocol.test.ts`)
   bots/           # AI strategies (simple / heuristic / rules-aware strong with
                   # suji, turn-recency, special-hand 7-pairs/13-orphans, wait-shape,
                   # low-wall endgame folding & 海底/河底 awareness / passive) with
-                  # kong support, 4-tier calibration guardrails & `PublicPlayerView`
+                  # kong support, 4-tier calibration guardrails, 16-hand 4-wind
+                  # (`一雀`) stress suite & `PublicPlayerView`
   match-session/  # Shared engine session wrapper (server DO + solo/LAN host);
                   # owns versioned snapshot/restore (`snapshotVersion: 1`), seat
                   # auth, host `transferHost`/`kickSeat` (with kick-token revocation),
@@ -56,8 +61,10 @@ apps/
                   # & `GET`/`HEAD /lobbies/summary`, hardened `POST/GET/HEAD
                   # /replays` with `?mode=`/`?minFaan=`/`?q=`/`?sort=` filters,
                   # view dedup, `REPLAY_MAX_FRAMES = 2_000`, prototype-pollution
-                  # check & ETag/`304`, `GET`/`HEAD /health`, edge-cached
-                  # `/stats/summary` + replay metrics + SQL migration parity &
+                  # check & ETag/`304`, `GET`/`HEAD /health` (with
+                  # `lobbiesConfigured`), edge-cached `/stats/summary` + replay
+                  # metrics + Worker fault-injection resilience guards
+                  # (`error-resilience.test.ts`) + SQL migration parity &
                   # 500-room stress suites + `[observability]`)
   client/         # Expo Router + Metro offline PWA — one codebase for web
                   # (lazy-loaded Three.js 3D default incl. 3D spectators + classic
@@ -74,10 +81,13 @@ apps/
                   # `ShortcutsModal` via `?`, live Tenpai Faan Preview + wait-shape
                   # badges, live Spectator DVR rewind controls, Match-End Podium +
                   # in-room Rematch), `/puzzle` (Best Discard / Find Waits /
-                  # Claim-or-Pass / 5-category Skill Drills + streaks), `/learn`
-                  # (beginner course), `/tiles` (pocket tile guide), `/replays`
-                  # (Local + Community shared replays browser + search/filter +
-                  # interactive Replay Review + opt-in Discard Danger Heatmap +
+                  # Claim-or-Pass / 5-category Skill Drills + streaks),
+                  # `/calculator` (zero-3D interactive HK Mahjong Hand Calculator
+                  # & scoring sandbox with presets, compact notation & 34-tile
+                  # palette), `/learn` (beginner course), `/tiles` (pocket tile
+                  # guide), `/replays` (Local + Community shared replays browser
+                  # with Mode & Min-Faan filter chips + interactive Replay Review
+                  # + multi-hand match breakdown + opt-in Discard Danger Heatmap +
                   # opening-hand efficiency + timeline heatmap + 4-seat accuracy),
                   # `/stats` (local personal stats & yaku checklist).
   client/src/three/
