@@ -397,10 +397,10 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
               <PlayerReportCardView
                 card={reportCard}
                 testID="replay-report-card"
-                onPracticeDrill={() => {
+                onPracticeDrill={(drill) => {
                   pause();
                   onClose();
-                  router.push('/puzzle' as Href);
+                  router.push(`/puzzle?drill=${encodeURIComponent(drill)}` as Href);
                 }}
               />
             ) : null}
