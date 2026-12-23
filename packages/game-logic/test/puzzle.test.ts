@@ -1,8 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
+  type GameState,
+  type Seat,
+  type Tile,
+  WINDS,
+  emptyState,
+  findScoringRule,
+  generatePatternQuiz,
   generateTacticalPuzzle,
   isWinning,
   removeFirstFace,
+  scoreHand,
   shanten,
   tileId,
   ukeire,
@@ -114,5 +122,102 @@ describe('generateTacticalPuzzle', () => {
     }
     // Across 40 seeds, covers multiple distinct optimal decisions (hu, peng, pass, chi).
     expect(seenKinds.size).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe('generatePatternQuiz', () => {
+  it('is deterministic and generates verified score-faan quizzes across 50 seeds under 5ms each', () => {
+    const a = generatePatternQuiz('2026-12-23');
+    const b = generatePatternQuiz('2026-12-23');
+    expect(a).toEqual(b);
+
+    // Warm up JIT.
+    generatePatternQuiz('warmup-quiz');
+
+    const totalSeeds = 50;
+    const quizzes = [];
+    const t0 = performance.now();
+    for (let i = 0; i < totalSeeds; i++) {
+      quizzes.push(generatePatternQuiz(`pattern-seed-${i}`));
+    }
+    const avgMs = (performance.now() - t0) / totalSeeds;
+    expect(avgMs).toBeLessThan(5);
+
+    const seenRules = new Set<string>();
+    const filler: Tile = { kind: 'suit', suit: 'sou', rank: 1, copy: 3 };
+
+    for (const q of quizzes) {
+      expect(q.kind).toBe('score-faan');
+      seenRules.add(q.featuredRule);
+      expect(q.concealed.length + q.melds.length * 3).toBe(13);
+      expect(q.fullConcealed).toHaveLength(q.concealed.length + 1);
+
+      // Unique Tile copies across concealed + melds + winningTile.
+      const allTiles = [...q.concealed, ...q.melds.flatMap((m) => m.tiles), q.winningTile];
+      expect(new Set(allTiles.map(tileId)).size).toBe(allTiles.length);
+
+      // Hand is genuinely winning under its rules.
+      expect(
+        isWinning({
+          hand: q.fullConcealed,
+          exposedMelds: q.melds.length,
+          allowSevenPairs: q.rules.allowSevenPairs,
+          allowThirteenOrphans: q.rules.allowThirteenOrphans,
+        }),
+      ).toBe(true);
+
+      // Independent scoreHand re-verification matches ground truth exactly.
+      const winner = WINDS.indexOf(q.seatWind) as Seat;
+      const hands: Record<Seat, Tile[]> = { 0: [], 1: [], 2: [], 3: [] };
+      hands[winner] = q.concealed;
+      const melds: Record<Seat, typeof q.melds> = { 0: [], 1: [], 2: [], 3: [] };
+      melds[winner] = q.melds;
+      const discards: Record<Seat, Tile[]> = { 0: [], 1: [], 2: [], 3: [] };
+      discards[winner] = [filler];
+      const verifyState: GameState = {
+        ...emptyState(q.rules),
+        phase: 'turn',
+        dealer: 0,
+        prevailingWind: q.prevailingWind,
+        turn: winner,
+        hasDrawn: true,
+        drewThisTurn: q.selfDraw,
+        hands,
+        melds,
+        discards,
+        wall: q.lastTile ? [] : [filler],
+        deadWall: [filler],
+        gangReplacementCount: q.gangReplacementCount,
+      };
+      const verified = scoreHand({
+        state: verifyState,
+        winner,
+        winningTile: q.winningTile,
+        selfDraw: q.selfDraw,
+        ...(q.robbingKong ? { robbingKong: true } : {}),
+      });
+      expect(q.correctFaan).toBe(verified.faan);
+      expect(q.breakdown).toEqual(verified.breakdown);
+      expect(q.correctFaan).toBeGreaterThanOrEqual(1);
+      for (const entry of q.breakdown) {
+        expect(findScoringRule(entry.name)).not.toBeNull();
+      }
+
+      // Decomposition is valid and non-null.
+      expect(q.decomposition).toBeDefined();
+
+      // 4 distinct sorted non-negative choices containing correctFaan.
+      expect(q.choices).toHaveLength(4);
+      expect(new Set(q.choices).size).toBe(4);
+      expect(q.choices).toContain(q.correctFaan);
+      for (let j = 0; j < q.choices.length; j++) {
+        expect(q.choices[j]!).toBeGreaterThanOrEqual(0);
+        if (j > 0) expect(q.choices[j]!).toBeGreaterThan(q.choices[j - 1]!);
+      }
+      expect(q.explanation.length).toBeGreaterThan(0);
+    }
+
+    // Across 50 seeds, covers broad variety of distinct patterns.
+    expect(seenRules.size).toBeGreaterThanOrEqual(12);
   });
 });

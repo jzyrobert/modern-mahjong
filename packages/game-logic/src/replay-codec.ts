@@ -152,6 +152,81 @@ export interface CompactFrameStream {
   deltas: CompactFrameDelta[];
 }
 
+export type CompactFrameStreamValidationResult =
+  | { ok: true; stream: CompactFrameStream }
+  | { ok: false; error: string };
+
+export const MAX_COMPACT_STREAM_FRAMES = 5_000;
+
+const DANGEROUS_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
+const VALID_FAAN_MINS: ReadonlySet<number> = new Set([0, 1, 3, 5]);
+const VALID_PAYOUT_MODES: ReadonlySet<string> = new Set(['linear', 'hk-exponential']);
+const VALID_MATCH_LENGTHS: ReadonlySet<string> = new Set(['endless', 'east', 'full']);
+
+function isFiniteNumber(v: unknown): v is number {
+  return typeof v === 'number' && Number.isFinite(v);
+}
+
+function hasDangerousKeys(value: unknown, depth = 0): boolean {
+  if (depth > 16 || value === null || typeof value !== 'object') return false;
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) {
+      if (hasDangerousKeys(value[i], depth + 1)) return true;
+    }
+    return false;
+  }
+  const rec = value as Record<string, unknown>;
+  for (const key of Object.keys(rec)) {
+    if (DANGEROUS_KEYS.has(key)) return true;
+    if (hasDangerousKeys(rec[key], depth + 1)) return true;
+  }
+  return false;
+}
+
+function validateRuleConfig(raw: unknown): RuleConfig {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    throw new Error('decodeFrameDeltas: invalid rules object');
+  }
+  const r = raw as Partial<RuleConfig>;
+  if (typeof r.faanMin !== 'number' || !VALID_FAAN_MINS.has(r.faanMin)) {
+    throw new Error(`decodeFrameDeltas: invalid rules.faanMin (${String(r.faanMin)})`);
+  }
+  if (r.faanMax !== undefined && (!isFiniteNumber(r.faanMax) || r.faanMax < 0)) {
+    throw new Error(`decodeFrameDeltas: invalid rules.faanMax (${String(r.faanMax)})`);
+  }
+  if (typeof r.allowSevenPairs !== 'boolean' || typeof r.allowThirteenOrphans !== 'boolean') {
+    throw new Error('decodeFrameDeltas: invalid special-shape rule flags');
+  }
+  if (r.extendedYaku !== undefined && typeof r.extendedYaku !== 'boolean') {
+    throw new Error('decodeFrameDeltas: invalid rules.extendedYaku');
+  }
+  if (
+    r.payoutMode !== undefined &&
+    (typeof r.payoutMode !== 'string' || !VALID_PAYOUT_MODES.has(r.payoutMode))
+  ) {
+    throw new Error(`decodeFrameDeltas: invalid rules.payoutMode (${String(r.payoutMode)})`);
+  }
+  if (r.discarderPaysAll !== undefined && typeof r.discarderPaysAll !== 'boolean') {
+    throw new Error('decodeFrameDeltas: invalid rules.discarderPaysAll');
+  }
+  if (
+    r.matchLength !== undefined &&
+    (typeof r.matchLength !== 'string' || !VALID_MATCH_LENGTHS.has(r.matchLength))
+  ) {
+    throw new Error(`decodeFrameDeltas: invalid rules.matchLength (${String(r.matchLength)})`);
+  }
+  if (!isFiniteNumber(r.turnTimeoutMs) || !isFiniteNumber(r.claimWindowMs)) {
+    throw new Error('decodeFrameDeltas: invalid timing rules');
+  }
+  if (r.claimSoftWindowMs !== undefined && !isFiniteNumber(r.claimSoftWindowMs)) {
+    throw new Error('decodeFrameDeltas: invalid rules.claimSoftWindowMs');
+  }
+  if (r.claimHardWindowMs !== undefined && !isFiniteNumber(r.claimHardWindowMs)) {
+    throw new Error('decodeFrameDeltas: invalid rules.claimHardWindowMs');
+  }
+  return cloneRuleConfig(r as RuleConfig);
+}
+
 const VALID_PHASES: ReadonlySet<string> = new Set([
   'waiting',
   'dealing',
@@ -487,8 +562,14 @@ function decodeClaimRound(raw: unknown): ClaimRound {
   }
   const pc = raw as CompactClaimRound;
   const [tileCode, fromSeat] = validateDiscardOrderEntry(pc.d);
-  if (typeof pc.dl !== 'number') {
+  if (!isFiniteNumber(pc.dl)) {
     throw new Error('decodeFrameDeltas: invalid pendingClaims deadlineMs');
+  }
+  if (pc.se !== undefined && !isFiniteNumber(pc.se)) {
+    throw new Error('decodeFrameDeltas: invalid pendingClaims softExpiryMs');
+  }
+  if (pc.hd !== undefined && !isFiniteNumber(pc.hd)) {
+    throw new Error('decodeFrameDeltas: invalid pendingClaims hardDeadlineMs');
   }
   if (typeof pc.s !== 'object' || pc.s === null) {
     throw new Error('decodeFrameDeltas: invalid pendingClaims submitted map');
@@ -545,12 +626,26 @@ function decodeHandResult(raw: unknown): HandResult {
     if (!Array.isArray(r.b)) {
       throw new Error('decodeFrameDeltas: invalid win breakdown');
     }
-    const breakdown: FaanBreakdown[] = r.b.map((entry) => ({
-      name: entry.n,
-      english: entry.e,
-      faan: entry.f,
-      tiles: decodeTileList(entry.t),
-    }));
+    if (!isFiniteNumber(r.fn)) {
+      throw new Error('decodeFrameDeltas: invalid win faan');
+    }
+    const breakdown: FaanBreakdown[] = r.b.map((entry) => {
+      if (
+        typeof entry !== 'object' ||
+        entry === null ||
+        typeof entry.n !== 'string' ||
+        typeof entry.e !== 'string' ||
+        !isFiniteNumber(entry.f)
+      ) {
+        throw new Error('decodeFrameDeltas: invalid win breakdown entry');
+      }
+      return {
+        name: entry.n,
+        english: entry.e,
+        faan: entry.f,
+        tiles: decodeTileList(entry.t),
+      };
+    });
     return {
       kind: 'win',
       winner: r.w,
@@ -585,11 +680,19 @@ function decodeOpeningRolls(raw: unknown): OpeningRolls {
   for (const seat of SEATS) {
     const pair = or.d[seat];
     if (pair !== undefined) {
-      if (!Array.isArray(pair) || pair.length !== 2) {
+      if (
+        !Array.isArray(pair) ||
+        pair.length !== 2 ||
+        !isFiniteNumber(pair[0]) ||
+        !isFiniteNumber(pair[1])
+      ) {
         throw new Error('decodeFrameDeltas: invalid die pair');
       }
       dice[seat] = [pair[0], pair[1]];
     }
+  }
+  if (!isFiniteNumber(or.bp)) {
+    throw new Error('decodeFrameDeltas: invalid openingRolls breakPosition');
   }
   return { dice, breakPosition: or.bp, fullRoll: Boolean(or.fr) };
 }
@@ -699,11 +802,20 @@ function decodeBaseState(base: CompactBaseState): GameState {
   if (!Array.isArray(base.d) || base.d.length !== 4) {
     throw new Error('decodeFrameDeltas: invalid discards tuple');
   }
-  if (!Array.isArray(base.sb) || base.sb.length !== 4) {
+  if (!Array.isArray(base.sb) || base.sb.length !== 4 || !base.sb.every(isFiniteNumber)) {
     throw new Error('decodeFrameDeltas: invalid scoreboard tuple');
   }
   if (!Array.isArray(base.do)) {
     throw new Error('decodeFrameDeltas: invalid discardOrder');
+  }
+  if (!isFiniteNumber(base.sd) || !isFiniteNumber(base.grc)) {
+    throw new Error('decodeFrameDeltas: invalid seed or gangReplacementCount');
+  }
+  if (base.td !== undefined && !isFiniteNumber(base.td)) {
+    throw new Error('decodeFrameDeltas: invalid turnDeadlineMs');
+  }
+  if (typeof base.hd !== 'boolean' || typeof base.dt !== 'boolean') {
+    throw new Error('decodeFrameDeltas: invalid draw flags');
   }
 
   let lastDiscard: { tile: Tile; from: Seat } | undefined;
@@ -714,7 +826,12 @@ function decodeBaseState(base: CompactBaseState): GameState {
 
   let pendingPromotedGang: { seat: Seat; tile: Tile; meldIdx: number } | undefined;
   if (base.ppg !== undefined) {
-    if (!isValidSeat(base.ppg.s) || typeof base.ppg.m !== 'number') {
+    if (
+      typeof base.ppg !== 'object' ||
+      base.ppg === null ||
+      !isValidSeat(base.ppg.s) ||
+      !isFiniteNumber(base.ppg.m)
+    ) {
       throw new Error('decodeFrameDeltas: invalid pendingPromotedGang');
     }
     pendingPromotedGang = {
@@ -726,7 +843,7 @@ function decodeBaseState(base: CompactBaseState): GameState {
 
   return {
     phase: base.p,
-    rules: cloneRuleConfig(base.r),
+    rules: validateRuleConfig(base.r),
     seed: base.sd,
     prevailingWind: base.pw,
     dealer: base.dl,
@@ -878,6 +995,27 @@ export function decodeFrameDeltas(stream: CompactFrameStream): GameState[] {
     }
     return [];
   }
+  if (typeof stream.base !== 'object' || Array.isArray(stream.base)) {
+    throw new Error('decodeFrameDeltas: invalid base state');
+  }
+  if (
+    !Array.isArray(stream.base.w) ||
+    !Array.isArray(stream.base.dw) ||
+    !Array.isArray(stream.base.h) ||
+    stream.base.h.length !== 4 ||
+    !stream.base.h.every(Array.isArray) ||
+    !Array.isArray(stream.base.m) ||
+    stream.base.m.length !== 4 ||
+    !stream.base.m.every(Array.isArray) ||
+    !Array.isArray(stream.base.d) ||
+    stream.base.d.length !== 4 ||
+    !stream.base.d.every(Array.isArray) ||
+    !Array.isArray(stream.base.do) ||
+    !Array.isArray(stream.base.sb) ||
+    stream.base.sb.length !== 4
+  ) {
+    throw new Error('decodeFrameDeltas: malformed base state arrays');
+  }
 
   let cur: CompactBaseState = {
     ...stream.base,
@@ -991,4 +1129,51 @@ export function decodeFrameDeltas(stream: CompactFrameStream): GameState[] {
   }
 
   return out;
+}
+
+/**
+ * Non-throwing validator for untrusted JSON `CompactFrameStream` payloads.
+ * Verifies codec version, frame-count cap, prototype-pollution safety, base
+ * state structure, tile codes, seat bounds, and every sequential delta patch
+ * without throwing raw exceptions.
+ */
+export function validateCompactFrameStream(
+  raw: unknown,
+  options?: { maxFrames?: number },
+): CompactFrameStreamValidationResult {
+  const maxFrames = options?.maxFrames ?? MAX_COMPACT_STREAM_FRAMES;
+  if (!Number.isInteger(maxFrames) || maxFrames < 0) {
+    return { ok: false, error: `invalid maxFrames option (${String(maxFrames)})` };
+  }
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return { ok: false, error: 'compact frame stream must be a non-null object' };
+  }
+  if (hasDangerousKeys(raw)) {
+    return { ok: false, error: 'compact frame stream contains disallowed object keys' };
+  }
+  const candidate = raw as Partial<CompactFrameStream>;
+  if (candidate.v !== 1) {
+    return { ok: false, error: `unsupported codec version (${String(candidate.v)})` };
+  }
+  if (!Array.isArray(candidate.deltas)) {
+    return { ok: false, error: 'compact frame stream deltas must be an array' };
+  }
+  if (candidate.base === undefined) {
+    return { ok: false, error: 'compact frame stream base must be an object or null' };
+  }
+  const frameCount = (candidate.base === null ? 0 : 1) + candidate.deltas.length;
+  if (frameCount > maxFrames) {
+    return {
+      ok: false,
+      error: `compact frame stream exceeds maximum frame count (${frameCount} > ${maxFrames})`,
+    };
+  }
+
+  try {
+    decodeFrameDeltas(candidate as CompactFrameStream);
+    return { ok: true, stream: candidate as CompactFrameStream };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return { ok: false, error: message };
+  }
 }

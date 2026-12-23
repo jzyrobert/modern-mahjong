@@ -24,6 +24,7 @@ import {
   soloRulesFrom,
   specialShapeOptionsFromRules,
   startNextHand,
+  validateCompactFrameStream,
 } from '../src/index.js';
 
 const s = (
@@ -311,5 +312,58 @@ describe('encodeFrameDeltas / decodeFrameDeltas — lossless replay delta codec'
     expect(() =>
       decodeFrameDeltas({ ...valid, deltas: [{ p: 'corrupt-phase' as GameState['phase'] }] }),
     ).toThrow(/invalid phase/);
+  });
+
+  it('validateCompactFrameStream safely validates untrusted JSON without throwing on any corrupt shape', () => {
+    const valid = encodeFrameDeltas([
+      emptyState(DEFAULT_RULES),
+      reduce(emptyState(DEFAULT_RULES), { t: 'startHand', seed: 5, dealer: 0 }).state,
+    ]);
+
+    const okRes = validateCompactFrameStream(JSON.parse(JSON.stringify(valid)));
+    expect(okRes.ok).toBe(true);
+    if (okRes.ok) {
+      expect(decodeFrameDeltas(okRes.stream)).toHaveLength(2);
+    }
+
+    const okEmpty = validateCompactFrameStream({ v: 1, base: null, deltas: [] });
+    expect(okEmpty.ok).toBe(true);
+
+    // Exhaustive malformed inputs — none may throw, all must return { ok: false, error }.
+    const corruptCases: unknown[] = [
+      null,
+      undefined,
+      'not-an-object',
+      42,
+      [],
+      {},
+      { v: 2, base: null, deltas: [] },
+      { v: 1, base: null, deltas: 'not-array' },
+      { v: 1, base: null, deltas: [{ tu: 1 }] },
+      { v: 1, base: 'not-an-object', deltas: [] },
+      { v: 1, base: { p: 'turn' }, deltas: [] }, // missing arrays
+      { ...valid, deltas: [{ w: { pop: 999 } }] },
+      { ...valid, deltas: [{ h: { 0: { del: -1 } } }] },
+      { ...valid, deltas: [{ w: [999] }] },
+      { ...valid, deltas: [{ dl: 9 }] },
+      { ...valid, deltas: [{ sb: [1, 2] }] },
+      { ...valid, deltas: [{ r: { faanMin: 7 } }] },
+      { ...valid, deltas: [{ pc: { d: [0, 0], dl: Number.NaN, s: {} } }] },
+      JSON.parse('{"v":1,"base":null,"deltas":[],"__proto__":{"polluted":true}}'),
+    ];
+    for (const c of corruptCases) {
+      const res = validateCompactFrameStream(c);
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.error.length).toBeGreaterThan(0);
+      }
+    }
+
+    // Respects custom maxFrames bound cleanly.
+    const bounded = validateCompactFrameStream(valid, { maxFrames: 1 });
+    expect(bounded.ok).toBe(false);
+    if (!bounded.ok) {
+      expect(bounded.error).toMatch(/maximum frame count/);
+    }
   });
 });
