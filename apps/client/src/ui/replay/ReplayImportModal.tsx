@@ -1,7 +1,9 @@
 import * as Clipboard from 'expo-clipboard';
 import { useState } from 'react';
 import { Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { useI18n } from '../../i18n';
 import { tryImportRecord } from '../../replay/exportImport';
+import { canPickLocalReplayFile, pickLocalReplayJsonFile } from '../../replay/importFile';
 import { useGame } from '../../state/game';
 import { GlassSheet } from '../menu/GlassSheet';
 import { GlassButton, GoldButton } from '../menu/MenuButtons';
@@ -24,8 +26,10 @@ export function ReplayImportModal({ open, onClose, onImported }: ReplayImportMod
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [focused, setFocused] = useState(false);
+  const { t } = useI18n();
   const replayQuota = useGame((s) => s.settings.replayQuota);
   const narrow = useWindowDimensions().width < 400;
+  const filePickerAvailable = canPickLocalReplayFile();
 
   const onPasteFromClipboard = async () => {
     try {
@@ -33,6 +37,19 @@ export function ReplayImportModal({ open, onClose, onImported }: ReplayImportMod
       if (fromClip) setText(fromClip);
     } catch (e) {
       setError(`Clipboard read failed: ${(e as Error).message}`);
+    }
+  };
+
+  const onPickJsonFile = async () => {
+    setError(null);
+    const result = await pickLocalReplayJsonFile(replayQuota);
+    if (result.kind === 'ok') {
+      setText('');
+      onImported();
+      return;
+    }
+    if (result.kind === 'error') {
+      setError(result.error);
     }
   };
 
@@ -109,10 +126,19 @@ export function ReplayImportModal({ open, onClose, onImported }: ReplayImportMod
             alignItems: narrow ? 'stretch' : 'center',
           }}
         >
-          <View style={{ flexDirection: 'row' }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             <GlassButton size="sm" onPress={onPasteFromClipboard}>
               Paste from clipboard
             </GlassButton>
+            {filePickerAvailable ? (
+              <GlassButton
+                size="sm"
+                testID="import-local-replay-file"
+                onPress={() => void onPickJsonFile()}
+              >
+                {t.replaysImportJsonFile}
+              </GlassButton>
+            ) : null}
           </View>
           {narrow ? null : <View style={{ flex: 1 }} />}
           <View style={{ flexDirection: 'row', gap: 8, justifyContent: 'flex-end' }}>

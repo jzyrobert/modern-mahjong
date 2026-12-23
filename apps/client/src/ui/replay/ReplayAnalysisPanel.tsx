@@ -25,6 +25,7 @@ import { GLASS_SHEET } from '../match/sheetTheme';
 import { formatWaitShapeBadge } from '../match/waitShapeLabels';
 import { GlassButton, GoldButton } from '../menu/MenuButtons';
 import { MENU, TYPE } from '../menu/theme';
+import { DiscardComparisonCard } from './DiscardComparisonCard';
 import { ReplayDangerCard } from './ReplayDangerCard';
 import {
   GRADE_META,
@@ -33,6 +34,7 @@ import {
   extractOpeningHandEfficiency,
   findGuessableMove,
 } from './analysisHelpers';
+import { buildDiscardComparison } from './discardCompareHelpers';
 
 interface ReplayAnalysisPanelProps {
   open: boolean;
@@ -90,11 +92,11 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
     [open, rawFrames, selectedSeat, visibleSeqs],
   );
 
-  const guessMove = useMemo(
-    () =>
-      open && guessMode ? findGuessableMove(rawFrames, visibleSeqs, cursor, selectedSeat) : null,
-    [open, guessMode, rawFrames, visibleSeqs, cursor, selectedSeat],
+  const frameMove = useMemo(
+    () => (open ? findGuessableMove(rawFrames, visibleSeqs, cursor, selectedSeat) : null),
+    [open, rawFrames, visibleSeqs, cursor, selectedSeat],
   );
+  const guessMove = guessMode ? frameMove : null;
 
   const guessGrade: DiscardAnalysis | null = useMemo(() => {
     if (!guessMove || !guessedTile) return null;
@@ -104,6 +106,29 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
       return null;
     }
   }, [guessMove, guessedTile]);
+
+  const guessComparison = useMemo(() => {
+    if (!guessMove || !guessGrade) return null;
+    if (guessGrade.grade !== 'inaccuracy' && guessGrade.grade !== 'mistake') return null;
+    return buildDiscardComparison(
+      guessMove.preState,
+      guessMove.seat,
+      guessGrade.bestScore.tile,
+      guessGrade.actualDiscard,
+    );
+  }, [guessMove, guessGrade]);
+
+  const actualMoveComparison = useMemo(() => {
+    if (!frameMove || guessMode) return null;
+    const g = frameMove.actualAnalysis.grade;
+    if (g !== 'inaccuracy' && g !== 'mistake') return null;
+    return buildDiscardComparison(
+      frameMove.preState,
+      frameMove.seat,
+      frameMove.actualAnalysis.bestScore.tile,
+      frameMove.actualDiscard,
+    );
+  }, [frameMove, guessMode]);
 
   const jumpToCursor = (targetCursor: number, closeSheet = false) => {
     pause();
@@ -422,6 +447,13 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                         <Text style={[TYPE.small, { color: G.text }]}>
                           {`Actual play: ${tileLabel(guessMove.actualDiscard)} (${GRADE_META[guessMove.actualAnalysis.grade].label}) · Engine best: ${guessMove.actualAnalysis.bestDiscards.map(tileLabel).join(' / ')} (${guessMove.actualAnalysis.bestScore.ukeire} live)`}
                         </Text>
+                        {guessComparison ? (
+                          <DiscardComparisonCard
+                            comparison={guessComparison}
+                            chosenLabel={t.compareYourPickLabel}
+                            testID="replay-discard-compare"
+                          />
+                        ) : null}
                         <View style={{ flexDirection: 'row', gap: 8, marginTop: 2 }}>
                           <GoldButton size="sm" onPress={jumpNextDecision}>
                             {t.reviewNextDecision}
@@ -440,6 +472,12 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                     </GoldButton>
                   </View>
                 )
+              ) : actualMoveComparison ? (
+                <DiscardComparisonCard
+                  comparison={actualMoveComparison}
+                  chosenLabel={t.compareActualPlayLabel}
+                  testID="replay-discard-compare"
+                />
               ) : null}
             </View>
 
