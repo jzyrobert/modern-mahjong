@@ -5,6 +5,8 @@ import {
   type CloudReplayResponse,
   REPLAY_ID_RE,
   REPLAY_MAX_BYTES,
+  REPLAY_MODES,
+  type ReplayMode,
   cloudReplayUploadSchema,
   hasDangerousObjectKeys,
   sanitizeWireText,
@@ -72,6 +74,7 @@ const REPLAY_LIST_DEFAULT_LIMIT = 20;
 export const REPLAY_LIST_MAX_LIMIT = 50;
 export const REPLAY_LIST_MAX_OFFSET = 10_000;
 export const REPLAY_LIST_MAX_QUERY_LEN = 120;
+export const REPLAY_LIST_MAX_MIN_FAAN = 100;
 const NON_NEG_INT_RE = /^\d+$/;
 
 /** Allowed `?sort=` values for `GET /replays`. */
@@ -422,7 +425,7 @@ interface ReplayListRow {
   mode: string | null;
 }
 
-const VALID_REPLAY_MODES = new Set(['online', 'solo', 'lan']);
+const VALID_REPLAY_MODES = new Set<string>(REPLAY_MODES);
 
 function asNullableNonNegInt(val: unknown): number | null {
   if (val === null || val === undefined) return null;
@@ -430,10 +433,8 @@ function asNullableNonNegInt(val: unknown): number | null {
   return Number.isFinite(n) && n >= 0 ? Math.trunc(n) : null;
 }
 
-function asNullableReplayMode(val: unknown): 'online' | 'solo' | 'lan' | null {
-  return typeof val === 'string' && VALID_REPLAY_MODES.has(val)
-    ? (val as 'online' | 'solo' | 'lan')
-    : null;
+function asNullableReplayMode(val: unknown): ReplayMode | null {
+  return typeof val === 'string' && VALID_REPLAY_MODES.has(val) ? (val as ReplayMode) : null;
 }
 
 const REPLAY_LIST_SELECT = `SELECT id, created_at, title, views, size_bytes,
@@ -477,6 +478,8 @@ async function listReplays(req: Request, env: ReplaysEnv, requestId: string): Pr
   const rawOffset = params.get('offset');
   const rawQuery = params.get('q');
   const rawSort = params.get('sort')?.trim() ?? '';
+  const rawMode = params.get('mode')?.trim() ?? '';
+  const rawMinFaan = params.get('minFaan')?.trim() ?? '';
   let sort: ReplaySortOption = 'recent';
   if (rawSort !== '') {
     if (rawSort !== 'recent' && rawSort !== 'views') {
@@ -486,6 +489,39 @@ async function listReplays(req: Request, env: ReplaysEnv, requestId: string): Pr
       });
     }
     sort = rawSort;
+  }
+
+  let modeFilter: ReplayMode | null = null;
+  if (rawMode !== '') {
+    if (!VALID_REPLAY_MODES.has(rawMode)) {
+      return new Response(JSON.stringify({ error: 'invalid mode filter' }), {
+        status: 400,
+        headers: JSON_NO_STORE_HEADERS,
+      });
+    }
+    modeFilter = rawMode as ReplayMode;
+  }
+
+  let minFaanFilter: number | null = null;
+  if (rawMinFaan !== '') {
+    if (!NON_NEG_INT_RE.test(rawMinFaan)) {
+      return new Response(JSON.stringify({ error: 'invalid minFaan filter' }), {
+        status: 400,
+        headers: JSON_NO_STORE_HEADERS,
+      });
+    }
+    const parsedMinFaan = Number(rawMinFaan);
+    if (
+      !Number.isSafeInteger(parsedMinFaan) ||
+      parsedMinFaan < 0 ||
+      parsedMinFaan > REPLAY_LIST_MAX_MIN_FAAN
+    ) {
+      return new Response(JSON.stringify({ error: 'invalid minFaan filter' }), {
+        status: 400,
+        headers: JSON_NO_STORE_HEADERS,
+      });
+    }
+    minFaanFilter = parsedMinFaan;
   }
   let limit = REPLAY_LIST_DEFAULT_LIMIT;
   if (rawLimit !== null && rawLimit.trim() !== '') {
@@ -536,25 +572,33 @@ async function listReplays(req: Request, env: ReplaysEnv, requestId: string): Pr
   const orderClause =
     sort === 'views' ? 'ORDER BY views DESC, created_at DESC' : 'ORDER BY created_at DESC';
 
+  const conditions: string[] = [];
+  const bindParams: Array<string | number> = [];
+  if (search.length > 0) {
+    conditions.push("lower(COALESCE(title, '')) LIKE lower(?) ESCAPE '\\'");
+    bindParams.push(`%${escapeSqlLike(search)}%`);
+  }
+  if (modeFilter !== null) {
+    conditions.push('mode = ?');
+    bindParams.push(modeFilter);
+  }
+  if (minFaanFilter !== null) {
+    conditions.push('max_faan IS NOT NULL AND max_faan >= ?');
+    bindParams.push(minFaanFilter);
+  }
+  const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+  bindParams.push(limit, offset);
+
   let rows: ReplayListRow[];
   try {
-    const stmt =
-      search.length > 0
-        ? db
-            .prepare(
-              `${REPLAY_LIST_SELECT}
-               WHERE lower(COALESCE(title, '')) LIKE lower(?) ESCAPE '\\'
-               ${orderClause}
-               LIMIT ? OFFSET ?`,
-            )
-            .bind(`%${escapeSqlLike(search)}%`, limit, offset)
-        : db
-            .prepare(
-              `${REPLAY_LIST_SELECT}
-               ${orderClause}
-               LIMIT ? OFFSET ?`,
-            )
-            .bind(limit, offset);
+    const stmt = db
+      .prepare(
+        `SELECT * FROM (${REPLAY_LIST_SELECT}) AS r
+         ${whereClause}
+         ${orderClause}
+         LIMIT ? OFFSET ?`,
+      )
+      .bind(...bindParams);
     const res = await db.batch([stmt]);
     rows = (res[0]?.results ?? []) as ReplayListRow[];
   } catch (e) {

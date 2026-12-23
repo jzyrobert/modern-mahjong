@@ -2958,4 +2958,80 @@ describe('MatchSession — lifecycle, timers & resilience fixes', () => {
     expect(JSON.stringify(resetState)).not.toContain(hostToken!);
     expect(JSON.stringify(resetState)).not.toContain(kickedToken!);
   });
+
+  it('reports accurate MatchSession.getDiagnostics() across waiting, kick, active hand, alarms, and dissolve', () => {
+    let clock = 500_000;
+    const s = new MatchSession({
+      botPaceMs: 1_000,
+      reconnectGraceMs: 60_000,
+      now: () => clock,
+    });
+    expect(s.getDiagnostics()).toEqual({
+      phase: 'waiting',
+      handNo: 0,
+      seatedHumans: 0,
+      seatedBots: 0,
+      spectators: 0,
+      recentFrames: 0,
+      revokedTokens: 0,
+      dissolved: false,
+      hasPendingAlarm: false,
+    });
+
+    helloAs(s, 'c0', 'p0', 'Host');
+    helloAs(s, 'c1', 'p1', 'Guest');
+    s.applyClientMessage('cSpec', {
+      t: 'hello',
+      playerId: 'pSpec',
+      displayName: 'Watcher',
+      matchCode: 'X',
+      spectate: true,
+    });
+    // Kick Guest -> increments revokedTokens and empties seat 1.
+    s.applyClientMessage('c0', { t: 'kickSeat', seat: 1 });
+    seatPassiveBots(s, [1, 2, 3]);
+    expect(s.getDiagnostics()).toEqual({
+      phase: 'waiting',
+      handNo: 0,
+      seatedHumans: 1,
+      seatedBots: 3,
+      spectators: 1,
+      recentFrames: 0,
+      revokedTokens: 1,
+      dissolved: false,
+      hasPendingAlarm: false,
+    });
+
+    // Enable turn timer and start hand -> handNo=1, recentFrames>=1, hasPendingAlarm=true.
+    s.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'setRules', rules: { turnTimeoutMs: 15_000 } },
+    });
+    s.applyClientMessage('c0', { t: 'action', action: { t: 'startHand', seed: 77, dealer: 0 } });
+    const active = s.getDiagnostics();
+    expect(active.phase).toBe('turn');
+    expect(active.handNo).toBe(1);
+    expect(active.seatedHumans).toBe(1);
+    expect(active.seatedBots).toBe(3);
+    expect(active.spectators).toBe(1);
+    expect(active.recentFrames).toBeGreaterThanOrEqual(1);
+    expect(active.revokedTokens).toBe(1);
+    expect(active.dissolved).toBe(false);
+    expect(active.hasPendingAlarm).toBe(true);
+
+    // Host leaves -> room dissolves cleanly, resetting counters & clearing pending alarms.
+    clock += 1_000;
+    s.applyClientMessage('c0', { t: 'leave' });
+    expect(s.getDiagnostics()).toEqual({
+      phase: 'waiting',
+      handNo: 0,
+      seatedHumans: 0,
+      seatedBots: 0,
+      spectators: 0,
+      recentFrames: 0,
+      revokedTokens: 0,
+      dissolved: true,
+      hasPendingAlarm: false,
+    });
+  });
 });

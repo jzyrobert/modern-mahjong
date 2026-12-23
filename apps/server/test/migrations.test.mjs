@@ -249,7 +249,7 @@ describe('D1 SQL migrations parity', () => {
 
     const { ctx: c3, flush: f3 } = makeCtx();
     const listRes = await handleReplays(
-      new Request('https://worker.test/replays?sort=views&q=parity'),
+      new Request('https://worker.test/replays?sort=views&q=parity&mode=online&minFaan=6'),
       env,
       c3,
     );
@@ -264,6 +264,25 @@ describe('D1 SQL migrations parity', () => {
       maxFaan: 6,
       mode: 'online',
     });
+
+    const { ctx: c3b, flush: f3b } = makeCtx();
+    const missRes = await handleReplays(
+      new Request('https://worker.test/replays?mode=solo&minFaan=6'),
+      env,
+      c3b,
+    );
+    await f3b();
+    expect(missRes?.status).toBe(200);
+    expect((await missRes.json()).replays).toHaveLength(0);
+
+    const { ctx: c3c, flush: f3c } = makeCtx();
+    const badFilter = await handleReplays(
+      new Request('https://worker.test/replays?minFaan=999'),
+      env,
+      c3c,
+    );
+    await f3c();
+    expect(badFilter?.status).toBe(400);
 
     // 3. Exercise MatchRoom authoritative hand + structured East match-complete D1 writes.
     const { room, map, addConn } = mountRoom('MIGR1', db);

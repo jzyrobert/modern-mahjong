@@ -832,6 +832,10 @@ export interface CloudReplayResponse {
   payload: Omit<CloudReplayUpload, 'title'>;
 }
 
+export const REPLAY_MODES = ['online', 'solo', 'lan'] as const;
+export type ReplayMode = (typeof REPLAY_MODES)[number];
+export const replayModeSchema = z.enum(REPLAY_MODES);
+
 export interface CloudReplayListItem {
   id: string;
   createdAt: number;
@@ -841,7 +845,7 @@ export interface CloudReplayListItem {
   /** Optional lightweight metadata extracted from the replay envelope. */
   handsCount?: number | null;
   maxFaan?: number | null;
-  mode?: 'online' | 'solo' | 'lan' | null;
+  mode?: ReplayMode | null;
 }
 
 export interface CloudReplayListResponse {
