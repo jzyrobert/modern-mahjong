@@ -1,7 +1,17 @@
 import { SEATS, type Seat, seatWindFor, tileId } from '@mahjong/game-logic';
 import { useMemo, useState } from 'react';
-import { Animated, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import {
+  Animated,
+  Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import { useI18n } from '../../i18n';
+import { resolveServerHost } from '../../net/server-host';
+import { parseShareParam, triggerRawReplayDownload } from '../../replay/cloud';
 import { usePlayback } from '../../replay/playback';
 import { useGame } from '../../state/game';
 import { Hand } from '../Hand';
@@ -354,8 +364,41 @@ function StatusPill({
           </Text>
         </Pressable>
         <ReviewPillButton />
+        <CloudDownloadPillButton />
       </View>
     </View>
+  );
+}
+
+function CloudDownloadPillButton() {
+  const { t } = useI18n();
+  const shareId = useMemo(
+    () =>
+      Platform.OS === 'web' && typeof window !== 'undefined'
+        ? parseShareParam(window.location.search)
+        : null,
+    [],
+  );
+  if (!shareId) return null;
+  return (
+    <Pressable
+      testID="download-cloud-replay"
+      accessibilityRole="button"
+      accessibilityLabel={t.replaysDownloadJson}
+      onPress={() => triggerRawReplayDownload(resolveServerHost(), shareId)}
+      style={({ pressed }) => ({
+        paddingHorizontal: 8,
+        paddingVertical: 3,
+        borderRadius: 6,
+        backgroundColor: pressed ? COLORS.creamLow : 'rgba(255,255,255,0.75)',
+        borderWidth: 1,
+        borderColor: '#dca84a',
+      })}
+    >
+      <Text style={{ fontSize: 10, fontWeight: '800', color: '#8a5912' }}>
+        {t.replaysDownloadJson}
+      </Text>
+    </Pressable>
   );
 }
 

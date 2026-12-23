@@ -1,6 +1,8 @@
 import {
+  type HandStructureBreakdown,
   type Tile as MTile,
   type Meld,
+  type WinningHandDecomposition,
   faceKey,
   formatHandNotation,
   tileId,
@@ -31,6 +33,8 @@ import {
   effectiveHandTileCount,
   evaluateCalculatorNotation,
   formatCalculatorWind,
+  formatDecomposedGroupLabel,
+  formatTaatsuKindLabel,
   parseCalculatorSearchParams,
   removeConcealedTileAt,
 } from './calculatorHelpers';
@@ -579,6 +583,17 @@ export function CalculatorScreen() {
                     </View>
                   ))}
                 </View>
+
+                {evaluation.result.decomposition ? (
+                  <WinningDecompositionSection
+                    decomposition={evaluation.result.decomposition}
+                    locale={locale}
+                    title={t.calcDecompositionTitle}
+                    pairLabel={t.calcGroupPair}
+                    sevenPairsLabel={t.calcSevenPairs}
+                    thirteenOrphansLabel={t.calcThirteenOrphans}
+                  />
+                ) : null}
               </View>
             ) : evaluation.result.mode === 'waiting' ? (
               <View testID="calculator-mode-waiting" style={{ gap: 10 }}>
@@ -649,6 +664,18 @@ export function CalculatorScreen() {
                     </View>
                   </View>
                 ) : null}
+
+                {evaluation.structure ? (
+                  <HandStructureSection
+                    structure={evaluation.structure}
+                    locale={locale}
+                    title={t.calcStructureTitle}
+                    groupsLabel={t.calcStructureGroups}
+                    pairsLabel={t.calcStructurePairs}
+                    taatsuLabel={t.calcStructureTaatsu}
+                    isolatedLabel={t.calcStructureIsolated}
+                  />
+                ) : null}
               </View>
             ) : (
               <View testID="calculator-mode-discard" style={{ gap: 10 }}>
@@ -716,6 +743,18 @@ export function CalculatorScreen() {
                     </View>
                   </View>
                 ) : null}
+
+                {evaluation.structure ? (
+                  <HandStructureSection
+                    structure={evaluation.structure}
+                    locale={locale}
+                    title={t.calcStructureTitle}
+                    groupsLabel={t.calcStructureGroups}
+                    pairsLabel={t.calcStructurePairs}
+                    taatsuLabel={t.calcStructureTaatsu}
+                    isolatedLabel={t.calcStructureIsolated}
+                  />
+                ) : null}
               </View>
             )}
           </GlassCard>
@@ -762,6 +801,213 @@ export function CalculatorScreen() {
     </View>
   );
 }
+
+function WinningDecompositionSection({
+  decomposition,
+  locale,
+  title,
+  pairLabel,
+  sevenPairsLabel,
+  thirteenOrphansLabel,
+}: {
+  decomposition: WinningHandDecomposition;
+  locale: 'en' | 'zh-HK' | 'zh-Hans';
+  title: string;
+  pairLabel: string;
+  sevenPairsLabel: string;
+  thirteenOrphansLabel: string;
+}) {
+  return (
+    <View
+      testID="calculator-decomposition"
+      style={{
+        gap: 8,
+        paddingTop: 10,
+        borderTopWidth: 1,
+        borderTopColor: MENU.hairline,
+      }}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <Text style={TYPE.label}>{title}</Text>
+        {decomposition.kind === 'seven-pairs' ? <Pill tone="gold">{sevenPairsLabel}</Pill> : null}
+        {decomposition.kind === 'thirteen-orphans' ? (
+          <Pill tone="gold">{thirteenOrphansLabel}</Pill>
+        ) : null}
+      </View>
+
+      {decomposition.kind === 'standard' ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {decomposition.groups.map((group) => (
+            <View
+              key={group.tiles.map(tileId).join('-')}
+              style={groupBoxStyle(group.open || Boolean(group.concealedGang))}
+            >
+              <Text style={groupLabelStyle}>{formatDecomposedGroupLabel(group, locale)}</Text>
+              <View style={{ flexDirection: 'row', gap: 2 }}>
+                {group.tiles.map((tile) => (
+                  <Tile key={tileId(tile)} tile={tile} width={28} height={38} />
+                ))}
+              </View>
+            </View>
+          ))}
+          <View style={groupBoxStyle(true)}>
+            <Text style={[groupLabelStyle, { color: MENU.goldHi }]}>{pairLabel}</Text>
+            <View style={{ flexDirection: 'row', gap: 2 }}>
+              {decomposition.pair.map((tile) => (
+                <Tile key={tileId(tile)} tile={tile} width={28} height={38} />
+              ))}
+            </View>
+          </View>
+        </View>
+      ) : decomposition.kind === 'seven-pairs' ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {decomposition.pairs.map((pair) => (
+            <View key={pair.map(tileId).join('-')} style={groupBoxStyle(false)}>
+              <View style={{ flexDirection: 'row', gap: 2 }}>
+                {pair.map((tile) => (
+                  <Tile key={tileId(tile)} tile={tile} width={28} height={38} />
+                ))}
+              </View>
+            </View>
+          ))}
+        </View>
+      ) : (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          <View style={groupBoxStyle(false)}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 2 }}>
+              {decomposition.singles.map((tile) => (
+                <Tile key={tileId(tile)} tile={tile} width={26} height={35} />
+              ))}
+            </View>
+          </View>
+          <View style={groupBoxStyle(true)}>
+            <Text style={[groupLabelStyle, { color: MENU.goldHi }]}>{pairLabel}</Text>
+            <View style={{ flexDirection: 'row', gap: 2 }}>
+              {decomposition.pair.map((tile) => (
+                <Tile key={tileId(tile)} tile={tile} width={26} height={35} />
+              ))}
+            </View>
+          </View>
+        </View>
+      )}
+    </View>
+  );
+}
+
+function HandStructureSection({
+  structure,
+  locale,
+  title,
+  groupsLabel,
+  pairsLabel,
+  taatsuLabel,
+  isolatedLabel,
+}: {
+  structure: HandStructureBreakdown;
+  locale: 'en' | 'zh-HK' | 'zh-Hans';
+  title: string;
+  groupsLabel: string;
+  pairsLabel: string;
+  taatsuLabel: string;
+  isolatedLabel: string;
+}) {
+  return (
+    <View
+      testID="calculator-hand-structure"
+      style={{
+        gap: 8,
+        paddingTop: 10,
+        borderTopWidth: 1,
+        borderTopColor: MENU.hairline,
+      }}
+    >
+      <Text style={TYPE.label}>{title}</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {structure.groups.length > 0 ? (
+          <View style={groupBoxStyle(true)}>
+            <Text style={[groupLabelStyle, { color: MENU.goldHi }]}>
+              {`${groupsLabel} (${structure.groups.length})`}
+            </Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              {structure.groups.map((g) => (
+                <View key={g.tiles.map(tileId).join('-')} style={{ flexDirection: 'row', gap: 2 }}>
+                  {g.tiles.map((tile) => (
+                    <Tile key={tileId(tile)} tile={tile} width={26} height={35} />
+                  ))}
+                </View>
+              ))}
+            </View>
+          </View>
+        ) : null}
+
+        {structure.pairs.length > 0 ? (
+          <View style={groupBoxStyle(false)}>
+            <Text style={groupLabelStyle}>{`${pairsLabel} (${structure.pairs.length})`}</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              {structure.pairs.map((p) => (
+                <View key={p.map(tileId).join('-')} style={{ flexDirection: 'row', gap: 2 }}>
+                  {p.map((tile) => (
+                    <Tile key={tileId(tile)} tile={tile} width={26} height={35} />
+                  ))}
+                </View>
+              ))}
+            </View>
+          </View>
+        ) : null}
+
+        {structure.taatsu.length > 0 ? (
+          <View style={groupBoxStyle(false)}>
+            <Text style={groupLabelStyle}>{`${taatsuLabel} (${structure.taatsu.length})`}</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              {structure.taatsu.map((tb) => (
+                <View key={tb.tiles.map(tileId).join('-')} style={{ alignItems: 'center', gap: 3 }}>
+                  <View style={{ flexDirection: 'row', gap: 2 }}>
+                    {tb.tiles.map((tile) => (
+                      <Tile key={tileId(tile)} tile={tile} width={26} height={35} />
+                    ))}
+                  </View>
+                  <Text style={{ fontSize: 10, fontWeight: '700', color: MENU.text3 }}>
+                    {formatTaatsuKindLabel(tb.kind, locale)}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          </View>
+        ) : null}
+
+        {structure.isolated.length > 0 ? (
+          <View style={groupBoxStyle(false)}>
+            <Text style={groupLabelStyle}>{`${isolatedLabel} (${structure.isolated.length})`}</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 3 }}>
+              {structure.isolated.map((tile) => (
+                <Tile key={tileId(tile)} tile={tile} width={26} height={35} />
+              ))}
+            </View>
+          </View>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+function groupBoxStyle(accent: boolean) {
+  return {
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: accent ? MENU.goldEdge : MENU.hairline,
+    backgroundColor: accent ? MENU.goldTint : MENU.fill,
+    gap: 4,
+  } as const;
+}
+
+const groupLabelStyle = {
+  fontSize: 10,
+  fontWeight: '800' as const,
+  letterSpacing: 0.4,
+  color: MENU.text2,
+};
 
 function chipStyle(active: boolean) {
   return {

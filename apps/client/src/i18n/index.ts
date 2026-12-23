@@ -286,6 +286,18 @@ export interface MessageCatalog {
   scoringSearchPlaceholder: string;
   scoringSearchEmpty: string;
   scoringShowExtended: string;
+  // Wave 19: Visual decomposition, Hand structure, Raw replay download, /tiles scoring search
+  calcDecompositionTitle: string;
+  calcGroupPair: string;
+  calcSevenPairs: string;
+  calcThirteenOrphans: string;
+  calcStructureTitle: string;
+  calcStructureGroups: string;
+  calcStructurePairs: string;
+  calcStructureTaatsu: string;
+  calcStructureIsolated: string;
+  replaysDownloadJson: string;
+  tilesScoringSectionTitle: string;
 }
 
 const EN: MessageCatalog = {
@@ -544,6 +556,17 @@ const EN: MessageCatalog = {
   scoringSearchPlaceholder: 'Search patterns (English, 中文, pinyin)…',
   scoringSearchEmpty: 'No scoring patterns match your search.',
   scoringShowExtended: 'Extended HK yaku',
+  calcDecompositionTitle: 'Grouped winning hand',
+  calcGroupPair: 'Pair',
+  calcSevenPairs: 'Seven pairs',
+  calcThirteenOrphans: 'Thirteen orphans',
+  calcStructureTitle: 'Hand structure',
+  calcStructureGroups: 'Completed sets',
+  calcStructurePairs: 'Pairs',
+  calcStructureTaatsu: 'Proto-melds',
+  calcStructureIsolated: 'Isolated tiles',
+  replaysDownloadJson: 'Download JSON',
+  tilesScoringSectionTitle: 'Scoring patterns',
 };
 
 const ZH_HK: MessageCatalog = {
@@ -793,6 +816,17 @@ const ZH_HK: MessageCatalog = {
   scoringSearchPlaceholder: '搜尋番種（中文、英文、拼音）…',
   scoringSearchEmpty: '找不到符合條件的番種。',
   scoringShowExtended: '顯示擴展港式番種',
+  calcDecompositionTitle: '食糊牌組拆解',
+  calcGroupPair: '對子（眼）',
+  calcSevenPairs: '七對子',
+  calcThirteenOrphans: '十三幺',
+  calcStructureTitle: '手牌結構拆解',
+  calcStructureGroups: '已成面子',
+  calcStructurePairs: '對子',
+  calcStructureTaatsu: '搭子',
+  calcStructureIsolated: '孤張',
+  replaysDownloadJson: '下載 JSON',
+  tilesScoringSectionTitle: '港式計番速查',
 };
 
 const ZH_HANS: MessageCatalog = {
@@ -1042,6 +1076,17 @@ const ZH_HANS: MessageCatalog = {
   scoringSearchPlaceholder: '搜索番种（中文、英文、拼音）…',
   scoringSearchEmpty: '未找到匹配的番种。',
   scoringShowExtended: '显示扩展港式番种',
+  calcDecompositionTitle: '和牌牌组拆解',
+  calcGroupPair: '将牌（对子）',
+  calcSevenPairs: '七对子',
+  calcThirteenOrphans: '十三幺',
+  calcStructureTitle: '手牌结构拆解',
+  calcStructureGroups: '已成面子',
+  calcStructurePairs: '对子',
+  calcStructureTaatsu: '搭子',
+  calcStructureIsolated: '孤张',
+  replaysDownloadJson: '下载 JSON',
+  tilesScoringSectionTitle: '港式计番速查',
 };
 
 export const MESSAGES: Record<Locale, MessageCatalog> = {

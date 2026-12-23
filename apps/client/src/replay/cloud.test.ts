@@ -2,6 +2,7 @@ import { DEFAULT_RULES, emptyState } from '@mahjong/game-logic';
 import { REPLAY_MAX_BYTES } from '@mahjong/protocol';
 import { describe, expect, test, vi } from 'vitest';
 import {
+  buildRawReplayDownloadUrl,
   buildReplayShareUrl,
   fetchCloudReplay,
   fetchSharedReplays,
@@ -51,6 +52,17 @@ describe('replay/cloud', () => {
     expect(buildReplayShareUrl('abcDEF_123', 'https://play.example.com/')).toBe(
       'https://play.example.com/replays?share=abcDEF_123',
     );
+  });
+
+  test('builds raw portable JSON download URLs and rejects invalid ids or hosts', () => {
+    expect(buildRawReplayDownloadUrl('https://api.example.com/', 'abcDEF_123')).toBe(
+      'https://api.example.com/replays/abcDEF_123/raw',
+    );
+    expect(buildRawReplayDownloadUrl('wss://api.example.com', 'abcDEF_123')).toBe(
+      'https://api.example.com/replays/abcDEF_123/raw',
+    );
+    expect(buildRawReplayDownloadUrl('https://api.example.com', 'bad/id')).toBeNull();
+    expect(buildRawReplayDownloadUrl('https://api.example.com', 'short')).toBeNull();
   });
 
   test('uploads a replay and returns a shareable URL', async () => {
