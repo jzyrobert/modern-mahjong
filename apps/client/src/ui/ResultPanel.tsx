@@ -1,5 +1,5 @@
 import type { Action, Tile as MTile, Seat } from '@mahjong/game-logic';
-import { nextDealer, sameTile, seatWindFor, sortHand, tileId } from '@mahjong/game-logic';
+import { nextDealer, sameTile, seatWindFor, tileId } from '@mahjong/game-logic';
 import { type Href, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -17,6 +17,7 @@ import { buildCalculatorPathFromHand } from './calculator/calculatorHelpers';
 import { COLORS } from './colors';
 import { MatchSummaryModal } from './match/MatchSummaryModal';
 import { MeldStrip } from './match/MeldStrip';
+import { groupWinningConcealedTiles } from './resultGrouping';
 
 interface ResultPanelProps {
   onAction: (a: Action) => void;
@@ -337,14 +338,23 @@ function WinningHand({
 }) {
   const state = useGame((s) => s.state);
   if (!state) return null;
-  const concealed = sortHand(state.hands[winner]);
   const melds = state.melds[winner];
-  // Compact glass (phone): 14 tiles + 13 gaps + the winning tile's
-  // frame must fit the 356 px card interior at 412 px, so 22 × 30.
+  const clusters = groupWinningConcealedTiles(state.hands[winner], melds, state.rules);
+  const groupedTiles = clusters.flatMap((cluster, clusterIdx) =>
+    cluster.tiles.map((tile, tileIdx) => ({
+      tile,
+      groupStart: clusterIdx > 0 && tileIdx === 0,
+    })),
+  );
+  // Keep every tile a direct child of the row (14 children for a full
+  // concealed hand) and separate sets/pair with a tight `marginLeft` on
+  // each group's leading tile so both 360px compact glass and 852×393
+  // paper landscape stay strictly within a single row.
   const tw = tileWidth ?? (glass && compact ? 22 : 26);
   const th =
     tileWidth !== undefined ? Math.round(tileWidth * (36 / 26)) : glass && compact ? 30 : 36;
-  const gap = glass && compact ? 2 : 3;
+  const gap = glass && compact ? 1 : 2;
+  const groupMargin = clusters.length > 5 ? 2 : 3;
   return (
     <View
       // `testID` so the scoring-intro / yaku-gallery regression
@@ -355,11 +365,12 @@ function WinningHand({
     >
       {melds.length > 0 ? <MeldStrip melds={melds} tileWidth={22} tileHeight={30} /> : null}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap, alignItems: 'center' }}>
-        {concealed.map((t) => {
+        {groupedTiles.map(({ tile: t, groupStart }) => {
           // `sameTile` matches by id (suit/rank + copy), so only the
           // exact physical winning tile gets the gold frame even when
           // the winner holds another copy of the same face.
           const isWin = sameTile(t, winningTile);
+          const marginStyle = groupStart ? { marginLeft: groupMargin } : undefined;
           if (isWin) {
             return (
               <View
@@ -371,13 +382,22 @@ function WinningHand({
                   borderColor: glass ? GLASS.gold : '#d4a73a',
                   borderWidth: 1,
                   boxShadow: glass ? '0 0 12px rgba(216,168,90,0.55)' : undefined,
+                  ...(marginStyle ?? {}),
                 }}
               >
                 <Tile tile={t} width={tw} height={th} />
               </View>
             );
           }
-          return <Tile key={tileId(t)} tile={t} width={tw} height={th} />;
+          return (
+            <Tile
+              key={tileId(t)}
+              tile={t}
+              width={tw}
+              height={th}
+              {...(marginStyle ? { style: marginStyle } : {})}
+            />
+          );
         })}
       </View>
     </View>

@@ -3,8 +3,12 @@ import {
   type DangerReason,
   type FrameDangerSummary,
   type GameState,
+  type OpponentThreatEstimate,
   type OpponentThreatInfo,
   type Seat,
+  type Suit,
+  type ThreatPressureLevel,
+  type ThreatSignal,
   type Tile,
   type TileDangerAssessment,
   summarizeFrameDanger,
@@ -23,6 +27,8 @@ export interface ReplayDangerSnapshot {
   highestDangerTiles: TileDangerAssessment[];
   safestTiles: TileDangerAssessment[];
   activeThreatSeats: OpponentThreatInfo[];
+  opponentThreats: OpponentThreatEstimate[];
+  elevatedOpponentThreats: OpponentThreatEstimate[];
 }
 
 export const DANGER_LEVEL_META: Record<DangerLevel, { color: string; bg: string; border: string }> =
@@ -49,10 +55,73 @@ export const DANGER_LEVEL_META: Record<DangerLevel, { color: string; bg: string;
     },
   };
 
+export const THREAT_PRESSURE_META: Record<
+  ThreatPressureLevel,
+  { color: string; bg: string; border: string }
+> = {
+  low: {
+    color: '#9ecae1',
+    bg: 'rgba(116,173,209,0.14)',
+    border: 'rgba(158,202,225,0.38)',
+  },
+  elevated: {
+    color: '#f0b27a',
+    bg: 'rgba(240,178,122,0.16)',
+    border: 'rgba(240,178,122,0.46)',
+  },
+  critical: {
+    color: '#eb8f80',
+    bg: 'rgba(177,77,58,0.24)',
+    border: 'rgba(235,143,128,0.56)',
+  },
+};
+
 const LEVEL_LABELS: Record<Locale, Record<DangerLevel, string>> = {
   en: { safe: 'Safe', low: 'Low', medium: 'Medium', high: 'High' },
   'zh-HK': { safe: '安全', low: '低危', medium: '中危', high: '高危' },
   'zh-Hans': { safe: '安全', low: '低危', medium: '中危', high: '高危' },
+};
+
+const PRESSURE_LABELS: Record<Locale, Record<ThreatPressureLevel, string>> = {
+  en: { low: 'Low', elevated: 'Elevated', critical: 'Critical' },
+  'zh-HK': { low: '低壓', elevated: '警戒', critical: '高危聽牌' },
+  'zh-Hans': { low: '低压', elevated: '警戒', critical: '高危听牌' },
+};
+
+const SUIT_LABELS: Record<Locale, Record<Suit, string>> = {
+  en: { man: 'Man 萬', pin: 'Pin 筒', sou: 'Sou 索' },
+  'zh-HK': { man: '萬子', pin: '筒子', sou: '索子' },
+  'zh-Hans': { man: '万子', pin: '筒子', sou: '索子' },
+};
+
+const THREAT_SIGNAL_LABELS: Record<Locale, Record<ThreatSignal, string>> = {
+  en: {
+    'multiple-melds': '2+ melds',
+    'three-plus-melds': '3+ melds',
+    'exposed-flush-tell': 'Flush tell',
+    'all-triplets-tell': 'All-triplets tell',
+    'late-wall-pressure': 'Late wall',
+    'early-middle-discards': 'Early middle discards',
+    'heavy-offsuit-discards': 'Off-suit shedding',
+  },
+  'zh-HK': {
+    'multiple-melds': '兩副露以上',
+    'three-plus-melds': '三副露以上',
+    'exposed-flush-tell': '染手傾向',
+    'all-triplets-tell': '對對糊傾向',
+    'late-wall-pressure': '殘局牌牆',
+    'early-middle-discards': '早切中張',
+    'heavy-offsuit-discards': '連切他門',
+  },
+  'zh-Hans': {
+    'multiple-melds': '两副露以上',
+    'three-plus-melds': '三副露以上',
+    'exposed-flush-tell': '清混一色倾向',
+    'all-triplets-tell': '对对和倾向',
+    'late-wall-pressure': '残局牌墙',
+    'early-middle-discards': '早切中张',
+    'heavy-offsuit-discards': '连切他门',
+  },
 };
 
 const REASON_LABELS: Record<Locale, Record<DangerReason, string>> = {
@@ -96,6 +165,18 @@ export function formatDangerReason(reason: DangerReason, locale: Locale): string
   return REASON_LABELS[locale][reason];
 }
 
+export function formatThreatPressure(level: ThreatPressureLevel, locale: Locale): string {
+  return PRESSURE_LABELS[locale][level];
+}
+
+export function formatThreatSignal(signal: ThreatSignal, locale: Locale): string {
+  return THREAT_SIGNAL_LABELS[locale][signal];
+}
+
+export function formatThreatSuit(suit: Suit, locale: Locale): string {
+  return SUIT_LABELS[locale][suit];
+}
+
 function hasSafetyReason(entry: TileDangerAssessment): boolean {
   return (
     entry.reasons.includes('genbutsu') ||
@@ -123,6 +204,8 @@ export function buildReplayDangerSnapshot(
       highestDangerTiles: [],
       safestTiles: [],
       activeThreatSeats: [],
+      opponentThreats: [],
+      elevatedOpponentThreats: [],
     };
   }
 
@@ -138,11 +221,16 @@ export function buildReplayDangerSnapshot(
         }
       : null;
 
+  const opponentThreats = summary.opponentThreats ?? [];
+  const elevatedOpponentThreats = opponentThreats.filter((th) => th.pressureLevel !== 'low');
+
   return {
     summary,
     currentDiscard,
     highestDangerTiles: summary.highestRiskFaces.filter((entry) => entry.danger >= 2),
     safestTiles: summary.safestFaces.filter((entry) => entry.danger <= 1 && hasSafetyReason(entry)),
     activeThreatSeats: summary.activeThreats,
+    opponentThreats,
+    elevatedOpponentThreats,
   };
 }

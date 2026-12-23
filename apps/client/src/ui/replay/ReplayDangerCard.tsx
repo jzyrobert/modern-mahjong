@@ -9,9 +9,13 @@ import { GLASS_SHEET } from '../match/sheetTheme';
 import { MENU, TYPE } from '../menu/theme';
 import {
   DANGER_LEVEL_META,
+  THREAT_PRESSURE_META,
   buildReplayDangerSnapshot,
   formatDangerLevel,
   formatDangerReason,
+  formatThreatPressure,
+  formatThreatSignal,
+  formatThreatSuit,
 } from './dangerHeatmapHelpers';
 
 interface ReplayDangerCardProps {
@@ -153,6 +157,124 @@ export function ReplayDangerCard({
         </View>
       ) : null}
 
+      {/* Opponent tenpai pressure meters (elevated / critical only) */}
+      {snapshot.elevatedOpponentThreats.length > 0 ? (
+        <View style={{ gap: 6 }} testID="replay-opponent-threats">
+          <Text
+            style={[TYPE.small, { fontWeight: '700', color: glass ? MENU.goldHi : COLORS.red }]}
+          >
+            {t.replayOpponentPressure}
+          </Text>
+          <View style={{ gap: 6 }}>
+            {snapshot.elevatedOpponentThreats.map((th) => {
+              const meta = THREAT_PRESSURE_META[th.pressureLevel];
+              const pct = Math.max(0, Math.min(100, Math.round(th.estimatedTenpaiPct)));
+              return (
+                <View
+                  key={th.seat}
+                  testID={`replay-opponent-threat-${th.seat}`}
+                  style={{
+                    padding: 8,
+                    borderRadius: 10,
+                    backgroundColor: meta.bg,
+                    borderWidth: 1,
+                    borderColor: meta.border,
+                    gap: 5,
+                  }}
+                >
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <Text style={{ fontSize: 12, fontWeight: '800', color: textPrimary }}>
+                        {seatName(th.seat)}
+                      </Text>
+                      <View
+                        style={{
+                          paddingHorizontal: 6,
+                          paddingVertical: 1,
+                          borderRadius: 999,
+                          borderWidth: 1,
+                          borderColor: meta.border,
+                          backgroundColor: glass ? 'rgba(0,0,0,0.22)' : 'rgba(255,255,255,0.65)',
+                        }}
+                      >
+                        <Text style={{ fontSize: 10, fontWeight: '800', color: meta.color }}>
+                          {formatThreatPressure(th.pressureLevel, locale)}
+                        </Text>
+                      </View>
+                      {th.suspectedFlushSuit ? (
+                        <View
+                          style={{
+                            paddingHorizontal: 6,
+                            paddingVertical: 1,
+                            borderRadius: 999,
+                            backgroundColor: glass ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)',
+                          }}
+                        >
+                          <Text style={{ fontSize: 10, fontWeight: '700', color: textPrimary }}>
+                            {formatThreatSuit(th.suspectedFlushSuit, locale)}
+                          </Text>
+                        </View>
+                      ) : null}
+                    </View>
+                    <Text
+                      style={[TYPE.mono, { fontSize: 11, fontWeight: '900', color: meta.color }]}
+                    >
+                      {`${pct}% ${t.replayTenpaiLikelihood}`}
+                    </Text>
+                  </View>
+
+                  <View
+                    style={{
+                      height: 4,
+                      borderRadius: 999,
+                      backgroundColor: glass ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.08)',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    <View
+                      style={{
+                        height: 4,
+                        width: `${pct}%`,
+                        borderRadius: 999,
+                        backgroundColor: meta.color,
+                      }}
+                    />
+                  </View>
+
+                  {th.signals.length > 0 ? (
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
+                      {th.signals.slice(0, 3).map((sig) => (
+                        <View
+                          key={sig}
+                          style={{
+                            paddingHorizontal: 6,
+                            paddingVertical: 2,
+                            borderRadius: 6,
+                            backgroundColor: glass ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)',
+                          }}
+                        >
+                          <Text style={{ fontSize: 10, fontWeight: '700', color: textPrimary }}>
+                            {formatThreatSignal(sig, locale)}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  ) : null}
+                </View>
+              );
+            })}
+          </View>
+        </View>
+      ) : null}
+
       {/* Top high-danger live tiles */}
       {snapshot.highestDangerTiles.length > 0 ? (
         <View style={{ gap: 6 }} testID="replay-danger-high-risk">
@@ -234,6 +356,7 @@ export function ReplayDangerCard({
       ) : null}
 
       {!snapshot.currentDiscard &&
+      snapshot.elevatedOpponentThreats.length === 0 &&
       snapshot.highestDangerTiles.length === 0 &&
       snapshot.safestTiles.length === 0 ? (
         <Text style={[TYPE.small, { color: textSecondary }]}>{t.replayDangerNoThreats}</Text>

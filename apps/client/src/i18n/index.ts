@@ -298,6 +298,11 @@ export interface MessageCatalog {
   calcStructureIsolated: string;
   replaysDownloadJson: string;
   tilesScoringSectionTitle: string;
+  // Wave 20: Opponent tenpai pressure meters & local replay JSON file export
+  replayOpponentPressure: string;
+  replayTenpaiLikelihood: string;
+  replaysDownloadFile: string;
+  replaysDownloadedToast: string;
 }
 
 const EN: MessageCatalog = {
@@ -567,6 +572,10 @@ const EN: MessageCatalog = {
   calcStructureIsolated: 'Isolated tiles',
   replaysDownloadJson: 'Download JSON',
   tilesScoringSectionTitle: 'Scoring patterns',
+  replayOpponentPressure: 'Opponent pressure',
+  replayTenpaiLikelihood: 'tenpai est.',
+  replaysDownloadFile: 'Download .json',
+  replaysDownloadedToast: 'Downloaded replay JSON file',
 };
 
 const ZH_HK: MessageCatalog = {
@@ -827,6 +836,10 @@ const ZH_HK: MessageCatalog = {
   calcStructureIsolated: '孤張',
   replaysDownloadJson: '下載 JSON',
   tilesScoringSectionTitle: '港式計番速查',
+  replayOpponentPressure: '對手聽牌壓力',
+  replayTenpaiLikelihood: '估計聽牌',
+  replaysDownloadFile: '下載 .json',
+  replaysDownloadedToast: '已下載回放 JSON 檔案',
 };
 
 const ZH_HANS: MessageCatalog = {
@@ -1087,6 +1100,10 @@ const ZH_HANS: MessageCatalog = {
   calcStructureIsolated: '孤张',
   replaysDownloadJson: '下载 JSON',
   tilesScoringSectionTitle: '港式计番速查',
+  replayOpponentPressure: '对手听牌压力',
+  replayTenpaiLikelihood: '听牌估计',
+  replaysDownloadFile: '下载 .json',
+  replaysDownloadedToast: '已下载回放 JSON 文件',
 };
 
 export const MESSAGES: Record<Locale, MessageCatalog> = {
