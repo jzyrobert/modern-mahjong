@@ -1,0 +1,994 @@
+import {
+  type DecisionGrade,
+  type ReplayFrameLike,
+  analyzeClaimDecision,
+  analyzeDiscardDecision,
+} from './analysis.js';
+import { canScoredHu, legalClaimsFor } from './claims.js';
+import { type TenpaiGrade, gradeTenpaiHand } from './coaching.js';
+import {
+  createDangerEvaluationCache,
+  dangerContextFromState,
+  evaluateTileDangerWithCache,
+  summarizeFrameDanger,
+} from './danger.js';
+import type { DrillCategoryId } from './drills.js';
+import { removeFirstFace } from './hand.js';
+import { sevenPairsShanten, shanten, specialShapeOptionsFromRules } from './shanten.js';
+import type { Claim, Seat } from './state.js';
+import { type Tile, faceKey, sameFace } from './tiles.js';
+
+export type ReportCardGrade = 'S' | 'A' | 'B' | 'C' | 'D';
+
+export type DrillCategory = DrillCategoryId;
+
+export type ReportCardPillarId = 'efficiency' | 'claims' | 'defense' | 'tenpai';
+
+export interface PlayerReportCardOptions {
+  /**
+   * Minimum opponent `estimatedTenpaiPct` to classify a discard turn as under
+   * elevated defensive pressure. When omitted, any opponent with
+   * `pressureLevel === 'elevated' || pressureLevel === 'critical'` triggers
+   * defensive evaluation.
+   */
+  elevatedThreatPctThreshold?: number;
+  /** Maximum number of strings emitted in `strengths` and `focusAreas` (default `3`). */
+  maxInsights?: number;
+}
+
+export interface EfficiencyPillar {
+  grade: ReportCardGrade;
+  /** Normalized 0..100 score for discard efficiency. */
+  score: number;
+  /** Total discard decisions evaluated for `seat`. */
+  totalDiscards: number;
+  /** Count of exact optimal discards (`grade === 'optimal'`). */
+  optimalDiscards: number;
+  /** Exact optimal discard rate (`0..100`, 1 decimal). */
+  exactOptimalRatePct: number;
+  /** Weighted discard accuracy (`0..100`, matching `analyzeHandTrajectory`). */
+  accuracyPct: number;
+  /** Average shanten penalty per discard (`0` = never worsened shanten). */
+  avgShantenCost: number;
+  /** Average live-ukeire lost per discard (`0` = always kept maximum waits). */
+  avgUkeireCost: number;
+  /** Count of `'mistake'` discard blunders. */
+  blunderCount: number;
+  /** Count of discards that broke an active flush path. */
+  flushBreakCount: number;
+}
+
+export interface ClaimDisciplinePillar {
+  grade: ReportCardGrade;
+  /** Normalized 0..100 score for claim discipline. */
+  score: number;
+  /** Total non-trivial claim windows evaluated for `seat`. */
+  totalWindows: number;
+  /** Weighted claim-or-pass accuracy (`0..100`). */
+  accuracyPct: number;
+  /** Count of exact optimal claim/pass decisions. */
+  optimalClaims: number;
+  /** Count of suboptimal open calls (low-faan opens, dead waits, or shanten-worsening claims). */
+  overCallCount: number;
+  /** Count of passed windows where calling would have reached tenpai or won. */
+  missedTenpaiCount: number;
+  /** Count of missed winning (`hu`) claims. */
+  missedWinCount: number;
+}
+
+export interface DefensePillar {
+  grade: ReportCardGrade;
+  /** Normalized 0..100 score for defensive awareness. */
+  score: number;
+  /** Discards made while at least one opponent showed elevated/critical tenpai threat. */
+  threatenedDiscards: number;
+  /** Threatened discards that were safe (`danger === 0` or best available low-danger tile). */
+  safeDiscardsUnderThreat: number;
+  /** Safe-discard percentage under elevated threat (`0..100`, 1 decimal). */
+  safeDiscardRatePct: number;
+  /** High-danger (`danger >= 2`) discards thrown under threat when a safer tile existed in hand. */
+  highDangerDiscardsMade: number;
+  /** Threatened turns holding a high-danger (`danger >= 2`) tile where `seat` avoided throwing it. */
+  highDangerDiscardsAvoided: number;
+  /** Number of times `seat` dealt into an opponent's ron win. */
+  dealInCount: number;
+  /** Average danger score (`0..100`, 1 decimal) of discards thrown under elevated threat. */
+  avgThreatDiscardDanger: number;
+}
+
+export interface TenpaiExecutionPillar {
+  grade: ReportCardGrade;
+  /** Normalized 0..100 score for tenpai quality and win execution. */
+  score: number;
+  /** Number of hands in which `seat` reached tenpai (or won directly). */
+  handsReachedTenpai: number;
+  /** Number of distinct tenpai shapes graded via `gradeTenpaiHand`. */
+  gradedTenpaiEntries: number;
+  /** Average numeric tenpai quality (`0..100`) across graded entries (`0` if none). */
+  avgTenpaiQualityScore: number;
+  /** Average tenpai quality label, or `null` when no tenpai hand was graded. */
+  avgTenpaiGrade: TenpaiGrade | null;
+  /** Breakdown counts of graded tenpai hands by `TenpaiGrade`. */
+  tenpaiGradeCounts: Record<TenpaiGrade, number>;
+  /** Total hands won by `seat`. */
+  wins: number;
+  /** Self-draw wins (`tsumo`). */
+  tsumoWins: number;
+  /** Discard wins (`ron`). */
+  ronWins: number;
+  /** Average faan across `seat`'s winning hands (`0` if no wins). */
+  avgFaan: number;
+  /** Highest faan won by `seat` (`0` if no wins). */
+  maxFaan: number;
+  /** Total distinct hands observed in `frames`. */
+  handsPlayed: number;
+}
+
+export interface PlayerReportCard {
+  seat: Seat;
+  /** Overall composite letter grade across all active pillars. */
+  overallGrade: ReportCardGrade;
+  /** Overall weighted composite score (`0..100`). */
+  overallScore: number;
+  /** Number of distinct hands observed in `frames`. */
+  handsPlayed: number;
+  /** Total analyzed decisions (discards + non-trivial claim windows). */
+  totalDecisions: number;
+  pillars: {
+    efficiency: EfficiencyPillar;
+    claims: ClaimDisciplinePillar;
+    defense: DefensePillar;
+    tenpai: TenpaiExecutionPillar;
+  };
+  /** Concise deterministic highlights of the player's strongest habits. */
+  strengths: string[];
+  /** Concise deterministic actionable areas to improve. */
+  focusAreas: string[];
+  /** Target drill category on `/puzzle` matching the player's weakest dimension. */
+  recommendedDrill: DrillCategory;
+  /** Deterministic explanation of why `recommendedDrill` was chosen. */
+  recommendedDrillReason: string;
+}
+
+const DECISION_WEIGHT: Readonly<Record<DecisionGrade, number>> = {
+  optimal: 1,
+  good: 0.75,
+  inaccuracy: 0.35,
+  mistake: 0,
+};
+
+const TENPAI_GRADE_SCORE: Readonly<Record<TenpaiGrade, number>> = {
+  elite: 100,
+  strong: 84,
+  playable: 66,
+  weak: 42,
+  dead: 12,
+};
+
+const PILLAR_BASE_WEIGHTS: Readonly<Record<ReportCardPillarId, number>> = {
+  efficiency: 0.35,
+  claims: 0.2,
+  defense: 0.25,
+  tenpai: 0.2,
+};
+
+const NEUTRAL_PILLAR_SCORE = 80;
+
+/**
+ * Build a fog-of-war-safe 4-pillar match report card and actionable drill
+ * recommendation for `seat` from a single-hand or multi-hand replay stream.
+ *
+ * Inspects strictly public table state (discards, exposed melds, public wall
+ * count, and resolved outcomes) plus `seat`'s own concealed hand. Never peeks
+ * at opponents' hands, hidden wall tiles, or opponents' concealed gang faces.
+ */
+export function buildPlayerReportCard(
+  frames: readonly ReplayFrameLike[],
+  seat: Seat,
+  options?: PlayerReportCardOptions,
+): PlayerReportCard {
+  const maxInsights = Math.max(1, options?.maxInsights ?? 3);
+  const threatThreshold = options?.elevatedThreatPctThreshold;
+  const handSlices = splitReportFramesByHand(frames);
+  const handsPlayed = handSlices.length;
+
+  // Pillar 1: Efficiency accumulators
+  let totalDiscards = 0;
+  let optimalDiscards = 0;
+  let discardWeightSum = 0;
+  let shantenCostSum = 0;
+  let ukeireCostSum = 0;
+  let blunderCount = 0;
+  let flushBreakCount = 0;
+  let yakuhaiBreakCount = 0;
+  let sevenPairsMistakeCount = 0;
+
+  // Pillar 2: Claims accumulators
+  let totalWindows = 0;
+  let optimalClaims = 0;
+  let claimWeightSum = 0;
+  let overCallCount = 0;
+  let missedTenpaiCount = 0;
+  let missedWinCount = 0;
+
+  // Pillar 3: Defense accumulators
+  let threatenedDiscards = 0;
+  let safeDiscardsUnderThreat = 0;
+  let highDangerDiscardsMade = 0;
+  let highDangerDiscardsAvoided = 0;
+  let dealInCount = 0;
+  let threatDiscardDangerSum = 0;
+
+  // Pillar 4: Tenpai & scoring accumulators
+  let handsReachedTenpai = 0;
+  let gradedTenpaiEntries = 0;
+  let tenpaiQualitySum = 0;
+  let belowFaanMinTenpaiCount = 0;
+  const tenpaiGradeCounts: Record<TenpaiGrade, number> = {
+    elite: 0,
+    strong: 0,
+    playable: 0,
+    weak: 0,
+    dead: 0,
+  };
+  let wins = 0;
+  let tsumoWins = 0;
+  let ronWins = 0;
+  let faanSum = 0;
+  let maxFaan = 0;
+  let highestFaanMinSeen = 0;
+
+  for (const slice of handSlices) {
+    const analyzedClaimWindows = new Set<number>();
+    const gradedTenpaiKeys = new Set<string>();
+    let reachedTenpaiThisHand = false;
+
+    for (let i = 0; i < slice.length; i++) {
+      const curr = slice[i]!;
+      const prev = i > 0 ? slice[i - 1]! : null;
+      if (curr.state.rules.faanMin > highestFaanMinSeen) {
+        highestFaanMinSeen = curr.state.rules.faanMin;
+      }
+
+      // Track wins & deal-ins from resolved events (falling back to `lastResult` on state-only transitions).
+      let sawWonEvent = false;
+      for (const evt of curr.events) {
+        if (evt.t !== 'won') continue;
+        sawWonEvent = true;
+        if (evt.seat === seat) {
+          wins++;
+          if (evt.selfDraw) tsumoWins++;
+          else ronWins++;
+          faanSum += evt.faan;
+          if (evt.faan > maxFaan) maxFaan = evt.faan;
+          reachedTenpaiThisHand = true;
+        } else if (!evt.selfDraw && evt.from === seat) {
+          dealInCount++;
+        }
+      }
+      if (
+        !sawWonEvent &&
+        prev &&
+        prev.state.phase !== 'resolved' &&
+        curr.state.phase === 'resolved' &&
+        curr.state.lastResult?.kind === 'win'
+      ) {
+        const res = curr.state.lastResult;
+        if (res.winner === seat) {
+          wins++;
+          if (res.selfDraw) tsumoWins++;
+          else ronWins++;
+          faanSum += res.faan;
+          if (res.faan > maxFaan) maxFaan = res.faan;
+          reachedTenpaiThisHand = true;
+        } else if (!res.selfDraw && res.from === seat) {
+          dealInCount++;
+        }
+      }
+
+      if (!prev) continue;
+
+      // 1 & 3. Discard decision efficiency + defensive danger awareness.
+      if (prev.state.phase === 'turn' && prev.state.turn === seat && prev.state.hasDrawn) {
+        const discarded = curr.events.find((e) => e.t === 'discarded' && e.seat === seat);
+        if (
+          discarded &&
+          discarded.t === 'discarded' &&
+          prev.state.hands[seat].some((t) => sameFace(t, discarded.tile))
+        ) {
+          // Efficiency evaluation.
+          const analysis = analyzeDiscardDecision(prev.state, seat, discarded.tile);
+          totalDiscards++;
+          if (analysis.grade === 'optimal') optimalDiscards++;
+          discardWeightSum += DECISION_WEIGHT[analysis.grade];
+          shantenCostSum += Math.max(0, analysis.shantenDelta);
+          ukeireCostSum += Math.max(0, analysis.ukeireDelta);
+          if (analysis.grade === 'mistake') blunderCount++;
+          if (analysis.reasons.includes('breaks-flush')) flushBreakCount++;
+          if (analysis.reasons.includes('breaks-yakuhai-pair')) yakuhaiBreakCount++;
+
+          if (
+            analysis.grade !== 'optimal' &&
+            prev.state.rules.allowSevenPairs &&
+            prev.state.melds[seat].length === 0
+          ) {
+            const spBefore = sevenPairsShanten(prev.state.hands[seat]);
+            if (spBefore <= 1) {
+              const afterActual = removeFirstFace(prev.state.hands[seat], discarded.tile);
+              const afterBest = removeFirstFace(prev.state.hands[seat], analysis.bestScore.tile);
+              if (sevenPairsShanten(afterActual) > sevenPairsShanten(afterBest)) {
+                sevenPairsMistakeCount++;
+              }
+            }
+          }
+
+          // Defense evaluation via `summarizeFrameDanger`.
+          const frameDanger = summarizeFrameDanger(prev.state, seat);
+          const opponents = frameDanger.opponentThreats ?? [];
+          const underElevatedThreat = opponents.some((opp) =>
+            threatThreshold !== undefined
+              ? opp.estimatedTenpaiPct >= threatThreshold
+              : opp.pressureLevel === 'elevated' || opp.pressureLevel === 'critical',
+          );
+
+          if (underElevatedThreat) {
+            threatenedDiscards++;
+            const ctx = dangerContextFromState(prev.state, seat);
+            const cache = createDangerEvaluationCache(ctx);
+            const thrown = evaluateTileDangerWithCache(discarded.tile, ctx, cache);
+            threatDiscardDangerSum += thrown.score;
+
+            let minHandTier = 3;
+            let minHandScore = 100;
+            let maxHandTier = 0;
+            const seenFaces = new Set<number>();
+            for (const t of prev.state.hands[seat]) {
+              const k = faceKey(t);
+              if (seenFaces.has(k)) continue;
+              seenFaces.add(k);
+              const assessed = evaluateTileDangerWithCache(t, ctx, cache);
+              if (assessed.danger < minHandTier) minHandTier = assessed.danger;
+              if (assessed.score < minHandScore) minHandScore = assessed.score;
+              if (assessed.danger > maxHandTier) maxHandTier = assessed.danger;
+            }
+
+            const isSafeDiscard =
+              thrown.danger === 0 ||
+              (minHandTier >= 1 && thrown.danger === 1 && thrown.score <= minHandScore + 4);
+            if (isSafeDiscard) {
+              safeDiscardsUnderThreat++;
+            }
+
+            if (thrown.danger >= 2 && minHandTier < thrown.danger) {
+              highDangerDiscardsMade++;
+            } else if (maxHandTier >= 2 && thrown.danger <= 1) {
+              highDangerDiscardsAvoided++;
+            }
+          }
+
+          // 4. Tenpai quality evaluation right after `seat` discards into tenpai.
+          const postHand = curr.state.hands[seat];
+          const postMelds = curr.state.melds[seat];
+          if (postHand.length > 0) {
+            const special = specialShapeOptionsFromRules(curr.state.rules);
+            const postSh = shanten({
+              hand: postHand,
+              exposedMelds: postMelds.length,
+              ...special,
+            });
+            if (postSh === 0) {
+              reachedTenpaiThisHand = true;
+              const shapeKey = handShapeKey(postHand, postMelds.length);
+              if (!gradedTenpaiKeys.has(shapeKey)) {
+                const tGrade = gradeTenpaiHand(curr.state, seat);
+                if (tGrade) {
+                  gradedTenpaiKeys.add(shapeKey);
+                  gradedTenpaiEntries++;
+                  tenpaiGradeCounts[tGrade.grade]++;
+                  tenpaiQualitySum += TENPAI_GRADE_SCORE[tGrade.grade];
+                  if (tGrade.reasons.includes('below-faan-min')) {
+                    belowFaanMinTenpaiCount++;
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // 4b. Check tenpai reached directly after a gang declaration (concealed/promoted/exposed).
+      if (curr.events.some((e) => e.t === 'gangDeclared' && e.seat === seat)) {
+        const postHand = curr.state.hands[seat];
+        const postMelds = curr.state.melds[seat];
+        if (postHand.length > 0 && !curr.state.hasDrawn) {
+          const special = specialShapeOptionsFromRules(curr.state.rules);
+          if (shanten({ hand: postHand, exposedMelds: postMelds.length, ...special }) === 0) {
+            reachedTenpaiThisHand = true;
+            const shapeKey = handShapeKey(postHand, postMelds.length);
+            if (!gradedTenpaiKeys.has(shapeKey)) {
+              const tGrade = gradeTenpaiHand(curr.state, seat);
+              if (tGrade) {
+                gradedTenpaiKeys.add(shapeKey);
+                gradedTenpaiEntries++;
+                tenpaiGradeCounts[tGrade.grade]++;
+                tenpaiQualitySum += TENPAI_GRADE_SCORE[tGrade.grade];
+                if (tGrade.reasons.includes('below-faan-min')) {
+                  belowFaanMinTenpaiCount++;
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // 2. Claim discipline evaluation.
+      if (
+        prev.state.phase === 'awaitingClaims' &&
+        prev.state.lastDiscard &&
+        prev.state.lastDiscard.from !== seat
+      ) {
+        const windowId = prev.state.discardOrder.length;
+        if (
+          !analyzedClaimWindows.has(windowId) &&
+          prev.state.pendingClaims?.submitted[seat] === undefined
+        ) {
+          const legal = legalClaimsFor(prev.state, seat);
+          const canWin = canScoredHu(prev.state, seat, prev.state.lastDiscard.tile);
+          if (canWin || legal.length > 1) {
+            let actualClaim: Claim | null = null;
+            const newlySubmitted = curr.state.pendingClaims?.submitted[seat];
+            if (newlySubmitted) {
+              actualClaim = newlySubmitted;
+            } else if (curr.state.phase !== 'awaitingClaims') {
+              const wonEvt = curr.events.find(
+                (e) => e.t === 'won' && e.seat === seat && !e.selfDraw,
+              );
+              const resolvedEvt = curr.events.find((e) => e.t === 'claimsResolved');
+              if (wonEvt) {
+                actualClaim = { kind: 'hu' };
+              } else if (
+                resolvedEvt &&
+                resolvedEvt.t === 'claimsResolved' &&
+                resolvedEvt.result.kind === 'win' &&
+                resolvedEvt.result.seat === seat
+              ) {
+                actualClaim = resolvedEvt.result.claim;
+              } else {
+                actualClaim = { kind: 'pass' };
+              }
+            }
+
+            if (actualClaim) {
+              analyzedClaimWindows.add(windowId);
+              const analysis = analyzeClaimDecision(prev.state, seat, actualClaim);
+              totalWindows++;
+              if (analysis.grade === 'optimal') optimalClaims++;
+              claimWeightSum += DECISION_WEIGHT[analysis.grade];
+
+              if (analysis.reasons.includes('missed-win')) {
+                missedWinCount++;
+                missedTenpaiCount++;
+              } else if (actualClaim.kind === 'pass') {
+                const bestOpt = analysis.options[0];
+                if (
+                  bestOpt &&
+                  bestOpt.claim.kind !== 'pass' &&
+                  bestOpt.shanten <= 0 &&
+                  bestOpt.fitsFaanStrategy &&
+                  (analysis.grade === 'inaccuracy' || analysis.grade === 'mistake')
+                ) {
+                  missedTenpaiCount++;
+                }
+              } else if (
+                actualClaim.kind !== 'hu' &&
+                (analysis.grade === 'inaccuracy' ||
+                  analysis.grade === 'mistake' ||
+                  analysis.reasons.includes('opens-into-low-faan') ||
+                  analysis.reasons.includes('worsens-shanten') ||
+                  analysis.reasons.includes('dead-wait'))
+              ) {
+                overCallCount++;
+              }
+            }
+          }
+        }
+      }
+    }
+
+    if (reachedTenpaiThisHand) {
+      handsReachedTenpai++;
+    }
+  }
+
+  // Finalize Pillar 1: Efficiency.
+  const hasEfficiencyData = totalDiscards > 0;
+  const exactOptimalRatePct = hasEfficiencyData
+    ? round1((optimalDiscards / totalDiscards) * 100)
+    : 0;
+  const discardAccuracyPct = hasEfficiencyData
+    ? Math.round((discardWeightSum / totalDiscards) * 100)
+    : 100;
+  const avgShantenCost = hasEfficiencyData ? round2(shantenCostSum / totalDiscards) : 0;
+  const avgUkeireCost = hasEfficiencyData ? round2(ukeireCostSum / totalDiscards) : 0;
+  const efficiencyScore = hasEfficiencyData
+    ? clampScore(discardAccuracyPct - Math.min(12, avgShantenCost * 15))
+    : NEUTRAL_PILLAR_SCORE;
+  const efficiency: EfficiencyPillar = {
+    grade: scoreToLetterGrade(efficiencyScore),
+    score: efficiencyScore,
+    totalDiscards,
+    optimalDiscards,
+    exactOptimalRatePct,
+    accuracyPct: discardAccuracyPct,
+    avgShantenCost,
+    avgUkeireCost,
+    blunderCount,
+    flushBreakCount,
+  };
+
+  // Finalize Pillar 2: Claim Discipline.
+  const hasClaimsData = totalWindows > 0;
+  const claimAccuracyPct = hasClaimsData ? Math.round((claimWeightSum / totalWindows) * 100) : 100;
+  const claimsScore = hasClaimsData
+    ? clampScore(claimAccuracyPct - missedWinCount * 20)
+    : NEUTRAL_PILLAR_SCORE;
+  const claims: ClaimDisciplinePillar = {
+    grade: scoreToLetterGrade(claimsScore),
+    score: claimsScore,
+    totalWindows,
+    accuracyPct: claimAccuracyPct,
+    optimalClaims,
+    overCallCount,
+    missedTenpaiCount,
+    missedWinCount,
+  };
+
+  // Finalize Pillar 3: Defense & Danger Awareness.
+  const hasDefenseData = threatenedDiscards > 0 || dealInCount > 0;
+  const safeDiscardRatePct =
+    threatenedDiscards === 0 ? 100 : round1((safeDiscardsUnderThreat / threatenedDiscards) * 100);
+  const avgThreatDiscardDanger =
+    threatenedDiscards === 0 ? 0 : round1(threatDiscardDangerSum / threatenedDiscards);
+  let defenseScore: number;
+  if (!hasDefenseData) {
+    defenseScore = NEUTRAL_PILLAR_SCORE;
+  } else if (threatenedDiscards > 0) {
+    const baseDefense = safeDiscardRatePct * 0.65 + (100 - avgThreatDiscardDanger) * 0.35;
+    const recklessPenalty = Math.min(35, (highDangerDiscardsMade / threatenedDiscards) * 45);
+    const dealInPenalty = Math.min(30, dealInCount * 15);
+    defenseScore = clampScore(baseDefense - recklessPenalty - dealInPenalty);
+  } else {
+    defenseScore = clampScore(NEUTRAL_PILLAR_SCORE - dealInCount * 20);
+  }
+  const defense: DefensePillar = {
+    grade: scoreToLetterGrade(defenseScore),
+    score: defenseScore,
+    threatenedDiscards,
+    safeDiscardsUnderThreat,
+    safeDiscardRatePct,
+    highDangerDiscardsMade,
+    highDangerDiscardsAvoided,
+    dealInCount,
+    avgThreatDiscardDanger,
+  };
+
+  // Finalize Pillar 4: Tenpai & Scoring Execution.
+  const hasTenpaiData = gradedTenpaiEntries > 0 || wins > 0 || totalDiscards >= 4;
+  const avgTenpaiQualityScore =
+    gradedTenpaiEntries === 0 ? 0 : Math.round(tenpaiQualitySum / gradedTenpaiEntries);
+  const avgTenpaiGrade =
+    gradedTenpaiEntries === 0 ? null : qualityScoreToTenpaiGrade(avgTenpaiQualityScore);
+  const avgFaan = wins === 0 ? 0 : round1(faanSum / wins);
+  let tenpaiScore: number;
+  if (!hasTenpaiData) {
+    tenpaiScore = NEUTRAL_PILLAR_SCORE;
+  } else if (gradedTenpaiEntries > 0) {
+    const winRate = wins / Math.max(1, handsPlayed);
+    const winComponent = Math.min(
+      100,
+      45 + winRate * 110 + (wins > 0 ? Math.min(18, avgFaan * 3) : 0),
+    );
+    tenpaiScore = clampScore(avgTenpaiQualityScore * 0.65 + winComponent * 0.35);
+  } else if (wins > 0) {
+    tenpaiScore = clampScore(75 + Math.min(25, wins * 8 + avgFaan * 3));
+  } else {
+    tenpaiScore = Math.max(35, 58 - handsPlayed * 5);
+  }
+  const tenpai: TenpaiExecutionPillar = {
+    grade: scoreToLetterGrade(tenpaiScore),
+    score: tenpaiScore,
+    handsReachedTenpai,
+    gradedTenpaiEntries,
+    avgTenpaiQualityScore,
+    avgTenpaiGrade,
+    tenpaiGradeCounts,
+    wins,
+    tsumoWins,
+    ronWins,
+    avgFaan,
+    maxFaan,
+    handsPlayed,
+  };
+
+  // Compute weighted overall score across active pillars.
+  const activePillars: { id: ReportCardPillarId; score: number; weight: number }[] = [];
+  if (hasEfficiencyData) {
+    activePillars.push({
+      id: 'efficiency',
+      score: efficiency.score,
+      weight: PILLAR_BASE_WEIGHTS.efficiency,
+    });
+  }
+  if (hasClaimsData) {
+    activePillars.push({ id: 'claims', score: claims.score, weight: PILLAR_BASE_WEIGHTS.claims });
+  }
+  if (hasDefenseData) {
+    activePillars.push({
+      id: 'defense',
+      score: defense.score,
+      weight: PILLAR_BASE_WEIGHTS.defense,
+    });
+  }
+  if (hasTenpaiData) {
+    activePillars.push({ id: 'tenpai', score: tenpai.score, weight: PILLAR_BASE_WEIGHTS.tenpai });
+  }
+
+  let overallScore: number;
+  if (activePillars.length === 0) {
+    overallScore = 75;
+  } else {
+    const totalWeight = activePillars.reduce((acc, p) => acc + p.weight, 0);
+    const weighted = activePillars.reduce((acc, p) => acc + p.score * p.weight, 0);
+    overallScore = clampScore(weighted / totalWeight);
+  }
+  const overallGrade = scoreToLetterGrade(overallScore);
+
+  const { recommendedDrill, recommendedDrillReason } = selectRecommendedDrill({
+    activePillars,
+    efficiency,
+    claims,
+    defense,
+    tenpai,
+    flushBreakCount,
+    yakuhaiBreakCount,
+    sevenPairsMistakeCount,
+    belowFaanMinTenpaiCount,
+    highestFaanMinSeen,
+  });
+
+  const { strengths, focusAreas } = buildInsights({
+    activePillars,
+    efficiency,
+    claims,
+    defense,
+    tenpai,
+    maxInsights,
+  });
+
+  return {
+    seat,
+    overallGrade,
+    overallScore,
+    handsPlayed,
+    totalDecisions: totalDiscards + totalWindows,
+    pillars: {
+      efficiency,
+      claims,
+      defense,
+      tenpai,
+    },
+    strengths,
+    focusAreas,
+    recommendedDrill,
+    recommendedDrillReason,
+  };
+}
+
+function selectRecommendedDrill(ctx: {
+  activePillars: readonly { id: ReportCardPillarId; score: number; weight: number }[];
+  efficiency: EfficiencyPillar;
+  claims: ClaimDisciplinePillar;
+  defense: DefensePillar;
+  tenpai: TenpaiExecutionPillar;
+  flushBreakCount: number;
+  yakuhaiBreakCount: number;
+  sevenPairsMistakeCount: number;
+  belowFaanMinTenpaiCount: number;
+  highestFaanMinSeen: number;
+}): { recommendedDrill: DrillCategory; recommendedDrillReason: string } {
+  const {
+    activePillars,
+    efficiency,
+    claims,
+    defense,
+    tenpai,
+    flushBreakCount,
+    yakuhaiBreakCount,
+    sevenPairsMistakeCount,
+    belowFaanMinTenpaiCount,
+    highestFaanMinSeen,
+  } = ctx;
+
+  if (activePillars.length === 0) {
+    return {
+      recommendedDrill: 'wait-reading',
+      recommendedDrillReason:
+        'Play a full hand to unlock personalized diagnostics — start with Wait Reading to build hand vision.',
+    };
+  }
+
+  // Deterministic weakest pillar selection (tie-break: defense -> claims -> tenpai -> efficiency).
+  const tieOrder: Record<ReportCardPillarId, number> = {
+    defense: 0,
+    claims: 1,
+    tenpai: 2,
+    efficiency: 3,
+  };
+  const sorted = [...activePillars].sort(
+    (a, b) => a.score - b.score || tieOrder[a.id] - tieOrder[b.id],
+  );
+  const weakest = sorted[0]!;
+
+  if (weakest.id === 'defense') {
+    const details =
+      defense.highDangerDiscardsMade > 0
+        ? `${defense.highDangerDiscardsMade} high-danger discard${plural(defense.highDangerDiscardsMade)} under threat`
+        : `${defense.dealInCount} deal-in${plural(defense.dealInCount)}`;
+    return {
+      recommendedDrill: 'defense-folding',
+      recommendedDrillReason: `Defense was your lowest pillar (${defense.safeDiscardRatePct}% safe under threat, ${details}) — drill Defense & Folding against exposed threats.`,
+    };
+  }
+
+  if (weakest.id === 'claims') {
+    const issue =
+      claims.missedWinCount > 0
+        ? `${claims.missedWinCount} missed winning claim${plural(claims.missedWinCount)}`
+        : claims.overCallCount >= claims.missedTenpaiCount && claims.overCallCount > 0
+          ? `${claims.overCallCount} over-call${plural(claims.overCallCount)}`
+          : `${claims.missedTenpaiCount} missed tenpai claim${plural(claims.missedTenpaiCount)}`;
+    return {
+      recommendedDrill: 'yakuhai-timing',
+      recommendedDrillReason: `Claim Discipline was your lowest pillar (${claims.accuracyPct}% accuracy, ${issue}) — drill Yakuhai & Claim Timing to balance value calls vs passes.`,
+    };
+  }
+
+  if (weakest.id === 'tenpai') {
+    if (
+      belowFaanMinTenpaiCount > 0 ||
+      flushBreakCount > 0 ||
+      (highestFaanMinSeen >= 3 && tenpai.wins > 0 && tenpai.avgFaan < 3)
+    ) {
+      return {
+        recommendedDrill: 'flush-building',
+        recommendedDrillReason:
+          'Tenpai hands lacked scoring value for the table minimum — drill Flush Building to develop reliable 混一色/清一色 faan.',
+      };
+    }
+    const gradeLabel = tenpai.avgTenpaiGrade ?? 'unreached';
+    return {
+      recommendedDrill: 'wait-reading',
+      recommendedDrillReason: `Tenpai Execution was your lowest pillar (avg wait quality: ${gradeLabel}) — drill Wait Reading to recognize wider multi-way waits.`,
+    };
+  }
+
+  // Weakest pillar is `efficiency`: pick the specific shape drill matching the mistake profile.
+  if (
+    sevenPairsMistakeCount > 0 &&
+    sevenPairsMistakeCount >= flushBreakCount &&
+    sevenPairsMistakeCount >= yakuhaiBreakCount
+  ) {
+    return {
+      recommendedDrill: 'seven-pairs',
+      recommendedDrillReason: `Broke pair structure on ${sevenPairsMistakeCount} seven-pairs discard${plural(sevenPairsMistakeCount)} — drill Seven Pairs Efficiency to hold pairs cleanly.`,
+    };
+  }
+
+  if (flushBreakCount > 0 && flushBreakCount >= yakuhaiBreakCount) {
+    return {
+      recommendedDrill: 'flush-building',
+      recommendedDrillReason: `Broke flush development on ${flushBreakCount} discard${plural(flushBreakCount)} — drill Flush Building to discard off-suit floaters cleanly.`,
+    };
+  }
+
+  if (yakuhaiBreakCount > 0) {
+    return {
+      recommendedDrill: 'yakuhai-timing',
+      recommendedDrillReason: `Broke value honor pairs on ${yakuhaiBreakCount} discard${plural(yakuhaiBreakCount)} — drill Yakuhai & Claim Timing to preserve value honors.`,
+    };
+  }
+
+  return {
+    recommendedDrill: 'wait-reading',
+    recommendedDrillReason: `Discard Efficiency was your lowest pillar (${efficiency.accuracyPct}% accuracy, avg +${efficiency.avgShantenCost} shanten cost) — drill Wait Reading to maximize tile acceptance.`,
+  };
+}
+
+function buildInsights(ctx: {
+  activePillars: readonly { id: ReportCardPillarId; score: number; weight: number }[];
+  efficiency: EfficiencyPillar;
+  claims: ClaimDisciplinePillar;
+  defense: DefensePillar;
+  tenpai: TenpaiExecutionPillar;
+  maxInsights: number;
+}): { strengths: string[]; focusAreas: string[] } {
+  const { activePillars, efficiency, claims, defense, tenpai, maxInsights } = ctx;
+
+  if (activePillars.length === 0) {
+    return {
+      strengths: [],
+      focusAreas: ['Play or load a completed hand to generate full match diagnostics.'],
+    };
+  }
+
+  const strengthCandidates: { score: number; text: string }[] = [];
+  const focusCandidates: { score: number; text: string }[] = [];
+
+  const activeSet = new Set(activePillars.map((p) => p.id));
+
+  if (activeSet.has('efficiency')) {
+    if (efficiency.score >= 82) {
+      strengthCandidates.push({
+        score: efficiency.score,
+        text: `Sharp discard efficiency (${efficiency.accuracyPct}% accuracy, ${efficiency.exactOptimalRatePct}% exact optimal).`,
+      });
+    } else if (efficiency.score < 78) {
+      focusCandidates.push({
+        score: efficiency.score,
+        text: `Tighten discard efficiency (${efficiency.accuracyPct}% accuracy, ${efficiency.blunderCount} blunder${plural(efficiency.blunderCount)}, avg +${efficiency.avgShantenCost} shanten cost).`,
+      });
+    }
+  }
+
+  if (activeSet.has('claims')) {
+    if (claims.score >= 82) {
+      strengthCandidates.push({
+        score: claims.score,
+        text: `Disciplined claim timing (${claims.accuracyPct}% across ${claims.totalWindows} claim window${plural(claims.totalWindows)}).`,
+      });
+    } else if (claims.score < 78) {
+      const parts: string[] = [];
+      if (claims.missedWinCount > 0) {
+        parts.push(`${claims.missedWinCount} missed win${plural(claims.missedWinCount)}`);
+      }
+      if (claims.overCallCount > 0) {
+        parts.push(`${claims.overCallCount} over-call${plural(claims.overCallCount)}`);
+      }
+      if (claims.missedTenpaiCount > claims.missedWinCount) {
+        const missed = claims.missedTenpaiCount - claims.missedWinCount;
+        parts.push(`${missed} missed tenpai claim${plural(missed)}`);
+      }
+      const detail = parts.length > 0 ? ` (${parts.join(', ')})` : '';
+      focusCandidates.push({
+        score: claims.score,
+        text: `Sharpen claim discipline${detail} — pass low-faan opens and take strong tenpai calls.`,
+      });
+    }
+  }
+
+  if (activeSet.has('defense')) {
+    if (defense.score >= 82) {
+      strengthCandidates.push({
+        score: defense.score,
+        text: `Calm defense under pressure (${defense.safeDiscardRatePct}% safe discards, ${defense.dealInCount} deal-in${plural(defense.dealInCount)}).`,
+      });
+    } else if (defense.score < 78) {
+      focusCandidates.push({
+        score: defense.score,
+        text: `Respect opponent threats (${defense.safeDiscardRatePct}% safe under threat, ${defense.highDangerDiscardsMade} high-danger discard${plural(defense.highDangerDiscardsMade)}, ${defense.dealInCount} deal-in${plural(defense.dealInCount)}).`,
+      });
+    }
+  }
+
+  if (activeSet.has('tenpai')) {
+    if (tenpai.score >= 82) {
+      const winSummary =
+        tenpai.wins > 0
+          ? `${tenpai.wins} win${plural(tenpai.wins)} averaging ${tenpai.avgFaan} faan`
+          : `${tenpai.handsReachedTenpai}/${tenpai.handsPlayed} hands reached tenpai`;
+      strengthCandidates.push({
+        score: tenpai.score,
+        text: `Strong tenpai execution (${winSummary}${tenpai.avgTenpaiGrade ? `, ${tenpai.avgTenpaiGrade} waits` : ''}).`,
+      });
+    } else if (tenpai.score < 78) {
+      const detail =
+        tenpai.gradedTenpaiEntries === 0
+          ? `reached tenpai in 0/${tenpai.handsPlayed} hands`
+          : `average wait quality ${tenpai.avgTenpaiGrade ?? 'weak'} (${tenpai.wins} win${plural(tenpai.wins)})`;
+      focusCandidates.push({
+        score: tenpai.score,
+        text: `Build wider, higher-scoring tenpai hands (${detail}).`,
+      });
+    }
+  }
+
+  strengthCandidates.sort((a, b) => b.score - a.score);
+  focusCandidates.sort((a, b) => a.score - b.score);
+
+  return {
+    strengths: strengthCandidates.slice(0, maxInsights).map((s) => s.text),
+    focusAreas: focusCandidates.slice(0, maxInsights).map((f) => f.text),
+  };
+}
+
+function splitReportFramesByHand(frames: readonly ReplayFrameLike[]): ReplayFrameLike[][] {
+  const hands: ReplayFrameLike[][] = [];
+  let current: ReplayFrameLike[] = [];
+
+  for (let i = 0; i < frames.length; i++) {
+    const frame = frames[i]!;
+    const prev = i > 0 ? frames[i - 1]! : null;
+    if (frame.state.phase === 'waiting') {
+      if (current.length > 0) {
+        hands.push(current);
+        current = [];
+      }
+      continue;
+    }
+
+    const startsNewHand =
+      current.length > 0 &&
+      prev !== null &&
+      (frame.events.some((e) => e.t === 'handStarted') ||
+        (prev.state.phase === 'resolved' && frame.state.phase !== 'resolved') ||
+        (frame.state.seed !== prev.state.seed &&
+          frame.state.discardOrder.length < prev.state.discardOrder.length));
+
+    if (startsNewHand) {
+      hands.push(current);
+      current = [frame];
+    } else {
+      current.push(frame);
+    }
+  }
+
+  if (current.length > 0) {
+    hands.push(current);
+  }
+  return hands;
+}
+
+function handShapeKey(hand: readonly Tile[], meldCount: number): string {
+  const counts = new Uint8Array(34);
+  for (const t of hand) {
+    counts[faceKey(t)]!++;
+  }
+  let key = `${meldCount}:`;
+  for (let k = 0; k < 34; k++) {
+    const c = counts[k]!;
+    if (c > 0) key += `${k}x${c},`;
+  }
+  return key;
+}
+
+function scoreToLetterGrade(score: number): ReportCardGrade {
+  if (score >= 90) return 'S';
+  if (score >= 80) return 'A';
+  if (score >= 68) return 'B';
+  if (score >= 55) return 'C';
+  return 'D';
+}
+
+function qualityScoreToTenpaiGrade(score: number): TenpaiGrade {
+  if (score >= 92) return 'elite';
+  if (score >= 76) return 'strong';
+  if (score >= 55) return 'playable';
+  if (score >= 28) return 'weak';
+  return 'dead';
+}
+
+function clampScore(value: number): number {
+  return Math.max(0, Math.min(100, Math.round(value)));
+}
+
+function round1(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+function plural(count: number): string {
+  return count === 1 ? '' : 's';
+}

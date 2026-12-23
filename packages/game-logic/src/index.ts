@@ -24,3 +24,4 @@ export * from './notation.js';
 export * from './sandbox.js';
 export * from './decomposition.js';
 export * from './replay-codec.js';
+export * from './report-card.js';
