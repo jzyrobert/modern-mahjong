@@ -6,6 +6,7 @@ vi.mock('expo-clipboard', () => ({
   getStringAsync: vi.fn(),
 }));
 
+import { encodeCloudReplayPayload } from './cloud';
 import { serializeReplayEnvelope } from './exportFile';
 import {
   MAX_LOCAL_REPLAY_IMPORT_BYTES,
@@ -126,6 +127,20 @@ describe('replay/importFile', () => {
       });
       clearAll();
     }
+  });
+
+  it('transparently imports compact delta-v1 cloud replay JSON envelopes', () => {
+    clearAll();
+    const rec = sampleRecord('rec_delta_import');
+    const compactJson = JSON.stringify(encodeCloudReplayPayload(rec, 'SOLO · 1 hand'));
+    const res = importReplayJsonText(compactJson, 10);
+    expect(res.kind).toBe('ok');
+    if (res.kind === 'ok') {
+      expect(res.record.header.matchCode).toBe('ABCDE');
+      expect(res.record.frames).toEqual(rec.frames);
+    }
+    expect(listHeaders()).toHaveLength(1);
+    clearAll();
   });
 
   it('returns an error gracefully when document is unavailable (native / SSR)', async () => {
