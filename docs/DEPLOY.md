@@ -177,7 +177,10 @@ Worker endpoints & observability:
   with lightweight `handsCount`/`maxFaan`/`mode` extraction, strong `ETag`
   + `If-None-Match` (incl. `*`) → `304 Not Modified` short-circuit before
   D1, bounded 60 s per-`(IP, replayId)` view-count deduplication,
-  `HEAD /replays/:id` probe without incrementing views, direct portable
+  `HEAD /replays/:id` probe without incrementing views (with
+  `X-Replay-Encoding: delta-v1 | full` exposed via CORS on
+  `GET`/`HEAD /replays/:id` and `/raw`, extracted via `json_extract` on
+  `HEAD` without reading payload blobs), direct portable
   JSON downloads via `GET`/`HEAD /replays/:id/raw` with
   `Content-Disposition: attachment; filename="mahjong-replay-<id>.json"`,
   `ETag`/`304`, and zero view inflation (raw-download → re-upload
@@ -187,9 +190,10 @@ Worker endpoints & observability:
   unlinked aggregate dashboard (memoised per isolate for 60 s,
   `Cache-Control: public, max-age=30` + `ETag`/`304`, `HEAD` returns
   empty body + `Allow: GET, HEAD, OPTIONS` on `405`, including shared
-  replay metrics, `totalReplayBytes` storage usage, and `deltaReplays`
-  compact-format share rendered via pure DOM APIs with graceful `0`
-  fallback pre-`0003`). `MatchRoom` also
+  replay metrics, `totalReplayBytes` storage usage, `deltaReplays`
+  compact-format share, rolling 7-day `replaysLast7d` count, and
+  `avgReplayBytes` average size rendered via pure DOM APIs with graceful
+  `0` fallback pre-`0003`). `MatchRoom` also
   records completed structured (`east`/`full`) matches idempotently into
   D1 `matches` (`INSERT OR IGNORE`) with human/bot counts and hand
   totals. `pruneOldStats()` (`apps/server/src/stats.ts`, default 365-day

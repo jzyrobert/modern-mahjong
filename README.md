@@ -45,8 +45,10 @@ packages/
                   # (`situational-edge.test.ts`), lossless frame-delta replay codec (`encodeFrameDeltas` /
                   # `decodeFrameDeltas` / non-throwing `validateCompactFrameStream`
                   # in `replay-codec.ts`, 15×–40× byte savings), tactical puzzles &
-                  # skill drills (generateTacticalPuzzle incl. claim-or-pass,
-                  # `generatePatternQuiz` scoring quizzes, DRILL_CATEGORIES), deterministic `reduce(state, action,
+                  # skill drills (generateTacticalPuzzle incl. claim-or-pass with
+                  # exposed-`gang` scenario, `generatePatternQuiz` scoring quizzes,
+                  # 365-day diversity audit, `PuzzleDifficulty` tiers &
+                  # `tacticalTag` metadata, DRILL_CATEGORIES), deterministic `reduce(state, action,
                   # nowMs?)`. Driven by a state-scoped XState v5 machine — see
                   # `docs/state-diagram.md`.
   protocol/       # Shared client ↔ server message types, `PROTOCOL_VERSION`,
@@ -96,7 +98,8 @@ apps/
                   # `totalCount`/`hasMore` pagination, SHA-256 `X-Delete-Token`
                   # deletion via `0004_replay_delete_token.sql`, +
                   # `GET`/`HEAD /replays/:id/raw`
-                  # download with `Content-Disposition` & `ETag`/`304`) with
+                  # download with `Content-Disposition`, `X-Replay-Encoding`,
+                  # & `ETag`/`304`) with
                   # `?mode=`/`?minFaan=`/`?q=`/`?sort=` filters (with SQL
                   # `COALESCE` parity across `full` & `delta-v1` envelopes up to
                   # `256 KiB` + server-side `validateCompactFrameStream` upload
@@ -104,7 +107,8 @@ apps/
                   # `REPLAY_MAX_FRAMES = 2_000`, prototype-pollution
                   # check & ETag/`304`, `GET`/`HEAD /health` (with
                   # `lobbiesConfigured`), edge-cached `GET`/`HEAD /stats/summary` +
-                  # replay metrics (`totalReplayBytes` & `deltaReplays` telemetry) +
+                  # replay metrics (`totalReplayBytes`, `deltaReplays`,
+                  # `replaysLast7d` & `avgReplayBytes` telemetry) +
                   # `pruneOldStats` / daily cron (`wrangler.toml` `17 4 * * *`)
                   # Worker `scheduled()` retention pruning +
                   # Worker fault-injection & malformed-POST hardening
@@ -130,7 +134,8 @@ apps/
                   # in-room Rematch + decomposed winning-hand grouping,
                   # tap-to-expand scoring explanations (`scoreRuleTooltip.ts`) &
                   # `"Open in Calculator"` win bridge in `ResultPanel` +
-                  # searchable `ScoringRulesSheet`), `/puzzle` (Best Discard /
+                  # searchable `ScoringRulesSheet`), `/puzzle` (jade-felt table
+                  # staging + 4-challenge daily progress hero + Best Discard /
                   # Find Waits / Claim-or-Pass / `"Score the Hand!"` faan quiz /
                   # 5-category Skill Drills + side-by-side `"Why was optimal
                   # better?"` discard & claim comparisons + `"Explore in Calculator"`
@@ -144,10 +149,12 @@ apps/
                   # (beginner course), `/tiles` (pocket tile guide + searchable
                   # HK scoring patterns reference), `/replays`
                   # (Local + Community shared replays browser with Mode & Min-Faan
-                  # filter chips, total count indicator & `"Load more"` pagination +
+                  # filter chips, total count indicator, `"Load more"` pagination,
+                  # & uploader `"Unshare"` delete-token flow +
                   # lossless `delta-v1` compact cloud replay
                   # uploads/downloads + one-tap local/cloud `.json` export & 8 MiB
-                  # file import (`full` & `delta-v1`) + interactive Replay Review with side-by-side discard
+                  # file import (`full` & `delta-v1`) + interactive Replay Review with 4-pillar
+                  # `PlayerReportCardView` & drill recommendation + side-by-side discard
                   # & claim comparisons + `"Open in Calculator"` bridge + multi-hand match
                   # breakdown + opt-in Discard Danger Heatmap &
                   # opponent tenpai pressure meters + opening-hand
