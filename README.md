@@ -25,7 +25,10 @@ packages/
                   # evaluateHandEfficiency), compact hand notation
                   # (`parseHandNotation` with `+ <tile>` suffix /
                   # `formatHandNotation` / `normalizeHandNotation`), custom hand
-                  # scoring sandbox (`evaluateCustomHand`), searchable 33-rule
+                  # scoring sandbox (`evaluateCustomHand`), winning-hand pattern
+                  # decomposition & shanten structure explainer
+                  # (`decomposeWinningHand` / `describeHandStructure` in
+                  # `decomposition.ts`), searchable 33-rule
                   # HK scoring catalog (`searchScoringRules` in
                   # `scoring-catalog.ts`), tactical puzzles &
                   # skill drills (generateTacticalPuzzle incl. claim-or-pass,
@@ -49,7 +52,9 @@ packages/
                   # clean spectator↔seat transitions, live spectator rewind ring
                   # buffer (`recentFrames`, max 24 projected frames), `resetMatch`
                   # rematches, structured `getDiagnostics()`, hidden-info state
-                  # projection, reconnect grace, `serverMessageSchema` contract
+                  # projection (single-projection multi-spectator fanout verified
+                  # by 20-spectator perf benchmark in `stress.test.ts`),
+                  # reconnect grace, `serverMessageSchema` contract
                   # & adversarial stress tests
 apps/
   server/         # partyserver Worker (online matches + 30-min abandoned-room
@@ -59,12 +64,14 @@ apps/
                   # security/CORS/`X-Request-Id` middleware, bounded-memory
                   # `SlidingWindowLimiter`, filtered/rate-limited `GET /lobbies`
                   # & `GET`/`HEAD /lobbies/summary`, hardened `POST/GET/HEAD
-                  # /replays` with `?mode=`/`?minFaan=`/`?q=`/`?sort=` filters,
+                  # /replays` (plus `GET`/`HEAD /replays/:id/raw` portable JSON
+                  # download with `Content-Disposition` & `ETag`/`304`) with
+                  # `?mode=`/`?minFaan=`/`?q=`/`?sort=` filters,
                   # view dedup, `REPLAY_MAX_FRAMES = 2_000`, prototype-pollution
                   # check & ETag/`304`, `GET`/`HEAD /health` (with
                   # `lobbiesConfigured`), edge-cached `/stats/summary` + replay
-                  # metrics + Worker fault-injection resilience guards
-                  # (`error-resilience.test.ts`) + SQL migration parity &
+                  # metrics + Worker fault-injection & malformed-POST hardening
+                  # matrix (`error-resilience.test.ts`) + SQL migration parity &
                   # 500-room stress suites + `[observability]`)
   client/         # Expo Router + Metro offline PWA — one codebase for web
                   # (lazy-loaded Three.js 3D default incl. 3D spectators + classic
@@ -80,15 +87,19 @@ apps/
                   # `CoachingHintBar` with yaku path targets + `H` hotkey, desktop
                   # `ShortcutsModal` via `?`, live Tenpai Faan Preview + wait-shape
                   # badges, live Spectator DVR rewind controls, Match-End Podium +
-                  # in-room Rematch), `/puzzle` (Best Discard / Find Waits /
-                  # Claim-or-Pass / 5-category Skill Drills + streaks),
-                  # `/calculator` (zero-3D interactive HK Mahjong Hand Calculator
-                  # & scoring sandbox with presets, compact notation & 34-tile
-                  # palette), `/learn` (beginner course), `/tiles` (pocket tile
-                  # guide), `/replays` (Local + Community shared replays browser
-                  # with Mode & Min-Faan filter chips + interactive Replay Review
-                  # + multi-hand match breakdown + opt-in Discard Danger Heatmap +
-                  # opening-hand efficiency + timeline heatmap + 4-seat accuracy),
+                  # in-room Rematch + `"Open in Calculator"` win bridge +
+                  # searchable `ScoringRulesSheet`), `/puzzle` (Best Discard /
+                  # Find Waits / Claim-or-Pass / 5-category Skill Drills +
+                  # streaks), `/calculator` (zero-3D interactive HK Mahjong Hand
+                  # Calculator & scoring sandbox with presets, shareable
+                  # `/calculator?h=...` deep links with `+ <tile>` support,
+                  # compact notation & 34-tile palette), `/learn`
+                  # (beginner course), `/tiles` (pocket tile guide), `/replays`
+                  # (Local + Community shared replays browser with Mode & Min-Faan
+                  # filter chips + interactive Replay Review + `"Open in
+                  # Calculator"` bridge + multi-hand match
+                  # breakdown + opt-in Discard Danger Heatmap + opening-hand
+                  # efficiency + timeline heatmap + 4-seat accuracy),
                   # `/stats` (local personal stats & yaku checklist).
   client/src/three/
                   # Web-only Three.js 3D render layer — see `ARCHITECTURE.md`
