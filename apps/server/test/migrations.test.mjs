@@ -285,6 +285,29 @@ describe('D1 SQL migrations parity', () => {
     await f3c();
     expect(badFilter?.status).toBe(400);
 
+    // Portable raw download -> direct re-upload round-trip on real SQLite.
+    const { ctx: cRaw, flush: fRaw } = makeCtx();
+    const rawRes = await handleReplays(
+      new Request(`https://worker.test/replays/${replayId}/raw`),
+      env,
+      cRaw,
+    );
+    await fRaw();
+    expect(rawRes?.status).toBe(200);
+    const rawJson = await rawRes.text();
+    const { ctx: cReup, flush: fReup } = makeCtx();
+    const reupRes = await handleReplays(
+      new Request('https://worker.test/replays', { method: 'POST', body: rawJson }),
+      env,
+      cReup,
+    );
+    await fReup();
+    expect(reupRes?.status).toBe(201);
+    const { id: reupId } = await reupRes.json();
+    expect(reupId).not.toBe(replayId);
+    // Clean up re-uploaded duplicate before summary count check below.
+    sqlite.prepare('DELETE FROM replays WHERE id = ?').run(reupId);
+
     // 3. Exercise MatchRoom authoritative hand + structured East match-complete D1 writes.
     const { room, map, addConn } = mountRoom('MIGR1', db);
     const host = addConn('cHost');

@@ -8,6 +8,7 @@ import {
   REPLAY_MODES,
   type ReplayMode,
   cloudReplayUploadSchema,
+  hasControlCharacters,
   hasDangerousObjectKeys,
   sanitizeWireText,
 } from '@mahjong/protocol';
@@ -385,7 +386,22 @@ async function uploadReplay(
     });
   }
 
-  const parsed = cloudReplayUploadSchema.safeParse(raw);
+  // Treat empty/whitespace-only `title` (without control characters) as omitted
+  // so callers fall back cleanly to the generated match title.
+  let normalizedRaw: unknown = raw;
+  if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
+    const obj = raw as Record<string, unknown>;
+    if (
+      typeof obj.title === 'string' &&
+      !hasControlCharacters(obj.title) &&
+      obj.title.trim() === ''
+    ) {
+      const { title: _omitted, ...rest } = obj;
+      normalizedRaw = rest;
+    }
+  }
+
+  const parsed = cloudReplayUploadSchema.safeParse(normalizedRaw);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
     const detail = issue

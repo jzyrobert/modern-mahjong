@@ -27,6 +27,14 @@ interface ConnState {
   spectate?: boolean;
 }
 
+/** Lightweight in-memory operational counters per DO room (never persisted to DO storage). */
+export interface MatchRoomMetrics {
+  messagesHandled: number;
+  errorsReturned: number;
+  rateLimitedCount: number;
+  hibernationWakes: number;
+}
+
 interface TokenBucket {
   tokens: number;
   lastRefillMs: number;
@@ -74,8 +82,13 @@ export class MatchRoom extends Server {
   private lastRecordedMatchKey: string | null = null;
   private generalBuckets = new Map<string, TokenBucket>();
   private chatBuckets = new Map<string, TokenBucket>();
+  private messagesHandled = 0;
+  private errorsReturned = 0;
+  private rateLimitedCount = 0;
+  private hibernationWakes = 0;
 
   override async onStart(): Promise<void> {
+    this.hibernationWakes += 1;
     if (this.name) this.session.setExpectedMatchCode(this.name);
     const snap = await this.ctx?.storage?.get<MatchSessionSnapshot>(STORAGE_KEY);
     if (snap) {
@@ -111,9 +124,12 @@ export class MatchRoom extends Server {
   }
 
   override async onMessage(conn: Connection, raw: WSMessage): Promise<void> {
+    this.messagesHandled += 1;
     if (this.name) this.session.setExpectedMatchCode(this.name);
     const now = Date.now();
     if (!this.allowMessage(conn.id, now, false)) {
+      this.rateLimitedCount += 1;
+      this.errorsReturned += 1;
       logEvent('warn', 'rate_limited', { room: this.name ?? null, connId: conn.id, kind: 'ws' });
       conn.send(
         JSON.stringify({
@@ -126,6 +142,7 @@ export class MatchRoom extends Server {
     }
 
     if (byteLengthOf(raw) > MAX_WS_MESSAGE_BYTES) {
+      this.errorsReturned += 1;
       logEvent('warn', 'frame_too_large', { room: this.name ?? null, connId: conn.id });
       conn.send(
         JSON.stringify({
@@ -141,6 +158,7 @@ export class MatchRoom extends Server {
     try {
       parsed = JSON.parse(typeof raw === 'string' ? raw : new TextDecoder().decode(raw));
     } catch {
+      this.errorsReturned += 1;
       conn.send(
         JSON.stringify({
           t: 'error',
@@ -155,6 +173,8 @@ export class MatchRoom extends Server {
       typeof parsed === 'object' && parsed !== null ? (parsed as { t?: unknown }).t : undefined;
 
     if (msgType === 'chat' && !this.allowMessage(conn.id, now, true)) {
+      this.rateLimitedCount += 1;
+      this.errorsReturned += 1;
       logEvent('warn', 'rate_limited', { room: this.name ?? null, connId: conn.id, kind: 'chat' });
       conn.send(
         JSON.stringify({
@@ -193,6 +213,7 @@ export class MatchRoom extends Server {
       room: this.name ?? null,
       connId: conn.id,
       diagnostics: this.session.getDiagnostics(),
+      metrics: this.getRoomMetrics(),
     });
     await this.dispatch(outs);
     if (!this.hasAnyConnection()) await this.unregisterFromLobbyRegistry();
@@ -220,6 +241,16 @@ export class MatchRoom extends Server {
   /** Read-only count of active per-socket rate-limit buckets (for diagnostics & tests). */
   getRateLimiterStats(): { general: number; chat: number } {
     return { general: this.generalBuckets.size, chat: this.chatBuckets.size };
+  }
+
+  /** Read-only snapshot of lightweight in-memory operational counters for this room. */
+  getRoomMetrics(): MatchRoomMetrics {
+    return {
+      messagesHandled: this.messagesHandled,
+      errorsReturned: this.errorsReturned,
+      rateLimitedCount: this.rateLimitedCount,
+      hibernationWakes: this.hibernationWakes,
+    };
   }
 
   private dropSocketBuckets(connId: string): void {
@@ -272,11 +303,13 @@ export class MatchRoom extends Server {
     for (const out of outs) {
       switch (out.kind) {
         case 'sendTo': {
+          if (out.msg.t === 'error') this.errorsReturned += 1;
           const conn = this.getConnection(out.connectionId);
           if (conn) conn.send(JSON.stringify(out.msg));
           break;
         }
         case 'broadcast':
+          if (out.msg.t === 'error') this.errorsReturned += 1;
           this.broadcast(JSON.stringify(out.msg));
           break;
         case 'closeConnection': {
@@ -319,7 +352,12 @@ export class MatchRoom extends Server {
       logEvent('info', 'room_dissolved', {
         room: this.name ?? null,
         diagnostics: this.session.getDiagnostics(),
+        metrics: this.getRoomMetrics(),
       });
+      this.messagesHandled = 0;
+      this.errorsReturned = 0;
+      this.rateLimitedCount = 0;
+      this.hibernationWakes = 0;
       if (this.ctx?.storage?.deleteAlarm) await this.ctx.storage.deleteAlarm();
       if (this.ctx?.storage?.deleteAll) {
         await this.ctx.storage.deleteAll();
