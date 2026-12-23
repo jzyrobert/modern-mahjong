@@ -748,6 +748,17 @@ export interface ListLobbiesResponse {
   lobbies: LobbySummary[];
 }
 
+/** Single-room preview response served by `GET /lobbies/:code`. */
+export interface LobbyRoomPreviewResponse {
+  ok: true;
+  lobby: LobbySummary;
+}
+
+export const lobbyRoomPreviewResponseSchema = z.object({
+  ok: z.literal(true),
+  lobby: lobbySummarySchema,
+});
+
 /** Request payload for `POST /quick-match`. */
 export const quickMatchRequestSchema = z
   .object({
@@ -983,6 +994,15 @@ export function generateMatchCode(rand: () => number = Math.random): string {
 export function isValidMatchCode(code: string): boolean {
   if (code.length !== 5) return false;
   return [...code].every((c) => CODE_ALPHABET.includes(c));
+}
+
+/**
+ * Trim and uppercase a candidate match code, returning the canonical 5-char
+ * code if valid or `null` otherwise.
+ */
+export function normalizeMatchCode(raw: string): string | null {
+  const normalized = raw.trim().toUpperCase();
+  return isValidMatchCode(normalized) ? normalized : null;
 }
 
 /**

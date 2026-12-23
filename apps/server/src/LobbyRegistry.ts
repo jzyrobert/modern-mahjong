@@ -1,11 +1,14 @@
 import {
   type ListLobbiesResponse,
   type LobbyAggregateSummary,
+  type LobbyRoomPreviewResponse,
   type LobbySummary,
   type QuickMatchResponse,
   generateMatchCode,
+  normalizeMatchCode,
   quickMatchRequestSchema,
 } from '@mahjong/protocol';
+import { safeDecodePathSegment } from './http.js';
 import { logEvent } from './log.js';
 
 /**
@@ -26,7 +29,7 @@ export const MAX_LOBBIES = 500;
 /** Cloudflare Durable Object `storage.delete(string[])` hard batch limit. */
 const MAX_STORAGE_DELETE_BATCH = 128;
 
-export type LobbyPruneReason = 'list' | 'summary' | 'quick_match' | 'cap' | 'alarm';
+export type LobbyPruneReason = 'list' | 'summary' | 'preview' | 'quick_match' | 'cap' | 'alarm';
 
 export interface LobbyPruneStats {
   totalStalePruned: number;
@@ -240,6 +243,46 @@ export class LobbyRegistry implements DurableObject {
           'Content-Type': 'application/json',
           ...CORS_HEADERS,
           'Cache-Control': 'public, max-age=5',
+        },
+      });
+    }
+    if ((req.method === 'GET' || req.method === 'HEAD') && url.pathname.startsWith('/room/')) {
+      const rawSegment = url.pathname.slice('/room/'.length);
+      if (rawSegment.includes('/')) {
+        return new Response(req.method === 'HEAD' ? null : JSON.stringify({ error: 'not found' }), {
+          status: 404,
+          headers: { 'Content-Type': 'application/json', ...CORS_HEADERS },
+        });
+      }
+      const decoded = safeDecodePathSegment(rawSegment);
+      const code = decoded === null ? null : normalizeMatchCode(decoded);
+      if (code === null) {
+        return new Response(
+          req.method === 'HEAD' ? null : JSON.stringify({ error: 'invalid match code' }),
+          {
+            status: 400,
+            headers: { 'Content-Type': 'application/json', ...CORS_HEADERS },
+          },
+        );
+      }
+      await this.evictStale(Date.now(), 'preview');
+      const entry = this.entries.get(code);
+      if (!entry) {
+        return new Response(
+          req.method === 'HEAD' ? null : JSON.stringify({ error: 'lobby not found' }),
+          {
+            status: 404,
+            headers: { 'Content-Type': 'application/json', ...CORS_HEADERS },
+          },
+        );
+      }
+      const body: LobbyRoomPreviewResponse = { ok: true, lobby: entry.summary };
+      return new Response(req.method === 'HEAD' ? null : JSON.stringify(body), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json',
+          ...CORS_HEADERS,
+          'Cache-Control': 'public, max-age=3',
         },
       });
     }
