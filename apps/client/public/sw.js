@@ -10,10 +10,10 @@
  *     bypassed completely (never cached).
  */
 
-const STATIC_CACHE = 'mj-static-v2';
-const PAGE_CACHE = 'mj-pages-v2';
+const STATIC_CACHE = 'mj-static-v3';
+const PAGE_CACHE = 'mj-pages-v3';
 const KNOWN_CACHES = [STATIC_CACHE, PAGE_CACHE];
-const PRECACHE_URLS = ['/', '/learn', '/tiles', '/puzzle', '/manifest.webmanifest'];
+const PRECACHE_URLS = ['/', '/learn', '/tiles', '/puzzle', '/calculator', '/manifest.webmanifest'];
 
 function isBypassPath(pathname) {
   return (

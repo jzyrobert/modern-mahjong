@@ -344,15 +344,30 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
         >
           {t.playVsBots}
         </GoldButton>
-        <GlassButton
-          size={isLandscape ? 'sm' : 'md'}
-          testID="daily-puzzle-button"
-          onPress={() => router.push('/puzzle')}
-          full={!isLandscape}
-          style={isLandscape ? { minHeight: 40, paddingHorizontal: 10 } : undefined}
-        >
-          {t.dailyPuzzle}
-        </GlassButton>
+        <View style={{ flexDirection: 'row', gap: 6 }}>
+          <GlassButton
+            size={isLandscape ? 'sm' : 'md'}
+            testID="daily-puzzle-button"
+            onPress={() => router.push('/puzzle')}
+            style={{
+              flex: 1,
+              ...(isLandscape ? { minHeight: 40, paddingHorizontal: 10 } : {}),
+            }}
+          >
+            {t.dailyPuzzle}
+          </GlassButton>
+          <GlassButton
+            size={isLandscape ? 'sm' : 'md'}
+            testID="hand-calculator-button"
+            onPress={() => router.push('/calculator')}
+            style={{
+              flex: 1,
+              ...(isLandscape ? { minHeight: 40, paddingHorizontal: 10 } : {}),
+            }}
+          >
+            {t.handCalculator}
+          </GlassButton>
+        </View>
       </View>
     </ModeCard>
   );

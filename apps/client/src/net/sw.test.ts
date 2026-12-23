@@ -41,6 +41,7 @@ describe('offline service worker (public/sw.js)', () => {
 
     expect(exported.PRECACHE_URLS).toContain('/');
     expect(exported.PRECACHE_URLS).toContain('/puzzle');
+    expect(exported.PRECACHE_URLS).toContain('/calculator');
     expect(exported.PRECACHE_URLS).toContain('/learn');
     expect(exported.PRECACHE_URLS).toContain('/tiles');
 
@@ -49,6 +50,7 @@ describe('offline service worker (public/sw.js)', () => {
     expect(exported.isBypassPath('/stats/summary')).toBe(true);
     expect(exported.isBypassPath('/ws')).toBe(true);
     expect(exported.isBypassPath('/puzzle')).toBe(false);
+    expect(exported.isBypassPath('/calculator')).toBe(false);
 
     expect(exported.isImmutableAsset('/_expo/static/js/web/entry-abc.js')).toBe(true);
     expect(exported.isImmutableAsset('/puzzle')).toBe(false);

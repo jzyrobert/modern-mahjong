@@ -10,6 +10,7 @@ import { toHttpHost } from '../net/quick-match';
 import type { ReplayRecord } from './types';
 
 export type SharedReplaySort = 'recent' | 'views';
+export type SharedReplayMode = 'online' | 'solo' | 'lan';
 
 export type CloudReplayListResult =
   | { ok: true; replays: CloudReplayListItem[] }
@@ -183,12 +184,14 @@ export async function fetchCloudReplay(
 }
 
 /**
- * Browse community shared cloud replays via `GET /replays?sort=recent|views&q=&limit=&offset=`.
+ * Browse community shared cloud replays via `GET /replays?sort=recent|views&q=&mode=&minFaan=&limit=&offset=`.
  */
 export async function fetchSharedReplays(opts: {
   host: string;
   q?: string | undefined;
   sort?: SharedReplaySort | undefined;
+  mode?: SharedReplayMode | undefined;
+  minFaan?: number | undefined;
   limit?: number | undefined;
   offset?: number | undefined;
   fetchImpl?: typeof fetch | undefined;
@@ -207,6 +210,12 @@ export async function fetchSharedReplays(opts: {
   if (opts.sort === 'recent' || opts.sort === 'views') params.set('sort', opts.sort);
   const trimmedQ = opts.q?.trim() ?? '';
   if (trimmedQ.length > 0) params.set('q', trimmedQ);
+  if (opts.mode === 'online' || opts.mode === 'solo' || opts.mode === 'lan') {
+    params.set('mode', opts.mode);
+  }
+  if (typeof opts.minFaan === 'number' && Number.isFinite(opts.minFaan) && opts.minFaan > 0) {
+    params.set('minFaan', String(Math.floor(opts.minFaan)));
+  }
   if (typeof opts.limit === 'number' && Number.isFinite(opts.limit) && opts.limit > 0) {
     params.set('limit', String(Math.floor(opts.limit)));
   }

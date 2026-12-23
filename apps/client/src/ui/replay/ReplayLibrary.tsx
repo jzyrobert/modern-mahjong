@@ -17,6 +17,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
 import { resolveServerHost } from '../../net/server-host';
 import {
+  type SharedReplayMode,
   type SharedReplaySort,
   fetchSharedReplays,
   formatCommunityReplayMeta,
@@ -76,6 +77,8 @@ export function ReplayLibrary() {
   const [query, setQuery] = useState('');
   const [shareToast, setShareToast] = useState<string | null>(null);
   const [communitySort, setCommunitySort] = useState<SharedReplaySort>('recent');
+  const [communityMode, setCommunityMode] = useState<'all' | SharedReplayMode>('all');
+  const [communityMinFaan, setCommunityMinFaan] = useState<0 | 3 | 6>(0);
   const [communityQuery, setCommunityQuery] = useState('');
   const [communityState, setCommunityState] = useState<
     | { status: 'idle' }
@@ -87,31 +90,41 @@ export function ReplayLibrary() {
   const setSettings = useGame((s) => s.setSettings);
   const { height } = useWindowDimensions();
 
-  const loadCommunity = useCallback(async (q: string, sort: SharedReplaySort) => {
-    setCommunityState({ status: 'loading' });
-    const res = await fetchSharedReplays({
-      host: resolveServerHost(),
-      q,
-      sort,
-      limit: 25,
-    });
-    if (res.ok) {
-      setCommunityState({ status: 'ready', replays: res.replays });
-    } else {
-      setCommunityState({ status: 'error', message: res.error });
-    }
-  }, []);
+  const loadCommunity = useCallback(
+    async (
+      q: string,
+      sort: SharedReplaySort,
+      mode: 'all' | SharedReplayMode,
+      minFaan: 0 | 3 | 6,
+    ) => {
+      setCommunityState({ status: 'loading' });
+      const res = await fetchSharedReplays({
+        host: resolveServerHost(),
+        q,
+        sort,
+        mode: mode === 'all' ? undefined : mode,
+        minFaan: minFaan > 0 ? minFaan : undefined,
+        limit: 25,
+      });
+      if (res.ok) {
+        setCommunityState({ status: 'ready', replays: res.replays });
+      } else {
+        setCommunityState({ status: 'error', message: res.error });
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     if (tab !== 'community') return;
     const handle = setTimeout(
       () => {
-        void loadCommunity(communityQuery, communitySort);
+        void loadCommunity(communityQuery, communitySort, communityMode, communityMinFaan);
       },
       communityQuery.length > 0 ? 220 : 0,
     );
     return () => clearTimeout(handle);
-  }, [tab, communityQuery, communitySort, loadCommunity]);
+  }, [tab, communityQuery, communitySort, communityMode, communityMinFaan, loadCommunity]);
 
   const refresh = useCallback(() => {
     setHeaders(listHeaders());
@@ -265,9 +278,24 @@ export function ReplayLibrary() {
                 onQueryChange={setCommunityQuery}
                 sort={communitySort}
                 onSortChange={setCommunitySort}
+                mode={communityMode}
+                onModeChange={setCommunityMode}
+                minFaan={communityMinFaan}
+                onMinFaanChange={setCommunityMinFaan}
                 recentLabel={t.replaysSortRecent}
                 viewsLabel={t.replaysSortViews}
                 placeholder={t.replaysCommunitySearchPlaceholder}
+                modeLabels={{
+                  all: t.replaysFilterModeAll,
+                  online: t.replaysFilterModeOnline,
+                  solo: t.replaysFilterModeSolo,
+                  lan: t.replaysFilterModeLan,
+                }}
+                faanLabels={{
+                  0: t.replaysFilterFaanAny,
+                  3: t.replaysFilterFaan3,
+                  6: t.replaysFilterFaan6,
+                }}
               />
             )}
           </Reveal>
@@ -287,7 +315,14 @@ export function ReplayLibrary() {
                   </Text>
                   <GlassButton
                     size="sm"
-                    onPress={() => void loadCommunity(communityQuery, communitySort)}
+                    onPress={() =>
+                      void loadCommunity(
+                        communityQuery,
+                        communitySort,
+                        communityMode,
+                        communityMinFaan,
+                      )
+                    }
                   >
                     Retry
                   </GlassButton>
@@ -1189,96 +1224,201 @@ function CommunityControls({
   onQueryChange,
   sort,
   onSortChange,
+  mode,
+  onModeChange,
+  minFaan,
+  onMinFaanChange,
   recentLabel,
   viewsLabel,
   placeholder,
+  modeLabels,
+  faanLabels,
 }: {
   query: string;
   onQueryChange: (q: string) => void;
   sort: SharedReplaySort;
   onSortChange: (s: SharedReplaySort) => void;
+  mode: 'all' | SharedReplayMode;
+  onModeChange: (m: 'all' | SharedReplayMode) => void;
+  minFaan: 0 | 3 | 6;
+  onMinFaanChange: (f: 0 | 3 | 6) => void;
   recentLabel: string;
   viewsLabel: string;
   placeholder: string;
+  modeLabels: Record<'all' | SharedReplayMode, string>;
+  faanLabels: Record<0 | 3 | 6, string>;
 }) {
   return (
-    <View
-      testID="community-replay-controls"
-      style={{
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        alignItems: 'center',
-        gap: 8,
-        paddingVertical: 4,
-      }}
-    >
+    <View testID="community-replay-controls" style={{ gap: 8, paddingVertical: 4 }}>
       <View
-        accessibilityRole="radiogroup"
-        accessibilityLabel="Sort shared replays"
-        style={{ flexDirection: 'row', gap: 6 }}
-      >
-        {(
-          [
-            { value: 'recent' as const, label: recentLabel },
-            { value: 'views' as const, label: viewsLabel },
-          ] as const
-        ).map((opt) => {
-          const active = sort === opt.value;
-          return (
-            <Pressable
-              key={opt.value}
-              testID={`community-sort-${opt.value}`}
-              onPress={() => onSortChange(opt.value)}
-              accessibilityRole="radio"
-              accessibilityState={{ selected: active, checked: active }}
-              aria-checked={active}
-              style={({ pressed }) => ({
-                paddingHorizontal: 11,
-                paddingVertical: 6,
-                borderRadius: 999,
-                borderWidth: 1,
-                borderColor: active ? MENU.goldEdge : MENU.hairline,
-                backgroundColor: active
-                  ? MENU.goldTint
-                  : pressed
-                    ? 'rgba(255,255,255,0.08)'
-                    : MENU.fill,
-              })}
-            >
-              <Text
-                style={{
-                  fontSize: 12,
-                  fontWeight: active ? '800' : '600',
-                  color: active ? MENU.goldHi : MENU.text2,
-                }}
-              >
-                {opt.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-      <TextInput
-        value={query}
-        onChangeText={onQueryChange}
-        placeholder={placeholder}
-        placeholderTextColor={MENU.text3}
-        accessibilityLabel={placeholder}
-        testID="community-search-input"
         style={{
-          flex: 1,
-          minWidth: 160,
-          paddingHorizontal: 12,
-          paddingVertical: 7,
-          borderRadius: 999,
-          borderWidth: 1,
-          borderColor: MENU.hairline,
-          backgroundColor: MENU.fill,
-          color: MENU.text,
-          fontSize: 12,
-          fontWeight: '600',
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          gap: 8,
         }}
-      />
+      >
+        <View
+          accessibilityRole="radiogroup"
+          accessibilityLabel="Sort shared replays"
+          style={{ flexDirection: 'row', gap: 6 }}
+        >
+          {(
+            [
+              { value: 'recent' as const, label: recentLabel },
+              { value: 'views' as const, label: viewsLabel },
+            ] as const
+          ).map((opt) => {
+            const active = sort === opt.value;
+            return (
+              <Pressable
+                key={opt.value}
+                testID={`community-sort-${opt.value}`}
+                onPress={() => onSortChange(opt.value)}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: active, checked: active }}
+                aria-checked={active}
+                style={({ pressed }) => ({
+                  paddingHorizontal: 11,
+                  paddingVertical: 6,
+                  borderRadius: 999,
+                  borderWidth: 1,
+                  borderColor: active ? MENU.goldEdge : MENU.hairline,
+                  backgroundColor: active
+                    ? MENU.goldTint
+                    : pressed
+                      ? 'rgba(255,255,255,0.08)'
+                      : MENU.fill,
+                })}
+              >
+                <Text
+                  style={{
+                    fontSize: 12,
+                    fontWeight: active ? '800' : '600',
+                    color: active ? MENU.goldHi : MENU.text2,
+                  }}
+                >
+                  {opt.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        <TextInput
+          value={query}
+          onChangeText={onQueryChange}
+          placeholder={placeholder}
+          placeholderTextColor={MENU.text3}
+          accessibilityLabel={placeholder}
+          testID="community-search-input"
+          style={{
+            flex: 1,
+            minWidth: 160,
+            paddingHorizontal: 12,
+            paddingVertical: 7,
+            borderRadius: 999,
+            borderWidth: 1,
+            borderColor: MENU.hairline,
+            backgroundColor: MENU.fill,
+            color: MENU.text,
+            fontSize: 12,
+            fontWeight: '600',
+          }}
+        />
+      </View>
+
+      <View
+        style={{
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          gap: 10,
+        }}
+      >
+        <View
+          accessibilityRole="radiogroup"
+          accessibilityLabel="Filter shared replays by mode"
+          style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}
+        >
+          {(['all', 'online', 'solo', 'lan'] as const).map((opt) => {
+            const active = mode === opt;
+            return (
+              <Pressable
+                key={opt}
+                testID={`community-mode-${opt}`}
+                onPress={() => onModeChange(opt)}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: active, checked: active }}
+                aria-checked={active}
+                style={({ pressed }) => ({
+                  paddingHorizontal: 10,
+                  paddingVertical: 5,
+                  borderRadius: 999,
+                  borderWidth: 1,
+                  borderColor: active ? MENU.goldEdge : MENU.hairline,
+                  backgroundColor: active
+                    ? MENU.goldTint
+                    : pressed
+                      ? 'rgba(255,255,255,0.08)'
+                      : MENU.fill,
+                })}
+              >
+                <Text
+                  style={{
+                    fontSize: 11,
+                    fontWeight: active ? '800' : '600',
+                    color: active ? MENU.goldHi : MENU.text2,
+                  }}
+                >
+                  {modeLabels[opt]}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <View
+          accessibilityRole="radiogroup"
+          accessibilityLabel="Filter shared replays by minimum faan"
+          style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}
+        >
+          {([0, 3, 6] as const).map((opt) => {
+            const active = minFaan === opt;
+            return (
+              <Pressable
+                key={opt}
+                testID={`community-minfaan-${opt}`}
+                onPress={() => onMinFaanChange(opt)}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: active, checked: active }}
+                aria-checked={active}
+                style={({ pressed }) => ({
+                  paddingHorizontal: 10,
+                  paddingVertical: 5,
+                  borderRadius: 999,
+                  borderWidth: 1,
+                  borderColor: active ? MENU.goldEdge : MENU.hairline,
+                  backgroundColor: active
+                    ? MENU.goldTint
+                    : pressed
+                      ? 'rgba(255,255,255,0.08)'
+                      : MENU.fill,
+                })}
+              >
+                <Text
+                  style={{
+                    fontSize: 11,
+                    fontWeight: active ? '800' : '600',
+                    color: active ? MENU.goldHi : MENU.text2,
+                  }}
+                >
+                  {faanLabels[opt]}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
     </View>
   );
 }
