@@ -103,5 +103,8 @@ export function buildScoreQuizCalculatorPath(quiz: PatternQuiz): string {
     prevailingWind: quiz.prevailingWind,
     extendedYaku: Boolean(quiz.rules.extendedYaku),
     hkExponential: quiz.rules.payoutMode === 'hk-exponential',
+    lastTile: quiz.lastTile,
+    robbingKong: quiz.robbingKong,
+    gangReplacementCount: quiz.gangReplacementCount,
   });
 }

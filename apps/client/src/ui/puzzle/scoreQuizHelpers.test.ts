@@ -61,6 +61,55 @@ describe('scoreQuizHelpers', () => {
     expect(ev.kind).toBe('ok');
     if (ev.kind === 'ok') {
       expect(ev.result.mode).toBe('win');
+      if (ev.result.mode === 'win') {
+        expect(ev.result.faan).toBe(quiz.correctFaan);
+      }
     }
+  });
+
+  it('preserves exact faan and situational bonuses across 60 seeds via /calculator deep links', () => {
+    let sawSituational = false;
+
+    for (let i = 0; i < 60; i++) {
+      const quiz = buildPracticeScoreQuiz('2026-12-23', i);
+      const path = buildScoreQuizCalculatorPath(quiz);
+
+      if (quiz.lastTile) {
+        expect(path).toContain('last=1');
+        sawSituational = true;
+      }
+      if (quiz.robbingKong) {
+        expect(path).toContain('rob=1');
+        sawSituational = true;
+      }
+      if (quiz.gangReplacementCount > 0) {
+        expect(path).toContain(`kong=${quiz.gangReplacementCount >= 2 ? 2 : 1}`);
+        sawSituational = true;
+      }
+
+      const parsed = parseCalculatorSearchParams(path.slice('/calculator'.length));
+      expect(parsed.notation).not.toBeNull();
+      const ev = evaluateCalculatorNotation(parsed.notation!, parsed.context);
+      expect(ev.kind, `seed ${i} (${quiz.featuredRule})`).toBe('ok');
+      if (ev.kind === 'ok') {
+        expect(ev.result.mode, `seed ${i} (${quiz.featuredRule})`).toBe('win');
+        if (ev.result.mode === 'win') {
+          const cappedFaan =
+            quiz.rules.faanMax !== undefined
+              ? Math.min(ev.result.faan, quiz.rules.faanMax)
+              : ev.result.faan;
+          expect(cappedFaan, `seed ${i} (${quiz.featuredRule})`).toBe(quiz.correctFaan);
+          if (quiz.correctFaan < 13) {
+            expect(ev.result.faan, `seed ${i} (${quiz.featuredRule})`).toBe(quiz.correctFaan);
+          }
+          expect(
+            ev.result.entries.map((e) => `${e.name}:${e.faan}`),
+            `seed ${i} (${quiz.featuredRule})`,
+          ).toEqual(quiz.breakdown.map((e) => `${e.name}:${e.faan}`));
+        }
+      }
+    }
+
+    expect(sawSituational).toBe(true);
   });
 });

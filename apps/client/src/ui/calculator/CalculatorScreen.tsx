@@ -1,5 +1,6 @@
 import {
   type HandStructureBreakdown,
+  type HandUpgradeSuggestion,
   type Tile as MTile,
   type Meld,
   type WinningHandDecomposition,
@@ -29,6 +30,7 @@ import {
   CALCULATOR_WINDS,
   type CalculatorContext,
   appendTileToHand,
+  applyHandUpgradeSwap,
   buildCalculatorShareUrl,
   countTileFaceCopies,
   effectiveHandTileCount,
@@ -148,6 +150,17 @@ export function CalculatorScreen() {
   const onRemoveWinningTile = () => {
     if (evaluation.kind !== 'ok' || !evaluation.parsed.winningTile) return;
     setNotation(formatHandNotation(evaluation.parsed.concealed, evaluation.parsed.melds));
+  };
+
+  const onApplyUpgrade = (upgrade: HandUpgradeSuggestion) => {
+    if (evaluation.kind !== 'ok') return;
+    const baseConcealed =
+      evaluation.parsed.winningTile !== undefined
+        ? [...evaluation.parsed.concealed, evaluation.parsed.winningTile]
+        : evaluation.parsed.concealed;
+    const swapped = applyHandUpgradeSwap(baseConcealed, evaluation.parsed.melds, upgrade);
+    if (!swapped) return;
+    setNotation(formatHandNotation(swapped, evaluation.parsed.melds));
   };
 
   const onCopyNotation = async () => {
@@ -459,7 +472,14 @@ export function CalculatorScreen() {
                         accessibilityRole="radio"
                         accessibilityState={{ checked: active, selected: active }}
                         aria-checked={active}
-                        onPress={() => setCtx((prev) => ({ ...prev, selfDraw: opt.value }))}
+                        onPress={() =>
+                          setCtx((prev) => ({
+                            ...prev,
+                            selfDraw: opt.value,
+                            robbingKong: opt.value ? false : prev.robbingKong,
+                            gangReplacementCount: opt.value ? prev.gangReplacementCount : 0,
+                          }))
+                        }
                         style={chipStyle(active)}
                       >
                         <Text style={chipTextStyle(active)}>{opt.label}</Text>
@@ -550,6 +570,88 @@ export function CalculatorScreen() {
                   {`${t.calcHkExponential}: ${ctx.hkExponential ? 'ON' : 'OFF'}`}
                 </Text>
               </Pressable>
+            </View>
+
+            {/* Situational win switches */}
+            <View style={{ gap: 6 }}>
+              <Text style={TYPE.label}>{t.calcSituationalLabel}</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                <Pressable
+                  testID="calculator-toggle-last-tile"
+                  accessibilityRole="switch"
+                  accessibilityState={{ checked: ctx.lastTile }}
+                  aria-checked={ctx.lastTile}
+                  onPress={() => setCtx((prev) => ({ ...prev, lastTile: !prev.lastTile }))}
+                  style={chipStyle(ctx.lastTile)}
+                >
+                  <Text style={chipTextStyle(ctx.lastTile)}>
+                    {`${t.calcLastTile}: ${ctx.lastTile ? 'ON' : 'OFF'}`}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  testID="calculator-toggle-robbing-kong"
+                  accessibilityRole="switch"
+                  accessibilityState={{ checked: ctx.robbingKong }}
+                  aria-checked={ctx.robbingKong}
+                  onPress={() =>
+                    setCtx((prev) => {
+                      const next = !prev.robbingKong;
+                      return {
+                        ...prev,
+                        robbingKong: next,
+                        selfDraw: next ? false : prev.selfDraw,
+                        gangReplacementCount: next ? 0 : prev.gangReplacementCount,
+                      };
+                    })
+                  }
+                  style={chipStyle(ctx.robbingKong)}
+                >
+                  <Text style={chipTextStyle(ctx.robbingKong)}>
+                    {`${t.calcRobbingKong}: ${ctx.robbingKong ? 'ON' : 'OFF'}`}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  testID="calculator-toggle-kong-replacement"
+                  accessibilityRole="switch"
+                  accessibilityState={{ checked: ctx.gangReplacementCount > 0 }}
+                  aria-checked={ctx.gangReplacementCount > 0}
+                  onPress={() =>
+                    setCtx((prev) => {
+                      const next = prev.gangReplacementCount > 0 ? 0 : 1;
+                      return {
+                        ...prev,
+                        gangReplacementCount: next,
+                        selfDraw: next > 0 ? true : prev.selfDraw,
+                        robbingKong: next > 0 ? false : prev.robbingKong,
+                      };
+                    })
+                  }
+                  style={chipStyle(ctx.gangReplacementCount > 0)}
+                >
+                  <Text style={chipTextStyle(ctx.gangReplacementCount > 0)}>
+                    {`${t.calcKongReplacement}: ${ctx.gangReplacementCount > 0 ? 'ON' : 'OFF'}`}
+                  </Text>
+                </Pressable>
+                {ctx.gangReplacementCount > 0 ? (
+                  <Pressable
+                    testID="calculator-toggle-double-kong"
+                    accessibilityRole="switch"
+                    accessibilityState={{ checked: ctx.gangReplacementCount >= 2 }}
+                    aria-checked={ctx.gangReplacementCount >= 2}
+                    onPress={() =>
+                      setCtx((prev) => ({
+                        ...prev,
+                        gangReplacementCount: prev.gangReplacementCount >= 2 ? 1 : 2,
+                      }))
+                    }
+                    style={chipStyle(ctx.gangReplacementCount >= 2)}
+                  >
+                    <Text style={chipTextStyle(ctx.gangReplacementCount >= 2)}>
+                      {`${t.calcDoubleKong}: ${ctx.gangReplacementCount >= 2 ? 'ON' : 'OFF'}`}
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
             </View>
           </GlassCard>
 
@@ -729,6 +831,21 @@ export function CalculatorScreen() {
                 ) : (
                   <Text style={TYPE.small}>{t.calcNoWaitsHint}</Text>
                 )}
+
+                {evaluation.result.upgrades && evaluation.result.upgrades.length > 0 ? (
+                  <HandUpgradesSection
+                    upgrades={evaluation.result.upgrades.slice(0, 3)}
+                    onApplyUpgrade={onApplyUpgrade}
+                    title={t.calcHandUpgradesTitle}
+                    hint={t.calcHandUpgradesHint}
+                    dropLabel={t.calcUpgradeDrop}
+                    drawLabel={t.calcUpgradeDraw}
+                    shantenLabel={t.calcShantenLabel}
+                    ukeireUnit={t.calcUkeireUnit}
+                    tenpaiBadge={t.calcUpgradeTenpaiBadge}
+                    trySwapLabel={t.calcUpgradeTrySwap}
+                  />
+                ) : null}
 
                 {evaluation.result.yakuTargets.length > 0 ? (
                   <View style={{ gap: 6 }}>
@@ -1102,6 +1219,120 @@ function WinningDecompositionSection({
           </View>
         </View>
       )}
+    </View>
+  );
+}
+
+function HandUpgradesSection({
+  upgrades,
+  onApplyUpgrade,
+  title,
+  hint,
+  dropLabel,
+  drawLabel,
+  shantenLabel,
+  ukeireUnit,
+  tenpaiBadge,
+  trySwapLabel,
+}: {
+  upgrades: readonly HandUpgradeSuggestion[];
+  onApplyUpgrade: (upgrade: HandUpgradeSuggestion) => void;
+  title: string;
+  hint: string;
+  dropLabel: string;
+  drawLabel: string;
+  shantenLabel: string;
+  ukeireUnit: string;
+  tenpaiBadge: string;
+  trySwapLabel: string;
+}) {
+  return (
+    <View
+      testID="calculator-hand-upgrades"
+      style={{
+        gap: 8,
+        paddingTop: 10,
+        borderTopWidth: 1,
+        borderTopColor: MENU.hairline,
+      }}
+    >
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 8,
+          flexWrap: 'wrap',
+        }}
+      >
+        <Text style={TYPE.label}>{title}</Text>
+        <Text style={[TYPE.small, { color: MENU.text3 }]}>{hint}</Text>
+      </View>
+
+      <View style={{ gap: 8 }}>
+        {upgrades.map((u, idx) => (
+          <View
+            key={`${faceKey(u.dropTile)}-${faceKey(u.addFace)}`}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 10,
+              paddingHorizontal: 10,
+              paddingVertical: 8,
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: u.reachesTenpai ? MENU.goldEdge : MENU.hairline,
+              backgroundColor: u.reachesTenpai ? MENU.goldTint : MENU.fill,
+            }}
+          >
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 8,
+                flexWrap: 'wrap',
+                flexShrink: 1,
+              }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                <Tile tile={u.dropTile} width={24} height={32} />
+                <Text style={{ fontSize: 13, fontWeight: '800', color: MENU.text2 }}>→</Text>
+                <Tile tile={u.addFace} width={24} height={32} />
+              </View>
+              <View style={{ gap: 2, flexShrink: 1 }}>
+                <Text style={{ fontSize: 12, fontWeight: '800', color: MENU.text }}>
+                  {`${dropLabel} ${tileLabel(u.dropTile)} → ${drawLabel} ${tileLabel(u.addFace)}`}
+                </Text>
+                <Text style={[TYPE.small, { color: MENU.text2 }]}>
+                  {`${shantenLabel} ${u.beforeShanten}→${u.afterShanten} · ${u.afterUkeire} ${ukeireUnit}`}
+                </Text>
+              </View>
+              {u.reachesTenpai ? <Pill tone="gold">{tenpaiBadge}</Pill> : null}
+            </View>
+
+            <Pressable
+              testID={`calculator-apply-upgrade-${idx}`}
+              accessibilityRole="button"
+              accessibilityLabel={`${trySwapLabel}: ${tileLabel(u.dropTile)} to ${tileLabel(u.addFace)}`}
+              onPress={() => onApplyUpgrade(u)}
+              style={({ pressed }) => ({
+                paddingHorizontal: 11,
+                paddingVertical: 6,
+                borderRadius: 999,
+                borderWidth: 1,
+                borderColor: MENU.goldEdge,
+                backgroundColor: pressed ? MENU.fillHi : MENU.goldTint,
+              })}
+            >
+              <Text style={{ fontSize: 12, fontWeight: '800', color: MENU.goldHi }}>
+                {trySwapLabel}
+              </Text>
+            </Pressable>
+          </View>
+        ))}
+      </View>
     </View>
   );
 }
