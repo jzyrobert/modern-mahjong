@@ -1,15 +1,18 @@
 import {
   type Action,
   type Claim,
-  SEATS,
+  type DangerContextInput,
   type Seat,
   type Suit,
   type Tile,
   type WaitShapeKind,
+  assessOpponentThreats,
   canChi,
   canScoredHu,
   chiOptions,
   classifyWaitShape,
+  createDangerEvaluationCache,
+  evaluateTileDangerWithCache,
   faceKey,
   isTerminalOrHonor,
   isYakuhaiFace,
@@ -28,16 +31,6 @@ import type { Bot, PlayerView } from './index.js';
 import { type PublicPlayerView, publicViewOf, visibleTilesFromView } from './view.js';
 
 export type BotTurnAction = Extract<Action, { t: 'declareGangConcealed' | 'declareGangPromoted' }>;
-
-interface OpponentThreat {
-  seat: Seat;
-  /** Overall threat weight in [0, 3+]: higher when opponent has multiple melds or flush tell. */
-  level: number;
-  /** Suspected single-suit flush if opponent's exposed melds point to one suit. */
-  flushSuit: Suit | null;
-  /** Face keys already discarded by this opponent (genbutsu = 0 deal-in risk). */
-  genbutsu: Set<number>;
-}
 
 /**
  * `strong`: advanced deterministic bot tier with:
@@ -64,7 +57,7 @@ export const strongBot: Bot<'strong'> = {
     const special = specialShapeOptionsFromRules(pub.rules);
     const exposed = pub.melds[pub.seat].length;
     const baseShanten = shanten({ hand: pub.hand, exposedMelds: exposed, ...special });
-    const threats = assessThreats(pub);
+    const threats = assessOpponentThreats(dangerCtxFromView(pub));
     const maxThreat = Math.max(0, ...threats.map((t) => t.level));
 
     // 1. Concealed gang (4 of a kind in hand) — preserves 門前清, grants free dead-wall draw.
@@ -115,9 +108,9 @@ export const strongBot: Bot<'strong'> = {
     const exposed = pub.melds[pub.seat].length;
     const special = specialShapeOptionsFromRules(pub.rules);
     const visible = visibleTilesFromView(pub);
-    const visibleCounts = buildFaceCounts(visible);
-    const threats = assessThreats(pub);
-    const maxThreat = Math.max(0, ...threats.map((t) => t.level));
+    const dangerCtx = dangerCtxFromView(pub);
+    const dangerCache = createDangerEvaluationCache(dangerCtx);
+    const maxThreat = Math.max(0, ...dangerCache.threats.map((t) => t.level));
 
     interface Candidate {
       tile: Tile;
@@ -146,7 +139,7 @@ export const strongBot: Bot<'strong'> = {
         shanten: sh,
         ukeire: 0,
         yakuScore: yakuPotential(remaining, pub),
-        danger: tileDanger(tile, pub, threats, visibleCounts),
+        danger: evaluateTileDangerWithCache(tile, dangerCtx, dangerCache).rawDanger,
         tieBreak: deterministicTieBreak(pub, tile),
       });
     }
@@ -267,7 +260,7 @@ export const strongBot: Bot<'strong'> = {
     const exposed = pub.melds[seat].length;
     const beforeShanten = shanten({ hand: pub.hand, exposedMelds: exposed, ...special });
     const visible = visibleTilesFromView(pub);
-    const threats = assessThreats(pub);
+    const threats = assessOpponentThreats(dangerCtxFromView(pub));
     const maxThreat = Math.max(0, ...threats.map((t) => t.level));
 
     // Don't open a far-from-tenpai hand late against a dangerous opponent or in endgame (wall <= 8).
@@ -369,133 +362,14 @@ export const strongBot: Bot<'strong'> = {
   },
 };
 
-function assessThreats(pub: PublicPlayerView): OpponentThreat[] {
-  const out: OpponentThreat[] = [];
-  for (const s of SEATS) {
-    if (s === pub.seat) continue;
-    const melds = pub.melds[s];
-    const genbutsu = new Set<number>();
-    for (const d of pub.discards[s]) genbutsu.add(faceKey(d));
-
-    // Exposed meld pressure + flush tell detection.
-    let level = melds.length * 0.85;
-    let flushSuit: Suit | null = null;
-    if (melds.length >= 2) {
-      const meldSuits = new Set<Suit>();
-      for (const m of melds) {
-        for (const t of m.tiles) {
-          if (t.kind === 'suit') meldSuits.add(t.suit);
-        }
-      }
-      if (meldSuits.size === 1) {
-        const candidateSuit = [...meldSuits][0]!;
-        const discardedInSuit = pub.discards[s].filter(
-          (t) => t.kind === 'suit' && t.suit === candidateSuit,
-        ).length;
-        if (discardedInSuit <= 2) {
-          flushSuit = candidateSuit;
-          level += 1.0;
-        }
-      }
-    }
-    if (pub.wallRemaining <= 20) level += 0.5;
-    out.push({ seat: s, level, flushSuit, genbutsu });
-  }
-  return out;
-}
-
-function tileDanger(
-  tile: Tile,
-  pub: PublicPlayerView,
-  threats: readonly OpponentThreat[],
-  visibleCounts: ReadonlyMap<number, number>,
-): number {
-  const k = faceKey(tile);
-  const visibleCount = visibleCounts.get(k) ?? 0;
-  // A tile with 3+ copies already visible (4th copy in our hand) is nearly impossible to deal in.
-  if (visibleCount >= 3) return 0.5;
-
-  // Base intrinsic danger: middle tiles (4-6) > 2-3/7-8 > terminals/honors.
-  let baseDanger: number;
-  if (tile.kind === 'honor') {
-    baseDanger = visibleCount >= 1 ? 2 : 7;
-  } else if (tile.rank === 1 || tile.rank === 9) {
-    baseDanger = visibleCount >= 2 ? 2 : 5;
-  } else if (tile.rank === 2 || tile.rank === 8) {
-    baseDanger = 8;
-  } else {
-    baseDanger = 12;
-  }
-
-  const recent4 = new Set(pub.discardOrder.slice(-4).map((e) => faceKey(e.tile)));
-  const recent6 = new Set(pub.discardOrder.slice(-6).map((e) => faceKey(e.tile)));
-
-  let total = 0;
-  for (const opp of threats) {
-    if (opp.genbutsu.has(k)) continue; // 100% safe against this opponent
-    let mult = 0.6 + opp.level;
-    if (opp.flushSuit !== null) {
-      if (tile.kind === 'suit' && tile.suit === opp.flushSuit) {
-        mult *= 2.8;
-      } else if (tile.kind === 'honor') {
-        mult *= 1.4;
-      } else {
-        mult *= 0.25;
-      }
-    }
-
-    // Suji safety: suited tiles protected by opponent's own discards (e.g. 1+7 -> 4,
-    // 2+8 -> 5, 3+9 -> 6, or 4/5/6 -> outer 1/2/3/7/8/9) cannot deal into ryanmen waits.
-    mult *= sujiSafetyMultiplier(tile, opp.genbutsu);
-
-    // Turn-recency genbutsu: tiles discarded by any seat recently while an opponent
-    // already shows 2+ exposed melds (without triggering ron) are much safer.
-    if (pub.melds[opp.seat].length >= 2 && recent6.has(k)) {
-      mult *= 0.28;
-    } else if (recent4.has(k)) {
-      mult *= 0.45;
-    }
-
-    total += baseDanger * mult;
-  }
-
-  return total;
-}
-
-/**
- * Suji safety multiplier against a single opponent's `genbutsu` discard set.
- * Returns `< 1` when ryanmen waits on `tile` are ruled out by the opponent's
- * discarded suji partners (double-suji 4/5/6 = 0.42, half-suji = 0.72, outer
- * single-suji 1-3/7-9 = 0.55..0.60).
- */
-function sujiSafetyMultiplier(tile: Tile, genbutsu: ReadonlySet<number>): number {
-  if (tile.kind !== 'suit') return 1.0;
-  const suitBase = tile.suit === 'man' ? 0 : tile.suit === 'pin' ? 9 : 18;
-  const hasRank = (r: number): boolean => genbutsu.has(suitBase + (r - 1));
-
-  switch (tile.rank) {
-    case 4:
-    case 5:
-    case 6: {
-      const lowSafe = hasRank(tile.rank - 3);
-      const highSafe = hasRank(tile.rank + 3);
-      if (lowSafe && highSafe) return 0.35;
-      if (lowSafe || highSafe) return 0.7;
-      return 1.0;
-    }
-    case 1:
-      return hasRank(4) ? 0.55 : 1.0;
-    case 2:
-      return hasRank(5) ? 0.58 : 1.0;
-    case 3:
-      return hasRank(6) ? 0.6 : 1.0;
-    case 7:
-      return hasRank(4) ? 0.6 : 1.0;
-    case 8:
-      return hasRank(5) ? 0.58 : 1.0;
-    case 9:
-      return hasRank(6) ? 0.55 : 1.0;
-  }
+function dangerCtxFromView(pub: PublicPlayerView): DangerContextInput {
+  return {
+    seat: pub.seat,
+    melds: pub.melds,
+    discards: pub.discards,
+    discardOrder: pub.discardOrder,
+    wallRemaining: pub.wallRemaining,
+  };
 }
 
 /**

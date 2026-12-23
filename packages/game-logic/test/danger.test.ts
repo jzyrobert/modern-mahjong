@@ -1,0 +1,286 @@
+import { describe, expect, it } from 'vitest';
+import {
+  DEFAULT_RULES,
+  type GameState,
+  type Tile,
+  assessTileDanger,
+  computeDiscardDangerMap,
+  emptyState,
+  faceKey,
+  sujiSafetyMultiplier,
+} from '../src/index.js';
+
+const s = (
+  suit: 'man' | 'pin' | 'sou',
+  rank: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9,
+  copy: 0 | 1 | 2 | 3 = 0,
+): Tile => ({ kind: 'suit', suit, rank, copy });
+
+const h = (honor: 'E' | 'S' | 'W' | 'N' | 'Z' | 'F' | 'B', copy: 0 | 1 | 2 | 3 = 0): Tile => ({
+  kind: 'honor',
+  honor,
+  copy,
+});
+
+function baseState(overrides?: Partial<GameState>): GameState {
+  return {
+    ...emptyState(DEFAULT_RULES),
+    phase: 'turn',
+    turn: 0,
+    hasDrawn: true,
+    drewThisTurn: true,
+    wall: new Array(36).fill(s('pin', 1, 3)),
+    deadWall: new Array(14).fill(s('sou', 9, 3)),
+    ...overrides,
+  };
+}
+
+describe('computeDiscardDangerMap & assessTileDanger', () => {
+  it('marks exact all-opponent genbutsu and 4-copy exhausted faces as safe (tier 0, score 0)', () => {
+    const st = baseState({
+      discards: {
+        0: [s('pin', 5, 0)],
+        1: [s('sou', 9, 0), s('pin', 5, 1)],
+        2: [s('sou', 9, 1), s('pin', 5, 2)],
+        3: [s('sou', 9, 2), s('pin', 5, 3)],
+      },
+      wall: new Array(10).fill(s('pin', 1, 3)),
+    });
+
+    const map = computeDiscardDangerMap(st, 0);
+    expect(map.viewerSeat).toBe(0);
+    expect(map.wallRemaining).toBe(10);
+    expect(map.byFace).toHaveLength(34);
+    expect(map.threats).toHaveLength(3);
+
+    // 9s was discarded by all 3 opponents -> exact genbutsu (safe, score 0).
+    const genbutsu9s = map.byFace[faceKey(s('sou', 9))]!;
+    expect(genbutsu9s.danger).toBe(0);
+    expect(genbutsu9s.level).toBe('safe');
+    expect(genbutsu9s.score).toBe(0);
+    expect(genbutsu9s.rawDanger).toBe(0);
+    expect(genbutsu9s.reasons).toContain('genbutsu');
+    expect(genbutsu9s.threatSeats).toEqual([]);
+
+    // All 4 copies of 5p are visible across table discards -> safe (0).
+    const exhausted5p = assessTileDanger(st, 0, s('pin', 5));
+    expect(exhausted5p.danger).toBe(0);
+    expect(exhausted5p.level).toBe('safe');
+    expect(exhausted5p.score).toBe(0);
+    expect(exhausted5p.reasons).toContain('all-copies-visible');
+    expect(exhausted5p.threatSeats).toEqual([]);
+
+    // 3 visible copies of an honor (impossible to form sequence/pair/triplet) -> safe (0).
+    const stHonor3 = baseState({
+      discards: {
+        0: [h('Z', 0), h('Z', 1)],
+        1: [h('Z', 2)],
+        2: [],
+        3: [],
+      },
+    });
+    const deadHonor = assessTileDanger(stHonor3, 0, h('Z', 3));
+    expect(deadHonor.danger).toBe(0);
+    expect(deadHonor.level).toBe('safe');
+    expect(deadHonor.score).toBe(0);
+    expect(deadHonor.reasons).toContain('all-copies-visible');
+  });
+
+  it('scores suji-protected tiles strictly lower than unprotected live middle tiles', () => {
+    const st = baseState({
+      melds: {
+        0: [],
+        1: [
+          { kind: 'peng', tiles: [h('E', 0), h('E', 1), h('E', 2)], from: 0 },
+          { kind: 'peng', tiles: [h('Z', 0), h('Z', 1), h('Z', 2)], from: 2 },
+        ],
+        2: [],
+        3: [],
+      },
+      discards: {
+        0: [],
+        1: [s('man', 1), s('man', 7)], // protects 4m via double-suji!
+        2: [s('man', 4, 1)],
+        3: [s('man', 4, 2)],
+      },
+      wall: new Array(14).fill(s('sou', 1, 3)),
+    });
+
+    const suji4m = assessTileDanger(st, 0, s('man', 4));
+    const live5m = assessTileDanger(st, 0, s('man', 5));
+    expect(suji4m.reasons).toContain('suji-safe');
+    expect(suji4m.danger).toBeLessThanOrEqual(1);
+    expect(suji4m.level === 'safe' || suji4m.level === 'low').toBe(true);
+    expect(suji4m.score).toBeLessThan(live5m.score);
+    expect(live5m.reasons).toContain('multi-meld-threat');
+    expect(live5m.reasons).toContain('late-middle-tile');
+    expect(live5m.threatSeats).toContain(1);
+
+    // Direct sujiSafetyMultiplier sanity checks.
+    const g = new Set([faceKey(s('man', 1)), faceKey(s('man', 7))]);
+    expect(sujiSafetyMultiplier(s('man', 4), g)).toBe(0.35);
+    expect(sujiSafetyMultiplier(s('man', 5), g)).toBe(1.0);
+    expect(sujiSafetyMultiplier(h('Z'), g)).toBe(1.0);
+  });
+
+  it('flags exposed-flush live middle tiles as high danger (tier 3) with threatSeats pointing to the flush opponent', () => {
+    const st = baseState({
+      melds: {
+        0: [],
+        1: [
+          { kind: 'chi', tiles: [s('man', 1), s('man', 2), s('man', 3)], from: 0 },
+          { kind: 'chi', tiles: [s('man', 7), s('man', 8), s('man', 9)], from: 0 },
+          { kind: 'peng', tiles: [s('man', 9, 1), s('man', 9, 2), s('man', 9, 3)], from: 2 },
+        ],
+        2: [],
+        3: [],
+      },
+      discards: {
+        0: [],
+        1: [s('sou', 9, 0), s('pin', 2, 0)],
+        2: [],
+        3: [],
+      },
+      wall: new Array(10).fill(s('pin', 1, 3)),
+    });
+
+    const map = computeDiscardDangerMap(st, 0);
+    const threat1 = map.threats.find((t) => t.seat === 1);
+    expect(threat1?.flushSuit).toBe('man');
+
+    const live5m = map.byFace[faceKey(s('man', 5))]!;
+    expect(live5m.danger).toBe(3);
+    expect(live5m.level).toBe('high');
+    expect(live5m.score).toBeGreaterThanOrEqual(80);
+    expect(live5m.reasons).toContain('exposed-flush-threat');
+    expect(live5m.reasons).toContain('multi-meld-threat');
+    expect(live5m.reasons).toContain('late-middle-tile');
+    expect(live5m.threatSeats).toContain(1);
+
+    // Genbutsu 9s against seat 1 has dramatically lower danger than 5m and carries 'genbutsu'.
+    const safe9s = map.byFace[faceKey(s('sou', 9))]!;
+    expect(safe9s.score).toBeLessThan(live5m.score / 4);
+    expect(safe9s.reasons).toContain('genbutsu');
+    expect(safe9s.threatSeats).not.toContain(1);
+
+    // Live honor with 0 copies visible tags 'live-honor'.
+    const liveF = map.byFace[faceKey(h('F'))]!;
+    expect(liveF.reasons).toContain('live-honor');
+  });
+
+  it('respects opponent concealed-gang fog-of-war while counting own concealed gangs', () => {
+    const st = baseState({
+      melds: {
+        0: [
+          {
+            kind: 'gang-concealed',
+            tiles: [s('pin', 3, 0), s('pin', 3, 1), s('pin', 3, 2), s('pin', 3, 3)],
+          },
+        ],
+        1: [
+          {
+            kind: 'gang-concealed',
+            tiles: [s('man', 5, 0), s('man', 5, 1), s('man', 5, 2), s('man', 5, 3)],
+          },
+          {
+            kind: 'gang-concealed',
+            tiles: [s('man', 8, 0), s('man', 8, 1), s('man', 8, 2), s('man', 8, 3)],
+          },
+        ],
+        2: [],
+        3: [],
+      },
+      wall: new Array(16).fill(s('sou', 1, 3)),
+    });
+
+    const map = computeDiscardDangerMap(st, 0);
+    // Own concealed gang of 3p -> all 4 copies visible to seat 0 -> safe!
+    const own3p = map.byFace[faceKey(s('pin', 3))]!;
+    expect(own3p.danger).toBe(0);
+    expect(own3p.reasons).toContain('all-copies-visible');
+
+    // Opponent seat 1's concealed gangs MUST NOT reveal flushSuit 'man' or mark 5m as all-copies-visible!
+    const opp1 = map.threats.find((t) => t.seat === 1);
+    expect(opp1?.flushSuit).toBeNull();
+    const hidden5m = map.byFace[faceKey(s('man', 5))]!;
+    expect(hidden5m.reasons).not.toContain('all-copies-visible');
+    expect(hidden5m.reasons).not.toContain('exposed-flush-threat');
+    expect(hidden5m.danger).toBeGreaterThanOrEqual(2);
+  });
+
+  it('recognizes recent-pass tiles and handles copy-less synthetic tiles cleanly', () => {
+    const st = baseState({
+      melds: {
+        0: [],
+        1: [
+          { kind: 'peng', tiles: [h('Z', 0), h('Z', 1), h('Z', 2)], from: 3 },
+          { kind: 'chi', tiles: [s('man', 1), s('man', 2), s('man', 3)], from: 0 },
+        ],
+        2: [],
+        3: [],
+      },
+      discards: {
+        0: [],
+        1: [h('W')],
+        2: [s('pin', 5, 0)],
+        3: [],
+      },
+      discardOrder: [
+        { from: 1, tile: h('W') },
+        { from: 2, tile: s('pin', 5, 0) },
+      ],
+      wall: new Array(12).fill(s('sou', 1, 3)),
+    });
+
+    const copyless5p = { kind: 'suit', suit: 'pin', rank: 5 } as unknown as Tile;
+    const copyless6p = { kind: 'suit', suit: 'pin', rank: 6 } as unknown as Tile;
+    const passed5p = assessTileDanger(st, 0, copyless5p);
+    const live6p = assessTileDanger(st, 0, copyless6p);
+    expect(passed5p.face).toBe(faceKey(s('pin', 5)));
+    expect(passed5p.reasons).toContain('recent-pass');
+    expect(passed5p.score).toBeLessThan(live6p.score);
+  });
+
+  it('computes a full 34-face danger map well under 2ms per state', () => {
+    const st = baseState({
+      melds: {
+        0: [],
+        1: [
+          { kind: 'chi', tiles: [s('man', 1), s('man', 2), s('man', 3)], from: 0 },
+          { kind: 'chi', tiles: [s('man', 7), s('man', 8), s('man', 9)], from: 0 },
+        ],
+        2: [{ kind: 'peng', tiles: [h('E', 0), h('E', 1), h('E', 2)], from: 1 }],
+        3: [],
+      },
+      discards: {
+        0: [s('sou', 1), s('sou', 9), h('N')],
+        1: [s('pin', 1), s('pin', 7), s('sou', 2)],
+        2: [s('man', 4), s('pin', 8), h('W')],
+        3: [s('sou', 5), s('pin', 3), h('B')],
+      },
+      discardOrder: [
+        { from: 0, tile: s('sou', 1) },
+        { from: 1, tile: s('pin', 1) },
+        { from: 2, tile: s('man', 4) },
+        { from: 3, tile: s('sou', 5) },
+        { from: 1, tile: s('pin', 7) },
+        { from: 2, tile: h('W') },
+      ],
+      wall: new Array(12).fill(s('pin', 9, 3)),
+    });
+
+    // Warm up JIT.
+    for (let i = 0; i < 20; i++) {
+      computeDiscardDangerMap(st, 0);
+    }
+
+    const iterations = 100;
+    const t0 = performance.now();
+    for (let i = 0; i < iterations; i++) {
+      const m = computeDiscardDangerMap(st, 0);
+      expect(m.byFace).toHaveLength(34);
+    }
+    const avgMs = (performance.now() - t0) / iterations;
+    expect(avgMs).toBeLessThan(2);
+  });
+});
