@@ -208,12 +208,18 @@ Worker endpoints & observability:
   snapshot size stays flat), and post-`MATCH_COMPLETE` `resetMatch: true`
   rematches. Persisted DO snapshots carry `snapshotVersion: 1` and pass
   through `migrateMatchSessionSnapshot()` so legacy or corrupt snapshots
-  never crash `MatchRoom.onStart()`.
+  never crash `MatchRoom.onStart()`, and `MatchSession.fireAlarm()`
+  handles early DO alarm skew, 60 s+ post-hibernation multi-deadline
+  wakes, and post-dissolve/duplicate alarms idempotently.
 - **Unified HTTP security, bounded rate limiting & observability:**
   `apps/server/src/http.ts` enforces `X-Content-Type-Options: nosniff`,
-  `Referrer-Policy: no-referrer`, `X-Request-Id`, CORS, strict CSP on
-  `/stats` HTML, and `405` + `Allow` across all HTTP routes (leaving
-  `101` WebSocket upgrades untouched), while every POST endpoint
+  `Referrer-Policy: no-referrer`, `X-Request-Id`, CORS (verified with
+  `OPTIONS` preflight across all 10 canonical + trailing-slash routes),
+  trailing-slash normalization (`normalizePathname`), malformed
+  percent-encoding safety (`safeDecodePathSegment`, returning `400`
+  instead of `500`), strict CSP on `/stats` HTML, and `405` + `Allow`
+  across all HTTP routes (leaving `101` WebSocket upgrades untouched),
+  while every POST endpoint
   (`/replays`, `/quick-match`, `/stats/event`) returns structured
   `400`/`413` JSON on malformed/oversized bodies (verified by the
   malformed-body matrix in `apps/server/test/error-resilience.test.ts`). `SlidingWindowLimiter` enforces a

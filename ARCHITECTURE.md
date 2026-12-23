@@ -349,19 +349,19 @@ feature agent's.
   `_helpers-three-table.ts`) and balanced across all four CI shards in
   `playwright.config.ts`.
 - Legacy specs pin `classic` in `e2e/_helpers.ts` and keep running,
-  including Wave 4–25 feature specs (`wave45-features.spec.ts`,
+  including Wave 4–26 feature specs (`wave45-features.spec.ts`,
   `wave17-features.spec.ts`, `wave19-features.spec.ts` &
   `wave22-features.spec.ts` in `shard-1`, `wave6-features.spec.ts`,
   `wave1415-features.spec.ts`, `wave20-features.spec.ts` &
   `wave24-features.spec.ts` in `shard-2`, `wave78-features.spec.ts`,
   `wave16-features.spec.ts`, `wave21-features.spec.ts` &
   `wave25-features.spec.ts` in `shard-3`, `wave910-features.spec.ts`,
-  `wave18-features.spec.ts` & `wave23-features.spec.ts` in `shard-4`),
-  plus 3D tutorial regression coverage in `wave13-features.spec.ts`
-  (`shard-1`) and `wave16-features.spec.ts` (`shard-3`). Multi-route
-  Lighthouse CI (`apps/client/lighthouserc.json`) audits `/`, `/learn`,
-  `/tiles`, `/puzzle`, and `/calculator`. Biome enforces
-  `noExplicitAny: "error"` across the repo,
-  `apps/client/src/ui/ariaChecked.test.ts` guards ARIA `aria-checked`
-  attributes on `switch`/`checkbox`/`radio` controls, and
+  `wave18-features.spec.ts`, `wave23-features.spec.ts` &
+  `wave26-features.spec.ts` in `shard-4`), plus 3D tutorial regression
+  coverage in `wave13-features.spec.ts` (`shard-1`) and
+  `wave16-features.spec.ts` (`shard-3`). Multi-route Lighthouse CI
+  (`apps/client/lighthouserc.json`) audits `/`, `/learn`, `/tiles`,
+  `/puzzle`, and `/calculator`. Biome enforces `noExplicitAny: "error"`
+  across the repo, `apps/client/src/ui/ariaChecked.test.ts` guards ARIA
+  `aria-checked` attributes on `switch`/`checkbox`/`radio` controls, and
   `apps/client/src/docs-links.test.ts` guards documentation links/paths.

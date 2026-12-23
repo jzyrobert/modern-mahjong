@@ -12,7 +12,8 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   fuzzing. State, modular scoring (`scoring-{patterns,core,tenpai}.ts`,
   incl. opt-in `extendedYaku`), fast `Uint8Array` shanten, claims,
   openings, named `RULE_PRESETS`, `classifyWaitShape`,
-  `getTurnCoachingHint` + `suggestYakuTargets`, `tenpaiWaitBreakdown`,
+  `getTurnCoachingHint` + `gradeTenpaiHand` (`coaching.ts`) +
+  `suggestYakuTargets`, `tenpaiWaitBreakdown`,
   `computeDiscardDangerMap` / `assessTileDanger` / `summarizeFrameDanger` /
   fog-of-war safe `estimateOpponentThreat` (`danger.ts`), replay analysis +
   `analyzeMatchFrames` / `compareDiscardCandidates` /
@@ -46,7 +47,8 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   the solo client transport; owns versioned snapshot / restore
   (`snapshotVersion: 1` via `migrateMatchSessionSnapshot`), `resetMatch`,
   clean spectator↔seat transitions, mid-claim `leave`/`detachConnection`
-  stand-in resolution, single-projection multi-spectator
+  stand-in resolution, alarm clock-skew & post-hibernation idempotency,
+  single-projection multi-spectator
   broadcast fanout (guarded by 20-spectator perf benchmark in
   `test/stress.test.ts`), cross-package replay analysis fidelity
   (`test/replay-fidelity.test.ts`), and host `transferHost`/`kickSeat`
@@ -65,9 +67,11 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   odds + `"Explore in Calculator"` bridge), `/calculator`
   (zero-3D interactive HK Mahjong Hand Calculator & scoring sandbox with
   visual winning-hand decomposition, shanten hand structure breakdown,
-  interactive next-draw probability & what-if discard explorer,
-  shareable `/calculator?h=...` deep links, `+ <tile>` support &
-  `"Open in Calculator"` bridges from `ResultPanel` / `ReplayAnalysisPanel`),
+  1-tile hand upgrade swaps, situational win context toggles (`lastTile`,
+  `robbingKong`, `gangReplacementCount`), interactive next-draw
+  probability & what-if discard explorer, shareable `/calculator?h=...`
+  deep links (`+ <tile>` & situational params) & `"Open in Calculator"`
+  bridges from `ResultPanel` / `ReplayAnalysisPanel` / `/puzzle`),
   `/learn` (interactive beginner course), `/tiles` (pocket tile guide +
   searchable HK scoring patterns reference), `/replays` (local + community
   replay library with Mode/Min-Faan filter chips + lossless `delta-v1`
