@@ -1,8 +1,13 @@
 import { type ImportResult, tryImportRecord } from './exportImport';
 import type { ReplayRecord } from './types';
 
-/** Maximum local `.json` replay file size accepted by file import (512 KiB). */
-export const MAX_LOCAL_REPLAY_IMPORT_BYTES = 512 * 1024;
+/** Maximum local `.json` replay file size accepted by file import (8 MiB). */
+export const MAX_LOCAL_REPLAY_IMPORT_BYTES = 8 * 1024 * 1024;
+
+export interface ReplayImportErrorMessages {
+  emptyError?: string | undefined;
+  tooLargeError?: string | undefined;
+}
 
 export type LocalReplayImportFileResult =
   | { kind: 'ok'; record: ReplayRecord; filename: string }
@@ -22,22 +27,28 @@ function utf8ByteLength(text: string): number {
 /** Validate a candidate replay JSON file size against `MAX_LOCAL_REPLAY_IMPORT_BYTES`. */
 export function validateReplayImportFileSize(
   bytes: number,
+  messages?: ReplayImportErrorMessages,
 ): { ok: true } | { ok: false; error: string } {
   if (!Number.isFinite(bytes) || bytes <= 0) {
-    return { ok: false, error: 'Selected replay file is empty.' };
+    return { ok: false, error: messages?.emptyError ?? 'Selected replay file is empty.' };
   }
   if (bytes > MAX_LOCAL_REPLAY_IMPORT_BYTES) {
+    const mb = Math.round(MAX_LOCAL_REPLAY_IMPORT_BYTES / (1024 * 1024));
     return {
       ok: false,
-      error: `Replay file exceeds the ${Math.round(MAX_LOCAL_REPLAY_IMPORT_BYTES / 1024)} KB import limit.`,
+      error: messages?.tooLargeError ?? `Replay file exceeds the ${mb} MB import limit.`,
     };
   }
   return { ok: true };
 }
 
 /** Validate size cap and import a replay JSON text payload via `tryImportRecord`. */
-export function importReplayJsonText(text: string, quota: number): ImportResult {
-  const sizeCheck = validateReplayImportFileSize(utf8ByteLength(text));
+export function importReplayJsonText(
+  text: string,
+  quota: number,
+  messages?: ReplayImportErrorMessages,
+): ImportResult {
+  const sizeCheck = validateReplayImportFileSize(utf8ByteLength(text), messages);
   if (!sizeCheck.ok) {
     return { kind: 'error', error: sizeCheck.error };
   }
@@ -45,10 +56,13 @@ export function importReplayJsonText(text: string, quota: number): ImportResult 
 }
 
 /**
- * Open a browser file picker for `.json` replay files, enforce the 512 KiB cap,
+ * Open a browser file picker for `.json` replay files, enforce the 8 MiB cap,
  * validate and save via `tryImportRecord`, and resolve with the imported record.
  */
-export function pickLocalReplayJsonFile(quota: number): Promise<LocalReplayImportFileResult> {
+export function pickLocalReplayJsonFile(
+  quota: number,
+  messages?: ReplayImportErrorMessages,
+): Promise<LocalReplayImportFileResult> {
   if (!canPickLocalReplayFile()) {
     return Promise.resolve({
       kind: 'error',
@@ -79,7 +93,7 @@ export function pickLocalReplayJsonFile(quota: number): Promise<LocalReplayImpor
         finish({ kind: 'cancelled' });
         return;
       }
-      const sizeCheck = validateReplayImportFileSize(file.size);
+      const sizeCheck = validateReplayImportFileSize(file.size, messages);
       if (!sizeCheck.ok) {
         finish({ kind: 'error', error: sizeCheck.error });
         return;
@@ -87,7 +101,7 @@ export function pickLocalReplayJsonFile(quota: number): Promise<LocalReplayImpor
       void file
         .text()
         .then((text) => {
-          const imported = importReplayJsonText(text, quota);
+          const imported = importReplayJsonText(text, quota, messages);
           if (imported.kind === 'ok') {
             finish({ kind: 'ok', record: imported.record, filename: file.name });
           } else {

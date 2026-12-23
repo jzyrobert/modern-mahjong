@@ -1,4 +1,4 @@
-import { DEFAULT_RULES, emptyState } from '@mahjong/game-logic';
+import { DEFAULT_RULES, buildWall, emptyState } from '@mahjong/game-logic';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('expo-clipboard', () => ({
@@ -46,11 +46,37 @@ function sampleRecord(id = 'rec_import_1'): ReplayRecord {
 }
 
 describe('replay/importFile', () => {
-  it('enforces the 512 KiB file size cap and rejects empty payloads', () => {
+  it('enforces the 8 MiB file size cap, accepts >1 MB full-hand exports, and rejects empty payloads', () => {
+    expect(MAX_LOCAL_REPLAY_IMPORT_BYTES).toBe(8 * 1024 * 1024);
     expect(validateReplayImportFileSize(0).ok).toBe(false);
     expect(validateReplayImportFileSize(1024).ok).toBe(true);
+    // A full uncompressed multi-hand JSON replay (~1.2 MB) must pass cleanly.
+    expect(validateReplayImportFileSize(1_200_000).ok).toBe(true);
     expect(validateReplayImportFileSize(MAX_LOCAL_REPLAY_IMPORT_BYTES).ok).toBe(true);
-    expect(validateReplayImportFileSize(MAX_LOCAL_REPLAY_IMPORT_BYTES + 1).ok).toBe(false);
+    const over = validateReplayImportFileSize(MAX_LOCAL_REPLAY_IMPORT_BYTES + 1);
+    expect(over.ok).toBe(false);
+    if (!over.ok) expect(over.error).toContain('8 MB');
+
+    const custom = validateReplayImportFileSize(MAX_LOCAL_REPLAY_IMPORT_BYTES + 1, {
+      tooLargeError: '回放檔案超過 8 MB 匯入上限。',
+    });
+    expect(custom).toEqual({ ok: false, error: '回放檔案超過 8 MB 匯入上限。' });
+
+    // Verify a >1 MB valid full-hand replay envelope imports end-to-end cleanly.
+    clearAll();
+    const bigRec = sampleRecord('rec_1mb_roundtrip');
+    const fullState = { ...emptyState(DEFAULT_RULES), wall: buildWall() };
+    bigRec.frames = Array.from({ length: 150 }, (_, i) => ({
+      seq: i,
+      ts: i * 1000,
+      state: fullState,
+      events: [],
+    }));
+    const bigJson = serializeReplayEnvelope(bigRec);
+    expect(bigJson.length).toBeGreaterThan(1_000_000);
+    const bigRes = importReplayJsonText(bigJson, 10);
+    expect(bigRes.kind).toBe('ok');
+    clearAll();
 
     const oversized = 'x'.repeat(MAX_LOCAL_REPLAY_IMPORT_BYTES + 10);
     const res = importReplayJsonText(oversized, 10);

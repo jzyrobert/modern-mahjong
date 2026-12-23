@@ -22,6 +22,7 @@ import { LobbyBackdrop } from '../menu/LobbyBackdrop';
 import { GlassButton, Pill } from '../menu/MenuButtons';
 import { ChevronLeftIcon } from '../menu/icons';
 import { MENU, TYPE, heading } from '../menu/theme';
+import { resolveScoreRuleTooltip } from '../scoreRuleTooltip';
 import {
   CALCULATOR_PALETTE_GROUPS,
   CALCULATOR_PRESETS,
@@ -68,6 +69,7 @@ export function CalculatorScreen() {
   );
   const [ctx, setCtx] = useState<CalculatorContext>(() => initialQuery.context);
   const [selectedDiscardFace, setSelectedDiscardFace] = useState<number | null>(null);
+  const [expandedRuleKey, setExpandedRuleKey] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
 
@@ -585,30 +587,77 @@ export function CalculatorScreen() {
                 </View>
 
                 <View style={{ gap: 6 }}>
-                  {evaluation.result.entries.map((entry) => (
-                    <View
-                      key={`${entry.name}-${entry.faan}`}
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 10,
-                        paddingHorizontal: 12,
-                        paddingVertical: 8,
-                        borderRadius: 10,
-                        borderWidth: 1,
-                        borderColor: MENU.hairline,
-                        backgroundColor: MENU.fill,
-                      }}
-                    >
-                      <Text style={{ fontSize: 13, fontWeight: '700', color: MENU.text }}>
-                        {locale === 'en' ? `${entry.name} · ${entry.english}` : entry.name}
-                      </Text>
-                      <Text style={[TYPE.mono, { fontWeight: '800', color: MENU.goldHi }]}>
-                        {`+${entry.faan} ${t.tenpaiFaanUnit}`}
-                      </Text>
-                    </View>
-                  ))}
+                  {evaluation.result.entries.map((entry) => {
+                    const entryKey = `${entry.name}-${entry.faan}`;
+                    const tooltip = resolveScoreRuleTooltip(entry.name, locale);
+                    const expanded = tooltip !== null && expandedRuleKey === entryKey;
+                    return (
+                      <View
+                        key={entryKey}
+                        style={{
+                          borderRadius: 10,
+                          borderWidth: 1,
+                          borderColor: expanded ? MENU.goldEdge : MENU.hairline,
+                          backgroundColor: MENU.fill,
+                          overflow: 'hidden',
+                        }}
+                      >
+                        <Pressable
+                          testID={`calc-score-entry-${entry.name}`}
+                          accessibilityRole="button"
+                          accessibilityState={{ expanded }}
+                          aria-expanded={expanded}
+                          disabled={!tooltip}
+                          onPress={() =>
+                            setExpandedRuleKey((prev) => (prev === entryKey ? null : entryKey))
+                          }
+                          style={({ pressed }) => ({
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 10,
+                            paddingHorizontal: 12,
+                            paddingVertical: 8,
+                            backgroundColor: pressed && tooltip ? MENU.fillHi : 'transparent',
+                          })}
+                        >
+                          <Text style={{ fontSize: 13, fontWeight: '700', color: MENU.text }}>
+                            {locale === 'en' ? `${entry.name} · ${entry.english}` : entry.name}
+                          </Text>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                            <Text style={[TYPE.mono, { fontWeight: '800', color: MENU.goldHi }]}>
+                              {`+${entry.faan} ${t.tenpaiFaanUnit}`}
+                            </Text>
+                            {tooltip ? (
+                              <Text style={{ fontSize: 11, fontWeight: '800', color: MENU.text3 }}>
+                                {expanded ? '▴' : '▾'}
+                              </Text>
+                            ) : null}
+                          </View>
+                        </Pressable>
+                        {expanded && tooltip ? (
+                          <View
+                            testID="score-entry-explanation"
+                            style={{
+                              paddingHorizontal: 12,
+                              paddingBottom: 9,
+                              paddingTop: 4,
+                              borderTopWidth: 1,
+                              borderTopColor: MENU.hairlineSoft,
+                              gap: 3,
+                            }}
+                          >
+                            <Text style={[TYPE.label, { fontSize: 10, color: MENU.goldHi }]}>
+                              {tooltip.categoryLabel}
+                            </Text>
+                            <Text style={[TYPE.small, { color: MENU.text2, lineHeight: 17 }]}>
+                              {tooltip.summary}
+                            </Text>
+                          </View>
+                        ) : null}
+                      </View>
+                    );
+                  })}
                 </View>
 
                 {evaluation.result.decomposition ? (

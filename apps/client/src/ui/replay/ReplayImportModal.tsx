@@ -42,7 +42,10 @@ export function ReplayImportModal({ open, onClose, onImported }: ReplayImportMod
 
   const onPickJsonFile = async () => {
     setError(null);
-    const result = await pickLocalReplayJsonFile(replayQuota);
+    const result = await pickLocalReplayJsonFile(replayQuota, {
+      emptyError: t.replaysImportEmptyError,
+      tooLargeError: t.replaysImportTooLargeError,
+    });
     if (result.kind === 'ok') {
       setText('');
       onImported();
