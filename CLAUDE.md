@@ -25,12 +25,15 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   in `decomposition.ts`), searchable 33-rule scoring catalog
   (`searchScoringRules` & O(1) runtime `findScoringRule` in
   `scoring-catalog.ts`), 40-hand multi-rule XState/scoring/decomposition
-  fuzz guardrail (`test/wave22-multi-rule-fuzz.test.ts`),
-  `generateTacticalPuzzle` (incl. `'claim-or-pass'`), and `DRILL_CATEGORIES`.
+  fuzz guardrail (`test/wave22-multi-rule-fuzz.test.ts`), lossless
+  frame-delta replay codec (`encodeFrameDeltas` / `decodeFrameDeltas` in
+  `replay-codec.ts`), `generateTacticalPuzzle` (incl. `'claim-or-pass'`),
+  and `DRILL_CATEGORIES`.
 - `packages/protocol` — wire contract (`ServerMessage` / `ClientMessage`
   unions + zod schemas with bidirectional compile-time type-parity audit
   in `test/protocol.test.ts`, `extendedYaku` rules, `matchSummary`,
-  `resetMatch`, `transferHost`/`kickSeat`, enriched `lobbySummarySchema`).
+  `resetMatch`, `transferHost`/`kickSeat`, enriched `lobbySummarySchema`,
+  `REPLAY_MAX_BYTES = 256 KiB` & compact `delta-v1` cloud replay schema).
 - `packages/bots` — opponent strategies (incl. rules-aware `strongBot`
   with suji, turn-recency, special-hand 7-pairs/13-orphans, wait-shape,
   critical-threat flush defense, low-wall endgame folding & `海底`/`河底`
@@ -64,12 +67,14 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   `/learn` (interactive beginner course), `/tiles` (pocket tile guide +
   searchable HK scoring patterns reference), `/replays` (local + community
   replay library with Mode/Min-Faan filter chips + one-tap local/cloud
-  `.json` export & file import + interactive Replay Review with side-by-side
-  `DiscardComparisonCard` + multi-hand match breakdown + opponent tenpai
-  pressure meters in `ReplayDangerCard` + player), and `/stats` (local
-  personal stats & yaku checklist). Also includes decomposed winning-hand
-  grouping in `ResultPanel` and instant `searchScoringRules` filtering in
-  `ScoringRulesSheet`.
+  `.json` export & 8 MiB file import + interactive Replay Review with
+  side-by-side `DiscardComparisonCard` + multi-hand match breakdown +
+  opponent tenpai pressure meters in `ReplayDangerCard` + player), and
+  `/stats` (local personal stats & yaku checklist). Also includes
+  decomposed winning-hand grouping in `ResultPanel`, tap-to-expand
+  `findScoringRule` pattern explanations (`scoreRuleTooltip.ts`) in
+  `CalculatorScreen` & `ScoringBreakdownModal`, and instant
+  `searchScoringRules` filtering in `ScoringRulesSheet`.
   Sounds, animations, and recorder hooks fan in through
   `transport-context.tsx` (universal, not per-shell) — that's also where
   engine events (`drew`, `discarded`, `opened`, `claimsResolved`,

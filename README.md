@@ -36,7 +36,9 @@ packages/
                   # (`searchScoringRules` & O(1) runtime `findScoringRule` in
                   # `scoring-catalog.ts`), 40-hand multi-rule XState/scoring/
                   # decomposition fuzz (`wave22-multi-rule-fuzz.test.ts`),
-                  # tactical puzzles &
+                  # lossless frame-delta replay codec (`encodeFrameDeltas` /
+                  # `decodeFrameDeltas` in `replay-codec.ts`, 15×–40× byte
+                  # savings), tactical puzzles &
                   # skill drills (generateTacticalPuzzle incl. claim-or-pass,
                   # DRILL_CATEGORIES), deterministic `reduce(state, action,
                   # nowMs?)`. Driven by a state-scoped XState v5 machine — see
@@ -44,7 +46,9 @@ packages/
   protocol/       # Shared client ↔ server message types, `PROTOCOL_VERSION`,
                   # structured `matchSummary`, `extendedYaku` wire sync, in-room
                   # `resetMatch`, host `transferHost`/`kickSeat`, enriched
-                  # `lobbySummarySchema`, strict zod schemas
+                  # `lobbySummarySchema`, `REPLAY_MAX_BYTES = 256 KiB` &
+                  # compact `delta-v1` replay upload schema (`encoding`,
+                  # `summary`, `compactFrames`), strict zod schemas
                   # (`clientMessageSchema`, `serverMessageSchema`) & bidirectional
                   # compile-time type-parity audit (`protocol.test.ts`)
   bots/           # AI strategies (simple / heuristic / rules-aware strong with
@@ -76,8 +80,9 @@ apps/
                   # & `GET`/`HEAD /lobbies/summary`, hardened `POST/GET/HEAD
                   # /replays` (plus `GET`/`HEAD /replays/:id/raw` portable JSON
                   # download with `Content-Disposition` & `ETag`/`304`) with
-                  # `?mode=`/`?minFaan=`/`?q=`/`?sort=` filters, 15s SHA-256
-                  # double-click upload dedup, view dedup,
+                  # `?mode=`/`?minFaan=`/`?q=`/`?sort=` filters (with SQL
+                  # `COALESCE` parity across `full` & `delta-v1` envelopes up to
+                  # `256 KiB`), 15s SHA-256 double-click upload dedup, view dedup,
                   # `REPLAY_MAX_FRAMES = 2_000`, prototype-pollution
                   # check & ETag/`304`, `GET`/`HEAD /health` (with
                   # `lobbiesConfigured`), edge-cached `GET`/`HEAD /stats/summary` +
@@ -102,7 +107,8 @@ apps/
                   # `CoachingHintBar` with yaku path targets + `H` hotkey, desktop
                   # `ShortcutsModal` via `?`, live Tenpai Faan Preview + wait-shape
                   # badges, live Spectator DVR rewind controls, Match-End Podium +
-                  # in-room Rematch + decomposed winning-hand grouping &
+                  # in-room Rematch + decomposed winning-hand grouping,
+                  # tap-to-expand scoring explanations (`scoreRuleTooltip.ts`) &
                   # `"Open in Calculator"` win bridge in `ResultPanel` +
                   # searchable `ScoringRulesSheet`), `/puzzle` (Best Discard /
                   # Find Waits / Claim-or-Pass / 5-category Skill Drills +
@@ -116,7 +122,7 @@ apps/
                   # (beginner course), `/tiles` (pocket tile guide + searchable
                   # HK scoring patterns reference), `/replays`
                   # (Local + Community shared replays browser with Mode & Min-Faan
-                  # filter chips + one-tap local/cloud `.json` export & file
+                  # filter chips + one-tap local/cloud `.json` export & 8 MiB file
                   # import + interactive Replay Review with side-by-side discard
                   # comparison + `"Open in Calculator"` bridge + multi-hand match
                   # breakdown + opt-in Discard Danger Heatmap &

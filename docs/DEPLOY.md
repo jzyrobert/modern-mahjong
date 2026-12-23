@@ -153,10 +153,12 @@ Worker endpoints & observability:
   `GET /replays?q=&mode=&minFaan=&sort=recent|views&offset=&limit=` /
   `GET` & `HEAD /replays/:id` / `GET` & `HEAD /replays/:id/raw` — cloud
   replay share links stored in D1
-  (`0003_replays.sql`, 128 KiB streaming cap, `REPLAY_MAX_FRAMES = 2_000`
-  and recursive prototype-pollution rejection, 15 s per-`(IP, SHA-256)`
-  double-click upload deduplication returning `200` with existing ID,
-  validated query bounds
+  (`0003_replays.sql`, 256 KiB streaming cap supporting both legacy
+  `full` and compact `delta-v1` envelopes with optional `summary` /
+  `compactFrames` and D1 SQL `COALESCE` metadata extraction,
+  `REPLAY_MAX_FRAMES = 2_000` and recursive prototype-pollution
+  rejection, 15 s per-`(IP, SHA-256)` double-click upload deduplication
+  returning `200` with existing ID, validated query bounds
   `limit <= 50` / `offset <= 10_000` / `q.length <= 120` + SQLite/D1
   `?mode=solo|online|lan` & `?minFaan=0..100` filters, metadata list
   with lightweight `handsCount`/`maxFaan`/`mode` extraction, strong `ETag`
