@@ -254,5 +254,24 @@ describe('gradeTenpaiHand', () => {
     expect(deadBelowMin?.scorableLiveCopies).toBe(0);
     expect(deadBelowMin?.minScorableFaan).toBeNull();
     expect(deadBelowMin?.reasons).toContain('below-faan-min');
+
+    // Regression: standalone synthetic filler discard must exclude wait faces (e.g. 2m / 1m waits).
+    const lowKanchan = mustParse('13m 456p 789s 55p EEE');
+    const lowKanchanGrade = gradeTenpaiHand({
+      concealed: lowKanchan.concealed,
+      rules: { faanMin: 0 },
+    });
+    expect(lowKanchanGrade?.totalLiveCopies).toBe(4);
+    expect(lowKanchanGrade?.scorableLiveCopies).toBe(4);
+    expect(lowKanchanGrade?.grade).toBe('playable');
+
+    const lowRyanmen = mustParse('23m 456p 789s 55p EEE');
+    const lowRyanmenGrade = gradeTenpaiHand({
+      concealed: lowRyanmen.concealed,
+      rules: { faanMin: 0 },
+    });
+    expect(lowRyanmenGrade?.totalLiveCopies).toBe(8);
+    expect(lowRyanmenGrade?.scorableLiveCopies).toBe(8);
+    expect(lowRyanmenGrade?.grade).toBe('strong');
   });
 });

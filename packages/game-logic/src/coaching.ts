@@ -1,6 +1,6 @@
 import { analyzeDiscardDecision } from './analysis.js';
 import { type Meld, removeFirstFace } from './hand.js';
-import { ALL_FACES, isYakuhaiFace, ukeire } from './heuristic.js';
+import { ALL_FACES, isYakuhaiFace, ukeire, waitTiles } from './heuristic.js';
 import {
   type TenpaiWaitEntry,
   type WaitShapeInfo,
@@ -465,17 +465,23 @@ export function gradeTenpaiHand(
     seat = WINDS.indexOf(seatWind) as Seat;
     const otherSeat = ((seat + 3) % 4) as Seat;
     const special = specialShapeOptionsFromRules(rules);
+    if (shanten({ hand: input.concealed, exposedMelds: melds.length, ...special }) !== 0) {
+      return null;
+    }
+    const rawWaits = waitTiles({ hand: input.concealed, exposedMelds: melds.length, ...special });
+    if (rawWaits.length === 0) return null;
 
     const excluded = new Set<number>();
     for (const t of input.concealed) excluded.add(faceKey(t));
     for (const m of melds) for (const t of m.tiles) excluded.add(faceKey(t));
+    for (const w of rawWaits) excluded.add(faceKey(w));
     const filler = ALL_FACES.find((f) => !excluded.has(faceKey(f))) ?? ALL_FACES[0]!;
     const hands: Record<Seat, Tile[]> = { 0: [], 1: [], 2: [], 3: [] };
     hands[seat] = [...input.concealed];
     const allMelds: Record<Seat, Meld[]> = { 0: [], 1: [], 2: [], 3: [] };
     allMelds[seat] = melds;
     const discards: Record<Seat, Tile[]> = { 0: [], 1: [], 2: [], 3: [] };
-    // Neutral non-hand discards avoid spurious 天糊/地糊/人糊 scoring on synthetic hands.
+    // Neutral non-hand/non-wait discards avoid spurious 天糊/地糊/人糊 scoring on synthetic hands.
     discards[seat] = [filler, { ...filler, copy: 1 }];
     if (input.visible && input.visible.length > 0) {
       discards[otherSeat] = [...input.visible];
@@ -494,9 +500,6 @@ export function gradeTenpaiHand(
       wall: [filler],
       deadWall: [{ ...filler, copy: 2 }],
     };
-    if (shanten({ hand: input.concealed, exposedMelds: melds.length, ...special }) !== 0) {
-      return null;
-    }
   }
 
   const hand = state.hands[seat];
