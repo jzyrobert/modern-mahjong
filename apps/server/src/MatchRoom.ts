@@ -222,8 +222,16 @@ export class MatchRoom extends Server {
           this.broadcast(JSON.stringify(out.msg));
           break;
         case 'closeConnection': {
+          this.generalBuckets.delete(out.connectionId);
+          this.chatBuckets.delete(out.connectionId);
           const conn = this.getConnection(out.connectionId);
-          if (conn) conn.close();
+          if (conn) {
+            // Clear persisted partyserver socket state before closing so a
+            // kicked or superseded socket cannot carry stale playerId across
+            // hibernation before TCP teardown completes.
+            conn.setState({} satisfies ConnState);
+            conn.close();
+          }
           break;
         }
         case 'scheduleAlarm':

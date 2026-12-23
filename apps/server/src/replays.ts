@@ -80,6 +80,14 @@ export function replayEtag(id: string): string {
   return `"replay-${id}-v1"`;
 }
 
+/** True iff an HTTP `If-None-Match` header contains the wildcard `*`. */
+function hasWildcardIfNoneMatch(header: string | null): boolean {
+  if (!header) return false;
+  for (const part of header.split(',')) {
+    if (part.trim() === '*') return true;
+  }
+  return false;
+}
 /**
  * Return true iff an HTTP `If-None-Match` header contains a strong or weak
  * entity tag matching `expectedEtag`. Deliberately ignores `*` so unknown IDs
@@ -292,7 +300,7 @@ async function uploadReplay(
   }
 
   const now = Date.now();
-  const clientIp = req.headers.get('cf-connecting-ip') ?? 'anonymous';
+  const clientIp = clientIpOf(req);
   if (!allowUpload(clientIp, now)) {
     logEvent('warn', 'replay_rate_limited', {
       requestId,
@@ -559,7 +567,8 @@ async function fetchReplay(
   }
 
   const etag = replayEtag(id);
-  if (ifNoneMatchMatches(req.headers.get('if-none-match'), etag)) {
+  const ifNoneMatch = req.headers.get('if-none-match');
+  if (ifNoneMatchMatches(ifNoneMatch, etag)) {
     return new Response(null, {
       status: 304,
       headers: {
@@ -570,6 +579,7 @@ async function fetchReplay(
       },
     });
   }
+  const wildcardIfNoneMatch = hasWildcardIfNoneMatch(ifNoneMatch);
 
   if (headOnly) {
     let exists = false;
@@ -587,6 +597,17 @@ async function fetchReplay(
       return new Response(null, {
         status: 404,
         headers: JSON_NO_STORE_HEADERS,
+      });
+    }
+    if (wildcardIfNoneMatch) {
+      return new Response(null, {
+        status: 304,
+        headers: {
+          ...CORS_HEADERS,
+          ...SECURITY_HEADERS,
+          'Cache-Control': 'public, max-age=300',
+          ETag: etag,
+        },
       });
     }
     return new Response(null, {
@@ -616,6 +637,18 @@ async function fetchReplay(
     return new Response(JSON.stringify({ error: 'replay not found' }), {
       status: 404,
       headers: JSON_NO_STORE_HEADERS,
+    });
+  }
+
+  if (wildcardIfNoneMatch) {
+    return new Response(null, {
+      status: 304,
+      headers: {
+        ...CORS_HEADERS,
+        ...SECURITY_HEADERS,
+        'Cache-Control': 'public, max-age=300',
+        ETag: etag,
+      },
     });
   }
 

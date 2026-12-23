@@ -388,7 +388,8 @@ function summaryIfNoneMatchMatches(header: string | null, expectedEtag: string):
   if (!header) return false;
   for (const part of header.split(',')) {
     const trimmed = part.trim();
-    if (!trimmed || trimmed === '*') continue;
+    if (!trimmed) continue;
+    if (trimmed === '*') return true;
     const normalized = trimmed.startsWith('W/') ? trimmed.slice(2).trim() : trimmed;
     if (normalized === expectedEtag) return true;
   }
