@@ -23,3 +23,4 @@ export * from './danger.js';
 export * from './notation.js';
 export * from './sandbox.js';
 export * from './decomposition.js';
+export * from './replay-codec.js';
