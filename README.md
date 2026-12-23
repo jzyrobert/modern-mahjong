@@ -25,6 +25,8 @@ packages/
                   # (analyzeDiscardDecision / analyzeClaimDecision /
                   # compareDiscardCandidates / fog-of-war safe
                   # `compareClaimDecision` side-by-side claim comparator /
+                  # 4-pillar `buildPlayerReportCard` & drill recommender
+                  # (`report-card.ts`) /
                   # fog-of-war safe `simulateDiscardOutcome` next-draw
                   # probability simulator / buildDecisionHeatmap / compareSeatAccuracy /
                   # evaluateHandEfficiency), compact hand notation
@@ -52,7 +54,8 @@ packages/
                   # `resetMatch`, host `transferHost`/`kickSeat`, enriched
                   # `lobbySummarySchema`, `lobbyRoomPreviewResponseSchema` &
                   # `normalizeMatchCode`, `REPLAY_MAX_BYTES = 256 KiB`,
-                  # `cloudReplayListResponseSchema` (`totalCount`/`hasMore`) &
+                  # `cloudReplayListResponseSchema` (`totalCount`/`hasMore`),
+                  # `cloudReplayDeleteResponseSchema` (optional `deleteToken`), &
                   # compact `delta-v1` replay upload schema (`encoding`,
                   # `summary`, `compactFrames`), strict zod schemas
                   # (`clientMessageSchema`, `serverMessageSchema`) & bidirectional
@@ -89,8 +92,10 @@ apps/
                   # (with chunked `<=128`-key DO stale-room pruning & `alarm()`
                   # cleanup in `LobbyRegistry.ts`), `GET`/`HEAD /lobbies/summary`,
                   # & `GET`/`HEAD /lobbies/:code` single-room preview endpoint,
-                  # hardened `POST/GET/HEAD /replays` (with batched
-                  # `totalCount`/`hasMore` pagination + `GET`/`HEAD /replays/:id/raw`
+                  # hardened `POST/GET/HEAD/DELETE /replays` (with batched
+                  # `totalCount`/`hasMore` pagination, SHA-256 `X-Delete-Token`
+                  # deletion via `0004_replay_delete_token.sql`, +
+                  # `GET`/`HEAD /replays/:id/raw`
                   # download with `Content-Disposition` & `ETag`/`304`) with
                   # `?mode=`/`?minFaan=`/`?q=`/`?sort=` filters (with SQL
                   # `COALESCE` parity across `full` & `delta-v1` envelopes up to
@@ -115,6 +120,7 @@ apps/
                   # modal focus restoration) + Android (+ iOS local dev),
                   # packaged via EAS Build.
                   # Routes: `/` (lobby + Quick Match + live online activity pill
+                  # + live `GET /lobbies/:code` invite room preview pill
                   # + filtered lobby browser + invite links/QR), `/match` (one-tap
                   # rule presets, host moderation controls, opt-in solo
                   # `CoachingHintBar` with yaku path targets, Tenpai Quality Grade
@@ -127,7 +133,7 @@ apps/
                   # searchable `ScoringRulesSheet`), `/puzzle` (Best Discard /
                   # Find Waits / Claim-or-Pass / `"Score the Hand!"` faan quiz /
                   # 5-category Skill Drills + side-by-side `"Why was optimal
-                  # better?"` discard comparison + `"Explore in Calculator"`
+                  # better?"` discard & claim comparisons + `"Explore in Calculator"`
                   # bridge + streaks), `/calculator` (zero-3D interactive HK Mahjong Hand
                   # Calculator & scoring sandbox with presets, visual winning-hand
                   # decomposition & shanten hand structure breakdown, Tenpai
@@ -142,7 +148,7 @@ apps/
                   # lossless `delta-v1` compact cloud replay
                   # uploads/downloads + one-tap local/cloud `.json` export & 8 MiB
                   # file import (`full` & `delta-v1`) + interactive Replay Review with side-by-side discard
-                  # comparison + `"Open in Calculator"` bridge + multi-hand match
+                  # & claim comparisons + `"Open in Calculator"` bridge + multi-hand match
                   # breakdown + opt-in Discard Danger Heatmap &
                   # opponent tenpai pressure meters + opening-hand
                   # efficiency + timeline heatmap + 4-seat accuracy),
