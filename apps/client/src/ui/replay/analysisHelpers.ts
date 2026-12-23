@@ -5,15 +5,28 @@ import {
   type HandEfficiencyResult,
   type HandTrajectorySummary,
   type KeyMoment,
+  type MatchAnalysisSummary,
+  type MatchTurningPoint,
   type ReplayFrameLike,
   type Seat,
   type Tile,
   analyzeDiscardDecision,
   analyzeHandTrajectory,
+  analyzeMatchFrames,
   evaluateHandEfficiency,
 } from '@mahjong/game-logic';
 
-export type { HandEfficiencyResult };
+export type { HandEfficiencyResult, MatchAnalysisSummary };
+
+export interface MappedMatchTurningPoint extends MatchTurningPoint {
+  visibleCursor: number;
+}
+
+export interface ReplayMatchBreakdown {
+  summary: MatchAnalysisSummary;
+  handStartCursors: number[];
+  biggestTurningPoint: MappedMatchTurningPoint | null;
+}
 
 export interface MappedKeyMoment extends KeyMoment {
   visibleCursor: number;
@@ -64,6 +77,29 @@ export function buildReplayReview(
     analysis: d.analysis,
   }));
   return { trajectory, keyMoments, decisionCursors };
+}
+
+/**
+ * Run multi-hand match analytics (`analyzeMatchFrames`) for `seat` across
+ * recorded replay frames and map each hand's start and the biggest turning
+ * point onto visible-frame cursor indices.
+ */
+export function buildReplayMatchBreakdown(
+  rawFrames: readonly ReplayFrameLike[],
+  seat: Seat,
+  visibleSeqs: readonly number[],
+): ReplayMatchBreakdown {
+  const summary = analyzeMatchFrames(rawFrames, seat);
+  const handStartCursors = summary.hands.map((h) =>
+    mapRawSeqToVisibleCursor(h.startSeq, visibleSeqs),
+  );
+  const biggestTurningPoint: MappedMatchTurningPoint | null = summary.biggestTurningPoint
+    ? {
+        ...summary.biggestTurningPoint,
+        visibleCursor: mapRawSeqToVisibleCursor(summary.biggestTurningPoint.seq, visibleSeqs),
+      }
+    : null;
+  return { summary, handStartCursors, biggestTurningPoint };
 }
 
 /**

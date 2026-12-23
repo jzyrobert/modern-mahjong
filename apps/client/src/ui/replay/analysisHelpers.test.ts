@@ -1,6 +1,7 @@
 import { type ReplayFrameLike, emptyState, reduce } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
 import {
+  buildReplayMatchBreakdown,
   buildReplayReview,
   extractOpeningHandEfficiency,
   findGuessableMove,
@@ -73,5 +74,39 @@ describe('replay analysisHelpers', () => {
       state: { ...f.state, wall: [] },
     }));
     expect(extractOpeningHandEfficiency(redacted, 1)).toBeNull();
+  });
+
+  it('builds a multi-hand match breakdown with mapped hand cursors and biggest turning point', () => {
+    const s0 = emptyState();
+    const h1Start = reduce(s0, { t: 'startHand', seed: 42, dealer: 0 });
+    const h1Disc = reduce(h1Start.state, {
+      t: 'discard',
+      seat: 0,
+      tile: h1Start.state.hands[0][0]!,
+    });
+    const h2Start = reduce(s0, { t: 'startHand', seed: 99, dealer: 1 });
+    const h2Disc = reduce(h2Start.state, {
+      t: 'discard',
+      seat: 1,
+      tile: h2Start.state.hands[1][0]!,
+    });
+    const frames: ReplayFrameLike[] = [
+      { seq: 0, state: s0, events: [] },
+      { seq: 1, state: h1Start.state, events: h1Start.events },
+      { seq: 2, state: h1Disc.state, events: h1Disc.events },
+      { seq: 3, state: h2Start.state, events: h2Start.events },
+      { seq: 4, state: h2Disc.state, events: h2Disc.events },
+    ];
+    const visible = [0, 1, 2, 3, 4];
+    const breakdown = buildReplayMatchBreakdown(frames, 0, visible);
+
+    expect(breakdown.summary.hands).toHaveLength(2);
+    expect(breakdown.handStartCursors).toEqual([1, 3]);
+    expect(breakdown.summary.overallAccuracyPct).toBeGreaterThanOrEqual(0);
+    expect(breakdown.summary.overallAccuracyPct).toBeLessThanOrEqual(100);
+    if (breakdown.biggestTurningPoint) {
+      expect(breakdown.biggestTurningPoint.visibleCursor).toBeGreaterThanOrEqual(0);
+      expect(breakdown.biggestTurningPoint.visibleCursor).toBeLessThan(visible.length);
+    }
   });
 });

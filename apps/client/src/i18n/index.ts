@@ -233,6 +233,12 @@ export interface MessageCatalog {
   tilesFamilySou: string;
   tilesFamilyWinds: string;
   tilesFamilyDragons: string;
+  // Wave 16: Multi-hand replay match breakdown
+  reviewMatchBreakdown: string;
+  reviewOverall: string;
+  reviewAvgEfficiency: string;
+  reviewBiggestTurningPoint: string;
+  reviewHandPrefix: string;
 }
 
 const EN: MessageCatalog = {
@@ -440,6 +446,11 @@ const EN: MessageCatalog = {
   tilesFamilySou: 'Bamboo',
   tilesFamilyWinds: 'Winds',
   tilesFamilyDragons: 'Dragons',
+  reviewMatchBreakdown: 'Match breakdown',
+  reviewOverall: 'Overall',
+  reviewAvgEfficiency: 'Avg draws to tenpai',
+  reviewBiggestTurningPoint: 'Biggest turning point',
+  reviewHandPrefix: 'Hand',
 };
 
 const ZH_HK: MessageCatalog = {
@@ -639,6 +650,11 @@ const ZH_HK: MessageCatalog = {
   tilesFamilySou: '索子',
   tilesFamilyWinds: '風牌',
   tilesFamilyDragons: '三元牌',
+  reviewMatchBreakdown: '多局總覽',
+  reviewOverall: '全場總準確率',
+  reviewAvgEfficiency: '平均聽牌巡數',
+  reviewBiggestTurningPoint: '全場最大轉折點',
+  reviewHandPrefix: '第',
 };
 
 const ZH_HANS: MessageCatalog = {
@@ -838,6 +854,11 @@ const ZH_HANS: MessageCatalog = {
   tilesFamilySou: '索子',
   tilesFamilyWinds: '风牌',
   tilesFamilyDragons: '箭牌',
+  reviewMatchBreakdown: '多局总览',
+  reviewOverall: '全场总准确率',
+  reviewAvgEfficiency: '平均听牌巡数',
+  reviewBiggestTurningPoint: '全场最大转折点',
+  reviewHandPrefix: '第',
 };
 
 export const MESSAGES: Record<Locale, MessageCatalog> = {

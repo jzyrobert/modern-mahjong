@@ -25,6 +25,7 @@ import { MENU, TYPE } from '../menu/theme';
 import { ReplayDangerCard } from './ReplayDangerCard';
 import {
   GRADE_META,
+  buildReplayMatchBreakdown,
   buildReplayReview,
   extractOpeningHandEfficiency,
   findGuessableMove,
@@ -79,6 +80,10 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
   const openingEfficiency = useMemo(
     () => (open ? extractOpeningHandEfficiency(rawFrames, selectedSeat) : null),
     [open, rawFrames, selectedSeat],
+  );
+  const matchBreakdown = useMemo(
+    () => (open ? buildReplayMatchBreakdown(rawFrames, selectedSeat, visibleSeqs) : null),
+    [open, rawFrames, selectedSeat, visibleSeqs],
   );
 
   const guessMove = useMemo(
@@ -390,6 +395,113 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                 )
               ) : null}
             </View>
+
+            {/* Multi-hand Match Breakdown (shown when replay spans >= 2 hands) */}
+            {matchBreakdown && matchBreakdown.summary.hands.length >= 2 ? (
+              <View
+                testID="replay-match-breakdown"
+                style={{
+                  padding: 14,
+                  borderRadius: 12,
+                  backgroundColor: G.surface,
+                  borderWidth: 1,
+                  borderColor: G.hairline,
+                  gap: 10,
+                }}
+              >
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'baseline',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <Text style={TYPE.label}>{t.reviewMatchBreakdown}</Text>
+                  <Text
+                    style={[TYPE.mono, { fontSize: 13, fontWeight: '800', color: MENU.goldHi }]}
+                  >
+                    {`${t.reviewOverall} ${matchBreakdown.summary.overallAccuracyPct}% · ${matchBreakdown.summary.totalBlunders} ${GRADE_META.mistake.label.toLowerCase()}${matchBreakdown.summary.totalBlunders === 1 ? '' : 's'}`}
+                  </Text>
+                </View>
+
+                {matchBreakdown.summary.avgOptimalDrawsToTenpai !== null ? (
+                  <Text style={[TYPE.small, { color: G.text2 }]}>
+                    {`${t.reviewAvgEfficiency}: ${matchBreakdown.summary.avgOptimalDrawsToTenpai}`}
+                  </Text>
+                ) : null}
+
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                  {matchBreakdown.summary.hands.map((hand, idx) => {
+                    const startCursor = matchBreakdown.handStartCursors[idx] ?? 0;
+                    const handLabel =
+                      locale === 'en'
+                        ? `${t.reviewHandPrefix} ${hand.handIndex + 1}`
+                        : `${t.reviewHandPrefix}${hand.handIndex + 1}局`;
+                    return (
+                      <Pressable
+                        key={hand.handIndex}
+                        onPress={() => jumpToCursor(startCursor, !isDesktop)}
+                        accessibilityRole="button"
+                        style={({ pressed }) => ({
+                          paddingHorizontal: 9,
+                          paddingVertical: 6,
+                          borderRadius: 9,
+                          backgroundColor: pressed ? G.surfaceHi : 'rgba(255,255,255,0.05)',
+                          borderWidth: 1,
+                          borderColor:
+                            hand.blunders === 0 ? 'rgba(109,209,156,0.4)' : MENU.goldEdge,
+                        })}
+                      >
+                        <Text style={{ fontSize: 11, fontWeight: '800', color: G.text }}>
+                          {`${handLabel} · ${hand.accuracyPct}%`}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                {matchBreakdown.biggestTurningPoint ? (
+                  <Pressable
+                    testID="replay-biggest-turning-point"
+                    onPress={() =>
+                      jumpToCursor(matchBreakdown.biggestTurningPoint!.visibleCursor, !isDesktop)
+                    }
+                    accessibilityRole="button"
+                    style={({ pressed }) => ({
+                      padding: 10,
+                      borderRadius: 10,
+                      backgroundColor: pressed ? G.surfaceHi : 'rgba(177,77,58,0.14)',
+                      borderWidth: 1,
+                      borderColor: GRADE_META[matchBreakdown.biggestTurningPoint!.grade].border,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 10,
+                    })}
+                  >
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text
+                        style={{
+                          fontSize: 11,
+                          fontWeight: '800',
+                          color: GRADE_META[matchBreakdown.biggestTurningPoint.grade].color,
+                        }}
+                      >
+                        {`${t.reviewBiggestTurningPoint} · ${locale === 'en' ? `${t.reviewHandPrefix} ${matchBreakdown.biggestTurningPoint.handIndex + 1}` : `${t.reviewHandPrefix}${matchBreakdown.biggestTurningPoint.handIndex + 1}局`}`}
+                      </Text>
+                      <Text style={[TYPE.small, { color: G.text }]}>
+                        {matchBreakdown.biggestTurningPoint.summary}
+                      </Text>
+                    </View>
+                    <Text style={{ fontSize: 12, fontWeight: '800', color: MENU.goldHi }}>
+                      {t.reviewJump}
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            ) : null}
 
             {/* Per-frame Discard Danger Heatmap toggle */}
             <View style={{ gap: 8 }}>

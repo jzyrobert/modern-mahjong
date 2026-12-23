@@ -30,7 +30,7 @@ import type { SortMode } from '../../ui/match/SortPicker';
 import type { SceneContext } from '../core/SceneHost';
 import { type LightRig, buildLights } from '../core/lights';
 import type { QualityProfile } from '../core/quality';
-import { publishRiverInterior } from '../core/sceneRects';
+import { type ScreenBounds, publishRiverInterior, publishSoftKeepOuts } from '../core/sceneRects';
 import {
   getSpotlightTiles,
   spotlightPulse,
@@ -1305,6 +1305,9 @@ export class TableScene {
     if (shadowDirty) this.ctx.renderer.shadowMap.needsUpdate = true;
     this.ctx.rig.camera.updateMatrixWorld();
     this.publishInterior();
+    if (this.posesDirty || !this.interiorPublished) {
+      this.publishSceneSoftKeepOuts();
+    }
     return live;
   }
 
@@ -1345,6 +1348,78 @@ export class TableScene {
       right: r.left + right,
       bottom: r.top + bottom,
     });
+    this.publishSceneSoftKeepOuts();
+  }
+
+  /**
+   * Publish projected screen bounds of the remaining near-wall & left-wall
+   * runs plus the dealer chip as secondary desktop tutorial soft keep-outs
+   * so side-docked and left-column coach cards nudge clear of them when room
+   * exists.
+   */
+  private publishSceneSoftKeepOuts(): void {
+    const r = this.ctx.renderer.domElement.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return;
+    const out: ScreenBounds[] = [];
+
+    const nearWall = {
+      left: Number.POSITIVE_INFINITY,
+      top: Number.POSITIVE_INFINITY,
+      right: Number.NEGATIVE_INFINITY,
+      bottom: Number.NEGATIVE_INFINITY,
+      count: 0,
+    };
+    const leftWall = {
+      left: Number.POSITIVE_INFINITY,
+      top: Number.POSITIVE_INFINITY,
+      right: Number.NEGATIVE_INFINITY,
+      bottom: Number.NEGATIVE_INFINITY,
+      count: 0,
+    };
+    const padPx = 12;
+    for (let id = 0; id < 136; id++) {
+      const t = this.choreo.tiles[id]!;
+      if (!t.visible || t.scale <= 0.001 || t.slot?.zone !== 'wall') continue;
+      // Near wall sits at positive z; left wall sits at negative x.
+      const isNear = t.pos.z > 6 && Math.abs(t.pos.z) >= Math.abs(t.pos.x);
+      const isLeft = t.pos.x < -6 && Math.abs(t.pos.x) > Math.abs(t.pos.z);
+      if (!isNear && !isLeft) continue;
+      const pt = this.projectPoint(t.pos.x, t.pos.y + TILE_D * 0.5, t.pos.z);
+      const bucket = isNear ? nearWall : leftWall;
+      bucket.left = Math.min(bucket.left, r.left + pt.x - padPx);
+      bucket.right = Math.max(bucket.right, r.left + pt.x + padPx);
+      bucket.top = Math.min(bucket.top, r.top + pt.y - padPx);
+      bucket.bottom = Math.max(bucket.bottom, r.top + pt.y + padPx);
+      bucket.count++;
+    }
+    if (nearWall.count > 0) {
+      out.push({
+        left: nearWall.left,
+        top: nearWall.top,
+        right: nearWall.right,
+        bottom: nearWall.bottom,
+      });
+    }
+    if (leftWall.count > 0) {
+      out.push({
+        left: leftWall.left,
+        top: leftWall.top,
+        right: leftWall.right,
+        bottom: leftWall.bottom,
+      });
+    }
+    if (this.marker.visible) {
+      const chip = this.chipRect();
+      if (chip && chip.width > 0 && chip.height > 0) {
+        out.push({
+          left: r.left + chip.left,
+          top: r.top + chip.top,
+          right: r.left + chip.left + chip.width,
+          bottom: r.top + chip.top + chip.height,
+        });
+      }
+    }
+    publishSoftKeepOuts(out);
   }
 
   private writePoses(now: number): void {
@@ -1657,6 +1732,7 @@ export class TableScene {
     this.unsubSpotlight?.();
     this.unsubSpotlight = null;
     publishRiverInterior(null);
+    publishSoftKeepOuts([]);
     if (this.disposed) return;
     this.disposed = true;
     const { scene } = this.ctx;
