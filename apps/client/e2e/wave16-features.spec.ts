@@ -160,11 +160,21 @@ test.describe('Wave 16 desktop tutorial soft keep-outs (1440×900)', () => {
       expect(overflow).toBe(false);
     };
 
-    // basics-0 -> basics-1 ("Welcome to mahjong")
+    // basics-0 -> basics-1 ("Welcome to mahjong", targetId === null):
+    // riverBlock + badgeRects + sceneSoftBlocks all populate keepOutSoft.
     await expect(page.getByText('Opening dice')).toBeVisible({ timeout: 15_000 });
     await page.getByTestId('tutorial-next').click();
     await expect(page.getByText('Welcome to mahjong')).toBeVisible({ timeout: 15_000 });
     await assertCardClean();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            (globalThis as TutorialLayoutHook).__MAHJONG_TEST_TUTORIAL_LAYOUT__?.keepOutSoft
+              ?.length ?? 0,
+        ),
+      )
+      .toBeGreaterThanOrEqual(2);
 
     // Advance through basics-2 & basics-3 -> basics-4 ("Now watch the bots")
     for (const title of ['These are your 14 tiles', 'Pick a tile to discard']) {
@@ -176,13 +186,15 @@ test.describe('Wave 16 desktop tutorial soft keep-outs (1440×900)', () => {
     await expect(page.getByText('Now watch the bots')).toBeVisible({ timeout: 15_000 });
     await assertCardClean();
 
-    // Soft keep-outs include wall runs / dealer chip published after riverBlock.
+    // On basics-4 (`shared-discards`, `watchesOthers === true`), only the
+    // trailing `sceneSoftBlocks` group is pushed — verify it publishes
+    // multiple projected wall-run / dealer-chip rects (`flat().length >= 2`).
     await expect
       .poll(() =>
         page.evaluate(
           () =>
-            (globalThis as TutorialLayoutHook).__MAHJONG_TEST_TUTORIAL_LAYOUT__?.keepOutSoft
-              ?.length ?? 0,
+            (globalThis as TutorialLayoutHook).__MAHJONG_TEST_TUTORIAL_LAYOUT__?.keepOutSoft?.flat()
+              .length ?? 0,
         ),
       )
       .toBeGreaterThanOrEqual(2);
