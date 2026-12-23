@@ -350,7 +350,8 @@ feature agent's.
 - Legacy specs pin `classic` in `e2e/_helpers.ts` and keep running,
   including Wave 4–10 feature specs (`wave45-features.spec.ts` in `shard-1`,
   `wave6-features.spec.ts` in `shard-2`, `wave78-features.spec.ts` in
-  `shard-3`, `wave910-features.spec.ts` in `shard-4`). Multi-route
+  `shard-3`, `wave910-features.spec.ts` in `shard-4`), plus 3D tutorial
+  regression coverage in `wave13-features.spec.ts` (`shard-1`). Multi-route
   Lighthouse CI (`apps/client/lighthouserc.json`) audits `/`, `/learn`,
   `/tiles`, and `/puzzle`. Biome enforces `noExplicitAny: "error"` across
   the repo, `apps/client/src/ui/ariaChecked.test.ts` guards ARIA

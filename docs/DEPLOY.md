@@ -168,8 +168,10 @@ Worker endpoints & observability:
   prune its `LobbyRegistry` entry. Supports host-only `transferHost`,
   waiting-room `kickSeat` (with bounded `revokedTokens` persistence so
   kicked tokens cannot hijack back in), clean spectator↔seat transitions,
-  and post-`MATCH_COMPLETE` `resetMatch: true` rematches. Persisted DO
-  snapshots carry `snapshotVersion: 1` and pass through
+  live mid-hand spectator rewind ring buffer (`recentFrames`, max 24
+  spectator-projected frames kept strictly in memory so DO snapshot size
+  stays flat), and post-`MATCH_COMPLETE` `resetMatch: true` rematches.
+  Persisted DO snapshots carry `snapshotVersion: 1` and pass through
   `migrateMatchSessionSnapshot()` so legacy or corrupt snapshots never
   crash `MatchRoom.onStart()`.
 - **Unified HTTP security, bounded rate limiting & observability:**

@@ -15,8 +15,9 @@ packages/
                   # 無字, multi-hand wind progression), named RULE_PRESETS, claims,
                   # tenpaiWaitBreakdown, classifyWaitShape (兩面/嵌張/邊張/雙碰/
                   # 單釣/多面/七對子/十三幺), interactive coaching
-                  # (getTurnCoachingHint), replay decision analysis + heatmap +
-                  # 4-seat comparison + hand-efficiency simulator
+                  # replay decision analysis + heatmap + 4-seat comparison +
+                  # discard danger heatmap (`computeDiscardDangerMap` /
+                  # `assessTileDanger`) + hand-efficiency simulator
                   # (analyzeDiscardDecision / analyzeClaimDecision /
                   # buildDecisionHeatmap / compareSeatAccuracy /
                   # evaluateHandEfficiency), tactical puzzles & skill drills
@@ -35,8 +36,9 @@ packages/
   match-session/  # Shared engine session wrapper (server DO + solo/LAN host);
                   # owns versioned snapshot/restore (`snapshotVersion: 1`), seat
                   # auth, host `transferHost`/`kickSeat` (with kick-token revocation),
-                  # clean spectator↔seat transitions, `resetMatch` rematches,
-                  # hidden-info state projection, reconnect grace,
+                  # clean spectator↔seat transitions, live spectator rewind ring
+                  # buffer (`recentFrames`, max 24 projected frames), `resetMatch`
+                  # rematches, hidden-info state projection, reconnect grace,
                   # `serverMessageSchema` contract & adversarial stress tests
 apps/
   server/         # partyserver Worker (online matches + 30-min abandoned-room
@@ -58,7 +60,8 @@ apps/
                   # invite links/QR), `/match` (one-tap rule presets, host
                   # moderation controls, opt-in solo `CoachingHintBar` + `H` hotkey,
                   # desktop `ShortcutsModal` via `?`, live Tenpai Faan Preview +
-                  # wait-shape badges, Match-End Podium + in-room Rematch),
+                  # wait-shape badges, live Spectator DVR rewind controls,
+                  # Match-End Podium + in-room Rematch),
                   # `/puzzle` (Best Discard / Find Waits / Claim-or-Pass /
                   # 5-category Skill Drills + streaks), `/learn` (beginner course),
                   # `/tiles` (pocket tile guide), `/replays` (Local + Community
