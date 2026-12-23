@@ -13,6 +13,8 @@ import {
   effectiveHandTileCount,
   evaluateCalculatorNotation,
   formatCalculatorWind,
+  formatDecomposedGroupLabel,
+  formatTaatsuKindLabel,
   parseCalculatorSearchParams,
   removeConcealedTileAt,
 } from './calculatorHelpers';
@@ -213,5 +215,67 @@ describe('calculatorHelpers', () => {
         expect(ev.result.mode).toBe('win');
       }
     }
+  });
+
+  it('returns winning hand decompositions for standard, seven-pairs, and thirteen-orphans hands', () => {
+    const std = evaluateCalculatorNotation('123m 456m 789m 222m 55m', DEFAULT_CALCULATOR_CONTEXT);
+    expect(std.kind).toBe('ok');
+    if (std.kind === 'ok' && std.result.mode === 'win') {
+      expect(std.result.decomposition?.kind).toBe('standard');
+      if (std.result.decomposition?.kind === 'standard') {
+        expect(std.result.decomposition.groups).toHaveLength(4);
+        expect(std.result.decomposition.pair).toHaveLength(2);
+        expect(formatDecomposedGroupLabel(std.result.decomposition.groups[0]!, 'en')).toBe('Run');
+        expect(formatDecomposedGroupLabel(std.result.decomposition.groups[0]!, 'zh-HK')).toBe(
+          '順子',
+        );
+      }
+    }
+
+    const pairs = evaluateCalculatorNotation(
+      '11m 33m 55p 77p 22s 88s EE',
+      DEFAULT_CALCULATOR_CONTEXT,
+    );
+    expect(pairs.kind).toBe('ok');
+    if (pairs.kind === 'ok' && pairs.result.mode === 'win') {
+      expect(pairs.result.decomposition?.kind).toBe('seven-pairs');
+    }
+
+    const orphans = evaluateCalculatorNotation(
+      '19m 19p 19s ESWNCFB 1m',
+      DEFAULT_CALCULATOR_CONTEXT,
+    );
+    expect(orphans.kind).toBe('ok');
+    if (orphans.kind === 'ok' && orphans.result.mode === 'win') {
+      expect(orphans.result.decomposition?.kind).toBe('thirteen-orphans');
+    }
+  });
+
+  it('attaches shanten structure breakdowns for waiting and discard hands and formats taatsu labels', () => {
+    const waiting = evaluateCalculatorNotation('123m 456p 789s 23m CC', DEFAULT_CALCULATOR_CONTEXT);
+    expect(waiting.kind).toBe('ok');
+    if (waiting.kind === 'ok') {
+      expect(waiting.result.mode).toBe('waiting');
+      expect(waiting.structure).toBeDefined();
+      expect(waiting.structure?.groups).toHaveLength(3);
+      expect(waiting.structure?.pairs).toHaveLength(1);
+      expect(waiting.structure?.taatsu).toHaveLength(1);
+      expect(waiting.structure?.taatsu[0]?.kind).toBe('ryanmen');
+    }
+
+    const discard = evaluateCalculatorNotation(
+      '123m 456p 789s 23m 9s CC',
+      DEFAULT_CALCULATOR_CONTEXT,
+    );
+    expect(discard.kind).toBe('ok');
+    if (discard.kind === 'ok') {
+      expect(discard.result.mode).toBe('discard');
+      expect(discard.structure).toBeDefined();
+      expect(discard.structure?.isolated.length).toBeGreaterThanOrEqual(1);
+    }
+
+    expect(formatTaatsuKindLabel('ryanmen', 'en')).toBe('Two-sided');
+    expect(formatTaatsuKindLabel('kanchan', 'zh-HK')).toBe('嵌張搭');
+    expect(formatTaatsuKindLabel('penchan', 'zh-Hans')).toBe('边张搭');
   });
 });

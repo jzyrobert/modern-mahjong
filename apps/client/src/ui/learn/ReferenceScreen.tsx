@@ -1,8 +1,9 @@
 import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
+import { filterScoringRulesByCategory } from '../match/scoringRulesFilter';
 import { ChevronLeftIcon } from '../menu/icons';
 import { CONTROL_WEIGHT, MENU, TYPE, glass, heading } from '../menu/theme';
 import { useIsLandscape } from '../useOrientation';
@@ -60,13 +61,21 @@ function computeGridMetrics(width: number, isLandscape: boolean): GridMetrics {
  */
 export function ReferenceScreen() {
   const router = useRouter();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { width } = useWindowDimensions();
   const isLandscape = useIsLandscape();
   const [mode, setMode] = useState<ReferenceMode>('lookup');
   const [pocketHidden, setPocketHidden] = useState(false);
   const [filter, setFilter] = useState<FilterId>('all');
   const [selectedFace, setSelectedFace] = useState<Face | null>(null);
+  const [scoringQuery, setScoringQuery] = useState('');
+  const [includeExtendedScoring, setIncludeExtendedScoring] = useState(false);
+
+  const scoringRules = useMemo(
+    () =>
+      filterScoringRulesByCategory(scoringQuery, includeExtendedScoring).flatMap((g) => g.rules),
+    [scoringQuery, includeExtendedScoring],
+  );
 
   const narrowPhone = width < 520;
   const compactHeader = width < 600;
@@ -314,6 +323,123 @@ export function ReferenceScreen() {
                 <Text style={{ ...TYPE.small, color: MENU.text2, lineHeight: 18 }}>
                   {PHYSICAL_SET_NOTES}
                 </Text>
+              </View>
+
+              {/* Searchable Scoring Patterns Reference */}
+              <View
+                testID="tiles-scoring-section"
+                style={{
+                  ...glass({ radius: 14, flat: true }),
+                  padding: 14,
+                  gap: 10,
+                }}
+              >
+                <Text style={heading(16)}>{t.tilesScoringSectionTitle}</Text>
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    gap: 8,
+                  }}
+                >
+                  <TextInput
+                    testID="tiles-scoring-search"
+                    value={scoringQuery}
+                    onChangeText={setScoringQuery}
+                    placeholder={t.scoringSearchPlaceholder}
+                    placeholderTextColor={MENU.text3}
+                    accessibilityLabel={t.scoringSearchPlaceholder}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    style={{
+                      flex: 1,
+                      minWidth: 180,
+                      paddingHorizontal: 12,
+                      paddingVertical: 8,
+                      borderRadius: 10,
+                      borderWidth: 1,
+                      borderColor: MENU.hairline,
+                      backgroundColor: MENU.fill,
+                      color: MENU.text,
+                      fontSize: 13,
+                      fontWeight: '600',
+                    }}
+                  />
+                  <Pressable
+                    testID="tiles-scoring-extended-toggle"
+                    accessibilityRole="switch"
+                    accessibilityState={{ checked: includeExtendedScoring }}
+                    aria-checked={includeExtendedScoring}
+                    onPress={() => setIncludeExtendedScoring((prev) => !prev)}
+                    style={({ pressed }) => ({
+                      minHeight: 40,
+                      paddingHorizontal: 12,
+                      paddingVertical: 8,
+                      borderRadius: 10,
+                      borderWidth: 1,
+                      borderColor: includeExtendedScoring ? MENU.goldEdge : MENU.hairline,
+                      backgroundColor: includeExtendedScoring
+                        ? MENU.goldTint
+                        : pressed
+                          ? MENU.fillHi
+                          : MENU.fill,
+                      justifyContent: 'center',
+                    })}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        fontWeight: includeExtendedScoring ? '800' : CONTROL_WEIGHT,
+                        color: includeExtendedScoring ? MENU.goldHi : MENU.text2,
+                      }}
+                    >
+                      {`${t.scoringShowExtended}: ${includeExtendedScoring ? 'ON' : 'OFF'}`}
+                    </Text>
+                  </Pressable>
+                </View>
+
+                {scoringRules.length === 0 ? (
+                  <Text style={[TYPE.small, { color: MENU.text2, paddingVertical: 8 }]}>
+                    {t.scoringSearchEmpty}
+                  </Text>
+                ) : (
+                  <View style={{ gap: 6 }}>
+                    {scoringRules.map((rule) => (
+                      <View
+                        key={`${rule.name}-${rule.english}`}
+                        style={{
+                          paddingHorizontal: 12,
+                          paddingVertical: 9,
+                          borderRadius: 10,
+                          borderWidth: 1,
+                          borderColor: MENU.hairline,
+                          backgroundColor: MENU.fill,
+                          gap: 3,
+                        }}
+                      >
+                        <View
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 8,
+                          }}
+                        >
+                          <Text style={{ fontSize: 13, fontWeight: '800', color: MENU.text }}>
+                            {locale === 'en' ? `${rule.name} · ${rule.english}` : rule.name}
+                          </Text>
+                          <Text style={[TYPE.mono, { fontWeight: '800', color: MENU.goldHi }]}>
+                            {`+${rule.faan} ${t.tenpaiFaanUnit}`}
+                          </Text>
+                        </View>
+                        <Text style={[TYPE.small, { color: MENU.text2, lineHeight: 16 }]}>
+                          {rule.description}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                )}
               </View>
             </View>
           </ScrollView>

@@ -21,6 +21,7 @@ import {
   type SharedReplaySort,
   fetchSharedReplays,
   formatCommunityReplayMeta,
+  triggerRawReplayDownload,
   uploadCloudReplay,
 } from '../../replay/cloud';
 import { REPLAY_FILTERS, type ReplayFilter, filterReplayHeaders } from '../../replay/filter';
@@ -337,38 +338,65 @@ export function ReplayLibrary() {
                 communityState.replays.map((item) => {
                   const metaBadge = formatCommunityReplayMeta(item);
                   return (
-                    <Pressable
+                    <View
                       key={item.id}
-                      testID={`community-replay-${item.id}`}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Open shared replay ${item.title ?? item.id}`}
-                      onPress={() => router.push(`/replays?share=${encodeURIComponent(item.id)}`)}
-                      style={({ pressed }) => ({
+                      style={{
                         ...glass({ radius: 14 }),
-                        padding: 14,
                         flexDirection: 'row',
                         alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 12,
-                        opacity: pressed ? 0.9 : 1,
-                      })}
+                        overflow: 'hidden',
+                      }}
                     >
-                      <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-                        <Text
-                          style={{ fontSize: 14, fontWeight: '800', color: MENU.text }}
-                          numberOfLines={1}
-                        >
-                          {item.title ?? `Shared match #${item.id.slice(0, 6)}`}
+                      <Pressable
+                        testID={`community-replay-${item.id}`}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Open shared replay ${item.title ?? item.id}`}
+                        onPress={() => router.push(`/replays?share=${encodeURIComponent(item.id)}`)}
+                        style={({ pressed }) => ({
+                          flex: 1,
+                          minWidth: 0,
+                          padding: 14,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 12,
+                          opacity: pressed ? 0.9 : 1,
+                        })}
+                      >
+                        <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                          <Text
+                            style={{ fontSize: 14, fontWeight: '800', color: MENU.text }}
+                            numberOfLines={1}
+                          >
+                            {item.title ?? `Shared match #${item.id.slice(0, 6)}`}
+                          </Text>
+                          <Text style={TYPE.small}>
+                            {`${new Date(item.createdAt).toLocaleDateString()} · ${formatBytes(item.sizeBytes)}${metaBadge ? ` · ${metaBadge}` : ''}`}
+                          </Text>
+                        </View>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                          <Pill tone="gold">{`${item.views} ${t.replaysViewsSuffix}`}</Pill>
+                          <PlayIcon size={14} color={MENU.goldHi} />
+                        </View>
+                      </Pressable>
+                      <Pressable
+                        testID="download-cloud-replay"
+                        accessibilityRole="button"
+                        accessibilityLabel={`${t.replaysDownloadJson} ${item.title ?? item.id}`}
+                        onPress={() => triggerRawReplayDownload(resolveServerHost(), item.id)}
+                        style={({ pressed }) => ({
+                          paddingHorizontal: 12,
+                          paddingVertical: 14,
+                          borderLeftWidth: 1,
+                          borderLeftColor: MENU.hairline,
+                          backgroundColor: pressed ? MENU.fillHi : 'transparent',
+                        })}
+                      >
+                        <Text style={{ fontSize: 11, fontWeight: '800', color: MENU.goldHi }}>
+                          {t.replaysDownloadJson}
                         </Text>
-                        <Text style={TYPE.small}>
-                          {`${new Date(item.createdAt).toLocaleDateString()} · ${formatBytes(item.sizeBytes)}${metaBadge ? ` · ${metaBadge}` : ''}`}
-                        </Text>
-                      </View>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                        <Pill tone="gold">{`${item.views} ${t.replaysViewsSuffix}`}</Pill>
-                        <PlayIcon size={14} color={MENU.goldHi} />
-                      </View>
-                    </Pressable>
+                      </Pressable>
+                    </View>
                   );
                 })
               )}

@@ -52,6 +52,38 @@ export function buildReplayShareUrl(id: string, origin?: string): string {
   return `${base}/replays?share=${encodeURIComponent(id)}`;
 }
 
+/**
+ * Build the portable `.json` download endpoint (`GET /replays/:id/raw`)
+ * for a shared cloud replay. Returns `null` if the host URL or ID is invalid.
+ */
+export function buildRawReplayDownloadUrl(serverUrl: string, id: string): string | null {
+  const trimmed = id.trim();
+  if (!REPLAY_ID_RE.test(trimmed)) return null;
+  try {
+    const base = toHttpHost(serverUrl);
+    return `${base}/replays/${encodeURIComponent(trimmed)}/raw`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Trigger a portable `.json` download of a shared cloud replay in browser contexts.
+ * Returns `true` if a download was initiated.
+ */
+export function triggerRawReplayDownload(serverUrl: string, id: string): boolean {
+  const url = buildRawReplayDownloadUrl(serverUrl, id);
+  if (!url || typeof document === 'undefined') return false;
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `mahjong-replay-${id.trim()}.json`;
+  a.rel = 'noopener noreferrer';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  return true;
+}
+
 function utf8ByteLength(str: string): number {
   if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(str).byteLength;
   return str.length;

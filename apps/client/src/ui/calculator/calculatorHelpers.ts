@@ -1,15 +1,19 @@
 import {
   type CustomHandEvaluation,
   DEFAULT_RULES,
+  type DecomposedGroup,
   HONORS,
+  type HandStructureBreakdown,
   type Meld,
   type ParseHandNotationResult,
   type RuleConfig,
   SUITS,
   type SuitRank,
+  type TaatsuKind,
   type Tile,
   WINDS,
   type Wind,
+  describeHandStructure,
   evaluateCustomHand,
   faceKey,
   formatHandNotation,
@@ -66,6 +70,49 @@ export function formatCalculatorWind(wind: Wind, locale: Locale): string {
   return WIND_LABELS[locale][wind];
 }
 
+const GROUP_LABELS: Record<
+  Locale,
+  Record<'run' | 'triplet' | 'gang-open' | 'gang-concealed', string>
+> = {
+  en: {
+    run: 'Run',
+    triplet: 'Triplet',
+    'gang-open': 'Open gang',
+    'gang-concealed': 'Concealed gang',
+  },
+  'zh-HK': {
+    run: '順子',
+    triplet: '刻子',
+    'gang-open': '明槓',
+    'gang-concealed': '暗槓',
+  },
+  'zh-Hans': {
+    run: '顺子',
+    triplet: '刻子',
+    'gang-open': '明杠',
+    'gang-concealed': '暗杠',
+  },
+};
+
+export function formatDecomposedGroupLabel(group: DecomposedGroup, locale: Locale): string {
+  if (group.type === 'gang') {
+    return GROUP_LABELS[locale][group.concealedGang ? 'gang-concealed' : 'gang-open'];
+  }
+  const base = GROUP_LABELS[locale][group.type];
+  if (!group.open) return base;
+  return locale === 'en' ? `Open ${base.toLowerCase()}` : `${base}（副露）`;
+}
+
+const TAATSU_LABELS: Record<Locale, Record<TaatsuKind, string>> = {
+  en: { ryanmen: 'Two-sided', kanchan: 'Middle', penchan: 'Edge' },
+  'zh-HK': { ryanmen: '兩面搭', kanchan: '嵌張搭', penchan: '邊張搭' },
+  'zh-Hans': { ryanmen: '两面搭', kanchan: '嵌张搭', penchan: '边张搭' },
+};
+
+export function formatTaatsuKindLabel(kind: TaatsuKind, locale: Locale): string {
+  return TAATSU_LABELS[locale][kind];
+}
+
 const RANKS: readonly SuitRank[] = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 
 export interface PaletteGroup {
@@ -110,6 +157,8 @@ export type CalculatorEvaluation =
       parsed: ParsedHandOk;
       canonical: string;
       result: CustomHandEvaluation;
+      /** Shanten structure breakdown for non-winning ('waiting' / 'discard') hands. */
+      structure?: HandStructureBreakdown;
     };
 
 const DEFAULT_PUBLIC_ORIGIN = 'https://modern-mahjong.pages.dev';
@@ -240,11 +289,16 @@ export function evaluateCalculatorNotation(
     prevailingWind: ctx.prevailingWind,
     rules,
   });
+  const structure =
+    result.mode !== 'win' && parsed.concealed.length > 0
+      ? describeHandStructure(parsed.concealed, parsed.melds.length)
+      : undefined;
   return {
     kind: 'ok',
     parsed,
     canonical: formatHandNotation(parsed.concealed, parsed.melds, parsed.winningTile),
     result,
+    ...(structure !== undefined ? { structure } : {}),
   };
 }
 
