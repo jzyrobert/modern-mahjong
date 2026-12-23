@@ -1,0 +1,315 @@
+import { describe, expect, it } from 'vitest';
+import {
+  type CompactFrameStream,
+  DEFAULT_RULES,
+  type GameState,
+  SEATS,
+  type Seat,
+  type Tile,
+  assertTileConservation,
+  canScoredHu,
+  chiOptions,
+  decodeFrameDeltas,
+  emptyState,
+  encodeFrameDeltas,
+  faceKey,
+  getRulePreset,
+  legalClaimsFor,
+  nextRoundState,
+  rankDiscards,
+  reduce,
+  removeFirstFace,
+  scoredTsumoFaan,
+  shanten,
+  soloRulesFrom,
+  specialShapeOptionsFromRules,
+  startNextHand,
+} from '../src/index.js';
+
+const s = (
+  suit: 'man' | 'pin' | 'sou',
+  rank: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9,
+  copy: 0 | 1 | 2 | 3 = 0,
+): Tile => ({ kind: 'suit', suit, rank, copy });
+
+function recordMultiHandStates(opts: {
+  rules: GameState['rules'];
+  baseSeed: number;
+  handCount: number;
+}): GameState[] {
+  const states: GameState[] = [];
+  let state = emptyState(opts.rules);
+  states.push(state);
+
+  let start = reduce(
+    state,
+    { t: 'startHand', seed: opts.baseSeed, dealer: 0 },
+    1_700_000_000_000,
+  ).state;
+  state = start;
+  states.push(state);
+
+  for (let h = 0; h < opts.handCount; h++) {
+    let steps = 0;
+    while (state.phase !== 'resolved' && steps < 420) {
+      steps++;
+      const nowMs = 1_700_000_000_000 + h * 150_000 + steps * 100;
+      if (state.phase === 'turn') {
+        const seat = state.turn;
+        if (!state.hasDrawn) {
+          state = reduce(state, { t: 'draw', seat }, nowMs).state;
+          states.push(state);
+          continue;
+        }
+        if (state.drewThisTurn && scoredTsumoFaan(state, seat) !== null) {
+          state = reduce(state, { t: 'declareWin', seat, selfDraw: true }, nowMs).state;
+          states.push(state);
+          continue;
+        }
+        if (state.deadWall.length > 0 && state.drewThisTurn) {
+          // Promote existing peng when possible.
+          const prom = state.melds[seat]
+            .filter((m) => m.kind === 'peng' && m.tiles[0])
+            .map((m) => state.hands[seat].find((t) => faceKey(t) === faceKey(m.tiles[0]!)))
+            .find((t) => t !== undefined);
+          if (prom) {
+            state = reduce(state, { t: 'declareGangPromoted', seat, tile: prom }, nowMs).state;
+            states.push(state);
+            continue;
+          }
+          // Declare concealed gang when holding 4 of a kind.
+          const counts = new Uint8Array(34);
+          let gangTile: Tile | null = null;
+          for (const t of state.hands[seat]) {
+            const k = faceKey(t);
+            counts[k]!++;
+            if (counts[k] === 4) {
+              gangTile = t;
+              break;
+            }
+          }
+          if (gangTile) {
+            state = reduce(state, { t: 'declareGangConcealed', seat, tile: gangTile }, nowMs).state;
+            states.push(state);
+            continue;
+          }
+        }
+        const special = specialShapeOptionsFromRules(state.rules);
+        const ranked = rankDiscards({
+          hand: state.hands[seat],
+          exposedMelds: state.melds[seat].length,
+          ...special,
+          yakuhai: { dealer: state.dealer, prevailingWind: state.prevailingWind, seat },
+        });
+        state = reduce(state, { t: 'discard', seat, tile: ranked[0]!.tile }, nowMs).state;
+        states.push(state);
+      } else if (state.phase === 'awaitingClaims' && state.pendingClaims && state.lastDiscard) {
+        let acted = false;
+        for (const seat of SEATS) {
+          if (state.phase !== 'awaitingClaims' || !state.pendingClaims || !state.lastDiscard) break;
+          if (seat === state.lastDiscard.from) continue;
+          if (state.pendingClaims.submitted[seat] !== undefined) continue;
+          const tile = state.lastDiscard.tile;
+          const legal = legalClaimsFor(state, seat);
+          const special = specialShapeOptionsFromRules(state.rules);
+          const curSh = shanten({
+            hand: state.hands[seat],
+            exposedMelds: state.melds[seat].length,
+            ...special,
+          });
+          let claim:
+            | { kind: 'hu' }
+            | { kind: 'peng' }
+            | { kind: 'chi'; with: [Tile, Tile] }
+            | { kind: 'pass' } = { kind: 'pass' };
+          if (canScoredHu(state, seat, tile)) {
+            claim = { kind: 'hu' };
+          } else if (legal.includes('peng')) {
+            const after = removeFirstFace(removeFirstFace(state.hands[seat], tile), tile);
+            const best = rankDiscards({
+              hand: after,
+              exposedMelds: state.melds[seat].length + 1,
+              ...special,
+              yakuhai: { dealer: state.dealer, prevailingWind: state.prevailingWind, seat },
+            })[0];
+            if (best && best.shanten < curSh) claim = { kind: 'peng' };
+          } else if (legal.includes('chi') && seat === 1) {
+            const opt = chiOptions(state.hands[seat], tile)[0];
+            if (opt) {
+              const after = removeFirstFace(removeFirstFace(state.hands[seat], opt[0]), opt[1]);
+              const best = rankDiscards({
+                hand: after,
+                exposedMelds: state.melds[seat].length + 1,
+                ...special,
+                yakuhai: { dealer: state.dealer, prevailingWind: state.prevailingWind, seat },
+              })[0];
+              if (best && best.shanten < curSh) claim = { kind: 'chi', with: opt };
+            }
+          }
+          state = reduce(state, { t: 'declareClaim', seat, claim }, nowMs).state;
+          states.push(state);
+          acted = true;
+        }
+        if (!acted && state.phase === 'awaitingClaims') {
+          state = reduce(state, { t: 'resolveClaims', nowMs: nowMs + 10_000 }).state;
+          states.push(state);
+        }
+      }
+    }
+    expect(state.phase).toBe('resolved');
+    assertTileConservation(state);
+    if (h + 1 < opts.handCount) {
+      const next = nextRoundState(state);
+      if (next.matchComplete) break;
+      start = startNextHand(
+        state,
+        opts.baseSeed + h + 1,
+        1_700_000_000_000 + (h + 1) * 150_000,
+      ).state;
+      state = start;
+      states.push(state);
+    }
+  }
+  return states;
+}
+
+describe('encodeFrameDeltas / decodeFrameDeltas — lossless replay delta codec', () => {
+  it('round-trips empty and single-frame streams cleanly', () => {
+    const emptyStream = encodeFrameDeltas([]);
+    expect(emptyStream).toEqual({ v: 1, base: null, deltas: [] });
+    expect(decodeFrameDeltas(emptyStream)).toEqual([]);
+
+    const single = reduce(
+      emptyState(DEFAULT_RULES),
+      { t: 'startHand', seed: 101, dealer: 0 },
+      1_700_000_000_000,
+    ).state;
+    const stream = encodeFrameDeltas([single]);
+    expect(stream.v).toBe(1);
+    expect(stream.base).not.toBeNull();
+    expect(stream.deltas).toHaveLength(0);
+    const decoded = decodeFrameDeltas(JSON.parse(JSON.stringify(stream)) as CompactFrameStream);
+    expect(decoded).toEqual([single]);
+  });
+
+  it('achieves 100% lossless deep-equality round-trip and >= 5x JSON byte reduction across a full 4-hand East match', () => {
+    const preset = getRulePreset('competitive-east');
+    const rules = soloRulesFrom({ ...DEFAULT_RULES, ...preset.rules, faanMin: 0 });
+    const states = recordMultiHandStates({ rules, baseSeed: 6100, handCount: 4 });
+    expect(states.length).toBeGreaterThanOrEqual(100);
+
+    const encoded = encodeFrameDeltas(states);
+    const rawJson = JSON.stringify(states);
+    const compactJson = JSON.stringify(encoded);
+    const compressionRatio = rawJson.length / compactJson.length;
+
+    // Must crush the >= 5x JSON size reduction target (typically 15x-40x).
+    expect(compressionRatio).toBeGreaterThanOrEqual(5);
+
+    const parsed = JSON.parse(compactJson) as CompactFrameStream;
+    const decoded = decodeFrameDeltas(parsed);
+    expect(decoded).toHaveLength(states.length);
+    expect(decoded).toEqual(states);
+
+    // Mutating a decoded frame must NOT mutate sibling decoded frames.
+    decoded[1]!.wall.pop();
+    expect(decoded[2]!.wall).toEqual(states[2]!.wall);
+  });
+
+  it('losslessly preserves concealed/promoted gangs, rob-kong windows, draws, wins, online timers, redacted states, and copy-less tiles', () => {
+    const timerRules = { ...DEFAULT_RULES, turnTimeoutMs: 20_000 };
+    const m5 = (copy: 0 | 1 | 2 | 3) => s('man', 5, copy);
+    const base = reduce(
+      emptyState(timerRules),
+      { t: 'startHand', seed: 77, dealer: 0 },
+      1_700_000_000_000,
+    ).state;
+
+    // Synthetic state exercising promoted gang robWindow, turnDeadlineMs, concealed gang, and copy-less tiles.
+    const copylessTile = { kind: 'suit', suit: 'pin', rank: 3 } as unknown as Tile;
+    const robWindowState: GameState = {
+      ...base,
+      phase: 'awaitingClaims',
+      turn: 0,
+      hasDrawn: false,
+      drewThisTurn: false,
+      turnDeadlineMs: undefined,
+      lastDiscard: { tile: m5(3), from: 0 },
+      pendingPromotedGang: { seat: 0, tile: m5(3), meldIdx: 0 },
+      pendingClaims: {
+        discard: { tile: m5(3), from: 0 },
+        deadlineMs: 1_700_000_003_000,
+        softExpiryMs: 1_700_000_008_000,
+        hardDeadlineMs: 1_700_000_012_000,
+        submitted: {
+          1: { kind: 'pass' },
+          2: { kind: 'chi', with: [s('man', 3, 0), s('man', 4, 0)] },
+          3: { kind: 'hu' },
+        },
+      },
+      melds: {
+        0: [
+          { kind: 'peng', tiles: [m5(0), m5(1), m5(2)], from: 1 },
+          {
+            kind: 'gang-concealed',
+            tiles: [s('sou', 9, 0), s('sou', 9, 1), s('sou', 9, 2), s('sou', 9, 3)],
+          },
+        ],
+        1: [],
+        2: [],
+        3: [],
+      },
+      gangReplacementCount: 1,
+    };
+
+    // Redacted spectator-like state (empty wall + empty hidden hands + copy-less synthetic tile).
+    const redactedState: GameState = {
+      ...emptyState(soloRulesFrom(DEFAULT_RULES)),
+      phase: 'resolved',
+      seed: 77,
+      wall: [],
+      deadWall: [],
+      hands: { 0: [copylessTile], 1: [], 2: [], 3: [] },
+      discards: { 0: [copylessTile], 1: [], 2: [], 3: [] },
+      discardOrder: [{ tile: copylessTile, from: 0 }],
+      lastResult: { kind: 'draw', reason: 'wall-empty' },
+      scoreboard: { 0: 12, 1: -4, 2: -4, 3: -4 },
+    };
+
+    const sequence = [base, robWindowState, redactedState];
+    const encoded = encodeFrameDeltas(sequence);
+    const decoded = decodeFrameDeltas(JSON.parse(JSON.stringify(encoded)) as CompactFrameStream);
+    expect(decoded).toEqual(sequence);
+    expect('copy' in decoded[2]!.hands[0][0]!).toBe(false);
+  });
+
+  it('rejects corrupt codec versions, invalid tile codes, and out-of-bounds patches', () => {
+    const valid = encodeFrameDeltas([
+      reduce(emptyState(DEFAULT_RULES), { t: 'startHand', seed: 1, dealer: 0 }).state,
+    ]);
+
+    expect(() => decodeFrameDeltas({ ...valid, v: 2 } as unknown as CompactFrameStream)).toThrow(
+      /unsupported codec version/,
+    );
+
+    expect(() => decodeFrameDeltas({ v: 1, base: null, deltas: [{ tu: 1 }] })).toThrow(
+      /non-empty deltas require a base frame/,
+    );
+
+    expect(() => decodeFrameDeltas({ ...valid, deltas: [{ w: { pop: 999 } }] })).toThrow(
+      /invalid pop count/,
+    );
+
+    expect(() => decodeFrameDeltas({ ...valid, deltas: [{ h: { 0: { del: 50 } } }] })).toThrow(
+      /invalid del index/,
+    );
+
+    expect(() => decodeFrameDeltas({ ...valid, deltas: [{ w: [999] }] })).toThrow(
+      /tile code out of range/,
+    );
+
+    expect(() =>
+      decodeFrameDeltas({ ...valid, deltas: [{ p: 'corrupt-phase' as GameState['phase'] }] }),
+    ).toThrow(/invalid phase/);
+  });
+});
