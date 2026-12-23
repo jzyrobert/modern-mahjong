@@ -2,8 +2,11 @@ import {
   type GameState,
   type Seat,
   type TurnCoachingHint,
+  type YakuTarget,
+  type YakuTargetId,
   getTurnCoachingHint,
 } from '@mahjong/game-logic';
+import type { Locale } from '../../i18n';
 
 export interface PracticeHintGate {
   enabled: boolean;
@@ -34,4 +37,50 @@ export function shouldShowPracticeHint({
 /** Compute the live coaching hint for the solo player's current turn. */
 export function buildPracticeHint(state: GameState, seat: Seat): TurnCoachingHint {
   return getTurnCoachingHint(state, seat);
+}
+
+const YAKU_TARGET_NAMES: Record<'zh-HK' | 'zh-Hans', Record<YakuTargetId, string>> = {
+  'zh-HK': {
+    'full-flush': '清一色',
+    'half-flush': '混一色',
+    'all-triplets': '對對糊',
+    'all-sequences': '平糊',
+    'seven-pairs': '七對子',
+    'thirteen-orphans': '十三幺',
+    yakuhai: '番子役牌',
+    'mixed-outside': '混全帶么',
+    'pure-straight': '一條龍',
+    'three-concealed-triplets': '三暗刻',
+  },
+  'zh-Hans': {
+    'full-flush': '清一色',
+    'half-flush': '混一色',
+    'all-triplets': '对对和',
+    'all-sequences': '平和',
+    'seven-pairs': '七对子',
+    'thirteen-orphans': '十三幺',
+    yakuhai: '役牌',
+    'mixed-outside': '混全带幺',
+    'pure-straight': '一条龙',
+    'three-concealed-triplets': '三暗刻',
+  },
+};
+
+/**
+ * Format the top 1–2 realistic HK yaku targets from `TurnCoachingHint.yakuTargets`
+ * in the active display locale (`en`, `zh-HK`, `zh-Hans`).
+ */
+export function formatYakuTargets(
+  targets: readonly YakuTarget[] | undefined,
+  locale: Locale,
+  maxCount = 2,
+): string[] {
+  if (!targets || targets.length === 0 || maxCount <= 0) return [];
+  return targets.slice(0, maxCount).map((target) => {
+    if (locale === 'en') {
+      return `${target.nameZh} ${target.nameEn} (${target.targetFaan} faan · ${target.progressPct}%)`;
+    }
+    const name = YAKU_TARGET_NAMES[locale][target.id] ?? target.nameZh;
+    return `${name}（${target.targetFaan}番 · ${target.progressPct}%）`;
+  });
 }

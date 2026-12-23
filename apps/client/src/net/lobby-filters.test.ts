@@ -1,7 +1,13 @@
 import { DEFAULT_RULES } from '@mahjong/game-logic';
 import type { LobbySummary } from '@mahjong/protocol';
-import { describe, expect, it } from 'vitest';
-import { buildLobbyListUrl, lobbyRuleBadges } from './lobby-filters';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  buildLobbyListUrl,
+  buildLobbySummaryUrl,
+  fetchLobbySummary,
+  formatLiveActivityLabel,
+  lobbyRuleBadges,
+} from './lobby-filters';
 
 describe('lobby-filters', () => {
   it('builds /lobbies URL with ws->http rewrite and optional filter params', () => {
@@ -45,5 +51,72 @@ describe('lobby-filters', () => {
         rules: { ...DEFAULT_RULES, matchLength: 'full', payoutMode: 'linear', extendedYaku: false },
       }),
     ).toEqual(['4-Wind']);
+  });
+
+  it('builds /lobbies/summary URL and fetches validated aggregate counts with silent offline fallback', async () => {
+    expect(buildLobbySummaryUrl('wss://mahjong.example.com')).toBe(
+      'https://mahjong.example.com/lobbies/summary',
+    );
+    expect(buildLobbySummaryUrl('ws://127.0.0.1:8787')).toBe(
+      'http://127.0.0.1:8787/lobbies/summary',
+    );
+
+    const okFetch = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ openLobbies: 2, activeMatches: 3, totalPlayers: 9, totalViewers: 4 }),
+    })) as unknown as typeof fetch;
+    const summary = await fetchLobbySummary('https://mahjong.example.com', { fetchImpl: okFetch });
+    expect(summary).toEqual({
+      openLobbies: 2,
+      activeMatches: 3,
+      totalPlayers: 9,
+      totalViewers: 4,
+    });
+
+    // Non-OK status returns null cleanly.
+    const errFetch = vi.fn(async () => ({ ok: false })) as unknown as typeof fetch;
+    expect(
+      await fetchLobbySummary('https://mahjong.example.com', { fetchImpl: errFetch }),
+    ).toBeNull();
+
+    // Schema mismatch returns null cleanly.
+    const badSchemaFetch = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ openLobbies: 'not-a-number' }),
+    })) as unknown as typeof fetch;
+    expect(
+      await fetchLobbySummary('https://mahjong.example.com', { fetchImpl: badSchemaFetch }),
+    ).toBeNull();
+
+    // Network/offline error returns null silently.
+    const offlineFetch = vi.fn(async () => {
+      throw new Error('network down');
+    }) as unknown as typeof fetch;
+    expect(
+      await fetchLobbySummary('https://mahjong.example.com', { fetchImpl: offlineFetch }),
+    ).toBeNull();
+  });
+
+  it('formats live activity labels and hides when zero lobbies/matches or offline', () => {
+    const labels = { open: 'open', playing: 'playing', watching: 'watching' };
+    expect(formatLiveActivityLabel(null, labels)).toBeNull();
+    expect(
+      formatLiveActivityLabel(
+        { openLobbies: 0, activeMatches: 0, totalPlayers: 0, totalViewers: 0 },
+        labels,
+      ),
+    ).toBeNull();
+    expect(
+      formatLiveActivityLabel(
+        { openLobbies: 2, activeMatches: 1, totalPlayers: 6, totalViewers: 0 },
+        labels,
+      ),
+    ).toBe('2 open · 6 playing');
+    expect(
+      formatLiveActivityLabel(
+        { openLobbies: 1, activeMatches: 2, totalPlayers: 8, totalViewers: 3 },
+        labels,
+      ),
+    ).toBe('1 open · 8 playing · 3 watching');
   });
 });

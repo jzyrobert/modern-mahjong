@@ -2,6 +2,7 @@ import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useI18n } from '../../i18n';
 import { ChevronLeftIcon } from '../menu/icons';
 import { CONTROL_WEIGHT, MENU, TYPE, glass, heading } from '../menu/theme';
 import { useIsLandscape } from '../useOrientation';
@@ -9,8 +10,8 @@ import { ReferenceDetailModal } from './ReferenceDetailModal';
 import {
   ALL_REFERENCE_FACES,
   PHYSICAL_SET_NOTES,
-  PHYSICAL_SET_SUMMARY,
   ReferenceFamilyGrid,
+  localizedFamilyName,
 } from './ReferenceGuide';
 import { TilePocketCard } from './TilePocketCard';
 import { FAMILIES, type Face } from './faces';
@@ -59,6 +60,7 @@ function computeGridMetrics(width: number, isLandscape: boolean): GridMetrics {
  */
 export function ReferenceScreen() {
   const router = useRouter();
+  const { t } = useI18n();
   const { width } = useWindowDimensions();
   const isLandscape = useIsLandscape();
   const [mode, setMode] = useState<ReferenceMode>('lookup');
@@ -215,7 +217,7 @@ export function ReferenceScreen() {
                   >
                     <ChevronLeftIcon size={12} color={MENU.text} />
                     <Text style={{ fontSize: 14, fontWeight: CONTROL_WEIGHT, color: MENU.text }}>
-                      Lobby
+                      {t.puzzleBackToLobby}
                     </Text>
                   </Pressable>
 
@@ -228,7 +230,7 @@ export function ReferenceScreen() {
                     accessibilityRole="header"
                     numberOfLines={1}
                   >
-                    Tile reference
+                    {t.tileReference}
                   </Text>
                 </View>
 
@@ -243,8 +245,8 @@ export function ReferenceScreen() {
                     gap: 4,
                   }}
                 >
-                  {renderSegment('lookup', 'Lookup', 'lookup-mode')}
-                  {renderSegment('pocket', 'Pocket card', 'pocket-mode')}
+                  {renderSegment('lookup', t.tilesLookup, 'lookup-mode')}
+                  {renderSegment('pocket', t.tilesPocketCard, 'pocket-mode')}
                 </View>
               </View>
 
@@ -256,13 +258,13 @@ export function ReferenceScreen() {
                     gap: 6,
                   }}
                 >
-                  {renderFilterChip('all', 'All', 'tile-filter-all', filter === 'all', () =>
+                  {renderFilterChip('all', t.tilesAll, 'tile-filter-all', filter === 'all', () =>
                     setFilter('all'),
                   )}
                   {FAMILIES.map((family, index) =>
                     renderFilterChip(
                       family.id,
-                      family.name,
+                      localizedFamilyName(family.id, family.name, t),
                       `tile-filter-${index}`,
                       filter === index,
                       () => setFilter(index),
@@ -287,7 +289,7 @@ export function ReferenceScreen() {
           >
             <View style={{ maxWidth: 960, width: '100%', alignSelf: 'center', gap: 12 }}>
               <Text style={{ ...TYPE.small, color: MENU.text2, paddingHorizontal: 2 }}>
-                {PHYSICAL_SET_SUMMARY}
+                {t.tilesPhysicalSummary}
               </Text>
 
               {visibleFamilies.map((family) => (

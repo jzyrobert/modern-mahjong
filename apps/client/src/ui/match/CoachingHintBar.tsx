@@ -4,7 +4,7 @@ import { Platform, Pressable, Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { Tile } from '../Tile';
 import { MENU, TYPE } from '../menu/theme';
-import { buildPracticeHint } from './coachingHelpers';
+import { buildPracticeHint, formatYakuTargets } from './coachingHelpers';
 import { matchShortcutAction } from './keyboardShortcuts';
 import { formatWaitShapeBadge } from './waitShapeLabels';
 
@@ -45,6 +45,10 @@ export function CoachingHintBar({ state, seat }: CoachingHintBarProps) {
   }, [handKey]);
 
   const hint = useMemo(() => buildPracticeHint(state, seat), [state, seat]);
+  const yakuLabels = useMemo(
+    () => formatYakuTargets(hint.yakuTargets, locale, 2),
+    [hint.yakuTargets, locale],
+  );
 
   if (dismissedForKey === handKey) return null;
 
@@ -129,6 +133,15 @@ export function CoachingHintBar({ state, seat }: CoachingHintBarProps) {
           <Text style={{ fontSize: 12, lineHeight: 16, color: MENU.text, fontWeight: '600' }}>
             {hint.summary}
           </Text>
+          {yakuLabels.length > 0 ? (
+            <Text
+              testID="coaching-yaku-targets"
+              numberOfLines={1}
+              style={{ fontSize: 11, lineHeight: 15, color: MENU.goldHi, fontWeight: '700' }}
+            >
+              {`${t.coachingAimPrefix}: ${yakuLabels.join(' · ')}`}
+            </Text>
+          ) : null}
         </View>
         <Pressable
           onPress={() => setDismissedForKey(handKey)}

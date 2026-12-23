@@ -1,4 +1,9 @@
-import type { LobbySummary, RuleConfig } from '@mahjong/protocol';
+import {
+  type LobbyAggregateSummary,
+  type LobbySummary,
+  type RuleConfig,
+  lobbyAggregateSchema,
+} from '@mahjong/protocol';
 
 export interface LobbyListFilters {
   faanMin?: RuleConfig['faanMin'] | undefined;
@@ -46,4 +51,79 @@ export function lobbyRuleBadges(lobby: LobbySummary): string[] {
   if (ext) badges.push('Ext. Yaku');
 
   return badges;
+}
+
+/**
+ * Build the `GET /lobbies/summary` URL from a server host, rewriting `ws(s):`
+ * schemes to `http(s):`.
+ */
+export function buildLobbySummaryUrl(host: string): string {
+  const url = new URL('/lobbies/summary', host);
+  if (url.protocol === 'ws:') url.protocol = 'http:';
+  else if (url.protocol === 'wss:') url.protocol = 'https:';
+  return url.toString();
+}
+
+const DEFAULT_SUMMARY_TIMEOUT_MS = 3_500;
+
+/**
+ * Fetch lightweight aggregate live lobby/player counts (`GET /lobbies/summary`)
+ * validated against `lobbyAggregateSchema`. Returns `null` silently on any
+ * network, timeout, offline, or schema error so the lobby never shows error noise.
+ */
+export async function fetchLobbySummary(
+  serverUrl: string,
+  opts?: { fetchImpl?: typeof fetch; timeoutMs?: number },
+): Promise<LobbyAggregateSummary | null> {
+  const fetchFn = opts?.fetchImpl ?? (typeof fetch === 'function' ? fetch : null);
+  if (!fetchFn) return null;
+
+  let endpoint: string;
+  try {
+    endpoint = buildLobbySummaryUrl(serverUrl);
+  } catch {
+    return null;
+  }
+
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutMs = opts?.timeoutMs ?? DEFAULT_SUMMARY_TIMEOUT_MS;
+  const timer =
+    controller !== null
+      ? setTimeout(() => {
+          controller.abort();
+        }, timeoutMs)
+      : null;
+
+  try {
+    const res = await fetchFn(endpoint, {
+      method: 'GET',
+      headers: { accept: 'application/json' },
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+    if (!res.ok) return null;
+    const raw: unknown = await res.json();
+    const parsed = lobbyAggregateSchema.safeParse(raw);
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+  }
+}
+
+/**
+ * Format a compact live online activity label (e.g. `"2 open · 6 playing"`).
+ * Returns `null` when offline or when there are zero open lobbies & active matches.
+ */
+export function formatLiveActivityLabel(
+  summary: LobbyAggregateSummary | null,
+  labels: { open: string; playing: string; watching: string },
+): string | null {
+  if (!summary) return null;
+  if (summary.openLobbies <= 0 && summary.activeMatches <= 0) return null;
+  const parts: string[] = [];
+  if (summary.openLobbies > 0) parts.push(`${summary.openLobbies} ${labels.open}`);
+  if (summary.totalPlayers > 0) parts.push(`${summary.totalPlayers} ${labels.playing}`);
+  if (summary.totalViewers > 0) parts.push(`${summary.totalViewers} ${labels.watching}`);
+  return parts.length > 0 ? parts.join(' · ') : null;
 }
