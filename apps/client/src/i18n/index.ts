@@ -312,6 +312,14 @@ export interface MessageCatalog {
   compareUkeireCol: string;
   compareDangerCol: string;
   replaysImportJsonFile: string;
+  // Wave 22: Next-draw improvement probability & What-If discard explorer
+  compareNextDrawLabel: string;
+  calcNextDrawProbTitle: string;
+  calcWhatIfDiscardPrefix: string;
+  calcLiveDrawsUnit: string;
+  calcImprovingDrawsLabel: string;
+  calcWinDrawBadge: string;
+  calcWhatIfHint: string;
 }
 
 const EN: MessageCatalog = {
@@ -593,6 +601,13 @@ const EN: MessageCatalog = {
   compareUkeireCol: 'Live',
   compareDangerCol: 'Danger',
   replaysImportJsonFile: 'Import .json file',
+  compareNextDrawLabel: 'Next-draw improve',
+  calcNextDrawProbTitle: 'Next-draw probability',
+  calcWhatIfDiscardPrefix: 'If discarding',
+  calcLiveDrawsUnit: 'live unseen tiles',
+  calcImprovingDrawsLabel: 'Top improving draws',
+  calcWinDrawBadge: 'Win',
+  calcWhatIfHint: 'Tap any discard above to simulate its next-draw odds.',
 };
 
 const ZH_HK: MessageCatalog = {
@@ -865,6 +880,13 @@ const ZH_HK: MessageCatalog = {
   compareUkeireCol: '進張',
   compareDangerCol: '危險',
   replaysImportJsonFile: '匯入 .json 檔案',
+  compareNextDrawLabel: '下巡進張率',
+  calcNextDrawProbTitle: '下巡進張機率',
+  calcWhatIfDiscardPrefix: '若打出',
+  calcLiveDrawsUnit: '隻未現進張',
+  calcImprovingDrawsLabel: '主要有效進張',
+  calcWinDrawBadge: '食糊',
+  calcWhatIfHint: '點選上方任意候選捨牌，即時模擬下巡進張機率。',
 };
 
 const ZH_HANS: MessageCatalog = {
@@ -1137,6 +1159,13 @@ const ZH_HANS: MessageCatalog = {
   compareUkeireCol: '进张',
   compareDangerCol: '危险',
   replaysImportJsonFile: '导入 .json 文件',
+  compareNextDrawLabel: '下巡进张率',
+  calcNextDrawProbTitle: '下巡进张概率',
+  calcWhatIfDiscardPrefix: '若打出',
+  calcLiveDrawsUnit: '张未现进张',
+  calcImprovingDrawsLabel: '主要有效进张',
+  calcWinDrawBadge: '和牌',
+  calcWhatIfHint: '点击上方任意候选舍牌，实时模拟下巡进张概率。',
 };
 
 export const MESSAGES: Record<Locale, MessageCatalog> = {

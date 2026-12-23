@@ -42,6 +42,9 @@ describe('discardCompareHelpers', () => {
     expect(cmp?.preferred).toBe('a');
     expect(cmp?.a.shanten).toBeLessThanOrEqual(cmp!.b.shanten);
     expect(cmp?.reasons.length).toBeGreaterThan(0);
+    expect(typeof cmp?.a.nextDrawImprovePct).toBe('number');
+    expect(typeof cmp?.b.nextDrawImprovePct).toBe('number');
+    expect(cmp!.a.nextDrawImprovePct!).toBeGreaterThan(0);
 
     // Same-face comparison returns null so identical picks don't show a spurious card.
     expect(
