@@ -1,11 +1,14 @@
 import type { FaanBreakdown, HandResult, Tile as MTile } from '@mahjong/game-logic';
 import { sortHand } from '@mahjong/game-logic';
-import { Text, View } from 'react-native';
+import { useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
+import { useI18n } from '../i18n';
 import { Modal } from './Modal';
 import { Tile } from './Tile';
 import { COLORS } from './colors';
 import { SheetBody } from './match/SheetBody';
 import { type SheetPalette, type SheetTheme, microLabel, sheetPalette } from './match/sheetTheme';
+import { resolveScoreRuleTooltip } from './scoreRuleTooltip';
 
 type WinResult = Extract<HandResult, { kind: 'win' }>;
 
@@ -172,6 +175,9 @@ function BreakdownRow({
   P,
   glass,
 }: { entry: FaanBreakdown; P: SheetPalette; glass: boolean }) {
+  const { locale } = useI18n();
+  const [expanded, setExpanded] = useState(false);
+  const tooltip = resolveScoreRuleTooltip(entry.name, locale);
   // Sort the per-entry tiles into canonical hand-display order
   // (man < pin < sou < honors; rank ascending within suit). The engine
   // emits tiles in iteration order — concealed-then-exposed for full-
@@ -188,7 +194,15 @@ function BreakdownRow({
         borderColor: glass ? P.hairline : COLORS.hairline,
       }}
     >
-      <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+      <Pressable
+        testID={`breakdown-entry-${entry.name}`}
+        accessibilityRole="button"
+        accessibilityState={{ expanded }}
+        aria-expanded={expanded}
+        disabled={!tooltip}
+        onPress={() => setExpanded((prev) => !prev)}
+        style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}
+      >
         <Text
           style={{
             fontFamily: glass ? P.serif : undefined,
@@ -219,7 +233,53 @@ function BreakdownRow({
         >
           +{entry.faan}
         </Text>
-      </View>
+        {tooltip ? (
+          <Text
+            style={{
+              fontSize: 11,
+              fontWeight: '800',
+              color: glass ? P.text3 : COLORS.ink3,
+            }}
+          >
+            {expanded ? '▴' : '▾'}
+          </Text>
+        ) : null}
+      </Pressable>
+      {expanded && tooltip ? (
+        <View
+          testID="score-entry-explanation"
+          style={{
+            paddingHorizontal: 10,
+            paddingVertical: 7,
+            borderRadius: 8,
+            backgroundColor: glass ? P.surface : 'rgba(0,0,0,0.04)',
+            borderWidth: 1,
+            borderColor: glass ? P.goldBorder : COLORS.hairline,
+            gap: 2,
+          }}
+        >
+          <Text
+            style={{
+              fontSize: 10,
+              fontWeight: '800',
+              letterSpacing: 0.4,
+              color: glass ? P.gold : COLORS.red,
+            }}
+          >
+            {tooltip.categoryLabel}
+          </Text>
+          <Text
+            style={{
+              fontSize: 12,
+              lineHeight: 17,
+              color: glass ? P.text2 : COLORS.ink2,
+              fontWeight: '500',
+            }}
+          >
+            {tooltip.summary}
+          </Text>
+        </View>
+      ) : null}
       {tiles.length > 0 ? (
         <View
           style={{

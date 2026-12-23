@@ -320,6 +320,10 @@ export interface MessageCatalog {
   calcImprovingDrawsLabel: string;
   calcWinDrawBadge: string;
   calcWhatIfHint: string;
+  // Wave 23: 8 MiB replay file import cap & interactive scoring pattern explanations
+  replaysImportEmptyError: string;
+  replaysImportTooLargeError: string;
+  scoreRuleExplainHint: string;
 }
 
 const EN: MessageCatalog = {
@@ -608,6 +612,9 @@ const EN: MessageCatalog = {
   calcImprovingDrawsLabel: 'Top improving draws',
   calcWinDrawBadge: 'Win',
   calcWhatIfHint: 'Tap any discard above to simulate its next-draw odds.',
+  replaysImportEmptyError: 'Selected replay file is empty.',
+  replaysImportTooLargeError: 'Replay file exceeds the 8 MB import limit.',
+  scoreRuleExplainHint: 'Tap any pattern for its rule explanation.',
 };
 
 const ZH_HK: MessageCatalog = {
@@ -887,6 +894,9 @@ const ZH_HK: MessageCatalog = {
   calcImprovingDrawsLabel: '主要有效進張',
   calcWinDrawBadge: '食糊',
   calcWhatIfHint: '點選上方任意候選捨牌，即時模擬下巡進張機率。',
+  replaysImportEmptyError: '所選回放檔案為空。',
+  replaysImportTooLargeError: '回放檔案超過 8 MB 匯入上限。',
+  scoreRuleExplainHint: '點選任意番種可查看規則說明。',
 };
 
 const ZH_HANS: MessageCatalog = {
@@ -1166,6 +1176,9 @@ const ZH_HANS: MessageCatalog = {
   calcImprovingDrawsLabel: '主要有效进张',
   calcWinDrawBadge: '和牌',
   calcWhatIfHint: '点击上方任意候选舍牌，实时模拟下巡进张概率。',
+  replaysImportEmptyError: '所选回放文件为空。',
+  replaysImportTooLargeError: '回放文件超过 8 MB 导入上限。',
+  scoreRuleExplainHint: '点击任意番种可查看规则说明。',
 };
 
 export const MESSAGES: Record<Locale, MessageCatalog> = {
