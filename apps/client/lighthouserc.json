@@ -4,7 +4,8 @@
       "url": [
         "http://127.0.0.1:4173/",
         "http://127.0.0.1:4173/learn",
-        "http://127.0.0.1:4173/tiles"
+        "http://127.0.0.1:4173/tiles",
+        "http://127.0.0.1:4173/puzzle"
       ],
       "startServerCommand": "npx serve dist -l 4173 -s",
       "startServerReadyPattern": "Accepting connections",
