@@ -528,30 +528,37 @@ async function summary(
   // fallback so older D1 deployments that have not yet migrated `replays` keep
   // serving `/stats/summary` without error.
   const sinceMs = Date.parse(`${since}T00:00:00Z`);
+  const last7dMs = now - 7 * 86_400_000;
   let totalReplays = 0;
   let recentReplays = 0;
+  let replaysLast7d = 0;
   let deltaReplays = 0;
   let totalReplayViews = 0;
   let totalReplayBytes = 0;
+  let avgReplayBytes = 0;
   try {
     const replayRes = await db.batch([
       db
         .prepare(
           `SELECT COUNT(*) AS totalReplays,
                   COALESCE(SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), 0) AS recentReplays,
+                  COALESCE(SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), 0) AS replaysLast7d,
                   COALESCE(SUM(CASE WHEN json_valid(payload) AND json_extract(payload, '$.encoding') = 'delta-v1' THEN 1 ELSE 0 END), 0) AS deltaReplays,
                   COALESCE(SUM(views), 0) AS totalReplayViews,
-                  COALESCE(SUM(size_bytes), 0) AS totalReplayBytes
+                  COALESCE(SUM(size_bytes), 0) AS totalReplayBytes,
+                  COALESCE(CAST(ROUND(AVG(size_bytes)) AS INTEGER), 0) AS avgReplayBytes
            FROM replays`,
         )
-        .bind(sinceMs),
+        .bind(sinceMs, last7dMs),
     ]);
     const rRow = replayRes[0]?.results?.[0] as Record<string, unknown> | undefined;
     totalReplays = Number(rRow?.totalReplays ?? 0);
     recentReplays = Number(rRow?.recentReplays ?? 0);
+    replaysLast7d = Number(rRow?.replaysLast7d ?? 0);
     deltaReplays = Number(rRow?.deltaReplays ?? 0);
     totalReplayViews = Number(rRow?.totalReplayViews ?? 0);
     totalReplayBytes = Number(rRow?.totalReplayBytes ?? 0);
+    avgReplayBytes = Number(rRow?.avgReplayBytes ?? 0);
   } catch {
     // Graceful fallback when the `replays` table is not present yet.
   }
@@ -563,9 +570,11 @@ async function summary(
     newPlayers: Number(rows.newPlayers[0]?.n ?? 0),
     totalReplays,
     recentReplays,
+    replaysLast7d,
     deltaReplays,
     totalReplayViews,
     totalReplayBytes,
+    avgReplayBytes,
     modes: rows.modes,
     hands: rows.hands,
     daily: mergeByKey('day', {

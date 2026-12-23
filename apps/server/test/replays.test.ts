@@ -2001,4 +2001,53 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
       legacySqlite.close();
     }
   });
+
+  it('exposes X-Replay-Encoding (full vs delta-v1) on GET/HEAD /replays/:id and /replays/:id/raw with CORS expose headers', async () => {
+    const fullPost = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.230' },
+      body: JSON.stringify(sampleReplayEnvelope({ title: 'Full Header Check' })),
+    });
+    expect(fullPost?.status).toBe(201);
+    const { id: fullId } = (await fullPost!.json()) as { id: string };
+
+    const validStream = encodeFrameDeltas([
+      emptyState(DEFAULT_RULES),
+      startHand(emptyState(DEFAULT_RULES), 19, 0).state,
+    ]);
+    const deltaPost = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.231' },
+      body: JSON.stringify({
+        version: 1,
+        title: 'Delta Header Check',
+        encoding: 'delta-v1',
+        summary: { handsCount: 1, maxFaan: 0, mode: 'online' },
+        compactFrames: validStream,
+        record: { ...sampleReplayEnvelope().record, frames: [] },
+      }),
+    });
+    expect(deltaPost?.status).toBe(201);
+    const { id: deltaId } = (await deltaPost!.json()) as { id: string };
+
+    for (const [id, expectedEncoding] of [
+      [fullId, 'full'],
+      [deltaId, 'delta-v1'],
+    ] as const) {
+      for (const path of [`/replays/${id}`, `/replays/${id}/raw`]) {
+        for (const method of ['GET', 'HEAD'] as const) {
+          const res = await callReplays(env, path, { method });
+          expect(res?.status, `${method} ${path}`).toBe(200);
+          expect(res?.headers.get('X-Replay-Encoding'), `${method} ${path}`).toBe(expectedEncoding);
+          expect(
+            res?.headers.get('Access-Control-Expose-Headers'),
+            `${method} ${path} expose`,
+          ).toContain('X-Replay-Encoding');
+          if (method === 'HEAD') {
+            expect(await res!.text()).toBe('');
+          }
+        }
+      }
+    }
+  });
 });

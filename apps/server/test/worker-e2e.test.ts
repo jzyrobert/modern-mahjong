@@ -473,6 +473,8 @@ describe('full-worker end-to-end integration (index.ts + real LobbyRegistry DO +
     expect(replayGet.status).toBe(200);
     assertHardenedHeaders(replayGet, 'ray-rep-get');
     expect(replayGet.headers.get('ETag')).toBe(replayEtag(created.id));
+    expect(replayGet.headers.get('X-Replay-Encoding')).toBe('full');
+    expect(replayGet.headers.get('Access-Control-Expose-Headers')).toContain('X-Replay-Encoding');
     expect(((await replayGet.json()) as { views: number }).views).toBe(1);
 
     const replay304 = await call(
@@ -495,10 +497,12 @@ describe('full-worker end-to-end integration (index.ts + real LobbyRegistry DO +
       `attachment; filename="mahjong-replay-${created.id}.json"`,
     );
     expect(rawGet.headers.get('ETag')).toBe(replayRawEtag(created.id));
+    expect(rawGet.headers.get('X-Replay-Encoding')).toBe('full');
 
     const rawHead = await call(`/replays/${created.id}/raw`, { method: 'HEAD' }, 'ray-raw-head');
     expect(rawHead.status).toBe(200);
     assertHardenedHeaders(rawHead, 'ray-raw-head');
+    expect(rawHead.headers.get('X-Replay-Encoding')).toBe('full');
     expect(await rawHead.text()).toBe('');
 
     const raw304 = await call(
@@ -590,6 +594,15 @@ describe('full-worker end-to-end integration (index.ts + real LobbyRegistry DO +
     );
     expect(deltaGet.status).toBe(200);
     assertHardenedHeaders(deltaGet, 'ray-rep-delta-get');
+    expect(deltaGet.headers.get('X-Replay-Encoding')).toBe('delta-v1');
+    const deltaHead = await call(
+      `/replays/${createdDelta.id}`,
+      { method: 'HEAD' },
+      'ray-rep-delta-head',
+    );
+    expect(deltaHead.status).toBe(200);
+    expect(deltaHead.headers.get('X-Replay-Encoding')).toBe('delta-v1');
+    expect(await deltaHead.text()).toBe('');
     const deltaFetched = (await deltaGet.json()) as {
       views: number;
       payload: { encoding?: string; summary?: unknown; compactFrames?: unknown };
@@ -647,15 +660,19 @@ describe('full-worker end-to-end integration (index.ts + real LobbyRegistry DO +
     const postSummary = (await postPruneStats.json()) as {
       players: number;
       totalReplays: number;
+      replaysLast7d: number;
       deltaReplays: number;
       totalReplayViews: number;
       totalReplayBytes: number;
+      avgReplayBytes: number;
     };
     expect(postSummary.players).toBe(1);
     expect(postSummary.totalReplays).toBe(2);
+    expect(postSummary.replaysLast7d).toBe(2);
     expect(postSummary.deltaReplays).toBe(1);
     expect(postSummary.totalReplayViews).toBe(2);
     expect(postSummary.totalReplayBytes).toBeGreaterThan(0);
+    expect(postSummary.avgReplayBytes).toBe(Math.round(postSummary.totalReplayBytes / 2));
 
     // 7. Authenticated DELETE /replays/:id through full Worker stack (401 -> 403 -> 200 -> 404).
     const delMissingTok = await call(
