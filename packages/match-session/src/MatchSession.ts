@@ -129,6 +129,7 @@ interface SerializableMatchStats {
 const DEFAULT_BOT_PACE_MS = 3_000;
 const DEFAULT_MAX_SPECTATORS = 50;
 const DEFAULT_ABANDONED_ROOM_TTL_MS = 30 * 60 * 1000;
+const MAX_REVOKED_TOKENS = 64;
 const WIND_ORDER = ['E', 'S', 'W', 'N'] as const;
 const VALID_PHASES = new Set(['waiting', 'dealing', 'turn', 'awaitingClaims', 'resolved']);
 const VALID_BOT_KINDS = new Set<string>(SESSION_BOT_KINDS);
@@ -176,6 +177,8 @@ export interface MatchSessionSnapshot {
   abandonedSinceMs?: number | null;
   /** Accumulated per-seat hand statistics for structured match summaries. */
   matchStats?: SerializableMatchStats;
+  /** Bounded list of reconnect tokens invalidated via `kickSeat` so kicked clients cannot auto-reclaim. */
+  revokedTokens?: string[];
 }
 
 /**
@@ -206,6 +209,7 @@ export class MatchSession {
   private handStartedAtMs: number | null = null;
   private abandonedSinceMs: number | null = null;
   private matchStats: SerializableMatchStats = emptyMatchStats();
+  private revokedTokens: Set<string> = new Set();
   private expectedMatchCode: string | null = null;
   private stateRevision = 0;
   private dissolved = false;
@@ -407,6 +411,7 @@ export class MatchSession {
       handStartedAtMs: this.handStartedAtMs,
       abandonedSinceMs: this.abandonedSinceMs,
       matchStats: cloneMatchStats(this.matchStats),
+      ...(this.revokedTokens.size > 0 ? { revokedTokens: [...this.revokedTokens] } : {}),
     };
   }
 
@@ -426,6 +431,7 @@ export class MatchSession {
     this.matchStats = migrated.matchStats
       ? cloneMatchStats(migrated.matchStats)
       : emptyMatchStats();
+    this.revokedTokens = new Set(migrated.revokedTokens ?? []);
     this.lastEmittedDeadline = null;
     this.dissolved = false;
     for (const seat of SEATS) {
@@ -839,8 +845,19 @@ export class MatchSession {
     this.handStartedAtMs = null;
     this.abandonedSinceMs = null;
     this.matchStats = emptyMatchStats();
+    this.revokedTokens.clear();
     this.dissolved = true;
     this.markDirty();
+  }
+
+  private revokeToken(token: string | null): void {
+    if (!token) return;
+    if (this.revokedTokens.has(token)) return;
+    if (this.revokedTokens.size >= MAX_REVOKED_TOKENS) {
+      const oldest = this.revokedTokens.values().next().value;
+      if (oldest !== undefined) this.revokedTokens.delete(oldest);
+    }
+    this.revokedTokens.add(token);
   }
 
   private hasAnyRoomState(): boolean {
@@ -915,8 +932,10 @@ export class MatchSession {
     if (displayName.length === 0) {
       return [errMsg(connectionId, 'SCHEMA', 'displayName must not be empty')];
     }
+    if (msg.reconnectToken !== undefined && this.revokedTokens.has(msg.reconnectToken)) {
+      return [errMsg(connectionId, 'AUTH', 'reconnect token has been revoked')];
+    }
 
-    this.dissolved = false;
     const out: Outbound[] = [];
     const currentSeat = this.seatFor(connectionId);
 
@@ -943,6 +962,7 @@ export class MatchSession {
           { kind: 'closeConnection', connectionId },
         ];
       }
+      this.dissolved = false;
       this.spectators.add(connectionId);
       out.push(
         {
@@ -969,6 +989,7 @@ export class MatchSession {
       }
       const token = held.reconnectToken ?? this.generateToken();
       held.reconnectToken = token;
+      this.dissolved = false;
       this.refreshAbandonment(this.now());
       return [
         {
@@ -989,6 +1010,7 @@ export class MatchSession {
           { kind: 'closeConnection', connectionId },
         ];
       }
+      this.dissolved = false;
       this.spectators.add(connectionId);
       return [
         {
@@ -1022,6 +1044,7 @@ export class MatchSession {
     }
 
     // Remove from spectator set if a viewer is upgrading into an open seat.
+    this.dissolved = false;
     this.spectators.delete(connectionId);
 
     const token =
@@ -1320,6 +1343,7 @@ export class MatchSession {
 
     const kickedConnId = slot.connectionId;
     const wasHuman = slot.playerId !== null;
+    this.revokeToken(slot.reconnectToken);
     this.seats[seat] = emptySeat();
     this.markDirty();
 
@@ -1832,6 +1856,12 @@ export function migrateMatchSessionSnapshot(raw: unknown): MatchSessionSnapshot 
     };
   }
 
+  const revokedTokens = Array.isArray(raw.revokedTokens)
+    ? raw.revokedTokens
+        .filter((t): t is string => typeof t === 'string' && t.length > 0 && t.length <= 128)
+        .slice(-MAX_REVOKED_TOKENS)
+    : undefined;
+
   return {
     version: 1,
     snapshotVersion: CURRENT_SNAPSHOT_VERSION,
@@ -1844,6 +1874,7 @@ export function migrateMatchSessionSnapshot(raw: unknown): MatchSessionSnapshot 
     handStartedAtMs: asNullableFiniteNumber(raw.handStartedAtMs),
     abandonedSinceMs: asNullableFiniteNumber(raw.abandonedSinceMs),
     matchStats: sanitizeMatchStats(raw.matchStats),
+    ...(revokedTokens && revokedTokens.length > 0 ? { revokedTokens } : {}),
   };
 }
 

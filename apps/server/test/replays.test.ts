@@ -411,7 +411,21 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
       expect(miss?.status).toBe(200);
       expect(batchSpy).toHaveBeenCalled();
 
-      // Wildcard `*` on nonexistent replay still queries D1 and returns 404.
+      // Wildcard `*` on existing replay returns 304 (RFC 9110) without incrementing views;
+      // on nonexistent replay it still queries D1 and returns 404.
+      const existingWildcard = await callReplays(env, `/replays/${id}`, {
+        headers: { 'If-None-Match': '*' },
+      });
+      expect(existingWildcard?.status).toBe(304);
+      expect(existingWildcard?.headers.get('ETag')).toBe(expectedEtag);
+      expect(await existingWildcard!.text()).toBe('');
+
+      const headWildcard = await callReplays(env, `/replays/${id}`, {
+        method: 'HEAD',
+        headers: { 'If-None-Match': '*' },
+      });
+      expect(headWildcard?.status).toBe(304);
+
       const missingWildcard = await callReplays(env, '/replays/AbCdEf1234', {
         headers: { 'If-None-Match': '*' },
       });

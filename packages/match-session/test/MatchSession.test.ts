@@ -2514,4 +2514,53 @@ describe('MatchSession — lifecycle, timers & resilience fixes', () => {
     expect(s.seatForConnection('c1')).toBe(1);
     expect(s.isSpectator('c1')).toBe(false);
   });
+
+  it('revokes kicked reconnectToken across hibernation and allows old host to leave after transferHost without HOST_LEFT', () => {
+    const s = new MatchSession({ botPaceMs: 0 });
+    helloAs(s, 'c0', 'p0', 'HostA');
+    const joinB = helloAs(s, 'c1', 'p1', 'GuestB');
+    const joinC = helloAs(s, 'c2', 'p2', 'GuestC');
+    const bState = pickSends(joinB, 'c1').find((m) => m.t === 'state');
+    const cState = pickSends(joinC, 'c2').find((m) => m.t === 'state');
+    const cToken = cState?.t === 'state' ? cState.reconnectToken : undefined;
+    expect(bState?.t === 'state' && Boolean(bState.reconnectToken)).toBe(true);
+    expect(cToken).toBeTruthy();
+
+    // Kick GuestC -> revokes GuestC's reconnectToken immediately.
+    const kickOut = s.applyClientMessage('c0', { t: 'kickSeat', seat: 2 });
+    expect(pickSends(kickOut, 'c2')[0]).toMatchObject({ t: 'error', code: 'KICKED' });
+
+    // Transfer host A -> B, then A leaves -> must NOT broadcast HOST_LEFT!
+    s.applyClientMessage('c0', { t: 'transferHost', seat: 1 });
+    const leaveA = s.applyClientMessage('c0', { t: 'leave' });
+    expect(pickBroadcasts(leaveA).some((m) => m.t === 'error' && m.code === 'HOST_LEFT')).toBe(
+      false,
+    );
+    expect(s.isDissolved()).toBe(false);
+    expect(s.seatForConnection('c1')).toBe(1);
+
+    // Hibernation snapshot/restore preserves both revokedTokens AND new host B.
+    const restored = new MatchSession({ botPaceMs: 0 });
+    restored.restore(JSON.parse(JSON.stringify(s.snapshot())));
+    restored.reconcileConnections([{ connectionId: 'c1', playerId: 'p1', spectate: false }]);
+
+    // Kicked player attempting to auto-reconnect with revoked token is rejected with AUTH.
+    const staleRejoin = restored.applyClientMessage('c2b', {
+      t: 'hello',
+      playerId: 'p2',
+      displayName: 'GuestC',
+      matchCode: 'X',
+      reconnectToken: cToken,
+    });
+    expect(pickSends(staleRejoin, 'c2b')[0]).toMatchObject({ t: 'error', code: 'AUTH' });
+    expect(restored.seatForConnection('c2b')).toBeNull();
+
+    // New host B retains full host privileges after hibernation wake.
+    const rulesOut = restored.applyClientMessage('c1', {
+      t: 'action',
+      action: { t: 'setRules', rules: { faanMin: 3 } },
+    });
+    expect(pickSends(rulesOut, 'c1').filter((m) => m.t === 'error')).toHaveLength(0);
+    expect(restored.getState().rules.faanMin).toBe(3);
+  });
 });

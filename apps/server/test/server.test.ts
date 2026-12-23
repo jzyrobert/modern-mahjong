@@ -1426,4 +1426,49 @@ describe('MatchRoom DO hardening & lifecycle', () => {
     expect(lobby.players[1]?.connected).toBe(false);
     expect(lobby.players[1]?.isBot).toBe(false);
   });
+
+  it('clears kicked socket state on kickSeat and syncs LobbyRegistry hostName on transferHost + old host leave', async () => {
+    const backing = createFakeDoStorage();
+    const { room, addConn, removeConn, registryCalls } = mountMatchRoom({
+      code: 'MOD01',
+      storage: backing,
+    });
+    const hostA = addConn('cA');
+    const guestB = addConn('cB');
+    const guestC = addConn('cC');
+
+    await room.onMessage(
+      hostA as never,
+      JSON.stringify({ t: 'hello', playerId: 'pA', displayName: 'Alice', matchCode: 'MOD01' }),
+    );
+    await room.onMessage(
+      guestB as never,
+      JSON.stringify({ t: 'hello', playerId: 'pB', displayName: 'Bob', matchCode: 'MOD01' }),
+    );
+    await room.onMessage(
+      guestC as never,
+      JSON.stringify({ t: 'hello', playerId: 'pC', displayName: 'Cara', matchCode: 'MOD01' }),
+    );
+    expect(guestC.state).toEqual({ playerId: 'pC', spectate: false });
+
+    // Host kicks Cara -> Cara's persisted socket state is wiped before closing.
+    await room.onMessage(hostA as never, JSON.stringify({ t: 'kickSeat', seat: 2 }));
+    expect(guestC.closed).toBe(true);
+    expect(guestC.state).toEqual({});
+    removeConn('cC');
+
+    // Host transfers host to Bob -> LobbyRegistry updates hostName to 'Bob'.
+    await room.onMessage(hostA as never, JSON.stringify({ t: 'transferHost', seat: 1 }));
+    const lastReg = registryCalls[registryCalls.length - 1];
+    expect(lastReg?.url.endsWith('/register')).toBe(true);
+    expect((lastReg?.body as { summary?: { hostName?: string } })?.summary?.hostName).toBe('Bob');
+
+    // Old host Alice leaves -> room stays alive (not dissolved) with Bob as host.
+    await room.onMessage(hostA as never, JSON.stringify({ t: 'leave' }));
+    expect(hostA.closed).toBe(true);
+    expect(hostA.state).toEqual({});
+    removeConn('cA');
+    expect(backing.map.size).toBe(1);
+    expect(room.buildLobbySummary()?.hostName).toBe('Bob');
+  });
 });
