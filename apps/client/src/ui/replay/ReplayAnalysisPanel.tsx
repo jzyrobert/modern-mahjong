@@ -19,9 +19,15 @@ import { Tile } from '../Tile';
 import { SheetBody } from '../match/SheetBody';
 import { isWideSheetViewport } from '../match/sheetLayout';
 import { GLASS_SHEET } from '../match/sheetTheme';
+import { formatWaitShapeBadge } from '../match/waitShapeLabels';
 import { GlassButton, GoldButton } from '../menu/MenuButtons';
 import { MENU, TYPE } from '../menu/theme';
-import { GRADE_META, buildReplayReview, findGuessableMove } from './analysisHelpers';
+import {
+  GRADE_META,
+  buildReplayReview,
+  extractOpeningHandEfficiency,
+  findGuessableMove,
+} from './analysisHelpers';
 
 interface ReplayAnalysisPanelProps {
   open: boolean;
@@ -40,7 +46,7 @@ const G = GLASS_SHEET;
  */
 export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps) {
   const { rawFrames, visibleSeqs, cursor, header, pov, goto, pause } = usePlayback();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { width, height } = useWindowDimensions();
   const isDesktop = isWideSheetViewport(width, height);
 
@@ -67,6 +73,10 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
   const allSeatsAccuracy = useMemo(
     () => (open ? compareSeatAccuracy(rawFrames, { includeClaims: true }) : []),
     [open, rawFrames],
+  );
+  const openingEfficiency = useMemo(
+    () => (open ? extractOpeningHandEfficiency(rawFrames, selectedSeat) : null),
+    [open, rawFrames, selectedSeat],
   );
 
   const guessMove = useMemo(
@@ -211,6 +221,53 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                   );
                 })}
               </View>
+
+              {openingEfficiency ? (
+                <View
+                  testID="replay-hand-efficiency"
+                  style={{
+                    marginTop: 2,
+                    paddingTop: 10,
+                    borderTopWidth: 1,
+                    borderTopColor: G.hairline,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: 8,
+                  }}
+                >
+                  <View style={{ gap: 2 }}>
+                    <Text style={TYPE.label}>{t.reviewOpeningEfficiency}</Text>
+                    <Text style={[TYPE.small, { color: G.text }]}>
+                      {openingEfficiency.optimalDrawsToTenpai === 0
+                        ? t.reviewAlreadyTenpai
+                        : openingEfficiency.optimalDrawsToTenpai !== null
+                          ? `${openingEfficiency.optimalDrawsToTenpai} ${t.reviewDrawsToTenpai}`
+                          : openingEfficiency.winTurn !== null
+                            ? `${openingEfficiency.winTurn} ${t.reviewWinInDraws}`
+                            : `${t.reviewTenpaiUnreached} (${openingEfficiency.finalShanten}-shanten)`}
+                    </Text>
+                  </View>
+                  {openingEfficiency.finalWaitShape ? (
+                    <View
+                      testID="replay-efficiency-wait-shape"
+                      style={{
+                        paddingHorizontal: 8,
+                        paddingVertical: 4,
+                        borderRadius: 8,
+                        backgroundColor: MENU.goldTint,
+                        borderWidth: 1,
+                        borderColor: MENU.goldEdge,
+                      }}
+                    >
+                      <Text style={{ fontSize: 11, fontWeight: '800', color: MENU.goldHi }}>
+                        {formatWaitShapeBadge(openingEfficiency.finalWaitShape.kind, locale)}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+              ) : null}
             </View>
 
             {/* Interactive "What Would You Have Done?" practice toggle */}

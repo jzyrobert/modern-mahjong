@@ -989,7 +989,8 @@ function RulesBody({ rules, disabled, onSet }: RulesBodyProps) {
               onPress={() => onSet({ faanMin: n })}
               accessibilityRole="radio"
               accessibilityLabel={`Minimum faan: ${n}`}
-              accessibilityState={{ selected: active, disabled }}
+              accessibilityState={{ selected: active, checked: active, disabled }}
+              aria-checked={active}
               style={({ pressed }) => ({
                 borderWidth: 1,
                 borderColor: active ? COLORS.red : COLORS.hairline,
@@ -1039,7 +1040,8 @@ function RulesBody({ rules, disabled, onSet }: RulesBodyProps) {
               onPress={() => onSet({ turnTimeoutMs: opt.key * 1000 })}
               accessibilityRole="radio"
               accessibilityLabel={`Turn timer: ${opt.label}`}
-              accessibilityState={{ selected: active, disabled }}
+              accessibilityState={{ selected: active, checked: active, disabled }}
+              aria-checked={active}
               style={({ pressed }) => ({
                 flex: 1,
                 borderWidth: 1,
@@ -1096,7 +1098,8 @@ function RulesBody({ rules, disabled, onSet }: RulesBodyProps) {
               onPress={() => onSet({ matchLength: opt.value })}
               accessibilityRole="radio"
               accessibilityLabel={`Match length: ${opt.label}`}
-              accessibilityState={{ selected: active, disabled }}
+              accessibilityState={{ selected: active, checked: active, disabled }}
+              aria-checked={active}
               style={({ pressed }) => ({
                 borderWidth: 1,
                 borderColor: active ? COLORS.red : COLORS.hairline,
@@ -1151,7 +1154,8 @@ function RulesBody({ rules, disabled, onSet }: RulesBodyProps) {
               onPress={() => onSet({ payoutMode: opt.value })}
               accessibilityRole="radio"
               accessibilityLabel={`Payout mode: ${opt.label}`}
-              accessibilityState={{ selected: active, disabled }}
+              accessibilityState={{ selected: active, checked: active, disabled }}
+              aria-checked={active}
               style={({ pressed }) => ({
                 borderWidth: 1,
                 borderColor: active ? COLORS.red : COLORS.hairline,
@@ -1194,7 +1198,8 @@ function RulesBody({ rules, disabled, onSet }: RulesBodyProps) {
               onPress={() => onSet({ faanMax: opt.value })}
               accessibilityRole="radio"
               accessibilityLabel={`Faan cap: ${opt.label}`}
-              accessibilityState={{ selected: active, disabled }}
+              accessibilityState={{ selected: active, checked: active, disabled }}
+              aria-checked={active}
               style={({ pressed }) => ({
                 borderWidth: 1,
                 borderColor: active ? COLORS.red : COLORS.hairline,
@@ -1229,6 +1234,7 @@ function RulesBody({ rules, disabled, onSet }: RulesBodyProps) {
           accessibilityRole="switch"
           accessibilityLabel="Extended HK yaku"
           accessibilityState={{ checked: rules.extendedYaku === true, disabled }}
+          aria-checked={rules.extendedYaku === true}
           style={({ pressed }) => ({
             borderWidth: 1,
             borderColor: rules.extendedYaku ? COLORS.red : COLORS.hairline,

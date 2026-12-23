@@ -1,3 +1,4 @@
+import { DRILL_CATEGORIES, type DrillCategoryId } from '@mahjong/game-logic';
 import { create } from 'zustand';
 
 export interface PuzzleStreakState {
@@ -7,6 +8,8 @@ export interface PuzzleStreakState {
   lastSolvedDate: string | null;
   /** Up to the 90 most recent YYYY-MM-DD daily keys solved. */
   solvedDates: string[];
+  /** Per-category solved counts for Skill Drills (`DRILL_CATEGORIES`). */
+  drillCounts: Partial<Record<DrillCategoryId, number>>;
 }
 
 export const EMPTY_PUZZLE_STREAK: PuzzleStreakState = {
@@ -15,7 +18,10 @@ export const EMPTY_PUZZLE_STREAK: PuzzleStreakState = {
   totalSolved: 0,
   lastSolvedDate: null,
   solvedDates: [],
+  drillCounts: {},
 };
+
+const VALID_DRILL_IDS = new Set<string>(DRILL_CATEGORIES.map((c) => c.id));
 
 const STORAGE_KEY = 'mj.puzzle-streak.v1';
 const MAX_SOLVED_HISTORY = 90;
@@ -61,7 +67,39 @@ export function recordDailyPuzzleSolve(
     totalSolved: prev.totalSolved + 1,
     lastSolvedDate: dateKey,
     solvedDates,
+    drillCounts: prev.drillCounts,
   };
+}
+
+/** Increment the solved count for a Skill Drill category. */
+export function recordDrillSolve(
+  prev: PuzzleStreakState,
+  category: DrillCategoryId,
+): PuzzleStreakState {
+  const current = prev.drillCounts[category] ?? 0;
+  return {
+    ...prev,
+    drillCounts: {
+      ...prev.drillCounts,
+      [category]: current + 1,
+    },
+  };
+}
+
+/** Return the solved count for `category` (0 when none solved yet). */
+export function drillSolvedCount(state: PuzzleStreakState, category: DrillCategoryId): number {
+  return state.drillCounts[category] ?? 0;
+}
+
+function sanitizeDrillCounts(raw: unknown): Partial<Record<DrillCategoryId, number>> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Partial<Record<DrillCategoryId, number>> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (VALID_DRILL_IDS.has(k) && typeof v === 'number' && Number.isFinite(v) && v > 0) {
+      out[k as DrillCategoryId] = Math.floor(v);
+    }
+  }
+  return out;
 }
 
 export function loadPuzzleStreak(): PuzzleStreakState {
@@ -90,6 +128,7 @@ export function loadPuzzleStreak(): PuzzleStreakState {
           : solvedDates.length,
       lastSolvedDate: typeof parsed.lastSolvedDate === 'string' ? parsed.lastSolvedDate : null,
       solvedDates,
+      drillCounts: sanitizeDrillCounts(parsed.drillCounts),
     };
   } catch {
     return EMPTY_PUZZLE_STREAK;
@@ -109,6 +148,7 @@ export function persistPuzzleStreak(state: PuzzleStreakState): void {
 interface PuzzleStreakStore {
   streak: PuzzleStreakState;
   markDailySolved: (dateKey?: string) => void;
+  markDrillSolved: (category: DrillCategoryId) => void;
   reset: () => void;
 }
 
@@ -118,6 +158,12 @@ export const usePuzzleStreak = create<PuzzleStreakStore>((set) => ({
     set((prev) => {
       const next = recordDailyPuzzleSolve(prev.streak, dateKey);
       if (next === prev.streak) return prev;
+      persistPuzzleStreak(next);
+      return { streak: next };
+    }),
+  markDrillSolved: (category) =>
+    set((prev) => {
+      const next = recordDrillSolve(prev.streak, category);
       persistPuzzleStreak(next);
       return { streak: next };
     }),

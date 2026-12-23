@@ -1,14 +1,21 @@
 import {
   type BestDiscardPuzzle,
+  type CategoryDrill,
   type Claim,
   type ClaimOrPassPuzzle,
+  DRILL_CATEGORIES,
+  type DiscardDrill,
+  type DrillCategoryId,
   type FindWaitsPuzzle,
   HONORS,
   type Tile as MTile,
   SUITS,
   type SuitRank,
   type TacticalPuzzle,
+  type WaitReadingDrill,
+  type YakuhaiTimingDrill,
   faceKey,
+  generateCategoryDrill,
   generateTacticalPuzzle,
   sameFace,
   tileId,
@@ -19,14 +26,22 @@ import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
-import { todayDateKey, usePuzzleStreak } from '../../state/puzzle-streak';
+import { drillSolvedCount, todayDateKey, usePuzzleStreak } from '../../state/puzzle-streak';
 import { Tile } from '../Tile';
+import { formatWaitShapeBadge } from '../match/waitShapeLabels';
 import { GlassCard } from '../menu/GlassCard';
 import { LobbyBackdrop } from '../menu/LobbyBackdrop';
 import { GlassButton, GoldButton, Pill } from '../menu/MenuButtons';
 import { ChevronLeftIcon, TrophyIcon } from '../menu/icons';
 import { MENU, TYPE, heading } from '../menu/theme';
 import { formatClaimChoice, gradeClaimChoice } from './claimPuzzleHelpers';
+import {
+  drillSeedKey,
+  formatDrillCategory,
+  gradeDiscardDrill,
+  gradeWaitReadingDrill,
+  gradeYakuhaiDrill,
+} from './drillHelpers';
 
 type Mode =
   | 'daily-discard'
@@ -34,7 +49,8 @@ type Mode =
   | 'daily-claim'
   | 'random-discard'
   | 'random-waits'
-  | 'random-claim';
+  | 'random-claim'
+  | 'skill-drills';
 
 const RANKS: readonly SuitRank[] = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 
@@ -55,15 +71,18 @@ const ALL_34_GROUPS: ReadonlyArray<{ label: string; tiles: readonly MTile[] }> =
  */
 export function PuzzleScreen() {
   const router = useRouter();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { width } = useWindowDimensions();
   const compact = width < 520;
   const dateKey = useMemo(() => todayDateKey(), []);
   const streak = usePuzzleStreak((s) => s.streak);
   const markDailySolved = usePuzzleStreak((s) => s.markDailySolved);
+  const markDrillSolved = usePuzzleStreak((s) => s.markDrillSolved);
 
   const [mode, setMode] = useState<Mode>('daily-discard');
   const [randomSeedCounter, setRandomSeedCounter] = useState(1);
+  const [drillCategory, setDrillCategory] = useState<DrillCategoryId>('wait-reading');
+  const [drillIndex, setDrillIndex] = useState(1);
 
   const puzzle: TacticalPuzzle = useMemo(() => {
     if (mode === 'daily-discard') {
@@ -90,7 +109,16 @@ export function PuzzleScreen() {
     });
   }, [mode, dateKey, randomSeedCounter]);
 
+  const activeDrill: CategoryDrill | null = useMemo(
+    () =>
+      mode === 'skill-drills'
+        ? generateCategoryDrill(drillCategory, drillSeedKey(dateKey, drillIndex))
+        : null,
+    [mode, drillCategory, dateKey, drillIndex],
+  );
+
   const isDaily = mode === 'daily-discard' || mode === 'daily-waits' || mode === 'daily-claim';
+  const isSkillDrills = mode === 'skill-drills';
   const solvedToday = streak.solvedDates.includes(dateKey);
 
   // Best-discard state
@@ -101,13 +129,53 @@ export function PuzzleScreen() {
   // Claim-or-pass state
   const [pickedClaimKind, setPickedClaimKind] = useState<Claim['kind'] | null>(null);
 
-  const switchMode = (next: Mode, bumpSeed = false) => {
-    setMode(next);
-    if (bumpSeed) setRandomSeedCounter((n) => n + 1);
+  const clearAnswers = () => {
     setPickedDiscardKey(null);
     setSelectedWaitKeys([]);
     setWaitsSubmitted(false);
     setPickedClaimKind(null);
+  };
+
+  const switchMode = (next: Mode, bumpSeed = false) => {
+    setMode(next);
+    if (bumpSeed) setRandomSeedCounter((n) => n + 1);
+    clearAnswers();
+  };
+
+  const selectDrillCategory = (next: DrillCategoryId) => {
+    setDrillCategory(next);
+    setDrillIndex(1);
+    clearAnswers();
+  };
+
+  const nextDrill = () => {
+    setDrillIndex((n) => n + 1);
+    clearAnswers();
+  };
+
+  const onPickDrillDiscard = (tile: MTile) => {
+    if (!activeDrill || activeDrill.kind !== 'discard' || pickedDiscardKey !== null) return;
+    const fk = faceKey(tile);
+    setPickedDiscardKey(fk);
+    if (gradeDiscardDrill(activeDrill, fk).isOptimal) {
+      markDrillSolved(activeDrill.category);
+    }
+  };
+
+  const onSubmitDrillWaits = () => {
+    if (!activeDrill || activeDrill.kind !== 'find-waits' || waitsSubmitted) return;
+    setWaitsSubmitted(true);
+    if (gradeWaitReadingDrill(activeDrill, selectedWaitKeys).isExact) {
+      markDrillSolved(activeDrill.category);
+    }
+  };
+
+  const onPickDrillClaim = (kind: Claim['kind']) => {
+    if (!activeDrill || activeDrill.kind !== 'claim-or-pass' || pickedClaimKind !== null) return;
+    setPickedClaimKind(kind);
+    if (gradeYakuhaiDrill(activeDrill, kind).isOptimal) {
+      markDrillSolved(activeDrill.category);
+    }
   };
 
   const onPickClaim = (kind: Claim['kind']) => {
@@ -213,7 +281,13 @@ export function PuzzleScreen() {
 
           {/* Header */}
           <View style={{ gap: 6 }}>
-            <Text style={TYPE.label}>{isDaily ? `Daily · ${dateKey}` : t.randomPractice}</Text>
+            <Text style={TYPE.label}>
+              {isDaily
+                ? `Daily · ${dateKey}`
+                : isSkillDrills
+                  ? `${t.skillDrillsMode} · #${drillIndex}`
+                  : t.randomPractice}
+            </Text>
             <Text accessibilityRole="header" style={heading(compact ? 26 : 34)}>
               {t.dailyPuzzle}
             </Text>
@@ -262,10 +336,77 @@ export function PuzzleScreen() {
               onPress={() => switchMode('random-claim', true)}
               testID="puzzle-mode-random-claim"
             />
+            <ModeChip
+              active={isSkillDrills}
+              label={t.skillDrillsMode}
+              onPress={() => switchMode('skill-drills')}
+              testID="puzzle-mode-skill-drills"
+            />
           </View>
 
-          {/* Puzzle card */}
-          {puzzle.kind === 'best-discard' ? (
+          {/* Skill Drill category selector */}
+          {isSkillDrills ? (
+            <View style={{ gap: 8 }} testID="drill-category-picker">
+              <View
+                accessibilityRole="radiogroup"
+                accessibilityLabel={t.skillDrillsMode}
+                style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}
+              >
+                {DRILL_CATEGORIES.map((cat) => {
+                  const active = drillCategory === cat.id;
+                  const meta = formatDrillCategory(cat.id, locale);
+                  const solved = drillSolvedCount(streak, cat.id);
+                  return (
+                    <ModeChip
+                      key={cat.id}
+                      active={active}
+                      label={`${meta.title} (${solved})`}
+                      onPress={() => selectDrillCategory(cat.id)}
+                      testID={`drill-category-${cat.id}`}
+                    />
+                  );
+                })}
+              </View>
+              <Text style={[TYPE.small, { color: MENU.text2 }]}>
+                {formatDrillCategory(drillCategory, locale).description}
+              </Text>
+            </View>
+          ) : null}
+
+          {/* Puzzle or Skill Drill card */}
+          {activeDrill ? (
+            activeDrill.kind === 'find-waits' ? (
+              <WaitReadingDrillCard
+                drill={activeDrill}
+                selectedWaitKeys={selectedWaitKeys}
+                submitted={waitsSubmitted}
+                onToggle={toggleWaitChoice}
+                onSubmit={onSubmitDrillWaits}
+                onNext={nextDrill}
+                tileW={tileW}
+                tileH={tileH}
+                compact={compact}
+              />
+            ) : activeDrill.kind === 'discard' ? (
+              <DiscardDrillCard
+                drill={activeDrill}
+                pickedDiscardKey={pickedDiscardKey}
+                onPick={onPickDrillDiscard}
+                onNext={nextDrill}
+                tileW={tileW}
+                tileH={tileH}
+              />
+            ) : (
+              <YakuhaiDrillCard
+                drill={activeDrill}
+                pickedKind={pickedClaimKind}
+                onPick={onPickDrillClaim}
+                onNext={nextDrill}
+                tileW={tileW}
+                tileH={tileH}
+              />
+            )
+          ) : puzzle.kind === 'best-discard' ? (
             <BestDiscardCard
               puzzle={puzzle}
               pickedDiscardKey={pickedDiscardKey}
@@ -549,6 +690,7 @@ function FindWaitsCard({
                     onPress={() => onToggle(tile)}
                     accessibilityRole="checkbox"
                     accessibilityState={{ checked: selected }}
+                    aria-checked={selected}
                     accessibilityLabel={`Wait ${tileLabel(tile)}`}
                     style={{
                       padding: 2,
@@ -760,6 +902,455 @@ function ClaimOrPassCard({
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <GoldButton size="sm" onPress={onNextRandom}>
               {t.puzzleNextRandom}
+            </GoldButton>
+          </View>
+        </View>
+      ) : null}
+    </GlassCard>
+  );
+}
+
+function DiscardDrillCard({
+  drill,
+  pickedDiscardKey,
+  onPick,
+  onNext,
+  tileW,
+  tileH,
+}: {
+  drill: DiscardDrill;
+  pickedDiscardKey: number | null;
+  onPick: (tile: MTile) => void;
+  onNext: () => void;
+  tileW: number;
+  tileH: number;
+}) {
+  const { t, locale } = useI18n();
+  const optimalKeys = useMemo(() => new Set(drill.optimalTiles.map(faceKey)), [drill]);
+  const answered = pickedDiscardKey !== null;
+  const isCorrect = answered && optimalKeys.has(pickedDiscardKey);
+  const categoryMeta = formatDrillCategory(drill.category, locale);
+
+  return (
+    <GlassCard style={{ padding: 18, gap: 16 }} testID="drill-card">
+      <View style={{ gap: 4 }}>
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+            flexWrap: 'wrap',
+          }}
+        >
+          <Text style={TYPE.cardTitle}>{categoryMeta.title}</Text>
+          <Pill tone="gold">{t.skillDrillsMode}</Pill>
+        </View>
+        <Text style={TYPE.cardSubtitle}>{drill.prompt}</Text>
+      </View>
+
+      {drill.opponentMelds && drill.opponentMelds.length > 0 ? (
+        <View
+          testID="drill-opponent-context"
+          style={{
+            padding: 12,
+            borderRadius: 10,
+            backgroundColor: 'rgba(177,77,58,0.12)',
+            borderWidth: 1,
+            borderColor: 'rgba(235,143,128,0.35)',
+            gap: 8,
+          }}
+        >
+          <Text style={TYPE.label}>{t.skillDrillsOpponentTable}</Text>
+          <View style={{ gap: 6 }}>
+            <Text style={[TYPE.small, { color: MENU.text2 }]}>{t.skillDrillsOpponentMelds}</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+              {drill.opponentMelds.map((meld, idx) => (
+                <View key={`${meld.kind}-${idx}`} style={{ flexDirection: 'row', gap: 2 }}>
+                  {meld.tiles.map((tile) => (
+                    <Tile key={tileId(tile)} tile={tile} width={28} height={38} />
+                  ))}
+                </View>
+              ))}
+            </View>
+          </View>
+          {drill.opponentDiscards && drill.opponentDiscards.length > 0 ? (
+            <View style={{ gap: 6 }}>
+              <Text style={[TYPE.small, { color: MENU.text2 }]}>
+                {t.skillDrillsOpponentDiscards}
+              </Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
+                {drill.opponentDiscards.map((tile) => (
+                  <Tile key={tileId(tile)} tile={tile} width={28} height={38} />
+                ))}
+              </View>
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+
+      <View
+        testID="puzzle-hand"
+        style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5, justifyContent: 'center' }}
+      >
+        {drill.hand.map((tile) => {
+          const fk = faceKey(tile);
+          const picked = pickedDiscardKey === fk;
+          const isBest = answered && optimalKeys.has(fk);
+          return (
+            <Pressable
+              key={tileId(tile)}
+              disabled={answered}
+              onPress={() => onPick(tile)}
+              accessibilityRole="button"
+              accessibilityLabel={`Discard ${tileLabel(tile)}`}
+              style={({ pressed }) => ({
+                padding: 2,
+                borderRadius: 7,
+                borderWidth: 2,
+                borderColor: isBest
+                  ? '#6dd19c'
+                  : picked
+                    ? '#eb8f80'
+                    : pressed
+                      ? MENU.gold
+                      : 'transparent',
+                transform: [{ translateY: picked || isBest ? -5 : pressed ? -3 : 0 }],
+              })}
+            >
+              <Tile tile={tile} width={tileW} height={tileH} />
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {answered ? (
+        <View
+          testID="puzzle-result"
+          style={{
+            padding: 14,
+            borderRadius: 12,
+            backgroundColor: isCorrect ? 'rgba(58,160,102,0.16)' : 'rgba(177,77,58,0.18)',
+            borderWidth: 1,
+            borderColor: isCorrect ? 'rgba(109,209,156,0.45)' : 'rgba(235,143,128,0.45)',
+            gap: 10,
+          }}
+        >
+          <Text
+            style={{
+              fontSize: 16,
+              fontWeight: '800',
+              color: isCorrect ? '#6dd19c' : '#eb8f80',
+            }}
+          >
+            {isCorrect
+              ? 'Optimal discard!'
+              : `Best discard: ${drill.optimalTiles.map(tileLabel).join(' / ')}`}
+          </Text>
+          <Text style={[TYPE.body, { color: MENU.text }]}>{drill.explanation}</Text>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <GoldButton size="sm" testID="drill-next-button" onPress={onNext}>
+              {t.skillDrillsNext}
+            </GoldButton>
+          </View>
+        </View>
+      ) : null}
+    </GlassCard>
+  );
+}
+
+function WaitReadingDrillCard({
+  drill,
+  selectedWaitKeys,
+  submitted,
+  onToggle,
+  onSubmit,
+  onNext,
+  tileW,
+  tileH,
+  compact,
+}: {
+  drill: WaitReadingDrill;
+  selectedWaitKeys: readonly number[];
+  submitted: boolean;
+  onToggle: (t: MTile) => void;
+  onSubmit: () => void;
+  onNext: () => void;
+  tileW: number;
+  tileH: number;
+  compact: boolean;
+}) {
+  const { t, locale } = useI18n();
+  const expectedSet = useMemo(() => new Set(drill.waits.map(faceKey)), [drill]);
+  const selectedSet = useMemo(() => new Set(selectedWaitKeys), [selectedWaitKeys]);
+  const exactMatch =
+    submitted &&
+    expectedSet.size === selectedSet.size &&
+    [...expectedSet].every((k) => selectedSet.has(k));
+
+  const pickerW = compact ? 28 : 34;
+  const pickerH = compact ? 38 : 47;
+
+  return (
+    <GlassCard style={{ padding: 18, gap: 16 }} testID="drill-card">
+      <View style={{ gap: 4 }}>
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+            flexWrap: 'wrap',
+          }}
+        >
+          <Text style={TYPE.cardTitle}>{formatDrillCategory(drill.category, locale).title}</Text>
+          <Pill tone="gold">{formatWaitShapeBadge(drill.waitShape.kind, locale)}</Pill>
+        </View>
+        <Text style={TYPE.cardSubtitle}>{drill.prompt}</Text>
+      </View>
+
+      <View
+        testID="puzzle-hand"
+        style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5, justifyContent: 'center' }}
+      >
+        {drill.hand.map((tile) => (
+          <Tile key={tileId(tile)} tile={tile} width={tileW} height={tileH} />
+        ))}
+      </View>
+
+      <View style={{ gap: 10 }}>
+        {ALL_34_GROUPS.map((group) => (
+          <View key={group.label} style={{ gap: 6 }}>
+            <Text style={TYPE.label}>{group.label}</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
+              {group.tiles.map((tile) => {
+                const fk = faceKey(tile);
+                const selected = selectedSet.has(fk);
+                const isWait = expectedSet.has(fk);
+                let borderColor = 'transparent';
+                if (submitted) {
+                  if (isWait && selected) borderColor = '#6dd19c';
+                  else if (isWait && !selected) borderColor = MENU.gold;
+                  else if (!isWait && selected) borderColor = '#eb8f80';
+                } else if (selected) {
+                  borderColor = MENU.goldHi;
+                }
+                return (
+                  <Pressable
+                    key={fk}
+                    disabled={submitted}
+                    onPress={() => onToggle(tile)}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: selected }}
+                    aria-checked={selected}
+                    accessibilityLabel={`Wait ${tileLabel(tile)}`}
+                    style={{
+                      padding: 2,
+                      borderRadius: 6,
+                      borderWidth: 2,
+                      borderColor,
+                      backgroundColor: selected ? 'rgba(216,168,90,0.18)' : 'transparent',
+                      opacity: submitted && !isWait && !selected ? 0.35 : 1,
+                    }}
+                  >
+                    <Tile tile={tile} width={pickerW} height={pickerH} />
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        ))}
+      </View>
+
+      {!submitted ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <GoldButton
+            disabled={selectedWaitKeys.length === 0}
+            onPress={onSubmit}
+            testID="puzzle-check-waits"
+          >
+            {`${t.puzzleCheckWaits} (${selectedWaitKeys.length} selected)`}
+          </GoldButton>
+        </View>
+      ) : (
+        <View
+          testID="puzzle-result"
+          style={{
+            padding: 14,
+            borderRadius: 12,
+            backgroundColor: exactMatch ? 'rgba(58,160,102,0.16)' : 'rgba(216,168,90,0.14)',
+            borderWidth: 1,
+            borderColor: exactMatch ? 'rgba(109,209,156,0.45)' : MENU.goldEdge,
+            gap: 10,
+          }}
+        >
+          <Text
+            style={{
+              fontSize: 16,
+              fontWeight: '800',
+              color: exactMatch ? '#6dd19c' : MENU.goldHi,
+            }}
+          >
+            {exactMatch
+              ? `Perfect! Found all ${drill.waits.length} waits.`
+              : `Winning waits (${drill.waits.length}):`}
+          </Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+            {drill.waits.map((w) => (
+              <Tile key={faceKey(w)} tile={w} width={34} height={46} />
+            ))}
+          </View>
+          <Text style={[TYPE.body, { color: MENU.text }]}>{drill.explanation}</Text>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <GoldButton size="sm" testID="drill-next-button" onPress={onNext}>
+              {t.skillDrillsNext}
+            </GoldButton>
+          </View>
+        </View>
+      )}
+    </GlassCard>
+  );
+}
+
+function YakuhaiDrillCard({
+  drill,
+  pickedKind,
+  onPick,
+  onNext,
+  tileW,
+  tileH,
+}: {
+  drill: YakuhaiTimingDrill;
+  pickedKind: Claim['kind'] | null;
+  onPick: (kind: Claim['kind']) => void;
+  onNext: () => void;
+  tileW: number;
+  tileH: number;
+}) {
+  const { t, locale } = useI18n();
+  const answered = pickedKind !== null;
+  const graded = answered ? gradeYakuhaiDrill(drill, pickedKind) : null;
+
+  return (
+    <GlassCard style={{ padding: 18, gap: 16 }} testID="drill-card">
+      <View style={{ gap: 4 }}>
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+            flexWrap: 'wrap',
+          }}
+        >
+          <Text style={TYPE.cardTitle}>{formatDrillCategory(drill.category, locale).title}</Text>
+          <Pill tone="gold">{`Min ${drill.rules.faanMin} faan`}</Pill>
+        </View>
+        <Text style={TYPE.cardSubtitle}>{drill.prompt}</Text>
+      </View>
+
+      <View style={{ alignItems: 'center', gap: 6 }}>
+        <Text style={TYPE.label}>Opponent discarded</Text>
+        <View
+          testID="puzzle-discard-tile"
+          style={{
+            padding: 4,
+            borderRadius: 9,
+            borderWidth: 2,
+            borderColor: MENU.gold,
+            backgroundColor: 'rgba(216,168,90,0.14)',
+          }}
+        >
+          <Tile tile={drill.discardedTile} width={tileW + 4} height={tileH + 6} />
+        </View>
+      </View>
+
+      <View
+        testID="puzzle-hand"
+        style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5, justifyContent: 'center' }}
+      >
+        {drill.hand.map((tile) => (
+          <Tile key={tileId(tile)} tile={tile} width={tileW} height={tileH} />
+        ))}
+      </View>
+
+      <View
+        style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }}
+        testID="puzzle-claim-choices"
+      >
+        {drill.legalClaims.map((kind) => {
+          const picked = pickedKind === kind;
+          const isBest = answered && drill.optimalClaim.kind === kind;
+          return (
+            <Pressable
+              key={kind}
+              disabled={answered}
+              testID={`puzzle-claim-${kind}`}
+              onPress={() => onPick(kind)}
+              accessibilityRole="button"
+              accessibilityLabel={formatClaimChoice(kind)}
+              style={({ pressed }) => ({
+                paddingHorizontal: 16,
+                paddingVertical: 10,
+                borderRadius: 10,
+                borderWidth: 1.5,
+                borderColor: isBest
+                  ? '#6dd19c'
+                  : picked
+                    ? '#eb8f80'
+                    : kind === 'hu'
+                      ? MENU.goldEdge
+                      : MENU.hairline,
+                backgroundColor: isBest
+                  ? 'rgba(58,160,102,0.22)'
+                  : picked
+                    ? 'rgba(177,77,58,0.22)'
+                    : pressed
+                      ? MENU.fillHi
+                      : MENU.fill,
+              })}
+            >
+              <Text
+                style={{
+                  fontSize: 13,
+                  fontWeight: '800',
+                  color: isBest ? '#6dd19c' : picked ? '#eb8f80' : MENU.text,
+                }}
+              >
+                {formatClaimChoice(kind)}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {graded ? (
+        <View
+          testID="puzzle-result"
+          style={{
+            padding: 14,
+            borderRadius: 12,
+            backgroundColor: graded.isOptimal ? 'rgba(58,160,102,0.16)' : 'rgba(177,77,58,0.18)',
+            borderWidth: 1,
+            borderColor: graded.isOptimal ? 'rgba(109,209,156,0.45)' : 'rgba(235,143,128,0.45)',
+            gap: 10,
+          }}
+        >
+          <Text
+            style={{
+              fontSize: 16,
+              fontWeight: '800',
+              color: graded.isOptimal ? '#6dd19c' : '#eb8f80',
+            }}
+          >
+            {graded.isOptimal
+              ? `Optimal call: ${formatClaimChoice(graded.optimalKind)}!`
+              : `Best call was ${formatClaimChoice(graded.optimalKind)}`}
+          </Text>
+          <Text style={[TYPE.body, { color: MENU.text }]}>{drill.explanation}</Text>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <GoldButton size="sm" testID="drill-next-button" onPress={onNext}>
+              {t.skillDrillsNext}
             </GoldButton>
           </View>
         </View>

@@ -1,6 +1,11 @@
 import { type ReplayFrameLike, emptyState, reduce } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
-import { buildReplayReview, findGuessableMove, mapRawSeqToVisibleCursor } from './analysisHelpers';
+import {
+  buildReplayReview,
+  extractOpeningHandEfficiency,
+  findGuessableMove,
+  mapRawSeqToVisibleCursor,
+} from './analysisHelpers';
 
 function buildShortReplayFrames(): ReplayFrameLike[] {
   const s0 = emptyState();
@@ -47,5 +52,26 @@ describe('replay analysisHelpers', () => {
 
     // Other seats have no guessable move on frame 1.
     expect(findGuessableMove(frames, visible, 1, 1)).toBeNull();
+  });
+
+  it('extracts opening hand efficiency on unredacted frames and returns null when redacted', () => {
+    const frames = buildShortReplayFrames();
+
+    // Seat 1 opens with 13 tiles + full draw wall on frame 1.
+    const eff1 = extractOpeningHandEfficiency(frames, 1);
+    expect(eff1).not.toBeNull();
+    expect(eff1?.initialShanten).toBeGreaterThanOrEqual(0);
+    expect(eff1?.finalShanten).toBeLessThanOrEqual(eff1?.initialShanten ?? 8);
+
+    // Dealer (seat 0) reaches 13 tiles after opening discard on frame 2.
+    const eff0 = extractOpeningHandEfficiency(frames, 0);
+    expect(eff0).not.toBeNull();
+
+    // Redacted frames (empty wall) safely return null.
+    const redacted: ReplayFrameLike[] = frames.map((f) => ({
+      ...f,
+      state: { ...f.state, wall: [] },
+    }));
+    expect(extractOpeningHandEfficiency(redacted, 1)).toBeNull();
   });
 });

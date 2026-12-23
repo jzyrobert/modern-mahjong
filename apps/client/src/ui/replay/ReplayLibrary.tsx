@@ -527,6 +527,8 @@ function AutoRecordRibbon({ enabled, onToggle }: { enabled: boolean; onToggle: (
     <Pressable
       onPress={onToggle}
       accessibilityRole="switch"
+      accessibilityState={{ checked: enabled }}
+      aria-checked={enabled}
       accessibilityLabel={`Auto-record replays: ${enabled ? 'on' : 'off'}`}
       style={({ pressed }) => ({
         ...glass({ quiet: true, radius: 14 }),
@@ -1129,7 +1131,8 @@ function FilterBar({
               onPress={() => onFilterChange(opt.id)}
               accessibilityRole="radio"
               accessibilityLabel={`Filter replays: ${opt.label}`}
-              accessibilityState={{ selected: active }}
+              accessibilityState={{ selected: active, checked: active }}
+              aria-checked={active}
               style={({ pressed }) => ({
                 paddingHorizontal: 11,
                 paddingVertical: 6,
