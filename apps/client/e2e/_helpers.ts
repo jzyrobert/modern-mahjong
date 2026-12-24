@@ -57,8 +57,19 @@ export { expect };
  */
 export async function pinPuzzleDate(page: Page, dateKey?: string): Promise<void> {
   const day = dateKey ?? process.env.E2E_PUZZLE_DATE ?? '2026-12-23';
-  // Freezes `Date` only; timers keep running. Call before navigating.
-  await page.clock.setFixedTime(new Date(`${day}T12:00:00`));
+  // Moves the clock without stopping it, unlike `page.clock.setFixedTime`: React
+  // Native animations read `Date`, so on a frozen clock a dialog never closes.
+  await page.addInitScript(
+    (offset) => {
+      const RealDate = Date;
+      const now = () => RealDate.now() + offset;
+      globalThis.Date = new Proxy(RealDate, {
+        construct: (target, args) => Reflect.construct(target, args.length > 0 ? args : [now()]),
+        get: (target, key) => (key === 'now' ? now : Reflect.get(target, key)),
+      });
+    },
+    new Date(`${day}T12:00:00`).getTime() - Date.now(),
+  );
 }
 
 /**
