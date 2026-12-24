@@ -98,7 +98,7 @@ export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,
   retries: process.env.CI ? 2 : 0,
-  reporter: process.env.CI ? [['github'], ['list']] : 'list',
+  reporter: process.env.CI ? [['github'], ['list'], ['html']] : 'list',
   use: {
     baseURL: `http://127.0.0.1:${PW_PORT}`,
     trace: 'retain-on-failure',

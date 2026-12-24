@@ -186,7 +186,7 @@ Once the open PR squash-merges, the default ("one PR = one branch off
    after a merge) and you're testing a stale bundle. Pushing red-on-CI
    burns a CI cycle for nothing.
 2. After opening the PR, **always poll the CI status every ~2 minutes**
-   until every check is green, then squash-merge — don't wait to be told.
+   until `ci-ok` is green, then squash-merge — don't wait to be told.
    The default is "open → poll → merge" as one continuous flow, not
    three separate user-prompted steps. Stop only if the user explicitly
    says to hold the merge (e.g. "wait for me to review", "don't merge
@@ -196,26 +196,27 @@ Once the open PR squash-merges, the default ("one PR = one branch off
    with `method: 'get_check_runs'`. From a local checkout it's:
 
    ```sh
-   until gh pr view <PR> --json statusCheckRollup --jq \
-     '[.statusCheckRollup[] | select(.status != "COMPLETED")] | length == 0' \
-     | grep -q true; do sleep 30; done
+   until s=$(gh pr view <PR> --json statusCheckRollup --jq \
+     '.statusCheckRollup[] | select(.name == "ci-ok" and .status == "COMPLETED") | .conclusion') \
+     && [ -n "$s" ]; do sleep 30; done; echo "ci-ok: $s"
    ```
 
-   The `ci` workflow expands into 9 separate check runs
-   (`changes` → `test` → `build-server` / `e2e-shard (1..4)` → `e2e` /
-   `lighthouse`), so a naive `gh pr view ... --jq '.[].status'` returns a
-   multi-line string and `[ "$status" = "COMPLETED" ]` never matches even
-   when every check is green. Use the "are any checks unfinished?"
-   predicate above, not a single-value equality on a named check. Don't
-   suppress stderr on the poll — that's how `gh pr checks --json` (an
-   invalid flag) silently turned past loops into infinite no-ops.
+   Merge only on `SUCCESS`. `ci-ok` closes every `ci` run on a PR
+   (`changes` → `docs` or `test` → `build-server` / `e2e-shard (1..4)` /
+   `lighthouse` → `ci-ok`) and fails unless every other job passed or was
+   skipped by the path filter. "No unfinished checks" is not the same as
+   green: it is also true of a red PR, and of one whose jobs haven't
+   started. Don't suppress stderr on the poll — that's how
+   `gh pr checks --json` (an invalid flag) silently turned past loops into
+   infinite no-ops.
 
    For PRs that came with a sidecar screenshot branch, delete that
    branch immediately after the squash-merge lands (see "PR screenshots"
    below).
 3. After merge, sync `main` (`git fetch origin main && git reset --hard
    origin/main` is fine on the working branch since it's just been
-   incorporated) and branch off again for the next PR.
+   incorporated) and branch off again for the next PR. Production deploys
+   once the merge commit's own `ci` run on `main` has passed.
 4. Squash-merge by default. The repo's history reads cleanest with one
    commit per PR; the title format is `<change summary> (#NN)` (the GitHub
    default).
@@ -545,10 +546,12 @@ short edge is near the breakpoint and the keyboard opens.
   (Replay Discard Danger Heatmap, Yaku Coaching Targets, `/learn` & `/tiles`
   `zh-HK` i18n — `shard-2`), and `apps/client/e2e/wave16-features.spec.ts`
   (Multi-Hand Replay Match Breakdown & Desktop Tutorial Soft Keep-Outs —
-  `shard-3`). Multi-route Lighthouse CI
-  (`apps/client/lighthouserc.json`) checks `/`, `/learn`, `/tiles`, and
-  `/puzzle`. `.github/dependabot.yml` guards Expo SDK 54 compatibility by
-  ignoring major-version bumps on SDK-pinned Expo/React/Babel packages.
+  `shard-3`). Lighthouse CI checks the routes listed in
+  `apps/client/lighthouserc.json`. `.github/dependabot.yml` guards Expo
+  SDK 54 compatibility by ignoring major bumps of Expo/React/Babel
+  packages, and minor bumps of those the SDK pins to a minor version.
+  `apps/client/src/ci.test.ts` covers that list, the `ci-ok` gate and the
+  shell scripts of the Android workflows.
 
 ## Three.js render layer (`apps/client/src/three/`)
 
