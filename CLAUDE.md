@@ -263,6 +263,11 @@ small specs, drifty for heavy ones. A vitest case
 (`src/playwright-shards.test.ts`) catches duplicate or missing
 assignments before CI does.
 
+A spec that reaches `/puzzle` calls `pinPuzzleDate(page)` from
+`./_helpers` before navigating (the same vitest file enforces it). Deals
+are seeded from today's date, so an unpinned spec can go red overnight;
+`E2E_PUZZLE_DATE=YYYY-MM-DD` replays the pinned specs as of another day.
+
 Pure logic, copy, or refactor PRs that don't reach the client can skip
 the e2e step.
 

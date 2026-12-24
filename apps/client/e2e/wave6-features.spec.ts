@@ -1,4 +1,4 @@
-import { expect, test } from './_helpers';
+import { expect, pinPuzzleDate, test } from './_helpers';
 import { buildSampleReplayAndOpenPlayer, setupReplayPage } from './_helpers-replay';
 
 /**
@@ -17,6 +17,7 @@ test.describe('Wave 6 features: daily puzzle, replay review & extended yaku', ()
   test('daily puzzle (/puzzle): best-discard grading, find-all-waits & random practice', async ({
     page,
   }) => {
+    await pinPuzzleDate(page);
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/');
 

@@ -108,6 +108,21 @@ export function replayMetaEtag(id: string, views: number): string {
   return `"replay-${id}-meta-${views}-v1"`;
 }
 
+/** Compute a fast deterministic entity tag for a `GET /replays` list response. */
+export function replayListEtag(bodyJson: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < bodyJson.length; i++) {
+    const c = bodyJson.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= c ^ (i & 0xff);
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  const hex = (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
+  return `"replays-list-${hex}"`;
+}
+
 /** True iff an HTTP `If-None-Match` header contains the wildcard `*`. */
 function hasWildcardIfNoneMatch(header: string | null): boolean {
   if (!header) return false;
@@ -1056,9 +1071,23 @@ async function listReplays(req: Request, env: ReplaysEnv, requestId: string): Pr
         totalCount: 0,
         hasMore: false,
       };
-      return new Response(JSON.stringify(emptyBody), {
+      const emptyJson = JSON.stringify(emptyBody);
+      const emptyEtag = replayListEtag(emptyJson);
+      const ifNoneMatch = req.headers.get('if-none-match');
+      if (ifNoneMatchMatches(ifNoneMatch, emptyEtag) || hasWildcardIfNoneMatch(ifNoneMatch)) {
+        return new Response(null, {
+          status: 304,
+          headers: {
+            ...CORS_HEADERS,
+            ...SECURITY_HEADERS,
+            'Cache-Control': 'public, max-age=30',
+            ETag: emptyEtag,
+          },
+        });
+      }
+      return new Response(emptyJson, {
         status: 200,
-        headers: JSON_LIST_CACHE_HEADERS,
+        headers: { ...JSON_LIST_CACHE_HEADERS, ETag: emptyEtag },
       });
     }
     logEvent('error', 'replay_list_error', { requestId, limit, offset, error: errText });
@@ -1084,9 +1113,23 @@ async function listReplays(req: Request, env: ReplaysEnv, requestId: string): Pr
     totalCount,
     hasMore: offset + replays.length < totalCount,
   };
-  return new Response(JSON.stringify(body), {
+  const bodyJson = JSON.stringify(body);
+  const etag = replayListEtag(bodyJson);
+  const ifNoneMatch = req.headers.get('if-none-match');
+  if (ifNoneMatchMatches(ifNoneMatch, etag) || hasWildcardIfNoneMatch(ifNoneMatch)) {
+    return new Response(null, {
+      status: 304,
+      headers: {
+        ...CORS_HEADERS,
+        ...SECURITY_HEADERS,
+        'Cache-Control': 'public, max-age=30',
+        ETag: etag,
+      },
+    });
+  }
+  return new Response(bodyJson, {
     status: 200,
-    headers: JSON_LIST_CACHE_HEADERS,
+    headers: { ...JSON_LIST_CACHE_HEADERS, ETag: etag },
   });
 }
 

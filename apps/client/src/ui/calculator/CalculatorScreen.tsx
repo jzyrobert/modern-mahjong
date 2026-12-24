@@ -1,4 +1,5 @@
 import {
+  FAAN_OPTIONS,
   type HandStructureBreakdown,
   type HandUpgradeSuggestion,
   type Tile as MTile,
@@ -16,6 +17,7 @@ import { Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } fro
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
 import { Tile } from '../Tile';
+import { faanLimitNote } from '../faanLimit';
 import { formatYakuTargets } from '../match/coachingHelpers';
 import { formatTenpaiGradeBadge, getTenpaiGradePalette } from '../match/tenpaiPreviewHelpers';
 import { formatWaitShapeBadge } from '../match/waitShapeLabels';
@@ -33,6 +35,7 @@ import {
   appendTileToHand,
   applyHandUpgradeSwap,
   buildCalculatorShareUrl,
+  calculatorFaanCapOptions,
   countTileFaceCopies,
   effectiveHandTileCount,
   evaluateCalculatorNotation,
@@ -195,6 +198,16 @@ export function CalculatorScreen() {
     if (id === 'sou') return t.tilesFamilySou;
     return `${t.tilesFamilyWinds} · ${t.tilesFamilyDragons}`;
   };
+
+  const windOptions = CALCULATOR_WINDS.map((w) => ({
+    id: w,
+    value: w,
+    label: formatCalculatorWind(w, locale),
+  }));
+  const limitNote =
+    evaluation.kind === 'ok' && evaluation.result.mode === 'win'
+      ? faanLimitNote(evaluation.result.faan, evaluation.result.entries, locale)
+      : null;
 
   const handTileW = compact ? 34 : 42;
   const handTileH = Math.round(handTileW * 1.35);
@@ -451,98 +464,59 @@ export function CalculatorScreen() {
                 alignItems: 'flex-start',
               }}
             >
-              {/* Self-draw / Ron */}
-              <View style={{ gap: 6 }}>
-                <Text style={TYPE.label}>{`${t.calcSelfDraw} / ${t.calcRon}`}</Text>
-                <View
-                  accessibilityRole="radiogroup"
-                  accessibilityLabel={`${t.calcSelfDraw} / ${t.calcRon}`}
-                  style={{ flexDirection: 'row', gap: 6 }}
-                >
-                  {(
-                    [
-                      { id: 'selfdraw', value: true, label: t.calcSelfDraw },
-                      { id: 'ron', value: false, label: t.calcRon },
-                    ] as const
-                  ).map((opt) => {
-                    const active = ctx.selfDraw === opt.value;
-                    return (
-                      <Pressable
-                        key={opt.id}
-                        testID={`calculator-win-${opt.id}`}
-                        accessibilityRole="radio"
-                        accessibilityState={{ checked: active, selected: active }}
-                        aria-checked={active}
-                        onPress={() =>
-                          setCtx((prev) => ({
-                            ...prev,
-                            selfDraw: opt.value,
-                            robbingKong: opt.value ? false : prev.robbingKong,
-                            gangReplacementCount: opt.value ? prev.gangReplacementCount : 0,
-                          }))
-                        }
-                        style={chipStyle(active)}
-                      >
-                        <Text style={chipTextStyle(active)}>{opt.label}</Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </View>
-
-              {/* Seat Wind */}
-              <View style={{ gap: 6 }}>
-                <Text style={TYPE.label}>{t.calcSeatWind}</Text>
-                <View
-                  accessibilityRole="radiogroup"
-                  accessibilityLabel={t.calcSeatWind}
-                  style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}
-                >
-                  {CALCULATOR_WINDS.map((w) => {
-                    const active = ctx.seatWind === w;
-                    return (
-                      <Pressable
-                        key={w}
-                        testID={`calculator-seat-wind-${w}`}
-                        accessibilityRole="radio"
-                        accessibilityState={{ checked: active, selected: active }}
-                        aria-checked={active}
-                        onPress={() => setCtx((prev) => ({ ...prev, seatWind: w }))}
-                        style={chipStyle(active)}
-                      >
-                        <Text style={chipTextStyle(active)}>{formatCalculatorWind(w, locale)}</Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </View>
-
-              {/* Prevailing Wind */}
-              <View style={{ gap: 6 }}>
-                <Text style={TYPE.label}>{t.calcPrevailingWind}</Text>
-                <View
-                  accessibilityRole="radiogroup"
-                  accessibilityLabel={t.calcPrevailingWind}
-                  style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}
-                >
-                  {CALCULATOR_WINDS.map((w) => {
-                    const active = ctx.prevailingWind === w;
-                    return (
-                      <Pressable
-                        key={w}
-                        testID={`calculator-round-wind-${w}`}
-                        accessibilityRole="radio"
-                        accessibilityState={{ checked: active, selected: active }}
-                        aria-checked={active}
-                        onPress={() => setCtx((prev) => ({ ...prev, prevailingWind: w }))}
-                        style={chipStyle(active)}
-                      >
-                        <Text style={chipTextStyle(active)}>{formatCalculatorWind(w, locale)}</Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </View>
+              <ChipRadios
+                label={`${t.calcSelfDraw} / ${t.calcRon}`}
+                testIDPrefix="calculator-win"
+                value={ctx.selfDraw}
+                options={[
+                  { id: 'selfdraw', value: true, label: t.calcSelfDraw },
+                  { id: 'ron', value: false, label: t.calcRon },
+                ]}
+                onSelect={(selfDraw) =>
+                  setCtx((prev) => ({
+                    ...prev,
+                    selfDraw,
+                    robbingKong: selfDraw ? false : prev.robbingKong,
+                    gangReplacementCount: selfDraw ? prev.gangReplacementCount : 0,
+                  }))
+                }
+              />
+              <ChipRadios
+                label={t.calcSeatWind}
+                testIDPrefix="calculator-seat-wind"
+                value={ctx.seatWind}
+                options={windOptions}
+                onSelect={(seatWind) => setCtx((prev) => ({ ...prev, seatWind }))}
+              />
+              <ChipRadios
+                label={t.calcPrevailingWind}
+                testIDPrefix="calculator-round-wind"
+                value={ctx.prevailingWind}
+                options={windOptions}
+                onSelect={(prevailingWind) => setCtx((prev) => ({ ...prev, prevailingWind }))}
+              />
+              <ChipRadios
+                label={t.calcFaanMin}
+                testIDPrefix="calculator-faan-min"
+                value={ctx.faanMin}
+                options={FAAN_OPTIONS.map((faan) => ({
+                  id: String(faan),
+                  value: faan,
+                  label: String(faan),
+                }))}
+                onSelect={(faanMin) => setCtx((prev) => ({ ...prev, faanMin }))}
+              />
+              <ChipRadios
+                label={t.calcFaanCap}
+                testIDPrefix="calculator-faan-cap"
+                value={ctx.faanCap}
+                options={calculatorFaanCapOptions(ctx.faanCap).map((cap) => ({
+                  id: String(cap ?? 'none'),
+                  value: cap,
+                  label: cap === null ? t.calcNoFaanCap : String(cap),
+                }))}
+                onSelect={(faanCap) => setCtx((prev) => ({ ...prev, faanCap }))}
+              />
             </View>
 
             {/* Rules switches */}
@@ -683,9 +657,16 @@ export function CalculatorScreen() {
                 >
                   <Pill tone="gold">{t.calcModeWin}</Pill>
                   <Pill tone="gold">{`${evaluation.result.faan} ${t.tenpaiFaanUnit}`}</Pill>
-                  <Pill tone={evaluation.result.meetsFaanMin ? 'success' : 'neutral'}>
-                    {evaluation.result.meetsFaanMin ? t.calcMeetsMinFaan : t.calcBelowMinFaan}
-                  </Pill>
+                  {limitNote ? (
+                    <View testID="calculator-faan-limit">
+                      <Pill>{limitNote}</Pill>
+                    </View>
+                  ) : null}
+                  {ctx.faanMin > 0 ? (
+                    <Pill tone={evaluation.result.meetsFaanMin ? 'success' : 'neutral'}>
+                      {evaluation.result.meetsFaanMin ? t.calcMeetsMinFaan : t.calcBelowMinFaan}
+                    </Pill>
+                  ) : null}
                   <Pill>{`${t.calcPayoutLabel}: +${evaluation.result.winnerPoints}`}</Pill>
                 </View>
 
@@ -1151,6 +1132,49 @@ export function CalculatorScreen() {
           </GlassCard>
         </ScrollView>
       </SafeAreaView>
+    </View>
+  );
+}
+
+/** Labelled single-choice chip row (win type, winds, table faan limits). */
+function ChipRadios<T extends string | number | boolean | null>({
+  label,
+  testIDPrefix,
+  options,
+  value,
+  onSelect,
+}: {
+  label: string;
+  testIDPrefix: string;
+  options: readonly { id: string; value: T; label: string }[];
+  value: T;
+  onSelect: (value: T) => void;
+}) {
+  return (
+    <View style={{ gap: 6 }}>
+      <Text style={TYPE.label}>{label}</Text>
+      <View
+        accessibilityRole="radiogroup"
+        accessibilityLabel={label}
+        style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}
+      >
+        {options.map((opt) => {
+          const active = value === opt.value;
+          return (
+            <Pressable
+              key={opt.id}
+              testID={`${testIDPrefix}-${opt.id}`}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: active, selected: active }}
+              aria-checked={active}
+              onPress={() => onSelect(opt.value)}
+              style={chipStyle(active)}
+            >
+              <Text style={chipTextStyle(active)}>{opt.label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
     </View>
   );
 }

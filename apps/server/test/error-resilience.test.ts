@@ -1,45 +1,6 @@
 import { PROTOCOL_VERSION, REPLAY_MAX_BYTES } from '@mahjong/protocol';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('partyserver', () => {
-  class MockServer {
-    ctx: unknown;
-    env: unknown;
-    name = '';
-    constructor(ctx: unknown, env: unknown) {
-      this.ctx = ctx;
-      this.env = env;
-    }
-    getConnection() {
-      return undefined;
-    }
-    getConnections() {
-      return [];
-    }
-    broadcast() {}
-  }
-
-  async function routePartykitRequest(
-    req: Request,
-    env: Record<string, unknown>,
-  ): Promise<Response | null> {
-    const url = new URL(req.url);
-    const m = /^\/parties\/([^/]+)\/([^/]+)/.exec(url.pathname);
-    if (!m) return null;
-    const bindingName = m[1]!
-      .split('-')
-      .map((part) => part[0]!.toUpperCase() + part.slice(1))
-      .join('');
-    const ns = env[bindingName] as DurableObjectNamespace | undefined;
-    if (!ns) return null;
-    const id = ns.idFromName(m[2]!);
-    const stub = ns.get(id);
-    return stub.fetch(req);
-  }
-
-  return { Server: MockServer, routePartykitRequest };
-});
-
 import worker, {
   type Env,
   resetLobbiesRateLimits,

@@ -1,4 +1,10 @@
-import { FAAN_OPTIONS, type MatchLength, type PayoutMode } from '@mahjong/game-logic';
+import {
+  FAAN_OPTIONS,
+  FAAN_UNCAPPED,
+  type MatchLength,
+  type PayoutMode,
+  faanCapOf,
+} from '@mahjong/game-logic';
 import type { Action, RuleConfig } from '@mahjong/protocol';
 import { createContext, useContext, useState } from 'react';
 import { Pressable, Switch, Text, TextInput, View } from 'react-native';
@@ -111,9 +117,8 @@ const PAYOUT_MODE_OPTIONS: ReadonlyArray<{ value: PayoutMode; label: string }> =
   { value: 'hk-exponential', label: 'HK 2^faan' },
 ];
 
-/** `100` is the wire-safe uncapped ceiling (`faanMaxSchema` accepts 1..100). */
 const FAAN_CAP_OPTIONS: ReadonlyArray<{ value: number; label: string }> = [
-  { value: 100, label: 'No cap' },
+  { value: FAAN_UNCAPPED, label: 'No cap' },
   { value: 8, label: '8' },
   { value: 10, label: '10' },
   { value: 13, label: '13' },
@@ -180,7 +185,7 @@ export function RulePanel({
   const turnTimerOff = rules.turnTimeoutMs === TURN_TIMER_OFF;
   const activeLength: MatchLength = rules.matchLength ?? 'endless';
   const activePayout: PayoutMode = rules.payoutMode ?? 'linear';
-  const activeFaanCap = rules.faanMax === undefined || rules.faanMax >= 100 ? 100 : rules.faanMax;
+  const faanCap = faanCapOf(rules);
   const activeExtendedYaku = rules.extendedYaku === true;
   const activePreset = matchingPresetId(rules);
   const presetOptions: ReadonlyArray<{ value: RulePresetId; label: string }> = RULE_PRESETS.map(
@@ -203,7 +208,7 @@ export function RulePanel({
     extraParts.push(activeLength === 'east' ? 'East (4)' : '4-Wind');
   }
   if (activePayout === 'hk-exponential') extraParts.push('HK 2^faan');
-  if (activeFaanCap < 100) extraParts.push(`cap ${activeFaanCap}`);
+  if (faanCap !== null) extraParts.push(`cap ${faanCap}`);
   if (activeExtendedYaku) extraParts.push('Extended yaku');
   const summary = `Min ${rules.faanMin} faan · ${
     turnTimerOff ? 'no timer' : `${Math.round(rules.turnTimeoutMs / 1000)} s turns`
@@ -425,7 +430,7 @@ export function RulePanel({
                 <Text style={{ fontSize: 12, fontWeight: '700', color: pal.hint }}>
                   {MATCH_LENGTH_OPTIONS.find((o) => o.value === activeLength)?.label} ·{' '}
                   {PAYOUT_MODE_OPTIONS.find((o) => o.value === activePayout)?.label} ·{' '}
-                  {activeFaanCap >= 100 ? 'No cap' : `Cap ${activeFaanCap}`}
+                  {faanCap === null ? 'No cap' : `Cap ${faanCap}`}
                 </Text>
                 <Text style={{ fontSize: 11, fontWeight: '800', color: pal.hint }}>
                   {advancedOpen ? '▴' : '▾'}
@@ -459,7 +464,7 @@ export function RulePanel({
                   <ChipRadioGroup
                     groupLabel="Faan cap"
                     options={FAAN_CAP_OPTIONS}
-                    value={activeFaanCap}
+                    value={faanCap ?? FAAN_UNCAPPED}
                     disabled={disabled}
                     onSelect={(faanMax) => set({ faanMax })}
                   />

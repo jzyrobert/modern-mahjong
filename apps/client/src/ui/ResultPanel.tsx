@@ -1,5 +1,5 @@
 import type { Action, Tile as MTile, Seat } from '@mahjong/game-logic';
-import { nextDealer, sameTile, seatWindFor, tileId } from '@mahjong/game-logic';
+import { nextDealer, sameTile, tileId } from '@mahjong/game-logic';
 import { type Href, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -13,7 +13,7 @@ import { RulePanel } from './RulePanel';
 import { ScoringBreakdownModal } from './ScoringBreakdownModal';
 import { Tile } from './Tile';
 import { GhostButton, PrimaryButton } from './buttons';
-import { buildCalculatorPathFromHand } from './calculator/calculatorHelpers';
+import { buildCalculatorPathFromState } from './calculator/calculatorHelpers';
 import { COLORS } from './colors';
 import { MatchSummaryModal } from './match/MatchSummaryModal';
 import { MeldStrip } from './match/MeldStrip';
@@ -81,17 +81,7 @@ export function ResultPanel({
   const openWinInCalculator =
     r.kind === 'win'
       ? () => {
-          const path = buildCalculatorPathFromHand({
-            concealed: state.hands[r.winner],
-            melds: state.melds[r.winner],
-            winningTile: r.tile,
-            selfDraw: r.selfDraw,
-            seatWind: seatWindFor(r.winner, state.dealer),
-            prevailingWind: state.prevailingWind,
-            extendedYaku: Boolean(state.rules.extendedYaku),
-            hkExponential: state.rules.payoutMode === 'hk-exponential',
-          });
-          router.push(path as Href);
+          router.push(buildCalculatorPathFromState(state, r.winner) as Href);
         }
       : undefined;
   const onRematch = isHost

@@ -4,6 +4,7 @@ import {
   type Event as EngineEvent,
   type GameState,
   IllegalActionError,
+  type RuleConfig,
   SEATS,
   type Seat,
   emptyState,
@@ -40,6 +41,8 @@ export interface ReplayFixtureOptions {
   startedAt?: number;
   /** Milliseconds between consecutive frames (autoplay pacing). */
   frameGapMs?: number;
+  /** Table rules layered over the solo defaults. */
+  rules?: Partial<RuleConfig>;
 }
 
 export const FIXTURE_NAMES: readonly string[] = ['Robert', 'Mei Ling', 'Kwok Fai', 'Siu Yin'];
@@ -66,7 +69,7 @@ export function buildReplayFixture(opts: ReplayFixtureOptions = {}): ReplayRecor
   const localSeat: Seat = opts.localSeat ?? 0;
   const gap = opts.frameGapMs ?? DEFAULT_FRAME_GAP_MS;
 
-  let state: GameState = emptyState(soloRulesFrom());
+  let state: GameState = emptyState({ ...soloRulesFrom(), ...opts.rules });
   const frames: ReplayFrame[] = [{ seq: 0, ts: 0, state, events: [] }];
   const apply = (action: Action): EngineEvent[] => {
     const next = reduce(state, action);

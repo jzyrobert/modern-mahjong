@@ -8,7 +8,7 @@ import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { Tile } from '../Tile';
-import { formatCalculatorWind } from '../calculator/calculatorHelpers';
+import { buildCalculatorPathFromHand, formatCalculatorWind } from '../calculator/calculatorHelpers';
 import { MENU, TYPE } from '../menu/theme';
 import { ClaimComparisonCard } from '../replay/ClaimComparisonCard';
 import { buildPuzzleClaimComparison } from '../replay/claimCompareHelpers';
@@ -118,7 +118,10 @@ export function ClaimChallenge({
         <PuzzleResult
           correct={graded.isOptimal}
           summary={`${graded.isOptimal ? t.puzzleOptimalCall : t.puzzleBestCall} ${label(call.kind)}`}
-          hand={puzzle.hand}
+          calculatorPath={buildCalculatorPathFromHand({
+            concealed: puzzle.hand,
+            rules: puzzle.rules,
+          })}
           daily={daily}
           drill={drill}
           onNext={onNext}

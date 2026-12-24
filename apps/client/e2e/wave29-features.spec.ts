@@ -1,4 +1,4 @@
-import { expect, test } from './_helpers';
+import { expect, pinPuzzleDate, test } from './_helpers';
 
 /**
  * End-to-end coverage for Wave 29 user-facing features (PR #565):
@@ -119,6 +119,7 @@ test.describe('Wave 29 features: live room preview pill & ClaimComparisonCard', 
   test('/puzzle Claim-or-Pass renders ClaimComparisonCard when a non-optimal call is chosen', async ({
     page,
   }) => {
+    await pinPuzzleDate(page);
     const errors: string[] = [];
     page.on('console', (m) => {
       if (m.type() === 'error') errors.push(m.text());

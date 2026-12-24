@@ -1,4 +1,4 @@
-import { expect, test } from './_helpers';
+import { expect, pinPuzzleDate, test } from './_helpers';
 
 /**
  * End-to-end coverage for Wave 26 user-facing features (PR #555):
@@ -148,6 +148,9 @@ test.describe('Wave 26 features: /calculator hand upgrades, situational win togg
   test('/puzzle "Score the Hand!" practice mode deep-links to /calculator with exact faan parity', async ({
     page,
   }) => {
+    // That day's practice hand scores 27 faan before the quiz's 13-faan limit,
+    // so parity only holds when the deep link carries the cap.
+    await pinPuzzleDate(page, '2026-12-24');
     const errors: string[] = [];
     page.on('console', (m) => {
       if (m.type() === 'error') errors.push(m.text());
@@ -183,6 +186,16 @@ test.describe('Wave 26 features: /calculator hand upgrades, situational win togg
     const winResult = page.getByTestId('calculator-mode-win');
     await expect(winResult).toBeVisible({ timeout: 15_000 });
     expect(await readFaanTotal(winResult)).toBe(expectedFaan);
+    await expect(page.getByTestId('calculator-faan-cap-13')).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await expect(page.getByTestId('calculator-faan-limit')).toHaveText('Limit · 27 before cap');
+
+    // Lifting the cap shows the raw total and drops the explanation.
+    await page.getByTestId('calculator-faan-cap-none').click();
+    expect(await readFaanTotal(winResult)).toBe(27);
+    await expect(page.getByTestId('calculator-faan-limit')).toHaveCount(0);
 
     expect(errors).toEqual([]);
   });
