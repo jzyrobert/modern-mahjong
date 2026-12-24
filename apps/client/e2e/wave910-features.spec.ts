@@ -1,4 +1,4 @@
-import { expect, test } from './_helpers';
+import { expect, pinPuzzleDate, test } from './_helpers';
 import { buildSampleReplayAndOpenPlayer, setupReplayPage } from './_helpers-replay';
 
 /**
@@ -22,6 +22,7 @@ test.describe('Wave 9–10 features: skill drills, opening-hand efficiency & sho
   test('skill drills (/puzzle): cycles categories, grades defense & increments solved count', async ({
     page,
   }) => {
+    await pinPuzzleDate(page);
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/puzzle');
     await expect(page.getByTestId('puzzle-screen')).toBeVisible();

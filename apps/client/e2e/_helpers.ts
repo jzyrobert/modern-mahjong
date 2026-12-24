@@ -49,6 +49,19 @@ export const test = base.extend({
 export { expect };
 
 /**
+ * Pin the local calendar day a `/puzzle` spec runs on. Every daily and practice
+ * deal is seeded from today's date, so an unpinned spec meets a new hand each
+ * midnight and can go red on a day nobody touched the code. Pass `dateKey` only
+ * when the test needs that day's deal; run with `E2E_PUZZLE_DATE=YYYY-MM-DD` to
+ * replay all the others as of another day.
+ */
+export async function pinPuzzleDate(page: Page, dateKey?: string): Promise<void> {
+  const day = dateKey ?? process.env.E2E_PUZZLE_DATE ?? '2026-12-23';
+  // Freezes `Date` only; timers keep running. Call before navigating.
+  await page.clock.setFixedTime(new Date(`${day}T12:00:00`));
+}
+
+/**
  * Wipe any leftover replay records from `localStorage` on next
  * navigation. `localStorage` is shared across specs within the same
  * browser context, so specs that assert on the post-save record count

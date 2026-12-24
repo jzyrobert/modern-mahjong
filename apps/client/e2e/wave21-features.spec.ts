@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { expect, test } from './_helpers';
+import { expect, pinPuzzleDate, test } from './_helpers';
 
 /**
  * End-to-end coverage for Wave 21 user-facing features (PR #534):
@@ -19,6 +19,7 @@ test.describe('Wave 21 features: /puzzle discard comparison & local .json replay
   test('best-discard puzzle renders side-by-side "Why was the optimal discard better?" card', async ({
     page,
   }) => {
+    await pinPuzzleDate(page);
     const errors: string[] = [];
     page.on('console', (m) => {
       if (m.type() === 'error') errors.push(m.text());

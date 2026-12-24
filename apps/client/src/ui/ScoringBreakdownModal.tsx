@@ -6,6 +6,7 @@ import { useI18n } from '../i18n';
 import { Modal } from './Modal';
 import { Tile } from './Tile';
 import { COLORS } from './colors';
+import { faanLimitNote } from './faanLimit';
 import { SheetBody } from './match/SheetBody';
 import { type SheetPalette, type SheetTheme, microLabel, sheetPalette } from './match/sheetTheme';
 import { resolveScoreRuleTooltip } from './scoreRuleTooltip';
@@ -35,7 +36,8 @@ interface ScoringBreakdownModalProps {
  * Each row
  * carries the pattern name (Chinese), english gloss, the tiles that
  * triggered it (rendered as small face-up `<Tile>`s), and the faan
- * delta. A total row at the bottom sums to `result.faan`.
+ * delta. The total row at the bottom shows `result.faan`, with a note
+ * when the table's faan cap cut it below the sum of the rows.
  *
  * Opens via `ResultPanel` when the active result is a win.
  */
@@ -49,6 +51,8 @@ export function ScoringBreakdownModal({
   fromName,
 }: ScoringBreakdownModalProps) {
   const { winner, from, selfDraw, tile, faan, breakdown } = result;
+  const { locale } = useI18n();
+  const limitNote = faanLimitNote(faan, breakdown, locale);
   const glass = theme === 'glass';
   const P = sheetPalette(theme);
   return (
@@ -128,6 +132,21 @@ export function ScoringBreakdownModal({
               >
                 Total
               </Text>
+              {limitNote ? (
+                <Text
+                  testID="breakdown-limit"
+                  style={{
+                    flex: 1,
+                    paddingHorizontal: 10,
+                    textAlign: 'right',
+                    fontSize: 12,
+                    fontWeight: '600',
+                    color: glass ? P.text2 : COLORS.ink3,
+                  }}
+                >
+                  {limitNote}
+                </Text>
+              ) : null}
               <Text
                 style={{
                   fontSize: glass ? 18 : 14,

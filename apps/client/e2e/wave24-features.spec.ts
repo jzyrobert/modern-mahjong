@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { type GameState, encodeFrameDeltas } from '@mahjong/game-logic';
-import { expect, test } from './_helpers';
+import { expect, pinPuzzleDate, test } from './_helpers';
 
 /**
  * End-to-end coverage for Wave 24 user-facing features (PR #546):
@@ -38,6 +38,7 @@ test.describe('Wave 24 features: /puzzle Explore in Calculator & delta-v1 compac
   test('/puzzle "Explore in Calculator" opens /calculator?h=... with live evaluation', async ({
     page,
   }) => {
+    await pinPuzzleDate(page);
     const errors: string[] = [];
     page.on('console', (m) => {
       if (m.type() === 'error') errors.push(m.text());

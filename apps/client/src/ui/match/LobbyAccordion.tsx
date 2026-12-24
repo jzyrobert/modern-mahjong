@@ -1,5 +1,5 @@
 import type { Action, MatchLength, PayoutMode, Seat } from '@mahjong/game-logic';
-import { FAAN_OPTIONS, SEATS } from '@mahjong/game-logic';
+import { FAAN_OPTIONS, FAAN_UNCAPPED, SEATS, faanCapOf } from '@mahjong/game-logic';
 import {
   type PublicPlayer,
   type RuleConfig,
@@ -911,7 +911,7 @@ function RulesBody({ rules, disabled, onSet }: RulesBodyProps) {
   const secs = timerOff ? 0 : Math.round(rules.turnTimeoutMs / 1000);
   const activeLength: MatchLength = rules.matchLength ?? 'endless';
   const activePayout: PayoutMode = rules.payoutMode ?? 'linear';
-  const activeFaanCap = rules.faanMax === undefined || rules.faanMax >= 100 ? 100 : rules.faanMax;
+  const activeFaanCap = faanCapOf(rules) ?? FAAN_UNCAPPED;
   const activePreset = matchingPresetId(rules);
   return (
     <View style={{ gap: 8 }}>
@@ -1184,7 +1184,7 @@ function RulesBody({ rules, disabled, onSet }: RulesBodyProps) {
         })}
         {(
           [
-            { value: 100, label: 'No cap' },
+            { value: FAAN_UNCAPPED, label: 'No cap' },
             { value: 8, label: 'Cap 8' },
             { value: 10, label: 'Cap 10' },
             { value: 13, label: 'Cap 13' },
