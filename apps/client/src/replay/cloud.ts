@@ -15,6 +15,7 @@ import {
   REPLAY_MAX_BYTES,
   REPLAY_MAX_FRAMES,
   cloudReplayDeleteResponseSchema,
+  publicReplayHeader,
 } from '@mahjong/protocol';
 import { toHttpHost } from '../net/quick-match';
 import { saveReplayDeleteToken } from './deleteTokens';
@@ -174,7 +175,7 @@ export function encodeCloudReplayPayload(
     ...(title !== undefined ? { title } : {}),
     summary: summarizeReplayForCloud(record),
     record: {
-      header: record.header,
+      header: publicReplayHeader(record.header),
       frames: [],
       bookmarks: record.bookmarks,
     },

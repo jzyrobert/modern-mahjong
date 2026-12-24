@@ -796,6 +796,34 @@ export const cloudReplaySummarySchema = z
 
 export type CloudReplaySummary = z.infer<typeof cloudReplaySummarySchema>;
 
+function dropPlayerId(player: unknown): unknown {
+  if (typeof player !== 'object' || player === null) return player;
+  const { playerId: _playerId, ...rest } = player as Record<string, unknown>;
+  return rest;
+}
+
+/**
+ * Strip persistent device ids from a replay header. Clients used to record them,
+ * but nothing reads them, and a hello naming someone else's id can claim their seat.
+ */
+export function dropReplayPlayerIds<H extends object>(header: H): H {
+  const { localPlayerId: _localPlayerId, ...rest } = header as Record<string, unknown>;
+  const { players } = rest;
+  if (typeof players === 'object' && players !== null) {
+    rest.players = Object.fromEntries(
+      Object.entries(players).map(([seat, player]) => [seat, dropPlayerId(player)]),
+    );
+  }
+  return rest as H;
+}
+
+/** The replay header anyone may see: no device ids, and no code to a possibly private room. */
+export function publicReplayHeader<H extends { matchCode: string; joinKind: string }>(
+  header: H,
+): H {
+  return { ...dropReplayPlayerIds(header), matchCode: header.joinKind.toUpperCase() };
+}
+
 function isNonEmptyCompactFrames(value: unknown): boolean {
   if (Array.isArray(value)) return value.length > 0;
   if (typeof value === 'object' && value !== null) return Object.keys(value).length > 0;

@@ -20,7 +20,6 @@ function makeRecord(overrides: Partial<ReplayRecord['header']> = {}): ReplayReco
       startedAt: 1700000000000,
       endedAt: 1700000060000,
       durationMs: 60000,
-      localPlayerId: 'p1',
       localSeat: 0,
       localDisplayName: 'Tester',
       players: { 0: null, 1: null, 2: null, 3: null },

@@ -17,7 +17,6 @@ import type { Event as EngineEvent, GameState, RuleConfig, Seat } from '@mahjong
 export type ReplayJoinKind = 'online' | 'solo' | 'lan';
 
 export interface ReplayPlayerMeta {
-  playerId: string;
   displayName: string;
   isBot: boolean;
 }
@@ -33,8 +32,6 @@ export interface ReplayHeader {
   /** Wall-clock ms when the recorder finalised the record. */
   endedAt: number;
   durationMs: number;
-  /** identity.getPlayerId() captured at record time. */
-  localPlayerId: string;
   /** The seat the local player occupied — or 'spectator' if they were watching. */
   localSeat: Seat | 'spectator';
   /** identity.getDisplayName() captured at record time. */

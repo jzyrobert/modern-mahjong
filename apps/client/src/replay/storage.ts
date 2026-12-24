@@ -1,3 +1,4 @@
+import { dropReplayPlayerIds } from '@mahjong/protocol';
 import { fromByteArray, toByteArray } from 'base64-js';
 import { Gunzip, gzipSync, strFromU8, strToU8 } from 'fflate';
 import type { ReplayEnvelope, ReplayHeader, ReplayRecord } from './types';
@@ -132,7 +133,8 @@ export function loadRecord(id: string): ReplayRecord | null {
     const raw = localStorage.getItem(recordKey(id));
     if (!raw) return null;
     const parsed = decodeEnvelope(raw);
-    return parsed ? parsed.record : null;
+    // Records saved by older builds carry player ids that must not be exported or shared.
+    return parsed ? { ...parsed.record, header: dropReplayPlayerIds(parsed.record.header) } : null;
   } catch {
     return null;
   }

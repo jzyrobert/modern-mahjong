@@ -11,7 +11,6 @@ function header(scoreboard: Record<Seat, number>, localSeat: Seat | 'spectator' 
     startedAt: 0,
     endedAt: 0,
     durationMs: 0,
-    localPlayerId: 'p0',
     localSeat,
     localDisplayName: 'You',
     players: { 0: null, 1: null, 2: null, 3: null },
