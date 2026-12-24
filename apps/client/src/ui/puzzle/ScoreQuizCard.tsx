@@ -4,6 +4,7 @@ import { Pressable, Text, View, useWindowDimensions } from 'react-native';
 import { useI18n } from '../../i18n';
 import { Tile } from '../Tile';
 import { formatDecomposedGroupLabel } from '../calculator/calculatorHelpers';
+import { faanLimitNote } from '../faanLimit';
 import { MENU, TYPE } from '../menu/theme';
 import { resolveScoreRuleTooltip } from '../scoreRuleTooltip';
 import { type ChallengeActions, PuzzleResult } from './PuzzleResult';
@@ -25,6 +26,7 @@ export function ScoreQuizCard({
   const [expandedRuleKey, setExpandedRuleKey] = useState<string | null>(null);
   const answered = pickedFaan !== null;
   const graded = answered ? gradeScoreQuizChoice(quiz, pickedFaan) : null;
+  const limitNote = faanLimitNote(quiz.correctFaan, quiz.breakdown, locale);
   const badges = buildScoreQuizContextBadges(quiz, locale);
   if (quiz.lastTile) badges.push(`${t.puzzleWall} · 0`);
   const { width } = useWindowDimensions();
@@ -204,10 +206,9 @@ export function ScoreQuizCard({
         <PuzzleResult
           correct={graded.isCorrect}
           close={Math.abs(graded.pickedFaan - quiz.correctFaan) === 1}
-          summary={`${graded.isCorrect ? t.puzzleScoreQuizCorrect : t.puzzleScoreQuizWrongPrefix} ${quiz.correctFaan} ${t.tenpaiFaanUnit}`}
+          summary={`${graded.isCorrect ? t.puzzleScoreQuizCorrect : t.puzzleScoreQuizWrongPrefix} ${quiz.correctFaan} ${t.tenpaiFaanUnit}${limitNote ? ` (${limitNote})` : ''}`}
           daily={daily}
-          hand={quiz.concealed}
-          path={buildScoreQuizCalculatorPath(quiz)}
+          calculatorPath={buildScoreQuizCalculatorPath(quiz)}
           onNext={onNext}
         >
           <View style={{ gap: 6 }}>

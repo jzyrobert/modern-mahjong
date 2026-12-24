@@ -18,9 +18,11 @@ import {
   DEFAULT_RULES,
   type FaanBreakdown,
   type GameState,
+  HK_LIMIT_FAAN,
   type RuleConfig,
   type Seat,
   emptyState,
+  faanCapOf,
 } from './state.js';
 import {
   type Copy,
@@ -1125,7 +1127,7 @@ export function generatePatternQuiz(seedOrDateKey: string | number): PatternQuiz
   const rules: RuleConfig = {
     ...DEFAULT_RULES,
     faanMin: 0,
-    faanMax: 13,
+    faanMax: HK_LIMIT_FAAN,
     allowSevenPairs: true,
     allowThirteenOrphans: true,
     extendedYaku,
@@ -1168,7 +1170,12 @@ export function generatePatternQuiz(seedOrDateKey: string | number): PatternQuiz
   if (!decomposition) {
     throw new Error(`generatePatternQuiz: failed to decompose winning hand for ${rule.name}`);
   }
-  const choices = buildPlausibleFaanChoices(scored.faan, rules.faanMin, rules.faanMax ?? 13, rand);
+  const choices = buildPlausibleFaanChoices(
+    scored.faan,
+    rules.faanMin,
+    faanCapOf(rules) ?? HK_LIMIT_FAAN,
+    rand,
+  );
   const summary = scored.breakdown.map((b) => `${b.name} (+${b.faan})`).join(' · ');
   const explanation = `${scored.faan} faan: ${summary}`;
   const { difficulty, tacticalTag } = classifyPatternQuizMeta(

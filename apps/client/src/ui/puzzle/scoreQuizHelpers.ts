@@ -1,4 +1,4 @@
-import { type PatternQuiz, generatePatternQuiz } from '@mahjong/game-logic';
+import { type PatternQuiz, faanCapOf, generatePatternQuiz } from '@mahjong/game-logic';
 import type { Locale } from '../../i18n';
 import { buildCalculatorPathFromHand, formatCalculatorWind } from '../calculator/calculatorHelpers';
 
@@ -39,6 +39,7 @@ const CONTEXT_LABELS: Record<
     kongBloom: string;
     doubleKong: string;
     extended: string;
+    limit: (cap: number) => string;
   }
 > = {
   en: {
@@ -51,6 +52,7 @@ const CONTEXT_LABELS: Record<
     kongBloom: 'Kong replacement (槓上開花)',
     doubleKong: 'Double kong (槓上槓)',
     extended: 'Extended HK yaku',
+    limit: (cap) => `${cap}-faan limit`,
   },
   'zh-HK': {
     selfDraw: '自摸',
@@ -62,6 +64,7 @@ const CONTEXT_LABELS: Record<
     kongBloom: '槓上開花',
     doubleKong: '槓上槓',
     extended: '擴展港式番種',
+    limit: (cap) => `${cap} 番封頂`,
   },
   'zh-Hans': {
     selfDraw: '自摸',
@@ -73,6 +76,7 @@ const CONTEXT_LABELS: Record<
     kongBloom: '杠上开花',
     doubleKong: '杠上杠',
     extended: '扩展港式番种',
+    limit: (cap) => `${cap} 番封顶`,
   },
 };
 
@@ -89,6 +93,8 @@ export function buildScoreQuizContextBadges(quiz: PatternQuiz, locale: Locale): 
   if (quiz.gangReplacementCount >= 2) badges.push(L.doubleKong);
   else if (quiz.gangReplacementCount === 1) badges.push(L.kongBloom);
   if (quiz.rules.extendedYaku) badges.push(L.extended);
+  const cap = faanCapOf(quiz.rules);
+  if (cap !== null) badges.push(L.limit(cap));
   return badges;
 }
 
@@ -101,8 +107,7 @@ export function buildScoreQuizCalculatorPath(quiz: PatternQuiz): string {
     selfDraw: quiz.selfDraw,
     seatWind: quiz.seatWind,
     prevailingWind: quiz.prevailingWind,
-    extendedYaku: Boolean(quiz.rules.extendedYaku),
-    hkExponential: quiz.rules.payoutMode === 'hk-exponential',
+    rules: quiz.rules,
     lastTile: quiz.lastTile,
     robbingKong: quiz.robbingKong,
     gangReplacementCount: quiz.gangReplacementCount,

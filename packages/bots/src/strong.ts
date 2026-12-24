@@ -17,6 +17,7 @@ import {
   createDangerEvaluationCache,
   estimateOpponentThreatFromContext,
   evaluateTileDangerWithCache,
+  faanCapOf,
   faceKey,
   gradeTenpaiHand,
   isTerminalOrHonor,
@@ -306,8 +307,8 @@ export const strongBot: Bot<'strong'> = {
     // - BALANCED: moderate threat or 1-shanten
     const isExponential = pub.rules.payoutMode === 'hk-exponential';
     const soloLiability = pub.rules.discarderPaysAll !== false;
-    const capRiskScale =
-      pub.rules.faanMax !== undefined ? Math.min(1.4, 0.7 + pub.rules.faanMax * 0.06) : 1.35;
+    const cap = faanCapOf(pub.rules);
+    const capRiskScale = cap === null ? 1.35 : Math.min(1.4, 0.7 + cap * 0.06);
     const expDangerMult = isExponential
       ? soloLiability
         ? 1.25 * capRiskScale

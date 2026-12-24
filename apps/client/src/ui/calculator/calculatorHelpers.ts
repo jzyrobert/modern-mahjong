@@ -3,6 +3,8 @@ import {
   DEFAULT_RULES,
   type DecomposedGroup,
   type DiscardOutcomeSimulation,
+  FAAN_OPTIONS,
+  FAAN_UNCAPPED,
   type GameState,
   HONORS,
   type HandStructureBreakdown,
@@ -21,12 +23,14 @@ import {
   describeHandStructure,
   emptyState,
   evaluateCustomHand,
+  faanCapOf,
   faceKey,
   formatHandNotation,
   gradeTenpaiHand,
   normalizeHandNotation,
   parseHandNotation,
   sameTile,
+  seatWindFor,
   simulateDiscardOutcome,
 } from '@mahjong/game-logic';
 import type { Locale } from '../../i18n';
@@ -145,6 +149,10 @@ export interface CalculatorContext {
   selfDraw: boolean;
   seatWind: Wind;
   prevailingWind: Wind;
+  /** Table minimum needed to declare a win. */
+  faanMin: RuleConfig['faanMin'];
+  /** Table faan cap, or `null` when uncapped. */
+  faanCap: number | null;
   extendedYaku: boolean;
   hkExponential: boolean;
   lastTile: boolean;
@@ -156,12 +164,23 @@ export const DEFAULT_CALCULATOR_CONTEXT: CalculatorContext = {
   selfDraw: true,
   seatWind: 'E',
   prevailingWind: 'E',
+  faanMin: 0,
+  faanCap: null,
   extendedYaku: false,
   hkExponential: false,
   lastTile: false,
   robbingKong: false,
   gangReplacementCount: 0,
 };
+
+const STANDARD_FAAN_CAPS: readonly (number | null)[] = [null, 8, 10, 13];
+
+/** Cap choices to offer: the lobby's standard set plus an unusual cap carried in by a deep link. */
+export function calculatorFaanCapOptions(current: number | null): readonly (number | null)[] {
+  return STANDARD_FAAN_CAPS.includes(current)
+    ? STANDARD_FAAN_CAPS
+    : [...STANDARD_FAAN_CAPS, current];
+}
 
 export type ParsedHandOk = Extract<ParseHandNotationResult, { ok: true }>;
 
@@ -284,15 +303,29 @@ export function applyHandUpgradeSwap(
   return appendTileToHand(remaining, melds, upgrade.addFace);
 }
 
+type CalculatorTableRules = Pick<
+  CalculatorContext,
+  'faanMin' | 'faanCap' | 'extendedYaku' | 'hkExponential'
+>;
+
 /** Build the `@mahjong/game-logic` `RuleConfig` from calculator context toggles. */
-export function buildCalculatorRules(opts: {
-  extendedYaku: boolean;
-  hkExponential: boolean;
-}): RuleConfig {
+export function buildCalculatorRules(ctx: CalculatorTableRules): RuleConfig {
   return {
     ...DEFAULT_RULES,
-    extendedYaku: opts.extendedYaku,
-    payoutMode: opts.hkExponential ? 'hk-exponential' : 'linear',
+    faanMin: ctx.faanMin,
+    ...(ctx.faanCap !== null ? { faanMax: ctx.faanCap } : {}),
+    extendedYaku: ctx.extendedYaku,
+    payoutMode: ctx.hkExponential ? 'hk-exponential' : 'linear',
+  };
+}
+
+/** Inverse of `buildCalculatorRules`: the calculator toggles matching a table's rules. */
+function tableRulesFrom(rules: RuleConfig): CalculatorTableRules {
+  return {
+    faanMin: rules.faanMin,
+    faanCap: faanCapOf(rules),
+    extendedYaku: rules.extendedYaku === true,
+    hkExponential: rules.payoutMode === 'hk-exponential',
   };
 }
 
@@ -312,10 +345,7 @@ export function evaluateCalculatorNotation(
   if (!parsed.ok) {
     return { kind: 'error', message: parsed.error.message };
   }
-  const rules = buildCalculatorRules({
-    extendedYaku: ctx.extendedYaku,
-    hkExponential: ctx.hkExponential,
-  });
+  const rules = buildCalculatorRules(ctx);
   const result = evaluateCustomHand({
     concealed: parsed.concealed,
     melds: parsed.melds,
@@ -368,10 +398,7 @@ export function simulateCalculatorDiscard(
       ? [...parsed.concealed, parsed.winningTile]
       : [...parsed.concealed];
   if (fullConcealed.length === 0) return null;
-  const rules = buildCalculatorRules({
-    extendedYaku: ctx.extendedYaku,
-    hkExponential: ctx.hkExponential,
-  });
+  const rules = buildCalculatorRules(ctx);
   const seatIdx = WINDS.indexOf(ctx.seatWind);
   const seat = (seatIdx >= 0 ? seatIdx : 0) as Seat;
   const base = emptyState(rules);
@@ -414,6 +441,18 @@ function parseBoolParam(raw: string | null | undefined): boolean | null {
   return null;
 }
 
+function parseFaanMinParam(raw: string | null): RuleConfig['faanMin'] | null {
+  if (!raw) return null;
+  const faan = Number(raw);
+  return FAAN_OPTIONS.find((option) => option === faan) ?? null;
+}
+
+function parseFaanCapParam(raw: string | null): number | null {
+  if (!raw) return null;
+  const cap = Number(raw);
+  return Number.isInteger(cap) && cap >= 1 && cap < FAAN_UNCAPPED ? cap : null;
+}
+
 function normalizeKongReplacementCount(count: number): KongReplacementCount {
   if (count >= 2) return 2;
   if (count >= 1) return 1;
@@ -446,7 +485,7 @@ function firstParamValue(
 }
 
 /**
- * Parse `/calculator?h=...&selfDraw=...&seat=...&prev=...&ext=...&exp=...` query
+ * Parse `/calculator?h=...&selfDraw=...&seat=...&prev=...&min=...&cap=...&ext=...&exp=...` query
  * parameters from Expo Router's `useLocalSearchParams()`, a `URLSearchParams`
  * instance, or a raw URL search string.
  */
@@ -467,6 +506,7 @@ export function parseCalculatorSearchParams(
   const selfDraw = parseBoolParam(firstParamValue(bag, 'selfDraw'));
   const seatWind = parseWindParam(firstParamValue(bag, 'seat'));
   const prevailingWind = parseWindParam(firstParamValue(bag, 'prev'));
+  const faanMin = parseFaanMinParam(firstParamValue(bag, 'min'));
   const extendedYaku = parseBoolParam(firstParamValue(bag, 'ext'));
   const hkExponential = parseBoolParam(firstParamValue(bag, 'exp'));
   const lastTile = parseBoolParam(firstParamValue(bag, 'last'));
@@ -479,6 +519,8 @@ export function parseCalculatorSearchParams(
       selfDraw: selfDraw ?? DEFAULT_CALCULATOR_CONTEXT.selfDraw,
       seatWind: seatWind ?? DEFAULT_CALCULATOR_CONTEXT.seatWind,
       prevailingWind: prevailingWind ?? DEFAULT_CALCULATOR_CONTEXT.prevailingWind,
+      faanMin: faanMin ?? DEFAULT_CALCULATOR_CONTEXT.faanMin,
+      faanCap: parseFaanCapParam(firstParamValue(bag, 'cap')),
       extendedYaku: extendedYaku ?? DEFAULT_CALCULATOR_CONTEXT.extendedYaku,
       hkExponential: hkExponential ?? DEFAULT_CALCULATOR_CONTEXT.hkExponential,
       lastTile: lastTile ?? DEFAULT_CALCULATOR_CONTEXT.lastTile,
@@ -511,6 +553,12 @@ export function buildCalculatorPath(
   }
   if (merged.prevailingWind !== DEFAULT_CALCULATOR_CONTEXT.prevailingWind) {
     params.set('prev', merged.prevailingWind);
+  }
+  if (merged.faanMin > 0) {
+    params.set('min', String(merged.faanMin));
+  }
+  if (merged.faanCap !== null) {
+    params.set('cap', String(merged.faanCap));
   }
   if (merged.extendedYaku) {
     params.set('ext', '1');
@@ -564,8 +612,8 @@ export function buildCalculatorPathFromHand(opts: {
   selfDraw?: boolean;
   seatWind?: Wind;
   prevailingWind?: Wind;
-  extendedYaku?: boolean;
-  hkExponential?: boolean;
+  /** Rules of the table the hand was played or scored under. */
+  rules?: RuleConfig;
   lastTile?: boolean;
   robbingKong?: boolean;
   gangReplacementCount?: number;
@@ -582,12 +630,38 @@ export function buildCalculatorPathFromHand(opts: {
     ...(opts.selfDraw !== undefined ? { selfDraw: opts.selfDraw } : {}),
     ...(opts.seatWind !== undefined ? { seatWind: opts.seatWind } : {}),
     ...(opts.prevailingWind !== undefined ? { prevailingWind: opts.prevailingWind } : {}),
-    ...(opts.extendedYaku !== undefined ? { extendedYaku: opts.extendedYaku } : {}),
-    ...(opts.hkExponential !== undefined ? { hkExponential: opts.hkExponential } : {}),
+    ...(opts.rules !== undefined ? tableRulesFrom(opts.rules) : {}),
     ...(opts.lastTile !== undefined ? { lastTile: opts.lastTile } : {}),
     ...(opts.robbingKong !== undefined ? { robbingKong: opts.robbingKong } : {}),
     ...(opts.gangReplacementCount !== undefined
       ? { gangReplacementCount: normalizeKongReplacementCount(opts.gangReplacementCount) }
+      : {}),
+  });
+}
+
+/**
+ * Build a `/calculator?h=...` deep link for `seat`'s hand in a live or replayed
+ * `GameState`. When that seat just won, the winning tile and every situational
+ * bonus the engine awarded travel too, so the calculator scores the same total.
+ */
+export function buildCalculatorPathFromState(state: GameState, seat: Seat): string {
+  const result = state.lastResult;
+  const win = result?.kind === 'win' && result.winner === seat ? result : undefined;
+  const scored = new Set(win?.breakdown.map((entry) => entry.name));
+  return buildCalculatorPathFromHand({
+    concealed: state.hands[seat],
+    melds: state.melds[seat],
+    seatWind: seatWindFor(seat, state.dealer),
+    prevailingWind: state.prevailingWind,
+    rules: state.rules,
+    ...(win !== undefined
+      ? {
+          winningTile: win.tile,
+          selfDraw: win.selfDraw,
+          lastTile: scored.has('海底撈月'),
+          robbingKong: scored.has('搶槓'),
+          gangReplacementCount: scored.has('槓上槓') ? 2 : scored.has('槓上開花') ? 1 : 0,
+        }
       : {}),
   });
 }

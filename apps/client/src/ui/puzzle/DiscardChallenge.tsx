@@ -9,7 +9,7 @@ import { useState } from 'react';
 import { Text, View, useWindowDimensions } from 'react-native';
 import { useI18n } from '../../i18n';
 import { Tile } from '../Tile';
-import { formatCalculatorWind } from '../calculator/calculatorHelpers';
+import { buildCalculatorPathFromHand, formatCalculatorWind } from '../calculator/calculatorHelpers';
 import { MENU, TYPE } from '../menu/theme';
 import { DiscardComparisonCard } from '../replay/DiscardComparisonCard';
 import { buildPuzzleDiscardComparison } from '../replay/discardCompareHelpers';
@@ -138,7 +138,7 @@ export function DiscardChallenge({
           correct={correct}
           close={!drill && comparison !== null && comparison.a.shanten === comparison.b.shanten}
           summary={summary}
-          hand={puzzle.hand}
+          calculatorPath={buildCalculatorPathFromHand({ concealed: puzzle.hand })}
           daily={daily}
           drill={!!drill}
           onNext={onNext}

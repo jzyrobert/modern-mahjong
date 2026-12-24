@@ -10,7 +10,14 @@ import {
   maxConcealedTriplets,
   pairIsYakuhai,
 } from './scoring-patterns.js';
-import { type FaanBreakdown, type GameState, SEATS, type Seat, seatWindFor } from './state.js';
+import {
+  type FaanBreakdown,
+  type GameState,
+  SEATS,
+  type Seat,
+  faanCapOf,
+  seatWindFor,
+} from './state.js';
 import { DRAGONS, WINDS, isHonor, isTerminal, isTerminalOrHonor, sameFace } from './tiles.js';
 import type { Tile, Wind } from './tiles.js';
 
@@ -34,6 +41,11 @@ export interface ScoringInput {
 export interface ScoreResult {
   faan: number;
   breakdown: FaanBreakdown[];
+}
+
+/** Total of a breakdown before any table cap; exceeds `ScoreResult.faan` on a limit hand. */
+export function rawFaan(breakdown: readonly Pick<FaanBreakdown, 'faan'>[]): number {
+  return breakdown.reduce((sum, entry) => sum + entry.faan, 0);
 }
 
 /**
@@ -235,7 +247,7 @@ export function scoreHand(input: ScoringInput): ScoreResult {
     add(`門風 ${seatWind}`, 'seat-wind triplet', 1, seatTrip);
   }
 
-  const rawFaan = breakdown.reduce((s, b) => s + b.faan, 0);
-  const faan = state.rules.faanMax !== undefined ? Math.min(rawFaan, state.rules.faanMax) : rawFaan;
-  return { faan, breakdown };
+  const raw = rawFaan(breakdown);
+  const cap = faanCapOf(state.rules);
+  return { faan: cap === null ? raw : Math.min(raw, cap), breakdown };
 }
