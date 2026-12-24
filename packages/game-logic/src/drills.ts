@@ -69,7 +69,7 @@ export const DRILL_CATEGORIES: readonly DrillCategoryMeta[] = [
     id: 'defense-folding',
     title: 'Defense & Folding',
     description:
-      'Choose safe genbutsu discards against a threatening opponent showing an exposed flush.',
+      'Choose the safest genbutsu discards against a threatening opponent showing an exposed flush.',
   },
 ] as const;
 
@@ -97,7 +97,7 @@ export interface DiscardDrill {
   hand: Tile[];
   /** Exposed melds held by the threatening opponent (populated for `'defense-folding'`). */
   opponentMelds?: Meld[];
-  /** Known discards of the threatening opponent (safe genbutsu for `'defense-folding'`). */
+  /** Known discards of the threatening opponent (the genbutsu for `'defense-folding'`). */
   opponentDiscards?: Tile[];
   /** Verified optimal discard face(s). */
   optimalTiles: Tile[];
@@ -371,13 +371,9 @@ function buildYakuhaiTimingDrill(seedKey: string, rand: () => number): YakuhaiTi
     if (probe.bestClaim.kind !== expectedKind) continue;
     const analysis = analyzeClaimDecision(state, 0, probe.bestClaim);
     if (analysis.grade !== 'optimal') continue;
-    const altClaim: Claim =
-      probe.bestClaim.kind === 'pass'
-        ? (probe.options.find((o) => o.claim.kind !== 'pass')?.claim ?? { kind: 'pass' })
-        : { kind: 'pass' };
-    if (altClaim.kind === probe.bestClaim.kind) continue;
-    const altEval = analyzeClaimDecision(state, 0, altClaim);
-    if (altEval.grade === 'optimal') continue;
+    // Every other kind of answer must grade worse, or the question has two right answers.
+    const rivals = probe.options.filter((o) => o.claim.kind !== probe.bestClaim.kind);
+    if (rivals.some((o) => analyzeClaimDecision(state, 0, o.claim).grade === 'optimal')) continue;
 
     return {
       kind: 'claim-or-pass',
@@ -582,7 +578,7 @@ function buildDefenseFoldingDrill(seedKey: string, rand: () => number): DiscardD
       { kind: 'peng', tiles: m3 as Tile[], from: 2 },
     ];
 
-    // Pick a single 100% safe terminal genbutsu face shared between `opponentDiscards` and `hand`
+    // Pick a single terminal genbutsu face shared between `opponentDiscards` and `hand`
     // so it is strictly the global lowest-danger tile against all 3 seats simultaneously.
     const genbutsuSuit = rand() < 0.5 ? safeSuit1 : safeSuit2;
     const otherSafeSuit = genbutsuSuit === safeSuit1 ? safeSuit2 : safeSuit1;
@@ -593,7 +589,7 @@ function buildDefenseFoldingDrill(seedKey: string, rand: () => number): DiscardD
     if (!genbutsuDiscard || !genbutsuInHand) continue;
 
     // Additional opponent discards that will NOT appear in the player's hand so `genbutsuInHand`
-    // remains the unique 100% safe genbutsu answer.
+    // remains the unique genbutsu answer.
     const extraRanks: number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9];
     for (let i = extraRanks.length - 1; i > 0; i--) {
       const j = Math.floor(rand() * (i + 1));
@@ -607,7 +603,7 @@ function buildDefenseFoldingDrill(seedKey: string, rand: () => number): DiscardD
     const opponentDiscards = [genbutsuDiscard, oppExtra1, oppExtra2];
     const oppDiscardKeys = new Set(opponentDiscards.map(faceKey));
 
-    // Player's disconnected >= 2-shanten hand: 1 safe genbutsu + 3 live threatSuit middle tiles
+    // Player's disconnected >= 2-shanten hand: 1 genbutsu + 3 live threatSuit middle tiles
     // + 7 varied off-suit tiles + 3 honors = 14 tiles.
     const threatRanks = [3, 4, 5, 6, 7];
     for (let i = threatRanks.length - 1; i > 0; i--) {
@@ -688,12 +684,12 @@ function buildDefenseFoldingDrill(seedKey: string, rand: () => number): DiscardD
       kind: 'discard',
       category: 'defense-folding',
       seedKey,
-      prompt: `Opponent shows 3 exposed ${threatSuit} melds late in the hand. Pick the 100% safe genbutsu discard to fold.`,
+      prompt: `Opponent shows 3 exposed ${threatSuit} melds late in the hand. Pick the safest genbutsu discard to fold.`,
       hand: sorted,
       opponentMelds,
       opponentDiscards,
       optimalTiles: [genbutsuInHand],
-      explanation: `Fold with ${tileLabel(genbutsuInHand)} (100% safe genbutsu already discarded by the threatening ${threatSuit}-flush opponent) instead of feeding live ${threatSuit} tiles.`,
+      explanation: `Fold with ${tileLabel(genbutsuInHand)} (genbutsu: the threatening ${threatSuit}-flush opponent already discarded one and is very unlikely to win on it) instead of feeding live ${threatSuit} tiles.`,
       difficulty: handShanten === 3 ? 'parlor' : 'club',
       tacticalTag: 'genbutsu-fold',
     };
@@ -754,12 +750,12 @@ function buildDefenseFoldingDrill(seedKey: string, rand: () => number): DiscardD
     kind: 'discard',
     category: 'defense-folding',
     seedKey,
-    prompt: `Opponent shows 3 exposed ${threatSuit} melds late in the hand. Pick the 100% safe genbutsu discard to fold.`,
+    prompt: `Opponent shows 3 exposed ${threatSuit} melds late in the hand. Pick the safest genbutsu discard to fold.`,
     hand,
     opponentMelds,
     opponentDiscards,
     optimalTiles: [genbutsuInHand],
-    explanation: `Fold with ${tileLabel(genbutsuInHand)} (100% safe genbutsu already discarded by the threatening ${threatSuit}-flush opponent) instead of feeding live ${threatSuit} tiles.`,
+    explanation: `Fold with ${tileLabel(genbutsuInHand)} (genbutsu: the threatening ${threatSuit}-flush opponent already discarded one and is very unlikely to win on it) instead of feeding live ${threatSuit} tiles.`,
     difficulty: 'club',
     tacticalTag: 'genbutsu-fold',
   };

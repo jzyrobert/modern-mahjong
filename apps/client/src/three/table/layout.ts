@@ -1165,7 +1165,8 @@ export function computeLayout(state: GameState, me: Seat, opts: LayoutOptions): 
       // Phone portrait: the concealed hand is held near the camera and
       // the exposed melds lie flat on the felt, right-aligned in the
       // row the hand would otherwise occupy.
-      for (const slot of heldHandSlots(hand, drawnIdx, opts.heldHand, seat)) put(layout, slot);
+      for (const slot of heldHandSlots(hand, drawnIdx, opts.heldHand, seat))
+        put(layout, { ...slot, back: opts.concealOwn === true });
       const widthAt1 = meldGroupsWidth(melds);
       if (opts.heldMeldsShelf === true) {
         // River zoom: the melds move to the shelf past the river, where

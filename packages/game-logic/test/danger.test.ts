@@ -2,12 +2,15 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_RULES,
   type GameState,
+  SEATS,
   type Tile,
   assessTileDanger,
   computeDiscardDangerMap,
   emptyState,
   estimateOpponentThreat,
   faceKey,
+  generateCategoryDrill,
+  reduce,
   sujiSafetyMultiplier,
   summarizeFrameDanger,
 } from '../src/index.js';
@@ -348,6 +351,60 @@ describe('computeDiscardDangerMap & assessTileDanger', () => {
     expect(summary.opponentThreats![0]?.seat).toBe(1);
     expect(summary.opponentThreats![0]?.pressureLevel).toBe('critical');
     expect(summary.opponentThreats![0]?.suspectedFlushSuit).toBe('man');
+  });
+
+  it('rates the latest discard on the table its thrower faced, whoever is viewing', () => {
+    const before = baseState({
+      hands: { 0: [h('B'), s('man', 1), s('man', 9)], 1: [], 2: [], 3: [] },
+      discards: { 0: [], 1: [h('N')], 2: [], 3: [] },
+      discardOrder: [{ from: 1, tile: h('N') }],
+    });
+    const faced = assessTileDanger(before, 0, h('B'));
+    expect(faced.level).toBe('low');
+    expect(faced.reasons).toEqual(['live-honor']);
+
+    const { state: after } = reduce(before, { t: 'discard', seat: 0, tile: h('B') }, 0);
+    for (const viewer of SEATS) {
+      expect(summarizeFrameDanger(after, viewer).lastDiscardDanger).toEqual(faced);
+    }
+  });
+
+  it("leaves the tiles of another player's concealed gang out of the rating of their discard", () => {
+    const gang = (tiles: Tile[]): Partial<GameState> => ({
+      melds: { 0: [{ kind: 'gang-concealed', tiles }], 1: [], 2: [], 3: [] },
+      discards: { 0: [s('pin', 3, 3)], 1: [], 2: [], 3: [] },
+      discardOrder: [{ from: 0, tile: s('pin', 3, 3) }],
+    });
+    // An online recording fills a hidden gang with placeholders, here three of the discarded face.
+    const placeholders = [s('pin', 3, 0), s('pin', 3, 1), s('pin', 3, 2), s('pin', 4, 0)];
+    const real = [s('sou', 5, 0), s('sou', 5, 1), s('sou', 5, 2), s('sou', 5, 3)];
+    expect(summarizeFrameDanger(baseState(gang(placeholders)), 1).lastDiscardDanger).toEqual(
+      summarizeFrameDanger(baseState(gang(real)), 1).lastDiscardDanger,
+    );
+  });
+
+  it('never calls a genbutsu certain, because a player may win on a tile they discarded', () => {
+    const waiting = [
+      ...([1, 2, 3] as const).map((rank) => s('man', rank)),
+      ...([4, 5, 6] as const).map((rank) => s('pin', rank)),
+      ...([7, 8, 9, 4, 5] as const).map((rank) => s('sou', rank)),
+      s('pin', 8, 0),
+      s('pin', 8, 1),
+    ];
+    const threeSou = { from: 1, tile: s('sou', 3, 0) } as const;
+    const before = baseState({
+      hands: { 0: [s('sou', 3, 1), h('E')], 1: waiting, 2: [], 3: [] },
+      discards: { 0: [], 1: [threeSou.tile], 2: [], 3: [] },
+      discardOrder: [threeSou],
+    });
+    const discarded = reduce(before, { t: 'discard', seat: 0, tile: s('sou', 3, 1) }, 0).state;
+    const { state } = reduce(discarded, { t: 'declareClaim', seat: 1, claim: { kind: 'hu' } }, 0);
+    expect(state.lastResult).toMatchObject({ kind: 'win', winner: 1, from: 0 });
+
+    for (let seed = 0; seed < 20; seed++) {
+      const drill = generateCategoryDrill('defense-folding', `genbutsu-${seed}`);
+      expect(`${drill.prompt} ${drill.explanation}`).not.toMatch(/100%|\bsafe\b/);
+    }
   });
 
   it('estimateOpponentThreat scales cleanly from early/low to mid/elevated to late flush/critical while respecting fog-of-war', () => {

@@ -4,7 +4,6 @@ import {
   analyzeClaimDecision,
   analyzeDiscardDecision,
 } from './analysis.js';
-import { canScoredHu, legalClaimsFor } from './claims.js';
 import { type TenpaiGrade, gradeTenpaiHand } from './coaching.js';
 import {
   createDangerEvaluationCache,
@@ -14,8 +13,9 @@ import {
 } from './danger.js';
 import type { DrillCategoryId } from './drills.js';
 import { removeFirstFace } from './hand.js';
+import { claimAnswerBetween, recordedSeats, splitFramesByHand } from './replay-frames.js';
 import { sevenPairsShanten, shanten, specialShapeOptionsFromRules } from './shanten.js';
-import type { Claim, Seat } from './state.js';
+import type { Seat } from './state.js';
 import { type Tile, faceKey, sameFace } from './tiles.js';
 
 export type ReportCardGrade = 'S' | 'A' | 'B' | 'C' | 'D';
@@ -120,7 +120,7 @@ export interface TenpaiExecutionPillar {
   avgFaan: number;
   /** Highest faan won by `seat` (`0` if no wins). */
   maxFaan: number;
-  /** Total distinct hands observed in `frames`. */
+  /** Total distinct hands in `frames` that show `seat`'s tiles. */
   handsPlayed: number;
 }
 
@@ -189,7 +189,7 @@ export function buildPlayerReportCard(
 ): PlayerReportCard {
   const maxInsights = Math.max(1, options?.maxInsights ?? 3);
   const threatThreshold = options?.elevatedThreatPctThreshold;
-  const handSlices = splitReportFramesByHand(frames);
+  const handSlices = splitFramesByHand(frames).filter((hand) => recordedSeats(hand).includes(seat));
   const handsPlayed = handSlices.length;
 
   // Pillar 1: Efficiency accumulators
@@ -239,7 +239,6 @@ export function buildPlayerReportCard(
   let highestFaanMinSeen = 0;
 
   for (const slice of handSlices) {
-    const analyzedClaimWindows = new Set<number>();
     const gradedTenpaiKeys = new Set<string>();
     let reachedTenpaiThisHand = false;
 
@@ -422,75 +421,36 @@ export function buildPlayerReportCard(
       }
 
       // 2. Claim discipline evaluation.
-      if (
-        prev.state.phase === 'awaitingClaims' &&
-        prev.state.lastDiscard &&
-        prev.state.lastDiscard.from !== seat
-      ) {
-        const windowId = prev.state.discardOrder.length;
-        if (
-          !analyzedClaimWindows.has(windowId) &&
-          prev.state.pendingClaims?.submitted[seat] === undefined
-        ) {
-          const legal = legalClaimsFor(prev.state, seat);
-          const canWin = canScoredHu(prev.state, seat, prev.state.lastDiscard.tile);
-          if (canWin || legal.length > 1) {
-            let actualClaim: Claim | null = null;
-            const newlySubmitted = curr.state.pendingClaims?.submitted[seat];
-            if (newlySubmitted) {
-              actualClaim = newlySubmitted;
-            } else if (curr.state.phase !== 'awaitingClaims') {
-              const wonEvt = curr.events.find(
-                (e) => e.t === 'won' && e.seat === seat && !e.selfDraw,
-              );
-              const resolvedEvt = curr.events.find((e) => e.t === 'claimsResolved');
-              if (wonEvt) {
-                actualClaim = { kind: 'hu' };
-              } else if (
-                resolvedEvt &&
-                resolvedEvt.t === 'claimsResolved' &&
-                resolvedEvt.result.kind === 'win' &&
-                resolvedEvt.result.seat === seat
-              ) {
-                actualClaim = resolvedEvt.result.claim;
-              } else {
-                actualClaim = { kind: 'pass' };
-              }
-            }
+      const actualClaim = claimAnswerBetween(prev, curr, seat);
+      if (actualClaim) {
+        const analysis = analyzeClaimDecision(prev.state, seat, actualClaim);
+        totalWindows++;
+        if (analysis.grade === 'optimal') optimalClaims++;
+        claimWeightSum += DECISION_WEIGHT[analysis.grade];
 
-            if (actualClaim) {
-              analyzedClaimWindows.add(windowId);
-              const analysis = analyzeClaimDecision(prev.state, seat, actualClaim);
-              totalWindows++;
-              if (analysis.grade === 'optimal') optimalClaims++;
-              claimWeightSum += DECISION_WEIGHT[analysis.grade];
-
-              if (analysis.reasons.includes('missed-win')) {
-                missedWinCount++;
-                missedTenpaiCount++;
-              } else if (actualClaim.kind === 'pass') {
-                const bestOpt = analysis.options[0];
-                if (
-                  bestOpt &&
-                  bestOpt.claim.kind !== 'pass' &&
-                  bestOpt.shanten <= 0 &&
-                  bestOpt.fitsFaanStrategy &&
-                  (analysis.grade === 'inaccuracy' || analysis.grade === 'mistake')
-                ) {
-                  missedTenpaiCount++;
-                }
-              } else if (
-                actualClaim.kind !== 'hu' &&
-                (analysis.grade === 'inaccuracy' ||
-                  analysis.grade === 'mistake' ||
-                  analysis.reasons.includes('opens-into-low-faan') ||
-                  analysis.reasons.includes('worsens-shanten') ||
-                  analysis.reasons.includes('dead-wait'))
-              ) {
-                overCallCount++;
-              }
-            }
+        if (analysis.reasons.includes('missed-win')) {
+          missedWinCount++;
+          missedTenpaiCount++;
+        } else if (actualClaim.kind === 'pass') {
+          const bestOpt = analysis.options[0];
+          if (
+            bestOpt &&
+            bestOpt.claim.kind !== 'pass' &&
+            bestOpt.shanten <= 0 &&
+            bestOpt.fitsFaanStrategy &&
+            (analysis.grade === 'inaccuracy' || analysis.grade === 'mistake')
+          ) {
+            missedTenpaiCount++;
           }
+        } else if (
+          actualClaim.kind !== 'hu' &&
+          (analysis.grade === 'inaccuracy' ||
+            analysis.grade === 'mistake' ||
+            analysis.reasons.includes('opens-into-low-faan') ||
+            analysis.reasons.includes('worsens-shanten') ||
+            analysis.reasons.includes('dead-wait'))
+        ) {
+          overCallCount++;
         }
       }
     }
@@ -736,7 +696,7 @@ function selectRecommendedDrill(ctx: {
         : `${defense.dealInCount} deal-in${plural(defense.dealInCount)}`;
     return {
       recommendedDrill: 'defense-folding',
-      recommendedDrillReason: `Defense was your lowest pillar (${defense.safeDiscardRatePct}% safe under threat, ${details}) — drill Defense & Folding against exposed threats.`,
+      recommendedDrillReason: `Defense was your lowest pillar (${defense.safeDiscardRatePct}% low-risk under threat, ${details}) — drill Defense & Folding against exposed threats.`,
     };
   }
 
@@ -870,12 +830,12 @@ function buildInsights(ctx: {
     if (defense.score >= 82) {
       strengthCandidates.push({
         score: defense.score,
-        text: `Calm defense under pressure (${defense.safeDiscardRatePct}% safe discards, ${defense.dealInCount} deal-in${plural(defense.dealInCount)}).`,
+        text: `Calm defense under pressure (${defense.safeDiscardRatePct}% low-risk discards, ${defense.dealInCount} deal-in${plural(defense.dealInCount)}).`,
       });
     } else if (defense.score < 78) {
       focusCandidates.push({
         score: defense.score,
-        text: `Respect opponent threats (${defense.safeDiscardRatePct}% safe under threat, ${defense.highDangerDiscardsMade} high-danger discard${plural(defense.highDangerDiscardsMade)}, ${defense.dealInCount} deal-in${plural(defense.dealInCount)}).`,
+        text: `Respect opponent threats (${defense.safeDiscardRatePct}% low-risk under threat, ${defense.highDangerDiscardsMade} high-danger discard${plural(defense.highDangerDiscardsMade)}, ${defense.dealInCount} deal-in${plural(defense.dealInCount)}).`,
       });
     }
   }
@@ -909,43 +869,6 @@ function buildInsights(ctx: {
     strengths: strengthCandidates.slice(0, maxInsights).map((s) => s.text),
     focusAreas: focusCandidates.slice(0, maxInsights).map((f) => f.text),
   };
-}
-
-function splitReportFramesByHand(frames: readonly ReplayFrameLike[]): ReplayFrameLike[][] {
-  const hands: ReplayFrameLike[][] = [];
-  let current: ReplayFrameLike[] = [];
-
-  for (let i = 0; i < frames.length; i++) {
-    const frame = frames[i]!;
-    const prev = i > 0 ? frames[i - 1]! : null;
-    if (frame.state.phase === 'waiting') {
-      if (current.length > 0) {
-        hands.push(current);
-        current = [];
-      }
-      continue;
-    }
-
-    const startsNewHand =
-      current.length > 0 &&
-      prev !== null &&
-      (frame.events.some((e) => e.t === 'handStarted') ||
-        (prev.state.phase === 'resolved' && frame.state.phase !== 'resolved') ||
-        (frame.state.seed !== prev.state.seed &&
-          frame.state.discardOrder.length < prev.state.discardOrder.length));
-
-    if (startsNewHand) {
-      hands.push(current);
-      current = [frame];
-    } else {
-      current.push(frame);
-    }
-  }
-
-  if (current.length > 0) {
-    hands.push(current);
-  }
-  return hands;
 }
 
 function handShapeKey(hand: readonly Tile[], meldCount: number): string {

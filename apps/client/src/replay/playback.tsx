@@ -4,6 +4,7 @@ import {
   SEATS,
   type Seat,
   hasMeaningfulClaim,
+  shownSeatsByFrame,
 } from '@mahjong/game-logic';
 import {
   type ReactNode,
@@ -51,6 +52,8 @@ interface PlaybackContextValue {
   totalFrames: number;
   cursor: number;
   state: GameState;
+  /** Seats whose real hand `state` holds; an online recording hides the others in play. */
+  shownSeats: readonly Seat[];
   events: readonly EngineEvent[];
   isPlaying: boolean;
   speed: 0.5 | 1 | 2 | 4;
@@ -163,6 +166,7 @@ export function PlaybackProvider({ record, children, initialCursor }: PlaybackPr
   // Visible-frame projection: index into `record.frames`, in order.
   // `cursor` always indexes into this list (length === totalFrames).
   const visibleSeqs = useMemo(() => computeVisibleSeqs(record.frames), [record.frames]);
+  const shownByFrame = useMemo(() => shownSeatsByFrame(record.frames), [record.frames]);
   const totalFrames = visibleSeqs.length;
   const [cursor, setCursor] = useState(() => clampCursor(initialCursor, totalFrames));
   const [isPlaying, setIsPlaying] = useState(false);
@@ -263,6 +267,7 @@ export function PlaybackProvider({ record, children, initialCursor }: PlaybackPr
       totalFrames,
       cursor,
       state: frame.state,
+      shownSeats: shownByFrame[rawSeq]!,
       events: filterEvents(frame.events, frame, record.frames[rawSeq - 1]),
       isPlaying,
       speed,
@@ -282,6 +287,7 @@ export function PlaybackProvider({ record, children, initialCursor }: PlaybackPr
     record.header,
     visibleBookmarks,
     visibleSeqs,
+    shownByFrame,
     cursor,
     totalFrames,
     isPlaying,

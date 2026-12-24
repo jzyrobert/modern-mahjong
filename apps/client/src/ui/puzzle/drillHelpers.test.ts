@@ -1,5 +1,6 @@
 import { DRILL_CATEGORIES, faceKey, generateCategoryDrill } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
+import { getMessages } from '../../i18n';
 import {
   drillSeedKey,
   formatDrillCategory,
@@ -15,6 +16,17 @@ describe('drillHelpers', () => {
         const localized = formatDrillCategory(cat.id, locale);
         expect(localized.title.trim().length).toBeGreaterThan(0);
         expect(localized.description.trim().length).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('teaches genbutsu as the safer discard, not as a safe one', () => {
+    for (const locale of ['en', 'zh-HK', 'zh-Hans'] as const) {
+      for (const text of [
+        formatDrillCategory('defense-folding', locale).description,
+        getMessages(locale).skillDrillsOpponentDiscards,
+      ]) {
+        expect(text).not.toMatch(/100%|百分百|\bsafe\b|(?<![較较最])安全/i);
       }
     }
   });

@@ -682,14 +682,9 @@ function buildClaimOrPassPuzzle(seedKey: string, rand: () => number): ClaimOrPas
     if (probe.bestClaim.kind !== expectedKind) continue;
     const analysis = analyzeClaimDecision(state, 0, probe.bestClaim);
     if (analysis.grade !== 'optimal') continue;
-    // Verify at least one alternative legal claim is strictly worse.
-    const altClaim: Claim =
-      probe.bestClaim.kind === 'pass'
-        ? (probe.options.find((o) => o.claim.kind !== 'pass')?.claim ?? { kind: 'pass' })
-        : { kind: 'pass' };
-    if (altClaim.kind === probe.bestClaim.kind) continue;
-    const altEval = analyzeClaimDecision(state, 0, altClaim);
-    if (altEval.grade === 'optimal') continue;
+    // Every other kind of answer must grade worse, or the question has two right answers.
+    const rivals = probe.options.filter((o) => o.claim.kind !== probe.bestClaim.kind);
+    if (rivals.some((o) => analyzeClaimDecision(state, 0, o.claim).grade === 'optimal')) continue;
 
     const explanation = formatClaimExplanation(probe.bestClaim, discardedTile, rules, analysis);
     const { difficulty, tacticalTag } = classifyClaimPuzzleMeta(

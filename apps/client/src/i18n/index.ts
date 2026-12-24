@@ -174,6 +174,7 @@ export interface MessageCatalog {
   reviewAccuracy: string;
   reviewKeyMoments: string;
   reviewNoMistakes: string;
+  reviewHandHidden: string;
   reviewPractice: string;
   reviewHide: string;
   reviewNextDecision: string;
@@ -591,6 +592,7 @@ const EN: MessageCatalog = {
   reviewAccuracy: 'Decision accuracy',
   reviewKeyMoments: 'Key moments',
   reviewNoMistakes: 'No major mistakes detected for this seat.',
+  reviewHandHidden: 'Hand hidden in this replay, so not graded.',
   reviewPractice: 'Practice',
   reviewHide: 'Hide',
   reviewNextDecision: 'Next decision →',
@@ -621,7 +623,7 @@ const EN: MessageCatalog = {
   skillDrillsNext: 'Next drill',
   skillDrillsOpponentTable: 'Threatening opponent',
   skillDrillsOpponentMelds: 'Exposed melds',
-  skillDrillsOpponentDiscards: 'Safe discards (genbutsu)',
+  skillDrillsOpponentDiscards: 'Safer discards (genbutsu)',
   reviewOpeningEfficiency: 'Opening hand efficiency',
   reviewAlreadyTenpai: 'Already tenpai',
   reviewDrawsToTenpai: 'draws to tenpai',
@@ -985,6 +987,7 @@ const ZH_HK: MessageCatalog = {
   reviewAccuracy: '決策準確率',
   reviewKeyMoments: '關鍵轉折',
   reviewNoMistakes: '此座位未發現明顯失誤。',
+  reviewHandHidden: '此回放未顯示其手牌，不作評分。',
   reviewPractice: '練習',
   reviewHide: '收起',
   reviewNextDecision: '下一個決策 →',
@@ -1014,7 +1017,7 @@ const ZH_HK: MessageCatalog = {
   skillDrillsNext: '下一題訓練',
   skillDrillsOpponentTable: '警戒對手桌面',
   skillDrillsOpponentMelds: '已副露面子',
-  skillDrillsOpponentDiscards: '安全現物捨牌',
+  skillDrillsOpponentDiscards: '較安全現物捨牌',
   reviewOpeningEfficiency: '起手牌效基準',
   reviewAlreadyTenpai: '起手已聽牌',
   reviewDrawsToTenpai: '巡達聽牌',
@@ -1373,6 +1376,7 @@ const ZH_HANS: MessageCatalog = {
   reviewAccuracy: '决策准确率',
   reviewKeyMoments: '关键转折',
   reviewNoMistakes: '该座位未发现明显失误。',
+  reviewHandHidden: '此回放未显示其手牌，不作评分。',
   reviewPractice: '练习',
   reviewHide: '收起',
   reviewNextDecision: '下一个决策 →',
@@ -1402,7 +1406,7 @@ const ZH_HANS: MessageCatalog = {
   skillDrillsNext: '下一题训练',
   skillDrillsOpponentTable: '警戒对手桌面',
   skillDrillsOpponentMelds: '已副露面子',
-  skillDrillsOpponentDiscards: '安全现物舍牌',
+  skillDrillsOpponentDiscards: '较安全现物舍牌',
   reviewOpeningEfficiency: '起手牌效基准',
   reviewAlreadyTenpai: '起手已听牌',
   reviewDrawsToTenpai: '巡达听牌',

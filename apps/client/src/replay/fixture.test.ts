@@ -1,3 +1,4 @@
+import { shownSeatsByFrame } from '@mahjong/game-logic';
 import { describe, expect, test } from 'vitest';
 import { FIXTURE_MID_FRAME, buildReplayFixture, replayFixtureId } from './fixture';
 import { computeVisibleSeqs } from './playback';
@@ -30,6 +31,20 @@ describe('buildReplayFixture', () => {
     const a = buildReplayFixture({ seed: 5, hands: 2, startedAt: 0 });
     const b = buildReplayFixture({ seed: 5, hands: 2, startedAt: 0 });
     expect(JSON.stringify(a, strip)).toBe(JSON.stringify(b, strip));
+  });
+
+  test('an online recording holds only the local hand until a hand is over', () => {
+    const table = buildReplayFixture({ seed: 5, hands: 2, localSeat: 1 });
+    const rec = buildReplayFixture({ seed: 5, hands: 2, localSeat: 1, online: true });
+    expect(rec.header.joinKind).toBe('online');
+    const shown = shownSeatsByFrame(rec.frames);
+    rec.frames.forEach(({ state }, i) => {
+      const inPlay = state.phase !== 'waiting' && state.phase !== 'resolved';
+      expect(shown[i]).toEqual(inPlay ? [1] : [0, 1, 2, 3]);
+      for (const seat of shown[i]!) {
+        expect(state.hands[seat]).toEqual(table.frames[i]!.state.hands[seat]);
+      }
+    });
   });
 
   test('the mid-frame recipe constant lands on a busy table', () => {

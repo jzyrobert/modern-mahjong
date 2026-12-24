@@ -6,6 +6,7 @@ import {
   summarizeFrameDanger,
 } from './danger.js';
 import { ukeire } from './heuristic.js';
+import { claimAnswerBetween, recordedSeats } from './replay-frames.js';
 import { shanten, specialShapeOptionsFromRules } from './shanten.js';
 import {
   type FaanBreakdown,
@@ -83,7 +84,7 @@ const CLUTCH_PATTERN_BONUS: Readonly<Record<string, { label: string; bonus: numb
  *   - `'clutch-win'`: rare situational wins (搶槓, 槓上開花/槓上槓, 海底撈月/河底撈魚, 天/地/人糊)
  *   - `'tenpai-race'`: multi-seat simultaneous live tenpai showdowns (omniscient replay mode)
  *   - `'turning-point'`: biggest single-decision blunder / swing via `analyzeMatchFrames`
- *   - `'bold-fold'`: safe discard avoiding a high-danger tile under elevated/critical threat
+ *   - `'bold-fold'`: low-danger discard avoiding a high-danger tile under elevated/critical threat
  *
  * Strictly fog-of-war safe when `options.povSeat` is provided.
  */
@@ -111,6 +112,7 @@ export function extractMatchHighlights(
   for (let hIdx = 0; hIdx < handSlices.length; hIdx++) {
     const handNumber = hIdx + 1;
     const slice = handSlices[hIdx]!;
+    const recorded = recordedSeats(slice.map(({ frame }) => frame));
 
     // Track per-hand deduplicated peak tenpai race & boldest fold per seat.
     // Cache each seat's tenpai status across discards so we only re-evaluate the seat
@@ -205,7 +207,7 @@ export function extractMatchHighlights(
           const special = specialShapeOptionsFromRules(curr.state.rules);
           const tenpaiSeats: Seat[] = [];
 
-          for (const s of SEATS) {
+          for (const s of recorded) {
             const hand = curr.state.hands[s];
             const exposed = curr.state.melds[s].length;
             if (hand.length === 0) {
@@ -271,7 +273,7 @@ export function extractMatchHighlights(
       // 5. Bold Fold detection via `summarizeFrameDanger`.
       if (prev.state.phase === 'turn' && prev.state.hasDrawn) {
         const actor = prev.state.turn;
-        if (povSeat === undefined || actor === povSeat) {
+        if (recorded.includes(actor) && (povSeat === undefined || actor === povSeat)) {
           const discarded = curr.events.find((e) => e.t === 'discarded' && e.seat === actor);
           if (
             discarded &&
@@ -385,7 +387,7 @@ export function extractMatchHighlights(
         seat: fold.seat,
         importance: fold.importance,
         headline: fold.flushTell ? 'Bold fold vs flush threat' : 'Bold defensive fold',
-        detail: `Seat ${fold.seat} pitched safe ${tileLabel(fold.discarded)} (danger ${fold.thrownDanger}) instead of risky ${tileLabel(fold.avoidedTile)} (danger ${fold.avoidedDanger}) against Seat ${fold.threatSeat}'s ${threatKind}.`,
+        detail: `Seat ${fold.seat} pitched ${tileLabel(fold.discarded)} (danger ${fold.thrownDanger}) instead of risky ${tileLabel(fold.avoidedTile)} (danger ${fold.avoidedDanger}) against Seat ${fold.threatSeat}'s ${threatKind}.`,
       });
     }
   }
@@ -505,18 +507,17 @@ function buildTurningPointCandidateStream(
 ): { frames: ReplayFrameLike[]; handNumberBySlice: number[] } {
   interface CandidatePair {
     handNumber: number;
-    priority: number;
     prev: ReplayFrameLike;
     curr: ReplayFrameLike;
   }
 
-  const allDiscards: CandidatePair[] = [];
+  const allDiscards: (CandidatePair & { priority: number })[] = [];
   const allClaims: CandidatePair[] = [];
 
   for (let hIdx = 0; hIdx < handSlices.length; hIdx++) {
     const handNumber = hIdx + 1;
     const slice = handSlices[hIdx]!;
-    const seenClaimWindows = new Set<number>();
+    if (!recordedSeats(slice.map(({ frame }) => frame)).includes(seat)) continue;
 
     for (let i = 1; i < slice.length; i++) {
       const prev = slice[i - 1]!.frame;
@@ -549,25 +550,16 @@ function buildTurningPointCandidateStream(
             allDiscards.push({ handNumber, priority, prev, curr });
           }
         }
-      } else if (
-        prev.state.phase === 'awaitingClaims' &&
-        prev.state.lastDiscard &&
-        prev.state.lastDiscard.from !== seat &&
-        prev.state.pendingClaims?.submitted[seat] === undefined
-      ) {
-        const winId = prev.state.discardOrder.length;
-        if (!seenClaimWindows.has(winId)) {
-          seenClaimWindows.add(winId);
-          allClaims.push({ handNumber, priority: 40, prev, curr });
-        }
+      } else if (claimAnswerBetween(prev, curr, seat)) {
+        allClaims.push({ handNumber, prev, curr });
       }
     }
   }
 
-  // Keep the top discard transitions across the match + up to 6 claim windows
+  // Keep the top discard transitions across the match + every answered claim window
   // so `analyzeMatchFrames` finds the exact match turning point in a few milliseconds.
   allDiscards.sort((a, b) => b.priority - a.priority || a.curr.seq - b.curr.seq);
-  const selected = [...allDiscards.slice(0, 3), ...allClaims.slice(0, 6)];
+  const selected = [...allDiscards.slice(0, 3), ...allClaims];
   if (selected.length === 0) {
     return { frames: [], handNumberBySlice: [] };
   }
@@ -604,14 +596,16 @@ function stripHiddenWallForAnalysis(frame: ReplayFrameLike, markNewHand: boolean
   // wall skips the unused `extractHandOpeningEfficiency` simulation completely.
   // Under `faanMin > 0`, preserve non-empty wall with a single neutral sentinel so `海底撈月`
   // never fires spuriously while keeping hidden wall faces 100% opaque.
-  const needsWallStrip = frame.state.wall.length > 0;
-  const replacementWall = frame.state.rules.faanMin > 0 ? [NEUTRAL_WALL_SENTINEL] : [];
-  const nextState = needsWallStrip ? { ...frame.state, wall: replacementWall } : frame.state;
-  const nextEvents = markNewHand
-    ? [{ t: 'handStarted' as const, seed: frame.state.seed }, ...frame.events]
-    : frame.events;
-  if (!needsWallStrip && !markNewHand) return frame;
-  return { ...frame, state: nextState, events: nextEvents };
+  const { wall, deadWall, rules, seed } = frame.state;
+  return {
+    ...frame,
+    state: {
+      ...frame.state,
+      wall: wall.length > 0 && rules.faanMin > 0 ? [NEUTRAL_WALL_SENTINEL] : [],
+      deadWall: deadWall.map(() => NEUTRAL_WALL_SENTINEL),
+    },
+    events: markNewHand ? [{ t: 'handStarted', seed }, ...frame.events] : frame.events,
+  };
 }
 
 const NEUTRAL_WALL_SENTINEL: Tile = { kind: 'suit', suit: 'man', rank: 1, copy: 0 };

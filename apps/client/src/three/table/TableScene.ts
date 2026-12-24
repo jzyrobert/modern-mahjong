@@ -181,6 +181,8 @@ export interface SyncInput {
 export interface TableDebugTile {
   id: number;
   zone: string | null;
+  /** Shows a tile-back where its face would be. */
+  back: boolean;
   x: number;
   y: number;
   z: number;
@@ -1664,6 +1666,7 @@ export class TableScene {
       tiles.push({
         id,
         zone: t.slot?.zone ?? null,
+        back: t.slot?.back ?? false,
         x: round2(t.pos.x),
         y: round2(t.pos.y),
         z: round2(t.pos.z),

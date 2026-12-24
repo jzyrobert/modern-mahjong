@@ -76,7 +76,7 @@ const REPORT_CARD_COPY: Record<Locale, ReportCardCopy> = {
     noThreats: 'No elevated threats',
     optUnit: 'opt',
     windowsUnit: 'calls',
-    safeUnit: 'safe',
+    safeUnit: 'low-risk',
     dealInUnit: 'deal-in',
     winsUnit: 'wins',
     maxFaanUnit: 'max faan',
@@ -104,7 +104,7 @@ const REPORT_CARD_COPY: Record<Locale, ReportCardCopy> = {
     noThreats: '無高危警戒',
     optUnit: '最佳',
     windowsUnit: '次鳴牌',
-    safeUnit: '安全',
+    safeUnit: '低危',
     dealInUnit: '出沖',
     winsUnit: '勝局',
     maxFaanUnit: '最高番',
@@ -132,7 +132,7 @@ const REPORT_CARD_COPY: Record<Locale, ReportCardCopy> = {
     noThreats: '无高危警戒',
     optUnit: '最佳',
     windowsUnit: '次鸣牌',
-    safeUnit: '安全',
+    safeUnit: '低危',
     dealInUnit: '点炮',
     winsUnit: '胜局',
     maxFaanUnit: '最高番',
@@ -222,14 +222,18 @@ export function formatPracticeDrillButtonLabel(drill: DrillCategory, locale: Loc
   return `${copy.practicePrefix} ${copy.drills[drill]}`;
 }
 
-/** Safely build a `PlayerReportCard` from raw replay frames, returning `null` for empty clips. */
+/**
+ * Safely build a `PlayerReportCard` from raw replay frames, returning `null` for empty clips
+ * and for a seat whose hand the recording never shows.
+ */
 export function buildReplayReportCard(
   rawFrames: readonly ReplayFrameLike[],
   seat: Seat,
 ): PlayerReportCard | null {
   if (rawFrames.length < 2) return null;
   try {
-    return buildPlayerReportCard(rawFrames, seat);
+    const card = buildPlayerReportCard(rawFrames, seat);
+    return card.handsPlayed > 0 ? card : null;
   } catch {
     return null;
   }

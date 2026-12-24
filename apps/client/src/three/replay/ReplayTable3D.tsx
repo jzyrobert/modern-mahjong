@@ -33,6 +33,8 @@ export interface ReplayTable3DProps {
   me: Seat;
   /** Lay every hand face-up (the "all seats" point of view). */
   revealAll: boolean;
+  /** Turn the POV seat's hand away from the viewer (the recording hides its tiles). */
+  concealOwn: boolean;
   /** Tile the POV seat has just drawn this frame, if any (gap + glow). */
   drawnTileId: number | null;
   /** Newest discard on the table (the gold cue). */
@@ -98,6 +100,7 @@ export function ReplayTable3D(props: ReplayTable3DProps) {
         heldHand: heldRef.current,
         snap: snapped,
         revealAll: p.revealAll,
+        concealOwn: p.concealOwn,
         ...replaySyncTuning(cls, heldRef.current !== null),
       },
       now,
@@ -147,7 +150,15 @@ export function ReplayTable3D(props: ReplayTable3DProps) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: inputs are read via inputRef
   useEffect(() => {
     sync(false);
-  }, [sync, props.state, props.me, props.revealAll, props.drawnTileId, props.latestDiscardId]);
+  }, [
+    sync,
+    props.state,
+    props.me,
+    props.revealAll,
+    props.concealOwn,
+    props.drawnTileId,
+    props.latestDiscardId,
+  ]);
 
   useEffect(() => {
     sceneRef.current?.setSkins(felt, tileBack);

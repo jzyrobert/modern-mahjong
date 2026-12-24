@@ -6,6 +6,7 @@ import {
   reduce,
 } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
+import { buildReplayFixture } from '../../replay/fixture';
 import {
   buildPillarSummaryRows,
   buildReplayReportCard,
@@ -44,6 +45,16 @@ describe('ui/replay/reportCardHelpers', () => {
       }
       const cta = formatPracticeDrillButtonLabel(card!.recommendedDrill, locale);
       expect(cta.trim().length).toBeGreaterThan(0);
+    }
+  });
+
+  it('grades only the seat whose hand an online replay shows', () => {
+    const table = buildReplayFixture({ hands: 1 }).frames;
+    const online = buildReplayFixture({ hands: 1, online: true }).frames;
+    expect(buildReplayReportCard(online, 0)).toEqual(buildReplayReportCard(table, 0));
+    for (const hidden of [1, 2, 3] as const) {
+      expect(buildReplayReportCard(table, hidden)).not.toBeNull();
+      expect(buildReplayReportCard(online, hidden)).toBeNull();
     }
   });
 

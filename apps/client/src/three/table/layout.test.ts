@@ -632,6 +632,15 @@ describe('computeLayout', () => {
     expect(xs[0]! + xs[xs.length - 1]!).toBeCloseTo(0, 5);
     expect(xs[1]! - xs[0]!).toBeCloseTo(TILE_W + 0.06);
   });
+  test('a concealed own hand shows its backs, standing or held', () => {
+    const st = dealt();
+    for (const heldHand of [null, FRAME]) {
+      const layout = computeLayout(st, 0, { ...OPTS, heldHand, concealOwn: true });
+      const hand = layout.filter((s) => s?.zone === 'hand');
+      expect(hand).toHaveLength(st.hands[0].length);
+      expect(hand.every((s) => s!.back)).toBe(true);
+    }
+  });
   test('opponent hands stand face-away (back shown) at their edges', () => {
     const st = dealt();
     const layout = computeLayout(st, 0, OPTS);

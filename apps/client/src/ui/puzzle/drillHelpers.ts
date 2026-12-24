@@ -38,7 +38,7 @@ const DRILL_CATEGORY_COPY: Record<Locale, Record<DrillCategoryId, LocalizedDrill
     'defense-folding': {
       title: 'Defense Folding',
       description:
-        'Choose safe genbutsu discards against a threatening opponent showing an exposed flush.',
+        'Choose the safest genbutsu discards against a threatening opponent showing an exposed flush.',
     },
   },
   'zh-HK': {
@@ -60,7 +60,7 @@ const DRILL_CATEGORY_COPY: Record<Locale, Record<DrillCategoryId, LocalizedDrill
     },
     'defense-folding': {
       title: '防守棄糊',
-      description: '面對副露染手強攻的對手時，選擇百分百安全的現物棄糊。',
+      description: '面對副露染手強攻的對手時，選擇最安全的現物棄糊。',
     },
   },
   'zh-Hans': {
@@ -82,7 +82,7 @@ const DRILL_CATEGORY_COPY: Record<Locale, Record<DrillCategoryId, LocalizedDrill
     },
     'defense-folding': {
       title: '防守弃和',
-      description: '面对副露染手强攻的对手时，选择百分百安全的现物弃和。',
+      description: '面对副露染手强攻的对手时，选择最安全的现物弃和。',
     },
   },
 };
