@@ -118,11 +118,12 @@ describe('D1 SQL migrations parity', () => {
   let db;
   let handleStats;
   let pruneOldStats;
+  let resetStatsSummaryCache;
 
   beforeEach(async () => {
     vi.resetModules();
     resetReplayRateLimits();
-    ({ handleStats, pruneOldStats } = await import('../src/stats.ts'));
+    ({ handleStats, pruneOldStats, resetStatsSummaryCache } = await import('../src/stats.ts'));
     sqlite = new DatabaseSync(':memory:');
     const files = readdirSync(MIGRATIONS_DIR)
       .filter((f) => f.endsWith('.sql'))
@@ -133,6 +134,7 @@ describe('D1 SQL migrations parity', () => {
       '0003_replays.sql',
       '0004_replay_delete_token.sql',
       '0005_replays_indexes.sql',
+      '0006_replay_list_columns.sql',
     ]);
     for (const file of files) {
       sqlite.exec(readFileSync(resolve(MIGRATIONS_DIR, file), 'utf8'));
@@ -594,6 +596,46 @@ describe('D1 SQL migrations parity', () => {
     expect(summary.avgReplayBytes).toBe(Math.round(summary.totalReplayBytes / 2));
     expect(summary.modes.some((m) => m.mode === 'online')).toBe(true);
     expect(summary.hands.some((h) => h.mode === 'online' && h.wins === 1)).toBe(true);
+
+    // 4b. MatchRoom's own record of that match stops counting once a player's client reports it too.
+    const { publicHandSeed } = woken.map.get('session-snapshot');
+    const online = { player: 'mig-p1', platform: 'web', match: 'online-1', mode: 'online' };
+    for (const evt of [
+      { k: 'handStart', ...online, room: 'MIGR1' },
+      { k: 'handEnd', ...online, room: 'MIGR1', seed: publicHandSeed, handNo: 4, outcome: 'win' },
+    ]) {
+      const { ctx, flush } = makeCtx();
+      const req = new Request('https://worker.test/stats/event', {
+        method: 'POST',
+        body: JSON.stringify(evt),
+      });
+      req.cf = { country: 'HK' };
+      await handleStats(req, env, ctx);
+      await flush();
+    }
+    resetStatsSummaryCache();
+    const reportedRes = await handleStats(
+      new Request('https://worker.test/stats/summary?days=30'),
+      env,
+      makeCtx().ctx,
+    );
+    const reported = await reportedRes.json();
+    expect(reported.modes.find((m) => m.mode === 'online')).toMatchObject({ matches: 1, rooms: 1 });
+    expect(reported.hands.find((h) => h.mode === 'online').hands).toBe(1);
+    // One solo and one online match of one hand each, all played from Hong Kong.
+    expect(reported.countries).toEqual([{ country: 'HK', players: 1, matches: 2, hands: 2 }]);
+    expect(reported.daily).toEqual([expect.objectContaining({ matches: 2, hands: 2 })]);
+
+    // A match belongs to the day its players started it, not to the one MatchRoom recorded its end.
+    sqlite
+      .prepare('UPDATE matches SET day = ? WHERE id = ?')
+      .run(new Date(Date.now() - 86_400_000).toISOString().slice(0, 10), 'online-1');
+    const todayRes = await handleStats(
+      new Request('https://worker.test/stats/summary?days=1'),
+      env,
+      makeCtx().ctx,
+    );
+    expect((await todayRes.json()).modes.map((m) => m.mode)).toEqual(['solo']);
 
     // 5. Exercise pruneOldStats retention cleanup across visits, hands, matches, and replays.
     const nowMs = Date.now();

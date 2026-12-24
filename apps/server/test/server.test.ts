@@ -633,6 +633,28 @@ describe('worker router (src/index.ts)', () => {
     expect(tooLarge.status).toBe(413);
   });
 
+  it('stops reading a POST /quick-match body as soon as it is too large', async () => {
+    let chunks = 0;
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        chunks += 1;
+        controller.enqueue(new Uint8Array(1024));
+        if (chunks === 1000) controller.close();
+      },
+    });
+    const res = await worker.fetch(
+      new Request('https://worker.test/quick-match', {
+        method: 'POST',
+        body: endless,
+        duplex: 'half',
+      } as RequestInit),
+      makeEnv(),
+      fakeCtx,
+    );
+    expect(res.status).toBe(413);
+    expect(chunks).toBeLessThan(5);
+  });
+
   it('rate-limits POST /quick-match per IP with 429 and Retry-After', async () => {
     const env = makeEnv();
     for (let i = 0; i < 20; i++) {
@@ -1897,6 +1919,76 @@ describe('MatchRoom DO hardening & lifecycle', () => {
     vi.setSystemTime(Date.now() + LOBBY_HEARTBEAT_MS + 1);
     await room.alarm();
     expect(registryCalls).toHaveLength(3);
+  });
+
+  it.each(['awake', 'hibernated'])(
+    'backs off while LobbyRegistry keeps failing (%s between alarms)',
+    async (mode) => {
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      let status = 200;
+      const registryFetch = async () => new Response(null, { status });
+      let mounted = await mountMatchRoom({ registryFetch });
+      const { backing } = mounted;
+      let host = mounted.addConn('cHost');
+      const send = (msg: object) => mounted.room.onMessage(host as never, JSON.stringify(msg));
+      await send({ t: 'hello', playerId: 'pHost', displayName: 'Host', matchCode: 'ABCDE' });
+
+      /** Fire the pending alarm when it is due, and report how long that took. */
+      const nextAlarm = async () => {
+        const wait = backing.getAlarm()! - Date.now();
+        vi.setSystemTime(backing.getAlarm()!);
+        if (mode === 'hibernated') {
+          mounted = await mountMatchRoom({ storage: backing, cold: true, registryFetch });
+          host = mounted.addConn('cHost', { playerId: 'pHost', spectate: false });
+        }
+        await mounted.room.alarm();
+        return wait;
+      };
+      expect(await nextAlarm()).toBe(LOBBY_HEARTBEAT_MS);
+
+      status = 500;
+      const waits: number[] = [];
+      for (let i = 0; i < 7; i++) waits.push(await nextAlarm());
+      expect(Math.min(...waits)).toBeGreaterThanOrEqual(15_000);
+      expect(waits.slice(-3)).toEqual(new Array(3).fill(LOBBY_HEARTBEAT_MS));
+
+      // Players' messages wait for the retry as well.
+      const calls = mounted.registryCalls.length;
+      for (let i = 0; i < 5; i++) await send({ t: 'ping' });
+      expect(mounted.registryCalls).toHaveLength(calls);
+
+      status = 200;
+      await nextAlarm();
+      expect(mounted.registryCalls.at(-1)?.url).toMatch(/\/register$/);
+      expect(await nextAlarm()).toBe(LOBBY_HEARTBEAT_MS);
+      expect([...backing.map.keys()]).toEqual(['session-snapshot']);
+    },
+  );
+
+  it('keeps a room out of the lobby list while nobody is connected to it', async () => {
+    const { room, addConn, removeConn, backing, registryCalls } = await mountMatchRoom();
+    const host = addConn('cHost');
+    const send = (msg: object) => room.onMessage(host as never, JSON.stringify(msg));
+    await send({ t: 'hello', playerId: 'pHost', displayName: 'Host', matchCode: 'ABCDE' });
+    for (const seat of [1, 2, 3]) await send({ t: 'seatBot', seat, kind: 'passive' });
+    await send({ t: 'action', action: { t: 'startHand', seed: 42, dealer: 1 } });
+
+    const before = registryCalls.length;
+    removeConn('cHost');
+    await room.onClose(host as never);
+    const afterClose = () => registryCalls.slice(before).map((call) => new URL(call.url).pathname);
+    expect(afterClose()).toEqual(['/unregister']);
+
+    // The bots keep playing on alarms, on this instance and on one woken from storage.
+    for (let i = 0; i < 3; i++) {
+      vi.setSystemTime(backing.getAlarm()!);
+      await room.alarm();
+    }
+    expect(afterClose()).toEqual(['/unregister']);
+    const woken = await mountMatchRoom({ storage: backing, cold: true });
+    vi.setSystemTime(backing.getAlarm()!);
+    await woken.room.alarm();
+    expect(woken.registryCalls).toEqual([]);
   });
 
   it('deletes DO storage when a room is dissolved by HOST_LEFT and empties out', async () => {

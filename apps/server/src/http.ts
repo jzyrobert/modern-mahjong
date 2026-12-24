@@ -93,6 +93,52 @@ export function safeDecodePathSegment(segment: string): string | null {
 }
 
 /**
+ * Read a request body incrementally up to `maxBytes` UTF-8 bytes so an
+ * attacker sending a multi-MB payload is rejected with 413 without
+ * buffering the entire body in Worker isolate memory.
+ */
+export async function readTextWithByteLimit(
+  req: Request,
+  maxBytes: number,
+): Promise<{ ok: true; text: string } | { ok: false; tooLarge: true }> {
+  const contentLength = req.headers.get('content-length');
+  if (contentLength !== null) {
+    const declared = Number(contentLength);
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      return { ok: false, tooLarge: true };
+    }
+  }
+  if (!req.body) {
+    return { ok: true, text: '' };
+  }
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        return { ok: false, tooLarge: true };
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { ok: true, text: new TextDecoder().decode(merged) };
+}
+
+/**
  * Apply unified security headers (`X-Content-Type-Options`, `Referrer-Policy`),
  * `X-Request-Id`, and CORS exposure to any Worker HTTP response while leaving
  * `101` WebSocket upgrade responses untouched.

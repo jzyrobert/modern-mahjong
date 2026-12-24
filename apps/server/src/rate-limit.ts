@@ -87,8 +87,18 @@ export class SlidingWindowLimiter {
   }
 }
 
+/**
+ * The key every limiter and dedup cache knows a client by: an IPv4 address, or an
+ * IPv6 /64, because one subscriber can send from any address in theirs.
+ */
 export function clientIpOf(req: Request): string {
-  const raw = req.headers.get('cf-connecting-ip')?.trim();
-  if (!raw) return 'anonymous';
-  return raw.length > MAX_CLIENT_IP_LEN ? raw.slice(0, MAX_CLIENT_IP_LEN) : raw;
+  const ip = req.headers.get('cf-connecting-ip')?.trim().slice(0, MAX_CLIENT_IP_LEN);
+  if (!ip) return 'anonymous';
+  const isIpv6 = ip.includes(':') && !ip.includes('.'); // `::ffff:203.0.113.9` is an IPv4 client
+  if (!isIpv6) return ip;
+  const [head = '', tail = ''] = ip.split('::');
+  const groups = head.split(':').filter(Boolean);
+  const rest = tail.split(':').filter(Boolean);
+  while (groups.length + rest.length < 8) groups.push('0');
+  return `${[...groups, ...rest].slice(0, 4).join(':')}::/64`;
 }

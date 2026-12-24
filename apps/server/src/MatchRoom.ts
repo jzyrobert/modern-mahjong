@@ -18,8 +18,11 @@ interface MatchRoomEnv {
 }
 
 const STORAGE_KEY = 'session-snapshot';
+const LOBBY_RETRY_KEY = 'lobby-retry';
 /** Refresh `LobbyRegistry` every 2 min (< its 5-min stale cap) while active. */
 export const LOBBY_HEARTBEAT_MS = 2 * 60 * 1000;
+/** Wait after a failed `LobbyRegistry` call. Doubles per failure in a row, up to the heartbeat. */
+const LOBBY_RETRY_MS = 15 * 1000;
 
 /** Per-WS state we persist via partyserver `Connection.setState`. Survives DO hibernation. */
 interface ConnState {
@@ -30,6 +33,12 @@ interface ConnState {
 interface StoredRoom extends MatchSessionSnapshot {
   /** Match code, so an alarm can name a cold room before a request or socket does. */
   room?: string;
+}
+
+/** `LobbyRegistry` calls failing in a row. Stored, because idle rooms hibernate between retries. */
+interface LobbyRetry {
+  failures: number;
+  at: number;
 }
 
 /** Lightweight in-memory operational counters per DO room (never persisted to DO storage). */
@@ -81,6 +90,7 @@ export class MatchRoom extends Server {
   private session = new MatchSession();
   private lastSummaryJSON: string | null = null;
   private lastSummarySentAt = 0;
+  private lobbyRetry: LobbyRetry | null = null;
   private lastPersistedRevision = -1;
   private sessionAlarmDeadline: number | null = null;
   private lastRecordedHandKey: string | null = null;
@@ -112,6 +122,7 @@ export class MatchRoom extends Server {
       this.session.restore(snap);
       this.lastPersistedRevision = this.session.getStateRevision();
     }
+    this.lobbyRetry = (await this.ctx?.storage?.get<LobbyRetry>(LOBBY_RETRY_KEY)) ?? null;
     const live: LiveConnectionInfo[] = [];
     const liveIds = new Set<string>();
     for (const conn of this.getConnections<ConnState>()) {
@@ -375,8 +386,7 @@ export class MatchRoom extends Server {
     await this.persist();
     await this.recordAuthoritativeHandStats();
     await this.recordAuthoritativeMatchSummary();
-    await this.syncLobbyRegistry();
-    await this.scheduleLobbyHeartbeatIfNeeded();
+    await this.scheduleLobbySync(await this.syncLobbyRegistry());
   }
 
   private async persist(): Promise<void> {
@@ -590,46 +600,54 @@ export class MatchRoom extends Server {
   }
 
   /**
-   * Push the current public summary to the singleton lobby registry.
-   * Refreshes periodically (`LOBBY_HEARTBEAT_MS`) even when unchanged so
-   * active lobbies aren't evicted by `LobbyRegistry`'s 5-min stale cap,
-   * and only caches `lastSummaryJSON` after a 2xx RPC response so a
-   * transient failure retries on the next dispatch/alarm.
+   * Push the current public summary to the singleton lobby registry, and return
+   * when to do so again (`null` for a room that is not listed). Refreshes every
+   * `LOBBY_HEARTBEAT_MS` even when unchanged so active lobbies aren't evicted by
+   * `LobbyRegistry`'s 5-min stale cap. The next dispatch retries a failed call;
+   * once that fails too, every caller waits for `lobbyRetry.at`.
    */
-  private async syncLobbyRegistry(): Promise<void> {
+  private async syncLobbyRegistry(): Promise<number | null> {
     const code = this.code;
-    if (!code) return;
+    if (!code || !(this.env as MatchRoomEnv | undefined)?.LobbyRegistry) return null;
+    // Alarms keep the bots of an abandoned hand playing, but nobody can join it.
+    if (!this.hasAnyConnection()) return null;
     const summary = this.buildLobbySummary();
     const payload = summary === null ? null : JSON.stringify(summary);
     const now = Date.now();
-    const unchanged = payload === this.lastSummaryJSON;
-    const fresh = payload === null || now - this.lastSummarySentAt < LOBBY_HEARTBEAT_MS;
-    if (unchanged && fresh) return;
+    if (payload === this.lastSummaryJSON) {
+      if (payload === null) return null;
+      const nextHeartbeat = this.lastSummarySentAt + LOBBY_HEARTBEAT_MS;
+      if (now < nextHeartbeat) return nextHeartbeat;
+    }
+    if (this.lobbyRetry && this.lobbyRetry.failures > 1 && now < this.lobbyRetry.at) {
+      return this.lobbyRetry.at;
+    }
 
     const ok =
       summary === null
         ? await this.callLobbyRegistry('/unregister', { code })
         : await this.callLobbyRegistry('/register', { code, summary });
-    if (ok) {
-      this.lastSummaryJSON = payload;
-      this.lastSummarySentAt = now;
+    if (!ok) {
+      const failures = (this.lobbyRetry?.failures ?? 0) + 1;
+      const delay = Math.min(LOBBY_HEARTBEAT_MS, LOBBY_RETRY_MS * 2 ** (failures - 1));
+      this.lobbyRetry = { failures, at: Date.now() + delay };
+      await this.ctx.storage.put(LOBBY_RETRY_KEY, this.lobbyRetry);
+      return this.lobbyRetry.at;
     }
+    if (this.lobbyRetry) {
+      this.lobbyRetry = null;
+      await this.ctx.storage.delete(LOBBY_RETRY_KEY);
+    }
+    this.lastSummaryJSON = payload;
+    this.lastSummarySentAt = now;
+    return payload === null ? null : now + LOBBY_HEARTBEAT_MS;
   }
 
-  /**
-   * Arm a heartbeat alarm while an active room is advertised in
-   * `LobbyRegistry` and no sooner game/grace alarm is pending, so an idle
-   * waiting room stays listed beyond `LobbyRegistry`'s 5-min stale window.
-   */
-  private async scheduleLobbyHeartbeatIfNeeded(): Promise<void> {
-    if (!this.ctx?.storage?.setAlarm) return;
-    if (!this.hasAnyConnection()) return;
-    if (this.lastSummaryJSON === null) return;
-    const nextHeartbeat = this.lastSummarySentAt + LOBBY_HEARTBEAT_MS;
-    if (this.sessionAlarmDeadline !== null && this.sessionAlarmDeadline <= nextHeartbeat) {
-      return;
-    }
-    await this.ctx.storage.setAlarm(nextHeartbeat);
+  /** Arm an alarm for the next registry call, unless a game or grace alarm comes first. */
+  private async scheduleLobbySync(dueAt: number | null): Promise<void> {
+    if (dueAt === null || !this.ctx?.storage?.setAlarm) return;
+    if (this.sessionAlarmDeadline !== null && this.sessionAlarmDeadline <= dueAt) return;
+    await this.ctx.storage.setAlarm(dueAt);
   }
 
   private async unregisterFromLobbyRegistry(): Promise<void> {
