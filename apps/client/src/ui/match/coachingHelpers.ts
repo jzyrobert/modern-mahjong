@@ -5,9 +5,12 @@ import {
   type TurnCoachingHint,
   type YakuTarget,
   type YakuTargetId,
+  analyzeOpeningHand,
   getTurnCoachingHint,
+  seatWindFor,
 } from '@mahjong/game-logic';
 import type { Locale, MessageCatalog } from '../../i18n';
+import { formatOpeningPlan } from './coachingCopy';
 import { formatTenpaiGradeBadge } from './tenpaiPreviewHelpers';
 
 export interface PracticeHintGate {
@@ -39,6 +42,22 @@ export function shouldShowPracticeHint({
 /** Compute the live coaching hint for the solo player's current turn. */
 export function buildPracticeHint(state: GameState, seat: Seat): TurnCoachingHint {
   return getTurnCoachingHint(state, seat);
+}
+
+/** The game plan for a fresh hand, until the player discards or claims. `null` once it is ready. */
+export function buildOpeningPlanLine(
+  state: GameState,
+  { seat, kind }: Pick<TurnCoachingHint, 'seat' | 'kind'>,
+  locale: Locale,
+): string | null {
+  if (kind !== 'discard') return null;
+  if (state.discards[seat].length > 0 || state.melds[seat].length > 0) return null;
+  const plan = analyzeOpeningHand(state.hands[seat], {
+    rules: state.rules,
+    seatWind: seatWindFor(state.dealer, seat),
+    roundWind: state.prevailingWind,
+  });
+  return formatOpeningPlan(plan, state.rules, locale);
 }
 
 const YAKU_TARGET_NAMES: Record<'zh-HK' | 'zh-Hans', Record<YakuTargetId, string>> = {

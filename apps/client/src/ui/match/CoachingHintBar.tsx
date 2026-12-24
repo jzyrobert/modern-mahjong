@@ -4,7 +4,13 @@ import { Platform, Pressable, Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { Tile } from '../Tile';
 import { MENU, TYPE } from '../menu/theme';
-import { buildPracticeHint, formatCoachingTenpaiGrade, formatYakuTargets } from './coachingHelpers';
+import { formatCoachingBadge, formatCoachingSummary } from './coachingCopy';
+import {
+  buildOpeningPlanLine,
+  buildPracticeHint,
+  formatCoachingTenpaiGrade,
+  formatYakuTargets,
+} from './coachingHelpers';
 import { matchShortcutAction } from './keyboardShortcuts';
 import { getTenpaiGradePalette } from './tenpaiPreviewHelpers';
 import { formatWaitShapeBadge } from './waitShapeLabels';
@@ -50,19 +56,16 @@ export function CoachingHintBar({ state, seat }: CoachingHintBarProps) {
     () => formatYakuTargets(hint.yakuTargets, locale, 2),
     [hint.yakuTargets, locale],
   );
+  const openingPlan = useMemo(
+    () => buildOpeningPlanLine(state, hint, locale),
+    [state, hint, locale],
+  );
   const tenpaiGradeLabel = formatCoachingTenpaiGrade(hint.tenpaiGrade, t);
   const tenpaiGradePalette = hint.tenpaiGrade
     ? getTenpaiGradePalette(hint.tenpaiGrade.grade)
     : null;
 
   if (dismissedForKey === handKey) return null;
-
-  const badgeText =
-    hint.kind === 'tsumo'
-      ? 'TSUMO'
-      : hint.shanten === 0
-        ? `Tenpai · ${hint.ukeire} live`
-        : `${hint.shanten}-shanten · ${hint.ukeire} live`;
 
   return (
     <View
@@ -115,7 +118,7 @@ export function CoachingHintBar({ state, seat }: CoachingHintBarProps) {
                 },
               ]}
             >
-              {badgeText}
+              {formatCoachingBadge(hint, locale)}
             </Text>
             {hint.waitShape ? (
               <View
@@ -156,8 +159,16 @@ export function CoachingHintBar({ state, seat }: CoachingHintBarProps) {
             ) : null}
           </View>
           <Text style={{ fontSize: 12, lineHeight: 16, color: MENU.text, fontWeight: '600' }}>
-            {hint.summary}
+            {formatCoachingSummary(hint, state.rules, locale)}
           </Text>
+          {openingPlan ? (
+            <Text
+              testID="coaching-opening-plan"
+              style={{ fontSize: 11, lineHeight: 15, color: MENU.text2, fontWeight: '600' }}
+            >
+              {openingPlan}
+            </Text>
+          ) : null}
           {yakuLabels.length > 0 ? (
             <Text
               testID="coaching-yaku-targets"
