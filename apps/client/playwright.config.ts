@@ -73,6 +73,7 @@ const SHARD_2_SPECS = [
 ];
 
 const SHARD_3_SPECS = [
+  'keyboard-access.spec.ts',
   'manual-sort-drag.spec.ts',
   'mobile-portrait.spec.ts',
   'online-bots-lobby.spec.ts',

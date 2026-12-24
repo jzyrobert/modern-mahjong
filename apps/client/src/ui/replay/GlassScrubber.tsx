@@ -189,6 +189,9 @@ function Timeline({
       accessibilityLabel="Replay timeline"
       accessibilityRole="adjustable"
       accessibilityValue={{ min: 1, max: playback.totalFrames, now: playback.cursor + 1 }}
+      aria-valuemin={1}
+      aria-valuemax={playback.totalFrames}
+      aria-valuenow={playback.cursor + 1}
       style={[{ height: h, minWidth: 0 }, style]}
     >
       <View style={{ flexDirection: 'row', gap: TIMELINE_GAP, height: h }} pointerEvents="none">
@@ -531,6 +534,7 @@ function Segment({
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ selected: active }}
+      aria-pressed={active}
       hitSlop={2}
       style={({ pressed }) => ({
         minWidth: compact ? 24 : 30,

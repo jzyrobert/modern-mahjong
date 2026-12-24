@@ -116,6 +116,7 @@ export function ReferenceScreen() {
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ selected }}
+      aria-pressed={selected}
       style={({ pressed }) => ({
         minHeight: 44,
         paddingHorizontal: narrowPhone ? 8 : 14,
@@ -151,6 +152,7 @@ export function ReferenceScreen() {
         accessibilityRole="button"
         accessibilityLabel={label}
         accessibilityState={{ selected }}
+        aria-pressed={selected}
         style={({ pressed }) => ({
           ...(compactHeader ? { flex: 1 } : { minWidth: 108, flexShrink: 0 }),
           minHeight: 44,

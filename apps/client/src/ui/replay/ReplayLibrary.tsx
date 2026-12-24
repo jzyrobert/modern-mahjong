@@ -351,6 +351,7 @@ export function ReplayLibrary() {
                     testID={`replays-tab-${item.id}`}
                     accessibilityRole="tab"
                     accessibilityState={{ selected: active }}
+                    aria-selected={active}
                     onPress={() => setTab(item.id)}
                     style={({ pressed }) => ({
                       paddingHorizontal: 14,

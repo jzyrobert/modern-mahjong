@@ -11,6 +11,7 @@ import { FullscreenPrompt } from '@/src/ui/FullscreenPrompt';
 import { ShuffleOverlay } from '@/src/ui/ShuffleOverlay';
 import { WinCelebration } from '@/src/ui/WinCelebration';
 import { type PageChrome, pageChrome, pageSurface } from '@/src/ui/menu/theme';
+import { useSpaceActivation } from '@/src/ui/spaceActivation';
 import { TargetRegistryProvider } from '@/src/ui/tutorial/TargetRegistry';
 import { TutorialOverlay } from '@/src/ui/tutorial/TutorialOverlay';
 import { useIsHydrated } from '@/src/ui/useIsHydrated';
@@ -48,6 +49,7 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
 
 export default function RootLayout() {
   const chrome = usePageChrome();
+  useSpaceActivation();
   useEffect(() => {
     registerServiceWorker();
   }, []);

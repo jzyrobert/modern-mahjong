@@ -727,6 +727,7 @@ function AccordionRow<K extends string>({
         accessibilityRole="button"
         accessibilityLabel={open ? `Collapse ${title}` : `Expand ${title}`}
         accessibilityState={{ expanded: open }}
+        aria-expanded={open}
         style={({ pressed }) => ({
           flexDirection: 'row',
           alignItems: 'center',

@@ -71,6 +71,7 @@ export function CourseChapters({
                   accessibilityRole="button"
                   accessibilityLabel={`Step ${item.index + 1}: ${item.title}${isDone ? ', completed' : ''}`}
                   accessibilityState={{ selected: isCurrent }}
+                  aria-current={isCurrent ? 'step' : undefined}
                   onPress={() => onSelectStep(item.index)}
                   style={({ pressed }) => ({
                     minHeight: 44,
@@ -158,6 +159,7 @@ export function CourseChapters({
           accessibilityRole="button"
           accessibilityLabel="Course summary and guided hand"
           accessibilityState={{ selected: isFinishActive }}
+          aria-current={isFinishActive ? 'step' : undefined}
           onPress={onSelectFinish}
           style={({ pressed }) => ({
             minHeight: 44,

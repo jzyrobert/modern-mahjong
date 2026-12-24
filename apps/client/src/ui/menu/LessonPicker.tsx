@@ -238,6 +238,9 @@ export function LessonProgress({ done, total }: { done: number; total: number })
     <View
       accessibilityRole="progressbar"
       accessibilityValue={{ min: 0, max: total, now: done }}
+      aria-valuemin={0}
+      aria-valuemax={total}
+      aria-valuenow={done}
       style={{ height: 4, borderRadius: 999, backgroundColor: MENU.fill, overflow: 'hidden' }}
     >
       <View

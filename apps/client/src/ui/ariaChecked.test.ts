@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-const UI_DIR = path.resolve(__dirname);
+const CLIENT_DIR = path.resolve(__dirname, '../..');
+const SOURCE_DIRS = ['src', 'app'].map((dir) => path.join(CLIENT_DIR, dir));
 
 function collectTsxFiles(dir: string): string[] {
   const out: string[] = [];
@@ -65,9 +66,13 @@ function extractOpeningTag(source: string, matchIndex: number): string {
   return source.slice(start, end);
 }
 
-describe('RN Web aria-checked a11y guard', () => {
-  it('ensures every switch, checkbox, and radio control in src/ui passes direct aria-checked', () => {
-    const files = collectTsxFiles(UI_DIR);
+/**
+ * React Native Web 0.21 drops `accessibilityState` and `accessibilityValue`, so
+ * a control's state only reaches the page through a matching `aria-*` prop.
+ */
+describe('RN Web aria state guard', () => {
+  it('ensures every switch, checkbox, and radio control passes direct aria-checked', () => {
+    const files = SOURCE_DIRS.flatMap(collectTsxFiles);
     expect(files.length).toBeGreaterThan(0);
 
     const rolePattern = /accessibilityRole=(?:"(switch|checkbox|radio)"|\{([^}]+)\})/g;
@@ -88,13 +93,41 @@ describe('RN Web aria-checked a11y guard', () => {
         checkedControls++;
         if (!/\baria-checked\s*=/.test(tag)) {
           const line = source.slice(0, idx).split('\n').length;
-          const rel = path.relative(UI_DIR, file);
+          const rel = path.relative(CLIENT_DIR, file);
           violations.push(`${rel}:${line} (${match[0]}) missing aria-checked={...}`);
         }
       }
     }
 
     expect(checkedControls).toBeGreaterThanOrEqual(15);
+    expect(violations).toEqual([]);
+  });
+
+  it('ensures expanded, selected and slider state also reaches the page', () => {
+    const rules: { state: RegExp; aria: RegExp; needs: string }[] = [
+      {
+        state: /accessibilityState=\{\{[^}]*\bexpanded\b/g,
+        aria: /\baria-expanded=/,
+        needs: 'aria-expanded',
+      },
+      {
+        state: /accessibilityState=\{\{[^}]*\bselected\b/g,
+        aria: /\baria-(selected|pressed|current|checked)=/,
+        needs: 'aria-selected (tabs), aria-current (steps) or aria-pressed (toggles)',
+      },
+      { state: /accessibilityValue=/g, aria: /\baria-valuenow=/, needs: 'aria-valuenow' },
+    ];
+    const violations: string[] = [];
+    for (const file of SOURCE_DIRS.flatMap(collectTsxFiles)) {
+      const source = fs.readFileSync(file, 'utf8');
+      for (const { state, aria, needs } of rules) {
+        for (const match of source.matchAll(state)) {
+          if (aria.test(extractOpeningTag(source, match.index))) continue;
+          const line = source.slice(0, match.index).split('\n').length;
+          violations.push(`${path.relative(CLIENT_DIR, file)}:${line} needs ${needs}`);
+        }
+      }
+    }
     expect(violations).toEqual([]);
   });
 });

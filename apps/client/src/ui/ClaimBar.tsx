@@ -631,6 +631,8 @@ function ChiChipGroup({ discard, options, fullWidth, sizing, pal, onPick }: ChiC
             // biome-ignore lint/suspicious/noArrayIndexKey: position-stable per discard
             key={i}
             testID="chi-option"
+            accessibilityRole="button"
+            accessibilityLabel={`${claims.chi.label} ${sequenceLabel(run)}`}
             onPress={() => onPick([opt[0], opt[1]])}
             style={({ pressed }) => ({
               flexDirection: fullWidth ? 'row' : 'column',

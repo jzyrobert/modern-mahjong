@@ -92,6 +92,7 @@ export function SortPicker({ mode, onChange, compact = false, slim = false }: So
             accessibilityRole="button"
             accessibilityLabel={`Sort by ${o.label}`}
             accessibilityState={{ selected: active }}
+            aria-pressed={active}
             style={({ pressed }) => ({
               paddingVertical: slim ? 4 : 6,
               paddingHorizontal: slim ? 7 : 12,
