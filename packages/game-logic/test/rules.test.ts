@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_RULES,
+  FAAN_UNCAPPED,
   type GameState,
   IllegalActionError,
   type Seat,
   computeHandPayout,
   emptyState,
+  faanCapOf,
   nextDealer,
   nextRoundState,
   nextWind,
@@ -271,6 +273,19 @@ describe('engine — HK payout & faanMax rules', () => {
         { payoutMode: 'hk-exponential', faanMax: 8 },
       ),
     ).toEqual({ 0: 512, 1: 0, 2: -512, 3: 0 });
+  });
+
+  it('pays the same whether "No cap" is unset or the lobby\'s explicit FAAN_UNCAPPED', () => {
+    expect(faanCapOf({})).toBeNull();
+    expect(faanCapOf({ faanMax: FAAN_UNCAPPED })).toBeNull();
+    expect(faanCapOf({ faanMax: 13 })).toBe(13);
+
+    const win = { winner: 0, from: 0, selfDraw: true, faan: 27 } as const;
+    const unset = computeHandPayout(win, { payoutMode: 'hk-exponential' });
+    expect(unset[0]).toBe(3 * 2 ** 13);
+    expect(
+      computeHandPayout(win, { payoutMode: 'hk-exponential', faanMax: FAAN_UNCAPPED }),
+    ).toEqual(unset);
   });
 
   it('validates opt-in extendedYaku flag in setRules', () => {

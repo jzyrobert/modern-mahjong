@@ -1,4 +1,4 @@
-import { expect, test } from './_helpers';
+import { expect, pinPuzzleDate, test } from './_helpers';
 
 /**
  * End-to-end coverage for Wave 30 user-facing features (PRs #568 & #570):
@@ -28,6 +28,7 @@ test.describe('Wave 30 features: Daily Puzzle 4-challenge progress, Match Report
   test('/puzzle jade table has zero overflow on desktop & mobile and persists 1 / 4 daily solve', async ({
     page,
   }) => {
+    await pinPuzzleDate(page);
     const errors: string[] = [];
     page.on('console', (m) => {
       if (m.type() === 'error') errors.push(m.text());

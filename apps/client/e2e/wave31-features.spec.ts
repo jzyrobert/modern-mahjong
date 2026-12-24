@@ -1,4 +1,4 @@
-import { expect, test } from './_helpers';
+import { expect, pinPuzzleDate, test } from './_helpers';
 
 /**
  * End-to-end coverage for Wave 31 user-facing features (PRs #574 & #577):
@@ -29,6 +29,7 @@ test.describe('Wave 31 features: /puzzle badges, deep-links & sweep share + Pers
   test('/puzzle renders difficulty/tactical badges, hydrates ?drill= & ?mode= URLs, and shares 4/4 Daily Sweep', async ({
     page,
   }) => {
+    await pinPuzzleDate(page);
     const errors: string[] = [];
     page.on('console', (m) => {
       if (m.type() === 'error') errors.push(m.text());
@@ -114,6 +115,7 @@ test.describe('Wave 31 features: /puzzle badges, deep-links & sweep share + Pers
   test('Personal Stats modal filters/explains yaku & resets, and Replay Report Card deep-links to /puzzle?drill=', async ({
     page,
   }) => {
+    await pinPuzzleDate(page);
     const errors: string[] = [];
     page.on('console', (m) => {
       if (m.type() === 'error') errors.push(m.text());

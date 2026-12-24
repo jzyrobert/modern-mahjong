@@ -1,4 +1,4 @@
-export { scoreHand, type ScoreResult, type ScoringInput } from './scoring-core.js';
+export { rawFaan, scoreHand, type ScoreResult, type ScoringInput } from './scoring-core.js';
 export {
   classifyWaitShape,
   tenpaiWaitBreakdown,

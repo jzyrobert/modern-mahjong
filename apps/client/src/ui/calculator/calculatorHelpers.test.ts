@@ -1,5 +1,18 @@
-import { type Tile, formatHandNotation, parseHandNotation } from '@mahjong/game-logic';
+import {
+  DEFAULT_RULES,
+  type GameState,
+  RULE_PRESETS,
+  type Tile,
+  computeHandPayout,
+  emptyState,
+  formatHandNotation,
+  parseHandNotation,
+  rawFaan,
+  scoreHand,
+} from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
+import { buildReplayFixture } from '../../replay/fixture';
+import { faanLimitNote } from '../faanLimit';
 import {
   CALCULATOR_PALETTE_GROUPS,
   CALCULATOR_PRESETS,
@@ -8,7 +21,9 @@ import {
   applyHandUpgradeSwap,
   buildCalculatorPath,
   buildCalculatorPathFromHand,
+  buildCalculatorPathFromState,
   buildCalculatorShareUrl,
+  calculatorFaanCapOptions,
   canAddTileFace,
   countTileFaceCopies,
   effectiveHandTileCount,
@@ -164,6 +179,8 @@ describe('calculatorHelpers', () => {
       selfDraw: false,
       seatWind: 'S' as const,
       prevailingWind: 'W' as const,
+      faanMin: 3 as const,
+      faanCap: 10,
       extendedYaku: true,
       hkExponential: true,
       lastTile: true,
@@ -175,6 +192,8 @@ describe('calculatorHelpers', () => {
     expect(path).toContain('last=1');
     expect(path).toContain('rob=1');
     expect(path).toContain('kong=2');
+    expect(path).toContain('min=3');
+    expect(path).toContain('cap=10');
 
     const shareUrl = buildCalculatorShareUrl(
       '123m 456p 789s 23m CC + 1m',
@@ -209,10 +228,10 @@ describe('calculatorHelpers', () => {
         selfDraw: false,
         seatWind: 'N',
         prevailingWind: 'S',
-        extendedYaku: true,
-        hkExponential: true,
+        rules: { ...DEFAULT_RULES, extendedYaku: true, payoutMode: 'hk-exponential' },
       });
       const decoded = parseCalculatorSearchParams(path.slice('/calculator'.length));
+      expect(decoded.context).toMatchObject({ extendedYaku: true, hkExponential: true });
       expect(decoded.notation).not.toBeNull();
       const ev = evaluateCalculatorNotation(decoded.notation!, decoded.context);
       expect(ev.kind).toBe('ok');
@@ -430,5 +449,128 @@ describe('calculatorHelpers', () => {
     if (winHand.kind === 'ok') {
       expect(winHand.tenpaiGrade).toBeUndefined();
     }
+  });
+});
+
+describe('table rules in calculator links', () => {
+  it('ignores malformed min/cap params and keeps an unusual cap selectable', () => {
+    for (const bad of [
+      'min=2&cap=0',
+      'min=abc&cap=abc',
+      'min=&cap=',
+      'min=-1&cap=2.5',
+      'cap=100',
+    ]) {
+      expect(parseCalculatorSearchParams(bad).context, bad).toEqual(DEFAULT_CALCULATOR_CONTEXT);
+    }
+    expect(parseCalculatorSearchParams('min=5&cap=7').context).toMatchObject({
+      faanMin: 5,
+      faanCap: 7,
+    });
+    expect(calculatorFaanCapOptions(10)).toEqual([null, 8, 10, 13]);
+    expect(calculatorFaanCapOptions(7)).toEqual([null, 8, 10, 13, 7]);
+  });
+
+  it('grades a hand against the table minimum and explains a capped total', () => {
+    const hand = '123m 456p 789s 234s CC';
+    const cheap = evaluateCalculatorNotation(hand, { ...DEFAULT_CALCULATOR_CONTEXT, faanMin: 5 });
+    if (cheap.kind !== 'ok' || cheap.result.mode !== 'win') throw new Error('expected a win');
+    expect(cheap.result.meetsFaanMin).toBe(false);
+    expect(cheap.result.winnerPoints).toBe(0);
+    expect(faanLimitNote(cheap.result.faan, cheap.result.entries, 'en')).toBeNull();
+
+    const limit = evaluateCalculatorNotation('CCC FFF BBB EEE SS', {
+      ...DEFAULT_CALCULATOR_CONTEXT,
+      faanCap: 10,
+    });
+    if (limit.kind !== 'ok' || limit.result.mode !== 'win') throw new Error('expected a win');
+    expect(limit.result.faan).toBe(10);
+    const raw = rawFaan(limit.result.entries);
+    expect(raw).toBeGreaterThan(10);
+    expect(faanLimitNote(10, limit.result.entries, 'en')).toBe(`Limit · ${raw} before cap`);
+    expect(faanLimitNote(10, limit.result.entries, 'zh-HK')).toContain(String(raw));
+    expect(faanLimitNote(10, limit.result.entries, 'zh-Hans')).toContain(String(raw));
+  });
+});
+
+describe('buildCalculatorPathFromState', () => {
+  /** Follow "Open in Calculator" for the state's winner and score what it shows. */
+  function openInCalculator(state: GameState) {
+    const win = state.lastResult;
+    if (win?.kind !== 'win') throw new Error('state has no winner');
+    const link = buildCalculatorPathFromState(state, win.winner);
+    const { notation, context } = parseCalculatorSearchParams(link.slice('/calculator'.length));
+    const ev = evaluateCalculatorNotation(notation ?? '', context);
+    if (ev.kind !== 'ok' || ev.result.mode !== 'win') throw new Error(`not a win: ${link}`);
+    return { win, shown: ev.result, link };
+  }
+
+  it('shows the faan, patterns and payout the engine awarded in real matches', () => {
+    let wins = 0;
+    for (const preset of RULE_PRESETS) {
+      const { frames } = buildReplayFixture({ seed: 5, hands: 4, rules: preset.rules });
+      for (const { state, events } of frames) {
+        if (!events.some((e) => e.t === 'won')) continue;
+        const { win, shown, link } = openInCalculator(state);
+        expect(shown.faan, link).toBe(win.faan);
+        expect(shown.entries.map((e) => e.name).sort(), link).toEqual(
+          win.breakdown.map((e) => e.name).sort(),
+        );
+        expect(shown.meetsFaanMin, link).toBe(true);
+        expect(shown.winnerPoints, link).toBe(computeHandPayout(win, state.rules)[win.winner]);
+        wins++;
+      }
+    }
+    expect(wins).toBeGreaterThan(RULE_PRESETS.length);
+  });
+
+  const CHEAP = '123m 456p 789s 234s CC';
+  it.each([
+    { rule: '海底撈月', hand: CHEAP, selfDraw: true, wallEmpty: true },
+    { rule: '搶槓', hand: CHEAP, selfDraw: false, robbingKong: true },
+    { rule: '槓上開花', hand: CHEAP, selfDraw: true, kongs: 1 },
+    { rule: '槓上槓', hand: CHEAP, selfDraw: true, kongs: 2 },
+    { rule: '大三元', hand: 'CCC FFF BBB EEE SS', selfDraw: true, capped: true },
+  ])('carries $rule', ({ rule, hand: notation, selfDraw, ...at }) => {
+    const { robbingKong = false, kongs = 0, wallEmpty = false, capped = false } = at;
+    const parsed = parseHandNotation(notation);
+    if (!parsed.ok) throw new Error(parsed.error.message);
+    const hand = parsed.concealed;
+    const winningTile = hand[0]!;
+    const filler: Tile = { kind: 'suit', suit: 'man', rank: 9, copy: 0 };
+    const played: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, faanMax: 13 }),
+      phase: 'resolved',
+      dealer: 2,
+      prevailingWind: 'S',
+      hands: { 0: [], 1: hand, 2: [], 3: [] },
+      discards: { 0: [], 1: [filler], 2: [], 3: [] },
+      wall: wallEmpty ? [] : [filler],
+      gangReplacementCount: kongs,
+    };
+    const { faan, breakdown } = scoreHand({
+      state: played,
+      winner: 1,
+      winningTile,
+      selfDraw,
+      robbingKong,
+    });
+    expect(breakdown.map((e) => e.name)).toContain(rule);
+    expect(rawFaan(breakdown) > faan).toBe(capped);
+
+    const { shown } = openInCalculator({
+      ...played,
+      lastResult: {
+        kind: 'win',
+        winner: 1,
+        from: selfDraw ? 1 : 0,
+        tile: winningTile,
+        selfDraw,
+        faan,
+        breakdown,
+      },
+    });
+    expect(shown.faan).toBe(faan);
+    expect(shown.entries.map((e) => e.name)).toEqual(breakdown.map((e) => e.name));
   });
 });

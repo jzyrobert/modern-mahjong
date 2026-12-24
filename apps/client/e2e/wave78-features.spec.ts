@@ -1,4 +1,4 @@
-import { expect, test } from './_helpers';
+import { expect, pinPuzzleDate, test } from './_helpers';
 import { buildSampleReplayAndOpenPlayer, setupReplayPage } from './_helpers-replay';
 
 /**
@@ -18,6 +18,7 @@ test.describe('Wave 7–8 features: claim puzzles, presets, coaching & replay co
   test('daily puzzle (/puzzle): Claim-or-Pass daily & practice modes grade cleanly', async ({
     page,
   }) => {
+    await pinPuzzleDate(page);
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/puzzle');
     await expect(page.getByTestId('puzzle-screen')).toBeVisible();

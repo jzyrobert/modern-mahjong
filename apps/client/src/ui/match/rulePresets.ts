@@ -1,7 +1,9 @@
 import {
+  FAAN_UNCAPPED,
   RULE_PRESETS,
   type RuleConfig,
   type RulePresetId,
+  faanCapOf,
   getRulePreset,
 } from '@mahjong/game-logic';
 
@@ -14,15 +16,14 @@ export const PRESET_SHORT_LABELS: Record<RulePresetId, string> = {
 
 /**
  * Return the `RuleConfig` patch for applying a named HK preset atomically.
- * Normalizes uncapped presets (`faanMax: undefined`) to `faanMax: 100`
- * (the wire-safe uncapped ceiling in `RulePanel`) so switching from a
- * capped preset back to Casual clears any prior cap cleanly.
+ * Normalizes uncapped presets (`faanMax: undefined`) to `FAAN_UNCAPPED` so
+ * switching from a capped preset back to Casual clears any prior cap cleanly.
  */
 export function presetRulePatch(id: RulePresetId): Partial<RuleConfig> {
   const preset = getRulePreset(id);
   return {
     ...preset.rules,
-    faanMax: preset.rules.faanMax ?? 100,
+    faanMax: preset.rules.faanMax ?? FAAN_UNCAPPED,
   };
 }
 
@@ -34,20 +35,19 @@ export function matchingPresetId(rules: RuleConfig): RulePresetId | null {
   const curLength = rules.matchLength ?? 'endless';
   const curPayout = rules.payoutMode ?? 'linear';
   const curExtended = rules.extendedYaku === true;
-  const curFaanMax = rules.faanMax === undefined || rules.faanMax >= 100 ? 100 : rules.faanMax;
+  const curFaanCap = faanCapOf(rules);
 
   for (const preset of RULE_PRESETS) {
     const p = preset.rules;
     const pLength = p.matchLength ?? 'endless';
     const pPayout = p.payoutMode ?? 'linear';
     const pExtended = p.extendedYaku === true;
-    const pFaanMax = p.faanMax === undefined || p.faanMax >= 100 ? 100 : p.faanMax;
     if (
       rules.faanMin === p.faanMin &&
       curLength === pLength &&
       curPayout === pPayout &&
       curExtended === pExtended &&
-      curFaanMax === pFaanMax
+      curFaanCap === faanCapOf(p)
     ) {
       return preset.id;
     }

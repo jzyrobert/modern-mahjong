@@ -1,10 +1,8 @@
-import type { Tile } from '@mahjong/game-logic';
 import { type Href, useRouter } from 'expo-router';
 import { type ReactNode, useEffect, useRef } from 'react';
 import { Text, View, useWindowDimensions } from 'react-native';
 import { useI18n } from '../../i18n';
 import { DAILY_MODES, todayDateKey, usePuzzleStreak } from '../../state/puzzle-streak';
-import { buildCalculatorPathFromHand } from '../calculator/calculatorHelpers';
 import { GlassCard } from '../menu/GlassCard';
 import { GlassButton, GoldButton } from '../menu/MenuButtons';
 import { TrophyIcon } from '../menu/icons';
@@ -21,8 +19,7 @@ export function PuzzleResult({
   close = false,
   summary,
   children,
-  hand,
-  path,
+  calculatorPath,
   daily,
   drill = false,
   onNext,
@@ -31,8 +28,8 @@ export function PuzzleResult({
   close?: boolean;
   summary: string;
   children?: ReactNode;
-  hand: readonly Tile[];
-  path?: string;
+  /** `/calculator?h=...` link reproducing this hand under the puzzle's own rules. */
+  calculatorPath: string;
   daily: boolean;
   drill?: boolean;
   onNext: () => void;
@@ -93,9 +90,7 @@ export function PuzzleResult({
       >
         <GlassButton
           testID="puzzle-open-calculator"
-          onPress={() =>
-            router.push((path ?? buildCalculatorPathFromHand({ concealed: hand })) as Href)
-          }
+          onPress={() => router.push(calculatorPath as Href)}
         >
           {t.puzzleExploreInCalculator}
         </GlassButton>

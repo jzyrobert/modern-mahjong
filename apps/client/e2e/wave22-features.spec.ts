@@ -1,4 +1,4 @@
-import { expect, test } from './_helpers';
+import { expect, pinPuzzleDate, test } from './_helpers';
 
 /**
  * End-to-end coverage for Wave 22 user-facing features (PR #536):
@@ -51,6 +51,7 @@ test.describe('Wave 22 features: /calculator what-if draw odds & /puzzle next-dr
   test('/puzzle DiscardComparisonCard renders next-draw improvement odds for optimal vs chosen', async ({
     page,
   }) => {
+    await pinPuzzleDate(page);
     const errors: string[] = [];
     page.on('console', (m) => {
       if (m.type() === 'error') errors.push(m.text());
