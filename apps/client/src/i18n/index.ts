@@ -322,6 +322,7 @@ export interface MessageCatalog {
   calcLinkCopied: string;
   calcWinningTileBadge: string;
   openInCalculator: string;
+  tryInCalculator: string;
   scoringSearchPlaceholder: string;
   scoringSearchEmpty: string;
   scoringShowExtended: string;
@@ -378,6 +379,8 @@ export interface MessageCatalog {
   calcRobbingKong: string;
   calcKongReplacement: string;
   calcDoubleKong: string;
+  calcOpeningWin: string;
+  calcOpeningWinNone: string;
   calcHandUpgradesTitle: string;
   calcHandUpgradesHint: string;
   calcUpgradeDrop: string;
@@ -728,6 +731,7 @@ const EN: MessageCatalog = {
   calcLinkCopied: 'Link copied!',
   calcWinningTileBadge: 'Win tile',
   openInCalculator: 'Open in Calculator',
+  tryInCalculator: 'Try in Calculator',
   scoringSearchPlaceholder: 'Search patterns (English, 中文, pinyin)…',
   scoringSearchEmpty: 'No scoring patterns match your search.',
   scoringShowExtended: 'Extended HK yaku',
@@ -776,6 +780,8 @@ const EN: MessageCatalog = {
   calcRobbingKong: 'Robbing kong',
   calcKongReplacement: 'Kong replacement',
   calcDoubleKong: '2× Double kong',
+  calcOpeningWin: 'Win on the opening turns',
+  calcOpeningWinNone: 'No',
   calcHandUpgradesTitle: 'Suggested 1-tile upgrades',
   calcHandUpgradesHint: 'Swap one tile to reduce shanten or reach tenpai.',
   calcUpgradeDrop: 'Drop',
@@ -1115,6 +1121,7 @@ const ZH_HK: MessageCatalog = {
   calcLinkCopied: '已複製連結',
   calcWinningTileBadge: '食糊牌',
   openInCalculator: '於計番機開啟',
+  tryInCalculator: '用計番機試算',
   scoringSearchPlaceholder: '搜尋番種（中文、英文、拼音）…',
   scoringSearchEmpty: '找不到符合條件的番種。',
   scoringShowExtended: '顯示擴展港式番種',
@@ -1163,6 +1170,8 @@ const ZH_HK: MessageCatalog = {
   calcRobbingKong: '搶槓',
   calcKongReplacement: '槓上開花',
   calcDoubleKong: '槓上槓 (2×)',
+  calcOpeningWin: '開局即糊',
+  calcOpeningWinNone: '否',
   calcHandUpgradesTitle: '推薦一牌換聽',
   calcHandUpgradesHint: '替換一隻牌以減少向聽數或直接聽牌。',
   calcUpgradeDrop: '換出',
@@ -1499,6 +1508,7 @@ const ZH_HANS: MessageCatalog = {
   calcLinkCopied: '已复制链接',
   calcWinningTileBadge: '和牌张',
   openInCalculator: '在计番器中打开',
+  tryInCalculator: '用计番器试算',
   scoringSearchPlaceholder: '搜索番种（中文、英文、拼音）…',
   scoringSearchEmpty: '未找到匹配的番种。',
   scoringShowExtended: '显示扩展港式番种',
@@ -1547,6 +1557,8 @@ const ZH_HANS: MessageCatalog = {
   calcRobbingKong: '抢杠',
   calcKongReplacement: '杠上开花',
   calcDoubleKong: '杠上杠 (2×)',
+  calcOpeningWin: '开局即和',
+  calcOpeningWinNone: '否',
   calcHandUpgradesTitle: '推荐一牌换听',
   calcHandUpgradesHint: '替换一张牌以减少向听数或直接听牌。',
   calcUpgradeDrop: '换出',

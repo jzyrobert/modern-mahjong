@@ -32,11 +32,13 @@ import {
   CALCULATOR_PRESETS,
   CALCULATOR_WINDS,
   type CalculatorContext,
+  OPENING_WINS,
   appendTileToHand,
   applyHandUpgradeSwap,
   buildCalculatorShareUrl,
   calculatorFaanCapOptions,
   countTileFaceCopies,
+  dropImpossibleOpeningWin,
   effectiveHandTileCount,
   evaluateCalculatorNotation,
   formatCalculatorWind,
@@ -45,6 +47,7 @@ import {
   parseCalculatorSearchParams,
   removeConcealedTileAt,
   simulateCalculatorDiscard,
+  withOpeningWin,
 } from './calculatorHelpers';
 
 const EMPTY_TILES: readonly MTile[] = [];
@@ -74,6 +77,8 @@ export function CalculatorScreen() {
     () => initialQuery.notation ?? CALCULATOR_PRESETS[0]!.notation,
   );
   const [ctx, setCtx] = useState<CalculatorContext>(() => initialQuery.context);
+  const updateCtx = (change: (prev: CalculatorContext) => CalculatorContext) =>
+    setCtx((prev) => dropImpossibleOpeningWin(change(prev)));
   const [selectedDiscardFace, setSelectedDiscardFace] = useState<number | null>(null);
   const [expandedRuleKey, setExpandedRuleKey] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -473,7 +478,7 @@ export function CalculatorScreen() {
                   { id: 'ron', value: false, label: t.calcRon },
                 ]}
                 onSelect={(selfDraw) =>
-                  setCtx((prev) => ({
+                  updateCtx((prev) => ({
                     ...prev,
                     selfDraw,
                     robbingKong: selfDraw ? false : prev.robbingKong,
@@ -486,14 +491,14 @@ export function CalculatorScreen() {
                 testIDPrefix="calculator-seat-wind"
                 value={ctx.seatWind}
                 options={windOptions}
-                onSelect={(seatWind) => setCtx((prev) => ({ ...prev, seatWind }))}
+                onSelect={(seatWind) => updateCtx((prev) => ({ ...prev, seatWind }))}
               />
               <ChipRadios
                 label={t.calcPrevailingWind}
                 testIDPrefix="calculator-round-wind"
                 value={ctx.prevailingWind}
                 options={windOptions}
-                onSelect={(prevailingWind) => setCtx((prev) => ({ ...prev, prevailingWind }))}
+                onSelect={(prevailingWind) => updateCtx((prev) => ({ ...prev, prevailingWind }))}
               />
               <ChipRadios
                 label={t.calcFaanMin}
@@ -504,7 +509,7 @@ export function CalculatorScreen() {
                   value: faan,
                   label: String(faan),
                 }))}
-                onSelect={(faanMin) => setCtx((prev) => ({ ...prev, faanMin }))}
+                onSelect={(faanMin) => updateCtx((prev) => ({ ...prev, faanMin }))}
               />
               <ChipRadios
                 label={t.calcFaanCap}
@@ -515,119 +520,87 @@ export function CalculatorScreen() {
                   value: cap,
                   label: cap === null ? t.calcNoFaanCap : String(cap),
                 }))}
-                onSelect={(faanCap) => setCtx((prev) => ({ ...prev, faanCap }))}
+                onSelect={(faanCap) => updateCtx((prev) => ({ ...prev, faanCap }))}
               />
             </View>
 
             {/* Rules switches */}
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-              <Pressable
+              <SwitchChip
                 testID="calculator-toggle-extended"
-                accessibilityRole="switch"
-                accessibilityState={{ checked: ctx.extendedYaku }}
-                aria-checked={ctx.extendedYaku}
-                onPress={() => setCtx((prev) => ({ ...prev, extendedYaku: !prev.extendedYaku }))}
-                style={chipStyle(ctx.extendedYaku)}
-              >
-                <Text style={chipTextStyle(ctx.extendedYaku)}>
-                  {`${t.calcExtendedYaku}: ${ctx.extendedYaku ? 'ON' : 'OFF'}`}
-                </Text>
-              </Pressable>
-              <Pressable
+                label={t.calcExtendedYaku}
+                on={ctx.extendedYaku}
+                onToggle={(extendedYaku) => updateCtx((prev) => ({ ...prev, extendedYaku }))}
+              />
+              <SwitchChip
                 testID="calculator-toggle-hkexp"
-                accessibilityRole="switch"
-                accessibilityState={{ checked: ctx.hkExponential }}
-                aria-checked={ctx.hkExponential}
-                onPress={() => setCtx((prev) => ({ ...prev, hkExponential: !prev.hkExponential }))}
-                style={chipStyle(ctx.hkExponential)}
-              >
-                <Text style={chipTextStyle(ctx.hkExponential)}>
-                  {`${t.calcHkExponential}: ${ctx.hkExponential ? 'ON' : 'OFF'}`}
-                </Text>
-              </Pressable>
+                label={t.calcHkExponential}
+                on={ctx.hkExponential}
+                onToggle={(hkExponential) => updateCtx((prev) => ({ ...prev, hkExponential }))}
+              />
             </View>
 
             {/* Situational win switches */}
             <View style={{ gap: 6 }}>
               <Text style={TYPE.label}>{t.calcSituationalLabel}</Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                <Pressable
+                <SwitchChip
                   testID="calculator-toggle-last-tile"
-                  accessibilityRole="switch"
-                  accessibilityState={{ checked: ctx.lastTile }}
-                  aria-checked={ctx.lastTile}
-                  onPress={() => setCtx((prev) => ({ ...prev, lastTile: !prev.lastTile }))}
-                  style={chipStyle(ctx.lastTile)}
-                >
-                  <Text style={chipTextStyle(ctx.lastTile)}>
-                    {`${t.calcLastTile}: ${ctx.lastTile ? 'ON' : 'OFF'}`}
-                  </Text>
-                </Pressable>
-                <Pressable
+                  label={t.calcLastTile}
+                  on={ctx.lastTile}
+                  onToggle={(lastTile) => updateCtx((prev) => ({ ...prev, lastTile }))}
+                />
+                <SwitchChip
                   testID="calculator-toggle-robbing-kong"
-                  accessibilityRole="switch"
-                  accessibilityState={{ checked: ctx.robbingKong }}
-                  aria-checked={ctx.robbingKong}
-                  onPress={() =>
-                    setCtx((prev) => {
-                      const next = !prev.robbingKong;
-                      return {
-                        ...prev,
-                        robbingKong: next,
-                        selfDraw: next ? false : prev.selfDraw,
-                        gangReplacementCount: next ? 0 : prev.gangReplacementCount,
-                      };
-                    })
+                  label={t.calcRobbingKong}
+                  on={ctx.robbingKong}
+                  onToggle={(robbingKong) =>
+                    updateCtx((prev) => ({
+                      ...prev,
+                      robbingKong,
+                      ...(robbingKong ? { selfDraw: false, gangReplacementCount: 0 } : {}),
+                    }))
                   }
-                  style={chipStyle(ctx.robbingKong)}
-                >
-                  <Text style={chipTextStyle(ctx.robbingKong)}>
-                    {`${t.calcRobbingKong}: ${ctx.robbingKong ? 'ON' : 'OFF'}`}
-                  </Text>
-                </Pressable>
-                <Pressable
+                />
+                <SwitchChip
                   testID="calculator-toggle-kong-replacement"
-                  accessibilityRole="switch"
-                  accessibilityState={{ checked: ctx.gangReplacementCount > 0 }}
-                  aria-checked={ctx.gangReplacementCount > 0}
-                  onPress={() =>
-                    setCtx((prev) => {
-                      const next = prev.gangReplacementCount > 0 ? 0 : 1;
-                      return {
-                        ...prev,
-                        gangReplacementCount: next,
-                        selfDraw: next > 0 ? true : prev.selfDraw,
-                        robbingKong: next > 0 ? false : prev.robbingKong,
-                      };
-                    })
+                  label={t.calcKongReplacement}
+                  on={ctx.gangReplacementCount > 0}
+                  onToggle={(on) =>
+                    updateCtx((prev) => ({
+                      ...prev,
+                      ...(on
+                        ? { gangReplacementCount: 1, selfDraw: true, robbingKong: false }
+                        : { gangReplacementCount: 0 }),
+                    }))
                   }
-                  style={chipStyle(ctx.gangReplacementCount > 0)}
-                >
-                  <Text style={chipTextStyle(ctx.gangReplacementCount > 0)}>
-                    {`${t.calcKongReplacement}: ${ctx.gangReplacementCount > 0 ? 'ON' : 'OFF'}`}
-                  </Text>
-                </Pressable>
+                />
                 {ctx.gangReplacementCount > 0 ? (
-                  <Pressable
+                  <SwitchChip
                     testID="calculator-toggle-double-kong"
-                    accessibilityRole="switch"
-                    accessibilityState={{ checked: ctx.gangReplacementCount >= 2 }}
-                    aria-checked={ctx.gangReplacementCount >= 2}
-                    onPress={() =>
-                      setCtx((prev) => ({
-                        ...prev,
-                        gangReplacementCount: prev.gangReplacementCount >= 2 ? 1 : 2,
-                      }))
+                    label={t.calcDoubleKong}
+                    on={ctx.gangReplacementCount >= 2}
+                    onToggle={(on) =>
+                      updateCtx((prev) => ({ ...prev, gangReplacementCount: on ? 2 : 1 }))
                     }
-                    style={chipStyle(ctx.gangReplacementCount >= 2)}
-                  >
-                    <Text style={chipTextStyle(ctx.gangReplacementCount >= 2)}>
-                      {`${t.calcDoubleKong}: ${ctx.gangReplacementCount >= 2 ? 'ON' : 'OFF'}`}
-                    </Text>
-                  </Pressable>
+                  />
                 ) : null}
               </View>
             </View>
+            <ChipRadios
+              label={t.calcOpeningWin}
+              testIDPrefix="calculator-opening-win"
+              value={ctx.openingWin}
+              options={[
+                { id: 'none', value: null, label: t.calcOpeningWinNone },
+                ...OPENING_WINS.map(({ id, rule, english }) => ({
+                  id,
+                  value: id,
+                  label: locale === 'en' ? `${english} ${rule}` : rule,
+                })),
+              ]}
+              onSelect={(openingWin) => updateCtx((prev) => withOpeningWin(prev, openingWin))}
+            />
           </GlassCard>
 
           {/* Live Evaluation Result */}
@@ -1179,6 +1152,31 @@ function ChipRadios<T extends string | number | boolean | null>({
   );
 }
 
+function SwitchChip({
+  testID,
+  label,
+  on,
+  onToggle,
+}: {
+  testID: string;
+  label: string;
+  on: boolean;
+  onToggle: (on: boolean) => void;
+}) {
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="switch"
+      accessibilityState={{ checked: on }}
+      aria-checked={on}
+      onPress={() => onToggle(!on)}
+      style={chipStyle(on)}
+    >
+      <Text style={chipTextStyle(on)}>{`${label}: ${on ? 'ON' : 'OFF'}`}</Text>
+    </Pressable>
+  );
+}
+
 function WinningDecompositionSection({
   decomposition,
   locale,
@@ -1483,6 +1481,7 @@ function HandStructureSection({
 
 function groupBoxStyle(accent: boolean) {
   return {
+    maxWidth: '100%', // or four sets run off a phone's card instead of wrapping
     paddingHorizontal: 8,
     paddingVertical: 6,
     borderRadius: 10,

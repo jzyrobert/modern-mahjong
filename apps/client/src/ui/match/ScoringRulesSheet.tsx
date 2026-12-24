@@ -18,6 +18,7 @@ import {
 import { useI18n } from '../../i18n';
 import { Modal } from '../Modal';
 import { Tile } from '../Tile';
+import { TryRuleLink } from '../calculator/TryRuleLink';
 import { COLORS } from '../colors';
 import { useReducedMotion } from '../tutorial/useReducedMotion';
 import { SheetBody } from './SheetBody';
@@ -420,6 +421,7 @@ function RuleCard({ rule, P, glass }: { rule: ScoringRule; P: SheetPalette; glas
         P={P}
         glass={glass}
       />
+      <TryRuleLink ruleName={rule.name} color={glass ? P.gold : COLORS.ink2} />
     </View>
   );
 }
