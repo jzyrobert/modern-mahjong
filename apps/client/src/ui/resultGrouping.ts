@@ -2,6 +2,7 @@ import {
   type Meld,
   type RuleConfig,
   type Tile,
+  type WinContext,
   decomposeWinningHand,
   sortHand,
 } from '@mahjong/game-logic';
@@ -23,10 +24,11 @@ export function groupWinningConcealedTiles(
   concealed: readonly Tile[],
   melds: readonly Meld[] = [],
   rules?: Partial<RuleConfig>,
+  win?: WinContext,
 ): GroupedConcealedCluster[] {
   if (concealed.length === 0) return [];
   const fallback: GroupedConcealedCluster[] = [{ kind: 'raw', tiles: sortHand(concealed) }];
-  const decomp = decomposeWinningHand(concealed, melds, rules);
+  const decomp = decomposeWinningHand(concealed, melds, rules, win);
   if (!decomp) return fallback;
 
   let clusters: GroupedConcealedCluster[];

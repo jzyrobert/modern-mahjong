@@ -1,5 +1,5 @@
 import type { Action, Tile as MTile, Seat } from '@mahjong/game-logic';
-import { nextDealer, sameTile, tileId } from '@mahjong/game-logic';
+import { nextDealer, sameTile, seatWindFor, tileId } from '@mahjong/game-logic';
 import { type Href, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -130,6 +130,7 @@ export function ResultPanel({
             <WinningHand
               winner={r.winner}
               winningTile={r.tile}
+              selfDraw={r.selfDraw}
               glass
               compact={compact}
               tileWidth={handTileWidth}
@@ -250,7 +251,7 @@ export function ResultPanel({
           <Text style={{ fontSize: 13, color: COLORS.ink3 }}>
             {r.faan} faan ({r.selfDraw ? t.selfDrawLabel : `from ${fromName}`})
           </Text>
-          <WinningHand winner={r.winner} winningTile={r.tile} />
+          <WinningHand winner={r.winner} winningTile={r.tile} selfDraw={r.selfDraw} />
           <View style={{ flexDirection: 'row', gap: 8, marginTop: 4, flexWrap: 'wrap' }}>
             <GhostButton onPress={() => setBreakdownOpen(true)}>{t.viewBreakdown}</GhostButton>
             {openWinInCalculator ? (
@@ -316,12 +317,14 @@ export function ResultPanel({
 function WinningHand({
   winner,
   winningTile,
+  selfDraw,
   glass = false,
   compact = false,
   tileWidth,
 }: {
   winner: Seat;
   winningTile: MTile;
+  selfDraw: boolean;
   glass?: boolean;
   compact?: boolean;
   tileWidth?: number | undefined;
@@ -329,7 +332,12 @@ function WinningHand({
   const state = useGame((s) => s.state);
   if (!state) return null;
   const melds = state.melds[winner];
-  const clusters = groupWinningConcealedTiles(state.hands[winner], melds, state.rules);
+  const clusters = groupWinningConcealedTiles(state.hands[winner], melds, state.rules, {
+    winningTile,
+    selfDraw,
+    seatWind: seatWindFor(state.dealer, winner),
+    prevailingWind: state.prevailingWind,
+  });
   const groupedTiles = clusters.flatMap((cluster, clusterIdx) =>
     cluster.tiles.map((tile, tileIdx) => ({
       tile,

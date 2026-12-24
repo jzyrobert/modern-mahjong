@@ -164,6 +164,18 @@ describe('calculatorHelpers', () => {
     expect(bad.kind).toBe('error');
   });
 
+  it.each(['123456789m22233m + 9p', '123m123m123p123p1234s', '[1111m][2222m][3333m][4444m]55m5p'])(
+    'reports %s as too long and keeps its tiles so one can be tapped away',
+    (notation) => {
+      const ev = evaluateCalculatorNotation(notation, DEFAULT_CALCULATOR_CONTEXT);
+      if (ev.kind !== 'error' || ev.reason !== 'too-many-tiles') {
+        throw new Error(`expected a too-many-tiles error, got ${ev.kind}`);
+      }
+      const { concealed, melds, winningTile } = ev.parsed;
+      expect(effectiveHandTileCount(concealed, melds, winningTile)).toBeGreaterThan(14);
+    },
+  );
+
   it('formats wind labels across all 3 locales', () => {
     expect(formatCalculatorWind('E', 'en')).toContain('East');
     expect(formatCalculatorWind('E', 'zh-HK')).toBe('東');
@@ -592,6 +604,7 @@ describe('buildCalculatorPathFromState', () => {
     },
     { rule: '地糊', hand: CHEAP, selfDraw: false, capped: true, rivers: [0, 0, 1, 0] },
     { rule: '人糊', hand: CHEAP, selfDraw: true, capped: true, rivers: [0, 0, 1, 1] },
+    { rule: '門風 N', hand: '123m 456p 234s NNN CC', selfDraw: true },
   ])('carries $rule', ({ rule, hand: notation, selfDraw, ...at }) => {
     const { robbingKong = false, kongs = 0, wallEmpty = false, capped = false } = at;
     const { dealer = 2, rivers = [0, 1, 0, 0] } = at;

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  type CustomHandInput,
   SCORING_RULES,
   analyzeOpeningHand,
   buildScoringRulePlaygroundPreset,
@@ -152,6 +153,77 @@ describe('evaluateCustomHand — Hand Calculator / Scoring Sandbox', () => {
     expect(evalRes.bestDiscardOutcome?.totalImprovingCopies).toBe(8);
     expect(evalRes.bestDiscardOutcome?.totalUnseenTiles).toBe(122);
     expect(evalRes.nextDrawImprovePct).toBe(6.6);
+  });
+
+  it.each([
+    { hand: '23m456p789s55s79pEW', best: ['E', 'W'], live: 12 },
+    { hand: '1688m13457p13457s', best: ['1p', '1s'], live: 85 },
+  ])('ranks the discards of $hand by the tiles nobody has shown', ({ hand, best, live }) => {
+    const res = evaluateCustomHand({ concealed: mustParse(hand).concealed });
+    if (res.mode !== 'discard') throw new Error(`expected discard advice, got ${res.mode}`);
+    expect(res.bestDiscards.map(tileLabel)).toEqual(best);
+    expect(res.ranked[0]!.ukeire).toBe(live);
+    expect(res.bestDiscardOutcome!.totalImprovingCopies).toBe(live);
+  });
+
+  it('does not advise a tenpai that is worth less than the faan minimum', () => {
+    // Discarding 1p waits on 3s/6s for at most 3 faan.
+    const { concealed } = mustParse('123m456p789s45s88p1p');
+    const best = (faanMin: 3 | 5) => {
+      const res = evaluateCustomHand({ concealed, rules: { faanMin } });
+      if (res.mode !== 'discard') throw new Error(`expected discard advice, got ${res.mode}`);
+      return res.bestDiscards.map(tileLabel);
+    };
+    expect(best(3)).toEqual(['1p']);
+    expect(best(5)).not.toContain('1p');
+  });
+
+  it('applies the last-tile and kong switches to every wait of a tenpai hand', () => {
+    const { concealed } = mustParse('123m456p78s234s55p');
+    const selfDraws = (win: Partial<CustomHandInput>) => {
+      const res = evaluateCustomHand({ concealed, ...win });
+      if (res.mode !== 'waiting') throw new Error(`expected waits, got ${res.mode}`);
+      return res.waitBreakdown.map((w) => w.tsumoEntries.map((e) => e.name));
+    };
+    const wait = (bonus: string) => ['自摸', '門前清', bonus, '平和'];
+    expect(selfDraws({ lastTile: true })).toEqual([wait('海底撈月'), wait('海底撈月')]);
+    expect(selfDraws({ gangReplacementCount: 1 })).toEqual([wait('槓上開花'), wait('槓上開花')]);
+  });
+
+  it('shows the groups the score is based on', () => {
+    const { concealed, winningTile } = mustParse('11122333m 456p 88s + 2m');
+    const won = (selfDraw: boolean) => {
+      const res = evaluateCustomHand({
+        concealed,
+        winningTile: winningTile!,
+        selfDraw,
+        rules: { extendedYaku: true },
+      });
+      if (res.mode !== 'win' || res.decomposition?.kind !== 'standard') throw new Error('no win');
+      return {
+        names: res.entries.map((e) => e.name),
+        groups: res.decomposition.groups.map((g) => g.type),
+      };
+    };
+    expect(won(true)).toEqual({
+      names: ['自摸', '門前清', '三暗刻', '無字'],
+      groups: ['triplet', 'triplet', 'triplet', 'run'],
+    });
+    expect(won(false)).toEqual({
+      names: ['門前清', '無字', '平和'],
+      groups: ['run', 'run', 'run', 'run'],
+    });
+  });
+
+  it('refuses a hand of more than 14 tiles', () => {
+    // The 9p is a fifteenth tile: the other fourteen already win without it.
+    const { concealed, winningTile } = mustParse('123456789m22233m + 9p');
+    expect(() => evaluateCustomHand({ concealed, winningTile: winningTile! })).toThrow('14 tiles');
+    const { concealed: sixteen } = mustParse('123m123m123p123p1234s');
+    expect(() => evaluateCustomHand({ concealed: sixteen })).toThrow('14 tiles');
+    // A winning tile that is one of the fourteen is not a fifteenth.
+    const complete = mustParse('123456789m22233m').concealed;
+    expect(evaluateCustomHand({ concealed: complete, winningTile: complete[0]! }).mode).toBe('win');
   });
 });
 

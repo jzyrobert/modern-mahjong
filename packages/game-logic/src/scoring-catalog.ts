@@ -669,7 +669,7 @@ export const SCORING_RULES: ScoringRule[] = [
     faan: 8,
     category: 'shape',
     description:
-      'Four concealed triplets plus a pair. No exposed melds, and on a ron win the discard must complete the pair (otherwise only 三暗刻).',
+      'Four concealed triplets plus a pair. No exposed melds, and on a ron win the discard must complete the pair (otherwise it scores 對對和, plus 三暗刻 when extended yaku is on).',
     example: {
       concealed: [
         s('man', 1),

@@ -1,5 +1,5 @@
 import { type UkeireInput, waitTiles } from './heuristic.js';
-import { scoreHand } from './scoring-core.js';
+import { type ScoringInput, scoreHand } from './scoring-core.js';
 import {
   isWinning,
   resolveSpecialShapeOptions,
@@ -56,8 +56,15 @@ const WAIT_SHAPE_LABELS: Record<WaitShapeKind, { chinese: string; english: strin
  * remaining copies (respecting opponent fog-of-war on concealed gangs) and
  * exact ron / tsumo faan breakdowns under the table's current `RuleConfig`.
  * Returns `[]` when `seat` is not in tenpai (`shanten !== 0`).
+ *
+ * The wins are still to come, so they are scored `onLaterTurn`. Pass `false` when
+ * `state` describes the winning moment itself.
  */
-export function tenpaiWaitBreakdown(state: GameState, seat: Seat): TenpaiWaitEntry[] {
+export function tenpaiWaitBreakdown(
+  state: GameState,
+  seat: Seat,
+  { onLaterTurn = true }: Pick<ScoringInput, 'onLaterTurn'> = {},
+): TenpaiWaitEntry[] {
   const hand = state.hands[seat];
   const exposedMelds = state.melds[seat].length;
   const special = specialShapeOptionsFromRules(state.rules);
@@ -76,8 +83,9 @@ export function tenpaiWaitBreakdown(state: GameState, seat: Seat): TenpaiWaitEnt
 
   return waits.map((face) => {
     const remainingCopies = Math.max(0, 4 - visibleCounts[faceKey(face)]!);
-    const ron = scoreHand({ state, winner: seat, winningTile: face, selfDraw: false });
-    const tsumo = scoreHand({ state, winner: seat, winningTile: face, selfDraw: true });
+    const win = { state, winner: seat, winningTile: face, onLaterTurn };
+    const ron = scoreHand({ ...win, selfDraw: false });
+    const tsumo = scoreHand({ ...win, selfDraw: true });
     return {
       face,
       remainingCopies,

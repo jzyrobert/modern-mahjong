@@ -134,11 +134,7 @@ const PINGHU_HAND: ExampleHand = {
  * Final 14 = exposed peng 9s9s9s + concealed 1m1m1m + 5p5p5p +
  * 4m4m4m + 7s7s. All triplets + pair → 對對和 (3 faan).
  *
- * winFaceCount note: the pre-win concealed hand contains 4m × 2
- * (the pair). With exposed.length !== 0 the `isFourConcealed`
- * predicate is FALSE regardless of winFaceCount — so the engine
- * scores 對對和 rather than 四暗刻. Verified against
- * `packages/game-logic/src/scoring.ts:176`.
+ * The claimed 9s peng rules out 四暗刻, so the engine scores 對對和.
  */
 const TOITOI_HAND: ExampleHand = {
   concealed14: [

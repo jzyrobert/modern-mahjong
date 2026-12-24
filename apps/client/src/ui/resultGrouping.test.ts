@@ -49,6 +49,22 @@ describe('resultGrouping', () => {
     }
   });
 
+  it('groups a hand that splits several ways the way it was scored', () => {
+    const parsed = parseHandNotation('11122333m 456p 88s + 2m');
+    if (!parsed.ok || !parsed.winningTile) throw new Error('bad test hand');
+    const { concealed, winningTile } = parsed;
+    const kinds = (selfDraw: boolean) =>
+      groupWinningConcealedTiles(
+        [...concealed, winningTile],
+        [],
+        { extendedYaku: true },
+        { winningTile, selfDraw, seatWind: 'E', prevailingWind: 'E' },
+      ).map((c) => c.kind);
+    // 三暗刻 (2) when self-drawn; a claimed 2m leaves two concealed triplets, so 平和 (1) wins.
+    expect(kinds(true)).toEqual(['triplet', 'triplet', 'triplet', 'run', 'pair']);
+    expect(kinds(false)).toEqual(['run', 'run', 'run', 'run', 'pair']);
+  });
+
   it('falls back safely to a single sorted raw cluster for non-winning hands', () => {
     const parsed = parseHandNotation('123m 457p 89s EWSNF 1m');
     expect(parsed.ok).toBe(true);

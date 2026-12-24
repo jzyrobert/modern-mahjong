@@ -41,8 +41,8 @@ import type { Lesson } from '../types';
  *      plus the fourth wind pair (EE), which legitimately scores 小四喜
  *      (6) alongside 字一色 (10) and 三元牌 Z (1) = 17 faan.
  *   5. 四暗刻 (four concealed triplets, 8 faan) — four pungs, no
- *      exposed melds, ron on the pair. Suppresses 對對和 via the
- *      engine's `!isFourConcealed` gate. Pure 四暗刻 + 門前清.
+ *      exposed melds, ron on the pair. 四暗刻 replaces 對對和.
+ *      Pure 四暗刻 + 門前清.
  *   6. 九蓮寶燈 (nine gates, 13 faan) — single-suit pin in the
  *      `1112345678999 + extra` shape. Replaces 清一色 in the engine
  *      (the engine emits 九蓮寶燈 OR 清一色, never both). Pure
@@ -252,11 +252,11 @@ const ALL_HONORS_HAND: ExampleHand = {
 
 /**
  * 四暗刻 example — four concealed triplets + a pair, no exposed melds,
- * ron on the pair (so `winFaceCount === 2` and the engine credits
- * 四暗刻 even on a ron). Triplet ranks chosen non-consecutive across
- * suits so `hasNoConcealedRun` returns true. The engine suppresses
- * 對對和 via the `!isFourConcealed` gate. Pure 四暗刻 (8) + 門前清
- * (1) = 9 faan. Concealed14 = 1m1m1m + 4m4m4m + 7p7p7p + 9s9s9s + 5p5p.
+ * ron on the pair (so all four triplets stay concealed and the engine
+ * credits 四暗刻 even on a ron). Triplet ranks chosen non-consecutive
+ * across suits so the hand cannot also be read as runs. 四暗刻 (8,
+ * replacing 對對和) + 門前清 (1) = 9 faan.
+ * Concealed14 = 1m1m1m + 4m4m4m + 7p7p7p + 9s9s9s + 5p5p.
  */
 const FOUR_CONCEALED_HAND: ExampleHand = {
   concealed: [
@@ -494,7 +494,7 @@ export const yakuGalleryLesson: Lesson = {
       id: 'four-concealed',
       caption: {
         title: '5 / 7 — 四暗刻 (four concealed triplets)',
-        body: "Four triplets, none claimed from anyone — every set built off your own draws. 四暗刻 (8 faan) replaces 對對和 in the breakdown because it's strictly stronger: the concealment promise is what costs you. The ron here had to complete the pair, not a triplet — winning a triplet by ron exposes that triplet and breaks 四暗刻 (you'd only get 三暗刻).",
+        body: "Four triplets, none claimed from anyone — every set built off your own draws. 四暗刻 (8 faan) replaces 對對和 in the breakdown because it's strictly stronger: the concealment promise is what costs you. The ron here had to complete the pair, not a triplet — winning a triplet by ron exposes that triplet and breaks 四暗刻 (you'd score 對對和 instead).",
       },
       ctaLabel: 'Got it',
       targetId: 'result-panel',

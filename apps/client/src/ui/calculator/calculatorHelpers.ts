@@ -224,7 +224,8 @@ export type ParsedHandOk = Extract<ParseHandNotationResult, { ok: true }>;
 
 export type CalculatorEvaluation =
   | { kind: 'empty' }
-  | { kind: 'error'; message: string }
+  | { kind: 'error'; reason: 'notation'; message: string }
+  | { kind: 'error'; reason: 'too-many-tiles'; parsed: ParsedHandOk }
   | {
       kind: 'ok';
       parsed: ParsedHandOk;
@@ -370,7 +371,8 @@ function tableRulesFrom(rules: RuleConfig): CalculatorTableRules {
 /**
  * Parse compact hand notation (including optional `+ <tile>` winning-tile suffix)
  * and evaluate it through `evaluateCustomHand`.
- * Handles blank strings, invalid notation, waiting (<=13), winning (14), and discard (14) states.
+ * Handles blank strings, invalid notation, waiting (<=13), winning (14), and discard (14) states,
+ * and rejects anything longer.
  */
 export function evaluateCalculatorNotation(
   input: string,
@@ -381,7 +383,10 @@ export function evaluateCalculatorNotation(
   }
   const parsed = parseHandNotation(input);
   if (!parsed.ok) {
-    return { kind: 'error', message: parsed.error.message };
+    return { kind: 'error', reason: 'notation', message: parsed.error.message };
+  }
+  if (effectiveHandTileCount(parsed.concealed, parsed.melds, parsed.winningTile) > 14) {
+    return { kind: 'error', reason: 'too-many-tiles', parsed };
   }
   const rules = buildCalculatorRules(ctx);
   const result = evaluateCustomHand({
@@ -713,7 +718,7 @@ export function buildCalculatorPathFromState(state: GameState, seat: Seat): stri
   return buildCalculatorPathFromHand({
     concealed: state.hands[seat],
     melds: state.melds[seat],
-    seatWind: seatWindFor(seat, state.dealer),
+    seatWind: seatWindFor(state.dealer, seat),
     prevailingWind: state.prevailingWind,
     rules: state.rules,
     ...(win !== undefined

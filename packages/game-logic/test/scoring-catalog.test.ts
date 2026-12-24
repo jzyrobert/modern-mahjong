@@ -166,6 +166,29 @@ describe('scoring catalog', () => {
     }
   });
 
+  it('describes 四暗刻 as what it scores when a discard completes one of its triplets', () => {
+    const rule = findScoringRule('四暗刻')!;
+    const { state } = buildScoringInput(rule);
+    const { concealed, winningTile } = rule.example;
+    const hand = [...concealed.slice(1), winningTile];
+    const names = (extendedYaku: boolean) =>
+      scoreHand({
+        state: {
+          ...state,
+          rules: { ...state.rules, extendedYaku },
+          hands: { ...state.hands, 0: hand },
+        },
+        winner: 0,
+        winningTile: concealed[0]!,
+        selfDraw: false,
+      }).breakdown.map((e) => e.name);
+    expect(rule.description).toContain('對對和, plus 三暗刻 when extended yaku is on');
+    expect(names(false)).toContain('對對和');
+    expect(names(false)).not.toContain('三暗刻');
+    expect(names(true)).toEqual(expect.arrayContaining(['對對和', '三暗刻']));
+    expect(names(true)).not.toContain('四暗刻');
+  });
+
   it('searchScoringRules filters accurately across Chinese, English, pinyin, category, faan bounds, and includeExtended', () => {
     // Empty query returns entire catalog by default, or excludes extended yaku when includeExtended: false.
     expect(searchScoringRules('')).toHaveLength(SCORING_RULES.length);

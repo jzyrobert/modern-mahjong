@@ -95,6 +95,19 @@ test.describe('Wave 17 features: /calculator & Community Replay filters', () => 
     expect(errors).toEqual([]);
   });
 
+  test('hand calculator (/calculator) refuses a 15-tile hand until a tile is tapped away', async ({
+    page,
+  }) => {
+    await page.goto('/calculator?h=123456789m22233m%2B9p');
+    const win = page.getByTestId('calculator-mode-win');
+    await expect(page.getByTestId('calculator-error')).toContainText('at most 14 tiles');
+    await expect(win).toHaveCount(0);
+
+    await page.getByTestId('calculator-winning-tile').click();
+    await expect(win.getByText(/清一色/).first()).toBeVisible();
+    await expect(page.getByTestId('calculator-error')).toHaveCount(0);
+  });
+
   test('community replays (/replays): Mode & Min-Faan radio chips toggle cleanly', async ({
     page,
   }) => {

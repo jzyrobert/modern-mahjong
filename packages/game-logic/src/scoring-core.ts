@@ -1,14 +1,12 @@
 import {
+  SHAPE_FAAN,
+  type ShapePattern,
+  bestReading,
   detectSevenPairs,
   detectThirteenOrphans,
   findN,
-  findPureStraightTiles,
-  hasOnlyRunsConcealed,
-  isAllTripletsConcealed,
-  isMixedOutsideHand,
   isNineGatesShape,
-  maxConcealedTriplets,
-  pairIsYakuhai,
+  pureStraightTiles,
 } from './scoring-patterns.js';
 import {
   type FaanBreakdown,
@@ -18,7 +16,7 @@ import {
   faanCapOf,
   seatWindFor,
 } from './state.js';
-import { DRAGONS, WINDS, isHonor, isTerminal, isTerminalOrHonor, sameFace } from './tiles.js';
+import { DRAGONS, WINDS, isHonor, isTerminal, isTerminalOrHonor } from './tiles.js';
 import type { Tile, Wind } from './tiles.js';
 
 export interface ScoringInput {
@@ -36,6 +34,12 @@ export interface ScoringInput {
    * default to false. Adds +1 fan to the breakdown.
    */
   robbingKong?: boolean;
+  /**
+   * True for a win that is still to come. The bonuses of the current turn (槓上開花,
+   * 槓上槓, 天糊, 地糊, 人糊) are left out, and an empty wall gives 海底撈月 only on a
+   * claimed discard, since nobody can draw from it.
+   */
+  onLaterTurn?: boolean;
 }
 
 export interface ScoreResult {
@@ -53,7 +57,7 @@ export function rawFaan(breakdown: readonly Pick<FaanBreakdown, 'faan'>[]): numb
  * optional `rules.faanMax` cap (`faanMin` is enforced by callers / `declareWin`).
  */
 export function scoreHand(input: ScoringInput): ScoreResult {
-  const { state, winner, winningTile, selfDraw, robbingKong } = input;
+  const { state, winner, winningTile, selfDraw, robbingKong, onLaterTurn } = input;
   const exposed = state.melds[winner];
   const hand = state.hands[winner];
   const effectiveLen = hand.length + exposed.length * 3;
@@ -72,34 +76,37 @@ export function scoreHand(input: ScoringInput): ScoreResult {
   const claimedMelds = exposed.filter((m) => m.kind !== 'gang-concealed');
   if (claimedMelds.length === 0) add('門前清', 'concealed hand', 1, [winningTile]);
 
-  if (selfDraw && state.gangReplacementCount >= 2) {
+  const replacements = onLaterTurn ? 0 : state.gangReplacementCount;
+  if (selfDraw && replacements >= 2) {
     add('槓上槓', 'double kong replacement', 9, [winningTile]);
-  } else if (selfDraw && state.gangReplacementCount === 1) {
+  } else if (selfDraw && replacements === 1) {
     add('槓上開花', 'kong replacement', 2, [winningTile]);
   }
 
-  if (state.wall.length === 0 && state.gangReplacementCount === 0 && !robbingKong) {
+  const isLastTile = state.wall.length === 0 && !(onLaterTurn && selfDraw);
+  if (isLastTile && replacements === 0 && !robbingKong) {
     add('海底撈月', 'last tile', 1, [winningTile]);
   }
 
   const totalDiscards = SEATS.reduce((n: number, s) => n + state.discards[s].length, 0);
   const totalMelds = SEATS.reduce((n: number, s) => n + state.melds[s].length, 0);
-  if (selfDraw && winner === state.dealer && totalDiscards === 0 && totalMelds === 0) {
+  const canBeBlessed = totalMelds === 0 && !onLaterTurn;
+  if (canBeBlessed && selfDraw && winner === state.dealer && totalDiscards === 0) {
     add('天糊', 'blessing of heaven', 13, allTiles);
   } else if (
+    canBeBlessed &&
     !selfDraw &&
     winner !== state.dealer &&
     totalDiscards === 1 &&
-    state.discards[state.dealer].length === 1 &&
-    totalMelds === 0
+    state.discards[state.dealer].length === 1
   ) {
     add('地糊', 'blessing of earth', 13, allTiles);
   } else if (
+    canBeBlessed &&
     selfDraw &&
     winner !== state.dealer &&
     totalDiscards >= 1 &&
-    state.discards[winner].length === 0 &&
-    totalMelds === 0
+    state.discards[winner].length === 0
   ) {
     add('人糊', 'blessing of man', 13, allTiles);
   }
@@ -137,63 +144,35 @@ export function scoreHand(input: ScoringInput): ScoreResult {
   if (isSevenPairs && !isThirteenOrphans) add('七對子', 'seven pairs', 4, allTiles);
   const standardShape = !isThirteenOrphans && !isSevenPairs;
 
-  if (
-    standardShape &&
-    !allHonors &&
-    !everyTerminal &&
-    !everyTerminalOrHonor &&
-    isMixedOutsideHand(concealed, exposed)
-  ) {
-    add('全帶么', 'mixed outside hand', 2, allTiles);
+  const seatWind: Wind = seatWindFor(state.dealer, winner);
+  const win = { winningTile, selfDraw, seatWind, prevailingWind: state.prevailingWind };
+  const reading = standardShape ? bestReading(concealed, exposed, win, state.rules) : null;
+  function addShape(name: ShapePattern, english: string, tiles = allTiles) {
+    if (reading?.patterns.includes(name)) add(name, english, SHAPE_FAAN[name], tiles);
   }
 
-  const allTriplets =
-    standardShape && exposed.every((m) => m.kind !== 'chi') && isAllTripletsConcealed(concealed);
-  const winFaceCount = concealed.filter((t) => sameFace(t, winningTile)).length;
-  const isFourConcealed =
-    allTriplets && claimedMelds.length === 0 && (selfDraw || winFaceCount === 2);
   const isFourGangs =
     exposed.length === 4 &&
     exposed.every(
       (m) => m.kind === 'gang-exposed' || m.kind === 'gang-concealed' || m.kind === 'gang-promoted',
     );
   const tripletsCovered = allHonors || everyTerminal || everyTerminalOrHonor;
-  if (allTriplets && !tripletsCovered && !isFourConcealed && !isFourGangs) {
-    add('對對和', 'all triplets', 3, allTiles);
-  }
-  if (isFourConcealed) add('四暗刻', 'all concealed triplets', 8, allTiles);
+  if (!tripletsCovered) addShape('全帶么', 'mixed outside hand');
+  if (!tripletsCovered && !isFourGangs) addShape('對對和', 'all triplets');
+  addShape('四暗刻', 'all concealed triplets');
   if (isFourGangs) add('四槓子', 'all gangs', 13, allTiles);
 
   if (state.rules.extendedYaku) {
-    if (standardShape) {
-      if (!isFourConcealed) {
-        const concealedTrips = maxConcealedTriplets(concealed, exposed, winningTile, selfDraw);
-        if (concealedTrips === 3) {
-          add('三暗刻', 'three concealed triplets', 2, allTiles);
-        }
-      }
-      const straightTiles = findPureStraightTiles(concealed, exposed);
-      if (straightTiles) {
-        add('一條龍', 'pure straight', 2, straightTiles);
-      }
-      if (!selfDraw && claimedMelds.length === 4) {
-        add('全求人', 'all melded', 1, allTiles);
-      }
+    addShape('三暗刻', 'three concealed triplets');
+    addShape('一條龍', 'pure straight', pureStraightTiles(allTiles));
+    if (standardShape && !selfDraw && claimedMelds.length === 4) {
+      add('全求人', 'all melded', 1, allTiles);
     }
     if (!hasHonors) {
       add('無字', 'no honors', 1, allTiles);
     }
   }
-
-  const seatWind: Wind = seatWindFor(state.dealer, winner);
-  const allRuns = standardShape && exposed.every((m) => m.kind === 'chi');
-  if (
-    allRuns &&
-    hasOnlyRunsConcealed(concealed) &&
-    !pairIsYakuhai(concealed, state.prevailingWind, seatWind)
-  ) {
-    add('平和', 'all sequences', 1, allTiles);
-  }
+  addShape('平和', 'all sequences');
 
   const dragonTrips = DRAGONS.map((d) => ({
     d,
