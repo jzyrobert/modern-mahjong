@@ -10,48 +10,6 @@ const STATS_SCHEMA_SQL = readFileSync(
   'utf8',
 );
 
-// `partyserver` imports `cloudflare:workers`, which is unavailable in Node's
-// ESM loader during vitest unit runs. Provide a minimal mock implementing the
-// `Server` base class and `routePartykitRequest` delegation surface.
-vi.mock('partyserver', () => {
-  class MockServer {
-    ctx: unknown;
-    env: unknown;
-    name = '';
-    constructor(ctx: unknown, env: unknown) {
-      this.ctx = ctx;
-      this.env = env;
-    }
-    getConnection() {
-      return undefined;
-    }
-    getConnections() {
-      return [];
-    }
-    broadcast() {}
-  }
-
-  async function routePartykitRequest(
-    req: Request,
-    env: Record<string, unknown>,
-  ): Promise<Response | null> {
-    const url = new URL(req.url);
-    const m = /^\/parties\/([^/]+)\/([^/]+)/.exec(url.pathname);
-    if (!m) return null;
-    const bindingName = m[1]!
-      .split('-')
-      .map((part) => part[0]!.toUpperCase() + part.slice(1))
-      .join('');
-    const ns = env[bindingName] as DurableObjectNamespace | undefined;
-    if (!ns) return null;
-    const id = ns.idFromName(m[2]!);
-    const stub = ns.get(id);
-    return stub.fetch(req);
-  }
-
-  return { Server: MockServer, routePartykitRequest };
-});
-
 import { DEFAULT_RULES } from '@mahjong/game-logic';
 import {
   type LobbySummary,
@@ -130,6 +88,7 @@ function createFakeLobbyState(initialEntries: Record<string, unknown> = {}) {
 
 interface FakeConn {
   id: string;
+  server: string;
   state: unknown;
   sent: unknown[];
   closed: boolean;
@@ -138,9 +97,10 @@ interface FakeConn {
   setState(next: unknown): void;
 }
 
-function makeFakeConn(id: string, initialState: unknown = null): FakeConn {
+function makeFakeConn(id: string, server: string, initialState: unknown = null): FakeConn {
   const conn: FakeConn = {
     id,
+    server,
     state: initialState,
     sent: [],
     closed: false,
@@ -157,12 +117,15 @@ function makeFakeConn(id: string, initialState: unknown = null): FakeConn {
   return conn;
 }
 
-function mountMatchRoom(opts?: {
+/** A booted room, or with `cold` one that no request, socket, or alarm has reached yet. */
+async function mountMatchRoom(opts?: {
   code?: string;
+  cold?: boolean;
   registryFetch?: (url: string, init?: RequestInit) => Promise<Response>;
   storage?: ReturnType<typeof createFakeDoStorage>;
   statsDb?: D1Database;
 }) {
+  const code = opts?.code ?? 'ABCDE';
   const backing = opts?.storage ?? createFakeDoStorage();
   const conns = new Map<string, FakeConn>();
   const broadcasts: unknown[] = [];
@@ -190,12 +153,10 @@ function mountMatchRoom(opts?: {
     storage: backing.storage,
     getWebSockets: () => [],
     waitUntil: () => undefined,
+    blockConcurrencyWhile: <T>(fn: () => Promise<T>) => fn(),
   };
 
   const room = new MatchRoom(ctx as unknown as DurableObjectState, env as never);
-  Object.defineProperty(room, 'name', { value: opts?.code ?? 'ABCDE', configurable: true });
-  Object.defineProperty(room, 'ctx', { value: ctx, configurable: true });
-  Object.defineProperty(room, 'env', { value: env, configurable: true });
   Object.defineProperty(room, 'getConnection', {
     value: (id: string) => conns.get(id),
     configurable: true,
@@ -212,6 +173,7 @@ function mountMatchRoom(opts?: {
     },
     configurable: true,
   });
+  if (!opts?.cold) await room.setName(code);
 
   return {
     room,
@@ -220,7 +182,7 @@ function mountMatchRoom(opts?: {
     registryCalls,
     backing,
     addConn(id: string, initialState: unknown = null) {
-      const c = makeFakeConn(id, initialState);
+      const c = makeFakeConn(id, code, initialState);
       conns.set(id, c);
       return c;
     },
@@ -1557,7 +1519,7 @@ describe('LobbyRegistry DO', () => {
     const { state } = createFakeLobbyState();
     const seq = ['TAKEN', 'TAKEN', 'FRESH'];
     let idx = 0;
-    const registry = new LobbyRegistry(state, () => seq[idx++] ?? 'TAKEN');
+    const registry = new LobbyRegistry(state, {}, () => seq[idx++] ?? 'TAKEN');
 
     // Register TAKEN as an in-progress room so quick-match must allocate a fresh code.
     await registry.fetch(
@@ -1578,7 +1540,7 @@ describe('LobbyRegistry DO', () => {
 
     // Exhaust all 32 retries with a colliding generator → returns 503 cleanly.
     const { state: s2 } = createFakeLobbyState();
-    const stuck = new LobbyRegistry(s2, () => 'TAKEN');
+    const stuck = new LobbyRegistry(s2, {}, () => 'TAKEN');
     await stuck.fetch(
       new Request('http://internal/register', {
         method: 'POST',
@@ -1711,7 +1673,7 @@ describe('MatchRoom DO hardening & lifecycle', () => {
   });
 
   it('rejects oversized WS frames (>16 KiB) with TOO_LARGE before JSON parsing', async () => {
-    const { room, addConn } = mountMatchRoom();
+    const { room, addConn } = await mountMatchRoom();
     const conn = addConn('c1');
     await room.onMessage(conn as never, 'x'.repeat(17_000));
     expect(conn.sent).toContainEqual({
@@ -1722,7 +1684,7 @@ describe('MatchRoom DO hardening & lifecycle', () => {
   });
 
   it('never calls conn.setState before validation or attaches host playerId to a spectator', async () => {
-    const { room, addConn } = mountMatchRoom();
+    const { room, addConn } = await mountMatchRoom();
     const host = addConn('cHost');
     await room.onMessage(
       host as never,
@@ -1770,7 +1732,7 @@ describe('MatchRoom DO hardening & lifecycle', () => {
   });
 
   it('dirty-tracks persist() so chat and SCHEMA errors do not rewrite DO storage', async () => {
-    const { room, addConn, backing } = mountMatchRoom();
+    const { room, addConn, backing } = await mountMatchRoom();
     const host = addConn('cHost');
     await room.onMessage(
       host as never,
@@ -1785,7 +1747,7 @@ describe('MatchRoom DO hardening & lifecycle', () => {
   });
 
   it('enforces per-connection chat rate limiting', async () => {
-    const { room, addConn } = mountMatchRoom();
+    const { room, addConn } = await mountMatchRoom();
     const host = addConn('cHost');
     await room.onMessage(
       host as never,
@@ -1801,7 +1763,7 @@ describe('MatchRoom DO hardening & lifecycle', () => {
 
   it('reconciles live spectators and dead-socket seats on hibernation wake (onStart)', async () => {
     const backing = createFakeDoStorage();
-    const first = mountMatchRoom({ storage: backing });
+    const first = await mountMatchRoom({ storage: backing });
     const host = first.addConn('cHost');
     const guest = first.addConn('cGuest');
     await first.room.onMessage(
@@ -1814,10 +1776,10 @@ describe('MatchRoom DO hardening & lifecycle', () => {
     );
 
     // Simulate hibernation wake: host and a spectator survived; guest's socket vanished.
-    const woken = mountMatchRoom({ storage: backing });
+    const woken = await mountMatchRoom({ storage: backing, cold: true });
     const hostWake = woken.addConn('cHost', { playerId: 'pHost', spectate: false });
     woken.addConn('cSpec', { spectate: true });
-    await woken.room.onStart();
+    await woken.room.setName('ABCDE');
 
     const lobby = [...hostWake.sent].reverse().find((m) => (m as { t?: string }).t === 'lobby') as {
       viewers: number;
@@ -1831,9 +1793,83 @@ describe('MatchRoom DO hardening & lifecycle', () => {
     expect(lobby.players[1]?.isBot).toBe(true);
   });
 
+  describe('alarm as the first event after hibernation', () => {
+    type StoredRoom = {
+      room?: string;
+      handNo: number;
+      state: { phase: string; turn: number; wall: unknown[]; hands: Record<number, unknown[]> };
+    };
+
+    /** Storage of a room hibernated mid-hand, with a connected host and three bots. */
+    async function hibernateMidHand() {
+      const backing = createFakeDoStorage();
+      const { room, addConn } = await mountMatchRoom({ storage: backing });
+      const host = addConn('cHost');
+      const send = (msg: object) => room.onMessage(host as never, JSON.stringify(msg));
+      await send({ t: 'hello', playerId: 'pHost', displayName: 'Host', matchCode: 'ABCDE' });
+      for (const seat of [1, 2, 3]) await send({ t: 'seatBot', seat, kind: 'passive' });
+      await send({ t: 'action', action: { t: 'setRules', rules: { turnTimeoutMs: 15_000 } } });
+      await send({ t: 'action', action: { t: 'startHand', seed: 42, dealer: 0 } });
+      const stored = structuredClone(backing.map.get('session-snapshot')) as StoredRoom;
+      expect(stored).toMatchObject({ room: 'ABCDE', handNo: 1 });
+      expect(stored.state.phase).not.toBe('lobby');
+      return { backing, stored };
+    }
+
+    const readStored = (backing: ReturnType<typeof createFakeDoStorage>) =>
+      backing.map.get('session-snapshot') as StoredRoom;
+
+    it('keeps the stored match and carries on playing it', async () => {
+      const { backing, stored } = await hibernateMidHand();
+      const woken = await mountMatchRoom({ storage: backing, cold: true });
+      const host = woken.addConn('cHost', { playerId: 'pHost', spectate: false });
+
+      // The host's turn runs out first, then the bots play theirs.
+      vi.setSystemTime(Date.now() + 15_000);
+      await woken.room.alarm();
+      for (let i = 0; i < 5; i++) {
+        vi.setSystemTime(Date.now() + 5_000);
+        await woken.room.alarm();
+      }
+
+      const after = readStored(backing);
+      expect(after.handNo).toBe(1);
+      expect(after.room).toBe('ABCDE');
+      expect(after.state.wall.length).toBeGreaterThan(0);
+      expect(after.state.wall.length).toBeLessThan(stored.state.wall.length);
+      expect(host.sent).toContainEqual(expect.objectContaining({ t: 'delta' }));
+      expect(woken.room.name).toBe('ABCDE');
+    });
+
+    it('recovers the code of a room stored without one from its sockets', async () => {
+      const { backing, stored } = await hibernateMidHand();
+      const { room: _code, ...legacy } = stored;
+      backing.map.set('session-snapshot', legacy);
+
+      const woken = await mountMatchRoom({ storage: backing, cold: true });
+      woken.addConn('cHost', { playerId: 'pHost', spectate: false });
+      await woken.room.alarm();
+
+      expect(woken.room.name).toBe('ABCDE');
+      expect(readStored(backing).handNo).toBe(1);
+    });
+
+    it('still restores a room that has neither a stored code nor a socket', async () => {
+      const { backing, stored } = await hibernateMidHand();
+      const { room: _code, ...legacy } = stored;
+      backing.map.set('session-snapshot', legacy);
+
+      const woken = await mountMatchRoom({ storage: backing, cold: true });
+      await woken.room.alarm();
+
+      expect(readStored(backing).handNo).toBe(1);
+      expect(readStored(backing).state.hands[0]).toHaveLength(stored.state.hands[0]!.length);
+    });
+  });
+
   it('retries LobbyRegistry after transient failure and refreshes on LOBBY_HEARTBEAT_MS', async () => {
     let failFirst = true;
-    const { room, addConn, registryCalls } = mountMatchRoom({
+    const { room, addConn, registryCalls } = await mountMatchRoom({
       registryFetch: async () => {
         if (failFirst) {
           failFirst = false;
@@ -1864,7 +1900,7 @@ describe('MatchRoom DO hardening & lifecycle', () => {
   });
 
   it('deletes DO storage when a room is dissolved by HOST_LEFT and empties out', async () => {
-    const { room, addConn, removeConn, backing } = mountMatchRoom();
+    const { room, addConn, removeConn, backing } = await mountMatchRoom();
     const host = addConn('cHost');
     await room.onMessage(
       host as never,
@@ -1880,7 +1916,9 @@ describe('MatchRoom DO hardening & lifecycle', () => {
   });
 
   it('cleans up DO storage and unregisters from LobbyRegistry after abandoned-room TTL expires', async () => {
-    const { room, addConn, removeConn, backing, registryCalls } = mountMatchRoom({ code: 'ABAND' });
+    const { room, addConn, removeConn, backing, registryCalls } = await mountMatchRoom({
+      code: 'ABAND',
+    });
     const host = addConn('cHost');
     await room.onMessage(
       host as never,
@@ -1904,7 +1942,7 @@ describe('MatchRoom DO hardening & lifecycle', () => {
   });
 
   it('rejects hello whose matchCode does not match the room code', async () => {
-    const { room, addConn } = mountMatchRoom({ code: 'ABCDE' });
+    const { room, addConn } = await mountMatchRoom({ code: 'ABCDE' });
     const conn = addConn('c1');
     await room.onMessage(
       conn as never,
@@ -1930,7 +1968,7 @@ describe('MatchRoom DO hardening & lifecycle', () => {
       },
     } as unknown as D1Database;
 
-    const { room, addConn } = mountMatchRoom({ code: 'STATS', statsDb: fakeDb });
+    const { room, addConn } = await mountMatchRoom({ code: 'STATS', statsDb: fakeDb });
     const host = addConn('cHost');
     await room.onMessage(
       host as never,
@@ -1974,7 +2012,7 @@ describe('MatchRoom DO hardening & lifecycle', () => {
     } as unknown as D1Database;
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
-      const broken = mountMatchRoom({ code: 'FAIL1', statsDb: failingDb });
+      const broken = await mountMatchRoom({ code: 'FAIL1', statsDb: failingDb });
       const h2 = broken.addConn('cH2');
       await broken.room.onMessage(
         h2 as never,
@@ -2033,7 +2071,7 @@ describe('MatchRoom DO hardening & lifecycle', () => {
 
     try {
       const backing = createFakeDoStorage();
-      const first = mountMatchRoom({ code: 'EAST1', storage: backing, statsDb: d1 });
+      const first = await mountMatchRoom({ code: 'EAST1', storage: backing, statsDb: d1 });
       const host = first.addConn('cHost');
       await first.room.onMessage(
         host as never,
@@ -2102,9 +2140,9 @@ describe('MatchRoom DO hardening & lifecycle', () => {
       backing.map.set('session-snapshot', snap);
 
       // Wake a fresh MatchRoom instance from storage and finish the final hand.
-      const woken = mountMatchRoom({ code: 'EAST1', storage: backing, statsDb: d1 });
+      const woken = await mountMatchRoom({ storage: backing, statsDb: d1, cold: true });
       const hostWake = woken.addConn('cHost', { playerId: 'pHost', spectate: false });
-      await woken.room.onStart();
+      await woken.room.setName('EAST1');
 
       await woken.room.onMessage(
         hostWake as never,
@@ -2128,9 +2166,9 @@ describe('MatchRoom DO hardening & lifecycle', () => {
       // Repeating alarm or waking another DO instance on the same completed match stays idempotent (still 1 row).
       vi.setSystemTime(Date.now() + 5_000);
       await woken.room.alarm();
-      const wokenAgain = mountMatchRoom({ code: 'EAST1', storage: backing, statsDb: d1 });
+      const wokenAgain = await mountMatchRoom({ storage: backing, statsDb: d1, cold: true });
       wokenAgain.addConn('cHost', { playerId: 'pHost', spectate: false });
-      await wokenAgain.room.onStart();
+      await wokenAgain.room.setName('EAST1');
       expect(sqlite.prepare('SELECT * FROM matches').all()).toHaveLength(1);
 
       // Corrupted persisted DO snapshot must never crash MatchRoom.onStart().
@@ -2138,8 +2176,8 @@ describe('MatchRoom DO hardening & lifecycle', () => {
       corruptStorage.map.set('session-snapshot', { snapshotVersion: 99, broken: true });
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
       try {
-        const safeRoom = mountMatchRoom({ code: 'CORRP', storage: corruptStorage });
-        await expect(safeRoom.room.onStart()).resolves.toBeUndefined();
+        const safeRoom = await mountMatchRoom({ storage: corruptStorage, cold: true });
+        await expect(safeRoom.room.setName('CORRP')).resolves.toBeUndefined();
       } finally {
         warnSpy.mockRestore();
       }
@@ -2150,7 +2188,7 @@ describe('MatchRoom DO hardening & lifecycle', () => {
 
   it('updates MatchRoom conn.setState cleanly across spectator -> seat -> spectator transitions and hibernation wake', async () => {
     const backing = createFakeDoStorage();
-    const { room, addConn } = mountMatchRoom({ code: 'SWAP1', storage: backing });
+    const { room, addConn } = await mountMatchRoom({ code: 'SWAP1', storage: backing });
     const host = addConn('cHost');
     const flex = addConn('cFlex');
 
@@ -2191,10 +2229,10 @@ describe('MatchRoom DO hardening & lifecycle', () => {
     expect(flex.state).toEqual({ spectate: true });
 
     // Verify hibernation wake restores host in seat 0 and flex strictly as a spectator (viewers=1, seat 1 empty).
-    const woken = mountMatchRoom({ code: 'SWAP1', storage: backing });
+    const woken = await mountMatchRoom({ storage: backing, cold: true });
     const hostWake = woken.addConn('cHost', host.state);
     woken.addConn('cFlex', flex.state);
-    await woken.room.onStart();
+    await woken.room.setName('SWAP1');
     const lobby = [...hostWake.sent].reverse().find((m) => (m as { t?: string }).t === 'lobby') as {
       viewers: number;
       players: { seat: number; connected: boolean; isBot: boolean }[];
@@ -2207,7 +2245,7 @@ describe('MatchRoom DO hardening & lifecycle', () => {
 
   it('clears kicked socket state on kickSeat and syncs LobbyRegistry hostName on transferHost + old host leave', async () => {
     const backing = createFakeDoStorage();
-    const { room, addConn, removeConn, registryCalls } = mountMatchRoom({
+    const { room, addConn, removeConn, registryCalls } = await mountMatchRoom({
       code: 'MOD01',
       storage: backing,
     });
@@ -2253,7 +2291,7 @@ describe('MatchRoom DO hardening & lifecycle', () => {
   it('prunes per-socket rate-limiter buckets on onClose, onError, closeConnection, alarm, and onStart without leaking across ephemeral spectators', async () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
-      const { room, addConn, removeConn } = mountMatchRoom({ code: 'LEAK1' });
+      const { room, addConn, removeConn } = await mountMatchRoom({ code: 'LEAK1' });
       const host = addConn('cHost');
       await room.onMessage(
         host as never,
@@ -2348,10 +2386,10 @@ describe('MatchRoom DO hardening & lifecycle', () => {
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
-      const { room, addConn, removeConn } = mountMatchRoom({ code: 'DIAG1' });
+      const { room, addConn, removeConn } = await mountMatchRoom({ cold: true });
       const host = addConn('cHost');
       const spec = addConn('cSpec');
-      await room.onStart();
+      await room.setName('DIAG1');
       await room.onMessage(
         host as never,
         JSON.stringify({ t: 'hello', playerId: 'pHost', displayName: 'Host', matchCode: 'DIAG1' }),
@@ -2410,8 +2448,10 @@ describe('MatchRoom DO hardening & lifecycle', () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
       const backing = createFakeDoStorage();
-      const { room, addConn, removeConn } = mountMatchRoom({ code: 'METR1', storage: backing });
-      await room.onStart();
+      const { room, addConn, removeConn } = await mountMatchRoom({
+        code: 'METR1',
+        storage: backing,
+      });
       expect(room.getRoomMetrics()).toEqual({
         messagesHandled: 0,
         errorsReturned: 0,
@@ -2487,11 +2527,10 @@ describe('MatchRoom DO hardening & lifecycle', () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
       const backing = createFakeDoStorage();
-      const { room, addConn, removeConn, registryCalls } = mountMatchRoom({
+      const { room, addConn, removeConn, registryCalls } = await mountMatchRoom({
         code: 'RECN1',
         storage: backing,
       });
-      await room.onStart();
 
       // 1. Host, Guest, 2 passive bots, and a Spectator join the room.
       const host = addConn('cHost');
@@ -2602,14 +2641,11 @@ describe('MatchRoom DO hardening & lifecycle', () => {
       snap.state.lastResult = { kind: 'draw', reason: 'wall-empty' };
       backing.map.set('session-snapshot', snap);
 
-      const woken = mountMatchRoom({
-        code: 'RECN1',
-        storage: backing,
-      });
+      const woken = await mountMatchRoom({ storage: backing, cold: true });
       const hostWake = woken.addConn('cHost2', { playerId: 'pHost', spectate: false });
       woken.addConn('cGuest', { playerId: 'pGuest', spectate: false });
       const specWake = woken.addConn('cSpec', { spectate: true });
-      await woken.room.onStart();
+      await woken.room.setName('RECN1');
 
       // Host unseats bot at seat 3 between hands; Spectator upgrades into seat 3 cleanly!
       await woken.room.onMessage(hostWake as never, JSON.stringify({ t: 'unseatBot', seat: 3 }));
