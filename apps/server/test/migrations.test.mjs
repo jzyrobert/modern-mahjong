@@ -132,6 +132,7 @@ describe('D1 SQL migrations parity', () => {
       '0002_stats_indexes.sql',
       '0003_replays.sql',
       '0004_replay_delete_token.sql',
+      '0005_replays_indexes.sql',
     ]);
     for (const file of files) {
       sqlite.exec(readFileSync(resolve(MIGRATIONS_DIR, file), 'utf8'));
@@ -157,6 +158,30 @@ describe('D1 SQL migrations parity', () => {
       .all()
       .map((r) => r.name);
     expect(replayCols).toContain('delete_token_hash');
+
+    const replayIndexes = sqlite
+      .prepare('PRAGMA index_list(replays)')
+      .all()
+      .map((r) => r.name);
+    expect(replayIndexes).toEqual(
+      expect.arrayContaining(['idx_replays_created_at', 'idx_replays_views']),
+    );
+    const createdPlan = sqlite
+      .prepare(
+        'EXPLAIN QUERY PLAN SELECT id FROM replays ORDER BY created_at DESC, id DESC LIMIT 20',
+      )
+      .all()
+      .map((r) => String(r.detail))
+      .join(' ');
+    expect(createdPlan).toContain('idx_replays_created_at');
+    const viewsPlan = sqlite
+      .prepare(
+        'EXPLAIN QUERY PLAN SELECT id FROM replays ORDER BY views DESC, created_at DESC, id DESC LIMIT 20',
+      )
+      .all()
+      .map((r) => String(r.detail))
+      .join(' ');
+    expect(viewsPlan).toContain('idx_replays_views');
 
     const tables = sqlite
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
@@ -563,6 +588,7 @@ describe('D1 SQL migrations parity', () => {
       replaysLast7d: 2,
       deltaReplays: 1,
       totalReplayViews: 2,
+      winBreakdown: { tsumo: 2, ron: 0, draw: 0, total: 2 },
     });
     expect(summary.totalReplayBytes).toBeGreaterThan(0);
     expect(summary.avgReplayBytes).toBe(Math.round(summary.totalReplayBytes / 2));

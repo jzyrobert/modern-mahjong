@@ -401,7 +401,7 @@ const SUMMARY_QUERIES = {
       SELECT mode,
         COUNT(*) AS reports,
         MAX(CASE WHEN outcome = 'win' THEN 1 ELSE 0 END) AS is_win,
-        MAX(CASE WHEN self_draw = 1 THEN 1 ELSE 0 END) AS is_self_draw,
+        MAX(CASE WHEN outcome = 'win' AND self_draw = 1 THEN 1 ELSE 0 END) AS is_self_draw,
         AVG(CASE WHEN outcome = 'win' THEN faan END) AS win_faan,
         AVG(duration_ms) AS avg_duration_ms,
         AVG(discards) AS avg_discards
@@ -563,6 +563,19 @@ async function summary(
     // Graceful fallback when the `replays` table is not present yet.
   }
 
+  let tsumo = 0;
+  let ron = 0;
+  let draw = 0;
+  for (const h of rows.hands) {
+    const modeHands = Math.max(0, Math.trunc(Number(h.hands ?? 0)));
+    const modeWins = Math.min(modeHands, Math.max(0, Math.trunc(Number(h.wins ?? 0))));
+    const modeSelfDraws = Math.min(modeWins, Math.max(0, Math.trunc(Number(h.selfDraws ?? 0))));
+    tsumo += modeSelfDraws;
+    ron += modeWins - modeSelfDraws;
+    draw += modeHands - modeWins;
+  }
+  const winBreakdown = { tsumo, ron, draw, total: tsumo + ron + draw };
+
   const body = JSON.stringify({
     days,
     since,
@@ -575,6 +588,7 @@ async function summary(
     totalReplayViews,
     totalReplayBytes,
     avgReplayBytes,
+    winBreakdown,
     modes: rows.modes,
     hands: rows.hands,
     daily: mergeByKey('day', {

@@ -24,6 +24,7 @@ import {
   REPLAY_VIEW_DEDUP_MS,
   handleReplays,
   replayEtag,
+  replayListEtag,
   replayMetaEtag,
   replayRawEtag,
   replayUploadDedupSize,
@@ -2355,5 +2356,48 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
     const opt = await callReplays(env, `/replays/${fullId}/meta`, { method: 'OPTIONS' });
     expect(opt?.status).toBe(200);
     expect(opt?.headers.get('Access-Control-Allow-Methods')).toBe('GET, HEAD, OPTIONS');
+  });
+
+  it('serves deterministic ETag and 304 Not Modified on GET /replays list responses', async () => {
+    const emptyRes = await callReplays(env, '/replays');
+    expect(emptyRes?.status).toBe(200);
+    const emptyText = await emptyRes!.text();
+    const emptyEtag = emptyRes?.headers.get('ETag');
+    expect(emptyEtag).toBe(replayListEtag(emptyText));
+    expect(emptyRes?.headers.get('Cache-Control')).toBe('public, max-age=30');
+    expect(emptyRes?.headers.get('Access-Control-Expose-Headers')).toContain('ETag');
+
+    // Strong, weak W/, and wildcard If-None-Match all return 304 Not Modified with empty body.
+    for (const inm of [emptyEtag!, `W/${emptyEtag!}`, '*']) {
+      const res304 = await callReplays(env, '/replays', {
+        headers: { 'If-None-Match': inm },
+      });
+      expect(res304?.status).toBe(304);
+      expect(res304?.headers.get('ETag')).toBe(emptyEtag);
+      expect(res304?.headers.get('Cache-Control')).toBe('public, max-age=30');
+      expect(await res304!.text()).toBe('');
+    }
+
+    // Uploading a new replay invalidates the list ETag -> old ETag returns 200 with a fresh ETag.
+    const post = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.245' },
+      body: JSON.stringify(sampleReplayEnvelope({ title: 'ETag List Check' })),
+    });
+    expect(post?.status).toBe(201);
+
+    const updatedRes = await callReplays(env, '/replays', {
+      headers: { 'If-None-Match': emptyEtag! },
+    });
+    expect(updatedRes?.status).toBe(200);
+    const updatedEtag = updatedRes?.headers.get('ETag');
+    expect(updatedEtag).toBeTruthy();
+    expect(updatedEtag).not.toBe(emptyEtag);
+
+    const updated304 = await callReplays(env, '/replays', {
+      headers: { 'If-None-Match': updatedEtag! },
+    });
+    expect(updated304?.status).toBe(304);
+    expect(updated304?.headers.get('ETag')).toBe(updatedEtag);
   });
 });

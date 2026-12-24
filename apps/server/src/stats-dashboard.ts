@@ -247,6 +247,65 @@ td.barcell { width: 40%; }
     return card;
   }
 
+  function buildWinBreakdownCard(d) {
+    var card = document.createElement('div');
+    card.className = 'card';
+    card.setAttribute('data-card', 'win-breakdown');
+    var heading = document.createElement('h2');
+    heading.textContent = 'Win breakdown';
+    card.appendChild(heading);
+
+    var wb = d.winBreakdown || {};
+    var tsumo = Number(wb.tsumo || 0);
+    var ron = Number(wb.ron || 0);
+    var draw = Number(wb.draw || 0);
+    var total = Number(wb.total || (tsumo + ron + draw));
+    if (!total) {
+      var empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = 'No data yet';
+      card.appendChild(empty);
+      return card;
+    }
+
+    var table = document.createElement('table');
+    var headRow = document.createElement('tr');
+    ['Type', 'Hands', 'Share', ''].forEach(function (label) {
+      var th = document.createElement('th');
+      th.textContent = label;
+      headRow.appendChild(th);
+    });
+    table.appendChild(headRow);
+
+    var max = Math.max(tsumo, ron, draw, 1);
+    [
+      ['Self-draw (Tsumo)', tsumo],
+      ['Discard win (Ron)', ron],
+      ['Drawn game', draw],
+    ].forEach(function (item) {
+      var tr = document.createElement('tr');
+      var tdLabel = document.createElement('td');
+      tdLabel.textContent = item[0];
+      var tdCount = document.createElement('td');
+      tdCount.textContent = fmt(item[1]);
+      var tdShare = document.createElement('td');
+      tdShare.textContent = pct(item[1], total);
+      var tdBar = document.createElement('td');
+      tdBar.className = 'barcell';
+      var bar = document.createElement('div');
+      bar.className = 'bar';
+      bar.style.width = (100 * item[1]) / max + '%';
+      tdBar.appendChild(bar);
+      tr.appendChild(tdLabel);
+      tr.appendChild(tdCount);
+      tr.appendChild(tdShare);
+      tr.appendChild(tdBar);
+      table.appendChild(tr);
+    });
+    card.appendChild(table);
+    return card;
+  }
+
   function render() {
     var d = state.data;
     charts = [];
@@ -324,7 +383,10 @@ td.barcell { width: 40%; }
       '<p class="note">Geography comes from Cloudflare at request time; no IP addresses are stored. Players are counted by an anonymous per-device id.</p>';
 
     var gridEl = app.querySelector('.grid');
-    if (gridEl) gridEl.appendChild(buildReplaysCard(d));
+    if (gridEl) {
+      gridEl.appendChild(buildWinBreakdownCard(d));
+      gridEl.appendChild(buildReplaysCard(d));
+    }
 
     charts.forEach(drawChart);
     app.querySelectorAll('[data-days]').forEach(function (b) {

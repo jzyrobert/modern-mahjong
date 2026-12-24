@@ -56,6 +56,56 @@ export function resetHealthCheckRateLimits(): void {
   healthCheckLimiter.reset();
 }
 
+/** Fast deterministic FNV-1a hex ETag for lightweight JSON proxy responses. */
+function computeJsonEtag(prefix: string, bodyText: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < bodyText.length; i++) {
+    const c = bodyText.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= c ^ (i & 0xff);
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  const hex = (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
+  return `"${prefix}-${hex}"`;
+}
+
+function ifNoneMatchHeaderMatches(header: string | null, expectedEtag: string): boolean {
+  if (!header) return false;
+  for (const part of header.split(',')) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    if (trimmed === '*') return true;
+    const normalized = trimmed.startsWith('W/') ? trimmed.slice(2).trim() : trimmed;
+    if (normalized === expectedEtag) return true;
+  }
+  return false;
+}
+
+function withConditionalJsonEtag(
+  req: Request,
+  res: Response,
+  bodyText: string,
+  etagPrefix: string,
+  cacheControl: string,
+): Response {
+  const etag = computeJsonEtag(etagPrefix, bodyText);
+  const headers = new Headers(res.headers);
+  headers.set('Cache-Control', cacheControl);
+  headers.set('ETag', etag);
+  headers.set('Access-Control-Expose-Headers', 'ETag, X-Request-Id');
+  if (ifNoneMatchHeaderMatches(req.headers.get('if-none-match'), etag)) {
+    headers.delete('Content-Type');
+    return new Response(null, { status: 304, headers });
+  }
+  return new Response(req.method === 'HEAD' ? null : bodyText, {
+    status: res.status,
+    statusText: res.statusText,
+    headers,
+  });
+}
+
 export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const requestId = requestIdOf(req);
@@ -249,17 +299,18 @@ async function handleRequest(
     try {
       const id = env.LobbyRegistry.idFromName('global');
       const stub = env.LobbyRegistry.get(id);
-      const res = await stub.fetch('http://internal/summary', { method: req.method });
+      const res = await stub.fetch('http://internal/summary', { method: 'GET' });
       if (res.status === 200) {
-        const headers = new Headers(res.headers);
-        headers.set('Cache-Control', 'public, max-age=5');
-        return new Response(req.method === 'HEAD' ? null : res.body, {
-          status: res.status,
-          statusText: res.statusText,
-          headers,
-        });
+        const bodyText = await res.text();
+        return withConditionalJsonEtag(req, res, bodyText, 'lobbies-summary', 'public, max-age=5');
       }
-      return res;
+      return req.method === 'HEAD'
+        ? new Response(null, {
+            status: res.status,
+            statusText: res.statusText,
+            headers: res.headers,
+          })
+        : res;
     } catch (e) {
       logEvent('error', 'lobbies_summary_failed', { requestId, error: String(e) });
       return jsonResponse({ error: 'lobby summary unavailable' }, { status: 503 });
@@ -350,16 +401,11 @@ async function handleRequest(
       const id = env.LobbyRegistry.idFromName('global');
       const stub = env.LobbyRegistry.get(id);
       const res = await stub.fetch(`http://internal/room/${encodeURIComponent(code)}`, {
-        method: req.method,
+        method: 'GET',
       });
       if (res.status === 200) {
-        const headers = new Headers(res.headers);
-        headers.set('Cache-Control', 'public, max-age=3');
-        return new Response(req.method === 'HEAD' ? null : res.body, {
-          status: res.status,
-          statusText: res.statusText,
-          headers,
-        });
+        const bodyText = await res.text();
+        return withConditionalJsonEtag(req, res, bodyText, `lobby-${code}`, 'public, max-age=3');
       }
       return req.method === 'HEAD'
         ? new Response(null, {
