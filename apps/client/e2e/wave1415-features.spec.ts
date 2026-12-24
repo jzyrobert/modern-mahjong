@@ -78,6 +78,28 @@ test.describe('Wave 14–15 features: danger heatmap, yaku targets & /learn + /t
     await expect(yakuTargets).toContainText('Aim:');
   });
 
+  test('solo practice coaching: a flush-heavy deal gets an opening plan until the first discard', async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      (globalThis as { __MAHJONG_TEST_SEED__?: number }).__MAHJONG_TEST_SEED__ = 10;
+    });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/');
+    await page.getByTestId('lobby-settings-button').click();
+    await page.getByTestId('toggle-practice-hints').locator('input[type="checkbox"]').click();
+    await page.getByTestId('locale-zh-HK').click();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('settings-panel')).not.toBeVisible();
+    await page.getByRole('button', { name: /開始練習|Play vs bots/ }).click();
+    await page.getByRole('button', { name: /開始對局|Start match/ }).click();
+
+    const plan = page.getByTestId('coaching-opening-plan');
+    await expect(plan).toContainText('想做大牌', { timeout: 10_000 });
+    await expect(page.getByTestId('coaching-hint-bar')).toContainText(/打.+，保持 \d 向聽/);
+  });
+
   test('/learn & /tiles render Traditional Chinese (zh-HK) headings with zero errors', async ({
     page,
   }) => {
