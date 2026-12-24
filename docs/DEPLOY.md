@@ -1,7 +1,7 @@
 # Deployment
 
-This repo ships three deployable artifacts, all built (and the first
-two deployed) by GitHub Actions on every push to `main`:
+This repo ships three deployable artifacts, all built by GitHub Actions
+from `main`. The first two deploy once a commit's `ci` run has passed:
 
 | Surface         | Where it runs                                | Tier needed                                            |
 | --------------- | -------------------------------------------- | ------------------------------------------------------ |
@@ -19,7 +19,7 @@ two deployed) by GitHub Actions on every push to `main`:
 
 ## One-time setup
 
-You'll do this once, in this order. The workflow at [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) handles the actual deploys.
+You'll do this once, in this order. The workflow at [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) handles the actual deploys. The `ci` workflow calls it as its last job, and **Actions → deploy → Run workflow** starts it by hand without waiting for CI.
 
 ### 1. Cloudflare account
 
@@ -47,17 +47,22 @@ In **GitHub → Settings → Secrets and variables → Actions → New repositor
 
 ### 4. First deploy
 
-Push any commit to `main`. The workflow will:
+Push a code change to `main`. Once its `ci` run has passed, the `deploy` job will:
 
 1. **Deploy the Worker first.** On success, look at the Action logs — wrangler prints the worker URL (e.g. `https://modern-mahjong-server.your-subdomain.workers.dev`).
 2. **Deploy Pages second.** The `deploy-client` job runs `wrangler pages project create modern-mahjong` (idempotent — succeeds if the project already exists), runs `pnpm --filter @mahjong/client export-web` to produce `apps/client/dist/`, then deploys the bundle. The build picks up `EXPO_PUBLIC_SERVER_URL` if you've set it; otherwise it hard-fails the job.
 
-If this is the *very* first deploy, `EXPO_PUBLIC_SERVER_URL` is still empty and the `deploy-client` job will **fail loudly** rather than silently bake `http://localhost:8787` into the production bundle. Fix it by adding the secret (step 3 above) and re-running the workflow:
+If this is the *very* first deploy, `EXPO_PUBLIC_SERVER_URL` is still empty and the `deploy-client` job will **fail loudly** rather than silently bake `http://localhost:8787` into the production bundle. Fix it by adding the secret (step 3 above) and deploying again:
 
-- **Actions → deploy → Re-run all jobs**, or
+- **Actions → deploy → Run workflow** on `main`, or
 - push another commit.
 
-Subsequent deploys are fully automated.
+Subsequent deploys are fully automated. How they behave:
+
+- `ci` runs on `main` wait for each other. If several commits land during one run, only the newest waits; it is tested and deployed with everything since the last green run.
+- A commit that changes nothing production serves (docs, e2e specs, the Android workflows) doesn't deploy.
+- Re-running the `ci` run of an older commit refuses to deploy, so it can't replace a newer one.
+- To ship a commit without waiting, run the `deploy` workflow by hand. Cancel any older `ci` run on `main` first: when it passes, it deploys its own commit over yours.
 
 ## Production URL
 
@@ -69,7 +74,7 @@ A deploy lands on production iff the project's **Production branch** setting mat
 
 1. Cloudflare dashboard → **Workers & Pages → modern-mahjong → Settings → Builds & deployments**
 2. **Production branch** → change to `main` → Save
-3. Re-run the deploy workflow. Subsequent runs will update `https://modern-mahjong.pages.dev`.
+3. Start **Actions → deploy → Run workflow**. This and later deploys will update `https://modern-mahjong.pages.dev`.
 
 Alternative if you'd rather start clean: `wrangler pages project delete modern-mahjong` (run locally with the API token) and let CI recreate it on the next push — the auto-create call uses `--production-branch=main`.
 
@@ -330,10 +335,10 @@ through Expo's build infrastructure.
 
 To install on a device, enable "Install unknown apps" for your
 browser/file manager, transfer the APK, and tap to install. For
-production / Play Store releases you'll need to add a release-
-signing keystore and switch to the `production-apk` (or
-`production` app-bundle) profile in `apps/client/eas.json` —
-configured but not wired into the workflow until release time.
+Play Store releases you'll need to add a release-signing keystore
+and switch to the `production` app-bundle profile in
+`apps/client/eas.json` — configured but not wired into the workflow
+until release time.
 
 - **Android lifecycle smoke (`.github/workflows/android-lifecycle-smoke.yml`):**
   runs on pushes to `main` touching client/manifest files (and via

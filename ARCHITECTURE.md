@@ -186,7 +186,7 @@ Rules:
   CSS felt ground (`ui/menu/LobbyBackdrop`); `__MAHJONG_PERF__` sums
   the live canvases so the budget still covers the page.
 - **Reduced motion** (`settings.animations === false` or the OS query)
-  collapses every tween to ≤ 120 ms and disables parallax and post-fx.
+  collapses every tween to ≤ 120 ms and disables parallax.
 
 ## 3. Integration and the renderer switch
 
@@ -237,14 +237,13 @@ Reference device: 2023 mid-range Android (Snapdragon 7 Gen 1 / Dimensity
 | Programs (shaders) | ≤ 12 compiled, all compiled during the load veil | `renderer.info.programs.length` |
 | Lights | ≤ 1 shadow-casting directional + 1 hemisphere + env | code review |
 | Shadow map | 1024² mid / 512² low / 2048² high, updated only when tiles move | `lights.ts` |
-| Post-processing | none on low / mid; bloom + vignette on high only | `postfx.ts` |
 | Bundle | `three` core + addons used ≤ 700 kB minified before gzip (~170 kB gz); no `drei`, no `postprocessing`, no GSAP | `expo export` size log |
 | First interactive (menu) | ≤ 2.5 s on Moto G-class 4G (Lighthouse perf ≥ 0.9 stays green) | CI Lighthouse |
 | Steady-state idle | 0 renders/s when nothing animates | `__MAHJONG_PERF__.idle` |
 
 Quality tiers (`core/quality.ts`): `high` (desktop-class GPU: DPR ≤ 2,
-2048 shadows, post-fx), `mid` (default phone: DPR ≤ 2, 1024 shadows, no
-post-fx), `low` (`navigator.hardwareConcurrency ≤ 4` or `deviceMemory ≤ 4`
+2048 shadows), `mid` (default phone: DPR ≤ 2, 1024 shadows),
+`low` (`navigator.hardwareConcurrency ≤ 4` or `deviceMemory ≤ 3`
 or a measured p95 > 12 ms for 2 s: DPR ≤ 1.5, 512 shadows, no env
 reflections, no parallax). Auto-downgrade is one-way per session.
 

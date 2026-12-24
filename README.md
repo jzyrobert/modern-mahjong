@@ -167,8 +167,8 @@ apps/
                   # & claim comparisons + `"Open in Calculator"` bridge + multi-hand match
                   # breakdown + opt-in Discard Danger Heatmap &
                   # opponent tenpai pressure meters + opening-hand
-                  # efficiency + timeline heatmap + 4-seat accuracy),
-                  # `/stats` (local personal stats modal with outcome breakdown
+                  # efficiency + timeline heatmap + 4-seat accuracy). Plus a
+                  # Personal Stats modal in the lobby (outcome breakdown
                   # bar, Yaku Mastery progress/tier filters, tap-to-expand rule
                   # explanations & 2-step reset).
   client/src/three/

@@ -1,18 +1,9 @@
 name: deploy
 
 on:
-  push:
-    branches: [main]
-    paths-ignore:
-      - '**.md'
-      - 'LICENSE'
-      - 'docs/**'
-      - '.github/screenshots/**'
-      - '.github/dependabot.yml'
-      - '.github/workflows/preview.yml'
-      - '.github/workflows/react-native-cicd.yml'
-      - '.github/workflows/android-lifecycle-smoke.yml'
-      - 'apps/client/e2e/**'
+  # The `deploy` job in ci.yml calls this once a commit on main has passed.
+  workflow_call:
+  # Deploys the chosen branch without waiting for CI.
   workflow_dispatch:
 
 # Don't interrupt an in-flight deploy — wait for it to finish before queuing the next.
@@ -25,6 +16,19 @@ jobs:
     runs-on: ubuntu-latest
     environment: cloudflare
     steps:
+      # Re-running an older commit's CI run reaches this workflow too.
+      - &refuse-rollback
+        name: Refuse to replace a newer commit
+        if: github.event_name == 'push' && github.run_attempt > 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$tip" != "$GITHUB_SHA" ]; then
+            echo "::error::main has moved on to $tip. Its own ci run deploys it; to deploy main right now, run the deploy workflow by hand."
+            exit 1
+          fi
+
       - uses: actions/checkout@v7
       # Wrangler bundles the worker entry by walking workspace imports
       # (`@mahjong/game-logic`, `@mahjong/protocol`, `@mahjong/bots`), so
@@ -46,6 +50,7 @@ jobs:
     needs: deploy-server
     environment: cloudflare
     steps:
+      - *refuse-rollback
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
 

@@ -47,8 +47,8 @@ and do not animate.
 - For the 3D renderer, check `window.__MAHJONG_PERF__` or run
   `pnpm --filter @mahjong/client shot` to verify draw-call, triangle,
   texture, and JS p95 frame-time budgets (`ARCHITECTURE.md` §4 & §6).
-- The Lighthouse CI job (`lighthouse` step on every PR, configured in
-  `apps/client/lighthouserc.json`) audits `/`, `/learn`, and `/tiles`
+- The Lighthouse CI job (`lighthouse`, on every PR that touches the
+  client) audits the routes listed in `apps/client/lighthouserc.json`
   against the static Expo Web export served via `npx serve dist -l 4173 -s`
   (median of 3 runs each) and enforces Performance ≥ 0.9,
   Accessibility ≥ 0.9, and Best Practices ≥ 0.85 as hard CI errors. A

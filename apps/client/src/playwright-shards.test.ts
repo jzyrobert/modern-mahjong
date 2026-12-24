@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import config from '../playwright.config';
 
 /**
@@ -104,5 +104,18 @@ describe('Playwright specs do not depend on the day they run', () => {
     }
     expect(unpinned).toEqual([]);
     expect(puzzleTests).toBeGreaterThan(0);
+  });
+});
+
+describe('Playwright on CI', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  test('writes the report that a failed shard uploads', async () => {
+    vi.stubEnv('CI', 'true');
+    vi.resetModules();
+    const { default: ciConfig } = await import('../playwright.config');
+    expect(ciConfig.reporter).toContainEqual(['html']);
+    const workflow = readFileSync(resolve(__dirname, '../../../.github/workflows/ci.yml'), 'utf8');
+    expect(workflow).toContain('path: apps/client/playwright-report/\n');
   });
 });

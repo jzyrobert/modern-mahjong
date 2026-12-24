@@ -32,19 +32,22 @@ BACKGROUND_SECONDS="${BACKGROUND_SECONDS:-35}"
 
 mkdir -p "$OUT_DIR"
 
-# Dump the current UI hierarchy XML to the given host path (retries a
-# few times because `uiautomator dump` can transiently fail while a
-# React Native animation is ticking).
+# Dump the current UI hierarchy XML to the given host path. When the
+# screen never sits still for a second, `uiautomator dump` gives up after
+# ten, exits 0 and writes nothing. Both copies are therefore deleted first:
+# an old dump must not pass for the current screen.
 dump_ui() {
-  local dest="$1"
+  local dest="$1" out
   for _ in 1 2 3; do
-    if "$ADB" shell uiautomator dump /sdcard/.lifecycle-dump.xml >/dev/null 2>&1 \
-      && "$ADB" pull /sdcard/.lifecycle-dump.xml "$dest" >/dev/null 2>&1 \
-      && [ -s "$dest" ]; then
+    rm -f "$dest"
+    "$ADB" shell rm -f /sdcard/.lifecycle-dump.xml
+    out=$("$ADB" shell uiautomator dump /sdcard/.lifecycle-dump.xml 2>&1 || true)
+    if "$ADB" pull /sdcard/.lifecycle-dump.xml "$dest" >/dev/null 2>&1 && [ -s "$dest" ]; then
       return 0
     fi
     sleep 1
   done
+  echo "  no UI dump: $out"
   return 1
 }
 
@@ -79,7 +82,7 @@ center_of_any() {
 scroll_and_tap() {
   local label="$1"
   shift
-  local xml="$OUT_DIR/.tap-dump.xml"
+  local xml="$OUT_DIR/tap-dump.xml"
   local attempt coords cx cy
   for attempt in 1 2 3 4 5 6; do
     if dump_ui "$xml"; then
@@ -102,14 +105,11 @@ scroll_and_tap() {
 # elapses. Leaves the latest dump at `out_xml`.
 wait_for_ui() {
   local timeout_s="$1" out_xml="$2" regex="$3"
-  local i
-  for i in $(seq 1 "$timeout_s"); do
-    if dump_ui "$out_xml" && grep -qE "$regex" "$out_xml"; then
-      return 0
-    fi
+  local deadline=$((SECONDS + timeout_s))
+  until dump_ui "$out_xml" && grep -qE "$regex" "$out_xml"; do
+    if [ "$SECONDS" -ge "$deadline" ]; then return 1; fi
     sleep 1
   done
-  return 1
 }
 
 echo "→ Wait for device"
@@ -179,6 +179,8 @@ fi
 echo "→ Start solo match ('Start match')"
 scroll_and_tap "Start match" "Start match" "Start hand" "Deal"
 
+# Give the opening dice ceremony time to settle so we background mid-hand.
+sleep 5
 echo "→ Waiting for active mid-hand match UI"
 if ! wait_for_ui 30 "$OUT_DIR/02-mid-hand.xml" 'content-desc="Open menu"'; then
   "$ADB" shell screencap -p /sdcard/mid-hand-fail.png || true
@@ -188,9 +190,6 @@ if ! wait_for_ui 30 "$OUT_DIR/02-mid-hand.xml" 'content-desc="Open menu"'; then
   exit 1
 fi
 
-# Give the opening dice ceremony time to settle so we background mid-hand.
-sleep 5
-dump_ui "$OUT_DIR/02-mid-hand.xml" || true
 "$ADB" shell screencap -p /sdcard/mid-hand.png
 "$ADB" pull /sdcard/mid-hand.png "$OUT_DIR/02-mid-hand.png" >/dev/null
 
