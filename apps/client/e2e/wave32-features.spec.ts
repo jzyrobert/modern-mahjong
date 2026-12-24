@@ -1,4 +1,4 @@
-import { expect, test } from './_helpers';
+import { expect, pinPuzzleDate, test } from './_helpers';
 
 /**
  * End-to-end coverage for Wave 32 user-facing features (PR #580):
@@ -47,6 +47,7 @@ const ALL_COURSE_STEP_IDS = [
 
 test.describe('Wave 32 features: Beginner Course Finish bridge & 3-locale Learn CTAs', () => {
   test('/learn CourseFinish bridges cleanly into /puzzle and /calculator', async ({ page }) => {
+    await pinPuzzleDate(page);
     const errors: string[] = [];
     page.on('console', (m) => {
       if (m.type() === 'error') errors.push(m.text());
@@ -105,6 +106,7 @@ test.describe('Wave 32 features: Beginner Course Finish bridge & 3-locale Learn 
   test('zh-HK locale renders Traditional Chinese labels on lobby LearnCtas and /learn CourseFinish', async ({
     page,
   }) => {
+    await pinPuzzleDate(page);
     const errors: string[] = [];
     page.on('console', (m) => {
       if (m.type() === 'error') errors.push(m.text());
