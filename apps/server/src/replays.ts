@@ -26,6 +26,7 @@ import {
   hardenResponse,
   methodNotAllowedResponse,
   normalizePathname,
+  readTextWithByteLimit,
   safeDecodePathSegment,
 } from './http.js';
 import { logEvent, requestIdOf } from './log.js';
@@ -47,7 +48,13 @@ export interface ReplaysEnv {
 }
 
 export const REPLAY_MAX_ROWS = 2_000;
-export const REPLAY_MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+export const REPLAY_MAX_AGE_MS = 90 * DAY_MS;
+/**
+ * New replays a full library accepts per day. Each one pushes out the oldest, so
+ * this is also the most that a flood of uploads can cost everybody else.
+ */
+export const REPLAY_MAX_EVICTIONS_PER_DAY = 100;
 
 const REPLAY_LIMIT_ERROR = `replay exceeds ${Math.round(REPLAY_MAX_BYTES / 1024)} KiB limit`;
 
@@ -159,7 +166,10 @@ const UPLOAD_BURST = 10;
 const UPLOAD_RATE_PER_MS = 1 / 10_000; // 1 upload per 10s sustained
 const MAX_RATE_BUCKETS = 1024;
 const uploadBuckets = new Map<string, RateBucket>();
+/** Below `REPLAY_MAX_EVICTIONS_PER_DAY`, so no single client can use that up. */
+const dailyUploadLimiter = new SlidingWindowLimiter(50, DAY_MS, MAX_RATE_BUCKETS);
 const deleteLimiter = new SlidingWindowLimiter(20, 60_000);
+const listLimiter = new SlidingWindowLimiter(60, 60_000);
 const DELETE_TOKEN_BYTES = 24;
 const MAX_DELETE_TOKEN_LEN = 128;
 
@@ -280,7 +290,9 @@ export function replayViewDedupSize(): number {
 /** Reset per-isolate rate limiter, upload-dedup, and view-dedup state (exported for unit tests). */
 export function resetReplayRateLimits(): void {
   uploadBuckets.clear();
+  dailyUploadLimiter.reset();
   deleteLimiter.reset();
+  listLimiter.reset();
   recentReplayViews.clear();
   recentReplayUploads.clear();
 }
@@ -319,11 +331,6 @@ function clearDedupForReplayId(id: string): void {
   }
 }
 
-/** Escape SQL LIKE wildcards (`\`, `%`, `_`) so user search input matches literally. */
-function escapeSqlLike(input: string): string {
-  return input.replace(/[\\%_]/g, '\\$&');
-}
-
 /** Generate a URL-safe random 10-char ID using Web Crypto. */
 export function generateReplayId(): string {
   const bytes = new Uint8Array(REPLAY_ID_LEN);
@@ -335,44 +342,44 @@ export function generateReplayId(): string {
   return out;
 }
 
-async function readTextWithByteLimit(
-  req: Request,
-  maxBytes: number,
-): Promise<{ ok: true; text: string; byteLength: number } | { ok: false; tooLarge: true }> {
-  const contentLength = req.headers.get('content-length');
-  if (contentLength !== null) {
-    const declared = Number(contentLength);
-    if (Number.isFinite(declared) && declared > maxBytes) {
-      return { ok: false, tooLarge: true };
-    }
-  }
-  if (!req.body) return { ok: true, text: '', byteLength: 0 };
+function isMissingTable(e: unknown): boolean {
+  return /no such table/i.test(String(e));
+}
 
-  const reader = req.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (!value) continue;
-      total += value.byteLength;
-      if (total > maxBytes) {
-        await reader.cancel().catch(() => undefined);
-        return { ok: false, tooLarge: true };
-      }
-      chunks.push(value);
+function isMissingColumnOrIndex(e: unknown): boolean {
+  return /no such column|has no column named|no such index/i.test(String(e));
+}
+
+/**
+ * D1 migrations are applied by hand, after the Worker that wants them is live.
+ * Runs the query written for the newest schema, then those for older ones for as
+ * long as the database lacks a column or index they need.
+ */
+async function withNewestSchema<S, T>(
+  schemas: readonly S[],
+  query: (schema: S) => Promise<T>,
+): Promise<T> {
+  let missing: unknown;
+  for (const schema of schemas) {
+    try {
+      return await query(schema);
+    } catch (e) {
+      if (!isMissingColumnOrIndex(e)) throw e;
+      missing = e;
     }
-  } finally {
-    reader.releaseLock();
   }
-  const merged = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    merged.set(chunk, offset);
-    offset += chunk.byteLength;
+  throw missing;
+}
+
+/** One replay by id. A database without the `replays` table holds none. */
+async function findReplay<T>(db: D1Database, sql: string, id: string): Promise<T | undefined> {
+  try {
+    const res = await db.batch([db.prepare(sql).bind(id)]);
+    return res[0]?.results?.[0] as T | undefined;
+  } catch (e) {
+    if (isMissingTable(e)) return undefined;
+    throw e;
   }
-  return { ok: true, text: new TextDecoder().decode(merged), byteLength: total };
 }
 
 export interface HandleReplaysOptions {
@@ -380,6 +387,8 @@ export interface HandleReplaysOptions {
   maxRows?: number;
   /** Override max retention age in ms (defaults to `REPLAY_MAX_AGE_MS`). */
   maxAgeMs?: number;
+  /** Override `REPLAY_MAX_EVICTIONS_PER_DAY`. */
+  maxEvictionsPerDay?: number;
   /** Optional correlation ID forwarded from the Worker router. */
   requestId?: string;
 }
@@ -518,7 +527,7 @@ async function uploadReplay(
 
   const now = Date.now();
   const clientIp = clientIpOf(req);
-  if (!allowUpload(clientIp, now)) {
+  if (!allowUpload(clientIp, now) || !dailyUploadLimiter.check(clientIp, now).allowed) {
     logEvent('warn', 'replay_rate_limited', {
       requestId,
       clientKey: clientIp === 'anonymous' ? 'anon' : 'ip',
@@ -634,77 +643,84 @@ async function uploadReplay(
     });
   }
 
-  const dedupHash = await sha256Hex(`${title ?? ''}\0${serializedPayload}`);
-  const dedupKey = `${clientIp}:${dedupHash}`;
+  const contentHash = await sha256Hex(`${title ?? ''}\0${serializedPayload}`);
+  const dedupKey = `${clientIp}:${contentHash}`;
   const deduped = getDedupedUpload(dedupKey, now);
-  if (deduped) {
-    logEvent('info', 'replay_upload_deduped', { requestId, id: deduped.id });
-    const resBody: CloudReplayCreateResponse = { id: deduped.id, createdAt: deduped.createdAt };
-    return new Response(JSON.stringify(resBody), {
-      status: 200,
-      headers: JSON_NO_STORE_HEADERS,
-    });
-  }
+  if (deduped) return repeatedUploadResponse(deduped.id, deduped.createdAt, requestId);
 
   const id = generateReplayId();
   const deleteToken = generateDeleteToken();
   const deleteTokenHash = await sha256Hex(deleteToken);
   const maxRows = opts.maxRows ?? REPLAY_MAX_ROWS;
-  const cutoffMs = now - (opts.maxAgeMs ?? REPLAY_MAX_AGE_MS);
-  const pruneStmts = () => [
-    db.prepare('DELETE FROM replays WHERE created_at < ?').bind(cutoffMs),
-    db
-      .prepare(
-        `DELETE FROM replays
-         WHERE id IN (
-           SELECT id FROM replays ORDER BY created_at DESC LIMIT -1 OFFSET ?
-         )`,
-      )
-      .bind(maxRows),
-  ];
+  const repeatedSince = now - REPLAY_UPLOAD_DEDUP_MS;
 
+  let stored: { id: string; created_at: number } | undefined;
   let storedDeleteToken = false;
   try {
-    await db.batch([
-      db
-        .prepare(
-          `INSERT INTO replays (id, created_at, size_bytes, title, payload, views, delete_token_hash)
-           VALUES (?, ?, ?, ?, ?, 0, ?)`,
-        )
-        .bind(id, now, sizeBytes, title, serializedPayload, deleteTokenHash),
-      ...pruneStmts(),
-    ]);
-    storedDeleteToken = true;
+    stored = await withNewestSchema([6, 4, 3] as const, async (migration) => {
+      const res = await db.batch([
+        db
+          .prepare('DELETE FROM replays WHERE created_at < ?')
+          .bind(now - (opts.maxAgeMs ?? REPLAY_MAX_AGE_MS)),
+        db
+          .prepare(insertReplaySql(migration))
+          .bind(
+            id,
+            now,
+            sizeBytes,
+            title,
+            serializedPayload,
+            deleteTokenHash,
+            contentHash,
+            repeatedSince,
+            maxRows,
+            now - DAY_MS,
+            opts.maxEvictionsPerDay ?? REPLAY_MAX_EVICTIONS_PER_DAY,
+          ),
+        db
+          .prepare(
+            `DELETE FROM replays
+             WHERE id IN (
+               SELECT id FROM replays ORDER BY created_at DESC LIMIT -1 OFFSET ?
+             )`,
+          )
+          .bind(maxRows),
+        migration >= 6
+          ? db
+              .prepare(
+                'SELECT id, created_at FROM replays WHERE content_hash = ? AND created_at > ?',
+              )
+              .bind(contentHash, repeatedSince)
+          : db.prepare('SELECT id, created_at FROM replays WHERE id = ?').bind(id),
+      ]);
+      storedDeleteToken = migration >= 4;
+      return res[3]?.results?.[0] as typeof stored;
+    });
   } catch (e) {
-    if (/no such column|has no column named/i.test(String(e))) {
-      // Graceful fallback for D1 deployments that have not yet applied `0004_replay_delete_token.sql`.
-      try {
-        await db.batch([
-          db
-            .prepare(
-              `INSERT INTO replays (id, created_at, size_bytes, title, payload, views)
-               VALUES (?, ?, ?, ?, ?, 0)`,
-            )
-            .bind(id, now, sizeBytes, title, serializedPayload),
-          ...pruneStmts(),
-        ]);
-      } catch (retryErr) {
-        logEvent('error', 'replay_write_error', { requestId, id, error: String(retryErr) });
-        return new Response(JSON.stringify({ error: 'failed to store replay' }), {
-          status: 500,
-          headers: JSON_NO_STORE_HEADERS,
-        });
-      }
-    } else {
-      logEvent('error', 'replay_write_error', { requestId, id, error: String(e) });
-      return new Response(JSON.stringify({ error: 'failed to store replay' }), {
-        status: 500,
+    if (isMissingTable(e)) {
+      logEvent('warn', 'replays_not_migrated', { requestId });
+      return new Response(JSON.stringify({ error: 'replays not configured' }), {
+        status: 503,
         headers: JSON_NO_STORE_HEADERS,
       });
     }
+    logEvent('error', 'replay_write_error', { requestId, id, error: String(e) });
+    return new Response(JSON.stringify({ error: 'failed to store replay' }), {
+      status: 500,
+      headers: JSON_NO_STORE_HEADERS,
+    });
   }
 
-  recordUploadDedup(dedupKey, id, now);
+  if (!stored) {
+    logEvent('warn', 'replay_library_full', { requestId, maxRows });
+    return new Response(JSON.stringify({ error: 'replay library is full, try again later' }), {
+      status: 429,
+      headers: JSON_NO_STORE_HEADERS,
+    });
+  }
+  recordUploadDedup(dedupKey, stored.id, stored.created_at);
+  if (stored.id !== id) return repeatedUploadResponse(stored.id, stored.created_at, requestId);
+
   logEvent('info', 'replay_created', {
     requestId,
     id,
@@ -721,6 +737,13 @@ async function uploadReplay(
     status: 201,
     headers: JSON_NO_STORE_HEADERS,
   });
+}
+
+/** Never carries the delete token: only the request that stored the replay gets it. */
+function repeatedUploadResponse(id: string, createdAt: number, requestId: string): Response {
+  logEvent('info', 'replay_upload_deduped', { requestId, id });
+  const resBody: CloudReplayCreateResponse = { id, createdAt };
+  return new Response(JSON.stringify(resBody), { status: 200, headers: JSON_NO_STORE_HEADERS });
 }
 
 async function deleteReplay(
@@ -775,7 +798,7 @@ async function deleteReplay(
     row = res[0]?.results?.[0] as { id: string; delete_token_hash: string | null } | undefined;
   } catch (e) {
     const errText = String(e);
-    if (/no such column|has no column named/i.test(errText)) {
+    if (isMissingColumnOrIndex(e) || isMissingTable(e)) {
       return new Response(JSON.stringify({ error: 'replay deletion not enabled' }), {
         status: 503,
         headers: JSON_NO_STORE_HEADERS,
@@ -915,12 +938,64 @@ const REPLAY_LIST_SELECT = `SELECT id, created_at, title, views, size_bytes,
   ${REPLAY_MODE_SQL} AS mode
 FROM replays`;
 
+/**
+ * Where the list reads from, newest schema first: the columns of
+ * `0006_replay_list_columns.sql`, or every payload. The index is named because the
+ * planner prefers the one on `views` for that sort, and then filters by paging
+ * through payloads.
+ */
+const REPLAY_LIST_SOURCES = [
+  'replays INDEXED BY idx_replays_list',
+  `(${REPLAY_LIST_SELECT})`,
+] as const;
+
+/**
+ * Stores an upload unless the same one arrived moments ago, or the library is full
+ * and has taken its share of new replays for the day. The checks are part of the
+ * insert, so uploads racing in different isolates cannot both pass them.
+ *
+ * The bound row is aliased `replays` so that the expressions which read metadata
+ * from a stored payload work on it too. `migration` is the newest one applied that
+ * changed what an upload stores.
+ */
+function insertReplaySql(migration: 3 | 4 | 6): string {
+  const token = migration >= 4 ? ', delete_token_hash' : '';
+  const [listColumns, listValues, notRepeated] =
+    migration >= 6
+      ? [
+          ', content_hash, hands_count, max_faan, mode',
+          `, content_hash, ${REPLAY_HANDS_COUNT_SQL}, ${REPLAY_MAX_FAAN_SQL}, ${REPLAY_MODE_SQL}`,
+          `AND NOT EXISTS (SELECT 1 FROM replays AS stored
+            WHERE stored.content_hash = replays.content_hash AND stored.created_at > repeated_since)`,
+        ]
+      : ['', '', ''];
+  return `INSERT INTO replays (id, created_at, size_bytes, title, payload, views${token}${listColumns})
+    SELECT id, created_at, size_bytes, title, payload, 0${token}${listValues}
+    FROM (SELECT ? AS id, ? AS created_at, ? AS size_bytes, ? AS title, ? AS payload,
+                 ? AS delete_token_hash, ? AS content_hash, ? AS repeated_since) AS replays
+    WHERE ((SELECT COUNT(*) FROM replays) < ?
+        OR (SELECT COUNT(*) FROM replays WHERE created_at > ?) < ?)
+      ${notRepeated}`;
+}
+
 async function listReplays(req: Request, env: ReplaysEnv, requestId: string): Promise<Response> {
   const db = env.STATS ?? env.STATS_DB;
   if (!db) {
     return new Response(JSON.stringify({ error: 'replays not configured' }), {
       status: 503,
       headers: JSON_NO_STORE_HEADERS,
+    });
+  }
+
+  const quota = listLimiter.check(clientIpOf(req), Date.now());
+  if (!quota.allowed) {
+    logEvent('warn', 'replay_list_rate_limited', {
+      requestId,
+      retryAfterSec: quota.retryAfterSec,
+    });
+    return new Response(JSON.stringify({ error: 'too many replay list requests' }), {
+      status: 429,
+      headers: { ...JSON_NO_STORE_HEADERS, 'Retry-After': String(quota.retryAfterSec) },
     });
   }
 
@@ -1030,8 +1105,9 @@ async function listReplays(req: Request, env: ReplaysEnv, requestId: string): Pr
   const conditions: string[] = [];
   const bindParams: Array<string | number> = [];
   if (search.length > 0) {
-    conditions.push("lower(COALESCE(title, '')) LIKE lower(?) ESCAPE '\\'");
-    bindParams.push(`%${escapeSqlLike(search)}%`);
+    // Not `LIKE`: D1 refuses patterns over 50 bytes, which 17 Chinese characters exceed.
+    conditions.push('instr(lower(title), lower(?)) > 0');
+    bindParams.push(search);
   }
   if (modeFilter !== null) {
     conditions.push('mode = ?');
@@ -1046,28 +1122,26 @@ async function listReplays(req: Request, env: ReplaysEnv, requestId: string): Pr
   let rows: ReplayListRow[];
   let totalCount: number;
   try {
-    const listStmt = db
-      .prepare(
-        `SELECT * FROM (${REPLAY_LIST_SELECT}) AS r
-         ${whereClause}
-         ${orderClause}
-         LIMIT ? OFFSET ?`,
-      )
-      .bind(...bindParams, limit, offset);
-    const countStmt = db
-      .prepare(
-        `SELECT COUNT(*) AS total FROM (${REPLAY_LIST_SELECT}) AS r
-         ${whereClause}`,
-      )
-      .bind(...bindParams);
-    const res = await db.batch([listStmt, countStmt]);
+    const res = await withNewestSchema(REPLAY_LIST_SOURCES, (source) =>
+      db.batch([
+        db
+          .prepare(
+            `SELECT id, created_at, title, views, size_bytes, hands_count, max_faan, mode
+             FROM ${source}
+             ${whereClause}
+             ${orderClause}
+             LIMIT ? OFFSET ?`,
+          )
+          .bind(...bindParams, limit, offset),
+        db.prepare(`SELECT COUNT(*) AS total FROM ${source} ${whereClause}`).bind(...bindParams),
+      ]),
+    );
     rows = (res[0]?.results ?? []) as ReplayListRow[];
     const countRow = res[1]?.results?.[0] as { total?: unknown } | undefined;
     const rawTotal = Number(countRow?.total ?? rows.length);
     totalCount = Number.isFinite(rawTotal) && rawTotal >= 0 ? Math.trunc(rawTotal) : rows.length;
   } catch (e) {
-    const errText = String(e);
-    if (/no such table/i.test(errText)) {
+    if (isMissingTable(e)) {
       const emptyBody: CloudReplayListResponse = {
         replays: [],
         totalCount: 0,
@@ -1092,7 +1166,7 @@ async function listReplays(req: Request, env: ReplaysEnv, requestId: string): Pr
         headers: { ...JSON_LIST_CACHE_HEADERS, ETag: emptyEtag },
       });
     }
-    logEvent('error', 'replay_list_error', { requestId, limit, offset, error: errText });
+    logEvent('error', 'replay_list_error', { requestId, limit, offset, error: String(e) });
     return new Response(JSON.stringify({ error: 'failed to list replays' }), {
       status: 500,
       headers: JSON_NO_STORE_HEADERS,
@@ -1140,6 +1214,7 @@ const REPLAY_ENCODING_SQL = `CASE
     THEN 'delta-v1'
   ELSE 'full'
 END AS encoding`;
+const REPLAY_HEAD_SELECT = `SELECT id, ${REPLAY_ENCODING_SQL} FROM replays WHERE id = ?`;
 
 function normalizeReplayEncodingHeader(value: unknown): 'delta-v1' | 'full' {
   return value === 'delta-v1' ? 'delta-v1' : 'full';
@@ -1193,10 +1268,7 @@ async function fetchReplay(
   if (headOnly) {
     let headRow: { id: string; encoding?: unknown } | undefined;
     try {
-      const res = await db.batch([
-        db.prepare(`SELECT id, ${REPLAY_ENCODING_SQL} FROM replays WHERE id = ?`).bind(id),
-      ]);
-      headRow = res[0]?.results?.[0] as { id: string; encoding?: unknown } | undefined;
+      headRow = await findReplay(db, REPLAY_HEAD_SELECT, id);
     } catch (e) {
       logEvent('error', 'replay_read_error', { requestId, id, error: String(e) });
       return new Response(null, {
@@ -1233,10 +1305,11 @@ async function fetchReplay(
 
   let row: ReplayRow | undefined;
   try {
-    const res = await db.batch([
-      db.prepare('SELECT id, created_at, title, views, payload FROM replays WHERE id = ?').bind(id),
-    ]);
-    row = res[0]?.results?.[0] as ReplayRow | undefined;
+    row = await findReplay<ReplayRow>(
+      db,
+      'SELECT id, created_at, title, views, payload FROM replays WHERE id = ?',
+      id,
+    );
   } catch (e) {
     logEvent('error', 'replay_read_error', { requestId, id, error: String(e) });
     return new Response(JSON.stringify({ error: 'failed to load replay' }), {
@@ -1357,10 +1430,7 @@ async function fetchReplayRaw(
   if (headOnly) {
     let headRow: { id: string; encoding?: unknown } | undefined;
     try {
-      const res = await db.batch([
-        db.prepare(`SELECT id, ${REPLAY_ENCODING_SQL} FROM replays WHERE id = ?`).bind(id),
-      ]);
-      headRow = res[0]?.results?.[0] as { id: string; encoding?: unknown } | undefined;
+      headRow = await findReplay(db, REPLAY_HEAD_SELECT, id);
     } catch (e) {
       logEvent('error', 'replay_read_error', { requestId, id, error: String(e) });
       return new Response(null, {
@@ -1396,10 +1466,11 @@ async function fetchReplayRaw(
 
   let row: { id: string; payload: string } | undefined;
   try {
-    const res = await db.batch([
-      db.prepare('SELECT id, payload FROM replays WHERE id = ?').bind(id),
-    ]);
-    row = res[0]?.results?.[0] as { id: string; payload: string } | undefined;
+    row = await findReplay<{ id: string; payload: string }>(
+      db,
+      'SELECT id, payload FROM replays WHERE id = ?',
+      id,
+    );
   } catch (e) {
     logEvent('error', 'replay_read_error', { requestId, id, error: String(e) });
     return new Response(JSON.stringify({ error: 'failed to load replay' }), {
@@ -1492,8 +1563,7 @@ async function fetchReplayMeta(
 
   let row: ReplayMetaRow | undefined;
   try {
-    const res = await db.batch([db.prepare(REPLAY_META_SELECT).bind(id)]);
-    row = res[0]?.results?.[0] as ReplayMetaRow | undefined;
+    row = await findReplay<ReplayMetaRow>(db, REPLAY_META_SELECT, id);
   } catch (e) {
     logEvent('error', 'replay_meta_error', { requestId, id, error: String(e) });
     return new Response(headOnly ? null : JSON.stringify({ error: 'failed to load replay meta' }), {

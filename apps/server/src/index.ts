@@ -14,6 +14,7 @@ import {
   jsonResponse,
   methodNotAllowedResponse,
   normalizePathname,
+  readTextWithByteLimit,
   safeDecodePathSegment,
 } from './http.js';
 import { logEvent, requestIdOf } from './log.js';
@@ -439,18 +440,12 @@ async function handleRequest(
         { status: 429, headers: { 'Retry-After': String(limit.retryAfterSec) } },
       );
     }
-    const contentLength = req.headers.get('content-length');
-    if (contentLength !== null && Number(contentLength) > MAX_QUICK_MATCH_BYTES) {
-      return jsonResponse({ error: 'payload too large' }, { status: 413 });
-    }
-    const text = await req.text();
-    if (new TextEncoder().encode(text).byteLength > MAX_QUICK_MATCH_BYTES) {
-      return jsonResponse({ error: 'payload too large' }, { status: 413 });
-    }
+    const body = await readTextWithByteLimit(req, MAX_QUICK_MATCH_BYTES);
+    if (!body.ok) return jsonResponse({ error: 'payload too large' }, { status: 413 });
     let raw: unknown = {};
-    if (text.trim().length > 0) {
+    if (body.text.trim().length > 0) {
       try {
-        raw = JSON.parse(text);
+        raw = JSON.parse(body.text);
       } catch {
         return jsonResponse({ error: 'invalid JSON' }, { status: 400 });
       }

@@ -6,6 +6,7 @@ import {
   hardenResponse,
   methodNotAllowedResponse,
   normalizePathname,
+  readTextWithByteLimit,
 } from './http.js';
 import { logEvent, requestIdOf } from './log.js';
 import { SlidingWindowLimiter, clientIpOf } from './rate-limit.js';
@@ -125,52 +126,6 @@ export async function handleStats(
     res = new Response('Not found', { status: 404, headers: CORS });
   }
   return hardenResponse(res, requestId);
-}
-
-/**
- * Read a request body incrementally up to `maxBytes` UTF-8 bytes so an
- * attacker sending a multi-MB payload is rejected with 413 without
- * buffering the entire body in Worker isolate memory.
- */
-async function readTextWithByteLimit(
-  req: Request,
-  maxBytes: number,
-): Promise<{ ok: true; text: string } | { ok: false; tooLarge: true }> {
-  const contentLength = req.headers.get('content-length');
-  if (contentLength !== null) {
-    const declared = Number(contentLength);
-    if (Number.isFinite(declared) && declared > maxBytes) {
-      return { ok: false, tooLarge: true };
-    }
-  }
-  if (!req.body) {
-    return { ok: true, text: '' };
-  }
-  const reader = req.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (!value) continue;
-      total += value.byteLength;
-      if (total > maxBytes) {
-        await reader.cancel().catch(() => undefined);
-        return { ok: false, tooLarge: true };
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  const merged = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    merged.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return { ok: true, text: new TextDecoder().decode(merged) };
 }
 
 async function ingest(
@@ -379,6 +334,16 @@ const UNIQUE_HAND = `CASE WHEN room IS NOT NULL AND mode IN ('online','lan')
   THEN mode || ':' || room || ':' || COALESCE(CAST(seed AS TEXT), 'h' || CAST(hand_no AS TEXT), 'id' || CAST(id AS TEXT))
   ELSE CAST(id AS TEXT) END`;
 
+/**
+ * `MatchRoom` records online games too, so that a table whose players all have
+ * beacons off still counts. Its rows are left out for any game a client reported,
+ * where they would add a second match and a hand from an unknown country.
+ */
+const SERVER_HAND = "match_id LIKE 'srv:%'";
+/** Looks past the date range: clients date a match by its start, the room by its end. */
+const COUNTED_MATCHES = `(SELECT * FROM matches WHERE player != 'server' OR room NOT IN (
+    SELECT room FROM matches WHERE mode = 'online' AND player != 'server' AND room IS NOT NULL))`;
+
 const SUMMARY_QUERIES = {
   players: 'SELECT COUNT(DISTINCT player) AS n FROM visits WHERE day >= ?1',
   newPlayers: `SELECT COUNT(*) AS n FROM
@@ -387,7 +352,7 @@ const SUMMARY_QUERIES = {
       COUNT(DISTINCT CASE WHEN mode IN ('online','lan') THEN room END) AS rooms,
       SUM(hands_finished = 0) AS abandoned,
       AVG(hands_finished) AS avgHands
-    FROM matches WHERE day >= ?1 AND mode != 'tutorial' GROUP BY mode ORDER BY matches DESC`,
+    FROM ${COUNTED_MATCHES} WHERE day >= ?1 AND mode != 'tutorial' GROUP BY mode ORDER BY matches DESC`,
   hands: `SELECT mode,
       SUM(reports) AS reports,
       COUNT(*) AS hands,
@@ -408,16 +373,19 @@ const SUMMARY_QUERIES = {
       FROM hands WHERE day >= ?1 GROUP BY ${UNIQUE_HAND}, mode
     ) GROUP BY mode ORDER BY hands DESC`,
   dailyPlayers: 'SELECT day, COUNT(*) AS n FROM visits WHERE day >= ?1 GROUP BY day',
-  dailyMatches: `SELECT day, COUNT(*) AS n FROM matches
+  dailyMatches: `SELECT day, COUNT(*) AS n FROM ${COUNTED_MATCHES}
     WHERE day >= ?1 AND mode != 'tutorial' GROUP BY day`,
   dailyHands: `SELECT day, COUNT(DISTINCT ${UNIQUE_HAND}) AS n FROM hands
     WHERE day >= ?1 GROUP BY day`,
   countryPlayers: `SELECT country, COUNT(DISTINCT player) AS n FROM visits
     WHERE day >= ?1 GROUP BY country`,
-  countryMatches: `SELECT country, COUNT(*) AS n FROM matches
+  countryMatches: `SELECT country, COUNT(*) AS n FROM ${COUNTED_MATCHES}
     WHERE day >= ?1 AND mode != 'tutorial' GROUP BY country`,
-  countryHands: `SELECT country, COUNT(DISTINCT ${UNIQUE_HAND}) AS n FROM hands
-    WHERE day >= ?1 GROUP BY country`,
+  countryHands: `SELECT country, COUNT(DISTINCT hand) AS n FROM (
+      SELECT country, ${UNIQUE_HAND} AS hand, ${SERVER_HAND} AS by_server,
+        MIN(${SERVER_HAND}) OVER (PARTITION BY ${UNIQUE_HAND}) AS only_server
+      FROM hands WHERE day >= ?1
+    ) WHERE by_server = only_server GROUP BY country`,
   cities: `SELECT city, country, COUNT(DISTINCT player) AS n FROM visits
     WHERE day >= ?1 AND city IS NOT NULL GROUP BY city, country ORDER BY n DESC LIMIT 15`,
   platforms: `SELECT platform, COUNT(DISTINCT player) AS n FROM visits

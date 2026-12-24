@@ -123,9 +123,8 @@ repo's `CLOUDFLARE_API_TOKEN` (Workers + Pages scopes only) can do.
 
 The Worker records anonymous play stats and shared cloud replays into the
 D1 database `modern-mahjong-stats` (binding `STATS` in
-`apps/server/wrangler.toml`, migrations in `apps/server/migrations/`:
-`0001_stats.sql`, `0002_stats_indexes.sql`, `0003_replays.sql`,
-`0004_replay_delete_token.sql`). Clients
+`apps/server/wrangler.toml`, [migrations](#d1-migrations) in
+`apps/server/migrations/`). Clients
 beacon `POST /stats/event` — one visit per player per day, plus hand
 start / end and tutorial starts — and `MatchRoom` also emits authoritative
 online hand records directly to D1 (deduplicated by deterministic hand
@@ -167,19 +166,20 @@ Worker endpoints & observability:
   `GET /replays?q=&mode=&minFaan=&sort=recent|views|faan&offset=&limit=` /
   `GET`, `HEAD` & `DELETE /replays/:id` / `GET` & `HEAD /replays/:id/meta` /
   `GET` & `HEAD /replays/:id/raw`
-  — cloud replay share links stored in D1
-  (`0003_replays.sql` + `0004_replay_delete_token.sql`, 256 KiB streaming
+  — cloud replay share links stored in D1 (256 KiB streaming
   cap supporting both legacy `full` and compact `delta-v1` envelopes with
   optional `summary` / `compactFrames` (strictly validated server-side via
   `validateCompactFrameStream`) and D1 SQL `COALESCE` metadata extraction,
   `REPLAY_MAX_FRAMES = 2_000` and recursive prototype-pollution
   rejection, 24-byte URL-safe `deleteToken` issued once on `201` with
   `SHA-256(deleteToken)` stored in `delete_token_hash` (never leaked on
-  `200` dedup hits; graceful pre-`0004` fallback), authenticated
+  `200` dedup hits), authenticated
   `DELETE /replays/:id` via `X-Delete-Token` header with constant-time
   hash check (`401`/`403`/`404`/`429`/`503`) and dedup cache eviction,
-  15 s per-`(IP, SHA-256)` double-click upload deduplication
-  returning `200` with existing ID, validated query bounds
+  15 s double-click upload deduplication by SHA-256 of title and payload,
+  checked inside the D1 insert and returning `200` with existing ID,
+  per-client limits in each isolate (uploads: 10 at once, then one per 10 s,
+  50 a day; lists: `60/60s` with `429` + `Retry-After`), validated query bounds
   `limit <= 50` / `offset <= 10_000` / `q.length <= 120` + SQLite/D1
   `?mode=solo|online|lan` & `?minFaan=0..100` filters + `?sort=faan`
   (highest winning faan across `delta-v1` & `full` payloads with
@@ -199,7 +199,10 @@ Worker endpoints & observability:
   `Content-Disposition: attachment; filename="mahjong-replay-<id>.json"`,
   `ETag`/`304`, and zero view inflation (raw-download → re-upload
   round-trip & unicode/UTF-8 title hygiene verified in `replays.test.ts`
-  and `migrations.test.mjs`), automatic pruning).
+  and `migrations.test.mjs`), automatic pruning to the newest 2,000 replays
+  of the last 90 days). A full library takes at most 100 new replays a day and
+  answers further uploads with `429` (logged as `replay_library_full`), so a
+  flood of uploads cannot push out what everybody else shared.
 - `GET /stats` / `GET` & `HEAD /stats/summary?days=N` — unauthenticated,
   unlinked aggregate dashboard (memoised per isolate for 60 s,
   `Cache-Control: public, max-age=30` + `ETag`/`304`, `HEAD` returns
@@ -210,14 +213,17 @@ Worker endpoints & observability:
   `0` fallback pre-`0003`). `MatchRoom` also
   records completed structured (`east`/`full`) matches idempotently into
   D1 `matches` (`INSERT OR IGNORE`) with human/bot counts and hand
-  totals. `pruneOldStats()` (`apps/server/src/stats.ts`, default 365-day
+  totals; the dashboard counts them only for games that no client reported.
+  `pruneOldStats()` (`apps/server/src/stats.ts`, default 365-day
   stats / 90-day replay retention) is wired into the Worker's
   `scheduled()` handler and triggered daily at 04:17 UTC via
   `[triggers] crons = ["17 4 * * *"]` in `apps/server/wrangler.toml`
   with structured JSON logs and safe unbound-D1 handling. An automated
   `node:sqlite` suite (`apps/server/test/migrations.test.mjs`) applies
   all `apps/server/migrations/*.sql` files in order and validates every
-  runtime SQL and retention query against them, while
+  runtime SQL and retention query against them,
+  `apps/server/test/replay-library.test.ts` runs the D1 routes on workerd's own
+  D1 with only the first 1, 2, … migrations applied, while
   `apps/server/test/worker-e2e.test.ts` exercises the complete Worker
   `fetch` + `scheduled` lifecycle end-to-end against real `node:sqlite`
   and `LobbyRegistry` (including full multi-hand `MatchSession` →
@@ -252,7 +258,8 @@ Worker endpoints & observability:
   while every POST endpoint
   (`/replays`, `/quick-match`, `/stats/event`) returns structured
   `400`/`413` JSON on malformed/oversized bodies (verified by the
-  malformed-body matrix in `apps/server/test/error-resilience.test.ts`). `SlidingWindowLimiter` enforces a
+  malformed-body matrix in `apps/server/test/error-resilience.test.ts`).
+  `SlidingWindowLimiter` knows a client by its IPv4 address or IPv6 `/64` and enforces a
   10,000-key memory cap with expired-bucket sweeps, LRU/FIFO eviction,
   backwards clock-jump ordering & bounded `Retry-After` clamping (audited
   in `apps/server/test/rate-limit.test.ts`).
@@ -270,14 +277,24 @@ Worker endpoints & observability:
   `wrangler.toml`), and deploying a Worker with a D1 binding needs only
   Workers edit, so the CI `CLOUDFLARE_API_TOKEN` needs no D1 scope.
   Only the `wrangler d1 …` commands below need D1 permissions.
-- New schema changes go in a new `migrations/000N_*.sql` and are applied
-  with `pnpm --filter @mahjong/server exec wrangler d1 migrations apply
-  modern-mahjong-stats --remote` (`0001_stats.sql`, `0002_stats_indexes.sql`,
-  and `0003_replays.sql` are `IF NOT EXISTS`-safe to re-run;
-  `0004_replay_delete_token.sql` adds `delete_token_hash TEXT` to `replays`
-  and runtime writes degrade gracefully before it is applied).
 - Ad-hoc queries: `pnpm --filter @mahjong/server exec wrangler d1 execute
   modern-mahjong-stats --remote --command "SELECT country, COUNT(*) FROM hands GROUP BY 1"`.
+
+### D1 migrations
+
+Deploying does not apply them. New schema changes go in a new
+`migrations/000N_*.sql`; once the Worker that came with one is live, apply it with
+`pnpm --filter @mahjong/server exec wrangler d1 migrations apply modern-mahjong-stats --remote`.
+Not earlier: an older Worker leaves columns it does not know empty.
+
+| Migration                      | Adds                                  | Until it is applied                                                               |
+| ------------------------------ | ------------------------------------- | --------------------------------------------------------------------------------- |
+| `0001_stats.sql`               | `visits`, `matches` and `hands`       | No statistics.                                                                    |
+| `0002_stats_indexes.sql`       | Dashboard indexes                     | The dashboard is slower.                                                          |
+| `0003_replays.sql`             | `replays`                             | The replay library is empty: uploads and deletes answer `503`, reads by id `404`. |
+| `0004_replay_delete_token.sql` | `delete_token_hash`                   | Uploads issue no `deleteToken`, deletes answer `503`.                             |
+| `0005_replays_indexes.sql`     | Replay list indexes                   | The list is slower.                                                               |
+| `0006_replay_list_columns.sql` | Replay list columns, `content_hash`   | The list parses every stored replay, and a double click can store one twice.      |
 
 ## Custom domain (optional)
 

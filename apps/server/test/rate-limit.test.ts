@@ -61,6 +61,20 @@ describe('SlidingWindowLimiter — memory bounds & expired sweep', () => {
     expect(clientIpOf(reqWhitespace)).toBe('anonymous');
   });
 
+  it('identifies an IPv6 client by its /64 network and an IPv4 client by its address', () => {
+    const keyOf = (ip: string) =>
+      clientIpOf(new Request('https://worker.test/', { headers: { 'cf-connecting-ip': ip } }));
+    const home = keyOf('2001:db8:1:2:aaaa:bbbb:cccc:dddd');
+    for (const sameNetwork of ['2001:db8:1:2::', '2001:db8:1:2::1', '2001:db8:1:2:3:4:5:6']) {
+      expect(keyOf(sameNetwork), sameNetwork).toBe(home);
+    }
+    const others = ['2001:db8:1:3::1', '2001:db8:1::2', '2001:db8::1:2:3:4', '::1', '1::'];
+    expect(new Set([home, ...others.map(keyOf)]).size).toBe(others.length + 1);
+
+    expect(keyOf('203.0.113.9')).toBe('203.0.113.9');
+    expect(keyOf('::ffff:203.0.113.9')).not.toBe(keyOf('::ffff:203.0.113.10'));
+  });
+
   it('uses LRU eviction among non-expired buckets when at maxKeys capacity', () => {
     const limiter = new SlidingWindowLimiter(2, 60_000, 3);
 
