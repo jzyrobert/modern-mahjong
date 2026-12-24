@@ -1171,6 +1171,9 @@ describe('worker router (src/index.ts)', () => {
       expect(headRes.headers.get('Cache-Control')).toBe('public, max-age=5');
       expect(headRes.headers.get('X-Request-Id')).toBe('ray-sum-head');
       expect(headRes.headers.get('Access-Control-Allow-Origin')).toBe('*');
+      expect(headRes.headers.get('Access-Control-Expose-Headers')).toContain('ETag');
+      const headEtag = headRes.headers.get('ETag');
+      expect(headEtag).toMatch(/^"lobbies-summary-[0-9a-f]{16}"$/);
       expect(await headRes.text()).toBe('');
 
       const getRes = await worker.fetch(
@@ -1183,6 +1186,7 @@ describe('worker router (src/index.ts)', () => {
       expect(getRes.status).toBe(200);
       expect(getRes.headers.get('Cache-Control')).toBe('public, max-age=5');
       expect(getRes.headers.get('X-Request-Id')).toBe('ray-sum-get');
+      expect(getRes.headers.get('ETag')).toBe(headEtag);
       const parsed = lobbyAggregateSchema.parse(await getRes.json());
       expect(parsed).toEqual({
         openLobbies: 2,
@@ -1190,6 +1194,38 @@ describe('worker router (src/index.ts)', () => {
         totalPlayers: 7,
         totalViewers: 3,
       });
+
+      const get304 = await worker.fetch(
+        new Request('https://worker.test/lobbies/summary', {
+          headers: {
+            'CF-Connecting-IP': '198.51.100.89',
+            'If-None-Match': `W/${headEtag!}`,
+            'cf-ray': 'ray-sum-304',
+          },
+        }),
+        env,
+        fakeCtx,
+      );
+      expect(get304.status).toBe(304);
+      expect(get304.headers.get('ETag')).toBe(headEtag);
+      expect(get304.headers.get('Cache-Control')).toBe('public, max-age=5');
+      expect(await get304.text()).toBe('');
+
+      const head304 = await worker.fetch(
+        new Request('https://worker.test/lobbies/summary', {
+          method: 'HEAD',
+          headers: {
+            'CF-Connecting-IP': '198.51.100.89',
+            'If-None-Match': headEtag!,
+            'cf-ray': 'ray-sum-head-304',
+          },
+        }),
+        env,
+        fakeCtx,
+      );
+      expect(head304.status).toBe(304);
+      expect(head304.headers.get('ETag')).toBe(headEtag);
+      expect(await head304.text()).toBe('');
 
       const badMethod = await worker.fetch(
         new Request('https://worker.test/lobbies/summary', { method: 'DELETE' }),
