@@ -1,10 +1,13 @@
 import { heuristicBot, passiveBot, simpleBot, strongBot } from '@mahjong/bots';
 import {
+  DEFAULT_RULES,
   type GameState,
   SEATS,
   type Seat,
   TOTAL_TILES,
   type Tile,
+  emptyState,
+  startHand,
   tileId,
 } from '@mahjong/game-logic';
 import { PROTOCOL_VERSION, type ServerMessage, serverMessageSchema } from '@mahjong/protocol';
@@ -12,12 +15,13 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   CURRENT_SNAPSHOT_VERSION,
   MAX_SPECTATOR_HISTORY,
-  MatchSession,
   type Outbound,
   REDACTED_DRAW_TILE,
+  MatchSession as RandomlyDealtMatchSession,
   botByKind,
   migrateMatchSessionSnapshot,
 } from '../src/index.js';
+import { MatchSession } from './_session.js';
 
 function pickBroadcasts(outs: Outbound[]): ServerMessage[] {
   return outs.filter((o) => o.kind === 'broadcast').map((o) => (o as { msg: ServerMessage }).msg);
@@ -52,6 +56,104 @@ function stateYouFor(out: Outbound[], connectionId: string) {
 function seatPassiveBots(s: MatchSession, seats: Seat[]): void {
   for (const seat of seats) s.seatBot(seat, passiveBot);
 }
+
+describe('MatchSession — fair deals', () => {
+  function startedSession(requestedSeed: number) {
+    const s = new RandomlyDealtMatchSession({ botPaceMs: 0 });
+    helloAs(s, 'c0', 'p0', 'Host');
+    helloAs(s, 'c1', 'p1', 'Guest');
+    seatPassiveBots(s, [2, 3]);
+    const outs = s.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'startHand', seed: requestedSeed, dealer: 0 },
+    });
+    return { s, outs };
+  }
+
+  it('deals a full wall the host cannot choose or predict', () => {
+    const real = startedSession(123_456).s.getState();
+    const { state: hostsGuess } = startHand(emptyState(DEFAULT_RULES), 123_456, 0);
+    const again = startedSession(123_456).s.getState();
+
+    for (const other of [hostsGuess, again]) {
+      expect(other.wall).toHaveLength(real.wall.length);
+      expect(other.wall).not.toEqual(real.wall);
+      for (const seat of SEATS) expect(other.hands[seat]).not.toEqual(real.hands[seat]);
+    }
+    const dealt = [...real.wall, ...real.deadWall, ...SEATS.flatMap((s) => real.hands[s])];
+    expect(new Set(dealt.map(tileId)).size).toBe(TOTAL_TILES);
+  });
+
+  it('shows players dice and a seed that lead nowhere near the wall', () => {
+    const { s, outs } = startedSession(1);
+    const real = s.getState();
+    const seen = pickSends(outs, 'c1').find((m) => m.t === 'delta');
+    if (seen?.t !== 'delta') throw new Error('expected a delta');
+
+    const { state: rebuilt } = startHand(emptyState(DEFAULT_RULES), seen.state.seed, 0);
+    expect(rebuilt.openingRolls).toEqual(seen.state.openingRolls);
+    expect(rebuilt.wall).not.toEqual(real.wall);
+    for (const seat of SEATS) expect(rebuilt.hands[seat]).not.toEqual(real.hands[seat]);
+  });
+
+  it('keeps the seed of a hand dealt before walls were shuffled separately hidden', () => {
+    const { s } = startedSession(1);
+    const snap = s.snapshot();
+    const legacy = { ...snap, publicHandSeed: 777, state: { ...snap.state, seed: 5 } };
+    const restored = new RandomlyDealtMatchSession({ botPaceMs: 0 });
+    restored.restore(legacy);
+    const state = pickSends(helloAs(restored, 'c1b', 'p1', 'Guest'), 'c1b').find(
+      (m) => m.t === 'state',
+    );
+    expect(state?.t === 'state' && state.state.seed).toBe(777);
+  });
+});
+
+describe('MatchSession — a seat belongs to whoever joined it', () => {
+  it('never shows other players an id that could claim the seat after a drop', () => {
+    const s = new MatchSession({ botPaceMs: 0 });
+    helloAs(s, 'c0', 'p0', 'Host');
+    helloAs(s, 'c1', 'p1', 'Guest');
+    helloAs(s, 'c2', 'p2', 'Third');
+    const joined = helloAs(s, 'c3', 'p3', 'Fourth');
+    s.applyClientMessage('c0', { t: 'action', action: { t: 'startHand', seed: 5, dealer: 0 } });
+
+    const lobby = pickBroadcasts(joined).find((m) => m.t === 'lobby');
+    if (lobby?.t !== 'lobby') throw new Error('expected a lobby broadcast');
+    expect(JSON.stringify(lobby)).not.toMatch(/"p[0-3]"/);
+
+    // The host drops; someone who read the roster tries every id on it.
+    s.detachConnection('c0');
+    for (const id of [lobby.host!, ...lobby.players.map((p) => p.playerId)]) {
+      const out = helloAs(s, `cThief-${id}`, id, 'Thief');
+      expect(stateYouFor(out, `cThief-${id}`)).toBe('spectator');
+    }
+    // The real host still walks back in, without needing a token.
+    expect(stateYouFor(helloAs(s, 'c0b', 'p0', 'Host'), 'c0b')).toBe(0);
+  });
+
+  it('only lets seated players and accepted spectators chat', () => {
+    const s = new MatchSession({ expectedMatchCode: 'X' });
+    helloAs(s, 'c0', 'p0', 'Host');
+    const chat = (conn: string) => s.applyClientMessage(conn, { t: 'chat', text: 'hi' });
+
+    expect(chat('cGhost')).toMatchObject([
+      { kind: 'sendTo', connectionId: 'cGhost', msg: { t: 'error', code: 'FORBIDDEN' } },
+    ]);
+    helloAs(s, 'cRefused', 'p9', 'Refused', 'WRONG');
+    expect(pickBroadcasts(chat('cRefused'))).toEqual([]);
+
+    s.applyClientMessage('cSpec', {
+      t: 'hello',
+      playerId: 'pSpec',
+      displayName: 'Watcher',
+      matchCode: 'X',
+      spectate: true,
+    });
+    expect(pickBroadcasts(chat('cSpec'))).toMatchObject([{ t: 'chat', from: 'spectator' }]);
+    expect(pickBroadcasts(chat('c0'))).toMatchObject([{ t: 'chat', from: 0 }]);
+  });
+});
 
 describe('MatchSession — publicSummary (lobby browser)', () => {
   it('returns null before any human has joined', () => {
@@ -99,7 +201,7 @@ describe('MatchSession — hello + lobby', () => {
 
     const lobby = pickBroadcasts(out).find((m) => m.t === 'lobby');
     expect(lobby?.t).toBe('lobby');
-    if (lobby?.t === 'lobby') expect(lobby.host).toBe('p1');
+    if (lobby?.t === 'lobby') expect(lobby.host).toBe('seat-0');
   });
 
   it('reconnect with same playerId restores the original seat', () => {
@@ -253,7 +355,7 @@ describe('MatchSession — explicit leave', () => {
     const out = s.applyClientMessage('c0', { t: 'leave' });
     // Lobby broadcast carries the new host.
     const lobby = pickBroadcasts(out).find((m) => m.t === 'lobby');
-    expect(lobby?.t === 'lobby' && lobby.host).toBe('p1');
+    expect(lobby?.t === 'lobby' && lobby.host).toBe('seat-1');
     // Leaver's connection is closed.
     expect(out.some((o) => o.kind === 'closeConnection' && o.connectionId === 'c0')).toBe(true);
     // The promoted host can immediately use a host-only action without a
@@ -292,7 +394,7 @@ describe('MatchSession — explicit leave', () => {
     expect(stateYouFor(out, 'cNew')).toBe(1);
     // Host is unchanged.
     const lobby = pickBroadcasts(out).find((m) => m.t === 'lobby');
-    expect(lobby?.t === 'lobby' && lobby.host).toBe('p0');
+    expect(lobby?.t === 'lobby' && lobby.host).toBe('seat-0');
   });
 
   it('spectator leave just closes the connection (no seat / host churn)', () => {
@@ -593,7 +695,7 @@ describe('MatchSession — snapshot + restore', () => {
     const beforeOuts = helloAs(b, 'cB', 'pB', 'Bob');
     const beforeLobby = pickBroadcasts(beforeOuts).find((m) => m.t === 'lobby');
     if (beforeLobby?.t !== 'lobby') throw new Error('expected a lobby broadcast');
-    expect(beforeLobby.players.find((p) => p.playerId === 'pA')?.connected).toBe(false);
+    expect(beforeLobby.players[0]?.connected).toBe(false);
 
     // attachAll re-binds the seats; the rebroadcast lobby reports Alice
     // as connected again.
@@ -605,8 +707,8 @@ describe('MatchSession — snapshot + restore', () => {
     );
     const reLobby = pickBroadcasts(attachOuts).find((m) => m.t === 'lobby');
     if (reLobby?.t !== 'lobby') throw new Error('expected attachAll to rebroadcast lobby');
-    expect(reLobby.players.find((p) => p.playerId === 'pA')?.connected).toBe(true);
-    expect(reLobby.host).toBe('pA');
+    expect(reLobby.players[0]?.connected).toBe(true);
+    expect(reLobby.host).toBe('seat-0');
 
     // Host-only actions from A now succeed: pre-fix Alice's seat had
     // connectionId=null, so `playerIdFor('cA')` returned null and
@@ -650,7 +752,7 @@ describe('MatchSession — snapshot + restore', () => {
     expect(stateYouFor(bOut, 'cB2')).toBe(1);
     const lobby = pickBroadcasts(bOut).find((m) => m.t === 'lobby');
     if (lobby?.t !== 'lobby') throw new Error('expected a lobby broadcast');
-    expect(lobby.host).toBe('pA');
+    expect(lobby.host).toBe('seat-0');
   });
 });
 
@@ -1015,8 +1117,9 @@ describe('MatchSession — bots stay out of the claim timer', () => {
       // floor. Post-fix: the bot's pass drains in-line and the
       // engine auto-resolves to the next seat's turn. (Also covers
       // the all-pre-passed case where pengSeat is null — that one
-      // resolved in the engine itself.)
-      expect(s.getState().phase).not.toBe('awaitingClaims');
+      // resolved in the engine itself.) The bots then play on, so a
+      // window may be open for one of their discards, not the host's.
+      expect(s.getState().pendingClaims?.discard.from).not.toBe(0);
       // And no alarm should be armed at the soft floor: there's
       // nothing left to resolve.
       const claimAlarms = out
@@ -1027,8 +1130,8 @@ describe('MatchSession — bots stay out of the claim timer', () => {
       // Any scheduled alarm should be a turn/bot-pace deadline, not
       // the stale soft-floor we'd have armed under the old gate.
       // We can't easily distinguish those here without instrumenting
-      // the deadline source, so just sanity-check we're past
-      // 'awaitingClaims' — that proves no claim alarm is needed.
+      // the deadline source, so the check above that the host's window
+      // is gone has to do.
       void claimAlarms;
     } finally {
       randomSpy.mockRestore();
@@ -1193,7 +1296,12 @@ describe('MatchSession — seat authorization & wire security', () => {
       reconnectToken: token,
     });
     expect(stateYouFor(takeover, 'c0New')).toBe(0);
-    expect(takeover).toContainEqual({ kind: 'closeConnection', connectionId: 'c0' });
+    // The old window hears why before its socket closes, so it doesn't fight for the seat.
+    const toOld = takeover.filter((o) => 'connectionId' in o && o.connectionId === 'c0');
+    expect(toOld).toMatchObject([
+      { kind: 'sendTo', msg: { t: 'error', code: 'SUPERSEDED' } },
+      { kind: 'closeConnection' },
+    ]);
 
     // Spectator cap enforced cleanly.
     s.applyClientMessage('s1', {
@@ -1261,8 +1369,8 @@ describe('MatchSession — hidden-information redaction', () => {
     expect(specDelta?.t).toBe('delta');
     if (p0Delta?.t !== 'delta' || p1Delta?.t !== 'delta' || specDelta?.t !== 'delta') return;
 
-    // Seed is projected to an opaque shared publicHandSeed !== real.seed (5).
-    expect(p0Delta.state.seed).not.toBe(real.seed);
+    // Everyone sees the same seed, and not the one the wall was shuffled from (5).
+    expect(p0Delta.state.seed).not.toBe(5);
     expect(p1Delta.state.seed).toBe(p0Delta.state.seed);
     expect(specDelta.state.seed).toBe(p0Delta.state.seed);
 
@@ -2346,7 +2454,7 @@ describe('MatchSession — lifecycle, timers & resilience fixes', () => {
     const transferred = s.applyClientMessage('c0', { t: 'transferHost', seat: 1 });
     assertValidWire(transferred);
     const lobbyAfter = pickBroadcasts(transferred).find((m) => m.t === 'lobby');
-    expect(lobbyAfter?.t === 'lobby' && lobbyAfter.host).toBe('p1');
+    expect(lobbyAfter?.t === 'lobby' && lobbyAfter.host).toBe('seat-1');
 
     // Old host p0 can no longer execute host-only actions; new host p1 can.
     expect(

@@ -13,7 +13,18 @@ import { SEATS } from './state.js';
 import type { Tile } from './tiles.js';
 
 export type Action =
-  | { t: 'startHand'; seed: number; dealer?: Seat; prevailingWind?: Wind }
+  | {
+      t: 'startHand';
+      /** Rolls the opening dice and, unless `wall` is given, shuffles the wall. */
+      seed: number;
+      dealer?: Seat;
+      prevailingWind?: Wind;
+      /**
+       * Full shuffled wall to deal from. Servers pass one unrelated to `seed`,
+       * because the dice every player sees would otherwise give the wall away.
+       */
+      wall?: readonly Tile[];
+    }
   | { t: 'setRules'; rules: Partial<RuleConfig> }
   | { t: 'draw'; seat: Seat } // server-issued automatically at turn boundaries
   | { t: 'discard'; seat: Seat; tile: Tile }

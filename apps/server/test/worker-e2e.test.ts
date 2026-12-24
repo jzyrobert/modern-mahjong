@@ -868,6 +868,7 @@ describe('full-worker end-to-end integration (index.ts + real LobbyRegistry DO +
       botPaceMs: 0,
       now: () => clock,
       expectedMatchCode: 'DLTE2',
+      dealHand: (seed) => ({ seed }),
     });
 
     interface RecordedFrame {

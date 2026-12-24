@@ -49,7 +49,11 @@ export function startTestServer(port = 0): Promise<TestServerHandle> {
     const getOrCreate = (matchCode: string): RoomCtx => {
       let ctx = rooms.get(matchCode);
       if (!ctx) {
-        ctx = { session: new MatchSession(), connections: new Map(), alarmTimer: null };
+        ctx = {
+          session: new MatchSession({ dealHand: (seed) => ({ seed }) }),
+          connections: new Map(),
+          alarmTimer: null,
+        };
         rooms.set(matchCode, ctx);
       }
       return ctx;

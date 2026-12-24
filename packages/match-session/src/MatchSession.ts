@@ -17,11 +17,13 @@ import {
   SEATS,
   type Seat,
   type Tile,
+  buildWall,
   emptyState,
   nextRoundState,
   nextSeat,
   reduce,
   sameFace,
+  shuffleWith,
 } from '@mahjong/game-logic';
 import {
   type BotKind,
@@ -101,6 +103,12 @@ export interface MatchSessionOptions {
   /** Optional generator for per-seat reconnect tokens. */
   tokenGenerator?: () => string;
   /**
+   * Picks each new hand's dice seed and wall (default: shuffled from that seed).
+   * Unless set, both are random and the seed the host asked for is ignored:
+   * tests use `(seed) => ({ seed })` to know every hand in advance.
+   */
+  dealHand?: (requestedSeed: number) => { seed: number; wall?: Tile[] };
+  /**
    * Optional room match code that `hello.matchCode` must match. When omitted
    * (e.g. unit tests or LAN), any non-empty matchCode is accepted.
    */
@@ -179,8 +187,9 @@ export interface MatchSessionSnapshot {
    */
   botActionDeadline: number | null;
   /**
-   * Opaque per-hand seed projected on the wire so clients can detect hand
-   * transitions without seeing the real PRNG wall-shuffle seed.
+   * Per-hand seed shown on the wire: it identifies the hand and rolls its
+   * dice. Differs from `state.seed` only in a hand dealt before walls were
+   * shuffled separately, whose `state.seed` must stay hidden.
    */
   publicHandSeed?: number;
   /** 1-based counter of hands started in this room. */
@@ -216,6 +225,7 @@ export class MatchSession {
   private readonly now: () => number;
   private readonly maxSpectators: number;
   private readonly generateToken: () => string;
+  private readonly dealHand: NonNullable<MatchSessionOptions['dealHand']>;
   private botActionDeadline: number | null = null;
   private lastEmittedDeadline: number | null = null;
   private publicHandSeed = 0;
@@ -238,6 +248,7 @@ export class MatchSession {
     this.now = opts.now ?? Date.now;
     this.maxSpectators = opts.maxSpectators ?? DEFAULT_MAX_SPECTATORS;
     this.generateToken = opts.tokenGenerator ?? defaultTokenGenerator;
+    this.dealHand = opts.dealHand ?? dealRandomHand;
     this.expectedMatchCode = opts.expectedMatchCode ?? null;
   }
 
@@ -1109,7 +1120,10 @@ export class MatchSession {
     // unless the caller presents the server-issued `reconnectToken`.
     if (existing.connectionId !== null && existing.connectionId !== connectionId) {
       if (existing.reconnectToken !== null && msg.reconnectToken === existing.reconnectToken) {
-        out.push({ kind: 'closeConnection', connectionId: existing.connectionId });
+        out.push(
+          errMsg(existing.connectionId, 'SUPERSEDED', 'this seat was opened in another window'),
+          { kind: 'closeConnection', connectionId: existing.connectionId },
+        );
       } else {
         return [errMsg(connectionId, 'SEAT_TAKEN', 'seat is already connected on another socket')];
       }
@@ -1459,6 +1473,9 @@ export class MatchSession {
     const trimmed = sanitizeWireText(text).slice(0, 280);
     if (trimmed.length === 0) return [];
     const seat = this.seatFor(connectionId);
+    if (seat === null && !this.spectators.has(connectionId)) {
+      return [errMsg(connectionId, 'FORBIDDEN', 'join the room before chatting')];
+    }
     return [
       {
         kind: 'broadcast',
@@ -1475,9 +1492,11 @@ export class MatchSession {
   /** Apply an action through the engine and return per-viewer projected deltas. */
   private apply(action: Action, nowMs: number = this.now()): Outbound[] {
     const prevPhase = this.state.phase;
-    const { state: next, events } = reduce(this.state, action, nowMs);
+    const dealt: Action =
+      action.t === 'startHand' ? { ...action, ...this.dealHand(action.seed) } : action;
+    const { state: next, events } = reduce(this.state, dealt, nowMs);
     if (action.t === 'startHand') {
-      this.publicHandSeed = this.nextPublicHandSeed(next.seed);
+      this.publicHandSeed = next.seed;
       this.handNo += 1;
       this.handStartedAtMs = nowMs;
       this.clearSpectatorHistory();
@@ -1534,16 +1553,6 @@ export class MatchSession {
       }
     }
     return out;
-  }
-
-  private nextPublicHandSeed(actualSeed: number): number {
-    for (let attempt = 0; attempt < 8; attempt++) {
-      const candidate = randomUint31();
-      if (candidate !== 0 && candidate !== this.publicHandSeed && candidate !== actualSeed) {
-        return candidate;
-      }
-    }
-    return (this.publicHandSeed + 1) & 0x7fffffff || 1;
   }
 
   private markDirty(): void {
@@ -1754,11 +1763,21 @@ export class MatchSession {
     return out;
   }
 
+  /**
+   * Seat roster for everyone in the room. A player's real id lets them reclaim
+   * their seat after a drop, so others only ever see a per-seat stand-in.
+   */
   private lobbyBroadcast(): Outbound {
+    const publicIdOf = (seat: Seat) =>
+      this.seats[seat].playerId === null ? `bot-${seat}` : `seat-${seat}`;
+    const hostSeat =
+      this.hostPlayerId === null
+        ? undefined
+        : SEATS.find((seat) => this.seats[seat].playerId === this.hostPlayerId);
     const players: PublicPlayer[] = SEATS.map((seat) => {
       const slot = this.seats[seat];
       return {
-        playerId: slot.playerId ?? `bot-${seat}`,
+        playerId: publicIdOf(seat),
         displayName: slot.displayName ?? (slot.bot ? botDisplayName(slot.bot) : `Seat ${seat}`),
         seat,
         connected: slot.connectionId !== null,
@@ -1771,7 +1790,7 @@ export class MatchSession {
       msg: {
         t: 'lobby',
         players,
-        host: this.hostPlayerId,
+        host: hostSeat === undefined ? null : publicIdOf(hostSeat),
         rules: this.state.rules,
         viewers: this.spectators.size,
       },
@@ -1825,13 +1844,23 @@ function defaultTokenGenerator(): string {
   return `tok-${Math.random().toString(36).slice(2)}-${Date.now().toString(36)}`;
 }
 
-function randomUint31(): number {
+/**
+ * A deal no player can work out: the seed behind the dice everyone sees says
+ * nothing about the wall, which has far more randomness than a seed could hold.
+ */
+function dealRandomHand(): { seed: number; wall: Tile[] } {
+  return {
+    seed: 1 + Math.floor(randomUnit() * 0x7ffffffe),
+    wall: shuffleWith(buildWall(), randomUnit),
+  };
+}
+
+/** Uniform in `[0, 1)`. Hermes has no `crypto`, but there the host's own device is the server. */
+function randomUnit(): number {
   if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
-    const buf = new Uint32Array(1);
-    crypto.getRandomValues(buf);
-    return buf[0]! & 0x7fffffff || 1;
+    return crypto.getRandomValues(new Uint32Array(1))[0]! / 2 ** 32;
   }
-  return Math.floor(Math.random() * 0x7ffffffe) + 1;
+  return Math.random();
 }
 
 function botDisplayName(bot: Bot<AnyBotKind>): string {

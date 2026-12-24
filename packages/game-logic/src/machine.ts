@@ -101,7 +101,7 @@ export const mahjongMachine = setup({
     ),
     startHand: assign(({ context, event }) =>
       applyOn<'startHand'>(context, event, (s, e, nowMs) =>
-        startHand(s, e.seed, e.dealer, e.prevailingWind, nowMs),
+        startHand(s, e.seed, e.dealer, e.prevailingWind, nowMs, e.wall),
       ),
     ),
     draw: assign(({ context, event }) =>
