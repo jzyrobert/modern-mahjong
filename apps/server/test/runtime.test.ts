@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   type ClientMessage,
@@ -16,18 +19,24 @@ const SERVER_DIR = fileURLToPath(new URL('..', import.meta.url));
  */
 describe('worker in workerd', () => {
   let worker: Unstable_DevWorker;
+  // wrangler 3 ignores `persist: false`, and a lobby left in `.wrangler/state`
+  // by the previous run would answer the next run's Quick Match.
+  const stateDir = mkdtempSync(join(tmpdir(), 'mahjong-worker-'));
 
   beforeAll(async () => {
     worker = await unstable_dev(`${SERVER_DIR}src/index.ts`, {
       config: `${SERVER_DIR}wrangler.toml`,
       ip: '127.0.0.1',
       logLevel: 'error',
-      persist: false,
+      persistTo: stateDir,
       experimental: { disableExperimentalWarning: true, testMode: true },
     });
   }, 60_000);
 
-  afterAll(() => worker?.stop());
+  afterAll(async () => {
+    await worker?.stop();
+    rmSync(stateDir, { recursive: true, force: true });
+  });
 
   it('creates a room for Quick Match when no lobby is open', async () => {
     const res = await worker.fetch('/quick-match', { method: 'POST' });
