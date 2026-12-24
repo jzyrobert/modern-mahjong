@@ -331,11 +331,6 @@ function clearDedupForReplayId(id: string): void {
   }
 }
 
-/** Escape SQL LIKE wildcards (`\`, `%`, `_`) so user search input matches literally. */
-function escapeSqlLike(input: string): string {
-  return input.replace(/[\\%_]/g, '\\$&');
-}
-
 /** Generate a URL-safe random 10-char ID using Web Crypto. */
 export function generateReplayId(): string {
   const bytes = new Uint8Array(REPLAY_ID_LEN);
@@ -1110,8 +1105,9 @@ async function listReplays(req: Request, env: ReplaysEnv, requestId: string): Pr
   const conditions: string[] = [];
   const bindParams: Array<string | number> = [];
   if (search.length > 0) {
-    conditions.push("lower(COALESCE(title, '')) LIKE lower(?) ESCAPE '\\'");
-    bindParams.push(`%${escapeSqlLike(search)}%`);
+    // Not `LIKE`: D1 refuses patterns over 50 bytes, which 17 Chinese characters exceed.
+    conditions.push('instr(lower(title), lower(?)) > 0');
+    bindParams.push(search);
   }
   if (modeFilter !== null) {
     conditions.push('mode = ?');

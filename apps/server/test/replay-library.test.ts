@@ -216,6 +216,22 @@ describe('community replay library', () => {
   });
 });
 
+it('finds a shared replay by its whole title, however long', async () => {
+  vi.spyOn(console, 'log').mockImplementation(() => undefined);
+  resetReplayRateLimits();
+  // Plain SQLite searches with patterns that D1 refuses as too complex.
+  const { db, stop } = await startD1();
+  try {
+    const title = '大四喜字一色'.repeat(20);
+    expect((await upload(db, envelope(title), '10.0.0.1')).status).toBe(201);
+    const found = await list(db, `?q=${encodeURIComponent(title)}`);
+    expect(found.replays?.map((replay) => replay.title)).toEqual([title]);
+  } finally {
+    await stop();
+    vi.restoreAllMocks();
+  }
+}, 30_000);
+
 describe('D1 routes before every migration is applied', () => {
   it.each(MIGRATIONS.map((file, i) => [file, i + 1] as const))(
     'degrade to unavailable or empty, never to a server error, up to %s',
