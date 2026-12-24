@@ -1,8 +1,15 @@
 import type { Meld } from './hand.js';
-import { detectSevenPairs, detectThirteenOrphans } from './scoring-patterns.js';
+import {
+  type WinContext,
+  bestReading,
+  detectSevenPairs,
+  detectThirteenOrphans,
+} from './scoring-patterns.js';
 import { shanten } from './shanten.js';
 import { DEFAULT_RULES, type RuleConfig } from './state.js';
 import { type Tile, faceKey, sortHand } from './tiles.js';
+
+export type { WinContext };
 
 export interface DecomposedGroup {
   type: 'run' | 'triplet' | 'gang';
@@ -70,14 +77,20 @@ interface RawGroupSpec {
  * `thirteen-orphans`), preserving exact input `Tile` instances (100% tile
  * conservation). Returns `null` when the hand is not a winning shape.
  *
- * When a concealed hand admits multiple valid standard decompositions (e.g.
- * `111222333m` as 3 triplets vs 3 runs), selects the highest-value HK pattern
- * decomposition (`對對和`/`四暗刻`, `三暗刻`, `一條龍`, `全帶么`, `平和`).
+ * A hand that splits several ways (e.g. `111222333m` as 3 triplets or 3 runs) is shown
+ * the way `scoreHand` scores it. That can depend on `win`, which defaults to a self-draw
+ * by the dealer in the East round.
  */
 export function decomposeWinningHand(
   concealed: readonly Tile[],
   melds: readonly Meld[] = [],
   rulesOverride?: Partial<RuleConfig>,
+  win: WinContext = {
+    winningTile: concealed[concealed.length - 1]!,
+    selfDraw: true,
+    seatWind: 'E',
+    prevailingWind: 'E',
+  },
 ): WinningHandDecomposition | null {
   const rules: RuleConfig = { ...DEFAULT_RULES, ...rulesOverride };
   if (concealed.length + melds.length * 3 !== 14 || concealed.length < 2) {
@@ -118,92 +131,22 @@ export function decomposeWinningHand(
     }
   }
 
-  // 3. Standard 4-group + 1-pair enumeration.
-  const counts = new Uint8Array(34);
-  for (let k = 0; k < 34; k++) counts[k] = buckets[k]!.length;
+  // 3. Standard: four sets and a pair.
+  const reading = bestReading(concealed, melds, win, rules);
+  if (!reading) return null;
 
-  const meldGroups: DecomposedGroup[] = melds.map(meldToDecomposedGroup);
-  const openHasChi = melds.some((m) => m.kind === 'chi');
-  const openHasNonChi = melds.some((m) => m.kind !== 'chi');
-  const concealedGangCount = melds.filter((m) => m.kind === 'gang-concealed').length;
-
-  const allStandard: { pairFace: number; groups: RawGroupSpec[] }[] = [];
-
-  for (let pairFace = 0; pairFace < 34; pairFace++) {
-    if (counts[pairFace]! < 2) continue;
-    counts[pairFace]! -= 2;
-
-    // Honors (27..33) must each have count 0 or 3.
-    let honorsOk = true;
-    const honorGroups: RawGroupSpec[] = [];
-    for (let k = 27; k < 34; k++) {
-      const c = counts[k]!;
-      if (c === 3) {
-        honorGroups.push({ type: 'triplet', faces: [k, k, k] });
-      } else if (c !== 0) {
-        honorsOk = false;
-        break;
-      }
-    }
-
-    if (honorsOk) {
-      const suitDecomps: RawGroupSpec[][][] = [
-        enumerateSuitGroups(counts, 0),
-        enumerateSuitGroups(counts, 9),
-        enumerateSuitGroups(counts, 18),
-      ];
-      if (suitDecomps[0]!.length > 0 && suitDecomps[1]!.length > 0 && suitDecomps[2]!.length > 0) {
-        for (const g0 of suitDecomps[0]!) {
-          for (const g1 of suitDecomps[1]!) {
-            for (const g2 of suitDecomps[2]!) {
-              allStandard.push({
-                pairFace,
-                groups: [...g0, ...g1, ...g2, ...honorGroups],
-              });
-            }
-          }
-        }
-      }
-    }
-
-    counts[pairFace]! += 2;
-  }
-
-  if (allStandard.length === 0) return null;
-
-  let best = allStandard[0]!;
-  let bestScore = Number.NEGATIVE_INFINITY;
-  for (const cand of allStandard) {
-    const score = scoreStandardDecomposition(
-      cand.pairFace,
-      cand.groups,
-      melds,
-      openHasChi,
-      openHasNonChi,
-      concealedGangCount,
-      rules,
-    );
-    if (score > bestScore) {
-      bestScore = score;
-      best = cand;
-    }
-  }
-
-  // Materialize exact Tile instances preserving 100% tile conservation.
-  const pools: Tile[][] = buckets.map((b) => [...b]);
-  const take = (face: number): Tile => pools[face]!.shift()!;
-
-  const concealedGroups: DecomposedGroup[] = best.groups.map((g) => ({
-    type: g.type,
-    tiles: [take(g.faces[0]), take(g.faces[1]), take(g.faces[2])],
-    open: false,
-  }));
-  const pair: [Tile, Tile] = [take(best.pairFace), take(best.pairFace)];
-
+  const take = (face: number): Tile => buckets[face]!.shift()!;
+  const concealedGroups = reading.sets.map(
+    ({ type, face }): DecomposedGroup => ({
+      type,
+      tiles: (type === 'run' ? [face, face + 1, face + 2] : [face, face, face]).map(take),
+      open: false,
+    }),
+  );
   return {
     kind: 'standard',
-    groups: [...concealedGroups, ...meldGroups],
-    pair,
+    groups: [...concealedGroups, ...melds.map(meldToDecomposedGroup)],
+    pair: [take(reading.pair), take(reading.pair)],
   };
 }
 
@@ -359,134 +302,6 @@ function meldToDecomposedGroup(meld: Meld): DecomposedGroup {
     return { type: 'gang', tiles: sorted, open: false, concealedGang: true };
   }
   return { type: 'gang', tiles: sorted, open: true };
-}
-
-function enumerateSuitGroups(counts: Uint8Array, base: number): RawGroupSpec[][] {
-  const c = new Int8Array(9);
-  for (let i = 0; i < 9; i++) c[i] = counts[base + i]!;
-
-  const results: RawGroupSpec[][] = [];
-  const seenKeys = new Set<string>();
-  const current: RawGroupSpec[] = [];
-
-  function dfs(start: number) {
-    let idx = start;
-    while (idx < 9 && c[idx] === 0) idx++;
-    if (idx === 9) {
-      const key = current
-        .map((g) => `${g.type[0]}${g.faces[0]}`)
-        .sort()
-        .join(',');
-      if (!seenKeys.has(key)) {
-        seenKeys.add(key);
-        results.push([...current]);
-      }
-      return;
-    }
-    // Option A: Triplet at idx.
-    if (c[idx]! >= 3) {
-      c[idx]! -= 3;
-      const f = base + idx;
-      current.push({ type: 'triplet', faces: [f, f, f] });
-      dfs(idx);
-      current.pop();
-      c[idx]! += 3;
-    }
-    // Option B: Run starting at idx.
-    if (idx <= 6 && c[idx]! >= 1 && c[idx + 1]! >= 1 && c[idx + 2]! >= 1) {
-      c[idx]!--;
-      c[idx + 1]!--;
-      c[idx + 2]!--;
-      const f = base + idx;
-      current.push({ type: 'run', faces: [f, f + 1, f + 2] });
-      dfs(idx);
-      current.pop();
-      c[idx]!++;
-      c[idx + 1]!++;
-      c[idx + 2]!++;
-    }
-  }
-
-  dfs(0);
-  return results;
-}
-
-function isTerminalOrHonorFace(face: number): boolean {
-  if (face >= 27) return true;
-  const r = face % 9;
-  return r === 0 || r === 8;
-}
-
-function scoreStandardDecomposition(
-  pairFace: number,
-  concealedGroups: readonly RawGroupSpec[],
-  melds: readonly Meld[],
-  openHasChi: boolean,
-  openHasNonChi: boolean,
-  concealedGangCount: number,
-  rules: RuleConfig,
-): number {
-  let score = 0;
-  let concealedTriplets = 0;
-  let concealedRuns = 0;
-  for (const g of concealedGroups) {
-    if (g.type === 'triplet') concealedTriplets++;
-    else concealedRuns++;
-  }
-
-  // 對對和 / 四暗刻: all groups are triplets/gangs.
-  if (!openHasChi && concealedRuns === 0) {
-    score += 40;
-  }
-
-  // 三暗刻 (extendedYaku): 3+ concealed triplets/concealed gangs.
-  if (rules.extendedYaku && concealedTriplets + concealedGangCount >= 3) {
-    score += 20;
-  }
-
-  // 一條龍 (extendedYaku): 123 + 456 + 789 runs in same suit across concealed + open chi melds.
-  if (rules.extendedYaku) {
-    const runBits = [0, 0, 0];
-    for (const g of concealedGroups) {
-      if (g.type !== 'run') continue;
-      const s = Math.floor(g.faces[0] / 9);
-      const r = g.faces[0] % 9;
-      if (r === 0) runBits[s]! |= 1;
-      else if (r === 3) runBits[s]! |= 2;
-      else if (r === 6) runBits[s]! |= 4;
-    }
-    for (const m of melds) {
-      if (m.kind !== 'chi' || m.tiles.length < 3) continue;
-      const sorted = sortHand(m.tiles);
-      const f = faceKey(sorted[0]!);
-      const s = Math.floor(f / 9);
-      const r = f % 9;
-      if (r === 0) runBits[s]! |= 1;
-      else if (r === 3) runBits[s]! |= 2;
-      else if (r === 6) runBits[s]! |= 4;
-    }
-    if (runBits.some((b) => b === 7)) {
-      score += 20;
-    }
-  }
-
-  // 全帶么: every group (concealed + open) and pair contains a terminal or honor.
-  const allGroupsOutside =
-    isTerminalOrHonorFace(pairFace) &&
-    concealedGroups.every((g) => g.faces.some(isTerminalOrHonorFace)) &&
-    melds.every((m) => m.tiles.some((t) => isTerminalOrHonorFace(faceKey(t))));
-  if (allGroupsOutside) {
-    score += 15;
-  }
-
-  // 平和: all groups are runs.
-  if (!openHasNonChi && concealedTriplets === 0) {
-    score += 12;
-  }
-
-  // Deterministic tiebreak: prefer more triplets, then lower pair face index.
-  score += concealedTriplets * 0.5 - pairFace * 0.001;
-  return score;
 }
 
 interface RawTaatsuSpec {

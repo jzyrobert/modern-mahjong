@@ -1166,7 +1166,8 @@ export function generatePatternQuiz(seedOrDateKey: string | number): PatternQuiz
     selfDraw,
     ...(robbingKong ? { robbingKong: true } : {}),
   });
-  const decomposition = decomposeWinningHand(fullConcealed, melds, rules);
+  const win = { winningTile, selfDraw, seatWind, prevailingWind };
+  const decomposition = decomposeWinningHand(fullConcealed, melds, rules, win);
   if (!decomposition) {
     throw new Error(`generatePatternQuiz: failed to decompose winning hand for ${rule.name}`);
   }

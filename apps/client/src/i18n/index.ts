@@ -286,6 +286,7 @@ export interface MessageCatalog {
   calcClear: string;
   calcHandLabel: string;
   calcEmptyHandHint: string;
+  calcTooManyTiles: string;
   calcTapToRemoveHint: string;
   calcSelfDraw: string;
   calcRon: string;
@@ -696,6 +697,7 @@ const EN: MessageCatalog = {
   calcHandLabel: 'Current hand',
   calcEmptyHandHint:
     'Tap tiles below, pick an example, or type notation like 123m 456p 789s EE ZZ.',
+  calcTooManyTiles: 'A hand has at most 14 tiles (a kong counts as 3). Remove the extra ones.',
   calcTapToRemoveHint: 'Tap a concealed tile to remove it.',
   calcSelfDraw: 'Self-draw',
   calcRon: 'Ron',
@@ -1086,6 +1088,7 @@ const ZH_HK: MessageCatalog = {
   calcClear: '清空',
   calcHandLabel: '目前手牌',
   calcEmptyHandHint: '點選下方麻雀牌、選擇範例，或輸入如 123m 456p 789s EE ZZ。',
+  calcTooManyTiles: '一手牌最多 14 張（槓算 3 張），請移除多出的牌。',
   calcTapToRemoveHint: '點一下手牌即可移除。',
   calcSelfDraw: '自摸',
   calcRon: '出沖',
@@ -1473,6 +1476,7 @@ const ZH_HANS: MessageCatalog = {
   calcClear: '清空',
   calcHandLabel: '当前手牌',
   calcEmptyHandHint: '点击下方麻将牌、选择示例，或输入如 123m 456p 789s EE ZZ。',
+  calcTooManyTiles: '一手牌最多 14 张（杠算 3 张），请移除多余的牌。',
   calcTapToRemoveHint: '点击暗牌可移除。',
   calcSelfDraw: '自摸',
   calcRon: '点炮',

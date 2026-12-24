@@ -1846,10 +1846,12 @@ describe('MatchRoom DO hardening & lifecycle', () => {
       const woken = await mountMatchRoom({ storage: backing, cold: true });
       const host = woken.addConn('cHost', { playerId: 'pHost', spectate: false });
 
-      // The host's turn runs out first, then the bots play theirs.
+      // The host's turn runs out first, then the bots play theirs. The deal is random, so a few
+      // claim windows can pass before somebody draws.
       vi.setSystemTime(Date.now() + 15_000);
       await woken.room.alarm();
-      for (let i = 0; i < 5; i++) {
+      const nobodyDrew = () => readStored(backing).state.wall.length === stored.state.wall.length;
+      for (let i = 0; i < 60 && nobodyDrew(); i++) {
         vi.setSystemTime(Date.now() + 5_000);
         await woken.room.alarm();
       }

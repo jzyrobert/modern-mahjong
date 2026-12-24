@@ -37,6 +37,7 @@ import {
   WINDS,
   type Wind,
   faceKey,
+  sameFace,
 } from './tiles.js';
 
 export type BlessingContext = 'heaven' | 'earth' | 'man';
@@ -150,6 +151,7 @@ export type CustomHandEvaluation =
  *     with exact `faan`, `meetsFaanMin`, `entries`, and `payout`.
  *   - 14-effective-tile non-winning hand: returns `'discard'` with `shanten`,
  *     `bestDiscards`, full `ranked` scores, and `yakuTargets`.
+ * Throws when the hand has more than 14 effective tiles.
  */
 export function evaluateCustomHand(input: CustomHandInput): CustomHandEvaluation {
   const rules: RuleConfig = { ...DEFAULT_RULES, ...input.rules };
@@ -163,11 +165,14 @@ export function evaluateCustomHand(input: CustomHandInput): CustomHandEvaluation
   const special = specialShapeOptionsFromRules(rules);
 
   const baseEffectiveLen = input.concealed.length + melds.length * 3;
-  const hasSeparateWinTile = input.winningTile !== undefined && baseEffectiveLen <= 13;
+  const hasSeparateWinTile =
+    input.winningTile !== undefined &&
+    (baseEffectiveLen <= 13 || !input.concealed.some((t) => sameFace(t, input.winningTile!)));
   const fullConcealed: Tile[] = hasSeparateWinTile
     ? [...input.concealed, input.winningTile!]
     : [...input.concealed];
   const effectiveLen = fullConcealed.length + melds.length * 3;
+  if (effectiveLen > 14) throw new Error(`a hand has at most 14 tiles, got ${effectiveLen}`);
 
   // Build a mid-hand synthetic state (2 neutral non-wait discards in `winnerSeat`'s
   // river prevent spurious 天糊/地糊/人糊 bonuses without affecting any wait's live copies,
@@ -227,7 +232,9 @@ export function evaluateCustomHand(input: CustomHandInput): CustomHandEvaluation
     for (const w of waits) excluded.add(faceKey(w));
     const state = buildSyntheticState(fullConcealed, excluded);
 
-    const waitBreakdown = sh === 0 ? tenpaiWaitBreakdown(state, winnerSeat) : [];
+    // `lastTile` and `gangReplacementCount` describe the win, so every wait is scored with them.
+    const waitBreakdown =
+      sh === 0 ? tenpaiWaitBreakdown(state, winnerSeat, { onLaterTurn: false }) : [];
     const yakuTargets = suggestYakuTargets(state, winnerSeat);
     const upgrades =
       effectiveLen === 13 && sh >= 1
@@ -279,7 +286,12 @@ export function evaluateCustomHand(input: CustomHandInput): CustomHandEvaluation
         )
       : { 0: 0, 1: 0, 2: 0, 3: 0 };
 
-    const decomposition = decomposeWinningHand(fullConcealed, melds, rules);
+    const decomposition = decomposeWinningHand(fullConcealed, melds, rules, {
+      winningTile,
+      selfDraw,
+      seatWind,
+      prevailingWind,
+    });
 
     return {
       mode: 'win',
@@ -297,22 +309,17 @@ export function evaluateCustomHand(input: CustomHandInput): CustomHandEvaluation
 
   // Non-winning 14-effective-tile hand -> discard recommendations + yaku targets.
   const sh = shanten({ hand: fullConcealed, exposedMelds: melds.length, ...special });
-  const analysis = analyzeDiscardDecision(state, winnerSeat, fullConcealed[0]!);
-  const yakuTargets = suggestYakuTargets(state, winnerSeat);
+  // The filler discards are for scoring only; live copies are counted against `input.visible`.
+  const turnState: GameState = {
+    ...state,
+    discards: { 0: [], 1: [], 2: [], 3: [], [otherSeat]: [...(input.visible ?? [])] },
+  };
+  const analysis = analyzeDiscardDecision(turnState, winnerSeat, fullConcealed[0]!);
+  const yakuTargets = suggestYakuTargets(turnState, winnerSeat);
   const bestDiscard = analysis.bestDiscards[0];
-  let bestDiscardOutcome: DiscardOutcomeSimulation | undefined;
-  if (bestDiscard) {
-    // Strip the 2 synthetic 天糊-guard filler discards so unseen-tile counts reflect `input.visible` accurately.
-    const cleanDiscards: Record<Seat, Tile[]> = {
-      ...state.discards,
-      [winnerSeat]: [],
-    };
-    bestDiscardOutcome = simulateDiscardOutcome(
-      { ...state, discards: cleanDiscards },
-      winnerSeat,
-      bestDiscard,
-    );
-  }
+  const bestDiscardOutcome = bestDiscard
+    ? simulateDiscardOutcome(turnState, winnerSeat, bestDiscard)
+    : undefined;
   return {
     mode: 'discard',
     isWinning: false,

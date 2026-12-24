@@ -130,9 +130,10 @@ export function CalculatorScreen() {
     return simulateCalculatorDiscard(evaluation.parsed, ctx, activeDiscardCandidate.tile);
   }, [evaluation, activeDiscardCandidate, discardCandidates, ctx]);
 
-  const concealed = evaluation.kind === 'ok' ? evaluation.parsed.concealed : EMPTY_TILES;
-  const melds = evaluation.kind === 'ok' ? evaluation.parsed.melds : EMPTY_MELDS;
-  const winningTile = evaluation.kind === 'ok' ? evaluation.parsed.winningTile : undefined;
+  const parsed = 'parsed' in evaluation ? evaluation.parsed : undefined;
+  const concealed = parsed?.concealed ?? EMPTY_TILES;
+  const melds = parsed?.melds ?? EMPTY_MELDS;
+  const winningTile = parsed?.winningTile;
   const faceCounts = useMemo(
     () => countTileFaceCopies(concealed, melds, winningTile),
     [concealed, melds, winningTile],
@@ -149,17 +150,10 @@ export function CalculatorScreen() {
   };
 
   const onRemoveTile = (index: number) => {
-    if (evaluation.kind !== 'ok') return;
-    const nextConcealed = removeConcealedTileAt(evaluation.parsed.concealed, index);
-    setNotation(
-      formatHandNotation(nextConcealed, evaluation.parsed.melds, evaluation.parsed.winningTile),
-    );
+    setNotation(formatHandNotation(removeConcealedTileAt(concealed, index), melds, winningTile));
   };
 
-  const onRemoveWinningTile = () => {
-    if (evaluation.kind !== 'ok' || !evaluation.parsed.winningTile) return;
-    setNotation(formatHandNotation(evaluation.parsed.concealed, evaluation.parsed.melds));
-  };
+  const onRemoveWinningTile = () => setNotation(formatHandNotation(concealed, melds));
 
   const onApplyUpgrade = (upgrade: HandUpgradeSuggestion) => {
     if (evaluation.kind !== 'ok') return;
@@ -616,7 +610,7 @@ export function CalculatorScreen() {
                 testID="calculator-error"
                 style={{ fontSize: 13, fontWeight: '700', color: '#e59a8b' }}
               >
-                {evaluation.message}
+                {evaluation.reason === 'notation' ? evaluation.message : t.calcTooManyTiles}
               </Text>
             ) : evaluation.result.mode === 'win' ? (
               <View testID="calculator-mode-win" style={{ gap: 10 }}>
