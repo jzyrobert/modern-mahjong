@@ -18,6 +18,7 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   fog-of-war safe `estimateOpponentThreat` (`danger.ts`), replay analysis +
   `analyzeMatchFrames` / `compareDiscardCandidates` /
   `compareClaimDecision` / `buildPlayerReportCard` (`report-card.ts`) /
+  `extractMatchHighlights` (`highlights.ts`) /
   `simulateDiscardOutcome` / `buildDecisionHeatmap` / `compareSeatAccuracy` /
   `evaluateHandEfficiency`, compact hand notation (`notation.ts` with
   `+ <tile>` winning-tile suffix & `normalizeHandNotation`) + custom hand
@@ -42,8 +43,9 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   `resetMatch`, `transferHost`/`kickSeat`, enriched `lobbySummarySchema`,
   `lobbyRoomPreviewResponseSchema` & `normalizeMatchCode`,
   `REPLAY_MAX_BYTES = 256 KiB`, `cloudReplayListResponseSchema`
-  (`totalCount`/`hasMore`), `cloudReplayDeleteResponseSchema` (optional
-  `deleteToken`), & compact `delta-v1` cloud replay schema).
+  (`totalCount`/`hasMore`), `CLOUD_REPLAY_SORTS` (`recent`/`views`/`faan`),
+  `cloudReplayMetaResponseSchema`, `cloudReplayDeleteResponseSchema`
+  (optional `deleteToken`), & compact `delta-v1` cloud replay schema).
 - `packages/bots` — opponent strategies (incl. rules-aware `strongBot`
   with suji, turn-recency, special-hand 7-pairs/13-orphans, wait-shape,
   critical-threat flush defense, `gradeTenpaiHand` push/fold & claim
@@ -83,7 +85,8 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   probability & what-if discard explorer, shareable `/calculator?h=...`
   deep links (`+ <tile>` & situational params) & `"Open in Calculator"`
   bridges from `ResultPanel` / `ReplayAnalysisPanel` / `/puzzle`),
-  `/learn` (interactive beginner course), `/tiles` (pocket tile guide +
+  `/learn` (3-locale interactive beginner course with `CourseFinish`
+  `"What's Next"` bridge to `/puzzle` & `/calculator`), `/tiles` (pocket tile guide +
   searchable HK scoring patterns reference), `/replays` (local + community
   replay library with Mode/Min-Faan filter chips, total count indicator,
   `"Load more"` pagination (`libraryHelpers.ts`), & uploader `"Unshare"`
