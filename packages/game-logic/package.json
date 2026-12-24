@@ -16,7 +16,7 @@
     "diagram": "tsx scripts/emit-diagram.ts"
   },
   "devDependencies": {
-    "@types/node": "22.10.1",
+    "@types/node": "26.6.12",
     "@xstate/graph": "^3.0.4",
     "fast-check": "3.23.2",
     "tsx": "^4.21.0",
