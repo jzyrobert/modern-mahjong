@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { Animated, Easing } from 'react-native';
 import { useGame } from '../state/game';
+import { useReducedMotion } from './tutorial/useReducedMotion';
 
 /**
  * Pulse tempos by purpose. A flat 700 ms across every loop reads as
@@ -59,13 +60,17 @@ interface UsePulseOptions {
  * extraction. Cleanup stops the loop on unmount or when `enabled`
  * flips to false; `enabled: false` also resets the value to 0 so
  * the next "on" cycle starts from the same zero state.
+ *
+ * With reduced motion the value rests at 0.5 instead of looping: some
+ * callers fade out at 0 and others at 1, and halfway every cue shows.
  */
 export function usePulse({ enabled = true, durationMs = 700 }: UsePulseOptions = {}) {
+  const reducedMotion = useReducedMotion();
   const value = useRef(new Animated.Value(0)).current;
   useEffect(() => {
-    if (!enabled) {
+    if (!enabled || reducedMotion) {
       value.stopAnimation();
-      value.setValue(0);
+      value.setValue(enabled ? 0.5 : 0);
       return;
     }
     const loop = Animated.loop(
@@ -86,7 +91,7 @@ export function usePulse({ enabled = true, durationMs = 700 }: UsePulseOptions =
     );
     loop.start();
     return () => loop.stop();
-  }, [enabled, durationMs, value]);
+  }, [enabled, reducedMotion, durationMs, value]);
   return value;
 }
 

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { AccessibilityInfo, Platform } from 'react-native';
 import { useGame } from '../../state/game';
 
 /**
@@ -11,6 +12,11 @@ export function useReducedMotion(): boolean {
   const animations = useGame((s) => s.settings.animations);
   const [osReduced, setOsReduced] = useState<boolean>(() => readOsPreference());
   useEffect(() => {
+    if (Platform.OS !== 'web') {
+      void AccessibilityInfo.isReduceMotionEnabled().then(setOsReduced);
+      const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', setOsReduced);
+      return () => sub.remove();
+    }
     if (typeof window === 'undefined' || !window.matchMedia) return;
     const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
     const onChange = () => setOsReduced(mq.matches);
