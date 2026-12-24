@@ -419,6 +419,7 @@ export function ReplayLibrary() {
                 onMinFaanChange={setCommunityMinFaan}
                 recentLabel={t.replaysSortRecent}
                 viewsLabel={t.replaysSortViews}
+                faanSortLabel={t.replaysSortFaan}
                 placeholder={t.replaysCommunitySearchPlaceholder}
                 modeLabels={{
                   all: t.replaysFilterModeAll,
@@ -1539,6 +1540,7 @@ function CommunityControls({
   onMinFaanChange,
   recentLabel,
   viewsLabel,
+  faanSortLabel,
   placeholder,
   modeLabels,
   faanLabels,
@@ -1553,6 +1555,7 @@ function CommunityControls({
   onMinFaanChange: (f: 0 | 3 | 6) => void;
   recentLabel: string;
   viewsLabel: string;
+  faanSortLabel: string;
   placeholder: string;
   modeLabels: Record<'all' | SharedReplayMode, string>;
   faanLabels: Record<0 | 3 | 6, string>;
@@ -1570,12 +1573,13 @@ function CommunityControls({
         <View
           accessibilityRole="radiogroup"
           accessibilityLabel="Sort shared replays"
-          style={{ flexDirection: 'row', gap: 6 }}
+          style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}
         >
           {(
             [
               { value: 'recent' as const, label: recentLabel },
               { value: 'views' as const, label: viewsLabel },
+              { value: 'faan' as const, label: faanSortLabel },
             ] as const
           ).map((opt) => {
             const active = sort === opt.value;

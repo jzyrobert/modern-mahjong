@@ -57,5 +57,7 @@ describe('i18n message catalogs', () => {
     expect(en.courseCompleteTitle).toBe('Course Complete');
     expect(en.courseReadyTitle).toBe('Ready to Practice?');
     expect(en.coursePlayGuidedHand).toBe('Play a guided hand');
+    expect(en.replaysSortFaan).toBe('Highest faan');
+    expect(en.replayHighlightsTitle).toBe('Match highlights');
   });
 });
