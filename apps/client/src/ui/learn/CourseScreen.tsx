@@ -427,6 +427,7 @@ export function CourseScreen() {
               accessibilityRole="button"
               accessibilityLabel={choice.label}
               accessibilityState={{ selected: isSelected }}
+              aria-pressed={isSelected}
               onPress={() => handleSelectOption(idx)}
               style={({ pressed }) => ({
                 minHeight: 44,

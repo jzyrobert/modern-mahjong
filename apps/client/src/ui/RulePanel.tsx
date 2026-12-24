@@ -250,6 +250,7 @@ export function RulePanel({
             accessibilityRole="button"
             accessibilityLabel={open ? 'Hide rules' : 'Show rules'}
             accessibilityState={{ expanded: open }}
+            aria-expanded={open}
             style={{
               flexDirection: 'row',
               alignItems: 'center',
@@ -285,6 +286,7 @@ export function RulePanel({
                 presetsOpen ? `Hide ${t.rulePresetsLabel}` : `Show ${t.rulePresetsLabel}`
               }
               accessibilityState={{ expanded: presetsOpen }}
+              aria-expanded={presetsOpen}
               style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
             >
               <Text style={{ fontSize: 11, fontWeight: '700', color: pal.hint }}>
@@ -419,6 +421,7 @@ export function RulePanel({
                   advancedOpen ? 'Hide match length and payout options' : 'Match length and payout'
                 }
                 accessibilityState={{ expanded: advancedOpen }}
+                aria-expanded={advancedOpen}
                 style={{
                   flexDirection: 'row',
                   alignItems: 'center',

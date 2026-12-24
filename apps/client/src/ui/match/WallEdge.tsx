@@ -433,6 +433,9 @@ function NextDrawSlot({
   const pressable = (
     <Pressable
       onPress={onPress}
+      disabled={!onPress}
+      accessibilityRole="button"
+      accessibilityLabel="Draw next tile"
       testID={enableDrawTestId ? 'wall-draw-next' : undefined}
       style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1 })}
     >
