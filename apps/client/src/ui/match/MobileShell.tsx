@@ -181,6 +181,7 @@ export function MobileShell(props: MobileShellProps) {
           reconnectAttempt={reconnectAttempt}
           reconnectExhausted={reconnectExhausted}
           onReconnect={onReconnect}
+          onLeave={onLeave}
           theme="paper"
         />
         {isLandscape ? (

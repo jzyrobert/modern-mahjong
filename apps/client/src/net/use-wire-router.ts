@@ -1,6 +1,6 @@
 import type { ServerMessage } from '@mahjong/protocol';
 import { router } from 'expo-router';
-import { type MutableRefObject, useEffect } from 'react';
+import { type MutableRefObject, useEffect, useRef } from 'react';
 import { getMessages } from '../i18n';
 import { useRecorder } from '../replay/recorder';
 import { playDiceRoll, playTileClick, playWinFanfare } from '../sound';
@@ -11,6 +11,8 @@ import { SPECTATOR_DVR_MAX_FRAMES } from '../ui/match/spectatorDvr';
 import { detectAutoDiscardSeats } from './auto-discard';
 import { type JoinInfo, matchCodeFor } from './join-info';
 import { setReconnectToken } from './reconnect-token';
+import { roomClosedNotice } from './refusal';
+import type { SoloTransportControls } from './solo-transport';
 import { statsOnEvents } from './stats';
 import type { Transport } from './transport';
 
@@ -32,16 +34,19 @@ interface UseWireRouterArgs {
    *  as a claim-window race. Passed in so the constant stays
    *  co-located with the producer-side bookkeeping. */
   claimRaceWindowMs: number;
-  /** Match teardown — invoked on a server `HOST_LEFT` so guests bounce
-   *  back to the lobby instead of stranding on the match route. */
+  /** Match teardown — invoked when the server closes the room or removes
+   *  this player, so they bounce back to the lobby instead of stranding
+   *  on the match route. */
   teardown: () => void;
+  /** The server will not have this client in the room; `code` says why. */
+  onRefused: (code: string) => void;
 }
 
 /**
  * Subscribes to the active transport's inbound `ServerMessage` stream
  * and fans each message out to the relevant zustand stores + side-
  * effects (recorder draft, sound cues, draw flash, claim-race state,
- * solo snapshot mirror, HOST_LEFT route bounce).
+ * solo snapshot mirror, refused joins, route bounce when the room closes).
  *
  * Extracted from the inline `useEffect` in `TransportProvider` so the
  * routing logic is testable in isolation and so the provider itself
@@ -53,7 +58,10 @@ export function useWireRouter({
   lastMeaningfulClaimRef,
   claimRaceWindowMs,
   teardown,
+  onRefused,
 }: UseWireRouterArgs): void {
+  /** The transport that has delivered the match, i.e. whose `hello` was accepted. */
+  const joinedRef = useRef<Transport | null>(null);
   const setState = useGame((s) => s.setState);
   const setLobby = useGame((s) => s.setLobby);
   const appendEvents = useGame((s) => s.appendEvents);
@@ -70,7 +78,7 @@ export function useWireRouter({
     if (!transport) return;
     // Track whether the recorder draft has been started for this transport
     // session. The first `state` message begins the draft; subsequent
-    // `state` messages (reconnect) update the latest frame instead.
+    // `state` messages (reconnect) only add what was missed in between.
     //
     // Seed from the existing draft so a transport swap mid-match (e.g.,
     // AppState foreground rejoin re-establishing the socket) keeps
@@ -95,6 +103,7 @@ export function useWireRouter({
       const isStateUpdate = m.t === 'state' || m.t === 'delta' || m.t === 'lobby';
       switch (m.t) {
         case 'state': {
+          joinedRef.current = transport;
           setState(m.state, m.you, m.matchSummary);
           if (m.recentFrames && m.recentFrames.length > 0) {
             useGame
@@ -199,25 +208,22 @@ export function useWireRouter({
               lastMeaningfulClaimRef.current = 0;
             }
           }
-          // The room is gone: the host left an online match with no
-          // other humans present, or left a LAN match, which runs on
-          // their phone. Mirror the leaver's teardown on the guests'
-          // side: drop the transport, clear the engine state, and
-          // bounce back to the lobby instead of landing on
-          // `Match.tsx`'s "No active match" stranded screen.
-          if (m.code === 'HOST_LEFT') {
-            transport?.close();
+          const join = reconnectInfoRef.current;
+          const { settings, setRoomNotice } = useGame.getState();
+          const closedNotice = roomClosedNotice(m.code, getMessages(settings.locale));
+          if (closedNotice !== null) {
+            transport.close();
             teardown();
-            const { settings, setRoomNotice } = useGame.getState();
-            setRoomNotice(getMessages(settings.locale).hostLeftNotice);
+            setRoomNotice(closedNotice);
             router.replace('/');
-          } else if (m.code === 'KICKED') {
-            transport?.close();
-            teardown();
-            useGame
-              .getState()
-              .setRoomNotice(m.detail?.trim() || 'You were removed from the room by the host.');
-            router.replace('/');
+          } else if (
+            join !== null &&
+            join.kind !== 'solo' &&
+            // An error in place of the match is the answer to our `hello`.
+            (joinedRef.current !== transport || m.code === 'SUPERSEDED')
+          ) {
+            onRefused(m.code);
+            transport.close();
           }
           return;
         }
@@ -227,7 +233,7 @@ export function useWireRouter({
           pushChat({ from: m.from, text: m.text, ts: m.ts });
           return;
       }
-      if (isStateUpdate) persistSoloIfActive(reconnectInfoRef.current);
+      if (isStateUpdate) persistSoloIfActive(reconnectInfoRef.current, transport);
     });
   }, [
     transport,
@@ -239,6 +245,7 @@ export function useWireRouter({
     flashClaimAnnouncement,
     flashDrawAnimation,
     teardown,
+    onRefused,
     recorderStartMatch,
     recorderOnState,
     recorderOnDelta,
@@ -254,9 +261,12 @@ export function useWireRouter({
  *  snapshot — see `apps/client/src/state/solo-persist.ts` and
  *  `apps/client/app/match.tsx`. Online + LAN have their own
  *  server-side rebind, so they skip this entirely. */
-function persistSoloIfActive(join: JoinInfo | null): void {
+function persistSoloIfActive(
+  join: JoinInfo | null,
+  transport: Transport & Partial<SoloTransportControls>,
+): void {
   if (join?.kind !== 'solo') return;
   const { state, lobby, you } = useGame.getState();
   if (state === null || lobby === null || you === null) return;
-  saveSoloSnapshot({ state, lobby, you });
+  saveSoloSnapshot({ state, lobby, you, matchStats: transport.matchStats?.() });
 }

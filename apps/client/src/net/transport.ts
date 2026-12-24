@@ -196,12 +196,12 @@ export function createOnlineTransport(opts: { host: string } & MatchOptions): Tr
 /**
  * LAN transport: connects to the host's bundled WebSocket server. The
  * `hostUrl` is a typed-in or QR-scanned `http://lan-ip:port` (or
- * `ws://lan-ip:port`) that the host advertises; we always upgrade to a
- * `ws://...path` URL pointing at the well-known `/ws` endpoint exposed by
- * the host's native LanServer plugin.
+ * `ws://lan-ip:port`, or just `lan-ip:port`) that the host advertises; we
+ * always upgrade to a `ws://...path` URL pointing at the well-known `/ws`
+ * endpoint exposed by the host's native LanServer plugin.
  */
 export function createLanTransport(opts: { hostUrl: string } & MatchOptions): Transport {
-  const url = new URL(opts.hostUrl);
+  const url = new URL(opts.hostUrl.includes('://') ? opts.hostUrl : `http://${opts.hostUrl}`);
   // Force the websocket protocol; the LAN host is plain http (no LAN cert).
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
   if (!url.pathname || url.pathname === '/') url.pathname = '/ws';

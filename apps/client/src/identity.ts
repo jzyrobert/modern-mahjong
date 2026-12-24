@@ -1,3 +1,5 @@
+import { sanitizeWireText } from '@mahjong/protocol';
+
 /**
  * Per-device durable identity. Generated on first launch and persisted to
  * `localStorage`.
@@ -60,13 +62,14 @@ const newPlayerId = newRandomId;
 
 /**
  * Persisted display name, minting (and persisting) a random one on first
- * launch. Returns `''` when no store exists (static render) so the server
- * never bakes a random name into the HTML — see `useIsHydrated` for how
- * the lobby defers reading this until the client is hydrated.
+ * launch or once the player has blanked it: the server lets nobody in
+ * without a name. Returns `''` when no store exists (static render) so the
+ * server never bakes a random name into the HTML — see `useIsHydrated` for
+ * how the lobby defers reading this until the client is hydrated.
  */
 export function getDisplayName(): string {
   if (!hasStorage()) return '';
-  return localStorage.getItem(NAME_KEY) ?? randomName();
+  return sanitizeWireText(localStorage.getItem(NAME_KEY) ?? '') || randomName();
 }
 
 export function setDisplayName(name: string): void {

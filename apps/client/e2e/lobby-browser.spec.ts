@@ -104,6 +104,11 @@ test('lobby browser: lists active rooms and supports Watch into a spectator view
       timeout: 10_000,
     });
     await expect(pageV.getByText('WATCHING', { exact: true })).toBeVisible();
+
+    // Three seats are open, but a reload keeps watching rather than taking one.
+    await pageV.goto(`${pageV.url()}&serverUrl=${encodeURIComponent(serverUrl)}`);
+    await expect(pageV.getByText('WATCHING', { exact: true })).toBeVisible({ timeout: 10_000 });
+    await expect(pageA.getByText('Viewer', { exact: true })).toBeHidden();
   } finally {
     await Promise.all(contexts.map((ctx) => ctx.close()));
   }

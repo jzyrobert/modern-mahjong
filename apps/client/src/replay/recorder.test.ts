@@ -1,7 +1,8 @@
-import type { Event as EngineEvent, GameState, Seat, Tile } from '@mahjong/game-logic';
+import type { Event as EngineEvent, GameState, HandResult, Seat, Tile } from '@mahjong/game-logic';
 import { emptyState } from '@mahjong/game-logic';
 import type { ServerMessage } from '@mahjong/protocol';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { computeVisibleSeqs } from './playback';
 import { useRecorder } from './recorder';
 import { listHeaders, loadRecord } from './storage';
 
@@ -58,13 +59,53 @@ describe('replay recorder', () => {
     expect(useRecorder.getState().draft).toBeNull();
   });
 
-  it('onState replaces the latest frame state without growing the frame count', () => {
-    useRecorder.getState().startMatch(init());
-    useRecorder.getState().onDelta([], makeState({ turn: 1 }));
-    useRecorder.getState().onState(makeState({ turn: 3 }));
-    const draft = useRecorder.getState().draft;
-    expect(draft!.frames).toHaveLength(2);
-    expect(draft!.frames[1]!.state.turn).toBe(3);
+  describe('a state received again', () => {
+    const discard = { tile: SAMPLE_TILE, from: 0 as Seat };
+    const discarded = makeState({ phase: 'turn', seed: 7, turn: 1, discardOrder: [discard] });
+
+    beforeEach(() => {
+      const { startMatch, onDelta } = useRecorder.getState();
+      startMatch(init());
+      onDelta([{ t: 'handStarted', seed: 7 }], makeState({ phase: 'turn', seed: 7 }));
+      onDelta([{ t: 'discarded', seat: 0, tile: SAMPLE_TILE }], discarded);
+    });
+
+    it('adds nothing when it is the position recorded last', () => {
+      useRecorder.getState().onState({ ...discarded, turnDeadlineMs: 5 });
+      const { frames } = useRecorder.getState().draft!;
+      expect(frames).toHaveLength(3);
+      expect(frames[2]!.state).toBe(discarded);
+    });
+
+    it('is a frame of its own when play went on without this client', () => {
+      const later = { ...discarded, turn: 2 as Seat, discardOrder: [discard, discard, discard] };
+      useRecorder.getState().onState(later);
+      const { frames } = useRecorder.getState().draft!;
+      expect(frames[2]!.state).toBe(discarded);
+      expect(frames[3]).toMatchObject({ seq: 3, state: later, events: [] });
+      expect(computeVisibleSeqs(frames)).toEqual([0, 1, 2, 3]);
+    });
+
+    it('counts and bookmarks a hand that was won in the meantime', () => {
+      const lastResult: HandResult = {
+        kind: 'win',
+        winner: 2,
+        from: 0,
+        tile: SAMPLE_TILE,
+        selfDraw: false,
+        faan: 3,
+        breakdown: [],
+      };
+      useRecorder.getState().onState(makeState({ phase: 'resolved', seed: 8, lastResult }));
+      expect(useRecorder.getState().saveExplicit(50)).toBe(true);
+      const { header, bookmarks } = loadRecord(listHeaders()[0]!.id)!;
+      expect(header.handsPlayed).toBe(2);
+      expect(bookmarks.map((b) => [b.seq, b.kind])).toEqual([
+        [1, 'hand-start'],
+        [3, 'hand-start'],
+        [3, 'win'],
+      ]);
+    });
   });
 
   it('onLobby refreshes per-seat player meta on the header', () => {

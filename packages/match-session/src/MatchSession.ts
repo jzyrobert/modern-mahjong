@@ -34,7 +34,6 @@ import {
   PROTOCOL_VERSION,
   type PublicPlayer,
   SESSION_BOT_KINDS,
-  type SeatMatchStats,
   type ServerMessage,
   type SessionBotKind,
   type SpectatorFrame,
@@ -44,6 +43,13 @@ import {
   botDisplayName as protocolBotDisplayName,
   sanitizeWireText,
 } from '@mahjong/protocol';
+import {
+  type MatchStats,
+  addHandResult,
+  buildMatchSummary,
+  emptyMatchStats,
+  isMatchComplete,
+} from './match-summary';
 import { projectStateFor, redactEventsFor } from './projection';
 
 interface SeatState {
@@ -140,19 +146,10 @@ export interface MatchSessionDiagnostics {
   hasPendingAlarm: boolean;
 }
 
-interface SerializableMatchStats {
-  totalHands: number;
-  draws: number;
-  wins: Record<Seat, number>;
-  selfDrawWins: Record<Seat, number>;
-  highestFaan: Record<Seat, number>;
-}
-
 const DEFAULT_BOT_PACE_MS = 3_000;
 const DEFAULT_MAX_SPECTATORS = 50;
 const DEFAULT_ABANDONED_ROOM_TTL_MS = 30 * 60 * 1000;
 const MAX_REVOKED_TOKENS = 64;
-const WIND_ORDER = ['E', 'S', 'W', 'N'] as const;
 const VALID_PHASES = new Set(['waiting', 'dealing', 'turn', 'awaitingClaims', 'resolved']);
 const VALID_BOT_KINDS = new Set<string>(SESSION_BOT_KINDS);
 
@@ -199,7 +196,7 @@ export interface MatchSessionSnapshot {
   /** Server-clock timestamp when the room became human-empty, or null. */
   abandonedSinceMs?: number | null;
   /** Accumulated per-seat hand statistics for structured match summaries. */
-  matchStats?: SerializableMatchStats;
+  matchStats?: MatchStats;
   /** Bounded list of reconnect tokens invalidated via `kickSeat` so kicked clients cannot auto-reclaim. */
   revokedTokens?: string[];
 }
@@ -232,7 +229,7 @@ export class MatchSession {
   private handNo = 0;
   private handStartedAtMs: number | null = null;
   private abandonedSinceMs: number | null = null;
-  private matchStats: SerializableMatchStats = emptyMatchStats();
+  private matchStats: MatchStats = emptyMatchStats();
   private revokedTokens: Set<string> = new Set();
   /** In-memory ring buffer of spectator-safe projected frames for live rewind (never persisted to DO storage). */
   private spectatorHistory: SpectatorFrame[] = [];
@@ -263,7 +260,7 @@ export class MatchSession {
 
   /** True when a structured match (`east` or `full`) has finished its final wind. */
   isMatchComplete(): boolean {
-    return this.state.phase === 'resolved' && nextRoundState(this.state).matchComplete;
+    return isMatchComplete(this.state);
   }
 
   /**
@@ -271,32 +268,18 @@ export class MatchSession {
    * match (`east` / `full`) has completed, or `null` otherwise.
    */
   getMatchSummary(): MatchSummary | null {
-    if (!this.isMatchComplete()) return null;
-    const nextRound = nextRoundState(this.state);
-    const windIdx = WIND_ORDER.indexOf(this.state.prevailingWind);
-    const wrapped = nextRound.prevailingWind !== this.state.prevailingWind;
-    const windsCompleted = Math.max(0, windIdx) + (wrapped ? 1 : 0);
-
-    const standings: SeatMatchStats[] = SEATS.map((seat) => {
+    const player = (seat: Seat) => {
       const slot = this.seats[seat];
       return {
-        seat,
         displayName: slot.displayName ?? (slot.bot ? botDisplayName(slot.bot) : `Seat ${seat}`),
         isBot: slot.bot !== null && slot.playerId === null,
-        score: this.state.scoreboard[seat],
-        wins: this.matchStats.wins[seat],
-        selfDrawWins: this.matchStats.selfDrawWins[seat],
-        highestFaan: this.matchStats.highestFaan[seat],
       };
-    }).sort((a, b) => b.score - a.score || b.wins - a.wins || a.seat - b.seat);
-
-    return {
-      matchLength: this.state.rules.matchLength ?? 'endless',
-      totalHands: Math.max(this.matchStats.totalHands, this.handNo),
-      draws: this.matchStats.draws,
-      windsCompleted,
-      standings,
     };
+    return buildMatchSummary(
+      this.state,
+      { ...this.matchStats, totalHands: Math.max(this.matchStats.totalHands, this.handNo) },
+      { 0: player(0), 1: player(1), 2: player(2), 3: player(3) },
+    );
   }
 
   /** Sorted bot strategy kinds for pure-bot seats (used for authoritative match telemetry). */
@@ -1503,17 +1486,7 @@ export class MatchSession {
       this.clearSpectatorHistory();
     }
     if (prevPhase !== 'resolved' && next.phase === 'resolved' && next.lastResult) {
-      this.matchStats.totalHands += 1;
-      if (next.lastResult.kind === 'win') {
-        const w = next.lastResult.winner;
-        this.matchStats.wins[w] += 1;
-        if (next.lastResult.selfDraw) this.matchStats.selfDrawWins[w] += 1;
-        if (next.lastResult.faan > this.matchStats.highestFaan[w]) {
-          this.matchStats.highestFaan[w] = next.lastResult.faan;
-        }
-      } else {
-        this.matchStats.draws += 1;
-      }
+      this.matchStats = addHandResult(this.matchStats, next.lastResult);
     }
     this.state = next;
     let projectedSpecState: GameState | null = null;
@@ -1806,17 +1779,7 @@ function errMsg(connectionId: string, code: string, detail?: string): Outbound {
   return { kind: 'sendTo', connectionId, msg };
 }
 
-function emptyMatchStats(): SerializableMatchStats {
-  return {
-    totalHands: 0,
-    draws: 0,
-    wins: { 0: 0, 1: 0, 2: 0, 3: 0 },
-    selfDrawWins: { 0: 0, 1: 0, 2: 0, 3: 0 },
-    highestFaan: { 0: 0, 1: 0, 2: 0, 3: 0 },
-  };
-}
-
-function cloneMatchStats(stats: SerializableMatchStats): SerializableMatchStats {
+function cloneMatchStats(stats: MatchStats): MatchStats {
   return {
     totalHands: stats.totalHands,
     draws: stats.draws,
@@ -1895,7 +1858,7 @@ function sanitizeSeatNumbers(raw: unknown): Record<Seat, number> {
   };
 }
 
-function sanitizeMatchStats(raw: unknown): SerializableMatchStats {
+function sanitizeMatchStats(raw: unknown): MatchStats {
   if (!isPlainRecord(raw)) return emptyMatchStats();
   return {
     totalHands: asNonNegInt(raw.totalHands),

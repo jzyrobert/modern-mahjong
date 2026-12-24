@@ -1,0 +1,337 @@
+import { DEFAULT_RULES, type GameState, emptyState } from '@mahjong/game-logic';
+import { emptyMatchStats } from '@mahjong/match-session';
+import type { ClientMessage, ServerMessage } from '@mahjong/protocol';
+import { router } from 'expo-router';
+import { type ReactElement, act, createElement } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import MatchRoute from '../../app/match';
+import { useRecorder } from '../replay/recorder';
+import { listHeaders } from '../replay/storage';
+import { useGame } from '../state/game';
+import { LESSONS, useTutorial } from '../state/tutorial';
+import { BACKOFF_MAX_RETRIES } from './reconnect-backoff';
+import { clearAllReconnectTokens } from './reconnect-token';
+import { TransportProvider, useTransport } from './transport-context';
+
+const { appState, route } = vi.hoisted(() => ({
+  appState: { currentState: 'active', onChange: (_next: string) => {} },
+  route: { params: {} as Record<string, string> },
+}));
+
+vi.mock('react-native', () => ({
+  Platform: { OS: 'web' },
+  AppState: {
+    get currentState() {
+      return appState.currentState;
+    },
+    addEventListener: (_type: string, cb: (next: string) => void) => {
+      appState.onChange = cb;
+      return { remove: () => {} };
+    },
+  },
+}));
+vi.mock('expo-router', () => ({
+  router: { replace: vi.fn(), setParams: vi.fn() },
+  useLocalSearchParams: () => route.params,
+}));
+vi.mock('../ui/Match', () => ({ Match: () => null }));
+vi.mock('./lan-host-bridge', () => ({ getActiveLanHostBridge: () => null }));
+vi.mock('../sound', () => ({
+  playTileClick: vi.fn(),
+  playDiceRoll: vi.fn(),
+  playWinFanfare: vi.fn(),
+}));
+vi.mock('./stats', () => ({
+  reportTutorial: vi.fn(),
+  reportVisit: vi.fn(),
+  statsLeaveMatch: vi.fn(),
+  statsOnEvents: vi.fn(),
+}));
+vi.mock('./server-host', () => ({ resolveServerHost: () => 'http://server.test' }));
+
+/** Stands in for the browser's WebSocket; the test plays the server. */
+class FakeSocket {
+  static all: FakeSocket[] = [];
+  static get last(): FakeSocket {
+    return FakeSocket.all.at(-1)!;
+  }
+  readonly sent: ClientMessage[] = [];
+  closed = false;
+  private readonly listeners: Record<string, ((ev: { data?: string }) => void)[]> = {};
+
+  constructor(readonly url: string) {
+    FakeSocket.all.push(this);
+  }
+  addEventListener(type: string, cb: (ev: { data?: string }) => void): void {
+    this.listeners[type] = [...(this.listeners[type] ?? []), cb];
+  }
+  send(raw: string): void {
+    this.sent.push(JSON.parse(raw));
+  }
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    setTimeout(() => this.fire('close'), 0);
+  }
+  open(): void {
+    this.fire('open');
+  }
+  receive(...messages: ServerMessage[]): void {
+    for (const m of messages) this.fire('message', { data: JSON.stringify(m) });
+  }
+  private fire(type: string, ev: { data?: string } = {}): void {
+    for (const cb of this.listeners[type] ?? []) cb(ev);
+  }
+}
+
+interface ReactDomRoot {
+  render(element: ReactElement): void;
+  unmount(): void;
+}
+
+describe('TransportProvider', () => {
+  let net: ReturnType<typeof useTransport>;
+  let root: ReactDomRoot;
+
+  const Probe = () => {
+    net = useTransport();
+    return null;
+  };
+  const mount = (screen?: ReactElement) =>
+    root.render(createElement(TransportProvider, null, createElement(Probe), screen));
+
+  /** Run `fn`, let React settle, then let `ms` pass. */
+  const step = async (fn: () => void, ms = 0) => {
+    await act(async () => fn());
+    await act(async () => {
+      vi.advanceTimersByTime(ms);
+    });
+  };
+  const wait = (ms: number) => step(() => {}, ms);
+  const refuse = (code: string) => step(() => FakeSocket.last.receive({ t: 'error', code }));
+  const inPlay = (): GameState => ({ ...emptyState(DEFAULT_RULES), phase: 'turn' });
+  const accept = () =>
+    step(() => {
+      FakeSocket.last.open();
+      FakeSocket.last.receive({ t: 'state', state: inPlay(), you: 1, reconnectToken: 'token-1' });
+    });
+  const comeBackToTheApp = () =>
+    step(() => {
+      appState.onChange('background');
+      appState.onChange('active');
+    }, 60_000);
+
+  beforeEach(async () => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    globalThis.__MAHJONG_TEST_RENDERER__ = 'classic';
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+    });
+    vi.stubGlobal('WebSocket', FakeSocket);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    FakeSocket.all = [];
+    localStorage.clear();
+    clearAllReconnectTokens();
+    useGame.getState().reset();
+    useRecorder.getState().finalizeMatch(false, 50);
+    useTutorial.getState().dismiss();
+
+    const { createRoot } = (await import('react-dom/client' as string)) as {
+      createRoot: (el: Element) => ReactDomRoot;
+    };
+    root = createRoot(document.createElement('div'));
+    await act(async () => mount());
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  describe('reconnecting', () => {
+    it('gives up after the retry limit when every new socket opens and then closes', async () => {
+      await step(() => net.joinOnline('ABCDE'));
+      await accept();
+      await step(() => FakeSocket.last.close());
+
+      for (let retry = 1; retry <= BACKOFF_MAX_RETRIES; retry++) {
+        await wait(60_000);
+        expect(FakeSocket.all).toHaveLength(1 + retry);
+        expect(net.reconnectAttempt).toBe(retry);
+        await step(() => FakeSocket.last.open());
+        await step(() => FakeSocket.last.close());
+      }
+      expect(net.reconnectExhausted).toBe(true);
+
+      await wait(600_000);
+      expect(FakeSocket.all).toHaveLength(1 + BACKOFF_MAX_RETRIES);
+    });
+
+    it('starts counting again once a new socket has delivered the match', async () => {
+      await step(() => net.joinOnline('ABCDE'));
+      await accept();
+      await step(() => FakeSocket.last.close());
+      await wait(60_000);
+      expect(net.reconnectAttempt).toBe(1);
+
+      await accept();
+      expect(net.reconnectAttempt).toBe(0);
+    });
+  });
+
+  describe('a refused join', () => {
+    it('reports the reason, hangs up, and only tries again when asked', async () => {
+      await step(() => net.joinOnline('ABCDE'));
+      await step(() => FakeSocket.last.open());
+      await refuse('SEAT_TAKEN');
+      expect(net.refusal).toBe('SEAT_TAKEN');
+      expect(FakeSocket.last.closed).toBe(true);
+
+      await comeBackToTheApp();
+      expect(FakeSocket.all).toHaveLength(1);
+
+      await step(() => net.reconnectNow());
+      expect(net.refusal).toBeNull();
+      await accept();
+      expect(useGame.getState().you).toBe(1);
+    });
+
+    it('stops the automatic retries of a match in play', async () => {
+      await step(() => net.joinOnline('ABCDE'));
+      await accept();
+      await step(() => FakeSocket.last.close());
+      await wait(60_000);
+      await step(() => FakeSocket.last.open());
+      await refuse('ROOM_FULL');
+
+      await comeBackToTheApp();
+      expect(net.refusal).toBe('ROOM_FULL');
+      expect(FakeSocket.all).toHaveLength(2);
+      expect(useGame.getState().state).not.toBeNull();
+    });
+
+    it('keeps a seat taken over in another window until the player wants it back', async () => {
+      await step(() => net.joinOnline('ABCDE'));
+      await accept();
+      await refuse('SUPERSEDED');
+      expect(net.refusal).toBe('SUPERSEDED');
+
+      await comeBackToTheApp();
+      expect(FakeSocket.all).toHaveLength(1);
+
+      await step(() => net.reconnectNow());
+      await step(() => FakeSocket.last.open());
+      expect(FakeSocket.last.sent[0]).toMatchObject({ t: 'hello', reconnectToken: 'token-1' });
+    });
+
+    it('does not present a rejected seat token a second time', async () => {
+      await step(() => net.joinOnline('ABCDE'));
+      await accept();
+      await step(() => FakeSocket.last.close());
+      await wait(60_000);
+      await step(() => FakeSocket.last.open());
+      expect(FakeSocket.last.sent[0]).toMatchObject({ reconnectToken: 'token-1' });
+      await refuse('AUTH');
+
+      await step(() => net.reconnectNow());
+      await step(() => FakeSocket.last.open());
+      expect(FakeSocket.last.sent[0]).not.toHaveProperty('reconnectToken');
+    });
+
+    it('blames the room code when the server turns it down before the socket opens', async () => {
+      await step(() => net.joinOnline('O0O0O'));
+      await step(() => FakeSocket.last.close());
+      expect(net.refusal).toBe('MATCH_CODE');
+
+      await step(() => net.joinOnline('ABCDE'));
+      await step(() => FakeSocket.last.close());
+      expect(net.refusal).toBeNull();
+      expect(net.status).toBe('closed');
+    });
+  });
+
+  it('joins a LAN host whose address was typed without http://', async () => {
+    await step(() => net.joinLan('192.168.1.42:7777', 'ABCDE'));
+    expect(FakeSocket.last.url).toContain('ws://192.168.1.42:7777/ws?');
+  });
+
+  it('reports a failed connection when the browser will not even open the socket', async () => {
+    class Forbidden extends FakeSocket {
+      constructor(url: string) {
+        super(url);
+        // Gives in after a few, so a page that keeps asking fails here instead of hanging.
+        if (FakeSocket.all.length > 5) return;
+        throw new DOMException('The operation is insecure.', 'SecurityError');
+      }
+    }
+    vi.stubGlobal('WebSocket', Forbidden);
+    // Opened from the link the host shares, which joins without being asked.
+    route.params = { code: 'ABCDE', host: 'http://192.168.1.42:7777' };
+    await step(() => mount(createElement(MatchRoute)));
+    expect(FakeSocket.all).toHaveLength(1);
+    expect(net.status).toBe('closed');
+    expect(net.hasTransport).toBe(false);
+
+    await step(() => net.reconnectNow());
+    expect(FakeSocket.all).toHaveLength(2);
+  });
+
+  it('clears the notice about the last room when another match starts', async () => {
+    await step(() => useGame.getState().setRoomNotice('The host left.'));
+    await step(() => net.joinSolo());
+    expect(useGame.getState().roomNotice).toBeNull();
+  });
+
+  it('leaves the match in play, and closes its recording, before a lesson starts', async () => {
+    useGame.getState().setSettings({ autoRecordReplays: true });
+    await step(() => net.joinOnline('ABCDE'));
+    await accept();
+    await step(() => FakeSocket.last.receive({ t: 'chat', from: 2, text: 'hi', ts: 1 }));
+
+    let table: GameState | null = null;
+    await step(() => {
+      net.joinSoloTutorial('basics');
+      table = useGame.getState().state;
+    });
+    // The lesson is on the table at once: an empty one would tear the shell down.
+    expect(table).toMatchObject({ phase: 'turn', seed: LESSONS.basics!.seed });
+    expect(useTutorial.getState().active?.lessonId).toBe('basics');
+    expect(useGame.getState()).toMatchObject({ you: 0, chats: [] });
+
+    expect(FakeSocket.last.sent.at(-1)).toEqual({ t: 'leave' });
+    expect(FakeSocket.last.closed).toBe(true);
+    // A reload must not walk back into the match just left.
+    expect(vi.mocked(router.setParams).mock.lastCall?.[0]).toStrictEqual({
+      solo: '1',
+      code: undefined,
+      host: undefined,
+      spectate: undefined,
+    });
+    expect(listHeaders().map((h) => h.matchCode)).toEqual(['ABCDE']);
+    expect(useRecorder.getState().draft).toBeNull();
+  });
+
+  it('shows a finished solo match its standings again after a reload', async () => {
+    const state: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, matchLength: 'east' }),
+      phase: 'resolved',
+      dealer: 3,
+      roundStartDealer: 0,
+      lastResult: {
+        kind: 'win',
+        winner: 1,
+        from: 3,
+        tile: { kind: 'suit', suit: 'man', rank: 1, copy: 0 },
+        selfDraw: false,
+        faan: 3,
+        breakdown: [],
+      },
+    };
+    const lobby = { players: [], host: null, rules: state.rules };
+    const matchStats = { ...emptyMatchStats(), totalHands: 5, draws: 2 };
+    await step(() => net.joinSoloResume({ version: 1, state, lobby, you: 0, matchStats }));
+    expect(useGame.getState().matchSummary).toMatchObject({ totalHands: 5, draws: 2 });
+  });
+});

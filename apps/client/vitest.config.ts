@@ -1,3 +1,5 @@
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
 /**
@@ -12,6 +14,10 @@ import { defineConfig } from 'vitest/config';
  * production code uses keep working.
  */
 export default defineConfig({
+  // Metro compiles JSX with the automatic runtime, so no module imports React.
+  esbuild: { jsx: 'automatic' },
+  // The routes under `app/` import through the tsconfig path `@/*`.
+  resolve: { alias: { '@': dirname(fileURLToPath(import.meta.url)) } },
   test: {
     environment: 'jsdom',
     include: ['src/**/*.test.{ts,tsx}'],

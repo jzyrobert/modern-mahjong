@@ -1,4 +1,5 @@
 import type { GameState, Seat } from '@mahjong/game-logic';
+import type { MatchStats } from '@mahjong/match-session';
 import type { LobbyState } from './game';
 
 /**
@@ -8,13 +9,14 @@ import type { LobbyState } from './game';
  * mirror the live state to localStorage on every `setState` /
  * `setLobby` and rehydrate from there on the next mount.
  *
- * We persist the engine `state`, the lobby projection, and the local
- * seat (`you`). Bot skills already round-trip through
- * `mj.settings.v1` (see `state/game.ts`), so the resumed transport
- * just reads them from settings and we don't duplicate them here.
+ * We persist the engine `state`, the lobby projection, the local seat
+ * (`you`), and the hand results behind the final standings. Bot skills
+ * already round-trip through `mj.settings.v1` (see `state/game.ts`), so
+ * the resumed transport just reads them from settings and we don't
+ * duplicate them here.
  *
  * Online + LAN matches don't use this — they have their own URL +
- * server-rebind contract (`apps/client/app/index.tsx` matchUrlFor).
+ * server-rebind contract (`matchUrlFor` in `net/join-info.ts`).
  *
  * Key bumped on schema changes; on a version mismatch we drop the
  * snapshot rather than mis-restore.
@@ -27,6 +29,8 @@ export interface SoloSnapshot {
   state: GameState;
   lobby: LobbyState;
   you: Seat | 'spectator';
+  /** Absent in snapshots saved by older app versions. */
+  matchStats?: MatchStats | undefined;
 }
 
 export function saveSoloSnapshot(snap: Omit<SoloSnapshot, 'version'>): void {

@@ -4,13 +4,15 @@ import type { JoinInfo } from './join-info';
 
 interface UseReconnectOnForegroundArgs {
   reconnectInfoRef: MutableRefObject<JoinInfo | null>;
+  /** Why the server turned this client away, or null: only the player may retry then. */
+  refusalRef: MutableRefObject<string | null>;
   joinOnline: (code: string, opts?: { asSpectator?: boolean }) => void;
   joinLan: (hostUrl: string, code: string) => void;
 }
 
 /**
  * Listens for `AppState` inactive/background → active transitions and
- * re-joins the last online or LAN match.
+ * re-joins the last online or LAN match, unless the server refused it.
  *
  * We don't proactively close the socket on background — short screen
  * locks shouldn't kick the user off their match. On foreground we
@@ -33,6 +35,7 @@ interface UseReconnectOnForegroundArgs {
  */
 export function useReconnectOnForeground({
   reconnectInfoRef,
+  refusalRef,
   joinOnline,
   joinLan,
 }: UseReconnectOnForegroundArgs): void {
@@ -43,12 +46,12 @@ export function useReconnectOnForeground({
       appStateRef.current = next;
       if (prev.match(/inactive|background/) && next === 'active') {
         const info = reconnectInfoRef.current;
-        if (!info || info.kind === 'solo') return;
+        if (!info || info.kind === 'solo' || refusalRef.current !== null) return;
         if (info.kind === 'online') {
           joinOnline(info.code, info.spectate ? { asSpectator: true } : undefined);
         } else if (info.kind === 'lan') joinLan(info.hostUrl, info.code);
       }
     });
     return () => sub.remove();
-  }, [joinOnline, joinLan, reconnectInfoRef]);
+  }, [joinOnline, joinLan, reconnectInfoRef, refusalRef]);
 }

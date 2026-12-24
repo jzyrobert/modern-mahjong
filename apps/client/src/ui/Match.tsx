@@ -17,21 +17,20 @@ import { useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { buildRematchAction } from '../net/rematch';
+import { useI18n } from '../i18n';
 import { playClaimChime, playTimerTick } from '../sound';
 import { isSeatHost, nameForSeat, useGame } from '../state/game';
 import { useTutorial } from '../state/tutorial';
 import { Table3DShell } from '../three/entry';
 import { resolveRenderer } from '../three/renderer';
-import { randomSeed } from '../util';
 import { SceneErrorBoundary } from './ErrorBoundary';
-import { PrimaryButton } from './buttons';
+import { GhostButton, PrimaryButton } from './buttons';
 import { COLORS } from './colors';
 import { orderHand } from './handSort';
 import { CoachingHintBar } from './match/CoachingHintBar';
+import { ConnectionBanner } from './match/ConnectionBanner';
 import { DesktopShell } from './match/DesktopShell';
 import { LobbyView } from './match/LobbyView';
-import { MatchSummaryModal } from './match/MatchSummaryModal';
 import { MobileShell } from './match/MobileShell';
 import type { SortMode } from './match/SortPicker';
 import { SpectatorView } from './match/SpectatorView';
@@ -42,6 +41,7 @@ import { type Position, SEAT_COLOR } from './match/seatColor';
 import { type SeatPlacement, layoutFor } from './match/seatPlacement';
 import { FELT_SKINS } from './match/skins';
 import { useDeadlineCrossed, useSecondsUntil } from './match/useClaimCue';
+import { useRefusal } from './useRefusal';
 import { WIND_GLYPH } from './winds';
 
 /**
@@ -72,25 +72,20 @@ const DESKTOP_HEIGHT = 600;
  *   - `<MobileShell>` — vertical stack of opponent hand strips, shared
  *     discard pool, own hand. Picked for everything below the threshold.
  *
- * The stranded "no active match" recovery screen is rendered inline
- * because it has no other natural home.
+ * The "no active match" and "couldn't join" screens are rendered inline
+ * because they have no other natural home.
  */
 export function Match() {
   const router = useRouter();
   const transport = useTransport();
+  const refusal = useRefusal();
+  const { t } = useI18n();
   const state = useGame((s) => s.state);
   const lobby = useGame((s) => s.lobby);
   const you = useGame((s) => s.you);
   const drawnTileId = useGame((s) => s.drawnTileId);
   const settings = useGame((s) => s.settings);
-  const matchSummary = useGame((s) => s.matchSummary);
   const tutorialActive = useTutorial((s) => s.active !== null);
-  const [summaryDismissed, setSummaryDismissed] = useState(false);
-  // Re-open automatically whenever a fresh matchSummary arrives.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reset dismissal on new matchSummary reference
-  useEffect(() => {
-    setSummaryDismissed(false);
-  }, [matchSummary]);
   const { width: viewportWidth, height: viewportHeight } = useWindowDimensions();
   const isDesktop = viewportWidth >= DESKTOP_WIDTH && viewportHeight >= DESKTOP_HEIGHT;
   // Landscape phones still hit `MobileShell` (height < DESKTOP_HEIGHT
@@ -366,16 +361,29 @@ export function Match() {
   }
 
   if (!state || seat === null) {
-    // Two reasons we can land here without a usable game:
+    // Three reasons we can land here without a usable game:
     //   1. We just opened a transport and the first `state` message
     //      hasn't arrived yet — show a short "Waiting…" placeholder.
-    //   2. The user reloaded the tab (or deep-linked) directly into
+    //   2. The join failed: the server turned us away, or can't be
+    //      reached. Say which, and offer another try.
+    //   3. The user reloaded the tab (or deep-linked) directly into
     //      `/match` with no live transport. Solo / LAN matches don't
     //      survive a reload (no server-side session to reconnect to),
     //      so we'd otherwise hang on the placeholder forever. Detect
     //      `status === 'idle'` (no join ever happened in this tab) and
     //      surface an explicit recovery screen instead.
     const stranded = transport.status === 'idle' && !transport.hasTransport;
+    const problem = stranded
+      ? { title: t.noActiveMatch, hint: t.noActiveMatchHint, retry: null }
+      : refusal
+        ? { title: t.joinRefused, hint: refusal.message, retry: refusal.action }
+        : transport.status === 'closed'
+          ? {
+              title: t.serverUnreachable,
+              hint: t.serverUnreachableHint,
+              retry: { label: t.tryAgain, onPress: transport.reconnectNow },
+            }
+          : null;
     return (
       // Outer cream View extends the background past the bottom
       // safe-area inset (Android software nav, iOS home indicator)
@@ -392,7 +400,7 @@ export function Match() {
               gap: 12,
             }}
           >
-            {stranded ? (
+            {problem ? (
               <>
                 <Text
                   accessibilityRole="header"
@@ -403,7 +411,7 @@ export function Match() {
                     textAlign: 'center',
                   }}
                 >
-                  No active match
+                  {problem.title}
                 </Text>
                 <Text
                   style={{
@@ -413,14 +421,23 @@ export function Match() {
                     maxWidth: 360,
                   }}
                 >
-                  This match isn't available anymore — the original session has ended or the link
-                  doesn't carry enough info to restore it. Head back to the main menu to start a new
-                  one.
+                  {problem.hint}
                 </Text>
-                <PrimaryButton onPress={() => router.replace('/')}>Back to main menu</PrimaryButton>
+                {problem.retry ? (
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                    <PrimaryButton onPress={problem.retry.onPress}>
+                      {problem.retry.label}
+                    </PrimaryButton>
+                    <GhostButton onPress={onLeave}>{t.backToMainMenu}</GhostButton>
+                  </View>
+                ) : (
+                  <PrimaryButton onPress={stranded ? () => router.replace('/') : onLeave}>
+                    {t.backToMainMenu}
+                  </PrimaryButton>
+                )}
               </>
             ) : (
-              <Text style={{ color: COLORS.ink3 }}>Waiting for the game to start…</Text>
+              <Text style={{ color: COLORS.ink3 }}>{t.waitingForGame}</Text>
             )}
           </View>
         </SafeAreaView>
@@ -430,20 +447,31 @@ export function Match() {
 
   if (state.phase === 'waiting') {
     return (
-      <LobbyView
-        rules={state.rules}
-        lobby={lobby}
-        seat={seat}
-        isHost={isHost}
-        matchCode={transport.matchCode}
-        joinInfo={transport.joinInfo}
-        onAction={onAction}
-        onLeave={onLeave}
-        onSeatBot={transport.seatBot}
-        onUnseatBot={transport.unseatBot}
-        onTransferHost={transport.transferHost}
-        onKickSeat={transport.kickSeat}
-      />
+      <View style={{ flex: 1 }}>
+        <LobbyView
+          rules={state.rules}
+          lobby={lobby}
+          seat={seat}
+          isHost={isHost}
+          matchCode={transport.matchCode}
+          joinInfo={transport.joinInfo}
+          onAction={onAction}
+          onLeave={onLeave}
+          onSeatBot={transport.seatBot}
+          onUnseatBot={transport.unseatBot}
+          onTransferHost={transport.transferHost}
+          onKickSeat={transport.kickSeat}
+        />
+        <ConnectionBanner
+          status={transport.status}
+          isSolo={transport.matchCode === 'SOLO'}
+          reconnectAttempt={transport.reconnectAttempt}
+          reconnectExhausted={transport.reconnectExhausted}
+          onReconnect={transport.reconnectNow}
+          onLeave={onLeave}
+          theme={use3D ? 'glass' : 'paper'}
+        />
+      </View>
     );
   }
 
@@ -571,26 +599,7 @@ export function Match() {
     seat,
   });
 
-  const onRematch = isHost
-    ? () => {
-        setSummaryDismissed(true);
-        transport.send(buildRematchAction(randomSeed()));
-      }
-    : undefined;
-
-  const overlays = (
-    <>
-      {showPracticeHint ? <CoachingHintBar state={state} seat={seat} /> : null}
-      <MatchSummaryModal
-        open={matchSummary !== null && !summaryDismissed}
-        summary={matchSummary}
-        mySeat={seat}
-        onClose={() => setSummaryDismissed(true)}
-        onLeave={onLeave}
-        onRematch={onRematch}
-      />
-    </>
-  );
+  const practiceHint = showPracticeHint ? <CoachingHintBar state={state} seat={seat} /> : null;
 
   if (use3D && Table3DShell) {
     return (
@@ -600,7 +609,7 @@ export function Match() {
         >
           <Table3DShell {...sharedProps} />
         </SceneErrorBoundary>
-        {overlays}
+        {practiceHint}
       </>
     );
   }
@@ -609,7 +618,7 @@ export function Match() {
     return (
       <>
         <DesktopShell {...sharedProps} />
-        {overlays}
+        {practiceHint}
       </>
     );
   }
@@ -617,7 +626,7 @@ export function Match() {
   return (
     <>
       <MobileShell {...sharedProps} felt={felt} byPosition={byPosition} isLandscape={isLandscape} />
-      {overlays}
+      {practiceHint}
     </>
   );
 }

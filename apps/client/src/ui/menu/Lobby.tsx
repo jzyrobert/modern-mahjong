@@ -24,6 +24,7 @@ import { FullscreenPrompt } from '../FullscreenPrompt';
 import { JoinLanModal } from '../JoinLanModal';
 import { SettingsPanel } from '../match/SettingsPanel';
 import { PersonalStatsModal } from '../stats/PersonalStatsModal';
+import { useRefusal } from '../useRefusal';
 import { useStableViewportHeight } from '../useStableViewportHeight';
 import { HeroBandSlot } from './HeroBandSlot';
 import { LearnMahjongCta, TileReferenceButton } from './LearnCtas';
@@ -604,16 +605,20 @@ export function Footer({
 
 /**
  * Inline status line under the Online match buttons: "Connecting…"
- * while the WebSocket opens, and a "Couldn't reach server" hint once it
- * closes without delivering a state.
+ * while the WebSocket opens, the server's reason when it turns the join
+ * down, and a "Couldn't reach server" hint once the socket closes without
+ * delivering a state.
  */
 export function OnlineConnectionStatus({ compact = false }: { compact?: boolean }) {
   const transport = useTransport();
+  const refusal = useRefusal();
+  const { t } = useI18n();
   const state = useGame((s) => s.state);
-  if (transport.versionMismatch) {
+  if (refusal) {
     return (
       <View
-        testID="version-mismatch-banner"
+        testID="join-refused"
+        accessibilityRole="alert"
         style={{
           gap: 6,
           backgroundColor: 'rgba(216,168,90,0.14)',
@@ -624,15 +629,12 @@ export function OnlineConnectionStatus({ compact = false }: { compact?: boolean 
         }}
       >
         <Text style={{ fontSize: compact ? 11 : 12, color: MENU.goldHi, fontWeight: '800' }}>
-          App update available — please refresh
+          {refusal.message}
         </Text>
-        <Text style={TYPE.small}>
-          The match server is running a newer protocol version. Reload the page to update.
-        </Text>
-        {Platform.OS === 'web' && typeof window !== 'undefined' ? (
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            <GlassButton size="sm" onPress={() => window.location.reload()}>
-              Refresh now
+        {refusal.action ? (
+          <View style={{ flexDirection: 'row' }}>
+            <GlassButton size="sm" onPress={refusal.action.onPress}>
+              {refusal.action.label}
             </GlassButton>
           </View>
         ) : null}
@@ -643,7 +645,7 @@ export function OnlineConnectionStatus({ compact = false }: { compact?: boolean 
   if (transport.status === 'connecting') {
     return (
       <Text style={[TYPE.small, { color: MENU.text2 }]}>
-        Connecting to {transport.resolvedHost}…
+        {t.connectingTo} {transport.resolvedHost}…
       </Text>
     );
   }
@@ -652,7 +654,7 @@ export function OnlineConnectionStatus({ compact = false }: { compact?: boolean 
     return (
       <View style={{ gap: 2 }}>
         <Text style={{ fontSize: compact ? 11 : 12, color: '#e59a8b', fontWeight: '800' }}>
-          Couldn't reach the match server.
+          {t.serverUnreachable}
         </Text>
         <Text style={TYPE.small}>
           {isDev ? (
@@ -669,7 +671,7 @@ export function OnlineConnectionStatus({ compact = false }: { compact?: boolean 
               )}
             </>
           ) : (
-            'Check your connection and try again.'
+            t.serverUnreachableHint
           )}
         </Text>
       </View>

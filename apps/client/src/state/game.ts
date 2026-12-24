@@ -1,5 +1,6 @@
 import type { Claim, Event as EngineEvent, GameState, Seat, Tile } from '@mahjong/game-logic';
 import { tileId } from '@mahjong/game-logic';
+import { isMatchComplete } from '@mahjong/match-session';
 import type {
   MatchSummary,
   PublicPlayer,
@@ -432,12 +433,9 @@ export const useGame = create<ClientGameStore>((set) => ({
     set((prev) => ({
       state,
       you: you ?? prev.you,
-      matchSummary:
-        matchSummary !== undefined
-          ? matchSummary
-          : !state || state.phase === 'waiting'
-            ? null
-            : prev.matchSummary,
+      // Only the message that ends a match carries its standings. They stay up
+      // until play goes on: a rematch, or a host who makes the match longer.
+      matchSummary: matchSummary ?? (state && isMatchComplete(state) ? prev.matchSummary : null),
     })),
   setLobby: (lobby) => set({ lobby }),
   setShuffling: (shuffling) => set({ shuffling }),
