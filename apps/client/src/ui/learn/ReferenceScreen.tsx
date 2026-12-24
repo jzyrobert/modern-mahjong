@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
+import { TryRuleLink } from '../calculator/TryRuleLink';
 import { filterScoringRulesByCategory } from '../match/scoringRulesFilter';
 import { ChevronLeftIcon } from '../menu/icons';
 import { CONTROL_WEIGHT, MENU, TYPE, glass, heading } from '../menu/theme';
@@ -438,6 +439,7 @@ export function ReferenceScreen() {
                         <Text style={[TYPE.small, { color: MENU.text2, lineHeight: 16 }]}>
                           {rule.description}
                         </Text>
+                        <TryRuleLink ruleName={rule.name} color={MENU.goldHi} />
                       </View>
                     ))}
                   </View>

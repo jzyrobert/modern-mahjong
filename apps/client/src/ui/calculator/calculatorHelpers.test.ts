@@ -2,6 +2,7 @@ import {
   DEFAULT_RULES,
   type GameState,
   RULE_PRESETS,
+  SCORING_RULES,
   type Tile,
   computeHandPayout,
   emptyState,
@@ -17,15 +18,18 @@ import {
   CALCULATOR_PALETTE_GROUPS,
   CALCULATOR_PRESETS,
   DEFAULT_CALCULATOR_CONTEXT,
+  OPENING_WINS,
   appendTileToHand,
   applyHandUpgradeSwap,
   buildCalculatorPath,
+  buildCalculatorPathForRule,
   buildCalculatorPathFromHand,
   buildCalculatorPathFromState,
   buildCalculatorShareUrl,
   calculatorFaanCapOptions,
   canAddTileFace,
   countTileFaceCopies,
+  dropImpossibleOpeningWin,
   effectiveHandTileCount,
   evaluateCalculatorNotation,
   formatCalculatorWind,
@@ -34,7 +38,16 @@ import {
   parseCalculatorSearchParams,
   removeConcealedTileAt,
   simulateCalculatorDiscard,
+  withOpeningWin,
 } from './calculatorHelpers';
+
+/** Follow a calculator link and return the pattern names of the win it shows. */
+function patternsAt(link: string): string[] {
+  const { notation, context } = parseCalculatorSearchParams(link.slice('/calculator'.length));
+  const ev = evaluateCalculatorNotation(notation ?? '', context);
+  if (ev.kind !== 'ok' || ev.result.mode !== 'win') throw new Error(`not a win: ${link}`);
+  return ev.result.entries.map((e) => e.name);
+}
 
 describe('calculatorHelpers', () => {
   it('exposes all 34 unique tile faces across the 4 palette groups', () => {
@@ -186,6 +199,7 @@ describe('calculatorHelpers', () => {
       lastTile: true,
       robbingKong: true,
       gangReplacementCount: 2 as const,
+      openingWin: null,
     };
     const path = buildCalculatorPath('123m 456p 789s 23m CC + 1m', ctx);
     expect(path.startsWith('/calculator?')).toBe(true);
@@ -493,6 +507,43 @@ describe('table rules in calculator links', () => {
   });
 });
 
+describe('opening wins', () => {
+  const HAND = '123m 456p 789s 234s CC';
+
+  it.each(OPENING_WINS)('scores $rule until another choice rules it out', ({ id, rule }) => {
+    const ctx = withOpeningWin({ ...DEFAULT_CALCULATOR_CONTEXT, lastTile: true }, id);
+    expect(patternsAt(buildCalculatorPath(HAND, ctx))).toContain(rule);
+    expect(dropImpossibleOpeningWin({ ...ctx, extendedYaku: true }).openingWin).toBe(id);
+    for (const change of [
+      { selfDraw: !ctx.selfDraw },
+      { seatWind: id === 'heaven' ? ('S' as const) : ('E' as const) },
+      { lastTile: true },
+      { robbingKong: true },
+      { gangReplacementCount: 1 as const },
+    ]) {
+      expect(dropImpossibleOpeningWin({ ...ctx, ...change }).openingWin).toBeNull();
+    }
+  });
+
+  it('ignores an unknown opening win or one the rest of the link contradicts', () => {
+    for (const query of ['open=heaven&seat=S', 'open=earth', 'open=nonsense', 'open=']) {
+      expect(parseCalculatorSearchParams(query).context.openingWin, query).toBeNull();
+    }
+  });
+});
+
+describe('buildCalculatorPathForRule', () => {
+  it.each(SCORING_RULES.map(({ name }) => name))('opens an example that earns %s', (name) => {
+    const link = buildCalculatorPathForRule(name);
+    const earned = patternsAt(link ?? '').some((p) => p === name || p.startsWith(`${name} `));
+    expect(earned, `${link}`).toBe(true);
+  });
+
+  it('has no link for a name that is not a rule', () => {
+    expect(buildCalculatorPathForRule('nonsense')).toBeNull();
+  });
+});
+
 describe('buildCalculatorPathFromState', () => {
   /** Follow "Open in Calculator" for the state's winner and score what it shows. */
   function openInCalculator(state: GameState) {
@@ -531,8 +582,19 @@ describe('buildCalculatorPathFromState', () => {
     { rule: '槓上開花', hand: CHEAP, selfDraw: true, kongs: 1 },
     { rule: '槓上槓', hand: CHEAP, selfDraw: true, kongs: 2 },
     { rule: '大三元', hand: 'CCC FFF BBB EEE SS', selfDraw: true, capped: true },
+    {
+      rule: '天糊',
+      hand: CHEAP,
+      selfDraw: true,
+      capped: true,
+      dealer: 1 as const,
+      rivers: [0, 0, 0, 0],
+    },
+    { rule: '地糊', hand: CHEAP, selfDraw: false, capped: true, rivers: [0, 0, 1, 0] },
+    { rule: '人糊', hand: CHEAP, selfDraw: true, capped: true, rivers: [0, 0, 1, 1] },
   ])('carries $rule', ({ rule, hand: notation, selfDraw, ...at }) => {
     const { robbingKong = false, kongs = 0, wallEmpty = false, capped = false } = at;
+    const { dealer = 2, rivers = [0, 1, 0, 0] } = at;
     const parsed = parseHandNotation(notation);
     if (!parsed.ok) throw new Error(parsed.error.message);
     const hand = parsed.concealed;
@@ -541,10 +603,15 @@ describe('buildCalculatorPathFromState', () => {
     const played: GameState = {
       ...emptyState({ ...DEFAULT_RULES, faanMax: 13 }),
       phase: 'resolved',
-      dealer: 2,
+      dealer,
       prevailingWind: 'S',
       hands: { 0: [], 1: hand, 2: [], 3: [] },
-      discards: { 0: [], 1: [filler], 2: [], 3: [] },
+      discards: {
+        0: Array(rivers[0]).fill(filler),
+        1: Array(rivers[1]).fill(filler),
+        2: Array(rivers[2]).fill(filler),
+        3: Array(rivers[3]).fill(filler),
+      },
       wall: wallEmpty ? [] : [filler],
       gangReplacementCount: kongs,
     };

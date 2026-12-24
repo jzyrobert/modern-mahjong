@@ -1,4 +1,5 @@
 import {
+  type BlessingContext,
   type CustomHandEvaluation,
   DEFAULT_RULES,
   type DecomposedGroup,
@@ -20,6 +21,7 @@ import {
   type Tile,
   WINDS,
   type Wind,
+  buildScoringRulePlaygroundPreset,
   describeHandStructure,
   emptyState,
   evaluateCustomHand,
@@ -158,6 +160,8 @@ export interface CalculatorContext {
   lastTile: boolean;
   robbingKong: boolean;
   gangReplacementCount: KongReplacementCount;
+  /** Limit win only the first turns of a hand allow, or `null` for any later win. */
+  openingWin: BlessingContext | null;
 }
 
 export const DEFAULT_CALCULATOR_CONTEXT: CalculatorContext = {
@@ -171,7 +175,41 @@ export const DEFAULT_CALCULATOR_CONTEXT: CalculatorContext = {
   lastTile: false,
   robbingKong: false,
   gangReplacementCount: 0,
+  openingWin: null,
 };
+
+/** The opening wins, each with the scoring rule it earns. */
+export const OPENING_WINS: readonly { id: BlessingContext; rule: string; english: string }[] = [
+  { id: 'heaven', rule: '天糊', english: 'Heaven' },
+  { id: 'earth', rule: '地糊', english: 'Earth' },
+  { id: 'man', rule: '人糊', english: 'Man' },
+];
+
+/** Pick an opening win together with the one situation it can happen in. */
+export function withOpeningWin(
+  ctx: CalculatorContext,
+  openingWin: BlessingContext | null,
+): CalculatorContext {
+  if (openingWin === null) return { ...ctx, openingWin };
+  const nonDealerSeat = ctx.seatWind === 'E' ? 'S' : ctx.seatWind;
+  return {
+    ...ctx,
+    openingWin,
+    selfDraw: openingWin !== 'earth',
+    seatWind: openingWin === 'heaven' ? 'E' : nonDealerSeat,
+    lastTile: false,
+    robbingKong: false,
+    gangReplacementCount: 0,
+  };
+}
+
+/** Clear an opening win that another choice has ruled out. */
+export function dropImpossibleOpeningWin(ctx: CalculatorContext): CalculatorContext {
+  if (ctx.openingWin === null) return ctx;
+  const required = withOpeningWin(ctx, ctx.openingWin);
+  const keys = Object.keys(required) as (keyof CalculatorContext)[];
+  return keys.every((key) => required[key] === ctx[key]) ? ctx : { ...ctx, openingWin: null };
+}
 
 const STANDARD_FAAN_CAPS: readonly (number | null)[] = [null, 8, 10, 13];
 
@@ -356,6 +394,7 @@ export function evaluateCalculatorNotation(
     lastTile: ctx.lastTile,
     robbingKong: ctx.robbingKong,
     gangReplacementCount: ctx.gangReplacementCount,
+    ...(ctx.openingWin !== null ? { blessing: ctx.openingWin } : {}),
     rules,
   });
   const structure =
@@ -512,10 +551,11 @@ export function parseCalculatorSearchParams(
   const lastTile = parseBoolParam(firstParamValue(bag, 'last'));
   const robbingKong = parseBoolParam(firstParamValue(bag, 'rob'));
   const gangReplacementCount = parseKongParam(firstParamValue(bag, 'kong'));
+  const openingWin = firstParamValue(bag, 'open');
 
   return {
     notation,
-    context: {
+    context: dropImpossibleOpeningWin({
       selfDraw: selfDraw ?? DEFAULT_CALCULATOR_CONTEXT.selfDraw,
       seatWind: seatWind ?? DEFAULT_CALCULATOR_CONTEXT.seatWind,
       prevailingWind: prevailingWind ?? DEFAULT_CALCULATOR_CONTEXT.prevailingWind,
@@ -526,7 +566,8 @@ export function parseCalculatorSearchParams(
       lastTile: lastTile ?? DEFAULT_CALCULATOR_CONTEXT.lastTile,
       robbingKong: robbingKong ?? DEFAULT_CALCULATOR_CONTEXT.robbingKong,
       gangReplacementCount: gangReplacementCount ?? DEFAULT_CALCULATOR_CONTEXT.gangReplacementCount,
-    },
+      openingWin: OPENING_WINS.find((win) => win.id === openingWin)?.id ?? null,
+    }),
   };
 }
 
@@ -575,6 +616,9 @@ export function buildCalculatorPath(
   if (merged.gangReplacementCount > 0) {
     params.set('kong', String(normalizeKongReplacementCount(merged.gangReplacementCount)));
   }
+  if (merged.openingWin !== null) {
+    params.set('open', merged.openingWin);
+  }
   const qs = params.toString();
   return qs.length > 0 ? `/calculator?${qs}` : '/calculator';
 }
@@ -617,6 +661,7 @@ export function buildCalculatorPathFromHand(opts: {
   lastTile?: boolean;
   robbingKong?: boolean;
   gangReplacementCount?: number;
+  openingWin?: BlessingContext | null;
 }): string {
   let concealed = [...opts.concealed];
   if (opts.winningTile !== undefined) {
@@ -636,6 +681,23 @@ export function buildCalculatorPathFromHand(opts: {
     ...(opts.gangReplacementCount !== undefined
       ? { gangReplacementCount: normalizeKongReplacementCount(opts.gangReplacementCount) }
       : {}),
+    ...(opts.openingWin !== undefined ? { openingWin: opts.openingWin } : {}),
+  });
+}
+
+/**
+ * Build a `/calculator?h=...` deep link to the example hand of a scoring rule, set
+ * up so the calculator awards that rule. `null` when no rule has that name.
+ */
+export function buildCalculatorPathForRule(ruleName: string): string | null {
+  const preset = buildScoringRulePlaygroundPreset(ruleName);
+  if (!preset) return null;
+  const { rules, gangReplacementCount, blessing, ...context } = preset.context;
+  return buildCalculatorPath(preset.notation, {
+    ...context,
+    extendedYaku: rules.extendedYaku === true,
+    gangReplacementCount: normalizeKongReplacementCount(gangReplacementCount),
+    openingWin: blessing ?? null,
   });
 }
 
@@ -661,6 +723,7 @@ export function buildCalculatorPathFromState(state: GameState, seat: Seat): stri
           lastTile: scored.has('海底撈月'),
           robbingKong: scored.has('搶槓'),
           gangReplacementCount: scored.has('槓上槓') ? 2 : scored.has('槓上開花') ? 1 : 0,
+          openingWin: OPENING_WINS.find((opening) => scored.has(opening.rule))?.id ?? null,
         }
       : {}),
   });

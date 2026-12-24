@@ -16,6 +16,8 @@ import { expect, pinPuzzleDate, test } from './_helpers';
  *      `"Score the Hand!"` practice mode (`puzzle-mode-practice-score`), grades
  *      the quiz, clicks `"Explore in Calculator"` (`puzzle-open-calculator`),
  *      and verifies `/calculator` opens with the exact matching faan total.
+ *   4. `/tiles` → `/calculator` rule examples: "Try in Calculator" on a scoring
+ *      rule opens its example hand with the win conditions that earn it.
  */
 
 async function readFaanTotal(
@@ -198,5 +200,22 @@ test.describe('Wave 26 features: /calculator hand upgrades, situational win togg
     await expect(page.getByTestId('calculator-faan-limit')).toHaveCount(0);
 
     expect(errors).toEqual([]);
+  });
+
+  test('/tiles "Try in Calculator" opens a rule\'s example hand set up to earn it', async ({
+    page,
+  }) => {
+    await page.goto('/tiles');
+    await page.getByTestId('tiles-scoring-search').fill('blessing of earth');
+    await page.getByRole('link', { name: 'Try in Calculator: 地糊' }).click();
+    await expect(page).toHaveURL(/\/calculator\?h=.*open=earth/);
+    const win = page.getByTestId('calculator-mode-win');
+    await expect(win.getByTestId('calc-score-entry-地糊')).toBeVisible();
+    await expect(page.getByTestId('calculator-opening-win-earth')).toBeChecked();
+
+    // Nobody can win on the last tile and on the opening turns at once.
+    await page.getByTestId('calculator-toggle-last-tile').click();
+    await expect(page.getByTestId('calculator-opening-win-none')).toBeChecked();
+    await expect(win.getByTestId('calc-score-entry-地糊')).toHaveCount(0);
   });
 });
