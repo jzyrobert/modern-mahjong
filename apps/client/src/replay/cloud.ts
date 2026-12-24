@@ -10,6 +10,7 @@ import {
   type CloudReplayListItem,
   type CloudReplayListResponse,
   type CloudReplayResponse,
+  type CloudReplaySort,
   type CloudReplaySummary,
   REPLAY_ID_RE,
   REPLAY_MAX_BYTES,
@@ -44,7 +45,7 @@ export interface CompactCloudReplayPayload {
   compactFrames: CompactCloudReplayFrames;
 }
 
-export type SharedReplaySort = 'recent' | 'views';
+export type SharedReplaySort = CloudReplaySort;
 export type SharedReplayMode = 'online' | 'solo' | 'lan';
 
 export type CloudReplayListResult =
@@ -394,7 +395,7 @@ export async function fetchCloudReplay(
 }
 
 /**
- * Browse community shared cloud replays via `GET /replays?sort=recent|views&q=&mode=&minFaan=&limit=&offset=`.
+ * Browse community shared cloud replays via `GET /replays?sort=recent|views|faan&q=&mode=&minFaan=&limit=&offset=`.
  */
 export async function fetchSharedReplays(opts: {
   host: string;
@@ -417,7 +418,9 @@ export async function fetchSharedReplays(opts: {
   }
 
   const params = new URLSearchParams();
-  if (opts.sort === 'recent' || opts.sort === 'views') params.set('sort', opts.sort);
+  if (opts.sort === 'recent' || opts.sort === 'views' || opts.sort === 'faan') {
+    params.set('sort', opts.sort);
+  }
   const trimmedQ = opts.q?.trim() ?? '';
   if (trimmedQ.length > 0) params.set('q', trimmedQ);
   if (opts.mode === 'online' || opts.mode === 'solo' || opts.mode === 'lan') {

@@ -426,6 +426,14 @@ export interface MessageCatalog {
   courseWhatsNextEyebrow: string;
   courseNextPuzzleDesc: string;
   courseNextCalculatorDesc: string;
+  // Wave 33: Match Highlights strip & Community Replays Highest Faan sort
+  replaysSortFaan: string;
+  replayHighlightsTitle: string;
+  replayHighlightBigHand: string;
+  replayHighlightClutchWin: string;
+  replayHighlightTenpaiRace: string;
+  replayHighlightTurningPoint: string;
+  replayHighlightBoldFold: string;
 }
 
 const EN: MessageCatalog = {
@@ -815,6 +823,13 @@ const EN: MessageCatalog = {
     'Sharpen discards, waits, calls, and HK faan scoring with 4 daily challenges.',
   courseNextCalculatorDesc:
     'Build any 13- or 14-tile hand to inspect shanten, waits, and live HK faan.',
+  replaysSortFaan: 'Highest faan',
+  replayHighlightsTitle: 'Match highlights',
+  replayHighlightBigHand: 'Big hand',
+  replayHighlightClutchWin: 'Clutch win',
+  replayHighlightTenpaiRace: 'Tenpai race',
+  replayHighlightTurningPoint: 'Turning point',
+  replayHighlightBoldFold: 'Bold fold',
 };
 
 const ZH_HK: MessageCatalog = {
@@ -1192,6 +1207,13 @@ const ZH_HK: MessageCatalog = {
   courseWhatsNextEyebrow: '下一步練習',
   courseNextPuzzleDesc: '透過每日 4 項挑戰，練習何切、讀聽牌、鳴牌及港式計番。',
   courseNextCalculatorDesc: '自由組合 13 或 14 隻牌，即時測試向聽數、叫糊張數與港式番數。',
+  replaysSortFaan: '最高番數',
+  replayHighlightsTitle: '精彩時刻',
+  replayHighlightBigHand: '大牌食糊',
+  replayHighlightClutchWin: '關鍵食糊',
+  replayHighlightTenpaiRace: '多方聽牌',
+  replayHighlightTurningPoint: '關鍵轉折',
+  replayHighlightBoldFold: '果斷棄糊',
 };
 
 const ZH_HANS: MessageCatalog = {
@@ -1569,6 +1591,13 @@ const ZH_HANS: MessageCatalog = {
   courseWhatsNextEyebrow: '下一步练习',
   courseNextPuzzleDesc: '通过每日 4 项挑战，练习何切、读听牌、鸣牌与港式计番。',
   courseNextCalculatorDesc: '自由组合 13 或 14 张牌，实时测试向听数、听牌与港式番数。',
+  replaysSortFaan: '最高番数',
+  replayHighlightsTitle: '精彩时刻',
+  replayHighlightBigHand: '大牌和牌',
+  replayHighlightClutchWin: '关键和牌',
+  replayHighlightTenpaiRace: '多方听牌',
+  replayHighlightTurningPoint: '关键转折',
+  replayHighlightBoldFold: '果断弃和',
 };
 
 export const MESSAGES: Record<Locale, MessageCatalog> = {

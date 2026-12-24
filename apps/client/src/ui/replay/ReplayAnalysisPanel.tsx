@@ -27,6 +27,7 @@ import { GlassButton, GoldButton } from '../menu/MenuButtons';
 import { MENU, TYPE } from '../menu/theme';
 import { ClaimComparisonCard } from './ClaimComparisonCard';
 import { DiscardComparisonCard } from './DiscardComparisonCard';
+import { MatchHighlightsStrip } from './MatchHighlightsStrip';
 import { PlayerReportCardView } from './PlayerReportCardView';
 import { ReplayDangerCard } from './ReplayDangerCard';
 import {
@@ -43,6 +44,7 @@ import {
   gradeReplayClaimGuess,
 } from './claimCompareHelpers';
 import { buildDiscardComparison } from './discardCompareHelpers';
+import { buildReplayHighlights } from './highlightsHelpers';
 import { buildReplayReportCard } from './reportCardHelpers';
 
 interface ReplayAnalysisPanelProps {
@@ -105,6 +107,16 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
   const reportCard = useMemo(
     () => (open ? buildReplayReportCard(rawFrames, selectedSeat) : null),
     [open, rawFrames, selectedSeat],
+  );
+  const highlights = useMemo(
+    () =>
+      open
+        ? buildReplayHighlights(rawFrames, visibleSeqs, {
+            ...(typeof pov === 'number' ? { povSeat: pov } : {}),
+            maxHighlights: 6,
+          })
+        : [],
+    [open, rawFrames, visibleSeqs, pov],
   );
 
   const frameMove = useMemo(
@@ -390,6 +402,13 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                 }}
               />
             ) : null}
+
+            {/* Jumpable Match Highlights Strip */}
+            <MatchHighlightsStrip
+              highlights={highlights}
+              onJump={(targetCursor) => jumpToCursor(targetCursor, !isDesktop)}
+              testID="replay-highlights-strip"
+            />
 
             {/* Interactive "What Would You Have Done?" practice toggle */}
             <View

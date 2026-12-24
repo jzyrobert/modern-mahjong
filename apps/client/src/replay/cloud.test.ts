@@ -532,4 +532,22 @@ describe('replay/cloud', () => {
       expect(denied.status).toBe(403);
     }
   });
+
+  test('passes sort=faan (Highest faan) to GET /replays', async () => {
+    const captured: URL[] = [];
+    const mockFetch = vi.fn(async (url: string | URL | Request) => {
+      captured.push(new URL(String(url)));
+      return new Response(JSON.stringify({ replays: [], totalCount: 0, hasMore: false }), {
+        status: 200,
+      });
+    }) as unknown as typeof fetch;
+
+    const res = await fetchSharedReplays({
+      host: 'https://api.example.com',
+      sort: 'faan',
+      fetchImpl: mockFetch,
+    });
+    expect(res.ok).toBe(true);
+    expect(captured[0]?.searchParams.get('sort')).toBe('faan');
+  });
 });
