@@ -158,6 +158,12 @@ export type CompactFrameStreamValidationResult =
 
 export const MAX_COMPACT_STREAM_FRAMES = 5_000;
 
+/** A seat holds at most four melds, and a kong is the largest of them. */
+const MAX_MELDS_PER_SEAT = 4;
+const MAX_TILES_PER_MELD = 4;
+/** Comfortably above the number of patterns one hand can score. */
+const MAX_BREAKDOWN_ENTRIES = 64;
+
 const DANGEROUS_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
 const VALID_FAAN_MINS: ReadonlySet<number> = new Set([0, 1, 3, 5]);
 const VALID_PAYOUT_MODES: ReadonlySet<string> = new Set(['linear', 'hk-exponential']);
@@ -247,6 +253,13 @@ function isValidSeat(v: unknown): v is Seat {
   return v === 0 || v === 1 || v === 2 || v === 3;
 }
 
+/** No tile list can outgrow the physical set, so a longer one is corrupt or hostile. */
+function assertTileCount(count: number): void {
+  if (count > TOTAL_TILES) {
+    throw new Error(`decodeFrameDeltas: tile list exceeds ${TOTAL_TILES} tiles (${count})`);
+  }
+}
+
 function encodeTileCode(tile: Tile): CompactTileCode {
   if (tile.copy === 0 || tile.copy === 1 || tile.copy === 2 || tile.copy === 3) {
     return tileId(tile);
@@ -286,6 +299,7 @@ function decodeTileList(codes: unknown): Tile[] {
   if (!Array.isArray(codes)) {
     throw new Error('decodeFrameDeltas: expected tile code array');
   }
+  assertTileCount(codes.length);
   const out = new Array<Tile>(codes.length);
   for (let i = 0; i < codes.length; i++) {
     out[i] = decodeTileCode(codes[i]);
@@ -360,6 +374,7 @@ function applyTileCodePatch(
   patch: TileListPatch,
 ): CompactTileCode[] {
   if (Array.isArray(patch)) {
+    assertTileCount(patch.length);
     const out = new Array<CompactTileCode>(patch.length);
     for (let i = 0; i < patch.length; i++) {
       // Validate each tile code eagerly so corrupt patches throw immediately.
@@ -382,6 +397,7 @@ function applyTileCodePatch(
     if (!Array.isArray(patch.push)) {
       throw new Error('decodeFrameDeltas: invalid push payload');
     }
+    assertTileCount(prev.length + patch.push.length);
     for (const c of patch.push) decodeTileCode(c);
     return [...prev, ...patch.push];
   }
@@ -468,6 +484,7 @@ function applyDiscardOrderPatch(
   patch: DiscardOrderPatch,
 ): DiscardOrderEntryCode[] {
   if (Array.isArray(patch)) {
+    assertTileCount(patch.length);
     return patch.map(validateDiscardOrderEntry);
   }
   if (typeof patch !== 'object' || patch === null) {
@@ -484,9 +501,18 @@ function applyDiscardOrderPatch(
     if (!Array.isArray(patch.push)) {
       throw new Error('decodeFrameDeltas: invalid discardOrder push');
     }
+    assertTileCount(prev.length + patch.push.length);
     return [...prev, ...patch.push.map(validateDiscardOrderEntry)];
   }
   throw new Error('decodeFrameDeltas: unrecognized discardOrder patch');
+}
+
+function decodeDiscardOrder(codes: readonly DiscardOrderEntryCode[]): GameState['discardOrder'] {
+  assertTileCount(codes.length);
+  return codes.map((entry) => {
+    const [tc, from] = validateDiscardOrderEntry(entry);
+    return { tile: decodeTileCode(tc), from };
+  });
 }
 
 function encodeMeld(m: Meld): CompactMeld {
@@ -508,11 +534,21 @@ function decodeMeld(raw: unknown): Meld {
   if (m.f !== undefined && !isValidSeat(m.f)) {
     throw new Error(`decodeFrameDeltas: invalid meld seat (${String(m.f)})`);
   }
+  if (Array.isArray(m.t) && m.t.length > MAX_TILES_PER_MELD) {
+    throw new Error(`decodeFrameDeltas: meld exceeds ${MAX_TILES_PER_MELD} tiles (${m.t.length})`);
+  }
   return {
     kind: m.k,
     tiles: decodeTileList(m.t),
     ...(m.f !== undefined ? { from: m.f } : {}),
   };
+}
+
+function decodeMelds(raw: readonly CompactMeld[]): Meld[] {
+  if (raw.length > MAX_MELDS_PER_SEAT) {
+    throw new Error(`decodeFrameDeltas: seat exceeds ${MAX_MELDS_PER_SEAT} melds (${raw.length})`);
+  }
+  return raw.map(decodeMeld);
 }
 
 function encodeClaim(c: Claim): CompactClaim {
@@ -625,6 +661,11 @@ function decodeHandResult(raw: unknown): HandResult {
     }
     if (!Array.isArray(r.b)) {
       throw new Error('decodeFrameDeltas: invalid win breakdown');
+    }
+    if (r.b.length > MAX_BREAKDOWN_ENTRIES) {
+      throw new Error(
+        `decodeFrameDeltas: win breakdown exceeds ${MAX_BREAKDOWN_ENTRIES} entries (${r.b.length})`,
+      );
     }
     if (!isFiniteNumber(r.fn)) {
       throw new Error('decodeFrameDeltas: invalid win faan');
@@ -777,7 +818,15 @@ function encodeBaseState(s: GameState): CompactBaseState {
   };
 }
 
-function decodeBaseState(base: CompactBaseState): GameState {
+/**
+ * Decode one frame. Whatever `base` still shares with the previous frame is
+ * reused rather than rebuilt, so a frame costs what its delta changed: an empty
+ * delta is free, not another 136-tile wall.
+ */
+function decodeBaseState(
+  base: CompactBaseState,
+  prev?: { base: CompactBaseState; state: GameState },
+): GameState {
   if (typeof base !== 'object' || base === null) {
     throw new Error('decodeFrameDeltas: invalid base state');
   }
@@ -841,9 +890,38 @@ function decodeBaseState(base: CompactBaseState): GameState {
     };
   }
 
+  const reuse = <C, D>(
+    code: (b: CompactBaseState) => C,
+    decoded: (s: GameState) => D,
+    decode: (c: C) => D,
+  ): D =>
+    prev !== undefined && code(prev.base) === code(base) ? decoded(prev.state) : decode(code(base));
+  const hand = (seat: Seat) =>
+    reuse(
+      (b) => b.h[seat],
+      (s) => s.hands[seat],
+      decodeTileList,
+    );
+  const melds = (seat: Seat) =>
+    reuse(
+      (b) => b.m[seat],
+      (s) => s.melds[seat],
+      decodeMelds,
+    );
+  const river = (seat: Seat) =>
+    reuse(
+      (b) => b.d[seat],
+      (s) => s.discards[seat],
+      decodeTileList,
+    );
+
   return {
     phase: base.p,
-    rules: validateRuleConfig(base.r),
+    rules: reuse(
+      (b) => b.r,
+      (s) => s.rules,
+      validateRuleConfig,
+    ),
     seed: base.sd,
     prevailingWind: base.pw,
     dealer: base.dl,
@@ -851,30 +929,24 @@ function decodeBaseState(base: CompactBaseState): GameState {
     turn: base.tu,
     hasDrawn: Boolean(base.hd),
     drewThisTurn: Boolean(base.dt),
-    wall: decodeTileList(base.w),
-    deadWall: decodeTileList(base.dw),
-    hands: {
-      0: decodeTileList(base.h[0]),
-      1: decodeTileList(base.h[1]),
-      2: decodeTileList(base.h[2]),
-      3: decodeTileList(base.h[3]),
-    },
-    melds: {
-      0: base.m[0].map(decodeMeld),
-      1: base.m[1].map(decodeMeld),
-      2: base.m[2].map(decodeMeld),
-      3: base.m[3].map(decodeMeld),
-    },
-    discards: {
-      0: decodeTileList(base.d[0]),
-      1: decodeTileList(base.d[1]),
-      2: decodeTileList(base.d[2]),
-      3: decodeTileList(base.d[3]),
-    },
-    discardOrder: base.do.map((e) => {
-      const [tc, from] = validateDiscardOrderEntry(e);
-      return { tile: decodeTileCode(tc), from };
-    }),
+    wall: reuse(
+      (b) => b.w,
+      (s) => s.wall,
+      decodeTileList,
+    ),
+    deadWall: reuse(
+      (b) => b.dw,
+      (s) => s.deadWall,
+      decodeTileList,
+    ),
+    hands: { 0: hand(0), 1: hand(1), 2: hand(2), 3: hand(3) },
+    melds: { 0: melds(0), 1: melds(1), 2: melds(2), 3: melds(3) },
+    discards: { 0: river(0), 1: river(1), 2: river(2), 3: river(3) },
+    discardOrder: reuse(
+      (b) => b.do,
+      (s) => s.discardOrder,
+      decodeDiscardOrder,
+    ),
     ...(lastDiscard !== undefined ? { lastDiscard } : {}),
     ...(base.pc !== undefined ? { pendingClaims: decodeClaimRound(base.pc) } : {}),
     ...(pendingPromotedGang !== undefined ? { pendingPromotedGang } : {}),
@@ -885,7 +957,15 @@ function decodeBaseState(base: CompactBaseState): GameState {
       2: base.sb[2],
       3: base.sb[3],
     },
-    ...(base.lr !== undefined ? { lastResult: decodeHandResult(base.lr) } : {}),
+    ...(base.lr !== undefined
+      ? {
+          lastResult: reuse(
+            (b) => b.lr,
+            (s) => s.lastResult,
+            decodeHandResult,
+          ),
+        }
+      : {}),
     ...(base.or !== undefined ? { openingRolls: decodeOpeningRolls(base.or) } : {}),
     gangReplacementCount: base.grc,
   };
@@ -977,9 +1057,16 @@ export function encodeFrameDeltas(states: readonly GameState[]): CompactFrameStr
 /**
  * Decode a `CompactFrameStream` back into the exact original array of
  * `GameState` snapshots. Throws an `Error` on malformed headers, unknown
- * versions, invalid tile codes, or out-of-bounds delta patches.
+ * versions, invalid tile codes, or out-of-bounds delta patches. Treat the
+ * frames as immutable: like consecutive reducer states, neighbours share
+ * whatever did not change between them.
  */
 export function decodeFrameDeltas(stream: CompactFrameStream): GameState[] {
+  return [...iterateFrames(stream)];
+}
+
+/** Lazily decode a stream frame by frame, so validation never holds a whole match. */
+function* iterateFrames(stream: CompactFrameStream): Generator<GameState, void> {
   if (typeof stream !== 'object' || stream === null) {
     throw new Error('decodeFrameDeltas: stream must be an object');
   }
@@ -993,7 +1080,7 @@ export function decodeFrameDeltas(stream: CompactFrameStream): GameState[] {
     if (stream.deltas.length > 0) {
       throw new Error('decodeFrameDeltas: non-empty deltas require a base frame');
     }
-    return [];
+    return;
   }
   if (typeof stream.base !== 'object' || Array.isArray(stream.base)) {
     throw new Error('decodeFrameDeltas: invalid base state');
@@ -1027,7 +1114,8 @@ export function decodeFrameDeltas(stream: CompactFrameStream): GameState[] {
     do: stream.base.do.map((e) => validateDiscardOrderEntry(e)),
     sb: [stream.base.sb[0], stream.base.sb[1], stream.base.sb[2], stream.base.sb[3]],
   };
-  const out: GameState[] = [decodeBaseState(cur)];
+  let state = decodeBaseState(cur);
+  yield state;
 
   for (let i = 0; i < stream.deltas.length; i++) {
     const delta = stream.deltas[i];
@@ -1124,11 +1212,10 @@ export function decodeFrameDeltas(stream: CompactFrameStream): GameState[] {
       grc: delta.grc ?? cur.grc,
     };
 
-    out.push(decodeBaseState(next));
+    state = decodeBaseState(next, { base: cur, state });
+    yield state;
     cur = next;
   }
-
-  return out;
 }
 
 /**
@@ -1170,7 +1257,7 @@ export function validateCompactFrameStream(
   }
 
   try {
-    decodeFrameDeltas(candidate as CompactFrameStream);
+    for (const _frame of iterateFrames(candidate as CompactFrameStream));
     return { ok: true, stream: candidate as CompactFrameStream };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

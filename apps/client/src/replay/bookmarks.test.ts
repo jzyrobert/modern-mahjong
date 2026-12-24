@@ -7,10 +7,10 @@ import type { ReplayFrame, ReplayPlayerMeta } from './types';
 const NO_PLAYERS: Record<Seat, ReplayPlayerMeta | null> = { 0: null, 1: null, 2: null, 3: null };
 
 const PLAYERS: Record<Seat, ReplayPlayerMeta | null> = {
-  0: { playerId: 'p0', displayName: 'Alice', isBot: false },
-  1: { playerId: 'p1', displayName: 'Bob', isBot: false },
-  2: { playerId: 'p2', displayName: 'Carol', isBot: false },
-  3: { playerId: 'p3', displayName: 'Dan', isBot: false },
+  0: { displayName: 'Alice', isBot: false },
+  1: { displayName: 'Bob', isBot: false },
+  2: { displayName: 'Carol', isBot: false },
+  3: { displayName: 'Dan', isBot: false },
 };
 
 const SAMPLE_TILE: Tile = { kind: 'suit', suit: 'man', rank: 1, copy: 0 };

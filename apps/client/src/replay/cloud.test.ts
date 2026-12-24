@@ -27,14 +27,13 @@ function sampleRecord(): ReplayRecord {
       durationMs: 60_000,
       handsPlayed: 1,
       engineVersion: '1',
-      localPlayerId: 'p0',
       localDisplayName: 'Alice',
       localSeat: 0,
       players: {
-        0: { playerId: 'p0', displayName: 'Alice', isBot: false },
-        1: { playerId: 'b1', displayName: 'Aiko', isBot: true },
-        2: { playerId: 'b2', displayName: 'Bao', isBot: true },
-        3: { playerId: 'b3', displayName: 'Dao', isBot: true },
+        0: { displayName: 'Alice', isBot: false },
+        1: { displayName: 'Aiko', isBot: true },
+        2: { displayName: 'Bao', isBot: true },
+        3: { displayName: 'Dao', isBot: true },
       },
       finalScoreboard: { 0: 3, 1: 0, 2: 0, 3: 0 },
       rules: DEFAULT_RULES,
@@ -174,7 +173,8 @@ describe('replay/cloud', () => {
     expect(validated.success).toBe(true);
 
     const decoded = decodeCloudReplayPayload(validated.success ? validated.data : null);
-    expect(decoded).toEqual(rec);
+    const shared = { ...rec, header: { ...rec.header, matchCode: 'SOLO' } };
+    expect(decoded).toEqual(shared);
 
     // Fetch path transparently decodes a delta-v1 payload from GET /replays/:id.
     const compactFetch = vi.fn(async () => {
@@ -196,7 +196,7 @@ describe('replay/cloud', () => {
     });
     expect(fetched.ok).toBe(true);
     if (fetched.ok) {
-      expect(fetched.record).toEqual(rec);
+      expect(fetched.record).toEqual(shared);
     }
   });
 

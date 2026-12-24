@@ -22,7 +22,6 @@ function makeRecord(overrides: Partial<ReplayRecord['header']> = {}): ReplayReco
       startedAt: 1700000000000,
       endedAt: 1700000060000,
       durationMs: 60000,
-      localPlayerId: 'p1',
       localSeat: 0,
       localDisplayName: 'Tester',
       players: { 0: null, 1: null, 2: null, 3: null },
@@ -191,8 +190,8 @@ describe('replay storage', () => {
       id: 'unicode-1',
       localDisplayName: '雀神 🀄 東風 🎲',
       players: {
-        0: { playerId: 'p0', displayName: '明華 🀅', isBot: false },
-        1: { playerId: 'p1', displayName: 'Café 🚀', isBot: true },
+        0: { displayName: '明華 🀅', isBot: false },
+        1: { displayName: 'Café 🚀', isBot: true },
         2: null,
         3: null,
       },
@@ -200,6 +199,19 @@ describe('replay storage', () => {
     rec.bookmarks = [{ seq: 0, kind: 'win', label: '自摸十三幺 🀄🏆' }];
     expect(saveRecord(rec, 50)).toBe(true);
     expect(loadRecord('unicode-1')).toEqual(rec);
+  });
+
+  it('drops the player ids older builds recorded', () => {
+    const rec = makeRecord({ id: 'old-1' });
+    const old = {
+      ...rec.header,
+      localPlayerId: 'my-device',
+      players: { 0: { playerId: 'their-device', displayName: 'Bob', isBot: false } },
+    };
+    expect(saveRecord({ ...rec, header: old as unknown as typeof rec.header }, 50)).toBe(true);
+    const loaded = loadRecord('old-1');
+    expect(JSON.stringify(loaded)).not.toContain('device');
+    expect(loaded?.header.players[0]).toEqual({ displayName: 'Bob', isBot: false });
   });
 
   it('round-trips the seeded four-hand fixture with substantial size savings', () => {

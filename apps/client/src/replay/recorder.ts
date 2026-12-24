@@ -1,7 +1,7 @@
 import type { Event as EngineEvent, GameState, Seat } from '@mahjong/game-logic';
 import type { ServerMessage } from '@mahjong/protocol';
 import { create } from 'zustand';
-import { getDisplayName, getPlayerId, newRandomId } from '../identity';
+import { getDisplayName, newRandomId } from '../identity';
 import { deriveBookmarks } from './bookmarks';
 import { ENGINE_VERSION } from './engineVersion';
 import { saveRecord } from './storage';
@@ -93,7 +93,6 @@ function emptyHeader(init: {
     startedAt: now,
     endedAt: now,
     durationMs: 0,
-    localPlayerId: getPlayerId(),
     localSeat: init.you,
     localDisplayName: getDisplayName(),
     players: { 0: null, 1: null, 2: null, 3: null },
@@ -179,7 +178,6 @@ export const useRecorder = create<RecorderStore>((set, get) => ({
     for (const p of lobby.players) {
       if (p.seat === null) continue;
       seats[p.seat] = {
-        playerId: p.playerId,
         displayName: p.displayName,
         isBot: p.isBot,
       };

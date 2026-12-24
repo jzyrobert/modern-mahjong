@@ -140,7 +140,6 @@ export function buildReplayFixture(opts: ReplayFixtureOptions = {}): ReplayRecor
   const players: Record<Seat, ReplayPlayerMeta | null> = { 0: null, 1: null, 2: null, 3: null };
   for (const seat of SEATS) {
     players[seat] = {
-      playerId: seat === localSeat ? 'fixture-you' : `fixture-bot-${seat}`,
       displayName: FIXTURE_NAMES[seat]!,
       isBot: seat !== localSeat,
     };
@@ -154,7 +153,6 @@ export function buildReplayFixture(opts: ReplayFixtureOptions = {}): ReplayRecor
     startedAt,
     endedAt: startedAt + last.ts,
     durationMs: last.ts,
-    localPlayerId: 'fixture-you',
     localSeat,
     localDisplayName: FIXTURE_NAMES[localSeat]!,
     players,

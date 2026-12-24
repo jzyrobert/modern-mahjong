@@ -190,7 +190,7 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
     const { id } = (await postRes!.json()) as { id: string };
     const getRes = await callReplays(env, `/replays/${id}`);
     const data = (await getRes!.json()) as { title: string };
-    expect(data.title).toBe('ABCDE · 2 hands');
+    expect(data.title).toBe('ONLINE · 2 hands');
   });
 
   it('returns 400 on malformed JSON, invalid envelope, or invalid replay id, and 404 on missing id', async () => {
@@ -955,7 +955,7 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
       record: { header: { matchCode: string }; frames: unknown[] };
     };
     expect(rawPayload.version).toBe(1);
-    expect(rawPayload.record.header.matchCode).toBe('ABCDE');
+    expect(rawPayload.record.header.matchCode).toBe('ONLINE');
     expect(rawPayload.record.frames).toHaveLength(2);
 
     // Confirm views was NOT inflated by HEAD or GET /raw (first normal GET sees views=1).
@@ -1088,7 +1088,7 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
       mode: 'solo',
     });
     expect(item2).toMatchObject({
-      title: 'HK888 · 3 hands',
+      title: 'SOLO · 3 hands',
       sizeBytes: expectedUtf8Bytes,
       handsCount: 3,
       maxFaan: 8,
@@ -1114,7 +1114,7 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
       const fetched = (await (await callReplays(env, `/replays/${blankId}`))!.json()) as {
         title: string;
       };
-      expect(fetched.title).toBe('HK888 · 3 hands');
+      expect(fetched.title).toBe('SOLO · 3 hands');
     }
     const ctrlTitle = await callReplays(env, '/replays', {
       method: 'POST',
@@ -1588,6 +1588,52 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
       }),
     });
     expect(bigDeltasRes?.status).toBe(400);
+  });
+
+  it('never publishes player ids or the room code, for new uploads and rows already stored', async () => {
+    const header = {
+      ...sampleReplayEnvelope().record.header,
+      localPlayerId: 'device-alice',
+      players: {
+        0: { playerId: 'device-alice', displayName: 'Alice', isBot: false },
+        1: { playerId: 'device-bob', displayName: 'Bob', isBot: false },
+        2: null,
+        3: null,
+      },
+    };
+    const upload = { version: 1, record: { ...sampleReplayEnvelope().record, header } };
+    const created = await callReplays(env, '/replays', {
+      method: 'POST',
+      body: JSON.stringify(upload),
+    });
+    const { id } = (await created!.json()) as { id: string };
+    const [stored] = sqlite.prepare('SELECT title, payload FROM replays WHERE id = ?').all(id);
+    expect(`${stored!.title} ${stored!.payload}`).not.toMatch(/device-|ABCDE/);
+
+    sqlite.prepare('UPDATE replays SET payload = ? WHERE id = ?').all(JSON.stringify(upload), id);
+    for (const path of [`/replays/${id}`, `/replays/${id}/raw`]) {
+      const text = await (await callReplays(env, path))!.text();
+      expect(text, path).not.toMatch(/device-|ABCDE/);
+      expect(text, path).toContain('"players":{"0":{"displayName":"Alice","isBot":false}');
+    }
+  });
+
+  it('rejects a small upload whose frames would expand to gigabytes', async () => {
+    const stream = encodeFrameDeltas([startHand(emptyState(DEFAULT_RULES), 77, 0).state]);
+    const body = JSON.stringify({
+      version: 1,
+      encoding: 'delta-v1',
+      compactFrames: {
+        ...stream,
+        base: { ...stream.base, w: new Array(100_000).fill(0) },
+        deltas: new Array(1_999).fill({}),
+      },
+      record: { ...sampleReplayEnvelope().record, frames: [] },
+    });
+    expect(body.length).toBeLessThan(REPLAY_MAX_BYTES);
+    const res = await callReplays(env, '/replays', { method: 'POST', body });
+    expect(res?.status).toBe(400);
+    expect(await res!.json()).toEqual({ error: expect.stringMatching(/exceeds 136 tiles/) });
   });
 
   it('validates delta-v1 CompactFrameStream payloads (both bare and client { stream, meta } shapes) and rejects corrupt streams with hardened 400 responses', async () => {

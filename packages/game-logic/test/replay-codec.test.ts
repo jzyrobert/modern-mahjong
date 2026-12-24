@@ -212,9 +212,9 @@ describe('encodeFrameDeltas / decodeFrameDeltas — lossless replay delta codec'
     expect(decoded).toHaveLength(states.length);
     expect(decoded).toEqual(states);
 
-    // Mutating a decoded frame must NOT mutate sibling decoded frames.
+    // Frames share unchanged parts with each other, but never with the source stream.
     decoded[1]!.wall.pop();
-    expect(decoded[2]!.wall).toEqual(states[2]!.wall);
+    expect(parsed).toEqual(JSON.parse(compactJson));
   });
 
   it('losslessly preserves concealed/promoted gangs, rob-kong windows, draws, wins, online timers, redacted states, and copy-less tiles', () => {
@@ -365,5 +365,62 @@ describe('encodeFrameDeltas / decodeFrameDeltas — lossless replay delta codec'
     if (!bounded.ok) {
       expect(bounded.error).toMatch(/maximum frame count/);
     }
+  });
+
+  it('rejects frames holding more tiles, melds or patterns than a real table can', () => {
+    const valid = encodeFrameDeltas([
+      reduce(emptyState(DEFAULT_RULES), { t: 'startHand', seed: 5, dealer: 0 }).state,
+    ]);
+    const base = valid.base!;
+    const zeros = (n: number) => new Array<number>(n).fill(0);
+    const pairs = (n: number) => Array.from({ length: n }, () => [0, 0] as [number, Seat]);
+    const meld = { k: 'peng' as const, t: [0, 1, 2] };
+    const win = (entries: number) => ({
+      k: 'win' as const,
+      w: 0 as Seat,
+      f: 1 as Seat,
+      t: 0,
+      sd: false,
+      fn: 1,
+      b: Array.from({ length: entries }, () => ({ n: 'x', e: 'x', f: 1, t: [0] })),
+    });
+
+    const atLimit: CompactFrameStream[] = [
+      { ...valid, base: { ...base, w: zeros(136) } },
+      { ...valid, deltas: [{ do: pairs(136) }, { m: { 0: [meld, meld, meld, meld] } }] },
+      { ...valid, deltas: [{ lr: win(64) }] },
+    ];
+    for (const stream of atLimit) expect(validateCompactFrameStream(stream).ok).toBe(true);
+
+    const overLimit: [CompactFrameStream, RegExp][] = [
+      [{ ...valid, base: { ...base, w: zeros(137) } }, /exceeds 136 tiles/],
+      [{ ...valid, base: { ...base, do: pairs(137) } }, /exceeds 136 tiles/],
+      [{ ...valid, deltas: [{ dw: zeros(137) }] }, /exceeds 136 tiles/],
+      [{ ...valid, deltas: [{ h: { 2: { push: zeros(136) } } }] }, /exceeds 136 tiles/],
+      [
+        { ...valid, deltas: [{ do: pairs(100) }, { do: { push: pairs(37) } }] },
+        /exceeds 136 tiles/,
+      ],
+      [{ ...valid, deltas: [{ m: { 1: [meld, meld, meld, meld, meld] } }] }, /exceeds 4 melds/],
+      [{ ...valid, deltas: [{ m: { 1: [{ ...meld, t: zeros(5) }] } }] }, /exceeds 4 tiles/],
+      [{ ...valid, deltas: [{ lr: win(65) }] }, /exceeds 64 entries/],
+    ];
+    for (const [stream, error] of overLimit) {
+      const res = validateCompactFrameStream(stream);
+      expect(res.ok ? 'accepted' : res.error).toMatch(error);
+    }
+  });
+
+  it('spends memory on what a delta changes, not on every tile of every frame', () => {
+    const opening = reduce(emptyState(DEFAULT_RULES), { t: 'startHand', seed: 5, dealer: 0 }).state;
+    const [first, idle, drew] = decodeFrameDeltas({
+      ...encodeFrameDeltas([opening]),
+      deltas: [{}, { w: { pop: 1 } }],
+    });
+    expect(first).toEqual(opening);
+    expect(idle!.wall).toBe(first!.wall);
+    expect(idle!.hands[0]).toBe(first!.hands[0]);
+    expect(drew!.wall).toHaveLength(first!.wall.length - 1);
+    expect(drew!.deadWall).toBe(first!.deadWall);
   });
 });

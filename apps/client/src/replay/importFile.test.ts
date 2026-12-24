@@ -29,14 +29,13 @@ function sampleRecord(id = 'rec_import_1'): ReplayRecord {
       durationMs: 30_000,
       handsPlayed: 1,
       engineVersion: '1',
-      localPlayerId: 'p0',
       localDisplayName: 'Alice',
       localSeat: 0,
       players: {
-        0: { playerId: 'p0', displayName: 'Alice', isBot: false },
-        1: { playerId: 'b1', displayName: 'Aiko', isBot: true },
-        2: { playerId: 'b2', displayName: 'Bao', isBot: true },
-        3: { playerId: 'b3', displayName: 'Dao', isBot: true },
+        0: { displayName: 'Alice', isBot: false },
+        1: { displayName: 'Aiko', isBot: true },
+        2: { displayName: 'Bao', isBot: true },
+        3: { displayName: 'Dao', isBot: true },
       },
       finalScoreboard: { 0: 3, 1: 0, 2: 0, 3: 0 },
       rules: DEFAULT_RULES,
@@ -136,7 +135,7 @@ describe('replay/importFile', () => {
     const res = importReplayJsonText(compactJson, 10);
     expect(res.kind).toBe('ok');
     if (res.kind === 'ok') {
-      expect(res.record.header.matchCode).toBe('ABCDE');
+      expect(res.record.header.matchCode).toBe('SOLO');
       expect(res.record.frames).toEqual(rec.frames);
     }
     expect(listHeaders()).toHaveLength(1);

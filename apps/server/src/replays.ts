@@ -17,6 +17,7 @@ import {
   cloudReplayUploadSchema,
   hasControlCharacters,
   hasDangerousObjectKeys,
+  publicReplayHeader,
   sanitizeWireText,
 } from '@mahjong/protocol';
 import {
@@ -580,7 +581,8 @@ async function uploadReplay(
     });
   }
 
-  const { version, encoding, summary, compactFrames, record, title: explicitTitle } = parsed.data;
+  const { version, encoding, summary, compactFrames, title: explicitTitle } = parsed.data;
+  const record = { ...parsed.data.record, header: publicReplayHeader(parsed.data.record.header) };
   if (encoding === 'delta-v1') {
     if (
       typeof compactFrames === 'object' &&
@@ -1143,6 +1145,13 @@ function normalizeReplayEncodingHeader(value: unknown): 'delta-v1' | 'full' {
   return value === 'delta-v1' ? 'delta-v1' : 'full';
 }
 
+/** Rows stored before uploads were redacted still hold ids and room codes, so redact on read too. */
+function parseStoredPayload(raw: string): CloudReplayResponse['payload'] {
+  const payload = JSON.parse(raw) as CloudReplayResponse['payload'];
+  const { record } = payload;
+  return { ...payload, record: { ...record, header: publicReplayHeader(record.header) } };
+}
+
 async function fetchReplay(
   req: Request,
   id: string,
@@ -1257,7 +1266,7 @@ async function fetchReplay(
 
   let payload: CloudReplayResponse['payload'];
   try {
-    payload = JSON.parse(row.payload) as CloudReplayResponse['payload'];
+    payload = parseStoredPayload(row.payload);
   } catch (e) {
     logEvent('error', 'replay_corrupt_payload', { requestId, id, error: String(e) });
     return new Response(JSON.stringify({ error: 'corrupt replay payload' }), {
@@ -1418,9 +1427,9 @@ async function fetchReplayRaw(
     });
   }
 
-  let parsedRaw: unknown;
+  let payload: CloudReplayResponse['payload'];
   try {
-    parsedRaw = JSON.parse(row.payload);
+    payload = parseStoredPayload(row.payload);
   } catch (e) {
     logEvent('error', 'replay_corrupt_payload', { requestId, id, error: String(e) });
     return new Response(JSON.stringify({ error: 'corrupt replay payload' }), {
@@ -1429,16 +1438,11 @@ async function fetchReplayRaw(
     });
   }
 
-  const rawEncoding =
-    typeof parsedRaw === 'object' && parsedRaw !== null && !Array.isArray(parsedRaw)
-      ? normalizeReplayEncodingHeader((parsedRaw as { encoding?: unknown }).encoding)
-      : 'full';
-
-  return new Response(row.payload, {
+  return new Response(JSON.stringify(payload), {
     status: 200,
     headers: {
       ...rawHeaders,
-      'X-Replay-Encoding': rawEncoding,
+      'X-Replay-Encoding': normalizeReplayEncodingHeader(payload.encoding),
     },
   });
 }
