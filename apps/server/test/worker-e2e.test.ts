@@ -25,26 +25,6 @@ import {
 } from '@mahjong/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('partyserver', () => {
-  class MockServer {
-    ctx: unknown;
-    env: unknown;
-    name = '';
-    constructor(ctx: unknown, env: unknown) {
-      this.ctx = ctx;
-      this.env = env;
-    }
-    getConnection() {
-      return undefined;
-    }
-    getConnections() {
-      return [];
-    }
-    broadcast() {}
-  }
-  return { Server: MockServer, routePartykitRequest: async () => null };
-});
-
 import { LobbyRegistry } from '../src/LobbyRegistry.js';
 import worker, {
   type Env,

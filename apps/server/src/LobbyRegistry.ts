@@ -53,7 +53,6 @@ interface Entry {
 
 export class LobbyRegistry implements DurableObject {
   private entries = new Map<string, Entry>();
-  private readonly codeGenerator: () => string;
   private pruneStats: LobbyPruneStats = {
     totalStalePruned: 0,
     totalCapEvicted: 0,
@@ -64,9 +63,10 @@ export class LobbyRegistry implements DurableObject {
 
   constructor(
     private state: DurableObjectState,
-    codeGenerator: () => string = generateMatchCode,
+    /** The runtime always passes the env bindings second. */
+    _env?: unknown,
+    private readonly codeGenerator: () => string = generateMatchCode,
   ) {
-    this.codeGenerator = codeGenerator;
     state.blockConcurrencyWhile(async () => {
       const stored = await state.storage.list<Entry>();
       for (const [code, entry] of stored) this.entries.set(code, entry);

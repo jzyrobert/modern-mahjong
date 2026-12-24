@@ -27,6 +27,11 @@ interface ConnState {
   spectate?: boolean;
 }
 
+interface StoredRoom extends MatchSessionSnapshot {
+  /** Match code, so an alarm can name a cold room before a request or socket does. */
+  room?: string;
+}
+
 /** Lightweight in-memory operational counters per DO room (never persisted to DO storage). */
 export interface MatchRoomMetrics {
   messagesHandled: number;
@@ -87,10 +92,22 @@ export class MatchRoom extends Server {
   private rateLimitedCount = 0;
   private hibernationWakes = 0;
 
+  /**
+   * Match code, or `null` while nothing has named this instance yet:
+   * partyserver's own `name` throws until then.
+   */
+  private get code(): string | null {
+    try {
+      return this.name || null;
+    } catch {
+      return null;
+    }
+  }
+
   override async onStart(): Promise<void> {
     this.hibernationWakes += 1;
-    if (this.name) this.session.setExpectedMatchCode(this.name);
-    const snap = await this.ctx?.storage?.get<MatchSessionSnapshot>(STORAGE_KEY);
+    if (this.code) this.session.setExpectedMatchCode(this.code);
+    const snap = await this.ctx?.storage?.get<StoredRoom>(STORAGE_KEY);
     if (snap) {
       this.session.restore(snap);
       this.lastPersistedRevision = this.session.getStateRevision();
@@ -107,7 +124,7 @@ export class MatchRoom extends Server {
     }
     this.pruneStaleBuckets(liveIds);
     logEvent('info', 'room_start', {
-      room: this.name ?? null,
+      room: this.code,
       restored: Boolean(snap),
       liveConnections: live.length,
       diagnostics: this.session.getDiagnostics(),
@@ -119,18 +136,18 @@ export class MatchRoom extends Server {
 
   override onConnect(conn: Connection, ctx: ConnectionContext): void {
     void ctx;
-    if (this.name) this.session.setExpectedMatchCode(this.name);
+    if (this.code) this.session.setExpectedMatchCode(this.code);
     conn.send(JSON.stringify({ t: 'pong' } satisfies ServerMessage));
   }
 
   override async onMessage(conn: Connection, raw: WSMessage): Promise<void> {
     this.messagesHandled += 1;
-    if (this.name) this.session.setExpectedMatchCode(this.name);
+    if (this.code) this.session.setExpectedMatchCode(this.code);
     const now = Date.now();
     if (!this.allowMessage(conn.id, now, false)) {
       this.rateLimitedCount += 1;
       this.errorsReturned += 1;
-      logEvent('warn', 'rate_limited', { room: this.name ?? null, connId: conn.id, kind: 'ws' });
+      logEvent('warn', 'rate_limited', { room: this.code, connId: conn.id, kind: 'ws' });
       conn.send(
         JSON.stringify({
           t: 'error',
@@ -143,7 +160,7 @@ export class MatchRoom extends Server {
 
     if (byteLengthOf(raw) > MAX_WS_MESSAGE_BYTES) {
       this.errorsReturned += 1;
-      logEvent('warn', 'frame_too_large', { room: this.name ?? null, connId: conn.id });
+      logEvent('warn', 'frame_too_large', { room: this.code, connId: conn.id });
       conn.send(
         JSON.stringify({
           t: 'error',
@@ -175,7 +192,7 @@ export class MatchRoom extends Server {
     if (msgType === 'chat' && !this.allowMessage(conn.id, now, true)) {
       this.rateLimitedCount += 1;
       this.errorsReturned += 1;
-      logEvent('warn', 'rate_limited', { room: this.name ?? null, connId: conn.id, kind: 'chat' });
+      logEvent('warn', 'rate_limited', { room: this.code, connId: conn.id, kind: 'chat' });
       conn.send(
         JSON.stringify({
           t: 'error',
@@ -210,7 +227,7 @@ export class MatchRoom extends Server {
     this.dropSocketBuckets(conn.id);
     const outs = this.session.detachConnection(conn.id);
     logEvent('info', 'room_close', {
-      room: this.name ?? null,
+      room: this.code,
       connId: conn.id,
       diagnostics: this.session.getDiagnostics(),
       metrics: this.getRoomMetrics(),
@@ -223,7 +240,7 @@ export class MatchRoom extends Server {
     this.dropSocketBuckets(conn.id);
     const outs = this.session.detachConnection(conn.id);
     logEvent('warn', 'room_ws_error', {
-      room: this.name ?? null,
+      room: this.code,
       connId: conn.id,
       error: String(error),
       diagnostics: this.session.getDiagnostics(),
@@ -232,7 +249,28 @@ export class MatchRoom extends Server {
     if (!this.hasAnyConnection()) await this.unregisterFromLobbyRegistry();
   }
 
+  /**
+   * An alarm is often the first thing a hibernated room hears, before any request
+   * or socket has named it. Name it here, then let partyserver restore the session
+   * through `onStart()` before `onAlarm()` runs: skipping that step dispatches a
+   * blank session, which overwrites the stored match.
+   */
   override async alarm(): Promise<void> {
+    if (this.code === null) {
+      const stored = await this.ctx.storage.get<StoredRoom>(STORAGE_KEY);
+      const code = stored?.room ?? this.codeFromSockets();
+      if (code) await this.setName(code);
+    }
+    await super.alarm();
+  }
+
+  /** Rooms stored before their code was still carry it on every hibernated socket. */
+  private codeFromSockets(): string | null {
+    for (const conn of this.getConnections()) return conn.server;
+    return null;
+  }
+
+  override async onAlarm(): Promise<void> {
     this.sessionAlarmDeadline = null;
     this.pruneStaleBuckets();
     await this.dispatch(this.session.fireAlarm(Date.now()));
@@ -350,7 +388,7 @@ export class MatchRoom extends Server {
       this.generalBuckets.clear();
       this.chatBuckets.clear();
       logEvent('info', 'room_dissolved', {
-        room: this.name ?? null,
+        room: this.code,
         diagnostics: this.session.getDiagnostics(),
         metrics: this.getRoomMetrics(),
       });
@@ -370,7 +408,11 @@ export class MatchRoom extends Server {
     const rev = this.session.getStateRevision();
     if (rev === this.lastPersistedRevision) return;
     if (this.ctx?.storage?.put) {
-      await this.ctx.storage.put(STORAGE_KEY, this.session.snapshot());
+      const stored: StoredRoom = {
+        ...this.session.snapshot(),
+        ...(this.code !== null ? { room: this.code } : {}),
+      };
+      await this.ctx.storage.put(STORAGE_KEY, stored);
       this.lastPersistedRevision = rev;
     }
   }
@@ -387,7 +429,7 @@ export class MatchRoom extends Server {
     if (state.phase !== 'resolved' || !state.lastResult) return;
 
     const meta = this.session.getHandMetadata();
-    const room = this.name || null;
+    const room = this.code;
     const handKey = `srv:online:${room ?? 'unknown'}:${meta.publicHandSeed}:${meta.handNo}`;
     if (handKey === this.lastRecordedHandKey) return;
 
@@ -466,7 +508,7 @@ export class MatchRoom extends Server {
     }
 
     const meta = this.session.getHandMetadata();
-    const room = this.name || null;
+    const room = this.code;
     const matchKey = `srv:match:${room ?? 'unknown'}:${summary.matchLength}:${meta.publicHandSeed}:${summary.totalHands}`;
     if (matchKey === this.lastRecordedMatchKey) return;
 
@@ -535,7 +577,7 @@ export class MatchRoom extends Server {
 
   /** Build the enriched public lobby summary (with top-level rule metadata) for `LobbyRegistry`. */
   buildLobbySummary(): LobbySummary | null {
-    const code = this.name;
+    const code = this.code;
     if (!code) return null;
     const summary = this.session.publicSummary(code);
     if (!summary) return null;
@@ -555,7 +597,7 @@ export class MatchRoom extends Server {
    * transient failure retries on the next dispatch/alarm.
    */
   private async syncLobbyRegistry(): Promise<void> {
-    const code = this.name;
+    const code = this.code;
     if (!code) return;
     const summary = this.buildLobbySummary();
     const payload = summary === null ? null : JSON.stringify(summary);
@@ -591,7 +633,7 @@ export class MatchRoom extends Server {
   }
 
   private async unregisterFromLobbyRegistry(): Promise<void> {
-    const code = this.name;
+    const code = this.code;
     if (!code) return;
     const ok = await this.callLobbyRegistry('/unregister', { code });
     if (ok) {
@@ -615,7 +657,7 @@ export class MatchRoom extends Server {
       });
       if (!res.ok) {
         logEvent('warn', 'lobby_registry_error', {
-          room: this.name ?? null,
+          room: this.code,
           path,
           status: res.status,
         });
@@ -624,7 +666,7 @@ export class MatchRoom extends Server {
       return true;
     } catch (e) {
       logEvent('warn', 'lobby_registry_error', {
-        room: this.name ?? null,
+        room: this.code,
         path,
         error: String(e),
       });
