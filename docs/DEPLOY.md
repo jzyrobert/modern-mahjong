@@ -159,8 +159,9 @@ Worker endpoints & observability:
   per-IP sliding-window rate limiting (returns `429` + `Retry-After` on
   burst abuse; same limiter guards `POST /stats/event`).
 - `POST /replays` /
-  `GET /replays?q=&mode=&minFaan=&sort=recent|views&offset=&limit=` /
-  `GET`, `HEAD` & `DELETE /replays/:id` / `GET` & `HEAD /replays/:id/raw`
+  `GET /replays?q=&mode=&minFaan=&sort=recent|views|faan&offset=&limit=` /
+  `GET`, `HEAD` & `DELETE /replays/:id` / `GET` & `HEAD /replays/:id/meta` /
+  `GET` & `HEAD /replays/:id/raw`
   — cloud replay share links stored in D1
   (`0003_replays.sql` + `0004_replay_delete_token.sql`, 256 KiB streaming
   cap supporting both legacy `full` and compact `delta-v1` envelopes with
@@ -175,9 +176,14 @@ Worker endpoints & observability:
   15 s per-`(IP, SHA-256)` double-click upload deduplication
   returning `200` with existing ID, validated query bounds
   `limit <= 50` / `offset <= 10_000` / `q.length <= 120` + SQLite/D1
-  `?mode=solo|online|lan` & `?minFaan=0..100` filters, batched
+  `?mode=solo|online|lan` & `?minFaan=0..100` filters + `?sort=faan`
+  (highest winning faan across `delta-v1` & `full` payloads with
+  deterministic tie-breaking), batched
   `SELECT COUNT(*)` pagination returning exact `totalCount` & `hasMore`
-  with lightweight `handsCount`/`maxFaan`/`mode` extraction, strong `ETag`
+  with lightweight `handsCount`/`maxFaan`/`mode` extraction, lightweight
+  `GET`/`HEAD`/`OPTIONS /replays/:id/meta` zero-payload metadata endpoint
+  (`ETag`/`304`, `Cache-Control: public, max-age=30`, `X-Replay-Encoding`,
+  zero view increment), strong `ETag`
   + `If-None-Match` (incl. `*`) → `304 Not Modified` short-circuit before
   D1, bounded 60 s per-`(IP, replayId)` view-count deduplication,
   `HEAD /replays/:id` probe without incrementing views (with

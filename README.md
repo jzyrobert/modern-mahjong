@@ -26,7 +26,8 @@ packages/
                   # compareDiscardCandidates / fog-of-war safe
                   # `compareClaimDecision` side-by-side claim comparator /
                   # 4-pillar `buildPlayerReportCard` & drill recommender
-                  # (`report-card.ts`) /
+                  # (`report-card.ts`) / auto-detected `extractMatchHighlights`
+                  # clutch moment extractor (`highlights.ts`) /
                   # fog-of-war safe `simulateDiscardOutcome` next-draw
                   # probability simulator / buildDecisionHeatmap / compareSeatAccuracy /
                   # evaluateHandEfficiency), compact hand notation
@@ -57,6 +58,8 @@ packages/
                   # `lobbySummarySchema`, `lobbyRoomPreviewResponseSchema` &
                   # `normalizeMatchCode`, `REPLAY_MAX_BYTES = 256 KiB`,
                   # `cloudReplayListResponseSchema` (`totalCount`/`hasMore`),
+                  # `CLOUD_REPLAY_SORTS` (`recent`/`views`/`faan`),
+                  # `cloudReplayMetaResponseSchema`,
                   # `cloudReplayDeleteResponseSchema` (optional `deleteToken`), &
                   # compact `delta-v1` replay upload schema (`encoding`,
                   # `summary`, `compactFrames`), strict zod schemas
@@ -100,8 +103,9 @@ apps/
                   # deletion via `0004_replay_delete_token.sql`, +
                   # `GET`/`HEAD /replays/:id/raw`
                   # download with `Content-Disposition`, `X-Replay-Encoding`,
-                  # & `ETag`/`304`) with
-                  # `?mode=`/`?minFaan=`/`?q=`/`?sort=` filters (with SQL
+                  # & `ETag`/`304`, + lightweight `GET`/`HEAD /replays/:id/meta`
+                  # zero-payload metadata route) with
+                  # `?mode=`/`?minFaan=`/`?q=`/`?sort=recent|views|faan` filters (with SQL
                   # `COALESCE` parity across `full` & `delta-v1` envelopes up to
                   # `256 KiB` + server-side `validateCompactFrameStream` upload
                   # guard), 15s SHA-256 double-click upload dedup, view dedup,
@@ -150,7 +154,8 @@ apps/
                   # next-draw probability & what-if discard explorer, shareable
                   # `/calculator?h=...` deep links with `+ <tile>` & situational
                   # param support, compact notation & 34-tile palette), `/learn`
-                  # (beginner course), `/tiles` (pocket tile guide + searchable
+                  # (3-locale beginner course with `"What's Next"` bridge to
+                  # `/puzzle` & `/calculator`), `/tiles` (pocket tile guide + searchable
                   # HK scoring patterns reference), `/replays`
                   # (Local + Community shared replays browser with Mode & Min-Faan
                   # filter chips, total count indicator, `"Load more"` pagination,
