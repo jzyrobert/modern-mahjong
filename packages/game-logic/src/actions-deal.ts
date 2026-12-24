@@ -123,6 +123,7 @@ export function startHand(
   dealerInput: Seat | undefined,
   prevailingWindInput?: Wind,
   nowMs?: number,
+  shuffledWall?: readonly Tile[],
 ): { state: GameState; events: Event[] } {
   if (prev.phase !== 'waiting' && prev.phase !== 'resolved') {
     throw new IllegalActionError('PHASE', 'cannot start a new hand while one is in progress');
@@ -156,7 +157,7 @@ export function startHand(
   ) {
     prevailingWind = nextWind(prev.prevailingWind);
   }
-  const wall = shuffle(buildWall(), seed);
+  const wall = shuffledWall ? [...shuffledWall] : shuffle(buildWall(), seed);
   // Last 14 tiles are the dead wall (gang replacements).
   const deadWall = wall.splice(wall.length - 14, 14);
 

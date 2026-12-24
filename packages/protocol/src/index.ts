@@ -177,8 +177,11 @@ export interface PublicPlayer {
   botKind?: BotKind;
 }
 
-/** Wire `startHand` action allowing an optional `resetMatch` flag for rematches. */
-export type WireStartHandAction = Extract<Action, { t: 'startHand' }> & {
+/**
+ * Wire `startHand` action allowing an optional `resetMatch` flag for rematches.
+ * `seed` only matters to solo games: a server deals a wall of its own.
+ */
+export type WireStartHandAction = Omit<Extract<Action, { t: 'startHand' }>, 'wall'> & {
   /** Reset scoreboard, match stats, prevailing wind, and hand counter for a fresh rematch. */
   resetMatch?: boolean;
 };

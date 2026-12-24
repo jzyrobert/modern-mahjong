@@ -46,7 +46,14 @@ function legacyReduce(
 ): { state: GameState; events: Event[] } {
   switch (action.t) {
     case 'startHand':
-      return startHand(state, action.seed, action.dealer, action.prevailingWind, nowMs);
+      return startHand(
+        state,
+        action.seed,
+        action.dealer,
+        action.prevailingWind,
+        nowMs,
+        action.wall,
+      );
     case 'setRules':
       return setRules(state, action.rules);
     case 'draw':

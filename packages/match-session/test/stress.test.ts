@@ -5,9 +5,9 @@ import {
   CURRENT_SNAPSHOT_VERSION,
   LanHostBridge,
   type LanHostBridgeNative,
-  MatchSession,
   type Outbound,
 } from '../src/index.js';
+import { MatchSession } from './_session.js';
 
 const CLEAN_WIN_HAND: Tile[] = [
   { kind: 'suit', suit: 'man', rank: 1, copy: 0 },
