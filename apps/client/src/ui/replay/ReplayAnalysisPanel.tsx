@@ -7,7 +7,6 @@ import {
   analyzeDiscardDecision,
   compareSeatAccuracy,
   sameFace,
-  seatWindFor,
   sortHand,
   tileId,
   tileLabel,
@@ -19,7 +18,7 @@ import { useI18n } from '../../i18n';
 import { usePlayback } from '../../replay/playback';
 import { Modal } from '../Modal';
 import { Tile } from '../Tile';
-import { buildCalculatorPathFromHand } from '../calculator/calculatorHelpers';
+import { buildCalculatorPathFromState } from '../calculator/calculatorHelpers';
 import { SheetBody } from '../match/SheetBody';
 import { isWideSheetViewport } from '../match/sheetLayout';
 import { GLASS_SHEET } from '../match/sheetTheme';
@@ -197,22 +196,9 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
 
   const openSelectedHandInCalculator = () => {
     if (!state || !canOpenInCalculator) return;
-    const winResult =
-      state.lastResult?.kind === 'win' && state.lastResult.winner === selectedSeat
-        ? state.lastResult
-        : undefined;
-    const path = buildCalculatorPathFromHand({
-      concealed: state.hands[selectedSeat],
-      melds: state.melds[selectedSeat],
-      ...(winResult ? { winningTile: winResult.tile, selfDraw: winResult.selfDraw } : {}),
-      seatWind: seatWindFor(selectedSeat, state.dealer),
-      prevailingWind: state.prevailingWind,
-      extendedYaku: Boolean(state.rules.extendedYaku),
-      hkExponential: state.rules.payoutMode === 'hk-exponential',
-    });
     pause();
     onClose();
-    router.push(path as Href);
+    router.push(buildCalculatorPathFromState(state, selectedSeat) as Href);
   };
 
   const jumpNextDecision = () => {

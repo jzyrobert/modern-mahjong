@@ -119,7 +119,11 @@ describe('stats aggregation', () => {
     });
 
     const summary = await getSummary(env);
-    expect(summary).toMatchObject({ players: 4, newPlayers: 4 });
+    expect(summary).toMatchObject({
+      players: 4,
+      newPlayers: 4,
+      winBreakdown: { tsumo: 1, ron: 0, draw: 1, total: 2 },
+    });
     expect(summary.hands).toEqual(
       expect.arrayContaining([
         {
@@ -195,6 +199,7 @@ describe('stats aggregation', () => {
     });
 
     const summary = await getSummary(env);
+    expect(summary.winBreakdown).toEqual({ tsumo: 1, ron: 1, draw: 1, total: 3 });
     expect(summary.hands.find((r) => r.mode === 'solo')).toEqual({
       mode: 'solo',
       reports: 2,
@@ -281,10 +286,16 @@ describe('stats aggregation', () => {
     expect(html).toContain('Avg replay size');
     expect(html).toContain('avgReplayBytes');
     expect(html).toContain('fmtBytes');
+    expect(html).toContain('buildWinBreakdownCard');
+    expect(html).toContain('Win breakdown');
+    expect(html).toContain('Self-draw (Tsumo)');
+    expect(html).toContain('Discard win (Ron)');
+    expect(html).toContain('Drawn game');
+    expect(html).toContain('d.winBreakdown');
   });
 
   it('includes shared replay totals in /stats/summary with graceful fallback when replays table is absent', async () => {
-    // Without 0003_replays.sql applied, /stats/summary still succeeds and returns 0 replay metrics.
+    // Without 0003_replays.sql applied, /stats/summary still succeeds and returns 0 replay & winBreakdown metrics.
     const fallback = await getSummary(env, 30);
     expect(fallback).toMatchObject({
       totalReplays: 0,
@@ -294,6 +305,7 @@ describe('stats aggregation', () => {
       totalReplayViews: 0,
       totalReplayBytes: 0,
       avgReplayBytes: 0,
+      winBreakdown: { tsumo: 0, ron: 0, draw: 0, total: 0 },
     });
 
     // Apply 0003_replays.sql and seed a recent delta-v1 replay, an older legacy replay, and a corrupt row.

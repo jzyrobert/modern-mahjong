@@ -1,3 +1,4 @@
+import { rawFaan } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
 import {
   evaluateCalculatorNotation,
@@ -48,6 +49,7 @@ describe('scoreQuizHelpers', () => {
     for (const locale of ['en', 'zh-HK', 'zh-Hans'] as const) {
       const badges = buildScoreQuizContextBadges(quiz, locale);
       expect(badges.length).toBeGreaterThanOrEqual(3);
+      expect(badges.some((b) => b.includes('13'))).toBe(true);
       for (const b of badges) {
         expect(b.trim().length).toBeGreaterThan(0);
       }
@@ -65,6 +67,24 @@ describe('scoreQuizHelpers', () => {
         expect(ev.result.faan).toBe(quiz.correctFaan);
       }
     }
+  });
+
+  it('scores every quiz of the year identically in /calculator, limit hands included', () => {
+    let limitHands = 0;
+    for (let day = 0; day < 366; day++) {
+      const date = new Date(Date.UTC(2026, 11, 1 + day)).toISOString().slice(0, 10);
+      // Index 2 is the first practice deal: the screen's counter starts at 1 and is bumped per tap.
+      for (const quiz of [buildDailyScoreQuiz(date), buildPracticeScoreQuiz(date, 2)]) {
+        const parsed = parseCalculatorSearchParams(
+          buildScoreQuizCalculatorPath(quiz).slice('/calculator'.length),
+        );
+        const ev = evaluateCalculatorNotation(parsed.notation ?? '', parsed.context);
+        const result = ev.kind === 'ok' && ev.result.mode === 'win' ? ev.result : null;
+        expect(result?.faan, `${quiz.seedKey} (${quiz.featuredRule})`).toBe(quiz.correctFaan);
+        if (rawFaan(quiz.breakdown) > quiz.correctFaan) limitHands++;
+      }
+    }
+    expect(limitHands).toBeGreaterThan(50);
   });
 
   it('preserves exact faan and situational bonuses across 60 seeds via /calculator deep links', () => {
@@ -94,14 +114,7 @@ describe('scoreQuizHelpers', () => {
       if (ev.kind === 'ok') {
         expect(ev.result.mode, `seed ${i} (${quiz.featuredRule})`).toBe('win');
         if (ev.result.mode === 'win') {
-          const cappedFaan =
-            quiz.rules.faanMax !== undefined
-              ? Math.min(ev.result.faan, quiz.rules.faanMax)
-              : ev.result.faan;
-          expect(cappedFaan, `seed ${i} (${quiz.featuredRule})`).toBe(quiz.correctFaan);
-          if (quiz.correctFaan < 13) {
-            expect(ev.result.faan, `seed ${i} (${quiz.featuredRule})`).toBe(quiz.correctFaan);
-          }
+          expect(ev.result.faan, `seed ${i} (${quiz.featuredRule})`).toBe(quiz.correctFaan);
           expect(
             ev.result.entries.map((e) => `${e.name}:${e.faan}`),
             `seed ${i} (${quiz.featuredRule})`,

@@ -25,26 +25,6 @@ import {
 } from '@mahjong/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('partyserver', () => {
-  class MockServer {
-    ctx: unknown;
-    env: unknown;
-    name = '';
-    constructor(ctx: unknown, env: unknown) {
-      this.ctx = ctx;
-      this.env = env;
-    }
-    getConnection() {
-      return undefined;
-    }
-    getConnections() {
-      return [];
-    }
-    broadcast() {}
-  }
-  return { Server: MockServer, routePartykitRequest: async () => null };
-});
-
 import { LobbyRegistry } from '../src/LobbyRegistry.js';
 import worker, {
   type Env,
@@ -334,6 +314,8 @@ describe('full-worker end-to-end integration (index.ts + real LobbyRegistry DO +
     expect(lobSummaryGet.status).toBe(200);
     assertHardenedHeaders(lobSummaryGet, 'ray-lob-sum-get');
     expect(lobSummaryGet.headers.get('Cache-Control')).toBe('public, max-age=5');
+    const lobSummaryEtag = lobSummaryGet.headers.get('ETag');
+    expect(lobSummaryEtag).toBeTruthy();
     expect(lobbyAggregateSchema.parse(await lobSummaryGet.json())).toEqual({
       openLobbies: 1,
       activeMatches: 1,
@@ -341,9 +323,19 @@ describe('full-worker end-to-end integration (index.ts + real LobbyRegistry DO +
       totalViewers: 5,
     });
 
+    const lobSummary304 = await call(
+      '/lobbies/summary',
+      { headers: { 'If-None-Match': lobSummaryEtag! } },
+      'ray-lob-sum-304',
+    );
+    expect(lobSummary304.status).toBe(304);
+    assertHardenedHeaders(lobSummary304, 'ray-lob-sum-304');
+    expect(lobSummary304.headers.get('ETag')).toBe(lobSummaryEtag);
+
     const lobSummaryHead = await call('/lobbies/summary', { method: 'HEAD' }, 'ray-lob-sum-head');
     expect(lobSummaryHead.status).toBe(200);
     assertHardenedHeaders(lobSummaryHead, 'ray-lob-sum-head');
+    expect(lobSummaryHead.headers.get('ETag')).toBe(lobSummaryEtag);
     expect(await lobSummaryHead.text()).toBe('');
 
     // Single-room preview (`GET`/`HEAD`/`OPTIONS /lobbies/:code`) through full Worker + real LobbyRegistry DO.
@@ -351,13 +343,24 @@ describe('full-worker end-to-end integration (index.ts + real LobbyRegistry DO +
     expect(previewGet.status).toBe(200);
     assertHardenedHeaders(previewGet, 'ray-lob-prev-get');
     expect(previewGet.headers.get('Cache-Control')).toBe('public, max-age=3');
+    const previewEtag = previewGet.headers.get('ETag');
+    expect(previewEtag).toBeTruthy();
     const previewData = lobbyRoomPreviewResponseSchema.parse(await previewGet.json());
     expect(previewData.lobby.code).toBe('ABCDE');
+
+    const preview304 = await call(
+      '/lobbies/abcde',
+      { headers: { 'If-None-Match': previewEtag! } },
+      'ray-lob-prev-304',
+    );
+    expect(preview304.status).toBe(304);
+    assertHardenedHeaders(preview304, 'ray-lob-prev-304');
 
     const previewHead = await call('/lobbies/ABCDE', { method: 'HEAD' }, 'ray-lob-prev-head');
     expect(previewHead.status).toBe(200);
     assertHardenedHeaders(previewHead, 'ray-lob-prev-head');
     expect(previewHead.headers.get('Cache-Control')).toBe('public, max-age=3');
+    expect(previewHead.headers.get('ETag')).toBe(previewEtag);
     expect(await previewHead.text()).toBe('');
 
     const previewMiss = await call('/lobbies/ZZZZZ', {}, 'ray-lob-prev-miss');
@@ -415,8 +418,13 @@ describe('full-worker end-to-end integration (index.ts + real LobbyRegistry DO +
     assertHardenedHeaders(statsGet, 'ray-stats-get');
     const statsEtag = statsGet.headers.get('ETag');
     expect(statsEtag).toBeTruthy();
-    const statsData = (await statsGet.json()) as { players: number; totalReplays: number };
+    const statsData = (await statsGet.json()) as {
+      players: number;
+      totalReplays: number;
+      winBreakdown: { tsumo: number; ron: number; draw: number; total: number };
+    };
     expect(statsData.players).toBe(1);
+    expect(statsData.winBreakdown).toEqual({ tsumo: 1, ron: 0, draw: 0, total: 1 });
 
     const stats304 = await call(
       '/stats/summary?days=30',
@@ -495,11 +503,22 @@ describe('full-worker end-to-end integration (index.ts + real LobbyRegistry DO +
     );
     expect(replayList.status).toBe(200);
     assertHardenedHeaders(replayList, 'ray-rep-list');
+    const replayListEtagVal = replayList.headers.get('ETag');
+    expect(replayListEtagVal).toBeTruthy();
     const listData = (await replayList.json()) as {
       replays: Array<{ id: string; maxFaan: number }>;
     };
     expect(listData.replays).toHaveLength(1);
     expect(listData.replays[0]).toMatchObject({ id: created.id, maxFaan: 7 });
+
+    const replayList304 = await call(
+      '/replays?mode=online&minFaan=7&sort=recent&q=flush',
+      { headers: { 'If-None-Match': replayListEtagVal! } },
+      'ray-rep-list-304',
+    );
+    expect(replayList304.status).toBe(304);
+    assertHardenedHeaders(replayList304, 'ray-rep-list-304');
+    expect(replayList304.headers.get('ETag')).toBe(replayListEtagVal);
 
     const replayGet = await call(
       `/replays/${created.id}`,

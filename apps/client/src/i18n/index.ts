@@ -293,6 +293,9 @@ export interface MessageCatalog {
   calcPrevailingWind: string;
   calcExtendedYaku: string;
   calcHkExponential: string;
+  calcFaanMin: string;
+  calcFaanCap: string;
+  calcNoFaanCap: string;
   calcPaletteLabel: string;
   calcModeWin: string;
   calcModeWaiting: string;
@@ -697,6 +700,9 @@ const EN: MessageCatalog = {
   calcPrevailingWind: 'Prevailing wind',
   calcExtendedYaku: 'Extended HK yaku',
   calcHkExponential: 'HK 2^faan',
+  calcFaanMin: 'Min faan',
+  calcFaanCap: 'Faan cap',
+  calcNoFaanCap: 'No cap',
   calcPaletteLabel: 'Tile palette (tap to add)',
   calcModeWin: 'Winning hand',
   calcModeWaiting: '13-tile hand',
@@ -1081,6 +1087,9 @@ const ZH_HK: MessageCatalog = {
   calcPrevailingWind: '圈風',
   calcExtendedYaku: '擴展港式番種',
   calcHkExponential: '港式 2^番計分',
+  calcFaanMin: '起糊番數',
+  calcFaanCap: '封頂番數',
+  calcNoFaanCap: '不封頂',
   calcPaletteLabel: '選牌盤（點選加入）',
   calcModeWin: '食糊牌型',
   calcModeWaiting: '13 隻手牌',
@@ -1462,6 +1471,9 @@ const ZH_HANS: MessageCatalog = {
   calcPrevailingWind: '圈风',
   calcExtendedYaku: '扩展港式番种',
   calcHkExponential: '港式 2^番计分',
+  calcFaanMin: '起和番数',
+  calcFaanCap: '封顶番数',
+  calcNoFaanCap: '不封顶',
   calcPaletteLabel: '选牌盘（点击加入）',
   calcModeWin: '和牌牌型',
   calcModeWaiting: '13 张手牌',

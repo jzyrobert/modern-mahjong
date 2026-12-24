@@ -7,7 +7,14 @@ import {
 } from './danger.js';
 import { ukeire } from './heuristic.js';
 import { shanten, specialShapeOptionsFromRules } from './shanten.js';
-import { type FaanBreakdown, type GameState, SEATS, type Seat } from './state.js';
+import {
+  type FaanBreakdown,
+  type GameState,
+  HK_LIMIT_FAAN,
+  SEATS,
+  type Seat,
+  faanCapOf,
+} from './state.js';
 import { type Tile, faceKey, sameFace, tileLabel } from './tiles.js';
 
 export type MatchHighlightKind =
@@ -169,7 +176,8 @@ export function extractMatchHighlights(
             faan: winInfo.faan,
           });
         } else if (winInfo.faan >= bigHandMinFaan) {
-          const isLimit = winInfo.faan >= (curr.state.rules.faanMax ?? 13) || winInfo.faan >= 10;
+          const isLimit =
+            winInfo.faan >= (faanCapOf(curr.state.rules) ?? HK_LIMIT_FAAN) || winInfo.faan >= 10;
           const importance = clampImportance(72 + Math.min(26, winInfo.faan * 2));
           rawHighlights.push({
             id: makeHighlightId(handNumber, 'big-hand', frameIndex, winInfo.winner),

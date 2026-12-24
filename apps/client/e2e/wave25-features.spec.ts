@@ -1,4 +1,4 @@
-import { expect, test } from './_helpers';
+import { expect, pinPuzzleDate, test } from './_helpers';
 
 /**
  * End-to-end coverage for Wave 25 user-facing features (PR #551):
@@ -18,6 +18,7 @@ test.describe('Wave 25 features: /puzzle Score the Hand quiz & corrupt delta-v1 
   test('/puzzle "Score the Hand!" grades faan choices, expands explanations & switches to Practice', async ({
     page,
   }) => {
+    await pinPuzzleDate(page);
     const errors: string[] = [];
     page.on('console', (m) => {
       if (m.type() === 'error') errors.push(m.text());

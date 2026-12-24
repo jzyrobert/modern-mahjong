@@ -11,6 +11,7 @@ import { useState } from 'react';
 import { Text, View, useWindowDimensions } from 'react-native';
 import { useI18n } from '../../i18n';
 import { Tile } from '../Tile';
+import { buildCalculatorPathFromHand } from '../calculator/calculatorHelpers';
 import { formatWaitShapeBadge } from '../match/waitShapeLabels';
 import { GoldButton } from '../menu/MenuButtons';
 import { MENU, TYPE } from '../menu/theme';
@@ -110,7 +111,7 @@ export function WaitChallenge({
           daily={daily}
           drill={drill}
           onNext={onNext}
-          hand={puzzle.hand}
+          calculatorPath={buildCalculatorPathFromHand({ concealed: puzzle.hand })}
         >
           <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
             {puzzle.waits.map((w) => (

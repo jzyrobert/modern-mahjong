@@ -16,7 +16,10 @@ export type MatchLength = 'endless' | 'east' | 'full';
 export interface RuleConfig {
   /** Minimum faan to declare a win. */
   faanMin: 0 | 1 | 3 | 5;
-  /** Optional maximum faan cap (e.g. 8, 10, or 13 limit). Unset = uncapped. */
+  /**
+   * Optional maximum faan cap (e.g. 8, 10, or 13 limit). Unset or
+   * `>= FAAN_UNCAPPED` means no cap; read it through `faanCapOf`.
+   */
   faanMax?: number;
   /** Allow seven-pairs winning shape. */
   allowSevenPairs: boolean;
@@ -31,7 +34,7 @@ export interface RuleConfig {
    * Scoreboard payout formula:
    *  - `'linear'` (default when unset): winner gains `+faan` directly.
    *  - `'hk-exponential'`: zero-sum HK exponential table (`2^faan`, capped at
-   *    `faanMax ?? 13`) with loser deductions.
+   *    `faanCapOf(rules) ?? HK_LIMIT_FAAN`) with loser deductions.
    */
   payoutMode?: PayoutMode;
   /**
@@ -104,6 +107,20 @@ export function soloRulesFrom(base: RuleConfig = DEFAULT_RULES): RuleConfig {
 }
 
 export const FAAN_OPTIONS: readonly RuleConfig['faanMin'][] = [0, 1, 3, 5] as const;
+
+/**
+ * Explicit "No cap" value for `faanMax`. Clearing an optional field cannot
+ * travel over the wire, so the lobby sends the protocol's ceiling instead.
+ */
+export const FAAN_UNCAPPED = 100;
+
+/** Limit-hand faan of the HK exponential payout table when the table sets no cap. */
+export const HK_LIMIT_FAAN = 13;
+
+/** The table's faan cap, or `null` when it plays uncapped. */
+export function faanCapOf(rules: Pick<RuleConfig, 'faanMax'>): number | null {
+  return rules.faanMax === undefined || rules.faanMax >= FAAN_UNCAPPED ? null : rules.faanMax;
+}
 
 export type Claim =
   | { kind: 'pass' }
@@ -373,7 +390,8 @@ export function nextRoundState(state: GameState): NextRoundInfo {
 /**
  * Compute per-seat scoreboard deltas for a completed win under `rules`.
  * - `'linear'` (default): winner receives `+faan`, others `0`.
- * - `'hk-exponential'`: zero-sum transfer using `base = 2^min(faan, faanMax ?? 13)`.
+ * - `'hk-exponential'`: zero-sum transfer using
+ *   `base = 2^min(faan, faanCapOf(rules) ?? HK_LIMIT_FAAN)`.
  *   - self-draw: each opponent pays `-base`, winner gets `+3 * base`.
  *   - discard win (`discarderPaysAll !== false`): discarder pays `-2 * base`, winner gets `+2 * base`.
  *   - discard win (`discarderPaysAll === false`): discarder pays `-2 * base`, other two pay `-base`, winner gets `+4 * base`.
@@ -388,7 +406,7 @@ export function computeHandPayout(
     deltas[win.winner] = win.faan;
     return deltas;
   }
-  const cap = rules.faanMax ?? 13;
+  const cap = faanCapOf(rules) ?? HK_LIMIT_FAAN;
   const effectiveFaan = Math.max(0, Math.min(win.faan, cap));
   const base = 2 ** effectiveFaan;
   if (win.selfDraw) {
