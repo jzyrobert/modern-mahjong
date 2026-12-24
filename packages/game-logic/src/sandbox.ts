@@ -8,6 +8,8 @@ import { type WinningHandDecomposition, decomposeWinningHand } from './decomposi
 import type { Meld } from './hand.js';
 import { removeFirstFace } from './hand.js';
 import { ALL_FACES, type DiscardScore, ukeire, waitTiles } from './heuristic.js';
+import { formatHandNotation } from './notation.js';
+import { EXTENDED_YAKU_RULE_NAMES, findScoringRule } from './scoring-catalog.js';
 import {
   type TenpaiWaitEntry,
   type WaitShapeInfo,
@@ -15,7 +17,7 @@ import {
   scoreHand,
   tenpaiWaitBreakdown,
 } from './scoring.js';
-import { isWinning, shanten, specialShapeOptionsFromRules } from './shanten.js';
+import { isWinning, sevenPairsShanten, shanten, specialShapeOptionsFromRules } from './shanten.js';
 import {
   DEFAULT_RULES,
   type FaanBreakdown,
@@ -25,7 +27,19 @@ import {
   computeHandPayout,
   emptyState,
 } from './state.js';
-import { type Tile, WINDS, type Wind, faceKey } from './tiles.js';
+import {
+  DRAGONS,
+  HONORS,
+  type Honor,
+  SUITS,
+  type Suit,
+  type Tile,
+  WINDS,
+  type Wind,
+  faceKey,
+} from './tiles.js';
+
+export type BlessingContext = 'heaven' | 'earth' | 'man';
 
 export interface CustomHandInput {
   /** Concealed tiles in hand (13 tiles for waiting/with `winningTile`, or 14 tiles directly). */
@@ -50,6 +64,12 @@ export interface CustomHandInput {
   lastTile?: boolean;
   /** Consecutive kong-replacement draws (`1` = 槓上開花, `2` = 槓上槓). Defaults to `0`. */
   gangReplacementCount?: number;
+  /**
+   * Optional opening-turn blessing context for modeling `天糊` (`'heaven'`),
+   * `地糊` (`'earth'`), or `人糊` (`'man'`). Omitted by default so regular
+   * calculator hands never pick up spurious opening-turn blessings.
+   */
+  blessing?: BlessingContext;
 }
 
 export interface HandUpgradeInput {
@@ -150,16 +170,25 @@ export function evaluateCustomHand(input: CustomHandInput): CustomHandEvaluation
   const effectiveLen = fullConcealed.length + melds.length * 3;
 
   // Build a mid-hand synthetic state (2 neutral non-wait discards in `winnerSeat`'s
-  // river prevent spurious 天糊/地糊/人糊 bonuses without affecting any wait's live copies).
+  // river prevent spurious 天糊/地糊/人糊 bonuses without affecting any wait's live copies,
+  // unless an explicit `input.blessing` context is requested).
   const buildSyntheticState = (
     concealedTiles: readonly Tile[],
     excludeFaces: Set<number>,
   ): GameState => {
     const filler = pickFillerFace(excludeFaces);
     const discards: Record<Seat, Tile[]> = { 0: [], 1: [], 2: [], 3: [] };
-    discards[winnerSeat] = [filler, { ...filler, copy: 1 }];
-    if (input.visible && input.visible.length > 0) {
-      discards[otherSeat] = [...input.visible];
+    if (input.blessing === 'heaven') {
+      // Dealer wins on opening draw with zero discards on table.
+    } else if (input.blessing === 'earth') {
+      discards[0] = [input.winningTile ?? filler];
+    } else if (input.blessing === 'man') {
+      discards[0] = [filler];
+    } else {
+      discards[winnerSeat] = [filler, { ...filler, copy: 1 }];
+      if (input.visible && input.visible.length > 0) {
+        discards[otherSeat] = [...input.visible];
+      }
     }
     const hands: Record<Seat, Tile[]> = { 0: [], 1: [], 2: [], 3: [] };
     hands[winnerSeat] = [...concealedTiles];
@@ -427,4 +456,354 @@ export function suggestHandUpgrades(input: HandUpgradeInput): HandUpgradeSuggest
   });
 
   return upgrades.slice(0, maxSuggestions);
+}
+
+export type OpeningPlanKind =
+  | 'flush-push'
+  | 'seven-pairs'
+  | 'yakuhai-speed'
+  | 'pinfu-flow'
+  | 'all-triplets'
+  | 'flexible-standard';
+
+export interface OpeningHandOptions {
+  /** Player's seat wind (defaults to `'E'`). */
+  seatWind?: Wind;
+  /** Prevailing round wind (defaults to `'E'`). */
+  roundWind?: Wind;
+  /** Optional table rule overrides merged onto `DEFAULT_RULES`. */
+  rules?: Partial<RuleConfig>;
+}
+
+export interface OpeningHandPlan {
+  /** Shanten of the opening hand under `rules`. */
+  shanten: number;
+  /** Distinct tile faces appearing 2+ times (pairs, triplets, or quads). */
+  pairCount: number;
+  /** Suit with the most tiles in hand, or `null` when the hand contains no suit tiles. */
+  dominantSuit: Suit | null;
+  /** Count of tiles in `dominantSuit` (`0` when `dominantSuit === null`). */
+  dominantSuitCount: number;
+  /** Total honor tiles (`E/S/W/N/Z/F/B`) in hand. */
+  honorCount: number;
+  /** Distinct value honors (dragons, `seatWind`, `roundWind`) held as pairs or triplets. */
+  yakuhaiPairs: Honor[];
+  /** Recommended opening game plan for this starting hand. */
+  recommendedPlan: OpeningPlanKind;
+  /** Short strategic headline for the opening hand. */
+  headline: string;
+  /** 2–3 deterministic tactical tips tailored to the opening hand. */
+  tips: string[];
+  /** Realistic faan ceiling achievable along the recommended plan. */
+  estimatedFaanCeiling: number;
+}
+
+const DRAGON_SET: ReadonlySet<Honor> = new Set(DRAGONS);
+
+const SUIT_LABEL: Readonly<Record<Suit, string>> = {
+  man: 'Characters (萬)',
+  pin: 'Dots (筒)',
+  sou: 'Bamboo (索)',
+};
+
+/**
+ * Analyze a 13- or 14-tile opening hand and recommend a clear Hong Kong Mahjong
+ * game plan (`flush-push`, `seven-pairs`, `yakuhai-speed`, `pinfu-flow`,
+ * `all-triplets`, or `flexible-standard`) with actionable opening tips and
+ * estimated faan ceiling.
+ */
+export function analyzeOpeningHand(
+  hand: readonly Tile[],
+  options?: OpeningHandOptions,
+): OpeningHandPlan {
+  const rules: RuleConfig = { ...DEFAULT_RULES, ...options?.rules };
+  const seatWind: Wind = options?.seatWind ?? 'E';
+  const roundWind: Wind = options?.roundWind ?? 'E';
+  const special = specialShapeOptionsFromRules(rules);
+
+  const counts = new Uint8Array(34);
+  const suitCounts: Record<Suit, number> = { man: 0, pin: 0, sou: 0 };
+  let honorCount = 0;
+
+  for (const t of hand) {
+    counts[faceKey(t)]!++;
+    if (t.kind === 'suit') suitCounts[t.suit]++;
+    else honorCount++;
+  }
+
+  let dominantSuit: Suit | null = null;
+  let dominantSuitCount = 0;
+  for (const s of SUITS) {
+    if (suitCounts[s] > dominantSuitCount) {
+      dominantSuitCount = suitCounts[s];
+      dominantSuit = s;
+    }
+  }
+
+  let pairCount = 0;
+  let tripletCount = 0;
+  for (let k = 0; k < 34; k++) {
+    const c = counts[k]!;
+    if (c >= 2) pairCount++;
+    if (c >= 3) tripletCount++;
+  }
+
+  const yakuhaiPairs: Honor[] = [];
+  for (const honor of HONORS) {
+    const isValue = DRAGON_SET.has(honor) || honor === seatWind || honor === roundWind;
+    if (!isValue) continue;
+    const k = faceKey({ kind: 'honor', honor, copy: 0 });
+    if (counts[k]! >= 2) {
+      yakuhaiPairs.push(honor);
+    }
+  }
+
+  // Count adjacent suit connectors (e.g. 2-3, 5-6) to recognize sequence-heavy pinfu shapes.
+  let connectedSuitPairs = 0;
+  for (let suitIdx = 0; suitIdx < 3; suitIdx++) {
+    const base = suitIdx * 9;
+    for (let r = 0; r < 8; r++) {
+      if (counts[base + r]! > 0 && counts[base + r + 1]! > 0) {
+        connectedSuitPairs++;
+      }
+    }
+  }
+
+  const handShanten = hand.length > 0 ? shanten({ hand, ...special }) : 8;
+  const stdShanten = hand.length > 0 ? shanten({ hand, allowSpecial: false }) : 8;
+  const spShanten = rules.allowSevenPairs && hand.length >= 13 ? sevenPairsShanten(hand) : 8;
+  const halfFlushCount = dominantSuitCount + honorCount;
+  const isFullFlushLean = dominantSuit !== null && honorCount === 0 && dominantSuitCount >= 9;
+  const isHalfFlushLean = dominantSuit !== null && dominantSuitCount >= 7 && halfFlushCount >= 10;
+
+  let recommendedPlan: OpeningPlanKind;
+  let headline: string;
+  let tips: string[];
+  let estimatedFaanCeiling: number;
+
+  if (hand.length === 0) {
+    recommendedPlan = 'flexible-standard';
+    headline = 'Deal a 13- or 14-tile hand to plan your opening';
+    tips = [
+      'Add tiles to evaluate shanten, suit balance, and value honor pairs.',
+      'Start by shedding isolated terminals and non-value winds once dealt.',
+    ];
+    estimatedFaanCeiling = 3;
+  } else if (isFullFlushLean || isHalfFlushLean) {
+    const suitName = SUIT_LABEL[dominantSuit!];
+    recommendedPlan = 'flush-push';
+    if (isFullFlushLean) {
+      headline = `Push for Full Flush (清一色) in ${suitName}`;
+      estimatedFaanCeiling = dominantSuitCount >= 11 ? 10 : 8;
+      tips = [
+        `Shed all off-suit tiles first to lock in ${suitName} (${dominantSuitCount} tiles already aligned).`,
+        'Avoid calling off-suit melds; keep flexible middle shapes to build multi-way waits.',
+        'If honors arrive later, pivot cleanly to Half Flush (混一色) without losing tempo.',
+      ];
+    } else {
+      headline = `Push for Half Flush (混一色) in ${suitName}`;
+      estimatedFaanCeiling = yakuhaiPairs.length > 0 ? 7 : 6;
+      tips = [
+        `Discard off-suit floaters early while keeping ${suitName} tiles and honors (${halfFlushCount}/${hand.length} on-plan).`,
+        yakuhaiPairs.length > 0
+          ? `Call Peng on value honor ${yakuhaiPairs.join('/')} to combine guaranteed yakuhai faan with 混一色.`
+          : 'Hold honor pairs as eyes or peng targets while developing sequences in your main suit.',
+        'Open selectively in your main suit once off-suit tiles are cleared.',
+      ];
+    }
+  } else if (
+    rules.allowSevenPairs &&
+    pairCount >= 5 &&
+    tripletCount <= 1 &&
+    spShanten <= stdShanten
+  ) {
+    recommendedPlan = 'seven-pairs';
+    headline = 'Build Seven Pairs (七對子)';
+    estimatedFaanCeiling = halfFlushCount >= 10 ? 8 : 6;
+    tips = [
+      `Stay completely concealed — you already hold ${pairCount} pairs (${spShanten}-shanten to 七對子).`,
+      'Pass all Chi and Peng calls; shed connected middle singletons first to keep safer terminal/honor pair-waits.',
+      'Wait on live honors or edge tiles when reaching tenpai to maximize ron probability.',
+    ];
+  } else if (tripletCount >= 2 || (tripletCount >= 1 && pairCount >= 4 && stdShanten <= 3)) {
+    recommendedPlan = 'all-triplets';
+    headline = 'Play for All Triplets (對對和)';
+    estimatedFaanCeiling = yakuhaiPairs.length > 0 ? 7 : 5;
+    tips = [
+      `Lean into your ${tripletCount} triplet${tripletCount === 1 ? '' : 's'} and ${pairCount} paired faces with aggressive Peng calls.`,
+      'Shed disconnected singletons early and keep edge/honor pairs that opponents discard freely.',
+      rules.extendedYaku
+        ? 'If you stay concealed with 3 triplets, 三暗刻 adds +2 faan on top of your hand.'
+        : 'Keep a clean pair eye so your final dual-pair (雙碰) wait stays live.',
+    ];
+  } else if (yakuhaiPairs.length >= 1) {
+    recommendedPlan = 'yakuhai-speed';
+    headline = `Fast Yakuhai Attack (${yakuhaiPairs.join('/')})`;
+    estimatedFaanCeiling = yakuhaiPairs.length >= 2 ? 6 : 4;
+    tips = [
+      `Call Peng on ${yakuhaiPairs.join('/')} to lock guaranteed yakuhai faan and accelerate toward tenpai.`,
+      rules.faanMin >= 3
+        ? `Under ${rules.faanMin}-faan minimum, combine your yakuhai with a flush or triplets path before opening low-value chi.`
+        : 'Cut isolated terminals and non-value winds first while building two-sided sequences.',
+      'Hold your value pair intact instead of breaking it for marginal side draws.',
+    ];
+  } else if (honorCount <= 2 && tripletCount === 0 && pairCount <= 2 && connectedSuitPairs >= 3) {
+    recommendedPlan = 'pinfu-flow';
+    headline = 'Smooth Sequence Flow (平和 · 門前清)';
+    estimatedFaanCeiling = rules.extendedYaku ? 5 : 3;
+    tips = [
+      'Stay concealed to stack 門前清 (+1), 平和 (+1), and 自摸 (+1) cleanly.',
+      'Discard isolated honors and outer terminals first to maximize two-sided (兩面) sequence draws.',
+      rules.faanMin >= 3
+        ? `Under ${rules.faanMin}-faan minimum, watch for a pure straight or flush pivot if you need extra faan.`
+        : 'Keep middle tiles (3–7) connected for fast, high-ukeire tenpai entry.',
+    ];
+  } else {
+    recommendedPlan = 'flexible-standard';
+    headline = 'Stay Flexible & Build Tile Efficiency';
+    estimatedFaanCeiling = rules.faanMin >= 3 ? 5 : 4;
+    tips = [
+      'Discard isolated non-value winds and terminals first before committing to a single yaku.',
+      'Keep middle connectors (3–7) and natural pairs while watching your next 2–3 draws.',
+      rules.faanMin >= 3
+        ? `With ${rules.faanMin}-faan minimum, keep an eye on flush or pair development before opening your hand.`
+        : 'Maximize live tile acceptance (ukeire) to reach tenpai ahead of the table.',
+    ];
+  }
+
+  return {
+    shanten: handShanten,
+    pairCount,
+    dominantSuit,
+    dominantSuitCount,
+    honorCount,
+    yakuhaiPairs,
+    recommendedPlan,
+    headline,
+    tips,
+    estimatedFaanCeiling,
+  };
+}
+
+export interface ScoringRulePlaygroundContext {
+  selfDraw: boolean;
+  robbingKong: boolean;
+  lastTile: boolean;
+  gangReplacementCount: number;
+  seatWind: Wind;
+  prevailingWind: Wind;
+  rules: Partial<RuleConfig>;
+  blessing?: BlessingContext;
+}
+
+export interface ScoringRulePlaygroundPreset {
+  /** Canonical catalog pattern name from `SCORING_RULES` (e.g. `'混一色'`, `'搶槓'`, `'天糊'`). */
+  expectedRuleName: string;
+  /** Short English gloss from `SCORING_RULES`. */
+  english: string;
+  /** Documented catalog faan value for this pattern. */
+  ruleFaan: number;
+  /** Compact hand notation string (`parseHandNotation`-compatible, including melds & `+ winningTile`). */
+  notation: string;
+  /** Melds for the preset hand. */
+  melds: Meld[];
+  /** Ready-to-spread `evaluateCustomHand` context flags for scoring this rule cleanly. */
+  context: ScoringRulePlaygroundContext;
+}
+
+/**
+ * Convert any of the 33 scoring patterns in `SCORING_RULES` (or a dynamic
+ * honor/wind entry name like `'三元牌 Z'` / `'門風 S'`) into a ready-to-evaluate
+ * Hand Calculator preset `{ notation, melds, context, expectedRuleName }`.
+ * Returns `null` when `ruleName` is not recognized.
+ */
+export function buildScoringRulePlaygroundPreset(
+  ruleName: string,
+): ScoringRulePlaygroundPreset | null {
+  const rule = findScoringRule(ruleName);
+  if (!rule) return null;
+
+  const melds: Meld[] = rule.example.melds.map((m) => ({
+    kind: m.kind,
+    tiles: [...m.tiles],
+    ...(m.kind !== 'gang-concealed' ? { from: 3 as const } : {}),
+  }));
+  const notation = formatHandNotation(rule.example.concealed, melds, rule.example.winningTile);
+
+  let selfDraw = true;
+  let robbingKong = false;
+  let lastTile = false;
+  let gangReplacementCount = 0;
+  let seatWind: Wind = 'E';
+  const prevailingWind: Wind = 'E';
+  let extendedYaku = EXTENDED_YAKU_RULE_NAMES.has(rule.name);
+  let blessing: BlessingContext | undefined;
+
+  switch (rule.name) {
+    case '搶槓':
+      selfDraw = false;
+      robbingKong = true;
+      break;
+    case '天糊':
+      selfDraw = true;
+      seatWind = 'E';
+      blessing = 'heaven';
+      break;
+    case '地糊':
+      selfDraw = false;
+      seatWind = 'S';
+      blessing = 'earth';
+      break;
+    case '人糊':
+      selfDraw = true;
+      seatWind = 'S';
+      blessing = 'man';
+      break;
+    case '海底撈月':
+      lastTile = true;
+      break;
+    case '槓上開花':
+      selfDraw = true;
+      gangReplacementCount = 1;
+      break;
+    case '槓上槓':
+      selfDraw = true;
+      gangReplacementCount = 2;
+      break;
+    case '門風':
+      // Catalog example holds a South triplet; seat wind South with prevailing wind East scores 門風 S.
+      seatWind = 'S';
+      break;
+    case '全求人':
+      selfDraw = false;
+      extendedYaku = true;
+      break;
+    default:
+      break;
+  }
+
+  const context: ScoringRulePlaygroundContext = {
+    selfDraw,
+    robbingKong,
+    lastTile,
+    gangReplacementCount,
+    seatWind,
+    prevailingWind,
+    rules: {
+      faanMin: 0,
+      allowSevenPairs: true,
+      allowThirteenOrphans: true,
+      extendedYaku,
+    },
+    ...(blessing !== undefined ? { blessing } : {}),
+  };
+
+  return {
+    expectedRuleName: rule.name,
+    english: rule.english,
+    ruleFaan: rule.faan,
+    notation,
+    melds,
+    context,
+  };
 }

@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  SCORING_RULES,
+  analyzeOpeningHand,
+  buildScoringRulePlaygroundPreset,
   evaluateCustomHand,
+  findScoringRule,
   parseHandNotation,
   sameFace,
   suggestHandUpgrades,
@@ -224,5 +228,153 @@ describe('suggestHandUpgrades — one-tile hand upgrade suggester', () => {
     const fourteen = mustParse('123m 456p 789s 45s 88p 1p');
     expect(suggestHandUpgrades({ concealed: fourteen.concealed })).toEqual([]);
     expect(suggestHandUpgrades({ concealed: narrow.concealed, maxSuggestions: 0 })).toEqual([]);
+  });
+});
+
+describe('analyzeOpeningHand — Opening-Hand Game-Plan Advisor', () => {
+  it('recommends all 6 strategic opening plans cleanly and deterministically', () => {
+    // 1a. flush-push (full flush)
+    const fullFlush = mustParse('123456789m 2468m');
+    const fullPlan = analyzeOpeningHand(fullFlush.concealed);
+    expect(fullPlan.recommendedPlan).toBe('flush-push');
+    expect(fullPlan.dominantSuit).toBe('man');
+    expect(fullPlan.dominantSuitCount).toBe(13);
+    expect(fullPlan.honorCount).toBe(0);
+    expect(fullPlan.estimatedFaanCeiling).toBeGreaterThanOrEqual(8);
+    expect(fullPlan.tips.length).toBeGreaterThanOrEqual(2);
+    expect(analyzeOpeningHand(fullFlush.concealed)).toEqual(fullPlan);
+
+    // 1b. flush-push (half flush with yakuhai pair)
+    const halfFlush = mustParse('12345788m ZZF 1p 9s');
+    const halfPlan = analyzeOpeningHand(halfFlush.concealed);
+    expect(halfPlan.recommendedPlan).toBe('flush-push');
+    expect(halfPlan.dominantSuit).toBe('man');
+    expect(halfPlan.dominantSuitCount).toBe(8);
+    expect(halfPlan.honorCount).toBe(3);
+    expect(halfPlan.yakuhaiPairs).toEqual(['Z']);
+    expect(halfPlan.headline).toContain('混一色');
+
+    // 2. seven-pairs
+    const sevenPairs = mustParse('11m 55m 22p 77p 33s 9s W N');
+    const spPlan = analyzeOpeningHand(sevenPairs.concealed, {
+      rules: { allowSevenPairs: true },
+    });
+    expect(spPlan.recommendedPlan).toBe('seven-pairs');
+    expect(spPlan.pairCount).toBe(5);
+    expect(spPlan.shanten).toBe(1);
+    expect(spPlan.headline).toContain('七對子');
+    // Respects `allowSevenPairs: false`.
+    const spDisabled = analyzeOpeningHand(sevenPairs.concealed, {
+      rules: { allowSevenPairs: false },
+    });
+    expect(spDisabled.recommendedPlan).not.toBe('seven-pairs');
+
+    // 3. all-triplets
+    const trips = mustParse('111m 999p 44s 77s 2p 6s W');
+    const tripPlan = analyzeOpeningHand(trips.concealed);
+    expect(tripPlan.recommendedPlan).toBe('all-triplets');
+    expect(tripPlan.pairCount).toBe(4);
+    expect(tripPlan.headline).toContain('對對和');
+
+    // 4. yakuhai-speed (respecting dynamic seatWind / roundWind)
+    const yakuhaiHand = mustParse('23m 45p 67s 89m SS 1p 5s 9s');
+    const southSeatPlan = analyzeOpeningHand(yakuhaiHand.concealed, {
+      seatWind: 'S',
+      roundWind: 'E',
+    });
+    expect(southSeatPlan.recommendedPlan).toBe('yakuhai-speed');
+    expect(southSeatPlan.yakuhaiPairs).toEqual(['S']);
+    // When neither seatWind nor roundWind is South, SS is NOT a yakuhai pair.
+    const eastSeatPlan = analyzeOpeningHand(yakuhaiHand.concealed, {
+      seatWind: 'E',
+      roundWind: 'E',
+    });
+    expect(eastSeatPlan.yakuhaiPairs).toEqual([]);
+    expect(eastSeatPlan.recommendedPlan).not.toBe('yakuhai-speed');
+
+    // 5. pinfu-flow (14-tile dealer opening hand with smooth sequences)
+    const pinfuHand = mustParse('234m 45p 67p 34s 78s 55m 9s');
+    const pinfuPlan = analyzeOpeningHand(pinfuHand.concealed);
+    expect(pinfuPlan.recommendedPlan).toBe('pinfu-flow');
+    expect(pinfuPlan.honorCount).toBe(0);
+    expect(pinfuPlan.pairCount).toBe(1);
+
+    // 6. flexible-standard (disconnected mixed hand)
+    const flexHand = mustParse('147m 258p 369s E S W N');
+    const flexPlan = analyzeOpeningHand(flexHand.concealed);
+    expect(flexPlan.recommendedPlan).toBe('flexible-standard');
+    expect(flexPlan.pairCount).toBe(0);
+    expect(flexPlan.honorCount).toBe(4);
+  });
+
+  it('handles empty and all-honor edge hands cleanly', () => {
+    const emptyPlan = analyzeOpeningHand([]);
+    expect(emptyPlan.recommendedPlan).toBe('flexible-standard');
+    expect(emptyPlan.dominantSuit).toBeNull();
+    expect(emptyPlan.dominantSuitCount).toBe(0);
+    expect(emptyPlan.pairCount).toBe(0);
+
+    const allHonors = mustParse('EEE SSS WWW NNN Z');
+    const honorPlan = analyzeOpeningHand(allHonors.concealed, {
+      seatWind: 'E',
+      roundWind: 'S',
+    });
+    expect(honorPlan.dominantSuit).toBeNull();
+    expect(honorPlan.dominantSuitCount).toBe(0);
+    expect(honorPlan.honorCount).toBe(13);
+    expect(honorPlan.yakuhaiPairs).toEqual(['E', 'S']);
+    expect(honorPlan.recommendedPlan).toBe('all-triplets');
+  });
+});
+
+describe('buildScoringRulePlaygroundPreset — 33-Pattern Calculator Presets', () => {
+  it('converts all 33 SCORING_RULES into parseable presets that score their exact target pattern via evaluateCustomHand', () => {
+    expect(SCORING_RULES).toHaveLength(33);
+
+    for (const rule of SCORING_RULES) {
+      const preset = buildScoringRulePlaygroundPreset(rule.name);
+      expect(preset, `preset for ${rule.name} must exist`).not.toBeNull();
+      if (!preset) continue;
+
+      expect(preset.expectedRuleName).toBe(rule.name);
+      expect(preset.ruleFaan).toBe(rule.faan);
+      expect(preset.notation.length).toBeGreaterThan(0);
+
+      const parsed = parseHandNotation(preset.notation);
+      expect(parsed.ok, `notation "${preset.notation}" for ${rule.name} must parse`).toBe(true);
+      if (!parsed.ok) continue;
+
+      expect(parsed.melds).toHaveLength(preset.melds.length);
+      expect(parsed.winningTile, `winningTile for ${rule.name} must be parsed`).toBeDefined();
+
+      const evalRes = evaluateCustomHand({
+        concealed: parsed.concealed,
+        melds: parsed.melds,
+        ...(parsed.winningTile !== undefined ? { winningTile: parsed.winningTile } : {}),
+        ...preset.context,
+      });
+
+      expect(evalRes.mode, `${rule.name} must evaluate as a winning hand`).toBe('win');
+      if (evalRes.mode !== 'win') continue;
+
+      const matched = evalRes.entries.some(
+        (entry) =>
+          entry.name === preset.expectedRuleName ||
+          findScoringRule(entry.name)?.name === preset.expectedRuleName,
+      );
+      expect(
+        matched,
+        `expected "${preset.expectedRuleName}" in entries [${evalRes.entries.map((e) => e.name).join(', ')}]`,
+      ).toBe(true);
+      expect(evalRes.faan).toBeGreaterThanOrEqual(rule.faan);
+    }
+  });
+
+  it('resolves dynamic honor/wind entry names and returns null for unknown rule names', () => {
+    expect(buildScoringRulePlaygroundPreset('三元牌 Z')?.expectedRuleName).toBe('三元牌');
+    expect(buildScoringRulePlaygroundPreset('圈風 E')?.expectedRuleName).toBe('圈風');
+    expect(buildScoringRulePlaygroundPreset('門風 S')?.expectedRuleName).toBe('門風');
+    expect(buildScoringRulePlaygroundPreset('not-a-real-yaku')).toBeNull();
+    expect(buildScoringRulePlaygroundPreset('')).toBeNull();
   });
 });
