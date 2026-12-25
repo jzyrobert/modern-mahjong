@@ -644,7 +644,7 @@ function SeatGrid({
               </Text>
             ) : null}
             {p && canModerateGuestSeat({ isHost, isSolo, mySeat, player: p }) ? (
-              <View style={{ flexDirection: 'row', gap: 4, marginTop: 4, flexWrap: 'wrap' }}>
+              <View style={{ flexDirection: 'row', gap: 10, marginTop: 4, flexWrap: 'wrap' }}>
                 {onTransferHost ? (
                   <Pressable
                     testID={`make-host-seat-${seat}`}
@@ -652,8 +652,9 @@ function SeatGrid({
                     accessibilityRole="button"
                     accessibilityLabel={m.makeNameHost(p.displayName)}
                     style={{
-                      paddingHorizontal: 6,
-                      paddingVertical: 3,
+                      minHeight: 28,
+                      justifyContent: 'center',
+                      paddingHorizontal: 8,
                       borderRadius: 5,
                       borderWidth: 1,
                       borderColor: COLORS.hairline,
@@ -672,8 +673,9 @@ function SeatGrid({
                     accessibilityRole="button"
                     accessibilityLabel={m.kickName(p.displayName)}
                     style={{
-                      paddingHorizontal: 6,
-                      paddingVertical: 3,
+                      minHeight: 28,
+                      justifyContent: 'center',
+                      paddingHorizontal: 8,
                       borderRadius: 5,
                       borderWidth: 1,
                       borderColor: COLORS.red,

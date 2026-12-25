@@ -38,6 +38,7 @@ vi.mock('expo-router', () => ({
   useLocalSearchParams: () => route.params,
 }));
 vi.mock('../ui/Match', () => ({ Match: () => null }));
+vi.mock('../ui/match/TableAnnouncer', () => ({ TableAnnouncer: () => null }));
 vi.mock('./lan-host-bridge', () => ({ getActiveLanHostBridge: () => null }));
 vi.mock('../sound', () => ({
   playTileClick: vi.fn(),

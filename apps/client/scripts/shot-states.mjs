@@ -875,7 +875,7 @@ export const STATES = {
     steps: [
       ...START_SOLO,
       { waitForOwnHand: true },
-      { click: '[aria-label="Open players panel"]', timeout: 20000 },
+      { click: '[aria-label^="Open players panel"]', timeout: 20000 },
       { waitForText: 'FAAN' },
       ...SHEET_SETTLED_STEPS,
       { waitForPerf: true },

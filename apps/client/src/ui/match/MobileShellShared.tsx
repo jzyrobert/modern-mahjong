@@ -4,7 +4,7 @@ import { Animated, Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import type { LobbyState } from '../../state/game';
 import { PULSE_TEMPO, usePulse } from '../animations';
-import { COLORS } from '../colors';
+import { CAPTION_ON_FELT, COLORS } from '../colors';
 import { WIND_GLYPH } from '../winds';
 import { MeldStrip } from './MeldStrip';
 import { oppIdentity } from './oppIdentity';
@@ -270,7 +270,7 @@ export function DenseOppRow({
           fontFamily: 'Noto Serif TC',
           fontSize: 11,
           fontWeight: '700',
-          color: isActive ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,255,0.65)',
+          color: isActive ? 'white' : CAPTION_ON_FELT,
         }}
       >
         {WIND_GLYPH[placement.seatWind]}
@@ -324,7 +324,7 @@ export function DenseOppRow({
           style={{
             fontSize: 9,
             fontWeight: '700',
-            color: isActive ? 'rgba(255,255,255,0.55)' : 'rgba(255,255,255,0.36)',
+            color: isActive ? 'white' : CAPTION_ON_FELT,
           }}
         >
           {botLabel}

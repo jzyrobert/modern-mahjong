@@ -1,0 +1,111 @@
+import type { GameState, Tile } from '@mahjong/game-logic';
+import type { Page } from '@playwright/test';
+import { tileName } from '../src/i18n/tiles';
+import { expect } from './_helpers';
+
+/** Hands for a dealer who has yet to discard, each with something else for the coach to share space with. */
+const HANDS = {
+  plan: '1m,2m,4m,5m,7m,9m,2p,5p,E,E,S,Z,F,B',
+  ready: '1m,2m,3m,4m,5m,6m,7m,8m,2p,3p,4p,E,E,9s',
+  gang: '1m,1m,1m,1m,9p,9p,2p,3p,2s,3s,4s,5s,Z,F',
+  gangs: '1m,1m,1m,1m,9p,9p,9p,9p,2s,3s,4s,5s,Z,F',
+};
+
+export type CoachedHand = keyof typeof HANDS;
+
+const SUITS: Record<string, string> = { m: 'man', p: 'pin', s: 'sou' };
+
+function handOf(codes: string): Tile[] {
+  const copies = new Map<string, number>();
+  return codes.split(',').map((code) => {
+    const copy = copies.get(code) ?? 0;
+    copies.set(code, copy + 1);
+    const face =
+      code.length === 2
+        ? { kind: 'suit', suit: SUITS[code[1]!], rank: Number(code[0]) }
+        : { kind: 'honor', honor: code };
+    return { ...face, copy } as Tile;
+  });
+}
+
+async function hold(page: Page, codes: string) {
+  const hand = handOf(codes);
+  await page.evaluate((dealt) => {
+    const game = (
+      globalThis as unknown as {
+        __MAHJONG_TEST_GET_STATE__: () => {
+          state: GameState;
+          setState: (state: GameState) => void;
+        };
+      }
+    ).__MAHJONG_TEST_GET_STATE__();
+    const { state } = game;
+    game.setState({ ...state, hands: { ...state.hands, 0: dealt } });
+  }, hand);
+  const tiles = page.getByTestId('own-hand-tile');
+  await expect(tiles).toHaveCount(14);
+  await expect(tiles.and(page.getByLabel(tileName(hand[13]!, 'en'))).first()).toBeVisible();
+}
+
+/** Every text, button and tile that can be seen under the coach's bar, or that sticks out of it. */
+const misplaced = (page: Page) =>
+  page.getByTestId('coaching-hint-bar').evaluate((bar) => {
+    const visible = (el: Element) => {
+      let { left, top, right, bottom } = el.getBoundingClientRect();
+      for (let up = el.parentElement; up; up = up.parentElement) {
+        if (getComputedStyle(up).overflow === 'visible') continue;
+        const clip = up.getBoundingClientRect();
+        left = Math.max(left, clip.left);
+        top = Math.max(top, clip.top);
+        right = Math.min(right, clip.right);
+        bottom = Math.min(bottom, clip.bottom);
+      }
+      return { left, top, right, bottom };
+    };
+    const box = bar.getBoundingClientRect();
+    const found: string[] = [];
+    if (box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight) {
+      found.push('the bar leaves the screen');
+    }
+    for (const el of Array.from(document.querySelectorAll('body *'))) {
+      const speaks = Array.from(el.childNodes).some(
+        (n) => n.nodeType === 3 && n.textContent?.trim(),
+      );
+      if (!speaks && !el.matches('button, [role="button"], [role="img"]')) continue;
+      if (el.contains(bar) || !el.checkVisibility({ opacityProperty: true })) continue;
+      const { left, top, right, bottom } = visible(el);
+      if (right - left < 2 || bottom - top < 2) continue;
+      const name = el.getAttribute('aria-label') ?? el.textContent ?? '';
+      if (bar.contains(el)) {
+        const inside =
+          left >= box.left && top >= box.top && right <= box.right && bottom <= box.bottom;
+        if (!inside) found.push(`sticks out: ${name}`);
+      } else if (
+        Math.min(right, box.right) - Math.max(left, box.left) > 1 &&
+        Math.min(bottom, box.bottom) - Math.max(top, box.top) > 1
+      ) {
+        found.push(`covered: ${name}`);
+      }
+    }
+    return found;
+  });
+
+/** The coach's bar has a place of its own, whatever it has to say. */
+export async function expectCoachBarClear(
+  page: Page,
+  names = Object.keys(HANDS) as CoachedHand[],
+  settle = async () => {},
+) {
+  for (const name of names) {
+    await hold(page, HANDS[name]);
+    await settle();
+    await expect(page.getByTestId('coaching-hint-bar')).toBeVisible();
+    await expect.poll(() => misplaced(page), { message: `the ${name} hand` }).toEqual([]);
+  }
+}
+
+export async function turnOnHints(page: Page) {
+  await page.addInitScript(() => {
+    localStorage.setItem('mj.settings.v1', JSON.stringify({ practiceHints: true }));
+  });
+}

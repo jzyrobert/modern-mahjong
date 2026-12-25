@@ -17,6 +17,7 @@ import { Hand } from '../Hand';
 import { COLORS, PANEL_ON_FELT } from '../colors';
 import { TutorialTarget } from '../tutorial/TargetRegistry';
 import { WIND_GLYPH } from '../winds';
+import { CoachingHintBar } from './CoachingHintBar';
 import { GameStatusBar } from './GameStatusBar';
 import { MeldStrip } from './MeldStrip';
 import {
@@ -58,6 +59,8 @@ interface PortraitShellProps {
   drawnTileId: number | null;
   hintTileId: number | null;
   selectedTileId?: number | null | undefined;
+  /** Sends the coach's bar away; `null` while the coach has nothing to say. */
+  dismissCoach: (() => void) | null;
   readyWaits: readonly MTile[];
   sortMode: SortMode;
   onSortModeChange: (m: SortMode) => void;
@@ -108,6 +111,7 @@ export function PortraitShell({
   drawnTileId,
   hintTileId,
   selectedTileId = null,
+  dismissCoach,
   readyWaits,
   sortMode,
   onSortModeChange,
@@ -255,6 +259,8 @@ export function PortraitShell({
         >
           <TutorialTarget id="shared-discards" style={{ flex: 1, minHeight: 0 }}>
             <SharedDiscardPool
+              dealer={state.dealer}
+              lobby={lobby}
               discardOrder={state.discardOrder}
               seatToPosition={seatToPosition}
               latestId={latestDiscardId}
@@ -361,6 +367,10 @@ export function PortraitShell({
           <TutorialTarget id="claim-bar">
             <ClaimBar onAction={onAction} seat={seat} />
           </TutorialTarget>
+        ) : null}
+
+        {dismissCoach ? (
+          <CoachingHintBar state={state} seat={seat} size="card" onDismiss={dismissCoach} />
         ) : null}
 
         {/* SortPicker sits flush-right above the hand so the user can

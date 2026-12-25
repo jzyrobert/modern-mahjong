@@ -111,6 +111,10 @@ test('tapping a hand tile discards it and the wall cue draws', async ({ page }) 
     return s?.state.discards[0]?.length ?? -1;
   });
   expect(before).toBe(0);
+  // The canvas says nothing to a screen reader; this list does.
+  const piles = page.getByTestId('seat-piles');
+  await expect(piles.getByRole('heading')).toHaveCount(4);
+  await expect(piles.locator('h2:text("You, East") + p')).toHaveText('no discards');
 
   // Let the dispense settle so the hit-target rects are stable.
   await page.waitForTimeout(1500);
@@ -131,6 +135,7 @@ test('tapping a hand tile discards it and the wall cue draws', async ({ page }) 
       { timeout: 10_000 },
     )
     .toBe(1);
+  await expect(piles.locator('h2:text("You, East") + p')).toHaveText(/^Discards: \S+ \S+$/);
 
   // Bots play out (zero pacing), then the user's draw cue appears on
   // the next wall tile; clicking it dispatches `{ t: 'draw' }`.

@@ -330,11 +330,12 @@ export function LobbyGlass(props: Lobby3DViewProps) {
                 {status}
               </span>
               {canModerateGuestSeat({ isHost, isSolo, mySeat: seat, player: p }) ? (
-                <div style={{ display: 'flex', gap: 6, marginTop: 4, flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', gap: 10, marginTop: 4, flexWrap: 'wrap' }}>
                   {props.onTransferHost ? (
                     <button
                       type="button"
                       data-testid={`make-host-seat-${s}`}
+                      aria-label={m.makeNameHost(p!.displayName)}
                       onClick={() => props.onTransferHost?.(s)}
                       style={{
                         fontSize: 10,
@@ -343,7 +344,8 @@ export function LobbyGlass(props: Lobby3DViewProps) {
                         background: 'rgba(216,168,90,0.14)',
                         border: GLASS.borderGold,
                         borderRadius: 6,
-                        padding: '3px 7px',
+                        minHeight: 28,
+                        padding: '3px 9px',
                         cursor: 'pointer',
                       }}
                     >
@@ -354,6 +356,7 @@ export function LobbyGlass(props: Lobby3DViewProps) {
                     <button
                       type="button"
                       data-testid={`kick-seat-${s}`}
+                      aria-label={m.kickName(p!.displayName)}
                       onClick={() => props.onKickSeat?.(s)}
                       style={{
                         fontSize: 10,
@@ -362,7 +365,8 @@ export function LobbyGlass(props: Lobby3DViewProps) {
                         background: 'rgba(177,77,58,0.18)',
                         border: '1px solid rgba(240,160,142,0.45)',
                         borderRadius: 6,
-                        padding: '3px 7px',
+                        minHeight: 28,
+                        padding: '3px 9px',
                         cursor: 'pointer',
                       }}
                     >

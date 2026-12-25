@@ -2,7 +2,7 @@ import type { Tile as MTile, Seat } from '@mahjong/game-logic';
 import { type ReactNode, createContext, useContext } from 'react';
 import { Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
-import { tileCode } from '../../i18n/tiles';
+import { tileCode, tileName } from '../../i18n/tiles';
 import { type LogEntry, nameForSeat, useGame } from '../../state/game';
 import { Modal } from '../Modal';
 import { Tile } from '../Tile';
@@ -113,7 +113,13 @@ export function GameLog({ open, onClose, mySeat = null, theme = 'paper' }: GameL
                   {glass ? entry.seq : `#${entry.seq.toString().padStart(2, '0')}`}
                 </Text>
                 <View style={{ flex: 1 }}>
-                  <DescribeEvent entry={entry} lobby={lobby} />
+                  <DescribeEvent
+                    entry={entry}
+                    lobby={lobby}
+                    discarded={log.findLast(
+                      ({ seq, event }) => seq < entry.seq && event.t === 'discarded',
+                    )}
+                  />
                 </View>
               </View>
             ))
@@ -126,7 +132,16 @@ export function GameLog({ open, onClose, mySeat = null, theme = 'paper' }: GameL
 
 type Lobby = ReturnType<typeof useGame.getState>['lobby'];
 
-function DescribeEvent({ entry, lobby }: { entry: LogEntry; lobby: Lobby }) {
+function DescribeEvent({
+  entry,
+  lobby,
+  discarded,
+}: {
+  entry: LogEntry;
+  lobby: Lobby;
+  /** The last discard before this entry, which is the tile a call takes. */
+  discarded: LogEntry | undefined;
+}) {
   const { glass } = useContext(LogThemeContext);
   const { m, locale, claims } = useI18n();
   const e = entry.event;
@@ -149,24 +164,10 @@ function DescribeEvent({ entry, lobby }: { entry: LogEntry; lobby: Lobby }) {
         </Line>
       );
     case 'discarded':
-      if (glass) {
-        // The tile itself, not its code ("9p"): a face reads at a glance
-        // and matches the breakdown's felt strips.
-        return (
-          <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 4 }}>
-            <Line>
-              <SeatLabel seat={e.seat} lobby={lobby} /> {m.logDiscarded}
-            </Line>
-            <TileFace tile={e.tile} />
-          </View>
-        );
-      }
       return (
-        <Line>
+        <TileLine tile={e.tile}>
           <SeatLabel seat={e.seat} lobby={lobby} /> {m.logDiscarded}
-          <TileChip label={tileCode(e.tile, locale)} />
-          {m.stop}
-        </Line>
+        </TileLine>
       );
     case 'claimsOpened':
       return <Line>{m.logClaimsOpen}</Line>;
@@ -183,11 +184,10 @@ function DescribeEvent({ entry, lobby }: { entry: LogEntry; lobby: Lobby }) {
         );
       }
       return (
-        <Line>
+        <TileLine tile={discarded?.event.t === 'discarded' ? discarded.event.tile : null}>
           <SeatLabel seat={r.seat} lobby={lobby} /> {m.logCalled}
-          <Strong>{m.logClaim(claims[r.claim.kind])}</Strong>
-          {m.stop}
-        </Line>
+          <Strong>{m.logClaim(claims[r.claim.kind])}</Strong>{' '}
+        </TileLine>
       );
     }
     case 'gangDeclared':
@@ -234,6 +234,29 @@ function Line({ children }: { children: ReactNode }) {
   );
 }
 
+/** A line that ends in a tile, when it is known. */
+function TileLine({ tile, children }: { tile: MTile | null; children: ReactNode }) {
+  const { glass } = useContext(LogThemeContext);
+  const { m, locale } = useI18n();
+  if (glass && tile) {
+    // The tile itself, not its code ("9p"): a face reads at a glance
+    // and matches the breakdown's felt strips.
+    return (
+      <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 4 }}>
+        <Line>{children}</Line>
+        <TileFace tile={tile} />
+      </View>
+    );
+  }
+  return (
+    <Line>
+      {children}
+      {tile ? <TileChip label={tileCode(tile, locale)} /> : null}
+      {m.stop}
+    </Line>
+  );
+}
+
 function SeatLabel({ seat, lobby }: { seat: Seat; lobby: Lobby }) {
   const { glass, mySeat } = useContext(LogThemeContext);
   const { m } = useI18n();
@@ -269,7 +292,8 @@ function TileFace({ tile }: { tile: MTile }) {
   const { locale } = useI18n();
   return (
     <View
-      accessibilityLabel={tileCode(tile, locale)}
+      accessibilityRole="image"
+      accessibilityLabel={tileName(tile, locale)}
       testID="game-log-tile"
       style={{
         padding: 2,

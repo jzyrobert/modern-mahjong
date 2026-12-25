@@ -3,7 +3,7 @@ import { memo, useId } from 'react';
 import { Pressable, Text, View, type ViewStyle } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { useI18n } from '../i18n';
-import { tileCode } from '../i18n/tiles';
+import { tileName } from '../i18n/tiles';
 import { type TileBackSkin, useGame } from '../state/game';
 import { FlipView } from './FlipBag';
 import { TileGlyph } from './TileGlyph';
@@ -143,7 +143,8 @@ function TileComponent({
   const body = (
     <View
       style={wrapperStyle}
-      accessibilityLabel={faceDown ? m.faceDownTile : tileCode(tile, locale)}
+      accessibilityRole={faceDown ? undefined : 'image'}
+      accessibilityLabel={faceDown ? m.faceDownTile : tileName(tile, locale)}
     >
       <TileBody
         width={width}

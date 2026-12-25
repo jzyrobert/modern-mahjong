@@ -17,6 +17,7 @@ const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 const EN = {
   stop: '.',
   labelled: (label: string, value: string | number) => `${label}: ${value}`,
+  list: (items: readonly string[]) => items.join(', '),
   /** `text` in brackets, to follow a word directly. */
   note: (text: string | number) => ` (${text})`,
 
@@ -153,6 +154,9 @@ const EN = {
   wind: { E: 'East', S: 'South', W: 'West', N: 'North' } as Record<Wind, string>,
   windSeat: (wind: Wind, seat: Seat) => `${EN.wind[wind]} · seat ${seat + 1}`,
   openPlayers: 'Open players panel',
+  /** For the pill that shows the wall and the turn, and opens the panel. */
+  openPlayersWith: (tiles: number, myTurn: boolean): string =>
+    `${EN.openPlayers}, ${EN.tilesInWall(tiles)}${myTurn ? `, ${EN.yourTurn}` : ''}`,
   menu: 'Menu',
   openMenu: 'Open menu',
   close: 'Close',
@@ -173,6 +177,8 @@ const EN = {
   calledClaim: (name: string) => `${name} called`,
   discards: 'Discards',
   noDiscards: 'no discards',
+  discardsOf: (name: string, wind: Wind) => `Discards of ${name}, ${EN.wind[wind]}`,
+  faceDownTile: 'Face-down tile',
   byOrder: 'Order',
   byPlayer: 'Player',
   sortDiscardsBy: (order: string) => `Sort discards by ${order.toLowerCase()}`,
@@ -276,6 +282,17 @@ const EN = {
   logFrom: ' from ',
   logWinTail: '',
   logDrawnGame: 'Drawn game — wall empty.',
+
+  // Read aloud by a screen reader. `name` is null for the player.
+  sayDiscard: (name: string | null, tile: string) => `${name ?? 'You'} discarded ${tile}.`,
+  sayClaim: (name: string | null, { label }: ClaimTerm, tile: string | null) =>
+    `${name ?? 'You'} called ${label.toLowerCase()}${tile ? ` on ${tile}` : ''}.`,
+  sayGang: (name: string | null, gang: string, tile: string | null) =>
+    `${name ?? 'You'} declared ${gang}${tile ? ` of ${tile}` : ''}.`,
+  sayDrew: (tile: string) => `You drew ${tile}.`,
+  sayChoices: (choices: readonly string[]) => `You can choose: ${EN.list(choices)}.`,
+  sayTimeLeft: (seconds: number) => `${seconds} seconds to decide.`,
+  discardsAndMelds: 'Discards and melds',
 
   // Win, score and summary
   winner: 'WINNER',
@@ -389,6 +406,7 @@ export type MatchMessages = typeof EN;
 const ZH_HK: MatchMessages = {
   stop: '。',
   labelled: (label, value) => `${label}：${value}`,
+  list: (items) => items.join('、'),
   note: (text) => `（${text}）`,
 
   lobby: '等候室',
@@ -513,6 +531,8 @@ const ZH_HK: MatchMessages = {
   wind: { E: '東', S: '南', W: '西', N: '北' },
   windSeat: (wind, seat) => `${ZH_HK.wind[wind]}位 · 座位 ${seat + 1}`,
   openPlayers: '開啟玩家列表',
+  openPlayersWith: (tiles, myTurn) =>
+    `${ZH_HK.openPlayers}，${ZH_HK.tilesInWall(tiles)}${myTurn ? `，${ZH_HK.yourTurn}` : ''}`,
   menu: '選單',
   openMenu: '開啟選單',
   close: '關閉',
@@ -533,6 +553,8 @@ const ZH_HK: MatchMessages = {
   calledClaim: (name) => name,
   discards: '捨牌',
   noDiscards: '未有捨牌',
+  discardsOf: (name, wind) => `${name}（${ZH_HK.wind[wind]}位）的捨牌`,
+  faceDownTile: '蓋着的牌',
   byOrder: '次序',
   byPlayer: '玩家',
   sortDiscardsBy: (order) => `捨牌按${order}排列`,
@@ -623,6 +645,14 @@ const ZH_HK: MatchMessages = {
   logFrom: '，',
   logWinTail: '出沖',
   logDrawnGame: '流局，牌牆已摸完。',
+
+  sayDiscard: (name, tile) => `${name ?? '你'}打出${tile}。`,
+  sayClaim: (name, { label }, tile) => `${name ?? '你'}${label}${tile ?? ''}。`,
+  sayGang: (name, gang, tile) => `${name ?? '你'}${gang}${tile ?? ''}。`,
+  sayDrew: (tile) => `你摸到${tile}。`,
+  sayChoices: (choices) => `你可以選擇：${ZH_HK.list(choices)}。`,
+  sayTimeLeft: (seconds) => `${seconds} 秒內決定。`,
+  discardsAndMelds: '捨牌和副露',
 
   winner: '贏家',
   selfDrawWin: '自摸',
@@ -717,6 +747,7 @@ const ZH_HK: MatchMessages = {
 const ZH_HANS: MatchMessages = {
   stop: '。',
   labelled: (label, value) => `${label}：${value}`,
+  list: (items) => items.join('、'),
   note: (text) => `（${text}）`,
 
   lobby: '等候室',
@@ -841,6 +872,8 @@ const ZH_HANS: MatchMessages = {
   wind: { E: '东', S: '南', W: '西', N: '北' },
   windSeat: (wind, seat) => `${ZH_HANS.wind[wind]}位 · 座位 ${seat + 1}`,
   openPlayers: '打开玩家列表',
+  openPlayersWith: (tiles, myTurn) =>
+    `${ZH_HANS.openPlayers}，${ZH_HANS.tilesInWall(tiles)}${myTurn ? `，${ZH_HANS.yourTurn}` : ''}`,
   menu: '菜单',
   openMenu: '打开菜单',
   close: '关闭',
@@ -861,6 +894,8 @@ const ZH_HANS: MatchMessages = {
   calledClaim: (name) => name,
   discards: '舍牌',
   noDiscards: '还没有舍牌',
+  discardsOf: (name, wind) => `${name}（${ZH_HANS.wind[wind]}位）的舍牌`,
+  faceDownTile: '盖着的牌',
   byOrder: '次序',
   byPlayer: '玩家',
   sortDiscardsBy: (order) => `舍牌按${order}排列`,
@@ -951,6 +986,14 @@ const ZH_HANS: MatchMessages = {
   logFrom: '，',
   logWinTail: '点炮',
   logDrawnGame: '流局，牌墙已摸完。',
+
+  sayDiscard: (name, tile) => `${name ?? '你'}打出${tile}。`,
+  sayClaim: (name, { label }, tile) => `${name ?? '你'}${label}${tile ?? ''}。`,
+  sayGang: (name, gang, tile) => `${name ?? '你'}${gang}${tile ?? ''}。`,
+  sayDrew: (tile) => `你摸到${tile}。`,
+  sayChoices: (choices) => `你可以选择：${ZH_HANS.list(choices)}。`,
+  sayTimeLeft: (seconds) => `${seconds} 秒内决定。`,
+  discardsAndMelds: '舍牌和副露',
 
   winner: '赢家',
   selfDrawWin: '自摸',

@@ -13,6 +13,7 @@ import { ClaimBar } from '../../ui/ClaimBar';
 import { ChatBubbles } from '../../ui/match/ChatBubbles';
 import { ClaimAnnouncementToast } from '../../ui/match/ClaimAnnouncementToast';
 import { ClaimMissedToast } from '../../ui/match/ClaimMissedToast';
+import { CoachingHintBar } from '../../ui/match/CoachingHintBar';
 import { ConnectionBanner } from '../../ui/match/ConnectionBanner';
 import { MatchModals } from '../../ui/match/MatchModals';
 import type { SortMode } from '../../ui/match/SortPicker';
@@ -71,6 +72,7 @@ import { HitTargets, type HitTargetsHandle, type HudRects } from './hud/HitTarge
 import { MenuButtons } from './hud/MenuButtons';
 import { ResultVeil } from './hud/ResultVeil';
 import { SeatBadge, type SeatBadgeModel } from './hud/SeatBadges';
+import { SeatPiles } from './hud/SeatPiles';
 import { StatusPill } from './hud/StatusPill';
 import { TableChip } from './hud/TableChip';
 import { TurnChip } from './hud/TurnChip';
@@ -156,6 +158,8 @@ export interface Table3DShellProps {
   drawnTileId: number | null;
   hintTileId: number | null;
   selectedTileId?: number | null | undefined;
+  /** Sends the coach's bar away; `null` while the coach has nothing to say. */
+  dismissCoach: (() => void) | null;
   readyWaits: readonly MTile[];
   sortMode?: SortMode | undefined;
   onSortModeChange?: ((m: SortMode) => void) | undefined;
@@ -331,6 +335,8 @@ const DESKTOP_HAND_CLEAR = 4;
  * tiles (round-FB1 critic: 10 px of every tile under the strip covered).
  */
 const CLAIM_STRIP_LARGE_H = 84;
+/** The coach's `brief` bar with two lines of advice. */
+const COACH_BRIEF_H = 76;
 /**
  * Portrait phones ≤ 420 CSS px wide render at DPR 2 even on the `low`
  * tier: the canvas is small (≈ 1.5 MP) and the full-table river tiles
@@ -1083,8 +1089,6 @@ export function Table3DShell(props: Table3DShellProps) {
   // that beat, and the new hand's "your turn" would read as stale chrome
   // under the veil (round-FB1 critic #6).
   const footerTurnChip = !portrait && props.myTurn && !resolved && !shuffling;
-  const footerTurnChipRendered =
-    footerTurnChip && !landscapeRail && !desktopStrip && !landscapeFooterClaim;
   // Desktop: the void band between the hand row's projected bottom and
   // the footer's bottom edge. Everything the footer hosts must fit in
   // it — a control that grows past it lands on the tiles.
@@ -1096,6 +1100,32 @@ export function Table3DShell(props: Table3DShellProps) {
       : null;
   const desktopStripSize: 'large' | 'footer' =
     desktopBand === null || desktopBand >= CLAIM_STRIP_LARGE_H ? 'large' : 'footer';
+  // The coach stands where the turn chip stands, and the chip steps aside. The
+  // gold "Declare win" is advice enough by itself, and beside a second gang button
+  // (a third, on an upright phone or a desktop) there is no room left.
+  const coachSize =
+    !props.dismissCoach ||
+    shuffling ||
+    landscapeRail ||
+    props.canTsumo ||
+    props.concealedGangTiles.length + props.promotedGangTiles.length > (landscape ? 1 : 2)
+      ? null
+      : landscape || showCtas || (desktopBand !== null && desktopBand < COACH_BRIEF_H)
+        ? 'line'
+        : 'brief';
+  const coach =
+    coachSize && props.dismissCoach ? (
+      <CoachingHintBar
+        state={state}
+        seat={seat}
+        size={coachSize}
+        turnCountdown={portrait ? props.turnCountdown : null}
+        maxWidth={portrait ? '100%' : compact ? 480 : 600}
+        onDismiss={props.dismissCoach}
+      />
+    ) : null;
+  const footerTurnChipRendered =
+    footerTurnChip && !coach && !landscapeRail && !desktopStrip && !landscapeFooterClaim;
   // Desktop: the sort control stops at the felt's near-right corner
   // (the rail's inner mitre) instead of running to the footer's edge,
   // where it sat over the rail's bottom-right mitre (round-5 critic).
@@ -1609,6 +1639,7 @@ export function Table3DShell(props: Table3DShellProps) {
                   {/* The claim strip owns the slot during a call; the
                       ready-hand badge / declare CTAs return with the turn. */}
                   {showCtas && !props.hasClaimOption ? <ActionCtas {...ctaProps} /> : null}
+                  {coach}
                   {props.hasClaimOption ? (
                     <TutorialTarget id="claim-bar" style={{ maxWidth: '100%' }}>
                       <div
@@ -1625,6 +1656,8 @@ export function Table3DShell(props: Table3DShellProps) {
                     </TutorialTarget>
                   ) : null}
                 </>
+              ) : coach ? (
+                coach
               ) : (
                 <div
                   className="mj-hud-fade"
@@ -1788,7 +1821,9 @@ export function Table3DShell(props: Table3DShellProps) {
                     {desktopReadyBadge ? (
                       <ReadyBadgeCta waits={props.readyWaits} compact={false} />
                     ) : null}
-                    {footerTurnChip ? (
+                    {coach ? (
+                      coach
+                    ) : footerTurnChip ? (
                       <TurnChip
                         isMyTurn
                         needsDraw={props.needsDraw}
@@ -1824,6 +1859,7 @@ export function Table3DShell(props: Table3DShellProps) {
                     {(landscapeFooterClaim || desktopCtas) && showCtas ? (
                       <ActionCtas {...ctaProps} readyBadge={!desktopCtas} />
                     ) : null}
+                    {coach}
                     {props.hasClaimOption ? (
                       <TutorialTarget id="claim-bar" style={{ maxWidth: '100%', minWidth: 0 }}>
                         <div
@@ -1846,6 +1882,8 @@ export function Table3DShell(props: Table3DShellProps) {
               }
             />
           </div>
+
+          <SeatPiles state={state} seat={seat} lobby={lobby} />
 
           <ChatBubbles seatToPosition={seatToPosition} />
           {landscape ? (
