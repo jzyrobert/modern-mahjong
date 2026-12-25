@@ -34,7 +34,7 @@ import {
   type Seat,
   seatWindFor,
 } from './state.js';
-import { type Suit, type Tile, faceKey, sameFace, sortHand, tileLabel } from './tiles.js';
+import { type Suit, type Tile, faceKey, sameFace, sortHand, tileId, tileLabel } from './tiles.js';
 
 export type DecisionGrade = 'optimal' | 'good' | 'inaccuracy' | 'mistake';
 
@@ -1204,6 +1204,58 @@ function evaluateClaimSnapshot(
 }
 
 /**
+ * Grades already given to recorded moves, by the position each was made in. A replay's timeline,
+ * review, report card and seat comparison all ask for the same ones, and grading is the slow part.
+ * Recorded positions never change.
+ */
+type Grades<T> = WeakMap<GameState, Map<string, T>>;
+const discardGrades: Grades<DiscardAnalysis> = new WeakMap();
+const claimGrades: Grades<ClaimAnalysis> = new WeakMap();
+
+function gradeOnce<T>(grades: Grades<T>, state: GameState, move: string, grade: () => T): T {
+  let atState = grades.get(state);
+  if (!atState) {
+    atState = new Map();
+    grades.set(state, atState);
+  }
+  let graded = atState.get(move);
+  if (graded === undefined) {
+    graded = grade();
+    atState.set(move, graded);
+  }
+  return graded;
+}
+
+/** Grades the discard `seat` made between two consecutive frames, if it made one. */
+export function gradeDiscardBetween(
+  { state }: ReplayFrameLike,
+  curr: ReplayFrameLike,
+  seat: Seat,
+): DiscardAnalysis | null {
+  if (state.phase !== 'turn' || state.turn !== seat || !state.hasDrawn) return null;
+  const discarded = curr.events.find((e) => e.t === 'discarded' && e.seat === seat);
+  if (discarded?.t !== 'discarded') return null;
+  const { tile } = discarded;
+  if (!state.hands[seat].some((t) => sameFace(t, tile))) return null;
+  return gradeOnce(discardGrades, state, `${seat}:${tileId(tile)}`, () =>
+    analyzeDiscardDecision(state, seat, tile),
+  );
+}
+
+/** Grades the answer `seat` gave to a claim window between two consecutive frames, if any. */
+export function gradeClaimBetween(
+  prev: ReplayFrameLike,
+  curr: ReplayFrameLike,
+  seat: Seat,
+): ClaimAnalysis | null {
+  const claim = claimAnswerBetween(prev, curr, seat);
+  if (!claim) return null;
+  return gradeOnce(claimGrades, prev.state, `${seat}:${JSON.stringify(claim)}`, () =>
+    analyzeClaimDecision(prev.state, seat, claim),
+  );
+}
+
+/**
  * Analyze every discard (and optionally every non-trivial claim window) made
  * by `seat` across a sequence of replay frames, returning per-decision grades,
  * weighted accuracy %, worst-first blunders, and top replay `keyMoments`. Hands in which the
@@ -1233,37 +1285,26 @@ export function analyzeHandTrajectory(
     const curr = frames[i]!;
 
     // 1. Discard decision analysis.
-    if (prev.state.phase === 'turn' && prev.state.turn === seat && prev.state.hasDrawn) {
-      const discarded = curr.events.find((e) => e.t === 'discarded' && e.seat === seat);
-      if (
-        discarded &&
-        discarded.t === 'discarded' &&
-        prev.state.hands[seat].some((t) => sameFace(t, discarded.tile))
-      ) {
-        const analysis = analyzeDiscardDecision(prev.state, seat, discarded.tile);
-        decisions.push({ seq: curr.seq, analysis });
-        counts[analysis.grade]++;
-        if (
-          !firstTenpaiMoment &&
-          analysis.actualScore.shanten === 0 &&
-          analysis.actualScore.ukeire > 0
-        ) {
-          firstTenpaiMoment = {
-            seq: curr.seq,
-            kind: 'tenpai-reached',
-            grade: analysis.grade,
-            summary: `Reached tenpai discarding ${tileLabel(analysis.actualDiscard)} (${analysis.actualScore.ukeire} live waits)`,
-          };
-        }
+    const discard = gradeDiscardBetween(prev, curr, seat);
+    if (discard) {
+      decisions.push({ seq: curr.seq, analysis: discard });
+      counts[discard.grade]++;
+      const { shanten: left, ukeire: live } = discard.actualScore;
+      if (!firstTenpaiMoment && left === 0 && live > 0) {
+        firstTenpaiMoment = {
+          seq: curr.seq,
+          kind: 'tenpai-reached',
+          grade: discard.grade,
+          summary: `Reached tenpai discarding ${tileLabel(discard.actualDiscard)} (${live} live waits)`,
+        };
       }
     }
 
     // 2. Optional claim decision analysis.
-    const actualClaim = includeClaims ? claimAnswerBetween(prev, curr, seat) : null;
-    if (actualClaim) {
-      const analysis = analyzeClaimDecision(prev.state, seat, actualClaim);
-      claimDecisions.push({ seq: curr.seq, analysis });
-      counts[analysis.grade]++;
+    const claim = includeClaims ? gradeClaimBetween(prev, curr, seat) : null;
+    if (claim) {
+      claimDecisions.push({ seq: curr.seq, analysis: claim });
+      counts[claim.grade]++;
     }
   }
 

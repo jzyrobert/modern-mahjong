@@ -22,6 +22,8 @@ interface ModalProps {
   open: boolean;
   title: string;
   onClose: () => void;
+  /** Called once a glass dialog has arrived: work that blocks before then holds it still. */
+  onOpened?: () => void;
   children: ReactNode;
   /** Optional max-width for the dialog content (default 460). */
   maxWidth?: number;
@@ -86,10 +88,15 @@ const GLASS_SETTLE_SCALE = 0.96;
  * Drives the glass sheet's presence: `visible` keeps the RN modal
  * mounted through the leave tween; `progress` is 0 (hidden) → 1 (shown).
  */
-function useGlassPresence(open: boolean, enabled: boolean, reduce: boolean) {
+function useGlassPresence(
+  open: boolean,
+  enabled: boolean,
+  reduce: boolean,
+  onOpened: (() => void) | undefined,
+) {
   const [visible, setVisible] = useState(open);
   const progress = useRef(new Animated.Value(open ? 1 : 0)).current;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `visible` is read, never a trigger — a change of `open` is the only transition
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `visible` and `onOpened` are read, never a trigger — a change of `open` is the only transition
   useEffect(() => {
     if (!enabled) {
       setVisible(open);
@@ -105,7 +112,9 @@ function useGlassPresence(open: boolean, enabled: boolean, reduce: boolean) {
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       });
-      anim.start();
+      anim.start(({ finished }) => {
+        if (finished) onOpened?.();
+      });
       return () => anim.stop();
     }
     if (!visible) return;
@@ -147,6 +156,7 @@ export function Modal({
   open,
   title,
   onClose,
+  onOpened,
   children,
   maxWidth = 460,
   placement = 'center',
@@ -158,7 +168,10 @@ export function Modal({
   const glass = variant === 'glass';
   const insets = useSafeAreaInsets();
   const reduce = useReducedMotion();
-  const { visible, progress } = useGlassPresence(open, glass, reduce);
+  const { visible, progress } = useGlassPresence(open, glass, reduce, onOpened);
+  // A dialog on its way out keeps its content, which its owner may already have dropped.
+  const lastShown = useRef(children);
+  if (open) lastShown.current = children;
   const { width, height } = useWindowDimensions();
   const onRequestClose = useDismissLayer(open, onClose);
 
@@ -356,7 +369,7 @@ export function Modal({
                 )}
               </Pressable>
             </View>
-            {children}
+            {open ? children : lastShown.current}
             {/* `navigationBarTranslucent` lets the modal extend behind
               the system nav bar so the scrim dims that strip too —
               the trade is that the sheet's tail end would sit under

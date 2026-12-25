@@ -1,8 +1,8 @@
 import {
   type DecisionGrade,
   type ReplayFrameLike,
-  analyzeClaimDecision,
-  analyzeDiscardDecision,
+  gradeClaimBetween,
+  gradeDiscardBetween,
 } from './analysis.js';
 import { type TenpaiGrade, gradeTenpaiHand } from './coaching.js';
 import {
@@ -13,10 +13,10 @@ import {
 } from './danger.js';
 import type { DrillCategoryId } from './drills.js';
 import { removeFirstFace } from './hand.js';
-import { claimAnswerBetween, recordedSeats, splitFramesByHand } from './replay-frames.js';
+import { recordedSeats, splitFramesByHand } from './replay-frames.js';
 import { sevenPairsShanten, shanten, specialShapeOptionsFromRules } from './shanten.js';
 import type { Seat } from './state.js';
-import { type Tile, faceKey, sameFace } from './tiles.js';
+import { type Tile, faceKey } from './tiles.js';
 
 export type ReportCardGrade = 'S' | 'A' | 'B' | 'C' | 'D';
 
@@ -299,106 +299,100 @@ export function buildPlayerReportCard(
       if (!prev) continue;
 
       // 1 & 3. Discard decision efficiency + defensive danger awareness.
-      if (prev.state.phase === 'turn' && prev.state.turn === seat && prev.state.hasDrawn) {
-        const discarded = curr.events.find((e) => e.t === 'discarded' && e.seat === seat);
+      const discard = gradeDiscardBetween(prev, curr, seat);
+      if (discard) {
+        // Efficiency evaluation.
+        const thrownTile = discard.actualDiscard;
+        totalDiscards++;
+        if (discard.grade === 'optimal') optimalDiscards++;
+        discardWeightSum += DECISION_WEIGHT[discard.grade];
+        shantenCostSum += Math.max(0, discard.shantenDelta);
+        ukeireCostSum += Math.max(0, discard.ukeireDelta);
+        if (discard.grade === 'mistake') blunderCount++;
+        if (discard.reasons.includes('breaks-flush')) flushBreakCount++;
+        if (discard.reasons.includes('breaks-yakuhai-pair')) yakuhaiBreakCount++;
+
         if (
-          discarded &&
-          discarded.t === 'discarded' &&
-          prev.state.hands[seat].some((t) => sameFace(t, discarded.tile))
+          discard.grade !== 'optimal' &&
+          prev.state.rules.allowSevenPairs &&
+          prev.state.melds[seat].length === 0
         ) {
-          // Efficiency evaluation.
-          const analysis = analyzeDiscardDecision(prev.state, seat, discarded.tile);
-          totalDiscards++;
-          if (analysis.grade === 'optimal') optimalDiscards++;
-          discardWeightSum += DECISION_WEIGHT[analysis.grade];
-          shantenCostSum += Math.max(0, analysis.shantenDelta);
-          ukeireCostSum += Math.max(0, analysis.ukeireDelta);
-          if (analysis.grade === 'mistake') blunderCount++;
-          if (analysis.reasons.includes('breaks-flush')) flushBreakCount++;
-          if (analysis.reasons.includes('breaks-yakuhai-pair')) yakuhaiBreakCount++;
-
-          if (
-            analysis.grade !== 'optimal' &&
-            prev.state.rules.allowSevenPairs &&
-            prev.state.melds[seat].length === 0
-          ) {
-            const spBefore = sevenPairsShanten(prev.state.hands[seat]);
-            if (spBefore <= 1) {
-              const afterActual = removeFirstFace(prev.state.hands[seat], discarded.tile);
-              const afterBest = removeFirstFace(prev.state.hands[seat], analysis.bestScore.tile);
-              if (sevenPairsShanten(afterActual) > sevenPairsShanten(afterBest)) {
-                sevenPairsMistakeCount++;
-              }
+          const spBefore = sevenPairsShanten(prev.state.hands[seat]);
+          if (spBefore <= 1) {
+            const afterActual = removeFirstFace(prev.state.hands[seat], thrownTile);
+            const afterBest = removeFirstFace(prev.state.hands[seat], discard.bestScore.tile);
+            if (sevenPairsShanten(afterActual) > sevenPairsShanten(afterBest)) {
+              sevenPairsMistakeCount++;
             }
           }
+        }
 
-          // Defense evaluation via `summarizeFrameDanger`.
-          const frameDanger = summarizeFrameDanger(prev.state, seat);
-          const opponents = frameDanger.opponentThreats ?? [];
-          const underElevatedThreat = opponents.some((opp) =>
-            threatThreshold !== undefined
-              ? opp.estimatedTenpaiPct >= threatThreshold
-              : opp.pressureLevel === 'elevated' || opp.pressureLevel === 'critical',
-          );
+        // Defense evaluation via `summarizeFrameDanger`.
+        const frameDanger = summarizeFrameDanger(prev.state, seat);
+        const opponents = frameDanger.opponentThreats ?? [];
+        const underElevatedThreat = opponents.some((opp) =>
+          threatThreshold !== undefined
+            ? opp.estimatedTenpaiPct >= threatThreshold
+            : opp.pressureLevel === 'elevated' || opp.pressureLevel === 'critical',
+        );
 
-          if (underElevatedThreat) {
-            threatenedDiscards++;
-            const ctx = dangerContextFromState(prev.state, seat);
-            const cache = createDangerEvaluationCache(ctx);
-            const thrown = evaluateTileDangerWithCache(discarded.tile, ctx, cache);
-            threatDiscardDangerSum += thrown.score;
+        if (underElevatedThreat) {
+          threatenedDiscards++;
+          const ctx = dangerContextFromState(prev.state, seat);
+          const cache = createDangerEvaluationCache(ctx);
+          const thrown = evaluateTileDangerWithCache(thrownTile, ctx, cache);
+          threatDiscardDangerSum += thrown.score;
 
-            let minHandTier = 3;
-            let minHandScore = 100;
-            let maxHandTier = 0;
-            const seenFaces = new Set<number>();
-            for (const t of prev.state.hands[seat]) {
-              const k = faceKey(t);
-              if (seenFaces.has(k)) continue;
-              seenFaces.add(k);
-              const assessed = evaluateTileDangerWithCache(t, ctx, cache);
-              if (assessed.danger < minHandTier) minHandTier = assessed.danger;
-              if (assessed.score < minHandScore) minHandScore = assessed.score;
-              if (assessed.danger > maxHandTier) maxHandTier = assessed.danger;
-            }
-
-            const isSafeDiscard =
-              thrown.danger === 0 ||
-              (minHandTier >= 1 && thrown.danger === 1 && thrown.score <= minHandScore + 4);
-            if (isSafeDiscard) {
-              safeDiscardsUnderThreat++;
-            }
-
-            if (thrown.danger >= 2 && minHandTier < thrown.danger) {
-              highDangerDiscardsMade++;
-            } else if (maxHandTier >= 2 && thrown.danger <= 1) {
-              highDangerDiscardsAvoided++;
-            }
+          let minHandTier = 3;
+          let minHandScore = 100;
+          let maxHandTier = 0;
+          const seenFaces = new Set<number>();
+          for (const t of prev.state.hands[seat]) {
+            const k = faceKey(t);
+            if (seenFaces.has(k)) continue;
+            seenFaces.add(k);
+            const assessed = evaluateTileDangerWithCache(t, ctx, cache);
+            if (assessed.danger < minHandTier) minHandTier = assessed.danger;
+            if (assessed.score < minHandScore) minHandScore = assessed.score;
+            if (assessed.danger > maxHandTier) maxHandTier = assessed.danger;
           }
 
-          // 4. Tenpai quality evaluation right after `seat` discards into tenpai.
-          const postHand = curr.state.hands[seat];
-          const postMelds = curr.state.melds[seat];
-          if (postHand.length > 0) {
-            const special = specialShapeOptionsFromRules(curr.state.rules);
-            const postSh = shanten({
-              hand: postHand,
-              exposedMelds: postMelds.length,
-              ...special,
-            });
-            if (postSh === 0) {
-              reachedTenpaiThisHand = true;
-              const shapeKey = handShapeKey(postHand, postMelds.length);
-              if (!gradedTenpaiKeys.has(shapeKey)) {
-                const tGrade = gradeTenpaiHand(curr.state, seat);
-                if (tGrade) {
-                  gradedTenpaiKeys.add(shapeKey);
-                  gradedTenpaiEntries++;
-                  tenpaiGradeCounts[tGrade.grade]++;
-                  tenpaiQualitySum += TENPAI_GRADE_SCORE[tGrade.grade];
-                  if (tGrade.reasons.includes('below-faan-min')) {
-                    belowFaanMinTenpaiCount++;
-                  }
+          const isSafeDiscard =
+            thrown.danger === 0 ||
+            (minHandTier >= 1 && thrown.danger === 1 && thrown.score <= minHandScore + 4);
+          if (isSafeDiscard) {
+            safeDiscardsUnderThreat++;
+          }
+
+          if (thrown.danger >= 2 && minHandTier < thrown.danger) {
+            highDangerDiscardsMade++;
+          } else if (maxHandTier >= 2 && thrown.danger <= 1) {
+            highDangerDiscardsAvoided++;
+          }
+        }
+
+        // 4. Tenpai quality evaluation right after `seat` discards into tenpai.
+        const postHand = curr.state.hands[seat];
+        const postMelds = curr.state.melds[seat];
+        if (postHand.length > 0) {
+          const special = specialShapeOptionsFromRules(curr.state.rules);
+          const postSh = shanten({
+            hand: postHand,
+            exposedMelds: postMelds.length,
+            ...special,
+          });
+          if (postSh === 0) {
+            reachedTenpaiThisHand = true;
+            const shapeKey = handShapeKey(postHand, postMelds.length);
+            if (!gradedTenpaiKeys.has(shapeKey)) {
+              const tGrade = gradeTenpaiHand(curr.state, seat);
+              if (tGrade) {
+                gradedTenpaiKeys.add(shapeKey);
+                gradedTenpaiEntries++;
+                tenpaiGradeCounts[tGrade.grade]++;
+                tenpaiQualitySum += TENPAI_GRADE_SCORE[tGrade.grade];
+                if (tGrade.reasons.includes('below-faan-min')) {
+                  belowFaanMinTenpaiCount++;
                 }
               }
             }
@@ -432,9 +426,9 @@ export function buildPlayerReportCard(
       }
 
       // 2. Claim discipline evaluation.
-      const actualClaim = claimAnswerBetween(prev, curr, seat);
-      if (actualClaim) {
-        const analysis = analyzeClaimDecision(prev.state, seat, actualClaim);
+      const analysis = gradeClaimBetween(prev, curr, seat);
+      if (analysis) {
+        const { actualClaim } = analysis;
         totalWindows++;
         if (analysis.grade === 'optimal') optimalClaims++;
         claimWeightSum += DECISION_WEIGHT[analysis.grade];
