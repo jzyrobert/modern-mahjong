@@ -1,6 +1,7 @@
 import type { GameState, Honor, Meld, Seat, Tile } from '@mahjong/game-logic';
 import { projectStateFor } from '@mahjong/match-session';
 import type { Page } from '@playwright/test';
+import { tileName } from '../src/i18n/tiles';
 import { expect, test } from './_helpers';
 
 /**
@@ -84,7 +85,8 @@ async function show(page: Page, state: GameState, you: Seat | 'spectator' = 0): 
   );
 }
 
-const faces = (page: Page, honor: Honor) => page.getByLabel(honor, { exact: true });
+const faces = (page: Page, honor: Honor) =>
+  page.getByLabel(tileName({ kind: 'honor', honor, copy: 0 }, 'en'), { exact: true });
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {

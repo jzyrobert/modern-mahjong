@@ -1,11 +1,11 @@
 import type { Action, Tile as MTile, Seat } from '@mahjong/game-logic';
-import { chiOptions, legalClaimsFor, scoredHuFaan } from '@mahjong/game-logic';
 import { type ReactNode, type Ref, useEffect, useRef } from 'react';
 import { Animated, Platform, Pressable, Text, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { useGame } from '../state/game';
 import { TILE_CORNER_RADIUS_RATIO, Tile } from './Tile';
-import { COLORS } from './colors';
+import { CLAIM_BUTTON, COLORS } from './colors';
+import { claimOffer } from './match/claimOffer';
 import { CLAIM_KEYS, claimForKey } from './match/keyboardShortcuts';
 import { isDialogOpen } from './useDismissLayer';
 
@@ -112,11 +112,8 @@ type CallKind = 'chi' | 'peng' | 'gang' | 'hu' | 'pass';
 // their own claim-kind hues, and Pass is intentionally treated as a
 // ghost outline to de-emphasise the safe-default.
 const KIND = {
-  chi: { glyph: '吃', en: 'Chi', bg: '#58c280', pressed: '#48b270', fg: 'white' },
-  peng: { glyph: '碰', en: 'Peng', bg: '#5b9ad9', pressed: '#4a8bc9', fg: 'white' },
-  gang: { glyph: '槓', en: 'Gang', bg: '#9d6dc7', pressed: '#7e54a8', fg: 'white' },
-  hu: { glyph: '糊', en: 'Win', bg: '#dc9f4f', pressed: '#c88e3e', fg: '#3a2c0d' },
-  pass: { glyph: '過', en: 'Pass', bg: 'transparent', pressed: COLORS.creamLow, fg: COLORS.ink3 },
+  ...CLAIM_BUTTON,
+  pass: { bg: 'transparent', pressed: COLORS.creamLow, fg: COLORS.ink3 },
 } as const;
 
 /**
@@ -140,17 +137,6 @@ const KIND = {
  *     claim window via `pendingClaims.deadlineMs` (soft floor) or
  *     `hardDeadlineMs` (hard fallback) when present; absent in solo
  *     (no deadline) → bar hidden.
- *
- * `legalClaimsFor` doesn't include `hu` (depends on shanten + scoring),
- * so we project the win in-place and only add it when the projected
- * score meets `rules.faanMin` — without the gate, a low-faan shape
- * would surface a Win button the engine then silently demotes.
- *
- * Picking a lesser claim (chi/peng/gang) on a tile we could hu on
- * leaves the seat unable to declare the win on the resulting forced-
- * discard turn (`applyClaim` clears `lastDiscard` and zeros
- * `drewThisTurn`). In HK rules you'd always declare hu when you can,
- * so we collapse the visible options to WIN + PASS in that case.
  */
 export function ClaimBar({
   onAction,
@@ -163,23 +149,16 @@ export function ClaimBar({
   const { m } = useI18n();
   const pal = PALETTES[theme];
   const state = useGame((s) => s.state);
-  const legal = new Set<CallKind>(state ? legalClaimsFor(state, seat) : []);
-  let huFaan: number | null = null;
-  if (state?.lastDiscard && state.lastDiscard.from !== seat) {
-    huFaan = scoredHuFaan(state, seat, state.lastDiscard.tile);
-    if (huFaan !== null) {
-      legal.add('hu');
-    }
-  }
-  const collapseToWin = legal.has('hu');
+  const offer = state && claimOffer(state, seat);
+  const huFaan = offer?.huFaan ?? null;
   const discard = state?.lastDiscard?.tile ?? state?.pendingClaims?.discard.tile ?? null;
-  const chiOpts = state && discard && !collapseToWin ? chiOptions(state.hands[seat], discard) : [];
+  const chiOpts = offer?.chi ?? [];
 
-  const showChi = legal.has('chi') && chiOpts.length > 0 && !collapseToWin;
-  const showPeng = legal.has('peng') && !collapseToWin;
-  const showGang = legal.has('gang') && !collapseToWin;
-  const showHu = legal.has('hu');
-  const showPass = legal.has('pass');
+  const showChi = chiOpts.length > 0;
+  const showPeng = offer?.peng ?? false;
+  const showGang = offer?.gang ?? false;
+  const showHu = huFaan !== null;
+  const showPass = offer?.pass ?? false;
   const firstChiOption = useRef<View>(null);
   const answer = (call: CallKind) => {
     if (call === 'chi') {
@@ -596,9 +575,9 @@ function ClaimAction({
  *  feel even when RN can't render a true filter-blur. Ghost/amplified
  *  paths short-circuit before this is read. */
 function shadowFor(kind: CallKind): string {
-  if (kind === 'peng') return 'rgba(91,154,217,0.4)';
+  if (kind === 'peng') return 'rgba(105,165,224,0.4)';
   if (kind === 'chi') return 'rgba(88,194,128,0.4)';
-  if (kind === 'gang') return 'rgba(157,109,199,0.4)';
+  if (kind === 'gang') return 'rgba(138,91,184,0.4)';
   return 'rgba(0,0,0,0.18)';
 }
 

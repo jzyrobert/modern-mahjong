@@ -9,7 +9,7 @@ test('the tile palette adds to the typed hand and waits while the text is unfini
 }) => {
   await page.goto('/calculator');
   const notation = page.getByTestId('calculator-notation-input');
-  const nineOfCharacters = page.getByRole('button', { name: 'Add 9m' });
+  const nineOfCharacters = page.getByRole('button', { name: 'Add 9 man' });
 
   await notation.fill('');
   await nineOfCharacters.click();

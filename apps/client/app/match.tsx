@@ -2,6 +2,7 @@ import { isLanOrigin } from '@/src/net/origin';
 import { useTransport } from '@/src/net/transport-context';
 import { readSoloSnapshot } from '@/src/state/solo-persist';
 import { Match } from '@/src/ui/Match';
+import { TableAnnouncer } from '@/src/ui/match/TableAnnouncer';
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef } from 'react';
 import { Platform } from 'react-native';
@@ -103,5 +104,10 @@ export default function MatchRoute() {
     // here so a deep link with a typo is debuggable.
   }, [transport, params.code, params.host, params.solo, params.spectate]);
 
-  return <Match />;
+  return (
+    <>
+      <Match />
+      <TableAnnouncer />
+    </>
+  );
 }

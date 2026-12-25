@@ -12,6 +12,7 @@ import { Tile } from '../Tile';
 import { COLORS, PANEL_ON_FELT } from '../colors';
 import { TutorialTarget } from '../tutorial/TargetRegistry';
 import { WIND_GLYPH } from '../winds';
+import { CoachingHintBar } from './CoachingHintBar';
 import { STATUS_LOW_WALL_RED, WALL_LOW_THRESHOLD } from './GameStatusBar';
 import { MeldStrip } from './MeldStrip';
 import {
@@ -73,6 +74,8 @@ interface LandscapeShellProps {
   drawnTileId: number | null;
   hintTileId: number | null;
   selectedTileId?: number | null | undefined;
+  /** Sends the coach's bar away; `null` while the coach has nothing to say. */
+  dismissCoach: (() => void) | null;
   readyWaits: readonly MTile[];
   sortMode: SortMode;
   onSortModeChange: (m: SortMode) => void;
@@ -137,6 +140,7 @@ export function LandscapeShell({
   drawnTileId,
   hintTileId,
   selectedTileId = null,
+  dismissCoach,
   readyWaits,
   sortMode,
   onSortModeChange,
@@ -217,50 +221,63 @@ export function LandscapeShell({
           backgroundColor: felt.top,
         }}
       >
-        <View
-          style={{
-            flex: 1,
-            minHeight: 0,
-            backgroundColor: felt.bottom,
-            borderColor: 'rgba(255,255,255,0.12)',
-            borderWidth: 1,
-            borderRadius: 12,
-            padding: 6,
-            // Relative parent for the absolute-positioned tsumo /
-            // gang overlay below — the overlay anchors over the
-            // discard pool's lower edge so it sits above the hand
-            // row visually without competing for InfoRail space.
-            position: 'relative',
-          }}
-        >
-          <TutorialTarget id="shared-discards" style={{ flex: 1, minHeight: 0 }}>
-            <SharedDiscardPool
-              discardOrder={state.discardOrder}
-              seatToPosition={seatToPosition}
-              latestId={latestDiscardId}
-            />
-          </TutorialTarget>
-          {canTsumo || concealedGangTiles.length > 0 || promotedGangTiles.length > 0 ? (
-            <TutorialTarget
-              id="tsumo-button"
-              style={{
-                position: 'absolute',
-                left: 0,
-                right: 0,
-                bottom: 8,
-                alignItems: 'center',
-                pointerEvents: 'box-none',
-              }}
-            >
-              <SelfDrawActions
-                seat={seat}
-                canTsumo={canTsumo}
-                tsumoFaan={tsumoFaan}
-                concealedGangTiles={concealedGangTiles}
-                promotedGangTiles={promotedGangTiles}
-                onAction={onAction}
+        <View style={{ flex: 1, minHeight: 0, gap: 6 }}>
+          <View
+            style={{
+              flex: 1,
+              minHeight: 0,
+              backgroundColor: felt.bottom,
+              borderColor: 'rgba(255,255,255,0.12)',
+              borderWidth: 1,
+              borderRadius: 12,
+              padding: 6,
+              // Relative parent for the absolute-positioned tsumo /
+              // gang overlay below — the overlay anchors over the
+              // discard pool's lower edge so it sits above the hand
+              // row visually without competing for InfoRail space.
+              position: 'relative',
+            }}
+          >
+            <TutorialTarget id="shared-discards" style={{ flex: 1, minHeight: 0 }}>
+              <SharedDiscardPool
+                dealer={state.dealer}
+                lobby={lobby}
+                discardOrder={state.discardOrder}
+                seatToPosition={seatToPosition}
+                latestId={latestDiscardId}
               />
             </TutorialTarget>
+            {canTsumo || concealedGangTiles.length > 0 || promotedGangTiles.length > 0 ? (
+              <TutorialTarget
+                id="tsumo-button"
+                style={{
+                  position: 'absolute',
+                  left: 0,
+                  right: 0,
+                  bottom: 8,
+                  alignItems: 'center',
+                  pointerEvents: 'box-none',
+                }}
+              >
+                <SelfDrawActions
+                  seat={seat}
+                  canTsumo={canTsumo}
+                  tsumoFaan={tsumoFaan}
+                  concealedGangTiles={concealedGangTiles}
+                  promotedGangTiles={promotedGangTiles}
+                  onAction={onAction}
+                />
+              </TutorialTarget>
+            ) : null}
+          </View>
+          {dismissCoach ? (
+            <CoachingHintBar
+              state={state}
+              seat={seat}
+              size="brief"
+              maxWidth="100%"
+              onDismiss={dismissCoach}
+            />
           ) : null}
         </View>
         <View style={{ width: RAIL_WIDTH, minHeight: 0 }}>

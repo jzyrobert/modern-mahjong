@@ -1,6 +1,6 @@
 import type { Action, GameState, Tile as MTile, Seat } from '@mahjong/game-logic';
 import type { ReactNode } from 'react';
-import { ScrollView, View } from 'react-native';
+import { ScrollView, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { TransportStatus } from '../../net/transport';
 import type { LobbyState } from '../../state/game';
@@ -12,6 +12,7 @@ import { TutorialTarget } from '../tutorial/TargetRegistry';
 import { ChatBubbles } from './ChatBubbles';
 import { ClaimAnnouncementToast } from './ClaimAnnouncementToast';
 import { ClaimMissedToast } from './ClaimMissedToast';
+import { CoachingHintBar } from './CoachingHintBar';
 import { ConnectionBanner } from './ConnectionBanner';
 import { DesktopTable } from './DesktopTable';
 import { DrawTileOverlay } from './DrawTileOverlay';
@@ -67,6 +68,8 @@ interface DesktopShellProps {
    *  as the heuristic ranker's recommended discard. */
   hintTileId: number | null;
   selectedTileId?: number | null | undefined;
+  /** Sends the coach's bar away; `null` while the coach has nothing to say. */
+  dismissCoach: (() => void) | null;
   /** Distinct wait faces when the user's concealed hand is at shanten 0
    *  (聽牌). Empty array means no badge. Computed in `Match.tsx`. */
   readyWaits: readonly MTile[];
@@ -94,6 +97,9 @@ interface DesktopShellProps {
   menuOpen: boolean;
   setMenuOpen: (open: boolean) => void;
 }
+
+/** From here on the chrome row holds a whole opening plan on one line. */
+const COACH_BRIEF_MIN_WIDTH = 1240;
 
 /**
  * Desktop / large-tablet match body — perimeter felt with seats around
@@ -136,6 +142,7 @@ export function DesktopShell(props: DesktopShellProps) {
     drawnTileId,
     hintTileId,
     selectedTileId = null,
+    dismissCoach,
     readyWaits,
     sortMode,
     onSortModeChange,
@@ -157,6 +164,8 @@ export function DesktopShell(props: DesktopShellProps) {
     menuOpen,
     setMenuOpen,
   } = props;
+
+  const { width } = useWindowDimensions();
 
   // The desktop center HUD only shows the tsumo button (when winning)
   // or nothing. The legacy `<DrawCue>` is redundant on this layout —
@@ -221,6 +230,28 @@ export function DesktopShell(props: DesktopShellProps) {
               isMyTurn={myTurn}
               onPress={() => setPlayersOpen(true)}
             />
+            {/* As tall as the pills beside it, so the bar never moves the table:
+                a taller one reaches into the gaps above and below the row. */}
+            <View
+              style={{
+                flex: 1,
+                minWidth: 0,
+                height: 41,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              {dismissCoach ? (
+                <CoachingHintBar
+                  state={state}
+                  seat={seat}
+                  size={width >= COACH_BRIEF_MIN_WIDTH ? 'brief' : 'line'}
+                  maxWidth={860}
+                  onDismiss={dismissCoach}
+                />
+              ) : null}
+            </View>
             <TopBar
               matchCode={matchCode}
               viewers={lobby?.viewers ?? null}

@@ -1,0 +1,38 @@
+import { expect, test } from '@playwright/test';
+import { type CoachedHand, expectCoachBarClear, turnOnHints } from './_helpers-coach';
+import { setupThreeTableHooks, startSolo, waitForDealSettled } from './_helpers-three-table';
+
+setupThreeTableHooks();
+
+// Where gang buttons leave the bar no room, it stays away.
+for (const [screen, sizes] of [
+  [
+    'a phone',
+    [
+      [412, 906],
+      [360, 640],
+      [915, 412, ['gangs']],
+      [667, 375, ['gang', 'gangs']],
+    ],
+  ],
+  [
+    'a wide screen',
+    [
+      [1280, 800],
+      [768, 1024, ['gang', 'gangs']],
+      [900, 600, ['gang', 'gangs']],
+    ],
+  ],
+] as [string, [number, number, CoachedHand[]?][]][]) {
+  test(`the coach covers nothing on ${screen}`, async ({ page }) => {
+    test.setTimeout(240_000);
+    await page.setViewportSize({ width: sizes[0]![0], height: sizes[0]![1] });
+    await turnOnHints(page);
+    const errors: string[] = [];
+    await startSolo(page, errors);
+    for (const [width, height, away] of sizes) {
+      await expectCoachBarClear(page, { width, height }, away, () => waitForDealSettled(page));
+    }
+    expect(errors, 'console / page errors').toEqual([]);
+  });
+}

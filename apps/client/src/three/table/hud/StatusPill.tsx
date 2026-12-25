@@ -67,7 +67,7 @@ export function StatusPill({
   return (
     <button
       type="button"
-      aria-label={m.openPlayers}
+      aria-label={m.openPlayersWith(wallCount, isMyTurn)}
       onClick={onPress}
       className="mj-glass-btn"
       style={glassStyle({

@@ -96,7 +96,7 @@ export function GameStatusBar({
     <Container
       onPress={onPress}
       accessibilityRole={onPress ? 'button' : undefined}
-      accessibilityLabel={onPress ? m.openPlayers : undefined}
+      accessibilityLabel={onPress ? m.openPlayersWith(wallCount, isMyTurn) : undefined}
       style={{
         flexDirection: 'row',
         alignItems: 'center',

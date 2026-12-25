@@ -271,6 +271,8 @@ export function SpectatorView({
             }}
           >
             <SharedDiscardPool
+              dealer={viewState.dealer}
+              lobby={lobby}
               discardOrder={viewState.discardOrder}
               seatToPosition={seatToPosition}
               latestId={latestDiscardId}

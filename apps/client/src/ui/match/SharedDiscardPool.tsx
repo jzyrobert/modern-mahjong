@@ -1,14 +1,19 @@
 import type { GameState, Seat } from '@mahjong/game-logic';
-import { SEATS, tileId } from '@mahjong/game-logic';
+import { SEATS, seatWindFor, tileId } from '@mahjong/game-logic';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
-import { useGame } from '../../state/game';
+import { tileName } from '../../i18n/tiles';
+import { type LobbyState, nameForSeat, useGame } from '../../state/game';
 import { Tile } from '../Tile';
+import { CAPTION_ON_FELT } from '../colors';
+import { WIND_GLYPH } from '../winds';
 import { discardHaloStyle } from './SeatDiscardPile';
 import { type Position, SEAT_COLOR } from './seatColor';
 
 interface SharedDiscardPoolProps {
   discardOrder: GameState['discardOrder'];
+  dealer: Seat;
+  lobby: LobbyState | null;
   /** Map from seat → visual position so each tile gets a colour underline. */
   seatToPosition: Record<Seat, Position>;
   /** TileId of the live discard while in awaitingClaims; gets a static gold halo. */
@@ -52,11 +57,7 @@ const TILE_H = 32;
  * discard); keeping the toggle in the store means a remount picks the
  * value back up instead of snapping to `'order'`.
  */
-export function SharedDiscardPool({
-  discardOrder,
-  seatToPosition,
-  latestId,
-}: SharedDiscardPoolProps) {
+export function SharedDiscardPool(props: SharedDiscardPoolProps) {
   const { m } = useI18n();
   const sortMode = useGame((s) => s.discardSortMode);
   const setSortMode = useGame((s) => s.setDiscardSortMode);
@@ -99,33 +100,14 @@ export function SharedDiscardPool({
         contentContainerStyle={{ paddingBottom: 4 }}
         showsVerticalScrollIndicator={false}
       >
-        {sortMode === 'order' ? (
-          <OrderView
-            discardOrder={discardOrder}
-            seatToPosition={seatToPosition}
-            latestId={latestId}
-          />
-        ) : (
-          <PlayerView
-            discardOrder={discardOrder}
-            seatToPosition={seatToPosition}
-            latestId={latestId}
-          />
-        )}
+        {sortMode === 'order' ? <OrderView {...props} /> : <PlayerView {...props} />}
       </ScrollView>
     </View>
   );
 }
 
-function OrderView({
-  discardOrder,
-  seatToPosition,
-  latestId,
-}: {
-  discardOrder: GameState['discardOrder'];
-  seatToPosition: Record<Seat, Position>;
-  latestId: number | null;
-}) {
+function OrderView({ discardOrder, lobby, seatToPosition, latestId }: SharedDiscardPoolProps) {
+  const { m, locale } = useI18n();
   return (
     <View
       style={{
@@ -153,6 +135,7 @@ function OrderView({
         <DiscardCell
           key={`${tileId(entry.tile)}-${i}`}
           entry={entry}
+          label={m.list([tileName(entry.tile, locale), nameForSeat(lobby, entry.from, m.seat)])}
           position={seatToPosition[entry.from]}
           live={tileId(entry.tile) === latestId}
         />
@@ -163,14 +146,12 @@ function OrderView({
 
 function PlayerView({
   discardOrder,
+  dealer,
+  lobby,
   seatToPosition,
   latestId,
-}: {
-  discardOrder: GameState['discardOrder'];
-  seatToPosition: Record<Seat, Position>;
-  latestId: number | null;
-}) {
-  const { m } = useI18n();
+}: SharedDiscardPoolProps) {
+  const { m, locale } = useI18n();
   // Bucket each seat's discards in chronological order. The
   // `discardOrder` array is already chronological, so a per-seat
   // filter preserves the within-seat order without an extra sort.
@@ -191,9 +172,13 @@ function PlayerView({
           .map((entry, i) => ({ entry, i }))
           .filter(({ entry }) => entry.from === seat);
         const pos = seatToPosition[seat];
+        const wind = seatWindFor(dealer, seat);
         return (
           <View
             key={seat}
+            // biome-ignore lint/a11y/useSemanticElements: React Native has no fieldset
+            role="group"
+            accessibilityLabel={m.discardsOf(nameForSeat(lobby, seat, m.seat), wind)}
             style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: TILE_H + 6 }}
           >
             <View
@@ -204,6 +189,18 @@ function PlayerView({
                 backgroundColor: SEAT_COLOR[pos],
               }}
             />
+            <Text
+              style={{
+                width: 14,
+                textAlign: 'center',
+                fontFamily: 'Noto Serif TC',
+                fontSize: 13,
+                fontWeight: '700',
+                color: CAPTION_ON_FELT,
+              }}
+            >
+              {WIND_GLYPH[wind]}
+            </Text>
             <View
               style={{
                 flex: 1,
@@ -228,6 +225,7 @@ function PlayerView({
                   <DiscardCell
                     key={`${tileId(entry.tile)}-${i}`}
                     entry={entry}
+                    label={tileName(entry.tile, locale)}
                     position={pos}
                     live={tileId(entry.tile) === latestId}
                   />
@@ -243,15 +241,22 @@ function PlayerView({
 
 function DiscardCell({
   entry,
+  label,
   position,
   live,
 }: {
   entry: GameState['discardOrder'][number];
+  label: string;
   position: Position;
   live: boolean;
 }) {
   return (
-    <View style={{ alignItems: 'center', gap: 2 }}>
+    <View
+      accessible
+      accessibilityRole="image"
+      accessibilityLabel={label}
+      style={{ alignItems: 'center', gap: 2 }}
+    >
       <View style={live ? discardHaloStyle(TILE_W) : undefined}>
         <Tile tile={entry.tile} width={TILE_W} height={TILE_H} />
       </View>

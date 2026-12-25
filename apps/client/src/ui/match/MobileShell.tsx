@@ -65,6 +65,8 @@ interface MobileShellProps {
    *  heuristic ranker's recommended discard. */
   hintTileId: number | null;
   selectedTileId?: number | null | undefined;
+  /** Sends the coach's bar away; `null` while the coach has nothing to say. */
+  dismissCoach: (() => void) | null;
   /** Distinct wait faces when the user's concealed hand is at shanten
    *  0 (聽牌). Empty array → no badge rendered. */
   readyWaits: readonly MTile[];
@@ -148,6 +150,7 @@ export function MobileShell(props: MobileShellProps) {
     drawnTileId,
     hintTileId,
     selectedTileId = null,
+    dismissCoach,
     readyWaits,
     sortMode,
     onSortModeChange,
@@ -208,6 +211,7 @@ export function MobileShell(props: MobileShellProps) {
             drawnTileId={drawnTileId}
             hintTileId={hintTileId}
             selectedTileId={selectedTileId}
+            dismissCoach={dismissCoach}
             readyWaits={readyWaits}
             sortMode={sortMode}
             onSortModeChange={onSortModeChange}
@@ -244,6 +248,7 @@ export function MobileShell(props: MobileShellProps) {
             drawnTileId={drawnTileId}
             hintTileId={hintTileId}
             selectedTileId={selectedTileId}
+            dismissCoach={dismissCoach}
             readyWaits={readyWaits}
             sortMode={sortMode}
             onSortModeChange={onSortModeChange}

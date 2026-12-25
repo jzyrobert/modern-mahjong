@@ -11,6 +11,14 @@ const SAMPLES: { [K in keyof MatchMessages]?: unknown[] } = {
   logClaim: [{ glyph: '碰', label: '◆' }],
   logGang: ['promoted', { glyph: '碰', label: 'Kong' }],
   labelled: ['◆', 77],
+  list: [['◆', '◇']],
+  discardsOf: ['◆', 'S'],
+  openPlayersWith: [77, true],
+  sayChoices: [['◆', '◇']],
+  sayClaim: ['◆', { glyph: '碰', label: '◇' }, '□'],
+  sayDiscard: ['◆', '□'],
+  sayDrew: ['□'],
+  sayGang: ['◆', '◇', '□'],
   logOpeningRolls: [true],
   logWon: [77, true],
   nextDealer: ['◆', 'paper'],
@@ -128,6 +136,7 @@ describe('match messages', () => {
     expect(en.botCount(1)).toBe('1 bot');
     expect(en.readyHandHint(1)).toBe('Ready hand — waiting on 1 tile. Tap for faan preview');
     expect(en.summaryTotals(4, 1, 1)).toBe('4 hands · 1 draw · 1 wind played');
+    expect(en.sayTimeLeft(1)).toBe('1 second to decide.');
   });
 });
 

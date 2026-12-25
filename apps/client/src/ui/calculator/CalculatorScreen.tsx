@@ -16,7 +16,7 @@ import { Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } fro
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
 import { patternLabel, patternName } from '../../i18n/patterns';
-import { tileCode } from '../../i18n/tiles';
+import { tileCode, tileName } from '../../i18n/tiles';
 import { Tile } from '../Tile';
 import { faanLimitNote } from '../faanLimit';
 import { formatYakuTargets } from '../match/coachingHelpers';
@@ -391,7 +391,7 @@ export function CalculatorScreen() {
                       key={tileId(tile)}
                       testID={`calculator-hand-tile-${idx}`}
                       accessibilityRole="button"
-                      accessibilityLabel={t.calcRemoveTile(tileCode(tile, locale))}
+                      accessibilityLabel={t.calcRemoveTile(tileName(tile, locale))}
                       onPress={() => onRemoveTile(idx)}
                       style={({ pressed }) => ({
                         opacity: pressed ? 0.72 : 1,
@@ -429,7 +429,7 @@ export function CalculatorScreen() {
                     <Pressable
                       testID="calculator-winning-tile"
                       accessibilityRole="button"
-                      accessibilityLabel={t.calcRemoveWinningTile(tileCode(winningTile, locale))}
+                      accessibilityLabel={t.calcRemoveWinningTile(tileName(winningTile, locale))}
                       onPress={onRemoveWinningTile}
                       style={({ pressed }) => ({
                         flexDirection: 'row',
@@ -1085,7 +1085,7 @@ export function CalculatorScreen() {
                         key={faceKey(face)}
                         testID={`calculator-palette-${faceKey(face)}`}
                         accessibilityRole="button"
-                        accessibilityLabel={t.calcAddTile(tileCode(face, locale))}
+                        accessibilityLabel={t.calcAddTile(tileName(face, locale))}
                         accessibilityState={{ disabled }}
                         disabled={disabled}
                         onPress={() => onAddTile(face)}
@@ -1363,7 +1363,7 @@ function HandUpgradesSection({
               accessibilityRole="button"
               accessibilityLabel={m.labelled(
                 trySwapLabel,
-                `${tileCode(u.dropTile, locale)} ${locale === 'en' ? 'to' : '→'} ${tileCode(u.addFace, locale)}`,
+                `${tileName(u.dropTile, locale)} ${locale === 'en' ? 'to' : '→'} ${tileName(u.addFace, locale)}`,
               )}
               onPress={() => onApplyUpgrade(u)}
               style={({ pressed }) => ({

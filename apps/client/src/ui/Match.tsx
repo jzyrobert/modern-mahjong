@@ -24,7 +24,7 @@ import { SceneErrorBoundary } from './ErrorBoundary';
 import { GhostButton, PrimaryButton } from './buttons';
 import { COLORS } from './colors';
 import { orderHand } from './handSort';
-import { CoachingHintBar } from './match/CoachingHintBar';
+import { useCoach } from './match/CoachingHintBar';
 import { ConnectionBanner } from './match/ConnectionBanner';
 import { DesktopShell } from './match/DesktopShell';
 import { LobbyView } from './match/LobbyView';
@@ -296,6 +296,18 @@ export function Match() {
     prevLowSecondsRef.current = activeLowSeconds;
   }, [activeLowSeconds]);
 
+  const dismissCoach = useCoach(
+    shouldShowPracticeHint({
+      enabled: settings.practiceHints,
+      isSolo: transport.matchCode === 'SOLO',
+      tutorialActive,
+      state,
+      seat,
+    }),
+    state,
+    seat,
+  );
+
   // Tsumo + concealed-gang derivations. Hoisted above the early returns
   // below so the `useMemo` calls run unconditionally on every render
   // (Rules of Hooks); guards inside return `null` when the engine state
@@ -549,6 +561,7 @@ export function Match() {
     drawnTileId,
     hintTileId,
     selectedTileId,
+    dismissCoach,
     readyWaits,
     sortMode,
     onSortModeChange,
@@ -571,42 +584,19 @@ export function Match() {
     setMenuOpen,
   } as const;
 
-  const showPracticeHint = shouldShowPracticeHint({
-    enabled: settings.practiceHints,
-    isSolo: transport.matchCode === 'SOLO',
-    tutorialActive,
-    state,
-    seat,
-  });
-
-  const practiceHint = showPracticeHint ? <CoachingHintBar state={state} seat={seat} /> : null;
-
   if (use3D && Table3DShell) {
     return (
-      <>
-        <SceneErrorBoundary
-          onFallbackClassic={() => useGame.getState().setSettings({ renderer: 'classic' })}
-        >
-          <Table3DShell {...sharedProps} onFatal={giveUpOnWebGL} />
-        </SceneErrorBoundary>
-        {practiceHint}
-      </>
+      <SceneErrorBoundary
+        onFallbackClassic={() => useGame.getState().setSettings({ renderer: 'classic' })}
+      >
+        <Table3DShell {...sharedProps} onFatal={giveUpOnWebGL} />
+      </SceneErrorBoundary>
     );
   }
 
-  if (isDesktop) {
-    return (
-      <>
-        <DesktopShell {...sharedProps} />
-        {practiceHint}
-      </>
-    );
-  }
+  if (isDesktop) return <DesktopShell {...sharedProps} />;
 
   return (
-    <>
-      <MobileShell {...sharedProps} felt={felt} byPosition={byPosition} isLandscape={isLandscape} />
-      {practiceHint}
-    </>
+    <MobileShell {...sharedProps} felt={felt} byPosition={byPosition} isLandscape={isLandscape} />
   );
 }

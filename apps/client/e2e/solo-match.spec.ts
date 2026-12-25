@@ -31,7 +31,12 @@ test('solo match: lobby → match, user discards, bots take over', async ({ page
   // The dealer (user, seat 0) is dealt 14 tiles, holding the turn until they
   // discard. Click any tile to hand the turn off to the bots, then verify
   // they actually play (wall count drops further).
+  // Screen readers are told whose move it is, then what was thrown.
+  const news = page.getByTestId('table-news');
+  await expect(news).toHaveAttribute('aria-live', 'polite');
+  await expect(news).toContainText('Your turn · discard.');
   await page.getByTestId('own-hand-tile').first().click();
+  await expect(news).toContainText('You discarded');
 
   await expect
     .poll(() => readWallCount(page), {
