@@ -148,7 +148,7 @@ function PortraitBody(props: LobbyAccordionProps) {
 
   return (
     <View style={{ flex: 1, backgroundColor: COLORS.cream }}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.cream }} edges={['top', 'bottom']}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.cream }}>
         <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 10 }}>
           <HeaderRow humanCount={humanCount} compact={false} />
           {/* SOLO matches don't have a server-side code worth sharing —
@@ -267,7 +267,7 @@ function LandscapeBody(props: LobbyAccordionProps) {
 
   return (
     <View style={{ flex: 1, backgroundColor: COLORS.cream }}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.cream }} edges={['top', 'bottom']}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.cream }}>
         <View style={{ flex: 1, flexDirection: 'row', minHeight: 0 }}>
           {/* Left column: title + match-code + compact seat grid */}
           <ScrollView

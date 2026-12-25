@@ -65,7 +65,7 @@ export function LobbyPreview({ lobby, matchCode }: LobbyPreviewProps) {
   const { width } = useWindowDimensions();
   const players = SEATS.map((seat) => lobby.players.find((p) => p.seat === seat) ?? null);
   const cardBasis = width >= WIDE_GRID_BREAKPOINT ? '23%' : '47%';
-  const shownCode = matchCode === 'SOLO' ? m.solo.toUpperCase() : matchCode;
+  const full = players.every((p) => p && (p.isBot || p.connected));
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -115,15 +115,17 @@ export function LobbyPreview({ lobby, matchCode }: LobbyPreviewProps) {
             }}
           />
           <Text style={{ fontSize: 14, fontWeight: '900', color: COLORS.ink }}>{m.inLobby}</Text>
-          <Text style={{ fontSize: 11, color: COLORS.ink3, fontWeight: '700' }}>
-            · {m.waitingForPlayers}
-          </Text>
+          {full ? null : (
+            <Text style={{ fontSize: 11, color: COLORS.ink3, fontWeight: '700' }}>
+              · {m.waitingForPlayers}
+            </Text>
+          )}
         </View>
-        {shownCode ? (
+        {matchCode ? (
           <Pressable
             onPress={onCopy}
             accessibilityRole="button"
-            accessibilityLabel={copied ? m.codeCopied : m.copyMatchCode(shownCode)}
+            accessibilityLabel={copied ? m.codeCopied : m.copyMatchCode(matchCode)}
             hitSlop={8}
             style={({ pressed }) => ({
               flexDirection: 'row',
@@ -150,7 +152,7 @@ export function LobbyPreview({ lobby, matchCode }: LobbyPreviewProps) {
                 color: COLORS.ink,
               }}
             >
-              {shownCode}
+              {matchCode}
             </Text>
             <Text
               style={{

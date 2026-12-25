@@ -69,7 +69,6 @@ function SharedReplayView({ shareId }: { shareId: string }) {
         <LobbyBackdrop scene={false} backs={false} glow={{ x: 0.5, y: 0.45 }} />
         <SafeAreaView
           style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}
-          edges={['top', 'bottom']}
         >
           <GlassCard
             hover={false}
@@ -130,7 +129,7 @@ function SharedReplayView({ shareId }: { shareId: string }) {
   }
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.cream }} edges={['top', 'bottom']}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.cream }}>
       <PlaybackProvider record={record}>
         <View
           style={{

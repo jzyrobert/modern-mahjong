@@ -530,7 +530,7 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
     return (
       <View style={{ flex: 1, backgroundColor: MENU.void0 }}>
         <LobbyBackdrop />
-        <SafeAreaView style={{ flex: 1, backgroundColor: 'transparent' }} edges={['top', 'bottom']}>
+        <SafeAreaView style={{ flex: 1, backgroundColor: 'transparent' }}>
           <ScrollView
             style={{ flex: 1 }}
             // `flexGrow: 1` + the spacer below pin the credit line to the
@@ -628,7 +628,7 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
   return (
     <View style={{ flex: 1, backgroundColor: MENU.void0 }}>
       <LobbyBackdrop />
-      <SafeAreaView style={{ flex: 1, backgroundColor: 'transparent' }} edges={['top', 'bottom']}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: 'transparent' }}>
         <ScrollView
           style={{ flex: 1 }}
           contentContainerStyle={{ paddingBottom: 24 }}

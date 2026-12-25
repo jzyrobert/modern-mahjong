@@ -168,7 +168,7 @@ export function ReferenceScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: MENU.void0 }}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: MENU.void0 }} edges={['top', 'bottom']}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: MENU.void0 }}>
         {showChrome && (
           <View
             style={{

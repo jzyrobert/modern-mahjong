@@ -137,7 +137,7 @@ function DesktopLobbyView({
 
   return (
     <View style={{ flex: 1, backgroundColor: COLORS.cream }}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.cream }} edges={['top', 'bottom']}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.cream }}>
         <ScrollView
           style={{ flex: 1 }}
           contentContainerStyle={{
@@ -228,7 +228,13 @@ function DesktopLobbyView({
             ) : null}
           </View>
           <Text style={{ marginTop: 4, marginBottom: 12, fontSize: 13, color: COLORS.ink3 }}>
-            {isLanHost ? m.shareLanUrl : isHost ? m.shareCode : m.waitingForHost}
+            {isLanHost
+              ? m.shareLanUrl
+              : isSolo
+                ? m.soloIntro
+                : isHost
+                  ? m.shareCode
+                  : m.waitingForHost}
           </Text>
           <LanHostNote />
           {/* Show the LAN invite URLs (with COPY/SHARE buttons) *above*
@@ -239,7 +245,7 @@ function DesktopLobbyView({
           {isLanHost && joinInfo?.kind === 'lan' ? (
             <LanInviteCard hostUrl={joinInfo.hostUrl} matchCode={matchCode ?? ''} />
           ) : null}
-          {lobby ? <LobbyPreview lobby={lobby} matchCode={matchCode} /> : null}
+          {lobby ? <LobbyPreview lobby={lobby} matchCode={isSolo ? null : matchCode} /> : null}
           {lobby && isHost && seat !== null && !isSolo ? (
             <GuestModerationCard
               players={lobby.players}

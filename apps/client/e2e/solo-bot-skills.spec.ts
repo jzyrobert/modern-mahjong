@@ -62,3 +62,15 @@ test('solo bot-skill picker is hidden for online matches', async ({ page }) => {
   // matchCode === 'SOLO').
   await expect(page.getByText('Bot skill', { exact: true })).toBeHidden();
 });
+
+test.describe('on a desktop', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test('a solo waiting room offers no code to share and waits for nobody', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Play vs bots' }).first().click();
+    await expect(page.getByText('Pick your opponents and rules, then start.')).toBeVisible();
+    await expect(page.getByRole('button', { name: /match code/ })).toHaveCount(0);
+    await expect(page.getByText(/waiting for players/)).toHaveCount(0);
+  });
+});

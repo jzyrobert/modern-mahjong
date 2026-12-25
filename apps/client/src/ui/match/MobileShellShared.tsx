@@ -129,30 +129,36 @@ export const YOUR_TURN_BADGE_WIDTH_COMPACT = 152;
  *  the const because `YourTurnBadge` below still reads it. */
 const YOUR_TURN_BADGE_HEIGHT = 30;
 const YOUR_TURN_BADGE_HEIGHT_COMPACT = 26;
+/** The two-line badge fits the slot beside a sideways phone's hand. */
+export const YOUR_TURN_BADGE_WIDTH_STACKED = 88;
+const YOUR_TURN_BADGE_HEIGHT_STACKED = 38;
 
 interface YourTurnBadgeProps {
   needsDraw: boolean;
   /** Shrinks the pill (smaller width + smaller font + shorter
    *  height) so it fits alongside the slim SortPicker on a 393-px
-   *  portrait viewport without wrapping. Default false (desktop +
-   *  landscape mobile use the full size). */
+   *  portrait viewport without wrapping. */
   compact?: boolean;
+  /** Puts the action on a second line. */
+  stacked?: boolean;
 }
 
-export function YourTurnBadge({ needsDraw, compact = false }: YourTurnBadgeProps) {
+export function YourTurnBadge({ needsDraw, compact = false, stacked = false }: YourTurnBadgeProps) {
   const { m } = useI18n();
   const t = usePulse({ durationMs: PULSE_TEMPO.state });
   const opacity = t.interpolate({ inputRange: [0, 1], outputRange: [0.78, 1] });
-  const width = compact ? YOUR_TURN_BADGE_WIDTH_COMPACT : YOUR_TURN_BADGE_WIDTH;
-  const height = compact ? YOUR_TURN_BADGE_HEIGHT_COMPACT : YOUR_TURN_BADGE_HEIGHT;
+  const [width, height] = stacked
+    ? [YOUR_TURN_BADGE_WIDTH_STACKED, YOUR_TURN_BADGE_HEIGHT_STACKED]
+    : compact
+      ? [YOUR_TURN_BADGE_WIDTH_COMPACT, YOUR_TURN_BADGE_HEIGHT_COMPACT]
+      : [YOUR_TURN_BADGE_WIDTH, YOUR_TURN_BADGE_HEIGHT];
+  const label = (needsDraw ? m.yourTurnDraw : m.yourTurnDiscard).toUpperCase();
   const fontSize = compact ? 9 : 10;
   // Compact variant rides the same row as the slim SortPicker in
   // PortraitShell — match its borderRadius (8 vs the old 10), drop
   // the gold drop-shadow, and tighten letter-spacing so both chips
   // read as siblings on the bottom action row rather than as a
-  // hand-rolled pill next to a segmented control. Desktop /
-  // landscape variants keep their original chrome since they don't
-  // share a baseline with the segmented picker there.
+  // hand-rolled pill next to a segmented control.
   return (
     <Animated.View
       style={{
@@ -172,15 +178,17 @@ export function YourTurnBadge({ needsDraw, compact = false }: YourTurnBadgeProps
       }}
     >
       <Text
-        numberOfLines={1}
+        numberOfLines={stacked ? 2 : 1}
         style={{
           fontSize,
+          lineHeight: 14,
+          textAlign: 'center',
           fontWeight: '900',
           color: '#3a2c0d',
           letterSpacing: compact ? 0.4 : 0.6,
         }}
       >
-        {(needsDraw ? m.yourTurnDraw : m.yourTurnDiscard).toUpperCase()}
+        {stacked ? label.replace(' · ', '\n') : label}
       </Text>
     </Animated.View>
   );
