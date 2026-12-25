@@ -125,7 +125,7 @@ export const robbingKongLesson: Lesson = {
       },
       targetId: 'own-hand',
       onlyDiscard: {
-        tile: { kind: 'honor', honor: 'F', copy: 0 },
+        allows: (tile) => tile.kind === 'honor' && tile.honor === 'F',
         otherwise: {
           en: 'Keep that tile: this lesson is about the wait you get without the Green dragon (發). Tap that one, at the end of your hand.',
           'zh-HK': '這隻先留着。這一課要你打走發財來叫糊，請按手牌最尾那隻發財。',
@@ -178,6 +178,7 @@ export const robbingKongLesson: Lesson = {
       // `lastResult.kind === 'win'` + winner=0 + selfDraw=false is
       // the signature; the e2e spec asserts the 搶槓 entry shows up
       // in `lastResult.breakdown` for extra coverage.
+      claim: 'hu',
       completedWhen: (state) =>
         state.lastResult?.kind === 'win' &&
         state.lastResult.winner === 0 &&

@@ -1,6 +1,7 @@
 import { SCORING_RULES } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
 import { LESSONS } from '../state/tutorial';
+import { missedStep } from '../ui/tutorial/lessons/_shared';
 import { TERMINOLOGIES, claimTermsFor, getMessages } from './index';
 import { MATCH_MESSAGES } from './match';
 import { patternName } from './patterns';
@@ -12,10 +13,16 @@ type Chinese = (typeof CHINESE)[number];
 const TEXTS: { where: string; text: LessonText }[] = Object.values(LESSONS).flatMap((lesson) => [
   { where: `${lesson.id} title`, text: lesson.title },
   { where: `${lesson.id} blurb`, text: lesson.blurb },
-  ...lesson.steps.flatMap(({ id, caption, onlyDiscard }) => [
+  ...lesson.steps.flatMap(({ id, caption, onlyDiscard, claim }) => [
     { where: `${lesson.id}/${id} title`, text: caption.title },
     { where: `${lesson.id}/${id} body`, text: caption.body },
     ...(onlyDiscard ? [{ where: `${lesson.id}/${id} hint`, text: onlyDiscard.otherwise }] : []),
+    ...(claim
+      ? Object.values(missedStep(claim).caption).map((text) => ({
+          where: `${lesson.id}/${id} missed`,
+          text,
+        }))
+      : []),
   ]),
 ]);
 

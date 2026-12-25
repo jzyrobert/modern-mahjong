@@ -471,7 +471,8 @@ export function TransportProvider({ children }: { children: ReactNode }) {
         __MAHJONG_TEST_BOT_SCRIPTS__?: unknown;
         __MAHJONG_TUTORIAL_FORCE_PASS__?: boolean;
       };
-      w.__MAHJONG_TEST_BOT_SCRIPTS__ = lesson.botScripts;
+      // A copy, because the bots use their script up.
+      w.__MAHJONG_TEST_BOT_SCRIPTS__ = structuredClone(lesson.botScripts);
       // Force every bot to pass on unscripted claim windows for the
       // duration of the lesson — without this, `passiveBot.pickClaim`
       // flips a coin and will peng/gang/hu if it can. A passive bot

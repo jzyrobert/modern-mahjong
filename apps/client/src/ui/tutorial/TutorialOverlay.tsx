@@ -339,6 +339,7 @@ const BODY_FONT = Platform.select({
 
 function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
   const advance = useTutorial((s) => s.advance);
+  const missed = useTutorial((s) => s.active?.missed);
   const transport = useTransport();
   const window = useWindowDimensions();
   const reducedMotion = useReducedMotion();
@@ -991,8 +992,11 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
       settled: layoutSettled,
     },
   });
-  const ctaLabel = stepIndex === lesson.steps.length - 1 ? tm.done : tm.gotIt;
-  const canRestart = stepIndex > 0 && lesson.id !== '_stub';
+  const restart = () => transport.joinSoloTutorial(lesson.id);
+  const cta = missed
+    ? { label: tm.restartLesson, onPress: restart }
+    : { label: stepIndex === lesson.steps.length - 1 ? tm.done : tm.gotIt, onPress: advance };
+  const canRestart = stepIndex > 0 && lesson.id !== '_stub' && !missed;
 
   const tapPanels: ReadonlyArray<Panel & { key: string }> = halo
     ? scrimAround(halo)
@@ -1167,11 +1171,7 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
                       : { key: contentKey, height },
                   )
                 }
-                cta={
-                  step.completedWhen ? null : (
-                    <PrimaryButton label={ctaLabel} onPress={advance} testID="tutorial-next" />
-                  )
-                }
+                cta={step.completedWhen ? null : <PrimaryButton {...cta} testID="tutorial-next" />}
                 skip={
                   <QuietButton
                     // The narrow strip's header row shares its width with
@@ -1189,7 +1189,7 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
                     <QuietButton
                       label={tm.restart}
                       accessibilityLabel={tm.restartLesson}
-                      onPress={() => transport.joinSoloTutorial(lesson.id)}
+                      onPress={restart}
                       compact
                     />
                   ) : null
@@ -1269,17 +1269,12 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
                     <QuietButton
                       label={tm.restart}
                       accessibilityLabel={tm.restartLesson}
-                      onPress={() => transport.joinSoloTutorial(lesson.id)}
+                      onPress={restart}
                     />
                   ) : null}
                 </View>
                 {step.completedWhen ? null : (
-                  <PrimaryButton
-                    label={ctaLabel}
-                    onPress={advance}
-                    testID="tutorial-next"
-                    stretch={compact}
-                  />
+                  <PrimaryButton {...cta} testID="tutorial-next" stretch={compact} />
                 )}
               </View>
             </>

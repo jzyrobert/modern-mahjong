@@ -137,4 +137,28 @@ test.describe('tutorial: open-gang-claim', () => {
     });
     expect(completed).toContain('open-gang-claim');
   });
+
+  test('claiming a peng instead says the chance has gone, and a restart plays through', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await page.getByLabel('Start Claiming an open gang').click();
+    const reachTheClaim = async () => {
+      await page.getByRole('button', { name: 'Got it' }).click();
+      await page.getByTestId('own-hand-tile').last().click();
+      await expect(page.getByText('Claim the gang!')).toBeVisible({ timeout: 10_000 });
+    };
+
+    await reachTheClaim();
+    await page.getByRole('button', { name: 'Peng' }).click();
+    const card = page.getByTestId('tutorial-card');
+    await expect(card).toContainText('That chance has gone');
+    await expect(card).toContainText('tap "Gang" this time');
+    await expect(card).not.toContainText('Claim the gang!');
+
+    await card.getByRole('button', { name: 'Restart lesson' }).click();
+    await reachTheClaim();
+    await page.getByRole('button', { name: 'Gang' }).click();
+    await expect(page.getByText('Lesson complete!')).toBeVisible();
+  });
 });

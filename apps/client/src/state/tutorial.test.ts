@@ -1,10 +1,10 @@
 import type { Copy, GameState, SuitRank, Tile } from '@mahjong/game-logic';
-import { emptyState } from '@mahjong/game-logic';
+import { emptyState, sameFace } from '@mahjong/game-logic';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LessonText } from '../i18n/tutorial';
 import type { Lesson } from '../ui/tutorial/types';
 import { useGame } from './game';
-import { LESSONS, useTutorial } from './tutorial';
+import { LESSONS, activeStepOf, useTutorial } from './tutorial';
 
 /**
  * Coverage for the `LessonStep.setupBeforeStep` hook wired into
@@ -335,12 +335,14 @@ describe('useTutorial: onlyDiscard', () => {
     {
       id: 'discard',
       caption: { title: BLANK, body: BLANK },
-      onlyDiscard: { tile: makeTile(9), otherwise: BLANK },
+      targetId: 'own-hand',
+      onlyDiscard: { allows: (tile) => sameFace(tile, makeTile(9)), otherwise: BLANK },
     },
-    { id: 'next', caption: { title: BLANK, body: BLANK } },
+    { id: 'next', caption: { title: BLANK, body: BLANK }, targetId: 'own-hand' },
+    { id: 'away', caption: { title: BLANK, body: BLANK }, targetId: 'tsumo-button' },
   ];
 
-  it('refuses any other face until the right one, and anything goes outside the step', () => {
+  it('refuses any other face until the right one, and any face while the hand is not lit', () => {
     registerTestLesson({
       id: TEST_LESSON_ID,
       title: BLANK,
@@ -363,5 +365,61 @@ describe('useTutorial: onlyDiscard', () => {
     advance();
     expect(useTutorial.getState().wrongDiscard).toBe(false);
     expect(allowDiscard(makeTile(1))).toBe(true);
+
+    advance();
+    expect(allowDiscard(makeTile(9))).toBe(false);
+    advance();
+    expect(allowDiscard(makeTile(1))).toBe(true);
+  });
+});
+
+describe('useTutorial: a claim the player lets go', () => {
+  const claimed = (state: GameState) => state.melds[0].length > 0;
+  const waiting: GameState = { ...emptyState(), phase: 'awaitingClaims' };
+  const closed: GameState = { ...emptyState(), phase: 'turn' };
+  const card = () => activeStepOf(useTutorial.getState())!;
+
+  beforeEach(() => {
+    registerTestLesson({
+      id: TEST_LESSON_ID,
+      title: BLANK,
+      blurb: BLANK,
+      seed: 0,
+      dealer: 0,
+      botScripts: {},
+      steps: [
+        {
+          id: 'claim',
+          caption: { title: BLANK, body: BLANK },
+          targetId: 'claim-bar',
+          claim: 'gang',
+          completedWhen: claimed,
+        },
+        { id: 'next', caption: { title: BLANK, body: BLANK } },
+      ],
+    });
+    useTutorial.getState().begin(TEST_LESSON_ID);
+  });
+
+  it('waits while the claims are being settled, and goes on once the claim is made', () => {
+    const { follow } = useTutorial.getState();
+    follow(waiting);
+    expect(card().id).toBe('claim');
+    follow({
+      ...closed,
+      melds: { ...closed.melds, 0: [{ kind: 'gang-exposed', tiles: [], from: 1 }] },
+    });
+    expect(card().id).toBe('next');
+  });
+
+  it('says so until the lesson is restarted, whatever is thrown next', () => {
+    const { follow, begin } = useTutorial.getState();
+    follow(closed);
+    expect(card()).toMatchObject({ id: 'missed' });
+    expect(card().targetId).toBeUndefined();
+    follow(waiting);
+    expect(card().id).toBe('missed');
+    begin(TEST_LESSON_ID);
+    expect(card().id).toBe('claim');
   });
 });

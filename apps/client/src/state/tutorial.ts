@@ -1,5 +1,6 @@
-import { type GameState, type Tile, sameFace } from '@mahjong/game-logic';
+import type { GameState, Tile } from '@mahjong/game-logic';
 import { create } from 'zustand';
+import { missedStep } from '../ui/tutorial/lessons/_shared';
 import { stubLesson } from '../ui/tutorial/lessons/_stub';
 import { basicsLesson } from '../ui/tutorial/lessons/basics';
 import { claimsLesson } from '../ui/tutorial/lessons/claims';
@@ -15,7 +16,7 @@ import { scoringIntroLesson } from '../ui/tutorial/lessons/scoring-intro';
 import { waitShapesLesson } from '../ui/tutorial/lessons/wait-shapes';
 import { winLesson } from '../ui/tutorial/lessons/win';
 import { yakuGalleryLesson } from '../ui/tutorial/lessons/yaku-gallery';
-import type { Lesson } from '../ui/tutorial/types';
+import type { Lesson, LessonStep } from '../ui/tutorial/types';
 import { useGame } from './game';
 
 /**
@@ -85,7 +86,8 @@ export function nextLesson(completed: readonly string[]): Lesson | null {
 }
 
 interface TutorialState {
-  active: { lessonId: string; stepIndex: number } | null;
+  /** `missed` once the player let the step's `claim` go: only a restart helps then. */
+  active: { lessonId: string; stepIndex: number; missed?: boolean } | null;
   /** The player tried a discard that the active step can't continue from. */
   wrongDiscard: boolean;
   /** Id of the lesson the user just finished — drives the post-
@@ -116,6 +118,8 @@ interface TutorialState {
   bottomStripActive: boolean;
   begin(lessonId: string): void;
   advance(): void;
+  /** Moves the lesson on, or notes a missed claim, if `state` calls for it. */
+  follow(state: GameState): void;
   dismiss(): void;
   setBottomStripActive(active: boolean): void;
   /** Clear the completion prompt without changing anything else. */
@@ -125,7 +129,7 @@ interface TutorialState {
    *  so the modal stays hidden post-dismissal even after the lesson
    *  ends. See `dismissedTutorialSeed` above. */
   setDismissedTutorialSeed(seed: number): void;
-  /** Whether the active step lets the player throw `tile`. A refusal shows in the caption. */
+  /** Whether the active step lets the player throw `tile`. */
   allowDiscard(tile: Tile): boolean;
 }
 
@@ -148,6 +152,12 @@ function runStepSetup(lessonId: string, stepIndex: number): void {
   const next = step.setupBeforeStep(current);
   if (next === current) return;
   game.setState(next);
+}
+
+/** What the card shows: the active step, or what stands in for it once its claim is missed. */
+export function activeStepOf({ active }: Pick<TutorialState, 'active'>): LessonStep | undefined {
+  const step = active ? LESSONS[active.lessonId]?.steps[active.stepIndex] : undefined;
+  return active?.missed && step?.claim ? missedStep(step.claim) : step;
 }
 
 export const useTutorial = create<TutorialState>((set, get) => ({
@@ -237,6 +247,14 @@ export const useTutorial = create<TutorialState>((set, get) => ({
     }
     set({ active: { lessonId: active.lessonId, stepIndex: nextIndex }, wrongDiscard: false });
   },
+  follow: (state) => {
+    const { active, advance } = get();
+    const step = activeStepOf({ active });
+    if (step?.completedWhen?.(state)) advance();
+    // A claim is only missed once the window has closed on every seat's answer.
+    else if (active && step?.claim && state.phase !== 'awaitingClaims')
+      set({ active: { ...active, missed: true } });
+  },
   // `dismissedTutorialSeed` clears too — otherwise a tutorial-completed
   // pin can survive into the lobby and (under Playwright's fixed
   // `__MAHJONG_TEST_SEED__`) suppress the dice modal in a follow-on
@@ -252,10 +270,11 @@ export const useTutorial = create<TutorialState>((set, get) => ({
   dismissCompletion: () => set({ justCompleted: null }),
   setDismissedTutorialSeed: (seed) => set({ dismissedTutorialSeed: seed }),
   allowDiscard: (tile) => {
-    const { active } = get();
-    const only = active && LESSONS[active.lessonId]?.steps[active.stepIndex]?.onlyDiscard;
-    if (!only) return true;
-    const allowed = sameFace(only.tile, tile);
+    const step = activeStepOf(get());
+    if (!step) return true;
+    // Taps stop at the scrim around the spotlight, but keys get past it.
+    if (step.targetId !== 'own-hand') return false;
+    const allowed = step.onlyDiscard?.allows(tile) ?? true;
     set({ wrongDiscard: !allowed });
     return allowed;
   },
@@ -283,9 +302,8 @@ export function useActiveTutorialStep() {
   const active = useTutorial((s) => s.active);
   if (!active) return null;
   const lesson = LESSONS[active.lessonId];
-  if (!lesson) return null;
-  const step = lesson.steps[active.stepIndex];
-  if (!step) return null;
+  const step = activeStepOf({ active });
+  if (!lesson || !step) return null;
   return { lesson, step, stepIndex: active.stepIndex };
 }
 

@@ -11,7 +11,7 @@ import {
 } from 'react';
 import { useSyncExternalStore } from 'react';
 import { Platform, type StyleProp, View, type ViewStyle } from 'react-native';
-import { LESSONS, useTutorial } from '../../state/tutorial';
+import { activeStepOf, useTutorial } from '../../state/tutorial';
 import { TARGET_ATTR } from './chromeRects';
 import type { TutorialTargetId } from './types';
 
@@ -252,12 +252,7 @@ export function TutorialTarget({ id, children, enabled = true, style }: Tutorial
   // moving its frame inside its flex parent (and so without firing
   // onLayout on the wrapper). See PR #421 for the originating
   // `promote-gang` target.
-  const isActiveTarget = useTutorial((s) => {
-    if (!enabled || !s.active) return false;
-    const lesson = LESSONS[s.active.lessonId];
-    const step = lesson?.steps[s.active.stepIndex];
-    return step?.targetId === id;
-  });
+  const isActiveTarget = useTutorial((s) => enabled && activeStepOf(s)?.targetId === id);
 
   // Web: the View refs are DOM elements and `getBoundingClientRect` is
   // synchronous, so the rect lands in the registry inside the same
