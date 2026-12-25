@@ -41,6 +41,7 @@ import {
   type RiverZoomBlock,
   TABLE_PARALLAX,
   type ViewportClass,
+  type WideRow,
   ZOOM_BLOCK_RESERVED,
   cameraFor,
   classifyViewport,
@@ -51,6 +52,8 @@ import {
   heldHandTilePx,
   heldHandTopPx,
   landscapeZoomCameraFor,
+  matchRowFor,
+  ownRowGap,
   portraitDiceBandShort,
   portraitMetrics,
   riverZoomBlock,
@@ -361,7 +364,8 @@ const PORTRAIT_SHARP_MAX_WIDTH = 420;
  * itself). Desktop rivers read at 38–40 px and stay inert. `shelfDepth`
  * is the felt the portrait zoom's meld shelf takes past the near river
  * (`zoomMeldShelf`), which the plan view keeps in frame above the hand;
- * `block` the river block the portrait zoom frames (`riverZoomBlock`).
+ * `block` the river block the portrait zoom frames (`riverZoomBlock`);
+ * `row` the user's row, which the wide cameras keep on screen.
  */
 function presetFor(
   width: number,
@@ -370,6 +374,7 @@ function presetFor(
   zoom: boolean,
   shelfDepth = 0,
   block: RiverZoomBlock = ZOOM_BLOCK_RESERVED,
+  row?: WideRow,
 ) {
   const cls = classifyViewport(width, height);
   if (zoom && cls === 'phone-portrait')
@@ -379,7 +384,7 @@ function presetFor(
     // The near wall's inner top edge lands just off the bottom edge.
     return landscapeZoomCameraFor(width, height, yTop, height + 3);
   }
-  return cameraFor(width, height, topInset);
+  return cameraFor(width, height, topInset, row);
 }
 /**
  * Held-hand frame for a viewport, or null outside phone portrait.
@@ -480,6 +485,19 @@ export function Table3DShell(props: Table3DShellProps) {
       ),
     [discards, props.seat, ownMeldsWidth],
   );
+  // The user's row at its widest, which the wide cameras keep on screen.
+  const { left: rowLeft, right: rowRight } = matchRowFor(vpClass, ownMelds);
+  const ownRow = useMemo<WideRow>(
+    () => ({
+      left: rowLeft,
+      right: rowRight,
+      insetLeft: insets.left,
+      insetRight: insets.right,
+    }),
+    [rowLeft, rowRight, insets.left, insets.right],
+  );
+  const ownRowRef = useRef(ownRow);
+  ownRowRef.current = ownRow;
   const heldBlock = useRef<RiverZoomBlock | null>(null);
   const zoomingPortrait = riverZoom && portrait && props.state.discardOrder.length > 0;
   heldBlock.current = zoomingPortrait ? growZoomBlock(heldBlock.current, blockNow) : null;
@@ -649,11 +667,14 @@ export function Table3DShell(props: Table3DShellProps) {
         // the left wall's tip on landscape).
         rows:
           goalPreset && ctx
-            ? rowTuningFor(
-                goalPreset.position,
-                rowOverhangFeltFor(goalPreset, ctx.size.width, ctx.size.height),
-                ls ? SIDE_WALL_IN_LOW : 0,
-              )
+            ? {
+                ...rowTuningFor(
+                  goalPreset.position,
+                  rowOverhangFeltFor(goalPreset, ctx.size.width, ctx.size.height),
+                  ls ? SIDE_WALL_IN_LOW : 0,
+                ),
+                ownOverhangGap: ownRowGap(ls ? 'phone-landscape' : 'desktop'),
+              }
             : undefined,
         // Landscape: the side walls step toward the centre so their two-
         // high silhouettes end inside the side seats' flat melds' inner
@@ -791,6 +812,11 @@ export function Table3DShell(props: Table3DShellProps) {
             top = q.y - bh / 2;
           }
           left = Math.min(Math.max(pad, left), w - bw - pad);
+          // An upright tablet has no room beside the hand: the badge goes under it.
+          const hand = next.ownHand;
+          if (pos === 'bottom' && hand && left + bw > hand.left) {
+            top = Math.max(top, hand.top + hand.height);
+          }
           top = Math.min(Math.max(pad + 52, top), h - bh - pad);
           el.style.transform = `translate(${left.toFixed(1)}px, ${top.toFixed(1)}px)`;
         }
@@ -852,7 +878,15 @@ export function Table3DShell(props: Table3DShellProps) {
       ctx.rig.snap(
         tileSheet
           ? sheetCameraFor(ctx.size.width, ctx.size.height)
-          : presetFor(ctx.size.width, ctx.size.height, inset, zoom, shelf, block),
+          : presetFor(
+              ctx.size.width,
+              ctx.size.height,
+              inset,
+              zoom,
+              shelf,
+              block,
+              ownRowRef.current,
+            ),
       );
       ctx.rig.halfLife = ctx.reducedMotion ? 0.04 : 0.24;
       ctx.rig.parallaxStrength = TABLE_PARALLAX.strength;
@@ -882,7 +916,9 @@ export function Table3DShell(props: Table3DShellProps) {
           const shelf = shelfDepthRef.current;
           const block = zoomBlockRef.current;
           ctx.rig.setPreset(
-            tileSheet ? sheetCameraFor(w, h) : presetFor(w, h, ti, zoom, shelf, block),
+            tileSheet
+              ? sheetCameraFor(w, h)
+              : presetFor(w, h, ti, zoom, shelf, block, ownRowRef.current),
           );
           if (!tileSheet) {
             // The held-hand frame is viewport-derived; re-lay the hand
@@ -947,12 +983,15 @@ export function Table3DShell(props: Table3DShellProps) {
   // — the frame backs off to keep the shelf above the hand) and a river
   // growing a row or a column while zoomed (`zoomBlock` — the frame
   // grows, eased by the rig, and never shrinks until the zoom ends).
+  // A meld widens the user's row (`ownRow`), and the camera makes room.
   useEffect(() => {
     const ctx = ctxRef.current;
     if (!ctx || tileSheet) return;
     const zoom = riverZoom && compact;
     const { width: w, height: h } = ctx.size;
-    ctx.rig.setPreset(presetFor(w, h, topInsetRef.current, zoom, zoomShelfDepth, zoomBlock));
+    ctx.rig.setPreset(
+      presetFor(w, h, topInsetRef.current, zoom, zoomShelfDepth, zoomBlock, ownRow),
+    );
     heldRef.current = heldFrameFor(
       w,
       h,
@@ -965,7 +1004,7 @@ export function Table3DShell(props: Table3DShellProps) {
     syncScene();
     settleFrames.current = 0;
     ctx.loop.requestRender();
-  }, [riverZoom, compact, tileSheet, syncScene, handParked, zoomShelfDepth, zoomBlock]);
+  }, [riverZoom, compact, tileSheet, syncScene, handParked, zoomShelfDepth, zoomBlock, ownRow]);
   const toggleRiverZoom = useCallback(() => setRiverZoom((v) => !v), []);
   const exitRiverZoom = useCallback(() => setRiverZoom(false), []);
   const ctaProps = {
@@ -1401,7 +1440,7 @@ export function Table3DShell(props: Table3DShellProps) {
       <SceneHost
         build={build}
         initialCamera={
-          tileSheet ? sheetCameraFor(width, height) : cameraFor(width, height, insets.top)
+          tileSheet ? sheetCameraFor(width, height) : cameraFor(width, height, insets.top, ownRow)
         }
         transparent
         rebuildKey={tileSheet ? 'sheet' : 'table'}

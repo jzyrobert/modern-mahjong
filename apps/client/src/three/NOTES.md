@@ -253,6 +253,18 @@ before touching anything under `apps/client/src/three/`.
   wide for a 1.12 chip (round-6 "wedged"). Four *claimed* held melds
   (18.9 wide, right-aligned at 10.7) reach −8.25 and lie over it — the
   accepted edge case; three groups or four concealed gangs clear it.
+- **The wide cameras are fitted to the user's row** (`cameraFor`'s
+  `row`, from `matchRowFor` / `ownRowSpan`). A preset fixes the
+  vertical field of view, so a narrower window sees less to each side:
+  the drawn tile ran off a 667×375 phone, a gang's last tile off an
+  844×390 one, and two tiles off *each* side of an upright tablet. The
+  camera moves sideways first (tiles keep their size; the landscape row
+  sits right of the centre, so there is spare screen on its left) and
+  steps back only for a row wider than the screen. An upright tablet
+  steps back until `PORTRAIT_X_HALF` shows. The span is the row *after a
+  draw*, so the camera moves only when a meld lands, and its left end
+  comes from the preset (`ownRowGap`), not the fitted camera, or the two
+  would chase each other. `ownRow.test.ts` checks every size and call.
 - **The landscape hand's silhouette top is ≈ 292 CSS px for any lean**
   (round-6 item "hand row stands in front of the near wall's lower
   row", 7–12 px of overlap): the tile's 1.36 face height sets the

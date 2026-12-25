@@ -5,6 +5,7 @@ import {
   PORTRAIT_RIVER_SCALE,
   PORTRAIT_STRIP_H,
   type ViewportClass,
+  type WideRow,
   cameraFor,
   classifyViewport,
   heldHandFrameFor,
@@ -108,9 +109,17 @@ export function replayChromeFor(width: number, height: number, insets: Insets): 
   };
 }
 
-/** The match's camera for the viewport (portrait fits the HUD band). */
-export function replayCameraFor(width: number, height: number, topInset: number): CameraPreset {
-  return cameraFor(width, height, topInset);
+/**
+ * The match's camera for the viewport (portrait fits the HUD band; the wide
+ * ones keep `row`, the point-of-view seat's tiles, on screen).
+ */
+export function replayCameraFor(
+  width: number,
+  height: number,
+  topInset: number,
+  row?: WideRow,
+): CameraPreset {
+  return cameraFor(width, height, topInset, row);
 }
 
 /** Portrait: the near-camera frame the POV seat's hand is held in; null elsewhere. */
