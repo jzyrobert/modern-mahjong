@@ -1,11 +1,14 @@
+import { connect } from 'node:net';
+
 /**
  * An idle LAN guest, for `android-lan-host-smoke.sh`:
  *
  *   node lan-guest-probe.mjs <port> <idle seconds>
  *
  * Loads the web client from the host, opens a WebSocket and says nothing for a
- * while, like a player who is thinking. Reports whether the host still answers
- * then, and stays until the host leaves. Exits 0 if the host says so.
+ * while, like a player who is thinking. Another guest meanwhile announces a
+ * message larger than the phone's memory. Reports whether the host still answers
+ * after that, and stays until the host leaves. Exits 0 if the host says so.
  */
 const [port, idleSeconds] = process.argv.slice(2);
 const TIMEOUT_MS = 10_000;
@@ -44,6 +47,31 @@ function hear(wanted, ms) {
   return Promise.race([heard, dropped]);
 }
 
+/** Resolves once the host hangs up on a guest whose first frame claims to be 2 GB long. */
+function announceTooMuch() {
+  return new Promise((resolve, reject) => {
+    const rogue = connect(port, '127.0.0.1');
+    rogue.write(
+      [
+        'GET /ws HTTP/1.1',
+        'Host: 127.0.0.1',
+        'Upgrade: websocket',
+        'Connection: Upgrade',
+        'Sec-WebSocket-Version: 13',
+        'Sec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==',
+        '\r\n',
+      ].join('\r\n'),
+    );
+    // A masked text frame with a 64-bit length of 0x7fffffff, and no payload.
+    const header = [0x81, 0xff, 0, 0, 0, 0, 0x7f, 0xff, 0xff, 0xff, 0, 0, 0, 0];
+    rogue.once('data', () => rogue.write(Buffer.from(header)));
+    rogue.on('error', () => {}); // A reset is one way to hang up.
+    rogue.once('close', resolve);
+    rogue.setTimeout(TIMEOUT_MS, () => reject(new Error('The host kept the oversized guest')));
+  });
+}
+
+await Promise.race([announceTooMuch(), dropped]);
 await Promise.race([new Promise((resolve) => setTimeout(resolve, idleSeconds * 1000)), dropped]);
 const answer = hear(() => true, TIMEOUT_MS);
 socket.send(JSON.stringify({ t: 'ping' }));
