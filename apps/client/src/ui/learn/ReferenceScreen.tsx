@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
+import { RULES_SHEET, patternDescription, patternLabel } from '../../i18n/patterns';
 import { TryRuleLink } from '../calculator/TryRuleLink';
 import { filterScoringRulesByCategory } from '../match/scoringRulesFilter';
 import { ChevronLeftIcon } from '../menu/icons';
@@ -397,7 +398,7 @@ export function ReferenceScreen() {
                         color: includeExtendedScoring ? MENU.goldHi : MENU.text2,
                       }}
                     >
-                      {`${t.scoringShowExtended}: ${includeExtendedScoring ? 'ON' : 'OFF'}`}
+                      {RULES_SHEET[locale].extended(t.scoringShowExtended, includeExtendedScoring)}
                     </Text>
                   </Pressable>
                 </View>
@@ -430,14 +431,14 @@ export function ReferenceScreen() {
                           }}
                         >
                           <Text style={{ fontSize: 13, fontWeight: '800', color: MENU.text }}>
-                            {locale === 'en' ? `${rule.name} · ${rule.english}` : rule.name}
+                            {patternLabel(rule, locale)}
                           </Text>
                           <Text style={[TYPE.mono, { fontWeight: '800', color: MENU.goldHi }]}>
                             {`+${rule.faan} ${t.tenpaiFaanUnit}`}
                           </Text>
                         </View>
                         <Text style={[TYPE.small, { color: MENU.text2, lineHeight: 16 }]}>
-                          {rule.description}
+                          {patternDescription(rule, locale)}
                         </Text>
                         <TryRuleLink ruleName={rule.name} color={MENU.goldHi} />
                       </View>

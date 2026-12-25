@@ -1,9 +1,9 @@
 import { type ScoringRuleCategory, findScoringRule } from '@mahjong/game-logic';
 import type { Locale } from '../i18n';
+import { patternDescription, patternLabel } from '../i18n/patterns';
 
 export interface ScoreRuleTooltip {
-  nameZh: string;
-  nameEn: string;
+  label: string;
   summary: string;
   category: ScoringRuleCategory;
   categoryLabel: string;
@@ -23,7 +23,7 @@ const CATEGORY_LABELS: Record<Locale, Record<ScoringRuleCategory, string>> = {
     composition: '花色與么九',
     honors: '三元與風牌',
     shape: '牌型結構',
-    blessing: '天胡例牌',
+    blessing: '天糊例牌',
   },
   'zh-Hans': {
     'win-condition': '和牌条件',
@@ -46,9 +46,8 @@ export function resolveScoreRuleTooltip(
   const rule = findScoringRule(entryName);
   if (!rule) return null;
   return {
-    nameZh: rule.name,
-    nameEn: rule.english,
-    summary: rule.description,
+    label: patternLabel(rule, locale),
+    summary: patternDescription(rule, locale),
     category: rule.category,
     categoryLabel: CATEGORY_LABELS[locale][rule.category],
     faan: rule.faan,

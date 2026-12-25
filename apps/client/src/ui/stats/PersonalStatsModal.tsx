@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Pressable, Text, View, useWindowDimensions } from 'react-native';
 import { useI18n } from '../../i18n';
+import { patternName } from '../../i18n/patterns';
 import { usePersonalStats } from '../../state/personal-stats';
 import { Modal } from '../Modal';
 import { SheetBody } from '../match/SheetBody';
@@ -347,7 +348,7 @@ export function PersonalStatsModal({ open, onClose }: PersonalStatsModalProps) {
                 }}
               >
                 <Text style={{ fontSize: 13, fontWeight: '800', color: MENU.goldHi, flex: 1 }}>
-                  {`${expandedTooltip.nameZh} · ${expandedTooltip.nameEn}`}
+                  {expandedTooltip.label}
                 </Text>
                 <Text style={[TYPE.mono, { fontSize: 11, fontWeight: '800', color: MENU.goldHi }]}>
                   {`+${expandedTooltip.faan} ${copy.faanUnit}`}
@@ -414,11 +415,13 @@ export function PersonalStatsModal({ open, onClose }: PersonalStatsModalProps) {
                         },
                       ]}
                     >
-                      {rule.name}
+                      {patternName(rule.name, locale)}
                     </Text>
-                    <Text style={{ fontSize: 11, fontWeight: '600', color: G.text2 }}>
-                      {rule.english}
-                    </Text>
+                    {locale === 'en' ? (
+                      <Text style={{ fontSize: 11, fontWeight: '600', color: G.text2 }}>
+                        {rule.english}
+                      </Text>
+                    ) : null}
                     {unlocked ? (
                       <Text
                         style={[TYPE.mono, { fontSize: 10, fontWeight: '800', color: MENU.goldHi }]}

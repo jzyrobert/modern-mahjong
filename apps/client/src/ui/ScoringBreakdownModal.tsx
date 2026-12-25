@@ -3,6 +3,7 @@ import { sortHand } from '@mahjong/game-logic';
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useI18n } from '../i18n';
+import { patternName } from '../i18n/patterns';
 import { Modal } from './Modal';
 import { Tile } from './Tile';
 import { COLORS } from './colors';
@@ -230,7 +231,7 @@ function BreakdownRow({
             color: P.text,
           }}
         >
-          {entry.name}
+          {patternName(entry.name, locale)}
         </Text>
         <Text
           style={{
@@ -240,7 +241,7 @@ function BreakdownRow({
             flex: 1,
           }}
         >
-          {entry.english}
+          {locale === 'en' ? entry.english : null}
         </Text>
         <Text
           style={{
