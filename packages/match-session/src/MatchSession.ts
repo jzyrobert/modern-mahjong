@@ -5,6 +5,7 @@ import {
   heuristicBot,
   passiveBot,
   simpleBot,
+  standInBot,
   strongBot,
 } from '@mahjong/bots';
 import {
@@ -147,6 +148,12 @@ export interface MatchSessionDiagnostics {
 }
 
 const DEFAULT_BOT_PACE_MS = 3_000;
+
+/**
+ * How long a stand-in leaves the claims and turn of a player who dropped alone.
+ * Switching to another tab and back closes the socket for a moment too.
+ */
+const STAND_IN_DELAY_MS = 5_000;
 const DEFAULT_MAX_SPECTATORS = 50;
 const DEFAULT_ABANDONED_ROOM_TTL_MS = 30 * 60 * 1000;
 const MAX_REVOKED_TOKENS = 64;
@@ -475,7 +482,7 @@ export class MatchSession {
       this.seats[seat] = {
         playerId: ser.playerId,
         displayName: ser.displayName,
-        bot: ser.botKind ? botByKind(ser.botKind) : null,
+        bot: ser.botAutoInstalled ? standInBot : ser.botKind ? botByKind(ser.botKind) : null,
         connectionId: null,
         disconnectedSinceMs: ser.disconnectedSinceMs,
         botAutoInstalled: ser.botAutoInstalled,
@@ -517,7 +524,7 @@ export class MatchSession {
    * 2. Re-populates `this.spectators` from live spectator/unseated sockets.
    * 3. Any seat whose `playerId` is set (previously connected) but whose
    *    socket did not survive hibernation is treated as disconnected:
-   *    installs a `passiveBot` stand-in and arms its grace deadline so
+   *    installs a stand-in bot and arms its grace deadline so
    *    matches never stall on dead-socket zombie seats.
    */
   reconcileConnections(
@@ -548,7 +555,7 @@ export class MatchSession {
         boundConnIds.add(connId);
       } else if (slot.connectionId === null && slot.bot === null) {
         // Socket vanished while hibernated — install passive stand-in + grace timer.
-        slot.bot = passiveBot;
+        slot.bot = standInBot;
         slot.botAutoInstalled = true;
         slot.disconnectedSinceMs = slot.disconnectedSinceMs ?? nowMs;
         this.markDirty();
@@ -591,7 +598,7 @@ export class MatchSession {
       if (slot.connectionId === connectionId) {
         slot.connectionId = null;
         if (slot.playerId !== null && slot.bot === null) {
-          slot.bot = passiveBot;
+          slot.bot = standInBot;
           slot.botAutoInstalled = true;
           slot.disconnectedSinceMs = nowMs;
           this.markDirty();
@@ -647,7 +654,7 @@ export class MatchSession {
     out.push(...this.expireGraceTimers(nowMs));
     if (this.state.phase === 'awaitingClaims' && this.state.pendingClaims) {
       const pending = this.state.pendingClaims;
-      const allHumansSubmitted = this.allHumansSubmittedFor(pending);
+      const allHumansSubmitted = this.allHumansSubmittedFor(pending, nowMs);
       const requiredDeadline = pending.hardDeadlineMs ?? pending.deadlineMs;
       if (allHumansSubmitted || nowMs >= requiredDeadline) {
         try {
@@ -710,13 +717,22 @@ export class MatchSession {
     return out;
   }
 
+  /** When a stand-in may act for `seat`; 0 for every other bot. */
+  private standInFromMs(seat: Seat): number {
+    const since = this.seats[seat].disconnectedSinceMs;
+    return since === null ? 0 : since + STAND_IN_DELAY_MS;
+  }
+
   /** Bot seats and the discarder are skipped; bots are polled at resolution. */
-  private allHumansSubmittedFor(pending: NonNullable<GameState['pendingClaims']>): boolean {
+  private allHumansSubmittedFor(
+    pending: NonNullable<GameState['pendingClaims']>,
+    nowMs: number,
+  ): boolean {
     return SEATS.every(
       (s) =>
         s === pending.discard.from ||
-        this.seats[s].bot !== null ||
-        pending.submitted[s] !== undefined,
+        pending.submitted[s] !== undefined ||
+        (this.seats[s].bot !== null && nowMs >= this.standInFromMs(s)),
     );
   }
 
@@ -805,7 +821,7 @@ export class MatchSession {
   /**
    * Explicit leave from a seated player or spectator:
    * - Between hands (`waiting` / `resolved`): frees the seat to `emptySeat()`.
-   * - Mid-hand (`turn` / `awaitingClaims`): installs a replaceable `passiveBot`
+   * - Mid-hand (`turn` / `awaitingClaims`): installs a replaceable `standInBot`
    *   stand-in (`playerId: null, botAutoInstalled: true`) so the hand finishes
    *   instead of deadlocking while a new joiner can still claim the seat.
    * - If the host leaves and no other connected humans remain, dissolves the
@@ -849,7 +865,7 @@ export class MatchSession {
         this.seats[leaverSeat] = {
           playerId: null,
           displayName: this.allocateBotName(leaverSeat),
-          bot: passiveBot,
+          bot: standInBot,
           connectionId: null,
           disconnectedSinceMs: null,
           botAutoInstalled: true,
@@ -1312,7 +1328,7 @@ export class MatchSession {
   private maybeFinishClaimWindow(nowMs: number): Outbound[] {
     if (this.state.phase !== 'awaitingClaims' || !this.state.pendingClaims) return [];
     const pending = this.state.pendingClaims;
-    if (!this.allHumansSubmittedFor(pending)) return [];
+    if (!this.allHumansSubmittedFor(pending, nowMs)) return [];
     if (nowMs < pending.deadlineMs) return [];
     const out = this.resolveClaimWindow(nowMs);
     out.push(...this.runBots(nowMs));
@@ -1538,10 +1554,13 @@ export class MatchSession {
     let soonest: number | null = null;
     if (this.state.phase === 'awaitingClaims' && this.state.pendingClaims) {
       const pending = this.state.pendingClaims;
-      if (this.allHumansSubmittedFor(pending)) {
-        soonest = pending.deadlineMs;
-      } else {
-        soonest = pending.hardDeadlineMs ?? pending.deadlineMs;
+      const awaited = SEATS.filter(
+        (s) => s !== pending.discard.from && pending.submitted[s] === undefined,
+      );
+      soonest = pending.hardDeadlineMs ?? pending.deadlineMs;
+      if (awaited.every((s) => this.seats[s].bot !== null)) {
+        const standInsFrom = Math.max(0, ...awaited.map((s) => this.standInFromMs(s)));
+        soonest = Math.min(soonest, standInsFrom || pending.deadlineMs);
       }
     }
     if (
@@ -1616,7 +1635,7 @@ export class MatchSession {
           if (seat === pending.discard.from) continue;
           if (pending.submitted[seat] !== undefined) continue;
           const bot = this.seats[seat].bot;
-          if (!bot) continue;
+          if (!bot || nowMs < this.standInFromMs(seat)) continue;
           let claim: Claim;
           try {
             claim = bot.pickClaim({ state: this.state, seat });
@@ -1660,7 +1679,7 @@ export class MatchSession {
         if (this.state.phase !== 'turn') continue;
       }
       if (this.botActionDeadline === null) {
-        this.botActionDeadline = nowMs + this.botPaceMs;
+        this.botActionDeadline = Math.max(nowMs + this.botPaceMs, this.standInFromMs(seat));
         this.markDirty();
       }
       if (nowMs < this.botActionDeadline) return out;

@@ -8,6 +8,7 @@ import {
   TOTAL_TILES,
   type Tile,
   emptyState,
+  parseHandNotation,
   startHand,
   tileId,
 } from '@mahjong/game-logic';
@@ -287,10 +288,10 @@ describe('MatchSession — bot-driven hand to completion', () => {
     // alarms then drive all four seats to completion.
     s.detachConnection('host');
 
-    let safety = 0;
-    while (s.getState().phase !== 'resolved' && safety < 300) {
-      s.fireAlarm(Date.now());
-      safety++;
+    let clock = Date.now();
+    for (let i = 0; i < 300 && s.getState().phase !== 'resolved'; i++) {
+      clock += 1_000;
+      s.fireAlarm(clock);
     }
     expect(s.getState().phase).toBe('resolved');
   });
@@ -3234,7 +3235,7 @@ describe('MatchSession — lifecycle, timers & resilience fixes', () => {
     });
   });
 
-  it('resolves awaitingClaims synchronously when a pending human leaves or disconnects mid-claim without waiting for hardDeadlineMs', () => {
+  it('resolves awaitingClaims synchronously when a pending human leaves mid-claim without waiting for hardDeadlineMs', () => {
     let clock = 700_000;
     const s = new MatchSession({ botPaceMs: 0, now: () => clock });
     helloAs(s, 'c0', 'p0', 'Host');
@@ -3289,29 +3290,13 @@ describe('MatchSession — lifecycle, timers & resilience fixes', () => {
     expect(claimSession.getState().phase).toBe('awaitingClaims');
     expect(claimSession.getState().pendingClaims?.submitted[1]).toBeUndefined();
 
-    // Seat 1 sends `leave` mid-claim -> auto-installed passiveBot immediately submits & resolves the claim window!
+    // Seat 1 sends `leave` mid-claim -> its stand-in passes at once, which closes the claim window.
     clock += 100; // well before soft/hard claim deadlines!
     const leaveOut = claimSession.applyClientMessage('c1', { t: 'leave' });
     expect(leaveOut).toContainEqual({ kind: 'closeConnection', connectionId: 'c1' });
     expect(claimSession.getState().phase).toBe('turn');
     expect(claimSession.getState().pendingClaims).toBeUndefined();
-
-    // Also verify mid-claim disconnect (`detachConnection`) resolves synchronously.
-    const detachSession = new MatchSession({ botPaceMs: 1_000, now: () => clock });
-    detachSession.restore(snap);
-    detachSession.reconcileConnections([
-      { connectionId: 'c0', playerId: 'p0', spectate: false },
-      { connectionId: 'c1', playerId: 'p1', spectate: false },
-    ]);
-    detachSession.applyClientMessage('c0', {
-      t: 'action',
-      action: { t: 'discard', seat: 0, tile: targetTile },
-    });
-    expect(detachSession.getState().phase).toBe('awaitingClaims');
-    expect(detachSession.getState().pendingClaims?.submitted[1]).toBeUndefined();
-    detachSession.detachConnection('c1', clock + 100);
-    expect(detachSession.getState().phase).toBe('turn');
-    expect(detachSession.getState().pendingClaims).toBeUndefined();
+    expect(claimSession.getState().melds[1]).toEqual([]);
   });
 
   it('preserves seated reconnectTokens and revokedTokens across resetMatch: true and enforces maxSpectators under rapid joins', () => {
@@ -3532,6 +3517,143 @@ describe('MatchSession — lifecycle, timers & resilience fixes', () => {
   });
 });
 
+describe('MatchSession — the stand-in for a player who dropped', () => {
+  const READY_FOR_6S = '123456m789p11s45s';
+  const PAIR_OF_6S = '13579m1379p166sEW';
+
+  function hand(notation: string): Tile[] {
+    const parsed = parseHandNotation(notation);
+    if (!parsed.ok) throw new Error(parsed.error.message);
+    return parsed.concealed;
+  }
+
+  /** p0 has discarded 6s, or is about to; p1 holds `p1Hand` and is connected as 'c1'. */
+  function table(p1Hand: string, discarded: boolean) {
+    const clock = { now: 700_000 };
+    const base = new MatchSession({ botPaceMs: 1_000, now: () => clock.now });
+    helloAs(base, 'c0', 'p0', 'Host');
+    const joined = pickSends(helloAs(base, 'c1', 'p1', 'Guest'), 'c1').find((m) => m.t === 'state');
+    const token = joined?.t === 'state' ? joined.reconnectToken : undefined;
+    seatPassiveBots(base, [2, 3]);
+    base.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'startHand', seed: 5, dealer: 0 },
+    });
+    const snap = base.snapshot();
+    const sixS: Tile = { kind: 'suit', suit: 'sou', rank: 6, copy: 3 };
+    const honors = hand('EEEWWWNNNCCCF');
+    snap.state = {
+      ...snap.state,
+      rules: { ...snap.state.rules, faanMin: 0 },
+      hands: {
+        0: [...honors, sixS],
+        1: hand(p1Hand),
+        2: honors,
+        3: honors,
+      },
+    };
+    const s = new MatchSession({ botPaceMs: 1_000, now: () => clock.now });
+    s.restore(snap);
+    s.reconcileConnections([
+      { connectionId: 'c0', playerId: 'p0' },
+      { connectionId: 'c1', playerId: 'p1' },
+    ]);
+    const discard = () =>
+      s.applyClientMessage('c0', {
+        t: 'action',
+        action: { t: 'discard', seat: 0, tile: sixS },
+      });
+    if (discarded) {
+      discard();
+      expect(s.getState().pendingClaims?.discard.from).toBe(0);
+      expect(s.getState().pendingClaims?.submitted[1]).toBeUndefined();
+    }
+    const comeBack = () =>
+      s.applyClientMessage('c1b', {
+        t: 'hello',
+        playerId: 'p1',
+        displayName: 'Guest',
+        matchCode: 'X',
+        reconnectToken: token,
+      });
+    return { s, clock, discard, comeBack };
+  }
+
+  it('leaves an open claim to a player who is back within seconds', () => {
+    const { s, clock, comeBack } = table(READY_FOR_6S, true);
+    clock.now += 1_500;
+    s.detachConnection('c1', clock.now);
+    clock.now += 300;
+    comeBack();
+    s.applyClientMessage('c1b', {
+      t: 'action',
+      action: { t: 'declareClaim', seat: 1, claim: { kind: 'hu' } },
+    });
+    expect(s.getState().lastResult).toMatchObject({ kind: 'win', winner: 1, from: 0 });
+  });
+
+  it('takes the win when the player stays away', () => {
+    const { s, clock } = table(READY_FOR_6S, true);
+    const out = s.detachConnection('c1', clock.now);
+    expect(out).toContainEqual({ kind: 'scheduleAlarm', deadlineMs: clock.now + 5_000 });
+    s.fireAlarm(clock.now + 4_999);
+    expect(s.getState().phase).toBe('awaitingClaims');
+    s.fireAlarm(clock.now + 5_000);
+    expect(s.getState().lastResult).toMatchObject({ kind: 'win', winner: 1, from: 0 });
+  });
+
+  it('never waits past the end of the claim window', () => {
+    const { s, clock } = table(READY_FOR_6S, true);
+    const end = s.getState().pendingClaims?.hardDeadlineMs ?? 0;
+    clock.now = end - 1_000;
+    const out = s.detachConnection('c1', clock.now);
+    // The alarm already set for the end of the window stays.
+    expect(out.filter((o) => o.kind === 'scheduleAlarm')).toEqual([]);
+    s.fireAlarm(end);
+    expect(s.getState().lastResult).toMatchObject({ kind: 'win', winner: 1 });
+  });
+
+  it('never opens the hand, on any seed or after the room was put to sleep', () => {
+    for (let seed = 0; seed < 20; seed++) {
+      const { s, clock } = table(PAIR_OF_6S, false);
+      s.detachConnection('c1', clock.now);
+      const asleep = s.snapshot();
+      asleep.state = { ...asleep.state, seed };
+      const woken = new MatchSession({ botPaceMs: 1_000, now: () => clock.now });
+      woken.restore(asleep);
+      woken.reconcileConnections([{ connectionId: 'c0', playerId: 'p0' }]);
+      clock.now += 60_000;
+      const sixS = woken.getState().hands[0].at(-1)!;
+      woken.applyClientMessage('c0', {
+        t: 'action',
+        action: { t: 'discard', seat: 0, tile: sixS },
+      });
+      expect(woken.getState()).toMatchObject({ phase: 'turn', turn: 1 });
+      expect(woken.getState().melds[1]).toEqual([]);
+    }
+  });
+
+  it('waits with the turn too, then discards the tile it drew', () => {
+    const { s, clock, discard, comeBack } = table('13579m1379p13sEWS', false);
+    discard();
+    const hand = s.getState().hands[1];
+    expect(s.getState()).toMatchObject({ phase: 'turn', turn: 1 });
+
+    s.detachConnection('c1', clock.now);
+    s.fireAlarm(clock.now + 4_999);
+    expect(s.getState().discards[1]).toEqual([]);
+    comeBack();
+    s.fireAlarm(clock.now + 5_000);
+    expect(s.getState()).toMatchObject({ phase: 'turn', turn: 1 });
+    expect(s.getState().discards[1]).toEqual([]);
+
+    s.detachConnection('c1b', clock.now + 6_000);
+    s.fireAlarm(clock.now + 11_000);
+    expect(s.getState().discards[1]).toHaveLength(1);
+    expect(s.getState().hands[1]).toEqual(hand);
+  });
+});
+
 describe('MatchSession — alarm-skew & clock-jump resilience', () => {
   it('early alarm wakes (50ms before deadline) re-arm without resolving early or throwing across claim, turn, bot-pace, grace, and abandoned TTL timers', () => {
     // 1. Claim window (with hardDeadlineMs) AND single-deadline claim window (hardDeadlineMs omitted).
@@ -3689,8 +3811,9 @@ describe('MatchSession — alarm-skew & clock-jump resilience', () => {
     // p1 was evicted past grace (now bot seat, no longer holding playerId 'p1' live).
     const lobby = pickBroadcasts(lateOut).find((m) => m.t === 'lobby');
     expect(lobby?.t === 'lobby' && lobby.players[1]?.isBot).toBe(true);
-    // Claim window resolved cleanly (not stuck in awaitingClaims).
-    expect(s.getState().phase).not.toBe('awaitingClaims');
+    // The window on p0's discard is closed and p1's stand-in has played on.
+    expect(s.getState().discardOrder.length).toBeGreaterThan(1);
+    expect(s.getState().pendingClaims?.discard.from).not.toBe(0);
 
     // Case B: All humans disconnect while a spectator watches; wake 90s later (past BOTH grace 5s & abandoned TTL 30s).
     let clockB = 300_000;
