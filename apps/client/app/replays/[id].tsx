@@ -11,6 +11,7 @@ import type { ReplayRecord } from '@/src/replay/types';
 import { useGame } from '@/src/state/game';
 import { hasWebGL2, resolveRenderer } from '@/src/three/renderer';
 import { FullscreenPrompt } from '@/src/ui/FullscreenPrompt';
+import { Main } from '@/src/ui/Main';
 import { COLORS } from '@/src/ui/colors';
 import { GlassCard } from '@/src/ui/menu/GlassCard';
 import { LobbyBackdrop } from '@/src/ui/menu/LobbyBackdrop';
@@ -88,16 +89,18 @@ export default function ReplayDetail() {
       <View style={{ flex: 1, backgroundColor: MENU.void0 }} testID="replay-route-glass">
         <LobbyBackdrop scene={false} backs={false} glow={{ x: 0.5, y: 0.4 }} />
         <PlaybackProvider record={record} initialCursor={initialCursor}>
-          <ReplayPlayer
-            theme="glass"
-            actions={{
-              onBack: backToLibrary,
-              onExport,
-              onShare,
-              onDelete: () => setConfirmDelete(true),
-              exportLabel,
-            }}
-          />
+          <Main style={{ flex: 1 }}>
+            <ReplayPlayer
+              theme="glass"
+              actions={{
+                onBack: backToLibrary,
+                onExport,
+                onShare,
+                onDelete: () => setConfirmDelete(true),
+                exportLabel,
+              }}
+            />
+          </Main>
         </PlaybackProvider>
         <ConfirmDeleteSheet
           open={confirmDelete}
@@ -210,7 +213,9 @@ export default function ReplayDetail() {
             <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.red }}>{r.delete}</Text>
           </Pressable>
         </View>
-        <ReplayPlayer />
+        <Main style={{ flex: 1 }}>
+          <ReplayPlayer />
+        </Main>
       </PlaybackProvider>
     </SafeAreaView>
   );
@@ -225,19 +230,21 @@ function NotFound({ onBack }: { onBack: () => void }) {
       <SafeAreaView
         style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}
       >
-        <GlassCard
-          hover={false}
-          style={{ padding: 24, gap: 12, alignItems: 'center', maxWidth: 420 }}
-        >
-          <Text style={[TYPE.label, { color: MENU.gold }]}>{t.replays}</Text>
-          <Text accessibilityRole="header" style={heading(26)}>
-            {r.notFound}
-          </Text>
-          <Text style={[TYPE.body, { textAlign: 'center' }]}>{r.notFoundBody}</Text>
-          <GoldButton onPress={onBack} style={{ marginTop: 4 }}>
-            {r.backToLibrary}
-          </GoldButton>
-        </GlassCard>
+        <Main>
+          <GlassCard
+            hover={false}
+            style={{ padding: 24, gap: 12, alignItems: 'center', maxWidth: 420 }}
+          >
+            <Text style={[TYPE.label, { color: MENU.gold }]}>{t.replays}</Text>
+            <Text accessibilityRole="header" style={heading(26)}>
+              {r.notFound}
+            </Text>
+            <Text style={[TYPE.body, { textAlign: 'center' }]}>{r.notFoundBody}</Text>
+            <GoldButton onPress={onBack} style={{ marginTop: 4 }}>
+              {r.backToLibrary}
+            </GoldButton>
+          </GlassCard>
+        </Main>
       </SafeAreaView>
     </View>
   );

@@ -46,6 +46,7 @@ import { winnerOf } from '../../replay/winner';
 import { useGame } from '../../state/game';
 import { ReplayShelf3D } from '../../three/entry';
 import { hasWebGL2, resolveRenderer } from '../../three/renderer';
+import { Main } from '../Main';
 import { Tile } from '../Tile';
 import { type Position, SEAT_COLOR } from '../match/seatColor';
 import { GlassCard } from '../menu/GlassCard';
@@ -340,376 +341,382 @@ export function ReplayLibrary() {
             onBack={backToLobby}
             onImport={() => setImportOpen(true)}
           />
-          <Reveal index={0} style={{ paddingHorizontal: 20 }}>
-            <View
-              accessibilityRole="tablist"
-              style={{
-                flexDirection: 'row',
-                gap: 6,
-                marginBottom: 10,
-              }}
-            >
-              {(
-                [
-                  { id: 'local', label: t.replaysTabLocal },
-                  { id: 'community', label: t.replaysTabCommunity },
-                ] as const
-              ).map((item) => {
-                const active = tab === item.id;
-                return (
-                  <Pressable
-                    key={item.id}
-                    testID={`replays-tab-${item.id}`}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected: active }}
-                    aria-selected={active}
-                    onPress={() => setTab(item.id)}
-                    style={({ pressed }) => ({
-                      ...CHIP,
-                      paddingHorizontal: 14,
-                      borderWidth: 1,
-                      borderColor: active ? MENU.goldEdge : MENU.hairline,
-                      backgroundColor: active ? MENU.goldTint : pressed ? MENU.fillHi : MENU.fill,
-                    })}
-                  >
-                    <Text
-                      style={{
-                        fontSize: 12,
-                        fontWeight: active ? '800' : '600',
-                        color: active ? MENU.goldHi : MENU.text2,
-                      }}
-                    >
-                      {item.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-            {tab === 'local' ? (
-              <>
-                <AutoRecordRibbon
-                  enabled={autoRecord}
-                  onToggle={() => setSettings({ autoRecordReplays: !autoRecord })}
-                />
-                {!empty ? (
-                  <>
-                    <StorageBar
-                      count={headers.length}
-                      bytes={storageBytes}
-                      onClearAll={() => setConfirmClearOpen(true)}
-                    />
-                    <FilterBar
-                      filter={filter}
-                      onFilterChange={setFilter}
-                      query={query}
-                      onQueryChange={setQuery}
-                    />
-                  </>
-                ) : null}
-              </>
-            ) : (
-              <CommunityControls
-                query={communityQuery}
-                onQueryChange={setCommunityQuery}
-                sort={communitySort}
-                onSortChange={setCommunitySort}
-                mode={communityMode}
-                onModeChange={setCommunityMode}
-                minFaan={communityMinFaan}
-                onMinFaanChange={setCommunityMinFaan}
-                recentLabel={t.replaysSortRecent}
-                viewsLabel={t.replaysSortViews}
-                faanSortLabel={t.replaysSortFaan}
-                placeholder={t.replaysCommunitySearchPlaceholder}
-                modeLabels={{
-                  all: t.replaysFilterModeAll,
-                  online: t.replaysFilterModeOnline,
-                  solo: t.replaysFilterModeSolo,
-                  lan: t.replaysFilterModeLan,
+          <Main style={{ flexGrow: 1 }}>
+            <Reveal index={0} style={{ paddingHorizontal: 20 }}>
+              <View
+                accessibilityRole="tablist"
+                style={{
+                  flexDirection: 'row',
+                  gap: 6,
+                  marginBottom: 10,
                 }}
-                faanLabels={{
-                  0: t.replaysFilterFaanAny,
-                  3: t.replaysFilterFaan3,
-                  6: t.replaysFilterFaan6,
-                }}
-              />
-            )}
-          </Reveal>
-          {tab === 'community' ? (
-            <View style={{ paddingHorizontal: 20, paddingTop: 14, gap: 10 }}>
-              {communityState.status === 'loading' || communityState.status === 'idle' ? (
-                <GlassCard hover={false} style={{ padding: 20, alignItems: 'center' }}>
-                  <Text style={TYPE.small}>{r.loadingShared}</Text>
-                </GlassCard>
-              ) : communityState.status === 'error' ? (
-                <GlassCard hover={false} style={{ padding: 20, alignItems: 'center', gap: 10 }}>
-                  <Text style={{ fontSize: 15, fontWeight: '800', color: MENU.text }}>
-                    {t.replaysCommunityOffline}
-                  </Text>
-                  <Text style={[TYPE.small, { textAlign: 'center' }]}>
-                    {errorText(communityState.message, locale)}
-                  </Text>
-                  <GlassButton
-                    size="sm"
-                    onPress={() =>
-                      void loadCommunity(
-                        communityQuery,
-                        communitySort,
-                        communityMode,
-                        communityMinFaan,
-                      )
-                    }
-                  >
-                    {r.retry}
-                  </GlassButton>
-                </GlassCard>
-              ) : communityState.replays.length === 0 ? (
-                <GlassCard hover={false} style={{ padding: 20, alignItems: 'center', gap: 8 }}>
-                  <Text style={[TYPE.body, { textAlign: 'center' }]}>
-                    {t.replaysCommunityEmpty}
-                  </Text>
-                </GlassCard>
-              ) : (
-                <>
-                  <View
-                    style={{
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 8,
-                      paddingHorizontal: 4,
-                    }}
-                  >
-                    <Text
-                      testID="community-replays-count"
-                      style={[TYPE.small, { color: MENU.text2 }]}
+              >
+                {(
+                  [
+                    { id: 'local', label: t.replaysTabLocal },
+                    { id: 'community', label: t.replaysTabCommunity },
+                  ] as const
+                ).map((item) => {
+                  const active = tab === item.id;
+                  return (
+                    <Pressable
+                      key={item.id}
+                      testID={`replays-tab-${item.id}`}
+                      accessibilityRole="tab"
+                      accessibilityState={{ selected: active }}
+                      aria-selected={active}
+                      onPress={() => setTab(item.id)}
+                      style={({ pressed }) => ({
+                        ...CHIP,
+                        paddingHorizontal: 14,
+                        borderWidth: 1,
+                        borderColor: active ? MENU.goldEdge : MENU.hairline,
+                        backgroundColor: active ? MENU.goldTint : pressed ? MENU.fillHi : MENU.fill,
+                      })}
                     >
-                      {formatCommunityCountLabel(
-                        communityState.replays.length,
-                        communityState.totalCount,
-                        t,
-                      )}
-                    </Text>
-                  </View>
-                  {communityState.replays.map((item) => {
-                    const metaBadge = formatCommunityReplayMeta(item, r);
-                    const title = item.title && formatSharedReplayTitle(item.title, r);
-                    const hasDeleteToken = Boolean(deleteTokens[item.id]);
-                    const isConfirming = confirmUnshareId === item.id;
-                    const isDeleting = unsharingId === item.id;
-                    return (
-                      <View
-                        key={item.id}
+                      <Text
                         style={{
-                          ...glass({ radius: 14 }),
-                          flexDirection: narrow ? 'column' : 'row',
-                          alignItems: narrow ? 'stretch' : 'center',
-                          overflow: 'hidden',
+                          fontSize: 12,
+                          fontWeight: active ? '800' : '600',
+                          color: active ? MENU.goldHi : MENU.text2,
                         }}
                       >
-                        <Pressable
-                          testID={`community-replay-${item.id}`}
-                          accessibilityRole="button"
-                          accessibilityLabel={r.openShared(title ?? item.id)}
-                          onPress={() =>
-                            router.push(`/replays?share=${encodeURIComponent(item.id)}`)
-                          }
-                          style={({ pressed }) => ({
-                            ...(narrow ? {} : { flex: 1, minWidth: 0 }),
-                            padding: 14,
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: 12,
-                            opacity: pressed ? 0.9 : 1,
-                          })}
-                        >
-                          <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-                            <Text
-                              style={{ fontSize: 14, fontWeight: '800', color: MENU.text }}
-                              numberOfLines={narrow ? 2 : 1}
-                            >
-                              {title ?? r.sharedMatch(item.id.slice(0, 6))}
-                            </Text>
-                            <Text style={TYPE.small}>
-                              {`${r.date(item.createdAt)} · ${formatBytes(item.sizeBytes)}${metaBadge ? ` · ${metaBadge}` : ''}`}
-                            </Text>
-                          </View>
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                            <Pill tone="gold">{`${item.views} ${t.replaysViewsSuffix}`}</Pill>
-                            <PlayIcon size={14} color={MENU.goldHi} />
-                          </View>
-                        </Pressable>
+                        {item.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              {tab === 'local' ? (
+                <>
+                  <AutoRecordRibbon
+                    enabled={autoRecord}
+                    onToggle={() => setSettings({ autoRecordReplays: !autoRecord })}
+                  />
+                  {!empty ? (
+                    <>
+                      <StorageBar
+                        count={headers.length}
+                        bytes={storageBytes}
+                        onClearAll={() => setConfirmClearOpen(true)}
+                      />
+                      <FilterBar
+                        filter={filter}
+                        onFilterChange={setFilter}
+                        query={query}
+                        onQueryChange={setQuery}
+                      />
+                    </>
+                  ) : null}
+                </>
+              ) : (
+                <CommunityControls
+                  query={communityQuery}
+                  onQueryChange={setCommunityQuery}
+                  sort={communitySort}
+                  onSortChange={setCommunitySort}
+                  mode={communityMode}
+                  onModeChange={setCommunityMode}
+                  minFaan={communityMinFaan}
+                  onMinFaanChange={setCommunityMinFaan}
+                  recentLabel={t.replaysSortRecent}
+                  viewsLabel={t.replaysSortViews}
+                  faanSortLabel={t.replaysSortFaan}
+                  placeholder={t.replaysCommunitySearchPlaceholder}
+                  modeLabels={{
+                    all: t.replaysFilterModeAll,
+                    online: t.replaysFilterModeOnline,
+                    solo: t.replaysFilterModeSolo,
+                    lan: t.replaysFilterModeLan,
+                  }}
+                  faanLabels={{
+                    0: t.replaysFilterFaanAny,
+                    3: t.replaysFilterFaan3,
+                    6: t.replaysFilterFaan6,
+                  }}
+                />
+              )}
+            </Reveal>
+            {tab === 'community' ? (
+              <View style={{ paddingHorizontal: 20, paddingTop: 14, gap: 10 }}>
+                {communityState.status === 'loading' || communityState.status === 'idle' ? (
+                  <GlassCard hover={false} style={{ padding: 20, alignItems: 'center' }}>
+                    <Text style={TYPE.small}>{r.loadingShared}</Text>
+                  </GlassCard>
+                ) : communityState.status === 'error' ? (
+                  <GlassCard hover={false} style={{ padding: 20, alignItems: 'center', gap: 10 }}>
+                    <Text style={{ fontSize: 15, fontWeight: '800', color: MENU.text }}>
+                      {t.replaysCommunityOffline}
+                    </Text>
+                    <Text style={[TYPE.small, { textAlign: 'center' }]}>
+                      {errorText(communityState.message, locale)}
+                    </Text>
+                    <GlassButton
+                      size="sm"
+                      onPress={() =>
+                        void loadCommunity(
+                          communityQuery,
+                          communitySort,
+                          communityMode,
+                          communityMinFaan,
+                        )
+                      }
+                    >
+                      {r.retry}
+                    </GlassButton>
+                  </GlassCard>
+                ) : communityState.replays.length === 0 ? (
+                  <GlassCard hover={false} style={{ padding: 20, alignItems: 'center', gap: 8 }}>
+                    <Text style={[TYPE.body, { textAlign: 'center' }]}>
+                      {t.replaysCommunityEmpty}
+                    </Text>
+                  </GlassCard>
+                ) : (
+                  <>
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        paddingHorizontal: 4,
+                      }}
+                    >
+                      <Text
+                        testID="community-replays-count"
+                        style={[TYPE.small, { color: MENU.text2 }]}
+                      >
+                        {formatCommunityCountLabel(
+                          communityState.replays.length,
+                          communityState.totalCount,
+                          t,
+                        )}
+                      </Text>
+                    </View>
+                    {communityState.replays.map((item) => {
+                      const metaBadge = formatCommunityReplayMeta(item, r);
+                      const title = item.title && formatSharedReplayTitle(item.title, r);
+                      const hasDeleteToken = Boolean(deleteTokens[item.id]);
+                      const isConfirming = confirmUnshareId === item.id;
+                      const isDeleting = unsharingId === item.id;
+                      return (
                         <View
+                          key={item.id}
                           style={{
-                            flexDirection: 'row',
-                            justifyContent: 'flex-end',
-                            ...(narrow ? { borderTopWidth: 1, borderTopColor: MENU.hairline } : {}),
+                            ...glass({ radius: 14 }),
+                            flexDirection: narrow ? 'column' : 'row',
+                            alignItems: narrow ? 'stretch' : 'center',
+                            overflow: 'hidden',
                           }}
                         >
                           <Pressable
-                            testID="download-cloud-replay"
+                            testID={`community-replay-${item.id}`}
                             accessibilityRole="button"
-                            accessibilityLabel={`${t.replaysDownloadJson} ${title ?? item.id}`}
-                            onPress={() => triggerRawReplayDownload(resolveServerHost(), item.id)}
+                            accessibilityLabel={r.openShared(title ?? item.id)}
+                            onPress={() =>
+                              router.push(`/replays?share=${encodeURIComponent(item.id)}`)
+                            }
                             style={({ pressed }) => ({
-                              paddingHorizontal: 12,
-                              paddingVertical: 14,
-                              borderLeftWidth: 1,
-                              borderLeftColor: MENU.hairline,
-                              backgroundColor: pressed ? MENU.fillHi : 'transparent',
+                              ...(narrow ? {} : { flex: 1, minWidth: 0 }),
+                              padding: 14,
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: 12,
+                              opacity: pressed ? 0.9 : 1,
                             })}
                           >
-                            <Text style={{ fontSize: 11, fontWeight: '800', color: MENU.goldHi }}>
-                              {t.replaysDownloadJson}
-                            </Text>
+                            <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                              <Text
+                                style={{ fontSize: 14, fontWeight: '800', color: MENU.text }}
+                                numberOfLines={narrow ? 2 : 1}
+                              >
+                                {title ?? r.sharedMatch(item.id.slice(0, 6))}
+                              </Text>
+                              <Text style={TYPE.small}>
+                                {`${r.date(item.createdAt)} · ${formatBytes(item.sizeBytes)}${metaBadge ? ` · ${metaBadge}` : ''}`}
+                              </Text>
+                            </View>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                              <Pill tone="gold">{`${item.views} ${t.replaysViewsSuffix}`}</Pill>
+                              <PlayIcon size={14} color={MENU.goldHi} />
+                            </View>
                           </Pressable>
-                          {hasDeleteToken ? (
-                            <View
-                              style={{
-                                flexDirection: 'row',
-                                alignItems: 'center',
+                          <View
+                            style={{
+                              flexDirection: 'row',
+                              justifyContent: 'flex-end',
+                              ...(narrow
+                                ? { borderTopWidth: 1, borderTopColor: MENU.hairline }
+                                : {}),
+                            }}
+                          >
+                            <Pressable
+                              testID="download-cloud-replay"
+                              accessibilityRole="button"
+                              accessibilityLabel={`${t.replaysDownloadJson} ${title ?? item.id}`}
+                              onPress={() => triggerRawReplayDownload(resolveServerHost(), item.id)}
+                              style={({ pressed }) => ({
+                                paddingHorizontal: 12,
+                                paddingVertical: 14,
                                 borderLeftWidth: 1,
                                 borderLeftColor: MENU.hairline,
-                              }}
+                                backgroundColor: pressed ? MENU.fillHi : 'transparent',
+                              })}
                             >
-                              <Pressable
-                                testID={`community-replay-delete-${item.id}`}
-                                accessibilityRole="button"
-                                accessibilityLabel={
-                                  isConfirming
-                                    ? `${deleteCopy.confirmUnshare} ${title ?? item.id}`
-                                    : `${deleteCopy.unshare} ${title ?? item.id}`
-                                }
-                                disabled={isDeleting}
-                                onPress={() => {
-                                  if (isConfirming) {
-                                    void onUnshareCommunityReplay(item.id);
-                                  } else {
-                                    setConfirmUnshareId(item.id);
-                                  }
+                              <Text style={{ fontSize: 11, fontWeight: '800', color: MENU.goldHi }}>
+                                {t.replaysDownloadJson}
+                              </Text>
+                            </Pressable>
+                            {hasDeleteToken ? (
+                              <View
+                                style={{
+                                  flexDirection: 'row',
+                                  alignItems: 'center',
+                                  borderLeftWidth: 1,
+                                  borderLeftColor: MENU.hairline,
                                 }}
-                                style={({ pressed }) => ({
-                                  paddingHorizontal: 11,
-                                  paddingVertical: 14,
-                                  backgroundColor: isConfirming
-                                    ? 'rgba(177,77,58,0.22)'
-                                    : pressed
-                                      ? MENU.fillHi
-                                      : 'transparent',
-                                  opacity: isDeleting ? 0.6 : 1,
-                                })}
                               >
-                                <Text style={{ fontSize: 11, fontWeight: '800', color: '#eb8f80' }}>
-                                  {isDeleting
-                                    ? deleteCopy.unsharing
-                                    : isConfirming
-                                      ? deleteCopy.confirmUnshare
-                                      : deleteCopy.unshare}
-                                </Text>
-                              </Pressable>
-                              {isConfirming && !isDeleting ? (
                                 <Pressable
-                                  testID={`community-replay-delete-cancel-${item.id}`}
+                                  testID={`community-replay-delete-${item.id}`}
                                   accessibilityRole="button"
-                                  accessibilityLabel={deleteCopy.cancel}
-                                  onPress={() => setConfirmUnshareId(null)}
+                                  accessibilityLabel={
+                                    isConfirming
+                                      ? `${deleteCopy.confirmUnshare} ${title ?? item.id}`
+                                      : `${deleteCopy.unshare} ${title ?? item.id}`
+                                  }
+                                  disabled={isDeleting}
+                                  onPress={() => {
+                                    if (isConfirming) {
+                                      void onUnshareCommunityReplay(item.id);
+                                    } else {
+                                      setConfirmUnshareId(item.id);
+                                    }
+                                  }}
                                   style={({ pressed }) => ({
-                                    paddingHorizontal: 9,
+                                    paddingHorizontal: 11,
                                     paddingVertical: 14,
-                                    borderLeftWidth: 1,
-                                    borderLeftColor: MENU.hairline,
-                                    backgroundColor: pressed ? MENU.fillHi : 'transparent',
+                                    backgroundColor: isConfirming
+                                      ? 'rgba(177,77,58,0.22)'
+                                      : pressed
+                                        ? MENU.fillHi
+                                        : 'transparent',
+                                    opacity: isDeleting ? 0.6 : 1,
                                   })}
                                 >
                                   <Text
-                                    style={{ fontSize: 11, fontWeight: '700', color: MENU.text2 }}
+                                    style={{ fontSize: 11, fontWeight: '800', color: '#eb8f80' }}
                                   >
-                                    {deleteCopy.cancel}
+                                    {isDeleting
+                                      ? deleteCopy.unsharing
+                                      : isConfirming
+                                        ? deleteCopy.confirmUnshare
+                                        : deleteCopy.unshare}
                                   </Text>
                                 </Pressable>
-                              ) : null}
-                            </View>
-                          ) : null}
+                                {isConfirming && !isDeleting ? (
+                                  <Pressable
+                                    testID={`community-replay-delete-cancel-${item.id}`}
+                                    accessibilityRole="button"
+                                    accessibilityLabel={deleteCopy.cancel}
+                                    onPress={() => setConfirmUnshareId(null)}
+                                    style={({ pressed }) => ({
+                                      paddingHorizontal: 9,
+                                      paddingVertical: 14,
+                                      borderLeftWidth: 1,
+                                      borderLeftColor: MENU.hairline,
+                                      backgroundColor: pressed ? MENU.fillHi : 'transparent',
+                                    })}
+                                  >
+                                    <Text
+                                      style={{ fontSize: 11, fontWeight: '700', color: MENU.text2 }}
+                                    >
+                                      {deleteCopy.cancel}
+                                    </Text>
+                                  </Pressable>
+                                ) : null}
+                              </View>
+                            ) : null}
+                          </View>
                         </View>
-                      </View>
-                    );
-                  })}
-                  {communityState.loadMoreError ? (
-                    <Text
-                      accessibilityRole="alert"
-                      style={[TYPE.small, { color: '#eb8f80', textAlign: 'center' }]}
-                    >
-                      {errorText(communityState.loadMoreError, locale)}
-                    </Text>
-                  ) : null}
-                  {communityState.hasMore ? (
-                    <View style={{ alignItems: 'center', paddingTop: 6 }}>
-                      <GlassButton
-                        size="sm"
-                        testID="community-replays-load-more"
-                        disabled={communityState.loadingMore}
-                        onPress={() => void loadMoreCommunity()}
+                      );
+                    })}
+                    {communityState.loadMoreError ? (
+                      <Text
+                        accessibilityRole="alert"
+                        style={[TYPE.small, { color: '#eb8f80', textAlign: 'center' }]}
                       >
-                        {communityState.loadingMore
-                          ? t.replaysCommunityLoadingMore
-                          : t.replaysCommunityLoadMore}
-                      </GlassButton>
-                    </View>
-                  ) : null}
-                </>
-              )}
-            </View>
-          ) : empty ? (
-            <View
-              style={{
-                flex: 1,
-                justifyContent: 'center',
-                paddingHorizontal: 20,
-                // A focal card at the optical centre (a little above the
-                // geometric middle) of the space under the ribbon, with
-                // the parlour gradient showing around it. (A card that
-                // filled the phone column was a full-height slab with
-                // the scene a third of the way down and 200 px of dead
-                // glass under the button.)
-                paddingBottom: Math.round(height * 0.1),
-              }}
-            >
-              <Reveal index={1}>
-                <EmptyState onImport={() => setImportOpen(true)} />
-              </Reveal>
-            </View>
-          ) : filteredHeaders.length === 0 ? (
-            <View style={{ paddingHorizontal: 20, paddingTop: 24, alignItems: 'center' }}>
-              <GlassCard hover={false} style={{ padding: 20, alignItems: 'center', gap: 8 }}>
-                <Text style={{ fontSize: 15, fontWeight: '800', color: MENU.text }}>
-                  {r.noMatching}
-                </Text>
-                <Text style={[TYPE.small, { textAlign: 'center' }]}>{r.noMatchingHint}</Text>
-              </GlassCard>
-            </View>
-          ) : (
-            groups.map((g, gi) =>
-              g.headers.length === 0 ? null : (
-                <Reveal key={g.id} index={gi + 1} style={{ paddingHorizontal: 20 }}>
-                  <Section group={g}>
-                    {g.headers.map((h) => (
-                      <ReplayRow
-                        key={h.id}
-                        header={h}
-                        onOpen={() => onOpenReplay(h.id)}
-                        onShare={() => void onShareReplay(h.id)}
-                        onDownload={
-                          localDownloadAvailable ? () => onDownloadLocalReplay(h.id) : undefined
-                        }
-                        onDeleted={refresh}
-                      />
-                    ))}
-                  </Section>
+                        {errorText(communityState.loadMoreError, locale)}
+                      </Text>
+                    ) : null}
+                    {communityState.hasMore ? (
+                      <View style={{ alignItems: 'center', paddingTop: 6 }}>
+                        <GlassButton
+                          size="sm"
+                          testID="community-replays-load-more"
+                          disabled={communityState.loadingMore}
+                          onPress={() => void loadMoreCommunity()}
+                        >
+                          {communityState.loadingMore
+                            ? t.replaysCommunityLoadingMore
+                            : t.replaysCommunityLoadMore}
+                        </GlassButton>
+                      </View>
+                    ) : null}
+                  </>
+                )}
+              </View>
+            ) : empty ? (
+              <View
+                style={{
+                  flex: 1,
+                  justifyContent: 'center',
+                  paddingHorizontal: 20,
+                  // A focal card at the optical centre (a little above the
+                  // geometric middle) of the space under the ribbon, with
+                  // the parlour gradient showing around it. (A card that
+                  // filled the phone column was a full-height slab with
+                  // the scene a third of the way down and 200 px of dead
+                  // glass under the button.)
+                  paddingBottom: Math.round(height * 0.1),
+                }}
+              >
+                <Reveal index={1}>
+                  <EmptyState onImport={() => setImportOpen(true)} />
                 </Reveal>
-              ),
-            )
-          )}
+              </View>
+            ) : filteredHeaders.length === 0 ? (
+              <View style={{ paddingHorizontal: 20, paddingTop: 24, alignItems: 'center' }}>
+                <GlassCard hover={false} style={{ padding: 20, alignItems: 'center', gap: 8 }}>
+                  <Text style={{ fontSize: 15, fontWeight: '800', color: MENU.text }}>
+                    {r.noMatching}
+                  </Text>
+                  <Text style={[TYPE.small, { textAlign: 'center' }]}>{r.noMatchingHint}</Text>
+                </GlassCard>
+              </View>
+            ) : (
+              groups.map((g, gi) =>
+                g.headers.length === 0 ? null : (
+                  <Reveal key={g.id} index={gi + 1} style={{ paddingHorizontal: 20 }}>
+                    <Section group={g}>
+                      {g.headers.map((h) => (
+                        <ReplayRow
+                          key={h.id}
+                          header={h}
+                          onOpen={() => onOpenReplay(h.id)}
+                          onShare={() => void onShareReplay(h.id)}
+                          onDownload={
+                            localDownloadAvailable ? () => onDownloadLocalReplay(h.id) : undefined
+                          }
+                          onDeleted={refresh}
+                        />
+                      ))}
+                    </Section>
+                  </Reveal>
+                ),
+              )
+            )}
+          </Main>
         </ScrollView>
         {/* Always mounted: a screen reader does not read a live region that appears with its text. */}
         <View

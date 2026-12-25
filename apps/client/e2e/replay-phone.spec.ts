@@ -1,20 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './_helpers';
-
-/** Puts a two-hand replay in the library; resolves to its id. */
-async function seedReplay(page: Page): Promise<string> {
-  await page.goto('/replays');
-  await expect(page.getByRole('heading', { name: 'Replays' })).toBeVisible({ timeout: 20_000 });
-  return page.evaluate(() => {
-    const build = (
-      globalThis as {
-        __MAHJONG_TEST_REPLAY_FIXTURE__?: (o: Record<string, unknown>) => string;
-      }
-    ).__MAHJONG_TEST_REPLAY_FIXTURE__;
-    if (!build) throw new Error('replay fixture hatch missing');
-    return build({ seed: 5, hands: 2 });
-  });
-}
+import { seedReplay } from './_helpers-replay';
 
 test('the classic player fits a narrow phone and counts hands as they are played', async ({
   page,

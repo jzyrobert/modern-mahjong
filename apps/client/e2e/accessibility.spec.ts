@@ -2,6 +2,7 @@ import { createRequire } from 'node:module';
 import type { Page } from '@playwright/test';
 import type { AxeResults, RunOptions } from 'axe-core';
 import { expect, pinPuzzleDate, test } from './_helpers';
+import { seedReplay } from './_helpers-replay';
 
 /**
  * Opens every page and the main dialogs and fails on whatever axe-core calls
@@ -9,8 +10,16 @@ import { expect, pinPuzzleDate, test } from './_helpers';
  * dialog nobody can tell apart, a scrolling area a keyboard can't reach.
  */
 
-const PAGES = ['/', '/learn', '/tiles', '/puzzle', '/calculator', '/no-such-page'];
-// Add '/replays' and a '/replays/[id]' once those pages pass.
+const PAGES = [
+  '/',
+  '/learn',
+  '/tiles',
+  '/puzzle',
+  '/calculator',
+  '/replays',
+  '/replays/no-such-replay',
+  '/no-such-page',
+];
 
 const VIEWPORTS = {
   phone: { width: 360, height: 640 },
@@ -90,6 +99,22 @@ for (const [name, viewport] of Object.entries(VIEWPORTS)) {
     await page.getByRole('button', { name: 'Open menu' }).click();
     await expect(page.getByRole('dialog', { name: 'Menu' })).toHaveCount(1);
     await check(page, 'menu');
+  });
+
+  test(`${name}: so are a saved replay and its review`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    const id = await seedReplay(page);
+    await page.reload();
+    await expect(page.getByTestId('download-local-replay').first()).toBeVisible();
+    await expect(page.getByRole('main')).toHaveCount(1);
+    await check(page, 'library');
+    await page.goto(`/replays/${id}?frame=60`);
+    await expect(page.getByTestId('replay-review')).toBeVisible();
+    await expect(page.getByRole('main')).toHaveCount(1);
+    await check(page, 'replay');
+    await page.getByTestId('replay-review').click();
+    await expect(page.getByRole('dialog')).toHaveCount(1);
+    await check(page, 'review');
   });
 }
 

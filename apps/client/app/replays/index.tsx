@@ -10,6 +10,7 @@ import { saveRecord } from '@/src/replay/storage';
 import type { ReplayRecord } from '@/src/replay/types';
 import { useGame } from '@/src/state/game';
 import { hasWebGL2, resolveRenderer } from '@/src/three/renderer';
+import { Main } from '@/src/ui/Main';
 import { COLORS } from '@/src/ui/colors';
 import { GlassCard } from '@/src/ui/menu/GlassCard';
 import { LobbyBackdrop } from '@/src/ui/menu/LobbyBackdrop';
@@ -73,21 +74,23 @@ function SharedReplayView({ shareId }: { shareId: string }) {
         <SafeAreaView
           style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}
         >
-          <GlassCard
-            hover={false}
-            style={{ padding: 24, gap: 12, alignItems: 'center', maxWidth: 420 }}
-          >
-            <Text style={[TYPE.label, { color: MENU.gold }]}>{r.sharedReplay}</Text>
-            <Text accessibilityRole="header" style={heading(26)}>
-              {state.status === 'loading' ? r.loadingReplay : r.replayUnavailable}
-            </Text>
-            <Text style={[TYPE.body, { textAlign: 'center' }]}>
-              {state.status === 'loading' ? r.fetchingShared : errorText(state.message, locale)}
-            </Text>
-            <GoldButton onPress={backToLibrary} style={{ marginTop: 4 }}>
-              {r.backToLibrary}
-            </GoldButton>
-          </GlassCard>
+          <Main>
+            <GlassCard
+              hover={false}
+              style={{ padding: 24, gap: 12, alignItems: 'center', maxWidth: 420 }}
+            >
+              <Text style={[TYPE.label, { color: MENU.gold }]}>{r.sharedReplay}</Text>
+              <Text accessibilityRole="header" style={heading(26)}>
+                {state.status === 'loading' ? r.loadingReplay : r.replayUnavailable}
+              </Text>
+              <Text style={[TYPE.body, { textAlign: 'center' }]}>
+                {state.status === 'loading' ? r.fetchingShared : errorText(state.message, locale)}
+              </Text>
+              <GoldButton onPress={backToLibrary} style={{ marginTop: 4 }}>
+                {r.backToLibrary}
+              </GoldButton>
+            </GlassCard>
+          </Main>
         </SafeAreaView>
       </View>
     );
@@ -115,15 +118,17 @@ function SharedReplayView({ shareId }: { shareId: string }) {
       <View style={{ flex: 1, backgroundColor: MENU.void0 }} testID="replay-route-glass">
         <LobbyBackdrop scene={false} backs={false} glow={{ x: 0.5, y: 0.4 }} />
         <PlaybackProvider record={record}>
-          <ReplayPlayer
-            theme="glass"
-            actions={{
-              onBack: backToLibrary,
-              onExport,
-              onSave: onSaveLocal,
-              exportLabel: toast,
-            }}
-          />
+          <Main style={{ flex: 1 }}>
+            <ReplayPlayer
+              theme="glass"
+              actions={{
+                onBack: backToLibrary,
+                onExport,
+                onSave: onSaveLocal,
+                exportLabel: toast,
+              }}
+            />
+          </Main>
         </PlaybackProvider>
       </View>
     );
@@ -178,7 +183,9 @@ function SharedReplayView({ shareId }: { shareId: string }) {
             </Text>
           </Pressable>
         </View>
-        <ReplayPlayer />
+        <Main style={{ flex: 1 }}>
+          <ReplayPlayer />
+        </Main>
       </PlaybackProvider>
     </SafeAreaView>
   );

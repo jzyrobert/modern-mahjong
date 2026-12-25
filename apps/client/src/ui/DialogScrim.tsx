@@ -6,6 +6,7 @@ interface DialogScrimProps {
   onPress: () => void;
   style: ViewStyle;
   children: ReactNode;
+  testID?: string;
 }
 
 const web = Platform.OS === 'web';

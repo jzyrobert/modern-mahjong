@@ -849,7 +849,7 @@ function BotsBody({ players, mySeat, isSolo, onSeat, onUnseat, compact }: BotsBo
                     aria-checked={active}
                     accessibilityLabel={m.setSeatTo(seat, m.botName[kind])}
                     style={({ pressed }) => ({
-                      flex: 1,
+                      flexGrow: 1,
                       paddingVertical: compact ? 4 : 6,
                       minHeight: 32,
                       justifyContent: 'center',
