@@ -963,7 +963,7 @@ test('the glass result card keeps the save-replay chip in the action row, not th
 test('the scoring breakdown header names the players, not their seat indices', async ({ page }) => {
   // Round-5 critic: 'Seat 0 wins — 2 faan' / 'DISCARDED BY SEAT 1' on every
   // viewport. The glass result card's breakdown takes the display names
-  // (`ResultPanel` → `ScoringBreakdownModal` `winnerLabel` / `fromName`).
+  // (`ResultPanel` → `ScoringBreakdownModal` `nameOf`).
   await page.setViewportSize({ width: 412, height: 700 });
   const errors: string[] = [];
   await startSolo(page, errors);

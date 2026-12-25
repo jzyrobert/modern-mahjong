@@ -26,7 +26,7 @@ type LengthFilter = 'any' | 'endless' | 'east' | 'full';
  */
 export function BrowseLobbyModal({ open, onClose, onJoin }: BrowseLobbyModalProps) {
   const transport = useTransport();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [lobbies, setLobbies] = useState<LobbySummary[]>([]);
   const [status, setStatus] = useState<FetchStatus>('idle');
   const [openOnly, setOpenOnly] = useState(false);
@@ -90,7 +90,9 @@ export function BrowseLobbyModal({ open, onClose, onJoin }: BrowseLobbyModalProp
               {(['any', 0, 1, 3, 5] as const).map((f) => (
                 <FilterChip
                   key={String(f)}
-                  label={f === 'any' ? t.lobbyFilterAllFaan : `${f}番+`}
+                  label={
+                    f === 'any' ? t.lobbyFilterAllFaan : locale === 'en' ? `${f}番+` : `${f} 番+`
+                  }
                   active={faanFilter === f}
                   role="radio"
                   testID={`lobby-filter-faan-${f}`}

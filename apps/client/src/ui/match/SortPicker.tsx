@@ -1,4 +1,5 @@
 import { Pressable, Text, View } from 'react-native';
+import { useI18n } from '../../i18n';
 import { COLORS } from '../colors';
 
 export type SortMode = 'suit' | 'num' | 'manual';
@@ -19,12 +20,6 @@ interface SortPickerProps {
   slim?: boolean;
 }
 
-const OPTIONS: { id: SortMode; label: string }[] = [
-  { id: 'suit', label: 'Suit' },
-  { id: 'num', label: 'Number' },
-  { id: 'manual', label: 'Manual' },
-];
-
 const ORDER: readonly SortMode[] = ['suit', 'num', 'manual'];
 
 /**
@@ -36,13 +31,13 @@ const ORDER: readonly SortMode[] = ['suit', 'num', 'manual'];
  * see `MobileShell.tsx`'s landscape branch.
  */
 export function SortPicker({ mode, onChange, compact = false, slim = false }: SortPickerProps) {
+  const { m } = useI18n();
   if (compact) {
     const next = ORDER[(ORDER.indexOf(mode) + 1) % ORDER.length] ?? 'suit';
-    const meta = OPTIONS.find((o) => o.id === mode) ?? OPTIONS[0]!;
     return (
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`Sort mode: ${meta.label}. Tap to cycle.`}
+        accessibilityLabel={m.sortCycle(m.sort[mode])}
         onPress={() => onChange(next)}
         style={({ pressed }) => ({
           flexDirection: 'row',
@@ -67,7 +62,7 @@ export function SortPicker({ mode, onChange, compact = false, slim = false }: So
             letterSpacing: 0.4,
           }}
         >
-          {meta.label.toUpperCase()}
+          {m.sort[mode].toUpperCase()}
         </Text>
       </Pressable>
     );
@@ -83,14 +78,14 @@ export function SortPicker({ mode, onChange, compact = false, slim = false }: So
         padding: 2,
       }}
     >
-      {OPTIONS.map((o) => {
-        const active = mode === o.id;
+      {ORDER.map((o) => {
+        const active = mode === o;
         return (
           <Pressable
-            key={o.id}
-            onPress={() => onChange(o.id)}
+            key={o}
+            onPress={() => onChange(o)}
             accessibilityRole="button"
-            accessibilityLabel={`Sort by ${o.label}`}
+            accessibilityLabel={m.sortBy(m.sort[o])}
             accessibilityState={{ selected: active }}
             aria-pressed={active}
             style={({ pressed }) => ({
@@ -112,7 +107,7 @@ export function SortPicker({ mode, onChange, compact = false, slim = false }: So
                 letterSpacing: 0.4,
               }}
             >
-              {o.label.toUpperCase()}
+              {m.sort[o].toUpperCase()}
             </Text>
           </Pressable>
         );

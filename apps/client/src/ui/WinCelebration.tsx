@@ -1,6 +1,7 @@
 import { tileId } from '@mahjong/game-logic';
 import { useEffect, useState } from 'react';
 import { Animated, Pressable, Text, View } from 'react-native';
+import { useI18n } from '../i18n';
 import { nameForSeat, useGame } from '../state/game';
 import { LESSONS, useTutorial } from '../state/tutorial';
 import { resolveRenderer } from '../three/renderer';
@@ -27,6 +28,7 @@ export function WinCelebration() {
 }
 
 function ClassicWinCelebration() {
+  const { m, locale } = useI18n();
   const result = useGame((s) => s.state?.lastResult);
   const lobby = useGame((s) => s.lobby);
   const [dismissed, setDismissed] = useState(false);
@@ -129,7 +131,7 @@ function ClassicWinCelebration() {
             marginBottom: 8,
           }}
         >
-          WINNER
+          {m.winner}
         </Text>
         <Text
           style={{
@@ -140,7 +142,7 @@ function ClassicWinCelebration() {
             textAlign: 'center',
           }}
         >
-          {nameForSeat(lobby, win.winner)}
+          {nameForSeat(lobby, win.winner, m.seat)}
         </Text>
         <View
           style={{
@@ -176,15 +178,17 @@ function ClassicWinCelebration() {
           >
             番
           </Text>
-          <Text style={{ fontSize: 12, fontWeight: '800', color: COLORS.ink, marginLeft: 4 }}>
-            faan
-          </Text>
+          {locale === 'en' ? (
+            <Text style={{ fontSize: 12, fontWeight: '800', color: COLORS.ink, marginLeft: 4 }}>
+              {m.faan}
+            </Text>
+          ) : null}
         </View>
         <Text style={{ fontSize: 13, color: COLORS.ink3, fontWeight: '600' }}>
-          {win.selfDraw ? '自摸 · self-draw' : `Won off seat ${win.from}`}
+          {win.selfDraw ? m.selfDrawWin : m.wonOffSeat(win.from)}
         </Text>
         <Text style={{ fontSize: 10, color: COLORS.ink3, marginTop: 18, opacity: 0.6 }}>
-          Tap anywhere to dismiss
+          {m.tapToDismiss}
         </Text>
       </Animated.View>
     </Pressable>

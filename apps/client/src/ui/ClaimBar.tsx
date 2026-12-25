@@ -158,6 +158,7 @@ export function ClaimBar({
   dense = false,
   size = 'default',
 }: ClaimBarProps) {
+  const { m } = useI18n();
   const pal = PALETTES[theme];
   const state = useGame((s) => s.state);
   const legal = new Set<CallKind>(state ? legalClaimsFor(state, seat) : []);
@@ -252,13 +253,13 @@ export function ClaimBar({
       </View>
       {dense ? null : (
         <Text style={{ fontSize: 9, fontWeight: '800', color: pal.label, letterSpacing: 0.4 }}>
-          CLAIM?
+          {m.claimPrompt}
         </Text>
       )}
     </View>
   ) : (
     <Text style={{ fontSize: 11, fontWeight: '800', color: pal.label, letterSpacing: 0.5 }}>
-      CLAIM?
+      {m.claimPrompt}
     </Text>
   );
 
@@ -465,9 +466,13 @@ function ClaimAction({
   pal,
   onPress,
 }: ClaimActionProps) {
-  const { claims } = useI18n();
+  const { claims, m, locale } = useI18n();
   const meta = KIND[kind];
   const term = claims[kind];
+  // In Chinese the glyph is already the word.
+  const label = [locale === 'en' && term.label, faan !== null && m.faanCount(faan)]
+    .filter(Boolean)
+    .join(' · ');
   const glassKind = pal.glassButtons && !ghost ? (primary ? 'primary' : 'secondary') : null;
   const surface = glassKind ? GLASS_BTN[glassKind] : null;
   const fg = ghost ? pal.ghostFg : surface ? surface.fg : meta.fg;
@@ -491,6 +496,7 @@ function ClaimAction({
           gap: 5,
           paddingVertical: sizing.padV,
           paddingHorizontal: sizing.padH,
+          minWidth: 44,
           borderRadius: 9,
           width: fullWidth ? '100%' : undefined,
           backgroundColor: surface
@@ -523,17 +529,19 @@ function ClaimAction({
         >
           {term.glyph}
         </Text>
-        <Text
-          style={{
-            fontSize: sizing.labelSize,
-            fontWeight: '900',
-            color: fg,
-            letterSpacing: sizing.labelSize >= 14 ? 1.2 : 0.4,
-            textTransform: 'uppercase',
-          }}
-        >
-          {faan != null ? `${term.label} · ${faan} faan` : term.label}
-        </Text>
+        {label ? (
+          <Text
+            style={{
+              fontSize: sizing.labelSize,
+              fontWeight: '900',
+              color: fg,
+              letterSpacing: sizing.labelSize >= 14 ? 1.2 : 0.4,
+              textTransform: 'uppercase',
+            }}
+          >
+            {label}
+          </Text>
+        ) : null}
       </Pressable>
       {meldTiles && meldTiles.length > 0 ? (
         <View style={{ flexDirection: 'row', gap: 2 }}>
@@ -578,7 +586,7 @@ interface ChiChipGroupProps {
  *  uncovering anything. Portrait flexes into a wrap row; landscape /
  *  desktop stack full-width chips inside the vertical column. */
 function ChiChipGroup({ discard, options, fullWidth, sizing, pal, onPick }: ChiChipGroupProps) {
-  const { claims } = useI18n();
+  const { claims, locale } = useI18n();
   // Chi chip tiles ride a hair smaller than the main meld preview so
   // the chip itself stays compact even at desktop sizing — the chip
   // is already showing 3 tiles + a numeric label inside a Pressable.
@@ -612,16 +620,18 @@ function ChiChipGroup({ discard, options, fullWidth, sizing, pal, onPick }: ChiC
         >
           {claims.chi.glyph}
         </Text>
-        <Text
-          style={{
-            fontSize: 9,
-            fontWeight: '800',
-            color: pal.chiFg,
-            letterSpacing: 0.5,
-          }}
-        >
-          {claims.chi.label.toUpperCase()}
-        </Text>
+        {locale === 'en' ? (
+          <Text
+            style={{
+              fontSize: 9,
+              fontWeight: '800',
+              color: pal.chiFg,
+              letterSpacing: 0.5,
+            }}
+          >
+            {claims.chi.label.toUpperCase()}
+          </Text>
+        ) : null}
         <View style={{ flex: 1, height: 1, backgroundColor: pal.divider, opacity: 0.6 }} />
       </View>
       {options.map((opt, i) => {

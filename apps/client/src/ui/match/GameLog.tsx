@@ -1,11 +1,12 @@
-import { type Tile as MTile, type Seat, tileLabel } from '@mahjong/game-logic';
+import type { Tile as MTile, Seat } from '@mahjong/game-logic';
 import { type ReactNode, createContext, useContext } from 'react';
 import { Text, View } from 'react-native';
+import { useI18n } from '../../i18n';
+import { tileCode } from '../../i18n/tiles';
 import { type LogEntry, nameForSeat, useGame } from '../../state/game';
 import { Modal } from '../Modal';
 import { Tile } from '../Tile';
 import { COLORS } from '../colors';
-import { SEAT_WIND_GLYPH } from '../winds';
 import { SheetBody } from './SheetBody';
 import { GLASS_SHEET, type SheetTheme, seatColorFrom, sheetPalette } from './sheetTheme';
 import { useSheetPlacement } from './useSheetPlacement';
@@ -31,9 +32,10 @@ const LogThemeContext = createContext<LogTheme>({ glass: false, mySeat: null });
 /**
  * Recent-actions sheet — renders the last `LOG_CAPACITY` engine events
  * with a one-line gloss each. Latest event first; lobby names
- * are looked up so seat labels read as e.g. "Bold Crane 東 drew a tile."
+ * are looked up so seat labels read as e.g. "Bold Crane drew a tile."
  */
 export function GameLog({ open, onClose, mySeat = null, theme = 'paper' }: GameLogProps) {
+  const { m } = useI18n();
   const log = useGame((s) => s.log);
   const lobby = useGame((s) => s.lobby);
   const glass = theme === 'glass';
@@ -44,7 +46,7 @@ export function GameLog({ open, onClose, mySeat = null, theme = 'paper' }: GameL
   return (
     <Modal
       open={open}
-      title="Last actions"
+      title={m.lastActions}
       onClose={onClose}
       maxWidth={520}
       variant={theme}
@@ -69,7 +71,7 @@ export function GameLog({ open, onClose, mySeat = null, theme = 'paper' }: GameL
                 fontWeight: glass ? '500' : '600',
               }}
             >
-              Nothing has happened yet — the log fills up as the hand plays out.
+              {m.logEmpty}
             </Text>
           ) : (
             [...log].reverse().map((entry) => (
@@ -126,26 +128,24 @@ type Lobby = ReturnType<typeof useGame.getState>['lobby'];
 
 function DescribeEvent({ entry, lobby }: { entry: LogEntry; lobby: Lobby }) {
   const { glass } = useContext(LogThemeContext);
+  const { m, locale, claims } = useI18n();
   const e = entry.event;
   switch (e.t) {
     case 'handStarted':
       return (
         <Line>
-          Hand <Mono>started</Mono> · seed <Mono>{e.seed}</Mono>
+          {m.logHandStarted} · {m.logSeed} <Mono>{e.seed}</Mono>
         </Line>
       );
     case 'opened':
-      return (
-        <Line>
-          Opening rolls — {e.rolls.fullRoll ? 'all four seats rolled' : 'winner re-rolled'}.
-        </Line>
-      );
+      return <Line>{m.logOpeningRolls(e.rolls.fullRoll)}</Line>;
     case 'rulesChanged':
-      return <Line>Rules updated.</Line>;
+      return <Line>{m.logRulesUpdated}</Line>;
     case 'drew':
       return (
         <Line>
-          <SeatLabel seat={e.seat} lobby={lobby} /> drew a tile.
+          <SeatLabel seat={e.seat} lobby={lobby} /> {m.logDrew}
+          {m.stop}
         </Line>
       );
     case 'discarded':
@@ -155,7 +155,7 @@ function DescribeEvent({ entry, lobby }: { entry: LogEntry; lobby: Lobby }) {
         return (
           <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 4 }}>
             <Line>
-              <SeatLabel seat={e.seat} lobby={lobby} /> discarded
+              <SeatLabel seat={e.seat} lobby={lobby} /> {m.logDiscarded}
             </Line>
             <TileFace tile={e.tile} />
           </View>
@@ -163,69 +163,59 @@ function DescribeEvent({ entry, lobby }: { entry: LogEntry; lobby: Lobby }) {
       }
       return (
         <Line>
-          <SeatLabel seat={e.seat} lobby={lobby} /> discarded <TileChip label={tileLabel(e.tile)} />
-          .
+          <SeatLabel seat={e.seat} lobby={lobby} /> {m.logDiscarded}
+          <TileChip label={tileCode(e.tile, locale)} />
+          {m.stop}
         </Line>
       );
     case 'claimsOpened':
-      return <Line>Claim window open.</Line>;
+      return <Line>{m.logClaimsOpen}</Line>;
     case 'claimsResolved': {
       const r = e.result;
-      if (r.kind === 'pass') return <Line>All passed.</Line>;
+      if (r.kind === 'pass') return <Line>{m.logAllPassed}</Line>;
       if (r.claim.kind === 'hu') {
         return (
           <Line>
-            <SeatLabel seat={r.seat} lobby={lobby} /> declared{' '}
-            <Strong color={glass ? GLASS_SHEET.gold : COLORS.red}>win</Strong> (糊).
+            <SeatLabel seat={r.seat} lobby={lobby} /> {m.logDeclared}
+            <Strong color={glass ? GLASS_SHEET.gold : COLORS.red}>{m.logClaim(claims.hu)}</Strong>
+            {m.stop}
           </Line>
         );
       }
       return (
         <Line>
-          <SeatLabel seat={r.seat} lobby={lobby} /> called{' '}
-          <Strong>{describeClaimKind(r.claim.kind)}</Strong>.
+          <SeatLabel seat={r.seat} lobby={lobby} /> {m.logCalled}
+          <Strong>{m.logClaim(claims[r.claim.kind])}</Strong>
+          {m.stop}
         </Line>
       );
     }
     case 'gangDeclared':
       return (
         <Line>
-          <SeatLabel seat={e.seat} lobby={lobby} /> declared <Strong>{e.kind} gang</Strong>.
+          <SeatLabel seat={e.seat} lobby={lobby} /> {m.logDeclared}
+          <Strong>{m.logGang(e.kind, claims.gang)}</Strong>
+          {m.stop}
         </Line>
       );
     case 'won':
       return (
         <Line>
-          <SeatLabel seat={e.seat} lobby={lobby} /> won {e.faan} faan
-          {e.selfDraw ? ' (self-draw)' : null}
+          <SeatLabel seat={e.seat} lobby={lobby} /> {m.logWon(e.faan, e.selfDraw)}
           {!e.selfDraw && e.from !== undefined ? (
             <>
-              {' '}
-              from <SeatLabel seat={e.from} lobby={lobby} />
+              {m.logFrom}
+              <SeatLabel seat={e.from} lobby={lobby} />
+              {m.logWinTail}
             </>
           ) : null}
-          .
+          {m.stop}
         </Line>
       );
     case 'drawn-game':
-      return <Line>Drawn game — wall empty.</Line>;
+      return <Line>{m.logDrawnGame}</Line>;
     default:
       return null;
-  }
-}
-
-function describeClaimKind(kind: 'pass' | 'chi' | 'peng' | 'gang' | 'hu'): string {
-  switch (kind) {
-    case 'chi':
-      return 'chi (吃)';
-    case 'peng':
-      return 'peng (碰)';
-    case 'gang':
-      return 'gang (槓)';
-    case 'hu':
-      return 'win (糊)';
-    case 'pass':
-      return 'pass';
   }
 }
 
@@ -246,10 +236,10 @@ function Line({ children }: { children: ReactNode }) {
 
 function SeatLabel({ seat, lobby }: { seat: Seat; lobby: Lobby }) {
   const { glass, mySeat } = useContext(LogThemeContext);
-  const name = nameForSeat(lobby, seat);
+  const { m } = useI18n();
+  const name = nameForSeat(lobby, seat, m.seat);
   if (glass) {
-    // 6 px seat-colour dot (relative to the user's seat) in front of
-    // the name; the wind glyph stays in Noto Serif TC.
+    // 6 px seat-colour dot (relative to the user's seat) in front of the name.
     return (
       <>
         <Text
@@ -259,20 +249,10 @@ function SeatLabel({ seat, lobby }: { seat: Seat; lobby: Lobby }) {
           {'● '}
         </Text>
         <Text style={{ fontWeight: '800', color: GLASS_SHEET.text }}>{name}</Text>
-        <Text style={{ fontFamily: 'Noto Serif TC', color: GLASS_SHEET.gold }}>
-          {` ${SEAT_WIND_GLYPH[seat]}`}
-        </Text>
       </>
     );
   }
-  return (
-    <>
-      <Text style={{ fontWeight: '800', color: COLORS.ink }}>{name}</Text>
-      <Text
-        style={{ fontFamily: 'Noto Serif TC', color: COLORS.red }}
-      >{` ${SEAT_WIND_GLYPH[seat]}`}</Text>
-    </>
-  );
+  return <Text style={{ fontWeight: '800', color: COLORS.ink }}>{name}</Text>;
 }
 
 function Strong({ children, color }: { children: ReactNode; color?: string }) {
@@ -286,9 +266,10 @@ function Strong({ children, color }: { children: ReactNode; color?: string }) {
 
 /** Glass rows: a small face-up tile on a felt-dark chip. */
 function TileFace({ tile }: { tile: MTile }) {
+  const { locale } = useI18n();
   return (
     <View
-      accessibilityLabel={tileLabel(tile)}
+      accessibilityLabel={tileCode(tile, locale)}
       testID="game-log-tile"
       style={{
         padding: 2,

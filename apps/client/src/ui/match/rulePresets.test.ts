@@ -1,11 +1,7 @@
 import { DEFAULT_RULES, type RuleConfig } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
-import {
-  PRESET_SHORT_LABELS,
-  RULE_PRESETS,
-  matchingPresetId,
-  presetRulePatch,
-} from './rulePresets';
+import { MESSAGES } from '../../i18n';
+import { RULE_PRESETS, matchingPresetId, presetLabel, presetRulePatch } from './rulePresets';
 
 describe('rulePresets helpers', () => {
   it('matches default rules to casual and detects every preset after applying its patch', () => {
@@ -14,8 +10,13 @@ describe('rulePresets helpers', () => {
     for (const preset of RULE_PRESETS) {
       const merged: RuleConfig = { ...DEFAULT_RULES, ...presetRulePatch(preset.id) };
       expect(matchingPresetId(merged)).toBe(preset.id);
-      expect(PRESET_SHORT_LABELS[preset.id].length).toBeGreaterThan(0);
     }
+    expect(RULE_PRESETS.map((p) => presetLabel(p.id, MESSAGES.en))).toEqual([
+      'Casual',
+      'Classic 3-Faan',
+      'Competitive East',
+      'Full 4-Wind HK',
+    ]);
   });
 
   it('clears a previous faanMax cap when switching back to casual', () => {

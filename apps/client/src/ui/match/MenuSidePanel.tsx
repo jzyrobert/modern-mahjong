@@ -71,6 +71,7 @@ export function MenuSidePanel({
   onLeave,
   theme = 'paper',
 }: MenuSheetProps) {
+  const { m } = useI18n();
   const glass = theme === 'glass';
   const reduce = useReducedMotion();
   const [rendered, setRendered] = useState(open);
@@ -125,7 +126,7 @@ export function MenuSidePanel({
   });
   const webDialogProps =
     Platform.OS === 'web'
-      ? ({ role: 'dialog', 'aria-modal': true, 'aria-label': 'Menu' } as Record<string, unknown>)
+      ? ({ role: 'dialog', 'aria-modal': true, 'aria-label': m.menu } as Record<string, unknown>)
       : {};
 
   return (
@@ -158,7 +159,7 @@ export function MenuSidePanel({
       >
         <Pressable
           onPress={onClose}
-          accessibilityLabel="Close menu"
+          accessibilityLabel={m.closeMenu}
           style={{ width: '100%', height: '100%' }}
         />
       </Animated.View>
@@ -215,7 +216,7 @@ export function MenuSidePanel({
 function PanelHeader({ onClose, theme }: { onClose: () => void; theme: SheetTheme }) {
   const glass = theme === 'glass';
   const P = sheetPalette(theme);
-  const { t } = useI18n();
+  const { t, m } = useI18n();
   return (
     <View
       style={{
@@ -241,7 +242,7 @@ function PanelHeader({ onClose, theme }: { onClose: () => void; theme: SheetThem
       </Text>
       <Pressable
         onPress={onClose}
-        accessibilityLabel="Close menu"
+        accessibilityLabel={m.closeMenu}
         accessibilityRole="button"
         hitSlop={6}
         style={({ pressed }) =>

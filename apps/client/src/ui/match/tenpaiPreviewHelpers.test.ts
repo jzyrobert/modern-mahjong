@@ -1,6 +1,7 @@
 import type { TenpaiGrade, TenpaiQualityGrade, TenpaiWaitEntry } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
 import { getMessages } from '../../i18n';
+import { MATCH_MESSAGES } from '../../i18n/match';
 import {
   formatTenpaiGradeBadge,
   formatTenpaiGradeLabel,
@@ -49,9 +50,10 @@ describe('tenpaiPreviewHelpers', () => {
   });
 
   it('formats per-wait status strings clearly', () => {
-    expect(formatWaitStatus(qualifying, 3)).toBe('3 left · Ron 3番 / Tsumo 4番');
-    expect(formatWaitStatus(blockedAndDead, 3)).toBe(
-      '0 left (dead) · Ron 1番 / Tsumo 2番 · < 3番 min',
+    const m = MATCH_MESSAGES.en;
+    expect(formatWaitStatus(qualifying, 3, m)).toBe('3 left · Ron 3番 / Tsumo 4番');
+    expect(formatWaitStatus(blockedAndDead, 3, m)).toBe(
+      '0 left (dead) · Ron 1番 / Tsumo 2番 · Below 3番 min',
     );
   });
 

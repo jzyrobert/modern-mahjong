@@ -1,4 +1,5 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useI18n } from '../../i18n';
 import type { FeltSkin, TileBackSkin } from '../../state/game';
 import { type SceneContext, type SceneHandle, SceneHost } from '../core/SceneHost';
 import { PreviewScene } from './PreviewScene';
@@ -31,6 +32,7 @@ export function SettingsPreview3D({
   height = 210,
   fallback = null,
 }: SettingsPreview3DProps) {
+  const { m } = useI18n();
   const sceneRef = useRef<PreviewScene | null>(null);
   // Latest skins for the (ref-read) `build` — the scene may mount
   // after a prop change, so it must not close over stale values.
@@ -116,7 +118,7 @@ export function SettingsPreview3D({
           pointerEvents: 'none',
         }}
       >
-        Live preview
+        {m.livePreview}
       </div>
     </div>
   );

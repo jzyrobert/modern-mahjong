@@ -1,11 +1,12 @@
 import { SEATS, type Seat, type Wind, seatWindFor } from '@mahjong/game-logic';
-import { type BotKind, botDisplayName } from '@mahjong/protocol';
+import type { BotKind } from '@mahjong/protocol';
 import { Text, View } from 'react-native';
+import { useI18n } from '../../i18n';
 import { type LobbyState, nameForSeat, playerForSeat, useGame } from '../../state/game';
 import { computeInitials } from '../../util';
 import { Modal } from '../Modal';
 import { COLORS } from '../colors';
-import { WIND_GLYPH, WIND_NAME } from '../winds';
+import { WIND_GLYPH } from '../winds';
 import { SheetBody } from './SheetBody';
 import { type SheetPalette, type SheetTheme, microLabel, sheetPalette } from './sheetTheme';
 import { useSheetPlacement } from './useSheetPlacement';
@@ -45,6 +46,7 @@ const RELATIVE_COLOR: Record<'you' | 'next' | 'across' | 'prev', string> = {
  * the player needing to interpret the perimeter layout.
  */
 export function PlayersSheet({ open, onClose, mySeat, theme = 'paper' }: PlayersSheetProps) {
+  const { m } = useI18n();
   const state = useGame((s) => s.state);
   const lobby = useGame((s) => s.lobby);
   const glass = theme === 'glass';
@@ -55,7 +57,7 @@ export function PlayersSheet({ open, onClose, mySeat, theme = 'paper' }: Players
   return (
     <Modal
       open={open}
-      title="Players"
+      title={m.players}
       onClose={onClose}
       placement={glass ? placement : 'bottom'}
       maxWidth={520}
@@ -92,7 +94,7 @@ export function PlayersSheet({ open, onClose, mySeat, theme = 'paper' }: Players
               fontWeight: glass ? '500' : '600',
             }}
           >
-            Waiting for the match to start.
+            {m.waitingToStart}
           </Text>
         )}
       </SheetBody>
@@ -125,11 +127,12 @@ function PlayerRow({
   P,
   glass,
 }: PlayerRowProps) {
-  const name = nameForSeat(lobby, seat);
+  const { m } = useI18n();
+  const name = nameForSeat(lobby, seat, m.seat);
   const initials = computeInitials(name);
   const player = playerForSeat(lobby, seat);
   const botKind = (player?.isBot ? (player.botKind ?? null) : null) as BotKind | null;
-  const botStatus = player?.isBot ? (botKind ? botDisplayName(botKind) : 'Bot') : null;
+  const botStatus = player?.isBot ? m.botLabel(botKind) : null;
   const seatColor = RELATIVE_COLOR[relativeKey];
   return (
     <View
@@ -187,7 +190,7 @@ function PlayerRow({
                   : { fontSize: 9, fontWeight: '900', color: COLORS.success, letterSpacing: 0.6 }
               }
             >
-              YOU
+              {m.you.toUpperCase()}
             </Text>
           ) : null}
           {isDealer ? (
@@ -198,7 +201,7 @@ function PlayerRow({
                   : { fontSize: 9, fontWeight: '900', color: COLORS.red, letterSpacing: 0.6 }
               }
             >
-              DEALER
+              {m.dealer.toUpperCase()}
             </Text>
           ) : null}
           {botStatus ? (
@@ -255,7 +258,7 @@ function PlayerRow({
                 : { fontSize: 11, color: COLORS.ink3, fontWeight: '700' }
             }
           >
-            {WIND_NAME[seatWind]} · seat {seat}
+            {m.windSeat(seatWind, seat)}
           </Text>
         </View>
       </View>
@@ -277,7 +280,7 @@ function PlayerRow({
               : { fontSize: 9, color: COLORS.ink3, fontWeight: '700', letterSpacing: 0.4 }
           }
         >
-          FAAN
+          {m.faan.toUpperCase()}
         </Text>
       </View>
       {isActive ? (
@@ -301,7 +304,7 @@ function PlayerRow({
               letterSpacing: glass ? 1.2 : 0.6,
             }}
           >
-            ON THE MOVE
+            {m.onTheMove.toUpperCase()}
           </Text>
         </View>
       ) : null}

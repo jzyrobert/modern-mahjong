@@ -68,8 +68,8 @@ const YAKU_TARGET_NAMES: Record<'zh-HK' | 'zh-Hans', Record<YakuTargetId, string
     'all-sequences': '平糊',
     'seven-pairs': '七對子',
     'thirteen-orphans': '十三幺',
-    yakuhai: '番子役牌',
-    'mixed-outside': '混全帶么',
+    yakuhai: '番子',
+    'mixed-outside': '全帶么',
     'pure-straight': '一條龍',
     'three-concealed-triplets': '三暗刻',
   },
@@ -80,8 +80,8 @@ const YAKU_TARGET_NAMES: Record<'zh-HK' | 'zh-Hans', Record<YakuTargetId, string
     'all-sequences': '平和',
     'seven-pairs': '七对子',
     'thirteen-orphans': '十三幺',
-    yakuhai: '役牌',
-    'mixed-outside': '混全带幺',
+    yakuhai: '字牌',
+    'mixed-outside': '全带幺',
     'pure-straight': '一条龙',
     'three-concealed-triplets': '三暗刻',
   },
@@ -102,7 +102,7 @@ export function formatYakuTargets(
       return `${target.nameZh} ${target.nameEn} (${target.targetFaan} faan · ${target.progressPct}%)`;
     }
     const name = YAKU_TARGET_NAMES[locale][target.id] ?? target.nameZh;
-    return `${name}（${target.targetFaan}番 · ${target.progressPct}%）`;
+    return `${name}（${target.targetFaan} 番 · ${target.progressPct}%）`;
   });
 }
 

@@ -1,4 +1,5 @@
 import { Pressable, Text, View } from 'react-native';
+import { useI18n } from '../../i18n';
 import { COLORS, PANEL_ON_FELT } from '../colors';
 
 interface TopBarProps {
@@ -23,6 +24,7 @@ interface TopBarProps {
  * old row clipped on a 320 px iPhone SE even with flex-wrap.
  */
 export function TopBar({ matchCode, viewers, onOpenMenu, menuOpen = false }: TopBarProps) {
+  const { m, locale } = useI18n();
   return (
     <View
       style={{
@@ -37,11 +39,11 @@ export function TopBar({ matchCode, viewers, onOpenMenu, menuOpen = false }: Top
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
         <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: COLORS.success }} />
         <Text style={{ fontSize: 10, fontWeight: '800', color: COLORS.ink, letterSpacing: 0.4 }}>
-          LIVE
+          {m.live.toUpperCase()}
         </Text>
         {matchCode ? (
           <Text style={{ fontSize: 11, fontWeight: '800', color: COLORS.red, letterSpacing: 1.2 }}>
-            #{matchCode}
+            {matchCode === 'SOLO' && locale !== 'en' ? m.solo : `#${matchCode}`}
           </Text>
         ) : null}
       </View>
@@ -50,7 +52,7 @@ export function TopBar({ matchCode, viewers, onOpenMenu, menuOpen = false }: Top
       ) : null}
       <Pressable
         onPress={onOpenMenu}
-        accessibilityLabel="Open menu"
+        accessibilityLabel={m.openMenu}
         testID="open-menu"
         style={({ pressed }) => ({
           paddingHorizontal: 10,

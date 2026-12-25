@@ -82,6 +82,7 @@ import {
 } from './picking';
 import { buildRailGeometry } from './rail';
 import {
+  type PlateInfo,
   buildCueBandTexture,
   buildCueHaloTexture,
   buildDealerMarkerTexture,
@@ -119,6 +120,8 @@ export interface SyncInput {
   /** The user has drawn and must discard (lights the hand row). */
   canDiscard?: boolean | undefined;
   shuffling: boolean;
+  /** The dead wall's count as the centre plate shows it. */
+  deadText?: string | undefined;
   /** Phone portrait: the near-camera frame the user's hand is held in. */
   heldHand?: HeldHandFrame | null | undefined;
   /** River tile scale (portrait draws discards 1.36×). */
@@ -417,12 +420,7 @@ export class TableScene {
   private plate: Mesh;
   private plateTopMesh: Mesh;
   private plateTex: { texture: Texture; ctx: CanvasRenderingContext2D; size: number };
-  private plateInfo: { wind: Wind | null; count: number | null; dead: number; hide: boolean } = {
-    wind: null,
-    count: -1,
-    dead: -1,
-    hide: false,
-  };
+  private plateInfo: PlateInfo | null = null;
   private marker: Mesh;
   private markerRel: Rel | null = null;
   private markerScale = 1;
@@ -770,7 +768,7 @@ export class TableScene {
     this.lastNow = 0;
     this.nearWallDim = 1;
     this.sideWallIn = 0;
-    this.plateInfo = { wind: null, count: -1, dead: -1, hide: false };
+    this.plateInfo = null;
     this.marker.visible = false;
     this.markerRel = null;
     this.markerScale = 1;
@@ -1026,7 +1024,7 @@ export class TableScene {
     this.updatePlate(
       state.prevailingWind,
       waiting ? null : state.wall.length,
-      state.deadWall.length,
+      state.deadWall.length > 0 ? input.deadText : undefined,
     );
     const rel = relOf(state.dealer, me);
     const riverScale = input.riverScale ?? 1;
@@ -1139,17 +1137,22 @@ export class TableScene {
     t.on = false;
   }
 
-  private updatePlate(wind: Wind, count: number | null, dead: number): void {
-    const hide = this.ctx.size.width < this.ctx.size.height;
+  private updatePlate(
+    prevailingWind: Wind,
+    wallCount: number | null,
+    deadText: string | undefined,
+  ): void {
+    const hideCounts = this.ctx.size.width < this.ctx.size.height;
     const p = this.plateInfo;
-    if (p.wind === wind && p.count === count && p.dead === dead && p.hide === hide) return;
-    this.plateInfo = { wind, count, dead, hide };
-    drawPlate(this.plateTex.ctx, this.plateTex.size, {
-      prevailingWind: wind,
-      wallCount: count,
-      deadCount: dead,
-      hideCounts: hide,
-    });
+    if (
+      p?.prevailingWind === prevailingWind &&
+      p.wallCount === wallCount &&
+      p.deadText === deadText &&
+      p.hideCounts === hideCounts
+    )
+      return;
+    this.plateInfo = { prevailingWind, wallCount, deadText, hideCounts };
+    drawPlate(this.plateTex.ctx, this.plateTex.size, this.plateInfo);
     this.plateTex.texture.needsUpdate = true;
   }
 

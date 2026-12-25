@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Platform, Pressable, Text, View, useWindowDimensions } from 'react-native';
+import { useI18n } from '../i18n';
 import { useGame } from '../state/game';
 import { useTutorial } from '../state/tutorial';
 import { resolveRenderer } from '../three/renderer';
@@ -88,6 +89,7 @@ const readNoClaims = () => false;
  * shell). SSR-safe — every DOM access is gated on `typeof document`.
  */
 export function FullscreenPrompt({ inline = false }: { inline?: boolean } = {}) {
+  const { m } = useI18n();
   const { height } = useWindowDimensions();
   const isLandscape = useIsLandscape();
   const [inFullscreen, setInFullscreen] = useState(false);
@@ -152,7 +154,7 @@ export function FullscreenPrompt({ inline = false }: { inline?: boolean } = {}) 
       <Pressable
         onPress={requestWebFullscreen}
         accessibilityRole="button"
-        accessibilityLabel="Enter fullscreen"
+        accessibilityLabel={m.enterFullscreen}
         style={({ pressed }) =>
           glass
             ? {
@@ -194,13 +196,13 @@ export function FullscreenPrompt({ inline = false }: { inline?: boolean } = {}) 
             letterSpacing: glass ? 1.6 : 0.5,
           }}
         >
-          FULLSCREEN
+          {m.fullscreen}
         </Text>
       </Pressable>
       <Pressable
         onPress={() => setDismissed(true)}
         accessibilityRole="button"
-        accessibilityLabel="Dismiss fullscreen prompt"
+        accessibilityLabel={m.dismissFullscreen}
         style={({ pressed }) => ({
           marginTop: inline ? 0 : glass ? 4 : 2,
           alignSelf: inline ? 'center' : 'flex-end',
@@ -222,7 +224,7 @@ export function FullscreenPrompt({ inline = false }: { inline?: boolean } = {}) 
             textTransform: 'uppercase',
           }}
         >
-          Dismiss
+          {m.dismiss}
         </Text>
       </Pressable>
     </View>

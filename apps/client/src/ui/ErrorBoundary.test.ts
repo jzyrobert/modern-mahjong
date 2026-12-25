@@ -23,11 +23,9 @@ describe('errorRecovery helpers', () => {
   });
 
   it('formats Error instances, strings, and empty/unknown values safely', () => {
-    expect(formatRecoveryError(new Error('WebGL boom'))).toBe('WebGL boom');
-    expect(formatRecoveryError('string failure')).toBe('string failure');
-    expect(formatRecoveryError(new Error(''))).toBe(
-      'An unexpected client error interrupted rendering.',
-    );
-    expect(formatRecoveryError(null)).toBe('An unexpected client error interrupted rendering.');
+    expect(formatRecoveryError(new Error('WebGL boom'), 'fallback')).toBe('WebGL boom');
+    expect(formatRecoveryError('string failure', 'fallback')).toBe('string failure');
+    expect(formatRecoveryError(new Error(''), 'fallback')).toBe('fallback');
+    expect(formatRecoveryError(null, 'fallback')).toBe('fallback');
   });
 });

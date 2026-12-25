@@ -6,12 +6,12 @@ import {
   gradeTenpaiHand,
   specialShapeOptionsFromRules,
   tenpaiWaitBreakdown,
-  tileLabel,
 } from '@mahjong/game-logic';
 import { useMemo } from 'react';
 import { Text, View, useWindowDimensions } from 'react-native';
 import { useI18n } from '../../i18n';
 import { patternName } from '../../i18n/patterns';
+import { tileCode } from '../../i18n/tiles';
 import { Modal } from '../Modal';
 import { Tile } from '../Tile';
 import { MENU, TYPE } from '../menu/theme';
@@ -42,7 +42,7 @@ const G = GLASS_SHEET;
  * yaku patterns, and whether each wait satisfies `state.rules.faanMin`.
  */
 export function TenpaiPreview({ open, onClose, state, seat }: TenpaiPreviewProps) {
-  const { t, locale } = useI18n();
+  const { t, m, locale } = useI18n();
   const { width, height } = useWindowDimensions();
   const isDesktop = isWideSheetViewport(width, height);
 
@@ -204,7 +204,7 @@ export function TenpaiPreview({ open, onClose, state, seat }: TenpaiPreviewProps
                     }}
                   >
                     <Text style={{ fontSize: 14, fontWeight: '800', color: G.text }}>
-                      {tileLabel(entry.face)}
+                      {tileCode(entry.face, locale)}
                     </Text>
                     <Text
                       style={{
@@ -216,12 +216,12 @@ export function TenpaiPreview({ open, onClose, state, seat }: TenpaiPreviewProps
                       {dead
                         ? t.tenpaiDead
                         : blocked
-                          ? `Below ${state.rules.faanMin}番 min`
+                          ? m.belowMin(state.rules.faanMin)
                           : t.tenpaiQualifies}
                     </Text>
                   </View>
                   <Text style={[TYPE.small, { color: G.text2 }]}>
-                    {formatWaitStatus(entry, state.rules.faanMin)}
+                    {formatWaitStatus(entry, state.rules.faanMin, m)}
                   </Text>
                   {entry.tsumoEntries.length > 0 ? (
                     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 2 }}>

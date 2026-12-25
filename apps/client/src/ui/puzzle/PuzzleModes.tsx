@@ -28,7 +28,7 @@ export function PuzzleModes({
   dateKey,
   onChange,
 }: { mode: Mode; dateKey: string; onChange: (mode: Mode) => void }) {
-  const { t, locale } = useI18n();
+  const { t, m, locale } = useI18n();
   const back = useBackButton();
   const { width } = useWindowDimensions();
   const compact = width < 840;
@@ -184,7 +184,7 @@ export function PuzzleModes({
                   key={next}
                   active={mode === next}
                   label={labels[id]}
-                  name={`${t.puzzleTraining}: ${labels[id]}`}
+                  name={m.labelled(t.puzzleTraining, labels[id])}
                   onPress={() => onChange(next)}
                   testID={`puzzle-mode-${next}`}
                 />
@@ -218,14 +218,14 @@ function Challenge({
   label: string;
   onPress: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, m } = useI18n();
   const [hover, setHover] = useState(false);
   return (
     <Pressable
       testID={`puzzle-mode-${id}`}
       onPress={onPress}
       accessibilityRole="radio"
-      accessibilityLabel={`${t.puzzleDaily}: ${label}${solved ? ` · ${t.puzzleTodaySolved}` : ''}`}
+      accessibilityLabel={`${m.labelled(t.puzzleDaily, label)}${solved ? ` · ${t.puzzleTodaySolved}` : ''}`}
       accessibilityState={{ selected: active, checked: active }}
       aria-checked={active}
       onHoverIn={() => setHover(true)}
@@ -305,7 +305,7 @@ export function ModeChip({
   testID: string;
 }) {
   const [hover, setHover] = useState(false);
-  const { t } = useI18n();
+  const { t, m } = useI18n();
   const compact = useWindowDimensions().width < 840;
   const drill = count !== undefined;
   return (
@@ -313,7 +313,7 @@ export function ModeChip({
       testID={testID}
       onPress={onPress}
       accessibilityRole="radio"
-      accessibilityLabel={drill ? `${label} · ${t.puzzleSolved} (${count})` : (name ?? label)}
+      accessibilityLabel={drill ? `${label} · ${t.puzzleSolved}${m.note(count)}` : (name ?? label)}
       accessibilityState={{ selected: active, checked: active }}
       aria-checked={active}
       onHoverIn={() => setHover(true)}

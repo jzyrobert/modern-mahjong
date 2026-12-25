@@ -1,5 +1,6 @@
 import type { Seat, Wind } from '@mahjong/game-logic';
 import type { CSSProperties } from 'react';
+import { useI18n } from '../../../i18n';
 import { type LobbyState, nameForSeat } from '../../../state/game';
 import { oppIdentity } from '../../../ui/match/oppIdentity';
 import { type Position, SEAT_COLOR } from '../../../ui/match/seatColor';
@@ -69,18 +70,19 @@ export function SeatBadge({
   glyphOnly = false,
   style,
 }: SeatBadgeProps) {
-  const { name, botLabel } = oppIdentity(lobby, model.seat);
-  const fullName = model.isYou ? nameForSeat(lobby, model.seat) : name;
+  const { m } = useI18n();
+  const { name, botLabel } = oppIdentity(lobby, model.seat, m);
+  const fullName = model.isYou ? nameForSeat(lobby, model.seat, m.seat) : name;
   const initials = computeInitials(fullName);
   const displayName = shortName ? (fullName.split(/\s+/)[0] ?? fullName) : fullName;
   const colour = SEAT_COLOR[model.position];
   const cue = !model.isActive && model.aboutToDraw;
   const sub =
     cue && model.drawCountdown !== null
-      ? `drawing in ${model.drawCountdown}s`
+      ? m.drawingIn(model.drawCountdown)
       : model.isActive && model.turnCountdown !== null
-        ? `${model.turnCountdown}s left`
-        : `${model.score} pt`;
+        ? m.shortSecondsLeft(model.turnCountdown)
+        : m.points(model.score);
   return (
     <div
       className="mj-hud-fade"
@@ -88,7 +90,7 @@ export function SeatBadge({
       // state is what a "watch the bots" step points at); the user's own
       // badge is ordinary chrome a card may cover whole.
       data-seat-badge={model.isYou ? 'you' : 'opponent'}
-      aria-label={`${fullName}, ${model.seatWind} seat, ${model.score} points${model.isDealer ? ', dealer' : ''}${model.isActive ? ', active turn' : ''}`}
+      aria-label={m.seatBadge({ ...model, wind: model.seatWind, name: fullName })}
       style={glassStyle({
         position: 'relative',
         display: 'inline-flex',
@@ -180,7 +182,7 @@ export function SeatBadge({
               // size down, at the end of the name line — a dot on the
               // avatar read as a rendering glitch at this size.
               <span
-                aria-label="Dealer"
+                aria-label={m.dealer}
                 style={{
                   flexShrink: 0,
                   padding: '1px 4px',
@@ -230,7 +232,7 @@ export function SeatBadge({
       )}
       {model.isDealer && !dense && !glyphOnly ? (
         <span
-          aria-label="Dealer"
+          aria-label={m.dealer}
           style={{
             marginLeft: 2,
             flexShrink: 0,

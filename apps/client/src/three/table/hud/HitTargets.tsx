@@ -1,5 +1,7 @@
 import { type Tile as MTile, tileId } from '@mahjong/game-logic';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react';
+import { useI18n } from '../../../i18n';
+import { tileName } from '../../../i18n/tiles';
 import type { SortMode } from '../../../ui/match/SortPicker';
 import { TutorialTarget } from '../../../ui/tutorial/TargetRegistry';
 import {
@@ -101,29 +103,6 @@ interface HitTargetsProps {
   wallHidden?: boolean | undefined;
 }
 
-export function tileName(t: MTile): string {
-  if (t.kind === 'suit') {
-    const suit = t.suit === 'man' ? 'man' : t.suit === 'pin' ? 'pin' : 'sou';
-    return `${t.rank} ${suit}`;
-  }
-  switch (t.honor) {
-    case 'E':
-      return 'East wind';
-    case 'S':
-      return 'South wind';
-    case 'W':
-      return 'West wind';
-    case 'N':
-      return 'North wind';
-    case 'Z':
-      return 'Red dragon';
-    case 'F':
-      return 'Green dragon';
-    default:
-      return 'White dragon';
-  }
-}
-
 const MIN_TOUCH = 44;
 
 function applyRect(
@@ -206,6 +185,7 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
   },
   ref,
 ) {
+  const { m, locale } = useI18n();
   const rootEl = useRef<HTMLDivElement | null>(null);
   const tileEls = useRef(new Map<number, HTMLButtonElement>());
   const settledRects = useRef(new Map<number, ScreenRect>());
@@ -431,7 +411,7 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
             <button
               type="button"
               data-testid="shared-discards-region"
-              aria-label={riverZoomed ? 'Show the full table' : 'Zoom into the discards'}
+              aria-label={riverZoomed ? m.showFullTable : m.zoomDiscards}
               aria-pressed={riverZoomed}
               onClick={onRiverTap}
               className="mj-hit"
@@ -475,9 +455,12 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
             data-testid="own-hand-tile"
             data-tile-id={id}
             aria-pressed={selected || undefined}
-            aria-label={`${tileName(t)}${id === drawnTileId ? ', just drawn' : ''}${
-              selected ? ', selected, tap again to discard' : canDiscard ? ', tap to discard' : ''
-            }${id === drawnTileId ? '' : ', drag to reorder'}`}
+            aria-label={m.handTile(tileName(t, locale), {
+              drawn: id === drawnTileId,
+              selected,
+              canDiscard,
+              canReorder: id !== drawnTileId,
+            })}
             aria-keyshortcuts={id === drawnTileId ? undefined : 'Shift+ArrowLeft Shift+ArrowRight'}
             className="mj-hit"
             onClick={() => onTileClick(t)}
@@ -537,7 +520,7 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
           type="button"
           ref={wallEl}
           data-testid="wall-draw-next"
-          aria-label="Draw next tile"
+          aria-label={m.drawNextTile}
           className="mj-hit"
           onClick={onDraw}
           style={{

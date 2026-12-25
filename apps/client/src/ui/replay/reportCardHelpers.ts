@@ -100,24 +100,24 @@ const REPORT_CARD_COPY: Record<Locale, ReportCardCopy> = {
     strengthsLabel: '表現亮點',
     focusLabel: '改進重點',
     practicePrefix: '練習',
-    noClaims: '無鳴牌機會',
+    noClaims: '未有吃碰槓機會',
     noThreats: '無高危警戒',
     optUnit: '最佳',
-    windowsUnit: '次鳴牌',
+    windowsUnit: '次吃碰槓',
     safeUnit: '低危',
     dealInUnit: '出沖',
     winsUnit: '勝局',
     maxFaanUnit: '最高番',
     pillars: {
       efficiency: '牌效準確度',
-      claims: '鳴牌紀律',
+      claims: '吃碰槓取捨',
       defense: '防守意識',
-      tenpai: '聽牌與食糊',
+      tenpai: '叫糊與食糊',
     },
     drills: {
-      'wait-reading': '聽牌讀牌',
+      'wait-reading': '叫糊判斷',
       'flush-building': '做清混一色',
-      'yakuhai-timing': '役牌取捨',
+      'yakuhai-timing': '番子取捨',
       'seven-pairs': '七對子決策',
       'defense-folding': '棄糊防守',
     },
@@ -128,24 +128,24 @@ const REPORT_CARD_COPY: Record<Locale, ReportCardCopy> = {
     strengthsLabel: '表现亮点',
     focusLabel: '改进重点',
     practicePrefix: '练习',
-    noClaims: '无鸣牌机会',
+    noClaims: '没有吃碰杠机会',
     noThreats: '无高危警戒',
     optUnit: '最佳',
-    windowsUnit: '次鸣牌',
+    windowsUnit: '次吃碰杠',
     safeUnit: '低危',
     dealInUnit: '点炮',
     winsUnit: '胜局',
     maxFaanUnit: '最高番',
     pillars: {
       efficiency: '牌效准确度',
-      claims: '鸣牌纪律',
+      claims: '吃碰杠取舍',
       defense: '防守意识',
       tenpai: '听牌与和牌',
     },
     drills: {
-      'wait-reading': '听牌读牌',
+      'wait-reading': '听牌判断',
       'flush-building': '做清混一色',
-      'yakuhai-timing': '役牌取舍',
+      'yakuhai-timing': '字牌取舍',
       'seven-pairs': '七对子决策',
       'defense-folding': '弃和防守',
     },
@@ -216,7 +216,7 @@ export function buildPillarSummaryRows(
   ];
 }
 
-/** Format the localized CTA button label (`"Practice Wait Reading"` / `"練習聽牌讀牌"`). */
+/** Format the localized CTA button label (`"Practice Wait Reading"` / `"練習叫糊判斷"`). */
 export function formatPracticeDrillButtonLabel(drill: DrillCategory, locale: Locale): string {
   const copy = getReportCardCopy(locale);
   return `${copy.practicePrefix} ${copy.drills[drill]}`;

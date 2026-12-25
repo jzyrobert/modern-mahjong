@@ -1,5 +1,6 @@
 import { type PatternQuiz, faanCapOf, generatePatternQuiz } from '@mahjong/game-logic';
 import type { Locale } from '../../i18n';
+import { MATCH_MESSAGES } from '../../i18n/match';
 import { buildCalculatorPathFromHand, formatCalculatorWind } from '../calculator/calculatorHelpers';
 
 export interface ScoreQuizGrade {
@@ -83,10 +84,11 @@ const CONTEXT_LABELS: Record<
 /** Format concise context badges describing the win conditions of a `PatternQuiz`. */
 export function buildScoreQuizContextBadges(quiz: PatternQuiz, locale: Locale): string[] {
   const L = CONTEXT_LABELS[locale];
+  const m = MATCH_MESSAGES[locale];
   const badges: string[] = [
     quiz.selfDraw ? L.selfDraw : L.ron,
-    `${L.prevailing}: ${formatCalculatorWind(quiz.prevailingWind, locale)}`,
-    `${L.seat}: ${formatCalculatorWind(quiz.seatWind, locale)}`,
+    m.labelled(L.prevailing, formatCalculatorWind(quiz.prevailingWind, locale)),
+    m.labelled(L.seat, formatCalculatorWind(quiz.seatWind, locale)),
   ];
   if (quiz.robbingKong) badges.push(L.robbingKong);
   if (quiz.lastTile) badges.push(L.lastTile);

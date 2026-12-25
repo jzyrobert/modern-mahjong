@@ -36,7 +36,7 @@ const G = GLASS_SHEET;
 export function PersonalStatsModal({ open, onClose }: PersonalStatsModalProps) {
   const stats = usePersonalStats((s) => s.stats);
   const resetStats = usePersonalStats((s) => s.resetStats);
-  const { t, locale } = useI18n();
+  const { t, m, locale } = useI18n();
   const copy = getPersonalStatsCopy(locale);
   const [confirmReset, setConfirmReset] = useState(false);
   const [statusFilter, setStatusFilter] = useState<YakuMasteryStatusFilter>('all');
@@ -137,7 +137,7 @@ export function PersonalStatsModal({ open, onClose }: PersonalStatsModalProps) {
               <Text style={TYPE.label}>{copy.outcomeBarTitle}</Text>
               {stats.wins > 0 ? (
                 <Text style={[TYPE.mono, { fontSize: 11, fontWeight: '700', color: MENU.goldHi }]}>
-                  {`${copy.selfDrawSharePrefix}: ${outcomes.selfDrawSharePct}%`}
+                  {m.labelled(copy.selfDrawSharePrefix, `${outcomes.selfDrawSharePct}%`)}
                 </Text>
               ) : null}
             </View>
@@ -230,11 +230,11 @@ export function PersonalStatsModal({ open, onClose }: PersonalStatsModalProps) {
           >
             {(
               [
-                { id: 'all', label: `${copy.filterAll} (${mastery.totalCount})` },
-                { id: 'unlocked', label: `${copy.filterUnlocked} (${mastery.unlockedCount})` },
+                { id: 'all', label: copy.filterAll + m.note(mastery.totalCount) },
+                { id: 'unlocked', label: copy.filterUnlocked + m.note(mastery.unlockedCount) },
                 {
                   id: 'locked',
-                  label: `${copy.filterLocked} (${mastery.totalCount - mastery.unlockedCount})`,
+                  label: copy.filterLocked + m.note(mastery.totalCount - mastery.unlockedCount),
                 },
               ] as const
             ).map((opt) => {
@@ -432,7 +432,7 @@ export function PersonalStatsModal({ open, onClose }: PersonalStatsModalProps) {
                       <Text
                         style={[TYPE.mono, { fontSize: 10, fontWeight: '700', color: G.text3 }]}
                       >
-                        {`${rule.faan}${copy.faanUnit}`}
+                        {locale === 'en' ? `${rule.faan}faan` : m.faanCount(rule.faan)}
                       </Text>
                     )}
                   </Pressable>

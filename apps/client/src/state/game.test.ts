@@ -3,12 +3,13 @@ import type {
   GameState,
   OpeningRolls,
   RuleConfig,
+  Seat,
   Tile,
 } from '@mahjong/game-logic';
 import { DEFAULT_RULES, emptyState, tileId } from '@mahjong/game-logic';
 import type { MatchSummary } from '@mahjong/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { loadSettings, useGame } from './game';
+import { type LobbyState, loadSettings, nameForSeat, useGame } from './game';
 
 // Re-derivation of LOG_CAPACITY from the module under test — kept
 // here so the tests double-check the value rather than coupling to a
@@ -53,6 +54,18 @@ beforeEach(() => {
     drawnTileId: null,
     manualOrder: [],
     you: null,
+  });
+});
+
+describe('nameForSeat', () => {
+  it('names a seat nobody sits in with the label of the language', () => {
+    const label = (seat: number) => `座位 ${seat}`;
+    const lobby = { players: [{ seat: 1, displayName: 'Amy' }] } as unknown as LobbyState;
+    expect([1, 2].map((seat) => nameForSeat(lobby, seat as Seat, label))).toEqual([
+      'Amy',
+      '座位 2',
+    ]);
+    expect(nameForSeat(null, 3, label)).toBe('座位 3');
   });
 });
 

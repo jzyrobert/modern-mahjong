@@ -79,7 +79,7 @@ export function Match() {
   const router = useRouter();
   const transport = useTransport();
   const refusal = useRefusal();
-  const { t } = useI18n();
+  const { t, m } = useI18n();
   const state = useGame((s) => s.state);
   const lobby = useGame((s) => s.lobby);
   const you = useGame((s) => s.you);
@@ -535,7 +535,7 @@ export function Match() {
   // with dealer changes (`seatWindFor` returns the user's wind
   // relative to whoever currently sits East). White-on-coral keeps
   // the glyph legible against the user's accent.
-  const userName = nameForSeat(lobby, seat);
+  const userName = nameForSeat(lobby, seat, m.seat);
   const userWindGlyph = WIND_GLYPH[seatWindFor(state.dealer, seat)];
   const userWindBg = SEAT_COLOR.bottom;
   const userWindFg = 'white';

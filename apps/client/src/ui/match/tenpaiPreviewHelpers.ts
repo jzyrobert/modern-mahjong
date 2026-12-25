@@ -1,5 +1,6 @@
 import type { TenpaiGrade, TenpaiQualityGrade, TenpaiWaitEntry } from '@mahjong/game-logic';
 import type { MessageCatalog } from '../../i18n';
+import type { MatchMessages } from '../../i18n/match';
 
 export interface TenpaiSummary {
   totalLiveCopies: number;
@@ -41,12 +42,17 @@ export function summarizeTenpaiWaits(entries: readonly TenpaiWaitEntry[]): Tenpa
 }
 
 /** Concise per-wait status label for the Tenpai Faan Preview modal. */
-export function formatWaitStatus(entry: TenpaiWaitEntry, faanMin: number): string {
-  const copies = entry.remainingCopies === 0 ? '0 left (dead)' : `${entry.remainingCopies} left`;
-  const ron = `Ron ${entry.ronFaan}番`;
-  const tsumo = `Tsumo ${entry.tsumoFaan}番`;
-  const gate = entry.meetsFaanMin ? '' : ` · < ${faanMin}番 min`;
-  return `${copies} · ${ron} / ${tsumo}${gate}`;
+export function formatWaitStatus(
+  entry: TenpaiWaitEntry,
+  faanMin: number,
+  m: MatchMessages,
+): string {
+  const parts = [
+    m.copiesLeft(entry.remainingCopies),
+    m.offDiscardOrDraw(entry.ronFaan, entry.tsumoFaan),
+  ];
+  if (!entry.meetsFaanMin) parts.push(m.belowMin(faanMin));
+  return parts.join(' · ');
 }
 
 export interface TenpaiGradePalette {

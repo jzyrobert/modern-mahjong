@@ -19,13 +19,13 @@ export function resetClientLocalCache(): void {
   }
 }
 
-/** Sanitise an arbitrary thrown value into a readable one-line message. */
-export function formatRecoveryError(error: unknown): string {
+/** The message of an arbitrary thrown value, or `fallback` when it carries none. */
+export function formatRecoveryError(error: unknown, fallback: string): string {
   if (error instanceof Error && error.message.trim().length > 0) {
     return error.message.trim();
   }
   if (typeof error === 'string' && error.trim().length > 0) {
     return error.trim();
   }
-  return 'An unexpected client error interrupted rendering.';
+  return fallback;
 }

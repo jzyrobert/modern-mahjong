@@ -16,14 +16,14 @@ export function TryRuleLink({
   onNavigate?: () => void;
 }) {
   const router = useRouter();
-  const { t, locale } = useI18n();
+  const { t, m, locale } = useI18n();
   const path = buildCalculatorPathForRule(ruleName);
   if (path === null) return null;
   return (
     <Pressable
       testID={`try-rule-${ruleName}`}
       accessibilityRole="link"
-      accessibilityLabel={`${t.tryInCalculator}: ${patternName(ruleName, locale)}`}
+      accessibilityLabel={m.labelled(t.tryInCalculator, patternName(ruleName, locale))}
       hitSlop={8}
       onPress={() => {
         onNavigate?.();

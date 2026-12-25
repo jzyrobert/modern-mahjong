@@ -5,6 +5,7 @@ import * as Clipboard from 'expo-clipboard';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useI18n } from '../../i18n';
 import { canModerateGuestSeat } from '../../net/host-controls';
 import { buildInviteUrl, buildLanInviteUrl } from '../../net/invite-url';
 import type { JoinInfo } from '../../net/join-info';
@@ -19,7 +20,7 @@ import { LanHostNote, LanInviteCard } from '../menu/LanInviteCard';
 import { LobbyPreview } from '../menu/LobbyPreview';
 import { SEAT_WIND_GLYPH } from '../winds';
 import { LobbyAccordion } from './LobbyAccordion';
-import { BOT_DIFFICULTY_OPTIONS } from './botOptions';
+import { BOT_KINDS } from './botOptions';
 
 // Phone-class viewport gate, kept in sync with `Match.tsx`'s shell
 // switch so the lobby + the live match agree on what counts as
@@ -89,6 +90,7 @@ function DesktopLobbyView({
   onTransferHost,
   onKickSeat,
 }: LobbyViewProps) {
+  const { m } = useI18n();
   const isSolo = matchCode === 'SOLO';
   const isLanHost = !!(isHost && joinInfo?.kind === 'lan' && joinInfo.hostUrl && matchCode);
   // The same link `LanInviteCard` shows. Empty (and the button hidden) for
@@ -160,7 +162,7 @@ function DesktopLobbyView({
               accessibilityRole="header"
               style={{ fontSize: 28, fontWeight: '900', color: COLORS.ink }}
             >
-              Lobby
+              {m.lobby}
             </Text>
             {/* Header-row quick-copy of the LAN join URL. Sits next to
              * the title so it's the first share affordance the host
@@ -171,7 +173,7 @@ function DesktopLobbyView({
               <Pressable
                 onPress={onCopyHeaderJoinUrl}
                 accessibilityRole="button"
-                accessibilityLabel={joinUrlCopied ? 'Join URL copied' : 'Copy join URL'}
+                accessibilityLabel={joinUrlCopied ? m.joinUrlCopied : m.copyJoinUrl}
                 style={({ pressed }) => ({
                   backgroundColor: joinUrlCopied
                     ? SUCCESS_PILL.bg
@@ -193,14 +195,14 @@ function DesktopLobbyView({
                     color: joinUrlCopied ? SUCCESS_PILL.fg : COLORS.ink,
                   }}
                 >
-                  {joinUrlCopied ? 'URL COPIED' : 'COPY JOIN URL'}
+                  {(joinUrlCopied ? m.urlCopied : m.copyJoinUrl).toUpperCase()}
                 </Text>
               </Pressable>
             ) : inviteUrl ? (
               <Pressable
                 onPress={onCopyInvite}
                 accessibilityRole="button"
-                accessibilityLabel={inviteCopied ? 'Invite link copied' : 'Copy invite link'}
+                accessibilityLabel={inviteCopied ? m.inviteLinkCopied : m.copyInviteLink}
                 style={({ pressed }) => ({
                   backgroundColor: inviteCopied
                     ? SUCCESS_PILL.bg
@@ -222,17 +224,13 @@ function DesktopLobbyView({
                     color: inviteCopied ? SUCCESS_PILL.fg : COLORS.ink,
                   }}
                 >
-                  {inviteCopied ? 'LINK COPIED' : 'COPY INVITE LINK'}
+                  {(inviteCopied ? m.linkCopied : m.copyInviteLink).toUpperCase()}
                 </Text>
               </Pressable>
             ) : null}
           </View>
           <Text style={{ marginTop: 4, marginBottom: 12, fontSize: 13, color: COLORS.ink3 }}>
-            {isLanHost
-              ? 'Share the join URL with friends on the same Wi-Fi. Start when everyone is ready.'
-              : isHost
-                ? 'Share the match code with friends. Start when everyone is ready.'
-                : 'Waiting for the host to start the match.'}
+            {isLanHost ? m.shareLanUrl : isHost ? m.shareCode : m.waitingForHost}
           </Text>
           <LanHostNote />
           {/* Show the LAN invite URLs (with COPY/SHARE buttons) *above*
@@ -275,14 +273,12 @@ function DesktopLobbyView({
               // that made the user always dealer regardless of dice.
               onPress={() => onAction({ t: 'startHand', seed: randomSeed() })}
             >
-              Start match
+              {m.startMatch}
             </PrimaryButton>
-            <GhostButton onPress={onLeave}>Leave</GhostButton>
+            <GhostButton onPress={onLeave}>{m.leave}</GhostButton>
           </View>
           {isHost && !allSeatsFilled(lobby) ? (
-            <Text style={{ marginTop: 6, fontSize: 12, color: COLORS.ink3 }}>
-              Fill every seat with a player or a bot before starting.
-            </Text>
+            <Text style={{ marginTop: 6, fontSize: 12, color: COLORS.ink3 }}>{m.fillSeats}</Text>
           ) : null}
         </ScrollView>
       </SafeAreaView>
@@ -359,8 +355,6 @@ function allSeatsFilled(lobby: { players: readonly PublicPlayer[] } | null): boo
   return true;
 }
 
-const BOT_KIND_OPTIONS = BOT_DIFFICULTY_OPTIONS;
-
 interface LobbySeatControlsProps {
   players: readonly PublicPlayer[];
   mySeat: Seat;
@@ -375,6 +369,7 @@ interface LobbySeatControlsProps {
  * (solo always has three bots in seats 1..3).
  */
 function LobbySeatControls({ players, mySeat, isSolo, onSeat, onUnseat }: LobbySeatControlsProps) {
+  const { m } = useI18n();
   // A bot reports `connected: true` (solo bots are "connected" to the
   // in-process loop), so the human predicate is connected-and-not-bot.
   const editable = players.filter(
@@ -393,11 +388,9 @@ function LobbySeatControls({ players, mySeat, isSolo, onSeat, onUnseat }: LobbyS
         gap: 10,
       }}
     >
-      <Text style={{ fontSize: 14, fontWeight: '900', color: COLORS.ink }}>Bot skill</Text>
+      <Text style={{ fontSize: 14, fontWeight: '900', color: COLORS.ink }}>{m.botSkill}</Text>
       <Text style={{ fontSize: 12, color: COLORS.ink3, marginTop: -4 }}>
-        {isSolo
-          ? "Tune each opponent's strategy. Saved across sessions."
-          : 'Fill empty seats with bots, or swap a bot’s strategy.'}
+        {isSolo ? m.botSkillSolo : m.botSkillOnline}
       </Text>
       {editable.map((p) => {
         const seat = p.seat as Seat;
@@ -423,7 +416,7 @@ function LobbySeatControls({ players, mySeat, isSolo, onSeat, onUnseat }: LobbyS
                 {SEAT_WIND_GLYPH[seat]}
               </Text>
               <Text style={{ fontSize: 11, fontWeight: '800', color: COLORS.ink3 }}>
-                SEAT {seat}
+                {m.seat(seat).toUpperCase()}
               </Text>
             </View>
             <View
@@ -436,13 +429,13 @@ function LobbySeatControls({ players, mySeat, isSolo, onSeat, onUnseat }: LobbyS
                 padding: 2,
               }}
             >
-              {BOT_KIND_OPTIONS.map((opt) => {
-                const active = p.botKind === opt.kind;
+              {BOT_KINDS.map((kind) => {
+                const active = p.botKind === kind;
                 return (
                   <Pressable
-                    key={opt.kind}
-                    onPress={() => onSeat(seat, opt.kind)}
-                    accessibilityLabel={`Set seat ${seat} to ${opt.label}`}
+                    key={kind}
+                    onPress={() => onSeat(seat, kind)}
+                    accessibilityLabel={m.setSeatTo(seat, m.botName[kind])}
                     style={({ pressed }) => ({
                       flex: 1,
                       paddingVertical: 6,
@@ -463,7 +456,7 @@ function LobbySeatControls({ players, mySeat, isSolo, onSeat, onUnseat }: LobbyS
                         letterSpacing: 0.4,
                       }}
                     >
-                      {opt.label.toUpperCase()}
+                      {m.botName[kind].toUpperCase()}
                     </Text>
                   </Pressable>
                 );
@@ -472,7 +465,7 @@ function LobbySeatControls({ players, mySeat, isSolo, onSeat, onUnseat }: LobbyS
             {!isSolo && p.isBot ? (
               <Pressable
                 onPress={() => onUnseat(seat)}
-                accessibilityLabel={`Remove bot from seat ${seat}`}
+                accessibilityLabel={m.removeBot(seat)}
                 hitSlop={8}
                 style={({ pressed }) => ({
                   paddingVertical: 10,
@@ -483,7 +476,9 @@ function LobbySeatControls({ players, mySeat, isSolo, onSeat, onUnseat }: LobbyS
                   backgroundColor: pressed ? COLORS.creamPressed : 'transparent',
                 })}
               >
-                <Text style={{ fontSize: 12, fontWeight: '800', color: COLORS.ink3 }}>REMOVE</Text>
+                <Text style={{ fontSize: 12, fontWeight: '800', color: COLORS.ink3 }}>
+                  {m.remove.toUpperCase()}
+                </Text>
               </Pressable>
             ) : null}
           </View>
@@ -504,6 +499,7 @@ function GuestModerationCard({
   onTransferHost?: ((seat: Seat) => void) | undefined;
   onKickSeat?: ((seat: Seat) => void) | undefined;
 }) {
+  const { m } = useI18n();
   const guests = players.filter((p) =>
     canModerateGuestSeat({ isHost: true, isSolo: false, mySeat, player: p }),
   );
@@ -520,7 +516,7 @@ function GuestModerationCard({
         gap: 8,
       }}
     >
-      <Text style={{ fontSize: 14, fontWeight: '900', color: COLORS.ink }}>Guest seats</Text>
+      <Text style={{ fontSize: 14, fontWeight: '900', color: COLORS.ink }}>{m.guestSeats}</Text>
       {guests.map((p) => {
         const guestSeat = p.seat as Seat;
         return (
@@ -535,7 +531,7 @@ function GuestModerationCard({
             }}
           >
             <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.ink }}>
-              {`${SEAT_WIND_GLYPH[guestSeat]} Seat ${guestSeat} · ${p.displayName}`}
+              {`${SEAT_WIND_GLYPH[guestSeat]} ${m.seat(guestSeat)} · ${p.displayName}`}
             </Text>
             <View style={{ flexDirection: 'row', gap: 6 }}>
               {onTransferHost ? (
@@ -543,7 +539,7 @@ function GuestModerationCard({
                   testID={`make-host-seat-${guestSeat}`}
                   onPress={() => onTransferHost(guestSeat)}
                   accessibilityRole="button"
-                  accessibilityLabel={`Make seat ${guestSeat} host`}
+                  accessibilityLabel={m.makeSeatHost(guestSeat)}
                   style={({ pressed }) => ({
                     paddingHorizontal: 10,
                     paddingVertical: 6,
@@ -554,7 +550,7 @@ function GuestModerationCard({
                   })}
                 >
                   <Text style={{ fontSize: 12, fontWeight: '800', color: COLORS.ink }}>
-                    Make host
+                    {m.makeHost}
                   </Text>
                 </Pressable>
               ) : null}
@@ -563,7 +559,7 @@ function GuestModerationCard({
                   testID={`kick-seat-${guestSeat}`}
                   onPress={() => onKickSeat(guestSeat)}
                   accessibilityRole="button"
-                  accessibilityLabel={`Kick seat ${guestSeat}`}
+                  accessibilityLabel={m.kickSeat(guestSeat)}
                   style={({ pressed }) => ({
                     paddingHorizontal: 10,
                     paddingVertical: 6,
@@ -573,7 +569,9 @@ function GuestModerationCard({
                     backgroundColor: pressed ? COLORS.creamPressed : COLORS.accentSalmonSwatch,
                   })}
                 >
-                  <Text style={{ fontSize: 12, fontWeight: '800', color: COLORS.red }}>Kick</Text>
+                  <Text style={{ fontSize: 12, fontWeight: '800', color: COLORS.red }}>
+                    {m.kick}
+                  </Text>
                 </Pressable>
               ) : null}
             </View>

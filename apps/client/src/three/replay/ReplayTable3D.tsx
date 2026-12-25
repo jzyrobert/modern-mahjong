@@ -1,5 +1,6 @@
 import type { GameState, Seat } from '@mahjong/game-logic';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useI18n } from '../../i18n';
 import { useGame } from '../../state/game';
 import { type SceneContext, type SceneHandle, SceneHost } from '../core/SceneHost';
 import {
@@ -67,8 +68,9 @@ export function ReplayTable3D(props: ReplayTable3DProps) {
   const felt = useGame((s) => s.settings.felt);
   const tileBack = useGame((s) => s.settings.tileBack);
   const tileAssist = useGame((s) => s.settings.tileAssist);
-  const inputRef = useRef(props);
-  inputRef.current = props;
+  const { m } = useI18n();
+  const inputRef = useRef({ ...props, deadTiles: m.deadTiles });
+  inputRef.current = { ...props, deadTiles: m.deadTiles };
   const sceneRef = useRef<TableScene | null>(null);
   const ctxRef = useRef<SceneContext | null>(null);
   const heldRef = useRef<HeldHandFrame | null>(null);
@@ -97,6 +99,7 @@ export function ReplayTable3D(props: ReplayTable3DProps) {
         hintTileId: null,
         needsDraw: false,
         shuffling: false,
+        deadText: p.deadTiles(p.state.deadWall.length),
         heldHand: heldRef.current,
         snap: snapped,
         revealAll: p.revealAll,
@@ -158,6 +161,7 @@ export function ReplayTable3D(props: ReplayTable3DProps) {
     props.concealOwn,
     props.drawnTileId,
     props.latestDiscardId,
+    m.deadTiles,
   ]);
 
   useEffect(() => {

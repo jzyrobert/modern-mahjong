@@ -43,38 +43,38 @@ const DRILL_CATEGORY_COPY: Record<Locale, Record<DrillCategoryId, LocalizedDrill
   },
   'zh-HK': {
     'wait-reading': {
-      title: '聽牌讀牌',
-      description: '於複雜多面聽手牌中找出所有食糊牌與聽牌型態。',
+      title: '叫糊判斷',
+      description: '於複雜的多面叫糊手牌中找出所有食糊牌與叫糊型態。',
     },
     'flush-building': {
-      title: '染手做牌',
+      title: '做一色牌',
       description: '辨識雜色浮牌，保留混一色與清一色進張路線。',
     },
     'yakuhai-timing': {
-      title: '役牌鳴牌',
-      description: '判斷何時碰出番子役牌，何時忍手不開低番副露。',
+      title: '番子碰牌',
+      description: '判斷何時應該碰番子，何時忍手不碰低番牌。',
     },
     'seven-pairs': {
       title: '七對子效率',
-      description: '保留對子結構並捨去孤張，順利聽七對子。',
+      description: '保留對子結構並捨去孤張，順利叫糊七對子。',
     },
     'defense-folding': {
       title: '防守棄糊',
-      description: '面對副露染手強攻的對手時，選擇最安全的現物棄糊。',
+      description: '對手明顯在做一色牌時，跟打對方打過的牌，放棄食糊。',
     },
   },
   'zh-Hans': {
     'wait-reading': {
-      title: '听牌读牌',
+      title: '听牌判断',
       description: '在复杂多面听手牌中找出所有和牌与听牌形态。',
     },
     'flush-building': {
-      title: '染手做牌',
+      title: '做一色牌',
       description: '识别杂色浮牌，保留混一色与清一色听牌路线。',
     },
     'yakuhai-timing': {
-      title: '役牌鸣牌',
-      description: '判断何时碰出箭牌/风牌役牌，何时放弃低番副露。',
+      title: '字牌碰牌',
+      description: '判断何时应该碰箭牌或风牌，何时忍手不碰低番牌。',
     },
     'seven-pairs': {
       title: '七对子效率',
@@ -82,7 +82,7 @@ const DRILL_CATEGORY_COPY: Record<Locale, Record<DrillCategoryId, LocalizedDrill
     },
     'defense-folding': {
       title: '防守弃和',
-      description: '面对副露染手强攻的对手时，选择最安全的现物弃和。',
+      description: '对手明显在做一色牌时，跟打对方打过的牌，放弃和牌。',
     },
   },
 };

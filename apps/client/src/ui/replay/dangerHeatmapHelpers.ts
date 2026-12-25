@@ -84,7 +84,7 @@ const LEVEL_LABELS: Record<Locale, Record<DangerLevel, string>> = {
 
 const PRESSURE_LABELS: Record<Locale, Record<ThreatPressureLevel, string>> = {
   en: { low: 'Low', elevated: 'Elevated', critical: 'Critical' },
-  'zh-HK': { low: '低壓', elevated: '警戒', critical: '高危聽牌' },
+  'zh-HK': { low: '低壓', elevated: '警戒', critical: '高危叫糊' },
   'zh-Hans': { low: '低压', elevated: '警戒', critical: '高危听牌' },
 };
 
@@ -107,7 +107,7 @@ const THREAT_SIGNAL_LABELS: Record<Locale, Record<ThreatSignal, string>> = {
   'zh-HK': {
     'multiple-melds': '兩副露以上',
     'three-plus-melds': '三副露以上',
-    'exposed-flush-tell': '染手傾向',
+    'exposed-flush-tell': '做一色牌傾向',
     'all-triplets-tell': '對對糊傾向',
     'late-wall-pressure': '殘局牌牆',
     'early-middle-discards': '早切中張',
@@ -116,7 +116,7 @@ const THREAT_SIGNAL_LABELS: Record<Locale, Record<ThreatSignal, string>> = {
   'zh-Hans': {
     'multiple-melds': '两副露以上',
     'three-plus-melds': '三副露以上',
-    'exposed-flush-tell': '清混一色倾向',
+    'exposed-flush-tell': '做一色牌倾向',
     'all-triplets-tell': '对对和倾向',
     'late-wall-pressure': '残局牌墙',
     'early-middle-discards': '早切中张',
@@ -136,21 +136,21 @@ const REASON_LABELS: Record<Locale, Record<DangerReason, string>> = {
     'live-honor': 'Live honor',
   },
   'zh-HK': {
-    genbutsu: '現物較安全',
-    'all-copies-visible': '四張已現',
+    genbutsu: '熟張較安全',
+    'all-copies-visible': '四隻已現',
     'recent-pass': '剛過較安全',
     'suji-safe': '筋牌較安全',
-    'exposed-flush-threat': '副露染手威脅',
+    'exposed-flush-threat': '副露做一色牌威脅',
     'multi-meld-threat': '多副露威脅',
     'late-middle-tile': '終局中張',
     'live-honor': '生張字牌',
   },
   'zh-Hans': {
-    genbutsu: '现物较安全',
+    genbutsu: '熟张较安全',
     'all-copies-visible': '四张已现',
     'recent-pass': '刚过较安全',
     'suji-safe': '筋牌较安全',
-    'exposed-flush-threat': '副露染手威胁',
+    'exposed-flush-threat': '副露做一色牌威胁',
     'multi-meld-threat': '多副露威胁',
     'late-middle-tile': '终局中张',
     'live-honor': '生张字牌',

@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react';
+import { useI18n } from '../../../i18n';
 import { TutorialTarget } from '../../../ui/tutorial/TargetRegistry';
 import { GLASS, glassStyle } from './glass';
 
@@ -42,25 +43,25 @@ export function TurnChip({
   style,
   size = 'default',
 }: TurnChipProps) {
+  const { m } = useI18n();
   const minHeight = size === 'large' ? 48 : size === 'dense' ? 34 : 40;
   const fontSize = size === 'large' ? 14 : size === 'dense' ? 11.5 : 13;
   const label = isMyTurn
-    ? `Your turn · ${needsDraw ? 'draw' : 'discard'}${turnCountdown !== null ? ` · ${turnCountdown}s` : ''}`
+    ? [
+        needsDraw ? m.yourTurnDraw : m.yourTurnDiscard,
+        ...(turnCountdown === null ? [] : [m.countdown(turnCountdown)]),
+      ].join(' · ')
     : claimsOpen
-      ? 'Claim window'
+      ? m.claimWindow
       : activeName
-        ? `${activeName}'s turn`
-        : 'Waiting';
+        ? m.turnOf(activeName)
+        : m.between;
   const dot = isMyTurn ? GLASS.gold : claimsOpen ? '#f0a08e' : (activeColour ?? GLASS.text2);
   const chip = (
     <div
       data-testid="turn-chip"
       aria-label={
-        isMyTurn
-          ? turnCountdown !== null
-            ? `Your turn, ${turnCountdown} seconds left`
-            : 'Your turn'
-          : label
+        isMyTurn ? (turnCountdown !== null ? m.yourTurnLeft(turnCountdown) : m.yourTurn) : label
       }
       style={glassStyle({
         display: 'inline-flex',

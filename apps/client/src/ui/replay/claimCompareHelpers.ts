@@ -18,6 +18,7 @@ import {
   sameFace,
 } from '@mahjong/game-logic';
 import type { Locale, MessageCatalog } from '../../i18n';
+import type { MatchMessages } from '../../i18n/match';
 
 export interface ReplayClaimComparisonMatch {
   seq: number;
@@ -44,7 +45,7 @@ const CLAIM_ACTION_LABELS: Record<Locale, Record<Claim['kind'], string>> = {
     hu: '食糊',
     gang: '槓',
     peng: '碰',
-    chi: '上',
+    chi: '吃',
     pass: '過',
   },
   'zh-Hans': {
@@ -65,10 +66,11 @@ export function formatClaimActionLabel(claim: Claim, locale: Locale): string {
 export function formatClaimSnapshotShanten(
   snapshot: ClaimOutcomeSnapshot,
   t: Pick<MessageCatalog, 'compareWinBadge' | 'calcTenpaiLabel' | 'compareShantenCol'>,
+  m: Pick<MatchMessages, 'labelled'>,
 ): string {
   if (snapshot.shanten < 0) return t.compareWinBadge;
   if (snapshot.shanten === 0) return t.calcTenpaiLabel;
-  return `${t.compareShantenCol}: ${snapshot.shanten}`;
+  return m.labelled(t.compareShantenCol, snapshot.shanten);
 }
 
 /**

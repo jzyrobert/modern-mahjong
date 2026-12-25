@@ -1,6 +1,7 @@
 import { type Tile as MTile, type Seat, tileId } from '@mahjong/game-logic';
 import { useCallback, useEffect, useRef } from 'react';
 import { Animated, Easing, type LayoutChangeEvent, Pressable, Text, View } from 'react-native';
+import { useI18n } from '../../i18n';
 import { useGame } from '../../state/game';
 import { Tile } from '../Tile';
 import { PULSE_TEMPO, usePulse } from '../animations';
@@ -121,6 +122,7 @@ export function WallEdge({
   enableDrawTestId,
   seatKey,
 }: WallEdgeProps) {
+  const { m } = useI18n();
   const ordered = reverse ? [...slots].reverse() : slots;
   const stackDir = orient === 'row' ? 'column' : 'row';
   // Single subscription per wall so the lid surface tracks the user's
@@ -168,7 +170,7 @@ export function WallEdge({
           }}
         >
           <Text style={{ color: COLORS.countFg, fontSize: 10, fontWeight: '700' }}>
-            {liveCount} left
+            {m.tilesLeft(liveCount)}
           </Text>
         </View>
       ) : null}
@@ -410,6 +412,7 @@ function NextDrawSlot({
   enableDrawTestId,
   backSurface,
 }: NextDrawSlotProps) {
+  const { m } = useI18n();
   const setWallSourceContext = useGame((s) => s.setWallSourceContext);
   const lidRef = useRef<View>(null);
   const onLayout = useCallback(
@@ -435,7 +438,7 @@ function NextDrawSlot({
       onPress={onPress}
       disabled={!onPress}
       accessibilityRole="button"
-      accessibilityLabel="Draw next tile"
+      accessibilityLabel={m.drawNextTile}
       testID={enableDrawTestId ? 'wall-draw-next' : undefined}
       style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1 })}
     >

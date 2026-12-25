@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
+import { useI18n } from '../../i18n';
 import { COLORS, PANEL_ON_FELT } from '../colors';
 
 interface GameStatusBarProps {
@@ -81,6 +82,7 @@ export function GameStatusBar({
   trailing,
   inlineScores,
 }: GameStatusBarProps) {
+  const { m } = useI18n();
   const low = wallCount <= WALL_LOW_THRESHOLD;
   const Container = onPress ? Pressable : View;
   // Press surface is the status content itself, NOT the outer pill —
@@ -94,7 +96,7 @@ export function GameStatusBar({
     <Container
       onPress={onPress}
       accessibilityRole={onPress ? 'button' : undefined}
-      accessibilityLabel={onPress ? 'Open players panel' : undefined}
+      accessibilityLabel={onPress ? m.openPlayers : undefined}
       style={{
         flexDirection: 'row',
         alignItems: 'center',
@@ -140,7 +142,7 @@ export function GameStatusBar({
       </Text>
       <Text style={{ opacity: 0.3, color: COLORS.ink, fontSize: 10 }}>│</Text>
       <Text
-        accessibilityLabel={`${wallCount} tiles remaining in wall`}
+        accessibilityLabel={m.tilesInWall(wallCount)}
         style={{
           fontSize: 10,
           letterSpacing: 0.4,
@@ -148,11 +150,11 @@ export function GameStatusBar({
           fontWeight: '700',
         }}
       >
-        {wallCount} tiles
+        {m.tileCount(wallCount)}
       </Text>
       {isMyTurn ? (
         <View
-          accessibilityLabel="Your turn"
+          accessibilityLabel={m.yourTurn}
           style={{
             width: 8,
             height: 8,
@@ -170,11 +172,9 @@ export function GameStatusBar({
             color: COLORS.red,
             letterSpacing: 0.4,
           }}
-          accessibilityLabel={
-            turnCountdown !== null ? `${turnCountdown} seconds left in your turn` : 'No turn timer'
-          }
+          accessibilityLabel={turnCountdown !== null ? m.secondsLeft(turnCountdown) : m.noTurnTimer}
         >
-          {turnCountdown !== null ? `${turnCountdown}s left` : '∞'}
+          {turnCountdown !== null ? m.shortSecondsLeft(turnCountdown) : '∞'}
         </Text>
       ) : null}
     </Container>
