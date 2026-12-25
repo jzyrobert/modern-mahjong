@@ -1726,3 +1726,76 @@ test.describe('3D coach-marks: centred card keeps off the seat strip (412×600)'
     );
   });
 });
+
+/**
+ * Here a card changes width from step to step, and a narrower card is
+ * taller: its text wraps, and so do its title and its buttons. Sizes taken
+ * at one width must not be used at another.
+ */
+test.describe('3D coach-marks: cards on an 844×390 phone', () => {
+  test.use({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true });
+
+  const start = async (page: import('@playwright/test').Page, id: string) => {
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'Modern Mahjong' })).toBeVisible();
+    await page.evaluate((lesson) => {
+      const g = globalThis as { __MAHJONG_TEST_START_TUTORIAL__?: (id: string) => void };
+      g.__MAHJONG_TEST_START_TUTORIAL__?.(lesson);
+    }, id);
+  };
+
+  test('the discard hint tip stays where it is, and its button works', async ({ page }) => {
+    await start(page, 'safety');
+    await page.getByTestId('tutorial-next').click();
+    await expect(page.getByText('Take a turn')).toBeVisible();
+    await page.getByTestId('own-hand-tile').last().click();
+    await expect(page.getByText('Tip: enable the discard hint')).toBeVisible({ timeout: 20_000 });
+    await waitForTutorialRevealed(page);
+    const places = await page.evaluate(async () => {
+      const seen = new Set<string>();
+      for (const until = performance.now() + 1500; performance.now() < until; ) {
+        const b = document.querySelector('[data-testid="tutorial-card"]')!.getBoundingClientRect();
+        seen.add(`${Math.round(b.left)},${Math.round(b.width)}`);
+        await new Promise((r) => requestAnimationFrame(r));
+      }
+      return [...seen];
+    });
+    expect(places).toHaveLength(1);
+    await page.getByTestId('tutorial-next').click();
+    await expect(page.getByText('Lesson complete!')).toBeVisible();
+  });
+
+  test('every scoring card keeps its buttons on the screen', async ({ page }) => {
+    await start(page, 'scoring-intro');
+    await page.getByTestId('tutorial-next').click();
+    for (let n = 1; n <= 6; n++) {
+      await expect(page.getByText(new RegExp(`^${n} / 6 — `))).toBeVisible();
+      await waitForTutorialRevealed(page);
+      await expect
+        .poll(async () => {
+          const card = (await page.getByTestId('tutorial-card').boundingBox())!;
+          return card.y + card.height;
+        })
+        .toBeLessThanOrEqual(390);
+      await page.getByTestId('tutorial-next').click();
+    }
+  });
+
+  test('the discard step leaves the hand clear to tap', async ({ page }) => {
+    await start(page, 'basics');
+    const card = page.getByTestId('tutorial-card');
+    for (const step of ['Opening dice', 'Welcome to mahjong', 'These are your 14 tiles']) {
+      await expect(card).toContainText(step);
+      await page.getByTestId('tutorial-next').click();
+    }
+    await expect(card).toContainText('Pick a tile to discard');
+    await waitForTutorialRevealed(page);
+    const ring = (await page.getByTestId('tutorial-halo').boundingBox())!;
+    await expect
+      .poll(async () => {
+        const box = await card.boundingBox();
+        return box && Math.round(ring.y - box.y - box.height);
+      })
+      .toBeGreaterThanOrEqual(0);
+  });
+});

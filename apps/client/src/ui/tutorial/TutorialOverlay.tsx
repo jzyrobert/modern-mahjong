@@ -76,11 +76,12 @@ import {
   featherFor,
   haloFor,
   noSideSlot,
-  placeCaption,
+  placeMeasured,
   safeInset,
   sideDockRoom,
   slotRoom,
   trimStraddlers,
+  unmeasuredCardHeight,
 } from './placement';
 import type { Lesson, LessonStep } from './types';
 import { useChromeRects } from './useChromeRects';
@@ -563,15 +564,24 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
     key: string;
     card: number | null;
     strip: number | null;
+    /** The card's width (whole px) when `card` was taken. */
+    width: number;
+    /** The card's last height at each width it has had. */
+    cardAt: Readonly<Record<number, number>>;
   } | null>(null);
   const cardHeight = measured?.key === measureKey ? measured.card : null;
   const stripHeight = measured?.key === measureKey ? measured.strip : null;
   const recordMeasure = useCallback(
-    (mode: 'card' | 'strip', height: number) => {
+    (mode: 'card' | 'strip', height: number, width: number) => {
       setMeasured((prev) => {
-        const base = prev?.key === measureKey ? prev : { key: measureKey, card: null, strip: null };
-        if (base[mode] === height) return base;
-        return { ...base, [mode]: height };
+        const base =
+          prev?.key === measureKey
+            ? prev
+            : { key: measureKey, card: null, strip: null, width: 0, cardAt: {} };
+        if (mode === 'strip') return base.strip === height ? base : { ...base, strip: height };
+        const at = Math.round(width);
+        if (base.card === height && base.width === at) return base;
+        return { ...base, card: height, width: at, cardAt: { ...base.cardAt, [at]: height } };
       });
     },
     [measureKey],
@@ -597,6 +607,9 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
   /** The card's measured chrome (everything but the body) per step +
    *  viewport + frame (see below). */
   const chromeRef = useRef<{ key: string; chrome: number }>({ key: '', chrome: 0 });
+  /** The same at the card's present width: a card that moves to a narrower
+   *  spot wraps its title and stacks its buttons. */
+  const chromeAtWidthRef = useRef<{ key: string; chrome: number }>({ key: '', chrome: 0 });
   /** Same for the strip layout, whose chrome is its own (title row,
    *  step label, frame) — a card's chrome must never size a strip body. */
   const stripChromeRef = useRef<{ key: string; chrome: number }>({ key: '', chrome: 0 });
@@ -610,10 +623,11 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
     if (Platform.OS !== 'web') return;
     if ((modeRef.current === 'strip' ? stripHeight : cardHeight) !== null) return;
     const node = (modeRef.current === 'strip' ? stripRef.current : cardRef.current) as unknown as {
-      getBoundingClientRect?: () => { height: number };
+      getBoundingClientRect?: () => { height: number; width: number };
     } | null;
-    const h = node?.getBoundingClientRect?.().height ?? 0;
-    if (h > 0) recordMeasure(modeRef.current, h + (modeRef.current === 'strip' ? STRIP_FRAME : 0));
+    const { height: h, width: w } = node?.getBoundingClientRect?.() ?? { height: 0, width: 0 };
+    if (h > 0)
+      recordMeasure(modeRef.current, h + (modeRef.current === 'strip' ? STRIP_FRAME : 0), w);
   }, [cardHeight, stripHeight, recordMeasure]);
 
   // …and the ones it keeps off when it can, most important first: the
@@ -638,13 +652,13 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
   // by exactly the amount the body just shrank. `modeRef` still holds
   // the layout those measurements came from; a strip's chrome must never
   // size a card's body.
-  if (
-    cardHeight !== null &&
-    bodyHeight !== null &&
-    modeRef.current === 'card' &&
-    chromeRef.current.key !== measureKey
-  )
-    chromeRef.current = { key: measureKey, chrome: cardHeight - bodyHeight };
+  if (cardHeight !== null && bodyHeight !== null && modeRef.current === 'card') {
+    const chrome = cardHeight - bodyHeight;
+    const widthKey = `${measureKey}|${measured?.width}`;
+    if (chromeRef.current.key !== measureKey) chromeRef.current = { key: measureKey, chrome };
+    if (chromeAtWidthRef.current.key !== widthKey)
+      chromeAtWidthRef.current = { key: widthKey, chrome };
+  }
   const chromeKnown = chromeRef.current.key === measureKey;
   if (
     stripHeight !== null &&
@@ -678,20 +692,26 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
       slotBodyCap = room - chromeRef.current.chrome;
     }
   }
+  const capped = (height: number) =>
+    chromeKnown ? Math.min(height, chromeRef.current.chrome + slotBodyCap) : height;
   const placedCardHeight =
-    cardHeight !== null && chromeKnown
-      ? Math.min(cardHeight, chromeRef.current.chrome + slotBodyCap)
-      : cardHeight;
-  const placement = placeCaption({
-    viewport: { width: window.width, height: window.height },
-    halo: cardHalo,
-    cardHeight: placedCardHeight,
-    stripHeight,
-    avoid: avoidForCard,
-    keepClear,
-    keepOut: cardKeepOut,
-    keepOutSoft: cardKeepOutSoft,
-  });
+    cardHeight !== null ? capped(cardHeight) : unmeasuredCardHeight(cardHalo, window);
+  const placement = placeMeasured(
+    {
+      viewport: { width: window.width, height: window.height },
+      halo: cardHalo,
+      cardHeight: placedCardHeight,
+      stripHeight,
+      avoid: avoidForCard,
+      keepClear,
+      keepOut: cardKeepOut,
+      keepOutSoft: cardKeepOutSoft,
+    },
+    (width) => {
+      const height = measured?.key === measureKey ? measured.cardAt[Math.round(width)] : undefined;
+      return height === undefined ? undefined : capped(height);
+    },
+  );
   const strip = placement.kind === 'strip';
   const narrowStrip = strip && placement.width < NARROW_STRIP_MAX_WIDTH;
   modeRef.current = strip ? 'strip' : 'card';
@@ -814,7 +834,7 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
       ? stripChromeRef.current.chrome
       : chromeEstimate
     : chromeKnown
-      ? chromeRef.current.chrome
+      ? chromeAtWidthRef.current.chrome
       : chromeEstimate;
   const lineHeight = strip ? STRIP_LINE_HEIGHT : compact ? 17 : 21;
   // Tight landscape cards whose last line misses by <= 1 line height drop
@@ -824,7 +844,7 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
     shouldTightRelaxPadding({
       tight,
       room,
-      chrome: chromeKnown ? chromeRef.current.chrome : null,
+      chrome: chromeKnown ? chromeNow : null,
       contentHeight,
       lineHeight,
     });
@@ -1068,7 +1088,8 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
           testID="tutorial-card"
           pointerEvents="auto"
           onLayout={(e) => {
-            if (!strip) recordMeasure('card', e.nativeEvent.layout.height);
+            const { height, width } = e.nativeEvent.layout;
+            if (!strip) recordMeasure('card', height, width);
           }}
           style={[
             {
@@ -1112,7 +1133,9 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
             <View
               ref={stripRef}
               style={{ gap: STRIP_GAP }}
-              onLayout={(e) => recordMeasure('strip', e.nativeEvent.layout.height + STRIP_FRAME)}
+              onLayout={({ nativeEvent: { layout } }) =>
+                recordMeasure('strip', layout.height + STRIP_FRAME, layout.width)
+              }
             >
               <StripBody
                 narrow={narrowStrip}

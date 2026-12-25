@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import {
   CARD_GAP,
+  CARD_HEIGHT_ESTIMATE,
   CENTRE_CHROME_GAP,
   CENTRE_DRIFT_MAX,
   CENTRE_MAX_WIDTH_SHORT,
@@ -33,12 +34,14 @@ import {
   intersectionArea,
   noSideSlot,
   placeCaption,
+  placeMeasured,
   placementRect,
   safeInset,
   sideDockRoom,
   sideIdealTop,
   slotRoom,
   trimStraddlers,
+  unmeasuredCardHeight,
 } from './placement';
 
 const phone = { width: 412, height: 915 };
@@ -1186,6 +1189,27 @@ describe('slotRoom / noSideSlot: the room a docked card may grow into', () => {
   });
 });
 
+describe('unmeasuredCardHeight: the first placement of a card', () => {
+  const small = { width: 844, height: 390 };
+  const hand = { left: 133, top: 264, width: 662, height: 83 };
+  test('a hand row just short of the estimate still gets a docked card, not the strip over it', () => {
+    const place = (cardHeight: number) =>
+      placeCaption({ viewport: small, halo: hand, cardHeight, avoid: [] });
+    expect(place(CARD_HEIGHT_ESTIMATE).kind).toBe('strip');
+    const h = unmeasuredCardHeight(hand, small);
+    const p = place(h);
+    expect(p.kind).toBe('above');
+    expect(p.top + h).toBeLessThanOrEqual(hand.top);
+  });
+  test('the estimate stands with room to spare, with a side slot, and where no card would fit', () => {
+    const roomy = { ...hand, top: 290 };
+    const narrow = { left: 300, top: 264, width: 200, height: 83 };
+    const panel = { left: 12, top: 12, width: 820, height: 366 };
+    for (const halo of [null, roomy, narrow, panel])
+      expect(unmeasuredCardHeight(halo, small)).toBe(CARD_HEIGHT_ESTIMATE);
+  });
+});
+
 describe('strip placements report the band they may grow into', () => {
   const hand = { left: 40, top: 571, width: 332, height: 177 };
   const footer = [
@@ -1610,5 +1634,50 @@ describe('desktop wall-run & dealer-chip soft keep-outs', () => {
     const card = placementRect(p, { viewport: desktop, halo: riverHalo, cardHeight: 200 });
     expect(intersectionArea(card, dealerChip)).toBe(0);
     expect(intersectionArea(card, leftWallNearEnd)).toBe(0);
+  });
+});
+
+describe('placeMeasured: a card that is taller in a narrow column', () => {
+  // "Tip: enable the discard hint" on an 844×390 phone, off the live page:
+  // 200 px tall across the table, 222 px in the column right of the discards.
+  const row = { left: 141.2, top: 272.2, width: 600.1, height: 74.1 };
+  const discards = { left: 306.3, top: 105.3, width: 245.1, height: 112.2 };
+  const input = {
+    viewport: { width: 844, height: 390 },
+    halo: null,
+    stripHeight: null,
+    avoid: [
+      { left: 155.4, top: 8, width: 38, height: 38 },
+      { left: 377.5, top: 8, width: 89, height: 30.8 },
+      { left: 482, top: 4, width: 226, height: 50 },
+    ],
+    keepOut: [row],
+    keepOutSoft: [[discards]],
+  };
+  const tall = (width: number) => (width < 400 ? 222 : 200);
+
+  /** The widths a card goes through: place, lay out, measure, place again. */
+  function widths(remember: boolean): number[] {
+    const known = new Map<number, number>();
+    let height = 200;
+    return Array.from({ length: 8 }, () => {
+      const placed = placeMeasured({ ...input, cardHeight: height }, (w) =>
+        known.get(Math.round(w)),
+      );
+      height = tall(placed.width);
+      if (remember) known.set(Math.round(placed.width), height);
+      return Math.round(placed.width);
+    });
+  }
+
+  test('settles once it has been measured at both widths', () => {
+    // Forgetting what a width measured is what made it jump between the two.
+    expect(new Set(widths(false).slice(4)).size).toBe(2);
+    expect(new Set(widths(true).slice(2)).size).toBe(1);
+  });
+
+  test('is judged by its height now when the new width has not been measured', () => {
+    const at = { ...input, cardHeight: 200 };
+    expect(placeMeasured(at, () => undefined)).toEqual(placeCaption(at));
   });
 });

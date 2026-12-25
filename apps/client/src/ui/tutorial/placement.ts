@@ -1,4 +1,5 @@
 import type { TargetRect } from './TargetRegistry';
+import { TIGHT_ROOM } from './bodyCap';
 
 /**
  * Pure caption-placement math for `<TutorialOverlay>`. Kept free of
@@ -306,6 +307,24 @@ export function placeCaption(input: PlacementInput): CaptionPlacement {
     if (regions.every((r) => intersectionArea(card, r) <= 0)) return p;
   }
   return base;
+}
+
+/**
+ * Place a card that is taller when it is narrower. `input.cardHeight` is
+ * its height at the width it has now; a spot of another width where
+ * `heightAt` remembers it taller is judged by that height. Without this, a
+ * card that outgrows a narrow column moves out, gets shorter, fits the
+ * column again and moves back, every frame.
+ */
+export function placeMeasured(
+  input: PlacementInput,
+  heightAt: (width: number) => number | undefined,
+): CaptionPlacement {
+  const placement = placeCaption(input);
+  const height = placement.kind === 'strip' ? undefined : heightAt(placement.width);
+  return input.cardHeight !== null && height !== undefined && height > input.cardHeight
+    ? placeMeasured({ ...input, cardHeight: height }, heightAt)
+    : placement;
 }
 
 function placeCaptionStrict({
@@ -905,6 +924,22 @@ export function noSideSlot(halo: HaloRect, viewport: { width: number; height: nu
   const safe = safeInset(viewport.width);
   const sideRoom = Math.max(halo.left, viewport.width - halo.left - halo.width) - SIDE_GAP - safe;
   return sideRoom < SIDE_CARD_MIN_WIDTH;
+}
+
+/**
+ * Height to place a card by before it has been measured. A docked slot
+ * a little shorter than the estimate, with no side strip to turn to,
+ * still takes the card (its body is capped to the room). Placed by the
+ * full estimate it would go straight to the strip, never render as a
+ * card and so never be measured: the strip would stay over the hand.
+ */
+export function unmeasuredCardHeight(
+  halo: HaloRect | null,
+  viewport: { width: number; height: number },
+): number {
+  if (!halo || !noSideSlot(halo, viewport)) return CARD_HEIGHT_ESTIMATE;
+  const room = Math.floor(slotRoom(halo, viewport));
+  return room < TIGHT_ROOM ? CARD_HEIGHT_ESTIMATE : Math.min(CARD_HEIGHT_ESTIMATE, room);
 }
 
 /**
