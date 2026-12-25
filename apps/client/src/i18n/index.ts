@@ -31,6 +31,7 @@ export interface MessageCatalog {
   tutorial: string;
   lanOffline: string;
   lanSubtitle: string;
+  hostLeftNotice: string;
   replays: string;
   replaysSubtitle: string;
   joinMatch: string;
@@ -453,6 +454,7 @@ const EN: MessageCatalog = {
   tutorial: 'Tutorial',
   lanOffline: 'LAN / offline',
   lanSubtitle: 'Same-Wi-Fi matches',
+  hostLeftNotice: 'The host left, so the match has ended.',
   replays: 'Replays',
   replaysSubtitle: 'Watch saved matches with the scrubber',
   joinMatch: 'Join match',
@@ -858,6 +860,7 @@ const ZH_HK: MessageCatalog = {
   tutorial: '新手教學',
   lanOffline: '區域網 / 離線',
   lanSubtitle: '同 Wi-Fi 面對面開枱',
+  hostLeftNotice: '房主已離開，牌局結束。',
   replays: '對局回放',
   replaysSubtitle: '重溫已儲存的牌局記錄',
   joinMatch: '加入牌局',
@@ -1251,6 +1254,7 @@ const ZH_HANS: MessageCatalog = {
   tutorial: '新手教程',
   lanOffline: '局域网 / 离线',
   lanSubtitle: '同 Wi-Fi 局域网联机',
+  hostLeftNotice: '房主已离开，牌局结束。',
   replays: '对局回放',
   replaysSubtitle: '回看已保存的对局记录',
   joinMatch: '加入对局',

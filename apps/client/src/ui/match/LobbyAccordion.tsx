@@ -20,12 +20,13 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { canModerateGuestSeat } from '../../net/host-controls';
-import { buildOnlineInviteUrl } from '../../net/invite-url';
+import { buildInviteUrl, buildLanInviteUrl } from '../../net/invite-url';
 import type { JoinInfo } from '../../net/join-info';
 import { type LobbyState, useGame } from '../../state/game';
 import { randomSeed } from '../../util';
 import { GhostButton, PrimaryButton } from '../buttons';
 import { COLORS, SUCCESS_PILL } from '../colors';
+import { LanHostNote } from '../menu/LanInviteCard';
 import { useIsLandscape } from '../useOrientation';
 import { SEAT_WIND_GLYPH } from '../winds';
 import { BOT_DIFFICULTY_OPTIONS } from './botOptions';
@@ -168,8 +169,13 @@ function PortraitBody(props: LobbyAccordionProps) {
               the legacy LobbyView already hid the share affordance for
               this case, so keep parity here. */}
           {matchCode && !isSolo ? (
-            <MatchCodeChip matchCode={matchCode} showInviteLink={!isLanHost} compact={false} />
+            <MatchCodeChip
+              matchCode={matchCode}
+              inviteUrl={isLanHost ? null : buildInviteUrl(joinInfo, matchCode)}
+              compact={false}
+            />
           ) : null}
+          <LanHostNote />
           <SeatGrid
             players={players}
             compact={false}
@@ -302,8 +308,13 @@ function LandscapeBody(props: LobbyAccordionProps) {
               </Text>
             </View>
             {matchCode && !isSolo ? (
-              <MatchCodeChip matchCode={matchCode} showInviteLink={!isLanHost} compact />
+              <MatchCodeChip
+                matchCode={matchCode}
+                inviteUrl={isLanHost ? null : buildInviteUrl(joinInfo, matchCode)}
+                compact
+              />
             ) : null}
+            <LanHostNote />
             <SeatGrid
               players={players}
               compact
@@ -403,11 +414,12 @@ function HeaderRow({ humanCount, compact }: { humanCount: number; compact: boole
 function MatchCodeChip({
   matchCode,
   compact,
-  showInviteLink = false,
+  inviteUrl,
 }: {
   matchCode: string;
   compact: boolean;
-  showInviteLink?: boolean;
+  /** `null` when the link has its own card, as it does for the LAN host. */
+  inviteUrl: string | null;
 }) {
   const [copied, setCopied] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
@@ -431,8 +443,9 @@ function MatchCodeChip({
     }
   };
   const onCopyLink = async () => {
+    if (!inviteUrl) return;
     try {
-      await Clipboard.setStringAsync(buildOnlineInviteUrl(matchCode));
+      await Clipboard.setStringAsync(inviteUrl);
       setLinkCopied(true);
     } catch {
       /* silent */
@@ -503,7 +516,7 @@ function MatchCodeChip({
           </Text>
         </View>
       </Pressable>
-      {showInviteLink ? (
+      {inviteUrl ? (
         <Pressable
           onPress={onCopyLink}
           accessibilityRole="button"
@@ -1272,16 +1285,10 @@ interface InviteBodyProps {
 }
 
 function InviteBody({ hostUrl, matchCode, compact }: InviteBodyProps) {
-  // Mirror `LanInviteCard`'s URL construction — guests pasting either
-  // URL hit the same join surface, and the deep-link prefix needs to
-  // match the binary the host is running (Expo Go injects
-  // `exp://…/--/`, production uses `modernmahjong://`). The design's
-  // hardcoded `modernmahjong://` would break Expo Go testers.
-  const browserUrl = useMemo(() => {
-    const trimmed = hostUrl.trim().replace(/\/$/, '');
-    if (!trimmed) return '';
-    return `${trimmed}/match?code=${encodeURIComponent(matchCode)}`;
-  }, [hostUrl, matchCode]);
+  // The deep-link prefix needs to match the binary the host is running
+  // (Expo Go injects `exp://…/--/`, production uses `modernmahjong://`).
+  // The design's hardcoded `modernmahjong://` would break Expo Go testers.
+  const browserUrl = buildLanInviteUrl(hostUrl, matchCode);
   const deepLinkUrl = useMemo(
     () => Linking.createURL('/match', { queryParams: { code: matchCode, host: hostUrl } }),
     [hostUrl, matchCode],

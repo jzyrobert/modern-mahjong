@@ -6,7 +6,7 @@ import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from
 import { useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { canModerateGuestSeat } from '../../../net/host-controls';
-import { buildOnlineInviteUrl } from '../../../net/invite-url';
+import { buildInviteUrl, buildLanInviteUrl } from '../../../net/invite-url';
 import type { JoinInfo } from '../../../net/join-info';
 import type { LobbyState } from '../../../state/game';
 import { RulePanel } from '../../../ui/RulePanel';
@@ -216,9 +216,9 @@ export function LobbyGlass(props: Lobby3DViewProps) {
   const isLanHost = !!(isHost && joinInfo?.kind === 'lan' && joinInfo.hostUrl && matchCode);
   const joinUrl =
     isLanHost && joinInfo?.kind === 'lan'
-      ? `${joinInfo.hostUrl.trim().replace(/\/$/, '')}/match?code=${encodeURIComponent(matchCode ?? '')}`
+      ? buildLanInviteUrl(joinInfo.hostUrl, matchCode ?? '')
       : '';
-  const onlineInviteUrl = matchCode && !isSolo && !isLanHost ? buildOnlineInviteUrl(matchCode) : '';
+  const inviteUrl = matchCode && !isSolo && !isLanHost ? buildInviteUrl(joinInfo, matchCode) : '';
   const [codeCopied, copyCode] = useCopied();
   const [urlCopied, copyUrl] = useCopied();
   const [inviteCopied, copyInvite] = useCopied();
@@ -752,12 +752,12 @@ export function LobbyGlass(props: Lobby3DViewProps) {
                     {codeCopied ? 'COPIED' : matchCode}
                   </span>
                 </button>
-                {onlineInviteUrl ? (
+                {inviteUrl ? (
                   <GlassButton
                     kind={inviteCopied ? 'primary' : 'secondary'}
                     minHeight={44}
                     ariaLabel={inviteCopied ? 'Invite link copied' : 'Copy invite link'}
-                    onClick={() => copyInvite(onlineInviteUrl)}
+                    onClick={() => copyInvite(inviteUrl)}
                     style={{ fontSize: 13, fontWeight: 650, letterSpacing: 0 }}
                   >
                     {inviteCopied ? 'Link copied' : 'Copy invite link'}

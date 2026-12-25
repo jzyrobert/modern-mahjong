@@ -367,6 +367,8 @@ until release time.
   remained restored. `apps/client/scripts/android-lan-host-smoke.sh` then
   hosts a LAN match on the same device, and a guest on the runner loads the
   web client from it, stays silent for 30 s and must still get an answer.
+  The phone's screen has to stay on meanwhile, and the guest has to hear
+  that the host left.
 
 ### Android manifest notes (`apps/client/app.json`)
 

@@ -2,6 +2,8 @@ import * as Clipboard from 'expo-clipboard';
 import * as Linking from 'expo-linking';
 import { useEffect, useMemo, useState } from 'react';
 import { Platform, Pressable, Share, Text, View } from 'react-native';
+import { buildLanInviteUrl } from '../../net/invite-url';
+import { getActiveLanHostBridge } from '../../net/lan-host-bridge';
 import { COLORS, SUCCESS_PILL } from '../colors';
 import { QrCodeSvg } from '../qr/QrCodeSvg';
 
@@ -56,11 +58,7 @@ interface CopyableLinkProps {
  * from and don't need to re-share.
  */
 export function LanInviteCard({ hostUrl, matchCode }: LanInviteCardProps) {
-  const browserUrl = useMemo(() => {
-    const trimmed = hostUrl.trim().replace(/\/$/, '');
-    if (!trimmed) return '';
-    return `${trimmed}/match?code=${encodeURIComponent(matchCode)}`;
-  }, [hostUrl, matchCode]);
+  const browserUrl = buildLanInviteUrl(hostUrl, matchCode);
   const deepLinkUrl = useMemo(
     () => Linking.createURL('/match', { queryParams: { code: matchCode, host: hostUrl } }),
     [hostUrl, matchCode],
@@ -110,6 +108,19 @@ export function LanInviteCard({ hostUrl, matchCode }: LanInviteCardProps) {
         shareLabel="Share deep link"
       />
     </View>
+  );
+}
+
+/**
+ * For the phone that runs a LAN match. Android pauses the app's timers in the
+ * background, which stops the bots and clocks for every guest.
+ */
+export function LanHostNote() {
+  if (getActiveLanHostBridge() === null) return null;
+  return (
+    <Text style={{ fontSize: 12, fontWeight: '600', color: COLORS.ink3 }}>
+      This device runs the match. Keep the app on screen until you finish.
+    </Text>
   );
 }
 

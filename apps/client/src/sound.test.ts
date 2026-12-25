@@ -23,9 +23,14 @@ const createAudioPlayerMock = vi.fn((source: unknown) => {
   return player;
 });
 
+const setAudioModeMock = vi.fn().mockResolvedValue(undefined);
+const platform = vi.hoisted(() => ({ OS: 'web' }));
+
 vi.mock('expo-audio', () => ({
   createAudioPlayer: createAudioPlayerMock,
+  setAudioModeAsync: setAudioModeMock,
 }));
+vi.mock('react-native', () => ({ Platform: platform }));
 
 function makeFakeAudioContext(initialState: AudioContextState = 'running') {
   const oscillators: Array<{
@@ -110,6 +115,25 @@ describe('sound SFX layer', () => {
     sound.playTimerTick();
 
     expect(createAudioPlayerMock).not.toHaveBeenCalled();
+  });
+
+  it('plays over other apps on native, and leaves the audio mode alone until a cue plays', async () => {
+    platform.OS = 'android';
+    try {
+      const { useGame, sound } = await loadSound(false);
+      sound.playTileClick();
+      expect(setAudioModeMock).not.toHaveBeenCalled();
+
+      useGame.getState().setSettings({ sound: true });
+      sound.startShuffle()();
+      sound.playTileClick();
+      expect(setAudioModeMock).toHaveBeenCalledOnce();
+      expect(setAudioModeMock).toHaveBeenCalledWith(
+        expect.objectContaining({ interruptionMode: 'mixWithOthers' }),
+      );
+    } finally {
+      platform.OS = 'web';
+    }
   });
 
   it('lazily pools one-shot players and awaits seekTo(0) before play()', async () => {

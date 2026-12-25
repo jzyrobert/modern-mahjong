@@ -280,6 +280,7 @@ describe('useWireRouter', () => {
     expect(transport.close).toHaveBeenCalledTimes(1);
     expect(teardown).toHaveBeenCalledTimes(1);
     expect(routerReplaceMock).toHaveBeenCalledWith('/');
+    expect(useGame.getState().roomNotice).toBe('The host left, so the match has ended.');
     expect(warnSpy).toHaveBeenCalled();
   });
 

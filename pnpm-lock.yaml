@@ -71,6 +71,9 @@ importers:
       expo-dev-client:
         specifier: ^6.0.21
         version: 6.0.21(expo@54.0.34)
+      expo-keep-awake:
+        specifier: ~15.0.8
+        version: 15.0.8(expo@54.0.34)(react@19.1.0)
       expo-lan-server:
         specifier: file:./modules/expo-lan-server
         version: file:apps/client/modules/expo-lan-server(expo@54.0.34)(react-native@0.81.5(@babel/core@7.29.0)(@react-native/metro-config@0.85.2(@babel/core@7.29.0))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)

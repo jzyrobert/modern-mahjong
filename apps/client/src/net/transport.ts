@@ -153,6 +153,9 @@ export function createWsTransport(opts: WsTransportOptions): Transport {
     },
     close() {
       clearHeartbeat();
+      // Closing takes a moment, and a room that ends because this player left
+      // it still says goodbye: that message is for the others.
+      messageListeners.clear();
       ws.close();
     },
   };

@@ -7,7 +7,9 @@
 #      for the waiting room.
 #   2. Reaches the phone's embedded server through `adb forward`, loads the
 #      web client from it, and keeps a WebSocket open without saying
-#      anything, as a guest does while thinking.
+#      anything, as a guest does while thinking. The phone's screen has to
+#      stay on meanwhile: the match stops with it.
+#   3. Leaves the match on the phone, which has to tell the guest.
 #
 # The unit tests in `packages/match-session/test/host-bridge.test.ts` mock the
 # native module, so only this script sees NanoHTTPD, the Android manifest and
@@ -59,9 +61,33 @@ if ! wait_for_ui 30 "$OUT_DIR/02-waiting-room.xml" 'text="Lobby"'; then
   fail "The waiting room did not appear within 30s"
 fi
 
+# Shorter than the guest's silence, so only the app can keep the screen on. Set once it hosts:
+# until then nothing would, and a slow start would end on a dark screen.
+"$ADB" shell settings put global stay_on_while_plugged_in 0
+"$ADB" shell settings put system screen_off_timeout 15000
+
 echo "→ Join as a guest who says nothing"
 "$ADB" forward "tcp:$PORT" "tcp:$PORT" >/dev/null
-node apps/client/scripts/lan-guest-probe.mjs "$PORT" 30 || fail "The phone did not keep its guest"
-
+GUEST_LOG="$OUT_DIR/guest.log"
+node apps/client/scripts/lan-guest-probe.mjs "$PORT" 30 > "$GUEST_LOG" 2>&1 &
+guest=$!
+until grep -q "Still connected" "$GUEST_LOG"; do
+  if ! kill -0 "$guest" 2>/dev/null && ! grep -q "Still connected" "$GUEST_LOG"; then
+    cat "$GUEST_LOG"
+    fail "The phone did not keep its guest"
+  fi
+  sleep 1
+done
+if [[ "$("$ADB" shell dumpsys power)" != *mWakefulness=Awake* ]]; then
+  fail "The phone's screen went off while it was hosting"
+fi
 save_evidence 03-hosting
-echo "LAN host smoke OK — the phone serves the web client and keeps an idle guest connected"
+
+echo "→ Leave as the host"
+scroll_and_tap "Leave" "Leave" || fail "No 'Leave' button in the waiting room"
+if ! wait "$guest"; then
+  cat "$GUEST_LOG"
+  fail "The guest was not told that the host left"
+fi
+cat "$GUEST_LOG"
+echo "LAN host smoke OK — the phone serves the web client, keeps an idle guest and says goodbye"
