@@ -76,6 +76,8 @@ const PHONE_RADIUS = 12;
 const LANDSCAPE_HEADER_H = 44;
 /** Width of the top-right strip reserved for that chip. */
 const LANDSCAPE_CHIP_W = 220;
+/** Narrower than this, the labels on Stats and Settings would reach that chip. */
+const LANDSCAPE_LABELS_MIN_W = 740;
 /**
  * Landscape secondary rows (Tutorial / LAN / Replays) share one line
  * only while each gets at least this: icon swatch + gaps + chevron take
@@ -111,6 +113,7 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
   const { t } = useI18n();
   // Width-latched: the URL bar retracting mid-scroll must not resize
   // the hero band (and with it the hero canvas and the card stack).
+  const { width } = useWindowDimensions();
   const height = useStableViewportHeight();
   const lobby = useGame((s) => s.lobby);
   const roomNotice = useGame((s) => s.roomNotice);
@@ -552,26 +555,35 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
                 <IdentityPill name={name} onChangeName={onChangeName} compact grow />
               </View>
               <TileReferenceButton />
-              <GlassButton
-                size="md"
-                testID="lobby-stats-button"
-                accessibilityLabel={t.personalStatsTitle}
-                icon={<TrophyIcon size={15} color={MENU.goldHi} />}
-                onPress={() => setStatsOpen(true)}
-                style={{ paddingHorizontal: 10 }}
-              >
-                {t.stats}
-              </GlassButton>
-              <GlassButton
-                size="md"
-                testID="lobby-settings-button"
-                accessibilityLabel={t.settings}
-                icon={<SettingsIcon size={15} color={MENU.text2} />}
-                onPress={() => setSettingsOpen(true)}
-                style={{ paddingHorizontal: 10 }}
-              >
-                {t.settings}
-              </GlassButton>
+              {width < LANDSCAPE_LABELS_MIN_W ? (
+                <AppBarIconButtons
+                  onOpenStats={() => setStatsOpen(true)}
+                  onOpenSettings={() => setSettingsOpen(true)}
+                />
+              ) : (
+                <>
+                  <GlassButton
+                    size="md"
+                    testID="lobby-stats-button"
+                    accessibilityLabel={t.personalStatsTitle}
+                    icon={<TrophyIcon size={15} color={MENU.goldHi} />}
+                    onPress={() => setStatsOpen(true)}
+                    style={{ paddingHorizontal: 10 }}
+                  >
+                    {t.stats}
+                  </GlassButton>
+                  <GlassButton
+                    size="md"
+                    testID="lobby-settings-button"
+                    accessibilityLabel={t.settings}
+                    icon={<SettingsIcon size={15} color={MENU.text2} />}
+                    onPress={() => setSettingsOpen(true)}
+                    style={{ paddingHorizontal: 10 }}
+                  >
+                    {t.settings}
+                  </GlassButton>
+                </>
+              )}
             </View>
             <View style={{ flexDirection: 'row', gap: 12, alignItems: 'stretch', marginTop: 10 }}>
               {/* Title column stretches to the card stack's height; the
@@ -702,8 +714,6 @@ function AppBar({
   onOpenSettings: () => void;
 }) {
   const occluder = useMenuOccluder('glass');
-  const [statsHovered, setStatsHovered] = useState(false);
-  const [settingsHovered, setSettingsHovered] = useState(false);
   return (
     <View
       ref={occluder.ref}
@@ -724,51 +734,73 @@ function AppBar({
     >
       <IdentityPill name={name} onChangeName={onChangeName} compact grow />
       <AppBarTilesButton />
-      <Pressable
-        testID="lobby-stats-button"
-        accessibilityRole="button"
-        accessibilityLabel="Personal stats"
-        onPress={onOpenStats}
-        onHoverIn={() => setStatsHovered(true)}
-        onHoverOut={() => setStatsHovered(false)}
-        style={({ pressed }) => ({
-          width: 44,
-          height: 44,
-          borderRadius: 12,
-          alignItems: 'center',
-          justifyContent: 'center',
-          backgroundColor: pressed ? MENU.fillHi : MENU.fill,
-          borderWidth: 1,
-          borderColor: statsHovered ? MENU.goldEdge : MENU.hairline,
-          ...HOVER_TRANSITION,
-          transform: [{ scale: pressed ? 0.97 : 1 }],
-        })}
-      >
-        <TrophyIcon size={17} color={MENU.goldHi} />
-      </Pressable>
-      <Pressable
-        testID="lobby-settings-button"
-        accessibilityRole="button"
-        accessibilityLabel="Settings"
-        onPress={onOpenSettings}
-        onHoverIn={() => setSettingsHovered(true)}
-        onHoverOut={() => setSettingsHovered(false)}
-        style={({ pressed }) => ({
-          width: 44,
-          height: 44,
-          borderRadius: 12,
-          alignItems: 'center',
-          justifyContent: 'center',
-          backgroundColor: pressed ? MENU.fillHi : MENU.fill,
-          borderWidth: 1,
-          borderColor: settingsHovered ? MENU.goldEdge : MENU.hairline,
-          ...HOVER_TRANSITION,
-          transform: [{ scale: pressed ? 0.97 : 1 }],
-        })}
-      >
-        <SettingsIcon size={18} color={MENU.text} />
-      </Pressable>
+      <AppBarIconButtons onOpenStats={onOpenStats} onOpenSettings={onOpenSettings} />
     </View>
+  );
+}
+
+/** Stats and Settings as bare icons, where the bar has no room for labels. */
+function AppBarIconButtons({
+  onOpenStats,
+  onOpenSettings,
+}: {
+  onOpenStats: () => void;
+  onOpenSettings: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <>
+      <AppBarIconButton
+        testID="lobby-stats-button"
+        label={t.personalStatsTitle}
+        onPress={onOpenStats}
+        icon={<TrophyIcon size={17} color={MENU.goldHi} />}
+      />
+      <AppBarIconButton
+        testID="lobby-settings-button"
+        label={t.settings}
+        onPress={onOpenSettings}
+        icon={<SettingsIcon size={18} color={MENU.text} />}
+      />
+    </>
+  );
+}
+
+function AppBarIconButton({
+  testID,
+  label,
+  onPress,
+  icon,
+}: {
+  testID: string;
+  label: string;
+  onPress: () => void;
+  icon: ReactNode;
+}) {
+  const [hovered, setHovered] = useState(false);
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      onHoverIn={() => setHovered(true)}
+      onHoverOut={() => setHovered(false)}
+      style={({ pressed }) => ({
+        width: 44,
+        height: 44,
+        borderRadius: 12,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: pressed ? MENU.fillHi : MENU.fill,
+        borderWidth: 1,
+        borderColor: hovered ? MENU.goldEdge : MENU.hairline,
+        ...HOVER_TRANSITION,
+        transform: [{ scale: pressed ? 0.97 : 1 }],
+      })}
+    >
+      {icon}
+    </Pressable>
   );
 }
 

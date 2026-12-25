@@ -167,6 +167,7 @@ export interface BadgeSlot {
   bottom?: number;
   /** Centre the badge horizontally on this x (overrides left / right). */
   centerX?: number;
+  maxWidth?: number;
 }
 
 /** Glass seat badge height, CSS px (single-line dense badge). */
@@ -228,19 +229,39 @@ export function desktopBadgeSlots(
   };
 }
 
+/** The status pill at its widest ("HAND 12 | 100 / 173"), CSS px. */
+const LANDSCAPE_STATUS_W = 178;
+/** `ReplaySeatBadge`'s own limit when dense. */
+const LANDSCAPE_BADGE_MAX_W = 150;
+
 /**
  * Landscape seat badges pin like the match's: the far badge shares the
  * chrome row at the top centre (the far wall's top edge sits just under
  * the row), the side badges tuck into the top corners under the chrome
- * — the right one below the root fullscreen prompt.
+ * — the right one below the root fullscreen prompt. Below ≈ 800 px of
+ * width the row's four buttons reach past the centre, so the far badge
+ * steps left between them and the status pill.
  */
 export function landscapeBadgeSlots(
   width: number,
   chrome: ReplayChrome,
   insets: Insets,
 ): { top: BadgeSlot; left: BadgeSlot; right: BadgeSlot } {
+  const from = chrome.pad + insets.left + LANDSCAPE_STATUS_W + 8;
+  const to =
+    width -
+    (chrome.pad + insets.right + chrome.fullscreenReserve) -
+    (4 * chrome.chromeH + 3 * 8) -
+    8;
+  const centerX = Math.round(
+    Math.min(width / 2, Math.max((from + to) / 2, to - LANDSCAPE_BADGE_MAX_W / 2)),
+  );
   return {
-    top: { centerX: Math.round(width / 2), top: chrome.chromeTop + 2 },
+    top: {
+      centerX,
+      top: chrome.chromeTop + 2,
+      maxWidth: 2 * Math.min(centerX - from, to - centerX),
+    },
     left: { left: chrome.pad + insets.left, top: chrome.chromeTop + chrome.chromeH + 14 },
     right: { right: chrome.pad + insets.right, top: chrome.chromeTop + 76 },
   };

@@ -61,6 +61,7 @@ const readNoClaims = () => false;
  * small "tap for fullscreen" button in the corner whenever:
  *
  *   - the platform is web (no DOM on native targets),
+ *   - the browser can put a page in fullscreen (Safari on iPhone can't),
  *   - the viewport is in landscape orientation (via `useIsLandscape`,
  *     the shared matchMedia-based hook — see CLAUDE.md's "Orientation"
  *     convention),
@@ -122,6 +123,7 @@ export function FullscreenPrompt({ inline = false }: { inline?: boolean } = {}) 
 
   if (Platform.OS !== 'web') return null;
   if (typeof document === 'undefined') return null;
+  if (!fullscreenRequest()) return null;
   if (!isLandscape) return null;
   if (height >= 600) return null;
   if (inFullscreen) return null;
@@ -206,8 +208,8 @@ export function FullscreenPrompt({ inline = false }: { inline?: boolean } = {}) 
           alignSelf: inline ? 'center' : 'flex-end',
           paddingHorizontal: glass ? 9 : 6,
           paddingVertical: glass ? 3 : 2,
-          opacity: pressed ? 0.55 : glass ? 1 : 0.85,
-          backgroundColor: glass ? GLASS_PROMPT.dismissBg : 'rgba(0,0,0,0.35)',
+          opacity: pressed ? 0.55 : 1,
+          backgroundColor: glass ? GLASS_PROMPT.dismissBg : 'rgba(0,0,0,0.62)',
           borderWidth: glass ? 1 : 0,
           borderColor: glass ? 'rgba(255,255,255,0.12)' : 'transparent',
           borderRadius: glass ? 999 : 5,
@@ -243,12 +245,13 @@ function isWebFullscreen(): boolean {
   return Boolean(d.fullscreenElement ?? d.webkitFullscreenElement);
 }
 
-function requestWebFullscreen() {
-  if (typeof document === 'undefined') return;
+function fullscreenRequest(): (() => Promise<void>) | undefined {
   const el = document.documentElement as FullscreenElement;
-  const req = el.requestFullscreen ?? el.webkitRequestFullscreen;
-  if (!req) return;
-  req.call(el).catch((e) => {
+  return (el.requestFullscreen ?? el.webkitRequestFullscreen)?.bind(el);
+}
+
+function requestWebFullscreen() {
+  fullscreenRequest()?.().catch((e) => {
     // Most failures are the user denying the permission prompt — log
     // and move on. The button stays mounted so they can retry.
     console.warn('fullscreen request failed', e);

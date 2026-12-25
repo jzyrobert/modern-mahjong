@@ -106,6 +106,30 @@ test.describe('Lobby mode cards', () => {
     expect(squeezed).toEqual([]);
   });
 
+  test('sideways, the fullscreen offer covers no lobby button', async ({ page }) => {
+    await page.setViewportSize({ width: 667, height: 375 });
+    await page.goto('/');
+    await expect(page.getByRole('button', { name: 'Enter fullscreen' })).toBeVisible();
+    for (const id of ['lobby-stats-button', 'lobby-settings-button']) {
+      const button = (await page.getByTestId(id).boundingBox())!;
+      const offer = (await page.getByRole('button', { name: 'Enter fullscreen' }).boundingBox())!;
+      expect(button.x + button.width).toBeLessThanOrEqual(offer.x);
+    }
+  });
+
+  test('no fullscreen offer in a browser that cannot do it', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.assign(Element.prototype, {
+        requestFullscreen: undefined,
+        webkitRequestFullscreen: undefined,
+      });
+    });
+    await page.setViewportSize({ width: 667, height: 375 });
+    await page.goto('/');
+    await expect(page.getByTestId('lobby-settings-button')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Enter fullscreen' })).toHaveCount(0);
+  });
+
   test('cards lay out in rows at desktop width', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto('/');
