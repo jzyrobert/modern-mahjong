@@ -50,7 +50,7 @@ export function splitFramesByHand(frames: readonly ReplayFrameLike[]): ReplayFra
  * are placeholders, and that the walls are too whenever any hand is.
  */
 export function recordedSeats(hand: readonly ReplayFrameLike[]): readonly Seat[] {
-  // A kong waiting to be robbed leaves the view one placeholder short.
+  // While a kong can be robbed, its real tile (a duplicate in older recordings) breaks that order.
   const deal = hand.find(
     ({ state }) =>
       state.phase !== 'waiting' && state.phase !== 'resolved' && !state.pendingPromotedGang,

@@ -62,9 +62,8 @@ export function projectStateFor(
       for (const t of state.hands[s]) visibleIds.add(tileId(t));
     }
   }
-  if (state.pendingPromotedGang) {
-    visibleIds.add(tileId(state.pendingPromotedGang.tile));
-  }
+  const robbable = state.pendingPromotedGang;
+  if (robbable) visibleIds.add(tileId(robbable.tile));
 
   // Deterministic canonical pool of all 136 tile IDs not already publicly visible.
   // Depends ONLY on public information, revealing zero bits about hidden hands/wall.
@@ -88,6 +87,14 @@ export function projectStateFor(
           m.kind === 'gang-concealed' ? { ...m, tiles: takeHidden(m.tiles.length) } : m,
         );
 
+  const projectHand = (seat: Seat): Tile[] => {
+    const hand = state.hands[seat];
+    if (revealAllHands || viewer === seat) return hand;
+    // A kong tile that can be robbed is public, but where it stands in the hand is not.
+    if (robbable?.seat === seat) return [...takeHidden(hand.length - 1), robbable.tile];
+    return takeHidden(hand.length);
+  };
+
   const deadWall = takeHidden(state.deadWall.length);
   const wall = takeHidden(state.wall.length);
   const melds: Record<Seat, GameState['melds'][Seat]> = {
@@ -97,10 +104,10 @@ export function projectStateFor(
     3: projectMelds(3),
   };
   const hands: Record<Seat, Tile[]> = {
-    0: revealAllHands || viewer === 0 ? state.hands[0] : takeHidden(state.hands[0].length),
-    1: revealAllHands || viewer === 1 ? state.hands[1] : takeHidden(state.hands[1].length),
-    2: revealAllHands || viewer === 2 ? state.hands[2] : takeHidden(state.hands[2].length),
-    3: revealAllHands || viewer === 3 ? state.hands[3] : takeHidden(state.hands[3].length),
+    0: projectHand(0),
+    1: projectHand(1),
+    2: projectHand(2),
+    3: projectHand(3),
   };
 
   let pendingClaims = state.pendingClaims;
