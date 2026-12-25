@@ -83,11 +83,6 @@ const SAME_IN_EVERY_LANGUAGE: [file: RegExp, text: RegExp, reason: string][] = [
     /^(Tried|\(no host\)|Make sure|pnpm .* dev|is running, or set EXPO_PUBLIC_SERVER_URL\.)$/,
     'advice for developers, which only a development build shows',
   ],
-  [
-    /^ui\/menu\/(LessonPicker|Lobby|MobileLobby)\.tsx$/,
-    /\blessons?\b|swipe for more$|^(Replay|Start)$/,
-    'the interactive lessons, which are in English throughout',
-  ],
 ];
 
 describe('screens outside a match', () => {
