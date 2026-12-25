@@ -1,5 +1,5 @@
 import type { GameState, Seat } from '@mahjong/game-logic';
-import type { MatchStats } from '@mahjong/match-session';
+import { type MatchStats, isMatchComplete } from '@mahjong/match-session';
 import { safeStorage } from '../safeStorage';
 import type { LobbyState } from './game';
 
@@ -8,7 +8,8 @@ import type { LobbyState } from './game';
  * server snapshot to fall back on (it's an in-process bot loop), so
  * the only way `/match` can rebuild the engine after a reload is to
  * mirror the live state to localStorage on every `setState` /
- * `setLobby` and rehydrate from there on the next mount.
+ * `setLobby` and rehydrate from there on the next mount. The lobby
+ * offers the match again when the app was closed in the middle of it.
  *
  * We persist the engine `state`, the lobby projection, the local seat
  * (`you`), and the hand results behind the final standings. Bot skills
@@ -50,6 +51,16 @@ export function readSoloSnapshot(): SoloSnapshot | null {
   } catch {
     return null;
   }
+}
+
+/** The saved match if there is something left to play in it, for the lobby to offer. */
+export function readUnfinishedSolo(): SoloSnapshot | null {
+  const snap = readSoloSnapshot();
+  // App versions that did not save `matchStats` saved tutorial lessons as matches.
+  if (!snap?.matchStats || snap.state.phase === 'waiting' || isMatchComplete(snap.state)) {
+    return null;
+  }
+  return snap;
 }
 
 export function clearSoloSnapshot(): void {

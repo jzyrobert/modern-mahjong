@@ -324,7 +324,7 @@ const EN = {
   saveMatch: 'Save this match',
   saveMatchHint: 'Records this match to your replay library.',
   autoRecordOn: 'Auto-record: on',
-  autoRecordOnHint: 'Every match auto-saves on teardown. Tap to disable.',
+  autoRecordOnHint: 'Every match is saved after each hand. Tap to disable.',
   autoRecordOff: 'Auto-record: off',
   autoRecordOffHint: 'Future matches save only if you tap "Save this match".',
 
@@ -659,7 +659,7 @@ const ZH_HK: MatchMessages = {
   saveMatch: '儲存這場對局',
   saveMatchHint: '將這場對局記錄到對局回放。',
   autoRecordOn: '自動儲存回放：開',
-  autoRecordOnHint: '每場對局結束後自動儲存。輕觸關閉。',
+  autoRecordOnHint: '每打完一局便自動儲存。輕觸關閉。',
   autoRecordOff: '自動儲存回放：關',
   autoRecordOffHint: '只有按下「儲存這場對局」才會儲存。',
 
@@ -986,7 +986,7 @@ const ZH_HANS: MatchMessages = {
   saveMatch: '保存这场对局',
   saveMatchHint: '将这场对局记录到对局回放。',
   autoRecordOn: '自动保存回放：开',
-  autoRecordOnHint: '每场对局结束后自动保存。点击关闭。',
+  autoRecordOnHint: '每打完一局便自动保存。点击关闭。',
   autoRecordOff: '自动保存回放：关',
   autoRecordOffHint: '只有按下“保存这场对局”才会保存。',
 

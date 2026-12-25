@@ -87,6 +87,25 @@ test.describe('Lobby mode cards', () => {
     await expectFanClearOfTitle(page);
   });
 
+  test('a phone held sideways has room for the label of every practice button', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 667, height: 375 });
+    await page.goto('/');
+    const card = page.getByTestId('mode-practice');
+    await expect(card.getByRole('button', { name: 'Play vs bots' })).toBeVisible();
+    const squeezed = await card.evaluate((c) => {
+      const holds = (outer: Element, inner: Element) => {
+        const [o, i] = [outer.getBoundingClientRect(), inner.getBoundingClientRect()];
+        return i.left >= o.left && i.right <= o.right && i.top >= o.top && i.bottom <= o.bottom;
+      };
+      return Array.from(c.querySelectorAll('[role="button"]'))
+        .filter((button) => !holds(c, button) || !holds(button, button.firstElementChild!))
+        .map((button) => button.textContent);
+    });
+    expect(squeezed).toEqual([]);
+  });
+
   test('cards lay out in rows at desktop width', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto('/');

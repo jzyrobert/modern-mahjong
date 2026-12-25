@@ -62,6 +62,8 @@ const SHARD_1_SPECS = [
 const SHARD_2_SPECS = [
   'match-reload-stranded.spec.ts',
   'overlay-portrait.spec.ts',
+  // A solo match resumed from the lobby (~40 s).
+  'resume-match.spec.ts',
   'replay-screenshot-landscape.spec.ts',
   'wave6-features.spec.ts',
   'wave1415-features.spec.ts',

@@ -54,6 +54,7 @@ import { replaySubtitleFor, summariseReplays } from './replaySubtitle';
 import { HOVER_TRANSITION, MENU, TYPE, glass } from './theme';
 import { useLanHost } from './useLanHost';
 import { useMenuOccluder } from './useMenuOccluder';
+import { useResumeMatch } from './useResumeMatch';
 
 /**
  * Phone-class lobby. Portrait: sticky glass app bar (identity pill +
@@ -133,6 +134,7 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
   const lobbyFaanMin = useGame((s) => s.settings.lobbyRulePrefs.faanMin);
   const inviteHandledRef = useRef(false);
   const { canHostLan, hostStatus, hostError, onHostLan } = useLanHost(transport);
+  const resumeMatch = useResumeMatch();
 
   const onQuickMatch = async () => {
     if (quickMatching) return;
@@ -358,6 +360,14 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
     </ModeCard>
   );
 
+  const PlayButton = resumeMatch ? GlassButton : GoldButton;
+  const mainButton = {
+    size: isLandscape ? 'sm' : 'md',
+    full: !isLandscape,
+    style: isLandscape ? { flex: 1, minHeight: 40 } : undefined,
+    occlude: true,
+  } as const;
+
   const practiceCard = (
     <ModeCard
       accent
@@ -377,21 +387,17 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
         offline.
       </Text>
       {isLandscape ? <View style={{ flex: 1 }} /> : null}
-      <View
-        style={{
-          flexDirection: isLandscape ? 'row' : 'column',
-          gap: 6,
-        }}
-      >
-        <GoldButton
-          size={isLandscape ? 'sm' : 'md'}
-          onPress={transport.joinSolo}
-          full={!isLandscape}
-          style={isLandscape ? { flex: 1, minHeight: 40 } : undefined}
-          occlude
-        >
-          {t.playVsBots}
-        </GoldButton>
+      <View style={{ gap: 6 }}>
+        <View style={{ flexDirection: isLandscape ? 'row' : 'column', gap: 6 }}>
+          {resumeMatch ? (
+            <GoldButton {...mainButton} testID="resume-match-button" onPress={resumeMatch}>
+              {t.resumeMatch}
+            </GoldButton>
+          ) : null}
+          <PlayButton {...mainButton} onPress={transport.joinSolo}>
+            {t.playVsBots}
+          </PlayButton>
+        </View>
         <View style={{ flexDirection: 'row', gap: 6 }}>
           <GlassButton
             size={isLandscape ? 'sm' : 'md'}

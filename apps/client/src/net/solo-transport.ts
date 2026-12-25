@@ -118,6 +118,8 @@ interface SoloOptions {
   seedState?: GameState;
   /** Hand results so far, for the final standings of a resumed match. */
   matchStats?: MatchStats | undefined;
+  /** What the bots of a resumed match are called. A seat left out gets a random name. */
+  botNames?: Partial<Record<1 | 2 | 3, string>>;
 }
 
 /** Surface the live solo transport supports — extends the base
@@ -210,19 +212,15 @@ export function createSoloTransport(opts: SoloOptions): Transport & SoloTranspor
     2: initialSkills[1],
     3: initialSkills[2],
   };
-  // Random first-name per bot seat, chosen once at transport creation
+  // Random first-name per bot seat, chosen once per match
   // and held stable across `setBotSkill` calls — the seat keeps the
   // same character even when the host swaps its difficulty between
   // hands. The user's own displayName is fed into the taken-set so
   // the bot pool never collides with the seated human's name.
-  const botName1 = pickRandomBotName([opts.displayName]);
-  const botName2 = pickRandomBotName([opts.displayName, botName1]);
-  const botName3 = pickRandomBotName([opts.displayName, botName1, botName2]);
-  const botNames: Record<1 | 2 | 3, string> = {
-    1: botName1,
-    2: botName2,
-    3: botName3,
-  };
+  const botNames = { 1: '', 2: '', 3: '', ...opts.botNames };
+  for (const seat of [1, 2, 3] as const) {
+    botNames[seat] ||= pickRandomBotName([opts.displayName, ...Object.values(botNames)]);
+  }
   const bots: Record<Seat, Bot<AnyBotKind> | null> = {
     0: null,
     1: withTestScript(1, allBots[botKinds[1]]),

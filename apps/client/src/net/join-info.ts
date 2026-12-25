@@ -12,7 +12,8 @@
 export type JoinInfo =
   | { kind: 'online'; code: string; spectate?: boolean }
   | { kind: 'lan'; hostUrl: string; code: string }
-  | { kind: 'solo' };
+  /** `lesson` while the hand on the table is one that a tutorial lesson set up. */
+  | { kind: 'solo'; lesson?: boolean };
 
 /** The match code we stamp into the recorder header for a given join.
  *  Solo sessions don't have a server-assigned code, so they all share

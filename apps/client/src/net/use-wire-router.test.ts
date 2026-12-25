@@ -1,10 +1,11 @@
-import { DEFAULT_RULES, type Tile, emptyState } from '@mahjong/game-logic';
+import { DEFAULT_RULES, type GameState, type Tile, emptyState } from '@mahjong/game-logic';
 import { emptyMatchStats } from '@mahjong/match-session';
-import type { ServerMessage } from '@mahjong/protocol';
+import type { PublicPlayer, ServerMessage } from '@mahjong/protocol';
 import { type ReactElement, act, createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getMessages } from '../i18n';
 import { useRecorder } from '../replay/recorder';
+import { listHeaders } from '../replay/storage';
 import { useGame } from '../state/game';
 import { useTutorial } from '../state/tutorial';
 import { activeDvrFrame, createSpectatorDvr, stepBackward } from '../ui/match/spectatorDvr';
@@ -105,7 +106,9 @@ describe('useWireRouter', () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     vi.clearAllMocks();
     useGame.getState().reset();
-    useGame.setState((s) => ({ settings: { ...s.settings, locale: 'en' } }));
+    useGame.setState((s) => ({
+      settings: { ...s.settings, locale: 'en', autoRecordReplays: false },
+    }));
     useRecorder.getState().finalizeMatch(false, 50);
     useTutorial.getState().dismiss();
     clearAllReconnectTokens();
@@ -120,6 +123,7 @@ describe('useWireRouter', () => {
     });
     container.remove();
     vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   async function mount(props: HarnessProps) {
@@ -187,6 +191,138 @@ describe('useWireRouter', () => {
     });
 
     expect(saveSoloSnapshotMock).toHaveBeenCalledWith(expect.objectContaining({ matchStats }));
+  });
+
+  it('leaves the hand of a lesson out of the saved match, and saves the hands played after it', async () => {
+    const { transport, emit } = createMockTransport();
+    const reconnectInfoRef = { current: { kind: 'solo', lesson: true } as JoinInfo | null };
+    await mount({
+      transport,
+      reconnectInfoRef,
+      lastMeaningfulClaimRef: { current: 0 },
+      claimRaceWindowMs: 4_000,
+      teardown: vi.fn(),
+    });
+    const state: GameState = { ...emptyState(DEFAULT_RULES), phase: 'turn' };
+
+    useTutorial.getState().begin('basics');
+    await act(async () => {
+      emit({ t: 'state', state, you: 0 });
+      emit({ t: 'lobby', players: [], host: null, rules: DEFAULT_RULES });
+      emit({ t: 'delta', state, events: [{ t: 'drew', seat: 0, tile: TILE_1M }] });
+    });
+    useTutorial.getState().dismiss();
+    await act(async () =>
+      emit({ t: 'delta', state, events: [{ t: 'discarded', seat: 0, tile: TILE_1M }] }),
+    );
+    expect(saveSoloSnapshotMock).not.toHaveBeenCalled();
+
+    await act(async () => emit({ t: 'delta', state, events: [{ t: 'handStarted', seed: 2 }] }));
+    expect(saveSoloSnapshotMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('records each hand as it ends, and a rematch as a match of its own', async () => {
+    localStorage.clear();
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    useGame.setState((s) => ({ settings: { ...s.settings, autoRecordReplays: true } }));
+    const { transport, emit } = createMockTransport();
+    await mount({
+      transport,
+      reconnectInfoRef: { current: { kind: 'online', code: 'ABCDE' } },
+      lastMeaningfulClaimRef: { current: 0 },
+      claimRaceWindowMs: 4_000,
+      teardown: vi.fn(),
+    });
+    const table = (over: Partial<GameState>): GameState => ({
+      ...emptyState({ ...DEFAULT_RULES, matchLength: 'east' }),
+      phase: 'turn',
+      dealer: 3,
+      roundStartDealer: 0,
+      ...over,
+    });
+    const win = { tile: TILE_1M, selfDraw: false, faan: 3, breakdown: [] };
+    const alice: PublicPlayer = {
+      playerId: 'p0',
+      displayName: 'Alice',
+      seat: 0,
+      connected: true,
+      isBot: false,
+    };
+    const saved = () => listHeaders().map((h) => [h.finalScoreboard[0], h.players[0]?.displayName]);
+
+    await act(async () => {
+      emit({ t: 'state', state: table({ seed: 1 }), you: 0 });
+      emit({ t: 'lobby', players: [alice], host: 'p0', rules: DEFAULT_RULES });
+      emit({
+        t: 'delta',
+        state: table({
+          seed: 1,
+          phase: 'resolved',
+          lastResult: { kind: 'win', winner: 0, from: 3, ...win },
+          scoreboard: { 0: 8, 1: 0, 2: 0, 3: -8 },
+        }),
+        events: [{ t: 'won', seat: 0, from: 3, ...win }],
+      });
+    });
+    vi.advanceTimersByTime(0);
+    // Nobody left: this is what is there if the app is closed now.
+    expect(saved()).toEqual([[8, 'Alice']]);
+
+    const rematch = table({ seed: 2, dealer: 0 });
+    await act(async () => {
+      emit({ t: 'delta', state: rematch, events: [{ t: 'handStarted', seed: 2 }] });
+      emit({
+        t: 'delta',
+        state: {
+          ...rematch,
+          phase: 'resolved',
+          lastResult: { kind: 'win', winner: 3, from: 0, ...win },
+          scoreboard: { 0: -4, 1: 0, 2: 0, 3: 4 },
+        },
+        events: [{ t: 'won', seat: 3, from: 0, ...win }],
+      });
+    });
+    vi.advanceTimersByTime(0);
+    expect(saved()).toEqual([
+      [-4, 'Alice'],
+      [8, 'Alice'],
+    ]);
+    expect(listHeaders().map((h) => h.handsPlayed)).toEqual([1, 0]);
+  });
+
+  it('starts a new recording when the rematch began while this client was away', async () => {
+    const { transport, emit } = createMockTransport();
+    await mount({
+      transport,
+      reconnectInfoRef: { current: { kind: 'online', code: 'ABCDE' } },
+      lastMeaningfulClaimRef: { current: 0 },
+      claimRaceWindowMs: 4_000,
+      teardown: vi.fn(),
+    });
+    const over: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, matchLength: 'east' }),
+      phase: 'resolved',
+      seed: 1,
+      dealer: 3,
+      roundStartDealer: 0,
+      lastResult: {
+        kind: 'win',
+        winner: 1,
+        from: 3,
+        tile: TILE_1M,
+        selfDraw: false,
+        faan: 3,
+        breakdown: [],
+      },
+    };
+    await act(async () => emit({ t: 'state', state: over, you: 0 }));
+    const finished = useRecorder.getState().draft?.header.id;
+    const next: GameState = { ...emptyState(over.rules), phase: 'turn', seed: 2 };
+    await act(async () => emit({ t: 'state', state: next, you: 0 }));
+
+    const { header, frames } = useRecorder.getState().draft!;
+    expect(header.id).not.toBe(finished);
+    expect(frames.map((f) => f.events)).toEqual([[], [{ t: 'handStarted', seed: 2 }]]);
   });
 
   it('triggers sound cues, draw animation, auto-discard suppression, and claim announcements on delta', async () => {

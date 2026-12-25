@@ -49,6 +49,7 @@ import {
 import { MENU, TYPE } from './theme';
 import { useLanHost } from './useLanHost';
 import { useMenuOccluder } from './useMenuOccluder';
+import { useResumeMatch } from './useResumeMatch';
 
 /**
  * Top-level menu screen (route `/`). Phone-class viewports (either
@@ -97,6 +98,8 @@ function DesktopLobby() {
   const lobbyFaanMin = useGame((s) => s.settings.lobbyRulePrefs.faanMin);
   const inviteHandledRef = useRef(false);
   const { canHostLan, hostStatus, hostError, onHostLan } = useLanHost(transport);
+  const resumeMatch = useResumeMatch();
+  const PlayButton = resumeMatch ? GlassButton : GoldButton;
 
   const onQuickMatch = async () => {
     if (quickMatching) return;
@@ -286,9 +289,14 @@ function DesktopLobby() {
         <Pill>{BOT_LABELS.simple}</Pill>
         <Pill>{BOT_LABELS.passive}</Pill>
       </View>
-      <GoldButton full onPress={transport.joinSolo} occlude>
+      {resumeMatch ? (
+        <GoldButton full testID="resume-match-button" onPress={resumeMatch} occlude>
+          {t.resumeMatch}
+        </GoldButton>
+      ) : null}
+      <PlayButton full onPress={transport.joinSolo} occlude>
         {t.playVsBots}
-      </GoldButton>
+      </PlayButton>
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <GlassButton
           style={{ flex: 1 }}

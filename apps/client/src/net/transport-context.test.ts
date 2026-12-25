@@ -8,6 +8,7 @@ import MatchRoute from '../../app/match';
 import { useRecorder } from '../replay/recorder';
 import { listHeaders } from '../replay/storage';
 import { useGame } from '../state/game';
+import { readSoloSnapshot, readUnfinishedSolo } from '../state/solo-persist';
 import { LESSONS, useTutorial } from '../state/tutorial';
 import { BACKOFF_MAX_RETRIES } from './reconnect-backoff';
 import { clearAllReconnectTokens } from './reconnect-token';
@@ -311,6 +312,79 @@ describe('TransportProvider', () => {
     });
     expect(listHeaders().map((h) => h.matchCode)).toEqual(['ABCDE']);
     expect(useRecorder.getState().draft).toBeNull();
+  });
+
+  describe('a solo match whose page was closed', () => {
+    const botNames = () =>
+      useGame
+        .getState()
+        .lobby?.players.slice(1)
+        .map((p) => p.displayName);
+
+    /** Start a match against bots, deal, and close the page. */
+    const playAndClose = async (rules: Partial<GameState['rules']> = {}) => {
+      await step(() => net.joinSolo());
+      await step(() => net.send({ t: 'setRules', rules }));
+      await step(() => net.send({ t: 'startHand', seed: 5, dealer: 0 }));
+      const { state, lobby } = useGame.getState();
+      await act(async () => root.unmount());
+      useGame.getState().reset();
+      useRecorder.setState({ draft: null, savedThisMatch: false });
+      const { createRoot } = (await import('react-dom/client' as string)) as {
+        createRoot: (el: Element) => ReactDomRoot;
+      };
+      root = createRoot(document.createElement('div'));
+      await act(async () => mount());
+      return { state: state!, lobby: lobby! };
+    };
+
+    it('goes on with the same opponents', async () => {
+      const { lobby } = await playAndClose();
+      await step(() => net.joinSoloResume(readUnfinishedSolo()!));
+      expect(botNames()).toEqual(lobby.players.slice(1).map((p) => p.displayName));
+      expect(readSoloSnapshot()?.lobby.players).toEqual(lobby.players);
+    });
+
+    it('gives the player a full turn before it plays for them', async () => {
+      const { state } = await playAndClose({ turnTimeoutMs: 30_000 });
+      expect(state).toMatchObject({ phase: 'turn', turn: 0 });
+      await wait(3_600_000);
+      await step(() => net.joinSoloResume(readUnfinishedSolo()!));
+
+      expect(useGame.getState().state?.turnDeadlineMs).toBe(Date.now() + 30_000);
+      await wait(29_000);
+      expect(useGame.getState().state?.discardOrder).toEqual([]);
+      await wait(2_000);
+      expect(useGame.getState().state?.discardOrder).not.toEqual([]);
+    });
+
+    it('leaves a recording that hands played after a lesson do not continue', async () => {
+      const match = {
+        state: inPlay(),
+        you: 0 as const,
+        matchCode: 'SOLO',
+        joinKind: 'solo' as const,
+        rules: DEFAULT_RULES,
+      };
+      useRecorder.getState().startMatch(match);
+      useRecorder.getState().saveExplicit(50);
+      await step(() => net.joinSoloTutorial('basics'));
+      useRecorder.getState().startMatch({ ...match, state: { ...inPlay(), seed: 2 } });
+      expect(useRecorder.getState().draft?.frames).toHaveLength(1);
+    });
+
+    it('is not a lesson', async () => {
+      await step(() => net.joinSoloTutorial('basics'), 60_000);
+      expect(useGame.getState().state?.phase).toBe('turn');
+      expect(readSoloSnapshot()).toBeNull();
+      await step(() => useTutorial.getState().dismiss());
+      await step(
+        () => net.send({ t: 'discard', seat: 0, tile: useGame.getState().state!.hands[0][0]! }),
+        60_000,
+      );
+      expect(useGame.getState().state?.discardOrder).not.toEqual([]);
+      expect(readSoloSnapshot()).toBeNull();
+    });
   });
 
   it('shows a finished solo match its standings again after a reload', async () => {

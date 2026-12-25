@@ -39,6 +39,7 @@ export interface MessageCatalog {
   browseOpenLobbies: string;
   quickMatch: string;
   playVsBots: string;
+  resumeMatch: string;
   joinLanMatch: string;
   hostLanMatch: string;
   openLibrary: string;
@@ -486,6 +487,7 @@ const EN: MessageCatalog = {
   browseOpenLobbies: 'Browse open lobbies',
   quickMatch: 'Quick Match',
   playVsBots: 'Play vs bots',
+  resumeMatch: 'Resume match',
   joinLanMatch: 'Join LAN match',
   hostLanMatch: 'Host LAN match',
   openLibrary: 'Open library',
@@ -837,7 +839,7 @@ const EN: MessageCatalog = {
   replayNotSavedNotice:
     'The replay of that match was not saved because storage is full or blocked. Deleting old replays makes room.',
   replayPartlySavedNotice:
-    'The replay of that match stops where you last saved it, because storage is full. Deleting old replays makes room.',
+    'The replay of that match stops where it was last saved, because storage is full. Deleting old replays makes room.',
   calcSituationalLabel: 'Situational bonuses',
   calcLastTile: 'Last tile',
   calcRobbingKong: 'Robbing kong',
@@ -919,6 +921,7 @@ const ZH_HK: MessageCatalog = {
   browseOpenLobbies: '瀏覽公開房間',
   quickMatch: '快速配對',
   playVsBots: '開始練習',
+  resumeMatch: '繼續對局',
   joinLanMatch: '加入區域網對局',
   hostLanMatch: '建立區域網房間',
   openLibrary: '開啟回放庫',
@@ -1258,7 +1261,7 @@ const ZH_HK: MessageCatalog = {
   replaysImportCorruptCompactError: '壓縮回放檔案已損毀或格式無效。',
   replayNotSavedNotice: '儲存空間已滿或被封鎖，剛才那場對局的回放未能儲存。刪除舊回放可騰出空間。',
   replayPartlySavedNotice:
-    '儲存空間已滿，剛才那場對局的回放只保留到你上次儲存為止。刪除舊回放可騰出空間。',
+    '儲存空間已滿，剛才那場對局的回放只保留到上次儲存為止。刪除舊回放可騰出空間。',
   calcSituationalLabel: '特殊條件',
   calcLastTile: '海底 / 河底',
   calcRobbingKong: '搶槓',
@@ -1337,6 +1340,7 @@ const ZH_HANS: MessageCatalog = {
   browseOpenLobbies: '浏览公开房间',
   quickMatch: '快速匹配',
   playVsBots: '开始人机练习',
+  resumeMatch: '继续对局',
   joinLanMatch: '加入局域网对局',
   hostLanMatch: '创建局域网房间',
   openLibrary: '打开回放库',
@@ -1677,7 +1681,7 @@ const ZH_HANS: MessageCatalog = {
   replaysImportCorruptCompactError: '压缩回放文件已损坏或格式无效。',
   replayNotSavedNotice: '存储空间已满或被禁用，刚才那场对局的回放未能保存。删除旧回放可腾出空间。',
   replayPartlySavedNotice:
-    '存储空间已满，刚才那场对局的回放只保留到你上次保存为止。删除旧回放可腾出空间。',
+    '存储空间已满，刚才那场对局的回放只保留到上次保存为止。删除旧回放可腾出空间。',
   calcSituationalLabel: '特殊条件',
   calcLastTile: '海底 / 河底',
   calcRobbingKong: '抢杠',

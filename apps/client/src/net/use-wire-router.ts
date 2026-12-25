@@ -73,6 +73,8 @@ export function useWireRouter({
   const recorderOnDelta = useRecorder((s) => s.onDelta);
   const recorderOnState = useRecorder((s) => s.onState);
   const recorderOnLobby = useRecorder((s) => s.onLobby);
+  const recorderSplitAtRematch = useRecorder((s) => s.splitAtRematch);
+  const recorderSaveHand = useRecorder((s) => s.saveHand);
 
   useEffect(() => {
     if (!transport) return;
@@ -131,6 +133,8 @@ export function useWireRouter({
             });
             recorderStarted = true;
           } else if (recorderStarted) {
+            const { autoRecordReplays, replayQuota } = useGame.getState().settings;
+            recorderSplitAtRematch(m.state, autoRecordReplays, replayQuota);
             recorderOnState(m.state);
           }
           break;
@@ -138,10 +142,17 @@ export function useWireRouter({
         case 'delta': {
           setState(m.state);
           appendEvents(m.events);
+          const { you, lobby, settings } = useGame.getState();
+          recorderSplitAtRematch(m.state, settings.autoRecordReplays, settings.replayQuota);
           recorderOnDelta(m.events, m.state);
+          const join = reconnectInfoRef.current;
           if (useTutorial.getState().active === null) {
-            const { you, lobby } = useGame.getState();
-            statsOnEvents(reconnectInfoRef.current, m.events, m.state, you, lobby?.players ?? []);
+            statsOnEvents(join, m.events, m.state, you, lobby?.players ?? []);
+            // The next hand after a lesson is the player's own.
+            const nextHand = m.events.some((e) => e.t === 'handStarted');
+            if (nextHand && join?.kind === 'solo' && join.lesson) {
+              reconnectInfoRef.current = { kind: 'solo' };
+            }
           }
           // Suppress the draw popup for any seat whose `drew` is
           // immediately followed by their own `discarded` in the same
@@ -233,7 +244,11 @@ export function useWireRouter({
           pushChat({ from: m.from, text: m.text, ts: m.ts });
           return;
       }
-      if (isStateUpdate) persistSoloIfActive(reconnectInfoRef.current, transport);
+      if (isStateUpdate) {
+        persistSoloIfActive(reconnectInfoRef.current, transport);
+        const { autoRecordReplays, replayQuota } = useGame.getState().settings;
+        recorderSaveHand(autoRecordReplays, replayQuota);
+      }
     });
   }, [
     transport,
@@ -250,6 +265,8 @@ export function useWireRouter({
     recorderOnState,
     recorderOnDelta,
     recorderOnLobby,
+    recorderSplitAtRematch,
+    recorderSaveHand,
     reconnectInfoRef,
     lastMeaningfulClaimRef,
     claimRaceWindowMs,
@@ -260,12 +277,13 @@ export function useWireRouter({
  *  `/match?solo=1` can rebuild the bot loop from the persisted
  *  snapshot — see `apps/client/src/state/solo-persist.ts` and
  *  `apps/client/app/match.tsx`. Online + LAN have their own
- *  server-side rebind, so they skip this entirely. */
+ *  server-side rebind, so they skip this entirely, and the hand of a
+ *  lesson is no match to come back to. */
 function persistSoloIfActive(
   join: JoinInfo | null,
   transport: Transport & Partial<SoloTransportControls>,
 ): void {
-  if (join?.kind !== 'solo') return;
+  if (join?.kind !== 'solo' || join.lesson) return;
   const { state, lobby, you } = useGame.getState();
   if (state === null || lobby === null || you === null) return;
   saveSoloSnapshot({ state, lobby, you, matchStats: transport.matchStats?.() });
