@@ -9,10 +9,9 @@ import { expect, test } from './_helpers';
  *      `mahjong-replay-*.json` and parses as a valid version-1 replay envelope with `frames`.
  *   2. Replay Danger Card + Opponent Tenpai Pressure Meters (`ReplayDangerCard.tsx`):
  *      opens a seeded 2-hand replay in `/replays`, toggles `toggle-replay-danger`,
- *      scrubs through mid/late hand positions on the timeline, verifies
- *      `replay-danger-overlay` renders cleanly (and validates `replay-opponent-threats`
- *      pressure meters whenever an opponent reaches elevated/critical pressure)
- *      with zero console or page errors.
+ *      scrubs to frames where opponents are close to winning and verifies the
+ *      `replay-opponent-threats` pressure meters, and to one where nobody is and
+ *      verifies they are gone, with zero console or page errors.
  */
 
 test.describe('Wave 20 features: local replay .json download & opponent pressure danger card', () => {
@@ -118,18 +117,22 @@ test.describe('Wave 20 features: local replay .json download & opponent pressure
     await expect(overlay).toBeVisible();
     await expect(overlay.getByText('Danger map', { exact: true })).toBeVisible();
 
-    // Scrub across mid/late positions on the timeline where exposed melds & low-wall pressure develop.
-    const box = await timeline.boundingBox();
-    if (!box) throw new Error('Replay timeline has no bounding box');
-    for (const frac of [0.35, 0.55, 0.78]) {
-      await page.mouse.click(box.x + box.width * frac, box.y + box.height / 2);
-      await page.waitForTimeout(120);
+    const scrubTo = async (fraction: number) => {
+      const box = await timeline.boundingBox();
+      if (!box) throw new Error('Replay timeline has no bounding box');
+      await page.mouse.click(box.x + box.width * fraction, box.y + box.height / 2);
+    };
+    // This replay has opponents under pressure late in each hand: from 38 % to
+    // 49 % of the timeline, and from 89 % to the end. At 55 % hand 2 has just begun.
+    const threats = page.getByTestId('replay-opponent-threats');
+    for (const lateInHand of [0.44, 0.94]) {
+      await scrubTo(lateInHand);
+      await expect(threats.getByText('Opponent pressure', { exact: true })).toBeVisible();
+      await expect(threats.getByText(/\d+% tenpai/).first()).toBeVisible();
+
+      await scrubTo(0.55);
+      await expect(threats).toHaveCount(0);
       await expect(overlay).toBeVisible();
-      const threats = page.getByTestId('replay-opponent-threats');
-      if (await threats.isVisible().catch(() => false)) {
-        await expect(threats.getByText('Opponent pressure', { exact: true })).toBeVisible();
-        await expect(threats.getByText(/\d+% tenpai/).first()).toBeVisible();
-      }
     }
 
     await dangerToggle.click();

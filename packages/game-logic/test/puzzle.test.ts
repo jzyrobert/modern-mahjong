@@ -19,6 +19,7 @@ import {
   ukeire,
   waitTiles,
 } from '../src/index.js';
+import { countHandEvaluations } from './count-hand-evaluations.js';
 
 describe('generateTacticalPuzzle', () => {
   it('is 100% deterministic for string date keys and integer seeds', () => {
@@ -39,27 +40,10 @@ describe('generateTacticalPuzzle', () => {
     expect(other.hand.map(tileId)).not.toEqual(n1.hand.map(tileId));
   });
 
-  it('produces valid best-discard and find-waits puzzles across 50 seeds under 5ms each', () => {
-    // Warm up JIT.
-    generateTacticalPuzzle('warmup-0', { kind: 'best-discard' });
-    generateTacticalPuzzle('warmup-1', { kind: 'find-waits' });
-
-    const totalSeeds = 50;
-    const discardPuzzles = [];
-    const waitsPuzzles = [];
-
-    // Measure pure generation latency across all 100 puzzles (50 of each kind).
-    const t0 = performance.now();
-    for (let i = 0; i < totalSeeds; i++) {
+  it('produces valid best-discard and find-waits puzzles across 50 seeds', () => {
+    for (let i = 0; i < 50; i++) {
       const dateKey = `2026-01-${String((i % 28) + 1).padStart(2, '0')}-${i}`;
-      discardPuzzles.push(generateTacticalPuzzle(dateKey, { kind: 'best-discard' }));
-      waitsPuzzles.push(generateTacticalPuzzle(dateKey, { kind: 'find-waits' }));
-    }
-    const avgMs = (performance.now() - t0) / (totalSeeds * 2);
-    expect(avgMs).toBeLessThan(15);
-
-    for (let i = 0; i < totalSeeds; i++) {
-      const discardPuzzle = discardPuzzles[i]!;
+      const discardPuzzle = generateTacticalPuzzle(dateKey, { kind: 'best-discard' });
       expect(discardPuzzle.kind).toBe('best-discard');
       expect(discardPuzzle.hand).toHaveLength(14);
       expect(new Set(discardPuzzle.hand.map(tileId)).size).toBe(14);
@@ -75,7 +59,7 @@ describe('generateTacticalPuzzle', () => {
         expect(ukeire({ hand: after })).toBe(discardPuzzle.ukeire);
       }
 
-      const waitsPuzzle = waitsPuzzles[i]!;
+      const waitsPuzzle = generateTacticalPuzzle(dateKey, { kind: 'find-waits' });
       expect(waitsPuzzle.kind).toBe('find-waits');
       expect(waitsPuzzle.hand).toHaveLength(13);
       expect(new Set(waitsPuzzle.hand.map(tileId)).size).toBe(13);
@@ -91,7 +75,7 @@ describe('generateTacticalPuzzle', () => {
     }
   });
 
-  it('generates deterministic, verified claim-or-pass puzzles across 40 seeds under 10ms each', () => {
+  it('generates deterministic, verified claim-or-pass puzzles across 40 seeds', () => {
     const a = generateTacticalPuzzle('2026-12-22', { kind: 'claim-or-pass' });
     const b = generateTacticalPuzzle('2026-12-22', { kind: 'claim-or-pass' });
     expect(a).toEqual(b);
@@ -102,17 +86,9 @@ describe('generateTacticalPuzzle', () => {
       expect(def.kind === 'best-discard' || def.kind === 'find-waits').toBe(true);
     }
 
-    const totalSeeds = 40;
-    const puzzles = [];
-    const t0 = performance.now();
-    for (let i = 0; i < totalSeeds; i++) {
-      puzzles.push(generateTacticalPuzzle(`claim-seed-${i}`, { kind: 'claim-or-pass' }));
-    }
-    const avgMs = (performance.now() - t0) / totalSeeds;
-    expect(avgMs).toBeLessThan(10);
-
     const seenKinds = new Set<string>();
-    for (const p of puzzles) {
+    for (let i = 0; i < 40; i++) {
+      const p = generateTacticalPuzzle(`claim-seed-${i}`, { kind: 'claim-or-pass' });
       expect(p.kind).toBe('claim-or-pass');
       expect(p.hand).toHaveLength(13);
       expect(new Set([...p.hand, p.discardedTile].map(tileId)).size).toBe(14);
@@ -129,27 +105,16 @@ describe('generateTacticalPuzzle', () => {
 });
 
 describe('generatePatternQuiz', () => {
-  it('is deterministic and generates verified score-faan quizzes across 50 seeds under 5ms each', () => {
+  it('is deterministic and generates verified score-faan quizzes across 50 seeds', () => {
     const a = generatePatternQuiz('2026-12-23');
     const b = generatePatternQuiz('2026-12-23');
     expect(a).toEqual(b);
 
-    // Warm up JIT.
-    generatePatternQuiz('warmup-quiz');
-
-    const totalSeeds = 50;
-    const quizzes = [];
-    const t0 = performance.now();
-    for (let i = 0; i < totalSeeds; i++) {
-      quizzes.push(generatePatternQuiz(`pattern-seed-${i}`));
-    }
-    const avgMs = (performance.now() - t0) / totalSeeds;
-    expect(avgMs).toBeLessThan(5);
-
     const seenRules = new Set<string>();
     const filler: Tile = { kind: 'suit', suit: 'sou', rank: 1, copy: 3 };
 
-    for (const q of quizzes) {
+    for (let i = 0; i < 50; i++) {
+      const q = generatePatternQuiz(`pattern-seed-${i}`);
       expect(q.kind).toBe('score-faan');
       seenRules.add(q.featuredRule);
       expect(q.concealed.length + q.melds.length * 3).toBe(13);
@@ -265,7 +230,7 @@ describe('generatePatternQuiz', () => {
   });
 });
 
-describe('365-day calendar diversity, difficulty tiers, tactical tags & latency audit (2026)', () => {
+describe('365-day calendar diversity, difficulty tiers, tactical tags & search-cost audit (2026)', () => {
   const DATES_2026: string[] = (() => {
     const out: string[] = [];
     const d = new Date('2026-01-01T00:00:00Z');
@@ -278,12 +243,13 @@ describe('365-day calendar diversity, difficulty tiers, tactical tags & latency 
 
   const VALID_DIFFICULTIES = new Set(['club', 'parlor', 'master']);
 
-  it('produces balanced claim-or-pass optimal actions (pass/chi/peng/gang/hu), valid metadata, and fast generation across all 365 days', () => {
-    // Warm up JIT.
-    generateTacticalPuzzle('2026-01-01', { kind: 'best-discard' });
-    generateTacticalPuzzle('2026-01-01', { kind: 'find-waits' });
-    generateTacticalPuzzle('2026-01-01', { kind: 'claim-or-pass' });
-    generatePatternQuiz('2026-01-01');
+  it('produces balanced claim-or-pass optimal actions (pass/chi/peng/gang/hu), valid metadata, and a bounded search across all 365 days', () => {
+    const generate = <T>(make: () => T): T => {
+      const { result, evaluations } = countHandEvaluations(make);
+      // The costliest puzzle of the year takes about 650.
+      expect(evaluations).toBeLessThan(2_000);
+      return result;
+    };
 
     const claimCounts: Record<string, number> = { pass: 0, chi: 0, peng: 0, gang: 0, hu: 0 };
     const discardDiffs = new Set<string>();
@@ -295,21 +261,20 @@ describe('365-day calendar diversity, difficulty tiers, tactical tags & latency 
     const claimHands = new Set<string>();
     const quizRules = new Set<string>();
 
-    const t0 = performance.now();
     for (const date of DATES_2026) {
-      const bd = generateTacticalPuzzle(date, { kind: 'best-discard' });
+      const bd = generate(() => generateTacticalPuzzle(date, { kind: 'best-discard' }));
       expect(VALID_DIFFICULTIES.has(bd.difficulty ?? '')).toBe(true);
       expect((bd.tacticalTag ?? '').length).toBeGreaterThan(0);
       discardDiffs.add(bd.difficulty!);
       discardHands.add(bd.hand.map(tileId).join(','));
 
-      const fw = generateTacticalPuzzle(date, { kind: 'find-waits' });
+      const fw = generate(() => generateTacticalPuzzle(date, { kind: 'find-waits' }));
       expect(VALID_DIFFICULTIES.has(fw.difficulty ?? '')).toBe(true);
       expect((fw.tacticalTag ?? '').length).toBeGreaterThan(0);
       waitsDiffs.add(fw.difficulty!);
       waitsHands.add(fw.hand.map(tileId).join(','));
 
-      const cp = generateTacticalPuzzle(date, { kind: 'claim-or-pass' });
+      const cp = generate(() => generateTacticalPuzzle(date, { kind: 'claim-or-pass' }));
       expect(VALID_DIFFICULTIES.has(cp.difficulty ?? '')).toBe(true);
       expect((cp.tacticalTag ?? '').length).toBeGreaterThan(0);
       expect(cp.legalClaims).toContain(cp.optimalClaim.kind);
@@ -338,8 +303,6 @@ describe('365-day calendar diversity, difficulty tiers, tactical tags & latency 
         if (j > 0) expect(val).toBeGreaterThan(pq.choices[j - 1]!);
       }
     }
-    const avgMs = (performance.now() - t0) / (DATES_2026.length * 4);
-    expect(avgMs).toBeLessThan(10);
 
     // Every optimal claim action appears in a healthy share (no single-answer skew).
     for (const kind of ['pass', 'chi', 'peng', 'gang', 'hu'] as const) {

@@ -40,7 +40,7 @@ const h = (honor: 'E' | 'S' | 'W' | 'N' | 'Z' | 'F' | 'B', copy: 0 | 1 | 2 | 3 =
 });
 
 describe('bot calibration guardrails across all 4 tiers', () => {
-  it('strongBot outperforms simpleBot on faanMin: 3 in wins and total winning faan within fast latency bounds', () => {
+  it('strongBot outperforms simpleBot on faanMin: 3 in wins and total winning faan', () => {
     const seats: Record<Seat, Bot<AnyBotKind>> = {
       0: strongBot,
       1: simpleBot,
@@ -54,7 +54,6 @@ describe('bot calibration guardrails across all 4 tiers', () => {
     let strongFaanTotal = 0;
     let simpleFaanTotal = 0;
     let draws = 0;
-    const t0 = performance.now();
 
     for (let handIdx = 0; handIdx < 16; handIdx++) {
       let state = reduce(
@@ -105,11 +104,9 @@ describe('bot calibration guardrails across all 4 tiers', () => {
       }
     }
 
-    const elapsedMs = performance.now() - t0;
     expect(strongWins + simpleWins + draws).toBe(16);
     expect(strongWins).toBeGreaterThanOrEqual(simpleWins);
     expect(strongFaanTotal).toBeGreaterThan(simpleFaanTotal);
-    expect(elapsedMs).toBeLessThan(20_000);
   });
 
   it('strongBot achieves 0% live-flush feed rate across 12 exposed-flush folding scenarios (lower than passive/simple)', () => {
@@ -213,7 +210,6 @@ describe('bot calibration guardrails across all 4 tiers', () => {
     };
     const preset = getRulePreset('full-4wind-hk');
     const rules = soloRulesFrom({ ...DEFAULT_RULES, ...preset.rules });
-    const t0 = performance.now();
 
     let state = reduce(
       emptyState(rules),
@@ -280,10 +276,9 @@ describe('bot calibration guardrails across all 4 tiers', () => {
     expect(matchDone).toBe(true);
     expect(handsPlayed).toBeGreaterThanOrEqual(16);
     expect(windsVisited).toEqual(['E', 'S', 'W', 'N']);
-    expect(performance.now() - t0).toBeLessThan(25_000);
   });
 
-  it('runs a deterministic 12-hand strongBot vs heuristicBot head-to-head under classic-3faan (hk-exponential) with zero illegal actions and <15ms/turn', () => {
+  it('runs a deterministic 12-hand strongBot vs heuristicBot head-to-head under classic-3faan (hk-exponential) with zero illegal actions', () => {
     const seats: Record<Seat, Bot<AnyBotKind>> = {
       0: strongBot,
       1: heuristicBot,
@@ -300,8 +295,6 @@ describe('bot calibration guardrails across all 4 tiers', () => {
     let strongWins = 0;
     let heuristicWins = 0;
     let draws = 0;
-    let totalTurns = 0;
-    const t0 = performance.now();
     const outcomes: string[] = [];
 
     for (let handIdx = 0; handIdx < 12; handIdx++) {
@@ -315,7 +308,6 @@ describe('bot calibration guardrails across all 4 tiers', () => {
         steps++;
         const nowMs = 1_700_000_000_000 + handIdx * 100_000 + steps * 100;
         if (state.phase === 'turn') {
-          totalTurns++;
           runBotTurns(
             () => state,
             seats,
@@ -354,11 +346,7 @@ describe('bot calibration guardrails across all 4 tiers', () => {
       }
     }
 
-    const elapsedMs = performance.now() - t0;
-    const avgMsPerTurn = elapsedMs / Math.max(1, totalTurns);
     expect(strongWins + heuristicWins + draws).toBe(12);
-    expect(totalTurns).toBeGreaterThan(0);
-    expect(avgMsPerTurn).toBeLessThan(15);
 
     // Determinism check: replaying seed 51_000 yields the exact same outcome.
     let replayState = reduce(

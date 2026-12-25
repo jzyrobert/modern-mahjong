@@ -14,9 +14,10 @@ import {
   tileId,
   waitTiles,
 } from '../src/index.js';
+import { countHandEvaluations } from './count-hand-evaluations.js';
 
 describe('DRILL_CATEGORIES & generateCategoryDrill', () => {
-  it('defines all 5 canonical drill categories and verifies 30 deterministic seeds per category (<10ms avg)', () => {
+  it('defines all 5 canonical drill categories and verifies 30 deterministic seeds per category', () => {
     expect(DRILL_CATEGORIES.map((c) => c.id)).toEqual([
       'wait-reading',
       'flush-building',
@@ -25,16 +26,8 @@ describe('DRILL_CATEGORIES & generateCategoryDrill', () => {
       'defense-folding',
     ]);
 
-    // Warm up JIT across all 5 categories.
     for (const cat of DRILL_CATEGORIES) {
-      generateCategoryDrill(cat.id, 'warmup');
-    }
-
-    const seedsPerCategory = 30;
-    const t0 = performance.now();
-
-    for (const cat of DRILL_CATEGORIES) {
-      for (let i = 0; i < seedsPerCategory; i++) {
+      for (let i = 0; i < 30; i++) {
         const seed = `seed-${i}`;
         const d1 = generateCategoryDrill(cat.id, seed);
         const d2 = generateCategoryDrill(cat.id, seed);
@@ -93,12 +86,9 @@ describe('DRILL_CATEGORIES & generateCategoryDrill', () => {
         }
       }
     }
-
-    const avgMs = (performance.now() - t0) / (DRILL_CATEGORIES.length * seedsPerCategory);
-    expect(avgMs).toBeLessThan(10);
   });
 
-  it('maintains high 365-day diversity, balanced yakuhai actions, metadata, and fast generation across all 5 drill categories', () => {
+  it('maintains high 365-day diversity, balanced yakuhai actions, metadata, and a bounded search across all 5 drill categories', () => {
     const dates: string[] = [];
     const d = new Date('2026-01-01T00:00:00Z');
     for (let i = 0; i < 365; i++) {
@@ -111,13 +101,13 @@ describe('DRILL_CATEGORIES & generateCategoryDrill', () => {
     for (const cat of DRILL_CATEGORIES) uniqueHands[cat.id] = new Set();
     const yakuhaiActions: Record<string, number> = { pass: 0, peng: 0 };
 
-    // Warm up JIT.
-    for (const cat of DRILL_CATEGORIES) generateCategoryDrill(cat.id, '2026-01-01');
-
-    const t0 = performance.now();
     for (const date of dates) {
       for (const cat of DRILL_CATEGORIES) {
-        const drill = generateCategoryDrill(cat.id, date);
+        const { result: drill, evaluations } = countHandEvaluations(() =>
+          generateCategoryDrill(cat.id, date),
+        );
+        // The costliest drill of the year takes about 650.
+        expect(evaluations, `${cat.id} ${date}`).toBeLessThan(2_000);
         expect(validDiffs.has(drill.difficulty ?? '')).toBe(true);
         expect((drill.tacticalTag ?? '').length).toBeGreaterThan(0);
         uniqueHands[cat.id]!.add(drill.hand.map(tileId).join(','));
@@ -134,8 +124,6 @@ describe('DRILL_CATEGORIES & generateCategoryDrill', () => {
         }
       }
     }
-    const avgMs = (performance.now() - t0) / (dates.length * DRILL_CATEGORIES.length);
-    expect(avgMs).toBeLessThan(10);
 
     // Every drill category generates >= 300 distinct hands across 365 calendar days.
     for (const cat of DRILL_CATEGORIES) {

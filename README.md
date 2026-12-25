@@ -81,7 +81,7 @@ packages/
                   # buffer (`recentFrames`, max 24 projected frames), `resetMatch`
                   # rematches, structured `getDiagnostics()`, hidden-info state
                   # projection (single-projection multi-spectator fanout verified
-                  # by 20-spectator perf benchmark in `stress.test.ts`), alarm
+                  # by the 20-spectator fanout test in `stress.test.ts`), alarm
                   # clock-skew & post-hibernation idempotency,
                   # reconnect grace, `serverMessageSchema` contract,
                   # cross-package replay analysis fidelity

@@ -202,6 +202,36 @@ describe('robbing-kong (搶槓) multi-seat priority & cancellation audit', () =>
     assertTileConservation(finalized);
   });
 
+  it('refuses a direct declareWin in the rob window, so a robber cannot jump ahead of a closer seat', () => {
+    const { state: robWindow } = reduce(
+      buildTwoRobberPromotedKongState(),
+      { t: 'declareGangPromoted', seat: 0, tile: s('pin', 5) },
+      1_700_000_000_000,
+    );
+    for (const seat of [1, 2] as const) {
+      expect(() => reduce(robWindow, { t: 'declareWin', seat, selfDraw: false })).toThrow(
+        IllegalActionError,
+      );
+    }
+  });
+
+  it('gives the robber the tile from the hand of the kong seat, whichever copy the action names', () => {
+    const start = buildTwoRobberPromotedKongState();
+    const held = start.hands[0].find((t) => sameFace(t, s('pin', 5)));
+    const melded = start.melds[0][0]!.tiles[0]!;
+    expect(melded).not.toEqual(held);
+
+    const robbed = (
+      [
+        { t: 'declareGangPromoted', seat: 0, tile: melded },
+        { t: 'declareClaim', seat: 2, claim: { kind: 'pass' } },
+        { t: 'declareClaim', seat: 1, claim: { kind: 'hu' } },
+      ] as const
+    ).reduce((state, action) => reduce(state, action, 1_700_000_000_000).state, start);
+    expect(robbed.lastResult).toMatchObject({ kind: 'win', winner: 1, tile: held });
+    assertTileConservation(robbed);
+  });
+
   it('robbing a kong when wall is empty awards 搶槓 without 海底撈月', () => {
     const start = buildTwoRobberPromotedKongState({ emptyWall: true });
     expect(start.wall).toHaveLength(0);

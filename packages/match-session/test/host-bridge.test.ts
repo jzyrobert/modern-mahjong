@@ -1,5 +1,5 @@
 import type { ServerMessage } from '@mahjong/protocol';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LanHostBridge, type LanHostBridgeNative } from '../src/host-bridge';
 
 function makeFakeNative(opts?: { sendDelayMs?: () => number }) {
@@ -57,6 +57,10 @@ function parseSends(sends: { id: string; data: string }[]): ServerMessage[] {
 async function flush() {
   await new Promise((r) => setTimeout(r, 0));
 }
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('LanHostBridge — connection lifecycle', () => {
   it('greets each new connection with a `pong` (parity with MatchRoom.onConnect)', async () => {
@@ -139,12 +143,11 @@ describe('LanHostBridge — connection lifecycle', () => {
   });
 
   it('serializes concurrent async dispatches so broadcasts never interleave out of order', async () => {
-    let call = 0;
-    const fake = makeFakeNative({
-      // First message's sends take longer than second message's sends;
-      // without serialization, second chat would land before first.
-      sendDelayMs: () => (call++ < 2 ? 15 : 1),
-    });
+    vi.useFakeTimers();
+    // Each send is quicker than the one before it, so without serialization the
+    // second chat would land before the first.
+    let delayMs = 50;
+    const fake = makeFakeNative({ sendDelayMs: () => delayMs-- });
     new LanHostBridge({ native: fake.native });
 
     fake.emit('connection', { id: 'c1', query: '' });
@@ -152,7 +155,7 @@ describe('LanHostBridge — connection lifecycle', () => {
     fake.emit('message', { id: 'c1', data: JSON.stringify({ t: 'chat', text: 'first' }) });
     fake.emit('message', { id: 'c1', data: JSON.stringify({ t: 'chat', text: 'second' }) });
 
-    await new Promise((r) => setTimeout(r, 80));
+    await vi.advanceTimersByTimeAsync(1_000);
 
     const chats = parseSends(fake.sends)
       .filter((m): m is Extract<ServerMessage, { t: 'chat' }> => m.t === 'chat')

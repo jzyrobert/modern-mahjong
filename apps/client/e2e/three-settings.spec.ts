@@ -31,10 +31,11 @@ test.beforeEach(async ({ page }) => {
 
 async function dismissDice(page: import('@playwright/test').Page, wait = 4_000) {
   // The opening-rolls overlay swallows the first tap — dismiss it so
-  // the menu trigger receives the click.
+  // the menu trigger receives the click. It also closes by itself, and an
+  // unbounded click on a hint that has gone waits until the test times out.
   const hint = page.getByText('Tap anywhere to dismiss', { exact: true });
   if (await hint.isVisible({ timeout: wait }).catch(() => false)) {
-    await hint.click().catch(() => {});
+    await hint.click({ timeout: 2_000 }).catch(() => {});
     await hint.waitFor({ state: 'hidden', timeout: 5_000 }).catch(() => {});
   }
 }
@@ -756,29 +757,23 @@ test.describe('3D in-match sheets', () => {
         expect(Math.abs((got[i] ?? 0) - (want[i] ?? 0))).toBeLessThanOrEqual(1);
       expect(Math.abs((got[3] ?? 1) - (want[3] ?? 1))).toBeLessThanOrEqual(0.02);
     };
-    // The lobby re-applies the persisted rule prefs on its first paint,
-    // and a tap's store round-trip lands a frame after the checkbox
-    // flips: read once the knob agrees with the checkbox.
+    // The lobby re-applies the persisted rule prefs on its first paint, a
+    // tap's store round-trip lands a frame after the checkbox flips, and
+    // the track and the knob each fade to their new colour: wait until
+    // both agree with the checkbox.
     const settled = async () => {
       let last = await read();
-      await expect
-        .poll(
-          async () => {
-            last = await read();
-            return last.thumb === toRgb(last.checked ? GLASS_SWITCH.knobOn : GLASS_SWITCH.knob);
-          },
-          { timeout: 5_000 },
-        )
-        .toBe(true);
+      await expect(async () => {
+        last = await read();
+        expectGlass(last);
+      }).toPass({ timeout: 5_000 });
       return last;
     };
     const before = await settled();
-    expectGlass(before);
     await input.click();
     await expect.poll(async () => (await read()).checked, { timeout: 5_000 }).toBe(!before.checked);
     const after = await settled();
     expect(after.checked).toBe(!before.checked);
-    expectGlass(after);
     expect(errors).toEqual([]);
   });
 
@@ -800,6 +795,8 @@ test.describe('3D in-match sheets', () => {
     await page.getByTestId('winning-hand').waitFor({ timeout: 15_000 });
     await page.getByRole('button', { name: 'View breakdown' }).click();
     await expect(page.getByText(/wins? — \d+ faan/)).toBeVisible();
+    // The sheet moves while it fades in: measure once it is at rest.
+    await expect(page.locator('[aria-modal="true"]').last()).toHaveCSS('opacity', '1');
     // TOTAL sits below the scroll region, inside the viewport, however
     // many patterns fired (it used to scroll off the 412 px sheet).
     const total = page.getByTestId('breakdown-total');

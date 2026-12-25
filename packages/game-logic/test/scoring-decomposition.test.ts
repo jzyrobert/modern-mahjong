@@ -7,7 +7,7 @@ import {
   type Seat,
   type Tile,
   WINDS,
-  applyAction,
+  declareWin,
   decomposeWinningHand,
   emptyState,
   faceKey,
@@ -74,9 +74,7 @@ describe('scoring — one reading per hand', () => {
       lastDiscard: { tile: winningTile, from: 2 },
       discards: { ...state.discards, 2: [winningTile] },
     };
-    expect(() => applyAction(claiming, { t: 'declareWin', seat: 0, selfDraw: false })).toThrow(
-      'below faan minimum (2 < 3)',
-    );
+    expect(() => declareWin(claiming, 0, false)).toThrow('below faan minimum (2 < 3)');
   });
 
   it('shows the groups that were scored, which depend on how the hand was won', () => {

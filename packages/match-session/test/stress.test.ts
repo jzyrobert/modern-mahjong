@@ -1,6 +1,6 @@
 import { type GameState, SEATS, type Seat, type Tile } from '@mahjong/game-logic';
 import { PROTOCOL_VERSION, type ServerMessage, serverMessageSchema } from '@mahjong/protocol';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   CURRENT_SNAPSHOT_VERSION,
   LanHostBridge,
@@ -103,6 +103,10 @@ function sendsFor(outs: Outbound[], connId: string): ServerMessage[] {
     )
     .map((o) => o.msg);
 }
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('MatchSession — adversarial & chaotic multiplayer stress suite', () => {
   it('survives duplicate hello spam, hijack attempts, multi-hop transferHost, mid-hand takeovers/kicks, and TTL cancellation', () => {
@@ -432,6 +436,7 @@ describe('MatchSession — adversarial & chaotic multiplayer stress suite', () =
   });
 
   it('serializes interleaved LanHostBridge async message bursts with zero uncaught errors and valid wire frames', async () => {
+    vi.useFakeTimers();
     type ListenerMap = {
       connection: Array<(e: { id: string; query: string }) => void>;
       message: Array<(e: { id: string; data: string }) => void>;
@@ -534,8 +539,8 @@ describe('MatchSession — adversarial & chaotic multiplayer stress suite', () =
     }
     for (const cb of listeners.close) cb({ id: 'g2', code: 1000, reason: 'kicked' });
 
-    // Wait for serialized async queue to drain cleanly.
-    await new Promise((r) => setTimeout(r, 80));
+    // Let the serialized async queue drain.
+    await vi.advanceTimersByTimeAsync(1_000);
 
     expect(sends.length).toBeGreaterThan(10);
     expect(closed).toContain('g2');
@@ -547,7 +552,7 @@ describe('MatchSession — adversarial & chaotic multiplayer stress suite', () =
     bridge.dispose();
   });
 
-  it('broadcasts 60+ actions across 4 seated players and 20 live spectators with schema validity, bounded memory, and fast latency', () => {
+  it('broadcasts 60+ actions across 4 seated players and 20 live spectators with schema validity, bounded memory, and one projection shared by all spectators', () => {
     let clock = 8_000_000;
     const session = new MatchSession({
       botPaceMs: 0,
@@ -601,10 +606,20 @@ describe('MatchSession — adversarial & chaotic multiplayer stress suite', () =
     }
     expect(session.getDiagnostics().spectators).toBe(20);
 
-    const startedAt = performance.now();
     let actionsExecuted = 0;
     let totalDeltasDelivered = 0;
     let seed = 31;
+
+    /** Checks one round of broadcasts and returns how many deltas it held. */
+    const checkRound = (outs: Outbound[]): number => {
+      assertSchemaAndRedaction(outs, session, { realSeed: seed - 1 });
+      const deltas = outs.flatMap((o) => (o.kind === 'sendTo' && o.msg.t === 'delta' ? [o] : []));
+      totalDeltasDelivered += deltas.length;
+      // Every spectator gets the very same message object, so a full gallery costs one projection.
+      const toSpectators = deltas.filter((o) => o.connectionId.startsWith('cSpec_'));
+      expect(new Set(toSpectators.map((o) => o.msg)).size).toBe(toSpectators.length / 20);
+      return deltas.length;
+    };
 
     const startNewHand = () => {
       const outs = session.applyClientMessage('c0', {
@@ -612,10 +627,7 @@ describe('MatchSession — adversarial & chaotic multiplayer stress suite', () =
         action: { t: 'startHand', seed: seed++, dealer: 0 },
       });
       actionsExecuted++;
-      const deltas = outs.filter((o) => o.kind === 'sendTo' && o.msg.t === 'delta');
-      expect(deltas.length).toBe(24); // 4 seats + 20 spectators
-      totalDeltasDelivered += deltas.length;
-      assertSchemaAndRedaction(outs, session, { realSeed: seed - 1 });
+      expect(checkRound(outs)).toBe(24); // 4 seats + 20 spectators
     };
 
     startNewHand();
@@ -637,18 +649,12 @@ describe('MatchSession — adversarial & chaotic multiplayer stress suite', () =
             action: { t: 'declareClaim', seat, claim: { kind: 'pass' } },
           });
           actionsExecuted++;
-          const deltas = outs.filter((o) => o.kind === 'sendTo' && o.msg.t === 'delta');
-          totalDeltasDelivered += deltas.length;
-          assertSchemaAndRedaction(outs, session, { realSeed: seed - 1 });
+          checkRound(outs);
           if (session.getState().phase !== 'awaitingClaims') break;
         }
         if (session.getState().phase === 'awaitingClaims') {
           clock += 10_000;
-          const outs = session.fireAlarm(clock);
-          totalDeltasDelivered += outs.filter(
-            (o) => o.kind === 'sendTo' && o.msg.t === 'delta',
-          ).length;
-          assertSchemaAndRedaction(outs, session, { realSeed: seed - 1 });
+          checkRound(session.fireAlarm(clock));
         }
         continue;
       }
@@ -660,10 +666,7 @@ describe('MatchSession — adversarial & chaotic multiplayer stress suite', () =
             action: { t: 'draw', seat },
           });
           actionsExecuted++;
-          const deltas = outs.filter((o) => o.kind === 'sendTo' && o.msg.t === 'delta');
-          expect(deltas.length).toBeGreaterThanOrEqual(24);
-          totalDeltasDelivered += deltas.length;
-          assertSchemaAndRedaction(outs, session, { realSeed: seed - 1 });
+          expect(checkRound(outs)).toBeGreaterThanOrEqual(24);
         } else {
           const tile = st.hands[seat][0]!;
           const outs = session.applyClientMessage(connForSeat(seat), {
@@ -671,22 +674,16 @@ describe('MatchSession — adversarial & chaotic multiplayer stress suite', () =
             action: { t: 'discard', seat, tile },
           });
           actionsExecuted++;
-          const deltas = outs.filter((o) => o.kind === 'sendTo' && o.msg.t === 'delta');
-          expect(deltas.length).toBeGreaterThanOrEqual(24);
-          totalDeltasDelivered += deltas.length;
-          assertSchemaAndRedaction(outs, session, { realSeed: seed - 1 });
+          expect(checkRound(outs)).toBeGreaterThanOrEqual(24);
         }
       }
     }
 
-    const elapsedMs = performance.now() - startedAt;
     const diag = session.getDiagnostics();
     expect(actionsExecuted).toBeGreaterThanOrEqual(65);
     expect(totalDeltasDelivered).toBeGreaterThanOrEqual(60 * 24);
     expect(diag.spectators).toBe(20);
     expect(diag.recentFrames).toBeLessThanOrEqual(24);
     expect(diag.revokedTokens).toBeLessThanOrEqual(64);
-    // Generous CI headroom (typically completes in < 300ms even with full Zod validation per delta).
-    expect(elapsedMs).toBeLessThan(10_000);
   });
 });

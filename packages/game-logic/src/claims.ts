@@ -270,7 +270,7 @@ export function applyClaim(
   }
 
   let meld: Meld;
-  let newHand = [...state.hands[seat]];
+  const newHand = [...state.hands[seat]];
   let newDeadWall = state.deadWall;
   let gangChained = false;
   if (claim.kind === 'peng') {
@@ -307,10 +307,8 @@ export function applyClaim(
     // the discard came in as the middle or high tile. Without this,
     // a chi where the player held [4,6] and called the 5 displayed
     // as [5,4,6] in `MeldStrip`, which reads as out-of-order.
-    const [a, b] = claim.with;
-    newHand = removeOne(newHand, a);
-    newHand = removeOne(newHand, b);
-    const ordered = [tile, a, b].sort((x, y) => {
+    const used = claim.with.map((wanted) => takeFace(newHand, wanted));
+    const ordered = [tile, ...used].sort((x, y) => {
       // chi is suit-only by construction (canChi rejects honors).
       const xr = x.kind === 'suit' ? x.rank : 0;
       const yr = y.kind === 'suit' ? y.rank : 0;
@@ -365,10 +363,9 @@ function lastIndex<T>(arr: readonly T[], pred: (t: T) => boolean): number {
   return -1;
 }
 
-function removeOne(hand: Tile[], target: Tile): Tile[] {
+/** Remove the first tile matching `target`'s face from `hand` in place and return it. */
+function takeFace(hand: Tile[], target: Tile): Tile {
   const idx = hand.findIndex((t) => sameFace(t, target));
-  if (idx < 0) throw new Error('removeOne: tile not in hand');
-  const out = [...hand];
-  out.splice(idx, 1);
-  return out;
+  if (idx < 0) throw new Error('takeFace: tile not in hand');
+  return hand.splice(idx, 1)[0]!;
 }

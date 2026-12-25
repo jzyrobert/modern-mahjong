@@ -1492,6 +1492,7 @@ export class MatchSession {
   /** Apply an action through the engine and return per-viewer projected deltas. */
   private apply(action: Action, nowMs: number = this.now()): Outbound[] {
     const prevPhase = this.state.phase;
+    const wasComplete = this.isMatchComplete();
     const dealt: Action =
       action.t === 'startHand' ? { ...action, ...this.dealHand(action.seed) } : action;
     const { state: next, events } = reduce(this.state, dealt, nowMs);
@@ -1524,7 +1525,7 @@ export class MatchSession {
     }
     this.markDirty();
     const out = this.deltaBroadcast(events, projectedSpecState);
-    if (prevPhase !== 'resolved' && this.isMatchComplete()) {
+    if (!wasComplete && this.isMatchComplete()) {
       out.push(...this.matchCompleteStateBroadcast());
     }
     return out;
@@ -1533,7 +1534,8 @@ export class MatchSession {
   /**
    * Push a targeted `state` message carrying `matchSummary` to every live
    * participant and spectator when a structured (`east` / `full`) match
-   * completes so clients can present the match-end podium immediately.
+   * completes — on a result, or when the host shortens `matchLength` between
+   * hands — so clients can present the match-end podium immediately.
    */
   private matchCompleteStateBroadcast(): Outbound[] {
     const out: Outbound[] = [];

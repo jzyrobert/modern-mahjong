@@ -26,6 +26,7 @@ import {
   specialShapeOptionsFromRules,
   startNextHand,
 } from '../src/index.js';
+import { countHandEvaluations } from './count-hand-evaluations.js';
 
 const s = (
   suit: 'man' | 'pin' | 'sou',
@@ -208,7 +209,7 @@ function applyDiscardTransition(
 }
 
 describe('buildPlayerReportCard', () => {
-  it('produces a complete, deterministic 4-pillar report card on a real 4-hand East match in <50ms', () => {
+  it('produces a complete, deterministic 4-pillar report card on a real 4-hand East match', () => {
     const frames = recordMultiHandReplay({
       rules: CASUAL_RULES,
       baseSeed: 42,
@@ -238,17 +239,20 @@ describe('buildPlayerReportCard', () => {
       expect(pillar.score).toBeGreaterThanOrEqual(0);
       expect(pillar.score).toBeLessThanOrEqual(100);
     }
+  });
 
-    // Performance budget: <50ms average on a full 4-hand match after 2 JIT warmups.
-    buildPlayerReportCard(frames, 0);
-    buildPlayerReportCard(frames, 0);
-    const runs = 10;
-    const t0 = performance.now();
-    for (let i = 0; i < runs; i++) {
-      buildPlayerReportCard(frames, 0);
-    }
-    const avgMs = (performance.now() - t0) / runs;
-    expect(avgMs).toBeLessThan(50);
+  it('looks at each decision of a match once', () => {
+    const frames = recordMultiHandReplay({
+      rules: CASUAL_RULES,
+      baseSeed: 42,
+      handCount: 4,
+      seat0Strategy: 'optimal',
+    });
+    const { result: card, evaluations } = countHandEvaluations(() =>
+      buildPlayerReportCard(frames, 0),
+    );
+    // One decision takes about 120, so doing the work twice is over the limit.
+    expect(evaluations / card.totalDecisions).toBeLessThan(200);
   });
 
   it('scores optimal play strictly higher than suboptimal play on the same multi-hand seed', () => {

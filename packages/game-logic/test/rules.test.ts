@@ -210,6 +210,16 @@ describe('engine — wind progression & matchLength', () => {
     expect(nextRoundState(endOfNorth).matchComplete).toBe(true);
     expect(nextRoundState({ ...endOfNorth, prevailingWind: 'W' }).matchComplete).toBe(false);
   });
+
+  it('reports an East-only match complete at any result once the East round is over', () => {
+    const started = reduce(emptyState(DEFAULT_RULES), { t: 'startHand', seed: 1, dealer: 0 }).state;
+    for (const prevailingWind of ['S', 'W', 'N'] as const) {
+      const dealerKeepsSeat = { ...resolvedWin(started, started.dealer), prevailingWind };
+      expect(nextRoundState(dealerKeepsSeat).matchComplete).toBe(false);
+      const eastOnly = reduce(dealerKeepsSeat, { t: 'setRules', rules: { matchLength: 'east' } });
+      expect(nextRoundState(eastOnly.state).matchComplete, prevailingWind).toBe(true);
+    }
+  });
 });
 
 describe('engine — HK payout & faanMax rules', () => {
