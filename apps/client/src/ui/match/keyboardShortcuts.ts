@@ -1,4 +1,4 @@
-import type { Locale } from '../../i18n';
+import type { ClaimTerms, Locale } from '../../i18n';
 
 export type ShortcutAction = 'toggle-shortcuts' | 'toggle-hint';
 
@@ -46,6 +46,24 @@ export function matchShortcutAction(e: ShortcutKeyEventLike): ShortcutAction | n
   if (e.key === '?') return 'toggle-shortcuts';
   if (e.key === 'h' || e.key === 'H') return 'toggle-hint';
   return null;
+}
+
+export type ClaimCall = keyof ClaimTerms;
+
+/** The key for each answer to a discard. */
+export const CLAIM_KEYS: Record<ClaimCall, string> = {
+  peng: 'P',
+  chi: 'C',
+  gang: 'G',
+  hu: 'W',
+  pass: 'X',
+};
+
+/** The answer to a discard that a key press stands for, or `null`. */
+export function claimForKey(e: ShortcutKeyEventLike): ClaimCall | null {
+  if (e.ctrlKey || e.metaKey || e.altKey || isEditableEventTarget(e.target)) return null;
+  const key = e.key.toUpperCase();
+  return (Object.keys(CLAIM_KEYS) as ClaimCall[]).find((call) => CLAIM_KEYS[call] === key) ?? null;
 }
 
 export interface ShortcutEntry {

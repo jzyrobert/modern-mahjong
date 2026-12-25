@@ -77,9 +77,7 @@ export function ReadyHandBadge({
         testID="ready-hand-badge"
         disabled={!canPreview}
         onPress={() => setPreviewOpen(true)}
-        // Intentionally omit `accessibilityRole="button"`: `ReadyHandBadge` can
-        // sit inside the 3D desktop `claim-float` container where E2E queries
-        // `claim-float` -> `getByRole('button')` to measure the claim buttons.
+        accessibilityRole="button"
         accessibilityLabel={m.readyHandHint(waits.length)}
         style={({ pressed }) => ({
           flexDirection: 'row',

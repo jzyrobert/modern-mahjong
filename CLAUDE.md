@@ -415,6 +415,12 @@ sync with `main`:
   before it replaces an old build, so don't add `skipWaiting`. The app doesn't
   register it on `localhost` or `127.0.0.1`; `e2e/offline.spec.ts` serves the
   export on `mj.localhost` instead.
+- **Dialogs**: a dialog is a React Native `Modal` with `useDismissLayer`
+  (Escape / back order) and, inside it, a `DialogScrim` around a
+  `DialogCard` (`apps/client/src/ui/DialogScrim.tsx`), which move keyboard
+  focus in and back out on web. Never use a `Pressable` as the backdrop:
+  react-native-web focuses it first, and Enter there closes the dialog.
+  Page-wide letter keys check `isDialogOpen()` first.
 - **CSS-var skinning**: per-skin overrides (felt, tile-back) are applied as
   CSS vars on the `Match` container. Components like `Tile.tsx` and
   `Table.tsx` read `var(--token, fallback)` so they render correctly outside

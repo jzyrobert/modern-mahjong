@@ -4,6 +4,11 @@ import { BackHandler, Platform } from 'react-native';
 /** Close handlers of the open dialogs, the one in front last. */
 const layers: (() => void)[] = [];
 
+/** Web: whether any dialog is open, so that keys belong to it and not to the page behind. */
+export function isDialogOpen(): boolean {
+  return layers.length > 0;
+}
+
 function onKeyDown(e: KeyboardEvent): void {
   // Escape during IME input cancels the composition, not the dialog.
   if (e.key !== 'Escape' || e.repeat || e.isComposing) return;

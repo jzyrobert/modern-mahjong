@@ -4,12 +4,15 @@ import {
   Easing,
   Platform,
   Pressable,
+  Modal as RNModal,
   ScrollView,
   Text,
   View,
   type ViewStyle,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
+import { DialogCard, DialogScrim, dialogProps } from '../DialogScrim';
 import { COLORS } from '../colors';
 import { useReducedMotion } from '../tutorial/useReducedMotion';
 import { useDismissLayer } from '../useDismissLayer';
@@ -52,9 +55,10 @@ const WEB_BLUR: ViewStyle | null =
  *   - Header (Menu label + ✕ button), then a `<ScrollView>` of
  *     `<MenuRowsList>` rows.
  *
- * The panel mounts when `open` flips true and unmounts only after
- * the close animation finishes — so the slide-out is visible AND
- * the menu rows aren't in the DOM while the menu is closed.
+ * The panel sits in a React Native `Modal`, which keeps keyboard focus
+ * inside it while it is open. It mounts when `open` flips true and
+ * unmounts only after the close animation finishes — so the slide-out
+ * is visible AND the menu rows aren't in the DOM while the menu is closed.
  * The latter matters because the row hints include strings like
  * "All 136 tiles…" that would otherwise collide with selectors
  * (`getByText(/\d+ tiles/)`) used to find the live wall count in
@@ -74,13 +78,14 @@ export function MenuSidePanel({
   const { m } = useI18n();
   const glass = theme === 'glass';
   const reduce = useReducedMotion();
+  const insets = useSafeAreaInsets();
   const [rendered, setRendered] = useState(open);
   // Both `Animated.Value`s start in the closed state so the open
   // animation runs from off-screen → on-screen on first mount.
   const scrim = useRef(new Animated.Value(0)).current;
   const slide = useRef(new Animated.Value(1)).current;
 
-  useDismissLayer(open, onClose);
+  const onRequestClose = useDismissLayer(open, onClose);
 
   // Mount as soon as `open` flips true so the open animation can run.
   // Unmount happens via the animation-finish callback below, not here,
@@ -118,34 +123,22 @@ export function MenuSidePanel({
     return () => anim.stop();
   }, [open, rendered, reduce, scrim, slide]);
 
-  if (!rendered) return null;
-
   const translateX = slide.interpolate({
     inputRange: [0, 1],
     outputRange: [0, PANEL_WIDTH],
   });
-  const webDialogProps =
-    Platform.OS === 'web'
-      ? ({ role: 'dialog', 'aria-modal': true, 'aria-label': m.menu } as Record<string, unknown>)
-      : {};
 
   return (
-    <View
-      // Full-viewport container; positioned absolutely so it overlays
-      // the shell. `pointerEvents` flips with `open` so the slide-out
-      // animation doesn't keep the felt unclickable while the panel
-      // is on its way off-screen.
-      pointerEvents={open ? 'auto' : 'none'}
-      style={{
-        position: 'absolute',
-        left: 0,
-        right: 0,
-        top: 0,
-        bottom: 0,
-        zIndex: 30,
-      }}
+    <RNModal
+      visible={rendered}
+      transparent
+      animationType="none"
+      onRequestClose={onRequestClose}
+      statusBarTranslucent
+      navigationBarTranslucent
     >
       <Animated.View
+        pointerEvents="none"
         style={{
           position: 'absolute',
           left: 0,
@@ -154,62 +147,59 @@ export function MenuSidePanel({
           bottom: 0,
           backgroundColor: glass ? GLASS_PANEL.scrim : 'rgba(0,0,0,0.25)',
           opacity: scrim,
-          zIndex: 10,
         }}
-      >
-        <Pressable
-          onPress={onClose}
-          accessibilityLabel={m.closeMenu}
-          style={{ width: '100%', height: '100%' }}
-        />
-      </Animated.View>
-      <Animated.View
-        accessibilityViewIsModal
-        {...webDialogProps}
-        style={{
-          position: 'absolute',
-          top: 0,
-          right: 0,
-          bottom: 0,
-          width: PANEL_WIDTH,
-          maxWidth: '100%',
-          backgroundColor: glass ? GLASS_PANEL.bg : COLORS.paper,
-          ...(glass && WEB_BLUR),
-          borderLeftWidth: 1,
-          borderLeftColor: glass ? GLASS_PANEL.border : COLORS.hairline,
-          boxShadow: glass ? '-12px 0 40px rgba(0,0,0,0.35)' : '-8px 0 32px rgba(0,0,0,0.13)',
-          transform: [{ translateX }],
-          zIndex: 20,
-          // The panel column owns its own flex stack: header (fixed) +
-          // scroll area (flex 1).
-          display: 'flex',
-          flexDirection: 'column',
-          overflow: 'hidden',
-        }}
-      >
-        <PanelHeader onClose={onClose} theme={theme} />
-        <ScrollView
-          style={{ flex: 1 }}
-          contentContainerStyle={{
-            paddingTop: glass ? 12 : 7,
-            paddingHorizontal: glass ? 14 : 11,
-            paddingBottom: 14,
-            gap: glass ? 6 : 5,
+      />
+      <DialogScrim onPress={onClose} style={{ flex: 1, alignItems: 'flex-end' }}>
+        <Animated.View
+          accessibilityViewIsModal
+          {...dialogProps(m.menu)}
+          style={{
+            flex: 1,
+            width: PANEL_WIDTH,
+            maxWidth: '100%',
+            transform: [{ translateX }],
           }}
         >
-          <MenuRowsList
-            onClose={onClose}
-            onOpenSettings={onOpenSettings}
-            onOpenLog={onOpenLog}
-            onOpenReference={onOpenReference}
-            onOpenScoring={onOpenScoring}
-            onOpenShortcuts={onOpenShortcuts}
-            onLeave={onLeave}
-            theme={theme}
-          />
-        </ScrollView>
-      </Animated.View>
-    </View>
+          <DialogCard
+            // The panel column owns its own flex stack: header (fixed) +
+            // scroll area (flex 1).
+            style={{
+              flex: 1,
+              backgroundColor: glass ? GLASS_PANEL.bg : COLORS.paper,
+              ...(glass && WEB_BLUR),
+              borderLeftWidth: 1,
+              borderLeftColor: glass ? GLASS_PANEL.border : COLORS.hairline,
+              boxShadow: glass ? '-12px 0 40px rgba(0,0,0,0.35)' : '-8px 0 32px rgba(0,0,0,0.13)',
+              overflow: 'hidden',
+              paddingTop: insets.top,
+              paddingBottom: insets.bottom,
+            }}
+          >
+            <PanelHeader onClose={onClose} theme={theme} />
+            <ScrollView
+              style={{ flex: 1 }}
+              contentContainerStyle={{
+                paddingTop: glass ? 12 : 7,
+                paddingHorizontal: glass ? 14 : 11,
+                paddingBottom: 14,
+                gap: glass ? 6 : 5,
+              }}
+            >
+              <MenuRowsList
+                onClose={onClose}
+                onOpenSettings={onOpenSettings}
+                onOpenLog={onOpenLog}
+                onOpenReference={onOpenReference}
+                onOpenScoring={onOpenScoring}
+                onOpenShortcuts={onOpenShortcuts}
+                onLeave={onLeave}
+                theme={theme}
+              />
+            </ScrollView>
+          </DialogCard>
+        </Animated.View>
+      </DialogScrim>
+    </RNModal>
   );
 }
 

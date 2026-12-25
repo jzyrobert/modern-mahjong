@@ -2,8 +2,8 @@ import type { Action, Tile as MTile, Seat } from '@mahjong/game-logic';
 import { nextDealer, sameTile, seatWindFor, tileId } from '@mahjong/game-logic';
 import { isMatchComplete } from '@mahjong/match-session';
 import { type Href, useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Platform, Pressable, Text, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { buildRematchAction } from '../net/rematch';
 import { useTransport } from '../net/transport-context';
@@ -18,6 +18,8 @@ import { buildCalculatorPathFromState } from './calculator/calculatorHelpers';
 import { COLORS } from './colors';
 import { MatchSummaryModal } from './match/MatchSummaryModal';
 import { MeldStrip } from './match/MeldStrip';
+import { webStyle } from './menu/theme';
+import { focusPanel } from './modalFocus';
 import { groupWinningConcealedTiles } from './resultGrouping';
 import { DISMISS_MS } from './timing';
 
@@ -53,6 +55,9 @@ const GLASS = {
   surface: 'rgba(255,255,255,0.06)',
 } as const;
 
+/** The panel takes focus so that Tab goes on from it. It has nothing to press. */
+const NO_FOCUS_RING = webStyle({ outlineStyle: 'none' });
+
 /**
  * End-of-hand result.
  * Wins show a one-line summary + a "View breakdown" button that opens
@@ -82,6 +87,12 @@ export function ResultPanel({
     const timer = setTimeout(() => setSummary((s) => (s === 'waiting' ? 'open' : s)), DISMISS_MS);
     return () => clearTimeout(timer);
   }, [matchSummary]);
+  const panelRef = useRef<View>(null);
+  useEffect(() => {
+    if (Platform.OS === 'web' && panelRef.current) {
+      focusPanel(panelRef.current as unknown as HTMLElement);
+    }
+  }, []);
   if (!state || !state.lastResult) return null;
   const r = state.lastResult;
   const dealerForNext = nextDealer(state);
@@ -114,9 +125,25 @@ export function ResultPanel({
       ? m.wonBy(r.faan, { selfDraw: r.selfDraw, from: nameOf(r.from) }, theme)
       : null;
 
+  const panelProps = {
+    ref: panelRef,
+    ...(Platform.OS === 'web' && {
+      role: 'region' as const,
+      tabIndex: -1 as const,
+      'aria-label': wonBy ? `${winnerTitle} · ${wonBy}` : m.drawnGameWallEmpty,
+    }),
+  };
+
   if (glass) {
     return (
-      <View style={{ padding: compact ? 10 : 14, gap: compact ? 10 : 12 }}>
+      <View
+        {...panelProps}
+        style={{
+          padding: compact ? 10 : 14,
+          gap: compact ? 10 : 12,
+          ...NO_FOCUS_RING,
+        }}
+      >
         {r.kind === 'win' ? (
           <View style={{ gap: 6 }}>
             <Text
@@ -247,6 +274,7 @@ export function ResultPanel({
 
   return (
     <View
+      {...panelProps}
       style={{
         marginTop: 16,
         padding: 14,
@@ -255,6 +283,7 @@ export function ResultPanel({
         borderWidth: 1,
         borderRadius: 8,
         gap: 10,
+        ...NO_FOCUS_RING,
       }}
     >
       <SaveReplayButton />

@@ -1,27 +1,98 @@
-import { describe, expect, it, vi } from 'vitest';
-import { type FocusableElementLike, restoreFocusIfConnected } from './modalFocus';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { enterDialog, focusPanel } from './modalFocus';
 
-describe('modalFocus', () => {
-  it('restores focus to a connected element with preventScroll', () => {
-    const focus = vi.fn();
-    const el: FocusableElementLike = { isConnected: true, focus };
-    expect(restoreFocusIfConnected(el)).toBe(true);
-    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+/** A page with a menu button, and an open menu with two rows. */
+beforeEach(() => {
+  document.body.innerHTML = `
+    <button id="opener"></button>
+    <div id="result" tabindex="-1"></div>
+    <div data-tutorial-overlay="1"><button id="next"></button></div>
+    <div id="menu" aria-modal="true">
+      <div>Menu</div>
+      <div id="close" tabindex="0"></div>
+      <div id="row" tabindex="0"></div>
+    </div>`;
+});
+
+const byId = (id: string) => document.getElementById(id)!;
+const focusedId = () => document.activeElement?.id;
+
+/** Another dialog, as a menu row opens it. */
+function addDialog(): HTMLElement {
+  const dialog = document.createElement('div');
+  dialog.setAttribute('aria-modal', 'true');
+  dialog.innerHTML = '<div id="close2" tabindex="0"></div>';
+  document.body.append(dialog);
+  return dialog;
+}
+
+describe('enterDialog', () => {
+  it('focuses the first control, and the opener once the dialog is gone', () => {
+    byId('opener').focus();
+    const leave = enterDialog(byId('menu'));
+    expect(focusedId()).toBe('close');
+    byId('menu').remove();
+    leave();
+    expect(focusedId()).toBe('opener');
   });
 
-  it('skips disconnected or null elements and swallows focus errors', () => {
-    const disconnectedFocus = vi.fn();
-    expect(restoreFocusIfConnected({ isConnected: false, focus: disconnectedFocus })).toBe(false);
-    expect(disconnectedFocus).not.toHaveBeenCalled();
+  it('keeps focus in a dialog opened from a menu, then returns it to the menu’s opener', () => {
+    byId('opener').focus();
+    const leaveMenu = enterDialog(byId('menu'));
+    byId('row').focus();
+    const settings = addDialog();
+    const leaveSettings = enterDialog(settings);
+    byId('menu').remove();
+    leaveMenu();
+    expect(focusedId()).toBe('close2');
+    settings.remove();
+    leaveSettings();
+    expect(focusedId()).toBe('opener');
+  });
 
-    expect(restoreFocusIfConnected(null)).toBe(false);
+  it('returns to a control in the dialog behind when that is still open', () => {
+    enterDialog(byId('menu'));
+    byId('row').focus();
+    const dialog = addDialog();
+    const leave = enterDialog(dialog);
+    dialog.remove();
+    leave();
+    expect(focusedId()).toBe('row');
+  });
 
-    const throwing: FocusableElementLike = {
-      isConnected: true,
-      focus: () => {
-        throw new Error('blocked');
-      },
+  it('moves focus out of sight of an open dialog that pulls it back', () => {
+    const pullBack = () => {
+      if (!byId('menu').contains(document.activeElement)) byId('close').focus();
     };
-    expect(restoreFocusIfConnected(throwing)).toBe(false);
+    document.addEventListener('focus', pullBack, true);
+    byId('row').focus();
+    enterDialog(addDialog());
+    document.removeEventListener('focus', pullBack, true);
+    expect(focusedId()).toBe('close2');
+  });
+});
+
+describe('focusPanel', () => {
+  it('takes focus from the table or the page', () => {
+    byId('opener').focus();
+    focusPanel(byId('result'));
+    expect(focusedId()).toBe('result');
+  });
+
+  it('waits for an open dialog to close when its opener is gone', () => {
+    byId('opener').focus();
+    const leave = enterDialog(byId('menu'));
+    focusPanel(byId('result'));
+    expect(focusedId()).toBe('close');
+    byId('opener').remove();
+    byId('menu').remove();
+    leave();
+    expect(focusedId()).toBe('result');
+  });
+
+  it('leaves the tutorial card its focus', () => {
+    byId('next').focus();
+    focusPanel(byId('result'));
+    expect(focusedId()).toBe('next');
   });
 });

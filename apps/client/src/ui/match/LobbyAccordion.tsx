@@ -825,6 +825,8 @@ function BotsBody({ players, mySeat, isSolo, onSeat, onUnseat, compact }: BotsBo
               </Text>
             </View>
             <View
+              accessibilityRole="radiogroup"
+              accessibilityLabel={m.seatBotSkill(seat)}
               style={{
                 flexDirection: 'row',
                 flex: 1,
@@ -840,7 +842,9 @@ function BotsBody({ players, mySeat, isSolo, onSeat, onUnseat, compact }: BotsBo
                   <Pressable
                     key={kind}
                     onPress={() => onSeat(seat, kind)}
-                    accessibilityRole="button"
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: active }}
+                    aria-checked={active}
                     accessibilityLabel={m.setSeatTo(seat, m.botName[kind])}
                     style={({ pressed }) => ({
                       flex: 1,

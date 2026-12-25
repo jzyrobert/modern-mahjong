@@ -12,13 +12,9 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../i18n';
+import { DialogCard, DialogScrim, dialogProps } from './DialogScrim';
 import { COLORS as SHARED_COLORS } from './colors';
 import { SHEET_MAX_FRAC, sheetMaxHeightFrac } from './match/sheetLayout';
-import {
-  type FocusableElementLike,
-  captureActiveFocus,
-  restoreFocusIfConnected,
-} from './modalFocus';
 import { useReducedMotion } from './tutorial/useReducedMotion';
 import { useDismissLayer } from './useDismissLayer';
 
@@ -164,36 +160,8 @@ export function Modal({
   const reduce = useReducedMotion();
   const { visible, progress } = useGlassPresence(open, glass, reduce);
   const { width, height } = useWindowDimensions();
-  const previousFocusRef = useRef<FocusableElementLike | null>(null);
-
-  // Save keyboard focus on open and restore it to the trigger element on
-  // close (or unmount while open) on web so Escape/close never drops focus
-  // back to `<body>`.
-  useEffect(() => {
-    if (Platform.OS !== 'web') return;
-    if (open) {
-      previousFocusRef.current = captureActiveFocus();
-      return () => {
-        const prev = previousFocusRef.current;
-        previousFocusRef.current = null;
-        if (typeof requestAnimationFrame === 'function') {
-          requestAnimationFrame(() => {
-            restoreFocusIfConnected(prev);
-          });
-        } else {
-          restoreFocusIfConnected(prev);
-        }
-      };
-    }
-    return undefined;
-  }, [open]);
-
   const onRequestClose = useDismissLayer(open, onClose);
 
-  const webDialogProps =
-    Platform.OS === 'web'
-      ? ({ role: 'dialog', 'aria-modal': true, 'aria-label': title } as Record<string, unknown>)
-      : {};
   // Glass bottom sheets stop at 78 % on portrait phones (`sheetLayout`);
   // the paper sheets of the classic shells keep their 90 %.
   const maxFrac = glass && isBottom ? sheetMaxHeightFrac(width, height) : SHEET_MAX_FRAC;
@@ -232,7 +200,7 @@ export function Modal({
       navigationBarTranslucent
     >
       {glass ? (
-        // The scrim fades with the card (the Pressable below stays
+        // The scrim fades with the card (the `DialogScrim` below stays
         // transparent so the tap-to-dismiss surface is unchanged).
         <Animated.View
           pointerEvents="none"
@@ -247,7 +215,7 @@ export function Modal({
           }}
         />
       ) : null}
-      <Pressable
+      <DialogScrim
         style={{
           flex: 1,
           backgroundColor: glass ? 'transparent' : COLORS.scrim,
@@ -265,7 +233,7 @@ export function Modal({
       >
         <Animated.View
           accessibilityViewIsModal
-          {...webDialogProps}
+          {...dialogProps(title)}
           style={{
             width: '100%',
             maxWidth,
@@ -274,9 +242,7 @@ export function Modal({
             ...motion,
           }}
         >
-          <Pressable
-            // Eat the backdrop's onPress when the user taps inside.
-            onPress={() => {}}
+          <DialogCard
             style={{
               // The animated wrapper carries the width / height caps; the
               // card shrinks to fit inside them.
@@ -401,9 +367,9 @@ export function Modal({
             {(isBottom || isRight) && insets.bottom > 0 ? (
               <View style={{ height: insets.bottom }} />
             ) : null}
-          </Pressable>
+          </DialogCard>
         </Animated.View>
-      </Pressable>
+      </DialogScrim>
     </RNModal>
   );
 }

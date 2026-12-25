@@ -59,6 +59,8 @@ export interface HitTargetsHandle {
 }
 
 interface HitTargetsProps {
+  /** The table is covered: nothing on it can take focus. */
+  inert: boolean;
   hand: readonly MTile[];
   hintTileId: number | null;
   drawnTileId: number | null;
@@ -165,6 +167,7 @@ interface DragState {
 
 export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function HitTargets(
   {
+    inert,
     hand,
     hintTileId,
     drawnTileId,
@@ -415,7 +418,11 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
   };
 
   return (
-    <div ref={rootEl} style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
+    <div
+      ref={rootEl}
+      inert={inert}
+      style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}
+    >
       {/* Tutorial anchors (measured by the registry). */}
       <TutorialTarget id="own-hand" style={rectStyle(rects.ownHand)}>
         <div style={{ width: '100%', height: '100%' }} />

@@ -242,6 +242,8 @@ const EN = {
     `Ready hand — waiting on ${waits} tile${waits === 1 ? '' : 's'}. Tap for faan preview`,
   claimPrompt: 'CLAIM?',
   claimMissed: 'Claim missed — round already resolved',
+  shortcutClaim: (calls: string) => `Claim the discard: ${calls}`,
+  shortcutPass: 'Pass on the discard',
 
   // Dice
   openingRolls: 'Opening rolls',
@@ -589,6 +591,8 @@ const ZH_HK: MatchMessages = {
   readyHandHint: (waits) => `已叫糊，聽 ${waits} 款牌。輕觸預覽番數`,
   claimPrompt: '要不要？',
   claimMissed: '遲了一步，這隻牌已有結果',
+  shortcutClaim: (calls) => `要這隻牌：${calls}`,
+  shortcutPass: '過，不要這隻牌',
 
   openingRolls: '擲骰定莊',
   dealerRolls: '莊家擲骰',
@@ -914,6 +918,8 @@ const ZH_HANS: MatchMessages = {
   readyHandHint: (waits) => `已听牌，听 ${waits} 种牌。点击预览番数`,
   claimPrompt: '要不要？',
   claimMissed: '晚了一步，这张牌已有结果',
+  shortcutClaim: (calls) => `要这张牌：${calls}`,
+  shortcutPass: '过，不要这张牌',
 
   openingRolls: '掷骰定庄',
   dealerRolls: '庄家掷骰',

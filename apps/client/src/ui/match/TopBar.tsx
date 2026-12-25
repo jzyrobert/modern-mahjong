@@ -52,6 +52,7 @@ export function TopBar({ matchCode, viewers, onOpenMenu, menuOpen = false }: Top
       ) : null}
       <Pressable
         onPress={onOpenMenu}
+        accessibilityRole="button"
         accessibilityLabel={m.openMenu}
         testID="open-menu"
         style={({ pressed }) => ({

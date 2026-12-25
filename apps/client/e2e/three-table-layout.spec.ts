@@ -1158,6 +1158,7 @@ test('desktop footer controls never sit on the hand row: CTA, tenpai badge, one 
   const strip = page.getByTestId('claim-float');
   await expect(strip.getByRole('button', { name: 'Pass' })).toBeVisible();
   const claimButtons = await strip
+    .getByTestId('claim-bar')
     .getByRole('button')
     .evaluateAll((els) =>
       els

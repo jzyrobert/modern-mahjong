@@ -360,6 +360,8 @@ function LobbySeatControls({ players, mySeat, isSolo, onSeat, onUnseat }: LobbyS
               </Text>
             </View>
             <View
+              accessibilityRole="radiogroup"
+              accessibilityLabel={m.seatBotSkill(seat)}
               style={{
                 flexDirection: 'row',
                 flex: 1,
@@ -375,6 +377,9 @@ function LobbySeatControls({ players, mySeat, isSolo, onSeat, onUnseat }: LobbyS
                   <Pressable
                     key={kind}
                     onPress={() => onSeat(seat, kind)}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: active }}
+                    aria-checked={active}
                     accessibilityLabel={m.setSeatTo(seat, m.botName[kind])}
                     style={({ pressed }) => ({
                       flex: 1,
@@ -405,6 +410,7 @@ function LobbySeatControls({ players, mySeat, isSolo, onSeat, onUnseat }: LobbyS
             {!isSolo && p.isBot ? (
               <Pressable
                 onPress={() => onUnseat(seat)}
+                accessibilityRole="button"
                 accessibilityLabel={m.removeBot(seat)}
                 hitSlop={8}
                 style={({ pressed }) => ({

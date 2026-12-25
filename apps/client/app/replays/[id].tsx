@@ -159,6 +159,7 @@ export default function ReplayDetail() {
           ) : null}
           <Pressable
             onPress={onShare}
+            accessibilityRole="button"
             accessibilityLabel="Share link"
             style={({ pressed }) => ({
               paddingHorizontal: 10,
@@ -173,6 +174,7 @@ export default function ReplayDetail() {
           </Pressable>
           <Pressable
             onPress={onExport}
+            accessibilityRole="button"
             accessibilityLabel="Export replay JSON"
             style={({ pressed }) => ({
               paddingHorizontal: 10,
@@ -187,6 +189,7 @@ export default function ReplayDetail() {
           </Pressable>
           <Pressable
             onPress={onDelete}
+            accessibilityRole="button"
             accessibilityLabel="Delete replay"
             style={({ pressed }) => ({
               paddingHorizontal: 10,

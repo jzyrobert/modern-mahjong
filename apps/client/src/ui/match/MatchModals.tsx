@@ -97,6 +97,19 @@ export function MatchModals({
 
   return (
     <>
+      {/* First, because later siblings open in front of it. */}
+      <MenuComponent
+        open={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenLog={() => setLogOpen(true)}
+        onOpenReference={() => setReferenceOpen(true)}
+        onOpenScoring={() => setScoringOpen(true)}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
+        onLeave={onLeave}
+        onSendChat={onSendChat}
+        theme={resolvedTheme}
+      />
       <SettingsPanel open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       <GameLog
@@ -119,18 +132,6 @@ export function MatchModals({
         open={playersOpen}
         onClose={() => setPlayersOpen(false)}
         mySeat={mySeat}
-        theme={resolvedTheme}
-      />
-      <MenuComponent
-        open={menuOpen}
-        onClose={() => setMenuOpen(false)}
-        onOpenSettings={() => setSettingsOpen(true)}
-        onOpenLog={() => setLogOpen(true)}
-        onOpenReference={() => setReferenceOpen(true)}
-        onOpenScoring={() => setScoringOpen(true)}
-        onOpenShortcuts={() => setShortcutsOpen(true)}
-        onLeave={onLeave}
-        onSendChat={onSendChat}
         theme={resolvedTheme}
       />
     </>
