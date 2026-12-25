@@ -16,6 +16,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
+import { patternLabel, patternName } from '../../i18n/patterns';
 import { Tile } from '../Tile';
 import { faanLimitNote } from '../faanLimit';
 import { formatYakuTargets } from '../match/coachingHelpers';
@@ -590,7 +591,7 @@ export function CalculatorScreen() {
                 ...OPENING_WINS.map(({ id, rule, english }) => ({
                   id,
                   value: id,
-                  label: locale === 'en' ? `${english} ${rule}` : rule,
+                  label: locale === 'en' ? `${english} ${rule}` : patternName(rule, locale),
                 })),
               ]}
               onSelect={(openingWin) => updateCtx((prev) => withOpeningWin(prev, openingWin))}
@@ -673,7 +674,7 @@ export function CalculatorScreen() {
                           })}
                         >
                           <Text style={{ fontSize: 13, fontWeight: '700', color: MENU.text }}>
-                            {locale === 'en' ? `${entry.name} · ${entry.english}` : entry.name}
+                            {patternLabel(entry, locale)}
                           </Text>
                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                             <Text style={[TYPE.mono, { fontWeight: '800', color: MENU.goldHi }]}>

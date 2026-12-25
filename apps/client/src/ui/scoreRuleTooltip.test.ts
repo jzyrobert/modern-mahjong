@@ -1,5 +1,6 @@
 import { SCORING_RULES } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
+import { patternDescription, patternLabel } from '../i18n/patterns';
 import { resolveScoreRuleTooltip } from './scoreRuleTooltip';
 
 describe('scoreRuleTooltip', () => {
@@ -8,9 +9,8 @@ describe('scoreRuleTooltip', () => {
       for (const locale of ['en', 'zh-HK', 'zh-Hans'] as const) {
         const tip = resolveScoreRuleTooltip(rule.name, locale);
         expect(tip, `${rule.name} (${locale})`).not.toBeNull();
-        expect(tip?.nameZh).toBe(rule.name);
-        expect(tip?.nameEn).toBe(rule.english);
-        expect(tip?.summary).toBe(rule.description);
+        expect(tip?.label).toBe(patternLabel(rule, locale));
+        expect(tip?.summary).toBe(patternDescription(rule, locale));
         expect(tip?.category).toBe(rule.category);
         expect(tip?.categoryLabel.trim().length).toBeGreaterThan(0);
         expect(tip?.faan).toBe(rule.faan);

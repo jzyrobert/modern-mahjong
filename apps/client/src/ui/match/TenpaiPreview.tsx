@@ -11,6 +11,7 @@ import {
 import { useMemo } from 'react';
 import { Text, View, useWindowDimensions } from 'react-native';
 import { useI18n } from '../../i18n';
+import { patternName } from '../../i18n/patterns';
 import { Modal } from '../Modal';
 import { Tile } from '../Tile';
 import { MENU, TYPE } from '../menu/theme';
@@ -235,7 +236,7 @@ export function TenpaiPreview({ open, onClose, state, seat }: TenpaiPreviewProps
                           }}
                         >
                           <Text style={{ fontSize: 10, fontWeight: '700', color: MENU.goldHi }}>
-                            {`${f.name} +${f.faan}`}
+                            {`${patternName(f.name, locale)} +${f.faan}`}
                           </Text>
                         </View>
                       ))}

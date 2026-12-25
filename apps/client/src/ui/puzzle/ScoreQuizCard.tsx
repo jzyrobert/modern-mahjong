@@ -2,6 +2,7 @@ import { type Tile as MTile, type PatternQuiz, sameTile, tileId } from '@mahjong
 import { useState } from 'react';
 import { Pressable, Text, View, useWindowDimensions } from 'react-native';
 import { useI18n } from '../../i18n';
+import { patternLabel } from '../../i18n/patterns';
 import { Tile } from '../Tile';
 import { formatDecomposedGroupLabel } from '../calculator/calculatorHelpers';
 import { faanLimitNote } from '../faanLimit';
@@ -247,7 +248,7 @@ export function ScoreQuizCard({
                     })}
                   >
                     <Text style={{ flex: 1, fontSize: 13, fontWeight: '700', color: MENU.text }}>
-                      {locale === 'en' ? `${entry.name} · ${entry.english}` : entry.name}
+                      {patternLabel(entry, locale)}
                     </Text>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                       <Text style={[TYPE.mono, { fontWeight: '800', color: MENU.goldHi }]}>

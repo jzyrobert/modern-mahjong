@@ -16,6 +16,7 @@ import {
   View,
 } from 'react-native';
 import { useI18n } from '../../i18n';
+import { RULES_SHEET, patternDescription, patternName, patternNote } from '../../i18n/patterns';
 import { Modal } from '../Modal';
 import { Tile } from '../Tile';
 import { TryRuleLink } from '../calculator/TryRuleLink';
@@ -35,29 +36,6 @@ interface ScoringRulesSheetProps {
   theme?: SheetTheme;
 }
 
-const CATEGORY_LABEL: Record<ScoringRuleCategory, { title: string; subtitle: string }> = {
-  'win-condition': {
-    title: 'How you won',
-    subtitle: 'Bonuses tied to the moment of winning rather than tile composition.',
-  },
-  composition: {
-    title: 'Suits & terminals',
-    subtitle: 'Bonuses for restricting which tiles can appear in the hand.',
-  },
-  honors: {
-    title: 'Dragons & winds',
-    subtitle: 'Bonuses driven by triplets of honor tiles.',
-  },
-  shape: {
-    title: 'Shape & structure',
-    subtitle: 'Bonuses for non-standard or fully-concealed groupings.',
-  },
-  blessing: {
-    title: 'Blessing hands',
-    subtitle: 'Limit hands that fire only in the very first round of play.',
-  },
-};
-
 /**
  * Bottom-sheet wrapper around the full scoring catalog. Opens from the
  * ☰ menu's "Scoring rules" row. Each entry pairs the 中文 name +
@@ -72,7 +50,8 @@ const CATEGORY_LABEL: Record<ScoringRuleCategory, { title: string; subtitle: str
 export function ScoringRulesSheet({ open, onClose, theme = 'paper' }: ScoringRulesSheetProps) {
   const glass = theme === 'glass';
   const P = sheetPalette(theme);
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const text = RULES_SHEET[locale];
   // Glass accordion: the first category starts open, the rest fold to
   // their header row (title, fan range, chevron).
   const [openCat, setOpenCat] = useState<ScoringRuleCategory | null>(
@@ -89,7 +68,7 @@ export function ScoringRulesSheet({ open, onClose, theme = 'paper' }: ScoringRul
   return (
     <Modal
       open={open}
-      title="Scoring rules"
+      title={t.menuScoringRules}
       onClose={onClose}
       placement={glass ? placement : 'bottom'}
       maxWidth={620}
@@ -113,9 +92,7 @@ export function ScoringRulesSheet({ open, onClose, theme = 'paper' }: ScoringRul
             marginBottom: glass ? 4 : 0,
           }}
         >
-          Hong Kong mahjong scores in fan (番): each pattern below contributes its fan value to the
-          winning hand's total, and patterns can stack (e.g. 自摸 + 門前清 + 平和 = 3 fan). The
-          lobby's faan-min setting is the floor a winning hand must clear.
+          {text.intro}
         </Text>
         <View
           style={{
@@ -192,7 +169,7 @@ export function ScoringRulesSheet({ open, onClose, theme = 'paper' }: ScoringRul
                     : COLORS.ink3,
               }}
             >
-              {`${t.scoringShowExtended}: ${includeExtended ? 'ON' : 'OFF'}`}
+              {text.extended(t.scoringShowExtended, includeExtended)}
             </Text>
           </Pressable>
         </View>
@@ -211,7 +188,7 @@ export function ScoringRulesSheet({ open, onClose, theme = 'paper' }: ScoringRul
           </Text>
         ) : null}
         {groups.map(({ category: cat, rules }) => {
-          const meta = CATEGORY_LABEL[cat];
+          const meta = text.categories[cat];
           if (glass) {
             const expanded = hasSearch || openCat === cat;
             const lo = rules[0]?.faan ?? 0;
@@ -249,7 +226,9 @@ export function ScoringRulesSheet({ open, onClose, theme = 'paper' }: ScoringRul
                     <Text
                       style={{ fontSize: 12, lineHeight: 16, fontWeight: '500', color: P.text2 }}
                     >
-                      {expanded ? meta.subtitle : `${rules.length} patterns · ${fanRange(lo, hi)}`}
+                      {expanded
+                        ? meta.subtitle
+                        : text.patterns(rules.length, text.faan(lo === hi ? lo : `${lo}–${hi}`))}
                     </Text>
                   </View>
                   <Text style={{ fontSize: 12, fontWeight: '800', color: P.text3 }}>
@@ -340,11 +319,8 @@ function Expand({ children }: { children: React.ReactNode }) {
   );
 }
 
-function fanRange(lo: number, hi: number): string {
-  return lo === hi ? `${lo} fan` : `${lo}–${hi} fan`;
-}
-
 function RuleCard({ rule, P, glass }: { rule: ScoringRule; P: SheetPalette; glass: boolean }) {
+  const { locale } = useI18n();
   return (
     <View
       style={{
@@ -372,17 +348,19 @@ function RuleCard({ rule, P, glass }: { rule: ScoringRule; P: SheetPalette; glas
             color: P.text,
           }}
         >
-          {rule.name}
+          {patternName(rule.name, locale)}
         </Text>
-        <Text
-          style={{
-            fontSize: 12,
-            fontWeight: glass ? '600' : '700',
-            color: glass ? P.text2 : COLORS.ink3,
-          }}
-        >
-          {rule.english}
-        </Text>
+        {locale === 'en' ? (
+          <Text
+            style={{
+              fontSize: 12,
+              fontWeight: glass ? '600' : '700',
+              color: glass ? P.text2 : COLORS.ink3,
+            }}
+          >
+            {rule.english}
+          </Text>
+        ) : null}
         <View style={{ flex: 1 }} />
         <View
           style={{
@@ -399,7 +377,7 @@ function RuleCard({ rule, P, glass }: { rule: ScoringRule; P: SheetPalette; glas
               glass ? microLabel(P.gold) : { fontSize: 11, fontWeight: '900', color: COLORS.ink2 }
             }
           >
-            +{rule.faan} fan
+            +{RULES_SHEET[locale].faan(rule.faan)}
           </Text>
         </View>
       </View>
@@ -411,13 +389,13 @@ function RuleCard({ rule, P, glass }: { rule: ScoringRule; P: SheetPalette; glas
           lineHeight: 17,
         }}
       >
-        {rule.description}
+        {patternDescription(rule, locale)}
       </Text>
       <ExampleHand
         concealed={rule.example.concealed}
         melds={rule.example.melds}
         winningTile={rule.example.winningTile}
-        note={rule.example.note}
+        note={patternNote(rule, locale)}
         P={P}
         glass={glass}
       />
@@ -444,6 +422,7 @@ interface ExampleHandProps {
  * 320 px viewport instead of wrapping.
  */
 function ExampleHand({ concealed, melds, winningTile, note, P, glass }: ExampleHandProps) {
+  const { locale } = useI18n();
   const [rowW, setRowW] = useState(0);
   const pad = glass ? 8 : 0;
   const tileW = exampleTileWidth(rowW - 2 * pad, concealed.length);
@@ -513,7 +492,7 @@ function ExampleHand({ concealed, melds, winningTile, note, P, glass }: ExampleH
                   ...(glass && { letterSpacing: 1 }),
                 }}
               >
-                {m.kind.toUpperCase()}
+                {RULES_SHEET[locale].melds[m.kind]}
               </Text>
             </View>
           ))}
