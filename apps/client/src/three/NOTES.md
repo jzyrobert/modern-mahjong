@@ -151,8 +151,10 @@ before touching anything under `apps/client/src/three/`.
   to the next, and a tile that turns up trades places with the back it must
   have been (`swaps`, applied by `Choreographer.setLayout`). Key motion off
   the state `sync` laid out, never off a raw `wall` or opponent's `hands`
-  id. A discard always leaves the middle of a hidden rack: the server does
-  not say which tile was played, and the table must not pretend to know.
+  id, and never sort by one: a hand shown as backs (`concealOwn`) keeps the
+  order it has. A discard always leaves the middle of a hidden rack: the
+  server does not say which tile was played, and the table must not pretend
+  to know.
 - **Tiles leave a layout by sinking, never blinking**
   (`choreography` `vanish` / `rise`, `SINK_DEPTH` 1.7, 360 / 320 ms):
   a tile whose next slot is null sinks straight down through the felt

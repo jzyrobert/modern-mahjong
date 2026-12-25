@@ -1,17 +1,22 @@
-import { type AnyBotKind, allBots } from '@mahjong/bots';
 import {
   type Action,
+  type Claim,
   DEFAULT_RULES,
   type GameState,
   SEATS,
   type Seat,
   type Tile,
   buildWall,
+  canScoredHu,
+  chiOptions,
   emptyState,
+  legalClaimsFor,
   reduce,
+  sameFace,
   scoredTsumoFaan,
   shuffle,
   soloRulesFrom,
+  sortHand,
   tileId,
 } from '@mahjong/game-logic';
 import { projectStateFor } from '@mahjong/match-session';
@@ -22,12 +27,35 @@ import { type TileSlot, computeLayout } from './layout';
 
 type Viewer = Seat | 'spectator';
 const VIEWERS: readonly Viewer[] = [...SEATS, 'spectator'];
-const BOT_BY_SEAT: readonly AnyBotKind[] = ['passive', 'strong', 'heuristic', 'strong'];
 const NOW = 1_700_000_000_000;
-/** Hands that between them hold a chi, a peng and each kind of kong. */
-const SEEDS = [80, 81];
+/** Hands that between them hold a chi, a peng, each kind of kong, a self-drawn win and a win on a discard. */
+const SEEDS = [8, 92];
 
-/** Every state of a hand played by bots, as the engine holds it. */
+/** Claims whatever the rules allow. The bots' own choices change whenever they are tuned. */
+function claimFor(state: GameState, seat: Seat): Claim {
+  const { tile } = state.lastDiscard!;
+  if (canScoredHu(state, seat, tile)) return { kind: 'hu' };
+  const legal = legalClaimsFor(state, seat);
+  if (legal.includes('gang')) return { kind: 'gang' };
+  if (legal.includes('peng')) return { kind: 'peng' };
+  const run = legal.includes('chi') ? chiOptions(state.hands[seat], tile)[0] : undefined;
+  return run ? { kind: 'chi', with: run } : { kind: 'pass' };
+}
+
+/** Declares any kong, or else discards a tile the hand has the fewest copies of. */
+function turnFor(state: GameState, seat: Seat): Action {
+  const hand = sortHand(state.hands[seat]);
+  const copies = (t: Tile) => hand.filter((o) => sameFace(o, t)).length;
+  const concealed = hand.find((t) => copies(t) === 4);
+  if (concealed) return { t: 'declareGangConcealed', seat, tile: concealed };
+  const pengs = state.melds[seat].filter((m) => m.kind === 'peng');
+  const promoted = hand.find((t) => pengs.some((m) => sameFace(m.tiles[0]!, t)));
+  if (promoted) return { t: 'declareGangPromoted', seat, tile: promoted };
+  const fewest = Math.min(...hand.map(copies));
+  return { t: 'discard', seat, tile: hand.find((t) => copies(t) === fewest)! };
+}
+
+/** Every state of a hand played to its end, as the engine holds it. */
 function playHand(seed: number): GameState[] {
   let state = emptyState(soloRulesFrom(DEFAULT_RULES));
   const states: GameState[] = [];
@@ -37,21 +65,15 @@ function playHand(seed: number): GameState[] {
   };
   apply({ t: 'startHand', seed, dealer: (seed % 4) as Seat });
   while (state.phase !== 'resolved') {
-    if (state.phase === 'awaitingClaims') {
-      const { discard, submitted } = state.pendingClaims!;
-      const seat = SEATS.find((s) => s !== discard.from && !submitted[s])!;
-      const claim = allBots[BOT_BY_SEAT[seat]!].pickClaim({ state, seat });
-      apply({ t: 'declareClaim', seat, claim });
-      continue;
-    }
-    const seat = state.turn;
-    if (!state.hasDrawn) apply({ t: 'draw', seat });
+    const { turn: seat, pendingClaims } = state;
+    if (pendingClaims) {
+      const { discard, submitted } = pendingClaims;
+      const claimer = SEATS.find((s) => s !== discard.from && !submitted[s])!;
+      apply({ t: 'declareClaim', seat: claimer, claim: claimFor(state, claimer) });
+    } else if (!state.hasDrawn) apply({ t: 'draw', seat });
     else if (scoredTsumoFaan(state, seat) !== null) {
       apply({ t: 'declareWin', seat, selfDraw: true });
-    } else {
-      const tile = allBots[BOT_BY_SEAT[seat]!].pickDiscard({ state, seat });
-      apply(allBots.strong.pickTurnAction!({ state, seat }) ?? { t: 'discard', seat, tile });
-    }
+    } else apply(turnFor(state, seat));
   }
   return states;
 }
@@ -262,46 +284,60 @@ describe('settleHiddenTiles', () => {
   });
 });
 
-describe('the table an online player sees', () => {
-  const OPTS = { sortMode: 'suit' as const, manualOrder: [], drawnTileId: null, reveal: false };
+describe.each(SEEDS)('the table online, seed %i', (seed) => {
   const near = (a: { x: number; y: number; z: number }, b: TileSlot) =>
     Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) < 1e-3;
 
-  test("discards fly from the discarder's rack, and a draw from the next tile of the wall", () => {
-    const states = playHand(SEEDS[0]!);
-    const table = new Choreographer({ reducedMotion: false });
-    let last: TableView | null = null;
-    let layout: ReturnType<typeof computeLayout> | null = null;
-    let now = 0;
-    const seen = { discards: 0, draws: 0 };
-    states.forEach((raw, i) => {
-      const view = viewOf(raw, 0);
-      const { state, swaps } = settleHiddenTiles(last, view);
-      last = { ...view, state };
-      const before = layout;
-      layout = computeLayout(state, 0, { ...OPTS, reveal: raw.phase === 'resolved' });
-      table.setLayout(layout, state, 0, now, { swaps });
-      const prev = states[i - 1];
-      const discarded = raw.discardOrder.at(-1);
-      if (prev && discarded && raw.discardOrder.length > prev.discardOrder.length) {
-        const { flight } = table.tiles[tileId(discarded.tile)]!;
-        const rack = before!.filter((s) => s?.seat === discarded.from && /hand/i.test(s.zone));
-        expect(flight!.kind).toBe('discard');
-        expect(rack.some((slot) => near(flight!.from.pos, slot!))).toBe(true);
-        const walls = table.tiles.filter((t) => t.slot && /wall/i.test(t.slot.zone));
-        expect(walls.every((t) => !t.flight && near(t.pos, t.slot!))).toBe(true);
-        seen.discards++;
-      }
-      if (prev && raw.turn === 0 && raw.wall.length < prev.wall.length) {
-        const { flight } = table.tiles[tileId(raw.hands[0].at(-1)!)]!;
-        const next = before!.find((s) => s?.zone === 'wall' && s.index === 0);
-        expect(flight!.kind).toBe('draw');
-        expect(near(flight!.from.pos, next!)).toBe(true);
-        seen.draws++;
-      }
-      for (const landed = now + 9000; now < landed; now += 100) table.update(0.1, now);
-    });
-    expect(seen.discards).toBeGreaterThan(10);
-    expect(seen.draws).toBeGreaterThan(2);
-  });
+  test.each(['player', 'spectator'] as const)(
+    "a %s sees discards leave the discarder's rack and draws leave the cued wall tile",
+    (who) => {
+      const states = playHand(seed);
+      const me = states[0]!.dealer;
+      const viewer = who === 'player' ? me : who;
+      const table = new Choreographer({ reducedMotion: false });
+      let last: TableView | null = null;
+      let layout: ReturnType<typeof computeLayout> | null = null;
+      let now = 0;
+      const seen = { discards: 0, draws: 0 };
+      states.forEach((raw, i) => {
+        const view = viewOf(raw, viewer);
+        const { state, swaps } = settleHiddenTiles(last, view);
+        last = { ...view, state };
+        const before = layout;
+        layout = computeLayout(state, me, {
+          sortMode: 'suit',
+          manualOrder: [],
+          drawnTileId: null,
+          reveal: raw.phase === 'resolved',
+          concealOwn: !view.shownHands.includes(me),
+        });
+        table.setLayout(layout, state, me, now, { swaps });
+        const prev = states[i - 1];
+        const discarded = raw.discardOrder.at(-1);
+        if (prev && discarded && raw.discardOrder.length > prev.discardOrder.length) {
+          const { flight } = table.tiles[tileId(discarded.tile)]!;
+          const rack = before!.filter((s) => s?.seat === discarded.from && /hand/i.test(s.zone));
+          expect(flight!.kind).toBe('discard');
+          expect(rack.some((slot) => near(flight!.from.pos, slot!))).toBe(true);
+          const others = table.tiles.filter(
+            ({ slot }) =>
+              /wall/i.test(slot!.zone) ||
+              (/hand/i.test(slot!.zone) && slot!.seat !== discarded.from),
+          );
+          expect(others.every((t) => !t.flight && near(t.pos, t.slot!))).toBe(true);
+          seen.discards++;
+        }
+        if (prev && raw.wall.length < prev.wall.length) {
+          const drawn = table.tiles.filter((t) => t.flight?.kind === 'draw');
+          const next = before!.find((s) => s?.zone === 'wall' && s.index === 0);
+          expect(drawn.map((t) => t.slot!.seat)).toEqual([raw.turn]);
+          expect(near(drawn[0]!.flight!.from.pos, next!)).toBe(true);
+          seen.draws++;
+        }
+        for (const landed = now + 9000; now < landed; now += 100) table.update(0.1, now);
+      });
+      expect(seen.discards).toBeGreaterThan(10);
+      expect(seen.draws).toBeGreaterThan(10);
+    },
+  );
 });

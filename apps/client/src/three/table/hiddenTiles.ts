@@ -127,12 +127,14 @@ export function settleHiddenTiles(prev: TableView | null, next: TableView): Sett
   // to one that filled.
   const unseen = new Set([...gone(), ...TILES.keys()]);
   for (const [id, spot] of spots) if (!spot.faceDown) unseen.delete(id);
-  const stay = (ids: readonly number[] = []) => ids.filter((id) => unseen.delete(id));
-  const racks = SEATS.map((seat) => (next.shownHands.includes(seat) ? [] : stay(hands[seat])));
+  const stays = (id: number | undefined) => id !== undefined && unseen.delete(id);
+  const racks = SEATS.map((seat) =>
+    next.shownHands.includes(seat) ? [] : hands[seat]!.filter(stays),
+  );
   const kongs = SEATS.map((seat) =>
     to.melds[seat].map((m, i) => {
       if (next.shownHands.includes(seat) || m.kind !== 'gang-concealed') return null;
-      const laid = stay(melds[seat]?.[i]);
+      const laid = (melds[seat]![i] ?? []).filter(stays);
       const rack = racks[seat]!;
       return laid.length > 0 ? laid : rack.splice(Math.max(0, (rack.length - 4) >> 1), 4);
     }),
@@ -140,8 +142,9 @@ export function settleHiddenTiles(prev: TableView | null, next: TableView): Sett
   for (const seat of SEATS) {
     for (const id of racks[seat]!.splice(to.hands[seat].length)) unseen.add(id);
   }
-  const wallStays = to.wall.map((_, i) => stay(wall.slice(i, i + 1))[0]);
-  const deadWallStays = to.deadWall.map((_, i) => stay([deadWall[i + deadGone]!])[0]);
+  const stayAt = (id: number | undefined) => (stays(id) ? id : undefined);
+  const wallStays = to.wall.map((_, i) => stayAt(wall[i]));
+  const deadWallStays = to.deadWall.map((_, i) => stayAt(deadWall[i + deadGone]));
 
   const moved = unseen.values();
   const deal = (ids: readonly (number | undefined)[], count: number): Tile[] =>
