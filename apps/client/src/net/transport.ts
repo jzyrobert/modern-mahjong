@@ -184,8 +184,6 @@ interface MatchOptions {
 /** Online transport via partysocket-routed WebSocket. */
 export function createOnlineTransport(opts: { host: string } & MatchOptions): Transport {
   const url = new URL(`/parties/match-room/${opts.matchCode}`, opts.host);
-  url.searchParams.set('playerId', opts.playerId);
-  url.searchParams.set('name', opts.displayName);
   return createWsTransport({
     wsUrl: url.toString().replace(/^http/, 'ws'),
     hello: helloFor(opts),
@@ -206,8 +204,6 @@ export function createLanTransport(opts: { hostUrl: string } & MatchOptions): Tr
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
   if (!url.pathname || url.pathname === '/') url.pathname = '/ws';
   url.searchParams.set('matchCode', opts.matchCode);
-  url.searchParams.set('playerId', opts.playerId);
-  url.searchParams.set('name', opts.displayName);
   return createWsTransport({
     wsUrl: url.toString(),
     hello: helloFor(opts),

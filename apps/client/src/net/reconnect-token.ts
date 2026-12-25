@@ -1,23 +1,33 @@
+import type { JoinInfo } from './join-info';
+
 /**
  * Per-match reconnect token store.
  *
  * The server issues a secret `reconnectToken` in the initial `state`
  * response for seated players (PR #445). Persisting it in memory and
- * `sessionStorage` keyed by `matchCode` lets mid-drop reconnects,
- * foreground rejoins, and same-tab reloads authenticate their seat
- * takeover via `hello.reconnectToken` without leaking tokens across
- * browser sessions or unrelated rooms.
+ * `sessionStorage` lets mid-drop reconnects, foreground rejoins, and
+ * same-tab reloads authenticate their seat takeover via
+ * `hello.reconnectToken` without leaking tokens across browser sessions
+ * or unrelated rooms.
+ *
+ * Whoever holds the token holds the seat, and a link can name any LAN host
+ * along with the code of a room elsewhere. So a token is filed under its
+ * server as well as its room, and only ever goes back to that server.
  */
 
+type ServerJoin = Exclude<JoinInfo, { kind: 'solo' }>;
+
 const STORAGE_PREFIX = 'mj.reconnectToken.v1.';
+/** By storage key. */
 const memoryTokens = new Map<string, string>();
 
 function normalizeCode(matchCode: string): string {
   return matchCode.trim().toUpperCase();
 }
 
-function storageKey(code: string): string {
-  return `${STORAGE_PREFIX}${code}`;
+function storageKey(join: ServerJoin): string {
+  const server = join.kind === 'lan' ? join.hostUrl : join.host;
+  return `${STORAGE_PREFIX}${server} ${normalizeCode(join.code)}`;
 }
 
 function readSessionStorage(key: string): string | null {
@@ -44,38 +54,42 @@ function removeSessionStorage(key: string): void {
   }
 }
 
-export function getReconnectToken(matchCode: string): string | undefined {
-  const code = normalizeCode(matchCode);
-  if (!code) return undefined;
-  const cached = memoryTokens.get(code);
-  if (cached) return cached;
-  const persisted = readSessionStorage(storageKey(code));
-  if (persisted) {
-    memoryTokens.set(code, persisted);
-    return persisted;
-  }
-  return undefined;
+/**
+ * Tabs that are open across an update hold their token under the room code
+ * alone. It came from the server that goes with the page: the LAN host that
+ * serves it, or else the online one.
+ */
+function adoptTokenWithoutServer(join: ServerJoin): string | null {
+  const key = `${STORAGE_PREFIX}${normalizeCode(join.code)}`;
+  const token = readSessionStorage(key);
+  if (!token || (join.kind === 'lan' && join.hostUrl !== window.location.origin)) return null;
+  removeSessionStorage(key);
+  setReconnectToken(join, token);
+  return token;
 }
 
-export function setReconnectToken(matchCode: string, token: string): void {
-  const code = normalizeCode(matchCode);
+export function getReconnectToken(join: ServerJoin): string | undefined {
+  const key = storageKey(join);
+  return (
+    memoryTokens.get(key) ?? readSessionStorage(key) ?? adoptTokenWithoutServer(join) ?? undefined
+  );
+}
+
+export function setReconnectToken(join: ServerJoin, token: string): void {
   const trimmed = token.trim();
-  if (!code || !trimmed) return;
-  memoryTokens.set(code, trimmed);
-  writeSessionStorage(storageKey(code), trimmed);
+  if (!trimmed) return;
+  const key = storageKey(join);
+  memoryTokens.set(key, trimmed);
+  writeSessionStorage(key, trimmed);
 }
 
-export function clearReconnectToken(matchCode: string): void {
-  const code = normalizeCode(matchCode);
-  if (!code) return;
-  memoryTokens.delete(code);
-  removeSessionStorage(storageKey(code));
+export function clearReconnectToken(join: ServerJoin): void {
+  const key = storageKey(join);
+  memoryTokens.delete(key);
+  removeSessionStorage(key);
 }
 
 export function clearAllReconnectTokens(): void {
-  for (const code of memoryTokens.keys()) {
-    removeSessionStorage(storageKey(code));
-  }
   memoryTokens.clear();
   try {
     const toRemove: string[] = [];

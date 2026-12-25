@@ -25,8 +25,7 @@ export interface LanServerStartResult {
 
 export interface LanServerConnectionEvent {
   id: string;
-  /** Query string of the upgrade request,
-   *  e.g. `?matchCode=ABCDE&playerId=...&name=Alice`. */
+  /** Query string of the upgrade request, e.g. `matchCode=ABCDE`. */
   query: string;
 }
 

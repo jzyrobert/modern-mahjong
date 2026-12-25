@@ -41,9 +41,9 @@ import { Platform } from 'react-native';
  * mirrored to `mj.activeMatch.solo.v1` on every state delta and the
  * resume seeds a fresh in-process bot loop with that snapshot.
  *
- * The auto-rejoin only fires once per mount and only when there's
- * no live transport, so re-renders during the connecting phase
- * don't kick off duplicate joins.
+ * Each address is acted on once, so re-renders during the connecting
+ * phase don't kick off duplicate joins. A mounted screen gets a second
+ * address when the player taps the app link of another match.
  */
 export default function MatchRoute() {
   const params = useLocalSearchParams<{
@@ -54,28 +54,25 @@ export default function MatchRoute() {
   }>();
   const transport = useTransport();
 
-  // Track whether this MatchRoute instance has ever seen a live
-  // transport or tried to join. The reload-survival effect below only
-  // fires the auto-rejoin when `hasTransport` is false; without this guard,
-  // an explicit `transport.leave()` (e.g. from the pregame lobby's
-  // Leave button) flips `hasTransport` to false before the route
-  // change to `/` settles, and the effect re-fires with the URL's
-  // `params.code` still set — yanking the user right back into the
-  // match they just left. Once we've held a transport on this route,
-  // any subsequent `hasTransport=false` means the user explicitly
-  // left (or got disconnected); we should NOT auto-rejoin. The same goes
-  // for a LAN join whose socket the browser refused to open: it never
-  // yields a transport, so only the attempt itself can stop the next one.
-  const joinTried = useRef(false);
+  // The address the effect below last acted on. It re-runs whenever the
+  // transport changes, and an explicit `transport.leave()` (e.g. from the
+  // pregame lobby's Leave button) drops the transport before the route
+  // change to `/` settles. Acting on `params.code` again at that point
+  // would yank the user right back into the match they just left. The same
+  // goes for a dropped connection, and for a LAN join whose socket the
+  // browser refused to open.
+  const lastAddress = useRef<string | null>(null);
 
   useEffect(() => {
-    if (transport.hasTransport) {
-      joinTried.current = true;
-      return;
-    }
-    if (joinTried.current) return;
+    const address = JSON.stringify([params.code, params.host, params.solo]);
+    if (address === lastAddress.current) return;
+    lastAddress.current = address;
     if (typeof params.code === 'string' && params.code.length > 0) {
-      joinTried.current = true;
+      if (transport.matchCode === params.code) {
+        if (transport.hasTransport) return;
+      } else if (transport.matchCode !== null) {
+        transport.leave();
+      }
       if (typeof params.host === 'string' && params.host.length > 0) {
         transport.joinLan(params.host, params.code);
         return;
@@ -93,7 +90,7 @@ export default function MatchRoute() {
       transport.joinOnline(params.code, { asSpectator: params.spectate === '1' });
       return;
     }
-    if (params.solo === '1') {
+    if (params.solo === '1' && !transport.hasTransport) {
       const snap = readSoloSnapshot();
       if (snap) transport.joinSoloResume(snap);
       // Snapshot missing/stale (private mode, manual localStorage

@@ -44,10 +44,10 @@ import kotlin.concurrent.thread
  *   - `hostLost`   { name }
  *
  * The companion `MatchSession` (running in the host's app process)
- * handles each `connection` like a `partyserver` connection: parse
- * the query string for `playerId` + `name` + `matchCode`, route the
- * subsequent `message` events through the same dispatch logic the
- * Cloudflare Worker uses, and emit replies via `send(id, data)`.
+ * handles each `connection` like a `partyserver` connection: the
+ * `hello` message says who joins, all `message` events go through the
+ * same dispatch logic the Cloudflare Worker uses, and replies are
+ * emitted via `send(id, data)`.
  *
  * mDNS advertisement + discovery are wired through `NsdManager` —
  * service type `_modernmahjong._tcp.`, browse callbacks fan out via

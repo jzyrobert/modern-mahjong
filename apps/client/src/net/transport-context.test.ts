@@ -131,6 +131,7 @@ describe('TransportProvider', () => {
     vi.stubGlobal('WebSocket', FakeSocket);
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     FakeSocket.all = [];
+    route.params = {};
     localStorage.clear();
     clearAllReconnectTokens();
     useGame.getState().reset();
@@ -256,6 +257,88 @@ describe('TransportProvider', () => {
   it('joins a LAN host whose address was typed without http://', async () => {
     await step(() => net.joinLan('192.168.1.42:7777', 'ABCDE'));
     expect(FakeSocket.last.url).toContain('ws://192.168.1.42:7777/ws?');
+  });
+
+  it('shows the token of an online seat to no LAN host that a link names', async () => {
+    await step(() => net.joinOnline('ABCDE'));
+    await accept();
+
+    await step(() => net.joinLan('https://evil.test', 'ABCDE'));
+    await step(() => FakeSocket.last.open());
+    expect(FakeSocket.last.url).toContain('evil.test');
+    expect(FakeSocket.last.sent[0]).not.toHaveProperty('reconnectToken');
+
+    await step(() => net.joinOnline('ABCDE'));
+    await step(() => FakeSocket.last.open());
+    expect(FakeSocket.last.sent[0]).toMatchObject({ reconnectToken: 'token-1' });
+  });
+
+  describe('a match link opened while the match screen is showing', () => {
+    const lanHost = 'http://192.168.1.42:7777';
+    /** The router keeps the screen and swaps its params. */
+    const open = (params: Record<string, string>) =>
+      step(() => {
+        route.params = params;
+        mount(createElement(MatchRoute));
+      });
+
+    it('leaves a solo match for the LAN match of the link', async () => {
+      await step(() => net.joinSolo());
+      await open({ solo: '1' });
+      expect(net.matchCode).toBe('SOLO');
+      expect(useGame.getState().state).not.toBeNull();
+
+      await open({ code: 'ABCDE', host: lanHost });
+      expect(FakeSocket.all.map((s) => s.url)).toEqual([
+        'ws://192.168.1.42:7777/ws?matchCode=ABCDE',
+      ]);
+      expect(net.joinInfo).toEqual({ kind: 'lan', hostUrl: lanHost, code: 'ABCDE' });
+      expect(useGame.getState().state).toBeNull();
+      await accept();
+      expect(useGame.getState().you).toBe(1);
+    });
+
+    it('gives up the seat in one match, live or lost, to join the next', async () => {
+      await open({ code: 'ABCDE', host: lanHost });
+      await accept();
+      const first = FakeSocket.last;
+      await open({ code: 'WXYZ9', host: lanHost });
+      expect(first.sent.at(-1)).toEqual({ t: 'leave' });
+      expect(first.closed).toBe(true);
+      expect(net.matchCode).toBe('WXYZ9');
+
+      await accept();
+      await step(() => FakeSocket.last.close());
+      expect(net.hasTransport).toBe(false);
+      await open({ code: 'HKMNP', host: lanHost });
+      expect(FakeSocket.all).toHaveLength(3);
+      expect(FakeSocket.last.url).toContain('matchCode=HKMNP');
+    });
+
+    it('changes nothing when it leads to the table already on screen', async () => {
+      await step(() => net.joinLan('192.168.1.42:7777', 'ABCDE'));
+      await accept();
+      await open({ code: 'ABCDE', host: '192.168.1.42:7777' });
+      await open({ code: 'ABCDE', host: lanHost });
+      expect(FakeSocket.all).toHaveLength(1);
+      expect(FakeSocket.last.sent).not.toContainEqual({ t: 'leave' });
+    });
+
+    it('is not followed again after the player leaves or starts a lesson', async () => {
+      await open({ code: 'ABCDE', host: lanHost });
+      await accept();
+      await step(() => net.joinSoloTutorial('basics'));
+      await open({ solo: '1' });
+      expect(net.matchCode).toBe('SOLO');
+      await step(() => net.leave());
+      expect(net.hasTransport).toBe(false);
+
+      await open({ code: 'ABCDE', host: lanHost });
+      await accept();
+      await step(() => net.leave());
+      expect(net.hasTransport).toBe(false);
+      expect(FakeSocket.all).toHaveLength(2);
+    });
   });
 
   it('reports a failed connection when the browser will not even open the socket', async () => {

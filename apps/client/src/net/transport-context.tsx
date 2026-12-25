@@ -213,13 +213,14 @@ export function TransportProvider({ children }: { children: ReactNode }) {
       const spectate = opts.asSpectator === true;
       if (opts.resetBackoff !== false) resetReconnectState();
       else clearReconnectTimer();
-      recordJoin({ kind: 'online', code, ...(spectate ? { spectate: true } : {}) });
+      const host = resolveServerHost();
+      const join = { kind: 'online', host, code } as const;
+      recordJoin(spectate ? { ...join, spectate } : join);
       // Switching transports invalidates any prior solo snapshot — the
       // engine state about to arrive belongs to a different match.
       clearSoloSnapshot();
-      const host = resolveServerHost();
       setResolvedHost(host);
-      const reconnectToken = spectate ? undefined : getReconnectToken(code);
+      const reconnectToken = spectate ? undefined : getReconnectToken(join);
       swap(
         createOnlineTransport({
           host,
@@ -259,14 +260,15 @@ export function TransportProvider({ children }: { children: ReactNode }) {
     (hostUrl: string, code: string, resetBackoff = true) => {
       if (resetBackoff) resetReconnectState();
       else clearReconnectTimer();
-      recordJoin({ kind: 'lan', hostUrl, code });
+      const join = { kind: 'lan', hostUrl, code } as const;
+      recordJoin(join);
       clearSoloSnapshot();
       // Mirror `joinOnline`: tell the lobby's connection-status line
       // which host we're trying so a failed connection surfaces the
       // actual URL ("Tried http://192.168.1.42:7777") instead of the
       // useless "Tried (no host)" fallback.
       setResolvedHost(hostUrl);
-      const reconnectToken = getReconnectToken(code);
+      const reconnectToken = getReconnectToken(join);
       let next: Transport | null = null;
       try {
         next = createLanTransport({
@@ -342,7 +344,7 @@ export function TransportProvider({ children }: { children: ReactNode }) {
     resetReconnectState();
     const activeJoin = reconnectInfoRef.current;
     if (activeJoin && activeJoin.kind !== 'solo') {
-      clearReconnectToken(activeJoin.code);
+      clearReconnectToken(activeJoin);
     }
     setTransport(null);
     setMatchCode(null);
@@ -641,7 +643,7 @@ export function TransportProvider({ children }: { children: ReactNode }) {
     (code: string) => {
       const join = reconnectInfoRef.current;
       // Asking again with the seat token the server just rejected can't work.
-      if (code === 'AUTH' && join && join.kind !== 'solo') clearReconnectToken(join.code);
+      if (code === 'AUTH' && join && join.kind !== 'solo') clearReconnectToken(join);
       recordRefusal(code);
     },
     [recordRefusal],
