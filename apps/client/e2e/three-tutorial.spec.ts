@@ -1732,7 +1732,7 @@ test.describe('3D coach-marks: centred card keeps off the seat strip (412×600)'
  * taller: its text wraps, and so do its title and its buttons. Sizes taken
  * at one width must not be used at another.
  */
-test.describe('3D coach-marks: cards on an 844×390 phone', () => {
+test.describe('3D coach-marks: cards on a small sideways phone', () => {
   test.use({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true });
 
   const start = async (page: import('@playwright/test').Page, id: string) => {
@@ -1763,6 +1763,20 @@ test.describe('3D coach-marks: cards on an 844×390 phone', () => {
     expect(places).toHaveLength(1);
     await page.getByTestId('tutorial-next').click();
     await expect(page.getByText('Lesson complete!')).toBeVisible();
+  });
+
+  test('the discard after a peng leaves the hand clear to tap (667×375)', async ({ page }) => {
+    await page.setViewportSize({ width: 667, height: 375 });
+    await start(page, 'promoted-gang');
+    await page.getByTestId('tutorial-next').click();
+    await expect(page.getByText('Take your first turn')).toBeVisible();
+    await page.getByTestId('own-hand-tile').last().click();
+    await expect(page.getByText('Claim the peng')).toBeVisible({ timeout: 20_000 });
+    await page.getByRole('button', { name: 'Peng' }).click();
+    await expect(page.getByText('Take your post-peng turn')).toBeVisible();
+    await waitForTutorialRevealed(page);
+    await page.getByTestId('own-hand-tile').last().click();
+    await expect(page.getByText('Take your post-peng turn')).toBeHidden();
   });
 
   test('every scoring card keeps its buttons on the screen', async ({ page }) => {

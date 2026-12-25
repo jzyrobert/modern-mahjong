@@ -83,7 +83,7 @@ import {
   sideDockRoom,
   slotRoom,
   trimStraddlers,
-  unmeasuredCardHeight,
+  untrimmedCardHeight,
 } from './placement';
 import type { Lesson, LessonStep } from './types';
 import { useChromeRects } from './useChromeRects';
@@ -699,10 +699,11 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
       slotBodyCap = room - chromeRef.current.chrome;
     }
   }
-  const capped = (height: number) =>
-    chromeKnown ? Math.min(height, chromeRef.current.chrome + slotBodyCap) : height;
-  const placedCardHeight =
-    cardHeight !== null ? capped(cardHeight) : unmeasuredCardHeight(cardHalo, window);
+  const capped = (height?: number) =>
+    chromeKnown && height !== undefined
+      ? Math.min(height, chromeRef.current.chrome + slotBodyCap)
+      : untrimmedCardHeight(cardHalo, window, height);
+  const placedCardHeight = capped(cardHeight ?? undefined);
   const placement = placeMeasured(
     {
       viewport: { width: window.width, height: window.height },

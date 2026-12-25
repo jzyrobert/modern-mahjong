@@ -41,7 +41,7 @@ import {
   sideIdealTop,
   slotRoom,
   trimStraddlers,
-  unmeasuredCardHeight,
+  untrimmedCardHeight,
 } from './placement';
 
 const phone = { width: 412, height: 915 };
@@ -1189,14 +1189,14 @@ describe('slotRoom / noSideSlot: the room a docked card may grow into', () => {
   });
 });
 
-describe('unmeasuredCardHeight: the first placement of a card', () => {
+describe('untrimmedCardHeight: the first placement of a card', () => {
   const small = { width: 844, height: 390 };
   const hand = { left: 133, top: 264, width: 662, height: 83 };
   test('a hand row just short of the estimate still gets a docked card, not the strip over it', () => {
     const place = (cardHeight: number) =>
       placeCaption({ viewport: small, halo: hand, cardHeight, avoid: [] });
     expect(place(CARD_HEIGHT_ESTIMATE).kind).toBe('strip');
-    const h = unmeasuredCardHeight(hand, small);
+    const h = untrimmedCardHeight(hand, small);
     const p = place(h);
     expect(p.kind).toBe('above');
     expect(p.top + h).toBeLessThanOrEqual(hand.top);
@@ -1206,7 +1206,17 @@ describe('unmeasuredCardHeight: the first placement of a card', () => {
     const narrow = { left: 300, top: 264, width: 200, height: 83 };
     const panel = { left: 12, top: 12, width: 820, height: 366 };
     for (const halo of [null, roomy, narrow, panel])
-      expect(unmeasuredCardHeight(halo, small)).toBe(CARD_HEIGHT_ESTIMATE);
+      expect(untrimmedCardHeight(halo, small)).toBe(CARD_HEIGHT_ESTIMATE);
+  });
+  test('a card measured a little too tall for its slot is placed there too', () => {
+    // "Take your post-peng turn" on a 667×375 phone, off the live page.
+    const viewport = { width: 667, height: 375 };
+    const row = { left: 55.3, top: 253.5, width: 506.1, height: 80.7 };
+    const place = (cardHeight: number) =>
+      placeCaption({ viewport, halo: row, cardHeight, avoid: [] }).kind;
+    expect(place(230)).toBe('strip');
+    expect(place(untrimmedCardHeight(row, viewport, 230))).toBe('above');
+    expect(untrimmedCardHeight(row, viewport, 200)).toBe(200);
   });
 });
 
