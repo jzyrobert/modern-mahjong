@@ -65,7 +65,9 @@ function groupCaption(
   if (honors.length === 0 && suits.size === 1) {
     const only = Array.from(suits)[0];
     if (totalGroups >= 4 && group.length === 2 && group[1] && only) {
-      return `${first[1]}–${group[1][1]} ${suitFamily[only]}`;
+      return locale === 'en'
+        ? `${first[1]}–${group[1][1]} ${suitFamily[only]}`
+        : `${faceName(first)[0]}、${faceName(group[1])}`;
     }
     return only ? suitFamily[only] : '';
   }

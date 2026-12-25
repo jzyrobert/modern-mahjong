@@ -200,6 +200,8 @@ test('the beginner course in Chinese shows no English', async ({ page }) => {
     await page.getByTestId(`course-option-${correct}`).click();
     await expect(page.getByTestId('course-feedback')).toBeVisible();
     await check(id);
+    if (id === 'complete-hand-missing')
+      await expect(page.getByText('三、四索', { exact: true })).toBeVisible();
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - window.innerWidth,
     );

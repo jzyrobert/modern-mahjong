@@ -296,9 +296,9 @@ export const STEPS: readonly CourseStep[] = [
     body: {
       en: 'Seven honor tiles have no numbers. There are four Winds (East, South, West, North) and three Dragons (Red, Green, and White, a blank or framed tile). Direction names on Winds do not depend on how you turn a tile. Every face has four copies.',
       'zh-HK':
-        '另外七款牌沒有數字，叫「番子」（又叫字牌）。東、南、西、北是四款「風牌」；紅中、發財、白板是三款「三元牌」，白板是空白的，或者只有一個方框。風牌怎樣轉，名稱都不變。所有牌都一樣，每款有四隻。',
+        '另外七款牌沒有數字，叫「番子」（又叫字牌）。東、南、西、北是四款「風牌」；紅中、發財、白板是三款「三元牌」，白板是空白的，或者只有一個方框。不論數字牌還是番子，每款都有四隻。',
       'zh-Hans':
-        '另外七种牌没有数字，叫“字牌”。东、南、西、北是四种“风牌”；红中、发财、白板是三种“三元牌”（又叫箭牌），白板是空白的，或者只有一个方框。风牌怎么转，名称都不变。所有牌都一样，每种有四张。',
+        '另外七种牌没有数字，叫“字牌”。东、南、西、北是四种“风牌”；红中、发财、白板是三种“三元牌”（又叫箭牌），白板是空白的，或者只有一个方框。不管数字牌还是字牌，每种都有四张。',
     },
     groups: [
       ['E', 'S', 'W', 'N'],
@@ -796,9 +796,9 @@ export const STEPS: readonly CourseStep[] = [
     body: {
       en: "You can win when your drawn 14th tile completes a legal hand, or by claiming another player's discard. If the live wall runs out before anyone wins, the hand ends in a draw.",
       'zh-HK':
-        '自己從牌牆摸到最後一隻要的牌，叫「自摸」。用別人剛打出的牌湊齊，也可以食糊，打出那隻牌的人就叫「出沖」。牌牆摸完都沒有人食糊，就是「流局」，沒有人贏。',
+        '自己從牌牆摸到最後一隻要的牌，叫「自摸」。用別人剛打出的牌湊齊，也可以食糊，對方打出那隻牌，就叫「出沖」。牌牆摸完都沒有人食糊，就是「流局」，沒有人贏。',
       'zh-Hans':
-        '自己从牌墙摸到最后一张要的牌，叫“自摸”。用别人刚打出的牌凑齐，也可以和牌，打出那张牌的人就叫“点炮”。牌墙摸完都没有人和牌，就是“流局”，没有人赢。',
+        '自己从牌墙摸到最后一张要的牌，叫“自摸”。用别人刚打出的牌凑齐，也可以和牌，对方打出那张牌，就叫“点炮”。牌墙摸完都没有人和牌，就是“流局”，没有人赢。',
     },
     groups: [
       ['m4', 'm5', 'm6'],
@@ -1077,9 +1077,9 @@ export const STEPS: readonly CourseStep[] = [
     body: {
       en: 'At a physical table, call "Chi," "Peng," "Gang," or "Win" aloud before the next player draws, and check local house rules. Many tables require a minimum score (faan) to win, but in this game the minimum faan defaults to 0.',
       'zh-HK': ({ chi, hu }) =>
-        `跟朋友在牌枱上打，要在下一家摸牌之前開口叫「${chi.label}」、「碰」、「槓」或「${hu.label}」，各處規矩不同，先問清楚。食糊的牌會計「番」，番數越高，贏得越多。很多枱規定有若干番才可以食糊，叫「起糊番數」；這個遊戲預設是 0 番。`,
+        `跟朋友在牌枱上打，要在下一家摸牌之前開口叫「${chi.label}」、「碰」、「槓」或「${hu.label}」，各處規矩不同，先問清楚。食糊的牌會計「番」，番數越高，贏得越多。很多枱規定最少要有幾番才可以食糊，叫「起糊番數」；這個遊戲預設是 0 番。`,
       'zh-Hans': ({ chi, hu }) =>
-        `跟朋友在牌桌上打，要在下一家摸牌之前开口叫“${chi.label}”“碰”“杠”或“${hu.label}”，各地规矩不同，先问清楚。和牌时会计“番”，番数越高，赢得越多。很多牌桌规定要有若干番才能和牌，叫“起和番数”；这个游戏默认是 0 番。`,
+        `跟朋友在牌桌上打，要在下一家摸牌之前开口叫“${chi.label}”“碰”“杠”或“${hu.label}”，各地规矩不同，先问清楚。和牌时会计“番”，番数越高，赢得越多。很多牌桌规定至少要有几番才能和牌，叫“起和番数”；这个游戏默认是 0 番。`,
     },
     groups: [
       ['Z', 'Z', 'Z'],
@@ -1155,8 +1155,8 @@ export const STEPS: readonly CourseStep[] = [
     groups: [['m1'], ['m4', 'm5'], ['s6', 's6']],
     caption: {
       en: 'Lonely 1 vs. connected 4-5 and a pair',
-      'zh-HK': '孤單的一萬、相連的四、五萬和一對六索',
-      'zh-Hans': '孤零零的一万、相连的四、五万和一对六索',
+      'zh-HK': '孤單的一萬，相連的四、五萬，還有一對六索',
+      'zh-Hans': '孤零零的一万，相连的四、五万，还有一对六索',
     },
     question: {
       en: 'You need to discard one tile. Which should go first?',
@@ -1262,9 +1262,9 @@ export const STEPS: readonly CourseStep[] = [
     body: {
       en: 'Not all waits have equal odds. An open-ended wait like 4-5 wins on either 3 or 6 (up to 8 tiles). An inside wait like 4-6 only wins on 5, and an edge wait like 1-2 only wins on 3 (4 tiles).',
       'zh-HK':
-        '叫糊時差的是哪種牌，機會可以相差很遠。「兩面」像四、五，等三或六，最多 8 隻。「嵌張」像四、六，只等中間的五；「邊張」像一、二，只等三。這兩種都最多 4 隻。',
+        '同樣是叫糊，等的牌越多，機會越大。「兩面」像四、五，等三或六，最多 8 隻。「嵌張」像四、六，只等中間的五；「邊張」像一、二，只等三。這兩種都最多 4 隻。',
       'zh-Hans':
-        '听牌时差的是哪种牌，机会可以相差很远。“两面听”像四、五，等三或六，最多 8 张。“嵌张”像四、六，只等中间的五；“边张”像一、二，只等三。这两种都最多 4 张。',
+        '同样是听牌，等的牌越多，机会越大。“两面听”像四、五，等三或六，最多 8 张。“嵌张”像四、六，只等中间的五；“边张”像一、二，只等三。这两种都最多 4 张。',
     },
     groups: [
       ['s4', 's5'],
@@ -1278,8 +1278,8 @@ export const STEPS: readonly CourseStep[] = [
     },
     question: {
       en: 'Which two-tile shape gives you the most ways to complete a sequence?',
-      'zh-HK': '哪兩隻牌湊成順子的機會最多？',
-      'zh-Hans': '哪两张牌凑成顺子的机会最多？',
+      'zh-HK': '哪兩隻牌最容易湊成順子？',
+      'zh-Hans': '哪两张牌最容易凑成顺子？',
     },
     choices: [
       {
@@ -1345,8 +1345,8 @@ export const STEPS: readonly CourseStep[] = [
       {
         label: {
           en: 'Claiming Peng breaks your 4-5 sequence option and exposes your hand',
-          'zh-HK': '碰了會拆散四、五索，還要翻開手牌',
-          'zh-Hans': '碰了会拆散四、五索，还要翻开手牌',
+          'zh-HK': '碰了會拆散四、五索，還要翻開一組牌',
+          'zh-Hans': '碰了会拆散四、五索，还要翻开一组牌',
         },
         feedback: {
           en: 'Exposing the 4 Bamboo triplet leaves a lone 5 and reveals your hand, when keeping 4-4-5 gives both pair and run flexibility.',
@@ -1562,8 +1562,8 @@ export const STEPS: readonly CourseStep[] = [
         },
         feedback: {
           en: 'Winning hands can use multiple suits. Each individual group just needs to stay in one suit.',
-          'zh-HK': '食糊的牌可以有幾種花色，只要每組牌自己是同一種花色就可以。',
-          'zh-Hans': '和牌可以有几种花色，只要每组牌自己是同一种花色就行。',
+          'zh-HK': '食糊時花色可以不止一種，只要每組牌自己是同一種花色就可以。',
+          'zh-Hans': '和牌时花色可以不止一种，只要每组牌自己是同一种花色就行。',
         },
       },
       {
