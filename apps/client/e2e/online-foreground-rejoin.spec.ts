@@ -1,5 +1,5 @@
-import { type BrowserContext, expect, test } from '@playwright/test';
-import { setVisibility } from './_helpers';
+import type { BrowserContext, Page } from '@playwright/test';
+import { expect, setVisibility, test } from './_helpers';
 import { type TestServerHandle, startTestServer } from './test-server/server.js';
 
 /**
@@ -34,6 +34,13 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await server.close();
 });
+
+/** Brings the page back to the front and waits until it has dialled our server again. */
+async function foreground(page: Page): Promise<void> {
+  const socket = page.waitForEvent('websocket');
+  await setVisibility(page, 'visible');
+  expect((await socket).url()).toContain(serverUrl);
+}
 
 test('online: short background keeps the socket alive — host sees the guest on resume', async ({
   browser,
@@ -75,7 +82,7 @@ test('online: short background keeps the socket alive — host sees the guest on
     // background), A's WebSocket stayed alive through the brief
     // visibility flip and already received B's join via the
     // broadcast — no rejoin round-trip needed.
-    await setVisibility(aPage, 'visible');
+    await foreground(aPage);
 
     // A's UI now shows both players' names — they're back in the lobby
     // with B alongside.
@@ -149,7 +156,7 @@ test('online: hard-disconnect during background recovers via foreground rejoin',
     // and re-joins via `joinOnline(info.code)`. The server reseats
     // Host in seat 0 via `findOrAssignSeat`'s playerId-match branch.
     await aCtx.setOffline(false);
-    await setVisibility(aPage, 'visible');
+    await foreground(aPage);
 
     await expect(aPage.getByText('Host2', { exact: true })).toBeVisible({ timeout: 10_000 });
     await expect(aPage.getByText('Guest2', { exact: true })).toBeVisible({ timeout: 10_000 });

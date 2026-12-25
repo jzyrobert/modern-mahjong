@@ -165,7 +165,7 @@ test('an online match that connects late comes to the front of the screen opened
     await expect(page.getByTestId('calculator-back-button')).toBeVisible();
 
     answer();
-    await expect(page).toHaveURL(/\/match\?code=SLOWX$/);
+    await expect(page).toHaveURL(/\/match\?code=SLOWX&serverUrl=/);
     await page.getByRole('button', { name: 'Leave' }).click();
     await expect(page).toHaveURL('/');
     await expect(lobbies(page)).toHaveCount(1);
