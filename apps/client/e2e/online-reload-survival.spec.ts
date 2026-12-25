@@ -73,7 +73,7 @@ test('online: host reload re-rebinds to the same seat', async ({ browser }) => {
     // Reload the host's tab. The match route's auto-rejoin effect should
     // see `?code=RLOAD`, fire `joinOnline('RLOAD')`, and the server
     // should re-bind seat 0 to this connection by `playerId`.
-    await host.goto(`/match?code=${MATCH_CODE}&serverUrl=${encodeURIComponent(serverUrl)}`);
+    await host.reload();
 
     await expect(host.getByRole('heading', { name: 'Lobby' })).toBeVisible({ timeout: 10_000 });
     // Both players still in the lobby preview after the reload — the
@@ -108,7 +108,7 @@ test('online: guest reload preserves their seat too', async ({ browser }) => {
     await expect(guest).toHaveURL(/\/match\?.*code=RLOAD/);
 
     // Reload the guest. They should re-bind to seat 1.
-    await guest.goto(`/match?code=${MATCH_CODE}&serverUrl=${encodeURIComponent(serverUrl)}`);
+    await guest.reload();
     await expect(guest.getByRole('heading', { name: 'Lobby' })).toBeVisible({ timeout: 10_000 });
     for (const name of NAMES) {
       await expect(guest.getByText(name, { exact: true })).toBeVisible({ timeout: 10_000 });
