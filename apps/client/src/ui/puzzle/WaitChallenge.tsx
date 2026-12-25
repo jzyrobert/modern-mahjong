@@ -27,7 +27,7 @@ const ALL_34_GROUPS: ReadonlyArray<{ label: string; tiles: readonly MTile[] }> =
     tiles: RANKS.map((rank) => ({ kind: 'suit' as const, suit, rank, copy: 0 as const })),
   })),
   {
-    label: 'Honors',
+    label: 'honors',
     tiles: HONORS.map((honor) => ({ kind: 'honor' as const, honor, copy: 0 as const })),
   },
 ];
@@ -49,7 +49,7 @@ export function WaitChallenge({
     man: t.tilesFamilyMan,
     pin: t.tilesFamilyPin,
     sou: t.tilesFamilySou,
-    Honors: t.puzzleHonors,
+    honors: t.puzzleHonors,
   };
   return (
     <>

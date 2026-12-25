@@ -1,4 +1,6 @@
 import { useMemo } from 'react';
+import { useI18n } from '../../i18n';
+import type { ReplayMessages } from '../../i18n/replay';
 import { usePlayback } from '../../replay/playback';
 import type { ReplayBookmark } from '../../replay/types';
 import { WIND_GLYPH } from '../winds';
@@ -29,11 +31,13 @@ export interface ReplayChapter {
 
 export function useChapters(): readonly ReplayChapter[] {
   const playback = usePlayback();
+  const { r } = useI18n();
   return useMemo(() => {
     return deriveChapters(playback.bookmarks, playback.totalFrames, playback.cursor, {
       windGlyph: WIND_GLYPH[playback.state.prevailingWind],
+      r,
     });
-  }, [playback.bookmarks, playback.totalFrames, playback.cursor, playback.state.prevailingWind]);
+  }, [playback.bookmarks, playback.totalFrames, playback.cursor, playback.state.prevailingWind, r]);
 }
 
 /** 1-based number of the hand the current frame belongs to. */
@@ -49,7 +53,7 @@ export function deriveChapters(
   bookmarks: readonly ReplayBookmark[],
   totalFrames: number,
   cursor: number,
-  opts: { windGlyph: string },
+  { windGlyph, r }: { windGlyph: string; r: ReplayMessages },
 ): ReplayChapter[] {
   if (totalFrames <= 0) return [];
   const starts = bookmarks.filter((b) => b.kind === 'hand-start');
@@ -60,7 +64,7 @@ export function deriveChapters(
     starts.push({
       seq: 0,
       kind: 'hand-start',
-      label: 'Hand 1',
+      label: '',
     });
   }
   const last = Math.max(1, totalFrames - 1);
@@ -83,9 +87,9 @@ export function deriveChapters(
       to: Math.min(1, Math.max(from, to)),
       seq: startSeq,
       index: i + 1,
-      wind: opts.windGlyph,
-      label: `HAND ${i + 1}`,
-      result: chapterResult(ended, current, pending, cursor),
+      wind: windGlyph,
+      label: r.hand(i + 1).toUpperCase(),
+      result: chapterResult(ended, current, pending, cursor, r),
       current,
       pending,
     };
@@ -110,15 +114,16 @@ function chapterResult(
   current: boolean,
   pending: boolean,
   cursor: number,
+  r: ReplayMessages,
 ): string {
-  if (pending) return 'Pending';
+  if (pending) return r.pending;
   if (ended && cursor >= ended.seq) {
-    if (ended.kind === 'draw') return 'Drawn game';
+    if (ended.kind === 'draw') return r.drawnGame;
     // Bookmark labels are pre-rendered as "<Name> wins N faan" or the
     // robbed-gang phrasing — keep them as-is for the chapter strip.
     return ended.label;
   }
-  if (current) return 'IN PROGRESS';
+  if (current) return r.inProgress;
   // Chapter is in the past but the visible-seq remap snapped its
   // win/draw bookmark onto the next chapter's start frame, so we
   // couldn't find it inside this chapter's range. Show a neutral
@@ -132,7 +137,9 @@ function chapterResult(
  * faan without ellipsising the faan away. Other results pass through.
  */
 export function shortChapterResult(result: string): string {
-  return result.replace(/ \(self-draw\)$/, '').replace(/ wins (\d+) faan/, ' wins · $1 faan');
+  return result
+    .replace(/ \(self-draw\)$|（自摸）$/, '')
+    .replace(/( wins|食糊|和牌) (\d+ (?:faan|番))$/, '$1 · $2');
 }
 
 /**
@@ -141,6 +148,8 @@ export function shortChapterResult(result: string): string {
  * separating space kept on the faan side. `null` for any other result.
  */
 export function splitChapterResult(result: string): { head: string; faan: string } | null {
-  const m = /^(.*\bwins(?: ·)?) (\d+ faan(?: \(self-draw\))?)$/.exec(result);
+  const m = /^(.*(?:\bwins|食糊|和牌)(?: ·)?) (\d+ (?:faan|番)(?: \(self-draw\)|（自摸）)?)$/.exec(
+    result,
+  );
   return m ? { head: m[1] ?? '', faan: ` ${m[2] ?? ''}` } : null;
 }

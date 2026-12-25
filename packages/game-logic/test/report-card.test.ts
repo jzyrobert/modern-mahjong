@@ -233,6 +233,8 @@ describe('buildPlayerReportCard', () => {
     expect(card.pillars.efficiency.accuracyPct).toBeGreaterThanOrEqual(75);
     expect(VALID_DRILL_IDS.has(card.recommendedDrill)).toBe(true);
     expect(card.recommendedDrillReason.length).toBeGreaterThan(10);
+    expect(card.strengthPillars).toHaveLength(card.strengths.length);
+    expect(card.focusPillars).toHaveLength(card.focusAreas.length);
 
     for (const pillar of Object.values(card.pillars)) {
       expect(VALID_GRADES.has(pillar.grade)).toBe(true);
@@ -377,6 +379,11 @@ describe('buildPlayerReportCard', () => {
     expect(recklessCard.pillars.defense.score).toBeLessThan(cleanCard.pillars.defense.score);
     expect(recklessCard.pillars.defense.grade).toBe('D');
     expect(recklessCard.recommendedDrill).toBe('defense-folding');
+    expect(recklessCard.recommendedDrillCause).toEqual({
+      kind: 'lowest-pillar',
+      pillar: 'defense',
+    });
+    expect(recklessCard.focusPillars).toContain('defense');
   });
 
   it('tracks claim discipline (missed wins & over-calls) and recommends yakuhai-timing', () => {
@@ -595,6 +602,7 @@ describe('buildPlayerReportCard', () => {
     // Breaking pair 1m instead of discarding singleton 9s or N.
     const spCard = buildPlayerReportCard(applyDiscardTransition(spPrev, 0, s('man', 1, 0)), 0);
     expect(spCard.recommendedDrill).toBe('seven-pairs');
+    expect(spCard.recommendedDrillCause).toEqual({ kind: 'broke-seven-pairs', discards: 1 });
 
     // 2. Breaking a strong flush under faanMin: 3 -> recommends 'flush-building'.
     const flushRules = CLASSIC_3FAAN_RULES;
@@ -664,6 +672,8 @@ describe('buildPlayerReportCard', () => {
     expect(emptyCard.pillars.tenpai.avgTenpaiGrade).toBeNull();
     expect(emptyCard.strengths).toEqual([]);
     expect(emptyCard.focusAreas.length).toBeGreaterThan(0);
+    expect(emptyCard.focusPillars).toEqual([]);
+    expect(emptyCard.recommendedDrillCause).toEqual({ kind: 'nothing-played' });
     expect(VALID_DRILL_IDS.has(emptyCard.recommendedDrill)).toBe(true);
 
     const waitingOnly = buildPlayerReportCard(

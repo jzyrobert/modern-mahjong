@@ -4,6 +4,7 @@ import {
   type RuleConfig,
   lobbyAggregateSchema,
 } from '@mahjong/protocol';
+import type { I18n } from '../i18n';
 
 export interface LobbyListFilters {
   faanMin?: RuleConfig['faanMin'] | undefined;
@@ -38,17 +39,17 @@ export function buildLobbyListUrl(host: string, filters?: LobbyListFilters): str
  * from a `LobbySummary`, reading top-level enriched metadata with fallback
  * to `lobby.rules`.
  */
-export function lobbyRuleBadges(lobby: LobbySummary): string[] {
+export function lobbyRuleBadges(lobby: LobbySummary, { t, m }: Pick<I18n, 't' | 'm'>): string[] {
   const badges: string[] = [];
   const length = lobby.matchLength ?? lobby.rules.matchLength ?? 'endless';
-  if (length === 'east') badges.push('East');
-  else if (length === 'full') badges.push('4-Wind');
+  if (length === 'east') badges.push(t.browseLengthEast);
+  else if (length === 'full') badges.push(t.browseLengthFull);
 
   const payout = lobby.payoutMode ?? lobby.rules.payoutMode ?? 'linear';
-  if (payout === 'hk-exponential') badges.push('HK 2^faan');
+  if (payout === 'hk-exponential') badges.push(m.payoutModes['hk-exponential']);
 
   const ext = lobby.extendedYaku ?? lobby.rules.extendedYaku ?? false;
-  if (ext) badges.push('Ext. Yaku');
+  if (ext) badges.push(t.browseExtended);
 
   return badges;
 }

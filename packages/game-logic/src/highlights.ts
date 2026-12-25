@@ -1,6 +1,6 @@
 import {
-  type MatchAnalysisSummary,
-  type MatchTurningPoint,
+  type HandTrajectorySummary,
+  type KeyMoment,
   type ReplayFrameLike,
   analyzeMatchFrames,
 } from './analysis.js';
@@ -508,7 +508,7 @@ export function extractMatchHighlights(
         importance,
         summary: tp.summary,
         isMistake,
-        facts: turningPointFacts(summary, tp),
+        facts: momentFacts(summary.hands.find((h) => h.handIndex === tp.handIndex)!.trajectory, tp),
       };
     }
   }
@@ -792,16 +792,15 @@ function computeTurningPointImportance(
   return 58;
 }
 
-/** The decision `tp.summary` is about. */
-function turningPointFacts(
-  summary: MatchAnalysisSummary,
-  tp: MatchTurningPoint,
-): MatchHighlightFacts {
-  const { decisions, claimDecisions } = summary.hands.find(
-    (h) => h.handIndex === tp.handIndex,
-  )!.trajectory;
-  if (tp.kind === 'claim-mistake') {
-    const { analysis } = claimDecisions.find((d) => d.seq === tp.seq)!;
+export type DecisionFacts = Extract<MatchHighlightFacts, { kind: 'discard' | 'claim' }>;
+
+/** The decision `moment.summary` is about, for a client that words it itself. */
+export function momentFacts(
+  { decisions, claimDecisions }: HandTrajectorySummary,
+  moment: Pick<KeyMoment, 'seq' | 'kind'>,
+): DecisionFacts {
+  if (moment.kind === 'claim-mistake') {
+    const { analysis } = claimDecisions.find((d) => d.seq === moment.seq)!;
     return {
       kind: 'claim',
       tile: analysis.discardedTile,
@@ -810,14 +809,14 @@ function turningPointFacts(
       missedWin: analysis.reasons.includes('missed-win'),
     };
   }
-  const { analysis } = decisions.find((d) => d.seq === tp.seq)!;
+  const { analysis } = decisions.find((d) => d.seq === moment.seq)!;
   const { reasons } = analysis;
   return {
     kind: 'discard',
     tile: analysis.actualDiscard,
     best: analysis.bestScore.tile,
     mistake:
-      tp.kind === 'tenpai-reached'
+      moment.kind === 'tenpai-reached'
         ? 'none'
         : reasons.includes('breaks-tenpai')
           ? 'broke-tenpai'

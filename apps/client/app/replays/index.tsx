@@ -1,5 +1,7 @@
 import '@/src/replay/fixture';
 
+import { useI18n } from '@/src/i18n';
+import { errorText } from '@/src/i18n/errors';
 import { resolveServerHost } from '@/src/net/server-host';
 import { fetchCloudReplay } from '@/src/replay/cloud';
 import { exportRecordToClipboard } from '@/src/replay/exportImport';
@@ -35,6 +37,7 @@ export default function ReplaysIndex() {
 }
 
 function SharedReplayView({ shareId }: { shareId: string }) {
+  const { t, r, locale } = useI18n();
   const backToLibrary = useGoBack('/replays');
   const rendererSetting = useGame((s) => s.settings.renderer);
   const quota = useGame((s) => s.settings.replayQuota);
@@ -74,17 +77,15 @@ function SharedReplayView({ shareId }: { shareId: string }) {
             hover={false}
             style={{ padding: 24, gap: 12, alignItems: 'center', maxWidth: 420 }}
           >
-            <Text style={[TYPE.label, { color: MENU.gold }]}>Shared replay</Text>
+            <Text style={[TYPE.label, { color: MENU.gold }]}>{r.sharedReplay}</Text>
             <Text accessibilityRole="header" style={heading(26)}>
-              {state.status === 'loading' ? 'Loading replay…' : 'Replay unavailable'}
+              {state.status === 'loading' ? r.loadingReplay : r.replayUnavailable}
             </Text>
             <Text style={[TYPE.body, { textAlign: 'center' }]}>
-              {state.status === 'loading'
-                ? 'Fetching shared match recording from the server.'
-                : state.message}
+              {state.status === 'loading' ? r.fetchingShared : errorText(state.message, locale)}
             </Text>
             <GoldButton onPress={backToLibrary} style={{ marginTop: 4 }}>
-              Back to library
+              {r.backToLibrary}
             </GoldButton>
           </GlassCard>
         </SafeAreaView>
@@ -96,16 +97,16 @@ function SharedReplayView({ shareId }: { shareId: string }) {
   const onExport = async () => {
     try {
       await exportRecordToClipboard(record);
-      setToast('Copied replay JSON to clipboard');
+      setToast(r.copiedJson);
       setTimeout(() => setToast(null), 2400);
     } catch {
-      setToast('Copy failed');
+      setToast(r.copyFailed);
     }
   };
   const onSaveLocal = () => {
     // The uploader picked the id in the header; it could name a replay already saved here.
     const saved = saveRecord({ ...record, header: { ...record.header, id: shareId } }, quota);
-    setToast(saved ? 'Saved to your replay library' : 'Storage full — clear old replays first');
+    setToast(saved ? r.savedToLibrary : r.storageFull);
     setTimeout(() => setToast(null), 2600);
   };
 
@@ -152,7 +153,7 @@ function SharedReplayView({ shareId }: { shareId: string }) {
               backgroundColor: pressed ? COLORS.cream : 'white',
             })}
           >
-            <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.ink }}>← Library</Text>
+            <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.ink }}>{r.backLink}</Text>
           </Pressable>
           <View style={{ flex: 1 }} />
           {toast ? (
@@ -170,7 +171,9 @@ function SharedReplayView({ shareId }: { shareId: string }) {
               backgroundColor: pressed ? COLORS.cream : 'white',
             })}
           >
-            <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.ink }}>Save copy</Text>
+            <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.ink }}>
+              {t.replaysSaveCopy}
+            </Text>
           </Pressable>
         </View>
         <ReplayPlayer />

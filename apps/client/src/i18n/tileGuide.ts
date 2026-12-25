@@ -21,6 +21,7 @@ const EN = {
   hideControls: 'Hide controls',
   showControls: 'Show controls',
   printCard: 'Print card',
+  cardTitle: 'Mahjong Tile Reference',
   name: englishName,
   hint: englishHint,
   familyHint: (id: string) => FAMILIES.find((family) => family.id === id)?.hint ?? '',
@@ -75,6 +76,7 @@ export const TILE_GUIDE: Record<Locale, typeof EN> = {
       hideControls: '隱藏按鈕',
       showControls: '顯示按鈕',
       printCard: '列印',
+      cardTitle: '麻雀牌一覽',
       familyCount: (_id, kinds) => `${kinds * 4} 隻 · ${kinds} 款 × 4`,
     },
     {
@@ -136,6 +138,7 @@ export const TILE_GUIDE: Record<Locale, typeof EN> = {
       hideControls: '隐藏按钮',
       showControls: '显示按钮',
       printCard: '打印',
+      cardTitle: '麻将牌一览',
       familyCount: (_id, kinds) => `${kinds * 4} 张 · ${kinds} 种 × 4`,
     },
     {

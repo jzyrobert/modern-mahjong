@@ -1,6 +1,6 @@
 import type { MatchHighlightFacts, Seat, Tile } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
-import { highlightText } from './highlights';
+import { highlightText, markerText, momentText } from './highlights';
 import { type Locale, claimTermsFor } from './index';
 
 const NAMES = ['甲', '乙', '丙', '丁'];
@@ -78,6 +78,25 @@ describe('highlightText', () => {
       expect(headline + detail).not.toMatch(/[A-Za-z]|undefined/);
       expect(detail).toContain('甲');
     }
+  });
+
+  it.each(['zh-HK', 'zh-Hans'] as const)('words a decision by itself in %s', (locale) => {
+    const claims = claimTermsFor(locale, 'mandarin');
+    for (const facts of EVERY) {
+      if (facts.kind !== 'discard' && facts.kind !== 'claim') continue;
+      expect(momentText({ summary: 'Summary', facts }, locale, claims)).not.toMatch(/[A-Za-z]/);
+      for (const grade of ['optimal', 'good', 'inaccuracy', 'mistake'] as const) {
+        const text = markerText({ label: 'Label', grade, facts }, locale, claims);
+        expect(text).not.toMatch(/[A-Za-z]|undefined/);
+        expect(/最佳(：|是)/.test(text.slice(3))).toBe(grade !== 'optimal');
+      }
+    }
+  });
+
+  it('keeps the engine’s summary and label in English', () => {
+    const claims = claimTermsFor('en', 'mandarin');
+    expect(momentText({ summary: 'Summary', facts: CLAIM }, 'en', claims)).toBe('Summary');
+    expect(markerText({ label: 'Label', grade: 'good', facts: CLAIM }, 'en', claims)).toBe('Label');
   });
 
   it('says who did what', () => {

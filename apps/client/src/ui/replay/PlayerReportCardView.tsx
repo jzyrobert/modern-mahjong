@@ -1,6 +1,7 @@
 import type { DrillCategory, PlayerReportCard } from '@mahjong/game-logic';
 import { Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
+import { reportCardText } from '../../i18n/reportCard';
 import { GLASS_SHEET } from '../match/sheetTheme';
 import { GoldButton } from '../menu/MenuButtons';
 import { MENU, TYPE } from '../menu/theme';
@@ -33,6 +34,7 @@ export function PlayerReportCardView({
   const { locale } = useI18n();
   const copy = getReportCardCopy(locale);
   const overallPalette = getReportCardGradePalette(card.overallGrade);
+  const { strengths, focusAreas, drillReason } = reportCardText(card, locale);
   const pillarRows = buildPillarSummaryRows(card, locale);
 
   return (
@@ -142,12 +144,12 @@ export function PlayerReportCardView({
       </View>
 
       {/* Strengths & Focus Areas */}
-      {card.strengths.length > 0 ? (
+      {strengths.length > 0 ? (
         <View style={{ gap: 4 }}>
           <Text style={[TYPE.label, { fontSize: 10, color: '#6dd19c' }]}>
             {copy.strengthsLabel}
           </Text>
-          {card.strengths.map((item) => (
+          {strengths.map((item) => (
             <Text key={item} style={[TYPE.small, { color: G.text, lineHeight: 16 }]}>
               {`• ${item}`}
             </Text>
@@ -155,10 +157,10 @@ export function PlayerReportCardView({
         </View>
       ) : null}
 
-      {card.focusAreas.length > 0 ? (
+      {focusAreas.length > 0 ? (
         <View style={{ gap: 4 }}>
           <Text style={[TYPE.label, { fontSize: 10, color: '#f0b27a' }]}>{copy.focusLabel}</Text>
-          {card.focusAreas.map((item) => (
+          {focusAreas.map((item) => (
             <Text key={item} style={[TYPE.small, { color: G.text2, lineHeight: 16 }]}>
               {`• ${item}`}
             </Text>
@@ -175,9 +177,7 @@ export function PlayerReportCardView({
           gap: 8,
         }}
       >
-        <Text style={[TYPE.small, { color: MENU.goldHi, lineHeight: 16 }]}>
-          {card.recommendedDrillReason}
-        </Text>
+        <Text style={[TYPE.small, { color: MENU.goldHi, lineHeight: 16 }]}>{drillReason}</Text>
         <View style={{ flexDirection: 'row' }}>
           <GoldButton
             size="sm"

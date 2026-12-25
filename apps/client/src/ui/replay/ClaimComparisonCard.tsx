@@ -1,6 +1,7 @@
-import { type ClaimComparisonReport, tileLabel } from '@mahjong/game-logic';
+import type { ClaimComparisonReport } from '@mahjong/game-logic';
 import { Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
+import { tileCode } from '../../i18n/tiles';
 import { Tile } from '../Tile';
 import { formatTenpaiGradeBadge, getTenpaiGradePalette } from '../match/tenpaiPreviewHelpers';
 import { MENU, TYPE } from '../menu/theme';
@@ -65,7 +66,7 @@ export function ClaimComparisonCard({ comparison, chosenLabel, testID }: ClaimCo
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
           <Tile tile={comparison.discardedTile} width={20} height={28} />
           <Text style={[TYPE.small, { color: MENU.text2, fontWeight: '700' }]}>
-            {tileLabel(comparison.discardedTile)}
+            {tileCode(comparison.discardedTile, locale)}
           </Text>
         </View>
       </View>

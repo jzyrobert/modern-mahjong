@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Pressable, Modal as RNModal, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useI18n } from '../../i18n';
 import { DialogCard, DialogScrim, dialogProps } from '../DialogScrim';
 import { useDismissLayer } from '../useDismissLayer';
 import { MENU, glass } from './theme';
@@ -28,6 +29,7 @@ export function GlassSheet({
   maxWidth = 480,
   placement = 'center',
 }: GlassSheetProps) {
+  const { m } = useI18n();
   const isBottom = placement === 'bottom';
   const insets = useSafeAreaInsets();
   const onRequestClose = useDismissLayer(open, onClose);
@@ -79,7 +81,7 @@ export function GlassSheet({
             <Pressable
               onPress={onClose}
               accessibilityRole="button"
-              accessibilityLabel="Close"
+              accessibilityLabel={m.close}
               style={({ pressed }) => ({
                 width: 32,
                 height: 32,

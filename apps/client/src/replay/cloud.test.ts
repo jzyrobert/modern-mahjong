@@ -8,6 +8,8 @@ import { REPLAY_MAX_BYTES, cloudReplayUploadSchema } from '@mahjong/protocol';
 import { fromByteArray } from 'base64-js';
 import { gzipSync, strToU8 } from 'fflate';
 import { describe, expect, test, vi } from 'vitest';
+import type { Locale } from '../i18n';
+import { REPLAY_MESSAGES } from '../i18n/replay';
 import {
   MAX_SHARED_FRAMES,
   buildRawReplayDownloadUrl,
@@ -19,6 +21,7 @@ import {
   fetchCloudReplay,
   fetchSharedReplays,
   formatCommunityReplayMeta,
+  formatSharedReplayTitle,
   parseShareParam,
   uploadCloudReplay,
 } from './cloud';
@@ -464,28 +467,45 @@ describe('replay/cloud', () => {
     expect(captured[1]?.searchParams.has('minFaan')).toBe(false);
   });
 
+  test('words the title a shared replay got from its header, and leaves any other alone', () => {
+    const title = (text: string, locale: Locale) =>
+      formatSharedReplayTitle(text, REPLAY_MESSAGES[locale]);
+    for (const text of ['SOLO · 1 hand', 'ONLINE · 3 hands', 'My best game']) {
+      expect(title(text, 'en')).toBe(text);
+    }
+    expect(title('ONLINE · 3 hands', 'zh-HK')).toBe('線上 · 3 局');
+    expect(title('SOLO · 1 hand', 'zh-Hans')).toBe('单人 · 1 局');
+    expect(title('My best game', 'zh-HK')).toBe('My best game');
+  });
+
   test('formats optional community replay metadata badges', () => {
     expect(
-      formatCommunityReplayMeta({
-        id: 'AbCdEf1234',
-        createdAt: 1,
-        title: null,
-        views: 3,
-        sizeBytes: 1024,
-        handsCount: 2,
-        maxFaan: 6,
-        mode: 'online',
-      }),
+      formatCommunityReplayMeta(
+        {
+          id: 'AbCdEf1234',
+          createdAt: 1,
+          title: null,
+          views: 3,
+          sizeBytes: 1024,
+          handsCount: 2,
+          maxFaan: 6,
+          mode: 'online',
+        },
+        REPLAY_MESSAGES.en,
+      ),
     ).toBe('2 hands · 6 faan · ONLINE');
 
     expect(
-      formatCommunityReplayMeta({
-        id: 'AbCdEf1234',
-        createdAt: 1,
-        title: null,
-        views: 0,
-        sizeBytes: 1024,
-      }),
+      formatCommunityReplayMeta(
+        {
+          id: 'AbCdEf1234',
+          createdAt: 1,
+          title: null,
+          views: 0,
+          sizeBytes: 1024,
+        },
+        REPLAY_MESSAGES.en,
+      ),
     ).toBeNull();
   });
 

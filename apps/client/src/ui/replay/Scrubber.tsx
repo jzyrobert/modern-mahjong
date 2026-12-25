@@ -1,8 +1,11 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { type LayoutChangeEvent, Pressable, Text, View } from 'react-native';
+import { useI18n } from '../../i18n';
+import { markerText } from '../../i18n/highlights';
 import { type PlaybackPov, usePlayback } from '../../replay/playback';
 import type { ReplayBookmark, ReplayBookmarkKind } from '../../replay/types';
 import { COLORS } from '../colors';
+import { SEAT_WIND_GLYPH } from '../winds';
 import type { ReplayChapter } from './chapters';
 import { HEATMAP_COLORS, buildScaledHeatmap } from './heatmapHelpers';
 import { pressX, xToCursor } from './timeline';
@@ -35,6 +38,7 @@ export function Scrubber({
   compact?: boolean;
   chapters?: readonly ReplayChapter[] | undefined;
 }) {
+  const { r, locale, claims } = useI18n();
   const playback = usePlayback();
   const [trackWidth, setTrackWidth] = useState(0);
   const onTrackLayout = useCallback((e: LayoutChangeEvent) => {
@@ -94,7 +98,7 @@ export function Scrubber({
         ref={trackRef}
         onPress={onTrackPress}
         onLayout={onTrackLayout}
-        accessibilityLabel="Replay timeline"
+        accessibilityLabel={r.timeline}
         style={{
           height: compact ? 18 : 22,
           justifyContent: 'center',
@@ -142,7 +146,7 @@ export function Scrubber({
                 playback.goto(m.visibleCursor);
               }}
               accessibilityRole="button"
-              accessibilityLabel={m.label}
+              accessibilityLabel={markerText(m, locale, claims)}
               style={{
                 position: 'absolute',
                 left: `${m.ratio * 100}%`,
@@ -186,34 +190,34 @@ export function Scrubber({
         <ControlButton
           onPress={playback.jumpPrevBookmark}
           label="⏮"
-          hint="Previous bookmark"
+          hint={r.previousBookmark}
           compact={compact}
         />
         <ControlButton
           onPress={() => playback.step(-1)}
           label="◀"
-          hint="Step back"
+          hint={r.stepBack}
           disabled={playback.cursor <= 0}
           compact={compact}
         />
         <ControlButton
           onPress={playback.togglePlay}
           label={playback.isPlaying ? '⏸' : '▶'}
-          hint={playback.isPlaying ? 'Pause' : 'Play'}
+          hint={r.playPause(playback.isPlaying)}
           primary
           compact={compact}
         />
         <ControlButton
           onPress={() => playback.step(1)}
           label="▶"
-          hint="Step forward"
+          hint={r.stepForward}
           disabled={playback.cursor >= playback.totalFrames - 1}
           compact={compact}
         />
         <ControlButton
           onPress={playback.jumpNextBookmark}
           label="⏭"
-          hint="Next bookmark"
+          hint={r.nextBookmark}
           compact={compact}
         />
 
@@ -245,6 +249,7 @@ function ChapterStrip({
   compact: boolean;
   onSeek: (seq: number) => void;
 }) {
+  const { r } = useI18n();
   // On the very narrow compact layout, only the current chapter shows
   // its full label + result; the rest collapse to a wind-glyph cell so
   // the strip fits without wrapping.
@@ -257,7 +262,7 @@ function ChapterStrip({
             key={c.seq}
             onPress={() => onSeek(c.seq)}
             accessibilityRole="button"
-            accessibilityLabel={`Chapter ${c.label}`}
+            accessibilityLabel={r.chapter(c.index)}
             style={({ pressed }) => ({
               flex: Math.max(0.001, c.to - c.from) * (showFull && compact ? 3 : 1),
               minWidth: 0,
@@ -435,10 +440,11 @@ function SpeedPicker({
   onChange: (rate: 0.5 | 1 | 2 | 4) => void;
   compact?: boolean;
 }) {
+  const { r } = useI18n();
   return (
     <View
       accessibilityRole="radiogroup"
-      accessibilityLabel="Playback speed"
+      accessibilityLabel={r.playbackSpeed}
       style={{
         flexDirection: 'row',
         backgroundColor: COLORS.creamLow,
@@ -455,7 +461,7 @@ function SpeedPicker({
           accessibilityRole="radio"
           accessibilityState={{ checked: speed === s }}
           aria-checked={speed === s}
-          accessibilityLabel={`Speed ${s}x`}
+          accessibilityLabel={r.speed(s)}
           style={({ pressed }) => ({
             paddingHorizontal: compact ? 5 : 8,
             paddingVertical: compact ? 3 : 4,
@@ -484,22 +490,6 @@ function SpeedPicker({
   );
 }
 
-const POV_LABELS: Record<PlaybackPov, string> = {
-  all: 'All',
-  0: 'E',
-  1: 'S',
-  2: 'W',
-  3: 'N',
-};
-
-const POV_GLYPHS: Record<PlaybackPov, string> = {
-  all: 'All',
-  0: '東',
-  1: '南',
-  2: '西',
-  3: '北',
-};
-
 const POVS: readonly PlaybackPov[] = ['all', 0, 1, 2, 3];
 
 function PovPicker({
@@ -511,10 +501,11 @@ function PovPicker({
   onChange: (pov: PlaybackPov) => void;
   compact?: boolean;
 }) {
+  const { r } = useI18n();
   return (
     <View
       accessibilityRole="radiogroup"
-      accessibilityLabel="Point of view"
+      accessibilityLabel={r.pointOfView}
       style={{
         flexDirection: 'row',
         backgroundColor: COLORS.creamLow,
@@ -531,7 +522,7 @@ function PovPicker({
           accessibilityRole="radio"
           accessibilityState={{ checked: pov === p }}
           aria-checked={pov === p}
-          accessibilityLabel={`POV ${POV_LABELS[p]}`}
+          accessibilityLabel={r.pov(p)}
           style={({ pressed }) => ({
             paddingHorizontal: compact ? 4 : 6,
             paddingVertical: compact ? 3 : 4,
@@ -548,7 +539,7 @@ function PovPicker({
               fontFamily: 'Noto Serif TC',
             }}
           >
-            {POV_GLYPHS[p]}
+            {p === 'all' ? r.povAll : SEAT_WIND_GLYPH[p]}
           </Text>
         </Pressable>
       ))}

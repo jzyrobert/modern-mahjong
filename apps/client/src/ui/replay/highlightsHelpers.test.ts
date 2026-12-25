@@ -6,7 +6,7 @@ import {
   reduce,
 } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
-import { getMessages } from '../../i18n';
+import { getMessages, i18nFor } from '../../i18n';
 import {
   buildReplayHighlights,
   formatHighlightKindLabel,
@@ -85,12 +85,12 @@ describe('ui/replay/highlightsHelpers', () => {
   });
 
   it('formats localized hand and faan metadata cleanly', () => {
-    expect(formatHighlightMeta({ handNumber: 2, faan: 7 }, 'en', getMessages('en'))).toBe(
+    expect(formatHighlightMeta({ handNumber: 2, faan: 7 }, i18nFor('en', 'cantonese'))).toBe(
       'Hand 2 · 7 faan',
     );
-    expect(formatHighlightMeta({ handNumber: 2, faan: 7 }, 'zh-HK', getMessages('zh-HK'))).toBe(
-      '第2局 · 7 番',
+    expect(formatHighlightMeta({ handNumber: 2, faan: 7 }, i18nFor('zh-HK', 'cantonese'))).toBe(
+      '第 2 局 · 7 番',
     );
-    expect(formatHighlightMeta({ handNumber: 3 }, 'zh-Hans', getMessages('zh-Hans'))).toBe('第3局');
+    expect(formatHighlightMeta({ handNumber: 3 }, i18nFor('zh-Hans', 'cantonese'))).toBe('第 3 局');
   });
 });

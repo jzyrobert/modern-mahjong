@@ -4,7 +4,6 @@ import { fetchRoomPreview, formatRoomPreviewLabel } from '@/src/net/room-preview
 import { resolveServerHost } from '@/src/net/server-host';
 import { useTransport } from '@/src/net/transport-context';
 import {
-  BOT_LABELS,
   type LobbyAggregateSummary,
   type LobbySummary,
   generateMatchCode,
@@ -15,6 +14,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { Platform, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
+import { errorText } from '../../i18n/errors';
 import { useTutorialMessages } from '../../i18n/tutorial';
 import { getDisplayName, setDisplayName } from '../../identity';
 import { listHeaders } from '../../replay/storage';
@@ -73,7 +73,7 @@ export function Lobby() {
 function DesktopLobby() {
   const router = useRouter();
   const transport = useTransport();
-  const { t } = useI18n();
+  const { locale, t, m } = useI18n();
   const { width } = useWindowDimensions();
   // Width-latched: a tablet's URL bar retracting mid-scroll must not
   // resize the hero column (and with it the hero canvas).
@@ -88,7 +88,7 @@ function DesktopLobby() {
   // Lazy initialiser — `getDisplayName()` reads from preferences.
   const [name, setName] = useState(() => getDisplayName());
   const [code, setCode] = useState('');
-  const [inviteHint, setInviteHint] = useState<string | null>(null);
+  const [invitedRoom, setInvitedRoom] = useState<string | null>(null);
   const [joinLanOpen, setJoinLanOpen] = useState(false);
   const [browseLobbiesOpen, setBrowseLobbiesOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -154,14 +154,7 @@ function DesktopLobby() {
     };
   }, [code]);
 
-  const roomPreviewLabel = roomPreview
-    ? formatRoomPreviewLabel(roomPreview, {
-        open: t.roomPreviewOpen,
-        inProgress: t.roomPreviewInProgress,
-        hostFallback: t.roomPreviewHostFallback,
-        faanUnit: t.tenpaiFaanUnit,
-      })
-    : null;
+  const roomPreviewLabel = roomPreview ? formatRoomPreviewLabel(roomPreview, { t, m }) : null;
 
   const liveActivityLabel = formatLiveActivityLabel(liveSummary, {
     open: t.lobbyLiveOpen,
@@ -180,7 +173,7 @@ function DesktopLobby() {
     if (parsed.kind === 'spectate') {
       transport.joinOnline(parsed.code, { asSpectator: true });
     } else {
-      setInviteHint(`Invite ready for room ${parsed.code} — tap Join match to enter.`);
+      setInvitedRoom(parsed.code);
     }
   }, [transport]);
 
@@ -206,7 +199,7 @@ function DesktopLobby() {
       testID="mode-online"
     >
       <MenuTextField
-        label="Match code"
+        label={t.matchCode}
         value={code}
         onChangeText={(v) => setCode(v.toUpperCase())}
         placeholder="ABCDE"
@@ -230,9 +223,9 @@ function DesktopLobby() {
           <Pill tone="gold">{roomPreviewLabel}</Pill>
         </View>
       ) : null}
-      {inviteHint ? (
+      {invitedRoom ? (
         <Text style={[TYPE.small, { color: MENU.goldHi }]} testID="invite-query-hint">
-          {inviteHint}
+          {t.inviteReady(invitedRoom)}
         </Text>
       ) : null}
       <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -242,7 +235,7 @@ function DesktopLobby() {
           disabled={quickMatching}
           onPress={onQuickMatch}
         >
-          {quickMatching ? 'Finding…' : t.quickMatch}
+          {quickMatching ? t.findingMatch : t.quickMatch}
         </GlassButton>
         <GlassButton
           style={{ flex: 1 }}
@@ -260,7 +253,7 @@ function DesktopLobby() {
       </View>
       {quickMatchError ? (
         <Text style={{ fontSize: 12, color: '#e59a8b', fontWeight: '700', lineHeight: 16 }}>
-          {quickMatchError}
+          {errorText(quickMatchError, locale)}
         </Text>
       ) : null}
       {liveActivityLabel ? (
@@ -283,14 +276,11 @@ function DesktopLobby() {
       icon={<BotIcon color={MENU.goldHi} />}
       testID="mode-practice"
     >
-      <Text style={TYPE.body}>
-        Three opponents at varying skill. Runs entirely on this device — pick their skill in the
-        lobby.
-      </Text>
+      <Text style={TYPE.body}>{t.practiceIntro}</Text>
       <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
-        <Pill tone="gold">{BOT_LABELS.heuristic}</Pill>
-        <Pill>{BOT_LABELS.simple}</Pill>
-        <Pill>{BOT_LABELS.passive}</Pill>
+        <Pill tone="gold">{m.botName.heuristic}</Pill>
+        <Pill>{m.botName.simple}</Pill>
+        <Pill>{m.botName.passive}</Pill>
       </View>
       {resumeMatch ? (
         <GoldButton full testID="resume-match-button" onPress={resumeMatch} occlude>
@@ -345,18 +335,12 @@ function DesktopLobby() {
       style={columns === 3 ? GROW : undefined}
       testID="mode-lan"
     >
-      <Text style={TYPE.body}>
-        {canHostLan
-          ? 'Four-player matches over local Wi-Fi. Host shares the URL; guests paste it into any browser on the same network.'
-          : 'Paste the host’s URL to join a match on your Wi-Fi. Hosting needs the Android app.'}
-      </Text>
-      <InlineHint icon={<BoxIcon color={MENU.text2} />}>
-        Works offline. No accounts. The match runs on the host’s phone.
-      </InlineHint>
+      <Text style={TYPE.body}>{canHostLan ? t.lanIntro : t.lanIntroGuest}</Text>
+      <InlineHint icon={<BoxIcon color={MENU.text2} />}>{t.lanOfflineHint}</InlineHint>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {canHostLan ? (
           <GoldButton onPress={onHostLan} disabled={hostStatus === 'starting'}>
-            {hostStatus === 'starting' ? 'Starting host…' : t.hostLanMatch}
+            {hostStatus === 'starting' ? t.startingHost : t.hostLanMatch}
           </GoldButton>
         ) : null}
         <GlassButton onPress={() => setJoinLanOpen(true)}>{t.joinLanMatch}</GlassButton>
@@ -378,11 +362,7 @@ function DesktopLobby() {
       style={GROW}
       testID="mode-replays"
     >
-      <Text style={TYPE.body}>
-        {replayCount > 0
-          ? `${replayCount} saved replay${replayCount === 1 ? '' : 's'}. Step through any past hand and see every player's tiles.`
-          : 'No replays yet. Hit "Save this match" from the in-match menu, or flip on auto-record.'}
-      </Text>
+      <Text style={TYPE.body}>{t.savedReplays(replayCount)}</Text>
       <GlassButton onPress={() => router.push('/replays')}>{t.openLibrary}</GlassButton>
     </ModeCard>
   );
@@ -576,8 +556,7 @@ function DesktopLobby() {
 /** Grow-to-fill style for the last card of a desktop column. */
 const GROW = { flex: 1 } as const;
 
-const CREDIT_SOUND = 'Sound by みんなの創作支援サイトＴスタ';
-const CREDIT_ASSETS = 'Procedural tiles & felt · CC0 assets only · open source';
+const SOUND_SITE = 'みんなの創作支援サイトＴスタ';
 
 /** Credit lines under the cards — sound licence + the CC0 asset policy.
  *  Registers as a `solid` occluder so no drift tile crosses the copy. */
@@ -586,6 +565,7 @@ export function Footer({
   align = 'center',
   inline = false,
 }: { compact?: boolean; align?: 'center' | 'left' | 'right'; inline?: boolean }) {
+  const { t } = useI18n();
   const items = align === 'center' ? 'center' : align === 'left' ? 'flex-start' : 'flex-end';
   const occluder = useMenuOccluder('solid');
   return (
@@ -602,12 +582,12 @@ export function Footer({
     >
       {inline ? (
         <Text style={[TYPE.small, { textAlign: align }]}>
-          {CREDIT_SOUND} · {CREDIT_ASSETS}
+          {t.soundCredit(SOUND_SITE)} · {t.assetCredit}
         </Text>
       ) : (
         <>
-          <Text style={[TYPE.small, { textAlign: align }]}>{CREDIT_SOUND}</Text>
-          <Text style={[TYPE.small, { textAlign: align }]}>{CREDIT_ASSETS}</Text>
+          <Text style={[TYPE.small, { textAlign: align }]}>{t.soundCredit(SOUND_SITE)}</Text>
+          <Text style={[TYPE.small, { textAlign: align }]}>{t.assetCredit}</Text>
         </>
       )}
     </View>

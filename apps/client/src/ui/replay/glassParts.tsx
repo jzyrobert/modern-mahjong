@@ -2,8 +2,9 @@ import type { Event as EngineEvent, Seat, Wind } from '@mahjong/game-logic';
 import type { ReactNode } from 'react';
 import type React from 'react';
 import { Pressable, ScrollView, Text, View, type ViewStyle } from 'react-native';
+import { useI18n } from '../../i18n';
 import { HOVER_TRANSITION, MENU, TYPE, glass } from '../menu/theme';
-import { WIND_GLYPH, WIND_NAME } from '../winds';
+import { WIND_GLYPH } from '../winds';
 import { type EventKindBucket, describeEvent, eventKind } from './events';
 
 /**
@@ -56,10 +57,11 @@ export function ReplayStatusPill({
   /** False before the first deal: no wall yet, so no count. */
   dealt?: boolean;
 }) {
+  const { m, r } = useI18n();
   const h = dense ? 38 : 44;
   return (
     <View
-      accessibilityLabel={`Hand ${handNumber}, ${WIND_NAME[prevailingWind]} round, frame ${cursor + 1} of ${totalFrames}`}
+      accessibilityLabel={r.status(prevailingWind, handNumber, cursor + 1, totalFrames)}
       testID="replay-status-pill"
       style={{
         ...glass({ radius: 999 }),
@@ -92,19 +94,19 @@ export function ReplayStatusPill({
         </Text>
       </View>
       <Text style={[MICRO, { color: MENU.text }]} numberOfLines={1}>
-        Hand {handNumber}
+        {r.hand(handNumber)}
       </Text>
       {compact ? null : (
         <>
           <Divider />
           <Text style={MICRO} numberOfLines={1}>
-            {WIND_NAME[prevailingWind]} round
+            {m.windRound(prevailingWind)}
           </Text>
           {dealt ? (
             <>
               <Divider />
               <Text style={MICRO} numberOfLines={1}>
-                {wallCount} left
+                {m.tilesLeft(wallCount)}
               </Text>
             </>
           ) : null}
@@ -170,12 +172,19 @@ export function ReplaySeatBadge({
   style,
   testID,
 }: ReplaySeatBadgeProps) {
+  const { m, r } = useI18n();
   const sign = score > 0 ? '+' : '';
-  const label = `${name}${isYou ? ' (you)' : ''}, ${WIND_NAME[seatWind]} seat, ${score} points${isDealer ? ', dealer' : ''}${isActive ? ', active turn' : ''}`;
+  const label = r.seatBadge({
+    name: isYou ? r.nameIsYou(name) : name,
+    wind: seatWind,
+    score,
+    isDealer,
+    isActive,
+  });
   const scoreColor = score > 0 ? '#7fd6a3' : score < 0 ? '#e59a8b' : MENU.text2;
   const dealerChip = isDealer ? (
     <View
-      accessibilityLabel="Dealer"
+      accessibilityLabel={m.dealer}
       style={{
         paddingHorizontal: 4,
         paddingVertical: 1,
@@ -283,7 +292,7 @@ export function ReplaySeatBadge({
         {WIND_GLYPH[seatWind]}
       </Text>
       {dealerChip}
-      {isBot && !dense ? <Text style={[MICRO, { letterSpacing: 0.6 }]}>Bot</Text> : null}
+      {isBot && !dense ? <Text style={[MICRO, { letterSpacing: 0.6 }]}>{m.bot}</Text> : null}
       {scoreText}
     </>,
   );
@@ -301,6 +310,7 @@ export function EventTicker({
   nameFor: (seat: Seat) => string;
   style?: ViewStyle;
 }) {
+  const i18n = useI18n();
   if (!event) return <View style={[{ height: 16 }, style]} />;
   return (
     <View
@@ -322,7 +332,7 @@ export function EventTicker({
         style={{ fontSize: 11, fontWeight: '700', color: MENU.text2, flexShrink: 1 }}
         numberOfLines={1}
       >
-        {describeEvent(event, nameFor)}
+        {describeEvent(event, nameFor, i18n)}
       </Text>
     </View>
   );
@@ -340,12 +350,14 @@ export function EventsRail({
   nameFor: (seat: Seat) => string;
   style?: ViewStyle;
 }) {
+  const i18n = useI18n();
+  const { r } = i18n;
   return (
     <View testID="replay-events" style={[glass({ radius: 16 }), { padding: 12, gap: 8 }, style]}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <Text style={MICRO}>Events</Text>
+        <Text style={MICRO}>{r.events}</Text>
         <View style={{ flex: 1, height: 1, backgroundColor: MENU.hairlineSoft }} />
-        <Text style={[MICRO, { color: MENU.goldMuted }]}>Hand {handNumber}</Text>
+        <Text style={[MICRO, { color: MENU.goldMuted }]}>{r.hand(handNumber)}</Text>
       </View>
       <ScrollView
         style={{ flexGrow: 0 }}
@@ -353,7 +365,7 @@ export function EventsRail({
         showsVerticalScrollIndicator={false}
       >
         {events.length === 0 ? (
-          <Text style={[TYPE.small, { paddingVertical: 4 }]}>No events on this frame yet.</Text>
+          <Text style={[TYPE.small, { paddingVertical: 4 }]}>{r.noEvents}</Text>
         ) : (
           events.map((e, i) => {
             const latest = i === events.length - 1;
@@ -389,7 +401,7 @@ export function EventsRail({
                   }}
                   numberOfLines={1}
                 >
-                  {describeEvent(e, nameFor)}
+                  {describeEvent(e, nameFor, i18n)}
                 </Text>
               </View>
             );

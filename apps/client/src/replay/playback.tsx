@@ -15,6 +15,8 @@ import {
   useMemo,
   useState,
 } from 'react';
+import { useI18n } from '../i18n';
+import { deriveBookmarks } from './bookmarks';
 import { samePosition } from './samePosition';
 import type { ReplayBookmark, ReplayFrame, ReplayHeader, ReplayRecord } from './types';
 
@@ -183,12 +185,13 @@ export function PlaybackProvider({ record, children, initialCursor }: PlaybackPr
 
   // Bookmarks remapped onto the visible space so the scrubber pips
   // line up with where the user will actually land when they tap.
+  const { locale } = useI18n();
   const visibleBookmarks = useMemo<readonly ReplayBookmark[]>(() => {
-    return record.bookmarks.map((b) => ({
+    return deriveBookmarks(record.frames, record.header.players, locale).map((b) => ({
       ...b,
       seq: bookmarkVisibleIndex(b.seq, visibleSeqs),
     }));
-  }, [record.bookmarks, visibleSeqs]);
+  }, [record.frames, record.header.players, locale, visibleSeqs]);
 
   const goto = useCallback(
     (idx: number) => {

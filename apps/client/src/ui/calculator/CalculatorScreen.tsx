@@ -8,7 +8,6 @@ import {
   faceKey,
   formatHandNotation,
   tileId,
-  tileLabel,
 } from '@mahjong/game-logic';
 import * as Clipboard from 'expo-clipboard';
 import { useLocalSearchParams } from 'expo-router';
@@ -17,6 +16,7 @@ import { Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } fro
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
 import { patternLabel, patternName } from '../../i18n/patterns';
+import { tileCode } from '../../i18n/tiles';
 import { Tile } from '../Tile';
 import { faanLimitNote } from '../faanLimit';
 import { formatYakuTargets } from '../match/coachingHelpers';
@@ -391,7 +391,7 @@ export function CalculatorScreen() {
                       key={tileId(tile)}
                       testID={`calculator-hand-tile-${idx}`}
                       accessibilityRole="button"
-                      accessibilityLabel={`Remove ${tileLabel(tile)}`}
+                      accessibilityLabel={t.calcRemoveTile(tileCode(tile, locale))}
                       onPress={() => onRemoveTile(idx)}
                       style={({ pressed }) => ({
                         opacity: pressed ? 0.72 : 1,
@@ -429,7 +429,7 @@ export function CalculatorScreen() {
                     <Pressable
                       testID="calculator-winning-tile"
                       accessibilityRole="button"
-                      accessibilityLabel={`Remove ${t.calcWinningTileBadge} ${tileLabel(winningTile)}`}
+                      accessibilityLabel={t.calcRemoveWinningTile(tileCode(winningTile, locale))}
                       onPress={onRemoveWinningTile}
                       style={({ pressed }) => ({
                         flexDirection: 'row',
@@ -953,7 +953,7 @@ export function CalculatorScreen() {
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                         <Text style={TYPE.label}>{t.calcNextDrawProbTitle}</Text>
                         <Text style={[TYPE.small, { color: MENU.text2 }]}>
-                          {`${t.calcWhatIfDiscardPrefix} ${tileLabel(activeDiscardOutcome.discardTile)}`}
+                          {`${t.calcWhatIfDiscardPrefix} ${tileCode(activeDiscardOutcome.discardTile, locale)}`}
                         </Text>
                       </View>
                       <Pill tone="gold">
@@ -1085,7 +1085,7 @@ export function CalculatorScreen() {
                         key={faceKey(face)}
                         testID={`calculator-palette-${faceKey(face)}`}
                         accessibilityRole="button"
-                        accessibilityLabel={`Add ${tileLabel(face)}`}
+                        accessibilityLabel={t.calcAddTile(tileCode(face, locale))}
                         accessibilityState={{ disabled }}
                         disabled={disabled}
                         onPress={() => onAddTile(face)}
@@ -1349,7 +1349,7 @@ function HandUpgradesSection({
               </View>
               <View style={{ gap: 2, flexShrink: 1 }}>
                 <Text style={{ fontSize: 12, fontWeight: '800', color: MENU.text }}>
-                  {`${dropLabel} ${tileLabel(u.dropTile)} → ${drawLabel} ${tileLabel(u.addFace)}`}
+                  {`${dropLabel} ${tileCode(u.dropTile, locale)} → ${drawLabel} ${tileCode(u.addFace, locale)}`}
                 </Text>
                 <Text style={[TYPE.small, { color: MENU.text2 }]}>
                   {`${shantenLabel} ${u.beforeShanten}→${u.afterShanten} · ${u.afterUkeire} ${ukeireUnit}`}
@@ -1363,7 +1363,7 @@ function HandUpgradesSection({
               accessibilityRole="button"
               accessibilityLabel={m.labelled(
                 trySwapLabel,
-                `${tileLabel(u.dropTile)} ${locale === 'en' ? 'to' : '→'} ${tileLabel(u.addFace)}`,
+                `${tileCode(u.dropTile, locale)} ${locale === 'en' ? 'to' : '→'} ${tileCode(u.addFace, locale)}`,
               )}
               onPress={() => onApplyUpgrade(u)}
               style={({ pressed }) => ({

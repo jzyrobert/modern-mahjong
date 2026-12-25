@@ -1,6 +1,13 @@
-import type { MatchHighlight, MatchHighlightFacts, Seat } from '@mahjong/game-logic';
+import type {
+  DecisionFacts,
+  DecisionGrade,
+  MatchHighlight,
+  MatchHighlightFacts,
+  Seat,
+} from '@mahjong/game-logic';
 import type { ClaimTerms, Locale } from './index';
 import { patternName } from './patterns';
+import { REPLAY_MESSAGES } from './replay';
 import { tileCode } from './tiles';
 
 type Facts<K extends MatchHighlightFacts['kind']> = Extract<MatchHighlightFacts, { kind: K }>;
@@ -33,6 +40,9 @@ interface Words {
   >;
   missedWin: (tile: string) => string;
   claim: (tile: string, chosen: string, best: string) => string;
+  /** The two above without a verdict; `best` is empty when the move was the best one. */
+  threw: (tile: string, best: string) => string;
+  chose: (tile: string, chosen: string) => string;
 }
 
 const ZH_HK: Words = {
@@ -61,6 +71,8 @@ const ZH_HK: Words = {
   },
   missedWin: (tile) => `錯過了食${tile}的機會`,
   claim: (tile, chosen, best) => `對${tile}選了「${chosen}」，最佳是「${best}」`,
+  threw: (tile, best) => `打出${tile}${best && `（最佳：${best}）`}`,
+  chose: (tile, chosen) => `對${tile}選了「${chosen}」`,
 };
 
 const ZH_HANS: Words = {
@@ -89,6 +101,8 @@ const ZH_HANS: Words = {
   },
   missedWin: (tile) => `错过了和${tile}的机会`,
   claim: (tile, chosen, best) => `对${tile}选了“${chosen}”，最佳是“${best}”`,
+  threw: (tile, best) => `打出${tile}${best && `（最佳：${best}）`}`,
+  chose: (tile, chosen) => `对${tile}选了“${chosen}”`,
 };
 
 /** A replay highlight's two lines in the user's language. The engine words the English ones. */
@@ -135,24 +149,55 @@ export function highlightText(
           threat: `${nameFor(facts.threatSeat)}的${words.threat[facts.threat]}`,
         }),
       };
-    case 'discard': {
-      const said = words.discard[facts.mistake]({
-        tile: tileCode(facts.tile, locale),
-        best: tileCode(facts.best, locale),
-        shantenLost: facts.shantenLost,
-        liveWaits: facts.liveWaits,
-      });
+    case 'discard':
+    case 'claim':
       return {
-        headline: facts.mistake === 'none' ? words.tenpaiPivot : words.turningPoint,
-        detail: `${name}：${said}。`,
+        headline:
+          facts.kind === 'discard' && facts.mistake === 'none'
+            ? words.tenpaiPivot
+            : words.turningPoint,
+        detail: `${name}：${momentText({ summary: '', facts }, locale, claims)}。`,
       };
-    }
-    case 'claim': {
-      const tile = tileCode(facts.tile, locale);
-      const said = facts.missedWin
-        ? words.missedWin(tile)
-        : words.claim(tile, claims[facts.chosen].label, claims[facts.best].label);
-      return { headline: words.turningPoint, detail: `${name}：${said}。` };
-    }
   }
+}
+
+/** A key moment in one line; `summary` is the engine's English. */
+export function momentText(
+  { summary, facts }: { summary: string; facts: DecisionFacts },
+  locale: Locale,
+  claims: ClaimTerms,
+): string {
+  if (locale === 'en') return summary;
+  const words = locale === 'zh-HK' ? ZH_HK : ZH_HANS;
+  const tile = tileCode(facts.tile, locale);
+  if (facts.kind === 'claim') {
+    return facts.missedWin
+      ? words.missedWin(tile)
+      : words.claim(tile, claims[facts.chosen].label, claims[facts.best].label);
+  }
+  return words.discard[facts.mistake]({
+    tile,
+    best: tileCode(facts.best, locale),
+    shantenLost: facts.shantenLost,
+    liveWaits: facts.liveWaits,
+  });
+}
+
+/** What a tick on the replay timeline marks; `label` is the engine's English. */
+export function markerText(
+  { label, grade, facts }: { label: string; grade: DecisionGrade; facts: DecisionFacts },
+  locale: Locale,
+  claims: ClaimTerms,
+): string {
+  if (locale === 'en') return label;
+  const words = locale === 'zh-HK' ? ZH_HK : ZH_HANS;
+  const tile = tileCode(facts.tile, locale);
+  const optimal = grade === 'optimal';
+  const said =
+    facts.kind === 'discard'
+      ? words.threw(tile, optimal ? '' : tileCode(facts.best, locale))
+      : optimal
+        ? words.chose(tile, claims[facts.chosen].label)
+        : words.claim(tile, claims[facts.chosen].label, claims[facts.best].label);
+  return `${REPLAY_MESSAGES[locale].grade[grade]}：${said}`;
 }

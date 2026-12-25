@@ -1,12 +1,8 @@
-import {
-  type Claim,
-  type ClaimOrPassPuzzle,
-  type YakuhaiTimingDrill,
-  tileLabel,
-} from '@mahjong/game-logic';
+import type { Claim, ClaimOrPassPuzzle, YakuhaiTimingDrill } from '@mahjong/game-logic';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
+import { tileCode } from '../../i18n/tiles';
 import { Tile } from '../Tile';
 import { buildCalculatorPathFromHand, formatCalculatorWind } from '../calculator/calculatorHelpers';
 import { MENU, TYPE } from '../menu/theme';
@@ -130,7 +126,9 @@ export function ClaimChallenge({
             {locale === 'en'
               ? puzzle.explanation
               : reason[call.kind] +
-                (call.kind === 'chi' ? ` ${call.with.map(tileLabel).join(' + ')}` : '')}
+                (call.kind === 'chi'
+                  ? ` ${call.with.map((tile) => tileCode(tile, locale)).join(' + ')}`
+                  : '')}
           </Text>
           {comparison ? (
             <ClaimComparisonCard

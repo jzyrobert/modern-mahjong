@@ -5,7 +5,7 @@ import {
   type Seat,
   extractMatchHighlights,
 } from '@mahjong/game-logic';
-import type { Locale, MessageCatalog } from '../../i18n';
+import type { I18n, MessageCatalog } from '../../i18n';
 import { mapRawSeqToVisibleCursor } from './analysisHelpers';
 
 export interface HighlightCategoryPalette {
@@ -105,15 +105,11 @@ export function buildReplayHighlights(
 /** Format concise hand & optional faan metadata for a highlight card. */
 export function formatHighlightMeta(
   highlight: Pick<MatchHighlight, 'handNumber' | 'faan'>,
-  locale: Locale,
-  t: Pick<MessageCatalog, 'reviewHandPrefix' | 'tenpaiFaanUnit'>,
+  { r, m }: Pick<I18n, 'r' | 'm'>,
 ): string {
-  const handLabel =
-    locale === 'en'
-      ? `${t.reviewHandPrefix} ${highlight.handNumber}`
-      : `${t.reviewHandPrefix}${highlight.handNumber}局`;
+  const handLabel = r.hand(highlight.handNumber);
   if (typeof highlight.faan === 'number' && highlight.faan > 0) {
-    return `${handLabel} · ${highlight.faan} ${t.tenpaiFaanUnit}`;
+    return `${handLabel} · ${m.faanCount(highlight.faan)}`;
   }
   return handLabel;
 }

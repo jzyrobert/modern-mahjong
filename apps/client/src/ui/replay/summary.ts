@@ -1,3 +1,4 @@
+import type { ReplayMessages } from '../../i18n/replay';
 import type { ReplayHeader } from '../../replay/types';
 import { winnerOf } from '../../replay/winner';
 
@@ -50,22 +51,16 @@ export function summarise(headers: readonly ReplayHeader[]): {
 export function summaryLine(
   count: number,
   summary: { wins: number; losses: number; draws: number; streak: number },
+  r: ReplayMessages,
 ): string {
-  if (count === 0) return 'No replays saved yet.';
-  const matchWord = count === 1 ? 'match' : 'matches';
+  if (count === 0) return r.noneSaved;
   const segments: string[] = [];
-  if (summary.wins > 0) {
-    segments.push(`${summary.wins} win${summary.wins === 1 ? '' : 's'}`);
-  }
-  if (summary.losses > 0) {
-    segments.push(`${summary.losses} loss${summary.losses === 1 ? '' : 'es'}`);
-  }
-  if (summary.draws > 0) {
-    segments.push(`${summary.draws} draw${summary.draws === 1 ? '' : 's'}`);
-  }
-  const winsLossesPart = segments.length === 0 ? null : segments.join(', ');
-  const streakPart = summary.streak >= 2 ? `longest streak ${summary.streak}` : null;
-  return [`${count} saved ${matchWord}`, winsLossesPart, streakPart]
+  if (summary.wins > 0) segments.push(r.wins(summary.wins));
+  if (summary.losses > 0) segments.push(r.losses(summary.losses));
+  if (summary.draws > 0) segments.push(r.draws(summary.draws));
+  const winsLossesPart = segments.length === 0 ? null : segments.join(r.comma);
+  const streakPart = summary.streak >= 2 ? r.longestStreak(summary.streak) : null;
+  return [r.savedMatches(count), winsLossesPart, streakPart]
     .filter((s): s is string => s !== null)
     .join(' · ');
 }

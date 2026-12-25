@@ -1,10 +1,12 @@
 import {
+  type DecisionFacts,
   type DecisionGrade,
   type HeatmapSeverity,
   type ReplayFrameLike,
   type Seat,
   analyzeHandTrajectory,
   buildDecisionHeatmap,
+  momentFacts,
 } from '@mahjong/game-logic';
 import { mapRawSeqToVisibleCursor } from './analysisHelpers';
 
@@ -16,7 +18,9 @@ export interface ScaledHeatmapMarker {
   severity: HeatmapSeverity;
   grade: DecisionGrade;
   kind: 'discard' | 'claim';
+  /** The engine's English; `markerText` words `facts` for the other languages. */
   label: string;
+  facts: DecisionFacts;
 }
 
 export const HEATMAP_COLORS: Record<HeatmapSeverity, string> = {
@@ -57,6 +61,10 @@ export function buildScaledHeatmap(
         grade: m.grade,
         kind: m.kind,
         label: m.label,
+        facts: momentFacts(trajectory, {
+          seq: m.seq,
+          kind: m.kind === 'claim' ? 'claim-mistake' : 'discard-mistake',
+        }),
       });
     }
   }

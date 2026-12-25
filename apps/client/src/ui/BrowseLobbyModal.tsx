@@ -65,10 +65,7 @@ export function BrowseLobbyModal({ open, onClose, onJoin }: BrowseLobbyModalProp
             gap: 8,
           }}
         >
-          <Text style={{ fontSize: 12, color: COLORS.ink3, flex: 1 }}>
-            Live online matches with at least one human host. Tap Join to take a seat, or Watch to
-            spectate.
-          </Text>
+          <Text style={{ fontSize: 12, color: COLORS.ink3, flex: 1 }}>{t.browseIntro}</Text>
           <GhostButton onPress={refresh}>{t.browseRefresh}</GhostButton>
         </View>
 
@@ -84,7 +81,7 @@ export function BrowseLobbyModal({ open, onClose, onJoin }: BrowseLobbyModalProp
             />
             <View
               accessibilityRole="radiogroup"
-              accessibilityLabel="Minimum faan filter"
+              accessibilityLabel={t.browseFilterFaan}
               style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}
             >
               {(['any', 0, 1, 3, 5] as const).map((f) => (
@@ -103,7 +100,7 @@ export function BrowseLobbyModal({ open, onClose, onJoin }: BrowseLobbyModalProp
           </View>
           <View
             accessibilityRole="radiogroup"
-            accessibilityLabel="Match length filter"
+            accessibilityLabel={t.browseFilterLength}
             style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}
           >
             {(
@@ -199,26 +196,28 @@ interface StatusBannerProps {
  *  Returns null when there's a populated list to show — the rows speak
  *  for themselves in that case. */
 function StatusBanner({ status, hasLobbies }: StatusBannerProps) {
+  const { t } = useI18n();
   if (status === 'error') {
     return (
       <View style={{ gap: 6, paddingVertical: 8 }}>
         <Text style={{ fontSize: 13, color: COLORS.red, fontWeight: '700' }}>
-          Couldn't reach the lobby browser
+          {t.browseUnreachable}
         </Text>
-        <Text style={{ fontSize: 12, color: COLORS.ink3 }}>
-          The server may be offline, or this build pre-dates the lobby browser feature. You can
-          still join a match by entering its code directly.
-        </Text>
+        <Text style={{ fontSize: 12, color: COLORS.ink3 }}>{t.browseUnreachableHint}</Text>
       </View>
     );
   }
   if (status === 'loading' && !hasLobbies) {
-    return <Text style={{ fontSize: 13, color: COLORS.ink3, paddingVertical: 16 }}>Loading…</Text>;
+    return (
+      <Text style={{ fontSize: 13, color: COLORS.ink3, paddingVertical: 16 }}>
+        {t.browseLoading}
+      </Text>
+    );
   }
   if (!hasLobbies) {
     return (
       <Text style={{ fontSize: 13, color: COLORS.ink3, paddingVertical: 8, fontStyle: 'italic' }}>
-        No open lobbies right now. Host your own from the Online card, or refresh in a moment.
+        {t.browseEmpty}
       </Text>
     );
   }
@@ -232,11 +231,11 @@ interface LobbyRowProps {
 }
 
 function LobbyRow({ lobby, onJoin, onWatch }: LobbyRowProps) {
-  const { t } = useI18n();
+  const { t, m } = useI18n();
   const seatsTaken = lobby.humanCount + lobby.botCount;
   const seatsOpen = lobby.totalSeats - seatsTaken;
   const canJoin = seatsOpen > 0;
-  const badges = lobbyRuleBadges(lobby);
+  const badges = lobbyRuleBadges(lobby, { t, m });
 
   return (
     <View
@@ -255,7 +254,7 @@ function LobbyRow({ lobby, onJoin, onWatch }: LobbyRowProps) {
       <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           <Text style={{ fontSize: 14, fontWeight: '900', color: COLORS.ink }} numberOfLines={1}>
-            {lobby.hostName ?? '(no host)'}
+            {lobby.hostName ?? t.browseNoHost}
           </Text>
           <Text
             style={{
@@ -277,7 +276,7 @@ function LobbyRow({ lobby, onJoin, onWatch }: LobbyRowProps) {
               }}
             >
               <Text style={{ fontSize: 9, fontWeight: '900', color: '#a16b1c', letterSpacing: 1 }}>
-                PLAYING
+                {t.browsePlaying}
               </Text>
             </View>
           ) : null}
@@ -298,10 +297,12 @@ function LobbyRow({ lobby, onJoin, onWatch }: LobbyRowProps) {
           ))}
         </View>
         <Text style={{ fontSize: 11, color: COLORS.ink3 }}>
-          {lobby.humanCount} human{lobby.humanCount === 1 ? '' : 's'}
-          {lobby.botCount > 0 ? ` · ${lobby.botCount} bot${lobby.botCount === 1 ? '' : 's'}` : ''}
-          {seatsOpen > 0 ? ` · ${seatsOpen} seat${seatsOpen === 1 ? '' : 's'} open` : ' · full'}
-          {` · faan ≥ ${lobby.rules.faanMin}`}
+          {t.browseSeats({
+            humans: lobby.humanCount,
+            bots: lobby.botCount,
+            open: seatsOpen,
+            faanMin: lobby.rules.faanMin,
+          })}
         </Text>
       </View>
       <View style={{ flexDirection: 'row', gap: 6 }}>

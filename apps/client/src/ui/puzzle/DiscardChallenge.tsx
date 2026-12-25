@@ -1,13 +1,8 @@
-import {
-  type BestDiscardPuzzle,
-  type DiscardDrill,
-  faceKey,
-  tileId,
-  tileLabel,
-} from '@mahjong/game-logic';
+import { type BestDiscardPuzzle, type DiscardDrill, faceKey, tileId } from '@mahjong/game-logic';
 import { useState } from 'react';
 import { Text, View, useWindowDimensions } from 'react-native';
 import { useI18n } from '../../i18n';
+import { tileCode } from '../../i18n/tiles';
 import { Tile } from '../Tile';
 import { buildCalculatorPathFromHand, formatCalculatorWind } from '../calculator/calculatorHelpers';
 import { MENU, TYPE } from '../menu/theme';
@@ -50,7 +45,7 @@ export function DiscardChallenge({
   const summary =
     locale === 'en'
       ? puzzle.explanation
-      : `${t.puzzleDiscard} ${puzzle.optimalTiles.map(tileLabel).join(' / ')} · ${meta?.description ?? t.puzzleDiscardNote}`;
+      : `${t.puzzleDiscard} ${puzzle.optimalTiles.map((tile) => tileCode(tile, locale)).join(' / ')} · ${meta?.description ?? t.puzzleDiscardNote}`;
   return (
     <>
       <PuzzleTable
@@ -173,7 +168,7 @@ export function DiscardChallenge({
                     <Tile tile={r.tile} width={28} height={39} />
                     <View style={{ flex: 1 }}>
                       <Text style={[TYPE.small, { color: MENU.text, fontWeight: '700' }]}>
-                        {tileLabel(r.tile)} · {r.ukeire} {t.puzzleLive}
+                        {tileCode(r.tile, locale)} · {r.ukeire} {t.puzzleLive}
                       </Text>
                       <Text style={[TYPE.small, { color: MENU.text2 }]}>
                         {r.shanten === 0 ? t.puzzleTenpai : `${t.calcShantenLabel} ${r.shanten}`}

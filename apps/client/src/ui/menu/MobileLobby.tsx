@@ -4,7 +4,6 @@ import { fetchRoomPreview, formatRoomPreviewLabel } from '@/src/net/room-preview
 import { resolveServerHost } from '@/src/net/server-host';
 import { useTransport } from '@/src/net/transport-context';
 import {
-  BOT_LABELS,
   type LobbyAggregateSummary,
   type LobbySummary,
   generateMatchCode,
@@ -15,6 +14,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { Platform, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
+import { errorText } from '../../i18n/errors';
 import { useTutorialMessages } from '../../i18n/tutorial';
 import { getDisplayName, setDisplayName } from '../../identity';
 import { listHeaders } from '../../replay/storage';
@@ -111,7 +111,7 @@ interface MobileLobbyProps {
 export function MobileLobby({ isLandscape }: MobileLobbyProps) {
   const router = useRouter();
   const transport = useTransport();
-  const { t } = useI18n();
+  const { locale, t, m, r } = useI18n();
   // Width-latched: the URL bar retracting mid-scroll must not resize
   // the hero band (and with it the hero canvas and the card stack).
   const { width } = useWindowDimensions();
@@ -124,7 +124,7 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
   const tm = useTutorialMessages();
   const [name, setName] = useState(() => getDisplayName());
   const [code, setCode] = useState('');
-  const [inviteHint, setInviteHint] = useState<string | null>(null);
+  const [invitedRoom, setInvitedRoom] = useState<string | null>(null);
   const [joinLanOpen, setJoinLanOpen] = useState(false);
   const [browseLobbiesOpen, setBrowseLobbiesOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -191,14 +191,7 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
     };
   }, [code]);
 
-  const roomPreviewLabel = roomPreview
-    ? formatRoomPreviewLabel(roomPreview, {
-        open: t.roomPreviewOpen,
-        inProgress: t.roomPreviewInProgress,
-        hostFallback: t.roomPreviewHostFallback,
-        faanUnit: t.tenpaiFaanUnit,
-      })
-    : null;
+  const roomPreviewLabel = roomPreview ? formatRoomPreviewLabel(roomPreview, { t, m }) : null;
 
   const liveActivityLabel = formatLiveActivityLabel(liveSummary, {
     open: t.lobbyLiveOpen,
@@ -215,7 +208,7 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
     if (parsed.kind === 'spectate') {
       transport.joinOnline(parsed.code, { asSpectator: true });
     } else {
-      setInviteHint(`Invite ready for room ${parsed.code} — tap Join match.`);
+      setInvitedRoom(parsed.code);
     }
   }, [transport]);
 
@@ -230,11 +223,12 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
     replaySummary.wins,
     replaySummary.streak,
     isLandscape,
+    r,
   );
   const tutorialSubtitle = isLandscape
     ? tm.lessonCount(completedCount, LESSON_ORDER.length)
     : tm.lessonCountPick(completedCount, LESSON_ORDER.length);
-  const lanSubtitle = isLandscape ? 'Same Wi-Fi' : 'Same Wi-Fi · no accounts';
+  const lanSubtitle = isLandscape ? t.sameWifi : t.sameWifiNoAccounts;
 
   const startLesson = (id: string) => {
     setOpenSheet(null);
@@ -252,17 +246,12 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
 
   const lanBody = (
     <>
-      <Text style={TYPE.body}>
-        Four-player matches over local Wi-Fi. Host shares a URL; guests paste it into any browser on
-        the same network.
-      </Text>
-      <InlineHint icon={<BoxIcon color={MENU.text2} />}>
-        Works offline. No accounts. The match runs on the host’s phone.
-      </InlineHint>
+      <Text style={TYPE.body}>{t.lanIntroPhone}</Text>
+      <InlineHint icon={<BoxIcon color={MENU.text2} />}>{t.lanOfflineHint}</InlineHint>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {canHostLan ? (
           <GoldButton size="sm" onPress={onHostLan} disabled={hostStatus === 'starting'}>
-            {hostStatus === 'starting' ? 'Starting host…' : t.hostLanMatch}
+            {hostStatus === 'starting' ? t.startingHost : t.hostLanMatch}
           </GoldButton>
         ) : null}
         <GlassButton size="sm" onPress={() => setJoinLanOpen(true)}>
@@ -288,7 +277,7 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
       testID="mode-online"
     >
       <MenuTextField
-        label="Match code"
+        label={t.matchCode}
         value={code}
         onChangeText={(v) => setCode(v.toUpperCase())}
         placeholder="ABCDE"
@@ -314,7 +303,7 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
           style={{ paddingHorizontal: 12, ...(isLandscape ? { minHeight: 40 } : {}) }}
           onPress={onQuickMatch}
         >
-          {quickMatching ? 'Finding…' : t.quickMatch}
+          {quickMatching ? t.findingMatch : t.quickMatch}
         </GlassButton>
         <GlassButton
           size={isLandscape ? 'sm' : 'md'}
@@ -325,19 +314,19 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
             transport.joinOnline(fresh);
           }}
         >
-          Create
+          {t.create}
         </GlassButton>
         <GlassButton
           size={isLandscape ? 'sm' : 'md'}
           style={{ paddingHorizontal: 12, ...(isLandscape ? { minHeight: 40 } : {}) }}
           onPress={() => setBrowseLobbiesOpen(true)}
         >
-          Browse
+          {t.browse}
         </GlassButton>
       </View>
       {quickMatchError ? (
         <Text style={{ fontSize: 11, color: '#e59a8b', fontWeight: '700', lineHeight: 15 }}>
-          {quickMatchError}
+          {errorText(quickMatchError, locale)}
         </Text>
       ) : null}
       {roomPreviewLabel ? (
@@ -348,9 +337,9 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
           <Pill tone="gold">{roomPreviewLabel}</Pill>
         </View>
       ) : null}
-      {inviteHint ? (
+      {invitedRoom ? (
         <Text style={[TYPE.small, { color: MENU.goldHi }]} testID="invite-query-hint">
-          {inviteHint}
+          {t.inviteReadyShort(invitedRoom)}
         </Text>
       ) : null}
       {liveActivityLabel ? (
@@ -379,17 +368,19 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
       compact
       radius={PHONE_RADIUS}
       title={t.practiceVsBots}
-      subtitle={isLandscape ? 'vs bots · offline' : t.practiceSubtitle}
+      subtitle={isLandscape ? t.vsBotsOffline : t.practiceSubtitle}
       icon={<BotIcon color={MENU.goldHi} size={18} />}
       style={isLandscape ? { flex: 1 } : undefined}
       testID="mode-practice"
     >
       <Text style={[TYPE.small, { lineHeight: 17 }]}>
-        Three bots —{' '}
-        <Text style={{ color: MENU.text2, fontWeight: '600' }}>{BOT_LABELS.heuristic}</Text>,{' '}
-        <Text style={{ color: MENU.text2, fontWeight: '600' }}>{BOT_LABELS.simple}</Text>, and{' '}
-        <Text style={{ color: MENU.text2, fontWeight: '600' }}>{BOT_LABELS.passive}</Text>. Runs
-        offline.
+        {t.threeBots.lead}
+        <Text style={{ color: MENU.text2, fontWeight: '600' }}>{m.botName.heuristic}</Text>
+        {t.threeBots.comma}
+        <Text style={{ color: MENU.text2, fontWeight: '600' }}>{m.botName.simple}</Text>
+        {t.threeBots.and}
+        <Text style={{ color: MENU.text2, fontWeight: '600' }}>{m.botName.passive}</Text>
+        {t.threeBots.end}
       </Text>
       {isLandscape ? <View style={{ flex: 1 }} /> : null}
       <View style={{ gap: 6 }}>
@@ -421,7 +412,7 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
             onPress={() => router.push('/calculator')}
             style={{
               flex: 1,
-              ...(isLandscape ? { minHeight: 40, paddingHorizontal: 10 } : {}),
+              ...(isLandscape ? { minHeight: 40, paddingHorizontal: 4 } : {}),
             }}
           >
             {t.handCalculator}
@@ -873,6 +864,7 @@ interface ExpandedCardProps {
 }
 
 function ExpandedCard({ icon, title, subtitle, onCollapse, children }: ExpandedCardProps) {
+  const { m } = useI18n();
   return (
     <GlassCard
       radius={PHONE_RADIUS}
@@ -881,7 +873,7 @@ function ExpandedCard({ icon, title, subtitle, onCollapse, children }: ExpandedC
       <Pressable
         onPress={onCollapse}
         accessibilityRole="button"
-        accessibilityLabel={`Collapse ${title}`}
+        accessibilityLabel={m.collapse(title)}
       >
         <CardHeader
           icon={icon}

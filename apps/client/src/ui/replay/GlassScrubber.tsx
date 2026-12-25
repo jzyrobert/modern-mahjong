@@ -7,8 +7,11 @@ import {
   View,
   type ViewStyle,
 } from 'react-native';
+import { useI18n } from '../../i18n';
+import { markerText } from '../../i18n/highlights';
 import { type PlaybackPov, usePlayback } from '../../replay/playback';
 import { HOVER_TRANSITION, MENU, TYPE, glass } from '../menu/theme';
+import { SEAT_WIND_GLYPH } from '../winds';
 import { type ReplayChapter, shortChapterResult, splitChapterResult } from './chapters';
 import { MICRO } from './glassParts';
 import { HEATMAP_COLORS, buildScaledHeatmap } from './heatmapHelpers';
@@ -137,6 +140,7 @@ function Timeline({
   showResult: boolean;
   style?: ViewStyle;
 }) {
+  const { r, locale, claims } = useI18n();
   const playback = usePlayback();
   const [trackWidth, setTrackWidth] = useState(0);
   const trackRef = useRef<View | null>(null);
@@ -186,7 +190,7 @@ function Timeline({
       ref={trackRef}
       onPress={onPress}
       onLayout={onLayout}
-      accessibilityLabel="Replay timeline"
+      accessibilityLabel={r.timeline}
       accessibilityRole="adjustable"
       accessibilityValue={{ min: 1, max: playback.totalFrames, now: playback.cursor + 1 }}
       aria-valuemin={1}
@@ -243,7 +247,7 @@ function Timeline({
                   playback.goto(m.visibleCursor);
                 }}
                 accessibilityRole="button"
-                accessibilityLabel={m.label}
+                accessibilityLabel={markerText(m, locale, claims)}
                 style={{
                   position: 'absolute',
                   left,
@@ -307,11 +311,12 @@ function ChapterCard({
   height: number;
 }) {
   const full = showResult && (!compact || c.current);
+  const { r } = useI18n();
   // Compact strips: "H2" instead of "HAND 2" so the result keeps its faan.
-  const label = compact ? `H${c.index}` : c.label;
+  const label = compact ? r.handShort(c.index) : c.label;
   return (
     <View
-      accessibilityLabel={`Chapter ${c.label}`}
+      accessibilityLabel={r.chapter(c.index)}
       style={{
         flex: weight,
         minWidth: 0,
@@ -383,6 +388,7 @@ function ChapterResult({ text }: { text: string }) {
 
 function TransportGroup({ compact }: { compact: boolean }) {
   const playback = usePlayback();
+  const { r } = useI18n();
   const h = compact ? 26 : 34;
   const iconColor = MENU.text;
   const icon = compact ? 12 : 14;
@@ -398,7 +404,7 @@ function TransportGroup({ compact }: { compact: boolean }) {
       }}
     >
       <TransportButton
-        hint="Previous bookmark"
+        hint={r.previousBookmark}
         onPress={playback.jumpPrevBookmark}
         h={h}
         compact={compact}
@@ -406,7 +412,7 @@ function TransportGroup({ compact }: { compact: boolean }) {
         <SkipBackIcon size={icon} color={iconColor} />
       </TransportButton>
       <TransportButton
-        hint="Step back"
+        hint={r.stepBack}
         onPress={() => playback.step(-1)}
         disabled={playback.cursor <= 0}
         h={h}
@@ -415,7 +421,7 @@ function TransportGroup({ compact }: { compact: boolean }) {
         <StepBackIcon size={icon} color={iconColor} />
       </TransportButton>
       <TransportButton
-        hint={playback.isPlaying ? 'Pause' : 'Play'}
+        hint={r.playPause(playback.isPlaying)}
         onPress={playback.togglePlay}
         primary
         h={h}
@@ -428,7 +434,7 @@ function TransportGroup({ compact }: { compact: boolean }) {
         )}
       </TransportButton>
       <TransportButton
-        hint="Step forward"
+        hint={r.stepForward}
         onPress={() => playback.step(1)}
         disabled={playback.cursor >= playback.totalFrames - 1}
         h={h}
@@ -437,7 +443,7 @@ function TransportGroup({ compact }: { compact: boolean }) {
         <StepForwardIcon size={icon} color={iconColor} />
       </TransportButton>
       <TransportButton
-        hint="Next bookmark"
+        hint={r.nextBookmark}
         onPress={playback.jumpNextBookmark}
         h={h}
         compact={compact}
@@ -565,13 +571,14 @@ function SpeedPicker({
   onChange: (rate: 0.5 | 1 | 2 | 4) => void;
   compact: boolean;
 }) {
+  const { r } = useI18n();
   return (
     <Segmented>
       {SPEEDS.map((s) => (
         <Segment
           key={s}
           active={speed === s}
-          label={`Speed ${s}x`}
+          label={r.speed(s)}
           onPress={() => onChange(s)}
           compact={compact}
         >
@@ -594,8 +601,6 @@ function SpeedPicker({
   );
 }
 
-const POV_LABELS: Record<PlaybackPov, string> = { all: 'All', 0: 'E', 1: 'S', 2: 'W', 3: 'N' };
-const POV_GLYPHS: Record<PlaybackPov, string> = { all: 'All', 0: '東', 1: '南', 2: '西', 3: '北' };
 const POVS: readonly PlaybackPov[] = ['all', 0, 1, 2, 3];
 
 function PovPicker({
@@ -607,6 +612,7 @@ function PovPicker({
   onChange: (pov: PlaybackPov) => void;
   compact: boolean;
 }) {
+  const { r } = useI18n();
   return (
     <Segmented>
       {POVS.map((p) => {
@@ -615,7 +621,7 @@ function PovPicker({
           <Segment
             key={String(p)}
             active={active}
-            label={`POV ${POV_LABELS[p]}`}
+            label={r.pov(p)}
             onPress={() => onChange(p)}
             compact={compact}
           >
@@ -640,7 +646,7 @@ function PovPicker({
                     ]
               }
             >
-              {POV_GLYPHS[p]}
+              {p === 'all' ? r.povAll : SEAT_WIND_GLYPH[p]}
             </Text>
           </Segment>
         );

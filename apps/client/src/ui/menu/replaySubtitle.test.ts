@@ -1,5 +1,6 @@
 import type { Seat } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
+import { REPLAY_MESSAGES } from '../../i18n/replay';
 import type { ReplayHeader } from '../../replay/types';
 import { replaySubtitleFor, summariseReplays } from './replaySubtitle';
 
@@ -64,21 +65,30 @@ describe('summariseReplays', () => {
 });
 
 describe('replaySubtitleFor', () => {
+  it('counts in the language of the app', () => {
+    expect(replaySubtitleFor(5, 1, 0, false, REPLAY_MESSAGES.en)).toBe('5 saved · 1 win');
+    expect(replaySubtitleFor(5, 3, 3, false, REPLAY_MESSAGES['zh-HK'])).toBe(
+      '已儲存 5 場 · 贏 3 場 · 最長連勝 3 場',
+    );
+  });
+
   it('returns the empty-state copy when count is 0', () => {
-    expect(replaySubtitleFor(0, 0, 0, false)).toBe('No saved matches yet');
-    expect(replaySubtitleFor(0, 0, 0, true)).toBe('No replays yet');
+    expect(replaySubtitleFor(0, 0, 0, false, REPLAY_MESSAGES.en)).toBe('No saved matches yet');
+    expect(replaySubtitleFor(0, 0, 0, true, REPLAY_MESSAGES.en)).toBe('No replays yet');
   });
 
   it('omits the streak below 2 in portrait', () => {
-    expect(replaySubtitleFor(5, 3, 1, false)).toBe('5 saved · 3 wins');
+    expect(replaySubtitleFor(5, 3, 1, false, REPLAY_MESSAGES.en)).toBe('5 saved · 3 wins');
   });
 
   it('renders the streak segment when >= 2 in portrait', () => {
-    expect(replaySubtitleFor(5, 3, 3, false)).toBe('5 saved · 3 wins · longest streak 3');
+    expect(replaySubtitleFor(5, 3, 3, false, REPLAY_MESSAGES.en)).toBe(
+      '5 saved · 3 wins · longest streak 3',
+    );
   });
 
   it('omits the streak entirely in landscape, even when >= 2', () => {
     // Landscape variant is space-constrained — never shows the streak.
-    expect(replaySubtitleFor(5, 3, 3, true)).toBe('5 saved · 3 wins');
+    expect(replaySubtitleFor(5, 3, 3, true, REPLAY_MESSAGES.en)).toBe('5 saved · 3 wins');
   });
 });

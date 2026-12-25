@@ -1,5 +1,7 @@
+import type { Honor } from '@mahjong/game-logic';
 import { useGame } from '../state/game';
 import { MATCH_MESSAGES, type MatchMessages } from './match';
+import { REPLAY_MESSAGES, type ReplayMessages } from './replay';
 
 /**
  * Lightweight, zero-dependency typed i18n module (`en`, `zh-HK`, `zh-Hans`)
@@ -43,6 +45,40 @@ export interface MessageCatalog {
   joinLanMatch: string;
   hostLanMatch: string;
   openLibrary: string;
+  matchCode: string;
+  findingMatch: string;
+  create: string;
+  browse: string;
+  inviteReady: (code: string) => string;
+  inviteReadyShort: (code: string) => string;
+  practiceIntro: string;
+  threeBots: { lead: string; comma: string; and: string; end: string };
+  vsBotsOffline: string;
+  sameWifi: string;
+  sameWifiNoAccounts: string;
+  lanIntro: string;
+  lanIntroPhone: string;
+  lanIntroGuest: string;
+  lanOfflineHint: string;
+  startingHost: string;
+  lanNoAddress: string;
+  lanStartFailed: (reason: string) => string;
+  savedReplays: (replays: number) => string;
+  appEyebrow: string;
+  appTagline: string;
+  displayName: string;
+  editDisplayName: string;
+  doneEditingName: string;
+  edit: string;
+  done: string;
+  soundCredit: (site: string) => string;
+  assetCredit: string;
+  joinLanPick: string;
+  joinLanPaste: string;
+  hostUrl: string;
+  nearbyHosts: string;
+  scanningHosts: string;
+  pickHost: (name: string) => string;
   settings: string;
   stats: string;
   tileReference: string;
@@ -95,6 +131,11 @@ export interface MessageCatalog {
   statsHighestFaan: string;
   statsYakuCollection: string;
   statsReset: string;
+  statsResetLabel: string;
+  statsResetConfirm: string;
+  statsSelfDraws: (wins: number) => string;
+  statsBest: (streak: number) => string;
+  statsAverage: (faan: string | number) => string;
   // Wave 6: Daily puzzle, Replay review, Tenpai preview, Podium, Extended yaku
   dailyPuzzle: string;
   dailyPuzzleSubtitle: string;
@@ -241,6 +282,17 @@ export interface MessageCatalog {
   browseLengthEndless: string;
   browseLengthEast: string;
   browseLengthFull: string;
+  browseIntro: string;
+  browseFilterFaan: string;
+  browseFilterLength: string;
+  browseUnreachable: string;
+  browseUnreachableHint: string;
+  browseLoading: string;
+  browseEmpty: string;
+  browseNoHost: string;
+  browsePlaying: string;
+  browseExtended: string;
+  browseSeats: (room: { humans: number; bots: number; open: number; faanMin: number }) => string;
   podiumFullMatchComplete: string;
   podiumEastMatchComplete: string;
   podiumMatchSummary: string;
@@ -276,10 +328,20 @@ export interface MessageCatalog {
   learnChapters: string;
   learnTiles: string;
   learnSummary: string;
-  learnChapterPrefix: string;
   learnBack: string;
   learnContinue: string;
   learnFinish: string;
+  learnContinueLabel: string;
+  learnFinishLabel: string;
+  learnPreviousStep: string;
+  learnChapter: (chapter: number) => string;
+  learnStep: (step: number, title: string, done: boolean) => string;
+  learnSummaryStep: string;
+  learnSummaryLabel: string;
+  learnNextUnfinished: (title: string) => string;
+  learnPairOf: (tile: string) => string;
+  learnWaitShapes: readonly string[];
+  learnHonorShort: Record<Honor, string>;
   learnCorrect: string;
   learnTryAgain: string;
   tilesLookup: string;
@@ -296,7 +358,6 @@ export interface MessageCatalog {
   reviewOverall: string;
   reviewAvgEfficiency: string;
   reviewBiggestTurningPoint: string;
-  reviewHandPrefix: string;
   // Wave 17: Interactive Hand Calculator & Community Replay Filter Chips
   handCalculator: string;
   handCalculatorSubtitle: string;
@@ -310,6 +371,9 @@ export interface MessageCatalog {
   calcEmptyHandHint: string;
   calcTooManyTiles: string;
   calcTapToRemoveHint: string;
+  calcAddTile: (tile: string) => string;
+  calcRemoveTile: (tile: string) => string;
+  calcRemoveWinningTile: (tile: string) => string;
   calcSelfDraw: string;
   calcRon: string;
   calcSeatWind: string;
@@ -491,6 +555,47 @@ const EN: MessageCatalog = {
   joinLanMatch: 'Join LAN match',
   hostLanMatch: 'Host LAN match',
   openLibrary: 'Open library',
+  matchCode: 'Match code',
+  findingMatch: 'Finding…',
+  create: 'Create',
+  browse: 'Browse',
+  inviteReady: (code) => `Invite ready for room ${code} — tap Join match to enter.`,
+  inviteReadyShort: (code) => `Invite ready for room ${code} — tap Join match.`,
+  practiceIntro:
+    'Three opponents at varying skill. Runs entirely on this device — pick their skill in the lobby.',
+  threeBots: { lead: 'Three bots — ', comma: ', ', and: ', and ', end: '. Runs offline.' },
+  vsBotsOffline: 'vs bots · offline',
+  sameWifi: 'Same Wi-Fi',
+  sameWifiNoAccounts: 'Same Wi-Fi · no accounts',
+  lanIntro:
+    'Four-player matches over local Wi-Fi. Host shares the URL; guests paste it into any browser on the same network.',
+  lanIntroPhone:
+    'Four-player matches over local Wi-Fi. Host shares a URL; guests paste it into any browser on the same network.',
+  lanIntroGuest:
+    'Paste the host’s URL to join a match on your Wi-Fi. Hosting needs the Android app.',
+  lanOfflineHint: 'Works offline. No accounts. The match runs on the host’s phone.',
+  startingHost: 'Starting host…',
+  lanNoAddress: 'No LAN address found — are you on Wi-Fi?',
+  lanStartFailed: (reason) => `Couldn't start the embedded server: ${reason}`,
+  savedReplays: (replays) =>
+    replays === 0
+      ? 'No replays yet. Hit "Save this match" from the in-match menu, or flip on auto-record.'
+      : `${replays} saved replay${replays === 1 ? '' : 's'}. Step through any past hand and see every player's tiles.`,
+  appEyebrow: 'Hong Kong Mahjong',
+  appTagline: '136 tiles · play online with friends, on the same Wi-Fi, or against bots.',
+  displayName: 'Display name',
+  editDisplayName: 'Edit display name',
+  doneEditingName: 'Done editing display name',
+  edit: 'EDIT',
+  done: 'DONE',
+  soundCredit: (site) => `Sound by ${site}`,
+  assetCredit: 'Procedural tiles & felt · CC0 assets only · open source',
+  joinLanPick: "Pick a nearby host below, or paste the host's URL + match code manually.",
+  joinLanPaste: "Get the host's URL and match code from whoever's hosting, then paste them in.",
+  hostUrl: 'Host URL',
+  nearbyHosts: 'NEARBY HOSTS',
+  scanningHosts: 'Scanning the local network… nothing yet.',
+  pickHost: (name) => `Pick host ${name}`,
   settings: 'Settings',
   stats: 'Stats',
   tileReference: 'Tile reference',
@@ -541,6 +646,11 @@ const EN: MessageCatalog = {
   statsHighestFaan: 'Highest faan',
   statsYakuCollection: 'Yaku collection',
   statsReset: 'Reset stats',
+  statsResetLabel: 'Reset personal stats',
+  statsResetConfirm: 'Confirm reset personal stats',
+  statsSelfDraws: (wins) => `${wins} self-draw`,
+  statsBest: (streak) => `Best ${streak}`,
+  statsAverage: (faan) => `Avg ${faan}`,
   dailyPuzzle: 'Daily Puzzle',
   dailyPuzzleSubtitle: 'Sharpen discard & wait reading every day',
   bestDiscardChallenge: 'Best Discard',
@@ -687,6 +797,26 @@ const EN: MessageCatalog = {
   browseLengthEndless: 'Endless',
   browseLengthEast: 'East',
   browseLengthFull: '4-Wind',
+  browseIntro:
+    'Live online matches with at least one human host. Tap Join to take a seat, or Watch to spectate.',
+  browseFilterFaan: 'Minimum faan filter',
+  browseFilterLength: 'Match length filter',
+  browseUnreachable: "Couldn't reach the lobby browser",
+  browseUnreachableHint:
+    'The server may be offline, or this build pre-dates the lobby browser feature. You can still join a match by entering its code directly.',
+  browseLoading: 'Loading…',
+  browseEmpty:
+    'No open lobbies right now. Host your own from the Online card, or refresh in a moment.',
+  browseNoHost: '(no host)',
+  browsePlaying: 'PLAYING',
+  browseExtended: 'Ext. Yaku',
+  browseSeats: ({ humans, bots, open, faanMin }) =>
+    [
+      `${humans} human${humans === 1 ? '' : 's'}`,
+      ...(bots > 0 ? [`${bots} bot${bots === 1 ? '' : 's'}`] : []),
+      open > 0 ? `${open} seat${open === 1 ? '' : 's'} open` : 'full',
+      `faan ≥ ${faanMin}`,
+    ].join(' · '),
   podiumFullMatchComplete: 'Four-Wind Match Complete',
   podiumEastMatchComplete: 'East Wind Match Complete',
   podiumMatchSummary: 'Match Summary',
@@ -720,10 +850,28 @@ const EN: MessageCatalog = {
   learnChapters: 'Chapters',
   learnTiles: 'Tiles',
   learnSummary: 'Summary',
-  learnChapterPrefix: 'Chapter',
   learnBack: '‹ Back',
   learnContinue: 'Continue →',
   learnFinish: 'Finish →',
+  learnContinueLabel: 'Continue',
+  learnFinishLabel: 'Finish course',
+  learnPreviousStep: 'Previous step',
+  learnChapter: (chapter) => `Chapter ${chapter}`,
+  learnStep: (step, title, done) => `Step ${step}: ${title}${done ? ', completed' : ''}`,
+  learnSummaryStep: 'Summary & Guided Hand',
+  learnSummaryLabel: 'Course summary and guided hand',
+  learnNextUnfinished: (title) => `Go to next unfinished step: ${title}`,
+  learnPairOf: (tile) => `${tile} pair`,
+  learnWaitShapes: ['Open-ended', 'Inside', 'Edge'],
+  learnHonorShort: {
+    E: 'East',
+    S: 'South',
+    W: 'West',
+    N: 'North',
+    Z: 'Red',
+    F: 'Green',
+    B: 'White',
+  },
   learnCorrect: 'Correct',
   learnTryAgain: 'Try again — pick another option',
   tilesLookup: 'Lookup',
@@ -739,7 +887,6 @@ const EN: MessageCatalog = {
   reviewOverall: 'Overall',
   reviewAvgEfficiency: 'Avg draws to tenpai',
   reviewBiggestTurningPoint: 'Biggest turning point',
-  reviewHandPrefix: 'Hand',
   handCalculator: 'Hand Calculator',
   handCalculatorSubtitle: 'Build any 13- or 14-tile hand to inspect shanten, waits, and HK faan.',
   calcPresetsLabel: 'Quick examples',
@@ -753,6 +900,9 @@ const EN: MessageCatalog = {
     'Tap tiles below, pick an example, or type notation like 123m 456p 789s EE ZZ.',
   calcTooManyTiles: 'A hand has at most 14 tiles (a kong counts as 3). Remove the extra ones.',
   calcTapToRemoveHint: 'Tap a concealed tile to remove it.',
+  calcAddTile: (tile) => `Add ${tile}`,
+  calcRemoveTile: (tile) => `Remove ${tile}`,
+  calcRemoveWinningTile: (tile) => `Remove Win tile ${tile}`,
   calcSelfDraw: 'Self-draw',
   calcRon: 'Ron',
   calcSeatWind: 'Seat wind',
@@ -917,14 +1067,51 @@ const ZH_HK: MessageCatalog = {
   replays: '對局回放',
   replaysSubtitle: '重溫已儲存的對局記錄',
   joinMatch: '加入對局',
-  createNewMatch: '建立新對局',
-  browseOpenLobbies: '瀏覽公開房間',
+  createNewMatch: '建立對局',
+  browseOpenLobbies: '瀏覽房間',
   quickMatch: '快速配對',
   playVsBots: '開始練習',
   resumeMatch: '繼續對局',
   joinLanMatch: '加入區域網對局',
   hostLanMatch: '建立區域網房間',
   openLibrary: '開啟回放庫',
+  matchCode: '房號',
+  findingMatch: '配對中…',
+  create: '建立',
+  browse: '瀏覽',
+  inviteReady: (code) => `已收到房間 ${code} 的邀請，輕觸「加入對局」。`,
+  inviteReadyShort: (code) => `已收到房間 ${code} 的邀請，輕觸「加入對局」。`,
+  practiceIntro: '與三個程度不同的電腦對戰，全程在這部裝置上運行。可在等候室選擇電腦程度。',
+  threeBots: { lead: '三個電腦：', comma: '、', and: '和', end: '。離線也可以玩。' },
+  vsBotsOffline: '對電腦 · 離線',
+  sameWifi: '同一 Wi-Fi',
+  sameWifiNoAccounts: '同一 Wi-Fi · 免註冊',
+  lanIntro: '透過同一 Wi-Fi 四人對局。房主分享網址，朋友在同一網絡的任何瀏覽器貼上便可加入。',
+  lanIntroPhone: '透過同一 Wi-Fi 四人對局。房主分享網址，朋友在同一網絡的任何瀏覽器貼上便可加入。',
+  lanIntroGuest: '貼上房主的網址，便可加入同一 Wi-Fi 的對局。開房需要使用 Android 應用程式。',
+  lanOfflineHint: '無需上網，免註冊。對局在房主的手機上運行。',
+  startingHost: '正在開房…',
+  lanNoAddress: '找不到區域網位址，請檢查是否已連接 Wi-Fi。',
+  lanStartFailed: (reason) => `未能啟動本機伺服器：${reason}`,
+  savedReplays: (replays) =>
+    replays === 0
+      ? '未有回放。在對局選單按「儲存這場對局」，或開啟自動儲存。'
+      : `已儲存 ${replays} 個回放。可逐步重溫每一局，查看各家的手牌。`,
+  appEyebrow: '香港麻雀',
+  appTagline: '136 隻牌 · 與朋友線上對局、同一 Wi-Fi 開枱，或與電腦對戰。',
+  displayName: '顯示名稱',
+  editDisplayName: '更改顯示名稱',
+  doneEditingName: '完成更改顯示名稱',
+  edit: '更改',
+  done: '完成',
+  soundCredit: (site) => `音效：${site}`,
+  assetCredit: '牌面與枱布由程式繪製 · 只使用 CC0 素材 · 開放原始碼',
+  joinLanPick: '在下方選擇附近的房主，或自行貼上房主的網址和房號。',
+  joinLanPaste: '向房主索取網址和房號，然後貼在下方。',
+  hostUrl: '房主網址',
+  nearbyHosts: '附近的房主',
+  scanningHosts: '正在搜尋區域網…暫時未找到。',
+  pickHost: (name) => `選擇房主 ${name}`,
   settings: '設定',
   stats: '戰績',
   tileReference: '牌面圖鑑',
@@ -973,6 +1160,11 @@ const ZH_HK: MessageCatalog = {
   statsHighestFaan: '最高番數',
   statsYakuCollection: '番種圖鑑收集',
   statsReset: '重設戰績',
+  statsResetLabel: '重設個人戰績',
+  statsResetConfirm: '確認重設個人戰績',
+  statsSelfDraws: (wins) => `自摸 ${wins} 次`,
+  statsBest: (streak) => `最高 ${streak}`,
+  statsAverage: (faan) => `平均 ${faan}`,
   dailyPuzzle: '每日一題',
   dailyPuzzleSubtitle: '每日練習捨牌與叫糊判斷',
   bestDiscardChallenge: '最佳捨牌',
@@ -1112,6 +1304,23 @@ const ZH_HK: MessageCatalog = {
   browseLengthEndless: '不限局',
   browseLengthEast: '東風圈',
   browseLengthFull: '四風圈',
+  browseIntro: '以下是有真人房主的線上對局。輕觸「加入」入座，或輕觸「觀戰」旁觀。',
+  browseFilterFaan: '按起糊番數篩選',
+  browseFilterLength: '按對局長度篩選',
+  browseUnreachable: '未能載入公開房間',
+  browseUnreachableHint: '伺服器可能離線，或版本太舊，未支援瀏覽房間。你仍可直接輸入房號加入對局。',
+  browseLoading: '載入中…',
+  browseEmpty: '暫時沒有公開房間。你可以在「線上對局」自行開房，或稍後重新整理。',
+  browseNoHost: '（沒有房主）',
+  browsePlaying: '對局中',
+  browseExtended: '擴展番種',
+  browseSeats: ({ humans, bots, open, faanMin }) =>
+    [
+      `${humans} 位玩家`,
+      ...(bots > 0 ? [`${bots} 個電腦`] : []),
+      open > 0 ? `${open} 個空位` : '已滿',
+      `${faanMin} 番起糊`,
+    ].join(' · '),
   podiumFullMatchComplete: '四風圈對局結束',
   podiumEastMatchComplete: '東風圈對局結束',
   podiumMatchSummary: '對局結算',
@@ -1134,7 +1343,7 @@ const ZH_HK: MessageCatalog = {
   replayDangerCurrentDiscard: '最新捨牌',
   replayDangerHighRisk: '高危生張',
   replayDangerSafest: '最安全牌',
-  replayDangerNoThreats: '此幀暫無明顯的對手叫糊威脅。',
+  replayDangerNoThreats: '此步暫無明顯的對手叫糊威脅。',
   replayDangerThreatsLabel: '警戒對象',
   coachingAimPrefix: '目標番種',
   lobbyLiveOpen: '公開房',
@@ -1144,10 +1353,20 @@ const ZH_HK: MessageCatalog = {
   learnChapters: '章節',
   learnTiles: '牌面',
   learnSummary: '總結',
-  learnChapterPrefix: '第',
   learnBack: '‹ 上一步',
   learnContinue: '繼續 →',
   learnFinish: '完成 →',
+  learnContinueLabel: '繼續',
+  learnFinishLabel: '完成課程',
+  learnPreviousStep: '上一步',
+  learnChapter: (chapter) => `第 ${chapter} 章`,
+  learnStep: (step, title, done) => `第 ${step} 步：${title}${done ? '，已完成' : ''}`,
+  learnSummaryStep: '總結與指導牌局',
+  learnSummaryLabel: '課程總結與指導牌局',
+  learnNextUnfinished: (title) => `前往下一個未完成的步驟：${title}`,
+  learnPairOf: (tile) => `一對${tile}`,
+  learnWaitShapes: ['兩面', '嵌張', '邊張'],
+  learnHonorShort: { E: '東風', S: '南風', W: '西風', N: '北風', Z: '紅中', F: '發財', B: '白板' },
   learnCorrect: '答對了',
   learnTryAgain: '再試一次 — 選擇其他選項',
   tilesLookup: '圖鑑查詢',
@@ -1163,7 +1382,6 @@ const ZH_HK: MessageCatalog = {
   reviewOverall: '全場總準確率',
   reviewAvgEfficiency: '平均叫糊巡數',
   reviewBiggestTurningPoint: '全場最大轉折點',
-  reviewHandPrefix: '第',
   handCalculator: '牌型計番機',
   handCalculatorSubtitle: '自由組合 13 或 14 隻牌，即時檢視向聽數、叫糊隻數與港式番數。',
   calcPresetsLabel: '快速範例',
@@ -1176,6 +1394,9 @@ const ZH_HK: MessageCatalog = {
   calcEmptyHandHint: '點選下方麻雀牌、選擇範例，或輸入如 123m 456p 789s EE ZZ。',
   calcTooManyTiles: '一手牌最多 14 隻（槓算 3 隻），請移除多出的牌。',
   calcTapToRemoveHint: '點一下手牌即可移除。',
+  calcAddTile: (tile) => `加入${tile}`,
+  calcRemoveTile: (tile) => `移除${tile}`,
+  calcRemoveWinningTile: (tile) => `移除食糊牌${tile}`,
   calcSelfDraw: '自摸',
   calcRon: '出沖',
   calcSeatWind: '門風',
@@ -1336,14 +1557,52 @@ const ZH_HANS: MessageCatalog = {
   replays: '对局回放',
   replaysSubtitle: '回看已保存的对局记录',
   joinMatch: '加入对局',
-  createNewMatch: '创建新对局',
-  browseOpenLobbies: '浏览公开房间',
+  createNewMatch: '创建对局',
+  browseOpenLobbies: '浏览房间',
   quickMatch: '快速匹配',
   playVsBots: '开始人机练习',
   resumeMatch: '继续对局',
   joinLanMatch: '加入局域网对局',
   hostLanMatch: '创建局域网房间',
   openLibrary: '打开回放库',
+  matchCode: '房间号',
+  findingMatch: '匹配中…',
+  create: '创建',
+  browse: '浏览',
+  inviteReady: (code) => `已收到房间 ${code} 的邀请，点击“加入对局”。`,
+  inviteReadyShort: (code) => `已收到房间 ${code} 的邀请，点击“加入对局”。`,
+  practiceIntro: '与三个水平不同的电脑对战，全程在本机运行。可在等候室选择电脑水平。',
+  threeBots: { lead: '三个电脑：', comma: '、', and: '和', end: '。离线也能玩。' },
+  vsBotsOffline: '对电脑 · 离线',
+  sameWifi: '同一 Wi-Fi',
+  sameWifiNoAccounts: '同一 Wi-Fi · 免注册',
+  lanIntro: '通过同一 Wi-Fi 四人对局。房主分享网址，朋友在同一网络的任何浏览器中粘贴即可加入。',
+  lanIntroPhone:
+    '通过同一 Wi-Fi 四人对局。房主分享网址，朋友在同一网络的任何浏览器中粘贴即可加入。',
+  lanIntroGuest: '粘贴房主的网址，即可加入同一 Wi-Fi 的对局。创建房间需要使用 Android 应用。',
+  lanOfflineHint: '无需上网，免注册。对局在房主的手机上运行。',
+  startingHost: '正在创建房间…',
+  lanNoAddress: '找不到局域网地址，请检查是否已连接 Wi-Fi。',
+  lanStartFailed: (reason) => `无法启动本机服务器：${reason}`,
+  savedReplays: (replays) =>
+    replays === 0
+      ? '还没有回放。在对局菜单中点击“保存这场对局”，或开启自动保存。'
+      : `已保存 ${replays} 个回放。可逐步重温每一局，查看各家的手牌。`,
+  appEyebrow: '香港麻将',
+  appTagline: '136 张牌 · 与朋友联机对战、同一 Wi-Fi 开局，或与电脑对战。',
+  displayName: '显示名称',
+  editDisplayName: '更改显示名称',
+  doneEditingName: '完成更改显示名称',
+  edit: '更改',
+  done: '完成',
+  soundCredit: (site) => `音效：${site}`,
+  assetCredit: '牌面与桌布由程序绘制 · 只使用 CC0 素材 · 开放源代码',
+  joinLanPick: '在下方选择附近的房主，或自行粘贴房主的网址和房间号。',
+  joinLanPaste: '向房主索取网址和房间号，然后粘贴到下方。',
+  hostUrl: '房主网址',
+  nearbyHosts: '附近的房主',
+  scanningHosts: '正在搜索局域网…暂未找到。',
+  pickHost: (name) => `选择房主 ${name}`,
   settings: '设置',
   stats: '战绩',
   tileReference: '牌面图鉴',
@@ -1392,6 +1651,11 @@ const ZH_HANS: MessageCatalog = {
   statsHighestFaan: '最高番数',
   statsYakuCollection: '番种收集',
   statsReset: '重置战绩',
+  statsResetLabel: '重置个人战绩',
+  statsResetConfirm: '确认重置个人战绩',
+  statsSelfDraws: (wins) => `自摸 ${wins} 次`,
+  statsBest: (streak) => `最高 ${streak}`,
+  statsAverage: (faan) => `平均 ${faan}`,
   dailyPuzzle: '每日一题',
   dailyPuzzleSubtitle: '每日练习舍牌与听牌判断',
   bestDiscardChallenge: '最佳舍牌',
@@ -1532,6 +1796,24 @@ const ZH_HANS: MessageCatalog = {
   browseLengthEndless: '不限局',
   browseLengthEast: '东风圈',
   browseLengthFull: '四风圈',
+  browseIntro: '以下是有真人房主的联机对局。点击“加入”入座，或点击“观战”旁观。',
+  browseFilterFaan: '按起和番数筛选',
+  browseFilterLength: '按对局长度筛选',
+  browseUnreachable: '无法加载公开房间',
+  browseUnreachableHint:
+    '服务器可能离线，或版本太旧，还不支持浏览房间。你仍可直接输入房间号加入对局。',
+  browseLoading: '加载中…',
+  browseEmpty: '暂时没有公开房间。你可以在“联机对战”中自行创建，或稍后刷新。',
+  browseNoHost: '（没有房主）',
+  browsePlaying: '对局中',
+  browseExtended: '扩展番种',
+  browseSeats: ({ humans, bots, open, faanMin }) =>
+    [
+      `${humans} 位玩家`,
+      ...(bots > 0 ? [`${bots} 个电脑`] : []),
+      open > 0 ? `${open} 个空位` : '已满',
+      `${faanMin} 番起和`,
+    ].join(' · '),
   podiumFullMatchComplete: '四风圈对局结束',
   podiumEastMatchComplete: '东风圈对局结束',
   podiumMatchSummary: '对局结算',
@@ -1554,7 +1836,7 @@ const ZH_HANS: MessageCatalog = {
   replayDangerCurrentDiscard: '最新舍牌',
   replayDangerHighRisk: '高危生张',
   replayDangerSafest: '最安全牌',
-  replayDangerNoThreats: '当前帧暂无明显对手听牌威胁。',
+  replayDangerNoThreats: '这一步暂无明显对手听牌威胁。',
   replayDangerThreatsLabel: '警戒对象',
   coachingAimPrefix: '目标番种',
   lobbyLiveOpen: '公开房',
@@ -1564,10 +1846,20 @@ const ZH_HANS: MessageCatalog = {
   learnChapters: '章节',
   learnTiles: '牌面',
   learnSummary: '总结',
-  learnChapterPrefix: '第',
   learnBack: '‹ 上一步',
   learnContinue: '继续 →',
   learnFinish: '完成 →',
+  learnContinueLabel: '继续',
+  learnFinishLabel: '完成课程',
+  learnPreviousStep: '上一步',
+  learnChapter: (chapter) => `第 ${chapter} 章`,
+  learnStep: (step, title, done) => `第 ${step} 步：${title}${done ? '，已完成' : ''}`,
+  learnSummaryStep: '总结与指导牌局',
+  learnSummaryLabel: '课程总结与指导牌局',
+  learnNextUnfinished: (title) => `前往下一个未完成的步骤：${title}`,
+  learnPairOf: (tile) => `一对${tile}`,
+  learnWaitShapes: ['两面', '嵌张', '边张'],
+  learnHonorShort: { E: '东风', S: '南风', W: '西风', N: '北风', Z: '红中', F: '发财', B: '白板' },
   learnCorrect: '回答正确',
   learnTryAgain: '再试一次 — 选择其他选项',
   tilesLookup: '图鉴查询',
@@ -1583,7 +1875,6 @@ const ZH_HANS: MessageCatalog = {
   reviewOverall: '全场总准确率',
   reviewAvgEfficiency: '平均听牌巡数',
   reviewBiggestTurningPoint: '全场最大转折点',
-  reviewHandPrefix: '第',
   handCalculator: '牌型计番器',
   handCalculatorSubtitle: '自由组合 13 或 14 张牌，实时查看向听数、听牌与港式番数。',
   calcPresetsLabel: '快速示例',
@@ -1596,6 +1887,9 @@ const ZH_HANS: MessageCatalog = {
   calcEmptyHandHint: '点击下方麻将牌、选择示例，或输入如 123m 456p 789s EE ZZ。',
   calcTooManyTiles: '一手牌最多 14 张（杠算 3 张），请移除多余的牌。',
   calcTapToRemoveHint: '点击暗牌可移除。',
+  calcAddTile: (tile) => `加入${tile}`,
+  calcRemoveTile: (tile) => `移除${tile}`,
+  calcRemoveWinningTile: (tile) => `移除和牌${tile}`,
   calcSelfDraw: '自摸',
   calcRon: '点炮',
   calcSeatWind: '门风',
@@ -1812,21 +2106,30 @@ export function getMessages(locale: Locale): MessageCatalog {
   return MESSAGES[locale] ?? EN;
 }
 
-export function useI18n(): {
+export interface I18n {
   locale: Locale;
   terminology: Terminology;
   t: MessageCatalog;
   /** Text of the waiting room, the table and the result. */
   m: MatchMessages;
+  /** Text of the replay library, the replay players and the review. */
+  r: ReplayMessages;
   claims: ClaimTerms;
-} {
-  const locale = useGame((s) => s.settings.locale);
-  const terminology = useGame((s) => s.settings.terminology);
+}
+
+export function i18nFor(locale: Locale, terminology: Terminology): I18n {
   return {
     locale,
     terminology,
     t: getMessages(locale),
     m: MATCH_MESSAGES[locale] ?? MATCH_MESSAGES.en,
+    r: REPLAY_MESSAGES[locale] ?? REPLAY_MESSAGES.en,
     claims: claimTermsFor(locale, terminology),
   };
+}
+
+export function useI18n(): I18n {
+  const locale = useGame((s) => s.settings.locale);
+  const terminology = useGame((s) => s.settings.terminology);
+  return i18nFor(locale, terminology);
 }

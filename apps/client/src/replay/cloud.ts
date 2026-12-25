@@ -18,10 +18,11 @@ import {
   cloudReplayDeleteResponseSchema,
   publicReplayHeader,
 } from '@mahjong/protocol';
+import type { ReplayMessages } from '../i18n/replay';
 import { shareOrigin } from '../net/origin';
 import { toHttpHost } from '../net/quick-match';
 import { saveReplayDeleteToken } from './deleteTokens';
-import type { ReplayFrame, ReplayRecord } from './types';
+import type { ReplayFrame, ReplayJoinKind, ReplayRecord } from './types';
 import { unzipFrames, zipFrames } from './zippedFrames';
 
 export interface CompactReplayFrameMeta {
@@ -566,20 +567,30 @@ export async function deleteSharedReplay(
   }
 }
 
+/** A shared replay's title in the player's language; the app gives every one the same form. */
+export function formatSharedReplayTitle(title: string, r: ReplayMessages): string {
+  const [, mode, hands] = /^(ONLINE|SOLO|LAN) · (\d+) hands?$/.exec(title) ?? [];
+  if (!mode) return title;
+  return `${r.mode[mode.toLowerCase() as ReplayJoinKind]} · ${r.hands(Number(hands))}`;
+}
+
 /**
  * Format compact metadata badges (e.g. `"2 hands · 6 faan · ONLINE"`) for a
  * community replay list item when the server supplied extracted metadata.
  */
-export function formatCommunityReplayMeta(item: CloudReplayListItem): string | null {
+export function formatCommunityReplayMeta(
+  item: CloudReplayListItem,
+  r: ReplayMessages,
+): string | null {
   const parts: string[] = [];
   if (typeof item.handsCount === 'number' && item.handsCount > 0) {
-    parts.push(`${item.handsCount} hand${item.handsCount === 1 ? '' : 's'}`);
+    parts.push(r.hands(item.handsCount));
   }
   if (typeof item.maxFaan === 'number' && item.maxFaan > 0) {
-    parts.push(`${item.maxFaan} faan`);
+    parts.push(r.topFaan(item.maxFaan));
   }
   if (item.mode === 'online' || item.mode === 'solo' || item.mode === 'lan') {
-    parts.push(item.mode.toUpperCase());
+    parts.push(r.mode[item.mode]);
   }
   return parts.length > 0 ? parts.join(' · ') : null;
 }

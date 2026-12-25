@@ -319,7 +319,7 @@ export function TilePocketCard({ hidden, onToggle }: TilePocketCardProps) {
           textAlign: 'center',
         }}
       >
-        Mahjong Tile Reference
+        {guide.cardTitle}
       </Text>
 
       <SectionHairline />

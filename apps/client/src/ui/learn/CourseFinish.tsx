@@ -136,7 +136,7 @@ export function CourseFinish({
             <GlassButton
               size="md"
               onPress={() => onJumpToStep(firstUnfinishedIndex)}
-              accessibilityLabel={`Go to next unfinished step: ${nextUnfinishedTitle}`}
+              accessibilityLabel={t.learnNextUnfinished(nextUnfinishedTitle)}
             >
               {t.courseContinueUnfinished}
             </GlassButton>

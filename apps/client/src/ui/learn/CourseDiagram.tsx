@@ -1,8 +1,11 @@
+import type { Honor } from '@mahjong/game-logic';
 import { Text, View } from 'react-native';
+import { type I18n, useI18n } from '../../i18n';
+import { TILE_GUIDE } from '../../i18n/tileGuide';
 import { Tile } from '../Tile';
 import { MENU, TYPE, glass } from '../menu/theme';
 import type { CourseStep } from './course';
-import { type Face, faceName, faceTile } from './faces';
+import { type Face, faceTile } from './faces';
 
 interface CourseDiagramProps {
   step: CourseStep;
@@ -11,32 +14,19 @@ interface CourseDiagramProps {
   viewportWidth: number;
 }
 
-const SUIT_FAMILY: Record<'m' | 'p' | 's', string> = {
-  m: 'Characters',
-  p: 'Dots',
-  s: 'Bamboo',
-};
-
-const HONOR_SHORT: Record<string, string> = {
-  E: 'East',
-  S: 'South',
-  W: 'West',
-  N: 'North',
-  Z: 'Red',
-  F: 'Green',
-  B: 'White',
-};
-
-const WAIT_SHAPE_LABELS = ['Open-ended', 'Inside', 'Edge'] as const;
-
 function groupCaption(
+  { t, locale }: I18n,
   stepId: string,
   group: readonly Face[],
   groupIdx: number,
   totalGroups: number,
 ): string {
+  const faceName = TILE_GUIDE[locale].name;
+  const shortName = (face: Face) =>
+    face.length === 1 ? t.learnHonorShort[face as Honor] : faceName(face);
+  const suitFamily = { m: t.tilesFamilyMan, p: t.tilesFamilyPin, s: t.tilesFamilySou };
   if (stepId === 'wait-shapes') {
-    return WAIT_SHAPE_LABELS[groupIdx] ?? '';
+    return t.learnWaitShapes[groupIdx] ?? '';
   }
   if (group.length === 0) return '';
   const first = group[0];
@@ -45,23 +35,20 @@ function groupCaption(
 
   const allSame = group.every((f) => f === first);
   if (allSame && group.length === 2) {
-    if (stepId === 'table-goal') return 'Pair';
+    if (stepId === 'table-goal') return t.calcGroupPair;
     if (totalGroups >= 4) {
-      const name = first.length === 1 ? (HONOR_SHORT[first] ?? faceName(first)) : faceName(first);
-      return `${name} pair`;
+      return t.learnPairOf(shortName(first));
     }
     return faceName(first);
   }
   if (allSame && group.length >= 3) {
     if (first.length === 1) {
       if (stepId === 'practice-discard' || stepId === 'practice-win') {
-        return faceName(first)
-          .replace(/\bdragon\b/i, 'Dragon')
-          .replace(/\bwind\b/i, 'Wind');
+        return faceName(first).replace(/ [a-z]/, (letter) => letter.toUpperCase());
       }
-      return HONOR_SHORT[first] ?? faceName(first);
+      return shortName(first);
     }
-    return SUIT_FAMILY[first[0] as 'm' | 'p' | 's'];
+    return suitFamily[first[0] as 'm' | 'p' | 's'];
   }
 
   const suits = new Set<'m' | 'p' | 's'>();
@@ -70,27 +57,27 @@ function groupCaption(
     if (f.length === 2) {
       suits.add(f[0] as 'm' | 'p' | 's');
     } else {
-      honors.push(HONOR_SHORT[f] ?? faceName(f));
+      honors.push(shortName(f));
     }
   }
 
   if (honors.length === 0 && suits.size === 1) {
     const only = Array.from(suits)[0];
     if (totalGroups >= 4 && group.length === 2 && group[1] && only) {
-      return `${first[1]}–${group[1][1]} ${SUIT_FAMILY[only]}`;
+      return `${first[1]}–${group[1][1]} ${suitFamily[only]}`;
     }
-    return only ? SUIT_FAMILY[only] : '';
+    return only ? suitFamily[only] : '';
   }
 
   const parts: string[] = [];
-  for (const s of suits) parts.push(SUIT_FAMILY[s]);
+  for (const s of suits) parts.push(suitFamily[s]);
   for (const h of honors) {
     if (!parts.includes(h)) parts.push(h);
   }
   return parts.join(' + ');
 }
 
-function tileShortLabel(face: Face, singleSuit: boolean): string {
+function tileShortLabel(face: Face, singleSuit: boolean, faceName: (face: Face) => string): string {
   if (singleSuit && face.length === 2) {
     return face[1] ?? faceName(face);
   }
@@ -100,11 +87,12 @@ function tileShortLabel(face: Face, singleSuit: boolean): string {
 /**
  * Responsive tile diagram for a course step.
  * - Multi-group hands (including 14-tile hands & mixed connected examples)
- *   render as compact grouped clusters with one English caption per group.
- * - Rank-learning steps retain individual English names/numbers per tile.
+ *   render as compact grouped clusters with one caption per group.
+ * - Rank-learning steps retain individual names/numbers per tile.
  * - Picture drills render large upright tiles with individual names hidden.
  */
 export function CourseDiagram({ step, isDesktop, isLandscape, viewportWidth }: CourseDiagramProps) {
+  const i18n = useI18n();
   if (step.groups.length === 0) return null;
 
   const isPictureDrill = step.choices.some((c) =>
@@ -170,7 +158,7 @@ export function CourseDiagram({ step, isDesktop, isLandscape, viewportWidth }: C
                   },
                 ]}
               >
-                {groupCaption(step.id, group, groupIdx, step.groups.length)}
+                {groupCaption(i18n, step.id, group, groupIdx, step.groups.length)}
               </Text>
             </View>
           ))}
@@ -270,7 +258,7 @@ export function CourseDiagram({ step, isDesktop, isLandscape, viewportWidth }: C
                     },
                   ]}
                 >
-                  {tileShortLabel(face, isDenseRank)}
+                  {tileShortLabel(face, isDenseRank, TILE_GUIDE[i18n.locale].name)}
                 </Text>
               ) : null}
             </View>
