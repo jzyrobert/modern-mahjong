@@ -191,6 +191,28 @@ export const OWN_ROW_OVERHANG_GAP = 0.6;
 export function rowLeftLimit(own = false, gap?: number, tipIn = 0): number {
   return -(WALL_OVERHANG_INNER - tipIn) + (gap ?? (own ? OWN_ROW_OVERHANG_GAP : ROW_OVERHANG_GAP));
 }
+/** Where the user's row of hand + standing melds begins and ends, world x. */
+export interface RowSpan {
+  left: number;
+  right: number;
+}
+/**
+ * The user's row at its widest for these melds: just after a draw, with the
+ * drawn tile's gap. It does not change as they draw and discard, so a camera
+ * fitted to it (`cameraPresets.cameraFor`) only moves when a meld lands.
+ * `gap` and `tipIn` as for `rowLeftLimit`.
+ */
+export function ownRowSpan(melds: readonly Meld[], gap?: number, tipIn = 0): RowSpan {
+  const hand = 14 - 3 * melds.length;
+  const groups = melds.map((m) => layoutMeldStanding(m));
+  const width =
+    hand * HAND_PITCH -
+    (HAND_PITCH - TILE_W) +
+    DRAWN_GAP +
+    (groups.length > 0 ? MELD_GAP + meldGroupsWidth(groups) : 0);
+  const left = Math.max(-width / 2, rowLeftLimit(true, gap, tipIn));
+  return { left, right: left + width };
+}
 /**
  * Per-camera row tuning (`LayoutOptions.rows`, from `rowTuningFor`).
  * The world-space floors above keep the felt clear; the two overhang

@@ -1,5 +1,5 @@
 import type { GameState, Seat } from '@mahjong/game-logic';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '../../i18n';
 import { useGame } from '../../state/game';
 import { type SceneContext, type SceneHandle, SceneHost } from '../core/SceneHost';
@@ -11,7 +11,7 @@ import {
   releaseTableScene,
 } from '../table/TableScene';
 import { TABLE_PARALLAX, classifyViewport } from '../table/cameraPresets';
-import type { HeldHandFrame } from '../table/layout';
+import { type HeldHandFrame, ownRowSpan } from '../table/layout';
 import { replayCameraFor, replayHeldFrameFor, replaySyncTuning } from './layout';
 
 /**
@@ -42,6 +42,9 @@ export interface ReplayTable3DProps {
   latestDiscardId: number | null;
   /** Device safe-area inset at the top (portrait chrome offset). */
   topInset: number;
+  /** The same at the sides, which the point-of-view seat's row stays clear of. */
+  insetLeft?: number;
+  insetRight?: number;
   onReady?: (() => void) | undefined;
   onFatal?: ((reason: string) => void) | undefined;
 }
@@ -75,6 +78,14 @@ export function ReplayTable3D(props: ReplayTable3DProps) {
   const ctxRef = useRef<SceneContext | null>(null);
   const heldRef = useRef<HeldHandFrame | null>(null);
   const lastSyncRef = useRef<ReplayDebugSnapshot['lastSync']>(null);
+  const { insetLeft = 0, insetRight = 0 } = props;
+  const { left, right } = ownRowSpan(props.state.melds[props.me]);
+  const row = useMemo(
+    () => ({ left, right, insetLeft, insetRight }),
+    [left, right, insetLeft, insetRight],
+  );
+  const rowRef = useRef(row);
+  rowRef.current = row;
 
   // Project the current frame. `snap` lays the tiles out without motion
   // (first layout of a fresh or re-attached scene, and every layout
@@ -122,7 +133,7 @@ export function ReplayTable3D(props: ReplayTable3DProps) {
       });
       sceneRef.current = scene;
       const inset = inputRef.current.topInset;
-      ctx.rig.snap(replayCameraFor(ctx.size.width, ctx.size.height, inset));
+      ctx.rig.snap(replayCameraFor(ctx.size.width, ctx.size.height, inset, rowRef.current));
       ctx.rig.halfLife = ctx.reducedMotion ? 0.04 : 0.24;
       // The match table's drift, not a follow (round-FB4) — see `TABLE_PARALLAX`.
       ctx.rig.parallaxStrength = TABLE_PARALLAX.strength;
@@ -133,7 +144,7 @@ export function ReplayTable3D(props: ReplayTable3DProps) {
         update: (dt, now) => scene.update(dt, now),
         resize: (w, h) => {
           const ti = inputRef.current.topInset;
-          ctx.rig.setPreset(replayCameraFor(w, h, ti));
+          ctx.rig.setPreset(replayCameraFor(w, h, ti, rowRef.current));
           heldRef.current = replayHeldFrameFor(w, h, ti);
           sync(false);
         },
@@ -147,6 +158,15 @@ export function ReplayTable3D(props: ReplayTable3DProps) {
     },
     [sync],
   );
+
+  // A meld, or another point of view, widens the row the camera makes room for.
+  useEffect(() => {
+    const ctx = ctxRef.current;
+    if (!ctx) return;
+    const { width, height } = ctx.size;
+    ctx.rig.setPreset(replayCameraFor(width, height, inputRef.current.topInset, row));
+    ctx.loop.requestRender();
+  }, [row]);
 
   // Frame / point-of-view changes: re-project (the deps are what `sync`
   // reads through `inputRef`).
@@ -197,7 +217,7 @@ export function ReplayTable3D(props: ReplayTable3DProps) {
   const [initialCamera] = useState(() => {
     const w = typeof window !== 'undefined' ? window.innerWidth : 1440;
     const h = typeof window !== 'undefined' ? window.innerHeight : 900;
-    return replayCameraFor(w, h, inputRef.current.topInset);
+    return replayCameraFor(w, h, inputRef.current.topInset, row);
   });
   const portraitSharp =
     typeof window !== 'undefined' &&

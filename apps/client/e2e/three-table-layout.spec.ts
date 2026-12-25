@@ -1,3 +1,4 @@
+import type { GameState } from '@mahjong/game-logic';
 import { type Page, expect, test } from '@playwright/test';
 import {
   BUDGET,
@@ -1294,6 +1295,66 @@ test('phone portrait keeps the tenpai badge on screen through a claim window', a
   ).toBe(false);
   expect(badgeBox.y + badgeBox.height).toBeLessThanOrEqual(915 - 4);
   expect(badgeBox.height).toBeLessThanOrEqual(46);
+  expect(errors, 'console / page errors').toEqual([]);
+});
+
+test('every tile of your row stays on screen, with a gang laid down and the screen turned', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 667, height: 375 });
+  const errors: string[] = [];
+  await startSolo(page, errors);
+  const offScreen = () =>
+    page.evaluate(() => {
+      type Rect = { left: number; width: number };
+      const { tiles } = (
+        globalThis as unknown as {
+          __MAHJONG_TABLE_3D_DEBUG__: () => {
+            tiles: { id: number; zone: string | null; z: number; rect: Rect | null }[];
+          };
+        }
+      ).__MAHJONG_TABLE_3D_DEBUG__();
+      // Only the user's own row stands this near the camera.
+      const row = tiles.filter((t) => (t.zone === 'hand' || t.zone === 'meld') && t.z > 10.5);
+      const out = row.filter(({ rect: r }) => !r || r.left < 0 || r.left + r.width > innerWidth);
+      return { count: row.length, out: out.map((t) => t.rect) };
+    });
+  const sizes = [
+    [667, 375],
+    [844, 390],
+    [820, 1180],
+    [640, 360],
+  ] as const;
+  await waitForDealSettled(page);
+  for (const [width, height] of sizes) {
+    await page.setViewportSize({ width, height });
+    await expect
+      .poll(offScreen, { message: `${width}x${height}`, timeout: 20_000 })
+      .toEqual({ count: 14, out: [] });
+  }
+  // Four of the user's tiles become a gang, and a fifteenth tile replaces the fourth.
+  await page.evaluate(() => {
+    const { state, setState } = (
+      globalThis as unknown as {
+        __MAHJONG_TEST_GET_STATE__: () => { state: GameState; setState: (s: GameState) => void };
+      }
+    ).__MAHJONG_TEST_GET_STATE__();
+    const [first, ...wall] = state.wall;
+    const hand = state.hands[0];
+    setState({
+      ...state,
+      wall,
+      hands: { ...state.hands, 0: [...hand.slice(4), first!] },
+      melds: { ...state.melds, 0: [{ kind: 'gang-exposed', tiles: hand.slice(0, 4), from: 1 }] },
+    });
+  });
+  for (const [width, height] of sizes) {
+    await page.setViewportSize({ width, height });
+    await expect
+      .poll(offScreen, { message: `a gang at ${width}x${height}`, timeout: 20_000 })
+      .toEqual({ count: 15, out: [] });
+  }
   expect(errors, 'console / page errors').toEqual([]);
 });
 

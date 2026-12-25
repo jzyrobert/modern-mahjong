@@ -179,6 +179,8 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
         drawnTileId={drawnTileId}
         latestDiscardId={latestDiscardId}
         topInset={insets.top}
+        insetLeft={insets.left}
+        insetRight={insets.right}
         onFatal={() => setTableFailed(true)}
       />
     ) : (

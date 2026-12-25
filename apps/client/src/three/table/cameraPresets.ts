@@ -1,27 +1,34 @@
-import type { Seat } from '@mahjong/game-logic';
+import type { Meld, Seat } from '@mahjong/game-logic';
 import type { CameraPreset } from '../core/camera';
 import { TILE_D, TILE_H, TILE_W } from '../tiles/dimensions';
 import {
   FELT_HALF,
+  HAND_TILT,
   HAND_Z,
   HELD_ROW_GAP,
   HELD_ROW_UNITS,
   type HeldHandFrame,
+  OWN_HAND_Z,
   RAIL_H,
   RAIL_WIDTH,
   RIVER_COLS,
   RIVER_NEAR_EDGE,
   RIVER_ROWS,
   ROW_OVERHANG_FELT,
+  type RowSpan,
   SIDE_MELD_RACK_FELT,
+  SIDE_WALL_IN_LOW,
+  STAND_Y,
   WALL_D,
   WALL_END,
   WALL_OVERHANG_INNER,
   ZOOM_BLOCK_PAD,
   type ZoomShelfBlock,
+  ownRowSpan,
   relOf,
   riverMetrics,
   riverZ0,
+  rowTuningFor,
   toWorld,
   zoomShelfXHalf,
 } from './layout';
@@ -688,10 +695,94 @@ export function portraitFitFor(
 }
 
 /**
- * Camera preset for a viewport. `topInset` is the device safe-area
- * inset the HUD's chrome is pushed down by (portrait only).
+ * Felt between the left wall's tip and the user's row on a wide camera
+ * (`RowTuning.ownOverhangGap`). Sized for the preset itself, not the camera
+ * `cameraFor` fits to the row, so the row and its camera can't chase each other.
  */
-export function cameraFor(rawWidth: number, rawHeight: number, topInset = 0): CameraPreset {
+export function ownRowGap(cls: ViewportClass): number {
+  return rowTuningFor(
+    TABLE_CAMERA[cls === 'phone-landscape' ? cls : 'desktop'].position,
+    ROW_OVERHANG_FELT,
+    ownRowTipIn(cls),
+  ).ownOverhangGap;
+}
+const ownRowTipIn = (cls: ViewportClass) => (cls === 'phone-landscape' ? SIDE_WALL_IN_LOW : 0);
+/** The user's row in a match, for `cameraFor`. */
+export function matchRowFor(cls: ViewportClass, melds: readonly Meld[]): RowSpan {
+  return ownRowSpan(melds, ownRowGap(cls), ownRowTipIn(cls));
+}
+/** Screen kept free beside the user's row, CSS px. */
+export const ROW_SCREEN_PAD = 8;
+/** The user's row on a wide camera, and the screen a camera cut-out takes from its sides. */
+export interface WideRow extends RowSpan {
+  insetLeft?: number;
+  insetRight?: number;
+}
+/** Top front edge of a hand tile: the part of the row nearest the camera. */
+const ROW_EDGE: V3 = [
+  0,
+  STAND_Y + (TILE_H / 2) * Math.cos(HAND_TILT) + (TILE_D / 2) * Math.sin(HAND_TILT),
+  OWN_HAND_Z - (TILE_H / 2) * Math.sin(HAND_TILT) + (TILE_D / 2) * Math.cos(HAND_TILT),
+];
+/**
+ * A wide preset with the user's whole row on screen. The presets fix the
+ * vertical field of view, so a narrower window simply sees less to each side:
+ * the drawn tile ran off a 667×375 phone, and the first and last tiles off
+ * every tablet held upright. The camera first moves sideways, which keeps the
+ * tiles their size: on a sideways phone the row sits right of the centre
+ * (`RowTuning`), so there is spare screen on its left. Only a row wider than
+ * the screen makes it step back. A tablet held upright steps back far enough
+ * to show `xHalf` to each side of the table's centre: the side seats' melds.
+ * The row keeps its height on screen throughout.
+ */
+function fitWideCamera(
+  base: CameraPreset,
+  width: number,
+  height: number,
+  row: WideRow,
+  xHalf: number,
+): CameraPreset {
+  const focal = height / 2 / Math.tan((base.fov * Math.PI) / 360);
+  const depth = projectPreset(base, width, height, ROW_EDGE).depth;
+  const min = (row.insetLeft ?? 0) + ROW_SCREEN_PAD;
+  const max = width - (row.insetRight ?? 0) - ROW_SCREEN_PAD;
+  const fwd = sub(base.target, base.position);
+  // Stepping back by a factor puts the row that much further away, and the
+  // table's centre line further by the same distance.
+  const centre = projectPreset(base, width, height, [0, 0, 0]).depth;
+  const back = Math.max(
+    1,
+    ((row.right - row.left) * focal) / depth / Math.max(1, max - min),
+    1 + ((xHalf * focal) / (width / 2) - centre) / depth,
+  );
+  const scale = focal / (depth * back);
+  const pan = Math.min(
+    Math.max(0, row.right - (max - width / 2) / scale),
+    row.left + (width / 2 - min) / scale,
+  );
+  if (back === 1 && pan === 0) return base;
+  const move = (p: V3): V3 => [p[0] + pan, p[1], p[2]];
+  const position = ROW_EDGE.map(
+    (v, i) => v + ((base.position[i] ?? 0) - v) * back,
+  ) as unknown as V3;
+  return {
+    position: move(position),
+    target: move([position[0] + fwd[0], position[1] + fwd[1], position[2] + fwd[2]]),
+    fov: base.fov,
+  };
+}
+
+/**
+ * Camera preset for a viewport. `topInset` is the device safe-area
+ * inset the HUD's chrome is pushed down by (portrait only); `row` the
+ * user's row of tiles, which the wide cameras keep on screen.
+ */
+export function cameraFor(
+  rawWidth: number,
+  rawHeight: number,
+  topInset = 0,
+  row: WideRow = ownRowSpan([]),
+): CameraPreset {
   // A host measured before layout (0×0) must still yield a *finite*
   // preset: the rig's springs would otherwise hold NaN forever, and the
   // real size arrives through `resize` a frame later.
@@ -728,7 +819,13 @@ export function cameraFor(rawWidth: number, rawHeight: number, topInset = 0): Ca
       elevDeg,
     );
   }
-  return TABLE_CAMERA[cls];
+  return fitWideCamera(
+    TABLE_CAMERA[cls],
+    width,
+    height,
+    row,
+    cls === 'desktop' ? PORTRAIT_X_HALF : 0,
+  );
 }
 
 /** Elevation (degrees) of the portrait full-table camera for a viewport. */
