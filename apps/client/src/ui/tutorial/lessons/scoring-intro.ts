@@ -441,7 +441,7 @@ export const scoringIntroLesson: Lesson = {
       id: 'toitoi',
       caption: {
         title: '2 / 6 — 對對和 (all triplets)',
-        body: 'Same idea, opposite extreme: 4 triplets + a pair. The exposed 9-sou peng on the left was claimed from another seat, so the engine credits 對對和 (3 faan) but not 門前清. Three times the weight of a plain 平和 — triplets are stronger than chows in HK scoring.',
+        body: 'Same idea, opposite extreme: 4 triplets + a pair. The exposed 9-sou peng was claimed from another seat, so the engine credits 對對和 (3 faan) but not 門前清. Three times the weight of a plain 平和 — triplets are stronger than chows in HK scoring.',
       },
       ctaLabel: 'Got it',
       targetId: 'result-panel',
