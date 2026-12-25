@@ -227,7 +227,7 @@ describe('useWireRouter', () => {
     const { transport, emit } = createMockTransport();
     await mount({
       transport,
-      reconnectInfoRef: { current: { kind: 'online', code: 'ABCDE' } },
+      reconnectInfoRef: { current: { kind: 'online', host: 'https://server.test', code: 'ABCDE' } },
       lastMeaningfulClaimRef: { current: 0 },
       claimRaceWindowMs: 4_000,
       teardown: vi.fn(),
@@ -293,7 +293,7 @@ describe('useWireRouter', () => {
     const { transport, emit } = createMockTransport();
     await mount({
       transport,
-      reconnectInfoRef: { current: { kind: 'online', code: 'ABCDE' } },
+      reconnectInfoRef: { current: { kind: 'online', host: 'https://server.test', code: 'ABCDE' } },
       lastMeaningfulClaimRef: { current: 0 },
       claimRaceWindowMs: 4_000,
       teardown: vi.fn(),
