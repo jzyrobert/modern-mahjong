@@ -143,6 +143,16 @@ before touching anything under `apps/client/src/three/`.
   `__MAHJONG_TEST_REPLAY_FIXTURE__` (`src/replay/fixture.ts`) and deep-
   link with `?frame=`. RN-web `nativeEvent` has no `locationX` — use
   `src/ui/replay/timeline.ts`'s `pressX` for any tap-to-seek surface.
+- **A tile id is one physical tile only once its face is known.** Online,
+  LAN and spectator states (and replays of them) name hidden tiles with
+  placeholder ids in ascending order, so ids shift every time a tile turns
+  up. `TableScene.sync` passes each state through
+  `hiddenTiles.settleHiddenTiles` first: backs keep their id from one state
+  to the next, and a tile that turns up trades places with the back it must
+  have been (`swaps`, applied by `Choreographer.setLayout`). Key motion off
+  the state `sync` laid out, never off a raw `wall` or opponent's `hands`
+  id. A discard always leaves the middle of a hidden rack: the server does
+  not say which tile was played, and the table must not pretend to know.
 - **Tiles leave a layout by sinking, never blinking**
   (`choreography` `vanish` / `rise`, `SINK_DEPTH` 1.7, 360 / 320 ms):
   a tile whose next slot is null sinks straight down through the felt

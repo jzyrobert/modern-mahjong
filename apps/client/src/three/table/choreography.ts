@@ -3,6 +3,7 @@ import type { GameState, Seat } from '@mahjong/game-logic';
 import { Quaternion, Vector3 } from 'three';
 import { type Ease, clamp01, easeInCubic, easeInOutCubic, easeOutCubic } from '../core/tween';
 import { TILE_D, TILE_H, TILE_W } from '../tiles/geometry';
+import type { SettledTiles } from './hiddenTiles';
 import { type Layout, type TileSlot, type Zone, fullWallLayout } from './layout';
 
 /**
@@ -277,16 +278,25 @@ export class Choreographer {
    * Apply a new layout. `state` drives the new-hand detection (seed
    * change) and the dispense order, `me` the dispense origin (tiles
    * fly out of the physical wall as seen from the viewer's seat);
-   * `now` is `performance.now()`.
+   * `now` is `performance.now()`. `swaps` are pairs of ids whose tiles
+   * trade places first (`hiddenTiles.settleHiddenTiles`).
    */
   setLayout(
     next: Layout,
     state: GameState | null,
     me: Seat,
     now: number,
-    opts: { shuffling?: boolean | undefined; snap?: boolean | undefined } = {},
+    opts: {
+      shuffling?: boolean | undefined;
+      snap?: boolean | undefined;
+      swaps?: SettledTiles['swaps'] | undefined;
+    } = {},
   ): void {
     const prev = this.prevLayout;
+    for (const [a, b] of opts.swaps ?? []) {
+      [this.tiles[a], this.tiles[b]] = [this.tiles[b]!, this.tiles[a]!];
+      if (prev) [prev[a], prev[b]] = [prev[b] ?? null, prev[a] ?? null];
+    }
     const newHand =
       state !== null &&
       ((this.prevSeed !== null && this.prevSeed !== state.seed) ||

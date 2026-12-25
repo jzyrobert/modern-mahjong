@@ -75,6 +75,8 @@ apps/client/src/three/
 │   ├── cameraPresets.ts   Per-viewport table & river-zoom camera framing.
 │   ├── choreography.ts    Diffs successive GameStates into tile motions
 │   │                      (draw, discard, claim, dispense, gang).
+│   ├── hiddenTiles.ts     Follows face-down tiles through states that hide
+│   │                      them (online, LAN, spectators; pure, unit-tested).
 │   ├── dragReorder.ts     Pointer drag-to-reorder maths for the held hand.
 │   ├── picking.ts         Raycast → tile / wall-slot; hover + press.
 │   ├── rail.ts            Mitred wooden rail geometry builder.
