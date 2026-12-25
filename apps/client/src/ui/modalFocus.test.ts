@@ -49,6 +49,22 @@ describe('enterDialog', () => {
     expect(focusedId()).toBe('opener');
   });
 
+  it('leaves an open dialog alone while focus moves between two of its controls', () => {
+    byId('opener').focus();
+    const leaveMenu = enterDialog(byId('menu'));
+    byId('row').focus();
+    const settings = addDialog();
+    const leaveSettings = enterDialog(settings);
+    byId('menu').remove();
+    // Tab: the first control has lost focus and the next one does not have it yet.
+    byId('close2').addEventListener('focusout', leaveMenu);
+    byId('close2').blur();
+    expect(focusedId()).not.toBe('opener');
+    settings.remove();
+    leaveSettings();
+    expect(focusedId()).toBe('opener');
+  });
+
   it('returns to a control in the dialog behind when that is still open', () => {
     enterDialog(byId('menu'));
     byId('row').focus();
