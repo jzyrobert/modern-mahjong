@@ -3,8 +3,7 @@ import '@/src/polyfills';
 import { useI18n } from '@/src/i18n';
 import { TransportProvider } from '@/src/net/transport-context';
 import { registerServiceWorker } from '@/src/pwa/registerSw';
-import { useGame } from '@/src/state/game';
-import { resolveRenderer } from '@/src/three/renderer';
+import { useRenderer } from '@/src/three/renderer';
 import { DiceCeremony } from '@/src/ui/DiceCeremony';
 import { ErrorRecoveryView } from '@/src/ui/ErrorBoundary';
 import { FlipBagProvider } from '@/src/ui/FlipBag';
@@ -170,11 +169,9 @@ const STATIC_CHROME = pageChrome('menu', '3d');
  */
 function usePageChrome(): PageChrome {
   const hydrated = useIsHydrated();
-  const setting = useGame((s) => s.settings.renderer);
+  const renderer = useRenderer();
   const pathname = usePathname();
-  const chrome = hydrated
-    ? pageChrome(pageSurface(pathname), resolveRenderer(setting))
-    : STATIC_CHROME;
+  const chrome = hydrated ? pageChrome(pageSurface(pathname), renderer) : STATIC_CHROME;
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
     document.documentElement.style.backgroundColor = chrome.background;

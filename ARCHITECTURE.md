@@ -198,7 +198,7 @@ Rules:
 - `resolveRenderer()` → `'3d'` when `Platform.OS === 'web'`, WebGL2 is
   available, and the setting isn't `'classic'`; otherwise `'classic'`.
   A `?renderer=classic|3d` query param and a
-  `globalThis.__MAHJONG_TEST_RENDERER__` global override both, so the
+  `globalThis.__MAHJONG_TEST_RENDERER__` global override the setting, so the
   legacy e2e suite pins `classic` in one place (`e2e/_helpers.ts`) and
   new 3D specs pin `3d`.
 - `Match.tsx` mounts `Table3DShell` instead of `DesktopShell` /
@@ -218,8 +218,15 @@ Rules:
   exporting null components and Metro picks `entry.web.tsx` on web), so
   the Android APK size and behaviour don't change.
 - Context loss: `SceneHost` listens for `webglcontextlost`, shows the
-  glass "Restoring table…" veil, rebuilds on `webglcontextrestored`; after
-  two losses in a session it falls back to classic and persists nothing.
+  glass "Restoring table…" veil and rebuilds the scene from nothing on
+  `webglcontextrestored`. A third loss, or a context that can't be created,
+  makes the match resolve to classic until the page reloads
+  (`giveUpOnWebGL`); the saved setting is left alone. Overlays mounted
+  outside the match screen read the renderer through `useRenderer`, so they
+  switch with it.
+- Context release: `SceneHost` loses the context of every runtime it tears
+  down. A parked table is torn down after `POOL_PARK_MS`, or at once when
+  its context goes.
 
 ## 4. Performance budget (≥ 60 fps on an average modern phone)
 

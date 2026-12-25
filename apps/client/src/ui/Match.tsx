@@ -22,7 +22,7 @@ import { playClaimChime, playTimerTick } from '../sound';
 import { isSeatHost, nameForSeat, useGame } from '../state/game';
 import { useTutorial } from '../state/tutorial';
 import { Table3DShell } from '../three/entry';
-import { resolveRenderer } from '../three/renderer';
+import { giveUpOnWebGL, useRenderer } from '../three/renderer';
 import { SceneErrorBoundary } from './ErrorBoundary';
 import { GhostButton, PrimaryButton } from './buttons';
 import { COLORS } from './colors';
@@ -113,7 +113,7 @@ export function Match() {
   // Three.js table (`src/three/`) vs the classic RN shells — see
   // ARCHITECTURE.md §3. Resolved per render so the Settings toggle
   // swaps live; the resolver itself is cheap (cached WebGL probe).
-  const use3D = resolveRenderer(settings.renderer) === '3d' && Table3DShell !== null;
+  const use3D = useRenderer() === '3d' && Table3DShell !== null;
   const seat = you !== null && you !== 'spectator' ? you : null;
   const isHost = isSeatHost(lobby, seat);
 
@@ -607,7 +607,7 @@ export function Match() {
         <SceneErrorBoundary
           onFallbackClassic={() => useGame.getState().setSettings({ renderer: 'classic' })}
         >
-          <Table3DShell {...sharedProps} />
+          <Table3DShell {...sharedProps} onFatal={giveUpOnWebGL} />
         </SceneErrorBoundary>
         {practiceHint}
       </>

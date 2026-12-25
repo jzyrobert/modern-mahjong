@@ -82,7 +82,6 @@ export function SettingsPreview3D({
         build={build}
         initialCamera={PREVIEW_CAMERA}
         transparent
-        releaseContextOnUnmount
         // Full sharpness on every tier: the canvas is small and the
         // scene is ~6.6k triangles, and the face glyphs must stay crisp.
         // `minDpr` supersamples dpr-1 desktops (stair-step edges

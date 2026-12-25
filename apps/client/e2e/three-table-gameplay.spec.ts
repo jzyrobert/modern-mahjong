@@ -1,4 +1,4 @@
-import { type Page, expect, test } from '@playwright/test';
+import { type Locator, type Page, expect, test } from '@playwright/test';
 import {
   BUDGET,
   dismissDice,
@@ -311,6 +311,110 @@ test('phone portrait drag reorders within and across the two held rows', async (
   await page.getByTestId('own-hand-tile').first().click();
   await expect(page.getByTestId('own-hand-tile')).toHaveCount(13, { timeout: 10_000 });
   expect(errors, 'console / page errors').toEqual([]);
+});
+
+test.describe('with a finger', () => {
+  test.use({ hasTouch: true, viewport: { width: 412, height: 700 } });
+
+  /**
+   * Press a hand tile, keep the finger still for `holdMs`, optionally carry
+   * it to another tile, and let go.
+   */
+  async function press(page: Page, index: number, holdMs: number, carryTo?: number) {
+    const tiles = page.getByTestId('own-hand-tile');
+    const centre = async (i: number) => {
+      const b = (await tiles.nth(i).boundingBox())!;
+      return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+    };
+    const from = await centre(index);
+    const to = carryTo === undefined ? undefined : await centre(carryTo);
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', at?: typeof from) =>
+      cdp.send('Input.dispatchTouchEvent', { type, touchPoints: at ? [at] : [] });
+    await touch('touchStart', from);
+    await page.waitForTimeout(holdMs);
+    for (let step = 1; to && step <= 12; step++) {
+      const k = step / 12;
+      await touch('touchMove', {
+        x: from.x + (to.x - from.x) * k,
+        y: from.y + (to.y - from.y) * k,
+      });
+    }
+    await touch('touchEnd');
+    await cdp.detach();
+  }
+
+  const manualSort = (page: Page) => page.getByRole('button', { name: 'Sort by Manual' });
+
+  test('a slow tap discards the tile and leaves the sorting alone', async ({ page }) => {
+    test.slow();
+    // A phone sends no click after a long press; desktop Chromium does.
+    await page.addInitScript(() => {
+      let touchedAt = Number.POSITIVE_INFINITY;
+      window.addEventListener(
+        'pointerdown',
+        (e) => {
+          touchedAt = e.pointerType === 'touch' ? e.timeStamp : Number.POSITIVE_INFINITY;
+        },
+        true,
+      );
+      window.addEventListener(
+        'click',
+        (e) => {
+          if (e.isTrusted && e.timeStamp - touchedAt > 500) e.stopImmediatePropagation();
+        },
+        true,
+      );
+    });
+    await startSolo(page, []);
+    await waitForDealSettled(page);
+    const tiles = page.getByTestId('own-hand-tile');
+    const slowTapDiscards = async (tile: Locator, holdMs: number) => {
+      const id = Number(await tile.getAttribute('data-tile-id'));
+      await press(page, (await domHandOrder(page)).indexOf(id), holdMs);
+      await expect.poll(() => domHandOrder(page), POLL).not.toContain(id);
+      await expect(tiles).toHaveCount(13);
+      await expect(manualSort(page)).toHaveAttribute('aria-pressed', 'false');
+    };
+    await slowTapDiscards(tiles.first(), 300);
+
+    const cue = page.getByTestId('wall-draw-next');
+    const pass = page.getByRole('button', { name: 'Pass' });
+    await expect(async () => {
+      if (await pass.isVisible()) await pass.dispatchEvent('click', undefined, { timeout: 1_000 });
+      await expect(cue).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 60_000 });
+    await cue.dispatchEvent('click');
+    await expect(tiles).toHaveCount(14, POLL);
+    await waitForDealSettled(page);
+    await slowTapDiscards(page.getByRole('button', { name: 'just drawn' }), 1000);
+  });
+
+  test('a slow tap selects a tile once when discards are confirmed', async ({ page }) => {
+    await page.addInitScript(() =>
+      localStorage.setItem('mj.settings.v1', JSON.stringify({ confirmDiscard: true })),
+    );
+    await startSolo(page, []);
+    await waitForDealSettled(page);
+    const tiles = page.getByTestId('own-hand-tile');
+    await press(page, 1, 300);
+    await expect(tiles.nth(1)).toHaveAttribute('aria-pressed', 'true');
+    // The click that follows is not a second tap, which would confirm.
+    await page.waitForTimeout(300);
+    await expect(tiles).toHaveCount(14);
+    await press(page, 1, 60);
+    await expect(tiles).toHaveCount(13);
+  });
+
+  test('a held tile can be carried to a new place without being discarded', async ({ page }) => {
+    await startSolo(page, []);
+    await waitForDealSettled(page);
+    const before = await domHandOrder(page);
+    await press(page, 0, 300, 3);
+    await expect.poll(() => domHandOrder(page), POLL).toEqual(moved(before, 0, 3));
+    await expect(manualSort(page)).toHaveAttribute('aria-pressed', 'true');
+    expect(await ownDiscardCount(page)).toBe(0);
+  });
 });
 
 test('the discard flight stretches under the slow-motion seam and carries the gold pulse', async ({
