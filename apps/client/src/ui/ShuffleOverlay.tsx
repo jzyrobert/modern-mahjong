@@ -3,7 +3,8 @@ import { Animated, Easing, Text, View, useWindowDimensions } from 'react-native'
 import { startShuffle } from '../sound';
 import { useGame } from '../state/game';
 import { resolveRenderer } from '../three/renderer';
-import { useFadeInOut } from './animations';
+import { useFadeInOut, usePulse } from './animations';
+import { useReducedMotion } from './tutorial/useReducedMotion';
 
 const SHUFFLE_MS = 1700;
 const SPIN_COUNT = 12;
@@ -42,9 +43,8 @@ const RADIUS = 80;
  *     at the same moment.
  *
  * The outer fade-in / fade-out goes through the shared
- * `useFadeInOut` hook so the overlay snaps in / out when the user
- * has disabled animations via `useGame.settings.animations` (the
- * SHUFFLE_MS lifecycle still elapses so the engine's seed swap
+ * `useFadeInOut` hook so the overlay snaps in / out under reduced
+ * motion (the SHUFFLE_MS lifecycle still elapses so the engine's seed swap
  * lands cleanly either way).
  */
 export function ShuffleOverlay() {
@@ -153,10 +153,9 @@ export function ShuffleOverlay() {
  * (desktop: between the status pill and the menu cluster; phone
  * portrait: under the seat strip; phone landscape: under the chrome
  * row), so the between-hand dice card over the centre never covers it.
- * The dot's pulse is skipped under reduced motion.
+ * The dot holds still under reduced motion.
  */
 function GlassShufflePill({ fade }: { fade: Animated.Value }) {
-  const animsEnabled = useGame((s) => s.settings.animations);
   const { width, height } = useWindowDimensions();
   const landscapePhone = width > height && height < 600;
   const portraitPhone = !landscapePhone && width < 768;
@@ -172,31 +171,7 @@ function GlassShufflePill({ fade }: { fade: Animated.Value }) {
   const slot = landscapePhone
     ? { left: '50%' as const, marginLeft: 60, right: 140, alignItems: 'flex-start' as const }
     : { left: 0, right: 0, alignItems: 'center' as const };
-  const pulse = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    if (!animsEnabled) {
-      pulse.setValue(1);
-      return;
-    }
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulse, {
-          toValue: 1,
-          duration: 520,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.timing(pulse, {
-          toValue: 0,
-          duration: 520,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [animsEnabled, pulse]);
+  const pulse = usePulse({ durationMs: 520 });
   const dotOpacity = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.45, 1] });
   return (
     <Animated.View
@@ -265,14 +240,14 @@ function GlassShufflePill({ fade }: { fade: Animated.Value }) {
 }
 
 function SpinningTile({ index }: { index: number }) {
-  const animsEnabled = useGame((s) => s.settings.animations);
+  const reducedMotion = useReducedMotion();
   const angle = (index / SPIN_COUNT) * Math.PI * 2;
   const targetX = Math.cos(angle) * RADIUS;
   const targetY = Math.sin(angle) * RADIUS;
   const t = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    if (!animsEnabled) {
+    if (reducedMotion) {
       // Reduced-motion path — snap each token straight to its final
       // ring position. Visual still reads as "tiles fanned around the
       // wall" so the user knows shuffling is happening.
@@ -289,7 +264,7 @@ function SpinningTile({ index }: { index: number }) {
         useNativeDriver: true,
       }),
     ]).start();
-  }, [index, t, animsEnabled]);
+  }, [index, t, reducedMotion]);
 
   const tx = t.interpolate({ inputRange: [0, 1], outputRange: [0, targetX] });
   const ty = t.interpolate({ inputRange: [0, 1], outputRange: [0, targetY] });

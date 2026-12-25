@@ -12,8 +12,8 @@ import { DISMISS_MS } from './timing';
  * Celebratory overlay on `state.lastResult.kind === 'win'`.
  * Auto-dismisses after `DISMISS_MS` (or on tap). The 和 emblem
  * pulses + rocks subtly via the shared `usePulse` hook; the fade-in
- * / fade-out lifecycle goes through `useFadeInOut` which honours
- * `useGame.settings.animations` (snap when reduced-motion is on).
+ * / fade-out lifecycle goes through `useFadeInOut`. Both hold still
+ * under reduced motion.
  *
  * Classic renderer only: under the Three.js renderer the celebration
  * is the gold 和 stamp that lands on the glass result card

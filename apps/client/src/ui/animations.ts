@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { Animated, Easing } from 'react-native';
-import { useGame } from '../state/game';
 import { useReducedMotion } from './tutorial/useReducedMotion';
 
 /**
@@ -98,7 +97,7 @@ export function usePulse({ enabled = true, durationMs = 700 }: UsePulseOptions =
 interface UseFadeInOutOptions {
   /**
    * When `visible` flips from false to true the hook fades in to
-   * opacity 1 (or snaps if `settings.animations` is off). The
+   * opacity 1 (or snaps under reduced motion). The
    * fade-out is intentionally a manual call (`fadeOut(callback)`)
    * because the typical caller pattern interleaves the fade-out
    * with a `setDismissed(true)` flag whose timing it controls
@@ -117,8 +116,7 @@ interface UseFadeInOutOptions {
  * three times each — fade-in on `visible`, fade-out from the
  * auto-dismiss timer, fade-out from the tap-dismiss handler. This
  * hook returns the value and a single `fadeOut(onComplete)` helper
- * that runs the right Animated path or snaps when the user has
- * disabled animations via `useGame.settings.animations`.
+ * that runs the right Animated path or snaps under reduced motion.
  *
  * Caller still owns the `dismissed` state + the auto-dismiss
  * `setTimeout` because the lifecycle (fade-in then wait then
@@ -126,32 +124,32 @@ interface UseFadeInOutOptions {
  * after the animation completes.
  */
 export function useFadeInOut({ visible, durationMs = 250 }: UseFadeInOutOptions) {
-  const animsEnabled = useGame((s) => s.settings.animations);
+  const reducedMotion = useReducedMotion();
   const fade = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     if (!visible) return;
-    if (animsEnabled) {
-      Animated.timing(fade, { toValue: 1, duration: durationMs, useNativeDriver: true }).start();
-    } else {
+    if (reducedMotion) {
       fade.setValue(1);
+    } else {
+      Animated.timing(fade, { toValue: 1, duration: durationMs, useNativeDriver: true }).start();
     }
-  }, [visible, animsEnabled, durationMs, fade]);
+  }, [visible, reducedMotion, durationMs, fade]);
 
   const fadeOut = useCallback(
     (onComplete?: () => void) => {
-      if (animsEnabled) {
+      if (reducedMotion) {
+        fade.setValue(0);
+        onComplete?.();
+      } else {
         Animated.timing(fade, {
           toValue: 0,
           duration: durationMs,
           useNativeDriver: true,
         }).start(() => onComplete?.());
-      } else {
-        fade.setValue(0);
-        onComplete?.();
       }
     },
-    [animsEnabled, durationMs, fade],
+    [reducedMotion, durationMs, fade],
   );
 
   return { fade, fadeOut };

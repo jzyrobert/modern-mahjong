@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Animated, Dimensions, Easing, View } from 'react-native';
 import { useGame } from '../../state/game';
 import { TILE_CORNER_RADIUS_RATIO, Tile } from '../Tile';
+import { useReducedMotion } from '../tutorial/useReducedMotion';
 
 /** Y-anchor for the at-rest `MobileDrawCue` and the post-tap popup
  *  on mobile (and as the fallback anchor on any layout where no wall
@@ -85,7 +86,7 @@ export function DrawTileOverlay() {
   const seq = useGame((s) => s.drawAnimation?.seq ?? 0);
   const clear = useGame((s) => s.clearDrawAnimation);
   const setPhase = useGame((s) => s.setDrawAnimationPhase);
-  const animsEnabled = useGame((s) => s.settings.animations);
+  const reducedMotion = useReducedMotion();
   const lastSeq = useRef(0);
   const progress = useRef(new Animated.Value(0)).current;
   // JS-side mirror of `progress`. The listener keeps it in sync each
@@ -107,7 +108,7 @@ export function DrawTileOverlay() {
     if (tile === null || seq === 0) return;
     const isNewDraw = seq !== lastSeq.current;
 
-    if (!animsEnabled) {
+    if (reducedMotion) {
       if (isNewDraw) {
         lastSeq.current = seq;
         clear();
@@ -154,9 +155,9 @@ export function DrawTileOverlay() {
       progress.stopAnimation();
       progress.removeListener(listenerId);
     };
-  }, [tile, seq, slotRect, animsEnabled, clear, progress, setPhase]);
+  }, [tile, seq, slotRect, reducedMotion, clear, progress, setPhase]);
 
-  if (tile === null || !animsEnabled) return null;
+  if (tile === null || reducedMotion) return null;
 
   const { width: viewportW, height: viewportH } = Dimensions.get('window');
   // Fallback when no wall is rendered (mobile) — match
