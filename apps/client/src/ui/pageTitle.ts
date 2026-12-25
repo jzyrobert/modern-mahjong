@@ -22,7 +22,10 @@ function pageName(section: string | undefined, t: MessageCatalog): string | null
       return t.tileReference;
     case 'replays':
       return t.replays;
-    default:
+    case '':
+    case undefined:
       return null;
+    default:
+      return t.pageNotFound;
   }
 }

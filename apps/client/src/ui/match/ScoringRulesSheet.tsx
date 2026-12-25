@@ -503,7 +503,7 @@ function ExampleHand({ concealed, melds, winningTile, note, P, glass }: ExampleH
                 style={{
                   fontSize: 8,
                   fontWeight: '700',
-                  color: glass ? P.text2 : '#918275',
+                  color: glass ? P.text2 : COLORS.ink3,
                   alignSelf: 'flex-end',
                   paddingLeft: 4,
                   ...(glass && { letterSpacing: 1 }),

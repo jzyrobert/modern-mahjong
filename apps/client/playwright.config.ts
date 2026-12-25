@@ -33,6 +33,8 @@ const PW_PORT = process.env.PW_PORT ?? '4173';
  * and adjust the lists.
  */
 const SHARD_1_SPECS = [
+  // axe-core over every page and the main dialogs.
+  'accessibility.spec.ts',
   'claim-bar-options.spec.ts',
   'claim-announcement-toast.spec.ts',
   'claim-missed-toast.spec.ts',

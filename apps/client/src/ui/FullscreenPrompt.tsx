@@ -3,6 +3,7 @@ import { Platform, Pressable, Text, View, useWindowDimensions } from 'react-nati
 import { useI18n } from '../i18n';
 import { useTutorial } from '../state/tutorial';
 import { useRenderer } from '../three/renderer';
+import { TouchTarget } from './TouchTarget';
 import { COLORS } from './colors';
 import { useIsLandscape } from './useOrientation';
 
@@ -199,7 +200,14 @@ export function FullscreenPrompt({ inline = false }: { inline?: boolean } = {}) 
           {m.fullscreen}
         </Text>
       </Pressable>
-      <Pressable
+      <TouchTarget
+        // Stacked, it borrows the edge of the taller button above: the match has
+        // controls of its own right below.
+        slop={
+          inline
+            ? { top: 8, bottom: 8, left: 6, right: 3 }
+            : { top: glass ? 8 : 10, bottom: glass ? 2 : 5, left: 8 }
+        }
         onPress={() => setDismissed(true)}
         accessibilityRole="button"
         accessibilityLabel={m.dismissFullscreen}
@@ -226,7 +234,7 @@ export function FullscreenPrompt({ inline = false }: { inline?: boolean } = {}) 
         >
           {m.dismiss}
         </Text>
-      </Pressable>
+      </TouchTarget>
     </View>
   );
 }

@@ -7,6 +7,7 @@ import { useI18n } from '../../i18n';
 import { useLessonText } from '../../i18n/tutorial';
 import { useTransport } from '../../net/transport-context';
 import { useGame } from '../../state/game';
+import { Main } from '../Main';
 import { Tile } from '../Tile';
 import { GlassSheet } from '../menu/GlassSheet';
 import { GlassButton, GoldButton } from '../menu/MenuButtons';
@@ -17,6 +18,7 @@ import { useIsLandscape } from '../useOrientation';
 import { CourseChapters } from './CourseChapters';
 import { CourseDiagram } from './CourseDiagram';
 import { CourseFinish } from './CourseFinish';
+import { ReadingColumn } from './ReadingColumn';
 import { type CourseText, STEPS } from './course';
 import { faceTile } from './faces';
 import { useCourseProgress } from './progress';
@@ -621,39 +623,92 @@ export function CourseScreen() {
     >
       {header}
 
-      {isDesktop ? (
-        <View
-          style={{
-            flex: 1,
-            width: '100%',
-            maxWidth: 1040 + outerGutter * 2,
-            alignSelf: 'center',
-            paddingHorizontal: outerGutter,
-            paddingVertical: 24,
-            flexDirection: 'row',
-            gap: 32,
-          }}
-        >
+      <Main style={{ flex: 1 }}>
+        {isDesktop ? (
           <View
             style={{
-              width: 240,
-              ...glass({ radius: 16 }),
-              overflow: 'hidden',
+              flex: 1,
+              width: '100%',
+              maxWidth: 1040 + outerGutter * 2,
+              alignSelf: 'center',
+              paddingHorizontal: outerGutter,
+              paddingVertical: 24,
+              flexDirection: 'row',
+              gap: 32,
             }}
           >
-            <CourseChapters
-              currentIndex={stepIndex}
-              completed={completed}
-              isFinishActive={showFinish}
-              onSelectStep={handleSelectStep}
-              onSelectFinish={handleSelectFinish}
-            />
-          </View>
+            <View
+              style={{
+                width: 240,
+                ...glass({ radius: 16 }),
+                overflow: 'hidden',
+              }}
+            >
+              <CourseChapters
+                currentIndex={stepIndex}
+                completed={completed}
+                isFinishActive={showFinish}
+                onSelectStep={handleSelectStep}
+                onSelectFinish={handleSelectFinish}
+              />
+            </View>
 
+            <ScrollView
+              ref={mainScrollRef}
+              style={{ flex: 1, maxWidth: 720 }}
+              contentContainerStyle={{ gap: 24, paddingBottom: 24 }}
+              showsVerticalScrollIndicator={false}
+            >
+              {showFinish ? (
+                finishNode
+              ) : (
+                <>
+                  {explanationSection}
+                  {practiceSection}
+                </>
+              )}
+            </ScrollView>
+          </View>
+        ) : isLandscape ? (
+          showFinish ? (
+            <ScrollView
+              ref={mainScrollRef}
+              style={{ flex: 1 }}
+              contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 14 }}
+            >
+              {finishNode}
+            </ScrollView>
+          ) : (
+            <View
+              style={{
+                flex: 1,
+                flexDirection: 'row',
+                paddingHorizontal: 12,
+                gap: 16,
+              }}
+            >
+              <ReadingColumn scrollRef={mainScrollRef} label={text(step.title)}>
+                {explanationSection}
+              </ReadingColumn>
+              <ScrollView
+                ref={practiceScrollRef}
+                style={{ flex: 1 }}
+                contentContainerStyle={{ paddingVertical: 12 }}
+                showsVerticalScrollIndicator={false}
+              >
+                {practiceSection}
+              </ScrollView>
+            </View>
+          )
+        ) : (
           <ScrollView
             ref={mainScrollRef}
-            style={{ flex: 1, maxWidth: 720 }}
-            contentContainerStyle={{ gap: 24, paddingBottom: 24 }}
+            style={{ flex: 1 }}
+            contentContainerStyle={{
+              paddingHorizontal: 12,
+              paddingVertical: 10,
+              gap: 12,
+            }}
             showsVerticalScrollIndicator={false}
           >
             {showFinish ? (
@@ -665,66 +720,10 @@ export function CourseScreen() {
               </>
             )}
           </ScrollView>
-        </View>
-      ) : isLandscape ? (
-        showFinish ? (
-          <ScrollView
-            ref={mainScrollRef}
-            style={{ flex: 1 }}
-            contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 14 }}
-          >
-            {finishNode}
-          </ScrollView>
-        ) : (
-          <View
-            style={{
-              flex: 1,
-              flexDirection: 'row',
-              paddingHorizontal: 12,
-              gap: 16,
-            }}
-          >
-            <ScrollView
-              ref={mainScrollRef}
-              style={{ flex: 1 }}
-              contentContainerStyle={{ paddingVertical: 12 }}
-              showsVerticalScrollIndicator={false}
-            >
-              {explanationSection}
-            </ScrollView>
-            <ScrollView
-              ref={practiceScrollRef}
-              style={{ flex: 1 }}
-              contentContainerStyle={{ paddingVertical: 12 }}
-              showsVerticalScrollIndicator={false}
-            >
-              {practiceSection}
-            </ScrollView>
-          </View>
-        )
-      ) : (
-        <ScrollView
-          ref={mainScrollRef}
-          style={{ flex: 1 }}
-          contentContainerStyle={{
-            paddingHorizontal: 12,
-            paddingVertical: 10,
-            gap: 12,
-          }}
-          showsVerticalScrollIndicator={false}
-        >
-          {showFinish ? (
-            finishNode
-          ) : (
-            <>
-              {explanationSection}
-              {practiceSection}
-            </>
-          )}
-        </ScrollView>
-      )}
+        )}
 
-      {footer}
+        {footer}
+      </Main>
 
       <GlassSheet
         open={chaptersOpen}

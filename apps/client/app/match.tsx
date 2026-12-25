@@ -1,6 +1,7 @@
 import { isLanOrigin } from '@/src/net/origin';
 import { useTransport } from '@/src/net/transport-context';
 import { readSoloSnapshot } from '@/src/state/solo-persist';
+import { Main } from '@/src/ui/Main';
 import { Match } from '@/src/ui/Match';
 import { TableAnnouncer } from '@/src/ui/match/TableAnnouncer';
 import { useLocalSearchParams } from 'expo-router';
@@ -106,7 +107,9 @@ export default function MatchRoute() {
 
   return (
     <>
-      <Match />
+      <Main style={{ flex: 1 }}>
+        <Match />
+      </Main>
       <TableAnnouncer />
     </>
   );

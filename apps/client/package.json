@@ -58,6 +58,7 @@
     "@types/react": "~19.1.0",
     "@types/three": "^0.185.4",
     "@types/ws": "^8.5.13",
+    "axe-core": "4.11.4",
     "babel-preset-expo": "54.0.10",
     "expo-modules-core": "3.0.30",
     "jsdom": "^25.0.1",

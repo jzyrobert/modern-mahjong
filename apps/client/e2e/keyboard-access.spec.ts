@@ -60,9 +60,7 @@ for (const [shell, viewport] of [
     await openMenu.focus();
     await page.keyboard.press('Space');
     await expect(menu.getByRole('button', { name: /^Close/ })).toBeFocused();
-    // Once round in both directions without leaving the dialog. The phone's
-    // sheet holds focus from the end of its slide, when its frame gets a role.
-    await page.locator('[role="dialog"]', { has: menu }).waitFor();
+    // Once round in both directions without leaving the dialog.
     await page.keyboard.press('Shift+Tab');
     await expect(menu.getByRole('button', { name: 'Leave match' })).toBeFocused();
     await page.keyboard.press('Tab');

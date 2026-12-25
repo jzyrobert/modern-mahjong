@@ -51,6 +51,17 @@ describe('small text on the paper theme is readable', () => {
     expect(contrast(hex(MISTAKE_TEXT), hex('#503d37'))).toBeGreaterThan(READABLE);
   });
 
+  it.each(['paperHi', 'paper', 'cream', 'creamLow', 'botSwatch'] as const)(
+    'bot labels on %s',
+    (ground) => {
+      expect(contrast(hex(COLORS.bot), hex(COLORS[ground]))).toBeGreaterThan(READABLE);
+    },
+  );
+
+  it('the selected choice', () => {
+    expect(contrast(hex(COLORS.red), hex(COLORS.accentSalmonSwatch))).toBeGreaterThan(READABLE);
+  });
+
   it.each(Object.entries(CLAIM_BUTTON))('the %s button', (_, { bg, pressed, fg }) => {
     expect(contrast(hex(fg), hex(bg))).toBeGreaterThan(READABLE);
     expect(contrast(hex(fg), hex(pressed))).toBeGreaterThan(READABLE);

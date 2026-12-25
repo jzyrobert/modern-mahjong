@@ -62,11 +62,14 @@ export const COLORS = {
   /** Soft gold — used for win badges, dealer ribbons, and "about to
    *  draw" cues. */
   gold: '#d8a85a',
+  /** Purple text that marks a bot, on any of the creams or `botSwatch`. */
+  bot: '#654c94',
+  botSwatch: '#e1d3ed',
   /** Salmon highlight bg — paired with `red` text for active /
    *  selected chip-style controls (mode-card RECOMMENDED badge,
    *  bot-skill active chip, sort-picker active option, win-banner
    *  body, destructive menu items). */
-  accentSalmonSwatch: '#fbe5d9',
+  accentSalmonSwatch: '#fdeee6',
   /** Salmon edge — border tone for `accentSalmonSwatch` surfaces
    *  (RECOMMENDED badge, destructive Leave item in MenuSheet). */
   accentSalmonEdge: '#d8b09f',

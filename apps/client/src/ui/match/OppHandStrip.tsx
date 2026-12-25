@@ -203,7 +203,7 @@ export function OppHandStrip({
                 fontSize: 9,
                 fontWeight: '800',
                 letterSpacing: 0.3,
-                color: isActive ? 'rgba(255,255,255,0.92)' : '#735aa3',
+                color: isActive ? 'rgba(255,255,255,0.92)' : COLORS.bot,
               }}
             >
               {botStatus}

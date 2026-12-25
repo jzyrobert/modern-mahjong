@@ -14,6 +14,7 @@ const EXPORTED_TITLES = {
   'puzzle.html': ['Daily Puzzle · Modern Mahjong'],
   'learn.html': ['Beginner Course · Modern Mahjong'],
   'tiles.html': ['Tile reference · Modern Mahjong'],
+  '+not-found.html': ['Page not found · Modern Mahjong'],
   [join('replays', 'index.html')]: ['Replays · Modern Mahjong'],
   [join('replays', '[id].html')]: ['Replays · Modern Mahjong'],
 };
@@ -24,8 +25,8 @@ test('each exported page has one title before any script runs', () => {
   const dist = join(test.info().config.rootDir, '../dist');
   const titles: Record<string, string[]> = {};
   for (const file of readdirSync(dist, { recursive: true, encoding: 'utf8' })) {
-    // expo-router renders its own two pages outside the app's layout.
-    if (!file.endsWith('.html') || /^(\+not-found|_sitemap)/.test(file)) continue;
+    // expo-router renders this one outside the app's layout.
+    if (!file.endsWith('.html') || file.startsWith('_sitemap')) continue;
     const html = readFileSync(join(dist, file), 'utf8');
     titles[file] = [...html.matchAll(/<title[^>]*>([^<]*)<\/title>/g)].map((m) => m[1]!);
   }

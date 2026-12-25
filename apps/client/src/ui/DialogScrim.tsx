@@ -13,7 +13,8 @@ const web = Platform.OS === 'web';
 /**
  * The full-screen layer of a dialog, around its `DialogCard`: a tap on it
  * closes the dialog. On web it also moves keyboard focus into the dialog and
- * back out, so it belongs inside the React Native `Modal`.
+ * back out, so it belongs inside the React Native `Modal`. There that `Modal` is
+ * the element with the dialog role: give it the title as its `aria-label`.
  *
  * On web neither part is a `Pressable`. That would make each of them focusable
  * whatever its props, and react-native-web focuses the first focusable element
@@ -47,9 +48,4 @@ function WebScrim({ onPress, style, children }: DialogScrimProps) {
 /** The visible part of a dialog. Taps on it do not reach the `DialogScrim`. */
 export function DialogCard(props: Omit<DialogScrimProps, 'onPress'>) {
   return web ? <View {...props} /> : <Pressable {...props} onPress={() => {}} />;
-}
-
-/** What makes an element a dialog to a screen reader in the browser. */
-export function dialogProps(title: string): Record<string, unknown> {
-  return web ? { role: 'dialog', 'aria-modal': true, 'aria-label': title } : {};
 }

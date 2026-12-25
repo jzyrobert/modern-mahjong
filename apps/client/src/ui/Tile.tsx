@@ -113,7 +113,7 @@ function TileComponent({
   // only re-renders face-down tiles and toggling `tileAssist` only
   // re-renders face-up tiles.
   const tileBackId = useGame((s) => (faceDown ? s.settings.tileBack : ('cream' as TileBackSkin)));
-  const { locale, m } = useI18n();
+  const { locale } = useI18n();
   const tileAssist = useGame((s) => (faceDown ? false : s.settings.tileAssist));
   const corner = !faceDown && tileAssist ? tileCornerIndex(tile) : null;
   const lift = selected ? -10 : raised ? -4 : 0;
@@ -144,7 +144,10 @@ function TileComponent({
     <View
       style={wrapperStyle}
       accessibilityRole={faceDown ? undefined : 'image'}
-      accessibilityLabel={faceDown ? m.faceDownTile : tileName(tile, locale)}
+      accessibilityLabel={faceDown ? undefined : tileName(tile, locale)}
+      // Backs carry nothing to read out. Whoever draws them says what they stand for.
+      aria-hidden={faceDown}
+      testID={faceDown ? 'tile-back' : undefined}
     >
       <TileBody
         width={width}

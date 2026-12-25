@@ -219,7 +219,7 @@ function PlayerRow({
                   fontSize: 9,
                   fontWeight: '800',
                   letterSpacing: glass ? 0.6 : 0.3,
-                  color: glass ? P.text2 : '#735aa3',
+                  color: glass ? P.text2 : COLORS.bot,
                 }}
               >
                 {botStatus}

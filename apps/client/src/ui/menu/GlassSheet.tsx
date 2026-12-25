@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Pressable, Modal as RNModal, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
-import { DialogCard, DialogScrim, dialogProps } from '../DialogScrim';
+import { DialogCard, DialogScrim } from '../DialogScrim';
 import { useDismissLayer } from '../useDismissLayer';
 import { MENU, glass } from './theme';
 
@@ -35,6 +35,7 @@ export function GlassSheet({
   const onRequestClose = useDismissLayer(open, onClose);
   return (
     <RNModal
+      aria-label={title}
       visible={open}
       transparent
       animationType={isBottom ? 'slide' : 'fade'}
@@ -53,7 +54,6 @@ export function GlassSheet({
         onPress={onClose}
       >
         <DialogCard
-          {...dialogProps(title)}
           style={{
             ...glass({ radius: 20 }),
             backgroundColor: MENU.glassSolid,

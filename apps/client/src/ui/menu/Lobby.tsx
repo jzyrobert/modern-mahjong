@@ -23,6 +23,7 @@ import { LESSON_ORDER } from '../../state/tutorial';
 import { BrowseLobbyModal } from '../BrowseLobbyModal';
 import { FullscreenPrompt } from '../FullscreenPrompt';
 import { JoinLanModal } from '../JoinLanModal';
+import { Main } from '../Main';
 import { SettingsPanel } from '../match/SettingsPanel';
 import { PersonalStatsModal } from '../stats/PersonalStatsModal';
 import { useRefusal } from '../useRefusal';
@@ -485,50 +486,57 @@ function DesktopLobby() {
             <HeroBandSlot style={{ flex: 1, minHeight: 120 }} />
           </View>
 
-          {roomNotice ? (
-            <View
-              testID="room-notice-banner"
-              style={{
-                maxWidth: 1120,
-                width: '100%',
-                alignSelf: 'center',
-                paddingHorizontal: 24,
-                marginBottom: 12,
-              }}
-            >
+          <Main>
+            {roomNotice ? (
               <View
+                testID="room-notice-banner"
                 style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 12,
-                  paddingHorizontal: 14,
-                  paddingVertical: 10,
-                  borderRadius: 12,
-                  backgroundColor: MENU.redTint,
-                  borderWidth: 1,
-                  borderColor: MENU.redEdge,
+                  maxWidth: 1120,
+                  width: '100%',
+                  alignSelf: 'center',
+                  paddingHorizontal: 24,
+                  marginBottom: 12,
                 }}
               >
-                <Text style={{ fontSize: 13, fontWeight: '700', color: MENU.text, flex: 1 }}>
-                  {roomNotice}
-                </Text>
-                <GlassButton size="sm" onPress={() => setRoomNotice(null)}>
-                  {t.dismiss}
-                </GlassButton>
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 12,
+                    paddingHorizontal: 14,
+                    paddingVertical: 10,
+                    borderRadius: 12,
+                    backgroundColor: MENU.redTint,
+                    borderWidth: 1,
+                    borderColor: MENU.redEdge,
+                  }}
+                >
+                  <Text style={{ fontSize: 13, fontWeight: '700', color: MENU.text, flex: 1 }}>
+                    {roomNotice}
+                  </Text>
+                  <GlassButton size="sm" onPress={() => setRoomNotice(null)}>
+                    {t.dismiss}
+                  </GlassButton>
+                </View>
               </View>
-            </View>
-          ) : null}
+            ) : null}
 
-          <Columns columns={stacks} gap={14} />
+            <Columns columns={stacks} gap={14} />
 
-          {lobby ? (
-            <View
-              style={{ maxWidth: 1120, width: '100%', alignSelf: 'center', paddingHorizontal: 24 }}
-            >
-              <LobbyPreview lobby={lobby} matchCode={null} />
-            </View>
-          ) : null}
+            {lobby ? (
+              <View
+                style={{
+                  maxWidth: 1120,
+                  width: '100%',
+                  alignSelf: 'center',
+                  paddingHorizontal: 24,
+                }}
+              >
+                <LobbyPreview lobby={lobby} matchCode={null} />
+              </View>
+            ) : null}
+          </Main>
           <Footer inline={inlineFooter} />
         </ScrollView>
         <JoinLanModal

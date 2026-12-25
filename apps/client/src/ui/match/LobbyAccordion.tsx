@@ -627,7 +627,7 @@ function SeatGrid({
                   marginTop: 2,
                   fontSize: 9,
                   fontWeight: '800',
-                  color: p.isBot ? '#735aa3' : SUCCESS_PILL.fg,
+                  color: p.isBot ? COLORS.bot : SUCCESS_PILL.fg,
                   letterSpacing: 0.4,
                 }}
               >
@@ -851,6 +851,8 @@ function BotsBody({ players, mySeat, isSolo, onSeat, onUnseat, compact }: BotsBo
                     style={({ pressed }) => ({
                       flex: 1,
                       paddingVertical: compact ? 4 : 6,
+                      minHeight: 32,
+                      justifyContent: 'center',
                       borderRadius: 4,
                       alignItems: 'center',
                       backgroundColor: active
@@ -964,6 +966,8 @@ function RulesBody({ rules, disabled, onSet }: RulesBodyProps) {
                 borderRadius: 6,
                 paddingHorizontal: 9,
                 paddingVertical: 5,
+                minHeight: 32,
+                justifyContent: 'center',
                 opacity: disabled ? 0.6 : 1,
               })}
             >
@@ -1015,6 +1019,8 @@ function RulesBody({ rules, disabled, onSet }: RulesBodyProps) {
                 borderRadius: 6,
                 paddingHorizontal: 10,
                 paddingVertical: 5,
+                minHeight: 32,
+                justifyContent: 'center',
                 opacity: disabled ? 0.6 : 1,
               })}
             >
@@ -1067,6 +1073,8 @@ function RulesBody({ rules, disabled, onSet }: RulesBodyProps) {
                     : '#fff',
                 borderRadius: 6,
                 paddingVertical: 5,
+                minHeight: 32,
+                justifyContent: 'center',
                 alignItems: 'center',
                 opacity: disabled ? 0.6 : 1,
               })}
@@ -1120,6 +1128,8 @@ function RulesBody({ rules, disabled, onSet }: RulesBodyProps) {
                 borderRadius: 6,
                 paddingHorizontal: 10,
                 paddingVertical: 5,
+                minHeight: 32,
+                justifyContent: 'center',
                 opacity: disabled ? 0.6 : 1,
               })}
             >
@@ -1172,6 +1182,8 @@ function RulesBody({ rules, disabled, onSet }: RulesBodyProps) {
                 borderRadius: 6,
                 paddingHorizontal: 10,
                 paddingVertical: 5,
+                minHeight: 32,
+                justifyContent: 'center',
                 opacity: disabled ? 0.6 : 1,
               })}
             >
@@ -1210,6 +1222,8 @@ function RulesBody({ rules, disabled, onSet }: RulesBodyProps) {
                 borderRadius: 6,
                 paddingHorizontal: 8,
                 paddingVertical: 5,
+                minHeight: 32,
+                justifyContent: 'center',
                 opacity: disabled ? 0.6 : 1,
               })}
             >
@@ -1245,6 +1259,8 @@ function RulesBody({ rules, disabled, onSet }: RulesBodyProps) {
             borderRadius: 6,
             paddingHorizontal: 10,
             paddingVertical: 5,
+            minHeight: 32,
+            justifyContent: 'center',
             opacity: disabled ? 0.6 : 1,
           })}
         >
