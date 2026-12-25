@@ -241,20 +241,9 @@ async function readMobileWallCount(page: Page): Promise<number> {
   return m ? Number.parseInt(m[1]!, 10) : Number.NaN;
 }
 
-async function activeSortLabel(page: Page): Promise<'SUIT' | 'NUMBER' | 'MANUAL' | null> {
-  // The SortPicker's active option uses `backgroundColor:
-  // COLORS.accentSalmonSwatch` (= rgb(251, 229, 217)) on its
-  // Pressable wrapper; inactive options sit on transparent. RNW
-  // doesn't translate `accessibilityState.selected` to a DOM
-  // attribute, so the rendered style is the cleanest signal.
-  for (const label of ['SUIT', 'NUMBER', 'MANUAL'] as const) {
-    const bg = await page.getByText(label, { exact: true }).evaluate((el) => {
-      const parent = el.parentElement;
-      return parent ? getComputedStyle(parent).backgroundColor : '';
-    });
-    if (bg === 'rgb(251, 229, 217)') return label;
-  }
-  return null;
+/** Label of the hand's sort mode in force. */
+function activeSortLabel(page: Page): Promise<string> {
+  return page.getByRole('button', { name: /^Sort by/, pressed: true }).innerText();
 }
 
 async function firstHandTileSignature(page: Page): Promise<string> {
