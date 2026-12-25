@@ -408,6 +408,32 @@ describe('computeDiscardDangerMap & assessTileDanger', () => {
     }
   });
 
+  it('rates the last copy of a suited tile by the runs it can still complete', () => {
+    const waiting = [
+      ...([1, 2, 3] as const).map((rank) => s('man', rank)),
+      ...([4, 5, 6] as const).map((rank) => s('pin', rank)),
+      ...([7, 8, 9, 6, 7] as const).map((rank) => s('sou', rank)),
+      s('pin', 8, 0),
+      s('pin', 8, 1),
+    ];
+    const thrown = ([0, 1, 2] as const).map((copy) => s('sou', 5, copy));
+    const before = baseState({
+      hands: { 0: [s('sou', 5, 3), h('E')], 1: waiting, 2: [], 3: [] },
+      discards: { 0: [], 1: [], 2: thrown, 3: [] },
+      wall: new Array(12).fill(s('pin', 1, 3)),
+    });
+    const discarded = reduce(before, { t: 'discard', seat: 0, tile: s('sou', 5, 3) }, 0).state;
+    const { state } = reduce(discarded, { t: 'declareClaim', seat: 1, claim: { kind: 'hu' } }, 0);
+    expect(state.lastResult).toMatchObject({ kind: 'win', winner: 1, from: 0 });
+
+    const last = assessTileDanger(before, 0, s('sou', 5, 3));
+    expect(last.reasons).not.toContain('all-copies-visible');
+    const oneFewer = { ...before, discards: { ...before.discards, 2: thrown.slice(1) } };
+    expect(last).toEqual(assessTileDanger(oneFewer, 0, s('sou', 5, 3)));
+    expect(last.score).toBeGreaterThan(0);
+    expect(summarizeFrameDanger(before, 0).safestFaces.map((f) => f.face)).not.toContain(last.face);
+  });
+
   it('estimateOpponentThreat scales cleanly from early/low to mid/elevated to late flush/critical while respecting fog-of-war', () => {
     // 1. Waiting lobby -> 0% low.
     const waiting = estimateOpponentThreat(emptyState(DEFAULT_RULES), 0, 1);

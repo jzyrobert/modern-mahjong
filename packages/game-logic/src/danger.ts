@@ -281,8 +281,8 @@ export function evaluateTileDangerWithCache(
     };
   }
 
-  // All 4 copies already visible (or 3 copies of an honor, which cannot form a run):
-  // impossible to deal in. Suited tiles with 3 copies on the table carry minimal risk (0.5).
+  // Nobody can be waiting on a face with all 4 copies on the table, nor on the last copy of an
+  // honor. The last copy of a suited tile can still complete a run, so it is rated like any other.
   if (visibleCount >= 4 || (visibleCount >= 3 && tile.kind === 'honor')) {
     reasons.push('all-copies-visible');
     return {
@@ -292,19 +292,6 @@ export function evaluateTileDangerWithCache(
       level: 'safe',
       score: 0,
       rawDanger: 0,
-      reasons,
-      threatSeats: [],
-    };
-  }
-  if (visibleCount >= 3) {
-    reasons.push('all-copies-visible');
-    return {
-      face: k,
-      tile: canonicalTile,
-      danger: 0,
-      level: 'safe',
-      score: 1,
-      rawDanger: 0.5,
       reasons,
       threatSeats: [],
     };
