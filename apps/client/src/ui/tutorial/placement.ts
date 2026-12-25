@@ -927,19 +927,20 @@ export function noSideSlot(halo: HaloRect, viewport: { width: number; height: nu
 }
 
 /**
- * Height to place a card by before it has been measured. A docked slot
- * a little shorter than the estimate, with no side strip to turn to,
- * still takes the card (its body is capped to the room). Placed by the
- * full estimate it would go straight to the strip, never render as a
- * card and so never be measured: the strip would stay over the hand.
+ * Height to place a card by until its text has been measured, which is when
+ * the text can be trimmed to the room. A docked slot a little too short for
+ * the card, with no side strip to turn to, still takes it. Placed by its
+ * full height it would go straight to the strip and never be measured as a
+ * card: the strip would stay over the hand.
  */
-export function unmeasuredCardHeight(
+export function untrimmedCardHeight(
   halo: HaloRect | null,
   viewport: { width: number; height: number },
+  height = CARD_HEIGHT_ESTIMATE,
 ): number {
-  if (!halo || !noSideSlot(halo, viewport)) return CARD_HEIGHT_ESTIMATE;
+  if (!halo || !noSideSlot(halo, viewport)) return height;
   const room = Math.floor(slotRoom(halo, viewport));
-  return room < TIGHT_ROOM ? CARD_HEIGHT_ESTIMATE : Math.min(CARD_HEIGHT_ESTIMATE, room);
+  return room < TIGHT_ROOM ? height : Math.min(height, room);
 }
 
 /**
