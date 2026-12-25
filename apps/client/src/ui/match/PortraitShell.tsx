@@ -368,7 +368,12 @@ export function PortraitShell({
                 >
                   YOUR MELDS
                 </Text>
-                <MeldStrip melds={state.melds[seat]} tileWidth={14} tileHeight={20} />
+                <MeldStrip
+                  melds={state.melds[seat]}
+                  tileWidth={14}
+                  tileHeight={20}
+                  revealConcealed
+                />
               </View>
             ) : (
               <View />

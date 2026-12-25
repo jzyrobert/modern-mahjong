@@ -20,14 +20,14 @@ interface ReactDomRoot {
 }
 
 const {
-  routerReplaceMock,
+  routerDismissToMock,
   playTileClickMock,
   playDiceRollMock,
   playWinFanfareMock,
   statsOnEventsMock,
   saveSoloSnapshotMock,
 } = vi.hoisted(() => ({
-  routerReplaceMock: vi.fn(),
+  routerDismissToMock: vi.fn(),
   playTileClickMock: vi.fn(),
   playDiceRollMock: vi.fn(),
   playWinFanfareMock: vi.fn(),
@@ -36,7 +36,7 @@ const {
 }));
 
 vi.mock('expo-router', () => ({
-  router: { replace: routerReplaceMock },
+  router: { dismissTo: routerDismissToMock },
 }));
 
 vi.mock('../sound', () => ({
@@ -304,7 +304,7 @@ describe('useWireRouter', () => {
     });
     expect(transport.close).toHaveBeenCalledTimes(1);
     expect(teardown).toHaveBeenCalledTimes(1);
-    expect(routerReplaceMock).toHaveBeenCalledWith('/');
+    expect(routerDismissToMock).toHaveBeenCalledWith('/');
     expect(useGame.getState().roomNotice).toBe('The host left, so the match has ended.');
     expect(warnSpy).toHaveBeenCalled();
   });
@@ -330,7 +330,7 @@ describe('useWireRouter', () => {
 
       expect(transport.close).toHaveBeenCalledTimes(1);
       expect(teardown).toHaveBeenCalledTimes(1);
-      expect(routerReplaceMock).toHaveBeenCalledWith('/');
+      expect(routerDismissToMock).toHaveBeenCalledWith('/');
       expect(useGame.getState().roomNotice).toBe(roomClosedNotice(code, getMessages('zh-HK')));
     },
   );

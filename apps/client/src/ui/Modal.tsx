@@ -1,7 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import {
   Animated,
-  BackHandler,
   Easing,
   Platform,
   Pressable,
@@ -20,6 +19,7 @@ import {
   restoreFocusIfConnected,
 } from './modalFocus';
 import { useReducedMotion } from './tutorial/useReducedMotion';
+import { useDismissLayer } from './useDismissLayer';
 
 interface ModalProps {
   open: boolean;
@@ -138,8 +138,8 @@ const WEB_BLUR: ViewStyle | null =
 
 /**
  * Cream-paper (or dark-glass) dialog over an ink scrim, title row with
- * × close button, click-outside to dismiss, back-button to dismiss on
- * Android (via `onRequestClose`), Escape on web. The legacy
+ * × close button, click-outside to dismiss, back-button on Android and
+ * Escape on web to dismiss (`useDismissLayer`). The legacy
  * `backdrop-filter: blur` only exists on web — the paper scrim alpha is
  * tuned a bit darker to compensate elsewhere.
  *
@@ -186,25 +186,7 @@ export function Modal({
     return undefined;
   }, [open]);
 
-  // Escape on web + hardware back on Android when open.
-  useEffect(() => {
-    if (!open) return;
-    if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      const onKeyDown = (e: KeyboardEvent) => {
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          onClose();
-        }
-      };
-      window.addEventListener('keydown', onKeyDown);
-      return () => window.removeEventListener('keydown', onKeyDown);
-    }
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      onClose();
-      return true;
-    });
-    return () => sub.remove();
-  }, [open, onClose]);
+  const onRequestClose = useDismissLayer(open, onClose);
 
   const webDialogProps =
     Platform.OS === 'web'
@@ -243,7 +225,7 @@ export function Modal({
       visible={glass ? visible : open}
       transparent
       animationType={glass ? 'none' : isBottom ? 'slide' : 'fade'}
-      onRequestClose={onClose}
+      onRequestClose={onRequestClose}
       statusBarTranslucent
       navigationBarTranslucent
     >

@@ -141,7 +141,7 @@ export function Match() {
     // route first batches the URL change with the transport reset, so
     // by the time the effect would re-run, `params.code` is `undefined`
     // (and `MatchRoute` is unmounting anyway).
-    router.replace('/');
+    router.dismissTo('/');
     transport.leave();
   };
 
@@ -431,7 +431,7 @@ export function Match() {
                     <GhostButton onPress={onLeave}>{t.backToMainMenu}</GhostButton>
                   </View>
                 ) : (
-                  <PrimaryButton onPress={stranded ? () => router.replace('/') : onLeave}>
+                  <PrimaryButton onPress={stranded ? () => router.dismissTo('/') : onLeave}>
                     {t.backToMainMenu}
                   </PrimaryButton>
                 )}

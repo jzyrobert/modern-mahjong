@@ -257,6 +257,7 @@ export function SpectatorView({
                 position={placement.position}
                 lobby={lobby}
                 melds={viewState.melds[seat]}
+                revealConcealed={viewState.phase === 'resolved'}
                 isActive={isActive}
                 aboutToDraw={false}
                 turnCountdown={null}

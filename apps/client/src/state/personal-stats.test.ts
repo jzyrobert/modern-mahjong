@@ -1,5 +1,11 @@
-import type { Event as EngineEvent, Tile } from '@mahjong/game-logic';
+import {
+  type Event as EngineEvent,
+  type Tile,
+  evaluateCustomHand,
+  parseHandNotation,
+} from '@mahjong/game-logic';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { buildYakuMasterySummary } from '../ui/stats/personalStatsHelpers';
 import {
   PERSONAL_STATS_STORAGE_KEY,
   applyHandEventsToStats,
@@ -26,6 +32,35 @@ function createMemoryStorage(): Storage {
       data.set(k, v);
     },
   };
+}
+
+/** The event the engine sends when seat 0 self-draws `notation` as South in an East round. */
+function wonWith(notation: string): EngineEvent {
+  const hand = parseHandNotation(notation);
+  if (!hand.ok) throw new Error(hand.error.message);
+  const scored = evaluateCustomHand({
+    concealed: hand.concealed,
+    seatWind: 'S',
+    prevailingWind: 'E',
+  });
+  if (scored.mode !== 'win') throw new Error(`${notation} is not a winning hand`);
+  return {
+    t: 'won',
+    seat: 0,
+    from: 0,
+    tile: scored.winningTile,
+    selfDraw: true,
+    faan: scored.faan,
+    breakdown: scored.entries,
+  };
+}
+
+function unlockedPatterns(discoveredYaku: Record<string, number>): Record<string, number> {
+  return Object.fromEntries(
+    buildYakuMasterySummary(discoveredYaku)
+      .entries.filter((entry) => entry.unlocked)
+      .map((entry) => [entry.rule.name, entry.count]),
+  );
 }
 
 describe('personal-stats', () => {
@@ -120,6 +155,33 @@ describe('personal-stats', () => {
     expect(s.bestStreak).toBe(2);
     // Opponent's yaku must not unlock our yaku checklist.
     expect(s.discoveredYaku.對對和).toBeUndefined();
+  });
+
+  test('dragon, prevailing-wind and seat-wind triplets unlock Yaku Mastery', () => {
+    const s = applyHandEventsToStats(emptyPersonalStats(), [wonWith('EEESSSZZZFFF11m')], 0);
+    expect(unlockedPatterns(s.discoveredYaku)).toMatchObject({
+      // Two dragon triplets in one hand are still one win with the pattern.
+      三元牌: 1,
+      圈風: 1,
+      門風: 1,
+    });
+  });
+
+  test('saved triplet wins count toward their pattern', () => {
+    storage.setItem(
+      PERSONAL_STATS_STORAGE_KEY,
+      JSON.stringify({
+        wins: 6,
+        discoveredYaku: { '三元牌 Z': 3, '三元牌 B': 1, '圈風 E': 2, '門風 N': 1, 自摸: 4 },
+      }),
+    );
+    const s = applyHandEventsToStats(loadPersonalStats(), [wonWith('ZZZ234m567p678s11s')], 0);
+    expect(unlockedPatterns(s.discoveredYaku)).toMatchObject({
+      三元牌: 5,
+      圈風: 2,
+      門風: 1,
+      自摸: 5,
+    });
   });
 
   test('ignores spectator events and non-ending events', () => {

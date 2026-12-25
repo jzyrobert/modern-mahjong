@@ -1,5 +1,6 @@
 import '@/src/polyfills';
 
+import { useI18n } from '@/src/i18n';
 import { TransportProvider } from '@/src/net/transport-context';
 import { registerServiceWorker } from '@/src/pwa/registerSw';
 import { useGame } from '@/src/state/game';
@@ -11,11 +12,13 @@ import { FullscreenPrompt } from '@/src/ui/FullscreenPrompt';
 import { ShuffleOverlay } from '@/src/ui/ShuffleOverlay';
 import { WinCelebration } from '@/src/ui/WinCelebration';
 import { type PageChrome, pageChrome, pageSurface } from '@/src/ui/menu/theme';
+import { pageTitle } from '@/src/ui/pageTitle';
 import { useSpaceActivation } from '@/src/ui/spaceActivation';
 import { TargetRegistryProvider } from '@/src/ui/tutorial/TargetRegistry';
 import { TutorialOverlay } from '@/src/ui/tutorial/TutorialOverlay';
 import { useIsHydrated } from '@/src/ui/useIsHydrated';
 import { type ErrorBoundaryProps, Stack, usePathname } from 'expo-router';
+import Head from 'expo-router/head';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { Platform, View } from 'react-native';
@@ -55,6 +58,7 @@ export default function RootLayout() {
   }, []);
   return (
     <View style={{ flex: 1 }}>
+      {Platform.OS === 'web' ? <DocumentHead /> : null}
       <SafeAreaProvider>
         <TransportProvider>
           <FlipBagProvider>
@@ -66,6 +70,24 @@ export default function RootLayout() {
         </TransportProvider>
       </SafeAreaProvider>
     </View>
+  );
+}
+
+/**
+ * Page title and language. Rendered outside `<RouteTree>`, so the static
+ * HTML of every route carries its title (in English, like the document it
+ * sits in), and both follow the language setting once the app runs.
+ */
+function DocumentHead() {
+  const { t, locale } = useI18n();
+  const pathname = usePathname();
+  useEffect(() => {
+    document.documentElement.lang = locale;
+  }, [locale]);
+  return (
+    <Head>
+      <title>{pageTitle(pathname, t)}</title>
+    </Head>
   );
 }
 

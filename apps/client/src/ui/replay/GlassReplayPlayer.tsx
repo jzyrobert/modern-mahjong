@@ -56,6 +56,8 @@ export interface ReplayPlayerActions {
   onBack: () => void;
   onExport: () => void;
   onShare?: (() => void) | undefined;
+  /** Copy a replay that is not in the library into it. */
+  onSave?: (() => void) | undefined;
   onDownloadRaw?: (() => void) | undefined;
   onDelete?: (() => void) | undefined;
   exportLabel: string | null;
@@ -278,6 +280,7 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
             onDownload={handleDownloadRaw ?? handleDownloadLocal}
             cloudDownload={handleDownloadRaw !== undefined}
             onShare={actions.onShare}
+            onSave={actions.onSave}
             onDelete={actions.onDelete}
             buttonSize={buttonSize}
             collapsed={compact}

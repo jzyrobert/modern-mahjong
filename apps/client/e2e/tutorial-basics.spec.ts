@@ -156,7 +156,7 @@ test.describe('tutorial: basics', () => {
     await page.getByRole('button', { name: 'Done' }).click();
 
     // Return to the lobby via the post-completion prompt's "Back to
-    // lobby" affordance (a soft `router.replace('/')` — see
+    // lobby" affordance (a soft `router.dismissTo('/')` — see
     // `CompletionPrompt.onLeaveToLobby` in TutorialOverlay.tsx).
     // Crucially NOT `page.goto('/')`: a hard reload would unmount
     // DiceCeremony (root layout) and wipe the stale local state the

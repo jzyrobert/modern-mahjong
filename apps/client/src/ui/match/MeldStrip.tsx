@@ -13,6 +13,9 @@ interface MeldStripProps {
    *  Compact opponent strips set it false so four melds can fit on
    *  one row inside a 360 px portrait viewport. */
   showKindLabel?: boolean;
+  /** Shows the faces of concealed gangs. Pass it only where the viewer
+   *  may know them: their own melds, or any seat's once the hand ends. */
+  revealConcealed?: boolean;
 }
 
 /**
@@ -25,6 +28,7 @@ export function MeldStrip({
   tileWidth = 18,
   tileHeight = 24,
   showKindLabel = true,
+  revealConcealed = false,
 }: MeldStripProps) {
   if (melds.length === 0) return null;
   return (
@@ -43,15 +47,22 @@ export function MeldStrip({
             padding: 2,
           }}
         >
-          {meld.tiles.map((t) => (
-            <Tile
-              key={tileId(t)}
-              tile={t}
-              flipId={`tile-${tileId(t)}`}
-              width={tileWidth}
-              height={tileHeight}
-            />
-          ))}
+          {meld.tiles.map((t, slot) =>
+            meld.kind === 'gang-concealed' && !revealConcealed ? (
+              // The server sends placeholders for these tiles, and their ids
+              // change as the wall shrinks, so they can't key or animate a tile.
+              // biome-ignore lint/suspicious/noArrayIndexKey: four identical backs
+              <Tile key={slot} tile={t} faceDown width={tileWidth} height={tileHeight} />
+            ) : (
+              <Tile
+                key={tileId(t)}
+                tile={t}
+                flipId={`tile-${tileId(t)}`}
+                width={tileWidth}
+                height={tileHeight}
+              />
+            ),
+          )}
           {showKindLabel ? (
             <View style={{ alignSelf: 'flex-end', paddingLeft: 4 }}>
               <Text style={{ fontSize: 8, fontWeight: '700', color: COLORS.ink3 }}>

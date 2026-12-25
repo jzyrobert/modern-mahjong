@@ -536,6 +536,13 @@ test.describe('3D in-match sheets', () => {
         .getByText('Tile reference', { exact: true })
         .evaluate((el) => getComputedStyle(el).color),
     ).toBe(GLASS_TEXT);
+    // Escape puts away the tile detail and keeps the sheet it was opened from.
+    await tileRefSheet.getByTestId('face-m1').click();
+    await expect(page.getByTestId('face-detail')).toBeVisible();
+    await page.keyboard.press('Escape', { delay: 90 });
+    await expect(page.getByTestId('face-detail')).toBeHidden();
+    await page.waitForTimeout(500);
+    await expect(page.getByRole('dialog', { name: 'Tile reference' })).toBeVisible();
     await closeSheet(page);
 
     await dismissDice(page, 300);

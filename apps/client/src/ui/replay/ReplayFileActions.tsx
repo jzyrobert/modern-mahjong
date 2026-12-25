@@ -3,7 +3,7 @@ import { Pressable, Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { GlassSheet } from '../menu/GlassSheet';
 import { DangerButton, GlassButton } from '../menu/MenuButtons';
-import { TrashIcon } from '../menu/icons';
+import { ImportIcon, TrashIcon } from '../menu/icons';
 import { MENU } from '../menu/theme';
 import { ChromeIconButton } from './glassParts';
 import { DownloadIcon, ExportIcon, MoreIcon, ShareLinkIcon } from './icons';
@@ -14,6 +14,8 @@ interface ReplayFileActionsProps {
   /** Marks a download that comes from the server rather than from this device. */
   cloudDownload: boolean;
   onShare?: (() => void) | undefined;
+  /** Copy a replay that is not in the library into it. */
+  onSave?: (() => void) | undefined;
   onDelete?: (() => void) | undefined;
   buttonSize: number;
   /** Phones have no room for one button each, so a sheet lists them by name. */
@@ -27,12 +29,13 @@ interface FileAction {
   onPress: () => void;
 }
 
-/** What the player can do with the recording itself: export, download, share, delete. */
+/** What the player can do with the recording itself: export, download, share, save, delete. */
 export function ReplayFileActions({
   onExport,
   onDownload,
   cloudDownload,
   onShare,
+  onSave,
   onDelete,
   buttonSize,
   collapsed,
@@ -62,6 +65,14 @@ export function ReplayFileActions({
         onPress: onShare,
       }
     : null;
+  const saveAction: FileAction | null = onSave
+    ? {
+        testID: 'replay-save-copy',
+        label: t.replaysSaveCopy,
+        icon: (color) => <ImportIcon size={16} color={color} />,
+        onPress: onSave,
+      }
+    : null;
 
   if (collapsed) {
     const pick = (action: () => void) => () => {
@@ -84,7 +95,7 @@ export function ReplayFileActions({
           placement="bottom"
         >
           <View style={{ padding: 16, gap: 10 }}>
-            {[exportAction, downloadAction, shareAction].map((action) =>
+            {[exportAction, downloadAction, shareAction, saveAction].map((action) =>
               action ? (
                 <GlassButton
                   key={action.testID}
@@ -152,15 +163,18 @@ export function ReplayFileActions({
           </Text>
         </Pressable>
       ) : null}
-      {shareAction ? (
-        <ChromeIconButton
-          label={shareAction.label}
-          icon={shareAction.icon(MENU.goldHi)}
-          onPress={shareAction.onPress}
-          size={buttonSize}
-          testID={shareAction.testID}
-        />
-      ) : null}
+      {[shareAction, saveAction].map((action) =>
+        action ? (
+          <ChromeIconButton
+            key={action.testID}
+            label={action.label}
+            icon={action.icon(MENU.goldHi)}
+            onPress={action.onPress}
+            size={buttonSize}
+            testID={action.testID}
+          />
+        ) : null,
+      )}
       {onDelete ? (
         <ChromeIconButton
           label={t.replayDelete}

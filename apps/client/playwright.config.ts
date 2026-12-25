@@ -66,6 +66,9 @@ const SHARD_2_SPECS = [
   'wave1415-features.spec.ts',
   'wave20-features.spec.ts',
   'wave24-features.spec.ts',
+  // Stacked dialogs (~24 s) + concealed gangs in every classic shell (~20 s).
+  'concealed-gang.spec.ts',
+  'dialog-escape.spec.ts',
   // 3D menu (~64 s) + 3D replay (~54 s) + 3D table gameplay/drag/hints (~327 s).
   'three-menu.spec.ts',
   'three-replay.spec.ts',
@@ -88,6 +91,8 @@ const SHARD_3_SPECS = [
   'wave16-features.spec.ts',
   'wave21-features.spec.ts',
   'wave25-features.spec.ts',
+  // Back buttons and the match kept underneath (~55 s).
+  'back-navigation.spec.ts',
   // 3D table river-zoom & wall/meld clearance (~332 s).
   'three-table-zoom.spec.ts',
 ];

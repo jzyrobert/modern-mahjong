@@ -596,7 +596,13 @@ function LandscapeInfoRail({
       {ownMelds.length > 0 ? (
         <View style={{ gap: 4 }}>
           <Text style={RAIL_SECTION_LABEL_STYLE}>YOUR MELDS</Text>
-          <MeldStrip melds={ownMelds} tileWidth={14} tileHeight={20} showKindLabel={false} />
+          <MeldStrip
+            melds={ownMelds}
+            tileWidth={14}
+            tileHeight={20}
+            showKindLabel={false}
+            revealConcealed
+          />
         </View>
       ) : null}
 

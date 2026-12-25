@@ -13,6 +13,7 @@ import { Tile } from '../Tile';
 import { type SheetTheme, sheetPalette } from '../match/sheetTheme';
 import { ChevronLeftIcon, ChevronRightIcon } from '../menu/icons';
 import { CONTROL_WEIGHT, MENU, TYPE, glass, heading } from '../menu/theme';
+import { useDismissLayer } from '../useDismissLayer';
 import { FAMILIES, type Face, faceHint, faceName, faceTile } from './faces';
 
 export type ReferenceDetailTheme = 'menu' | SheetTheme;
@@ -108,14 +109,12 @@ export function ReferenceDetailModal({
     if (target) onSelectFace(target);
   };
 
+  const onRequestClose = useDismissLayer(face !== null, onClose);
+
   useEffect(() => {
     if (!face || Platform.OS !== 'web' || typeof window === 'undefined') return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        onClose();
-      } else if (e.key === 'ArrowLeft') {
+      if (e.key === 'ArrowLeft') {
         e.preventDefault();
         goPrev();
       } else if (e.key === 'ArrowRight') {
@@ -299,7 +298,13 @@ export function ReferenceDetailModal({
   );
 
   return (
-    <RNModal visible transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+    <RNModal
+      visible
+      transparent
+      animationType="fade"
+      onRequestClose={onRequestClose}
+      statusBarTranslucent
+    >
       <View
         style={{
           flex: 1,

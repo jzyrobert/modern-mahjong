@@ -1,4 +1,4 @@
-import type { Event as EngineEvent, Seat } from '@mahjong/game-logic';
+import { type Event as EngineEvent, type Seat, findScoringRule } from '@mahjong/game-logic';
 import { create } from 'zustand';
 
 /**
@@ -46,12 +46,22 @@ function nonNegInt(v: unknown): number {
   return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0;
 }
 
+/**
+ * Catalogue name for a scored entry. The engine names honor triplets after
+ * their tile ('三元牌 Z', '圈風 E'), and stats count the pattern, not the tile.
+ */
+function yakuName(entryName: string): string {
+  return findScoringRule(entryName)?.name ?? entryName;
+}
+
+/** Saved maps may hold the engine's per-tile names, which fold into their pattern. */
 function sanitizeYakuMap(raw: unknown): Record<string, number> {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
   const out: Record<string, number> = {};
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
     const count = nonNegInt(v);
-    if (k.length > 0 && count > 0) out[k] = count;
+    const name = yakuName(k);
+    if (name.length > 0 && count > 0) out[name] = (out[name] ?? 0) + count;
   }
   return out;
 }
@@ -128,10 +138,8 @@ export function applyHandEventsToStats(
         if (faan > s.highestFaan) s.highestFaan = faan;
         s.currentStreak += 1;
         if (s.currentStreak > s.bestStreak) s.bestStreak = s.currentStreak;
-        for (const item of event.breakdown) {
-          if (item.name) {
-            s.discoveredYaku[item.name] = (s.discoveredYaku[item.name] ?? 0) + 1;
-          }
+        for (const name of new Set(event.breakdown.map((item) => yakuName(item.name)))) {
+          if (name) s.discoveredYaku[name] = (s.discoveredYaku[name] ?? 0) + 1;
         }
       } else {
         s.losses += 1;

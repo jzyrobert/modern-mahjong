@@ -610,7 +610,13 @@ function OppSeatCard({
         />
       )}
       {melds.length > 0 ? (
-        <MeldStrip melds={melds} tileWidth={12} tileHeight={17} showKindLabel={false} />
+        <MeldStrip
+          melds={melds}
+          tileWidth={12}
+          tileHeight={17}
+          showKindLabel={false}
+          revealConcealed={faceUp}
+        />
       ) : null}
     </View>
   );
@@ -793,7 +799,13 @@ function MiniOppPill({
         </Text>
       )}
       {melds.length > 0 ? (
-        <MeldStrip melds={melds} tileWidth={9} tileHeight={13} showKindLabel={false} />
+        <MeldStrip
+          melds={melds}
+          tileWidth={9}
+          tileHeight={13}
+          showKindLabel={false}
+          revealConcealed={faceUp}
+        />
       ) : null}
     </View>
   );
@@ -969,7 +981,13 @@ function SelfCard({
           </Text>
         </View>
         {melds.length > 0 ? (
-          <MeldStrip melds={melds} tileWidth={14} tileHeight={20} showKindLabel={false} />
+          <MeldStrip
+            melds={melds}
+            tileWidth={14}
+            tileHeight={20}
+            showKindLabel={false}
+            revealConcealed={shownSeats.includes(seat)}
+          />
         ) : null}
       </View>
       {shownSeats.includes(seat) ? (

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Pressable, Modal as RNModal, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useDismissLayer } from '../useDismissLayer';
 import { MENU, glass } from './theme';
 
 interface GlassSheetProps {
@@ -15,8 +16,8 @@ interface GlassSheetProps {
 /**
  * Dark-glass dialog for the menu + replay surfaces (the shared
  * `ui/Modal` stays cream for the match). Same contract: scrim tap and
- * the × button (accessibilityLabel "Close") dismiss; Android back
- * dismisses via `onRequestClose`.
+ * the × button (accessibilityLabel "Close") dismiss, as do Android back
+ * and Escape on web (`useDismissLayer`).
  */
 export function GlassSheet({
   open,
@@ -28,12 +29,13 @@ export function GlassSheet({
 }: GlassSheetProps) {
   const isBottom = placement === 'bottom';
   const insets = useSafeAreaInsets();
+  const onRequestClose = useDismissLayer(open, onClose);
   return (
     <RNModal
       visible={open}
       transparent
       animationType={isBottom ? 'slide' : 'fade'}
-      onRequestClose={onClose}
+      onRequestClose={onRequestClose}
       statusBarTranslucent
       navigationBarTranslucent
     >

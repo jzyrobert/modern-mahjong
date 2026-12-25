@@ -15,8 +15,9 @@ import { GoldButton } from '@/src/ui/menu/MenuButtons';
 import { MENU, TYPE, heading } from '@/src/ui/menu/theme';
 import { ConfirmDeleteSheet } from '@/src/ui/replay/ConfirmDeleteSheet';
 import { ReplayPlayer } from '@/src/ui/replay/ReplayPlayer';
+import { useGoBack } from '@/src/ui/useGoBack';
 import * as Clipboard from 'expo-clipboard';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Platform, Pressable, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -34,7 +35,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
  * `frame=end`) opens on a visible frame — the screenshot recipes use it.
  */
 export default function ReplayDetail() {
-  const router = useRouter();
+  const backToLibrary = useGoBack('/replays');
   const params = useLocalSearchParams();
   const id = typeof params.id === 'string' ? params.id : null;
   const record = useMemo<ReplayRecord | null>(() => (id ? loadRecord(id) : null), [id]);
@@ -44,7 +45,7 @@ export default function ReplayDetail() {
   const rendererSetting = useGame((s) => s.settings.renderer);
   const glass = Platform.OS === 'web' && resolveRenderer(rendererSetting) === '3d' && hasWebGL2();
 
-  if (!record) return <NotFound onBack={() => router.replace('/replays')} />;
+  if (!record) return <NotFound onBack={backToLibrary} />;
 
   const onExport = async () => {
     try {
@@ -75,7 +76,7 @@ export default function ReplayDetail() {
 
   const doDelete = () => {
     deleteRecord(record.header.id);
-    router.replace('/replays');
+    backToLibrary();
   };
 
   if (glass) {
@@ -86,7 +87,7 @@ export default function ReplayDetail() {
           <ReplayPlayer
             theme="glass"
             actions={{
-              onBack: () => router.replace('/replays'),
+              onBack: backToLibrary,
               onExport,
               onShare,
               onDelete: () => setConfirmDelete(true),
@@ -124,7 +125,7 @@ export default function ReplayDetail() {
           }}
         >
           <Pressable
-            onPress={() => router.replace('/replays')}
+            onPress={backToLibrary}
             accessibilityRole="button"
             style={({ pressed }) => ({
               paddingHorizontal: 10,

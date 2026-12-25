@@ -23,6 +23,8 @@ interface OppHandStripProps {
    *  the active-turn cue, and the strip ate ~30 px per seat × 3 seats
    *  of vertical space on a phone for visual filler. */
   melds: readonly Meld[];
+  /** The hand is over, so concealed gangs lie face up. */
+  revealConcealed: boolean;
   /** Highlight when this seat is on the move. */
   isActive: boolean;
   /** Set when this seat would draw next once claims resolve AND the
@@ -90,6 +92,7 @@ export function OppHandStrip({
   position,
   lobby,
   melds,
+  revealConcealed,
   isActive,
   aboutToDraw = false,
   drawCountdown = null,
@@ -228,6 +231,7 @@ export function OppHandStrip({
           tileWidth={MELD_TILE_W}
           tileHeight={MELD_TILE_H}
           showKindLabel={false}
+          revealConcealed={revealConcealed}
         />
       ) : null}
     </View>
