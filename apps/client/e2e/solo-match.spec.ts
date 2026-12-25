@@ -46,6 +46,29 @@ test('solo match: lobby → match, user discards, bots take over', async ({ page
     .toBeLessThan(initial);
 });
 
+test('a tap still discards when the page scrolls a little under it', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Play vs bots' }).click();
+  await page.getByRole('button', { name: 'Start match' }).click();
+
+  const tile = page.getByTestId('own-hand-tile').first();
+  await tile.hover();
+  await page.mouse.down();
+  await tile.evaluate(async (el) => {
+    const scrolled = new Promise((done) =>
+      window.addEventListener('scroll', done, { once: true, capture: true }),
+    );
+    for (let box: Element | null = el; box; box = box.parentElement) {
+      const before = box.scrollTop;
+      box.scrollTop = before > 0 ? before - 4 : 4;
+      if (box.scrollTop !== before) return scrolled.then(() => undefined);
+    }
+    throw new Error('nothing around the hand scrolls');
+  });
+  await page.mouse.up();
+  await expect(page.getByTestId('table-news')).toContainText('You discarded');
+});
+
 test('after the first round-trip, the highlighted draw-tile pulls a new tile', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Play vs bots' }).click();
