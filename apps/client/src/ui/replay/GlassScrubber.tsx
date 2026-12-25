@@ -1,5 +1,12 @@
 import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
-import { type DimensionValue, type LayoutChangeEvent, Pressable, Text, View } from 'react-native';
+import {
+  type DimensionValue,
+  type LayoutChangeEvent,
+  Pressable,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import { useI18n } from '../../i18n';
 import { type PlaybackPov, usePlayback } from '../../replay/playback';
 import { HOVER_TRANSITION, MENU, TYPE, glass } from '../menu/theme';
@@ -34,9 +41,10 @@ import { type Decisions, useTimelineSlider } from './useDecisions';
  * the frame under the finger. Transport buttons are glass chips with a
  * gold play / pause; speed and point of view are segmented glass.
  *
- * Two arrangements: `stack` (portrait dock — leading row, timeline,
- * controls) and `row` (landscape footer / desktop panel — everything on
- * one line). Accessible names match the paper `Scrubber`'s so the
+ * Three arrangements: `stack` (portrait dock — leading row, timeline,
+ * controls), `two-rows` (upright tablet — timeline, everything else) and
+ * `row` (landscape footer / desktop panel — everything on one line).
+ * Accessible names match the paper `Scrubber`'s so the
  * replay specs drive either.
  */
 export function GlassScrubber({
@@ -48,7 +56,7 @@ export function GlassScrubber({
   showMistakes,
 }: {
   chapters: readonly ReplayChapter[];
-  layout: 'stack' | 'row';
+  layout: 'stack' | 'two-rows' | 'row';
   compact: boolean;
   /** The point-of-view seat's badge (stack: header row; row: first cell). */
   leading?: ReactNode;
@@ -57,17 +65,18 @@ export function GlassScrubber({
   showMistakes: boolean;
 }) {
   const playback = usePlayback();
-  // A phone on its side has all of it on one line: narrower controls leave the timeline its width.
-  const narrow = compact && layout === 'row';
+  const { width } = useWindowDimensions();
+  // All of it on one short line: narrower controls leave the timeline its width.
+  const narrow = compact && layout === 'row' && width < 960;
   const controls = <TransportGroup compact={compact} narrow={narrow} />;
-  const timeline = (showResult: boolean) => (
+  const timeline = (showResult: boolean, dense = compact) => (
     <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
       {showMistakes ? (
         <MistakeButton direction="previous" onPress={decisions.previousMistake} />
       ) : null}
       <Timeline
         chapters={chapters}
-        compact={compact}
+        compact={dense}
         showResult={showResult}
         markers={decisions.markers}
       />
@@ -94,9 +103,23 @@ export function GlassScrubber({
       >
         {leading}
         {controls}
-        {timeline(!compact)}
+        {timeline(!narrow)}
         {speed}
         {pov}
+      </View>
+    );
+  }
+  if (layout === 'two-rows') {
+    return (
+      <View testID="replay-scrubber" style={{ gap: 6 }}>
+        <View style={{ flexDirection: 'row' }}>{timeline(true, false)}</View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minWidth: 0 }}>
+          {leading}
+          <View style={{ flex: 1 }} />
+          {controls}
+          {speed}
+          {pov}
+        </View>
       </View>
     );
   }
@@ -118,10 +141,8 @@ export function GlassScrubber({
 
 // ─── Timeline (chapter cards + playhead) ────────────────────────────
 
-/** Strip height, CSS px: 26 on compact strips (the portrait dock), 30 otherwise. */
-function timelineHeight(compact: boolean): number {
-  return compact ? 26 : 30;
-}
+/** Strip height, CSS px. */
+const TIMELINE_H = 32;
 
 function Timeline({
   chapters,
@@ -158,7 +179,6 @@ function Timeline({
     [trackWidth, playback, segments],
   );
   const ratio = playback.totalFrames > 1 ? playback.cursor / (playback.totalFrames - 1) : 0;
-  const h = timelineHeight(compact);
   // Playhead x follows the cards' piecewise geometry (percent fallback
   // before the first layout).
   const headX = trackWidth > 0 ? ratioToX(segments, ratio, trackWidth) : null;
@@ -169,9 +189,12 @@ function Timeline({
       onPress={onPress}
       onLayout={onLayout}
       {...slider}
-      style={{ flex: 1, height: h, minWidth: 0 }}
+      style={{ flex: 1, height: TIMELINE_H, minWidth: 0 }}
     >
-      <View style={{ flexDirection: 'row', gap: TIMELINE_GAP, height: h }} pointerEvents="none">
+      <View
+        style={{ flexDirection: 'row', gap: TIMELINE_GAP, height: TIMELINE_H }}
+        pointerEvents="none"
+      >
         {chapters.length === 0 ? (
           <View
             style={{
@@ -190,7 +213,6 @@ function Timeline({
               weight={segments[i]!.weight}
               compact={compact}
               showResult={showResult}
-              height={h}
             />
           ))
         )}
@@ -269,13 +291,11 @@ function ChapterCard({
   weight,
   compact,
   showResult,
-  height,
 }: {
   chapter: ReplayChapter;
   weight: number;
   compact: boolean;
   showResult: boolean;
-  height: number;
 }) {
   const full = showResult && (!compact || c.current);
   const { r } = useI18n();
@@ -287,7 +307,7 @@ function ChapterCard({
       style={{
         flex: weight,
         minWidth: 0,
-        height,
+        height: TIMELINE_H,
         // `TIMELINE_CARD_BASE` = 2 × padding + 2 × border: the playhead
         // and tap maths add it back per card.
         paddingHorizontal: (TIMELINE_CARD_BASE - 2) / 2,

@@ -167,10 +167,19 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
     // No layout maths (native): the route only asks for glass on web.
     return null;
   }
-  const { cls, pad } = chrome;
+  const { cls, pad, dense } = chrome;
   const portrait = cls === 'phone-portrait';
   const landscape = cls === 'phone-landscape';
   const compact = cls !== 'desktop';
+  const iconsOnly = compact || width < 1000;
+  const buttonRowBottom = chrome.chromeTop + chrome.chromeH + 8;
+  // The left and right seats' badges may sit right under the button row.
+  const cornerBadges = !compact && badgeSlots?.left.left !== undefined;
+  const panelTop = portrait
+    ? chrome.stripTop + chrome.stripH + 8
+    : cornerBadges
+      ? buttonRowBottom + SEAT_BADGE_H + 8
+      : buttonRowBottom;
   const buttonSize = landscape ? chrome.chromeH : 44;
 
   const table =
@@ -202,7 +211,7 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
         accessibilityLabel={t.replayDangerMap}
         style={({ pressed }) => ({
           height: buttonSize,
-          ...(compact
+          ...(iconsOnly
             ? { width: buttonSize, borderRadius: 12 }
             : { paddingHorizontal: 12, borderRadius: 999 }),
           alignItems: 'center',
@@ -216,7 +225,7 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
           borderColor: dangerOpen ? MENU.goldEdge : MENU.hairline,
         })}
       >
-        {compact ? (
+        {iconsOnly ? (
           <ShieldIcon size={17} color={dangerOpen ? MENU.goldHi : MENU.text2} />
         ) : (
           <Text
@@ -254,7 +263,7 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
             onSave={actions.onSave}
             onDelete={actions.onDelete}
             buttonSize={buttonSize}
-            collapsed={compact}
+            collapsed={iconsOnly}
           />
         </>
       ) : null}
@@ -269,7 +278,7 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
   );
 
   const youBadge = (
-    <ReplaySeatBadge {...badgeFor(me)} fluid dense={compact} testID="replay-you-badge" />
+    <ReplaySeatBadge {...badgeFor(me)} fluid dense={dense} testID="replay-you-badge" />
   );
 
   return (
@@ -315,18 +324,17 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
           dealt={state.phase !== 'waiting'}
         />
         <View style={{ flex: 1 }} />
-        {compact ? null : toast}
+        {dense ? null : toast}
         {chromeButtons}
       </View>
-      {compact ? (
+      {dense ? (
         <View
           pointerEvents="none"
           style={{
             position: 'absolute',
             left: pad + insets.left,
             right: pad + insets.right,
-            top:
-              (portrait ? chrome.stripTop + chrome.stripH : chrome.chromeTop + chrome.chromeH) + 8,
+            top: panelTop,
             alignItems: 'center',
             zIndex: 6,
           }}
@@ -383,7 +391,7 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
           };
           return (
             <View key={pos} pointerEvents="none" style={style}>
-              <ReplaySeatBadge {...badgeFor(seatAt[pos])} dense={landscape} />
+              <ReplaySeatBadge {...badgeFor(seatAt[pos])} dense={dense} />
             </View>
           );
         })
@@ -398,7 +406,7 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
           style={{
             position: 'absolute',
             left: pad + insets.left,
-            top: chrome.stripTop,
+            top: panelTop,
             width: 272,
             maxHeight: 220,
             zIndex: 3,
@@ -413,9 +421,7 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
           style={{
             position: 'absolute',
             right: pad + insets.right,
-            top: portrait
-              ? chrome.stripTop + chrome.stripH + 8
-              : chrome.chromeTop + chrome.chromeH + 8,
+            top: panelTop,
             width: portrait ? Math.min(340, width - (pad + insets.left + insets.right) * 2) : 320,
             maxWidth: '92%',
             zIndex: 6,
@@ -508,14 +514,10 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
               <GlassScrubber
                 chapters={chapters}
                 decisions={decisions}
-                showMistakes={width >= 1000}
-                layout="row"
-                compact={false}
-                leading={
-                  <View style={{ flexShrink: 0, maxWidth: 260, height: SEAT_BADGE_H }}>
-                    {youBadge}
-                  </View>
-                }
+                showMistakes={chrome.footerTwoRows || width >= 800}
+                layout={chrome.footerTwoRows ? 'two-rows' : 'row'}
+                compact={dense}
+                leading={<View style={{ flexShrink: 0, maxWidth: 260 }}>{youBadge}</View>}
               />
             </View>
           )}

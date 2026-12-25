@@ -63,8 +63,8 @@ export function Scrubber({
         borderTopColor: COLORS.hairline,
         borderTopWidth: 1,
         paddingHorizontal: compact ? 12 : 16,
-        paddingVertical: short ? 4 : compact ? 6 : 10,
-        gap: compact ? 5 : 8,
+        paddingVertical: short ? 2 : compact ? 6 : 10,
+        gap: short ? 3 : compact ? 5 : 8,
       }}
     >
       <ChapterStrip
@@ -83,8 +83,8 @@ export function Scrubber({
           // The negative margin lets a finger use the gaps above and below too.
           style={{
             flex: 1,
-            height: 32,
-            marginVertical: compact ? -7 : -5,
+            height: short ? 24 : 32,
+            marginVertical: short ? -4 : compact ? -7 : -5,
             justifyContent: 'center',
           }}
         >
@@ -351,15 +351,19 @@ function ControlButton({
         opacity: disabled ? 0.5 : 1,
       })}
     >
-      <Text
-        style={{
-          fontSize: primary ? 17 : 13,
-          color: primary ? 'white' : COLORS.ink,
-          fontWeight: '700',
-        }}
-      >
-        {label}
-      </Text>
+      {typeof label === 'string' ? (
+        <Text
+          style={{
+            fontSize: primary ? 17 : 13,
+            color: primary ? 'white' : COLORS.ink,
+            fontWeight: '700',
+          }}
+        >
+          {label}
+        </Text>
+      ) : (
+        label
+      )}
     </Pressable>
   );
 }

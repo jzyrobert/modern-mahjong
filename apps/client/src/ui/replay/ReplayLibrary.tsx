@@ -527,7 +527,7 @@ export function ReplayLibrary() {
                           <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
                             <Text
                               style={{ fontSize: 14, fontWeight: '800', color: MENU.text }}
-                              numberOfLines={1}
+                              numberOfLines={narrow ? 2 : 1}
                             >
                               {title ?? r.sharedMatch(item.id.slice(0, 6))}
                             </Text>

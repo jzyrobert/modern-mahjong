@@ -139,6 +139,13 @@ describe.each([
   });
 });
 
+it('chooses a focused option on Space instead of starting playback', async () => {
+  await show(false);
+  await press(' ', byLabel('Speed 2x'));
+  expect(playback.speed).toBe(2);
+  expect(playback.isPlaying).toBe(false);
+});
+
 it('leaves Space to a focused button, and every key to an open dialog', async () => {
   await show(false);
   await press(' ', byLabel('Step forward'));

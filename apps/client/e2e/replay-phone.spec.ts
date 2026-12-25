@@ -43,6 +43,14 @@ test('sideways, the fullscreen offer leaves the classic player its buttons', asy
     await page.getByLabel(name, { exact: true }).click({ trial: true });
 });
 
+const setLocale = (page: Page, locale: string) =>
+  page.evaluate((l) => {
+    const hatch = globalThis as {
+      __MAHJONG_TEST_GET_STATE__?: () => { setSettings: (p: Record<string, unknown>) => void };
+    };
+    hatch.__MAHJONG_TEST_GET_STATE__!().setSettings({ locale: l });
+  }, locale);
+
 /** Texts inside `root` that lost characters to an ellipsis or a line limit. */
 const cutTexts = (page: Page, root: string) =>
   page.locator(root).evaluate((el) =>
@@ -59,12 +67,7 @@ for (const locale of ['en', 'zh-HK', 'zh-Hans'] as const)
   test(`a narrow phone shows whole names and whole key moments (${locale})`, async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 640 });
     const id = await seedReplay(page);
-    await page.evaluate((l) => {
-      const hatch = globalThis as {
-        __MAHJONG_TEST_GET_STATE__?: () => { setSettings: (p: Record<string, unknown>) => void };
-      };
-      hatch.__MAHJONG_TEST_GET_STATE__!().setSettings({ locale: l });
-    }, locale);
+    await setLocale(page, locale);
     await page.goto(`/replays/${id}?frame=60`);
     const player = page.getByTestId('replay-player');
     await expect(player).toBeVisible({ timeout: 15_000 });
@@ -126,6 +129,39 @@ for (const [width, height] of [
       const timeline = (await page.getByRole('slider', { name: 'Replay timeline' }).boundingBox())!;
       expect(timeline.width).toBeGreaterThan(70);
     });
+
+for (const [width, height] of [
+  [768, 1024],
+  [820, 1180],
+  [1024, 600],
+  [1024, 768],
+  [1280, 800],
+] as const)
+  test(`the 3D player shows everything whole at ${width}x${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const id = await seedReplay(page);
+    await page.addInitScript(() => {
+      (globalThis as { __MAHJONG_TEST_RENDERER__?: string }).__MAHJONG_TEST_RENDERER__ = '3d';
+    });
+    await page.goto(`/replays/${id}?frame=60`);
+    await expect(page.getByTestId('replay-footer')).toBeVisible({ timeout: 20_000 });
+    for (const locale of ['en', 'zh-HK', 'zh-Hans'] as const) {
+      await setLocale(page, locale);
+      await expect(page.locator('html')).toHaveAttribute('lang', locale);
+      expect(await cutTexts(page, '[data-testid="replay-status-pill"]'), locale).toEqual([]);
+      expect(await cutTexts(page, '[data-testid="replay-footer"]'), locale).toEqual([]);
+      for (const name of ['Robert', 'Siu Yin', 'Kwok Fai', 'Mei Ling'])
+        await expect(page.getByText(name, { exact: true })).toBeInViewport({ ratio: 1 });
+      const timeline = (await page.getByRole('slider').boundingBox())!;
+      expect(timeline.width, locale).toBeGreaterThan(250);
+      const footer = (await page.getByTestId('replay-footer').boundingBox())!;
+      for (const control of await page.getByTestId('replay-footer').getByRole('button').all()) {
+        const box = (await control.boundingBox())!;
+        expect(box.x).toBeGreaterThan(footer.x);
+        expect(box.x + box.width).toBeLessThan(footer.x + footer.width);
+      }
+    }
+  });
 
 test('sharing from far down the library says so where the player looks', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 640 });

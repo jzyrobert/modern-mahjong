@@ -9,7 +9,7 @@ import type { Decisions } from './useDecisions';
  * Web keyboard transport: Space (play / pause), Left / Right (one frame),
  * [ and ] (previous / next bookmark), comma and period (previous / next
  * mistake). Ignored while a dialog is open, while typing in a form field or
- * holding a modifier key. Space on a focused button presses that button.
+ * holding a modifier key. Space on a focused control works that control.
  */
 export function useReplayKeys({ previousMistake, nextMistake }: Decisions): void {
   const { togglePlay, step, jumpPrevBookmark, jumpNextBookmark } = usePlayback();
@@ -26,8 +26,10 @@ export function useReplayKeys({ previousMistake, nextMistake }: Decisions): void
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || isEditableEventTarget(e.target)) return;
-      if (isDialogOpen() || (e.key === ' ' && isButton(e.target))) return;
-      const action = actions[e.key];
+      if (isDialogOpen() || (e.key === ' ' && closest(e.target, 'button, [role="button"]'))) return;
+      // react-native-web presses only buttons on Space.
+      const choice = e.key === ' ' && closest(e.target, '[role="radio"], [role="switch"]');
+      const action = choice ? () => choice.click() : actions[e.key];
       if (!action) return;
       e.preventDefault();
       action();
@@ -37,6 +39,6 @@ export function useReplayKeys({ previousMistake, nextMistake }: Decisions): void
   }, [togglePlay, step, jumpPrevBookmark, jumpNextBookmark, previousMistake, nextMistake]);
 }
 
-function isButton(target: EventTarget | null): boolean {
-  return target instanceof Element && target.closest('button, [role="button"]') !== null;
+function closest(target: EventTarget | null, selector: string): HTMLElement | null {
+  return target instanceof Element ? target.closest<HTMLElement>(selector) : null;
 }
