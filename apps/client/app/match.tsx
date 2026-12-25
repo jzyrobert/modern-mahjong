@@ -1,4 +1,4 @@
-import { isLanOrigin } from '@/src/net/transport';
+import { isLanOrigin } from '@/src/net/origin';
 import { useTransport } from '@/src/net/transport-context';
 import { readSoloSnapshot } from '@/src/state/solo-persist';
 import { Match } from '@/src/ui/Match';

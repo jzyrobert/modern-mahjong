@@ -18,6 +18,7 @@ import {
   cloudReplayDeleteResponseSchema,
   publicReplayHeader,
 } from '@mahjong/protocol';
+import { shareOrigin } from '../net/origin';
 import { toHttpHost } from '../net/quick-match';
 import { saveReplayDeleteToken } from './deleteTokens';
 import type { ReplayFrame, ReplayRecord } from './types';
@@ -59,8 +60,6 @@ export type CloudReplayListResult =
     }
   | { ok: false; error: string };
 
-const DEFAULT_PUBLIC_ORIGIN = 'https://modern-mahjong.pages.dev';
-
 export type CloudReplayUploadResult =
   | { ok: true; id: string; shareUrl: string; createdAt: number; deleteToken?: string }
   | { ok: false; error: string };
@@ -88,15 +87,7 @@ export function parseShareParam(search: string): string | null {
 }
 
 export function buildReplayShareUrl(id: string, origin?: string): string {
-  const base =
-    origin && /^https?:\/\//i.test(origin.trim())
-      ? origin.trim().replace(/\/+$/, '')
-      : typeof window !== 'undefined' &&
-          window.location?.origin &&
-          /^https?:\/\//i.test(window.location.origin)
-        ? window.location.origin.replace(/\/+$/, '')
-        : DEFAULT_PUBLIC_ORIGIN;
-  return `${base}/replays?share=${encodeURIComponent(id)}`;
+  return `${shareOrigin(origin)}/replays?share=${encodeURIComponent(id)}`;
 }
 
 /**

@@ -253,20 +253,3 @@ export async function fetchLobbyList(
     return null;
   }
 }
-
-/**
- * True when the page is being served from a private-range LAN IP — i.e.,
- * the user opened a host's QR URL in their browser. We use this to
- * default the lobby UX into "LAN guest" mode.
- */
-export function isLanOrigin(): boolean {
-  if (typeof window === 'undefined') return false;
-  const host = window.location.hostname;
-  if (host === 'localhost' || host === '127.0.0.1') return false;
-  return (
-    /^10\./.test(host) ||
-    /^192\.168\./.test(host) ||
-    /^172\.(1[6-9]|2\d|3[0-1])\./.test(host) ||
-    /\.local$/.test(host)
-  );
-}
