@@ -1,5 +1,4 @@
-import type { GameState, Seat } from '@mahjong/game-logic';
-import type { Tile } from '@mahjong/game-logic';
+import type { Claim, GameState, Seat, Tile } from '@mahjong/game-logic';
 import type { LessonText } from '../../i18n/tutorial';
 
 /**
@@ -78,9 +77,12 @@ export interface LessonStep {
    *  native shells always ring the whole target. */
   targetFocus?: TargetFocus | null;
   completedWhen?: (state: GameState) => boolean;
-  /** The rest of the lesson only works after this discard. Any other tile
-   *  stays in the hand, and the caption says `otherwise`. */
-  onlyDiscard?: { tile: Tile; otherwise: LessonText };
+  /** The claim this step asks for. A player who lets it go is told so and
+   *  offered a restart (`missedStep`), as the tile does not come round again. */
+  claim?: Exclude<Claim['kind'], 'pass'>;
+  /** The rest of the lesson only works after one of these discards. Any other
+   *  tile stays in the hand, and the caption says `otherwise`. */
+  onlyDiscard?: { allows: (tile: Tile) => boolean; otherwise: LessonText };
   /** Optional per-step engine-state injection. Pure transform:
    *  `(state) => nextState`. Fires on step ENTRY, synchronously inside
    *  `useTutorial.advance()` immediately before the `stepIndex` bump,

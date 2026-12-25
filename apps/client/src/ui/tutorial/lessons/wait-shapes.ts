@@ -208,7 +208,7 @@ export const waitShapesLesson: Lesson = {
       },
       targetId: 'own-hand',
       onlyDiscard: {
-        tile: { kind: 'honor', honor: 'W', copy: 0 },
+        allows: (tile) => tile.kind === 'honor' && tile.honor === 'W',
         otherwise: {
           en: 'Keep that tile: this lesson is about the wait you get without the West wind (西). Tap that one, at the end of your hand.',
           'zh-HK': '這隻先留着。這一課要你打走西風來叫糊，請按手牌最尾那隻西風。',

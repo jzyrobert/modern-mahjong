@@ -23,11 +23,8 @@ import { LESSON_COMPLETE } from './_shared';
  *   reactive shape survives the user discarding into one of their
  *   pairs — we just pick a different pair to peng on.
  *
- * If the user's first discard breaks every pair, the lesson hangs
- * gracefully on the "watch the bots" step (same fail mode as
- * `claims.ts`'s no-chi-options branch). The discard caption nudges
- * the user toward an honour tile at the end of their hand to
- * reduce the silent-hang surface.
+ * Either pair has its third copy in a bot's hand, so no first discard
+ * can spoil the lesson.
  */
 export const pengLesson: Lesson = {
   id: 'peng',
@@ -149,6 +146,7 @@ export const pengLesson: Lesson = {
         },
       },
       targetId: 'claim-bar',
+      claim: 'peng',
       // Auto-advance once the claim lands. Same `melds[0]` length
       // predicate as `claims.ts` — it survives future meld shape
       // changes and avoids coupling to a specific meld kind.
@@ -175,8 +173,7 @@ export const pengLesson: Lesson = {
  * at least one bot. Returns the seat to script and the tile to
  * discard. Walks bots in seat order (1 → 2 → 3) so earlier seats
  * fire sooner — the lesson resolves faster when seat 1 is the
- * holder. Falls back to `null` if no pair-and-third combination
- * exists (silent-hang fallback, same as `claims.ts`).
+ * holder. `null` if no pair-and-third combination exists.
  */
 function pickPengTarget(
   userHand: readonly Tile[],

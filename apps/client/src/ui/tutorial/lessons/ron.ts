@@ -16,14 +16,11 @@ import { LESSON_COMPLETE } from './_shared';
  * remaining hand, derives the wait, finds a bot that holds it, and
  * writes that bot's first scripted discard via
  * `globalThis.__MAHJONG_TEST_BOT_SCRIPTS__` — identical mechanism to
- * `claims.ts`. This means whichever winning discard the user picks
- * (HW → wait 1m, or 1m → wait HW), the next bot turn surfaces the
- * wait tile and the user's `<ClaimBar>` shows the gold "Win" button.
+ * `claims.ts`. The next bot turn then surfaces the wait tile and the
+ * user's `<ClaimBar>` shows the gold "Win" button.
  *
- * If the user picks a tile that breaks tenpai entirely, the lesson
- * hangs on the "watch the bots" step (same graceful-fail model as
- * `claims.ts`). The discard caption nudges the user toward the
- * honour tile at the end of their hand.
+ * Any discard but the HW would lose that wait, so `onlyDiscard` keeps
+ * the other tiles in the hand.
  *
  * `faanMin: 0` is pinned by `joinSoloTutorial` so a faan-0 win is
  * legal — the lesson teaches the *shape* of ron, not scoring.
@@ -49,9 +46,6 @@ export const ronLesson: Lesson = {
   setupAfterFirstDiscard: (state) => {
     const userHand = state.hands[0];
     if (shanten({ hand: userHand, exposedMelds: 0, allowSpecial: false }) !== 0) {
-      // User discarded something that didn't leave them tenpai — the
-      // lesson can't engineer a ron from here. Lesson hangs on the
-      // watch step; user can back out and replay.
       return;
     }
     const waits = waitTiles({ hand: userHand, exposedMelds: 0, allowSpecial: false });
@@ -117,7 +111,7 @@ export const ronLesson: Lesson = {
       },
       targetId: 'own-hand',
       onlyDiscard: {
-        tile: { kind: 'honor', honor: 'W', copy: 0 },
+        allows: (tile) => tile.kind === 'honor' && tile.honor === 'W',
         otherwise: {
           en: 'Keep that tile: this lesson is about the wait you get without the West wind (西). Tap that one, at the end of your hand.',
           'zh-HK': '這隻先留着。這一課要你打走西風來叫糊，請按手牌最尾那隻西風。',
@@ -181,6 +175,7 @@ export const ronLesson: Lesson = {
         },
       },
       targetId: 'claim-bar',
+      claim: 'hu',
       // Auto-advance once the hand resolves with seat 0 as the winner
       // off a non-self-draw — i.e. a ron. The win lesson uses the
       // same `lastResult.kind === 'win' && winner === 0` predicate;

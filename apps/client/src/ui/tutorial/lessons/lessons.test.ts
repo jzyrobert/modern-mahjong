@@ -8,20 +8,13 @@ function openingState(lesson: Lesson) {
   return lesson.prepareState?.(state) ?? state;
 }
 
-const guarded = LESSON_ORDER.map((id) => LESSONS[id]!).flatMap((lesson) =>
-  lesson.steps.flatMap(({ onlyDiscard }) => (onlyDiscard ? [{ lesson, onlyDiscard }] : [])),
-);
-
 describe('lessons that need one particular discard', () => {
-  test('are the ones that go on to a rigged wait', () => {
-    expect(guarded.map(({ lesson }) => lesson.id)).toEqual(['ron', 'robbing-kong', 'wait-shapes']);
-  });
-
-  test.each(guarded)(
-    '$lesson.id: that discard leaves the hand waiting for one tile',
-    ({ lesson, onlyDiscard }) => {
-      const hand = openingState(lesson).hands[0];
-      const kept = hand.filter((tile) => !sameFace(tile, onlyDiscard.tile));
+  test.each(['ron', 'robbing-kong', 'wait-shapes'])(
+    '%s: that discard leaves the hand waiting for one tile',
+    (id) => {
+      const lesson = LESSONS[id]!;
+      const { allows } = lesson.steps.find(({ onlyDiscard }) => onlyDiscard)!.onlyDiscard!;
+      const kept = openingState(lesson).hands[0].filter((tile) => !allows(tile));
       expect(kept).toHaveLength(13);
       expect(waitTiles({ hand: kept, exposedMelds: 0, allowSpecial: false })).toHaveLength(1);
     },

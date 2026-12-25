@@ -134,6 +134,7 @@ export const claimsLesson: Lesson = {
         },
       },
       targetId: 'claim-bar',
+      claim: 'chi',
       // Auto-advance once the user actually claims — `melds[0]`
       // grows by one entry when chi is accepted. Prefer length
       // comparison over kind checking; that survives future meld

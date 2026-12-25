@@ -125,7 +125,7 @@ export const robbingKongLesson: Lesson = {
       },
       targetId: 'own-hand',
       onlyDiscard: {
-        tile: { kind: 'honor', honor: 'F', copy: 0 },
+        allows: (tile) => tile.kind === 'honor' && tile.honor === 'F',
         otherwise: {
           en: 'Keep that tile: this lesson is about the wait you get without the Green dragon (發). Tap that one, at the end of your hand.',
           'zh-HK': '這隻先留着。這一課要你打走發財來叫糊，請按手牌最尾那隻發財。',
@@ -173,6 +173,7 @@ export const robbingKongLesson: Lesson = {
         },
       },
       targetId: 'claim-bar',
+      claim: 'hu',
       // Resolution check: the engine finalises the rob inside
       // `resolveAndApply` (declareWin chained with `robbingKong: true`).
       // `lastResult.kind === 'win'` + winner=0 + selfDraw=false is

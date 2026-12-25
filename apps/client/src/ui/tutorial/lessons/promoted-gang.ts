@@ -22,10 +22,10 @@ import { LESSON_COMPLETE } from './_shared';
  * - User discards F (last sorted tile, mirroring the discard caption
  *   convention used by `peng.ts` / `open-gang-claim.ts`).
  *   `setupAfterFirstDiscard` then scripts seat 1's first discard to
- *   pop the third copy of *whichever* pair survived the user's
- *   discard — same reactive shape as `peng.ts`. At this seed the
- *   only pair-with-third-copy combination is 7-pin / seat 1, so the
- *   walk is deterministic.
+ *   pop the third copy of the user's pair — same reactive shape as
+ *   `peng.ts`. At this seed the only pair-with-third-copy
+ *   combination is 7-pin / seat 1, so the walk is deterministic and
+ *   the 7-pins stay in the hand (`onlyDiscard`).
  * - User pengs seat 1's 7-pin → exposed meld `peng[7p,7p,7p]`. User
  *   discards last sorted tile again (N — North-wind singleton).
  * - Seats 1 → 2 → 3 each take their next natural turn (passive bots,
@@ -126,6 +126,14 @@ export const promotedGangLesson: Lesson = {
         },
       },
       targetId: 'own-hand',
+      onlyDiscard: {
+        allows: (tile) => !(tile.kind === 'suit' && tile.suit === 'pin' && tile.rank === 7),
+        otherwise: {
+          en: 'Keep that tile: you need the pair for the peng. Tap another one, such as an honour tile at the end of your hand.',
+          'zh-HK': '這隻先留着，這個對子要留來碰。請按另一隻，例如手牌最尾的番子。',
+          'zh-Hans': '这张先留着，这个对子要留来碰。请点另一张，比如手牌最后的字牌。',
+        },
+      },
       completedWhen: (state) => (state.discards[0]?.length ?? 0) >= 1,
     },
     {
@@ -181,6 +189,7 @@ export const promotedGangLesson: Lesson = {
         },
       },
       targetId: 'claim-bar',
+      claim: 'peng',
       // Auto-advance once a peng meld lands in seat 0's melds. We
       // assert the meld *kind* (rather than just `length >= 1`) so
       // an accidental gang claim — surfaced by the same claim bar
@@ -294,9 +303,8 @@ export const promotedGangLesson: Lesson = {
  * at least one bot. Returns the seat to script and the tile to
  * discard. Walks bots in seat order (1 → 2 → 3) so earlier seats
  * fire sooner — the lesson resolves faster when seat 1 is the
- * holder, which is the engineered case at seed 6755. Falls back
- * to `null` if no pair-and-third combination exists (silent-hang
- * fallback, same as `peng.ts` / `open-gang-claim.ts`).
+ * holder, which is the engineered case at seed 6755. `null` if
+ * no pair-and-third combination exists.
  *
  * Same shape as `peng.ts:pickPengTarget` deliberately — the lesson
  * teaches the *promotion*, not the initial peng, so the peng-setup

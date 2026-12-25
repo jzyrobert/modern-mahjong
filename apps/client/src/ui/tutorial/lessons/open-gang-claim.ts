@@ -25,10 +25,8 @@ import { LESSON_COMPLETE } from './_shared';
  *   *any* face they hold three copies of, then finds the first bot
  *   (seat 1 → 2 → 3) holding the fourth copy and scripts that bot's
  *   first discard via `__MAHJONG_TEST_BOT_SCRIPTS__`. The reactive
- *   shape survives the user discarding into the engineered triple —
- *   if they drop a man-1 we just look for a different triple, and
- *   if none exists the lesson hangs gracefully on the watch step
- *   (same fail mode as `claims.ts` and `peng.ts`).
+ *   shape survives whatever else the user discards; the man-1s
+ *   themselves, their only triple, stay in the hand (`onlyDiscard`).
  * - Per the post-#419 fix, unscripted bot claim windows in tutorials
  *   default to pass, so we don't have to defend against another bot
  *   peng-ing the user's discard before our scripted bot reaches its
@@ -99,6 +97,14 @@ export const openGangClaimLesson: Lesson = {
         },
       },
       targetId: 'own-hand',
+      onlyDiscard: {
+        allows: (tile) => !(tile.kind === 'suit' && tile.suit === 'man' && tile.rank === 1),
+        otherwise: {
+          en: 'Keep that tile: you need all three for the gang. Tap another one, such as an honour tile at the end of your hand.',
+          'zh-HK': '這隻先留着，三隻一樣的都要留來槓。請按另一隻，例如手牌最尾的番子。',
+          'zh-Hans': '这张先留着，三张一样的都要留来杠。请点另一张，比如手牌最后的字牌。',
+        },
+      },
       completedWhen: (state) => (state.discards[0]?.length ?? 0) >= 1,
     },
     {
@@ -151,6 +157,7 @@ export const openGangClaimLesson: Lesson = {
         },
       },
       targetId: 'claim-bar',
+      claim: 'gang',
       // Auto-advance once a `gang-exposed` meld lands in the user's
       // melds slot. Asserting the meld *kind* (rather than just the
       // length) distinguishes this lesson's open-gang outcome from
@@ -178,9 +185,8 @@ export const openGangClaimLesson: Lesson = {
  * Look for a triple (three of a face) in the user's hand whose
  * fourth copy is held by at least one bot. Returns the seat to
  * script and the tile to discard. Walks bots in seat order
- * (1 → 2 → 3) so earlier seats fire sooner. Falls back to `null`
- * if no triple-and-fourth combination exists (silent-hang
- * fallback, same as `peng.ts`).
+ * (1 → 2 → 3) so earlier seats fire sooner. `null` if no
+ * triple-and-fourth combination exists.
  *
  * Skips faces where the user already holds 4 — that would be a
  * concealed gang opportunity, not a claim-bar gang, and there's no

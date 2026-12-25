@@ -552,6 +552,11 @@ short edge is near the breakpoint and the keyboard opens.
   adversarial security/reconnect bursts, and spectator transitions.
   `apps/client/src/ui/ariaChecked.test.ts` ensures every RN Web
   `switch`/`checkbox`/`radio` passes direct `aria-checked`,
+  `apps/client/src/ui/tutorial/lessons/other-moves.test.ts` plays every
+  guided lesson with every move the player could make instead and fails where
+  the card asks for something out of reach (a step that waits for a claim names
+  it in `claim`; a discard the lesson can't survive is refused by
+  `onlyDiscard`),
   `apps/client/src/docs-links.test.ts` verifies relative markdown links
   and concrete inline paths in top-level docs exist on disk, and
   `biome.json` enforces `noExplicitAny: "error"`.
