@@ -361,17 +361,12 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
   );
 
   const PlayButton = resumeMatch ? GlassButton : GoldButton;
-  const playButton = (
-    <PlayButton
-      size={isLandscape ? 'sm' : 'md'}
-      onPress={transport.joinSolo}
-      full={!isLandscape}
-      style={isLandscape ? { flex: 1, minHeight: 40 } : undefined}
-      occlude
-    >
-      {t.playVsBots}
-    </PlayButton>
-  );
+  const mainButton = {
+    size: isLandscape ? 'sm' : 'md',
+    full: !isLandscape,
+    style: isLandscape ? { flex: 1, minHeight: 40 } : undefined,
+    occlude: true,
+  } as const;
 
   const practiceCard = (
     <ModeCard
@@ -392,28 +387,17 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
         offline.
       </Text>
       {isLandscape ? <View style={{ flex: 1 }} /> : null}
-      {resumeMatch ? (
+      <View style={{ gap: 6 }}>
         <View style={{ flexDirection: isLandscape ? 'row' : 'column', gap: 6 }}>
-          <GoldButton
-            size={isLandscape ? 'sm' : 'md'}
-            testID="resume-match-button"
-            onPress={resumeMatch}
-            full={!isLandscape}
-            style={isLandscape ? { flex: 1, minHeight: 40 } : undefined}
-            occlude
-          >
-            {t.resumeMatch}
-          </GoldButton>
-          {playButton}
+          {resumeMatch ? (
+            <GoldButton {...mainButton} testID="resume-match-button" onPress={resumeMatch}>
+              {t.resumeMatch}
+            </GoldButton>
+          ) : null}
+          <PlayButton {...mainButton} onPress={transport.joinSolo}>
+            {t.playVsBots}
+          </PlayButton>
         </View>
-      ) : null}
-      <View
-        style={{
-          flexDirection: isLandscape && !resumeMatch ? 'row' : 'column',
-          gap: 6,
-        }}
-      >
-        {resumeMatch ? null : playButton}
         <View style={{ flexDirection: 'row', gap: 6 }}>
           <GlassButton
             size={isLandscape ? 'sm' : 'md'}

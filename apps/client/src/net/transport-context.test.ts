@@ -358,6 +358,21 @@ describe('TransportProvider', () => {
       expect(useGame.getState().state?.discardOrder).not.toEqual([]);
     });
 
+    it('leaves a recording that hands played after a lesson do not continue', async () => {
+      const match = {
+        state: inPlay(),
+        you: 0 as const,
+        matchCode: 'SOLO',
+        joinKind: 'solo' as const,
+        rules: DEFAULT_RULES,
+      };
+      useRecorder.getState().startMatch(match);
+      useRecorder.getState().saveExplicit(50);
+      await step(() => net.joinSoloTutorial('basics'));
+      useRecorder.getState().startMatch({ ...match, state: { ...inPlay(), seed: 2 } });
+      expect(useRecorder.getState().draft?.frames).toHaveLength(1);
+    });
+
     it('is not a lesson', async () => {
       await step(() => net.joinSoloTutorial('basics'), 60_000);
       expect(useGame.getState().state?.phase).toBe('turn');

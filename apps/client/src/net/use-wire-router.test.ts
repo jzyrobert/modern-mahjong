@@ -106,7 +106,9 @@ describe('useWireRouter', () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     vi.clearAllMocks();
     useGame.getState().reset();
-    useGame.setState((s) => ({ settings: { ...s.settings, locale: 'en' } }));
+    useGame.setState((s) => ({
+      settings: { ...s.settings, locale: 'en', autoRecordReplays: false },
+    }));
     useRecorder.getState().finalizeMatch(false, 50);
     useTutorial.getState().dismiss();
     clearAllReconnectTokens();
@@ -121,6 +123,7 @@ describe('useWireRouter', () => {
     });
     container.remove();
     vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   async function mount(props: HarnessProps) {
@@ -220,6 +223,7 @@ describe('useWireRouter', () => {
 
   it('records each hand as it ends, and a rematch as a match of its own', async () => {
     localStorage.clear();
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
     useGame.setState((s) => ({ settings: { ...s.settings, autoRecordReplays: true } }));
     const { transport, emit } = createMockTransport();
     await mount({
@@ -260,6 +264,7 @@ describe('useWireRouter', () => {
         events: [{ t: 'won', seat: 0, from: 3, ...win }],
       });
     });
+    vi.advanceTimersByTime(0);
     // Nobody left: this is what is there if the app is closed now.
     expect(saved()).toEqual([[8, 'Alice']]);
 
@@ -277,6 +282,7 @@ describe('useWireRouter', () => {
         events: [{ t: 'won', seat: 3, from: 0, ...win }],
       });
     });
+    vi.advanceTimersByTime(0);
     expect(saved()).toEqual([
       [-4, 'Alice'],
       [8, 'Alice'],

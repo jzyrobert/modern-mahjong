@@ -205,42 +205,61 @@ describe('replay recorder', () => {
   });
 
   describe('a match worth keeping', () => {
+    beforeEach(() => vi.useFakeTimers({ now: 1_000_000 }));
+    afterEach(() => vi.useRealTimers());
+
     const drawn = { t: 'drawn-game', reason: 'wall-empty' } as const;
     const resolved = (over: Partial<GameState> = {}) =>
       makeState({ phase: 'resolved', lastResult: { kind: 'draw', reason: 'wall-empty' }, ...over });
+    const saveHand = (autoRecord = true) => {
+      useRecorder.getState().saveHand(autoRecord, 50);
+      vi.advanceTimersByTime(0);
+    };
     /** Record a hand, after which seat 0 stands at `score`, the way the wire router does. */
     const playHand = (seed: number, score: number) => {
-      const { onDelta, saveHand } = useRecorder.getState();
+      const { onDelta } = useRecorder.getState();
       const scoreboard = { 0: score, 1: -score, 2: 0, 3: 0 };
       onDelta([{ t: 'handStarted', seed }], makeState({ seed }));
-      saveHand(true, 50);
+      saveHand();
       onDelta([drawn], resolved({ seed, scoreboard }));
-      saveHand(true, 50);
+      saveHand();
     };
     /** What a closed tab, a reload or a killed app leaves behind. */
     const losePage = () => useRecorder.setState({ draft: null, savedThisMatch: false });
     const saved = () => listHeaders().map((h) => [h.handsPlayed, h.finalScoreboard[0]]);
 
     it('is in the library from the end of its first hand on', () => {
-      const { startMatch, onDelta, saveHand } = useRecorder.getState();
+      const { startMatch, onDelta } = useRecorder.getState();
       startMatch(init());
       onDelta([{ t: 'handStarted', seed: 1 }], makeState({ seed: 1 }));
-      saveHand(true, 50);
+      saveHand();
       expect(listHeaders()).toEqual([]);
       onDelta([drawn], resolved({ seed: 1 }));
-      saveHand(false, 50);
+      saveHand(false);
       expect(listHeaders()).toEqual([]);
-      saveHand(true, 50);
+      saveHand();
       expect(saved()).toEqual([[1, 0]]);
       playHand(2, 8);
       expect(saved()).toEqual([[2, 8]]);
+    });
+
+    it('does not hold up the result of the hand while it is written', () => {
+      const { startMatch, onDelta } = useRecorder.getState();
+      startMatch(init());
+      onDelta([drawn], resolved({ seed: 1 }));
+      const setItem = vi.spyOn(Storage.prototype, 'setItem');
+      useRecorder.getState().saveHand(true, 50);
+      expect(setItem).not.toHaveBeenCalled();
+      setItem.mockRestore();
+      vi.advanceTimersByTime(0);
+      expect(listHeaders()).toHaveLength(1);
     });
 
     it('is written once per hand, and not again when the player leaves right after one', () => {
       useRecorder.getState().startMatch(init());
       playHand(1, 8);
       const setItem = vi.spyOn(Storage.prototype, 'setItem');
-      useRecorder.getState().saveHand(true, 50);
+      saveHand();
       useRecorder.getState().finalizeMatch(true, 50);
       expect(setItem).not.toHaveBeenCalled();
       setItem.mockRestore();
@@ -248,7 +267,6 @@ describe('replay recorder', () => {
     });
 
     it('stays one replay when the page is lost and the match goes on', () => {
-      vi.useFakeTimers({ now: 1_000_000 });
       const { startMatch, onDelta, finalizeMatch } = useRecorder.getState();
       startMatch(init());
       vi.advanceTimersByTime(60_000);
@@ -264,7 +282,6 @@ describe('replay recorder', () => {
       onDelta([drawn], resolved({ seed: 2, scoreboard: { 0: 8, 1: -8, 2: 0, 3: 0 } }));
       playHand(3, 20);
       finalizeMatch(true, 50);
-      vi.useRealTimers();
 
       expect(saved()).toEqual([[3, 20]]);
       // The day in between was not spent playing.
@@ -298,6 +315,28 @@ describe('replay recorder', () => {
       expect(useRecorder.getState().draft?.frames).toHaveLength(1);
     });
 
+    it('is not continued by a later match, even one that was never saved', () => {
+      const { startMatch } = useRecorder.getState();
+      startMatch(init());
+      playHand(1, 8);
+      losePage();
+      startMatch(init());
+      losePage();
+      startMatch({ ...init(), state: makeState({ seed: 2 }) });
+      expect(useRecorder.getState().draft?.frames).toHaveLength(1);
+    });
+
+    it('is not continued after the player decided against saving it', () => {
+      const { startMatch, saveExplicit, discardThisMatch } = useRecorder.getState();
+      startMatch({ ...init(), state: makeState({ seed: 1 }) });
+      saveExplicit(50);
+      discardThisMatch();
+      losePage();
+      startMatch({ ...init(), state: makeState({ seed: 2 }) });
+      expect(useRecorder.getState().savedThisMatch).toBe(false);
+      expect(useRecorder.getState().draft?.frames).toHaveLength(1);
+    });
+
     it('is left out when it never got past the waiting room', () => {
       const { startMatch, onDelta, finalizeMatch } = useRecorder.getState();
       startMatch(init());
@@ -315,7 +354,7 @@ describe('replay recorder', () => {
 
       const finishMatch = () => {
         useRecorder.getState().startMatch({ ...init(), rules, players });
-        const { onDelta, saveHand } = useRecorder.getState();
+        const { onDelta } = useRecorder.getState();
         const lastResult: HandResult = {
           kind: 'win',
           winner: 0,
@@ -332,7 +371,7 @@ describe('replay recorder', () => {
           [{ t: 'won', seat: winner, ...win }],
           resolved({ ...lastDeal, seed: 4, lastResult, scoreboard }),
         );
-        saveHand(true, 50);
+        saveHand();
       };
 
       it('keeps its own result, and the rematch gets a replay of its own', () => {

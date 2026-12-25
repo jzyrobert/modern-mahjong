@@ -839,7 +839,7 @@ const EN: MessageCatalog = {
   replayNotSavedNotice:
     'The replay of that match was not saved because storage is full or blocked. Deleting old replays makes room.',
   replayPartlySavedNotice:
-    'The replay of that match stops where you last saved it, because storage is full. Deleting old replays makes room.',
+    'The replay of that match stops where it was last saved, because storage is full. Deleting old replays makes room.',
   calcSituationalLabel: 'Situational bonuses',
   calcLastTile: 'Last tile',
   calcRobbingKong: 'Robbing kong',
@@ -1261,7 +1261,7 @@ const ZH_HK: MessageCatalog = {
   replaysImportCorruptCompactError: '壓縮回放檔案已損毀或格式無效。',
   replayNotSavedNotice: '儲存空間已滿或被封鎖，剛才那場對局的回放未能儲存。刪除舊回放可騰出空間。',
   replayPartlySavedNotice:
-    '儲存空間已滿，剛才那場對局的回放只保留到你上次儲存為止。刪除舊回放可騰出空間。',
+    '儲存空間已滿，剛才那場對局的回放只保留到上次儲存為止。刪除舊回放可騰出空間。',
   calcSituationalLabel: '特殊條件',
   calcLastTile: '海底 / 河底',
   calcRobbingKong: '搶槓',
@@ -1681,7 +1681,7 @@ const ZH_HANS: MessageCatalog = {
   replaysImportCorruptCompactError: '压缩回放文件已损坏或格式无效。',
   replayNotSavedNotice: '存储空间已满或被禁用，刚才那场对局的回放未能保存。删除旧回放可腾出空间。',
   replayPartlySavedNotice:
-    '存储空间已满，刚才那场对局的回放只保留到你上次保存为止。删除旧回放可腾出空间。',
+    '存储空间已满，刚才那场对局的回放只保留到上次保存为止。删除旧回放可腾出空间。',
   calcSituationalLabel: '特殊条件',
   calcLastTile: '海底 / 河底',
   calcRobbingKong: '抢杠',

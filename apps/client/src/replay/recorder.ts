@@ -38,8 +38,9 @@ import { announceUnsavedReplay } from './unsavedNotice';
  *    tear-down.
  *
  * We deliberately don't rewrite the on-disk record on every delta:
- * each write encodes the whole match again, which takes some 0.1 s after
- * 16 hands on a desktop machine and several times that on a phone.
+ * each write encodes the whole match again. After 16 hands that takes some
+ * 0.1 s in a desktop browser, and up to ten times as long where JavaScript
+ * is not compiled, as in the Android app.
  *
  * If no trigger fires, the draft is discarded on tear-down — no
  * disk usage from a session the user didn't ask to keep.
@@ -94,7 +95,8 @@ interface RecorderStore {
   saveExplicit: (quota: number) => boolean;
 
   /** Persist the draft if the last frame ended a hand and autoRecord OR explicit
-   *  save asks for it. Silent when there is no room: `finalizeMatch` reports that. */
+   *  save asks for it, once the result of the hand is rendered. Silent when there
+   *  is no room: `finalizeMatch` reports that. */
   saveHand: (autoRecord: boolean, quota: number) => void;
 
   /** Discard a previously-saved replay (user changed their mind). */
@@ -286,7 +288,10 @@ export const useRecorder = create<RecorderStore>((set, get) => ({
     const cur = get().draft;
     if (!cur || !(autoRecord || get().savedThisMatch)) return;
     const handEnded = cur.frames.at(-1)?.events.some((e) => e.t === 'won' || e.t === 'drawn-game');
-    if (handEnded && cur.frames.length > cur.savedFrames) write(cur, quota);
+    if (!handEnded) return;
+    setTimeout(() => {
+      if (cur.frames.length > cur.savedFrames) write(cur, quota);
+    }, 0);
   },
 
   discardThisMatch: () => {

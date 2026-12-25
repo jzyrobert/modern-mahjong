@@ -897,7 +897,7 @@ function AutoRecordRibbon({ enabled, onToggle }: { enabled: boolean; onToggle: (
         </Text>
         <Text style={[TYPE.small, { marginTop: 2 }]}>
           {enabled
-            ? 'On — saves every match on teardown. Oldest replays prune past quota.'
+            ? 'On — saves every match after each hand. Oldest replays prune past quota.'
             : 'Off — save matches manually from the in-match menu.'}
         </Text>
       </View>
