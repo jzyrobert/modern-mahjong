@@ -33,9 +33,6 @@ const h = (honor: 'E' | 'S' | 'W' | 'N' | 'Z' | 'F' | 'B', copy: 0 | 1 | 2 | 3 =
   copy,
 });
 
-/** Hand evaluations in one look-ahead: the shanten of 14 discards and of 34 draws after each. */
-const ONE_LOOK_AHEAD = 14 * 35;
-
 function turnState(hand: Tile[], overrides?: Partial<GameState>): GameState {
   return {
     ...emptyState(DEFAULT_RULES),
@@ -484,7 +481,8 @@ describe('analyzeClaimDecision & trajectory includeClaims/keyMoments', () => {
     expect(evaluations).toBeLessThan(1.5 * inQuarters);
 
     const decisions = summary.decisions.length + summary.claimDecisions.length;
-    expect(evaluations / decisions).toBeLessThan(ONE_LOOK_AHEAD);
+    // One decision takes about 90, so doing the work twice is over the limit.
+    expect(evaluations / decisions).toBeLessThan(150);
   });
 });
 
@@ -1127,6 +1125,7 @@ describe('compareClaimDecision', () => {
     expect(r2).toEqual(r1);
     expect(r1.optimal.tenpaiGrade?.totalLiveCopies).toBe(8);
 
-    expect(evaluations).toBeLessThan(ONE_LOOK_AHEAD);
+    // The shanten of 14 discards and of 34 draws after each. A second draw would multiply it by 34.
+    expect(evaluations).toBeLessThan(14 * 35);
   });
 });
