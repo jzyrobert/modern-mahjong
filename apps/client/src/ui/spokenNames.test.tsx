@@ -13,6 +13,7 @@ import { LobbyGlass } from '../three/table/hud/LobbyGlass';
 import { SeatPiles } from '../three/table/hud/SeatPiles';
 import { Modal } from './Modal';
 import { Tile } from './Tile';
+import { ReferenceDetailModal } from './learn/ReferenceDetailModal';
 import { GameLog } from './match/GameLog';
 import { GameStatusBar } from './match/GameStatusBar';
 import { LobbyAccordion } from './match/LobbyAccordion';
@@ -278,7 +279,7 @@ test('a hidden gang is read out once, not as four backs', async () => {
 
 test('the lesson progress bar says what it measures', async () => {
   await show(<LessonProgress done={0} total={12} />);
-  expect(labels('[role="progressbar"]')).toEqual([expect.stringMatching(/\w/)]);
+  expect(labels('[role="progressbar"]')).toEqual(['0/12 lessons']);
 });
 
 test.each([
@@ -291,6 +292,13 @@ test.each([
     </Dialog>,
   );
   expect(labels('[aria-modal]')).toEqual(['Settings']);
+});
+
+test('the close-up of a tile is one dialog, named after the tile', async () => {
+  await show(
+    <ReferenceDetailModal face="E" faces={['E']} onSelectFace={() => {}} onClose={() => {}} />,
+  );
+  expect(labels('[aria-modal]')).toEqual(['East wind']);
 });
 
 test('the side menu is one dialog, named after its title', async () => {

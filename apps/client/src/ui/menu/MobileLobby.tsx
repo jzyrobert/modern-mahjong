@@ -736,7 +736,7 @@ function AppBar({
 }
 
 /** Stats and Settings as bare icons, where the bar has no room for labels. */
-function AppBarIconButtons({
+export function AppBarIconButtons({
   onOpenStats,
   onOpenSettings,
 }: {

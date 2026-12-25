@@ -79,7 +79,6 @@ export function LearnMahjongCta({
             { color: MENU.text2 },
             compact ? { fontSize: 11, lineHeight: 15 } : null,
           ]}
-          numberOfLines={1}
         >
           {context}
         </Text>

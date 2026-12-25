@@ -309,6 +309,7 @@ export function ReferenceDetailModal({
 
   return (
     <RNModal
+      aria-label={name}
       visible
       transparent
       animationType="fade"

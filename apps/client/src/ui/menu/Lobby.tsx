@@ -29,13 +29,13 @@ import { PersonalStatsModal } from '../stats/PersonalStatsModal';
 import { useRefusal } from '../useRefusal';
 import { useStableViewportHeight } from '../useStableViewportHeight';
 import { HeroBandSlot } from './HeroBandSlot';
-import { LearnMahjongCta, TileReferenceButton } from './LearnCtas';
+import { AppBarTilesButton, LearnMahjongCta, TileReferenceButton } from './LearnCtas';
 import { LessonGrid, LessonProgress, useLessonItems, useLessonProgressLabel } from './LessonPicker';
 import { LobbyBackdrop } from './LobbyBackdrop';
 import { BrandMark, IdentityPill, TitleBlock } from './LobbyHeader';
 import { LobbyPreview } from './LobbyPreview';
 import { GlassButton, GoldButton, MenuTextField, Pill } from './MenuButtons';
-import { MobileLobby, useIsPhoneViewport } from './MobileLobby';
+import { AppBarIconButtons, MobileLobby, useIsPhoneViewport } from './MobileLobby';
 import { Columns, ModeCard } from './ModeCard';
 import { Reveal } from './Reveal';
 import {
@@ -185,6 +185,8 @@ function DesktopLobby() {
   // scrolled, on the LAN card's copy — host it in this header instead
   // (it claims the root instance while mounted).
   const inlinePrompt = Platform.OS === 'web' && height < 600;
+  // Below this the labels of the header buttons don't fit beside the name.
+  const compactHeader = width < (inlinePrompt ? 960 : 760);
   // Reserve the upper ~38 % for the hero: the title block sits at the
   // top of this band and the fan renders in the measured slot below it
   // (`HeroBandSlot` — the 3D rack is fitted into that slot). Together
@@ -447,37 +449,69 @@ function DesktopLobby() {
                 gap: 12,
               }}
             >
-              <BrandMark size={26} />
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minWidth: 0 }}>
+              {compactHeader ? null : <BrandMark size={26} />}
+              <View
+                testID="lobby-header"
+                style={{
+                  flex: 1,
+                  flexDirection: 'row',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'flex-end',
+                  gap: 10,
+                }}
+              >
                 {inlinePrompt ? <FullscreenPrompt inline /> : null}
-                <TileReferenceButton />
-                <GlassButton
-                  size="md"
-                  testID="lobby-stats-button"
-                  accessibilityLabel={t.personalStatsTitle}
-                  icon={<TrophyIcon size={15} color={MENU.goldHi} />}
-                  onPress={() => setStatsOpen(true)}
-                  style={{ paddingHorizontal: 12 }}
+                {compactHeader ? (
+                  <>
+                    <AppBarTilesButton />
+                    <AppBarIconButtons
+                      onOpenStats={() => setStatsOpen(true)}
+                      onOpenSettings={() => setSettingsOpen(true)}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <TileReferenceButton />
+                    <GlassButton
+                      size="md"
+                      testID="lobby-stats-button"
+                      accessibilityLabel={t.personalStatsTitle}
+                      icon={<TrophyIcon size={15} color={MENU.goldHi} />}
+                      onPress={() => setStatsOpen(true)}
+                      style={{ paddingHorizontal: 12 }}
+                    >
+                      {t.stats}
+                    </GlassButton>
+                    <GlassButton
+                      size="md"
+                      testID="lobby-settings-button"
+                      accessibilityLabel={t.settings}
+                      icon={<SettingsIcon size={15} color={MENU.text2} />}
+                      onPress={() => setSettingsOpen(true)}
+                      style={{ paddingHorizontal: 12 }}
+                    >
+                      {t.settings}
+                    </GlassButton>
+                  </>
+                )}
+                <View
+                  style={
+                    compactHeader
+                      ? { flexDirection: 'row', flexGrow: 1, flexBasis: 180, maxWidth: 280 }
+                      : null
+                  }
                 >
-                  {t.stats}
-                </GlassButton>
-                <GlassButton
-                  size="md"
-                  testID="lobby-settings-button"
-                  accessibilityLabel={t.settings}
-                  icon={<SettingsIcon size={15} color={MENU.text2} />}
-                  onPress={() => setSettingsOpen(true)}
-                  style={{ paddingHorizontal: 12 }}
-                >
-                  {t.settings}
-                </GlassButton>
-                <IdentityPill
-                  name={name}
-                  onChangeName={(v) => {
-                    setName(v);
-                    setDisplayName(v);
-                  }}
-                />
+                  <IdentityPill
+                    compact={compactHeader}
+                    grow={compactHeader}
+                    name={name}
+                    onChangeName={(v) => {
+                      setName(v);
+                      setDisplayName(v);
+                    }}
+                  />
+                </View>
               </View>
             </View>
             <View style={{ alignItems: 'center', marginTop: 26 }}>
