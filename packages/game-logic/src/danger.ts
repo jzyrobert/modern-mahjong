@@ -1,7 +1,7 @@
 import type { Meld } from './hand.js';
 import { ALL_FACES } from './heuristic.js';
 import { type GameState, SEATS, type Seat } from './state.js';
-import { type Suit, type Tile, faceKey } from './tiles.js';
+import { type Suit, type Tile, faceKey, tileId } from './tiles.js';
 
 export type DangerTier = 0 | 1 | 2 | 3;
 
@@ -48,7 +48,10 @@ export interface OpponentThreatInfo {
   level: number;
   /** Suspected single-suit flush if opponent's exposed melds point to one suit. */
   flushSuit: Suit | null;
-  /** Face keys (0..33) already discarded by this opponent (100% genbutsu). */
+  /**
+   * Face keys (0..33) already discarded by this opponent. A safer throw, not a certain one: the
+   * rules let a player win on a tile they discarded earlier.
+   */
   genbutsu: ReadonlySet<number>;
 }
 
@@ -96,7 +99,10 @@ export interface DiscardDangerMap {
 export interface FrameDangerSummary {
   viewerSeat: Seat;
   wallRemaining: number;
-  /** Danger assessment for the frame's latest discard (`null` before any discard occurs). */
+  /**
+   * Danger of the latest discard to the player who made it, rated on the table as it stood before
+   * the tile landed (`null` before any discard occurs).
+   */
   lastDiscardDanger: TileDangerAssessment | null;
   /** Up to 5 highest-risk non-safe tile faces, ordered highest danger first. */
   highestRiskFaces: TileDangerAssessment[];
@@ -477,9 +483,7 @@ export function summarizeFrameDanger(state: GameState, viewerSeat: Seat): FrameD
   const ctx = dangerContextFromState(state, viewerSeat);
   const latestDiscard =
     state.lastDiscard ?? state.discardOrder[state.discardOrder.length - 1] ?? null;
-  const lastDiscardDanger = latestDiscard
-    ? (map.byFace[faceKey(latestDiscard.tile)] ?? null)
-    : null;
+  const lastDiscardDanger = latestDiscard ? assessMadeDiscard(ctx, latestDiscard) : null;
 
   const highestRiskFaces = map.byFace
     .filter((a) => a.danger >= 1 && a.score > 0)
@@ -514,6 +518,25 @@ export function summarizeFrameDanger(state: GameState, viewerSeat: Seat): FrameD
     activeThreats,
     opponentThreats,
   };
+}
+
+function assessMadeDiscard(
+  ctx: DangerContextInput,
+  { tile, from }: { tile: Tile; from: Seat },
+): TileDangerAssessment {
+  const id = tileId(tile);
+  const before: DangerContextInput = {
+    ...ctx,
+    seat: from,
+    // The viewer cannot see the tiles of another player's concealed gang.
+    melds:
+      from === ctx.seat
+        ? ctx.melds
+        : { ...ctx.melds, [from]: ctx.melds[from].filter((m) => m.kind !== 'gang-concealed') },
+    discards: { ...ctx.discards, [from]: ctx.discards[from].filter((d) => tileId(d) !== id) },
+    discardOrder: ctx.discardOrder.filter((d) => tileId(d.tile) !== id),
+  };
+  return evaluateTileDangerWithCache(tile, before, createDangerEvaluationCache(before));
 }
 
 function buildOpponentThreatEstimateFromContext(

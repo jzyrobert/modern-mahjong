@@ -28,7 +28,7 @@ interface PerfSnapshot {
 
 interface DebugSnapshot {
   flights: number;
-  tiles: { id: number; zone: string | null }[];
+  tiles: { id: number; zone: string | null; back: boolean }[];
   /** What the latest `sync` did (see `ReplayTable3D`). */
   lastSync: { snapped: boolean; flights: number } | null;
 }
@@ -78,19 +78,19 @@ function collectErrors(page: Page): string[] {
 }
 
 /** Save the two fixture matches from the library page (where the hatch lives). */
-async function seedLibrary(page: Page) {
+async function seedLibrary(page: Page, options: { online?: boolean } = {}) {
   await page.goto('/replays');
   await expect(page.getByRole('heading', { name: 'Replays' })).toBeVisible({ timeout: 20_000 });
-  await page.evaluate(() => {
+  await page.evaluate((opts) => {
     const build = (
       globalThis as {
         __MAHJONG_TEST_REPLAY_FIXTURE__?: (o: Record<string, unknown>) => string;
       }
     ).__MAHJONG_TEST_REPLAY_FIXTURE__;
     if (!build) throw new Error('replay fixture hatch missing');
-    build({ seed: 5, hands: 2 });
+    build({ seed: 5, hands: 2, ...opts });
     build({ seed: 11, hands: 1, startedAt: Date.now() - 3 * 86_400_000 });
-  });
+  }, options);
 }
 
 async function debug(page: Page): Promise<DebugSnapshot | null> {
@@ -326,6 +326,32 @@ test('desktop: scrubbing springs the tiles and the point of view re-seats the ca
   expect(await paperSurfaces(page, 'replay-route-glass')).toEqual([]);
   expectBudget(await readPerf(page));
   expect(errors, 'console / page errors').toEqual([]);
+});
+
+test('online recording: hands it never saw show their backs until the hand is over', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 412, height: 700 });
+  await seedLibrary(page, { online: true });
+  /** Tiles of a zone with their face up, and in all. */
+  const faceUp = async (zone: string) => {
+    const tiles = (await debug(page))!.tiles.filter((t) => t.zone === zone);
+    return [tiles.filter((t) => !t.back).length, tiles.length];
+  };
+  await openPlayer(page, `?frame=${MID_FRAME}`);
+  const [ownFaces, ownTiles] = await faceUp('hand');
+  expect(ownFaces).toBe(ownTiles);
+  expect((await faceUp('oppHand'))[0]).toBe(0);
+
+  await page.getByLabel('POV W').click();
+  await expect(page.getByTestId('replay-player')).toHaveAttribute('data-pov', '2');
+  await waitSettled(page);
+  expect((await faceUp('hand'))[0]).toBe(0);
+
+  await openPlayer(page, '?frame=end');
+  const [shownFaces, shownTiles] = await faceUp('oppHand');
+  expect(shownTiles).toBeGreaterThan(0);
+  expect(shownFaces).toBe(shownTiles);
 });
 
 test('landscape: the chrome cluster keeps clear of the fullscreen prompt', async ({ page }) => {

@@ -77,9 +77,9 @@ export const THREAT_PRESSURE_META: Record<
 };
 
 const LEVEL_LABELS: Record<Locale, Record<DangerLevel, string>> = {
-  en: { safe: 'Safe', low: 'Low', medium: 'Medium', high: 'High' },
-  'zh-HK': { safe: '安全', low: '低危', medium: '中危', high: '高危' },
-  'zh-Hans': { safe: '安全', low: '低危', medium: '中危', high: '高危' },
+  en: { safe: 'Very low', low: 'Low', medium: 'Medium', high: 'High' },
+  'zh-HK': { safe: '極低危', low: '低危', medium: '中危', high: '高危' },
+  'zh-Hans': { safe: '极低危', low: '低危', medium: '中危', high: '高危' },
 };
 
 const PRESSURE_LABELS: Record<Locale, Record<ThreatPressureLevel, string>> = {
@@ -129,27 +129,27 @@ const REASON_LABELS: Record<Locale, Record<DangerReason, string>> = {
     genbutsu: 'Genbutsu',
     'all-copies-visible': 'All copies visible',
     'recent-pass': 'Recent pass',
-    'suji-safe': 'Suji safe',
+    'suji-safe': 'Suji (safer)',
     'exposed-flush-threat': 'Exposed flush threat',
     'multi-meld-threat': 'Multi-meld threat',
     'late-middle-tile': 'Late middle tile',
     'live-honor': 'Live honor',
   },
   'zh-HK': {
-    genbutsu: '現物安全',
+    genbutsu: '現物較安全',
     'all-copies-visible': '四張已現',
-    'recent-pass': '剛過安全',
-    'suji-safe': '筋牌安全',
+    'recent-pass': '剛過較安全',
+    'suji-safe': '筋牌較安全',
     'exposed-flush-threat': '副露染手威脅',
     'multi-meld-threat': '多副露威脅',
     'late-middle-tile': '終局中張',
     'live-honor': '生張字牌',
   },
   'zh-Hans': {
-    genbutsu: '现物安全',
+    genbutsu: '现物较安全',
     'all-copies-visible': '四张已现',
-    'recent-pass': '刚过安全',
-    'suji-safe': '筋牌安全',
+    'recent-pass': '刚过较安全',
+    'suji-safe': '筋牌较安全',
     'exposed-flush-threat': '副露染手威胁',
     'multi-meld-threat': '多副露威胁',
     'late-middle-tile': '终局中张',
@@ -189,12 +189,21 @@ function hasSafetyReason(entry: TileDangerAssessment): boolean {
 /**
  * Compute a per-frame Discard Danger Heatmap snapshot for `viewerSeat` by
  * delegating directly to `summarizeFrameDanger` from `@mahjong/game-logic`.
+ * `handShown` is false when the recording hides that seat's tiles, in which
+ * case its concealed gangs hold placeholders and are left out.
  */
 export function buildReplayDangerSnapshot(
   state: GameState,
   viewerSeat: Seat,
+  handShown: boolean,
 ): ReplayDangerSnapshot {
-  const summary = summarizeFrameDanger(state, viewerSeat);
+  const melds = handShown
+    ? state.melds
+    : {
+        ...state.melds,
+        [viewerSeat]: state.melds[viewerSeat].filter((m) => m.kind !== 'gang-concealed'),
+      };
+  const summary = summarizeFrameDanger({ ...state, melds }, viewerSeat);
   // Before a hand is dealt (`phase === 'waiting'`), `state.wall` is empty —
   // avoid flagging spurious late-wall danger on pre-deal frame 0.
   if (state.phase === 'waiting') {

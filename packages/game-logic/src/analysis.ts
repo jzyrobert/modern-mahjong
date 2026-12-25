@@ -17,6 +17,7 @@ import {
   waitTiles,
   yakuhaiPairCount,
 } from './heuristic.js';
+import { claimAnswerBetween, recordedSeats, splitFramesByHand } from './replay-frames.js';
 import {
   type WaitShapeInfo,
   type WaitShapeKind,
@@ -759,12 +760,20 @@ export function analyzeClaimDecision(
     const fits = claimFitsFaanTarget(state, seat, 'gang', discardedTile, after);
     const deadPenalty = sh >= 0 && uk === 0 ? -40 : 0;
     const yakuhaiBonus = isYakuhaiFace(discardedTile, yakuhai) ? 10 : 0;
+    // The extra draw outweighs the gap still graded 'optimal' below, so a pung that leaves the
+    // same hand counts as second best.
+    const replacementDrawBonus = 3;
     options.push({
       claim: { kind: 'gang' },
       shanten: sh,
       ukeire: uk,
       utility:
-        -sh * 30 + Math.min(uk, 24) * 1.2 + yakuhaiBonus + 2 + (fits ? 0 : -24) + deadPenalty,
+        -sh * 30 +
+        Math.min(uk, 24) * 1.2 +
+        yakuhaiBonus +
+        replacementDrawBonus +
+        (fits ? 0 : -24) +
+        deadPenalty,
       fitsFaanStrategy: fits,
     });
   }
@@ -1185,14 +1194,18 @@ function evaluateClaimSnapshot(
 /**
  * Analyze every discard (and optionally every non-trivial claim window) made
  * by `seat` across a sequence of replay frames, returning per-decision grades,
- * weighted accuracy %, worst-first blunders, and top replay `keyMoments`.
+ * weighted accuracy %, worst-first blunders, and top replay `keyMoments`. Hands in which the
+ * recording hides `seat`'s tiles are left out.
  */
 export function analyzeHandTrajectory(
-  frames: readonly ReplayFrameLike[],
+  recording: readonly ReplayFrameLike[],
   seat: Seat,
   options?: TrajectoryOptions,
 ): HandTrajectorySummary {
   const includeClaims = options?.includeClaims === true;
+  const frames = splitFramesByHand(recording)
+    .filter((hand) => recordedSeats(hand).includes(seat))
+    .flat();
   const decisions: TrajectoryDecision[] = [];
   const claimDecisions: TrajectoryClaimDecision[] = [];
   const counts: Record<DecisionGrade, number> = {
@@ -1201,7 +1214,6 @@ export function analyzeHandTrajectory(
     inaccuracy: 0,
     mistake: 0,
   };
-  const analyzedClaimWindows = new Set<number>();
   let firstTenpaiMoment: KeyMoment | null = null;
 
   for (let i = 1; i < frames.length; i++) {
@@ -1235,48 +1247,11 @@ export function analyzeHandTrajectory(
     }
 
     // 2. Optional claim decision analysis.
-    if (
-      includeClaims &&
-      prev.state.phase === 'awaitingClaims' &&
-      prev.state.lastDiscard &&
-      prev.state.lastDiscard.from !== seat
-    ) {
-      const windowId = prev.state.discardOrder.length;
-      if (
-        !analyzedClaimWindows.has(windowId) &&
-        prev.state.pendingClaims?.submitted[seat] === undefined
-      ) {
-        const legal = legalClaimsFor(prev.state, seat);
-        const canWin = canScoredHu(prev.state, seat, prev.state.lastDiscard.tile);
-        if (canWin || legal.length > 1) {
-          let actualClaim: Claim | null = null;
-          const newlySubmitted = curr.state.pendingClaims?.submitted[seat];
-          if (newlySubmitted) {
-            actualClaim = newlySubmitted;
-          } else if (curr.state.phase !== 'awaitingClaims') {
-            const wonEvt = curr.events.find((e) => e.t === 'won' && e.seat === seat && !e.selfDraw);
-            const resolvedEvt = curr.events.find((e) => e.t === 'claimsResolved');
-            if (wonEvt) {
-              actualClaim = { kind: 'hu' };
-            } else if (
-              resolvedEvt &&
-              resolvedEvt.t === 'claimsResolved' &&
-              resolvedEvt.result.kind === 'win' &&
-              resolvedEvt.result.seat === seat
-            ) {
-              actualClaim = resolvedEvt.result.claim;
-            } else {
-              actualClaim = { kind: 'pass' };
-            }
-          }
-          if (actualClaim) {
-            analyzedClaimWindows.add(windowId);
-            const analysis = analyzeClaimDecision(prev.state, seat, actualClaim);
-            claimDecisions.push({ seq: curr.seq, analysis });
-            counts[analysis.grade]++;
-          }
-        }
-      }
+    const actualClaim = includeClaims ? claimAnswerBetween(prev, curr, seat) : null;
+    if (actualClaim) {
+      const analysis = analyzeClaimDecision(prev.state, seat, actualClaim);
+      claimDecisions.push({ seq: curr.seq, analysis });
+      counts[analysis.grade]++;
     }
   }
 
@@ -1423,100 +1398,23 @@ export function buildDecisionHeatmap(
 }
 
 /**
- * Compute per-seat decision accuracy across all 4 seats in a single pass over
- * `frames` so replay viewers can compare every player's play quality at once.
+ * Decision accuracy of every seat whose tiles are in the recording, so replay viewers can
+ * compare each player's play quality at once.
  */
 export function compareSeatAccuracy(
   frames: readonly ReplayFrameLike[],
   options?: TrajectoryOptions,
 ): SeatAccuracyEntry[] {
-  const includeClaims = options?.includeClaims === true;
-  const perSeat: Record<Seat, Record<DecisionGrade, number>> = {
-    0: { optimal: 0, good: 0, inaccuracy: 0, mistake: 0 },
-    1: { optimal: 0, good: 0, inaccuracy: 0, mistake: 0 },
-    2: { optimal: 0, good: 0, inaccuracy: 0, mistake: 0 },
-    3: { optimal: 0, good: 0, inaccuracy: 0, mistake: 0 },
-  };
-  const analyzedClaimWindows: Record<Seat, Set<number>> = {
-    0: new Set(),
-    1: new Set(),
-    2: new Set(),
-    3: new Set(),
-  };
-
-  for (let i = 1; i < frames.length; i++) {
-    const prev = frames[i - 1]!;
-    const curr = frames[i]!;
-
-    // 1. Discard decision for the active turn seat.
-    if (prev.state.phase === 'turn' && prev.state.hasDrawn) {
-      const seat = prev.state.turn;
-      const discarded = curr.events.find((e) => e.t === 'discarded' && e.seat === seat);
-      if (
-        discarded &&
-        discarded.t === 'discarded' &&
-        prev.state.hands[seat].some((t) => sameFace(t, discarded.tile))
-      ) {
-        const analysis = analyzeDiscardDecision(prev.state, seat, discarded.tile);
-        perSeat[seat][analysis.grade]++;
-      }
-    }
-
-    // 2. Optional claim decisions for non-discarder seats.
-    if (includeClaims && prev.state.phase === 'awaitingClaims' && prev.state.lastDiscard) {
-      const windowId = prev.state.discardOrder.length;
-      const discardFrom = prev.state.lastDiscard.from;
-      const discardTile = prev.state.lastDiscard.tile;
-      for (const seat of SEATS) {
-        if (seat === discardFrom) continue;
-        if (analyzedClaimWindows[seat].has(windowId)) continue;
-        if (prev.state.pendingClaims?.submitted[seat] !== undefined) continue;
-
-        const legal = legalClaimsFor(prev.state, seat);
-        const canWin = canScoredHu(prev.state, seat, discardTile);
-        if (!canWin && legal.length <= 1) continue;
-
-        let actualClaim: Claim | null = null;
-        const newlySubmitted = curr.state.pendingClaims?.submitted[seat];
-        if (newlySubmitted) {
-          actualClaim = newlySubmitted;
-        } else if (curr.state.phase !== 'awaitingClaims') {
-          const wonEvt = curr.events.find((e) => e.t === 'won' && e.seat === seat && !e.selfDraw);
-          const resolvedEvt = curr.events.find((e) => e.t === 'claimsResolved');
-          if (wonEvt) {
-            actualClaim = { kind: 'hu' };
-          } else if (
-            resolvedEvt &&
-            resolvedEvt.t === 'claimsResolved' &&
-            resolvedEvt.result.kind === 'win' &&
-            resolvedEvt.result.seat === seat
-          ) {
-            actualClaim = resolvedEvt.result.claim;
-          } else {
-            actualClaim = { kind: 'pass' };
-          }
-        }
-        if (actualClaim) {
-          analyzedClaimWindows[seat].add(windowId);
-          const analysis = analyzeClaimDecision(prev.state, seat, actualClaim);
-          perSeat[seat][analysis.grade]++;
-        }
-      }
-    }
-  }
-
-  return SEATS.map((seat) => {
-    const c = perSeat[seat];
-    const total = c.optimal + c.good + c.inaccuracy + c.mistake;
-    const weighted = c.optimal * 1 + c.good * 0.75 + c.inaccuracy * 0.35;
-    const accuracyPct = total === 0 ? 100 : Math.round((weighted / total) * 100);
+  const recorded = new Set(splitFramesByHand(frames).flatMap((hand) => recordedSeats(hand)));
+  return SEATS.filter((seat) => recorded.has(seat)).map((seat) => {
+    const { counts, accuracyPct } = analyzeHandTrajectory(frames, seat, options);
     return {
       seat,
-      decisions: total,
-      optimal: c.optimal,
-      good: c.good,
-      inaccuracy: c.inaccuracy,
-      blunders: c.mistake,
+      decisions: counts.optimal + counts.good + counts.inaccuracy + counts.mistake,
+      optimal: counts.optimal,
+      good: counts.good,
+      inaccuracy: counts.inaccuracy,
+      blunders: counts.mistake,
       accuracyPct,
     };
   });
@@ -1872,7 +1770,7 @@ export interface MatchHandSummary {
   blunders: number;
   counts: Record<DecisionGrade, number>;
   trajectory: HandTrajectorySummary;
-  /** Opening-hand solo efficiency benchmark when an unredacted 13-tile hand + non-empty wall exist. */
+  /** Opening-hand solo efficiency benchmark when the recording shows the opening hand and the wall. */
   openingEfficiency?: HandEfficiencyResult;
 }
 
@@ -1896,7 +1794,8 @@ const MATCH_EFFICIENCY_MAX_DRAWS = 18;
  * Split a multi-hand replay frame stream across hand boundaries, run full
  * discard + claim trajectory analysis (`includeClaims: true`) and opening-hand
  * efficiency evaluation per hand, and compute match-level accuracy, turning
- * point, and average optimal draws to tenpai for `seat`.
+ * point, and average optimal draws to tenpai for `seat`. Hands in which the recording hides
+ * `seat`'s tiles are left out.
  */
 export function analyzeMatchFrames(
   frames: readonly ReplayFrameLike[],
@@ -1918,6 +1817,7 @@ export function analyzeMatchFrames(
 
   for (let handIndex = 0; handIndex < handSlices.length; handIndex++) {
     const slice = handSlices[handIndex]!;
+    if (!recordedSeats(slice).includes(seat)) continue;
     const trajectory = analyzeHandTrajectory(slice, seat, { includeClaims: true });
     const openingEfficiency = extractHandOpeningEfficiency(slice, seat);
 
@@ -2026,47 +1926,11 @@ export function analyzeMatchFrames(
   };
 }
 
-function splitFramesByHand(frames: readonly ReplayFrameLike[]): ReplayFrameLike[][] {
-  const hands: ReplayFrameLike[][] = [];
-  let current: ReplayFrameLike[] = [];
-
-  for (let i = 0; i < frames.length; i++) {
-    const frame = frames[i]!;
-    const prev = i > 0 ? frames[i - 1]! : null;
-    if (frame.state.phase === 'waiting') {
-      if (current.length > 0) {
-        hands.push(current);
-        current = [];
-      }
-      continue;
-    }
-
-    const startsNewHand =
-      current.length > 0 &&
-      prev !== null &&
-      (frame.events.some((e) => e.t === 'handStarted') ||
-        (prev.state.phase === 'resolved' && frame.state.phase !== 'resolved') ||
-        (frame.state.seed !== prev.state.seed &&
-          frame.state.discardOrder.length < prev.state.discardOrder.length));
-
-    if (startsNewHand) {
-      hands.push(current);
-      current = [frame];
-    } else {
-      current.push(frame);
-    }
-  }
-
-  if (current.length > 0) {
-    hands.push(current);
-  }
-  return hands;
-}
-
 function extractHandOpeningEfficiency(
   handFrames: readonly ReplayFrameLike[],
   seat: Seat,
 ): HandEfficiencyResult | undefined {
+  if (recordedSeats(handFrames).length < SEATS.length) return undefined;
   for (const frame of handFrames) {
     const state = frame.state;
     const hand = state.hands[seat];

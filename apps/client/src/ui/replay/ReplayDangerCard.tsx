@@ -21,6 +21,8 @@ import {
 interface ReplayDangerCardProps {
   state: GameState;
   viewerSeat: Seat;
+  /** Whether `state` holds the viewer seat's real tiles. */
+  handShown: boolean;
   header: ReplayHeader;
   theme?: 'glass' | 'paper';
   compact?: boolean;
@@ -32,7 +34,7 @@ const G = GLASS_SHEET;
 /**
  * Compact per-frame Discard Danger Heatmap summary driven by
  * `computeDiscardDangerMap(state, viewerSeat)`. Surfaces:
- *   1. The frame's latest discard severity (`Safe`/`Low`/`Medium`/`High`),
+ *   1. The frame's latest discard severity (`Very low`/`Low`/`Medium`/`High`),
  *      tactical reasons, and driving threat seats.
  *   2. Top high-danger live tiles against active opponent threats.
  *   3. Safest genbutsu / suji discards for the POV seat.
@@ -40,6 +42,7 @@ const G = GLASS_SHEET;
 export function ReplayDangerCard({
   state,
   viewerSeat,
+  handShown,
   header,
   theme = 'glass',
   compact = false,
@@ -47,7 +50,10 @@ export function ReplayDangerCard({
 }: ReplayDangerCardProps) {
   const { t, locale } = useI18n();
   const glass = theme === 'glass';
-  const snapshot = useMemo(() => buildReplayDangerSnapshot(state, viewerSeat), [state, viewerSeat]);
+  const snapshot = useMemo(
+    () => buildReplayDangerSnapshot(state, viewerSeat, handShown),
+    [state, viewerSeat, handShown],
+  );
 
   const seatName = (s: Seat) => header.players[s]?.displayName ?? `Seat ${s}`;
   const cardBg = glass ? 'rgba(14,20,17,0.92)' : 'rgba(255,250,238,0.96)';

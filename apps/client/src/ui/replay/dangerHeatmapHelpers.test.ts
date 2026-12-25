@@ -6,6 +6,7 @@ import {
   type ThreatPressureLevel,
   type ThreatSignal,
   emptyState,
+  tileLabel,
 } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
 import {
@@ -89,9 +90,31 @@ describe('dangerHeatmapHelpers', () => {
     }
   });
 
+  it('never calls a discard safe, because players can win on a tile they discarded', () => {
+    const claimsSafety = /\bsafe\b|(?<![較较])安全/i;
+    for (const locale of ['en', 'zh-HK', 'zh-Hans'] as const) {
+      expect(formatDangerLevel('safe', locale)).not.toMatch(claimsSafety);
+      for (const reason of ['genbutsu', 'recent-pass', 'suji-safe'] as const) {
+        expect(formatDangerReason(reason, locale)).not.toMatch(claimsSafety);
+      }
+    }
+  });
+
+  it('ignores the concealed gang of a viewer whose tiles the replay hides', () => {
+    const state = buildExposedFlushThreatState();
+    const placeholders = ([0, 1, 2, 3] as const).map(
+      (copy) => ({ kind: 'honor', honor: 'E', copy }) as const,
+    );
+    state.melds[0] = [{ kind: 'gang-concealed', tiles: placeholders }];
+    const safest = (handShown: boolean) =>
+      buildReplayDangerSnapshot(state, 0, handShown).safestTiles.map((e) => tileLabel(e.tile));
+    expect(safest(true)).toContain('E');
+    expect(safest(false)).not.toContain('E');
+  });
+
   it('ranks exposed-flush live middle tiles as high risk and opponent genbutsu as safest', () => {
     const state = buildExposedFlushThreatState();
-    const snap = buildReplayDangerSnapshot(state, 0);
+    const snap = buildReplayDangerSnapshot(state, 0, true);
 
     expect(snap.activeThreatSeats.length).toBeGreaterThan(0);
     expect(snap.activeThreatSeats[0]?.seat).toBe(1);
@@ -118,7 +141,7 @@ describe('dangerHeatmapHelpers', () => {
   });
 
   it('handles empty waiting state cleanly with no current discard and no high-risk threats', () => {
-    const snap = buildReplayDangerSnapshot(emptyState(), 0);
+    const snap = buildReplayDangerSnapshot(emptyState(), 0, true);
     expect(snap.currentDiscard).toBeNull();
     expect(snap.highestDangerTiles).toEqual([]);
     expect(snap.activeThreatSeats).toEqual([]);
@@ -150,7 +173,7 @@ describe('dangerHeatmapHelpers', () => {
       }
     }
 
-    const snap = buildReplayDangerSnapshot(buildExposedFlushThreatState(), 0);
+    const snap = buildReplayDangerSnapshot(buildExposedFlushThreatState(), 0, true);
     expect(snap.opponentThreats.length).toBe(3);
     expect(snap.elevatedOpponentThreats.length).toBeGreaterThan(0);
     const seat1 = snap.elevatedOpponentThreats.find((th) => th.seat === 1);

@@ -180,6 +180,7 @@ export function SpectatorView({
             state={viewState}
             me={viewState.dealer}
             revealAll={false}
+            concealOwn={viewState.phase !== 'resolved'}
             drawnTileId={null}
             latestDiscardId={latestDiscardId}
             topInset={0}

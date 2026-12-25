@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  type Claim,
+  type ClaimAnalysis,
   DEFAULT_RULES,
   DRILL_CATEGORIES,
   type GameState,
@@ -69,12 +71,7 @@ describe('Wave 12 audit — analysis.ts edge cases', () => {
     expect(emptyTraj.keyMoments).toEqual([]);
     expect(buildDecisionHeatmap(emptyTraj, [])).toEqual([]);
 
-    const emptySeats = compareSeatAccuracy([], { includeClaims: true });
-    expect(emptySeats).toHaveLength(4);
-    for (const entry of emptySeats) {
-      expect(entry.decisions).toBe(0);
-      expect(entry.accuracyPct).toBe(100);
-    }
+    expect(compareSeatAccuracy([], { includeClaims: true })).toEqual([]);
 
     const start = reduce(emptyState(DEFAULT_RULES), { t: 'startHand', seed: 99, dealer: 0 });
     const oneFrame: ReplayFrameLike[] = [{ seq: 0, state: start.state, events: start.events }];
@@ -387,6 +384,15 @@ describe('Wave 12 audit — analysis.ts edge cases', () => {
 });
 
 describe('Wave 12 audit — drills.ts & puzzle.ts alignment & non-triviality', () => {
+  /** A claim question marks every other kind of answer wrong, so none may grade as optimal. */
+  function expectOneRightAnswer(state: GameState, analysis: ClaimAnalysis, answer: Claim) {
+    const rivals = analysis.options.filter((o) => o.claim.kind !== answer.kind);
+    expect(rivals.length).toBeGreaterThan(0);
+    for (const { claim } of rivals) {
+      expect(analyzeClaimDecision(state, 0, claim).grade).not.toBe('optimal');
+    }
+  }
+
   it('verifies 40 claim-or-pass puzzles align 100% with legalClaimsFor + canScoredHu and are non-trivial', () => {
     for (let seed = 0; seed < 40; seed++) {
       const p = generateTacticalPuzzle(`w12-claim-${seed}`, { kind: 'claim-or-pass' });
@@ -411,6 +417,7 @@ describe('Wave 12 audit — drills.ts & puzzle.ts alignment & non-triviality', (
       expect(new Set(p.legalClaims)).toEqual(expectedSet);
       expect(p.legalClaims).toContain(p.optimalClaim.kind);
       expect(p.analysis.grade).toBe('optimal');
+      expectOneRightAnswer(state, p.analysis, p.optimalClaim);
 
       // Every tile in hand + discardedTile must have a distinct 136-tile ID.
       const ids = [...p.hand, p.discardedTile].map(tileId);
@@ -450,15 +457,7 @@ describe('Wave 12 audit — drills.ts & puzzle.ts alignment & non-triviality', (
           expect(new Set(drill.legalClaims)).toEqual(expectedSet);
           expect(drill.analysis.grade).toBe('optimal');
 
-          // Non-trivial: at least one legal alternative must NOT be optimal.
-          const alt =
-            drill.optimalClaim.kind === 'pass'
-              ? drill.analysis.options.find((o) => o.claim.kind !== 'pass')?.claim
-              : { kind: 'pass' as const };
-          expect(alt).toBeDefined();
-          if (alt) {
-            expect(analyzeClaimDecision(state, 0, alt).grade).not.toBe('optimal');
-          }
+          expectOneRightAnswer(state, drill.analysis, drill.optimalClaim);
           expect(new Set([...drill.hand, drill.discardedTile].map(tileId)).size).toBe(14);
         } else {
           // Discard drills (`flush-building`, `seven-pairs`, `defense-folding`).

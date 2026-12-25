@@ -8,12 +8,16 @@ import {
   type MatchAnalysisSummary,
   type MatchTurningPoint,
   type ReplayFrameLike,
+  SEATS,
   type Seat,
   type Tile,
   analyzeDiscardDecision,
   analyzeHandTrajectory,
   analyzeMatchFrames,
   evaluateHandEfficiency,
+  recordedSeats,
+  shownSeatsByFrame,
+  splitFramesByHand,
 } from '@mahjong/game-logic';
 
 export type { HandEfficiencyResult, MatchAnalysisSummary };
@@ -106,6 +110,7 @@ export function buildReplayMatchBreakdown(
  * Find whether the player at `seat` is about to discard right after `cursor`
  * (or just discarded at `cursor`, using the preceding raw frame as `preState`)
  * so the "What Would You Have Done?" practice toggle can prompt a guess.
+ * There is nothing to guess from while the recording hides that seat's hand.
  */
 export function findGuessableMove(
   rawFrames: readonly ReplayFrameLike[],
@@ -115,11 +120,12 @@ export function findGuessableMove(
 ): GuessableDiscardMove | null {
   const rawIdx = visibleSeqs[cursor];
   if (rawIdx === undefined) return null;
+  const shownSeats = shownSeatsByFrame(rawFrames);
 
   // Case 1: Current frame is right before `seat`'s discard (next raw frame discards).
   const nextRaw = rawFrames[rawIdx + 1];
   const curRaw = rawFrames[rawIdx];
-  if (curRaw && nextRaw) {
+  if (curRaw && nextRaw && shownSeats[rawIdx]!.includes(seat)) {
     const disc = nextRaw.events.find((e) => e.t === 'discarded' && e.seat === seat);
     if (disc && disc.t === 'discarded') {
       try {
@@ -138,7 +144,7 @@ export function findGuessableMove(
   }
 
   // Case 2: Current frame *is* `seat`'s discard frame; use `rawIdx - 1` as pre-discard state.
-  if (curRaw && rawIdx > 0) {
+  if (curRaw && rawIdx > 0 && shownSeats[rawIdx - 1]!.includes(seat)) {
     const prevRaw = rawFrames[rawIdx - 1];
     const disc = curRaw.events.find((e) => e.t === 'discarded' && e.seat === seat);
     if (prevRaw && disc && disc.t === 'discarded') {
@@ -164,15 +170,17 @@ const EFFICIENCY_MAX_DRAWS = 18;
 
 /**
  * Extract the opening-hand efficiency benchmark (`evaluateHandEfficiency`) for
- * `seat` when the replay contains an unredacted 13-tile starting hand and
- * non-empty draw wall (solo, LAN, or full-state replays). Returns `null` for
- * redacted replays where the wall or seat hand is unavailable.
+ * `seat` from the first hand whose whole table was recorded. Returns `null`
+ * for online and LAN replays: they hide the wall the benchmark draws from.
  */
 export function extractOpeningHandEfficiency(
   rawFrames: readonly ReplayFrameLike[],
   seat: Seat,
 ): HandEfficiencyResult | null {
-  for (const frame of rawFrames) {
+  const fullTableHands = splitFramesByHand(rawFrames).filter(
+    (hand) => recordedSeats(hand).length === SEATS.length,
+  );
+  for (const frame of fullTableHands.flat()) {
     const state = frame.state;
     const hand = state.hands[seat];
     const melds = state.melds[seat];
@@ -200,6 +208,13 @@ export function extractOpeningHandEfficiency(
     }
   }
   return null;
+}
+
+/** Accuracy of a graded seat or hand; a dash where there was no decision to grade. */
+export function formatAccuracy(
+  graded: { accuracyPct: number; decisions: number } | undefined,
+): string {
+  return graded && graded.decisions > 0 ? `${graded.accuracyPct}%` : '—';
 }
 
 export const GRADE_META: Record<

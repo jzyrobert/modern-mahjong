@@ -123,6 +123,7 @@ function PaperReplayPlayer() {
       <ReplayDangerCard
         state={playback.state}
         viewerSeat={viewerSeat}
+        handShown={playback.shownSeats.includes(viewerSeat)}
         header={playback.header}
         theme="paper"
         compact={density !== 'roomy'}
@@ -509,14 +510,14 @@ function OppSeatCard({
   density: Density;
 }) {
   const playback = usePlayback();
-  const { state, header, pov } = playback;
+  const { state, shownSeats, header, pov } = playback;
   const player = header.players[seat];
   const name = player?.displayName ?? `Seat ${seat}`;
   const isBot = player?.isBot ?? false;
   const tiles = state.hands[seat];
   const melds = state.melds[seat];
   const score = state.scoreboard[seat];
-  const faceUp = pov === 'all' || pov === seat;
+  const faceUp = (pov === 'all' || pov === seat) && shownSeats.includes(seat);
   const isActive = state.phase === 'turn' && state.turn === seat;
   const isDealer = state.dealer === seat;
   const seatWind = seatWindFor(state.dealer, seat);
@@ -683,13 +684,13 @@ function MiniOppPill({
   density: Density;
 }) {
   const playback = usePlayback();
-  const { state, header, pov } = playback;
+  const { state, shownSeats, header, pov } = playback;
   const player = header.players[seat];
   const name = player?.displayName ?? `Seat ${seat}`;
   const tiles = state.hands[seat];
   const melds = state.melds[seat];
   const score = state.scoreboard[seat];
-  const faceUp = pov === 'all' || pov === seat;
+  const faceUp = (pov === 'all' || pov === seat) && shownSeats.includes(seat);
   const isActive = state.phase === 'turn' && state.turn === seat;
   const seatWind = seatWindFor(state.dealer, seat);
   const sign = score >= 0 ? '+' : '';
@@ -774,7 +775,13 @@ function MiniOppPill({
           ))}
         </View>
       ) : (
-        <Text style={{ fontSize: 9, color: 'rgba(255,255,255,0.85)', fontWeight: '700' }}>
+        <Text
+          style={{
+            fontSize: 9,
+            color: isActive ? 'rgba(255,255,255,0.85)' : COLORS.ink3,
+            fontWeight: '700',
+          }}
+        >
           {tiles.length} hidden
         </Text>
       )}
@@ -892,7 +899,7 @@ function SelfCard({
   density: Density;
 }) {
   const playback = usePlayback();
-  const { state, header } = playback;
+  const { state, shownSeats, header } = playback;
   const player = header.players[seat];
   const name = player?.displayName ?? `Seat ${seat}`;
   const tiles = state.hands[seat];
@@ -958,7 +965,11 @@ function SelfCard({
           <MeldStrip melds={melds} tileWidth={14} tileHeight={20} showKindLabel={false} />
         ) : null}
       </View>
-      <Hand tiles={tiles} sortMode="suit" tileWidth={handSize.w} tileHeight={handSize.h} />
+      {shownSeats.includes(seat) ? (
+        <Hand tiles={tiles} sortMode="suit" tileWidth={handSize.w} tileHeight={handSize.h} />
+      ) : (
+        <FaceDownRow count={tiles.length} orientation="horizontal" />
+      )}
     </View>
   );
 }
@@ -976,7 +987,7 @@ function SelfStrip({
   // inline + the hand to the right. Keeps the felt + events visible
   // above without a tall card.
   const playback = usePlayback();
-  const { state, header } = playback;
+  const { state, shownSeats, header } = playback;
   const player = header.players[seat];
   const name = player?.displayName ?? `Seat ${seat}`;
   const tiles = state.hands[seat];
@@ -1023,7 +1034,11 @@ function SelfStrip({
         {isLocal ? 'You' : name} · {score >= 0 ? `+${score}` : score}
       </Text>
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Hand tiles={tiles} sortMode="suit" tileWidth={18} tileHeight={26} />
+        {shownSeats.includes(seat) ? (
+          <Hand tiles={tiles} sortMode="suit" tileWidth={18} tileHeight={26} />
+        ) : (
+          <FaceDownRow count={tiles.length} orientation="horizontal" />
+        )}
       </View>
     </View>
   );

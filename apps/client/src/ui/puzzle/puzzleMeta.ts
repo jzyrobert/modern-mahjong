@@ -30,7 +30,7 @@ const tactics = new Map<string, Record<Locale, string>>([
   ['blessing-scoring', { en: 'Opening bonuses', 'zh-HK': '開局加番', 'zh-Hans': '开局加番' }],
   ['half-flush-cut', { en: 'Half flush', 'zh-HK': '混一色', 'zh-Hans': '混一色' }],
   ['seven-pairs-tenpai', { en: 'Seven pairs', 'zh-HK': '七對子', 'zh-Hans': '七对子' }],
-  ['genbutsu-fold', { en: 'Safe discards', 'zh-HK': '現物防守', 'zh-Hans': '现物防守' }],
+  ['genbutsu-fold', { en: 'Safer discards', 'zh-HK': '現物防守', 'zh-Hans': '现物防守' }],
 ]);
 
 export function tacticalLabel(tag: string | undefined, locale: Locale) {

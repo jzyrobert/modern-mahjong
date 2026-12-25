@@ -62,7 +62,7 @@ export interface ReplayPlayerActions {
 
 export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions | undefined }) {
   const playback = usePlayback();
-  const { state, header, pov, cursor, totalFrames, events } = playback;
+  const { state, shownSeats, header, pov, cursor, totalFrames, events } = playback;
   const { togglePlay, step, jumpPrevBookmark, jumpNextBookmark } = playback;
 
   // Web keyboard transport shortcuts: Space (play/pause), Left/Right (step
@@ -108,9 +108,10 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
     () => replayHudLayout?.chrome(width, height, insets) ?? null,
     [width, height, insets],
   );
+  const revealAll = pov === 'all' && shownSeats.length === SEATS.length;
   // Side seats show flat tiles (a revealed hand, or melds) that reach
   // further out than a standing rack — the desktop docks key off that.
-  const sideRevealed = pov === 'all' || state.phase === 'resolved';
+  const sideRevealed = revealAll || state.phase === 'resolved';
   const badgeSlots = useMemo(
     () => replayHudLayout?.badgeSlots(width, height, insets, { sideRevealed }) ?? null,
     [width, height, insets, sideRevealed],
@@ -149,6 +150,7 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
       : undefined;
 
   const me = povSeat(pov, header.localSeat);
+  const meShown = shownSeats.includes(me);
   const positions = useMemo(() => positionMapFor(pov, header.localSeat), [pov, header.localSeat]);
   const seatAt = useMemo(() => {
     const out: Partial<Record<Position, Seat>> = {};
@@ -160,12 +162,13 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
   const drawnTileId = useMemo(() => {
     if (!(state.phase === 'turn' && state.turn === me && state.hasDrawn && state.drewThisTurn))
       return null;
+    if (!meShown) return null;
     for (let i = events.length - 1; i >= 0; i--) {
       const e = events[i]!;
       if (e.t === 'drew' && e.seat === me) return tileId(e.tile);
     }
     return null;
-  }, [state, me, events]);
+  }, [state, me, meShown, events]);
   const latestDiscardId =
     state.discardOrder.length > 0
       ? tileId(state.discardOrder[state.discardOrder.length - 1]!.tile)
@@ -209,7 +212,8 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
       <ReplayTable3D
         state={state}
         me={me}
-        revealAll={pov === 'all'}
+        revealAll={revealAll}
+        concealOwn={!meShown}
         drawnTileId={drawnTileId}
         latestDiscardId={latestDiscardId}
         topInset={insets.top}
@@ -478,6 +482,7 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
           <ReplayDangerCard
             state={state}
             viewerSeat={me}
+            handShown={meShown}
             header={header}
             theme="glass"
             compact={compact}
@@ -598,7 +603,7 @@ const glassPanel: ViewStyle = {
  * void, with the same chrome around it.
  */
 function TableFallback({ me }: { me: Seat }) {
-  const { state, header } = usePlayback();
+  const { state, shownSeats, header } = usePlayback();
   const name = header.players[me]?.displayName ?? `Seat ${me}`;
   return (
     <View
@@ -621,7 +626,13 @@ function TableFallback({ me }: { me: Seat }) {
         </Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 3, justifyContent: 'center' }}>
           {state.hands[me].map((t, i) => (
-            <Tile key={`${tileId(t)}-${i}`} tile={t} width={30} height={42} />
+            <Tile
+              key={`${tileId(t)}-${i}`}
+              tile={t}
+              faceDown={!shownSeats.includes(me)}
+              width={30}
+              height={42}
+            />
           ))}
         </View>
       </GlassCard>

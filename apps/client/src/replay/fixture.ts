@@ -12,6 +12,7 @@ import {
   reduce,
   soloRulesFrom,
 } from '@mahjong/game-logic';
+import { projectStateFor, redactEventsFor } from '@mahjong/match-session';
 import { deriveBookmarks } from './bookmarks';
 import { ENGINE_VERSION } from './engineVersion';
 import { saveRecord } from './storage';
@@ -37,6 +38,11 @@ export interface ReplayFixtureOptions {
   hands?: number;
   /** Seat recorded as the local player (default 0). */
   localSeat?: Seat;
+  /**
+   * Record what the server sends `localSeat` in an online match: the other
+   * hands and the walls are placeholder tiles until a hand is over.
+   */
+  online?: boolean;
   /** Wall-clock ms of frame 0 (default: about an hour ago). */
   startedAt?: number;
   /** Milliseconds between consecutive frames (autoplay pacing). */
@@ -136,6 +142,12 @@ export function buildReplayFixture(opts: ReplayFixtureOptions = {}): ReplayRecor
     }
     break;
   }
+  if (opts.online) {
+    for (const frame of frames) {
+      frame.state = projectStateFor(frame.state, localSeat);
+      frame.events = redactEventsFor(frame.events, localSeat);
+    }
+  }
 
   const players: Record<Seat, ReplayPlayerMeta | null> = { 0: null, 1: null, 2: null, 3: null };
   for (const seat of SEATS) {
@@ -149,7 +161,7 @@ export function buildReplayFixture(opts: ReplayFixtureOptions = {}): ReplayRecor
   const header: ReplayHeader = {
     id: replayFixtureId(seed),
     matchCode: 'SOLO',
-    joinKind: 'solo',
+    joinKind: opts.online ? 'online' : 'solo',
     startedAt,
     endedAt: startedAt + last.ts,
     durationMs: last.ts,

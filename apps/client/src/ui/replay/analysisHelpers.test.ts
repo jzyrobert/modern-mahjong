@@ -1,10 +1,12 @@
-import { type ReplayFrameLike, emptyState, reduce } from '@mahjong/game-logic';
+import { type ReplayFrameLike, SEATS, emptyState, reduce } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
+import { buildReplayFixture } from '../../replay/fixture';
 import {
   buildReplayMatchBreakdown,
   buildReplayReview,
   extractOpeningHandEfficiency,
   findGuessableMove,
+  formatAccuracy,
   mapRawSeqToVisibleCursor,
 } from './analysisHelpers';
 
@@ -55,7 +57,7 @@ describe('replay analysisHelpers', () => {
     expect(findGuessableMove(frames, visible, 1, 1)).toBeNull();
   });
 
-  it('extracts opening hand efficiency on unredacted frames and returns null when redacted', () => {
+  it('extracts opening hand efficiency when the whole table was recorded', () => {
     const frames = buildShortReplayFrames();
 
     // Seat 1 opens with 13 tiles + full draw wall on frame 1.
@@ -67,13 +69,22 @@ describe('replay analysisHelpers', () => {
     // Dealer (seat 0) reaches 13 tiles after opening discard on frame 2.
     const eff0 = extractOpeningHandEfficiency(frames, 0);
     expect(eff0).not.toBeNull();
+  });
 
-    // Redacted frames (empty wall) safely return null.
-    const redacted: ReplayFrameLike[] = frames.map((f) => ({
-      ...f,
-      state: { ...f.state, wall: [] },
-    }));
-    expect(extractOpeningHandEfficiency(redacted, 1)).toBeNull();
+  it('derives nothing from the placeholder tiles of an online replay', () => {
+    const { frames } = buildReplayFixture({ hands: 1, online: true });
+    const visible = frames.map((frame) => frame.seq);
+    const guessable = SEATS.filter((seat) =>
+      visible.some((cursor) => findGuessableMove(frames, visible, cursor, seat)),
+    );
+    expect(guessable).toEqual([0]);
+    for (const seat of SEATS) expect(extractOpeningHandEfficiency(frames, seat)).toBeNull();
+  });
+
+  it('shows no accuracy where there was no decision to grade', () => {
+    expect(formatAccuracy({ accuracyPct: 87, decisions: 9 })).toBe('87%');
+    expect(formatAccuracy({ accuracyPct: 100, decisions: 0 })).toBe('—');
+    expect(formatAccuracy(undefined)).toBe('—');
   });
 
   it('builds a multi-hand match breakdown with mapped hand cursors and biggest turning point', () => {
