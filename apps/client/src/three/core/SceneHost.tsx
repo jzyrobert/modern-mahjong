@@ -241,6 +241,7 @@ function createRuntime(
     onOverBudget: () => {
       if (rt.quality.tier === 'low') return;
       rt.quality = QUALITY_PROFILES[downgrade(rt.quality.tier)];
+      rt.ctx.quality = rt.quality;
       perf.quality = rt.quality.tier;
       renderer.shadowMap.enabled = rt.quality.shadowMapSize > 0;
       rig.parallaxEnabled = rt.quality.parallax && !reducedMotion;
@@ -292,10 +293,18 @@ function createRuntime(
       return;
     }
     disposeScene(rt);
+    expectFirstFrame(rt);
     rt.handle = rt.build(rt.ctx);
-    rt.setVeil?.(null);
+    loop.requestRender();
   });
   return rt;
+}
+
+/** The next frame is a scene's first: it lifts the veil, and its warm-up
+ *  stays out of the frame times that lower the quality. */
+function expectFirstFrame(rt: Runtime): void {
+  rt.perf.reset();
+  rt.awaitingFirstFrame = true;
 }
 
 /** Give `ctx.size` and the rig's aspect the attached host's size ahead
@@ -400,8 +409,7 @@ export function SceneHost({
           rt = parked;
           if (rt.parkTimer !== null) clearTimeout(rt.parkTimer);
           rt.parkTimer = null;
-          rt.perf.reset();
-          rt.awaitingFirstFrame = true;
+          expectFirstFrame(rt);
           rt.sizedOnce = false;
         }
       }

@@ -221,7 +221,9 @@ Rules:
   glass "Restoring table…" veil and rebuilds the scene from nothing on
   `webglcontextrestored`. A third loss, or a context that can't be created,
   makes the match resolve to classic until the page reloads
-  (`giveUpOnWebGL`); the saved setting is left alone.
+  (`giveUpOnWebGL`); the saved setting is left alone. Overlays mounted
+  outside the match screen read the renderer through `useRenderer`, so they
+  switch with it.
 - Context release: `SceneHost` loses the context of every runtime it tears
   down. A parked table is torn down after `POOL_PARK_MS`, or at once when
   its context goes.

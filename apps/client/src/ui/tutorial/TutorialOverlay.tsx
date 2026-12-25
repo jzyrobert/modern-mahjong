@@ -34,7 +34,7 @@ import {
   useTutorial,
 } from '../../state/tutorial';
 import { Tutorial3D, tutorialSceneRects } from '../../three/entry';
-import { resolveRenderer } from '../../three/renderer';
+import { useRenderer } from '../../three/renderer';
 import { COLORS } from '../colors';
 import { HaloRing, PulseRing, SCRIM_ALPHA, SCRIM_RGB, SpotlightScrim } from './SpotlightScrim';
 import {
@@ -175,7 +175,7 @@ export function TutorialOverlay() {
   // The 3D table eases its camera in as the lesson opens; hold the
   // lesson's first card (and the scrim) until the rig has come to rest so
   // the opening coach-mark never sits over a table caught mid-dolly.
-  const is3d = resolveRenderer(useGame((s) => s.settings.renderer)) === '3d';
+  const is3d = useRenderer() === '3d';
   const sceneSettled = useCameraSettled(
     active ? active.lesson.id : null,
     is3d && (active?.stepIndex ?? 0) === 0,

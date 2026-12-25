@@ -80,6 +80,20 @@ const expectHandDrawn = (page: Page, brightness: number, message: string) =>
 const savedRenderer = (page: Page): Promise<string | undefined> =>
   page.evaluate(() => JSON.parse(localStorage.getItem('mj.settings.v1') ?? '{}').renderer);
 
+/** Show, or take away, the result of a won hand; the turn stays as it is. */
+const setLastResult = (page: Page, won: boolean): Promise<void> =>
+  page.evaluate((show) => {
+    const store = globalThis.__MAHJONG_TEST_GET_STATE__!();
+    const state = store.state!;
+    const tile = state.hands[0][0]!;
+    store.setState({
+      ...state,
+      lastResult: show
+        ? { kind: 'win', winner: 0, from: 0, tile, selfDraw: true, faan: 3, breakdown: [] }
+        : undefined,
+    });
+  }, won);
+
 async function leaveMatch(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Open menu' }).first().click();
   await page.getByRole('button', { name: 'Leave match' }).click();
@@ -150,6 +164,11 @@ test('a third lost context hands the match to the classic table and keeps the se
   await loseContext(page);
   await expect(page.getByTestId('table-3d')).toBeHidden({ timeout: 20_000 });
   await expect(page.locator('canvas')).toHaveCount(0);
+
+  // So do the overlays outside the match screen, which stay mounted.
+  await setLastResult(page, true);
+  await expect(page.getByText('WINNER', { exact: true })).toBeVisible();
+  await setLastResult(page, false);
 
   // The same hand goes on: its tiles are on screen and the turn is still ours.
   await expect(page.getByTestId('own-hand-tile')).toHaveCount(14);

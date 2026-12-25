@@ -1,9 +1,8 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Platform, Pressable, Text, View, useWindowDimensions } from 'react-native';
 import { useI18n } from '../i18n';
-import { useGame } from '../state/game';
 import { useTutorial } from '../state/tutorial';
-import { resolveRenderer } from '../three/renderer';
+import { useRenderer } from '../three/renderer';
 import { COLORS } from './colors';
 import { useIsLandscape } from './useOrientation';
 
@@ -95,8 +94,7 @@ export function FullscreenPrompt({ inline = false }: { inline?: boolean } = {}) 
   const [inFullscreen, setInFullscreen] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const tutorialShowing = useTutorial((s) => s.active !== null || s.justCompleted !== null);
-  const rendererSetting = useGame((s) => s.settings.renderer);
-  const glass = resolveRenderer(rendererSetting) === '3d';
+  const glass = useRenderer() === '3d';
   const claimed = useSyncExternalStore(subscribeClaims, readClaims, readNoClaims);
   // An inline host owns the prompt while mounted (see `claimInlinePrompt`).
   useEffect(() => (inline ? claimInlinePrompt() : undefined), [inline]);

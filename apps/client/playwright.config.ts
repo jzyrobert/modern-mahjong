@@ -24,8 +24,8 @@ const PW_PORT = process.env.PW_PORT ?? '4173';
  * (`three-table-{gameplay,layout,zoom}.spec.ts`) so each shard lands
  * near ~466 s of test time (~3.9 m wall clock on CI):
  *   - `shard-1` (~537 s): `three-tutorial` (~271 s) + `three-settings` (~133 s) + `chinese-match` (~46 s) + fast lobby/claim + `wave45-features` + `wave13-features` + `wave17-features` + `wave19-features` + `wave22-features` specs
- *   - `shard-2` (~519 s): `three-table-gameplay` (~327 s) + `three-menu` (~64 s) + `three-replay` (~54 s) + `offline` (~25 s) + landscape replay shot + `wave6-features` + `wave1415-features` + `wave20-features` + `wave24-features`
- *   - `shard-3` (~495 s): `three-table-zoom` (~332 s) + screenshot/online/solo-match + `wave78-features` + `wave16-features` + `wave21-features` + `wave25-features` specs
+ *   - `shard-2` (~589 s): `three-table-gameplay` (~397 s) + `three-menu` (~64 s) + `three-replay` (~54 s) + `offline` (~25 s) + landscape replay shot + `wave6-features` + `wave1415-features` + `wave20-features` + `wave24-features`
+ *   - `shard-3` (~570 s): `three-table-zoom` (~332 s) + `three-context` (~75 s) + screenshot/online/solo-match + `wave78-features` + `wave16-features` + `wave21-features` + `wave25-features` specs
  *   - `shard-4` (~493 s, catch-all): `three-table-layout` (~234 s) + remaining fast tutorial/solo/online + `wave910-features` + `wave18-features` + `wave23-features` specs
  *
  * Re-balance when new heavy specs land. Measure locally with
@@ -96,7 +96,8 @@ const SHARD_3_SPECS = [
   'wave25-features.spec.ts',
   // Back buttons and the match kept underneath (~55 s).
   'back-navigation.spec.ts',
-  // 3D table river-zoom & wall/meld clearance (~332 s).
+  // Lost / released WebGL contexts (~75 s) + 3D table river-zoom & wall/meld clearance (~332 s).
+  'three-context.spec.ts',
   'three-table-zoom.spec.ts',
 ];
 

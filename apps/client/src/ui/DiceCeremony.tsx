@@ -21,7 +21,7 @@ import {
   portraitHeldHandTop,
   portraitStripBottom,
 } from '../three/entry';
-import { resolveRenderer } from '../three/renderer';
+import { useRenderer } from '../three/renderer';
 import { useFadeInOut } from './animations';
 import { COLORS } from './colors';
 import { webStyle } from './menu/theme';
@@ -68,8 +68,8 @@ const PIPS: Record<number, [number, number][]> = {
  * Over the Three.js table the ceremony wears the HUD's glass language
  * (dark glass + gold hairline, uppercase micro-label, ivory chunky dice
  * with the traditional red 1 / 4 pips, gold totals). The classic shells
- * keep the cream paper card. Picked per render from `resolveRenderer`,
- * the same switch `Match.tsx` uses to mount the shell.
+ * keep the cream paper card. Picked by `useRenderer`, the same switch
+ * `Match.tsx` uses to mount the shell.
  */
 const GLASS_DICE = {
   scrim: 'rgba(6,10,8,0.56)',
@@ -125,8 +125,7 @@ export function DiceCeremony() {
   const rolls = useGame((s) => s.state?.openingRolls);
   const dealer = useGame((s) => s.state?.dealer);
   const lobby = useGame((s) => s.lobby);
-  const rendererSetting = useGame((s) => s.settings.renderer);
-  const glass = resolveRenderer(rendererSetting) === '3d';
+  const glass = useRenderer() === '3d';
   // Glass layout variants. Wide (landscape phone, desktop): the four
   // seats sit in one row so the panel never wraps into a 2×2 block that
   // would cover the chrome; short (landscape phone): a compact card —

@@ -1,5 +1,6 @@
+import { useSyncExternalStore } from 'react';
 import { Platform } from 'react-native';
-import type { RendererChoice } from '../state/game';
+import { type RendererChoice, useGame } from '../state/game';
 import { glRendererString, pickTier, readDeviceHints } from './core/quality';
 
 /**
@@ -65,12 +66,15 @@ export function hasWebGL2(): boolean {
   return probeGL().webgl2;
 }
 
+const gaveUpListeners = new Set<() => void>();
+
 /**
  * Stop offering 3D for the rest of this page's life: the table's context could
  * not be created, or kept getting lost. Leaves the saved setting alone.
  */
 export function giveUpOnWebGL(): void {
   glProbe = { webgl2: false, renderer: undefined };
+  for (const notify of gaveUpListeners) notify();
 }
 
 /** Test seam — lets unit tests pin the probe without a DOM. */
@@ -106,6 +110,24 @@ export function rendererOverride(): { value: ResolvedRenderer; source: 'test' | 
 export function resolveRenderer(setting: RendererChoice): ResolvedRenderer {
   const choice = rendererOverride()?.value ?? setting;
   return choice !== 'classic' && hasWebGL2() ? '3d' : 'classic';
+}
+
+function onGaveUp(notify: () => void): () => void {
+  gaveUpListeners.add(notify);
+  return () => gaveUpListeners.delete(notify);
+}
+
+/**
+ * `resolveRenderer` for the saved setting, kept current when a match gives up
+ * on WebGL: the root-level overlays stay mounted through that switch.
+ */
+export function useRenderer(): ResolvedRenderer {
+  const setting = useGame((s) => s.settings.renderer);
+  return useSyncExternalStore(
+    onGaveUp,
+    () => resolveRenderer(setting),
+    () => 'classic',
+  );
 }
 
 /**

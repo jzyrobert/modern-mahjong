@@ -4,7 +4,7 @@ import { Animated, Pressable, Text, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { nameForSeat, useGame } from '../state/game';
 import { LESSONS, useTutorial } from '../state/tutorial';
-import { resolveRenderer } from '../three/renderer';
+import { useRenderer } from '../three/renderer';
 import { PULSE_TEMPO, useFadeInOut, usePulse } from './animations';
 import { COLORS } from './colors';
 import { DISMISS_MS } from './timing';
@@ -22,8 +22,7 @@ import { DISMISS_MS } from './timing';
  * second, older-looking popup over it.
  */
 export function WinCelebration() {
-  const rendererSetting = useGame((s) => s.settings.renderer);
-  if (resolveRenderer(rendererSetting) === '3d') return null;
+  if (useRenderer() === '3d') return null;
   return <ClassicWinCelebration />;
 }
 
