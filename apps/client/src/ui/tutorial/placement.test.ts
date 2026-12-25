@@ -582,6 +582,14 @@ describe('trimStraddlers', () => {
     expect(halo).toEqual({ left: 210, top: 40, width: 495, height: 330 - STRADDLE_PAD - 40 });
   });
 
+  test('cuts above a hand row that barely sticks out below, instead of growing around it', () => {
+    const tall = { ...modal, height: 412 - 14 - modal.top };
+    expect(330 + 80 - (tall.top + tall.height)).toBeLessThan(STRADDLE_MAX);
+    const { halo, open } = trimStraddlers(encloseStraddlers(tall, tiles, landscape), tiles);
+    expect(open.bottom).toBe(true);
+    expect(halo).toEqual({ ...tall, height: 330 - STRADDLE_PAD - tall.top });
+  });
+
   test('leaves a lone small chip to encloseStraddlers', () => {
     const counter = { left: 400, top: 372, width: 40, height: 14 };
     const out = trimStraddlers(modal, [counter]);
