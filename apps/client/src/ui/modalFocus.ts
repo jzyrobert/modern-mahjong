@@ -37,8 +37,9 @@ export function enterDialog(dialog: HTMLElement): () => void {
   if (!opener?.closest(IN_DIALOG)) fallback = opener;
   takeFocus(dialog.querySelector<HTMLElement>('[tabindex="0"]'));
   return () => {
-    // A dialog opened from this one has it.
-    if (focusedControl()) return;
+    // A dialog opened from this one has it, or is moving it from one control to the next.
+    const openerIsOpen = opener?.isConnected && opener.closest(IN_DIALOG);
+    if (focusedControl() || (document.querySelector(IN_DIALOG) && !openerIsOpen)) return;
     if (!takeFocus(opener)) takeFocus(fallback);
   };
 }
