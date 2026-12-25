@@ -19,6 +19,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.net.Inet4Address
 import java.net.NetworkInterface
+import java.net.Socket
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
@@ -403,6 +404,21 @@ private class WSDServer(
   private val module: LanServerModule,
   private val assets: AssetManager,
 ) : NanoWSD(port) {
+  /**
+   * NanoWSD allocates the whole length a frame announces before it reads any of it, so one guest
+   * can ask for more memory than the app has. That may only cost them their own connection, which
+   * `run` closes on its way out.
+   */
+  override fun createClientHandler(finalAccept: Socket, inputStream: InputStream): ClientHandler =
+    object : ClientHandler(inputStream, finalAccept) {
+      override fun run() {
+        try {
+          super.run()
+        } catch (_: OutOfMemoryError) {
+        }
+      }
+    }
+
   override fun openWebSocket(handshake: IHTTPSession): WebSocket {
     val id = UUID.randomUUID().toString()
     val query = handshake.queryParameterString ?: ""
