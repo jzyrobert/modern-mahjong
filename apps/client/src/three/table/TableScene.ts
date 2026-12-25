@@ -1,4 +1,4 @@
-import type { GameState, Seat, Wind } from '@mahjong/game-logic';
+import { type GameState, SEATS, type Seat, type Wind } from '@mahjong/game-logic';
 import {
   BoxGeometry,
   BufferGeometry,
@@ -54,6 +54,7 @@ import {
   slotPose,
 } from './choreography';
 import { DRAG_LIFT, DRAG_TILT } from './dragReorder';
+import { type TableView, settleHiddenTiles } from './hiddenTiles';
 import {
   CENTRE_PLATE_RADIUS,
   FELT_HALF,
@@ -522,6 +523,8 @@ export class TableScene {
   /** Side walls' inward step the layout was built with (`SyncInput.sideWallIn`). */
   private sideWallIn = 0;
   private lastLayout: Layout | null = null;
+  /** The last state laid out, its hidden tiles as `settleHiddenTiles` numbered them. */
+  private lastView: TableView | null = null;
   private lastWaiting = false;
   private posesDirty = true;
   private wasLive = false;
@@ -751,6 +754,7 @@ export class TableScene {
     this.choreo.reset();
     this.choreo.reducedMotion = opts.reducedMotion;
     this.lastLayout = null;
+    this.lastView = null;
     this.latestDiscardId = null;
     this.cueDiscardId = null;
     this.drawnTileId = null;
@@ -935,12 +939,16 @@ export class TableScene {
   /** Project a `GameState` into the scene. Call on every store change. */
   sync(input: SyncInput, now: number): void {
     if (this.tileSheet) return;
-    const { state, me } = input;
+    const { me } = input;
+    const reveal = input.state.phase === 'resolved' || input.revealAll === true;
+    const shownHands = SEATS.filter((s) => (s === me ? input.concealOwn !== true : reveal));
+    const { state, swaps } = settleHiddenTiles(this.lastView, { state: input.state, shownHands });
+    this.lastView = { state, shownHands };
     const layout = computeLayout(state, me, {
       sortMode: input.sortMode,
       manualOrder: input.manualOrder,
       drawnTileId: input.drawnTileId,
-      reveal: state.phase === 'resolved' || input.revealAll === true,
+      reveal,
       heldHand: input.heldHand ?? null,
       riverScale: input.riverScale ?? 1,
       hideWalls: input.hideWalls,
@@ -968,6 +976,7 @@ export class TableScene {
     this.choreo.setLayout(layout, state, me, now, {
       shuffling: input.shuffling,
       snap: input.snap ?? waiting,
+      swaps,
     });
     // Newest discard: a tile whose zone just became `discard`. A claimed
     // (or otherwise moved) cue tile drops the cue.

@@ -1153,7 +1153,9 @@ export function computeLayout(state: GameState, me: Seat, opts: LayoutOptions): 
     const meldZ = MELD_Z + sideOut;
 
     // Hand + melds share one row centred on the seat.
-    const hand = isMe ? orderOwnHand(state.hands[seat], opts) : state.hands[seat];
+    // Placeholders are left as they stand: sorting them would shuffle the backs.
+    const hand =
+      isMe && opts.concealOwn !== true ? orderOwnHand(state.hands[seat], opts) : state.hands[seat];
     const standingOwn = isMe && opts.ownMeldsStanding === true && !opts.heldHand;
     const standingMelds = standingOwn ? state.melds[seat].map((m) => layoutMeldStanding(m)) : [];
     const melds = standingOwn ? [] : state.melds[seat].map((m) => layoutMeld(m, seat));
