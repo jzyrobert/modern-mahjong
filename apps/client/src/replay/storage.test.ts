@@ -148,11 +148,18 @@ describe('replay storage', () => {
     expect(loaded).toEqual(legacy);
   });
 
+  it('reads gzipped envelopes that hold their frames in full', () => {
+    const rec = buildReplayFixture({ hands: 1 });
+    const gz = gzipSync(strToU8(JSON.stringify({ version: 1, record: rec })));
+    localStorage.setItem('mj.replay.v1.full-gz', `mjgz1:${fromByteArray(gz)}`);
+    expect(loadRecord('full-gz')).toEqual(rec);
+  });
+
   it('returns null for corrupt compressed payloads without throwing', () => {
     const rec = makeRecord({ id: 'ok' });
     expect(saveRecord(rec, 50)).toBe(true);
     const validRaw = localStorage.getItem('mj.replay.v1.ok')!;
-    expect(validRaw.startsWith('mjgz1:')).toBe(true);
+    expect(validRaw.startsWith('mjgz2:')).toBe(true);
 
     localStorage.setItem('mj.replay.v1.empty-gz', 'mjgz1:');
     expect(loadRecord('empty-gz')).toBeNull();
@@ -221,11 +228,17 @@ describe('replay storage', () => {
 
     const stored = localStorage.getItem(`mj.replay.v1.${rec.header.id}`);
     expect(stored).not.toBeNull();
-    expect(stored!.startsWith('mjgz1:')).toBe(true);
-    expect(approximateStorageBytes()).toBeLessThan(rawJsonLen * 0.25);
+    expect(stored!.startsWith('mjgz2:')).toBe(true);
+    expect(approximateStorageBytes()).toBeLessThan(rawJsonLen * 0.01);
 
     const loaded = loadRecord(rec.header.id);
     expect(loaded).toEqual(rec);
+  });
+
+  it('round-trips an online match, whose hidden tiles are placeholders', () => {
+    const rec = buildReplayFixture({ hands: 1, online: true });
+    expect(saveRecord(rec, 50)).toBe(true);
+    expect(loadRecord(rec.header.id)).toEqual(rec);
   });
 
   it('does not prune existing records or leave orphans if index write hits quota', () => {

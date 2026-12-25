@@ -1,63 +1,273 @@
+// @vitest-environment node
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-const SW_PATH = path.resolve(__dirname, '../../public/sw.js');
+const CLIENT = path.resolve(__dirname, '../..');
+const ORIGIN = 'https://example.com';
+
+type Files = Record<string, string>;
+
+/** An export with one script and one sound, both named after `version`. */
+function exported(version: string): Files {
+  return {
+    '/index.html': `<script src="/_expo/static/js/web/entry-${version}.js" defer></script>`,
+    [`/_expo/static/js/web/entry-${version}.js`]: `entry ${version}`,
+    [`/assets/sounds/tile-${version}.mp3`]: '0123456789',
+    '/assets/sounds/shared.mp3': 'the same in every build',
+  };
+}
+
+/** Run the real build step over `files` and return the worker it writes. */
+function buildWorker(files: Files): string {
+  const dist = fs.mkdtempSync(path.join(os.tmpdir(), 'mj-sw-'));
+  for (const [file, text] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dist, file)), { recursive: true });
+    fs.writeFileSync(path.join(dist, file), text);
+  }
+  execFileSync(process.execPath, [path.join(CLIENT, 'scripts/build-sw.mjs'), dist]);
+  const source = fs.readFileSync(path.join(dist, 'sw.js'), 'utf8');
+  fs.rmSync(dist, { recursive: true });
+  return source;
+}
+
+const pathOf = (url: string) => new URL(url, ORIGIN).pathname;
+
+class FakeCache {
+  readonly files = new Map<string, Response>();
+  async put(url: string, res: Response) {
+    this.files.set(pathOf(url), res);
+  }
+  async match(url: string) {
+    return this.files.get(pathOf(url))?.clone();
+  }
+}
+
+/** Cache Storage as the spec has it: `keys()` and `match()` go through caches oldest first. */
+class FakeCaches {
+  readonly stores = new Map<string, FakeCache>();
+  async open(name: string) {
+    const cache = this.stores.get(name) ?? new FakeCache();
+    this.stores.set(name, cache);
+    return cache;
+  }
+  async keys() {
+    return [...this.stores.keys()];
+  }
+  async delete(name: string) {
+    return this.stores.delete(name);
+  }
+  async match(url: string, options?: { cacheName: string }) {
+    for (const [name, cache] of this.stores) {
+      if (options && options.cacheName !== name) continue;
+      const hit = await cache.match(url);
+      if (hit) return hit;
+    }
+    return undefined;
+  }
+}
+
+interface FetchEventRequest {
+  url: string;
+  method: string;
+  mode: string;
+  headers: Headers;
+}
+
+let caches: FakeCaches;
+/** What the server has right now, or `null` while the device is offline. */
+let site: Files | null;
+let requests: string[];
+
+function startWorker(source: string) {
+  const listeners = new Map<string, (event: object) => void>();
+  vm.runInNewContext(source, {
+    Infinity,
+    Response,
+    URL,
+    caches,
+    fetch: async (target: string | FetchEventRequest) => {
+      if (!site) throw new TypeError('Failed to fetch');
+      const pathname = pathOf(typeof target === 'string' ? target : target.url);
+      requests.push(pathname);
+      const isPage = !(pathname in site);
+      const type = isPage ? 'text/html; charset=utf-8' : 'application/octet-stream';
+      return new Response(site[isPage ? '/index.html' : pathname], {
+        headers: { 'Content-Type': type },
+      });
+    },
+    self: {
+      location: { origin: ORIGIN },
+      addEventListener: (name: string, fn: (event: object) => void) => listeners.set(name, fn),
+      clients: { claim: async () => {} },
+    },
+  });
+  const dispatch = (type: string, event: object = {}) => {
+    let answer: Promise<Response> | undefined;
+    const take = (promise: Promise<Response>) => {
+      answer = promise;
+    };
+    listeners.get(type)?.({ ...event, waitUntil: take, respondWith: take });
+    return answer;
+  };
+  return {
+    install: () => dispatch('install'),
+    activate: () => dispatch('activate'),
+    /** The worker's answer, or `undefined` when it leaves the request to the browser. */
+    request: (url: string, init: Partial<FetchEventRequest> = {}) =>
+      dispatch('fetch', {
+        request: {
+          url: new URL(url, ORIGIN).href,
+          method: 'GET',
+          mode: 'no-cors',
+          headers: new Headers(),
+          ...init,
+        },
+      }),
+  };
+}
+
+async function deploy(version: string) {
+  site = exported(version);
+  const worker = startWorker(buildWorker(site));
+  await worker.install();
+  return worker;
+}
+
+/** What each cache holds, oldest first. */
+const held = () => [...caches.stores.values()].map((cache) => [...cache.files.keys()].sort());
+
+const filesOf = (version: string) =>
+  ['/', ...Object.keys(exported(version)).filter((file) => file !== '/index.html')].sort();
+
+beforeEach(() => {
+  caches = new FakeCaches();
+  requests = [];
+});
+
+afterEach(() => {
+  site = null;
+});
 
 describe('offline service worker (public/sw.js)', () => {
-  it('parses cleanly, precaches offline routes including /puzzle, and guards cache.put against 206 responses', () => {
-    const source = fs.readFileSync(SW_PATH, 'utf8');
-    // Syntax check via vm.Script (catches any JS typo immediately).
-    expect(() => new vm.Script(source, { filename: 'sw.js' })).not.toThrow();
+  it('installs the page with every script and asset of its build', async () => {
+    await deploy('a');
+    expect(held()).toEqual([filesOf('a')]);
+  });
 
-    // Evaluate helper functions inside a minimal sandboxed SW global.
-    const listeners = new Map<string, (...args: unknown[]) => void>();
-    const sandbox: Record<string, unknown> = {
-      self: {
-        location: { origin: 'https://example.com' },
-        addEventListener: (name: string, fn: (...args: unknown[]) => void) => {
-          listeners.set(name, fn);
-        },
-        skipWaiting: () => Promise.resolve(),
-        clients: { claim: () => Promise.resolve() },
-      },
+  it('refuses to install a build that is only partly on the server', async () => {
+    const worker = startWorker(buildWorker(exported('a')));
+    site = exported('a');
+    // biome-ignore lint/performance/noDelete: the server must not know the path at all
+    delete site['/_expo/static/js/web/entry-a.js'];
+    await expect(worker.install()).rejects.toThrow('entry-a.js is not on the server');
+    expect(held().flat()).not.toContain('/_expo/static/js/web/entry-a.js');
+    expect(held().flat()).not.toContain('/');
+  });
+
+  it("refuses to pair its files with another deploy's page", async () => {
+    const worker = startWorker(buildWorker(exported('a')));
+    site = { ...exported('a'), '/index.html': exported('b')['/index.html']! };
+    await expect(worker.install()).rejects.toThrow('another deploy');
+    expect(held().flat()).not.toContain('/');
+  });
+
+  it('refuses to install before the build step has filled it in', async () => {
+    const worker = startWorker(fs.readFileSync(path.join(CLIENT, 'public/sw.js'), 'utf8'));
+    site = exported('a');
+    await expect(worker.install()).rejects.toThrow('another deploy');
+  });
+
+  it('downloads only what changed since the build already here', async () => {
+    await (await deploy('a')).activate();
+    requests = [];
+    await deploy('b');
+    expect(requests).toContain('/_expo/static/js/web/entry-b.js');
+    expect(requests).not.toContain('/assets/sounds/shared.mp3');
+    expect(held()).toEqual([filesOf('a'), filesOf('b')]);
+  });
+
+  it('keeps the builds that open tabs can be running on, and no others', async () => {
+    const worker = await deploy('a');
+    await worker.activate();
+    await deploy('b');
+    // Reloaded, a tab runs on the new build while the first worker is still in charge.
+    const page = await worker.request('/tiles', { mode: 'navigate' })!;
+    expect(await page.text()).toContain('entry-b.js');
+
+    await deploy('c');
+    const script = await worker.request('/_expo/static/js/web/entry-b.js')!;
+    expect(await script.text()).toBe('entry b');
+
+    const latest = await deploy('d');
+    expect(held()).toEqual([filesOf('a'), filesOf('c'), filesOf('d')]);
+    await latest.activate();
+    expect(held()).toEqual([filesOf('d')]);
+  });
+
+  it('clears the caches of the worker it replaces, but not a newer build still downloading', async () => {
+    await caches.open('mj-static-v3');
+    await caches.open('mj-pages-v3');
+    const worker = await deploy('a');
+    const newer = await caches.open('mj-build-newer');
+    await worker.activate();
+    expect([...caches.stores.values()]).toContain(newer);
+    expect(held()).toEqual([filesOf('a'), []]);
+  });
+
+  it('goes back to the build before it when a deploy is rolled back', async () => {
+    await (await deploy('a')).activate();
+    await deploy('b');
+    const worker = await deploy('a');
+    await worker.activate();
+    expect(held()).toEqual([filesOf('a')]);
+    site = null;
+    const page = await worker.request('/', { mode: 'navigate' })!;
+    expect(await page.text()).toContain('entry-a.js');
+  });
+
+  it('opens pages from the network, and from the newest whole build when offline', async () => {
+    const worker = await deploy('a');
+    await worker.activate();
+    const open = async (url: string) => (await worker.request(url, { mode: 'navigate' })!).text();
+
+    site = exported('b');
+    expect(await open('/')).toContain('entry-b.js');
+    await caches.open('mj-build-half-downloaded');
+    site = null;
+    expect(await open('/')).toContain('entry-a.js');
+    expect(await open('/replays?share=abc')).toContain('entry-a.js');
+    await deploy('b');
+    site = null;
+    expect(await open('/')).toContain('entry-b.js');
+  });
+
+  it('serves its files whole or by byte range', async () => {
+    const worker = await deploy('a');
+    site = null;
+    const get = async (range?: string) => {
+      const res = await worker.request('/assets/sounds/tile-a.mp3', {
+        headers: new Headers(range ? { Range: range } : {}),
+      })!;
+      return [res.status, res.headers.get('Content-Range'), await res.text()];
     };
-    vm.runInNewContext(
-      `${source}\n;globalThis.__swExports = { PRECACHE_URLS, isBypassPath, isImmutableAsset, isCacheableResponse };`,
-      sandbox,
-    );
+    expect(await get()).toEqual([200, null, '0123456789']);
+    expect(await get('bytes=2-4')).toEqual([206, 'bytes 2-4/10', '234']);
+    expect(await get('bytes=7-')).toEqual([206, 'bytes 7-9/10', '789']);
+    expect(await get('bytes=7-99')).toEqual([206, 'bytes 7-9/10', '789']);
+    expect(await get('bytes=10-')).toEqual([416, 'bytes */10', '']);
+    // A server may answer a range it doesn't support with the whole file.
+    expect(await get('bytes=-3')).toEqual([200, null, '0123456789']);
+  });
 
-    const exported = sandbox.__swExports as {
-      PRECACHE_URLS: string[];
-      isBypassPath: (p: string) => boolean;
-      isImmutableAsset: (p: string) => boolean;
-      isCacheableResponse: (res: { status: number; type: string }) => boolean;
-    };
-
-    expect(listeners.has('install')).toBe(true);
-    expect(listeners.has('activate')).toBe(true);
-    expect(listeners.has('fetch')).toBe(true);
-
-    expect(exported.PRECACHE_URLS).toContain('/');
-    expect(exported.PRECACHE_URLS).toContain('/puzzle');
-    expect(exported.PRECACHE_URLS).toContain('/calculator');
-    expect(exported.PRECACHE_URLS).toContain('/learn');
-    expect(exported.PRECACHE_URLS).toContain('/tiles');
-
-    expect(exported.isBypassPath('/health')).toBe(true);
-    expect(exported.isBypassPath('/lobbies')).toBe(true);
-    expect(exported.isBypassPath('/stats/summary')).toBe(true);
-    expect(exported.isBypassPath('/ws')).toBe(true);
-    expect(exported.isBypassPath('/puzzle')).toBe(false);
-    expect(exported.isBypassPath('/calculator')).toBe(false);
-
-    expect(exported.isImmutableAsset('/_expo/static/js/web/entry-abc.js')).toBe(true);
-    expect(exported.isImmutableAsset('/puzzle')).toBe(false);
-
-    // 200 basic is cacheable; 206 Partial Content & opaque responses must NOT be passed to cache.put().
-    expect(exported.isCacheableResponse({ status: 200, type: 'basic' })).toBe(true);
-    expect(exported.isCacheableResponse({ status: 206, type: 'basic' })).toBe(false);
-    expect(exported.isCacheableResponse({ status: 200, type: 'opaque' })).toBe(false);
+  it('leaves every other request to the browser', async () => {
+    const worker = await deploy('a');
+    expect(worker.request('/lobbies')).toBeUndefined();
+    expect(worker.request('/manifest.webmanifest')).toBeUndefined();
+    expect(worker.request('/stats/event', { method: 'POST' })).toBeUndefined();
+    expect(worker.request('https://server.example/assets/x.png')).toBeUndefined();
   });
 });

@@ -1,5 +1,6 @@
 import { type Event as EngineEvent, type Seat, findScoringRule } from '@mahjong/game-logic';
 import { create } from 'zustand';
+import { safeStorage } from '../safeStorage';
 
 /**
  * Local-first personal play statistics persisted in `localStorage`.
@@ -67,9 +68,8 @@ function sanitizeYakuMap(raw: unknown): Record<string, number> {
 }
 
 export function loadPersonalStats(): PersonalStats {
-  if (typeof localStorage === 'undefined') return emptyPersonalStats();
   try {
-    const raw = localStorage.getItem(PERSONAL_STATS_STORAGE_KEY);
+    const raw = safeStorage.getItem(PERSONAL_STATS_STORAGE_KEY);
     if (!raw) return emptyPersonalStats();
     const parsed = JSON.parse(raw) as Partial<PersonalStats>;
     if (!parsed || typeof parsed !== 'object') return emptyPersonalStats();
@@ -93,12 +93,7 @@ export function loadPersonalStats(): PersonalStats {
 }
 
 function persistPersonalStats(stats: PersonalStats): void {
-  if (typeof localStorage === 'undefined') return;
-  try {
-    localStorage.setItem(PERSONAL_STATS_STORAGE_KEY, JSON.stringify(stats));
-  } catch {
-    /* private mode / quota full — keep in-memory state */
-  }
+  safeStorage.setItem(PERSONAL_STATS_STORAGE_KEY, JSON.stringify(stats));
 }
 
 /**

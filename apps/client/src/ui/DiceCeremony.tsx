@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../i18n';
+import { safeStorage } from '../safeStorage';
 import { nameForSeat, useGame } from '../state/game';
 import { LESSONS, useActiveTutorialStep, useTutorial } from '../state/tutorial';
 import {
@@ -102,25 +103,14 @@ declare global {
 }
 
 function readDismissedSeed(): number | null {
-  if (typeof localStorage === 'undefined') return null;
-  try {
-    const raw = localStorage.getItem(DISMISSED_STORAGE_KEY);
-    if (raw === null) return null;
-    const n = Number(raw);
-    return Number.isFinite(n) ? n : null;
-  } catch {
-    return null;
-  }
+  const raw = safeStorage.getItem(DISMISSED_STORAGE_KEY);
+  if (raw === null) return null;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : null;
 }
 
 function writeDismissedSeed(seed: number): void {
-  if (typeof localStorage === 'undefined') return;
-  try {
-    localStorage.setItem(DISMISSED_STORAGE_KEY, String(seed));
-  } catch {
-    /* storage full / disabled — silent skip; worst case the overlay
-       reappears on the next reload. */
-  }
+  safeStorage.setItem(DISMISSED_STORAGE_KEY, String(seed));
 }
 
 /**

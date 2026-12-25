@@ -1,4 +1,5 @@
 import { sanitizeWireText } from '@mahjong/protocol';
+import { hasStorage, safeStorage } from './safeStorage';
 
 /**
  * Per-device durable identity. Generated on first launch and persisted to
@@ -23,19 +24,12 @@ import { sanitizeWireText } from '@mahjong/protocol';
 const ID_KEY = 'mahjong.playerId';
 const NAME_KEY = 'mahjong.displayName';
 
-/** True when a `localStorage` implementation exists (browser, or the
- *  `expo-sqlite/localStorage/install` polyfill on native). False during
- *  static rendering in Node. */
-function hasStorage(): boolean {
-  return typeof localStorage !== 'undefined';
-}
-
 export function getPlayerId(): string {
   if (!hasStorage()) return newPlayerId();
-  let id = localStorage.getItem(ID_KEY);
+  let id = safeStorage.getItem(ID_KEY);
   if (!id) {
     id = newPlayerId();
-    localStorage.setItem(ID_KEY, id);
+    safeStorage.setItem(ID_KEY, id);
   }
   return id;
 }
@@ -69,13 +63,13 @@ const newPlayerId = newRandomId;
  */
 export function getDisplayName(): string {
   if (!hasStorage()) return '';
-  return sanitizeWireText(localStorage.getItem(NAME_KEY) ?? '') || randomName();
+  return sanitizeWireText(safeStorage.getItem(NAME_KEY) ?? '') || randomName();
 }
 
 export function setDisplayName(name: string): void {
   if (!hasStorage()) return;
   const trimmed = name.slice(0, 32);
-  localStorage.setItem(NAME_KEY, trimmed);
+  safeStorage.setItem(NAME_KEY, trimmed);
 }
 
 function randomName(): string {

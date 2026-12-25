@@ -995,7 +995,7 @@ describe('full-worker end-to-end integration (index.ts + real LobbyRegistry DO +
       rules: session.getState().rules,
     };
 
-    // 2. Assert raw uncompressed JSON exceeds REPLAY_MAX_BYTES (256 KiB), while delta-v1 is well under it.
+    // 2. Assert raw uncompressed JSON exceeds REPLAY_MAX_BYTES, while delta-v1 is well under it.
     const rawUncompressedBytes = Buffer.byteLength(
       JSON.stringify({ version: 1, record: { header, frames, bookmarks } }),
       'utf8',

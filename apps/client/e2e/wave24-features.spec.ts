@@ -1,5 +1,4 @@
 import { readFileSync } from 'node:fs';
-import { type GameState, encodeFrameDeltas } from '@mahjong/game-logic';
 import { expect, pinPuzzleDate, test } from './_helpers';
 
 /**
@@ -9,30 +8,11 @@ import { expect, pinPuzzleDate, test } from './_helpers';
  *      `puzzle-open-calculator`, and verifies navigation to `/calculator?h=...`
  *      with hydrated hand & live evaluation rendered and zero console/page errors.
  *   2. `delta-v1` Compact Replay File Import & Playback:
- *      exports a seeded full 1-hand replay, encodes its frames with
- *      `@mahjong/game-logic`'s `encodeFrameDeltas` into a compact `delta-v1`
- *      envelope (verifying >= 5x JSON size reduction), wipes `localStorage`,
- *      imports the compact `.json` via `import-local-replay-file` (`filechooser`),
+ *      exports a seeded 1-hand replay, wipes `localStorage`, imports the
+ *      compact `.json` via `import-local-replay-file` (`filechooser`),
  *      opens the imported replay row, and verifies playback timeline & stepping
  *      render cleanly with zero console or page errors.
  */
-
-interface ExportedReplayEnvelope {
-  version: 1;
-  record: {
-    header: {
-      handsPlayed: number;
-      joinKind: 'online' | 'solo' | 'lan';
-    };
-    frames: Array<{
-      seq: number;
-      ts: number;
-      state: GameState;
-      events: unknown[];
-    }>;
-    bookmarks: unknown[];
-  };
-}
 
 test.describe('Wave 24 features: /puzzle Explore in Calculator & delta-v1 compact replay import', () => {
   test('/puzzle "Explore in Calculator" opens /calculator?h=... with live evaluation', async ({
@@ -88,7 +68,7 @@ test.describe('Wave 24 features: /puzzle Explore in Calculator & delta-v1 compac
     await page.goto('/replays');
     await expect(page.getByRole('heading', { name: 'Replays' })).toBeVisible({ timeout: 20_000 });
 
-    // Seed a deterministic 1-hand replay and export its canonical full JSON.
+    // Seed a deterministic 1-hand replay and export it.
     await page.evaluate(() => {
       for (let i = localStorage.length - 1; i >= 0; i--) {
         const k = localStorage.key(i);
@@ -111,34 +91,8 @@ test.describe('Wave 24 features: /puzzle Explore in Calculator & delta-v1 compac
     const downloadPath = await download.path();
     expect(downloadPath).toBeTruthy();
 
-    const rawJson = readFileSync(downloadPath!, 'utf-8');
-    const exported = JSON.parse(rawJson) as ExportedReplayEnvelope;
-    expect(exported.version).toBe(1);
-    expect(exported.record.frames.length).toBeGreaterThan(10);
-
-    // Encode into compact `delta-v1` cloud replay payload and verify >= 5x compression.
-    const stream = encodeFrameDeltas(exported.record.frames.map((f) => f.state));
-    const compactPayload = {
-      version: 1,
-      encoding: 'delta-v1',
-      title: 'Compact Delta-V1 E2E',
-      summary: {
-        handsCount: exported.record.header.handsPlayed,
-        maxFaan: 0,
-        mode: exported.record.header.joinKind,
-      },
-      record: {
-        header: exported.record.header,
-        frames: [],
-        bookmarks: exported.record.bookmarks,
-      },
-      compactFrames: {
-        stream,
-        meta: exported.record.frames.map(({ seq, ts, events }) => ({ seq, ts, events })),
-      },
-    };
-    const compactJson = JSON.stringify(compactPayload);
-    expect(compactJson.length).toBeLessThan(rawJson.length / 5);
+    const compactFile = readFileSync(downloadPath!);
+    expect(JSON.parse(compactFile.toString())).toMatchObject({ version: 1, encoding: 'delta-v1' });
 
     // Wipe localStorage and reload so the library is empty before importing.
     await page.evaluate(() => {
@@ -162,7 +116,7 @@ test.describe('Wave 24 features: /puzzle Explore in Calculator & delta-v1 compac
     await chooser.setFiles({
       name: 'mahjong-replay-delta-v1.json',
       mimeType: 'application/json',
-      buffer: Buffer.from(compactJson, 'utf-8'),
+      buffer: compactFile,
     });
 
     await expect(fileImportBtn).not.toBeVisible();

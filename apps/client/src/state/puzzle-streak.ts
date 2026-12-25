@@ -1,5 +1,6 @@
 import { DRILL_CATEGORIES, type DrillCategoryId } from '@mahjong/game-logic';
 import { create } from 'zustand';
+import { safeStorage } from '../safeStorage';
 
 export const DAILY_MODES = ['daily-discard', 'daily-waits', 'daily-claim', 'daily-score'] as const;
 export type DailyMode = (typeof DAILY_MODES)[number];
@@ -114,8 +115,7 @@ function sanitizeDrillCounts(raw: unknown): Partial<Record<DrillCategoryId, numb
 
 export function loadPuzzleStreak(): PuzzleStreakState {
   try {
-    if (typeof localStorage === 'undefined') return EMPTY_PUZZLE_STREAK;
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = safeStorage.getItem(STORAGE_KEY);
     if (!raw) return EMPTY_PUZZLE_STREAK;
     const parsed = JSON.parse(raw) as Partial<PuzzleStreakState>;
     const solvedDates = Array.isArray(parsed.solvedDates)
@@ -149,13 +149,7 @@ export function loadPuzzleStreak(): PuzzleStreakState {
 }
 
 export function persistPuzzleStreak(state: PuzzleStreakState): void {
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    }
-  } catch {
-    // Private browsing or quota full — keep in-memory state.
-  }
+  safeStorage.setItem(STORAGE_KEY, JSON.stringify(state));
 }
 
 interface PuzzleStreakStore {

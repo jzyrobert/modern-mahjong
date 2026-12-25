@@ -311,7 +311,7 @@ before touching anything under `apps/client/src/three/`.
   offset with the new aspect immediately), the eased fit runs once.
   `three-menu.spec.ts` asserts exactly +1 `driftRelayouts` per width
   change. The lazy scene import also waits for the `first-contentful-
-  paint` entry (`Menu3DBackdrop.afterFirstContentfulPaint`, 3 s cap).
+  paint` entry (`ui/afterPaint.ts`, 3 s cap).
 - **In-match glass sheets follow the shell, not the phone**: placement
   comes from `ui/match/sheetLayout.ts` (`sheetPlacementFor` — bottom
   sheet under 768 × 600, centred panel above; the same breakpoint

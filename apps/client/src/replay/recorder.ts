@@ -5,7 +5,7 @@ import { getDisplayName, newRandomId } from '../identity';
 import { deriveBookmarks } from './bookmarks';
 import { ENGINE_VERSION } from './engineVersion';
 import { samePosition } from './samePosition';
-import { saveRecord } from './storage';
+import { listHeaders, restoreReserve, saveRecord } from './storage';
 import type {
   ReplayFrame,
   ReplayHeader,
@@ -13,6 +13,7 @@ import type {
   ReplayPlayerMeta,
   ReplayRecord,
 } from './types';
+import { announceUnsavedReplay } from './unsavedNotice';
 
 /**
  * Recording layer. Lives as a zustand store so React components can
@@ -150,6 +151,7 @@ export const useRecorder = create<RecorderStore>((set, get) => ({
   savedThisMatch: false,
 
   startMatch: (init) => {
+    restoreReserve();
     const startWallClock = Date.now();
     const header = emptyHeader(init);
     const frame0: ReplayFrame = {
@@ -218,8 +220,8 @@ export const useRecorder = create<RecorderStore>((set, get) => ({
 
   finalizeMatch: (autoRecord, quota) => {
     const cur = get().draft;
-    if (cur && (autoRecord || get().savedThisMatch)) {
-      saveRecord(finalize(cur), quota);
+    if (cur && (autoRecord || get().savedThisMatch) && !saveRecord(finalize(cur), quota)) {
+      announceUnsavedReplay(listHeaders().some((h) => h.id === cur.header.id));
     }
     set({ draft: null, savedThisMatch: false });
   },

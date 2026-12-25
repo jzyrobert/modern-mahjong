@@ -10,6 +10,7 @@ import type {
 } from '@mahjong/protocol';
 import { create } from 'zustand';
 import type { Locale, Terminology } from '../i18n';
+import { safeStorage } from '../safeStorage';
 
 export interface LobbyState {
   players: PublicPlayer[];
@@ -166,9 +167,8 @@ const SETTINGS_STORAGE_KEY = 'mj.settings.v1';
  */
 export function loadSettings(): UserSettings {
   const fallback = (): UserSettings => ({ ...DEFAULT_SETTINGS, ...defaultSkins() });
-  if (typeof localStorage === 'undefined') return fallback();
   try {
-    const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
+    const raw = safeStorage.getItem(SETTINGS_STORAGE_KEY);
     if (!raw) return fallback();
     const parsed = JSON.parse(raw) as Partial<UserSettings>;
     const skins = defaultSkins(parsed.renderer);
@@ -188,14 +188,7 @@ export function loadSettings(): UserSettings {
 }
 
 function persistSettings(s: UserSettings): void {
-  const json = JSON.stringify(s);
-  if (typeof localStorage !== 'undefined') {
-    try {
-      localStorage.setItem(SETTINGS_STORAGE_KEY, json);
-    } catch {
-      /* storage might be full or disabled in private mode — silent skip */
-    }
-  }
+  safeStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(s));
 }
 
 /**
@@ -349,7 +342,7 @@ interface ClientGameStore {
   discardSortMode: 'order' | 'player';
   /** Structured standings summary sent when an East / 4-Wind match completes. */
   matchSummary: MatchSummary | null;
-  /** Transient room notice shown on the Lobby after being kicked or removed. */
+  /** Transient notice shown on the Lobby: why the room closed, or that its replay was not saved. */
   roomNotice: string | null;
   /** Optional projected recent hand frames sent on mid-hand spectator join for DVR rewind. */
   spectatorRecentFrames: SpectatorFrame[] | null;

@@ -79,10 +79,9 @@ export interface ReplayRecord {
 }
 
 /**
- * The serialised form on disk. Identical to `ReplayRecord` for now; the
- * indirection is a hook for future versions to migrate (e.g. compressing
- * `frames` into a delta-of-deltas blob without changing the in-memory
- * shape).
+ * A replay serialised with its frames in full. Older builds saved and exported
+ * nothing else; `serializeReplayEnvelope` writes the far smaller `delta-v1`
+ * form unless its codec can't hold the replay.
  */
 export interface ReplayEnvelope {
   /** Bumped on schema changes; on mismatch the record is dropped. */

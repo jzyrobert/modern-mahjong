@@ -193,6 +193,15 @@ describe('encodeFrameDeltas / decodeFrameDeltas — lossless replay delta codec'
     expect(decoded).toEqual([single]);
   });
 
+  it('decodes a tile to the same object wherever a stream names it', () => {
+    const { v, base } = encodeFrameDeltas([emptyState(DEFAULT_RULES)]);
+    const deltas = [{ w: [0, -1] }, { w: [-1, 0] }];
+    const [, one, other] = decodeFrameDeltas({ v, base, deltas });
+    expect(one!.wall).toEqual([s('man', 1), { kind: 'suit', suit: 'man', rank: 1 }]);
+    expect(other!.wall[0]).toBe(one!.wall[1]);
+    expect(other!.wall[1]).toBe(one!.wall[0]);
+  });
+
   it('achieves 100% lossless deep-equality round-trip and >= 5x JSON byte reduction across a full 4-hand East match', () => {
     const preset = getRulePreset('competitive-east');
     const rules = soloRulesFrom({ ...DEFAULT_RULES, ...preset.rules, faanMin: 0 });

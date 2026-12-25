@@ -56,7 +56,7 @@ packages/
                   # structured `matchSummary`, `extendedYaku` wire sync, in-room
                   # `resetMatch`, host `transferHost`/`kickSeat`, enriched
                   # `lobbySummarySchema`, `lobbyRoomPreviewResponseSchema` &
-                  # `normalizeMatchCode`, `REPLAY_MAX_BYTES = 256 KiB`,
+                  # `normalizeMatchCode`, `REPLAY_MAX_BYTES = 512 KiB`,
                   # `cloudReplayListResponseSchema` (`totalCount`/`hasMore`),
                   # `CLOUD_REPLAY_SORTS` (`recent`/`views`/`faan`),
                   # `cloudReplayMetaResponseSchema`,
@@ -107,7 +107,7 @@ apps/
                   # zero-payload metadata route) with
                   # `?mode=`/`?minFaan=`/`?q=`/`?sort=recent|views|faan` filters (with SQL
                   # `COALESCE` parity across `full` & `delta-v1` envelopes up to
-                  # `256 KiB` + server-side `validateCompactFrameStream` upload
+                  # `512 KiB` + server-side `validateCompactFrameStream` upload
                   # guard), 15s SHA-256 double-click upload dedup, view dedup,
                   # `REPLAY_MAX_FRAMES = 2_000`, prototype-pollution
                   # check & ETag/`304`, `GET`/`HEAD /health` (with
@@ -161,7 +161,7 @@ apps/
                   # filter chips, total count indicator, `"Load more"` pagination,
                   # & uploader `"Unshare"` delete-token flow +
                   # lossless `delta-v1` compact cloud replay
-                  # uploads/downloads + one-tap local/cloud `.json` export & 8 MiB
+                  # uploads/downloads + one-tap local/cloud `.json` export &
                   # file import (`full` & `delta-v1`) + interactive Replay Review with 4-pillar
                   # `PlayerReportCardView` & `/puzzle?drill=` recommendation + side-by-side discard
                   # & claim comparisons + `"Open in Calculator"` bridge + multi-hand match
@@ -198,7 +198,7 @@ Day-to-day client work:
 ```sh
 pnpm --filter @mahjong/client start        # Metro dev server (native + web)
 pnpm --filter @mahjong/client web          # web-only dev (browser at :8081)
-pnpm --filter @mahjong/client export-web   # static web bundle into apps/client/dist/
+pnpm --filter @mahjong/client export-web   # static web bundle + its offline worker into apps/client/dist/
 pnpm --filter @mahjong/client e2e          # Playwright (against the static bundle)
 ```
 

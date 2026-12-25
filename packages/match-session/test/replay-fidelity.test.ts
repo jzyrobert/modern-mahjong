@@ -192,7 +192,7 @@ describe('cross-package MatchSession -> Protocol -> Engine Analysis replay fidel
     expect(uploadParsed.success).toBe(true);
 
     // Compact delta-v1 codec round-trip across ALL wire frames of the full East match:
-    // proves raw uncompressed > 256 KiB compresses well under REPLAY_MAX_BYTES, passes
+    // proves raw JSON beyond REPLAY_MAX_BYTES compresses well under it, passes
     // cloudReplayUploadSchema preserving record.frameMeta, decodes to 100% deep-equal states,
     // and produces identical analyzeMatchFrames results.
     const rawAllBytes = Buffer.byteLength(

@@ -1,7 +1,15 @@
-import { DEFAULT_RULES, buildWall, emptyState } from '@mahjong/game-logic';
+import {
+  DEFAULT_RULES,
+  buildWall,
+  emptyState,
+  validateCompactFrameStream,
+} from '@mahjong/game-logic';
 import { REPLAY_MAX_BYTES, cloudReplayUploadSchema } from '@mahjong/protocol';
+import { fromByteArray } from 'base64-js';
+import { gzipSync, strToU8 } from 'fflate';
 import { describe, expect, test, vi } from 'vitest';
 import {
+  MAX_SHARED_FRAMES,
   buildRawReplayDownloadUrl,
   buildReplayShareUrl,
   decodeCloudReplayPayload,
@@ -14,7 +22,9 @@ import {
   parseShareParam,
   uploadCloudReplay,
 } from './cloud';
+import { buildReplayFixture } from './fixture';
 import type { ReplayRecord } from './types';
+import { MAX_UNZIPPED_BYTES, zipFrames } from './zippedFrames';
 
 function sampleRecord(): ReplayRecord {
   return {
@@ -93,7 +103,7 @@ describe('replay/cloud', () => {
 
   test('rejects oversized replays client-side before fetching', async () => {
     const huge = sampleRecord();
-    huge.bookmarks = Array.from({ length: 3000 }, (_, i) => ({
+    huge.bookmarks = Array.from({ length: 5000 }, (_, i) => ({
       seq: i,
       kind: 'win',
       label: 'x'.repeat(100),
@@ -106,6 +116,85 @@ describe('replay/cloud', () => {
     });
     expect(res.ok).toBe(false);
     expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  describe('a match too long to share as plain JSON', () => {
+    const host = 'https://api.example.com';
+    const id = 'AbCdEf1234';
+
+    test('is shared with its frames zipped, and opens from the link', async () => {
+      // Four hands played over and over.
+      const { frames, ...rest } = buildReplayFixture({ hands: 4 });
+      const rec: ReplayRecord = {
+        ...rest,
+        frames: Array.from({ length: 8 }, () => frames)
+          .flat()
+          .map((frame, seq) => ({ ...frame, seq })),
+      };
+      expect(JSON.stringify(encodeCloudReplayPayload(rec)).length).toBeGreaterThan(
+        REPLAY_MAX_BYTES,
+      );
+
+      let body = '';
+      const uploaded = await uploadCloudReplay(rec, {
+        host,
+        fetchImpl: async (_url, init) => {
+          body = String(init?.body);
+          return new Response(JSON.stringify({ id, createdAt: 1 }), { status: 201 });
+        },
+      });
+      expect(uploaded).toMatchObject({ ok: true, id });
+      expect(body.length).toBeLessThan(REPLAY_MAX_BYTES);
+      const payload = cloudReplayUploadSchema.parse(JSON.parse(body));
+
+      const opened = await fetchCloudReplay(id, {
+        host,
+        fetchImpl: async () => new Response(JSON.stringify({ id, createdAt: 1, payload })),
+      });
+      if (!opened.ok) throw new Error(opened.error);
+      expect(opened.record.frames).toHaveLength(rec.frames.length);
+      expect(opened.record.frames.at(-1)).toEqual(rec.frames.at(-1));
+    });
+
+    test('is not uploaded when nobody could open it', async () => {
+      const rec = sampleRecord();
+      const { state } = rec.frames[0]!;
+      rec.frames = Array.from({ length: MAX_SHARED_FRAMES + 1 }, (_, seq) => ({
+        seq,
+        ts: seq,
+        state,
+        events: [],
+      }));
+      const fetchImpl = vi.fn();
+      const res = await uploadCloudReplay(rec, { host, fetchImpl });
+      expect(res).toMatchObject({ ok: false, error: expect.stringContaining('JSON Export') });
+      expect(fetchImpl).not.toHaveBeenCalled();
+    });
+
+    test('is refused when its frames unpack past the limit or hold forbidden keys', () => {
+      const payload = encodeCloudReplayPayload(sampleRecord());
+      const open = (zipped: Uint8Array) =>
+        decodeCloudReplayPayloadResult({
+          ...payload,
+          compactFrames: { v: 2, gz: fromByteArray(zipped) },
+        });
+      const zip = (json: string) => gzipSync(strToU8(json));
+      const refused = { ok: false, error: 'Compact replay frames could not be unpacked.' };
+
+      const json = JSON.stringify(payload.compactFrames);
+      expect(open(zip(json)).ok).toBe(true);
+      expect(open(zip(json + ' '.repeat(MAX_UNZIPPED_BYTES)))).toEqual(refused);
+      expect(open(zip(json.replace('{', '{"__proto__":{},')))).toEqual(refused);
+      expect(open(zip(json).subarray(0, 40))).toEqual(refused);
+    });
+
+    test('is reported as an unsupported version by apps that predate zipped frames', () => {
+      const frames = zipFrames(encodeCloudReplayPayload(sampleRecord()).compactFrames);
+      expect(validateCompactFrameStream(frames)).toMatchObject({
+        ok: false,
+        error: expect.stringContaining('unsupported codec version (2)'),
+      });
+    });
   });
 
   test('compresses a >1 MB 150-frame multi-hand replay under 100 KiB via delta-v1 and round-trips losslessly', async () => {

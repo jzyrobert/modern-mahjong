@@ -35,7 +35,7 @@ import { SlidingWindowLimiter, clientIpOf } from './rate-limit.js';
 /**
  * Cloud replay share links backed by D1 (`migrations/0003_replays.sql`):
  *
- * - `POST /replays`     — validates a replay envelope up to 256 KiB, assigns
+ * - `POST /replays`     — validates a replay envelope up to 512 KiB, assigns
  *                         a URL-safe 10-char ID, persists to D1, prunes stale/
  *                         overflow rows, and returns `201 { id, createdAt }`.
  * - `GET  /replays/:id` — validates ID, returns `200 { id, createdAt, title,
@@ -500,6 +500,11 @@ function extractCompactStreamForValidation(compactFrames: unknown): {
     return { shouldValidate: false, stream: undefined };
   }
   const obj = compactFrames as Record<string, unknown>;
+  // Gzipped frames (`{ v: 2, gz }`) are stored unread, so they can't inflate here. The
+  // app that opens the replay unzips and validates them, within limits of its own.
+  if (obj.v === 2 && typeof obj.gz === 'string') {
+    return { shouldValidate: false, stream: undefined };
+  }
   // Client envelope shape (`{ stream: CompactFrameStream, meta?: [...] }`).
   if ('stream' in obj) {
     return { shouldValidate: true, stream: obj.stream };

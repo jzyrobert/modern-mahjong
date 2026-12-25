@@ -42,7 +42,7 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   in `test/protocol.test.ts`, `extendedYaku` rules, `matchSummary`,
   `resetMatch`, `transferHost`/`kickSeat`, enriched `lobbySummarySchema`,
   `lobbyRoomPreviewResponseSchema` & `normalizeMatchCode`,
-  `REPLAY_MAX_BYTES = 256 KiB`, `cloudReplayListResponseSchema`
+  `REPLAY_MAX_BYTES = 512 KiB`, `cloudReplayListResponseSchema`
   (`totalCount`/`hasMore`), `CLOUD_REPLAY_SORTS` (`recent`/`views`/`faan`),
   `cloudReplayMetaResponseSchema`, `cloudReplayDeleteResponseSchema`
   (optional `deleteToken`), & compact `delta-v1` cloud replay schema).
@@ -92,7 +92,7 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   `"Load more"` pagination (`libraryHelpers.ts`), & uploader `"Unshare"`
   delete-token flow (`deleteTokens.ts`) + lossless `delta-v1`
   compact cloud replay uploads/downloads (`cloud.ts`) + one-tap local/cloud
-  `.json` export & 8 MiB file import (`full` & `delta-v1`) + interactive
+  `.json` export & file import (`full` & `delta-v1`) + interactive
   Replay Review with 4-pillar `PlayerReportCardView` & `/puzzle?drill=` recommendation +
   side-by-side `DiscardComparisonCard` & `ClaimComparisonCard` + multi-hand match breakdown +
   opponent tenpai pressure meters in `ReplayDangerCard` + player), and
@@ -381,7 +381,9 @@ sync with `main`:
   initialize the field in `emptyState()` so `startHand` (which spreads
   `emptyState`) resets it cleanly each hand. Confirm `MatchSession.snapshot()`
   / `restore()` round-trip the new field — partyserver / local persistence
-  serialise via `JSON.stringify` so plain-object fields just work.
+  serialise via `JSON.stringify` so plain-object fields just work. Replays
+  don't: saved, exported and shared ones all go through
+  `packages/game-logic/src/replay-codec.ts`, which drops fields it doesn't know.
 - **Protocol additions**: the `ServerMessage` / `ClientMessage` unions in
   `packages/protocol/src/index.ts` are the wire contract. Add zod schemas
   alongside the type if the field is something the server validates;
@@ -398,12 +400,21 @@ sync with `main`:
   intentionally public and must stay unlinked from the app (user call).
 - **Client state**: `useGame` (zustand) holds session state. New slices that
   shouldn't survive a `reset()` need explicit clearing in the reset action.
-  Anything that should outlive a tab refresh uses `localStorage` directly
-  (backed by `expo-sqlite/localStorage/install` on native via
-  `apps/client/src/polyfills.ts`). Settings (the `useGame.settings` slice)
-  round-trip via `loadSettings()` / `persistSettings()` to `localStorage`;
+  Anything that should outlive a tab refresh goes through `safeStorage`
+  (`apps/client/src/safeStorage.ts`), never `localStorage` itself: in a
+  browser that blocks site data the bare name throws, and one throw while
+  modules load keeps the app from starting. Biome enforces it. (Native backs
+  it with `expo-sqlite/localStorage/install` via
+  `apps/client/src/polyfills.ts`.) Settings (the `useGame.settings` slice)
+  round-trip via `loadSettings()` / `persistSettings()`;
   new settings default in `DEFAULT_SETTINGS` and users with persisted
   overrides keep theirs.
+- **Offline web app**: `apps/client/public/sw.js` keeps one whole build on
+  the device; `export-web` fills in its file list
+  (`apps/client/scripts/build-sw.mjs`). It waits for every tab to close
+  before it replaces an old build, so don't add `skipWaiting`. The app doesn't
+  register it on `localhost` or `127.0.0.1`; `e2e/offline.spec.ts` serves the
+  export on `mj.localhost` instead.
 - **CSS-var skinning**: per-skin overrides (felt, tile-back) are applied as
   CSS vars on the `Match` container. Components like `Tile.tsx` and
   `Table.tsx` read `var(--token, fallback)` so they render correctly outside

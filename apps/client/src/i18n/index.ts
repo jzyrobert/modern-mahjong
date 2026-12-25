@@ -387,7 +387,7 @@ export interface MessageCatalog {
   calcImprovingDrawsLabel: string;
   calcWinDrawBadge: string;
   calcWhatIfHint: string;
-  // Wave 23: 8 MiB replay file import cap & interactive scoring pattern explanations
+  // Wave 23: replay file import cap & interactive scoring pattern explanations
   replaysImportEmptyError: string;
   replaysImportTooLargeError: string;
   scoreRuleExplainHint: string;
@@ -400,6 +400,8 @@ export interface MessageCatalog {
   puzzleScoreQuizCorrect: string;
   puzzleScoreQuizWrongPrefix: string;
   replaysImportCorruptCompactError: string;
+  replayNotSavedNotice: string;
+  replayPartlySavedNotice: string;
   // Wave 26: Calculator 1-tile hand upgrades & situational win context toggles
   calcSituationalLabel: string;
   calcLastTile: string;
@@ -823,7 +825,7 @@ const EN: MessageCatalog = {
   calcWinDrawBadge: 'Win',
   calcWhatIfHint: 'Tap any discard above to simulate its next-draw odds.',
   replaysImportEmptyError: 'Selected replay file is empty.',
-  replaysImportTooLargeError: 'Replay file exceeds the 8 MB import limit.',
+  replaysImportTooLargeError: 'Replay file exceeds the 100 MB import limit.',
   scoreRuleExplainHint: 'Tap any pattern for its rule explanation.',
   puzzleExploreInCalculator: 'Explore in Calculator',
   scoreTheHandChallenge: 'Score the Hand',
@@ -832,6 +834,10 @@ const EN: MessageCatalog = {
   puzzleScoreQuizCorrect: 'Spot on!',
   puzzleScoreQuizWrongPrefix: 'Exact score:',
   replaysImportCorruptCompactError: 'Compact replay file is corrupted or malformed.',
+  replayNotSavedNotice:
+    'The replay of that match was not saved because storage is full or blocked. Deleting old replays makes room.',
+  replayPartlySavedNotice:
+    'The replay of that match stops where you last saved it, because storage is full. Deleting old replays makes room.',
   calcSituationalLabel: 'Situational bonuses',
   calcLastTile: 'Last tile',
   calcRobbingKong: 'Robbing kong',
@@ -1241,7 +1247,7 @@ const ZH_HK: MessageCatalog = {
   calcWinDrawBadge: '食糊',
   calcWhatIfHint: '點選上方任意候選捨牌，即時模擬下巡進張機率。',
   replaysImportEmptyError: '所選回放檔案為空。',
-  replaysImportTooLargeError: '回放檔案超過 8 MB 匯入上限。',
+  replaysImportTooLargeError: '回放檔案超過 100 MB 匯入上限。',
   scoreRuleExplainHint: '點選任意番種可查看規則說明。',
   puzzleExploreInCalculator: '於計番機研究',
   scoreTheHandChallenge: '計番測驗',
@@ -1250,6 +1256,9 @@ const ZH_HK: MessageCatalog = {
   puzzleScoreQuizCorrect: '完全正確！',
   puzzleScoreQuizWrongPrefix: '正確番數：',
   replaysImportCorruptCompactError: '壓縮回放檔案已損毀或格式無效。',
+  replayNotSavedNotice: '儲存空間已滿或被封鎖，剛才那場對局的回放未能儲存。刪除舊回放可騰出空間。',
+  replayPartlySavedNotice:
+    '儲存空間已滿，剛才那場對局的回放只保留到你上次儲存為止。刪除舊回放可騰出空間。',
   calcSituationalLabel: '特殊條件',
   calcLastTile: '海底 / 河底',
   calcRobbingKong: '搶槓',
@@ -1657,7 +1666,7 @@ const ZH_HANS: MessageCatalog = {
   calcWinDrawBadge: '和牌',
   calcWhatIfHint: '点击上方任意候选舍牌，实时模拟下巡进张概率。',
   replaysImportEmptyError: '所选回放文件为空。',
-  replaysImportTooLargeError: '回放文件超过 8 MB 导入上限。',
+  replaysImportTooLargeError: '回放文件超过 100 MB 导入上限。',
   scoreRuleExplainHint: '点击任意番种可查看规则说明。',
   puzzleExploreInCalculator: '在计番器中研究',
   scoreTheHandChallenge: '计番测验',
@@ -1666,6 +1675,9 @@ const ZH_HANS: MessageCatalog = {
   puzzleScoreQuizCorrect: '回答正确！',
   puzzleScoreQuizWrongPrefix: '正确番数：',
   replaysImportCorruptCompactError: '压缩回放文件已损坏或格式无效。',
+  replayNotSavedNotice: '存储空间已满或被禁用，刚才那场对局的回放未能保存。删除旧回放可腾出空间。',
+  replayPartlySavedNotice:
+    '存储空间已满，刚才那场对局的回放只保留到你上次保存为止。删除旧回放可腾出空间。',
   calcSituationalLabel: '特殊条件',
   calcLastTile: '海底 / 河底',
   calcRobbingKong: '抢杠',

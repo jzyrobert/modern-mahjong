@@ -1,3 +1,9 @@
+import {
+  type CompactCloudReplayPayload,
+  UNLIMITED_FRAMES,
+  decodeCloudReplayPayloadResult,
+  encodeCloudReplayPayload,
+} from './cloud';
 import type { ReplayEnvelope, ReplayRecord } from './types';
 
 /**
@@ -9,10 +15,27 @@ export function replayFilename(record: ReplayRecord): string {
 }
 
 /**
- * Serialize a `ReplayRecord` into the canonical version-1 `ReplayEnvelope` JSON string.
+ * Serialize a `ReplayRecord` as portable JSON, in the lossless `delta-v1` form of a
+ * downloaded cloud replay: every frame in full would come to 10 MB or more for
+ * a four-wind match. A replay the codec can't hold, such as one from before the
+ * engine tracked draws, keeps its frames in full.
  */
 export function serializeReplayEnvelope(record: ReplayRecord): string {
-  return JSON.stringify({ version: 1, record } satisfies ReplayEnvelope);
+  return JSON.stringify(
+    compactEnvelope(record) ?? ({ version: 1, record } satisfies ReplayEnvelope),
+  );
+}
+
+/** Null when the replay could not be read back from this form. */
+function compactEnvelope(record: ReplayRecord): CompactCloudReplayPayload | null {
+  try {
+    const payload = encodeCloudReplayPayload(record);
+    if (!decodeCloudReplayPayloadResult(payload, UNLIMITED_FRAMES).ok) return null;
+    // The player's own copy keeps its whole header, unlike one that is shared.
+    return { ...payload, record: { ...payload.record, header: record.header } };
+  } catch {
+    return null;
+  }
 }
 
 /**

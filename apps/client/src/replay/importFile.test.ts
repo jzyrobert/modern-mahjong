@@ -1,4 +1,4 @@
-import { DEFAULT_RULES, buildWall, emptyState } from '@mahjong/game-logic';
+import { DEFAULT_RULES, type GameState, emptyState } from '@mahjong/game-logic';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('expo-clipboard', () => ({
@@ -6,8 +6,9 @@ vi.mock('expo-clipboard', () => ({
   getStringAsync: vi.fn(),
 }));
 
-import { encodeCloudReplayPayload } from './cloud';
+import { MAX_SHARED_FRAMES, encodeCloudReplayPayload } from './cloud';
 import { serializeReplayEnvelope } from './exportFile';
+import { buildReplayFixture } from './fixture';
 import {
   MAX_LOCAL_REPLAY_IMPORT_BYTES,
   canPickLocalReplayFile,
@@ -15,7 +16,7 @@ import {
   pickLocalReplayJsonFile,
   validateReplayImportFileSize,
 } from './importFile';
-import { clearAll, listHeaders } from './storage';
+import { clearAll, listHeaders, loadRecord } from './storage';
 import type { ReplayRecord } from './types';
 
 function sampleRecord(id = 'rec_import_1'): ReplayRecord {
@@ -46,41 +47,67 @@ function sampleRecord(id = 'rec_import_1'): ReplayRecord {
 }
 
 describe('replay/importFile', () => {
-  it('enforces the 8 MiB file size cap, accepts >1 MB full-hand exports, and rejects empty payloads', () => {
-    expect(MAX_LOCAL_REPLAY_IMPORT_BYTES).toBe(8 * 1024 * 1024);
+  it('enforces the 100 MiB file size cap and rejects empty payloads', () => {
+    expect(MAX_LOCAL_REPLAY_IMPORT_BYTES).toBe(100 * 1024 * 1024);
     expect(validateReplayImportFileSize(0).ok).toBe(false);
     expect(validateReplayImportFileSize(1024).ok).toBe(true);
-    // A full uncompressed multi-hand JSON replay (~1.2 MB) must pass cleanly.
-    expect(validateReplayImportFileSize(1_200_000).ok).toBe(true);
     expect(validateReplayImportFileSize(MAX_LOCAL_REPLAY_IMPORT_BYTES).ok).toBe(true);
     const over = validateReplayImportFileSize(MAX_LOCAL_REPLAY_IMPORT_BYTES + 1);
     expect(over.ok).toBe(false);
-    if (!over.ok) expect(over.error).toContain('8 MB');
+    if (!over.ok) expect(over.error).toContain('100 MB');
 
     const custom = validateReplayImportFileSize(MAX_LOCAL_REPLAY_IMPORT_BYTES + 1, {
-      tooLargeError: '回放檔案超過 8 MB 匯入上限。',
+      tooLargeError: '回放檔案超過 100 MB 匯入上限。',
     });
-    expect(custom).toEqual({ ok: false, error: '回放檔案超過 8 MB 匯入上限。' });
-
-    // Verify a >1 MB valid full-hand replay envelope imports end-to-end cleanly.
-    clearAll();
-    const bigRec = sampleRecord('rec_1mb_roundtrip');
-    const fullState = { ...emptyState(DEFAULT_RULES), wall: buildWall() };
-    bigRec.frames = Array.from({ length: 150 }, (_, i) => ({
-      seq: i,
-      ts: i * 1000,
-      state: fullState,
-      events: [],
-    }));
-    const bigJson = serializeReplayEnvelope(bigRec);
-    expect(bigJson.length).toBeGreaterThan(1_000_000);
-    const bigRes = importReplayJsonText(bigJson, 10);
-    expect(bigRes.kind).toBe('ok');
-    clearAll();
+    expect(custom).toEqual({ ok: false, error: '回放檔案超過 100 MB 匯入上限。' });
 
     const oversized = 'x'.repeat(MAX_LOCAL_REPLAY_IMPORT_BYTES + 10);
     const res = importReplayJsonText(oversized, 10);
     expect(res.kind).toBe('error');
+  });
+
+  describe('opens again', () => {
+    /** Import `json` and return the replay as the library then has it. */
+    function reopen(json: string): ReplayRecord | null {
+      clearAll();
+      const res = importReplayJsonText(json, 10);
+      if (res.kind === 'error') throw new Error(res.error);
+      return loadRecord(res.record.header.id);
+    }
+
+    it('the export of a 16-hand match, and the much larger one of older versions', () => {
+      const record = buildReplayFixture({ hands: 16 });
+      const inFull = JSON.stringify({ version: 1, record });
+      expect(inFull.length).toBeGreaterThan(8 * 1024 * 1024);
+      for (const json of [serializeReplayEnvelope(record), inFull]) {
+        const reopened = reopen(json)!;
+        expect(reopened.frames).toHaveLength(record.frames.length);
+        expect(reopened.frames.at(-1)).toEqual(record.frames.at(-1));
+        expect(reopened.bookmarks).toEqual(record.bookmarks);
+        expect(reopened.header).toEqual({ ...record.header, id: reopened.header.id });
+      }
+    });
+
+    it('a match with more frames than can be shared online', () => {
+      const record = sampleRecord();
+      const { state } = record.frames[0]!;
+      record.frames = Array.from({ length: MAX_SHARED_FRAMES + 1 }, (_, seq) => ({
+        seq,
+        ts: seq,
+        state,
+        events: [],
+      }));
+      expect(reopen(serializeReplayEnvelope(record))?.frames).toHaveLength(MAX_SHARED_FRAMES + 1);
+    });
+
+    it('a replay from before the engine tracked draws, which the compact form cannot hold', () => {
+      const record = buildReplayFixture({ hands: 1 });
+      record.frames = record.frames.map((frame) => {
+        const { drewThisTurn: _untracked, ...state } = frame.state;
+        return { ...frame, state: state as GameState };
+      });
+      expect(reopen(serializeReplayEnvelope(record))?.frames).toEqual(record.frames);
+    });
   });
 
   it('imports a valid serialized ReplayEnvelope round-trip via browser file picker', async () => {

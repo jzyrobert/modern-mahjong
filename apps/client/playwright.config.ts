@@ -24,7 +24,7 @@ const PW_PORT = process.env.PW_PORT ?? '4173';
  * (`three-table-{gameplay,layout,zoom}.spec.ts`) so each shard lands
  * near ~466 s of test time (~3.9 m wall clock on CI):
  *   - `shard-1` (~537 s): `three-tutorial` (~271 s) + `three-settings` (~133 s) + `chinese-match` (~46 s) + fast lobby/claim + `wave45-features` + `wave13-features` + `wave17-features` + `wave19-features` + `wave22-features` specs
- *   - `shard-2` (~494 s): `three-table-gameplay` (~327 s) + `three-menu` (~64 s) + `three-replay` (~54 s) + landscape replay shot + `wave6-features` + `wave1415-features` + `wave20-features` + `wave24-features`
+ *   - `shard-2` (~519 s): `three-table-gameplay` (~327 s) + `three-menu` (~64 s) + `three-replay` (~54 s) + `offline` (~25 s) + landscape replay shot + `wave6-features` + `wave1415-features` + `wave20-features` + `wave24-features`
  *   - `shard-3` (~495 s): `three-table-zoom` (~332 s) + screenshot/online/solo-match + `wave78-features` + `wave16-features` + `wave21-features` + `wave25-features` specs
  *   - `shard-4` (~493 s, catch-all): `three-table-layout` (~234 s) + remaining fast tutorial/solo/online + `wave910-features` + `wave18-features` + `wave23-features` specs
  *
@@ -70,6 +70,8 @@ const SHARD_2_SPECS = [
   // Stacked dialogs (~24 s) + concealed gangs in every classic shell (~20 s).
   'concealed-gang.spec.ts',
   'dialog-escape.spec.ts',
+  // Installing the web app, redeploying it and opening it offline.
+  'offline.spec.ts',
   // 3D menu (~64 s) + 3D replay (~54 s) + 3D table gameplay/drag/hints (~327 s).
   'three-menu.spec.ts',
   'three-replay.spec.ts',

@@ -1,4 +1,5 @@
 import type { Locale } from '../i18n';
+import { safeStorage } from '../safeStorage';
 
 const STORAGE_KEY = 'mj.replay.deleteTokens.v1';
 export const MAX_REPLAY_DELETE_TOKENS = 200;
@@ -11,24 +12,7 @@ export interface StorageLike {
 
 type TokenEntry = [id: string, token: string];
 
-function resolveStorage(custom?: StorageLike): StorageLike | null {
-  if (custom) return custom;
-  try {
-    if (
-      typeof globalThis !== 'undefined' &&
-      'localStorage' in globalThis &&
-      globalThis.localStorage
-    ) {
-      return globalThis.localStorage;
-    }
-  } catch {
-    // Restricted privacy mode / SSR without localStorage
-  }
-  return null;
-}
-
-function readEntries(storage: StorageLike | null): TokenEntry[] {
-  if (!storage) return [];
+function readEntries(storage: StorageLike): TokenEntry[] {
   try {
     const raw = storage.getItem(STORAGE_KEY);
     if (!raw) return [];
@@ -53,8 +37,7 @@ function readEntries(storage: StorageLike | null): TokenEntry[] {
   }
 }
 
-function writeEntries(storage: StorageLike | null, entries: readonly TokenEntry[]): boolean {
-  if (!storage) return false;
+function writeEntries(storage: StorageLike, entries: readonly TokenEntry[]): boolean {
   try {
     const trimmed =
       entries.length > MAX_REPLAY_DELETE_TOKENS
@@ -74,24 +57,23 @@ function writeEntries(storage: StorageLike | null, entries: readonly TokenEntry[
 export function saveReplayDeleteToken(
   id: string,
   deleteToken: string,
-  customStorage?: StorageLike,
+  storage: StorageLike = safeStorage,
 ): boolean {
   const cleanId = id.trim();
   const cleanToken = deleteToken.trim();
   if (!cleanId || !cleanToken) return false;
-  const storage = resolveStorage(customStorage);
-  if (!storage) return false;
   const filtered = readEntries(storage).filter(([existingId]) => existingId !== cleanId);
   filtered.push([cleanId, cleanToken]);
   return writeEntries(storage, filtered);
 }
 
 /** Retrieve the stored deletion token for `replayId`, or `null` if unavailable. */
-export function getReplayDeleteToken(id: string, customStorage?: StorageLike): string | null {
+export function getReplayDeleteToken(
+  id: string,
+  storage: StorageLike = safeStorage,
+): string | null {
   const cleanId = id.trim();
   if (!cleanId) return null;
-  const storage = resolveStorage(customStorage);
-  if (!storage) return null;
   const entries = readEntries(storage);
   for (let i = entries.length - 1; i >= 0; i--) {
     if (entries[i]![0] === cleanId) return entries[i]![1];
@@ -100,11 +82,9 @@ export function getReplayDeleteToken(id: string, customStorage?: StorageLike): s
 }
 
 /** Remove the stored deletion token for `replayId`. */
-export function removeReplayDeleteToken(id: string, customStorage?: StorageLike): boolean {
+export function removeReplayDeleteToken(id: string, storage: StorageLike = safeStorage): boolean {
   const cleanId = id.trim();
   if (!cleanId) return false;
-  const storage = resolveStorage(customStorage);
-  if (!storage) return false;
   const entries = readEntries(storage);
   const next = entries.filter(([existingId]) => existingId !== cleanId);
   if (next.length === entries.length) return false;
@@ -112,8 +92,7 @@ export function removeReplayDeleteToken(id: string, customStorage?: StorageLike)
 }
 
 /** Return a plain `replayId -> deleteToken` snapshot map for rendering community rows. */
-export function listReplayDeleteTokens(customStorage?: StorageLike): Record<string, string> {
-  const storage = resolveStorage(customStorage);
+export function listReplayDeleteTokens(storage: StorageLike = safeStorage): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [id, token] of readEntries(storage)) {
     out[id] = token;
