@@ -1,9 +1,11 @@
 import type { Page } from '@playwright/test';
+import { STEPS } from '../src/ui/learn/course';
 import { expect, test } from './_helpers';
 
 /**
- * Plays a solo match in Traditional Chinese and looks for English that was
- * left behind, in visible text and in the labels a screen reader gets.
+ * Plays a solo match, a lesson and the beginner course in Traditional Chinese
+ * and looks for English that was left behind, in visible text and in the labels
+ * a screen reader gets.
  */
 
 type TestGlobals = {
@@ -180,5 +182,34 @@ test('classic: the lesson lists and a lesson in Chinese show no English', async 
   }
   await expect(page.getByRole('button', { name: '返回大廳' })).toBeVisible();
   problems.push(...(await leftoverEnglish(page)));
+  expect(problems).toEqual([]);
+});
+
+test('the beginner course in Chinese shows no English', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.addInitScript(() => {
+    localStorage.setItem('mj.settings.v1', JSON.stringify({ locale: 'zh-HK' }));
+  });
+  await page.goto('/learn');
+  const problems: string[] = [];
+  const check = async (where: string) => {
+    for (const text of await leftoverEnglish(page)) problems.push(`${where}: ${text}`);
+  };
+
+  for (const { id, correct } of STEPS) {
+    await page.getByTestId(`course-option-${correct}`).click();
+    await expect(page.getByTestId('course-feedback')).toBeVisible();
+    await check(id);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow, id).toBeLessThanOrEqual(0);
+    await page.getByTestId('course-next').click();
+  }
+  await expect(page.getByTestId('course-start-hand')).toBeVisible();
+  await check('summary');
+  await page.getByTestId('course-chapters').click();
+  await expect(page.getByTestId('course-step-0')).toBeVisible();
+  await check('chapters');
   expect(problems).toEqual([]);
 });

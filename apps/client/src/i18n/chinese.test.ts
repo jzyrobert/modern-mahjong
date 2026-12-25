@@ -133,6 +133,7 @@ describe('Chinese copy', () => {
     for (const file of [
       'i18n/index.ts',
       'i18n/match.ts',
+      'ui/learn/course.ts',
       'ui/learn/courseFinishHelpers.ts',
       'ui/tutorial/lessons/basics.ts',
     ]) {

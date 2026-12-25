@@ -1,5 +1,6 @@
 import { Pressable, Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
+import { useLessonText } from '../../i18n/tutorial';
 import { GlassButton, GoldButton } from '../menu/MenuButtons';
 import { CheckIcon, ChevronRightIcon, PlayIcon, TrophyIcon } from '../menu/icons';
 import { HOVER_TRANSITION, MENU, TYPE, glass, heading } from '../menu/theme';
@@ -38,6 +39,7 @@ export function CourseFinish({
   onOpenCalculator,
 }: CourseFinishProps) {
   const { t, locale } = useI18n();
+  const text = useLessonText();
   const progress = computeCourseFinishProgress(completed);
   const {
     completedCount,
@@ -131,12 +133,12 @@ export function CourseFinish({
             }}
           >
             <Text style={[TYPE.sans, { fontSize: 13, color: MENU.text2 }]}>
-              {formatNextUnfinishedLine(firstUnfinishedIndex, nextUnfinishedTitle, locale)}
+              {formatNextUnfinishedLine(firstUnfinishedIndex, text(nextUnfinishedTitle), locale)}
             </Text>
             <GlassButton
               size="md"
               onPress={() => onJumpToStep(firstUnfinishedIndex)}
-              accessibilityLabel={t.learnNextUnfinished(nextUnfinishedTitle)}
+              accessibilityLabel={t.learnNextUnfinished(text(nextUnfinishedTitle))}
             >
               {t.courseContinueUnfinished}
             </GlassButton>

@@ -4,6 +4,7 @@ import { Platform, Pressable, ScrollView, Text, View, useWindowDimensions } from
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { useI18n } from '../../i18n';
+import { useLessonText } from '../../i18n/tutorial';
 import { useTransport } from '../../net/transport-context';
 import { useGame } from '../../state/game';
 import { Tile } from '../Tile';
@@ -16,7 +17,7 @@ import { useIsLandscape } from '../useOrientation';
 import { CourseChapters } from './CourseChapters';
 import { CourseDiagram } from './CourseDiagram';
 import { CourseFinish } from './CourseFinish';
-import { STEPS } from './course';
+import { type CourseText, STEPS } from './course';
 import { faceTile } from './faces';
 import { useCourseProgress } from './progress';
 
@@ -38,7 +39,7 @@ function RetryIcon({ size = 14, color = 'currentColor' }: { size?: number; color
 
 function getChapterNumber(stepIndex: number): number {
   let chapterNum = 0;
-  let lastChapter = '';
+  let lastChapter: CourseText | null = null;
   for (let i = 0; i <= stepIndex && i < STEPS.length; i++) {
     const item = STEPS[i];
     if (item && item.chapter !== lastChapter) {
@@ -63,6 +64,7 @@ export function CourseScreen() {
 
   const transport = useTransport();
   const { t, locale } = useI18n();
+  const text = useLessonText();
   const gameState = useGame((s) => s.state);
 
   const { completed, current, complete, visit } = useCourseProgress();
@@ -339,10 +341,10 @@ export function CourseScreen() {
     <View style={{ gap: isDesktop ? 16 : 10 }}>
       <View style={{ gap: 4 }}>
         <Text style={[TYPE.label, { color: MENU.goldMuted }]}>
-          {t.learnChapter(chapterNumber)} · {step.chapter}
+          {t.learnChapter(chapterNumber)} · {text(step.chapter)}
         </Text>
         <Text testID="course-title" style={heading(isDesktop ? 34 : 24)}>
-          {step.title}
+          {text(step.title)}
         </Text>
       </View>
 
@@ -356,7 +358,7 @@ export function CourseScreen() {
           },
         ]}
       >
-        {step.body}
+        {text(step.body)}
       </Text>
 
       <CourseDiagram
@@ -381,7 +383,7 @@ export function CourseScreen() {
           },
         ]}
       >
-        {step.question}
+        {text(step.question)}
       </Text>
 
       <View style={{ gap: isDesktop ? 8 : 6 }}>
@@ -404,7 +406,7 @@ export function CourseScreen() {
               key={`${step.id}-choice-${idx}`}
               testID={`course-option-${idx}`}
               accessibilityRole="button"
-              accessibilityLabel={choice.label}
+              accessibilityLabel={text(choice.label)}
               accessibilityState={{ selected: isSelected }}
               aria-pressed={isSelected}
               onPress={() => handleSelectOption(idx)}
@@ -448,7 +450,7 @@ export function CourseScreen() {
                     },
                   ]}
                 >
-                  {choice.label}
+                  {text(choice.label)}
                 </Text>
               </View>
 
@@ -521,9 +523,7 @@ export function CourseScreen() {
               {isCorrect ? t.learnCorrect : t.learnTryAgain}
             </Text>
             <Text style={[TYPE.sans, { fontSize: 14, lineHeight: 20, color: MENU.text }]}>
-              {isCorrect
-                ? selectedChoice.feedback.replace(/^Correct[.,!:]\s*/i, '')
-                : selectedChoice.feedback}
+              {text(selectedChoice.feedback)}
             </Text>
           </View>
         </View>

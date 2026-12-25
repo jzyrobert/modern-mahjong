@@ -423,12 +423,15 @@ sync with `main`:
   focus in and back out on web. Never use a `Pressable` as the backdrop:
   react-native-web focuses it first, and Enter there closes the dialog.
   Page-wide letter keys check `isDialogOpen()` first.
-- **Lesson text** (`apps/client/src/ui/tutorial/lessons/*.ts`): every title,
-  blurb and body is a `LessonText` with `en`, `zh-HK` and `zh-Hans` side by
-  side. A sentence that names the chow or win button is a function of the
-  claim terms, because those two words follow a setting. The card and menu
-  around the lessons read `src/i18n/tutorial.ts`. Never find an element by
-  its visible label (`TARGET_FOCUS` takes test ids).
+- **Lesson text** (`apps/client/src/ui/tutorial/lessons/*.ts` and the
+  `/learn` course in `apps/client/src/ui/learn/course.ts`): every text is a
+  `LessonText` with `en`, `zh-HK` and `zh-Hans` side by side. Both use the
+  same Chinese word for the same thing. "Which tile is West Wind?" is no
+  question next to a tile that reads 西, so the Chinese course asks for such
+  a tile in another way. A sentence that names the chow or win button is a
+  function of the claim terms, because those two words follow a setting. The
+  card and menu around the lessons read `src/i18n/tutorial.ts`. Never find
+  an element by its visible label (`TARGET_FOCUS` takes test ids).
 - **CSS-var skinning**: per-skin overrides (felt, tile-back) are applied as
   CSS vars on the `Match` container. Components like `Tile.tsx` and
   `Table.tsx` read `var(--token, fallback)` so they render correctly outside

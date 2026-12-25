@@ -1,6 +1,7 @@
 import { SCORING_RULES } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
 import { LESSONS } from '../state/tutorial';
+import { STEPS } from '../ui/learn/course';
 import { missedStep } from '../ui/tutorial/lessons/_shared';
 import { TERMINOLOGIES, claimTermsFor, getMessages } from './index';
 import { MATCH_MESSAGES } from './match';
@@ -10,7 +11,12 @@ import { type LessonText, TUTORIAL_MESSAGES } from './tutorial';
 const CHINESE = ['zh-HK', 'zh-Hans'] as const;
 type Chinese = (typeof CHINESE)[number];
 
-const TEXTS: { where: string; text: LessonText }[] = Object.values(LESSONS).flatMap((lesson) => [
+interface Located {
+  where: string;
+  text: LessonText;
+}
+
+const LESSON_TEXTS: Located[] = Object.values(LESSONS).flatMap((lesson) => [
   { where: `${lesson.id} title`, text: lesson.title },
   { where: `${lesson.id} blurb`, text: lesson.blurb },
   ...lesson.steps.flatMap(({ id, caption, onlyDiscard, claim }) => [
@@ -25,6 +31,22 @@ const TEXTS: { where: string; text: LessonText }[] = Object.values(LESSONS).flat
       : []),
   ]),
 ]);
+
+const COURSE_TEXTS: Located[] = STEPS.flatMap(
+  ({ id, chapter, title, body, caption, question, choices }) => [
+    { where: `course/${id} chapter`, text: chapter },
+    { where: `course/${id} title`, text: title },
+    { where: `course/${id} body`, text: body },
+    ...(caption ? [{ where: `course/${id} caption`, text: caption }] : []),
+    { where: `course/${id} question`, text: question },
+    ...choices.flatMap(({ label, feedback }, i) => [
+      { where: `course/${id} choice ${i}`, text: label },
+      { where: `course/${id} feedback ${i}`, text: feedback },
+    ]),
+  ],
+);
+
+const TEXTS = [...LESSON_TEXTS, ...COURSE_TEXTS];
 
 /** The text under each claim-term setting. */
 function readings(text: LessonText, locale: 'en' | Chinese): string[] {
@@ -43,9 +65,10 @@ const failing = (locale: Chinese, isWrong: (text: string, english: string) => bo
       .map((copy) => `${where}: ${copy}`),
   );
 
-describe.each(CHINESE)('the lessons in %s', (locale) => {
+describe.each(CHINESE)('the lessons and the beginner course in %s', (locale) => {
   it('are complete, with no English left', () => {
-    expect(TEXTS.length).toBeGreaterThan(150);
+    expect(LESSON_TEXTS.length).toBeGreaterThan(150);
+    expect(COURSE_TEXTS.length).toBeGreaterThan(250);
     expect(failing(locale, (copy) => !/\p{Script=Han}/u.test(copy))).toEqual([]);
     expect(failing(locale, (copy) => /[A-Za-z]/.test(copy))).toEqual([]);
   });

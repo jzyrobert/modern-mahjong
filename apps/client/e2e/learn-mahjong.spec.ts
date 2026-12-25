@@ -42,7 +42,7 @@ test.describe('Learn Mahjong course & tile reference', () => {
     await expectNoHorizontalOverflow(page);
 
     const step0 = STEPS[0]!;
-    await expect(page.getByTestId('course-title')).toHaveText(step0.title);
+    await expect(page.getByTestId('course-title')).toHaveText(step0.title.en);
     await expect(page.getByTestId('course-tiles')).toBeVisible();
 
     // Pick a wrong answer first, verify specific feedback and that Next stays disabled, then retry.
@@ -50,19 +50,19 @@ test.describe('Learn Mahjong course & tile reference', () => {
     expect(wrongIdx).toBeGreaterThanOrEqual(0);
     await page.getByTestId(`course-option-${wrongIdx}`).click();
     await expect(page.getByTestId('course-feedback')).toContainText(
-      step0.choices[wrongIdx]!.feedback,
+      step0.choices[wrongIdx]!.feedback.en,
     );
     await expect(page.getByTestId('course-next')).toBeDisabled();
 
     await page.getByTestId(`course-option-${step0.correct}`).click();
     await expect(page.getByTestId('course-next')).toBeEnabled();
     await expect(page.getByTestId('course-feedback')).toContainText(
-      step0.choices[step0.correct]!.feedback,
+      step0.choices[step0.correct]!.feedback.en,
     );
 
     await page.getByTestId('course-next').click();
     const step1 = STEPS[1]!;
-    await expect(page.getByTestId('course-title')).toHaveText(step1.title);
+    await expect(page.getByTestId('course-title')).toHaveText(step1.title.en);
 
     // Open tile reference mid-course and return — course step position must be preserved.
     await page.getByTestId('course-tiles').click();
@@ -71,23 +71,23 @@ test.describe('Learn Mahjong course & tile reference', () => {
 
     await page.getByTestId('tiles-back').click();
     await expect(page).toHaveURL(/\/learn/);
-    await expect(page.getByTestId('course-title')).toHaveText(step1.title);
+    await expect(page.getByTestId('course-title')).toHaveText(step1.title.en);
 
     // Complete step 1 and advance to step 2, then reload to verify persisted progress.
     await page.getByTestId(`course-option-${step1.correct}`).click();
     await page.getByTestId('course-next').click();
     const step2 = STEPS[2]!;
-    await expect(page.getByTestId('course-title')).toHaveText(step2.title);
+    await expect(page.getByTestId('course-title')).toHaveText(step2.title.en);
 
     await page.reload();
-    await expect(page.getByTestId('course-title')).toHaveText(step2.title);
+    await expect(page.getByTestId('course-title')).toHaveText(step2.title.en);
 
     // Chapter menu lets the learner jump between steps.
     await page.getByTestId('course-chapters').click();
     await expect(page.getByTestId('course-step-0')).toBeVisible();
     await expect(page.getByTestId('course-step-2')).toBeVisible();
     await page.getByTestId('course-step-0').click();
-    await expect(page.getByTestId('course-title')).toHaveText(step0.title);
+    await expect(page.getByTestId('course-title')).toHaveText(step0.title.en);
   });
 
   test('desktop: fresh /learn completes all STEPS and launches guided basics with opening dice', async ({
@@ -98,12 +98,12 @@ test.describe('Learn Mahjong course & tile reference', () => {
 
     for (let i = 0; i < STEPS.length; i++) {
       const step = STEPS[i]!;
-      await expect(page.getByTestId('course-title')).toHaveText(step.title);
+      await expect(page.getByTestId('course-title')).toHaveText(step.title.en);
       await expect(page.getByTestId('course-tiles')).toBeVisible();
 
       await page.getByTestId(`course-option-${step.correct}`).click();
       await expect(page.getByTestId('course-feedback')).toContainText(
-        step.choices[step.correct]!.feedback,
+        step.choices[step.correct]!.feedback.en,
       );
 
       await page.getByTestId('course-next').click();
@@ -218,7 +218,7 @@ test.describe('Learn Mahjong course & tile reference', () => {
 
     // Direct /learn load and back to lobby.
     await page.goto('/learn');
-    await expect(page.getByTestId('course-title')).toHaveText(STEPS[0]!.title);
+    await expect(page.getByTestId('course-title')).toHaveText(STEPS[0]!.title.en);
     await expect(page.getByTestId('course-back')).toBeDisabled();
     await page.getByRole('button', { name: 'Back to Lobby' }).click();
     await expect(page.getByRole('heading', { name: 'Modern Mahjong' })).toBeVisible();
@@ -285,7 +285,7 @@ test.describe('Learn Mahjong course & tile reference', () => {
 
     const fullscreenButton = page.getByRole('button', { name: 'Enter fullscreen' });
 
-    await expect(page.getByTestId('course-title')).toHaveText(STEPS[0]!.title);
+    await expect(page.getByTestId('course-title')).toHaveText(STEPS[0]!.title.en);
     await expect(fullscreenButton).toBeHidden();
     await expectNoHorizontalOverflow(page);
 
@@ -311,7 +311,7 @@ test.describe('Learn Mahjong course & tile reference', () => {
     await tilesBack.click();
 
     await expect(page).toHaveURL(/\/learn/);
-    await expect(page.getByTestId('course-title')).toHaveText(STEPS[0]!.title);
+    await expect(page.getByTestId('course-title')).toHaveText(STEPS[0]!.title.en);
     await expect(fullscreenButton).toBeHidden();
     await expectNoHorizontalOverflow(page);
   });

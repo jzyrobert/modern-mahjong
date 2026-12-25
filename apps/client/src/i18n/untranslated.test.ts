@@ -67,6 +67,7 @@ const OTHER_FILES = fs
     ),
   )
   .filter((file) => !/\.test\.tsx?$/.test(file))
+  .concat('ui/learn/course.ts')
   .concat(
     fs
       .readdirSync(path.join(SRC, '../app'), { recursive: true, encoding: 'utf8' })
