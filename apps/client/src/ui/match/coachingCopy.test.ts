@@ -124,7 +124,7 @@ describe('coaching summary and badge', () => {
     expect(formatCoachingSummary(hint, tenpai.rules, 'zh-Hans')).toBe(
       '打九筒即可听牌，听六万、三万。',
     );
-    expect(formatCoachingBadge(hint, 'zh-HK')).toBe(`叫糊 · 餘 ${hint.ukeire} 張`);
+    expect(formatCoachingBadge(hint, 'zh-HK')).toBe(`叫糊 · 餘 ${hint.ukeire} 隻`);
   });
 
   it('warns in Chinese when no wait reaches the table minimum', () => {

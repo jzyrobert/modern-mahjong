@@ -1,7 +1,9 @@
 import type { Tile as MTile } from '@mahjong/game-logic';
-import { tileId, tileLabel } from '@mahjong/game-logic';
+import { tileId } from '@mahjong/game-logic';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { Animated, PanResponder, Platform, View } from 'react-native';
+import { useI18n } from '../i18n';
+import { tileName } from '../i18n/tiles';
 import { useGame } from '../state/game';
 import { FlipBagContext } from './FlipBag';
 import { TILE_CORNER_RADIUS_RATIO, Tile } from './Tile';
@@ -120,6 +122,7 @@ export function HandTile({
   width,
   height,
 }: HandTileProps) {
+  const { m, locale } = useI18n();
   const id = tileId(tile);
   const isDrawn = drawnTileId === id;
   // True while the draw-popup overlay is animating *this* tile. The
@@ -389,9 +392,12 @@ export function HandTile({
       accessibilityState={selected ? { selected: true } : undefined}
       accessibilityLabel={
         interactive
-          ? `${tileLabel(tile)}${isDrawn ? ', just drawn' : ''}${
-              selected ? ', selected, tap again to discard' : onTap ? ', tap to discard' : ''
-            }`
+          ? m.handTile(tileName(tile, locale), {
+              drawn: isDrawn,
+              selected,
+              canDiscard: onTap !== undefined,
+              canReorder: draggable,
+            })
           : undefined
       }
       // The interactive surface lives on this outer Animated.View (the

@@ -1,12 +1,6 @@
 import { type ReactNode, useState } from 'react';
 import { Platform, Pressable, Switch, Text, View, useWindowDimensions } from 'react-native';
-import {
-  LOCALE_OPTIONS,
-  type Locale,
-  TERMINOLOGY_OPTIONS,
-  type Terminology,
-  useI18n,
-} from '../../i18n';
+import { LOCALE_OPTIONS, type Locale, TERMINOLOGIES, type Terminology, useI18n } from '../../i18n';
 import {
   type FeltSkin,
   type QualityChoice,
@@ -23,14 +17,13 @@ import { HOVER_TRANSITION } from '../menu/theme';
 import { SheetBody } from './SheetBody';
 import {
   CHIP_METRICS,
-  QUALITY_OPTIONS,
-  RENDERER_HINT,
-  RENDERER_OPTIONS,
+  QUALITY_CHOICES,
+  RENDERER_CHOICES,
   type SegmentOption,
   chipGrid,
   chipMinWidth,
-  qualityHint,
   rendererDetail,
+  segmentOptions,
 } from './settingsOptions';
 import { isWideSheetViewport } from './sheetLayout';
 import { GLASS_SHEET, glassSwitchProps } from './sheetTheme';
@@ -57,7 +50,7 @@ const G = GLASS_SHEET;
 export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
   const settings = useGame((s) => s.settings);
   const setSettings = useGame((s) => s.setSettings);
-  const { t } = useI18n();
+  const { t, m } = useI18n();
   const { width, height } = useWindowDimensions();
   // Mirrors `Match.tsx`'s shell breakpoint so the sheet placement follows the shell.
   const isDesktop = isWideSheetViewport(width, height);
@@ -105,32 +98,32 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
           trailing={
             <StatusPill
               tone={resolved === '3d' ? 'gold' : 'neutral'}
-              label={resolved === '3d' ? '3D active' : 'Classic active'}
+              label={m.rendererActive[resolved]}
             />
           }
         >
           <Segmented<RendererChoice>
-            options={RENDERER_OPTIONS}
+            options={segmentOptions(RENDERER_CHOICES, m.rendererLabels)}
             value={settings.renderer}
             onChange={(renderer) => setSettings({ renderer })}
             testIDPrefix="renderer"
-            groupLabel="Renderer"
+            groupLabel={t.sectionRenderer}
             compact={isDesktop}
           />
-          <Hint>{RENDERER_HINT}</Hint>
-          <Hint muted>{rendererDetail(settings.renderer, webgl2, override)}</Hint>
+          <Hint>{m.rendererHint}</Hint>
+          <Hint muted>{rendererDetail(settings.renderer, webgl2, m, override)}</Hint>
         </Section>
 
         <Section label={t.sectionQuality}>
           <Segmented<QualityChoice>
-            options={QUALITY_OPTIONS}
+            options={segmentOptions(QUALITY_CHOICES, m.qualityLabels)}
             value={settings.quality}
             onChange={(quality) => setSettings({ quality })}
             testIDPrefix="quality"
-            groupLabel="Quality"
+            groupLabel={t.sectionQuality}
             compact={isDesktop}
           />
-          <Hint>{qualityHint(settings.quality)}</Hint>
+          <Hint>{m.qualityHints[settings.quality]}</Hint>
         </Section>
 
         <Section label={t.sectionFelt}>
@@ -138,7 +131,8 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
             skins={FELT_SKINS}
             value={settings.felt}
             onChange={(felt) => setSettings({ felt })}
-            groupLabel="Felt skin"
+            groupLabel={m.feltSkin}
+            names={m.feltNames}
             testIDPrefix="felt"
             swatch={{ width: 30, height: 30, radius: 15 }}
           />
@@ -149,7 +143,8 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
             skins={TILE_BACK_SKINS}
             value={settings.tileBack}
             onChange={(tileBack) => setSettings({ tileBack })}
-            groupLabel="Tile back skin"
+            groupLabel={m.tileBackSkin}
+            names={m.tileBackNames}
             testIDPrefix="tileback"
             swatch={{ width: 22, height: 30, radius: 5 }}
           />
@@ -165,7 +160,7 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
             compact={isDesktop}
           />
           <Segmented<Terminology>
-            options={TERMINOLOGY_OPTIONS}
+            options={segmentOptions(TERMINOLOGIES, m.terminologyLabels)}
             value={settings.terminology}
             onChange={(terminology) => setSettings({ terminology })}
             testIDPrefix="terminology"
@@ -227,7 +222,7 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
             <Divider />
             <ToggleRow
               label={t.autoRecordReplays}
-              hint={`Every match saves to your replay library (keeps the last ${settings.replayQuota}).`}
+              hint={m.autoRecordKeeps(settings.replayQuota)}
               value={settings.autoRecordReplays}
               onChange={(autoRecordReplays) => setSettings({ autoRecordReplays })}
               testID="toggle-auto-record"
@@ -420,12 +415,13 @@ function Segment<T extends string>({
   testID: string;
   compact: boolean;
 }) {
+  const { m } = useI18n();
   const { hovered, hoverProps, hoverStyle } = useHoverLift();
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="radio"
-      accessibilityLabel={`${groupLabel}: ${o.label}`}
+      accessibilityLabel={m.labelled(groupLabel, o.label)}
       accessibilityState={{ selected, checked: selected }}
       aria-checked={selected}
       testID={testID}
@@ -567,7 +563,8 @@ function Swatch({
 }
 
 interface SkinChipRowProps<K extends string> {
-  skins: Record<K, { name: string; top: string; bottom: string }>;
+  skins: Record<K, { top: string; bottom: string }>;
+  names: Record<K, string>;
   value: K;
   onChange: (v: K) => void;
   groupLabel: string;
@@ -587,16 +584,18 @@ const CHIP_ROW_GAP = 8;
  */
 function SkinChipRow<K extends string>({
   skins,
+  names,
   value,
   onChange,
   groupLabel,
   testIDPrefix,
   swatch,
 }: SkinChipRowProps<K>) {
+  const { m } = useI18n();
   const [rowWidth, setRowWidth] = useState(0);
   const ids = Object.keys(skins) as K[];
   const minChip = chipMinWidth(
-    ids.map((id) => skins[id].name),
+    ids.map((id) => names[id]),
     { ...CHIP_METRICS, swatchWidth: swatch.width },
   );
   const { columns, chipWidth } = chipGrid(rowWidth, ids.length, minChip, CHIP_ROW_GAP);
@@ -612,10 +611,10 @@ function SkinChipRow<K extends string>({
         return (
           <SkinChip
             key={id}
-            name={skin.name}
+            name={names[id]}
             selected={value === id}
             onPress={() => onChange(id)}
-            accessibilityLabel={`${groupLabel}: ${skin.name}`}
+            accessibilityLabel={m.labelled(groupLabel, names[id])}
             testID={`${testIDPrefix}-${id}`}
             width={columns > 0 ? chipWidth : undefined}
             swatch={

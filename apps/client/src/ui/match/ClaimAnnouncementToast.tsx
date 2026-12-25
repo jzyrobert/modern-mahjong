@@ -1,17 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Text, View } from 'react-native';
-import { type ClaimMeldKind, nameForSeat, useGame } from '../../state/game';
+import { useI18n } from '../../i18n';
+import { nameForSeat, useGame } from '../../state/game';
 import { COLORS } from '../colors';
 
 const TOAST_DURATION_MS = 2_200;
 /** Glass theme holds a beat longer — the card is the only cue that a claim happened. */
 const GLASS_TOAST_DURATION_MS = 2_800;
-
-const KIND_LABEL: Record<ClaimMeldKind, { en: string; zh: string }> = {
-  chi: { en: 'CHI', zh: '吃' },
-  peng: { en: 'PENG', zh: '碰' },
-  gang: { en: 'GANG', zh: '槓' },
-};
 
 /**
  * Center-top toast that flashes when an opponent (or the user) lands
@@ -93,6 +88,7 @@ export function ClaimAnnouncementToast({
   insetLeft = 0,
   insetRight = 0,
 }: ClaimAnnouncementToastProps) {
+  const { m, locale, claims } = useI18n();
   const pal = THEMES[theme];
   const announcement = useGame((s) => s.claimAnnouncement);
   const lobby = useGame((s) => s.lobby);
@@ -148,8 +144,8 @@ export function ClaimAnnouncementToast({
   }, [visible, onVisibleChange]);
 
   if (!visible || !pinned) return null;
-  const seatName = youSeat === pinned.seat ? 'You' : nameForSeat(lobby, pinned.seat);
-  const label = KIND_LABEL[pinned.kind];
+  const seatName = youSeat === pinned.seat ? m.you : nameForSeat(lobby, pinned.seat, m.seat);
+  const label = claims[pinned.kind];
   return (
     <View
       pointerEvents="none"
@@ -189,19 +185,21 @@ export function ClaimAnnouncementToast({
             lineHeight: theme === 'glass' ? (compact ? 26 : 32) : 26,
           }}
         >
-          {label.zh}
+          {label.glyph}
         </Text>
         <View style={{ flexDirection: 'column' }}>
-          <Text
-            style={{
-              fontSize: theme === 'glass' ? (compact ? 10 : 12) : 11,
-              fontWeight: '900',
-              color: theme === 'glass' ? pal.glyph : pal.label,
-              letterSpacing: theme === 'glass' ? (compact ? 1.6 : 2.2) : 0.6,
-            }}
-          >
-            {label.en}
-          </Text>
+          {locale === 'en' ? (
+            <Text
+              style={{
+                fontSize: theme === 'glass' ? (compact ? 10 : 12) : 11,
+                fontWeight: '900',
+                color: theme === 'glass' ? pal.glyph : pal.label,
+                letterSpacing: theme === 'glass' ? (compact ? 1.6 : 2.2) : 0.6,
+              }}
+            >
+              {label.label.toUpperCase()}
+            </Text>
+          ) : null}
           <Text
             style={{
               fontSize: theme === 'glass' ? (compact ? 13 : 15) : 13,
@@ -209,7 +207,7 @@ export function ClaimAnnouncementToast({
               color: pal.text,
             }}
           >
-            {seatName} called
+            {m.calledClaim(seatName)}
           </Text>
         </View>
       </Animated.View>

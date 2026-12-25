@@ -38,7 +38,7 @@ export function WaitChallenge({
   daily,
   onNext,
 }: ChallengeActions & { puzzle: FindWaitsPuzzle | WaitReadingDrill }) {
-  const { t, locale } = useI18n();
+  const { t, m, locale } = useI18n();
   const wide = useWindowDimensions().width >= 900;
   const [selected, setSelected] = useState<number[]>([]);
   const [submitted, setSubmitted] = useState(false);
@@ -129,7 +129,12 @@ export function WaitChallenge({
             if (correct) onSolve();
           }}
         >
-          {t.puzzleCheckWaits} ({selected.length} {t.puzzleSelected})
+          {t.puzzleCheckWaits}
+          {m.note(
+            locale === 'en'
+              ? `${selected.length} ${t.puzzleSelected}`
+              : `${t.puzzleSelected} ${selected.length}`,
+          )}
         </GoldButton>
       )}
     </>

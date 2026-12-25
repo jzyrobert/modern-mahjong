@@ -27,7 +27,7 @@ export function MatchHighlightsStrip({
   onJump,
   testID = 'replay-highlights-strip',
 }: MatchHighlightsStripProps) {
-  const { t, locale } = useI18n();
+  const { t, m, locale } = useI18n();
   if (highlights.length === 0) return null;
 
   return (
@@ -44,7 +44,7 @@ export function MatchHighlightsStrip({
               testID={`replay-highlight-${idx}`}
               onPress={() => onJump(highlight.visibleCursor)}
               accessibilityRole="button"
-              accessibilityLabel={`${kindLabel}: ${highlight.headline}`}
+              accessibilityLabel={m.labelled(kindLabel, highlight.headline)}
               style={({ pressed }) => ({
                 padding: 10,
                 borderRadius: 10,

@@ -1,6 +1,7 @@
 import type { GameState, Seat } from '@mahjong/game-logic';
 import { SEATS, tileId } from '@mahjong/game-logic';
 import { Pressable, ScrollView, Text, View } from 'react-native';
+import { useI18n } from '../../i18n';
 import { useGame } from '../../state/game';
 import { Tile } from '../Tile';
 import { discardHaloStyle } from './SeatDiscardPile';
@@ -56,6 +57,7 @@ export function SharedDiscardPool({
   seatToPosition,
   latestId,
 }: SharedDiscardPoolProps) {
+  const { m } = useI18n();
   const sortMode = useGame((s) => s.discardSortMode);
   const setSortMode = useGame((s) => s.setDiscardSortMode);
 
@@ -83,7 +85,7 @@ export function SharedDiscardPool({
             letterSpacing: 0.5,
           }}
         >
-          DISCARDS
+          {m.discards.toUpperCase()}
         </Text>
         <View style={{ flex: 1 }} />
         <SortToggle mode={sortMode} onChange={setSortMode} />
@@ -168,6 +170,7 @@ function PlayerView({
   seatToPosition: Record<Seat, Position>;
   latestId: number | null;
 }) {
+  const { m } = useI18n();
   // Bucket each seat's discards in chronological order. The
   // `discardOrder` array is already chronological, so a per-seat
   // filter preserves the within-seat order without an extra sort.
@@ -218,7 +221,7 @@ function PlayerView({
                     fontStyle: 'italic',
                   }}
                 >
-                  no discards
+                  {m.noDiscards}
                 </Text>
               ) : (
                 tiles.map(({ entry, i }) => (
@@ -265,6 +268,7 @@ function DiscardCell({
 }
 
 function SortToggle({ mode, onChange }: { mode: SortMode; onChange: (m: SortMode) => void }) {
+  const { m } = useI18n();
   return (
     <View
       style={{
@@ -274,9 +278,13 @@ function SortToggle({ mode, onChange }: { mode: SortMode; onChange: (m: SortMode
         padding: 2,
       }}
     >
-      <SortToggleButton label="Order" active={mode === 'order'} onPress={() => onChange('order')} />
       <SortToggleButton
-        label="Player"
+        label={m.byOrder}
+        active={mode === 'order'}
+        onPress={() => onChange('order')}
+      />
+      <SortToggleButton
+        label={m.byPlayer}
         active={mode === 'player'}
         onPress={() => onChange('player')}
       />
@@ -293,6 +301,7 @@ function SortToggleButton({
   active: boolean;
   onPress: () => void;
 }) {
+  const { m } = useI18n();
   return (
     // `aria-pressed` is the canonical ARIA attribute for toggle
     // buttons; `accessibilityState.selected` covers the same intent on
@@ -304,7 +313,7 @@ function SortToggleButton({
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`Sort discards by ${label.toLowerCase()}`}
+      accessibilityLabel={m.sortDiscardsBy(label)}
       accessibilityState={{ selected: active }}
       aria-pressed={active}
       style={({ pressed }) => ({

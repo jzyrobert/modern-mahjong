@@ -111,12 +111,12 @@ describe('coachingHelpers', () => {
       '對對和 All Triplets (3 faan · 58%)',
     ]);
     expect(formatYakuTargets(targets, 'zh-HK', 2)).toEqual([
-      '混一色（3番 · 72%）',
-      '對對糊（3番 · 58%）',
+      '混一色（3 番 · 72%）',
+      '對對糊（3 番 · 58%）',
     ]);
     expect(formatYakuTargets(targets, 'zh-Hans', 2)).toEqual([
-      '混一色（3番 · 72%）',
-      '对对和（3番 · 58%）',
+      '混一色（3 番 · 72%）',
+      '对对和（3 番 · 58%）',
     ]);
   });
 
@@ -140,10 +140,10 @@ describe('coachingHelpers', () => {
     expect(hint.tenpaiGrade).toBeDefined();
     expect(formatCoachingTenpaiGrade(hint.tenpaiGrade, getMessages('en'))).toBe('Strong · 7 live');
     expect(formatCoachingTenpaiGrade(hint.tenpaiGrade, getMessages('zh-HK'))).toBe(
-      '強勢聽牌 · 7 生張',
+      '強勢叫糊 · 7 隻有效牌',
     );
     expect(formatCoachingTenpaiGrade(hint.tenpaiGrade, getMessages('zh-Hans'))).toBe(
-      '强势听牌 · 7 生张',
+      '强势听牌 · 7 张有效牌',
     );
   });
 });

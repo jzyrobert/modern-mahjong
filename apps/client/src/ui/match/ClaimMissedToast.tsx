@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Text, View } from 'react-native';
+import { useI18n } from '../../i18n';
 import { useGame } from '../../state/game';
 
 const TOAST_DURATION_MS = 3_500;
@@ -44,6 +45,7 @@ export function ClaimMissedToast({
   top = 12,
   onVisibleChange,
 }: ClaimMissedToastProps) {
+  const { m } = useI18n();
   const pal = theme === 'glass' ? GLASS : COLORS;
   const seq = useGame((s) => s.claimMissedSeq);
   const [visible, setVisible] = useState(false);
@@ -104,9 +106,7 @@ export function ClaimMissedToast({
           boxShadow: '0px 4px 12px rgba(0,0,0,0.25)',
         }}
       >
-        <Text style={{ color: pal.text, fontWeight: '700', fontSize: 13 }}>
-          Claim missed — round already resolved
-        </Text>
+        <Text style={{ color: pal.text, fontWeight: '700', fontSize: 13 }}>{m.claimMissed}</Text>
       </Animated.View>
     </View>
   );

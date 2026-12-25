@@ -9,10 +9,14 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import Svg, { Path, Rect } from 'react-native-svg';
+import { type Locale, useI18n } from '../../i18n';
+import { TILE_GUIDE } from '../../i18n/tileGuide';
+import { tileName } from '../../i18n/tiles';
 import { Tile } from '../Tile';
 import { CONTROL_WEIGHT, MENU, TYPE, glass } from '../menu/theme';
 import { useIsLandscape } from '../useOrientation';
-import { FAMILIES, type Face, type FaceFamily, faceName, faceTile } from './faces';
+import { localizedFamilyName } from './ReferenceGuide';
+import { FAMILIES, type Face, type FaceFamily, faceTile } from './faces';
 import { triggerPocketPrint, usePocketPrintStyles } from './pocketPrint';
 
 export interface TilePocketCardProps {
@@ -60,9 +64,10 @@ function webDataSet(...keys: string[]): Record<string, unknown> {
   return { dataSet };
 }
 
-function pocketCaption(face: Face): string {
+/** The rank, or the shortest name that tells an honour apart: "East", 東. */
+function pocketCaption(face: Face, locale: Locale): string {
   if (face.length === 2) return face[1] ?? face;
-  return faceName(face).split(' ')[0] ?? faceName(face);
+  return tileName(faceTile(face), locale).split(' ')[0] ?? face;
 }
 
 function pickFamilies(ids: readonly string[]): FaceFamily[] {
@@ -198,6 +203,7 @@ function PocketFaceRow({
   captionSize: number;
   centered: boolean;
 }) {
+  const { t, locale } = useI18n();
   return (
     <View style={{ alignItems: centered ? 'center' : 'flex-start' }}>
       <Text
@@ -214,7 +220,7 @@ function PocketFaceRow({
           textAlign: centered ? 'center' : 'left',
         }}
       >
-        {family.name}
+        {localizedFamilyName(family.id, family.name, t)}
       </Text>
       <View
         style={{
@@ -247,7 +253,7 @@ function PocketFaceRow({
                 textAlign: 'center',
               }}
             >
-              {pocketCaption(face)}
+              {pocketCaption(face, locale)}
             </Text>
           </View>
         ))}
@@ -276,6 +282,7 @@ function SectionHairline() {
  * screenshot mode (`hidden`), and single-page A6 web printing.
  */
 export function TilePocketCard({ hidden, onToggle }: TilePocketCardProps) {
+  const guide = TILE_GUIDE[useI18n().locale];
   usePocketPrintStyles();
 
   const { width, height } = useWindowDimensions();
@@ -433,7 +440,7 @@ export function TilePocketCard({ hidden, onToggle }: TilePocketCardProps) {
             testID="pocket-hide"
             onPress={onToggle}
             accessibilityRole="button"
-            accessibilityLabel="Hide controls"
+            accessibilityLabel={guide.hideControls}
             style={({ pressed }) => ({
               ...glass({ quiet: true, radius: 12, flat: true }),
               minHeight: 44,
@@ -453,7 +460,7 @@ export function TilePocketCard({ hidden, onToggle }: TilePocketCardProps) {
                 color: MENU.text,
               }}
             >
-              Hide controls
+              {guide.hideControls}
             </Text>
           </Pressable>
 
@@ -462,7 +469,7 @@ export function TilePocketCard({ hidden, onToggle }: TilePocketCardProps) {
               testID="pocket-print"
               onPress={triggerPocketPrint}
               accessibilityRole="button"
-              accessibilityLabel="Print card"
+              accessibilityLabel={guide.printCard}
               style={({ pressed }) => ({
                 minHeight: 44,
                 paddingHorizontal: 14,
@@ -484,7 +491,7 @@ export function TilePocketCard({ hidden, onToggle }: TilePocketCardProps) {
                   color: MENU.goldInk,
                 }}
               >
-                Print card
+                {guide.printCard}
               </Text>
             </Pressable>
           )}
@@ -495,7 +502,7 @@ export function TilePocketCard({ hidden, onToggle }: TilePocketCardProps) {
         <Pressable
           onPress={onToggle}
           accessibilityRole="button"
-          accessibilityLabel="Show controls"
+          accessibilityLabel={guide.showControls}
           style={{
             flexGrow: 1,
             width: '100%',

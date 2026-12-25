@@ -10,6 +10,7 @@ import {
 } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
 import { getMessages } from '../../i18n';
+import { MATCH_MESSAGES } from '../../i18n/match';
 import {
   buildPuzzleClaimComparison,
   findGuessableClaimMove,
@@ -57,6 +58,7 @@ describe('ui/replay/claimCompareHelpers', () => {
           fitsFaanStrategy: true,
         },
         en,
+        MATCH_MESSAGES.en,
       ),
     ).toBe('Win');
     expect(
@@ -71,6 +73,7 @@ describe('ui/replay/claimCompareHelpers', () => {
           fitsFaanStrategy: true,
         },
         en,
+        MATCH_MESSAGES.en,
       ),
     ).toBe(en.calcTenpaiLabel);
     expect(
@@ -85,6 +88,7 @@ describe('ui/replay/claimCompareHelpers', () => {
           fitsFaanStrategy: true,
         },
         en,
+        MATCH_MESSAGES.en,
       ),
     ).toBe('Shanten: 2');
   });

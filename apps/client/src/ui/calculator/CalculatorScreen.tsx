@@ -65,7 +65,7 @@ const EMPTY_MELDS: readonly Meld[] = [];
 export function CalculatorScreen() {
   const back = useBackButton();
   const params = useLocalSearchParams();
-  const { t, locale } = useI18n();
+  const { t, m, locale } = useI18n();
   const { width } = useWindowDimensions();
   const compact = width < 520;
 
@@ -635,7 +635,7 @@ export function CalculatorScreen() {
                       {evaluation.result.meetsFaanMin ? t.calcMeetsMinFaan : t.calcBelowMinFaan}
                     </Pill>
                   ) : null}
-                  <Pill>{`${t.calcPayoutLabel}: +${evaluation.result.winnerPoints}`}</Pill>
+                  <Pill>{m.labelled(t.calcPayoutLabel, `+${evaluation.result.winnerPoints}`)}</Pill>
                 </View>
 
                 <View style={{ gap: 6 }}>
@@ -737,7 +737,7 @@ export function CalculatorScreen() {
                   <Pill tone={evaluation.result.shanten === 0 ? 'gold' : 'neutral'}>
                     {evaluation.result.shanten === 0
                       ? t.calcTenpaiLabel
-                      : `${t.calcShantenLabel}: ${evaluation.result.shanten}`}
+                      : m.labelled(t.calcShantenLabel, evaluation.result.shanten)}
                   </Pill>
                   {evaluation.result.waitShape ? (
                     <Pill tone="gold">
@@ -855,7 +855,7 @@ export function CalculatorScreen() {
                 >
                   <Pill>{t.calcModeDiscard}</Pill>
                   <Pill tone="neutral">
-                    {`${t.calcShantenLabel}: ${evaluation.result.shanten}`}
+                    {m.labelled(t.calcShantenLabel, evaluation.result.shanten)}
                   </Pill>
                 </View>
 
@@ -1161,6 +1161,7 @@ function SwitchChip({
   on: boolean;
   onToggle: (on: boolean) => void;
 }) {
+  const { m } = useI18n();
   return (
     <Pressable
       testID={testID}
@@ -1170,7 +1171,7 @@ function SwitchChip({
       onPress={() => onToggle(!on)}
       style={chipStyle(on)}
     >
-      <Text style={chipTextStyle(on)}>{`${label}: ${on ? 'ON' : 'OFF'}`}</Text>
+      <Text style={chipTextStyle(on)}>{m.labelled(label, on ? m.on : m.off)}</Text>
     </Pressable>
   );
 }
@@ -1290,6 +1291,7 @@ function HandUpgradesSection({
   tenpaiBadge: string;
   trySwapLabel: string;
 }) {
+  const { m, locale } = useI18n();
   return (
     <View
       testID="calculator-hand-upgrades"
@@ -1359,7 +1361,10 @@ function HandUpgradesSection({
             <Pressable
               testID={`calculator-apply-upgrade-${idx}`}
               accessibilityRole="button"
-              accessibilityLabel={`${trySwapLabel}: ${tileLabel(u.dropTile)} to ${tileLabel(u.addFace)}`}
+              accessibilityLabel={m.labelled(
+                trySwapLabel,
+                `${tileLabel(u.dropTile)} ${locale === 'en' ? 'to' : '→'} ${tileLabel(u.addFace)}`,
+              )}
               onPress={() => onApplyUpgrade(u)}
               style={({ pressed }) => ({
                 paddingHorizontal: 11,
@@ -1398,6 +1403,7 @@ function HandStructureSection({
   taatsuLabel: string;
   isolatedLabel: string;
 }) {
+  const { m } = useI18n();
   return (
     <View
       testID="calculator-hand-structure"
@@ -1413,7 +1419,7 @@ function HandStructureSection({
         {structure.groups.length > 0 ? (
           <View style={groupBoxStyle(true)}>
             <Text style={[groupLabelStyle, { color: MENU.goldHi }]}>
-              {`${groupsLabel} (${structure.groups.length})`}
+              {groupsLabel + m.note(structure.groups.length)}
             </Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
               {structure.groups.map((g) => (
@@ -1429,7 +1435,7 @@ function HandStructureSection({
 
         {structure.pairs.length > 0 ? (
           <View style={groupBoxStyle(false)}>
-            <Text style={groupLabelStyle}>{`${pairsLabel} (${structure.pairs.length})`}</Text>
+            <Text style={groupLabelStyle}>{pairsLabel + m.note(structure.pairs.length)}</Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
               {structure.pairs.map((p) => (
                 <View key={p.map(tileId).join('-')} style={{ flexDirection: 'row', gap: 2 }}>
@@ -1444,7 +1450,7 @@ function HandStructureSection({
 
         {structure.taatsu.length > 0 ? (
           <View style={groupBoxStyle(false)}>
-            <Text style={groupLabelStyle}>{`${taatsuLabel} (${structure.taatsu.length})`}</Text>
+            <Text style={groupLabelStyle}>{taatsuLabel + m.note(structure.taatsu.length)}</Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
               {structure.taatsu.map((tb) => (
                 <View key={tb.tiles.map(tileId).join('-')} style={{ alignItems: 'center', gap: 3 }}>
@@ -1464,7 +1470,7 @@ function HandStructureSection({
 
         {structure.isolated.length > 0 ? (
           <View style={groupBoxStyle(false)}>
-            <Text style={groupLabelStyle}>{`${isolatedLabel} (${structure.isolated.length})`}</Text>
+            <Text style={groupLabelStyle}>{isolatedLabel + m.note(structure.isolated.length)}</Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 3 }}>
               {structure.isolated.map((tile) => (
                 <Tile key={tileId(tile)} tile={tile} width={26} height={35} />

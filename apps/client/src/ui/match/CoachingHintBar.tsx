@@ -27,7 +27,7 @@ interface CoachingHintBarProps {
  * claim bars. Dismissal resets automatically whenever the hand changes.
  */
 export function CoachingHintBar({ state, seat }: CoachingHintBarProps) {
-  const { t, locale } = useI18n();
+  const { t, m, locale } = useI18n();
   const handKey = state.hands[seat].map(tileId).join(',');
   const [dismissedForKey, setDismissedForKey] = useState<string | null>(null);
 
@@ -175,7 +175,7 @@ export function CoachingHintBar({ state, seat }: CoachingHintBarProps) {
               numberOfLines={1}
               style={{ fontSize: 11, lineHeight: 15, color: MENU.goldHi, fontWeight: '700' }}
             >
-              {`${t.coachingAimPrefix}: ${yakuLabels.join(' · ')}`}
+              {m.labelled(t.coachingAimPrefix, yakuLabels.join(' · '))}
             </Text>
           ) : null}
         </View>

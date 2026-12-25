@@ -1,5 +1,6 @@
 import { SEATS, seatWindFor } from '@mahjong/game-logic';
 import { Text, View } from 'react-native';
+import { useI18n } from '../i18n';
 import { useGame } from '../state/game';
 import { COLORS } from './colors';
 import { WIND_GLYPH } from './winds';
@@ -18,6 +19,7 @@ import { WIND_GLYPH } from './winds';
 export function Scoreboard() {
   const state = useGame((s) => s.state);
   const you = useGame((s) => s.you);
+  const { m } = useI18n();
   if (!state) return null;
 
   // At the start of a hand every score is 0 — the row would just say
@@ -60,7 +62,7 @@ export function Scoreboard() {
               {WIND_GLYPH[seatWind]}
             </Text>
             {isYou ? (
-              <Text style={{ fontSize: 9, color: COLORS.ink3, fontWeight: '700' }}>(you)</Text>
+              <Text style={{ fontSize: 9, color: COLORS.ink3, fontWeight: '700' }}>{m.youTag}</Text>
             ) : null}
             <Text style={{ fontSize: 13, fontWeight: '800', color: COLORS.ink }}>
               {state.scoreboard[s]}

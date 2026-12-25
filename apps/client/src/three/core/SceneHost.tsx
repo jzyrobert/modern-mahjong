@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ACESFilmicToneMapping, PCFShadowMap, SRGBColorSpace, Scene, WebGLRenderer } from 'three';
+import { useI18n } from '../../i18n';
 import { useGame } from '../../state/game';
 import { type CameraPreset, CameraRig } from './camera';
 import { Loop } from './loop';
@@ -358,6 +359,7 @@ export function SceneHost({
   const onFatalRef = useRef(onFatal);
   onFatalRef.current = onFatal;
   const [veil, setVeil] = useState<'loading' | 'restoring' | null>('loading');
+  const { m } = useI18n();
   const qualitySetting = useGame((s) => s.settings.quality);
   const animations = useGame((s) => s.settings.animations);
 
@@ -514,7 +516,7 @@ export function SceneHost({
             pointerEvents: 'none',
           }}
         >
-          {veil === 'restoring' ? 'Restoring table…' : ''}
+          {veil === 'restoring' ? m.restoringTable : ''}
         </div>
       ) : null}
     </div>

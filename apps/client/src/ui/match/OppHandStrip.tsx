@@ -1,6 +1,7 @@
 import type { Meld, Seat, Wind } from '@mahjong/game-logic';
 import { useState } from 'react';
 import { Animated, Text, View } from 'react-native';
+import { useI18n } from '../../i18n';
 import type { LobbyState } from '../../state/game';
 import { PULSE_TEMPO, usePulse } from '../animations';
 import { COLORS as SHARED_COLORS } from '../colors';
@@ -99,7 +100,8 @@ export function OppHandStrip({
   turnCountdown = null,
   compact = false,
 }: OppHandStripProps) {
-  const { name, botLabel: botStatus } = oppIdentity(lobby, seat);
+  const { m } = useI18n();
+  const { name, botLabel: botStatus } = oppIdentity(lobby, seat, m);
 
   // `aboutToDraw` only surfaces when this seat is *not* the current
   // turn (it's the "next" seat). Active-turn cue takes priority.
@@ -212,12 +214,12 @@ export function OppHandStrip({
         <View style={{ flex: 1 }} />
         {cueBorder && drawCountdown !== null ? (
           <Text style={{ fontSize: 9, fontWeight: '800', color: COLORS.red }} numberOfLines={1}>
-            drawing in {drawCountdown}s
+            {m.drawingIn(drawCountdown)}
           </Text>
         ) : null}
         {isActive && turnCountdown !== null ? (
           <Text style={{ fontSize: 9, fontWeight: '800', color: 'white' }} numberOfLines={1}>
-            {turnCountdown}s left
+            {m.shortSecondsLeft(turnCountdown)}
           </Text>
         ) : null}
       </View>

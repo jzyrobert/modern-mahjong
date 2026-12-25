@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Matrix4 } from 'three';
+import { useI18n } from '../../i18n';
 import type { TransportStatus } from '../../net/transport';
 import { type LobbyState, nameForSeat, useGame } from '../../state/game';
 import { useActiveTutorialStep, useTutorial } from '../../state/tutorial';
@@ -395,6 +396,7 @@ const TOAST_H = 50;
 const FULLSCREEN_PROMPT_W = 124;
 
 export function Table3DShell(props: Table3DShellProps) {
+  const { m } = useI18n();
   const felt = useGame((s) => s.settings.felt);
   const tileBack = useGame((s) => s.settings.tileBack);
   const tileAssist = useGame((s) => s.settings.tileAssist);
@@ -551,8 +553,17 @@ export function Table3DShell(props: Table3DShellProps) {
     sortMode,
     landscape,
     compact,
+    deadTiles: m.deadTiles,
   });
-  inputRef.current = { props: shellProps, manualOrder, shuffling, sortMode, landscape, compact };
+  inputRef.current = {
+    props: shellProps,
+    manualOrder,
+    shuffling,
+    sortMode,
+    landscape,
+    compact,
+    deadTiles: m.deadTiles,
+  };
 
   const syncScene = useCallback(() => {
     const scene = sceneRef.current;
@@ -564,6 +575,7 @@ export function Table3DShell(props: Table3DShellProps) {
       sortMode: sm,
       landscape: ls,
       compact: cp,
+      deadTiles,
     } = inputRef.current;
     // The camera the rows are sized for: the rig's goal preset (every
     // caller sets it before syncing), so the gaps follow viewport + zoom.
@@ -582,6 +594,7 @@ export function Table3DShell(props: Table3DShellProps) {
         needsDraw: p.needsDraw,
         canDiscard: p.myTurn && p.state.hasDrawn && p.state.phase === 'turn',
         shuffling: sh,
+        deadText: deadTiles(p.state.deadWall.length),
         heldHand: heldRef.current,
         riverScale: heldRef.current ? PORTRAIT_RIVER_SCALE : 1,
         // Portrait river zoom: the plan view frames the four rivers between
@@ -898,6 +911,7 @@ export function Table3DShell(props: Table3DShellProps) {
     sortMode,
     manualOrder,
     shuffling,
+    m.deadTiles,
   ]);
 
   // Live skin re-tint.
@@ -1187,7 +1201,7 @@ export function Table3DShell(props: Table3DShellProps) {
         zoomed ? (
           <GlassButton
             kind="secondary"
-            ariaLabel="Show the full table"
+            ariaLabel={m.showFullTable}
             testID="river-zoom-exit"
             onClick={toggleRiverZoom}
             style={{
@@ -1635,7 +1649,9 @@ export function Table3DShell(props: Table3DShellProps) {
                         isMyTurn={props.myTurn && !shuffling}
                         needsDraw={props.needsDraw}
                         turnCountdown={props.turnCountdown}
-                        activeName={activeSeat !== null ? nameForSeat(lobby, activeSeat) : null}
+                        activeName={
+                          activeSeat !== null ? nameForSeat(lobby, activeSeat, m.seat) : null
+                        }
                         activeColour={
                           activeSeat !== null ? SEAT_COLOR[seatToPosition[activeSeat]] : null
                         }
@@ -1650,12 +1666,14 @@ export function Table3DShell(props: Table3DShellProps) {
                       cannot offer; before the first discard, who opens. */}
                   <TableChip
                     lastDiscard={lastDiscard}
-                    lastDiscardName={lastDiscard ? nameForSeat(lobby, lastDiscard.from) : null}
+                    lastDiscardName={
+                      lastDiscard ? nameForSeat(lobby, lastDiscard.from, m.seat) : null
+                    }
                     lastDiscardColour={
                       lastDiscard ? SEAT_COLOR[seatToPosition[lastDiscard.from]] : null
                     }
                     lastDiscardIsYou={lastDiscard?.from === seat}
-                    dealerName={nameForSeat(lobby, state.dealer)}
+                    dealerName={nameForSeat(lobby, state.dealer, m.seat)}
                     dealerIsYou={state.dealer === seat}
                     prevailingWind={state.prevailingWind}
                   />

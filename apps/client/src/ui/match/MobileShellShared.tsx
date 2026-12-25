@@ -1,6 +1,7 @@
 import type { GameState } from '@mahjong/game-logic';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Text, View } from 'react-native';
+import { useI18n } from '../../i18n';
 import type { LobbyState } from '../../state/game';
 import { PULSE_TEMPO, usePulse } from '../animations';
 import { COLORS } from '../colors';
@@ -139,6 +140,7 @@ interface YourTurnBadgeProps {
 }
 
 export function YourTurnBadge({ needsDraw, compact = false }: YourTurnBadgeProps) {
+  const { m } = useI18n();
   const t = usePulse({ durationMs: PULSE_TEMPO.state });
   const opacity = t.interpolate({ inputRange: [0, 1], outputRange: [0.78, 1] });
   const width = compact ? YOUR_TURN_BADGE_WIDTH_COMPACT : YOUR_TURN_BADGE_WIDTH;
@@ -178,7 +180,7 @@ export function YourTurnBadge({ needsDraw, compact = false }: YourTurnBadgeProps
           letterSpacing: compact ? 0.4 : 0.6,
         }}
       >
-        YOUR TURN {needsDraw ? '· DRAW' : '· DISCARD'}
+        {(needsDraw ? m.yourTurnDraw : m.yourTurnDiscard).toUpperCase()}
       </Text>
     </Animated.View>
   );
@@ -220,7 +222,8 @@ export function DenseOppRow({
   drawCountdown,
   turnCountdown,
 }: DenseOppRowProps) {
-  const { name, botLabel } = oppIdentity(lobby, placement.seat);
+  const { m } = useI18n();
+  const { name, botLabel } = oppIdentity(lobby, placement.seat, m);
   const seatColor = SEAT_COLOR[placement.position];
   const isActive = state.turn === placement.seat && state.phase === 'turn';
   const meldsForSeat = state.melds[placement.seat];
@@ -322,12 +325,12 @@ export function DenseOppRow({
       <View style={{ flex: 1 }} />
       {isActive && turnCountdown !== null ? (
         <Text style={{ fontSize: 9, fontWeight: '900', color: 'rgba(255,255,255,0.9)' }}>
-          {turnCountdown}s left
+          {m.shortSecondsLeft(turnCountdown)}
         </Text>
       ) : null}
       {!isActive && aboutToDraw && drawCountdown !== null ? (
         <Text style={{ fontSize: 9, fontWeight: '800', color: COLORS.gold }}>
-          drawing in {drawCountdown}s
+          {m.drawingIn(drawCountdown)}
         </Text>
       ) : null}
       {meldsForSeat.length > 0 ? (

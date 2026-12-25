@@ -68,7 +68,7 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
   const { state, shownSeats, rawFrames, visibleSeqs, cursor, header, pov, goto, pause } =
     usePlayback();
   const router = useRouter();
-  const { t, locale } = useI18n();
+  const { t, m, locale } = useI18n();
   const { width, height } = useWindowDimensions();
   const isDesktop = isWideSheetViewport(width, height);
 
@@ -376,7 +376,12 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                           ? `${openingEfficiency.optimalDrawsToTenpai} ${t.reviewDrawsToTenpai}`
                           : openingEfficiency.winTurn !== null
                             ? `${openingEfficiency.winTurn} ${t.reviewWinInDraws}`
-                            : `${t.reviewTenpaiUnreached} (${openingEfficiency.finalShanten}-shanten)`}
+                            : t.reviewTenpaiUnreached +
+                              m.note(
+                                locale === 'en'
+                                  ? `${openingEfficiency.finalShanten}-shanten`
+                                  : `${openingEfficiency.finalShanten} ${t.compareShantenCol}`,
+                              )}
                     </Text>
                   </View>
                   {openingEfficiency.finalWaitShape ? (
@@ -680,7 +685,10 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
 
                 {matchBreakdown.summary.avgOptimalDrawsToTenpai !== null ? (
                   <Text style={[TYPE.small, { color: G.text2 }]}>
-                    {`${t.reviewAvgEfficiency}: ${matchBreakdown.summary.avgOptimalDrawsToTenpai}`}
+                    {m.labelled(
+                      t.reviewAvgEfficiency,
+                      matchBreakdown.summary.avgOptimalDrawsToTenpai,
+                    )}
                   </Text>
                 ) : null}
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Text, View, useWindowDimensions } from 'react-native';
+import { useI18n } from '../i18n';
 import { startShuffle } from '../sound';
 import { useGame } from '../state/game';
 import { resolveRenderer } from '../three/renderer';
@@ -55,6 +56,7 @@ export function ShuffleOverlay() {
   const lastSeed = useRef<number | undefined>(undefined);
   const [active, setActive] = useState(false);
   const { fade, fadeOut } = useFadeInOut({ visible: active, durationMs: 200 });
+  const { m } = useI18n();
 
   useEffect(() => {
     // Reset the cached seed in two cases so a "fresh" first hand
@@ -137,7 +139,7 @@ export function ShuffleOverlay() {
               letterSpacing: 0.6,
             }}
           >
-            Shuffling…
+            {`${m.shuffling}…`}
           </Text>
         </View>
       </View>
@@ -159,6 +161,7 @@ function GlassShufflePill({ fade }: { fade: Animated.Value }) {
   const { width, height } = useWindowDimensions();
   const landscapePhone = width > height && height < 600;
   const portraitPhone = !landscapePhone && width < 768;
+  const { m, locale } = useI18n();
   // Portrait: over the seat-strip row (12 + 44 chrome + 8, less 6 so the
   // 40 px pill straddles the 34 px strip) — the same slot the claim
   // toast takes there: the band between the strip and the far rail is
@@ -211,7 +214,7 @@ function GlassShufflePill({ fade }: { fade: Animated.Value }) {
             color: '#d8a85a',
           }}
         >
-          洗牌
+          {locale === 'en' ? '洗牌' : m.shuffling}
         </Text>
         <Animated.View
           style={{
@@ -223,17 +226,19 @@ function GlassShufflePill({ fade }: { fade: Animated.Value }) {
             boxShadow: '0px 0px 10px rgba(216,168,90,0.9)',
           }}
         />
-        <Text
-          style={{
-            fontSize: 11,
-            fontWeight: '800',
-            letterSpacing: 2.2,
-            textTransform: 'uppercase',
-            color: 'rgba(255,255,255,0.92)',
-          }}
-        >
-          Shuffling
-        </Text>
+        {locale === 'en' ? (
+          <Text
+            style={{
+              fontSize: 11,
+              fontWeight: '800',
+              letterSpacing: 2.2,
+              textTransform: 'uppercase',
+              color: 'rgba(255,255,255,0.92)',
+            }}
+          >
+            {m.shuffling}
+          </Text>
+        ) : null}
       </View>
     </Animated.View>
   );

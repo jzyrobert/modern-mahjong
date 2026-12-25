@@ -22,7 +22,7 @@ export function DiscardComparisonCard({
   chosenLabel,
   testID,
 }: DiscardComparisonCardProps) {
-  const { t, locale } = useI18n();
+  const { t, m, locale } = useI18n();
   const rows = [
     {
       key: 'optimal',
@@ -83,18 +83,25 @@ export function DiscardComparisonCard({
                   {`${row.label} · ${tileLabel(row.metrics.tile)}`}
                 </Text>
                 <Text style={[TYPE.small, { color: MENU.text }]}>
-                  {`${t.compareShantenCol}: ${row.metrics.shanten === 0 ? '0' : row.metrics.shanten} · ${t.compareUkeireCol}: ${row.metrics.ukeire}`}
+                  {`${m.labelled(t.compareShantenCol, row.metrics.shanten)} · ${m.labelled(t.compareUkeireCol, row.metrics.ukeire)}`}
                 </Text>
                 {typeof row.metrics.nextDrawImprovePct === 'number' ? (
                   <Text
                     testID={`discard-compare-next-draw-${row.key}`}
                     style={[TYPE.mono, { fontSize: 10, fontWeight: '800', color: row.accentColor }]}
                   >
-                    {`${t.compareNextDrawLabel}: ${row.metrics.nextDrawImprovePct.toFixed(1)}%`}
+                    {m.labelled(
+                      t.compareNextDrawLabel,
+                      `${row.metrics.nextDrawImprovePct.toFixed(1)}%`,
+                    )}
                   </Text>
                 ) : null}
                 <Text style={{ fontSize: 10, fontWeight: '700', color: dangerMeta.color }}>
-                  {`${t.compareDangerCol}: ${formatDangerLevel(row.metrics.danger.level, locale)} (${row.metrics.danger.score})`}
+                  {m.labelled(
+                    t.compareDangerCol,
+                    formatDangerLevel(row.metrics.danger.level, locale) +
+                      m.note(row.metrics.danger.score),
+                  )}
                 </Text>
               </View>
             </View>

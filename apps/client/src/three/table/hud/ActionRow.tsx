@@ -1,16 +1,14 @@
 import type { Action, Tile as MTile, Seat } from '@mahjong/game-logic';
-import { tileId, tileLabel } from '@mahjong/game-logic';
+import { tileId } from '@mahjong/game-logic';
 import type { CSSProperties, ReactNode } from 'react';
+import { useI18n } from '../../../i18n';
+import { tileCode } from '../../../i18n/tiles';
 import { ReadyHandBadge } from '../../../ui/match/ReadyHandBadge';
 import type { SortMode } from '../../../ui/match/SortPicker';
 import { TutorialTarget } from '../../../ui/tutorial/TargetRegistry';
 import { GLASS, GlassButton, glassStyle } from './glass';
 
-const SORT_OPTIONS: { id: SortMode; label: string }[] = [
-  { id: 'suit', label: 'Suit' },
-  { id: 'num', label: 'Number' },
-  { id: 'manual', label: 'Manual' },
-];
+const SORT_OPTIONS: readonly SortMode[] = ['suit', 'num', 'manual'];
 
 interface SortSegmentProps {
   mode: SortMode;
@@ -22,9 +20,10 @@ interface SortSegmentProps {
 
 /** Glass segmented sort picker — same labels + a11y as `SortPicker`. */
 export function SortSegment({ mode, onChange, compact, dense = false }: SortSegmentProps) {
+  const { m } = useI18n();
   return (
     <fieldset
-      aria-label="Hand sort mode"
+      aria-label={m.sortMode}
       style={glassStyle({
         display: 'inline-flex',
         padding: 3,
@@ -35,14 +34,14 @@ export function SortSegment({ mode, onChange, compact, dense = false }: SortSegm
       })}
     >
       {SORT_OPTIONS.map((o) => {
-        const active = mode === o.id;
+        const active = mode === o;
         return (
           <button
-            key={o.id}
+            key={o}
             type="button"
-            aria-label={`Sort by ${o.label}`}
+            aria-label={m.sortBy(m.sort[o])}
             aria-pressed={active}
-            onClick={() => onChange(o.id)}
+            onClick={() => onChange(o)}
             className="mj-glass-btn"
             style={{
               appearance: 'none',
@@ -60,7 +59,7 @@ export function SortSegment({ mode, onChange, compact, dense = false }: SortSegm
               transition: 'background 160ms ease-out, color 160ms ease-out',
             }}
           >
-            {o.label}
+            {m.sort[o]}
           </button>
         );
       })}
@@ -135,6 +134,7 @@ export function hasActionCtas(p: ActionCtasProps): boolean {
  * slot above the hand on phones (where the bottom row is full).
  */
 export function ActionCtas(p: ActionCtasProps) {
+  const { m, locale } = useI18n();
   const { seat, canTsumo, tsumoFaan, concealedGangTiles, promotedGangTiles, readyWaits, compact } =
     p;
   const readyBadge = p.readyBadge ?? true;
@@ -162,9 +162,7 @@ export function ActionCtas(p: ActionCtasProps) {
                 minHeight={compact ? 40 : 44}
                 onClick={() => p.onAction({ t: 'declareWin', seat, selfDraw: true })}
               >
-                {tsumoFaan !== null
-                  ? `Declare win (tsumo, ${tsumoFaan} faan)`
-                  : 'Declare win (tsumo)'}
+                {tsumoFaan !== null ? m.declareWinFaan(tsumoFaan) : m.declareWin}
               </GlassButton>
             ) : null}
             {concealedGangTiles.map((tile) => (
@@ -175,8 +173,8 @@ export function ActionCtas(p: ActionCtasProps) {
                 onClick={() => p.onAction({ t: 'declareGangConcealed', seat, tile })}
               >
                 {concealedGangTiles.length > 1
-                  ? `Declare gang (${tileLabel(tile)})`
-                  : 'Declare gang'}
+                  ? m.withTile(m.declareGang, tileCode(tile, locale))
+                  : m.declareGang}
               </GlassButton>
             ))}
             {promotedGangTiles.length > 0 ? (
@@ -190,8 +188,8 @@ export function ActionCtas(p: ActionCtasProps) {
                       onClick={() => p.onAction({ t: 'declareGangPromoted', seat, tile })}
                     >
                       {promotedGangTiles.length > 1
-                        ? `Promote gang (${tileLabel(tile)})`
-                        : 'Promote gang'}
+                        ? m.withTile(m.promoteGang, tileCode(tile, locale))
+                        : m.promoteGang}
                     </GlassButton>
                   ))}
                 </div>

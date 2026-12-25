@@ -22,7 +22,7 @@ export function ScoreQuizCard({
   onSolve,
   onNext,
 }: ChallengeActions & { quiz: PatternQuiz }) {
-  const { t, locale } = useI18n();
+  const { t, m, locale } = useI18n();
   const [pickedFaan, setPicked] = useState<number | null>(null);
   const [expandedRuleKey, setExpandedRuleKey] = useState<string | null>(null);
   const answered = pickedFaan !== null;
@@ -207,7 +207,7 @@ export function ScoreQuizCard({
         <PuzzleResult
           correct={graded.isCorrect}
           close={Math.abs(graded.pickedFaan - quiz.correctFaan) === 1}
-          summary={`${graded.isCorrect ? t.puzzleScoreQuizCorrect : t.puzzleScoreQuizWrongPrefix} ${quiz.correctFaan} ${t.tenpaiFaanUnit}${limitNote ? ` (${limitNote})` : ''}`}
+          summary={`${graded.isCorrect ? t.puzzleScoreQuizCorrect : t.puzzleScoreQuizWrongPrefix} ${quiz.correctFaan} ${t.tenpaiFaanUnit}${limitNote ? m.note(limitNote) : ''}`}
           daily={daily}
           calculatorPath={buildScoreQuizCalculatorPath(quiz)}
           onNext={onNext}

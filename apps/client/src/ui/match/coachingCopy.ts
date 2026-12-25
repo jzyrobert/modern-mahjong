@@ -5,10 +5,9 @@ import {
   type Tile,
   type TurnCoachingHint,
   faanCapOf,
-  tileLabel,
 } from '@mahjong/game-logic';
 import { type Locale, type MessageCatalog, getMessages } from '../../i18n';
-import { faceName } from '../learn/faces';
+import { tileName } from '../../i18n/tiles';
 
 type PlanCopyKind =
   | 'full-flush'
@@ -19,7 +18,6 @@ type PlanCopyKind =
 
 /** What the solo coach says, wherever the sentence has a value inside it. */
 interface CoachingCopy {
-  tile(tile: Tile): string;
   or: string;
   tsumoBadge: string;
   tenpaiBadge(live: number): string;
@@ -37,19 +35,8 @@ interface CoachingCopy {
   plans: Record<PlanCopyKind, (faan: number, value: string, faanMin: number) => string>;
 }
 
-const RANKS = '一二三四五六七八九';
-const HONOR_ORDER = 'ESWNZFB';
-
-function chineseTileName(suits: Record<Suit, string>, honors: string): (tile: Tile) => string {
-  return (tile) =>
-    tile.kind === 'suit'
-      ? `${RANKS[tile.rank - 1]}${suits[tile.suit]}`
-      : honors[HONOR_ORDER.indexOf(tile.honor)]!;
-}
-
 const COPY: Record<Locale, CoachingCopy> = {
   en: {
-    tile: (tile) => (tile.kind === 'honor' ? faceName(tile.honor) : tileLabel(tile)),
     or: ' or ',
     tsumoBadge: 'TSUMO',
     tenpaiBadge: (live) => `Tenpai · ${live} live`,
@@ -74,11 +61,10 @@ const COPY: Record<Locale, CoachingCopy> = {
     },
   },
   'zh-HK': {
-    tile: chineseTileName({ man: '萬', pin: '筒', sou: '索' }, '東南西北中發白'),
     or: '或',
     tsumoBadge: '自摸',
-    tenpaiBadge: (live) => `叫糊 · 餘 ${live} 張`,
-    shantenBadge: (shanten, live) => `${shanten} 向聽 · 有效牌 ${live} 張`,
+    tenpaiBadge: (live) => `叫糊 · 餘 ${live} 隻`,
+    shantenBadge: (shanten, live) => `${shanten} 向聽 · 有效牌 ${live} 隻`,
     summary: {
       win: (tile) => `摸到${tile}，可以食糊！`,
       ready: (discard, waits) => `打${discard}即可叫糊，聽${waits}。`,
@@ -91,7 +77,7 @@ const COPY: Record<Locale, CoachingCopy> = {
         `想做大牌：${suit}混一色，最多約 ${faan} 番。先打其他花色，留住番子。`,
       'seven-pairs': (faan) => `開局方向：七對子，最多約 ${faan} 番。留住所有對子，不要吃碰。`,
       'yakuhai-speed': (faan, honors) =>
-        `開局方向：靠${honors}快攻，最多約 ${faan} 番。不要拆開，未夠三張就碰。`,
+        `開局方向：靠${honors}快攻，最多約 ${faan} 番。不要拆開，未夠三隻就碰。`,
       'yakuhai-plus': (faan, honors, faanMin) =>
         `開局方向：以${honors}做底，最多約 ${faan} 番。單靠番子難夠 ${faanMin} 番，要加埋一色或對對糊。`,
       'pinfu-flow': (faan) => `開局方向：平糊，最多約 ${faan} 番。先打孤張番子和么九牌。`,
@@ -101,10 +87,9 @@ const COPY: Record<Locale, CoachingCopy> = {
     },
   },
   'zh-Hans': {
-    tile: chineseTileName({ man: '万', pin: '筒', sou: '索' }, '东南西北中发白'),
     or: '或',
     tsumoBadge: '自摸',
-    tenpaiBadge: (live) => `听牌 · 余 ${live} 张`,
+    tenpaiBadge: (live) => `听牌 · 剩 ${live} 张`,
     shantenBadge: (shanten, live) => `${shanten} 向听 · 有效牌 ${live} 张`,
     summary: {
       win: (tile) => `摸到${tile}，可以和牌！`,
@@ -148,8 +133,9 @@ export function formatCoachingSummary(
   { faanMin }: Pick<RuleConfig, 'faanMin'>,
   locale: Locale,
 ): string {
-  const { summary, tile, or } = COPY[locale];
+  const { summary, or } = COPY[locale];
   if (!summary) return hint.summary;
+  const tile = (t: Tile) => tileName(t, locale);
   const discard = hint.recommendedTiles.slice(0, 2).map(tile).join(or);
   switch (hint.kind) {
     case 'tsumo':
@@ -181,7 +167,7 @@ export function formatOpeningPlan(
   rules: Pick<RuleConfig, 'faanMin' | 'faanMax'>,
   locale: Locale,
 ): string | null {
-  const { plans, tile, or } = COPY[locale];
+  const { plans, or } = COPY[locale];
   const { faanMin } = rules;
   const faan = Math.min(plan.estimatedFaanCeiling, faanCapOf(rules) ?? Number.POSITIVE_INFINITY);
   if (faan < faanMin) return null;
@@ -196,7 +182,9 @@ export function formatOpeningPlan(
     case 'pinfu-flow':
       return plans[faanMin >= 3 ? 'pinfu-concealed' : 'pinfu-flow'](faan, '', faanMin);
     case 'yakuhai-speed': {
-      const honors = plan.yakuhaiPairs.map((honor) => tile({ kind: 'honor', honor, copy: 0 }));
+      const honors = plan.yakuhaiPairs.map((honor) =>
+        tileName({ kind: 'honor', honor, copy: 0 }, locale),
+      );
       return plans[faanMin >= 3 ? 'yakuhai-plus' : 'yakuhai-speed'](faan, honors.join(or), faanMin);
     }
     default:

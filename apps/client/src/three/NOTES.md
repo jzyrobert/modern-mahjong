@@ -391,7 +391,7 @@ before touching anything under `apps/client/src/three/`.
   (`HudRects.feltNearRight` → `ActionRow.sortInset`), off the rail's
   bottom-right mitre; the portrait pill carries "N left · 14 dead"
   (`StatusPill.deadAlways`); the breakdown header takes display names
-  (`ScoringBreakdownModal.winnerLabel` / `fromName`).
+  (`ScoringBreakdownModal.nameOf`).
 - **Shot tooling under load**: the desktop and portrait recipes stall
   on the `Start match` / dice-dismiss clicks when the box's load
   average is ≳ 15 (four agents shooting at once) — rerun with

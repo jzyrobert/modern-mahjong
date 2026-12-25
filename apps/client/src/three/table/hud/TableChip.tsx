@@ -1,8 +1,9 @@
 import type { Tile as MTile, Seat, Wind } from '@mahjong/game-logic';
 import type { CSSProperties } from 'react';
+import { useI18n } from '../../../i18n';
+import { tileName } from '../../../i18n/tiles';
 import { TileGlyph } from '../../../ui/TileGlyph';
 import { WIND_GLYPH } from '../../../ui/winds';
-import { tileName } from './HitTargets';
 import { GLASS, glassStyle, labelStyle } from './glass';
 
 export interface TableChipProps {
@@ -41,9 +42,13 @@ export function TableChip({
   prevailingWind,
   style,
 }: TableChipProps) {
+  const { m, locale } = useI18n();
+  const english = locale === 'en';
+  const round = english ? `${WIND_GLYPH[prevailingWind]} ${m.round}` : m.windRound(prevailingWind);
+  const discarder = lastDiscardIsYou ? null : (lastDiscardName ?? m.seat(lastDiscard?.from ?? 0));
   const label = lastDiscard
-    ? `${lastDiscardIsYou ? 'You' : (lastDiscardName ?? `Seat ${lastDiscard.from}`)} discarded ${tileName(lastDiscard.tile)}`
-    : `${dealerIsYou ? 'You open' : `${dealerName} opens`} · ${WIND_GLYPH[prevailingWind]} round`;
+    ? `${m.discarded(discarder)} ${tileName(lastDiscard.tile, locale)}`
+    : `${m.opens(dealerIsYou ? null : dealerName)} · ${round}`;
   return (
     <div
       data-testid="table-chip"
@@ -82,7 +87,7 @@ export function TableChip({
               maxWidth: 150,
             }}
           >
-            {lastDiscardIsYou ? 'You' : lastDiscardName} discarded
+            {m.discarded(discarder)}
           </span>
           <span
             aria-hidden="true"
@@ -103,34 +108,42 @@ export function TableChip({
             aria-hidden="true"
             style={{ fontSize: 12, fontWeight: 800, color: GLASS.text, letterSpacing: 0.3 }}
           >
-            {tileName(lastDiscard.tile)}
+            {tileName(lastDiscard.tile, locale)}
           </span>
         </>
       ) : (
         <>
-          <span
-            aria-hidden="true"
-            style={{
-              fontFamily: GLASS.serif,
-              fontSize: 15,
-              fontWeight: 700,
-              color: GLASS.gold,
-              lineHeight: 1,
-            }}
-          >
-            莊
-          </span>
+          {english ? (
+            <span
+              aria-hidden="true"
+              style={{
+                fontFamily: GLASS.serif,
+                fontSize: 15,
+                fontWeight: 700,
+                color: GLASS.gold,
+                lineHeight: 1,
+              }}
+            >
+              莊
+            </span>
+          ) : null}
           <span style={{ ...labelStyle, letterSpacing: 1.2, color: GLASS.text2 }}>
-            {dealerIsYou ? 'You open' : `${dealerName} opens`}
+            {m.opens(dealerIsYou ? null : dealerName)}
           </span>
           <span aria-hidden="true" style={{ color: 'rgba(255,255,255,0.28)' }}>
             ·
           </span>
           <span style={{ ...labelStyle, letterSpacing: 1.2, color: GLASS.text2 }}>
-            <span style={{ fontFamily: GLASS.serif, color: GLASS.gold, fontSize: 13 }}>
-              {WIND_GLYPH[prevailingWind]}
-            </span>{' '}
-            round
+            {english ? (
+              <>
+                <span style={{ fontFamily: GLASS.serif, color: GLASS.gold, fontSize: 13 }}>
+                  {WIND_GLYPH[prevailingWind]}
+                </span>{' '}
+                {m.round}
+              </>
+            ) : (
+              round
+            )}
           </span>
         </>
       )}

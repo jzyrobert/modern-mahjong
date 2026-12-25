@@ -32,7 +32,7 @@ export function ConnectionBanner({
   onLeave,
   theme = 'paper',
 }: ConnectionBannerProps) {
-  const { t } = useI18n();
+  const { t, m } = useI18n();
   const refusal = useRefusal();
   // During a retry, an open socket proves nothing until the match arrives on it.
   const connected = status === 'open' && reconnectAttempt === 0;
@@ -42,7 +42,7 @@ export function ConnectionBanner({
 
   let label = refusal?.message ?? t.connectionLost;
   if (!lost && reconnectAttempt > 0) {
-    label = `${t.reconnecting} (${reconnectAttempt}/${BACKOFF_MAX_RETRIES})`;
+    label = t.reconnecting + m.note(`${reconnectAttempt}/${BACKOFF_MAX_RETRIES}`);
   } else if (!lost && status === 'connecting') {
     label = t.reconnecting;
   }

@@ -1,8 +1,9 @@
 import { SEATS } from '@mahjong/game-logic';
-import { type BotKind, botDisplayName } from '@mahjong/protocol';
+import type { BotKind } from '@mahjong/protocol';
 import * as Clipboard from 'expo-clipboard';
 import { useEffect, useState } from 'react';
 import { Pressable, Text, View, useWindowDimensions } from 'react-native';
+import { useI18n } from '../../i18n';
 import type { LobbyState } from '../../state/game';
 import { COLORS as SHARED_COLORS, SUCCESS_PILL } from '../colors';
 import { SEAT_WIND_GLYPH } from '../winds';
@@ -48,14 +49,9 @@ const COLORS = {
  * 9 px font size.
  */
 const STATUS_COLORS = {
-  bot: { color: '#735aa3', bg: '#e1d3ed', border: null, label: 'Bot' },
-  online: {
-    color: SUCCESS_PILL.fg,
-    bg: SUCCESS_PILL.bg,
-    border: SUCCESS_PILL.border,
-    label: 'Online',
-  },
-  offline: { color: COLORS.ink3, bg: COLORS.creamLow, border: null, label: 'Disconnected' },
+  bot: { color: '#735aa3', bg: '#e1d3ed', border: null },
+  online: { color: SUCCESS_PILL.fg, bg: SUCCESS_PILL.bg, border: SUCCESS_PILL.border },
+  offline: { color: COLORS.ink3, bg: COLORS.creamLow, border: null },
 } as const;
 
 /**
@@ -65,9 +61,11 @@ const STATUS_COLORS = {
  * of overflowing.
  */
 export function LobbyPreview({ lobby, matchCode }: LobbyPreviewProps) {
+  const { m } = useI18n();
   const { width } = useWindowDimensions();
   const players = SEATS.map((seat) => lobby.players.find((p) => p.seat === seat) ?? null);
   const cardBasis = width >= WIDE_GRID_BREAKPOINT ? '23%' : '47%';
+  const shownCode = matchCode === 'SOLO' ? m.solo.toUpperCase() : matchCode;
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -116,16 +114,16 @@ export function LobbyPreview({ lobby, matchCode }: LobbyPreviewProps) {
               backgroundColor: COLORS.lobbyDot,
             }}
           />
-          <Text style={{ fontSize: 14, fontWeight: '900', color: COLORS.ink }}>In lobby</Text>
+          <Text style={{ fontSize: 14, fontWeight: '900', color: COLORS.ink }}>{m.inLobby}</Text>
           <Text style={{ fontSize: 11, color: COLORS.ink3, fontWeight: '700' }}>
-            · waiting for players
+            · {m.waitingForPlayers}
           </Text>
         </View>
-        {matchCode ? (
+        {shownCode ? (
           <Pressable
             onPress={onCopy}
             accessibilityRole="button"
-            accessibilityLabel={copied ? 'Match code copied' : `Copy match code ${matchCode}`}
+            accessibilityLabel={copied ? m.codeCopied : m.copyMatchCode(shownCode)}
             hitSlop={8}
             style={({ pressed }) => ({
               flexDirection: 'row',
@@ -152,7 +150,7 @@ export function LobbyPreview({ lobby, matchCode }: LobbyPreviewProps) {
                 color: COLORS.ink,
               }}
             >
-              {matchCode}
+              {shownCode}
             </Text>
             <Text
               style={{
@@ -162,7 +160,7 @@ export function LobbyPreview({ lobby, matchCode }: LobbyPreviewProps) {
                 color: copied ? SUCCESS_PILL.fg : COLORS.ink3,
               }}
             >
-              {copied ? 'COPIED' : 'COPY'}
+              {(copied ? m.copied : m.copy).toUpperCase()}
             </Text>
           </Pressable>
         ) : null}
@@ -210,7 +208,7 @@ export function LobbyPreview({ lobby, matchCode }: LobbyPreviewProps) {
                     letterSpacing: 0.6,
                   }}
                 >
-                  SEAT {seat}
+                  {m.seat(seat).toUpperCase()}
                 </Text>
               </View>
               {filled && p ? (
@@ -239,7 +237,7 @@ export function LobbyPreview({ lobby, matchCode }: LobbyPreviewProps) {
                     fontWeight: '600',
                   }}
                 >
-                  Open seat…
+                  {m.openSeat}…
                 </Text>
               )}
             </View>
@@ -260,6 +258,7 @@ interface StatusPillProps {
 }
 
 function StatusPill({ kind, botKind = null }: StatusPillProps) {
+  const { m } = useI18n();
   const palette = STATUS_COLORS[kind];
   // For a bot, surface its difficulty inline so the lobby reads
   // "Riley · Bot (Easy)" rather than just "Riley · Bot" — the host
@@ -268,8 +267,12 @@ function StatusPill({ kind, botKind = null }: StatusPillProps) {
   // reads worse all-caps); the online/offline labels keep the
   // existing all-caps style for visual consistency with the rest
   // of the pre-game lobby chrome.
-  const isBotWithKind = kind === 'bot' && botKind !== null;
-  const label = isBotWithKind ? botDisplayName(botKind) : palette.label.toUpperCase();
+  const label =
+    kind !== 'bot'
+      ? (kind === 'online' ? m.online : m.disconnected).toUpperCase()
+      : botKind === null
+        ? m.bot.toUpperCase()
+        : m.botLabel(botKind);
   return (
     <View
       style={{

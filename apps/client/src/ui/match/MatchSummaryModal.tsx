@@ -34,7 +34,7 @@ export function MatchSummaryModal({
   onLeave,
   onRematch,
 }: MatchSummaryModalProps) {
-  const { t } = useI18n();
+  const { t, m } = useI18n();
   if (!summary) return null;
 
   const formatLabel =
@@ -79,7 +79,7 @@ export function MatchSummaryModal({
           </View>
           <Text style={[TYPE.label, { color: MENU.goldHi }]}>{formatLabel}</Text>
           <Text style={[TYPE.small, { color: G.text2 }]}>
-            {`${summary.totalHands} hands · ${summary.draws} draws · ${summary.windsCompleted} wind${summary.windsCompleted === 1 ? '' : 's'} played`}
+            {m.summaryTotals(summary.totalHands, summary.draws, summary.windsCompleted)}
           </Text>
         </View>
 
@@ -128,10 +128,10 @@ export function MatchSummaryModal({
                     style={{ fontSize: 14, fontWeight: '800', color: G.text }}
                     numberOfLines={1}
                   >
-                    {isYou ? `${row.displayName} (You)` : row.displayName}
+                    {isYou ? m.nameIsYou(row.displayName) : row.displayName}
                   </Text>
                   <Text style={[TYPE.small, { color: G.text2 }]}>
-                    {`${row.wins} win${row.wins === 1 ? '' : 's'} (${row.selfDrawWins} self-draw) · best ${row.highestFaan}番`}
+                    {m.summaryRow(row.wins, row.selfDrawWins, row.highestFaan)}
                   </Text>
                 </View>
                 <Text

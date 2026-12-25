@@ -1,11 +1,4 @@
-import {
-  type Action,
-  type GameState,
-  type Tile as MTile,
-  type Seat,
-  tileId,
-  tileLabel,
-} from '@mahjong/game-logic';
+import type { Action, GameState, Tile as MTile, Seat } from '@mahjong/game-logic';
 import type { ReactNode } from 'react';
 import { ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -14,7 +7,6 @@ import type { LobbyState } from '../../state/game';
 import { ClaimBar } from '../ClaimBar';
 import { ResultPanel } from '../ResultPanel';
 import { Scoreboard } from '../Scoreboard';
-import { PrimaryButton } from '../buttons';
 import { COLORS } from '../colors';
 import { TutorialTarget } from '../tutorial/TargetRegistry';
 import { ChatBubbles } from './ChatBubbles';
@@ -25,6 +17,7 @@ import { DesktopTable } from './DesktopTable';
 import { DrawTileOverlay } from './DrawTileOverlay';
 import { GameStatusBar } from './GameStatusBar';
 import { MatchModals } from './MatchModals';
+import { SelfDrawActions } from './SelfDrawActions';
 import type { SortMode } from './SortPicker';
 import { TopBar } from './TopBar';
 import type { Position } from './seatColor';
@@ -174,39 +167,14 @@ export function DesktopShell(props: DesktopShellProps) {
   const centerHud: ReactNode =
     canTsumo || concealedGangTiles.length > 0 || promotedGangTiles.length > 0 ? (
       <TutorialTarget id="tsumo-button">
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          {canTsumo ? (
-            <PrimaryButton onPress={() => onAction({ t: 'declareWin', seat, selfDraw: true })}>
-              {tsumoFaan !== null
-                ? `Declare win (tsumo, ${tsumoFaan} faan)`
-                : 'Declare win (tsumo)'}
-            </PrimaryButton>
-          ) : null}
-          {concealedGangTiles.map((tile) => (
-            <PrimaryButton
-              key={`cg-${tileId(tile)}`}
-              onPress={() => onAction({ t: 'declareGangConcealed', seat, tile })}
-            >
-              {concealedGangTiles.length > 1 ? `Declare gang (${tileLabel(tile)})` : 'Declare gang'}
-            </PrimaryButton>
-          ))}
-          {promotedGangTiles.length > 0 ? (
-            <TutorialTarget id="promote-gang">
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                {promotedGangTiles.map((tile) => (
-                  <PrimaryButton
-                    key={`pg-${tileId(tile)}`}
-                    onPress={() => onAction({ t: 'declareGangPromoted', seat, tile })}
-                  >
-                    {promotedGangTiles.length > 1
-                      ? `Promote gang (${tileLabel(tile)})`
-                      : 'Promote gang'}
-                  </PrimaryButton>
-                ))}
-              </View>
-            </TutorialTarget>
-          ) : null}
-        </View>
+        <SelfDrawActions
+          seat={seat}
+          canTsumo={canTsumo}
+          tsumoFaan={tsumoFaan}
+          concealedGangTiles={concealedGangTiles}
+          promotedGangTiles={promotedGangTiles}
+          onAction={onAction}
+        />
       </TutorialTarget>
     ) : null;
 

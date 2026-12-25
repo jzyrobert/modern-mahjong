@@ -48,7 +48,7 @@ export function ReplayDangerCard({
   compact = false,
   testID = 'replay-danger-card',
 }: ReplayDangerCardProps) {
-  const { t, locale } = useI18n();
+  const { t, m, locale } = useI18n();
   const glass = theme === 'glass';
   const snapshot = useMemo(
     () => buildReplayDangerSnapshot(state, viewerSeat, handShown),
@@ -89,11 +89,16 @@ export function ReplayDangerCard({
         </Text>
         {snapshot.activeThreatSeats.length > 0 ? (
           <Text style={[TYPE.small, { color: textSecondary }]} numberOfLines={1}>
-            {`${t.replayDangerThreatsLabel}: ${snapshot.activeThreatSeats
-              .map((th) =>
-                th.flushSuit ? `${seatName(th.seat)} (${th.flushSuit})` : seatName(th.seat),
-              )
-              .join(', ')}`}
+            {m.labelled(
+              t.replayDangerThreatsLabel,
+              snapshot.activeThreatSeats
+                .map(({ seat, flushSuit }) => {
+                  if (!flushSuit) return seatName(seat);
+                  const suit = locale === 'en' ? flushSuit : formatThreatSuit(flushSuit, locale);
+                  return seatName(seat) + m.note(suit);
+                })
+                .join(locale === 'en' ? ', ' : '、'),
+            )}
           </Text>
         ) : null}
       </View>
@@ -125,7 +130,11 @@ export function ReplayDangerCard({
               }}
             >
               <Text style={{ fontSize: 12, fontWeight: '800', color: textPrimary }}>
-                {`${t.replayDangerCurrentDiscard}: ${tileLabel(snapshot.currentDiscard.tile)} (${seatName(snapshot.currentDiscard.from)})`}
+                {m.labelled(
+                  t.replayDangerCurrentDiscard,
+                  tileLabel(snapshot.currentDiscard.tile) +
+                    m.note(seatName(snapshot.currentDiscard.from)),
+                )}
               </Text>
               <Text
                 style={[

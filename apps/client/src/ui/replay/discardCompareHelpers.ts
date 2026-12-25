@@ -25,11 +25,11 @@ const REASON_LABELS: Record<Locale, Record<DiscardComparisonReason, string>> = {
   },
   'zh-HK': {
     'identical-face': '相同牌面',
-    'avoids-dead-wait': '避免絕張死聽（0 隻進張）',
+    'avoids-dead-wait': '避免絕張叫糊（0 隻進張）',
     'better-shanten': '向聽數更少，更接近叫糊',
     'meets-faan-min': '保留符合起糊番數的叫糊',
     'more-live-waits': '有效進張更多',
-    'better-wait-shape': '聽牌牌型更佳',
+    'better-wait-shape': '叫糊牌型更佳',
     'safer-discard': '較安全，減低出沖風險',
     'keeps-yakuhai-pair': '保留番子對子價值',
   },
@@ -41,7 +41,7 @@ const REASON_LABELS: Record<Locale, Record<DiscardComparisonReason, string>> = {
     'more-live-waits': '有效进张更多',
     'better-wait-shape': '听牌牌型更好',
     'safer-discard': '更安全，降低点炮风险',
-    'keeps-yakuhai-pair': '保留役牌对子价值',
+    'keeps-yakuhai-pair': '保留字牌对子的番数',
   },
 };
 

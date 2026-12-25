@@ -19,7 +19,7 @@ interface ClaimComparisonCardProps {
  * status, and deterministic tactical reasons.
  */
 export function ClaimComparisonCard({ comparison, chosenLabel, testID }: ClaimComparisonCardProps) {
-  const { t, locale } = useI18n();
+  const { t, m, locale } = useI18n();
   const rows = [
     {
       key: 'optimal',
@@ -97,8 +97,8 @@ export function ClaimComparisonCard({ comparison, chosenLabel, testID }: ClaimCo
               </Text>
               <Text style={[TYPE.small, { color: MENU.text }]}>
                 {row.snapshot.shanten < 0
-                  ? formatClaimSnapshotShanten(row.snapshot, t)
-                  : `${formatClaimSnapshotShanten(row.snapshot, t)} · ${t.compareUkeireCol}: ${row.snapshot.ukeire}`}
+                  ? formatClaimSnapshotShanten(row.snapshot, t, m)
+                  : `${formatClaimSnapshotShanten(row.snapshot, t, m)} · ${m.labelled(t.compareUkeireCol, row.snapshot.ukeire)}`}
               </Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
                 <View

@@ -11,6 +11,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useI18n } from '../i18n';
 import { COLORS as SHARED_COLORS } from './colors';
 import { SHEET_MAX_FRAC, sheetMaxHeightFrac } from './match/sheetLayout';
 import {
@@ -155,6 +156,7 @@ export function Modal({
   placement = 'center',
   variant = 'paper',
 }: ModalProps) {
+  const { m } = useI18n();
   const isBottom = placement === 'bottom';
   const isRight = placement === 'right';
   const glass = variant === 'glass';
@@ -325,7 +327,7 @@ export function Modal({
               </Text>
               <Pressable
                 onPress={onClose}
-                accessibilityLabel="Close"
+                accessibilityLabel={m.close}
                 accessibilityRole="button"
                 hitSlop={6}
                 style={({ pressed }) =>

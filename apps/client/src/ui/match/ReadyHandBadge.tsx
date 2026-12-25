@@ -2,6 +2,7 @@ import type { Tile as MTile } from '@mahjong/game-logic';
 import { tileId } from '@mahjong/game-logic';
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
+import { useI18n } from '../../i18n';
 import { useGame } from '../../state/game';
 import { Tile } from '../Tile';
 import { COLORS } from '../colors';
@@ -59,6 +60,7 @@ export function ReadyHandBadge({
   dense = false,
   large = false,
 }: ReadyHandBadgeProps) {
+  const { m, locale } = useI18n();
   const [previewOpen, setPreviewOpen] = useState(false);
   const state = useGame((s) => s.state);
   const you = useGame((s) => s.you);
@@ -78,7 +80,7 @@ export function ReadyHandBadge({
         // Intentionally omit `accessibilityRole="button"`: `ReadyHandBadge` can
         // sit inside the 3D desktop `claim-float` container where E2E queries
         // `claim-float` -> `getByRole('button')` to measure the claim buttons.
-        accessibilityLabel={`Ready hand — waiting on ${waits.length} tile${waits.length === 1 ? '' : 's'}. Tap for faan preview`}
+        accessibilityLabel={m.readyHandHint(waits.length)}
         style={({ pressed }) => ({
           flexDirection: 'row',
           alignItems: 'center',
@@ -109,9 +111,9 @@ export function ReadyHandBadge({
               color: glass ? '#d8a85a' : '#a16b1c',
             }}
           >
-            聽
+            {locale === 'en' || tight ? m.readyGlyph : m.readyHand}
           </Text>
-          {tight ? null : (
+          {tight || locale !== 'en' ? null : (
             <Text
               style={{
                 fontSize: big ? 13 : glass ? 11 : 10,
@@ -120,7 +122,7 @@ export function ReadyHandBadge({
                 letterSpacing: big ? 2.4 : glass ? 2 : 1,
               }}
             >
-              READY
+              {m.readyHand}
             </Text>
           )}
         </View>

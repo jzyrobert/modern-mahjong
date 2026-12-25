@@ -10,12 +10,7 @@ import { CONTROL_WEIGHT, MENU, TYPE, glass, heading } from '../menu/theme';
 import { useBackButton } from '../useGoBack';
 import { useIsLandscape } from '../useOrientation';
 import { ReferenceDetailModal } from './ReferenceDetailModal';
-import {
-  ALL_REFERENCE_FACES,
-  PHYSICAL_SET_NOTES,
-  ReferenceFamilyGrid,
-  localizedFamilyName,
-} from './ReferenceGuide';
+import { ALL_REFERENCE_FACES, ReferenceFamilyGrid, localizedFamilyName } from './ReferenceGuide';
 import { TilePocketCard } from './TilePocketCard';
 import { FAMILIES, type Face } from './faces';
 
@@ -63,7 +58,7 @@ function computeGridMetrics(width: number, isLandscape: boolean): GridMetrics {
  */
 export function ReferenceScreen() {
   const back = useBackButton();
-  const { t, locale } = useI18n();
+  const { t, m, locale } = useI18n();
   const { width } = useWindowDimensions();
   const isLandscape = useIsLandscape();
   const [mode, setMode] = useState<ReferenceMode>('lookup');
@@ -316,7 +311,7 @@ export function ReferenceScreen() {
                 }}
               >
                 <Text style={{ ...TYPE.small, color: MENU.text2, lineHeight: 18 }}>
-                  {PHYSICAL_SET_NOTES}
+                  {m.tileSetNotes}
                 </Text>
               </View>
 

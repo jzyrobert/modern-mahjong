@@ -69,7 +69,7 @@ export function SpectatorView({
   const feltSkin = useGame((s) => s.settings.felt);
   const rendererSetting = useGame((s) => s.settings.renderer);
   const recentFrames = useGame((s) => s.spectatorRecentFrames);
-  const { t } = useI18n();
+  const { t, m } = useI18n();
   const felt = FELT_SKINS[feltSkin];
   const [preferClassic, setPreferClassic] = useState(false);
   const [webglFailed, setWebglFailed] = useState(false);
@@ -115,7 +115,7 @@ export function SpectatorView({
 
   const dealerName =
     lobby?.players.find((p) => p.seat === viewState.dealer)?.displayName ??
-    `Seat ${viewState.dealer}`;
+    m.seat(viewState.dealer);
   const latestDiscardId =
     viewState.phase === 'awaitingClaims' && viewState.lastDiscard
       ? tileId(viewState.lastDiscard.tile)
@@ -165,10 +165,10 @@ export function SpectatorView({
       </View>
       {can3D ? (
         <GhostButton testID="spectator-toggle-view" onPress={() => setPreferClassic((v) => !v)}>
-          {show3D ? 'Classic view' : '3D table'}
+          {show3D ? m.classicView : m.tableView}
         </GhostButton>
       ) : null}
-      <GhostButton onPress={onLeave}>Stop watching</GhostButton>
+      <GhostButton onPress={onLeave}>{m.stopWatching}</GhostButton>
     </View>
   );
 
@@ -293,6 +293,7 @@ interface WatchingBadgeProps {
 }
 
 function WatchingBadge({ code, viewers }: WatchingBadgeProps) {
+  const { m } = useI18n();
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
       <View
@@ -304,7 +305,7 @@ function WatchingBadge({ code, viewers }: WatchingBadgeProps) {
         }}
       >
         <Text style={{ fontSize: 9, fontWeight: '900', color: '#a16b1c', letterSpacing: 1 }}>
-          WATCHING
+          {m.watching.toUpperCase()}
         </Text>
       </View>
       {code ? (
@@ -327,12 +328,13 @@ function WatchingBadge({ code, viewers }: WatchingBadgeProps) {
  * seat number — matches the seated `ResultPanel`'s fallback.
  */
 function ResultBanner({ state, lobby }: { state: GameState; lobby: LobbyState | null }) {
+  const { t, m } = useI18n();
   if (!state.lastResult) return null;
   const r = state.lastResult;
   const label =
     r.kind === 'draw'
-      ? 'Drawn — wall empty'
-      : `${nameForSeat(lobby, r.winner)} ${r.selfDraw ? 'tsumo' : 'ron'} · ${r.faan} faan`;
+      ? t.drawnWallEmpty
+      : m.wonInBrief(nameForSeat(lobby, r.winner, m.seat), r.faan, r.selfDraw);
   return (
     <View
       style={{
@@ -380,6 +382,7 @@ function SpectatorDvrBar({
   onStepForward,
   onJumpToLive,
 }: SpectatorDvrBarProps) {
+  const { m } = useI18n();
   const glass = theme === 'glass';
   const bg = glass ? 'rgba(14,20,17,0.88)' : 'rgba(255,250,238,0.94)';
   const border = glass ? 'rgba(255,255,255,0.14)' : COLORS.hairline;
@@ -445,9 +448,7 @@ function SpectatorDvrBar({
         })}
       >
         <Text style={{ fontSize: 11, fontWeight: '900', color: liveColor, letterSpacing: 0.6 }}>
-          {isLive
-            ? `● ${liveLabel}`
-            : `−${turnsBehind} turn${turnsBehind === 1 ? '' : 's'} · ${jumpLabel}`}
+          {isLive ? `● ${liveLabel}` : `${m.turnsBehind(turnsBehind)} · ${jumpLabel}`}
         </Text>
       </Pressable>
       <Pressable

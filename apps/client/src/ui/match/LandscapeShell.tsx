@@ -1,17 +1,17 @@
 import type { Action, GameState, Tile as MTile, Seat } from '@mahjong/game-logic';
-import { seatWindFor, tileId, tileLabel } from '@mahjong/game-logic';
+import { seatWindFor } from '@mahjong/game-logic';
 import type { ReactNode } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
+import { useI18n } from '../../i18n';
 import { nameForSeat } from '../../state/game';
 import type { LobbyState } from '../../state/game';
 import type { FeltSkin } from '../../state/game';
 import { ClaimBar } from '../ClaimBar';
 import { Hand } from '../Hand';
 import { Tile } from '../Tile';
-import { PrimaryButton } from '../buttons';
 import { COLORS, PANEL_ON_FELT } from '../colors';
 import { TutorialTarget } from '../tutorial/TargetRegistry';
-import { WIND_GLYPH, WIND_NAME } from '../winds';
+import { WIND_GLYPH } from '../winds';
 import { STATUS_LOW_WALL_RED, WALL_LOW_THRESHOLD } from './GameStatusBar';
 import { MeldStrip } from './MeldStrip';
 import {
@@ -20,6 +20,7 @@ import {
   YourHandActiveHalo,
   YourTurnBadge,
 } from './MobileShellShared';
+import { SelfDrawActions } from './SelfDrawActions';
 import { SharedDiscardPool } from './SharedDiscardPool';
 import { type SortMode, SortPicker } from './SortPicker';
 import { type Position, SEAT_COLOR } from './seatColor';
@@ -145,8 +146,9 @@ export function LandscapeShell({
   setPlayersOpen,
   setMenuOpen,
 }: LandscapeShellProps): ReactNode {
+  const { m } = useI18n();
   const viewers = lobby?.viewers ?? null;
-  const dealerName = nameForSeat(lobby, state.dealer);
+  const dealerName = nameForSeat(lobby, state.dealer, m.seat);
 
   return (
     <>
@@ -167,7 +169,7 @@ export function LandscapeShell({
         <Pressable
           onPress={() => setMenuOpen(true)}
           accessibilityRole="button"
-          accessibilityLabel="Open menu"
+          accessibilityLabel={m.openMenu}
           style={({ pressed }) => ({
             paddingHorizontal: 10,
             paddingVertical: 6,
@@ -249,51 +251,14 @@ export function LandscapeShell({
                 pointerEvents: 'box-none',
               }}
             >
-              <View
-                pointerEvents="box-none"
-                style={{
-                  flexDirection: 'row',
-                  gap: 8,
-                  flexWrap: 'wrap',
-                  justifyContent: 'center',
-                }}
-              >
-                {canTsumo ? (
-                  <PrimaryButton
-                    onPress={() => onAction({ t: 'declareWin', seat, selfDraw: true })}
-                  >
-                    {tsumoFaan !== null
-                      ? `Declare win (tsumo, ${tsumoFaan} faan)`
-                      : 'Declare win (tsumo)'}
-                  </PrimaryButton>
-                ) : null}
-                {concealedGangTiles.map((tile) => (
-                  <PrimaryButton
-                    key={`cg-${tileId(tile)}`}
-                    onPress={() => onAction({ t: 'declareGangConcealed', seat, tile })}
-                  >
-                    {concealedGangTiles.length > 1
-                      ? `Declare gang (${tileLabel(tile)})`
-                      : 'Declare gang'}
-                  </PrimaryButton>
-                ))}
-                {promotedGangTiles.length > 0 ? (
-                  <TutorialTarget id="promote-gang">
-                    <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-                      {promotedGangTiles.map((tile) => (
-                        <PrimaryButton
-                          key={`pg-${tileId(tile)}`}
-                          onPress={() => onAction({ t: 'declareGangPromoted', seat, tile })}
-                        >
-                          {promotedGangTiles.length > 1
-                            ? `Promote gang (${tileLabel(tile)})`
-                            : 'Promote gang'}
-                        </PrimaryButton>
-                      ))}
-                    </View>
-                  </TutorialTarget>
-                ) : null}
-              </View>
+              <SelfDrawActions
+                seat={seat}
+                canTsumo={canTsumo}
+                tsumoFaan={tsumoFaan}
+                concealedGangTiles={concealedGangTiles}
+                promotedGangTiles={promotedGangTiles}
+                onAction={onAction}
+              />
             </TutorialTarget>
           ) : null}
         </View>
@@ -431,13 +396,13 @@ function LandscapeInfoRail({
   readyWaits,
   onOpenPlayers,
 }: LandscapeInfoRailProps) {
+  const { m } = useI18n();
   const showCode = matchCode !== null && matchCode !== 'SOLO';
   const isSolo = matchCode === 'SOLO';
   const hasViewers = viewers !== null && viewers > 0;
   const lowWall = state.wall.length <= WALL_LOW_THRESHOLD;
   const ownMelds = state.melds[seat];
   const prevailingGlyph = WIND_GLYPH[state.prevailingWind];
-  const prevailingName = WIND_NAME[state.prevailingWind];
   const userSeatWind = seatWindFor(state.dealer, seat);
   return (
     <ScrollView
@@ -456,7 +421,7 @@ function LandscapeInfoRail({
       <Pressable
         onPress={onOpenPlayers}
         accessibilityRole="button"
-        accessibilityLabel="Open players panel"
+        accessibilityLabel={m.openPlayers}
         style={({ pressed }) => ({
           flexDirection: 'row',
           alignItems: 'center',
@@ -497,7 +462,7 @@ function LandscapeInfoRail({
         </Text>
         {myTurn ? (
           <View
-            accessibilityLabel="Your turn"
+            accessibilityLabel={m.yourTurn}
             style={{
               width: 7,
               height: 7,
@@ -510,13 +475,11 @@ function LandscapeInfoRail({
         {myTurn ? (
           <Text
             accessibilityLabel={
-              turnCountdown !== null
-                ? `${turnCountdown} seconds left in your turn`
-                : 'No turn timer'
+              turnCountdown !== null ? m.secondsLeft(turnCountdown) : m.noTurnTimer
             }
             style={{ fontSize: 10, fontWeight: '800', color: COLORS.red }}
           >
-            {turnCountdown !== null ? `${turnCountdown}s` : '∞'}
+            {turnCountdown !== null ? m.countdown(turnCountdown) : '∞'}
           </Text>
         ) : null}
         {showCode ? (
@@ -529,7 +492,7 @@ function LandscapeInfoRail({
         ) : null}
         {isSolo ? (
           <Text style={{ fontSize: 10, fontWeight: '800', color: COLORS.ink3, letterSpacing: 1 }}>
-            SOLO
+            {m.solo.toUpperCase()}
           </Text>
         ) : null}
         {hasViewers ? (
@@ -539,7 +502,7 @@ function LandscapeInfoRail({
 
       {/* ROUND section */}
       <View style={{ gap: 4 }}>
-        <Text style={RAIL_SECTION_LABEL_STYLE}>ROUND</Text>
+        <Text style={RAIL_SECTION_LABEL_STYLE}>{m.roundHeading.toUpperCase()}</Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           <View
             style={{
@@ -563,11 +526,11 @@ function LandscapeInfoRail({
             </Text>
           </View>
           <Text style={{ fontSize: 10, fontWeight: '700', color: COLORS.ink }}>
-            {prevailingName} round
+            {m.windRound(state.prevailingWind)}
           </Text>
         </View>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-          <Text style={{ fontSize: 10, fontWeight: '700', color: COLORS.ink3 }}>Wall</Text>
+          <Text style={{ fontSize: 10, fontWeight: '700', color: COLORS.ink3 }}>{m.wall}</Text>
           <Text
             style={{
               fontSize: 10,
@@ -575,19 +538,19 @@ function LandscapeInfoRail({
               color: lowWall ? STATUS_LOW_WALL_RED : COLORS.ink,
             }}
           >
-            {state.wall.length} tiles
+            {m.tileCount(state.wall.length)}
           </Text>
         </View>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-          <Text style={{ fontSize: 10, fontWeight: '700', color: COLORS.ink3 }}>Dealer</Text>
+          <Text style={{ fontSize: 10, fontWeight: '700', color: COLORS.ink3 }}>{m.dealer}</Text>
           <Text style={{ fontSize: 10, fontWeight: '800', color: COLORS.red }} numberOfLines={1}>
             {dealerName}
           </Text>
         </View>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-          <Text style={{ fontSize: 10, fontWeight: '700', color: COLORS.ink3 }}>Your seat</Text>
+          <Text style={{ fontSize: 10, fontWeight: '700', color: COLORS.ink3 }}>{m.yourSeat}</Text>
           <Text style={{ fontSize: 10, fontWeight: '800', color: COLORS.ink, letterSpacing: 0.4 }}>
-            {WIND_GLYPH[userSeatWind]} {WIND_NAME[userSeatWind]}
+            {m.seatWind(userSeatWind)}
           </Text>
         </View>
       </View>
@@ -595,7 +558,7 @@ function LandscapeInfoRail({
       {/* YOUR MELDS section — only when there's something to show. */}
       {ownMelds.length > 0 ? (
         <View style={{ gap: 4 }}>
-          <Text style={RAIL_SECTION_LABEL_STYLE}>YOUR MELDS</Text>
+          <Text style={RAIL_SECTION_LABEL_STYLE}>{m.yourMelds.toUpperCase()}</Text>
           <MeldStrip
             melds={ownMelds}
             tileWidth={14}
@@ -617,7 +580,7 @@ function LandscapeInfoRail({
       {myTurn && readyWaits.length > 0 ? (
         <TutorialTarget id="ready-hand-badge">
           <View style={{ gap: 4 }}>
-            <Text style={RAIL_SECTION_LABEL_STYLE}>TENPAI · WAITING ON</Text>
+            <Text style={RAIL_SECTION_LABEL_STYLE}>{m.waitingOn.toUpperCase()}</Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 3 }}>
               {readyWaits.map((tile, i) => (
                 <Tile

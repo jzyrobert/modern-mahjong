@@ -72,7 +72,7 @@ export function ResultPanel({
   const matchSummary = useGame((s) => s.matchSummary);
   const transport = useTransport();
   const router = useRouter();
-  const { t } = useI18n();
+  const { t, m } = useI18n();
   const [breakdownOpen, setBreakdownOpen] = useState(false);
   const [summary, setSummary] = useState<'waiting' | 'open' | 'closed'>('waiting');
   // The standings open by themselves once the winning hand has had its moment.
@@ -105,13 +105,13 @@ export function ResultPanel({
       : undefined;
   const onRematch = isHost ? rematch : undefined;
 
-  const winnerName =
-    r.kind === 'win' ? (r.winner === mySeat ? 'You' : nameForSeat(lobby, r.winner)) : '';
-  const fromName =
-    r.kind === 'win' && !r.selfDraw
-      ? r.from === mySeat
-        ? 'you'
-        : nameForSeat(lobby, r.from)
+  /** `null` stands for the player looking at the panel. */
+  const nameOf = (seat: Seat) => (seat === mySeat ? null : nameForSeat(lobby, seat, m.seat));
+  const winnerName = r.kind === 'win' ? nameOf(r.winner) : null;
+  const winnerTitle = winnerName === null ? t.youWin : `${winnerName} ${t.winsSuffix}`;
+  const wonBy =
+    r.kind === 'win'
+      ? m.wonBy(r.faan, { selfDraw: r.selfDraw, from: nameOf(r.from) }, theme)
       : null;
 
   if (glass) {
@@ -128,7 +128,7 @@ export function ResultPanel({
                 color: GLASS.gold,
               }}
             >
-              {r.faan} faan · {r.selfDraw ? t.selfDrawLabel : `${t.ronFromPrefix} ${fromName}`}
+              {wonBy}
             </Text>
             <Text
               style={{
@@ -139,7 +139,7 @@ export function ResultPanel({
                 paddingRight: 72,
               }}
             >
-              {winnerName === 'You' ? t.youWin : `${winnerName} ${t.winsSuffix}`}
+              {winnerTitle}
             </Text>
             <WinningHand
               winner={r.winner}
@@ -175,7 +175,7 @@ export function ResultPanel({
                 color: GLASS.text2,
               }}
             >
-              Wall empty
+              {m.wallEmpty}
             </Text>
             <Text
               style={{
@@ -185,7 +185,7 @@ export function ResultPanel({
                 color: GLASS.text,
               }}
             >
-              Drawn game
+              {m.drawnGame}
             </Text>
             <View style={{ flexDirection: 'row', gap: 8, marginTop: 2 }}>
               <SaveReplayButton theme="glass" inline />
@@ -218,7 +218,7 @@ export function ResultPanel({
                 marginLeft: 'auto',
               }}
             >
-              Next dealer · {dealerForNext === mySeat ? 'you' : nameForSeat(lobby, dealerForNext)}
+              {m.nextDealer(nameOf(dealerForNext), theme)}
             </Text>
           )}
         </View>
@@ -230,8 +230,7 @@ export function ResultPanel({
             result={r}
             faanMin={state.rules.faanMin}
             theme="glass"
-            winnerLabel={winnerName === 'You' ? 'You win' : `${winnerName} wins`}
-            fromName={fromName ?? undefined}
+            nameOf={nameOf}
           />
         ) : null}
         <MatchSummaryModal
@@ -261,12 +260,8 @@ export function ResultPanel({
       <SaveReplayButton />
       {r.kind === 'win' ? (
         <View style={{ gap: 6 }}>
-          <Text style={{ fontSize: 18, fontWeight: '900', color: COLORS.ink }}>
-            {winnerName === 'You' ? t.youWin : `${winnerName} ${t.winsSuffix}`}
-          </Text>
-          <Text style={{ fontSize: 13, color: COLORS.ink3 }}>
-            {r.faan} faan ({r.selfDraw ? t.selfDrawLabel : `from ${fromName}`})
-          </Text>
+          <Text style={{ fontSize: 18, fontWeight: '900', color: COLORS.ink }}>{winnerTitle}</Text>
+          <Text style={{ fontSize: 13, color: COLORS.ink3 }}>{wonBy}</Text>
           <WinningHand winner={r.winner} winningTile={r.tile} selfDraw={r.selfDraw} />
           <View style={{ flexDirection: 'row', gap: 8, marginTop: 4, flexWrap: 'wrap' }}>
             <GhostButton onPress={() => setBreakdownOpen(true)}>{t.viewBreakdown}</GhostButton>
@@ -279,7 +274,7 @@ export function ResultPanel({
         </View>
       ) : (
         <Text style={{ fontSize: 18, fontWeight: '900', color: COLORS.ink }}>
-          Drawn game (wall empty)
+          {m.drawnGameWallEmpty}
         </Text>
       )}
 
@@ -295,7 +290,7 @@ export function ResultPanel({
         <GhostButton onPress={onLeave}>{t.menuLeaveMatch}</GhostButton>
         {matchOver ? null : (
           <Text style={{ fontSize: 12, color: COLORS.ink3 }}>
-            Next dealer: {dealerForNext === mySeat ? 'you' : nameForSeat(lobby, dealerForNext)}
+            {m.nextDealer(nameOf(dealerForNext), theme)}
           </Text>
         )}
       </View>
@@ -306,8 +301,7 @@ export function ResultPanel({
           onClose={() => setBreakdownOpen(false)}
           result={r}
           faanMin={state.rules.faanMin}
-          winnerLabel={r.winner === mySeat ? 'You win' : `${nameForSeat(lobby, r.winner)} wins`}
-          fromName={r.selfDraw ? undefined : r.from === mySeat ? 'you' : nameForSeat(lobby, r.from)}
+          nameOf={nameOf}
         />
       ) : null}
       <MatchSummaryModal
@@ -446,6 +440,7 @@ function SaveReplayButton({
   /** Glass: sit in the action row as a chip instead of the card's corner. */
   inline?: boolean;
 }) {
+  const { m } = useI18n();
   const glass = theme === 'glass';
   const draftActive = useRecorder((s) => s.draft !== null);
   const savedThisMatch = useRecorder((s) => s.savedThisMatch);
@@ -469,11 +464,7 @@ function SaveReplayButton({
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={
-        saveFailed
-          ? 'Storage full — delete old replays to save'
-          : savedThisMatch
-            ? 'Replay saved — tap to discard'
-            : 'Save replay'
+        saveFailed ? m.storageFullHint : savedThisMatch ? m.replaySavedHint : m.saveReplay
       }
       style={({ pressed }) => ({
         ...(inline
@@ -516,14 +507,14 @@ function SaveReplayButton({
         }}
       >
         {saveFailed
-          ? 'Storage full'
+          ? m.storageFull
           : inline
             ? savedThisMatch
-              ? 'Saved ✓'
-              : 'Save replay'
+              ? m.replaySaved
+              : m.saveReplay
             : savedThisMatch
-              ? 'SAVED'
-              : 'SAVE'}
+              ? m.saved
+              : m.save}
       </Text>
     </Pressable>
   );

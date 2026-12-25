@@ -1,4 +1,4 @@
-import type { FaanBreakdown, HandResult, Tile as MTile } from '@mahjong/game-logic';
+import type { FaanBreakdown, HandResult, Tile as MTile, Seat } from '@mahjong/game-logic';
 import { sortHand } from '@mahjong/game-logic';
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -23,13 +23,8 @@ interface ScoringBreakdownModalProps {
    *  HUD's dark panel the `ResultVeil` opens it from — serif pattern
    *  names, gold faan deltas, tiles on a felt-dark strip. */
   theme?: SheetTheme;
-  /**
-   * Header copy: the winner as a subject phrase ("You win", "Sharp
-   * Phoenix wins") and the discarder's display name ("you", "Quiet
-   * Crane"). Without them the header falls back to seat indices.
-   */
-  winnerLabel?: string | undefined;
-  fromName?: string | undefined;
+  /** Display name of a seat; `null` for the player reading the dialog. */
+  nameOf: (seat: Seat) => string | null;
 }
 
 /**
@@ -48,18 +43,18 @@ export function ScoringBreakdownModal({
   result,
   faanMin,
   theme = 'paper',
-  winnerLabel,
-  fromName,
+  nameOf,
 }: ScoringBreakdownModalProps) {
   const { winner, from, selfDraw, tile, faan, breakdown } = result;
-  const { locale } = useI18n();
+  const { locale, m } = useI18n();
+  const winnerName = nameOf(winner);
   const limitNote = faanLimitNote(faan, breakdown, locale);
   const glass = theme === 'glass';
   const P = sheetPalette(theme);
   return (
     <Modal
       open={open}
-      title={`${winnerLabel ?? `Seat ${winner} wins`} — ${faan} faan`}
+      title={m.winTitle(winnerName === null ? m.youWin : m.wins(winnerName), faan)}
       onClose={onClose}
       maxWidth={520}
       variant={theme}
@@ -81,8 +76,9 @@ export function ScoringBreakdownModal({
               : { fontSize: 12, color: COLORS.ink2, fontWeight: '700', flex: 1 }
           }
         >
-          {selfDraw ? 'Self-draw (tsumo)' : `Discarded by ${fromName ?? `seat ${from}`}`}
-          {' · '}Min faan: {faanMin}
+          {selfDraw ? m.selfDraw : m.discardedBy(nameOf(from))}
+          {' · '}
+          {m.minFaanIs(faanMin)}
         </Text>
         <View
           style={
@@ -131,7 +127,7 @@ export function ScoringBreakdownModal({
                     : { fontSize: 14, fontWeight: '900', color: COLORS.ink }
                 }
               >
-                Total
+                {m.total}
               </Text>
               {limitNote ? (
                 <Text
@@ -171,7 +167,7 @@ export function ScoringBreakdownModal({
               paddingVertical: 8,
             }}
           >
-            No bonus patterns — base hand only.
+            {m.baseHandOnly}
           </Text>
         ) : (
           breakdown.map((b, i) => (

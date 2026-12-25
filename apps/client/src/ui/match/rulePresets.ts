@@ -6,13 +6,18 @@ import {
   faanCapOf,
   getRulePreset,
 } from '@mahjong/game-logic';
+import type { MessageCatalog } from '../../i18n';
 
-export const PRESET_SHORT_LABELS: Record<RulePresetId, string> = {
-  casual: 'Casual',
-  'classic-3faan': 'Classic 3-Faan',
-  'competitive-east': 'Competitive East',
-  'full-4wind-hk': 'Full 4-Wind HK',
-};
+const LABEL_KEYS = {
+  casual: 'presetCasual',
+  'classic-3faan': 'presetClassic3Faan',
+  'competitive-east': 'presetCompetitiveEast',
+  'full-4wind-hk': 'presetFull4Wind',
+} as const satisfies Record<RulePresetId, keyof MessageCatalog>;
+
+export function presetLabel(id: RulePresetId, t: MessageCatalog): string {
+  return t[LABEL_KEYS[id]];
+}
 
 /**
  * Return the `RuleConfig` patch for applying a named HK preset atomically.

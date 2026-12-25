@@ -594,8 +594,13 @@ export function isSeatHost(lobby: LobbyState | null, seat: Seat | null): boolean
   return p !== null && p.playerId === lobby.host;
 }
 
-export function nameForSeat(lobby: LobbyState | null, seat: Seat): string {
-  return playerForSeat(lobby, seat)?.displayName ?? `Seat ${seat}`;
+/** `seatLabel` names a seat nobody sits in: `m.seat` from `useI18n()`. */
+export function nameForSeat(
+  lobby: LobbyState | null,
+  seat: Seat,
+  seatLabel: (seat: number) => string,
+): string {
+  return playerForSeat(lobby, seat)?.displayName ?? seatLabel(seat);
 }
 
 // Test-only hatch: expose the zustand store getter on `globalThis` so

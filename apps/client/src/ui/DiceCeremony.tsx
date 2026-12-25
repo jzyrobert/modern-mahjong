@@ -11,6 +11,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useI18n } from '../i18n';
 import { nameForSeat, useGame } from '../state/game';
 import { LESSONS, useActiveTutorialStep, useTutorial } from '../state/tutorial';
 import {
@@ -130,6 +131,7 @@ function writeDismissedSeed(seed: number): void {
  */
 export function DiceCeremony() {
   const seed = useGame((s) => s.state?.seed);
+  const { m } = useI18n();
   const rolls = useGame((s) => s.state?.openingRolls);
   const dealer = useGame((s) => s.state?.dealer);
   const lobby = useGame((s) => s.lobby);
@@ -322,8 +324,8 @@ export function DiceCeremony() {
   }, [registry, visible, lessonTop]);
   if (!visible) return null;
   const rolling = SEATS.filter((s) => rolls.dice[s]);
-  const title = rolls.fullRoll ? 'Opening rolls' : 'Dealer rolls';
-  const dealerName = nameForSeat(lobby, dealer as Seat);
+  const title = rolls.fullRoll ? m.openingRolls : m.dealerRolls;
+  const dealerName = nameForSeat(lobby, dealer as Seat, m.seat);
 
   return (
     <Pressable
@@ -490,7 +492,7 @@ export function DiceCeremony() {
                       }}
                       numberOfLines={short ? 1 : 2}
                     >
-                      {`${SEAT_WIND_GLYPH[seat]} ${nameForSeat(lobby, seat as Seat)}`}
+                      {`${SEAT_WIND_GLYPH[seat]} ${nameForSeat(lobby, seat as Seat, m.seat)}`}
                     </Text>
                   </View>
                 ) : (
@@ -498,7 +500,7 @@ export function DiceCeremony() {
                     style={{ fontSize: 11, fontWeight: '700', color: COLORS.ink3 }}
                     numberOfLines={1}
                   >
-                    {nameForSeat(lobby, seat as Seat)}
+                    {nameForSeat(lobby, seat as Seat, m.seat)}
                   </Text>
                 )}
                 <View style={{ flexDirection: 'row', gap: glass ? 8 : 6, alignItems: 'center' }}>
@@ -565,7 +567,7 @@ export function DiceCeremony() {
             }}
           >
             <Text style={{ fontSize: 13, color: GLASS_DICE.text, fontFamily: GLASS_DICE.font }}>
-              Dealer{' '}
+              {m.dealer}{' '}
               <Text style={{ color: GLASS_DICE.gold, fontWeight: '800' }}>
                 {SEAT_WIND_GLYPH[dealer as Seat]} {dealerName}
               </Text>
@@ -586,18 +588,17 @@ export function DiceCeremony() {
                 fontFamily: GLASS_DICE.font,
               }}
             >
-              Tap anywhere to dismiss
+              {m.tapToDismiss}
             </Text>
           </View>
         ) : (
           <>
             <Text style={{ marginTop: 18, fontSize: 13, color: COLORS.ink }}>
-              Dealer: seat <Text style={{ color: COLORS.red, fontWeight: '700' }}>{dealer}</Text> (
-              {dealerName})
+              {m.dealerIsSeat}{' '}
+              <Text style={{ color: COLORS.red, fontWeight: '700' }}>{dealer}</Text>
+              {m.note(dealerName)}
             </Text>
-            <Text style={{ marginTop: 6, fontSize: 11, color: COLORS.ink3 }}>
-              Tap anywhere to dismiss
-            </Text>
+            <Text style={{ marginTop: 6, fontSize: 11, color: COLORS.ink3 }}>{m.tapToDismiss}</Text>
           </>
         )}
       </Animated.View>

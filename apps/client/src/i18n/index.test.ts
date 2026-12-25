@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LOCALE_OPTIONS, MESSAGES, TERMINOLOGY_OPTIONS, claimTermsFor, getMessages } from './index';
+import { LOCALE_OPTIONS, MESSAGES, TERMINOLOGIES, claimTermsFor, getMessages } from './index';
 
 describe('i18n message catalogs', () => {
   it('defines identical keys across en, zh-HK, and zh-Hans with non-empty strings', () => {
@@ -17,7 +17,7 @@ describe('i18n message catalogs', () => {
 
   it('exposes all three locales and both terminology options', () => {
     expect(LOCALE_OPTIONS.map((o) => o.value)).toEqual(['en', 'zh-HK', 'zh-Hans']);
-    expect(TERMINOLOGY_OPTIONS.map((o) => o.value)).toEqual(['mandarin', 'cantonese']);
+    expect(TERMINOLOGIES).toEqual(['mandarin', 'cantonese']);
   });
 
   it('preserves exact default English + Mandarin claim terms for E2E parity', () => {

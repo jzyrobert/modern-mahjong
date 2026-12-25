@@ -170,7 +170,7 @@ export function MenuRowsList({
     onClose();
     cb();
   };
-  const { t, locale } = useI18n();
+  const { t, m, locale } = useI18n();
   const draftActive = useRecorder((s) => s.draft !== null);
   const savedThisMatch = useRecorder((s) => s.savedThisMatch);
   const saveExplicit = useRecorder((s) => s.saveExplicit);
@@ -255,12 +255,8 @@ export function MenuRowsList({
       {showTutorialRow ? (
         <MenuRow
           icon="tutorial"
-          title={tutorialActive ? 'Restart tutorial' : `Tutorial: ${tutorialTarget.title}`}
-          hint={
-            tutorialActive
-              ? 'Reset the lesson back to the welcome step.'
-              : `Open the "${tutorialTarget.title}" lesson.`
-          }
+          title={tutorialActive ? m.restartTutorial : m.tutorial(tutorialTarget.title)}
+          hint={tutorialActive ? m.restartTutorialHint : m.tutorialHint(tutorialTarget.title)}
           onPress={handle(onRestartTutorial)}
           theme={theme}
         />
@@ -268,20 +264,8 @@ export function MenuRowsList({
       {draftActive ? (
         <MenuRow
           icon={savedThisMatch ? 'saved' : 'save'}
-          title={
-            saveError
-              ? 'Save failed · storage full'
-              : savedThisMatch
-                ? 'Saved · tap to discard'
-                : 'Save this match'
-          }
-          hint={
-            saveError
-              ? 'Browser storage is full — delete old replays in /replays and try again.'
-              : savedThisMatch
-                ? 'Stays available in /replays. Tap to stop persisting further deltas.'
-                : 'Records this match to your replay library.'
-          }
+          title={saveError ? m.saveFailed : savedThisMatch ? m.savedMatch : m.saveMatch}
+          hint={saveError ? m.saveFailedHint : savedThisMatch ? m.savedMatchHint : m.saveMatchHint}
           destructive={saveError}
           onPress={onSaveMatch}
           theme={theme}
@@ -289,12 +273,8 @@ export function MenuRowsList({
       ) : null}
       <MenuRow
         icon={autoRecord ? 'record-on' : 'record-off'}
-        title={autoRecord ? 'Auto-record: on' : 'Auto-record: off'}
-        hint={
-          autoRecord
-            ? 'Every match auto-saves on teardown. Tap to disable.'
-            : 'Future matches save only if you tap "Save this match".'
-        }
+        title={autoRecord ? m.autoRecordOn : m.autoRecordOff}
+        hint={autoRecord ? m.autoRecordOnHint : m.autoRecordOffHint}
         onPress={onToggleAutoRecord}
         theme={theme}
       />

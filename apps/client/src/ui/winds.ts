@@ -24,18 +24,15 @@ export const WIND_GLYPH: Record<Wind, string> = {
  * label rather than the dealer-relative round-wind. Seat 0 is always
  * East / 東, seat 1 South / 南, seat 2 West / 西, seat 3 North / 北 —
  * the engine's `WINDS` array in this exact order, paired with the
- * matching glyph from `WIND_GLYPH`. Used by the GameLog seat tag, the
- * LobbyPreview seat cards, and the Match lobby waiting-room — all of
- * which want a stable label that doesn't shift with dealer rotation.
+ * matching glyph from `WIND_GLYPH`. Used by the waiting room, the dice
+ * ceremony and the replay library — all of which want a stable label
+ * that doesn't shift with dealer rotation.
  */
 export const SEAT_WIND_GLYPH = ['東', '南', '西', '北'] as const;
 
 /**
- * English wind name for surfaces that prefer the romanised label
- * alongside (or instead of) the glyph — currently the players sheet
- * roster and the landscape match shell's info rail. Localisation
- * pass will replace this with an i18n call, but the surfaces today
- * are all en-US, so a single hoisted constant covers them.
+ * English wind name, for the replay player (`replay/glassParts.tsx`),
+ * which is English only. Match surfaces take `m.wind` from `useI18n()`.
  */
 export const WIND_NAME: Record<Wind, string> = {
   E: 'East',
