@@ -144,11 +144,22 @@ export interface PlayerReportCard {
   strengths: string[];
   /** Concise deterministic actionable areas to improve. */
   focusAreas: string[];
+  /** The pillar each entry of `strengths` is about, for a client that words it itself. */
+  strengthPillars: ReportCardPillarId[];
+  /** The pillar each entry of `focusAreas` is about; empty when there was nothing to analyze. */
+  focusPillars: ReportCardPillarId[];
   /** Target drill category on `/puzzle` matching the player's weakest dimension. */
   recommendedDrill: DrillCategory;
   /** Deterministic explanation of why `recommendedDrill` was chosen. */
   recommendedDrillReason: string;
+  /** What `recommendedDrillReason` is about, for a client that words it itself. */
+  recommendedDrillCause: RecommendedDrillCause;
 }
+
+export type RecommendedDrillCause =
+  | { kind: 'nothing-played' | 'low-scoring-tenpai' }
+  | { kind: 'lowest-pillar'; pillar: ReportCardPillarId }
+  | { kind: 'broke-seven-pairs' | 'broke-flush' | 'broke-value-pairs'; discards: number };
 
 const DECISION_WEIGHT: Readonly<Record<DecisionGrade, number>> = {
   optimal: 1,
@@ -603,7 +614,7 @@ export function buildPlayerReportCard(
   }
   const overallGrade = scoreToLetterGrade(overallScore);
 
-  const { recommendedDrill, recommendedDrillReason } = selectRecommendedDrill({
+  const drill = selectRecommendedDrill({
     activePillars,
     efficiency,
     claims,
@@ -616,7 +627,7 @@ export function buildPlayerReportCard(
     highestFaanMinSeen,
   });
 
-  const { strengths, focusAreas } = buildInsights({
+  const insights = buildInsights({
     activePillars,
     efficiency,
     claims,
@@ -637,10 +648,8 @@ export function buildPlayerReportCard(
       defense,
       tenpai,
     },
-    strengths,
-    focusAreas,
-    recommendedDrill,
-    recommendedDrillReason,
+    ...insights,
+    ...drill,
   };
 }
 
@@ -655,7 +664,10 @@ function selectRecommendedDrill(ctx: {
   sevenPairsMistakeCount: number;
   belowFaanMinTenpaiCount: number;
   highestFaanMinSeen: number;
-}): { recommendedDrill: DrillCategory; recommendedDrillReason: string } {
+}): Pick<
+  PlayerReportCard,
+  'recommendedDrill' | 'recommendedDrillReason' | 'recommendedDrillCause'
+> {
   const {
     activePillars,
     efficiency,
@@ -674,6 +686,7 @@ function selectRecommendedDrill(ctx: {
       recommendedDrill: 'wait-reading',
       recommendedDrillReason:
         'Play a full hand to unlock personalized diagnostics — start with Wait Reading to build hand vision.',
+      recommendedDrillCause: { kind: 'nothing-played' },
     };
   }
 
@@ -697,6 +710,7 @@ function selectRecommendedDrill(ctx: {
     return {
       recommendedDrill: 'defense-folding',
       recommendedDrillReason: `Defense was your lowest pillar (${defense.safeDiscardRatePct}% low-risk under threat, ${details}) — drill Defense & Folding against exposed threats.`,
+      recommendedDrillCause: { kind: 'lowest-pillar', pillar: 'defense' },
     };
   }
 
@@ -710,6 +724,7 @@ function selectRecommendedDrill(ctx: {
     return {
       recommendedDrill: 'yakuhai-timing',
       recommendedDrillReason: `Claim Discipline was your lowest pillar (${claims.accuracyPct}% accuracy, ${issue}) — drill Yakuhai & Claim Timing to balance value calls vs passes.`,
+      recommendedDrillCause: { kind: 'lowest-pillar', pillar: 'claims' },
     };
   }
 
@@ -723,12 +738,14 @@ function selectRecommendedDrill(ctx: {
         recommendedDrill: 'flush-building',
         recommendedDrillReason:
           'Tenpai hands lacked scoring value for the table minimum — drill Flush Building to develop reliable 混一色/清一色 faan.',
+        recommendedDrillCause: { kind: 'low-scoring-tenpai' },
       };
     }
     const gradeLabel = tenpai.avgTenpaiGrade ?? 'unreached';
     return {
       recommendedDrill: 'wait-reading',
       recommendedDrillReason: `Tenpai Execution was your lowest pillar (avg wait quality: ${gradeLabel}) — drill Wait Reading to recognize wider multi-way waits.`,
+      recommendedDrillCause: { kind: 'lowest-pillar', pillar: 'tenpai' },
     };
   }
 
@@ -741,6 +758,7 @@ function selectRecommendedDrill(ctx: {
     return {
       recommendedDrill: 'seven-pairs',
       recommendedDrillReason: `Broke pair structure on ${sevenPairsMistakeCount} seven-pairs discard${plural(sevenPairsMistakeCount)} — drill Seven Pairs Efficiency to hold pairs cleanly.`,
+      recommendedDrillCause: { kind: 'broke-seven-pairs', discards: sevenPairsMistakeCount },
     };
   }
 
@@ -748,6 +766,7 @@ function selectRecommendedDrill(ctx: {
     return {
       recommendedDrill: 'flush-building',
       recommendedDrillReason: `Broke flush development on ${flushBreakCount} discard${plural(flushBreakCount)} — drill Flush Building to discard off-suit floaters cleanly.`,
+      recommendedDrillCause: { kind: 'broke-flush', discards: flushBreakCount },
     };
   }
 
@@ -755,12 +774,14 @@ function selectRecommendedDrill(ctx: {
     return {
       recommendedDrill: 'yakuhai-timing',
       recommendedDrillReason: `Broke value honor pairs on ${yakuhaiBreakCount} discard${plural(yakuhaiBreakCount)} — drill Yakuhai & Claim Timing to preserve value honors.`,
+      recommendedDrillCause: { kind: 'broke-value-pairs', discards: yakuhaiBreakCount },
     };
   }
 
   return {
     recommendedDrill: 'wait-reading',
     recommendedDrillReason: `Discard Efficiency was your lowest pillar (${efficiency.accuracyPct}% accuracy, avg +${efficiency.avgShantenCost} shanten cost) — drill Wait Reading to maximize tile acceptance.`,
+    recommendedDrillCause: { kind: 'lowest-pillar', pillar: 'efficiency' },
   };
 }
 
@@ -771,29 +792,34 @@ function buildInsights(ctx: {
   defense: DefensePillar;
   tenpai: TenpaiExecutionPillar;
   maxInsights: number;
-}): { strengths: string[]; focusAreas: string[] } {
+}): Pick<PlayerReportCard, 'strengths' | 'focusAreas' | 'strengthPillars' | 'focusPillars'> {
   const { activePillars, efficiency, claims, defense, tenpai, maxInsights } = ctx;
 
   if (activePillars.length === 0) {
     return {
       strengths: [],
       focusAreas: ['Play or load a completed hand to generate full match diagnostics.'],
+      strengthPillars: [],
+      focusPillars: [],
     };
   }
 
-  const strengthCandidates: { score: number; text: string }[] = [];
-  const focusCandidates: { score: number; text: string }[] = [];
+  type Candidate = { pillar: ReportCardPillarId; score: number; text: string };
+  const strengthCandidates: Candidate[] = [];
+  const focusCandidates: Candidate[] = [];
 
   const activeSet = new Set(activePillars.map((p) => p.id));
 
   if (activeSet.has('efficiency')) {
     if (efficiency.score >= 82) {
       strengthCandidates.push({
+        pillar: 'efficiency',
         score: efficiency.score,
         text: `Sharp discard efficiency (${efficiency.accuracyPct}% accuracy, ${efficiency.exactOptimalRatePct}% exact optimal).`,
       });
     } else if (efficiency.score < 78) {
       focusCandidates.push({
+        pillar: 'efficiency',
         score: efficiency.score,
         text: `Tighten discard efficiency (${efficiency.accuracyPct}% accuracy, ${efficiency.blunderCount} blunder${plural(efficiency.blunderCount)}, avg +${efficiency.avgShantenCost} shanten cost).`,
       });
@@ -803,6 +829,7 @@ function buildInsights(ctx: {
   if (activeSet.has('claims')) {
     if (claims.score >= 82) {
       strengthCandidates.push({
+        pillar: 'claims',
         score: claims.score,
         text: `Disciplined claim timing (${claims.accuracyPct}% across ${claims.totalWindows} claim window${plural(claims.totalWindows)}).`,
       });
@@ -820,6 +847,7 @@ function buildInsights(ctx: {
       }
       const detail = parts.length > 0 ? ` (${parts.join(', ')})` : '';
       focusCandidates.push({
+        pillar: 'claims',
         score: claims.score,
         text: `Sharpen claim discipline${detail} — pass low-faan opens and take strong tenpai calls.`,
       });
@@ -829,11 +857,13 @@ function buildInsights(ctx: {
   if (activeSet.has('defense')) {
     if (defense.score >= 82) {
       strengthCandidates.push({
+        pillar: 'defense',
         score: defense.score,
         text: `Calm defense under pressure (${defense.safeDiscardRatePct}% low-risk discards, ${defense.dealInCount} deal-in${plural(defense.dealInCount)}).`,
       });
     } else if (defense.score < 78) {
       focusCandidates.push({
+        pillar: 'defense',
         score: defense.score,
         text: `Respect opponent threats (${defense.safeDiscardRatePct}% low-risk under threat, ${defense.highDangerDiscardsMade} high-danger discard${plural(defense.highDangerDiscardsMade)}, ${defense.dealInCount} deal-in${plural(defense.dealInCount)}).`,
       });
@@ -847,6 +877,7 @@ function buildInsights(ctx: {
           ? `${tenpai.wins} win${plural(tenpai.wins)} averaging ${tenpai.avgFaan} faan`
           : `${tenpai.handsReachedTenpai}/${tenpai.handsPlayed} hands reached tenpai`;
       strengthCandidates.push({
+        pillar: 'tenpai',
         score: tenpai.score,
         text: `Strong tenpai execution (${winSummary}${tenpai.avgTenpaiGrade ? `, ${tenpai.avgTenpaiGrade} waits` : ''}).`,
       });
@@ -856,6 +887,7 @@ function buildInsights(ctx: {
           ? `reached tenpai in 0/${tenpai.handsPlayed} hands`
           : `average wait quality ${tenpai.avgTenpaiGrade ?? 'weak'} (${tenpai.wins} win${plural(tenpai.wins)})`;
       focusCandidates.push({
+        pillar: 'tenpai',
         score: tenpai.score,
         text: `Build wider, higher-scoring tenpai hands (${detail}).`,
       });
@@ -865,9 +897,13 @@ function buildInsights(ctx: {
   strengthCandidates.sort((a, b) => b.score - a.score);
   focusCandidates.sort((a, b) => a.score - b.score);
 
+  const strengths = strengthCandidates.slice(0, maxInsights);
+  const focusAreas = focusCandidates.slice(0, maxInsights);
   return {
-    strengths: strengthCandidates.slice(0, maxInsights).map((s) => s.text),
-    focusAreas: focusCandidates.slice(0, maxInsights).map((f) => f.text),
+    strengths: strengths.map((s) => s.text),
+    focusAreas: focusAreas.map((f) => f.text),
+    strengthPillars: strengths.map((s) => s.pillar),
+    focusPillars: focusAreas.map((f) => f.pillar),
   };
 }
 

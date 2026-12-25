@@ -3,12 +3,7 @@ import { winnerOf } from './winner';
 
 export type ReplayFilter = 'all' | 'wins' | 'draws' | 'saved';
 
-export const REPLAY_FILTERS: ReadonlyArray<{ id: ReplayFilter; label: string }> = [
-  { id: 'all', label: 'All' },
-  { id: 'wins', label: 'Wins' },
-  { id: 'draws', label: 'Draws' },
-  { id: 'saved', label: 'Saved' },
-];
+export const REPLAY_FILTERS: readonly ReplayFilter[] = ['all', 'wins', 'draws', 'saved'];
 
 /**
  * Filter replay library headers by outcome filter chip and free-text query

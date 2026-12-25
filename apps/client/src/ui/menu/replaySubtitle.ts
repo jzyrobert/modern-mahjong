@@ -1,3 +1,4 @@
+import type { ReplayMessages } from '../../i18n/replay';
 import type { ReplayHeader } from '../../replay/types';
 import { winnerOf } from '../../replay/winner';
 
@@ -40,12 +41,12 @@ export function replaySubtitleFor(
   wins: number,
   streak: number,
   isLandscape: boolean,
+  r: ReplayMessages,
 ): string {
   // Landscape rows are a third of the width — keep the copy short
   // enough to never ellipsise at 11 px.
-  if (count === 0) return isLandscape ? 'No replays yet' : 'No saved matches yet';
-  if (isLandscape) return `${count} saved · ${wins} wins`;
-  const parts = [`${count} saved`, `${wins} wins`];
-  if (streak >= 2) parts.push(`longest streak ${streak}`);
+  if (count === 0) return isLandscape ? r.noneYet : r.noMatchesYet;
+  const parts = [r.saved(count), r.wins(wins)];
+  if (streak >= 2 && !isLandscape) parts.push(r.longestStreak(streak));
   return parts.join(' · ');
 }

@@ -58,13 +58,55 @@ function englishIn(file: string, source: string): string[] {
   return found;
 }
 
+/** Every screen outside a match: the lobby, its dialogs, replays, statistics, learning, puzzles. */
+const OTHER_FILES = fs
+  .readdirSync(SRC, { recursive: true, encoding: 'utf8' })
+  .filter((file) =>
+    /^(ui\/(calculator|learn|puzzle)|three\/(menu|replay))\/.*\.tsx$|^ui\/(menu|replay|stats)\/.*\.tsx?$|^ui\/(BrowseLobbyModal|JoinLanModal)\.tsx$/.test(
+      file,
+    ),
+  )
+  .filter((file) => !/\.test\.tsx?$/.test(file))
+  .concat(
+    fs
+      .readdirSync(path.join(SRC, '../app'), { recursive: true, encoding: 'utf8' })
+      .filter((file) => file.endsWith('.tsx'))
+      .map((file) => `../app/${file}`),
+  );
+
+const SAME_IN_EVERY_LANGUAGE: [file: RegExp, text: RegExp, reason: string][] = [
+  [/^ui\/menu\/LobbyHeader|\+html/, /^Modern Mahjong$/, 'the name of the app'],
+  [/^ui\/menu\/useLanHost/, /^Modern Mahjong host$/, 'the name a phone announces on its network'],
+  [/Lobby\.tsx$|JoinLanModal/, /^ABCDE$/, 'a sample match code'],
+  [
+    /^ui\/menu\/Lobby\.tsx$/,
+    /^(Tried|\(no host\)|Make sure|pnpm .* dev|is running, or set EXPO_PUBLIC_SERVER_URL\.)$/,
+    'advice for developers, which only a development build shows',
+  ],
+];
+
+describe('screens outside a match', () => {
+  it('take every English word from the catalogs', () => {
+    expect(OTHER_FILES.length).toBeGreaterThan(50);
+    const found = OTHER_FILES.flatMap((file) =>
+      englishIn(file, fs.readFileSync(path.join(SRC, file), 'utf8')),
+    );
+    expect(
+      found.filter((line) => {
+        const [, file = '', text = ''] = /^(\S+):\d+ (.*)$/s.exec(line) ?? [];
+        return !SAME_IN_EVERY_LANGUAGE.some(([f, t]) => f.test(file) && t.test(text));
+      }),
+    ).toEqual([]);
+  });
+});
+
 describe('match components', () => {
   it('take every English word from the catalogs', () => {
     expect(MATCH_FILES.length).toBeGreaterThan(50);
     const found = MATCH_FILES.flatMap((file) =>
       englishIn(file, fs.readFileSync(path.join(SRC, file), 'utf8')),
     );
-    expect(found.filter((line) => !/^ui\/Tile\.tsx:\d+ Face-down tile$/.test(line))).toEqual([]);
+    expect(found).toEqual([]);
   });
 
   it.each([

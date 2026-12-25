@@ -1,5 +1,7 @@
 import '@/src/replay/fixture';
 
+import { useI18n } from '@/src/i18n';
+import { errorText } from '@/src/i18n/errors';
 import { resolveServerHost } from '@/src/net/server-host';
 import { uploadCloudReplay } from '@/src/replay/cloud';
 import { exportRecordToClipboard } from '@/src/replay/exportImport';
@@ -36,6 +38,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
  * `frame=end`) opens on a visible frame — the screenshot recipes use it.
  */
 export default function ReplayDetail() {
+  const { t, r, locale } = useI18n();
   const backToLibrary = useGoBack('/replays');
   const params = useLocalSearchParams();
   const id = typeof params.id === 'string' ? params.id : null;
@@ -51,24 +54,24 @@ export default function ReplayDetail() {
   const onExport = async () => {
     try {
       const bytes = await exportRecordToClipboard(record);
-      setExportLabel(`Copied ${formatBytes(bytes)} to clipboard`);
+      setExportLabel(r.copiedSize(formatBytes(bytes)));
       setTimeout(() => setExportLabel(null), 2400);
     } catch (e) {
-      setExportLabel(`Copy failed: ${(e as Error).message}`);
+      setExportLabel(r.copyFailedWith((e as Error).message));
     }
   };
 
   const onShare = async () => {
-    setExportLabel('Uploading share link…');
+    setExportLabel(r.uploading);
     const res = await uploadCloudReplay(record, { host: resolveServerHost() });
     if (!res.ok) {
-      setExportLabel(res.error);
+      setExportLabel(errorText(res.error, locale));
       setTimeout(() => setExportLabel(null), 3500);
       return;
     }
     try {
       await Clipboard.setStringAsync(res.shareUrl);
-      setExportLabel('Share link copied to clipboard');
+      setExportLabel(r.shareLinkCopied);
     } catch {
       setExportLabel(res.shareUrl);
     }
@@ -107,7 +110,7 @@ export default function ReplayDetail() {
 
   const onDelete = () => {
     if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
-      if (!window.confirm('Delete this replay?')) return;
+      if (!window.confirm(r.deleteThis)) return;
     }
     doDelete();
   };
@@ -137,7 +140,7 @@ export default function ReplayDetail() {
               backgroundColor: pressed ? COLORS.cream : 'white',
             })}
           >
-            <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.ink }}>← Library</Text>
+            <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.ink }}>{r.backLink}</Text>
           </Pressable>
           <View style={{ flex: 1 }} />
           <FullscreenPrompt inline />
@@ -160,7 +163,7 @@ export default function ReplayDetail() {
           <Pressable
             onPress={onShare}
             accessibilityRole="button"
-            accessibilityLabel="Share link"
+            accessibilityLabel={t.replayShare}
             style={({ pressed }) => ({
               paddingHorizontal: 10,
               paddingVertical: 8,
@@ -170,12 +173,14 @@ export default function ReplayDetail() {
               backgroundColor: pressed ? COLORS.cream : 'white',
             })}
           >
-            <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.ink }}>Share link</Text>
+            <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.ink }}>
+              {t.replayShare}
+            </Text>
           </Pressable>
           <Pressable
             onPress={onExport}
             accessibilityRole="button"
-            accessibilityLabel="Export replay JSON"
+            accessibilityLabel={r.exportJson}
             style={({ pressed }) => ({
               paddingHorizontal: 10,
               paddingVertical: 8,
@@ -185,12 +190,12 @@ export default function ReplayDetail() {
               backgroundColor: pressed ? COLORS.cream : 'white',
             })}
           >
-            <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.ink }}>Export</Text>
+            <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.ink }}>{r.export}</Text>
           </Pressable>
           <Pressable
             onPress={onDelete}
             accessibilityRole="button"
-            accessibilityLabel="Delete replay"
+            accessibilityLabel={t.replayDelete}
             style={({ pressed }) => ({
               paddingHorizontal: 10,
               paddingVertical: 8,
@@ -200,7 +205,7 @@ export default function ReplayDetail() {
               backgroundColor: pressed ? COLORS.accentSalmonSwatch : 'white',
             })}
           >
-            <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.red }}>Delete</Text>
+            <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.red }}>{r.delete}</Text>
           </Pressable>
         </View>
         <ReplayPlayer />
@@ -211,6 +216,7 @@ export default function ReplayDetail() {
 
 /** Glass card on the void — the library's language, whichever renderer. */
 function NotFound({ onBack }: { onBack: () => void }) {
+  const { t, r } = useI18n();
   return (
     <View style={{ flex: 1, backgroundColor: MENU.void0 }} testID="replay-not-found">
       <LobbyBackdrop scene={false} backs={false} glow={{ x: 0.5, y: 0.45 }} />
@@ -221,16 +227,13 @@ function NotFound({ onBack }: { onBack: () => void }) {
           hover={false}
           style={{ padding: 24, gap: 12, alignItems: 'center', maxWidth: 420 }}
         >
-          <Text style={[TYPE.label, { color: MENU.gold }]}>Replays</Text>
+          <Text style={[TYPE.label, { color: MENU.gold }]}>{t.replays}</Text>
           <Text accessibilityRole="header" style={heading(26)}>
-            Replay not found
+            {r.notFound}
           </Text>
-          <Text style={[TYPE.body, { textAlign: 'center' }]}>
-            The replay link points at an id that's no longer in your library — it may have been
-            deleted or pruned past your quota.
-          </Text>
+          <Text style={[TYPE.body, { textAlign: 'center' }]}>{r.notFoundBody}</Text>
           <GoldButton onPress={onBack} style={{ marginTop: 4 }}>
-            Back to library
+            {r.backToLibrary}
           </GoldButton>
         </GlassCard>
       </SafeAreaView>

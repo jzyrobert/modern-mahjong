@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
+import { errorText } from '../../i18n/errors';
 import { resolveServerHost } from '../../net/server-host';
 import {
   type SharedReplayMode,
@@ -22,6 +23,7 @@ import {
   deleteSharedReplay,
   fetchSharedReplays,
   formatCommunityReplayMeta,
+  formatSharedReplayTitle,
   triggerRawReplayDownload,
   uploadCloudReplay,
 } from '../../replay/cloud';
@@ -83,7 +85,7 @@ import { summarise, summaryLine } from './summary';
 export function ReplayLibrary() {
   const router = useRouter();
   const backToLobby = useGoBack('/');
-  const { t, locale } = useI18n();
+  const { t, r, locale } = useI18n();
   const deleteCopy = getReplayDeleteCopy(locale);
   const [tab, setTab] = useState<'local' | 'community'>('local');
   const [headers, setHeaders] = useState<readonly ReplayHeader[]>(() => listHeaders());
@@ -237,10 +239,10 @@ export function ReplayLibrary() {
         setTimeout(() => setCommunityNotice(null), 2800);
       } else {
         setConfirmUnshareId(null);
-        setCommunityNotice(res.error);
+        setCommunityNotice(errorText(res.error, locale));
       }
     },
-    [deleteTokens, unsharingId, deleteCopy.deletedNotice],
+    [deleteTokens, unsharingId, deleteCopy.deletedNotice, locale],
   );
 
   const refresh = useCallback(() => {
@@ -257,17 +259,17 @@ export function ReplayLibrary() {
   const onOpenReplay = (id: string) => {
     router.push(`/replays/${id}`);
   };
-  const onShareReplay = useCallback(async (id: string) => {
+  const onShareReplay = async (id: string) => {
     const rec = loadRecord(id);
     if (!rec) {
-      setShareToast('Replay could not be read from storage.');
+      setShareToast(r.unreadable);
       setTimeout(() => setShareToast(null), 2800);
       return;
     }
-    setShareToast('Uploading share link…');
+    setShareToast(r.uploading);
     const res = await uploadCloudReplay(rec, { host: resolveServerHost() });
     if (!res.ok) {
-      setShareToast(res.error);
+      setShareToast(errorText(res.error, locale));
       setTimeout(() => setShareToast(null), 3500);
       return;
     }
@@ -276,18 +278,18 @@ export function ReplayLibrary() {
     }
     try {
       await Clipboard.setStringAsync(res.shareUrl);
-      setShareToast('Share link copied to clipboard');
+      setShareToast(r.shareLinkCopied);
     } catch {
       setShareToast(res.shareUrl);
     }
     setTimeout(() => setShareToast(null), 3000);
-  }, []);
+  };
 
   const onDownloadLocalReplay = useCallback(
     (id: string) => {
       const rec = loadRecord(id);
       if (!rec) {
-        setShareToast('Replay could not be read from storage.');
+        setShareToast(r.unreadable);
         setTimeout(() => setShareToast(null), 2800);
         return;
       }
@@ -297,7 +299,7 @@ export function ReplayLibrary() {
         setTimeout(() => setShareToast(null), 2600);
       }
     },
-    [t.replaysDownloadedToast],
+    [t.replaysDownloadedToast, r.unreadable],
   );
   const localDownloadAvailable = canDownloadLocalReplay();
 
@@ -445,7 +447,7 @@ export function ReplayLibrary() {
             <View style={{ paddingHorizontal: 20, paddingTop: 14, gap: 10 }}>
               {communityState.status === 'loading' || communityState.status === 'idle' ? (
                 <GlassCard hover={false} style={{ padding: 20, alignItems: 'center' }}>
-                  <Text style={TYPE.small}>Loading shared replays…</Text>
+                  <Text style={TYPE.small}>{r.loadingShared}</Text>
                 </GlassCard>
               ) : communityState.status === 'error' ? (
                 <GlassCard hover={false} style={{ padding: 20, alignItems: 'center', gap: 10 }}>
@@ -453,7 +455,7 @@ export function ReplayLibrary() {
                     {t.replaysCommunityOffline}
                   </Text>
                   <Text style={[TYPE.small, { textAlign: 'center' }]}>
-                    {communityState.message}
+                    {errorText(communityState.message, locale)}
                   </Text>
                   <GlassButton
                     size="sm"
@@ -466,7 +468,7 @@ export function ReplayLibrary() {
                       )
                     }
                   >
-                    Retry
+                    {r.retry}
                   </GlassButton>
                 </GlassCard>
               ) : communityState.replays.length === 0 ? (
@@ -506,7 +508,8 @@ export function ReplayLibrary() {
                     ) : null}
                   </View>
                   {communityState.replays.map((item) => {
-                    const metaBadge = formatCommunityReplayMeta(item);
+                    const metaBadge = formatCommunityReplayMeta(item, r);
+                    const title = item.title && formatSharedReplayTitle(item.title, r);
                     const hasDeleteToken = Boolean(deleteTokens[item.id]);
                     const isConfirming = confirmUnshareId === item.id;
                     const isDeleting = unsharingId === item.id;
@@ -523,7 +526,7 @@ export function ReplayLibrary() {
                         <Pressable
                           testID={`community-replay-${item.id}`}
                           accessibilityRole="button"
-                          accessibilityLabel={`Open shared replay ${item.title ?? item.id}`}
+                          accessibilityLabel={r.openShared(title ?? item.id)}
                           onPress={() =>
                             router.push(`/replays?share=${encodeURIComponent(item.id)}`)
                           }
@@ -543,10 +546,10 @@ export function ReplayLibrary() {
                               style={{ fontSize: 14, fontWeight: '800', color: MENU.text }}
                               numberOfLines={1}
                             >
-                              {item.title ?? `Shared match #${item.id.slice(0, 6)}`}
+                              {title ?? r.sharedMatch(item.id.slice(0, 6))}
                             </Text>
                             <Text style={TYPE.small}>
-                              {`${new Date(item.createdAt).toLocaleDateString()} · ${formatBytes(item.sizeBytes)}${metaBadge ? ` · ${metaBadge}` : ''}`}
+                              {`${r.date(item.createdAt)} · ${formatBytes(item.sizeBytes)}${metaBadge ? ` · ${metaBadge}` : ''}`}
                             </Text>
                           </View>
                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -557,7 +560,7 @@ export function ReplayLibrary() {
                         <Pressable
                           testID="download-cloud-replay"
                           accessibilityRole="button"
-                          accessibilityLabel={`${t.replaysDownloadJson} ${item.title ?? item.id}`}
+                          accessibilityLabel={`${t.replaysDownloadJson} ${title ?? item.id}`}
                           onPress={() => triggerRawReplayDownload(resolveServerHost(), item.id)}
                           style={({ pressed }) => ({
                             paddingHorizontal: 12,
@@ -585,8 +588,8 @@ export function ReplayLibrary() {
                               accessibilityRole="button"
                               accessibilityLabel={
                                 isConfirming
-                                  ? `${deleteCopy.confirmUnshare} ${item.title ?? item.id}`
-                                  : `${deleteCopy.unshare} ${item.title ?? item.id}`
+                                  ? `${deleteCopy.confirmUnshare} ${title ?? item.id}`
+                                  : `${deleteCopy.unshare} ${title ?? item.id}`
                               }
                               disabled={isDeleting}
                               onPress={() => {
@@ -643,7 +646,7 @@ export function ReplayLibrary() {
                   })}
                   {communityState.loadMoreError ? (
                     <Text style={[TYPE.small, { color: '#eb8f80', textAlign: 'center' }]}>
-                      {communityState.loadMoreError}
+                      {errorText(communityState.loadMoreError, locale)}
                     </Text>
                   ) : null}
                   {communityState.hasMore ? (
@@ -686,11 +689,9 @@ export function ReplayLibrary() {
             <View style={{ paddingHorizontal: 20, paddingTop: 24, alignItems: 'center' }}>
               <GlassCard hover={false} style={{ padding: 20, alignItems: 'center', gap: 8 }}>
                 <Text style={{ fontSize: 15, fontWeight: '800', color: MENU.text }}>
-                  No matching replays
+                  {r.noMatching}
                 </Text>
-                <Text style={[TYPE.small, { textAlign: 'center' }]}>
-                  Try clearing the search query or switching filter chips.
-                </Text>
+                <Text style={[TYPE.small, { textAlign: 'center' }]}>{r.noMatchingHint}</Text>
               </GlassCard>
             </View>
           ) : (
@@ -727,25 +728,22 @@ export function ReplayLibrary() {
       />
       <GlassSheet
         open={confirmClearOpen}
-        title="Clear all replays?"
+        title={r.clearAllTitle}
         onClose={() => setConfirmClearOpen(false)}
         maxWidth={420}
       >
         <View style={{ padding: 16, gap: 14 }}>
-          <Text style={TYPE.body}>
-            This removes all {headers.length} saved replay{headers.length === 1 ? '' : 's'} (
-            {formatBytes(storageBytes)}) from this device. There is no undo.
-          </Text>
+          <Text style={TYPE.body}>{r.clearAllBody(headers.length, formatBytes(storageBytes))}</Text>
           <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }}>
             <GlassButton size="sm" onPress={() => setConfirmClearOpen(false)}>
-              Cancel
+              {t.cancel}
             </GlassButton>
             <DangerButton
               size="sm"
               onPress={onClearAllConfirmed}
-              accessibilityLabel="Confirm clear all replays"
+              accessibilityLabel={r.confirmClearAll}
             >
-              Clear all
+              {r.clearAll}
             </DangerButton>
           </View>
         </View>
@@ -779,6 +777,7 @@ function Hero({
   onBack: () => void;
   onImport: () => void;
 }) {
+  const { t, r } = useI18n();
   const { width, height } = useWindowDimensions();
   const phone = width <= HERO_PHONE_BREAKPOINT;
   // Landscape phones (web) show the root FULLSCREEN / DISMISS chip in
@@ -789,11 +788,11 @@ function Hero({
   const chipStrip = Platform.OS === 'web' && width > height && height < 600 ? CHIP_STRIP_W : 0;
   const title = (
     <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
-      <Text style={[TYPE.label, { color: MENU.gold }]}>Library</Text>
+      <Text style={[TYPE.label, { color: MENU.gold }]}>{r.library}</Text>
       <Text accessibilityRole="header" style={heading(phone ? 34 : 44)}>
-        Replays
+        {t.replays}
       </Text>
-      <Text style={TYPE.body}>{summaryLine(count, summary)}</Text>
+      <Text style={TYPE.body}>{summaryLine(count, summary, r)}</Text>
     </View>
   );
   // Icon + "Lobby"; the accessible name keeps the legacy "← Lobby".
@@ -801,10 +800,10 @@ function Hero({
     <GlassButton
       size="sm"
       onPress={onBack}
-      accessibilityLabel="← Lobby"
+      accessibilityLabel={r.backToLobby}
       icon={<ChevronLeftIcon size={10} color={MENU.text2} />}
     >
-      Lobby
+      {t.puzzleBackToLobby}
     </GlassButton>
   );
   const importBtn = (
@@ -814,7 +813,7 @@ function Hero({
       full={phone}
       icon={<ImportIcon size={16} color={MENU.goldInk} />}
     >
-      Import replays
+      {r.importReplays}
     </GoldButton>
   );
 
@@ -851,13 +850,14 @@ function Hero({
 // ─── Auto-record ribbon ────────────────────────────────────────────
 
 function AutoRecordRibbon({ enabled, onToggle }: { enabled: boolean; onToggle: () => void }) {
+  const { r } = useI18n();
   return (
     <Pressable
       onPress={onToggle}
       accessibilityRole="switch"
       accessibilityState={{ checked: enabled }}
       aria-checked={enabled}
-      accessibilityLabel={`Auto-record replays: ${enabled ? 'on' : 'off'}`}
+      accessibilityLabel={r.autoRecord(enabled)}
       style={({ pressed }) => ({
         ...glass({ quiet: true, radius: 14 }),
         marginBottom: 6,
@@ -894,13 +894,9 @@ function AutoRecordRibbon({ enabled, onToggle }: { enabled: boolean; onToggle: (
       </View>
       <View style={{ flex: 1 }}>
         <Text style={{ fontSize: 13, fontWeight: '800', color: MENU.text }}>
-          Auto-record every match
+          {r.autoRecordTitle}
         </Text>
-        <Text style={[TYPE.small, { marginTop: 2 }]}>
-          {enabled
-            ? 'On — saves every match after each hand. Oldest replays prune past quota.'
-            : 'Off — save matches manually from the in-match menu.'}
-        </Text>
+        <Text style={[TYPE.small, { marginTop: 2 }]}>{r.autoRecordHint(enabled)}</Text>
       </View>
     </Pressable>
   );
@@ -912,6 +908,7 @@ function AutoRecordRibbon({ enabled, onToggle }: { enabled: boolean; onToggle: (
 export const WIDE_TILE_W = 58;
 
 function EmptyState({ onImport }: { onImport: () => void }) {
+  const { r } = useI18n();
   const { width, height } = useWindowDimensions();
   const rendererSetting = useGame((s) => s.settings.renderer);
   // Under the 3D renderer the shelf is a real scene (`ReplayShelf3D`)
@@ -954,14 +951,11 @@ function EmptyState({ onImport }: { onImport: () => void }) {
         <ShelfIllustration tileWidth={tileWidth} />
       )}
       <Text style={{ fontSize: wide ? 18 : 16, fontWeight: '800', color: MENU.text }}>
-        Nothing on the shelf yet
+        {r.emptyTitle}
       </Text>
-      <Text style={[TYPE.body, { textAlign: 'center', maxWidth: 420 }]}>
-        Hit "Save this match" from the in-match menu, or flip auto-record on so every match records
-        automatically. Replays can also be pasted in from another device.
-      </Text>
+      <Text style={[TYPE.body, { textAlign: 'center', maxWidth: 420 }]}>{r.emptyBody}</Text>
       <GlassButton size="sm" onPress={onImport} icon={<ImportIcon size={14} color={MENU.text2} />}>
-        Paste a replay
+        {r.pasteReplay}
       </GlassButton>
     </GlassCard>
   );
@@ -1032,7 +1026,7 @@ function ShelfIllustration({ tileWidth }: { tileWidth: number }) {
 // ─── Section ───────────────────────────────────────────────────────
 
 function Section({ group, children }: { group: DateGroup; children: React.ReactNode }) {
-  const matchWord = group.headers.length === 1 ? 'match' : 'matches';
+  const { r, locale } = useI18n();
   return (
     <View style={{ paddingTop: 6 }}>
       <View
@@ -1044,11 +1038,17 @@ function Section({ group, children }: { group: DateGroup; children: React.ReactN
           paddingBottom: 8,
         }}
       >
-        <Text style={[TYPE.serif, { fontSize: 15, color: MENU.goldHi }]}>{group.cn}</Text>
-        <Text style={[TYPE.label, { fontSize: 10, letterSpacing: 1.8 }]}>{group.en}</Text>
+        <Text style={[TYPE.serif, { fontSize: 15, color: MENU.goldHi }]}>
+          {locale === 'en' ? ENGLISH_GROUP_GLYPHS[group.id] : r.dateGroup[group.id]}
+        </Text>
+        {locale === 'en' ? (
+          <Text style={[TYPE.label, { fontSize: 10, letterSpacing: 1.8 }]}>
+            {r.dateGroup[group.id]}
+          </Text>
+        ) : null}
         <View style={{ flex: 1, height: 1, backgroundColor: MENU.hairlineSoft }} />
         <Text style={[TYPE.label, { fontSize: 10, letterSpacing: 1.8, color: MENU.text3 }]}>
-          {group.headers.length} {matchWord}
+          {r.matches(group.headers.length)}
         </Text>
       </View>
       {children}
@@ -1058,13 +1058,10 @@ function Section({ group, children }: { group: DateGroup; children: React.ReactN
 
 // ─── Match row ─────────────────────────────────────────────────────
 
-const JOIN_BADGE: Record<
-  ReplayHeader['joinKind'],
-  { label: string; tone: 'gold' | 'neutral' | 'success' }
-> = {
-  online: { label: 'ONLINE', tone: 'gold' },
-  solo: { label: 'SOLO', tone: 'neutral' },
-  lan: { label: 'LAN', tone: 'success' },
+const JOIN_TONE: Record<ReplayHeader['joinKind'], 'gold' | 'neutral' | 'success'> = {
+  online: 'gold',
+  solo: 'neutral',
+  lan: 'success',
 };
 
 function ReplayRow({
@@ -1080,12 +1077,12 @@ function ReplayRow({
   onDownload?: (() => void) | undefined;
   onDeleted: () => void;
 }) {
+  const { t, r } = useI18n();
   const winner = winnerOf(header);
   const localWon = winner !== null && winner.seat === header.localSeat;
   const isDraw = winner === null;
-  const badge = JOIN_BADGE[header.joinKind];
-  const dateLabel = new Date(header.startedAt).toLocaleString();
-  const durationLabel = formatDuration(header.durationMs);
+  const dateLabel = r.dateTime(header.startedAt);
+  const seconds = Math.round(header.durationMs / 1000);
   const positions = useMemo(() => positionMapFor(header.localSeat), [header.localSeat]);
   const [hovered, setHovered] = useState(false);
   const { width } = useWindowDimensions();
@@ -1122,7 +1119,7 @@ function ReplayRow({
         <Pressable
           onPress={onOpen}
           accessibilityRole="button"
-          accessibilityLabel={`Open replay from ${dateLabel}`}
+          accessibilityLabel={r.open(dateLabel)}
           onHoverIn={() => setHovered(true)}
           onHoverOut={() => setHovered(false)}
           style={({ pressed }) => ({
@@ -1154,15 +1151,15 @@ function ReplayRow({
                 <Text style={{ fontSize: 20, fontWeight: '800', color: MENU.text4 }}>—</Text>
               </View>
             )}
-            {localWon ? <Pill tone="gold">★ WON</Pill> : isDraw ? <Pill>DRAW</Pill> : null}
+            {localWon ? <Pill tone="gold">{r.won}</Pill> : isDraw ? <Pill>{r.drawn}</Pill> : null}
           </View>
           <View style={{ flex: 1, minWidth: 0, gap: 10 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-              <Pill tone={badge.tone}>{badge.label}</Pill>
+              <Pill tone={JOIN_TONE[header.joinKind]}>{r.mode[header.joinKind]}</Pill>
               <Text style={{ fontSize: 13, fontWeight: '800', color: MENU.text }}>{dateLabel}</Text>
               <View style={{ flex: 1 }} />
               <Text style={TYPE.small}>
-                {header.handsPlayed} hand{header.handsPlayed === 1 ? '' : 's'} · {durationLabel}
+                {r.hands(header.handsPlayed)} · {r.duration(Math.floor(seconds / 60), seconds % 60)}
               </Text>
             </View>
             <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
@@ -1194,7 +1191,7 @@ function ReplayRow({
           <Pressable
             onPress={onShare}
             accessibilityRole="button"
-            accessibilityLabel={`Share link for replay from ${dateLabel}`}
+            accessibilityLabel={r.share(dateLabel)}
             hitSlop={6}
             style={({ pressed }) => ({
               width: 32,
@@ -1214,7 +1211,7 @@ function ReplayRow({
               testID="download-local-replay"
               onPress={onDownload}
               accessibilityRole="button"
-              accessibilityLabel={`Download JSON for replay from ${dateLabel}`}
+              accessibilityLabel={r.download(dateLabel)}
               hitSlop={6}
               style={({ pressed }) => ({
                 width: 32,
@@ -1233,7 +1230,7 @@ function ReplayRow({
           <Pressable
             onPress={onDelete}
             accessibilityRole="button"
-            accessibilityLabel="Delete replay"
+            accessibilityLabel={t.replayDelete}
             hitSlop={6}
             style={({ pressed }) => ({
               width: 32,
@@ -1251,7 +1248,7 @@ function ReplayRow({
           <Pressable
             onPress={onOpen}
             accessibilityRole="button"
-            accessibilityLabel={`Play replay from ${dateLabel}`}
+            accessibilityLabel={r.play(dateLabel)}
             hitSlop={6}
             style={({ pressed }) => ({
               width: 32,
@@ -1283,6 +1280,7 @@ function ScoreChip({
   position: Position;
   isWinner: boolean;
 }) {
+  const { r } = useI18n();
   const player = header.players[seat];
   const score = header.finalScoreboard[seat] ?? 0;
   const isYou = header.localSeat === seat;
@@ -1320,7 +1318,7 @@ function ScoreChip({
         }}
         numberOfLines={1}
       >
-        {isYou ? `${name} (you)` : name}
+        {isYou ? r.nameIsYou(name) : name}
       </Text>
       <Text
         style={[
@@ -1342,46 +1340,40 @@ function ScoreChip({
 // ─── Helpers ───────────────────────────────────────────────────────
 
 interface DateGroup {
-  id: 'TODAY' | 'YESTERDAY' | 'THIS_WEEK' | 'EARLIER';
-  cn: string;
-  en: string;
+  id: 'today' | 'yesterday' | 'thisWeek' | 'earlier';
   headers: ReplayHeader[];
 }
 
-const GROUP_ORDER: DateGroup['id'][] = ['TODAY', 'YESTERDAY', 'THIS_WEEK', 'EARLIER'];
-const GROUP_CN: Record<DateGroup['id'], string> = {
-  TODAY: '今日',
-  YESTERDAY: '昨天',
-  THIS_WEEK: '本週',
-  EARLIER: '以前',
+const GROUP_ORDER: DateGroup['id'][] = ['today', 'yesterday', 'thisWeek', 'earlier'];
+/** Set beside the English heading, as decoration. */
+const ENGLISH_GROUP_GLYPHS: Record<DateGroup['id'], string> = {
+  today: '今日',
+  yesterday: '昨天',
+  thisWeek: '本週',
+  earlier: '以前',
 };
 
 function groupByDate(headers: readonly ReplayHeader[]): DateGroup[] {
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const buckets: Record<DateGroup['id'], ReplayHeader[]> = {
-    TODAY: [],
-    YESTERDAY: [],
-    THIS_WEEK: [],
-    EARLIER: [],
+    today: [],
+    yesterday: [],
+    thisWeek: [],
+    earlier: [],
   };
   for (const h of headers) {
     const d = new Date(h.startedAt);
     const dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
     const days = Math.round((today - dayStart) / 86_400_000);
     let id: DateGroup['id'];
-    if (days <= 0) id = 'TODAY';
-    else if (days === 1) id = 'YESTERDAY';
-    else if (days <= 6) id = 'THIS_WEEK';
-    else id = 'EARLIER';
+    if (days <= 0) id = 'today';
+    else if (days === 1) id = 'yesterday';
+    else if (days <= 6) id = 'thisWeek';
+    else id = 'earlier';
     buckets[id].push(h);
   }
-  return GROUP_ORDER.map((id) => ({
-    id,
-    cn: GROUP_CN[id],
-    en: id.replace('_', ' '),
-    headers: buckets[id],
-  }));
+  return GROUP_ORDER.map((id) => ({ id, headers: buckets[id] }));
 }
 
 const POSITION_CYCLE: readonly Position[] = ['bottom', 'right', 'top', 'left'];
@@ -1393,14 +1385,6 @@ function positionMapFor(localSeat: Seat | 'spectator'): Record<Seat, Position> {
     2: POSITION_CYCLE[(2 - anchor + 4) % 4]!,
     3: POSITION_CYCLE[(3 - anchor + 4) % 4]!,
   };
-}
-
-function formatDuration(ms: number): string {
-  const total = Math.round(ms / 1000);
-  const m = Math.floor(total / 60);
-  const s = total % 60;
-  if (m === 0) return `${s}s`;
-  return `${m}m ${s}s`;
 }
 
 function formatBytes(bytes: number): string {
@@ -1418,6 +1402,7 @@ function StorageBar({
   bytes: number;
   onClearAll: () => void;
 }) {
+  const { r } = useI18n();
   return (
     <View
       testID="replay-storage-bar"
@@ -1432,15 +1417,15 @@ function StorageBar({
       }}
     >
       <Text style={[TYPE.small, { color: MENU.text3 }]}>
-        {count} saved · {formatBytes(bytes)} used
+        {r.storageUsed(count, formatBytes(bytes))}
       </Text>
       <GlassButton
         size="sm"
         onPress={onClearAll}
-        accessibilityLabel="Clear all replays"
+        accessibilityLabel={r.clearAllReplays}
         icon={<TrashIcon size={13} color={MENU.text2} />}
       >
-        Clear all
+        {r.clearAll}
       </GlassButton>
     </View>
   );
@@ -1457,6 +1442,7 @@ function FilterBar({
   query: string;
   onQueryChange: (q: string) => void;
 }) {
+  const { r } = useI18n();
   return (
     <View
       testID="replay-filter-bar"
@@ -1471,17 +1457,17 @@ function FilterBar({
     >
       <View
         accessibilityRole="radiogroup"
-        accessibilityLabel="Filter replays"
+        accessibilityLabel={r.filterReplays}
         style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}
       >
         {REPLAY_FILTERS.map((opt) => {
-          const active = opt.id === filter;
+          const active = opt === filter;
           return (
             <Pressable
-              key={opt.id}
-              onPress={() => onFilterChange(opt.id)}
+              key={opt}
+              onPress={() => onFilterChange(opt)}
               accessibilityRole="radio"
-              accessibilityLabel={`Filter replays: ${opt.label}`}
+              accessibilityLabel={r.filterBy(r.filter[opt])}
               accessibilityState={{ selected: active, checked: active }}
               aria-checked={active}
               style={({ pressed }) => ({
@@ -1504,7 +1490,7 @@ function FilterBar({
                   color: active ? MENU.goldHi : MENU.text2,
                 }}
               >
-                {opt.label}
+                {r.filter[opt]}
               </Text>
             </Pressable>
           );
@@ -1513,9 +1499,9 @@ function FilterBar({
       <TextInput
         value={query}
         onChangeText={onQueryChange}
-        placeholder="Search player or room…"
+        placeholder={r.searchPlaceholder}
         placeholderTextColor={MENU.text3}
-        accessibilityLabel="Search replays"
+        accessibilityLabel={r.search}
         testID="replay-search-input"
         style={{
           flex: 1,
@@ -1566,6 +1552,7 @@ function CommunityControls({
   modeLabels: Record<'all' | SharedReplayMode, string>;
   faanLabels: Record<0 | 3 | 6, string>;
 }) {
+  const { r } = useI18n();
   return (
     <View testID="community-replay-controls" style={{ gap: 8, paddingVertical: 4 }}>
       <View
@@ -1578,7 +1565,7 @@ function CommunityControls({
       >
         <View
           accessibilityRole="radiogroup"
-          accessibilityLabel="Sort shared replays"
+          accessibilityLabel={r.sortShared}
           style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}
         >
           {(
@@ -1656,7 +1643,7 @@ function CommunityControls({
       >
         <View
           accessibilityRole="radiogroup"
-          accessibilityLabel="Filter shared replays by mode"
+          accessibilityLabel={r.filterSharedByMode}
           style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}
         >
           {(['all', 'online', 'solo', 'lan'] as const).map((opt) => {
@@ -1698,7 +1685,7 @@ function CommunityControls({
 
         <View
           accessibilityRole="radiogroup"
-          accessibilityLabel="Filter shared replays by minimum faan"
+          accessibilityLabel={r.filterSharedByFaan}
           style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}
         >
           {([0, 3, 6] as const).map((opt) => {

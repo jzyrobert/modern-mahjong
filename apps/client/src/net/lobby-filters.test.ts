@@ -1,6 +1,7 @@
 import { DEFAULT_RULES } from '@mahjong/game-logic';
 import type { LobbySummary } from '@mahjong/protocol';
 import { describe, expect, it, vi } from 'vitest';
+import { i18nFor } from '../i18n';
 import {
   buildLobbyListUrl,
   buildLobbySummaryUrl,
@@ -24,6 +25,8 @@ describe('lobby-filters', () => {
     );
   });
 
+  const en = i18nFor('en', 'cantonese');
+
   it('extracts compact rule badges from enriched metadata or rules fallback', () => {
     const base: LobbySummary = {
       code: 'ABCDE',
@@ -34,22 +37,33 @@ describe('lobby-filters', () => {
       isInProgress: false,
       rules: DEFAULT_RULES,
     };
-    expect(lobbyRuleBadges(base)).toEqual([]);
+    expect(lobbyRuleBadges(base, en)).toEqual([]);
 
     expect(
-      lobbyRuleBadges({
-        ...base,
-        matchLength: 'east',
-        payoutMode: 'hk-exponential',
-        extendedYaku: true,
-      }),
+      lobbyRuleBadges(
+        {
+          ...base,
+          matchLength: 'east',
+          payoutMode: 'hk-exponential',
+          extendedYaku: true,
+        },
+        en,
+      ),
     ).toEqual(['East', 'HK 2^faan', 'Ext. Yaku']);
 
     expect(
-      lobbyRuleBadges({
-        ...base,
-        rules: { ...DEFAULT_RULES, matchLength: 'full', payoutMode: 'linear', extendedYaku: false },
-      }),
+      lobbyRuleBadges(
+        {
+          ...base,
+          rules: {
+            ...DEFAULT_RULES,
+            matchLength: 'full',
+            payoutMode: 'linear',
+            extendedYaku: false,
+          },
+        },
+        en,
+      ),
     ).toEqual(['4-Wind']);
   });
 

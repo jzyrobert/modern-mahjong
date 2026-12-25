@@ -2,15 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { LOCALE_OPTIONS, MESSAGES, TERMINOLOGIES, claimTermsFor, getMessages } from './index';
 
 describe('i18n message catalogs', () => {
-  it('defines identical keys across en, zh-HK, and zh-Hans with non-empty strings', () => {
+  it('defines identical keys across en, zh-HK, and zh-Hans with non-empty copy', () => {
     const enKeys = Object.keys(MESSAGES.en).sort();
     for (const locale of ['en', 'zh-HK', 'zh-Hans'] as const) {
       const cat = getMessages(locale);
       expect(Object.keys(cat).sort()).toEqual(enKeys);
       for (const key of enKeys) {
         const val = cat[key as keyof typeof cat];
-        expect(typeof val).toBe('string');
-        expect(val.trim().length).toBeGreaterThan(0);
+        expect(typeof val).toBe(typeof MESSAGES.en[key as keyof typeof cat]);
+        if (typeof val === 'string') expect(val.trim()).not.toBe('');
       }
     }
   });

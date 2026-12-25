@@ -4,6 +4,7 @@ import { Platform, Pressable, Text, View, type ViewStyle, useWindowDimensions } 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
 import { resolveServerHost } from '../../net/server-host';
+import { deriveBookmarks } from '../../replay/bookmarks';
 import { parseShareParam, triggerRawReplayDownload } from '../../replay/cloud';
 import { canDownloadLocalReplay, downloadLocalReplayJson } from '../../replay/exportFile';
 import { usePlayback } from '../../replay/playback';
@@ -87,7 +88,7 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
     () => replayHudLayout?.apron(width, height, insets) ?? null,
     [width, height, insets],
   );
-  const { t } = useI18n();
+  const { t, r } = useI18n();
   const [tableFailed, setTableFailed] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [dangerOpen, setDangerOpen] = useState(false);
@@ -111,7 +112,7 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
           downloadLocalReplayJson({
             header: playback.header,
             frames: [...playback.rawFrames],
-            bookmarks: [...playback.bookmarks],
+            bookmarks: deriveBookmarks(playback.rawFrames, playback.header.players),
           });
         }
       : undefined;
@@ -224,7 +225,7 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
         )}
       </Pressable>
       <ChromeIconButton
-        label="Review decisions"
+        label={r.reviewDecisions}
         icon={<TrophyIcon size={15} color={MENU.goldHi} />}
         onPress={() => setReviewOpen(true)}
         size={buttonSize}
@@ -233,7 +234,7 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
       {actions ? (
         <>
           <ChromeIconButton
-            label="← Library"
+            label={r.backLink}
             icon={<ChevronLeftIcon size={12} color={MENU.text2} />}
             onPress={actions.onBack}
             size={buttonSize}
@@ -532,6 +533,7 @@ const glassPanel: ViewStyle = {
  * void, with the same chrome around it.
  */
 function TableFallback({ me }: { me: Seat }) {
+  const { m, r } = useI18n();
   const { state, shownSeats, header } = usePlayback();
   const name = playerName(header, me);
   return (
@@ -549,10 +551,8 @@ function TableFallback({ me }: { me: Seat }) {
         hover={false}
         style={{ padding: 20, gap: 12, alignItems: 'center', maxWidth: 520 }}
       >
-        <Text style={[TYPE.label, { color: MENU.gold }]}>3D table unavailable</Text>
-        <Text style={[TYPE.body, { textAlign: 'center' }]}>
-          The graphics context could not start. Showing {name}'s hand for this frame.
-        </Text>
+        <Text style={[TYPE.label, { color: MENU.gold }]}>{m.crash.sceneTitle}</Text>
+        <Text style={[TYPE.body, { textAlign: 'center' }]}>{r.tableFallback(name)}</Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 3, justifyContent: 'center' }}>
           {state.hands[me].map((t, i) => (
             <Tile

@@ -226,7 +226,7 @@ export function CourseScreen() {
         <Pressable
           onPress={handleBackToLobby}
           accessibilityRole="button"
-          accessibilityLabel="Back to Lobby"
+          accessibilityLabel={t.courseBackToLobby}
           style={({ pressed }) => ({
             minHeight: 44,
             minWidth: 44,
@@ -339,9 +339,7 @@ export function CourseScreen() {
     <View style={{ gap: isDesktop ? 16 : 10 }}>
       <View style={{ gap: 4 }}>
         <Text style={[TYPE.label, { color: MENU.goldMuted }]}>
-          {locale === 'en'
-            ? `${t.learnChapterPrefix} ${chapterNumber} · ${step.chapter}`
-            : `${t.learnChapterPrefix} ${chapterNumber} 章 · ${step.chapter}`}
+          {t.learnChapter(chapterNumber)} · {step.chapter}
         </Text>
         <Text testID="course-title" style={heading(isDesktop ? 34 : 24)}>
           {step.title}
@@ -558,7 +556,7 @@ export function CourseScreen() {
         <GlassButton
           size={isLandscape ? 'sm' : 'md'}
           testID="course-back"
-          accessibilityLabel="Previous step"
+          accessibilityLabel={t.learnPreviousStep}
           disabled={!showFinish && stepIndex === 0}
           onPress={handleBackStep}
           style={{ minHeight: 44, minWidth: 100 }}
@@ -571,7 +569,9 @@ export function CourseScreen() {
             <GoldButton
               size={isLandscape ? 'sm' : 'md'}
               testID="course-next"
-              accessibilityLabel={stepIndex === STEPS.length - 1 ? 'Finish course' : 'Continue'}
+              accessibilityLabel={
+                stepIndex === STEPS.length - 1 ? t.learnFinishLabel : t.learnContinueLabel
+              }
               onPress={handleNextStep}
               style={{ minHeight: 44, minWidth: 132 }}
             >
@@ -581,7 +581,9 @@ export function CourseScreen() {
             <GlassButton
               size={isLandscape ? 'sm' : 'md'}
               testID="course-next"
-              accessibilityLabel={stepIndex === STEPS.length - 1 ? 'Finish course' : 'Continue'}
+              accessibilityLabel={
+                stepIndex === STEPS.length - 1 ? t.learnFinishLabel : t.learnContinueLabel
+              }
               disabled
               onPress={handleNextStep}
               style={{ minHeight: 44, minWidth: 132 }}

@@ -1,7 +1,9 @@
-import { type Tile as MTile, tileLabel } from '@mahjong/game-logic';
+import type { Tile as MTile } from '@mahjong/game-logic';
 import { memo, useId } from 'react';
 import { Pressable, Text, View, type ViewStyle } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
+import { useI18n } from '../i18n';
+import { tileCode } from '../i18n/tiles';
 import { type TileBackSkin, useGame } from '../state/game';
 import { FlipView } from './FlipBag';
 import { TileGlyph } from './TileGlyph';
@@ -111,6 +113,7 @@ function TileComponent({
   // only re-renders face-down tiles and toggling `tileAssist` only
   // re-renders face-up tiles.
   const tileBackId = useGame((s) => (faceDown ? s.settings.tileBack : ('cream' as TileBackSkin)));
+  const { locale, m } = useI18n();
   const tileAssist = useGame((s) => (faceDown ? false : s.settings.tileAssist));
   const corner = !faceDown && tileAssist ? tileCornerIndex(tile) : null;
   const lift = selected ? -10 : raised ? -4 : 0;
@@ -138,7 +141,10 @@ function TileComponent({
   };
 
   const body = (
-    <View style={wrapperStyle} accessibilityLabel={faceDown ? 'Face-down tile' : tileLabel(tile)}>
+    <View
+      style={wrapperStyle}
+      accessibilityLabel={faceDown ? m.faceDownTile : tileCode(tile, locale)}
+    >
       <TileBody
         width={width}
         height={height}

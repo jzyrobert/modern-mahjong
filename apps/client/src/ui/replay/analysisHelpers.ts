@@ -1,4 +1,5 @@
 import {
+  type DecisionFacts,
   type DecisionGrade,
   type DiscardAnalysis,
   type GameState,
@@ -15,6 +16,7 @@ import {
   analyzeHandTrajectory,
   analyzeMatchFrames,
   evaluateHandEfficiency,
+  momentFacts,
   recordedSeats,
   shownSeatsByFrame,
   splitFramesByHand,
@@ -23,6 +25,7 @@ import {
 export type { HandEfficiencyResult, MatchAnalysisSummary };
 
 export interface MappedMatchTurningPoint extends MatchTurningPoint {
+  facts: DecisionFacts;
   visibleCursor: number;
 }
 
@@ -33,6 +36,7 @@ export interface ReplayMatchBreakdown {
 }
 
 export interface MappedKeyMoment extends KeyMoment {
+  facts: DecisionFacts;
   visibleCursor: number;
 }
 
@@ -73,6 +77,7 @@ export function buildReplayReview(
   const trajectory = analyzeHandTrajectory(rawFrames, seat, { includeClaims: true });
   const keyMoments: MappedKeyMoment[] = trajectory.keyMoments.map((km) => ({
     ...km,
+    facts: momentFacts(trajectory, km),
     visibleCursor: mapRawSeqToVisibleCursor(km.seq, visibleSeqs),
   }));
   const decisionCursors = trajectory.decisions.map((d) => ({
@@ -97,10 +102,15 @@ export function buildReplayMatchBreakdown(
   const handStartCursors = summary.hands.map((h) =>
     mapRawSeqToVisibleCursor(h.startSeq, visibleSeqs),
   );
-  const biggestTurningPoint: MappedMatchTurningPoint | null = summary.biggestTurningPoint
+  const turningPoint = summary.biggestTurningPoint;
+  const biggestTurningPoint: MappedMatchTurningPoint | null = turningPoint
     ? {
-        ...summary.biggestTurningPoint,
-        visibleCursor: mapRawSeqToVisibleCursor(summary.biggestTurningPoint.seq, visibleSeqs),
+        ...turningPoint,
+        facts: momentFacts(
+          summary.hands.find((h) => h.handIndex === turningPoint.handIndex)!.trajectory,
+          turningPoint,
+        ),
+        visibleCursor: mapRawSeqToVisibleCursor(turningPoint.seq, visibleSeqs),
       }
     : null;
   return { summary, handStartCursors, biggestTurningPoint };
@@ -217,30 +227,23 @@ export function formatAccuracy(
   return graded && graded.decisions > 0 ? `${graded.accuracyPct}%` : '—';
 }
 
-export const GRADE_META: Record<
-  DecisionGrade,
-  { label: string; color: string; bg: string; border: string }
-> = {
+export const GRADE_META: Record<DecisionGrade, { color: string; bg: string; border: string }> = {
   optimal: {
-    label: 'Optimal',
     color: '#6dd19c',
     bg: 'rgba(58,160,102,0.18)',
     border: 'rgba(109,209,156,0.45)',
   },
   good: {
-    label: 'Good',
     color: '#e7bc72',
     bg: 'rgba(216,168,90,0.16)',
     border: 'rgba(216,168,90,0.42)',
   },
   inaccuracy: {
-    label: 'Inaccuracy',
     color: '#f0b27a',
     bg: 'rgba(240,178,122,0.16)',
     border: 'rgba(240,178,122,0.45)',
   },
   mistake: {
-    label: 'Mistake',
     color: '#eb8f80',
     bg: 'rgba(177,77,58,0.22)',
     border: 'rgba(235,143,128,0.5)',

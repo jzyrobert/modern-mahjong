@@ -1,6 +1,7 @@
 import { generateMatchCode } from '@mahjong/protocol';
 import { useState } from 'react';
 import { Platform } from 'react-native';
+import { useI18n } from '../../i18n';
 import { getDisplayName } from '../../identity';
 import {
   isLanServerAvailable,
@@ -33,6 +34,7 @@ export function useLanHost(transport: ReturnType<typeof useTransport>): {
   hostError: string | null;
   onHostLan: () => Promise<void>;
 } {
+  const { t } = useI18n();
   const [hostStatus, setHostStatus] = useState<HostStatus>(null);
   const canHostLan = Platform.OS !== 'web' && isLanServerAvailable();
 
@@ -49,7 +51,7 @@ export function useLanHost(transport: ReturnType<typeof useTransport>): {
       const hostUrl = res.addresses[0];
       if (!hostUrl) {
         await stopLanHosting();
-        setHostStatus('No LAN address found — are you on Wi-Fi?');
+        setHostStatus(t.lanNoAddress);
         return;
       }
       startLanHostBridge();
@@ -61,7 +63,7 @@ export function useLanHost(transport: ReturnType<typeof useTransport>): {
       setHostStatus(null);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      setHostStatus(`Couldn't start the embedded server: ${msg}`);
+      setHostStatus(t.lanStartFailed(msg));
     }
   };
 

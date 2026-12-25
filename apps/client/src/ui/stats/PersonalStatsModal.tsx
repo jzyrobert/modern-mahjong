@@ -97,18 +97,18 @@ export function PersonalStatsModal({ open, onClose }: PersonalStatsModalProps) {
           <StatTile
             label={t.statsWins}
             value={String(stats.wins)}
-            sub={`${stats.selfDrawWins} self-draw`}
+            sub={t.statsSelfDraws(stats.selfDrawWins)}
           />
           <StatTile label={t.statsDraws} value={String(stats.draws)} />
           <StatTile
             label={t.statsStreak}
             value={String(stats.currentStreak)}
-            sub={`Best ${stats.bestStreak}`}
+            sub={t.statsBest(stats.bestStreak)}
           />
           <StatTile
             label={t.statsHighestFaan}
             value={stats.highestFaan > 0 ? `${stats.highestFaan}` : '—'}
-            sub={`Avg ${avgFaan}`}
+            sub={t.statsAverage(avgFaan)}
             accent
           />
         </View>
@@ -465,7 +465,7 @@ export function PersonalStatsModal({ open, onClose }: PersonalStatsModalProps) {
                 <DangerButton
                   size="sm"
                   testID="stats-reset-confirm-button"
-                  accessibilityLabel="Confirm reset personal stats"
+                  accessibilityLabel={t.statsResetConfirm}
                   onPress={() => {
                     resetStats();
                     setConfirmReset(false);
@@ -482,7 +482,7 @@ export function PersonalStatsModal({ open, onClose }: PersonalStatsModalProps) {
               onPress={() => setConfirmReset(true)}
               disabled={stats.handsPlayed === 0}
               accessibilityRole="button"
-              accessibilityLabel="Reset personal stats"
+              accessibilityLabel={t.statsResetLabel}
               style={({ pressed }) => ({
                 paddingVertical: 8,
                 paddingHorizontal: 12,

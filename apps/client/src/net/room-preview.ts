@@ -3,6 +3,7 @@ import {
   lobbyRoomPreviewResponseSchema,
   normalizeMatchCode,
 } from '@mahjong/protocol';
+import type { I18n } from '../i18n';
 import { lobbyRuleBadges } from './lobby-filters';
 
 export type RoomPreviewResult =
@@ -99,23 +100,16 @@ export async function fetchRoomPreview(
  * Format a compact single-line preview label for an active room pill
  * (e.g. `"Alice · 2/4 · Open · 3番 · East"`).
  */
-export function formatRoomPreviewLabel(
-  lobby: LobbySummary,
-  labels: {
-    open: string;
-    inProgress: string;
-    hostFallback: string;
-    faanUnit: string;
-  },
-): string {
-  const host = lobby.hostName?.trim() || `${labels.hostFallback} ${lobby.code}`;
+export function formatRoomPreviewLabel(lobby: LobbySummary, words: Pick<I18n, 't' | 'm'>): string {
+  const { t } = words;
+  const host = lobby.hostName?.trim() || `${t.roomPreviewHostFallback} ${lobby.code}`;
   const seats = `${lobby.humanCount + lobby.botCount}/${lobby.totalSeats}`;
-  const status = lobby.isInProgress ? labels.inProgress : labels.open;
+  const status = lobby.isInProgress ? t.roomPreviewInProgress : t.roomPreviewOpen;
   const parts = [host, seats, status];
   if (lobby.rules.faanMin > 0) {
-    parts.push(`${lobby.rules.faanMin} ${labels.faanUnit}+`);
+    parts.push(`${lobby.rules.faanMin} ${t.tenpaiFaanUnit}+`);
   }
-  const badges = lobbyRuleBadges(lobby);
+  const badges = lobbyRuleBadges(lobby, words);
   if (badges.length > 0) {
     parts.push(badges[0]!);
   }

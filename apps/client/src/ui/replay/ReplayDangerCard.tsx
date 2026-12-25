@@ -1,7 +1,8 @@
-import { type GameState, type Seat, tileLabel } from '@mahjong/game-logic';
+import type { GameState, Seat } from '@mahjong/game-logic';
 import { useMemo } from 'react';
 import { Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
+import { tileCode } from '../../i18n/tiles';
 import type { ReplayHeader } from '../../replay/types';
 import { Tile } from '../Tile';
 import { COLORS } from '../colors';
@@ -133,7 +134,7 @@ export function ReplayDangerCard({
               <Text style={{ fontSize: 12, fontWeight: '800', color: textPrimary }}>
                 {m.labelled(
                   t.replayDangerCurrentDiscard,
-                  tileLabel(snapshot.currentDiscard.tile) +
+                  tileCode(snapshot.currentDiscard.tile, locale) +
                     m.note(seatName(snapshot.currentDiscard.from)),
                 )}
               </Text>

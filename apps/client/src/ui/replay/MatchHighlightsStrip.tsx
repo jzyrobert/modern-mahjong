@@ -31,7 +31,7 @@ export function MatchHighlightsStrip({
   onJump,
   testID = 'replay-highlights-strip',
 }: MatchHighlightsStripProps) {
-  const { t, m, locale, claims } = useI18n();
+  const { t, m, r, locale, claims } = useI18n();
   if (highlights.length === 0) return null;
 
   return (
@@ -41,7 +41,7 @@ export function MatchHighlightsStrip({
         {highlights.map((highlight, idx) => {
           const palette = getHighlightPalette(highlight.kind);
           const kindLabel = formatHighlightKindLabel(highlight.kind, t);
-          const metaLabel = formatHighlightMeta(highlight, locale, t);
+          const metaLabel = formatHighlightMeta(highlight, { r, m });
           const { headline, detail } = highlightText(highlight, locale, claims, nameFor);
           return (
             <Pressable

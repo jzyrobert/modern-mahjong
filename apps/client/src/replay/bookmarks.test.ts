@@ -1,6 +1,7 @@
 import type { Event as EngineEvent, GameState, Seat, Tile } from '@mahjong/game-logic';
 import { emptyState } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
+import type { Locale } from '../i18n';
 import { deriveBookmarks } from './bookmarks';
 import type { ReplayFrame, ReplayPlayerMeta } from './types';
 
@@ -105,6 +106,22 @@ describe('deriveBookmarks', () => {
     const bookmarks = deriveBookmarks([frame(0, events)], PLAYERS);
     expect(bookmarks[0]!.kind).toBe('draw');
     expect(bookmarks[0]!.label).toContain('Wall empty');
+  });
+
+  it('labels them in the language of the app', () => {
+    const state = makeState({ dealer: 1 });
+    const labels = (locale: Locale, players = PLAYERS) =>
+      deriveBookmarks(
+        [
+          frame(0, [{ t: 'handStarted', seed: 1 }], state),
+          frame(1, [{ t: 'gangDeclared', seat: 0, kind: 'promoted' } as EngineEvent]),
+          frame(2, [{ t: 'drawn-game' } as EngineEvent]),
+        ],
+        players,
+        locale,
+      ).map((b) => b.label);
+    expect(labels('zh-HK')).toEqual(['第 1 局 — Bob 做莊', 'Alice 加槓', '流局 — 牌牆已摸完']);
+    expect(labels('zh-Hans', NO_PLAYERS)[0]).toBe('第 1 局 — 座位 2 坐庄');
   });
 
   it('points each bookmark at the seq of the frame that produced its event', () => {

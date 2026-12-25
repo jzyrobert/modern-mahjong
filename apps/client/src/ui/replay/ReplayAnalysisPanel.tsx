@@ -9,12 +9,13 @@ import {
   sameFace,
   sortHand,
   tileId,
-  tileLabel,
 } from '@mahjong/game-logic';
 import { type Href, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, Text, View, useWindowDimensions } from 'react-native';
 import { useI18n } from '../../i18n';
+import { momentText } from '../../i18n/highlights';
+import { tileCode } from '../../i18n/tiles';
 import { usePlayback } from '../../replay/playback';
 import { Modal } from '../Modal';
 import { Tile } from '../Tile';
@@ -68,7 +69,7 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
   const { state, shownSeats, rawFrames, visibleSeqs, cursor, header, pov, goto, pause } =
     usePlayback();
   const router = useRouter();
-  const { t, m, locale } = useI18n();
+  const { t, m, r, locale, claims } = useI18n();
   const { width, height } = useWindowDimensions();
   const isDesktop = isWideSheetViewport(width, height);
 
@@ -248,7 +249,7 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
         >
           <View
             accessibilityRole="radiogroup"
-            accessibilityLabel="Select player to review"
+            accessibilityLabel={r.selectPlayer}
             style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}
           >
             {SEATS.map((seat) => {
@@ -324,7 +325,10 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
               </View>
               <Text style={[TYPE.small, { color: G.text2 }]}>
                 {selectedAccuracy
-                  ? `${review.trajectory.decisions.length} discards · ${review.trajectory.claimDecisions.length} claim windows analyzed`
+                  ? r.analyzed(
+                      review.trajectory.decisions.length,
+                      review.trajectory.claimDecisions.length,
+                    )
                   : t.reviewHandHidden}
               </Text>
               {selectedAccuracy ? (
@@ -344,7 +348,7 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                         }}
                       >
                         <Text style={{ fontSize: 11, fontWeight: '800', color: meta.color }}>
-                          {`${meta.label}: ${review.trajectory.counts[g]}`}
+                          {m.labelled(r.grade[g], review.trajectory.counts[g])}
                         </Text>
                       </View>
                     );
@@ -377,11 +381,7 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                           : openingEfficiency.winTurn !== null
                             ? `${openingEfficiency.winTurn} ${t.reviewWinInDraws}`
                             : t.reviewTenpaiUnreached +
-                              m.note(
-                                locale === 'en'
-                                  ? `${openingEfficiency.finalShanten}-shanten`
-                                  : `${openingEfficiency.finalShanten} ${t.compareShantenCol}`,
-                              )}
+                              m.note(r.shanten(openingEfficiency.finalShanten))}
                     </Text>
                   </View>
                   {openingEfficiency.finalWaitShape ? (
@@ -469,9 +469,7 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                   guessMove ? (
                     <View style={{ gap: 10 }}>
                       <Text style={[TYPE.small, { color: MENU.goldHi }]}>
-                        {guessedTile
-                          ? 'Decision graded:'
-                          : `Frame ${cursor + 1}: tap which tile you would discard`}
+                        {guessedTile ? r.decisionGraded : r.guessDiscard(cursor + 1)}
                       </Text>
                       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
                         {sortHand(guessMove.preState.hands[guessMove.seat]).map((tile) => {
@@ -485,7 +483,7 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                               disabled={guessedTile !== null}
                               onPress={() => setGuessedTile(tile)}
                               accessibilityRole="button"
-                              accessibilityLabel={`Guess discard ${tileLabel(tile)}`}
+                              accessibilityLabel={r.guessTile(tileCode(tile, locale))}
                               style={{
                                 padding: 1,
                                 borderRadius: 6,
@@ -521,10 +519,23 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                               color: GRADE_META[guessGrade.grade].color,
                             }}
                           >
-                            {`Your pick (${tileLabel(guessGrade.actualDiscard)}): ${GRADE_META[guessGrade.grade].label} · ${guessGrade.actualScore.shanten}-shanten, ${guessGrade.actualScore.ukeire} live`}
+                            {r.yourPick(
+                              tileCode(guessGrade.actualDiscard, locale),
+                              r.grade[guessGrade.grade],
+                            ) +
+                              r.shantenAndLive(
+                                guessGrade.actualScore.shanten,
+                                guessGrade.actualScore.ukeire,
+                              )}
                           </Text>
                           <Text style={[TYPE.small, { color: G.text }]}>
-                            {`Actual play: ${tileLabel(guessMove.actualDiscard)} (${GRADE_META[guessMove.actualAnalysis.grade].label}) · Engine best: ${guessMove.actualAnalysis.bestDiscards.map(tileLabel).join(' / ')} (${guessMove.actualAnalysis.bestScore.ukeire} live)`}
+                            {r.actualPlay(
+                              tileCode(guessMove.actualDiscard, locale),
+                              r.grade[guessMove.actualAnalysis.grade],
+                              guessMove.actualAnalysis.bestDiscards
+                                .map((tile) => tileCode(tile, locale))
+                                .join(' / '),
+                            ) + r.live(guessMove.actualAnalysis.bestScore.ukeire)}
                           </Text>
                           {guessComparison ? (
                             <DiscardComparisonCard
@@ -547,12 +558,16 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                         <Tile tile={guessClaimMove.discardedTile} width={28} height={38} />
                         <Text style={[TYPE.small, { color: MENU.goldHi, flex: 1 }]}>
                           {guessedClaimKind
-                            ? 'Claim decision graded:'
-                            : `Frame ${cursor + 1}: would you claim ${tileLabel(guessClaimMove.discardedTile)} or pass?`}
+                            ? r.claimGraded
+                            : r.guessClaim(
+                                cursor + 1,
+                                tileCode(guessClaimMove.discardedTile, locale),
+                              )}
                         </Text>
                       </View>
                       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                         {guessClaimMove.legalClaims.map((kind) => {
+                          const call = formatClaimActionLabel({ kind } as Claim, locale);
                           const picked = guessedClaimKind === kind;
                           const isBest =
                             guessedClaimKind !== null &&
@@ -563,7 +578,7 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                               disabled={guessedClaimKind !== null}
                               onPress={() => setGuessedClaimKind(kind)}
                               accessibilityRole="button"
-                              accessibilityLabel={`Guess claim ${kind}`}
+                              accessibilityLabel={r.guessCall(kind, call)}
                               style={{
                                 paddingHorizontal: 12,
                                 paddingVertical: 7,
@@ -584,7 +599,7 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                                   color: isBest ? '#6dd19c' : picked ? '#eb8f80' : G.text,
                                 }}
                               >
-                                {formatClaimActionLabel({ kind } as Claim, locale)}
+                                {call}
                               </Text>
                             </Pressable>
                           );
@@ -608,10 +623,23 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                               color: GRADE_META[guessClaimResult.analysis.grade].color,
                             }}
                           >
-                            {`Your pick (${formatClaimActionLabel(guessClaimResult.analysis.actualClaim, locale)}): ${GRADE_META[guessClaimResult.analysis.grade].label}`}
+                            {r.yourPick(
+                              formatClaimActionLabel(guessClaimResult.analysis.actualClaim, locale),
+                              r.grade[guessClaimResult.analysis.grade],
+                            )}
                           </Text>
                           <Text style={[TYPE.small, { color: G.text }]}>
-                            {`Actual play: ${formatClaimActionLabel(guessClaimMove.actualAnalysis.actualClaim, locale)} (${GRADE_META[guessClaimMove.actualAnalysis.grade].label}) · Engine best: ${formatClaimActionLabel(guessClaimMove.actualAnalysis.bestClaim, locale)}`}
+                            {r.actualPlay(
+                              formatClaimActionLabel(
+                                guessClaimMove.actualAnalysis.actualClaim,
+                                locale,
+                              ),
+                              r.grade[guessClaimMove.actualAnalysis.grade],
+                              formatClaimActionLabel(
+                                guessClaimMove.actualAnalysis.bestClaim,
+                                locale,
+                              ),
+                            )}
                           </Text>
                           {guessClaimResult.comparison ? (
                             <ClaimComparisonCard
@@ -625,9 +653,7 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                     </View>
                   ) : (
                     <View style={{ gap: 8 }}>
-                      <Text style={[TYPE.small, { color: G.text2 }]}>
-                        No discard decision for this player at the current frame.
-                      </Text>
+                      <Text style={[TYPE.small, { color: G.text2 }]}>{r.noDecision}</Text>
                       <GoldButton size="sm" onPress={jumpNextDecision}>
                         {t.reviewJumpToNextDecision}
                       </GoldButton>
@@ -680,7 +706,7 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                   <Text
                     style={[TYPE.mono, { fontSize: 13, fontWeight: '800', color: MENU.goldHi }]}
                   >
-                    {`${t.reviewOverall} ${matchBreakdown.summary.overallAccuracyPct}% · ${matchBreakdown.summary.totalBlunders} ${GRADE_META.mistake.label.toLowerCase()}${matchBreakdown.summary.totalBlunders === 1 ? '' : 's'}`}
+                    {`${t.reviewOverall} ${matchBreakdown.summary.overallAccuracyPct}% · ${r.mistakes(matchBreakdown.summary.totalBlunders)}`}
                   </Text>
                 </View>
 
@@ -696,10 +722,7 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                   {matchBreakdown.summary.hands.map((hand, idx) => {
                     const startCursor = matchBreakdown.handStartCursors[idx] ?? 0;
-                    const handLabel =
-                      locale === 'en'
-                        ? `${t.reviewHandPrefix} ${hand.handIndex + 1}`
-                        : `${t.reviewHandPrefix}${hand.handIndex + 1}局`;
+                    const handLabel = r.hand(hand.handIndex + 1);
                     return (
                       <Pressable
                         key={hand.handIndex}
@@ -750,10 +773,10 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                           color: GRADE_META[matchBreakdown.biggestTurningPoint.grade].color,
                         }}
                       >
-                        {`${t.reviewBiggestTurningPoint} · ${locale === 'en' ? `${t.reviewHandPrefix} ${matchBreakdown.biggestTurningPoint.handIndex + 1}` : `${t.reviewHandPrefix}${matchBreakdown.biggestTurningPoint.handIndex + 1}局`}`}
+                        {`${t.reviewBiggestTurningPoint} · ${r.hand(matchBreakdown.biggestTurningPoint.handIndex + 1)}`}
                       </Text>
                       <Text style={[TYPE.small, { color: G.text }]}>
-                        {matchBreakdown.biggestTurningPoint.summary}
+                        {momentText(matchBreakdown.biggestTurningPoint, locale, claims)}
                       </Text>
                     </View>
                     <Text style={{ fontSize: 12, fontWeight: '800', color: MENU.goldHi }}>
@@ -804,7 +827,7 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                     },
                   ]}
                 >
-                  {dangerOpen ? 'ON' : 'OFF'}
+                  {dangerOpen ? m.on : m.off}
                 </Text>
               </Pressable>
               {dangerOpen ? (
@@ -860,7 +883,7 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                           </Text>
                           <Text style={[TYPE.small, { color: G.text2 }]}>
                             {entry
-                              ? `${entry.optimal} optimal · ${entry.blunders} mistake${entry.blunders === 1 ? '' : 's'} (${entry.decisions})`
+                              ? r.seatTally(entry.optimal, entry.blunders, entry.decisions)
                               : t.reviewHandHidden}
                           </Text>
                         </View>
@@ -911,9 +934,11 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                       >
                         <View style={{ flex: 1, gap: 2 }}>
                           <Text style={{ fontSize: 12, fontWeight: '800', color: meta.color }}>
-                            {`${meta.label} · Frame ${km.visibleCursor + 1}`}
+                            {r.gradeAtFrame(r.grade[km.grade], km.visibleCursor + 1)}
                           </Text>
-                          <Text style={[TYPE.small, { color: G.text }]}>{km.summary}</Text>
+                          <Text style={[TYPE.small, { color: G.text }]}>
+                            {momentText(km, locale, claims)}
+                          </Text>
                         </View>
                         <Text style={{ fontSize: 12, fontWeight: '800', color: MENU.goldHi }}>
                           {t.reviewJump}

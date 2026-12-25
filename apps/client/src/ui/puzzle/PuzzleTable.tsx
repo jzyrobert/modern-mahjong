@@ -1,7 +1,8 @@
-import { type Tile as MTile, faceKey, tileId, tileLabel } from '@mahjong/game-logic';
+import { type Tile as MTile, faceKey, tileId } from '@mahjong/game-logic';
 import { type ReactNode, useState } from 'react';
 import { Pressable, Text, View, useWindowDimensions } from 'react-native';
 import { useI18n } from '../../i18n';
+import { tileCode } from '../../i18n/tiles';
 import { TILE_CORNER_RADIUS_RATIO, Tile } from '../Tile';
 import { Pill } from '../menu/MenuButtons';
 import { HOVER_TRANSITION, MENU, TYPE, heading, webStyle } from '../menu/theme';
@@ -115,7 +116,7 @@ type RackProps = { tiles: readonly MTile[] } & (
     }
 );
 export function TileRack(props: RackProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { width } = useWindowDimensions();
   const [measured, setMeasured] = useState(0);
   const picker = props.kind === 'wait';
@@ -181,7 +182,7 @@ export function TileRack(props: RackProps) {
               accessibilityRole="checkbox"
               accessibilityState={{ checked: picked }}
               aria-checked={picked}
-              accessibilityLabel={`${t.puzzleWait} ${tileLabel(tile)}`}
+              accessibilityLabel={`${t.puzzleWait} ${tileCode(tile, locale)}`}
             >
               {face}
             </Pressable>
@@ -190,7 +191,7 @@ export function TileRack(props: RackProps) {
               key={key}
               {...common}
               accessibilityRole="button"
-              accessibilityLabel={`${t.puzzleDiscard} ${tileLabel(tile)}`}
+              accessibilityLabel={`${t.puzzleDiscard} ${tileCode(tile, locale)}`}
             >
               {face}
             </Pressable>

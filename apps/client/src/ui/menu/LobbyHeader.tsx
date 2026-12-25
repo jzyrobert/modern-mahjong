@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { Platform, Pressable, Text, TextInput, View } from 'react-native';
+import { useI18n } from '../../i18n';
 import { MENU, TYPE, glass, heading } from './theme';
 import { useMenuOccluder } from './useMenuOccluder';
 
@@ -35,6 +36,7 @@ const TITLE_SHADOW = {
 } as const;
 
 export function TitleBlock({ size = 'lg', align = 'center', tagline = true }: TitleBlockProps) {
+  const { t } = useI18n();
   const h = HEADING_SIZE[size];
   const center = align === 'center';
   // Solid occluder: the 3D drift field fades out under the heading.
@@ -49,7 +51,7 @@ export function TitleBlock({ size = 'lg', align = 'center', tagline = true }: Ti
         gap: size === 'lg' ? 10 : 6,
       }}
     >
-      <Text style={[TYPE.label, TITLE_SHADOW, { color: MENU.gold }]}>Hong Kong Mahjong</Text>
+      <Text style={[TYPE.label, TITLE_SHADOW, { color: MENU.gold }]}>{t.appEyebrow}</Text>
       <View
         style={{
           flexDirection: 'row',
@@ -94,7 +96,7 @@ export function TitleBlock({ size = 'lg', align = 'center', tagline = true }: Ti
             },
           ]}
         >
-          136 tiles · play online with friends, on the same Wi-Fi, or against bots.
+          {t.appTagline}
         </Text>
       ) : null}
     </View>
@@ -121,6 +123,7 @@ export function IdentityPill({
   compact = false,
   grow = false,
 }: IdentityPillProps) {
+  const { t } = useI18n();
   const initials = (name || '?').slice(0, 2).toUpperCase();
   const inputRef = useRef<TextInput>(null);
   const [focused, setFocused] = useState(false);
@@ -177,9 +180,9 @@ export function IdentityPill({
         onChangeText={onChangeName}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
-        placeholder="Display name"
+        placeholder={t.displayName}
         placeholderTextColor={MENU.text3}
-        accessibilityLabel="Display name"
+        accessibilityLabel={t.displayName}
         style={[
           TYPE.sans,
           {
@@ -196,7 +199,7 @@ export function IdentityPill({
         {...webBlurGuard}
         onPress={onToggle}
         accessibilityRole="button"
-        accessibilityLabel={focused ? 'Done editing display name' : 'Edit display name'}
+        accessibilityLabel={focused ? t.doneEditingName : t.editDisplayName}
         style={({ pressed }) => ({
           backgroundColor: focused ? MENU.gold : pressed ? MENU.fillHi : MENU.fill,
           borderRadius: 999,
@@ -217,7 +220,7 @@ export function IdentityPill({
             },
           ]}
         >
-          {focused ? 'DONE' : 'EDIT'}
+          {focused ? t.done : t.edit}
         </Text>
       </Pressable>
     </View>

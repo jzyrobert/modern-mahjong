@@ -1,6 +1,7 @@
-import { type DiscardComparisonResult, tileLabel } from '@mahjong/game-logic';
+import type { DiscardComparisonResult } from '@mahjong/game-logic';
 import { Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
+import { tileCode } from '../../i18n/tiles';
 import { Tile } from '../Tile';
 import { MENU, TYPE } from '../menu/theme';
 import { DANGER_LEVEL_META, formatDangerLevel } from './dangerHeatmapHelpers';
@@ -80,7 +81,7 @@ export function DiscardComparisonCard({
                   style={{ fontSize: 11, fontWeight: '800', color: row.accentColor }}
                   numberOfLines={1}
                 >
-                  {`${row.label} · ${tileLabel(row.metrics.tile)}`}
+                  {`${row.label} · ${tileCode(row.metrics.tile, locale)}`}
                 </Text>
                 <Text style={[TYPE.small, { color: MENU.text }]}>
                   {`${m.labelled(t.compareShantenCol, row.metrics.shanten)} · ${m.labelled(t.compareUkeireCol, row.metrics.ukeire)}`}

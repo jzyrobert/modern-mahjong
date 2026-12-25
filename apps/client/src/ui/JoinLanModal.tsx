@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
+import { useI18n } from '../i18n';
 import {
   addListener,
   isLanServerAvailable,
@@ -41,6 +42,7 @@ interface DiscoveredHost {
  * list is hidden and the user pastes the URL by hand, same as before.
  */
 export function JoinLanModal({ open, onClose, onJoin, defaultUrl = '' }: JoinLanModalProps) {
+  const { t } = useI18n();
   const [url, setUrl] = useState(defaultUrl);
   const [code, setCode] = useState('');
   const [hosts, setHosts] = useState<DiscoveredHost[]>([]);
@@ -85,12 +87,10 @@ export function JoinLanModal({ open, onClose, onJoin, defaultUrl = '' }: JoinLan
   }, [open, available]);
 
   return (
-    <Modal open={open} onClose={onClose} title="Join LAN match" maxWidth={420}>
+    <Modal open={open} onClose={onClose} title={t.joinLanMatch} maxWidth={420}>
       <View style={{ padding: 18, gap: 14 }}>
         <Text style={{ fontSize: 12, color: COLORS.ink3, lineHeight: 18, fontWeight: '600' }}>
-          {available
-            ? "Pick a nearby host below, or paste the host's URL + match code manually."
-            : "Get the host's URL and match code from whoever's hosting, then paste them in."}
+          {available ? t.joinLanPick : t.joinLanPaste}
         </Text>
 
         {available ? (
@@ -102,13 +102,13 @@ export function JoinLanModal({ open, onClose, onJoin, defaultUrl = '' }: JoinLan
         ) : null}
 
         <TextField
-          label="Host URL"
+          label={t.hostUrl}
           value={url}
           onChangeText={setUrl}
           placeholder="http://192.168.1.42:7777"
         />
         <TextField
-          label="Match code"
+          label={t.matchCode}
           value={code}
           onChangeText={(v) => setCode(v.toUpperCase())}
           placeholder="ABCDE"
@@ -117,12 +117,12 @@ export function JoinLanModal({ open, onClose, onJoin, defaultUrl = '' }: JoinLan
           autoCapitalize="characters"
         />
         <View style={{ flexDirection: 'row', gap: 8, justifyContent: 'flex-end', marginTop: 4 }}>
-          <GhostButton onPress={onClose}>Cancel</GhostButton>
+          <GhostButton onPress={onClose}>{t.cancel}</GhostButton>
           <PrimaryButton
             onPress={() => onJoin(url.trim(), code)}
             disabled={!url.trim() || code.length !== 5}
           >
-            Join match
+            {t.joinMatch}
           </PrimaryButton>
         </View>
       </View>
@@ -137,6 +137,7 @@ interface DiscoveryListProps {
 }
 
 function DiscoveryList({ hosts, onPick, currentUrl }: DiscoveryListProps) {
+  const { t } = useI18n();
   if (hosts.length === 0) {
     return (
       <View
@@ -149,10 +150,10 @@ function DiscoveryList({ hosts, onPick, currentUrl }: DiscoveryListProps) {
         }}
       >
         <Text style={{ fontSize: 11, fontWeight: '700', color: COLORS.ink3, letterSpacing: 0.6 }}>
-          NEARBY HOSTS
+          {t.nearbyHosts}
         </Text>
         <Text style={{ fontSize: 12, color: COLORS.ink3, fontWeight: '600', marginTop: 4 }}>
-          Scanning the local network… nothing yet.
+          {t.scanningHosts}
         </Text>
       </View>
     );
@@ -160,7 +161,7 @@ function DiscoveryList({ hosts, onPick, currentUrl }: DiscoveryListProps) {
   return (
     <View style={{ gap: 6 }}>
       <Text style={{ fontSize: 11, fontWeight: '700', color: COLORS.ink3, letterSpacing: 0.6 }}>
-        NEARBY HOSTS
+        {t.nearbyHosts}
       </Text>
       {hosts.map((h) => {
         const selected = currentUrl === h.url;
@@ -169,7 +170,7 @@ function DiscoveryList({ hosts, onPick, currentUrl }: DiscoveryListProps) {
             key={h.name}
             onPress={() => onPick(h)}
             accessibilityRole="button"
-            accessibilityLabel={`Pick host ${h.name}`}
+            accessibilityLabel={t.pickHost(h.name)}
             style={({ pressed }) => ({
               flexDirection: 'row',
               alignItems: 'center',

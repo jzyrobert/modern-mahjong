@@ -29,14 +29,3 @@ export const WIND_GLYPH: Record<Wind, string> = {
  * that doesn't shift with dealer rotation.
  */
 export const SEAT_WIND_GLYPH = ['東', '南', '西', '北'] as const;
-
-/**
- * English wind name, for the replay player (`replay/glassParts.tsx`),
- * which is English only. Match surfaces take `m.wind` from `useI18n()`.
- */
-export const WIND_NAME: Record<Wind, string> = {
-  E: 'East',
-  S: 'South',
-  W: 'West',
-  N: 'North',
-};

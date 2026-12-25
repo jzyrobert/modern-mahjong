@@ -157,7 +157,7 @@ test.describe('Wave 32 features: Beginner Course Finish bridge & 3-locale Learn 
     await learnCta.click();
     await expect(page).toHaveURL(/\/learn/, { timeout: 15_000 });
     await expect(page.getByTestId('course-title')).toBeVisible({ timeout: 15_000 });
-    await page.getByRole('button', { name: 'Course summary and guided hand' }).click();
+    await page.getByRole('button', { name: '課程總結與指導牌局' }).click();
 
     await expect(page.getByTestId('course-title')).toHaveText('課程完成');
     const nextSteps = page.getByTestId('course-finish-next-steps');

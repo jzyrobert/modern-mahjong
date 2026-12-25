@@ -99,7 +99,7 @@ const LOCALIZED_SHORTCUTS: Record<
     ],
     replay: [
       { keys: 'Space', description: '播放 / 暫停回放' },
-      { keys: '← / →', description: '後退 / 前進一幀' },
+      { keys: '← / →', description: '後退 / 前進一步' },
       { keys: '[ / ]', description: '跳至上一局 / 下一局書籤' },
     ],
   },
@@ -111,7 +111,7 @@ const LOCALIZED_SHORTCUTS: Record<
     ],
     replay: [
       { keys: 'Space', description: '播放 / 暂停回放' },
-      { keys: '← / →', description: '后退 / 前进一帧' },
+      { keys: '← / →', description: '后退 / 前进一步' },
       { keys: '[ / ]', description: '跳至上一局 / 下一局书签' },
     ],
   },

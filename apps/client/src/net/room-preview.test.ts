@@ -1,6 +1,7 @@
 import { DEFAULT_RULES } from '@mahjong/game-logic';
 import type { LobbySummary } from '@mahjong/protocol';
 import { describe, expect, it, vi } from 'vitest';
+import { i18nFor } from '../i18n';
 import { buildRoomPreviewUrl, fetchRoomPreview, formatRoomPreviewLabel } from './room-preview';
 
 const SAMPLE_LOBBY: LobbySummary = {
@@ -82,14 +83,11 @@ describe('net/room-preview', () => {
   });
 
   it('formats compact single-line room preview labels', () => {
-    expect(
-      formatRoomPreviewLabel(SAMPLE_LOBBY, {
-        open: 'Open',
-        inProgress: 'In progress',
-        hostFallback: 'Room',
-        faanUnit: 'faan',
-      }),
-    ).toBe('Alice · 2/4 · Open · 3 faan+ · East');
+    const en = i18nFor('en', 'cantonese');
+    expect(formatRoomPreviewLabel(SAMPLE_LOBBY, en)).toBe('Alice · 2/4 · Open · 3 faan+ · East');
+    expect(formatRoomPreviewLabel(SAMPLE_LOBBY, i18nFor('zh-HK', 'cantonese'))).toBe(
+      'Alice · 2/4 · 可加入 · 3 番+ · 東風圈',
+    );
 
     expect(
       formatRoomPreviewLabel(
@@ -102,12 +100,7 @@ describe('net/room-preview', () => {
           rules: { ...DEFAULT_RULES, faanMin: 0 },
           matchLength: 'endless',
         },
-        {
-          open: 'Open',
-          inProgress: 'In progress',
-          hostFallback: 'Room',
-          faanUnit: 'faan',
-        },
+        en,
       ),
     ).toBe('Room HKMNP · 4/4 · In progress');
   });
