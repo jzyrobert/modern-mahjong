@@ -281,7 +281,11 @@ export function HandTile({
       onStartShouldSetPanResponderCapture: () => false,
       onMoveShouldSetPanResponder: () => draggingRef.current,
       onMoveShouldSetPanResponderCapture: () => draggingRef.current,
-      onPanResponderTerminationRequest: () => !draggingRef.current,
+      // A browser also asks when the page scrolls under a finger that keeps
+      // still, as it can when the claim buttons close: that tap still counts.
+      // A finger that scrolls the page itself cancels the touch without asking.
+      onPanResponderTerminationRequest: (e) =>
+        !draggingRef.current && (e.nativeEvent as { type?: string }).type !== 'scroll',
 
       onPanResponderGrant: () => {
         movedRef.current = false;
