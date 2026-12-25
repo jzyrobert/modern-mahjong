@@ -33,8 +33,6 @@ const PW_PORT = process.env.PW_PORT ?? '4173';
  * and adjust the lists.
  */
 const SHARD_1_SPECS = [
-  // axe-core over every page and the main dialogs.
-  'accessibility.spec.ts',
   'claim-bar-options.spec.ts',
   'claim-announcement-toast.spec.ts',
   'claim-missed-toast.spec.ts',
@@ -77,13 +75,16 @@ const SHARD_2_SPECS = [
   'dialog-escape.spec.ts',
   // Installing the web app, redeploying it and opening it offline.
   'offline.spec.ts',
-  // 3D menu (~64 s) + 3D replay (~54 s) + 3D table gameplay/drag/hints (~397 s).
+  // 3D coaching bar (~80 s) + menu (~65 s) + replay (~70 s) + table gameplay/drag/hints (~243 s).
+  'three-coaching-bar.spec.ts',
   'three-menu.spec.ts',
   'three-replay.spec.ts',
   'three-table-gameplay.spec.ts',
 ];
 
 const SHARD_3_SPECS = [
+  // axe-core over every page and the main dialogs (~47 s).
+  'accessibility.spec.ts',
   'keyboard-access.spec.ts',
   'manual-sort-drag.spec.ts',
   'mobile-portrait.spec.ts',
