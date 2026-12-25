@@ -2,6 +2,7 @@ import {
   type AnyBotKind,
   type Bot,
   type BotTurnAction,
+  easyBot,
   heuristicBot,
   passiveBot,
   simpleBot,
@@ -1994,7 +1995,7 @@ export function botByKind(kind: SessionBotKind): Bot<AnyBotKind> {
     case 'heuristic':
       return heuristicBot;
     case 'passive':
-      return passiveBot;
+      return easyBot;
     case 'strong':
       return strongBot;
   }

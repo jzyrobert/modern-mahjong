@@ -1,4 +1,3 @@
-import * as gameLogic from '@mahjong/game-logic';
 import {
   type Action,
   DEFAULT_RULES,
@@ -36,6 +35,8 @@ import {
   strongBot,
   visibleTilesFromView,
 } from '../src/index.js';
+import * as plans from '../src/plans.js';
+import { claimState, tiles, turnState } from './table.js';
 
 const sTile = (
   suit: 'man' | 'pin' | 'sou',
@@ -318,103 +319,19 @@ describe('strongBot — strategy, defense & benchmark', () => {
     expect(a).toEqual(b);
   });
 
-  it('outperforms passiveBot across a deterministic 16-hand match with zero stalls', () => {
-    const seats: Record<Seat, Bot<AnyBotKind>> = {
-      0: strongBot,
-      1: passiveBot,
-      2: strongBot,
-      3: passiveBot,
-    };
-    let strongWins = 0;
-    let passiveWins = 0;
-    let draws = 0;
-
-    for (let handIdx = 0; handIdx < 16; handIdx++) {
-      let state = reduce(
-        emptyState(soloRulesFrom(DEFAULT_RULES)),
-        { t: 'startHand', seed: 1000 + handIdx, dealer: (handIdx % 4) as Seat },
-        1_700_000_000_000,
-      ).state;
-      let steps = 0;
-      while (state.phase !== 'resolved' && steps < 400) {
-        steps++;
-        if (state.phase === 'turn') {
-          runBotTurns(
-            () => state,
-            seats,
-            (action) => {
-              ({ state } = reduce(state, action, 1_700_000_000_000 + steps * 100));
-            },
-          );
-        } else if (state.phase === 'awaitingClaims' && state.pendingClaims) {
-          for (const seat of SEATS) {
-            if (state.phase !== 'awaitingClaims' || !state.pendingClaims) break;
-            if (seat === state.lastDiscard?.from) continue;
-            if (state.pendingClaims.submitted[seat] !== undefined) continue;
-            const claim = seats[seat].pickClaim({ state, seat });
-            ({ state } = reduce(
-              state,
-              { t: 'declareClaim', seat, claim },
-              1_700_000_000_000 + steps * 100,
-            ));
-          }
-          if (state.phase === 'awaitingClaims') {
-            ({ state } = reduce(state, { t: 'resolveClaims', nowMs: 1_700_000_999_000 }));
-          }
-        }
-      }
-      expect(state.phase).toBe('resolved');
-      assertTileConservation(state);
-      if (state.lastResult?.kind === 'win') {
-        if (state.lastResult.winner === 0 || state.lastResult.winner === 2) strongWins++;
-        else passiveWins++;
-      } else {
-        draws++;
-      }
-    }
-
-    expect(strongWins + passiveWins + draws).toBe(16);
-    expect(strongWins).toBeGreaterThan(passiveWins);
-  });
-
-  it('weighs each different discard of a 14-tile single-suit flush hand once', () => {
-    const flushHand14: Tile[] = [
-      sTile('man', 1, 0),
-      sTile('man', 2, 0),
-      sTile('man', 2, 1),
-      sTile('man', 3, 0),
-      sTile('man', 3, 1),
-      sTile('man', 4, 0),
-      sTile('man', 4, 1),
-      sTile('man', 5, 0),
-      sTile('man', 5, 1),
-      sTile('man', 6, 0),
-      sTile('man', 7, 0),
-      sTile('man', 7, 1),
-      sTile('man', 8, 0),
-      sTile('man', 9, 0),
-    ];
-    const state: GameState = {
-      ...emptyState({ ...DEFAULT_RULES, faanMin: 3 }),
-      phase: 'turn',
-      turn: 0,
-      hasDrawn: true,
-      drewThisTurn: true,
-      hands: { 0: flushHand14, 1: [], 2: [], 3: [] },
-      wall: new Array(36).fill(sTile('pin', 1)),
-    };
-    const searches = [
-      vi.spyOn(gameLogic, 'shanten'),
-      vi.spyOn(gameLogic, 'ukeire'),
-      vi.spyOn(gameLogic, 'gradeTenpaiHand'),
-    ];
-    const pick = strongBot.pickDiscard({ state, seat: 0 });
-    const calls = searches.map((spy) => spy.mock.calls.length);
+  it('looks at each plan once per different discard of a 14-tile single-suit hand', () => {
+    const state = turnState({ faanMin: 3 }, '12233445567789m');
+    const look = plans.missingFor;
+    const looks: string[] = [];
+    vi.spyOn(plans, 'missingFor').mockImplementation((plan, counts, ...rest) => {
+      looks.push(`${JSON.stringify(plan)} ${counts}`);
+      return look(plan, counts, ...rest);
+    });
+    strongBot.pickDiscard({ state, seat: 0 });
     vi.restoreAllMocks();
 
-    expect(pick).toBeDefined();
-    // The 14 tiles are 9 different ones, and no kind of search runs twice for any of them.
-    expect(Math.max(...calls)).toBe(9);
+    expect(looks.length).toBeGreaterThan(9);
+    expect(new Set(looks).size).toBe(looks.length);
   });
 
   it('steers toward extendedYaku patterns (無字 / 一條龍) when extendedYaku is enabled', () => {
@@ -522,23 +439,23 @@ describe('strongBot — strategy, defense & benchmark', () => {
   });
 
   it('prefers full double-suji middle tile over unprotected live tiles when folding', () => {
-    // Opponent seat 1 shows 2 exposed melds and discarded 1m + 7m -> 4m is double-suji safe
-    // (12 * 0.42 = 5.04), safer than every unprotected 2/4/6/8 tile in seat 0's 3-shanten hand.
+    // Opponent seat 1 shows 3 exposed melds and discarded 1m + 7m -> 4m is double-suji safe, unlike
+    // every other tile of seat 0's hand, which is too far from ready to win in the turns left.
     const hand14: Tile[] = [
       sTile('man', 2),
       sTile('man', 4),
       sTile('man', 6),
       sTile('man', 8),
-      sTile('pin', 2, 0),
-      sTile('pin', 2, 1),
+      sTile('pin', 2),
+      sTile('pin', 3),
       sTile('pin', 4),
       sTile('pin', 6),
       sTile('pin', 8),
       sTile('sou', 2),
       sTile('sou', 4),
       sTile('sou', 6),
-      sTile('sou', 8, 0),
-      sTile('sou', 8, 1),
+      sTile('sou', 7),
+      sTile('sou', 8),
     ];
     const state: GameState = {
       ...emptyState(DEFAULT_RULES),
@@ -871,7 +788,8 @@ describe('strongBot — strategy, defense & benchmark', () => {
     // Late wall (8 tiles left) against an opponent showing 2 exposed melds.
     // Hand: 123p 789p 456s 88s + 3m 5m 6m:
     //   - discard 6m -> genbutsu to all opponents (danger 0!), keeps tenpai (4 live waits on 4m)
-    //   - discard 3m -> unprotected live tile against open-meld threat (high danger!)
+    //   - discard 3m -> unprotected live tile against open-meld threat (high danger!), and no
+    //     better wait: every 7m is on the table, so 56m waits on the same 4m
     const hand14: Tile[] = [
       sTile('pin', 1),
       sTile('pin', 2),
@@ -905,9 +823,9 @@ describe('strongBot — strategy, defense & benchmark', () => {
         3: [],
       },
       discards: {
-        0: [],
-        1: [sTile('man', 6, 1)],
-        2: [sTile('man', 6, 2)],
+        0: [sTile('man', 7, 0), sTile('man', 7, 1)],
+        1: [sTile('man', 6, 1), sTile('man', 7, 2)],
+        2: [sTile('man', 6, 2), sTile('man', 7, 3)],
         3: [sTile('man', 6, 3)],
       },
       wall: new Array(8).fill(sTile('pin', 4)),
@@ -957,7 +875,7 @@ describe('strongBot — strategy, defense & benchmark', () => {
 
   it('rejects peng and chi opens that leave 0 live waits (dead hand) or occur on wall === 0', () => {
     // 1-shanten hand where peng on Z advances to tenpai on kanchan 4m (3m-5m),
-    // but all 4 copies of 4m are already in table discards (0 live waits)!
+    // but all 4 copies of 4m are already in table discards (0 live waits), and one draw is left!
     const pengDeadHand: Tile[] = [
       sTile('pin', 1),
       sTile('pin', 2),
@@ -990,12 +908,12 @@ describe('strongBot — strategy, defense & benchmark', () => {
         2: [sTile('man', 4, 2)],
         3: [sTile('man', 4, 3)],
       },
-      wall: new Array(24).fill(sTile('pin', 9)),
+      wall: new Array(4).fill(sTile('pin', 9)),
     };
     expect(strongBot.pickClaim({ state: pengDeadState, seat: 0 })).toEqual({ kind: 'pass' });
 
     // 1-shanten hand where chi 456p advances to tenpai on kanchan 2s (1s-3s),
-    // but all 4 copies of 2s are already discarded (0 live waits)!
+    // but all 4 copies of 2s are already discarded (0 live waits), again with one draw left!
     const chiDeadHand: Tile[] = [
       sTile('man', 1),
       sTile('man', 2),
@@ -1028,7 +946,7 @@ describe('strongBot — strategy, defense & benchmark', () => {
         2: [sTile('sou', 2, 2)],
         3: [sTile('sou', 2, 3)],
       },
-      wall: new Array(24).fill(sTile('pin', 9)),
+      wall: new Array(4).fill(sTile('pin', 9)),
     };
     expect(strongBot.pickClaim({ state: chiDeadState, seat: 0 })).toEqual({ kind: 'pass' });
 
@@ -1604,5 +1522,62 @@ describe('strongBot — strategy, defense & benchmark', () => {
       seat: 0,
       tile: hTile('Z', 0),
     });
+  });
+
+  it('declines its own kong when that takes away the only win worth the minimum', () => {
+    // All chows, closed and self-drawn, one of the last two 3s makes three faan. With the 1s set
+    // aside, the hand waits for a 2s and two faan.
+    const kong = (faanMin: 1 | 3) => {
+      const rest = {
+        deadWall: new Array(14).fill(sTile('pin', 9)),
+        discards: { 0: [], 1: [sTile('sou', 3, 0)], 2: [sTile('sou', 3, 1)], 3: [] },
+      };
+      const state = turnState({ faanMin }, '345678m567p11112s', rest);
+      return strongBot.pickTurnAction?.({ state, seat: 0 });
+    };
+    expect(kong(3)).toBeNull();
+    expect(kong(1)).toMatchObject({ t: 'declareGangConcealed' });
+  });
+
+  it('keeps a ready hand for the last discards, and plays safe once those are gone too', () => {
+    // Without the 9p the hand is ready for seven tiles. Seat 1 has thrown a 6s, so that is safer.
+    const throws = (wall: number) => {
+      const rest = {
+        wall: new Array(wall).fill(sTile('man', 1)),
+        discards: { 0: [], 1: [sTile('sou', 6, 3)], 2: [], 3: [] },
+      };
+      return strongBot.pickDiscard({
+        state: turnState({ faanMin: 3 }, '9p2234556677789s', rest),
+        seat: 0,
+      });
+    };
+    expect(throws(2)).toMatchObject({ suit: 'pin', rank: 9 });
+    expect(throws(0)).toMatchObject({ suit: 'sou', rank: 6 });
+  });
+
+  it('takes a chow only the way that keeps the hand on course for the minimum', () => {
+    // 3p goes into 1-2-3 for 一條龍; as 2-3-4 it leaves a hand worth two faan at best.
+    const rules = { faanMin: 3 as const, extendedYaku: true };
+    const state = claimState(rules, '3m12446789p4466s', '3p', 3);
+    const claim = strongBot.pickClaim({ state, seat: 0 });
+    expect(claim.kind).toBe('chi');
+    expect(claim.kind === 'chi' && claim.with.map((t) => t.kind === 'suit' && t.rank)).toEqual([
+      1, 2,
+    ]);
+  });
+
+  it('declines a kong that would open a ready hand below the minimum', () => {
+    // Closed, 中 and 東 make three faan on any 6m or 9m; opened, only a self-draw would do.
+    const ready = '78m555p99sEEEZZZ';
+    const seat = { dealer: 3 as const, prevailingWind: 'E' as const };
+    const state = claimState({ faanMin: 3 }, ready, '5p', 1, seat);
+    expect(strongBot.pickClaim({ state, seat: 0 })).toEqual({ kind: 'pass' });
+
+    const open = [{ kind: 'peng' as const, tiles: tiles('ZZZ'), from: 2 as const }];
+    const alreadyOpen = claimState({ faanMin: 1 }, '78m555p99sEEE', '5p', 1, {
+      ...seat,
+      melds: { 0: open, 1: [], 2: [], 3: [] },
+    });
+    expect(strongBot.pickClaim({ state: alreadyOpen, seat: 0 })).toEqual({ kind: 'gang' });
   });
 });

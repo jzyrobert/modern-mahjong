@@ -16,6 +16,7 @@ import {
   tileId,
   ukeire,
 } from '@mahjong/game-logic';
+import { nearestClaim, nearestDiscard } from './nearest.js';
 import { type BotTurnAction, strongBot } from './strong.js';
 import { type PublicPlayerView, publicViewOf, visibleTilesFromView } from './view.js';
 
@@ -84,8 +85,9 @@ export const simpleBot: Bot = {
 };
 
 /**
- * `heuristic`: discard chosen by the shared `rankDiscards` scorer in
- * `@mahjong/game-logic`. Lexicographic order:
+ * `heuristic`: heads for the nearest win. When the table asks for a minimum, that is the nearest
+ * hand worth enough faan (`nearestDiscard`, `nearestClaim`). Otherwise the discard comes from
+ * the shared `rankDiscards` scorer in `@mahjong/game-logic`, in lexicographic order:
  *
  *   1. lowest resulting shanten (the original heuristic)
  *   2. highest ukeire (count of distinct accepting faces) — keeps a
@@ -95,12 +97,13 @@ export const simpleBot: Bot = {
  *   4. tile safety (how many copies of this face are already in the
  *      discard pool — proxy for deal-in risk)
  *
- * Claims `chi` only if it strictly reduces shanten.
+ * and it claims `chi` only if that strictly reduces shanten.
  */
 export const heuristicBot: Bot = {
   kind: 'heuristic',
   pickDiscard(view) {
     const { state, seat } = view;
+    if (state.rules.faanMin > 0) return nearestDiscard(state, seat);
     const hand = state.hands[seat];
     const exposed = state.melds[seat].length;
     const ranked = rankDiscards({
@@ -121,6 +124,7 @@ export const heuristicBot: Bot = {
     const { state, seat } = view;
     if (!state.lastDiscard) return { kind: 'pass' };
     if (canDeclareWin(state, seat)) return { kind: 'hu' };
+    if (state.rules.faanMin > 0) return nearestClaim(state, seat);
     const legal = legalClaimsFor(state, seat);
 
     if (legal.includes('gang') && shouldClaimGang(state, seat)) return { kind: 'gang' };
@@ -135,9 +139,8 @@ export const heuristicBot: Bot = {
 };
 
 /**
- * `passive`: the disconnect stand-in. Discards the most recently drawn
- * tile (the last one in the hand). Designed to do as little harm as
- * possible to the absent player's hand.
+ * Discards the most recently drawn tile (the last one in the hand), as for
+ * a player whose turn ran out. `easyBot` and `standInBot` build on it.
  *
  * Claims behaviour: flips a coin. ~50 % of the time it walks the
  * standard priority chain (hu > gang > peng), otherwise it passes. A
@@ -182,10 +185,27 @@ export const standInBot: Bot = {
   pickClaim: ({ state, seat }) => ({ kind: canDeclareWin(state, seat) ? 'hu' : 'pass' }),
 };
 
+/**
+ * The Easy level. One turn in three it throws the tile it just drew, like `passiveBot`, and
+ * otherwise the most isolated one, so its hand comes together slowly. It never misses a win.
+ */
+export const easyBot: Bot = {
+  kind: 'passive',
+  pickDiscard(view) {
+    const { state, seat } = view;
+    const drawn = passiveBot.pickDiscard(view);
+    return passiveCoinFlip(state, seat, drawn) < 1 / 3 ? drawn : simpleBot.pickDiscard(view);
+  },
+  pickClaim(view) {
+    if (canDeclareWin(view.state, view.seat)) return { kind: 'hu' };
+    return passiveBot.pickClaim(view);
+  },
+};
+
 export const bots: Record<BotKind, Bot> = {
   simple: simpleBot,
   heuristic: heuristicBot,
-  passive: passiveBot,
+  passive: easyBot,
 };
 
 export const allBots: Record<AnyBotKind, Bot<AnyBotKind>> = {
@@ -291,81 +311,6 @@ function bestPostDiscardEval(
   return { shanten: bestShanten, ukeire: Math.max(0, bestUkeire) };
 }
 
-/**
- * Check whether opening the hand with `claimKind` on `claimedTile` still keeps
- * `state.rules.faanMin` realistically reachable. When `faanMin === 0`, any
- * open hand can win. When `faanMin > 0`, opening forfeits `門前清` (+1) and
- * concealed-only special shapes, so we require either guaranteed yakuhai faan
- * or a coherent open yaku path (flush / all-triplets / all-sequences).
- */
-function openClaimMeetsFaanStrategy(
-  state: GameState,
-  seat: Seat,
-  claimKind: 'chi' | 'peng' | 'gang',
-  claimedTile: Tile,
-  remainingHand: readonly Tile[],
-): boolean {
-  const faanMin = state.rules.faanMin;
-  if (faanMin === 0) return true;
-
-  const yakuhaiCtx = {
-    dealer: state.dealer,
-    prevailingWind: state.prevailingWind,
-    seat,
-  };
-  const melds = state.melds[seat];
-  let guaranteedFaan = 0;
-  for (const m of melds) {
-    if (m.kind !== 'chi' && m.tiles[0] && isYakuhaiFace(m.tiles[0], yakuhaiCtx)) {
-      guaranteedFaan += 1;
-    }
-  }
-  const newIsYakuhai = claimKind !== 'chi' && isYakuhaiFace(claimedTile, yakuhaiCtx);
-  if (newIsYakuhai) guaranteedFaan += 1;
-  if (guaranteedFaan >= faanMin) return true;
-
-  // Flush (混一色 3 / 清一色 7): all melds + claimed tile share at most one suit,
-  // and the remaining concealed hand is predominantly that suit + honors.
-  const meldTiles = [...melds.flatMap((m) => m.tiles), claimedTile];
-  const meldSuits = new Set(
-    meldTiles.filter((t) => t.kind === 'suit').map((t) => (t as { suit: string }).suit),
-  );
-  if (meldSuits.size <= 1) {
-    const targetSuit = [...meldSuits][0];
-    const suitMatches = remainingHand.filter(
-      (t) => t.kind === 'honor' || (targetSuit !== undefined && t.suit === targetSuit),
-    ).length;
-    if (
-      remainingHand.length === 0 ||
-      (targetSuit !== undefined && suitMatches >= Math.ceil(remainingHand.length * 0.7)) ||
-      (targetSuit === undefined && remainingHand.every((t) => t.kind === 'honor'))
-    ) {
-      return true;
-    }
-  }
-
-  // 對對和 (3 faan): only compatible when no chi exists and this isn't chi.
-  if (claimKind !== 'chi' && melds.every((m) => m.kind !== 'chi') && faanMin <= 3) {
-    // Require at least 2 pairs/triplets remaining or an existing peng/gang so
-    // we don't chase 對對和 from a pure-sequence hand.
-    const counts = new Map<string, number>();
-    for (const t of remainingHand) {
-      const k = t.kind === 'suit' ? `s:${t.suit}:${t.rank}` : `h:${t.honor}`;
-      counts.set(k, (counts.get(k) ?? 0) + 1);
-    }
-    let pairsOrTrips = 0;
-    for (const c of counts.values()) if (c >= 2) pairsOrTrips++;
-    if (melds.length > 0 || pairsOrTrips >= 2) return true;
-  }
-
-  // 平和 (1 faan): only compatible with chi when faanMin === 1.
-  if (claimKind === 'chi' && faanMin === 1 && melds.every((m) => m.kind === 'chi')) {
-    return true;
-  }
-
-  return false;
-}
-
 function shouldClaimPeng(state: GameState, seat: Seat): boolean {
   if (!state.lastDiscard) return false;
   const tile = state.lastDiscard.tile;
@@ -375,7 +320,6 @@ function shouldClaimPeng(state: GameState, seat: Seat): boolean {
   const before = shanten({ hand, exposedMelds: exposed, ...specialRules });
 
   const after = removeOneFace(removeOneFace(hand, tile), tile);
-  if (!openClaimMeetsFaanStrategy(state, seat, 'peng', tile, after)) return false;
 
   const visible = collectVisibleTiles(state, seat);
   const evalAfter = bestPostDiscardEval(after, exposed + 1, specialRules, visible);
@@ -399,7 +343,6 @@ function shouldClaimGang(state: GameState, seat: Seat): boolean {
   const before = shanten({ hand, exposedMelds: exposed, ...specialRules });
 
   const after = removeOneFace(removeOneFace(removeOneFace(hand, tile), tile), tile);
-  if (!openClaimMeetsFaanStrategy(state, seat, 'gang', tile, after)) return false;
 
   // Exposed gang removes 3 tiles and draws 1 replacement from the dead wall,
   // leaving `after` (effective 13 tiles before replacement). Avoid breaking a
@@ -436,7 +379,6 @@ function pickChiIfImproving(state: GameState, seat: Seat): Claim | undefined {
     const bTile = hand.find((t) => t.kind === 'suit' && t.suit === tile.suit && t.rank === b);
     if (!aTile || !bTile) continue;
     const after = removeOneFace(removeOneFace(hand, aTile), bTile);
-    if (!openClaimMeetsFaanStrategy(state, seat, 'chi', tile, after)) continue;
     // Simulate the mandatory discard after chi so we compare 13-effective-tile
     // post-discard shanten against 13-effective-tile pre-claim shanten.
     const evalAfter = bestPostDiscardEval(after, exposed + 1, specialRules, visible);

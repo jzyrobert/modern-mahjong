@@ -72,6 +72,16 @@ export async function waitForDealSettled(page: Page) {
   await page.waitForTimeout(300);
 }
 
+/** Wait for the user's draw cue, passing on whatever the bots throw in the meantime. */
+export async function waitForDrawCue(page: Page) {
+  const pass = page.getByRole('button', { name: 'Pass' });
+  await expect(async () => {
+    // Dispatched, because at a few fps a real click can outlast its actionability checks.
+    if (await pass.isVisible()) await pass.dispatchEvent('click', undefined, { timeout: 1_000 });
+    await expect(page.getByTestId('wall-draw-next')).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 60_000 });
+}
+
 /**
  * The camera rig has eased to rest since `t0` (page `performance.now()`,
  * taken before the action that moves it): at least one live step after

@@ -733,6 +733,8 @@ function withTestScript(seat: Seat, fallback: Bot<AnyBotKind>): Bot<AnyBotKind> 
         const found = view.state.hands[view.seat].find((t) => sameFace(t, target));
         if (found) return found;
       }
+      // Lessons count on an unscripted seat throwing the tile it just drew.
+      if (globalThis.__MAHJONG_TUTORIAL_FORCE_PASS__) return passiveBot.pickDiscard(view);
       return fallback.pickDiscard(view);
     },
     pickClaim(view) {
@@ -740,9 +742,9 @@ function withTestScript(seat: Seat, fallback: Bot<AnyBotKind>): Bot<AnyBotKind> 
       const target = script?.claims?.shift();
       if (target) return target;
       // Tutorials default every bot to "pass" on unscripted claim
-      // windows. `passiveBot.pickClaim` flips a coin and will peng /
-      // gang / hu if it can — fine for live solo play, fatal for a
-      // walkthrough whose state predicates assume the engineered
+      // windows. An Easy bot flips a coin and will peng / gang if it
+      // can, and takes any win — fine for live solo play, fatal for
+      // a walkthrough whose state predicates assume the engineered
       // discard is the next thing that lands. The lesson explicitly
       // scripts every claim that should fire; everything else is a
       // pass.

@@ -46,13 +46,15 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   (`totalCount`/`hasMore`), `CLOUD_REPLAY_SORTS` (`recent`/`views`/`faan`),
   `cloudReplayMetaResponseSchema`, `cloudReplayDeleteResponseSchema`
   (optional `deleteToken`), & compact `delta-v1` cloud replay schema).
-- `packages/bots` — opponent strategies (incl. rules-aware `strongBot`
-  with suji, turn-recency, special-hand 7-pairs/13-orphans, wait-shape,
-  critical-threat flush defense, `gradeTenpaiHand` push/fold & claim
-  discipline, concealed/added kong tenpai preservation & `搶槓` safety,
-  low-wall endgame folding & `海底`/`河底`
-  calibration, guarded by `test/calibration.test.ts` incl. 16-hand 4-wind
-  `一雀` & 12-hand `classic-3faan` `strongBot` vs `heuristicBot` stress suites).
+- `packages/bots` — opponent strategies. `plans.ts` lists the shapes that reach
+  `faanMin` and how many tiles each still needs; `heuristicBot` heads for
+  the nearest one (`nearest.ts`), `strongBot` weighs them all by chance to
+  win, payout & danger (`outlook.ts`, `opponents.ts`) and keeps its own kong
+  & `搶槓` checks. `easyBot` is the Easy level; `standInBot`
+  plays for absent players and must stay harmless. `test/calibration.test.ts`
+  plays the levels against each other from the same deals (`duel` in
+  `test/table.ts`): a few dozen hands prove little, so re-measure over
+  thousands before retuning a constant.
 - `packages/match-session` — engine wrapper used by both the server and
   the solo client transport; owns versioned snapshot / restore
   (`snapshotVersion: 1` via `migrateMatchSessionSnapshot`), `resetMatch`,

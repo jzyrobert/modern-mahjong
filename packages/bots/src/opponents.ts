@@ -1,0 +1,101 @@
+import { SEATS, type Seat, faceKey } from '@mahjong/game-logic';
+import { FACES, FIRST_HONOR, countFaces } from './plans.js';
+import type { PublicPlayerView } from './view.js';
+
+/*
+ * What the table gives away about the other three hands. The numbers are averages over hands the
+ * bots played against each other, compared with what the hidden hands really held.
+ */
+
+/** Chance that a ready player finds a winning tile within a go-around. */
+const FINISH_CHANCE = 0.25;
+
+/** Chance that a ready player waits on a tile with 0, 1, 2 or 3 copies left to be seen. */
+const HONOR_WAIT = [0, 0.004, 0.02, 0.06];
+const SUIT_WAIT = [0.015, 0.04, 0.065, 0.1];
+
+/**
+ * How readily tiles are thrown, against the average one: honors with 1, 2 or more copies left to be
+ * seen, and number tiles by how far they are from the edge. Whoever draws one of the last copies
+ * has little use for it. A table that asks for five faan plays for flushes and keeps its honors.
+ */
+const HONOR_THROWN = [0, 1.6, 1.6, 1.4];
+const EDGE_THROWN = [1.1, 0.95, 0.7];
+const HONOR_THROWN_FLUSH = [0, 2.4, 1.2, 0.45];
+const EDGE_THROWN_FLUSH = [1.1, 1.1, 1.05];
+
+/** Chance that one of the others wins within the go-around that starts `later` turns from now. */
+export function endChance(pub: PublicPlayerView, later: number): number {
+  let goesOn = 1;
+  for (const s of SEATS) {
+    if (s !== pub.seat) goesOn *= 1 - FINISH_CHANCE * readyChance(pub, s, later + 0.5);
+  }
+  return 1 - goesOn;
+}
+
+/** Chance that `seat` is one tile from winning, `later` go-arounds from now. */
+function readyChance(pub: PublicPlayerView, seat: Seat, later: number): number {
+  const { faanMin } = pub.rules;
+  const goAround = (70 - pub.wallRemaining) / 4 + later;
+  const start = faanMin >= 3 ? -6.3 : -4.3 - 0.3 * faanMin;
+  const perMeld = faanMin >= 5 ? 0.5 : 0.85;
+  const odds = Math.exp(start + 0.3 * goAround + perMeld * pub.melds[seat].length);
+  return Math.min(0.85, odds / (1 + odds));
+}
+
+/** How readily the others throw each face, against the average tile. */
+export function throwRates({ rules }: PublicPlayerView, live: Uint8Array): number[] {
+  const flushes = rules.faanMin >= 5;
+  const honors = flushes ? HONOR_THROWN_FLUSH : HONOR_THROWN;
+  const numbers = flushes ? EDGE_THROWN_FLUSH : EDGE_THROWN;
+  return Array.from(live, (left, face) => {
+    if (face >= FIRST_HONOR) return honors[Math.min(3, left)]!;
+    const rank = face % 9;
+    return numbers[Math.min(rank, 8 - rank, 2)]! * (left < 3 ? 1.4 : 1);
+  });
+}
+
+/** Chance that throwing each face lets another player win on it. */
+export function dangers(pub: PublicPlayerView, live: Uint8Array): number[] {
+  const safe = new Array<number>(FACES).fill(1);
+  for (const s of SEATS) {
+    if (s === pub.seat) continue;
+    const ready = readyChance(pub, s, 0);
+    const thrown = countFaces(pub.discards[s]);
+    const lastTurn = pub.discardOrder.map((d) => d.from).lastIndexOf(s);
+    const passed = countFaces(pub.discardOrder.slice(lastTurn + 1).map((d) => d.tile));
+    const flush = flushSuit(pub, s);
+    for (let f = 0; f < FACES; f++) {
+      if (passed[f]! > 0) continue;
+      let wait = waitChance(f, live[f]!, thrown);
+      if (flush !== null && f < FIRST_HONOR) wait *= Math.floor(f / 9) === flush ? 2.5 : 0.3;
+      safe[f]! *= 1 - ready * wait;
+    }
+  }
+  return safe.map((s) => 1 - s);
+}
+
+/** Chance that a ready player waits on `face`, given the copies left and what they threw. */
+function waitChance(face: number, left: number, thrown: Uint8Array): number {
+  const copies = Math.min(3, left);
+  let chance = HONOR_WAIT[copies]!;
+  if (face < FIRST_HONOR) {
+    const rank = face % 9;
+    const fromEdge = Math.min(rank, 8 - rank);
+    chance = SUIT_WAIT[copies]! * (fromEdge === 0 ? 0.65 : fromEdge === 1 ? 0.9 : 1.05);
+    // Two-sided waits on this tile also win on the ones three away, which they threw.
+    const below = rank < 3 || thrown[face - 3]! > 0;
+    const above = rank > 5 || thrown[face + 3]! > 0;
+    if (below && above) chance *= 0.5;
+  }
+  return thrown[face]! > 0 ? chance * 0.12 : chance;
+}
+
+/** The suit a player is visibly collecting, when the table's minimum makes a flush likely. */
+function flushSuit(pub: PublicPlayerView, seat: Seat): number | null {
+  const melds = pub.melds[seat];
+  if (pub.rules.faanMin < 3 || melds.length < 2) return null;
+  const faces = melds.flatMap((m) => m.tiles).map(faceKey);
+  const suits = new Set(faces.filter((f) => f < FIRST_HONOR).map((f) => Math.floor(f / 9)));
+  return suits.size === 1 ? [...suits][0]! : null;
+}
