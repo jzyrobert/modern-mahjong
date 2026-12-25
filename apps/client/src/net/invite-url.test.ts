@@ -48,7 +48,8 @@ describe('invite-url', () => {
     expect(buildInviteUrl({ kind: 'lan', hostUrl, code: 'ABCDE' }, 'ABCDE')).toBe(
       'http://192.168.1.42:7777/match?code=ABCDE',
     );
-    expect(buildInviteUrl({ kind: 'online', code: 'ABCDE' }, 'ABCDE')).toMatch(/\/\?join=ABCDE$/);
+    const online = { kind: 'online', host: 'https://server.test', code: 'ABCDE' } as const;
+    expect(buildInviteUrl(online, 'ABCDE')).toMatch(/\/\?join=ABCDE$/);
     expect(buildLanInviteUrl(' ', 'ABCDE')).toBe('');
   });
 });

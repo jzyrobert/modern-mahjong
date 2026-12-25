@@ -8,6 +8,7 @@ import worker, {
 } from '../src/index.js';
 import { resetReplayRateLimits } from '../src/replays.js';
 import { resetStatsRateLimits, resetStatsSummaryCache } from '../src/stats.js';
+import { TABLE } from './replayTable.js';
 
 const SECRET_SENTINEL = 'SUPER_SECRET_INTERNAL_TOKEN_98765 at /srv/private/db.ts:42';
 
@@ -60,6 +61,7 @@ function sampleReplayBody(): string {
         endedAt: 1_700_000_010_000,
         durationMs: 10_000,
         handsPlayed: 1,
+        ...TABLE,
       },
       frames: [{ seq: 0, ts: 0, state: { phase: 'waiting' }, events: [] }],
       bookmarks: [],

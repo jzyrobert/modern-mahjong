@@ -36,6 +36,7 @@ import {
   simulateDiscardOutcome,
 } from '@mahjong/game-logic';
 import type { Locale } from '../../i18n';
+import { shareOrigin } from '../../net/origin';
 
 export interface CalculatorPreset {
   id: 'full-flush' | 'small-three-dragons' | 'big-three-dragons' | 'thirteen-orphans';
@@ -236,8 +237,6 @@ export type CalculatorEvaluation =
       /** Tenpai quality grade for 13-tile tenpai hands (`mode === 'waiting' && shanten === 0`). */
       tenpaiGrade?: TenpaiQualityGrade;
     };
-
-const DEFAULT_PUBLIC_ORIGIN = 'https://modern-mahjong.pages.dev';
 
 /** Count copies of each tile face across concealed tiles, exposed melds, and optional winning tile. */
 export function countTileFaceCopies(
@@ -637,15 +636,7 @@ export function buildCalculatorShareUrl(
   context?: Partial<CalculatorContext>,
   origin?: string,
 ): string {
-  const base =
-    origin && /^https?:\/\//i.test(origin.trim())
-      ? origin.trim().replace(/\/+$/, '')
-      : typeof window !== 'undefined' &&
-          window.location?.origin &&
-          /^https?:\/\//i.test(window.location.origin)
-        ? window.location.origin.replace(/\/+$/, '')
-        : DEFAULT_PUBLIC_ORIGIN;
-  return `${base}${buildCalculatorPath(notation, context)}`;
+  return `${shareOrigin(origin)}${buildCalculatorPath(notation, context)}`;
 }
 
 /**

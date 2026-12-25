@@ -5,6 +5,7 @@ import { safeStorage } from '../safeStorage';
 import { UNLIMITED_FRAMES, decodeCloudReplayPayloadResult } from './cloud';
 import { serializeReplayEnvelope } from './exportFile';
 import { gunzip } from './gunzip';
+import { repairHeader } from './repairHeader';
 import type { ReplayEnvelope, ReplayHeader, ReplayRecord } from './types';
 
 /**
@@ -67,7 +68,12 @@ function readIndex(): Index {
     if (parsed.version !== 1 || !Array.isArray(parsed.headers)) {
       return { version: 1, headers: [] };
     }
-    return parsed as Index;
+    const headers = parsed.headers
+      .filter((h) => typeof h === 'object' && h !== null)
+      .map(repairHeader)
+      // The id of a shared replay can name one of the library's own keys.
+      .filter((h) => ![INDEX_KEY, RESERVE_KEY].includes(recordKey(h.id)));
+    return { version: 1, headers };
   } catch {
     return { version: 1, headers: [] };
   }
@@ -94,8 +100,10 @@ export function loadRecord(id: string): ReplayRecord | null {
     const raw = safeStorage.getItem(recordKey(id));
     if (!raw) return null;
     const parsed = decodeEnvelope(raw);
+    if (!parsed) return null;
     // Records saved by older builds carry player ids that must not be exported or shared.
-    return parsed ? { ...parsed.record, header: dropReplayPlayerIds(parsed.record.header) } : null;
+    const header = repairHeader(dropReplayPlayerIds(parsed.record.header));
+    return { ...parsed.record, header };
   } catch {
     return null;
   }

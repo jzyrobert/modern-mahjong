@@ -1,12 +1,11 @@
 import { isValidMatchCode } from '@mahjong/protocol';
 import type { JoinInfo } from './join-info';
+import { shareOrigin } from './origin';
 
 export interface InviteQuery {
   kind: 'join' | 'spectate';
   code: string;
 }
-
-const DEFAULT_PUBLIC_ORIGIN = 'https://modern-mahjong.pages.dev';
 
 /**
  * Parse `?join=<CODE>` or `?spectate=<CODE>` from a URL search string.
@@ -40,17 +39,14 @@ export function parseInviteQuery(search: string): InviteQuery | null {
 
 /**
  * Build a shareable one-tap invite URL for an online room (`/?join=<CODE>`).
- * Uses the active browser origin on web (when http/https) and falls back to
- * the canonical public web origin on native builds.
  */
 export function buildOnlineInviteUrl(
   code: string,
   opts?: { origin?: string | undefined; spectate?: boolean | undefined },
 ): string {
   const normalized = code.trim().toUpperCase();
-  const base = resolveInviteOrigin(opts?.origin);
   const key = opts?.spectate ? 'spectate' : 'join';
-  return `${base}/?${key}=${encodeURIComponent(normalized)}`;
+  return `${shareOrigin(opts?.origin)}/?${key}=${encodeURIComponent(normalized)}`;
 }
 
 /**
@@ -67,18 +63,4 @@ export function buildInviteUrl(joinInfo: JoinInfo | null, code: string): string 
   return joinInfo?.kind === 'lan'
     ? buildLanInviteUrl(joinInfo.hostUrl, code)
     : buildOnlineInviteUrl(code);
-}
-
-function resolveInviteOrigin(explicit?: string): string {
-  if (explicit && /^https?:\/\//i.test(explicit.trim())) {
-    return explicit.trim().replace(/\/+$/, '');
-  }
-  if (
-    typeof window !== 'undefined' &&
-    window.location?.origin &&
-    /^https?:\/\//i.test(window.location.origin)
-  ) {
-    return window.location.origin.replace(/\/+$/, '');
-  }
-  return DEFAULT_PUBLIC_ORIGIN;
 }

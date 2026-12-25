@@ -116,7 +116,7 @@ export function useWireRouter({
           }
           const join = reconnectInfoRef.current;
           if (m.reconnectToken && join && join.kind !== 'solo') {
-            setReconnectToken(join.code, m.reconnectToken);
+            setReconnectToken(join, m.reconnectToken);
           }
           // Tutorial sessions don't tee into the replay library —
           // saving them would pollute the user's saved-matches list

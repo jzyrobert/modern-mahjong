@@ -54,10 +54,11 @@ describe('a browser that blocks site data', () => {
   it('keeps a seat token and the running solo match until the page closes', async () => {
     blockSiteData();
     const tokens = await import('./net/reconnect-token');
-    tokens.setReconnectToken('ABCDE', 'secret');
-    expect(tokens.getReconnectToken('ABCDE')).toBe('secret');
-    tokens.clearReconnectToken('ABCDE');
-    expect(tokens.getReconnectToken('ABCDE')).toBeUndefined();
+    const room = { kind: 'online', host: 'https://server.test', code: 'ABCDE' } as const;
+    tokens.setReconnectToken(room, 'secret');
+    expect(tokens.getReconnectToken(room)).toBe('secret');
+    tokens.clearReconnectToken(room);
+    expect(tokens.getReconnectToken(room)).toBeUndefined();
 
     const solo = await import('./state/solo-persist');
     const { emptyState } = await import('@mahjong/game-logic');

@@ -33,6 +33,7 @@ import {
   resetReplayRateLimits,
   resetReplayUploadDedupCache,
 } from '../src/replays.js';
+import { TABLE } from './replayTable.js';
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
 const SCHEMA_SQL = readFileSync(
@@ -87,6 +88,7 @@ function sampleReplayEnvelope(overrides: Record<string, unknown> = {}) {
         endedAt: 1_700_000_060_000,
         durationMs: 60_000,
         handsPlayed: 2,
+        ...TABLE,
         engineVersion: '0.1.0',
       },
       frames: [
@@ -576,6 +578,7 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
           endedAt: 1_700_000_090_000,
           durationMs: 90_000,
           handsPlayed: 3,
+          ...TABLE,
         },
         frames: [
           {
@@ -1054,6 +1057,7 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
           endedAt: 1_700_000_045_000,
           durationMs: 45_000,
           handsPlayed: 3,
+          ...TABLE,
           localDisplayName: '陳大文',
         },
         frames: [
@@ -1270,6 +1274,7 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
             endedAt: 1_700_000_030_000,
             durationMs: 30_000,
             handsPlayed: 3,
+            ...TABLE,
           },
           frames: [
             {
@@ -1305,6 +1310,7 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
           endedAt: 1_700_000_060_000,
           durationMs: 60_000,
           handsPlayed: 4,
+          ...TABLE,
         },
         frames: [],
         bookmarks: [{ seq: 0, kind: 'hand-start', label: 'East 1' }],
@@ -1340,6 +1346,7 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
             endedAt: 1_700_000_020_000,
             durationMs: 20_000,
             handsPlayed: 2,
+            ...TABLE,
           },
           frames: [],
           bookmarks: [],
@@ -1367,6 +1374,7 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
             endedAt: 1_700_000_010_000,
             durationMs: 10_000,
             handsPlayed: 1,
+            ...TABLE,
           },
           frames: [],
           bookmarks: [],
@@ -1496,6 +1504,7 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
             endedAt: 1_700_000_020_000,
             durationMs: 20_000,
             handsPlayed: 2,
+            ...TABLE,
           },
           frames: [],
           frameMeta: [
@@ -1528,6 +1537,7 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
             endedAt: 1_700_000_040_000,
             durationMs: 40_000,
             handsPlayed: 4,
+            ...TABLE,
           },
           frames: [],
           bookmarks: [],

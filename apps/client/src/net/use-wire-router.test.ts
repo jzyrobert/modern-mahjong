@@ -134,9 +134,8 @@ describe('useWireRouter', () => {
 
   it('routes state updates, stores reconnectToken for online rooms, and skips tokens for solo', async () => {
     const { transport, emit } = createMockTransport();
-    const reconnectInfoRef: { current: JoinInfo | null } = {
-      current: { kind: 'online', code: 'ABCDE' },
-    };
+    const join = { kind: 'online', host: 'https://server.test', code: 'ABCDE' } as const;
+    const reconnectInfoRef: { current: JoinInfo | null } = { current: join };
     const lastMeaningfulClaimRef = { current: 0 };
     const teardown = vi.fn();
 
@@ -155,7 +154,7 @@ describe('useWireRouter', () => {
 
     expect(useGame.getState().you).toBe(1);
     expect(useGame.getState().state).toEqual(state);
-    expect(getReconnectToken('ABCDE')).toBe('tok-secret-1');
+    expect(getReconnectToken(join)).toBe('tok-secret-1');
     expect(useRecorder.getState().draft?.header.matchCode).toBe('ABCDE');
     expect(saveSoloSnapshotMock).not.toHaveBeenCalled();
 
@@ -171,7 +170,7 @@ describe('useWireRouter', () => {
       emit({ t: 'state', state, you: 0, reconnectToken: 'ignored-solo-token' });
     });
     expect(saveSoloSnapshotMock).toHaveBeenCalled();
-    expect(getReconnectToken('SOLO')).toBeUndefined();
+    expect(Object.values({ ...sessionStorage })).toEqual(['tok-secret-1']);
   });
 
   it('saves the hand results of a solo match along with its state', async () => {
@@ -228,7 +227,7 @@ describe('useWireRouter', () => {
     const { transport, emit } = createMockTransport();
     await mount({
       transport,
-      reconnectInfoRef: { current: { kind: 'online', code: 'ABCDE' } },
+      reconnectInfoRef: { current: { kind: 'online', host: 'https://server.test', code: 'ABCDE' } },
       lastMeaningfulClaimRef: { current: 0 },
       claimRaceWindowMs: 4_000,
       teardown: vi.fn(),
@@ -294,7 +293,7 @@ describe('useWireRouter', () => {
     const { transport, emit } = createMockTransport();
     await mount({
       transport,
-      reconnectInfoRef: { current: { kind: 'online', code: 'ABCDE' } },
+      reconnectInfoRef: { current: { kind: 'online', host: 'https://server.test', code: 'ABCDE' } },
       lastMeaningfulClaimRef: { current: 0 },
       claimRaceWindowMs: 4_000,
       teardown: vi.fn(),
@@ -328,7 +327,7 @@ describe('useWireRouter', () => {
   it('triggers sound cues, draw animation, auto-discard suppression, and claim announcements on delta', async () => {
     const { transport, emit } = createMockTransport();
     const reconnectInfoRef: { current: JoinInfo | null } = {
-      current: { kind: 'online', code: 'ROOM1' },
+      current: { kind: 'online', host: 'https://server.test', code: 'ROOM1' },
     };
     const lastMeaningfulClaimRef = { current: 0 };
 
@@ -398,7 +397,7 @@ describe('useWireRouter', () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { transport, emit } = createMockTransport();
     const reconnectInfoRef: { current: JoinInfo | null } = {
-      current: { kind: 'online', code: 'ROOM2' },
+      current: { kind: 'online', host: 'https://server.test', code: 'ROOM2' },
     };
     const lastMeaningfulClaimRef = { current: Date.now() };
     const teardown = vi.fn();
@@ -455,7 +454,9 @@ describe('useWireRouter', () => {
 
       await mount({
         transport,
-        reconnectInfoRef: { current: { kind: 'online', code: 'ROOM3' } },
+        reconnectInfoRef: {
+          current: { kind: 'online', host: 'https://server.test', code: 'ROOM3' },
+        },
         lastMeaningfulClaimRef: { current: 0 },
         claimRaceWindowMs: 5_000,
         teardown,
@@ -474,11 +475,12 @@ describe('useWireRouter', () => {
   it('treats an error as a refused join only while the server has not sent the match', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const onRefused = vi.fn();
+    const online = { kind: 'online', host: 'https://server.test', code: 'ROOM4' } as const;
     const join = async (kind: 'online' | 'solo') => {
       const { transport, emit } = createMockTransport();
       await mount({
         transport,
-        reconnectInfoRef: { current: kind === 'solo' ? { kind } : { kind, code: 'ROOM4' } },
+        reconnectInfoRef: { current: kind === 'solo' ? { kind } : online },
         lastMeaningfulClaimRef: { current: 0 },
         claimRaceWindowMs: 5_000,
         teardown: vi.fn(),
@@ -506,7 +508,7 @@ describe('useWireRouter', () => {
   it('stores typed recentFrames on mid-hand spectator join and immediately seeds Spectator DVR', async () => {
     const { transport, emit } = createMockTransport();
     const reconnectInfoRef: { current: JoinInfo | null } = {
-      current: { kind: 'online', code: 'SPEC1' },
+      current: { kind: 'online', host: 'https://server.test', code: 'SPEC1' },
     };
 
     await mount({

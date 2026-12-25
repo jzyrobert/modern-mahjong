@@ -461,7 +461,10 @@ test('library: filled rows are glass and delete confirms in a glass sheet', asyn
 
 test('a shared replay offers to save a copy, and puts it in the library', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  const record = buildReplayFixture({ seed: 5, hands: 1 });
+  const { header, ...rest } = buildReplayFixture({ seed: 5, hands: 1 });
+  // The header is whatever the uploader sent: here with the name of the library's own list
+  // for an id, and without the scores that the home screen adds up.
+  const record = { ...rest, header: { ...header, id: 'index', finalScoreboard: undefined } };
   await page.route(/\/replays\/shared-5$/, (route) =>
     route.fulfill({ json: { id: 'shared-5', payload: { version: 1, record } } }),
   );
@@ -478,4 +481,7 @@ test('a shared replay offers to save a copy, and puts it in the library', async 
 
   await page.getByRole('button', { name: '← Library' }).click();
   await expect(page.getByRole('button', { name: /^Open replay from / })).toHaveCount(1);
+
+  await page.goto('/');
+  await expect(page.getByText(/^1 saved/)).toBeVisible();
 });

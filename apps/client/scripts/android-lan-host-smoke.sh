@@ -7,8 +7,9 @@
 #      for the waiting room.
 #   2. Reaches the phone's embedded server through `adb forward`, loads the
 #      web client from it, and keeps a WebSocket open without saying
-#      anything, as a guest does while thinking. The phone's screen has to
-#      stay on meanwhile: the match stops with it.
+#      anything, as a guest does while thinking. A second guest announces a
+#      message larger than the phone's memory, which may not end the match.
+#      The phone's screen has to stay on meanwhile: the match stops with it.
 #   3. Leaves the match on the phone, which has to tell the guest.
 #
 # The unit tests in `packages/match-session/test/host-bridge.test.ts` mock the

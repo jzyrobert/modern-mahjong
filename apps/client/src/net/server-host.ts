@@ -1,11 +1,30 @@
 import Constants from 'expo-constants';
+import { isLanHostname } from './origin';
+
+/**
+ * The server a link asks for, if it is on this machine or its network. Any
+ * other could be a stranger's, and the server in use learns the player's id.
+ */
+function serverFromLink(): string | null {
+  if (typeof window === 'undefined' || typeof window.location === 'undefined') return null;
+  const server = new URLSearchParams(window.location.search).get('serverUrl');
+  if (!server) return null;
+  try {
+    const { hostname } = new URL(server);
+    const local = ['localhost', '127.0.0.1'].includes(hostname) || isLanHostname(hostname);
+    return local ? server : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Resolve the online-match server URL with this precedence:
  * 1. **Web only** — `?serverUrl=…` query string. Used by the
  *    Playwright multi-player e2e (`apps/client/e2e/online-multi-
  *    player.spec.ts`) to point the browser at an in-process test
- *    server. Native has no URL bar so this is a no-op there.
+ *    server. Only takes a local server; see `serverFromLink`.
+ *    Native has no URL bar so this is a no-op there.
  * 2. `EXPO_PUBLIC_SERVER_URL` — runtime env, baked at build time but
  *    overridable via `.env`. CI sets this from a GitHub secret;
  *    local dev can override per-shell. Wins over the static
@@ -26,10 +45,8 @@ import Constants from 'expo-constants';
  *    or with `adb reverse tcp:8787 tcp:8787` configured.
  */
 export function resolveServerHost(): string {
-  if (typeof window !== 'undefined' && typeof window.location !== 'undefined') {
-    const fromQuery = new URLSearchParams(window.location.search).get('serverUrl');
-    if (fromQuery) return fromQuery;
-  }
+  const fromLink = serverFromLink();
+  if (fromLink) return fromLink;
   if (process.env.EXPO_PUBLIC_SERVER_URL) return process.env.EXPO_PUBLIC_SERVER_URL;
   const hostUri = Constants.expoConfig?.hostUri;
   if (hostUri) {

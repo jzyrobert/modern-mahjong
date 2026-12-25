@@ -859,9 +859,12 @@ const cloudReplayBodySchema = z
           handsPlayed: z.number().int().min(0),
           engineVersion: z.string().max(32).optional(),
           localDisplayName: z.string().max(64).optional(),
-          localSeat: viewerSchema.optional(),
-          players: z.record(z.string(), z.unknown()).optional(),
-          finalScoreboard: seatRecord(z.number()).optional(),
+          // Released apps can't open their home screen once a replay without these is saved.
+          localSeat: viewerSchema,
+          players: seatRecord(
+            z.object({ displayName: z.string(), isBot: z.boolean() }).passthrough().nullable(),
+          ),
+          finalScoreboard: seatRecord(z.number()),
           rules: ruleConfigSchema.optional(),
         })
         .passthrough(),

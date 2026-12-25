@@ -7,6 +7,7 @@ import {
 } from '../src/replays.js';
 import { handleStats, resetStatsSummaryCache } from '../src/stats.js';
 import { MIGRATIONS, type SqliteDb, applyMigrations, d1Over, openDb, startD1 } from './d1.js';
+import { TABLE } from './replayTable.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const START = 1_700_000_000_000;
@@ -31,6 +32,7 @@ function envelope(title: string, faan: number | null = null, extra: object = {})
         endedAt: START + 60_000,
         durationMs: 60_000,
         handsPlayed: 2,
+        ...TABLE,
       },
       frames: [
         { seq: 0, ts: 0, state: { phase: 'turn' }, events: [] },
