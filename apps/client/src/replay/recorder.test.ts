@@ -1,20 +1,21 @@
 import type { Event as EngineEvent, GameState, HandResult, Seat, Tile } from '@mahjong/game-logic';
 import { emptyState } from '@mahjong/game-logic';
 import type { ServerMessage } from '@mahjong/protocol';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { computeVisibleSeqs } from './playback';
 import { useRecorder } from './recorder';
 import { listHeaders, loadRecord } from './storage';
+import { winnerOf } from './winner';
 
 const SAMPLE_TILE: Tile = { kind: 'suit', suit: 'man', rank: 1, copy: 0 };
 
 function makeState(over: Partial<GameState> = {}): GameState {
-  return { ...emptyState(), ...over };
+  return { ...emptyState(), phase: 'turn', ...over };
 }
 
 function init() {
   return {
-    state: makeState(),
+    state: emptyState(),
     you: 0 as Seat | 'spectator',
     matchCode: 'AAAA',
     joinKind: 'solo' as const,
@@ -201,6 +202,178 @@ describe('replay recorder', () => {
     useRecorder.getState().finalizeMatch(true, 50);
     const headers = listHeaders();
     expect(headers[0]!.handsPlayed).toBe(2);
+  });
+
+  describe('a match worth keeping', () => {
+    const drawn = { t: 'drawn-game', reason: 'wall-empty' } as const;
+    const resolved = (over: Partial<GameState> = {}) =>
+      makeState({ phase: 'resolved', lastResult: { kind: 'draw', reason: 'wall-empty' }, ...over });
+    /** Record a hand, after which seat 0 stands at `score`, the way the wire router does. */
+    const playHand = (seed: number, score: number) => {
+      const { onDelta, saveHand } = useRecorder.getState();
+      const scoreboard = { 0: score, 1: -score, 2: 0, 3: 0 };
+      onDelta([{ t: 'handStarted', seed }], makeState({ seed }));
+      saveHand(true, 50);
+      onDelta([drawn], resolved({ seed, scoreboard }));
+      saveHand(true, 50);
+    };
+    /** What a closed tab, a reload or a killed app leaves behind. */
+    const losePage = () => useRecorder.setState({ draft: null, savedThisMatch: false });
+    const saved = () => listHeaders().map((h) => [h.handsPlayed, h.finalScoreboard[0]]);
+
+    it('is in the library from the end of its first hand on', () => {
+      const { startMatch, onDelta, saveHand } = useRecorder.getState();
+      startMatch(init());
+      onDelta([{ t: 'handStarted', seed: 1 }], makeState({ seed: 1 }));
+      saveHand(true, 50);
+      expect(listHeaders()).toEqual([]);
+      onDelta([drawn], resolved({ seed: 1 }));
+      saveHand(false, 50);
+      expect(listHeaders()).toEqual([]);
+      saveHand(true, 50);
+      expect(saved()).toEqual([[1, 0]]);
+      playHand(2, 8);
+      expect(saved()).toEqual([[2, 8]]);
+    });
+
+    it('is written once per hand, and not again when the player leaves right after one', () => {
+      useRecorder.getState().startMatch(init());
+      playHand(1, 8);
+      const setItem = vi.spyOn(Storage.prototype, 'setItem');
+      useRecorder.getState().saveHand(true, 50);
+      useRecorder.getState().finalizeMatch(true, 50);
+      expect(setItem).not.toHaveBeenCalled();
+      setItem.mockRestore();
+      expect(saved()).toEqual([[1, 8]]);
+    });
+
+    it('stays one replay when the page is lost and the match goes on', () => {
+      vi.useFakeTimers({ now: 1_000_000 });
+      const { startMatch, onDelta, finalizeMatch } = useRecorder.getState();
+      startMatch(init());
+      vi.advanceTimersByTime(60_000);
+      playHand(1, 8);
+      onDelta([{ t: 'handStarted', seed: 2 }], makeState({ seed: 2 }));
+      losePage();
+      vi.advanceTimersByTime(86_400_000);
+
+      const inSecondHand = makeState({ seed: 2, turn: 3, scoreboard: { 0: 8, 1: -8, 2: 0, 3: 0 } });
+      startMatch({ ...init(), state: inSecondHand });
+      expect(useRecorder.getState().savedThisMatch).toBe(true);
+      vi.advanceTimersByTime(30_000);
+      onDelta([drawn], resolved({ seed: 2, scoreboard: { 0: 8, 1: -8, 2: 0, 3: 0 } }));
+      playHand(3, 20);
+      finalizeMatch(true, 50);
+      vi.useRealTimers();
+
+      expect(saved()).toEqual([[3, 20]]);
+      // The day in between was not spent playing.
+      expect(listHeaders()[0]!.durationMs).toBe(90_000);
+      const { frames } = loadRecord(listHeaders()[0]!.id)!;
+      expect(frames.map((f) => f.seq)).toEqual(frames.map((_, i) => i));
+    });
+
+    it.each([
+      ['another room', { matchCode: 'BBBB' }],
+      ['another seat', { you: 2 as Seat }],
+      ['a new match', { state: emptyState() }],
+    ])('is not continued by %s', (_, other) => {
+      useRecorder.getState().startMatch(init());
+      playHand(1, 8);
+      losePage();
+      useRecorder.getState().startMatch({ ...init(), state: makeState({ seed: 2 }), ...other });
+      expect(useRecorder.getState().draft?.frames).toHaveLength(1);
+      playHand(2, 0);
+      expect(saved()).toEqual([
+        [1, 0],
+        [1, 8],
+      ]);
+    });
+
+    it('is not continued after the player left it', () => {
+      useRecorder.getState().startMatch(init());
+      playHand(1, 8);
+      useRecorder.getState().finalizeMatch(true, 50);
+      useRecorder.getState().startMatch({ ...init(), state: makeState({ seed: 2 }) });
+      expect(useRecorder.getState().draft?.frames).toHaveLength(1);
+    });
+
+    it('is left out when it never got past the waiting room', () => {
+      const { startMatch, onDelta, finalizeMatch } = useRecorder.getState();
+      startMatch(init());
+      onDelta([{ t: 'rulesChanged', rules: emptyState().rules }], emptyState());
+      finalizeMatch(true, 50);
+      expect(listHeaders()).toEqual([]);
+    });
+
+    describe('followed by a rematch', () => {
+      const rules = { ...emptyState().rules, matchLength: 'east' as const };
+      /** The fourth and last dealer of an East match. */
+      const lastDeal = { rules, dealer: 3, roundStartDealer: 0 } as const;
+      const players = { 0: { displayName: 'Alice', isBot: false }, 1: null, 2: null, 3: null };
+      const firstHand = makeState({ rules, seed: 9 });
+
+      const finishMatch = () => {
+        useRecorder.getState().startMatch({ ...init(), rules, players });
+        const { onDelta, saveHand } = useRecorder.getState();
+        const lastResult: HandResult = {
+          kind: 'win',
+          winner: 0,
+          from: 3,
+          tile: SAMPLE_TILE,
+          selfDraw: false,
+          faan: 3,
+          breakdown: [],
+        };
+        const scoreboard = { 0: 8, 1: 0, 2: 0, 3: -8 };
+        onDelta([{ t: 'handStarted', seed: 4 }], makeState({ ...lastDeal, seed: 4 }));
+        const { kind: _, winner, ...win } = lastResult;
+        onDelta(
+          [{ t: 'won', seat: winner, ...win }],
+          resolved({ ...lastDeal, seed: 4, lastResult, scoreboard }),
+        );
+        saveHand(true, 50);
+      };
+
+      it('keeps its own result, and the rematch gets a replay of its own', () => {
+        finishMatch();
+        const { splitAtRematch, onDelta, finalizeMatch } = useRecorder.getState();
+        splitAtRematch(firstHand, true, 50);
+        onDelta([{ t: 'handStarted', seed: 9 }], firstHand);
+        finalizeMatch(true, 50);
+
+        expect(saved()).toEqual([
+          [1, 0],
+          [1, 8],
+        ]);
+        expect(listHeaders().map((h) => winnerOf(h)?.seat)).toEqual([undefined, 0]);
+        expect(listHeaders().map((h) => h.players[0]?.displayName)).toEqual(['Alice', 'Alice']);
+        const [rematch] = listHeaders();
+        expect(loadRecord(rematch!.id)!.frames.map((f) => f.state.phase)).toEqual([
+          'waiting',
+          'turn',
+        ]);
+      });
+
+      it('is not continued by the rematch after a reload', () => {
+        finishMatch();
+        losePage();
+        useRecorder.getState().startMatch({ ...init(), state: firstHand });
+        expect(useRecorder.getState().draft?.frames).toHaveLength(1);
+      });
+
+      it('is still the same match while the result is on the table or the host makes it longer', () => {
+        finishMatch();
+        const { draft, splitAtRematch, onDelta } = useRecorder.getState();
+        const atResult = draft!.frames.at(-1)!.state;
+        splitAtRematch({ ...atResult }, true, 50);
+        const longer = { ...atResult, rules: { ...rules, matchLength: 'full' as const } };
+        splitAtRematch(longer, true, 50);
+        onDelta([{ t: 'rulesChanged', rules: longer.rules }], longer);
+        splitAtRematch(makeState({ rules: longer.rules, seed: 5 }), true, 50);
+        expect(useRecorder.getState().draft!.header.id).toBe(draft!.header.id);
+      });
+    });
   });
 
   it('buffers 200+ deltas in O(N) without cloning the buffer and isolates saved snapshots', () => {

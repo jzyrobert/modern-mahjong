@@ -48,7 +48,7 @@ function storeInFull(records: ReplayRecord[]): void {
 }
 
 function startMatch(): void {
-  const state = emptyState();
+  const state = { ...emptyState(), phase: 'turn' as const };
   useRecorder
     .getState()
     .startMatch({ state, you: 0, matchCode: 'AAAA', joinKind: 'solo', rules: state.rules });

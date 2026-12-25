@@ -73,6 +73,8 @@ export function useWireRouter({
   const recorderOnDelta = useRecorder((s) => s.onDelta);
   const recorderOnState = useRecorder((s) => s.onState);
   const recorderOnLobby = useRecorder((s) => s.onLobby);
+  const recorderSplitAtRematch = useRecorder((s) => s.splitAtRematch);
+  const recorderSaveHand = useRecorder((s) => s.saveHand);
 
   useEffect(() => {
     if (!transport) return;
@@ -131,6 +133,8 @@ export function useWireRouter({
             });
             recorderStarted = true;
           } else if (recorderStarted) {
+            const { autoRecordReplays, replayQuota } = useGame.getState().settings;
+            recorderSplitAtRematch(m.state, autoRecordReplays, replayQuota);
             recorderOnState(m.state);
           }
           break;
@@ -138,9 +142,10 @@ export function useWireRouter({
         case 'delta': {
           setState(m.state);
           appendEvents(m.events);
+          const { you, lobby, settings } = useGame.getState();
+          recorderSplitAtRematch(m.state, settings.autoRecordReplays, settings.replayQuota);
           recorderOnDelta(m.events, m.state);
           if (useTutorial.getState().active === null) {
-            const { you, lobby } = useGame.getState();
             statsOnEvents(reconnectInfoRef.current, m.events, m.state, you, lobby?.players ?? []);
           }
           // Suppress the draw popup for any seat whose `drew` is
@@ -233,7 +238,11 @@ export function useWireRouter({
           pushChat({ from: m.from, text: m.text, ts: m.ts });
           return;
       }
-      if (isStateUpdate) persistSoloIfActive(reconnectInfoRef.current, transport);
+      if (isStateUpdate) {
+        persistSoloIfActive(reconnectInfoRef.current, transport);
+        const { autoRecordReplays, replayQuota } = useGame.getState().settings;
+        recorderSaveHand(autoRecordReplays, replayQuota);
+      }
     });
   }, [
     transport,
@@ -250,6 +259,8 @@ export function useWireRouter({
     recorderOnState,
     recorderOnDelta,
     recorderOnLobby,
+    recorderSplitAtRematch,
+    recorderSaveHand,
     reconnectInfoRef,
     lastMeaningfulClaimRef,
     claimRaceWindowMs,

@@ -1,11 +1,18 @@
-import type { Event as EngineEvent, GameState, Seat } from '@mahjong/game-logic';
+import {
+  type Event as EngineEvent,
+  type GameState,
+  type Seat,
+  emptyState,
+} from '@mahjong/game-logic';
+import { isMatchComplete } from '@mahjong/match-session';
 import type { ServerMessage } from '@mahjong/protocol';
 import { create } from 'zustand';
 import { getDisplayName, newRandomId } from '../identity';
+import { safeStorage } from '../safeStorage';
 import { deriveBookmarks } from './bookmarks';
 import { ENGINE_VERSION } from './engineVersion';
 import { samePosition } from './samePosition';
-import { listHeaders, restoreReserve, saveRecord } from './storage';
+import { listHeaders, loadRecord, restoreReserve, saveRecord } from './storage';
 import type {
   ReplayFrame,
   ReplayHeader,
@@ -24,27 +31,40 @@ import { announceUnsavedReplay } from './unsavedNotice';
  *
  * Persistence model:
  *
- *  - `saveExplicit()` writes a snapshot at the moment of press. The
- *    on-disk record reflects state at save time, plus everything that
- *    arrives between save and teardown.
- *  - `finalizeMatch()` (auto-record OR savedThisMatch) writes one
- *    last time on tear-down so the library always has the final
- *    scoreboard.
+ *  - `saveExplicit()` writes the match so far at the moment of press.
+ *  - `saveHand()` (auto-record OR savedThisMatch) writes it again at the
+ *    end of each hand, so closing the app costs at most the hand in play.
+ *  - `finalizeMatch()` (same condition) writes one last time on
+ *    tear-down.
  *
- * We deliberately don't rewrite the on-disk record on every delta —
- * a 4-hand match produces ~300 deltas, each one would re-stringify
- * the entire growing frame list (multi-MB after a few hands), which
- * adds up to seconds of jank on the WebSocket message hot path.
+ * We deliberately don't rewrite the on-disk record on every delta:
+ * each write encodes the whole match again, which takes some 0.1 s after
+ * 16 hands on a desktop machine and several times that on a phone.
  *
- * If neither trigger fires, the draft is discarded on tear-down — no
+ * If no trigger fires, the draft is discarded on tear-down — no
  * disk usage from a session the user didn't ask to keep.
  */
+
+/** Id of the saved recording whose match has not ended, for a reload to go on with. */
+const OPEN_KEY = 'mj.replay.v1.open';
 
 interface ActiveDraft {
   header: ReplayHeader;
   frames: ReplayFrame[];
   /** Wall-clock at frame[0]; `frame.ts` is offset from this. */
   startWallClock: number;
+  /** How many of the frames the library holds. */
+  savedFrames: number;
+}
+
+interface MatchInit {
+  state: GameState;
+  you: Seat | 'spectator';
+  matchCode: string;
+  joinKind: ReplayJoinKind;
+  rules: GameState['rules'];
+  /** Who sits where, if no lobby message is going to tell. */
+  players?: ReplayHeader['players'];
 }
 
 interface RecorderStore {
@@ -52,14 +72,9 @@ interface RecorderStore {
   /** True after the user pressed "Save this match" in this match. */
   savedThisMatch: boolean;
 
-  /** Begin a new draft from the first `state` message of a match. */
-  startMatch: (init: {
-    state: GameState;
-    you: Seat | 'spectator';
-    matchCode: string;
-    joinKind: ReplayJoinKind;
-    rules: GameState['rules'];
-  }) => void;
+  /** Begin a draft from the first `state` message of a match, or go on with the
+   *  recording of that match which a closed or reloaded page left in the library. */
+  startMatch: (init: MatchInit) => void;
 
   /** Append a delta frame. Called for every inbound `'delta'` message. */
   onDelta: (events: EngineEvent[], state: GameState) => void;
@@ -68,26 +83,29 @@ interface RecorderStore {
    *  a reconnect. Appends a frame only if play went on in the meantime. */
   onState: (state: GameState) => void;
 
+  /** Call before adding `next`: if that starts a rematch, close the recording of
+   *  the finished match and begin one for the new match. */
+  splitAtRematch: (next: GameState, autoRecord: boolean, quota: number) => void;
+
   /** Refresh the per-seat player meta from a lobby message. */
   onLobby: (lobby: ServerMessage & { t: 'lobby' }) => void;
 
   /** User hit "Save this match" — persist the current draft and mark saved. */
   saveExplicit: (quota: number) => boolean;
 
+  /** Persist the draft if the last frame ended a hand and autoRecord OR explicit
+   *  save asks for it. Silent when there is no room: `finalizeMatch` reports that. */
+  saveHand: (autoRecord: boolean, quota: number) => void;
+
   /** Discard a previously-saved replay (user changed their mind). */
   discardThisMatch: () => void;
 
-  /** Match teardown — persist if autoRecord OR explicit save, then clear. */
+  /** Match teardown — persist if autoRecord OR explicit save, then clear. A match
+   *  that never left the waiting room is not worth keeping. */
   finalizeMatch: (autoRecord: boolean, quota: number) => void;
 }
 
-function emptyHeader(init: {
-  state: GameState;
-  you: Seat | 'spectator';
-  matchCode: string;
-  joinKind: ReplayJoinKind;
-  rules: GameState['rules'];
-}): ReplayHeader {
+function emptyHeader(init: MatchInit): ReplayHeader {
   const now = Date.now();
   return {
     id: newRandomId(),
@@ -98,7 +116,7 @@ function emptyHeader(init: {
     durationMs: 0,
     localSeat: init.you,
     localDisplayName: getDisplayName(),
-    players: { 0: null, 1: null, 2: null, 3: null },
+    players: init.players ?? { 0: null, 1: null, 2: null, 3: null },
     finalScoreboard: { ...init.state.scoreboard },
     handsPlayed: 0,
     engineVersion: ENGINE_VERSION,
@@ -120,6 +138,29 @@ function missedEvents(prev: GameState, state: GameState): EngineEvent[] {
     }
   }
   return events;
+}
+
+/** Nothing but a rematch follows a finished match. */
+function isRematch(prev: GameState, next: GameState): boolean {
+  return isMatchComplete(prev) && !samePosition(prev, next);
+}
+
+/** Drop the link to the recording of a match that nobody is going back to. */
+export function forgetOpenRecording(): void {
+  safeStorage.removeItem(OPEN_KEY);
+}
+
+/** The recording in the library that `init` goes on with, or null. */
+function openRecording(init: MatchInit): ReplayRecord | null {
+  const id = safeStorage.getItem(OPEN_KEY);
+  if (id === null || init.state.phase === 'waiting') return null;
+  const record = loadRecord(id);
+  const last = record?.frames.at(-1);
+  if (!record || !last || isRematch(last.state, init.state)) return null;
+  const { matchCode, joinKind, localSeat } = record.header;
+  const sameSeat =
+    matchCode === init.matchCode && joinKind === init.joinKind && localSeat === init.you;
+  return sameSeat ? record : null;
 }
 
 function finalize(draft: ActiveDraft): ReplayRecord {
@@ -146,12 +187,32 @@ function finalize(draft: ActiveDraft): ReplayRecord {
   };
 }
 
+function write(draft: ActiveDraft, quota: number): boolean {
+  if (!saveRecord(finalize(draft), quota)) return false;
+  draft.savedFrames = draft.frames.length;
+  safeStorage.setItem(OPEN_KEY, draft.header.id);
+  return true;
+}
+
 export const useRecorder = create<RecorderStore>((set, get) => ({
   draft: null,
   savedThisMatch: false,
 
   startMatch: (init) => {
     restoreReserve();
+    const open = openRecording(init);
+    if (open) {
+      const { header, frames } = open;
+      // Time spent away from the match is not part of its length.
+      const startWallClock = Date.now() - frames.at(-1)!.ts;
+      set({
+        draft: { header, frames, startWallClock, savedFrames: frames.length },
+        savedThisMatch: true,
+      });
+      get().onState(init.state);
+      return;
+    }
+    forgetOpenRecording();
     const startWallClock = Date.now();
     const header = emptyHeader(init);
     const frame0: ReplayFrame = {
@@ -161,7 +222,7 @@ export const useRecorder = create<RecorderStore>((set, get) => ({
       events: [],
     };
     set({
-      draft: { header, frames: [frame0], startWallClock },
+      draft: { header, frames: [frame0], startWallClock, savedFrames: 0 },
       savedThisMatch: false,
     });
   },
@@ -189,6 +250,16 @@ export const useRecorder = create<RecorderStore>((set, get) => ({
     get().onDelta(missedEvents(last.state, state), state);
   },
 
+  splitAtRematch: (next, autoRecord, quota) => {
+    const cur = get().draft;
+    const last = cur?.frames.at(-1);
+    if (!cur || !last || !isRematch(last.state, next)) return;
+    const { localSeat: you, matchCode, joinKind, players } = cur.header;
+    get().finalizeMatch(autoRecord, quota);
+    const { rules } = next;
+    get().startMatch({ state: emptyState(rules), you, matchCode, joinKind, rules, players });
+  },
+
   onLobby: (lobby) => {
     const cur = get().draft;
     if (!cur) return;
@@ -206,23 +277,35 @@ export const useRecorder = create<RecorderStore>((set, get) => ({
   saveExplicit: (quota) => {
     const cur = get().draft;
     if (!cur) return false;
-    const ok = saveRecord(finalize(cur), quota);
+    const ok = write(cur, quota);
     set({ savedThisMatch: ok });
     return ok;
+  },
+
+  saveHand: (autoRecord, quota) => {
+    const cur = get().draft;
+    if (!cur || !(autoRecord || get().savedThisMatch)) return;
+    const handEnded = cur.frames.at(-1)?.events.some((e) => e.t === 'won' || e.t === 'drawn-game');
+    if (handEnded && cur.frames.length > cur.savedFrames) write(cur, quota);
   },
 
   discardThisMatch: () => {
     // The on-disk record stays in the library — the user can still
     // reach it from /replays. "Discard" just flips the in-match flag
-    // so finalizeMatch won't auto-rewrite on teardown.
+    // so nothing more of it is written.
+    forgetOpenRecording();
     set({ savedThisMatch: false });
   },
 
   finalizeMatch: (autoRecord, quota) => {
     const cur = get().draft;
-    if (cur && (autoRecord || get().savedThisMatch) && !saveRecord(finalize(cur), quota)) {
-      announceUnsavedReplay(listHeaders().some((h) => h.id === cur.header.id));
+    const played = cur !== null && cur.frames.at(-1)?.state.phase !== 'waiting';
+    if (played && (autoRecord || get().savedThisMatch) && cur.frames.length > cur.savedFrames) {
+      if (!write(cur, quota)) {
+        announceUnsavedReplay(listHeaders().some((h) => h.id === cur.header.id));
+      }
     }
+    forgetOpenRecording();
     set({ draft: null, savedThisMatch: false });
   },
 }));

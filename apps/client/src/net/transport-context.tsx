@@ -20,7 +20,7 @@ import {
 } from 'react';
 import { AppState } from 'react-native';
 import { getDisplayName, getPlayerId } from '../identity';
-import { useRecorder } from '../replay/recorder';
+import { forgetOpenRecording, useRecorder } from '../replay/recorder';
 import { useGame } from '../state/game';
 import { usePersonalStats } from '../state/personal-stats';
 import { type SoloSnapshot, clearSoloSnapshot } from '../state/solo-persist';
@@ -447,6 +447,7 @@ export function TransportProvider({ children }: { children: ReactNode }) {
       }
       recordJoin({ kind: 'solo' });
       clearSoloSnapshot();
+      forgetOpenRecording();
       // Force every bot to `passive` for the duration of the lesson —
       // a heuristic bot might claim or self-draw mid-walkthrough,
       // which would invalidate the script's predicates. The user's
