@@ -94,9 +94,14 @@ export const robbingKongLesson: Lesson = {
       id: 'discard',
       caption: {
         title: 'Take your first turn',
-        body: 'Tap the White-dragon tile at the end of your hand. That leaves you waiting on 3-dots — and seat 1 already has a peng of 3-dots (the meld showing below their seat label). When seat 1 promotes that peng to a gang, the rob window opens.',
+        body: 'Tap the Green dragon (發) at the end of your hand. That leaves you waiting on 3-dots — and seat 1 already has a peng of 3-dots (the meld showing below their seat label). When seat 1 promotes that peng to a gang, the rob window opens.',
       },
       targetId: 'own-hand',
+      onlyDiscard: {
+        tile: { kind: 'honor', honor: 'F', copy: 0 },
+        otherwise:
+          'Keep that tile: this lesson is about the wait you get without the Green dragon (發). Tap that one, at the end of your hand.',
+      },
       completedWhen: (state) => (state.discards[0]?.length ?? 0) >= 1,
     },
     {

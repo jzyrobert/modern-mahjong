@@ -60,7 +60,7 @@ beforeEach(() => {
   });
   useTutorial.setState({
     active: null,
-    lastNudge: null,
+    wrongDiscard: false,
     justCompleted: null,
     dismissedTutorialSeed: null,
   });
@@ -325,5 +325,41 @@ describe('useTutorial: setupBeforeStep hook', () => {
     // Should not throw — the helper short-circuits on null engine state.
     expect(() => useTutorial.getState().begin(TEST_LESSON_ID)).not.toThrow();
     expect(hook).not.toHaveBeenCalled();
+  });
+});
+
+describe('useTutorial: onlyDiscard', () => {
+  const steps: Lesson['steps'] = [
+    {
+      id: 'discard',
+      caption: { title: '', body: '' },
+      onlyDiscard: { tile: makeTile(9), otherwise: 'not that one' },
+    },
+    { id: 'next', caption: { title: '', body: '' } },
+  ];
+
+  it('refuses any other face until the right one, and anything goes outside the step', () => {
+    registerTestLesson({
+      id: TEST_LESSON_ID,
+      title: 'test',
+      blurb: '',
+      seed: 0,
+      dealer: 0,
+      botScripts: {},
+      steps,
+    });
+    const { allowDiscard, begin, advance } = useTutorial.getState();
+    expect(allowDiscard(makeTile(1))).toBe(true);
+
+    begin(TEST_LESSON_ID);
+    expect(allowDiscard(makeTile(1))).toBe(false);
+    expect(useTutorial.getState().wrongDiscard).toBe(true);
+    expect(allowDiscard(makeTile(9, 2))).toBe(true);
+    expect(useTutorial.getState().wrongDiscard).toBe(false);
+
+    allowDiscard(makeTile(1));
+    advance();
+    expect(useTutorial.getState().wrongDiscard).toBe(false);
+    expect(allowDiscard(makeTile(1))).toBe(true);
   });
 });

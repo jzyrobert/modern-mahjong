@@ -813,7 +813,8 @@ export const SCORING_RULES: ScoringRule[] = [
     english: 'Blessing of heaven',
     faan: 13,
     category: 'blessing',
-    description: 'Dealer wins on the opening 14-tile self-draw — before anyone has discarded.',
+    description:
+      'Dealer wins on the opening 14-tile self-draw — before anyone has discarded or declared a meld.',
     example: {
       concealed: VANILLA_CONCEALED,
       melds: [],
@@ -826,7 +827,7 @@ export const SCORING_RULES: ScoringRule[] = [
     faan: 13,
     category: 'blessing',
     description:
-      'Non-dealer wins on the dealer’s very first discard — before any other tile has been pitched.',
+      'Non-dealer wins on the dealer’s very first discard — before anyone has declared a meld.',
     example: {
       concealed: VANILLA_CONCEALED,
       melds: [],
@@ -839,7 +840,7 @@ export const SCORING_RULES: ScoringRule[] = [
     faan: 13,
     category: 'blessing',
     description:
-      'Non-dealer wins on their own first self-draw — before they’ve discarded anything.',
+      'Non-dealer wins on their own first self-draw — before they’ve discarded, and before anyone has declared a meld.',
     example: {
       concealed: VANILLA_CONCEALED,
       melds: [],

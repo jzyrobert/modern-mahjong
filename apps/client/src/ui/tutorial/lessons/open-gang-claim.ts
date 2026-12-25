@@ -118,7 +118,7 @@ export const openGangClaimLesson: Lesson = {
       id: 'complete',
       caption: {
         title: 'Lesson complete!',
-        body: "That's an open gang. It's worth more than a peng (four tiles instead of three) and earns you a replacement draw from the back of the wall — but it also exposes a full set of a face, so opponents know exactly what you have. The hidden version of a gang (four copies in your concealed hand) comes in a later lesson.",
+        body: "That's an open gang. It counts as one group, like a peng, but earns you a replacement draw from the back of the wall — and if that tile wins you the hand, it adds 槓上開花 (+2 faan). The price: opponents see exactly what you have. The hidden version of a gang (four copies in your concealed hand) comes in a later lesson.",
       },
       ctaLabel: 'Done',
     },

@@ -1,3 +1,4 @@
+import { type Tile, sameFace } from '@mahjong/game-logic';
 import { create } from 'zustand';
 import { stubLesson } from '../ui/tutorial/lessons/_stub';
 import { basicsLesson } from '../ui/tutorial/lessons/basics';
@@ -85,10 +86,8 @@ export function nextLesson(completed: readonly string[]): Lesson | null {
 
 interface TutorialState {
   active: { lessonId: string; stepIndex: number } | null;
-  /** Most recent action the controller saw — used as a debug crumb
-   *  in tests and to drive the "Hmm, that's not quite right" toast
-   *  in a follow-up. The framework PR only reads it from tests. */
-  lastNudge: { stepId: string; seq: number } | null;
+  /** The player tried a discard that the active step can't continue from. */
+  wrongDiscard: boolean;
   /** Id of the lesson the user just finished — drives the post-
    *  completion prompt rendered by `<TutorialOverlay>` with the
    *  "next lesson / continue playing / back to lobby" choice. Cleared
@@ -126,9 +125,8 @@ interface TutorialState {
    *  so the modal stays hidden post-dismissal even after the lesson
    *  ends. See `dismissedTutorialSeed` above. */
   setDismissedTutorialSeed(seed: number): void;
-  /** Bump the nudge counter for the active step — UI subscribes to
-   *  this and surfaces a transient toast when it changes. */
-  nudge(): void;
+  /** Whether the active step lets the player throw `tile`. A refusal shows in the caption. */
+  allowDiscard(tile: Tile): boolean;
 }
 
 /**
@@ -154,7 +152,7 @@ function runStepSetup(lessonId: string, stepIndex: number): void {
 
 export const useTutorial = create<TutorialState>((set, get) => ({
   active: null,
-  lastNudge: null,
+  wrongDiscard: false,
   justCompleted: null,
   dismissedTutorialSeed: null,
   bottomStripActive: false,
@@ -175,7 +173,7 @@ export const useTutorial = create<TutorialState>((set, get) => ({
     // DiceCeremony render).
     set({
       active: { lessonId, stepIndex: 0 },
-      lastNudge: null,
+      wrongDiscard: false,
       justCompleted: null,
       dismissedTutorialSeed: null,
       bottomStripActive: false,
@@ -227,14 +225,14 @@ export const useTutorial = create<TutorialState>((set, get) => ({
       const seed = useGame.getState().state?.seed ?? null;
       set({
         active: null,
-        lastNudge: null,
+        wrongDiscard: false,
         justCompleted,
         dismissedTutorialSeed: seed,
         bottomStripActive: false,
       });
       return;
     }
-    set({ active: { lessonId: active.lessonId, stepIndex: nextIndex } });
+    set({ active: { lessonId: active.lessonId, stepIndex: nextIndex }, wrongDiscard: false });
   },
   // `dismissedTutorialSeed` clears too — otherwise a tutorial-completed
   // pin can survive into the lobby and (under Playwright's fixed
@@ -243,21 +241,20 @@ export const useTutorial = create<TutorialState>((set, get) => ({
   dismiss: () =>
     set({
       active: null,
-      lastNudge: null,
+      wrongDiscard: false,
       justCompleted: null,
       dismissedTutorialSeed: null,
       bottomStripActive: false,
     }),
   dismissCompletion: () => set({ justCompleted: null }),
   setDismissedTutorialSeed: (seed) => set({ dismissedTutorialSeed: seed }),
-  nudge: () => {
-    const { active, lastNudge } = get();
-    if (!active) return;
-    const lesson = LESSONS[active.lessonId];
-    const step = lesson?.steps[active.stepIndex];
-    if (!step) return;
-    const seq = (lastNudge?.seq ?? 0) + 1;
-    set({ lastNudge: { stepId: step.id, seq } });
+  allowDiscard: (tile) => {
+    const { active } = get();
+    const only = active && LESSONS[active.lessonId]?.steps[active.stepIndex]?.onlyDiscard;
+    if (!only) return true;
+    const allowed = sameFace(only.tile, tile);
+    set({ wrongDiscard: !allowed });
+    return allowed;
   },
 }));
 

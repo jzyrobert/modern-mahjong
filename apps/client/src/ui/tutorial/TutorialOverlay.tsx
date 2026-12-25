@@ -341,6 +341,8 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
   const reducedMotion = useReducedMotion();
   const registry = useTargetRegistry();
   const stepKey = `${lesson.id}:${step.id}:${stepIndex}`;
+  const wrongDiscard = useTutorial((s) => s.wrongDiscard);
+  const body = (wrongDiscard && step.onlyDiscard?.otherwise) || step.caption.body;
   const targetId = step.targetId ?? null;
 
   const rootRef = useRef<View | null>(null);
@@ -448,7 +450,7 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
   // The card frame (regular / dense, see `bodyCap.chooseFrame`) is part
   // of the key too: its chrome differs by ~30 px, so a regular
   // measurement must never size a dense body.
-  const frameKey = `${stepKey}|${window.width}x${window.height}`;
+  const frameKey = `${stepKey}${wrongDiscard ? '|wrong' : ''}|${window.width}x${window.height}`;
   const [frameState, setFrameState] = useState<{
     key: string;
     frame: CardFrame;
@@ -1119,7 +1121,7 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
                 ids={lesson.steps.map((st) => st.id)}
                 index={stepIndex}
                 title={step.caption.title}
-                body={step.caption.body}
+                body={body}
                 bodyMaxHeight={bodyMaxHeight}
                 onBodyLayout={(height) =>
                   setBodyMeasured((prev) =>
@@ -1191,7 +1193,7 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
                 {step.caption.title}
               </Text>
               <ScrollBody
-                text={step.caption.body}
+                text={body}
                 maxHeight={bodyMaxHeight}
                 fontSize={compact ? 12.5 : 14}
                 lineHeight={compact ? 17 : 21}
@@ -1416,6 +1418,7 @@ function ScrollBody({
         }}
       >
         <Text
+          accessibilityLiveRegion="polite"
           style={{
             fontSize,
             lineHeight,

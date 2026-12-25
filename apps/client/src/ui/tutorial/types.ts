@@ -77,6 +77,9 @@ export interface LessonStep {
    *  native shells always ring the whole target. */
   targetFocus?: TargetFocus | null;
   completedWhen?: (state: GameState) => boolean;
+  /** The rest of the lesson only works after this discard. Any other tile
+   *  stays in the hand, and the caption says `otherwise`. */
+  onlyDiscard?: { tile: Tile; otherwise: string };
   /** Override for the caption card's CTA button label. Defaults to
    *  `"Got it"` for steps without `completedWhen`, hidden otherwise. */
   ctaLabel?: string;
