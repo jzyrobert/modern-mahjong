@@ -392,6 +392,29 @@ describe('analyzeClaimDecision & trajectory includeClaims/keyMoments', () => {
     expect(tookPeng.reasons).toContain('improves-shanten');
   });
 
+  it('advises the fourth dragon only when the hand is open already', () => {
+    const rest = [
+      ...[s('man', 7), s('man', 8), s('man', 9)],
+      ...[s('sou', 4), s('sou', 5), s('pin', 6, 0), s('pin', 6, 1)],
+      ...[h('Z', 0), h('Z', 1), h('Z', 2)],
+    ];
+    const set = [s('pin', 1), s('pin', 2), s('pin', 3)];
+    const rules = { ...DEFAULT_RULES, faanMin: 1 as const };
+    const closed = claimState([...set, ...rest], h('Z', 3), 2, { rules });
+    const open = claimState(rest, h('Z', 3), 2, {
+      rules,
+      melds: { 0: [{ kind: 'chi', tiles: set, from: 3 }], 1: [], 2: [], 3: [] },
+    });
+    const grades = (state: GameState) =>
+      (['pass', 'gang', 'peng'] as const).map(
+        (kind) => analyzeClaimDecision(state, 0, { kind }).grade,
+      );
+    // Three in hand score as they are, and calling the fourth would give up 門前清.
+    expect(grades(closed)).toEqual(['optimal', 'inaccuracy', 'inaccuracy']);
+    // Nothing left to give up, and the replacement tile may win.
+    expect(grades(open)).toEqual(['good', 'optimal', 'good']);
+  });
+
   it('captures claim decisions and keyMoments when includeClaims is true', () => {
     const tenpaiHand = [
       s('man', 1),

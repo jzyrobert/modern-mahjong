@@ -201,6 +201,7 @@ export interface MessageCatalog {
   puzzleDiscardNote: string;
   puzzleClaimWin: string;
   puzzleClaimPass: string;
+  puzzleClaimPassKong: string;
   puzzleClaimPeng: string;
   puzzleClaimChi: string;
   puzzleClaimGang: string;
@@ -308,6 +309,7 @@ export interface MessageCatalog {
   reviewJumpToNextDecision: string;
   reviewJump: string;
   puzzleOpponentDiscarded: string;
+  puzzleYourSets: string;
   puzzleTopCandidates: string;
   // Wave 13: Live Spectator DVR rewind controls
   dvrLive: string;
@@ -718,9 +720,12 @@ const EN: MessageCatalog = {
   puzzleDiscardNote: 'Keep shanten low and leave as many improving tiles as possible.',
   puzzleClaimWin: 'Win immediately with the discarded tile.',
   puzzleClaimPass: 'Keep the hand closed to preserve its scoring potential.',
+  puzzleClaimPassKong:
+    'The three you hold already count. A kong would open your closed hand and lose its extra faan.',
   puzzleClaimPeng: 'Secure a valuable triplet and advance the hand.',
   puzzleClaimChi: 'Complete a sequence and advance the hand.',
-  puzzleClaimGang: 'Make a kong and draw a replacement tile.',
+  puzzleClaimGang:
+    'Your hand is open already, so the kong costs nothing and draws one more tile that may win.',
   puzzleBestDiscardTitle: 'Best Discard (14 tiles)',
   puzzleBestDiscardSubtitle:
     'Tap a tile to discard. Minimize shanten, then maximize live draws (ukeire).',
@@ -835,6 +840,7 @@ const EN: MessageCatalog = {
   reviewJumpToNextDecision: 'Jump to next decision →',
   reviewJump: 'Jump →',
   puzzleOpponentDiscarded: 'Opponent discarded',
+  puzzleYourSets: 'Your called set',
   puzzleTopCandidates: 'Top candidates',
   dvrLive: 'LIVE',
   dvrJumpToLive: 'Jump to live',
@@ -1232,9 +1238,10 @@ const ZH_HK: MessageCatalog = {
   puzzleDiscardNote: '先減少向聽數，再保留最多有效進張。',
   puzzleClaimWin: '這隻捨牌可即時食糊。',
   puzzleClaimPass: '保持門清，保留足夠番數的機會。',
+  puzzleClaimPassKong: '手上三隻已經計番，開槓只會破壞門清，白白少一番。',
   puzzleClaimPeng: '碰出有價值的刻子，加快成手。',
   puzzleClaimChi: '吃牌組成順子，加快成手。',
-  puzzleClaimGang: '開槓後可補牌。',
+  puzzleClaimGang: '你已經有副露，開槓沒有損失，還可以多補一隻牌，有機會即時食糊。',
   puzzleBestDiscardTitle: '最佳捨牌（14 隻）',
   puzzleBestDiscardSubtitle: '點選你會打出的牌，以追求最少向聽數與最多有效進張。',
   puzzleFindWaitsTitle: '找出聽哪些牌（13 隻 · 叫糊）',
@@ -1340,6 +1347,7 @@ const ZH_HK: MessageCatalog = {
   reviewJumpToNextDecision: '跳至下一個決策 →',
   reviewJump: '跳轉 →',
   puzzleOpponentDiscarded: '對手捨牌',
+  puzzleYourSets: '你的副露',
   puzzleTopCandidates: '最佳候選',
   dvrLive: '直播',
   dvrJumpToLive: '返回直播',
@@ -1725,9 +1733,10 @@ const ZH_HANS: MessageCatalog = {
   puzzleDiscardNote: '先减少向听数，再保留最多有效进张。',
   puzzleClaimWin: '这张舍牌可以直接和牌。',
   puzzleClaimPass: '保持门清，保留足够番数的机会。',
+  puzzleClaimPassKong: '手上三张已经计番，开杠只会破坏门清，白白少一番。',
   puzzleClaimPeng: '碰出有价值的刻子，加快成手。',
   puzzleClaimChi: '吃牌组成顺子，加快成手。',
-  puzzleClaimGang: '开杠后可以补牌。',
+  puzzleClaimGang: '你已经有副露，开杠没有损失，还能多补一张牌，有机会立即和牌。',
   puzzleBestDiscardTitle: '最佳舍牌（14 张）',
   puzzleBestDiscardSubtitle: '点击你要打出的牌，追求最少向听数与最多有效进张。',
   puzzleFindWaitsTitle: '找出所有听牌（13 张 · 听牌）',
@@ -1835,6 +1844,7 @@ const ZH_HANS: MessageCatalog = {
   reviewJumpToNextDecision: '跳到下一个决策 →',
   reviewJump: '跳转 →',
   puzzleOpponentDiscarded: '对手舍牌',
+  puzzleYourSets: '你的副露',
   puzzleTopCandidates: '最佳候选',
   dvrLive: '直播',
   dvrJumpToLive: '回到直播',

@@ -126,6 +126,7 @@ export function buildPuzzleClaimComparison(
       ...base.hands,
       0: [...puzzle.hand],
     },
+    melds: { ...base.melds, 0: puzzle.melds ?? [] },
     discards: {
       ...base.discards,
       [puzzle.discardFrom]: [puzzle.discardedTile],

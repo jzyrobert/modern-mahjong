@@ -1,4 +1,9 @@
-import type { Claim, ClaimOrPassPuzzle, YakuhaiTimingDrill } from '@mahjong/game-logic';
+import {
+  type Claim,
+  type ClaimOrPassPuzzle,
+  type YakuhaiTimingDrill,
+  tileId,
+} from '@mahjong/game-logic';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
@@ -19,6 +24,7 @@ export function ClaimChallenge({
   onNext,
   onSolve,
 }: ChallengeActions & { puzzle: ClaimOrPassPuzzle | YakuhaiTimingDrill }) {
+  const melds = ('melds' in puzzle && puzzle.melds) || [];
   const { t, locale, claims } = useI18n();
   const [picked, setPicked] = useState<Claim['kind'] | null>(null);
   const graded = picked ? gradeClaimChoice(puzzle, picked) : null;
@@ -36,7 +42,7 @@ export function ClaimChallenge({
   if (puzzle.rules.extendedYaku) badges.push(t.extendedYakuLabel);
   const reason = {
     hu: t.puzzleClaimWin,
-    pass: t.puzzleClaimPass,
+    pass: puzzle.legalClaims.includes('gang') ? t.puzzleClaimPassKong : t.puzzleClaimPass,
     peng: t.puzzleClaimPeng,
     chi: t.puzzleClaimChi,
     gang: t.puzzleClaimGang,
@@ -80,6 +86,18 @@ export function ClaimChallenge({
             <View style={{ height: 1, backgroundColor: MENU.goldEdge, flex: 1 }} />
           </View>
         </View>
+        {melds.length > 0 ? (
+          <View testID="puzzle-called-sets" style={{ alignItems: 'center', gap: 6 }}>
+            <Text style={[TYPE.label, { color: MENU.text }]}>{t.puzzleYourSets}</Text>
+            {melds.map((meld) => (
+              <View key={meld.tiles.map(tileId).join()} style={{ flexDirection: 'row', gap: 3 }}>
+                {meld.tiles.map((tile) => (
+                  <Tile key={tileId(tile)} tile={tile} width={34} height={47} />
+                ))}
+              </View>
+            ))}
+          </View>
+        ) : null}
         <TileRack kind="hand" tiles={puzzle.hand} />
         <View
           testID="puzzle-claim-choices"
@@ -116,6 +134,7 @@ export function ClaimChallenge({
           summary={`${graded.isOptimal ? t.puzzleOptimalCall : t.puzzleBestCall} ${label(call.kind)}`}
           calculatorPath={buildCalculatorPathFromHand({
             concealed: puzzle.hand,
+            melds,
             rules: puzzle.rules,
           })}
           daily={daily}
