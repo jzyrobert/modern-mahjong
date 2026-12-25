@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
-import { DialogCard, DialogScrim, dialogProps } from '../DialogScrim';
+import { DialogCard, DialogScrim } from '../DialogScrim';
 import { COLORS } from '../colors';
 import { useReducedMotion } from '../tutorial/useReducedMotion';
 import { useDismissLayer } from '../useDismissLayer';
@@ -130,6 +130,7 @@ export function MenuSidePanel({
 
   return (
     <RNModal
+      aria-label={m.menu}
       visible={rendered}
       transparent
       animationType="none"
@@ -152,7 +153,6 @@ export function MenuSidePanel({
       <DialogScrim onPress={onClose} style={{ flex: 1, alignItems: 'flex-end' }}>
         <Animated.View
           accessibilityViewIsModal
-          {...dialogProps(m.menu)}
           style={{
             flex: 1,
             width: PANEL_WIDTH,

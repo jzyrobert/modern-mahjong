@@ -237,10 +237,12 @@ export function LessonGrid({ items, onStart, columns = 2 }: PickerProps & { colu
 
 /** Thin gold progress bar under the tutorial card header. */
 export function LessonProgress({ done, total }: { done: number; total: number }) {
+  const tm = useTutorialMessages();
   const pct = total === 0 ? 0 : Math.round((done / total) * 100);
   return (
     <View
       accessibilityRole="progressbar"
+      accessibilityLabel={tm.lessonCount(done, total)}
       accessibilityValue={{ min: 0, max: total, now: done }}
       aria-valuemin={0}
       aria-valuemax={total}

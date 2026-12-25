@@ -3,6 +3,7 @@ import { Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } fro
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
 import { RULES_SHEET, patternDescription, patternLabel } from '../../i18n/patterns';
+import { Main } from '../Main';
 import { TryRuleLink } from '../calculator/TryRuleLink';
 import { filterScoringRulesByCategory } from '../match/scoringRulesFilter';
 import { ChevronLeftIcon } from '../menu/icons';
@@ -275,175 +276,180 @@ export function ReferenceScreen() {
           </View>
         )}
 
-        {/* Keep Lookup mounted while in Pocket mode so filter & scroll position persist. */}
-        <View style={{ flex: 1, display: mode === 'lookup' ? 'flex' : 'none' }}>
-          <ScrollView
-            style={{ flex: 1 }}
-            contentContainerStyle={{
-              paddingHorizontal: narrowPhone ? 12 : 16,
-              paddingTop: 10,
-              paddingBottom: 32,
-            }}
-            showsVerticalScrollIndicator={false}
-          >
-            <View style={{ maxWidth: 960, width: '100%', alignSelf: 'center', gap: 12 }}>
-              <Text style={{ ...TYPE.small, color: MENU.text2, paddingHorizontal: 2 }}>
-                {t.tilesPhysicalSummary}
-              </Text>
-
-              {visibleFamilies.map((family) => (
-                <ReferenceFamilyGrid
-                  key={family.id}
-                  family={family}
-                  theme="menu"
-                  tileWidth={grid.tileWidth}
-                  tileHeight={grid.tileHeight}
-                  gap={grid.gap}
-                  maxGridWidth={grid.maxGridWidth}
-                  onSelectFace={setSelectedFace}
-                />
-              ))}
-
-              <View
-                style={{
-                  ...glass({ quiet: true, radius: 14, flat: true }),
-                  padding: 12,
-                }}
-              >
-                <Text style={{ ...TYPE.small, color: MENU.text2, lineHeight: 18 }}>
-                  {m.tileSetNotes}
+        <Main style={{ flex: 1 }}>
+          {/* Keep Lookup mounted while in Pocket mode so filter & scroll position persist. */}
+          <View style={{ flex: 1, display: mode === 'lookup' ? 'flex' : 'none' }}>
+            <ScrollView
+              style={{ flex: 1 }}
+              contentContainerStyle={{
+                paddingHorizontal: narrowPhone ? 12 : 16,
+                paddingTop: 10,
+                paddingBottom: 32,
+              }}
+              showsVerticalScrollIndicator={false}
+            >
+              <View style={{ maxWidth: 960, width: '100%', alignSelf: 'center', gap: 12 }}>
+                <Text style={{ ...TYPE.small, color: MENU.text2, paddingHorizontal: 2 }}>
+                  {t.tilesPhysicalSummary}
                 </Text>
-              </View>
 
-              {/* Searchable Scoring Patterns Reference */}
-              <View
-                testID="tiles-scoring-section"
-                style={{
-                  ...glass({ radius: 14, flat: true }),
-                  padding: 14,
-                  gap: 10,
-                }}
-              >
-                <Text style={heading(16)}>{t.tilesScoringSectionTitle}</Text>
+                {visibleFamilies.map((family) => (
+                  <ReferenceFamilyGrid
+                    key={family.id}
+                    family={family}
+                    theme="menu"
+                    tileWidth={grid.tileWidth}
+                    tileHeight={grid.tileHeight}
+                    gap={grid.gap}
+                    maxGridWidth={grid.maxGridWidth}
+                    onSelectFace={setSelectedFace}
+                  />
+                ))}
+
                 <View
                   style={{
-                    flexDirection: 'row',
-                    flexWrap: 'wrap',
-                    alignItems: 'center',
-                    gap: 8,
+                    ...glass({ quiet: true, radius: 14, flat: true }),
+                    padding: 12,
                   }}
                 >
-                  <TextInput
-                    testID="tiles-scoring-search"
-                    value={scoringQuery}
-                    onChangeText={setScoringQuery}
-                    placeholder={t.scoringSearchPlaceholder}
-                    placeholderTextColor={MENU.text3}
-                    accessibilityLabel={t.scoringSearchPlaceholder}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    style={{
-                      flex: 1,
-                      minWidth: 180,
-                      paddingHorizontal: 12,
-                      paddingVertical: 8,
-                      borderRadius: 10,
-                      borderWidth: 1,
-                      borderColor: MENU.hairline,
-                      backgroundColor: MENU.fill,
-                      color: MENU.text,
-                      fontSize: 13,
-                      fontWeight: '600',
-                    }}
-                  />
-                  <Pressable
-                    testID="tiles-scoring-extended-toggle"
-                    accessibilityRole="switch"
-                    accessibilityState={{ checked: includeExtendedScoring }}
-                    aria-checked={includeExtendedScoring}
-                    onPress={() => setIncludeExtendedScoring((prev) => !prev)}
-                    style={({ pressed }) => ({
-                      minHeight: 40,
-                      paddingHorizontal: 12,
-                      paddingVertical: 8,
-                      borderRadius: 10,
-                      borderWidth: 1,
-                      borderColor: includeExtendedScoring ? MENU.goldEdge : MENU.hairline,
-                      backgroundColor: includeExtendedScoring
-                        ? MENU.goldTint
-                        : pressed
-                          ? MENU.fillHi
-                          : MENU.fill,
-                      justifyContent: 'center',
-                    })}
-                  >
-                    <Text
-                      style={{
-                        fontSize: 12,
-                        fontWeight: includeExtendedScoring ? '800' : CONTROL_WEIGHT,
-                        color: includeExtendedScoring ? MENU.goldHi : MENU.text2,
-                      }}
-                    >
-                      {RULES_SHEET[locale].extended(t.scoringShowExtended, includeExtendedScoring)}
-                    </Text>
-                  </Pressable>
+                  <Text style={{ ...TYPE.small, color: MENU.text2, lineHeight: 18 }}>
+                    {m.tileSetNotes}
+                  </Text>
                 </View>
 
-                {scoringRules.length === 0 ? (
-                  <Text style={[TYPE.small, { color: MENU.text2, paddingVertical: 8 }]}>
-                    {t.scoringSearchEmpty}
-                  </Text>
-                ) : (
-                  <View style={{ gap: 6 }}>
-                    {scoringRules.map((rule) => (
-                      <View
-                        key={`${rule.name}-${rule.english}`}
+                {/* Searchable Scoring Patterns Reference */}
+                <View
+                  testID="tiles-scoring-section"
+                  style={{
+                    ...glass({ radius: 14, flat: true }),
+                    padding: 14,
+                    gap: 10,
+                  }}
+                >
+                  <Text style={heading(16)}>{t.tilesScoringSectionTitle}</Text>
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      flexWrap: 'wrap',
+                      alignItems: 'center',
+                      gap: 8,
+                    }}
+                  >
+                    <TextInput
+                      testID="tiles-scoring-search"
+                      value={scoringQuery}
+                      onChangeText={setScoringQuery}
+                      placeholder={t.scoringSearchPlaceholder}
+                      placeholderTextColor={MENU.text3}
+                      accessibilityLabel={t.scoringSearchPlaceholder}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      style={{
+                        flex: 1,
+                        minWidth: 180,
+                        paddingHorizontal: 12,
+                        paddingVertical: 8,
+                        borderRadius: 10,
+                        borderWidth: 1,
+                        borderColor: MENU.hairline,
+                        backgroundColor: MENU.fill,
+                        color: MENU.text,
+                        fontSize: 13,
+                        fontWeight: '600',
+                      }}
+                    />
+                    <Pressable
+                      testID="tiles-scoring-extended-toggle"
+                      accessibilityRole="switch"
+                      accessibilityState={{ checked: includeExtendedScoring }}
+                      aria-checked={includeExtendedScoring}
+                      onPress={() => setIncludeExtendedScoring((prev) => !prev)}
+                      style={({ pressed }) => ({
+                        minHeight: 40,
+                        paddingHorizontal: 12,
+                        paddingVertical: 8,
+                        borderRadius: 10,
+                        borderWidth: 1,
+                        borderColor: includeExtendedScoring ? MENU.goldEdge : MENU.hairline,
+                        backgroundColor: includeExtendedScoring
+                          ? MENU.goldTint
+                          : pressed
+                            ? MENU.fillHi
+                            : MENU.fill,
+                        justifyContent: 'center',
+                      })}
+                    >
+                      <Text
                         style={{
-                          paddingHorizontal: 12,
-                          paddingVertical: 9,
-                          borderRadius: 10,
-                          borderWidth: 1,
-                          borderColor: MENU.hairline,
-                          backgroundColor: MENU.fill,
-                          gap: 3,
+                          fontSize: 12,
+                          fontWeight: includeExtendedScoring ? '800' : CONTROL_WEIGHT,
+                          color: includeExtendedScoring ? MENU.goldHi : MENU.text2,
                         }}
                       >
+                        {RULES_SHEET[locale].extended(
+                          t.scoringShowExtended,
+                          includeExtendedScoring,
+                        )}
+                      </Text>
+                    </Pressable>
+                  </View>
+
+                  {scoringRules.length === 0 ? (
+                    <Text style={[TYPE.small, { color: MENU.text2, paddingVertical: 8 }]}>
+                      {t.scoringSearchEmpty}
+                    </Text>
+                  ) : (
+                    <View style={{ gap: 6 }}>
+                      {scoringRules.map((rule) => (
                         <View
+                          key={`${rule.name}-${rule.english}`}
                           style={{
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: 8,
+                            paddingHorizontal: 12,
+                            paddingVertical: 9,
+                            borderRadius: 10,
+                            borderWidth: 1,
+                            borderColor: MENU.hairline,
+                            backgroundColor: MENU.fill,
+                            gap: 3,
                           }}
                         >
-                          <Text style={{ fontSize: 13, fontWeight: '800', color: MENU.text }}>
-                            {patternLabel(rule, locale)}
+                          <View
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: 8,
+                            }}
+                          >
+                            <Text style={{ fontSize: 13, fontWeight: '800', color: MENU.text }}>
+                              {patternLabel(rule, locale)}
+                            </Text>
+                            <Text style={[TYPE.mono, { fontWeight: '800', color: MENU.goldHi }]}>
+                              {`+${rule.faan} ${t.tenpaiFaanUnit}`}
+                            </Text>
+                          </View>
+                          <Text style={[TYPE.small, { color: MENU.text2, lineHeight: 16 }]}>
+                            {patternDescription(rule, locale)}
                           </Text>
-                          <Text style={[TYPE.mono, { fontWeight: '800', color: MENU.goldHi }]}>
-                            {`+${rule.faan} ${t.tenpaiFaanUnit}`}
-                          </Text>
+                          <TryRuleLink ruleName={rule.name} color={MENU.goldHi} />
                         </View>
-                        <Text style={[TYPE.small, { color: MENU.text2, lineHeight: 16 }]}>
-                          {patternDescription(rule, locale)}
-                        </Text>
-                        <TryRuleLink ruleName={rule.name} color={MENU.goldHi} />
-                      </View>
-                    ))}
-                  </View>
-                )}
+                      ))}
+                    </View>
+                  )}
+                </View>
               </View>
-            </View>
-          </ScrollView>
-        </View>
-
-        {mode === 'pocket' && (
-          <View style={{ flex: 1 }}>
-            <TilePocketCard
-              hidden={pocketHidden}
-              onToggle={() => setPocketHidden((prev) => !prev)}
-            />
+            </ScrollView>
           </View>
-        )}
+
+          {mode === 'pocket' && (
+            <View style={{ flex: 1 }}>
+              <TilePocketCard
+                hidden={pocketHidden}
+                onToggle={() => setPocketHidden((prev) => !prev)}
+              />
+            </View>
+          )}
+        </Main>
       </SafeAreaView>
 
       <ReferenceDetailModal

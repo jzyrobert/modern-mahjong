@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../i18n';
-import { DialogCard, DialogScrim, dialogProps } from './DialogScrim';
+import { DialogCard, DialogScrim } from './DialogScrim';
 import { COLORS as SHARED_COLORS } from './colors';
 import { SHEET_MAX_FRAC, sheetMaxHeightFrac } from './match/sheetLayout';
 import { useReducedMotion } from './tutorial/useReducedMotion';
@@ -192,6 +192,7 @@ export function Modal({
     : null;
   return (
     <RNModal
+      aria-label={title}
       visible={glass ? visible : open}
       transparent
       animationType={glass ? 'none' : isBottom ? 'slide' : 'fade'}
@@ -232,8 +233,8 @@ export function Modal({
         onPress={onClose}
       >
         <Animated.View
+          testID="dialog-card"
           accessibilityViewIsModal
-          {...dialogProps(title)}
           style={{
             width: '100%',
             maxWidth,

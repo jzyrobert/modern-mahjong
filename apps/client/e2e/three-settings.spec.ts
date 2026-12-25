@@ -803,7 +803,7 @@ test.describe('3D in-match sheets', () => {
     await page.getByRole('button', { name: 'View breakdown' }).click();
     await expect(page.getByText(/wins? — \d+ faan/)).toBeVisible();
     // The sheet moves while it fades in: measure once it is at rest.
-    await expect(page.locator('[aria-modal="true"]').last()).toHaveCSS('opacity', '1');
+    await expect(page.getByTestId('dialog-card').last()).toHaveCSS('opacity', '1');
     // TOTAL sits below the scroll region, inside the viewport, however
     // many patterns fired (it used to scroll off the 412 px sheet).
     const total = page.getByTestId('breakdown-total');

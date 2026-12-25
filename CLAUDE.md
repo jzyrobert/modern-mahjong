@@ -417,12 +417,17 @@ sync with `main`:
   before it replaces an old build, so don't add `skipWaiting`. The app doesn't
   register it on `localhost` or `127.0.0.1`; `e2e/offline.spec.ts` serves the
   export on `mj.localhost` instead.
-- **Dialogs**: a dialog is a React Native `Modal` with `useDismissLayer`
-  (Escape / back order) and, inside it, a `DialogScrim` around a
+- **Dialogs**: a dialog is a React Native `Modal` with its title as `aria-label`,
+  `useDismissLayer` (Escape / back order) and, inside it, a `DialogScrim` around a
   `DialogCard` (`apps/client/src/ui/DialogScrim.tsx`), which move keyboard
   focus in and back out on web. Never use a `Pressable` as the backdrop:
   react-native-web focuses it first, and Enter there closes the dialog.
   Page-wide letter keys check `isDialogOpen()` first.
+- **Pages and touch areas**: every route wraps its content in one `Main`
+  (`apps/client/src/ui/Main.tsx`), below its top bar. react-native-web ignores
+  `hitSlop`; for a small control use `TouchTarget` / `TouchSwitch`
+  (`apps/client/src/ui/TouchTarget.tsx`). `e2e/accessibility.spec.ts` runs
+  axe-core over every page but the replays.
 - **Lesson text** (`apps/client/src/ui/tutorial/lessons/*.ts` and the
   `/learn` course in `apps/client/src/ui/learn/course.ts`): every text is a
   `LessonText` with `en`, `zh-HK` and `zh-Hans` side by side. Both use the

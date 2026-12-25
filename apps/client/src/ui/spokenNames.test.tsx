@@ -1,16 +1,28 @@
-import { DEFAULT_RULES, type Tile as MTile, type Seat, emptyState } from '@mahjong/game-logic';
+import {
+  DEFAULT_RULES,
+  type Tile as MTile,
+  type Meld,
+  type Seat,
+  emptyState,
+} from '@mahjong/game-logic';
 import type { PublicPlayer } from '@mahjong/protocol';
 import { type ReactNode, act } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { type LobbyState, useGame } from '../state/game';
 import { LobbyGlass } from '../three/table/hud/LobbyGlass';
 import { SeatPiles } from '../three/table/hud/SeatPiles';
+import { Modal } from './Modal';
 import { Tile } from './Tile';
+import { ReferenceDetailModal } from './learn/ReferenceDetailModal';
 import { GameLog } from './match/GameLog';
 import { GameStatusBar } from './match/GameStatusBar';
 import { LobbyAccordion } from './match/LobbyAccordion';
+import { MeldStrip } from './match/MeldStrip';
+import { MenuSidePanel } from './match/MenuSidePanel';
 import { SharedDiscardPool } from './match/SharedDiscardPool';
 import { TableAnnouncer } from './match/TableAnnouncer';
+import { GlassSheet } from './menu/GlassSheet';
+import { LessonProgress } from './menu/LessonPicker';
 import { TileRack } from './puzzle/PuzzleTable';
 
 vi.mock('react-native', () => vi.importActual('react-native-web' as string));
@@ -36,6 +48,7 @@ vi.mock('react-native-safe-area-context', () => ({
   SafeAreaView: ({ children }: { children: ReactNode }) => children,
 }));
 vi.mock('expo-clipboard', () => ({}));
+vi.mock('../net/transport-context', () => ({ useTransport: () => ({}) }));
 vi.mock('expo-linking', () => ({ createURL: () => '' }));
 vi.mock('./menu/LanInviteCard', () => ({ LanHostNote: () => null }));
 vi.mock('./useOrientation', () => ({ useIsLandscape: () => false }));
@@ -95,7 +108,7 @@ test('a tile is an image with its name, in the chosen language', async () => {
   await act(async () => useGame.getState().setSettings({ locale: 'zh-HK' }));
   expect(labels('[role="img"]')).toEqual(['五萬']);
   await show(<Tile tile={suit(5, 'man')} width={24} height={32} faceDown />);
-  expect(labels('[aria-label]')).toEqual(['蓋着的牌']);
+  expect(labels('[aria-label], :not([aria-hidden]) > [role]')).toEqual([]);
 });
 
 test('puzzle answers name the tile, not its code', async () => {
@@ -252,4 +265,54 @@ test.each([
     ['Ben', 'Cat', 'Dan'].flatMap((name) => [`Make ${name} host`, `Kick ${name}`]),
   );
   for (const button of buttons) expect(getComputedStyle(button).minHeight).toBe('28px');
+});
+
+test('a hidden gang is read out once, not as four backs', async () => {
+  const gang = {
+    kind: 'gang-concealed',
+    tiles: [0, 1, 2, 3].map((copy) => suit(5, 'man', copy)),
+  } as unknown as Meld;
+  await show(<MeldStrip melds={[gang]} showKindLabel={false} />);
+  expect(labels('[aria-label]')).toEqual(['CONCEALED GANG']);
+  expect(document.querySelectorAll('[aria-hidden="true"]')).toHaveLength(4);
+});
+
+test('the lesson progress bar says what it measures', async () => {
+  await show(<LessonProgress done={0} total={12} />);
+  expect(labels('[role="progressbar"]')).toEqual(['0/12 lessons']);
+});
+
+test.each([
+  ['Modal', Modal],
+  ['GlassSheet', GlassSheet],
+] as const)('%s is one dialog, named after its title', async (_, Dialog) => {
+  await show(
+    <Dialog open title="Settings" onClose={() => {}}>
+      text
+    </Dialog>,
+  );
+  expect(labels('[aria-modal]')).toEqual(['Settings']);
+});
+
+test('the close-up of a tile is one dialog, named after the tile', async () => {
+  await show(
+    <ReferenceDetailModal face="E" faces={['E']} onSelectFace={() => {}} onClose={() => {}} />,
+  );
+  expect(labels('[aria-modal]')).toEqual(['East wind']);
+});
+
+test('the side menu is one dialog, named after its title', async () => {
+  const go = () => {};
+  await show(
+    <MenuSidePanel
+      open
+      onClose={go}
+      onOpenSettings={go}
+      onOpenLog={go}
+      onOpenReference={go}
+      onOpenScoring={go}
+      onLeave={go}
+    />,
+  );
+  expect(labels('[aria-modal]')).toEqual(['Menu']);
 });

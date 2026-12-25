@@ -40,51 +40,61 @@ export function MeldStrip({
   if (melds.length === 0) return null;
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-      {melds.map((meld, i) => (
-        <View
-          // biome-ignore lint/suspicious/noArrayIndexKey: melds are append-only per hand
-          key={i}
-          style={{
-            flexDirection: 'row',
-            gap: 1,
-            backgroundColor: COLORS.creamLow,
-            borderColor: COLORS.hairline,
-            borderWidth: 1,
-            borderRadius: 4,
-            padding: 2,
-          }}
-        >
-          {meld.tiles.map((t, slot) =>
-            meld.kind === 'gang-concealed' && !revealConcealed ? (
-              // The server sends placeholders for these tiles, and their ids
-              // change as the wall shrinks, so they can't key or animate a tile.
-              // biome-ignore lint/suspicious/noArrayIndexKey: four identical backs
-              <Tile key={slot} tile={t} faceDown width={tileWidth} height={tileHeight} />
-            ) : (
-              <Tile
-                key={tileId(t)}
-                tile={t}
-                flipId={`tile-${tileId(t)}`}
-                width={tileWidth}
-                height={tileHeight}
-              />
-            ),
-          )}
-          {showKindLabel ? (
-            <View style={{ alignSelf: 'flex-end', paddingLeft: 4 }}>
-              <Text
-                style={{
-                  fontSize: locale === 'en' ? 8 : 10,
-                  fontWeight: '700',
-                  color: COLORS.ink3,
-                }}
-              >
-                {kindLabel(meld.kind)}
-              </Text>
-            </View>
-          ) : null}
-        </View>
-      ))}
+      {melds.map((meld, i) => {
+        const faceDown = meld.kind === 'gang-concealed' && !revealConcealed;
+        return (
+          <View
+            // biome-ignore lint/suspicious/noArrayIndexKey: melds are append-only per hand
+            key={i}
+            // Its tiles are silent and the label after them may be left out.
+            {...(faceDown && !showKindLabel
+              ? {
+                  accessibilityRole: 'image',
+                  accessibilityLabel: RULES_SHEET[locale].melds[meld.kind],
+                }
+              : null)}
+            style={{
+              flexDirection: 'row',
+              gap: 1,
+              backgroundColor: COLORS.creamLow,
+              borderColor: COLORS.hairline,
+              borderWidth: 1,
+              borderRadius: 4,
+              padding: 2,
+            }}
+          >
+            {meld.tiles.map((t, slot) =>
+              faceDown ? (
+                // The server sends placeholders for these tiles, and their ids
+                // change as the wall shrinks, so they can't key or animate a tile.
+                // biome-ignore lint/suspicious/noArrayIndexKey: four identical backs
+                <Tile key={slot} tile={t} faceDown width={tileWidth} height={tileHeight} />
+              ) : (
+                <Tile
+                  key={tileId(t)}
+                  tile={t}
+                  flipId={`tile-${tileId(t)}`}
+                  width={tileWidth}
+                  height={tileHeight}
+                />
+              ),
+            )}
+            {showKindLabel ? (
+              <View style={{ alignSelf: 'flex-end', paddingLeft: 4 }}>
+                <Text
+                  style={{
+                    fontSize: locale === 'en' ? 8 : 10,
+                    fontWeight: '700',
+                    color: COLORS.ink3,
+                  }}
+                >
+                  {kindLabel(meld.kind)}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+        );
+      })}
     </View>
   );
 }

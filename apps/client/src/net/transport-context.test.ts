@@ -2,7 +2,7 @@ import { DEFAULT_RULES, type GameState, emptyState } from '@mahjong/game-logic';
 import { emptyMatchStats } from '@mahjong/match-session';
 import type { ClientMessage, ServerMessage } from '@mahjong/protocol';
 import { router } from 'expo-router';
-import { type ReactElement, act, createElement } from 'react';
+import { type ReactElement, type ReactNode, act, createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import MatchRoute from '../../app/match';
 import { useRecorder } from '../replay/recorder';
@@ -38,6 +38,7 @@ vi.mock('expo-router', () => ({
   useLocalSearchParams: () => route.params,
 }));
 vi.mock('../ui/Match', () => ({ Match: () => null }));
+vi.mock('../ui/Main', () => ({ Main: ({ children }: { children: ReactNode }) => children }));
 vi.mock('../ui/match/TableAnnouncer', () => ({ TableAnnouncer: () => null }));
 vi.mock('./lan-host-bridge', () => ({ getActiveLanHostBridge: () => null }));
 vi.mock('../sound', () => ({

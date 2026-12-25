@@ -1,5 +1,6 @@
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
+import { TouchTarget } from '../TouchTarget';
 import { COLORS } from '../colors';
 
 export type SortMode = 'suit' | 'num' | 'manual';
@@ -35,7 +36,8 @@ export function SortPicker({ mode, onChange, compact = false, slim = false }: So
   if (compact) {
     const next = ORDER[(ORDER.indexOf(mode) + 1) % ORDER.length] ?? 'suit';
     return (
-      <Pressable
+      <TouchTarget
+        slop={{ top: 8, bottom: 8 }}
         accessibilityRole="button"
         accessibilityLabel={m.sortCycle(m.sort[mode])}
         onPress={() => onChange(next)}
@@ -64,7 +66,7 @@ export function SortPicker({ mode, onChange, compact = false, slim = false }: So
         >
           {m.sort[mode].toUpperCase()}
         </Text>
-      </Pressable>
+      </TouchTarget>
     );
   }
   return (
@@ -81,8 +83,9 @@ export function SortPicker({ mode, onChange, compact = false, slim = false }: So
       {ORDER.map((o) => {
         const active = mode === o;
         return (
-          <Pressable
+          <TouchTarget
             key={o}
+            slop={{ top: 11, bottom: 11 }}
             onPress={() => onChange(o)}
             accessibilityRole="button"
             accessibilityLabel={m.sortBy(m.sort[o])}
@@ -109,7 +112,7 @@ export function SortPicker({ mode, onChange, compact = false, slim = false }: So
             >
               {m.sort[o].toUpperCase()}
             </Text>
-          </Pressable>
+          </TouchTarget>
         );
       })}
     </View>

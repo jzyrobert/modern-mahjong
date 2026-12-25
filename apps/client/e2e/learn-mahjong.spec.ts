@@ -117,6 +117,28 @@ test.describe('Learn Mahjong course & tile reference', () => {
     await expect(page.getByRole('button', { name: 'Got it' })).toBeVisible();
   });
 
+  test('keyboard: the close-up of a tile opens on its Close button and hands focus back', async ({
+    page,
+  }) => {
+    await page.goto('/tiles');
+    const tile = page.getByTestId('face-m1');
+    const close = page.getByTestId('face-close');
+    await tile.press('Enter');
+    await expect(close).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByTestId('face-detail')).toContainText(faceName('m2'));
+    await page.keyboard.press('Enter');
+    await expect(close).toHaveCount(0);
+    await expect(tile).toBeFocused();
+
+    // A tap beside the card closes it too; one on the card does not.
+    await tile.click();
+    await page.getByTestId('face-detail').getByText(faceName('m1')).click();
+    await expect(close).toBeVisible();
+    await page.mouse.click(5, 5);
+    await expect(close).toHaveCount(0);
+  });
+
   test('touch: /tiles direct load verifies all 34 faces, detail nav/close, filters, lookups, layout, and back to lobby', async ({
     page,
   }) => {

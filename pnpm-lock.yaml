@@ -138,6 +138,9 @@ importers:
       '@types/ws':
         specifier: ^8.5.13
         version: 8.18.1
+      axe-core:
+        specifier: 4.11.4
+        version: 4.11.4
       babel-preset-expo:
         specifier: 54.0.10
         version: 54.0.10(@babel/core@7.29.0)(@babel/runtime@7.29.2)(expo@54.0.34)(react-refresh@0.14.2)

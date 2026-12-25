@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View, useWindowDimensions } from 'react-native';
 import { useI18n } from '../../i18n';
 import { STEPS } from '../learn/course';
 import { formatLearnCtaContext } from '../learn/courseFinishHelpers';
@@ -79,7 +79,6 @@ export function LearnMahjongCta({
             { color: MENU.text2 },
             compact ? { fontSize: 11, lineHeight: 15 } : null,
           ]}
-          numberOfLines={1}
         >
           {context}
         </Text>
@@ -119,6 +118,8 @@ export function AppBarTilesButton() {
   const { t } = useI18n();
   const [hovered, setHovered] = useState(false);
   const occluder = useMenuOccluder('solid');
+  // On the narrowest phones the label would leave no room for the player's name.
+  const labelled = useWindowDimensions().width >= 360;
   return (
     <Pressable
       ref={occluder.ref}
@@ -130,7 +131,7 @@ export function AppBarTilesButton() {
       onHoverIn={() => setHovered(true)}
       onHoverOut={() => setHovered(false)}
       style={({ pressed }) => ({
-        width: 76,
+        width: labelled ? 76 : 44,
         height: 44,
         borderRadius: 12,
         flexDirection: 'row',
@@ -145,9 +146,11 @@ export function AppBarTilesButton() {
       })}
     >
       <MiniTileMark size={15} />
-      <Text style={[TYPE.sans, { color: MENU.text, fontWeight: CONTROL_WEIGHT, fontSize: 13 }]}>
-        {t.learnTiles}
-      </Text>
+      {labelled ? (
+        <Text style={[TYPE.sans, { color: MENU.text, fontWeight: CONTROL_WEIGHT, fontSize: 13 }]}>
+          {t.learnTiles}
+        </Text>
+      ) : null}
     </Pressable>
   );
 }

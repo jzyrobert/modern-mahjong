@@ -103,7 +103,7 @@ test('in a match, an opponent keeps a concealed gang hidden until the hand ends'
     await show(page, inPlay(live));
     await expect.soft(faces(page, MINE), `${shell}: your own`).toHaveCount(4);
     await expect.soft(faces(page, THEIRS), `${shell}: an opponent's`).toHaveCount(0);
-    await expect.soft(page.getByLabel('Face-down tile'), `${shell}: backs`).not.toHaveCount(0);
+    await expect.soft(page.getByTestId('tile-back'), `${shell}: backs`).not.toHaveCount(0);
 
     await show(page, wonBySeat1(live));
     // On the table and again in the result panel.
@@ -115,7 +115,7 @@ test('a spectator sees no concealed gang until the hand ends', async ({ page }) 
   const live = await dealHand(page);
   await show(page, inPlay(live), 'spectator');
   await expect(page.getByText('Stop watching')).toBeVisible();
-  await expect(page.getByLabel('Face-down tile')).toHaveCount(8);
+  await expect(page.getByTestId('tile-back')).toHaveCount(8);
   await expect(faces(page, MINE)).toHaveCount(0);
   await expect(faces(page, THEIRS)).toHaveCount(0);
 
@@ -167,7 +167,7 @@ test('a replay shows the concealed gangs its recording knows', async ({ page }) 
       await expect(page.getByTestId('replay-player')).toBeVisible();
       await expect.soft(faces(page, THEIRS), `${shell}, ${id}: an opponent's`).toHaveCount(theirs);
       await expect
-        .soft(page.getByLabel('Face-down tile'), `${shell}, ${id}: backs`)
+        .soft(page.getByTestId('tile-back'), `${shell}, ${id}: backs`)
         .toHaveCount(4 - theirs);
     }
   }

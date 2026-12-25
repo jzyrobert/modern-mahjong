@@ -7,9 +7,10 @@ import {
 } from '@mahjong/game-logic';
 import type { Action, RuleConfig } from '@mahjong/protocol';
 import { createContext, useContext, useState } from 'react';
-import { Pressable, Switch, Text, TextInput, View } from 'react-native';
+import { Pressable, Text, TextInput, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { useGame } from '../state/game';
+import { TouchSwitch, TouchTarget } from './TouchTarget';
 import { COLORS, SWITCH_TRACK } from './colors';
 import {
   RULE_PRESETS,
@@ -223,7 +224,8 @@ export function RulePanel({
         }}
       >
         {collapsible ? (
-          <Pressable
+          <TouchTarget
+            slop={{ top: 12, bottom: 12 }}
             onPress={() => setOpen((v) => !v)}
             accessibilityRole="button"
             accessibilityLabel={open ? m.hideRules : m.showRules}
@@ -245,7 +247,7 @@ export function RulePanel({
             <Text style={{ fontSize: 12, fontWeight: '800', color: pal.hint }}>
               {open ? '▴' : '▾'}
             </Text>
-          </Pressable>
+          </TouchTarget>
         ) : flat || compact ? (
           <View
             style={{
@@ -256,7 +258,8 @@ export function RulePanel({
             }}
           >
             {heading}
-            <Pressable
+            <TouchTarget
+              slop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               onPress={() => setPresetsOpen((v) => !v)}
               testID="toggle-rule-presets"
               accessibilityRole="button"
@@ -268,7 +271,7 @@ export function RulePanel({
               <Text style={{ fontSize: 11, fontWeight: '700', color: pal.hint }}>
                 {`${t.rulePresetsLabel} ${presetsOpen ? '▴' : '▾'}`}
               </Text>
-            </Pressable>
+            </TouchTarget>
           </View>
         ) : (
           heading
@@ -390,7 +393,8 @@ export function RulePanel({
             )}
 
             {compact ? (
-              <Pressable
+              <TouchTarget
+                slop={{ top: 5, bottom: 5 }}
                 onPress={() => setAdvancedOpen((v) => !v)}
                 accessibilityRole="button"
                 accessibilityLabel={advancedOpen ? m.hideLengthAndPayout : m.lengthAndPayout}
@@ -411,7 +415,7 @@ export function RulePanel({
                 <Text style={{ fontSize: 11, fontWeight: '800', color: pal.hint }}>
                   {advancedOpen ? '▴' : '▾'}
                 </Text>
-              </Pressable>
+              </TouchTarget>
             ) : null}
 
             {advancedOpen ? (
@@ -560,9 +564,9 @@ function ToggleRow({
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
       <Text style={{ flex: 1, fontSize: 13, color: pal.label }}>{label}</Text>
-      <Switch
+      <TouchSwitch
         value={value}
-        onValueChange={onChange}
+        onChange={onChange}
         disabled={disabled}
         accessibilityLabel={label}
         accessibilityState={{ checked: value, disabled }}

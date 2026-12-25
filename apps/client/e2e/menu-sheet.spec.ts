@@ -24,7 +24,7 @@ test.describe('Match menu sheet', () => {
     const heading = page.getByText('Menu', { exact: true });
     await expect(heading).toBeVisible();
     // Sheet anchors to the bottom of the viewport.
-    const sheet = page.getByRole('dialog', { name: 'Menu' });
+    const sheet = page.getByRole('dialog', { name: 'Menu' }).getByTestId('dialog-card');
     await expect
       .poll(async () => {
         const box = await sheet.boundingBox();

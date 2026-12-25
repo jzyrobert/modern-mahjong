@@ -1,10 +1,11 @@
 import type { GameState, Seat } from '@mahjong/game-logic';
 import { SEATS, seatWindFor, tileId } from '@mahjong/game-logic';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { tileName } from '../../i18n/tiles';
 import { type LobbyState, nameForSeat, useGame } from '../../state/game';
 import { Tile } from '../Tile';
+import { TouchTarget } from '../TouchTarget';
 import { CAPTION_ON_FELT } from '../colors';
 import { WIND_GLYPH } from '../winds';
 import { discardHaloStyle } from './SeatDiscardPile';
@@ -315,7 +316,8 @@ function SortToggleButton({
     // surfaces the active/inactive state to a screen reader or an
     // agent driving the page on web. The styling already reflects the
     // state visually.
-    <Pressable
+    <TouchTarget
+      slop={{ top: 16, bottom: 8 }}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={m.sortDiscardsBy(label)}
@@ -342,6 +344,6 @@ function SortToggleButton({
       >
         {label}
       </Text>
-    </Pressable>
+    </TouchTarget>
   );
 }

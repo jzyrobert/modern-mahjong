@@ -26,6 +26,8 @@ export interface MessageCatalog {
   // Lobby & navigation
   back: string;
   matchTitle: string;
+  pageNotFound: string;
+  pageNotFoundHint: string;
   onlineMatch: string;
   onlineSubtitle: string;
   practiceVsBots: string;
@@ -536,6 +538,8 @@ export interface MessageCatalog {
 const EN: MessageCatalog = {
   back: 'Back',
   matchTitle: 'Match',
+  pageNotFound: 'Page not found',
+  pageNotFoundHint: 'There is nothing at this address. The link may be mistyped or out of date.',
   onlineMatch: 'Online match',
   onlineSubtitle: 'Play with friends over the internet',
   practiceVsBots: 'Practice vs bots',
@@ -1056,6 +1060,8 @@ const EN: MessageCatalog = {
 const ZH_HK: MessageCatalog = {
   back: '返回',
   matchTitle: '對局',
+  pageNotFound: '找不到這個頁面',
+  pageNotFoundHint: '這個網址沒有內容，連結可能打錯了或者已經失效。',
   onlineMatch: '線上對局',
   onlineSubtitle: '與朋友經互聯網開枱',
   practiceVsBots: '單人練習',
@@ -1546,6 +1552,8 @@ const ZH_HK: MessageCatalog = {
 const ZH_HANS: MessageCatalog = {
   back: '返回',
   matchTitle: '对局',
+  pageNotFound: '找不到这个页面',
+  pageNotFoundHint: '这个网址没有内容，链接可能输错了或者已经失效。',
   onlineMatch: '联机对战',
   onlineSubtitle: '与好友在线开局',
   practiceVsBots: '单人练习',

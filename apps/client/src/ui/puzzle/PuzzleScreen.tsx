@@ -9,6 +9,7 @@ import { AppState, ScrollView, Text, View, useWindowDimensions } from 'react-nat
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
 import { drillSolvedCount, todayDateKey, usePuzzleStreak } from '../../state/puzzle-streak';
+import { Main } from '../Main';
 import { LobbyBackdrop } from '../menu/LobbyBackdrop';
 import { MENU, TYPE, webStyle } from '../menu/theme';
 import { ClaimChallenge } from './ClaimChallenge';
@@ -128,50 +129,52 @@ export function PuzzleScreen({ initialMode, initialCategory }: PuzzleStart) {
           }}
         >
           <PuzzleModes dateKey={date} mode={mode} onChange={changeMode} />
-          {drill ? (
-            <View testID="drill-category-picker" style={{ gap: 8 }}>
-              <View
-                accessibilityRole="radiogroup"
-                accessibilityLabel={t.skillDrillsMode}
-                style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}
-              >
-                {DRILL_CATEGORIES.map((cat) => (
-                  <ModeChip
-                    key={cat.id}
-                    active={category === cat.id}
-                    testID={`drill-category-${cat.id}`}
-                    label={formatDrillCategory(cat.id, locale).title}
-                    count={drillSolvedCount(streak, cat.id)}
-                    onPress={() => {
-                      setCategory(cat.id);
-                      setDrillIndex(1);
-                      setAttempt((n) => n + 1);
-                    }}
-                  />
-                ))}
+          <Main style={{ gap: compact ? 14 : 22 }}>
+            {drill ? (
+              <View testID="drill-category-picker" style={{ gap: 8 }}>
+                <View
+                  accessibilityRole="radiogroup"
+                  accessibilityLabel={t.skillDrillsMode}
+                  style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}
+                >
+                  {DRILL_CATEGORIES.map((cat) => (
+                    <ModeChip
+                      key={cat.id}
+                      active={category === cat.id}
+                      testID={`drill-category-${cat.id}`}
+                      label={formatDrillCategory(cat.id, locale).title}
+                      count={drillSolvedCount(streak, cat.id)}
+                      onPress={() => {
+                        setCategory(cat.id);
+                        setDrillIndex(1);
+                        setAttempt((n) => n + 1);
+                      }}
+                    />
+                  ))}
+                </View>
+                <Text style={[TYPE.small, { color: MENU.text2, textAlign: 'center' }]}>
+                  #{drillIndex} · {formatDrillCategory(category, locale).description}
+                </Text>
               </View>
-              <Text style={[TYPE.small, { color: MENU.text2, textAlign: 'center' }]}>
-                #{drillIndex} · {formatDrillCategory(category, locale).description}
-              </Text>
+            ) : null}
+            <View
+              key={`${date}-${attempt}-${drillIndex}`}
+              testID={
+                drill ? 'drill-card' : puzzle.kind === 'score-faan' ? 'score-quiz-card' : undefined
+              }
+              style={{ gap: 14 }}
+            >
+              {puzzle.kind === 'score-faan' ? (
+                <ScoreQuizCard quiz={puzzle} {...actions} />
+              ) : puzzle.kind === 'find-waits' ? (
+                <WaitChallenge puzzle={puzzle} {...actions} />
+              ) : puzzle.kind === 'claim-or-pass' ? (
+                <ClaimChallenge puzzle={puzzle} {...actions} />
+              ) : (
+                <DiscardChallenge puzzle={puzzle} {...actions} />
+              )}
             </View>
-          ) : null}
-          <View
-            key={`${date}-${attempt}-${drillIndex}`}
-            testID={
-              drill ? 'drill-card' : puzzle.kind === 'score-faan' ? 'score-quiz-card' : undefined
-            }
-            style={{ gap: 14 }}
-          >
-            {puzzle.kind === 'score-faan' ? (
-              <ScoreQuizCard quiz={puzzle} {...actions} />
-            ) : puzzle.kind === 'find-waits' ? (
-              <WaitChallenge puzzle={puzzle} {...actions} />
-            ) : puzzle.kind === 'claim-or-pass' ? (
-              <ClaimChallenge puzzle={puzzle} {...actions} />
-            ) : (
-              <DiscardChallenge puzzle={puzzle} {...actions} />
-            )}
-          </View>
+          </Main>
         </ScrollView>
       </SafeAreaView>
     </View>

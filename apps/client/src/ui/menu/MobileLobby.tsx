@@ -23,6 +23,7 @@ import { useGame } from '../../state/game';
 import { LESSON_ORDER } from '../../state/tutorial';
 import { BrowseLobbyModal } from '../BrowseLobbyModal';
 import { JoinLanModal } from '../JoinLanModal';
+import { Main } from '../Main';
 import { SettingsPanel } from '../match/SettingsPanel';
 import { PersonalStatsModal } from '../stats/PersonalStatsModal';
 import { useIsLandscape } from '../useOrientation';
@@ -578,7 +579,7 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
                 </>
               )}
             </View>
-            <View style={{ flexDirection: 'row', gap: 12, alignItems: 'stretch', marginTop: 10 }}>
+            <Main style={{ flexDirection: 'row', gap: 12, alignItems: 'stretch', marginTop: 10 }}>
               {/* Title column stretches to the card stack's height; the
                   slot under the title is the hero band the 3D rack +
                   dice (or the classic fan) are fitted into. */}
@@ -605,7 +606,7 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
                 </Reveal>
                 {lobby ? <LobbyPreview lobby={lobby} matchCode={null} /> : null}
               </View>
-            </View>
+            </Main>
             <View style={{ flex: 1 }} />
             <Footer compact align="right" />
           </ScrollView>
@@ -633,47 +634,49 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
             onOpenStats={() => setStatsOpen(true)}
             onOpenSettings={() => setSettingsOpen(true)}
           />
-          <View style={{ paddingHorizontal: 16, paddingTop: 18 }}>
-            <TitleBlock size="md" align="left" />
-            <HeroBandSlot style={{ height: heroBandHeight }} />
-          </View>
-          <View style={{ padding: 12, gap: 10 }}>
-            <LearnMahjongCta compact />
-            {noticeBanner}
-            <Reveal index={0}>{practiceCard}</Reveal>
-            <Reveal index={1}>{onlineCard}</Reveal>
-            <Reveal index={2}>
-              {expandedRow === 'tutorial' ? (
-                <ExpandedCard
-                  icon={<TutorialIcon color={MENU.text} size={18} />}
-                  title={t.tutorial}
-                  subtitle={tm.lessonCountSwipe(completedCount, LESSON_ORDER.length)}
-                  onCollapse={() => toggle('tutorial')}
-                >
-                  {tutorialBody}
-                </ExpandedCard>
-              ) : (
-                tutorialRow
-              )}
-            </Reveal>
-            <Reveal index={3}>
-              {expandedRow === 'lan' ? (
-                <ExpandedCard
-                  icon={<WifiIcon color={MENU.text} size={18} />}
-                  title={t.lanOffline}
-                  subtitle={lanSubtitle}
-                  onCollapse={() => toggle('lan')}
-                >
-                  {lanBody}
-                </ExpandedCard>
-              ) : (
-                lanRow
-              )}
-            </Reveal>
-            <Reveal index={4}>{replaysRow}</Reveal>
-            {lobby ? <LobbyPreview lobby={lobby} matchCode={null} /> : null}
-            <Footer compact />
-          </View>
+          <Main>
+            <View style={{ paddingHorizontal: 16, paddingTop: 18 }}>
+              <TitleBlock size="md" align="left" />
+              <HeroBandSlot style={{ height: heroBandHeight }} />
+            </View>
+            <View style={{ padding: 12, gap: 10 }}>
+              <LearnMahjongCta compact />
+              {noticeBanner}
+              <Reveal index={0}>{practiceCard}</Reveal>
+              <Reveal index={1}>{onlineCard}</Reveal>
+              <Reveal index={2}>
+                {expandedRow === 'tutorial' ? (
+                  <ExpandedCard
+                    icon={<TutorialIcon color={MENU.text} size={18} />}
+                    title={t.tutorial}
+                    subtitle={tm.lessonCountSwipe(completedCount, LESSON_ORDER.length)}
+                    onCollapse={() => toggle('tutorial')}
+                  >
+                    {tutorialBody}
+                  </ExpandedCard>
+                ) : (
+                  tutorialRow
+                )}
+              </Reveal>
+              <Reveal index={3}>
+                {expandedRow === 'lan' ? (
+                  <ExpandedCard
+                    icon={<WifiIcon color={MENU.text} size={18} />}
+                    title={t.lanOffline}
+                    subtitle={lanSubtitle}
+                    onCollapse={() => toggle('lan')}
+                  >
+                    {lanBody}
+                  </ExpandedCard>
+                ) : (
+                  lanRow
+                )}
+              </Reveal>
+              <Reveal index={4}>{replaysRow}</Reveal>
+              {lobby ? <LobbyPreview lobby={lobby} matchCode={null} /> : null}
+              <Footer compact />
+            </View>
+          </Main>
         </ScrollView>
         {modals}
       </SafeAreaView>
@@ -733,7 +736,7 @@ function AppBar({
 }
 
 /** Stats and Settings as bare icons, where the bar has no room for labels. */
-function AppBarIconButtons({
+export function AppBarIconButtons({
   onOpenStats,
   onOpenSettings,
 }: {

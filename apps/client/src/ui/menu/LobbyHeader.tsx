@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
-import { Platform, Pressable, Text, TextInput, View } from 'react-native';
+import { Platform, Text, TextInput, View } from 'react-native';
 import { useI18n } from '../../i18n';
+import { TouchTarget } from '../TouchTarget';
 import { MENU, TYPE, glass, heading } from './theme';
 import { useMenuOccluder } from './useMenuOccluder';
 
@@ -195,7 +196,8 @@ export function IdentityPill({
           },
         ]}
       />
-      <Pressable
+      <TouchTarget
+        slop={{ top: 8, bottom: 8, right: 6 }}
         {...webBlurGuard}
         onPress={onToggle}
         accessibilityRole="button"
@@ -222,7 +224,7 @@ export function IdentityPill({
         >
           {focused ? t.done : t.edit}
         </Text>
-      </Pressable>
+      </TouchTarget>
     </View>
   );
 }

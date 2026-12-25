@@ -106,6 +106,53 @@ test.describe('Lobby mode cards', () => {
     expect(squeezed).toEqual([]);
   });
 
+  for (const locale of ['en', 'zh-HK', 'zh-Hans']) {
+    test(`the top bar and the card texts fit at every width (${locale})`, async ({ page }) => {
+      await page.addInitScript((l) => {
+        localStorage.setItem('mj.settings.v1', JSON.stringify({ locale: l }));
+        localStorage.setItem('mahjong.displayName', 'Wilhelmina Featherstonehaugh');
+      }, locale);
+      await page.goto('/');
+      const tall = [320, 360, 412, 481, 540, 600, 673, 716, 759, 760, 820, 1024];
+      // Short enough for the fullscreen offer, which takes a place in the bar.
+      const short = [540, 673, 915, 960];
+      for (const [width, height] of [
+        ...tall.map((w) => [w, 850] as const),
+        ...short.map((w) => [w, 512] as const),
+      ]) {
+        await page.setViewportSize({ width, height });
+        // The page lays itself out again a moment after the window changes.
+        await expect
+          .poll(
+            () =>
+              page.evaluate(() => {
+                const bar = document.querySelector(
+                  '[data-testid="lobby-header"], [data-testid="lobby-app-bar"]',
+                )!;
+                const offScreen = Array.from(bar.querySelectorAll('button, input')).filter((el) => {
+                  const box = el.getBoundingClientRect();
+                  return box.width < 20 || box.left < 0 || box.right > innerWidth;
+                });
+                const cut = Array.from(
+                  document.querySelectorAll('[data-testid^="mode-"] *'),
+                ).filter(
+                  (el) =>
+                    getComputedStyle(el).textOverflow === 'ellipsis' &&
+                    el.scrollWidth > el.clientWidth,
+                );
+                return [
+                  bar.querySelectorAll('button, input').length >= 5,
+                  ...offScreen.map((el) => el.getAttribute('aria-label')),
+                  ...cut.map((el) => el.textContent),
+                ];
+              }),
+            { message: `${width}x${height}` },
+          )
+          .toEqual([true]);
+      }
+    });
+  }
+
   test('sideways, the fullscreen offer covers no lobby button', async ({ page }) => {
     await page.setViewportSize({ width: 667, height: 375 });
     await page.goto('/');

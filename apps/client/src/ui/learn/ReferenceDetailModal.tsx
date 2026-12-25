@@ -11,6 +11,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
 import { TILE_GUIDE } from '../../i18n/tileGuide';
+import { DialogCard, DialogScrim } from '../DialogScrim';
 import { Tile } from '../Tile';
 import { type SheetTheme, sheetPalette } from '../match/sheetTheme';
 import { ChevronLeftIcon, ChevronRightIcon } from '../menu/icons';
@@ -309,13 +310,15 @@ export function ReferenceDetailModal({
 
   return (
     <RNModal
+      aria-label={name}
       visible
       transparent
       animationType="fade"
       onRequestClose={onRequestClose}
       statusBarTranslucent
     >
-      <View
+      <DialogScrim
+        onPress={onClose}
         style={{
           flex: 1,
           backgroundColor: C.scrim,
@@ -327,28 +330,19 @@ export function ReferenceDetailModal({
           paddingRight: padRight,
         }}
       >
-        <Pressable
-          onPress={onClose}
-          accessibilityRole="button"
-          accessibilityLabel={guide.dismiss}
-          style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
-        />
-        <View
+        <DialogCard
           testID="face-detail"
-          accessibilityViewIsModal
-          style={[
-            {
-              width: '100%',
-              maxWidth: compactLandscape ? Math.min(620, availW) : Math.min(400, availW),
-              maxHeight: compactLandscape ? Math.min(350, availH) : availH,
-              borderRadius: 16,
-              borderWidth: 1,
-              borderColor: C.cardBorder,
-              backgroundColor: C.cardBg,
-              overflow: 'hidden',
-            },
-            menuGlass,
-          ]}
+          style={{
+            width: '100%',
+            maxWidth: compactLandscape ? Math.min(620, availW) : Math.min(400, availW),
+            maxHeight: compactLandscape ? Math.min(350, availH) : availH,
+            borderRadius: 16,
+            borderWidth: 1,
+            borderColor: C.cardBorder,
+            backgroundColor: C.cardBg,
+            overflow: 'hidden',
+            ...menuGlass,
+          }}
         >
           {compactLandscape ? (
             <View
@@ -436,8 +430,8 @@ export function ReferenceDetailModal({
               {navRow}
             </ScrollView>
           )}
-        </View>
-      </View>
+        </DialogCard>
+      </DialogScrim>
     </RNModal>
   );
 }

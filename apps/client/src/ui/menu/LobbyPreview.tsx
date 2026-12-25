@@ -49,7 +49,7 @@ const COLORS = {
  * 9 px font size.
  */
 const STATUS_COLORS = {
-  bot: { color: '#735aa3', bg: '#e1d3ed', border: null },
+  bot: { color: COLORS.bot, bg: COLORS.botSwatch, border: null },
   online: { color: SUCCESS_PILL.fg, bg: SUCCESS_PILL.bg, border: SUCCESS_PILL.border },
   offline: { color: COLORS.ink3, bg: COLORS.creamLow, border: null },
 } as const;

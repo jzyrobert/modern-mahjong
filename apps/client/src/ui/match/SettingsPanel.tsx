@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from 'react';
-import { Platform, Pressable, Switch, Text, View, useWindowDimensions } from 'react-native';
+import { Platform, Pressable, Text, View, useWindowDimensions } from 'react-native';
 import { LOCALE_OPTIONS, type Locale, TERMINOLOGIES, type Terminology, useI18n } from '../../i18n';
 import {
   type FeltSkin,
@@ -12,6 +12,7 @@ import {
 import { SettingsPreview3D } from '../../three/entry';
 import { hasWebGL2, rendererOverride, resolveRenderer } from '../../three/renderer';
 import { Modal } from '../Modal';
+import { TouchSwitch } from '../TouchTarget';
 import { COLORS } from '../colors';
 import { HOVER_TRANSITION } from '../menu/theme';
 import { SheetBody } from './SheetBody';
@@ -658,9 +659,9 @@ function ToggleRow({ label, hint, value, onChange, testID }: ToggleRowProps) {
           {hint}
         </Text>
       </View>
-      <Switch
+      <TouchSwitch
         value={value}
-        onValueChange={onChange}
+        onChange={onChange}
         accessibilityLabel={label}
         accessibilityState={{ checked: value }}
         // Glass language: gold track when on, ivory knob (`sheetTheme`).
