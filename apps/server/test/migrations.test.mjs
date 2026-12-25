@@ -620,7 +620,7 @@ describe('D1 SQL migrations parity', () => {
       makeCtx().ctx,
     );
     const reported = await reportedRes.json();
-    expect(reported.modes.find((m) => m.mode === 'online')).toMatchObject({ matches: 1, rooms: 1 });
+    expect(reported.modes.find((m) => m.mode === 'online')).toMatchObject({ matches: 1 });
     expect(reported.hands.find((h) => h.mode === 'online').hands).toBe(1);
     // One solo and one online match of one hand each, all played from Hong Kong.
     expect(reported.countries).toEqual([{ country: 'HK', players: 1, matches: 2, hands: 2 }]);

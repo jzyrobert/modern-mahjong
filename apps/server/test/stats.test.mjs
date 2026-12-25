@@ -157,8 +157,29 @@ describe('stats aggregation', () => {
         { pattern: 'Self-Drawn', n: 1 },
       ]),
     );
-    expect(summary.daily[0]).toMatchObject({ players: 4, matches: 8, hands: 2 });
-    expect(summary.countries).toEqual([{ country: 'HK', players: 4, matches: 8, hands: 2 }]);
+    expect(summary.daily[0]).toMatchObject({ players: 4, matches: 2, hands: 2 });
+    expect(summary.countries).toEqual([{ country: 'HK', players: 4, matches: 2, hands: 2 }]);
+  });
+
+  it('counts a table as one match, however many play at it or reload', async () => {
+    await postRoomHand(env, { room: 'TABLE', seed: 1, handNo: 1 });
+    await postRoomHand(env, { room: 'TABLE', seed: 2, handNo: 2 });
+    // One player reloads before the next hand ends; another table never finishes one.
+    const start = { k: 'handStart', player: 'online-0', platform: 'web', mode: 'online' };
+    await callStats(env, '/stats/event', { ...start, match: 'reloaded', room: 'TABLE' });
+    await callStats(env, '/stats/event', { ...start, match: 'left-early', room: 'EMPTY' });
+    for (const match of ['solo-a', 'solo-b'])
+      await postHand(env, { player: 'solo-1', match, mode: 'solo', room: undefined });
+
+    const summary = await getSummary(env);
+    expect(summary.modes).toHaveLength(2);
+    expect(summary.modes).toEqual(
+      expect.arrayContaining([
+        { mode: 'online', matches: 2, abandoned: 1, avgHands: 1 },
+        { mode: 'solo', matches: 2, abandoned: 0, avgHands: 1 },
+      ]),
+    );
+    expect(summary.daily[0]).toMatchObject({ matches: 4 });
   });
 
   it('weights scores, patterns, durations (ignoring nulls), and discards once per unique hand alongside solo', async () => {
