@@ -25,6 +25,7 @@ import { COLORS } from './colors';
 import { webStyle } from './menu/theme';
 import { DISMISS_MS } from './timing';
 import { useTargetRegistry } from './tutorial/TargetRegistry';
+import { useReducedMotion } from './tutorial/useReducedMotion';
 import { SEAT_WIND_GLYPH } from './winds';
 
 const PIPS: Record<number, [number, number][]> = {
@@ -208,9 +209,8 @@ export function DiceCeremony() {
     tutorialAllowsDice &&
     seed !== dismissedSeed &&
     seed !== dismissedTutorialSeed;
-  // `useFadeInOut` honours `useGame.settings.animations` — when the
-  // user has reduced-motion on the overlay snaps in / out instead of
-  // fading. The dismiss timer is unchanged so on-screen duration is
+  // Under reduced motion `useFadeInOut` snaps the overlay in / out
+  // instead of fading. The dismiss timer is unchanged so on-screen duration is
   // the same either way.
   const { fade, fadeOut } = useFadeInOut({ visible: open });
   // Seed whose dismissal is fading out: the panel is tagged so the
@@ -617,10 +617,10 @@ function Die({
   /** Glass only: die edge in px (48 default; short viewports pass 40). */
   size?: number | undefined;
 }) {
-  const animsEnabled = useGame((s) => s.settings.animations);
+  const reducedMotion = useReducedMotion();
   const t = useRef(new Animated.Value(0)).current;
   useEffect(() => {
-    if (!animsEnabled) {
+    if (reducedMotion) {
       t.setValue(1);
       return;
     }
@@ -628,7 +628,7 @@ function Die({
       Animated.delay(delay),
       Animated.spring(t, { toValue: 1, friction: 6, tension: 100, useNativeDriver: true }),
     ]).start();
-  }, [delay, t, animsEnabled]);
+  }, [delay, t, reducedMotion]);
   const scale = t.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] });
   const rotate = t.interpolate({ inputRange: [0, 1], outputRange: ['-90deg', '0deg'] });
   // Traditional mahjong dice: the 1 and the 4 are red, the rest ink.

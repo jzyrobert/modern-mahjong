@@ -1,9 +1,9 @@
 import { type ReactElement, act, createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useGame } from '../state/game';
-import { usePulse } from './animations';
+import { useFadeInOut, usePulse } from './animations';
 
-const rn = vi.hoisted(() => ({ osReducesMotion: false, loops: 0 }));
+const rn = vi.hoisted(() => ({ osReducesMotion: false, loops: 0, fades: 0 }));
 
 vi.mock('react-native', () => ({
   Animated: {
@@ -14,7 +14,7 @@ vi.mock('react-native', () => ({
       }
       stopAnimation() {}
     },
-    timing: vi.fn(),
+    timing: () => ({ start: () => rn.fades++ }),
     sequence: vi.fn(),
     loop: () => ({ start: () => rn.loops++, stop: () => rn.loops-- }),
   },
@@ -26,30 +26,30 @@ vi.mock('react-native', () => ({
   },
 }));
 
-let pulse: { current: number };
-function Cue({ enabled }: { enabled: boolean }) {
-  pulse = usePulse({ enabled }) as unknown as { current: number };
-  return null;
-}
+let root: { render(element: ReactElement): void; unmount(): void };
+
+beforeEach(async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  rn.osReducesMotion = false;
+  rn.fades = 0;
+  useGame.getState().setSettings({ animations: true });
+  const dom = (await import('react-dom/client' as string)) as {
+    createRoot(container: Element): typeof root;
+  };
+  root = dom.createRoot(document.createElement('div'));
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  expect(rn.loops).toBe(0);
+});
 
 describe('usePulse on native', () => {
-  let root: { render(element: ReactElement): void; unmount(): void };
-
-  beforeEach(async () => {
-    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-    rn.osReducesMotion = false;
-    useGame.getState().setSettings({ animations: true });
-    const dom = (await import('react-dom/client' as string)) as {
-      createRoot(container: Element): typeof root;
-    };
-    root = dom.createRoot(document.createElement('div'));
-  });
-
-  afterEach(async () => {
-    await act(async () => root.unmount());
-    expect(rn.loops).toBe(0);
-  });
-
+  let pulse: { current: number };
+  function Cue({ enabled }: { enabled: boolean }) {
+    pulse = usePulse({ enabled }) as unknown as { current: number };
+    return null;
+  }
   const show = (enabled = true) => act(async () => root.render(createElement(Cue, { enabled })));
 
   it('loops', async () => {
@@ -75,5 +75,34 @@ describe('usePulse on native', () => {
     useGame.getState().setSettings({ animations: false });
     await show(false);
     expect(pulse.current).toBe(0);
+  });
+});
+
+describe('useFadeInOut on native', () => {
+  let overlay: { fade: { current: number }; fadeOut: (onComplete: () => void) => void };
+  function Overlay({ visible }: { visible: boolean }) {
+    overlay = useFadeInOut({ visible }) as unknown as typeof overlay;
+    return null;
+  }
+  const open = async () => {
+    await act(async () => root.render(createElement(Overlay, { visible: false })));
+    await act(async () => root.render(createElement(Overlay, { visible: true })));
+  };
+
+  it('fades', async () => {
+    await open();
+    expect(rn.fades).toBe(1);
+  });
+
+  it('snaps when the system asks for reduced motion', async () => {
+    rn.osReducesMotion = true;
+    await open();
+    expect(overlay.fade.current).toBe(1);
+
+    const closed = vi.fn();
+    overlay.fadeOut(closed);
+    expect(overlay.fade.current).toBe(0);
+    expect(closed).toHaveBeenCalledOnce();
+    expect(rn.fades).toBe(0);
   });
 });
