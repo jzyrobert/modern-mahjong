@@ -1,5 +1,6 @@
 import type { GameState, Meld, Seat, Tile } from '@mahjong/game-logic';
 import type { Lesson, LessonBotScripts } from '../types';
+import { LESSON_COMPLETE } from './_shared';
 
 /**
  * Robbing-kong (搶槓) lesson — the user is at shanten-0 single-wait
@@ -73,9 +74,16 @@ function isWait(t: Tile): boolean {
 
 export const robbingKongLesson: Lesson = {
   id: 'robbing-kong',
-  title: 'Robbing the kong',
-  blurb:
-    "Snipe an opponent's promoted gang when the upgrade tile is the one your hand was waiting on.",
+  title: {
+    en: 'Robbing the kong',
+    'zh-HK': '搶槓',
+    'zh-Hans': '抢杠',
+  },
+  blurb: {
+    en: "Snipe an opponent's promoted gang when the upgrade tile is the one your hand was waiting on.",
+    'zh-HK': '對手加槓的牌正是你聽的，就搶過來食糊。',
+    'zh-Hans': '对手加杠的牌正是你听的，就抢过来和牌。',
+  },
   seed: 25701,
   dealer: 0,
   faanMin: 3,
@@ -85,30 +93,60 @@ export const robbingKongLesson: Lesson = {
     {
       id: 'intro',
       caption: {
-        title: 'Robbing the kong (搶槓)',
-        body: "An opponent can promote an existing peng (triple) into a gang (kong) by adding the fourth copy of that tile on their own turn. If YOU were one tile from winning AND that fourth copy is the tile you were waiting on, you can claim 'hu' to rob the kong before it forms — a +1 faan win that snatches the hand out from under them.",
+        title: {
+          en: 'Robbing the kong (搶槓)',
+          'zh-HK': '甚麼是搶槓',
+          'zh-Hans': '什么是抢杠',
+        },
+        body: {
+          en: "An opponent can promote an existing peng (triple) into a gang (kong) by adding the fourth copy of that tile on their own turn. If YOU were one tile from winning AND that fourth copy is the tile you were waiting on, you can claim 'hu' to rob the kong before it forms — a +1 faan win that snatches the hand out from under them.",
+          'zh-HK':
+            '對手碰了一組牌，之後自己摸到第四隻，就可以加成槓。如果你正在叫糊，聽的又正是這隻牌，就可以趕在槓成之前搶過來食糊，還多計 1 番。',
+          'zh-Hans':
+            '对手碰了一组牌，之后自己摸到第四张，就可以加成杠。如果你正在听牌，听的又正是这张牌，就可以赶在杠成之前抢过来和牌，还多计 1 番。',
+        },
       },
-      ctaLabel: 'Got it',
     },
     {
       id: 'discard',
       caption: {
-        title: 'Take your first turn',
-        body: 'Tap the Green dragon (發) at the end of your hand. That leaves you waiting on 3-dots — and the player on your right already has a peng of 3-dots (the meld showing below their name). When they promote that peng to a gang, the rob window opens.',
+        title: {
+          en: 'Take your first turn',
+          'zh-HK': '先打一隻牌',
+          'zh-Hans': '先打一张牌',
+        },
+        body: {
+          en: 'Tap the Green dragon (發) at the end of your hand. That leaves you waiting on 3-dots — and the player on your right already has a peng of 3-dots (the meld showing below their name). When they promote that peng to a gang, the rob window opens.',
+          'zh-HK':
+            '按手牌最尾的發財打出去，你就聽三筒。坐在你右邊的下家已經碰了三筒（就是他名牌下面那組牌），等他把三筒加成槓，你就有機會搶。',
+          'zh-Hans':
+            '点手牌最后的发财打出去，你就听三筒。坐在你右边的下家已经碰了三筒（就是他名牌下面那组牌），等他把三筒加成杠，你就有机会抢。',
+        },
       },
       targetId: 'own-hand',
       onlyDiscard: {
         tile: { kind: 'honor', honor: 'F', copy: 0 },
-        otherwise:
-          'Keep that tile: this lesson is about the wait you get without the Green dragon (發). Tap that one, at the end of your hand.',
+        otherwise: {
+          en: 'Keep that tile: this lesson is about the wait you get without the Green dragon (發). Tap that one, at the end of your hand.',
+          'zh-HK': '這隻先留着。這一課要你打走發財來叫糊，請按手牌最尾那隻發財。',
+          'zh-Hans': '这张先留着。这一课要你打出发财来听牌，请点手牌最后那张发财。',
+        },
       },
       completedWhen: (state) => (state.discards[0]?.length ?? 0) >= 1,
     },
     {
       id: 'watch',
       caption: {
-        title: 'Watch the next draw',
-        body: "The player on your right is about to draw the 4th 3-dots. They'll try to upgrade their peng to a kong, and the rob window will open for you.",
+        title: {
+          en: 'Watch the next draw',
+          'zh-HK': '看下家摸牌',
+          'zh-Hans': '看下家摸牌',
+        },
+        body: {
+          en: "The player on your right is about to draw the 4th 3-dots. They'll try to upgrade their peng to a kong, and the rob window will open for you.",
+          'zh-HK': '輪到下家摸牌了。他快要摸到第四隻三筒，會用來加槓，那時你就可以搶。',
+          'zh-Hans': '轮到下家摸牌了。他就要摸到第四张三筒，会用来加杠，那时你就可以抢。',
+        },
       },
       // Anchor on the wall-draw cue so the user's eye is on the
       // wall as the bot draws. The claim-bar target doesn't mount
@@ -121,8 +159,18 @@ export const robbingKongLesson: Lesson = {
     {
       id: 'rob',
       caption: {
-        title: 'Rob the kong!',
-        body: 'Tap the gold "Win" button to declare hu on the 3-dots your opponent was about to add to their gang. This is 搶槓 — robbing the kong.',
+        title: {
+          en: 'Rob the kong!',
+          'zh-HK': '搶他的槓！',
+          'zh-Hans': '抢他的杠！',
+        },
+        body: {
+          en: 'Tap the gold "Win" button to declare hu on the 3-dots your opponent was about to add to their gang. This is 搶槓 — robbing the kong.',
+          'zh-HK': ({ hu }) =>
+            `下家正想用三筒加槓。按金色的「${hu.label}」，用這隻三筒食糊，這就是搶槓。`,
+          'zh-Hans': ({ hu }) =>
+            `下家正想用三筒加杠。点金色的“${hu.label}”，用这张三筒和牌，这就是抢杠。`,
+        },
       },
       targetId: 'claim-bar',
       // Resolution check: the engine finalises the rob inside
@@ -138,10 +186,15 @@ export const robbingKongLesson: Lesson = {
     {
       id: 'complete',
       caption: {
-        title: 'Lesson complete!',
-        body: "Nicely done. Robbing the kong is rare — it only fires when an opponent promotes a peng AND your hand happens to be tenpai on the exact promotion face — but it's a +1 faan steal that turns the tables in one tap. Concealed gangs (4-in-hand) can't be robbed, only promoted-gangs (peng + 1 from the wall).",
+        title: LESSON_COMPLETE,
+        body: {
+          en: "Nicely done. Robbing the kong is rare — it only fires when an opponent promotes a peng AND your hand happens to be tenpai on the exact promotion face — but it's a +1 faan steal that turns the tables in one tap. Concealed gangs (4-in-hand) can't be robbed, only promoted-gangs (peng + 1 from the wall).",
+          'zh-HK':
+            '做得好！搶槓很少見，要對手加槓，而你又剛好聽那隻牌；不過一搶成功就多 1 番，形勢馬上逆轉。只有加槓（碰了再摸到第四隻）可以搶，四隻都在手上的暗槓就不能搶。',
+          'zh-Hans':
+            '干得漂亮！抢杠很少见，要对手加杠，而你又刚好听那张牌；不过一抢成功就多 1 番，形势马上逆转。只有加杠（碰了再摸到第四张）可以抢，四张都在手里的暗杠就不能抢。',
+        },
       },
-      ctaLabel: 'Done',
     },
   ],
 };

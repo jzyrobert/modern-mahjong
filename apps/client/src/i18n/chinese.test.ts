@@ -130,7 +130,12 @@ const REJECTED: Record<Chinese, [RegExp, string][]> = {
 describe('Chinese copy', () => {
   it.each(CHINESE)('%s is found in the catalogs and in the copy beside components', (language) => {
     const files = new Set(COPY[language].map(({ where }) => where.split(':')[0]));
-    for (const file of ['i18n/index.ts', 'i18n/match.ts', 'ui/learn/courseFinishHelpers.ts']) {
+    for (const file of [
+      'i18n/index.ts',
+      'i18n/match.ts',
+      'ui/learn/courseFinishHelpers.ts',
+      'ui/tutorial/lessons/basics.ts',
+    ]) {
       expect([...files]).toContain(file);
     }
     expect(COPY[language].length).toBeGreaterThan(900);

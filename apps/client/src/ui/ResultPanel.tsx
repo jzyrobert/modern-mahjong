@@ -177,7 +177,11 @@ export function ResultPanel({
               tileWidth={handTileWidth}
             />
             <View style={{ flexDirection: 'row', gap: 8, marginTop: 2, flexWrap: 'wrap' }}>
-              <GlassChip onPress={() => setBreakdownOpen(true)} label={t.viewBreakdown} />
+              <GlassChip
+                testID="view-breakdown"
+                onPress={() => setBreakdownOpen(true)}
+                label={t.viewBreakdown}
+              />
               {openWinInCalculator ? (
                 <GlassChip
                   testID="open-in-calculator"
@@ -293,7 +297,9 @@ export function ResultPanel({
           <Text style={{ fontSize: 13, color: COLORS.ink3 }}>{wonBy}</Text>
           <WinningHand winner={r.winner} winningTile={r.tile} selfDraw={r.selfDraw} />
           <View style={{ flexDirection: 'row', gap: 8, marginTop: 4, flexWrap: 'wrap' }}>
-            <GhostButton onPress={() => setBreakdownOpen(true)}>{t.viewBreakdown}</GhostButton>
+            <GhostButton testID="view-breakdown" onPress={() => setBreakdownOpen(true)}>
+              {t.viewBreakdown}
+            </GhostButton>
             {openWinInCalculator ? (
               <GhostButton testID="open-in-calculator" onPress={openWinInCalculator}>
                 {t.openInCalculator}

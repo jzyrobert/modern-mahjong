@@ -1,5 +1,6 @@
 import type { GameState, Seat } from '@mahjong/game-logic';
 import type { Tile } from '@mahjong/game-logic';
+import type { LessonText } from '../../i18n/tutorial';
 
 /**
  * Per-seat scripted bot moves. Mirrors the existing
@@ -68,7 +69,7 @@ export type LessonBotScripts = Partial<Record<Seat, LessonBotScript>>;
  */
 export interface LessonStep {
   id: string;
-  caption: { title: string; body: string };
+  caption: { title: LessonText; body: LessonText };
   targetId?: TutorialTargetId;
   /** Spotlight only part of the target: the band from the target's
    *  top edge through the first matching descendant (see
@@ -79,10 +80,7 @@ export interface LessonStep {
   completedWhen?: (state: GameState) => boolean;
   /** The rest of the lesson only works after this discard. Any other tile
    *  stays in the hand, and the caption says `otherwise`. */
-  onlyDiscard?: { tile: Tile; otherwise: string };
-  /** Override for the caption card's CTA button label. Defaults to
-   *  `"Got it"` for steps without `completedWhen`, hidden otherwise. */
-  ctaLabel?: string;
+  onlyDiscard?: { tile: Tile; otherwise: LessonText };
   /** Optional per-step engine-state injection. Pure transform:
    *  `(state) => nextState`. Fires on step ENTRY, synchronously inside
    *  `useTutorial.advance()` immediately before the `stepIndex` bump,
@@ -101,23 +99,22 @@ export interface LessonStep {
 }
 
 /**
- * Sub-region of a `<TutorialTarget>` to spotlight. `through` lists
- * descendants to look for in order — by `testId` or by exact visible
- * `text` (a button label) — and the first one found ends the band:
- * target top → descendant bottom + `HALO_PAD`. The result panel uses
- * this to ring the score header + winning hand (what the scoring
- * lessons talk about) without its rules block and action row.
+ * Sub-region of a `<TutorialTarget>` to spotlight. `through` lists the
+ * `testId`s of descendants to look for in order, and the first one found
+ * ends the band: target top → descendant bottom + `HALO_PAD`. The result
+ * panel uses this to ring the score header + winning hand (what the
+ * scoring lessons talk about) without its rules block and action row.
  */
 export interface TargetFocus {
-  through: ReadonlyArray<{ testId: string } | { text: string }>;
+  through: readonly string[];
 }
 
 export interface Lesson {
   id: string;
-  title: string;
+  title: LessonText;
   /** One-line copy for the lobby's lesson picker — should fit on a
    *  single row on a phone-width viewport. */
-  blurb: string;
+  blurb: LessonText;
   /** Deterministic seed fed to `startHand(state, seed, dealer)`. The
    *  same seed reproduces the same wall every run, which makes lesson
    *  scripts reliable. */

@@ -1,6 +1,7 @@
 import type { Tile } from '@mahjong/game-logic';
 import { sameFace, shanten, waitTiles } from '@mahjong/game-logic';
 import type { Lesson, LessonBotScripts } from '../types';
+import { LESSON_COMPLETE } from './_shared';
 
 /**
  * Ron lesson — winning off an opponent's discard. The user is dealt
@@ -29,8 +30,16 @@ import type { Lesson, LessonBotScripts } from '../types';
  */
 export const ronLesson: Lesson = {
   id: 'ron',
-  title: 'Winning off a discard',
-  blurb: "Claim 'hu' when an opponent throws away the tile your hand is waiting on.",
+  title: {
+    en: 'Winning off a discard',
+    'zh-HK': '別人出沖，你食糊',
+    'zh-Hans': '别人点炮，你和牌',
+  },
+  blurb: {
+    en: "Claim 'hu' when an opponent throws away the tile your hand is waiting on.",
+    'zh-HK': '對手打出你聽的那隻牌，就可以食糊。',
+    'zh-Hans': '对手打出你听的那张牌，就可以和牌。',
+  },
   seed: 16355,
   dealer: 0,
   // The scripted bot's discard is decided at runtime in
@@ -76,30 +85,62 @@ export const ronLesson: Lesson = {
     {
       id: 'intro',
       caption: {
-        title: 'Winning off a discard',
-        body: "You can win by claiming an opponent's discard — it's called 'ron' (or just 'hu' for any win). When an opponent throws away the exact tile your hand is waiting on, the claim bar lights up with a gold Win button.",
+        title: {
+          en: 'Winning off a discard',
+          'zh-HK': '別人出沖，你食糊',
+          'zh-Hans': '别人点炮，你和牌',
+        },
+        body: {
+          en: "You can win by claiming an opponent's discard — it's called 'ron' (or just 'hu' for any win). When an opponent throws away the exact tile your hand is waiting on, the claim bar lights up with a gold Win button.",
+          'zh-HK': ({ hu }) =>
+            `別人打出的牌也可以用來食糊，打出這隻牌的人就叫「出沖」。對手一打出你聽的那隻牌，就會彈出金色的「${hu.label}」按鈕。`,
+          'zh-Hans': ({ hu }) =>
+            `别人打出的牌也可以用来和牌，打出这张牌的人就叫“点炮”。对手一打出你听的那张牌，就会弹出金色的“${hu.label}”按钮。`,
+        },
       },
-      ctaLabel: 'Got it',
     },
     {
       id: 'discard',
       caption: {
-        title: 'Set up your wait',
-        body: 'Your hand is one tile away from winning. Tap the West wind (西) at the end of your hand to discard it — that leaves you waiting on a single tile a bot is about to throw.',
+        title: {
+          en: 'Set up your wait',
+          'zh-HK': '準備叫糊',
+          'zh-Hans': '准备听牌',
+        },
+        body: {
+          en: 'Your hand is one tile away from winning. Tap the West wind (西) at the end of your hand to discard it — that leaves you waiting on a single tile a bot is about to throw.',
+          'zh-HK':
+            '你還差一隻牌就食糊。按手牌最尾的西風打出去，之後就只等一隻牌，很快會有電腦打出來。',
+          'zh-Hans':
+            '你还差一张牌就和牌。点手牌最后的西风打出去，之后就只等一张牌，很快会有电脑打出来。',
+        },
       },
       targetId: 'own-hand',
       onlyDiscard: {
         tile: { kind: 'honor', honor: 'W', copy: 0 },
-        otherwise:
-          'Keep that tile: this lesson is about the wait you get without the West wind (西). Tap that one, at the end of your hand.',
+        otherwise: {
+          en: 'Keep that tile: this lesson is about the wait you get without the West wind (西). Tap that one, at the end of your hand.',
+          'zh-HK': '這隻先留着。這一課要你打走西風來叫糊，請按手牌最尾那隻西風。',
+          'zh-Hans': '这张先留着。这一课要你打出西风来听牌，请点手牌最后那张西风。',
+        },
       },
       completedWhen: (state) => (state.discards[0]?.length ?? 0) >= 1,
     },
     {
       id: 'watch',
       caption: {
-        title: 'Watch the bots play',
-        body: "The other seats take their turns. We've rigged the next bot's discard to be your wait tile — when it lands, the claim bar pops up with the Win option.",
+        title: {
+          en: 'Watch the bots play',
+          'zh-HK': '看電腦打牌',
+          'zh-Hans': '看电脑打牌',
+        },
+        body: {
+          en: "The other seats take their turns. We've rigged the next bot's discard to be your wait tile — when it lands, the claim bar pops up with the Win option.",
+          'zh-HK': ({ hu }) =>
+            `電腦輪流打牌。我們安排好下一個電腦會打出你聽的牌，一打出來，「${hu.label}」的按鈕就會彈出來。`,
+          'zh-Hans': ({ hu }) =>
+            `电脑轮流打牌。我们安排好下一个电脑会打出你听的牌，一打出来，“${hu.label}”的按钮就会弹出来。`,
+        },
       },
       // Anchor on the shared discard pool so the user sees tiles
       // landing in the centre while the bots play. `claim-bar`
@@ -128,8 +169,16 @@ export const ronLesson: Lesson = {
     {
       id: 'claim',
       caption: {
-        title: 'Claim the win!',
-        body: 'Tap "Win" — the gold button — to declare ron on the discarded tile.',
+        title: {
+          en: 'Claim the win!',
+          'zh-HK': '食糊！',
+          'zh-Hans': '和牌！',
+        },
+        body: {
+          en: 'Tap "Win" — the gold button — to declare ron on the discarded tile.',
+          'zh-HK': ({ hu }) => `按金色的「${hu.label}」，就用這隻牌食糊。`,
+          'zh-Hans': ({ hu }) => `点金色的“${hu.label}”，就用这张牌和牌。`,
+        },
       },
       targetId: 'claim-bar',
       // Auto-advance once the hand resolves with seat 0 as the winner
@@ -146,10 +195,15 @@ export const ronLesson: Lesson = {
     {
       id: 'complete',
       caption: {
-        title: 'Lesson complete!',
-        body: "That's ron. Anytime your hand is at tenpai (one tile away from winning) and an opponent throws your wait tile, the claim bar offers Win — same flow as chi or peng, but with the gold button on top.",
+        title: LESSON_COMPLETE,
+        body: {
+          en: "That's ron. Anytime your hand is at tenpai (one tile away from winning) and an opponent throws your wait tile, the claim bar offers Win — same flow as chi or peng, but with the gold button on top.",
+          'zh-HK': ({ chi, hu }) =>
+            `別人出沖，你食糊，就是這樣。只要你已經叫糊（還差一隻牌），對手打出你聽的牌，就會出現「${hu.label}」。做法跟「${chi.label}」和「碰」一樣，只是按鈕是金色的。`,
+          'zh-Hans': ({ chi, hu }) =>
+            `别人点炮，你和牌，就是这样。只要你已经听牌（还差一张牌），对手打出你听的牌，就会出现“${hu.label}”。做法跟“${chi.label}”和“碰”一样，只是按钮是金色的。`,
+        },
       },
-      ctaLabel: 'Done',
     },
   ],
 };
