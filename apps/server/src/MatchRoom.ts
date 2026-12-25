@@ -348,13 +348,22 @@ export class MatchRoom extends Server {
     return false;
   }
 
+  /** A socket that fails must not cost the others their updates, the alarm or the save. */
+  private withConnection(id: string, use: (conn: Connection<ConnState>) => void): void {
+    try {
+      const conn = this.getConnection<ConnState>(id);
+      if (conn) use(conn);
+    } catch (e) {
+      logEvent('error', 'socket_failed', { room: this.code, connId: id, error: String(e) });
+    }
+  }
+
   private async dispatch(outs: Outbound[]): Promise<void> {
     for (const out of outs) {
       switch (out.kind) {
         case 'sendTo': {
           if (out.msg.t === 'error') this.errorsReturned += 1;
-          const conn = this.getConnection(out.connectionId);
-          if (conn) conn.send(JSON.stringify(out.msg));
+          this.withConnection(out.connectionId, (conn) => conn.send(JSON.stringify(out.msg)));
           break;
         }
         case 'broadcast':
@@ -363,14 +372,13 @@ export class MatchRoom extends Server {
           break;
         case 'closeConnection': {
           this.dropSocketBuckets(out.connectionId);
-          const conn = this.getConnection(out.connectionId);
-          if (conn) {
+          this.withConnection(out.connectionId, (conn) => {
             // Clear persisted partyserver socket state before closing so a
             // kicked or superseded socket cannot carry stale playerId across
             // hibernation before TCP teardown completes.
             conn.setState({} satisfies ConnState);
             conn.close();
-          }
+          });
           break;
         }
         case 'scheduleAlarm':
