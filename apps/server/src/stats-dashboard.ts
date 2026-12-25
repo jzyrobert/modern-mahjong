@@ -331,7 +331,7 @@ td.barcell { width: 40%; }
       '<section class="tiles">' +
         tile(fmt(d.players), 'Active players', fmt(d.newPlayers) + ' new') +
         tile(fmt(matches), 'Matches started', pct(abandoned, matches) + ' left before a hand finished') +
-        tile(fmt(hands), 'Hands played', 'online hands counted once per table') +
+        tile(fmt(hands), 'Hands played', 'online play is counted once per table') +
         tile(soloTotal ? pct(me.n || 0, soloTotal) : '–', 'Player win rate vs bots', pct(drawn.n || 0, soloTotal) + ' drawn games') +
         tile(mins(avgDur), 'Average hand length') +
       '</section>' +

@@ -343,16 +343,21 @@ const SERVER_HAND = "match_id LIKE 'srv:%'";
 /** Looks past the date range: clients date a match by its start, the room by its end. */
 const COUNTED_MATCHES = `(SELECT * FROM matches WHERE player != 'server' OR room NOT IN (
     SELECT room FROM matches WHERE mode = 'online' AND player != 'server' AND room IS NOT NULL))`;
+/** Every player at an online or LAN table reports a match of their own, and a reload adds another. */
+const UNIQUE_MATCH = `CASE WHEN room IS NOT NULL AND mode IN ('online','lan')
+  THEN mode || ':' || room || ':' || day ELSE id END`;
+/** One row per table, with the hands finished by whoever stayed longest. */
+const MATCHES = `(SELECT mode, day, MAX(hands_finished) AS hands_finished FROM ${COUNTED_MATCHES}
+    WHERE day >= ?1 AND mode != 'tutorial' GROUP BY ${UNIQUE_MATCH}, mode, day)`;
 
 const SUMMARY_QUERIES = {
   players: 'SELECT COUNT(DISTINCT player) AS n FROM visits WHERE day >= ?1',
   newPlayers: `SELECT COUNT(*) AS n FROM
     (SELECT MIN(day) AS first FROM visits GROUP BY player) WHERE first >= ?1`,
   modes: `SELECT mode, COUNT(*) AS matches,
-      COUNT(DISTINCT CASE WHEN mode IN ('online','lan') THEN room END) AS rooms,
       SUM(hands_finished = 0) AS abandoned,
       AVG(hands_finished) AS avgHands
-    FROM ${COUNTED_MATCHES} WHERE day >= ?1 AND mode != 'tutorial' GROUP BY mode ORDER BY matches DESC`,
+    FROM ${MATCHES} GROUP BY mode ORDER BY matches DESC`,
   hands: `SELECT mode,
       SUM(reports) AS reports,
       COUNT(*) AS hands,
@@ -373,13 +378,12 @@ const SUMMARY_QUERIES = {
       FROM hands WHERE day >= ?1 GROUP BY ${UNIQUE_HAND}, mode
     ) GROUP BY mode ORDER BY hands DESC`,
   dailyPlayers: 'SELECT day, COUNT(*) AS n FROM visits WHERE day >= ?1 GROUP BY day',
-  dailyMatches: `SELECT day, COUNT(*) AS n FROM ${COUNTED_MATCHES}
-    WHERE day >= ?1 AND mode != 'tutorial' GROUP BY day`,
+  dailyMatches: `SELECT day, COUNT(*) AS n FROM ${MATCHES} GROUP BY day`,
   dailyHands: `SELECT day, COUNT(DISTINCT ${UNIQUE_HAND}) AS n FROM hands
     WHERE day >= ?1 GROUP BY day`,
   countryPlayers: `SELECT country, COUNT(DISTINCT player) AS n FROM visits
     WHERE day >= ?1 GROUP BY country`,
-  countryMatches: `SELECT country, COUNT(*) AS n FROM ${COUNTED_MATCHES}
+  countryMatches: `SELECT country, COUNT(DISTINCT ${UNIQUE_MATCH}) AS n FROM ${COUNTED_MATCHES}
     WHERE day >= ?1 AND mode != 'tutorial' GROUP BY country`,
   countryHands: `SELECT country, COUNT(DISTINCT hand) AS n FROM (
       SELECT country, ${UNIQUE_HAND} AS hand, ${SERVER_HAND} AS by_server,
