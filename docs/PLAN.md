@@ -376,7 +376,7 @@ interface Bot {
 
 Bots run wherever the engine runs (server for online matches, host browser for LAN matches). They consume only `PlayerView` (the seat-restricted projection of `GameState`), guaranteeing a bot can't "cheat" by reading other players' hands.
 
-The disconnect-stand-in is a special **passive bot**: never claims, always discards the just-drawn tile. This minimizes harm to the absent player's hand and to the table.
+The disconnect-stand-in is a special **passive bot**: wins when it can, otherwise never claims and always discards the just-drawn tile. This minimizes harm to the absent player's hand and to the table.
 
 ---
 

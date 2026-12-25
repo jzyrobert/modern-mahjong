@@ -67,7 +67,7 @@ const EN = {
   remove: 'Remove',
   botName: SESSION_BOT_LABELS as Record<SessionBotKind, string>,
   botHint: {
-    passive: 'Discards the last drawn tile, claims about half the time.',
+    passive: 'Often throws the tile it just drew, claims about half the time, never misses a win.',
     simple: 'Drops the most isolated tile.',
     heuristic: 'Minimises shanten + claims to improve.',
     strong: 'Targets faan & yaku, counts live waits, defends & declares kongs.',
@@ -433,7 +433,7 @@ const ZH_HK: MatchMessages = {
   remove: '移除',
   botName: { passive: '簡單', simple: '普通', heuristic: '精明', strong: '高手' },
   botHint: {
-    passive: '摸到甚麼就打甚麼；可以碰、槓或食糊時，約有一半機會出手。',
+    passive: '經常摸到甚麼就打甚麼；可以碰或槓時約有一半機會出手，能食糊就一定食。',
     simple: '先打最孤立的牌。',
     heuristic: '盡快叫糊，有幫助才吃、碰或槓。',
     strong: '計算番數和餘牌，懂得防守和開槓。',
@@ -758,7 +758,7 @@ const ZH_HANS: MatchMessages = {
   remove: '移除',
   botName: { passive: '简单', simple: '普通', heuristic: '精明', strong: '高手' },
   botHint: {
-    passive: '摸到什么就打什么；可以碰、杠或和牌时，大约一半时候会出手。',
+    passive: '经常摸到什么就打什么；可以碰或杠时大约一半时候会出手，能和牌就一定和。',
     simple: '先打最孤立的牌。',
     heuristic: '尽快听牌，有帮助才吃、碰或杠。',
     strong: '计算番数和余牌，懂得防守和开杠。',
