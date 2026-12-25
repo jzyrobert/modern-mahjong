@@ -90,8 +90,9 @@ describe('generateTacticalPuzzle', () => {
     for (let i = 0; i < 40; i++) {
       const p = generateTacticalPuzzle(`claim-seed-${i}`, { kind: 'claim-or-pass' });
       expect(p.kind).toBe('claim-or-pass');
-      expect(p.hand).toHaveLength(13);
-      expect(new Set([...p.hand, p.discardedTile].map(tileId)).size).toBe(14);
+      const own = [...p.hand, ...(p.melds ?? []).flatMap((m) => m.tiles)];
+      expect(own).toHaveLength(13);
+      expect(new Set([...own, p.discardedTile].map(tileId)).size).toBe(14);
       expect(p.legalClaims.length).toBeGreaterThanOrEqual(2);
       expect(p.legalClaims).toContain(p.optimalClaim.kind);
       expect(p.analysis.grade).toBe('optimal');

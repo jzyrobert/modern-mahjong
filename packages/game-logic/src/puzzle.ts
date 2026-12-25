@@ -88,8 +88,10 @@ export interface FindWaitsPuzzle {
 export interface ClaimOrPassPuzzle {
   kind: 'claim-or-pass';
   seedKey: string;
-  /** 13 sorted tiles in the player's concealed hand. */
+  /** The player's sorted concealed tiles: 13, less 3 for each set in `melds`. */
   hand: Tile[];
+  /** Sets the player has already called, if any. */
+  melds?: Meld[];
   /** Opponent's discarded tile triggering the claim window. */
   discardedTile: Tile;
   /** Opponent seat that discarded (`3` = left neighbor allowing chi, `1`/`2` for peng/hu/gang). */
@@ -491,6 +493,7 @@ function buildBestDiscardPuzzle(seedKey: string, rand: () => number): BestDiscar
 
 function buildClaimPuzzleState(
   hand: Tile[],
+  melds: Meld[],
   discardedTile: Tile,
   discardFrom: Seat,
   rules: RuleConfig,
@@ -508,6 +511,7 @@ function buildClaimPuzzleState(
     hasDrawn: false,
     drewThisTurn: false,
     hands: { 0: hand, 1: [], 2: [], 3: [] },
+    melds: { 0: melds, 1: [], 2: [], 3: [] },
     lastDiscard: { tile: discardedTile, from: discardFrom },
     pendingClaims: {
       discard: { tile: discardedTile, from: discardFrom },
@@ -534,6 +538,7 @@ function buildClaimOrPassPuzzle(seedKey: string, rand: () => number): ClaimOrPas
     const scenario = attempt < 8 ? targetScenario : (targetScenario + attempt) % 5;
 
     let hand: Tile[] | null = null;
+    let melds: Meld[] = [];
     let discardedTile: Tile | null = null;
     let discardFrom: Seat = 3;
     let rules: RuleConfig = { ...DEFAULT_RULES };
@@ -610,7 +615,8 @@ function buildClaimOrPassPuzzle(seedKey: string, rand: () => number): ClaimOrPas
         expectedKind = 'pass';
       }
     } else if (scenario === 3) {
-      // Flush-compatible `chi` into tenpai under faanMin: 3 (half flush 混一色).
+      // Flush-compatible `chi` into tenpai under faanMin: 3 (half flush 混一色). One set is called
+      // already: from a closed hand the lost 門前清 would cost as much as the speed gains.
       const dragon = DRAGONS[Math.floor(rand() * DRAGONS.length)]!;
       const lowGroupStart = 1 + Math.floor(rand() * 2); // 1 or 2
       const highGroupStart = 6 + Math.floor(rand() * 2); // 6 or 7
@@ -633,15 +639,18 @@ function buildClaimOrPassPuzzle(seedKey: string, rand: () => number): ClaimOrPas
       const f2 = bag.takeSuit(s1, waitBase + 1);
       const f3 = bag.takeSuit(offSuit, offRank);
       if (g1 && g2 && g3 && g4 && g5 && g6 && c1 && c2 && disc && z1 && z2 && f1 && f2 && f3) {
-        hand = [g1, g2, g3, g4, g5, g6, c1, c2, z1, z2, f1, f2, f3];
+        hand = [g4, g5, g6, c1, c2, z1, z2, f1, f2, f3];
+        melds = [{ kind: 'chi', tiles: [g1, g2, g3], from: 3 }];
         discardedTile = disc;
         discardFrom = 3;
         rules = { ...DEFAULT_RULES, faanMin: 3 };
         expectedKind = 'chi';
       }
     } else {
-      // Strong exposed `gang`: holding concealed yakuhai dragon triplet in a clean tenpai hand
-      // when opponent discards the 4th dragon — calling gang locks yakuhai kong + replacement draw.
+      // The fourth dragon turns up while a ready hand holds the other three. With a set already
+      // called, the kong costs nothing and draws a tile that may win. From a closed hand it gives up
+      // 門前清 for a triplet that already counts, so the answer is to pass.
+      const closed = rand() < 0.35;
       const dragon = DRAGONS[Math.floor(rand() * DRAGONS.length)]!;
       const halfFlushKong = rand() < 0.45;
       const g1 = bag.takeGroup(s1, rand);
@@ -659,17 +668,19 @@ function buildClaimOrPassPuzzle(seedKey: string, rand: () => number): ClaimOrPas
       const d3 = bag.takeHonor(dragon);
       const d4 = bag.takeHonor(dragon);
       if (g1 && g2 && r1 && r2 && p1 && p2 && d1 && d2 && d3 && d4) {
-        hand = [...g1, ...g2, r1, r2, p1, p2, d1, d2, d3];
+        hand = [...g2, r1, r2, p1, p2, d1, d2, d3];
+        if (closed) hand.push(...g1);
+        else melds = [{ kind: sameFace(g1[0]!, g1[1]!) ? 'peng' : 'chi', tiles: g1, from: 3 }];
         discardedTile = d4;
         discardFrom = rand() < 0.5 ? 1 : 2;
         rules = { ...DEFAULT_RULES, faanMin: halfFlushKong ? 3 : 1 };
-        expectedKind = 'gang';
+        expectedKind = closed ? 'pass' : 'gang';
       }
     }
 
-    if (!hand || hand.length !== 13 || !discardedTile) continue;
+    if (!hand || hand.length + melds.length * 3 !== 13 || !discardedTile) continue;
     const sorted = sortHand(hand);
-    const state = buildClaimPuzzleState(sorted, discardedTile, discardFrom, rules);
+    const state = buildClaimPuzzleState(sorted, melds, discardedTile, discardFrom, rules);
     const rawLegal = legalClaimsFor(state, 0);
     const canHu = canScoredHu(state, 0, discardedTile);
     const legalClaims: Claim['kind'][] = canHu
@@ -686,7 +697,7 @@ function buildClaimOrPassPuzzle(seedKey: string, rand: () => number): ClaimOrPas
     const rivals = probe.options.filter((o) => o.claim.kind !== probe.bestClaim.kind);
     if (rivals.some((o) => analyzeClaimDecision(state, 0, o.claim).grade === 'optimal')) continue;
 
-    const explanation = formatClaimExplanation(probe.bestClaim, discardedTile, rules, analysis);
+    const explanation = formatClaimExplanation(probe.bestClaim, discardedTile, rules, legalClaims);
     const { difficulty, tacticalTag } = classifyClaimPuzzleMeta(
       probe.bestClaim,
       discardedTile,
@@ -697,6 +708,7 @@ function buildClaimOrPassPuzzle(seedKey: string, rand: () => number): ClaimOrPas
       kind: 'claim-or-pass',
       seedKey,
       hand: sorted,
+      ...(melds.length > 0 ? { melds } : {}),
       discardedTile,
       discardFrom,
       rules,
@@ -728,7 +740,7 @@ function buildClaimOrPassPuzzle(seedKey: string, rand: () => number): ClaimOrPas
   ]);
   const discardedTile = bag.takeSuit('sou', 3)!;
   const rules: RuleConfig = { ...DEFAULT_RULES, faanMin: 1 };
-  const state = buildClaimPuzzleState(fallbackHand, discardedTile, 2, rules);
+  const state = buildClaimPuzzleState(fallbackHand, [], discardedTile, 2, rules);
   const analysis = analyzeClaimDecision(state, 0, { kind: 'hu' });
   const { difficulty, tacticalTag } = classifyClaimPuzzleMeta(
     { kind: 'hu' },
@@ -746,7 +758,7 @@ function buildClaimOrPassPuzzle(seedKey: string, rand: () => number): ClaimOrPas
     legalClaims: ['hu', 'pass'],
     optimalClaim: { kind: 'hu' },
     analysis,
-    explanation: formatClaimExplanation({ kind: 'hu' }, discardedTile, rules, analysis),
+    explanation: formatClaimExplanation({ kind: 'hu' }, discardedTile, rules, ['hu', 'pass']),
     difficulty,
     tacticalTag,
   };
@@ -756,23 +768,26 @@ function formatClaimExplanation(
   bestClaim: Claim,
   tile: Tile,
   rules: RuleConfig,
-  analysis: ClaimAnalysis,
+  legalClaims: readonly Claim['kind'][],
 ): string {
   const label = tileLabel(tile);
   if (bestClaim.kind === 'hu') {
     return `Declare Hu on ${label} for an immediate winning hand.`;
   }
   if (bestClaim.kind === 'pass') {
+    if (legalClaims.includes('gang')) {
+      return `Pass on ${label}: the three you hold already count, and a kong would open your closed hand and lose its extra faan.`;
+    }
     return `Pass on ${label}: opening here breaks your closed hand without a clean ${rules.faanMin}-faan path.`;
   }
   if (bestClaim.kind === 'peng') {
-    return `Call Peng on ${label} to lock value and advance your hand (${analysis.reasons.join(', ')}).`;
+    return `Call Peng on ${label} to lock value and advance your hand.`;
   }
   if (bestClaim.kind === 'chi') {
     const withStr = bestClaim.with.map(tileLabel).join('+');
     return `Call Chi on ${label} (with ${withStr}) to advance cleanly toward a qualifying hand.`;
   }
-  return `Call Gang on ${label} to advance your hand and draw a replacement tile.`;
+  return `Call Gang on ${label}: your hand is open already, so it costs nothing and draws one more tile that may win.`;
 }
 
 /** Deterministic 32-bit FNV-1a string hash. */
@@ -972,9 +987,11 @@ function classifyClaimPuzzleMeta(
     case 'chi':
       tacticalTag = rules.faanMin >= 3 ? 'flush-chi' : 'tempo-chi';
       break;
-    case 'pass':
-      tacticalTag = rules.faanMin >= 3 ? 'faan-discipline-pass' : 'concealed-pass';
+    case 'pass': {
+      const kongOffered = analysis.options.some((o) => o.claim.kind === 'gang');
+      tacticalTag = rules.faanMin >= 3 && !kongOffered ? 'faan-discipline-pass' : 'concealed-pass';
       break;
+    }
   }
 
   return { difficulty, tacticalTag };
