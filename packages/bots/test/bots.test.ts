@@ -8,9 +8,22 @@ import {
   assertTileConservation,
   emptyState,
   reduce,
+  soloRulesFrom,
 } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
-import { heuristicBot, passiveBot, runBotTurns, simpleBot } from '../src/index.js';
+import {
+  type AnyBotKind,
+  type Bot,
+  type PlayerView,
+  allBots,
+  easyBot,
+  heuristicBot,
+  passiveBot,
+  runBotTurns,
+  simpleBot,
+  standInBot,
+} from '../src/index.js';
+import { claimState, playHand, tiles, turnState } from './table.js';
 
 function startedHand(seed: number): GameState {
   const init = emptyState(DEFAULT_RULES);
@@ -34,6 +47,106 @@ describe('bots — basic legality', () => {
     const s = startedHand(3);
     const tile = passiveBot.pickDiscard({ state: s, seat: 0 });
     expect(tile).toBe(s.hands[0][s.hands[0].length - 1]);
+  });
+});
+
+describe('hidden tiles', () => {
+  /** The same table to `seat`, with every tile it cannot see dealt out differently. */
+  function redealt({ state, seat }: PlayerView): PlayerView {
+    const others = SEATS.filter((s) => s !== seat);
+    const hidden = [...others.flatMap((s) => state.hands[s]), ...state.wall, ...state.deadWall];
+    hidden.reverse();
+    const hands = { ...state.hands };
+    for (const s of others) hands[s] = hidden.splice(0, hands[s].length);
+    const wall = hidden.splice(0, state.wall.length);
+    return { state: { ...state, hands, wall, deadWall: hidden }, seat };
+  }
+
+  it('make no difference to what any level does', () => {
+    let asked = 0;
+    const blind = (bot: Bot<AnyBotKind>): Bot<AnyBotKind> => {
+      const same = <T>(ask: (view: PlayerView) => T, view: PlayerView): T => {
+        const answer = ask(view);
+        expect(ask(redealt(view))).toEqual(answer);
+        asked++;
+        return answer;
+      };
+      return {
+        kind: bot.kind,
+        pickTurnAction: (view) => same((v) => bot.pickTurnAction?.(v) ?? null, view),
+        pickDiscard: (view) => same(bot.pickDiscard, view),
+        pickClaim: (view) => same(bot.pickClaim, view),
+      };
+    };
+    const { strong, heuristic, simple, passive } = allBots;
+    const seats = { 0: blind(strong), 1: blind(heuristic), 2: blind(simple), 3: blind(passive) };
+    for (const faanMin of [0, 3, 5] as const) {
+      playHand(soloRulesFrom({ ...DEFAULT_RULES, faanMin }), seats, 70_000 + faanMin, 0);
+    }
+    expect(asked).toBeGreaterThan(200);
+  });
+});
+
+describe('Easy level', () => {
+  it('is what players seat, while the disconnect stand-in still throws the tile it drew', () => {
+    expect(allBots.passive).toBe(easyBot);
+    for (let seed = 1; seed <= 30; seed++) {
+      const state = startedHand(seed);
+      expect(standInBot.pickDiscard({ state, seat: 0 })).toBe(state.hands[0].at(-1));
+    }
+  });
+
+  it('throws the most isolated tile on most turns and the drawn one on the others', () => {
+    let drawn = 0;
+    let isolated = 0;
+    for (let seed = 1; seed <= 300; seed++) {
+      const state = startedHand(seed);
+      const view = { state, seat: 0 as const };
+      const alone = simpleBot.pickDiscard(view);
+      const last = passiveBot.pickDiscard(view);
+      if (alone === last) continue;
+      const pick = easyBot.pickDiscard(view);
+      expect(easyBot.pickDiscard(view)).toBe(pick);
+      if (pick === last) drawn++;
+      else if (pick === alone) isolated++;
+      else throw new Error('neither the drawn nor the isolated tile');
+    }
+    expect(drawn).toBeGreaterThan(50);
+    expect(isolated).toBeGreaterThan(drawn);
+  });
+
+  it('never lets a win go by', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const state = claimState({}, '123m456p789s55s67m', '8m', 1, { seed });
+      expect(easyBot.pickClaim({ state, seat: 0 })).toEqual({ kind: 'hu' });
+    }
+  });
+});
+
+describe('Smart level at a table with a minimum', () => {
+  it('waits for a hand it may win with instead of the widest ready hand', () => {
+    // Throwing the 4p is ready for more tiles, but for one faan at most; keeping it is 對對和.
+    const hand = '222m4p5556667777s';
+    const throws = (faanMin: 0 | 3) =>
+      heuristicBot.pickDiscard({ state: turnState({ faanMin }, hand), seat: 0 });
+    expect(throws(3)).toMatchObject({ suit: 'sou', rank: 7 });
+    expect(throws(0)).toMatchObject({ suit: 'pin', rank: 4 });
+  });
+
+  it('leaves a pung alone that brings a legal win no closer', () => {
+    const state = claimState({ faanMin: 3 }, '247m566p123s5599s', '6p', 3);
+    expect(heuristicBot.pickClaim({ state, seat: 0 })).toEqual({ kind: 'pass' });
+  });
+
+  it('takes the pung that gives a hand its last faan', () => {
+    const melds = [
+      { kind: 'peng' as const, tiles: tiles('ZZZ'), from: 1 as const },
+      { kind: 'peng' as const, tiles: tiles('FFF'), from: 2 as const },
+    ];
+    const state = claimState({ faanMin: 3 }, '45m99pBB2s', 'B', 1, {
+      melds: { 0: melds, 1: [], 2: [], 3: [] },
+    });
+    expect(heuristicBot.pickClaim({ state, seat: 0 })).toEqual({ kind: 'peng' });
   });
 });
 

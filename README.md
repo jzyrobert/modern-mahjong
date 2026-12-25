@@ -65,15 +65,13 @@ packages/
                   # `summary`, `compactFrames`), strict zod schemas
                   # (`clientMessageSchema`, `serverMessageSchema`) & bidirectional
                   # compile-time type-parity audit (`protocol.test.ts`)
-  bots/           # AI strategies (simple / heuristic / rules-aware strong with
-                  # suji, turn-recency, special-hand 7-pairs/13-orphans, wait-shape,
-                  # critical-threat flush defense, `gradeTenpaiHand` tenpai
-                  # quality push/fold & claim discipline, concealed/added kong
-                  # tenpai preservation & `搶槓` safety, low-wall endgame folding
-                  # & 海底/河底 awareness / passive) with
-                  # kong support, 4-tier calibration guardrails, 16-hand 4-wind
-                  # (`一雀`) & 12-hand `classic-3faan` `strongBot` vs
-                  # `heuristicBot` stress suites & `PublicPlayerView`
+  bots/           # AI strategies (simple / heuristic / rules-aware strong /
+                  # easy, & the passive stand-in for absent players) reading only
+                  # `PublicPlayerView`; shapes that reach `faanMin` (`plans.ts`),
+                  # which `strongBot` weighs by chance to win, payout & danger
+                  # (`outlook.ts`, `opponents.ts`); concealed/added kong tenpai
+                  # preservation & `搶槓` safety; same-deal duels that keep the
+                  # 4 levels in order & a 16-hand 4-wind (`一雀`) match
   match-session/  # Shared engine session wrapper (server DO + solo/LAN host);
                   # owns versioned snapshot/restore (`snapshotVersion: 1`), seat
                   # auth, host `transferHost`/`kickSeat` (with kick-token revocation),

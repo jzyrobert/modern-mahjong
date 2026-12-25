@@ -719,6 +719,30 @@ describe('MatchSession — snapshot + restore', () => {
     expect(pickSends(out, 'c0b').filter((m) => m.t === 'error')).toHaveLength(0);
   });
 
+  it('a restored stand-in still throws the tile its absent player drew; an Easy bot chooses', () => {
+    const firstDiscards = (absent: boolean) =>
+      [1, 2, 3, 4, 5, 6].map((seed) => {
+        const a = new MatchSession();
+        helloAs(a, 'c0', 'p0');
+        if (absent) helloAs(a, 'c1', 'p1');
+        else a.applyClientMessage('c0', { t: 'seatBot', seat: 1, kind: 'passive' });
+        seatPassiveBots(a, [2, 3]);
+        const action = { t: 'startHand', seed, dealer: 1 } as const;
+        a.applyClientMessage('c0', { t: 'action', action });
+        const drawn = a.getState().hands[1].at(-1)!;
+        if (absent) a.detachConnection('c1', 1_000);
+
+        const b = new MatchSession();
+        b.restore(JSON.parse(JSON.stringify(a.snapshot())));
+        b.fireAlarm(Number.MAX_SAFE_INTEGER);
+        return { drawn, thrown: b.getState().discardOrder[0]?.tile };
+      });
+    for (const { drawn, thrown } of firstDiscards(true)) expect(thrown).toEqual(drawn);
+    const easy = firstDiscards(false);
+    for (const { thrown } of easy) expect(thrown).toBeDefined();
+    expect(easy.some(({ drawn, thrown }) => tileId(thrown!) !== tileId(drawn))).toBe(true);
+  });
+
   it('attachAll re-binds seats to live connection ids after a hibernation cycle', () => {
     // Multi-player bug regression: A creates a lobby, the DO hibernates,
     // B joins → A's in-memory connectionId is wiped by snapshot+restore
@@ -2312,9 +2336,9 @@ describe('MatchSession — lifecycle, timers & resilience fixes', () => {
     // 2. Drive hands until the 4-dealer East round completes (performing DO hibernation after hand 2).
     let handIdx = 0;
     let hibernated = false;
-    while (!session.isMatchComplete() && handIdx < 8) {
+    while (!session.isMatchComplete() && handIdx < 16) {
       handIdx++;
-      const seed = 100 + handIdx * 17;
+      const seed = 400 + handIdx * 17;
       checkWire(
         session.applyClientMessage('c0', {
           t: 'action',

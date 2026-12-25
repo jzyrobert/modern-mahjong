@@ -19,12 +19,14 @@ import {
   type AnyBotKind,
   type Bot,
   allBots,
+  easyBot,
   heuristicBot,
   passiveBot,
   runBotTurns,
   simpleBot,
   strongBot,
 } from '../src/index.js';
+import { duel, playHand } from './table.js';
 
 const s = (suit: Suit, rank: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9, copy: 0 | 1 | 2 | 3 = 0): Tile => ({
   kind: 'suit',
@@ -40,73 +42,38 @@ const h = (honor: 'E' | 'S' | 'W' | 'N' | 'Z' | 'F' | 'B', copy: 0 | 1 | 2 | 3 =
 });
 
 describe('bot calibration guardrails across all 4 tiers', () => {
-  it('strongBot outperforms simpleBot on faanMin: 3 in wins and total winning faan', () => {
-    const seats: Record<Seat, Bot<AnyBotKind>> = {
-      0: strongBot,
-      1: simpleBot,
-      2: strongBot,
-      3: simpleBot,
-    };
-    const rules = soloRulesFrom({ ...DEFAULT_RULES, faanMin: 3 });
-
-    let strongWins = 0;
-    let simpleWins = 0;
-    let strongFaanTotal = 0;
-    let simpleFaanTotal = 0;
-    let draws = 0;
-
-    for (let handIdx = 0; handIdx < 16; handIdx++) {
-      let state = reduce(
-        emptyState(rules),
-        { t: 'startHand', seed: 30_000 + handIdx, dealer: (handIdx % 4) as Seat },
-        1_700_000_000_000,
-      ).state;
-      let steps = 0;
-      while (state.phase !== 'resolved' && steps < 450) {
-        steps++;
-        if (state.phase === 'turn') {
-          runBotTurns(
-            () => state,
-            seats,
-            (action) => {
-              ({ state } = reduce(state, action, 1_700_000_000_000 + steps * 100));
-            },
-          );
-        } else if (state.phase === 'awaitingClaims' && state.pendingClaims) {
-          for (const seat of SEATS) {
-            if (state.phase !== 'awaitingClaims' || !state.pendingClaims) break;
-            if (seat === state.lastDiscard?.from) continue;
-            if (state.pendingClaims.submitted[seat] !== undefined) continue;
-            const claim = seats[seat].pickClaim({ state, seat });
-            ({ state } = reduce(
-              state,
-              { t: 'declareClaim', seat, claim },
-              1_700_000_000_000 + steps * 100,
-            ));
-          }
-          if (state.phase === 'awaitingClaims') {
-            ({ state } = reduce(state, { t: 'resolveClaims', nowMs: 1_700_000_999_000 }));
-          }
-        }
-      }
-      expect(state.phase).toBe('resolved');
-      assertTileConservation(state);
-      if (state.lastResult?.kind === 'win') {
-        if (state.lastResult.winner === 0 || state.lastResult.winner === 2) {
-          strongWins++;
-          strongFaanTotal += state.lastResult.faan;
-        } else {
-          simpleWins++;
-          simpleFaanTotal += state.lastResult.faan;
-        }
-      } else {
-        draws++;
-      }
+  // Two equal players tie here, as both hold the same hands. Master scores about two thirds more
+  // than Smart at three faan. Its lead at zero and five faan is smaller and takes thousands of
+  // hands to show, so those tables only count towards the total.
+  it('Master outscores Smart from the same deals', () => {
+    const total = { master: 0, smart: 0 };
+    for (const [faanMin, deals] of [
+      [0, 14],
+      [3, 36],
+      [5, 14],
+    ] as const) {
+      const rules = soloRulesFrom({ ...DEFAULT_RULES, faanMin });
+      const [master, smart] = duel(rules, strongBot, heuristicBot, deals, 42_000);
+      if (faanMin === 3) expect(master.points).toBeGreaterThan(smart.points * 1.25);
+      total.master += master.points;
+      total.smart += smart.points;
     }
+    expect(total.master).toBeGreaterThan(total.smart * 1.2);
+  });
 
-    expect(strongWins + simpleWins + draws).toBe(16);
-    expect(strongWins).toBeGreaterThanOrEqual(simpleWins);
-    expect(strongFaanTotal).toBeGreaterThan(simpleFaanTotal);
+  it('wins more often at every level, and sometimes at the lowest', () => {
+    const rules = soloRulesFrom(DEFAULT_RULES);
+    const [easy, standard] = duel(rules, easyBot, simpleBot, 60, 50_000);
+    expect(easy.wins).toBeGreaterThan(5);
+    expect(standard.wins).toBeGreaterThan(easy.wins * 1.5);
+    const [beaten, smart] = duel(rules, simpleBot, heuristicBot, 20, 60_000);
+    expect(smart.wins).toBeGreaterThan(beaten.wins * 3);
+  });
+
+  it('plays a deal the same way every time', () => {
+    const seats = { 0: strongBot, 1: heuristicBot, 2: simpleBot, 3: easyBot };
+    const rules = soloRulesFrom({ ...DEFAULT_RULES, faanMin: 3 });
+    expect(playHand(rules, seats, 51_000, 0)).toEqual(playHand(rules, seats, 51_000, 0));
   });
 
   it('strongBot achieves 0% live-flush feed rate across 12 exposed-flush folding scenarios (lower than passive/simple)', () => {
@@ -190,7 +157,7 @@ describe('bot calibration guardrails across all 4 tiers', () => {
       allBots.heuristic,
       allBots.strong,
     ];
-    expect(tiers).toEqual([simpleBot, passiveBot, heuristicBot, strongBot]);
+    expect(tiers).toEqual([simpleBot, easyBot, heuristicBot, strongBot]);
 
     const state = reduce(emptyState(DEFAULT_RULES), { t: 'startHand', seed: 99, dealer: 0 }).state;
     for (const bot of tiers) {
@@ -205,7 +172,7 @@ describe('bot calibration guardrails across all 4 tiers', () => {
     const seats: Record<Seat, Bot<AnyBotKind>> = {
       0: strongBot,
       1: heuristicBot,
-      2: passiveBot,
+      2: easyBot,
       3: simpleBot,
     };
     const preset = getRulePreset('full-4wind-hk');
@@ -276,116 +243,5 @@ describe('bot calibration guardrails across all 4 tiers', () => {
     expect(matchDone).toBe(true);
     expect(handsPlayed).toBeGreaterThanOrEqual(16);
     expect(windsVisited).toEqual(['E', 'S', 'W', 'N']);
-  });
-
-  it('runs a deterministic 12-hand strongBot vs heuristicBot head-to-head under classic-3faan (hk-exponential) with zero illegal actions', () => {
-    const seats: Record<Seat, Bot<AnyBotKind>> = {
-      0: strongBot,
-      1: heuristicBot,
-      2: strongBot,
-      3: heuristicBot,
-    };
-    const preset = getRulePreset('classic-3faan');
-    const rules = soloRulesFrom({
-      ...DEFAULT_RULES,
-      ...preset.rules,
-      payoutMode: 'hk-exponential',
-    });
-
-    let strongWins = 0;
-    let heuristicWins = 0;
-    let draws = 0;
-    const outcomes: string[] = [];
-
-    for (let handIdx = 0; handIdx < 12; handIdx++) {
-      let state = reduce(
-        emptyState(rules),
-        { t: 'startHand', seed: 51_000 + handIdx, dealer: (handIdx % 4) as Seat },
-        1_700_000_000_000,
-      ).state;
-      let steps = 0;
-      while (state.phase !== 'resolved' && steps < 450) {
-        steps++;
-        const nowMs = 1_700_000_000_000 + handIdx * 100_000 + steps * 100;
-        if (state.phase === 'turn') {
-          runBotTurns(
-            () => state,
-            seats,
-            (action) => {
-              // Any illegal bot action throws IllegalActionError and fails the test immediately.
-              ({ state } = reduce(state, action, nowMs));
-            },
-          );
-        } else if (state.phase === 'awaitingClaims' && state.pendingClaims) {
-          for (const seat of SEATS) {
-            if (state.phase !== 'awaitingClaims' || !state.pendingClaims) break;
-            if (seat === state.lastDiscard?.from) continue;
-            if (state.pendingClaims.submitted[seat] !== undefined) continue;
-            const claim = seats[seat].pickClaim({ state, seat });
-            ({ state } = reduce(state, { t: 'declareClaim', seat, claim }, nowMs));
-          }
-          if (state.phase === 'awaitingClaims') {
-            ({ state } = reduce(state, { t: 'resolveClaims', nowMs: nowMs + 10_000 }));
-          }
-        }
-      }
-
-      expect(state.phase).toBe('resolved');
-      assertTileConservation(state);
-      const scoreSum = SEATS.reduce((acc: number, seat) => acc + state.scoreboard[seat], 0);
-      expect(scoreSum).toBe(0);
-
-      if (state.lastResult?.kind === 'win') {
-        expect(state.lastResult.faan).toBeGreaterThanOrEqual(3);
-        outcomes.push(`win:${state.lastResult.winner}:${state.lastResult.faan}`);
-        if (state.lastResult.winner === 0 || state.lastResult.winner === 2) strongWins++;
-        else heuristicWins++;
-      } else {
-        outcomes.push('draw');
-        draws++;
-      }
-    }
-
-    expect(strongWins + heuristicWins + draws).toBe(12);
-
-    // Determinism check: replaying seed 51_000 yields the exact same outcome.
-    let replayState = reduce(
-      emptyState(rules),
-      { t: 'startHand', seed: 51_000, dealer: 0 },
-      1_700_000_000_000,
-    ).state;
-    let replaySteps = 0;
-    while (replayState.phase !== 'resolved' && replaySteps < 450) {
-      replaySteps++;
-      const nowMs = 1_700_000_000_000 + replaySteps * 100;
-      if (replayState.phase === 'turn') {
-        runBotTurns(
-          () => replayState,
-          seats,
-          (action) => {
-            ({ state: replayState } = reduce(replayState, action, nowMs));
-          },
-        );
-      } else if (replayState.phase === 'awaitingClaims' && replayState.pendingClaims) {
-        for (const seat of SEATS) {
-          if (replayState.phase !== 'awaitingClaims' || !replayState.pendingClaims) break;
-          if (seat === replayState.lastDiscard?.from) continue;
-          if (replayState.pendingClaims.submitted[seat] !== undefined) continue;
-          const claim = seats[seat].pickClaim({ state: replayState, seat });
-          ({ state: replayState } = reduce(replayState, { t: 'declareClaim', seat, claim }, nowMs));
-        }
-        if (replayState.phase === 'awaitingClaims') {
-          ({ state: replayState } = reduce(replayState, {
-            t: 'resolveClaims',
-            nowMs: nowMs + 10_000,
-          }));
-        }
-      }
-    }
-    const replayOutcome =
-      replayState.lastResult?.kind === 'win'
-        ? `win:${replayState.lastResult.winner}:${replayState.lastResult.faan}`
-        : 'draw';
-    expect(replayOutcome).toBe(outcomes[0]);
   });
 });

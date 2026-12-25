@@ -7,6 +7,7 @@ import {
   setupThreeTableHooks,
   startSolo,
   waitForDealSettled,
+  waitForDrawCue,
 } from './_helpers-three-table';
 
 setupThreeTableHooks();
@@ -378,13 +379,8 @@ test.describe('with a finger', () => {
     };
     await slowTapDiscards(tiles.first(), 300);
 
-    const cue = page.getByTestId('wall-draw-next');
-    const pass = page.getByRole('button', { name: 'Pass' });
-    await expect(async () => {
-      if (await pass.isVisible()) await pass.dispatchEvent('click', undefined, { timeout: 1_000 });
-      await expect(cue).toBeVisible({ timeout: 1_000 });
-    }).toPass({ timeout: 60_000 });
-    await cue.dispatchEvent('click');
+    await waitForDrawCue(page);
+    await page.getByTestId('wall-draw-next').dispatchEvent('click');
     await expect(tiles).toHaveCount(14, POLL);
     await waitForDealSettled(page);
     await slowTapDiscards(page.getByRole('button', { name: 'just drawn' }), 1000);
@@ -685,7 +681,7 @@ for (const vp of [
     await page
       .locator(`[data-testid="own-hand-tile"][data-tile-id="${before.tileId}"]`)
       .dispatchEvent('click');
-    await expect(page.getByTestId('wall-draw-next')).toBeVisible({ timeout: 45_000 });
+    await waitForDrawCue(page);
     await expect.poll(() => readHint(page), POLL).toBeNull();
     await page.waitForTimeout(600);
     expect((await readPerf(page)).programs).toBe(withHint.programs);
