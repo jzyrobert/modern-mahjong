@@ -135,6 +135,17 @@ describe('badge slots', () => {
     expect(slots.left.top!).toBeGreaterThan(chrome.chromeTop + chrome.chromeH);
     expect(slots.right.top!).toBeGreaterThan(slots.left.top!);
   });
+  test.each([844, 800, 780, 740, 667, 640])(
+    'landscape %i wide: the far badge fits between the status pill and the buttons',
+    (width) => {
+      const chrome = replayChromeFor(width, 360, NO_INSETS);
+      const { centerX, maxWidth } = landscapeBadgeSlots(width, chrome, NO_INSETS).top;
+      const buttons = width - chrome.pad - chrome.fullscreenReserve - 4 * chrome.chromeH - 3 * 8;
+      expect(centerX! + maxWidth! / 2).toBeLessThanOrEqual(buttons - 8);
+      expect(centerX! - maxWidth! / 2).toBeGreaterThanOrEqual(chrome.pad + 178);
+      expect(maxWidth).toBeGreaterThanOrEqual(100);
+    },
+  );
 });
 
 describe('portraitApronFor', () => {

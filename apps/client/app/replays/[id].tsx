@@ -8,6 +8,7 @@ import { deleteRecord, loadRecord } from '@/src/replay/storage';
 import type { ReplayRecord } from '@/src/replay/types';
 import { useGame } from '@/src/state/game';
 import { hasWebGL2, resolveRenderer } from '@/src/three/renderer';
+import { FullscreenPrompt } from '@/src/ui/FullscreenPrompt';
 import { COLORS } from '@/src/ui/colors';
 import { GlassCard } from '@/src/ui/menu/GlassCard';
 import { LobbyBackdrop } from '@/src/ui/menu/LobbyBackdrop';
@@ -139,6 +140,7 @@ export default function ReplayDetail() {
             <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.ink }}>← Library</Text>
           </Pressable>
           <View style={{ flex: 1 }} />
+          <FullscreenPrompt inline />
           {exportLabel ? (
             <View
               style={{

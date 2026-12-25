@@ -393,7 +393,11 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
             position: 'absolute',
             zIndex: 2,
             ...(slot.centerX !== undefined
-              ? { left: slot.centerX, transform: [{ translateX: '-50%' }] }
+              ? {
+                  left: slot.centerX,
+                  maxWidth: slot.maxWidth,
+                  transform: [{ translateX: '-50%' }],
+                }
               : {}),
             ...(slot.left !== undefined && slot.centerX === undefined ? { left: slot.left } : {}),
             ...(slot.right !== undefined ? { right: slot.right } : {}),

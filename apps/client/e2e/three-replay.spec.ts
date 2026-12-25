@@ -399,6 +399,28 @@ test('landscape: the chrome cluster keeps clear of the fullscreen prompt', async
   const farSeat = (await page.getByLabel(/^Kwok Fai/).boundingBox())!;
   expect(danger.x).toBeGreaterThan(farSeat.x + farSeat.width);
   expectBudget(await readPerf(page));
+
+  // Narrower phones have no room for the far seat at the centre.
+  for (const [width, height] of [
+    [740, 360],
+    [667, 375],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expect
+      .poll(
+        async () => {
+          const status = (await page
+            .getByLabel(/^Hand \d+/i)
+            .first()
+            .boundingBox())!;
+          const far = (await page.getByLabel(/^Kwok Fai/).boundingBox())!;
+          const buttons = (await page.getByTestId('toggle-replay-danger').boundingBox())!;
+          return far.x - (status.x + status.width) >= 4 && buttons.x - (far.x + far.width) >= 4;
+        },
+        { message: `the far seat between the status pill and the buttons at ${width}` },
+      )
+      .toBe(true);
+  }
   expect(errors, 'console / page errors').toEqual([]);
 });
 
