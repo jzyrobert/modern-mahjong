@@ -184,8 +184,8 @@ test('the classic desktop lobby says which bot skill is chosen', async ({ page }
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');
   await page.getByRole('button', { name: 'Play vs bots' }).click();
-  const skills = page.getByRole('radiogroup', { name: 'Seat 1 bot skill' });
-  const easy = skills.getByRole('radio', { name: 'Set seat 1 to Easy' });
+  const skills = page.getByRole('radiogroup', { name: 'Seat 2 bot skill' });
+  const easy = skills.getByRole('radio', { name: 'Set seat 2 to Easy' });
   await expect(skills.getByRole('radio', { checked: true })).toHaveCount(1);
   await expect(easy).not.toBeChecked();
   await easy.focus();
