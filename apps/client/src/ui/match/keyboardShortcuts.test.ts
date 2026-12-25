@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   MATCH_SHORTCUTS,
   REPLAY_SHORTCUTS,
+  claimForKey,
   isEditableEventTarget,
   localizedShortcuts,
   matchShortcutAction,
@@ -35,6 +36,14 @@ describe('keyboardShortcuts', () => {
       matchShortcutAction({ key: 'h', target: { tagName: 'DIV', isContentEditable: true } }),
     ).toBeNull();
     expect(matchShortcutAction({ key: 'a' })).toBeNull();
+  });
+
+  it('resolves claim keys in either case, but not with a modifier or while typing', () => {
+    expect(claimForKey({ key: 'p' })).toBe('peng');
+    expect(claimForKey({ key: 'X' })).toBe('pass');
+    expect(claimForKey({ key: 'x', ctrlKey: true })).toBeNull();
+    expect(claimForKey({ key: 'x', target: { tagName: 'INPUT' } })).toBeNull();
+    expect(claimForKey({ key: 'a' })).toBeNull();
   });
 
   it('exposes non-empty match and replay shortcut reference tables across all locales', () => {

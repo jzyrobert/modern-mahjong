@@ -45,10 +45,10 @@ export function enterDialog(dialog: HTMLElement): () => void {
 
 /**
  * Move focus to a panel that has just covered the table. An open dialog keeps
- * it until it closes; the tutorial's own card, which stays in front, keeps it.
+ * it until it closes. In a lesson it stays put: the next thing to press is on
+ * the lesson's card, which is in front of the panel.
  */
 export function focusPanel(panel: HTMLElement): void {
-  const focused = focusedControl();
-  if (focused?.closest(IN_DIALOG)) fallback = panel;
-  else if (!focused?.closest(`[${OVERLAY_ATTR}]`)) takeFocus(panel);
+  if (focusedControl()?.closest(IN_DIALOG)) fallback = panel;
+  else if (!document.querySelector(`[${OVERLAY_ATTR}]`)) takeFocus(panel);
 }

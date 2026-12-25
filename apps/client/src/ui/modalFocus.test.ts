@@ -6,7 +6,6 @@ beforeEach(() => {
   document.body.innerHTML = `
     <button id="opener"></button>
     <div id="result" tabindex="-1"></div>
-    <div data-tutorial-overlay="1"><button id="next"></button></div>
     <div id="menu" aria-modal="true">
       <div>Menu</div>
       <div id="close" tabindex="0"></div>
@@ -90,9 +89,10 @@ describe('focusPanel', () => {
     expect(focusedId()).toBe('result');
   });
 
-  it('leaves the tutorial card its focus', () => {
-    byId('next').focus();
+  it('stays out of a lesson, whose card is in front', () => {
+    document.body.insertAdjacentHTML('beforeend', '<div data-tutorial-overlay="1"></div>');
+    byId('opener').focus();
     focusPanel(byId('result'));
-    expect(focusedId()).toBe('next');
+    expect(focusedId()).toBe('opener');
   });
 });
