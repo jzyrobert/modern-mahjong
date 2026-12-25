@@ -4,7 +4,7 @@ import type React from 'react';
 import { Pressable, ScrollView, Text, View, type ViewStyle } from 'react-native';
 import { HOVER_TRANSITION, MENU, TYPE, glass } from '../menu/theme';
 import { WIND_GLYPH, WIND_NAME } from '../winds';
-import { type EventKindBucket, describeEventNamed, eventKind } from './events';
+import { type EventKindBucket, describeEvent, eventKind } from './events';
 
 /**
  * Glass HUD parts for the 3D replay player. RN primitives styled with
@@ -322,7 +322,7 @@ export function EventTicker({
         style={{ fontSize: 11, fontWeight: '700', color: MENU.text2, flexShrink: 1 }}
         numberOfLines={1}
       >
-        {describeEventNamed(event, nameFor)}
+        {describeEvent(event, nameFor)}
       </Text>
     </View>
   );
@@ -389,7 +389,7 @@ export function EventsRail({
                   }}
                   numberOfLines={1}
                 >
-                  {describeEventNamed(e, nameFor)}
+                  {describeEvent(e, nameFor)}
                 </Text>
               </View>
             );

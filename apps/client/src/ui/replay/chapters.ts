@@ -36,6 +36,15 @@ export function useChapters(): readonly ReplayChapter[] {
   }, [playback.bookmarks, playback.totalFrames, playback.cursor, playback.state.prevailingWind]);
 }
 
+/** 1-based number of the hand the current frame belongs to. */
+export function useHandNumber(): number {
+  const { bookmarks, cursor } = usePlayback();
+  return useMemo(
+    () => Math.max(1, bookmarks.filter((b) => b.kind === 'hand-start' && b.seq <= cursor).length),
+    [bookmarks, cursor],
+  );
+}
+
 export function deriveChapters(
   bookmarks: readonly ReplayBookmark[],
   totalFrames: number,

@@ -85,14 +85,11 @@ export interface MappedMatchHighlight extends MatchHighlight {
 export function buildReplayHighlights(
   rawFrames: readonly ReplayFrameLike[],
   visibleSeqs: readonly number[],
-  opts?: { povSeat?: Seat; maxHighlights?: number },
+  opts?: { povSeat?: Seat; maxHighlights?: number; nameFor?: (seat: Seat) => string },
 ): MappedMatchHighlight[] {
   if (rawFrames.length < 2) return [];
   try {
-    const highlights = extractMatchHighlights(rawFrames, {
-      ...(opts?.povSeat !== undefined ? { povSeat: opts.povSeat } : {}),
-      maxHighlights: opts?.maxHighlights ?? 6,
-    });
+    const highlights = extractMatchHighlights(rawFrames, { maxHighlights: 6, ...opts });
     return highlights.map((h) => {
       const rawSeq = rawFrames[h.frameIndex]?.seq ?? h.frameIndex;
       return {

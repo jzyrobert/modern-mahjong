@@ -354,6 +354,33 @@ test('online recording: hands it never saw show their backs until the hand is ov
   expect(shownFaces).toBe(shownTiles);
 });
 
+test('portrait: a narrow phone has room for every control, and the file actions share one', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await seedLibrary(page);
+  await openPlayer(page, `?frame=${MID_FRAME}`);
+  let right = 0;
+  for (const id of [
+    'replay-status-pill',
+    'toggle-replay-danger',
+    'replay-review',
+    'replay-back',
+    'replay-more',
+  ]) {
+    const box = (await page.getByTestId(id).boundingBox())!;
+    expect(box.x, id).toBeGreaterThan(right);
+    expect(box.width, id).toBeGreaterThanOrEqual(44);
+    right = box.x + box.width;
+  }
+  expect(right).toBeLessThanOrEqual(360);
+
+  await page.getByTestId('replay-more').click();
+  await expect(page.getByTestId('replay-share')).toBeVisible();
+  await page.getByTestId('replay-delete').click();
+  await expect(page.getByText('Delete replay?')).toBeVisible();
+});
+
 test('landscape: the chrome cluster keeps clear of the fullscreen prompt', async ({ page }) => {
   await page.setViewportSize({ width: 915, height: 412 });
   const errors = collectErrors(page);
@@ -364,10 +391,12 @@ test('landscape: the chrome cluster keeps clear of the fullscreen prompt', async
     'phone-landscape',
   );
   await expect(page.getByTestId('replay-footer')).toBeVisible();
-  const del = await page.getByTestId('replay-delete').boundingBox();
-  expect(del).not.toBeNull();
+  const more = (await page.getByTestId('replay-more').boundingBox())!;
   // The root FullscreenPrompt owns the top-right 124 px pill + margins.
-  expect(del!.x + del!.width).toBeLessThanOrEqual(915 - 124 - 8);
+  expect(more.x + more.width).toBeLessThanOrEqual(915 - 124 - 8);
+  const danger = (await page.getByTestId('toggle-replay-danger').boundingBox())!;
+  const farSeat = (await page.getByLabel(/^Kwok Fai/).boundingBox())!;
+  expect(danger.x).toBeGreaterThan(farSeat.x + farSeat.width);
   expectBudget(await readPerf(page));
   expect(errors, 'console / page errors').toEqual([]);
 });

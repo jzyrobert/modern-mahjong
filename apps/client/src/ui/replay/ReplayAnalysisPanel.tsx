@@ -45,6 +45,7 @@ import {
   gradeReplayClaimGuess,
 } from './claimCompareHelpers';
 import { buildDiscardComparison } from './discardCompareHelpers';
+import { playerName } from './events';
 import { buildReplayHighlights } from './highlightsHelpers';
 import { buildReplayReportCard } from './reportCardHelpers';
 
@@ -117,10 +118,10 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
       open
         ? buildReplayHighlights(rawFrames, visibleSeqs, {
             ...(typeof pov === 'number' ? { povSeat: pov } : {}),
-            maxHighlights: 6,
+            nameFor: (seat) => playerName(header, seat),
           })
         : [],
-    [open, rawFrames, visibleSeqs, pov],
+    [open, rawFrames, visibleSeqs, pov, header],
   );
 
   const frameMove = useMemo(
@@ -252,7 +253,7 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
           >
             {SEATS.map((seat) => {
               const active = selectedSeat === seat;
-              const name = header.players[seat]?.displayName ?? `Seat ${seat}`;
+              const name = playerName(header, seat);
               return (
                 <Pressable
                   key={seat}
@@ -817,7 +818,7 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                 <View style={{ gap: 6 }}>
                   {SEATS.map((seat) => {
                     const entry = allSeatsAccuracy.find((e) => e.seat === seat);
-                    const name = header.players[seat]?.displayName ?? `Seat ${seat}`;
+                    const name = playerName(header, seat);
                     const isSelected = seat === selectedSeat;
                     return (
                       <Pressable

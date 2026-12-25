@@ -344,6 +344,10 @@ export interface MessageCatalog {
   replayOpponentPressure: string;
   replayTenpaiLikelihood: string;
   replaysDownloadFile: string;
+  replayOptions: string;
+  replayExport: string;
+  replayShare: string;
+  replayDelete: string;
   replaysDownloadedToast: string;
   // Wave 21: Side-by-side discard comparison & local .json replay file import
   compareWhyOptimalTitle: string;
@@ -753,6 +757,10 @@ const EN: MessageCatalog = {
   replayOpponentPressure: 'Opponent pressure',
   replayTenpaiLikelihood: 'tenpai est.',
   replaysDownloadFile: 'Download .json',
+  replayOptions: 'Replay options',
+  replayExport: 'Copy replay JSON',
+  replayShare: 'Share link',
+  replayDelete: 'Delete replay',
   replaysDownloadedToast: 'Downloaded replay JSON file',
   compareWhyOptimalTitle: 'Why was the optimal discard better?',
   compareOptimalLabel: 'Optimal',
@@ -1145,6 +1153,10 @@ const ZH_HK: MessageCatalog = {
   replayOpponentPressure: '對手聽牌壓力',
   replayTenpaiLikelihood: '估計聽牌',
   replaysDownloadFile: '下載 .json',
+  replayOptions: '回放選項',
+  replayExport: '複製回放 JSON',
+  replayShare: '分享連結',
+  replayDelete: '刪除回放',
   replaysDownloadedToast: '已下載回放 JSON 檔案',
   compareWhyOptimalTitle: '為何最佳捨牌更優勝？',
   compareOptimalLabel: '最佳',
@@ -1534,6 +1546,10 @@ const ZH_HANS: MessageCatalog = {
   replayOpponentPressure: '对手听牌压力',
   replayTenpaiLikelihood: '听牌估计',
   replaysDownloadFile: '下载 .json',
+  replayOptions: '回放选项',
+  replayExport: '复制回放 JSON',
+  replayShare: '分享链接',
+  replayDelete: '删除回放',
   replaysDownloadedToast: '已下载回放 JSON 文件',
   compareWhyOptimalTitle: '为何最优舍牌更好？',
   compareOptimalLabel: '最优',

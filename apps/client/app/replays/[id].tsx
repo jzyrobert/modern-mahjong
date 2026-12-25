@@ -116,6 +116,7 @@ export default function ReplayDetail() {
         <View
           style={{
             flexDirection: 'row',
+            flexWrap: 'wrap',
             alignItems: 'center',
             gap: 8,
             paddingHorizontal: 12,
