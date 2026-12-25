@@ -1406,8 +1406,11 @@ export function Table3DShell(props: Table3DShellProps) {
 
       {tileSheet ? null : (
         <>
+          {/* The result covers the table: everything behind it that takes
+              keyboard focus is `inert` until the next hand. */}
           <HitTargets
             ref={hitRef}
+            inert={resolved}
             hand={ownHand}
             hintTileId={props.hintTileId}
             drawnTileId={drawnTileId}
@@ -1445,6 +1448,7 @@ export function Table3DShell(props: Table3DShellProps) {
           {/* Top chrome. Landscape keeps everything in the left cluster
               because the root FullscreenPrompt owns the top-right. */}
           <div
+            inert={resolved}
             style={{
               position: 'absolute',
               left: pad + insets.left,
@@ -1696,6 +1700,7 @@ export function Table3DShell(props: Table3DShellProps) {
               where it can never cover a discard or stack with a toast —
               with the sort control at the right. */}
           <div
+            inert={resolved}
             style={{
               position: 'absolute',
               left: pad + insets.left,

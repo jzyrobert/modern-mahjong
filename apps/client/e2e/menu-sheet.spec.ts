@@ -24,9 +24,14 @@ test.describe('Match menu sheet', () => {
     const heading = page.getByText('Menu', { exact: true });
     await expect(heading).toBeVisible();
     // Sheet anchors to the bottom of the viewport.
-    const headingBox = await heading.boundingBox();
-    if (!headingBox) throw new Error('Menu heading has no bounding box');
-    expect(headingBox.y).toBeGreaterThan(350);
+    const sheet = page.getByRole('dialog', { name: 'Menu' });
+    await expect
+      .poll(async () => {
+        const box = await sheet.boundingBox();
+        return box && Math.round(box.y + box.height);
+      })
+      .toBe(906);
+    expect((await sheet.boundingBox())!.y).toBeGreaterThan(200);
 
     // The five expected entries are present + tappable.
     for (const label of [

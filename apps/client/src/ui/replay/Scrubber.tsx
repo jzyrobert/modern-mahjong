@@ -256,6 +256,7 @@ function ChapterStrip({
           <Pressable
             key={c.seq}
             onPress={() => onSeek(c.seq)}
+            accessibilityRole="button"
             accessibilityLabel={`Chapter ${c.label}`}
             style={({ pressed }) => ({
               flex: Math.max(0.001, c.to - c.from) * (showFull && compact ? 3 : 1),
@@ -338,6 +339,7 @@ function BookmarkPip({
   return (
     <Pressable
       onPress={onPress}
+      accessibilityRole="button"
       accessibilityLabel={bookmark.label}
       style={{
         position: 'absolute',
@@ -385,6 +387,7 @@ function ControlButton({
   return (
     <Pressable
       onPress={onPress}
+      accessibilityRole="button"
       accessibilityLabel={hint}
       disabled={disabled}
       style={({ pressed }) => ({
@@ -434,6 +437,8 @@ function SpeedPicker({
 }) {
   return (
     <View
+      accessibilityRole="radiogroup"
+      accessibilityLabel="Playback speed"
       style={{
         flexDirection: 'row',
         backgroundColor: COLORS.creamLow,
@@ -447,6 +452,9 @@ function SpeedPicker({
         <Pressable
           key={s}
           onPress={() => onChange(s)}
+          accessibilityRole="radio"
+          accessibilityState={{ checked: speed === s }}
+          aria-checked={speed === s}
           accessibilityLabel={`Speed ${s}x`}
           style={({ pressed }) => ({
             paddingHorizontal: compact ? 5 : 8,
@@ -505,6 +513,8 @@ function PovPicker({
 }) {
   return (
     <View
+      accessibilityRole="radiogroup"
+      accessibilityLabel="Point of view"
       style={{
         flexDirection: 'row',
         backgroundColor: COLORS.creamLow,
@@ -518,6 +528,9 @@ function PovPicker({
         <Pressable
           key={String(p)}
           onPress={() => onChange(p)}
+          accessibilityRole="radio"
+          accessibilityState={{ checked: pov === p }}
+          aria-checked={pov === p}
           accessibilityLabel={`POV ${POV_LABELS[p]}`}
           style={({ pressed }) => ({
             paddingHorizontal: compact ? 4 : 6,

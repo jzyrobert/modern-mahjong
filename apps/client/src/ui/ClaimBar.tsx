@@ -1,11 +1,13 @@
 import type { Action, Tile as MTile, Seat } from '@mahjong/game-logic';
 import { chiOptions, legalClaimsFor, scoredHuFaan } from '@mahjong/game-logic';
-import { type ReactNode, useEffect, useRef } from 'react';
-import { Animated, Pressable, Text, View } from 'react-native';
+import { type ReactNode, type Ref, useEffect, useRef } from 'react';
+import { Animated, Platform, Pressable, Text, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { useGame } from '../state/game';
 import { TILE_CORNER_RADIUS_RATIO, Tile } from './Tile';
 import { COLORS } from './colors';
+import { CLAIM_KEYS, claimForKey } from './match/keyboardShortcuts';
+import { isDialogOpen } from './useDismissLayer';
 
 interface ClaimBarProps {
   onAction: (a: Action) => void;
@@ -178,6 +180,29 @@ export function ClaimBar({
   const showGang = legal.has('gang') && !collapseToWin;
   const showHu = legal.has('hu');
   const showPass = legal.has('pass');
+  const firstChiOption = useRef<View>(null);
+  const answer = (call: CallKind) => {
+    if (call === 'chi') {
+      if (!showChi) return;
+      // With several runs to choose from, the key goes to the first of them.
+      if (chiOpts.length > 1) firstChiOption.current?.focus();
+      else onAction({ t: 'declareClaim', seat, claim: { kind: 'chi', with: chiOpts[0]! } });
+    } else if ({ peng: showPeng, gang: showGang, hu: showHu, pass: showPass }[call]) {
+      onAction({ t: 'declareClaim', seat, claim: { kind: call } });
+    }
+  };
+  const latestAnswer = useRef(answer);
+  latestAnswer.current = answer;
+  // The strip is a long way from the hand by Tab, and online the offer runs out.
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const call = e.repeat || isDialogOpen() ? null : claimForKey(e);
+      if (call) latestAnswer.current(call);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
   // Glass theme: the one option that takes the gold fill.
   const primaryKind: CallKind | null = showHu
     ? 'hu'
@@ -283,7 +308,7 @@ export function ClaimBar({
         fullWidth={isVertical}
         sizing={actionSizing}
         pal={pal}
-        onPress={() => onAction({ t: 'declareClaim', seat, claim: { kind: 'peng' } })}
+        onPress={() => answer('peng')}
       />,
     );
   }
@@ -300,13 +325,14 @@ export function ClaimBar({
           fullWidth={isVertical}
           sizing={actionSizing}
           pal={pal}
-          onPress={() => onAction({ t: 'declareClaim', seat, claim: { kind: 'chi', with: opt } })}
+          onPress={() => answer('chi')}
         />,
       );
     } else {
       buttons.push(
         <ChiChipGroup
           key="chi"
+          firstOptionRef={firstChiOption}
           discard={discard}
           options={chiOpts}
           fullWidth={isVertical}
@@ -327,7 +353,7 @@ export function ClaimBar({
         fullWidth={isVertical}
         sizing={actionSizing}
         pal={pal}
-        onPress={() => onAction({ t: 'declareClaim', seat, claim: { kind: 'gang' } })}
+        onPress={() => answer('gang')}
       />,
     );
   }
@@ -343,7 +369,7 @@ export function ClaimBar({
         fullWidth={isVertical}
         sizing={actionSizing}
         pal={pal}
-        onPress={() => onAction({ t: 'declareClaim', seat, claim: { kind: 'hu' } })}
+        onPress={() => answer('hu')}
       />,
     );
   }
@@ -357,7 +383,7 @@ export function ClaimBar({
         fullWidth={isVertical}
         sizing={actionSizing}
         pal={pal}
-        onPress={() => onAction({ t: 'declareClaim', seat, claim: { kind: 'pass' } })}
+        onPress={() => answer('pass')}
       />,
     );
   }
@@ -427,6 +453,11 @@ export function ClaimBar({
   );
 }
 
+/** Tells a screen reader which key gives this answer. */
+function keyHint(call: CallKind): object {
+  return Platform.OS === 'web' ? { 'aria-keyshortcuts': CLAIM_KEYS[call] } : {};
+}
+
 interface ClaimActionSizing {
   padV: number;
   padH: number;
@@ -489,6 +520,7 @@ function ClaimAction({
         onPress={onPress}
         accessibilityRole="button"
         accessibilityLabel={term.label}
+        {...keyHint(kind)}
         style={({ pressed }) => ({
           flexDirection: 'row',
           alignItems: 'center',
@@ -571,6 +603,7 @@ function shadowFor(kind: CallKind): string {
 }
 
 interface ChiChipGroupProps {
+  firstOptionRef: Ref<View>;
   discard: MTile;
   options: [MTile, MTile][];
   fullWidth: boolean;
@@ -585,7 +618,15 @@ interface ChiChipGroupProps {
  *  label so the player can pick from the visible options without
  *  uncovering anything. Portrait flexes into a wrap row; landscape /
  *  desktop stack full-width chips inside the vertical column. */
-function ChiChipGroup({ discard, options, fullWidth, sizing, pal, onPick }: ChiChipGroupProps) {
+function ChiChipGroup({
+  firstOptionRef,
+  discard,
+  options,
+  fullWidth,
+  sizing,
+  pal,
+  onPick,
+}: ChiChipGroupProps) {
   const { claims, locale } = useI18n();
   // Chi chip tiles ride a hair smaller than the main meld preview so
   // the chip itself stays compact even at desktop sizing — the chip
@@ -640,9 +681,11 @@ function ChiChipGroup({ discard, options, fullWidth, sizing, pal, onPick }: ChiC
           <Pressable
             // biome-ignore lint/suspicious/noArrayIndexKey: position-stable per discard
             key={i}
+            ref={i === 0 ? firstOptionRef : null}
             testID="chi-option"
             accessibilityRole="button"
             accessibilityLabel={`${claims.chi.label} ${sequenceLabel(run)}`}
+            {...(i === 0 ? keyHint('chi') : {})}
             onPress={() => onPick([opt[0], opt[1]])}
             style={({ pressed }) => ({
               flexDirection: fullWidth ? 'row' : 'column',

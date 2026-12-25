@@ -29,6 +29,7 @@ import { Scrubber } from './Scrubber';
 import { useChapters, useHandNumber } from './chapters';
 import { EVENT_BORDER, describeEvent, eventKind, playerName } from './events';
 import { positionMapFor, povSeat } from './seats';
+import { useReplayKeys } from './useReplayKeys';
 
 export type ReplayPlayerTheme = 'paper' | 'glass';
 
@@ -79,6 +80,7 @@ export function ReplayPlayer({
  */
 function PaperReplayPlayer() {
   const playback = usePlayback();
+  useReplayKeys();
   const { width, height } = useWindowDimensions();
   const isLandscape = width > height && height < 540;
   const isCompactPortrait = !isLandscape && width < 480;

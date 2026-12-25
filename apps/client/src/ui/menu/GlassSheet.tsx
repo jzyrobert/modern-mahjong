@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Pressable, Modal as RNModal, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { DialogCard, DialogScrim, dialogProps } from '../DialogScrim';
 import { useDismissLayer } from '../useDismissLayer';
 import { MENU, glass } from './theme';
 
@@ -39,7 +40,7 @@ export function GlassSheet({
       statusBarTranslucent
       navigationBarTranslucent
     >
-      <Pressable
+      <DialogScrim
         style={{
           flex: 1,
           backgroundColor: 'rgba(4,8,6,0.6)',
@@ -49,8 +50,8 @@ export function GlassSheet({
         }}
         onPress={onClose}
       >
-        <Pressable
-          onPress={() => {}}
+        <DialogCard
+          {...dialogProps(title)}
           style={{
             ...glass({ radius: 20 }),
             backgroundColor: MENU.glassSolid,
@@ -97,8 +98,8 @@ export function GlassSheet({
           </View>
           {children}
           {isBottom && insets.bottom > 0 ? <View style={{ height: insets.bottom }} /> : null}
-        </Pressable>
-      </Pressable>
+        </DialogCard>
+      </DialogScrim>
     </RNModal>
   );
 }
