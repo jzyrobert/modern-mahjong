@@ -271,7 +271,13 @@ export function LandscapeShell({
             ) : null}
           </View>
           {dismissCoach ? (
-            <CoachingHintBar state={state} seat={seat} size="brief" onDismiss={dismissCoach} />
+            <CoachingHintBar
+              state={state}
+              seat={seat}
+              size="brief"
+              maxWidth="100%"
+              onDismiss={dismissCoach}
+            />
           ) : null}
         </View>
         <View style={{ width: RAIL_WIDTH, minHeight: 0 }}>

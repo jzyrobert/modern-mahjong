@@ -27,16 +27,14 @@ export function TableAnnouncer() {
     [],
   );
   return (
-    <View
-      pointerEvents="none"
-      style={{ position: 'absolute', top: 0, left: 0, width: 1, height: 1, overflow: 'hidden' }}
-    >
+    <>
       <Region testID="table-news" live="polite" message={news} />
       <Region testID="table-offer" live="assertive" message={offer} />
-    </View>
+    </>
   );
 }
 
+/** Clipped to one pixel, not to nothing: TalkBack skips what is not on the screen at all. */
 function Region({
   testID,
   live,
@@ -47,7 +45,19 @@ function Region({
   message: Message;
 }) {
   return (
-    <View testID={testID} accessibilityLiveRegion={live}>
+    <View
+      testID={testID}
+      accessibilityLiveRegion={live}
+      style={{
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        width: 1,
+        height: 1,
+        overflow: 'hidden',
+        pointerEvents: 'none',
+      }}
+    >
       <Text key={message.seq} numberOfLines={1} style={{ color: 'transparent' }}>
         {message.text}
       </Text>

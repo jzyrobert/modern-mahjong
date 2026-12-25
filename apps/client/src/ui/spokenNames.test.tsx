@@ -185,6 +185,8 @@ test('the match screen has its live regions before there is anything to say', as
     ['polite', ''],
     ['assertive', ''],
   ]);
+  // Stacked, the second would be clipped away whole, and TalkBack skips what is not on the screen.
+  for (const el of regions) expect(getComputedStyle(el).position).toBe('absolute');
 });
 
 test('the players pill tells what it shows', async () => {
@@ -211,7 +213,6 @@ test('the log says which tile a call took', async () => {
       { seq: 1, event: { t: 'discarded', seat: 1, tile: honor('Z') } },
       {
         seq: 2,
-
         event: {
           t: 'claimsResolved',
           result: { kind: 'win', seat: 2, claim: { kind: 'peng' } },

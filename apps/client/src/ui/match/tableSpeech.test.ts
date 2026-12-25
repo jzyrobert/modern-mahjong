@@ -100,6 +100,9 @@ test('a round at bot speed is one message that ends with your turn', async () =>
   );
   listen();
   await vi.advanceTimersByTimeAsync(0);
+  // Said together with the live region, it would not be read.
+  expect(said).toEqual([]);
+  await vi.advanceTimersByTimeAsync(QUIET_MS);
   expect(said).toEqual(['Your turn · discard.']);
   said = [];
 
@@ -128,9 +131,6 @@ test('slower moves are read as they happen, and the tile you draw once', async (
     ),
   );
   listen();
-  await vi.advanceTimersByTimeAsync(0);
-  expect(said).toEqual([]);
-
   await play({ t: 'discard', seat: 3, tile: t('5p') });
   expect(said).toEqual(['Dan discarded 5 pin. Your turn · draw.']);
   await play({ t: 'draw', seat: 0 });
@@ -165,6 +165,60 @@ test('a claim is offered at once, with the tile, the choices and the time', asyn
   expect(said).toEqual(['You called peng on 5 pin. Your turn · discard.']);
 });
 
+test('a claim offered on the heels of other moves comes after them, in one message', async () => {
+  const mine = hand('5p', '5p', '1m', '9m', 'F', 'Z', 'B', '1s', '9s', 'E', 'S', 'W', 'N');
+  await hear(
+    table({
+      turn: 1,
+      hasDrawn: true,
+      hands: { ...table({}).hands, 0: mine, 1: [...hand(...DULL), t('8s')] },
+    }),
+  );
+  listen();
+  await play({ t: 'discard', seat: 1, tile: t('8s') });
+  await hear(onTop(useGame.getState().state!, t('5p', 3)));
+  await play({ t: 'draw', seat: 2 });
+  await play({ t: 'discard', seat: 2, tile: t('5p', 3) });
+  expect(urgent).toEqual([
+    expect.stringMatching(
+      /^Ben discarded 8 sou\. Cat discarded 5 pin\. You can choose: Peng, Pass\./,
+    ),
+  ]);
+  await vi.advanceTimersByTimeAsync(QUIET_MS);
+  expect(said).toEqual([]);
+});
+
+test('a gang that can be robbed is named once, however long the others take', async () => {
+  const waiting = hand('1m', '1m', '1m', '3s', '3s', '3s', 'E', 'E', 'E', '2p', '2p', '7p', '8p');
+  await hear(
+    table({
+      turn: 2,
+      hasDrawn: true,
+      rules: { ...dealt.rules, faanMin: 0 },
+      hands: {
+        0: waiting,
+        1: waiting,
+        2: [...hand(...DULL.slice(3)), t('9p', 3)],
+        3: hand(...DULL),
+      },
+      melds: { ...dealt.melds, 2: [{ kind: 'peng', tiles: hand('9p', '9p', '9p') }] },
+    }),
+  );
+  listen();
+  await play({ t: 'declareGangPromoted', seat: 2, tile: t('9p', 3) });
+  expect(urgent).toEqual([
+    expect.stringMatching(
+      /^Cat declared promoted gang of 9 pin\. You can choose: Win \(\d+ faan\), Pass\./,
+    ),
+  ]);
+  await play({ t: 'declareClaim', seat: 0, claim: { kind: 'pass' } });
+  await play({ t: 'declareClaim', seat: 1, claim: { kind: 'pass' } });
+  expect(useGame.getState().state!.melds[2][0]!.kind).toBe('gang-promoted');
+  await vi.advanceTimersByTimeAsync(QUIET_MS);
+  expect(urgent).toHaveLength(1);
+  expect(said).toEqual([]);
+});
+
 test('the player hears about the win and the gangs they can declare', async () => {
   const triples = ['1m', '1m', '1m', '2p', '2p', '2p', '3s', '3s', '3s', 'E', 'E', 'E', '9p'];
   await hear(
@@ -178,7 +232,7 @@ test('the player hears about the win and the gangs they can declare', async () =
     ),
   );
   listen();
-  await vi.advanceTimersByTimeAsync(0);
+  await vi.advanceTimersByTimeAsync(QUIET_MS);
   await play({ t: 'draw', seat: 0 });
   expect(said.at(-1)).toMatch(
     /^You drew 9 pin\. You can choose: Declare win \(tsumo, \d+ faan\)\.$/,

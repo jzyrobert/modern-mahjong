@@ -24,9 +24,9 @@ const secondsUntil = (ms: number) => Math.max(0, Math.ceil((ms - Date.now()) / 1
 /**
  * Tells `say`, in the player's language, what happens at the table: each
  * discard, call and gang, a claim on offer, and the player's turn with the tile
- * drawn. Moves wait for a quiet moment, the player's turn or the end of the
- * hand, whichever comes first, and go out together. A claim on offer does not
- * wait, and is the only urgent message.
+ * drawn. Moves wait for a quiet moment, the player's turn, a claim on offer or
+ * the end of the hand, whichever comes first, and go out together. Only a claim
+ * on offer is urgent.
  *
  * `withResult` adds who won, for where `ResultPanel` does not take focus and
  * have it read out that way.
@@ -35,16 +35,16 @@ export function watchTable(say: Say, withResult: boolean): () => void {
   let heard = lastSeq(useGame.getState().log);
   let before = useGame.getState().state;
   let moves: string[] = [];
-  /** The live discard, or the tile being added to a gang. */
+  /** The tile a call takes. */
   let onTable: MTile | null = before?.lastDiscard?.tile ?? null;
   let offered: MTile | null = null;
   let turnSaid = false;
   let queued = false;
   let quiet: ReturnType<typeof setTimeout> | undefined;
 
-  const flush = () => {
+  const flush = (urgent = false) => {
     clearTimeout(quiet);
-    if (moves.length > 0) say(moves.join(' '), false);
+    if (moves.length > 0) say(moves.join(' '), urgent);
     moves = [];
   };
 
@@ -149,18 +149,14 @@ export function watchTable(say: Say, withResult: boolean): () => void {
       const thrown = state.pendingPromotedGang
         ? m.sayGang(name(live.from), m.logGang('promoted', claims.gang), tile(live.tile))
         : m.sayDiscard(name(live.from), tile(live.tile));
-      if (moves.at(-1) === thrown) moves.pop();
+      if (moves.at(-1) !== thrown) moves.push(thrown);
+      moves.push(m.sayChoices(choices));
       const deadline = state.pendingClaims?.hardDeadlineMs;
-      say(
-        [
-          thrown,
-          m.sayChoices(choices),
-          ...(deadline === undefined ? [] : [m.sayTimeLeft(secondsUntil(deadline))]),
-        ].join(' '),
-        true,
-      );
+      if (deadline !== undefined) moves.push(m.sayTimeLeft(secondsUntil(deadline)));
+      flush(true);
     }
-    offered = live?.tile ?? null;
+    if (live) offered = live.tile;
+    else if (state.phase !== 'awaitingClaims') offered = null;
 
     const myTurn = state.phase === 'turn' && state.turn === you;
     if (myTurn && !turnSaid) {
@@ -201,7 +197,9 @@ export function watchTable(say: Say, withResult: boolean): () => void {
   const stop = useGame.subscribe((next, prev) => {
     if (next.state !== prev.state || next.log !== prev.log) listenSoon();
   });
-  listenSoon();
+  // A match that is already going on: a screen reader reads only what changes in
+  // a live region it has found.
+  quiet = setTimeout(listenSoon, QUIET_MS);
   return () => {
     stop();
     clearTimeout(quiet);

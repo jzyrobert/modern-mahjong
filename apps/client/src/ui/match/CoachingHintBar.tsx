@@ -18,7 +18,7 @@ import { formatWaitShapeBadge } from './waitShapeLabels';
 /**
  * `card` spells everything out, for the classic portrait shell, which makes room
  * for it. `brief` is a row of facts over the advice, or over the opening plan
- * while there is one: 76 px with two lines of advice. `line` is the advice alone
+ * while there is one: 76 px with two lines of text. `line` is the advice alone
  * in 36 px.
  */
 export type CoachBarSize = 'card' | 'brief' | 'line';

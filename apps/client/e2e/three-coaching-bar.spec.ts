@@ -4,21 +4,35 @@ import { setupThreeTableHooks, startSolo, waitForDealSettled } from './_helpers-
 
 setupThreeTableHooks();
 
-for (const [shell, width, height, hands] of [
-  ['phone', 412, 906],
-  ['small phone', 360, 640],
-  // Two gang buttons leave the bar no room here, so it stays away.
-  ['sideways phone', 915, 412, ['plan', 'ready', 'gang']],
-  ['desktop', 1280, 800],
-  ['large desktop', 1440, 900],
-] as [string, number, number, CoachedHand[]?][]) {
-  test(`the coach covers nothing on a ${shell}`, async ({ page }) => {
-    await page.setViewportSize({ width, height });
+// Where gang buttons leave the bar no room, it stays away.
+for (const [screen, sizes] of [
+  [
+    'a phone',
+    [
+      [412, 906],
+      [360, 640],
+      [915, 412, ['gangs']],
+      [667, 375, ['gang', 'gangs']],
+    ],
+  ],
+  [
+    'a wide screen',
+    [
+      [1280, 800],
+      [768, 1024, ['gang', 'gangs']],
+      [900, 600, ['gang', 'gangs']],
+    ],
+  ],
+] as [string, [number, number, CoachedHand[]?][]][]) {
+  test(`the coach covers nothing on ${screen}`, async ({ page }) => {
+    test.setTimeout(240_000);
+    await page.setViewportSize({ width: sizes[0]![0], height: sizes[0]![1] });
     await turnOnHints(page);
     const errors: string[] = [];
     await startSolo(page, errors);
-    await waitForDealSettled(page);
-    await expectCoachBarClear(page, hands, () => waitForDealSettled(page));
+    for (const [width, height, away] of sizes) {
+      await expectCoachBarClear(page, { width, height }, away, () => waitForDealSettled(page));
+    }
     expect(errors, 'console / page errors').toEqual([]);
   });
 }

@@ -8,20 +8,22 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-for (const [shell, width, height] of [
-  ['phone', 412, 906],
-  ['small phone', 360, 640],
-  ['sideways phone', 915, 412],
-  ['tablet', 1024, 768],
-  ['desktop', 1280, 800],
-  ['large desktop', 1440, 900],
-] as const) {
-  test(`the coach covers nothing on a ${shell}`, async ({ page }) => {
-    await page.setViewportSize({ width, height });
-    await page.goto('/');
-    await page.getByRole('button', { name: 'Play vs bots' }).click();
-    await page.getByRole('button', { name: 'Start match' }).click();
-    await expect(page.getByTestId('own-hand-tile')).toHaveCount(14);
-    await expectCoachBarClear(page);
-  });
-}
+test('the coach covers nothing on the classic table', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Play vs bots' }).click();
+  await page.getByRole('button', { name: 'Start match' }).click();
+  await expect(page.getByTestId('own-hand-tile')).toHaveCount(14);
+  for (const [width, height] of [
+    [412, 906],
+    [360, 640],
+    [915, 412],
+    [667, 375],
+    [768, 1024],
+    [1024, 768],
+    [1280, 800],
+    [1440, 900],
+  ] as const) {
+    await expectCoachBarClear(page, { width, height });
+  }
+});

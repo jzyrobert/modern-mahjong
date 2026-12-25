@@ -90,17 +90,28 @@ const misplaced = (page: Page) =>
     return found;
   });
 
-/** The coach's bar has a place of its own, whatever it has to say. */
+/**
+ * On a screen of this size the coach's bar has a place of its own, whatever it
+ * has to say. With the hands in `away` it is not there at all.
+ */
 export async function expectCoachBarClear(
   page: Page,
-  names = Object.keys(HANDS) as CoachedHand[],
+  size: { width: number; height: number },
+  away: CoachedHand[] = [],
   settle = async () => {},
 ) {
-  for (const name of names) {
+  await page.setViewportSize(size);
+  const bar = page.getByTestId('coaching-hint-bar');
+  for (const name of Object.keys(HANDS) as CoachedHand[]) {
+    const message = `the ${name} hand at ${size.width}x${size.height}`;
     await hold(page, HANDS[name]);
     await settle();
-    await expect(page.getByTestId('coaching-hint-bar')).toBeVisible();
-    await expect.poll(() => misplaced(page), { message: `the ${name} hand` }).toEqual([]);
+    if (away.includes(name)) {
+      await expect(bar, message).toHaveCount(0);
+    } else {
+      await expect(bar, message).toBeVisible();
+      await expect.poll(() => misplaced(page), { message, timeout: 20_000 }).toEqual([]);
+    }
   }
 }
 

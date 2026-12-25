@@ -408,9 +408,6 @@ export interface MessageCatalog {
   calcCopyLink: string;
   calcLinkCopied: string;
   calcWinningTileBadge: string;
-  /** Followed by the tile, as is `calcRemoveTile`. */
-  calcAddTile: string;
-  calcRemoveTile: string;
   openInCalculator: string;
   tryInCalculator: string;
   scoringSearchPlaceholder: string;
@@ -939,8 +936,6 @@ const EN: MessageCatalog = {
   calcCopyLink: 'Copy link',
   calcLinkCopied: 'Link copied!',
   calcWinningTileBadge: 'Win tile',
-  calcAddTile: 'Add',
-  calcRemoveTile: 'Remove',
   openInCalculator: 'Open in Calculator',
   tryInCalculator: 'Try in Calculator',
   scoringSearchPlaceholder: 'Search patterns (English, 中文, pinyin)…',
@@ -1435,8 +1430,6 @@ const ZH_HK: MessageCatalog = {
   calcCopyLink: '複製連結',
   calcLinkCopied: '已複製連結',
   calcWinningTileBadge: '食糊牌',
-  calcAddTile: '加入',
-  calcRemoveTile: '移除',
   openInCalculator: '於計番機開啟',
   tryInCalculator: '用計番機試算',
   scoringSearchPlaceholder: '搜尋番種（中文、英文、拼音）…',
@@ -1930,8 +1923,6 @@ const ZH_HANS: MessageCatalog = {
   calcCopyLink: '复制链接',
   calcLinkCopied: '已复制链接',
   calcWinningTileBadge: '和牌张',
-  calcAddTile: '加入',
-  calcRemoveTile: '移除',
   openInCalculator: '在计番器中打开',
   tryInCalculator: '用计番器试算',
   scoringSearchPlaceholder: '搜索番种（中文、英文、拼音）…',

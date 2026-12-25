@@ -178,7 +178,6 @@ const EN = {
   discards: 'Discards',
   noDiscards: 'no discards',
   discardsOf: (name: string, wind: Wind) => `Discards of ${name}, ${EN.wind[wind]}`,
-  faceDownTile: 'Face-down tile',
   byOrder: 'Order',
   byPlayer: 'Player',
   sortDiscardsBy: (order: string) => `Sort discards by ${order.toLowerCase()}`,
@@ -291,7 +290,7 @@ const EN = {
     `${name ?? 'You'} declared ${gang}${tile ? ` of ${tile}` : ''}.`,
   sayDrew: (tile: string) => `You drew ${tile}.`,
   sayChoices: (choices: readonly string[]) => `You can choose: ${EN.list(choices)}.`,
-  sayTimeLeft: (seconds: number) => `${seconds} seconds to decide.`,
+  sayTimeLeft: (seconds: number) => `${count(seconds, 'second')} to decide.`,
   discardsAndMelds: 'Discards and melds',
 
   // Win, score and summary
@@ -554,7 +553,6 @@ const ZH_HK: MatchMessages = {
   discards: '捨牌',
   noDiscards: '未有捨牌',
   discardsOf: (name, wind) => `${name}（${ZH_HK.wind[wind]}位）的捨牌`,
-  faceDownTile: '蓋着的牌',
   byOrder: '次序',
   byPlayer: '玩家',
   sortDiscardsBy: (order) => `捨牌按${order}排列`,
@@ -895,7 +893,6 @@ const ZH_HANS: MatchMessages = {
   discards: '舍牌',
   noDiscards: '还没有舍牌',
   discardsOf: (name, wind) => `${name}（${ZH_HANS.wind[wind]}位）的舍牌`,
-  faceDownTile: '盖着的牌',
   byOrder: '次序',
   byPlayer: '玩家',
   sortDiscardsBy: (order) => `舍牌按${order}排列`,

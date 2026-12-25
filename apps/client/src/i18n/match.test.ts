@@ -136,6 +136,7 @@ describe('match messages', () => {
     expect(en.botCount(1)).toBe('1 bot');
     expect(en.readyHandHint(1)).toBe('Ready hand — waiting on 1 tile. Tap for faan preview');
     expect(en.summaryTotals(4, 1, 1)).toBe('4 hands · 1 draw · 1 wind played');
+    expect(en.sayTimeLeft(1)).toBe('1 second to decide.');
   });
 });
 

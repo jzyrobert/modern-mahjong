@@ -335,8 +335,15 @@ const DESKTOP_HAND_CLEAR = 4;
  * tiles (round-FB1 critic: 10 px of every tile under the strip covered).
  */
 const CLAIM_STRIP_LARGE_H = 84;
-/** The coach's `brief` bar with two lines of advice. */
+/** The coach's `brief` bar with two lines of text, and the width it needs for no more. */
 const COACH_BRIEF_H = 76;
+const COACH_BRIEF_W = 400;
+/** Any narrower and the coach's `line` bar cannot say which tile to discard. */
+const COACH_MIN_W = 240;
+/** What the seat badge and the sort control take of the coach's row, gaps included. */
+const COACH_BESIDE = { landscape: 374, desktop: 466 };
+/** What one gang button takes. */
+const COACH_GANG_W = 170;
 /**
  * Portrait phones ≤ 420 CSS px wide render at DPR 2 even on the `low`
  * tier: the canvas is small (≈ 1.5 MP) and the full-table river tiles
@@ -1100,17 +1107,38 @@ export function Table3DShell(props: Table3DShellProps) {
       : null;
   const desktopStripSize: 'large' | 'footer' =
     desktopBand === null || desktopBand >= CLAIM_STRIP_LARGE_H ? 'large' : 'footer';
+  // Desktop: the sort control stops at the felt's near-right corner
+  // (the rail's inner mitre) instead of running to the footer's edge,
+  // where it sat over the rail's bottom-right mitre (round-5 critic).
+  const desktopSortInset =
+    !compact && hudRects.feltNearRight !== null
+      ? Math.max(0, Math.round(width - pad - insets.right - hudRects.feltNearRight))
+      : 0;
   // The coach stands where the turn chip stands, and the chip steps aside. The
-  // gold "Declare win" is advice enough by itself, and beside a second gang button
-  // (a third, on an upright phone or a desktop) there is no room left.
+  // gold "Declare win" is advice enough by itself, and the bar stays away when
+  // the other controls leave it no room.
+  const gangButtons = props.concealedGangTiles.length + props.promotedGangTiles.length;
+  const besideCoach = landscapeFooterClaim
+    ? 2 * (FOOTER_LEADING_MAX + 12) // the row is centred: a badge's width on either side
+    : landscape
+      ? COACH_BESIDE.landscape
+      : COACH_BESIDE.desktop + desktopSortInset;
+  const coachRoom =
+    width -
+    insets.left -
+    insets.right -
+    2 * pad -
+    (portrait ? 0 : besideCoach + gangButtons * COACH_GANG_W);
   const coachSize =
     !props.dismissCoach ||
     shuffling ||
     landscapeRail ||
     props.canTsumo ||
-    props.concealedGangTiles.length + props.promotedGangTiles.length > (landscape ? 1 : 2)
+    (portrait ? gangButtons > 2 : coachRoom < COACH_MIN_W)
       ? null
-      : landscape || showCtas || (desktopBand !== null && desktopBand < COACH_BRIEF_H)
+      : landscape ||
+          showCtas ||
+          (desktopBand !== null && (desktopBand < COACH_BRIEF_H || coachRoom < COACH_BRIEF_W))
         ? 'line'
         : 'brief';
   const coach =
@@ -1120,19 +1148,12 @@ export function Table3DShell(props: Table3DShellProps) {
         seat={seat}
         size={coachSize}
         turnCountdown={portrait ? props.turnCountdown : null}
-        maxWidth={portrait ? '100%' : compact ? 480 : 600}
+        maxWidth={Math.min(coachRoom, compact ? 480 : 600)}
         onDismiss={props.dismissCoach}
       />
     ) : null;
   const footerTurnChipRendered =
     footerTurnChip && !coach && !landscapeRail && !desktopStrip && !landscapeFooterClaim;
-  // Desktop: the sort control stops at the felt's near-right corner
-  // (the rail's inner mitre) instead of running to the footer's edge,
-  // where it sat over the rail's bottom-right mitre (round-5 critic).
-  const desktopSortInset =
-    !compact && hudRects.feltNearRight !== null
-      ? Math.max(0, Math.round(width - pad - insets.right - hudRects.feltNearRight))
-      : 0;
   // Desktop: the CTAs (declare win / gang, promote) ride in the centre
   // slot beside the turn chip, and the tenpai badge heads that same row
   // — under the hand, where the eye is — rather than the footer's far
