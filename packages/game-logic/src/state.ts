@@ -133,13 +133,14 @@ export type DiePair = [number, number];
 
 export interface OpeningRolls {
   /**
-   * One pair of dice per seat that rolled. On the first hand of a session
-   * all four seats roll; on subsequent hands, only the previous winner does.
+   * One pair of dice per seat that rolled: all four seats for the first deal
+   * of a match, the dealer alone on later hands. Recordings from older
+   * versions can hold other seats' rolls.
    */
   dice: Partial<Record<Seat, DiePair>>;
   /** Wall break position (purely decorative in the simplified model). */
   breakPosition: number;
-  /** Whether all four seats rolled (first hand of the session). */
+  /** Whether all four seats rolled (first hand of the match). */
   fullRoll: boolean;
 }
 

@@ -26,13 +26,13 @@ test('solo bot-skill picker updates LobbyPreview names + persists', async ({ pag
   await expect(page.getByText(botDisplayName('simple'), { exact: true })).toBeVisible();
   await expect(page.getByText(botDisplayName('passive'), { exact: true })).toBeVisible();
 
-  // The picker for seat 1 starts on SMART. Switch to EASY.
-  await page.getByLabel('Set seat 1 to Easy').click();
+  // The first bot sits in seat 2 and starts on SMART. Switch to EASY.
+  await page.getByLabel('Set seat 2 to Easy').click();
 
   // LobbyPreview re-renders with the new bot name (re-emitted via
   // setBotSkill → emitLobby).
   await expect(page.getByText(botDisplayName('passive'), { exact: true })).toHaveCount(2);
-  // Seat 1's old name is gone — only seat 3 still maps to passive.
+  // Seat 2's old name is gone — only seat 4 still maps to passive.
   await expect(page.getByText(botDisplayName('heuristic'), { exact: true })).toBeHidden();
 
   // Persistence: leave and re-enter from a fresh transport, check
@@ -44,7 +44,7 @@ test('solo bot-skill picker updates LobbyPreview names + persists', async ({ pag
   await page.getByRole('button', { name: 'Play vs bots' }).click();
   await expect(page.getByRole('heading', { name: 'Lobby' })).toBeVisible({ timeout: 10_000 });
 
-  // Both seat 1 and seat 3 are now `passive` — that's the persisted
+  // Both seat 2 and seat 4 are now `passive` — that's the persisted
   // override, applied on top of the default for the remaining seats.
   await expect(page.getByText(botDisplayName('passive'), { exact: true })).toHaveCount(2);
   await expect(page.getByText(botDisplayName('simple'), { exact: true })).toBeVisible();

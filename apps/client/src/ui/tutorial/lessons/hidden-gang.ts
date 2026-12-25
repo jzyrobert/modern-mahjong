@@ -39,7 +39,7 @@ export const hiddenGangLesson: Lesson = {
       id: 'declare',
       caption: {
         title: "You've got four 5-bamboos!",
-        body: 'Your hand was rigged with all four 5-bamboo tiles. Tap "Declare gang" to lock them as a concealed meld.',
+        body: 'Your hand was rigged with all four 5-bamboo tiles. Tap the highlighted button to lock them as a concealed meld.',
       },
       targetId: 'tsumo-button',
       // Auto-advance once a meld lands in the user's melds slot —

@@ -251,7 +251,7 @@ function StatusPill({
   const { state, header, cursor, totalFrames } = playback;
   const handNumber = useHandNumber();
   const dealer = state.dealer;
-  const dealerName = header.players[dealer]?.displayName ?? `Seat ${dealer}`;
+  const dealerName = playerName(header, dealer);
   const compact = density !== 'roomy';
   const ringSize = compact ? 22 : 26;
   return (
@@ -519,7 +519,7 @@ function OppSeatCard({
   const playback = usePlayback();
   const { state, shownSeats, header, pov } = playback;
   const player = header.players[seat];
-  const name = player?.displayName ?? `Seat ${seat}`;
+  const name = playerName(header, seat);
   const isBot = player?.isBot ?? false;
   const tiles = state.hands[seat];
   const melds = state.melds[seat];
@@ -699,7 +699,7 @@ function MiniOppPill({
   const playback = usePlayback();
   const { state, shownSeats, header, pov } = playback;
   const player = header.players[seat];
-  const name = player?.displayName ?? `Seat ${seat}`;
+  const name = playerName(header, seat);
   const tiles = state.hands[seat];
   const melds = state.melds[seat];
   const score = state.scoreboard[seat];
@@ -920,7 +920,7 @@ function SelfCard({
   const playback = usePlayback();
   const { state, shownSeats, header } = playback;
   const player = header.players[seat];
-  const name = player?.displayName ?? `Seat ${seat}`;
+  const name = playerName(header, seat);
   const tiles = state.hands[seat];
   const melds = state.melds[seat];
   const score = state.scoreboard[seat];
@@ -1014,7 +1014,7 @@ function SelfStrip({
   const playback = usePlayback();
   const { state, shownSeats, header } = playback;
   const player = header.players[seat];
-  const name = player?.displayName ?? `Seat ${seat}`;
+  const name = playerName(header, seat);
   const tiles = state.hands[seat];
   const score = state.scoreboard[seat];
   const seatWind = seatWindFor(state.dealer, seat);

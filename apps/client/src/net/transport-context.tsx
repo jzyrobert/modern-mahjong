@@ -24,7 +24,7 @@ import { forgetOpenRecording, useRecorder } from '../replay/recorder';
 import { useGame } from '../state/game';
 import { usePersonalStats } from '../state/personal-stats';
 import { type SoloSnapshot, clearSoloSnapshot } from '../state/solo-persist';
-import { LESSONS, useTutorial } from '../state/tutorial';
+import { LESSONS, isLessonHand, useTutorial } from '../state/tutorial';
 import { preload3DScenes } from '../three/entry';
 import { resolveRenderer } from '../three/renderer';
 import { buildKickSeatMessage, buildTransferHostMessage } from './host-controls';
@@ -84,6 +84,9 @@ interface TransportContextValue {
    *  and kicks the lesson controller into step 0 so the welcome
    *  overlay surfaces as soon as `<Match>` mounts. */
   joinSoloTutorial: (lessonId: string) => void;
+  /** End the lesson, finished or not, but stay in its hand: the user's own bots
+   *  take over from the lesson's, which never call or win on a discard. */
+  playOnAfterLesson: () => void;
   /** Reload-survival entry point: seed a fresh solo transport with the
    *  persisted engine snapshot read from `mj.activeMatch.solo.v1`.
    *  See `apps/client/app/match.tsx` and the lobby's "Resume match". */
@@ -109,6 +112,12 @@ interface TransportContextValue {
 const TransportContext = createContext<TransportContextValue | null>(null);
 
 const CLAIM_RACE_WINDOW_MS = 5_000;
+
+/** Let every bot choose its own moves again. */
+function clearLessonBotRules(): void {
+  globalThis.__MAHJONG_TEST_BOT_SCRIPTS__ = undefined;
+  globalThis.__MAHJONG_TUTORIAL_FORCE_PASS__ = undefined;
+}
 
 /**
  * Single source of truth for the live transport. Owns the WebSocket /
@@ -329,18 +338,12 @@ export function TransportProvider({ children }: { children: ReactNode }) {
     // tile). Existing e2e specs that set scripts via page.evaluate
     // do so per-test and never trigger teardown mid-test, so this
     // is safe to wipe.
-    const w = globalThis as {
-      __MAHJONG_TEST_BOT_SCRIPTS__?: unknown;
-      __MAHJONG_TUTORIAL_FORCE_PASS__?: boolean | undefined;
-      __MAHJONG_TEST_WALL_DEPTH__?: number | undefined;
-    };
-    w.__MAHJONG_TEST_BOT_SCRIPTS__ = undefined;
-    w.__MAHJONG_TUTORIAL_FORCE_PASS__ = undefined;
+    clearLessonBotRules();
     // The `drawn-game` lesson pins the wall to a small depth via this
     // global; clear unconditionally on teardown so a follow-up regular
     // solo match doesn't inherit the tiny wall and end after a couple
     // of turns. Mirrors the bot-scripts cleanup just above.
-    w.__MAHJONG_TEST_WALL_DEPTH__ = undefined;
+    globalThis.__MAHJONG_TEST_WALL_DEPTH__ = undefined;
     resetReconnectState();
     const activeJoin = reconnectInfoRef.current;
     if (activeJoin && activeJoin.kind !== 'solo') {
@@ -491,6 +494,21 @@ export function TransportProvider({ children }: { children: ReactNode }) {
     },
     [swap, recordJoin, leave],
   );
+
+  const playOnAfterLesson = useCallback(() => {
+    const { lessonSeed, dismiss, setDismissedTutorialSeed } = useTutorial.getState();
+    dismiss();
+    // The lesson chose the dealer, not the dice, so their card stays closed.
+    if (lessonSeed !== null) setDismissedTutorialSeed(lessonSeed);
+    clearLessonBotRules();
+    const solo = transport as (Transport & Partial<SoloTransportControls>) | null;
+    const [first, second, third] = useGame.getState().settings.botSkills;
+    solo?.setBotSkill?.(1, first);
+    solo?.setBotSkill?.(2, second);
+    solo?.setBotSkill?.(3, third);
+    // Some lessons end on an example that exists only on screen.
+    if (solo?.state) useGame.getState().setState(solo.state());
+  }, [transport]);
 
   const joinSoloResume = useCallback(
     (snap: SoloSnapshot) => {
@@ -661,12 +679,12 @@ export function TransportProvider({ children }: { children: ReactNode }) {
   // Side-channel listener on the live transport for:
   //   1. `state` → the server took us in, so the connection works. An open
   //      socket alone doesn't show that: it may close again right away.
-  //   2. Non-tutorial `delta` hand endings → update local personal stats.
+  //   2. `delta` hand endings, but for a lesson's hand → update local personal stats.
   useEffect(() => {
     if (!transport) return;
     return transport.onMessage((m) => {
       if (m.t === 'state') resetReconnectState();
-      if (m.t === 'delta' && useTutorial.getState().active === null) {
+      if (m.t === 'delta' && !isLessonHand(m.state)) {
         usePersonalStats.getState().recordEvents(m.events, useGame.getState().you);
       }
     });
@@ -708,6 +726,7 @@ export function TransportProvider({ children }: { children: ReactNode }) {
       joinLan,
       joinSolo,
       joinSoloTutorial,
+      playOnAfterLesson,
       joinSoloResume,
       leave,
       send,
@@ -733,6 +752,7 @@ export function TransportProvider({ children }: { children: ReactNode }) {
       joinLan,
       joinSolo,
       joinSoloTutorial,
+      playOnAfterLesson,
       joinSoloResume,
       leave,
       send,

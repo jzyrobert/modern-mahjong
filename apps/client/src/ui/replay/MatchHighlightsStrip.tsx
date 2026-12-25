@@ -1,5 +1,7 @@
+import type { Seat } from '@mahjong/game-logic';
 import { Pressable, Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
+import { highlightText } from '../../i18n/highlights';
 import { GLASS_SHEET } from '../match/sheetTheme';
 import { MENU, TYPE } from '../menu/theme';
 import {
@@ -13,6 +15,7 @@ const G = GLASS_SHEET;
 
 interface MatchHighlightsStripProps {
   highlights: readonly MappedMatchHighlight[];
+  nameFor: (seat: Seat) => string;
   onJump: (visibleCursor: number) => void;
   testID?: string;
 }
@@ -24,10 +27,11 @@ interface MatchHighlightsStripProps {
  */
 export function MatchHighlightsStrip({
   highlights,
+  nameFor,
   onJump,
   testID = 'replay-highlights-strip',
 }: MatchHighlightsStripProps) {
-  const { t, m, locale } = useI18n();
+  const { t, m, locale, claims } = useI18n();
   if (highlights.length === 0) return null;
 
   return (
@@ -38,13 +42,14 @@ export function MatchHighlightsStrip({
           const palette = getHighlightPalette(highlight.kind);
           const kindLabel = formatHighlightKindLabel(highlight.kind, t);
           const metaLabel = formatHighlightMeta(highlight, locale, t);
+          const { headline, detail } = highlightText(highlight, locale, claims, nameFor);
           return (
             <Pressable
               key={highlight.id}
               testID={`replay-highlight-${idx}`}
               onPress={() => onJump(highlight.visibleCursor)}
               accessibilityRole="button"
-              accessibilityLabel={m.labelled(kindLabel, highlight.headline)}
+              accessibilityLabel={m.labelled(kindLabel, headline)}
               style={({ pressed }) => ({
                 padding: 10,
                 borderRadius: 10,
@@ -85,10 +90,10 @@ export function MatchHighlightsStrip({
                   </Text>
                 </View>
                 <Text style={{ fontSize: 12, fontWeight: '800', color: G.text }} numberOfLines={1}>
-                  {highlight.headline}
+                  {headline}
                 </Text>
                 <Text style={[TYPE.small, { color: G.text2 }]} numberOfLines={2}>
-                  {highlight.detail}
+                  {detail}
                 </Text>
               </View>
               <Text style={{ fontSize: 12, fontWeight: '800', color: MENU.goldHi }}>

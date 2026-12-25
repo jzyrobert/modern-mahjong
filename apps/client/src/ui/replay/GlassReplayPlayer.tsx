@@ -18,6 +18,7 @@ import { ReplayAnalysisPanel } from './ReplayAnalysisPanel';
 import { ReplayDangerCard } from './ReplayDangerCard';
 import { ReplayFileActions } from './ReplayFileActions';
 import { useChapters, useHandNumber } from './chapters';
+import { playerName } from './events';
 import {
   ChromeIconButton,
   ChromeToast,
@@ -181,7 +182,7 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
   const badgeFor = (seat: Seat): ReplaySeatBadgeProps => {
     const player = header.players[seat];
     return {
-      name: player?.displayName ?? `Seat ${seat}`,
+      name: playerName(header, seat),
       seatColor: SEAT_COLOR[positions[seat]],
       seatWind: seatWindFor(state.dealer, seat),
       score: state.scoreboard[seat],
@@ -192,7 +193,7 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
     };
   };
   const latestEvent = events.length > 0 ? events[events.length - 1]! : null;
-  const nameFor = (seat: Seat) => header.players[seat]?.displayName ?? `Seat ${seat}`;
+  const nameFor = (seat: Seat) => playerName(header, seat);
 
   if (!chrome) {
     // No layout maths (native): the route only asks for glass on web.
@@ -569,7 +570,7 @@ const glassPanel: ViewStyle = {
  */
 function TableFallback({ me }: { me: Seat }) {
   const { state, shownSeats, header } = usePlayback();
-  const name = header.players[me]?.displayName ?? `Seat ${me}`;
+  const name = playerName(header, me);
   return (
     <View
       testID="replay-table-fallback"

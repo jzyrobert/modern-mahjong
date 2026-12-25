@@ -1,4 +1,4 @@
-import { type Tile, sameFace } from '@mahjong/game-logic';
+import { type GameState, type Tile, sameFace } from '@mahjong/game-logic';
 import { create } from 'zustand';
 import { stubLesson } from '../ui/tutorial/lessons/_stub';
 import { basicsLesson } from '../ui/tutorial/lessons/basics';
@@ -109,6 +109,8 @@ interface TutorialState {
    *  which time the open predicate has already evaluated against the
    *  stale value and the modal stays hidden). */
   dismissedTutorialSeed: number | null;
+  /** Seed of the latest lesson's hand, which can outlast the lesson; see `isLessonHand`. */
+  lessonSeed: number | null;
   /** True while `<TutorialOverlay>` is showing a bottom strip on a portrait
    *  phone so the 3D shell can hide the turn pill beneath it without peeking. */
   bottomStripActive: boolean;
@@ -116,9 +118,7 @@ interface TutorialState {
   advance(): void;
   dismiss(): void;
   setBottomStripActive(active: boolean): void;
-  /** Clear the completion prompt without changing anything else.
-   *  Used by the "Continue playing" / "Back to lobby" / "Next lesson"
-   *  CTAs in the post-completion card. */
+  /** Clear the completion prompt without changing anything else. */
   dismissCompletion(): void;
   /** Called by `<DiceCeremony>` when the user dismisses the opening
    *  dice modal while a tutorial is active. Pins the lesson's seed
@@ -155,11 +155,13 @@ export const useTutorial = create<TutorialState>((set, get) => ({
   wrongDiscard: false,
   justCompleted: null,
   dismissedTutorialSeed: null,
+  lessonSeed: null,
   bottomStripActive: false,
   setBottomStripActive: (active) =>
     set((prev) => (prev.bottomStripActive === active ? prev : { bottomStripActive: active })),
   begin: (lessonId) => {
-    if (!LESSONS[lessonId]) {
+    const lesson = LESSONS[lessonId];
+    if (!lesson) {
       throw new Error(`Unknown tutorial lesson: ${lessonId}`);
     }
     // Starting a new lesson always clears any leftover completion
@@ -176,6 +178,7 @@ export const useTutorial = create<TutorialState>((set, get) => ({
       wrongDiscard: false,
       justCompleted: null,
       dismissedTutorialSeed: null,
+      lessonSeed: lesson.seed,
       bottomStripActive: false,
     });
     // Fire the first step's `setupBeforeStep` hook (if any) so the
@@ -257,6 +260,15 @@ export const useTutorial = create<TutorialState>((set, get) => ({
     return allowed;
   },
 }));
+
+/**
+ * Whether `state` is a hand some lesson set up. Played on after the lesson, it
+ * still says nothing about the player, so it stays out of their statistics.
+ */
+export function isLessonHand(state: GameState): boolean {
+  const { active, lessonSeed } = useTutorial.getState();
+  return active !== null || state.seed === lessonSeed;
+}
 
 /** Convenience selector: the currently-active lesson + step, or null.
  *

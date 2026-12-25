@@ -15,7 +15,13 @@ describe('describeEvent', () => {
     );
   });
 
-  it('falls back to the seat when the recording has no name', () => {
-    expect(describeFor({ t: 'drew', seat: 1 })).toBe('Seat 1 drew a tile');
+  it('falls back to the seat, counted from 1, when the recording has no name', () => {
+    expect(describeFor({ t: 'drew', seat: 1 })).toBe('Seat 2 drew a tile');
+  });
+
+  it('says who the dice were for', () => {
+    const rolls = (fullRoll: boolean) => ({ t: 'opened', rolls: { fullRoll } }) as never;
+    expect(describeFor(rolls(true))).toBe('Opening rolls — all four seats rolled');
+    expect(describeFor(rolls(false))).toBe('Dealer rolled to break the wall');
   });
 });

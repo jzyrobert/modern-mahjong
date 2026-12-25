@@ -176,7 +176,7 @@ export const promotedGangLesson: Lesson = {
       id: 'promote',
       caption: {
         title: 'Promote your peng to a gang!',
-        body: 'You drew the fourth copy of the face you peng\'d earlier. Tap "Promote gang" to upgrade your open triple into an open gang — the fourth tile slots into the meld, and the engine deals you a replacement tile from the back of the wall.',
+        body: "You drew the fourth copy of the face you peng'd earlier. Tap the highlighted button to upgrade your open triple into an open gang — the fourth tile slots into the meld, and the engine deals you a replacement tile from the back of the wall.",
       },
       // Anchor on the new `promote-gang` tutorial target. The
       // button only renders when `promotedGangTile` is set

@@ -7,6 +7,7 @@ import {
 } from '@mahjong/game-logic';
 import type { MatchSummary, ServerMessage, WireAction } from '@mahjong/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildRematchAction } from './rematch';
 import { createSoloTransport } from './solo-transport';
 
 const suit = (s: 'man' | 'pin' | 'sou', rank: number, copy: number): Tile =>
@@ -131,15 +132,16 @@ describe('solo match length', () => {
     expect(summary).toMatchObject({ matchLength: 'east', totalHands: 1 });
   });
 
-  it('starts a rematch from zero', () => {
+  it('starts a rematch from zero, dealt by the player who rolls highest', () => {
     const { act } = play(lastEastHand('east'));
     act(WIN);
 
-    const rematch = act({ t: 'startHand', seed: 8, dealer: 0, resetMatch: true });
+    const rematch = act(buildRematchAction(8));
     const dealt = rematch.find((m) => m.t === 'delta');
     expect(dealt?.t === 'delta' && dealt.state).toMatchObject({
       phase: 'turn',
-      dealer: 0,
+      dealer: 2,
+      openingRolls: { dice: { 0: [1, 4], 1: [3, 1], 2: [6, 5], 3: [4, 1] } },
       prevailingWind: 'E',
       scoreboard: { 0: 0, 1: 0, 2: 0, 3: 0 },
     });

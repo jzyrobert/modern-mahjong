@@ -46,7 +46,7 @@ export const basicsLesson: Lesson = {
       id: 'welcome',
       caption: {
         title: 'Welcome to mahjong',
-        body: "You're the dealer in seat 0 against three bots. Win by making 4 groups and 1 pair. Tap Got it to begin.",
+        body: "You're the dealer, against three bots. Win by making 4 groups and 1 pair. Tap Got it to begin.",
       },
       ctaLabel: 'Got it',
     },

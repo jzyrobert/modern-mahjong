@@ -278,7 +278,7 @@ export class MatchSession {
     const player = (seat: Seat) => {
       const slot = this.seats[seat];
       return {
-        displayName: slot.displayName ?? (slot.bot ? botDisplayName(slot.bot) : `Seat ${seat}`),
+        displayName: slot.displayName ?? (slot.bot ? botDisplayName(slot.bot) : `Seat ${seat + 1}`),
         isBot: slot.bot !== null && slot.playerId === null,
       };
     };
@@ -1229,7 +1229,6 @@ export class MatchSession {
         this.markDirty();
         effectiveAction = {
           ...startHandBase,
-          dealer: startHandBase.dealer ?? 0,
           prevailingWind: startHandBase.prevailingWind ?? 'E',
         };
       } else if (this.state.phase === 'resolved') {
@@ -1772,7 +1771,7 @@ export class MatchSession {
       const slot = this.seats[seat];
       return {
         playerId: publicIdOf(seat),
-        displayName: slot.displayName ?? (slot.bot ? botDisplayName(slot.bot) : `Seat ${seat}`),
+        displayName: slot.displayName ?? (slot.bot ? botDisplayName(slot.bot) : `Seat ${seat + 1}`),
         seat,
         connected: slot.connectionId !== null,
         isBot: slot.bot !== null,

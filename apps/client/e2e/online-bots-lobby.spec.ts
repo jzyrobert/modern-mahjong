@@ -53,11 +53,11 @@ test('host can fill empty seats with bots and start the hand', async ({ browser 
       page.getByText('Fill every seat with a player or a bot before starting.', { exact: true }),
     ).toBeVisible();
 
-    // Picker is visible; rows for seats 1, 2, 3.
+    // Picker is visible; rows for seats 2, 3, 4.
     await expect(page.getByText('Bot skill', { exact: true })).toBeVisible();
-    await page.getByLabel('Set seat 1 to Smart').click();
-    await page.getByLabel('Set seat 2 to Standard').click();
-    await page.getByLabel('Set seat 3 to Easy').click();
+    await page.getByLabel('Set seat 2 to Smart').click();
+    await page.getByLabel('Set seat 3 to Standard').click();
+    await page.getByLabel('Set seat 4 to Easy').click();
 
     // Lobby preview reflects the new bot names. Server projects the
     // bot kind back through the lobby broadcast.
@@ -68,17 +68,17 @@ test('host can fill empty seats with bots and start the hand', async ({ browser 
     // Now every seat is filled; start button enables.
     await expect(startBtn).toBeEnabled();
 
-    // Remove the seat-2 bot — start button re-disables, hint reappears,
-    // and LobbyPreview's seat-2 card flips back to the dashed "Open
+    // Remove the seat-3 bot — start button re-disables, hint reappears,
+    // and LobbyPreview's seat-3 card flips back to the dashed "Open
     // seat…" affordance (the visual that was missing pre-fix and made
     // the click look like it had done nothing).
-    await page.getByLabel('Remove bot from seat 2').click();
+    await page.getByLabel('Remove bot from seat 3').click();
     await expect(startBtn).toBeDisabled();
     await expect(page.getByText(botDisplayName('simple'), { exact: true })).toBeHidden();
     await expect(page.getByText('Open seat…', { exact: true })).toBeVisible();
 
-    // Re-seat seat 2 with a different kind, then start the hand.
-    await page.getByLabel('Set seat 2 to Easy').click();
+    // Re-seat seat 3 with a different kind, then start the hand.
+    await page.getByLabel('Set seat 3 to Easy').click();
     await expect(page.getByText(botDisplayName('passive'), { exact: true })).toHaveCount(2);
     await expect(startBtn).toBeEnabled();
     await startBtn.click();

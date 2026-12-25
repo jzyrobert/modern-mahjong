@@ -5,11 +5,8 @@ import {
   type Seat,
   hasMeaningfulClaim,
   nextSeat,
-  rankDiscards,
-  sameFace,
   scoredTsumoFaan,
   seatWindFor,
-  specialShapeOptionsFromRules,
   tileId,
   waitTiles,
 } from '@mahjong/game-logic';
@@ -36,6 +33,7 @@ import type { SortMode } from './match/SortPicker';
 import { SpectatorView } from './match/SpectatorView';
 import { shouldShowPracticeHint } from './match/coachingHelpers';
 import { resolveDiscardTap } from './match/confirmDiscard';
+import { discardHintTileId } from './match/discardHint';
 import { findConcealedGangCandidates, findPromotedGangCandidates } from './match/gangCandidates';
 import { type Position, SEAT_COLOR } from './match/seatColor';
 import { type SeatPlacement, layoutFor } from './match/seatPlacement';
@@ -215,32 +213,14 @@ export function Match() {
     });
   }, [readyHandKey, readyMeldCount, readyAllowSevenPairs, readyAllowThirteenOrphans]);
 
-  // Discard hint — runs the same `rankDiscards` scorer the
-  // `heuristicBot` uses against the user's hand and surfaces the top
-  // pick's tileId. The shells pass it through to `Hand` → `HandTile`
-  // which renders a teal halo on the matching tile. Returns null
-  // unless the toggle is on AND it's the user's own discard turn
-  // (after the draw). Hoisted above the early returns below so
-  // `useMemo` is called unconditionally on every render — React
-  // forbids hooks behind conditional returns.
-  const hintTileId = useMemo<number | null>(() => {
-    if (!settings.discardHint) return null;
-    if (!state || seat === null) return null;
-    if (state.phase !== 'turn' || state.turn !== seat || !state.hasDrawn) return null;
-    const ranked = rankDiscards({
-      hand: state.hands[seat],
-      exposedMelds: state.melds[seat].length,
-      ...specialShapeOptionsFromRules(state.rules),
-      yakuhai: { dealer: state.dealer, prevailingWind: state.prevailingWind, seat },
-      // No safety scorer here — the hint should match the bot's
-      // *strategic* pick rather than shadowing whichever opponent's
-      // discard pool happens to be largest mid-hand.
-    });
-    const best = ranked[0];
-    if (!best) return null;
-    const concrete = state.hands[seat].find((t) => sameFace(t, best.tile));
-    return concrete ? tileId(concrete) : null;
-  }, [settings.discardHint, state, seat]);
+  // Discard hint. The shells pass the tile through to `Hand` →
+  // `HandTile`, which renders a teal halo on it. Hoisted above the
+  // early returns below so `useMemo` is called unconditionally on
+  // every render — React forbids hooks behind conditional returns.
+  const hintTileId = useMemo<number | null>(
+    () => (settings.discardHint && state && seat !== null ? discardHintTileId(state, seat) : null),
+    [settings.discardHint, state, seat],
+  );
 
   // "Next player about to draw" cue. Hooks run unconditionally on
   // every render (Rules of Hooks); we just gate the values they

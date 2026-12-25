@@ -17,6 +17,7 @@ import {
   formatThreatSignal,
   formatThreatSuit,
 } from './dangerHeatmapHelpers';
+import { playerName } from './events';
 
 interface ReplayDangerCardProps {
   state: GameState;
@@ -55,7 +56,7 @@ export function ReplayDangerCard({
     [state, viewerSeat, handShown],
   );
 
-  const seatName = (s: Seat) => header.players[s]?.displayName ?? `Seat ${s}`;
+  const seatName = (s: Seat) => playerName(header, s);
   const cardBg = glass ? 'rgba(14,20,17,0.92)' : 'rgba(255,250,238,0.96)';
   const borderColor = glass ? G.hairline : COLORS.hairline;
   const textPrimary = glass ? G.text : COLORS.ink;

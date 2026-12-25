@@ -248,6 +248,16 @@ describe('extractMatchHighlights', () => {
     expect(bigHand?.faan).toBe(7);
     expect(bigHand?.detail).toContain('清一色');
     expect(bigHand?.detail).toContain('+128 pts');
+    expect(bigHand?.facts).toEqual({
+      kind: 'win',
+      from: 1,
+      selfDraw: false,
+      tile: s('man', 5, 0),
+      faan: 7,
+      limit: false,
+      topPatterns: [{ name: '清一色', english: 'full flush', faan: 7, tiles: [] }],
+      scoreSwing: 128,
+    });
 
     expect(clutch).toBeDefined();
     expect(clutch?.handNumber).toBe(2);
@@ -256,6 +266,7 @@ describe('extractMatchHighlights', () => {
     expect(clutch?.faan).toBe(4);
     expect(clutch?.headline).toContain('搶槓');
     expect(clutch?.detail).toContain('+16 pts');
+    expect(clutch?.facts).toMatchObject({ kind: 'win', clutchPattern: '搶槓', scoreSwing: 16 });
 
     // Custom bigHandMinFaan filters out 7-faan win when threshold is raised to 8.
     const strict = extractMatchHighlights(frames, { bigHandMinFaan: 8 });
@@ -345,7 +356,8 @@ describe('extractMatchHighlights', () => {
     const race = omniscient.find((hl) => hl.kind === 'tenpai-race');
     expect(race).toBeDefined();
     expect(race?.headline).toBe('3-way tenpai race');
-    expect(race?.detail).toContain('Seat 0 vs Seat 1 vs Seat 2');
+    expect(race?.detail).toContain('Seat 1 vs Seat 2 vs Seat 3');
+    expect(race?.facts).toMatchObject({ kind: 'tenpai-race', seats: [0, 1, 2] });
     expect(race?.frameIndex).toBe(1);
 
     // Fog-of-war POV mode must never reveal opponents' concealed tenpai hands.
@@ -424,6 +436,12 @@ describe('extractMatchHighlights', () => {
     expect(boldFold?.frameIndex).toBe(1);
     expect(boldFold?.headline).toContain('flush');
     expect(boldFold?.detail).toContain('9p');
+    expect(boldFold?.facts).toMatchObject({
+      kind: 'fold',
+      discarded: s('pin', 9, 1),
+      threatSeat: 1,
+      threat: 'flush',
+    });
 
     // 2. Turning Point: breaking tenpai by discarding 4s instead of isolated floater 1p.
     const blunderHand: Tile[] = [
@@ -473,6 +491,45 @@ describe('extractMatchHighlights', () => {
     expect(tp?.frameIndex).toBe(1);
     expect(tp?.headline).toBe('Match turning point');
     expect(tp?.detail).toContain('Broke tenpai');
+    expect(tp?.facts).toMatchObject({
+      kind: 'discard',
+      tile: s('sou', 4, 0),
+      best: s('pin', 1, 0),
+      mistake: 'broke-tenpai',
+    });
+
+    // 3. Turning point: passing on the winning tile.
+    const missPre: GameState = {
+      ...blunderPre,
+      phase: 'awaitingClaims',
+      turn: 3,
+      hasDrawn: false,
+      drewThisTurn: false,
+      hands: { 0: blunderHand.slice(0, 13), 1: [], 2: [], 3: [] },
+      lastDiscard: { tile: s('sou', 3), from: 3 },
+      pendingClaims: {
+        discard: { tile: s('sou', 3), from: 3 },
+        deadlineMs: 1_700_000_010_000,
+        submitted: {},
+      },
+    };
+    const missed = reduce(
+      missPre,
+      { t: 'declareClaim', seat: 0, claim: { kind: 'pass' } },
+      1_700_000_000_500,
+    );
+    const [miss] = extractMatchHighlights([
+      { seq: 0, state: missPre, events: [] },
+      { seq: 1, ...missed },
+    ]);
+    expect(miss?.detail).toContain('Missed winning claim on 3s');
+    expect(miss?.facts).toEqual({
+      kind: 'claim',
+      tile: s('sou', 3),
+      chosen: 'pass',
+      best: 'hu',
+      missedWin: true,
+    });
   });
 
   it('extracts deterministic, capped, sorted highlights on a real 4-hand match', () => {

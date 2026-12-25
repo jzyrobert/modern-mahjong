@@ -8,10 +8,12 @@ import MatchRoute from '../../app/match';
 import { useRecorder } from '../replay/recorder';
 import { listHeaders } from '../replay/storage';
 import { useGame } from '../state/game';
+import { usePersonalStats } from '../state/personal-stats';
 import { readSoloSnapshot, readUnfinishedSolo } from '../state/solo-persist';
 import { LESSONS, useTutorial } from '../state/tutorial';
 import { BACKOFF_MAX_RETRIES } from './reconnect-backoff';
 import { clearAllReconnectTokens } from './reconnect-token';
+import { statsOnEvents } from './stats';
 import { TransportProvider, useTransport } from './transport-context';
 
 const { appState, route } = vi.hoisted(() => ({
@@ -468,6 +470,62 @@ describe('TransportProvider', () => {
       expect(useGame.getState().state?.discardOrder).not.toEqual([]);
       expect(readSoloSnapshot()).toBeNull();
     });
+  });
+
+  it('gives the hand to the user’s own bots when they play on after a lesson', async () => {
+    useGame.getState().setSettings({ botSkills: ['strong', 'heuristic', 'simple'] });
+    await step(() => net.joinSoloTutorial('win'), 1_000);
+    const bots = () => useGame.getState().lobby?.players.flatMap((p) => p.botKind ?? []);
+    expect(bots()).toEqual(['passive', 'passive', 'passive']);
+
+    await step(() => net.playOnAfterLesson());
+    expect(bots()).toEqual(['strong', 'heuristic', 'simple']);
+    expect(globalThis.__MAHJONG_TUTORIAL_FORCE_PASS__).toBeUndefined();
+    expect(globalThis.__MAHJONG_TEST_BOT_SCRIPTS__).toBeUndefined();
+    // Seat 1 rolled highest but the lesson lets the user deal: no dice card.
+    expect(useTutorial.getState()).toMatchObject({
+      active: null,
+      dismissedTutorialSeed: useGame.getState().state!.seed,
+    });
+  });
+
+  it('puts the real hand back on the table after a lesson’s examples', async () => {
+    await step(() => net.joinSoloTutorial('scoring-intro'), 1_000);
+    const table = () => useGame.getState().state!;
+    const dealt = table();
+    while (useTutorial.getState().active) await step(() => useTutorial.getState().advance());
+    expect(table().phase).toBe('resolved');
+
+    await step(() => net.playOnAfterLesson());
+    expect(table()).toEqual(dealt);
+    await step(() => net.send({ t: 'discard', seat: 0, tile: dealt.hands[0][0]! }));
+    expect(table().discards[0]).toHaveLength(1);
+  });
+
+  it('counts a player’s hands from the first one after a lesson', async () => {
+    // With one tile in the wall, the hand is over at the second draw.
+    globalThis.__MAHJONG_TEST_WALL_DEPTH__ = 1;
+    await step(() => net.joinSoloTutorial('basics'), 1_000);
+    await step(() => net.playOnAfterLesson());
+    const table = () => useGame.getState().state!;
+    for (let i = 0; i < 10 && table().phase !== 'resolved'; i++) {
+      const { phase, turn, hasDrawn, hands } = table();
+      await step(() => {
+        if (phase === 'awaitingClaims') {
+          net.send({ t: 'declareClaim', seat: 0, claim: { kind: 'pass' } });
+        } else if (turn === 0) {
+          net.send(
+            hasDrawn ? { t: 'discard', seat: 0, tile: hands[0][0]! } : { t: 'draw', seat: 0 },
+          );
+        }
+      }, 10_000);
+    }
+    expect(table().phase).toBe('resolved');
+    expect(usePersonalStats.getState().stats.handsPlayed).toBe(0);
+    expect(statsOnEvents).not.toHaveBeenCalled();
+
+    await step(() => net.send({ t: 'startHand', seed: 77 }));
+    expect(statsOnEvents).toHaveBeenCalled();
   });
 
   it('shows a finished solo match its standings again after a reload', async () => {

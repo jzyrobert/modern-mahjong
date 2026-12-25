@@ -33,14 +33,13 @@ describe('deriveBookmarks', () => {
     const bookmarks = deriveBookmarks([frame(0, events, makeState({ dealer: 1 }))], PLAYERS);
     expect(bookmarks).toHaveLength(1);
     expect(bookmarks[0]!.kind).toBe('hand-start');
-    expect(bookmarks[0]!.label).toContain('Bob');
-    expect(bookmarks[0]!.label).toContain('Hand 1');
+    expect(bookmarks[0]!.label).toBe('Hand 1 — Bob dealing');
   });
 
-  it('uses fallback seat labels when no player meta is present', () => {
+  it('numbers a seat from 1 when no player meta is present', () => {
     const events: EngineEvent[] = [{ t: 'handStarted', seed: 42 }];
     const bookmarks = deriveBookmarks([frame(0, events, makeState({ dealer: 0 }))], NO_PLAYERS);
-    expect(bookmarks[0]!.label).toContain('East');
+    expect(bookmarks[0]!.label).toBe('Hand 1 — Seat 1 dealing');
   });
 
   it('increments the hand index across multiple hand-start events', () => {

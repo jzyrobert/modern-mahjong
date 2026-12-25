@@ -1,4 +1,9 @@
-import { type ReplayFrameLike, analyzeMatchFrames } from './analysis.js';
+import {
+  type MatchAnalysisSummary,
+  type MatchTurningPoint,
+  type ReplayFrameLike,
+  analyzeMatchFrames,
+} from './analysis.js';
 import {
   createDangerEvaluationCache,
   dangerContextFromState,
@@ -9,6 +14,7 @@ import { ukeire } from './heuristic.js';
 import { claimAnswerBetween, recordedSeats } from './replay-frames.js';
 import { shanten, specialShapeOptionsFromRules } from './shanten.js';
 import {
+  type Claim,
   type FaanBreakdown,
   type GameState,
   HK_LIMIT_FAAN,
@@ -24,6 +30,43 @@ export type MatchHighlightKind =
   | 'tenpai-race'
   | 'turning-point'
   | 'bold-fold';
+
+/** What a highlight's English text says, as data, for callers that word it themselves. */
+export type MatchHighlightFacts =
+  | {
+      kind: 'win';
+      from: Seat;
+      selfDraw: boolean;
+      tile: Tile;
+      faan: number;
+      /** At the faan cap of the table, or 10 faan and more. */
+      limit: boolean;
+      /** Engine name of the rare pattern that makes this a `'clutch-win'`. */
+      clutchPattern?: string;
+      /** The hand's first patterns; none for a chicken hand. */
+      topPatterns: FaanBreakdown[];
+      scoreSwing: number;
+    }
+  | { kind: 'tenpai-race'; seats: Seat[]; liveWaits: number }
+  | {
+      kind: 'fold';
+      discarded: Tile;
+      discardedDanger: number;
+      avoided: Tile;
+      avoidedDanger: number;
+      threatSeat: Seat;
+      threat: 'flush' | 'critical' | 'elevated';
+    }
+  | {
+      kind: 'discard';
+      tile: Tile;
+      best: Tile;
+      /** What was wrong with the discard; `'none'` when it reached tenpai. */
+      mistake: 'broke-tenpai' | 'dead-wait' | 'unscorable-tenpai' | 'slower' | 'none';
+      shantenLost: number;
+      liveWaits: number;
+    }
+  | { kind: 'claim'; tile: Tile; chosen: Claim['kind']; best: Claim['kind']; missedWin: boolean };
 
 export interface MatchHighlight {
   /** Stable deterministic identifier (e.g. `h1:big-hand:f42:s0`). */
@@ -41,6 +84,7 @@ export interface MatchHighlight {
   headline: string;
   /** Deterministic tactical detail with patterns, tiles, or score swing. */
   detail: string;
+  facts: MatchHighlightFacts;
   /** Winning faan total (populated for `'big-hand'` and `'clutch-win'`). */
   faan?: number;
 }
@@ -59,7 +103,7 @@ export interface ExtractMatchHighlightsOptions {
   bigHandMinFaan?: number;
   /** Output ordering: `'importance'` (default) or `'chronological'`. */
   sortBy?: 'importance' | 'chronological';
-  /** What to call each player in `detail` (default `Seat 0`). */
+  /** What to call each player in `detail` (default `Seat 1` to `Seat 4`). */
   nameFor?: (seat: Seat) => string;
 }
 
@@ -100,7 +144,7 @@ export function extractMatchHighlights(
   const povSeat = options?.povSeat;
   const bigHandMinFaan = Math.max(1, options?.bigHandMinFaan ?? 6);
   const sortBy = options?.sortBy ?? 'importance';
-  const nameFor = options?.nameFor ?? ((seat: Seat) => `Seat ${seat}`);
+  const nameFor = options?.nameFor ?? ((seat: Seat) => `Seat ${seat + 1}`);
 
   const handSlices = splitIndexedFramesByHand(frames);
   if (handSlices.length === 0) return [];
@@ -161,6 +205,18 @@ export function extractMatchHighlights(
         const wonOn = winInfo.selfDraw
           ? `drew ${tileLabel(winInfo.tile)} to win`
           : `won on ${nameFor(winInfo.from)}'s ${tileLabel(winInfo.tile)}`;
+        const isLimit =
+          winInfo.faan >= (faanCapOf(curr.state.rules) ?? HK_LIMIT_FAAN) || winInfo.faan >= 10;
+        const facts: MatchHighlightFacts = {
+          kind: 'win',
+          from: winInfo.from,
+          selfDraw: winInfo.selfDraw,
+          tile: winInfo.tile,
+          faan: winInfo.faan,
+          limit: isLimit,
+          topPatterns: winInfo.breakdown.slice(0, TOP_PATTERNS),
+          scoreSwing,
+        };
 
         if (clutchMatches.length > 0) {
           const primaryClutch = clutchMatches.reduce((best, cur) =>
@@ -180,11 +236,10 @@ export function extractMatchHighlights(
             importance,
             headline: `Clutch ${clutchMeta.label}`,
             detail: `${nameFor(winInfo.winner)} ${wonOn} for ${winInfo.faan} faan (${topPatterns})${swingNote}.`,
+            facts: { ...facts, clutchPattern: primaryClutch.name },
             faan: winInfo.faan,
           });
         } else if (winInfo.faan >= bigHandMinFaan) {
-          const isLimit =
-            winInfo.faan >= (faanCapOf(curr.state.rules) ?? HK_LIMIT_FAAN) || winInfo.faan >= 10;
           const importance = clampImportance(72 + Math.min(26, winInfo.faan * 2));
           rawHighlights.push({
             id: makeHighlightId(handNumber, 'big-hand', frameIndex, winInfo.winner),
@@ -197,6 +252,7 @@ export function extractMatchHighlights(
               ? `Limit hand! ${winInfo.faan}-faan win`
               : `Big ${winInfo.faan}-faan hand`,
             detail: `${nameFor(winInfo.winner)} ${wonOn} (${topPatterns})${swingNote}.`,
+            facts,
             faan: winInfo.faan,
           });
         }
@@ -375,15 +431,16 @@ export function extractMatchHighlights(
         importance: bestTenpaiRace.importance,
         headline: `${bestTenpaiRace.tenpaiSeats.length}-way tenpai race`,
         detail: `${seatList} simultaneously in tenpai (${bestTenpaiRace.totalLiveWaits} combined live winning tiles).`,
+        facts: {
+          kind: 'tenpai-race',
+          seats: bestTenpaiRace.tenpaiSeats,
+          liveWaits: bestTenpaiRace.totalLiveWaits,
+        },
       });
     }
 
     for (const fold of bestBoldFoldBySeat.values()) {
-      const threatKind = fold.flushTell
-        ? 'flush threat'
-        : fold.critical
-          ? 'critical threat'
-          : 'elevated threat';
+      const threat = fold.flushTell ? 'flush' : fold.critical ? 'critical' : 'elevated';
       rawHighlights.push({
         id: makeHighlightId(handNumber, 'bold-fold', fold.frameIndex, fold.seat),
         kind: 'bold-fold',
@@ -392,7 +449,16 @@ export function extractMatchHighlights(
         seat: fold.seat,
         importance: fold.importance,
         headline: fold.flushTell ? 'Bold fold vs flush threat' : 'Bold defensive fold',
-        detail: `${nameFor(fold.seat)} pitched ${tileLabel(fold.discarded)} (danger ${fold.thrownDanger}) instead of risky ${tileLabel(fold.avoidedTile)} (danger ${fold.avoidedDanger}) against ${nameFor(fold.threatSeat)}'s ${threatKind}.`,
+        detail: `${nameFor(fold.seat)} pitched ${tileLabel(fold.discarded)} (danger ${fold.thrownDanger}) instead of risky ${tileLabel(fold.avoidedTile)} (danger ${fold.avoidedDanger}) against ${nameFor(fold.threatSeat)}'s ${threat} threat.`,
+        facts: {
+          kind: 'fold',
+          discarded: fold.discarded,
+          discardedDanger: fold.thrownDanger,
+          avoided: fold.avoidedTile,
+          avoidedDanger: fold.avoidedDanger,
+          threatSeat: fold.threatSeat,
+          threat,
+        },
       });
     }
   }
@@ -411,6 +477,7 @@ export function extractMatchHighlights(
     importance: number;
     summary: string;
     isMistake: boolean;
+    facts: MatchHighlightFacts;
   } | null = null;
 
   for (const seat of seatsToAnalyze) {
@@ -441,6 +508,7 @@ export function extractMatchHighlights(
         importance,
         summary: tp.summary,
         isMistake,
+        facts: turningPointFacts(summary, tp),
       };
     }
   }
@@ -460,6 +528,7 @@ export function extractMatchHighlights(
       importance: bestMatchTurningPoint.importance,
       headline: bestMatchTurningPoint.isMistake ? 'Match turning point' : 'Key tenpai pivot',
       detail: `${nameFor(bestMatchTurningPoint.seat)}: ${bestMatchTurningPoint.summary}.`,
+      facts: bestMatchTurningPoint.facts,
     });
   }
 
@@ -723,10 +792,52 @@ function computeTurningPointImportance(
   return 58;
 }
 
+/** The decision `tp.summary` is about. */
+function turningPointFacts(
+  summary: MatchAnalysisSummary,
+  tp: MatchTurningPoint,
+): MatchHighlightFacts {
+  const { decisions, claimDecisions } = summary.hands.find(
+    (h) => h.handIndex === tp.handIndex,
+  )!.trajectory;
+  if (tp.kind === 'claim-mistake') {
+    const { analysis } = claimDecisions.find((d) => d.seq === tp.seq)!;
+    return {
+      kind: 'claim',
+      tile: analysis.discardedTile,
+      chosen: analysis.actualClaim.kind,
+      best: analysis.bestClaim.kind,
+      missedWin: analysis.reasons.includes('missed-win'),
+    };
+  }
+  const { analysis } = decisions.find((d) => d.seq === tp.seq)!;
+  const { reasons } = analysis;
+  return {
+    kind: 'discard',
+    tile: analysis.actualDiscard,
+    best: analysis.bestScore.tile,
+    mistake:
+      tp.kind === 'tenpai-reached'
+        ? 'none'
+        : reasons.includes('breaks-tenpai')
+          ? 'broke-tenpai'
+          : reasons.includes('dead-wait')
+            ? 'dead-wait'
+            : reasons.includes('unscorable-tenpai')
+              ? 'unscorable-tenpai'
+              : 'slower',
+    shantenLost: analysis.shantenDelta,
+    liveWaits: analysis.actualScore.ukeire,
+  };
+}
+
+/** How many of a winning hand's patterns a highlight names. */
+const TOP_PATTERNS = 3;
+
 function formatPatternSummary(breakdown: readonly FaanBreakdown[]): string {
   if (breakdown.length === 0) return 'Chicken hand';
   return breakdown
-    .slice(0, 3)
+    .slice(0, TOP_PATTERNS)
     .map((b) => `${b.name} +${b.faan}`)
     .join(' · ');
 }

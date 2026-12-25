@@ -58,6 +58,7 @@ import { useGoBack } from '../useGoBack';
 import { SEAT_WIND_GLYPH } from '../winds';
 import { ConfirmDeleteSheet } from './ConfirmDeleteSheet';
 import { ReplayImportModal } from './ReplayImportModal';
+import { playerName } from './events';
 import { ExportIcon, ShareLinkIcon } from './icons';
 import {
   COMMUNITY_REPLAYS_PAGE_SIZE,
@@ -1285,7 +1286,7 @@ function ScoreChip({
   const player = header.players[seat];
   const score = header.finalScoreboard[seat] ?? 0;
   const isYou = header.localSeat === seat;
-  const name = player?.displayName ?? `Seat ${seat}`;
+  const name = playerName(header, seat);
   const sign = score >= 0 ? '+' : '';
   const seatColor = SEAT_COLOR[position];
   return (

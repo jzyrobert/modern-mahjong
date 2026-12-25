@@ -334,7 +334,6 @@ const BODY_FONT = Platform.select({
 });
 
 function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
-  const dismiss = useTutorial((s) => s.dismiss);
   const advance = useTutorial((s) => s.advance);
   const transport = useTransport();
   const window = useWindowDimensions();
@@ -1150,7 +1149,7 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
                     // phone instead of "Now watch t…" (round-5 critic).
                     label={narrowStrip ? 'Skip' : 'Skip lesson'}
                     accessibilityLabel="Skip lesson"
-                    onPress={dismiss}
+                    onPress={transport.playOnAfterLesson}
                     compact
                   />
                 }
@@ -1230,7 +1229,11 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
                     flexShrink: 1,
                   }}
                 >
-                  <QuietButton label="Skip lesson" onPress={dismiss} compact={compact} />
+                  <QuietButton
+                    label="Skip lesson"
+                    onPress={transport.playOnAfterLesson}
+                    compact={compact}
+                  />
                   {canRestart ? (
                     <QuietButton
                       label="Restart"
@@ -2020,7 +2023,7 @@ function CompletionPrompt({ lessonId }: { lessonId: string }) {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Continue playing"
-            onPress={dismissCompletion}
+            onPress={transport.playOnAfterLesson}
             style={(s: HoverState) => ({
               minHeight: 44,
               paddingHorizontal: 18,

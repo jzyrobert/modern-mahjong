@@ -1,5 +1,6 @@
 import type { Event as EngineEvent, Seat, Tile } from '@mahjong/game-logic';
 import type { ReplayHeader } from '../../replay/types';
+import { seatLabel } from '../../state/game';
 import { COLORS } from '../colors';
 
 export type EventKindBucket = 'gang' | 'claim' | 'draw' | 'discard' | 'other';
@@ -48,9 +49,9 @@ export function readableTile(t: Tile): string {
   }
 }
 
-/** The player's name, or `Seat 2` when the recording has none. */
+/** The player's name, or the seat's when the recording has none. */
 export function playerName(header: Pick<ReplayHeader, 'players'>, seat: Seat): string {
-  return header.players[seat]?.displayName ?? `Seat ${seat}`;
+  return header.players[seat]?.displayName ?? seatLabel(seat);
 }
 
 /** One line of the event log: "Siu Yin discarded 2 sou". */
@@ -59,7 +60,9 @@ export function describeEvent(e: EngineEvent, nameFor: (seat: Seat) => string): 
     case 'handStarted':
       return `Hand started (seed ${e.seed})`;
     case 'opened':
-      return e.rolls.fullRoll ? 'Opening rolls — all four seats rolled' : 'Winner re-rolled';
+      return e.rolls.fullRoll
+        ? 'Opening rolls — all four seats rolled'
+        : 'Dealer rolled to break the wall';
     case 'rulesChanged':
       return 'Rules updated';
     case 'drew':

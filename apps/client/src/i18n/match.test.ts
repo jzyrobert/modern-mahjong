@@ -14,6 +14,11 @@ const SAMPLES: { [K in keyof MatchMessages]?: unknown[] } = {
   logOpeningRolls: [true],
   logWon: [77, true],
   nextDealer: ['◆', 'paper'],
+  declareGang: [{ glyph: '槓', label: 'Kong' }],
+  promoteGang: [{ glyph: '槓', label: 'Kong' }],
+  removeBot: [76],
+  seat: [76],
+  seatBotSkill: [76],
   opens: ['◆'],
   rulesRow: [77, 88],
   rulesRowShort: [77, 88],
@@ -23,10 +28,10 @@ const SAMPLES: { [K in keyof MatchMessages]?: unknown[] } = {
   seatWind: ['E'],
   windRound: ['E'],
   seatBadge: [{ name: '◆', wind: 'E', score: 77, isDealer: true, isActive: true }],
-  setSeatTo: [77, '◆'],
+  setSeatTo: [76, '◆'],
   summaryRow: [77, 88, 99],
   summaryTotals: [77, 88, 99],
-  windSeat: ['S', 3],
+  windSeat: ['S', 76],
   wonBy: [77, { selfDraw: false, from: '◆' }, 'paper'],
   wonInBrief: ['◆', 77, true],
   winTitle: ['◆', 77],
@@ -43,6 +48,8 @@ const TAKES_TEXT = new Set([
   'expand',
   'hide',
   'joinMyMatch',
+  'kickName',
+  'makeNameHost',
   'nameIsYou',
   'shareWhat',
   'show',
@@ -98,6 +105,21 @@ describe('match messages', () => {
       const optional = new Set(['logWinTail', 'logCalled', 'logDeclared']);
       expect(blank.map(([key]) => key).filter((key) => !optional.has(key))).toEqual([]);
     }
+  });
+
+  it('numbers seats from 1', () => {
+    expect(Object.values(MATCH_MESSAGES).map((m) => m.seat(0))).toEqual([
+      'Seat 1',
+      '座位 1',
+      '座位 1',
+    ]);
+  });
+
+  it('names a kong the way the claim buttons do', () => {
+    const { en } = MATCH_MESSAGES;
+    expect(en.declareGang(claimTermsFor('en', 'mandarin').gang)).toBe('Declare gang');
+    expect(en.declareGang(claimTermsFor('en', 'cantonese').gang)).toBe('Declare kong');
+    expect(en.promoteGang(claimTermsFor('en', 'cantonese').gang)).toBe('Promote kong');
   });
 
   it('counts one of a thing as one', () => {

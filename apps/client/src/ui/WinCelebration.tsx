@@ -30,6 +30,7 @@ function ClassicWinCelebration() {
   const { m, locale } = useI18n();
   const result = useGame((s) => s.state?.lastResult);
   const lobby = useGame((s) => s.lobby);
+  const you = useGame((s) => s.you);
   const [dismissed, setDismissed] = useState(false);
   const isWin = !!result && result.kind === 'win';
   // The DISMISS_MS timer below keeps running while the tutorial
@@ -184,7 +185,9 @@ function ClassicWinCelebration() {
           ) : null}
         </View>
         <Text style={{ fontSize: 13, color: COLORS.ink3, fontWeight: '600' }}>
-          {win.selfDraw ? m.selfDrawWin : m.wonOffSeat(win.from)}
+          {win.selfDraw
+            ? m.selfDrawWin
+            : m.discardedBy(win.from === you ? null : nameForSeat(lobby, win.from, m.seat))}
         </Text>
         <Text style={{ fontSize: 10, color: COLORS.ink3, marginTop: 18, opacity: 0.6 }}>
           {m.tapToDismiss}
