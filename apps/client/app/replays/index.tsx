@@ -104,7 +104,8 @@ function SharedReplayView({ shareId }: { shareId: string }) {
     }
   };
   const onSaveLocal = () => {
-    const saved = saveRecord(record, quota);
+    // The uploader picked the id in the header; it could name a replay already saved here.
+    const saved = saveRecord({ ...record, header: { ...record.header, id: shareId } }, quota);
     setToast(saved ? 'Saved to your replay library' : 'Storage full — clear old replays first');
     setTimeout(() => setToast(null), 2600);
   };

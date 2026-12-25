@@ -39,6 +39,7 @@ import {
   resetReplayRateLimits,
 } from '../src/replays.js';
 import { resetStatsRateLimits, resetStatsSummaryCache } from '../src/stats.js';
+import { TABLE } from './replayTable.js';
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
 const MIGRATIONS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../migrations');
@@ -459,6 +460,7 @@ describe('full-worker end-to-end integration (index.ts + real LobbyRegistry DO +
           endedAt: 1_700_000_040_000,
           durationMs: 40_000,
           handsPlayed: 2,
+          ...TABLE,
         },
         frames: [
           {
@@ -591,6 +593,7 @@ describe('full-worker end-to-end integration (index.ts + real LobbyRegistry DO +
               endedAt: 1_700_000_060_000,
               durationMs: 60_000,
               handsPlayed: 4,
+              ...TABLE,
             },
             frames: [],
             bookmarks: [],
@@ -991,6 +994,7 @@ describe('full-worker end-to-end integration (index.ts + real LobbyRegistry DO +
       handsPlayed: matchSummary.totalHands,
       engineVersion: '0.1.0',
       localSeat: 0 as const,
+      players: TABLE.players,
       finalScoreboard: session.getState().scoreboard,
       rules: session.getState().rules,
     };

@@ -180,6 +180,7 @@ describe('cross-package MatchSession -> Protocol -> Engine Analysis replay fidel
           handsPlayed: matchSummary!.totalHands,
           engineVersion: '0.1.0',
           localSeat: 0 as Seat,
+          players: { 0: null, 1: null, 2: null, 3: null },
           finalScoreboard: session.getState().scoreboard,
           rules: session.getState().rules,
         },

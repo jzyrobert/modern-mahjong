@@ -26,6 +26,7 @@ vi.mock('partyserver', () => {
 
 import { MatchRoom } from '../src/MatchRoom.ts';
 import { handleReplays, resetReplayRateLimits } from '../src/replays.ts';
+import { TABLE } from './replayTable.ts';
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
 const MIGRATIONS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../migrations');
@@ -254,6 +255,7 @@ describe('D1 SQL migrations parity', () => {
           endedAt: 1_700_000_030_000,
           durationMs: 30_000,
           handsPlayed: 1,
+          ...TABLE,
         },
         frames: [
           {
@@ -388,6 +390,7 @@ describe('D1 SQL migrations parity', () => {
           endedAt: 1_700_000_050_000,
           durationMs: 50_000,
           handsPlayed: 3,
+          ...TABLE,
         },
         frames: [],
         bookmarks: [],

@@ -1,6 +1,9 @@
 import { fromByteArray } from 'base64-js';
 import { gzipSync, strToU8 } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { summariseReplays } from '../ui/menu/replaySubtitle';
+import { summarise } from '../ui/replay/summary';
+import { filterReplayHeaders } from './filter';
 import { buildReplayFixture } from './fixture';
 import {
   approximateStorageBytes,
@@ -219,6 +222,78 @@ describe('replay storage', () => {
     const loaded = loadRecord('old-1');
     expect(JSON.stringify(loaded)).not.toContain('device');
     expect(loaded?.header.players[0]).toEqual({ displayName: 'Bob', isBot: false });
+  });
+
+  describe('with a header that came from elsewhere', () => {
+    const save = (header: object) =>
+      saveRecord({ ...makeRecord(), header: header as ReplayRecord['header'] }, 50);
+
+    it('opens and lists a replay whose header is missing nearly everything', () => {
+      const good = makeRecord({ id: 'good', finalScoreboard: { 0: 8, 1: -8, 2: 0, 3: 0 } });
+      expect(saveRecord(good, 50)).toBe(true);
+      expect(save({ id: 'bare' })).toBe(true);
+      expect(
+        save({
+          ...good.header,
+          id: 'garbled',
+          joinKind: 'carrier pigeon',
+          localSeat: 7,
+          localDisplayName: null,
+          players: { 0: 'Ann', 1: { displayName: { en: 'Bo' } }, 2: { displayName: 'Cy' } },
+          finalScoreboard: { 0: 'lots', 2: 5 },
+          startedAt: 'today',
+        }),
+      ).toBe(true);
+
+      const [garbled, bare, untouched] = listHeaders();
+      expect(untouched).toEqual(good.header);
+      expect(bare).toEqual({
+        id: 'bare',
+        matchCode: '',
+        joinKind: 'solo',
+        startedAt: 0,
+        endedAt: 0,
+        durationMs: 0,
+        localSeat: 'spectator',
+        localDisplayName: '',
+        players: { 0: null, 1: null, 2: null, 3: null },
+        finalScoreboard: { 0: 0, 1: 0, 2: 0, 3: 0 },
+        handsPlayed: 0,
+      });
+      expect(garbled).toEqual({
+        ...good.header,
+        id: 'garbled',
+        joinKind: 'solo',
+        localSeat: 'spectator',
+        localDisplayName: '',
+        players: { 0: null, 1: null, 2: { displayName: 'Cy', isBot: false }, 3: null },
+        finalScoreboard: { 0: 0, 1: 0, 2: 5, 3: 0 },
+        startedAt: 0,
+      });
+      expect(loadRecord('bare')?.header).toEqual(bare);
+      expect(loadRecord('garbled')?.header).toEqual(garbled);
+
+      // What the home screen and the library work out from every header.
+      expect(summariseReplays(listHeaders())).toEqual({ wins: 1, streak: 1 });
+      expect(summarise(listHeaders()).wins).toBe(1);
+      expect(filterReplayHeaders(listHeaders(), 'all', 'cy').map((h) => h.id)).toEqual(['garbled']);
+    });
+
+    it('can delete a replay saved without an id', () => {
+      expect(save({ matchCode: 'ABCDE' })).toBe(true);
+      const { id } = listHeaders()[0]!;
+      expect(loadRecord(id)?.header.matchCode).toBe('ABCDE');
+      deleteRecord(id);
+      expect(listHeaders()).toEqual([]);
+      expect(loadRecord(id)).toBeNull();
+    });
+
+    it.each(['index', 'reserve'])('keeps the library when a replay is called "%s"', (id) => {
+      saveRecord(makeRecord({ id: 'mine' }), 50);
+      save({ ...makeRecord().header, id });
+      expect(listHeaders().map((h) => h.id)).toEqual(['mine']);
+      expect(loadRecord('mine')).not.toBeNull();
+    });
   });
 
   it('round-trips the seeded four-hand fixture with substantial size savings', () => {

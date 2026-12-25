@@ -465,6 +465,12 @@ describe('protocol — lobbyAggregateSchema', () => {
 });
 
 describe('protocol — cloudReplayUploadSchema', () => {
+  const TABLE = {
+    localSeat: 0,
+    players: { 0: null, 1: null, 2: null, 3: null },
+    finalScoreboard: { 0: 0, 1: 0, 2: 0, 3: 0 },
+  };
+
   it('accepts valid replay envelopes and rejects empty frames or control-char titles', () => {
     const valid = {
       version: 1,
@@ -477,6 +483,7 @@ describe('protocol — cloudReplayUploadSchema', () => {
           endedAt: 2000,
           durationMs: 1000,
           handsPlayed: 1,
+          ...TABLE,
         },
         frames: [{ seq: 0, ts: 0, state: { phase: 'waiting' }, events: [] }],
         bookmarks: [{ seq: 0, kind: 'hand-start', label: 'Start' }],
@@ -521,6 +528,38 @@ describe('protocol — cloudReplayUploadSchema', () => {
     expect(hasDangerousObjectKeys(valid)).toBe(false);
   });
 
+  it('requires the seats and scores that released apps read from every saved header', () => {
+    const upload = (header: object) => ({
+      version: 1,
+      record: {
+        header: {
+          matchCode: 'ABCDE',
+          joinKind: 'online',
+          startedAt: 1000,
+          endedAt: 2000,
+          durationMs: 1000,
+          handsPlayed: 1,
+          ...TABLE,
+          ...header,
+        },
+        frames: [{ seq: 0, ts: 0, state: { phase: 'waiting' }, events: [] }],
+        bookmarks: [],
+      },
+    });
+    const accepts = (header: object) => cloudReplayUploadSchema.safeParse(upload(header)).success;
+
+    expect(accepts({})).toBe(true);
+    // Apps older than the redaction of player ids still send them along.
+    const ann = { playerId: 'p1', displayName: 'Ann', isBot: false };
+    expect(accepts({ localSeat: 'spectator', players: { ...TABLE.players, 0: ann } })).toBe(true);
+
+    expect(accepts({ finalScoreboard: undefined })).toBe(false);
+    expect(accepts({ finalScoreboard: { 0: 1, 1: -1 } })).toBe(false);
+    expect(accepts({ localSeat: undefined })).toBe(false);
+    expect(accepts({ players: undefined })).toBe(false);
+    expect(accepts({ players: { ...TABLE.players, 2: { isBot: true } } })).toBe(false);
+  });
+
   it('supports compact delta-v1 envelopes, optional summary bounds, and preserves full-encoding validation', () => {
     const baseRecord = {
       header: {
@@ -530,6 +569,7 @@ describe('protocol — cloudReplayUploadSchema', () => {
         endedAt: 5000,
         durationMs: 4000,
         handsPlayed: 4,
+        ...TABLE,
       },
       frames: [],
       bookmarks: [{ seq: 0, kind: 'hand-start', label: 'East 1' }],
@@ -618,7 +658,7 @@ describe('protocol — cloudReplayUploadSchema', () => {
 
     // Prototype-pollution keys nested inside compactFrames are rejected.
     const pollutedCompact = JSON.parse(
-      '{"version":1,"encoding":"delta-v1","compactFrames":{"base":{"__proto__":{"pwn":true}}},"record":{"header":{"matchCode":"HK888","joinKind":"online","startedAt":1,"endedAt":2,"durationMs":1,"handsPlayed":1},"frames":[],"bookmarks":[]}}',
+      '{"version":1,"encoding":"delta-v1","compactFrames":{"base":{"__proto__":{"pwn":true}}},"record":{"header":{"matchCode":"HK888","joinKind":"online","startedAt":1,"endedAt":2,"durationMs":1,"handsPlayed":1,"localSeat":0,"players":{"0":null,"1":null,"2":null,"3":null},"finalScoreboard":{"0":0,"1":0,"2":0,"3":0}},"frames":[],"bookmarks":[]}}',
     );
     expect(cloudReplayUploadSchema.safeParse(pollutedCompact).success).toBe(false);
 
@@ -1159,7 +1199,7 @@ describe('protocol — full schema strictness & compile-time type-parity audit',
     expect(
       cloudReplayUploadSchema.safeParse(
         JSON.parse(
-          '{"version":1,"record":{"header":{"matchCode":"ABCDE","joinKind":"online","startedAt":1,"endedAt":2,"durationMs":1,"handsPlayed":1,"__proto__":{"pwn":true}},"frames":[{"seq":0,"ts":0,"state":{},"events":[]}],"bookmarks":[]}}',
+          '{"version":1,"record":{"header":{"matchCode":"ABCDE","joinKind":"online","startedAt":1,"endedAt":2,"durationMs":1,"handsPlayed":1,"localSeat":0,"players":{"0":null,"1":null,"2":null,"3":null},"finalScoreboard":{"0":0,"1":0,"2":0,"3":0},"__proto__":{"pwn":true}},"frames":[{"seq":0,"ts":0,"state":{},"events":[]}],"bookmarks":[]}}',
         ),
       ).success,
     ).toBe(false);
