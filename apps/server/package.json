@@ -15,7 +15,7 @@
     "@mahjong/game-logic": "workspace:*",
     "@mahjong/match-session": "workspace:*",
     "@mahjong/protocol": "workspace:*",
-    "partyserver": "0.0.71"
+    "partyserver": "0.5.10"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "4.20260702.1",
