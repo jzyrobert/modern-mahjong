@@ -86,7 +86,7 @@ interface TransportContextValue {
   joinSoloTutorial: (lessonId: string) => void;
   /** Reload-survival entry point: seed a fresh solo transport with the
    *  persisted engine snapshot read from `mj.activeMatch.solo.v1`.
-   *  See `apps/client/app/match.tsx`. */
+   *  See `apps/client/app/match.tsx` and the lobby's "Resume match". */
   joinSoloResume: (snap: SoloSnapshot) => void;
   leave: () => void;
   send: (action: WireAction) => void;
@@ -445,7 +445,7 @@ export function TransportProvider({ children }: { children: ReactNode }) {
         // The route stays too, with the address of the match just left.
         router.setParams({ solo: '1', code: undefined, host: undefined, spectate: undefined });
       }
-      recordJoin({ kind: 'solo' });
+      recordJoin({ kind: 'solo', lesson: true });
       clearSoloSnapshot();
       forgetOpenRecording();
       // Force every bot to `passive` for the duration of the lesson —
@@ -493,12 +493,19 @@ export function TransportProvider({ children }: { children: ReactNode }) {
   const joinSoloResume = useCallback(
     (snap: SoloSnapshot) => {
       recordJoin({ kind: 'solo' });
+      const { rules, phase, turnDeadlineMs } = snap.state;
+      // A turn in progress starts over: its deadline may be long gone, and the
+      // player should see the hand before a tile is thrown for them.
+      const state =
+        phase === 'turn' && turnDeadlineMs !== undefined
+          ? { ...snap.state, turnDeadlineMs: Date.now() + rules.turnTimeoutMs }
+          : snap.state;
       // Hydrate the zustand store BEFORE creating the transport so the
       // first render after route mount already has the engine + lobby
       // wired up. Without this, the brief gap between transport creation
       // and the deferred `setTimeout(() => emit(state), 0)` flashes the
       // "stranded" recovery screen.
-      useGame.getState().setState(snap.state, snap.you);
+      useGame.getState().setState(state, snap.you);
       useGame.getState().setLobby(snap.lobby);
       const skills = useGame.getState().settings.botSkills;
       swap(
@@ -506,8 +513,11 @@ export function TransportProvider({ children }: { children: ReactNode }) {
           playerId: getPlayerId(),
           displayName: getDisplayName(),
           botSkills: skills,
-          seedState: snap.state,
+          seedState: state,
           matchStats: snap.matchStats,
+          botNames: Object.fromEntries(
+            snap.lobby.players.flatMap((p) => (p.isBot ? [[p.seat, p.displayName]] : [])),
+          ),
         }),
         'SOLO',
       );

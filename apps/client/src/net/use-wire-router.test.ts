@@ -190,6 +190,34 @@ describe('useWireRouter', () => {
     expect(saveSoloSnapshotMock).toHaveBeenCalledWith(expect.objectContaining({ matchStats }));
   });
 
+  it('leaves the hand of a lesson out of the saved match, and saves the hands played after it', async () => {
+    const { transport, emit } = createMockTransport();
+    const reconnectInfoRef = { current: { kind: 'solo', lesson: true } as JoinInfo | null };
+    await mount({
+      transport,
+      reconnectInfoRef,
+      lastMeaningfulClaimRef: { current: 0 },
+      claimRaceWindowMs: 4_000,
+      teardown: vi.fn(),
+    });
+    const state: GameState = { ...emptyState(DEFAULT_RULES), phase: 'turn' };
+
+    useTutorial.getState().begin('basics');
+    await act(async () => {
+      emit({ t: 'state', state, you: 0 });
+      emit({ t: 'lobby', players: [], host: null, rules: DEFAULT_RULES });
+      emit({ t: 'delta', state, events: [{ t: 'drew', seat: 0, tile: TILE_1M }] });
+    });
+    useTutorial.getState().dismiss();
+    await act(async () =>
+      emit({ t: 'delta', state, events: [{ t: 'discarded', seat: 0, tile: TILE_1M }] }),
+    );
+    expect(saveSoloSnapshotMock).not.toHaveBeenCalled();
+
+    await act(async () => emit({ t: 'delta', state, events: [{ t: 'handStarted', seed: 2 }] }));
+    expect(saveSoloSnapshotMock).toHaveBeenCalledTimes(1);
+  });
+
   it('records each hand as it ends, and a rematch as a match of its own', async () => {
     localStorage.clear();
     useGame.setState((s) => ({ settings: { ...s.settings, autoRecordReplays: true } }));

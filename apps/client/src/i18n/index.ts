@@ -39,6 +39,7 @@ export interface MessageCatalog {
   browseOpenLobbies: string;
   quickMatch: string;
   playVsBots: string;
+  resumeMatch: string;
   joinLanMatch: string;
   hostLanMatch: string;
   openLibrary: string;
@@ -486,6 +487,7 @@ const EN: MessageCatalog = {
   browseOpenLobbies: 'Browse open lobbies',
   quickMatch: 'Quick Match',
   playVsBots: 'Play vs bots',
+  resumeMatch: 'Resume match',
   joinLanMatch: 'Join LAN match',
   hostLanMatch: 'Host LAN match',
   openLibrary: 'Open library',
@@ -919,6 +921,7 @@ const ZH_HK: MessageCatalog = {
   browseOpenLobbies: '瀏覽公開房間',
   quickMatch: '快速配對',
   playVsBots: '開始練習',
+  resumeMatch: '繼續對局',
   joinLanMatch: '加入區域網對局',
   hostLanMatch: '建立區域網房間',
   openLibrary: '開啟回放庫',
@@ -1337,6 +1340,7 @@ const ZH_HANS: MessageCatalog = {
   browseOpenLobbies: '浏览公开房间',
   quickMatch: '快速匹配',
   playVsBots: '开始人机练习',
+  resumeMatch: '继续对局',
   joinLanMatch: '加入局域网对局',
   hostLanMatch: '创建局域网房间',
   openLibrary: '打开回放库',
