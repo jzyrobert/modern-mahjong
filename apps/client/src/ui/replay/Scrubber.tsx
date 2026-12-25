@@ -1,44 +1,38 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useRef, useState } from 'react';
 import { type LayoutChangeEvent, Pressable, Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
-import { markerText } from '../../i18n/highlights';
 import { type PlaybackPov, usePlayback } from '../../replay/playback';
-import type { ReplayBookmark, ReplayBookmarkKind } from '../../replay/types';
 import { COLORS } from '../colors';
 import { SEAT_WIND_GLYPH } from '../winds';
 import type { ReplayChapter } from './chapters';
-import { HEATMAP_COLORS, buildScaledHeatmap } from './heatmapHelpers';
+import { HEATMAP_COLORS } from './heatmapHelpers';
+import { MistakeIcon } from './icons';
 import { pressX, xToCursor } from './timeline';
-
-const PIP_COLOR: Record<ReplayBookmarkKind, string> = {
-  'hand-start': COLORS.ink2,
-  gang: COLORS.red,
-  'robbed-gang': '#a64ad9',
-  win: COLORS.gold,
-  draw: COLORS.success,
-};
+import { type Decisions, useTimelineSlider } from './useDecisions';
 
 /**
- * Scrubber strip — chapter strip + horizontal track + play/pause +
- * step controls + speed picker + POV picker. Drives the `usePlayback`
- * context.
+ * Scrubber: a strip of hands, the timeline, and the playback controls. Drives
+ * the `usePlayback` context.
  *
- * When `chapters` is passed, the rotated-square bookmark pips are
- * replaced by a horizontally-flexed per-hand chapter strip above the
- * track. Each chapter shows the round-wind glyph, hand label, and a
- * one-line result (`Robert wins 5 faan` / `Drawn game` / `IN PROGRESS`
- * / `Pending`). Taps seek to the chapter's first frame. When
- * `chapters` is omitted, the legacy bookmark-pip overlay sits on top
- * of the track instead.
+ * Each hand on the strip shows the round-wind glyph, its number and a one-line
+ * result (`Robert wins 5 faan` / `Drawn game` / `IN PROGRESS` / `Pending`), and
+ * a tap goes to its first frame. The ticks on the timeline show how the
+ * point-of-view seat played; the mistake buttons go from one to the next.
  */
 export function Scrubber({
   compact = false,
+  short = false,
   chapters,
+  decisions,
 }: {
   compact?: boolean;
-  chapters?: readonly ReplayChapter[] | undefined;
+  /** A phone on its side: every pixel of height comes off the table. */
+  short?: boolean;
+  chapters: readonly ReplayChapter[];
+  decisions: Decisions;
 }) {
-  const { r, locale, claims } = useI18n();
+  const { r } = useI18n();
+  const target = short ? 32 : 40;
   const playback = usePlayback();
   const [trackWidth, setTrackWidth] = useState(0);
   const onTrackLayout = useCallback((e: LayoutChangeEvent) => {
@@ -60,23 +54,7 @@ export function Scrubber({
   );
 
   const cursorRatio = playback.totalFrames > 1 ? playback.cursor / (playback.totalFrames - 1) : 0;
-  const showChapters = chapters && chapters.length > 0;
-  const analyzedSeat =
-    typeof playback.pov === 'number'
-      ? playback.pov
-      : typeof playback.header.localSeat === 'number'
-        ? playback.header.localSeat
-        : 0;
-  const heatmapMarkers = useMemo(
-    () =>
-      buildScaledHeatmap(
-        playback.rawFrames,
-        analyzedSeat,
-        playback.visibleSeqs,
-        playback.totalFrames,
-      ),
-    [playback.rawFrames, analyzedSeat, playback.visibleSeqs, playback.totalFrames],
-  );
+  const slider = useTimelineSlider(decisions.markers);
 
   return (
     <View
@@ -85,146 +63,87 @@ export function Scrubber({
         borderTopColor: COLORS.hairline,
         borderTopWidth: 1,
         paddingHorizontal: compact ? 12 : 16,
-        paddingVertical: compact ? 6 : 10,
+        paddingVertical: short ? 4 : compact ? 6 : 10,
         gap: compact ? 5 : 8,
       }}
     >
-      {showChapters ? (
-        <ChapterStrip chapters={chapters} compact={compact} onSeek={(seq) => playback.goto(seq)} />
-      ) : null}
+      <ChapterStrip
+        chapters={chapters}
+        compact={compact}
+        short={short}
+        onSeek={(seq) => playback.goto(seq)}
+      />
 
-      {/* Track + pips */}
-      <Pressable
-        ref={trackRef}
-        onPress={onTrackPress}
-        onLayout={onTrackLayout}
-        accessibilityLabel={r.timeline}
-        style={{
-          height: compact ? 18 : 22,
-          justifyContent: 'center',
-          paddingVertical: 4,
-        }}
-      >
-        <View
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <Pressable
+          ref={trackRef}
+          onPress={onTrackPress}
+          onLayout={onTrackLayout}
+          {...slider}
+          // The negative margin lets a finger use the gaps above and below too.
           style={{
-            position: 'relative',
-            height: 6,
-            borderRadius: 3,
-            backgroundColor: COLORS.creamLow,
+            flex: 1,
+            height: 32,
+            marginVertical: compact ? -7 : -5,
+            justifyContent: 'center',
           }}
         >
-          {/* Filled bar up to cursor */}
           <View
+            testID="replay-heatmap-strip"
+            aria-hidden
             style={{
-              position: 'absolute',
-              left: 0,
-              top: 0,
-              bottom: 0,
-              width: `${cursorRatio * 100}%`,
-              backgroundColor: COLORS.red,
+              position: 'relative',
+              height: 6,
               borderRadius: 3,
+              backgroundColor: COLORS.creamLow,
             }}
-          />
-          {/* Bookmark pips — only when the chapter strip isn't already
-           *  carrying the hand boundaries. */}
-          {showChapters
-            ? null
-            : playback.bookmarks.map((b) => (
-                <BookmarkPip
-                  key={`${b.seq}-${b.kind}`}
-                  bookmark={b}
-                  totalFrames={playback.totalFrames}
-                  onPress={() => playback.goto(b.seq)}
-                />
-              ))}
-          {/* Decision heatmap ticks */}
-          {heatmapMarkers.map((m) => (
-            <Pressable
-              key={`${m.seq}-${m.visibleCursor}`}
-              onPress={(ev) => {
-                ev.stopPropagation?.();
-                playback.goto(m.visibleCursor);
-              }}
-              accessibilityRole="button"
-              accessibilityLabel={markerText(m, locale, claims)}
+          >
+            {/* Filled bar up to cursor */}
+            <View
               style={{
                 position: 'absolute',
-                left: `${m.ratio * 100}%`,
-                top: m.severity >= 2 ? -2 : 0,
-                width: m.severity >= 2 ? 5 : 3,
-                height: m.severity >= 2 ? 10 : 6,
-                marginLeft: m.severity >= 2 ? -2.5 : -1.5,
-                borderRadius: 2,
-                backgroundColor: HEATMAP_COLORS[m.severity],
+                left: 0,
+                top: 0,
+                bottom: 0,
+                width: `${cursorRatio * 100}%`,
+                backgroundColor: COLORS.red,
+                borderRadius: 3,
               }}
             />
-          ))}
-          {/* Cursor knob */}
-          <View
-            pointerEvents="none"
-            style={{
-              position: 'absolute',
-              left: `${cursorRatio * 100}%`,
-              top: -4,
-              width: 14,
-              height: 14,
-              borderRadius: 7,
-              transform: [{ translateX: -7 }],
-              backgroundColor: COLORS.red,
-              borderColor: 'white',
-              borderWidth: 2,
-            }}
-          />
-        </View>
-      </Pressable>
-
-      {/* Controls row */}
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: compact ? 3 : 6,
-          flexWrap: 'wrap',
-        }}
-      >
-        <ControlButton
-          onPress={playback.jumpPrevBookmark}
-          label="⏮"
-          hint={r.previousBookmark}
-          compact={compact}
-        />
-        <ControlButton
-          onPress={() => playback.step(-1)}
-          label="◀"
-          hint={r.stepBack}
-          disabled={playback.cursor <= 0}
-          compact={compact}
-        />
-        <ControlButton
-          onPress={playback.togglePlay}
-          label={playback.isPlaying ? '⏸' : '▶'}
-          hint={r.playPause(playback.isPlaying)}
-          primary
-          compact={compact}
-        />
-        <ControlButton
-          onPress={() => playback.step(1)}
-          label="▶"
-          hint={r.stepForward}
-          disabled={playback.cursor >= playback.totalFrames - 1}
-          compact={compact}
-        />
-        <ControlButton
-          onPress={playback.jumpNextBookmark}
-          label="⏭"
-          hint={r.nextBookmark}
-          compact={compact}
-        />
-
-        <SpeedPicker speed={playback.speed} onChange={playback.setSpeed} compact={compact} />
-        <PovPicker pov={playback.pov} onChange={playback.setPov} compact={compact} />
-
-        <View style={{ flex: 1 }} />
+            {/* Decision heatmap ticks */}
+            {decisions.markers.map((m) => (
+              <View
+                key={`${m.seq}-${m.visibleCursor}`}
+                style={{
+                  position: 'absolute',
+                  left: `${m.ratio * 100}%`,
+                  top: m.severity >= 2 ? -2 : 0,
+                  width: m.severity >= 2 ? 5 : 3,
+                  height: m.severity >= 2 ? 10 : 6,
+                  marginLeft: m.severity >= 2 ? -2.5 : -1.5,
+                  borderRadius: 2,
+                  backgroundColor: HEATMAP_COLORS[m.severity],
+                }}
+              />
+            ))}
+            {/* Cursor knob */}
+            <View
+              pointerEvents="none"
+              style={{
+                position: 'absolute',
+                left: `${cursorRatio * 100}%`,
+                top: -4,
+                width: 14,
+                height: 14,
+                borderRadius: 7,
+                transform: [{ translateX: -7 }],
+                backgroundColor: COLORS.red,
+                borderColor: 'white',
+                borderWidth: 2,
+              }}
+            />
+          </View>
+        </Pressable>
         <Text
           style={{
             fontSize: compact ? 10 : 11,
@@ -236,6 +155,63 @@ export function Scrubber({
           {playback.cursor + 1}/{playback.totalFrames}
         </Text>
       </View>
+
+      {/* Controls row */}
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: compact ? 4 : 6,
+          flexWrap: 'wrap',
+        }}
+      >
+        <ControlButton
+          onPress={decisions.previousMistake}
+          label={<MistakeIcon direction="previous" color={COLORS.red} />}
+          hint={r.previousMistake}
+          target={target}
+        />
+        <ControlButton
+          onPress={playback.jumpPrevBookmark}
+          label="⏮"
+          hint={r.previousBookmark}
+          target={target}
+        />
+        <ControlButton
+          onPress={playback.cursor > 0 ? () => playback.step(-1) : undefined}
+          label="◀"
+          hint={r.stepBack}
+          target={target}
+        />
+        <ControlButton
+          onPress={playback.togglePlay}
+          label={playback.isPlaying ? '⏸' : '▶'}
+          hint={r.playPause(playback.isPlaying)}
+          primary
+          target={target}
+        />
+        <ControlButton
+          onPress={playback.cursor < playback.totalFrames - 1 ? () => playback.step(1) : undefined}
+          label="▶"
+          hint={r.stepForward}
+          target={target}
+        />
+        <ControlButton
+          onPress={playback.jumpNextBookmark}
+          label="⏭"
+          hint={r.nextBookmark}
+          target={target}
+        />
+        <ControlButton
+          onPress={decisions.nextMistake}
+          label={<MistakeIcon direction="next" color={COLORS.red} />}
+          hint={r.nextMistake}
+          target={target}
+        />
+
+        <SpeedPicker speed={playback.speed} onChange={playback.setSpeed} target={target} />
+        <PovPicker pov={playback.pov} onChange={playback.setPov} target={target} />
+      </View>
     </View>
   );
 }
@@ -243,10 +219,12 @@ export function Scrubber({
 function ChapterStrip({
   chapters,
   compact,
+  short,
   onSeek,
 }: {
   chapters: readonly ReplayChapter[];
   compact: boolean;
+  short: boolean;
   onSeek: (seq: number) => void;
 }) {
   const { r } = useI18n();
@@ -267,7 +245,8 @@ function ChapterStrip({
               flex: Math.max(0.001, c.to - c.from) * (showFull && compact ? 3 : 1),
               minWidth: 0,
               paddingHorizontal: compact ? 6 : 8,
-              paddingVertical: compact ? 5 : 6,
+              minHeight: 32,
+              paddingVertical: short ? 1 : compact ? 5 : 6,
               borderRadius: 6,
               borderWidth: 1,
               borderColor: c.current
@@ -280,7 +259,6 @@ function ChapterStrip({
                 : c.pending
                   ? 'rgba(205,193,173,0.25)'
                   : COLORS.creamLow,
-              opacity: c.pending ? 0.6 : 1,
               flexDirection: 'row',
               alignItems: 'center',
               gap: 5,
@@ -331,64 +309,22 @@ function ChapterStrip({
   );
 }
 
-function BookmarkPip({
-  bookmark,
-  totalFrames,
-  onPress,
-}: {
-  bookmark: ReplayBookmark;
-  totalFrames: number;
-  onPress: () => void;
-}) {
-  const ratio = totalFrames > 1 ? bookmark.seq / (totalFrames - 1) : 0;
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={bookmark.label}
-      style={{
-        position: 'absolute',
-        left: `${ratio * 100}%`,
-        top: -2,
-        bottom: -2,
-        width: 18,
-        transform: [{ translateX: -9 }],
-        alignItems: 'center',
-        justifyContent: 'center',
-      }}
-    >
-      <View
-        style={{
-          width: 10,
-          height: 10,
-          borderRadius: 2,
-          backgroundColor: PIP_COLOR[bookmark.kind],
-          transform: [{ rotate: '45deg' }],
-          borderColor: COLORS.paperHi,
-          borderWidth: 1,
-        }}
-      />
-    </Pressable>
-  );
-}
-
 function ControlButton({
   label,
   hint,
   onPress,
-  disabled,
-  primary,
-  compact,
+  primary = false,
+  target,
 }: {
-  label: string;
+  label: ReactNode;
   hint: string;
-  onPress: () => void;
-  disabled?: boolean;
+  /** Undefined when there is nowhere to go: the button is then disabled. */
+  onPress: (() => void) | undefined;
   primary?: boolean;
-  compact?: boolean;
+  /** Height, CSS px. */
+  target: number;
 }) {
-  const minWidth = primary ? (compact ? 40 : 48) : compact ? 28 : 36;
-  const heightDim = primary ? (compact ? 30 : 36) : compact ? 24 : 28;
+  const disabled = !onPress;
   return (
     <Pressable
       onPress={onPress}
@@ -396,9 +332,8 @@ function ControlButton({
       accessibilityLabel={hint}
       disabled={disabled}
       style={({ pressed }) => ({
-        minWidth,
-        height: heightDim,
-        paddingHorizontal: compact ? 6 : 10,
+        width: primary ? target + 8 : target,
+        height: target,
         borderRadius: 8,
         alignItems: 'center',
         justifyContent: 'center',
@@ -418,7 +353,7 @@ function ControlButton({
     >
       <Text
         style={{
-          fontSize: primary ? (compact ? 15 : 18) : compact ? 12 : 14,
+          fontSize: primary ? 17 : 13,
           color: primary ? 'white' : COLORS.ink,
           fontWeight: '700',
         }}
@@ -429,16 +364,26 @@ function ControlButton({
   );
 }
 
+/** One choice of a picker. 30 px is the narrowest that leaves both pickers on one phone row. */
+const segment = (target: number) =>
+  ({
+    minWidth: Math.max(30, target - 8),
+    height: target,
+    paddingHorizontal: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  }) as const;
+
 const SPEEDS: ReadonlyArray<0.5 | 1 | 2 | 4> = [0.5, 1, 2, 4];
 
 function SpeedPicker({
   speed,
   onChange,
-  compact,
+  target,
 }: {
   speed: 0.5 | 1 | 2 | 4;
   onChange: (rate: 0.5 | 1 | 2 | 4) => void;
-  compact?: boolean;
+  target: number;
 }) {
   const { r } = useI18n();
   return (
@@ -449,7 +394,6 @@ function SpeedPicker({
         flexDirection: 'row',
         backgroundColor: COLORS.creamLow,
         borderRadius: 6,
-        padding: 2,
         borderColor: COLORS.hairline,
         borderWidth: 1,
       }}
@@ -463,8 +407,7 @@ function SpeedPicker({
           aria-checked={speed === s}
           accessibilityLabel={r.speed(s)}
           style={({ pressed }) => ({
-            paddingHorizontal: compact ? 5 : 8,
-            paddingVertical: compact ? 3 : 4,
+            ...segment(target),
             borderRadius: 4,
             backgroundColor:
               speed === s
@@ -476,9 +419,9 @@ function SpeedPicker({
         >
           <Text
             style={{
-              fontSize: compact ? 10 : 11,
+              fontSize: 11,
               fontWeight: speed === s ? '900' : '700',
-              color: speed === s ? COLORS.red : COLORS.ink2,
+              color: speed === s ? COLORS.ink : COLORS.ink2,
               fontFamily: 'Courier',
             }}
           >
@@ -495,11 +438,11 @@ const POVS: readonly PlaybackPov[] = ['all', 0, 1, 2, 3];
 function PovPicker({
   pov,
   onChange,
-  compact,
+  target,
 }: {
   pov: PlaybackPov;
   onChange: (pov: PlaybackPov) => void;
-  compact?: boolean;
+  target: number;
 }) {
   const { r } = useI18n();
   return (
@@ -510,7 +453,6 @@ function PovPicker({
         flexDirection: 'row',
         backgroundColor: COLORS.creamLow,
         borderRadius: 6,
-        padding: 2,
         borderColor: COLORS.hairline,
         borderWidth: 1,
       }}
@@ -524,8 +466,7 @@ function PovPicker({
           aria-checked={pov === p}
           accessibilityLabel={r.pov(p)}
           style={({ pressed }) => ({
-            paddingHorizontal: compact ? 4 : 6,
-            paddingVertical: compact ? 3 : 4,
+            ...segment(target),
             borderRadius: 4,
             backgroundColor:
               pov === p ? COLORS.accentSalmonSwatch : pressed ? COLORS.creamPressed : 'transparent',
@@ -533,9 +474,9 @@ function PovPicker({
         >
           <Text
             style={{
-              fontSize: compact ? 9 : 10,
+              fontSize: 11,
               fontWeight: pov === p ? '900' : '700',
-              color: pov === p ? COLORS.red : COLORS.ink2,
+              color: pov === p ? COLORS.ink : COLORS.ink2,
               fontFamily: 'Noto Serif TC',
             }}
           >

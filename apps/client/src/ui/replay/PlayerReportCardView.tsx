@@ -112,10 +112,7 @@ export function PlayerReportCardView({
                   gap: 6,
                 }}
               >
-                <Text
-                  style={{ fontSize: 11, fontWeight: '800', color: G.text, flex: 1 }}
-                  numberOfLines={1}
-                >
+                <Text style={{ fontSize: 11, fontWeight: '800', color: G.text, flex: 1 }}>
                   {row.label}
                 </Text>
                 <View
@@ -135,9 +132,7 @@ export function PlayerReportCardView({
                   </Text>
                 </View>
               </View>
-              <Text style={[TYPE.small, { color: G.text2 }]} numberOfLines={2}>
-                {row.metricLine}
-              </Text>
+              <Text style={[TYPE.small, { color: G.text2 }]}>{row.metricLine}</Text>
             </View>
           );
         })}

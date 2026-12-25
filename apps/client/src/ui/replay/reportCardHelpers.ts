@@ -37,7 +37,7 @@ const GRADE_PALETTES: Record<ReportCardGrade, ReportCardGradePalette> = {
     border: 'rgba(240,178,122,0.45)',
   },
   D: {
-    color: '#eb8f80',
+    color: '#f2a397',
     bg: 'rgba(177,77,58,0.20)',
     border: 'rgba(235,143,128,0.50)',
   },

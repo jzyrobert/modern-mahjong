@@ -17,18 +17,20 @@ import { useGame } from '../../state/game';
 import { Hand } from '../Hand';
 import { Tile } from '../Tile';
 import { PULSE_TEMPO, usePulse } from '../animations';
-import { COLORS, PANEL_ON_FELT, SUCCESS_PILL } from '../colors';
+import { CAPTION_ON_FELT, COLORS, PANEL_ON_FELT, SUCCESS_PILL } from '../colors';
 import { MeldStrip } from '../match/MeldStrip';
 import { type Position, SEAT_COLOR } from '../match/seatColor';
 import { FELT_SKINS } from '../match/skins';
 import { WIND_GLYPH } from '../winds';
 import { GlassReplayPlayer, type ReplayPlayerActions } from './GlassReplayPlayer';
 import { ReplayAnalysisPanel } from './ReplayAnalysisPanel';
+import { ReplayAnnouncer } from './ReplayAnnouncer';
 import { ReplayDangerCard } from './ReplayDangerCard';
 import { Scrubber } from './Scrubber';
 import { useChapters, useHandNumber } from './chapters';
 import { EVENT_BORDER, describeEvent, eventKind, playerName } from './events';
 import { positionMapFor, povSeat } from './seats';
+import { useDecisions } from './useDecisions';
 import { useReplayKeys } from './useReplayKeys';
 
 export type ReplayPlayerTheme = 'paper' | 'glass';
@@ -80,7 +82,8 @@ export function ReplayPlayer({
  */
 function PaperReplayPlayer() {
   const playback = usePlayback();
-  useReplayKeys();
+  const decisions = useDecisions();
+  useReplayKeys(decisions);
   const { width, height } = useWindowDimensions();
   const isLandscape = width > height && height < 540;
   const isCompactPortrait = !isLandscape && width < 480;
@@ -160,7 +163,7 @@ function PaperReplayPlayer() {
           />
           <EventsRail density={density} />
         </View>
-        <Scrubber chapters={chapters} />
+        <Scrubber chapters={chapters} decisions={decisions} />
       </FeltPage>
     );
   }
@@ -191,7 +194,7 @@ function PaperReplayPlayer() {
           </View>
           <EventsRail density={density} />
         </View>
-        <Scrubber chapters={chapters} compact />
+        <Scrubber chapters={chapters} decisions={decisions} compact short />
       </FeltPage>
     );
   }
@@ -216,7 +219,7 @@ function PaperReplayPlayer() {
       <View style={{ paddingHorizontal: 10, paddingBottom: 4 }}>
         <LatestEventTicker />
       </View>
-      <Scrubber chapters={chapters} compact />
+      <Scrubber chapters={chapters} decisions={decisions} compact />
     </FeltPage>
   );
 }
@@ -228,6 +231,7 @@ function FeltPage({ density, children }: { density: Density; children: React.Rea
   return (
     <View testID="replay-player" style={{ flex: 1, backgroundColor: felt.top }}>
       <View style={{ flex: 1, paddingTop: density === 'roomy' ? 4 : 0 }}>{children}</View>
+      <ReplayAnnouncer />
     </View>
   );
 }
@@ -238,6 +242,13 @@ function useFeltSkin() {
 }
 
 // ─── Status pill ────────────────────────────────────────────────────
+
+const PILL_BUTTON = {
+  minHeight: 32,
+  justifyContent: 'center',
+  paddingHorizontal: 8,
+  borderRadius: 6,
+} as const;
 
 function StatusPill({
   density,
@@ -262,7 +273,7 @@ function StatusPill({
         flexDirection: 'row',
         justifyContent: 'center',
         paddingHorizontal: 12,
-        paddingVertical: compact ? 6 : 10,
+        paddingVertical: density === 'landscape' ? 3 : compact ? 6 : 10,
       }}
     >
       <View
@@ -273,7 +284,7 @@ function StatusPill({
           flexWrap: 'wrap',
           maxWidth: '100%',
           paddingHorizontal: compact ? 10 : 14,
-          paddingVertical: compact ? 5 : 6,
+          paddingVertical: compact ? 3 : 6,
           ...PANEL_ON_FELT,
         }}
       >
@@ -353,9 +364,7 @@ function StatusPill({
           aria-checked={dangerOpen}
           accessibilityLabel={t.replayDangerMap}
           style={({ pressed }) => ({
-            paddingHorizontal: 8,
-            paddingVertical: 3,
-            borderRadius: 6,
+            ...PILL_BUTTON,
             backgroundColor: dangerOpen
               ? '#f0e3d0'
               : pressed
@@ -399,9 +408,7 @@ function CloudDownloadPillButton() {
       accessibilityLabel={t.replaysDownloadJson}
       onPress={() => triggerRawReplayDownload(resolveServerHost(), shareId)}
       style={({ pressed }) => ({
-        paddingHorizontal: 8,
-        paddingVertical: 3,
-        borderRadius: 6,
+        ...PILL_BUTTON,
         backgroundColor: pressed ? COLORS.creamLow : 'rgba(255,255,255,0.75)',
         borderWidth: 1,
         borderColor: '#dca84a',
@@ -425,9 +432,7 @@ function ReviewPillButton() {
         accessibilityRole="button"
         accessibilityLabel={r.reviewDecisions}
         style={({ pressed }) => ({
-          paddingHorizontal: 8,
-          paddingVertical: 3,
-          borderRadius: 6,
+          ...PILL_BUTTON,
           backgroundColor: pressed ? COLORS.creamLow : '#f0e3d0',
           borderWidth: 1,
           borderColor: '#dca84a',
@@ -537,7 +542,7 @@ function OppSeatCard({
   return (
     <View
       style={{
-        backgroundColor: isActive ? COLORS.redHot : 'rgba(255,255,255,0.92)',
+        backgroundColor: isActive ? COLORS.red : 'rgba(255,255,255,0.92)',
         borderRadius: 12,
         borderWidth: 2,
         borderColor: isActive ? '#f3c54a' : COLORS.hairline,
@@ -587,7 +592,7 @@ function OppSeatCard({
             style={{
               fontSize: 10,
               fontWeight: '700',
-              color: isActive ? 'rgba(255,255,255,0.85)' : COLORS.ink3,
+              color: isActive ? 'white' : COLORS.ink3,
             }}
           >
             {r.tiles(tiles.length)} · {score >= 0 ? `+${score}` : score}
@@ -717,7 +722,7 @@ function MiniOppPill({
       style={{
         flex: 1,
         minWidth: 0,
-        backgroundColor: isActive ? COLORS.redHot : 'rgba(255,255,255,0.92)',
+        backgroundColor: isActive ? COLORS.red : 'rgba(255,255,255,0.92)',
         borderRadius: 10,
         borderWidth: 2,
         borderColor: isActive ? '#f3c54a' : COLORS.hairline,
@@ -728,42 +733,46 @@ function MiniOppPill({
       }}
     >
       {isActive ? <ActiveHalo /> : null}
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+      {/* The score drops under a name that needs the whole width. */}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 5 }}>
         <View
-          style={{
-            width: 16,
-            height: 16,
-            borderRadius: 8,
-            borderWidth: 1.5,
-            borderColor: seatColor,
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 5, flexGrow: 1, flexShrink: 1 }}
         >
-          <Text
+          <View
             style={{
-              fontFamily: 'Noto Serif TC',
-              fontSize: 10,
-              fontWeight: '700',
-              color: isActive ? 'white' : COLORS.red,
-              lineHeight: 12,
+              width: 16,
+              height: 16,
+              borderRadius: 8,
+              borderWidth: 1.5,
+              borderColor: seatColor,
+              alignItems: 'center',
+              justifyContent: 'center',
             }}
           >
-            {WIND_GLYPH[seatWind]}
+            <Text
+              style={{
+                fontFamily: 'Noto Serif TC',
+                fontSize: 10,
+                fontWeight: '700',
+                color: isActive ? 'white' : COLORS.red,
+                lineHeight: 12,
+              }}
+            >
+              {WIND_GLYPH[seatWind]}
+            </Text>
+          </View>
+          <Text
+            style={{
+              fontSize: 11,
+              fontWeight: '800',
+              color: isActive ? 'white' : COLORS.ink,
+              flexShrink: 1,
+              minWidth: 0,
+            }}
+          >
+            {name}
           </Text>
         </View>
-        <Text
-          style={{
-            fontSize: 11,
-            fontWeight: '800',
-            color: isActive ? 'white' : COLORS.ink,
-            flex: 1,
-            minWidth: 0,
-          }}
-          numberOfLines={1}
-        >
-          {name}
-        </Text>
         <Text
           style={{
             fontSize: 10,
@@ -771,7 +780,7 @@ function MiniOppPill({
             fontFamily: 'Courier',
             paddingHorizontal: 4,
             borderRadius: 3,
-            backgroundColor: isActive ? 'rgba(255,255,255,0.18)' : COLORS.creamLow,
+            backgroundColor: isActive ? 'rgba(0,0,0,0.18)' : COLORS.creamLow,
             color: isActive ? 'white' : score >= 0 ? SUCCESS_PILL.fg : COLORS.red,
           }}
         >
@@ -796,7 +805,7 @@ function MiniOppPill({
         <Text
           style={{
             fontSize: 9,
-            color: isActive ? 'rgba(255,255,255,0.85)' : COLORS.ink3,
+            color: isActive ? 'white' : COLORS.ink3,
             fontWeight: '700',
           }}
         >
@@ -861,7 +870,7 @@ function DiscardWell({
         >
           {m.discards.toUpperCase()}
         </Text>
-        <Text style={{ fontSize: 9, fontWeight: '700', color: 'rgba(255,255,255,0.45)' }}>
+        <Text style={{ fontSize: 9, fontWeight: '700', color: CAPTION_ON_FELT }}>
           · {order.length}
         </Text>
       </View>
@@ -1204,7 +1213,7 @@ function EventRow({
           fontWeight: '600',
           lineHeight: compact ? 14 : 16,
         }}
-        numberOfLines={compact ? 1 : 2}
+        numberOfLines={2}
       >
         {describeEvent(event, (seat) => playerName(header, seat), i18n)}
       </Text>
@@ -1243,7 +1252,6 @@ function LatestEventTicker() {
           fontWeight: '700',
           color: COLORS.ink,
         }}
-        numberOfLines={1}
       >
         {describeEvent(latest, (seat) => playerName(header, seat), i18n)}
       </Text>

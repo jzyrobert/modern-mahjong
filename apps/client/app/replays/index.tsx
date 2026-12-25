@@ -156,9 +156,11 @@ function SharedReplayView({ shareId }: { shareId: string }) {
             <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.ink }}>{r.backLink}</Text>
           </Pressable>
           <View style={{ flex: 1 }} />
-          {toast ? (
-            <Text style={{ fontSize: 11, color: COLORS.ink3, fontWeight: '700' }}>{toast}</Text>
-          ) : null}
+          <View accessibilityLiveRegion="polite">
+            {toast ? (
+              <Text style={{ fontSize: 11, color: COLORS.ink3, fontWeight: '700' }}>{toast}</Text>
+            ) : null}
+          </View>
           <Pressable
             onPress={onSaveLocal}
             accessibilityRole="button"

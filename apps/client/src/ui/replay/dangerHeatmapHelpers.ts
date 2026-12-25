@@ -49,7 +49,7 @@ export const DANGER_LEVEL_META: Record<DangerLevel, { color: string; bg: string;
       border: 'rgba(240,178,122,0.45)',
     },
     high: {
-      color: '#eb8f80',
+      color: '#f2a397',
       bg: 'rgba(177,77,58,0.22)',
       border: 'rgba(235,143,128,0.52)',
     },
@@ -70,7 +70,7 @@ export const THREAT_PRESSURE_META: Record<
     border: 'rgba(240,178,122,0.46)',
   },
   critical: {
-    color: '#eb8f80',
+    color: '#f2a397',
     bg: 'rgba(177,77,58,0.24)',
     border: 'rgba(235,143,128,0.56)',
   },

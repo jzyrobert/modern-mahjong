@@ -16,6 +16,7 @@ import { ChevronLeftIcon, TrophyIcon } from '../menu/icons';
 import { MENU, TYPE, webStyle } from '../menu/theme';
 import { GlassScrubber } from './GlassScrubber';
 import { ReplayAnalysisPanel } from './ReplayAnalysisPanel';
+import { ReplayAnnouncer } from './ReplayAnnouncer';
 import { ReplayDangerCard } from './ReplayDangerCard';
 import { ReplayFileActions } from './ReplayFileActions';
 import { useChapters, useHandNumber } from './chapters';
@@ -25,6 +26,7 @@ import {
   ChromeToast,
   EventTicker,
   EventsRail,
+  MICRO,
   ReplaySeatBadge,
   type ReplaySeatBadgeProps,
   ReplayStatusPill,
@@ -32,6 +34,7 @@ import {
 } from './glassParts';
 import { ShieldIcon } from './icons';
 import { positionMapFor, povSeat } from './seats';
+import { useDecisions } from './useDecisions';
 import { useReplayKeys } from './useReplayKeys';
 
 /**
@@ -69,7 +72,8 @@ export interface ReplayPlayerActions {
 export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions | undefined }) {
   const playback = usePlayback();
   const { state, shownSeats, header, pov, cursor, totalFrames, events } = playback;
-  useReplayKeys();
+  const decisions = useDecisions();
+  useReplayKeys(decisions);
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const chrome = useMemo(
@@ -257,7 +261,12 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
     </>
   );
 
-  const toast = actions?.exportLabel ? <ChromeToast>{actions.exportLabel}</ChromeToast> : null;
+  // Always mounted: a screen reader does not read a live region that appears with its text.
+  const toast = (
+    <View accessibilityLiveRegion="polite" style={{ flexShrink: 1, minWidth: 0 }}>
+      {actions?.exportLabel ? <ChromeToast>{actions.exportLabel}</ChromeToast> : null}
+    </View>
+  );
 
   const youBadge = (
     <ReplaySeatBadge {...badgeFor(me)} fluid dense={compact} testID="replay-you-badge" />
@@ -277,6 +286,7 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
       }}
     >
       {table}
+      <ReplayAnnouncer />
 
       {/* Chrome row */}
       <View
@@ -308,7 +318,7 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
         {compact ? null : toast}
         {chromeButtons}
       </View>
-      {compact && toast ? (
+      {compact ? (
         <View
           pointerEvents="none"
           style={{
@@ -433,12 +443,29 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
             bottom: chrome.dockBottom,
             height: chrome.dockH,
             justifyContent: 'flex-end',
-            gap: 4,
+            gap: 2,
             zIndex: 4,
           }}
         >
-          <EventTicker event={latestEvent} nameFor={nameFor} style={{ paddingHorizontal: 6 }} />
-          <GlassScrubber chapters={chapters} layout="stack" compact leading={youBadge} />
+          <View
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 6 }}
+          >
+            <EventTicker event={latestEvent} nameFor={nameFor} />
+            <Text
+              testID="replay-frame-counter"
+              style={[MICRO, { color: MENU.text2, letterSpacing: 0.6 }]}
+            >
+              {cursor + 1}/{totalFrames}
+            </Text>
+          </View>
+          <GlassScrubber
+            chapters={chapters}
+            decisions={decisions}
+            showMistakes
+            layout="stack"
+            compact
+            leading={youBadge}
+          />
         </View>
       ) : (
         <View
@@ -458,10 +485,11 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
             <View style={{ alignSelf: 'stretch', flex: 1, justifyContent: 'center' }}>
               <GlassScrubber
                 chapters={chapters}
+                decisions={decisions}
+                showMistakes={width >= 800}
                 layout="row"
                 compact
                 leading={youBadge}
-                showCounter={false}
               />
             </View>
           ) : (
@@ -479,9 +507,10 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
             >
               <GlassScrubber
                 chapters={chapters}
+                decisions={decisions}
+                showMistakes={width >= 1000}
                 layout="row"
                 compact={false}
-                showCounter={false}
                 leading={
                   <View style={{ flexShrink: 0, maxWidth: 260, height: SEAT_BADGE_H }}>
                     {youBadge}

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { CAPTION_ON_FELT, CLAIM_BUTTON, COLORS } from './colors';
+import { SEAT_COLOR } from './match/seatColor';
 import { FELT_SKINS } from './match/skins';
+import { MENU } from './menu/palette';
+import { MISTAKE_TEXT } from './replay/analysisHelpers';
 
 type Rgb = [number, number, number];
 
@@ -32,6 +35,20 @@ const READABLE = 4.5;
 describe('small text on the paper theme is readable', () => {
   it.each(['paperHi', 'paper', 'cream', 'creamLow'] as const)('captions on %s', (ground) => {
     expect(contrast(hex(COLORS.ink3), hex(COLORS[ground]))).toBeGreaterThan(READABLE);
+  });
+
+  it('the seat whose turn it is, and the chosen option, in a replay', () => {
+    expect(contrast(hex('#ffffff'), hex(COLORS.red))).toBeGreaterThan(READABLE);
+    expect(contrast(hex(COLORS.ink), hex(COLORS.accentSalmonSwatch))).toBeGreaterThan(READABLE);
+  });
+
+  it.each(Object.entries(SEAT_COLOR))('the winner of a saved replay, %s seat', (_, seat) => {
+    expect(contrast(hex(MENU.goldInk), hex(seat))).toBeGreaterThan(READABLE);
+  });
+
+  it('a mistake on its own tint in the review', () => {
+    // The tint over the glass sheet at its lightest.
+    expect(contrast(hex(MISTAKE_TEXT), hex('#503d37'))).toBeGreaterThan(READABLE);
   });
 
   it.each(Object.entries(CLAIM_BUTTON))('the %s button', (_, { bg, pressed, fg }) => {

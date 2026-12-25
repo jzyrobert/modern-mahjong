@@ -227,6 +227,9 @@ export function formatAccuracy(
   return graded && graded.decisions > 0 ? `${graded.accuracyPct}%` : '—';
 }
 
+/** The red of a mistake, light enough to read on its own tint. */
+export const MISTAKE_TEXT = '#f2a397';
+
 export const GRADE_META: Record<DecisionGrade, { color: string; bg: string; border: string }> = {
   optimal: {
     color: '#6dd19c',
@@ -244,7 +247,7 @@ export const GRADE_META: Record<DecisionGrade, { color: string; bg: string; bord
     border: 'rgba(240,178,122,0.45)',
   },
   mistake: {
-    color: '#eb8f80',
+    color: MISTAKE_TEXT,
     bg: 'rgba(177,77,58,0.22)',
     border: 'rgba(235,143,128,0.5)',
   },

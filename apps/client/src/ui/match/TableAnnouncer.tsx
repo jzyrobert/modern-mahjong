@@ -28,14 +28,14 @@ export function TableAnnouncer() {
   );
   return (
     <>
-      <Region testID="table-news" live="polite" message={news} />
-      <Region testID="table-offer" live="assertive" message={offer} />
+      <LiveRegion testID="table-news" live="polite" message={news} />
+      <LiveRegion testID="table-offer" live="assertive" message={offer} />
     </>
   );
 }
 
 /** Clipped to one pixel, not to nothing: TalkBack skips what is not on the screen at all. */
-function Region({
+export function LiveRegion({
   testID,
   live,
   message,

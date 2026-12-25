@@ -144,22 +144,24 @@ export default function ReplayDetail() {
           </Pressable>
           <View style={{ flex: 1 }} />
           <FullscreenPrompt inline />
-          {exportLabel ? (
-            <View
-              style={{
-                paddingHorizontal: 8,
-                paddingVertical: 4,
-                borderRadius: 6,
-                backgroundColor: COLORS.creamLow,
-                borderColor: COLORS.hairline,
-                borderWidth: 1,
-              }}
-            >
-              <Text style={{ fontSize: 11, color: COLORS.ink3, fontWeight: '700' }}>
-                {exportLabel}
-              </Text>
-            </View>
-          ) : null}
+          <View accessibilityLiveRegion="polite">
+            {exportLabel ? (
+              <View
+                style={{
+                  paddingHorizontal: 8,
+                  paddingVertical: 4,
+                  borderRadius: 6,
+                  backgroundColor: COLORS.creamLow,
+                  borderColor: COLORS.hairline,
+                  borderWidth: 1,
+                }}
+              >
+                <Text style={{ fontSize: 11, color: COLORS.ink3, fontWeight: '700' }}>
+                  {exportLabel}
+                </Text>
+              </View>
+            ) : null}
+          </View>
           <Pressable
             onPress={onShare}
             accessibilityRole="button"

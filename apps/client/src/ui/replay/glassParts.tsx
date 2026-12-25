@@ -304,21 +304,23 @@ export function ReplaySeatBadge({
 export function EventTicker({
   event,
   nameFor,
-  style,
 }: {
   event: EngineEvent | null;
   nameFor: (seat: Seat) => string;
-  style?: ViewStyle;
 }) {
   const i18n = useI18n();
-  if (!event) return <View style={[{ height: 16 }, style]} />;
+  if (!event) return <View style={{ flex: 1, height: 18 }} />;
   return (
     <View
       testID="replay-ticker"
-      style={[
-        { flexDirection: 'row', alignItems: 'center', gap: 8, height: 18, minWidth: 0 },
-        style,
-      ]}
+      style={{
+        flex: 1,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        height: 18,
+        minWidth: 0,
+      }}
     >
       <View
         style={{
