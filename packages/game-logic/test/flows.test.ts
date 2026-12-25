@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_RULES,
   type GameState,
+  IllegalActionError,
   type Tile,
   assertTileConservation,
   buildWall,
@@ -201,7 +202,7 @@ describe('engine — exposed gang (claimed from discard) flow', () => {
 });
 
 describe('engine — win-on-discard flow', () => {
-  it("claims hu after another seat's discard and resolves into a winning state", () => {
+  it("rejects declareWin on another seat's discard, which must be claimed as hu", () => {
     // Seat 1 hand (13 tiles) is one E away from a standard win:
     //   1m2m3m 4m5m6m 7p8p9p 1s1s1s + lone E
     const pool = new TilePool();
@@ -243,20 +244,14 @@ describe('engine — win-on-discard flow', () => {
     const after = reduce(state, { t: 'discard', seat: 0, tile: eastInHand0 });
     expect(after.state.phase).toBe('awaitingClaims');
 
-    const won = reduce(after.state, { t: 'declareWin', seat: 1, selfDraw: false }).state;
-    expect(won.phase).toBe('resolved');
-    if (won.lastResult?.kind === 'win') {
-      expect(won.lastResult.winner).toBe(1);
-      expect(won.lastResult.from).toBe(0);
-      expect(won.lastResult.selfDraw).toBe(false);
-    } else {
-      throw new Error('expected a win');
-    }
+    expect(() => reduce(after.state, { t: 'declareWin', seat: 1, selfDraw: false })).toThrow(
+      IllegalActionError,
+    );
   });
 
   it("declareClaim {kind:'hu'} resolves into a winning state in the same step (regression)", () => {
-    // Same setup as the test above, but exercises the path the UI
-    // actually uses — `declareClaim {kind:'hu'}` rather than going
+    // Same setup as the test above, through the path every caller
+    // uses — `declareClaim {kind:'hu'}` rather than going
     // straight to `declareWin`. The previous engine left the state at
     // phase: 'turn' with the winner as turn-holder and waited for a
     // follow-up `declareWin` that no caller (UI / server / solo /
@@ -707,6 +702,42 @@ describe('engine — chi meld order', () => {
     const ranks = (meld?.tiles ?? []).map((t) => (t.kind === 'suit' ? t.rank : 0));
     expect(ranks).toEqual([4, 5, 6]);
   });
+
+  it('melds the tiles that leave the hand, whichever copies the claim names', () => {
+    const pool = new TilePool();
+    const fivePin = pool.takeFace(suit('pin', 5));
+    const held = pool.takeMany([suit('pin', 4), suit('pin', 6)]);
+    const state: GameState = {
+      ...blankState(),
+      phase: 'awaitingClaims',
+      turn: 0,
+      hands: {
+        0: pool.takeAny(13),
+        1: [...held, ...pool.takeAny(11)],
+        2: pool.takeAny(13),
+        3: pool.takeAny(13),
+      },
+      discards: { 0: [fivePin], 1: [], 2: [], 3: [] },
+      lastDiscard: { tile: fivePin, from: 0 },
+      pendingClaims: {
+        discard: { tile: fivePin, from: 0 },
+        deadlineMs: 0,
+        submitted: { 2: { kind: 'pass' }, 3: { kind: 'pass' } },
+      },
+      deadWall: pool.takeAny(14),
+      wall: pool.remaining(),
+    };
+    assertTileConservation(state);
+
+    const elsewhere = held.map((t): Tile => ({ ...t, copy: 3 })) as [Tile, Tile];
+    const { state: claimed } = reduce(state, {
+      t: 'declareClaim',
+      seat: 1,
+      claim: { kind: 'chi', with: elsewhere },
+    });
+    expect(claimed.melds[1][0]?.tiles).toEqual([held[0], fivePin, held[1]]);
+    assertTileConservation(claimed);
+  });
 });
 
 describe('engine — winning tile lands in winner hand on ron', () => {
@@ -751,7 +782,11 @@ describe('engine — winning tile lands in winner hand on ron', () => {
 
     const eastInHand0 = seat0Hand[0]!;
     const after = reduce(state, { t: 'discard', seat: 0, tile: eastInHand0 });
-    const won = reduce(after.state, { t: 'declareWin', seat: 1, selfDraw: false }).state;
+    const won = reduce(after.state, {
+      t: 'declareClaim',
+      seat: 1,
+      claim: { kind: 'hu' },
+    }).state;
     expect(won.phase).toBe('resolved');
     // Winner's hand is now 14 tiles (the East was added).
     expect(won.hands[1].length).toBe(14);

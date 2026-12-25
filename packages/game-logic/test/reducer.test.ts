@@ -135,6 +135,57 @@ describe('reducer — turn deadline', () => {
     expect(s.turnDeadlineMs!).toBeGreaterThanOrEqual(before - 50);
     expect(s.turnDeadlineMs!).toBeLessThanOrEqual(before + TIMER_ON_RULES.turnTimeoutMs + 50);
   });
+
+  it('every kind of kong restarts the turn timer with its replacement tile', () => {
+    const m5 = (copy: 0 | 1 | 2 | 3): Tile => ({ kind: 'suit', suit: 'man', rank: 5, copy });
+    const lateInTurn: GameState = {
+      ...emptyState(TIMER_ON_RULES),
+      phase: 'turn',
+      hasDrawn: true,
+      drewThisTurn: true,
+      deadWall: [{ kind: 'honor', honor: 'E', copy: 0 }],
+      turnDeadlineMs: 20_000,
+    };
+    const now = 19_500;
+
+    const concealed = reduce(
+      { ...lateInTurn, hands: { ...lateInTurn.hands, 0: [m5(0), m5(1), m5(2), m5(3)] } },
+      { t: 'declareGangConcealed', seat: 0, tile: m5(0) },
+      now,
+    ).state;
+    const promoted = reduce(
+      {
+        ...lateInTurn,
+        hands: { ...lateInTurn.hands, 0: [m5(3)] },
+        melds: {
+          ...lateInTurn.melds,
+          0: [{ kind: 'peng', tiles: [m5(0), m5(1), m5(2)], from: 1 }],
+        },
+      },
+      { t: 'declareGangPromoted', seat: 0, tile: m5(3) },
+      now,
+    ).state;
+    const awaitingKong = reduce(
+      { ...lateInTurn, hands: { ...lateInTurn.hands, 0: [m5(3)], 1: [m5(0), m5(1), m5(2)] } },
+      { t: 'discard', seat: 0, tile: m5(3) },
+      now,
+    ).state;
+    const exposed = reduce(
+      awaitingKong,
+      { t: 'declareClaim', seat: 1, claim: { kind: 'gang' } },
+      now,
+    ).state;
+
+    for (const [seat, kind, after] of [
+      [0, 'gang-concealed', concealed],
+      [0, 'gang-promoted', promoted],
+      [1, 'gang-exposed', exposed],
+    ] as const) {
+      expect(after.melds[seat][0]?.kind).toBe(kind);
+      expect(after.phase).toBe('turn');
+      expect(after.turnDeadlineMs, kind).toBe(now + TIMER_ON_RULES.turnTimeoutMs);
+    }
+  });
 });
 
 describe('reducer — discard / claim', () => {

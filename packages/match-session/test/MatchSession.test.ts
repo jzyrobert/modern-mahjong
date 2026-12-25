@@ -462,6 +462,39 @@ describe('MatchSession — per-turn timeout', () => {
     expect(s.getState().wall.length).toBeLessThan(wallBefore);
   });
 
+  it('a concealed kong gives the player a full turn to use the replacement tile', () => {
+    let clock = 100_000;
+    const dealt = new MatchSession({ botPaceMs: 0, now: () => clock });
+    helloAs(dealt, 'cHost', 'p-host');
+    seatPassiveBots(dealt, [1, 2, 3]);
+    armTimer(dealt);
+    dealt.applyClientMessage('cHost', {
+      t: 'action',
+      action: { t: 'startHand', seed: 1, dealer: 0 },
+    });
+    const snap = dealt.snapshot();
+    const dragons = [0, 1, 2, 3].map((copy) => ({ kind: 'honor', honor: 'Z', copy }) as Tile);
+    snap.state = {
+      ...snap.state,
+      hands: { ...snap.state.hands, 0: [...dragons, ...snap.state.hands[0].slice(4)] },
+    };
+    const s = new MatchSession({ botPaceMs: 0, now: () => clock });
+    s.restore(snap);
+    s.reconcileConnections([{ connectionId: 'cHost', playerId: 'p-host', spectate: false }]);
+
+    clock = 119_500;
+    const kong = s.applyClientMessage('cHost', {
+      t: 'action',
+      action: { t: 'declareGangConcealed', seat: 0, tile: dragons[0]! },
+    });
+    expect(kong).toContainEqual({ kind: 'scheduleAlarm', deadlineMs: 139_500 });
+
+    s.fireAlarm(120_001);
+    expect(s.getState().discardOrder).toHaveLength(0);
+    s.fireAlarm(139_501);
+    expect(s.getState().discardOrder.length).toBeGreaterThan(0);
+  });
+
   it('does not schedule an alarm for the turn deadline when the active seat is a bot', () => {
     const s = new MatchSession({ botPaceMs: 0 });
     helloAs(s, 'cHost', 'p-host');
@@ -2070,6 +2103,50 @@ describe('MatchSession — lifecycle, timers & resilience fixes', () => {
     expect(hostState?.t === 'state' && hostState.matchSummary?.matchLength).toBe('east');
     expect(specState?.t === 'state' && specState.matchSummary?.matchLength).toBe('east');
     expect(serverMessageSchema.safeParse(JSON.parse(JSON.stringify(hostState))).success).toBe(true);
+  });
+
+  it('ends the match with final standings when the host switches to East-only after the East round', () => {
+    const dealt = new MatchSession({ botPaceMs: 0 });
+    helloAs(dealt, 'c0', 'p0', 'Host');
+    seatPassiveBots(dealt, [1, 2, 3]);
+    dealt.applyClientMessage('c0', { t: 'action', action: { t: 'startHand', seed: 5, dealer: 0 } });
+    const snap = dealt.snapshot();
+    snap.state = {
+      ...snap.state,
+      phase: 'resolved',
+      prevailingWind: 'S',
+      pendingClaims: undefined,
+      lastResult: { kind: 'draw', reason: 'wall-empty' },
+    };
+    const s = new MatchSession({ botPaceMs: 0 });
+    s.restore(snap);
+    s.reconcileConnections([
+      { connectionId: 'c0', playerId: 'p0', spectate: false },
+      { connectionId: 'cSpec', spectate: true },
+    ]);
+    const setMatchLength = (matchLength: 'east' | 'endless') =>
+      s.applyClientMessage('c0', {
+        t: 'action',
+        action: { t: 'setRules', rules: { matchLength } },
+      });
+
+    const ended = setMatchLength('east');
+    for (const viewer of ['c0', 'cSpec']) {
+      const summaries = pickSends(ended, viewer).flatMap((m) =>
+        m.t === 'state' && m.matchSummary ? [m.matchSummary] : [],
+      );
+      expect(summaries, viewer).toHaveLength(1);
+      expect(summaries[0]).toMatchObject({ matchLength: 'east', windsCompleted: 1 });
+    }
+    const nextHand = { t: 'action', action: { t: 'startHand', seed: 6 } } as const;
+    expect(pickSends(s.applyClientMessage('c0', nextHand), 'c0')).toEqual([
+      expect.objectContaining({ t: 'error', code: 'MATCH_COMPLETE' }),
+    ]);
+
+    // Nothing is lost by the switch: undoing it carries on with the South round.
+    setMatchLength('endless');
+    s.applyClientMessage('c0', nextHand);
+    expect(s.getState()).toMatchObject({ phase: 'turn', prevailingWind: 'S' });
   });
 
   it('runs a full 4-hand east round with extendedYaku, hk-exponential, strong bots, mid-match DO hibernation, redaction, and schema checks', () => {

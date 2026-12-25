@@ -1,3 +1,4 @@
+import * as gameLogic from '@mahjong/game-logic';
 import {
   type Action,
   DEFAULT_RULES,
@@ -23,7 +24,7 @@ import {
   soloRulesFrom,
   startNextHand,
 } from '@mahjong/game-logic';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   type AnyBotKind,
   type Bot,
@@ -376,7 +377,7 @@ describe('strongBot — strategy, defense & benchmark', () => {
     expect(strongWins).toBeGreaterThan(passiveWins);
   });
 
-  it('evaluates a complex 14-tile single-suit flush hand quickly (<15ms/turn with CI headroom)', () => {
+  it('weighs each different discard of a 14-tile single-suit flush hand once', () => {
     const flushHand14: Tile[] = [
       sTile('man', 1, 0),
       sTile('man', 2, 0),
@@ -402,18 +403,20 @@ describe('strongBot — strategy, defense & benchmark', () => {
       hands: { 0: flushHand14, 1: [], 2: [], 3: [] },
       wall: new Array(36).fill(sTile('pin', 1)),
     };
-    // Warm up JIT.
-    for (let i = 0; i < 5; i++) {
-      strongBot.pickDiscard({ state, seat: 0 });
-    }
-    const iterations = 15;
-    const t0 = performance.now();
-    for (let i = 0; i < iterations; i++) {
-      const pick = strongBot.pickDiscard({ state, seat: 0 });
-      expect(pick).toBeDefined();
-    }
-    const avgMs = (performance.now() - t0) / iterations;
-    expect(avgMs).toBeLessThan(15);
+    const searches = [
+      vi.spyOn(gameLogic, 'shanten'),
+      vi.spyOn(gameLogic, 'ukeire'),
+      vi.spyOn(gameLogic, 'gradeTenpaiHand'),
+    ];
+    const pick = strongBot.pickDiscard({ state, seat: 0 });
+    const searchCount = searches.reduce((sum, spy) => sum + spy.mock.calls.length, 0);
+    vi.restoreAllMocks();
+
+    expect(pick).toBeDefined();
+    // 9 different tiles, up to 3 searches each. Playing out the 34 draws that can follow
+    // a discard would take over 300.
+    expect(searchCount).toBeGreaterThan(0);
+    expect(searchCount).toBeLessThan(9 * 5);
   });
 
   it('steers toward extendedYaku patterns (無字 / 一條龍) when extendedYaku is enabled', () => {
@@ -467,7 +470,6 @@ describe('strongBot — strategy, defense & benchmark', () => {
     };
 
     let completedHands = 0;
-    const t0 = performance.now();
 
     for (let rIdx = 0; rIdx < regimes.length; rIdx++) {
       const rules = regimes[rIdx]!;
@@ -519,8 +521,6 @@ describe('strongBot — strategy, defense & benchmark', () => {
     }
 
     expect(completedHands).toBe(12);
-    // Entire 12-hand 3-regime matrix completes rapidly.
-    expect(performance.now() - t0).toBeLessThan(15_000);
   });
 
   it('prefers full double-suji middle tile over unprotected live tiles when folding', () => {

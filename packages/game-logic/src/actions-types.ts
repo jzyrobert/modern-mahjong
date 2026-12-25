@@ -1,5 +1,4 @@
 import type { resolveClaims } from './claims.js';
-import { meldSize } from './hand.js';
 import type {
   Claim,
   FaanBreakdown,
@@ -10,6 +9,7 @@ import type {
   Wind,
 } from './state.js';
 import { SEATS } from './state.js';
+import { TOTAL_TILES, tileId } from './tiles.js';
 import type { Tile } from './tiles.js';
 
 export type Action =
@@ -94,15 +94,17 @@ export function spliceLastMatch<T>(arr: T[], pred: (t: T) => boolean): void {
   }
 }
 
-/** Convenience invariant assertion used by tests. */
+/** Invariant assertion used by tests: each of the 136 tiles is on the table exactly once. */
 export function assertTileConservation(state: GameState): void {
-  let total = state.wall.length + state.deadWall.length;
+  const tiles = [...state.wall, ...state.deadWall];
   for (const seat of SEATS) {
-    total += state.hands[seat].length;
-    total += state.discards[seat].length;
-    for (const m of state.melds[seat]) total += meldSize(m);
+    tiles.push(...state.hands[seat], ...state.discards[seat]);
+    for (const m of state.melds[seat]) tiles.push(...m.tiles);
   }
-  if (total !== 136) {
-    throw new Error(`tile conservation broken: ${total} != 136`);
+  const distinct = new Set(tiles.map(tileId)).size;
+  if (tiles.length !== TOTAL_TILES || distinct !== TOTAL_TILES) {
+    throw new Error(
+      `tile conservation broken: ${tiles.length} tiles, ${distinct} distinct, expected ${TOTAL_TILES}`,
+    );
   }
 }

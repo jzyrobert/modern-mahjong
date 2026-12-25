@@ -40,6 +40,19 @@ function baseState(overrides?: Partial<GameState>): GameState {
   };
 }
 
+/** How many times `run` looks up a seat's discard pile. One scan of the table takes about ten. */
+function countDiscardPileReads(state: GameState, run: (state: GameState) => unknown): number {
+  let reads = 0;
+  const discards = new Proxy(state.discards, {
+    get(piles, seat) {
+      reads++;
+      return Reflect.get(piles, seat);
+    },
+  });
+  run({ ...state, discards });
+  return reads;
+}
+
 describe('computeDiscardDangerMap & assessTileDanger', () => {
   it('marks exact all-opponent genbutsu and 4-copy exhausted faces as safe (tier 0, score 0)', () => {
     const st = baseState({
@@ -246,7 +259,7 @@ describe('computeDiscardDangerMap & assessTileDanger', () => {
     expect(passed5p.score).toBeLessThan(live6p.score);
   });
 
-  it('computes a full 34-face danger map well under 2ms per state', () => {
+  it('scans the table once for the whole 34-face danger map, not once per face', () => {
     const st = baseState({
       melds: {
         0: [],
@@ -274,19 +287,9 @@ describe('computeDiscardDangerMap & assessTileDanger', () => {
       wall: new Array(12).fill(s('pin', 9, 3)),
     });
 
-    // Warm up JIT.
-    for (let i = 0; i < 20; i++) {
-      computeDiscardDangerMap(st, 0);
-    }
-
-    const iterations = 100;
-    const t0 = performance.now();
-    for (let i = 0; i < iterations; i++) {
-      const m = computeDiscardDangerMap(st, 0);
-      expect(m.byFace).toHaveLength(34);
-    }
-    const avgMs = (performance.now() - t0) / iterations;
-    expect(avgMs).toBeLessThan(2);
+    expect(computeDiscardDangerMap(st, 0).byFace).toHaveLength(34);
+    const pileReads = countDiscardPileReads(st, (state) => computeDiscardDangerMap(state, 0));
+    expect(pileReads).toBeLessThan(34);
   });
 
   it('summarizeFrameDanger returns lastDiscardDanger, highestRiskFaces, safestFaces, and activeThreats cleanly', () => {
@@ -340,11 +343,9 @@ describe('computeDiscardDangerMap & assessTileDanger', () => {
     expect(summary.safestFaces[0]!.score).toBe(0);
     expect(summary.safestFaces[0]!.reasons).toContain('genbutsu');
 
-    // Performance guardrail: single-pass summarizeFrameDanger < 2ms.
-    for (let i = 0; i < 10; i++) summarizeFrameDanger(threatened, 0);
-    const t0 = performance.now();
-    for (let i = 0; i < 100; i++) summarizeFrameDanger(threatened, 0);
-    expect((performance.now() - t0) / 100).toBeLessThan(2);
+    // One scan of the table covers every face.
+    const pileReads = countDiscardPileReads(threatened, (st) => summarizeFrameDanger(st, 0));
+    expect(pileReads).toBeLessThan(34);
 
     // summarizeFrameDanger attaches ordered opponentThreats for all 3 opponents.
     expect(summary.opponentThreats).toHaveLength(3);

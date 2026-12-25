@@ -8,6 +8,7 @@ import {
   SEATS,
   type Seat,
   type Tile,
+  analyzeMatchFrames,
   canScoredHu,
   chiOptions,
   emptyState,
@@ -24,6 +25,7 @@ import {
   specialShapeOptionsFromRules,
   startNextHand,
 } from '../src/index.js';
+import { countHandEvaluations } from './count-hand-evaluations.js';
 
 const s = (
   suit: 'man' | 'pin' | 'sou',
@@ -473,7 +475,7 @@ describe('extractMatchHighlights', () => {
     expect(tp?.detail).toContain('Broke tenpai');
   });
 
-  it('extracts deterministic, capped, sorted highlights on a real 4-hand match in <40ms', () => {
+  it('extracts deterministic, capped, sorted highlights on a real 4-hand match', () => {
     const frames = recordMultiHandReplay({
       rules: CASUAL_RULES,
       baseSeed: 55,
@@ -506,25 +508,23 @@ describe('extractMatchHighlights', () => {
     if (capped.length === 2) {
       expect(capped[0]!.frameIndex).toBeLessThanOrEqual(capped[1]!.frameIndex);
     }
+  });
 
-    // Performance budget: fast on a full 4-hand match after 2 JIT warmups (with CI runner headroom).
-    extractMatchHighlights(frames, { povSeat: 0 });
-    extractMatchHighlights(frames);
+  it('picks out candidate moments instead of analysing every decision in the match', () => {
+    const frames = recordMultiHandReplay({
+      rules: CASUAL_RULES,
+      baseSeed: 55,
+      handCount: 4,
+      seat0Strategy: 'suboptimal',
+    });
+    const cost = (run: () => unknown) => countHandEvaluations(run).evaluations;
+    const fullAnalysis = SEATS.map((seat) => cost(() => analyzeMatchFrames(frames, seat)));
+    const allSeats = fullAnalysis.reduce((sum, n) => sum + n, 0);
 
-    const runs = 10;
-    const t0 = performance.now();
-    for (let i = 0; i < runs; i++) {
-      extractMatchHighlights(frames, { povSeat: 0 });
-    }
-    const povAvgMs = (performance.now() - t0) / runs;
-    expect(povAvgMs).toBeLessThan(60);
-
-    const t1 = performance.now();
-    for (let i = 0; i < runs; i++) {
-      extractMatchHighlights(frames);
-    }
-    const omniAvgMs = (performance.now() - t1) / runs;
-    expect(omniAvgMs).toBeLessThan(100);
+    const pov = cost(() => extractMatchHighlights(frames, { povSeat: 0 }));
+    const omniscient = cost(() => extractMatchHighlights(frames));
+    expect(pov).toBeLessThan(fullAnalysis[0]! / 2);
+    expect(omniscient).toBeLessThan(allSeats / 2);
   });
 
   it('is strictly fog-of-war invariant under povSeat when mutating hidden hands, wall, deadWall, and opponent concealed gangs', () => {

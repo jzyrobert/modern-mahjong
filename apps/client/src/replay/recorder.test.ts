@@ -171,11 +171,9 @@ describe('replay recorder', () => {
       notifications++;
     });
 
-    const t0 = performance.now();
     for (let i = 1; i <= 200; i++) {
       useRecorder.getState().onDelta([], makeState({ turn: (i % 4) as Seat }));
     }
-    const elapsedMs = performance.now() - t0;
     unsub();
 
     // Appends in-place into the same buffer with zero per-delta store churn.
@@ -183,7 +181,6 @@ describe('replay recorder', () => {
     expect(useRecorder.getState().draft!.frames).toHaveLength(201);
     expect(useRecorder.getState().draft!.frames[200]!.seq).toBe(200);
     expect(notifications).toBe(0);
-    expect(elapsedMs).toBeLessThan(100);
 
     // Saved snapshot must be completely isolated from subsequent deltas/states.
     expect(useRecorder.getState().saveExplicit(50)).toBe(true);

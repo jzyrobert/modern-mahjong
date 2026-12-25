@@ -19,6 +19,7 @@ import {
   soloRulesFrom,
   tileLabel,
 } from '../src/index.js';
+import { countHandEvaluations } from './count-hand-evaluations.js';
 
 const s = (
   suit: 'man' | 'pin' | 'sou',
@@ -31,6 +32,9 @@ const h = (honor: 'E' | 'S' | 'W' | 'N' | 'Z' | 'F' | 'B', copy: 0 | 1 | 2 | 3 =
   honor,
   copy,
 });
+
+/** Hand evaluations in one look-ahead: the shanten of 14 discards and of 34 draws after each. */
+const ONE_LOOK_AHEAD = 14 * 35;
 
 function turnState(hand: Tile[], overrides?: Partial<GameState>): GameState {
   return {
@@ -434,7 +438,7 @@ describe('analyzeClaimDecision & trajectory includeClaims/keyMoments', () => {
     expect(withClaims.keyMoments.some((m) => m.kind === 'claim-mistake' && m.seq === 1)).toBe(true);
   });
 
-  it('grades an 80-frame full-hand replay trajectory in under 100ms', () => {
+  it('grades a whole hand for the cost of its parts, with one look-ahead per decision', () => {
     const start = reduce(
       emptyState(soloRulesFrom(DEFAULT_RULES)),
       { t: 'startHand', seed: 77, dealer: 0 },
@@ -444,7 +448,7 @@ describe('analyzeClaimDecision & trajectory includeClaims/keyMoments', () => {
     let state = start.state;
     let seq = 1;
 
-    while (frames.length < 85 && state.phase !== 'resolved') {
+    while (frames.length < 200 && state.phase !== 'resolved') {
       if (state.phase === 'turn') {
         if (!state.hasDrawn) {
           const r = reduce(state, { t: 'draw', seat: state.turn }, 1_700_000_000_000 + seq * 100);
@@ -466,17 +470,21 @@ describe('analyzeClaimDecision & trajectory includeClaims/keyMoments', () => {
         frames.push({ seq: seq++, state, events: r.events });
       }
     }
-    expect(frames.length).toBeGreaterThanOrEqual(80);
+    expect(state.phase).toBe('resolved');
 
-    // Warm up JIT.
-    analyzeHandTrajectory(frames, 0, { includeClaims: true });
+    const analyze = (part: ReplayFrameLike[]) =>
+      countHandEvaluations(() => analyzeHandTrajectory(part, 0, { includeClaims: true }));
+    const { result: summary, evaluations } = analyze(frames);
+    const quarter = Math.ceil(frames.length / 4);
+    const inQuarters = [0, 1, 2, 3].reduce(
+      // One frame of overlap, because a decision spans two frames.
+      (sum, i) => sum + analyze(frames.slice(i * quarter, (i + 1) * quarter + 1)).evaluations,
+      0,
+    );
+    expect(evaluations).toBeLessThan(1.5 * inQuarters);
 
-    const t0 = performance.now();
-    const summary = analyzeHandTrajectory(frames, 0, { includeClaims: true });
-    const elapsedMs = performance.now() - t0;
-
-    expect(summary.decisions.length).toBeGreaterThanOrEqual(5);
-    expect(elapsedMs).toBeLessThan(100);
+    const decisions = summary.decisions.length + summary.claimDecisions.length;
+    expect(evaluations / decisions).toBeLessThan(ONE_LOOK_AHEAD);
   });
 });
 
@@ -1064,7 +1072,7 @@ describe('compareClaimDecision', () => {
     expect(cmpDead.reasons.some((r) => /0 live winning tiles/i.test(r))).toBe(true);
   });
 
-  it('is strictly fog-of-war invariant and runs well under 10ms per comparison', () => {
+  it('is strictly fog-of-war invariant and looks no further ahead than one draw', () => {
     const hand = [
       s('man', 1),
       s('man', 2),
@@ -1106,7 +1114,9 @@ describe('compareClaimDecision', () => {
       },
     };
 
-    const r1 = compareClaimDecision(baseState, 0, h('Z', 2), { kind: 'pass' }, { kind: 'peng' });
+    const { result: r1, evaluations } = countHandEvaluations(() =>
+      compareClaimDecision(baseState, 0, h('Z', 2), { kind: 'pass' }, { kind: 'peng' }),
+    );
     const r2 = compareClaimDecision(
       mutatedHiddenState,
       0,
@@ -1117,14 +1127,6 @@ describe('compareClaimDecision', () => {
     expect(r2).toEqual(r1);
     expect(r1.optimal.tenpaiGrade?.totalLiveCopies).toBe(8);
 
-    // Warmup + average latency well under 10ms.
-    compareClaimDecision(baseState, 0, h('Z', 2), { kind: 'pass' }, { kind: 'peng' });
-    const runs = 10;
-    const t0 = performance.now();
-    for (let i = 0; i < runs; i++) {
-      compareClaimDecision(baseState, 0, h('Z', 2), { kind: 'pass' }, { kind: 'peng' });
-    }
-    const avgMs = (performance.now() - t0) / runs;
-    expect(avgMs).toBeLessThan(10);
+    expect(evaluations).toBeLessThan(ONE_LOOK_AHEAD);
   });
 });

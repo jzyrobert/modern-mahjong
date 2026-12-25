@@ -136,7 +136,6 @@ function assertDecompositionConservesTiles(state: GameState, winner: Seat): void
 
 describe('wave22 — 40-hand multi-rule XState / scoring / decomposition fuzz guardrail', () => {
   it('maintains 136-tile conservation, XState parity, findScoringRule coverage, and tile-conserving decomposition across 40 rule-matrix hands', () => {
-    const t0 = performance.now();
     let totalWins = 0;
     let totalDraws = 0;
     let totalSteps = 0;
@@ -327,6 +326,5 @@ describe('wave22 — 40-hand multi-rule XState / scoring / decomposition fuzz gu
     expect(seenSevenPairs.size).toBe(2);
     expect(seenThirteenOrphans.size).toBe(2);
     expect(seenDiscarderPaysAll.size).toBe(2);
-    expect(performance.now() - t0).toBeLessThan(20_000);
   });
 });

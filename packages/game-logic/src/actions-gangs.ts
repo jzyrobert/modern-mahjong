@@ -10,6 +10,7 @@ export function declareGangConcealed(
   state: GameState,
   seat: Seat,
   tile: Tile,
+  nowMs?: number,
 ): { state: GameState; events: Event[] } {
   if (state.phase !== 'turn') throw new IllegalActionError('PHASE', 'wrong phase for gang');
   if (state.turn !== seat) throw new IllegalActionError('SEAT', 'not your turn');
@@ -35,6 +36,7 @@ export function declareGangConcealed(
       deadWall,
       drewThisTurn: true,
       gangReplacementCount: state.gangReplacementCount + 1,
+      turnDeadlineMs: computeTurnDeadline(state.rules, nowMs),
     },
     events: [{ t: 'gangDeclared', seat, kind: 'concealed' }],
   };
@@ -56,23 +58,22 @@ export function declareGangPromoted(
     (m) => m.kind === 'peng' && m.tiles.some((t) => sameFace(t, tile)),
   );
   if (meldIdx < 0) throw new IllegalActionError('MELD', 'no matching peng to promote');
-  if (!state.hands[seat].some((t) => sameFace(t, tile))) {
-    throw new IllegalActionError('TILE', 'no matching tile in hand');
-  }
+  const held = state.hands[seat].find((t) => sameFace(t, tile));
+  if (!held) throw new IllegalActionError('TILE', 'no matching tile in hand');
 
   // 搶槓 (Robbing the Kong): open a rob window only when at least one
   // opponent can legally rob and meet `faanMin`.
   const robbers: Seat[] = [];
   for (const s of SEATS) {
     if (s === seat) continue;
-    if (canScoredHu(state, s, tile, true)) {
+    if (canScoredHu(state, s, held, true)) {
       robbers.push(s);
     }
   }
 
   if (robbers.length === 0) {
     return {
-      state: finalizePromotion(state, seat, tile, meldIdx, nowMs),
+      state: finalizePromotion(state, seat, held, meldIdx, nowMs),
       events: [{ t: 'gangDeclared', seat, kind: 'promoted' }],
     };
   }
@@ -85,7 +86,7 @@ export function declareGangPromoted(
     if (!robbers.includes(s)) submitted[s] = { kind: 'pass' };
   }
   const pendingClaims: ClaimRound = {
-    discard: { tile, from: seat },
+    discard: { tile: held, from: seat },
     deadlineMs,
     submitted,
     ...(softExpiryMs !== undefined ? { softExpiryMs } : {}),
@@ -94,9 +95,9 @@ export function declareGangPromoted(
   const baseState: GameState = {
     ...state,
     phase: 'awaitingClaims',
-    lastDiscard: { tile, from: seat },
+    lastDiscard: { tile: held, from: seat },
     pendingClaims,
-    pendingPromotedGang: { seat, tile, meldIdx },
+    pendingPromotedGang: { seat, tile: held, meldIdx },
   };
   return { state: baseState, events: [{ t: 'claimsOpened', deadlineMs }] };
 }

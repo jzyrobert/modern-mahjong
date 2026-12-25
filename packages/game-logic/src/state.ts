@@ -381,8 +381,9 @@ export function nextRoundState(state: GameState): NextRoundInfo {
   const wrappedRound = rotated && dealer === origin;
   const prevailingWind = wrappedRound ? nextWind(state.prevailingWind) : state.prevailingWind;
   const matchLength = state.rules.matchLength ?? 'endless';
+  // The host can pick 'east' between hands of a later round, once East is already over.
   const matchComplete =
-    (matchLength === 'east' && wrappedRound && state.prevailingWind === 'E') ||
+    (matchLength === 'east' && (wrappedRound || state.prevailingWind !== 'E')) ||
     (matchLength === 'full' && wrappedRound && state.prevailingWind === 'N');
   return { dealer, prevailingWind, matchComplete };
 }

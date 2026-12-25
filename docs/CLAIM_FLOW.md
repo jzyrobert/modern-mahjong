@@ -7,7 +7,7 @@
 > is regenerated from the machine itself via
 > `pnpm --filter @mahjong/game-logic diagram` (verified against drift in
 > CI) and reflects the real state-to-state edges (including the
-> `awaitingClaims.normal` ↔ `awaitingClaims.robWindow` nested states).
+> `awaitingClaims.normal` → `awaitingClaims.robWindow` nested states).
 > Use this document for the prose-level walkthrough of *why* the claim
 > window resolves the way it does — the diagram for the *what*.
 
@@ -129,6 +129,10 @@ The hu-chain is what makes "click Win on opponent discard" actually win.
 Pre-#157 the comment in `applyClaim` claimed the *caller* would issue
 `declareWin` next, but no caller ever did, so the engine accepted the
 hu and silently sat in `phase: 'turn'` waiting forever.
+
+As a public action, `declareWin` is for self-draws only: `reduce` rejects
+`selfDraw: false`, because a win on someone else's tile that skipped
+`declareClaim` would also skip the seat priority above.
 
 ## What runs where
 

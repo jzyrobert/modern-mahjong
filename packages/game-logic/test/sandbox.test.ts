@@ -11,6 +11,7 @@ import {
   suggestHandUpgrades,
   tileLabel,
 } from '../src/index.js';
+import { countHandEvaluations } from './count-hand-evaluations.js';
 
 function mustParse(notation: string) {
   const res = parseHandNotation(notation);
@@ -271,22 +272,16 @@ describe('suggestHandUpgrades — one-tile hand upgrade suggester', () => {
     }
   });
 
-  it('improves ukeire on narrow tenpai hands, returns [] on invalid/14-tile hands, and runs in <10ms', () => {
+  it('improves ukeire on narrow tenpai hands, returns [] on invalid/14-tile hands, and counts ukeire only for the best swaps', () => {
     // Penchan tenpai: 123m 456p 789s 12s 88p (shanten=0, ukeire=4 on 3s) -> swapping 1s -> 3s yields 23s ryanmen (ukeire=8)!
     const narrow = mustParse('123m 456p 789s 12s 88p');
-    // Warm up JIT.
-    suggestHandUpgrades({ concealed: narrow.concealed });
-    suggestHandUpgrades({ concealed: narrow.concealed });
+    const { result: tenpaiUpgrades, evaluations } = countHandEvaluations(() =>
+      suggestHandUpgrades({ concealed: narrow.concealed }),
+    );
 
-    const runs = 10;
-    const t0 = performance.now();
-    let tenpaiUpgrades = suggestHandUpgrades({ concealed: narrow.concealed });
-    for (let i = 1; i < runs; i++) {
-      tenpaiUpgrades = suggestHandUpgrades({ concealed: narrow.concealed });
-    }
-    const avgMs = (performance.now() - t0) / runs;
-
-    expect(avgMs).toBeLessThan(25);
+    // 12 distinct tiles × 33 other faces = 396 swaps, one shanten each. Counting ukeire
+    // for all of them as well would take over 10,000 evaluations.
+    expect(evaluations).toBeLessThan(396 * 5);
     expect(tenpaiUpgrades.length).toBeGreaterThanOrEqual(1);
     const best = tenpaiUpgrades[0]!;
     expect(best.beforeShanten).toBe(0);

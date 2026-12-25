@@ -23,13 +23,14 @@ import type { GameState } from './state.js';
  *   - `waiting`        → `setRules`, `startHand`
  *   - `turn`           → `draw`, `discard`, `declareGangConcealed`,
  *                        `declareGangPromoted`, `declareWin`
- *   - `awaitingClaims` → `declareClaim`, `resolveClaims`, `declareWin`
+ *   - `awaitingClaims` → `declareClaim`, `resolveClaims`
  *   - `resolved`       → `setRules`, `startHand`
  *
  * Per-state `always` rules align the machine state with the resulting
  * `context.state.phase` when an action short-circuits across phases (e.g.
  * `draw` hitting an empty wall → `resolved`, `discard` auto-resolving an
- * all-pre-passed window → `turn`, `declareClaim` hu → `resolved`).
+ * all-pre-passed window → `turn`, `declareClaim` hu → `resolved`). Their
+ * `description`s are the edge labels in `docs/state-diagram.md`.
  *
  * `awaitingClaims` is a compound state with two children — `normal`
  * (chi/peng/gang/hu/pass) and `robWindow` (hu/pass only, 搶槓) —
@@ -71,10 +72,6 @@ function applyOn<K extends MachineEvent['type']>(
 }
 
 const PHASE_ROUTES = {
-  waiting: {
-    guard: ({ context }: { context: MachineContext }) => context.state.phase === 'waiting',
-    target: 'waiting',
-  },
   turn: {
     guard: ({ context }: { context: MachineContext }) => context.state.phase === 'turn',
     target: 'turn',
@@ -119,8 +116,8 @@ export const mahjongMachine = setup({
       applyOn<'resolveClaims'>(context, event, (s, e) => resolveAndApply(s, e.nowMs)),
     ),
     declareGangConcealed: assign(({ context, event }) =>
-      applyOn<'declareGangConcealed'>(context, event, (s, e) =>
-        declareGangConcealed(s, e.seat, e.tile),
+      applyOn<'declareGangConcealed'>(context, event, (s, e, nowMs) =>
+        declareGangConcealed(s, e.seat, e.tile, nowMs),
       ),
     ),
     declareGangPromoted: assign(({ context, event }) =>
@@ -143,6 +140,7 @@ export const mahjongMachine = setup({
   }),
   states: {
     waiting: {
+      // Every `reduce` call enters here and moves to the phase of the state it was given.
       always: [PHASE_ROUTES.turn, PHASE_ROUTES.awaitingClaims, PHASE_ROUTES.resolved],
       on: {
         setRules: { actions: 'setRules', target: 'waiting', reenter: true },
@@ -150,7 +148,7 @@ export const mahjongMachine = setup({
       },
     },
     turn: {
-      always: [PHASE_ROUTES.waiting, PHASE_ROUTES.awaitingClaims, PHASE_ROUTES.resolved],
+      always: { ...PHASE_ROUTES.resolved, description: 'draw on an empty wall' },
       on: {
         draw: { actions: 'draw', target: 'turn', reenter: true },
         discard: { actions: 'discard', target: 'awaitingClaims' },
@@ -161,38 +159,31 @@ export const mahjongMachine = setup({
     },
     awaitingClaims: {
       initial: 'normal',
-      always: [PHASE_ROUTES.waiting, PHASE_ROUTES.turn, PHASE_ROUTES.resolved],
+      always: [
+        { ...PHASE_ROUTES.turn, description: 'all pass, chi, peng, gang or unrobbed kong' },
+        { ...PHASE_ROUTES.resolved, description: 'hu' },
+      ],
       on: {
         declareClaim: { actions: 'declareClaim', target: 'awaitingClaims', reenter: true },
         resolveClaims: { actions: 'resolveClaims', target: 'awaitingClaims', reenter: true },
-        declareWin: { actions: 'declareWin', target: 'resolved' },
       },
       states: {
         // Standard claim window — chi / peng / gang / hu / pass.
         normal: {
-          always: [
-            {
-              guard: ({ context }) => context.state.pendingPromotedGang !== undefined,
-              target: 'robWindow',
-            },
-          ],
+          always: {
+            guard: ({ context }) => context.state.pendingPromotedGang !== undefined,
+            target: 'robWindow',
+            description: 'added kong can be robbed',
+          },
         },
         // 搶槓: a non-gang seat with a winning shape on the promotion
         // tile may declare hu before the gang completes. `legalClaimsFor`
         // (`./claims.ts`) reads `pendingPromotedGang` to project the
         // hu/pass-only narrowing for consumers without the machine value.
-        robWindow: {
-          always: [
-            {
-              guard: ({ context }) => context.state.pendingPromotedGang === undefined,
-              target: 'normal',
-            },
-          ],
-        },
+        robWindow: {},
       },
     },
     resolved: {
-      always: [PHASE_ROUTES.waiting, PHASE_ROUTES.turn, PHASE_ROUTES.awaitingClaims],
       on: {
         setRules: { actions: 'setRules', target: 'resolved', reenter: true },
         startHand: { actions: 'startHand', target: 'turn' },
