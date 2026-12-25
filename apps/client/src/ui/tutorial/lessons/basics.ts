@@ -33,7 +33,7 @@ export const basicsLesson: Lesson = {
       id: 'dice',
       caption: {
         title: 'Opening dice',
-        body: "Each hand starts with a roll: East player rolls three dice, and the result picks who deals this round. You'll see those dice now — they pick a seat to receive 14 tiles instead of 13.",
+        body: "In a new match everyone rolls two dice, and the highest total deals first. You rolled 10, so you're the dealer: you're East and start with 14 tiles instead of 13.",
       },
       // Anchor on the dice modal so the user can see the rolls
       // through the scrim cutout. The DiceCeremony also suppresses

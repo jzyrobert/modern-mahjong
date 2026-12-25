@@ -31,7 +31,7 @@ export const hiddenGangLesson: Lesson = {
       id: 'intro',
       caption: {
         title: 'Concealed gang',
-        body: "When you have all four copies of a tile in your concealed hand, you can call a 'gang' — locking those four tiles into a meld and drawing a replacement tile from the back of the wall. It's worth more than a triplet (peng), but you can only do it on your turn after you've drawn.",
+        body: "When you have all four copies of a tile in your concealed hand, you can call a 'gang' — locking those four tiles into a meld and drawing a replacement tile from the back of the wall. It counts as one group, like a triplet (peng), and if the replacement tile wins you the hand it adds 槓上開花 (+2 faan). You can only do it on your turn, after you've drawn.",
       },
       ctaLabel: 'Got it',
     },

@@ -53,7 +53,7 @@ export const winLesson: Lesson = {
       id: 'complete',
       caption: {
         title: 'Lesson complete!',
-        body: "That's a win. In a real match the score panel would tally the faan and shoot the points around — we lowered the faan minimum here so any basic winning shape counted. Play more hands, build better sets, and the points stack up fast.",
+        body: "That's a win, and the score panel lists its faan. Winning on your very first 14 tiles is 天糊, one of the rarest hands there is, so this one scores far more than most wins will.",
       },
       ctaLabel: 'Done',
     },

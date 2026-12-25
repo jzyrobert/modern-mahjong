@@ -495,7 +495,7 @@ export function Match() {
     if (!myTurn || !state.hasDrawn) return;
     const outcome = resolveDiscardTap(settings.confirmDiscard, selectedTileId, tileId(t));
     setSelectedTileId(outcome.nextSelectedId);
-    if (outcome.action === 'discard') {
+    if (outcome.action === 'discard' && useTutorial.getState().allowDiscard(t)) {
       onAction({ t: 'discard', seat, tile: t });
     }
   };

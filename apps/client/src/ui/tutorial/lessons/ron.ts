@@ -85,9 +85,14 @@ export const ronLesson: Lesson = {
       id: 'discard',
       caption: {
         title: 'Set up your wait',
-        body: 'Your hand is one tile away from winning. Tap the honour tile at the end of your hand (West wind) to discard it — that leaves you waiting on a single tile a bot is about to throw.',
+        body: 'Your hand is one tile away from winning. Tap the West wind (西) at the end of your hand to discard it — that leaves you waiting on a single tile a bot is about to throw.',
       },
       targetId: 'own-hand',
+      onlyDiscard: {
+        tile: { kind: 'honor', honor: 'W', copy: 0 },
+        otherwise:
+          'Keep that tile: this lesson is about the wait you get without the West wind (西). Tap that one, at the end of your hand.',
+      },
       completedWhen: (state) => (state.discards[0]?.length ?? 0) >= 1,
     },
     {

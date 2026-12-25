@@ -9,7 +9,7 @@ import type { Lesson } from '../types';
  *   - kanchan  (嵌張): closed-middle gap (e.g. 6s _ 8s, waiting on 7s)
  *   - ryanmen  (兩面): two-sided open run (e.g. 7p-8p, waiting on 6p/9p)
  *   - shanpon  (雙碰): pair-pair, waiting on either pair's third copy
- *   - tanki    (單騎): single-tile pair wait (4 melds + an isolated tile)
+ *   - tanki    (單釣): single-tile pair wait (4 melds + an isolated tile)
  *
  * Per plan U8 (`docs/plans/2026-05-20-001-...`) this lesson was the
  * original strategy probe — shipped against the single-`prepareState`
@@ -55,7 +55,7 @@ import type { Lesson } from '../types';
  * taps Got it / leaves the lesson.
  *
  * The 14-tile dealer hand installed by `prepareState`:
- *   1m 2m 3m 4m 5m 6m 1p 2p 3p 5s 5s 6s 8s + W (white wind)
+ *   1m 2m 3m 4m 5m 6m 1p 2p 3p 5s 5s 6s 8s + W (west wind)
  *
  * Decomposition of the post-discard 13-tile hand (after dropping W):
  *   chi 1m-2m-3m + chi 4m-5m-6m + chi 1p-2p-3p + pair 5s-5s + kanchan 6s_8s
@@ -175,17 +175,22 @@ export const waitShapesLesson: Lesson = {
     {
       id: 'discard',
       caption: {
-        title: 'Drop the white-dragon',
-        body: "We've rigged your hand so dropping the lone wind tile at the end leaves you tenpai. Tap the W (white-wind) tile at the tail of your hand to discard it — the gold 聽 badge will appear above your melds row once you're in a ready shape.",
+        title: 'Drop the West wind',
+        body: "We've rigged your hand so dropping the lone wind tile at the end leaves you tenpai. Tap the West wind (西) at the end of your hand to discard it — the gold 聽 badge will appear above your melds row once you're in a ready shape.",
       },
       targetId: 'own-hand',
+      onlyDiscard: {
+        tile: { kind: 'honor', honor: 'W', copy: 0 },
+        otherwise:
+          'Keep that tile: this lesson is about the wait you get without the West wind (西). Tap that one, at the end of your hand.',
+      },
       completedWhen: (state) => (state.discards[0]?.length ?? 0) >= 1,
     },
     {
       id: 'kanchan',
       caption: {
         title: '1 / 4 — Kanchan (嵌張)',
-        body: "Look at the badge: you're waiting on 7-sou — that's a kanchan, a closed-middle gap. The wait tile sits between the 6-sou and 8-sou you're holding. Kanchan waits are the narrowest of the four shapes (only the inner tile completes them) — 4 copies of one face in the deck at best, and any already-discarded copies cut into that.",
+        body: "Look at the badge: you're waiting on 7-sou — that's a kanchan, a closed-middle gap. The wait tile sits between the 6-sou and 8-sou you're holding. Kanchan waits are narrow (only the inner tile completes them) — 4 copies of one face in the deck at best, and any already-discarded copies cut into that.",
       },
       targetId: 'ready-hand-badge',
       ctaLabel: 'Got it',
@@ -213,8 +218,8 @@ export const waitShapesLesson: Lesson = {
     {
       id: 'tanki',
       caption: {
-        title: '4 / 4 — Tanki (單騎)',
-        body: "Final shape: four complete melds and a single lone 5-sou, waiting on its pair. The badge confirms a one-tile wait on 5-sou. That's a tanki (single-tile) wait — the inverse of a shanpon. Tanki waits are flexible (you can swap which face you wait on by holding a different singleton) but slow (you need a specific face to land in your hand). Often the wait of last resort when the rest of your hand froze early.",
+        title: '4 / 4 — Tanki (單釣)',
+        body: "Final shape: four complete melds and a single lone 5-sou, waiting on its pair. The badge confirms a one-tile wait on 5-sou. That's a tanki (single-tile) wait — the inverse of a shanpon. Tanki waits are flexible (you can swap which face you wait on by holding a different singleton) but the narrowest of all: you hold one copy yourself, so at most 3 are left. Often the wait of last resort when the rest of your hand froze early.",
       },
       targetId: 'ready-hand-badge',
       ctaLabel: 'Got it',

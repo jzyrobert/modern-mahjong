@@ -26,7 +26,7 @@ import type { Lesson, LessonBotScripts } from '../types';
  *   only pair-with-third-copy combination is 7-pin / seat 1, so the
  *   walk is deterministic.
  * - User pengs seat 1's 7-pin → exposed meld `peng[7p,7p,7p]`. User
- *   discards last sorted tile again (N — White-wind singleton).
+ *   discards last sorted tile again (N — North-wind singleton).
  * - Seats 1 → 2 → 3 each take their next natural turn (passive bots,
  *   discarding their drawn tile per `passiveBot.pickDiscard`). None
  *   of those discards lights up a user claim window — the seed

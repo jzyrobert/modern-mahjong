@@ -79,6 +79,18 @@ describe('formatOpeningPlan', () => {
     ).toContain('5 faan');
   });
 
+  it('plans for hands that can reach the minimum of the table', () => {
+    const at = (kind: keyof typeof HANDS, faanMin: RuleConfig['faanMin']) =>
+      LOCALES.map((locale) =>
+        buildOpeningPlanLine(openingState(HANDS[kind], { faanMin }), coach, locale),
+      );
+    for (const line of at('yakuhai-speed', 3)) expect(line).toMatch(/3/);
+    expect(at('yakuhai-speed', 3)[0]).toContain('Add a flush or all triplets');
+    expect(at('yakuhai-speed', 1)[0]).toContain('quick win');
+    expect(at('pinfu-flow', 3)[0]).toContain('draw the winning tile yourself');
+    expect(at('pinfu-flow', 5)).toEqual(LOCALES.map(() => null));
+  });
+
   it('goes away once the player is ready, discards or claims', () => {
     const state = openingState(HANDS['flush-push']);
     const [first, ...rest] = state.hands[0];

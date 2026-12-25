@@ -491,7 +491,7 @@ export const scoringIntroLesson: Lesson = {
       id: 'complete',
       caption: {
         title: 'Lesson complete!',
-        body: "That's six common faan rules. The full HK scoring set is larger — yaku-gallery (coming up next) walks the rarer big-money patterns: 字一色, 大三元, 清么九, the blessings. For now, just being able to spot 平和 / 對對和 / 混一色 / 清一色 / 自摸 / 海底撈月 in your own hand puts you ahead of a casual table.",
+        body: "That's six common faan rules. The full HK scoring set is larger — the next lesson, Yaku gallery, walks through rarer big hands such as 大三元, 字一色 and 十三幺. For now, just being able to spot 平和 / 對對和 / 混一色 / 清一色 / 自摸 / 海底撈月 in your own hand puts you ahead of a casual table.",
       },
       ctaLabel: 'Done',
     },

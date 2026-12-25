@@ -74,7 +74,7 @@ export const drawnGameLesson: Lesson = {
       id: 'intro',
       caption: {
         title: 'Drawn games',
-        body: 'Most hands end with a winner — but if the wall runs out before anyone wins, the hand ends in a draw. Nobody pays anyone, the dealer stays put, and the next hand starts with the same dealer rolling the dice again.',
+        body: 'Most hands end with a winner — but if the wall runs out before anyone wins, the hand ends in a draw. Nobody pays anyone, and the same dealer deals the next hand.',
       },
       ctaLabel: 'Got it',
     },
@@ -113,7 +113,7 @@ export const drawnGameLesson: Lesson = {
       id: 'complete',
       caption: {
         title: 'Lesson complete!',
-        body: "That's a drawn game. Nobody scored, but nobody lost ground either — the dealer keeps the chair for the next hand, which gives them a small structural edge (every successive deal as dealer is worth more in scoring). In a real four-player match drawn games are fairly common — usually one every few hands when the wait shapes don't line up.",
+        body: "That's a drawn game. Nobody scored, but nobody lost ground either, and the dealer deals again. In a real four-player match drawn games are fairly common — usually one every few hands when the wait shapes don't line up.",
       },
       ctaLabel: 'Done',
     },
