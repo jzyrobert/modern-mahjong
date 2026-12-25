@@ -13,6 +13,13 @@ import {
   soloRulesFrom,
 } from '@mahjong/game-logic';
 import {
+  type MatchStats,
+  addHandResult,
+  buildMatchSummary,
+  emptyMatchStats,
+  isMatchComplete,
+} from '@mahjong/match-session';
+import {
   type BotKind,
   type ServerMessage,
   type SessionBotKind,
@@ -109,6 +116,8 @@ interface SoloOptions {
    *  back up where it left off. Defaults to the empty waiting-room
    *  state for fresh "Play vs bots" launches. */
   seedState?: GameState;
+  /** Hand results so far, for the final standings of a resumed match. */
+  matchStats?: MatchStats | undefined;
 }
 
 /** Surface the live solo transport supports — extends the base
@@ -118,6 +127,8 @@ interface SoloOptions {
  *  sense for the in-process solo loop. */
 export interface SoloTransportControls {
   setBotSkill: (seat: 1 | 2 | 3, kind: SessionBotKind) => void;
+  /** Hand results so far — saved with the match so a reload keeps them. */
+  matchStats: () => MatchStats;
 }
 
 const BOT_PLAYER_IDS = ['bot-1', 'bot-2', 'bot-3'] as const;
@@ -192,6 +203,7 @@ export function createSoloTransport(opts: SoloOptions): Transport & SoloTranspor
     ...(typeof turnOverride === 'number' ? { turnTimeoutMs: turnOverride } : {}),
   };
   let state: GameState = opts.seedState ?? emptyState(soloRules);
+  let matchStats = opts.matchStats ?? emptyMatchStats();
   const initialSkills = opts.botSkills ?? DEFAULT_BOT_SKILLS;
   const botKinds: Record<1 | 2 | 3, SessionBotKind> = {
     1: initialSkills[0],
@@ -254,10 +266,27 @@ export function createSoloTransport(opts: SoloOptions): Transport & SoloTranspor
     for (const cb of messageListeners) cb(m);
   }
 
+  /** Full state, plus the final standings once a match of set length is over. */
+  function emitState() {
+    const bot = (seat: 1 | 2 | 3) => ({ displayName: botNames[seat], isBot: true });
+    const matchSummary = buildMatchSummary(state, matchStats, {
+      0: { displayName: opts.displayName, isBot: false },
+      1: bot(1),
+      2: bot(2),
+      3: bot(3),
+    });
+    emit({ t: 'state', state, you: 0, ...(matchSummary ? { matchSummary } : {}) });
+  }
+
   function applyAction(action: Action) {
     const { state: next, events } = reduce(state, action);
+    if (state.phase !== 'resolved' && next.phase === 'resolved' && next.lastResult) {
+      matchStats = addHandResult(matchStats, next.lastResult);
+    }
+    const wasComplete = isMatchComplete(state);
     state = next;
     emit({ t: 'delta', events, state });
+    if (!wasComplete && isMatchComplete(state)) emitState();
     rescheduleTurnTimeout();
     // Drop any per-bot claim timers as soon as the claim window
     // closes — otherwise a stale timer from a previous round would
@@ -595,7 +624,7 @@ export function createSoloTransport(opts: SoloOptions): Transport & SoloTranspor
   let initHandle: ReturnType<typeof setTimeout> | null = setTimeout(() => {
     initHandle = null;
     if (closed) return;
-    emit({ t: 'state', state, you: 0 });
+    emitState();
     emitLobby();
     // Resume case: if the seed state says it's already a bot's turn (or
     // a claim window is open with bots to submit), kick the loop so the
@@ -623,9 +652,15 @@ export function createSoloTransport(opts: SoloOptions): Transport & SoloTranspor
       }
       if (msg.t !== 'action') return;
       try {
-        if (msg.action.t === 'startHand' && msg.action.resetMatch) {
-          state = emptyState(state.rules);
-          const { resetMatch: _resetMatch, ...handAction } = msg.action;
+        if (msg.action.t === 'startHand') {
+          const { resetMatch, ...handAction } = msg.action;
+          if (resetMatch) {
+            state = emptyState(state.rules);
+            matchStats = emptyMatchStats();
+          } else if (isMatchComplete(state)) {
+            emit({ t: 'error', code: 'MATCH_COMPLETE' });
+            return;
+          }
           applyAction(handAction);
         } else {
           applyAction(msg.action);
@@ -682,6 +717,7 @@ export function createSoloTransport(opts: SoloOptions): Transport & SoloTranspor
       bots[seat] = withTestScript(seat, allBots[kind]);
       emitLobby();
     },
+    matchStats: () => matchStats,
   };
 }
 

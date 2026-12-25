@@ -20,3 +20,20 @@ export type JoinInfo =
 export function matchCodeFor(join: JoinInfo): string {
   return join.kind === 'solo' ? 'SOLO' : join.code;
 }
+
+/** The route of the match just joined. `app/match.tsx` reads it back on a reload. */
+export function matchUrlFor(info: JoinInfo | null): string {
+  if (!info) return '/match';
+  // Solo gets `?solo=1` so a reload of the route can tell the auto-
+  // rejoin effect (`app/match.tsx`) to look in localStorage for the
+  // persisted engine snapshot rather than fall through to the
+  // "stranded" recovery screen. The actual state-of-the-world lives
+  // in `mj.activeMatch.solo.v1` — the URL param is just a hint that
+  // there *should* be something to rebuild.
+  if (info.kind === 'solo') return '/match?solo=1';
+  const url = `/match?code=${encodeURIComponent(info.code)}`;
+  // LAN — both code + hostUrl are required for a returning client to
+  // re-establish the WS, so we encode both.
+  if (info.kind === 'lan') return `${url}&host=${encodeURIComponent(info.hostUrl)}`;
+  return info.spectate ? `${url}&spectate=1` : url;
+}

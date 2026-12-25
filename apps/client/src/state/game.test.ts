@@ -1,5 +1,12 @@
-import type { Event as EngineEvent, OpeningRolls, Tile } from '@mahjong/game-logic';
-import { tileId } from '@mahjong/game-logic';
+import type {
+  Event as EngineEvent,
+  GameState,
+  OpeningRolls,
+  RuleConfig,
+  Tile,
+} from '@mahjong/game-logic';
+import { DEFAULT_RULES, emptyState, tileId } from '@mahjong/game-logic';
+import type { MatchSummary } from '@mahjong/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadSettings, useGame } from './game';
 
@@ -310,6 +317,60 @@ describe('useGame.flashDrawAnimation', () => {
       useGame.getState().setDrawAnimationSlotRect(null);
       expect(useGame.getState().drawAnimation).toBeNull();
     });
+  });
+});
+
+describe('useGame.setState and the final standings', () => {
+  const SUMMARY: MatchSummary = {
+    matchLength: 'east',
+    totalHands: 4,
+    draws: 0,
+    windsCompleted: 1,
+    standings: [],
+  };
+
+  /** The dealer of the last East hand just lost, which ends an East match. */
+  function lastEastHand(rules: Partial<RuleConfig> = {}): GameState {
+    return {
+      ...emptyState({ ...DEFAULT_RULES, matchLength: 'east', ...rules }),
+      phase: 'resolved',
+      dealer: 3,
+      roundStartDealer: 0,
+      lastResult: {
+        kind: 'win',
+        winner: 1,
+        from: 3,
+        tile: TILE_1M,
+        selfDraw: false,
+        faan: 3,
+        breakdown: [],
+      },
+    };
+  }
+
+  beforeEach(() => {
+    useGame.getState().reset();
+    useGame.getState().setState(lastEastHand(), 1, SUMMARY);
+  });
+
+  it('keeps them while the match stays over', () => {
+    useGame.getState().setState(lastEastHand({ faanMin: 1 }));
+    expect(useGame.getState().matchSummary).toEqual(SUMMARY);
+  });
+
+  it('drops them when a rematch deals its first hand', () => {
+    useGame.getState().setState({ ...emptyState(lastEastHand().rules), phase: 'turn' });
+    expect(useGame.getState().matchSummary).toBeNull();
+  });
+
+  it('drops them for a player who returns between two hands of the rematch', () => {
+    useGame.getState().setState({ ...lastEastHand(), dealer: 0 }, 1);
+    expect(useGame.getState().matchSummary).toBeNull();
+  });
+
+  it('drops them when the host makes the match longer', () => {
+    useGame.getState().setState(lastEastHand({ matchLength: 'full' }));
+    expect(useGame.getState().matchSummary).toBeNull();
   });
 });
 

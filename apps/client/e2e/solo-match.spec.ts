@@ -1,3 +1,4 @@
+import { type GameState, emptyState, soloRulesFrom } from '@mahjong/game-logic';
 import type { Page } from '@playwright/test';
 import { expect, test, waitForUserDrawCue } from './_helpers';
 
@@ -91,6 +92,51 @@ test('after the first round-trip, the highlighted draw-tile pulls a new tile', a
         'A second-draw hand tile stayed invisible — flashDrawAnimation seq counter regressed',
     })
     .toBe(true);
+});
+
+test('an East match ends with its standings, and a rematch starts from zero', async ({ page }) => {
+  // The fourth and last dealer has just lost the deal.
+  const state: GameState = {
+    ...emptyState({ ...soloRulesFrom(), matchLength: 'east' }),
+    phase: 'resolved',
+    dealer: 3,
+    roundStartDealer: 0,
+    scoreboard: { 0: 4, 1: 9, 2: 0, 3: 2 },
+    lastResult: {
+      kind: 'win',
+      winner: 1,
+      from: 3,
+      tile: { kind: 'suit', suit: 'man', rank: 1, copy: 0 },
+      selfDraw: false,
+      faan: 3,
+      breakdown: [],
+    },
+  };
+  const lobby = { players: [], host: null, rules: state.rules };
+  await page.addInitScript(
+    (snapshot) => localStorage.setItem('mj.activeMatch.solo.v1', snapshot),
+    JSON.stringify({ version: 1, state, lobby, you: 0 }),
+  );
+  await page.goto('/match?solo=1');
+
+  const standings = page.getByTestId('match-summary-modal');
+  await expect(standings).toContainText('+9', { timeout: 10_000 });
+  await page.getByRole('button', { name: 'Back to table' }).click();
+  await expect(standings).toBeHidden();
+
+  await expect(page.getByRole('button', { name: 'Start next hand' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Rematch' }).click();
+  await expect(page.getByTestId('own-hand-tile').first()).toBeVisible();
+  const rematch = await page.evaluate(
+    () =>
+      (
+        globalThis as unknown as { __MAHJONG_TEST_GET_STATE__: () => { state: GameState } }
+      ).__MAHJONG_TEST_GET_STATE__().state,
+  );
+  expect(rematch).toMatchObject({
+    prevailingWind: 'E',
+    scoreboard: { 0: 0, 1: 0, 2: 0, 3: 0 },
+  });
 });
 
 async function allOwnTilesVisible(page: Page): Promise<boolean> {

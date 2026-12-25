@@ -4,6 +4,7 @@ import { create } from 'zustand';
 import { getDisplayName, newRandomId } from '../identity';
 import { deriveBookmarks } from './bookmarks';
 import { ENGINE_VERSION } from './engineVersion';
+import { samePosition } from './samePosition';
 import { saveRecord } from './storage';
 import type {
   ReplayFrame,
@@ -62,7 +63,8 @@ interface RecorderStore {
   /** Append a delta frame. Called for every inbound `'delta'` message. */
   onDelta: (events: EngineEvent[], state: GameState) => void;
 
-  /** Replace the latest frame's state. Used for reconnect `'state'` messages. */
+  /** Take in a `'state'` message of a match already being recorded, as sent on
+   *  a reconnect. Appends a frame only if play went on in the meantime. */
   onState: (state: GameState) => void;
 
   /** Refresh the per-seat player meta from a lobby message. */
@@ -101,6 +103,22 @@ function emptyHeader(init: {
     engineVersion: ENGINE_VERSION,
     rules: init.rules,
   };
+}
+
+/** What `state` tells about the play since `prev` that this client didn't receive. */
+function missedEvents(prev: GameState, state: GameState): EngineEvent[] {
+  if (state.phase === 'waiting') return [];
+  const events: EngineEvent[] = [];
+  if (state.seed !== prev.seed) events.push({ t: 'handStarted', seed: state.seed });
+  if (state.phase === 'resolved' && state.lastResult) {
+    if (state.lastResult.kind === 'win') {
+      const { kind, winner, ...win } = state.lastResult;
+      events.push({ t: 'won', seat: winner, ...win });
+    } else {
+      events.push({ t: 'drawn-game', reason: state.lastResult.reason });
+    }
+  }
+  return events;
 }
 
 function finalize(draft: ActiveDraft): ReplayRecord {
@@ -164,11 +182,9 @@ export const useRecorder = create<RecorderStore>((set, get) => ({
   },
 
   onState: (state) => {
-    const cur = get().draft;
-    if (!cur || cur.frames.length === 0) return;
-    const lastIdx = cur.frames.length - 1;
-    const last = cur.frames[lastIdx]!;
-    cur.frames[lastIdx] = { ...last, state };
+    const last = get().draft?.frames.at(-1);
+    if (!last || samePosition(last.state, state)) return;
+    get().onDelta(missedEvents(last.state, state), state);
   },
 
   onLobby: (lobby) => {

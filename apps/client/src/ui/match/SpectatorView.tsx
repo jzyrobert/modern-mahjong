@@ -199,6 +199,7 @@ export function SpectatorView({
               reconnectAttempt={reconnectAttempt}
               reconnectExhausted={reconnectExhausted}
               onReconnect={onReconnect}
+              onLeave={onLeave}
               theme="glass"
             />
             {headerBar}
@@ -232,6 +233,7 @@ export function SpectatorView({
           reconnectAttempt={reconnectAttempt}
           reconnectExhausted={reconnectExhausted}
           onReconnect={onReconnect}
+          onLeave={onLeave}
           theme="paper"
         />
         {headerBar}

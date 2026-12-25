@@ -2,6 +2,7 @@ import { heuristicBot, passiveBot, simpleBot, strongBot } from '@mahjong/bots';
 import {
   DEFAULT_RULES,
   type GameState,
+  type RuleConfig,
   SEATS,
   type Seat,
   TOTAL_TILES,
@@ -2103,6 +2104,19 @@ describe('MatchSession — lifecycle, timers & resilience fixes', () => {
     expect(hostState?.t === 'state' && hostState.matchSummary?.matchLength).toBe('east');
     expect(specState?.t === 'state' && specState.matchSummary?.matchLength).toBe('east');
     expect(serverMessageSchema.safeParse(JSON.parse(JSON.stringify(hostState))).success).toBe(true);
+
+    // Clients drop the standings of a match the host makes longer, so making it
+    // shorter again has to bring them back, once.
+    const statesAfter = (rules: Partial<RuleConfig>) => {
+      const out = finalHand.applyClientMessage('c0', {
+        t: 'action',
+        action: { t: 'setRules', rules },
+      });
+      return ['c0', 'cSpec'].map((id) => pickSends(out, id).filter((m) => m.t === 'state'));
+    };
+    expect(statesAfter({ matchLength: 'full' })).toEqual([[], []]);
+    expect(statesAfter({ matchLength: 'east' })).toEqual([[hostState], [specState]]);
+    expect(statesAfter({ faanMin: 1 })).toEqual([[], []]);
   });
 
   it('ends the match with final standings when the host switches to East-only after the East round', () => {

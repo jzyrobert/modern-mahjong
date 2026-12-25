@@ -1,13 +1,16 @@
 import { DEFAULT_RULES, type Tile, emptyState } from '@mahjong/game-logic';
+import { emptyMatchStats } from '@mahjong/match-session';
 import type { ServerMessage } from '@mahjong/protocol';
 import { type ReactElement, act, createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getMessages } from '../i18n';
 import { useRecorder } from '../replay/recorder';
 import { useGame } from '../state/game';
 import { useTutorial } from '../state/tutorial';
 import { activeDvrFrame, createSpectatorDvr, stepBackward } from '../ui/match/spectatorDvr';
 import type { JoinInfo } from './join-info';
 import { clearAllReconnectTokens, getReconnectToken } from './reconnect-token';
+import { roomClosedNotice } from './refusal';
 import type { Transport } from './transport';
 import { useWireRouter } from './use-wire-router';
 
@@ -79,10 +82,11 @@ interface HarnessProps {
   lastMeaningfulClaimRef: { current: number };
   claimRaceWindowMs: number;
   teardown: () => void;
+  onRefused?: (code: string) => void;
 }
 
-function Harness(props: HarnessProps) {
-  useWireRouter(props);
+function Harness({ onRefused = () => {}, ...props }: HarnessProps) {
+  useWireRouter({ ...props, onRefused });
   return null;
 }
 
@@ -101,6 +105,7 @@ describe('useWireRouter', () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     vi.clearAllMocks();
     useGame.getState().reset();
+    useGame.setState((s) => ({ settings: { ...s.settings, locale: 'en' } }));
     useRecorder.getState().finalizeMatch(false, 50);
     useTutorial.getState().dismiss();
     clearAllReconnectTokens();
@@ -163,6 +168,25 @@ describe('useWireRouter', () => {
     });
     expect(saveSoloSnapshotMock).toHaveBeenCalled();
     expect(getReconnectToken('SOLO')).toBeUndefined();
+  });
+
+  it('saves the hand results of a solo match along with its state', async () => {
+    const { transport, emit } = createMockTransport();
+    const matchStats = { ...emptyMatchStats(), totalHands: 3, draws: 1 };
+
+    await mount({
+      transport: Object.assign(transport, { matchStats: () => matchStats }),
+      reconnectInfoRef: { current: { kind: 'solo' } },
+      lastMeaningfulClaimRef: { current: 0 },
+      claimRaceWindowMs: 4_000,
+      teardown: vi.fn(),
+    });
+    await act(async () => {
+      emit({ t: 'state', state: emptyState(DEFAULT_RULES), you: 0 });
+      emit({ t: 'lobby', players: [], host: null, rules: DEFAULT_RULES });
+    });
+
+    expect(saveSoloSnapshotMock).toHaveBeenCalledWith(expect.objectContaining({ matchStats }));
   });
 
   it('triggers sound cues, draw animation, auto-discard suppression, and claim announcements on delta', async () => {
@@ -254,6 +278,7 @@ describe('useWireRouter', () => {
     // Pong is a silent no-op and does not trigger solo snapshot persistence.
     await act(async () => {
       emit({ t: 'pong' });
+      emit({ t: 'state', state: emptyState(DEFAULT_RULES), you: 1 });
       emit({ t: 'chat', from: 1, text: 'nice hand', ts: 1234 });
     });
     expect(useGame.getState().chats).toEqual([{ seq: 0, from: 1, text: 'nice hand', ts: 1234 }]);
@@ -284,31 +309,62 @@ describe('useWireRouter', () => {
     expect(warnSpy).toHaveBeenCalled();
   });
 
-  it('handles KICKED by closing transport, tearing down, storing roomNotice, and returning to lobby', async () => {
+  it.each(['HOST_LEFT', 'KICKED', 'ROOM_EXPIRED'])(
+    'handles %s by tearing down, returning to the lobby and saying why',
+    async (code) => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      useGame.setState((s) => ({ settings: { ...s.settings, locale: 'zh-HK' } }));
+      const { transport, emit } = createMockTransport();
+      const teardown = vi.fn();
+
+      await mount({
+        transport,
+        reconnectInfoRef: { current: { kind: 'online', code: 'ROOM3' } },
+        lastMeaningfulClaimRef: { current: 0 },
+        claimRaceWindowMs: 5_000,
+        teardown,
+      });
+      await act(async () => {
+        emit({ t: 'error', code, detail: 'in English' });
+      });
+
+      expect(transport.close).toHaveBeenCalledTimes(1);
+      expect(teardown).toHaveBeenCalledTimes(1);
+      expect(routerReplaceMock).toHaveBeenCalledWith('/');
+      expect(useGame.getState().roomNotice).toBe(roomClosedNotice(code, getMessages('zh-HK')));
+    },
+  );
+
+  it('treats an error as a refused join only while the server has not sent the match', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const { transport, emit } = createMockTransport();
-    const reconnectInfoRef: { current: JoinInfo | null } = {
-      current: { kind: 'online', code: 'ROOM3' },
+    const onRefused = vi.fn();
+    const join = async (kind: 'online' | 'solo') => {
+      const { transport, emit } = createMockTransport();
+      await mount({
+        transport,
+        reconnectInfoRef: { current: kind === 'solo' ? { kind } : { kind, code: 'ROOM4' } },
+        lastMeaningfulClaimRef: { current: 0 },
+        claimRaceWindowMs: 5_000,
+        teardown: vi.fn(),
+        onRefused,
+      });
+      return { transport, emit: (m: ServerMessage) => act(async () => emit(m)) };
     };
-    const lastMeaningfulClaimRef = { current: 0 };
-    const teardown = vi.fn();
+    const state = { t: 'state', state: emptyState(DEFAULT_RULES), you: 0 } as const;
 
-    await mount({
-      transport,
-      reconnectInfoRef,
-      lastMeaningfulClaimRef,
-      claimRaceWindowMs: 5_000,
-      teardown,
-    });
+    const refused = await join('online');
+    await refused.emit({ t: 'error', code: 'SEAT_TAKEN' });
+    expect(onRefused.mock.calls).toEqual([['SEAT_TAKEN']]);
+    expect(refused.transport.close).toHaveBeenCalledTimes(1);
 
-    await act(async () => {
-      emit({ t: 'error', code: 'KICKED', detail: 'Removed by room host' });
-    });
-
-    expect(transport.close).toHaveBeenCalledTimes(1);
-    expect(teardown).toHaveBeenCalledTimes(1);
-    expect(routerReplaceMock).toHaveBeenCalledWith('/');
-    expect(useGame.getState().roomNotice).toBe('Removed by room host');
+    const joined = await join('online');
+    await joined.emit(state);
+    await joined.emit({ t: 'error', code: 'RATE_LIMIT' });
+    const solo = await join('solo');
+    await solo.emit({ t: 'error', code: 'MATCH_COMPLETE' });
+    expect(onRefused).toHaveBeenCalledTimes(1);
+    expect(joined.transport.close).not.toHaveBeenCalled();
+    expect(solo.transport.close).not.toHaveBeenCalled();
   });
 
   it('stores typed recentFrames on mid-hand spectator join and immediately seeds Spectator DVR', async () => {

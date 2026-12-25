@@ -197,11 +197,35 @@ export interface MessageCatalog {
   makeHost: string;
   kickPlayer: string;
   kickedNotice: string;
+  roomExpiredNotice: string;
   keyboardShortcuts: string;
   keyboardShortcutsHint: string;
   shortcutsMatchSection: string;
   shortcutsReplaySection: string;
   waitShapeLabel: string;
+  // Joining & connection problems
+  waitingForGame: string;
+  connectingTo: string;
+  reconnecting: string;
+  connectionLost: string;
+  reconnect: string;
+  retryNow: string;
+  tryAgain: string;
+  playHere: string;
+  refreshNow: string;
+  backToMainMenu: string;
+  noActiveMatch: string;
+  noActiveMatchHint: string;
+  serverUnreachable: string;
+  serverUnreachableHint: string;
+  joinRefused: string;
+  refusedSuperseded: string;
+  refusedSeatTaken: string;
+  refusedRoomFull: string;
+  refusedAuth: string;
+  refusedMatchCode: string;
+  refusedVersion: string;
+  refusedOther: string;
   // Wave 10: Skill-targeted drills & Replay hand-efficiency benchmark
   skillDrillsMode: string;
   skillDrillsSolved: string;
@@ -619,11 +643,36 @@ const EN: MessageCatalog = {
   makeHost: 'Make host',
   kickPlayer: 'Kick',
   kickedNotice: 'You were removed from the room by the host.',
+  roomExpiredNotice: 'The room was closed because nobody was playing in it.',
   keyboardShortcuts: 'Keyboard shortcuts',
   keyboardShortcutsHint: 'Hotkeys for live matches and replay playback.',
   shortcutsMatchSection: 'Match controls',
   shortcutsReplaySection: 'Replay playback',
   waitShapeLabel: 'Wait shape',
+  waitingForGame: 'Waiting for the game to start…',
+  connectingTo: 'Connecting to',
+  reconnecting: 'Reconnecting…',
+  connectionLost: 'Connection lost',
+  reconnect: 'Reconnect',
+  retryNow: 'Retry now',
+  tryAgain: 'Try again',
+  playHere: 'Play here',
+  refreshNow: 'Refresh now',
+  backToMainMenu: 'Back to main menu',
+  noActiveMatch: 'No active match',
+  noActiveMatchHint:
+    "This match isn't available anymore — the original session has ended or the link doesn't carry enough info to restore it. Head back to the main menu to start a new one.",
+  serverUnreachable: "Couldn't reach the match server.",
+  serverUnreachableHint: 'Check your connection and try again.',
+  joinRefused: "Couldn't join the match",
+  refusedSuperseded: 'This game is open in another window.',
+  refusedSeatTaken:
+    'Your seat is still open in another window. Close it there, or wait a minute if you were just disconnected, then try again.',
+  refusedRoomFull: 'This room is full.',
+  refusedAuth: "Your place in this room couldn't be confirmed. Join again to take a seat.",
+  refusedMatchCode: "That room code isn't valid. Check it and try again.",
+  refusedVersion: 'The app needs an update before it can join this match.',
+  refusedOther: 'The match server turned this connection down. Try again in a moment.',
   skillDrillsMode: 'Skill Drills',
   skillDrillsSolved: 'solved',
   skillDrillsNext: 'Next drill',
@@ -1018,11 +1067,34 @@ const ZH_HK: MessageCatalog = {
   makeHost: '設為房主',
   kickPlayer: '踢出',
   kickedNotice: '你已被房主移出房間。',
+  roomExpiredNotice: '房間因無人遊玩而關閉。',
   keyboardShortcuts: '鍵盤快捷鍵',
   keyboardShortcutsHint: '檢視對局與回放的鍵盤快捷操作。',
   shortcutsMatchSection: '對局快捷鍵',
   shortcutsReplaySection: '回放控制',
   waitShapeLabel: '聽牌型態',
+  waitingForGame: '等待牌局開始…',
+  connectingTo: '正在連線至',
+  reconnecting: '重新連線中…',
+  connectionLost: '連線已中斷',
+  reconnect: '重新連線',
+  retryNow: '立即重試',
+  tryAgain: '再試一次',
+  playHere: '在此繼續',
+  refreshNow: '重新整理',
+  backToMainMenu: '返回大廳',
+  noActiveMatch: '沒有進行中的牌局',
+  noActiveMatchHint: '這場牌局已結束，或連結資料不足，無法還原。請返回大廳開始新牌局。',
+  serverUnreachable: '無法連接牌局伺服器。',
+  serverUnreachableHint: '請檢查網絡連線，然後再試。',
+  joinRefused: '未能加入牌局',
+  refusedSuperseded: '此牌局已在另一個視窗開啟。',
+  refusedSeatTaken: '你的座位仍在另一個視窗使用中。請先關閉該視窗；如剛剛斷線，請稍等一分鐘再試。',
+  refusedRoomFull: '房間已滿。',
+  refusedAuth: '未能確認你在此房間的座位，請重新加入。',
+  refusedMatchCode: '房間代碼無效，請檢查後再試。',
+  refusedVersion: '應用程式需要更新才可加入此牌局。',
+  refusedOther: '伺服器拒絕了這次連線，請稍後再試。',
   skillDrillsMode: '專項訓練',
   skillDrillsSolved: '題完成',
   skillDrillsNext: '下一題訓練',
@@ -1412,11 +1484,35 @@ const ZH_HANS: MessageCatalog = {
   makeHost: '设为房主',
   kickPlayer: '踢出',
   kickedNotice: '你已被房主移出房间。',
+  roomExpiredNotice: '房间因无人游玩而关闭。',
   keyboardShortcuts: '键盘快捷键',
   keyboardShortcutsHint: '查看对局与回放的键盘快捷操作。',
   shortcutsMatchSection: '对局快捷键',
   shortcutsReplaySection: '回放控制',
   waitShapeLabel: '听牌形态',
+  waitingForGame: '等待对局开始…',
+  connectingTo: '正在连接到',
+  reconnecting: '正在重新连接…',
+  connectionLost: '连接已断开',
+  reconnect: '重新连接',
+  retryNow: '立即重试',
+  tryAgain: '再试一次',
+  playHere: '在此继续',
+  refreshNow: '刷新',
+  backToMainMenu: '返回大厅',
+  noActiveMatch: '没有进行中的对局',
+  noActiveMatchHint: '这场对局已结束，或链接信息不足，无法恢复。请返回大厅开始新对局。',
+  serverUnreachable: '无法连接对局服务器。',
+  serverUnreachableHint: '请检查网络连接，然后重试。',
+  joinRefused: '无法加入对局',
+  refusedSuperseded: '此对局已在另一个窗口打开。',
+  refusedSeatTaken:
+    '你的座位仍在另一个窗口中使用。请先关闭该窗口；如果刚刚掉线，请稍等一分钟再试。',
+  refusedRoomFull: '房间已满。',
+  refusedAuth: '无法确认你在此房间的座位，请重新加入。',
+  refusedMatchCode: '房间代码无效，请检查后重试。',
+  refusedVersion: '应用需要更新后才能加入此对局。',
+  refusedOther: '服务器拒绝了这次连接，请稍后再试。',
   skillDrillsMode: '专项训练',
   skillDrillsSolved: '题完成',
   skillDrillsNext: '下一题训练',

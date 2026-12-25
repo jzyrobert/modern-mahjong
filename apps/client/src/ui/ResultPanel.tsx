@@ -1,7 +1,8 @@
 import type { Action, Tile as MTile, Seat } from '@mahjong/game-logic';
 import { nextDealer, sameTile, seatWindFor, tileId } from '@mahjong/game-logic';
+import { isMatchComplete } from '@mahjong/match-session';
 import { type Href, useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { buildRematchAction } from '../net/rematch';
@@ -18,6 +19,7 @@ import { COLORS } from './colors';
 import { MatchSummaryModal } from './match/MatchSummaryModal';
 import { MeldStrip } from './match/MeldStrip';
 import { groupWinningConcealedTiles } from './resultGrouping';
+import { DISMISS_MS } from './timing';
 
 interface ResultPanelProps {
   onAction: (a: Action) => void;
@@ -72,24 +74,36 @@ export function ResultPanel({
   const router = useRouter();
   const { t } = useI18n();
   const [breakdownOpen, setBreakdownOpen] = useState(false);
-  const [summaryOpen, setSummaryOpen] = useState(false);
+  const [summary, setSummary] = useState<'waiting' | 'open' | 'closed'>('waiting');
+  // The standings open by themselves once the winning hand has had its moment.
+  useEffect(() => {
+    setSummary('waiting');
+    if (!matchSummary) return;
+    const timer = setTimeout(() => setSummary((s) => (s === 'waiting' ? 'open' : s)), DISMISS_MS);
+    return () => clearTimeout(timer);
+  }, [matchSummary]);
   if (!state || !state.lastResult) return null;
   const r = state.lastResult;
   const dealerForNext = nextDealer(state);
   const glass = theme === 'glass';
-  const startNext = () => onAction({ t: 'startHand', seed: randomSeed(), dealer: dealerForNext });
+  const matchOver = isMatchComplete(state);
+  const rematch = () => {
+    setSummary('closed');
+    transport.send(buildRematchAction(randomSeed()));
+  };
+  const primary = matchOver
+    ? { label: t.podiumRematch, onPress: rematch }
+    : {
+        label: t.startNextHand,
+        onPress: () => onAction({ t: 'startHand', seed: randomSeed(), dealer: dealerForNext }),
+      };
   const openWinInCalculator =
     r.kind === 'win'
       ? () => {
           router.push(buildCalculatorPathFromState(state, r.winner) as Href);
         }
       : undefined;
-  const onRematch = isHost
-    ? () => {
-        setSummaryOpen(false);
-        transport.send(buildRematchAction(randomSeed()));
-      }
-    : undefined;
+  const onRematch = isHost ? rematch : undefined;
 
   const winnerName =
     r.kind === 'win' ? (r.winner === mySeat ? 'You' : nameForSeat(lobby, r.winner)) : '';
@@ -188,23 +202,25 @@ export function ResultPanel({
         />
 
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <GlassCta disabled={!isHost} onPress={startNext} label={t.startNextHand} />
+          <GlassCta disabled={!isHost} onPress={primary.onPress} label={primary.label} />
           {matchSummary ? (
-            <GlassChip onPress={() => setSummaryOpen(true)} label={t.matchSummaryTitle} />
+            <GlassChip onPress={() => setSummary('open')} label={t.matchSummaryTitle} />
           ) : null}
           <GlassChip onPress={onLeave} label={t.menuLeaveMatch} />
-          <Text
-            style={{
-              fontSize: 11,
-              fontWeight: '800',
-              letterSpacing: 1.5,
-              textTransform: 'uppercase',
-              color: GLASS.text2,
-              marginLeft: 'auto',
-            }}
-          >
-            Next dealer · {dealerForNext === mySeat ? 'you' : nameForSeat(lobby, dealerForNext)}
-          </Text>
+          {matchOver ? null : (
+            <Text
+              style={{
+                fontSize: 11,
+                fontWeight: '800',
+                letterSpacing: 1.5,
+                textTransform: 'uppercase',
+                color: GLASS.text2,
+                marginLeft: 'auto',
+              }}
+            >
+              Next dealer · {dealerForNext === mySeat ? 'you' : nameForSeat(lobby, dealerForNext)}
+            </Text>
+          )}
         </View>
 
         {r.kind === 'win' ? (
@@ -219,10 +235,10 @@ export function ResultPanel({
           />
         ) : null}
         <MatchSummaryModal
-          open={summaryOpen}
+          open={summary === 'open'}
           summary={matchSummary}
           mySeat={mySeat}
-          onClose={() => setSummaryOpen(false)}
+          onClose={() => setSummary('closed')}
           onLeave={onLeave}
           onRematch={onRematch}
         />
@@ -270,16 +286,18 @@ export function ResultPanel({
       <RulePanel rules={state.rules} isHost={isHost} onAction={onAction} />
 
       <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-        <PrimaryButton disabled={!isHost} onPress={startNext}>
-          {t.startNextHand}
+        <PrimaryButton disabled={!isHost} onPress={primary.onPress}>
+          {primary.label}
         </PrimaryButton>
         {matchSummary ? (
-          <GhostButton onPress={() => setSummaryOpen(true)}>{t.matchSummaryTitle}</GhostButton>
+          <GhostButton onPress={() => setSummary('open')}>{t.matchSummaryTitle}</GhostButton>
         ) : null}
         <GhostButton onPress={onLeave}>{t.menuLeaveMatch}</GhostButton>
-        <Text style={{ fontSize: 12, color: COLORS.ink3 }}>
-          Next dealer: {dealerForNext === mySeat ? 'you' : nameForSeat(lobby, dealerForNext)}
-        </Text>
+        {matchOver ? null : (
+          <Text style={{ fontSize: 12, color: COLORS.ink3 }}>
+            Next dealer: {dealerForNext === mySeat ? 'you' : nameForSeat(lobby, dealerForNext)}
+          </Text>
+        )}
       </View>
 
       {r.kind === 'win' ? (
@@ -293,10 +311,10 @@ export function ResultPanel({
         />
       ) : null}
       <MatchSummaryModal
-        open={summaryOpen}
+        open={summary === 'open'}
         summary={matchSummary}
         mySeat={mySeat}
-        onClose={() => setSummaryOpen(false)}
+        onClose={() => setSummary('closed')}
         onLeave={onLeave}
         onRematch={onRematch}
       />

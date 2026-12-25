@@ -23,7 +23,7 @@ import { type TestServerHandle, startTestServer } from './test-server/server.js'
  * `Start match` button flips from disabled → enabled the instant
  * the original host walks away, instead of after the full grace
  * window. The dissolve path (host alone) is covered by
- * `MatchSession.test.ts`.
+ * `MatchSession.test.ts`, and here for the watcher it sends to the menu.
  */
 
 const MATCH_CODE = 'LEAVE';
@@ -101,5 +101,32 @@ test('online: host leaves lobby → next connected guest is promoted to host imm
     await expect(guest2P.getByRole('heading', { name: 'Lobby' })).toBeVisible();
   } finally {
     await Promise.all(ctxs.map((ctx) => ctx.close()));
+  }
+});
+
+test('online: a watcher learns that the host closed the room, also on a landscape phone', async ({
+  browser,
+}) => {
+  const hostCtx = await browser.newContext();
+  const watcherCtx = await browser.newContext({ viewport: { width: 844, height: 390 } });
+  try {
+    const url = `/match?code=GONEE&serverUrl=${encodeURIComponent(serverUrl)}`;
+    const host = await hostCtx.newPage();
+    await host.goto(url);
+    await expect(host.getByRole('heading', { name: 'Lobby' })).toBeVisible({ timeout: 10_000 });
+    const watcher = await watcherCtx.newPage();
+    await watcher.goto(`${url}&spectate=1`);
+    await expect(watcher.getByRole('button', { name: 'Stop watching' })).toBeVisible({
+      timeout: 10_000,
+    });
+
+    await host.getByRole('button', { name: 'Leave', exact: true }).click();
+    await expect(watcher.getByTestId('room-notice-banner')).toContainText(
+      'The host left, so the match has ended.',
+      { timeout: 10_000 },
+    );
+  } finally {
+    await hostCtx.close();
+    await watcherCtx.close();
   }
 });

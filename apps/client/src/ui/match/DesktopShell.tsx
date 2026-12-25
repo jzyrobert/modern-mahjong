@@ -222,6 +222,7 @@ export function DesktopShell(props: DesktopShellProps) {
           reconnectAttempt={reconnectAttempt}
           reconnectExhausted={reconnectExhausted}
           onReconnect={onReconnect}
+          onLeave={onLeave}
           theme="paper"
         />
         <ScrollView

@@ -16,4 +16,11 @@ export {
   type LanHostBridgeNative,
   type LanHostBridgeOptions,
 } from './host-bridge';
+export {
+  addHandResult,
+  buildMatchSummary,
+  emptyMatchStats,
+  isMatchComplete,
+  type MatchStats,
+} from './match-summary';
 export { REDACTED_DRAW_TILE, projectStateFor, redactEventsFor } from './projection';

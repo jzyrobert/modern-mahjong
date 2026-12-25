@@ -13,7 +13,7 @@ import { Platform } from 'react-native';
  * `joinOnline` / `joinLan` / `joinSoloResume` so the user lands back
  * in their match without having to re-navigate from the lobby.
  *
- * URL contracts (mirrored on every push from `app/index.tsx`):
+ * URL contracts (built by `matchUrlFor` in `src/net/join-info.ts`):
  *   /match?code=ABCDE         → online (server rebinds by playerId).
  *                               EXCEPT when the page itself is served
  *                               from a LAN origin (the host's
@@ -28,6 +28,8 @@ import { Platform } from 'react-native';
  *                               button) work for browser guests on
  *                               the same Wi-Fi without needing the
  *                               app installed.
+ *   /match?code=ABCDE&spectate=1
+ *                             → online, watching: never takes a seat
  *   /match?code=ABCDE&host=…  → LAN (host URL must still be reachable)
  *   /match?solo=1             → solo (rebuild from localStorage
  *                               snapshot in `solo-persist.ts`)
@@ -44,28 +46,36 @@ import { Platform } from 'react-native';
  * don't kick off duplicate joins.
  */
 export default function MatchRoute() {
-  const params = useLocalSearchParams<{ code?: string; host?: string; solo?: string }>();
+  const params = useLocalSearchParams<{
+    code?: string;
+    host?: string;
+    solo?: string;
+    spectate?: string;
+  }>();
   const transport = useTransport();
 
   // Track whether this MatchRoute instance has ever seen a live
-  // transport. The reload-survival effect below only fires the
-  // auto-rejoin when `hasTransport` is false; without this guard,
+  // transport or tried to join. The reload-survival effect below only
+  // fires the auto-rejoin when `hasTransport` is false; without this guard,
   // an explicit `transport.leave()` (e.g. from the pregame lobby's
   // Leave button) flips `hasTransport` to false before the route
   // change to `/` settles, and the effect re-fires with the URL's
   // `params.code` still set — yanking the user right back into the
   // match they just left. Once we've held a transport on this route,
   // any subsequent `hasTransport=false` means the user explicitly
-  // left (or got disconnected); we should NOT auto-rejoin.
-  const everHadTransport = useRef(false);
+  // left (or got disconnected); we should NOT auto-rejoin. The same goes
+  // for a LAN join whose socket the browser refused to open: it never
+  // yields a transport, so only the attempt itself can stop the next one.
+  const joinTried = useRef(false);
 
   useEffect(() => {
     if (transport.hasTransport) {
-      everHadTransport.current = true;
+      joinTried.current = true;
       return;
     }
-    if (everHadTransport.current) return;
+    if (joinTried.current) return;
     if (typeof params.code === 'string' && params.code.length > 0) {
+      joinTried.current = true;
       if (typeof params.host === 'string' && params.host.length > 0) {
         transport.joinLan(params.host, params.code);
         return;
@@ -80,7 +90,7 @@ export default function MatchRoute() {
         transport.joinLan(window.location.origin, params.code);
         return;
       }
-      transport.joinOnline(params.code);
+      transport.joinOnline(params.code, { asSpectator: params.spectate === '1' });
       return;
     }
     if (params.solo === '1') {
@@ -94,7 +104,7 @@ export default function MatchRoute() {
     // No params + no transport → leave to Match.tsx's "No active
     // match" recovery screen. We deliberately don't redirect to /
     // here so a deep link with a typo is debuggable.
-  }, [transport, params.code, params.host, params.solo]);
+  }, [transport, params.code, params.host, params.solo, params.spectate]);
 
   return <Match />;
 }

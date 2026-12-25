@@ -1421,6 +1421,7 @@ export function Table3DShell(props: Table3DShellProps) {
             reconnectAttempt={props.reconnectAttempt}
             reconnectExhausted={props.reconnectExhausted}
             onReconnect={props.onReconnect}
+            onLeave={props.onLeave}
             theme="glass"
           />
 

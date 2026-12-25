@@ -15,6 +15,7 @@ import {
   useMemo,
   useState,
 } from 'react';
+import { samePosition } from './samePosition';
 import type { ReplayBookmark, ReplayFrame, ReplayHeader, ReplayRecord } from './types';
 
 /**
@@ -107,8 +108,9 @@ function anyMeaningfulClaimInState(state: GameState): boolean {
  * see. Always keep frame 0. Otherwise keep a frame if any of its
  * events describe a tangible action (draw / discard / gang / win /
  * hand-start / rules / drawn game), a contested claim window, or a
- * claim that landed on a non-pass. Drop empty/`waiting`-only frames
- * and dead claim windows.
+ * claim that landed on a non-pass, or if play moved on unrecorded
+ * during a disconnect. Drop other empty/`waiting`-only frames and dead
+ * claim windows.
  */
 export function computeVisibleSeqs(frames: readonly ReplayFrame[]): readonly number[] {
   if (frames.length === 0) return [];
@@ -121,7 +123,13 @@ export function computeVisibleSeqs(frames: readonly ReplayFrame[]): readonly num
 }
 
 function isVisibleFrame(frame: ReplayFrame, prev: ReplayFrame | undefined): boolean {
-  if (frame.events.length === 0) return false;
+  if (frame.events.length === 0) {
+    return (
+      prev !== undefined &&
+      frame.state.phase !== 'waiting' &&
+      !samePosition(prev.state, frame.state)
+    );
+  }
   for (const e of frame.events) {
     switch (e.t) {
       case 'handStarted':

@@ -55,7 +55,10 @@ export interface ReplayFrame {
   ts: number;
   /** Full engine state AFTER the events were applied. */
   state: GameState;
-  /** Events that produced this state from the previous frame. Empty for frame 0. */
+  /**
+   * Events that produced this state from the previous frame. Empty for frame 0.
+   * After a disconnect, only those the state itself gives away.
+   */
   events: EngineEvent[];
 }
 
