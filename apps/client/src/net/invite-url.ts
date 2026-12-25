@@ -1,4 +1,5 @@
 import { isValidMatchCode } from '@mahjong/protocol';
+import type { JoinInfo } from './join-info';
 
 export interface InviteQuery {
   kind: 'join' | 'spectate';
@@ -50,6 +51,22 @@ export function buildOnlineInviteUrl(
   const base = resolveInviteOrigin(opts?.origin);
   const key = opts?.spectate ? 'spectate' : 'join';
   return `${base}/?${key}=${encodeURIComponent(normalized)}`;
+}
+
+/**
+ * The link to a room on a LAN host: the host's own server also serves the web
+ * app, so this one URL works in any browser on the same Wi-Fi.
+ */
+export function buildLanInviteUrl(hostUrl: string, code: string): string {
+  const base = hostUrl.trim().replace(/\/+$/, '');
+  return base ? `${base}/match?code=${encodeURIComponent(code)}` : '';
+}
+
+/** What any player in the waiting room can pass on to bring a friend to it. */
+export function buildInviteUrl(joinInfo: JoinInfo | null, code: string): string {
+  return joinInfo?.kind === 'lan'
+    ? buildLanInviteUrl(joinInfo.hostUrl, code)
+    : buildOnlineInviteUrl(code);
 }
 
 function resolveInviteOrigin(explicit?: string): string {

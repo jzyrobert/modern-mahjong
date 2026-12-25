@@ -1,4 +1,5 @@
-import { type AudioPlayer, createAudioPlayer } from 'expo-audio';
+import { type AudioPlayer, createAudioPlayer, setAudioModeAsync } from 'expo-audio';
+import { Platform } from 'react-native';
 import { useGame } from './state/game';
 
 /**
@@ -61,10 +62,25 @@ function safePause(player: AudioPlayer): void {
   }
 }
 
+let mixesWithOtherApps = Platform.OS === 'web';
+
+/**
+ * By default Android pauses whatever else is playing for as long as a clip
+ * lasts, so every tile click would interrupt the player's music or podcast.
+ */
+function mixWithOtherApps(): void {
+  if (mixesWithOtherApps) return;
+  mixesWithOtherApps = true;
+  setAudioModeAsync({ interruptionMode: 'mixWithOthers', shouldPlayInBackground: false }).catch(
+    (err) => console.warn('sound: setAudioModeAsync failed', err),
+  );
+}
+
 function getOrCreatePlayer(pool: Map<number, AudioPlayer>, source: number): AudioPlayer | null {
   const existing = pool.get(source);
   if (existing) return existing;
   try {
+    mixWithOtherApps();
     const player = createAudioPlayer(source);
     pool.set(source, player);
     return player;
@@ -160,6 +176,7 @@ export function startShuffle(): () => void {
   if (!soundEnabled()) return () => {};
   if (!shufflePlayer) {
     try {
+      mixWithOtherApps();
       shufflePlayer = createAudioPlayer(SHUFFLE_SOURCE);
     } catch {
       return () => {};

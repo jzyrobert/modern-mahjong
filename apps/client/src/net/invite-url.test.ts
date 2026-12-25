@@ -1,5 +1,10 @@
 import { describe, expect, test } from 'vitest';
-import { buildOnlineInviteUrl, parseInviteQuery } from './invite-url';
+import {
+  buildInviteUrl,
+  buildLanInviteUrl,
+  buildOnlineInviteUrl,
+  parseInviteQuery,
+} from './invite-url';
 
 describe('invite-url', () => {
   test('parses valid ?join=<CODE> and normalizes to uppercase', () => {
@@ -36,5 +41,14 @@ describe('invite-url', () => {
     expect(
       buildOnlineInviteUrl('wxyz9', { origin: 'https://play.example.com', spectate: true }),
     ).toBe('https://play.example.com/?spectate=WXYZ9');
+  });
+
+  test('a LAN room is reached through its host, whoever shares the link', () => {
+    const hostUrl = 'http://192.168.1.42:7777/';
+    expect(buildInviteUrl({ kind: 'lan', hostUrl, code: 'ABCDE' }, 'ABCDE')).toBe(
+      'http://192.168.1.42:7777/match?code=ABCDE',
+    );
+    expect(buildInviteUrl({ kind: 'online', code: 'ABCDE' }, 'ABCDE')).toMatch(/\/\?join=ABCDE$/);
+    expect(buildLanInviteUrl(' ', 'ABCDE')).toBe('');
   });
 });

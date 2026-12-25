@@ -1,8 +1,11 @@
 import { LanHostBridge, type LanHostBridgeNative } from '@mahjong/match-session';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import {
   addListener as lanAddListener,
   close as lanClose,
   send as lanSend,
+  stop as lanStop,
+  unadvertise as lanUnadvertise,
 } from '../native/lan-server';
 
 /**
@@ -14,12 +17,17 @@ import {
  *      `LanHostBridgeNative` interface — the only complication is
  *      `addListener`, whose overloaded signature lets the bridge ask
  *      for narrower-typed subscriptions.
- *   2. Hands out a single process-global bridge instance via
- *      `start/stop/getActiveLanHostBridge` so the LAN modal can hook
- *      it onto the same lifecycle as the embedded NanoHTTPD server
- *      (which is itself process-global — only one can bind a port at
- *      a time, so there's no value in supporting multiple bridges).
+ *   2. Hands out a single process-global bridge instance and ends it
+ *      together with the embedded NanoHTTPD server (which is itself
+ *      process-global — only one can bind a port at a time, so there's
+ *      no value in supporting multiple bridges).
+ *
+ * The match runs on JS timers in this process, and React Native pauses
+ * those with the activity. A host whose screen times out would freeze the
+ * table for every guest, so the screen stays on for as long as we host.
  */
+
+const KEEP_AWAKE_TAG = 'lan-host';
 
 const nativeAdapter: LanHostBridgeNative = {
   // The bridge's interface narrows `addListener` per-event. Forwarding
@@ -34,15 +42,36 @@ const nativeAdapter: LanHostBridgeNative = {
 
 let active: LanHostBridge | null = null;
 
+let stopping: Promise<void> = Promise.resolve();
+
 export function startLanHostBridge(): LanHostBridge {
   active?.dispose();
   active = new LanHostBridge({ native: nativeAdapter });
+  activateKeepAwakeAsync(KEEP_AWAKE_TAG).catch((err) =>
+    console.warn('startLanHostBridge: keep-awake failed', err),
+  );
   return active;
 }
 
-export function stopLanHostBridge(): void {
-  active?.dispose();
+/**
+ * Tell the guests, then stop the mDNS advertisement and the server. Safe to
+ * call when nothing is running. Await it before `start()`: a stop that is
+ * still under way would otherwise take the new server down with it.
+ */
+export function stopLanHosting(): Promise<void> {
+  const bridge = active;
   active = null;
+  stopping = stopping.then(async () => {
+    if (bridge) {
+      await bridge.shutdown();
+      await deactivateKeepAwake(KEEP_AWAKE_TAG).catch((err) =>
+        console.warn('stopLanHosting: keep-awake failed', err),
+      );
+    }
+    await lanUnadvertise().catch((err) => console.warn('stopLanHosting: unadvertise failed', err));
+    await lanStop().catch((err) => console.warn('stopLanHosting: stop failed', err));
+  });
+  return stopping;
 }
 
 export function getActiveLanHostBridge(): LanHostBridge | null {

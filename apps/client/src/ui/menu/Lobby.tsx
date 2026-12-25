@@ -339,7 +339,7 @@ function DesktopLobby() {
           : 'Paste the host’s URL to join a match on your Wi-Fi. Hosting needs the Android app.'}
       </Text>
       <InlineHint icon={<BoxIcon color={MENU.text2} />}>
-        Works offline. No accounts. No data leaves your network.
+        Works offline. No accounts. The match runs on the host’s phone.
       </InlineHint>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {canHostLan ? (

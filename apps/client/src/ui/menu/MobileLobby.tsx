@@ -250,7 +250,7 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
         the same network.
       </Text>
       <InlineHint icon={<BoxIcon color={MENU.text2} />}>
-        Works offline. No accounts. No data leaves your network.
+        Works offline. No accounts. The match runs on the host’s phone.
       </InlineHint>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {canHostLan ? (

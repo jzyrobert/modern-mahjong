@@ -34,6 +34,7 @@
     "expo-clipboard": "~8.0.8",
     "expo-constants": "~18.0.13",
     "expo-dev-client": "^6.0.21",
+    "expo-keep-awake": "~15.0.8",
     "expo-lan-server": "file:./modules/expo-lan-server",
     "expo-linking": "~8.0.12",
     "expo-router": "~6.0.23",

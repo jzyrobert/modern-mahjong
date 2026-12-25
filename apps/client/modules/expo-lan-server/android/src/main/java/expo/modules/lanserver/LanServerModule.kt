@@ -342,6 +342,8 @@ class LanServerModule : Module() {
           for (net in networks) {
             val caps = cm.getNetworkCapabilities(net) ?: continue
             if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) continue
+            // A VPN over Wi-Fi reports Wi-Fi too, but guests can't reach its address.
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue
             val props = cm.getLinkProperties(net) ?: continue
             for (linkAddr in props.linkAddresses) {
               val addr = linkAddr.address

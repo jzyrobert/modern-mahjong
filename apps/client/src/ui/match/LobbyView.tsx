@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { canModerateGuestSeat } from '../../net/host-controls';
-import { buildOnlineInviteUrl } from '../../net/invite-url';
+import { buildInviteUrl, buildLanInviteUrl } from '../../net/invite-url';
 import type { JoinInfo } from '../../net/join-info';
 import { type LobbyState, useGame } from '../../state/game';
 import { Lobby3DView } from '../../three/entry';
@@ -15,7 +15,7 @@ import { randomSeed } from '../../util';
 import { RulePanel } from '../RulePanel';
 import { GhostButton, PrimaryButton } from '../buttons';
 import { COLORS, SUCCESS_PILL } from '../colors';
-import { LanInviteCard } from '../menu/LanInviteCard';
+import { LanHostNote, LanInviteCard } from '../menu/LanInviteCard';
 import { LobbyPreview } from '../menu/LobbyPreview';
 import { SEAT_WIND_GLYPH } from '../winds';
 import { LobbyAccordion } from './LobbyAccordion';
@@ -91,16 +91,13 @@ function DesktopLobbyView({
 }: LobbyViewProps) {
   const isSolo = matchCode === 'SOLO';
   const isLanHost = !!(isHost && joinInfo?.kind === 'lan' && joinInfo.hostUrl && matchCode);
-  // Mirror `LanInviteCard`'s URL construction so the header-row copy
-  // button copies the same string guests would paste into a browser:
-  // `<host>/match?code=<CODE>`. Trailing slashes on the host URL are
-  // stripped to avoid `…//match?code=…`. Empty string when this user
-  // isn't the LAN host (button is hidden in that case).
+  // The same link `LanInviteCard` shows. Empty (and the button hidden) for
+  // everyone but the LAN host.
   const headerJoinUrl =
     isLanHost && joinInfo?.kind === 'lan'
-      ? `${joinInfo.hostUrl.trim().replace(/\/$/, '')}/match?code=${encodeURIComponent(matchCode ?? '')}`
+      ? buildLanInviteUrl(joinInfo.hostUrl, matchCode ?? '')
       : '';
-  const onlineInviteUrl = matchCode && !isSolo && !isLanHost ? buildOnlineInviteUrl(matchCode) : '';
+  const inviteUrl = matchCode && !isSolo && !isLanHost ? buildInviteUrl(joinInfo, matchCode) : '';
 
   // "COPIED" pulse for the header-row Copy URL / Copy invite link button.
   const [joinUrlCopied, setJoinUrlCopied] = useState(false);
@@ -128,10 +125,10 @@ function DesktopLobbyView({
     }
   };
 
-  const onCopyOnlineInvite = async () => {
-    if (!onlineInviteUrl) return;
+  const onCopyInvite = async () => {
+    if (!inviteUrl) return;
     try {
-      await Clipboard.setStringAsync(onlineInviteUrl);
+      await Clipboard.setStringAsync(inviteUrl);
       setInviteCopied(true);
     } catch {
       /* clipboard denied — code remains selectable */
@@ -199,9 +196,9 @@ function DesktopLobbyView({
                   {joinUrlCopied ? 'URL COPIED' : 'COPY JOIN URL'}
                 </Text>
               </Pressable>
-            ) : onlineInviteUrl ? (
+            ) : inviteUrl ? (
               <Pressable
-                onPress={onCopyOnlineInvite}
+                onPress={onCopyInvite}
                 accessibilityRole="button"
                 accessibilityLabel={inviteCopied ? 'Invite link copied' : 'Copy invite link'}
                 style={({ pressed }) => ({
@@ -237,6 +234,7 @@ function DesktopLobbyView({
                 ? 'Share the match code with friends. Start when everyone is ready.'
                 : 'Waiting for the host to start the match.'}
           </Text>
+          <LanHostNote />
           {/* Show the LAN invite URLs (with COPY/SHARE buttons) *above*
            * the LobbyPreview so the host's first reflex on landing in
            * the pre-game waiting room is to share the URL with guests

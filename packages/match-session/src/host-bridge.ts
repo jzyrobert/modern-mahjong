@@ -87,6 +87,18 @@ export class LanHostBridge {
     this.openConnections.clear();
   }
 
+  /**
+   * End the match for everyone: tell every guest the host has left, then
+   * dispose. Resolves once the messages are handed to the native side, so the
+   * caller can stop the server without cutting them off.
+   */
+  async shutdown(): Promise<void> {
+    if (this.disposed) return;
+    const guests = [...this.openConnections];
+    this.dispose();
+    await Promise.all(guests.map((id) => this.send(id, { t: 'error', code: 'HOST_LEFT' })));
+  }
+
   private enqueue(task: () => Promise<void>): void {
     this.queue = this.queue
       .then(() => {

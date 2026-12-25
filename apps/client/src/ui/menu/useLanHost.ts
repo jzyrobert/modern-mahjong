@@ -6,10 +6,8 @@ import {
   isLanServerAvailable,
   advertise as lanAdvertise,
   start as lanStart,
-  stop as lanStop,
-  unadvertise as lanUnadvertise,
 } from '../../native/lan-server';
-import { startLanHostBridge, stopLanHostBridge } from '../../net/lan-host-bridge';
+import { startLanHostBridge, stopLanHosting } from '../../net/lan-host-bridge';
 import type { useTransport } from '../../net/transport-context';
 
 // Embedded NanoHTTPD port the host's LAN server listens on. Matches the
@@ -44,16 +42,13 @@ export function useLanHost(transport: ReturnType<typeof useTransport>): {
     try {
       // Defensive cleanup: a back-navigation can leave the bridge wired
       // to a half-dead server, and `lanStart` then lands on a port the
-      // kernel hasn't released. Both calls are idempotent no-ops when
-      // there's nothing to tear down.
-      stopLanHostBridge();
-      await lanUnadvertise().catch((err) => console.warn('useLanHost: lanUnadvertise failed', err));
-      await lanStop().catch((err) => console.warn('useLanHost: lanStop (pre-start) failed', err));
+      // kernel hasn't released.
+      await stopLanHosting();
 
       const res = await lanStart({ port: HOST_PORT });
       const hostUrl = res.addresses[0];
       if (!hostUrl) {
-        await lanStop().catch((err) => console.warn('useLanHost: lanStop (rollback) failed', err));
+        await stopLanHosting();
         setHostStatus('No LAN address found — are you on Wi-Fi?');
         return;
       }

@@ -1,6 +1,7 @@
 import type { ServerMessage } from '@mahjong/protocol';
 import { router } from 'expo-router';
 import { type MutableRefObject, useEffect } from 'react';
+import { getMessages } from '../i18n';
 import { useRecorder } from '../replay/recorder';
 import { playDiceRoll, playTileClick, playWinFanfare } from '../sound';
 import { useGame } from '../state/game';
@@ -198,16 +199,17 @@ export function useWireRouter({
               lastMeaningfulClaimRef.current = 0;
             }
           }
-          // Host explicitly left an online/LAN match with no other
-          // humans present, so the server dissolved the room and
-          // closed every remaining socket. Mirror the leaver's tear-
-          // down on the guests' side: drop the transport, clear the
-          // engine state, and bounce back to the lobby instead of
-          // landing on `Match.tsx`'s "No active match" stranded
-          // screen.
+          // The room is gone: the host left an online match with no
+          // other humans present, or left a LAN match, which runs on
+          // their phone. Mirror the leaver's teardown on the guests'
+          // side: drop the transport, clear the engine state, and
+          // bounce back to the lobby instead of landing on
+          // `Match.tsx`'s "No active match" stranded screen.
           if (m.code === 'HOST_LEFT') {
             transport?.close();
             teardown();
+            const { settings, setRoomNotice } = useGame.getState();
+            setRoomNotice(getMessages(settings.locale).hostLeftNotice);
             router.replace('/');
           } else if (m.code === 'KICKED') {
             transport?.close();

@@ -276,6 +276,24 @@ describe('LanHostBridge — dispose', () => {
     expect(fake.listenerCount('close')).toBe(0);
   });
 
+  it('tells every open connection the host has left on shutdown, once', async () => {
+    const fake = makeFakeNative({ sendDelayMs: () => 5 });
+    const bridge = new LanHostBridge({ native: fake.native });
+    for (const id of ['c1', 'c2', 'c3']) fake.emit('connection', { id, query: '' });
+    await vi.waitFor(() => expect(fake.sends).toHaveLength(3));
+    fake.emit('close', { id: 'c3' });
+    await flush();
+    fake.sends.length = 0;
+
+    await bridge.shutdown();
+    expect(fake.sends.map((s) => s.id)).toEqual(['c1', 'c2']);
+    expect(parseSends(fake.sends)[0]).toEqual({ t: 'error', code: 'HOST_LEFT' });
+    expect(fake.listenerCount('message')).toBe(0);
+
+    await bridge.shutdown();
+    expect(fake.sends).toHaveLength(2);
+  });
+
   it('forwards sessionOptions (e.g. maxSpectators) to the underlying MatchSession', async () => {
     const fake = makeFakeNative();
     new LanHostBridge({

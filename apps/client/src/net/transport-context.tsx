@@ -18,7 +18,6 @@ import {
 } from 'react';
 import { AppState } from 'react-native';
 import { getDisplayName, getPlayerId } from '../identity';
-import { stop as lanStop, unadvertise as lanUnadvertise } from '../native/lan-server';
 import { useRecorder } from '../replay/recorder';
 import { useGame } from '../state/game';
 import { usePersonalStats } from '../state/personal-stats';
@@ -28,7 +27,7 @@ import { preload3DScenes } from '../three/entry';
 import { resolveRenderer } from '../three/renderer';
 import { buildKickSeatMessage, buildTransferHostMessage } from './host-controls';
 import type { JoinInfo } from './join-info';
-import { getActiveLanHostBridge, stopLanHostBridge } from './lan-host-bridge';
+import { getActiveLanHostBridge, stopLanHosting } from './lan-host-bridge';
 import type { LobbyListFilters } from './lobby-filters';
 import { type QuickMatchResult, requestQuickMatch } from './quick-match';
 import { computeBackoffMs, shouldRetry } from './reconnect-backoff';
@@ -525,24 +524,10 @@ export function TransportProvider({ children }: { children: ReactNode }) {
     transport?.send({ t: 'leave' });
     transport?.close();
     clearSoloSnapshot();
-    // If we're the LAN host (the in-process bridge is wired), tear
-    // down the embedded NanoHTTPD server + mDNS advertisement here.
-    // Without this, the server keeps running after the host leaves
-    // and the next `Host LAN match` either rebinds onto another port
-    // (orphaning the old one) or fails with EADDRINUSE on 7777. The
-    // bridge check is cheap and only true when this client started a
-    // server in `Lobby.tsx`'s `onHostLan`, so it's a no-op for guests
-    // and for online/solo matches.
-    if (getActiveLanHostBridge() !== null) {
-      stopLanHostBridge();
-      // Fire-and-forget teardown: both calls are best-effort cleanup,
-      // and the next `lanStart` defensively re-runs them anyway
-      // (`Lobby.onHostLan`). A native-side error here would only
-      // delay the next host attempt by one EADDRINUSE retry, so we
-      // log to surface real regressions but don't await/abort.
-      lanUnadvertise().catch((err) => console.warn('leave: lanUnadvertise failed', err));
-      lanStop().catch((err) => console.warn('leave: lanStop failed', err));
-    }
+    // Only the LAN host has a bridge. Leaving ends the match for every
+    // guest, because the server lives in this app: tell them, then free the
+    // port for the next `Host LAN match` (which waits for this to finish).
+    if (getActiveLanHostBridge() !== null) void stopLanHosting();
     teardown();
   }, [transport, teardown]);
 

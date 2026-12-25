@@ -264,6 +264,7 @@ case "$*" in
   'shell getprop'*) echo 1 ;;
   'shell pidof'*) echo 42 ;;
   'shell dumpsys window') echo 'mCurrentFocus=com.modernmahjong.app' ;;
+  'shell dumpsys power') cat "$DIR/wakefulness" ;;
   'shell rm -f'*) rm -f "$file" ;;
   'shell uiautomator dump'*)
     if [ -e "$DIR/busy" ]; then echo 'ERROR: could not get idle state.' >&2
@@ -310,28 +311,47 @@ esac`,
     });
 
     describe('android-lan-host-smoke.sh', () => {
-      /** Hosts from a phone lobby. The guest probe exits with `guestStatus`. */
-      function smoke(hosting: string, guestStatus: number) {
-        device({ 'LAN / offline': 'Host LAN match', 'Host LAN match': hosting });
-        fake('node', `echo "$*" > "$DIR/guest"; exit ${guestStatus}`);
-        return run(script('android-lan-host-smoke.sh'));
+      /** Hosts from a phone lobby. The guest runs `guest`, and then exits with its status. */
+      function smoke(hosting: string, guest = 'echo "Still connected"', wakefulness = 'Awake') {
+        device({
+          'LAN / offline': 'Host LAN match',
+          'Host LAN match': hosting,
+          [hosting]: 'Play vs bots',
+        });
+        writeFileSync(join(dir, 'wakefulness'), `mWakefulness=${wakefulness}`);
+        fake('node', `echo "$*" > "$DIR/guest"; ${guest}`);
+        return run(
+          script('android-lan-host-smoke.sh').replace('"Leave" "Leave"', '"Leave" "Lobby"'),
+        );
       }
 
       test('hosts from the collapsed LAN row and passes when the guest stays', () => {
-        const { status, stdout } = smoke('Lobby', 0);
+        const { status, stdout } = smoke('Lobby');
         expect(stdout).toContain('LAN host smoke OK');
         expect(status).toBe(0);
         expect(readFileSync(join(dir, 'guest'), 'utf8')).toMatch(/lan-guest-probe\.mjs 7777 \d+/);
       });
 
       test('fails when the phone drops its guest', () => {
-        const { status, stdout } = smoke('Lobby', 1);
+        const { status, stdout } = smoke('Lobby', 'exit 1');
         expect(stdout).toContain('did not keep its guest');
         expect(status).toBe(1);
       });
 
+      test('fails when the screen of the phone goes off', () => {
+        const { status, stdout } = smoke('Lobby', undefined, 'Asleep');
+        expect(stdout).toContain('screen went off');
+        expect(status).toBe(1);
+      });
+
+      test('fails when the guest never hears that the host left', () => {
+        const { status, stdout } = smoke('Lobby', 'echo "Still connected"; exit 1');
+        expect(stdout).toContain('was not told that the host left');
+        expect(status).toBe(1);
+      });
+
       test('says why the phone could not host', () => {
-        const { status, stdout } = smoke('No LAN address found — are you on Wi-Fi?', 0);
+        const { status, stdout } = smoke('No LAN address found — are you on Wi-Fi?');
         expect(stdout).toContain('the device is not on Wi-Fi');
         expect(status).toBe(1);
         expect(existsSync(join(dir, 'guest'))).toBe(false);
