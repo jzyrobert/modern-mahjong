@@ -58,6 +58,9 @@ interface ReplayAnalysisPanelProps {
 
 const G = GLASS_SHEET;
 
+/** Frames, about three hands: a longer match takes a phone long enough that its sheet opens first. */
+const QUICKLY_GRADED = 300;
+
 /**
  * Interactive replay review sheet ("What Would You Have Done?"):
  *   - Full-hand accuracy %, grade counts (Optimal / Good / Inaccuracy / Mistake)
@@ -93,42 +96,47 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
     setGuessedClaimKind(null);
   }, [cursor, selectedSeat]);
 
+  const [opened, setOpened] = useState(false);
+  useEffect(() => {
+    if (!open) setOpened(false);
+  }, [open]);
+  const ready = open && (opened || rawFrames.length <= QUICKLY_GRADED);
   const review = useMemo(
-    () => (open ? buildReplayReview(rawFrames, selectedSeat, visibleSeqs) : null),
-    [open, rawFrames, selectedSeat, visibleSeqs],
+    () => (ready ? buildReplayReview(rawFrames, selectedSeat, visibleSeqs) : null),
+    [ready, rawFrames, selectedSeat, visibleSeqs],
   );
   const allSeatsAccuracy = useMemo(
-    () => (open ? compareSeatAccuracy(rawFrames, { includeClaims: true }) : []),
-    [open, rawFrames],
+    () => (ready ? compareSeatAccuracy(rawFrames, { includeClaims: true }) : []),
+    [ready, rawFrames],
   );
   // Only seats whose hand the replay shows are graded.
   const selectedAccuracy = allSeatsAccuracy.find((entry) => entry.seat === selectedSeat);
   const openingEfficiency = useMemo(
-    () => (open ? extractOpeningHandEfficiency(rawFrames, selectedSeat) : null),
-    [open, rawFrames, selectedSeat],
+    () => (ready ? extractOpeningHandEfficiency(rawFrames, selectedSeat) : null),
+    [ready, rawFrames, selectedSeat],
   );
   const matchBreakdown = useMemo(
-    () => (open ? buildReplayMatchBreakdown(rawFrames, selectedSeat, visibleSeqs) : null),
-    [open, rawFrames, selectedSeat, visibleSeqs],
+    () => (ready ? buildReplayMatchBreakdown(rawFrames, selectedSeat, visibleSeqs) : null),
+    [ready, rawFrames, selectedSeat, visibleSeqs],
   );
   const reportCard = useMemo(
-    () => (open ? buildReplayReportCard(rawFrames, selectedSeat) : null),
-    [open, rawFrames, selectedSeat],
+    () => (ready ? buildReplayReportCard(rawFrames, selectedSeat) : null),
+    [ready, rawFrames, selectedSeat],
   );
   const highlights = useMemo(
     () =>
-      open
+      ready
         ? buildReplayHighlights(rawFrames, visibleSeqs, {
             ...(typeof pov === 'number' ? { povSeat: pov } : {}),
             nameFor: (seat) => playerName(header, seat),
           })
         : [],
-    [open, rawFrames, visibleSeqs, pov, header],
+    [ready, rawFrames, visibleSeqs, pov, header],
   );
 
   const frameMove = useMemo(
-    () => (open ? findGuessableMove(rawFrames, visibleSeqs, cursor, selectedSeat) : null),
-    [open, rawFrames, visibleSeqs, cursor, selectedSeat],
+    () => (ready ? findGuessableMove(rawFrames, visibleSeqs, cursor, selectedSeat) : null),
+    [ready, rawFrames, visibleSeqs, cursor, selectedSeat],
   );
   const guessMove = guessMode ? frameMove : null;
 
@@ -165,7 +173,7 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
   }, [frameMove, guessMode]);
 
   const actualClaimComparison = useMemo(() => {
-    if (!open || !review || guessMode) return null;
+    if (!review || guessMode) return null;
     return findReplayClaimComparison(
       rawFrames,
       visibleSeqs,
@@ -173,10 +181,10 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
       selectedSeat,
       review.trajectory.claimDecisions,
     );
-  }, [open, review, guessMode, rawFrames, visibleSeqs, cursor, selectedSeat]);
+  }, [review, guessMode, rawFrames, visibleSeqs, cursor, selectedSeat]);
 
   const guessClaimMove = useMemo(() => {
-    if (!open || !review || !guessMode || frameMove) return null;
+    if (!review || !guessMode || frameMove) return null;
     return findGuessableClaimMove(
       rawFrames,
       visibleSeqs,
@@ -184,7 +192,7 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
       selectedSeat,
       review.trajectory.claimDecisions,
     );
-  }, [open, review, guessMode, frameMove, rawFrames, visibleSeqs, cursor, selectedSeat]);
+  }, [review, guessMode, frameMove, rawFrames, visibleSeqs, cursor, selectedSeat]);
 
   const guessClaimResult = useMemo(() => {
     if (!guessClaimMove || !guessedClaimKind) return null;
@@ -225,6 +233,7 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
       open={open}
       title={t.replayReview}
       onClose={onClose}
+      onOpened={() => setOpened(true)}
       variant="glass"
       placement={isDesktop ? 'right' : 'bottom'}
       maxWidth={isDesktop ? 460 : 620}
@@ -952,7 +961,12 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
               </View>
             ) : null}
           </>
-        ) : null}
+        ) : (
+          // As tall as the screen, so that the sheet doesn't grow when the figures arrive.
+          <View style={{ minHeight: height }}>
+            <Text style={[TYPE.small, { color: G.text2 }]}>{r.reviewing}</Text>
+          </View>
+        )}
       </SheetBody>
     </Modal>
   );

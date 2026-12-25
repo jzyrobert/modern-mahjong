@@ -498,7 +498,10 @@ describe('analyzeClaimDecision & trajectory includeClaims/keyMoments', () => {
     const quarter = Math.ceil(frames.length / 4);
     const inQuarters = [0, 1, 2, 3].reduce(
       // One frame of overlap, because a decision spans two frames.
-      (sum, i) => sum + analyze(frames.slice(i * quarter, (i + 1) * quarter + 1)).evaluations,
+      // Copies, because a move that has been graded is not graded again.
+      (sum, i) =>
+        sum +
+        analyze(structuredClone(frames.slice(i * quarter, (i + 1) * quarter + 1))).evaluations,
       0,
     );
     expect(evaluations).toBeLessThan(1.5 * inQuarters);
@@ -506,6 +509,12 @@ describe('analyzeClaimDecision & trajectory includeClaims/keyMoments', () => {
     const decisions = summary.decisions.length + summary.claimDecisions.length;
     // One decision takes about 90, so doing the work twice is over the limit.
     expect(evaluations / decisions).toBeLessThan(150);
+
+    const again = analyze([...frames]);
+    // Only which claims were legal is looked at again.
+    expect(again.evaluations).toBeLessThan(evaluations / 50);
+    expect(again.result).toEqual(summary);
+    expect(analyze(structuredClone(frames)).result).toEqual(summary);
   });
 });
 
