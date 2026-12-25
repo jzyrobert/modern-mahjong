@@ -59,6 +59,8 @@ export interface ExtractMatchHighlightsOptions {
   bigHandMinFaan?: number;
   /** Output ordering: `'importance'` (default) or `'chronological'`. */
   sortBy?: 'importance' | 'chronological';
+  /** What to call each player in `detail` (default `Seat 0`). */
+  nameFor?: (seat: Seat) => string;
 }
 
 interface IndexedFrame {
@@ -98,6 +100,7 @@ export function extractMatchHighlights(
   const povSeat = options?.povSeat;
   const bigHandMinFaan = Math.max(1, options?.bigHandMinFaan ?? 6);
   const sortBy = options?.sortBy ?? 'importance';
+  const nameFor = options?.nameFor ?? ((seat: Seat) => `Seat ${seat}`);
 
   const handSlices = splitIndexedFramesByHand(frames);
   if (handSlices.length === 0) return [];
@@ -155,7 +158,9 @@ export function extractMatchHighlights(
         const clutchMatches = winInfo.breakdown.filter((b) => CLUTCH_PATTERN_BONUS[b.name]);
         const topPatterns = formatPatternSummary(winInfo.breakdown);
         const swingNote = scoreSwing > 0 ? ` (+${scoreSwing} pts)` : '';
-        const winMethod = winInfo.selfDraw ? 'tsumo' : `ron off Seat ${winInfo.from}`;
+        const wonOn = winInfo.selfDraw
+          ? `drew ${tileLabel(winInfo.tile)} to win`
+          : `won on ${nameFor(winInfo.from)}'s ${tileLabel(winInfo.tile)}`;
 
         if (clutchMatches.length > 0) {
           const primaryClutch = clutchMatches.reduce((best, cur) =>
@@ -174,7 +179,7 @@ export function extractMatchHighlights(
             seat: winInfo.winner,
             importance,
             headline: `Clutch ${clutchMeta.label}`,
-            detail: `Seat ${winInfo.winner} won by ${winMethod} on ${tileLabel(winInfo.tile)} for ${winInfo.faan} faan (${topPatterns})${swingNote}.`,
+            detail: `${nameFor(winInfo.winner)} ${wonOn} for ${winInfo.faan} faan (${topPatterns})${swingNote}.`,
             faan: winInfo.faan,
           });
         } else if (winInfo.faan >= bigHandMinFaan) {
@@ -191,7 +196,7 @@ export function extractMatchHighlights(
             headline: isLimit
               ? `Limit hand! ${winInfo.faan}-faan win`
               : `Big ${winInfo.faan}-faan hand`,
-            detail: `Seat ${winInfo.winner} won by ${winMethod} on ${tileLabel(winInfo.tile)} (${topPatterns})${swingNote}.`,
+            detail: `${nameFor(winInfo.winner)} ${wonOn} (${topPatterns})${swingNote}.`,
             faan: winInfo.faan,
           });
         }
@@ -355,7 +360,7 @@ export function extractMatchHighlights(
     }
 
     if (bestTenpaiRace) {
-      const seatList = bestTenpaiRace.tenpaiSeats.map((s) => `Seat ${s}`).join(' vs ');
+      const seatList = bestTenpaiRace.tenpaiSeats.map(nameFor).join(' vs ');
       rawHighlights.push({
         id: makeHighlightId(
           handNumber,
@@ -387,7 +392,7 @@ export function extractMatchHighlights(
         seat: fold.seat,
         importance: fold.importance,
         headline: fold.flushTell ? 'Bold fold vs flush threat' : 'Bold defensive fold',
-        detail: `Seat ${fold.seat} pitched ${tileLabel(fold.discarded)} (danger ${fold.thrownDanger}) instead of risky ${tileLabel(fold.avoidedTile)} (danger ${fold.avoidedDanger}) against Seat ${fold.threatSeat}'s ${threatKind}.`,
+        detail: `${nameFor(fold.seat)} pitched ${tileLabel(fold.discarded)} (danger ${fold.thrownDanger}) instead of risky ${tileLabel(fold.avoidedTile)} (danger ${fold.avoidedDanger}) against ${nameFor(fold.threatSeat)}'s ${threatKind}.`,
       });
     }
   }
@@ -454,7 +459,7 @@ export function extractMatchHighlights(
       seat: bestMatchTurningPoint.seat,
       importance: bestMatchTurningPoint.importance,
       headline: bestMatchTurningPoint.isMistake ? 'Match turning point' : 'Key tenpai pivot',
-      detail: `Seat ${bestMatchTurningPoint.seat}: ${bestMatchTurningPoint.summary}.`,
+      detail: `${nameFor(bestMatchTurningPoint.seat)}: ${bestMatchTurningPoint.summary}.`,
     });
   }
 

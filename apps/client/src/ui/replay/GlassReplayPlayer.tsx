@@ -11,12 +11,13 @@ import { ReplayTable3D, replayHudLayout } from '../../three/entry';
 import { Tile } from '../Tile';
 import { type Position, SEAT_COLOR } from '../match/seatColor';
 import { GlassCard } from '../menu/GlassCard';
-import { ChevronLeftIcon, TrashIcon, TrophyIcon } from '../menu/icons';
+import { ChevronLeftIcon, TrophyIcon } from '../menu/icons';
 import { MENU, TYPE, webStyle } from '../menu/theme';
 import { GlassScrubber } from './GlassScrubber';
 import { ReplayAnalysisPanel } from './ReplayAnalysisPanel';
 import { ReplayDangerCard } from './ReplayDangerCard';
-import { useChapters } from './chapters';
+import { ReplayFileActions } from './ReplayFileActions';
+import { useChapters, useHandNumber } from './chapters';
 import {
   ChromeIconButton,
   ChromeToast,
@@ -27,7 +28,7 @@ import {
   ReplayStatusPill,
   SEAT_BADGE_H,
 } from './glassParts';
-import { ExportIcon, ShareLinkIcon } from './icons';
+import { ShieldIcon } from './icons';
 import { positionMapFor, povSeat } from './seats';
 
 /**
@@ -173,12 +174,7 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
     state.discardOrder.length > 0
       ? tileId(state.discardOrder[state.discardOrder.length - 1]!.tile)
       : null;
-  const handNumber = useMemo(() => {
-    // Hands started up to the cursor — the chapter the frame sits in.
-    let n = 0;
-    for (const b of playback.bookmarks) if (b.kind === 'hand-start' && b.seq <= cursor) n++;
-    return Math.max(1, n);
-  }, [playback.bookmarks, cursor]);
+  const handNumber = useHandNumber();
   const chapters = useChapters();
   const badgeFor = (seat: Seat): ReplaySeatBadgeProps => {
     const player = header.players[seat];
@@ -205,7 +201,6 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
   const landscape = cls === 'phone-landscape';
   const compact = cls !== 'desktop';
   const buttonSize = landscape ? chrome.chromeH : 44;
-  const iconColor = MENU.text2;
 
   const table =
     ReplayTable3D && !tableFailed ? (
@@ -234,8 +229,9 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
         accessibilityLabel={t.replayDangerMap}
         style={({ pressed }) => ({
           height: buttonSize,
-          paddingHorizontal: landscape ? 10 : 12,
-          borderRadius: 999,
+          ...(compact
+            ? { width: buttonSize, borderRadius: 12 }
+            : { paddingHorizontal: 12, borderRadius: 999 }),
           alignItems: 'center',
           justifyContent: 'center',
           backgroundColor: dangerOpen
@@ -247,15 +243,19 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
           borderColor: dangerOpen ? MENU.goldEdge : MENU.hairline,
         })}
       >
-        <Text
-          style={{
-            fontSize: 11,
-            fontWeight: '800',
-            color: dangerOpen ? MENU.goldHi : MENU.text2,
-          }}
-        >
-          {t.replayDangerMap}
-        </Text>
+        {compact ? (
+          <ShieldIcon size={17} color={dangerOpen ? MENU.goldHi : MENU.text2} />
+        ) : (
+          <Text
+            style={{
+              fontSize: 11,
+              fontWeight: '800',
+              color: dangerOpen ? MENU.goldHi : MENU.text2,
+            }}
+          >
+            {t.replayDangerMap}
+          </Text>
+        )}
       </Pressable>
       <ChromeIconButton
         label="Review decisions"
@@ -268,84 +268,26 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
         <>
           <ChromeIconButton
             label="← Library"
-            icon={<ChevronLeftIcon size={12} color={iconColor} />}
+            icon={<ChevronLeftIcon size={12} color={MENU.text2} />}
             onPress={actions.onBack}
             size={buttonSize}
             testID="replay-back"
           />
-          <ChromeIconButton
-            label="Export replay JSON"
-            icon={<ExportIcon size={16} color={iconColor} />}
-            onPress={actions.onExport}
-            size={buttonSize}
-            testID="replay-export"
+          <ReplayFileActions
+            onExport={actions.onExport}
+            onDownload={handleDownloadRaw ?? handleDownloadLocal}
+            cloudDownload={handleDownloadRaw !== undefined}
+            onShare={actions.onShare}
+            onDelete={actions.onDelete}
+            buttonSize={buttonSize}
+            collapsed={compact}
           />
-          {handleDownloadRaw ? (
-            <Pressable
-              testID="download-cloud-replay"
-              accessibilityRole="button"
-              accessibilityLabel={t.replaysDownloadJson}
-              onPress={handleDownloadRaw}
-              style={({ pressed }) => ({
-                height: buttonSize,
-                paddingHorizontal: landscape ? 10 : 12,
-                borderRadius: 999,
-                alignItems: 'center',
-                justifyContent: 'center',
-                backgroundColor: pressed ? 'rgba(255,255,255,0.14)' : MENU.glassBg,
-                borderWidth: 1,
-                borderColor: MENU.goldEdge,
-              })}
-            >
-              <Text style={{ fontSize: 11, fontWeight: '800', color: MENU.goldHi }}>
-                {t.replaysDownloadJson}
-              </Text>
-            </Pressable>
-          ) : handleDownloadLocal ? (
-            <Pressable
-              testID="download-local-replay"
-              accessibilityRole="button"
-              accessibilityLabel={t.replaysDownloadFile}
-              onPress={handleDownloadLocal}
-              style={({ pressed }) => ({
-                height: buttonSize,
-                paddingHorizontal: landscape ? 10 : 12,
-                borderRadius: 999,
-                alignItems: 'center',
-                justifyContent: 'center',
-                backgroundColor: pressed ? 'rgba(255,255,255,0.14)' : MENU.glassBg,
-                borderWidth: 1,
-                borderColor: MENU.hairline,
-              })}
-            >
-              <Text style={{ fontSize: 11, fontWeight: '800', color: MENU.text2 }}>
-                {t.replaysDownloadFile}
-              </Text>
-            </Pressable>
-          ) : null}
-          {actions.onShare ? (
-            <ChromeIconButton
-              label="Share link"
-              icon={<ShareLinkIcon size={15} color={MENU.goldHi} />}
-              onPress={actions.onShare}
-              size={buttonSize}
-              testID="replay-share"
-            />
-          ) : null}
-          {actions.onDelete ? (
-            <ChromeIconButton
-              label="Delete replay"
-              icon={<TrashIcon size={15} color="#e59a8b" />}
-              onPress={actions.onDelete}
-              size={buttonSize}
-              danger
-              testID="replay-delete"
-            />
-          ) : null}
         </>
       ) : null}
     </>
   );
+
+  const toast = actions?.exportLabel ? <ChromeToast>{actions.exportLabel}</ChromeToast> : null;
 
   const youBadge = (
     <ReplaySeatBadge {...badgeFor(me)} fluid dense={compact} testID="replay-you-badge" />
@@ -393,9 +335,25 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
           dealt={state.phase !== 'waiting'}
         />
         <View style={{ flex: 1 }} />
-        {actions?.exportLabel ? <ChromeToast>{actions.exportLabel}</ChromeToast> : null}
+        {compact ? null : toast}
         {chromeButtons}
       </View>
+      {compact && toast ? (
+        <View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            left: pad + insets.left,
+            right: pad + insets.right,
+            top:
+              (portrait ? chrome.stripTop + chrome.stripH : chrome.chromeTop + chrome.chromeH) + 8,
+            alignItems: 'center',
+            zIndex: 6,
+          }}
+        >
+          {toast}
+        </View>
+      ) : null}
 
       {/* Seat badges */}
       {portrait ? (

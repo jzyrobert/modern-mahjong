@@ -74,13 +74,14 @@ describe('ui/replay/highlightsHelpers', () => {
       },
     ];
 
-    const mapped = buildReplayHighlights(frames, [0, 20]);
+    const mapped = buildReplayHighlights(frames, [0, 20], { nameFor: () => 'Siu Yin' });
     expect(mapped.length).toBeGreaterThanOrEqual(1);
     const bigHand = mapped.find((h) => h.kind === 'big-hand');
     expect(bigHand).toBeDefined();
     expect(bigHand!.faan).toBe(7);
     expect(bigHand!.frameIndex).toBe(2);
     expect(bigHand!.visibleCursor).toBe(1);
+    expect(bigHand!.detail).toMatch(/^Siu Yin drew \S+ to win \(/);
   });
 
   it('formats localized hand and faan metadata cleanly', () => {

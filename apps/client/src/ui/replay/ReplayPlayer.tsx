@@ -26,8 +26,8 @@ import { GlassReplayPlayer, type ReplayPlayerActions } from './GlassReplayPlayer
 import { ReplayAnalysisPanel } from './ReplayAnalysisPanel';
 import { ReplayDangerCard } from './ReplayDangerCard';
 import { Scrubber } from './Scrubber';
-import { useChapters } from './chapters';
-import { EVENT_BORDER, describeEvent, eventIndexHint, eventKind } from './events';
+import { useChapters, useHandNumber } from './chapters';
+import { EVENT_BORDER, describeEvent, eventKind, playerName } from './events';
 import { positionMapFor, povSeat } from './seats';
 
 export type ReplayPlayerTheme = 'paper' | 'glass';
@@ -249,6 +249,7 @@ function StatusPill({
   const playback = usePlayback();
   const { t } = useI18n();
   const { state, header, cursor, totalFrames } = playback;
+  const handNumber = useHandNumber();
   const dealer = state.dealer;
   const dealerName = header.players[dealer]?.displayName ?? `Seat ${dealer}`;
   const compact = density !== 'roomy';
@@ -268,6 +269,7 @@ function StatusPill({
           alignItems: 'center',
           gap: compact ? 8 : 10,
           flexWrap: 'wrap',
+          maxWidth: '100%',
           paddingHorizontal: compact ? 10 : 14,
           paddingVertical: compact ? 5 : 6,
           ...PANEL_ON_FELT,
@@ -303,7 +305,7 @@ function StatusPill({
               letterSpacing: 0.4,
             }}
           >
-            {WIND_LABEL[state.prevailingWind]} · HAND {Math.max(header.handsPlayed, 1)}
+            {WIND_LABEL[state.prevailingWind]} · HAND {handNumber}
           </Text>
           {compact ? null : (
             <Text style={{ fontSize: 10, fontWeight: '700', color: COLORS.ink3 }} numberOfLines={1}>
@@ -320,20 +322,25 @@ function StatusPill({
             letterSpacing: 0.3,
           }}
         >
-          {state.wall.length} tiles in wall
+          {state.wall.length} {density === 'portrait' ? 'left' : 'tiles in wall'}
         </Text>
-        <Divider />
-        <Text
-          style={{
-            fontSize: 10,
-            fontWeight: '700',
-            color: COLORS.ink3,
-            fontFamily: 'Courier',
-          }}
-        >
-          FRAME {cursor + 1}/{totalFrames}
-        </Text>
-        <Divider />
+        {/* The scrubber shows the frame too, and a phone has no room for both. */}
+        {density === 'portrait' ? null : (
+          <>
+            <Divider />
+            <Text
+              style={{
+                fontSize: 10,
+                fontWeight: '700',
+                color: COLORS.ink3,
+                fontFamily: 'Courier',
+              }}
+            >
+              FRAME {cursor + 1}/{totalFrames}
+            </Text>
+            <Divider />
+          </>
+        )}
         <Pressable
           onPress={onToggleDanger}
           testID="toggle-replay-danger"
@@ -1048,6 +1055,7 @@ function SelfStrip({
 
 function EventsRail({ density }: { density: Density }) {
   const playback = usePlayback();
+  const handNumber = useHandNumber();
   const events = playback.events;
   if (events.length === 0 && density !== 'roomy') return null;
   const compact = density !== 'roomy';
@@ -1094,7 +1102,7 @@ function EventsRail({ density }: { density: Density }) {
             letterSpacing: 0.4,
           }}
         >
-          HAND {Math.max(playback.header.handsPlayed, 1)}
+          HAND {handNumber}
         </Text>
       </View>
       <ScrollView
@@ -1131,6 +1139,7 @@ function EventRow({
   latest: boolean;
   compact: boolean;
 }) {
+  const { header } = usePlayback();
   const kind = eventKind(event);
   const borderColor = latest ? COLORS.red : EVENT_BORDER[kind];
   return (
@@ -1157,7 +1166,7 @@ function EventRow({
           flexShrink: 0,
         }}
       >
-        ·{eventIndexHint(event)}
+        ·
       </Text>
       <Text
         style={{
@@ -1170,7 +1179,7 @@ function EventRow({
         }}
         numberOfLines={compact ? 1 : 2}
       >
-        {describeEvent(event)}
+        {describeEvent(event, (seat) => playerName(header, seat))}
       </Text>
     </View>
   );
@@ -1178,6 +1187,7 @@ function EventRow({
 
 function LatestEventTicker() {
   const playback = usePlayback();
+  const { header } = playback;
   const events = playback.events;
   if (events.length === 0) return null;
   const latest = events[events.length - 1]!;
@@ -1207,7 +1217,7 @@ function LatestEventTicker() {
         }}
         numberOfLines={1}
       >
-        {describeEvent(latest)}
+        {describeEvent(latest, (seat) => playerName(header, seat))}
       </Text>
     </View>
   );
