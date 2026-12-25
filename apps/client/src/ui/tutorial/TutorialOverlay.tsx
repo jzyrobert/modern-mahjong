@@ -24,6 +24,8 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
+import { useI18n } from '../../i18n';
+import { useLessonText, useTutorialMessages } from '../../i18n/tutorial';
 import { useTransport } from '../../net/transport-context';
 import { useGame } from '../../state/game';
 import {
@@ -182,7 +184,8 @@ export function TutorialOverlay() {
     is3d && (active?.stepIndex ?? 0) === 0,
   );
 
-  if (!active && justCompleted) return <CompletionPrompt lessonId={justCompleted} />;
+  const finished = justCompleted === null ? undefined : LESSONS[justCompleted];
+  if (!active && finished) return <CompletionPrompt lesson={finished} />;
   if (!active) return null;
   if (!sceneSettled) return null;
   return (
@@ -342,7 +345,11 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
   const registry = useTargetRegistry();
   const stepKey = `${lesson.id}:${step.id}:${stepIndex}`;
   const wrongDiscard = useTutorial((s) => s.wrongDiscard);
-  const body = (wrongDiscard && step.onlyDiscard?.otherwise) || step.caption.body;
+  const { t } = useI18n();
+  const tm = useTutorialMessages();
+  const read = useLessonText();
+  const title = read(step.caption.title);
+  const body = read((wrongDiscard && step.onlyDiscard?.otherwise) || step.caption.body);
   const targetId = step.targetId ?? null;
 
   const rootRef = useRef<View | null>(null);
@@ -764,7 +771,7 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
 
   const lessonIndex = LESSON_ORDER.indexOf(lesson.id);
   const lessonLabel =
-    lessonIndex >= 0 ? `Lesson ${lessonIndex + 1}/${LESSON_ORDER.length}` : 'Tutorial';
+    lessonIndex >= 0 ? tm.lessonOf(lessonIndex + 1, LESSON_ORDER.length) : t.tutorial;
   const compact = placement.width < 260;
   // Room the card really has, from geometry alone (never from the card's
   // own height or dock, so it follows the 3D camera easing in without
@@ -983,7 +990,7 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
       settled: layoutSettled,
     },
   });
-  const ctaLabel = step.ctaLabel ?? 'Got it';
+  const ctaLabel = stepIndex === lesson.steps.length - 1 ? tm.done : tm.gotIt;
   const canRestart = stepIndex > 0 && lesson.id !== '_stub';
 
   const tapPanels: ReadonlyArray<Panel & { key: string }> = halo
@@ -1142,7 +1149,7 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
                 lessonLabel={lessonLabel}
                 ids={lesson.steps.map((st) => st.id)}
                 index={stepIndex}
-                title={step.caption.title}
+                title={title}
                 body={body}
                 bodyMaxHeight={bodyMaxHeight}
                 onBodyLayout={(height) =>
@@ -1170,8 +1177,8 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
                     // the title: short labels (the accessible names stay
                     // whole) leave "Now watch the bots" room on a 360 px
                     // phone instead of "Now watch t…" (round-5 critic).
-                    label={narrowStrip ? 'Skip' : 'Skip lesson'}
-                    accessibilityLabel="Skip lesson"
+                    label={narrowStrip ? tm.skip : tm.skipLesson}
+                    accessibilityLabel={tm.skipLesson}
                     onPress={transport.playOnAfterLesson}
                     compact
                   />
@@ -1179,8 +1186,8 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
                 restart={
                   canRestart ? (
                     <QuietButton
-                      label="Restart"
-                      accessibilityLabel="Restart lesson"
+                      label={tm.restart}
+                      accessibilityLabel={tm.restartLesson}
                       onPress={() => transport.joinSoloTutorial(lesson.id)}
                       compact
                     />
@@ -1202,7 +1209,7 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
               )}
               <Text
                 accessibilityRole="header"
-                accessibilityLabel={`Tutorial step: ${step.caption.title}`}
+                accessibilityLabel={tm.stepTitle(title)}
                 style={{
                   fontSize: compact ? 15 : dense ? 18 : 20,
                   lineHeight: compact ? 19 : dense ? 22 : 26,
@@ -1212,7 +1219,7 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
                   fontFamily: TITLE_FONT,
                 }}
               >
-                {step.caption.title}
+                {title}
               </Text>
               <ScrollBody
                 text={body}
@@ -1253,14 +1260,14 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
                   }}
                 >
                   <QuietButton
-                    label="Skip lesson"
+                    label={tm.skipLesson}
                     onPress={transport.playOnAfterLesson}
                     compact={compact}
                   />
                   {canRestart ? (
                     <QuietButton
-                      label="Restart"
-                      accessibilityLabel="Restart lesson"
+                      label={tm.restart}
+                      accessibilityLabel={tm.restartLesson}
                       onPress={() => transport.joinSoloTutorial(lesson.id)}
                     />
                   ) : null}
@@ -1520,10 +1527,11 @@ function StripBody({
   skip: ReactNode;
   restart: ReactNode;
 }) {
+  const tm = useTutorialMessages();
   const titleText = (
     <Text
       accessibilityRole="header"
-      accessibilityLabel={`Tutorial step: ${title}`}
+      accessibilityLabel={tm.stepTitle(title)}
       // Narrow: a step down in size and a second line as the last
       // resort, so the title is read whole beside the buttons.
       numberOfLines={narrow ? 2 : 1}
@@ -1545,10 +1553,10 @@ function StripBody({
       <Text
         testID="tutorial-step-label"
         numberOfLines={1}
-        accessibilityLabel={`Step ${index + 1} of ${ids.length}`}
+        accessibilityLabel={tm.stepOf(index + 1, ids.length)}
         style={[MICRO_LABEL, { color: TEXT_SECONDARY }]}
       >
-        {`Step ${index + 1} of ${ids.length}`}
+        {tm.stepOf(index + 1, ids.length)}
       </Text>
     ) : null;
   const buttons = (
@@ -1657,6 +1665,7 @@ function CardHeader({
    *  already carries the count — the row the dots took goes to the body. */
   dots?: boolean;
 }) {
+  const tm = useTutorialMessages();
   const count = ids.length;
   const lesson = (
     <Text numberOfLines={1} style={[MICRO_LABEL, { color: COLORS.gold }]}>
@@ -1668,10 +1677,10 @@ function CardHeader({
     <Text
       testID="tutorial-step-label"
       numberOfLines={1}
-      accessibilityLabel={`Step ${index + 1} of ${count}`}
+      accessibilityLabel={tm.stepOf(index + 1, count)}
       style={[MICRO_LABEL, { color: TEXT_SECONDARY }]}
     >
-      {compact ? `Step ${index + 1}/${count}` : `Step ${index + 1} of ${count}`}
+      {compact ? tm.stepOfShort(index + 1, count) : tm.stepOf(index + 1, count)}
     </Text>
   );
   if (!stacked) {
@@ -1928,15 +1937,17 @@ function scrimAround(halo: HaloRect): Array<Panel & { key: string }> {
  * step gate because `advance()` already cleared the step when the
  * lesson finished.
  */
-function CompletionPrompt({ lessonId }: { lessonId: string }) {
+function CompletionPrompt({ lesson }: { lesson: Lesson }) {
   const router = useRouter();
   const transport = useTransport();
   const dismissCompletion = useTutorial((s) => s.dismissCompletion);
   const tutorialsCompleted = useGame((s) => s.settings.tutorialsCompleted);
   const window = useWindowDimensions();
   const reducedMotion = useReducedMotion();
-  const lesson = LESSONS[lessonId];
+  const tm = useTutorialMessages();
+  const read = useLessonText();
   const next = nextLesson(tutorialsCompleted);
+  const nextTitle = next && read(next.title);
   const done = LESSON_ORDER.filter((id) => tutorialsCompleted.includes(id)).length;
 
   const opacity = useRef(new Animated.Value(0)).current;
@@ -2007,7 +2018,7 @@ function CompletionPrompt({ lessonId }: { lessonId: string }) {
             fontFamily: BODY_FONT,
           }}
         >
-          {`Curriculum · ${done}/${LESSON_ORDER.length} done`}
+          {tm.curriculumDone(done, LESSON_ORDER.length)}
         </Text>
         <Text
           accessibilityRole="header"
@@ -2020,7 +2031,7 @@ function CompletionPrompt({ lessonId }: { lessonId: string }) {
             fontFamily: TITLE_FONT,
           }}
         >
-          Nice work!
+          {tm.niceWork}
         </Text>
         <Text
           style={{
@@ -2030,22 +2041,20 @@ function CompletionPrompt({ lessonId }: { lessonId: string }) {
             fontFamily: BODY_FONT,
           }}
         >
-          {next
-            ? `You finished "${lesson?.title ?? 'the lesson'}". Want to keep going with the next lesson, or keep playing this hand?`
-            : `That's every lesson done. Keep playing this hand, or head back to the lobby for a real match.`}
+          {next ? tm.finished(read(lesson.title)) : tm.finishedAll}
         </Text>
         <View style={{ gap: 8, marginTop: 4 }}>
-          {next ? (
+          {nextTitle ? (
             <PrimaryButton
-              label={`Next lesson: ${next.title}`}
-              accessibilityLabel={`Start next lesson: ${next.title}`}
+              label={tm.nextLesson(nextTitle)}
+              accessibilityLabel={tm.startNextLesson(nextTitle)}
               onPress={onNextLesson}
               stretch
             />
           ) : null}
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Continue playing"
+            accessibilityLabel={tm.continuePlaying}
             onPress={transport.playOnAfterLesson}
             style={(s: HoverState) => ({
               minHeight: 44,
@@ -2070,11 +2079,11 @@ function CompletionPrompt({ lessonId }: { lessonId: string }) {
                 fontFamily: BODY_FONT,
               }}
             >
-              Continue playing
+              {tm.continuePlaying}
             </Text>
           </Pressable>
           <View style={{ alignItems: 'center' }}>
-            <QuietButton label="Back to lobby" onPress={onLeaveToLobby} />
+            <QuietButton label={tm.backToLobby} onPress={onLeaveToLobby} />
           </View>
         </View>
       </Animated.View>

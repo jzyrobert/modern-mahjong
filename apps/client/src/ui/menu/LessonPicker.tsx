@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
+import { useLessonText, useTutorialMessages } from '../../i18n/tutorial';
 import { useGame } from '../../state/game';
 import { LESSONS, LESSON_ORDER } from '../../state/tutorial';
 import { CheckIcon } from './icons';
@@ -23,14 +24,15 @@ export interface LessonItem {
 
 export function useLessonItems(): LessonItem[] {
   const completed = useGame((s) => s.settings.tutorialsCompleted);
+  const read = useLessonText();
   const items: LessonItem[] = [];
   LESSON_ORDER.forEach((id, i) => {
     const lesson = LESSONS[id];
     if (!lesson) return;
     items.push({
       id,
-      title: lesson.title,
-      blurb: lesson.blurb,
+      title: read(lesson.title),
+      blurb: read(lesson.blurb),
       done: completed.includes(id),
       index: i + 1,
     });
@@ -38,10 +40,11 @@ export function useLessonItems(): LessonItem[] {
   return items;
 }
 
-export function lessonProgressLabel(done: number, total: number): string {
-  if (done === 0) return 'New here? Pick any lesson to begin';
-  if (done >= total) return `All ${total} lessons complete`;
-  return `${done}/${total} lessons done`;
+export function useLessonProgressLabel(done: number, total: number): string {
+  const tm = useTutorialMessages();
+  if (done === 0) return tm.noneDone;
+  if (done >= total) return tm.allDone(total);
+  return tm.someDone(done, total);
 }
 
 function TickBadge({ done, size = 20 }: { done: boolean; size?: number }) {
@@ -69,9 +72,10 @@ interface LessonPressableProps {
 }
 
 function useLessonA11y(item: LessonItem) {
+  const tm = useTutorialMessages();
   return {
     accessibilityRole: 'button' as const,
-    accessibilityLabel: `${item.done ? 'Replay' : 'Start'} ${item.title}`,
+    accessibilityLabel: item.done ? tm.replayLesson(item.title) : tm.startLesson(item.title),
     testID: `lesson-${item.id}`,
   };
 }

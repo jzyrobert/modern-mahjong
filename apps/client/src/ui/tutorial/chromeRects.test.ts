@@ -152,7 +152,7 @@ describe('findFocusRect', () => {
       <div ${TARGET_ATTR}="result-panel">
         <div dir="auto">Seat 0 wins!</div>
         <div data-testid="winning-hand"></div>
-        <div role="button"><div dir="auto">View breakdown</div></div>
+        <div role="button" data-testid="view-breakdown"><div dir="auto">檢視番種明細</div></div>
         <div role="button"><div dir="auto">Start next hand</div></div>
       </div>`;
     const root = document.querySelector<HTMLElement>(`[${TARGET_ATTR}]`)!;
@@ -167,12 +167,12 @@ describe('findFocusRect', () => {
     stubRect(buttons[1]!, { left: 40, top: 700, width: 140, height: 44 });
   }
 
-  test('matches a button by its exact label, in overlay coordinates', () => {
+  test('finds the button by test id whatever its label says, in overlay coordinates', () => {
     panel();
     const r = findFocusRect(
       document,
       'result-panel',
-      { through: [{ text: 'View breakdown' }, { testId: 'winning-hand' }] },
+      { through: ['view-breakdown', 'winning-hand'] },
       { x: 10, y: 20 },
     );
     // `from` is the target's first child; jsdom gives it no layout here.
@@ -185,20 +185,16 @@ describe('findFocusRect', () => {
       findFocusRect(
         document,
         'result-panel',
-        { through: [{ text: 'Nope' }, { testId: 'winning-hand' }] },
+        { through: ['nope', 'winning-hand'] },
         { x: 0, y: 0 },
       ),
     ).toEqual({ through: { left: 40, top: 300, width: 300, height: 60 }, from: null });
+    expect(findFocusRect(document, 'result-panel', { through: ['nope'] }, { x: 0, y: 0 })).toEqual({
+      through: null,
+      from: null,
+    });
     expect(
-      findFocusRect(document, 'result-panel', { through: [{ text: 'Nope' }] }, { x: 0, y: 0 }),
-    ).toEqual({ through: null, from: null });
-    expect(
-      findFocusRect(
-        document,
-        'own-hand',
-        { through: [{ testId: 'winning-hand' }] },
-        { x: 0, y: 0 },
-      ),
+      findFocusRect(document, 'own-hand', { through: ['winning-hand'] }, { x: 0, y: 0 }),
     ).toBeNull();
   });
 });

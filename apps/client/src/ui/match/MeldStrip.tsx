@@ -1,6 +1,8 @@
 import type { Meld } from '@mahjong/game-logic';
 import { tileId } from '@mahjong/game-logic';
 import { Text, View } from 'react-native';
+import { useI18n } from '../../i18n';
+import { RULES_SHEET } from '../../i18n/patterns';
 import { Tile } from '../Tile';
 import { COLORS } from '../colors';
 
@@ -8,7 +10,7 @@ interface MeldStripProps {
   melds: readonly Meld[];
   tileWidth?: number;
   tileHeight?: number;
-  /** Renders the trailing `PENG`/`CHI`/`GANG` label after each meld's
+  /** Renders the trailing kind label (`PENG`, 碰) after each meld's
    *  tiles. Defaults to true (user's own melds use this for clarity).
    *  Compact opponent strips set it false so four melds can fit on
    *  one row inside a 360 px portrait viewport. */
@@ -30,6 +32,11 @@ export function MeldStrip({
   showKindLabel = true,
   revealConcealed = false,
 }: MeldStripProps) {
+  const { locale, claims } = useI18n();
+  const kindLabel = (kind: Meld['kind']) => {
+    if (locale === 'en') return kind.toUpperCase();
+    return kind === 'chi' ? claims.chi.label : RULES_SHEET[locale].melds[kind];
+  };
   if (melds.length === 0) return null;
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
@@ -65,8 +72,14 @@ export function MeldStrip({
           )}
           {showKindLabel ? (
             <View style={{ alignSelf: 'flex-end', paddingLeft: 4 }}>
-              <Text style={{ fontSize: 8, fontWeight: '700', color: COLORS.ink3 }}>
-                {meld.kind.toUpperCase()}
+              <Text
+                style={{
+                  fontSize: locale === 'en' ? 8 : 10,
+                  fontWeight: '700',
+                  color: COLORS.ink3,
+                }}
+              >
+                {kindLabel(meld.kind)}
               </Text>
             </View>
           ) : null}

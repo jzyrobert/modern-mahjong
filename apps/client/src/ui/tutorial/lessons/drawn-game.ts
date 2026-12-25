@@ -1,4 +1,5 @@
 import type { Lesson } from '../types';
+import { LESSON_COMPLETE } from './_shared';
 
 /**
  * Drawn-game lesson — teach what happens when the wall runs out
@@ -57,8 +58,16 @@ import type { Lesson } from '../types';
  */
 export const drawnGameLesson: Lesson = {
   id: 'drawn-game',
-  title: 'Drawn game',
-  blurb: "What happens when the wall runs out and nobody's won yet.",
+  title: {
+    en: 'Drawn game',
+    'zh-HK': '流局',
+    'zh-Hans': '流局',
+  },
+  blurb: {
+    en: "What happens when the wall runs out and nobody's won yet.",
+    'zh-HK': '牌牆摸完了，還沒有人食糊，會怎樣？',
+    'zh-Hans': '牌墙摸完了，还没有人和牌，会怎么样？',
+  },
   seed: 5,
   dealer: 0,
   botScripts: {},
@@ -73,16 +82,35 @@ export const drawnGameLesson: Lesson = {
     {
       id: 'intro',
       caption: {
-        title: 'Drawn games',
-        body: 'Most hands end with a winner — but if the wall runs out before anyone wins, the hand ends in a draw. Nobody pays anyone, and the same dealer deals the next hand.',
+        title: {
+          en: 'Drawn games',
+          'zh-HK': '甚麼是流局',
+          'zh-Hans': '什么是流局',
+        },
+        body: {
+          en: 'Most hands end with a winner — but if the wall runs out before anyone wins, the hand ends in a draw. Nobody pays anyone, and the same dealer deals the next hand.',
+          'zh-HK':
+            '一局通常有人食糊。但如果牌牆摸完都沒有人食糊，就是流局：大家都不用付分，下一局由同一個莊家繼續做莊。',
+          'zh-Hans':
+            '一局通常有人和牌。但如果牌墙摸完都没有人和牌，就是流局：大家都不用付分，下一局由同一个庄家继续坐庄。',
+        },
       },
-      ctaLabel: 'Got it',
     },
     {
       id: 'discard',
       caption: {
-        title: 'Discard to start',
-        body: "Tap any tile to throw it away. We've pinned the wall to just a few tiles for this lesson, so you won't be drawing again — your job here is to start the round so we can watch it run out together.",
+        title: {
+          en: 'Discard to start',
+          'zh-HK': '打一隻牌開始',
+          'zh-Hans': '打一张牌开始',
+        },
+        body: {
+          en: "Tap any tile to throw it away. We've pinned the wall to just a few tiles for this lesson, so you won't be drawing again — your job here is to start the round so we can watch it run out together.",
+          'zh-HK':
+            '按任何一隻牌打出。這一課的牌牆只留下幾隻牌，所以你不會再輪到摸牌；打出這隻，我們就一起看着牌牆摸完。',
+          'zh-Hans':
+            '点任意一张牌打出。这一课的牌墙只留下几张牌，所以你不会再轮到摸牌；打出这张，我们就一起看着牌墙摸完。',
+        },
       },
       targetId: 'own-hand',
       completedWhen: (state) => (state.discards[0]?.length ?? 0) >= 1,
@@ -90,8 +118,16 @@ export const drawnGameLesson: Lesson = {
     {
       id: 'watch',
       caption: {
-        title: 'Watch the wall run out',
-        body: 'The wall is almost empty. Watch the bots play out the last few tiles — if nobody declares hu before the last tile is drawn, the hand ends in a draw.',
+        title: {
+          en: 'Watch the wall run out',
+          'zh-HK': '看着牌牆摸完',
+          'zh-Hans': '看着牌墙摸完',
+        },
+        body: {
+          en: 'The wall is almost empty. Watch the bots play out the last few tiles — if nobody declares hu before the last tile is drawn, the hand ends in a draw.',
+          'zh-HK': '牌牆快空了。看着電腦摸完最後幾隻牌，如果摸到最後一隻都沒有人食糊，就是流局。',
+          'zh-Hans': '牌墙快空了。看着电脑摸完最后几张牌，如果摸到最后一张都没有人和牌，就是流局。',
+        },
       },
       // Anchor on the wall-draw cue so the highlight halo points the
       // user at the live wall. `WallEdge.tsx` wraps the pulsing cue
@@ -112,10 +148,15 @@ export const drawnGameLesson: Lesson = {
     {
       id: 'complete',
       caption: {
-        title: 'Lesson complete!',
-        body: "That's a drawn game. Nobody scored, but nobody lost ground either, and the dealer deals again. In a real four-player match drawn games are fairly common — usually one every few hands when the wait shapes don't line up.",
+        title: LESSON_COMPLETE,
+        body: {
+          en: "That's a drawn game. Nobody scored, but nobody lost ground either, and the dealer deals again. In a real four-player match drawn games are fairly common — usually one every few hands when the wait shapes don't line up.",
+          'zh-HK':
+            '這就是流局。沒有人得分，也沒有人失分，由同一個莊家再做莊。四個人打牌，流局很平常，大家叫的糊都不順時，通常打幾局就會遇到一次。',
+          'zh-Hans':
+            '这就是流局。没有人得分，也没有人失分，由同一个庄家再坐庄。四个人打牌，流局很平常，大家听的牌都不顺时，通常打几局就会遇到一次。',
+        },
       },
-      ctaLabel: 'Done',
     },
   ],
 };

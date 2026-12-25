@@ -14,8 +14,16 @@ import type { Lesson } from '../types';
  */
 export const stubLesson: Lesson = {
   id: '_stub',
-  title: 'Framework smoke test',
-  blurb: 'Internal-only stub for framework e2e coverage.',
+  title: {
+    en: 'Framework smoke test',
+    'zh-HK': '框架測試',
+    'zh-Hans': '框架测试',
+  },
+  blurb: {
+    en: 'Internal-only stub for framework e2e coverage.',
+    'zh-HK': '只供內部測試教學框架。',
+    'zh-Hans': '仅供内部测试教程框架。',
+  },
   // Arbitrary fixed seed — picking a real number for determinism so
   // any future smoke test can rely on the wall being identical.
   seed: 12345,
@@ -25,16 +33,31 @@ export const stubLesson: Lesson = {
     {
       id: 'intro',
       caption: {
-        title: 'Tutorial framework',
-        body: 'This is a smoke-test lesson. Tap "Got it" to advance to the next step.',
+        title: {
+          en: 'Tutorial framework',
+          'zh-HK': '教學框架',
+          'zh-Hans': '教程框架',
+        },
+        body: {
+          en: 'This is a smoke-test lesson. Tap "Got it" to advance to the next step.',
+          'zh-HK': '這是測試用的一課。按「知道了」去下一步。',
+          'zh-Hans': '这是测试用的一课。点“知道了”进入下一步。',
+        },
       },
-      ctaLabel: 'Got it',
     },
     {
       id: 'discard',
       caption: {
-        title: 'Try a discard',
-        body: 'Tap any tile in your hand to discard it. The lesson advances when you do.',
+        title: {
+          en: 'Try a discard',
+          'zh-HK': '試打一隻牌',
+          'zh-Hans': '试打一张牌',
+        },
+        body: {
+          en: 'Tap any tile in your hand to discard it. The lesson advances when you do.',
+          'zh-HK': '按手上任何一隻牌打出，就會去下一步。',
+          'zh-Hans': '点手里任意一张牌打出，就会进入下一步。',
+        },
       },
       targetId: 'own-hand',
       completedWhen: (state) => state.discards[0]?.length === 1,

@@ -1,6 +1,7 @@
 import type { Copy, GameState, SuitRank, Tile } from '@mahjong/game-logic';
 import { emptyState } from '@mahjong/game-logic';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { LessonText } from '../i18n/tutorial';
 import type { Lesson } from '../ui/tutorial/types';
 import { useGame } from './game';
 import { LESSONS, useTutorial } from './tutorial';
@@ -13,6 +14,7 @@ import { LESSONS, useTutorial } from './tutorial';
  * 2). Plan: docs/plans/2026-05-21-002-feat-strategy-shell-extension-plan.md.
  */
 
+const BLANK: LessonText = { en: '', 'zh-HK': '', 'zh-Hans': '' };
 const TEST_LESSON_ID = '__test_setupBeforeStep__';
 
 function makeTile(rank: SuitRank, copy: Copy = 0): Tile {
@@ -75,16 +77,16 @@ describe('useTutorial: setupBeforeStep hook', () => {
     seedEngineState();
     registerTestLesson({
       id: TEST_LESSON_ID,
-      title: 'test',
-      blurb: '',
+      title: BLANK,
+      blurb: BLANK,
       seed: 0,
       dealer: 0,
       botScripts: {},
       steps: [
-        { id: 'a', caption: { title: '', body: '' } },
+        { id: 'a', caption: { title: BLANK, body: BLANK } },
         {
           id: 'b',
-          caption: { title: '', body: '' },
+          caption: { title: BLANK, body: BLANK },
           setupBeforeStep: (s) => withSeat0Hand(s, HAND_KANCHAN),
         },
       ],
@@ -112,14 +114,14 @@ describe('useTutorial: setupBeforeStep hook', () => {
 
     registerTestLesson({
       id: TEST_LESSON_ID,
-      title: 'test',
-      blurb: '',
+      title: BLANK,
+      blurb: BLANK,
       seed: 0,
       dealer: 0,
       botScripts: {},
       steps: [
-        { id: 'a', caption: { title: '', body: '' } },
-        { id: 'b', caption: { title: '', body: '' } },
+        { id: 'a', caption: { title: BLANK, body: BLANK } },
+        { id: 'b', caption: { title: BLANK, body: BLANK } },
       ],
     });
 
@@ -138,14 +140,14 @@ describe('useTutorial: setupBeforeStep hook', () => {
     const noopHook = vi.fn((s: GameState) => s);
     registerTestLesson({
       id: TEST_LESSON_ID,
-      title: 'test',
-      blurb: '',
+      title: BLANK,
+      blurb: BLANK,
       seed: 0,
       dealer: 0,
       botScripts: {},
       steps: [
-        { id: 'a', caption: { title: '', body: '' } },
-        { id: 'b', caption: { title: '', body: '' }, setupBeforeStep: noopHook },
+        { id: 'a', caption: { title: BLANK, body: BLANK } },
+        { id: 'b', caption: { title: BLANK, body: BLANK }, setupBeforeStep: noopHook },
       ],
     });
 
@@ -163,25 +165,25 @@ describe('useTutorial: setupBeforeStep hook', () => {
     seedEngineState();
     registerTestLesson({
       id: TEST_LESSON_ID,
-      title: 'test',
-      blurb: '',
+      title: BLANK,
+      blurb: BLANK,
       seed: 0,
       dealer: 0,
       botScripts: {},
       steps: [
         {
           id: 'kanchan',
-          caption: { title: '', body: '' },
+          caption: { title: BLANK, body: BLANK },
           setupBeforeStep: (s) => withSeat0Hand(s, HAND_KANCHAN),
         },
         {
           id: 'ryanmen',
-          caption: { title: '', body: '' },
+          caption: { title: BLANK, body: BLANK },
           setupBeforeStep: (s) => withSeat0Hand(s, HAND_RYANMEN),
         },
         {
           id: 'shanpon',
-          caption: { title: '', body: '' },
+          caption: { title: BLANK, body: BLANK },
           setupBeforeStep: (s) => withSeat0Hand(s, HAND_SHANPON),
         },
       ],
@@ -202,15 +204,15 @@ describe('useTutorial: setupBeforeStep hook', () => {
     seedEngineState();
     registerTestLesson({
       id: TEST_LESSON_ID,
-      title: 'test',
-      blurb: '',
+      title: BLANK,
+      blurb: BLANK,
       seed: 0,
       dealer: 0,
       botScripts: {},
       steps: [
         {
           id: 'a',
-          caption: { title: '', body: '' },
+          caption: { title: BLANK, body: BLANK },
           setupBeforeStep: (s) => withSeat0Hand(s, HAND_KANCHAN),
         },
       ],
@@ -226,21 +228,21 @@ describe('useTutorial: setupBeforeStep hook', () => {
     let invocationCount = 0;
     registerTestLesson({
       id: TEST_LESSON_ID,
-      title: 'test',
-      blurb: '',
+      title: BLANK,
+      blurb: BLANK,
       seed: 0,
       dealer: 0,
       botScripts: {},
       steps: [
         {
           id: 'a',
-          caption: { title: '', body: '' },
+          caption: { title: BLANK, body: BLANK },
           setupBeforeStep: (s) => {
             invocationCount += 1;
             return withSeat0Hand(s, HAND_KANCHAN);
           },
         },
-        { id: 'b', caption: { title: '', body: '' } },
+        { id: 'b', caption: { title: BLANK, body: BLANK } },
       ],
     });
 
@@ -270,16 +272,16 @@ describe('useTutorial: setupBeforeStep hook', () => {
     const finalHook = vi.fn((s: GameState) => withSeat0Hand(s, HAND_KANCHAN));
     registerTestLesson({
       id: TEST_LESSON_ID,
-      title: 'test',
-      blurb: '',
+      title: BLANK,
+      blurb: BLANK,
       seed: 0,
       dealer: 0,
       botScripts: {},
       steps: [
-        { id: 'a', caption: { title: '', body: '' } },
+        { id: 'a', caption: { title: BLANK, body: BLANK } },
         {
           id: 'b',
-          caption: { title: '', body: '' },
+          caption: { title: BLANK, body: BLANK },
           setupBeforeStep: finalHook,
         },
       ],
@@ -308,15 +310,15 @@ describe('useTutorial: setupBeforeStep hook', () => {
     const hook = vi.fn((s: GameState) => s);
     registerTestLesson({
       id: TEST_LESSON_ID,
-      title: 'test',
-      blurb: '',
+      title: BLANK,
+      blurb: BLANK,
       seed: 0,
       dealer: 0,
       botScripts: {},
       steps: [
         {
           id: 'a',
-          caption: { title: '', body: '' },
+          caption: { title: BLANK, body: BLANK },
           setupBeforeStep: hook,
         },
       ],
@@ -332,17 +334,17 @@ describe('useTutorial: onlyDiscard', () => {
   const steps: Lesson['steps'] = [
     {
       id: 'discard',
-      caption: { title: '', body: '' },
-      onlyDiscard: { tile: makeTile(9), otherwise: 'not that one' },
+      caption: { title: BLANK, body: BLANK },
+      onlyDiscard: { tile: makeTile(9), otherwise: BLANK },
     },
-    { id: 'next', caption: { title: '', body: '' } },
+    { id: 'next', caption: { title: BLANK, body: BLANK } },
   ];
 
   it('refuses any other face until the right one, and anything goes outside the step', () => {
     registerTestLesson({
       id: TEST_LESSON_ID,
-      title: 'test',
-      blurb: '',
+      title: BLANK,
+      blurb: BLANK,
       seed: 0,
       dealer: 0,
       botScripts: {},

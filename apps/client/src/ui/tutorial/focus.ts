@@ -12,7 +12,7 @@ import type { TargetFocus, TutorialTargetId } from './types';
  * button, or the hand row when a shell has no such button.
  */
 export const TARGET_FOCUS: Partial<Record<TutorialTargetId, TargetFocus>> = {
-  'result-panel': { through: [{ text: 'View breakdown' }, { testId: 'winning-hand' }] },
+  'result-panel': { through: ['view-breakdown', 'winning-hand'] },
 };
 
 export function focusFor(

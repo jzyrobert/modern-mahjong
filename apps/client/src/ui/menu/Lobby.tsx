@@ -15,6 +15,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { Platform, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
+import { useTutorialMessages } from '../../i18n/tutorial';
 import { getDisplayName, setDisplayName } from '../../identity';
 import { listHeaders } from '../../replay/storage';
 import { useGame } from '../../state/game';
@@ -28,7 +29,7 @@ import { useRefusal } from '../useRefusal';
 import { useStableViewportHeight } from '../useStableViewportHeight';
 import { HeroBandSlot } from './HeroBandSlot';
 import { LearnMahjongCta, TileReferenceButton } from './LearnCtas';
-import { LessonGrid, LessonProgress, lessonProgressLabel, useLessonItems } from './LessonPicker';
+import { LessonGrid, LessonProgress, useLessonItems, useLessonProgressLabel } from './LessonPicker';
 import { LobbyBackdrop } from './LobbyBackdrop';
 import { BrandMark, IdentityPill, TitleBlock } from './LobbyHeader';
 import { LobbyPreview } from './LobbyPreview';
@@ -82,6 +83,8 @@ function DesktopLobby() {
   const setRoomNotice = useGame((s) => s.setRoomNotice);
   const lessons = useLessonItems();
   const completedCount = lessons.filter((l) => l.done).length;
+  const lessonProgressLabel = useLessonProgressLabel(completedCount, LESSON_ORDER.length);
+  const { guidedLessons } = useTutorialMessages();
   // Lazy initialiser — `getDisplayName()` reads from preferences.
   const [name, setName] = useState(() => getDisplayName());
   const [code, setCode] = useState('');
@@ -319,14 +322,14 @@ function DesktopLobby() {
   const tutorialCard = (
     <ModeCard
       title={t.tutorial}
-      subtitle={lessonProgressLabel(completedCount, LESSON_ORDER.length)}
+      subtitle={lessonProgressLabel}
       icon={<TutorialIcon color={MENU.text} />}
       style={GROW}
       testID="mode-tutorial"
     >
       <LearnMahjongCta />
       <View style={{ gap: 8, marginTop: 2 }}>
-        <Text style={TYPE.label}>Guided lessons</Text>
+        <Text style={TYPE.label}>{guidedLessons}</Text>
         <LessonProgress done={completedCount} total={LESSON_ORDER.length} />
         <LessonGrid items={lessons} onStart={(id) => transport.joinSoloTutorial(id)} columns={2} />
       </View>

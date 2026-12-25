@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { useI18n } from '../../i18n';
+import { useLessonText } from '../../i18n/tutorial';
 import { useTransport } from '../../net/transport-context';
 import { useRecorder } from '../../replay/recorder';
 import { useGame } from '../../state/game';
@@ -187,6 +188,7 @@ export function MenuRowsList({
   // restart hatch into the next-up lesson.
   const showTutorialRow = tutorialActive || tutorialsCompleted.length > 0;
   const tutorialTarget = nextLesson(tutorialsCompleted) ?? basicsLesson;
+  const tutorialTitle = useLessonText()(tutorialTarget.title);
   const [saveError, setSaveError] = useState(false);
 
   const onSaveMatch = () => {
@@ -255,8 +257,8 @@ export function MenuRowsList({
       {showTutorialRow ? (
         <MenuRow
           icon="tutorial"
-          title={tutorialActive ? m.restartTutorial : m.tutorial(tutorialTarget.title)}
-          hint={tutorialActive ? m.restartTutorialHint : m.tutorialHint(tutorialTarget.title)}
+          title={tutorialActive ? m.restartTutorial : m.tutorial(tutorialTitle)}
+          hint={tutorialActive ? m.restartTutorialHint : m.tutorialHint(tutorialTitle)}
           onPress={handle(onRestartTutorial)}
           theme={theme}
         />

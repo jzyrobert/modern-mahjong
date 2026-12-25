@@ -194,21 +194,8 @@ export function findFocusRect(
     return { left: b.left - origin.x, top: b.top - origin.y, width: b.width, height: b.height };
   };
   let through: HaloRect | null = null;
-  for (const c of focus.through) {
-    let el: HTMLElement | null = null;
-    if ('testId' in c) {
-      el = root.querySelector<HTMLElement>(`[data-testid="${c.testId}"]`);
-    } else {
-      for (const cand of Array.from(
-        root.querySelectorAll<HTMLElement>('[role="button"], div[dir="auto"]'),
-      )) {
-        if ((cand.textContent ?? '').trim() === c.text) {
-          el = cand;
-          break;
-        }
-      }
-    }
-    through = toRect(el);
+  for (const testId of focus.through) {
+    through = toRect(root.querySelector(`[data-testid="${testId}"]`));
     if (through) break;
   }
   return { through, from: toRect(root.firstElementChild) };

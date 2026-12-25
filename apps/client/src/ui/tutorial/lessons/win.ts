@@ -1,4 +1,5 @@
 import type { Lesson } from '../types';
+import { LESSON_COMPLETE } from './_shared';
 
 /**
  * Winning lesson — the user is dealt a hand that's already
@@ -21,8 +22,16 @@ import type { Lesson } from '../types';
  */
 export const winLesson: Lesson = {
   id: 'win',
-  title: 'Winning a hand',
-  blurb: 'Declare tsumo on a pre-built winning deal.',
+  title: {
+    en: 'Winning a hand',
+    'zh-HK': '怎樣食糊',
+    'zh-Hans': '怎么和牌',
+  },
+  blurb: {
+    en: 'Declare tsumo on a pre-built winning deal.',
+    'zh-HK': '起手就湊齊的牌，直接自摸食糊。',
+    'zh-Hans': '起手就凑齐的牌，直接自摸和牌。',
+  },
   seed: 174502,
   dealer: 0,
   // No bot scripts needed — the user wins on their first action
@@ -32,16 +41,33 @@ export const winLesson: Lesson = {
     {
       id: 'intro',
       caption: {
-        title: 'Winning a hand',
-        body: "You win mahjong by completing 4 sets and a pair, totalling 14 tiles. A 'set' is either three of a kind (peng) or three consecutive numbers in the same suit (chi).",
+        title: {
+          en: 'Winning a hand',
+          'zh-HK': '怎樣食糊',
+          'zh-Hans': '怎么和牌',
+        },
+        body: {
+          en: "You win mahjong by completing 4 sets and a pair, totalling 14 tiles. A 'set' is either three of a kind (peng) or three consecutive numbers in the same suit (chi).",
+          'zh-HK':
+            '湊齊四組牌加一對眼，一共 14 隻，就可以食糊。一組牌可以是三隻一樣的刻子，或者同一花色三隻連續的順子。',
+          'zh-Hans':
+            '凑齐四组牌加一对将，一共 14 张，就可以和牌。一组牌可以是三张一样的刻子，或者同一花色三张连续的顺子。',
+        },
       },
-      ctaLabel: 'Got it',
     },
     {
       id: 'declare',
       caption: {
-        title: "You're already winning!",
-        body: 'This deal is rigged — your hand is one of the rare 14-tile starts that\'s complete out of the box. Tap the "Declare win (tsumo)" button to call your win.',
+        title: {
+          en: "You're already winning!",
+          'zh-HK': '你已經可以食糊了！',
+          'zh-Hans': '你已经可以和牌了！',
+        },
+        body: {
+          en: 'This deal is rigged — your hand is one of the rare 14-tile starts that\'s complete out of the box. Tap the "Declare win (tsumo)" button to call your win.',
+          'zh-HK': '這副牌是特別安排的，起手 14 隻就已經湊齊，平時非常罕有。按「自摸食糊」就贏了。',
+          'zh-Hans': '这副牌是特别安排的，起手 14 张就已经凑齐，平时非常少见。点“自摸和牌”就赢了。',
+        },
       },
       targetId: 'tsumo-button',
       // Auto-advance once the hand resolves with seat 0 as winner.
@@ -52,10 +78,15 @@ export const winLesson: Lesson = {
     {
       id: 'complete',
       caption: {
-        title: 'Lesson complete!',
-        body: "That's a win, and the score panel lists its faan. Winning on your very first 14 tiles is 天糊, one of the rarest hands there is, so this one scores far more than most wins will.",
+        title: LESSON_COMPLETE,
+        body: {
+          en: "That's a win, and the score panel lists its faan. Winning on your very first 14 tiles is 天糊, one of the rarest hands there is, so this one scores far more than most wins will.",
+          'zh-HK':
+            '食糊了！計分板會列出每一項番數。起手 14 隻就食糊叫「天糊」，是最罕有的牌型之一，所以這一局的番數比平時高得多。',
+          'zh-Hans':
+            '和牌了！计分板会列出每一项番数。起手 14 张就和牌叫“天和”，是最罕见的牌型之一，所以这一局的番数比平时高得多。',
+        },
       },
-      ctaLabel: 'Done',
     },
   ],
 };

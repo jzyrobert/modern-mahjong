@@ -5,14 +5,16 @@ import { describe, expect, it } from 'vitest';
 
 const SRC = path.resolve(__dirname, '..');
 
-/** Components a player sees between the waiting room and the end of a match. */
+/** Components a player sees between the waiting room and the end of a match, and in the lessons. */
 const MATCH_FILES = fs
   .readdirSync(SRC, { recursive: true, encoding: 'utf8' })
-  .filter((file) => /^(ui\/match|three\/(core|table))\/.*\.tsx$|^ui\/[^/]+\.tsx$/.test(file))
+  .filter((file) =>
+    /^(ui\/(match|tutorial)|three\/(core|table))\/.*\.tsx$|^ui\/[^/]+\.tsx$/.test(file),
+  )
   .filter((file) => !/\.test\.tsx$/.test(file))
   // The menu's join and browse dialogs, which are open before there is a match.
   .filter((file) => !/^ui\/(BrowseLobbyModal|JoinLanModal)\.tsx$/.test(file))
-  .concat('ui/menu/LanInviteCard.tsx');
+  .concat('ui/menu/LanInviteCard.tsx', 'ui/menu/LessonPicker.tsx');
 
 /** A capitalised word, two words in a row, `(you)`, `LAN`, `45s`; `◆` stands for `${…}`. */
 const ENGLISH =

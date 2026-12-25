@@ -17,9 +17,8 @@ type TestGlobals = {
   };
 };
 
-/** Words that are the same in both languages, and the titles of the lessons, which are in English. */
-const SHARED =
-  /WebGL2|Wi-Fi|Modern Mahjong|English|Yaku|Esc|M 和 W|1M–9S、E\/S\/W\/N、C\/F\/B|^教學：.*|^開啟「.*/g;
+/** Words that are the same in both languages. */
+const SHARED = /WebGL2|Wi-Fi|Modern Mahjong|English|Yaku|Esc|M 和 W|1M–9S、E\/S\/W\/N、C\/F\/B/g;
 /** A word, or the code of a tile: `6m`, `Z`. */
 const ENGLISH = /[A-Za-z]{2,}|(?<![A-Za-z])(\d[mps]|[ESWNZFB])(?![A-Za-z])/;
 
@@ -146,3 +145,40 @@ for (const [renderer, width, height] of [
 
     expect(problems).toEqual([]);
   });
+
+test('classic: the lesson lists and a lesson in Chinese show no English', async ({ page }) => {
+  await page.setViewportSize({ width: 412, height: 906 });
+  await page.addInitScript(() => {
+    localStorage.setItem('mj.settings.v1', JSON.stringify({ locale: 'zh-HK', animations: false }));
+  });
+  await page.goto('/');
+  const lessons = page.getByTestId('mode-tutorial');
+  await expect(lessons).toContainText('0/14 課 · 輕觸選一課');
+  await lessons.click();
+  await expect(page.getByText('已完成 0/14 課 · 左右掃看更多')).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(lessons).toContainText('互動課程');
+  expect(await lessons.innerText()).not.toMatch(/[A-Za-z]/);
+
+  await page.getByRole('button', { name: '開始「計番入門」' }).click();
+  const next = page.getByTestId('tutorial-next');
+  await expect(next).toHaveText('知道了');
+  await next.click();
+  await expect(page.getByText('1 / 6 — 平糊（全部順子）')).toBeVisible();
+  // The ring ends at this button, which it has to find whatever the button says.
+  const breakdown = (await page.getByRole('button', { name: '檢視番種明細' }).boundingBox())!;
+  await expect
+    .poll(async () => {
+      const ring = await page.getByTestId('tutorial-halo').boundingBox();
+      return ring && Math.round(ring.y + ring.height - breakdown.y - breakdown.height);
+    })
+    .toBeGreaterThanOrEqual(0);
+  const problems: string[] = [];
+  while (await next.isVisible()) {
+    problems.push(...(await leftoverEnglish(page)));
+    await next.click();
+  }
+  await expect(page.getByRole('button', { name: '返回大廳' })).toBeVisible();
+  problems.push(...(await leftoverEnglish(page)));
+  expect(problems).toEqual([]);
+});

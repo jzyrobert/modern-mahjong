@@ -15,6 +15,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { Platform, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
+import { useTutorialMessages } from '../../i18n/tutorial';
 import { getDisplayName, setDisplayName } from '../../identity';
 import { listHeaders } from '../../replay/storage';
 import type { ReplayHeader } from '../../replay/types';
@@ -120,6 +121,7 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
   const setRoomNotice = useGame((s) => s.setRoomNotice);
   const lessons = useLessonItems();
   const completedCount = lessons.filter((l) => l.done).length;
+  const tm = useTutorialMessages();
   const [name, setName] = useState(() => getDisplayName());
   const [code, setCode] = useState('');
   const [inviteHint, setInviteHint] = useState<string | null>(null);
@@ -230,8 +232,8 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
     isLandscape,
   );
   const tutorialSubtitle = isLandscape
-    ? `${completedCount}/${LESSON_ORDER.length} lessons`
-    : `${completedCount}/${LESSON_ORDER.length} lessons · tap to pick one`;
+    ? tm.lessonCount(completedCount, LESSON_ORDER.length)
+    : tm.lessonCountPick(completedCount, LESSON_ORDER.length);
   const lanSubtitle = isLandscape ? 'Same Wi-Fi' : 'Same Wi-Fi · no accounts';
 
   const startLesson = (id: string) => {
@@ -242,7 +244,7 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
 
   const tutorialBody = (
     <View style={{ gap: 10 }}>
-      <Text style={TYPE.label}>Guided lessons</Text>
+      <Text style={TYPE.label}>{tm.guidedLessons}</Text>
       <LessonProgress done={completedCount} total={LESSON_ORDER.length} />
       <LessonRail items={lessons} onStart={startLesson} gutter={14} />
     </View>
@@ -466,7 +468,7 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
       >
         <View style={{ padding: 14, gap: 10 }}>
           <Text style={TYPE.cardSubtitle}>
-            {completedCount}/{LESSON_ORDER.length} lessons complete · tap a lesson to start
+            {tm.lessonCountStart(completedCount, LESSON_ORDER.length)}
           </Text>
           {tutorialBody}
         </View>
@@ -654,7 +656,7 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
                 <ExpandedCard
                   icon={<TutorialIcon color={MENU.text} size={18} />}
                   title={t.tutorial}
-                  subtitle={`${completedCount}/${LESSON_ORDER.length} complete · swipe for more`}
+                  subtitle={tm.lessonCountSwipe(completedCount, LESSON_ORDER.length)}
                   onCollapse={() => toggle('tutorial')}
                 >
                   {tutorialBody}

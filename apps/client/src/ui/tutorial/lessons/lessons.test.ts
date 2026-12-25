@@ -35,5 +35,8 @@ test('basics: the player rolls the highest total, as the caption says', () => {
     return a + b;
   });
   expect(totals[0]).toBeGreaterThan(Math.max(...totals.slice(1)));
-  expect(LESSONS.basics!.steps[0]!.caption.body).toContain(`You rolled ${totals[0]}`);
+  const { body } = LESSONS.basics!.steps[0]!.caption;
+  expect(body.en).toContain(`You rolled ${totals[0]},`);
+  expect(body['zh-HK']).toContain(`你擲出 ${totals[0]} 點`);
+  expect(body['zh-Hans']).toContain(`你掷出 ${totals[0]} 点`);
 });
