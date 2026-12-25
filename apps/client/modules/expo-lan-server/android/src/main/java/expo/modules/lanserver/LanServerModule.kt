@@ -21,6 +21,7 @@ import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.concurrent.thread
 
 /**
  * `LanServer` Expo native module — embeds a NanoHTTPD WebSocket
@@ -88,7 +89,7 @@ class LanServerModule : Module() {
       stopServer()
       val ctx = appContext.reactContext as Context
       val srv = WSDServer(port, wsPath, this@LanServerModule, ctx.assets)
-      srv.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false)
+      srv.start(READ_TIMEOUT_MS, false)
       server = srv
       val bound = srv.listeningPort
       val addresses = lanAddresses(ctx, bound)
@@ -310,6 +311,9 @@ class LanServerModule : Module() {
 
   companion object {
     private const val SERVICE_TYPE = "_modernmahjong._tcp."
+
+    /** Longest silence on a socket before NanoHTTPD drops it, WebSockets included. */
+    private const val READ_TIMEOUT_MS = 20_000
   }
 
   /**
@@ -403,6 +407,22 @@ private class WSDServer(
     return object : WebSocket(handshake) {
       override fun onOpen() {
         module.emitConnection(id, query, this)
+        keepAlive()
+      }
+
+      /**
+       * A player who is thinking sends nothing, but every WebSocket client answers pings by
+       * itself. The answers hold off the read timeout, so it only drops guests who are gone.
+       */
+      private fun keepAlive() = thread(isDaemon = true, name = "lan-ping-$id") {
+        try {
+          while (isOpen) {
+            Thread.sleep(PING_EVERY_MS)
+            ping(ByteArray(0))
+          }
+        } catch (_: IOException) {
+          // The socket closed; its reader reports that.
+        }
       }
 
       override fun onMessage(message: WebSocketFrame) {
@@ -612,5 +632,6 @@ private class WSDServer(
 
   companion object {
     private const val BUNDLE_ROOT = "lan-bundle"
+    private const val PING_EVERY_MS = 5_000L
   }
 }

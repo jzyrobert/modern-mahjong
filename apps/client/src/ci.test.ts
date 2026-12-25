@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -236,20 +237,26 @@ esac`,
     expect(run(step, [], { TAG: 'v0.1.1001' }).stdout).toBe('release edit v0.1.1001 --latest\n');
   });
 
-  describe('android-lifecycle-smoke.sh', () => {
-    // One second is plenty when the device answers at once.
-    const script = read('apps/client/scripts/android-lifecycle-smoke.sh').replace(
-      /wait_for_ui \d+/g,
-      'wait_for_ui 1',
-    );
+  describe('Android smoke scripts', () => {
+    /** A smoke script that gives a screen one second, which is plenty when the device answers at once. */
+    const script = (name: string) =>
+      read(`apps/client/scripts/${name}`).replace(/wait_for_ui \d+/g, 'wait_for_ui 1');
+
+    beforeEach(() => {
+      mkdirSync(join(dir, 'apps/client/scripts'), { recursive: true });
+      copyFileSync(
+        join(REPO_ROOT, 'apps/client/scripts/android-ui.sh'),
+        join(dir, 'apps/client/scripts/android-ui.sh'),
+      );
+    });
 
     /**
-     * A device that walks from the lobby into a match and shows `resumed`
-     * after a trip to the background. A busy screen makes `uiautomator dump`
-     * exit 0 without writing its file.
+     * A device whose screen shows one label, first `Object.keys(taps)[0]`. Tapping a label
+     * leads to the next one. A busy screen makes `uiautomator dump` exit 0 without writing its file.
      */
-    function smoke(resumed: { screen: string; busy: boolean }) {
-      writeFileSync(join(dir, 'screen'), 'Play vs bots');
+    function device(taps: Record<string, string>, onResume = ':') {
+      writeFileSync(join(dir, 'screen'), Object.keys(taps)[0]!);
+      const next = Object.entries(taps).map(([label, to]) => `'${label}') next='${to}' ;;`);
       fake(
         'adb',
         `file="$DIR/$(basename "\${!#}")"
@@ -260,41 +267,75 @@ case "$*" in
   'shell rm -f'*) rm -f "$file" ;;
   'shell uiautomator dump'*)
     if [ -e "$DIR/busy" ]; then echo 'ERROR: could not get idle state.' >&2
-    else echo "<node content-desc=\\"$(cat "$DIR/screen")\\" bounds=\\"[0,0][90,90]\\"/>" > "$file"; fi ;;
+    else echo "<node text=\\"$(cat "$DIR/screen")\\" content-desc=\\"$(cat "$DIR/screen")\\" bounds=\\"[0,0][90,90]\\"/>" > "$file"; fi ;;
   'shell screencap'*) echo png > "$file" ;;
   'pull '*) cp "$DIR/\${2##*/}" "$3" ;;
   'shell input tap'*)
-    case "$(cat "$DIR/screen")" in
-      'Play vs bots') next='Start match' ;;
-      *) next='Open menu' ;;
-    esac
+    case "$(cat "$DIR/screen")" in ${next.join(' ')} esac
     echo "$next" > "$DIR/screen" ;;
-  'shell am start'*)
-    echo '${resumed.screen}' > "$DIR/screen"
-    ${resumed.busy ? 'touch "$DIR/busy"' : ':'} ;;
+  'shell am start'*) ${onResume} ;;
 esac`,
       );
-      return run(script);
     }
 
-    test('passes when the match is still there', () => {
-      const { status, stdout } = smoke({ screen: 'Open menu', busy: false });
-      expect(stdout).toContain('Lifecycle smoke OK');
-      expect(status).toBe(0);
+    describe('android-lifecycle-smoke.sh', () => {
+      /** Plays from the lobby into a match, then shows `resumed` after a trip to the background. */
+      function smoke(resumed: { screen: string; busy: boolean }) {
+        device(
+          { 'Play vs bots': 'Start match', 'Start match': 'Open menu' },
+          `echo '${resumed.screen}' > "$DIR/screen"; ${resumed.busy ? 'touch "$DIR/busy"' : ':'}`,
+        );
+        return run(script('android-lifecycle-smoke.sh'));
+      }
+
+      test('passes when the match is still there', () => {
+        const { status, stdout } = smoke({ screen: 'Open menu', busy: false });
+        expect(stdout).toContain('Lifecycle smoke OK');
+        expect(status).toBe(0);
+      });
+
+      test('fails when the app is back in the lobby', () => {
+        const { status, stdout } = smoke({ screen: 'Play vs bots', busy: false });
+        expect(stdout).toContain('reset back to the main lobby');
+        expect(status).toBe(1);
+      });
+
+      test('never mistakes the dump from before the background trip for the resumed screen', () => {
+        const { status, stdout } = smoke({ screen: 'Play vs bots', busy: true });
+        expect(status).toBe(1);
+        expect(stdout).toContain('no UI dump: ERROR: could not get idle state.');
+        expect(stdout).toContain('did not restore');
+        expect(existsSync(join(dir, 'apps/client/lifecycle-smoke/03-resumed.xml'))).toBe(false);
+      });
     });
 
-    test('fails when the app is back in the lobby', () => {
-      const { status, stdout } = smoke({ screen: 'Play vs bots', busy: false });
-      expect(stdout).toContain('reset back to the main lobby');
-      expect(status).toBe(1);
-    });
+    describe('android-lan-host-smoke.sh', () => {
+      /** Hosts from a phone lobby. The guest probe exits with `guestStatus`. */
+      function smoke(hosting: string, guestStatus: number) {
+        device({ 'LAN / offline': 'Host LAN match', 'Host LAN match': hosting });
+        fake('node', `echo "$*" > "$DIR/guest"; exit ${guestStatus}`);
+        return run(script('android-lan-host-smoke.sh'));
+      }
 
-    test('never mistakes the dump from before the background trip for the resumed screen', () => {
-      const { status, stdout } = smoke({ screen: 'Play vs bots', busy: true });
-      expect(status).toBe(1);
-      expect(stdout).toContain('no UI dump: ERROR: could not get idle state.');
-      expect(stdout).toContain('did not restore');
-      expect(existsSync(join(dir, 'apps/client/lifecycle-smoke/03-resumed.xml'))).toBe(false);
+      test('hosts from the collapsed LAN row and passes when the guest stays', () => {
+        const { status, stdout } = smoke('Lobby', 0);
+        expect(stdout).toContain('LAN host smoke OK');
+        expect(status).toBe(0);
+        expect(readFileSync(join(dir, 'guest'), 'utf8')).toMatch(/lan-guest-probe\.mjs 7777 \d+/);
+      });
+
+      test('fails when the phone drops its guest', () => {
+        const { status, stdout } = smoke('Lobby', 1);
+        expect(stdout).toContain('did not keep its guest');
+        expect(status).toBe(1);
+      });
+
+      test('says why the phone could not host', () => {
+        const { status, stdout } = smoke('No LAN address found — are you on Wi-Fi?', 0);
+        expect(stdout).toContain('the device is not on Wi-Fi');
+        expect(status).toBe(1);
+        expect(existsSync(join(dir, 'guest'))).toBe(false);
+      });
     });
   });
 });

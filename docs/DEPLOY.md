@@ -364,7 +364,9 @@ until release time.
   using UIAutomator to drive Lobby → Solo waiting room → active mid-hand
   match, background with a `MODERATE` memory trim for 35 s, resume, and
   assert both zero fatal logcat crashes and that the active match UI
-  remained restored.
+  remained restored. `apps/client/scripts/android-lan-host-smoke.sh` then
+  hosts a LAN match on the same device, and a guest on the runner loads the
+  web client from it, stays silent for 30 s and must still get an answer.
 
 ### Android manifest notes (`apps/client/app.json`)
 
