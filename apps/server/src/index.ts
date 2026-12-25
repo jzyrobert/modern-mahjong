@@ -488,9 +488,15 @@ async function handleRequest(
       return jsonResponse({ error: 'match room unavailable' }, { status: 503 });
     }
     const partyEnv: Record<string, unknown> = { MatchRoom: env.MatchRoom };
+    // partyserver takes a connection's id from `?_pk=`, and a room can't reach
+    // either of two sockets that asked for the same one. Without the query it
+    // makes the id itself.
+    const url = new URL(req.url);
+    url.search = '';
     try {
       return (
-        (await routePartykitRequest(req, partyEnv)) ?? new Response('Not found', { status: 404 })
+        (await routePartykitRequest(new Request(url, req), partyEnv)) ??
+        new Response('Not found', { status: 404 })
       );
     } catch (e) {
       logEvent('error', 'party_route_failed', { requestId, roomCode, error: String(e) });

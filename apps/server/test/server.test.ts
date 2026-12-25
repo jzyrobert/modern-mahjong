@@ -2382,6 +2382,34 @@ describe('MatchRoom DO hardening & lifecycle', () => {
     expect(room.buildLobbySummary()?.hostName).toBe('Bob');
   });
 
+  it('keeps the match going when sending to one watcher fails', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const { room, addConn, backing } = await mountMatchRoom({ code: 'BRKEN' });
+      const host = addConn('cHost');
+      const say = (conn: FakeConn, msg: unknown) =>
+        room.onMessage(conn as never, JSON.stringify(msg));
+      const hello = { t: 'hello', displayName: 'Someone', matchCode: 'BRKEN' };
+      await say(host, { ...hello, playerId: 'pHost' });
+      for (const seat of [1, 2, 3]) await say(host, { t: 'seatBot', seat, kind: 'passive' });
+      const watcher = addConn('cWatcher');
+      await say(watcher, { ...hello, playerId: 'pWatcher', spectate: true });
+      watcher.send = () => {
+        throw new Error('socket is gone');
+      };
+
+      await say(host, { t: 'action', action: { t: 'startHand', seed: 1, dealer: 1 } });
+
+      expect(host.sent.at(-1)).toMatchObject({ t: 'delta', state: { phase: 'turn', turn: 1 } });
+      expect(backing.getAlarm()).toBeGreaterThan(Date.now());
+      const saved = backing.map.get('session-snapshot') as { handNo: number } | undefined;
+      expect(saved?.handNo).toBe(1);
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('socket_failed'));
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
   it('prunes per-socket rate-limiter buckets on onClose, onError, closeConnection, alarm, and onStart without leaking across ephemeral spectators', async () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     try {

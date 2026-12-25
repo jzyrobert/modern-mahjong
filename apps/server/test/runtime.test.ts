@@ -46,16 +46,14 @@ describe('worker in workerd', () => {
     expect(isValidMatchCode(body.matchCode)).toBe(true);
   });
 
-  it('seats a player who connects to a room, and lists the lobby', async () => {
-    const base = `127.0.0.1:${worker.port}`;
-    const ws = new WebSocket(`ws://${base}/parties/match-room/WRKRD`);
-    try {
-      const answer = new Promise<ServerMessage>((resolve, reject) => {
-        ws.addEventListener('error', () => reject(new Error('socket failed')));
-        ws.addEventListener('message', (ev) => {
-          const msg = JSON.parse(String(ev.data)) as ServerMessage;
-          if (msg.t === 'state' || msg.t === 'error') resolve(msg);
-        });
+  /** Say hello on a new socket and return the room's answer. */
+  async function enter(room: string, hello: Partial<ClientMessage & { t: 'hello' }>, query = '') {
+    const ws = new WebSocket(`ws://127.0.0.1:${worker.port}/parties/match-room/${room}${query}`);
+    const answer = await new Promise<ServerMessage>((resolve, reject) => {
+      ws.addEventListener('error', () => reject(new Error('socket failed')));
+      ws.addEventListener('message', (ev) => {
+        const msg = JSON.parse(String(ev.data)) as ServerMessage;
+        if (msg.t === 'state' || msg.t === 'error') resolve(msg);
       });
       ws.addEventListener('open', () =>
         ws.send(
@@ -64,15 +62,36 @@ describe('worker in workerd', () => {
             protocolVersion: PROTOCOL_VERSION,
             playerId: 'pHost',
             displayName: 'Host',
-            matchCode: 'WRKRD',
+            matchCode: room,
+            ...hello,
           } satisfies ClientMessage),
         ),
       );
-      expect(await answer).toMatchObject({ t: 'state', you: 0 });
+    });
+    return { ws, answer };
+  }
+
+  it('seats a player who connects to a room, and lists the lobby', async () => {
+    const { ws, answer } = await enter('WRKRD', {});
+    try {
+      expect(answer).toMatchObject({ t: 'state', you: 0 });
       const lobbies = await (await worker.fetch('/lobbies')).text();
       expect(lobbies).toContain('WRKRD');
     } finally {
       ws.close();
+    }
+  });
+
+  it('answers every socket, also when two ask for the same connection id', async () => {
+    const watch = (playerId: string) => enter('TWXNS', { playerId, spectate: true }, '?_pk=same');
+    const host = await enter('TWXNS', {});
+    const watchers = [await watch('pWatch1'), await watch('pWatch2')];
+    try {
+      for (const { answer } of watchers) {
+        expect(answer).toMatchObject({ t: 'state', you: 'spectator' });
+      }
+    } finally {
+      for (const { ws } of [host, ...watchers]) ws.close();
     }
   });
 });
