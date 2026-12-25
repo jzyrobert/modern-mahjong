@@ -45,7 +45,6 @@ export function ReplayShelf3D({ tileWidth }: ReplayShelf3DProps) {
         build={build}
         initialCamera={shelfCamera(width / height)}
         transparent
-        releaseContextOnUnmount
         rebuildKey={tileBack}
         maxDpr={dpr}
         minDpr={dpr}

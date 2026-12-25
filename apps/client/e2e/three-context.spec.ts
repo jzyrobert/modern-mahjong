@@ -1,0 +1,228 @@
+import type { Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import {
+  handTileBoxes,
+  setupThreeTableHooks,
+  startSolo,
+  waitForDealSettled,
+} from './_helpers-three-table';
+
+/**
+ * What happens to the 3D table when the browser takes its WebGL context away,
+ * never gives one, or is asked for one after another.
+ */
+setupThreeTableHooks();
+test.slow();
+
+type Probe = typeof globalThis & {
+  __contexts?: { gl: WebGL2RenderingContext; canvas: HTMLCanvasElement }[];
+  __loss?: WEBGL_lose_context | null;
+};
+
+const TABLE_CANVAS = '[data-testid="table-3d-scene"] canvas';
+
+function loseContext(page: Page): Promise<void> {
+  return page.locator(TABLE_CANVAS).evaluate((canvas) => {
+    const g = globalThis as Probe;
+    const gl = (canvas as HTMLCanvasElement).getContext('webgl2');
+    // Kept: a lost context no longer hands its extensions out.
+    g.__loss = gl?.getExtension('WEBGL_lose_context') ?? null;
+    g.__loss?.loseContext();
+  });
+}
+
+const restoreContext = (page: Page): Promise<void> =>
+  page.evaluate(() => (globalThis as Probe).__loss?.restoreContext());
+
+const veil = (page: Page) => page.getByText('Restoring table…');
+
+/**
+ * Mean brightness (0..255) of the screen over the user's hand: ivory tiles,
+ * a dark empty table, or the white of a canvas that has lost its context.
+ */
+async function handBrightness(page: Page): Promise<number> {
+  const boxes = await handTileBoxes(page);
+  const x = Math.min(...boxes.map((b) => b.x));
+  const right = Math.max(...boxes.map((b) => b.x + b.width));
+  const { y, height } = boxes[0]!;
+  const png = await page.screenshot({ clip: { x, y, width: right - x, height } });
+  return page.evaluate(
+    async (src) => {
+      const img = new Image();
+      img.src = src;
+      await img.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext('2d')!;
+      ctx.drawImage(img, 0, 0);
+      const { data } = ctx.getImageData(0, 0, img.width, img.height);
+      let sum = 0;
+      for (let i = 0; i < data.length; i += 4) sum += (data[i]! + data[i + 1]! + data[i + 2]!) / 3;
+      return sum / (data.length / 4);
+    },
+    `data:image/png;base64,${png.toString('base64')}`,
+  );
+}
+
+const drawCalls = (page: Page): Promise<number> =>
+  page.evaluate(() => globalThis.__MAHJONG_PERF__?.drawCalls ?? -1);
+
+/** The hand looks as bright as it did when the table was whole. */
+const expectHandDrawn = (page: Page, brightness: number, message: string) =>
+  expect
+    .poll(async () => Math.abs((await handBrightness(page)) - brightness), {
+      message,
+      timeout: 30_000,
+    })
+    .toBeLessThan(4);
+
+const savedRenderer = (page: Page): Promise<string | undefined> =>
+  page.evaluate(() => JSON.parse(localStorage.getItem('mj.settings.v1') ?? '{}').renderer);
+
+async function leaveMatch(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Open menu' }).first().click();
+  await page.getByRole('button', { name: 'Leave match' }).click();
+  await expect(page.getByRole('button', { name: 'Play vs bots' })).toBeVisible({ timeout: 20_000 });
+}
+
+test('a WebGL context that is lost and restored brings the whole table back', async ({ page }) => {
+  await startSolo(page, []);
+  await waitForDealSettled(page);
+  const tiles = await handBrightness(page);
+  const calls = await drawCalls(page);
+  expect(calls).toBeGreaterThan(5);
+
+  // Twice: the second restore rebuilds a table that was itself rebuilt.
+  for (const round of [1, 2]) {
+    await loseContext(page);
+    await expect(veil(page)).toBeVisible();
+    await restoreContext(page);
+    await expect(veil(page)).toBeHidden();
+    await expectHandDrawn(page, tiles, `hand after restore ${round}`);
+    await expect.poll(() => drawCalls(page), { timeout: 20_000 }).toBe(calls);
+  }
+
+  await page.getByTestId('own-hand-tile').first().click();
+  await expect(page.getByTestId('own-hand-tile')).toHaveCount(13, { timeout: 10_000 });
+  await expect(page.getByTestId('table-3d')).toBeVisible();
+});
+
+test('a table whose context was lost while it was off screen is built afresh', async ({ page }) => {
+  await startSolo(page, []);
+  await waitForDealSettled(page);
+  const tiles = await handBrightness(page);
+  const parked = await page.locator(TABLE_CANVAS).evaluateHandle((el) => {
+    const canvas = el as HTMLCanvasElement;
+    const gl = canvas.getContext('webgl2')!;
+    return { canvas, gl, loss: gl.getExtension('WEBGL_lose_context')! };
+  });
+  await leaveMatch(page);
+  await parked.evaluate(({ loss }) => loss.loseContext());
+
+  await page.getByRole('button', { name: 'Play vs bots' }).click();
+  await page.getByRole('button', { name: 'Start match' }).click();
+  await expect(page.getByTestId('own-hand-tile')).toHaveCount(14, { timeout: 20_000 });
+  await expectHandDrawn(page, tiles, 'hand in the second match');
+
+  // Should the browser hand the old context back, it is released again.
+  const revived = await parked.evaluate(async ({ canvas, gl, loss }) => {
+    const restored = new Promise((done) => canvas.addEventListener('webglcontextrestored', done));
+    loss.restoreContext();
+    await restored;
+    return !gl.isContextLost();
+  });
+  expect(revived).toBe(false);
+});
+
+test('a third lost context hands the match to the classic table and keeps the setting', async ({
+  page,
+}) => {
+  await startSolo(page, []);
+  await waitForDealSettled(page);
+  const setting = await savedRenderer(page);
+  for (let loss = 1; loss <= 2; loss++) {
+    await loseContext(page);
+    await expect(veil(page)).toBeVisible();
+    await restoreContext(page);
+    await expect(veil(page)).toBeHidden();
+  }
+  await loseContext(page);
+  await expect(page.getByTestId('table-3d')).toBeHidden({ timeout: 20_000 });
+  await expect(page.locator('canvas')).toHaveCount(0);
+
+  // The same hand goes on: its tiles are on screen and the turn is still ours.
+  await expect(page.getByTestId('own-hand-tile')).toHaveCount(14);
+  await page.getByTestId('own-hand-tile').first().click();
+  await expect
+    .poll(() =>
+      page.evaluate(() => globalThis.__MAHJONG_TEST_GET_STATE__?.().state?.hands[0].length),
+    )
+    .toBe(13);
+  expect(await savedRenderer(page)).toBe(setting);
+});
+
+test('a saved 3D choice shows the classic table in a browser without WebGL2', async ({ page }) => {
+  await page.addInitScript(() => {
+    globalThis.__MAHJONG_TEST_RENDERER__ = undefined;
+    localStorage.setItem('mj.settings.v1', JSON.stringify({ renderer: '3d' }));
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (
+      this: HTMLCanvasElement,
+      ...args: unknown[]
+    ) {
+      return String(args[0]).startsWith('webgl') ? null : Reflect.apply(getContext, this, args);
+    } as typeof getContext;
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Play vs bots' }).click();
+  await page.getByRole('button', { name: 'Start match' }).click();
+  await expect(page.getByTestId('own-hand-tile')).toHaveCount(14, { timeout: 20_000 });
+  await expect(page.getByTestId('own-hand-tile').first()).toBeVisible();
+  await expect(page.getByTestId('table-3d')).toHaveCount(0);
+  expect(await savedRenderer(page)).toBe('3d');
+});
+
+test('going back and forth between the menu and matches releases every WebGL context it is done with', async ({
+  page,
+}) => {
+  await page.clock.install();
+  await page.addInitScript(() => {
+    const contexts: NonNullable<Probe['__contexts']> = [];
+    (globalThis as Probe).__contexts = contexts;
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (
+      this: HTMLCanvasElement,
+      ...args: unknown[]
+    ) {
+      const ctx = Reflect.apply(getContext, this, args);
+      if (ctx instanceof WebGL2RenderingContext && !contexts.some((c) => c.gl === ctx)) {
+        contexts.push({ gl: ctx, canvas: this });
+      }
+      return ctx;
+    } as typeof getContext;
+  });
+  /** Contexts still holding graphics memory whose canvas has left the page. */
+  const abandoned = () =>
+    page.evaluate(
+      () =>
+        (globalThis as Probe).__contexts!.filter(
+          ({ gl, canvas }) => !canvas.isConnected && !gl.isContextLost(),
+        ).length,
+    );
+  const hero = page.locator('[data-testid="menu-3d-hero"] canvas');
+
+  await page.goto('/');
+  await expect(hero).toBeVisible({ timeout: 30_000 });
+  await startSolo(page, []);
+  await expect(page.locator(TABLE_CANVAS)).toBeVisible();
+  await expect.poll(abandoned, { message: 'the menu scene' }).toBe(0);
+
+  await leaveMatch(page);
+  await expect(hero).toBeVisible({ timeout: 30_000 });
+  // The table waits a while for the next match…
+  expect(await abandoned()).toBe(1);
+  // …and is let go when none comes.
+  await page.clock.fastForward(21_000);
+  await expect.poll(abandoned, { message: 'the parked table' }).toBe(0);
+});

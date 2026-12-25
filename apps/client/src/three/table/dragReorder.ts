@@ -15,7 +15,7 @@ export interface Pt {
 
 /** Pointer travel (CSS px) that turns a press into a drag. */
 export const DRAG_START_PX = 6;
-/** Touch: holding this long without moving also arms the drag. */
+/** Touch: holding this long without moving lifts the tile, ready to be carried. */
 export const DRAG_HOLD_MS = 180;
 /** Lift of the carried tile along its own up axis, world units. */
 export const DRAG_LIFT = 0.35;

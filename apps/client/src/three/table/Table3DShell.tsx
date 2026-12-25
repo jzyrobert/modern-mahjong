@@ -176,6 +176,8 @@ export interface Table3DShellProps {
   setPlayersOpen: (v: boolean) => void;
   menuOpen: boolean;
   setMenuOpen: (v: boolean) => void;
+  /** WebGL can't draw this table (any more) — the caller shows the classic one. */
+  onFatal: () => void;
 }
 
 declare global {
@@ -1357,6 +1359,7 @@ export function Table3DShell(props: Table3DShellProps) {
         // opening rolls open over a table that is already compiled.
         {...(tileSheet ? {} : { poolKey: TABLE_POOL_KEY })}
         testID="table-3d-scene"
+        onFatal={props.onFatal}
         {...(portrait && width <= PORTRAIT_SHARP_MAX_WIDTH ? { maxDpr: 2 } : {})}
       />
       {zoomed && landscape

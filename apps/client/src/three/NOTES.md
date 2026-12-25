@@ -282,7 +282,10 @@ before touching anything under `apps/client/src/three/`.
   (`layoutMeldStanding` / `placeStandingMelds`) sit on the hand's line
   with no claimed-tile step — under the 44° desktop camera a tile
   stepped toward the camera read as misplaced; only the flat opponents'
-  melds keep the turned-tile provenance rule. The phone held hand splits
+  melds keep the turned-tile provenance rule. A concealed kong
+  (`ConcealedGangView`) shows its owner one face on top of three backs, or
+  two faces between backs when standing; everyone else sees backs until the
+  hand is over, then all four faces. The phone held hand splits
   rows from the hand *with the drawn slot reserved*
   (`heldRowSplit(total, hasDrawn)`): a row never exceeds
   `HELD_ROW_UNITS` (7 tiles incl. the drawn one) and the back row holds

@@ -14,7 +14,7 @@ import {
   waitTiles,
 } from '@mahjong/game-logic';
 import { useRouter } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '../i18n';
@@ -22,7 +22,7 @@ import { playClaimChime, playTimerTick } from '../sound';
 import { isSeatHost, nameForSeat, useGame } from '../state/game';
 import { useTutorial } from '../state/tutorial';
 import { Table3DShell } from '../three/entry';
-import { resolveRenderer } from '../three/renderer';
+import { giveUpOnWebGL, resolveRenderer } from '../three/renderer';
 import { SceneErrorBoundary } from './ErrorBoundary';
 import { GhostButton, PrimaryButton } from './buttons';
 import { COLORS } from './colors';
@@ -114,6 +114,11 @@ export function Match() {
   // ARCHITECTURE.md §3. Resolved per render so the Settings toggle
   // swaps live; the resolver itself is cheap (cached WebGL probe).
   const use3D = resolveRenderer(settings.renderer) === '3d' && Table3DShell !== null;
+  const [, renderAgain] = useReducer((n: number) => n + 1, 0);
+  const onWebGLFatal = () => {
+    giveUpOnWebGL();
+    renderAgain();
+  };
   const seat = you !== null && you !== 'spectator' ? you : null;
   const isHost = isSeatHost(lobby, seat);
 
@@ -607,7 +612,7 @@ export function Match() {
         <SceneErrorBoundary
           onFallbackClassic={() => useGame.getState().setSettings({ renderer: 'classic' })}
         >
-          <Table3DShell {...sharedProps} />
+          <Table3DShell {...sharedProps} onFatal={onWebGLFatal} />
         </SceneErrorBoundary>
         {practiceHint}
       </>

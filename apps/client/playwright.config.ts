@@ -72,7 +72,7 @@ const SHARD_2_SPECS = [
   'dialog-escape.spec.ts',
   // Installing the web app, redeploying it and opening it offline.
   'offline.spec.ts',
-  // 3D menu (~64 s) + 3D replay (~54 s) + 3D table gameplay/drag/hints (~327 s).
+  // 3D menu (~64 s) + 3D replay (~54 s) + 3D table gameplay/drag/hints (~397 s).
   'three-menu.spec.ts',
   'three-replay.spec.ts',
   'three-table-gameplay.spec.ts',

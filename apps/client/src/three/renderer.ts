@@ -13,9 +13,10 @@ import { glRendererString, pickTier, readDeviceHints } from './core/quality';
  *   2. `?renderer=classic|3d` query param — manual override + the
  *      Lighthouse / smoke configs.
  *   3. The persisted `settings.renderer` (`auto` | `3d` | `classic`).
- *   4. `auto` → `'3d'` on web with a working WebGL2 context, else
- *      `'classic'`. Native is always `'classic'` (three needs a DOM
- *      canvas; `expo-gl` is out of scope for this pass).
+ *
+ * `auto` and `3d` both need web and a working WebGL2 context; without
+ * them every choice is `'classic'`. Native never has one (three needs a
+ * DOM canvas; `expo-gl` is out of scope for this pass).
  *
  * `core/quality` is a pure module (no `three` import), so pulling
  * `pickTier` in here keeps this file safe for universal code.
@@ -64,6 +65,14 @@ export function hasWebGL2(): boolean {
   return probeGL().webgl2;
 }
 
+/**
+ * Stop offering 3D for the rest of this page's life: the table's context could
+ * not be created, or kept getting lost. Leaves the saved setting alone.
+ */
+export function giveUpOnWebGL(): void {
+  glProbe = { webgl2: false, renderer: undefined };
+}
+
 /** Test seam — lets unit tests pin the probe without a DOM. */
 export function __setGLProbeForTests(value: GLProbe | null): void {
   glProbe = value;
@@ -95,14 +104,8 @@ export function rendererOverride(): { value: ResolvedRenderer; source: 'test' | 
 }
 
 export function resolveRenderer(setting: RendererChoice): ResolvedRenderer {
-  const test = globalThis.__MAHJONG_TEST_RENDERER__;
-  if (test === '3d' || test === 'classic') return test;
-  const q = queryOverride();
-  if (q) return q;
-  if (Platform.OS !== 'web') return 'classic';
-  if (setting === 'classic') return 'classic';
-  if (setting === '3d') return '3d';
-  return hasWebGL2() ? '3d' : 'classic';
+  const choice = rendererOverride()?.value ?? setting;
+  return choice !== 'classic' && hasWebGL2() ? '3d' : 'classic';
 }
 
 /**
