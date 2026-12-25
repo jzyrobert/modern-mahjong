@@ -157,12 +157,12 @@ export const openGangClaimLesson: Lesson = {
         },
       },
       targetId: 'claim-bar',
+      claim: 'gang',
       // Auto-advance once a `gang-exposed` meld lands in the user's
       // melds slot. Asserting the meld *kind* (rather than just the
       // length) distinguishes this lesson's open-gang outcome from
       // an accidental peng claim — the claim bar surfaces both
       // buttons when the user holds three of the discarded face.
-      claim: 'gang',
       completedWhen: (state) => state.melds[0].some((m) => m.kind === 'gang-exposed'),
     },
     {

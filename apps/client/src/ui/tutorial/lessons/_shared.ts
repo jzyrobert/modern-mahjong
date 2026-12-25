@@ -14,8 +14,8 @@ export const missedStep = (claim: NonNullable<LessonStep['claim']>): LessonStep 
   caption: {
     title: {
       en: 'That chance has gone',
-      'zh-HK': '機會過去了',
-      'zh-Hans': '机会过去了',
+      'zh-HK': '錯過了機會',
+      'zh-Hans': '错过了机会',
     },
     body: {
       en: ({ [claim]: { label } }) =>

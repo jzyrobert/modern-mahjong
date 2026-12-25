@@ -173,12 +173,12 @@ export const robbingKongLesson: Lesson = {
         },
       },
       targetId: 'claim-bar',
+      claim: 'hu',
       // Resolution check: the engine finalises the rob inside
       // `resolveAndApply` (declareWin chained with `robbingKong: true`).
       // `lastResult.kind === 'win'` + winner=0 + selfDraw=false is
       // the signature; the e2e spec asserts the 搶槓 entry shows up
       // in `lastResult.breakdown` for extra coverage.
-      claim: 'hu',
       completedWhen: (state) =>
         state.lastResult?.kind === 'win' &&
         state.lastResult.winner === 0 &&

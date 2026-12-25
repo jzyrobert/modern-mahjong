@@ -189,6 +189,7 @@ export const promotedGangLesson: Lesson = {
         },
       },
       targetId: 'claim-bar',
+      claim: 'peng',
       // Auto-advance once a peng meld lands in seat 0's melds. We
       // assert the meld *kind* (rather than just `length >= 1`) so
       // an accidental gang claim — surfaced by the same claim bar
@@ -197,7 +198,6 @@ export const promotedGangLesson: Lesson = {
       // short-circuit the rest of the lesson by giving the user a
       // gang outright; the seed eliminates this case but the kind
       // check documents the intent).
-      claim: 'peng',
       completedWhen: (state) => state.melds[0].some((m) => m.kind === 'peng'),
     },
     {

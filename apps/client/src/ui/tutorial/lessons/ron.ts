@@ -175,13 +175,13 @@ export const ronLesson: Lesson = {
         },
       },
       targetId: 'claim-bar',
+      claim: 'hu',
       // Auto-advance once the hand resolves with seat 0 as the winner
       // off a non-self-draw — i.e. a ron. The win lesson uses the
       // same `lastResult.kind === 'win' && winner === 0` predicate;
       // the extra `selfDraw === false` clause makes this strictly a
       // ron rather than a tsumo so the caption advance can't be
       // tripped by some other lesson code path.
-      claim: 'hu',
       completedWhen: (state) =>
         state.lastResult?.kind === 'win' &&
         state.lastResult.winner === 0 &&
