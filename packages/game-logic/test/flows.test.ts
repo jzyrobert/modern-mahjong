@@ -250,14 +250,9 @@ describe('engine — win-on-discard flow', () => {
   });
 
   it("declareClaim {kind:'hu'} resolves into a winning state in the same step (regression)", () => {
-    // Same setup as the test above, through the path every caller
-    // uses — `declareClaim {kind:'hu'}` rather than going
-    // straight to `declareWin`. The previous engine left the state at
-    // phase: 'turn' with the winner as turn-holder and waited for a
-    // follow-up `declareWin` that no caller (UI / server / solo /
-    // bot driver) ever issued, so the ClaimBar's "Win" button looked
-    // like it did nothing. `resolveAndApply` now finalizes the win in
-    // the same step.
+    // Same setup as the test above, through the path every caller uses.
+    // No caller sends a `declareWin` afterwards, so the claim alone has
+    // to finish the hand.
     const pool = new TilePool();
     const seat1Hand = pool.takeMany([
       suit('man', 1),

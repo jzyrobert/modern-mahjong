@@ -409,14 +409,12 @@ describe('strongBot — strategy, defense & benchmark', () => {
       vi.spyOn(gameLogic, 'gradeTenpaiHand'),
     ];
     const pick = strongBot.pickDiscard({ state, seat: 0 });
-    const searchCount = searches.reduce((sum, spy) => sum + spy.mock.calls.length, 0);
+    const calls = searches.map((spy) => spy.mock.calls.length);
     vi.restoreAllMocks();
 
     expect(pick).toBeDefined();
-    // 9 different tiles, up to 3 searches each. Playing out the 34 draws that can follow
-    // a discard would take over 300.
-    expect(searchCount).toBeGreaterThan(0);
-    expect(searchCount).toBeLessThan(9 * 5);
+    // The 14 tiles are 9 different ones, and no kind of search runs twice for any of them.
+    expect(Math.max(...calls)).toBe(9);
   });
 
   it('steers toward extendedYaku patterns (無字 / 一條龍) when extendedYaku is enabled', () => {
