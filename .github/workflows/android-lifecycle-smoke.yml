@@ -9,6 +9,10 @@ name: Android lifecycle smoke
 # this workflow is the missing real-WebView lifecycle leg of that
 # verification.
 #
+# The same APK then hosts a LAN match, and a guest on the runner checks
+# that the phone serves the web client and keeps a quiet guest connected.
+# Nothing else runs the Kotlin server in `apps/client/modules/expo-lan-server`.
+#
 # Runs:
 #   - on push to `main` for client / Expo-manifest changes (the
 #     smoke catches lifecycle regressions in the post-merge tree
@@ -33,6 +37,8 @@ on:
       - "apps/client/app/**"
       - "apps/client/src/**"
       - "apps/client/modules/**"
+      - "apps/client/scripts/android-*.sh"
+      - "apps/client/scripts/lan-guest-probe.mjs"
       - "pnpm-lock.yaml"
       - ".github/workflows/android-lifecycle-smoke.yml"
   workflow_dispatch:
@@ -117,7 +123,9 @@ jobs:
           force-avd-creation: false
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: bash apps/client/scripts/android-lifecycle-smoke.sh
+          script: |
+            bash apps/client/scripts/android-lifecycle-smoke.sh
+            bash apps/client/scripts/android-lan-host-smoke.sh
 
       - name: Upload smoke screenshots, UI dumps + logs
         if: always()
@@ -128,5 +136,8 @@ jobs:
             apps/client/lifecycle-smoke/*.png
             apps/client/lifecycle-smoke/*.xml
             apps/client/lifecycle-smoke/*.log
+            apps/client/lan-host-smoke/*.png
+            apps/client/lan-host-smoke/*.xml
+            apps/client/lan-host-smoke/*.log
           if-no-files-found: ignore
           retention-days: 14

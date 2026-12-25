@@ -14,9 +14,7 @@ import type { useTransport } from '../../net/transport-context';
 
 // Embedded NanoHTTPD port the host's LAN server listens on. Matches the
 // legacy LanServer convention so any prior copy-pasted URLs from the
-// mobile app keep working. The native module falls back to a free port
-// if 7777 is already taken — the resolved port is what we read back
-// from `start()`.
+// mobile app keep working. Hosting fails if another app holds the port.
 export const HOST_PORT = 7777;
 
 export type HostStatus = null | 'starting' | string;
