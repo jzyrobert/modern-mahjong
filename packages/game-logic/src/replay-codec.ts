@@ -267,7 +267,23 @@ function encodeTileCode(tile: Tile): CompactTileCode {
   return -(faceKey(tile) + 1);
 }
 
+/** The one object that stands for each tile code. */
+const decodedTiles = new Map<unknown, Tile>();
+
+/**
+ * Frames share their tiles: a long match names the same 136 tiles over and over,
+ * and a small hostile stream could otherwise unpack into gigabytes.
+ */
 function decodeTileCode(code: unknown): Tile {
+  let tile = decodedTiles.get(code);
+  if (!tile) {
+    tile = tileFromCode(code);
+    decodedTiles.set(code, tile);
+  }
+  return tile;
+}
+
+function tileFromCode(code: unknown): Tile {
   if (typeof code !== 'number' || !Number.isInteger(code)) {
     throw new Error(`decodeFrameDeltas: invalid tile code (${String(code)})`);
   }

@@ -1,22 +1,22 @@
 import { readFileSync } from 'node:fs';
+import { type CompactFrameStream, decodeFrameDeltas } from '@mahjong/game-logic';
 import { expect, test } from './_helpers';
 
 /**
  * End-to-end coverage for Wave 23 user-facing features (PR #541):
- *   1. Full Untrimmed Multi-Hand `.json` Replay Export → Import Round-Trip (`> 512 KiB`):
+ *   1. Import of a Multi-Hand `.json` File From an Older Version (`> 512 KiB`):
  *      seeds the deterministic 2-hand replay fixture (`seed: 5, hands: 2`) in `/replays`,
- *      exports via `download-local-replay`, verifies the untrimmed JSON exceeds `512 KiB`,
- *      wipes `localStorage`, imports the exact untrimmed buffer via `import-local-replay-file`
- *      (exercising the raised `8 MiB` cap), and verifies the replay restores cleanly with
- *      zero console or page errors.
+ *      exports via `download-local-replay`, rewrites the file with every frame in full,
+ *      wipes `localStorage`, imports the result via `import-local-replay-file`, and
+ *      verifies the replay restores cleanly with zero console or page errors.
  *   2. Interactive Scoring Pattern Explanations (`score-entry-explanation`):
  *      opens `/calculator?h=123m456p789sEEZZ%2BZ&selfDraw=1`, taps a breakdown row
  *      (`calc-score-entry-*`), verifies `aria-expanded="true"` and `score-entry-explanation`
  *      render cleanly, then taps again to collapse with zero console or page errors.
  */
 
-test.describe('Wave 23 features: 8 MiB untrimmed replay round-trip & scoring pattern explanations', () => {
-  test('full untrimmed 2-hand replay (>512 KiB) exports and re-imports cleanly via file chooser', async ({
+test.describe('Wave 23 features: older replay file import & scoring pattern explanations', () => {
+  test('2-hand replay file with every frame in full (>512 KiB) imports cleanly via file chooser', async ({
     page,
   }) => {
     const errors: string[] = [];
@@ -29,7 +29,6 @@ test.describe('Wave 23 features: 8 MiB untrimmed replay round-trip & scoring pat
     await page.goto('/replays');
     await expect(page.getByRole('heading', { name: 'Replays' })).toBeVisible({ timeout: 20_000 });
 
-    // Seed full 2-hand replay fixture so uncompressed JSON exceeds the old 512 KiB cap.
     await page.evaluate(() => {
       for (let i = localStorage.length - 1; i >= 0; i--) {
         const k = localStorage.key(i);
@@ -52,7 +51,14 @@ test.describe('Wave 23 features: 8 MiB untrimmed replay round-trip & scoring pat
     const downloadPath = await download.path();
     expect(downloadPath).toBeTruthy();
 
-    const replayBuffer = readFileSync(downloadPath!);
+    const { version, record, compactFrames } = JSON.parse(readFileSync(downloadPath!, 'utf-8')) as {
+      version: number;
+      record: object;
+      compactFrames: { stream: CompactFrameStream; meta: object[] };
+    };
+    const states = decodeFrameDeltas(compactFrames.stream);
+    const frames = compactFrames.meta.map((meta, i) => ({ ...meta, state: states[i] }));
+    const replayBuffer = Buffer.from(JSON.stringify({ version, record: { ...record, frames } }));
     expect(replayBuffer.byteLength).toBeGreaterThan(512 * 1024);
 
     // Wipe localStorage and reload so the library is empty before re-importing.
@@ -66,7 +72,6 @@ test.describe('Wave 23 features: 8 MiB untrimmed replay round-trip & scoring pat
     await expect(page.getByRole('heading', { name: 'Replays' })).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId('download-local-replay')).toHaveCount(0);
 
-    // Re-import the exact untrimmed >512 KiB buffer via the file picker.
     await page.getByRole('button', { name: 'Import replays' }).first().click();
     const fileImportBtn = page.getByTestId('import-local-replay-file');
     await expect(fileImportBtn).toBeVisible();

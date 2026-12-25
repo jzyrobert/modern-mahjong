@@ -16,8 +16,8 @@ interface ReplayImportModalProps {
 }
 
 /**
- * Paste-JSON import flow. The replay format is just `JSON.stringify` of
- * a `ReplayRecord`, so the user can copy it from one device's clipboard
+ * Paste-JSON import flow. An exported replay is plain JSON text
+ * (`serializeReplayEnvelope`), so the user can copy it from one device's clipboard
  * (via the export action), paste here on another, and import. A fresh
  * id is assigned on import so duplicates don't collide; a lightweight
  * envelope check covers the common malformed-paste case.
@@ -59,7 +59,7 @@ export function ReplayImportModal({ open, onClose, onImported }: ReplayImportMod
 
   const onImport = () => {
     setError(null);
-    const result = tryImportRecord(text, replayQuota);
+    const result = tryImportRecord(text, replayQuota, t.replaysImportCorruptCompactError);
     if (result.kind === 'ok') {
       setText('');
       onImported();

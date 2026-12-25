@@ -8,7 +8,9 @@ vi.mock('expo-clipboard', () => ({
   setStringAsync: (text: string) => setStringAsyncMock(text),
 }));
 
+import { encodeCloudReplayPayload } from './cloud';
 import { exportRecordToClipboard, tryImportRecord } from './exportImport';
+import { buildReplayFixture } from './fixture';
 import { listHeaders, loadRecord } from './storage';
 
 function makeRecord(overrides: Partial<ReplayRecord['header']> = {}): ReplayRecord {
@@ -83,6 +85,13 @@ describe('tryImportRecord', () => {
       expect(loadRecord(result.record.header.id)).not.toBeNull();
     }
     expect(listHeaders()).toHaveLength(1);
+  });
+
+  it('takes a replay in the compact form', () => {
+    const rec = buildReplayFixture({ hands: 1 });
+    const result = tryImportRecord(JSON.stringify(encodeCloudReplayPayload(rec)), 50);
+    expect(result.kind).toBe('ok');
+    expect(loadRecord(listHeaders()[0]!.id)?.frames).toEqual(rec.frames);
   });
 
   it('errors on malformed JSON', () => {

@@ -1,9 +1,12 @@
-import { decodeCloudReplayPayloadResult } from './cloud';
 import { type ImportResult, tryImportRecord } from './exportImport';
 import type { ReplayRecord } from './types';
 
-/** Maximum local `.json` replay file size accepted by file import (8 MiB). */
-export const MAX_LOCAL_REPLAY_IMPORT_BYTES = 8 * 1024 * 1024;
+/**
+ * Maximum local `.json` replay file size accepted by file import (100 MiB).
+ * Exports from older app versions hold every frame in full, which takes a long
+ * four-wind match past 80 MB.
+ */
+export const MAX_LOCAL_REPLAY_IMPORT_BYTES = 100 * 1024 * 1024;
 
 export interface ReplayImportErrorMessages {
   emptyError?: string | undefined;
@@ -46,7 +49,7 @@ export function validateReplayImportFileSize(
 
 /**
  * Validate size cap and import a replay JSON text payload (supporting both
- * legacy `'full'` envelopes and compact `'delta-v1'` cloud downloads) via
+ * `'delta-v1'` files and the `'full'` envelopes of older exports) via
  * `tryImportRecord`.
  */
 export function importReplayJsonText(
@@ -58,30 +61,11 @@ export function importReplayJsonText(
   if (!sizeCheck.ok) {
     return { kind: 'error', error: sizeCheck.error };
   }
-  try {
-    const parsed = JSON.parse(text) as unknown;
-    if (
-      parsed !== null &&
-      typeof parsed === 'object' &&
-      (parsed as { encoding?: unknown }).encoding === 'delta-v1'
-    ) {
-      const decoded = decodeCloudReplayPayloadResult(parsed);
-      if (!decoded.ok) {
-        return {
-          kind: 'error',
-          error: messages?.corruptCompactError ?? decoded.error,
-        };
-      }
-      return tryImportRecord(JSON.stringify({ version: 1, record: decoded.record }), quota);
-    }
-  } catch {
-    // Fall through to `tryImportRecord` which reports the JSON parse error cleanly.
-  }
-  return tryImportRecord(text, quota);
+  return tryImportRecord(text, quota, messages?.corruptCompactError);
 }
 
 /**
- * Open a browser file picker for `.json` replay files, enforce the 8 MiB cap,
+ * Open a browser file picker for `.json` replay files, enforce the size cap,
  * validate and save via `tryImportRecord`, and resolve with the imported record.
  */
 export function pickLocalReplayJsonFile(

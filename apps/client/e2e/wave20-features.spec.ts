@@ -6,7 +6,7 @@ import { expect, test } from './_helpers';
  *   1. One-Tap Local Replay `.json` Blob Download (`exportFile.ts` / `ReplayLibrary.tsx`):
  *      seeds a deterministic replay in `/replays`, clicks `download-local-replay`,
  *      captures `page.waitForEvent('download')`, and verifies the filename matches
- *      `mahjong-replay-*.json` and parses as a valid version-1 replay envelope with `frames`.
+ *      `mahjong-replay-*.json` and parses as a version-1 envelope with `delta-v1` frames.
  *   2. Replay Danger Card + Opponent Tenpai Pressure Meters (`ReplayDangerCard.tsx`):
  *      opens a seeded 2-hand replay in `/replays`, toggles `toggle-replay-danger`,
  *      scrubs to frames where opponents are close to winning and verifies the
@@ -71,12 +71,14 @@ test.describe('Wave 20 features: local replay .json download & opponent pressure
     const raw = readFileSync(filePath!, 'utf-8');
     const parsed = JSON.parse(raw) as {
       version?: number;
-      record?: { header?: { id?: string }; frames?: unknown[] };
+      encoding?: string;
+      record?: { header?: { id?: string } };
+      compactFrames?: { stream?: { deltas?: unknown[] } };
     };
     expect(parsed.version).toBe(1);
+    expect(parsed.encoding).toBe('delta-v1');
     expect(parsed.record?.header?.id).toBe('replay-fixture-5');
-    expect(Array.isArray(parsed.record?.frames)).toBe(true);
-    expect(parsed.record?.frames?.length ?? 0).toBeGreaterThan(0);
+    expect(parsed.compactFrames?.stream?.deltas?.length ?? 0).toBeGreaterThan(0);
 
     expect(errors).toEqual([]);
   });

@@ -2,6 +2,7 @@ import type { Event, GameState } from '@mahjong/game-logic';
 import type { PublicPlayer, StatsEvent } from '@mahjong/protocol';
 import { Platform } from 'react-native';
 import { getPlayerId, newRandomId } from '../identity';
+import { safeStorage } from '../safeStorage';
 import type { JoinInfo } from './join-info';
 import { resolveServerHost } from './server-host';
 
@@ -47,16 +48,15 @@ function send(event: StatsEvent): void {
   }
 }
 
-/** Once per UTC day per device: the daily-active-player row. */
+/**
+ * Once per UTC day per device: the daily-active-player row. A device that cannot
+ * remember having reported stays out, or every page load would count as a player.
+ */
 export function reportVisit(): void {
-  if (!enabled() || typeof localStorage === 'undefined') return;
+  if (!enabled()) return;
   const today = new Date().toISOString().slice(0, 10);
-  try {
-    if (localStorage.getItem(VISIT_KEY) === today) return;
-    localStorage.setItem(VISIT_KEY, today);
-  } catch {
-    return;
-  }
+  if (safeStorage.getItem(VISIT_KEY) === today) return;
+  if (!safeStorage.setItem(VISIT_KEY, today)) return;
   send({ k: 'visit', player: getPlayerId(), platform: platform() });
 }
 

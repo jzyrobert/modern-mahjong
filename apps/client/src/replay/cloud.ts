@@ -21,6 +21,7 @@ import {
 import { toHttpHost } from '../net/quick-match';
 import { saveReplayDeleteToken } from './deleteTokens';
 import type { ReplayFrame, ReplayRecord } from './types';
+import { unzipFrames, zipFrames } from './zippedFrames';
 
 export interface CompactReplayFrameMeta {
   seq: number;
@@ -192,12 +193,21 @@ export type CloudReplayDecodeResult =
   | { ok: true; record: ReplayRecord }
   | { ok: false; error: string };
 
+/** Most frames opened from a share link. A four-wind match with a 3-faan minimum has some 10,000. */
+export const MAX_SHARED_FRAMES = 20_000;
+
+/** Frame limit for the player's own files and library, which hold matches of any length. */
+export const UNLIMITED_FRAMES = Number.MAX_SAFE_INTEGER;
+
 /**
  * Transparently validate and decode either a `delta-v1` compact cloud replay
  * payload (via non-throwing `validateCompactFrameStream` before `decodeFrameDeltas`)
  * or a legacy `'full'` replay envelope back into a canonical `ReplayRecord`.
  */
-export function decodeCloudReplayPayloadResult(payload: unknown): CloudReplayDecodeResult {
+export function decodeCloudReplayPayloadResult(
+  payload: unknown,
+  maxFrames = MAX_SHARED_FRAMES,
+): CloudReplayDecodeResult {
   if (!isRecordObject(payload)) {
     return { ok: false, error: 'Shared replay payload is malformed.' };
   }
@@ -212,12 +222,17 @@ export function decodeCloudReplayPayloadResult(payload: unknown): CloudReplayDec
   }
 
   if (payload.encoding === 'delta-v1') {
-    const compact = payload.compactFrames;
+    let compact: unknown;
+    try {
+      compact = unzipFrames(payload.compactFrames);
+    } catch {
+      return { ok: false, error: 'Compact replay frames could not be unpacked.' };
+    }
     if (!isRecordObject(compact)) {
       return { ok: false, error: 'Compact replay payload is missing frame stream data.' };
     }
     const streamCandidate = isRecordObject(compact.stream) ? compact.stream : compact;
-    const validated = validateCompactFrameStream(streamCandidate, { maxFrames: REPLAY_MAX_FRAMES });
+    const validated = validateCompactFrameStream(streamCandidate, { maxFrames });
     if (!validated.ok) {
       return { ok: false, error: `Compact replay stream is invalid: ${validated.error}` };
     }
@@ -267,9 +282,9 @@ export function decodeCloudReplayPayload(payload: unknown): ReplayRecord | null 
 
 /**
  * Upload a saved replay to `POST /replays` using lossless `delta-v1` frame
- * compression and return a shareable `/replays?share=<id>` URL. Enforces
- * `REPLAY_MAX_BYTES` client-side before hitting the network so oversized
- * matches fail fast.
+ * compression and return a shareable `/replays?share=<id>` URL. A match too
+ * long for the server to read is sent with its frames zipped; one that is too
+ * long even then fails before hitting the network.
  */
 export async function uploadCloudReplay(
   record: ReplayRecord,
@@ -289,8 +304,17 @@ export async function uploadCloudReplay(
       record.header.handsPlayed === 1 ? '' : 's'
     }`;
   const payload = encodeCloudReplayPayload(record, title);
-  const body = JSON.stringify(payload);
-  if (utf8ByteLength(body) > REPLAY_MAX_BYTES) {
+  let body = JSON.stringify(payload);
+  let shareable =
+    record.frames.length <= REPLAY_MAX_FRAMES && utf8ByteLength(body) <= REPLAY_MAX_BYTES;
+  if (!shareable) {
+    const zipped = { ...payload, compactFrames: zipFrames(payload.compactFrames) };
+    body = JSON.stringify(zipped);
+    // The server doesn't look inside, so check that whoever gets the link can open it.
+    shareable =
+      utf8ByteLength(body) <= REPLAY_MAX_BYTES && decodeCloudReplayPayloadResult(zipped).ok;
+  }
+  if (!shareable) {
     return {
       ok: false,
       error: `Replay exceeds the ${Math.round(REPLAY_MAX_BYTES / 1024)} KB cloud share limit — use JSON Export instead.`,

@@ -1,6 +1,10 @@
 import { dropReplayPlayerIds } from '@mahjong/protocol';
 import { fromByteArray, toByteArray } from 'base64-js';
-import { Gunzip, gzipSync, strFromU8, strToU8 } from 'fflate';
+import { gzipSync, strFromU8, strToU8 } from 'fflate';
+import { safeStorage } from '../safeStorage';
+import { UNLIMITED_FRAMES, decodeCloudReplayPayloadResult } from './cloud';
+import { serializeReplayEnvelope } from './exportFile';
+import { gunzip } from './gunzip';
 import type { ReplayEnvelope, ReplayHeader, ReplayRecord } from './types';
 
 /**
@@ -12,77 +16,42 @@ import type { ReplayEnvelope, ReplayHeader, ReplayRecord } from './types';
  * library route can list ~50 entries without paying the cost of
  * deserialising every multi-megabyte frame array.
  *
- * Record payloads are gzip-compressed and base64-encoded (`mjgz1:...`)
- * using pure-JS `fflate` and `base64-js` so both web and Expo native
- * (Hermes + `expo-sqlite/localStorage/install`) stay well under web's
- * ~5–10 MB origin cap without Node-only APIs. Legacy raw JSON envelopes
- * are still read transparently.
+ * Record payloads are the `.json` export of the replay (`exportFile.ts`),
+ * gzip-compressed and base64-encoded (`mjgz2:...`) using pure-JS `fflate`
+ * and `base64-js`, which work on both web and Expo native (Hermes +
+ * `expo-sqlite/localStorage/install`). Two forms that older builds wrote
+ * are still read: gzipped whole frames (`mjgz1:...`) and raw JSON.
  *
- * Quota errors surface via `saveRecord` returning `false` so the caller
- * can show the user a "storage full — clear old replays" toast.
- * Quota-based pruning keeps the total bounded so steady-state usage
- * doesn't drift over.
+ * A browser gives the whole origin some 5 million characters. The replay
+ * quota bounds how many replays share them, and `saveRecord` refuses one
+ * that would crowd out everything else the app stores: it returns `false`
+ * so the caller can tell the player to delete old replays.
  */
 
 const INDEX_KEY = 'mj.replay.v1.index';
 const RECORD_PREFIX = 'mj.replay.v1.';
-const COMPRESSED_PREFIX = 'mjgz1:';
+const COMPRESSED_PREFIX = 'mjgz2:';
+const WHOLE_FRAMES_PREFIX = 'mjgz1:';
 
-function gunzipStreamed(bytes: Uint8Array): Uint8Array {
-  if (bytes.length < 18) {
-    throw new Error('Truncated gzip stream');
-  }
-  const chunks: Uint8Array[] = [];
-  let totalLen = 0;
-  let finalSeen = false;
-  const gunzip = new Gunzip((chunk, final) => {
-    if (chunk.length > 0) {
-      chunks.push(chunk);
-      totalLen += chunk.length;
-    }
-    if (final) {
-      finalSeen = true;
-    }
-  });
-  gunzip.push(bytes, true);
-  if (!finalSeen) {
-    throw new Error('Truncated gzip stream');
-  }
-  const expectedIsize = new DataView(
-    bytes.buffer,
-    bytes.byteOffset + bytes.length - 4,
-    4,
-  ).getUint32(0, true);
-  if (totalLen >>> 0 !== expectedIsize) {
-    throw new Error('Gzip size mismatch');
-  }
-  if (chunks.length === 1) {
-    return chunks[0]!;
-  }
-  const out = new Uint8Array(totalLen);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.length;
-  }
-  return out;
-}
+/** What replays leave free for settings, statistics and the running solo match. */
+const RESERVED_CHARS = 64 * 1024;
+const RESERVE_KEY = 'mj.replay.v1.reserve';
 
-function encodeEnvelope(envelope: ReplayEnvelope): string {
-  const json = JSON.stringify(envelope);
-  const compressed = gzipSync(strToU8(json));
+function encodeEnvelope(record: ReplayRecord): string {
+  const compressed = gzipSync(strToU8(serializeReplayEnvelope(record)));
   return `${COMPRESSED_PREFIX}${fromByteArray(compressed)}`;
 }
 
 function decodeEnvelope(raw: string): ReplayEnvelope | null {
-  const json = raw.startsWith(COMPRESSED_PREFIX)
-    ? strFromU8(gunzipStreamed(toByteArray(raw.slice(COMPRESSED_PREFIX.length))))
-    : raw;
-  const parsed = JSON.parse(json) as Partial<ReplayEnvelope>;
+  const prefix = [COMPRESSED_PREFIX, WHOLE_FRAMES_PREFIX].find((p) => raw.startsWith(p));
+  const json = prefix ? strFromU8(gunzip(toByteArray(raw.slice(prefix.length)))) : raw;
+  const parsed = JSON.parse(json) as Partial<ReplayEnvelope> & { encoding?: unknown };
   if (parsed.version !== 1 || !parsed.record || typeof parsed.record !== 'object') {
     return null;
   }
-  return parsed as ReplayEnvelope;
+  if (parsed.encoding !== 'delta-v1') return parsed as ReplayEnvelope;
+  const decoded = decodeCloudReplayPayloadResult(parsed, UNLIMITED_FRAMES);
+  return decoded.ok ? { version: 1, record: decoded.record } : null;
 }
 
 interface Index {
@@ -91,9 +60,8 @@ interface Index {
 }
 
 function readIndex(): Index {
-  if (typeof localStorage === 'undefined') return { version: 1, headers: [] };
   try {
-    const raw = localStorage.getItem(INDEX_KEY);
+    const raw = safeStorage.getItem(INDEX_KEY);
     if (!raw) return { version: 1, headers: [] };
     const parsed = JSON.parse(raw) as Partial<Index>;
     if (parsed.version !== 1 || !Array.isArray(parsed.headers)) {
@@ -106,13 +74,7 @@ function readIndex(): Index {
 }
 
 function writeIndex(index: Index): boolean {
-  if (typeof localStorage === 'undefined') return false;
-  try {
-    localStorage.setItem(INDEX_KEY, JSON.stringify(index));
-    return true;
-  } catch {
-    return false;
-  }
+  return safeStorage.setItem(INDEX_KEY, JSON.stringify(index));
 }
 
 function recordKey(id: string): string {
@@ -128,9 +90,8 @@ export function listHeaders(): ReplayHeader[] {
 }
 
 export function loadRecord(id: string): ReplayRecord | null {
-  if (typeof localStorage === 'undefined') return null;
   try {
-    const raw = localStorage.getItem(recordKey(id));
+    const raw = safeStorage.getItem(recordKey(id));
     if (!raw) return null;
     const parsed = decodeEnvelope(raw);
     // Records saved by older builds carry player ids that must not be exported or shared.
@@ -140,67 +101,74 @@ export function loadRecord(id: string): ReplayRecord | null {
   }
 }
 
-/**
- * Insert or update a record. On insert, prunes the oldest entries past
- * `quota`. Returns `false` when localStorage rejected the write
- * (typically web quota exceeded) so the caller can surface an error.
- */
-export function saveRecord(record: ReplayRecord, quota: number): boolean {
-  if (typeof localStorage === 'undefined') return false;
-  const envelope: ReplayEnvelope = { version: 1, record };
-  let payload: string;
-  try {
-    payload = encodeEnvelope(envelope);
-  } catch {
-    return false;
+/** Whether everything else the app stores still has room to be written. */
+function leavesReserve(): boolean {
+  const free = safeStorage.setItem(RESERVE_KEY, ' '.repeat(RESERVED_CHARS));
+  safeStorage.removeItem(RESERVE_KEY);
+  return free;
+}
+
+/** Re-save the oldest replay an older build stored in a larger form. False when none is left. */
+function shrinkOldReplay(): boolean {
+  for (const { id } of readIndex().headers.reverse()) {
+    const key = recordKey(id);
+    const raw = safeStorage.getItem(key);
+    if (!raw || raw.startsWith(COMPRESSED_PREFIX)) continue;
+    const record = loadRecord(id);
+    const smaller = record && encodeEnvelope(record);
+    if (smaller && smaller.length < raw.length && safeStorage.setItem(key, smaller)) return true;
   }
-  const index = readIndex();
-  const key = recordKey(record.header.id);
-  let previousPayload: string | null;
-  try {
-    previousPayload = localStorage.getItem(key);
-    localStorage.setItem(key, payload);
-  } catch {
-    return false;
-  }
-  const filtered = index.headers.filter((h) => h.id !== record.header.id);
-  filtered.unshift(record.header);
-  // Quota prune: drop oldest beyond the cap.
-  let pruned = filtered;
-  let toDrop: ReplayHeader[] = [];
-  if (filtered.length > quota) {
-    pruned = filtered.slice(0, quota);
-    toDrop = filtered.slice(quota);
-  }
-  if (!writeIndex({ version: 1, headers: pruned })) {
-    try {
-      if (previousPayload !== null) {
-        localStorage.setItem(key, previousPayload);
-      } else {
-        localStorage.removeItem(key);
-      }
-    } catch {
-      /* best-effort rollback */
-    }
-    return false;
-  }
-  for (const drop of toDrop) {
-    try {
-      localStorage.removeItem(recordKey(drop.id));
-    } catch {
-      /* silent — best-effort cleanup */
-    }
+  return false;
+}
+
+/** Try `write` until it succeeds, shrinking an old replay after each failure. */
+function makeRoomFor(write: () => boolean): boolean {
+  while (!write()) {
+    if (!shrinkOldReplay()) return false;
   }
   return true;
 }
 
-export function deleteRecord(id: string): void {
-  if (typeof localStorage === 'undefined') return;
+/** Free up the reserve in a store that older builds filled to the brim. */
+export function restoreReserve(): void {
+  makeRoomFor(leavesReserve);
+}
+
+/**
+ * Insert or update a record. On insert, prunes the oldest entries past
+ * `quota`. Returns `false`, with the library as it was, when there is no
+ * room for the replay so the caller can surface an error.
+ */
+export function saveRecord(record: ReplayRecord, quota: number): boolean {
+  let payload: string;
   try {
-    localStorage.removeItem(recordKey(id));
+    payload = encodeEnvelope(record);
   } catch {
-    /* silent */
+    return false;
   }
+  const { id } = record.header;
+  const headers = [record.header, ...readIndex().headers.filter((h) => h.id !== id)];
+  const dropped = headers.splice(quota).map((h) => recordKey(h.id));
+  const before = [recordKey(id), ...dropped, INDEX_KEY].map(
+    (key) => [key, safeStorage.getItem(key)] as const,
+  );
+  for (const key of dropped) safeStorage.removeItem(key);
+  const saved = makeRoomFor(
+    () =>
+      safeStorage.setItem(recordKey(id), payload) &&
+      writeIndex({ version: 1, headers }) &&
+      leavesReserve(),
+  );
+  if (saved) return true;
+  for (const [key, value] of before) {
+    if (value === null) safeStorage.removeItem(key);
+    else safeStorage.setItem(key, value);
+  }
+  return false;
+}
+
+export function deleteRecord(id: string): void {
+  safeStorage.removeItem(recordKey(id));
   const index = readIndex();
   const filtered = index.headers.filter((h) => h.id !== id);
   if (filtered.length !== index.headers.length) {
@@ -209,15 +177,7 @@ export function deleteRecord(id: string): void {
 }
 
 export function clearAll(): void {
-  if (typeof localStorage === 'undefined') return;
-  const index = readIndex();
-  for (const h of index.headers) {
-    try {
-      localStorage.removeItem(recordKey(h.id));
-    } catch {
-      /* silent */
-    }
-  }
+  for (const h of readIndex().headers) safeStorage.removeItem(recordKey(h.id));
   writeIndex({ version: 1, headers: [] });
 }
 
@@ -227,11 +187,10 @@ export function clearAll(): void {
  * show "12.4 MB used" without an O(M) JSON.parse pass.
  */
 export function approximateStorageBytes(): number {
-  if (typeof localStorage === 'undefined') return 0;
   const index = readIndex();
   let total = 0;
   for (const h of index.headers) {
-    const raw = localStorage.getItem(recordKey(h.id));
+    const raw = safeStorage.getItem(recordKey(h.id));
     if (raw) total += raw.length;
   }
   return total;

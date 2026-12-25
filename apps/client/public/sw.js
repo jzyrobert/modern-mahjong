@@ -1,147 +1,124 @@
 /* Modern Mahjong offline service worker.
  *
- * Strategy:
- *   - Immutable hashed bundles & static assets (/_expo/static/, /assets/, /icons/):
- *     cache-first, populated on first fetch.
- *   - HTML navigations (/, /learn, /tiles, /replays, /match?solo=1):
- *     network-first with cache fallback to exact path or "/" so offline solo
- *     play and tutorials continue to load cleanly.
- *   - Dynamic API & WebSocket paths (/parties/, /lobbies, /quick-match, /stats, /ws):
- *     bypassed completely (never cached).
+ * Installing downloads one whole build, so the app opens offline after a single
+ * visit and no page ever runs on a mix of two deploys:
+ *   - A build that can't be fetched whole doesn't install, and the one already
+ *     here carries on.
+ *   - A new build waits until every tab of the old one is closed, then deletes
+ *     the old files and takes over.
+ *   - Page loads ask the network first, so a reload gets the newest deploy.
+ *     Offline they open the newest build held here.
  */
 
-const STATIC_CACHE = 'mj-static-v3';
-const PAGE_CACHE = 'mj-pages-v3';
-const KNOWN_CACHES = [STATIC_CACHE, PAGE_CACHE];
-const PRECACHE_URLS = ['/', '/learn', '/tiles', '/puzzle', '/calculator', '/manifest.webmanifest'];
+// `scripts/build-sw.mjs` fills this in from the exported files. As it stands,
+// nothing matches it and the worker refuses to install.
+const BUILD = { id: 'unbuilt', files: [] };
 
-function isBypassPath(pathname) {
-  return (
-    pathname.startsWith('/parties/') ||
-    pathname.startsWith('/lobbies') ||
-    pathname.startsWith('/quick-match') ||
-    pathname.startsWith('/stats') ||
-    pathname === '/health' ||
-    pathname === '/ws' ||
-    pathname.startsWith('/ws/')
-  );
+const BUILD_PREFIX = 'mj-build-';
+const CACHE = BUILD_PREFIX + BUILD.id;
+
+/** Files Metro names by content hash: the same path always means the same bytes. */
+function isHashedFile(pathname) {
+  return pathname.startsWith('/_expo/static/') || pathname.startsWith('/assets/');
 }
 
-/**
- * Only cache full `200 OK` same-origin responses; `206 Partial Content`
- * responses have `res.ok === true` but throw `TypeError` in `cache.put()`.
- */
-function isCacheableResponse(res) {
-  return res.status === 200 && res.type === 'basic';
+/** Pages answers a path it doesn't know with the app's HTML and a 200. */
+function isFile(res) {
+  return res.ok && !(res.headers.get('Content-Type') || '').includes('text/html');
 }
 
-function isImmutableAsset(pathname) {
-  return (
-    pathname.startsWith('/_expo/static/') ||
-    pathname.startsWith('/assets/') ||
-    pathname.startsWith('/icons/')
-  );
+/** Copy a file into `cache`, from another build when one already holds it. */
+async function keepFile(cache, pathname) {
+  const held = await caches.match(pathname);
+  const res = held && isFile(held) ? held : await fetch(pathname);
+  if (!isFile(res)) throw new Error(`${pathname} is not on the server`);
+  await cache.put(pathname, res);
 }
 
-self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches
-      .open(PAGE_CACHE)
-      .then((cache) =>
-        Promise.allSettled(
-          PRECACHE_URLS.map((url) =>
-            fetch(url, { cache: 'no-cache' }).then((res) => {
-              if (isCacheableResponse(res)) {
-                return cache.put(url, res);
-              }
-              return undefined;
-            }),
-          ),
-        ),
-      )
-      .then(() => self.skipWaiting()),
+/** One page serves every route: the export writes the same HTML for all of them. */
+async function keepPage(cache) {
+  const page = await fetch('/', { cache: 'no-cache' });
+  const files = (await page.clone().text()).match(/\/_expo\/static\/[^"']+/g) || [];
+  if (files.length === 0 || !files.every((file) => BUILD.files.includes(file))) {
+    throw new Error('the page belongs to another deploy');
+  }
+  await cache.put('/', page);
+}
+
+async function install() {
+  const cache = await caches.open(CACHE);
+  await Promise.all(BUILD.files.map((file) => keepFile(cache, file)));
+  // Last, so that a cache with a page in it is always a whole build.
+  await keepPage(cache);
+
+  // Open tabs run on the oldest build here, or on the latest before this one if they
+  // were reloaded since. A tab left open for weeks would collect all those between.
+  const others = (await caches.keys()).filter(
+    (key) => key.startsWith(BUILD_PREFIX) && key !== CACHE,
   );
-});
+  await Promise.all(others.slice(1, -1).map((key) => caches.delete(key)));
+}
 
-self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches
-      .keys()
-      .then((keys) =>
-        Promise.all(
-          keys
-            .filter((k) => k.startsWith('mj-') && !KNOWN_CACHES.includes(k))
-            .map((k) => caches.delete(k)),
-        ),
-      )
-      .then(() => self.clients.claim()),
-  );
-});
+async function activate() {
+  const keys = await caches.keys(); // oldest first
+  const ours = keys.indexOf(CACHE);
+  for (const [i, key] of keys.entries()) {
+    // After ours comes a newer build still downloading, which has no page yet, or a
+    // whole one: a deploy that was rolled back to this build.
+    const downloading = i > ours && !(await caches.match('/', { cacheName: key }));
+    if (i !== ours && !downloading) await caches.delete(key);
+  }
+  await self.clients.claim();
+}
 
-self.addEventListener('fetch', (event) => {
-  const req = event.request;
-  if (req.method !== 'GET') return;
-
-  let url;
+async function openPage(request) {
   try {
-    url = new URL(req.url);
-  } catch {
-    return;
+    return await fetch(request);
+  } catch (offline) {
+    for (const cacheName of (await caches.keys()).reverse()) {
+      const page = await caches.match('/', { cacheName });
+      if (page) return page;
+    }
+    throw offline;
   }
-  if (url.origin !== self.location.origin) return;
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
-  if (isBypassPath(url.pathname)) return;
-  // Never cache same-origin JSON API requests (e.g. cloud `/replays` fetches).
-  if (req.mode !== 'navigate') {
-    const accept = req.headers.get('accept') || '';
-    if (accept.includes('application/json')) return;
-  }
+}
 
-  if (isImmutableAsset(url.pathname)) {
-    event.respondWith(
-      caches.open(STATIC_CACHE).then((cache) =>
-        cache.match(req).then((hit) => {
-          if (hit) return hit;
-          return fetch(req).then((res) => {
-            if (isCacheableResponse(res)) {
-              cache.put(req, res.clone());
-            }
-            return res;
-          });
-        }),
-      ),
-    );
-    return;
+/** Media elements ask for byte ranges, and some refuse to play a whole file sent in reply. */
+async function partOf(file, start, end) {
+  const bytes = await file.blob();
+  const last = Math.min(end, bytes.size - 1);
+  if (start > last) {
+    return new Response(null, {
+      status: 416,
+      headers: { 'Content-Range': `bytes */${bytes.size}` },
+    });
   }
+  return new Response(bytes.slice(start, last + 1), {
+    status: 206,
+    headers: {
+      'Accept-Ranges': 'bytes',
+      'Content-Length': String(last - start + 1),
+      'Content-Range': `bytes ${start}-${last}/${bytes.size}`,
+      'Content-Type': file.headers.get('Content-Type') || '',
+    },
+  });
+}
 
-  if (req.mode === 'navigate') {
-    event.respondWith(
-      caches.open(PAGE_CACHE).then((cache) =>
-        fetch(req)
-          .then((res) => {
-            if (isCacheableResponse(res)) {
-              cache.put(url.pathname, res.clone());
-            }
-            return res;
-          })
-          .catch(() =>
-            cache.match(url.pathname).then((hit) => hit || cache.match('/') || Response.error()),
-          ),
-      ),
-    );
-    return;
-  }
+async function openFile(request) {
+  const file = await caches.match(request.url);
+  if (!file) return fetch(request);
+  const range = /^bytes=(\d+)-(\d*)$/.exec(request.headers.get('Range') || '');
+  return range
+    ? partOf(file, Number(range[1]), range[2] ? Number(range[2]) : Number.POSITIVE_INFINITY)
+    : file;
+}
 
-  event.respondWith(
-    caches.open(PAGE_CACHE).then((cache) =>
-      fetch(req)
-        .then((res) => {
-          if (isCacheableResponse(res)) {
-            cache.put(req, res.clone());
-          }
-          return res;
-        })
-        .catch(() => cache.match(req).then((hit) => hit || Response.error())),
-    ),
-  );
+self.addEventListener('install', (event) => event.waitUntil(install()));
+self.addEventListener('activate', (event) => event.waitUntil(activate()));
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  const url = new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (request.mode === 'navigate') event.respondWith(openPage(request));
+  else if (isHashedFile(url.pathname)) event.respondWith(openFile(request));
 });

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
 import { DEFAULT_RULES, emptyState, encodeFrameDeltas, startHand } from '@mahjong/game-logic';
 import {
   REPLAY_ID_RE,
@@ -220,8 +221,8 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
     expect(await callReplays(env, '/other-path')).toBeNull();
   });
 
-  it('enforces 256 KiB streaming byte cap (413), accepts >128 KiB payloads, and returns 503 when D1 is unbound', async () => {
-    expect(REPLAY_MAX_BYTES).toBe(256 * 1024);
+  it('enforces 512 KiB streaming byte cap (413), accepts >256 KiB payloads, and returns 503 when D1 is unbound', async () => {
+    expect(REPLAY_MAX_BYTES).toBe(512 * 1024);
     expect(
       (
         await callReplays({}, '/replays', {
@@ -232,21 +233,21 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
     ).toBe(503);
     expect((await callReplays({}, '/replays/AbCdEf1234'))?.status).toBe(503);
 
-    // Valid ~160 KiB payload (above the old 128 KiB cap, below 256 KiB) succeeds with 201.
+    // A valid ~310 KiB payload succeeds with 201.
     const mediumEnvelope = sampleReplayEnvelope({
-      title: 'Medium 160 KiB Replay',
+      title: 'Medium 310 KiB Replay',
       record: {
         ...sampleReplayEnvelope().record,
         frames: Array.from({ length: 160 }, (_, seq) => ({
           seq,
           ts: seq * 100,
-          state: { phase: 'playing', pad: 'a'.repeat(950) },
+          state: { phase: 'playing', pad: 'a'.repeat(1900) },
           events: [],
         })),
       },
     });
     const mediumBody = JSON.stringify(mediumEnvelope);
-    expect(mediumBody.length).toBeGreaterThan(128 * 1024);
+    expect(mediumBody.length).toBeGreaterThan(256 * 1024);
     expect(mediumBody.length).toBeLessThan(REPLAY_MAX_BYTES);
     const mediumRes = await callReplays(env, '/replays', {
       method: 'POST',
@@ -259,7 +260,7 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
     const huge = 'x'.repeat(REPLAY_MAX_BYTES + 100);
     const tooLarge = await callReplays(env, '/replays', { method: 'POST', body: huge });
     expect(tooLarge?.status).toBe(413);
-    expect(await tooLarge!.json()).toEqual({ error: 'replay exceeds 256 KiB limit' });
+    expect(await tooLarge!.json()).toEqual({ error: 'replay exceeds 512 KiB limit' });
 
     // Oversized declared Content-Length header
     const tooLargeHeader = await callReplays(env, '/replays', {
@@ -268,7 +269,36 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
       body: '{}',
     });
     expect(tooLargeHeader?.status).toBe(413);
-    expect(await tooLargeHeader!.json()).toEqual({ error: 'replay exceeds 256 KiB limit' });
+    expect(await tooLargeHeader!.json()).toEqual({ error: 'replay exceeds 512 KiB limit' });
+  });
+
+  it('stores, lists and serves a replay whose frames are zipped, without reading them', async () => {
+    const frames = { stream: encodeFrameDeltas([emptyState(DEFAULT_RULES)]), meta: [] };
+    const compactFrames = { v: 2, gz: gzipSync(JSON.stringify(frames)).toString('base64') };
+    const created = await callReplays(env, '/replays', {
+      method: 'POST',
+      body: JSON.stringify({
+        version: 1,
+        title: 'Long Four-Wind Match',
+        encoding: 'delta-v1',
+        summary: { handsCount: 59, maxFaan: 8, mode: 'solo' },
+        compactFrames,
+        record: { ...sampleReplayEnvelope().record, frames: [] },
+      }),
+    });
+    expect(created?.status).toBe(201);
+    const { id } = (await created!.json()) as { id: string };
+
+    const { replays } = (await (await callReplays(env, '/replays'))!.json()) as {
+      replays: unknown[];
+    };
+    expect(replays).toEqual([
+      expect.objectContaining({ id, handsCount: 59, maxFaan: 8, mode: 'solo' }),
+    ]);
+    const opened = (await (await callReplays(env, `/replays/${id}`))!.json()) as {
+      payload: { compactFrames: unknown };
+    };
+    expect(opened.payload.compactFrames).toEqual(compactFrames);
   });
 
   it('prunes oldest rows past maxRows and stale rows past maxAgeMs', async () => {
@@ -1124,7 +1154,7 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
     expect(ctrlTitle?.status).toBe(400);
   });
 
-  it('deduplicates accidental double-click POST /replays within 15s per (IP, SHA-256) and bounds dedup memory at 500 keys', async () => {
+  it('deduplicates accidental double-click POST /replays within 15s per (IP, SHA-256)', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(20_000_000);
     resetReplayUploadDedupCache();
@@ -1197,8 +1227,12 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
     });
     expect(afterExpiry?.status).toBe(201);
     expect(((await afterExpiry!.json()) as { id: string }).id).not.toBe(firstData.id);
+  });
 
-    // 6. FIFO bound enforces REPLAY_UPLOAD_DEDUP_MAX_KEYS (500) ceiling.
+  it('bounds the memory of recent uploads', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(20_000_000);
+    resetReplayUploadDedupCache();
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     try {
       for (let i = 0; i < REPLAY_UPLOAD_DEDUP_MAX_KEYS + 20; i++) {
@@ -1209,11 +1243,13 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
         });
         expect(res?.status).toBe(201);
       }
-      expect(replayUploadDedupSize()).toBeLessThanOrEqual(REPLAY_UPLOAD_DEDUP_MAX_KEYS);
+      expect(replayUploadDedupSize()).toBe(REPLAY_UPLOAD_DEDUP_MAX_KEYS);
     } finally {
       logSpy.mockRestore();
     }
-  });
+    // Every upload hashes its body and writes a row; 520 of them outlast the
+    // default limit on a busy machine.
+  }, 60_000);
 
   it('stores delta-v1 compact replays verbatim and applies ?mode= & ?minFaan= filters identically across full and delta-v1 envelopes', async () => {
     vi.useFakeTimers();
@@ -1562,7 +1598,7 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
     });
     expect(deepRes?.status).toBe(400);
 
-    // Rejects oversized `compactFrames.d` (> 2000 items, even well under 256 KiB) with 400.
+    // Rejects oversized `compactFrames.d` (> 2000 items, even well under the byte cap) with 400.
     const oversizedD = Array.from({ length: 2001 }, () => ({}));
     const bigDRes = await callReplays(env, '/replays', {
       method: 'POST',

@@ -495,8 +495,8 @@ describe('protocol — cloudReplayUploadSchema', () => {
     );
     expect(cloudReplayUploadSchema.safeParse({ ...valid, version: 2 }).success).toBe(false);
 
-    // Size cap (256 KiB) & frame cap (<= REPLAY_MAX_FRAMES = 2000) and recursive prototype-pollution key rejection.
-    expect(REPLAY_MAX_BYTES).toBe(256 * 1024);
+    // Size cap (512 KiB) & frame cap (<= REPLAY_MAX_FRAMES = 2000) and recursive prototype-pollution key rejection.
+    expect(REPLAY_MAX_BYTES).toBe(512 * 1024);
     expect(REPLAY_MAX_FRAMES).toBe(2000);
     const tooManyFrames = Array.from({ length: REPLAY_MAX_FRAMES + 1 }, (_, i) => ({
       seq: i,

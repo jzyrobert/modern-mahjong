@@ -21,7 +21,6 @@ function storageKey(code: string): string {
 }
 
 function readSessionStorage(key: string): string | null {
-  if (typeof sessionStorage === 'undefined') return null;
   try {
     return sessionStorage.getItem(key);
   } catch {
@@ -30,16 +29,14 @@ function readSessionStorage(key: string): string | null {
 }
 
 function writeSessionStorage(key: string, value: string): void {
-  if (typeof sessionStorage === 'undefined') return;
   try {
     sessionStorage.setItem(key, value);
   } catch {
-    /* private mode / quota — memory map still holds it */
+    /* full, blocked or absent — memory map still holds it */
   }
 }
 
 function removeSessionStorage(key: string): void {
-  if (typeof sessionStorage === 'undefined') return;
   try {
     sessionStorage.removeItem(key);
   } catch {
@@ -80,7 +77,6 @@ export function clearAllReconnectTokens(): void {
     removeSessionStorage(storageKey(code));
   }
   memoryTokens.clear();
-  if (typeof sessionStorage === 'undefined') return;
   try {
     const toRemove: string[] = [];
     for (let i = 0; i < sessionStorage.length; i++) {

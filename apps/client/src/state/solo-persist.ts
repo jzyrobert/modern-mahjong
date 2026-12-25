@@ -1,5 +1,6 @@
 import type { GameState, Seat } from '@mahjong/game-logic';
 import type { MatchStats } from '@mahjong/match-session';
+import { safeStorage } from '../safeStorage';
 import type { LobbyState } from './game';
 
 /**
@@ -34,20 +35,13 @@ export interface SoloSnapshot {
 }
 
 export function saveSoloSnapshot(snap: Omit<SoloSnapshot, 'version'>): void {
-  if (typeof localStorage === 'undefined') return;
-  try {
-    const payload: SoloSnapshot = { version: 1, ...snap };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-  } catch {
-    // Storage full or disabled (private mode) — silent skip; reload
-    // recovery is best-effort.
-  }
+  const payload: SoloSnapshot = { version: 1, ...snap };
+  safeStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
 }
 
 export function readSoloSnapshot(): SoloSnapshot | null {
-  if (typeof localStorage === 'undefined') return null;
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = safeStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<SoloSnapshot>;
     if (parsed.version !== 1) return null;
@@ -59,10 +53,5 @@ export function readSoloSnapshot(): SoloSnapshot | null {
 }
 
 export function clearSoloSnapshot(): void {
-  if (typeof localStorage === 'undefined') return;
-  try {
-    localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    /* silent */
-  }
+  safeStorage.removeItem(STORAGE_KEY);
 }

@@ -19,8 +19,8 @@ export const PROTOCOL_VERSION = 1 as const;
 /** Maximum raw WebSocket frame size accepted by `MatchRoom` and `LanHostBridge`. */
 export const MAX_WS_MESSAGE_BYTES = 16_384;
 
-/** Maximum serialized cloud replay upload size (256 KiB). */
-export const REPLAY_MAX_BYTES = 256 * 1024;
+/** Maximum serialized cloud replay upload size (512 KiB). */
+export const REPLAY_MAX_BYTES = 512 * 1024;
 
 /** Maximum frame count permitted in a cloud replay upload. */
 export const REPLAY_MAX_FRAMES = 2_000;

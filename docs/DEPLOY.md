@@ -166,13 +166,14 @@ Worker endpoints & observability:
   `GET /replays?q=&mode=&minFaan=&sort=recent|views|faan&offset=&limit=` /
   `GET`, `HEAD` & `DELETE /replays/:id` / `GET` & `HEAD /replays/:id/meta` /
   `GET` & `HEAD /replays/:id/raw`
-  — cloud replay share links stored in D1 (256 KiB streaming
+  — cloud replay share links stored in D1 (512 KiB streaming
   cap supporting both legacy `full` and compact `delta-v1` envelopes with
   optional `summary` / `compactFrames` (strictly validated server-side via
-  `validateCompactFrameStream`) and D1 SQL `COALESCE` metadata extraction,
-  `REPLAY_MAX_FRAMES = 2_000` and recursive prototype-pollution
-  rejection, 24-byte URL-safe `deleteToken` issued once on `201` with
-  `SHA-256(deleteToken)` stored in `delete_token_hash` (never leaked on
+  `validateCompactFrameStream`; the client gzips the frames of a match too long
+  for that, `{ v: 2, gz }`, and they are stored unread) and D1 SQL
+  `COALESCE` metadata extraction, `REPLAY_MAX_FRAMES = 2_000` and recursive
+  prototype-pollution rejection, 24-byte URL-safe `deleteToken` issued once on
+  `201` with `SHA-256(deleteToken)` stored in `delete_token_hash` (never leaked on
   `200` dedup hits), authenticated
   `DELETE /replays/:id` via `X-Delete-Token` header with constant-time
   hash check (`401`/`403`/`404`/`429`/`503`) and dedup cache eviction,
@@ -391,6 +392,19 @@ Developer signing certs; the EAS local build flow we use for
 Android works on macOS too, but it's unwired in the current
 workflow. Until then, iOS dev is local-only via
 `pnpm --filter @mahjong/client ios` (Xcode required).
+
+## Offline copies of the web app
+
+After its first page load the app installs a service worker, `dist/sw.js`,
+which keeps one whole build on the device so that the app opens and plays solo
+matches offline. `export-web` writes that build's file list into it
+(`apps/client/scripts/build-sw.mjs`). Deploy what `export-web` wrote: after a
+bare `expo export` the worker refuses to install.
+
+- A page load asks the network first, so a deploy or rollback reaches players on
+  their next reload. The copy on the device is only opened when they are offline.
+- A tab keeps the files of the build it was opened with. They are deleted once
+  every tab of the app has been closed.
 
 ## Rolling back a bad deploy
 
