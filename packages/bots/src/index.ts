@@ -172,6 +172,16 @@ export const passiveBot: Bot = {
   },
 };
 
+/**
+ * Plays for a person who left or lost their connection. The hand is theirs, so
+ * it takes any win but never opens the hand, and discards what it just drew.
+ * To clients and snapshots it is a 'passive' bot like the Easy opponent.
+ */
+export const standInBot: Bot = {
+  ...passiveBot,
+  pickClaim: ({ state, seat }) => ({ kind: canDeclareWin(state, seat) ? 'hu' : 'pass' }),
+};
+
 export const bots: Record<BotKind, Bot> = {
   simple: simpleBot,
   heuristic: heuristicBot,
