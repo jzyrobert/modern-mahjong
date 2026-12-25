@@ -116,7 +116,7 @@ export function PuzzleScreen({ initialMode, initialCategory }: PuzzleStart) {
       testID="puzzle-screen"
     >
       <LobbyBackdrop scene={false} backs={false} glow={{ x: 0.5, y: 0.24 }} />
-      <SafeAreaView style={{ flex: 1 }} edges={['top', 'bottom']}>
+      <SafeAreaView style={{ flex: 1 }}>
         <ScrollView
           contentContainerStyle={{
             padding: compact ? 14 : 28,

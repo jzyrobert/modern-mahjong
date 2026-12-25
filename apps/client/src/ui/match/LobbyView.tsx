@@ -137,7 +137,7 @@ function DesktopLobbyView({
 
   return (
     <View style={{ flex: 1, backgroundColor: COLORS.cream }}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.cream }} edges={['top', 'bottom']}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.cream }}>
         <ScrollView
           style={{ flex: 1 }}
           contentContainerStyle={{

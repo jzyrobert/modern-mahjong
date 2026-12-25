@@ -314,7 +314,7 @@ export function ReplayLibrary() {
       {/* Empty shelf: no scattered backs (the shelf illustration is the
           focal object) and the warm glow aims at the centred card. */}
       <LobbyBackdrop scene={false} backs={!empty} glow={empty ? EMPTY_GLOW : undefined} />
-      <SafeAreaView style={{ flex: 1, backgroundColor: 'transparent' }} edges={['top', 'bottom']}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: 'transparent' }}>
         <ScrollView
           style={{ flex: 1 }}
           contentContainerStyle={{

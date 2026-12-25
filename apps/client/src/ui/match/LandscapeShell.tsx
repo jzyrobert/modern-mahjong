@@ -17,6 +17,7 @@ import { MeldStrip } from './MeldStrip';
 import {
   DenseOppRow,
   OPP_PLAYING_ORDER,
+  YOUR_TURN_BADGE_WIDTH_STACKED,
   YourHandActiveHalo,
   YourTurnBadge,
 } from './MobileShellShared';
@@ -307,20 +308,10 @@ export function LandscapeShell({
             gap: 8,
           }}
         >
-          {/* Left slot — YOUR TURN pill or empty spacer matched to the
-              compact sort picker on the right so the hand stays
-              centred on the row regardless of whether the pill is
-              showing. */}
-          {/* Left/right slot widths are 88px each — deliberately
-              narrower than `YOUR_TURN_BADGE_WIDTH` (160) so the
-              non-compact YourTurnBadge can overflow its slot if
-              needed without pushing the hand off-centre. The 88px
-              floor matches the compact SortPicker pill's outer
-              width on the right, so both sides reserve the same
-              space and the hand stays centred whether or not the
-              badge / picker has visible content. */}
-          <View style={{ minWidth: 88, alignItems: 'flex-start' }}>
-            {myTurn ? <YourTurnBadge needsDraw={needsDraw} /> : null}
+          {/* Both side slots are as wide as the badge, so the hand sits
+              centred and keeps its place and size when it comes and goes. */}
+          <View style={{ minWidth: YOUR_TURN_BADGE_WIDTH_STACKED, alignItems: 'flex-start' }}>
+            {myTurn ? <YourTurnBadge needsDraw={needsDraw} stacked /> : null}
           </View>
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
             <TutorialTarget id="own-hand">
@@ -340,7 +331,7 @@ export function LandscapeShell({
               </View>
             </TutorialTarget>
           </View>
-          <View style={{ minWidth: 88, alignItems: 'flex-end' }}>
+          <View style={{ minWidth: YOUR_TURN_BADGE_WIDTH_STACKED, alignItems: 'flex-end' }}>
             <SortPicker mode={sortMode} onChange={onSortModeChange} compact />
           </View>
         </View>

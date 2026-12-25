@@ -113,7 +113,7 @@ export default function ReplayDetail() {
   };
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.cream }} edges={['top', 'bottom']}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.cream }}>
       <PlaybackProvider record={record} initialCursor={initialCursor}>
         <View
           style={{
@@ -213,7 +213,6 @@ function NotFound({ onBack }: { onBack: () => void }) {
       <LobbyBackdrop scene={false} backs={false} glow={{ x: 0.5, y: 0.45 }} />
       <SafeAreaView
         style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}
-        edges={['top', 'bottom']}
       >
         <GlassCard
           hover={false}

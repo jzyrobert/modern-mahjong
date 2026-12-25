@@ -187,11 +187,7 @@ export function SpectatorView({
             onFatal={() => setWebglFailed(true)}
           />
         </View>
-        <SafeAreaView
-          style={{ flex: 1, justifyContent: 'space-between' }}
-          edges={['top', 'bottom']}
-          pointerEvents="box-none"
-        >
+        <SafeAreaView style={{ flex: 1, justifyContent: 'space-between' }} pointerEvents="box-none">
           <View pointerEvents="box-none">
             <ConnectionBanner
               status={connectionStatus}
@@ -226,7 +222,7 @@ export function SpectatorView({
 
   return (
     <View style={{ flex: 1, backgroundColor: felt.top }}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: felt.top }} edges={['top', 'bottom']}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: felt.top }}>
         <ConnectionBanner
           status={connectionStatus}
           isSolo={matchCode === 'SOLO'}

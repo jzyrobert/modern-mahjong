@@ -609,7 +609,14 @@ export function CourseScreen() {
   );
 
   return (
-    <View style={{ flex: 1, backgroundColor: MENU.void0 }}>
+    <View
+      style={{
+        flex: 1,
+        backgroundColor: MENU.void0,
+        paddingLeft: insets.left,
+        paddingRight: insets.right,
+      }}
+    >
       {header}
 
       {isDesktop ? (

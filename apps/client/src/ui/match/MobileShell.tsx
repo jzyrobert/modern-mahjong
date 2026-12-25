@@ -174,7 +174,7 @@ export function MobileShell(props: MobileShellProps) {
 
   return (
     <View style={{ flex: 1, backgroundColor: felt.top }}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: felt.top }} edges={['top', 'bottom']}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: felt.top }}>
         <ConnectionBanner
           status={connectionStatus}
           isSolo={matchCode === 'SOLO'}

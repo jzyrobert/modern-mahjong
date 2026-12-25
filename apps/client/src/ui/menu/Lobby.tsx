@@ -440,7 +440,7 @@ function DesktopLobby() {
   return (
     <View style={{ flex: 1, backgroundColor: MENU.void0 }}>
       <LobbyBackdrop />
-      <SafeAreaView style={{ flex: 1, backgroundColor: 'transparent' }} edges={['top', 'bottom']}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: 'transparent' }}>
         <ScrollView
           style={{ flex: 1, backgroundColor: 'transparent' }}
           contentContainerStyle={{ paddingBottom: 24 }}
