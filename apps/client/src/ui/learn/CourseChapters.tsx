@@ -1,8 +1,9 @@
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
+import { useLessonText } from '../../i18n/tutorial';
 import { CheckIcon } from '../menu/icons';
 import { HOVER_TRANSITION, MENU, TYPE } from '../menu/theme';
-import { STEPS } from './course';
+import { type CourseText, STEPS } from './course';
 
 interface CourseChaptersProps {
   currentIndex: number;
@@ -13,9 +14,9 @@ interface CourseChaptersProps {
 }
 
 interface ChapterGroup {
-  chapter: string;
+  chapter: CourseText;
   chapterNumber: number;
-  items: { index: number; id: string; title: string }[];
+  items: { index: number; id: string; title: CourseText }[];
 }
 
 function groupStepsByChapter(): ChapterGroup[] {
@@ -51,6 +52,7 @@ export function CourseChapters({
   onSelectFinish,
 }: CourseChaptersProps) {
   const { t } = useI18n();
+  const text = useLessonText();
   return (
     <ScrollView
       style={{ flex: 1 }}
@@ -58,9 +60,9 @@ export function CourseChapters({
       showsVerticalScrollIndicator={false}
     >
       {CHAPTER_GROUPS.map((group) => (
-        <View key={group.chapter} style={{ gap: 6 }}>
+        <View key={group.chapterNumber} style={{ gap: 6 }}>
           <Text style={[TYPE.label, { color: MENU.goldMuted, paddingHorizontal: 6 }]}>
-            {t.learnChapter(group.chapterNumber)} · {group.chapter}
+            {t.learnChapter(group.chapterNumber)} · {text(group.chapter)}
           </Text>
           <View style={{ gap: 4 }}>
             {group.items.map((item) => {
@@ -71,7 +73,7 @@ export function CourseChapters({
                   key={item.id}
                   testID={`course-step-${item.index}`}
                   accessibilityRole="button"
-                  accessibilityLabel={t.learnStep(item.index + 1, item.title, isDone)}
+                  accessibilityLabel={t.learnStep(item.index + 1, text(item.title), isDone)}
                   accessibilityState={{ selected: isCurrent }}
                   aria-current={isCurrent ? 'step' : undefined}
                   onPress={() => onSelectStep(item.index)}
@@ -138,7 +140,7 @@ export function CourseChapters({
                       },
                     ]}
                   >
-                    {item.title}
+                    {text(item.title)}
                   </Text>
                   {isCurrent ? (
                     <View

@@ -1,5 +1,5 @@
 import type { Locale, MessageCatalog } from '../../i18n';
-import { type CourseStep, STEPS } from './course';
+import { type CourseStep, type CourseText, STEPS } from './course';
 
 export interface CourseFinishProgress {
   completedCount: number;
@@ -8,7 +8,7 @@ export interface CourseFinishProgress {
   pct: number;
   allComplete: boolean;
   firstUnfinishedIndex: number;
-  nextUnfinishedTitle: string | null;
+  nextUnfinishedTitle: CourseText | null;
 }
 
 /** Summarize completion stats and first unfinished step for `CourseFinish`. */

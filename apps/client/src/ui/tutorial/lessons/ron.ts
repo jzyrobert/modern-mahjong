@@ -87,9 +87,9 @@ export const ronLesson: Lesson = {
         body: {
           en: "You can win by claiming an opponent's discard — it's called 'ron' (or just 'hu' for any win). When an opponent throws away the exact tile your hand is waiting on, the claim bar lights up with a gold Win button.",
           'zh-HK': ({ hu }) =>
-            `別人打出的牌也可以用來食糊，打出這隻牌的人就叫「出沖」。對手一打出你聽的那隻牌，就會彈出金色的「${hu.label}」按鈕。`,
+            `別人打出的牌也可以用來食糊，對方打出這隻牌，就叫「出沖」。對手一打出你聽的那隻牌，就會彈出金色的「${hu.label}」按鈕。`,
           'zh-Hans': ({ hu }) =>
-            `别人打出的牌也可以用来和牌，打出这张牌的人就叫“点炮”。对手一打出你听的那张牌，就会弹出金色的“${hu.label}”按钮。`,
+            `别人打出的牌也可以用来和牌，对方打出这张牌，就叫“点炮”。对手一打出你听的那张牌，就会弹出金色的“${hu.label}”按钮。`,
         },
       },
     },

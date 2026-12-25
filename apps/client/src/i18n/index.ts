@@ -1858,7 +1858,7 @@ const ZH_HANS: MessageCatalog = {
   learnSummaryLabel: '课程总结与指导牌局',
   learnNextUnfinished: (title) => `前往下一个未完成的步骤：${title}`,
   learnPairOf: (tile) => `一对${tile}`,
-  learnWaitShapes: ['两面', '嵌张', '边张'],
+  learnWaitShapes: ['两面听', '嵌张', '边张'],
   learnHonorShort: { E: '东风', S: '南风', W: '西风', N: '北风', Z: '红中', F: '发财', B: '白板' },
   learnCorrect: '回答正确',
   learnTryAgain: '再试一次 — 选择其他选项',

@@ -2,6 +2,7 @@ import type { Honor } from '@mahjong/game-logic';
 import { Text, View } from 'react-native';
 import { type I18n, useI18n } from '../../i18n';
 import { TILE_GUIDE } from '../../i18n/tileGuide';
+import { useLessonText } from '../../i18n/tutorial';
 import { Tile } from '../Tile';
 import { MENU, TYPE, glass } from '../menu/theme';
 import type { CourseStep } from './course';
@@ -64,7 +65,9 @@ function groupCaption(
   if (honors.length === 0 && suits.size === 1) {
     const only = Array.from(suits)[0];
     if (totalGroups >= 4 && group.length === 2 && group[1] && only) {
-      return `${first[1]}–${group[1][1]} ${suitFamily[only]}`;
+      return locale === 'en'
+        ? `${first[1]}–${group[1][1]} ${suitFamily[only]}`
+        : `${faceName(first)[0]}、${faceName(group[1])}`;
     }
     return only ? suitFamily[only] : '';
   }
@@ -93,6 +96,7 @@ function tileShortLabel(face: Face, singleSuit: boolean, faceName: (face: Face) 
  */
 export function CourseDiagram({ step, isDesktop, isLandscape, viewportWidth }: CourseDiagramProps) {
   const i18n = useI18n();
+  const text = useLessonText();
   if (step.groups.length === 0) return null;
 
   const isPictureDrill = step.choices.some((c) =>
@@ -176,7 +180,7 @@ export function CourseDiagram({ step, isDesktop, isLandscape, viewportWidth }: C
               },
             ]}
           >
-            {step.caption}
+            {text(step.caption)}
           </Text>
         ) : null}
       </View>
@@ -278,7 +282,7 @@ export function CourseDiagram({ step, isDesktop, isLandscape, viewportWidth }: C
             },
           ]}
         >
-          {step.caption}
+          {text(step.caption)}
         </Text>
       ) : null}
     </View>
