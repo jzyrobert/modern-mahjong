@@ -205,7 +205,8 @@ const EN = {
   guessDiscard: (frame: number) => `Frame ${frame}: tap which tile you would discard`,
   guessClaim: (frame: number, tile: string) => `Frame ${frame}: would you claim ${tile} or pass?`,
   guessTile: (tile: string) => `Guess discard ${tile}`,
-  guessCall: (kind: keyof ClaimTerms, _claims: ClaimTerms) => `Guess claim ${kind}`,
+  /** `kind` is the engine's word for the call, `call` the one on the button. */
+  guessCall: (kind: keyof ClaimTerms, _call: string) => `Guess claim ${kind}`,
   yourPick: (pick: string, grade: string) => `Your pick (${pick}): ${grade}`,
   shantenAndLive: (shanten: number, live: number) => ` · ${shanten}-shanten, ${live} live`,
   actualPlay: (play: string, grade: string, best: string) =>
@@ -217,6 +218,8 @@ const EN = {
 export type ReplayMessages = typeof EN;
 
 const HK = MATCH_MESSAGES['zh-HK'];
+const gangHK = (name: string, kind: GangKind) =>
+  `${name} ${{ concealed: '暗槓', promoted: '加槓', exposed: '明槓' }[kind]}`;
 
 const ZH_HK: ReplayMessages = {
   library: '回放庫',
@@ -290,7 +293,7 @@ const ZH_HK: ReplayMessages = {
 
   importTitle: '匯入回放',
   importBody:
-    '在下方貼上 JSON 格式的回放。從其他裝置或另一個安裝版本匯出的回放，只要引擎版本相同便可使用。',
+    '在下方貼上 JSON 格式的回放。從其他裝置或瀏覽器匯出的回放，只要引擎版本相同便可匯入。',
   pasteJson: '貼上回放 JSON',
   pasteFromClipboard: '從剪貼簿貼上',
   import: '匯入',
@@ -312,7 +315,7 @@ const ZH_HK: ReplayMessages = {
   notFound: '找不到回放',
   notFoundBody: '這條連結指向的回放已不在你的回放庫，可能已被刪除，或因超出儲存上限而自動移除。',
   reviewDecisions: '對局覆盤',
-  tableFallback: (name) => `未能啟動 3D 畫面，改為顯示${name}在這一步的手牌。`,
+  tableFallback: (name) => `未能啟動 3D 畫面，改為顯示 ${name} 在這一步的手牌。`,
   hand: (hand) => `第 ${hand} 局`,
   handShort: (hand) => `第 ${hand} 局`,
   roundAndHand: (wind, hand) => `${HK.windRound(wind)} · 第 ${hand} 局`,
@@ -340,10 +343,10 @@ const ZH_HK: ReplayMessages = {
   drawnGame: '流局',
   inProgress: '進行中',
   bookmark: {
-    'hand-start': (hand, dealer) => `第 ${hand} 局 — ${dealer}做莊`,
-    gang: (name, kind) => name + { concealed: '暗槓', promoted: '加槓', exposed: '明槓' }[kind],
-    'robbed-gang': (name, from, faan) => `${name}搶${from}的槓食糊 ${faan} 番`,
-    win: (name, faan, selfDraw) => `${name}食糊 ${faan} 番${selfDraw ? '（自摸）' : ''}`,
+    'hand-start': (hand, dealer) => `第 ${hand} 局 — ${dealer} 做莊`,
+    gang: gangHK,
+    'robbed-gang': (name, from, faan) => `${name} 搶 ${from} 的槓食糊 ${faan} 番`,
+    win: (name, faan, selfDraw) => `${name} 食糊 ${faan} 番${selfDraw ? '（自摸）' : ''}`,
     draw: '流局 — 牌牆已摸完',
   },
 
@@ -353,18 +356,18 @@ const ZH_HK: ReplayMessages = {
     handStarted: (seed) => `新一局開始（牌局編號 ${seed}）`,
     openingRolls: (everyone) => (everyone ? '擲骰定莊，四家都已擲骰' : '莊家擲骰開牌'),
     rulesUpdated: '規則已更新',
-    drew: (name) => `${name}摸了一隻牌`,
-    discarded: (name, tile) => `${name}打出${tile}`,
+    drew: (name) => `${name} 摸了一隻牌`,
+    discarded: (name, tile) => `${name} 打出 ${tile}`,
     claimsOpen: '等待各家決定',
     allPassed: '各家都過',
-    called: (name, kind, claims) => name + HK.logClaim(claims[kind]),
-    gang: (name, kind) => name + { concealed: '暗槓', promoted: '加槓', exposed: '明槓' }[kind],
-    won: (name, faan, selfDraw) => `${name}${HK.logWon(faan, selfDraw)}`,
+    called: (name, kind, claims) => `${name} ${HK.logClaim(claims[kind])}`,
+    gang: gangHK,
+    won: (name, faan, selfDraw) => `${name} ${HK.logWon(faan, selfDraw)}`,
     drawnGame: '流局，牌牆已摸完',
   },
 
   selectPlayer: '選擇要覆盤的玩家',
-  grade: { optimal: '最佳', good: '良好', inaccuracy: '欠準', mistake: '失誤' },
+  grade: { optimal: '最佳', good: '良好', inaccuracy: '欠佳', mistake: '失誤' },
   analyzed: (discards, claims) => `已分析 ${discards} 次捨牌 · ${claims} 次吃碰槓決定`,
   shanten: (shanten) => `${shanten} 向聽`,
   mistakes: (mistakes) => `失誤 ${mistakes} 次`,
@@ -375,8 +378,8 @@ const ZH_HK: ReplayMessages = {
   claimGraded: '評分結果：',
   guessDiscard: (frame) => `第 ${frame} 步：點選你會打出的牌`,
   guessClaim: (frame, tile) => `第 ${frame} 步：這隻${tile}，你要還是過？`,
-  guessTile: (tile) => `選擇打出${tile}`,
-  guessCall: (kind, claims) => `選擇${HK.logClaim(claims[kind])}`,
+  guessTile: (tile) => `選擇打出 ${tile}`,
+  guessCall: (_kind, call) => `選擇「${call}」`,
   yourPick: (pick, grade) => `你的選擇（${pick}）：${grade}`,
   shantenAndLive: (shanten, live) => ` · ${shanten} 向聽，${live} 隻有效牌`,
   actualPlay: (play, grade, best) => `實戰選擇：${play}（${grade}）· 最佳選擇：${best}`,
@@ -385,6 +388,8 @@ const ZH_HK: ReplayMessages = {
 };
 
 const HANS = MATCH_MESSAGES['zh-Hans'];
+const gangHans = (name: string, kind: GangKind) =>
+  `${name} ${{ concealed: '暗杠', promoted: '加杠', exposed: '明杠' }[kind]}`;
 
 const ZH_HANS: ReplayMessages = {
   library: '回放库',
@@ -458,7 +463,7 @@ const ZH_HANS: ReplayMessages = {
 
   importTitle: '导入回放',
   importBody:
-    '在下方粘贴 JSON 格式的回放。从其他设备或另一个安装版本导出的回放，只要引擎版本相同即可使用。',
+    '在下方粘贴 JSON 格式的回放。从其他设备或浏览器导出的回放，只要引擎版本相同即可导入。',
   pasteJson: '粘贴回放 JSON',
   pasteFromClipboard: '从剪贴板粘贴',
   import: '导入',
@@ -480,7 +485,7 @@ const ZH_HANS: ReplayMessages = {
   notFound: '找不到回放',
   notFoundBody: '这个链接指向的回放已不在你的回放库，可能已被删除，或因超出保存上限而自动移除。',
   reviewDecisions: '对局复盘',
-  tableFallback: (name) => `无法启动 3D 画面，改为显示${name}在这一步的手牌。`,
+  tableFallback: (name) => `无法启动 3D 画面，改为显示 ${name} 在这一步的手牌。`,
   hand: (hand) => `第 ${hand} 局`,
   handShort: (hand) => `第 ${hand} 局`,
   roundAndHand: (wind, hand) => `${HANS.windRound(wind)} · 第 ${hand} 局`,
@@ -508,10 +513,10 @@ const ZH_HANS: ReplayMessages = {
   drawnGame: '流局',
   inProgress: '进行中',
   bookmark: {
-    'hand-start': (hand, dealer) => `第 ${hand} 局 — ${dealer}坐庄`,
-    gang: (name, kind) => name + { concealed: '暗杠', promoted: '加杠', exposed: '明杠' }[kind],
-    'robbed-gang': (name, from, faan) => `${name}抢${from}的杠和牌 ${faan} 番`,
-    win: (name, faan, selfDraw) => `${name}和牌 ${faan} 番${selfDraw ? '（自摸）' : ''}`,
+    'hand-start': (hand, dealer) => `第 ${hand} 局 — ${dealer} 坐庄`,
+    gang: gangHans,
+    'robbed-gang': (name, from, faan) => `${name} 抢 ${from} 的杠和牌 ${faan} 番`,
+    win: (name, faan, selfDraw) => `${name} 和牌 ${faan} 番${selfDraw ? '（自摸）' : ''}`,
     draw: '流局 — 牌墙已摸完',
   },
 
@@ -521,18 +526,18 @@ const ZH_HANS: ReplayMessages = {
     handStarted: (seed) => `新一局开始（牌局编号 ${seed}）`,
     openingRolls: (everyone) => (everyone ? '掷骰定庄，四家都已掷骰' : '庄家掷骰开牌'),
     rulesUpdated: '规则已更新',
-    drew: (name) => `${name}摸了一张牌`,
-    discarded: (name, tile) => `${name}打出${tile}`,
+    drew: (name) => `${name} 摸了一张牌`,
+    discarded: (name, tile) => `${name} 打出 ${tile}`,
     claimsOpen: '等待各家决定',
     allPassed: '各家都过',
-    called: (name, kind, claims) => name + HANS.logClaim(claims[kind]),
-    gang: (name, kind) => name + { concealed: '暗杠', promoted: '加杠', exposed: '明杠' }[kind],
-    won: (name, faan, selfDraw) => `${name}${HANS.logWon(faan, selfDraw)}`,
+    called: (name, kind, claims) => `${name} ${HANS.logClaim(claims[kind])}`,
+    gang: gangHans,
+    won: (name, faan, selfDraw) => `${name} ${HANS.logWon(faan, selfDraw)}`,
     drawnGame: '流局，牌墙已摸完',
   },
 
   selectPlayer: '选择要复盘的玩家',
-  grade: { optimal: '最佳', good: '良好', inaccuracy: '欠准', mistake: '失误' },
+  grade: { optimal: '最佳', good: '良好', inaccuracy: '欠佳', mistake: '失误' },
   analyzed: (discards, claims) => `已分析 ${discards} 次舍牌 · ${claims} 次吃碰杠决定`,
   shanten: (shanten) => `${shanten} 向听`,
   mistakes: (mistakes) => `失误 ${mistakes} 次`,
@@ -543,8 +548,8 @@ const ZH_HANS: ReplayMessages = {
   claimGraded: '评分结果：',
   guessDiscard: (frame) => `第 ${frame} 步：点击你会打出的牌`,
   guessClaim: (frame, tile) => `第 ${frame} 步：这张${tile}，你要还是过？`,
-  guessTile: (tile) => `选择打出${tile}`,
-  guessCall: (kind, claims) => `选择${HANS.logClaim(claims[kind])}`,
+  guessTile: (tile) => `选择打出 ${tile}`,
+  guessCall: (_kind, call) => `选择“${call}”`,
   yourPick: (pick, grade) => `你的选择（${pick}）：${grade}`,
   shantenAndLive: (shanten, live) => ` · ${shanten} 向听，${live} 张有效牌`,
   actualPlay: (play, grade, best) => `实战选择：${play}（${grade}）· 最佳选择：${best}`,

@@ -567,6 +567,7 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                       </View>
                       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                         {guessClaimMove.legalClaims.map((kind) => {
+                          const call = formatClaimActionLabel({ kind } as Claim, locale);
                           const picked = guessedClaimKind === kind;
                           const isBest =
                             guessedClaimKind !== null &&
@@ -577,7 +578,7 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                               disabled={guessedClaimKind !== null}
                               onPress={() => setGuessedClaimKind(kind)}
                               accessibilityRole="button"
-                              accessibilityLabel={r.guessCall(kind, claims)}
+                              accessibilityLabel={r.guessCall(kind, call)}
                               style={{
                                 paddingHorizontal: 12,
                                 paddingVertical: 7,
@@ -598,7 +599,7 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                                   color: isBest ? '#6dd19c' : picked ? '#eb8f80' : G.text,
                                 }}
                               >
-                                {formatClaimActionLabel({ kind } as Claim, locale)}
+                                {call}
                               </Text>
                             </Pressable>
                           );

@@ -120,8 +120,8 @@ describe('deriveBookmarks', () => {
         players,
         locale,
       ).map((b) => b.label);
-    expect(labels('zh-HK')).toEqual(['第 1 局 — Bob做莊', 'Alice加槓', '流局 — 牌牆已摸完']);
-    expect(labels('zh-Hans', NO_PLAYERS)[0]).toBe('第 1 局 — 座位 2坐庄');
+    expect(labels('zh-HK')).toEqual(['第 1 局 — Bob 做莊', 'Alice 加槓', '流局 — 牌牆已摸完']);
+    expect(labels('zh-Hans', NO_PLAYERS)[0]).toBe('第 1 局 — 座位 2 坐庄');
   });
 
   it('points each bookmark at the seq of the frame that produced its event', () => {

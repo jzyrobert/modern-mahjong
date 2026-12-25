@@ -14,7 +14,8 @@ type Pillars = PlayerReportCard['pillars'];
 interface Words {
   comma: string;
   strength: (p: Pillars, waits: string) => Record<ReportCardPillarId, string>;
-  focus: (p: Pillars, waits: string) => Record<ReportCardPillarId, string>;
+  /** `mistakes` lists the `claimMistakes`, and is empty without any. */
+  focus: (p: Pillars, waits: string, mistakes: string) => Record<ReportCardPillarId, string>;
   claimMistakes: (p: Pillars['claims']) => [count: number, text: string][];
   nothingPlayed: { focus: string; drill: string };
   lowest: (p: Pillars, waits: string) => Record<ReportCardPillarId, string>;
@@ -34,9 +35,9 @@ const ZH_HK: Words = {
         : `${tenpai.handsPlayed} 局中 ${tenpai.handsReachedTenpai} 局叫糊`
     }${waits && `，多為${waits}`}）。`,
   }),
-  focus: ({ efficiency, defense, tenpai }, waits) => ({
+  focus: ({ efficiency, defense, tenpai }, waits, mistakes) => ({
     efficiency: `提高捨牌效率（準確率 ${efficiency.accuracyPct}%，失誤 ${efficiency.blunderCount} 次，每次捨牌平均增加 ${efficiency.avgShantenCost} 向聽）。`,
-    claims: '改善吃碰槓取捨：番數低時忍手，能叫到好糊才吃碰。',
+    claims: `改善吃碰槓取捨：番數低時忍手，能叫到好糊才吃碰${mistakes && `（${mistakes}）`}。`,
     defense: `留意對手的威脅（低危捨牌 ${defense.safeDiscardRatePct}%，打出高危牌 ${defense.highDangerDiscardsMade} 次，出沖 ${defense.dealInCount} 次）。`,
     tenpai: `爭取有效牌更多、番數更高的叫糊（${
       tenpai.gradedTenpaiEntries === 0
@@ -58,7 +59,7 @@ const ZH_HK: Words = {
   },
   lowest: ({ efficiency, claims, defense }, waits) => ({
     efficiency: `捨牌效率是你最弱的一環（準確率 ${efficiency.accuracyPct}%，每次捨牌平均增加 ${efficiency.avgShantenCost} 向聽）。練習叫糊判斷，保留更多有效牌。`,
-    claims: `吃碰槓取捨是你最弱的一環（準確率 ${claims.accuracyPct}%）。練習番子取捨，分清何時要叫、何時要過。`,
+    claims: `吃碰槓取捨是你最弱的一環（準確率 ${claims.accuracyPct}%）。練習番子取捨，分清何時該碰、何時該過。`,
     defense: `防守是你最弱的一環（受威脅時低危捨牌 ${defense.safeDiscardRatePct}%，${
       defense.highDangerDiscardsMade > 0
         ? `打出高危牌 ${defense.highDangerDiscardsMade} 次`
@@ -70,26 +71,26 @@ const ZH_HK: Words = {
   broke: {
     'broke-seven-pairs': (n) => `有 ${n} 次捨牌拆散了七對子的對子。練習七對子決策，學會保留對子。`,
     'broke-flush': (n) => `有 ${n} 次捨牌破壞了一色牌。練習做一色牌，先打出其他花色的牌。`,
-    'broke-value-pairs': (n) => `有 ${n} 次捨牌拆散了番子對。練習番子取捨，學會保留番子。`,
+    'broke-value-pairs': (n) => `有 ${n} 次捨牌拆散了番子對子。練習番子取捨，學會保留番子。`,
   },
 };
 
 const ZH_HANS: Words = {
   comma: '、',
   strength: ({ efficiency, claims, defense, tenpai }, waits) => ({
-    efficiency: `出牌很有效率（准确率 ${efficiency.accuracyPct}%，${efficiency.exactOptimalRatePct}% 是最佳选择）。`,
+    efficiency: `舍牌很有效率（准确率 ${efficiency.accuracyPct}%，${efficiency.exactOptimalRatePct}% 是最佳选择）。`,
     claims: `吃碰杠取舍得当（${claims.totalWindows} 次机会，准确率 ${claims.accuracyPct}%）。`,
-    defense: `受威胁时防守沉着（低危出牌 ${defense.safeDiscardRatePct}%，点炮 ${defense.dealInCount} 次）。`,
+    defense: `受威胁时防守沉着（低危舍牌 ${defense.safeDiscardRatePct}%，点炮 ${defense.dealInCount} 次）。`,
     tenpai: `听牌后表现出色（${
       tenpai.wins > 0
         ? `和牌 ${tenpai.wins} 次，平均 ${tenpai.avgFaan} 番`
         : `${tenpai.handsPlayed} 局中 ${tenpai.handsReachedTenpai} 局听牌`
     }${waits && `，多为${waits}`}）。`,
   }),
-  focus: ({ efficiency, defense, tenpai }, waits) => ({
-    efficiency: `提高出牌效率（准确率 ${efficiency.accuracyPct}%，失误 ${efficiency.blunderCount} 次，每次出牌平均增加 ${efficiency.avgShantenCost} 向听）。`,
-    claims: '改善吃碰杠取舍：番数低时先忍住，能听到好牌才吃碰。',
-    defense: `留意对手的威胁（低危出牌 ${defense.safeDiscardRatePct}%，打出高危牌 ${defense.highDangerDiscardsMade} 次，点炮 ${defense.dealInCount} 次）。`,
+  focus: ({ efficiency, defense, tenpai }, waits, mistakes) => ({
+    efficiency: `提高舍牌效率（准确率 ${efficiency.accuracyPct}%，失误 ${efficiency.blunderCount} 次，每次舍牌平均增加 ${efficiency.avgShantenCost} 向听）。`,
+    claims: `改善吃碰杠取舍：番数低时先忍住，能听到好牌才吃碰${mistakes && `（${mistakes}）`}。`,
+    defense: `留意对手的威胁（低危舍牌 ${defense.safeDiscardRatePct}%，打出高危牌 ${defense.highDangerDiscardsMade} 次，点炮 ${defense.dealInCount} 次）。`,
     tenpai: `争取有效牌更多、番数更高的听牌（${
       tenpai.gradedTenpaiEntries === 0
         ? `${tenpai.handsPlayed} 局都没能听牌`
@@ -109,9 +110,9 @@ const ZH_HANS: Words = {
     drill: '打完一局就能得到个人分析。先练习听牌判断，学会看懂手牌。',
   },
   lowest: ({ efficiency, claims, defense }, waits) => ({
-    efficiency: `出牌效率是你最弱的一环（准确率 ${efficiency.accuracyPct}%，每次出牌平均增加 ${efficiency.avgShantenCost} 向听）。练习听牌判断，保留更多有效牌。`,
-    claims: `吃碰杠取舍是你最弱的一环（准确率 ${claims.accuracyPct}%）。练习字牌取舍，分清何时该叫、何时该过。`,
-    defense: `防守是你最弱的一环（受威胁时低危出牌 ${defense.safeDiscardRatePct}%，${
+    efficiency: `舍牌效率是你最弱的一环（准确率 ${efficiency.accuracyPct}%，每次舍牌平均增加 ${efficiency.avgShantenCost} 向听）。练习听牌判断，保留更多有效牌。`,
+    claims: `吃碰杠取舍是你最弱的一环（准确率 ${claims.accuracyPct}%）。练习字牌取舍，分清何时该碰、何时该过。`,
+    defense: `防守是你最弱的一环（受威胁时低危舍牌 ${defense.safeDiscardRatePct}%，${
       defense.highDangerDiscardsMade > 0
         ? `打出高危牌 ${defense.highDangerDiscardsMade} 次`
         : `点炮 ${defense.dealInCount} 次`
@@ -120,9 +121,9 @@ const ZH_HANS: Words = {
   }),
   lowScoring: '听牌时番数达不到起和要求。练习做混一色和清一色，稳定取得番数。',
   broke: {
-    'broke-seven-pairs': (n) => `有 ${n} 次出牌拆散了七对子的对子。练习七对子决策，学会保留对子。`,
-    'broke-flush': (n) => `有 ${n} 次出牌破坏了一色牌。练习做一色牌，先打出其他花色的牌。`,
-    'broke-value-pairs': (n) => `有 ${n} 次出牌拆散了番牌对子。练习字牌取舍，学会保留番牌。`,
+    'broke-seven-pairs': (n) => `有 ${n} 次舍牌拆散了七对子的对子。练习七对子决策，学会保留对子。`,
+    'broke-flush': (n) => `有 ${n} 次舍牌破坏了一色牌。练习做一色牌，先打出其他花色的牌。`,
+    'broke-value-pairs': (n) => `有 ${n} 次舍牌拆散了番牌对子。练习字牌取舍，学会保留番牌。`,
   },
 };
 
@@ -138,12 +139,12 @@ export function reportCardText(card: PlayerReportCard, locale: Locale): ReportCa
   const { pillars, recommendedDrillCause: cause } = card;
   const { avgTenpaiGrade } = pillars.tenpai;
   const waits = avgTenpaiGrade ? formatTenpaiGradeLabel(avgTenpaiGrade, getMessages(locale)) : '';
-  const focus = words.focus(pillars, waits);
   const mistakes = words
     .claimMistakes(pillars.claims)
     .flatMap(([count, text]) => (count > 0 ? [text] : []))
     .join(words.comma);
-  if (mistakes) focus.claims = focus.claims.replace(/。$/, `（${mistakes}）。`);
+  const strength = words.strength(pillars, waits);
+  const focus = words.focus(pillars, waits, mistakes);
   let drillReason: string;
   switch (cause.kind) {
     case 'nothing-played':
@@ -159,7 +160,7 @@ export function reportCardText(card: PlayerReportCard, locale: Locale): ReportCa
       drillReason = words.broke[cause.kind](cause.discards);
   }
   return {
-    strengths: card.strengthPillars.map((id) => words.strength(pillars, waits)[id]),
+    strengths: card.strengthPillars.map((id) => strength[id]),
     focusAreas:
       cause.kind === 'nothing-played'
         ? [words.nothingPlayed.focus]

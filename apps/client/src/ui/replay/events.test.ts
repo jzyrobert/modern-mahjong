@@ -19,12 +19,12 @@ describe('describeEvent', () => {
 
   it('says it in the language of the app', () => {
     const tile = { kind: 'suit', suit: 'sou', rank: 2, copy: 0 } as const;
-    expect(describeFor({ t: 'discarded', seat: 0, tile }, 'zh-HK')).toBe('Siu Yin打出二索');
+    expect(describeFor({ t: 'discarded', seat: 0, tile }, 'zh-HK')).toBe('Siu Yin 打出 二索');
     expect(describeFor({ t: 'won', seat: 0, faan: 3, selfDraw: true }, 'zh-HK')).toMatch(
       /^Siu Yin.*自摸.*3 番/,
     );
     expect(describeFor({ t: 'gangDeclared', seat: 0, kind: 'concealed' }, 'zh-Hans')).toBe(
-      'Siu Yin暗杠',
+      'Siu Yin 暗杠',
     );
     expect(describeFor({ t: 'drawn-game' }, 'zh-Hans')).toMatch(/^流局/);
   });

@@ -10,8 +10,8 @@ const { bookmark: hans } = REPLAY_MESSAGES['zh-Hans'];
 describe('chapter results', () => {
   it.each([
     [en.win('Mei Ling', 1, true), 'Mei Ling wins · 1 faan', 'Mei Ling wins', ' 1 faan (self-draw)'],
-    [hk.win('美玲', 1, true), '美玲食糊 · 1 番', '美玲食糊', ' 1 番（自摸）'],
-    [hans.win('美玲', 8, false), '美玲和牌 · 8 番', '美玲和牌', ' 8 番'],
+    [hk.win('美玲', 1, true), '美玲 食糊 · 1 番', '美玲 食糊', ' 1 番（自摸）'],
+    [hans.win('美玲', 8, false), '美玲 和牌 · 8 番', '美玲 和牌', ' 8 番'],
   ])('keep the faan of "%s" when the name is cut', (label, short, head, faan) => {
     expect(shortChapterResult(label)).toBe(short);
     expect(splitChapterResult(label)).toEqual({ head, faan });

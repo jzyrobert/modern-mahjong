@@ -17,7 +17,7 @@ import type { ReplayBookmark, ReplayFrame, ReplayPlayerMeta } from './types';
  * the language of the app.
  */
 export function deriveBookmarks(
-  frames: ReplayFrame[],
+  frames: readonly ReplayFrame[],
   players: Record<Seat, ReplayPlayerMeta | null>,
   locale: Locale = 'en',
 ): ReplayBookmark[] {

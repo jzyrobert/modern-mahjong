@@ -4,6 +4,7 @@ import { Platform, Pressable, Text, View, type ViewStyle, useWindowDimensions } 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
 import { resolveServerHost } from '../../net/server-host';
+import { deriveBookmarks } from '../../replay/bookmarks';
 import { parseShareParam, triggerRawReplayDownload } from '../../replay/cloud';
 import { canDownloadLocalReplay, downloadLocalReplayJson } from '../../replay/exportFile';
 import { usePlayback } from '../../replay/playback';
@@ -111,7 +112,7 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
           downloadLocalReplayJson({
             header: playback.header,
             frames: [...playback.rawFrames],
-            bookmarks: [...playback.bookmarks],
+            bookmarks: deriveBookmarks(playback.rawFrames, playback.header.players),
           });
         }
       : undefined;
