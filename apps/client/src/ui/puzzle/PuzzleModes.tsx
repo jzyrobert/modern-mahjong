@@ -1,5 +1,4 @@
 import type { Tile as MTile } from '@mahjong/game-logic';
-import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, Text, View, useWindowDimensions } from 'react-native';
 import { useI18n } from '../../i18n';
@@ -13,6 +12,7 @@ import { Tile } from '../Tile';
 import { GlassButton } from '../menu/MenuButtons';
 import { CheckIcon, ChevronLeftIcon, DiceIcon, TrophyIcon } from '../menu/icons';
 import { HOVER_TRANSITION, MENU, TYPE, heading, webStyle } from '../menu/theme';
+import { useBackButton } from '../useGoBack';
 import { DailyResults } from './DailyResults';
 import { type Mode, practiceFor } from './puzzleNavigation';
 
@@ -29,7 +29,7 @@ export function PuzzleModes({
   onChange,
 }: { mode: Mode; dateKey: string; onChange: (mode: Mode) => void }) {
   const { t, locale } = useI18n();
-  const router = useRouter();
+  const back = useBackButton();
   const { width } = useWindowDimensions();
   const compact = width < 840;
   const streak = usePuzzleStreak((s) => s.streak);
@@ -62,9 +62,9 @@ export function PuzzleModes({
           size="sm"
           testID="puzzle-back-button"
           icon={<ChevronLeftIcon size={12} color={MENU.text2} />}
-          onPress={() => router.replace('/')}
+          onPress={back.onPress}
         >
-          {t.puzzleBackToLobby}
+          {back.label}
         </GlassButton>
         <View
           style={{

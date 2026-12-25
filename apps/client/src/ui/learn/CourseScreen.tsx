@@ -1,4 +1,4 @@
-import { usePathname, useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -11,6 +11,7 @@ import { GlassSheet } from '../menu/GlassSheet';
 import { GlassButton, GoldButton } from '../menu/MenuButtons';
 import { CheckIcon, ChevronLeftIcon } from '../menu/icons';
 import { HOVER_TRANSITION, MENU, TYPE, glass, heading } from '../menu/theme';
+import { useGoBack } from '../useGoBack';
 import { useIsLandscape } from '../useOrientation';
 import { CourseChapters } from './CourseChapters';
 import { CourseDiagram } from './CourseDiagram';
@@ -54,10 +55,6 @@ function getChapterNumber(stepIndex: number): number {
  */
 export function CourseScreen() {
   const router = useRouter();
-  const pathname = usePathname();
-  const pathnameRef = useRef(pathname);
-  pathnameRef.current = pathname;
-
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const landscapeHook = useIsLandscape();
@@ -82,7 +79,6 @@ export function CourseScreen() {
   const practiceScrollRef = useRef<ScrollView>(null);
   const shouldScrollFeedbackRef = useRef(false);
   const scrollRafRef = useRef<number | null>(null);
-  const routedRef = useRef(false);
 
   const cancelPendingFeedbackScroll = useCallback(() => {
     if (scrollRafRef.current !== null) {
@@ -93,29 +89,14 @@ export function CourseScreen() {
 
   useEffect(() => cancelPendingFeedbackScroll, [cancelPendingFeedbackScroll]);
 
-  // Route to /match?solo=1 when a guided hand starts from a direct /learn load.
-  // If Index (`app/index.tsx`) is mounted beneath `/learn` in the Stack, its
-  // effect runs on the same commit and unmounts `/learn`, cancelling this timer
-  // so `/match` never double-mounts.
-  useEffect(() => {
-    if (!gameState || routedRef.current) return;
-    if (pathnameRef.current !== '/learn') return;
-    const timer = setTimeout(() => {
-      if (routedRef.current) return;
-      if (pathnameRef.current !== '/learn') return;
-      routedRef.current = true;
-      router.replace('/match?solo=1');
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [gameState, router]);
+  // On a direct visit there is no lobby underneath to open the guided hand.
+  useFocusEffect(
+    useCallback(() => {
+      if (gameState) router.dismissTo('/match?solo=1');
+    }, [gameState, router]),
+  );
 
-  const handleBackToLobby = useCallback(() => {
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace('/');
-    }
-  }, [router]);
+  const handleBackToLobby = useGoBack('/');
 
   const handleOpenTiles = useCallback(() => {
     router.push('/tiles');

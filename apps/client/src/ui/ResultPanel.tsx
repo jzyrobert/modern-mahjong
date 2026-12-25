@@ -379,7 +379,9 @@ function WinningHand({
       testID="winning-hand"
       style={{ gap: 6, marginTop: 4 }}
     >
-      {melds.length > 0 ? <MeldStrip melds={melds} tileWidth={22} tileHeight={30} /> : null}
+      {melds.length > 0 ? (
+        <MeldStrip melds={melds} tileWidth={22} tileHeight={30} revealConcealed />
+      ) : null}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap, alignItems: 'center' }}>
         {groupedTiles.map(({ tile: t, groupStart }) => {
           // `sameTile` matches by id (suit/rank + copy), so only the

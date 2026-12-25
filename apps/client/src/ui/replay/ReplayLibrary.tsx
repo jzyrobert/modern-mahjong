@@ -2,7 +2,7 @@ import { SEATS, type Seat } from '@mahjong/game-logic';
 import type { Tile as MTile } from '@mahjong/game-logic';
 import type { CloudReplayListItem } from '@mahjong/protocol';
 import * as Clipboard from 'expo-clipboard';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Platform,
@@ -54,6 +54,7 @@ import { Reveal } from '../menu/Reveal';
 import { WindEmblem } from '../menu/WindEmblem';
 import { ChevronLeftIcon, ImportIcon, PlayIcon, TrashIcon } from '../menu/icons';
 import { HOVER_TRANSITION, MENU, TYPE, glass, heading } from '../menu/theme';
+import { useGoBack } from '../useGoBack';
 import { SEAT_WIND_GLYPH } from '../winds';
 import { ConfirmDeleteSheet } from './ConfirmDeleteSheet';
 import { ReplayImportModal } from './ReplayImportModal';
@@ -80,6 +81,7 @@ import { summarise, summaryLine } from './summary';
  */
 export function ReplayLibrary() {
   const router = useRouter();
+  const backToLobby = useGoBack('/');
   const { t, locale } = useI18n();
   const deleteCopy = getReplayDeleteCopy(locale);
   const [tab, setTab] = useState<'local' | 'community'>('local');
@@ -244,6 +246,8 @@ export function ReplayLibrary() {
     setHeaders(listHeaders());
     setStorageBytes(approximateStorageBytes());
   }, []);
+  // The player opens on top of this screen and can delete or save replays.
+  useFocusEffect(refresh);
   const onClearAllConfirmed = useCallback(() => {
     setConfirmClearOpen(false);
     clearAll();
@@ -326,7 +330,7 @@ export function ReplayLibrary() {
           <Hero
             count={headers.length}
             summary={summary}
-            onBack={() => router.replace('/')}
+            onBack={backToLobby}
             onImport={() => setImportOpen(true)}
           />
           <Reveal index={0} style={{ paddingHorizontal: 20 }}>

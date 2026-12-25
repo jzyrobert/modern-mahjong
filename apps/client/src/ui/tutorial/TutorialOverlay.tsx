@@ -1936,7 +1936,7 @@ function CompletionPrompt({ lessonId }: { lessonId: string }) {
   const onLeaveToLobby = () => {
     dismissCompletion();
     transport.leave();
-    router.replace('/');
+    router.dismissTo('/');
   };
 
   return (

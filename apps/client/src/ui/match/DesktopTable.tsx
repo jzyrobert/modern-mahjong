@@ -251,6 +251,7 @@ export function DesktopTable({
         placement={p}
         handCount={hands[p.seat].length}
         melds={melds[p.seat]}
+        revealConcealed={phase === 'resolved'}
         isActive={isActive}
         lobby={lobby}
         score={scoreboard[p.seat]}
@@ -501,6 +502,7 @@ interface OpponentAreaProps {
   placement: SeatPlacement;
   handCount: number;
   melds: Meld[];
+  revealConcealed: boolean;
   isActive: boolean;
   lobby: LobbyState | null;
   score: number;
@@ -519,6 +521,7 @@ function OpponentArea({
   placement,
   handCount,
   melds,
+  revealConcealed,
   isActive,
   lobby,
   score,
@@ -557,7 +560,12 @@ function OpponentArea({
       />
       {melds.length > 0 ? (
         <View style={{ alignSelf: 'center' }}>
-          <MeldStrip melds={melds} tileWidth={dims.oppMeldTileW} tileHeight={dims.oppMeldTileH} />
+          <MeldStrip
+            melds={melds}
+            tileWidth={dims.oppMeldTileW}
+            tileHeight={dims.oppMeldTileH}
+            revealConcealed={revealConcealed}
+          />
         </View>
       ) : null}
     </View>
@@ -607,7 +615,7 @@ function MyArea({
 }: MyAreaProps) {
   return (
     <View style={{ alignItems: 'center', gap: 6 }}>
-      {melds.length > 0 ? <MeldStrip melds={melds} /> : null}
+      {melds.length > 0 ? <MeldStrip melds={melds} revealConcealed /> : null}
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
         <PlayerBadge
           seat={placement.seat}

@@ -24,6 +24,8 @@ export const TERMINOLOGY_OPTIONS: ReadonlyArray<{ value: Terminology; label: str
 
 export interface MessageCatalog {
   // Lobby & navigation
+  back: string;
+  matchTitle: string;
   onlineMatch: string;
   onlineSubtitle: string;
   practiceVsBots: string;
@@ -373,6 +375,7 @@ export interface MessageCatalog {
   replayExport: string;
   replayShare: string;
   replayDelete: string;
+  replaysSaveCopy: string;
   replaysDownloadedToast: string;
   // Wave 21: Side-by-side discard comparison & local .json replay file import
   compareWhyOptimalTitle: string;
@@ -471,6 +474,8 @@ export interface MessageCatalog {
 }
 
 const EN: MessageCatalog = {
+  back: 'Back',
+  matchTitle: 'Match',
   onlineMatch: 'Online match',
   onlineSubtitle: 'Play with friends over the internet',
   practiceVsBots: 'Practice vs bots',
@@ -812,6 +817,7 @@ const EN: MessageCatalog = {
   replayExport: 'Copy replay JSON',
   replayShare: 'Share link',
   replayDelete: 'Delete replay',
+  replaysSaveCopy: 'Save copy',
   replaysDownloadedToast: 'Downloaded replay JSON file',
   compareWhyOptimalTitle: 'Why was the optimal discard better?',
   compareOptimalLabel: 'Optimal',
@@ -902,6 +908,8 @@ const EN: MessageCatalog = {
 };
 
 const ZH_HK: MessageCatalog = {
+  back: '返回',
+  matchTitle: '對局',
   onlineMatch: '線上對局',
   onlineSubtitle: '與朋友經互聯網開枱',
   practiceVsBots: '單人練習',
@@ -1232,6 +1240,7 @@ const ZH_HK: MessageCatalog = {
   replayExport: '複製回放 JSON',
   replayShare: '分享連結',
   replayDelete: '刪除回放',
+  replaysSaveCopy: '儲存副本',
   replaysDownloadedToast: '已下載回放 JSON 檔案',
   compareWhyOptimalTitle: '為何最佳捨牌更優勝？',
   compareOptimalLabel: '最佳',
@@ -1319,6 +1328,8 @@ const ZH_HK: MessageCatalog = {
 };
 
 const ZH_HANS: MessageCatalog = {
+  back: '返回',
+  matchTitle: '对局',
   onlineMatch: '联机对战',
   onlineSubtitle: '与好友在线开局',
   practiceVsBots: '单人练习',
@@ -1650,6 +1661,7 @@ const ZH_HANS: MessageCatalog = {
   replayExport: '复制回放 JSON',
   replayShare: '分享链接',
   replayDelete: '删除回放',
+  replaysSaveCopy: '保存副本',
   replaysDownloadedToast: '已下载回放 JSON 文件',
   compareWhyOptimalTitle: '为何最优舍牌更好？',
   compareOptimalLabel: '最优',

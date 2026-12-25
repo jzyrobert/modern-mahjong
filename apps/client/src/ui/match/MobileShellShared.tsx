@@ -331,7 +331,13 @@ export function DenseOppRow({
         </Text>
       ) : null}
       {meldsForSeat.length > 0 ? (
-        <MeldStrip melds={meldsForSeat} tileWidth={10} tileHeight={15} showKindLabel={false} />
+        <MeldStrip
+          melds={meldsForSeat}
+          tileWidth={10}
+          tileHeight={15}
+          showKindLabel={false}
+          revealConcealed={state.phase === 'resolved'}
+        />
       ) : null}
     </View>
   );

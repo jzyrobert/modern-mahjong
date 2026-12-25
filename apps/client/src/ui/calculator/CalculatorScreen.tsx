@@ -11,7 +11,7 @@ import {
   tileLabel,
 } from '@mahjong/game-logic';
 import * as Clipboard from 'expo-clipboard';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -28,6 +28,7 @@ import { GlassButton, Pill } from '../menu/MenuButtons';
 import { ChevronLeftIcon } from '../menu/icons';
 import { MENU, TYPE, heading } from '../menu/theme';
 import { resolveScoreRuleTooltip } from '../scoreRuleTooltip';
+import { useBackButton } from '../useGoBack';
 import {
   CALCULATOR_PALETTE_GROUPS,
   CALCULATOR_PRESETS,
@@ -62,7 +63,7 @@ const EMPTY_MELDS: readonly Meld[] = [];
  * and completely decoupled from the 3D scene bundle.
  */
 export function CalculatorScreen() {
-  const router = useRouter();
+  const back = useBackButton();
   const params = useLocalSearchParams();
   const { t, locale } = useI18n();
   const { width } = useWindowDimensions();
@@ -245,11 +246,10 @@ export function CalculatorScreen() {
               <GlassButton
                 size="sm"
                 testID="calculator-back-button"
-                accessibilityLabel={t.puzzleBackToLobby}
                 icon={<ChevronLeftIcon size={10} color={MENU.text2} />}
-                onPress={() => router.replace('/')}
+                onPress={back.onPress}
               >
-                {t.puzzleBackToLobby}
+                {back.label}
               </GlassButton>
               <View style={{ flexShrink: 1 }}>
                 <Text style={heading(compact ? 22 : 26)}>{t.handCalculator}</Text>
@@ -1076,7 +1076,10 @@ export function CalculatorScreen() {
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5 }}>
                   {group.tiles.map((face) => {
                     const count = faceCounts.get(faceKey(face)) ?? 0;
-                    const disabled = count >= 4 || effectiveCount >= 14;
+                    // Adding a tile rewrites the whole notation, so text that does
+                    // not parse yet has to be finished or cleared first.
+                    const disabled =
+                      evaluation.kind === 'error' || count >= 4 || effectiveCount >= 14;
                     return (
                       <Pressable
                         key={faceKey(face)}

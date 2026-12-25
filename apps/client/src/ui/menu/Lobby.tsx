@@ -10,8 +10,8 @@ import {
   generateMatchCode,
   normalizeMatchCode,
 } from '@mahjong/protocol';
-import { useRouter } from 'expo-router';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
@@ -111,19 +111,19 @@ function DesktopLobby() {
     }
   };
 
-  useEffect(() => {
-    setReplayCount(listHeaders().length);
-  }, []);
+  useFocusEffect(useCallback(() => setReplayCount(listHeaders().length), []));
 
-  useEffect(() => {
-    let cancelled = false;
-    void fetchLobbySummary(resolveServerHost()).then((summary) => {
-      if (!cancelled) setLiveSummary(summary);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      let cancelled = false;
+      void fetchLobbySummary(resolveServerHost()).then((summary) => {
+        if (!cancelled) setLiveSummary(summary);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }, []),
+  );
 
   useEffect(() => {
     const normalized = normalizeMatchCode(code);

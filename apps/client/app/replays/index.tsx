@@ -15,7 +15,8 @@ import { GoldButton } from '@/src/ui/menu/MenuButtons';
 import { MENU, TYPE, heading } from '@/src/ui/menu/theme';
 import { ReplayLibrary } from '@/src/ui/replay/ReplayLibrary';
 import { ReplayPlayer } from '@/src/ui/replay/ReplayPlayer';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useGoBack } from '@/src/ui/useGoBack';
+import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Platform, Pressable, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -34,7 +35,7 @@ export default function ReplaysIndex() {
 }
 
 function SharedReplayView({ shareId }: { shareId: string }) {
-  const router = useRouter();
+  const backToLibrary = useGoBack('/replays');
   const rendererSetting = useGame((s) => s.settings.renderer);
   const quota = useGame((s) => s.settings.replayQuota);
   const glass = Platform.OS === 'web' && resolveRenderer(rendererSetting) === '3d' && hasWebGL2();
@@ -83,7 +84,7 @@ function SharedReplayView({ shareId }: { shareId: string }) {
                 ? 'Fetching shared match recording from the server.'
                 : state.message}
             </Text>
-            <GoldButton onPress={() => router.replace('/replays')} style={{ marginTop: 4 }}>
+            <GoldButton onPress={backToLibrary} style={{ marginTop: 4 }}>
               Back to library
             </GoldButton>
           </GlassCard>
@@ -116,9 +117,9 @@ function SharedReplayView({ shareId }: { shareId: string }) {
           <ReplayPlayer
             theme="glass"
             actions={{
-              onBack: () => router.replace('/replays'),
+              onBack: backToLibrary,
               onExport,
-              onShare: onSaveLocal,
+              onSave: onSaveLocal,
               exportLabel: toast,
             }}
           />
@@ -140,7 +141,7 @@ function SharedReplayView({ shareId }: { shareId: string }) {
           }}
         >
           <Pressable
-            onPress={() => router.replace('/replays')}
+            onPress={backToLibrary}
             accessibilityRole="button"
             style={({ pressed }) => ({
               paddingHorizontal: 10,

@@ -1,4 +1,3 @@
-import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -8,6 +7,7 @@ import { TryRuleLink } from '../calculator/TryRuleLink';
 import { filterScoringRulesByCategory } from '../match/scoringRulesFilter';
 import { ChevronLeftIcon } from '../menu/icons';
 import { CONTROL_WEIGHT, MENU, TYPE, glass, heading } from '../menu/theme';
+import { useBackButton } from '../useGoBack';
 import { useIsLandscape } from '../useOrientation';
 import { ReferenceDetailModal } from './ReferenceDetailModal';
 import {
@@ -62,7 +62,7 @@ function computeGridMetrics(width: number, isLandscape: boolean): GridMetrics {
  * Direct, bookmarkable, no introductory screen.
  */
 export function ReferenceScreen() {
-  const router = useRouter();
+  const back = useBackButton();
   const { t, locale } = useI18n();
   const { width } = useWindowDimensions();
   const isLandscape = useIsLandscape();
@@ -93,14 +93,6 @@ export function ReferenceScreen() {
     () => (filter === 'all' ? ALL_REFERENCE_FACES : visibleFamilies.flatMap((f) => f.faces)),
     [filter, visibleFamilies],
   );
-
-  const handleBack = () => {
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace('/');
-    }
-  };
 
   const showChrome = !(mode === 'pocket' && pocketHidden);
 
@@ -212,9 +204,8 @@ export function ReferenceScreen() {
                 >
                   <Pressable
                     testID="tiles-back"
-                    onPress={handleBack}
+                    onPress={back.onPress}
                     accessibilityRole="button"
-                    accessibilityLabel="Back to lobby"
                     style={({ pressed }) => ({
                       minHeight: 44,
                       minWidth: 44,
@@ -230,7 +221,7 @@ export function ReferenceScreen() {
                   >
                     <ChevronLeftIcon size={12} color={MENU.text} />
                     <Text style={{ fontSize: 14, fontWeight: CONTROL_WEIGHT, color: MENU.text }}>
-                      {t.puzzleBackToLobby}
+                      {back.label}
                     </Text>
                   </Pressable>
 

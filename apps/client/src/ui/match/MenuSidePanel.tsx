@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Animated,
-  BackHandler,
   Easing,
   Platform,
   Pressable,
@@ -13,6 +12,7 @@ import {
 import { useI18n } from '../../i18n';
 import { COLORS } from '../colors';
 import { useReducedMotion } from '../tutorial/useReducedMotion';
+import { useDismissLayer } from '../useDismissLayer';
 import { MenuRowsList, type MenuSheetProps } from './MenuSheet';
 import { type SheetTheme, sheetPalette } from './sheetTheme';
 
@@ -79,24 +79,7 @@ export function MenuSidePanel({
   const scrim = useRef(new Animated.Value(0)).current;
   const slide = useRef(new Animated.Value(1)).current;
 
-  useEffect(() => {
-    if (!open) return;
-    if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      const onKeyDown = (e: KeyboardEvent) => {
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          onClose();
-        }
-      };
-      window.addEventListener('keydown', onKeyDown);
-      return () => window.removeEventListener('keydown', onKeyDown);
-    }
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      onClose();
-      return true;
-    });
-    return () => sub.remove();
-  }, [open, onClose]);
+  useDismissLayer(open, onClose);
 
   // Mount as soon as `open` flips true so the open animation can run.
   // Unmount happens via the animation-finish callback below, not here,

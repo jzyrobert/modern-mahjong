@@ -215,7 +215,7 @@ export function useWireRouter({
             transport.close();
             teardown();
             setRoomNotice(closedNotice);
-            router.replace('/');
+            router.dismissTo('/');
           } else if (
             join !== null &&
             join.kind !== 'solo' &&

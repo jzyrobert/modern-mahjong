@@ -5,7 +5,16 @@ import { patternName } from '../../i18n/patterns';
 import { buildCalculatorPathForRule } from './calculatorHelpers';
 
 /** Opens a scoring rule's example hand in the calculator, set up to earn that rule. */
-export function TryRuleLink({ ruleName, color }: { ruleName: string; color: string }) {
+export function TryRuleLink({
+  ruleName,
+  color,
+  onNavigate,
+}: {
+  ruleName: string;
+  color: string;
+  /** Close the sheet this link is in, which would otherwise cover the calculator. */
+  onNavigate?: () => void;
+}) {
   const router = useRouter();
   const { t, locale } = useI18n();
   const path = buildCalculatorPathForRule(ruleName);
@@ -16,7 +25,10 @@ export function TryRuleLink({ ruleName, color }: { ruleName: string; color: stri
       accessibilityRole="link"
       accessibilityLabel={`${t.tryInCalculator}: ${patternName(ruleName, locale)}`}
       hitSlop={8}
-      onPress={() => router.push(path as Href)}
+      onPress={() => {
+        onNavigate?.();
+        router.push(path as Href);
+      }}
       style={({ pressed }) => ({
         alignSelf: 'flex-start',
         paddingVertical: 4,

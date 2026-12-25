@@ -238,7 +238,13 @@ export function ScoringRulesSheet({ open, onClose, theme = 'paper' }: ScoringRul
                 {expanded ? (
                   <Expand>
                     {rules.map((r) => (
-                      <RuleCard key={`${r.name}-${r.english}`} rule={r} P={P} glass />
+                      <RuleCard
+                        key={`${r.name}-${r.english}`}
+                        rule={r}
+                        onClose={onClose}
+                        P={P}
+                        glass
+                      />
                     ))}
                   </Expand>
                 ) : null}
@@ -264,7 +270,13 @@ export function ScoringRulesSheet({ open, onClose, theme = 'paper' }: ScoringRul
               </View>
               <View style={{ gap: 12 }}>
                 {rules.map((r) => (
-                  <RuleCard key={`${r.name}-${r.english}`} rule={r} P={P} glass={false} />
+                  <RuleCard
+                    key={`${r.name}-${r.english}`}
+                    rule={r}
+                    onClose={onClose}
+                    P={P}
+                    glass={false}
+                  />
                 ))}
               </View>
             </View>
@@ -319,7 +331,12 @@ function Expand({ children }: { children: React.ReactNode }) {
   );
 }
 
-function RuleCard({ rule, P, glass }: { rule: ScoringRule; P: SheetPalette; glass: boolean }) {
+function RuleCard({
+  rule,
+  onClose,
+  P,
+  glass,
+}: { rule: ScoringRule; onClose: () => void; P: SheetPalette; glass: boolean }) {
   const { locale } = useI18n();
   return (
     <View
@@ -399,7 +416,7 @@ function RuleCard({ rule, P, glass }: { rule: ScoringRule; P: SheetPalette; glas
         P={P}
         glass={glass}
       />
-      <TryRuleLink ruleName={rule.name} color={glass ? P.gold : COLORS.ink2} />
+      <TryRuleLink ruleName={rule.name} color={glass ? P.gold : COLORS.ink2} onNavigate={onClose} />
     </View>
   );
 }

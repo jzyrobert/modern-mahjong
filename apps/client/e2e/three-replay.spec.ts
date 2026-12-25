@@ -1,4 +1,5 @@
 import { type Page, expect, test } from '@playwright/test';
+import { buildReplayFixture } from '../src/replay/fixture';
 
 /**
  * Three.js replay player (`src/three/replay/` + `src/ui/replay/Glass*`).
@@ -7,9 +8,9 @@ import { type Page, expect, test } from '@playwright/test';
  * ARCHITECTURE.md §8's invariants on the player: a WebGL table inside the
  * in-game budget (§4), zero console / page errors, glass chrome with no
  * paper surface, and the scrubber / point-of-view controls driving the
- * frame. The filled library and its glass delete confirmation are
- * covered too. Runs on SwiftShader in CI, so it gates on draw calls /
- * triangles / programs, never on fps.
+ * frame. The filled library, its glass delete confirmation and saving a
+ * shared replay are covered too. Runs on SwiftShader in CI, so it gates on
+ * draw calls / triangles / programs, never on fps.
  */
 const BUDGET = { drawCalls: 40, triangles: 150_000, programs: 12 };
 const FIXTURE = 'replay-fixture-5';
@@ -456,4 +457,25 @@ test('library: filled rows are glass and delete confirms in a glass sheet', asyn
   await page.getByRole('button', { name: 'Back to library' }).click();
   await expect(page.getByRole('heading', { name: 'Replays' })).toBeVisible();
   expect(errors, 'console / page errors').toEqual([]);
+});
+
+test('a shared replay offers to save a copy, and puts it in the library', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const record = buildReplayFixture({ seed: 5, hands: 1 });
+  await page.route(/\/replays\/shared-5$/, (route) =>
+    route.fulfill({ json: { id: 'shared-5', payload: { version: 1, record } } }),
+  );
+  await page.goto('/replays?share=shared-5');
+  await expect(page.getByTestId('replay-player')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('button', { name: 'Save copy' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Share link' })).toHaveCount(0);
+
+  await page.setViewportSize({ width: 412, height: 915 });
+  await page.getByRole('button', { name: 'Replay options' }).click();
+  await expect(page.getByRole('button', { name: 'Share link' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Save copy' }).click();
+  await expect(page.getByText('Saved to your replay library')).toBeVisible();
+
+  await page.getByRole('button', { name: '← Library' }).click();
+  await expect(page.getByRole('button', { name: /^Open replay from / })).toHaveCount(1);
 });
