@@ -54,6 +54,24 @@ describe('replayChromeFor', () => {
     const handBottom = projectPreset(cameraFor(w, h), w, h, [0, 0, OWN_HAND_Z + TILE_D / 2]).y;
     expect(h - c.footerBottom - c.footerH).toBeGreaterThan(handBottom + 8);
   });
+  test('tablets and low windows: the footer stays under the hand', () => {
+    for (const [w, h] of [
+      [768, 600],
+      [768, 900],
+      [768, 1024],
+      [820, 1180],
+      [1000, 900],
+      [1024, 600],
+      [1024, 768],
+      [1280, 739],
+      [1280, 800],
+    ] as const) {
+      const c = replayChromeFor(w, h, NO_INSETS);
+      const handBottom = projectPreset(cameraFor(w, h), w, h, [0, 0, OWN_HAND_Z + TILE_D / 2]).y;
+      expect(h - c.footerBottom - c.footerH, `${w}x${h}`).toBeGreaterThan(handBottom + 8);
+      expect(c.footerTwoRows, `${w}x${h}`).toBe(w < 1000 && h >= 900);
+    }
+  });
   test('device insets push the chrome and the dock inward', () => {
     const c = replayChromeFor(412, 700, { top: 30, bottom: 20, left: 0, right: 0 });
     expect(c.chromeTop).toBe(42);
@@ -126,6 +144,25 @@ describe('badge slots', () => {
         }
       }
     }
+  });
+  test('tablets: side badges with no room beside the table sit in the corners', () => {
+    const slotsFor = (w: number, h: number, sideRevealed: boolean) =>
+      desktopBadgeSlots(cameraFor(w, h), w, h, replayChromeFor(w, h, NO_INSETS), { sideRevealed });
+    for (const [w, h] of [
+      [768, 1024],
+      [820, 1180],
+      [1024, 768],
+    ] as const)
+      for (const revealed of [false, true]) {
+        const { left, right } = slotsFor(w, h, revealed);
+        expect(left).toEqual({ left: 24, top: 76 });
+        expect(right).toEqual({ right: 24, top: 76 });
+      }
+    for (const [w, h] of [
+      [1024, 600],
+      [1280, 800],
+    ] as const)
+      expect(slotsFor(w, h, true).left.left).toBeUndefined();
   });
   test('landscape: the far badge rides in the chrome row', () => {
     const chrome = replayChromeFor(915, 412, NO_INSETS);

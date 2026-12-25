@@ -153,3 +153,20 @@ export function MoreIcon({ size = 18, color = 'currentColor' }: IconProps) {
     </Svg>
   );
 }
+
+/** Skips to a mistake: a chevron beside an exclamation mark. */
+export function MistakeIcon({
+  size = 16,
+  color = 'currentColor',
+  direction,
+}: IconProps & { direction: 'previous' | 'next' }) {
+  const [chevron, bar] = direction === 'previous' ? ['M11 6l-6 6 6 6', 17] : ['M13 6l6 6-6 6', 7];
+  const stroke = { stroke: color, strokeWidth: 2.6, strokeLinecap: 'round' } as const;
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path d={chevron} {...stroke} strokeLinejoin="round" />
+      <Line x1={bar} y1="5" x2={bar} y2="13.5" {...stroke} />
+      <Line x1={bar} y1="19" x2={bar} y2="19" {...stroke} />
+    </Svg>
+  );
+}

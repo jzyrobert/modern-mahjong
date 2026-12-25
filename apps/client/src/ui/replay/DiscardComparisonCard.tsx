@@ -77,10 +77,7 @@ export function DiscardComparisonCard({
             >
               <Tile tile={row.metrics.tile} width={26} height={36} />
               <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                <Text
-                  style={{ fontSize: 11, fontWeight: '800', color: row.accentColor }}
-                  numberOfLines={1}
-                >
+                <Text style={{ fontSize: 11, fontWeight: '800', color: row.accentColor }}>
                   {`${row.label} · ${tileCode(row.metrics.tile, locale)}`}
                 </Text>
                 <Text style={[TYPE.small, { color: MENU.text }]}>

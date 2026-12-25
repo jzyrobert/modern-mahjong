@@ -30,6 +30,15 @@ export const HEATMAP_COLORS: Record<HeatmapSeverity, string> = {
   3: '#eb8f80', // mistake
 };
 
+/** The nearest mistakes before and after `cursor`, where there are any. */
+export function mistakesAround(
+  markers: readonly Pick<ScaledHeatmapMarker, 'visibleCursor' | 'grade'>[],
+  cursor: number,
+): { previous: number | undefined; next: number | undefined } {
+  const at = markers.filter((m) => m.grade === 'mistake').map((m) => m.visibleCursor);
+  return { previous: at.findLast((c) => c < cursor), next: at.find((c) => c > cursor) };
+}
+
 /**
  * Build timeline-ready heatmap markers for `seat` scaled onto the visible
  * cursor axis `[0..totalFrames - 1]`. Deduplicates multiple markers falling

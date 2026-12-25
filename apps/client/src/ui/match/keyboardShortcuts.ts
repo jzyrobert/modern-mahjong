@@ -81,6 +81,7 @@ export const REPLAY_SHORTCUTS: readonly ShortcutEntry[] = [
   { keys: 'Space', description: 'Play / pause replay' },
   { keys: '← / →', description: 'Step backward / forward one frame' },
   { keys: '[ / ]', description: 'Jump to previous / next hand bookmark' },
+  { keys: ', / .', description: 'Jump to previous / next mistake' },
 ];
 
 const LOCALIZED_SHORTCUTS: Record<
@@ -101,6 +102,7 @@ const LOCALIZED_SHORTCUTS: Record<
       { keys: 'Space', description: '播放 / 暫停回放' },
       { keys: '← / →', description: '後退 / 前進一步' },
       { keys: '[ / ]', description: '跳至上一局 / 下一局書籤' },
+      { keys: ', / .', description: '跳至上一個 / 下一個失誤' },
     ],
   },
   'zh-Hans': {
@@ -113,6 +115,7 @@ const LOCALIZED_SHORTCUTS: Record<
       { keys: 'Space', description: '播放 / 暂停回放' },
       { keys: '← / →', description: '后退 / 前进一步' },
       { keys: '[ / ]', description: '跳至上一局 / 下一局书签' },
+      { keys: ', / .', description: '跳至上一个 / 下一个失误' },
     ],
   },
 };

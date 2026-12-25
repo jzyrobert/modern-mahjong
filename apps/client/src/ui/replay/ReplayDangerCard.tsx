@@ -90,7 +90,7 @@ export function ReplayDangerCard({
           {t.replayDangerMap}
         </Text>
         {snapshot.activeThreatSeats.length > 0 ? (
-          <Text style={[TYPE.small, { color: textSecondary }]} numberOfLines={1}>
+          <Text style={[TYPE.small, { color: textSecondary }]}>
             {m.labelled(
               t.replayDangerThreatsLabel,
               snapshot.activeThreatSeats

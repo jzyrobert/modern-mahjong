@@ -105,6 +105,7 @@ export function ReplayImportModal({ open, onClose, onImported }: ReplayImportMod
         />
         {error ? (
           <View
+            accessibilityRole="alert"
             style={{
               backgroundColor: MENU.redTint,
               borderColor: MENU.redEdge,

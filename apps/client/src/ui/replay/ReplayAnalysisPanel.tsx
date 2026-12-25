@@ -33,6 +33,7 @@ import { PlayerReportCardView } from './PlayerReportCardView';
 import { ReplayDangerCard } from './ReplayDangerCard';
 import {
   GRADE_META,
+  MISTAKE_TEXT,
   buildReplayMatchBreakdown,
   buildReplayReview,
   extractOpeningHandEfficiency,
@@ -263,8 +264,9 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                   accessibilityState={{ selected: active, checked: active }}
                   aria-checked={active}
                   style={{
+                    minHeight: 36,
+                    justifyContent: 'center',
                     paddingHorizontal: 10,
-                    paddingVertical: 6,
                     borderRadius: 9,
                     borderWidth: 1,
                     borderColor: active ? MENU.goldEdge : G.hairline,
@@ -596,7 +598,7 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                                 style={{
                                   fontSize: 12,
                                   fontWeight: '800',
-                                  color: isBest ? '#6dd19c' : picked ? '#eb8f80' : G.text,
+                                  color: isBest ? '#6dd19c' : picked ? MISTAKE_TEXT : G.text,
                                 }}
                               >
                                 {call}
@@ -729,8 +731,9 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                         onPress={() => jumpToCursor(startCursor, !isDesktop)}
                         accessibilityRole="button"
                         style={({ pressed }) => ({
+                          minHeight: 36,
+                          justifyContent: 'center',
                           paddingHorizontal: 9,
-                          paddingVertical: 6,
                           borderRadius: 9,
                           backgroundColor: pressed ? G.surfaceHi : 'rgba(255,255,255,0.05)',
                           borderWidth: 1,
@@ -857,6 +860,8 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                         key={seat}
                         onPress={() => setSelectedSeat(seat)}
                         accessibilityRole="button"
+                        accessibilityState={{ selected: isSelected }}
+                        aria-pressed={isSelected}
                         style={({ pressed }) => ({
                           paddingHorizontal: 10,
                           paddingVertical: 8,
@@ -875,10 +880,7 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                         })}
                       >
                         <View style={{ flex: 1, minWidth: 0 }}>
-                          <Text
-                            style={{ fontSize: 12, fontWeight: '800', color: G.text }}
-                            numberOfLines={1}
-                          >
+                          <Text style={{ fontSize: 12, fontWeight: '800', color: G.text }}>
                             {name}
                           </Text>
                           <Text style={[TYPE.small, { color: G.text2 }]}>

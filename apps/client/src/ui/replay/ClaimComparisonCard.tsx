@@ -90,10 +90,7 @@ export function ClaimComparisonCard({ comparison, chosenLabel, testID }: ClaimCo
                 gap: 4,
               }}
             >
-              <Text
-                style={{ fontSize: 11, fontWeight: '800', color: row.accentColor }}
-                numberOfLines={1}
-              >
+              <Text style={{ fontSize: 11, fontWeight: '800', color: row.accentColor }}>
                 {`${row.label} · ${formatClaimActionLabel(row.snapshot.action, locale)}`}
               </Text>
               <Text style={[TYPE.small, { color: MENU.text }]}>

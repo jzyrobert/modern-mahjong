@@ -5,17 +5,18 @@ import {
   Pressable,
   Text,
   View,
-  type ViewStyle,
+  useWindowDimensions,
 } from 'react-native';
 import { useI18n } from '../../i18n';
-import { markerText } from '../../i18n/highlights';
 import { type PlaybackPov, usePlayback } from '../../replay/playback';
 import { HOVER_TRANSITION, MENU, TYPE, glass } from '../menu/theme';
 import { SEAT_WIND_GLYPH } from '../winds';
+import { MISTAKE_TEXT } from './analysisHelpers';
 import { type ReplayChapter, shortChapterResult, splitChapterResult } from './chapters';
 import { MICRO } from './glassParts';
-import { HEATMAP_COLORS, buildScaledHeatmap } from './heatmapHelpers';
+import { HEATMAP_COLORS } from './heatmapHelpers';
 import {
+  MistakeIcon,
   PauseIcon,
   PlayGlyphIcon,
   SkipBackIcon,
@@ -31,6 +32,7 @@ import {
   timelineSegments,
   xToCursor,
 } from './timeline';
+import { type Decisions, useTimelineSlider } from './useDecisions';
 
 /**
  * Glass scrubber for the 3D replay player. The chapter cards *are* the
@@ -39,9 +41,10 @@ import {
  * the frame under the finger. Transport buttons are glass chips with a
  * gold play / pause; speed and point of view are segmented glass.
  *
- * Two arrangements: `stack` (portrait dock — leading row, timeline,
- * controls) and `row` (landscape footer / desktop panel — everything on
- * one line). Accessible names match the paper `Scrubber`'s so the
+ * Three arrangements: `stack` (portrait dock — leading row, timeline,
+ * controls), `two-rows` (upright tablet — timeline, everything else) and
+ * `row` (landscape footer / desktop panel — everything on one line).
+ * Accessible names match the paper `Scrubber`'s so the
  * replay specs drive either.
  */
 export function GlassScrubber({
@@ -49,70 +52,84 @@ export function GlassScrubber({
   layout,
   compact,
   leading,
-  showCounter = true,
+  decisions,
+  showMistakes,
 }: {
   chapters: readonly ReplayChapter[];
-  layout: 'stack' | 'row';
+  layout: 'stack' | 'two-rows' | 'row';
   compact: boolean;
   /** The point-of-view seat's badge (stack: header row; row: first cell). */
   leading?: ReactNode;
-  /** The frame counter — off when the status pill already shows it. */
-  showCounter?: boolean;
+  decisions: Decisions;
+  /** Buttons to the mistakes beside the timeline — off when the row has no room for them. */
+  showMistakes: boolean;
 }) {
   const playback = usePlayback();
-  const controls = <TransportGroup compact={compact} />;
-  const counter = (
-    <Text
-      testID="replay-frame-counter"
-      style={[
-        MICRO,
-        { color: MENU.text2, letterSpacing: 0.6, minWidth: compact ? 44 : 52, textAlign: 'center' },
-      ]}
-      numberOfLines={1}
-    >
-      {playback.cursor + 1}/{playback.totalFrames}
-    </Text>
+  const { width } = useWindowDimensions();
+  // All of it on one short line: narrower controls leave the timeline its width.
+  const narrow = compact && layout === 'row' && width < 960;
+  const controls = <TransportGroup compact={compact} narrow={narrow} />;
+  const timeline = (showResult: boolean, dense = compact) => (
+    <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+      {showMistakes ? (
+        <MistakeButton direction="previous" onPress={decisions.previousMistake} />
+      ) : null}
+      <Timeline
+        chapters={chapters}
+        compact={dense}
+        showResult={showResult}
+        markers={decisions.markers}
+      />
+      {showMistakes ? <MistakeButton direction="next" onPress={decisions.nextMistake} /> : null}
+    </View>
   );
   const speed = (
-    <SpeedPicker speed={playback.speed} onChange={playback.setSpeed} compact={compact} />
+    <SpeedPicker
+      speed={playback.speed}
+      onChange={playback.setSpeed}
+      compact={compact}
+      narrow={narrow}
+    />
   );
-  const pov = <PovPicker pov={playback.pov} onChange={playback.setPov} compact={compact} />;
+  const pov = (
+    <PovPicker pov={playback.pov} onChange={playback.setPov} compact={compact} narrow={narrow} />
+  );
 
   if (layout === 'row') {
     return (
       <View
         testID="replay-scrubber"
-        style={{ flexDirection: 'row', alignItems: 'center', gap: compact ? 8 : 12, minWidth: 0 }}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: compact ? 6 : 12, minWidth: 0 }}
       >
         {leading}
         {controls}
-        <Timeline
-          chapters={chapters}
-          compact={compact}
-          showResult={!compact}
-          style={{ flex: 1, minWidth: 0 }}
-        />
-        {showCounter ? counter : null}
+        {timeline(!narrow)}
         {speed}
         {pov}
       </View>
     );
   }
+  if (layout === 'two-rows') {
+    return (
+      <View testID="replay-scrubber" style={{ gap: 6 }}>
+        <View style={{ flexDirection: 'row' }}>{timeline(true, false)}</View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minWidth: 0 }}>
+          {leading}
+          <View style={{ flex: 1 }} />
+          {controls}
+          {speed}
+          {pov}
+        </View>
+      </View>
+    );
+  }
   return (
-    <View testID="replay-scrubber" style={{ ...glass({ radius: 16 }), padding: 6, gap: 5 }}>
+    <View testID="replay-scrubber" style={{ ...glass({ radius: 16 }), padding: 4, gap: 2 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minWidth: 0 }}>
         <View style={{ flex: 1, minWidth: 0, flexDirection: 'row' }}>{leading}</View>
         {pov}
       </View>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minWidth: 0 }}>
-        <Timeline
-          chapters={chapters}
-          compact={compact}
-          showResult
-          style={{ flex: 1, minWidth: 0 }}
-        />
-        {counter}
-      </View>
+      {timeline(true)}
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 }}>
         {controls}
         <View style={{ flex: 1 }} />
@@ -124,23 +141,21 @@ export function GlassScrubber({
 
 // ─── Timeline (chapter cards + playhead) ────────────────────────────
 
-/** Strip height, CSS px: 26 on compact strips (the portrait dock), 30 otherwise. */
-function timelineHeight(compact: boolean): number {
-  return compact ? 26 : 30;
-}
+/** Strip height, CSS px. */
+const TIMELINE_H = 32;
 
 function Timeline({
   chapters,
   compact,
   showResult,
-  style,
+  markers,
 }: {
   chapters: readonly ReplayChapter[];
   compact: boolean;
   showResult: boolean;
-  style?: ViewStyle;
+  markers: Decisions['markers'];
 }) {
-  const { r, locale, claims } = useI18n();
+  const slider = useTimelineSlider(markers);
   const playback = usePlayback();
   const [trackWidth, setTrackWidth] = useState(0);
   const trackRef = useRef<View | null>(null);
@@ -149,22 +164,6 @@ function Timeline({
     [],
   );
   const segments = useMemo(() => timelineSegments(chapters, compact), [chapters, compact]);
-  const analyzedSeat =
-    typeof playback.pov === 'number'
-      ? playback.pov
-      : typeof playback.header.localSeat === 'number'
-        ? playback.header.localSeat
-        : 0;
-  const heatmapMarkers = useMemo(
-    () =>
-      buildScaledHeatmap(
-        playback.rawFrames,
-        analyzedSeat,
-        playback.visibleSeqs,
-        playback.totalFrames,
-      ),
-    [playback.rawFrames, analyzedSeat, playback.visibleSeqs, playback.totalFrames],
-  );
   const onPress = useCallback(
     (e: { nativeEvent: unknown }) => {
       if (trackWidth <= 0 || playback.totalFrames <= 1) return;
@@ -180,7 +179,6 @@ function Timeline({
     [trackWidth, playback, segments],
   );
   const ratio = playback.totalFrames > 1 ? playback.cursor / (playback.totalFrames - 1) : 0;
-  const h = timelineHeight(compact);
   // Playhead x follows the cards' piecewise geometry (percent fallback
   // before the first layout).
   const headX = trackWidth > 0 ? ratioToX(segments, ratio, trackWidth) : null;
@@ -190,15 +188,13 @@ function Timeline({
       ref={trackRef}
       onPress={onPress}
       onLayout={onLayout}
-      accessibilityLabel={r.timeline}
-      accessibilityRole="adjustable"
-      accessibilityValue={{ min: 1, max: playback.totalFrames, now: playback.cursor + 1 }}
-      aria-valuemin={1}
-      aria-valuemax={playback.totalFrames}
-      aria-valuenow={playback.cursor + 1}
-      style={[{ height: h, minWidth: 0 }, style]}
+      {...slider}
+      style={{ flex: 1, height: TIMELINE_H, minWidth: 0 }}
     >
-      <View style={{ flexDirection: 'row', gap: TIMELINE_GAP, height: h }} pointerEvents="none">
+      <View
+        style={{ flexDirection: 'row', gap: TIMELINE_GAP, height: TIMELINE_H }}
+        pointerEvents="none"
+      >
         {chapters.length === 0 ? (
           <View
             style={{
@@ -217,16 +213,15 @@ function Timeline({
               weight={segments[i]!.weight}
               compact={compact}
               showResult={showResult}
-              height={h}
             />
           ))
         )}
       </View>
       {/* Decision heatmap markers along the timeline bottom edge */}
-      {heatmapMarkers.length > 0 ? (
+      {markers.length > 0 ? (
         <View
           testID="replay-heatmap-strip"
-          pointerEvents="box-none"
+          pointerEvents="none"
           style={{
             position: 'absolute',
             left: 0,
@@ -235,19 +230,13 @@ function Timeline({
             height: 7,
           }}
         >
-          {heatmapMarkers.map((m) => {
+          {markers.map((m) => {
             const x = trackWidth > 0 ? ratioToX(segments, m.ratio, trackWidth) : null;
             const left: DimensionValue = x !== null ? x : `${m.ratio * 100}%`;
             const isMajor = m.severity >= 2;
             return (
-              <Pressable
+              <View
                 key={`${m.seq}-${m.visibleCursor}`}
-                onPress={(ev) => {
-                  ev.stopPropagation?.();
-                  playback.goto(m.visibleCursor);
-                }}
-                accessibilityRole="button"
-                accessibilityLabel={markerText(m, locale, claims)}
                 style={{
                   position: 'absolute',
                   left,
@@ -302,13 +291,11 @@ function ChapterCard({
   weight,
   compact,
   showResult,
-  height,
 }: {
   chapter: ReplayChapter;
   weight: number;
   compact: boolean;
   showResult: boolean;
-  height: number;
 }) {
   const full = showResult && (!compact || c.current);
   const { r } = useI18n();
@@ -320,7 +307,7 @@ function ChapterCard({
       style={{
         flex: weight,
         minWidth: 0,
-        height,
+        height: TIMELINE_H,
         // `TIMELINE_CARD_BASE` = 2 × padding + 2 × border: the playhead
         // and tap maths add it back per card.
         paddingHorizontal: (TIMELINE_CARD_BASE - 2) / 2,
@@ -384,12 +371,34 @@ function ChapterResult({ text }: { text: string }) {
   );
 }
 
+const MISTAKE_BUTTON = 32;
+
+function MistakeButton({
+  direction,
+  onPress,
+}: {
+  direction: 'previous' | 'next';
+  onPress: (() => void) | undefined;
+}) {
+  const { r } = useI18n();
+  return (
+    <TransportButton
+      hint={direction === 'previous' ? r.previousMistake : r.nextMistake}
+      onPress={onPress}
+      h={MISTAKE_BUTTON}
+      compact
+    >
+      <MistakeIcon direction={direction} color={MISTAKE_TEXT} />
+    </TransportButton>
+  );
+}
+
 // ─── Transport ──────────────────────────────────────────────────────
 
-function TransportGroup({ compact }: { compact: boolean }) {
+function TransportGroup({ compact, narrow }: { compact: boolean; narrow: boolean }) {
   const playback = usePlayback();
   const { r } = useI18n();
-  const h = compact ? 26 : 34;
+  const h = compact ? 32 : 34;
   const iconColor = MENU.text;
   const icon = compact ? 12 : 14;
   return (
@@ -398,9 +407,6 @@ function TransportGroup({ compact }: { compact: boolean }) {
         ...glass({ radius: 999, quiet: true }),
         flexDirection: 'row',
         alignItems: 'center',
-        padding: 2,
-        gap: 2,
-        height: h + 4,
       }}
     >
       <TransportButton
@@ -408,15 +414,16 @@ function TransportGroup({ compact }: { compact: boolean }) {
         onPress={playback.jumpPrevBookmark}
         h={h}
         compact={compact}
+        narrow={narrow}
       >
         <SkipBackIcon size={icon} color={iconColor} />
       </TransportButton>
       <TransportButton
         hint={r.stepBack}
-        onPress={() => playback.step(-1)}
-        disabled={playback.cursor <= 0}
+        onPress={playback.cursor > 0 ? () => playback.step(-1) : undefined}
         h={h}
         compact={compact}
+        narrow={narrow}
       >
         <StepBackIcon size={icon} color={iconColor} />
       </TransportButton>
@@ -426,6 +433,7 @@ function TransportGroup({ compact }: { compact: boolean }) {
         primary
         h={h}
         compact={compact}
+        narrow={narrow}
       >
         {playback.isPlaying ? (
           <PauseIcon size={icon + 2} color={MENU.goldInk} />
@@ -435,10 +443,10 @@ function TransportGroup({ compact }: { compact: boolean }) {
       </TransportButton>
       <TransportButton
         hint={r.stepForward}
-        onPress={() => playback.step(1)}
-        disabled={playback.cursor >= playback.totalFrames - 1}
+        onPress={playback.cursor < playback.totalFrames - 1 ? () => playback.step(1) : undefined}
         h={h}
         compact={compact}
+        narrow={narrow}
       >
         <StepForwardIcon size={icon} color={iconColor} />
       </TransportButton>
@@ -447,6 +455,7 @@ function TransportGroup({ compact }: { compact: boolean }) {
         onPress={playback.jumpNextBookmark}
         h={h}
         compact={compact}
+        narrow={narrow}
       >
         <SkipForwardIcon size={icon} color={iconColor} />
       </TransportButton>
@@ -458,29 +467,30 @@ function TransportButton({
   children,
   hint,
   onPress,
-  disabled = false,
   primary = false,
   h,
   compact,
+  narrow = false,
 }: {
   children: ReactNode;
   hint: string;
-  onPress: () => void;
-  disabled?: boolean;
+  /** Undefined when there is nowhere to go: the button is then disabled. */
+  onPress: (() => void) | undefined;
   primary?: boolean;
   h: number;
   compact: boolean;
+  narrow?: boolean;
 }) {
+  const disabled = !onPress;
   return (
     <Pressable
-      onPress={disabled ? undefined : onPress}
+      onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
       accessibilityLabel={hint}
       accessibilityState={{ disabled }}
-      hitSlop={2}
       style={({ pressed }) => ({
-        width: primary ? (compact ? 38 : 46) : compact ? 28 : 34,
+        width: (primary ? (compact ? 40 : 46) : compact ? 32 : 34) - (narrow ? 4 : 0),
         height: h,
         borderRadius: 999,
         alignItems: 'center',
@@ -512,8 +522,6 @@ function Segmented({ children }: { children: ReactNode }) {
         ...glass({ radius: 999, quiet: true }),
         flexDirection: 'row',
         alignItems: 'center',
-        padding: 2,
-        gap: 1,
       }}
     >
       {children}
@@ -527,12 +535,14 @@ function Segment({
   onPress,
   children,
   compact,
+  narrow,
 }: {
   active: boolean;
   label: string;
   onPress: () => void;
   children: ReactNode;
   compact: boolean;
+  narrow: boolean;
 }) {
   return (
     <Pressable
@@ -541,11 +551,10 @@ function Segment({
       accessibilityLabel={label}
       accessibilityState={{ selected: active }}
       aria-pressed={active}
-      hitSlop={2}
       style={({ pressed }) => ({
-        minWidth: compact ? 24 : 30,
-        height: compact ? 26 : 30,
-        paddingHorizontal: compact ? 4 : 7,
+        minWidth: narrow ? 24 : 30,
+        height: 32,
+        paddingHorizontal: compact ? 2 : 7,
         borderRadius: 999,
         alignItems: 'center',
         justifyContent: 'center',
@@ -566,10 +575,12 @@ function SpeedPicker({
   speed,
   onChange,
   compact,
+  narrow,
 }: {
   speed: 0.5 | 1 | 2 | 4;
   onChange: (rate: 0.5 | 1 | 2 | 4) => void;
   compact: boolean;
+  narrow: boolean;
 }) {
   const { r } = useI18n();
   return (
@@ -581,6 +592,7 @@ function SpeedPicker({
           label={r.speed(s)}
           onPress={() => onChange(s)}
           compact={compact}
+          narrow={narrow}
         >
           <Text
             style={[
@@ -607,10 +619,12 @@ function PovPicker({
   pov,
   onChange,
   compact,
+  narrow,
 }: {
   pov: PlaybackPov;
   onChange: (pov: PlaybackPov) => void;
   compact: boolean;
+  narrow: boolean;
 }) {
   const { r } = useI18n();
   return (
@@ -624,6 +638,7 @@ function PovPicker({
             label={r.pov(p)}
             onPress={() => onChange(p)}
             compact={compact}
+            narrow={narrow}
           >
             <Text
               style={

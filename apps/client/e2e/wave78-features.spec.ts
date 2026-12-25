@@ -146,9 +146,12 @@ test.describe('Wave 7–8 features: claim puzzles, presets, coaching & replay co
     await page.setViewportSize({ width: 1280, height: 900 });
     await buildSampleReplayAndOpenPlayer(page);
 
-    // Decision heatmap ticks render as clickable buttons inside the timeline track.
-    const timelineMarkers = page.getByLabel('Replay timeline').getByRole('button');
-    expect(await timelineMarkers.count()).toBeGreaterThanOrEqual(1);
+    // The ticks are a picture; the timeline itself is one slider.
+    const timeline = page.getByRole('slider', { name: 'Replay timeline' });
+    await expect(timeline.locator('button, [role="button"]')).toHaveCount(0);
+    expect(await page.getByTestId('replay-heatmap-strip').locator('> div').count()).toBeGreaterThan(
+      2,
+    );
 
     // Open Replay Review and verify the 4-seat "All seats" comparison block renders.
     await page.getByTestId('replay-review').click();

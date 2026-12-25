@@ -31,7 +31,7 @@ const HIGHLIGHT_PALETTES: Record<MatchHighlightKind, HighlightCategoryPalette> =
     border: 'rgba(126,200,227,0.46)',
   },
   'turning-point': {
-    color: '#eb8f80',
+    color: '#f2a397',
     bg: 'rgba(177,77,58,0.22)',
     border: 'rgba(235,143,128,0.50)',
   },

@@ -89,12 +89,8 @@ export function MatchHighlightsStrip({
                     {metaLabel}
                   </Text>
                 </View>
-                <Text style={{ fontSize: 12, fontWeight: '800', color: G.text }} numberOfLines={1}>
-                  {headline}
-                </Text>
-                <Text style={[TYPE.small, { color: G.text2 }]} numberOfLines={2}>
-                  {detail}
-                </Text>
+                <Text style={{ fontSize: 12, fontWeight: '800', color: G.text }}>{headline}</Text>
+                <Text style={[TYPE.small, { color: G.text2 }]}>{detail}</Text>
               </View>
               <Text style={{ fontSize: 12, fontWeight: '800', color: MENU.goldHi }}>
                 {t.reviewJump}
