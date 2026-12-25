@@ -643,14 +643,14 @@ function SeatGrid({
                   : (p.connected ? m.online : m.offline).toUpperCase()}
               </Text>
             ) : null}
-            {canModerateGuestSeat({ isHost, isSolo, mySeat, player: p }) ? (
+            {p && canModerateGuestSeat({ isHost, isSolo, mySeat, player: p }) ? (
               <View style={{ flexDirection: 'row', gap: 4, marginTop: 4, flexWrap: 'wrap' }}>
                 {onTransferHost ? (
                   <Pressable
                     testID={`make-host-seat-${seat}`}
                     onPress={() => onTransferHost(seat)}
                     accessibilityRole="button"
-                    accessibilityLabel={m.makeSeatHost(seat)}
+                    accessibilityLabel={m.makeNameHost(p.displayName)}
                     style={{
                       paddingHorizontal: 6,
                       paddingVertical: 3,
@@ -670,7 +670,7 @@ function SeatGrid({
                     testID={`kick-seat-${seat}`}
                     onPress={() => onKickSeat(seat)}
                     accessibilityRole="button"
-                    accessibilityLabel={m.kickSeat(seat)}
+                    accessibilityLabel={m.kickName(p.displayName)}
                     style={{
                       paddingHorizontal: 6,
                       paddingVertical: 3,

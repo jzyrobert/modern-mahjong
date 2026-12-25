@@ -129,6 +129,8 @@ interface SoloOptions {
  *  sense for the in-process solo loop. */
 export interface SoloTransportControls {
   setBotSkill: (seat: 1 | 2 | 3, kind: SessionBotKind) => void;
+  /** The hand as it stands, which a lesson's staged example can hide. */
+  state: () => GameState;
   /** Hand results so far — saved with the match so a reload keeps them. */
   matchStats: () => MatchStats;
 }
@@ -705,16 +707,15 @@ export function createSoloTransport(opts: SoloOptions): Transport & SoloTranspor
     /** Live-update one bot seat's strategy. The lobby waiting room
      *  uses this to let the user dial each bot's skill before the
      *  hand starts. Re-emits the lobby message so the LobbyPreview
-     *  picks up the new bot name. Only takes effect for new
-     *  decisions — a hand already in flight keeps using the bot
-     *  whose closure is in-flight, but we only allow this between
-     *  hands so that's a non-issue in practice. */
+     *  picks up the new bot name. A hand in play hands the seat over at
+     *  its next decision: a claim or discard already on a timer stands. */
     setBotSkill(seat: 1 | 2 | 3, kind: SessionBotKind) {
       if (closed) return;
       botKinds[seat] = kind;
       bots[seat] = withTestScript(seat, allBots[kind]);
       emitLobby();
     },
+    state: () => state,
     matchStats: () => matchStats,
   };
 }

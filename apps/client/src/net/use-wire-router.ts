@@ -6,7 +6,7 @@ import { useRecorder } from '../replay/recorder';
 import { playDiceRoll, playTileClick, playWinFanfare } from '../sound';
 import { useGame } from '../state/game';
 import { saveSoloSnapshot } from '../state/solo-persist';
-import { useTutorial } from '../state/tutorial';
+import { isLessonHand, useTutorial } from '../state/tutorial';
 import { SPECTATOR_DVR_MAX_FRAMES } from '../ui/match/spectatorDvr';
 import { detectAutoDiscardSeats } from './auto-discard';
 import { type JoinInfo, matchCodeFor } from './join-info';
@@ -146,13 +146,10 @@ export function useWireRouter({
           recorderSplitAtRematch(m.state, settings.autoRecordReplays, settings.replayQuota);
           recorderOnDelta(m.events, m.state);
           const join = reconnectInfoRef.current;
-          if (useTutorial.getState().active === null) {
+          if (!isLessonHand(m.state)) {
             statsOnEvents(join, m.events, m.state, you, lobby?.players ?? []);
             // The next hand after a lesson is the player's own.
-            const nextHand = m.events.some((e) => e.t === 'handStarted');
-            if (nextHand && join?.kind === 'solo' && join.lesson) {
-              reconnectInfoRef.current = { kind: 'solo' };
-            }
+            if (join?.kind === 'solo' && join.lesson) reconnectInfoRef.current = { kind: 'solo' };
           }
           // Suppress the draw popup for any seat whose `drew` is
           // immediately followed by their own `discarded` in the same

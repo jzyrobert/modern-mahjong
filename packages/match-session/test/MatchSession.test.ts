@@ -203,7 +203,15 @@ describe('MatchSession — hello + lobby', () => {
 
     const lobby = pickBroadcasts(out).find((m) => m.t === 'lobby');
     expect(lobby?.t).toBe('lobby');
-    if (lobby?.t === 'lobby') expect(lobby.host).toBe('seat-0');
+    if (lobby?.t === 'lobby') {
+      expect(lobby.host).toBe('seat-0');
+      expect(lobby.players.map((p) => p.displayName)).toEqual([
+        'Alice',
+        'Seat 2',
+        'Seat 3',
+        'Seat 4',
+      ]);
+    }
   });
 
   it('reconnect with same playerId restores the original seat', () => {
@@ -2462,7 +2470,7 @@ describe('MatchSession — lifecycle, timers & resilience fixes', () => {
     // Host can start an in-room rematch via `startHand` with `resetMatch: true`, cleanly
     // resetting scoreboard, matchStats, prevailingWind, handNo, and matchSummary while keeping
     // seats, bots, and room rules intact.
-    const rematchSeed = 2026;
+    const rematchSeed = 2030;
     const rematchOut = session.applyClientMessage('c0', {
       t: 'action',
       action: { t: 'startHand', seed: rematchSeed, resetMatch: true },
@@ -2474,7 +2482,11 @@ describe('MatchSession — lifecycle, timers & resilience fixes', () => {
     expect(session.getHandMetadata().handNo).toBe(1);
     expect(session.getState().phase).toBe('turn');
     expect(session.getState().prevailingWind).toBe('E');
-    expect(session.getState().dealer).toBe(0);
+    // The highest opening roll deals, not seat 0.
+    expect(session.getState()).toMatchObject({
+      dealer: 2,
+      openingRolls: { dice: { 0: [4, 1], 1: [3, 4], 2: [4, 4], 3: [3, 1] } },
+    });
     expect(session.getState().scoreboard).toEqual({ 0: 0, 1: 0, 2: 0, 3: 0 });
     expect(session.getState().rules).toMatchObject({
       matchLength: 'east',

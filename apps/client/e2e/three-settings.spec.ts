@@ -580,7 +580,7 @@ test.describe('3D in-match sheets', () => {
     await dismissDice(page, 300);
     await page.getByLabel('Open players panel').first().click();
     await expect(page.getByText('Players', { exact: true })).toBeVisible();
-    await expect(page.getByText('East · seat 0')).toBeVisible();
+    await expect(page.getByText('East · seat 1')).toBeVisible();
     expect(
       await page.getByText('Players', { exact: true }).evaluate((el) => getComputedStyle(el).color),
     ).toBe(GLASS_TEXT);
@@ -615,7 +615,7 @@ test.describe('3D in-match sheets', () => {
 
     await dismissDice(page, 300);
     await page.getByLabel('Open players panel').first().click();
-    await expect(page.getByText('East · seat 0')).toBeVisible();
+    await expect(page.getByText('East · seat 1')).toBeVisible();
     // Centred on the canvas with air below it — a bottom sheet pasted
     // onto a 1440 × 900 canvas was the round-5 settings critic's lead.
     let box = await sheetCardBox(page, 'Players');
@@ -713,7 +713,7 @@ test.describe('3D in-match sheets', () => {
     // A short body is content-sized — the cap is a ceiling, not a height.
     await dismissDice(page, 300);
     await page.getByLabel('Open players panel').first().click();
-    await expect(page.getByText('East · seat 0')).toBeVisible();
+    await expect(page.getByText('East · seat 1')).toBeVisible();
     const players = await sheetCardBox(page, 'Players');
     expect(players.height).toBeLessThan(700 * SHEET_PHONE_MAX_FRAC - 40);
     expect(players.y + players.height).toBeGreaterThanOrEqual(700 - 1.5);

@@ -9,7 +9,7 @@ import type {
 import { DEFAULT_RULES, emptyState, tileId } from '@mahjong/game-logic';
 import type { MatchSummary } from '@mahjong/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type LobbyState, loadSettings, nameForSeat, useGame } from './game';
+import { type LobbyState, loadSettings, nameForSeat, seatLabel, useGame } from './game';
 
 // Re-derivation of LOG_CAPACITY from the module under test — kept
 // here so the tests double-check the value rather than coupling to a
@@ -576,5 +576,14 @@ describe('loadSettings (persisted-shape migration)', () => {
       lobbyRulePrefs: { faanMin: 0, turnTimeoutMs: 0 },
       lobbyAccordionOpen: ['bots'],
     });
+  });
+});
+
+describe('seatLabel', () => {
+  it('numbers seats from 1, in the user’s language', () => {
+    expect(seatLabel(0)).toBe('Seat 1');
+    useGame.getState().setSettings({ locale: 'zh-HK' });
+    expect(seatLabel(3)).toBe('座位 4');
+    useGame.getState().setSettings({ locale: 'en' });
   });
 });

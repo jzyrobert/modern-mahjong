@@ -53,7 +53,7 @@ export const claimsLesson: Lesson = {
       id: 'discard',
       caption: {
         title: 'Take your first turn',
-        body: "Tap any tile to discard — single winds or dragons at the right end of your hand can't form runs, so dropping one keeps your run options open. Next, seat 3 will throw a tile you can claim.",
+        body: "Tap any tile to discard — single winds or dragons at the right end of your hand can't form runs, so dropping one keeps your run options open. Next, the player on your left will throw a tile you can claim.",
       },
       targetId: 'own-hand',
       completedWhen: (state) => (state.discards[0]?.length ?? 0) >= 1,
@@ -62,7 +62,7 @@ export const claimsLesson: Lesson = {
       id: 'watch',
       caption: {
         title: 'Watch the bots play',
-        body: 'The bots take their turns. You can only chi a discard from seat 3 (on your left), right before your turn. When they drop a tile that fits your run, the Claim bar will pop up.',
+        body: 'The bots take their turns. You can only chi a discard from the player on your left, right before your turn. When they drop a tile that fits your run, the Claim bar will pop up.',
       },
       // Anchor on the discard pool so the caption docks at the top
       // and the user can see tiles landing while the bots play. The
@@ -83,7 +83,7 @@ export const claimsLesson: Lesson = {
       id: 'claim',
       caption: {
         title: 'Claim the chi!',
-        body: 'Seat 3 (on your left) just discarded a tile that finishes your run. Tap "Chi" to claim it instead of drawing.',
+        body: 'The player on your left just discarded a tile that finishes your run. Tap "Chi" to claim it instead of drawing.',
       },
       targetId: 'claim-bar',
       // Auto-advance once the user actually claims — `melds[0]`

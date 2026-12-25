@@ -130,22 +130,7 @@ export function startHand(
   }
   const rules: RuleConfig = prev.rules ?? DEFAULT_RULES;
   const fresh = emptyState(rules);
-  const openingRolls = computeOpeningRolls(prev, seed);
-  let dealer: Seat = dealerInput ?? prev.dealer;
-  if (dealerInput === undefined && openingRolls.fullRoll) {
-    let bestSum = -1;
-    let bestSeat: Seat = prev.dealer;
-    for (const s of SEATS) {
-      const pair = openingRolls.dice[s];
-      if (!pair) continue;
-      const sum = pair[0] + pair[1];
-      if (sum > bestSum) {
-        bestSum = sum;
-        bestSeat = s;
-      }
-    }
-    dealer = bestSeat;
-  }
+  const { dealer, openingRolls } = rollForDeal(prev, seed, dealerInput);
   const roundStartDealer: Seat = prev.roundStartDealer ?? dealer;
   let prevailingWind: Wind = prevailingWindInput ?? prev.prevailingWind;
   if (
@@ -217,16 +202,35 @@ export function startNextHand(
 /** Salt offset for the break-position roll, kept clear of seat-indexed salts (0..3). */
 const BREAK_ROLL_SALT = 0xb1ea7;
 
-function computeOpeningRolls(prev: GameState, seed: number): OpeningRolls {
-  const fullRoll = !prev.lastResult || prev.lastResult.kind === 'draw';
-  const dice: Partial<Record<Seat, DiePair>> = {};
-  if (fullRoll) {
-    for (const s of SEATS) dice[s] = rollDice(seed, s);
-  } else if (prev.lastResult?.kind === 'win') {
-    dice[prev.lastResult.winner] = rollDice(seed, prev.lastResult.winner);
-  }
+const pips = ([a, b]: DiePair): number => a + b;
+
+/**
+ * Dice before a hand. The first hand of a match goes to the highest of four
+ * rolls (ties to the lowest seat) unless the caller names the dealer. Later
+ * hands already have a dealer, who rolls only to break the wall.
+ */
+function rollForDeal(
+  prev: GameState,
+  seed: number,
+  dealerInput: Seat | undefined,
+): { dealer: Seat; openingRolls: OpeningRolls } {
   const breakRoll = rollDice(seed, BREAK_ROLL_SALT);
-  return { dice, breakPosition: breakRoll[0] + breakRoll[1], fullRoll };
+  const breakPosition = pips(breakRoll);
+  if (prev.lastResult) {
+    const dealer = dealerInput ?? prev.dealer;
+    return {
+      dealer,
+      openingRolls: { dice: { [dealer]: breakRoll }, breakPosition, fullRoll: false },
+    };
+  }
+  const dice: Record<Seat, DiePair> = {
+    0: rollDice(seed, 0),
+    1: rollDice(seed, 1),
+    2: rollDice(seed, 2),
+    3: rollDice(seed, 3),
+  };
+  const highest = SEATS.reduce((best, s) => (pips(dice[s]) > pips(dice[best]) ? s : best));
+  return { dealer: dealerInput ?? highest, openingRolls: { dice, breakPosition, fullRoll: true } };
 }
 
 export function drawTile(state: GameState, seat: Seat): { state: GameState; events: Event[] } {

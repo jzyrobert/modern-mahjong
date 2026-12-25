@@ -202,9 +202,10 @@ describe('useWireRouter', () => {
       claimRaceWindowMs: 4_000,
       teardown: vi.fn(),
     });
-    const state: GameState = { ...emptyState(DEFAULT_RULES), phase: 'turn' };
-
     useTutorial.getState().begin('basics');
+    const seed = useTutorial.getState().lessonSeed!;
+    const state: GameState = { ...emptyState(DEFAULT_RULES), phase: 'turn', seed };
+
     await act(async () => {
       emit({ t: 'state', state, you: 0 });
       emit({ t: 'lobby', players: [], host: null, rules: DEFAULT_RULES });
@@ -216,7 +217,10 @@ describe('useWireRouter', () => {
     );
     expect(saveSoloSnapshotMock).not.toHaveBeenCalled();
 
-    await act(async () => emit({ t: 'delta', state, events: [{ t: 'handStarted', seed: 2 }] }));
+    const next = { ...state, seed: seed + 1 };
+    await act(async () =>
+      emit({ t: 'delta', state: next, events: [{ t: 'handStarted', seed: next.seed }] }),
+    );
     expect(saveSoloSnapshotMock).toHaveBeenCalledTimes(1);
   });
 

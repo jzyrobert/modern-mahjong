@@ -10,6 +10,7 @@ import type {
 } from '@mahjong/protocol';
 import { create } from 'zustand';
 import type { Locale, Terminology } from '../i18n';
+import { MATCH_MESSAGES } from '../i18n/match';
 import { safeStorage } from '../safeStorage';
 
 export interface LobbyState {
@@ -45,11 +46,8 @@ export interface UserSettings {
    *  fade-in/fade-out during the between-hand ceremony. */
   sound: boolean;
   /** When true, on the user's discard turn (after they've drawn) the
-   *  tile the heuristic ranker recommends discarding is highlighted in
-   *  the hand. Reads from the same `rankDiscards` ranker the
-   *  `heuristicBot` uses, so the hint matches what a smart bot in the
-   *  same seat would discard. Off by default so the user's first
-   *  match isn't pre-coached. */
+   *  tile `discardHintTileId` recommends is highlighted in the hand.
+   *  Off by default so the user's first match isn't pre-coached. */
   discardHint: boolean;
   /** Opt-in solo-only coaching banner showing recommended discard, shanten,
    *  and live ukeire via `getTurnCoachingHint`. Never shown in multiplayer. */
@@ -587,13 +585,18 @@ export function isSeatHost(lobby: LobbyState | null, seat: Seat | null): boolean
   return p !== null && p.playerId === lobby.host;
 }
 
-/** `seatLabel` names a seat nobody sits in: `m.seat` from `useI18n()`. */
+/** "Seat 1" to "Seat 4" in the user's language, for a seat without a name. */
+export function seatLabel(seat: Seat): string {
+  return MATCH_MESSAGES[useGame.getState().settings.locale].seat(seat);
+}
+
+/** `emptySeat` names a seat nobody sits in: `m.seat` from `useI18n()`. */
 export function nameForSeat(
   lobby: LobbyState | null,
   seat: Seat,
-  seatLabel: (seat: number) => string,
+  emptySeat: (seat: number) => string,
 ): string {
-  return playerForSeat(lobby, seat)?.displayName ?? seatLabel(seat);
+  return playerForSeat(lobby, seat)?.displayName ?? emptySeat(seat);
 }
 
 // Test-only hatch: expose the zustand store getter on `globalThis` so

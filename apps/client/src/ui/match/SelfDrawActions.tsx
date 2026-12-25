@@ -23,7 +23,7 @@ export function SelfDrawActions({
   promotedGangTiles,
   onAction,
 }: SelfDrawActionsProps) {
-  const { m, locale } = useI18n();
+  const { m, locale, claims } = useI18n();
   const gangLabel = (action: string, tile: MTile, choices: readonly MTile[]) =>
     choices.length > 1 ? m.withTile(action, tileCode(tile, locale)) : action;
   return (
@@ -42,7 +42,7 @@ export function SelfDrawActions({
           key={`cg-${tileId(tile)}`}
           onPress={() => onAction({ t: 'declareGangConcealed', seat, tile })}
         >
-          {gangLabel(m.declareGang, tile, concealedGangTiles)}
+          {gangLabel(m.declareGang(claims.gang), tile, concealedGangTiles)}
         </PrimaryButton>
       ))}
       {promotedGangTiles.length > 0 ? (
@@ -53,7 +53,7 @@ export function SelfDrawActions({
                 key={`pg-${tileId(tile)}`}
                 onPress={() => onAction({ t: 'declareGangPromoted', seat, tile })}
               >
-                {gangLabel(m.promoteGang, tile, promotedGangTiles)}
+                {gangLabel(m.promoteGang(claims.gang), tile, promotedGangTiles)}
               </PrimaryButton>
             ))}
           </View>

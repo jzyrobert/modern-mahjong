@@ -94,7 +94,7 @@ export const robbingKongLesson: Lesson = {
       id: 'discard',
       caption: {
         title: 'Take your first turn',
-        body: 'Tap the Green dragon (發) at the end of your hand. That leaves you waiting on 3-dots — and seat 1 already has a peng of 3-dots (the meld showing below their seat label). When seat 1 promotes that peng to a gang, the rob window opens.',
+        body: 'Tap the Green dragon (發) at the end of your hand. That leaves you waiting on 3-dots — and the player on your right already has a peng of 3-dots (the meld showing below their name). When they promote that peng to a gang, the rob window opens.',
       },
       targetId: 'own-hand',
       onlyDiscard: {
@@ -107,8 +107,8 @@ export const robbingKongLesson: Lesson = {
     {
       id: 'watch',
       caption: {
-        title: 'Watch seat 1 draw',
-        body: "Seat 1 is about to draw a tile. They're holding the 4th 3-dots — when they pick it up, they'll try to upgrade their peng to a kong, and the rob window will open for you.",
+        title: 'Watch the next draw',
+        body: "The player on your right is about to draw the 4th 3-dots. They'll try to upgrade their peng to a kong, and the rob window will open for you.",
       },
       // Anchor on the wall-draw cue so the user's eye is on the
       // wall as the bot draws. The claim-bar target doesn't mount
@@ -122,7 +122,7 @@ export const robbingKongLesson: Lesson = {
       id: 'rob',
       caption: {
         title: 'Rob the kong!',
-        body: 'Tap the gold "Win" button to declare hu on the 3-dots seat 1 was about to add to their gang. This is 搶槓 — robbing the kong.',
+        body: 'Tap the gold "Win" button to declare hu on the 3-dots your opponent was about to add to their gang. This is 搶槓 — robbing the kong.',
       },
       targetId: 'claim-bar',
       // Resolution check: the engine finalises the rob inside

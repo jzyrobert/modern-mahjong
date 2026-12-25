@@ -134,7 +134,7 @@ export function hasActionCtas(p: ActionCtasProps): boolean {
  * slot above the hand on phones (where the bottom row is full).
  */
 export function ActionCtas(p: ActionCtasProps) {
-  const { m, locale } = useI18n();
+  const { m, locale, claims } = useI18n();
   const { seat, canTsumo, tsumoFaan, concealedGangTiles, promotedGangTiles, readyWaits, compact } =
     p;
   const readyBadge = p.readyBadge ?? true;
@@ -173,8 +173,8 @@ export function ActionCtas(p: ActionCtasProps) {
                 onClick={() => p.onAction({ t: 'declareGangConcealed', seat, tile })}
               >
                 {concealedGangTiles.length > 1
-                  ? m.withTile(m.declareGang, tileCode(tile, locale))
-                  : m.declareGang}
+                  ? m.withTile(m.declareGang(claims.gang), tileCode(tile, locale))
+                  : m.declareGang(claims.gang)}
               </GlassButton>
             ))}
             {promotedGangTiles.length > 0 ? (
@@ -188,8 +188,8 @@ export function ActionCtas(p: ActionCtasProps) {
                       onClick={() => p.onAction({ t: 'declareGangPromoted', seat, tile })}
                     >
                       {promotedGangTiles.length > 1
-                        ? m.withTile(m.promoteGang, tileCode(tile, locale))
-                        : m.promoteGang}
+                        ? m.withTile(m.promoteGang(claims.gang), tileCode(tile, locale))
+                        : m.promoteGang(claims.gang)}
                     </GlassButton>
                   ))}
                 </div>

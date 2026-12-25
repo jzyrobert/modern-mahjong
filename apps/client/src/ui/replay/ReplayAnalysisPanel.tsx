@@ -421,6 +421,7 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
             {/* Jumpable Match Highlights Strip */}
             <MatchHighlightsStrip
               highlights={highlights}
+              nameFor={(seat) => playerName(header, seat)}
               onJump={(targetCursor) => jumpToCursor(targetCursor, !isDesktop)}
               testID="replay-highlights-strip"
             />

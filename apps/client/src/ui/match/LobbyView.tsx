@@ -1,8 +1,8 @@
 import type { Action, Seat } from '@mahjong/game-logic';
-import { DEFAULT_RULES, SEATS } from '@mahjong/game-logic';
+import { SEATS } from '@mahjong/game-logic';
 import type { PublicPlayer, RuleConfig, SessionBotKind } from '@mahjong/protocol';
 import * as Clipboard from 'expo-clipboard';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
@@ -21,6 +21,7 @@ import { LobbyPreview } from '../menu/LobbyPreview';
 import { SEAT_WIND_GLYPH } from '../winds';
 import { LobbyAccordion } from './LobbyAccordion';
 import { BOT_KINDS } from './botOptions';
+import { useLobbyPrefsApply } from './useLobbyPrefsApply';
 
 // Phone-class viewport gate, kept in sync with `Match.tsx`'s shell
 // switch so the lobby + the live match agree on what counts as
@@ -58,12 +59,9 @@ interface LobbyViewProps {
  * perspective.
  */
 export function LobbyView(props: LobbyViewProps) {
-  // Run the host-side prefs-apply effect once per mount regardless of
-  // which layout renders below. Tracking it here means the dispatcher
-  // is the single source of truth: a phone-vs-desktop flip during
-  // mount (e.g. orientation change just as the lobby first appears)
-  // doesn't fire a second setRules dispatch.
-  useLobbyPrefsApply(props.isHost, props.rules, props.onAction);
+  // Runs here, above the choice of layout, so that a phone-to-desktop
+  // flip can't fire a second setRules.
+  useLobbyPrefsApply(props.lobby, props.seat, props.rules, props.onAction);
   const { width, height } = useWindowDimensions();
   const rendererSetting = useGame((s) => s.settings.renderer);
   // The Three.js renderer gets the glass waiting room so the match
@@ -286,64 +284,6 @@ function DesktopLobbyView({
   );
 }
 
-/**
- * Apply the user's persisted lobby rule preferences once per mount,
- * host-only. The server / solo transport always boots with
- * `DEFAULT_RULES`, so the first time the host lands in the lobby the
- * user's last-chosen `faanMin` + `turnTimeoutMs` need to be re-applied
- * via `setRules`. After that, any manual edit in `RulePanel` /
- * `LobbyAccordion`'s rule chips both updates the engine and writes
- * back to `lobbyRulePrefs`, so a reload-then-remount re-reads the
- * same prefs and the `applied` ref makes the dispatch a no-op when
- * state already matches.
- *
- * `looksFresh` gates the dispatch: only apply prefs when `state.rules`
- * still reads as the engine defaults. If anything (a test override
- * like `__MAHJONG_TEST_TURN_TIMEOUT_MS__`, a host's manual `setRules`
- * earlier in this match, a reload-restored non-default state) has
- * already moved `state.rules` off DEFAULT, leave it alone — otherwise
- * an e2e that explicitly arms a 800 ms timer would get stomped back
- * to 0 the moment the lobby mounts, and the test loses its hatch.
- *
- * Hoisted out of the original `LobbyView` body so the phone / desktop
- * dispatch in `LobbyView` can run it exactly once before deciding
- * which layout to render. Re-running it inside each branch would
- * dispatch `setRules` twice on an orientation flip while the lobby
- * was mounting.
- */
-function useLobbyPrefsApply(
-  isHost: boolean,
-  rules: RuleConfig,
-  onAction: (a: Action) => void,
-): void {
-  const prefsApplied = useRef(false);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentionally fire-once on mount as host. Including `rules` here would re-dispatch every time the user edits a rule in the rule editor (which both updates the engine state and writes back to lobbyPrefs) — that would race with the manual edit and overwrite it. `lobbyPrefs` is read live inside the effect for the same reason.
-  useEffect(() => {
-    if (!isHost || prefsApplied.current) return;
-    prefsApplied.current = true;
-    // Read both `rules` and `lobbyPrefs` live from the store at
-    // effect-run time rather than the captured-at-render values. A
-    // render between the host gaining `isHost` and this effect running
-    // could otherwise miss a freshly-written pref or compare against
-    // stale engine rules.
-    const liveRules = useGame.getState().state?.rules ?? rules;
-    const livePrefs = useGame.getState().settings.lobbyRulePrefs;
-    const looksFresh =
-      liveRules.faanMin === DEFAULT_RULES.faanMin &&
-      liveRules.turnTimeoutMs === DEFAULT_RULES.turnTimeoutMs;
-    if (!looksFresh) return;
-    const drift =
-      liveRules.faanMin !== livePrefs.faanMin ||
-      liveRules.turnTimeoutMs !== livePrefs.turnTimeoutMs;
-    if (drift) {
-      onAction({
-        t: 'setRules',
-        rules: { faanMin: livePrefs.faanMin, turnTimeoutMs: livePrefs.turnTimeoutMs },
-      });
-    }
-  }, [isHost]);
-}
-
 /** Mirrors the server's `startHand` SEATS gate. */
 function allSeatsFilled(lobby: { players: readonly PublicPlayer[] } | null): boolean {
   if (!lobby) return false;
@@ -539,7 +479,7 @@ function GuestModerationCard({
                   testID={`make-host-seat-${guestSeat}`}
                   onPress={() => onTransferHost(guestSeat)}
                   accessibilityRole="button"
-                  accessibilityLabel={m.makeSeatHost(guestSeat)}
+                  accessibilityLabel={m.makeNameHost(p.displayName)}
                   style={({ pressed }) => ({
                     paddingHorizontal: 10,
                     paddingVertical: 6,
@@ -559,7 +499,7 @@ function GuestModerationCard({
                   testID={`kick-seat-${guestSeat}`}
                   onPress={() => onKickSeat(guestSeat)}
                   accessibilityRole="button"
-                  accessibilityLabel={m.kickSeat(guestSeat)}
+                  accessibilityLabel={m.kickName(p.displayName)}
                   style={({ pressed }) => ({
                     paddingHorizontal: 10,
                     paddingVertical: 6,

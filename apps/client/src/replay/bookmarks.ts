@@ -1,24 +1,8 @@
 import type { Seat } from '@mahjong/game-logic';
 import type { ReplayBookmark, ReplayFrame, ReplayPlayerMeta } from './types';
 
-const SEAT_LABEL: Record<Seat, string> = {
-  0: 'East',
-  1: 'South',
-  2: 'West',
-  3: 'North',
-};
-
-// Inlined from ui/winds.ts so bookmark derivation can be exercised
-// without dragging in the React-Native UI module graph (e.g. tests
-// that import bookmarks shouldn't have to mock RN).
-const SEAT_GLYPH = ['東', '南', '西', '北'] as const;
-
 function nameFor(seat: Seat, players: Record<Seat, ReplayPlayerMeta | null>): string {
-  return players[seat]?.displayName ?? SEAT_LABEL[seat];
-}
-
-function seatGlyph(seat: Seat): string {
-  return SEAT_GLYPH[seat];
+  return players[seat]?.displayName ?? `Seat ${seat + 1}`;
 }
 
 /**
@@ -47,7 +31,7 @@ export function deriveBookmarks(
           bookmarks.push({
             seq: i,
             kind: 'hand-start',
-            label: `Hand ${handIndex} — ${nameFor(dealer, players)} ${seatGlyph(dealer)} dealing`,
+            label: `Hand ${handIndex} — ${nameFor(dealer, players)} dealing`,
           });
           break;
         }

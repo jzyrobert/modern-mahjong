@@ -1,5 +1,4 @@
-import type { OpeningRolls, Seat } from '@mahjong/game-logic';
-import { SEATS } from '@mahjong/game-logic';
+import { SEATS, type Seat, seatWindFor } from '@mahjong/game-logic';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Animated,
@@ -28,7 +27,7 @@ import { webStyle } from './menu/theme';
 import { DISMISS_MS } from './timing';
 import { useTargetRegistry } from './tutorial/TargetRegistry';
 import { useReducedMotion } from './tutorial/useReducedMotion';
-import { SEAT_WIND_GLYPH } from './winds';
+import { WIND_GLYPH } from './winds';
 
 const PIPS: Record<number, [number, number][]> = {
   1: [[2, 2]],
@@ -314,7 +313,8 @@ export function DiceCeremony() {
   if (!visible) return null;
   const rolling = SEATS.filter((s) => rolls.dice[s]);
   const title = rolls.fullRoll ? m.openingRolls : m.dealerRolls;
-  const dealerName = nameForSeat(lobby, dealer as Seat, m.seat);
+  const labelFor = (seat: Seat) =>
+    `${WIND_GLYPH[seatWindFor(dealer, seat)]} ${nameForSeat(lobby, seat, m.seat)}`;
 
   return (
     <Pressable
@@ -481,7 +481,7 @@ export function DiceCeremony() {
                       }}
                       numberOfLines={short ? 1 : 2}
                     >
-                      {`${SEAT_WIND_GLYPH[seat]} ${nameForSeat(lobby, seat as Seat, m.seat)}`}
+                      {labelFor(seat)}
                     </Text>
                   </View>
                 ) : (
@@ -489,7 +489,7 @@ export function DiceCeremony() {
                     style={{ fontSize: 11, fontWeight: '700', color: COLORS.ink3 }}
                     numberOfLines={1}
                   >
-                    {nameForSeat(lobby, seat as Seat, m.seat)}
+                    {labelFor(seat)}
                   </Text>
                 )}
                 <View style={{ flexDirection: 'row', gap: glass ? 8 : 6, alignItems: 'center' }}>
@@ -557,9 +557,7 @@ export function DiceCeremony() {
           >
             <Text style={{ fontSize: 13, color: GLASS_DICE.text, fontFamily: GLASS_DICE.font }}>
               {m.dealer}{' '}
-              <Text style={{ color: GLASS_DICE.gold, fontWeight: '800' }}>
-                {SEAT_WIND_GLYPH[dealer as Seat]} {dealerName}
-              </Text>
+              <Text style={{ color: GLASS_DICE.gold, fontWeight: '800' }}>{labelFor(dealer)}</Text>
             </Text>
             {footerInline ? (
               <Text
@@ -583,9 +581,8 @@ export function DiceCeremony() {
         ) : (
           <>
             <Text style={{ marginTop: 18, fontSize: 13, color: COLORS.ink }}>
-              {m.dealerIsSeat}{' '}
-              <Text style={{ color: COLORS.red, fontWeight: '700' }}>{dealer}</Text>
-              {m.note(dealerName)}
+              {m.dealer}{' '}
+              <Text style={{ color: COLORS.red, fontWeight: '700' }}>{labelFor(dealer)}</Text>
             </Text>
             <Text style={{ marginTop: 6, fontSize: 11, color: COLORS.ink3 }}>{m.tapToDismiss}</Text>
           </>
