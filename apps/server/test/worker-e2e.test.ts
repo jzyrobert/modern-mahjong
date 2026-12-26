@@ -239,6 +239,15 @@ describe('full-worker end-to-end integration (index.ts + real LobbyRegistry DO +
       statsConfigured: boolean;
       lobbiesConfigured: boolean;
       protocolVersion: number;
+      migrations: {
+        statsTable: boolean;
+        statsIndexes: boolean;
+        replaysTable: boolean;
+        deleteTokenColumn: boolean;
+        replayIndexes: boolean;
+        replayDedupColumn: boolean;
+        allApplied: boolean;
+      };
     };
     expect(healthDbBody).toMatchObject({
       ok: true,
@@ -247,6 +256,15 @@ describe('full-worker end-to-end integration (index.ts + real LobbyRegistry DO +
       statsConfigured: true,
       lobbiesConfigured: true,
       protocolVersion: PROTOCOL_VERSION,
+      migrations: {
+        statsTable: true,
+        statsIndexes: true,
+        replaysTable: true,
+        deleteTokenColumn: true,
+        replayIndexes: true,
+        replayDedupColumn: true,
+        allApplied: true,
+      },
     });
     expect(healthDbBody.d1LatencyMs).toBeGreaterThanOrEqual(0);
 
@@ -1229,6 +1247,101 @@ describe('full-worker end-to-end integration (index.ts + real LobbyRegistry DO +
       expect(await brokenHead.text()).toBe('');
     } finally {
       errSpy.mockRestore();
+    }
+  });
+
+  it('reports partial migration readiness on GET /health?check=db for 0001-only and 0001-0005 databases and keeps GET /health zero-query', async () => {
+    const ctx = {
+      waitUntil: () => undefined,
+      passThroughOnException: () => undefined,
+    } as unknown as ExecutionContext;
+    const files = readdirSync(MIGRATIONS_DIR)
+      .filter((f) => f.endsWith('.sql'))
+      .sort();
+    const partialSqlite: SqliteDb = new DatabaseSync(':memory:');
+    try {
+      // 0001 only
+      partialSqlite.exec(readFileSync(resolve(MIGRATIONS_DIR, files[0]!), 'utf8'));
+      const partialEnv: Env = {
+        LobbyRegistry: env.LobbyRegistry,
+        MatchRoom: env.MatchRoom,
+        STATS: createD1Adapter(partialSqlite),
+      };
+      const res0001 = await worker.fetch(
+        new Request('https://worker.test/health?check=db', {
+          headers: { 'cf-ray': 'ray-db-0001', 'CF-Connecting-IP': '198.51.100.70' },
+        }),
+        partialEnv,
+        ctx,
+      );
+      expect(res0001.status).toBe(200);
+      assertHardenedHeaders(res0001, 'ray-db-0001');
+      expect(await res0001.json()).toMatchObject({
+        ok: true,
+        d1: true,
+        d1Healthy: true,
+        migrations: {
+          statsTable: true,
+          statsIndexes: false,
+          replaysTable: false,
+          deleteTokenColumn: false,
+          replayIndexes: false,
+          replayDedupColumn: false,
+          allApplied: false,
+        },
+      });
+
+      // Apply 0002..0005 (missing 0006)
+      for (const file of files.slice(1, 5)) {
+        partialSqlite.exec(readFileSync(resolve(MIGRATIONS_DIR, file), 'utf8'));
+      }
+      const res0005 = await worker.fetch(
+        new Request('https://worker.test/health?check=db', {
+          headers: { 'cf-ray': 'ray-db-0005', 'CF-Connecting-IP': '198.51.100.71' },
+        }),
+        partialEnv,
+        ctx,
+      );
+      expect(res0005.status).toBe(200);
+      assertHardenedHeaders(res0005, 'ray-db-0005');
+      expect(await res0005.json()).toMatchObject({
+        ok: true,
+        d1: true,
+        d1Healthy: true,
+        migrations: {
+          statsTable: true,
+          statsIndexes: true,
+          replaysTable: true,
+          deleteTokenColumn: true,
+          replayIndexes: true,
+          replayDedupColumn: false,
+          allApplied: false,
+        },
+      });
+
+      // Default GET /health never queries D1 even when batch throws.
+      const throwingBatch = vi.fn(async () => {
+        throw new Error('should not be called');
+      });
+      const defaultRes = await worker.fetch(
+        new Request('https://worker.test/health', {
+          headers: { 'cf-ray': 'ray-health-zero-query' },
+        }),
+        {
+          LobbyRegistry: env.LobbyRegistry,
+          MatchRoom: env.MatchRoom,
+          STATS: {
+            prepare: () => ({ bind: () => ({}) }),
+            batch: throwingBatch,
+          } as unknown as D1Database,
+        },
+        ctx,
+      );
+      expect(defaultRes.status).toBe(200);
+      assertHardenedHeaders(defaultRes, 'ray-health-zero-query');
+      expect(throwingBatch).not.toHaveBeenCalled();
+    } finally {
+      partialSqlite.close();
     }
   });
 });
