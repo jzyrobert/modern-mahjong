@@ -701,4 +701,131 @@ describe('extractMatchHighlights', () => {
       claimSpy.mockRestore();
     }
   });
+
+  it('never evicts a severity-200 dead-wait tenpai blunder behind 3+ ordinary +1 shanten blunders and stays aligned with analyzeMatchFrames', () => {
+    // Hand 1: Seat 0 makes 4 separate +1 shanten non-tenpai blunders (breaking 45s / 23p etc.).
+    // Hand 2: Seat 0 holds tenpai 123p 789p 456s 88s 3m 5m 6m with all 4 copies of 4m dead in discards
+    //         and discards 6m -> walks into a dead wait (beforeSh=0, afterSh=0, severity 204 > 150+!).
+    const oneShantenHand: Tile[] = [
+      s('man', 1, 0),
+      s('man', 2, 0),
+      s('man', 3, 0),
+      s('pin', 4, 0),
+      s('pin', 5, 0),
+      s('pin', 6, 0),
+      s('sou', 4, 0),
+      s('sou', 5, 0),
+      s('man', 7, 0),
+      s('man', 8, 0),
+      s('pin', 8, 0),
+      s('pin', 8, 1),
+      h('E', 0),
+      h('N', 0),
+    ];
+    const frames: ReplayFrameLike[] = [];
+    let seq = 0;
+
+    // 4 ordinary +1 shanten blunders in Hand 1 (discarding 4s instead of isolated E/N).
+    for (let k = 0; k < 4; k++) {
+      const pre: GameState = {
+        ...emptyState(CASUAL_RULES),
+        seed: 100,
+        phase: 'turn',
+        turn: 0,
+        hasDrawn: true,
+        drewThisTurn: true,
+        hands: { 0: oneShantenHand, 1: [], 2: [], 3: [] },
+        wall: new Array(40 - k * 4).fill(s('sou', 1, 3)),
+        deadWall: [h('B', 3)],
+      };
+      const post: GameState = {
+        ...pre,
+        phase: 'awaitingClaims',
+        hasDrawn: false,
+        drewThisTurn: false,
+        hands: { ...pre.hands, 0: removeFirstFace(oneShantenHand, s('sou', 4, 0)) },
+        discards: { 0: [s('sou', 4, 0)], 1: [], 2: [], 3: [] },
+        discardOrder: [{ tile: s('sou', 4, 0), from: 0 }],
+        lastDiscard: { tile: s('sou', 4, 0), from: 0 },
+      };
+      frames.push({
+        seq: seq++,
+        state: pre,
+        events: k === 0 ? [{ t: 'handStarted', seed: 100 }] : [],
+      });
+      frames.push({
+        seq: seq++,
+        state: post,
+        events: [{ t: 'discarded', seat: 0, tile: s('sou', 4, 0) }],
+      });
+    }
+
+    // Hand 2: severity-200 dead-wait tenpai blunder (beforeSh=0, afterSh=0).
+    const deadWaitHand: Tile[] = [
+      s('pin', 1, 0),
+      s('pin', 2, 0),
+      s('pin', 3, 0),
+      s('pin', 7, 0),
+      s('pin', 8, 0),
+      s('pin', 9, 0),
+      s('sou', 4, 0),
+      s('sou', 5, 0),
+      s('sou', 6, 0),
+      s('sou', 8, 0),
+      s('sou', 8, 1),
+      s('man', 3, 0),
+      s('man', 5, 0),
+      s('man', 6, 0),
+    ];
+    const deadPre: GameState = {
+      ...emptyState(CASUAL_RULES),
+      seed: 101,
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: { 0: deadWaitHand, 1: [], 2: [], 3: [] },
+      discards: {
+        0: [s('man', 4, 0)],
+        1: [s('man', 4, 1)],
+        2: [s('man', 4, 2)],
+        3: [s('man', 4, 3)],
+      },
+      wall: new Array(30).fill(s('sou', 1, 3)),
+      deadWall: [h('B', 3)],
+    };
+    const deadPost: GameState = {
+      ...deadPre,
+      phase: 'awaitingClaims',
+      hasDrawn: false,
+      drewThisTurn: false,
+      hands: { ...deadPre.hands, 0: removeFirstFace(deadWaitHand, s('man', 6, 0)) },
+      discards: { ...deadPre.discards, 0: [...deadPre.discards[0], s('man', 6, 0)] },
+      discardOrder: [{ tile: s('man', 6, 0), from: 0 }],
+      lastDiscard: { tile: s('man', 6, 0), from: 0 },
+    };
+    frames.push({ seq: seq++, state: deadPre, events: [{ t: 'handStarted', seed: 101 }] });
+    const deadWaitFrameIndex = frames.length;
+    frames.push({
+      seq: seq++,
+      state: deadPost,
+      events: [{ t: 'discarded', seat: 0, tile: s('man', 6, 0) }],
+    });
+
+    const ctx = createReplayAnalysisContext(frames);
+    const matchAnalysis = analyzeMatchFrames(frames, 0, { context: ctx });
+    expect(matchAnalysis.biggestTurningPoint?.seq).toBe(deadWaitFrameIndex);
+
+    // Shared context (`hasFull === true`) must preserve the Hand 2 dead-wait blunder.
+    const shared = extractMatchHighlights(frames, { povSeat: 0, context: ctx });
+    const sharedTp = shared.find((hl) => hl.kind === 'turning-point');
+    expect(sharedTp).toBeDefined();
+    expect(sharedTp?.handNumber).toBe(2);
+    expect(sharedTp?.frameIndex).toBe(deadWaitFrameIndex);
+    expect(sharedTp?.facts).toMatchObject({ kind: 'discard', mistake: 'dead-wait' });
+
+    // Standalone mode (`hasFull === false`) must also preserve it and match shared output exactly.
+    const standalone = extractMatchHighlights(structuredClone(frames), { povSeat: 0 });
+    expect(standalone).toEqual(shared);
+  });
 });

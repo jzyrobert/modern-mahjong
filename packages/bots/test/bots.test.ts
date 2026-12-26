@@ -683,4 +683,82 @@ describe('runBotTurns', () => {
     expect(pickTurnActionCalled).toBe(false);
     expect(dispatched.map((a) => a.t)).toEqual(['discard']);
   });
+
+  it('heuristicBot declines suicidal dead-wait exposed gang and exposed peng claims', () => {
+    const sTileCopy = (
+      suit: 'man' | 'pin' | 'sou',
+      rank: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9,
+      copy: 0 | 1 | 2 | 3,
+    ) => ({ kind: 'suit', suit, rank, copy }) as const;
+
+    // 1. Dead-wait exposed gang trap:
+    //    Hand 111m 234p 567p 789s 5s (tanki tenpai on 5s), all 3 other copies of 5s already
+    //    discarded (0 live waits), seat 3 discards 4th 1m. Exposed gang keeps dead 0-ukeire tenpai.
+    const gangHand = [
+      sTileCopy('man', 1, 0),
+      sTileCopy('man', 1, 1),
+      sTileCopy('man', 1, 2),
+      sTileCopy('pin', 2, 0),
+      sTileCopy('pin', 3, 0),
+      sTileCopy('pin', 4, 0),
+      sTileCopy('pin', 5, 0),
+      sTileCopy('pin', 6, 0),
+      sTileCopy('pin', 7, 0),
+      sTileCopy('sou', 7, 0),
+      sTileCopy('sou', 8, 0),
+      sTileCopy('sou', 9, 0),
+      sTileCopy('sou', 5, 0),
+    ];
+    const gangDiscard = sTileCopy('man', 1, 3);
+    const gangState: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, faanMin: 0 }),
+      phase: 'awaitingClaims',
+      turn: 3,
+      hands: { 0: gangHand, 1: [], 2: [], 3: [] },
+      discards: {
+        0: [sTileCopy('sou', 5, 1)],
+        1: [sTileCopy('sou', 5, 2)],
+        2: [sTileCopy('sou', 5, 3)],
+        3: [gangDiscard],
+      },
+      lastDiscard: { tile: gangDiscard, from: 3 },
+      wall: new Array(20).fill(sTileCopy('sou', 1, 3)),
+      deadWall: new Array(14).fill(sTileCopy('sou', 2, 3)),
+    };
+    expect(heuristicBot.pickClaim({ state: gangState, seat: 0 })).toEqual({ kind: 'pass' });
+
+    // 2. Dead-wait exposed peng trap:
+    //    Hand 11m 23m 456p 789s 88p 9p (1-shanten), 4th 1m + all 4 copies of 4m + other 2x 8p
+    //    already discarded, seat 3 discards 3rd 1m. Penging 1m + discarding 9p enters dead
+    //    0-ukeire tenpai on 1m/4m (without claim accounting, 1m was phantom-counted as 2 live copies).
+    const pengHand = [
+      sTileCopy('man', 1, 0),
+      sTileCopy('man', 1, 1),
+      sTileCopy('man', 2, 0),
+      sTileCopy('man', 3, 0),
+      sTileCopy('pin', 4, 0),
+      sTileCopy('pin', 5, 0),
+      sTileCopy('pin', 6, 0),
+      sTileCopy('sou', 7, 0),
+      sTileCopy('sou', 8, 0),
+      sTileCopy('sou', 9, 0),
+      sTileCopy('pin', 8, 0),
+      sTileCopy('pin', 8, 1),
+      sTileCopy('pin', 9, 0),
+    ];
+    const pengDiscard = sTileCopy('man', 1, 2);
+    const pengState: GameState = {
+      ...gangState,
+      turn: 2,
+      hands: { 0: pengHand, 1: [], 2: [], 3: [] },
+      discards: {
+        0: [sTileCopy('man', 4, 0), sTileCopy('man', 4, 1), sTileCopy('pin', 8, 2)],
+        1: [sTileCopy('man', 4, 2), sTileCopy('man', 1, 3), sTileCopy('pin', 8, 3)],
+        2: [pengDiscard],
+        3: [sTileCopy('man', 4, 3)],
+      },
+      lastDiscard: { tile: pengDiscard, from: 2 },
+    };
+    expect(heuristicBot.pickClaim({ state: pengState, seat: 0 })).toEqual({ kind: 'pass' });
+  });
 });

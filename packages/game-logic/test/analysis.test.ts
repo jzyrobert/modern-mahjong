@@ -1475,3 +1475,225 @@ describe('ReplayAnalysisContext — unified single-pass parity & deduplication',
     expect(secondSummary.totalDecisions).toBeGreaterThanOrEqual(firstSummary.totalDecisions);
   });
 });
+
+describe('tile accounting regressions (claim & discard visibility)', () => {
+  it('accounts for claimed meld tiles in analyzeClaimDecision and compareClaimDecision so dead-wait exposed gang/peng are rejected', () => {
+    // 1. Dead-wait exposed gang trap:
+    //    Hand: 111m 23m 456p 789s 88p (13 tiles). All 4 copies of 4m are in discards;
+    //    seat 3 just discarded the 4th 1m. Calling gang puts all 4x 1m into the open gang,
+    //    leaving 23m tenpai on 1m/4m with 0 live waits!
+    const gangHand: Tile[] = [
+      s('man', 1, 0),
+      s('man', 1, 1),
+      s('man', 1, 2),
+      s('man', 2, 0),
+      s('man', 3, 0),
+      s('pin', 4, 0),
+      s('pin', 5, 0),
+      s('pin', 6, 0),
+      s('sou', 7, 0),
+      s('sou', 8, 0),
+      s('sou', 9, 0),
+      s('pin', 8, 0),
+      s('pin', 8, 1),
+    ];
+    const gangDiscard = s('man', 1, 3);
+    // Use faanMin: 3 so hu on 1m (1 faan) is illegal and gang vs pass is evaluated directly.
+    const gangState: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, faanMin: 3 }),
+      phase: 'awaitingClaims',
+      turn: 3,
+      hasDrawn: false,
+      drewThisTurn: false,
+      hands: { 0: gangHand, 1: [], 2: [], 3: [] },
+      discards: {
+        0: [s('man', 4, 0), s('man', 4, 1)],
+        1: [s('man', 4, 2)],
+        2: [s('man', 4, 3)],
+        3: [gangDiscard],
+      },
+      lastDiscard: { tile: gangDiscard, from: 3 },
+      pendingClaims: {
+        discard: { tile: gangDiscard, from: 3 },
+        deadlineMs: 1_700_000_010_000,
+        submitted: {},
+      },
+      wall: new Array(30).fill(s('sou', 1, 3)),
+      deadWall: new Array(14).fill(s('sou', 2, 3)),
+    };
+
+    const gangAnalysis = analyzeClaimDecision(gangState, 0, { kind: 'gang' });
+    const gangOpt = gangAnalysis.options.find((o) => o.claim.kind === 'gang')!;
+    expect(gangOpt.shanten).toBe(0);
+    expect(gangOpt.ukeire).toBe(0);
+    expect(gangAnalysis.bestClaim.kind).toBe('pass');
+    expect(gangAnalysis.grade).not.toBe('optimal');
+
+    const gangCmp = compareClaimDecision(
+      gangState,
+      0,
+      gangDiscard,
+      { kind: 'gang' },
+      { kind: 'pass' },
+    );
+    expect(gangCmp.chosen.ukeire).toBe(0);
+    expect(gangCmp.chosen.tenpaiGrade?.grade).toBe('dead');
+
+    // 2. Live peng & chi tile accounting:
+    //    Hand: 11m 23m 456p 789s 88p 9p (13 tiles). Seat 3 discards 1m.
+    //    After peng 1m + discard 9p -> 23m tenpai on 1m (1 copy left, NOT 3!) and 4m (4 copies) = 5 live.
+    const pengHand: Tile[] = [
+      s('man', 1, 0),
+      s('man', 1, 1),
+      s('man', 2, 0),
+      s('man', 3, 0),
+      s('pin', 4, 0),
+      s('pin', 5, 0),
+      s('pin', 6, 0),
+      s('sou', 7, 0),
+      s('sou', 8, 0),
+      s('sou', 9, 0),
+      s('pin', 8, 0),
+      s('pin', 8, 1),
+      s('pin', 9, 0),
+    ];
+    const pengDiscard = s('man', 1, 2);
+    const pengState: GameState = {
+      ...gangState,
+      rules: { ...DEFAULT_RULES, faanMin: 0 },
+      hands: { 0: pengHand, 1: [], 2: [], 3: [] },
+      discards: { 0: [], 1: [], 2: [], 3: [pengDiscard] },
+      lastDiscard: { tile: pengDiscard, from: 3 },
+      pendingClaims: {
+        discard: { tile: pengDiscard, from: 3 },
+        deadlineMs: 1_700_000_010_000,
+        submitted: {},
+      },
+    };
+    const pengAnalysis = analyzeClaimDecision(pengState, 0, { kind: 'peng' });
+    const pengOpt = pengAnalysis.options.find((o) => o.claim.kind === 'peng')!;
+    expect(pengOpt.shanten).toBe(0);
+    expect(pengOpt.ukeire).toBe(5);
+
+    //    Chi accounting: hand 13m 24m 456p 789s 88p 9p, seat 3 discards 2m.
+    //    Chi [1m, 3m] + discard 9p leaves 24m waiting on 3m (3 copies left, NOT 4!).
+    const chiHand: Tile[] = [
+      s('man', 1, 0),
+      s('man', 3, 0),
+      s('man', 2, 0),
+      s('man', 4, 0),
+      s('pin', 4, 0),
+      s('pin', 5, 0),
+      s('pin', 6, 0),
+      s('sou', 7, 0),
+      s('sou', 8, 0),
+      s('sou', 9, 0),
+      s('pin', 8, 0),
+      s('pin', 8, 1),
+      s('pin', 9, 0),
+    ];
+    const chiDiscard = s('man', 2, 1);
+    const chiState: GameState = {
+      ...gangState,
+      rules: { ...DEFAULT_RULES, faanMin: 0 },
+      hands: { 0: chiHand, 1: [], 2: [], 3: [] },
+      discards: { 0: [], 1: [], 2: [], 3: [chiDiscard] },
+      lastDiscard: { tile: chiDiscard, from: 3 },
+      pendingClaims: {
+        discard: { tile: chiDiscard, from: 3 },
+        deadlineMs: 1_700_000_010_000,
+        submitted: {},
+      },
+    };
+    const chiAnalysis = analyzeClaimDecision(chiState, 0, {
+      kind: 'chi',
+      with: [s('man', 1, 0), s('man', 3, 0)],
+    });
+    const chiOpt = chiAnalysis.options.find((o) => o.claim.kind === 'chi')!;
+    expect(chiOpt.shanten).toBe(0);
+    expect(chiOpt.ukeire).toBe(3);
+
+    const chiCmp = compareClaimDecision(
+      chiState,
+      0,
+      chiDiscard,
+      { kind: 'chi', with: [s('man', 1, 0), s('man', 3, 0)] },
+      { kind: 'pass' },
+    );
+    expect(chiCmp.chosen.ukeire).toBe(3);
+  });
+
+  it('includes discarded tile in visible across analyzeDiscardDecision and compareDiscardCandidates (no phantom +1 copy)', () => {
+    // 1111m 23m 456p 789s 88p (forced discard with all 4x 4m already discarded):
+    // Discarding 1m leaves 111m 23m waiting on 1m (0 live!) and 4m (0 live!) -> dead wait!
+    const hand: Tile[] = [
+      s('man', 1, 0),
+      s('man', 1, 1),
+      s('man', 1, 2),
+      s('man', 1, 3),
+      s('man', 2, 0),
+      s('man', 3, 0),
+      s('pin', 4, 0),
+      s('pin', 5, 0),
+      s('pin', 6, 0),
+      s('sou', 7, 0),
+      s('sou', 8, 0),
+      s('sou', 9, 0),
+      s('pin', 8, 0),
+      s('pin', 8, 1),
+    ];
+    const st = turnState(hand, {
+      rules: { ...DEFAULT_RULES, faanMin: 0 },
+      drewThisTurn: false,
+      discards: {
+        0: [s('man', 4, 0), s('pin', 8, 2)],
+        1: [s('man', 4, 1), s('pin', 8, 3)],
+        2: [s('man', 4, 2)],
+        3: [s('man', 4, 3)],
+      },
+    });
+
+    const discardAnalysis = analyzeDiscardDecision(st, 0, s('man', 1, 0));
+    expect(discardAnalysis.actualScore.shanten).toBe(0);
+    expect(discardAnalysis.actualScore.ukeire).toBe(0);
+    expect(discardAnalysis.grade).toBe('mistake');
+    expect(discardAnalysis.reasons).toContain('dead-wait');
+
+    const cmp = compareDiscardCandidates(st, 0, s('man', 1, 0), s('man', 2, 0));
+    expect(cmp.a.ukeire).toBe(0);
+    expect(cmp.a.nextDrawImprovePct).toBe(0);
+    expect(cmp.preferred).toBe('b');
+    expect(cmp.reasons).toContain('avoids-dead-wait');
+
+    // Breaking tenpai by discarding 4s from 123m 456p 789s 45s 88p 1p when 3x 4s are already in discards:
+    // actualScore.ukeire must NOT phantom-count the just-discarded 4th copy of 4s!
+    const tenpaiHand: Tile[] = [
+      s('man', 1, 0),
+      s('man', 2, 0),
+      s('man', 3, 0),
+      s('pin', 4, 0),
+      s('pin', 5, 0),
+      s('pin', 6, 0),
+      s('sou', 7, 0),
+      s('sou', 8, 0),
+      s('sou', 9, 0),
+      s('sou', 4, 0),
+      s('sou', 5, 0),
+      s('pin', 8, 0),
+      s('pin', 8, 1),
+      s('pin', 1, 0),
+    ];
+    const breakSt = turnState(tenpaiHand, {
+      rules: { ...DEFAULT_RULES, faanMin: 0 },
+      discards: {
+        0: [s('sou', 4, 1)],
+        1: [s('sou', 4, 2)],
+        2: [s('sou', 4, 3)],
+        3: [],
+      },
+    });
+    const breakAnalysis = analyzeDiscardDecision(breakSt, 0, s('sou', 4, 0));
+    const sim = simulateDiscardOutcome(breakSt, 0, s('sou', 4, 0));
+    expect(breakAnalysis.actualScore.ukeire).toBe(sim.totalImprovingCopies);
+  });
+});
