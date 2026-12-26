@@ -1,10 +1,14 @@
-import { emptyState } from '@mahjong/game-logic';
+import { type Meld, type Seat, emptyState, startHand } from '@mahjong/game-logic';
 import { type ReactNode, act, createElement, useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { useGame } from '../../state/game';
 import type { SceneContext, SceneHandle, SceneHostProps } from '../core/SceneHost';
-import type { TableScene } from '../table/TableScene';
+import type { CameraPreset } from '../core/camera';
+import type { SyncInput, TableScene } from '../table/TableScene';
+import { matchRowFor } from '../table/cameraPresets';
+import { SIDE_MELD_GAP_BEHIND, SIDE_WALL_IN_LOW } from '../table/layout';
 import { ReplayTable3D } from './ReplayTable3D';
+import { replayCameraFor, replaySyncTuning } from './layout';
 
 const windowDims = { width: 1280, height: 720 };
 
@@ -16,14 +20,22 @@ const hostLog: {
   rebuildKeys: (string | undefined)[];
   maxDprs: (number | undefined)[];
   builds: number;
+  lastHandle: SceneHandle | null;
+  lastCtx: SceneContext | null;
+  snaps: CameraPreset[];
+  presets: CameraPreset[];
 } = {
   rebuildKeys: [],
   maxDprs: [],
   builds: 0,
+  lastHandle: null,
+  lastCtx: null,
+  snaps: [],
+  presets: [],
 };
 
 const fakeScene = {
-  sync: vi.fn(),
+  sync: vi.fn((_input: SyncInput, _now: number) => {}),
   update: vi.fn(() => false),
   setQuality: vi.fn(),
   setSkins: vi.fn(),
@@ -42,12 +54,22 @@ vi.mock('../core/SceneHost', () => ({
     // biome-ignore lint/correctness/useExhaustiveDependencies: test double
     useEffect(() => {
       hostLog.builds++;
+      let goal: CameraPreset = props.initialCamera;
       const ctx = {
-        size: { width: 1280, height: 720 },
+        size: { width: windowDims.width, height: windowDims.height },
         reducedMotion: true,
         rig: {
-          snap: vi.fn(),
-          setPreset: vi.fn(),
+          get goalPreset() {
+            return goal;
+          },
+          snap: vi.fn((p: CameraPreset) => {
+            goal = p;
+            hostLog.snaps.push(p);
+          }),
+          setPreset: vi.fn((p: CameraPreset) => {
+            goal = p;
+            hostLog.presets.push(p);
+          }),
           setPointer: vi.fn(),
           halfLife: 0.24,
           parallaxStrength: 0,
@@ -56,7 +78,13 @@ vi.mock('../core/SceneHost', () => ({
         loop: { requestRender: vi.fn() },
       } as unknown as SceneContext;
       const handle: SceneHandle = props.build(ctx);
-      return () => handle.dispose();
+      hostLog.lastCtx = ctx;
+      hostLog.lastHandle = handle;
+      return () => {
+        hostLog.lastCtx = null;
+        hostLog.lastHandle = null;
+        handle.dispose();
+      };
     }, [props.rebuildKey]);
     return null;
   },
@@ -82,6 +110,10 @@ beforeEach(async () => {
   hostLog.rebuildKeys = [];
   hostLog.maxDprs = [];
   hostLog.builds = 0;
+  hostLog.lastHandle = null;
+  hostLog.lastCtx = null;
+  hostLog.snaps = [];
+  hostLog.presets = [];
   acquireSpy.mockClear();
   releaseSpy.mockClear();
   fakeScene.setSkins.mockClear();
@@ -160,5 +192,78 @@ describe('ReplayTable3D skin toggles', () => {
     expect(hostLog.builds).toBe(1);
     expect(releaseSpy).not.toHaveBeenCalled();
     expect(hostLog.maxDprs.at(-1)).toBeUndefined();
+  });
+
+  test('forwards phone portrait and landscape wall/meld seam tuning and matchRowFor into sync and camera', async () => {
+    const dealt = startHand(emptyState(), 5, 0).state;
+    const melds: Meld[] = [{ kind: 'peng', tiles: dealt.hands[0].slice(0, 3), from: 1 as Seat }];
+    const stateWithMeld = {
+      ...dealt,
+      hands: { ...dealt.hands, 0: dealt.hands[0].slice(3) },
+      melds: { ...dealt.melds, 0: melds },
+    };
+
+    // Phone portrait: sideSeamCamera, sideSeamFelt, rows, sideWallIn: 0.
+    windowDims.width = 412;
+    windowDims.height = 700;
+    const props = {
+      state: stateWithMeld,
+      me: 0 as const,
+      revealAll: false,
+      concealOwn: false,
+      drawnTileId: null,
+      latestDiscardId: null,
+      topInset: 0,
+    };
+
+    await act(async () => root.render(createElement(ReplayTable3D, props)));
+    const portraitPreset = replayCameraFor(412, 700, 0, {
+      ...matchRowFor('phone-portrait', melds),
+      insetLeft: 0,
+      insetRight: 0,
+    });
+    const portraitSync = fakeScene.sync.mock.calls.at(-1)?.[0];
+    expect(portraitSync).toMatchObject(
+      replaySyncTuning('phone-portrait', true, {
+        preset: portraitPreset,
+        width: 412,
+        height: 700,
+      }),
+    );
+    expect(portraitSync?.sideSeamCamera).toEqual(portraitPreset.position);
+    expect(portraitSync?.sideSeamFelt).toBeGreaterThan(0);
+    expect(portraitSync?.sideWallIn).toBe(0);
+    expect(portraitSync?.leftMeldGap).toBeUndefined();
+
+    // Rotate to phone landscape via handle.resize: camera fits matchRowFor('phone-landscape', melds)
+    // and sync forwards sideWallIn, leftMeldGap, and landscape rows while clearing portrait seam fields.
+    fakeScene.sync.mockClear();
+    hostLog.presets.length = 0;
+    const ctx = hostLog.lastCtx!;
+    ctx.size.width = 844;
+    ctx.size.height = 390;
+    await act(async () => {
+      hostLog.lastHandle?.resize?.(844, 390);
+    });
+
+    const expectedLandscapePreset = replayCameraFor(844, 390, 0, {
+      ...matchRowFor('phone-landscape', melds),
+      insetLeft: 0,
+      insetRight: 0,
+    });
+    expect(hostLog.presets.at(-1)).toEqual(expectedLandscapePreset);
+    const landscapeSync = fakeScene.sync.mock.calls.at(-1)?.[0];
+    expect(landscapeSync).toMatchObject(
+      replaySyncTuning('phone-landscape', false, {
+        preset: expectedLandscapePreset,
+        width: 844,
+        height: 390,
+      }),
+    );
+    expect(landscapeSync?.sideWallIn).toBe(SIDE_WALL_IN_LOW);
+    expect(landscapeSync?.leftMeldGap).toBe(SIDE_MELD_GAP_BEHIND);
+    expect(landscapeSync?.sideSeamCamera).toBeUndefined();
+    expect(landscapeSync?.sideSeamFelt).toBeUndefined();
+    expect(landscapeSync?.rows).toBeDefined();
   });
 });

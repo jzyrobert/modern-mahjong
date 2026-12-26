@@ -6,8 +6,12 @@ import { type SceneContext, SceneHost } from './SceneHost';
 const rendererSpies = {
   render: vi.fn(),
   setSize: vi.fn(),
+  dispose: vi.fn(),
+  loseContext: vi.fn(),
   isContextLost: false,
 };
+
+let resizeCallbacks: (() => void)[] = [];
 
 vi.mock('three', async (importOriginal) => ({
   ...(await importOriginal<typeof import('three')>()),
@@ -16,7 +20,8 @@ vi.mock('three', async (importOriginal) => ({
     info = { render: { calls: 1, triangles: 1 }, memory: {}, programs: [] };
     private dpr = 1;
     getContext = () => ({
-      getExtension: () => null,
+      getExtension: (name: string) =>
+        name === 'WEBGL_lose_context' ? { loseContext: rendererSpies.loseContext } : null,
       getParameter: () => '',
       isContextLost: () => rendererSpies.isContextLost,
       finish: () => {},
@@ -33,7 +38,9 @@ vi.mock('three', async (importOriginal) => ({
     render(...args: unknown[]) {
       rendererSpies.render(...args);
     }
-    dispose() {}
+    dispose() {
+      rendererSpies.dispose();
+    }
   },
 }));
 
@@ -59,15 +66,26 @@ async function frame(): Promise<void> {
 beforeEach(async () => {
   now = 0;
   queue = [];
+  resizeCallbacks = [];
   rendererSpies.render.mockClear();
   rendererSpies.setSize.mockClear();
+  rendererSpies.dispose.mockClear();
+  rendererSpies.loseContext.mockClear();
   rendererSpies.isContextLost = false;
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal(
     'ResizeObserver',
     class {
-      observe() {}
-      disconnect() {}
+      private cb: () => void;
+      constructor(cb: () => void) {
+        this.cb = cb;
+      }
+      observe() {
+        resizeCallbacks.push(this.cb);
+      }
+      disconnect() {
+        resizeCallbacks = resizeCallbacks.filter((fn) => fn !== this.cb);
+      }
     },
   );
   vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => queue.push(cb));
@@ -272,4 +290,209 @@ test('changing maxDpr/minDpr updates pixel ratio in place without tearing down o
   expect(disposes).toBe(0);
   expect(lastCtx!.renderer.getPixelRatio()).toBe(2);
   expect(rendererSpies.setSize).toHaveBeenCalledWith(hostWidth, hostHeight, false);
+});
+
+test('a resize before the first rAF does not render synchronously, lift the veil, or fire onReady', async () => {
+  useGame.setState((s) => ({ settings: { ...s.settings, quality: 'high' } }));
+  const hostWidth = 412;
+  let hostHeight = 700;
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => hostWidth);
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => hostHeight);
+
+  const onReady = vi.fn();
+  const resizeCalls: [number, number][] = [];
+  const build = () => ({
+    resize: (w: number, h: number) => {
+      resizeCalls.push([w, h]);
+    },
+    dispose: () => {},
+  });
+  const initialCamera = { position: [0, 1, 1], target: [0, 0, 0], fov: 30 } as never;
+
+  await act(async () => root.render(createElement(SceneHost, { build, initialCamera, onReady })));
+  const veil = () => container.querySelector('[data-testid="scene-veil"]');
+  expect(veil()).not.toBeNull();
+  expect(rendererSpies.render).not.toHaveBeenCalled();
+  expect(onReady).not.toHaveBeenCalled();
+
+  // Trigger a resize BEFORE the first rAF has run.
+  hostHeight = 800;
+  await act(async () => {
+    for (const cb of [...resizeCallbacks]) cb();
+  });
+
+  expect(rendererSpies.setSize).toHaveBeenLastCalledWith(412, 800, false);
+  expect(resizeCalls).toEqual([
+    [412, 700],
+    [412, 800],
+  ]);
+  expect(rendererSpies.render).not.toHaveBeenCalled();
+  expect(onReady).not.toHaveBeenCalled();
+  expect(veil()).not.toBeNull();
+
+  // The first animation frame presents the sized scene, lifts the veil, and fires onReady.
+  await frame();
+  expect(rendererSpies.render).toHaveBeenCalledTimes(1);
+  expect(onReady).toHaveBeenCalledTimes(1);
+  expect(veil()).toBeNull();
+
+  // After the first frame, resizes redraw synchronously to prevent buffer flicker.
+  hostHeight = 860;
+  await act(async () => {
+    for (const cb of [...resizeCallbacks]) cb();
+  });
+  expect(rendererSpies.render).toHaveBeenCalledTimes(2);
+  expect(onReady).toHaveBeenCalledTimes(1);
+});
+
+test('runtime.build() throw cleans up canvas, pool entry, renderer/context, and invokes onFatal', async () => {
+  useGame.setState((s) => ({ settings: { ...s.settings, quality: 'high' } }));
+  const onFatal = vi.fn();
+  const onDestroySpy = vi.fn();
+  const initialCamera = { position: [0, 1, 1], target: [0, 0, 0], fov: 30 } as never;
+  const poolKey = 'w46-build-throw-fresh';
+
+  const throwingBuild = (ctx: SceneContext) => {
+    ctx.onDestroy.add(onDestroySpy);
+    throw new Error('shader boom');
+  };
+
+  await act(async () =>
+    root.render(
+      createElement(SceneHost, { build: throwingBuild, initialCamera, onFatal, poolKey }),
+    ),
+  );
+
+  expect(onFatal).toHaveBeenCalledTimes(1);
+  expect(onFatal.mock.calls[0]?.[0]).toContain('shader boom');
+  expect(container.querySelector('canvas')).toBeNull();
+  expect(onDestroySpy).toHaveBeenCalledTimes(1);
+  expect(rendererSpies.dispose).toHaveBeenCalledTimes(1);
+  expect(rendererSpies.loseContext).toHaveBeenCalledTimes(1);
+  expect(rendererSpies.render).not.toHaveBeenCalled();
+  expect(queue).toHaveLength(0);
+
+  // Subsequent mount with the same poolKey must NOT see a stranded host !== null entry.
+  let nextPooled: boolean | null = null;
+  const healthyBuild = (ctx: SceneContext) => {
+    nextPooled = ctx.pooled;
+    return { dispose: () => {} };
+  };
+  await act(async () =>
+    root.render(
+      createElement(SceneHost, {
+        build: healthyBuild,
+        initialCamera,
+        onFatal,
+        poolKey,
+        rebuildKey: 'recover',
+      }),
+    ),
+  );
+  expect(nextPooled).toBe(true);
+  expect(container.querySelector('canvas')).not.toBeNull();
+  await frame();
+  expect(rendererSpies.render).toHaveBeenCalledTimes(1);
+});
+
+test('runtime.build() throw on a re-attached parked pooled runtime destroys it cleanly and clears the pool', async () => {
+  useGame.setState((s) => ({ settings: { ...s.settings, quality: 'high' } }));
+  const onFatal = vi.fn();
+  const parkedDestroySpy = vi.fn();
+  const initialCamera = { position: [0, 1, 1], target: [0, 0, 0], fov: 30 } as never;
+  const poolKey = 'w46-build-throw-parked';
+
+  // Mount and park a pooled runtime.
+  await act(async () =>
+    root.render(
+      createElement(SceneHost, {
+        build: (ctx) => {
+          ctx.onDestroy.add(parkedDestroySpy);
+          return { dispose: () => {} };
+        },
+        initialCamera,
+        poolKey,
+      }),
+    ),
+  );
+  await frame();
+  await act(async () => root.render(null));
+  expect(parkedDestroySpy).not.toHaveBeenCalled();
+  expect(rendererSpies.dispose).not.toHaveBeenCalled();
+
+  // Re-attach the parked runtime with a build that throws.
+  await act(async () =>
+    root.render(
+      createElement(SceneHost, {
+        build: () => {
+          throw new Error('reattach boom');
+        },
+        initialCamera,
+        onFatal,
+        poolKey,
+      }),
+    ),
+  );
+
+  expect(onFatal).toHaveBeenCalledTimes(1);
+  expect(onFatal.mock.calls[0]?.[0]).toContain('reattach boom');
+  expect(container.querySelector('canvas')).toBeNull();
+  expect(parkedDestroySpy).toHaveBeenCalledTimes(1);
+  expect(rendererSpies.dispose).toHaveBeenCalledTimes(1);
+  expect(rendererSpies.loseContext).toHaveBeenCalledTimes(1);
+
+  // Next mount gets a fresh pooled runtime.
+  let recoveredPooled: boolean | null = null;
+  await act(async () =>
+    root.render(
+      createElement(SceneHost, {
+        build: (ctx) => {
+          recoveredPooled = ctx.pooled;
+          return { dispose: () => {} };
+        },
+        initialCamera,
+        poolKey,
+        rebuildKey: 'fresh',
+      }),
+    ),
+  );
+  expect(recoveredPooled).toBe(true);
+  expect(container.querySelector('canvas')).not.toBeNull();
+});
+
+test('runtime.build() throw during webglcontextrestored cleans up once and invokes onFatal', async () => {
+  useGame.setState((s) => ({ settings: { ...s.settings, quality: 'high' } }));
+  const onFatal = vi.fn();
+  const initialCamera = { position: [0, 1, 1], target: [0, 0, 0], fov: 30 } as never;
+  let calls = 0;
+
+  await act(async () =>
+    root.render(
+      createElement(SceneHost, {
+        build: () => {
+          calls++;
+          if (calls > 1) throw new Error('restore boom');
+          return { dispose: () => {} };
+        },
+        initialCamera,
+        onFatal,
+      }),
+    ),
+  );
+  await frame();
+  const canvas = container.querySelector('canvas')!;
+
+  await act(async () => canvas.dispatchEvent(new Event('webglcontextlost')));
+  await act(async () => canvas.dispatchEvent(new Event('webglcontextrestored')));
+
+  expect(onFatal).toHaveBeenCalledTimes(1);
+  expect(onFatal.mock.calls[0]?.[0]).toContain('restore boom');
+  expect(container.querySelector('canvas')).toBeNull();
+  expect(rendererSpies.dispose).toHaveBeenCalledTimes(1);
+  expect(rendererSpies.loseContext).toHaveBeenCalledTimes(1);
+
+  // Unmounting after the fatal restore must not double-dispose.
+  await act(async () => root.render(null));
+  expect(rendererSpies.dispose).toHaveBeenCalledTimes(1);
+  expect(rendererSpies.loseContext).toHaveBeenCalledTimes(1);
 });
