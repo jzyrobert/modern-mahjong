@@ -1,5 +1,6 @@
 import type { GameState, Seat } from '@mahjong/game-logic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useWindowDimensions } from 'react-native';
 import { useI18n } from '../../i18n';
 import { useGame } from '../../state/game';
 import { type SceneContext, type SceneHandle, SceneHost } from '../core/SceneHost';
@@ -68,6 +69,7 @@ declare global {
 }
 
 export function ReplayTable3D(props: ReplayTable3DProps) {
+  const { width, height } = useWindowDimensions();
   const felt = useGame((s) => s.settings.felt);
   const tileBack = useGame((s) => s.settings.tileBack);
   const tileAssist = useGame((s) => s.settings.tileAssist);
@@ -214,15 +216,11 @@ export function ReplayTable3D(props: ReplayTable3DProps) {
   const onPointerLeave = useCallback(() => ctxRef.current?.rig.setPointer(0, 0), []);
 
   // First-mount preset only; `resize` re-derives it from the real size.
-  const [initialCamera] = useState(() => {
-    const w = typeof window !== 'undefined' ? window.innerWidth : 1440;
-    const h = typeof window !== 'undefined' ? window.innerHeight : 900;
-    return replayCameraFor(w, h, inputRef.current.topInset, row);
-  });
+  const [initialCamera] = useState(() =>
+    replayCameraFor(width || 1440, height || 900, inputRef.current.topInset, row),
+  );
   const portraitSharp =
-    typeof window !== 'undefined' &&
-    classifyViewport(window.innerWidth, window.innerHeight) === 'phone-portrait' &&
-    window.innerWidth <= PORTRAIT_SHARP_MAX_WIDTH;
+    classifyViewport(width, height) === 'phone-portrait' && width <= PORTRAIT_SHARP_MAX_WIDTH;
 
   return (
     <div
