@@ -47,16 +47,27 @@ async function keepPage(cache) {
 
 async function install() {
   const cache = await caches.open(CACHE);
-  await Promise.all(BUILD.files.map((file) => keepFile(cache, file)));
-  // Last, so that a cache with a page in it is always a whole build.
-  await keepPage(cache);
+  try {
+    await Promise.all(BUILD.files.map((file) => keepFile(cache, file)));
+    // Last, so that a cache with a page in it is always a whole build.
+    await keepPage(cache);
+  } catch (err) {
+    await caches.delete(CACHE);
+    throw err;
+  }
 
   // Open tabs run on the oldest build here, or on the latest before this one if they
   // were reloaded since. A tab left open for weeks would collect all those between.
+  // Only count complete builds (those holding '/') so a stray partial cache never
+  // displaces the live previous build from the retention window.
   const others = (await caches.keys()).filter(
     (key) => key.startsWith(BUILD_PREFIX) && key !== CACHE,
   );
-  await Promise.all(others.slice(1, -1).map((key) => caches.delete(key)));
+  const complete = [];
+  for (const key of others) {
+    if (await caches.match('/', { cacheName: key })) complete.push(key);
+  }
+  await Promise.all(complete.slice(1, -1).map((key) => caches.delete(key)));
 }
 
 async function activate() {
