@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 interface FakePlayer {
@@ -10,7 +13,7 @@ interface FakePlayer {
 }
 
 const createdPlayers: FakePlayer[] = [];
-const createAudioPlayerMock = vi.fn((source: unknown) => {
+function makeFakePlayer(source: unknown): FakePlayer {
   const player: FakePlayer = {
     source,
     volume: 1,
@@ -21,7 +24,8 @@ const createAudioPlayerMock = vi.fn((source: unknown) => {
   };
   createdPlayers.push(player);
   return player;
-});
+}
+const createAudioPlayerMock = vi.fn(makeFakePlayer);
 
 const setAudioModeMock = vi.fn().mockResolvedValue(undefined);
 const platform = vi.hoisted(() => ({ OS: 'web' }));
@@ -85,6 +89,10 @@ describe('sound SFX layer', () => {
   beforeEach(() => {
     vi.resetModules();
     vi.clearAllMocks();
+    // `vi.restoreAllMocks()` in `afterEach` clears `.mockResolvedValue(...)` on
+    // standalone `vi.fn()` mocks, so re-arm both mocks before every test.
+    createAudioPlayerMock.mockImplementation(makeFakePlayer);
+    setAudioModeMock.mockResolvedValue(undefined);
     createdPlayers.length = 0;
     vi.spyOn(Math, 'random').mockReturnValue(0);
     (globalThis as { AudioContext?: unknown }).AudioContext = undefined;
@@ -199,13 +207,8 @@ describe('sound SFX layer', () => {
     expect(player.volume).toBe(0);
   });
 
-  it('synthesizes Web Audio cues safely, resumes suspended context, and no-ops when missing', async () => {
+  it('synthesizes Web Audio cues when AudioContext is available without allocating native players', async () => {
     const { useGame, sound } = await loadSound(true);
-
-    // Missing AudioContext in jsdom must not throw.
-    expect(() => sound.playWinFanfare()).not.toThrow();
-    expect(() => sound.playClaimChime()).not.toThrow();
-    expect(() => sound.playTimerTick()).not.toThrow();
 
     // Wire a fake suspended AudioContext and verify cues schedule oscillators cleanly.
     const fake = makeFakeAudioContext('suspended');
@@ -222,6 +225,7 @@ describe('sound SFX layer', () => {
 
     sound.playTimerTick();
     expect(fake.oscillators).toHaveLength(7);
+    expect(createAudioPlayerMock).not.toHaveBeenCalled();
 
     // Muting stops further Web Audio cues immediately.
     useGame.getState().setSettings({ sound: false });
@@ -229,5 +233,125 @@ describe('sound SFX layer', () => {
     sound.playClaimChime();
     sound.playTimerTick();
     expect(fake.oscillators).toHaveLength(7);
+    expect(createAudioPlayerMock).not.toHaveBeenCalled();
+  });
+
+  it('falls back to pooled expo-audio WAV players when Web Audio is unavailable', async () => {
+    platform.OS = 'android';
+    try {
+      const { useGame, sound } = await loadSound(false);
+
+      // Muted calls allocate no players and leave audio mode untouched.
+      sound.playWinFanfare();
+      sound.playClaimChime();
+      sound.playTimerTick();
+      expect(setAudioModeMock).not.toHaveBeenCalled();
+      expect(createAudioPlayerMock).not.toHaveBeenCalled();
+
+      useGame.getState().setSettings({ sound: true });
+      sound.playWinFanfare();
+      sound.playClaimChime();
+      sound.playTimerTick();
+
+      expect(setAudioModeMock).toHaveBeenCalledOnce();
+      expect(setAudioModeMock).toHaveBeenCalledWith(
+        expect.objectContaining({ interruptionMode: 'mixWithOthers' }),
+      );
+      expect(createAudioPlayerMock).toHaveBeenCalledTimes(3);
+
+      const [winPlayer, claimPlayer, tickPlayer] = createdPlayers;
+      expect(winPlayer).toBeDefined();
+      expect(claimPlayer).toBeDefined();
+      expect(tickPlayer).toBeDefined();
+      expect(new Set([winPlayer!.source, claimPlayer!.source, tickPlayer!.source]).size).toBe(3);
+
+      // Each cue awaits seekTo(0) before calling play() with its calibrated volume.
+      expect(winPlayer!.play).not.toHaveBeenCalled();
+      expect(claimPlayer!.play).not.toHaveBeenCalled();
+      expect(tickPlayer!.play).not.toHaveBeenCalled();
+      expect(winPlayer!.seekTo).toHaveBeenCalledWith(0);
+      expect(claimPlayer!.seekTo).toHaveBeenCalledWith(0);
+      expect(tickPlayer!.seekTo).toHaveBeenCalledWith(0);
+
+      await Promise.resolve();
+      expect(winPlayer!.volume).toBe(0.5);
+      expect(claimPlayer!.volume).toBe(0.4);
+      expect(tickPlayer!.volume).toBe(0.3);
+      expect(winPlayer!.play).toHaveBeenCalledTimes(1);
+      expect(claimPlayer!.play).toHaveBeenCalledTimes(1);
+      expect(tickPlayer!.play).toHaveBeenCalledTimes(1);
+
+      // Subsequent calls reuse pooled players instead of allocating new ones.
+      sound.playWinFanfare();
+      sound.playClaimChime();
+      sound.playTimerTick();
+      await Promise.resolve();
+      expect(createAudioPlayerMock).toHaveBeenCalledTimes(3);
+      expect(winPlayer!.play).toHaveBeenCalledTimes(2);
+      expect(claimPlayer!.play).toHaveBeenCalledTimes(2);
+      expect(tickPlayer!.play).toHaveBeenCalledTimes(2);
+
+      // Muting stops further native fallback cues immediately.
+      useGame.getState().setSettings({ sound: false });
+      sound.playWinFanfare();
+      sound.playClaimChime();
+      sound.playTimerTick();
+      await Promise.resolve();
+      expect(winPlayer!.play).toHaveBeenCalledTimes(2);
+      expect(claimPlayer!.play).toHaveBeenCalledTimes(2);
+      expect(tickPlayer!.play).toHaveBeenCalledTimes(2);
+    } finally {
+      platform.OS = 'web';
+    }
+  });
+
+  it('swallows expo-audio errors on native fallback cues without throwing', async () => {
+    createAudioPlayerMock.mockImplementation(() => {
+      throw new Error('native audio unavailable');
+    });
+    const { sound } = await loadSound(true);
+
+    expect(() => sound.playWinFanfare()).not.toThrow();
+    expect(() => sound.playClaimChime()).not.toThrow();
+    expect(() => sound.playTimerTick()).not.toThrow();
+  });
+
+  it('ships valid, compact, click-free 16-bit PCM WAV assets for native cues', () => {
+    const soundsDir = resolve(dirname(fileURLToPath(import.meta.url)), '../assets/sounds');
+    const cueFiles = ['sfx_win_fanfare.wav', 'sfx_claim_chime.wav', 'sfx_timer_tick.wav'];
+
+    for (const file of cueFiles) {
+      const buf = readFileSync(resolve(soundsDir, file));
+      expect(buf.length, `${file} must have header + PCM data`).toBeGreaterThan(44);
+      expect(buf.length, `${file} must stay under 10 KB`).toBeLessThan(10 * 1024);
+
+      expect(buf.toString('ascii', 0, 4)).toBe('RIFF');
+      expect(buf.readUInt32LE(4)).toBe(buf.length - 8);
+      expect(buf.toString('ascii', 8, 12)).toBe('WAVE');
+      expect(buf.toString('ascii', 12, 16)).toBe('fmt ');
+      expect(buf.readUInt32LE(16)).toBe(16); // PCM fmt chunk size
+      expect(buf.readUInt16LE(20)).toBe(1); // uncompressed PCM
+      expect(buf.readUInt16LE(22)).toBe(1); // mono
+      const sampleRate = buf.readUInt32LE(24);
+      expect([8000, 16000]).toContain(sampleRate);
+      expect(buf.readUInt32LE(28)).toBe(sampleRate * 2); // byte rate
+      expect(buf.readUInt16LE(32)).toBe(2); // block align
+      expect(buf.readUInt16LE(34)).toBe(16); // bits per sample
+      expect(buf.toString('ascii', 36, 40)).toBe('data');
+      const dataBytes = buf.readUInt32LE(40);
+      expect(dataBytes).toBe(buf.length - 44);
+
+      const sampleCount = dataBytes / 2;
+      expect(buf.readInt16LE(44), `${file} must start at zero`).toBe(0);
+      expect(buf.readInt16LE(44 + (sampleCount - 1) * 2), `${file} must end at zero`).toBe(0);
+
+      let peak = 0;
+      for (let i = 0; i < sampleCount; i++) {
+        const s = Math.abs(buf.readInt16LE(44 + i * 2));
+        if (s > peak) peak = s;
+      }
+      expect(peak, `${file} must be audible`).toBeGreaterThan(16_000);
+      expect(peak, `${file} must not clip`).toBeLessThan(32_767);
+    }
   });
 });

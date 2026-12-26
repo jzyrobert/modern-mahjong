@@ -18,6 +18,8 @@ import {
 } from '@mahjong/protocol';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type Unstable_DevWorker, unstable_dev } from 'wrangler';
+import { MAX_ROOM_CONNECTIONS } from '../src/MatchRoom.js';
+import { getPartyConnectRateLimit } from '../src/index.js';
 import { TABLE } from './replayTable.js';
 
 const SERVER_DIR = fileURLToPath(new URL('..', import.meta.url));
@@ -211,6 +213,7 @@ describe('worker in workerd', () => {
         deleteTokenColumn: false,
         replayIndexes: false,
         replayDedupColumn: false,
+        handsMatchIdIndex: false,
         allApplied: false,
       },
     });
@@ -429,9 +432,107 @@ describe('worker in workerd', () => {
       guest.sock.close();
     }
   });
+
+  it('rejects the 65th socket cleanly in MatchRoom.onConnect inside workerd', async () => {
+    const sockets: BufferedSocket[] = [];
+    try {
+      const opened = await Promise.all(
+        Array.from({ length: MAX_ROOM_CONNECTIONS }, () => openSocket(worker.port, 'CAP64')),
+      );
+      sockets.push(...opened);
+      // Wait for all 64 accepted sockets to receive the initial onConnect pong.
+      await Promise.all(
+        sockets.map((s, idx) =>
+          s.waitFor(
+            (m): m is Extract<ServerMessage, { t: 'pong' }> => m.t === 'pong',
+            `pong #${idx}`,
+          ),
+        ),
+      );
+
+      // 65th socket receives ROOM_FULL error and close frame before hello.
+      const excessWs = new WebSocket(`ws://127.0.0.1:${worker.port}/parties/match-room/CAP64`);
+      const received: ServerMessage[] = [];
+      try {
+        const firstMsg = await new Promise<ServerMessage>((resolve, reject) => {
+          const timer = setTimeout(
+            () => reject(new Error('timed out waiting for ROOM_FULL error on 65th socket')),
+            5_000,
+          );
+          excessWs.addEventListener('message', (ev) => {
+            const msg = JSON.parse(String(ev.data)) as ServerMessage;
+            received.push(msg);
+            if (received.length === 1) {
+              clearTimeout(timer);
+              resolve(msg);
+            }
+          });
+          excessWs.addEventListener(
+            'error',
+            () => {
+              clearTimeout(timer);
+              reject(new Error('unexpected error on 65th socket'));
+            },
+            { once: true },
+          );
+        });
+        expect(firstMsg).toEqual({
+          t: 'error',
+          code: 'ROOM_FULL',
+          detail: 'too many connections to room',
+        });
+        // Wait briefly for the RFC 6455 close frame (1013) from onConnect to move readyState to CLOSING/CLOSED.
+        const closeDeadline = Date.now() + 2_000;
+        while (excessWs.readyState < WebSocket.CLOSING && Date.now() < closeDeadline) {
+          await new Promise((r) => setTimeout(r, 20));
+        }
+        expect(excessWs.readyState).toBeGreaterThanOrEqual(WebSocket.CLOSING);
+        expect(received.some((m) => m.t === 'pong')).toBe(false);
+
+        // Closing 1 of the 64 accepted sockets frees a slot for a replacement connection.
+        sockets.shift()!.close();
+        const replacement = await openSocket(worker.port, 'CAP64');
+        sockets.push(replacement);
+        const { msg: replPong } = await replacement.waitFor(
+          (m): m is Extract<ServerMessage, { t: 'pong' }> => m.t === 'pong',
+          'replacement pong',
+        );
+        expect(replPong).toEqual({ t: 'pong' });
+      } finally {
+        excessWs.close();
+      }
+    } finally {
+      for (const s of sockets) s.close();
+    }
+  }, 20_000);
+
+  it('returns 429 + Retry-After + CORS headers past /parties/match-room/:code rate limit in workerd', async () => {
+    const ip = '198.51.100.242';
+    const maxConnects = getPartyConnectRateLimit();
+    for (let i = 0; i < maxConnects; i += 20) {
+      const batch = Math.min(20, maxConnects - i);
+      const responses = await Promise.all(
+        Array.from({ length: batch }, () =>
+          worker.fetch('/parties/match-room/RATEX', {
+            headers: { 'CF-Connecting-IP': ip },
+          }),
+        ),
+      );
+      for (const res of responses) {
+        expect(res.status).not.toBe(429);
+      }
+    }
+    const limited = await worker.fetch('/parties/match-room/RATEX', {
+      headers: { 'CF-Connecting-IP': ip },
+    });
+    expect(limited.status).toBe(429);
+    expect(Number(limited.headers.get('Retry-After'))).toBeGreaterThanOrEqual(1);
+    expect(limited.headers.get('Access-Control-Allow-Origin')).toBe('*');
+    expect(await limited.json()).toEqual({ error: 'too many room connection requests' });
+  }, 20_000);
 });
 
-describe('worker in workerd with migrated D1 (0001-0006)', () => {
+describe('worker in workerd with migrated D1 (0001-0007)', () => {
   let worker: Unstable_DevWorker;
   const stateDir = mkdtempSync(join(tmpdir(), 'mahjong-worker-d1-'));
 
@@ -468,6 +569,7 @@ describe('worker in workerd with migrated D1 (0001-0006)', () => {
         deleteTokenColumn: true,
         replayIndexes: true,
         replayDedupColumn: true,
+        handsMatchIdIndex: true,
         allApplied: true,
       },
     });

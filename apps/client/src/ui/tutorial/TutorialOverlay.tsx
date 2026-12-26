@@ -1,5 +1,7 @@
 import { useRouter } from 'expo-router';
 import {
+  Component,
+  type ErrorInfo,
   type ReactNode,
   useCallback,
   useEffect,
@@ -169,6 +171,23 @@ const webEntrance =
  * After a lesson's last step the overlay flips to `<CompletionPrompt>`
  * (drained by `useTutorial.justCompleted`).
  */
+class Tutorial3DErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean }> {
+  override state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  override componentDidCatch(error: Error, info: ErrorInfo): void {
+    console.warn('Tutorial3D failed; continuing with 2D overlay:', error, info.componentStack);
+  }
+
+  override render(): ReactNode {
+    if (this.state.hasError) return null;
+    return this.props.children;
+  }
+}
+
 export function TutorialOverlay() {
   // Drive the controller while the overlay is mounted. Its effect is
   // gated on `active`, so this is a no-op between lessons.
@@ -1038,7 +1057,11 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
     >
       {/* World-space accent on the 3D table: the targeted tiles take the
           gold highlight while this step is active (no-op under classic). */}
-      {Tutorial3D ? <Tutorial3D /> : null}
+      {Tutorial3D ? (
+        <Tutorial3DErrorBoundary>
+          <Tutorial3D />
+        </Tutorial3DErrorBoundary>
+      ) : null}
       <SpotlightScrim
         width={overlaySize.w}
         height={overlaySize.h}

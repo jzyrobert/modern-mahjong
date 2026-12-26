@@ -1,5 +1,5 @@
 import { SEATS, type Seat, seatWindFor, tileId } from '@mahjong/game-logic';
-import { useEffect, useMemo, useState } from 'react';
+import { Component, type ErrorInfo, type ReactNode, useEffect, useMemo, useState } from 'react';
 import { Platform, Pressable, Text, View, type ViewStyle, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
@@ -182,22 +182,25 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
       : buttonRowBottom;
   const buttonSize = landscape ? chrome.chromeH : 44;
 
+  const tableFallback = <TableFallback me={me} />;
   const table =
     ReplayTable3D && !tableFailed ? (
-      <ReplayTable3D
-        state={state}
-        me={me}
-        revealAll={revealAll}
-        concealOwn={!meShown}
-        drawnTileId={drawnTileId}
-        latestDiscardId={latestDiscardId}
-        topInset={insets.top}
-        insetLeft={insets.left}
-        insetRight={insets.right}
-        onFatal={() => setTableFailed(true)}
-      />
+      <ReplayTable3DErrorBoundary fallback={tableFallback} onError={() => setTableFailed(true)}>
+        <ReplayTable3D
+          state={state}
+          me={me}
+          revealAll={revealAll}
+          concealOwn={!meShown}
+          drawnTileId={drawnTileId}
+          latestDiscardId={latestDiscardId}
+          topInset={insets.top}
+          insetLeft={insets.left}
+          insetRight={insets.right}
+          onFatal={() => setTableFailed(true)}
+        />
+      </ReplayTable3DErrorBoundary>
     ) : (
-      <TableFallback me={me} />
+      tableFallback
     );
 
   const chromeButtons = (
@@ -559,6 +562,27 @@ const glassPanel: ViewStyle = {
   backdropFilter: 'blur(16px) saturate(140%)',
   WebkitBackdropFilter: 'blur(16px) saturate(140%)',
 } as ViewStyle;
+
+class ReplayTable3DErrorBoundary extends Component<
+  { fallback: ReactNode; onError?: ((error: Error) => void) | undefined; children: ReactNode },
+  { hasError: boolean }
+> {
+  override state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  override componentDidCatch(error: Error, info: ErrorInfo): void {
+    console.warn('ReplayTable3D failed; rendering table fallback:', error, info.componentStack);
+    this.props.onError?.(error);
+  }
+
+  override render(): ReactNode {
+    if (this.state.hasError) return this.props.fallback;
+    return this.props.children;
+  }
+}
 
 /**
  * WebGL gave up (or the three entry is unavailable): keep the replay
