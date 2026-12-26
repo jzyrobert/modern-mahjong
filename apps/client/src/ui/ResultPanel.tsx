@@ -9,6 +9,7 @@ import { buildRematchAction } from '../net/rematch';
 import { useTransport } from '../net/transport-context';
 import { useRecorder } from '../replay/recorder';
 import { nameForSeat, useGame } from '../state/game';
+import { useTutorial } from '../state/tutorial';
 import { randomSeed } from '../util';
 import { RulePanel } from './RulePanel';
 import { ScoringBreakdownModal } from './ScoringBreakdownModal';
@@ -75,6 +76,7 @@ export function ResultPanel({
   const state = useGame((s) => s.state);
   const lobby = useGame((s) => s.lobby);
   const matchSummary = useGame((s) => s.matchSummary);
+  const tutorialActive = useTutorial((s) => s.active !== null);
   const transport = useTransport();
   const router = useRouter();
   const { t, m } = useI18n();
@@ -109,7 +111,7 @@ export function ResultPanel({
         onPress: () => onAction({ t: 'startHand', seed: randomSeed(), dealer: dealerForNext }),
       };
   const openWinInCalculator =
-    r.kind === 'win'
+    r.kind === 'win' && !tutorialActive
       ? () => {
           router.push(buildCalculatorPathFromState(state, r.winner) as Href);
         }

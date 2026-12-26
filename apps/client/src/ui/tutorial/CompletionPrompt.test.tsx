@@ -8,6 +8,7 @@ import { TutorialOverlay } from './TutorialOverlay';
 
 const mocks = vi.hoisted(() => ({
   os: 'web' as 'web' | 'android',
+  pathname: '/match',
   backListeners: [] as Array<() => boolean>,
   lastModalProps: null as null | {
     visible?: boolean | undefined;
@@ -85,6 +86,7 @@ vi.mock('react-native-svg', () => ({
 }));
 vi.mock('expo-router', () => ({
   useRouter: () => ({ dismissTo: mocks.dismissTo }),
+  usePathname: () => mocks.pathname,
 }));
 vi.mock('../../net/transport-context', () => ({
   useTransport: () => ({
@@ -121,6 +123,7 @@ describe('CompletionPrompt modal accessibility & dismissal', () => {
   beforeEach(async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     mocks.os = 'web';
+    mocks.pathname = '/match';
     mocks.backListeners.length = 0;
     mocks.lastModalProps = null;
     vi.clearAllMocks();
