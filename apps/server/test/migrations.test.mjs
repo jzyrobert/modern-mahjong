@@ -137,6 +137,7 @@ describe('D1 SQL migrations parity', () => {
       '0004_replay_delete_token.sql',
       '0005_replays_indexes.sql',
       '0006_replay_list_columns.sql',
+      '0007_hands_match_id_index.sql',
     ]);
     for (const file of files) {
       sqlite.exec(readFileSync(resolve(MIGRATIONS_DIR, file), 'utf8'));
@@ -715,6 +716,7 @@ describe('D1 SQL migrations parity', () => {
           deleteTokenColumn: false,
           replayIndexes: false,
           replayDedupColumn: false,
+          handsMatchIdIndex: false,
           allApplied: false,
         },
         {
@@ -724,6 +726,7 @@ describe('D1 SQL migrations parity', () => {
           deleteTokenColumn: false,
           replayIndexes: false,
           replayDedupColumn: false,
+          handsMatchIdIndex: false,
           allApplied: false,
         },
         {
@@ -733,6 +736,7 @@ describe('D1 SQL migrations parity', () => {
           deleteTokenColumn: false,
           replayIndexes: false,
           replayDedupColumn: false,
+          handsMatchIdIndex: false,
           allApplied: false,
         },
         {
@@ -742,6 +746,7 @@ describe('D1 SQL migrations parity', () => {
           deleteTokenColumn: false,
           replayIndexes: false,
           replayDedupColumn: false,
+          handsMatchIdIndex: false,
           allApplied: false,
         },
         {
@@ -751,6 +756,7 @@ describe('D1 SQL migrations parity', () => {
           deleteTokenColumn: true,
           replayIndexes: false,
           replayDedupColumn: false,
+          handsMatchIdIndex: false,
           allApplied: false,
         },
         {
@@ -760,6 +766,7 @@ describe('D1 SQL migrations parity', () => {
           deleteTokenColumn: true,
           replayIndexes: true,
           replayDedupColumn: false,
+          handsMatchIdIndex: false,
           allApplied: false,
         },
         {
@@ -769,6 +776,17 @@ describe('D1 SQL migrations parity', () => {
           deleteTokenColumn: true,
           replayIndexes: true,
           replayDedupColumn: true,
+          handsMatchIdIndex: false,
+          allApplied: true,
+        },
+        {
+          statsTable: true,
+          statsIndexes: true,
+          replaysTable: true,
+          deleteTokenColumn: true,
+          replayIndexes: true,
+          replayDedupColumn: true,
+          handsMatchIdIndex: true,
           allApplied: true,
         },
       ];
@@ -832,6 +850,63 @@ describe('D1 SQL migrations parity', () => {
       }
     } finally {
       probeSqlite.close();
+    }
+  });
+
+  it('uses an index (never SCAN hands) for MatchRoom hand dedup both pre-0007 (hands_mode_day) and post-0007 (hands_match_id)', () => {
+    const files = readdirSync(MIGRATIONS_DIR)
+      .filter((f) => f.endsWith('.sql'))
+      .sort();
+    const planSql =
+      "EXPLAIN QUERY PLAN SELECT 1 FROM hands WHERE mode = 'online' AND day >= ? AND match_id = ?";
+    const explain = (conn) =>
+      conn
+        .prepare(planSql)
+        .all('2026-12-25', 'srv:online:ABCDE:1:1')
+        .map((r) => String(r.detail))
+        .join(' ');
+
+    const seedOnlineHands = (conn) => {
+      const ins = conn.prepare(
+        "INSERT INTO hands (match_id, day, ts, mode, outcome) VALUES (?, '2026-12-26', 1700000000000, 'online', 'win')",
+      );
+      for (let i = 0; i < 40; i++) {
+        ins.run(`srv:online:RM${String(i).padStart(3, '0')}:1:1`);
+      }
+      conn.exec('ANALYZE');
+    };
+
+    // 1. Minimal 0001-only schema: uses hands_day index (never full-table SCAN hands).
+    const db0001 = new DatabaseSync(':memory:');
+    try {
+      db0001.exec(readFileSync(resolve(MIGRATIONS_DIR, files[0]), 'utf8'));
+      seedOnlineHands(db0001);
+      const plan0001 = explain(db0001);
+      expect(plan0001).toContain('hands_day');
+      expect(plan0001).not.toContain('SCAN hands');
+    } finally {
+      db0001.close();
+    }
+
+    // 2. Pre-0007 schema (0001..0006): uses hands_mode_day index (never SCAN hands).
+    const dbPre0007 = new DatabaseSync(':memory:');
+    try {
+      for (const file of files.slice(0, 6)) {
+        dbPre0007.exec(readFileSync(resolve(MIGRATIONS_DIR, file), 'utf8'));
+      }
+      seedOnlineHands(dbPre0007);
+      const planPre0007 = explain(dbPre0007);
+      expect(planPre0007).toContain('hands_mode_day');
+      expect(planPre0007).not.toContain('SCAN hands');
+
+      // 3. Post-0007 schema (0001..0007): uses hands_match_id index (never SCAN hands).
+      dbPre0007.exec(readFileSync(resolve(MIGRATIONS_DIR, files[6]), 'utf8'));
+      dbPre0007.exec('ANALYZE');
+      const planPost0007 = explain(dbPre0007);
+      expect(planPost0007).toContain('hands_match_id');
+      expect(planPost0007).not.toContain('SCAN hands');
+    } finally {
+      dbPre0007.close();
     }
   });
 });

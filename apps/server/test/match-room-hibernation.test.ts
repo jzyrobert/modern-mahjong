@@ -3,7 +3,12 @@ import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LOBBY_HEARTBEAT_MS, MatchRoom } from '../src/MatchRoom.js';
+import {
+  LOBBY_HEARTBEAT_MS,
+  MAX_ROOM_CONNECTIONS,
+  MAX_SOCKET_BUCKETS,
+  MatchRoom,
+} from '../src/MatchRoom.js';
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
 const STATS_SCHEMA_SQL = readFileSync(
@@ -23,8 +28,10 @@ interface FakeConn {
   state: unknown;
   sent: unknown[];
   closed: boolean;
+  closeCode?: number | undefined;
+  closeReason?: string | undefined;
   send(data: string): void;
-  close(): void;
+  close(code?: number, reason?: string): void;
   setState(next: unknown): void;
 }
 
@@ -107,8 +114,10 @@ function makeFakeConn(id: string, server: string, initialState: unknown = null):
     send(data: string) {
       this.sent.push(JSON.parse(data));
     },
-    close() {
+    close(code?: number, reason?: string) {
       this.closed = true;
+      this.closeCode = code;
+      this.closeReason = reason;
     },
     setState(next: unknown) {
       this.state = next;
@@ -899,5 +908,379 @@ describe('MatchRoom hibernation alarm coordination & wake-time D1 persistence', 
     } finally {
       d1.close();
     }
+  });
+});
+
+interface Deferred<T> {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+  reject: (reason?: unknown) => void;
+}
+
+function createDeferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+describe('MatchRoom serialized async I/O, connection cap, and LRU rate-limit eviction', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(20_000_000);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('never re-arms alarms or ghost-registers when room dissolves during an in-flight LobbyRegistry call', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    for (const registerStatus of [200, 500] as const) {
+      let pendingRegister: Deferred<Response> | null = null;
+      const registerStarted = createDeferred<void>();
+      const registryFetch = async (url: string): Promise<Response> => {
+        if (url.endsWith('/register') && pendingRegister) {
+          const d = pendingRegister;
+          pendingRegister = null;
+          registerStarted.resolve();
+          return d.promise;
+        }
+        return new Response('ok', { status: 200 });
+      };
+
+      const backing = createFakeDoStorage();
+      const { addConn, removeConn, send, registryCalls } = await mountMatchRoom({
+        code: registerStatus === 200 ? 'IO200' : 'IO500',
+        storage: backing,
+        registryFetch,
+      });
+      const host = addConn('cHost');
+
+      // Defer the initial /register triggered by hello.
+      pendingRegister = createDeferred<Response>();
+      const registerGate = pendingRegister;
+      const helloPromise = send(host, {
+        t: 'hello',
+        playerId: 'pHost',
+        displayName: 'Host',
+        matchCode: registerStatus === 200 ? 'IO200' : 'IO500',
+      });
+
+      // Deterministically wait until hello is actually inside the deferred /register fetch.
+      await registerStarted.promise;
+      expect(registryCalls.some((c) => c.url.endsWith('/register'))).toBe(true);
+
+      // While /register is still in-flight, host leaves and disconnects, dissolving the room.
+      removeConn('cHost');
+      const leavePromise = send(host, { t: 'leave' });
+
+      // Now complete the stale in-flight /register (both 200 OK and 500 retry-triggering error).
+      registerGate.resolve(
+        new Response(registerStatus === 200 ? 'ok' : 'err', { status: registerStatus }),
+      );
+      await Promise.all([helloPromise, leavePromise]);
+
+      // Dissolved room must have no armed alarm, no resurrected storage keys (including lobby-retry),
+      // and /unregister must be the final LobbyRegistry call (never ghost-registered).
+      expect(backing.getAlarm()).toBeNull();
+      expect(backing.map.size).toBe(0);
+      expect(registryCalls.at(-1)?.url).toMatch(/\/unregister$/);
+    }
+  });
+
+  it('never re-arms alarms or ghost-registers when room dissolves during an in-flight D1 write', async () => {
+    const d1 = createCountingSqliteD1();
+    try {
+      let pendingD1: Deferred<void> | null = null;
+      let d1Started: Deferred<void> | null = null;
+      const gatedDb: D1Database = {
+        prepare: d1.db.prepare.bind(d1.db),
+        async batch(stmts: D1PreparedStatement[]) {
+          if (pendingD1) {
+            const gate = pendingD1;
+            pendingD1 = null;
+            d1Started?.resolve();
+            await gate.promise;
+          }
+          return d1.db.batch(stmts);
+        },
+      } as unknown as D1Database;
+
+      const backing = createFakeDoStorage();
+      const first = await mountMatchRoom({ code: 'D1DSL', storage: backing, statsDb: gatedDb });
+      const host = first.addConn('cHost');
+      await first.send(host, {
+        t: 'hello',
+        playerId: 'pHost',
+        displayName: 'Host',
+        matchCode: 'D1DSL',
+      });
+      for (const seat of [1, 2, 3] as const) {
+        await first.send(host, { t: 'seatBot', seat, kind: 'passive' });
+      }
+      await first.send(host, {
+        t: 'action',
+        action: { t: 'setRules', rules: { faanMin: 0 } },
+      });
+      await first.send(host, {
+        t: 'action',
+        action: { t: 'startHand', seed: 31, dealer: 0 },
+      });
+
+      const snap = backing.map.get('session-snapshot') as StoredRoomShape;
+      snap.state = {
+        ...snap.state,
+        phase: 'turn',
+        turn: 0,
+        hasDrawn: true,
+        drewThisTurn: true,
+        hands: {
+          ...(snap.state.hands as Record<number, unknown[]>),
+          0: WINNING_14_TILES,
+        },
+      };
+      backing.map.set('session-snapshot', snap);
+
+      const active = await mountMatchRoom({
+        code: 'D1DSL',
+        storage: backing,
+        statsDb: gatedDb,
+        cold: true,
+      });
+      const hostActive = active.addConn('cHost', { playerId: 'pHost', spectate: false });
+      await active.room.setName('D1DSL');
+      const regCallsBeforeWin = active.registryCalls.length;
+
+      pendingD1 = createDeferred<void>();
+      d1Started = createDeferred<void>();
+      const d1Gate = pendingD1;
+      const winPromise = active.send(hostActive, {
+        t: 'action',
+        action: { t: 'declareWin', seat: 0, selfDraw: true },
+      });
+
+      // Deterministically wait until declareWin is actually inside the deferred D1 write.
+      await d1Started.promise;
+
+      // Host leaves while D1 batch is still pending.
+      active.removeConn('cHost');
+      const leavePromise = active.send(hostActive, { t: 'leave' });
+
+      d1Gate.resolve();
+      await Promise.all([winPromise, leavePromise]);
+
+      expect(backing.getAlarm()).toBeNull();
+      expect(backing.map.size).toBe(0);
+      const callsAfterWin = active.registryCalls
+        .slice(regCallsBeforeWin)
+        .map((c) => new URL(c.url).pathname);
+      expect(callsAfterWin).not.toContain('/register');
+      expect(callsAfterWin.at(-1)).toBe('/unregister');
+    } finally {
+      d1.close();
+    }
+  });
+
+  it('serializes concurrent ping and startHand during an in-flight D1 write: issues 1 batch and clears recorded key', async () => {
+    const d1 = createCountingSqliteD1();
+    try {
+      let pendingD1: Deferred<void> | null = null;
+      let d1Started: Deferred<void> | null = null;
+      const gatedDb: D1Database = {
+        prepare: d1.db.prepare.bind(d1.db),
+        async batch(stmts: D1PreparedStatement[]) {
+          if (pendingD1) {
+            const gate = pendingD1;
+            pendingD1 = null;
+            d1Started?.resolve();
+            await gate.promise;
+          }
+          return d1.db.batch(stmts);
+        },
+      } as unknown as D1Database;
+
+      const backing = createFakeDoStorage();
+      const first = await mountMatchRoom({ code: 'D1CON', storage: backing, statsDb: gatedDb });
+      const host = first.addConn('cHost');
+      await first.send(host, {
+        t: 'hello',
+        playerId: 'pHost',
+        displayName: 'Host',
+        matchCode: 'D1CON',
+      });
+      for (const seat of [1, 2, 3] as const) {
+        await first.send(host, { t: 'seatBot', seat, kind: 'passive' });
+      }
+      await first.send(host, {
+        t: 'action',
+        action: { t: 'setRules', rules: { faanMin: 0 } },
+      });
+      await first.send(host, {
+        t: 'action',
+        action: { t: 'startHand', seed: 44, dealer: 0 },
+      });
+
+      const injectWinningHand = () => {
+        const snap = backing.map.get('session-snapshot') as StoredRoomShape;
+        snap.state = {
+          ...snap.state,
+          phase: 'turn',
+          turn: 0,
+          hasDrawn: true,
+          drewThisTurn: true,
+          hands: {
+            ...(snap.state.hands as Record<number, unknown[]>),
+            0: WINNING_14_TILES,
+          },
+        };
+        backing.map.set('session-snapshot', snap);
+      };
+
+      // Part A: concurrent pings during D1 write -> exactly 1 D1 batch and key persisted.
+      injectWinningHand();
+      const roomA = await mountMatchRoom({
+        code: 'D1CON',
+        storage: backing,
+        statsDb: gatedDb,
+        cold: true,
+      });
+      const hostA = roomA.addConn('cHost', { playerId: 'pHost', spectate: false });
+      await roomA.room.setName('D1CON');
+
+      pendingD1 = createDeferred<void>();
+      d1Started = createDeferred<void>();
+      const gateA = pendingD1;
+      const winA = roomA.send(hostA, {
+        t: 'action',
+        action: { t: 'declareWin', seat: 0, selfDraw: true },
+      });
+      await d1Started.promise;
+      const ping1 = roomA.send(hostA, { t: 'ping' });
+      const ping2 = roomA.send(hostA, { t: 'ping' });
+      gateA.resolve();
+      await Promise.all([winA, ping1, ping2]);
+
+      expect(d1.getBatchCalls()).toBe(1);
+      expect(d1.sqlite.prepare('SELECT * FROM hands').all()).toHaveLength(1);
+      expect((backing.map.get('session-snapshot') as StoredRoomShape).lastRecordedHandKey).toMatch(
+        /^srv:online:D1CON:/,
+      );
+
+      // Part B: start next hand, resolve it, and overlap ping + startHand while D1 batch is in-flight.
+      // Must issue only 1 batch for Hand 2 and leave lastRecordedHandKey cleared (not clobbered by Hand 2's key).
+      await roomA.send(hostA, {
+        t: 'action',
+        action: { t: 'startHand', seed: 45, dealer: 0 },
+      });
+      injectWinningHand();
+      const roomB = await mountMatchRoom({
+        code: 'D1CON',
+        storage: backing,
+        statsDb: gatedDb,
+        cold: true,
+      });
+      const hostB = roomB.addConn('cHost', { playerId: 'pHost', spectate: false });
+      await roomB.room.setName('D1CON');
+
+      pendingD1 = createDeferred<void>();
+      d1Started = createDeferred<void>();
+      const gateB = pendingD1;
+      const winB = roomB.send(hostB, {
+        t: 'action',
+        action: { t: 'declareWin', seat: 0, selfDraw: true },
+      });
+      await d1Started.promise;
+
+      const concurrentPing = roomB.send(hostB, { t: 'ping' });
+      const concurrentStartHand = roomB.send(hostB, {
+        t: 'action',
+        action: { t: 'startHand', seed: 46, dealer: 0 },
+      });
+      gateB.resolve();
+      await Promise.all([winB, concurrentPing, concurrentStartHand]);
+
+      // Only 1 new batch call (total 2 across Hand 1 + Hand 2), and StoredRoom key is cleared for Hand 3!
+      expect(d1.getBatchCalls()).toBe(2);
+      expect(d1.sqlite.prepare('SELECT * FROM hands').all()).toHaveLength(2);
+      const afterConcurrentStart = backing.map.get('session-snapshot') as StoredRoomShape;
+      expect(afterConcurrentStart.lastRecordedHandKey).toBeUndefined();
+      expect(afterConcurrentStart.state.phase).toBe('turn');
+    } finally {
+      d1.close();
+    }
+  });
+
+  it('enforces MAX_ROOM_CONNECTIONS (64) in MatchRoom.onConnect and rejects the 65th socket cleanly before hello', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { room, addConn, removeConn } = await mountMatchRoom({ code: 'CAP64' });
+    const fakeCtx = {} as never;
+
+    expect(MAX_ROOM_CONNECTIONS).toBe(64);
+    const accepted: FakeConn[] = [];
+    for (let i = 0; i < MAX_ROOM_CONNECTIONS; i++) {
+      const conn = addConn(`c${i}`);
+      room.onConnect(conn as never, fakeCtx);
+      expect(conn.closed).toBe(false);
+      expect(conn.sent).toEqual([{ t: 'pong' }]);
+      accepted.push(conn);
+    }
+
+    // 65th socket is rejected cleanly with ROOM_FULL error + close(1013) before hello.
+    const excess = addConn('c64');
+    room.onConnect(excess as never, fakeCtx);
+    expect(excess.closed).toBe(true);
+    expect(excess.closeCode).toBe(1013);
+    expect(excess.sent).toEqual([
+      { t: 'error', code: 'ROOM_FULL', detail: 'too many connections to room' },
+    ]);
+    removeConn('c64');
+
+    // Once one existing socket leaves, a replacement connection is accepted again.
+    removeConn(accepted[0]!.id);
+    const replacement = addConn('cReplacement');
+    room.onConnect(replacement as never, fakeCtx);
+    expect(replacement.closed).toBe(false);
+    expect(replacement.sent).toEqual([{ t: 'pong' }]);
+  });
+
+  it('refreshes LRU recency in MatchRoom.allowMessage so active rate-limited sockets are not evicted ahead of idle ones', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { room, addConn, send } = await mountMatchRoom({ code: 'LRU01' });
+
+    // Exhaust abuser's 30-token general burst bucket (inserted first at the oldest Map slot).
+    const abuser = addConn('cAbuser');
+    for (let i = 0; i < 30; i++) {
+      await send(abuser, { t: 'ping' });
+    }
+    abuser.sent.length = 0;
+    await send(abuser, { t: 'ping' });
+    expect(abuser.sent).toEqual([{ t: 'error', code: 'RATE_LIMIT', detail: 'too many messages' }]);
+
+    // Fill the remaining MAX_SOCKET_BUCKETS - 1 slots with idle sockets.
+    for (let i = 0; i < MAX_SOCKET_BUCKETS - 1; i++) {
+      const idle = addConn(`cIdle_${i}`);
+      await send(idle, { t: 'ping' });
+    }
+    expect(room.getRateLimiterStats().general).toBe(MAX_SOCKET_BUCKETS);
+
+    // Abuser hits allowMessage again -> refreshes its LRU recency to the tail of the Map.
+    abuser.sent.length = 0;
+    await send(abuser, { t: 'ping' });
+    expect(abuser.sent).toEqual([{ t: 'error', code: 'RATE_LIMIT', detail: 'too many messages' }]);
+
+    // A brand-new socket arrives at full capacity -> must evict cIdle_0 (LRU), NOT cAbuser!
+    const newcomer = addConn('cNewcomer');
+    await send(newcomer, { t: 'ping' });
+    expect(room.getRateLimiterStats().general).toBe(MAX_SOCKET_BUCKETS);
+
+    // Abuser must STILL be rate-limited (bucket preserved, not reset).
+    abuser.sent.length = 0;
+    await send(abuser, { t: 'ping' });
+    expect(abuser.sent).toEqual([{ t: 'error', code: 'RATE_LIMIT', detail: 'too many messages' }]);
   });
 });

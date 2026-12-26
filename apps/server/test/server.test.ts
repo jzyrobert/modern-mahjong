@@ -23,8 +23,10 @@ import { LobbyRegistry, MAX_LOBBIES, STALE_MS } from '../src/LobbyRegistry.js';
 import { LOBBY_HEARTBEAT_MS, MAX_SOCKET_BUCKETS, MatchRoom } from '../src/MatchRoom.js';
 import worker, {
   type Env,
+  getPartyConnectRateLimit,
   resetHealthCheckRateLimits,
   resetLobbiesRateLimits,
+  resetPartyConnectRateLimits,
   resetQuickMatchRateLimits,
 } from '../src/index.js';
 
@@ -577,6 +579,7 @@ describe('worker router (src/index.ts)', () => {
   });
 
   it('routes valid 5-char match codes to MatchRoom and returns 404 for unknown paths', async () => {
+    resetPartyConnectRateLimits();
     const env = makeEnv();
     const ok = await worker.fetch(
       new Request('https://worker.test/parties/match-room/ABCDE'),
@@ -588,6 +591,51 @@ describe('worker router (src/index.ts)', () => {
 
     const nf = await worker.fetch(new Request('https://worker.test/nope'), env, fakeCtx);
     expect(nf.status).toBe(404);
+  });
+
+  it('rate-limits /parties/match-room/:code upgrades per IP with 429, Retry-After, and CORS headers', async () => {
+    resetPartyConnectRateLimits();
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const env = makeEnv();
+      const ip = '198.51.100.88';
+      const maxConnects = getPartyConnectRateLimit();
+      for (let i = 0; i < maxConnects; i++) {
+        const res = await worker.fetch(
+          new Request('https://worker.test/parties/match-room/ABCDE', {
+            headers: { 'CF-Connecting-IP': ip },
+          }),
+          env,
+          fakeCtx,
+        );
+        expect(res.status).toBe(200);
+      }
+
+      const blocked = await worker.fetch(
+        new Request('https://worker.test/parties/match-room/ABCDE', {
+          headers: { 'CF-Connecting-IP': ip },
+        }),
+        env,
+        fakeCtx,
+      );
+      expect(blocked.status).toBe(429);
+      expect(Number(blocked.headers.get('Retry-After'))).toBeGreaterThanOrEqual(1);
+      expect(blocked.headers.get('Access-Control-Allow-Origin')).toBe('*');
+      expect(await blocked.json()).toEqual({ error: 'too many room connection requests' });
+
+      // Another IP stays unaffected.
+      const otherIp = await worker.fetch(
+        new Request('https://worker.test/parties/match-room/ABCDE', {
+          headers: { 'CF-Connecting-IP': '198.51.100.89' },
+        }),
+        env,
+        fakeCtx,
+      );
+      expect(otherIp.status).toBe(200);
+    } finally {
+      resetPartyConnectRateLimits();
+      warnSpy.mockRestore();
+    }
   });
 
   it('handles POST /quick-match with validation, CORS preflight, and size limits', async () => {
