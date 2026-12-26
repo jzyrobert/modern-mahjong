@@ -16,8 +16,7 @@ export interface ReplayChapter {
   seq: number;
   /** Hand number (1-based). */
   index: number;
-  /** Round-wind glyph for the chapter (currently always the prevailing
-   *  wind — most replays sit inside a single round). */
+  /** Round-wind glyph for the chapter, taken from its starting frame's prevailing wind. */
   wind: string;
   /** Two-line label content. */
   label: string;
@@ -33,11 +32,27 @@ export function useChapters(): readonly ReplayChapter[] {
   const playback = usePlayback();
   const { r } = useI18n();
   return useMemo(() => {
+    const fallbackWind = WIND_GLYPH[playback.state.prevailingWind];
+    const windForSeq = (visibleSeq: number): string => {
+      const rawIdx = playback.visibleSeqs[visibleSeq];
+      const wind =
+        rawIdx !== undefined ? playback.rawFrames[rawIdx]?.state.prevailingWind : undefined;
+      return wind ? WIND_GLYPH[wind] : fallbackWind;
+    };
     return deriveChapters(playback.bookmarks, playback.totalFrames, playback.cursor, {
-      windGlyph: WIND_GLYPH[playback.state.prevailingWind],
+      windGlyph: fallbackWind,
+      windForSeq,
       r,
     });
-  }, [playback.bookmarks, playback.totalFrames, playback.cursor, playback.state.prevailingWind, r]);
+  }, [
+    playback.bookmarks,
+    playback.totalFrames,
+    playback.cursor,
+    playback.state.prevailingWind,
+    playback.visibleSeqs,
+    playback.rawFrames,
+    r,
+  ]);
 }
 
 /** 1-based number of the hand the current frame belongs to. */
@@ -53,7 +68,15 @@ export function deriveChapters(
   bookmarks: readonly ReplayBookmark[],
   totalFrames: number,
   cursor: number,
-  { windGlyph, r }: { windGlyph: string; r: ReplayMessages },
+  {
+    windGlyph,
+    windForSeq,
+    r,
+  }: {
+    windGlyph: string;
+    windForSeq?: (seq: number) => string;
+    r: ReplayMessages;
+  },
 ): ReplayChapter[] {
   if (totalFrames <= 0) return [];
   const starts = bookmarks.filter((b) => b.kind === 'hand-start');
@@ -87,7 +110,7 @@ export function deriveChapters(
       to: Math.min(1, Math.max(from, to)),
       seq: startSeq,
       index: i + 1,
-      wind: windGlyph,
+      wind: windForSeq ? windForSeq(startSeq) : windGlyph,
       label: r.hand(i + 1).toUpperCase(),
       result: chapterResult(ended, current, pending, cursor, r),
       current,
