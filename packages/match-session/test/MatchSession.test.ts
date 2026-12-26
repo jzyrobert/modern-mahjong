@@ -41,8 +41,20 @@ function helloAs(
   playerId: string,
   displayName = playerId,
   matchCode = 'X',
+  reconnectToken?: string,
 ): Outbound[] {
-  return s.applyClientMessage(connectionId, { t: 'hello', playerId, displayName, matchCode });
+  return s.applyClientMessage(connectionId, {
+    t: 'hello',
+    playerId,
+    displayName,
+    matchCode,
+    ...(reconnectToken !== undefined ? { reconnectToken } : {}),
+  });
+}
+
+function tokenFor(out: Outbound[], connectionId: string): string | undefined {
+  const m = pickSends(out, connectionId).find((x) => x.t === 'state');
+  return m && m.t === 'state' ? m.reconnectToken : undefined;
 }
 
 function stateYouFor(out: Outbound[], connectionId: string) {
@@ -4102,5 +4114,414 @@ describe('MatchSession — claim-window soft-floor & stand-in alarm coordination
     clock = 106_000;
     s.fireAlarm(clock);
     expect(s.getState().phase).toBe('turn');
+  });
+});
+
+describe('MatchSession — Wave 38 P0 security hardening', () => {
+  it('rotates and revokes reconnectToken on tokenless disconnected-owner reclaim, rejects mismatched tokens with AUTH, and keeps SEAT_TAKEN for active owners', () => {
+    const s = new MatchSession({ reconnectGraceMs: 1_000 });
+    const joinOut = helloAs(s, 'c0', 'p0', 'Host');
+    const p0Token1 = tokenFor(joinOut, 'c0');
+    expect(typeof p0Token1).toBe('string');
+
+    // 1. Active owner (connectionId !== null): reconnect without valid token returns SEAT_TAKEN
+    //    and never leaks reconnectToken.
+    const activeNoTok = helloAs(s, 'cWin2Early', 'p0', 'Host');
+    expect(pickSends(activeNoTok, 'cWin2Early')).toEqual([
+      { t: 'error', code: 'SEAT_TAKEN', detail: 'seat is already connected on another socket' },
+    ]);
+    expect(JSON.stringify(activeNoTok)).not.toContain(p0Token1!);
+    expect(s.seatForConnection('cWin2Early')).toBeNull();
+    expect(s.seatForConnection('c0')).toBe(0);
+
+    const activeWrongTok = helloAs(s, 'cWin2Wrong', 'p0', 'Host', 'X', 'wrong-token');
+    expect(pickSends(activeWrongTok, 'cWin2Wrong')).toEqual([
+      { t: 'error', code: 'SEAT_TAKEN', detail: 'seat is already connected on another socket' },
+    ]);
+    expect(JSON.stringify(activeWrongTok)).not.toContain(p0Token1!);
+    expect(s.seatForConnection('c0')).toBe(0);
+
+    // 2. Disconnect owner -> seat 0 is held within grace with connectionId === null.
+    s.detachConnection('c0', 0);
+
+    // 2a. Wrong/mismatched reconnectToken -> AUTH error, token never leaked, seat not attached.
+    const wrongTokOut = helloAs(s, 'cEvilWrong', 'p0', 'Evil', 'X', 'wrong-token');
+    expect(pickSends(wrongTokOut, 'cEvilWrong')).toEqual([
+      { t: 'error', code: 'AUTH', detail: 'invalid reconnect token' },
+    ]);
+    expect(JSON.stringify(wrongTokOut)).not.toContain(p0Token1!);
+    expect(s.seatForConnection('cEvilWrong')).toBeNull();
+
+    // 2b. Genuine owner with matching reconnectToken succeeds and retains their token.
+    const validOut = helloAs(s, 'c0b', 'p0', 'Host', 'X', p0Token1);
+    expect(stateYouFor(validOut, 'c0b')).toBe(0);
+    expect(tokenFor(validOut, 'c0b')).toBe(p0Token1);
+    expect(s.seatForConnection('c0b')).toBe(0);
+
+    // 3. Window 1 closes (disconnects); Window 2 reclaims with same playerId and reconnectToken: undefined.
+    //    Succeeds AND rotates the token, revoking p0Token1 so Window 1's stale token cannot be reused.
+    s.detachConnection('c0b', 500);
+    const tokenlessOut = helloAs(s, 'cWin2', 'p0', 'Host');
+    expect(stateYouFor(tokenlessOut, 'cWin2')).toBe(0);
+    const p0Token2 = tokenFor(tokenlessOut, 'cWin2');
+    expect(typeof p0Token2).toBe('string');
+    expect(p0Token2).not.toBe(p0Token1);
+    expect(JSON.stringify(tokenlessOut)).not.toContain(p0Token1!);
+    expect(s.seatForConnection('cWin2')).toBe(0);
+
+    // 3a. Reusing the revoked old token while Window 2 is open returns AUTH (cannot supersede).
+    const staleActiveOut = helloAs(s, 'cWin1StaleActive', 'p0', 'Host', 'X', p0Token1);
+    expect(pickSends(staleActiveOut, 'cWin1StaleActive')).toEqual([
+      { t: 'error', code: 'AUTH', detail: 'reconnect token has been revoked' },
+    ]);
+    expect(s.seatForConnection('cWin2')).toBe(0);
+
+    // 3b. Reusing the revoked old token after Window 2 disconnects ALSO returns AUTH.
+    s.detachConnection('cWin2', 1_000);
+    const staleDiscOut = helloAs(s, 'cWin1StaleDisc', 'p0', 'Host', 'X', p0Token1);
+    expect(pickSends(staleDiscOut, 'cWin1StaleDisc')).toEqual([
+      { t: 'error', code: 'AUTH', detail: 'reconnect token has been revoked' },
+    ]);
+    expect(s.seatForConnection('cWin1StaleDisc')).toBeNull();
+
+    // 4. After grace expires (formerPlayerId === 'p0'): wrong token still returns AUTH,
+    //    while tokenless reclaim succeeds AND rotates/revokes p0Token2.
+    s.fireAlarm(3_000);
+    const postGraceWrong = helloAs(s, 'cPostGraceWrong', 'p0', 'Evil', 'X', 'wrong-token');
+    expect(pickSends(postGraceWrong, 'cPostGraceWrong')).toEqual([
+      { t: 'error', code: 'AUTH', detail: 'invalid reconnect token' },
+    ]);
+    const postGraceTokenless = helloAs(s, 'cPostGrace', 'p0', 'Host');
+    expect(stateYouFor(postGraceTokenless, 'cPostGrace')).toBe(0);
+    const p0Token3 = tokenFor(postGraceTokenless, 'cPostGrace');
+    expect(typeof p0Token3).toBe('string');
+    expect(p0Token3).not.toBe(p0Token2);
+    expect(JSON.stringify(postGraceTokenless)).not.toContain(p0Token2!);
+    const postGraceStale = helloAs(s, 'cPostGraceStale', 'p0', 'Host', 'X', p0Token2);
+    expect(pickSends(postGraceStale, 'cPostGraceStale')).toEqual([
+      { t: 'error', code: 'AUTH', detail: 'reconnect token has been revoked' },
+    ]);
+
+    // 5. Legacy snapshot with reconnectToken === null preserves tokenless reclaim and issues a fresh token.
+    const legacySnap = JSON.parse(JSON.stringify(s.snapshot()));
+    legacySnap.seats[0].reconnectToken = null;
+    const legacySession = new MatchSession();
+    legacySession.restore(legacySnap);
+    const legacyReclaim = helloAs(legacySession, 'cLegacy', 'p0', 'Host');
+    expect(stateYouFor(legacyReclaim, 'cLegacy')).toBe(0);
+    const mintedToken = tokenFor(legacyReclaim, 'cLegacy');
+    expect(typeof mintedToken).toBe('string');
+    expect(mintedToken!.length).toBeGreaterThan(0);
+  });
+
+  it('blocks kicked players from rejoining with same playerId even without reconnectToken, persists across hibernation, bounds history, and clears on resetDissolved', () => {
+    let clock = 50_000;
+    const s = new MatchSession({
+      reconnectGraceMs: 5_000,
+      abandonedRoomTtlMs: 20_000,
+      now: () => clock,
+    });
+    helloAs(s, 'c0', 'p0', 'Host');
+    const guestJoin = helloAs(s, 'c1', 'p1', 'Guest');
+    const guestToken = tokenFor(guestJoin, 'c1');
+    expect(guestToken).toBeTruthy();
+
+    // Host kicks seat 1.
+    const kickOut = s.applyClientMessage('c0', { t: 'kickSeat', seat: 1 });
+    expect(pickSends(kickOut, 'c1')[0]).toMatchObject({ t: 'error', code: 'KICKED' });
+    expect(kickOut).toContainEqual({ kind: 'closeConnection', connectionId: 'c1' });
+
+    // Kicked player re-hellos with same playerId and NO reconnectToken -> KICKED.
+    const noTokRejoin = helloAs(s, 'c1b', 'p1', 'Guest');
+    expect(pickSends(noTokRejoin, 'c1b')[0]).toMatchObject({ t: 'error', code: 'KICKED' });
+    expect(s.seatForConnection('c1b')).toBeNull();
+
+    // Kicked player trying to sneak in as spectator without token -> KICKED.
+    const specRejoin = s.applyClientMessage('c1Spec', {
+      t: 'hello',
+      playerId: 'p1',
+      displayName: 'Guest',
+      matchCode: 'X',
+      spectate: true,
+    });
+    expect(pickSends(specRejoin, 'c1Spec')[0]).toMatchObject({ t: 'error', code: 'KICKED' });
+    expect(s.isSpectator('c1Spec')).toBe(false);
+
+    // Kicked player with a bogus unrevoked token -> KICKED; with revoked token -> AUTH.
+    const bogusTokRejoin = helloAs(s, 'c1c', 'p1', 'Guest', 'X', 'fabricated-token');
+    expect(pickSends(bogusTokRejoin, 'c1c')[0]).toMatchObject({ t: 'error', code: 'KICKED' });
+    const revokedTokRejoin = helloAs(s, 'c1d', 'p1', 'Guest', 'X', guestToken);
+    expect(pickSends(revokedTokRejoin, 'c1d')[0]).toMatchObject({ t: 'error', code: 'AUTH' });
+
+    // Persisted in snapshot & restored across hibernation.
+    const snap = JSON.parse(JSON.stringify(s.snapshot()));
+    expect(snap.kickedPlayerIds).toEqual(['p1']);
+    const restored = new MatchSession({
+      reconnectGraceMs: 5_000,
+      abandonedRoomTtlMs: 20_000,
+      now: () => clock,
+    });
+    restored.restore(snap);
+    restored.reconcileConnections([{ connectionId: 'c0', playerId: 'p0', spectate: false }], clock);
+    const afterWake = helloAs(restored, 'c1Wake', 'p1', 'Guest');
+    expect(pickSends(afterWake, 'c1Wake')[0]).toMatchObject({ t: 'error', code: 'KICKED' });
+    expect(restored.seatForConnection('c1Wake')).toBeNull();
+
+    // Bounded at 64 entries under kick churn.
+    for (let i = 0; i < 70; i++) {
+      helloAs(restored, `cSpam_${i}`, `pSpam_${i}`, `Spam${i}`);
+      restored.applyClientMessage('c0', { t: 'kickSeat', seat: 1 });
+    }
+    const boundedSnap = restored.snapshot();
+    expect(boundedSnap.kickedPlayerIds?.length).toBeLessThanOrEqual(64);
+    expect(boundedSnap.kickedPlayerIds).toContain('pSpam_69');
+    expect(boundedSnap.kickedPlayerIds).not.toContain('p1');
+
+    // Also verify migrateMatchSessionSnapshot caps & sanitizes oversized/invalid kickedPlayerIds.
+    const migrated = migrateMatchSessionSnapshot({
+      ...snap,
+      kickedPlayerIds: ['', 123, ...Array.from({ length: 80 }, (_, i) => `k_${i}`)],
+    });
+    expect(migrated?.kickedPlayerIds).toHaveLength(64);
+    expect(migrated?.kickedPlayerIds?.[0]).toBe('k_16');
+    expect(migrated?.kickedPlayerIds?.[63]).toBe('k_79');
+
+    // Host leaves (no other humans) -> resetDissolved() clears kickedPlayerIds so p1 can join a fresh room.
+    s.applyClientMessage('c0', { t: 'leave' });
+    expect(s.isDissolved()).toBe(true);
+    expect(s.snapshot().kickedPlayerIds).toBeUndefined();
+    const freshJoin = helloAs(s, 'c1Fresh', 'p1', 'Guest');
+    expect(stateYouFor(freshJoin, 'c1Fresh')).toBe(0);
+
+    // Abandoned-room TTL dissolution also clears kickedPlayerIds.
+    helloAs(s, 'c2', 'p2', 'Guest2');
+    s.applyClientMessage('c1Fresh', { t: 'kickSeat', seat: 1 });
+    expect(pickSends(helloAs(s, 'c2b', 'p2', 'Guest2'), 'c2b')[0]).toMatchObject({
+      t: 'error',
+      code: 'KICKED',
+    });
+    s.detachConnection('c1Fresh', clock);
+    clock += 30_000;
+    s.fireAlarm(clock);
+    expect(s.isDissolved()).toBe(true);
+    expect(stateYouFor(helloAs(s, 'c2Fresh', 'p2', 'Guest2'), 'c2Fresh')).toBe(0);
+  });
+
+  it('emits intermediate declareClaim deltas ONLY to the claiming connected seat (zero to other seats/spectators; zero for bots)', () => {
+    const hand = (notation: string): Tile[] => {
+      const parsed = parseHandNotation(notation);
+      if (!parsed.ok) throw new Error(parsed.error.message);
+      return parsed.concealed;
+    };
+
+    // --- Part A: Human intermediate declareClaim ---
+    // Seat 0 discards 5m; seat 1 can chi (34m) and seat 2 can peng (55m), so when seat 1
+    // submits declareClaim, phase stays awaitingClaims waiting for seat 2.
+    const clock = 100_000;
+    const baseA = new MatchSession({ botPaceMs: 0, now: () => clock });
+    helloAs(baseA, 'c0', 'p0', 'Host');
+    helloAs(baseA, 'c1', 'p1', 'South');
+    helloAs(baseA, 'c2', 'p2', 'West');
+    baseA.seatBot(3, passiveBot);
+    baseA.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'startHand', seed: 5, dealer: 0 },
+    });
+    const fiveM: Tile = { kind: 'suit', suit: 'man', rank: 5, copy: 0 };
+    const snapA = baseA.snapshot();
+    snapA.state = {
+      ...snapA.state,
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      hands: {
+        0: [...hand('111999p111999sE'), fiveM],
+        1: hand('34m111999p11199s'),
+        2: hand('55m222888p22288s'),
+        3: hand('777p333777sWWNN'),
+      },
+    };
+    const sA = new MatchSession({ botPaceMs: 0, now: () => clock });
+    sA.restore(snapA);
+    sA.reconcileConnections([
+      { connectionId: 'c0', playerId: 'p0', spectate: false },
+      { connectionId: 'c1', playerId: 'p1', spectate: false },
+      { connectionId: 'c2', playerId: 'p2', spectate: false },
+    ]);
+    sA.applyClientMessage('cSpec', {
+      t: 'hello',
+      playerId: 'pSpec',
+      displayName: 'Watcher',
+      matchCode: 'X',
+      spectate: true,
+    });
+
+    // Discard opens awaitingClaims. Bot 3 is immediately polled by runBots, so verify discard
+    // delivers ONLY 1 delta per connected viewer (zero extra deltas from bot 3's intermediate claim!).
+    const discardOutA = sA.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'discard', seat: 0, tile: fiveM },
+    });
+    expect(sA.getState().phase).toBe('awaitingClaims');
+    for (const conn of ['c0', 'c1', 'c2', 'cSpec']) {
+      const deltas = pickSends(discardOutA, conn).filter((m) => m.t === 'delta');
+      expect(deltas).toHaveLength(1);
+    }
+
+    // Seat 1 submits intermediate declareClaim while seat 2 hasn't submitted yet -> phase stays awaitingClaims.
+    const claim1Out = sA.applyClientMessage('c1', {
+      t: 'action',
+      action: { t: 'declareClaim', seat: 1, claim: { kind: 'pass' } },
+    });
+    expect(sA.getState().phase).toBe('awaitingClaims');
+    const claim1Deltas = claim1Out.filter((o) => o.kind === 'sendTo' && o.msg.t === 'delta');
+    expect(claim1Deltas).toHaveLength(1);
+    expect(claim1Deltas[0]).toMatchObject({ kind: 'sendTo', connectionId: 'c1' });
+    expect(pickSends(claim1Out, 'c0')).toEqual([]);
+    expect(pickSends(claim1Out, 'c2')).toEqual([]);
+    expect(pickSends(claim1Out, 'cSpec')).toEqual([]);
+    expect(pickBroadcasts(claim1Out)).toEqual([]);
+    const c1Delta = pickSends(claim1Out, 'c1')[0];
+    expect(c1Delta?.t === 'delta' && c1Delta.state.pendingClaims?.submitted[1]).toEqual({
+      kind: 'pass',
+    });
+
+    // Once seat 2 submits the final declareClaim, reduce resolves the claim window immediately
+    // (phase -> 'turn') and ALL connected seats & spectators receive the resolved delta.
+    const claim2Out = sA.applyClientMessage('c2', {
+      t: 'action',
+      action: { t: 'declareClaim', seat: 2, claim: { kind: 'peng' } },
+    });
+    expect(sA.getState().phase).toBe('turn');
+    for (const conn of ['c0', 'c1', 'c2', 'cSpec']) {
+      expect(pickSends(claim2Out, conn).some((m) => m.t === 'delta')).toBe(true);
+    }
+
+    // --- Part B: Bot intermediate declareClaim (disconnected human stand-in after stand-in delay) ---
+    // Seat 1 & Seat 2 both have claims; Seat 1 disconnects; after 5s stand-in delay, Seat 1's stand-in
+    // bot submits an intermediate declareClaim while Seat 2 (connected human) has not submitted yet.
+    // Must emit ZERO deltas to c0, c2, and cSpec!
+    let clockB = 200_000;
+    const sB = new MatchSession({ botPaceMs: 0, now: () => clockB });
+    sB.restore(snapA);
+    sB.reconcileConnections([
+      { connectionId: 'c0', playerId: 'p0', spectate: false },
+      { connectionId: 'c1', playerId: 'p1', spectate: false },
+      { connectionId: 'c2', playerId: 'p2', spectate: false },
+    ]);
+    sB.applyClientMessage('cSpec', {
+      t: 'hello',
+      playerId: 'pSpec',
+      displayName: 'Watcher',
+      matchCode: 'X',
+      spectate: true,
+    });
+    sB.detachConnection('c1', clockB);
+    sB.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'discard', seat: 0, tile: fiveM },
+    });
+    expect(sB.getState().phase).toBe('awaitingClaims');
+    expect(sB.getState().pendingClaims?.submitted[1]).toBeUndefined();
+
+    // Advance past stand-in delay (5s) but before hardDeadlineMs (10s): stand-in bot for seat 1
+    // runs via runBots -> declareClaim while phase stays awaitingClaims -> ZERO deltas anywhere!
+    clockB += 5_000;
+    const standInOut = sB.fireAlarm(clockB);
+    expect(sB.getState().phase).toBe('awaitingClaims');
+    // Note: stand-in bot is polled only when runBots runs (e.g. if botActionDeadline or on next action/detach).
+    // Trigger stand-in polling explicitly via another bot/claim check or verify no delta leaked on alarm.
+    expect(standInOut.filter((o) => o.kind === 'sendTo' && o.msg.t === 'delta')).toEqual([]);
+
+    // Also test direct bot intermediate declareClaim during discard with 2 bots + 1 human claimer.
+    const sC = new MatchSession({ botPaceMs: 0, now: () => 300_000 });
+    helloAs(sC, 'c0', 'p0', 'Host');
+    helloAs(sC, 'c1', 'p1', 'South');
+    sC.seatBot(2, strongBot);
+    sC.seatBot(3, heuristicBot);
+    sC.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'startHand', seed: 5, dealer: 0 },
+    });
+    const snapC = sC.snapshot();
+    snapC.state = {
+      ...snapC.state,
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      hands: {
+        0: [...hand('111999p111999sE'), fiveM],
+        1: hand('34m111999p11199s'),
+        2: hand('55m222888p22288s'),
+        3: hand('777p333777sWWNN'),
+      },
+    };
+    const sC2 = new MatchSession({ botPaceMs: 0, now: () => 300_000 });
+    sC2.restore(snapC);
+    sC2.reconcileConnections([
+      { connectionId: 'c0', playerId: 'p0', spectate: false },
+      { connectionId: 'c1', playerId: 'p1', spectate: false },
+    ]);
+    sC2.applyClientMessage('cSpec', {
+      t: 'hello',
+      playerId: 'pSpec',
+      displayName: 'Watcher',
+      matchCode: 'X',
+      spectate: true,
+    });
+    const discardOutC = sC2.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'discard', seat: 0, tile: fiveM },
+    });
+    expect(sC2.getState().phase).toBe('awaitingClaims');
+    // Bots 2 and 3 BOTH submitted intermediate claims in runBots, yet every live viewer
+    // received ONLY the single discard delta (0 deltas from bot 2 & bot 3 declareClaims!).
+    expect(sC2.getState().pendingClaims?.submitted[2]).toBeDefined();
+    expect(sC2.getState().pendingClaims?.submitted[3]).toBeDefined();
+    for (const conn of ['c0', 'c1', 'cSpec']) {
+      expect(pickSends(discardOutC, conn).filter((m) => m.t === 'delta')).toHaveLength(1);
+    }
+  });
+
+  it('reconcileConnections never promotes pre-hello sockets ({ playerId: null, spectate: false }) into spectators', () => {
+    const a = new MatchSession({ botPaceMs: 0 });
+    helloAs(a, 'c0', 'p0', 'Host');
+    seatPassiveBots(a, [1, 2, 3]);
+    const snap = JSON.parse(JSON.stringify(a.snapshot()));
+
+    const b = new MatchSession({ botPaceMs: 0 });
+    b.restore(snap);
+    const out = b.reconcileConnections(
+      [
+        { connectionId: 'c0', playerId: 'p0', spectate: false },
+        { connectionId: 'cPreHello', playerId: null, spectate: false },
+        { connectionId: 'cPreHelloNoFields' },
+        { connectionId: 'cRealSpec', playerId: null, spectate: true },
+      ],
+      5_000,
+    );
+
+    expect(b.isSpectator('cPreHello')).toBe(false);
+    expect(b.isSpectator('cPreHelloNoFields')).toBe(false);
+    expect(b.isSpectator('cRealSpec')).toBe(true);
+    expect(b.getDiagnostics().spectators).toBe(1);
+    expect(b.publicSummary('X')?.viewers).toBe(1);
+
+    const lobby = pickBroadcasts(out).find((m) => m.t === 'lobby');
+    expect(lobby?.t === 'lobby' && lobby.viewers).toBe(1);
+
+    // Pre-hello sockets receive ZERO deltas when gameplay starts and cannot chat.
+    const startOut = b.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'startHand', seed: 11, dealer: 0 },
+    });
+    expect(pickSends(startOut, 'cPreHello')).toEqual([]);
+    expect(pickSends(startOut, 'cPreHelloNoFields')).toEqual([]);
+    expect(pickSends(startOut, 'cRealSpec').some((m) => m.t === 'delta')).toBe(true);
+
+    const preHelloChat = b.applyClientMessage('cPreHello', { t: 'chat', text: 'sneaky' });
+    expect(pickSends(preHelloChat, 'cPreHello')).toEqual([
+      { t: 'error', code: 'FORBIDDEN', detail: 'join the room before chatting' },
+    ]);
   });
 });
