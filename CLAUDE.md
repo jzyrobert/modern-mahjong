@@ -621,6 +621,11 @@ short edge is near the breakpoint and the keyboard opens.
   suppression, `/match` `spectate` address switch reconnect, unified Replay
   Review consistency across seats/report card/highlights, and `lazy3D` chunk
   failure fallback + recovery — `shard-4`),
+  `apps/client/e2e/wave39-42-features.spec.ts` (`#hash`-relocated invite URL
+  confirm-leave/Stay/Resume `#683`, `/calculator` `+ <tile>` Hand Structure &
+  `/tiles` pocket print CSS unmount cleanup `#685`, `/puzzle?drill=defense-folding`
+  defense-first comparison `#685`, and Classic desktop/mobile `ResultPanel`
+  `inert` focus containment `#669` — `shard-4`),
   and `apps/client/e2e/hermetic-lobby-summary.spec.ts` (default
   external worker route stubs, LIFO overrides & local bypass — `shard-1`). Lighthouse CI checks the routes listed in
   `apps/client/lighthouserc.json`. `.github/dependabot.yml` guards Expo
@@ -631,10 +636,35 @@ short edge is near the breakpoint and the keyboard opens.
 
 - **Native LAN server (`expo-lan-server`)**: Android `LanServerModule.kt`
   uses Android 14+ (API 34+) `serviceInfo.hostAddresses` with IPv4-first /
-  bracketed scope-stripped IPv6 mDNS resolution, caps inbound WebSocket frames
-  at 64 KiB (`MAX_WS_MESSAGE_BYTES`), enforces an atomic 32-socket cap
+  bracketed scope-stripped IPv6 mDNS resolution (filtering cellular/VPN IPs),
+  enforces `wsPath`, avoids head-of-line blocking and concurrency races
+  (`#670`, `#677`), caps inbound WebSocket frames at 64 KiB
+  (`MAX_WS_MESSAGE_BYTES`), enforces an atomic 32-socket cap
   (`MAX_LAN_SOCKETS`) with paired `pingThreads` cleanup, and throws
-  `Exceptions.ReactContextLost()` if `appContext.reactContext` is null.
+  `Exceptions.ReactContextLost()` if `appContext.reactContext` is null; iOS
+  availability is gated unavailable (`LanServerModule.swift`, `#677`).
+
+- **Waves 39–42 operational notes** (`#668`–`#674`, `#676`–`#678`,
+  `#680`–`#681`, `#683`–`#685`): cloud replay uploads enforce stricter
+  validation + faan/hands clamps (`#668`); Classic shells wrap the background
+  table in `inert` + `aria-hidden="true"` while `ResultPanel` is open (`#669`);
+  Three.js disposes PMREM/`HeroScene` GPU resources, pauses on context loss,
+  and avoids skin-toggle rebuilds (`#671`); `transport.ts`/`transport-context.tsx`
+  eliminate close races, leaked heartbeats, and `ROOM_EXPIRED` LAN leaks
+  (`#672`); `sw.js` avoids partial-cache eviction (`#673`, `#681`); client
+  replay decoding uses single-pass validation with hardened storage/recorder
+  integrity (`#674`); `ShuffleOverlay`/audio guard against freezes and Web/Native
+  failures (`#676`); `MatchSession`/`MatchRoom` harden grace predicates, lobby
+  sync, D1 snapshots, DO storage, and `/parties` routing (`#678`); engine/bots
+  fix claim/discard visibility accounting, dense-flush DFS performance,
+  `highlights.ts` blunder retention, and backwards CCW danger scanning (`#680`);
+  `STATS_DB` parity & tightened Android smoke CI paths (`#681`); `invite-url.ts`
+  parses/strips Expo Router `#hash`-relocated `?join=`/`?spectate=` params plus
+  `quickMatch` race/i18n and corrupted-locale guards (`#683`); tutorial resets
+  `cancelledRef` and wraps `CompletionPrompt` in a modal (`#684`); `/puzzle`
+  keeps defense-first comparison reasons + midnight rollover buffer,
+  `/calculator` includes `+ <tile>` in Hand Structure, and `pocketPrint.web.ts`
+  cleans up `#mahjong-pocket-card-print-styles` on unmount (`#685`).
 
 ## Three.js render layer (`apps/client/src/three/`)
 

@@ -34,8 +34,19 @@ vi.mock('react-native-safe-area-context', () => ({
 vi.mock('react-native', async () => {
   const { forwardRef } = await import('react');
   const View = forwardRef(
-    ({ children, testID }: { children?: ReactNode; testID?: string }, ref: Ref<HTMLDivElement>) => (
-      <div ref={ref} data-testid={testID}>
+    (
+      {
+        children,
+        testID,
+        dataSet,
+      }: { children?: ReactNode; testID?: string; dataSet?: Record<string, string> },
+      ref: Ref<HTMLDivElement>,
+    ) => (
+      <div
+        ref={ref}
+        data-testid={testID}
+        {...Object.fromEntries(Object.entries(dataSet ?? {}).map(([k, v]) => [`data-${k}`, v]))}
+      >
         {children}
       </div>
     ),
@@ -257,6 +268,32 @@ describe('ConfirmLeaveMatchModal', () => {
     });
     expect(document.activeElement).toBe(opener);
     opener.remove();
+  });
+
+  it('marks Stay with data-autofocus and keeps focus past a closing modal focus trap', async () => {
+    const closingModal = document.createElement('dialog');
+    closingModal.setAttribute('aria-modal', 'true');
+    closingModal.innerHTML = '<button id="closing-btn">Close</button>';
+    document.body.appendChild(closingModal);
+    const closingBtn = closingModal.querySelector<HTMLButtonElement>('#closing-btn')!;
+    closingBtn.focus();
+
+    const trapFocus = () => {
+      if (!closingModal.contains(document.activeElement)) closingBtn.focus();
+    };
+    document.addEventListener('focus', trapFocus, true);
+
+    try {
+      await act(async () => {
+        root.render(<ConfirmLeaveMatchModal open onStay={() => {}} onConfirm={() => {}} />);
+      });
+      const stayBtn = host.querySelector<HTMLElement>('[data-testid="confirm-leave-match-stay"]');
+      expect(stayBtn?.closest('[data-autofocus="true"]')).not.toBeNull();
+      expect(document.activeElement).toBe(stayBtn);
+    } finally {
+      document.removeEventListener('focus', trapFocus, true);
+      closingModal.remove();
+    }
   });
 });
 

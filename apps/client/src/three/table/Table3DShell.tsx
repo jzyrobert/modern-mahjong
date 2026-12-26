@@ -453,9 +453,12 @@ export function Table3DShell(props: Table3DShellProps) {
   const ctxRef = useRef<SceneContext | null>(null);
   const hitRef = useRef<HitTargetsHandle | null>(null);
   const badgeEls = useRef<Partial<Record<Position, HTMLDivElement | null>>>({});
+  const badgeSizeCache = useRef(new WeakMap<HTMLElement, { w: number; h: number }>());
+  const badgeTransformCache = useRef(new WeakMap<HTMLElement, string>());
+  const badgeRoRef = useRef<ResizeObserver | null>(null);
   const lastCam = useRef(new Matrix4());
   const lastRects = useRef<HudRects>(EMPTY_RECTS);
-  const lastRectPush = useRef(0);
+  const lastRectPush = useRef(Number.NEGATIVE_INFINITY);
   const settleFrames = useRef(0);
   const heldRef = useRef<HeldHandFrame | null>(null);
   const topInsetRef = useRef(insets.top);
@@ -702,10 +705,44 @@ export function Table3DShell(props: Table3DShellProps) {
     );
   }, []);
 
+  // Cache desktop badge dimensions asynchronously via ResizeObserver so
+  // `reproject()` never forces synchronous layout reads after DOM writes.
+  useEffect(() => {
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver((entries) => {
+      let updated = false;
+      for (const entry of entries) {
+        const el = entry.target as HTMLElement;
+        const box = entry.borderBoxSize?.[0];
+        const w = box ? box.inlineSize : entry.contentRect.width;
+        const h = box ? box.blockSize : entry.contentRect.height;
+        if (w <= 0 && h <= 0) continue;
+        const prev = badgeSizeCache.current.get(el);
+        if (!prev || prev.w !== w || prev.h !== h) {
+          badgeSizeCache.current.set(el, { w, h });
+          updated = true;
+        }
+      }
+      if (updated) {
+        settleFrames.current = 0;
+        ctxRef.current?.loop.requestRender();
+      }
+    });
+    badgeRoRef.current = ro;
+    for (const pos of POSITIONS) {
+      const el = badgeEls.current[pos];
+      if (el) ro.observe(el);
+    }
+    return () => {
+      ro.disconnect();
+      badgeRoRef.current = null;
+    };
+  }, []);
+
   // Project hit-targets / anchors. Runs from the loop; React state only
-  // changes when the tutorial-anchor rects moved (throttled).
+  // changes when the tutorial-anchor rects moved (throttled in `frame` mode).
   const reproject = useCallback(
-    (force: boolean, now: number) => {
+    (mode: 'frame' | 'immediate', now: number, transformsDirty = mode === 'immediate') => {
       const scene = sceneRef.current;
       const ctx = ctxRef.current;
       if (!scene || !ctx) return;
@@ -713,7 +750,23 @@ export function Table3DShell(props: Table3DShellProps) {
       cam.updateMatrixWorld();
       const camMoved = !cam.matrixWorld.equals(lastCam.current);
       if (camMoved) lastCam.current.copy(cam.matrixWorld);
-      if (!force && !camMoved && settleFrames.current > 2) return;
+      const immediate = mode === 'immediate';
+      if (!immediate && !transformsDirty && !camMoved && settleFrames.current > 2) return;
+
+      // Batch-read desktop badge dimensions BEFORE any DOM style writes
+      // (`setTileRect`, `setWallRect`, badge transforms) so nothing triggers
+      // forced synchronous layout reflow. Prefer ResizeObserver-cached sizes.
+      let badgeSizes: Partial<Record<Position, { w: number; h: number }>> | null = null;
+      if (!compact) {
+        badgeSizes = {};
+        for (const pos of POSITIONS) {
+          const el = badgeEls.current[pos];
+          if (!el) continue;
+          const cached = badgeSizeCache.current.get(el);
+          badgeSizes[pos] = cached ?? { w: el.offsetWidth, h: el.offsetHeight };
+        }
+      }
+
       const { props: p } = inputRef.current;
       const handRects: ScreenRect[] = [];
       // Projected extents the HUD anchors to: every river, so toasts /
@@ -783,10 +836,11 @@ export function Table3DShell(props: Table3DShellProps) {
 
       // Desktop: seat badges follow their seat's hand row. Phones pin
       // them to the chrome instead (see `badgeFixedStyle`).
-      if (!compact) {
+      if (!compact && badgeSizes) {
         for (const pos of POSITIONS) {
           const el = badgeEls.current[pos];
-          if (!el) continue;
+          const size = badgeSizes[pos];
+          if (!el || !size) continue;
           const rel = REL_OF_POSITION[pos];
           const [ax, az] = toWorld(
             rel,
@@ -794,8 +848,8 @@ export function Table3DShell(props: Table3DShellProps) {
             pos === 'bottom' ? BOTTOM_BADGE_Z : HAND_Z + 1.1,
           );
           const q = scene.projectPoint(ax, pos === 'bottom' ? RAIL_TOP : 0.9, az);
-          const bw = el.offsetWidth;
-          const bh = el.offsetHeight;
+          const bw = size.w;
+          const bh = size.h;
           let left: number;
           let top: number;
           if (pos === 'top') {
@@ -818,7 +872,11 @@ export function Table3DShell(props: Table3DShellProps) {
             top = Math.max(top, hand.top + hand.height);
           }
           top = Math.min(Math.max(pad + 52, top), h - bh - pad);
-          el.style.transform = `translate(${left.toFixed(1)}px, ${top.toFixed(1)}px)`;
+          const nextTransform = `translate(${left.toFixed(1)}px, ${top.toFixed(1)}px)`;
+          if (badgeTransformCache.current.get(el) !== nextTransform) {
+            badgeTransformCache.current.set(el, nextTransform);
+            el.style.transform = nextTransform;
+          }
         }
       }
 
@@ -835,20 +893,17 @@ export function Table3DShell(props: Table3DShellProps) {
         Math.abs((next.feltNearRight ?? 0) - (lastRects.current.feltNearRight ?? 0)) > 0.75;
       if (changed) {
         settleFrames.current = 0;
-        if (force || now - lastRectPush.current > 140) {
+        const moving = transformsDirty || camMoved;
+        if (immediate || !moving || now - lastRectPush.current > 140) {
           lastRectPush.current = now;
           lastRects.current = next;
           setHudRects(next);
         }
       } else {
         settleFrames.current++;
-        if (settleFrames.current === 2 && !rectsClose(next.ownHand, hudRects.ownHand)) {
-          lastRects.current = next;
-          setHudRects(next);
-        }
       }
     },
-    [compact, pad, hudRects.ownHand],
+    [compact, pad],
   );
   const reprojectRef = useRef(reproject);
   reprojectRef.current = reproject;
@@ -857,7 +912,7 @@ export function Table3DShell(props: Table3DShellProps) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: the anchor flag is read via its ref
   useEffect(() => {
     settleFrames.current = 0;
-    reprojectRef.current(true, performance.now());
+    reprojectRef.current('immediate', performance.now());
   }, [tutorialWallAnchor]);
 
   const build = useCallback(
@@ -907,7 +962,7 @@ export function Table3DShell(props: Table3DShellProps) {
       return {
         update: (dt, now) => {
           const live = scene.update(dt, now);
-          reprojectRef.current(live, now);
+          reprojectRef.current('frame', now, scene.transformsDirty);
           return live;
         },
         resize: (w, h) => {
@@ -928,7 +983,7 @@ export function Table3DShell(props: Table3DShellProps) {
             syncScene();
           }
           settleFrames.current = 0;
-          reprojectRef.current(true, performance.now());
+          reprojectRef.current('immediate', performance.now());
         },
         setQuality: (q) => scene.setQuality(q),
         dispose: () => {
@@ -948,7 +1003,7 @@ export function Table3DShell(props: Table3DShellProps) {
   useEffect(() => {
     syncScene();
     settleFrames.current = 0;
-    reprojectRef.current(true, performance.now());
+    reprojectRef.current('immediate', performance.now());
   }, [
     syncScene,
     props.state,
@@ -1069,9 +1124,8 @@ export function Table3DShell(props: Table3DShellProps) {
   // order (tab order, screen readers, the e2e order assertions) matches
   // the row in the same commit instead of trailing the scene's last sync.
   const ownHand = useMemo(
-    () =>
-      orderOwnHand(state.hands[seat], { sortMode, manualOrder, drawnTileId: props.drawnTileId }),
-    [state, seat, sortMode, manualOrder, props.drawnTileId],
+    () => orderOwnHand(state.hands[seat], { sortMode, manualOrder, drawnTileId }),
+    [state, seat, sortMode, manualOrder, drawnTileId],
   );
   const nextDrawTile = state.wall.length > 0 ? state.wall[state.wall.length - 1]! : null;
   // Newest discard of the hand (the engine's `lastDiscard` only lives
@@ -1655,7 +1709,10 @@ export function Table3DShell(props: Table3DShellProps) {
                 <div
                   key={b.seat}
                   ref={(el) => {
+                    const prev = badgeEls.current[b.position];
+                    if (prev && prev !== el) badgeRoRef.current?.unobserve?.(prev);
                     badgeEls.current[b.position] = el;
+                    if (el && prev !== el) badgeRoRef.current?.observe?.(el);
                   }}
                   style={{ ...badgeFixedStyle(b.position), pointerEvents: 'none', zIndex: 2 }}
                 >

@@ -96,16 +96,25 @@ function useGlassPresence(
 ) {
   const [visible, setVisible] = useState(open);
   const progress = useRef(new Animated.Value(open ? 1 : 0)).current;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `visible` and `onOpened` are read, never a trigger — a change of `open` is the only transition
+  const wasOpenRef = useRef(false);
+  const openedRef = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `visible` and `onOpened` are read, never a trigger — `open` drives transitions while `reduce` only adjusts an in-flight tween
   useEffect(() => {
+    const wasOpen = wasOpenRef.current;
+    wasOpenRef.current = open;
     if (!enabled) {
+      openedRef.current = open;
       setVisible(open);
       progress.setValue(open ? 1 : 0);
       return;
     }
     if (open) {
       setVisible(true);
-      progress.setValue(0);
+      if (wasOpen && openedRef.current) return;
+      if (!wasOpen) {
+        openedRef.current = false;
+        progress.setValue(0);
+      }
       const anim = Animated.timing(progress, {
         toValue: 1,
         duration: reduce ? GLASS_REDUCED_MS : GLASS_ENTER_MS,
@@ -113,10 +122,14 @@ function useGlassPresence(
         useNativeDriver: true,
       });
       anim.start(({ finished }) => {
-        if (finished) onOpened?.();
+        if (finished && !openedRef.current) {
+          openedRef.current = true;
+          onOpened?.();
+        }
       });
       return () => anim.stop();
     }
+    openedRef.current = false;
     if (!visible) return;
     const anim = Animated.timing(progress, {
       toValue: 0,
