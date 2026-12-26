@@ -1,9 +1,7 @@
-import '@/src/replay/fixture';
-
 import { useI18n } from '@/src/i18n';
 import { errorText } from '@/src/i18n/errors';
 import { resolveServerHost } from '@/src/net/server-host';
-import { fetchCloudReplay } from '@/src/replay/cloud';
+import { fetchCloudReplay, parseShareParam, triggerRawReplayDownload } from '@/src/replay/cloud';
 import { exportRecordToClipboard } from '@/src/replay/exportImport';
 import { PlaybackProvider } from '@/src/replay/playback';
 import { saveRecord } from '@/src/replay/storage';
@@ -23,6 +21,21 @@ import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Platform, Pressable, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+
+// Playwright E2E and shot-states.mjs run against production `export-web` builds
+// on loopback hosts and call `globalThis.__MAHJONG_TEST_REPLAY_FIXTURE__`
+// synchronously on `/replays`. Load it only on web dev/loopback hosts so native
+// and deployed production bundles never register the test hatch.
+function shouldLoadReplayFixture(): boolean {
+  if (typeof __DEV__ !== 'undefined' && __DEV__) return true;
+  if (typeof window === 'undefined') return false;
+  const host = window.location.hostname;
+  return host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
+}
+
+if (Platform.OS === 'web' && shouldLoadReplayFixture()) {
+  require('@/src/replay/fixture');
+}
 
 /**
  * `/replays` route — saved replay library, or direct cloud replay playback
@@ -112,6 +125,13 @@ function SharedReplayView({ shareId }: { shareId: string }) {
     setToast(saved ? r.savedToLibrary : r.storageFull);
     setTimeout(() => setToast(null), 2600);
   };
+  const validShareId = parseShareParam(`?share=${encodeURIComponent(shareId)}`);
+  const onDownloadRaw =
+    Platform.OS === 'web' && validShareId
+      ? () => {
+          triggerRawReplayDownload(resolveServerHost(), validShareId);
+        }
+      : undefined;
 
   if (glass) {
     return (
@@ -125,6 +145,7 @@ function SharedReplayView({ shareId }: { shareId: string }) {
                 onBack: backToLibrary,
                 onExport,
                 onSave: onSaveLocal,
+                onDownloadRaw,
                 exportLabel: toast,
               }}
             />
@@ -140,6 +161,7 @@ function SharedReplayView({ shareId }: { shareId: string }) {
         <View
           style={{
             flexDirection: 'row',
+            flexWrap: 'wrap',
             alignItems: 'center',
             gap: 8,
             paddingHorizontal: 12,
@@ -167,6 +189,22 @@ function SharedReplayView({ shareId }: { shareId: string }) {
             ) : null}
           </View>
           <Pressable
+            onPress={onExport}
+            testID="replay-export"
+            accessibilityRole="button"
+            accessibilityLabel={r.exportJson}
+            style={({ pressed }) => ({
+              paddingHorizontal: 10,
+              paddingVertical: 8,
+              borderRadius: 8,
+              borderColor: COLORS.hairline,
+              borderWidth: 1,
+              backgroundColor: pressed ? COLORS.cream : 'white',
+            })}
+          >
+            <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.ink }}>{r.export}</Text>
+          </Pressable>
+          <Pressable
             onPress={onSaveLocal}
             accessibilityRole="button"
             style={({ pressed }) => ({
@@ -184,7 +222,7 @@ function SharedReplayView({ shareId }: { shareId: string }) {
           </Pressable>
         </View>
         <Main style={{ flex: 1 }}>
-          <ReplayPlayer />
+          <ReplayPlayer shareId={validShareId} onDownloadRaw={onDownloadRaw} />
         </Main>
       </PlaybackProvider>
     </SafeAreaView>

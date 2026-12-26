@@ -1,4 +1,6 @@
+import { DEFAULT_RULES, emptyState } from '@mahjong/game-logic';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { errorText } from '../i18n/errors';
 import type { ReplayRecord } from './types';
 
 // Mock expo-clipboard before importing the module under test — the
@@ -42,9 +44,7 @@ function makeRecord(overrides: Partial<ReplayRecord['header']> = {}): ReplayReco
       {
         seq: 0,
         ts: 0,
-        // The export/import flow only validates envelope shape, not
-        // engine-state shape — a stub is enough.
-        state: {} as ReplayRecord['frames'][0]['state'],
+        state: emptyState(DEFAULT_RULES),
         events: [],
       },
     ],
@@ -117,8 +117,11 @@ describe('tryImportRecord', () => {
     const result = tryImportRecord(json, 50);
     expect(result.kind).toBe('error');
     if (result.kind === 'error') {
-      expect(result.error).toMatch(/Missing `record`/);
+      expect(result.error).toMatch(/missing record/i);
+      expect(errorText(result.error, 'zh-HK')).toMatch(/^\p{Script=Han}/u);
+      expect(errorText(result.error, 'zh-Hans')).toMatch(/^\p{Script=Han}/u);
     }
+    expect(listHeaders()).toEqual([]);
   });
 
   it('errors when frames is empty or not an array', () => {
@@ -129,15 +132,20 @@ describe('tryImportRecord', () => {
     if (result.kind === 'error') {
       expect(result.error).toMatch(/no frames/);
     }
+    expect(listHeaders()).toEqual([]);
   });
 
   it('errors when header is missing', () => {
     const json = JSON.stringify({
       version: 1,
-      record: { frames: [{}], bookmarks: [] },
+      record: { frames: [makeRecord().frames[0]!], bookmarks: [] },
     });
     const result = tryImportRecord(json, 50);
     expect(result.kind).toBe('error');
+    if (result.kind === 'error') {
+      expect(result.error).toMatch(/header or bookmarks are malformed/i);
+    }
+    expect(listHeaders()).toEqual([]);
   });
 
   it('errors when bookmarks is missing', () => {
@@ -148,8 +156,9 @@ describe('tryImportRecord', () => {
     const result = tryImportRecord(json, 50);
     expect(result.kind).toBe('error');
     if (result.kind === 'error') {
-      expect(result.error).toMatch(/Missing `bookmarks`/);
+      expect(result.error).toMatch(/header or bookmarks are malformed/i);
     }
+    expect(listHeaders()).toEqual([]);
   });
 
   it('errors when the top level is not an object', () => {
@@ -198,6 +207,90 @@ describe('tryImportRecord', () => {
     expect(overRes.kind).toBe('error');
     if (overRes.kind === 'error') {
       expect(overRes.error).toMatch(/maximum frame count/);
+      expect(errorText(overRes.error, 'zh-HK')).toMatch(/^\p{Script=Han}/u);
+    }
+    expect(listHeaders()).toEqual([]);
+  });
+
+  it('rejects corrupt legacy full-frame payloads before writing to storage', () => {
+    const base = makeRecord();
+    const badState = {
+      ...base,
+      frames: [{ seq: 0, ts: 0, state: {}, events: [] }],
+    };
+    const badPhase = {
+      ...base,
+      frames: [
+        {
+          ...base.frames[0]!,
+          state: { ...base.frames[0]!.state, phase: 'corrupt' },
+        },
+      ],
+    };
+    const badScore = {
+      ...base,
+      frames: [
+        {
+          ...base.frames[0]!,
+          state: {
+            ...base.frames[0]!.state,
+            scoreboard: { 0: 0, 1: 'NaN', 2: 0, 3: 0 },
+          },
+        },
+      ],
+    };
+    const badEvent = {
+      ...base,
+      frames: [{ ...base.frames[0]!, events: [{ nope: true }] }],
+    };
+
+    for (const bad of [badState, badPhase, badScore, badEvent]) {
+      const res = tryImportRecord(JSON.stringify({ version: 1, record: bad }), 50);
+      expect(res.kind).toBe('error');
+      if (res.kind === 'error') {
+        expect(res.error).toBe('Shared replay frame 0 is malformed.');
+        expect(errorText(res.error, 'zh-HK')).toBe('這個回放的第 0 步資料已損毀。');
+        expect(errorText(res.error, 'zh-Hans')).toBe('这个回放的第 0 步数据已损坏。');
+      }
+    }
+
+    // Nested dangerous key inside a legacy frame is rejected as well.
+    const nestedPolluted = JSON.stringify({ version: 1, record: base }).replace(
+      '"events":[]',
+      '"events":[],"constructor":{"prototype":{"evil":true}}',
+    );
+    const nestedRes = tryImportRecord(nestedPolluted, 50);
+    expect(nestedRes).toEqual({
+      kind: 'error',
+      error: 'Shared replay payload contains disallowed keys.',
+    });
+    expect(listHeaders()).toEqual([]);
+  });
+
+  it('strips playerIds and repairs legacy headers on import', () => {
+    const rec = makeRecord();
+    const withPlayerIds = {
+      version: 1,
+      record: {
+        ...rec,
+        header: {
+          ...rec.header,
+          matchCode: undefined,
+          players: {
+            0: { playerId: 'secret-id', displayName: 'Alice', isBot: false },
+            1: null,
+            2: null,
+            3: null,
+          },
+        },
+      },
+    };
+    const res = tryImportRecord(JSON.stringify(withPlayerIds), 50);
+    expect(res.kind).toBe('ok');
+    if (res.kind === 'ok') {
+      expect(res.record.header.matchCode).toBe('');
+      expect(res.record.header.players[0]).toEqual({ displayName: 'Alice', isBot: false });
+      expect('playerId' in (res.record.header.players[0] ?? {})).toBe(false);
     }
   });
 });

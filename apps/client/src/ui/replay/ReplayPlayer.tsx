@@ -44,13 +44,21 @@ export type ReplayPlayerTheme = 'paper' | 'glass';
 export function ReplayPlayer({
   theme = 'paper',
   actions,
+  shareId,
+  onDownloadRaw,
 }: {
   theme?: ReplayPlayerTheme;
   /** Route actions the glass chrome hosts in its top row. */
   actions?: ReplayPlayerActions | undefined;
+  /** Active shared replay ID passed by the route so client-side navigation never goes stale. */
+  shareId?: string | null | undefined;
+  /** Explicit raw cloud download callback overriding `window.location.search`. */
+  onDownloadRaw?: (() => void) | undefined;
 }) {
   if (theme === 'glass') return <GlassReplayPlayer actions={actions} />;
-  return <PaperReplayPlayer />;
+  return (
+    <PaperReplayPlayer shareId={shareId} onDownloadRaw={actions?.onDownloadRaw ?? onDownloadRaw} />
+  );
 }
 
 /**
@@ -80,7 +88,13 @@ export function ReplayPlayer({
  *   - `landscape` (width > height, height < 540): two-column main —
  *                 felt left, events rail right
  */
-function PaperReplayPlayer() {
+function PaperReplayPlayer({
+  shareId,
+  onDownloadRaw,
+}: {
+  shareId?: string | null | undefined;
+  onDownloadRaw?: (() => void) | undefined;
+}) {
   const playback = usePlayback();
   const decisions = useDecisions();
   useReplayKeys(decisions);
@@ -143,6 +157,8 @@ function PaperReplayPlayer() {
           density={density}
           dangerOpen={dangerOpen}
           onToggleDanger={() => setDangerOpen((v) => !v)}
+          shareId={shareId}
+          onDownloadRaw={onDownloadRaw}
         />
         {dangerOverlay}
         <View
@@ -175,6 +191,8 @@ function PaperReplayPlayer() {
           density={density}
           dangerOpen={dangerOpen}
           onToggleDanger={() => setDangerOpen((v) => !v)}
+          shareId={shareId}
+          onDownloadRaw={onDownloadRaw}
         />
         {dangerOverlay}
         <View
@@ -254,10 +272,14 @@ function StatusPill({
   density,
   dangerOpen,
   onToggleDanger,
+  shareId,
+  onDownloadRaw,
 }: {
   density: Density;
   dangerOpen: boolean;
   onToggleDanger: () => void;
+  shareId?: string | null | undefined;
+  onDownloadRaw?: (() => void) | undefined;
 }) {
   const playback = usePlayback();
   const { t, m, r } = useI18n();
@@ -385,28 +407,34 @@ function StatusPill({
           </Text>
         </Pressable>
         <ReviewPillButton />
-        <CloudDownloadPillButton />
+        <CloudDownloadPillButton shareId={shareId} onDownloadRaw={onDownloadRaw} />
       </View>
     </View>
   );
 }
 
-function CloudDownloadPillButton() {
+function CloudDownloadPillButton({
+  shareId: shareIdProp,
+  onDownloadRaw,
+}: {
+  shareId?: string | null | undefined;
+  onDownloadRaw?: (() => void) | undefined;
+}) {
   const { t } = useI18n();
-  const shareId = useMemo(
-    () =>
-      Platform.OS === 'web' && typeof window !== 'undefined'
-        ? parseShareParam(window.location.search)
-        : null,
-    [],
-  );
-  if (!shareId) return null;
+  const currentSearch =
+    Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.search : '';
+  const urlShareId = useMemo(() => parseShareParam(currentSearch), [currentSearch]);
+  const shareId = shareIdProp !== undefined ? shareIdProp : urlShareId;
+  const handlePress =
+    onDownloadRaw ??
+    (shareId ? () => triggerRawReplayDownload(resolveServerHost(), shareId) : undefined);
+  if (!handlePress) return null;
   return (
     <Pressable
       testID="download-cloud-replay"
       accessibilityRole="button"
       accessibilityLabel={t.replaysDownloadJson}
-      onPress={() => triggerRawReplayDownload(resolveServerHost(), shareId)}
+      onPress={handlePress}
       style={({ pressed }) => ({
         ...PILL_BUTTON,
         backgroundColor: pressed ? COLORS.creamLow : 'rgba(255,255,255,0.75)',

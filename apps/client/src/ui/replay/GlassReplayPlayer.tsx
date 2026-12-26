@@ -96,13 +96,9 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
   const [tableFailed, setTableFailed] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [dangerOpen, setDangerOpen] = useState(false);
-  const sharedReplayId = useMemo(
-    () =>
-      Platform.OS === 'web' && typeof window !== 'undefined'
-        ? parseShareParam(window.location.search)
-        : null,
-    [],
-  );
+  const currentSearch =
+    Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.search : '';
+  const sharedReplayId = useMemo(() => parseShareParam(currentSearch), [currentSearch]);
   const handleDownloadRaw =
     actions?.onDownloadRaw ??
     (sharedReplayId
