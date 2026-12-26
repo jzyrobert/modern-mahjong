@@ -4675,3 +4675,220 @@ describe('MatchSession — grace protection, offline-host publicSummary, and has
     expect(s.hasPersistableState()).toBe(true);
   });
 });
+
+describe('MatchSession — hibernation reconcile hybrid seat & stale botActionDeadline fixes', () => {
+  it('reconcileConnections clears stand-in bot, botAutoInstalled, disconnectedSinceMs, and stale botActionDeadline when rebinding a live connection', () => {
+    let clock = 100_000;
+    const a = new MatchSession({
+      botPaceMs: 2_000,
+      reconnectGraceMs: 60_000,
+      now: () => clock,
+    });
+    helloAs(a, 'c0', 'p0', 'Host');
+    seatPassiveBots(a, [1, 2, 3]);
+    a.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'startHand', seed: 11, dealer: 0 },
+    });
+    expect(a.getState().phase).toBe('turn');
+    expect(a.getState().turn).toBe(0);
+
+    // Detach seat 0 (e.g. via onError) -> installs stand-in bot, arms grace timer and botActionDeadline.
+    a.detachConnection('c0', clock);
+    const detachedSnap = JSON.parse(JSON.stringify(a.snapshot()));
+    expect(detachedSnap.seats[0].botAutoInstalled).toBe(true);
+    expect(detachedSnap.seats[0].botKind).toBe('passive');
+    expect(detachedSnap.seats[0].disconnectedSinceMs).toBe(clock);
+    expect(detachedSnap.botActionDeadline).toBe(clock + 5_000);
+
+    // Wake from hibernation where socket c0 for p0 is still live.
+    clock += 1_000;
+    const b = new MatchSession({
+      botPaceMs: 2_000,
+      reconnectGraceMs: 60_000,
+      now: () => clock,
+    });
+    b.restore(detachedSnap);
+    const wakeOut = b.reconcileConnections(
+      [{ connectionId: 'c0', playerId: 'p0', spectate: false }],
+      clock,
+    );
+
+    // Must NOT produce a hybrid { connected: true, isBot: true } zombie seat.
+    const lobby = pickBroadcasts(wakeOut).find((m) => m.t === 'lobby');
+    expect(lobby?.t).toBe('lobby');
+    if (lobby?.t === 'lobby') {
+      expect(lobby.players[0]).toMatchObject({ connected: true, isBot: false });
+    }
+    const reconciledSnap = b.snapshot();
+    expect(reconciledSnap.seats[0].playerId).toBe('p0');
+    expect(reconciledSnap.seats[0].botKind).toBeNull();
+    expect(reconciledSnap.seats[0].botAutoInstalled).toBe(false);
+    expect(reconciledSnap.seats[0].disconnectedSinceMs).toBeNull();
+    expect(reconciledSnap.botActionDeadline).toBeNull();
+
+    // Advancing past the old botActionDeadline MUST NOT trigger an automated discard on seat 0's turn.
+    clock += 10_000;
+    const alarmPastBotDeadline = b.fireAlarm(clock);
+    expect(b.getState().phase).toBe('turn');
+    expect(b.getState().turn).toBe(0);
+    expect(pickSends(alarmPastBotDeadline, 'c0').filter((m) => m.t === 'delta')).toHaveLength(0);
+
+    // Advancing past the old reconnectGraceMs MUST NOT evict seat 0's playerId.
+    clock += 120_000;
+    b.fireAlarm(clock);
+    expect(b.seatForConnection('c0')).toBe(0);
+    expect(b.playerIdForConnection('c0')).toBe('p0');
+    expect(b.snapshot().seats[0].playerId).toBe('p0');
+  });
+
+  it('clears stale botActionDeadline when a human reconnects on their active turn (prevents both 0ms discard and stalling past botPaceMs)', () => {
+    const hand = (notation: string): Tile[] => {
+      const parsed = parseHandNotation(notation);
+      if (!parsed.ok) throw new Error(parsed.error.message);
+      return parsed.concealed;
+    };
+    const eastWind: Tile = { kind: 'honor', honor: 'E', copy: 0 };
+
+    // Build a deterministic state where seat 0 discarding East wind has ZERO legal claims
+    // from seats 1-3, so `discard` transitions directly from seat 0's turn to bot seat 1's turn.
+    const makeDirectTurnSession = (botPaceMs: number, getClock: () => number) => {
+      const seedSession = new MatchSession({ botPaceMs, reconnectGraceMs: 60_000, now: getClock });
+      helloAs(seedSession, 'c0', 'p0', 'Host');
+      seatPassiveBots(seedSession, [1, 2, 3]);
+      seedSession.applyClientMessage('c0', {
+        t: 'action',
+        action: { t: 'startHand', seed: 7, dealer: 0 },
+      });
+      const snap = seedSession.snapshot();
+      snap.state = {
+        ...snap.state,
+        phase: 'turn',
+        turn: 0,
+        hasDrawn: true,
+        drewThisTurn: true,
+        hands: {
+          0: [...hand('111999p111999sW'), eastWind],
+          1: hand('234m234p234sSSNN'),
+          2: hand('567m567p567sZZFF'),
+          3: hand('222m888p888sBBBB'),
+        },
+      };
+      const s = new MatchSession({ botPaceMs, reconnectGraceMs: 60_000, now: getClock });
+      s.restore(snap);
+      s.reconcileConnections([{ connectionId: 'c0', playerId: 'p0', spectate: false }], getClock());
+      return s;
+    };
+
+    // Case A: Prevents 0ms instant bot discard after human reconnects and thinks past old stand-in deadline.
+    let clockA = 10_000;
+    const sA = makeDirectTurnSession(2_000, () => clockA);
+    sA.detachConnection('c0', clockA);
+    expect(sA.snapshot().botActionDeadline).toBe(15_000); // 10_000 + STAND_IN_DELAY_MS (5_000)
+
+    clockA = 12_000;
+    helloAs(sA, 'c0b', 'p0', 'Host');
+    expect(sA.snapshot().botActionDeadline).toBeNull();
+
+    // Human thinks until t = 20_000 (past old 15_000 deadline) and discards East wind.
+    clockA = 20_000;
+    const discardOutA = sA.applyClientMessage('c0b', {
+      t: 'action',
+      action: { t: 'discard', seat: 0, tile: eastWind },
+    });
+    // Bot seat 1 drew, did NOT discard at 0ms, and scheduled a fresh deadline at 20_000 + 2_000.
+    expect(sA.getState().phase).toBe('turn');
+    expect(sA.getState().turn).toBe(1);
+    expect(sA.getState().hasDrawn).toBe(true);
+    expect(sA.snapshot().botActionDeadline).toBe(22_000);
+    expect(discardOutA).toContainEqual({ kind: 'scheduleAlarm', deadlineMs: 22_000 });
+
+    clockA = 21_999;
+    sA.fireAlarm(clockA);
+    expect(sA.getState().turn).toBe(1);
+
+    clockA = 22_000;
+    sA.fireAlarm(clockA);
+    expect(sA.getState().turn).not.toBe(1);
+
+    // Case B: Prevents bot from stalling past botPaceMs when human reconnects and discards quickly.
+    let clockB = 10_000;
+    const sB = makeDirectTurnSession(1_000, () => clockB);
+    sB.detachConnection('c0', clockB);
+    expect(sB.snapshot().botActionDeadline).toBe(15_000);
+
+    clockB = 10_200;
+    helloAs(sB, 'c0b', 'p0', 'Host');
+    expect(sB.snapshot().botActionDeadline).toBeNull();
+
+    clockB = 10_500;
+    sB.applyClientMessage('c0b', {
+      t: 'action',
+      action: { t: 'discard', seat: 0, tile: eastWind },
+    });
+    expect(sB.getState().phase).toBe('turn');
+    expect(sB.getState().turn).toBe(1);
+    // Fresh deadline is 10_500 + 1_000 = 11_500, NOT stalled at old 15_000!
+    expect(sB.snapshot().botActionDeadline).toBe(11_500);
+
+    clockB = 11_500;
+    sB.fireAlarm(clockB);
+    expect(sB.getState().turn).not.toBe(1);
+
+    // Case C: Stale botActionDeadline from a snapshot is cleared on human turn action AND on startHand.
+    let clockC = 20_000;
+    const sC = makeDirectTurnSession(2_000, () => clockC);
+    const staleSnap = sC.snapshot();
+    staleSnap.botActionDeadline = 5_000;
+    const sC2 = new MatchSession({ botPaceMs: 2_000, now: () => clockC });
+    sC2.restore(staleSnap);
+    sC2.attachAll(new Map([['p0', 'c0']]));
+    expect(sC2.snapshot().botActionDeadline).toBe(5_000);
+
+    sC2.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'discard', seat: 0, tile: eastWind },
+    });
+    expect(sC2.getState().phase).toBe('turn');
+    expect(sC2.getState().turn).toBe(1);
+    expect(sC2.snapshot().botActionDeadline).toBe(22_000);
+
+    // Also verify startHand clears a stale botActionDeadline when the new dealer is a bot.
+    const resolvedSnap = sC2.snapshot();
+    resolvedSnap.state = {
+      ...resolvedSnap.state,
+      phase: 'resolved',
+      lastResult: { kind: 'draw', reason: 'wall-empty' },
+    };
+    resolvedSnap.botActionDeadline = 1_000;
+    clockC = 50_000;
+    const sD = new MatchSession({ botPaceMs: 2_000, now: () => clockC });
+    sD.restore(resolvedSnap);
+    sD.reconcileConnections([{ connectionId: 'c0', playerId: 'p0', spectate: false }], clockC);
+    sD.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'startHand', seed: 19, dealer: 1 },
+    });
+    expect(sD.getState().phase).toBe('turn');
+    expect(sD.getState().turn).toBe(1);
+    expect(sD.snapshot().botActionDeadline).toBe(52_000);
+
+    // Case D: Reconnecting a human while ANOTHER seat (a bot) is actively to act preserves that bot's deadline.
+    let clockE = 30_000;
+    const sE = makeDirectTurnSession(2_000, () => clockE);
+    sE.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'discard', seat: 0, tile: eastWind },
+    });
+    expect(sE.getState().turn).toBe(1);
+    expect(sE.snapshot().botActionDeadline).toBe(32_000);
+
+    clockE = 30_500;
+    sE.detachConnection('c0', clockE);
+    expect(sE.snapshot().botActionDeadline).toBe(32_000);
+
+    clockE = 31_000;
+    helloAs(sE, 'c0b', 'p0', 'Host');
+    expect(sE.snapshot().botActionDeadline).toBe(32_000);
+  });
+});

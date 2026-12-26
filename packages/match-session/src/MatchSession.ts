@@ -582,6 +582,21 @@ export class MatchSession {
           slot.connectionId = connId;
           lobbyChanged = true;
         }
+        if (slot.bot !== null || slot.botAutoInstalled || slot.disconnectedSinceMs !== null) {
+          slot.bot = null;
+          slot.botAutoInstalled = false;
+          slot.disconnectedSinceMs = null;
+          this.markDirty();
+          lobbyChanged = true;
+        }
+        if (
+          this.botActionDeadline !== null &&
+          this.state.phase === 'turn' &&
+          this.state.turn === seat
+        ) {
+          this.botActionDeadline = null;
+          this.markDirty();
+        }
         boundConnIds.add(connId);
       } else if (slot.connectionId === null && slot.bot === null) {
         // Socket vanished while hibernated — install passive stand-in + grace timer.
@@ -730,6 +745,9 @@ export class MatchSession {
   private forceTurnAutoDiscard(nowMs: number): Outbound[] {
     const out: Outbound[] = [];
     const seat = this.state.turn;
+    if (this.botActionDeadline !== null) {
+      this.botActionDeadline = null;
+    }
     if (!this.state.hasDrawn) {
       out.push(...this.apply({ t: 'draw', seat }, nowMs));
       if (this.state.phase !== 'turn') {
@@ -1207,6 +1225,13 @@ export class MatchSession {
       connectionId,
       reconnectToken: token,
     };
+    if (
+      this.botActionDeadline !== null &&
+      this.state.phase === 'turn' &&
+      this.state.turn === seat
+    ) {
+      this.botActionDeadline = null;
+    }
     if (this.hostPlayerId === null) this.hostPlayerId = msg.playerId;
     this.refreshAbandonment(this.now());
     this.markDirty();
@@ -1322,6 +1347,7 @@ export class MatchSession {
     }
 
     const nowMs = this.now();
+    const hadNoActiveBot = this.state.phase !== 'turn' || this.seats[this.state.turn].bot === null;
     let out: Outbound[];
     try {
       out = this.apply(effectiveAction, nowMs);
@@ -1331,6 +1357,9 @@ export class MatchSession {
       }
       console.error('onAction apply error', e);
       return [errMsg(connectionId, 'INTERNAL', 'internal error')];
+    }
+    if (hadNoActiveBot && this.botActionDeadline !== null) {
+      this.botActionDeadline = null;
     }
 
     // Action already mutated `this.state` and produced its deltas; never drop
@@ -1552,6 +1581,7 @@ export class MatchSession {
       action.t === 'startHand' ? { ...action, ...this.dealHand(action.seed) } : action;
     const { state: next, events } = reduce(this.state, dealt, nowMs);
     if (action.t === 'startHand') {
+      this.botActionDeadline = null;
       this.publicHandSeed = next.seed;
       this.handNo += 1;
       this.handStartedAtMs = nowMs;
@@ -1729,17 +1759,26 @@ export class MatchSession {
           break;
         }
         if (polledBot) continue;
-        this.botActionDeadline = null;
+        if (this.botActionDeadline !== null) {
+          this.botActionDeadline = null;
+          this.markDirty();
+        }
         return out;
       }
       if (state.phase !== 'turn') {
-        this.botActionDeadline = null;
+        if (this.botActionDeadline !== null) {
+          this.botActionDeadline = null;
+          this.markDirty();
+        }
         return out;
       }
       const seat = state.turn;
       const bot = this.seats[seat].bot;
       if (!bot) {
-        this.botActionDeadline = null;
+        if (this.botActionDeadline !== null) {
+          this.botActionDeadline = null;
+          this.markDirty();
+        }
         return out;
       }
       if (!state.hasDrawn) {

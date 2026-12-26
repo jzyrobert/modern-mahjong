@@ -1600,4 +1600,211 @@ describe('MatchRoom serialized async I/O, connection cap, and LRU rate-limit evi
     expect(backing.getAlarm()).toBeNull();
     expect(registryCalls).toHaveLength(0);
   });
+
+  it('onError clears socket state and closes with 1011 so hibernation wake never creates a hybrid zombie seat', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const backing = createFakeDoStorage();
+    const first = await mountMatchRoom({ code: 'ERR01', storage: backing });
+    const host = first.addConn('cHost');
+    await first.send(host, {
+      t: 'hello',
+      playerId: 'pHost',
+      displayName: 'Host',
+      matchCode: 'ERR01',
+    });
+    for (const seat of [1, 2, 3] as const) {
+      await first.send(host, { t: 'seatBot', seat, kind: 'passive' });
+    }
+    await first.send(host, {
+      t: 'action',
+      action: { t: 'startHand', seed: 11, dealer: 0 },
+    });
+
+    // Socket errors out while still present -> onError must clear state and close(1011).
+    await first.room.onError(host as never, new Error('simulated transport reset'));
+    expect(host.state).toEqual({});
+    expect(host.closed).toBe(true);
+    expect(host.closeCode).toBe(1011);
+    expect(host.closeReason).toBe('socket error');
+
+    // Simulate hibernation wake where the errored socket (with cleared state {}) somehow lingers:
+    // seat 0 must stay cleanly disconnected with stand-in bot, NOT bound as a hybrid zombie seat.
+    const wokenCleared = await mountMatchRoom({ code: 'ERR01', storage: backing, cold: true });
+    wokenCleared.addConn('cHost', host.state);
+    await wokenCleared.room.setName('ERR01');
+    const snapAfterClearedWake = backing.map.get('session-snapshot') as StoredRoomShape & {
+      seats: Record<
+        number,
+        { playerId: string | null; botAutoInstalled: boolean; disconnectedSinceMs: number | null }
+      >;
+    };
+    expect(snapAfterClearedWake.seats[0]!.botAutoInstalled).toBe(true);
+    expect(snapAfterClearedWake.seats[0]!.disconnectedSinceMs).not.toBeNull();
+
+    // Also verify resilience when conn.setState or conn.close throws inside onError.
+    const throwingRoom = await mountMatchRoom({ code: 'ERR02' });
+    const flaky = throwingRoom.addConn('cFlaky');
+    await throwingRoom.send(flaky, {
+      t: 'hello',
+      playerId: 'pFlaky',
+      displayName: 'Flaky',
+      matchCode: 'ERR02',
+    });
+    flaky.setState = () => {
+      throw new Error('state failed');
+    };
+    flaky.close = () => {
+      throw new Error('close failed');
+    };
+    await expect(
+      throwingRoom.room.onError(flaky as never, new Error('boom')),
+    ).resolves.toBeUndefined();
+
+    // Defense-in-depth: even if a legacy snapshot has a detached stand-in seat AND a live socket
+    // with { playerId: 'pHost' } survives hibernation, onStart reconciles cleanly (no hybrid seat).
+    const wokenLive = await mountMatchRoom({ code: 'ERR01', storage: backing, cold: true });
+    const survivedHost = wokenLive.addConn('cHost', { playerId: 'pHost', spectate: false });
+    await wokenLive.room.setName('ERR01');
+
+    const lobbyMsg = survivedHost.sent.find(
+      (m): m is { t: 'lobby'; players: { seat: number; connected: boolean; isBot: boolean }[] } =>
+        typeof m === 'object' && m !== null && (m as { t?: unknown }).t === 'lobby',
+    );
+    expect(lobbyMsg?.players[0]).toMatchObject({ seat: 0, connected: true, isBot: false });
+    const repairedSnap = backing.map.get('session-snapshot') as StoredRoomShape & {
+      botActionDeadline: number | null;
+      seats: Record<
+        number,
+        { playerId: string | null; botAutoInstalled: boolean; disconnectedSinceMs: number | null }
+      >;
+    };
+    expect(repairedSnap.seats[0]!.playerId).toBe('pHost');
+    expect(repairedSnap.seats[0]!.botAutoInstalled).toBe(false);
+    expect(repairedSnap.seats[0]!.disconnectedSinceMs).toBeNull();
+    expect(repairedSnap.botActionDeadline).toBeNull();
+  });
+
+  it('unregisters ghost waiting lobby when host drops after a failed post-hibernation /register while a guest remains connected', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    let registerStatus = 200;
+    let unregisterStatus = 200;
+    const registryFetch = async (url: string) =>
+      url.endsWith('/unregister')
+        ? new Response('status', { status: unregisterStatus })
+        : new Response('status', { status: registerStatus });
+
+    // 1. Pre-hibernation: Host + Guest join waiting room -> /register succeeds (200).
+    const backing = createFakeDoStorage();
+    const first = await mountMatchRoom({ code: 'GHOST1', storage: backing, registryFetch });
+    const host1 = first.addConn('cHost');
+    const guest1 = first.addConn('cGuest');
+    await first.send(host1, {
+      t: 'hello',
+      playerId: 'pHost',
+      displayName: 'Host',
+      matchCode: 'GHOST1',
+    });
+    await first.send(guest1, {
+      t: 'hello',
+      playerId: 'pGuest',
+      displayName: 'Guest',
+      matchCode: 'GHOST1',
+    });
+    expect(first.registryCalls.at(-1)?.url).toMatch(/\/register$/);
+
+    // 2. Wake from hibernation while /register fails (500): lastSummaryJSON stays null,
+    //    lobby-retry is persisted with action: 'register'.
+    registerStatus = 500;
+    const woken = await mountMatchRoom({
+      code: 'GHOST1',
+      storage: backing,
+      cold: true,
+      registryFetch,
+    });
+    const hostWake = woken.addConn('cHost', { playerId: 'pHost', spectate: false });
+    const guestWake = woken.addConn('cGuest', { playerId: 'pGuest', spectate: false });
+    await woken.room.setName('GHOST1');
+    expect(woken.registryCalls.map((c) => new URL(c.url).pathname)).toEqual(['/register']);
+    expect(backing.map.get('lobby-retry')).toMatchObject({ action: 'register', room: 'GHOST1' });
+
+    // 3. Host disconnects while Guest REMAINS connected -> MUST call /unregister immediately
+    //    (NOT delete lobby-retry and leave a ghost waiting room in LobbyRegistry)!
+    registerStatus = 200;
+    unregisterStatus = 200;
+    woken.removeConn('cHost');
+    await woken.room.onClose(hostWake as never);
+
+    expect(woken.registryCalls.map((c) => new URL(c.url).pathname)).toEqual([
+      '/register',
+      '/unregister',
+    ]);
+    expect(backing.map.has('lobby-retry')).toBe(false);
+
+    // Subsequent guest messages must NOT spam extra /unregister calls once cleanly unregistered.
+    const callsAfterUnregister = woken.registryCalls.length;
+    await woken.send(guestWake, { t: 'ping' });
+    await woken.send(guestWake, { t: 'chat', text: 'host left' });
+    expect(woken.registryCalls).toHaveLength(callsAfterUnregister);
+
+    // 4. Double-failure variant: post-wake /register fails (500), then host drops via onError
+    //    while guest stays connected AND /unregister also fails (500) -> persists unregister retry
+    //    and succeeds on the next wake alarm!
+    const backing2 = createFakeDoStorage();
+    registerStatus = 200;
+    unregisterStatus = 200;
+    const first2 = await mountMatchRoom({ code: 'GHOST2', storage: backing2, registryFetch });
+    const h2 = first2.addConn('cHost');
+    const g2 = first2.addConn('cGuest');
+    await first2.send(h2, {
+      t: 'hello',
+      playerId: 'pHost',
+      displayName: 'Host',
+      matchCode: 'GHOST2',
+    });
+    await first2.send(g2, {
+      t: 'hello',
+      playerId: 'pGuest',
+      displayName: 'Guest',
+      matchCode: 'GHOST2',
+    });
+
+    registerStatus = 500;
+    unregisterStatus = 500;
+    const woken2 = await mountMatchRoom({
+      code: 'GHOST2',
+      storage: backing2,
+      cold: true,
+      registryFetch,
+    });
+    const h2Wake = woken2.addConn('cHost', { playerId: 'pHost', spectate: false });
+    woken2.addConn('cGuest', { playerId: 'pGuest', spectate: false });
+    await woken2.room.setName('GHOST2');
+    expect(backing2.map.get('lobby-retry')).toMatchObject({ action: 'register', room: 'GHOST2' });
+
+    woken2.removeConn('cHost');
+    await woken2.room.onError(h2Wake as never, new Error('host socket dropped'));
+    expect(woken2.registryCalls.map((c) => new URL(c.url).pathname)).toEqual([
+      '/register',
+      '/unregister',
+    ]);
+    expect(backing2.map.get('lobby-retry')).toMatchObject({ action: 'unregister', room: 'GHOST2' });
+    const retryAt = backing2.getAlarm()!;
+    expect(retryAt).toBe(Date.now() + 15_000);
+
+    // Recover across hibernation wake on alarm -> completes /unregister and clears lobby-retry.
+    vi.setSystemTime(retryAt);
+    unregisterStatus = 200;
+    backing2.setRawAlarm(null);
+    const woken2Retry = await mountMatchRoom({
+      code: 'GHOST2',
+      storage: backing2,
+      cold: true,
+      registryFetch,
+    });
+    woken2Retry.addConn('cGuest', { playerId: 'pGuest', spectate: false });
+    await woken2Retry.room.alarm();
+    expect(woken2Retry.registryCalls.some((c) => c.url.endsWith('/unregister'))).toBe(true);
+    expect(backing2.map.has('lobby-retry')).toBe(false);
+  });
 });
