@@ -144,6 +144,38 @@ describe('sound SFX layer', () => {
     }
   });
 
+  it('retries setAudioModeAsync on native after a transient rejection even with pooled players', async () => {
+    platform.OS = 'android';
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      setAudioModeMock
+        .mockRejectedValueOnce(new Error('audio focus denied'))
+        .mockResolvedValueOnce(undefined);
+      const { sound } = await loadSound(true);
+
+      sound.playTileClick();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(setAudioModeMock).toHaveBeenCalledTimes(1);
+      expect(createAudioPlayerMock).toHaveBeenCalledTimes(1);
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+
+      // Reusing the pooled player retries setAudioModeAsync because the failure reset the latch.
+      sound.playTileClick();
+      await Promise.resolve();
+      expect(setAudioModeMock).toHaveBeenCalledTimes(2);
+      expect(createAudioPlayerMock).toHaveBeenCalledTimes(1);
+
+      // Once it succeeds, subsequent cues do not re-call setAudioModeAsync.
+      sound.playTileClick();
+      await Promise.resolve();
+      expect(setAudioModeMock).toHaveBeenCalledTimes(2);
+    } finally {
+      warnSpy.mockRestore();
+      platform.OS = 'web';
+    }
+  });
+
   it('lazily pools one-shot players and awaits seekTo(0) before play()', async () => {
     const { sound } = await loadSound(true);
 
@@ -187,6 +219,8 @@ describe('sound SFX layer', () => {
     const stopFirst = sound.startShuffle();
     expect(createAudioPlayerMock).toHaveBeenCalledTimes(1);
     const player = createdPlayers[0]!;
+    expect(player.play).not.toHaveBeenCalled();
+    await Promise.resolve();
     expect(player.play).toHaveBeenCalledTimes(1);
 
     // Advance partway through the fade-in.
@@ -196,6 +230,8 @@ describe('sound SFX layer', () => {
     // A second startShuffle bumps the generation token so stopFirst becomes inert.
     const stopSecond = sound.startShuffle();
     expect(createAudioPlayerMock).toHaveBeenCalledTimes(1);
+    await Promise.resolve();
+    expect(player.play).toHaveBeenCalledTimes(2);
     stopFirst();
     vi.advanceTimersByTime(250);
     expect(player.pause).not.toHaveBeenCalled();
@@ -207,16 +243,71 @@ describe('sound SFX layer', () => {
     expect(player.volume).toBe(0);
   });
 
-  it('synthesizes Web Audio cues when AudioContext is available without allocating native players', async () => {
+  it('chains shuffle play() after seekTo resolves, guards stale/stopped slices, and makes post-expiry stop() idempotent', async () => {
+    vi.useFakeTimers();
+    const pending: Array<{ resolve: () => void; reject: (err: Error) => void }> = [];
+    createAudioPlayerMock.mockImplementationOnce((source) => {
+      const player = makeFakePlayer(source);
+      player.seekTo = vi.fn(
+        () =>
+          new Promise<void>((resolve, reject) => {
+            pending.push({ resolve, reject });
+          }),
+      );
+      return player;
+    });
+    const { sound } = await loadSound(true);
+
+    // Stopping before seekTo resolves prevents play() from firing later.
+    const stopAborted = sound.startShuffle();
+    const player = createdPlayers[0]!;
+    expect(player.play).not.toHaveBeenCalled();
+    stopAborted();
+    pending[0]!.resolve();
+    await Promise.resolve();
+    expect(player.play).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(250);
+    player.pause.mockClear();
+
+    // Superseding a slice before seekTo resolves prevents the stale slice from playing.
+    sound.startShuffle();
+    const stopActive = sound.startShuffle();
+    pending[1]!.resolve();
+    await Promise.resolve();
+    expect(player.play).not.toHaveBeenCalled();
+
+    pending[2]!.resolve();
+    await Promise.resolve();
+    expect(player.play).toHaveBeenCalledTimes(1);
+
+    // Let the 2 s natural end timer retire the active slice.
+    vi.advanceTimersByTime(2000);
+    expect(player.pause).toHaveBeenCalledTimes(1);
+
+    // Calling stop() after natural expiry must be an idempotent no-op.
+    player.volume = 0.5;
+    stopActive();
+    vi.advanceTimersByTime(300);
+    expect(player.pause).toHaveBeenCalledTimes(1);
+    expect(player.volume).toBe(0.5);
+
+    // A rejected seekTo skips play() without emitting an unhandled rejection.
+    sound.startShuffle();
+    pending[3]!.reject(new Error('seek failed'));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(player.play).toHaveBeenCalledTimes(1);
+  });
+
+  it('synthesizes Web Audio cues when AudioContext is running without allocating native players', async () => {
     const { useGame, sound } = await loadSound(true);
 
-    // Wire a fake suspended AudioContext and verify cues schedule oscillators cleanly.
-    const fake = makeFakeAudioContext('suspended');
+    const fake = makeFakeAudioContext('running');
     const FakeAudioContext = vi.fn(() => fake.ctx);
     (globalThis as { AudioContext?: unknown }).AudioContext = FakeAudioContext;
 
     sound.playWinFanfare();
-    expect(fake.resume).toHaveBeenCalledTimes(1);
+    expect(fake.resume).not.toHaveBeenCalled();
     expect(fake.oscillators).toHaveLength(4);
     expect(fake.oscillators.every((o) => o.type === 'triangle')).toBe(true);
 
@@ -234,6 +325,84 @@ describe('sound SFX layer', () => {
     sound.playTimerTick();
     expect(fake.oscillators).toHaveLength(7);
     expect(createAudioPlayerMock).not.toHaveBeenCalled();
+
+    // Fire a gesture to remove the unlock listener installed by getWebAudioContext().
+    window.dispatchEvent(new Event('pointerdown'));
+  });
+
+  it('skips transient Web Audio cues while suspended and gates playWinFanfare on running state', async () => {
+    const { useGame, sound } = await loadSound(true);
+
+    const fake = makeFakeAudioContext('suspended');
+    let resolveResume!: () => void;
+    fake.resume.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveResume = resolve;
+        }),
+    );
+    (globalThis as { AudioContext?: unknown }).AudioContext = vi.fn(() => fake.ctx);
+
+    // Transient cues skip immediately while suspended without queuing oscillators or spamming resume().
+    sound.playTimerTick();
+    sound.playClaimChime();
+    expect(fake.oscillators).toHaveLength(0);
+    expect(fake.resume).not.toHaveBeenCalled();
+
+    // playWinFanfare triggers resume() and queues nothing while still suspended.
+    sound.playWinFanfare();
+    expect(fake.resume).toHaveBeenCalledTimes(1);
+    expect(fake.oscillators).toHaveLength(0);
+
+    // If resume settles while still suspended, nothing schedules.
+    resolveResume();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(fake.oscillators).toHaveLength(0);
+
+    // When resume transitions the context to running, playWinFanfare schedules all 4 notes afterward.
+    sound.playWinFanfare();
+    expect(fake.oscillators).toHaveLength(0);
+    fake.ctx.state = 'running';
+    resolveResume();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(fake.oscillators).toHaveLength(4);
+
+    // If muted before resume settles, playWinFanfare does not schedule even once running.
+    fake.ctx.state = 'suspended';
+    sound.playWinFanfare();
+    useGame.getState().setSettings({ sound: false });
+    fake.ctx.state = 'running';
+    resolveResume();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(fake.oscillators).toHaveLength(4);
+
+    window.dispatchEvent(new Event('pointerdown'));
+  });
+
+  it('unlocks Web AudioContext once on the first pointerdown or keydown gesture on web', async () => {
+    const fake1 = makeFakeAudioContext('suspended');
+    (globalThis as { AudioContext?: unknown }).AudioContext = vi.fn(() => fake1.ctx);
+    await loadSound(true);
+
+    window.dispatchEvent(new Event('pointerdown'));
+    expect(fake1.resume).toHaveBeenCalledTimes(1);
+    window.dispatchEvent(new Event('keydown'));
+    window.dispatchEvent(new Event('pointerdown'));
+    expect(fake1.resume).toHaveBeenCalledTimes(1);
+
+    // Vice versa: keydown also unlocks once and removes the pointerdown listener.
+    vi.resetModules();
+    const fake2 = makeFakeAudioContext('suspended');
+    (globalThis as { AudioContext?: unknown }).AudioContext = vi.fn(() => fake2.ctx);
+    await loadSound(true);
+
+    window.dispatchEvent(new Event('keydown'));
+    expect(fake2.resume).toHaveBeenCalledTimes(1);
+    window.dispatchEvent(new Event('pointerdown'));
+    expect(fake2.resume).toHaveBeenCalledTimes(1);
   });
 
   it('falls back to pooled expo-audio WAV players when Web Audio is unavailable', async () => {

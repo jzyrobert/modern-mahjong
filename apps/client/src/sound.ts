@@ -93,15 +93,18 @@ function mixWithOtherApps(): void {
   if (mixesWithOtherApps) return;
   mixesWithOtherApps = true;
   setAudioModeAsync({ interruptionMode: 'mixWithOthers', shouldPlayInBackground: false }).catch(
-    (err) => console.warn('sound: setAudioModeAsync failed', err),
+    (err) => {
+      mixesWithOtherApps = false;
+      console.warn('sound: setAudioModeAsync failed', err);
+    },
   );
 }
 
 function getOrCreatePlayer(pool: Map<number, AudioPlayer>, source: number): AudioPlayer | null {
-  const existing = pool.get(source);
-  if (existing) return existing;
   try {
     mixWithOtherApps();
+    const existing = pool.get(source);
+    if (existing) return existing;
     const player = createAudioPlayer(source);
     pool.set(source, player);
     return player;
@@ -195,17 +198,18 @@ function rampVolume(
  */
 export function startShuffle(): () => void {
   if (!soundEnabled()) return () => {};
-  if (!shufflePlayer) {
-    try {
-      mixWithOtherApps();
+  try {
+    mixWithOtherApps();
+    if (!shufflePlayer) {
       shufflePlayer = createAudioPlayer(SHUFFLE_SOURCE);
-    } catch {
-      return () => {};
     }
+  } catch {
+    return () => {};
   }
   const player = shufflePlayer;
   const gen = ++shuffleGen;
   const timers: ReturnType<typeof setTimeout>[] = [];
+  let stopped = false;
 
   // The clip is ~10 s in the pack we shipped, but `player.duration`
   // is 0 until the metadata loads. Fall back to a known-safe slice
@@ -216,10 +220,19 @@ export function startShuffle(): () => void {
   const maxOffset = Math.max(0, duration - sliceSec);
   const offset = Math.random() * maxOffset;
 
+  const startPlayback = () => {
+    if (gen !== shuffleGen || stopped) return;
+    try {
+      player.play();
+    } catch {
+      /* autoplay block / disposed player — silent skip */
+    }
+  };
   try {
     player.volume = 0;
-    player.seekTo(offset).catch(() => {});
-    player.play();
+    // Chain play() after seekTo(offset) resolves so the clip never starts
+    // playing from a stale playhead or after stop()/supersede already fired.
+    void player.seekTo(offset).then(startPlayback, () => {});
   } catch {
     return () => {};
   }
@@ -228,18 +241,18 @@ export function startShuffle(): () => void {
   const fadeOutAt = SHUFFLE_SLICE_MS - SHUFFLE_FADE_MS;
   timers.push(
     setTimeout(() => {
-      if (gen !== shuffleGen) return;
+      if (gen !== shuffleGen || stopped) return;
       rampVolume(player, SHUFFLE_VOLUME, 0, SHUFFLE_FADE_MS, gen, timers);
     }, fadeOutAt),
   );
   timers.push(
     setTimeout(() => {
-      if (gen !== shuffleGen) return;
+      if (gen !== shuffleGen || stopped) return;
+      stopped = true;
       safePause(player);
     }, SHUFFLE_SLICE_MS),
   );
 
-  let stopped = false;
   return () => {
     if (stopped || gen !== shuffleGen) return;
     stopped = true;
@@ -257,28 +270,54 @@ export function startShuffle(): () => void {
 // ─── Web Audio API cues (with pooled WAV fallback on native) ────
 
 let webAudioCtx: AudioContext | null = null;
+let webAudioUnlockInstalled = false;
+
+function getAudioContextCtor(): typeof AudioContext | null {
+  if (typeof globalThis === 'undefined') return null;
+  const g = globalThis as {
+    AudioContext?: typeof AudioContext;
+    webkitAudioContext?: typeof AudioContext;
+  };
+  return g.AudioContext ?? g.webkitAudioContext ?? null;
+}
+
+function resumeWebAudio(ctx: AudioContext): Promise<void> | null {
+  if (ctx.state !== 'suspended') return null;
+  try {
+    return ctx.resume().catch(() => {});
+  } catch {
+    return null;
+  }
+}
+
+function installWebAudioUnlock(): void {
+  if (webAudioUnlockInstalled || Platform.OS !== 'web') return;
+  if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+  if (!getAudioContextCtor()) return;
+  webAudioUnlockInstalled = true;
+  const onGesture = () => {
+    window.removeEventListener('pointerdown', onGesture, true);
+    window.removeEventListener('keydown', onGesture, true);
+    const ctx = getWebAudioContext();
+    if (ctx) void resumeWebAudio(ctx);
+  };
+  window.addEventListener('pointerdown', onGesture, { capture: true, passive: true });
+  window.addEventListener('keydown', onGesture, { capture: true, passive: true });
+}
 
 function getWebAudioContext(): AudioContext | null {
-  if (typeof globalThis === 'undefined') return null;
-  const Ctor =
-    (
-      globalThis as {
-        AudioContext?: typeof AudioContext;
-        webkitAudioContext?: typeof AudioContext;
-      }
-    ).AudioContext ??
-    (globalThis as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  const Ctor = getAudioContextCtor();
   if (!Ctor) return null;
   try {
+    installWebAudioUnlock();
     if (!webAudioCtx) webAudioCtx = new Ctor();
-    if (webAudioCtx.state === 'suspended') {
-      void webAudioCtx.resume().catch(() => {});
-    }
     return webAudioCtx;
   } catch {
     return null;
   }
 }
+
+installWebAudioUnlock();
 
 function scheduleTone(
   ctx: AudioContext,
@@ -317,19 +356,32 @@ export function playWinFanfare(): void {
     playOneShot(WIN_FANFARE_SOURCES, WIN_FANFARE_VOLUME);
     return;
   }
-  try {
-    const notes = [523.25, 659.25, 783.99, 1046.5]; // C5, E5, G5, C6
-    notes.forEach((freq, i) => {
-      scheduleTone(ctx, {
-        freq,
-        startOffsetS: i * 0.085,
-        durationS: i === notes.length - 1 ? 0.32 : 0.16,
-        gain: 0.1,
-        type: 'triangle',
+  const schedule = () => {
+    if (!soundEnabled() || ctx.state !== 'running') return;
+    try {
+      const notes = [523.25, 659.25, 783.99, 1046.5]; // C5, E5, G5, C6
+      notes.forEach((freq, i) => {
+        scheduleTone(ctx, {
+          freq,
+          startOffsetS: i * 0.085,
+          durationS: i === notes.length - 1 ? 0.32 : 0.16,
+          gain: 0.1,
+          type: 'triangle',
+        });
       });
-    });
-  } catch {
-    /* autoplay / audio graph failure — silent skip */
+    } catch {
+      /* autoplay / audio graph failure — silent skip */
+    }
+  };
+  if (ctx.state === 'running') {
+    schedule();
+    return;
+  }
+  // Do not queue oscillators at frozen ctx.currentTime while suspended; wait
+  // for resume() to settle and only schedule if the context is now running.
+  const resuming = resumeWebAudio(ctx);
+  if (resuming) {
+    void resuming.then(schedule);
   }
 }
 
@@ -345,6 +397,7 @@ export function playClaimChime(): void {
     playOneShot(CLAIM_CHIME_SOURCES, CLAIM_CHIME_VOLUME);
     return;
   }
+  if (ctx.state !== 'running') return;
   try {
     scheduleTone(ctx, { freq: 659.25, startOffsetS: 0, durationS: 0.1, gain: 0.08, type: 'sine' });
     scheduleTone(ctx, {
@@ -370,6 +423,7 @@ export function playTimerTick(): void {
     playOneShot(TIMER_TICK_SOURCES, TIMER_TICK_VOLUME);
     return;
   }
+  if (ctx.state !== 'running') return;
   try {
     scheduleTone(ctx, {
       freq: 920,
