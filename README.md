@@ -17,7 +17,9 @@ packages/
                   # 單釣/多面/七對子/十三幺), interactive coaching
                   # (getTurnCoachingHint + gradeTenpaiHand tenpai quality grader
                   # in `coaching.ts` + suggestYakuTargets), replay decision
-                  # analysis + multi-hand analyzer (`analyzeMatchFrames`) +
+                  # analysis + multi-hand analyzer (`analyzeMatchFrames` +
+                  # shared `ReplayAnalysisContext` / `createReplayAnalysisContext`
+                  # unifying review, report card, and highlights) +
                   # heatmap + 4-seat comparison + discard danger heatmap
                   # (`computeDiscardDangerMap` / `assessTileDanger` /
                   # `summarizeFrameDanger` / fog-of-war safe
@@ -70,7 +72,8 @@ packages/
                   # easy, & the passive stand-in for absent players) reading only
                   # `PublicPlayerView`; shapes that reach `faanMin` (`plans.ts`),
                   # which `strongBot` weighs by chance to win, payout & danger
-                  # (`outlook.ts`, `opponents.ts`); concealed/added kong tenpai
+                  # (`outlook.ts`, `opponents.ts` with `detectFlushTell` unified
+                  # with `danger.ts`); concealed/added kong tenpai
                   # preservation & `搶槓` safety; same-deal duels that keep the
                   # 4 levels in order & a 16-hand 4-wind (`一雀`) match
   match-session/  # Shared engine session wrapper (server DO + solo/LAN host);
@@ -89,15 +92,18 @@ packages/
 apps/
   server/         # partyserver Worker (online matches + 30-min abandoned-room
                   # DO TTL cleanup + authoritative single-slot hibernation alarm
-                  # reconciliation & persisted D1 recorded keys in `MatchRoom.ts` +
+                  # reconciliation, serialized async I/O (`ioQueue` + in-flight
+                  # dedup keys), `MAX_ROOM_CONNECTIONS = 64` WS cap & persisted
+                  # D1 recorded keys in `MatchRoom.ts` +
                   # bounded per-socket rate-limit hygiene +
                   # in-memory `MatchRoom.getRoomMetrics()` operational counters +
                   # structured `MatchSession.getDiagnostics()` lifecycle logs,
                   # authoritative match-complete D1 telemetry, unified `http.ts`
                   # security/CORS/`X-Request-Id`/URL-normalization & malformed
                   # percent-encoding middleware, bounded-memory
-                  # `SlidingWindowLimiter`, filtered/rate-limited `GET /lobbies`
-                  # (with chunked `<=128`-key DO stale-room pruning & `alarm()`
+                  # `SlidingWindowLimiter`, rate-limited `/parties/match-room/:code`
+                  # (`120/min` per IP), filtered/rate-limited `GET`/`HEAD /lobbies`
+                  # (with conditional `ETag`/`304`, chunked `<=128`-key DO stale-room pruning & `alarm()`
                   # cleanup in `LobbyRegistry.ts`), `GET`/`HEAD /lobbies/summary`,
                   # & `GET`/`HEAD /lobbies/:code` single-room preview endpoint,
                   # hardened `POST/GET/HEAD/DELETE /replays` (with batched
@@ -117,7 +123,8 @@ apps/
                   # `REPLAY_MAX_FRAMES = 2_000`, prototype-pollution
                   # check & ETag/`304`, `GET`/`HEAD /health` (with
                   # `lobbiesConfigured` & rate-limited `?check=db` live D1 +
-                  # `0001`–`0006` `migrations` readiness probe),
+                  # `0001`–`0006` `migrations` readiness probe + informational
+                  # `handsMatchIdIndex` from `0007_hands_match_id_index.sql`),
                   # edge-cached `GET`/`HEAD /stats/summary` +
                   # replay metrics (`totalReplayBytes`, `deltaReplays`,
                   # `replaysLast7d` & `avgReplayBytes` telemetry) +
@@ -143,12 +150,18 @@ apps/
                   # classic 14-tile hand fit (`handFit.ts`), post-restart
                   # tutorial card-shift guard (`src/ui/tutorial/session.ts`),
                   # hermetic Playwright worker stubs (`e2e/_helpers.ts`),
-                  # repo-wide `aria-checked` guard &
+                  # retryable `lazy3D` chunk loading + `Lazy3DErrorBoundary`
+                  # fallbacks (`src/three/entry.web.tsx`), native WAV SFX
+                  # fallbacks (`src/sound.ts`), `FullscreenPrompt` suppression
+                  # on utility routes (`/learn`, `/tiles`, `/calculator`,
+                  # `/puzzle`), repo-wide `aria-checked` guard &
                   # modal focus restoration) + Android (+ iOS local dev),
                   # packaged via EAS Build.
                   # Routes: `/` (lobby + Quick Match + live online activity pill
                   # + live `GET /lobbies/:code` invite room preview pill
-                  # + filtered lobby browser + invite links/QR), `/match` (one-tap
+                  # + filtered lobby browser + invite links/QR), `/match` (normalized
+                  # `spectate` route address key so `?code=` ↔ `?code=&spectate=1`
+                  # reconnects cleanly, one-tap
                   # rule presets, host moderation controls, opt-in solo
                   # `CoachingHintBar` with yaku path targets, Tenpai Quality Grade
                   # chip & `H` hotkey, desktop `ShortcutsModal` via `?`, live

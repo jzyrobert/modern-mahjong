@@ -16,7 +16,8 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   `suggestYakuTargets`, `tenpaiWaitBreakdown`,
   `computeDiscardDangerMap` / `assessTileDanger` / `summarizeFrameDanger` /
   fog-of-war safe `estimateOpponentThreat` (`danger.ts`), replay analysis +
-  `analyzeMatchFrames` / `compareDiscardCandidates` /
+  shared `ReplayAnalysisContext` (`createReplayAnalysisContext`) unifying
+  review/report-card/highlights, `analyzeMatchFrames` / `compareDiscardCandidates` /
   `compareClaimDecision` / `buildPlayerReportCard` (`report-card.ts`) /
   `extractMatchHighlights` (`highlights.ts`) /
   `simulateDiscardOutcome` / `buildDecisionHeatmap` / `compareSeatAccuracy` /
@@ -49,7 +50,8 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
 - `packages/bots` — opponent strategies. `plans.ts` lists the shapes that reach
   `faanMin` and how many tiles each still needs; `heuristicBot` heads for
   the nearest one (`nearest.ts`), `strongBot` weighs them all by chance to
-  win, payout & danger (`outlook.ts`, `opponents.ts`) and keeps its own kong
+  win, payout & danger (`outlook.ts`, `opponents.ts` — with `detectFlushTell`
+  / `flushSuit` / `dangerCtxFromView` unified with `danger.ts`) and keeps its own kong
   (only after drawing, never immediately post-`chi`/`peng`) & `搶槓` checks. `easyBot` is the Easy level; `standInBot`
   plays for absent players and must stay harmless. `test/calibration.test.ts`
   plays the levels against each other from the same deals (`duel` in
@@ -68,9 +70,14 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   (with `revokedTokens` persistence).
 - `apps/server` — partyserver Durable Object on Cloudflare; thin shell
   around `MatchSession` with single-slot hibernation alarm reconciliation
-  (`reconcileAlarm`) + persisted `sessionAlarmDeadline`/recorded D1 dedup keys,
-  deleted-replay stale-`304` checks, 120/min per-IP replay read rate limiting,
-  and materialized `0006` metadata queries.
+  (`reconcileAlarm`), serialized async I/O (`ioQueue`, `inFlightHandKey`/
+  `inFlightMatchKey`), `MAX_ROOM_CONNECTIONS = 64` WS cap, persisted
+  `sessionAlarmDeadline`/recorded D1 dedup keys, `PARTY_CONNECT_RATE_LIMIT`
+  (`120/min` per IP on `/parties/match-room/:code`), `HEAD` + conditional
+  `ETag`/`304` parity on `GET /lobbies`, deleted-replay stale-`304` checks,
+  120/min per-IP replay read rate limiting, materialized `0006` metadata
+  queries, and optional/informational `0007_hands_match_id_index.sql`
+  (`handsMatchIdIndex` in `/health?check=db`, not required for `allApplied`).
 - `apps/client` — Expo Router + Metro app (web + native). On web with
   WebGL2, `Match.tsx` defaults to the Three.js 3D shell
   (`src/three/table/Table3DShell.tsx`) and `SpectatorView` renders on
@@ -85,7 +92,13 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   single-row `<700px` landscape classic
   14-tile hand fit (`src/ui/handFit.ts`, `Hand.tsx`, `LandscapeShell.tsx`),
   post-restart tutorial coach-mark settle guard (`src/ui/tutorial/session.ts`,
-  `chromeRects.ts`, `useChromeRects.ts`, `useTargetTracking.ts`), and opt-in
+  `chromeRects.ts`, `useChromeRects.ts`, `useTargetTracking.ts`), normalized
+  `spectate` in the `/match` route address key + `FullscreenPrompt` suppression
+  on `/learn`, `/tiles`, `/calculator`, `/puzzle` (`src/net/match-route.ts`,
+  `app/match.tsx`, `app/_layout.tsx`; `/replays` stays enabled), native WAV SFX
+  fallbacks (`sfx_win_fanfare.wav`, `sfx_claim_chime.wav`, `sfx_timer_tick.wav`
+  in `src/sound.ts`), retryable `lazy3D` chunk loading with
+  `Lazy3DErrorBoundary` fallbacks (`src/three/entry.web.tsx`), and opt-in
   high-contrast `tileAssist`. Additional routes:
   `/puzzle` (jade-felt table staging + 4-challenge per-mode daily progress
   hero, 4/4 Daily Sweep sharing, difficulty/tactical badges,
@@ -604,6 +617,10 @@ short edge is near the breakpoint and the keyboard opens.
   `shard-2`), `apps/client/e2e/wave36-features.spec.ts` (Stay clears stale
   `?join=`/`?spectate=` while preserving safe params so Resume match works,
   plus confirm-leave guards across all web lobby entry points — `shard-4`),
+  `apps/client/e2e/wave37-38-features.spec.ts` (`FullscreenPrompt` utility-route
+  suppression, `/match` `spectate` address switch reconnect, unified Replay
+  Review consistency across seats/report card/highlights, and `lazy3D` chunk
+  failure fallback + recovery — `shard-4`),
   and `apps/client/e2e/hermetic-lobby-summary.spec.ts` (default
   external worker route stubs, LIFO overrides & local bypass — `shard-1`). Lighthouse CI checks the routes listed in
   `apps/client/lighthouserc.json`. `.github/dependabot.yml` guards Expo
