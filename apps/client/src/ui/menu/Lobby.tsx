@@ -4,6 +4,7 @@ import type { QuickMatchFailure } from '@/src/net/quick-match';
 import { fetchRoomPreview, formatRoomPreviewLabel } from '@/src/net/room-preview';
 import { resolveServerHost } from '@/src/net/server-host';
 import { useTransport } from '@/src/net/transport-context';
+import { listHeaders } from '@/src/replay/headers';
 import {
   type LobbyAggregateSummary,
   type LobbySummary,
@@ -16,7 +17,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { quickMatchErrorText, useI18n } from '../../i18n';
 import { useTutorialMessages } from '../../i18n/tutorial';
 import { getDisplayName, setDisplayName } from '../../identity';
-import { listHeaders } from '../../replay/storage';
 import { useGame } from '../../state/game';
 import { LESSON_ORDER } from '../../state/tutorial';
 import { BrowseLobbyModal } from '../BrowseLobbyModal';

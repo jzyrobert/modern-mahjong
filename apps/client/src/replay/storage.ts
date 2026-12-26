@@ -5,8 +5,18 @@ import { safeStorage } from '../safeStorage';
 import { MAX_IMPORT_FRAMES, decodeCloudReplayPayloadResult } from './cloud';
 import { serializeReplayEnvelope } from './exportFile';
 import { gunzip } from './gunzip';
+import {
+  INDEX_KEY,
+  RESERVE_KEY,
+  isReservedRecordId,
+  readIndex,
+  recordKey,
+  writeIndex,
+} from './headers';
 import { repairHeader } from './repairHeader';
-import type { ReplayEnvelope, ReplayHeader, ReplayRecord } from './types';
+import type { ReplayEnvelope, ReplayRecord } from './types';
+
+export { listHeaders } from './headers';
 
 /**
  * localStorage-backed replay persistence.
@@ -29,20 +39,11 @@ import type { ReplayEnvelope, ReplayHeader, ReplayRecord } from './types';
  * so the caller can tell the player to delete old replays.
  */
 
-const INDEX_KEY = 'mj.replay.v1.index';
-const RECORD_PREFIX = 'mj.replay.v1.';
 const COMPRESSED_PREFIX = 'mjgz2:';
 const WHOLE_FRAMES_PREFIX = 'mjgz1:';
 
 /** What replays leave free for settings, statistics and the running solo match. */
 const RESERVED_CHARS = 64 * 1024;
-const RESERVE_KEY = 'mj.replay.v1.reserve';
-const OPEN_KEY = 'mj.replay.v1.open';
-const RESERVED_KEYS: ReadonlySet<string> = new Set([INDEX_KEY, RESERVE_KEY, OPEN_KEY]);
-
-function isReservedRecordId(id: string): boolean {
-  return RESERVED_KEYS.has(recordKey(String(id)));
-}
 
 function encodeEnvelope(record: ReplayRecord): string {
   const compressed = gzipSync(strToU8(serializeReplayEnvelope(record)));
@@ -59,46 +60,6 @@ function decodeEnvelope(raw: string): ReplayEnvelope | null {
   if (parsed.encoding !== 'delta-v1') return parsed as ReplayEnvelope;
   const decoded = decodeCloudReplayPayloadResult(parsed, MAX_IMPORT_FRAMES);
   return decoded.ok ? { version: 1, record: decoded.record } : null;
-}
-
-interface Index {
-  version: 1;
-  headers: ReplayHeader[];
-}
-
-function readIndex(): Index {
-  try {
-    const raw = safeStorage.getItem(INDEX_KEY);
-    if (!raw) return { version: 1, headers: [] };
-    const parsed = JSON.parse(raw) as Partial<Index>;
-    if (parsed.version !== 1 || !Array.isArray(parsed.headers)) {
-      return { version: 1, headers: [] };
-    }
-    const headers = parsed.headers
-      .filter((h) => typeof h === 'object' && h !== null)
-      .map(repairHeader)
-      // The id of a shared replay can name one of the library's own keys.
-      .filter((h) => !isReservedRecordId(h.id));
-    return { version: 1, headers };
-  } catch {
-    return { version: 1, headers: [] };
-  }
-}
-
-function writeIndex(index: Index): boolean {
-  return safeStorage.setItem(INDEX_KEY, JSON.stringify(index));
-}
-
-function recordKey(id: string): string {
-  return `${RECORD_PREFIX}${id}`;
-}
-
-/**
- * Returns headers most-recent-first. Cheap — only reads the index, not
- * the frame blobs.
- */
-export function listHeaders(): ReplayHeader[] {
-  return readIndex().headers;
 }
 
 export function loadRecord(id: string): ReplayRecord | null {

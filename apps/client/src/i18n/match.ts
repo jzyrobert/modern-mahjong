@@ -240,7 +240,7 @@ const EN = {
     isDealer: boolean;
     isActive: boolean;
   }) =>
-    `${badge.name}, ${badge.wind} seat, ${badge.score} points${badge.isDealer ? ', dealer' : ''}${badge.isActive ? ', active turn' : ''}`,
+    `${badge.name}, ${EN.wind[badge.wind]} seat, ${badge.score} points${badge.isDealer ? ', dealer' : ''}${badge.isActive ? ', active turn' : ''}`,
   readyGlyph: '聽',
   readyHand: 'READY',
   readyHandHint: (waits: number) =>

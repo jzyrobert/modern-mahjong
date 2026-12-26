@@ -59,6 +59,16 @@ describe('i18n message catalogs', () => {
     expect(claimTermsFor('zh-Hans', 'cantonese').hu.glyph).toBe('食糊');
   });
 
+  it('uses Cantonese 上/上牌/上碰槓 wording in zh-HK puzzle claim copy', () => {
+    const hk = getMessages('zh-HK');
+    expect(hk.puzzleClaimChi).toBe('上牌組成順子，加快成手。');
+    expect(hk.claimOrPassChallenge).toBe('上碰槓或過');
+    expect(hk.puzzleClaimOrPassTitle).toBe('上碰槓決策（13 隻 + 對手捨牌）');
+    expect(hk.puzzleClaimOrPassSubtitle).toBe(
+      '對手剛打出標示的麻雀牌，請判斷應該上、碰、槓還是過。',
+    );
+  });
+
   it('preserves exact English labels for Learn CTAs and CourseFinish E2E selectors', () => {
     const en = getMessages('en');
     expect(en.learnCtaStart).toBe('Learn mahjong');
