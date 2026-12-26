@@ -69,8 +69,15 @@ export function dangers(pub: PublicPlayerView, live: Uint8Array): number[] {
     if (s === pub.seat) continue;
     const ready = readyChance(pub, s, 0);
     const thrown = countFaces(pub.discards[s]);
-    const lastTurn = pub.discardOrder.map((d) => d.from).lastIndexOf(s);
-    const passed = countFaces(pub.discardOrder.slice(lastTurn + 1).map((d) => d.tile));
+    const passed = new Uint8Array(FACES);
+    let prevDist = pub.phase === 'awaitingClaims' ? 4 : 3;
+    for (let i = pub.discardOrder.length - 1; i >= 0; i--) {
+      const entry = pub.discardOrder[i]!;
+      const dist = (entry.from - s + 4) % 4;
+      if (dist === 0 || dist >= prevDist) break;
+      passed[faceKey(entry.tile)]!++;
+      prevDist = dist;
+    }
     const flush = flushSuit(pub, s);
     for (let f = 0; f < FACES; f++) {
       if (passed[f]! > 0) continue;

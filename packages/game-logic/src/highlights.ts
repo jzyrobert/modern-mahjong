@@ -586,8 +586,6 @@ interface ClaimCandidate {
   analysis?: ClaimAnalysis;
 }
 
-type TurningPointCandidate = DiscardCandidate | ClaimCandidate;
-
 /**
  * Select the match turning point for `seat` using the shared `ReplayAnalysisContext`
  * without cloning state objects or triggering opening-hand efficiency simulations.
@@ -603,44 +601,49 @@ function findSeatTurningPoint(
   totalBlunders: number;
   trajectory: HandTrajectorySummary;
 } | null {
-  const allDiscards: DiscardCandidate[] = [];
-  const allClaims: ClaimCandidate[] = [];
   const hasFull = ctx.hasFullSeatEvaluation(seat, { includeClaims: true });
+
+  if (hasFull) {
+    const trajectoryByHandNumber = new Map<number, HandTrajectorySummary>();
+    let tpState: { turningPoint: MatchTurningPoint | null; worstSeverity: number } = {
+      turningPoint: null,
+      worstSeverity: Number.NEGATIVE_INFINITY,
+    };
+    let totalBlunders = 0;
+
+    for (const slice of ctx.hands) {
+      if (!slice.recordedSeats.includes(seat)) continue;
+      const seatHand = ctx.getSeatHandDecisions(slice.handIndex, seat, { includeClaims: true });
+      const trajectory = buildTrajectorySummaryFromDecisions(
+        seat,
+        seatHand.discards.map((d) => ({ seq: d.seq, analysis: d.analysis })),
+        seatHand.claims.map((c) => ({ seq: c.seq, analysis: c.analysis })),
+      );
+      trajectoryByHandNumber.set(slice.handNumber, trajectory);
+      totalBlunders += trajectory.counts.mistake;
+      tpState = selectTurningPointCandidate(slice.handNumber, trajectory, tpState);
+    }
+
+    if (!tpState.turningPoint) return null;
+    const winningHandNumber = tpState.turningPoint.handIndex;
+    const trajectory = trajectoryByHandNumber.get(winningHandNumber);
+    if (!trajectory) return null;
+
+    return {
+      turningPoint: tpState.turningPoint,
+      handNumber: winningHandNumber,
+      totalBlunders,
+      trajectory,
+    };
+  }
+
+  const tenpaiDiscards: DiscardCandidate[] = [];
+  const nonTenpaiDiscards: DiscardCandidate[] = [];
+  const allClaims: ClaimCandidate[] = [];
 
   for (const slice of ctx.hands) {
     if (!slice.recordedSeats.includes(seat)) continue;
     const handNumber = slice.handNumber;
-
-    if (hasFull) {
-      const seatHand = ctx.getSeatHandDecisions(slice.handIndex, seat, { includeClaims: true });
-      for (const d of seatHand.discards) {
-        const beforeSh = preDiscardShantenFromAnalysis(d.prev.state, seat, d.analysis);
-        const afterSh = postDiscardShantenFromAnalysis(d.prev, d.curr, seat, d.analysis);
-        if (afterSh > beforeSh || beforeSh === 0) {
-          const delta = Math.max(0, afterSh - beforeSh);
-          const priority =
-            beforeSh === 0 && afterSh > 0 ? 100 + delta * 20 : delta > 0 ? 50 + delta * 20 : 10;
-          allDiscards.push({
-            kind: 'discard',
-            handNumber,
-            priority,
-            prev: d.prev,
-            curr: d.curr,
-            analysis: d.analysis,
-          });
-        }
-      }
-      for (const c of seatHand.claims) {
-        allClaims.push({
-          kind: 'claim',
-          handNumber,
-          prev: c.prev,
-          curr: c.curr,
-          analysis: c.analysis,
-        });
-      }
-      continue;
-    }
 
     for (let i = 1; i < slice.frames.length; i++) {
       const prev = slice.frames[i - 1]!;
@@ -673,11 +676,21 @@ function findSeatTurningPoint(
               ...special,
             });
           }
-          if (afterSh > beforeSh || beforeSh === 0) {
+          if (beforeSh <= 0) {
             const delta = Math.max(0, afterSh - beforeSh);
-            const priority =
-              beforeSh === 0 && afterSh > 0 ? 100 + delta * 20 : delta > 0 ? 50 + delta * 20 : 10;
-            allDiscards.push({
+            const priority = afterSh > 0 ? 100 + delta * 20 : 10;
+            tenpaiDiscards.push({
+              kind: 'discard',
+              handNumber,
+              priority,
+              prev,
+              curr,
+              ...(peeked ? { analysis: peeked } : {}),
+            });
+          } else if (afterSh > beforeSh) {
+            const delta = afterSh - beforeSh;
+            const priority = 50 + delta * 20;
+            nonTenpaiDiscards.push({
               kind: 'discard',
               handNumber,
               priority,
@@ -693,16 +706,82 @@ function findSeatTurningPoint(
     }
   }
 
-  allDiscards.sort((a, b) => b.priority - a.priority || a.curr.seq - b.curr.seq);
-  const selected: TurningPointCandidate[] = [...allDiscards.slice(0, 3), ...allClaims];
-  if (selected.length === 0) return null;
+  nonTenpaiDiscards.sort((a, b) => b.priority - a.priority || a.curr.seq - b.curr.seq);
 
-  const byHand = new Map<number, TurningPointCandidate[]>();
-  for (const pair of selected) {
-    const bucket = byHand.get(pair.handNumber);
-    if (bucket) bucket.push(pair);
-    else byHand.set(pair.handNumber, [pair]);
+  // Grade claims and tenpai candidates first (they cover missed-win, suboptimal claims,
+  // breaks-tenpai, dead-wait, unscorable-tenpai, and tenpai-reached pivots), then grade
+  // non-tenpai shanten-worsening discards from highest delta downward, skipping any
+  // lower-delta tier that can no longer beat the worst severity already found.
+  const byHand = new Map<
+    number,
+    { discards: TrajectoryDecision[]; claims: TrajectoryClaimDecision[] }
+  >();
+  const ensureHand = (handNumber: number) => {
+    let bucket = byHand.get(handNumber);
+    if (!bucket) {
+      bucket = { discards: [], claims: [] };
+      byHand.set(handNumber, bucket);
+    }
+    return bucket;
+  };
+
+  let bestSeverityBound = Number.NEGATIVE_INFINITY;
+  let totalBlunders = 0;
+
+  for (const pair of allClaims) {
+    const analysis = pair.analysis ?? ctx.gradeClaim(pair.prev, pair.curr, seat);
+    if (!analysis) continue;
+    ensureHand(pair.handNumber).claims.push({ seq: pair.curr.seq, analysis });
+    if (analysis.grade === 'mistake') {
+      totalBlunders++;
+      const sev = analysis.reasons.includes('missed-win') ? 1_000 : 120;
+      if (sev > bestSeverityBound) bestSeverityBound = sev;
+    }
   }
+
+  for (const pair of tenpaiDiscards) {
+    const analysis = pair.analysis ?? ctx.gradeDiscard(pair.prev, pair.curr, seat);
+    if (!analysis) continue;
+    ensureHand(pair.handNumber).discards.push({ seq: pair.curr.seq, analysis });
+    if (analysis.grade === 'mistake') {
+      totalBlunders++;
+      const critical =
+        analysis.reasons.includes('breaks-tenpai') ||
+        analysis.reasons.includes('dead-wait') ||
+        analysis.reasons.includes('unscorable-tenpai');
+      const sev =
+        (critical ? 200 : 100) +
+        Math.max(0, analysis.shantenDelta) * 50 +
+        Math.max(0, analysis.ukeireDelta);
+      if (sev > bestSeverityBound) bestSeverityBound = sev;
+    }
+  }
+
+  for (const pair of nonTenpaiDiscards) {
+    const delta = Math.max(1, Math.round((pair.priority - 50) / 20));
+    // Upper bound on a non-tenpai shanten-worsening discard's severity (`ukeireDelta <= 122`).
+    if (100 + delta * 50 + 122 <= bestSeverityBound) {
+      totalBlunders++;
+      continue;
+    }
+    const analysis = pair.analysis ?? ctx.gradeDiscard(pair.prev, pair.curr, seat);
+    if (!analysis) continue;
+    ensureHand(pair.handNumber).discards.push({ seq: pair.curr.seq, analysis });
+    if (analysis.grade === 'mistake') {
+      totalBlunders++;
+      const critical =
+        analysis.reasons.includes('breaks-tenpai') ||
+        analysis.reasons.includes('dead-wait') ||
+        analysis.reasons.includes('unscorable-tenpai');
+      const sev =
+        (critical ? 200 : 100) +
+        Math.max(0, analysis.shantenDelta) * 50 +
+        Math.max(0, analysis.ukeireDelta);
+      if (sev > bestSeverityBound) bestSeverityBound = sev;
+    }
+  }
+
+  if (byHand.size === 0) return null;
 
   const sortedHands = [...byHand.keys()].sort((a, b) => a - b);
   const trajectoryByHandNumber = new Map<number, HandTrajectorySummary>();
@@ -710,27 +789,13 @@ function findSeatTurningPoint(
     turningPoint: null,
     worstSeverity: Number.NEGATIVE_INFINITY,
   };
-  let totalBlunders = 0;
 
   for (const handNumber of sortedHands) {
-    const pairs = byHand.get(handNumber)!;
-    pairs.sort((a, b) => a.curr.seq - b.curr.seq);
-
-    const handDiscards: TrajectoryDecision[] = [];
-    const handClaims: TrajectoryClaimDecision[] = [];
-    for (const pair of pairs) {
-      if (pair.kind === 'discard') {
-        const analysis = pair.analysis ?? ctx.gradeDiscard(pair.prev, pair.curr, seat);
-        if (analysis) handDiscards.push({ seq: pair.curr.seq, analysis });
-      } else {
-        const analysis = pair.analysis ?? ctx.gradeClaim(pair.prev, pair.curr, seat);
-        if (analysis) handClaims.push({ seq: pair.curr.seq, analysis });
-      }
-    }
-
-    const trajectory = buildTrajectorySummaryFromDecisions(seat, handDiscards, handClaims);
+    const bucket = byHand.get(handNumber)!;
+    bucket.discards.sort((a, b) => a.seq - b.seq);
+    bucket.claims.sort((a, b) => a.seq - b.seq);
+    const trajectory = buildTrajectorySummaryFromDecisions(seat, bucket.discards, bucket.claims);
     trajectoryByHandNumber.set(handNumber, trajectory);
-    totalBlunders += trajectory.counts.mistake;
     tpState = selectTurningPointCandidate(handNumber, trajectory, tpState);
   }
 

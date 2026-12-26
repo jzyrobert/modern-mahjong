@@ -276,6 +276,14 @@ function countDiscardedFace(state: GameState, t: Tile): number {
   return n;
 }
 
+function claimBaseVisible(state: GameState, seat: Seat, discardedTile: Tile): Tile[] {
+  const visible = collectVisibleTiles(state, seat);
+  const from = state.lastDiscard?.from;
+  const alreadyInPile =
+    from !== undefined && state.discards[from].some((d) => sameFace(d, discardedTile));
+  return alreadyInPile ? visible : [...visible, discardedTile];
+}
+
 /**
  * Evaluate the best 13-effective-tile shanten + live ukeire achievable after
  * claiming a meld (`chi` or `peng`) and making the mandatory subsequent discard.
@@ -289,23 +297,30 @@ function bestPostDiscardEval(
   const seen = new Set<string>();
   let bestShanten = Number.POSITIVE_INFINITY;
   let bestUkeire = -1;
+  let bestLive = false;
   for (const t of handAfterClaim) {
     const k = t.kind === 'suit' ? `s:${t.suit}:${t.rank}` : `h:${t.honor}`;
     if (seen.has(k)) continue;
     seen.add(k);
     const remaining = removeOneFace(handAfterClaim, t);
     const sh = shanten({ hand: remaining, exposedMelds: exposedAfter, ...specialRules });
-    if (sh < bestShanten) {
-      bestShanten = sh;
-      bestUkeire = ukeire({
+    let uk = 0;
+    if (!bestLive || sh <= bestShanten) {
+      uk = ukeire({
         hand: remaining,
         exposedMelds: exposedAfter,
         ...specialRules,
-        visible,
+        visible: [...visible, t],
       });
-    } else if (sh === bestShanten) {
-      const uk = ukeire({ hand: remaining, exposedMelds: exposedAfter, ...specialRules, visible });
-      if (uk > bestUkeire) bestUkeire = uk;
+    }
+    const live = sh < 0 || uk > 0;
+    if (
+      (live && !bestLive) ||
+      (live === bestLive && (sh < bestShanten || (sh === bestShanten && uk > bestUkeire)))
+    ) {
+      bestLive = live;
+      bestShanten = sh;
+      bestUkeire = uk;
     }
   }
   return { shanten: bestShanten, ukeire: Math.max(0, bestUkeire) };
@@ -321,9 +336,9 @@ function shouldClaimPeng(state: GameState, seat: Seat): boolean {
 
   const after = removeOneFace(removeOneFace(hand, tile), tile);
 
-  const visible = collectVisibleTiles(state, seat);
-  const evalAfter = bestPostDiscardEval(after, exposed + 1, specialRules, visible);
-  if (evalAfter.shanten < before) return true;
+  const claimVisible = [...claimBaseVisible(state, seat, tile), tile, tile];
+  const evalAfter = bestPostDiscardEval(after, exposed + 1, specialRules, claimVisible);
+  if (evalAfter.shanten < before && evalAfter.ukeire > 0) return true;
   // Allow equal-shanten peng for a yakuhai triplet (secures +1/+2 faan),
   // provided it keeps a live wait and doesn't break tenpai.
   const isYakuhai = isYakuhaiFace(tile, {
@@ -346,9 +361,20 @@ function shouldClaimGang(state: GameState, seat: Seat): boolean {
 
   // Exposed gang removes 3 tiles and draws 1 replacement from the dead wall,
   // leaving `after` (effective 13 tiles before replacement). Avoid breaking a
-  // stronger shanten (e.g. seven-pairs / sequence overlap).
+  // stronger shanten (e.g. seven-pairs / sequence overlap) or walking into a dead wait.
   const shAfter = shanten({ hand: after, exposedMelds: exposed + 1, ...specialRules });
-  return shAfter <= before;
+  if (shAfter > before) return false;
+  if (shAfter >= 0) {
+    const claimVisible = [...claimBaseVisible(state, seat, tile), tile, tile, tile];
+    const ukAfter = ukeire({
+      hand: after,
+      exposedMelds: exposed + 1,
+      ...specialRules,
+      visible: claimVisible,
+    });
+    if (ukAfter <= 0) return false;
+  }
+  return true;
 }
 
 function pickChiIfImproving(state: GameState, seat: Seat): Claim | undefined {
@@ -362,7 +388,7 @@ function pickChiIfImproving(state: GameState, seat: Seat): Claim | undefined {
   const exposed = state.melds[seat].length;
   const specialRules = specialShapeOptionsFromRules(state.rules);
   const before = shanten({ hand, exposedMelds: exposed, ...specialRules });
-  const visible = collectVisibleTiles(state, seat);
+  const baseVisible = claimBaseVisible(state, seat, tile);
 
   const candidates: [number, number][] = [
     [r - 2, r - 1],
@@ -379,14 +405,16 @@ function pickChiIfImproving(state: GameState, seat: Seat): Claim | undefined {
     const bTile = hand.find((t) => t.kind === 'suit' && t.suit === tile.suit && t.rank === b);
     if (!aTile || !bTile) continue;
     const after = removeOneFace(removeOneFace(hand, aTile), bTile);
+    const claimVisible = [...baseVisible, aTile, bTile];
     // Simulate the mandatory discard after chi so we compare 13-effective-tile
     // post-discard shanten against 13-effective-tile pre-claim shanten.
-    const evalAfter = bestPostDiscardEval(after, exposed + 1, specialRules, visible);
+    const evalAfter = bestPostDiscardEval(after, exposed + 1, specialRules, claimVisible);
     if (
-      evalAfter.shanten < bestShanten ||
-      (evalAfter.shanten === bestShanten &&
-        bestClaim !== undefined &&
-        evalAfter.ukeire > bestUkeire)
+      evalAfter.ukeire > 0 &&
+      (evalAfter.shanten < bestShanten ||
+        (evalAfter.shanten === bestShanten &&
+          bestClaim !== undefined &&
+          evalAfter.ukeire > bestUkeire))
     ) {
       bestShanten = evalAfter.shanten;
       bestUkeire = evalAfter.ukeire;

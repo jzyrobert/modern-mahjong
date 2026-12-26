@@ -653,6 +653,7 @@ export function getTurnCoachingHint(state: GameState, seat: Seat): TurnCoachingH
       const previewState: GameState = {
         ...state,
         hands: { ...state.hands, [seat]: postHand },
+        discards: { ...state.discards, [seat]: [...state.discards[seat], best.tile] },
       };
       const waits = sortWaits(tenpaiWaitBreakdown(previewState, seat));
       const waitShape = classifyWaitShape({ hand: postHand, exposedMelds, ...special });

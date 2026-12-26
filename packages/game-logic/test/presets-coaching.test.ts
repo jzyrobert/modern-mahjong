@@ -98,6 +98,48 @@ describe('getTurnCoachingHint', () => {
     expect(highMinHint.kind).not.toBe('tsumo');
   });
 
+  it('discounts the recommended discard tile in getTurnCoachingHint tenpai preview waits', () => {
+    // Forced discard from a below-faanMin winning shape: 123m 456p 789s 345s 88p under faanMin: 5.
+    // All 3 other copies of 3s are already discarded, so discarding 3s leaves 0 live copies of 3s
+    // (only 6s x4 remain live -> total ukeire = 4, NOT 5 with a phantom +1 copy of 3s).
+    const hand = [
+      s('man', 1, 0),
+      s('man', 2, 0),
+      s('man', 3, 0),
+      s('pin', 4, 0),
+      s('pin', 5, 0),
+      s('pin', 6, 0),
+      s('sou', 7, 0),
+      s('sou', 8, 0),
+      s('sou', 9, 0),
+      s('sou', 3, 0),
+      s('sou', 4, 0),
+      s('sou', 5, 0),
+      s('pin', 8, 0),
+      s('pin', 8, 1),
+    ];
+    const state = baseTurn(hand, {
+      rules: { ...DEFAULT_RULES, faanMin: 5 },
+      drewThisTurn: false,
+      discards: {
+        0: [s('sou', 3, 1)],
+        1: [s('sou', 3, 2)],
+        2: [s('sou', 3, 3)],
+        3: [],
+      },
+    });
+    const hint = getTurnCoachingHint(state, 0);
+    expect(hint.kind).toBe('tenpai');
+    // Sum of preview wait remainingCopies must exactly match hint.ukeire (no phantom +1 copy).
+    const sumWaits = hint.waits.reduce((acc, w) => acc + w.remainingCopies, 0);
+    expect(sumWaits).toBe(hint.ukeire);
+    // If 3s is chosen, 3s must have 0 remaining copies because all 4 copies are accounted for.
+    if (hint.recommendedTiles.some((t) => sameFace(t, s('sou', 3)))) {
+      const wait3s = hint.waits.find((w) => sameFace(w.face, s('sou', 3)));
+      expect(wait3s?.remainingCopies ?? 0).toBe(0);
+    }
+  });
+
   it('recommends tenpai discard with sorted wait breakdown when 1 tile away from tenpai', () => {
     const hand = [
       s('man', 1),

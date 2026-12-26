@@ -206,4 +206,73 @@ describe('opponents — unified flush-tell detection', () => {
       detectFlushTell(publicViewOf(stateForOpp(3, mixedSuits, tiles('2s5s8s')), 0), 1),
     ).toBeNull();
   });
+
+  it('does not rewind passed-tile immunity across a popped claimed discard in a 5-turn sequence', () => {
+    // 5-turn sequence where Seat 1's Turn 5 discard (9m) was claimed (peng by Seat 3) and spliced
+    // out of `discardOrder` by `applyClaim`, followed by Seat 3 discarding 9s:
+    //   Turn 1: Seat 1 discards 1m
+    //   Turn 2: Seat 2 discards 5m   (pre-draw for Seat 1 — MUST remain live danger!)
+    //   Turn 3: Seat 3 discards 5p   (pre-draw for Seat 1 — MUST remain live danger!)
+    //   Turn 4: Seat 0 discards 5s   (pre-draw for Seat 1 — MUST remain live danger!)
+    //   Turn 5: Seat 1 draws & discards 9m -> Seat 3 pengs 9m (popped from discardOrder!) -> Seat 3 discards 9s
+    // Only 9s was discarded after Seat 1's Turn 5 draw; 5m, 5p, 5s MUST NOT be marked passed!
+    const base = stateForOpp(
+      3,
+      [
+        { kind: 'chi', tiles: tiles('123m'), from: 0 },
+        { kind: 'chi', tiles: tiles('789m'), from: 0 },
+      ],
+      tiles('1m2p8s'),
+      20,
+    );
+    const poppedOrder: GameState['discardOrder'] = [
+      { tile: sTile('man', 1, 1), from: 1 },
+      { tile: sTile('man', 5, 0), from: 2 },
+      { tile: sTile('pin', 5, 0), from: 3 },
+      { tile: sTile('sou', 5, 0), from: 0 },
+      { tile: sTile('sou', 9, 0), from: 3 },
+    ];
+    const unpoppedOrder: GameState['discardOrder'] = [
+      { tile: sTile('man', 1, 1), from: 1 },
+      { tile: sTile('man', 5, 0), from: 2 },
+      { tile: sTile('pin', 5, 0), from: 3 },
+      { tile: sTile('sou', 5, 0), from: 0 },
+      { tile: sTile('man', 9, 0), from: 1 },
+      { tile: sTile('sou', 9, 0), from: 3 },
+    ];
+
+    const poppedPub = publicViewOf({ ...base, discardOrder: poppedOrder }, 0);
+    const unpoppedPub = publicViewOf({ ...base, discardOrder: unpoppedOrder }, 0);
+    const live = new Uint8Array(34).fill(3);
+
+    const dPopped = dangers(poppedPub, live);
+    const dUnpopped = dangers(unpoppedPub, live);
+
+    // Every single one of the 34 faces must have identical danger whether Seat 1's Turn 5 discard
+    // was spliced out or not (no full-rotation rewind onto 5m / 5p / 5s).
+    for (let f = 0; f < 34; f++) {
+      expect(dPopped[f]).toBeCloseTo(dUnpopped[f]!, 10);
+    }
+
+    // In particular, 5m (flush suit discarded by Seat 2 before Seat 1's Turn 5 draw) must retain
+    // high flush danger instead of collapsing via false `passed` immunity.
+    expect(dPopped[faceKey(sTile('man', 5))]!).toBeGreaterThan(
+      dPopped[faceKey(sTile('sou', 5))]! * 1.5,
+    );
+
+    // Also verify when Seat 0 itself claimed Seat 1's Turn 5 discard (leaving discardOrder ending
+    // with Seat 0's Turn 4 discard 5m): Seats 2 & 3 both passed on 5m, so 100% of 5m's danger comes
+    // from Seat 1. Seat 1 drew after Seat 0's Turn 4 discard, so 5m MUST NOT collapse to 0.0 danger.
+    const seat0ClaimedOrder: GameState['discardOrder'] = [
+      { tile: sTile('man', 1, 1), from: 1 },
+      { tile: sTile('pin', 5, 0), from: 2 },
+      { tile: sTile('sou', 5, 0), from: 3 },
+      { tile: sTile('man', 5, 0), from: 0 },
+    ];
+    const dSeat0Claimed = dangers(
+      publicViewOf({ ...base, discardOrder: seat0ClaimedOrder }, 0),
+      live,
+    );
+    expect(dSeat0Claimed[faceKey(sTile('man', 5))]!).toBeGreaterThan(0.05);
+  });
 });

@@ -218,7 +218,7 @@ export function analyzeDiscardDecision(
       if (r.shanten === 0 && r.ukeire > 0) {
         anyTenpai = true;
         const postHand = removeFirstFace(hand, r.tile);
-        const qualifies = hasQualifyingLiveTenpaiWait(state, seat, postHand);
+        const qualifies = hasQualifyingLiveTenpaiWait(state, seat, postHand, r.tile);
         tenpaiQualifies.set(faceKey(r.tile), qualifies);
         if (qualifies) anyQualifyingTenpai = true;
         else anyUnscorableTenpai = true;
@@ -232,7 +232,12 @@ export function analyzeDiscardDecision(
             const postHand = removeFirstFace(hand, r.tile);
             ranked[i] = {
               ...r,
-              ukeire: ukeire({ hand: postHand, exposedMelds, ...special, visible }),
+              ukeire: ukeire({
+                hand: postHand,
+                exposedMelds,
+                ...special,
+                visible: [...visible, r.tile],
+              }),
             };
           }
         }
@@ -257,7 +262,7 @@ export function analyzeDiscardDecision(
       hand: remainingAfterActual,
       exposedMelds,
       ...special,
-      visible,
+      visible: [...visible, actualDiscard],
     });
     actualScore = { ...rawActual, ukeire: exactUkeire };
     ranked[actualIdx] = actualScore;
@@ -459,17 +464,14 @@ export function compareDiscardCandidates(
   const evalCandidate = (tile: Tile): DiscardCandidateMetrics => {
     const remaining = removeFirstFace(hand, tile);
     const sh = shanten({ hand: remaining, exposedMelds, ...special });
-    const uk = ukeire({ hand: remaining, exposedMelds, ...special, visible });
-    const liveImprovingAfterDiscard = ukeire({
+    const uk = ukeire({
       hand: remaining,
       exposedMelds,
       ...special,
       visible: [...visible, tile],
     });
     const nextDrawImprovePct =
-      totalUnseenTiles === 0
-        ? 0
-        : Math.round((liveImprovingAfterDiscard / totalUnseenTiles) * 1000) / 10;
+      totalUnseenTiles === 0 ? 0 : Math.round((uk / totalUnseenTiles) * 1000) / 10;
     const waits = sh === 0 ? waitTiles({ hand: remaining, exposedMelds, ...special }) : [];
     const waitShape =
       sh === 0 ? classifyWaitShape({ hand: remaining, exposedMelds, ...special }) : null;
@@ -478,7 +480,7 @@ export function compareDiscardCandidates(
       sh === 0
         ? state.rules.faanMin === 0
           ? uk > 0
-          : hasQualifyingLiveTenpaiWait(state, seat, remaining)
+          : hasQualifyingLiveTenpaiWait(state, seat, remaining, tile)
         : null;
     return {
       tile,
@@ -701,7 +703,11 @@ export function analyzeClaimDecision(
   const hand = state.hands[seat];
   const exposed = state.melds[seat].length;
   const special = specialShapeOptionsFromRules(state.rules);
-  const visible = collectPublicVisibleTiles(state, seat);
+  const publicVisible = collectPublicVisibleTiles(state, seat);
+  const discardAlreadyInPile = state.discards[state.lastDiscard.from].some((d) =>
+    sameFace(d, discardedTile),
+  );
+  const visible = discardAlreadyInPile ? publicVisible : [...publicVisible, discardedTile];
   const yakuhai = {
     dealer: state.dealer,
     prevailingWind: state.prevailingWind,
@@ -768,8 +774,14 @@ export function analyzeClaimDecision(
       removeFirstFace(removeFirstFace(hand, discardedTile), discardedTile),
       discardedTile,
     );
+    const claimVisible = [...visible, discardedTile, discardedTile, discardedTile];
     const sh = shanten({ hand: after, exposedMelds: exposed + 1, ...special });
-    const uk = ukeire({ hand: after, exposedMelds: exposed + 1, ...special, visible });
+    const uk = ukeire({
+      hand: after,
+      exposedMelds: exposed + 1,
+      ...special,
+      visible: claimVisible,
+    });
     const fits = claimFitsFaanTarget(state, seat, 'gang', discardedTile, after);
     const deadPenalty = sh >= 0 && uk === 0 ? -40 : 0;
     // The extra draw can win a ready hand on the spot. Either way it outweighs the gap a claim may
@@ -792,12 +804,13 @@ export function analyzeClaimDecision(
 
   if (legal.includes('peng')) {
     const after = removeFirstFace(removeFirstFace(hand, discardedTile), discardedTile);
+    const claimVisible = [...visible, discardedTile, discardedTile];
     const ranked = rankDiscards({
       hand: after,
       exposedMelds: exposed + 1,
       ...special,
       yakuhai,
-      visible,
+      visible: claimVisible,
     });
     const top = ranked[0];
     if (top) {
@@ -823,12 +836,13 @@ export function analyzeClaimDecision(
   if (legal.includes('chi')) {
     for (const [a, b] of chiOptions(hand, discardedTile)) {
       const after = removeFirstFace(removeFirstFace(hand, a), b);
+      const claimVisible = [...visible, a, b];
       const ranked = rankDiscards({
         hand: after,
         exposedMelds: exposed + 1,
         ...special,
         yakuhai,
-        visible,
+        visible: claimVisible,
       });
       const top = ranked[0];
       if (!top) continue;
@@ -1099,12 +1113,13 @@ function evaluateClaimSnapshot(
       from: discardFrom,
     };
     const meldsAfter: Meld[] = [...existingMelds, claimedMeld];
+    const gangVisible = [...claimVisible, discardedTile, discardedTile, discardedTile];
     const sh = shanten({ hand: after, exposedMelds: meldsAfter.length, ...special });
     const uk = ukeire({
       hand: after,
       exposedMelds: meldsAfter.length,
       ...special,
-      visible: claimVisible,
+      visible: gangVisible,
     });
     const tenpaiGrade =
       sh === 0
@@ -1144,13 +1159,16 @@ function evaluateClaimSnapshot(
         from: discardFrom,
       };
   const meldsAfter: Meld[] = [...existingMelds, claimedMeld];
+  const postClaimVisible = isPeng
+    ? [...claimVisible, discardedTile, discardedTile]
+    : [...claimVisible, action.with[0], action.with[1]];
 
   const ranked = rankDiscards({
     hand: after,
     exposedMelds: meldsAfter.length,
     ...special,
     yakuhai,
-    visible: claimVisible,
+    visible: postClaimVisible,
   });
 
   // If any post-claim discard reaches tenpai, prefer the highest-graded scorable tenpai discard.
@@ -2247,10 +2265,12 @@ function hasQualifyingLiveTenpaiWait(
   state: GameState,
   seat: Seat,
   postHand: readonly Tile[],
+  discardedTile: Tile,
 ): boolean {
   const previewState: GameState = {
     ...state,
     hands: { ...state.hands, [seat]: [...postHand] },
+    discards: { ...state.discards, [seat]: [...state.discards[seat], discardedTile] },
   };
   const waits = tenpaiWaitBreakdown(previewState, seat);
   return waits.some((w) => w.remainingCopies > 0 && w.meetsFaanMin);
