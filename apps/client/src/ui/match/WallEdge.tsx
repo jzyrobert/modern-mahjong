@@ -250,7 +250,9 @@ function SlotCell({
       useNativeDriver: false,
     });
     anim.start();
-    return () => anim.stop();
+    return () => {
+      if (typeof anim?.stop === 'function') anim.stop();
+    };
   }, [isFull, isEmpty, halfProgress, reducedMotion]);
 
   // Cell reserves the FULL side-face thickness so 1- and 2-tile stacks

@@ -41,6 +41,10 @@ const GLASS = {
   text: 'rgba(255,255,255,0.92)',
 };
 
+function stopAnim(anim: Animated.CompositeAnimation | null) {
+  if (typeof anim?.stop === 'function') anim.stop();
+}
+
 export function ClaimMissedToast({
   theme = 'paper',
   top = 12,
@@ -63,7 +67,7 @@ export function ClaimMissedToast({
     if (seq === lastSeq.current) return;
     lastSeq.current = seq;
     dismissing.current = false;
-    fadeAnim.current?.stop();
+    stopAnim(fadeAnim.current);
     setVisible(true);
     if (reducedMotionRef.current) {
       fadeAnim.current = null;
@@ -83,7 +87,7 @@ export function ClaimMissedToast({
     if (dismissHandle.current !== null) clearTimeout(dismissHandle.current);
     dismissHandle.current = setTimeout(() => {
       dismissing.current = true;
-      fadeAnim.current?.stop();
+      stopAnim(fadeAnim.current);
       if (reducedMotionRef.current) {
         fadeAnim.current = null;
         opacity.setValue(0);
@@ -104,14 +108,14 @@ export function ClaimMissedToast({
     }, TOAST_DURATION_MS);
     return () => {
       if (dismissHandle.current !== null) clearTimeout(dismissHandle.current);
-      fadeAnim.current?.stop();
+      stopAnim(fadeAnim.current);
       fadeAnim.current = null;
     };
   }, [seq, opacity]);
 
   useEffect(() => {
     if (!reducedMotion || !visible || !fadeAnim.current) return;
-    fadeAnim.current.stop();
+    stopAnim(fadeAnim.current);
     fadeAnim.current = null;
     if (dismissing.current) {
       opacity.setValue(0);

@@ -69,7 +69,9 @@ export function YourHandActiveHalo() {
     }
     const anim = Animated.timing(fadeIn, { toValue: 1, duration: 1200, useNativeDriver: true });
     anim.start();
-    return () => anim.stop();
+    return () => {
+      if (typeof anim?.stop === 'function') anim.stop();
+    };
   }, [fadeIn, reducedMotion]);
   // Memoise so the Animated multiply node isn't re-created on every
   // render — both inputs are stable Animated refs/interpolations, so

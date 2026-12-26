@@ -80,6 +80,10 @@ const THEMES = {
   },
 } as const;
 
+function stopAnim(anim: Animated.CompositeAnimation | null) {
+  if (typeof anim?.stop === 'function') anim.stop();
+}
+
 export function ClaimAnnouncementToast({
   theme = 'paper',
   top = 56,
@@ -121,7 +125,7 @@ export function ClaimAnnouncementToast({
     // even after the store updates (re-pinning on every flash is what
     // makes consecutive claims overwrite cleanly).
     dismissing.current = false;
-    fadeAnim.current?.stop();
+    stopAnim(fadeAnim.current);
     setPinned(announcement);
     setVisible(true);
     if (reducedMotionRef.current) {
@@ -143,7 +147,7 @@ export function ClaimAnnouncementToast({
     dismissHandle.current = setTimeout(
       () => {
         dismissing.current = true;
-        fadeAnim.current?.stop();
+        stopAnim(fadeAnim.current);
         if (reducedMotionRef.current) {
           fadeAnim.current = null;
           opacity.setValue(0);
@@ -166,14 +170,14 @@ export function ClaimAnnouncementToast({
     );
     return () => {
       if (dismissHandle.current !== null) clearTimeout(dismissHandle.current);
-      fadeAnim.current?.stop();
+      stopAnim(fadeAnim.current);
       fadeAnim.current = null;
     };
   }, [announcement, opacity, theme]);
 
   useEffect(() => {
     if (!reducedMotion || !visible || !fadeAnim.current) return;
-    fadeAnim.current.stop();
+    stopAnim(fadeAnim.current);
     fadeAnim.current = null;
     if (dismissing.current) {
       opacity.setValue(0);
