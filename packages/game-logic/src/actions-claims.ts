@@ -204,6 +204,12 @@ export function resolveAndApply(
     return { state: finalized.state, events: [...events, ...finalized.events] };
   }
   const stateAfterClaim = applyClaim(state, resolution, nowMs);
+  if (resolution.claim.kind === 'gang') {
+    return {
+      state: stateAfterClaim,
+      events: [...events, { t: 'gangDeclared', seat: resolution.seat, kind: 'exposed' }],
+    };
+  }
   return { state: stateAfterClaim, events };
 }
 

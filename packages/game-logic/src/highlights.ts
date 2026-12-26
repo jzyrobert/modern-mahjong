@@ -759,9 +759,12 @@ function findSeatTurningPoint(
 
   for (const pair of nonTenpaiDiscards) {
     const delta = Math.max(1, Math.round((pair.priority - 50) / 20));
-    // Upper bound on a non-tenpai shanten-worsening discard's severity (`ukeireDelta <= 122`).
-    if (100 + delta * 50 + 122 <= bestSeverityBound) {
-      totalBlunders++;
+    // Upper bound on a non-tenpai shanten-worsening discard's severity:
+    // even a `dead-wait` blunder (`critical = true`, `ukeireDelta <= 122`)
+    // cannot exceed `200 + delta * 50 + 122`. Do not bump `totalBlunders` on
+    // skipped candidates, because a shanten-worsening discard can still be
+    // optimal over 0-ukeire shapes.
+    if (200 + delta * 50 + 122 <= bestSeverityBound) {
       continue;
     }
     const analysis = pair.analysis ?? ctx.gradeDiscard(pair.prev, pair.curr, seat);

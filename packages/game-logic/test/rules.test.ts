@@ -8,6 +8,7 @@ import {
   computeHandPayout,
   emptyState,
   faanCapOf,
+  getRulePreset,
   nextDealer,
   nextRoundState,
   nextWind,
@@ -310,5 +311,34 @@ describe('engine — HK payout & faanMax rules', () => {
 
     const disabled = reduce(enabled, { t: 'setRules', rules: { extendedYaku: false } }).state;
     expect(disabled.rules.extendedYaku).toBe(false);
+  });
+
+  it('resets faanMax to uncapped when switching from a capped preset back to casual', () => {
+    const casual = getRulePreset('casual');
+    expect(casual.rules.faanMax).toBe(FAAN_UNCAPPED);
+
+    for (const cappedId of ['classic-3faan', 'competitive-east', 'full-4wind-hk'] as const) {
+      const cappedPreset = getRulePreset(cappedId);
+      const afterCapped = reduce(emptyState(DEFAULT_RULES), {
+        t: 'setRules',
+        rules: cappedPreset.rules,
+      }).state;
+      expect(faanCapOf(afterCapped.rules)).toBe(cappedPreset.rules.faanMax);
+
+      const { state: backToCasual, events } = reduce(afterCapped, {
+        t: 'setRules',
+        rules: casual.rules,
+      });
+      expect(events.some((e) => e.t === 'rulesChanged')).toBe(true);
+      expect(backToCasual.rules.faanMax).toBe(FAAN_UNCAPPED);
+      expect(faanCapOf(backToCasual.rules)).toBeNull();
+
+      // A 13-faan limit hand is no longer capped at the prior preset's 10-faan limit.
+      const win13 = { winner: 0 as const, from: 0 as const, selfDraw: true, faan: 13 };
+      expect(computeHandPayout(win13, backToCasual.rules)[0]).toBe(13);
+      expect(
+        computeHandPayout(win13, { ...backToCasual.rules, payoutMode: 'hk-exponential' })[0],
+      ).toBe(3 * 2 ** 13);
+    }
   });
 });

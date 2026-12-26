@@ -9,8 +9,8 @@ import { type TenpaiGrade, gradeTenpaiHand } from './coaching.js';
 import type { DrillCategoryId } from './drills.js';
 import { removeFirstFace } from './hand.js';
 import { sevenPairsShanten, shanten, specialShapeOptionsFromRules } from './shanten.js';
-import type { Seat } from './state.js';
-import { type Tile, faceKey } from './tiles.js';
+import type { GameState, Seat } from './state.js';
+import { type Tile, faceKey, sameFace } from './tiles.js';
 
 export type ReportCardGrade = 'S' | 'A' | 'B' | 'C' | 'D';
 
@@ -389,16 +389,36 @@ export function buildPlayerReportCard(
       }
 
       // 4b. Check tenpai reached directly after a gang declaration (concealed/promoted/exposed).
-      if (curr.events.some((e) => e.t === 'gangDeclared' && e.seat === seat)) {
-        const postHand = curr.state.hands[seat];
+      // Every kong atomically draws a replacement tile (`hasDrawn: true`), so inspect the
+      // pre-replacement 13-tile-equivalent hand before a replacement-draw win (槓上開花) or
+      // subsequent discard.
+      const gangEvent = curr.events.find(
+        (e): e is Extract<(typeof curr.events)[number], { t: 'gangDeclared' }> =>
+          e.t === 'gangDeclared' && e.seat === seat,
+      );
+      if (gangEvent) {
         const postMelds = curr.state.melds[seat];
-        if (postHand.length > 0 && !curr.state.hasDrawn) {
+        const preReplacementHand = handBeforeGangReplacement(
+          prev.state,
+          curr.state,
+          seat,
+          gangEvent.kind,
+        );
+        if (preReplacementHand && preReplacementHand.length > 0) {
           const special = specialShapeOptionsFromRules(curr.state.rules);
-          if (shanten({ hand: postHand, exposedMelds: postMelds.length, ...special }) === 0) {
+          if (
+            shanten({ hand: preReplacementHand, exposedMelds: postMelds.length, ...special }) === 0
+          ) {
             reachedTenpaiThisHand = true;
-            const shapeKey = handShapeKey(postHand, postMelds.length);
+            const shapeKey = handShapeKey(preReplacementHand, postMelds.length);
             if (!gradedTenpaiKeys.has(shapeKey)) {
-              const tGrade = gradeTenpaiHand(curr.state, seat);
+              const preReplacementState: GameState = {
+                ...curr.state,
+                hands: { ...curr.state.hands, [seat]: preReplacementHand },
+                hasDrawn: false,
+                drewThisTurn: false,
+              };
+              const tGrade = gradeTenpaiHand(preReplacementState, seat);
               if (tGrade) {
                 gradedTenpaiKeys.add(shapeKey);
                 gradedTenpaiEntries++;
@@ -887,6 +907,53 @@ function buildInsights(ctx: {
     strengthPillars: strengths.map((s) => s.pillar),
     focusPillars: focusAreas.map((f) => f.pillar),
   };
+}
+
+function handBeforeGangReplacement(
+  prevState: GameState,
+  currState: GameState,
+  seat: Seat,
+  kind: 'concealed' | 'promoted' | 'exposed',
+): Tile[] | null {
+  const postHand = currState.hands[seat];
+  const postMelds = currState.melds[seat];
+  const expectedLen = 13 - postMelds.length * 3;
+  if (expectedLen <= 0) return null;
+  if (postHand.length === expectedLen) return postHand;
+  if (postHand.length !== expectedLen + 1) return null;
+
+  const prevHand = prevState.hands[seat];
+  const prevMelds = prevState.melds[seat];
+  if (kind === 'promoted') {
+    const promoted = postMelds.find(
+      (m, idx) => m.kind === 'gang-promoted' && prevMelds[idx]?.kind === 'peng',
+    );
+    const face = promoted?.tiles[0];
+    if (face && prevHand.some((t) => sameFace(t, face))) {
+      const derived = removeFirstFace(prevHand, face);
+      if (derived.length === expectedLen) return derived;
+    }
+  } else {
+    const targetKind = kind === 'concealed' ? 'gang-concealed' : 'gang-exposed';
+    const added =
+      postMelds.length > prevMelds.length && postMelds[postMelds.length - 1]?.kind === targetKind
+        ? postMelds[postMelds.length - 1]
+        : undefined;
+    const face = added?.tiles[0];
+    const toRemove = kind === 'concealed' ? 4 : 3;
+    if (face) {
+      let derived = [...prevHand];
+      let removed = 0;
+      for (let k = 0; k < toRemove; k++) {
+        if (!derived.some((t) => sameFace(t, face))) break;
+        derived = removeFirstFace(derived, face);
+        removed++;
+      }
+      if (removed === toRemove && derived.length === expectedLen) return derived;
+    }
+  }
+
+  return postHand.slice(0, -1);
 }
 
 function handShapeKey(hand: readonly Tile[], meldCount: number): string {
