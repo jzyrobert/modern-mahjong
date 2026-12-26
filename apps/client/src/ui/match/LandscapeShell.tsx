@@ -15,7 +15,6 @@ import type { LobbyState } from '../../state/game';
 import type { FeltSkin } from '../../state/game';
 import { ClaimBar } from '../ClaimBar';
 import { Hand } from '../Hand';
-import { Tile } from '../Tile';
 import { COLORS, PANEL_ON_FELT } from '../colors';
 import {
   LANDSCAPE_HAND_HALO_PAD,
@@ -34,6 +33,7 @@ import {
   YourHandActiveHalo,
   YourTurnBadge,
 } from './MobileShellShared';
+import { ReadyHandBadge } from './ReadyHandBadge';
 import { SelfDrawActions } from './SelfDrawActions';
 import { SharedDiscardPool } from './SharedDiscardPool';
 import { type SortMode, SortPicker } from './SortPicker';
@@ -409,8 +409,9 @@ interface LandscapeInfoRailProps {
  *  3. YOUR MELDS — small inline `MeldStrip` of the user's exposed
  *     melds (only rendered when melds.length > 0).
  *  4. Bottom — either:
- *       - the TENPAI · WAITING ON pill with wait-tile glyphs when the
- *         user is on the move and shanten 0, or
+ *       - the `ReadyHandBadge` pill with wait-tile glyphs when the
+ *         user's 13-tile hand is at shanten 0 (regardless of whose
+ *         turn it is), or
  *       - empty (no scores here — the player card's #CODE already
  *         carries the game context per the Alt D spec).
  *
@@ -612,22 +613,9 @@ function LandscapeInfoRail({
           discard pool in the parent shell, NOT in this rail — they
           need to read as time-critical actions over the centre of
           the table, not stacked at the bottom of an info card. */}
-      {myTurn && readyWaits.length > 0 ? (
+      {readyWaits.length > 0 ? (
         <TutorialTarget id="ready-hand-badge">
-          <View style={{ gap: 4 }}>
-            <Text style={RAIL_SECTION_LABEL_STYLE}>{m.waitingOn.toUpperCase()}</Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 3 }}>
-              {readyWaits.map((tile, i) => (
-                <Tile
-                  // biome-ignore lint/suspicious/noArrayIndexKey: ready-wait set is positional, deduped upstream
-                  key={i}
-                  tile={tile}
-                  width={16}
-                  height={22}
-                />
-              ))}
-            </View>
-          </View>
+          <ReadyHandBadge waits={readyWaits} tileWidth={16} tileHeight={22} />
         </TutorialTarget>
       ) : null}
     </ScrollView>

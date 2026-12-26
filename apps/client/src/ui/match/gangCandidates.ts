@@ -10,6 +10,7 @@ export function findConcealedGangCandidates(state: GameState | null, seat: Seat 
   if (state.phase !== 'turn' || state.turn !== seat || !state.hasDrawn || !state.drewThisTurn) {
     return [];
   }
+  if (state.deadWall.length === 0) return [];
   const hand = state.hands[seat];
   const out: MTile[] = [];
   for (const candidate of hand) {
@@ -31,6 +32,7 @@ export function findPromotedGangCandidates(state: GameState | null, seat: Seat |
   if (state.phase !== 'turn' || state.turn !== seat || !state.hasDrawn || !state.drewThisTurn) {
     return [];
   }
+  if (state.deadWall.length === 0) return [];
   const melds = state.melds[seat];
   if (melds.length === 0) return [];
   const hand = state.hands[seat];

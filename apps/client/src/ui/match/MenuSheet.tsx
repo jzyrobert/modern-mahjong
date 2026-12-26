@@ -9,6 +9,7 @@ import { useGame } from '../../state/game';
 import { nextLesson, useTutorial } from '../../state/tutorial';
 import { Modal } from '../Modal';
 import { COLORS } from '../colors';
+import { ConfirmLeaveMatchModal, hasActiveMatchToConfirm } from '../menu/ConfirmLeaveMatchModal';
 import { CheckIcon, TrophyIcon, TutorialIcon } from '../menu/icons';
 import { basicsLesson } from '../tutorial/lessons/basics';
 import { SheetBody } from './SheetBody';
@@ -190,6 +191,7 @@ export function MenuRowsList({
   const tutorialTarget = nextLesson(tutorialsCompleted) ?? basicsLesson;
   const tutorialTitle = useLessonText()(tutorialTarget.title);
   const [saveError, setSaveError] = useState(false);
+  const [confirmTutorialLessonId, setConfirmTutorialLessonId] = useState<string | null>(null);
 
   const onSaveMatch = () => {
     if (savedThisMatch) {
@@ -203,8 +205,26 @@ export function MenuRowsList({
   const onToggleAutoRecord = () => {
     setSettings({ autoRecordReplays: !autoRecord });
   };
-  const onRestartTutorial = () => {
+  const onTutorialPress = () => {
+    const activeLessonId = useTutorial.getState().active?.lessonId;
+    if (activeLessonId) {
+      onClose();
+      transport.joinSoloTutorial(activeLessonId);
+      return;
+    }
+    if (hasActiveMatchToConfirm()) {
+      setConfirmTutorialLessonId(tutorialTarget.id);
+      return;
+    }
+    onClose();
     transport.joinSoloTutorial(tutorialTarget.id);
+  };
+  const onConfirmTutorial = () => {
+    const lessonId = confirmTutorialLessonId;
+    setConfirmTutorialLessonId(null);
+    if (!lessonId) return;
+    onClose();
+    transport.joinSoloTutorial(lessonId);
   };
 
   return (
@@ -259,7 +279,7 @@ export function MenuRowsList({
           icon="tutorial"
           title={tutorialActive ? m.restartTutorial : m.tutorial(tutorialTitle)}
           hint={tutorialActive ? m.restartTutorialHint : m.tutorialHint(tutorialTitle)}
-          onPress={handle(onRestartTutorial)}
+          onPress={onTutorialPress}
           theme={theme}
         />
       ) : null}
@@ -287,6 +307,11 @@ export function MenuRowsList({
         onPress={handle(onLeave)}
         destructive
         theme={theme}
+      />
+      <ConfirmLeaveMatchModal
+        open={confirmTutorialLessonId !== null}
+        onStay={() => setConfirmTutorialLessonId(null)}
+        onConfirm={onConfirmTutorial}
       />
     </>
   );
