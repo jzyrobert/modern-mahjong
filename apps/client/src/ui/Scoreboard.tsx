@@ -1,4 +1,4 @@
-import { SEATS, seatWindFor } from '@mahjong/game-logic';
+import { type GameState, SEATS, seatWindFor } from '@mahjong/game-logic';
 import { Text, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { useGame } from '../state/game';
@@ -16,8 +16,14 @@ import { WIND_GLYPH } from './winds';
  * subtle `(you)` tag so the user can spot their own running total at
  * a glance.
  */
-export function Scoreboard() {
-  const state = useGame((s) => s.state);
+export interface ScoreboardProps {
+  /** Optional state override (e.g. historical Spectator DVR frame). Defaults to live store state. */
+  state?: GameState | undefined;
+}
+
+export function Scoreboard({ state: stateProp }: ScoreboardProps = {}) {
+  const storeState = useGame((s) => s.state);
+  const state = stateProp ?? storeState;
   const you = useGame((s) => s.you);
   const { m } = useI18n();
   if (!state) return null;

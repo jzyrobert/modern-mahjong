@@ -164,15 +164,26 @@ describe('offline service worker (public/sw.js)', () => {
     // biome-ignore lint/performance/noDelete: the server must not know the path at all
     delete site['/_expo/static/js/web/entry-a.js'];
     await expect(worker.install()).rejects.toThrow('entry-a.js is not on the server');
-    expect(held().flat()).not.toContain('/_expo/static/js/web/entry-a.js');
-    expect(held().flat()).not.toContain('/');
+    expect(await caches.keys()).toEqual([]);
   });
 
   it("refuses to pair its files with another deploy's page", async () => {
     const worker = startWorker(buildWorker(exported('a')));
     site = { ...exported('a'), '/index.html': exported('b')['/index.html']! };
     await expect(worker.install()).rejects.toThrow('another deploy');
-    expect(held().flat()).not.toContain('/');
+    expect(await caches.keys()).toEqual([]);
+  });
+
+  it('deletes only the failed build cache when an update fails mid-install', async () => {
+    await (await deploy('a')).activate();
+    const [existingKey] = await caches.keys();
+    const workerB = startWorker(buildWorker(exported('b')));
+    site = exported('b');
+    // biome-ignore lint/performance/noDelete: simulate radio drop / missing chunk for build b
+    delete site['/_expo/static/js/web/entry-b.js'];
+    await expect(workerB.install()).rejects.toThrow('entry-b.js is not on the server');
+    expect(await caches.keys()).toEqual([existingKey]);
+    expect(held()).toEqual([filesOf('a')]);
   });
 
   it('refuses to install before the build step has filled it in', async () => {
@@ -216,6 +227,55 @@ describe('offline service worker (public/sw.js)', () => {
     await worker.activate();
     expect([...caches.stores.values()]).toContain(newer);
     expect(held()).toEqual([filesOf('a'), []]);
+  });
+
+  it('preserves the previous complete build when an incomplete partial cache exists', async () => {
+    await (await deploy('a')).activate();
+    const [keyA] = await caches.keys();
+    await deploy('b');
+    const keyB = (await caches.keys()).find((k) => k !== keyA)!;
+
+    // Simulate a stray incomplete cache without '/' (e.g. killed tab or older worker).
+    const partial = await caches.open('mj-build-c-partial');
+    await partial.put(
+      '/_expo/static/js/web/entry-c.js',
+      new Response('entry c', { headers: { 'Content-Type': 'application/octet-stream' } }),
+    );
+
+    // Installing build d must count only complete builds in the retention window,
+    // so mj-build-c-partial never displaces mj-build-b.
+    await deploy('d');
+    const keysAfterD = await caches.keys();
+    expect(keysAfterD).toContain(keyA);
+    expect(keysAfterD).toContain(keyB);
+    expect(keysAfterD).toContain('mj-build-c-partial');
+    expect(keysAfterD).toHaveLength(4);
+
+    // Installing build e evicts only the intermediate complete build (b),
+    // keeping oldest complete (a), latest prior complete (d), partial (c), and (e).
+    const keyD = keysAfterD.find((k) => k !== keyA && k !== keyB && k !== 'mj-build-c-partial')!;
+    await deploy('e');
+    const keysAfterE = await caches.keys();
+    expect(keysAfterE).toContain(keyA);
+    expect(keysAfterE).not.toContain(keyB);
+    expect(keysAfterE).toContain('mj-build-c-partial');
+    expect(keysAfterE).toContain(keyD);
+    expect(keysAfterE).toHaveLength(4);
+  });
+
+  it('preserves the active build and an incomplete newer cache during activate()', async () => {
+    await (await deploy('a')).activate();
+    const [keyA] = await caches.keys();
+    const workerB = await deploy('b');
+    const keyB = (await caches.keys()).find((k) => k !== keyA)!;
+    const partial = await caches.open('mj-build-c-partial');
+    await partial.put(
+      '/_expo/static/js/web/entry-c.js',
+      new Response('entry c', { headers: { 'Content-Type': 'application/octet-stream' } }),
+    );
+
+    await workerB.activate();
+    expect(await caches.keys()).toEqual([keyB, 'mj-build-c-partial']);
   });
 
   it('goes back to the build before it when a deploy is rolled back', async () => {

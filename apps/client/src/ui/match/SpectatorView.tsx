@@ -1,5 +1,5 @@
 import { type GameState, SEATS, type Seat, tileId } from '@mahjong/game-logic';
-import { useEffect, useMemo, useState } from 'react';
+import { Component, type ErrorInfo, type ReactNode, useEffect, useMemo, useState } from 'react';
 import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
@@ -9,6 +9,7 @@ import { nameForSeat, useGame } from '../../state/game';
 import { ReplayTable3D } from '../../three/entry';
 import { hasWebGL2, resolveRenderer } from '../../three/renderer';
 import { Scoreboard } from '../Scoreboard';
+import { TouchTarget } from '../TouchTarget';
 import { GhostButton } from '../buttons';
 import { COLORS } from '../colors';
 import { WIND_GLYPH } from '../winds';
@@ -176,16 +177,18 @@ export function SpectatorView({
     return (
       <View testID="spectator-3d-shell" style={{ flex: 1, backgroundColor: '#0b120f' }}>
         <View style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}>
-          <ReplayTable3D
-            state={viewState}
-            me={viewState.dealer}
-            revealAll={false}
-            concealOwn={viewState.phase !== 'resolved'}
-            drawnTileId={null}
-            latestDiscardId={latestDiscardId}
-            topInset={0}
-            onFatal={() => setWebglFailed(true)}
-          />
+          <Spectator3DErrorBoundary onError={() => setWebglFailed(true)}>
+            <ReplayTable3D
+              state={viewState}
+              me={viewState.dealer}
+              revealAll={false}
+              concealOwn={viewState.phase !== 'resolved'}
+              drawnTileId={null}
+              latestDiscardId={latestDiscardId}
+              topInset={0}
+              onFatal={() => setWebglFailed(true)}
+            />
+          </Spectator3DErrorBoundary>
         </View>
         <SafeAreaView style={{ flex: 1, justifyContent: 'space-between' }} pointerEvents="box-none">
           <View pointerEvents="box-none">
@@ -213,7 +216,7 @@ export function SpectatorView({
           >
             {dvrBar}
             <ResultBanner state={viewState} lobby={lobby} />
-            <Scoreboard />
+            <Scoreboard state={viewState} />
           </View>
         </SafeAreaView>
       </View>
@@ -241,7 +244,7 @@ export function SpectatorView({
             gap: 10,
           }}
         >
-          <Scoreboard />
+          <Scoreboard state={viewState} />
           {SEATS.map((seat) => {
             const placement = placementBySeat[seat];
             const isActive = viewState.turn === seat && viewState.phase === 'turn';
@@ -351,6 +354,31 @@ function ResultBanner({ state, lobby }: { state: GameState; lobby: LobbyState | 
   );
 }
 
+class Spectator3DErrorBoundary extends Component<
+  { onError: () => void; children: ReactNode },
+  { hasError: boolean }
+> {
+  override state = { hasError: false };
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  override componentDidCatch(error: Error, info: ErrorInfo): void {
+    console.warn(
+      'Spectator 3D table failed; falling back to classic view:',
+      error,
+      info.componentStack,
+    );
+    this.props.onError();
+  }
+
+  override render(): ReactNode {
+    if (this.state.hasError) return null;
+    return this.props.children;
+  }
+}
+
 interface SpectatorDvrBarProps {
   isLive: boolean;
   turnsBehind: number;
@@ -412,15 +440,16 @@ function SpectatorDvrBar({
         alignSelf: 'center',
       }}
     >
-      <Pressable
+      <TouchTarget
         testID="spectator-dvr-back"
         disabled={!canStepBack}
         onPress={onStepBack}
+        slop={{ top: 6, bottom: 6, left: 6, right: 6 }}
         accessibilityRole="button"
         accessibilityLabel={backLabel}
         style={({ pressed }) => ({
-          width: 30,
-          height: 28,
+          width: 36,
+          height: 36,
           borderRadius: 999,
           alignItems: 'center',
           justifyContent: 'center',
@@ -429,7 +458,7 @@ function SpectatorDvrBar({
         })}
       >
         <Text style={{ fontSize: 12, fontWeight: '800', color: fg }}>◀</Text>
-      </Pressable>
+      </TouchTarget>
       <Pressable
         testID="spectator-dvr-live"
         disabled={isLive}
@@ -449,15 +478,16 @@ function SpectatorDvrBar({
           {isLive ? `● ${liveLabel}` : `${m.turnsBehind(turnsBehind)} · ${jumpLabel}`}
         </Text>
       </Pressable>
-      <Pressable
+      <TouchTarget
         testID="spectator-dvr-forward"
         disabled={!canStepForward}
         onPress={onStepForward}
+        slop={{ top: 6, bottom: 6, left: 6, right: 6 }}
         accessibilityRole="button"
         accessibilityLabel={forwardLabel}
         style={({ pressed }) => ({
-          width: 30,
-          height: 28,
+          width: 36,
+          height: 36,
           borderRadius: 999,
           alignItems: 'center',
           justifyContent: 'center',
@@ -466,7 +496,7 @@ function SpectatorDvrBar({
         })}
       >
         <Text style={{ fontSize: 12, fontWeight: '800', color: fg }}>▶</Text>
-      </Pressable>
+      </TouchTarget>
     </View>
   );
 }
