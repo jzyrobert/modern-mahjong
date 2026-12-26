@@ -206,7 +206,7 @@ export interface MatchSessionSnapshot {
   abandonedSinceMs?: number | null;
   /** Accumulated per-seat hand statistics for structured match summaries. */
   matchStats?: MatchStats;
-  /** Bounded list of reconnect tokens invalidated via `kickSeat` so kicked clients cannot auto-reclaim. */
+  /** Bounded list of reconnect tokens invalidated via `kickSeat` or tokenless reconnect rotation. */
   revokedTokens?: string[];
   /** Bounded list of playerIds kicked via `kickSeat` so kicked players cannot rejoin even without a token. */
   kickedPlayerIds?: string[];
@@ -1150,6 +1150,7 @@ export class MatchSession {
     } else if (
       isSameOwner &&
       existing.reconnectToken !== null &&
+      msg.reconnectToken !== undefined &&
       msg.reconnectToken !== existing.reconnectToken
     ) {
       return [errMsg(connectionId, 'AUTH', 'invalid reconnect token')];
@@ -1159,10 +1160,22 @@ export class MatchSession {
     this.dissolved = false;
     this.spectators.delete(connectionId);
 
-    const token =
-      isSameOwner && existing.reconnectToken !== null
-        ? existing.reconnectToken
-        : this.generateToken();
+    let token: string;
+    if (
+      isSameOwner &&
+      existing.reconnectToken !== null &&
+      msg.reconnectToken === existing.reconnectToken
+    ) {
+      token = existing.reconnectToken;
+    } else {
+      if (isSameOwner && existing.reconnectToken !== null && msg.reconnectToken === undefined) {
+        // Tokenless disconnected-owner reclaim (e.g. a second window sharing localStorage
+        // playerId after the first window closed): rotate and revoke the prior token so it
+        // is never exfiltrated and can no longer be reused.
+        this.revokeToken(existing.reconnectToken);
+      }
+      token = this.generateToken();
+    }
 
     this.seats[seat] = {
       ...emptySeat(),
