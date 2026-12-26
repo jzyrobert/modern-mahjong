@@ -1654,4 +1654,137 @@ describe('strongBot — strategy, defense & benchmark', () => {
     );
     expect(dispatched.map((a) => a.t)).toEqual(['discard']);
   });
+
+  it('avoids feeding an opponent flush suit even at faanMin: 0 when off-suit discards are available', () => {
+    // At faanMin: 0, seat 1 exposes 2 man melds and discards only pin/sou tiles.
+    // Seat 0 holds a hopeless 3-shanten hand late in the wall with symmetric live middle tiles
+    // (5m vs 5p — neither genbutsu, neither connected to pairs). strongBot must detect the man
+    // flush tell and shed off-suit rather than live man!
+    const hand14: Tile[] = [
+      sTile('man', 5),
+      sTile('pin', 5),
+      sTile('sou', 1),
+      sTile('sou', 4),
+      sTile('sou', 7),
+      sTile('pin', 1),
+      sTile('pin', 9),
+      sTile('man', 1),
+      sTile('man', 9),
+      hTile('E'),
+      hTile('S'),
+      hTile('W'),
+      hTile('N'),
+      hTile('F'),
+    ];
+    const state: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, faanMin: 0 }),
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: { 0: hand14, 1: [], 2: [], 3: [] },
+      melds: {
+        0: [],
+        1: [
+          { kind: 'chi', tiles: [sTile('man', 1, 1), sTile('man', 2), sTile('man', 3)], from: 0 },
+          { kind: 'chi', tiles: [sTile('man', 7), sTile('man', 8), sTile('man', 9, 1)], from: 0 },
+        ],
+        2: [],
+        3: [],
+      },
+      discards: {
+        0: [],
+        1: [sTile('pin', 2), sTile('sou', 2), sTile('pin', 8), sTile('sou', 8)],
+        2: [],
+        3: [],
+      },
+      wall: new Array(10).fill(sTile('sou', 3)),
+    };
+    const pick = strongBot.pickDiscard({ state, seat: 0 });
+    expect(pick.kind === 'suit' && pick.suit === 'man').toBe(false);
+  });
+
+  it('does not treat an opponent with 1 exposed meld + 1 concealed gang or 3+ in-suit discards as a flush threat', () => {
+    // 1. Seat 1 has 1 exposed pin meld + 1 concealed gang (redacted to tiles: [] in PublicPlayerView):
+    //    promoting our own 5p peng should NOT be blocked as a flush threat when danger < 2.
+    const peng5p = {
+      kind: 'peng' as const,
+      tiles: [sTile('pin', 5, 0), sTile('pin', 5, 1), sTile('pin', 5, 2)],
+      from: 2 as const,
+    };
+    const promotableHand = [
+      sTile('pin', 5, 3),
+      sTile('man', 1, 0),
+      sTile('man', 2, 0),
+      sTile('man', 3, 0),
+      sTile('man', 4, 0),
+      sTile('man', 5, 0),
+      sTile('man', 6, 0),
+      sTile('sou', 4, 0),
+      sTile('sou', 5, 0),
+      sTile('sou', 8, 0),
+      sTile('sou', 8, 1),
+    ];
+    // Seat 1 also discarded 2p + 8p (double-suji safe on 5p) so robAssessment.danger < 2;
+    // the ONLY way 5p would be blocked is if seat 1 were falsely flagged with suspectedFlushSuit === 'pin'.
+    const concealedGangState: GameState = {
+      ...emptyState(soloRulesFrom({ ...DEFAULT_RULES, faanMin: 3 })),
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: { 0: promotableHand, 1: [], 2: [], 3: [] },
+      melds: {
+        0: [peng5p],
+        1: [
+          { kind: 'chi', tiles: [sTile('pin', 1), sTile('pin', 2, 1), sTile('pin', 3)], from: 0 },
+          {
+            kind: 'gang-concealed',
+            tiles: [sTile('pin', 9, 0), sTile('pin', 9, 1), sTile('pin', 9, 2), sTile('pin', 9, 3)],
+          },
+        ],
+        2: [],
+        3: [],
+      },
+      discards: {
+        0: [],
+        1: [sTile('pin', 2, 0), sTile('pin', 8, 0), sTile('sou', 1), sTile('man', 9)],
+        2: [],
+        3: [],
+      },
+      wall: new Array(32).fill(sTile('sou', 1, 3)),
+      deadWall: [hTile('N', 3), hTile('W', 3)],
+    };
+    expect(strongBot.pickTurnAction?.({ state: concealedGangState, seat: 0 })).toEqual({
+      t: 'declareGangPromoted',
+      seat: 0,
+      tile: sTile('pin', 5, 3),
+    });
+
+    // 2. Seat 1 has 2 exposed pin melds but discarded 3 pin tiles (2p, 4p, 8p -> > 2 in-suit discards):
+    //    not a pin flush threat either, so safe double-suji 5p promotion is allowed!
+    const discardedSuitState: GameState = {
+      ...concealedGangState,
+      melds: {
+        0: [peng5p],
+        1: [
+          { kind: 'chi', tiles: [sTile('pin', 1), sTile('pin', 2, 1), sTile('pin', 3)], from: 0 },
+          { kind: 'chi', tiles: [sTile('pin', 7), sTile('pin', 8, 1), sTile('pin', 9)], from: 0 },
+        ],
+        2: [],
+        3: [],
+      },
+      discards: {
+        0: [],
+        1: [sTile('pin', 2, 0), sTile('pin', 4, 0), sTile('pin', 8, 0), sTile('man', 9)],
+        2: [],
+        3: [],
+      },
+    };
+    expect(strongBot.pickTurnAction?.({ state: discardedSuitState, seat: 0 })).toEqual({
+      t: 'declareGangPromoted',
+      seat: 0,
+      tile: sTile('pin', 5, 3),
+    });
+  });
 });
