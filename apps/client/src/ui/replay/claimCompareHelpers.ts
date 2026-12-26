@@ -7,6 +7,7 @@ import {
   type GameState,
   type ReplayFrameLike,
   type Seat,
+  type TenpaiGrade,
   type Tile,
   type TrajectoryClaimDecision,
   analyzeClaimDecision,
@@ -17,8 +18,15 @@ import {
   legalClaimsFor,
   sameFace,
 } from '@mahjong/game-logic';
-import type { Locale, MessageCatalog } from '../../i18n';
+import {
+  type Locale,
+  type MessageCatalog,
+  type Terminology,
+  claimTermsFor,
+  getMessages,
+} from '../../i18n';
 import type { MatchMessages } from '../../i18n/match';
+import { formatTenpaiGradeLabel } from '../match/tenpaiPreviewHelpers';
 
 export interface ReplayClaimComparisonMatch {
   seq: number;
@@ -33,33 +41,212 @@ export interface GuessableClaimMove {
   actualAnalysis: ClaimAnalysis;
 }
 
-const CLAIM_ACTION_LABELS: Record<Locale, Record<Claim['kind'], string>> = {
-  en: {
-    hu: 'Win (糊)',
-    gang: 'Gang (槓)',
-    peng: 'Peng (碰)',
-    chi: 'Chi (吃)',
-    pass: 'Pass (過)',
-  },
+const MANDARIN_HU_LABELS: Record<'zh-HK' | 'zh-Hans', string> = {
+  'zh-HK': '食糊',
+  'zh-Hans': '和牌',
+};
+
+const TENPAI_GRADE_RANK: Readonly<Record<TenpaiGrade, number>> = {
+  dead: 0,
+  weak: 1,
+  playable: 2,
+  strong: 3,
+  elite: 4,
+};
+
+interface ClaimReasonCopy {
+  sameAction: string;
+  takeWin: (winLabel: string) => string;
+  deadBelowMin: (faanMin: number | null) => string;
+  deadNoLive: string;
+  entersTenpai: (grade: string, live: number, chosenShanten: number) => string;
+  strongerTenpai: (optGrade: string, live: number, chosenGrade: string) => string;
+  fasterShanten: (optShanten: number, chosenShanten: number) => string;
+  preservesConcealed: string;
+  keepsFaanPath: (faanMin: number | null) => string;
+  moreUkeire: (optUkeire: number, chosenUkeire: number) => string;
+  preferOverall: (optLabel: string, chosenLabel: string) => string;
+}
+
+const CLAIM_REASON_COPY: Record<'zh-HK' | 'zh-Hans', ClaimReasonCopy> = {
   'zh-HK': {
-    hu: '食糊',
-    gang: '槓',
-    peng: '碰',
-    chi: '吃',
-    pass: '過',
+    sameAction: '與最佳決定一致。',
+    takeWin: (winLabel) => `立即${winLabel}，不要錯過贏牌機會。`,
+    deadBelowMin: (faanMin) =>
+      faanMin !== null
+        ? `避免副露後叫糊卻未達 ${faanMin} 番起糊要求。`
+        : '避免副露後叫糊卻未達起糊番數。',
+    deadNoLive: '避免陷入絕張叫糊（剩餘 0 隻有效牌）。',
+    entersTenpai: (grade, live, chosenShanten) =>
+      `直接進入${grade}（${live} 隻有效牌），勝過留在 ${chosenShanten} 向聽。`,
+    strongerTenpai: (optGrade, live, chosenGrade) =>
+      `形成更佳的${optGrade}（${live} 隻有效牌），勝過${chosenGrade}。`,
+    fasterShanten: (optShanten, chosenShanten) =>
+      `向聽數推進至 ${optShanten} 向聽（對比 ${chosenShanten} 向聽）。`,
+    preservesConcealed: '保留門前清優勢與防守彈性，避免過早副露。',
+    keepsFaanPath: (faanMin) =>
+      faanMin !== null
+        ? `保留達成 ${faanMin} 番起糊的路線，避免副露後番數不足。`
+        : '保留符合起糊番數的路線，避免副露後番數不足。',
+    moreUkeire: (optUkeire, chosenUkeire) =>
+      `保留更多有效進牌（${optUkeire} 隻對比 ${chosenUkeire} 隻）。`,
+    preferOverall: (optLabel, chosenLabel) =>
+      `整體牌效而言，「${optLabel}」優於「${chosenLabel}」。`,
   },
   'zh-Hans': {
-    hu: '和牌',
-    gang: '杠',
-    peng: '碰',
-    chi: '吃',
-    pass: '过',
+    sameAction: '与最佳决定一致。',
+    takeWin: (winLabel) => `立即${winLabel}，不要错过赢牌机会。`,
+    deadBelowMin: (faanMin) =>
+      faanMin !== null
+        ? `避免副露后听牌却未达 ${faanMin} 番起和要求。`
+        : '避免副露后听牌却未达起和番数。',
+    deadNoLive: '避免陷入死听（剩余 0 张有效牌）。',
+    entersTenpai: (grade, live, chosenShanten) =>
+      `直接进入${grade}（${live} 张有效牌），胜过停在 ${chosenShanten} 向听。`,
+    strongerTenpai: (optGrade, live, chosenGrade) =>
+      `形成更好的${optGrade}（${live} 张有效牌），胜过${chosenGrade}。`,
+    fasterShanten: (optShanten, chosenShanten) =>
+      `向听数推进至 ${optShanten} 向听（对比 ${chosenShanten} 向听）。`,
+    preservesConcealed: '保留门前清优势与防守弹性，避免过早副露。',
+    keepsFaanPath: (faanMin) =>
+      faanMin !== null
+        ? `保留达成 ${faanMin} 番起和的路线，避免副露后番数不足。`
+        : '保留符合起和番数的路线，避免副露后番数不足。',
+    moreUkeire: (optUkeire, chosenUkeire) =>
+      `保留更多有效进张（${optUkeire} 张对比 ${chosenUkeire} 张）。`,
+    preferOverall: (optLabel, chosenLabel) => `整体牌效而言，“${optLabel}”优于“${chosenLabel}”。`,
   },
 };
 
-/** Localized label for a claim action (`pass` / `chi` / `peng` / `gang` / `hu`). */
-export function formatClaimActionLabel(claim: Claim, locale: Locale): string {
-  return CLAIM_ACTION_LABELS[locale][claim.kind];
+const EN_CANTONESE_FORMATTERS = {
+  en: (report: ClaimComparisonReport): string[] => {
+    const terms = claimTermsFor('en', 'cantonese');
+    const optName = terms[report.optimal.action.kind].label;
+    const chosenName = terms[report.chosen.action.kind].label;
+    const fallbackPattern = new RegExp(
+      `^Prefer ${report.optimal.action.kind} over ${report.chosen.action.kind}\\b`,
+    );
+    return report.reasons.map((reason) =>
+      reason
+        .replace(/\(Hu\)/g, `(${terms.hu.label})`)
+        .replace(fallbackPattern, `Prefer ${optName} over ${chosenName}`),
+    );
+  },
+};
+
+function extractFaanMinFromReasons(reasons: readonly string[]): number | null {
+  for (const reason of reasons) {
+    const match = /(\d+)(?:-faan| 番)/.exec(reason);
+    if (match?.[1]) {
+      const parsed = Number.parseInt(match[1], 10);
+      if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    }
+  }
+  return null;
+}
+
+/**
+ * Localized label for a claim action (`pass` / `chi` / `peng` / `gang` / `hu`),
+ * honoring the active Cantonese vs Mandarin claim terminology setting.
+ */
+export function formatClaimActionLabel(
+  claim: Claim,
+  locale: Locale,
+  terminology: Terminology = 'mandarin',
+): string {
+  const term = claimTermsFor(locale, terminology)[claim.kind];
+  if (locale === 'en') {
+    return `${term.label} (${term.glyph})`;
+  }
+  if (claim.kind === 'hu' && terminology === 'mandarin') {
+    return MANDARIN_HU_LABELS[locale];
+  }
+  return term.label;
+}
+
+/**
+ * Localize a `ClaimComparisonReport`'s tactical reasons into `locale` while
+ * honoring the active Cantonese vs Mandarin claim terminology setting.
+ * Idempotent: calling it on an already-localized report preserves all structured
+ * snapshots and produces the same localized reasons.
+ */
+export function localizeClaimComparison(
+  report: ClaimComparisonReport,
+  locale: Locale,
+  terminology: Terminology = 'mandarin',
+): ClaimComparisonReport {
+  if (locale === 'en') {
+    if (terminology !== 'cantonese') return report;
+    return { ...report, reasons: EN_CANTONESE_FORMATTERS.en(report) };
+  }
+
+  const copy = CLAIM_REASON_COPY[locale];
+  const catalog = getMessages(locale);
+  const { optimal, chosen, isSameAction } = report;
+  const faanMin = extractFaanMinFromReasons(report.reasons);
+  const reasons: string[] = [];
+
+  if (isSameAction) {
+    reasons.push(copy.sameAction);
+  } else {
+    if (optimal.action.kind === 'hu') {
+      reasons.push(copy.takeWin(formatClaimActionLabel(optimal.action, locale, terminology)));
+    }
+
+    if (chosen.tenpaiGrade?.grade === 'dead' && optimal.tenpaiGrade?.grade !== 'dead') {
+      if (chosen.tenpaiGrade.reasons.includes('below-faan-min')) {
+        reasons.push(copy.deadBelowMin(faanMin));
+      } else {
+        reasons.push(copy.deadNoLive);
+      }
+    }
+
+    if (optimal.shanten === 0 && optimal.tenpaiGrade && optimal.tenpaiGrade.grade !== 'dead') {
+      const optGradeLabel = formatTenpaiGradeLabel(optimal.tenpaiGrade.grade, catalog);
+      if (chosen.shanten > 0) {
+        reasons.push(
+          copy.entersTenpai(optGradeLabel, optimal.tenpaiGrade.scorableLiveCopies, chosen.shanten),
+        );
+      } else if (
+        chosen.tenpaiGrade &&
+        TENPAI_GRADE_RANK[optimal.tenpaiGrade.grade] > TENPAI_GRADE_RANK[chosen.tenpaiGrade.grade]
+      ) {
+        const chosenGradeLabel = formatTenpaiGradeLabel(chosen.tenpaiGrade.grade, catalog);
+        reasons.push(
+          copy.strongerTenpai(
+            optGradeLabel,
+            optimal.tenpaiGrade.scorableLiveCopies,
+            chosenGradeLabel,
+          ),
+        );
+      }
+    } else if (optimal.shanten >= 0 && optimal.shanten < chosen.shanten) {
+      reasons.push(copy.fasterShanten(optimal.shanten, chosen.shanten));
+    }
+
+    if (optimal.isConcealed && !chosen.isConcealed) {
+      reasons.push(copy.preservesConcealed);
+    }
+
+    if (!chosen.fitsFaanStrategy && optimal.fitsFaanStrategy) {
+      reasons.push(copy.keepsFaanPath(faanMin));
+    }
+
+    if (optimal.ukeire > chosen.ukeire && optimal.shanten <= chosen.shanten) {
+      reasons.push(copy.moreUkeire(optimal.ukeire, chosen.ukeire));
+    }
+
+    if (reasons.length === 0) {
+      reasons.push(
+        copy.preferOverall(
+          formatClaimActionLabel(optimal.action, locale, terminology),
+          formatClaimActionLabel(chosen.action, locale, terminology),
+        ),
+      );
+    }
+  }
+
+  return { ...report, reasons };
 }
 
 /** Format shanten status for a `ClaimOutcomeSnapshot`. */

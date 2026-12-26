@@ -2,6 +2,7 @@ import {
   type DecisionFacts,
   type DecisionGrade,
   type HeatmapSeverity,
+  type ReplayAnalysisContext,
   type ReplayFrameLike,
   type Seat,
   analyzeHandTrajectory,
@@ -9,6 +10,9 @@ import {
   momentFacts,
 } from '@mahjong/game-logic';
 import { mapRawSeqToVisibleCursor } from './analysisHelpers';
+
+/** Frames, about three hands: a longer match defers heavy grading so sheets and POV switches stay responsive. */
+export const QUICKLY_GRADED = 300;
 
 export interface ScaledHeatmapMarker {
   seq: number;
@@ -50,9 +54,13 @@ export function buildScaledHeatmap(
   seat: Seat,
   visibleSeqs: readonly number[],
   totalFrames: number,
+  context?: ReplayAnalysisContext,
 ): ScaledHeatmapMarker[] {
   if (rawFrames.length < 2 || totalFrames <= 1) return [];
-  const trajectory = analyzeHandTrajectory(rawFrames, seat, { includeClaims: true });
+  const trajectory = analyzeHandTrajectory(rawFrames, seat, {
+    includeClaims: true,
+    ...(context ? { context } : {}),
+  });
   const rawMarkers = buildDecisionHeatmap(trajectory, rawFrames);
   const byCursor = new Map<number, ScaledHeatmapMarker>();
   const denom = Math.max(1, totalFrames - 1);

@@ -5,7 +5,11 @@ import { tileCode } from '../../i18n/tiles';
 import { Tile } from '../Tile';
 import { formatTenpaiGradeBadge, getTenpaiGradePalette } from '../match/tenpaiPreviewHelpers';
 import { MENU, TYPE } from '../menu/theme';
-import { formatClaimActionLabel, formatClaimSnapshotShanten } from './claimCompareHelpers';
+import {
+  formatClaimActionLabel,
+  formatClaimSnapshotShanten,
+  localizeClaimComparison,
+} from './claimCompareHelpers';
 
 interface ClaimComparisonCardProps {
   comparison: ClaimComparisonReport;
@@ -20,12 +24,13 @@ interface ClaimComparisonCardProps {
  * status, and deterministic tactical reasons.
  */
 export function ClaimComparisonCard({ comparison, chosenLabel, testID }: ClaimComparisonCardProps) {
-  const { t, m, locale } = useI18n();
+  const { t, m, locale, terminology } = useI18n();
+  const localized = localizeClaimComparison(comparison, locale, terminology);
   const rows = [
     {
       key: 'optimal',
       label: t.compareOptimalLabel,
-      snapshot: comparison.optimal,
+      snapshot: localized.optimal,
       accentColor: '#6dd19c',
       borderColor: 'rgba(109,209,156,0.42)',
       bg: 'rgba(58,160,102,0.12)',
@@ -33,7 +38,7 @@ export function ClaimComparisonCard({ comparison, chosenLabel, testID }: ClaimCo
     {
       key: 'chosen',
       label: chosenLabel,
-      snapshot: comparison.chosen,
+      snapshot: localized.chosen,
       accentColor: '#eb8f80',
       borderColor: 'rgba(235,143,128,0.42)',
       bg: 'rgba(177,77,58,0.14)',
@@ -91,7 +96,7 @@ export function ClaimComparisonCard({ comparison, chosenLabel, testID }: ClaimCo
               }}
             >
               <Text style={{ fontSize: 11, fontWeight: '800', color: row.accentColor }}>
-                {`${row.label} · ${formatClaimActionLabel(row.snapshot.action, locale)}`}
+                {`${row.label} · ${formatClaimActionLabel(row.snapshot.action, locale, terminology)}`}
               </Text>
               <Text style={[TYPE.small, { color: MENU.text }]}>
                 {row.snapshot.shanten < 0
@@ -135,9 +140,9 @@ export function ClaimComparisonCard({ comparison, chosenLabel, testID }: ClaimCo
         })}
       </View>
 
-      {comparison.reasons.length > 0 ? (
+      {localized.reasons.length > 0 ? (
         <View style={{ gap: 4 }}>
-          {comparison.reasons.map((reason) => (
+          {localized.reasons.map((reason) => (
             <View
               key={reason}
               style={{

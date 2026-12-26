@@ -1,8 +1,10 @@
 import {
   type Event as EngineEvent,
   type GameState,
+  type ReplayAnalysisContext,
   SEATS,
   type Seat,
+  createReplayAnalysisContext,
   hasMeaningfulClaim,
   shownSeatsByFrame,
 } from '@mahjong/game-logic';
@@ -50,6 +52,8 @@ interface PlaybackContextValue {
   bookmarks: readonly ReplayBookmark[];
   /** Full recorded frame sequence (for decision / trajectory analysis). */
   rawFrames: readonly ReplayFrame[];
+  /** Single shared single-pass analysis context cached for the lifetime of `record.frames`. */
+  analysisContext: ReplayAnalysisContext;
   /** Mapping from visible cursor index -> raw frame index. */
   visibleSeqs: readonly number[];
   totalFrames: number;
@@ -177,6 +181,10 @@ export function PlaybackProvider({ record, children, initialCursor }: PlaybackPr
   // `cursor` always indexes into this list (length === totalFrames).
   const visibleSeqs = useMemo(() => computeVisibleSeqs(record.frames), [record.frames]);
   const shownByFrame = useMemo(() => shownSeatsByFrame(record.frames), [record.frames]);
+  const analysisContext = useMemo(
+    () => createReplayAnalysisContext(record.frames),
+    [record.frames],
+  );
   const totalFrames = visibleSeqs.length;
   const [cursor, setCursor] = useState(() => clampCursor(initialCursor, totalFrames));
   const [isPlaying, setIsPlaying] = useState(false);
@@ -208,9 +216,21 @@ export function PlaybackProvider({ record, children, initialCursor }: PlaybackPr
     [totalFrames],
   );
 
-  const play = useCallback(() => setIsPlaying(true), []);
+  const play = useCallback(() => {
+    if (totalFrames <= 1) return;
+    setCursor((c) => (c >= totalFrames - 1 ? 0 : c));
+    setIsPlaying(true);
+  }, [totalFrames]);
   const pause = useCallback(() => setIsPlaying(false), []);
-  const togglePlay = useCallback(() => setIsPlaying((p) => !p), []);
+  const togglePlay = useCallback(() => {
+    if (isPlaying) {
+      setIsPlaying(false);
+      return;
+    }
+    if (totalFrames <= 1) return;
+    setCursor((c) => (c >= totalFrames - 1 ? 0 : c));
+    setIsPlaying(true);
+  }, [isPlaying, totalFrames]);
 
   const jumpPrevBookmark = useCallback(() => {
     const cur = cursor;
@@ -235,7 +255,7 @@ export function PlaybackProvider({ record, children, initialCursor }: PlaybackPr
 
   // Auto-pause when we reach the end.
   useEffect(() => {
-    if (cursor === totalFrames - 1) setIsPlaying(false);
+    if (cursor >= totalFrames - 1) setIsPlaying(false);
   }, [cursor, totalFrames]);
 
   // Auto-advance loop. Uses the wall-clock gap between the two
@@ -274,6 +294,7 @@ export function PlaybackProvider({ record, children, initialCursor }: PlaybackPr
       header: record.header,
       bookmarks: visibleBookmarks,
       rawFrames: record.frames,
+      analysisContext,
       visibleSeqs,
       totalFrames,
       cursor,
@@ -296,6 +317,7 @@ export function PlaybackProvider({ record, children, initialCursor }: PlaybackPr
   }, [
     record.frames,
     record.header,
+    analysisContext,
     visibleBookmarks,
     visibleSeqs,
     shownByFrame,
