@@ -1,12 +1,14 @@
 import * as Clipboard from 'expo-clipboard';
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { Platform, Text, View, useWindowDimensions } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { useI18n } from '../../i18n';
 import { DAILY_MODES } from '../../state/puzzle-streak';
+import { LiveRegion } from '../match/TableAnnouncer';
 import { GlassButton } from '../menu/MenuButtons';
 import { CheckIcon, TrophyIcon } from '../menu/icons';
 import { MENU, TYPE, heading, webStyle } from '../menu/theme';
+import { PuzzleAnnouncerContext } from './PuzzleResult';
 import { type DailyProgress, dailySummary } from './dailySummary';
 
 function ShareIcon() {
@@ -25,10 +27,31 @@ function ShareIcon() {
 
 export function DailyResults(progress: DailyProgress) {
   const { t } = useI18n();
+  const hasScreenAnnouncer = useContext(PuzzleAnnouncerContext) !== null;
   const compact = useWindowDimensions().width < 540;
   const sweep = progress.completed.length === DAILY_MODES.length;
   const [status, setStatus] = useState<'idle' | 'copying' | 'copied' | 'manual'>('idle');
+  const sweepText = sweep ? `${t.puzzleSweep} · 4/4` : '';
+  const manualText = status === 'manual' ? t.puzzleShareManual : '';
+  const [sweepAnnouncement, setSweepAnnouncement] = useState({
+    text: sweepText,
+    seq: sweepText ? 1 : 0,
+  });
+  const [manualAnnouncement, setManualAnnouncement] = useState({
+    text: manualText,
+    seq: manualText ? 1 : 0,
+  });
   const summary = dailySummary(progress, t);
+  useEffect(() => {
+    setSweepAnnouncement((prev) =>
+      prev.text === sweepText ? prev : { text: sweepText, seq: prev.seq + 1 },
+    );
+  }, [sweepText]);
+  useEffect(() => {
+    setManualAnnouncement((prev) =>
+      prev.text === manualText ? prev : { text: manualText, seq: prev.seq + 1 },
+    );
+  }, [manualText]);
   useEffect(() => {
     if (status !== 'copied') return;
     const timer = setTimeout(() => setStatus('idle'), 2400);
@@ -51,6 +74,10 @@ export function DailyResults(progress: DailyProgress) {
   const copied = status === 'copied';
   return (
     <View style={{ alignItems: 'center', gap: 8 }}>
+      {hasScreenAnnouncer ? null : (
+        <LiveRegion testID="puzzle-daily-sweep-live" live="polite" message={sweepAnnouncement} />
+      )}
+      <LiveRegion testID="puzzle-share-manual-live" live="polite" message={manualAnnouncement} />
       <View
         style={{
           flexDirection: compact ? 'column' : 'row',
@@ -75,7 +102,6 @@ export function DailyResults(progress: DailyProgress) {
         {sweep ? (
           <View
             testID="puzzle-daily-sweep"
-            accessibilityLiveRegion="polite"
             style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}
           >
             <View
@@ -122,7 +148,7 @@ export function DailyResults(progress: DailyProgress) {
         </View>
       </View>
       {status === 'manual' ? (
-        <View accessibilityLiveRegion="polite" style={{ gap: 6 }}>
+        <View style={{ gap: 6 }}>
           <Text style={TYPE.body}>{t.puzzleShareManual}</Text>
           <Text selectable style={[TYPE.body, { color: MENU.text }]}>
             {summary.replaceAll('🟩', '■').replaceAll('⬜', '□')}
