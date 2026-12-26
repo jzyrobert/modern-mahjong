@@ -1,7 +1,7 @@
-import type { ClientMessage, ServerMessage } from '@mahjong/protocol';
+import type { ClientMessage, LobbySummary, ServerMessage } from '@mahjong/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createSoloTransport } from './solo-transport';
-import { type TransportStatus, createWsTransport } from './transport';
+import { type TransportStatus, createWsTransport, fetchLobbyList } from './transport';
 
 class FakeWebSocket {
   sent: ClientMessage[] = [];
@@ -165,5 +165,161 @@ describe('createSoloTransport close lifecycle', () => {
     vi.advanceTimersByTime(10_000);
     transport.send({ t: 'chat', text: 'hello after close' });
     expect(messages).toEqual([]);
+  });
+});
+
+function makeValidLobby(overrides: Partial<LobbySummary> = {}): LobbySummary {
+  return {
+    code: 'ABCDE',
+    hostName: 'Ada',
+    humanCount: 1,
+    botCount: 2,
+    totalSeats: 4,
+    isInProgress: false,
+    rules: {
+      faanMin: 3,
+      allowSevenPairs: true,
+      allowThirteenOrphans: true,
+      turnTimeoutMs: 20_000,
+      claimWindowMs: 5_000,
+    },
+    ...overrides,
+  };
+}
+
+describe('fetchLobbyList validation, abort, and timeout', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('returns validated lobbies and rewrites ws:// hosts with filter query params', async () => {
+    const lobby = makeValidLobby({ code: 'HKMNP', hostName: 'Lin' });
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ lobbies: [lobby] }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const res = await fetchLobbyList('ws://127.0.0.1:8787', {
+      faanMin: 3,
+      matchLength: 'east',
+      hasOpenSeat: true,
+    });
+
+    expect(res).toEqual({ lobbies: [lobby] });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://127.0.0.1:8787/lobbies?faanMin=3&matchLength=east&hasOpenSeat=true');
+    expect(init.method).toBe('GET');
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it.each([
+    ['null payload', null],
+    ['primitive payload', 'oops'],
+    ['array payload', []],
+    ['missing lobbies key', {}],
+    ['non-array lobbies', { lobbies: 'nope' }],
+    ['null lobbies', { lobbies: null }],
+    ['malformed lobby entry', { lobbies: [{ code: 'ABCDE' }] }],
+    ['mixed valid and malformed entries', { lobbies: [makeValidLobby(), { bad: true }] }],
+  ])('returns null for invalid response shape: %s', async (_label, payload) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => payload,
+      }),
+    );
+
+    const res = await fetchLobbyList('https://mahjong.example.com');
+    expect(res).toBeNull();
+  });
+
+  it('returns null on HTTP error or rejected fetch', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 404,
+      }),
+    );
+    expect(await fetchLobbyList('https://mahjong.example.com')).toBeNull();
+
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+    expect(await fetchLobbyList('https://mahjong.example.com')).toBeNull();
+  });
+
+  it('returns null immediately without calling fetch when signal is already aborted', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const controller = new AbortController();
+    controller.abort();
+
+    const res = await fetchLobbyList('https://mahjong.example.com', undefined, {
+      signal: controller.signal,
+    });
+    expect(res).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('aborts in-flight fetch when caller signal aborts mid-request', async () => {
+    let capturedSignal: AbortSignal | undefined;
+    let resolveFetch!: (value: { ok: boolean; json: () => Promise<unknown> }) => void;
+    const fetchMock = vi.fn((_url: string, init?: RequestInit) => {
+      capturedSignal = init?.signal ?? undefined;
+      return new Promise<{ ok: boolean; json: () => Promise<unknown> }>((resolve) => {
+        resolveFetch = resolve;
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const controller = new AbortController();
+    const pending = fetchLobbyList('https://mahjong.example.com', undefined, {
+      signal: controller.signal,
+      timeoutMs: 0,
+    });
+
+    controller.abort();
+    expect(capturedSignal?.aborted).toBe(true);
+
+    // Even if a mock fetch ignores signal and resolves later, result must be null.
+    resolveFetch({ ok: true, json: async () => ({ lobbies: [makeValidLobby()] }) });
+    expect(await pending).toBeNull();
+  });
+
+  it('aborts and returns null when timeoutMs elapses, and clears timer on success', async () => {
+    vi.useFakeTimers();
+
+    let capturedSignal: AbortSignal | undefined;
+    let resolveLate!: (value: { ok: boolean; json: () => Promise<unknown> }) => void;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_url: string, init?: RequestInit) => {
+        capturedSignal = init?.signal ?? undefined;
+        return new Promise<{ ok: boolean; json: () => Promise<unknown> }>((resolve) => {
+          resolveLate = resolve;
+        });
+      }),
+    );
+
+    const timedOut = fetchLobbyList('https://mahjong.example.com', undefined, { timeoutMs: 250 });
+    vi.advanceTimersByTime(250);
+    expect(capturedSignal?.aborted).toBe(true);
+    resolveLate({ ok: true, json: async () => ({ lobbies: [makeValidLobby()] }) });
+    expect(await timedOut).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ lobbies: [] }),
+      }),
+    );
+    const ok = await fetchLobbyList('https://mahjong.example.com', undefined, { timeoutMs: 5_000 });
+    expect(ok).toEqual({ lobbies: [] });
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

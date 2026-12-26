@@ -1,8 +1,10 @@
 import {
   type ClientMessage,
   type ListLobbiesResponse,
+  type LobbySummary,
   PROTOCOL_VERSION,
   type ServerMessage,
+  lobbySummarySchema,
 } from '@mahjong/protocol';
 import { type LobbyListFilters, buildLobbyListUrl } from './lobby-filters';
 
@@ -246,12 +248,21 @@ function helloFor(opts: MatchOptions): ClientMessage & { t: 'hello' } {
   };
 }
 
+export const FETCH_LOBBY_LIST_TIMEOUT_MS = 10_000;
+
+export interface FetchLobbyListOptions {
+  /** Optional caller abort signal (e.g. filter change, refresh, modal close). */
+  signal?: AbortSignal | undefined;
+  /** Request timeout in ms. `0` disables the timeout timer. Defaults to 10 s. */
+  timeoutMs?: number | undefined;
+}
+
 /**
- * Fetch the server's public lobby list. Returns `null` on any network /
- * parse error; the caller is expected to surface a "Couldn't reach
- * server" affordance in that case. Older servers (no `/lobbies`
- * endpoint) return a 404 → mapped to null so the lobby-browser UI
- * degrades gracefully.
+ * Fetch the server's public lobby list. Returns `null` on any network,
+ * abort, timeout, HTTP, or schema-validation error; the caller is expected
+ * to surface a "Couldn't reach server" affordance in that case. Older
+ * servers (no `/lobbies` endpoint) return a 404 → mapped to null so the
+ * lobby-browser UI degrades gracefully.
  *
  * Accepts both http(s):// and ws(s):// hosts — the e2e test setup
  * passes `ws://` via the `?serverUrl=…` override, so we rewrite to
@@ -262,13 +273,48 @@ function helloFor(opts: MatchOptions): ClientMessage & { t: 'hello' } {
 export async function fetchLobbyList(
   host: string,
   filters?: LobbyListFilters,
+  opts?: FetchLobbyListOptions,
 ): Promise<ListLobbiesResponse | null> {
+  if (opts?.signal?.aborted) return null;
+  const timeoutMs = opts?.timeoutMs ?? FETCH_LOBBY_LIST_TIMEOUT_MS;
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  let timeoutId: ReturnType<typeof setTimeout> | null = null;
+  const onExternalAbort = () => controller?.abort();
+  opts?.signal?.addEventListener('abort', onExternalAbort, { once: true });
+  if (timeoutMs > 0 && controller) {
+    timeoutId = setTimeout(() => {
+      controller.abort();
+    }, timeoutMs);
+  }
   try {
     const endpoint = buildLobbyListUrl(host, filters);
-    const res = await fetch(endpoint, { method: 'GET' });
-    if (!res.ok) return null;
-    return (await res.json()) as ListLobbiesResponse;
+    const res = await fetch(endpoint, {
+      method: 'GET',
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+    if (opts?.signal?.aborted || controller?.signal.aborted || !res.ok) return null;
+    const data: unknown = await res.json();
+    if (opts?.signal?.aborted || controller?.signal.aborted) return null;
+    if (
+      typeof data !== 'object' ||
+      data === null ||
+      Array.isArray(data) ||
+      !Array.isArray((data as { lobbies?: unknown }).lobbies)
+    ) {
+      return null;
+    }
+    const rawLobbies = (data as { lobbies: unknown[] }).lobbies;
+    const lobbies: LobbySummary[] = [];
+    for (const entry of rawLobbies) {
+      const parsed = lobbySummarySchema.safeParse(entry);
+      if (!parsed.success) return null;
+      lobbies.push(parsed.data as LobbySummary);
+    }
+    return { lobbies };
   } catch {
     return null;
+  } finally {
+    if (timeoutId !== null) clearTimeout(timeoutId);
+    opts?.signal?.removeEventListener('abort', onExternalAbort);
   }
 }

@@ -1,5 +1,5 @@
-import type { LobbySummary, RuleConfig } from '@mahjong/protocol';
-import { useCallback, useEffect, useState } from 'react';
+import type { ListLobbiesResponse, LobbySummary, RuleConfig } from '@mahjong/protocol';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { type LobbyListFilters, lobbyRuleBadges } from '../net/lobby-filters';
@@ -25,7 +25,7 @@ type LengthFilter = 'any' | 'endless' | 'east' | 'full';
  * count, and explicit Join / Watch buttons.
  */
 export function BrowseLobbyModal({ open, onClose, onJoin }: BrowseLobbyModalProps) {
-  const transport = useTransport();
+  const { fetchOpenLobbies } = useTransport();
   const { t, locale } = useI18n();
   const [lobbies, setLobbies] = useState<LobbySummary[]>([]);
   const [status, setStatus] = useState<FetchStatus>('idle');
@@ -33,14 +33,41 @@ export function BrowseLobbyModal({ open, onClose, onJoin }: BrowseLobbyModalProp
   const [faanFilter, setFaanFilter] = useState<FaanFilter>('any');
   const [lengthFilter, setLengthFilter] = useState<LengthFilter>('any');
 
+  const requestIdRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const cancelInFlight = useCallback(() => {
+    requestIdRef.current += 1;
+    if (abortRef.current) {
+      abortRef.current.abort();
+      abortRef.current = null;
+    }
+  }, []);
+
   const refresh = useCallback(async () => {
+    cancelInFlight();
+    const reqId = requestIdRef.current;
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    abortRef.current = controller;
+
     setStatus('loading');
     const filters: LobbyListFilters = {
       ...(openOnly ? { hasOpenSeat: true } : {}),
       ...(faanFilter !== 'any' ? { faanMin: faanFilter } : {}),
       ...(lengthFilter !== 'any' ? { matchLength: lengthFilter } : {}),
     };
-    const res = await transport.fetchOpenLobbies(filters);
+    let res: ListLobbiesResponse | null;
+    try {
+      res = await fetchOpenLobbies(filters);
+    } catch {
+      if (requestIdRef.current !== reqId || controller?.signal.aborted) return;
+      abortRef.current = null;
+      setLobbies([]);
+      setStatus('error');
+      return;
+    }
+    if (requestIdRef.current !== reqId || controller?.signal.aborted) return;
+    abortRef.current = null;
     if (res === null) {
       setLobbies([]);
       setStatus('error');
@@ -48,11 +75,18 @@ export function BrowseLobbyModal({ open, onClose, onJoin }: BrowseLobbyModalProp
     }
     setLobbies(res.lobbies);
     setStatus('idle');
-  }, [transport, openOnly, faanFilter, lengthFilter]);
+  }, [fetchOpenLobbies, openOnly, faanFilter, lengthFilter, cancelInFlight]);
 
   useEffect(() => {
-    if (open) void refresh();
-  }, [open, refresh]);
+    if (open) {
+      void refresh();
+      return () => {
+        cancelInFlight();
+      };
+    }
+    cancelInFlight();
+    return undefined;
+  }, [open, refresh, cancelInFlight]);
 
   return (
     <Modal open={open} onClose={onClose} title={t.browseOpenLobbies} placement="bottom">
