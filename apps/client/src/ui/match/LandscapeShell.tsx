@@ -1,7 +1,14 @@
 import type { Action, GameState, Tile as MTile, Seat } from '@mahjong/game-logic';
 import { seatWindFor } from '@mahjong/game-logic';
-import type { ReactNode } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { type ReactNode, useCallback, useState } from 'react';
+import {
+  type LayoutChangeEvent,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import { useI18n } from '../../i18n';
 import { nameForSeat } from '../../state/game';
 import type { LobbyState } from '../../state/game';
@@ -10,6 +17,11 @@ import { ClaimBar } from '../ClaimBar';
 import { Hand } from '../Hand';
 import { Tile } from '../Tile';
 import { COLORS, PANEL_ON_FELT } from '../colors';
+import {
+  LANDSCAPE_HAND_HALO_PAD,
+  landscapeHandAvailableWidth,
+  landscapeHandRowMetrics,
+} from '../handFit';
 import { TutorialTarget } from '../tutorial/TargetRegistry';
 import { WIND_GLYPH } from '../winds';
 import { CoachingHintBar } from './CoachingHintBar';
@@ -152,6 +164,16 @@ export function LandscapeShell({
   setMenuOpen,
 }: LandscapeShellProps): ReactNode {
   const { m } = useI18n();
+  const { width: viewportWidth } = useWindowDimensions();
+  const [handSlotWidth, setHandSlotWidth] = useState<number | null>(null);
+  const onHandSlotLayout = useCallback((e: LayoutChangeEvent) => {
+    setHandSlotWidth(Math.floor(e.nativeEvent.layout.width));
+  }, []);
+  const handRowMetrics = landscapeHandRowMetrics(viewportWidth);
+  const handAvailableWidth =
+    handSlotWidth !== null && handSlotWidth > 0
+      ? Math.max(0, handSlotWidth - LANDSCAPE_HAND_HALO_PAD * 2)
+      : landscapeHandAvailableWidth(viewportWidth, YOUR_TURN_BADGE_WIDTH_STACKED);
   const viewers = lobby?.viewers ?? null;
   const dealerName = nameForSeat(lobby, state.dealer, m.seat);
 
@@ -309,7 +331,7 @@ export function LandscapeShell({
           right rail in landscape, so this row stays minimal. */}
       <View
         style={{
-          paddingHorizontal: 12,
+          paddingHorizontal: handRowMetrics.paddingHorizontal,
           paddingTop: 6,
           paddingBottom: 4,
           gap: 6,
@@ -322,7 +344,7 @@ export function LandscapeShell({
           style={{
             flexDirection: 'row',
             alignItems: 'center',
-            gap: 8,
+            gap: handRowMetrics.gap,
           }}
         >
           {/* Both side slots are as wide as the badge, so the hand sits
@@ -330,12 +352,15 @@ export function LandscapeShell({
           <View style={{ minWidth: YOUR_TURN_BADGE_WIDTH_STACKED, alignItems: 'flex-start' }}>
             {myTurn ? <YourTurnBadge needsDraw={needsDraw} stacked /> : null}
           </View>
-          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+          <View
+            onLayout={onHandSlotLayout}
+            style={{ flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center' }}
+          >
             <TutorialTarget id="own-hand">
               {/* `position: 'relative'` + 4 px padding give the
                   absolute halo room to breathe outward by GROWTH_PX
                   without clipping. */}
-              <View style={{ position: 'relative', padding: 4 }}>
+              <View style={{ position: 'relative', padding: LANDSCAPE_HAND_HALO_PAD }}>
                 {myTurn && !needsDraw ? <YourHandActiveHalo /> : null}
                 <Hand
                   tiles={state.hands[seat]}
@@ -344,6 +369,8 @@ export function LandscapeShell({
                   drawnTileId={drawnTileId}
                   hintTileId={hintTileId}
                   selectedTileId={selectedTileId}
+                  singleRow
+                  availableWidth={handAvailableWidth}
                 />
               </View>
             </TutorialTarget>
