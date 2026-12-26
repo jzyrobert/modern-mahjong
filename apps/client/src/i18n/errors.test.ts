@@ -57,6 +57,18 @@ describe('errorText', () => {
     expect(errorText('Not valid JSON: Unexpected token < in 3', 'zh-Hans')).toBe(
       '内容不是有效的回放 JSON。',
     );
+    expect(errorText('Shared replay exceeds maximum frame count (25000 > 20000).', 'zh-HK')).toBe(
+      '這個回放的步數超過上限（25000 > 20000）。',
+    );
+    expect(errorText('Replay exceeds maximum frame count (60000 > 50000)', 'zh-Hans')).toBe(
+      '回放步数超过上限（60000 > 50000）。',
+    );
+    expect(errorText('Shared replay frame 42 is malformed.', 'zh-HK')).toBe(
+      '這個回放的第 42 步資料已損毀。',
+    );
+    expect(errorText('Shared replay frame 42 is malformed.', 'zh-Hans')).toBe(
+      '这个回放的第 42 步数据已损坏。',
+    );
   });
 
   it('passes on what is already translated', () => {

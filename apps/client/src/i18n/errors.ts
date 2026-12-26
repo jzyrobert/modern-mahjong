@@ -56,6 +56,28 @@ const ERRORS: [errors: string[], chinese: Chinese][] = [
     { 'zh-HK': '這個回放的資料已損毀。', 'zh-Hans': '这个回放的数据已损坏。' },
   ],
   [
+    [
+      'Shared replay payload contains disallowed keys.',
+      'Shared replay record contains disallowed keys.',
+      'Compact replay frame metadata contains disallowed keys.',
+    ],
+    { 'zh-HK': '這個回放包含不允許的欄位。', 'zh-Hans': '这个回放包含不允许的字段。' },
+  ],
+  [
+    ['Shared replay exceeds maximum frame count (# > #).'],
+    {
+      'zh-HK': '這個回放的步數超過上限（# > #）。',
+      'zh-Hans': '这个回放的步数超过上限（# > #）。',
+    },
+  ],
+  [
+    ['Shared replay frame # is malformed.'],
+    {
+      'zh-HK': '這個回放的第 # 步資料已損毀。',
+      'zh-Hans': '这个回放的第 # 步数据已损坏。',
+    },
+  ],
+  [
     ['Replay exceeds the # KB cloud share limit — use JSON Export instead.'],
     {
       'zh-HK': '回放超過 # KB 的分享上限，請改用匯出 JSON。',
@@ -175,6 +197,14 @@ const ERRORS: [errors: string[], chinese: Chinese][] = [
     { 'zh-HK': '回放資料不完整。', 'zh-Hans': '回放数据不完整。' },
   ],
   [
+    ['Replay payload contains disallowed keys'],
+    { 'zh-HK': '回放資料包含不允許的欄位。', 'zh-Hans': '回放数据包含不允许的字段。' },
+  ],
+  [
+    ['Replay exceeds maximum frame count (# > #)'],
+    { 'zh-HK': '回放步數超過上限（# > #）。', 'zh-Hans': '回放步数超过上限（# > #）。' },
+  ],
+  [
     ['Storage full — clear old replays first'],
     { 'zh-HK': '儲存空間已滿，請先刪除舊回放。', 'zh-Hans': '存储空间已满，请先删除旧回放。' },
   ],
@@ -193,6 +223,10 @@ const BY_ENGLISH = new Map(ERRORS.flatMap(([errors, chinese]) => errors.map((e) 
 /** An error of Quick Match, a shared replay or an import, in the player's language. */
 export function errorText(error: string, locale: Locale): string {
   if (locale === 'en') return error;
-  const chinese = BY_ENGLISH.get(error.replace(/: .*/s, '').replace(/\d+/, '#'));
-  return chinese ? chinese[locale].replace('#', error.match(/\d+/)?.[0] ?? '') : error;
+  const base = error.replace(/: .*/s, '');
+  const chinese = BY_ENGLISH.get(base.replace(/\d+/g, '#'));
+  if (!chinese) return error;
+  const nums = base.match(/\d+/g) ?? [];
+  let i = 0;
+  return chinese[locale].replace(/#/g, () => nums[i++] ?? '');
 }
