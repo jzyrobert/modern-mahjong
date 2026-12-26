@@ -16,9 +16,10 @@ import { clearAllReconnectTokens } from './reconnect-token';
 import { statsOnEvents } from './stats';
 import { TransportProvider, useTransport } from './transport-context';
 
-const { appState, route } = vi.hoisted(() => ({
+const { appState, route, leaveModal } = vi.hoisted(() => ({
   appState: { currentState: 'active', onChange: (_next: string) => {} },
   route: { params: {} as Record<string, string> },
+  leaveModal: { open: false, onStay: () => {}, onConfirm: () => {} },
 }));
 
 vi.mock('react-native', () => ({
@@ -40,6 +41,18 @@ vi.mock('expo-router', () => ({
 vi.mock('../ui/Match', () => ({ Match: () => null }));
 vi.mock('../ui/Main', () => ({ Main: ({ children }: { children: ReactNode }) => children }));
 vi.mock('../ui/match/TableAnnouncer', () => ({ TableAnnouncer: () => null }));
+vi.mock('../ui/menu/ConfirmLeaveMatchModal', () => ({
+  ConfirmLeaveMatchModal: (props: {
+    open: boolean;
+    onStay: () => void;
+    onConfirm: () => void;
+  }) => {
+    leaveModal.open = props.open;
+    leaveModal.onStay = props.onStay;
+    leaveModal.onConfirm = props.onConfirm;
+    return null;
+  },
+}));
 vi.mock('./lan-host-bridge', () => ({ getActiveLanHostBridge: () => null }));
 vi.mock('../sound', () => ({
   playTileClick: vi.fn(),
@@ -302,11 +315,35 @@ describe('TransportProvider', () => {
       expect(useGame.getState().you).toBe(1);
     });
 
-    it('gives up the seat in one match, live or lost, to join the next', async () => {
+    it('confirms before leaving an active match (live or lost) for another link', async () => {
       await open({ code: 'ABCDE', host: lanHost });
       await accept();
       const first = FakeSocket.last;
       await open({ code: 'WXYZ9', host: lanHost });
+      await act(async () => {
+        await vi.dynamicImportSettled();
+      });
+      expect(leaveModal.open).toBe(true);
+      expect(first.closed).toBe(false);
+      expect(net.matchCode).toBe('ABCDE');
+
+      await step(() => leaveModal.onStay());
+      leaveModal.open = false;
+      expect(first.closed).toBe(false);
+      expect(net.matchCode).toBe('ABCDE');
+      expect(vi.mocked(router.setParams).mock.lastCall?.[0]).toStrictEqual({
+        code: 'ABCDE',
+        host: lanHost,
+        spectate: undefined,
+        solo: undefined,
+      });
+      // Real expo-router updates useLocalSearchParams when setParams runs.
+      await open({ code: 'ABCDE', host: lanHost });
+
+      await open({ code: 'WXYZ9', host: lanHost });
+      expect(leaveModal.open).toBe(true);
+      await step(() => leaveModal.onConfirm());
+      leaveModal.open = false;
       expect(first.sent.at(-1)).toEqual({ t: 'leave' });
       expect(first.closed).toBe(true);
       expect(net.matchCode).toBe('WXYZ9');
@@ -315,6 +352,8 @@ describe('TransportProvider', () => {
       await step(() => FakeSocket.last.close());
       expect(net.hasTransport).toBe(false);
       await open({ code: 'HKMNP', host: lanHost });
+      expect(leaveModal.open).toBe(true);
+      await step(() => leaveModal.onConfirm());
       expect(FakeSocket.all).toHaveLength(3);
       expect(FakeSocket.last.url).toContain('matchCode=HKMNP');
     });
