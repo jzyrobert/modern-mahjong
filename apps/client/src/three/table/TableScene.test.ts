@@ -248,4 +248,32 @@ describe('TableScene pooled hygiene, transformsDirty split, and soft keep-outs',
 
     scene.dispose();
   });
+
+  test('includes deadWall tiles and staggered near-wall overhang via slot.rel (seed 5 basics-4)', () => {
+    const ctx = makeContext({ pooled: false, reducedMotion: false });
+    const scene = new TableScene(ctx, {
+      felt: 'sage',
+      tileBack: 'cream',
+      reducedMotion: false,
+    });
+    // Seed 5 / dealer 0 (the `basics` lesson): the near wall (rel 0) holds all 14
+    // dead-wall tiles plus 4 staggered live overhang tiles, while the left wall (rel 3)
+    // is empty and the next live draw comes off the far wall's (rel 2) left overhang.
+    const { state } = startHand(emptyState(), 5, 0);
+    const afterFirstBotDraw = {
+      ...state,
+      wall: state.wall.slice(0, -1),
+    };
+
+    scene.sync(baseSync({ state: afterFirstBotDraw, snap: true }), 100);
+    scene.update(0.016, 116);
+    const keepOuts = getSoftKeepOuts();
+    // Near wall run (14 deadWall + 4 live overhang tiles) + dealer chip = 2 bounds.
+    expect(keepOuts.length).toBe(2);
+    // Near-wall run spans multiple tiles horizontally, not a single 24px far-wall tile.
+    const nearWallRect = keepOuts[0]!;
+    expect(nearWallRect.right - nearWallRect.left).toBeGreaterThan(100);
+
+    scene.dispose();
+  });
 });

@@ -1431,10 +1431,18 @@ export class TableScene {
     const padPx = 12;
     for (let id = 0; id < 136; id++) {
       const t = this.choreo.tiles[id]!;
-      if (!t.visible || t.scale <= 0.001 || t.slot?.zone !== 'wall') continue;
-      // Near wall sits at positive z; left wall sits at negative x.
-      const isNear = t.pos.z > 6 && Math.abs(t.pos.z) >= Math.abs(t.pos.x);
-      const isLeft = t.pos.x < -6 && Math.abs(t.pos.x) > Math.abs(t.pos.z);
+      if (
+        !t.visible ||
+        t.scale <= 0.001 ||
+        (t.slot?.zone !== 'wall' && t.slot?.zone !== 'deadWall')
+      ) {
+        continue;
+      }
+      // Classify by authoritative slot side (`rel`: 0 = near wall, 3 = left wall)
+      // rather than |x| vs |z|, which drops pinwheel-staggered overhang stacks on
+      // the near wall and misclassifies the far wall's left overhang as left wall.
+      const isNear = t.slot.rel === 0;
+      const isLeft = t.slot.rel === 3;
       if (!isNear && !isLeft) continue;
       const pt = this.projectPoint(t.pos.x, t.pos.y + TILE_D * 0.5, t.pos.z);
       const bucket = isNear ? nearWall : leftWall;
