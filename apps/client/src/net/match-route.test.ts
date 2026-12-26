@@ -4,6 +4,7 @@ import {
   isSpectateParam,
   matchRouteAddress,
   matchRouteParamsForJoin,
+  normalizeLanHostUrl,
   normalizeSpectateParam,
   shouldHideFullscreenPrompt,
 } from './match-route';
@@ -167,6 +168,76 @@ describe('isSameActiveMatchTarget', () => {
     expect(isSameActiveMatchTarget(onlinePlay, { code: 'ABCD' }, { isLanOrigin: true })).toBe(
       false,
     );
+  });
+
+  it('compares normalized LAN host URLs so different LAN hosts with the same code do not match', () => {
+    expect(
+      isSameActiveMatchTarget(
+        lan,
+        { code: 'ABCD', host: '192.168.1.42:7777' },
+        { isLanOrigin: false },
+      ),
+    ).toBe(true);
+    expect(
+      isSameActiveMatchTarget(
+        lan,
+        { code: 'ABCD', host: 'http://192.168.1.42:7777/' },
+        { isLanOrigin: false },
+      ),
+    ).toBe(true);
+    expect(
+      isSameActiveMatchTarget(
+        lan,
+        { code: 'ABCD', host: 'ws://192.168.1.42:7777/ws' },
+        { isLanOrigin: false },
+      ),
+    ).toBe(true);
+    expect(
+      isSameActiveMatchTarget(
+        lan,
+        { code: 'ABCD', host: 'http://192.168.1.99:7777' },
+        { isLanOrigin: false },
+      ),
+    ).toBe(false);
+    expect(
+      isSameActiveMatchTarget(
+        lan,
+        { code: 'ABCD', host: 'http://192.168.1.42:8888' },
+        { isLanOrigin: false },
+      ),
+    ).toBe(false);
+    expect(
+      isSameActiveMatchTarget(
+        lan,
+        { code: 'ABCD' },
+        { isLanOrigin: true, currentOrigin: 'http://192.168.1.42:7777' },
+      ),
+    ).toBe(true);
+    expect(
+      isSameActiveMatchTarget(
+        lan,
+        { code: 'ABCD' },
+        { isLanOrigin: true, currentOrigin: 'http://192.168.1.99:7777' },
+      ),
+    ).toBe(false);
+  });
+});
+
+describe('normalizeLanHostUrl', () => {
+  it('canonicalizes equivalent LAN host URLs and distinguishes different hosts/ports/schemes', () => {
+    const base = normalizeLanHostUrl('http://192.168.1.42:7777');
+    expect(normalizeLanHostUrl('192.168.1.42:7777')).toBe(base);
+    expect(normalizeLanHostUrl('http://192.168.1.42:7777/')).toBe(base);
+    expect(normalizeLanHostUrl('ws://192.168.1.42:7777/ws')).toBe(base);
+    expect(normalizeLanHostUrl(' HTTP://192.168.1.42:7777/ws/ ')).toBe(base);
+
+    expect(normalizeLanHostUrl('http://192.168.1.99:7777')).not.toBe(base);
+    expect(normalizeLanHostUrl('http://192.168.1.42:8888')).not.toBe(base);
+    expect(normalizeLanHostUrl('https://192.168.1.42:7777')).not.toBe(base);
+    expect(normalizeLanHostUrl('wss://host.local:8443/ws')).toBe(
+      normalizeLanHostUrl('https://HOST.LOCAL:8443'),
+    );
+    expect(normalizeLanHostUrl('')).toBe('');
   });
 });
 

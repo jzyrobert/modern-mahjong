@@ -458,12 +458,25 @@ export function createSoloTransport(opts: SoloOptions): Transport & SoloTranspor
             // but a throw from inside a setTimeout callback becomes an
             // uncaught exception — the round would stall in
             // `awaitingClaims` with no UI signal and the user couldn't
-            // continue without a reload. Log + treat as if the bot
-            // passed; the engine resolves the round once the remaining
-            // submissions are in (or the seat is forced to pass via the
-            // next driveBots cycle).
+            // continue without a reload. Log and force a pass so the
+            // seat is marked submitted and cannot re-enter this timer
+            // in an infinite retry loop.
             if (!(e instanceof IllegalActionError)) {
               console.error('solo bot claim error', e);
+            }
+            if (
+              !closed &&
+              state.phase === 'awaitingClaims' &&
+              state.pendingClaims &&
+              !state.pendingClaims.submitted[seat]
+            ) {
+              try {
+                applyAction({ t: 'declareClaim', seat, claim: { kind: 'pass' } });
+              } catch (passErr) {
+                if (!(passErr instanceof IllegalActionError)) {
+                  console.error('solo bot fallback pass error', passErr);
+                }
+              }
             }
           }
           driveBots();
@@ -659,6 +672,14 @@ export function createSoloTransport(opts: SoloOptions): Transport & SoloTranspor
         if (msg.action.t === 'startHand') {
           const { resetMatch, ...handAction } = msg.action;
           if (resetMatch) {
+            if (state.phase !== 'waiting' && state.phase !== 'resolved') {
+              emit({
+                t: 'error',
+                code: 'PHASE',
+                detail: 'resetMatch is only allowed between hands',
+              });
+              return;
+            }
             state = emptyState(state.rules);
             matchStats = emptyMatchStats();
           } else if (isMatchComplete(state)) {

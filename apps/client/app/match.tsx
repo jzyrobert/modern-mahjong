@@ -81,9 +81,20 @@ export default function MatchRoute() {
   // browser refused to open.
   const lastAddress = useRef<string | null>(null);
 
+  const isSameTarget = useCallback(
+    (req: PendingRouteJoin) => {
+      const lanOrigin = Platform.OS === 'web' && isLanOrigin() && typeof window !== 'undefined';
+      return isSameActiveMatchTarget(transport.joinInfo, req, {
+        isLanOrigin: lanOrigin,
+        currentOrigin: lanOrigin ? window.location.origin : undefined,
+      });
+    },
+    [transport.joinInfo],
+  );
+
   const executeJoin = useCallback(
     (req: PendingRouteJoin) => {
-      if (transport.matchCode !== null && transport.matchCode !== req.code) {
+      if (transport.matchCode !== null && !isSameTarget(req)) {
         transport.leave();
       }
       if (typeof req.host === 'string' && req.host.length > 0) {
@@ -102,7 +113,7 @@ export default function MatchRoute() {
       }
       transport.joinOnline(req.code, { asSpectator: isSpectateParam(req.spectate) });
     },
-    [transport],
+    [transport, isSameTarget],
   );
 
   const stayInCurrentMatch = useCallback(() => {
@@ -137,14 +148,8 @@ export default function MatchRoute() {
         host: params.host,
         spectate,
       };
-      const lanOrigin = Platform.OS === 'web' && isLanOrigin() && typeof window !== 'undefined';
-      if (transport.matchCode === params.code) {
-        if (
-          transport.hasTransport &&
-          isSameActiveMatchTarget(transport.joinInfo, req, { isLanOrigin: lanOrigin })
-        ) {
-          return;
-        }
+      if (isSameTarget(req)) {
+        if (transport.hasTransport) return;
       } else if (transport.matchCode !== null && hasActiveMatchToConfirm()) {
         setPendingJoin(req);
         return;
@@ -163,7 +168,15 @@ export default function MatchRoute() {
     // No params + no transport → leave to Match.tsx's "No active
     // match" recovery screen. We deliberately don't redirect to /
     // here so a deep link with a typo is debuggable.
-  }, [transport, params.code, params.host, params.solo, params.spectate, executeJoin]);
+  }, [
+    transport,
+    params.code,
+    params.host,
+    params.solo,
+    params.spectate,
+    executeJoin,
+    isSameTarget,
+  ]);
 
   return (
     <>

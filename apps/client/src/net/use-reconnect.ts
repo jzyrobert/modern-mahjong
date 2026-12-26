@@ -1,5 +1,6 @@
 import { type MutableRefObject, useEffect, useRef } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
+import { useGame } from '../state/game';
 import type { JoinInfo } from './join-info';
 
 interface UseReconnectOnForegroundArgs {
@@ -47,6 +48,9 @@ export function useReconnectOnForeground({
       if (prev.match(/inactive|background/) && next === 'active') {
         const info = reconnectInfoRef.current;
         if (!info || info.kind === 'solo' || refusalRef.current !== null) return;
+        // Do not re-dial an unestablished or abandoned join (e.g. a failed
+        // lobby join left behind after the user navigated to /puzzle or /calculator).
+        if (useGame.getState().state === null) return;
         if (info.kind === 'online') {
           joinOnline(info.code, info.spectate ? { asSpectator: true } : undefined);
         } else if (info.kind === 'lan') joinLan(info.hostUrl, info.code);

@@ -31,6 +31,7 @@ import { buildKickSeatMessage, buildTransferHostMessage } from './host-controls'
 import type { JoinInfo } from './join-info';
 import { getActiveLanHostBridge, stopLanHosting } from './lan-host-bridge';
 import type { LobbyListFilters } from './lobby-filters';
+import { normalizeLanHostUrl } from './match-route';
 import { type QuickMatchResult, requestQuickMatch } from './quick-match';
 import { computeBackoffMs, shouldRetry } from './reconnect-backoff';
 import { clearReconnectToken, getReconnectToken } from './reconnect-token';
@@ -167,6 +168,33 @@ export function TransportProvider({ children }: { children: ReactNode }) {
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const joinSeqRef = useRef(0);
   const quickMatchAbortRef = useRef<AbortController | null>(null);
+  const hostedLanRef = useRef<{ bridge: object; hostUrl: string; code: string } | null>(null);
+
+  const stopLeakedLanHost = useCallback((nextLan?: { hostUrl: string; code: string }) => {
+    const activeBridge = getActiveLanHostBridge();
+    if (activeBridge === null) {
+      hostedLanRef.current = null;
+      return;
+    }
+    if (!nextLan) {
+      hostedLanRef.current = null;
+      void stopLanHosting();
+      return;
+    }
+    const prev = hostedLanRef.current;
+    if (prev === null || prev.bridge !== activeBridge) {
+      // Fresh bridge created by `useLanHost` right before calling `joinLan`.
+      hostedLanRef.current = { bridge: activeBridge, hostUrl: nextLan.hostUrl, code: nextLan.code };
+      return;
+    }
+    const sameHostedTarget =
+      prev.code === nextLan.code &&
+      normalizeLanHostUrl(prev.hostUrl) === normalizeLanHostUrl(nextLan.hostUrl);
+    if (!sameHostedTarget) {
+      hostedLanRef.current = null;
+      void stopLanHosting();
+    }
+  }, []);
 
   const cancelPendingQuickMatch = useCallback(() => {
     joinSeqRef.current += 1;
@@ -249,6 +277,7 @@ export function TransportProvider({ children }: { children: ReactNode }) {
 
   const openOnline = useCallback(
     (code: string, opts: { asSpectator?: boolean; resetBackoff?: boolean } = {}) => {
+      stopLeakedLanHost();
       const spectate = opts.asSpectator === true;
       if (opts.resetBackoff !== false) resetReconnectState();
       else clearReconnectTimer();
@@ -272,7 +301,7 @@ export function TransportProvider({ children }: { children: ReactNode }) {
         code,
       );
     },
-    [swap, recordJoin, resetReconnectState, clearReconnectTimer],
+    [swap, recordJoin, resetReconnectState, clearReconnectTimer, stopLeakedLanHost],
   );
 
   const joinOnline = useCallback(
@@ -313,6 +342,7 @@ export function TransportProvider({ children }: { children: ReactNode }) {
 
   const openLan = useCallback(
     (hostUrl: string, code: string, resetBackoff = true) => {
+      stopLeakedLanHost({ hostUrl, code });
       if (resetBackoff) resetReconnectState();
       else clearReconnectTimer();
       const join = { kind: 'lan', hostUrl, code } as const;
@@ -340,7 +370,7 @@ export function TransportProvider({ children }: { children: ReactNode }) {
       }
       swap(next, code);
     },
-    [swap, recordJoin, resetReconnectState, clearReconnectTimer],
+    [swap, recordJoin, resetReconnectState, clearReconnectTimer, stopLeakedLanHost],
   );
 
   const joinLan = useCallback(
@@ -404,6 +434,7 @@ export function TransportProvider({ children }: { children: ReactNode }) {
     // ROOM_EXPIRED) ends the match for every guest because the server lives
     // in this app: tell them, then free the port, mDNS advertisement, and
     // keep-awake lock for the next `Host LAN match` (which waits for this).
+    hostedLanRef.current = null;
     if (getActiveLanHostBridge() !== null) void stopLanHosting();
     setTransport(null);
     setMatchCode(null);
@@ -425,6 +456,7 @@ export function TransportProvider({ children }: { children: ReactNode }) {
   }, [cancelPendingQuickMatch, teardown]);
 
   const joinSolo = useCallback(() => {
+    stopLeakedLanHost();
     recordJoin({ kind: 'solo' });
     // Fresh solo launch wipes any stale snapshot from a previous run —
     // the new transport will overwrite it on its first `setState` /
@@ -441,7 +473,7 @@ export function TransportProvider({ children }: { children: ReactNode }) {
       }),
       'SOLO',
     );
-  }, [swap, recordJoin]);
+  }, [swap, recordJoin, stopLeakedLanHost]);
 
   const joinSoloTutorial = useCallback(
     (lessonId: string) => {
@@ -504,6 +536,8 @@ export function TransportProvider({ children }: { children: ReactNode }) {
         useGame.getState().setState(tutorialState, 0);
         // The route stays too, with the address of the match just left.
         router.setParams({ solo: '1', code: undefined, host: undefined, spectate: undefined });
+      } else {
+        stopLeakedLanHost();
       }
       recordJoin({ kind: 'solo', lesson: true });
       clearSoloSnapshot();
@@ -548,7 +582,7 @@ export function TransportProvider({ children }: { children: ReactNode }) {
       useTutorial.getState().begin(lessonId);
       reportTutorial(lessonId);
     },
-    [swap, recordJoin, leave],
+    [swap, recordJoin, leave, stopLeakedLanHost],
   );
 
   const playOnAfterLesson = useCallback(() => {
@@ -557,6 +591,7 @@ export function TransportProvider({ children }: { children: ReactNode }) {
     // The lesson chose the dealer, not the dice, so their card stays closed.
     if (lessonSeed !== null) setDismissedTutorialSeed(lessonSeed);
     clearLessonBotRules();
+    recordJoin({ kind: 'solo' });
     const solo = transport as (Transport & Partial<SoloTransportControls>) | null;
     const [first, second, third] = useGame.getState().settings.botSkills;
     solo?.setBotSkill?.(1, first);
@@ -564,10 +599,11 @@ export function TransportProvider({ children }: { children: ReactNode }) {
     solo?.setBotSkill?.(3, third);
     // Some lessons end on an example that exists only on screen.
     if (solo?.state) useGame.getState().setState(solo.state());
-  }, [transport]);
+  }, [transport, recordJoin]);
 
   const joinSoloResume = useCallback(
     (snap: SoloSnapshot) => {
+      stopLeakedLanHost();
       recordJoin({ kind: 'solo' });
       const { rules, phase, turnDeadlineMs } = snap.state;
       // A turn in progress starts over: its deadline may be long gone, and the
@@ -598,7 +634,7 @@ export function TransportProvider({ children }: { children: ReactNode }) {
         'SOLO',
       );
     },
-    [swap, recordJoin],
+    [swap, recordJoin, stopLeakedLanHost],
   );
 
   const seatBot = useCallback(
