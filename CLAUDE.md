@@ -76,7 +76,11 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   terminology — `zh-HK` defaults to Cantonese with sticky
   `terminologyOverridden` persistence), active-match leave confirmation
   (`ConfirmLeaveMatchModal` / `activeMatch.ts` across `Lobby`, `MobileLobby`,
-  `app/index.tsx`, `app/match.tsx`), and opt-in high-contrast `tileAssist`. Additional routes:
+  `app/index.tsx`, `app/match.tsx`), single-row `<700px` landscape classic
+  14-tile hand fit (`src/ui/handFit.ts`, `Hand.tsx`, `LandscapeShell.tsx`),
+  post-restart tutorial coach-mark settle guard (`src/ui/tutorial/session.ts`,
+  `chromeRects.ts`, `useChromeRects.ts`, `useTargetTracking.ts`), and opt-in
+  high-contrast `tileAssist`. Additional routes:
   `/puzzle` (jade-felt table staging + 4-challenge per-mode daily progress
   hero, 4/4 Daily Sweep sharing, difficulty/tactical badges,
   `?drill=`/`?mode=` URL hydration + daily & random tactical puzzles + `"Score the Hand!"` faan
@@ -589,8 +593,10 @@ short edge is near the breakpoint and the keyboard opens.
   (Multi-Hand Replay Match Breakdown & Desktop Tutorial Soft Keep-Outs —
   `shard-3`), `apps/client/e2e/wave34-features.spec.ts` (`zh-HK` Cantonese
   default + explicit override persistence, active-match leave confirmation —
-  `shard-4`), and `apps/client/e2e/hermetic-lobby-summary.spec.ts` (default
-  external worker route stubs, LIFO overrides & local bypass — `shard-4`). Lighthouse CI checks the routes listed in
+  `shard-2`), `apps/client/e2e/wave35-features.spec.ts` (`<700px` landscape
+  single-row classic 14-tile hand fit & 3D tutorial post-restart card settle —
+  `shard-2`), and `apps/client/e2e/hermetic-lobby-summary.spec.ts` (default
+  external worker route stubs, LIFO overrides & local bypass — `shard-1`). Lighthouse CI checks the routes listed in
   `apps/client/lighthouserc.json`. `.github/dependabot.yml` guards Expo
   SDK 54 compatibility by ignoring major bumps of Expo/React/Babel
   packages, and minor bumps of those the SDK pins to a minor version.

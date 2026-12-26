@@ -119,8 +119,11 @@ apps/
                   # Worker `scheduled()` retention pruning +
                   # Worker fault-injection & malformed-POST hardening
                   # matrix (`error-resilience.test.ts`) + full-Worker E2E
-                  # integration (`worker-e2e.test.ts`) + SQL migration parity &
-                  # 500-room stress suites + `[observability]`)
+                  # integration (`worker-e2e.test.ts`) + real Cloudflare `workerd`
+                  # runtime parity suite (`runtime.test.ts`: unmigrated +
+                  # `0001`–`0006` D1, `/lobbies*`, WS redaction, replay CRUD) +
+                  # SQL migration parity & 500-room stress suites +
+                  # `[observability]`)
   client/         # Expo Router + Metro offline PWA — one codebase for web
                   # (lazy-loaded Three.js 3D default incl. 3D spectators + classic
                   # fallback via react-native-web, `manifest.webmanifest` + `sw.js`,
@@ -128,8 +131,11 @@ apps/
                   # `/tiles` + Cantonese/Mandarin terms (`zh-HK` defaults to
                   # Cantonese unless explicitly overridden), opt-in high-contrast
                   # corner-index `tileAssist`, active-match leave confirmation
-                  # (`ConfirmLeaveMatchModal`), hermetic Playwright worker stubs
-                  # (`e2e/_helpers.ts`), repo-wide `aria-checked` guard &
+                  # (`ConfirmLeaveMatchModal`), single-row `<700px` landscape
+                  # classic 14-tile hand fit (`handFit.ts`), post-restart
+                  # tutorial card-shift guard (`src/ui/tutorial/session.ts`),
+                  # hermetic Playwright worker stubs (`e2e/_helpers.ts`),
+                  # repo-wide `aria-checked` guard &
                   # modal focus restoration) + Android (+ iOS local dev),
                   # packaged via EAS Build.
                   # Routes: `/` (lobby + Quick Match + live online activity pill
