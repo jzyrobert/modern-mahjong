@@ -1,3 +1,4 @@
+import { stripInviteFromUrl } from '@/src/net/invite-url';
 import { matchUrlFor } from '@/src/net/join-info';
 import { useTransport } from '@/src/net/transport-context';
 import { generateMatchCode } from '@mahjong/protocol';
@@ -17,19 +18,17 @@ export type LobbyLeaveAction =
   | { kind: 'tutorial'; lessonId: string };
 
 /**
- * Strip `?join=` and `?spectate=` from the web URL without reloading or
- * disturbing unrelated params (e.g. `?serverUrl=`, `?renderer=`) or the hash.
+ * Strip `?join=` and `?spectate=` from the web URL (including params relocated
+ * after `#fragment?…` by Expo Router web) without reloading or disturbing
+ * unrelated params (e.g. `?serverUrl=`, `?renderer=`) or the `#fragment`.
  */
 export function clearInviteQueryParams(): void {
   if (Platform.OS !== 'web' || typeof window === 'undefined' || !window.history?.replaceState) {
     return;
   }
-  const params = new URLSearchParams(window.location.search);
-  if (!params.has('join') && !params.has('spectate')) return;
-  params.delete('join');
-  params.delete('spectate');
-  const qs = params.toString();
-  const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`;
+  const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+  const nextUrl = stripInviteFromUrl(currentUrl);
+  if (nextUrl === currentUrl) return;
   window.history.replaceState(window.history.state, '', nextUrl);
 }
 

@@ -1,4 +1,5 @@
 import type { Honor } from '@mahjong/game-logic';
+import type { QuickMatchErrorCode } from '../net/quick-match';
 import { useGame } from '../state/game';
 import { MATCH_MESSAGES, type MatchMessages } from './match';
 import { REPLAY_MESSAGES, type ReplayMessages } from './replay';
@@ -539,6 +540,16 @@ export interface MessageCatalog {
   replayHighlightTenpaiRace: string;
   replayHighlightTurningPoint: string;
   replayHighlightBoldFold: string;
+  // Wave 42: Localized Quick Match error codes
+  quickMatchErrNetworkUnavailable: string;
+  quickMatchErrInvalidServerUrl: string;
+  quickMatchErrUnsupported: string;
+  quickMatchErrRateLimited: string;
+  quickMatchErrServerError: (status: number) => string;
+  quickMatchErrInvalidMatchCode: string;
+  quickMatchErrTimeout: string;
+  quickMatchErrUnreachable: string;
+  quickMatchErrAborted: string;
 }
 
 const EN: MessageCatalog = {
@@ -1070,6 +1081,15 @@ const EN: MessageCatalog = {
   replayHighlightTenpaiRace: 'Tenpai race',
   replayHighlightTurningPoint: 'Turning point',
   replayHighlightBoldFold: 'Bold fold',
+  quickMatchErrNetworkUnavailable: 'Network unavailable on this device.',
+  quickMatchErrInvalidServerUrl: 'Invalid match server URL.',
+  quickMatchErrUnsupported: 'Quick Match is not supported by this server yet.',
+  quickMatchErrRateLimited: 'Too many requests — try again in a moment.',
+  quickMatchErrServerError: (status) => `Match server returned ${status}.`,
+  quickMatchErrInvalidMatchCode: 'Server returned an invalid match code.',
+  quickMatchErrTimeout: 'Quick Match timed out. Please try again.',
+  quickMatchErrUnreachable: 'Could not reach the match server. Check your connection.',
+  quickMatchErrAborted: 'Quick Match was cancelled.',
 };
 
 const ZH_HK: MessageCatalog = {
@@ -1568,6 +1588,15 @@ const ZH_HK: MessageCatalog = {
   replayHighlightTenpaiRace: '多方叫糊',
   replayHighlightTurningPoint: '關鍵轉折',
   replayHighlightBoldFold: '果斷棄糊',
+  quickMatchErrNetworkUnavailable: '這部裝置沒有網絡連線。',
+  quickMatchErrInvalidServerUrl: '對局伺服器網址無效。',
+  quickMatchErrUnsupported: '這個伺服器未支援快速配對。',
+  quickMatchErrRateLimited: '要求太頻密，請稍後再試。',
+  quickMatchErrServerError: (status) => `對局伺服器傳回錯誤（${status}）。`,
+  quickMatchErrInvalidMatchCode: '伺服器傳回的房號無效。',
+  quickMatchErrTimeout: '快速配對逾時，請再試一次。',
+  quickMatchErrUnreachable: '無法連接對局伺服器，請檢查網絡連線。',
+  quickMatchErrAborted: '已取消快速配對。',
 };
 
 const ZH_HANS: MessageCatalog = {
@@ -2069,6 +2098,15 @@ const ZH_HANS: MessageCatalog = {
   replayHighlightTenpaiRace: '多方听牌',
   replayHighlightTurningPoint: '关键转折',
   replayHighlightBoldFold: '果断弃和',
+  quickMatchErrNetworkUnavailable: '此设备没有网络连接。',
+  quickMatchErrInvalidServerUrl: '对局服务器网址无效。',
+  quickMatchErrUnsupported: '这个服务器还不支持快速匹配。',
+  quickMatchErrRateLimited: '请求过于频繁，请稍后再试。',
+  quickMatchErrServerError: (status) => `对局服务器返回错误（${status}）。`,
+  quickMatchErrInvalidMatchCode: '服务器返回的房间号无效。',
+  quickMatchErrTimeout: '快速匹配超时，请重试。',
+  quickMatchErrUnreachable: '无法连接对局服务器，请检查网络连接。',
+  quickMatchErrAborted: '已取消快速匹配。',
 };
 
 export const MESSAGES: Record<Locale, MessageCatalog> = {
@@ -2090,32 +2128,19 @@ export interface ClaimTerms {
   pass: ClaimTerm;
 }
 
+export function resolveLocale(locale: unknown): Locale {
+  return locale === 'en' || locale === 'zh-HK' || locale === 'zh-Hans' ? locale : 'en';
+}
+
 /**
  * Resolve claim button glyph + label for a given locale and terminology.
  * Default (`en`, `mandarin`) matches the legacy `ClaimBar` labels verbatim
  * (`吃/Chi`, `碰/Peng`, `槓/Gang`, `糊/Win`, `過/Pass`).
+ * Invalid or corrupted locales safely fall back to English (`en`).
  */
 export function claimTermsFor(locale: Locale, terminology: Terminology): ClaimTerms {
-  if (locale === 'en') {
-    if (terminology === 'cantonese') {
-      return {
-        chi: { glyph: '上', label: 'Sheung' },
-        peng: { glyph: '碰', label: 'Pung' },
-        gang: { glyph: '槓', label: 'Kong' },
-        hu: { glyph: '食糊', label: 'Sik Wu' },
-        pass: { glyph: '過', label: 'Pass' },
-      };
-    }
-    return {
-      chi: { glyph: '吃', label: 'Chi' },
-      peng: { glyph: '碰', label: 'Peng' },
-      gang: { glyph: '槓', label: 'Gang' },
-      hu: { glyph: '糊', label: 'Win' },
-      pass: { glyph: '過', label: 'Pass' },
-    };
-  }
-
-  if (locale === 'zh-HK') {
+  const safeLocale = resolveLocale(locale);
+  if (safeLocale === 'zh-HK') {
     const cantonese = terminology === 'cantonese';
     return {
       chi: { glyph: cantonese ? '上' : '吃', label: cantonese ? '上' : '吃' },
@@ -2126,19 +2151,67 @@ export function claimTermsFor(locale: Locale, terminology: Terminology): ClaimTe
     };
   }
 
-  // zh-Hans
-  const cantonese = terminology === 'cantonese';
+  if (safeLocale === 'zh-Hans') {
+    const cantonese = terminology === 'cantonese';
+    return {
+      chi: { glyph: cantonese ? '上' : '吃', label: cantonese ? '上' : '吃' },
+      peng: { glyph: '碰', label: '碰' },
+      gang: { glyph: '杠', label: '杠' },
+      hu: { glyph: cantonese ? '食糊' : '和', label: cantonese ? '食糊' : '和' },
+      pass: { glyph: '过', label: '过' },
+    };
+  }
+
+  // en (and safe fallback for any unknown/corrupted locale)
+  if (terminology === 'cantonese') {
+    return {
+      chi: { glyph: '上', label: 'Sheung' },
+      peng: { glyph: '碰', label: 'Pung' },
+      gang: { glyph: '槓', label: 'Kong' },
+      hu: { glyph: '食糊', label: 'Sik Wu' },
+      pass: { glyph: '過', label: 'Pass' },
+    };
+  }
   return {
-    chi: { glyph: cantonese ? '上' : '吃', label: cantonese ? '上' : '吃' },
-    peng: { glyph: '碰', label: '碰' },
-    gang: { glyph: '杠', label: '杠' },
-    hu: { glyph: cantonese ? '食糊' : '和', label: cantonese ? '食糊' : '和' },
-    pass: { glyph: '过', label: '过' },
+    chi: { glyph: '吃', label: 'Chi' },
+    peng: { glyph: '碰', label: 'Peng' },
+    gang: { glyph: '槓', label: 'Gang' },
+    hu: { glyph: '糊', label: 'Win' },
+    pass: { glyph: '過', label: 'Pass' },
   };
 }
 
 export function getMessages(locale: Locale): MessageCatalog {
-  return MESSAGES[locale] ?? EN;
+  return MESSAGES[resolveLocale(locale)] ?? EN;
+}
+
+/** Map a typed Quick Match error code (+ optional HTTP status) into the active locale. */
+export function quickMatchErrorText(
+  errorCode: QuickMatchErrorCode,
+  locale: Locale,
+  status?: number,
+): string {
+  const t = getMessages(locale);
+  switch (errorCode) {
+    case 'network_unavailable':
+      return t.quickMatchErrNetworkUnavailable;
+    case 'invalid_server_url':
+      return t.quickMatchErrInvalidServerUrl;
+    case 'unsupported':
+      return t.quickMatchErrUnsupported;
+    case 'rate_limited':
+      return t.quickMatchErrRateLimited;
+    case 'server_error':
+      return t.quickMatchErrServerError(status ?? 500);
+    case 'invalid_match_code':
+      return t.quickMatchErrInvalidMatchCode;
+    case 'timeout':
+      return t.quickMatchErrTimeout;
+    case 'aborted':
+      return t.quickMatchErrAborted;
+    case 'unreachable':
+      return t.quickMatchErrUnreachable;
+  }
 }
 
 export interface I18n {
@@ -2153,13 +2226,14 @@ export interface I18n {
 }
 
 export function i18nFor(locale: Locale, terminology: Terminology): I18n {
+  const safeLocale = resolveLocale(locale);
   return {
-    locale,
+    locale: safeLocale,
     terminology,
-    t: getMessages(locale),
-    m: MATCH_MESSAGES[locale] ?? MATCH_MESSAGES.en,
-    r: REPLAY_MESSAGES[locale] ?? REPLAY_MESSAGES.en,
-    claims: claimTermsFor(locale, terminology),
+    t: getMessages(safeLocale),
+    m: MATCH_MESSAGES[safeLocale] ?? MATCH_MESSAGES.en,
+    r: REPLAY_MESSAGES[safeLocale] ?? REPLAY_MESSAGES.en,
+    claims: claimTermsFor(safeLocale, terminology),
   };
 }
 

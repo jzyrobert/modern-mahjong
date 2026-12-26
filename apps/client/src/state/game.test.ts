@@ -561,6 +561,16 @@ describe('loadSettings (persisted-shape migration)', () => {
     expect(s.lobbyRulePrefs).toEqual({ faanMin: 1, turnTimeoutMs: 0 });
   });
 
+  it('falls back to default locale when persisted locale is corrupted or invalid', () => {
+    for (const bogus of ['fr-FR', '', 42, null, '__proto__', 'toString', ['en']]) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ locale: bogus, sound: false }));
+      const s = loadSettings();
+      expect(s.locale).toBe('en');
+      expect(s.terminology).toBe('mandarin');
+      expect(s.sound).toBe(false);
+    }
+  });
+
   it('falls back to DEFAULT_SETTINGS on JSON parse error', () => {
     localStorage.setItem(STORAGE_KEY, '}{ not json');
     const s = loadSettings();
@@ -750,5 +760,21 @@ describe('seatLabel', () => {
     useGame.getState().setSettings({ locale: 'zh-HK' });
     expect(seatLabel(3)).toBe('座位 4');
     useGame.getState().setSettings({ locale: 'en' });
+  });
+
+  it('falls back to English when settings.locale is corrupted at runtime', () => {
+    const prev = useGame.getState().settings;
+    try {
+      useGame.setState({
+        settings: { ...prev, locale: 'bogus-locale' as unknown as typeof prev.locale },
+      });
+      expect(seatLabel(0)).toBe('Seat 1');
+      useGame.setState({
+        settings: { ...prev, locale: 'toString' as unknown as typeof prev.locale },
+      });
+      expect(seatLabel(2)).toBe('Seat 3');
+    } finally {
+      useGame.setState({ settings: prev });
+    }
   });
 });

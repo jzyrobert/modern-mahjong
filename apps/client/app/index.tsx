@@ -1,4 +1,4 @@
-import { parseInviteQuery } from '@/src/net/invite-url';
+import { parseInviteFromLocation } from '@/src/net/invite-url';
 import { matchUrlFor } from '@/src/net/join-info';
 import { useTransport } from '@/src/net/transport-context';
 import { useGame } from '@/src/state/game';
@@ -30,7 +30,7 @@ export default function Index() {
     if (!live) return;
     const invite =
       Platform.OS === 'web' && typeof window !== 'undefined'
-        ? parseInviteQuery(window.location.search)
+        ? parseInviteFromLocation(window.location.search, window.location.hash)
         : null;
     if (invite && invite.code !== matchCode && hasActiveMatchToConfirm()) {
       return;

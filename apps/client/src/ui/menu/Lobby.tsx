@@ -1,5 +1,6 @@
-import { parseInviteQuery } from '@/src/net/invite-url';
+import { parseInviteFromLocation } from '@/src/net/invite-url';
 import { fetchLobbySummary, formatLiveActivityLabel } from '@/src/net/lobby-filters';
+import type { QuickMatchFailure } from '@/src/net/quick-match';
 import { fetchRoomPreview, formatRoomPreviewLabel } from '@/src/net/room-preview';
 import { resolveServerHost } from '@/src/net/server-host';
 import { useTransport } from '@/src/net/transport-context';
@@ -12,8 +13,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useI18n } from '../../i18n';
-import { errorText } from '../../i18n/errors';
+import { quickMatchErrorText, useI18n } from '../../i18n';
 import { useTutorialMessages } from '../../i18n/tutorial';
 import { getDisplayName, setDisplayName } from '../../identity';
 import { listHeaders } from '../../replay/storage';
@@ -96,7 +96,7 @@ function DesktopLobby() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
   const [quickMatching, setQuickMatching] = useState(false);
-  const [quickMatchError, setQuickMatchError] = useState<string | null>(null);
+  const [quickMatchError, setQuickMatchError] = useState<QuickMatchFailure | null>(null);
   const [replayCount, setReplayCount] = useState(0);
   const [liveSummary, setLiveSummary] = useState<LobbyAggregateSummary | null>(null);
   const [roomPreview, setRoomPreview] = useState<LobbySummary | null>(null);
@@ -114,8 +114,8 @@ function DesktopLobby() {
     setQuickMatching(false);
     if (res.ok) {
       setCode(res.matchCode);
-    } else {
-      setQuickMatchError(res.error);
+    } else if (res.errorCode !== 'aborted') {
+      setQuickMatchError(res);
     }
   };
 
@@ -180,7 +180,7 @@ function DesktopLobby() {
   // the online join flow from a shared invite URL.
   useEffect(() => {
     if (inviteHandledRef.current || Platform.OS !== 'web' || typeof window === 'undefined') return;
-    const parsed = parseInviteQuery(window.location.search);
+    const parsed = parseInviteFromLocation(window.location.search, window.location.hash);
     if (!parsed) return;
     inviteHandledRef.current = true;
     setCode(parsed.code);
@@ -270,7 +270,7 @@ function DesktopLobby() {
       </View>
       {quickMatchError ? (
         <Text style={{ fontSize: 12, color: '#e59a8b', fontWeight: '700', lineHeight: 16 }}>
-          {errorText(quickMatchError, locale)}
+          {quickMatchErrorText(quickMatchError.errorCode, locale, quickMatchError.status)}
         </Text>
       ) : null}
       {liveActivityLabel ? (
