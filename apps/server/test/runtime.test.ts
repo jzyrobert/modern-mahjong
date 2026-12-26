@@ -530,6 +530,82 @@ describe('worker in workerd', () => {
     expect(limited.headers.get('Access-Control-Allow-Origin')).toBe('*');
     expect(await limited.json()).toEqual({ error: 'too many room connection requests' });
   }, 20_000);
+
+  it('canonicalizes percent-encoded /parties segments to the same MatchRoom DO in workerd', async () => {
+    const host = await enter('PCTRM', { playerId: 'pPctHost', displayName: 'Host' });
+    // Connect guest via percent-encoded room code (`%50` === 'P') -> must join seat 1 of the SAME DO!
+    const guestWs = new WebSocket(`ws://127.0.0.1:${worker.port}/parties/match-room/%50CTRM`);
+    const guestMsgs: ServerMessage[] = [];
+    // Connect spectator via percent-encoded party name (`%6d` === 'm') -> must NOT 503 and join SAME DO!
+    const specWs = new WebSocket(`ws://127.0.0.1:${worker.port}/parties/%6datch-room/PCTRM`);
+    const specMsgs: ServerMessage[] = [];
+
+    const waitOpen = (ws: WebSocket, label: string) =>
+      new Promise<void>((resolve, reject) => {
+        ws.addEventListener('open', () => resolve(), { once: true });
+        ws.addEventListener('error', () => reject(new Error(`failed to open ${label}`)), {
+          once: true,
+        });
+      });
+
+    guestWs.addEventListener('message', (ev) => {
+      guestMsgs.push(JSON.parse(String(ev.data)) as ServerMessage);
+    });
+    specWs.addEventListener('message', (ev) => {
+      specMsgs.push(JSON.parse(String(ev.data)) as ServerMessage);
+    });
+
+    try {
+      expect(host.answer).toMatchObject({ t: 'state', you: 0 });
+      await Promise.all([waitOpen(guestWs, 'encoded code'), waitOpen(specWs, 'encoded party')]);
+
+      guestWs.send(
+        JSON.stringify({
+          t: 'hello',
+          protocolVersion: PROTOCOL_VERSION,
+          playerId: 'pPctGuest',
+          displayName: 'Guest',
+          matchCode: 'PCTRM',
+        } satisfies ClientMessage),
+      );
+      specWs.send(
+        JSON.stringify({
+          t: 'hello',
+          protocolVersion: PROTOCOL_VERSION,
+          playerId: 'pPctSpec',
+          displayName: 'Spec',
+          matchCode: 'PCTRM',
+          spectate: true,
+        } satisfies ClientMessage),
+      );
+
+      const waitUntil = async (fn: () => boolean, label: string) => {
+        const deadline = Date.now() + 5_000;
+        while (!fn() && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 25));
+        }
+        if (!fn()) throw new Error(`timed out waiting for ${label}`);
+      };
+
+      await waitUntil(
+        () => guestMsgs.some((m) => m.t === 'state'),
+        'guest state via percent-encoded room code',
+      );
+      await waitUntil(
+        () => specMsgs.some((m) => m.t === 'state'),
+        'spectator state via percent-encoded party name',
+      );
+
+      const guestState = guestMsgs.find((m) => m.t === 'state');
+      const specState = specMsgs.find((m) => m.t === 'state');
+      expect(guestState).toMatchObject({ t: 'state', you: 1 });
+      expect(specState).toMatchObject({ t: 'state', you: 'spectator' });
+    } finally {
+      guestWs.close();
+      specWs.close();
+      host.sock.close();
+    }
+  });
 });
 
 describe('worker in workerd with migrated D1 (0001-0007)', () => {

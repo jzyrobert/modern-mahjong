@@ -358,35 +358,58 @@ export class MatchSession {
 
   /**
    * Public-safe snapshot for the lobby browser. Returns null when the
-   * session shouldn't be advertised.
+   * session shouldn't be advertised (e.g. no connected humans, or waiting/resolved
+   * lobby whose host is offline and cannot start the hand).
    */
   publicSummary(matchCode: string): LobbySummary | null {
     if (this.hostPlayerId === null) return null;
     let hostName: string | null = null;
+    let hostConnected = false;
     let humanCount = 0;
     let botCount = 0;
     for (const seat of SEATS) {
       const slot = this.seats[seat];
-      if (slot.bot !== null && slot.playerId === null) botCount++;
-      else if (slot.playerId !== null) {
+      if (slot.playerId !== null && slot.playerId === this.hostPlayerId) {
+        hostName = slot.displayName;
+        hostConnected = slot.connectionId !== null;
+      }
+      if (slot.playerId !== null && slot.connectionId !== null) {
         humanCount++;
-        if (slot.playerId === this.hostPlayerId) hostName = slot.displayName;
+      } else if (slot.bot !== null) {
+        botCount++;
       }
     }
     if (humanCount === 0) return null;
+    const isInProgress = this.state.phase === 'turn' || this.state.phase === 'awaitingClaims';
+    if (!isInProgress && !hostConnected) return null;
     return {
       code: matchCode,
       hostName,
       humanCount,
       botCount,
       totalSeats: 4,
-      isInProgress: this.state.phase === 'turn' || this.state.phase === 'awaitingClaims',
+      isInProgress,
       rules: this.state.rules,
       viewers: this.spectators.size,
       matchLength: this.state.rules.matchLength ?? 'endless',
       payoutMode: this.state.rules.payoutMode ?? 'linear',
       extendedYaku: this.state.rules.extendedYaku ?? false,
     };
+  }
+
+  /**
+   * True when the session holds meaningful room state (host, seats, hand
+   * progress, abandonment timestamp, or revocation/kick records) that should
+   * be persisted to Durable Object storage. Empty rooms touched only by
+   * probes, `ping`, or rejected `hello` return false.
+   */
+  hasPersistableState(): boolean {
+    return (
+      this.hasAnyRoomState() ||
+      this.abandonedSinceMs !== null ||
+      this.revokedTokens.size > 0 ||
+      this.kickedPlayerIds.size > 0
+    );
   }
 
   /** Structured snapshot of live session counters & lifecycle state for observability. */
@@ -1385,11 +1408,11 @@ export class MatchSession {
     if (slot.connectionId !== null) {
       return [errMsg(connectionId, 'OCCUPIED', 'seat is held by a connected player')];
     }
-    if (slot.playerId !== null && !slot.botAutoInstalled) {
+    if (slot.playerId !== null) {
       return [errMsg(connectionId, 'OCCUPIED', 'seat is held for a disconnected player')];
     }
     const bot = botByKind(kind);
-    const existingName = slot.bot ? slot.displayName : null;
+    const existingName = slot.bot !== null && slot.playerId === null ? slot.displayName : null;
     this.seats[seat] = {
       playerId: null,
       displayName: existingName ?? this.allocateBotName(seat),
@@ -1411,7 +1434,7 @@ export class MatchSession {
     if (slot.bot === null) {
       return [errMsg(connectionId, 'EMPTY', 'seat does not hold a bot')];
     }
-    if (slot.botAutoInstalled) {
+    if (slot.botAutoInstalled && slot.playerId !== null) {
       return [errMsg(connectionId, 'AUTO_BOT', 'cannot unseat a stand-in for a graced player')];
     }
     this.seats[seat] = emptySeat();

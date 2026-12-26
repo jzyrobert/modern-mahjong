@@ -1283,4 +1283,321 @@ describe('MatchRoom serialized async I/O, connection cap, and LRU rate-limit evi
     await send(abuser, { t: 'ping' });
     expect(abuser.sent).toEqual([{ t: 'error', code: 'RATE_LIMIT', detail: 'too many messages' }]);
   });
+
+  it('retries failed /unregister via lobbyRetry + alarm when waiting host drops (guest connected) or room empties or dissolves', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    // Case 1: Host + Guest in waiting room -> Host disconnects -> publicSummary() drops to null ->
+    // /unregister fails (500) -> persists lobby-retry + arms alarm -> recovers across hibernation wake!
+    let unregisterStatus = 500;
+    const registryFetch1 = async (url: string) =>
+      url.endsWith('/unregister')
+        ? new Response('err', { status: unregisterStatus })
+        : new Response('ok', { status: 200 });
+
+    const backing1 = createFakeDoStorage();
+    const room1 = await mountMatchRoom({
+      code: 'UNRG1',
+      storage: backing1,
+      registryFetch: registryFetch1,
+    });
+    const host1 = room1.addConn('cHost');
+    const guest1 = room1.addConn('cGuest');
+    await room1.send(host1, {
+      t: 'hello',
+      playerId: 'pHost',
+      displayName: 'Host',
+      matchCode: 'UNRG1',
+    });
+    await room1.send(guest1, {
+      t: 'hello',
+      playerId: 'pGuest',
+      displayName: 'Guest',
+      matchCode: 'UNRG1',
+    });
+
+    // Host disconnects while Guest remains connected -> triggers /unregister (fails 500).
+    room1.removeConn('cHost');
+    await room1.room.onClose(host1 as never);
+    expect(room1.registryCalls.at(-1)?.url).toMatch(/\/unregister$/);
+    expect(backing1.map.has('lobby-retry')).toBe(true);
+    const retryAt1 = backing1.getAlarm()!;
+    expect(retryAt1).toBe(Date.now() + 15_000);
+
+    // Hibernate and wake on retry alarm when LobbyRegistry recovers.
+    vi.setSystemTime(retryAt1);
+    unregisterStatus = 200;
+    backing1.setRawAlarm(null);
+    const woken1 = await mountMatchRoom({
+      code: 'UNRG1',
+      storage: backing1,
+      cold: true,
+      registryFetch: registryFetch1,
+    });
+    woken1.addConn('cGuest', { playerId: 'pGuest', spectate: false });
+    await woken1.room.alarm();
+    expect(woken1.registryCalls.some((c) => c.url.endsWith('/unregister'))).toBe(true);
+    expect(backing1.map.has('lobby-retry')).toBe(false);
+
+    // Case 2: Dissolved room (HOST_LEFT) whose /unregister fails -> persists lobby-retry with room code,
+    // recovers code on cold wake alarm, retries /unregister, and leaves storage + alarm clean!
+    unregisterStatus = 500;
+    const backing2 = createFakeDoStorage();
+    const room2 = await mountMatchRoom({
+      code: 'UNRG2',
+      storage: backing2,
+      registryFetch: registryFetch1,
+    });
+    const host2 = room2.addConn('cHost');
+    await room2.send(host2, {
+      t: 'hello',
+      playerId: 'pHost',
+      displayName: 'Host',
+      matchCode: 'UNRG2',
+    });
+    room2.removeConn('cHost');
+    await room2.send(host2, { t: 'leave' });
+
+    // Snapshot was deleted on dissolve, but lobby-retry + alarm were armed to finish /unregister.
+    expect(backing2.map.has('session-snapshot')).toBe(false);
+    expect(backing2.map.has('lobby-retry')).toBe(true);
+    const retryAt2 = backing2.getAlarm()!;
+    expect(retryAt2).toBe(Date.now() + 15_000);
+
+    // Cold wake on alarm with 0 sockets and no session-snapshot recovers code from lobby-retry and unregisters.
+    vi.setSystemTime(retryAt2);
+    unregisterStatus = 200;
+    backing2.setRawAlarm(null);
+    const woken2 = await mountMatchRoom({
+      code: 'UNRG2',
+      storage: backing2,
+      cold: true,
+      registryFetch: registryFetch1,
+    });
+    await woken2.room.alarm();
+    expect(woken2.registryCalls.some((c) => c.url.endsWith('/unregister'))).toBe(true);
+    expect(backing2.map.size).toBe(0);
+    expect(backing2.getAlarm()).toBeNull();
+  });
+
+  it('flushes captured PendingHandRecord and PendingMatchRecord to D1 even when startHand or host leave mutates live state before ioQueue runs', async () => {
+    const d1 = createCountingSqliteD1();
+    try {
+      // Scenario A: Fast startHand arrives while an earlier /register holds ioQueue.
+      let pendingReg: Deferred<Response> | null = null;
+      let regStarted: Deferred<void> | null = null;
+      const registryFetch = async (url: string): Promise<Response> => {
+        if (url.endsWith('/register') && pendingReg) {
+          const gate = pendingReg;
+          pendingReg = null;
+          regStarted?.resolve();
+          return gate.promise;
+        }
+        return new Response('ok', { status: 200 });
+      };
+
+      const backingA = createFakeDoStorage();
+      const firstA = await mountMatchRoom({
+        code: 'D1QUE',
+        storage: backingA,
+        statsDb: d1.db,
+        registryFetch,
+      });
+      const hostA = firstA.addConn('cHost');
+      await firstA.send(hostA, {
+        t: 'hello',
+        playerId: 'pHost',
+        displayName: 'Host',
+        matchCode: 'D1QUE',
+      });
+      for (const seat of [1, 2, 3] as const) {
+        await firstA.send(hostA, { t: 'seatBot', seat, kind: 'passive' });
+      }
+      await firstA.send(hostA, {
+        t: 'action',
+        action: { t: 'setRules', rules: { faanMin: 0 } },
+      });
+      await firstA.send(hostA, {
+        t: 'action',
+        action: { t: 'startHand', seed: 61, dealer: 0 },
+      });
+
+      const snapA = backingA.map.get('session-snapshot') as StoredRoomShape;
+      snapA.state = {
+        ...snapA.state,
+        phase: 'turn',
+        turn: 0,
+        hasDrawn: true,
+        drewThisTurn: true,
+        hands: {
+          ...(snapA.state.hands as Record<number, unknown[]>),
+          0: WINNING_14_TILES,
+        },
+      };
+      backingA.map.set('session-snapshot', snapA);
+
+      const roomA = await mountMatchRoom({
+        code: 'D1QUE',
+        storage: backingA,
+        statsDb: d1.db,
+        registryFetch,
+        cold: true,
+      });
+      const hostWakeA = roomA.addConn('cHost', { playerId: 'pHost', spectate: false });
+      await roomA.room.setName('D1QUE');
+
+      // Block ioQueue with a spectator join /register call.
+      pendingReg = createDeferred<Response>();
+      regStarted = createDeferred<void>();
+      const gateA = pendingReg;
+      const specA = roomA.addConn('cSpec');
+      const specHello = roomA.send(specA, {
+        t: 'hello',
+        playerId: 'pSpec',
+        displayName: 'Watcher',
+        matchCode: 'D1QUE',
+        spectate: true,
+      });
+      await regStarted.promise;
+
+      // While ioQueue is blocked: declareWin resolves Hand 1 AND startHand immediately starts Hand 2!
+      const winP = roomA.send(hostWakeA, {
+        t: 'action',
+        action: { t: 'declareWin', seat: 0, selfDraw: true },
+      });
+      const nextHandP = roomA.send(hostWakeA, {
+        t: 'action',
+        action: { t: 'startHand', seed: 62, dealer: 0 },
+      });
+      gateA.resolve(new Response('ok', { status: 200 }));
+      await Promise.all([specHello, winP, nextHandP]);
+
+      expect(d1.sqlite.prepare('SELECT * FROM hands').all()).toHaveLength(1);
+      const afterA = backingA.map.get('session-snapshot') as StoredRoomShape;
+      expect(afterA.state.phase).toBe('turn');
+      expect(afterA.lastRecordedHandKey).toBeUndefined();
+
+      // Scenario B: Final hand of East match resolves AND host immediately leaves (dissolving room)
+      // while an earlier /register holds ioQueue -> BOTH hand & match rows MUST still land in D1!
+      const backingB = createFakeDoStorage();
+      const firstB = await mountMatchRoom({
+        code: 'D1QMT',
+        storage: backingB,
+        statsDb: d1.db,
+        registryFetch,
+      });
+      const hostB = firstB.addConn('cHost');
+      await firstB.send(hostB, {
+        t: 'hello',
+        playerId: 'pHost',
+        displayName: 'Host',
+        matchCode: 'D1QMT',
+      });
+      for (const seat of [1, 2, 3] as const) {
+        await firstB.send(hostB, { t: 'seatBot', seat, kind: 'passive' });
+      }
+      await firstB.send(hostB, {
+        t: 'action',
+        action: { t: 'setRules', rules: { matchLength: 'east', faanMin: 0 } },
+      });
+      await firstB.send(hostB, {
+        t: 'action',
+        action: { t: 'startHand', seed: 71, dealer: 0 },
+      });
+
+      const snapB = backingB.map.get('session-snapshot') as StoredRoomShape;
+      snapB.handNo = 4;
+      snapB.state = {
+        ...snapB.state,
+        phase: 'turn',
+        dealer: 3,
+        roundStartDealer: 0,
+        prevailingWind: 'E',
+        turn: 0,
+        hasDrawn: true,
+        drewThisTurn: true,
+        hands: {
+          ...(snapB.state.hands as Record<number, unknown[]>),
+          0: WINNING_14_TILES,
+        },
+      };
+      backingB.map.set('session-snapshot', snapB);
+
+      const roomB = await mountMatchRoom({
+        code: 'D1QMT',
+        storage: backingB,
+        statsDb: d1.db,
+        registryFetch,
+        cold: true,
+      });
+      const hostWakeB = roomB.addConn('cHost', { playerId: 'pHost', spectate: false });
+      await roomB.room.setName('D1QMT');
+
+      pendingReg = createDeferred<Response>();
+      regStarted = createDeferred<void>();
+      const gateB = pendingReg;
+      const specB = roomB.addConn('cSpec');
+      const specHelloB = roomB.send(specB, {
+        t: 'hello',
+        playerId: 'pSpec',
+        displayName: 'Watcher',
+        matchCode: 'D1QMT',
+        spectate: true,
+      });
+      await regStarted.promise;
+
+      const winMatchP = roomB.send(hostWakeB, {
+        t: 'action',
+        action: { t: 'declareWin', seat: 0, selfDraw: true },
+      });
+      roomB.removeConn('cSpec');
+      roomB.removeConn('cHost');
+      const leaveMatchP = roomB.send(hostWakeB, { t: 'leave' });
+
+      gateB.resolve(new Response('ok', { status: 200 }));
+      await Promise.all([specHelloB, winMatchP, leaveMatchP]);
+
+      expect(d1.sqlite.prepare('SELECT * FROM hands').all()).toHaveLength(2);
+      expect(d1.sqlite.prepare('SELECT * FROM matches').all()).toHaveLength(1);
+      expect(backingB.map.size).toBe(0);
+      expect(backingB.getAlarm()).toBeNull();
+    } finally {
+      d1.close();
+    }
+  });
+
+  it('never writes immortal orphan session-snapshot rows to DO storage for probes, ping, rejected hello, or spectator-only sockets', async () => {
+    const backing = createFakeDoStorage();
+    const { room, addConn, removeConn, send, registryCalls } = await mountMatchRoom({
+      code: 'PRB01',
+      storage: backing,
+    });
+    const probe = addConn('cProbe');
+    room.onConnect(probe as never, {} as never);
+
+    await send(probe, { t: 'ping' });
+    await room.onMessage(probe as never, '{not-json');
+    await send(probe, { t: 'hello', playerId: '' });
+    await send(probe, {
+      t: 'hello',
+      playerId: 'p1',
+      displayName: 'WrongCode',
+      matchCode: 'ZZZZZ',
+    });
+    await send(probe, {
+      t: 'hello',
+      playerId: 'pSpec',
+      displayName: 'Watcher',
+      matchCode: 'PRB01',
+      spectate: true,
+    });
+
+    removeConn('cProbe');
+    await room.onClose(probe as never);
+
+    expect(backing.getPutCalls()).toBe(0);
+    expect(backing.map.size).toBe(0);
+    expect(backing.getAlarm()).toBeNull();
+    expect(registryCalls).toHaveLength(0);
+  });
 });

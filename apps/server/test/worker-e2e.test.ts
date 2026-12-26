@@ -1433,4 +1433,55 @@ describe('full-worker end-to-end integration (index.ts + real LobbyRegistry DO +
       partialSqlite.close();
     }
   });
+
+  it('canonicalizes percent-encoded /parties paths to the same MatchRoom DO and returns empty bodies on HEAD /lobbies/summary 503', async () => {
+    const idSpy = vi.fn((name: string) => name as unknown as DurableObjectId);
+    const partyEnv: Env = {
+      ...env,
+      MatchRoom: {
+        idFromName: idSpy,
+        get: () =>
+          ({
+            fetch: async () => new Response('ok', { status: 200 }),
+          }) as unknown as DurableObjectStub,
+      } as unknown as DurableObjectNamespace,
+    };
+    const ctx = {
+      waitUntil: () => undefined,
+      passThroughOnException: () => undefined,
+    } as unknown as ExecutionContext;
+
+    const r1 = await worker.fetch(
+      new Request('https://worker.test/parties/match-room/%41BCDE', {
+        headers: { 'cf-ray': 'ray-pct-code' },
+      }),
+      partyEnv,
+      ctx,
+    );
+    expect(r1.status).toBe(200);
+    assertHardenedHeaders(r1, 'ray-pct-code');
+
+    const r2 = await worker.fetch(
+      new Request('https://worker.test/parties/%6datch-room/ABCDE', {
+        headers: { 'cf-ray': 'ray-pct-party' },
+      }),
+      partyEnv,
+      ctx,
+    );
+    expect(r2.status).toBe(200);
+    assertHardenedHeaders(r2, 'ray-pct-party');
+    expect(idSpy.mock.calls.map((c) => c[0])).toEqual(['ABCDE', 'ABCDE']);
+
+    const unboundHead = await worker.fetch(
+      new Request('https://worker.test/lobbies/summary', {
+        method: 'HEAD',
+        headers: { 'cf-ray': 'ray-head-sum-503' },
+      }),
+      { ...partyEnv, LobbyRegistry: undefined as unknown as DurableObjectNamespace },
+      ctx,
+    );
+    expect(unboundHead.status).toBe(503);
+    assertHardenedHeaders(unboundHead, 'ray-head-sum-503');
+    expect(await unboundHead.text()).toBe('');
+  });
 });

@@ -578,7 +578,7 @@ describe('worker router (src/index.ts)', () => {
     expect(forbiddenParty.status).toBe(404);
   });
 
-  it('routes valid 5-char match codes to MatchRoom and returns 404 for unknown paths', async () => {
+  it('routes valid 5-char match codes to MatchRoom, canonicalizes percent-encoded /parties segments, and returns 404 for unknown paths', async () => {
     resetPartyConnectRateLimits();
     const env = makeEnv();
     const ok = await worker.fetch(
@@ -588,6 +588,29 @@ describe('worker router (src/index.ts)', () => {
     );
     expect(ok.status).toBe(200);
     expect(await ok.text()).toBe('match-room-ok');
+
+    // Percent-encoded room code must resolve to the SAME canonical DO (`ABCDE`), never a split-brain `%41BCDE` DO.
+    const encodedCode = await worker.fetch(
+      new Request('https://worker.test/parties/match-room/%41BCDE'),
+      env,
+      fakeCtx,
+    );
+    expect(encodedCode.status).toBe(200);
+    expect(await encodedCode.text()).toBe('match-room-ok');
+
+    // Percent-encoded party name must resolve cleanly to `match-room` (never 503).
+    const encodedParty = await worker.fetch(
+      new Request('https://worker.test/parties/%6datch-room/ABCDE'),
+      env,
+      fakeCtx,
+    );
+    expect(encodedParty.status).toBe(200);
+    expect(await encodedParty.text()).toBe('match-room-ok');
+
+    const idCalls = (env.MatchRoom.idFromName as ReturnType<typeof vi.fn>).mock.calls.map(
+      (c) => c[0],
+    );
+    expect(idCalls).toEqual(['ABCDE', 'ABCDE', 'ABCDE']);
 
     const nf = await worker.fetch(new Request('https://worker.test/nope'), env, fakeCtx);
     expect(nf.status).toBe(404);
@@ -1551,6 +1574,33 @@ describe('worker router (src/index.ts)', () => {
       expect(Number(limited.headers.get('Retry-After'))).toBeGreaterThanOrEqual(1);
       expect(limited.headers.get('X-Request-Id')).toBe('ray-sum-429');
       expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('"requestId":"ray-sum-429"'));
+
+      // HEAD /lobbies/summary returns empty body on both 429 and 503 (unbound & throwing).
+      const limitedHead = await worker.fetch(
+        new Request('https://worker.test/lobbies/summary', {
+          method: 'HEAD',
+          headers: { 'CF-Connecting-IP': '198.51.100.88', 'cf-ray': 'ray-sum-429-head' },
+        }),
+        env,
+        fakeCtx,
+      );
+      expect(limitedHead.status).toBe(429);
+      expect(Number(limitedHead.headers.get('Retry-After'))).toBeGreaterThanOrEqual(1);
+      expect(await limitedHead.text()).toBe('');
+
+      const unboundEnv = makeEnv({
+        LobbyRegistry: undefined as unknown as DurableObjectNamespace,
+      });
+      const unboundHead503 = await worker.fetch(
+        new Request('https://worker.test/lobbies/summary', {
+          method: 'HEAD',
+          headers: { 'CF-Connecting-IP': '198.51.100.90' },
+        }),
+        unboundEnv,
+        fakeCtx,
+      );
+      expect(unboundHead503.status).toBe(503);
+      expect(await unboundHead503.text()).toBe('');
     } finally {
       warnSpy.mockRestore();
     }
