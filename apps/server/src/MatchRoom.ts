@@ -33,6 +33,12 @@ interface ConnState {
 interface StoredRoom extends MatchSessionSnapshot {
   /** Match code, so an alarm can name a cold room before a request or socket does. */
   room?: string;
+  /** Last known game/grace alarm deadline from `MatchSession`, restored across hibernation. */
+  sessionAlarmDeadline?: number;
+  /** Deterministic key of the last completed hand already written to D1. */
+  lastRecordedHandKey?: string;
+  /** Deterministic key of the last completed east/full match already written to D1. */
+  lastRecordedMatchKey?: string;
 }
 
 /** `LobbyRegistry` calls failing in a row. Stored, because idle rooms hibernate between retries. */
@@ -92,7 +98,12 @@ export class MatchRoom extends Server {
   private lastSummarySentAt = 0;
   private lobbyRetry: LobbyRetry | null = null;
   private lastPersistedRevision = -1;
+  private lastPersistedAlarmDeadline: number | null = null;
+  private lastPersistedHandKey: string | null = null;
+  private lastPersistedMatchKey: string | null = null;
   private sessionAlarmDeadline: number | null = null;
+  private armedAlarmDeadline: number | null = null;
+  private lastLobbySyncDeadline: number | null = null;
   private lastRecordedHandKey: string | null = null;
   private lastRecordedMatchKey: string | null = null;
   private generalBuckets = new Map<string, TokenBucket>();
@@ -121,8 +132,20 @@ export class MatchRoom extends Server {
     if (snap) {
       this.session.restore(snap);
       this.lastPersistedRevision = this.session.getStateRevision();
+      this.sessionAlarmDeadline =
+        typeof snap.sessionAlarmDeadline === 'number' && Number.isFinite(snap.sessionAlarmDeadline)
+          ? snap.sessionAlarmDeadline
+          : null;
+      this.lastRecordedHandKey =
+        typeof snap.lastRecordedHandKey === 'string' ? snap.lastRecordedHandKey : null;
+      this.lastRecordedMatchKey =
+        typeof snap.lastRecordedMatchKey === 'string' ? snap.lastRecordedMatchKey : null;
+      this.lastPersistedAlarmDeadline = this.sessionAlarmDeadline;
+      this.lastPersistedHandKey = this.lastRecordedHandKey;
+      this.lastPersistedMatchKey = this.lastRecordedMatchKey;
     }
     this.lobbyRetry = (await this.ctx?.storage?.get<LobbyRetry>(LOBBY_RETRY_KEY)) ?? null;
+    this.lastLobbySyncDeadline = this.lobbyRetry?.at ?? null;
     const live: LiveConnectionInfo[] = [];
     const liveIds = new Set<string>();
     for (const conn of this.getConnections<ConnState>()) {
@@ -283,8 +306,9 @@ export class MatchRoom extends Server {
 
   override async onAlarm(): Promise<void> {
     this.sessionAlarmDeadline = null;
+    this.armedAlarmDeadline = null;
     this.pruneStaleBuckets();
-    await this.dispatch(this.session.fireAlarm(Date.now()));
+    await this.dispatch(this.session.fireAlarm(Date.now()), { fromAlarm: true });
   }
 
   /** Read-only count of active per-socket rate-limit buckets (for diagnostics & tests). */
@@ -358,7 +382,8 @@ export class MatchRoom extends Server {
     }
   }
 
-  private async dispatch(outs: Outbound[]): Promise<void> {
+  private async dispatch(outs: Outbound[], opts?: { fromAlarm?: boolean }): Promise<void> {
+    let sessionAlarmMutated = false;
     for (const out of outs) {
       switch (out.kind) {
         case 'sendTo': {
@@ -383,24 +408,58 @@ export class MatchRoom extends Server {
         }
         case 'scheduleAlarm':
           this.sessionAlarmDeadline = out.deadlineMs;
-          if (this.ctx?.storage?.setAlarm) await this.ctx.storage.setAlarm(out.deadlineMs);
+          sessionAlarmMutated = true;
           break;
         case 'clearAlarm':
           this.sessionAlarmDeadline = null;
-          if (this.ctx?.storage?.deleteAlarm) await this.ctx.storage.deleteAlarm();
+          sessionAlarmMutated = true;
           break;
       }
     }
-    await this.persist();
+    if (!this.session.getDiagnostics().hasPendingAlarm) {
+      this.sessionAlarmDeadline = null;
+    }
+    this.clearStaleRecordedKeys();
+    const dissolved = await this.persist();
+    if (dissolved) return;
     await this.recordAuthoritativeHandStats();
     await this.recordAuthoritativeMatchSummary();
-    await this.scheduleLobbySync(await this.syncLobbyRegistry());
+    if (this.hasUnpersistedRecordedKeys()) {
+      await this.persist();
+    }
+    await this.reconcileAlarm(await this.syncLobbyRegistry(), {
+      sessionAlarmMutated,
+      fromAlarm: opts?.fromAlarm === true,
+    });
   }
 
-  private async persist(): Promise<void> {
+  private clearStaleRecordedKeys(): void {
+    const state = this.session.getState();
+    if (state.phase !== 'resolved' || !state.lastResult) {
+      this.lastRecordedHandKey = null;
+    }
+    const summary = this.session.getMatchSummary();
+    if (!summary || (summary.matchLength !== 'east' && summary.matchLength !== 'full')) {
+      this.lastRecordedMatchKey = null;
+    }
+  }
+
+  private hasUnpersistedRecordedKeys(): boolean {
+    return (
+      this.lastRecordedHandKey !== this.lastPersistedHandKey ||
+      this.lastRecordedMatchKey !== this.lastPersistedMatchKey
+    );
+  }
+
+  private async persist(): Promise<boolean> {
     if (this.session.isDissolved() && !this.hasAnyConnection()) {
       this.sessionAlarmDeadline = null;
+      this.armedAlarmDeadline = null;
+      this.lastLobbySyncDeadline = null;
       this.lastPersistedRevision = -1;
+      this.lastPersistedAlarmDeadline = null;
+      this.lastPersistedHandKey = null;
+      this.lastPersistedMatchKey = null;
       this.lastRecordedHandKey = null;
       this.lastRecordedMatchKey = null;
       this.generalBuckets.clear();
@@ -421,18 +480,37 @@ export class MatchRoom extends Server {
         await this.ctx.storage.delete(STORAGE_KEY);
       }
       await this.unregisterFromLobbyRegistry();
-      return;
+      return true;
     }
     const rev = this.session.getStateRevision();
-    if (rev === this.lastPersistedRevision) return;
+    if (
+      rev === this.lastPersistedRevision &&
+      this.sessionAlarmDeadline === this.lastPersistedAlarmDeadline &&
+      !this.hasUnpersistedRecordedKeys()
+    ) {
+      return false;
+    }
     if (this.ctx?.storage?.put) {
       const stored: StoredRoom = {
         ...this.session.snapshot(),
         ...(this.code !== null ? { room: this.code } : {}),
+        ...(this.sessionAlarmDeadline !== null
+          ? { sessionAlarmDeadline: this.sessionAlarmDeadline }
+          : {}),
+        ...(this.lastRecordedHandKey !== null
+          ? { lastRecordedHandKey: this.lastRecordedHandKey }
+          : {}),
+        ...(this.lastRecordedMatchKey !== null
+          ? { lastRecordedMatchKey: this.lastRecordedMatchKey }
+          : {}),
       };
       await this.ctx.storage.put(STORAGE_KEY, stored);
       this.lastPersistedRevision = rev;
+      this.lastPersistedAlarmDeadline = this.sessionAlarmDeadline;
+      this.lastPersistedHandKey = this.lastRecordedHandKey;
+      this.lastPersistedMatchKey = this.lastRecordedMatchKey;
     }
+    return false;
   }
 
   /**
@@ -453,10 +531,7 @@ export class MatchRoom extends Server {
 
     const env = this.env as MatchRoomEnv | undefined;
     const db = env?.STATS ?? env?.STATS_DB;
-    if (!db) {
-      this.lastRecordedHandKey = handKey;
-      return;
-    }
+    if (!db) return;
 
     const now = Date.now();
     const day = dayOf(now);
@@ -532,10 +607,7 @@ export class MatchRoom extends Server {
 
     const env = this.env as MatchRoomEnv | undefined;
     const db = env?.STATS ?? env?.STATS_DB;
-    if (!db) {
-      this.lastRecordedMatchKey = matchKey;
-      return;
-    }
+    if (!db) return;
 
     const now = Date.now();
     const day = dayOf(now);
@@ -651,11 +723,60 @@ export class MatchRoom extends Server {
     return payload === null ? null : now + LOBBY_HEARTBEAT_MS;
   }
 
-  /** Arm an alarm for the next registry call, unless a game or grace alarm comes first. */
-  private async scheduleLobbySync(dueAt: number | null): Promise<void> {
-    if (dueAt === null || !this.ctx?.storage?.setAlarm) return;
-    if (this.sessionAlarmDeadline !== null && this.sessionAlarmDeadline <= dueAt) return;
-    await this.ctx.storage.setAlarm(dueAt);
+  private async getStoredAlarm(): Promise<number | null> {
+    if (typeof this.ctx?.storage?.getAlarm === 'function') {
+      const existing = await this.ctx.storage.getAlarm();
+      return typeof existing === 'number' && Number.isFinite(existing) ? existing : null;
+    }
+    return this.armedAlarmDeadline;
+  }
+
+  /**
+   * Authoritatively reconcile the DO's single alarm slot across the session's
+   * game/grace deadline, the next `LobbyRegistry` heartbeat/retry deadline,
+   * and any existing alarm already armed in DO storage.
+   */
+  private async reconcileAlarm(
+    lobbyDueAt: number | null,
+    opts: { sessionAlarmMutated: boolean; fromAlarm: boolean },
+  ): Promise<void> {
+    const existingAlarm = await this.getStoredAlarm();
+
+    let desired: number | null = null;
+    if (this.sessionAlarmDeadline !== null && lobbyDueAt !== null) {
+      desired = Math.min(this.sessionAlarmDeadline, lobbyDueAt);
+    } else {
+      desired = this.sessionAlarmDeadline ?? lobbyDueAt;
+    }
+
+    // When the session did not explicitly schedule or clear an alarm on this
+    // dispatch, never allow a later lobby heartbeat to push back an earlier
+    // alarm already armed in DO storage (unless that earlier alarm was our own
+    // previous lobby sync/retry alarm that is now being superseded).
+    if (
+      !opts.sessionAlarmMutated &&
+      !opts.fromAlarm &&
+      existingAlarm !== null &&
+      existingAlarm !== this.lastLobbySyncDeadline &&
+      (desired === null || existingAlarm < desired)
+    ) {
+      desired = existingAlarm;
+    }
+
+    this.lastLobbySyncDeadline = lobbyDueAt;
+
+    if (desired === null) {
+      if (existingAlarm !== null || opts.sessionAlarmMutated || opts.fromAlarm) {
+        if (this.ctx?.storage?.deleteAlarm) await this.ctx.storage.deleteAlarm();
+      }
+      this.armedAlarmDeadline = null;
+      return;
+    }
+
+    if ((opts.fromAlarm || existingAlarm !== desired) && this.ctx?.storage?.setAlarm) {
+      await this.ctx.storage.setAlarm(desired);
+    }
+    this.armedAlarmDeadline = desired;
   }
 
   private async unregisterFromLobbyRegistry(): Promise<void> {
