@@ -486,4 +486,54 @@ describe('stats aggregation', () => {
     expect(res304.headers.get('Cache-Control')).toBe('public, max-age=30');
     expect(await res304.text()).toBe('');
   });
+
+  it('counts delta-v1 replays in /stats/summary via prefix match without full-blob json_valid or json_extract', async () => {
+    sqlite.exec(readFileSync(resolve(MIGRATIONS_DIR, '0003_replays.sql'), 'utf8'));
+    const now = Date.now();
+    sqlite
+      .prepare(
+        'INSERT INTO replays (id, created_at, size_bytes, title, payload, views) VALUES (?, ?, ?, ?, ?, ?)',
+      )
+      .run(
+        'DeltaPref1',
+        now,
+        200,
+        'Delta',
+        JSON.stringify({ version: 1, encoding: 'delta-v1', record: { header: {} } }),
+        1,
+      );
+    sqlite
+      .prepare(
+        'INSERT INTO replays (id, created_at, size_bytes, title, payload, views) VALUES (?, ?, ?, ?, ?, ?)',
+      )
+      .run(
+        'FullPref02',
+        now,
+        300,
+        'Full',
+        JSON.stringify({
+          version: 1,
+          record: { header: { matchCode: 'ABCDE' }, note: '{"encoding":"delta-v1"}' },
+        }),
+        2,
+      );
+
+    const seenSql = [];
+    const spyingEnv = {
+      STATS: {
+        prepare: (sql) => {
+          seenSql.push(sql);
+          return env.STATS.prepare(sql);
+        },
+        batch: (stmts) => env.STATS.batch(stmts),
+      },
+    };
+    resetStatsSummaryCache();
+    const summary = await getSummary(spyingEnv, 7);
+    expect(summary).toMatchObject({ totalReplays: 2, deltaReplays: 1 });
+    const replayQuery = seenSql.find((q) => q.includes('FROM replays'));
+    expect(replayQuery).toBeDefined();
+    expect(replayQuery).toContain('SUBSTR(payload, 1, 96)');
+    expect(replayQuery).not.toMatch(/json_valid|json_extract/i);
+  });
 });

@@ -515,7 +515,7 @@ async function summary(
           `SELECT COUNT(*) AS totalReplays,
                   COALESCE(SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), 0) AS recentReplays,
                   COALESCE(SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), 0) AS replaysLast7d,
-                  COALESCE(SUM(CASE WHEN json_valid(payload) AND json_extract(payload, '$.encoding') = 'delta-v1' THEN 1 ELSE 0 END), 0) AS deltaReplays,
+                  COALESCE(SUM(CASE WHEN SUBSTR(payload, 1, 96) LIKE '%"encoding":"delta-v1"%' THEN 1 ELSE 0 END), 0) AS deltaReplays,
                   COALESCE(SUM(views), 0) AS totalReplayViews,
                   COALESCE(SUM(size_bytes), 0) AS totalReplayBytes,
                   COALESCE(CAST(ROUND(AVG(size_bytes)) AS INTEGER), 0) AS avgReplayBytes
