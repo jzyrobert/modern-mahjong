@@ -117,6 +117,10 @@ export interface MessageCatalog {
   menuScoringRulesHint: string;
   menuLeaveMatch: string;
   menuLeaveMatchHint: string;
+  confirmLeaveMatchTitle: string;
+  confirmLeaveMatchBody: string;
+  confirmLeaveMatchStay: string;
+  confirmLeaveMatchConfirm: string;
   // Result panel
   youWin: string;
   winsSuffix: string;
@@ -638,6 +642,11 @@ const EN: MessageCatalog = {
   menuScoringRulesHint: 'Hong Kong faan table with examples',
   menuLeaveMatch: 'Leave match',
   menuLeaveMatchHint: 'Return to the main lobby',
+  confirmLeaveMatchTitle: 'Leave current match?',
+  confirmLeaveMatchBody:
+    'A match is still in progress. Leaving now will abandon your current hand.',
+  confirmLeaveMatchStay: 'Stay',
+  confirmLeaveMatchConfirm: 'Leave match',
   youWin: 'You win!',
   winsSuffix: 'wins!',
   drawnWallEmpty: 'Drawn — wall empty',
@@ -1158,6 +1167,10 @@ const ZH_HK: MessageCatalog = {
   menuScoringRulesHint: '香港麻雀番種與例牌',
   menuLeaveMatch: '離開對局',
   menuLeaveMatchHint: '返回主大廳',
+  confirmLeaveMatchTitle: '離開目前對局？',
+  confirmLeaveMatchBody: '目前仍有進行中的對局，現在離開將會放棄這局牌。',
+  confirmLeaveMatchStay: '留低',
+  confirmLeaveMatchConfirm: '離開對局',
   youWin: '你食糊了！',
   winsSuffix: '食糊！',
   drawnWallEmpty: '流局 — 牌牆已盡',
@@ -1653,6 +1666,10 @@ const ZH_HANS: MessageCatalog = {
   menuScoringRulesHint: '港式麻将番种与示例',
   menuLeaveMatch: '离开对局',
   menuLeaveMatchHint: '返回主大厅',
+  confirmLeaveMatchTitle: '离开当前对局？',
+  confirmLeaveMatchBody: '当前仍有进行中的对局，现在离开将会放弃这局牌。',
+  confirmLeaveMatchStay: '留下',
+  confirmLeaveMatchConfirm: '离开对局',
   youWin: '你和牌了！',
   winsSuffix: '和牌！',
   drawnWallEmpty: '流局 — 牌墙已空',

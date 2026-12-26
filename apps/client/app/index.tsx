@@ -1,9 +1,12 @@
+import { parseInviteQuery } from '@/src/net/invite-url';
 import { matchUrlFor } from '@/src/net/join-info';
 import { useTransport } from '@/src/net/transport-context';
 import { useGame } from '@/src/state/game';
 import { Lobby } from '@/src/ui/menu/Lobby';
+import { hasActiveMatchToConfirm } from '@/src/ui/menu/activeMatch';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect } from 'react';
+import { Platform } from 'react-native';
 
 /**
  * Root route. The lobby renders here while no transport is open. Once a
@@ -20,11 +23,20 @@ import { useCallback, useEffect } from 'react';
 export default function Index() {
   const router = useRouter();
   const live = useGame((s) => s.state !== null);
-  const matchUrl = matchUrlFor(useTransport().joinInfo);
+  const { joinInfo, matchCode } = useTransport();
+  const matchUrl = matchUrlFor(joinInfo);
 
   const openMatch = useCallback(() => {
-    if (live) router.dismissTo(matchUrl);
-  }, [live, matchUrl, router]);
+    if (!live) return;
+    const invite =
+      Platform.OS === 'web' && typeof window !== 'undefined'
+        ? parseInviteQuery(window.location.search)
+        : null;
+    if (invite && invite.code !== matchCode && hasActiveMatchToConfirm()) {
+      return;
+    }
+    router.dismissTo(matchUrl);
+  }, [live, matchCode, matchUrl, router]);
   // When it starts, over any screen opened while the server was answering.
   useEffect(() => openMatch(), [openMatch]);
   // When the player comes back to the lobby during a match.
