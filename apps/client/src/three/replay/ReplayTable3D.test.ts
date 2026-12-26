@@ -6,8 +6,19 @@ import type { SceneContext, SceneHandle, SceneHostProps } from '../core/SceneHos
 import type { TableScene } from '../table/TableScene';
 import { ReplayTable3D } from './ReplayTable3D';
 
-const hostLog: { rebuildKeys: (string | undefined)[]; builds: number } = {
+const windowDims = { width: 1280, height: 720 };
+
+vi.mock('react-native', () => ({
+  useWindowDimensions: () => windowDims,
+}));
+
+const hostLog: {
+  rebuildKeys: (string | undefined)[];
+  maxDprs: (number | undefined)[];
+  builds: number;
+} = {
   rebuildKeys: [],
+  maxDprs: [],
   builds: 0,
 };
 
@@ -26,7 +37,8 @@ const releaseSpy = vi.fn((..._args: unknown[]) => {});
 vi.mock('../core/SceneHost', () => ({
   SceneHost: (props: SceneHostProps) => {
     hostLog.rebuildKeys.push(props.rebuildKey);
-    // Mimic SceneHost's rebuildKey dependency contract.
+    hostLog.maxDprs.push(props.maxDpr);
+    // Mimic SceneHost's rebuildKey dependency contract (maxDpr does not rebuild).
     // biome-ignore lint/correctness/useExhaustiveDependencies: test double
     useEffect(() => {
       hostLog.builds++;
@@ -65,7 +77,10 @@ let root: DomRoot;
 let container: HTMLElement;
 
 beforeEach(async () => {
+  windowDims.width = 1280;
+  windowDims.height = 720;
   hostLog.rebuildKeys = [];
+  hostLog.maxDprs = [];
   hostLog.builds = 0;
   acquireSpy.mockClear();
   releaseSpy.mockClear();
@@ -119,5 +134,31 @@ describe('ReplayTable3D skin toggles', () => {
     expect(releaseSpy).not.toHaveBeenCalled();
     expect(hostLog.rebuildKeys.every((k) => k === 'replay')).toBe(true);
     expect(fakeScene.setSkins).toHaveBeenCalledWith('ocean', 'plum');
+  });
+
+  test('derives maxDpr from useWindowDimensions and updates across rotation without rebuilding', async () => {
+    windowDims.width = 390;
+    windowDims.height = 844;
+    const props = {
+      state: emptyState(),
+      me: 0 as const,
+      revealAll: false,
+      concealOwn: false,
+      drawnTileId: null,
+      latestDiscardId: null,
+      topInset: 0,
+    };
+
+    await act(async () => root.render(createElement(ReplayTable3D, props)));
+    expect(hostLog.builds).toBe(1);
+    expect(hostLog.maxDprs.at(-1)).toBe(2);
+
+    // Rotate to phone landscape: maxDpr clears while SceneHost keeps its build.
+    windowDims.width = 844;
+    windowDims.height = 390;
+    await act(async () => root.render(createElement(ReplayTable3D, { ...props })));
+    expect(hostLog.builds).toBe(1);
+    expect(releaseSpy).not.toHaveBeenCalled();
+    expect(hostLog.maxDprs.at(-1)).toBeUndefined();
   });
 });

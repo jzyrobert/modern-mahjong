@@ -378,12 +378,17 @@ export function SceneHost({
   poolKey,
 }: SceneHostProps) {
   const hostRef = useRef<HTMLDivElement>(null);
+  const runtimeRef = useRef<Runtime | null>(null);
   const buildRef = useRef(build);
   buildRef.current = build;
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
   const onFatalRef = useRef(onFatal);
   onFatalRef.current = onFatal;
+  const maxDprRef = useRef(maxDpr);
+  maxDprRef.current = maxDpr;
+  const minDprRef = useRef(minDpr);
+  minDprRef.current = minDpr;
   const [veil, setVeil] = useState<'loading' | 'restoring' | null>('loading');
   const { m } = useI18n();
   const qualitySetting = useGame((s) => s.settings.quality);
@@ -438,9 +443,10 @@ export function SceneHost({
     const runtime = rt;
     let disposed = false;
 
+    runtimeRef.current = runtime;
     runtime.host = host;
-    runtime.maxDpr = maxDpr;
-    runtime.minDpr = minDpr;
+    runtime.maxDpr = maxDprRef.current;
+    runtime.minDpr = minDprRef.current;
     runtime.build = (ctx) => buildRef.current(ctx);
     runtime.onReady = () => {
       if (!disposed) onReadyRef.current?.();
@@ -473,6 +479,7 @@ export function SceneHost({
 
     return () => {
       disposed = true;
+      if (runtimeRef.current === runtime) runtimeRef.current = null;
       ro.disconnect();
       window.removeEventListener('resize', onResize);
       runtime.loop.stop();
@@ -494,7 +501,18 @@ export function SceneHost({
         destroyRuntime(runtime);
       }
     };
-  }, [rebuildKey, qualitySetting, animations, transparent, clearColor, maxDpr, minDpr, poolKey]);
+  }, [rebuildKey, qualitySetting, animations, transparent, clearColor, poolKey]);
+
+  // Update DPR clamps in place when viewport orientation changes so rotating
+  // a phone adjusts pixel ratio without tearing down and re-dealing the scene.
+  useEffect(() => {
+    const runtime = runtimeRef.current;
+    if (!runtime) return;
+    if (runtime.maxDpr === maxDpr && runtime.minDpr === minDpr) return;
+    runtime.maxDpr = maxDpr;
+    runtime.minDpr = minDpr;
+    applySize(runtime);
+  }, [maxDpr, minDpr]);
 
   return (
     <div

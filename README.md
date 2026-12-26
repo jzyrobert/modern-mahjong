@@ -46,8 +46,12 @@ packages/
                   # decomposition fuzz (`wave22-multi-rule-fuzz.test.ts`), rare
                   # situational/9-way/13-way/4-kong invariants
                   # (`situational-edge.test.ts`), lossless frame-delta replay codec (`encodeFrameDeltas` /
-                  # `decodeFrameDeltas` / non-throwing `validateCompactFrameStream`
-                  # in `replay-codec.ts`, 15×–40× byte savings), tactical puzzles &
+                  # `decodeFrameDeltas` / single-pass non-throwing
+                  # `validateCompactFrameStream` in `replay-codec.ts`,
+                  # 15×–40× byte savings), dominant-memoized flush DFS in
+                  # `decomposition.ts`, claim/discard tile-accounting fixes
+                  # across `analysis.ts`/`heuristic.ts`/`coaching.ts`,
+                  # blunder-retaining `highlights.ts`, tactical puzzles &
                   # skill drills (generateTacticalPuzzle incl. claim-or-pass with
                   # exposed-`gang` scenario, `generatePatternQuiz` scoring quizzes,
                   # 365-day diversity audit, `PuzzleDifficulty` tiers &
@@ -64,7 +68,8 @@ packages/
                   # `CLOUD_REPLAY_SORTS` (`recent`/`views`/`faan`),
                   # `cloudReplayMetaResponseSchema`,
                   # `cloudReplayDeleteResponseSchema` (optional `deleteToken`), &
-                  # compact `delta-v1` replay upload schema (`encoding`,
+                  # compact `delta-v1` replay upload schema (hardened
+                  # validation & faan/hands clamps, `encoding`,
                   # `summary`, `compactFrames`), strict zod schemas
                   # (`clientMessageSchema`, `serverMessageSchema`) & bidirectional
                   # compile-time type-parity audit (`protocol.test.ts`)
@@ -98,7 +103,10 @@ apps/
                   # bounded per-socket rate-limit hygiene +
                   # in-memory `MatchRoom.getRoomMetrics()` operational counters +
                   # structured `MatchSession.getDiagnostics()` lifecycle logs,
-                  # authoritative match-complete D1 telemetry, unified `http.ts`
+                  # authoritative match-complete D1 telemetry, hardened
+                  # grace/lobby sync/D1 snapshots/DO storage & `/parties`
+                  # routing (`MatchRoom.ts`, `index.ts`), `STATS_DB`
+                  # parity (`stats.ts`), unified `http.ts`
                   # security/CORS/`X-Request-Id`/URL-normalization & malformed
                   # percent-encoding middleware, bounded-memory
                   # `SlidingWindowLimiter`, rate-limited `/parties/match-room/:code`
@@ -145,8 +153,13 @@ apps/
                   # Cantonese unless explicitly overridden), opt-in high-contrast
                   # corner-index `tileAssist`, active-match leave confirmation
                   # (`useConfirmLeaveMatch` + `ConfirmLeaveMatchModal` across all
-                  # lobby entry points, clearing stale `?join=`/`?spectate=` on
-                  # Stay), single-row `<700px` landscape
+                  # lobby entry points, clearing stale `?join=`/`?spectate=`
+                  # incl. `#hash`-relocated invite params via `invite-url.ts` on
+                  # Stay), Classic `ResultPanel` `inert` focus containment,
+                  # `ShuffleOverlay`/audio resilience, transport close/heartbeat
+                  # cleanup, `quickMatch` race & corrupted-locale guards,
+                  # tutorial `cancelledRef`/modal `CompletionPrompt` &
+                  # dead-wall kong guard, single-row `<700px` landscape
                   # classic 14-tile hand fit (`handFit.ts`), post-restart
                   # tutorial card-shift guard (`src/ui/tutorial/session.ts`),
                   # hermetic Playwright worker stubs (`e2e/_helpers.ts`),
@@ -185,7 +198,8 @@ apps/
                   # `/calculator?h=...` deep links with `+ <tile>` & situational
                   # param support, compact notation & 34-tile palette), `/learn`
                   # (3-locale beginner course with `"What's Next"` bridge to
-                  # `/puzzle` & `/calculator`), `/tiles` (pocket tile guide + searchable
+                  # `/puzzle` & `/calculator`), `/tiles` (pocket tile guide with
+                  # mount-scoped print CSS cleanup + searchable
                   # HK scoring patterns reference), `/replays`
                   # (Local + Community shared replays browser with Mode & Min-Faan
                   # filter chips, total count indicator, `"Load more"` pagination,
@@ -210,8 +224,10 @@ apps/
                   # cap, safe `reactContext`) + mDNS advertise/discover
                   # (NsdManager with Android 14+ `hostAddresses` IPv4-first /
                   # bracketed IPv6 resolution).
-                  # Android Kotlin implementation is complete; iOS is a Swift
-                  # skeleton that throws on `start()`. Autolinked
+                  # Android Kotlin implementation (concurrency-hardened,
+                  # `wsPath`-enforced, cellular/VPN IP-filtered, no
+                  # head-of-line blocking) is complete; iOS is a Swift
+                  # skeleton gated unavailable that throws on `start()`. Autolinked
                   # into every native build via `package.json`.
 ```
 

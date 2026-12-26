@@ -215,3 +215,61 @@ test('webglcontextlost stops the loop and webglcontextrestored presizes, rebuild
   expect(rendererSpies.render).toHaveBeenCalledTimes(rendersBefore + 1);
   expect(veil()).toBeNull();
 });
+
+test('changing maxDpr/minDpr updates pixel ratio in place without tearing down or rebuilding the scene', async () => {
+  useGame.setState((s) => ({ settings: { ...s.settings, quality: 'low' } }));
+  const hostWidth = 390;
+  const hostHeight = 844;
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => hostWidth);
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => hostHeight);
+  vi.stubGlobal('devicePixelRatio', 3);
+
+  let builds = 0;
+  let disposes = 0;
+  let lastCtx: SceneContext | null = null;
+  const resizeCalls: [number, number][] = [];
+
+  const build = (ctx: SceneContext) => {
+    builds++;
+    lastCtx = ctx;
+    return {
+      resize: (w: number, h: number) => {
+        resizeCalls.push([w, h]);
+      },
+      dispose: () => {
+        disposes++;
+      },
+    };
+  };
+
+  const initialCamera = { position: [0, 1, 1], target: [0, 0, 0], fov: 30 } as never;
+  await act(async () => root.render(createElement(SceneHost, { build, initialCamera, maxDpr: 2 })));
+  expect(builds).toBe(1);
+  expect(disposes).toBe(0);
+  expect(lastCtx!.renderer.getPixelRatio()).toBe(2);
+
+  await frame();
+  rendererSpies.setSize.mockClear();
+  rendererSpies.render.mockClear();
+  resizeCalls.length = 0;
+
+  // Simulate rotating portrait -> landscape: maxDpr drops from 2 to undefined (low tier cap = 1.5).
+  await act(async () => root.render(createElement(SceneHost, { build, initialCamera })));
+
+  expect(builds).toBe(1);
+  expect(disposes).toBe(0);
+  expect(lastCtx!.renderer.getPixelRatio()).toBe(1.5);
+  expect(rendererSpies.setSize).toHaveBeenCalledWith(hostWidth, hostHeight, false);
+  expect(resizeCalls).toEqual([[hostWidth, hostHeight]]);
+  expect(rendererSpies.render).toHaveBeenCalledTimes(1);
+
+  // Changing minDpr also updates in place without rebuilding.
+  rendererSpies.setSize.mockClear();
+  await act(async () =>
+    root.render(createElement(SceneHost, { build, initialCamera, minDpr: 2, maxDpr: 2 })),
+  );
+  expect(builds).toBe(1);
+  expect(disposes).toBe(0);
+  expect(lastCtx!.renderer.getPixelRatio()).toBe(2);
+  expect(rendererSpies.setSize).toHaveBeenCalledWith(hostWidth, hostHeight, false);
+});
