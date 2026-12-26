@@ -3,7 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useGame } from '../state/game';
 import { useFadeInOut, usePulse } from './animations';
 
-const rn = vi.hoisted(() => ({ osReducesMotion: false, loops: 0, fades: 0 }));
+type FadeCallback = (result?: { finished: boolean }) => void;
+
+const rn = vi.hoisted(() => ({
+  osReducesMotion: false,
+  loops: 0,
+  fades: 0,
+  lastFadeCallback: undefined as FadeCallback | undefined,
+}));
 
 vi.mock('react-native', () => ({
   Animated: {
@@ -14,7 +21,12 @@ vi.mock('react-native', () => ({
       }
       stopAnimation() {}
     },
-    timing: () => ({ start: () => rn.fades++ }),
+    timing: () => ({
+      start: (cb?: FadeCallback) => {
+        rn.fades++;
+        rn.lastFadeCallback = cb;
+      },
+    }),
     sequence: vi.fn(),
     loop: () => ({ start: () => rn.loops++, stop: () => rn.loops-- }),
   },
@@ -32,6 +44,7 @@ beforeEach(async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   rn.osReducesMotion = false;
   rn.fades = 0;
+  rn.lastFadeCallback = undefined;
   useGame.getState().setSettings({ animations: true });
   const dom = (await import('react-dom/client' as string)) as {
     createRoot(container: Element): typeof root;
@@ -104,5 +117,41 @@ describe('useFadeInOut on native', () => {
     expect(overlay.fade.current).toBe(0);
     expect(closed).toHaveBeenCalledOnce();
     expect(rn.fades).toBe(0);
+  });
+
+  it('does not call onComplete when fadeOut is interrupted', async () => {
+    await open();
+    const closed = vi.fn();
+    overlay.fadeOut(closed);
+    rn.lastFadeCallback?.({ finished: false });
+    expect(closed).not.toHaveBeenCalled();
+  });
+
+  it('calls onComplete when fadeOut finishes or when a mock invokes start callback with no args', async () => {
+    await open();
+    const finished = vi.fn();
+    overlay.fadeOut(finished);
+    rn.lastFadeCallback?.({ finished: true });
+    expect(finished).toHaveBeenCalledOnce();
+
+    const noArg = vi.fn();
+    overlay.fadeOut(noArg);
+    rn.lastFadeCallback?.();
+    expect(noArg).toHaveBeenCalledOnce();
+  });
+
+  it('does not call onComplete after unmount', async () => {
+    await open();
+    const closed = vi.fn();
+    overlay.fadeOut(closed);
+    const cb = rn.lastFadeCallback;
+    await act(async () => root.unmount());
+    cb?.({ finished: true });
+    expect(closed).not.toHaveBeenCalled();
+    // Re-create root so afterEach unmount stays balanced.
+    const dom = (await import('react-dom/client' as string)) as {
+      createRoot(container: Element): typeof root;
+    };
+    root = dom.createRoot(document.createElement('div'));
   });
 });

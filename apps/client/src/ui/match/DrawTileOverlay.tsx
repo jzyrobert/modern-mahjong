@@ -109,10 +109,8 @@ export function DrawTileOverlay() {
     const isNewDraw = seq !== lastSeq.current;
 
     if (reducedMotion) {
-      if (isNewDraw) {
-        lastSeq.current = seq;
-        clear();
-      }
+      lastSeq.current = seq;
+      clear();
       return;
     }
 

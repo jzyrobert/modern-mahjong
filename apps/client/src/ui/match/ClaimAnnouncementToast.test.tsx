@@ -7,9 +7,11 @@ import { ClaimAnnouncementToast } from './ClaimAnnouncementToast';
 interface FakeTimingRecord {
   toValue: number;
   duration: number;
-  start: (cb?: (result: { finished: boolean }) => void) => void;
+  start: (cb?: (result?: { finished: boolean }) => void) => void;
   stop: () => void;
   finish: () => void;
+  interrupt: () => void;
+  forceFinish: (result?: { finished: boolean }) => void;
   stopped: boolean;
 }
 
@@ -39,7 +41,7 @@ vi.mock('react-native', () => {
       <div data-testid="toast-card">{children}</div>
     ),
     timing: (val: FakeValue, config: { toValue: number; duration: number }) => {
-      let cb: ((result: { finished: boolean }) => void) | undefined;
+      let cb: ((result?: { finished: boolean }) => void) | undefined;
       const rec: FakeTimingRecord = {
         toValue: config.toValue,
         duration: config.duration,
@@ -54,6 +56,13 @@ vi.mock('react-native', () => {
           if (rec.stopped) return;
           val.value = config.toValue;
           cb?.({ finished: true });
+        },
+        interrupt: () => {
+          rec.stopped = true;
+          cb?.({ finished: false });
+        },
+        forceFinish: (result) => {
+          cb?.(result);
         },
       };
       animMock.timings.push(rec);
@@ -188,6 +197,44 @@ describe('ClaimAnnouncementToast reduced motion', () => {
       vi.advanceTimersByTime(2_200);
     });
     expect(animMock.setValueCalls).toEqual([1, 0]);
+    expect(host.querySelector('[data-testid="toast-card"]')).toBeNull();
+  });
+
+  it('keeps the new toast visible on back-to-back triggers even if old fade-out callback fires', async () => {
+    await act(async () => {
+      root.render(<ClaimAnnouncementToast />);
+    });
+    await act(async () => {
+      useGame.setState({ claimAnnouncement: { seq: 10, seat: 1, kind: 'peng' } });
+    });
+    await act(async () => animMock.timings[0]?.finish());
+    await act(async () => {
+      vi.advanceTimersByTime(2_200);
+    });
+    const oldFadeOut = animMock.timings[1];
+    expect(oldFadeOut).toMatchObject({ toValue: 0, duration: 220 });
+
+    // New claim arrives while old fade-out is still in flight.
+    await act(async () => {
+      useGame.setState({ claimAnnouncement: { seq: 11, seat: 2, kind: 'chi' } });
+    });
+    expect(oldFadeOut?.stopped).toBe(true);
+    expect(host.querySelector('[data-testid="toast-card"]')).not.toBeNull();
+
+    // Even if RN delivers both an interrupted callback and a stale finished callback, the new toast stays up.
+    await act(async () => {
+      oldFadeOut?.interrupt();
+      oldFadeOut?.forceFinish({ finished: true });
+    });
+    expect(host.querySelector('[data-testid="toast-card"]')).not.toBeNull();
+    expect(host.textContent).toContain('CHI');
+
+    // New toast finishes its full fade-in + duration + fade-out cycle cleanly.
+    await act(async () => animMock.timings[2]?.finish());
+    await act(async () => {
+      vi.advanceTimersByTime(2_200);
+    });
+    await act(async () => animMock.timings[3]?.forceFinish(undefined));
     expect(host.querySelector('[data-testid="toast-card"]')).toBeNull();
   });
 });
