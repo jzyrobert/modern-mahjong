@@ -77,6 +77,8 @@ td.barcell { width: 40%; }
 (function () {
   var app = document.getElementById('app');
   var state = { days: 30, metric: 'hands', data: null };
+  var loadSeq = 0;
+  var loadController = null;
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -97,13 +99,31 @@ td.barcell { width: 40%; }
   }
 
   function load() {
-    fetch('/stats/summary?days=' + state.days)
+    var seq = ++loadSeq;
+    if (loadController) {
+      loadController.abort();
+      loadController = null;
+    }
+    var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    loadController = controller;
+    var url = '/stats/summary?days=' + state.days;
+    var req = controller ? fetch(url, { signal: controller.signal }) : fetch(url);
+    req
       .then(function (r) {
+        if (seq !== loadSeq || (controller && controller.signal.aborted)) return;
         if (!r.ok) throw new Error('Summary failed (' + r.status + ').');
         return r.json();
       })
-      .then(function (d) { state.data = d; render(); })
+      .then(function (d) {
+        if (seq !== loadSeq || (controller && controller.signal.aborted) || d === undefined) return;
+        loadController = null;
+        state.data = d;
+        render();
+      })
       .catch(function (e) {
+        if (seq !== loadSeq || (controller && controller.signal.aborted)) return;
+        if (e && e.name === 'AbortError') return;
+        loadController = null;
         var p = document.createElement('p');
         p.className = 'err';
         p.textContent = e && e.message ? e.message : 'Summary failed.';

@@ -595,8 +595,9 @@ function SecondsInput({ label, disabled, ms, min, max, onCommit }: SecondsInputP
   const commit = () => {
     const parsed = Number(draft);
     const clamped = Number.isFinite(parsed) ? Math.min(max, Math.max(min, parsed)) : min;
-    setDraft(String(clamped));
-    if (clamped * 1000 !== ms) onCommit(clamped * 1000);
+    const roundedMs = Math.round(clamped * 1000);
+    setDraft(String(roundedMs / 1000));
+    if (roundedMs !== ms) onCommit(roundedMs);
   };
 
   return (
