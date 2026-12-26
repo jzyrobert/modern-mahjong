@@ -4,8 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useGame } from '../../state/game';
 import { GlassSheet } from './GlassSheet';
 
+const safeAreaMock = vi.hoisted(() => ({
+  insets: { top: 0, right: 0, bottom: 0, left: 0 },
+}));
+
 vi.mock('react-native-safe-area-context', () => ({
-  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
+  useSafeAreaInsets: () => safeAreaMock.insets,
 }));
 
 vi.mock('react-native', async () => {
@@ -29,9 +33,13 @@ vi.mock('react-native', async () => {
     Platform: { OS: 'web' },
     Pressable: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
     Text: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
-    View: forwardRef<HTMLDivElement, { children?: ReactNode }>(({ children }, ref) => (
-      <div ref={ref}>{children}</div>
-    )),
+    View: forwardRef<HTMLDivElement, { children?: ReactNode; style?: unknown; testID?: string }>(
+      ({ children, style, testID }, ref) => (
+        <div ref={ref} data-testid={testID} data-style={style ? JSON.stringify(style) : undefined}>
+          {children}
+        </div>
+      ),
+    ),
   };
 });
 
@@ -46,6 +54,7 @@ describe('GlassSheet reduced motion', () => {
 
   beforeEach(async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    safeAreaMock.insets = { top: 0, right: 0, bottom: 0, left: 0 };
     useGame.getState().setSettings({ animations: true });
     const { createRoot } = (await import('react-dom/client' as string)) as {
       createRoot: (container: Element) => DomRoot;
@@ -94,5 +103,72 @@ describe('GlassSheet reduced motion', () => {
       );
     });
     expect(host.querySelector('dialog')?.getAttribute('data-animation-type')).toBe('none');
+  });
+
+  it('keeps baseline offsets at zero insets and applies safe-area insets on center and bottom', async () => {
+    const readStyle = (el: Element | null | undefined): Record<string, unknown> => {
+      const raw = el?.getAttribute('data-style');
+      return raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+    };
+
+    await act(async () => {
+      root.render(
+        <GlassSheet open title="Menu" onClose={() => {}} placement="center">
+          <span>Body</span>
+        </GlassSheet>,
+      );
+    });
+    expect(readStyle(host.querySelector('dialog > div'))).toMatchObject({
+      paddingTop: 20,
+      paddingRight: 20,
+      paddingBottom: 20,
+      paddingLeft: 20,
+    });
+
+    await act(async () => {
+      root.render(
+        <GlassSheet open title="Menu" onClose={() => {}} placement="bottom">
+          <span>Body</span>
+        </GlassSheet>,
+      );
+    });
+    expect(readStyle(host.querySelector('dialog > div'))).toMatchObject({
+      paddingTop: 0,
+      paddingRight: 0,
+      paddingBottom: 0,
+      paddingLeft: 0,
+    });
+
+    safeAreaMock.insets = { top: 44, right: 48, bottom: 34, left: 32 };
+    await act(async () => {
+      root.render(
+        <GlassSheet open title="Menu" onClose={() => {}} placement="center">
+          <span>Body</span>
+        </GlassSheet>,
+      );
+    });
+    expect(readStyle(host.querySelector('dialog > div'))).toMatchObject({
+      paddingTop: 44,
+      paddingRight: 48,
+      paddingBottom: 34,
+      paddingLeft: 32,
+    });
+
+    await act(async () => {
+      root.render(
+        <GlassSheet open title="Menu" onClose={() => {}} placement="bottom">
+          <span>Body</span>
+        </GlassSheet>,
+      );
+    });
+    const bottomScrim = host.querySelector('dialog > div');
+    const bottomCard = bottomScrim?.firstElementChild;
+    expect(readStyle(bottomScrim)).toMatchObject({
+      paddingTop: 44,
+      paddingRight: 48,
+      paddingBottom: 0,
+      paddingLeft: 32,
+    });
+    expect(readStyle(bottomCard?.lastElementChild)).toMatchObject({ height: 34 });
   });
 });

@@ -9,6 +9,7 @@ import {
   Text,
   View,
   type ViewStyle,
+  useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
@@ -80,6 +81,8 @@ export function MenuSidePanel({
   const glass = theme === 'glass';
   const reduce = useReducedMotion();
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const panelLeftPad = Math.max(0, insets.left - Math.max(0, width - PANEL_WIDTH));
   const tutorialConfirm = useConfirmTutorial(open, onClose);
   const panelOpen = open && !tutorialConfirm.confirming;
   const [rendered, setRendered] = useState(panelOpen);
@@ -185,6 +188,8 @@ export function MenuSidePanel({
                   overflow: 'hidden',
                   paddingTop: insets.top,
                   paddingBottom: insets.bottom,
+                  paddingLeft: panelLeftPad,
+                  paddingRight: insets.right,
                 }}
               >
                 <PanelHeader onClose={onClose} theme={theme} />

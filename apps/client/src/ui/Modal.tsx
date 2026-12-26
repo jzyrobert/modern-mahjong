@@ -191,6 +191,11 @@ export function Modal({
   // Glass bottom sheets stop at 78 % on portrait phones (`sheetLayout`);
   // the paper sheets of the classic shells keep their 90 %.
   const maxFrac = glass && isBottom ? sheetMaxHeightFrac(width, height) : SHEET_MAX_FRAC;
+  // Only add horizontal card padding where the viewport edge actually reaches a cutout.
+  const rightLeftPad = isRight ? Math.max(0, insets.left - Math.max(0, width - maxWidth)) : 0;
+  const bottomSideSlack = isBottom ? Math.max(0, (width - maxWidth) / 2) : 0;
+  const bottomLeftPad = isBottom ? Math.max(0, insets.left - bottomSideSlack) : 0;
+  const bottomRightPad = isBottom ? Math.max(0, insets.right - bottomSideSlack) : 0;
   const motion = glass
     ? {
         opacity: progress,
@@ -249,12 +254,14 @@ export function Modal({
           flexDirection: isRight ? 'row' : 'column',
           justifyContent: isBottom || isRight ? 'flex-end' : 'center',
           alignItems: isRight ? 'stretch' : 'center',
-          // The scrim deliberately ignores insets — it covers the nav
-          // bar / status bar strip too so the whole screen dims. The
-          // sheet card below handles its own bottom inset.
-          paddingTop: isBottom || isRight ? 0 : 20,
-          paddingHorizontal: isBottom || isRight ? 0 : 20,
-          paddingBottom: isBottom || isRight ? 0 : 20,
+          // The scrim background covers the full screen (status bar / nav bar
+          // strips included). Centered dialogs inset the scrim padding to stay
+          // clear of notches and landscape cutouts; edge-docked sheets let the
+          // card extend behind the system strips and apply their own safe pads.
+          paddingTop: isBottom ? insets.top : isRight ? 0 : Math.max(20, insets.top),
+          paddingRight: isBottom || isRight ? 0 : Math.max(20, insets.right),
+          paddingBottom: isBottom || isRight ? 0 : Math.max(20, insets.bottom),
+          paddingLeft: isBottom || isRight ? 0 : Math.max(20, insets.left),
         }}
         onPress={onClose}
       >
@@ -286,8 +293,18 @@ export function Modal({
               borderColor: glass ? COLORS.glassBorder : COLORS.hairline,
               // Sheets sit flush with a viewport edge — drop the border
               // on that edge so it doesn't paint a hairline above it.
-              ...(isBottom && { borderBottomWidth: 0 }),
-              ...(isRight && { borderRightWidth: 0, borderTopWidth: 0, borderBottomWidth: 0 }),
+              ...(isBottom && {
+                borderBottomWidth: 0,
+                paddingLeft: bottomLeftPad,
+                paddingRight: bottomRightPad,
+              }),
+              ...(isRight && {
+                borderRightWidth: 0,
+                borderTopWidth: 0,
+                borderBottomWidth: 0,
+                paddingLeft: rightLeftPad,
+                paddingRight: insets.right,
+              }),
               overflow: 'hidden',
               boxShadow: glass
                 ? '0px 12px 40px rgba(0,0,0,0.35)'
@@ -303,7 +320,7 @@ export function Modal({
                 justifyContent: 'space-between',
                 paddingHorizontal: 18,
                 paddingVertical: glass ? 12 : 14,
-                paddingTop: isRight && glass ? Math.max(12, insets.top) : glass ? 12 : 14,
+                paddingTop: isRight ? Math.max(glass ? 12 : 14, insets.top) : glass ? 12 : 14,
                 borderBottomWidth: 1,
                 borderColor: glass ? 'rgba(255,255,255,0.08)' : COLORS.hairline,
               }}
