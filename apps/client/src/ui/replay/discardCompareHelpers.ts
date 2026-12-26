@@ -2,6 +2,7 @@ import {
   DEFAULT_RULES,
   type DiscardComparisonReason,
   type DiscardComparisonResult,
+  type DrillCategoryId,
   type GameState,
   type Meld,
   type Seat,
@@ -68,6 +69,28 @@ export function buildDiscardComparison(
   }
 }
 
+function applyDefenseFirstPreference(cmp: DiscardComparisonResult): DiscardComparisonResult {
+  if (cmp.a.danger.score === cmp.b.danger.score) return cmp;
+  const preferred: 'a' | 'b' = cmp.a.danger.score < cmp.b.danger.score ? 'a' : 'b';
+  const win = preferred === 'a' ? cmp.a : cmp.b;
+  const lose = preferred === 'a' ? cmp.b : cmp.a;
+  const reasons: DiscardComparisonReason[] = ['safer-discard'];
+  if (win.shanten < lose.shanten) {
+    reasons.push('better-shanten');
+  }
+  if (win.shanten <= lose.shanten && win.ukeire > lose.ukeire) {
+    reasons.push('more-live-waits');
+  }
+  if (win.yakuhaiPairs > lose.yakuhaiPairs) {
+    reasons.push('keeps-yakuhai-pair');
+  }
+  return {
+    ...cmp,
+    preferred,
+    reasons,
+  };
+}
+
 /**
  * Construct a clean mid-hand synthetic `GameState` from a Best-Discard puzzle or
  * Discard Skill Drill so `compareDiscardCandidates` can evaluate shanten, live
@@ -78,11 +101,14 @@ export function buildPuzzleDiscardComparison(opts: {
   hand: readonly Tile[];
   optimalTile: Tile;
   chosenTile: Tile;
+  category?: DrillCategoryId | undefined;
   opponentMelds?: readonly Meld[] | undefined;
   opponentDiscards?: readonly Tile[] | undefined;
 }): DiscardComparisonResult | null {
   if (sameFace(opts.optimalTile, opts.chosenTile)) return null;
-  const base = emptyState(DEFAULT_RULES);
+  const rules =
+    opts.category === 'flush-building' ? { ...DEFAULT_RULES, faanMin: 3 as const } : DEFAULT_RULES;
+  const base = emptyState(rules);
   const oppDiscards = opts.opponentDiscards ? [...opts.opponentDiscards] : [];
   const oppMelds = opts.opponentMelds ? [...opts.opponentMelds] : [];
   const state: GameState = {
@@ -119,5 +145,10 @@ export function buildPuzzleDiscardComparison(opts: {
     },
     discardOrder: oppDiscards.map((tile) => ({ tile, from: 1 as const })),
   };
-  return buildDiscardComparison(state, 0, opts.optimalTile, opts.chosenTile);
+  const cmp = buildDiscardComparison(state, 0, opts.optimalTile, opts.chosenTile);
+  if (!cmp) return null;
+  if (opts.category === 'defense-folding') {
+    return applyDefenseFirstPreference(cmp);
+  }
+  return cmp;
 }

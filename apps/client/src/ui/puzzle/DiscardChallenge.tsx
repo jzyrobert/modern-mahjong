@@ -33,6 +33,7 @@ export function DiscardChallenge({
           hand: puzzle.hand,
           optimalTile,
           chosenTile,
+          category: drill?.category,
           opponentMelds: drill?.opponentMelds,
           opponentDiscards: drill?.opponentDiscards,
         })

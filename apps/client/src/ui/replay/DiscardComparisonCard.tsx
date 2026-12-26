@@ -43,6 +43,8 @@ export function DiscardComparisonCard({
     },
   ] as const;
 
+  const optimalReasons = comparison.preferred === 'a' ? comparison.reasons : [];
+
   return (
     <View
       testID={testID}
@@ -107,9 +109,9 @@ export function DiscardComparisonCard({
         })}
       </View>
 
-      {comparison.reasons.length > 0 ? (
+      {optimalReasons.length > 0 ? (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
-          {comparison.reasons.map((reason) => (
+          {optimalReasons.map((reason) => (
             <View
               key={reason}
               style={{
