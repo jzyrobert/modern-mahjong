@@ -257,6 +257,7 @@ beforeEach(async () => {
     manualOrder: [],
     shuffling: false,
     drawAnimation: null,
+    settings: { ...s.settings, animations: true },
   }));
   const { createRoot } = (await import('react-dom/client' as string)) as {
     createRoot: (container: Element) => DomRoot;
@@ -269,6 +270,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
+  useGame.getState().setSettings({ animations: true });
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -517,5 +519,23 @@ describe('Table3DShell reproject throttle and post-kong ownHand ordering', () =>
       if (origOffsetW) Object.defineProperty(HTMLElement.prototype, 'offsetWidth', origOffsetW);
       if (origOffsetH) Object.defineProperty(HTMLElement.prototype, 'offsetHeight', origOffsetH);
     }
+  });
+
+  test('sets data-reduced-motion="true" on root when in-app animations are disabled', async () => {
+    const props = makeShellProps();
+    await act(async () => root.render(createElement(Table3DShell, props)));
+    const shell = container.querySelector<HTMLElement>('[data-testid="table-3d"]');
+    expect(shell).not.toBeNull();
+    expect(shell?.getAttribute('data-reduced-motion')).toBeNull();
+
+    await act(async () => {
+      useGame.getState().setSettings({ animations: false });
+    });
+    expect(shell?.getAttribute('data-reduced-motion')).toBe('true');
+
+    await act(async () => {
+      useGame.getState().setSettings({ animations: true });
+    });
+    expect(shell?.getAttribute('data-reduced-motion')).toBeNull();
   });
 });

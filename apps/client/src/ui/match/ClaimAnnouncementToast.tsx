@@ -3,6 +3,7 @@ import { Animated, Easing, Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { nameForSeat, useGame } from '../../state/game';
 import { COLORS } from '../colors';
+import { useReducedMotion } from '../tutorial/useReducedMotion';
 
 const TOAST_DURATION_MS = 2_200;
 /** Glass theme holds a beat longer — the card is the only cue that a claim happened. */
@@ -79,6 +80,10 @@ const THEMES = {
   },
 } as const;
 
+function stopAnim(anim: Animated.CompositeAnimation | null) {
+  if (typeof anim?.stop === 'function') anim.stop();
+}
+
 export function ClaimAnnouncementToast({
   theme = 'paper',
   top = 56,
@@ -89,6 +94,9 @@ export function ClaimAnnouncementToast({
   insetRight = 0,
 }: ClaimAnnouncementToastProps) {
   const { m, locale, claims } = useI18n();
+  const reducedMotion = useReducedMotion();
+  const reducedMotionRef = useRef(reducedMotion);
+  reducedMotionRef.current = reducedMotion;
   const pal = THEMES[theme];
   const announcement = useGame((s) => s.claimAnnouncement);
   const lobby = useGame((s) => s.lobby);
@@ -97,6 +105,8 @@ export function ClaimAnnouncementToast({
   const [pinned, setPinned] = useState<typeof announcement>(null);
   const opacity = useRef(new Animated.Value(0)).current;
   const dismissHandle = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const fadeAnim = useRef<Animated.CompositeAnimation | null>(null);
+  const dismissing = useRef(false);
   // Seed from the current announcement seq so a remount after a claim
   // has already fired doesn't re-flash the same toast on the next
   // store notification. With a hard-coded `0` seed, any non-null
@@ -114,30 +124,68 @@ export function ClaimAnnouncementToast({
     // Pin the current announcement so the toast keeps the right text
     // even after the store updates (re-pinning on every flash is what
     // makes consecutive claims overwrite cleanly).
+    dismissing.current = false;
+    stopAnim(fadeAnim.current);
     setPinned(announcement);
     setVisible(true);
-    Animated.timing(opacity, {
-      toValue: 1,
-      duration: 180,
-      useNativeDriver: true,
-      easing: Easing.out(Easing.ease),
-    }).start();
+    if (reducedMotionRef.current) {
+      fadeAnim.current = null;
+      opacity.setValue(1);
+    } else {
+      const anim = Animated.timing(opacity, {
+        toValue: 1,
+        duration: 180,
+        useNativeDriver: true,
+        easing: Easing.out(Easing.ease),
+      });
+      fadeAnim.current = anim;
+      anim.start(({ finished }) => {
+        if (finished && fadeAnim.current === anim) fadeAnim.current = null;
+      });
+    }
     if (dismissHandle.current !== null) clearTimeout(dismissHandle.current);
     dismissHandle.current = setTimeout(
       () => {
-        Animated.timing(opacity, {
-          toValue: 0,
-          duration: 220,
-          useNativeDriver: true,
-          easing: Easing.in(Easing.ease),
-        }).start(() => setVisible(false));
+        dismissing.current = true;
+        stopAnim(fadeAnim.current);
+        if (reducedMotionRef.current) {
+          fadeAnim.current = null;
+          opacity.setValue(0);
+          setVisible(false);
+        } else {
+          const anim = Animated.timing(opacity, {
+            toValue: 0,
+            duration: 220,
+            useNativeDriver: true,
+            easing: Easing.in(Easing.ease),
+          });
+          fadeAnim.current = anim;
+          anim.start(({ finished }) => {
+            if (fadeAnim.current === anim) fadeAnim.current = null;
+            if (finished) setVisible(false);
+          });
+        }
       },
       theme === 'glass' ? GLASS_TOAST_DURATION_MS : TOAST_DURATION_MS,
     );
     return () => {
       if (dismissHandle.current !== null) clearTimeout(dismissHandle.current);
+      stopAnim(fadeAnim.current);
+      fadeAnim.current = null;
     };
   }, [announcement, opacity, theme]);
+
+  useEffect(() => {
+    if (!reducedMotion || !visible || !fadeAnim.current) return;
+    stopAnim(fadeAnim.current);
+    fadeAnim.current = null;
+    if (dismissing.current) {
+      opacity.setValue(0);
+      setVisible(false);
+    } else {
+      opacity.setValue(1);
+    }
+  }, [reducedMotion, visible, opacity]);
 
   useEffect(() => {
     onVisibleChange?.(visible);

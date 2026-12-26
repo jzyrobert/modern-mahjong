@@ -3,6 +3,7 @@ import { Pressable, Modal as RNModal, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
 import { DialogCard, DialogScrim } from '../DialogScrim';
+import { useReducedMotion } from '../tutorial/useReducedMotion';
 import { useDismissLayer } from '../useDismissLayer';
 import { MENU, glass } from './theme';
 
@@ -30,6 +31,7 @@ export function GlassSheet({
   placement = 'center',
 }: GlassSheetProps) {
   const { m } = useI18n();
+  const reducedMotion = useReducedMotion();
   const isBottom = placement === 'bottom';
   const insets = useSafeAreaInsets();
   const onRequestClose = useDismissLayer(open, onClose);
@@ -38,7 +40,7 @@ export function GlassSheet({
       aria-label={title}
       visible={open}
       transparent
-      animationType={isBottom ? 'slide' : 'fade'}
+      animationType={reducedMotion ? 'none' : isBottom ? 'slide' : 'fade'}
       onRequestClose={onRequestClose}
       statusBarTranslucent
       navigationBarTranslucent

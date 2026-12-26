@@ -16,6 +16,7 @@ import { Tile } from '../Tile';
 import { type SheetTheme, sheetPalette } from '../match/sheetTheme';
 import { ChevronLeftIcon, ChevronRightIcon } from '../menu/icons';
 import { CONTROL_WEIGHT, MENU, TYPE, glass, heading } from '../menu/theme';
+import { useReducedMotion } from '../tutorial/useReducedMotion';
 import { useDismissLayer } from '../useDismissLayer';
 import { localizedFamilyName } from './ReferenceGuide';
 import { FAMILIES, type Face, type FaceFamily, faceTile } from './faces';
@@ -97,6 +98,7 @@ export function ReferenceDetailModal({
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const { t, locale } = useI18n();
+  const reducedMotion = useReducedMotion();
   const guide = TILE_GUIDE[locale];
   const index = face ? faces.indexOf(face) : -1;
   const hasMultiple = faces.length > 1 && index >= 0;
@@ -313,7 +315,7 @@ export function ReferenceDetailModal({
       aria-label={name}
       visible
       transparent
-      animationType="fade"
+      animationType={reducedMotion ? 'none' : 'fade'}
       onRequestClose={onRequestClose}
       statusBarTranslucent
     >

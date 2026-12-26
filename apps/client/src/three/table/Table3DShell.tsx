@@ -21,6 +21,7 @@ import { type Position, SEAT_COLOR } from '../../ui/match/seatColor';
 import { layoutFor } from '../../ui/match/seatPlacement';
 import { computeStripToastLayout } from '../../ui/match/stripToastLayout';
 import { TutorialTarget } from '../../ui/tutorial/TargetRegistry';
+import { useReducedMotion } from '../../ui/tutorial/useReducedMotion';
 import { type SceneContext, type SceneHandle, SceneHost } from '../core/SceneHost';
 import { TILE_H } from '../tiles/geometry';
 import {
@@ -417,6 +418,7 @@ const FULLSCREEN_PROMPT_W = 124;
 
 export function Table3DShell(props: Table3DShellProps) {
   const { m } = useI18n();
+  const reducedMotion = useReducedMotion();
   const felt = useGame((s) => s.settings.felt);
   const tileBack = useGame((s) => s.settings.tileBack);
   const tileAssist = useGame((s) => s.settings.tileAssist);
@@ -1394,6 +1396,7 @@ export function Table3DShell(props: Table3DShellProps) {
       data-river-zoom={compact && riverZoom ? 'true' : 'false'}
       data-hand-parked={handParked ? 'true' : 'false'}
       data-toast-slot={portrait ? (toastInStrip ? 'strip' : zoomed ? 'felt' : 'rail') : 'chrome'}
+      data-reduced-motion={reducedMotion ? 'true' : undefined}
       onPointerMove={onPointerMove}
       onPointerLeave={onPointerLeave}
       style={{
