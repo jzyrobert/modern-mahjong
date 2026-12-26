@@ -63,7 +63,10 @@ const WAIT_SHAPE_LABELS: Record<WaitShapeKind, { chinese: string; english: strin
 export function tenpaiWaitBreakdown(
   state: GameState,
   seat: Seat,
-  { onLaterTurn = true }: Pick<ScoringInput, 'onLaterTurn'> = {},
+  {
+    onLaterTurn = true,
+    robbingKong = false,
+  }: Pick<ScoringInput, 'onLaterTurn' | 'robbingKong'> = {},
 ): TenpaiWaitEntry[] {
   const hand = state.hands[seat];
   const exposedMelds = state.melds[seat].length;
@@ -84,7 +87,7 @@ export function tenpaiWaitBreakdown(
   return waits.map((face) => {
     const remainingCopies = Math.max(0, 4 - visibleCounts[faceKey(face)]!);
     const win = { state, winner: seat, winningTile: face, onLaterTurn };
-    const ron = scoreHand({ ...win, selfDraw: false });
+    const ron = scoreHand({ ...win, selfDraw: false, robbingKong });
     const tsumo = scoreHand({ ...win, selfDraw: true });
     return {
       face,

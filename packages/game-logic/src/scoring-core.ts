@@ -70,8 +70,9 @@ export function scoreHand(input: ScoringInput): ScoreResult {
     breakdown.push({ name, english, faan, tiles });
   }
 
+  const isRobbingKong = Boolean(robbingKong && !selfDraw);
   if (selfDraw) add('自摸', 'self-draw', 1, [winningTile]);
-  if (robbingKong) add('搶槓', 'robbing the kong', 1, [winningTile]);
+  if (isRobbingKong) add('搶槓', 'robbing the kong', 1, [winningTile]);
 
   const claimedMelds = exposed.filter((m) => m.kind !== 'gang-concealed');
   if (claimedMelds.length === 0) add('門前清', 'concealed hand', 1, [winningTile]);
@@ -84,13 +85,13 @@ export function scoreHand(input: ScoringInput): ScoreResult {
   }
 
   const isLastTile = state.wall.length === 0 && !(onLaterTurn && selfDraw);
-  if (isLastTile && replacements === 0 && !robbingKong) {
+  if (isLastTile && replacements === 0 && !isRobbingKong) {
     add('海底撈月', 'last tile', 1, [winningTile]);
   }
 
   const totalDiscards = SEATS.reduce((n: number, s) => n + state.discards[s].length, 0);
   const totalMelds = SEATS.reduce((n: number, s) => n + state.melds[s].length, 0);
-  const canBeBlessed = totalMelds === 0 && !onLaterTurn;
+  const canBeBlessed = totalMelds === 0 && !onLaterTurn && !isRobbingKong;
   if (canBeBlessed && selfDraw && winner === state.dealer && totalDiscards === 0) {
     add('天糊', 'blessing of heaven', 13, allTiles);
   } else if (
