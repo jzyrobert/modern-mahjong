@@ -158,6 +158,7 @@ describe('TransportProvider', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     FakeSocket.all = [];
     route.params = {};
+    leaveModal.open = false;
     lanHost.active = null;
     lanHost.stopLanHosting.mockClear();
     vi.mocked(router.dismissTo).mockClear();
@@ -380,7 +381,7 @@ describe('TransportProvider', () => {
       expect(FakeSocket.last.sent).not.toContainEqual({ t: 'leave' });
     });
 
-    it('reconnects when switching between playing and spectating the same online room', async () => {
+    it('confirms and leaves when switching between playing and spectating the same online room', async () => {
       await open({ code: 'ABCDE' });
       await accept();
       expect(FakeSocket.all).toHaveLength(1);
@@ -392,9 +393,34 @@ describe('TransportProvider', () => {
 
       await open({ code: 'ABCDE', spectate: '0' });
       expect(FakeSocket.all).toHaveLength(1);
+      expect(leaveModal.open).toBe(false);
 
       await open({ code: 'ABCDE', spectate: '1' });
+      await act(async () => {
+        await vi.dynamicImportSettled();
+      });
+      expect(leaveModal.open).toBe(true);
+      expect(FakeSocket.all).toHaveLength(1);
+      expect(FakeSocket.all[0]!.closed).toBe(false);
+
+      // Staying restores the playing route params without disconnecting.
+      await step(() => leaveModal.onStay());
+      leaveModal.open = false;
+      expect(vi.mocked(router.setParams).mock.lastCall?.[0]).toStrictEqual({
+        code: 'ABCDE',
+        host: undefined,
+        spectate: undefined,
+        solo: undefined,
+      });
+      await open({ code: 'ABCDE' });
+
+      // Confirming leaves the seated match cleanly and reconnects as spectator.
+      await open({ code: 'ABCDE', spectate: '1' });
+      expect(leaveModal.open).toBe(true);
+      await step(() => leaveModal.onConfirm());
+      leaveModal.open = false;
       expect(FakeSocket.all).toHaveLength(2);
+      expect(FakeSocket.all[0]!.sent.at(-1)).toEqual({ t: 'leave' });
       expect(FakeSocket.all[0]!.closed).toBe(true);
       expect(net.joinInfo).toEqual({
         kind: 'online',
@@ -405,9 +431,15 @@ describe('TransportProvider', () => {
       await step(() => FakeSocket.last.open());
       expect(FakeSocket.last.sent[0]).toMatchObject({ t: 'hello', spectate: true });
       expect(FakeSocket.last.sent[0]).not.toHaveProperty('reconnectToken');
+      await step(() => FakeSocket.last.receive({ t: 'state', state: inPlay(), you: 'spectator' }));
 
+      // Switching back from active spectate to playing also confirms and leaves cleanly.
       await open({ code: 'ABCDE' });
+      expect(leaveModal.open).toBe(true);
+      await step(() => leaveModal.onConfirm());
+      leaveModal.open = false;
       expect(FakeSocket.all).toHaveLength(3);
+      expect(FakeSocket.all[1]!.sent.at(-1)).toEqual({ t: 'leave' });
       expect(FakeSocket.all[1]!.closed).toBe(true);
       expect(net.joinInfo).toEqual({
         kind: 'online',
@@ -415,8 +447,43 @@ describe('TransportProvider', () => {
         code: 'ABCDE',
       });
       await step(() => FakeSocket.last.open());
-      expect(FakeSocket.last.sent[0]).toMatchObject({ t: 'hello', reconnectToken: 'token-1' });
+      expect(FakeSocket.last.sent[0]).toMatchObject({ t: 'hello', matchCode: 'ABCDE' });
       expect(FakeSocket.last.sent[0]).not.toHaveProperty('spectate');
+    });
+
+    it('confirms and leaves on same-code LAN <-> online and LAN host A <-> B route switches', async () => {
+      const lanHostB = 'http://192.168.1.99:7777';
+      await open({ code: 'ABCDE' });
+      await accept();
+      const onlineSock = FakeSocket.last;
+
+      // Same code, online -> LAN host A: prompts confirmation and leaves online match first.
+      await open({ code: 'ABCDE', host: lanHost });
+      await act(async () => {
+        await vi.dynamicImportSettled();
+      });
+      expect(leaveModal.open).toBe(true);
+      expect(onlineSock.closed).toBe(false);
+
+      await step(() => leaveModal.onConfirm());
+      leaveModal.open = false;
+      expect(onlineSock.sent.at(-1)).toEqual({ t: 'leave' });
+      expect(onlineSock.closed).toBe(true);
+      expect(net.joinInfo).toEqual({ kind: 'lan', hostUrl: lanHost, code: 'ABCDE' });
+      await accept();
+      const lanSockA = FakeSocket.last;
+
+      // Same code, LAN host A -> LAN host B: prompts confirmation and leaves host A first.
+      await open({ code: 'ABCDE', host: lanHostB });
+      expect(leaveModal.open).toBe(true);
+      expect(lanSockA.closed).toBe(false);
+
+      await step(() => leaveModal.onConfirm());
+      leaveModal.open = false;
+      expect(lanSockA.sent.at(-1)).toEqual({ t: 'leave' });
+      expect(lanSockA.closed).toBe(true);
+      expect(net.joinInfo).toEqual({ kind: 'lan', hostUrl: lanHostB, code: 'ABCDE' });
+      expect(FakeSocket.last.url).toContain('192.168.1.99:7777');
     });
 
     it('preserves spectate=1 when staying in a spectated match', async () => {
@@ -644,6 +711,43 @@ describe('TransportProvider', () => {
     expect(statsOnEvents).toHaveBeenCalled();
   });
 
+  it('transitions joinInfo cleanly on playOnAfterLesson and records Hand 2+ replays', async () => {
+    useGame.getState().setSettings({ autoRecordReplays: true });
+    globalThis.__MAHJONG_TEST_WALL_DEPTH__ = 1;
+    await step(() => net.joinSoloTutorial('basics'), 1_000);
+    expect(net.joinInfo).toEqual({ kind: 'solo', lesson: true });
+    expect(useRecorder.getState().draft).toBeNull();
+
+    await step(() => net.playOnAfterLesson());
+    expect(net.joinInfo).toEqual({ kind: 'solo' });
+    expect(useRecorder.getState().draft).toBeNull();
+
+    const table = () => useGame.getState().state!;
+    for (let i = 0; i < 10 && table().phase !== 'resolved'; i++) {
+      const { phase, turn, hasDrawn, hands } = table();
+      await step(() => {
+        if (phase === 'awaitingClaims') {
+          net.send({ t: 'declareClaim', seat: 0, claim: { kind: 'pass' } });
+        } else if (turn === 0) {
+          net.send(
+            hasDrawn ? { t: 'discard', seat: 0, tile: hands[0][0]! } : { t: 'draw', seat: 0 },
+          );
+        }
+      }, 10_000);
+    }
+    expect(table().phase).toBe('resolved');
+    expect(useRecorder.getState().draft).toBeNull();
+    expect(listHeaders()).toEqual([]);
+
+    // Hand 2 begins after the lesson hand and records into the replay draft.
+    await step(() => net.send({ t: 'startHand', seed: 88, dealer: 0 }), 0);
+    expect(useRecorder.getState().draft).not.toBeNull();
+    expect(useRecorder.getState().draft?.header.matchCode).toBe('SOLO');
+    expect(useRecorder.getState().draft?.header.players[0]).not.toBeNull();
+    await step(() => net.leave());
+    expect(listHeaders().map((h) => [h.matchCode, h.handsPlayed])).toEqual([['SOLO', 1]]);
+  });
+
   it('shows a finished solo match its standings again after a reload', async () => {
     const state: GameState = {
       ...emptyState({ ...DEFAULT_RULES, matchLength: 'east' }),
@@ -712,36 +816,48 @@ describe('TransportProvider', () => {
 
     it('suppresses a late open on a connecting socket closed by foreground rejoin', async () => {
       await step(() => net.joinOnline('ABCDE'));
-      const first = FakeSocket.last;
+      await accept();
+      await step(() => net.reconnectNow());
+      const connecting = FakeSocket.last;
       expect(net.status).toBe('connecting');
 
-      // Rejoin before `first` ever opened.
+      // Rejoin before `connecting` ever opened.
       await step(() => {
         appState.onChange('background');
         appState.onChange('active');
       });
-      expect(FakeSocket.all).toHaveLength(2);
-      const second = FakeSocket.last;
-      expect(first.closed).toBe(true);
-      const closeCallsBeforeLateOpen = first.closeCalls;
+      expect(FakeSocket.all).toHaveLength(3);
+      const replacement = FakeSocket.last;
+      expect(connecting.closed).toBe(true);
+      const closeCallsBeforeLateOpen = connecting.closeCalls;
 
-      // Late `open` arrives on `first`: must immediately re-close without
+      // Late `open` arrives on `connecting`: must immediately re-close without
       // sending `hello` or leaking a 5 s heartbeat interval.
-      await step(() => first.open());
-      expect(first.closeCalls).toBe(closeCallsBeforeLateOpen + 1);
-      expect(first.sent).toEqual([]);
+      await step(() => connecting.open());
+      expect(connecting.closeCalls).toBe(closeCallsBeforeLateOpen + 1);
+      expect(connecting.sent).toEqual([]);
       expect(net.hasTransport).toBe(true);
       expect(net.status).toBe('connecting');
 
       await accept();
-      expect(second.sent[0]).toMatchObject({ t: 'hello', matchCode: 'ABCDE' });
+      expect(replacement.sent[0]).toMatchObject({ t: 'hello', matchCode: 'ABCDE' });
       await wait(25_000);
-      expect(first.sent).toEqual([]);
-      expect(FakeSocket.all).toHaveLength(2);
-      await step(() => second.receive({ t: 'pong' }));
+      expect(connecting.sent).toEqual([]);
+      expect(FakeSocket.all).toHaveLength(3);
+      await step(() => replacement.receive({ t: 'pong' }));
       await wait(15_000);
-      expect(first.sent).toEqual([]);
-      expect(FakeSocket.all).toHaveLength(2);
+      expect(connecting.sent).toEqual([]);
+      expect(FakeSocket.all).toHaveLength(3);
+    });
+
+    it('does not phantom re-dial an unestablished or failed join on foreground', async () => {
+      await step(() => net.joinOnline('ABCDE'));
+      await step(() => FakeSocket.last.close());
+      expect(useGame.getState().state).toBeNull();
+      expect(FakeSocket.all).toHaveLength(1);
+
+      await comeBackToTheApp();
+      expect(FakeSocket.all).toHaveLength(1);
     });
 
     it('keeps the online transport active on a direct solo -> online swap with no backoff timers', async () => {
@@ -831,6 +947,37 @@ describe('TransportProvider', () => {
       expect(lanHost.stopLanHosting).toHaveBeenCalledTimes(1);
       expect(net.hasTransport).toBe(false);
       expect(net.status).toBe('idle');
+    });
+
+    it('stops a leaked LAN host bridge when joinSolo, joinOnline, or another joinLan replaces an unestablished host join', async () => {
+      // Unestablished LAN host join -> joinSolo stops LAN hosting.
+      lanHost.active = {};
+      await step(() => net.joinLan('http://192.168.1.42:7777', 'ABCDE'));
+      expect(lanHost.stopLanHosting).not.toHaveBeenCalled();
+
+      await step(() => net.joinSolo());
+      expect(lanHost.stopLanHosting).toHaveBeenCalledTimes(1);
+
+      // Unestablished LAN host join -> joinOnline stops LAN hosting.
+      lanHost.stopLanHosting.mockClear();
+      lanHost.active = {};
+      await step(() => net.joinLan('http://192.168.1.42:7777', 'ABCDE'));
+      expect(lanHost.stopLanHosting).not.toHaveBeenCalled();
+
+      await step(() => net.joinOnline('WXYZ9'));
+      expect(lanHost.stopLanHosting).toHaveBeenCalledTimes(1);
+
+      // Unestablished LAN host join -> reconnecting same hosted LAN target keeps hosting alive.
+      lanHost.stopLanHosting.mockClear();
+      lanHost.active = {};
+      await step(() => net.joinLan('http://192.168.1.42:7777', 'ABCDE'));
+      await step(() => net.joinLan('192.168.1.42:7777', 'ABCDE'));
+      await step(() => net.reconnectNow());
+      expect(lanHost.stopLanHosting).not.toHaveBeenCalled();
+
+      // Switching to a different LAN host or different code stops the old LAN host.
+      await step(() => net.joinLan('http://192.168.1.99:7777', 'ABCDE'));
+      expect(lanHost.stopLanHosting).toHaveBeenCalledTimes(1);
     });
   });
 

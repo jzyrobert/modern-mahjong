@@ -601,4 +601,231 @@ describe('useWireRouter', () => {
       useRecorder.setState({ saveHand: origSaveHand });
     }
   });
+
+  it('verifies localSeat and spectate mode before reusing an existing replay draft on the same code', async () => {
+    const first = createMockTransport();
+    const playerJoin = { kind: 'online', host: 'https://server.test', code: 'SAME1' } as const;
+    const reconnectInfoRef: { current: JoinInfo | null } = { current: playerJoin };
+    const baseState: GameState = { ...emptyState(DEFAULT_RULES), phase: 'turn', seed: 11 };
+
+    await mount({
+      transport: first.transport,
+      reconnectInfoRef,
+      lastMeaningfulClaimRef: { current: 0 },
+      claimRaceWindowMs: 4_000,
+      teardown: vi.fn(),
+    });
+
+    await act(async () => {
+      first.emit({ t: 'state', state: baseState, you: 0 });
+      first.emit({
+        t: 'delta',
+        state: baseState,
+        events: [{ t: 'drew', seat: 0, tile: TILE_1M }],
+      });
+    });
+    const playerDraftId = useRecorder.getState().draft?.header.id;
+    expect(useRecorder.getState().draft?.header.localSeat).toBe(0);
+    expect(useRecorder.getState().draft?.frames).toHaveLength(2);
+
+    // Same-seat reconnect preserves the existing draft.
+    const reconnectSameSeat = createMockTransport();
+    await mount({
+      transport: reconnectSameSeat.transport,
+      reconnectInfoRef,
+      lastMeaningfulClaimRef: { current: 0 },
+      claimRaceWindowMs: 4_000,
+      teardown: vi.fn(),
+    });
+    await act(async () => {
+      reconnectSameSeat.emit({ t: 'state', state: baseState, you: 0 });
+    });
+    expect(useRecorder.getState().draft?.header.id).toBe(playerDraftId);
+    expect(useRecorder.getState().draft?.frames).toHaveLength(2);
+
+    // Switching the same code to spectate=1 must NOT reuse the seated player's draft.
+    const spectateTransport = createMockTransport();
+    reconnectInfoRef.current = { ...playerJoin, spectate: true };
+    await mount({
+      transport: spectateTransport.transport,
+      reconnectInfoRef,
+      lastMeaningfulClaimRef: { current: 0 },
+      claimRaceWindowMs: 4_000,
+      teardown: vi.fn(),
+    });
+    await act(async () => {
+      spectateTransport.emit({ t: 'state', state: baseState, you: 'spectator' });
+    });
+    const spectatorDraftId = useRecorder.getState().draft?.header.id;
+    expect(spectatorDraftId).not.toBe(playerDraftId);
+    expect(useRecorder.getState().draft?.header.localSeat).toBe('spectator');
+    expect(useRecorder.getState().draft?.frames).toHaveLength(1);
+
+    // Auto-spectator (spectate flag absent, still spectator) reconnect preserves spectator draft.
+    const autoSpectateReconnect = createMockTransport();
+    reconnectInfoRef.current = playerJoin;
+    await mount({
+      transport: autoSpectateReconnect.transport,
+      reconnectInfoRef,
+      lastMeaningfulClaimRef: { current: 0 },
+      claimRaceWindowMs: 4_000,
+      teardown: vi.fn(),
+    });
+    await act(async () => {
+      autoSpectateReconnect.emit({ t: 'state', state: baseState, you: 'spectator' });
+    });
+    expect(useRecorder.getState().draft?.header.id).toBe(spectatorDraftId);
+
+    // Upgrading from spectator to seated player on the same code starts a new seated draft.
+    const seatedAgain = createMockTransport();
+    await mount({
+      transport: seatedAgain.transport,
+      reconnectInfoRef,
+      lastMeaningfulClaimRef: { current: 0 },
+      claimRaceWindowMs: 4_000,
+      teardown: vi.fn(),
+    });
+    await act(async () => {
+      seatedAgain.emit({ t: 'state', state: baseState, you: 2 });
+    });
+    expect(useRecorder.getState().draft?.header.id).not.toBe(spectatorDraftId);
+    expect(useRecorder.getState().draft?.header.localSeat).toBe(2);
+    expect(useRecorder.getState().draft?.frames).toHaveLength(1);
+  });
+
+  it('starts recording on delta for Hand 2+ after a tutorial lesson ends', async () => {
+    localStorage.clear();
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    useGame.setState((s) => ({ settings: { ...s.settings, autoRecordReplays: true } }));
+    const { transport, emit } = createMockTransport();
+    const reconnectInfoRef: { current: JoinInfo | null } = {
+      current: { kind: 'solo', lesson: true },
+    };
+
+    await mount({
+      transport,
+      reconnectInfoRef,
+      lastMeaningfulClaimRef: { current: 0 },
+      claimRaceWindowMs: 4_000,
+      teardown: vi.fn(),
+    });
+
+    useTutorial.getState().begin('basics');
+    const lessonSeed = useTutorial.getState().lessonSeed!;
+    const lessonState: GameState = {
+      ...emptyState(DEFAULT_RULES),
+      phase: 'turn',
+      seed: lessonSeed,
+    };
+    const players: PublicPlayer[] = [
+      { playerId: 'p0', displayName: 'Alice', seat: 0, connected: true, isBot: false },
+      { playerId: 'bot-1', displayName: 'Bot A', seat: 1, connected: true, isBot: true },
+    ];
+
+    await act(async () => {
+      emit({ t: 'state', state: lessonState, you: 0 });
+      emit({ t: 'lobby', players, host: 'p0', rules: DEFAULT_RULES });
+      emit({ t: 'delta', state: lessonState, events: [{ t: 'drew', seat: 0, tile: TILE_1M }] });
+    });
+    expect(useRecorder.getState().draft).toBeNull();
+
+    // User finishes/dismisses tutorial; lesson hand delta still stays unrecorded.
+    useTutorial.getState().dismiss();
+    await act(async () => {
+      emit({
+        t: 'delta',
+        state: lessonState,
+        events: [{ t: 'discarded', seat: 0, tile: TILE_1M }],
+      });
+    });
+    expect(useRecorder.getState().draft).toBeNull();
+
+    // Hand 2 starts on the same transport: recorder must start on delta and record normally.
+    const hand2Start: GameState = {
+      ...emptyState(DEFAULT_RULES),
+      phase: 'turn',
+      seed: lessonSeed + 1,
+    };
+    const hand2Won: GameState = {
+      ...hand2Start,
+      phase: 'resolved',
+      scoreboard: { 0: 8, 1: -8, 2: 0, 3: 0 },
+      lastResult: {
+        kind: 'win',
+        winner: 0,
+        from: 1,
+        tile: TILE_1M,
+        selfDraw: false,
+        faan: 3,
+        breakdown: [],
+      },
+    };
+    await act(async () => {
+      emit({
+        t: 'delta',
+        state: hand2Start,
+        events: [{ t: 'handStarted', seed: hand2Start.seed }],
+      });
+      emit({
+        t: 'delta',
+        state: hand2Won,
+        events: [
+          {
+            t: 'won',
+            seat: 0,
+            from: 1,
+            tile: TILE_1M,
+            selfDraw: false,
+            faan: 3,
+            breakdown: [],
+          },
+        ],
+      });
+    });
+    vi.advanceTimersByTime(0);
+
+    const draft = useRecorder.getState().draft;
+    expect(draft).not.toBeNull();
+    expect(draft?.header.matchCode).toBe('SOLO');
+    expect(draft?.header.players[0]?.displayName).toBe('Alice');
+    expect(draft?.header.players[1]?.displayName).toBe('Bot A');
+    expect(listHeaders()).toHaveLength(1);
+    expect(listHeaders()[0]).toMatchObject({
+      matchCode: 'SOLO',
+      handsPlayed: 1,
+      finalScoreboard: { 0: 8, 1: -8, 2: 0, 3: 0 },
+    });
+  });
+
+  it('clears orphaned drawAnimation on separate-delta local auto-discard without clearing unrelated discards', async () => {
+    const { transport, emit } = createMockTransport();
+    await mount({
+      transport,
+      reconnectInfoRef: { current: { kind: 'solo' } },
+      lastMeaningfulClaimRef: { current: 0 },
+      claimRaceWindowMs: 4_000,
+      teardown: vi.fn(),
+    });
+
+    const state = emptyState(DEFAULT_RULES);
+    await act(async () => {
+      emit({ t: 'state', state, you: 0 });
+      // Separate-delta timeout auto-discard: [drew] arrives in delta 1.
+      emit({ t: 'delta', state, events: [{ t: 'drew', seat: 0, tile: TILE_1M }] });
+    });
+    expect(useGame.getState().drawAnimation?.tile).toEqual(TILE_1M);
+
+    // Another seat discarding or discarding a different tile keeps drawAnimation alive.
+    await act(async () => {
+      emit({ t: 'delta', state, events: [{ t: 'discarded', seat: 1, tile: TILE_1M }] });
+      emit({ t: 'delta', state, events: [{ t: 'discarded', seat: 0, tile: TILE_2M }] });
+    });
+    expect(useGame.getState().drawAnimation?.tile).toEqual(TILE_1M);
+
+    // Local seat discarding the drawn tile in delta 2 clears the orphaned drawAnimation.
+    await act(async () => {
+      emit({ t: 'delta', state, events: [{ t: 'discarded', seat: 0, tile: TILE_1M }] });
+    });
+    expect(useGame.getState().drawAnimation).toBeNull();
+  });
 });

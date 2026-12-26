@@ -62,19 +62,47 @@ export function matchRouteParamsForJoin(info: JoinInfo): {
 }
 
 /**
+ * Canonicalize a LAN host URL so equivalent inputs (`192.168.1.42:7777`,
+ * `http://192.168.1.42:7777/`, `ws://192.168.1.42:7777/ws`) compare equal
+ * while distinct LAN hosts or ports compare unequal.
+ */
+export function normalizeLanHostUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  try {
+    const url = new URL(trimmed.includes('://') ? trimmed : `http://${trimmed}`);
+    url.protocol = url.protocol === 'https:' || url.protocol === 'wss:' ? 'https:' : 'http:';
+    const path = url.pathname.replace(/\/+$/, '');
+    url.pathname = !path || path === '/' ? '/ws' : path;
+    url.search = '';
+    url.hash = '';
+    return url.toString();
+  } catch {
+    return trimmed.replace(/\/+$/, '').toLowerCase();
+  }
+}
+
+/**
  * True when an active transport already matches the requested `/match` target
- * (same room, same transport kind, and for online rooms the same spectate mode).
+ * (same room, same transport kind, same normalized LAN host URL for LAN rooms,
+ * and for online rooms the same spectate mode).
  */
 export function isSameActiveMatchTarget(
   joinInfo: JoinInfo | null,
   target: PendingRouteJoin,
-  opts: { isLanOrigin: boolean },
+  opts: { isLanOrigin: boolean; currentOrigin?: string | undefined },
 ): boolean {
   if (!joinInfo || joinInfo.kind === 'solo') return false;
   if (joinInfo.code !== target.code) return false;
-  const targetIsLan =
-    (typeof target.host === 'string' && target.host.length > 0) || opts.isLanOrigin;
-  if (targetIsLan) return joinInfo.kind === 'lan';
+  const explicitHost =
+    typeof target.host === 'string' && target.host.trim().length > 0 ? target.host : undefined;
+  const targetIsLan = explicitHost !== undefined || opts.isLanOrigin;
+  if (targetIsLan) {
+    if (joinInfo.kind !== 'lan') return false;
+    const targetHost = explicitHost ?? opts.currentOrigin;
+    if (targetHost === undefined) return true;
+    return normalizeLanHostUrl(joinInfo.hostUrl) === normalizeLanHostUrl(targetHost);
+  }
   if (joinInfo.kind !== 'online') return false;
   return (joinInfo.spectate === true) === isSpectateParam(target.spectate);
 }
