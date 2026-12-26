@@ -11,8 +11,8 @@ import {
   acquireTableScene,
   releaseTableScene,
 } from '../table/TableScene';
-import { TABLE_PARALLAX, classifyViewport } from '../table/cameraPresets';
-import { type HeldHandFrame, ownRowSpan } from '../table/layout';
+import { TABLE_PARALLAX, classifyViewport, matchRowFor } from '../table/cameraPresets';
+import type { HeldHandFrame } from '../table/layout';
 import { replayCameraFor, replayHeldFrameFor, replaySyncTuning } from './layout';
 
 /**
@@ -68,6 +68,21 @@ declare global {
   var __MAHJONG_REPLAY_3D_DEBUG__: (() => ReplayDebugSnapshot | null) | undefined;
 }
 
+function replayRowFor(
+  width: number,
+  height: number,
+  state: GameState,
+  me: Seat,
+  insetLeft = 0,
+  insetRight = 0,
+) {
+  return {
+    ...matchRowFor(classifyViewport(width, height), state.melds[me]),
+    insetLeft,
+    insetRight,
+  };
+}
+
 export function ReplayTable3D(props: ReplayTable3DProps) {
   const { width, height } = useWindowDimensions();
   const felt = useGame((s) => s.settings.felt);
@@ -81,13 +96,12 @@ export function ReplayTable3D(props: ReplayTable3DProps) {
   const heldRef = useRef<HeldHandFrame | null>(null);
   const lastSyncRef = useRef<ReplayDebugSnapshot['lastSync']>(null);
   const { insetLeft = 0, insetRight = 0 } = props;
-  const { left, right } = ownRowSpan(props.state.melds[props.me]);
+  const vpClass = classifyViewport(width || 1440, height || 900);
+  const { left, right } = matchRowFor(vpClass, props.state.melds[props.me]);
   const row = useMemo(
     () => ({ left, right, insetLeft, insetRight }),
     [left, right, insetLeft, insetRight],
   );
-  const rowRef = useRef(row);
-  rowRef.current = row;
 
   // Project the current frame. `snap` lays the tiles out without motion
   // (first layout of a fresh or re-attached scene, and every layout
@@ -99,6 +113,7 @@ export function ReplayTable3D(props: ReplayTable3DProps) {
     if (!scene || !ctx) return;
     const p = inputRef.current;
     const cls = classifyViewport(ctx.size.width, ctx.size.height);
+    const goalPreset = ctx.rig.goalPreset;
     const snapped = snap || ctx.reducedMotion;
     const now = performance.now();
     scene.sync(
@@ -117,7 +132,13 @@ export function ReplayTable3D(props: ReplayTable3DProps) {
         snap: snapped,
         revealAll: p.revealAll,
         concealOwn: p.concealOwn,
-        ...replaySyncTuning(cls, heldRef.current !== null),
+        ...replaySyncTuning(
+          cls,
+          heldRef.current !== null,
+          goalPreset
+            ? { preset: goalPreset, width: ctx.size.width, height: ctx.size.height }
+            : undefined,
+        ),
       },
       now,
     );
@@ -134,8 +155,17 @@ export function ReplayTable3D(props: ReplayTable3DProps) {
         reducedMotion: ctx.reducedMotion,
       });
       sceneRef.current = scene;
-      const inset = inputRef.current.topInset;
-      ctx.rig.snap(replayCameraFor(ctx.size.width, ctx.size.height, inset, rowRef.current));
+      const p = inputRef.current;
+      const inset = p.topInset;
+      const buildRow = replayRowFor(
+        ctx.size.width,
+        ctx.size.height,
+        p.state,
+        p.me,
+        p.insetLeft,
+        p.insetRight,
+      );
+      ctx.rig.snap(replayCameraFor(ctx.size.width, ctx.size.height, inset, buildRow));
       ctx.rig.halfLife = ctx.reducedMotion ? 0.04 : 0.24;
       // The match table's drift, not a follow (round-FB4) — see `TABLE_PARALLAX`.
       ctx.rig.parallaxStrength = TABLE_PARALLAX.strength;
@@ -145,8 +175,10 @@ export function ReplayTable3D(props: ReplayTable3DProps) {
       return {
         update: (dt, now) => scene.update(dt, now),
         resize: (w, h) => {
-          const ti = inputRef.current.topInset;
-          ctx.rig.setPreset(replayCameraFor(w, h, ti, rowRef.current));
+          const cur = inputRef.current;
+          const ti = cur.topInset;
+          const resizeRow = replayRowFor(w, h, cur.state, cur.me, cur.insetLeft, cur.insetRight);
+          ctx.rig.setPreset(replayCameraFor(w, h, ti, resizeRow));
           heldRef.current = replayHeldFrameFor(w, h, ti);
           sync(false);
         },
@@ -165,8 +197,8 @@ export function ReplayTable3D(props: ReplayTable3DProps) {
   useEffect(() => {
     const ctx = ctxRef.current;
     if (!ctx) return;
-    const { width, height } = ctx.size;
-    ctx.rig.setPreset(replayCameraFor(width, height, inputRef.current.topInset, row));
+    const { width: w, height: h } = ctx.size;
+    ctx.rig.setPreset(replayCameraFor(w, h, inputRef.current.topInset, row));
     ctx.loop.requestRender();
   }, [row]);
 
@@ -184,6 +216,7 @@ export function ReplayTable3D(props: ReplayTable3DProps) {
     props.drawnTileId,
     props.latestDiscardId,
     m.deadTiles,
+    row,
   ]);
 
   useEffect(() => {
