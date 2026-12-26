@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { useI18n } from '../../i18n';
@@ -90,6 +90,36 @@ interface MenuRowProps {
  * inside its slide-in container without duplicating the recorder /
  * tutorial / auto-record logic.
  */
+export function useConfirmTutorial(open: boolean, onClose: () => void) {
+  const transport = useTransport();
+  const [confirmTutorialLessonId, setConfirmTutorialLessonId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) setConfirmTutorialLessonId(null);
+  }, [open]);
+
+  const requestConfirm = (lessonId: string) => {
+    setConfirmTutorialLessonId(lessonId);
+  };
+  const stay = () => {
+    setConfirmTutorialLessonId(null);
+  };
+  const confirm = () => {
+    const lessonId = confirmTutorialLessonId;
+    setConfirmTutorialLessonId(null);
+    if (!lessonId) return;
+    onClose();
+    transport.joinSoloTutorial(lessonId);
+  };
+
+  return {
+    confirming: open && confirmTutorialLessonId !== null,
+    requestConfirm,
+    stay,
+    confirm,
+  };
+}
+
 export function MenuSheet({
   open,
   onClose,
@@ -103,35 +133,49 @@ export function MenuSheet({
 }: MenuSheetProps) {
   const glass = theme === 'glass';
   const { t } = useI18n();
+  const tutorialConfirm = useConfirmTutorial(open, onClose);
   return (
-    <Modal
-      open={open}
-      title={t.menuTitle}
-      onClose={onClose}
-      placement="bottom"
-      maxWidth={520}
-      variant={theme}
-    >
-      {/* `SheetBody` (a ScrollView with a fold cue) so short viewports
-          (iPhone SE in landscape, or mobile portrait once Tutorial /
-          Save-match / Auto-record rows stack above Leave) can still
-          reach every row. The Modal's 90% maxHeight already caps the
-          sheet; the body just lets content beyond that height scroll
-          instead of clipping Leave off the bottom, and still hugs its
-          content when everything fits. */}
-      <SheetBody theme={theme} contentContainerStyle={{ padding: 14, gap: glass ? 6 : 8 }}>
-        <MenuRowsList
+    <>
+      {/* Unmount the sheet while ConfirmLeaveMatchModal is active so the two
+          modals never stack (broken on native) or leave duplicate controls in
+          the DOM behind the confirmation dialog on web. */}
+      {tutorialConfirm.confirming ? null : (
+        <Modal
+          open={open}
+          title={t.menuTitle}
           onClose={onClose}
-          onOpenSettings={onOpenSettings}
-          onOpenLog={onOpenLog}
-          onOpenReference={onOpenReference}
-          onOpenScoring={onOpenScoring}
-          onOpenShortcuts={onOpenShortcuts}
-          onLeave={onLeave}
-          theme={theme}
-        />
-      </SheetBody>
-    </Modal>
+          placement="bottom"
+          maxWidth={520}
+          variant={theme}
+        >
+          {/* `SheetBody` (a ScrollView with a fold cue) so short viewports
+              (iPhone SE in landscape, or mobile portrait once Tutorial /
+              Save-match / Auto-record rows stack above Leave) can still
+              reach every row. The Modal's 90% maxHeight already caps the
+              sheet; the body just lets content beyond that height scroll
+              instead of clipping Leave off the bottom, and still hugs its
+              content when everything fits. */}
+          <SheetBody theme={theme} contentContainerStyle={{ padding: 14, gap: glass ? 6 : 8 }}>
+            <MenuRowsList
+              onClose={onClose}
+              onOpenSettings={onOpenSettings}
+              onOpenLog={onOpenLog}
+              onOpenReference={onOpenReference}
+              onOpenScoring={onOpenScoring}
+              onOpenShortcuts={onOpenShortcuts}
+              onLeave={onLeave}
+              onRequestConfirmTutorial={tutorialConfirm.requestConfirm}
+              theme={theme}
+            />
+          </SheetBody>
+        </Modal>
+      )}
+      <ConfirmLeaveMatchModal
+        open={tutorialConfirm.confirming}
+        onStay={tutorialConfirm.stay}
+        onConfirm={tutorialConfirm.confirm}
+      />
+    </>
   );
 }
 
@@ -143,6 +187,7 @@ interface MenuRowsListProps {
   onOpenScoring: () => void;
   onOpenShortcuts?: (() => void) | undefined;
   onLeave: () => void;
+  onRequestConfirmTutorial: (lessonId: string) => void;
   theme?: SheetTheme;
 }
 
@@ -166,6 +211,7 @@ export function MenuRowsList({
   onOpenScoring,
   onOpenShortcuts,
   onLeave,
+  onRequestConfirmTutorial,
   theme = 'paper',
 }: MenuRowsListProps) {
   const handle = (cb: () => void) => () => {
@@ -191,7 +237,6 @@ export function MenuRowsList({
   const tutorialTarget = nextLesson(tutorialsCompleted) ?? basicsLesson;
   const tutorialTitle = useLessonText()(tutorialTarget.title);
   const [saveError, setSaveError] = useState(false);
-  const [confirmTutorialLessonId, setConfirmTutorialLessonId] = useState<string | null>(null);
 
   const onSaveMatch = () => {
     if (savedThisMatch) {
@@ -213,18 +258,11 @@ export function MenuRowsList({
       return;
     }
     if (hasActiveMatchToConfirm()) {
-      setConfirmTutorialLessonId(tutorialTarget.id);
+      onRequestConfirmTutorial(tutorialTarget.id);
       return;
     }
     onClose();
     transport.joinSoloTutorial(tutorialTarget.id);
-  };
-  const onConfirmTutorial = () => {
-    const lessonId = confirmTutorialLessonId;
-    setConfirmTutorialLessonId(null);
-    if (!lessonId) return;
-    onClose();
-    transport.joinSoloTutorial(lessonId);
   };
 
   return (
@@ -307,11 +345,6 @@ export function MenuRowsList({
         onPress={handle(onLeave)}
         destructive
         theme={theme}
-      />
-      <ConfirmLeaveMatchModal
-        open={confirmTutorialLessonId !== null}
-        onStay={() => setConfirmTutorialLessonId(null)}
-        onConfirm={onConfirmTutorial}
       />
     </>
   );

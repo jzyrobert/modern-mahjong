@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useGame } from '../../state/game';
 import { useTutorial } from '../../state/tutorial';
 import { MenuSheet } from './MenuSheet';
+import { MenuSidePanel } from './MenuSidePanel';
 
 const { mockTransport } = vi.hoisted(() => ({
   mockTransport: {
@@ -80,11 +81,16 @@ describe('MenuSheet tutorial row', () => {
     vi.unstubAllGlobals();
   });
 
-  const renderMenu = async (onClose = vi.fn(), onLeave = vi.fn()) => {
+  const renderMenu = async (
+    onClose = vi.fn(),
+    onLeave = vi.fn(),
+    Component: typeof MenuSheet | typeof MenuSidePanel = MenuSheet,
+    open = true,
+  ) => {
     await act(async () => {
       root.render(
-        <MenuSheet
-          open
+        <Component
+          open={open}
           onClose={onClose}
           onOpenSettings={() => {}}
           onOpenLog={() => {}}
@@ -115,47 +121,64 @@ describe('MenuSheet tutorial row', () => {
     expect(mockTransport.joinSoloTutorial).toHaveBeenCalledWith('claims');
   });
 
-  it('gates launching a tutorial behind ConfirmLeaveMatchModal during a live non-tutorial match', async () => {
-    useGame.setState({ state: { ...emptyState(), phase: 'turn' } });
-    useGame.getState().setSettings({ tutorialsCompleted: ['basics'] });
+  it.each([
+    ['MenuSheet', MenuSheet],
+    ['MenuSidePanel', MenuSidePanel],
+  ] as const)(
+    'hides %s while gating a tutorial behind ConfirmLeaveMatchModal during a live match',
+    async (_name, Component) => {
+      useGame.setState({ state: { ...emptyState(), phase: 'turn' } });
+      useGame.getState().setSettings({ tutorialsCompleted: ['basics'] });
 
-    const { onClose } = await renderMenu();
-    const tutorialBtn = document.body.querySelector<HTMLElement>('[aria-label^="Tutorial:"]');
-    expect(tutorialBtn).not.toBeNull();
+      const { onClose } = await renderMenu(vi.fn(), vi.fn(), Component);
+      const getTutorialBtn = () =>
+        document.body.querySelector<HTMLElement>('[aria-label^="Tutorial:"]');
+      expect(getTutorialBtn()).not.toBeNull();
 
-    await act(async () => {
-      tutorialBtn?.click();
-    });
+      await act(async () => {
+        getTutorialBtn()?.click();
+      });
 
-    expect(document.body.querySelector('[data-testid="confirm-leave-match-modal"]')).not.toBeNull();
-    expect(onClose).not.toHaveBeenCalled();
-    expect(mockTransport.joinSoloTutorial).not.toHaveBeenCalled();
+      expect(
+        document.body.querySelector('[data-testid="confirm-leave-match-modal"]'),
+      ).not.toBeNull();
+      expect(getTutorialBtn()).toBeNull();
+      expect(document.body.querySelectorAll('[aria-modal="true"]')).toHaveLength(1);
+      expect(onClose).not.toHaveBeenCalled();
+      expect(mockTransport.joinSoloTutorial).not.toHaveBeenCalled();
 
-    // Stay cancels and leaves the live match running.
-    const stayBtn = document.body.querySelector<HTMLElement>(
-      '[data-testid="confirm-leave-match-stay"]',
-    );
-    await act(async () => {
-      stayBtn?.click();
-    });
-    expect(document.body.querySelector('[data-testid="confirm-leave-match-modal"]')).toBeNull();
-    expect(onClose).not.toHaveBeenCalled();
-    expect(mockTransport.joinSoloTutorial).not.toHaveBeenCalled();
+      // Stay cancels, leaves the live match running, and brings the menu back.
+      const stayBtn = document.body.querySelector<HTMLElement>(
+        '[data-testid="confirm-leave-match-stay"]',
+      );
+      await act(async () => {
+        stayBtn?.click();
+      });
+      expect(document.body.querySelector('[data-testid="confirm-leave-match-modal"]')).toBeNull();
+      expect(getTutorialBtn()).not.toBeNull();
+      expect(document.body.querySelectorAll('[aria-modal="true"]')).toHaveLength(1);
+      expect(onClose).not.toHaveBeenCalled();
+      expect(mockTransport.joinSoloTutorial).not.toHaveBeenCalled();
 
-    // Confirming closes the menu and launches the next tutorial lesson (`ron`).
-    await act(async () => {
-      tutorialBtn?.click();
-    });
-    const confirmBtn = document.body.querySelector<HTMLElement>(
-      '[data-testid="confirm-leave-match-confirm"]',
-    );
-    await act(async () => {
-      confirmBtn?.click();
-    });
-    expect(document.body.querySelector('[data-testid="confirm-leave-match-modal"]')).toBeNull();
-    expect(onClose).toHaveBeenCalledTimes(1);
-    expect(mockTransport.joinSoloTutorial).toHaveBeenCalledWith('ron');
-  });
+      // Confirming closes both dialogs and launches the next tutorial lesson (`ron`).
+      await act(async () => {
+        getTutorialBtn()?.click();
+      });
+      expect(getTutorialBtn()).toBeNull();
+      expect(document.body.querySelectorAll('[aria-modal="true"]')).toHaveLength(1);
+      const confirmBtn = document.body.querySelector<HTMLElement>(
+        '[data-testid="confirm-leave-match-confirm"]',
+      );
+      await act(async () => {
+        confirmBtn?.click();
+      });
+      await renderMenu(onClose, vi.fn(), Component, false);
+      expect(document.body.querySelector('[data-testid="confirm-leave-match-modal"]')).toBeNull();
+      expect(getTutorialBtn()).toBeNull();
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(mockTransport.joinSoloTutorial).toHaveBeenCalledWith('ron');
+    },
+  );
 
   it('launches tutorial directly when match is already complete or justCompleted is set', async () => {
     useGame.getState().setSettings({ tutorialsCompleted: ['basics'] });
