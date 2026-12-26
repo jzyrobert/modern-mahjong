@@ -1,14 +1,23 @@
-import { type ReplayFrameLike, SEATS, emptyState, reduce } from '@mahjong/game-logic';
+import {
+  type ReplayFrameLike,
+  SEATS,
+  compareSeatAccuracy,
+  emptyState,
+  reduce,
+} from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
 import { buildReplayFixture } from '../../replay/fixture';
 import {
   buildReplayMatchBreakdown,
   buildReplayReview,
+  createReplayAnalysisContext,
   extractOpeningHandEfficiency,
   findGuessableMove,
   formatAccuracy,
   mapRawSeqToVisibleCursor,
 } from './analysisHelpers';
+import { buildReplayHighlights } from './highlightsHelpers';
+import { buildReplayReportCard } from './reportCardHelpers';
 
 function buildShortReplayFrames(): ReplayFrameLike[] {
   const s0 = emptyState();
@@ -119,5 +128,51 @@ describe('replay analysisHelpers', () => {
       expect(breakdown.biggestTurningPoint.visibleCursor).toBeGreaterThanOrEqual(0);
       expect(breakdown.biggestTurningPoint.visibleCursor).toBeLessThan(visible.length);
     }
+  });
+
+  it('produces identical review, breakdown, opening efficiency, report card, highlights, and guessable moves when sharing one ReplayAnalysisContext across all 4 seats', () => {
+    const { frames } = buildReplayFixture({ seed: 17, hands: 2 });
+    const visible = frames.map((f) => f.seq);
+    const ctx = createReplayAnalysisContext(frames);
+
+    // Populate all 4 seats once via compareSeatAccuracy, mirroring ReplayAnalysisPanel.
+    const sharedAccuracy = compareSeatAccuracy(frames, { includeClaims: true, context: ctx });
+    expect(sharedAccuracy).toEqual(
+      compareSeatAccuracy(structuredClone(frames), { includeClaims: true }),
+    );
+
+    for (const seat of SEATS) {
+      expect(buildReplayReview(frames, seat, visible, ctx)).toEqual(
+        buildReplayReview(structuredClone(frames), seat, visible),
+      );
+      const sharedBreakdown = buildReplayMatchBreakdown(frames, seat, visible, ctx);
+      expect(sharedBreakdown).toEqual(
+        buildReplayMatchBreakdown(structuredClone(frames), seat, visible),
+      );
+      const sharedEff = extractOpeningHandEfficiency(frames, seat, ctx);
+      expect(sharedEff).toEqual(extractOpeningHandEfficiency(structuredClone(frames), seat));
+      // Opening-hand efficiency shares the exact cached result with match breakdown (no duplicate simulation).
+      if (sharedEff && sharedBreakdown.summary.hands[0]?.openingEfficiency) {
+        expect(sharedEff).toBe(sharedBreakdown.summary.hands[0].openingEfficiency);
+      }
+      expect(buildReplayReportCard(frames, seat, ctx)).toEqual(
+        buildReplayReportCard(structuredClone(frames), seat),
+      );
+      expect(buildReplayHighlights(frames, visible, { povSeat: seat, context: ctx })).toEqual(
+        buildReplayHighlights(structuredClone(frames), visible, { povSeat: seat }),
+      );
+    }
+
+    expect(buildReplayHighlights(frames, visible, { context: ctx })).toEqual(
+      buildReplayHighlights(structuredClone(frames), visible),
+    );
+
+    // Spot-check guessable move lookup parity at the first discard cursor for seat 0.
+    const review0 = buildReplayReview(frames, 0, visible, ctx);
+    const firstCursor = review0.decisionCursors[0]?.visibleCursor;
+    expect(firstCursor).toBeDefined();
+    expect(findGuessableMove(frames, visible, firstCursor!, 0, ctx)).toEqual(
+      findGuessableMove(structuredClone(frames), visible, firstCursor!, 0),
+    );
   });
 });

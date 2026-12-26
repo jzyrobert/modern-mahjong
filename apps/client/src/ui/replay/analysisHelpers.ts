@@ -8,6 +8,7 @@ import {
   type KeyMoment,
   type MatchAnalysisSummary,
   type MatchTurningPoint,
+  type ReplayAnalysisContext,
   type ReplayFrameLike,
   SEATS,
   type Seat,
@@ -15,14 +16,13 @@ import {
   analyzeDiscardDecision,
   analyzeHandTrajectory,
   analyzeMatchFrames,
-  evaluateHandEfficiency,
+  createReplayAnalysisContext,
   momentFacts,
-  recordedSeats,
-  shownSeatsByFrame,
-  splitFramesByHand,
+  resolveReplayAnalysisContext,
 } from '@mahjong/game-logic';
 
-export type { HandEfficiencyResult, MatchAnalysisSummary };
+export type { HandEfficiencyResult, MatchAnalysisSummary, ReplayAnalysisContext };
+export { createReplayAnalysisContext };
 
 export interface MappedMatchTurningPoint extends MatchTurningPoint {
   facts: DecisionFacts;
@@ -73,8 +73,12 @@ export function buildReplayReview(
   rawFrames: readonly ReplayFrameLike[],
   seat: Seat,
   visibleSeqs: readonly number[],
+  context?: ReplayAnalysisContext,
 ): ReplayReviewSummary {
-  const trajectory = analyzeHandTrajectory(rawFrames, seat, { includeClaims: true });
+  const trajectory = analyzeHandTrajectory(rawFrames, seat, {
+    includeClaims: true,
+    ...(context ? { context } : {}),
+  });
   const keyMoments: MappedKeyMoment[] = trajectory.keyMoments.map((km) => ({
     ...km,
     facts: momentFacts(trajectory, km),
@@ -97,8 +101,9 @@ export function buildReplayMatchBreakdown(
   rawFrames: readonly ReplayFrameLike[],
   seat: Seat,
   visibleSeqs: readonly number[],
+  context?: ReplayAnalysisContext,
 ): ReplayMatchBreakdown {
-  const summary = analyzeMatchFrames(rawFrames, seat);
+  const summary = analyzeMatchFrames(rawFrames, seat, context ? { context } : undefined);
   const handStartCursors = summary.hands.map((h) =>
     mapRawSeqToVisibleCursor(h.startSeq, visibleSeqs),
   );
@@ -127,19 +132,22 @@ export function findGuessableMove(
   visibleSeqs: readonly number[],
   cursor: number,
   seat: Seat,
+  context?: ReplayAnalysisContext,
 ): GuessableDiscardMove | null {
   const rawIdx = visibleSeqs[cursor];
   if (rawIdx === undefined) return null;
-  const shownSeats = shownSeatsByFrame(rawFrames);
+  const ctx = resolveReplayAnalysisContext(rawFrames, context);
 
   // Case 1: Current frame is right before `seat`'s discard (next raw frame discards).
   const nextRaw = rawFrames[rawIdx + 1];
   const curRaw = rawFrames[rawIdx];
-  if (curRaw && nextRaw && shownSeats[rawIdx]!.includes(seat)) {
+  if (curRaw && nextRaw && ctx.shownSeatsAtFrame(rawIdx).includes(seat)) {
     const disc = nextRaw.events.find((e) => e.t === 'discarded' && e.seat === seat);
     if (disc && disc.t === 'discarded') {
       try {
-        const actualAnalysis = analyzeDiscardDecision(curRaw.state, seat, disc.tile);
+        const actualAnalysis =
+          ctx.gradeDiscard(curRaw, nextRaw, seat) ??
+          analyzeDiscardDecision(curRaw.state, seat, disc.tile);
         return {
           preState: curRaw.state,
           seat,
@@ -154,12 +162,14 @@ export function findGuessableMove(
   }
 
   // Case 2: Current frame *is* `seat`'s discard frame; use `rawIdx - 1` as pre-discard state.
-  if (curRaw && rawIdx > 0 && shownSeats[rawIdx - 1]!.includes(seat)) {
+  if (curRaw && rawIdx > 0 && ctx.shownSeatsAtFrame(rawIdx - 1).includes(seat)) {
     const prevRaw = rawFrames[rawIdx - 1];
     const disc = curRaw.events.find((e) => e.t === 'discarded' && e.seat === seat);
     if (prevRaw && disc && disc.t === 'discarded') {
       try {
-        const actualAnalysis = analyzeDiscardDecision(prevRaw.state, seat, disc.tile);
+        const actualAnalysis =
+          ctx.gradeDiscard(prevRaw, curRaw, seat) ??
+          analyzeDiscardDecision(prevRaw.state, seat, disc.tile);
         return {
           preState: prevRaw.state,
           seat,
@@ -176,8 +186,6 @@ export function findGuessableMove(
   return null;
 }
 
-const EFFICIENCY_MAX_DRAWS = 18;
-
 /**
  * Extract the opening-hand efficiency benchmark (`evaluateHandEfficiency`) for
  * `seat` from the first hand whose whole table was recorded. Returns `null`
@@ -186,33 +194,25 @@ const EFFICIENCY_MAX_DRAWS = 18;
 export function extractOpeningHandEfficiency(
   rawFrames: readonly ReplayFrameLike[],
   seat: Seat,
+  context?: ReplayAnalysisContext,
 ): HandEfficiencyResult | null {
-  const fullTableHands = splitFramesByHand(rawFrames).filter(
-    (hand) => recordedSeats(hand).length === SEATS.length,
-  );
-  for (const frame of fullTableHands.flat()) {
-    const state = frame.state;
-    const hand = state.hands[seat];
-    const melds = state.melds[seat];
-    if (
-      !Array.isArray(hand) ||
-      hand.length !== 13 ||
-      (Array.isArray(melds) && melds.length > 0) ||
-      !Array.isArray(state.wall) ||
-      state.wall.length === 0
-    ) {
-      continue;
-    }
+  const ctx = resolveReplayAnalysisContext(rawFrames, context);
+  for (const hand of ctx.hands) {
+    if (hand.recordedSeats.length < SEATS.length) continue;
+    const has13TileOpening = hand.frames.some(({ state }) => {
+      const tiles = state.hands[seat];
+      const melds = state.melds[seat];
+      return (
+        Array.isArray(tiles) &&
+        tiles.length === 13 &&
+        (!Array.isArray(melds) || melds.length === 0) &&
+        Array.isArray(state.wall) &&
+        state.wall.length > 0
+      );
+    });
+    if (!has13TileOpening) continue;
     try {
-      // Engine draws from the tail of `state.wall` (`wall.pop()`), while
-      // `evaluateHandEfficiency` consumes `wall[0], wall[1], ...`.
-      const orderedDrawWall = [...state.wall].reverse();
-      return evaluateHandEfficiency({
-        hand,
-        wall: orderedDrawWall,
-        rules: state.rules,
-        maxDraws: Math.min(EFFICIENCY_MAX_DRAWS, orderedDrawWall.length),
-      });
+      return ctx.getHandOpeningEfficiency(hand.handIndex, seat) ?? null;
     } catch {
       return null;
     }

@@ -1,17 +1,20 @@
 import {
+  type ClaimAnalysis,
+  type DiscardAnalysis,
   type HandTrajectorySummary,
   type KeyMoment,
+  type MatchTurningPoint,
+  type ReplayAnalysisContext,
   type ReplayFrameLike,
-  analyzeMatchFrames,
+  type TrajectoryClaimDecision,
+  type TrajectoryDecision,
+  buildTrajectorySummaryFromDecisions,
+  postDiscardShantenFromAnalysis,
+  preDiscardShantenFromAnalysis,
+  resolveReplayAnalysisContext,
+  selectTurningPointCandidate,
 } from './analysis.js';
-import {
-  createDangerEvaluationCache,
-  dangerContextFromState,
-  evaluateTileDangerWithCache,
-  summarizeFrameDanger,
-} from './danger.js';
 import { ukeire } from './heuristic.js';
-import { claimAnswerBetween, recordedSeats } from './replay-frames.js';
 import { shanten, specialShapeOptionsFromRules } from './shanten.js';
 import {
   type Claim,
@@ -105,11 +108,8 @@ export interface ExtractMatchHighlightsOptions {
   sortBy?: 'importance' | 'chronological';
   /** What to call each player in `detail` (default `Seat 1` to `Seat 4`). */
   nameFor?: (seat: Seat) => string;
-}
-
-interface IndexedFrame {
-  frameIndex: number;
-  frame: ReplayFrameLike;
+  /** Optional shared replay analysis context to avoid redundant re-grading across analyzers. */
+  context?: ReplayAnalysisContext;
 }
 
 const CLUTCH_PATTERN_BONUS: Readonly<Record<string, { label: string; bonus: number }>> = {
@@ -146,20 +146,16 @@ export function extractMatchHighlights(
   const sortBy = options?.sortBy ?? 'importance';
   const nameFor = options?.nameFor ?? ((seat: Seat) => `Seat ${seat + 1}`);
 
-  const handSlices = splitIndexedFramesByHand(frames);
+  const ctx = resolveReplayAnalysisContext(frames, options?.context);
+  const handSlices = ctx.hands;
   if (handSlices.length === 0) return [];
 
-  const seqToFrameIndex = new Map<number, number>();
-  for (let i = 0; i < frames.length; i++) {
-    seqToFrameIndex.set(frames[i]!.seq, i);
-  }
-
+  const seqToFrameIndex = ctx.seqToFrameIndex;
   const rawHighlights: MatchHighlight[] = [];
 
-  for (let hIdx = 0; hIdx < handSlices.length; hIdx++) {
-    const handNumber = hIdx + 1;
-    const slice = handSlices[hIdx]!;
-    const recorded = recordedSeats(slice.map(({ frame }) => frame));
+  for (const slice of handSlices) {
+    const handNumber = slice.handNumber;
+    const recorded = slice.recordedSeats;
 
     // Track per-hand deduplicated peak tenpai race & boldest fold per seat.
     // Cache each seat's tenpai status across discards so we only re-evaluate the seat
@@ -189,9 +185,10 @@ export function extractMatchHighlights(
       }
     >();
 
-    for (let i = 0; i < slice.length; i++) {
-      const { frameIndex, frame: curr } = slice[i]!;
-      const prev = i > 0 ? slice[i - 1]!.frame : null;
+    for (let i = 0; i < slice.frames.length; i++) {
+      const curr = slice.frames[i]!;
+      const frameIndex = slice.frameIndices[i]!;
+      const prev = i > 0 ? slice.frames[i - 1]! : null;
 
       // 1 & 2. Big Hands & Clutch Wins (publicly visible in both POV and omniscient modes).
       const winInfo = extractWinFromFrame(curr, prev);
@@ -281,9 +278,17 @@ export function extractMatchHighlights(
               !cached ||
               cached.handLen !== hand.length ||
               cached.meldLen !== exposed;
-            const inTenpai = needsRecompute
-              ? shanten({ hand, exposedMelds: exposed, ...special }) === 0
-              : cached.inTenpai;
+            let inTenpai: boolean;
+            if (!needsRecompute) {
+              inTenpai = cached.inTenpai;
+            } else if (s === discardedEvt.seat) {
+              const graded = ctx.peekDiscard(prev, curr, s);
+              inTenpai = graded
+                ? postDiscardShantenFromAnalysis(prev, curr, s, graded) === 0
+                : shanten({ hand, exposedMelds: exposed, ...special }) === 0;
+            } else {
+              inTenpai = shanten({ hand, exposedMelds: exposed, ...special }) === 0;
+            }
             if (needsRecompute) {
               seatTenpai.set(s, { handLen: hand.length, meldLen: exposed, inTenpai });
             }
@@ -342,14 +347,13 @@ export function extractMatchHighlights(
             prev.state.hands[actor].some((t) => sameFace(t, discarded.tile)) &&
             canHaveElevatedThreat(prev.state, actor)
           ) {
-            const dangerSummary = summarizeFrameDanger(prev.state, actor);
+            const dangerSummary = ctx.getFrameDanger(prev.state, actor);
             const topThreat = (dangerSummary.opponentThreats ?? []).find(
               (opp) => opp.pressureLevel === 'elevated' || opp.pressureLevel === 'critical',
             );
             if (topThreat) {
-              const ctx = dangerContextFromState(prev.state, actor);
-              const cache = createDangerEvaluationCache(ctx);
-              const thrown = evaluateTileDangerWithCache(discarded.tile, ctx, cache);
+              const tileDangers = ctx.getHandTileDangers(prev.state, actor);
+              const thrown = tileDangers.get(faceKey(discarded.tile))!;
 
               let maxHeldTile: Tile | null = null;
               let maxHeldDanger = 0;
@@ -359,7 +363,7 @@ export function extractMatchHighlights(
                 const k = faceKey(t);
                 if (seenFaces.has(k)) continue;
                 seenFaces.add(k);
-                const assessed = evaluateTileDangerWithCache(t, ctx, cache);
+                const assessed = tileDangers.get(k)!;
                 if (
                   assessed.score > maxHeldDanger ||
                   (assessed.score === maxHeldDanger && assessed.danger > maxHeldTier)
@@ -463,11 +467,11 @@ export function extractMatchHighlights(
     }
   }
 
-  // 4. Turning Point(s) via `analyzeMatchFrames`.
-  //    In strict fog-of-war mode (`povSeat !== undefined`), only analyze `povSeat`.
-  //    Pre-filter each hand to candidate turning-point transitions (tenpai transitions,
-  //    worst shanten-worsening discards, and claim windows) so `analyzeMatchFrames`
-  //    finds the exact match turning point in a few milliseconds across all 4 seats.
+  // 4. Turning Point(s) reusing the shared `ReplayAnalysisContext` without re-grading
+  //    or cloning state objects. When `ctx` has already evaluated `seat`, candidate filtering
+  //    and turning-point selection run directly off cached decisions; otherwise only the top
+  //    candidate discard transitions and answered claim windows are graded (and cached for
+  //    later consumers).
   const seatsToAnalyze: readonly Seat[] = povSeat !== undefined ? [povSeat] : SEATS;
 
   let bestMatchTurningPoint: {
@@ -482,18 +486,15 @@ export function extractMatchHighlights(
 
   for (const seat of seatsToAnalyze) {
     if (!frames.some((f) => f.state.hands[seat].length > 0)) continue;
-    const candidateResult = buildTurningPointCandidateStream(handSlices, seat);
-    if (candidateResult.frames.length < 2) continue;
+    const seatTurningPoint = findSeatTurningPoint(ctx, seat);
+    if (!seatTurningPoint) continue;
 
-    const summary = analyzeMatchFrames(candidateResult.frames, seat);
-    const tp = summary.biggestTurningPoint;
-    if (!tp) continue;
+    const { turningPoint: tp, handNumber, totalBlunders, trajectory } = seatTurningPoint;
     const isMistake = tp.kind === 'discard-mistake' || tp.kind === 'claim-mistake';
     if (!isMistake && povSeat === undefined) continue;
 
     const frameIndex = seqToFrameIndex.get(tp.seq) ?? 0;
-    const handNumber = candidateResult.handNumberBySlice[tp.handIndex] ?? tp.handIndex + 1;
-    const importance = computeTurningPointImportance(tp.kind, tp.summary, summary.totalBlunders);
+    const importance = computeTurningPointImportance(tp.kind, tp.summary, totalBlunders);
 
     if (
       !bestMatchTurningPoint ||
@@ -508,7 +509,7 @@ export function extractMatchHighlights(
         importance,
         summary: tp.summary,
         isMistake,
-        facts: momentFacts(summary.hands.find((h) => h.handIndex === tp.handIndex)!.trajectory, tp),
+        facts: momentFacts(trajectory, tp),
       };
     }
   }
@@ -568,34 +569,82 @@ function canHaveElevatedThreat(state: GameState, viewerSeat: Seat): boolean {
   return false;
 }
 
+interface DiscardCandidate {
+  kind: 'discard';
+  handNumber: number;
+  priority: number;
+  prev: ReplayFrameLike;
+  curr: ReplayFrameLike;
+  analysis?: DiscardAnalysis;
+}
+
+interface ClaimCandidate {
+  kind: 'claim';
+  handNumber: number;
+  prev: ReplayFrameLike;
+  curr: ReplayFrameLike;
+  analysis?: ClaimAnalysis;
+}
+
+type TurningPointCandidate = DiscardCandidate | ClaimCandidate;
+
 /**
- * Build a compact, fog-of-war-safe frame stream for `analyzeMatchFrames(frames, seat)`
- * containing only candidate turning-point transitions (tenpai transitions, worst
- * shanten-worsening discards, and claim windows) separated by hand boundaries.
- * Wall tile contents are replaced with a neutral placeholder (preserving `wall.length === 0`
- * vs `> 0` for `海底撈月`) so hidden wall tiles are never inspected and 4-seat review stays fast.
+ * Select the match turning point for `seat` using the shared `ReplayAnalysisContext`
+ * without cloning state objects or triggering opening-hand efficiency simulations.
+ * Reuses already-graded transitions when `ctx` has evaluated `seat`, or grades only
+ * the top candidate transitions (caching them on `ctx`) in standalone mode.
  */
-function buildTurningPointCandidateStream(
-  handSlices: readonly (readonly IndexedFrame[])[],
+function findSeatTurningPoint(
+  ctx: ReplayAnalysisContext,
   seat: Seat,
-): { frames: ReplayFrameLike[]; handNumberBySlice: number[] } {
-  interface CandidatePair {
-    handNumber: number;
-    prev: ReplayFrameLike;
-    curr: ReplayFrameLike;
-  }
+): {
+  turningPoint: MatchTurningPoint;
+  handNumber: number;
+  totalBlunders: number;
+  trajectory: HandTrajectorySummary;
+} | null {
+  const allDiscards: DiscardCandidate[] = [];
+  const allClaims: ClaimCandidate[] = [];
+  const hasFull = ctx.hasFullSeatEvaluation(seat, { includeClaims: true });
 
-  const allDiscards: (CandidatePair & { priority: number })[] = [];
-  const allClaims: CandidatePair[] = [];
+  for (const slice of ctx.hands) {
+    if (!slice.recordedSeats.includes(seat)) continue;
+    const handNumber = slice.handNumber;
 
-  for (let hIdx = 0; hIdx < handSlices.length; hIdx++) {
-    const handNumber = hIdx + 1;
-    const slice = handSlices[hIdx]!;
-    if (!recordedSeats(slice.map(({ frame }) => frame)).includes(seat)) continue;
+    if (hasFull) {
+      const seatHand = ctx.getSeatHandDecisions(slice.handIndex, seat, { includeClaims: true });
+      for (const d of seatHand.discards) {
+        const beforeSh = preDiscardShantenFromAnalysis(d.prev.state, seat, d.analysis);
+        const afterSh = postDiscardShantenFromAnalysis(d.prev, d.curr, seat, d.analysis);
+        if (afterSh > beforeSh || beforeSh === 0) {
+          const delta = Math.max(0, afterSh - beforeSh);
+          const priority =
+            beforeSh === 0 && afterSh > 0 ? 100 + delta * 20 : delta > 0 ? 50 + delta * 20 : 10;
+          allDiscards.push({
+            kind: 'discard',
+            handNumber,
+            priority,
+            prev: d.prev,
+            curr: d.curr,
+            analysis: d.analysis,
+          });
+        }
+      }
+      for (const c of seatHand.claims) {
+        allClaims.push({
+          kind: 'claim',
+          handNumber,
+          prev: c.prev,
+          curr: c.curr,
+          analysis: c.analysis,
+        });
+      }
+      continue;
+    }
 
-    for (let i = 1; i < slice.length; i++) {
-      const prev = slice[i - 1]!.frame;
-      const curr = slice[i]!.frame;
+    for (let i = 1; i < slice.frames.length; i++) {
+      const prev = slice.frames[i - 1]!;
+      const curr = slice.frames[i]!;
 
       if (prev.state.phase === 'turn' && prev.state.turn === seat && prev.state.hasDrawn) {
         const discarded = curr.events.find((e) => e.t === 'discarded' && e.seat === seat);
@@ -604,85 +653,99 @@ function buildTurningPointCandidateStream(
           discarded.t === 'discarded' &&
           prev.state.hands[seat].some((t) => sameFace(t, discarded.tile))
         ) {
-          const special = specialShapeOptionsFromRules(prev.state.rules);
-          const exposed = prev.state.melds[seat].length;
-          const beforeSh = shanten({
-            hand: prev.state.hands[seat],
-            exposedMelds: exposed,
-            ...special,
-          });
-          const afterSh = shanten({
-            hand: curr.state.hands[seat],
-            exposedMelds: exposed,
-            ...special,
-          });
+          const peeked = ctx.peekDiscard(prev, curr, seat);
+          let beforeSh: number;
+          let afterSh: number;
+          if (peeked) {
+            beforeSh = preDiscardShantenFromAnalysis(prev.state, seat, peeked);
+            afterSh = postDiscardShantenFromAnalysis(prev, curr, seat, peeked);
+          } else {
+            const special = specialShapeOptionsFromRules(prev.state.rules);
+            const exposed = prev.state.melds[seat].length;
+            beforeSh = shanten({
+              hand: prev.state.hands[seat],
+              exposedMelds: exposed,
+              ...special,
+            });
+            afterSh = shanten({
+              hand: curr.state.hands[seat],
+              exposedMelds: exposed,
+              ...special,
+            });
+          }
           if (afterSh > beforeSh || beforeSh === 0) {
-            // Prioritize tenpai breaks first, then largest shanten regressions, then tenpai entries.
             const delta = Math.max(0, afterSh - beforeSh);
             const priority =
               beforeSh === 0 && afterSh > 0 ? 100 + delta * 20 : delta > 0 ? 50 + delta * 20 : 10;
-            allDiscards.push({ handNumber, priority, prev, curr });
+            allDiscards.push({
+              kind: 'discard',
+              handNumber,
+              priority,
+              prev,
+              curr,
+              ...(peeked ? { analysis: peeked } : {}),
+            });
           }
         }
-      } else if (claimAnswerBetween(prev, curr, seat)) {
-        allClaims.push({ handNumber, prev, curr });
+      } else if (ctx.getClaimAnswer(prev, curr, seat)) {
+        allClaims.push({ kind: 'claim', handNumber, prev, curr });
       }
     }
   }
 
-  // Keep the top discard transitions across the match + every answered claim window
-  // so `analyzeMatchFrames` finds the exact match turning point in a few milliseconds.
   allDiscards.sort((a, b) => b.priority - a.priority || a.curr.seq - b.curr.seq);
-  const selected = [...allDiscards.slice(0, 3), ...allClaims];
-  if (selected.length === 0) {
-    return { frames: [], handNumberBySlice: [] };
-  }
+  const selected: TurningPointCandidate[] = [...allDiscards.slice(0, 3), ...allClaims];
+  if (selected.length === 0) return null;
 
-  // Group selected transitions back by handNumber in chronological order.
-  const byHand = new Map<number, CandidatePair[]>();
+  const byHand = new Map<number, TurningPointCandidate[]>();
   for (const pair of selected) {
     const bucket = byHand.get(pair.handNumber);
     if (bucket) bucket.push(pair);
     else byHand.set(pair.handNumber, [pair]);
   }
 
-  const out: ReplayFrameLike[] = [];
-  const handNumberBySlice: number[] = [];
   const sortedHands = [...byHand.keys()].sort((a, b) => a - b);
+  const trajectoryByHandNumber = new Map<number, HandTrajectorySummary>();
+  let tpState: { turningPoint: MatchTurningPoint | null; worstSeverity: number } = {
+    turningPoint: null,
+    worstSeverity: Number.NEGATIVE_INFINITY,
+  };
+  let totalBlunders = 0;
 
   for (const handNumber of sortedHands) {
     const pairs = byHand.get(handNumber)!;
     pairs.sort((a, b) => a.curr.seq - b.curr.seq);
-    handNumberBySlice.push(handNumber);
-    for (let j = 0; j < pairs.length; j++) {
-      const pair = pairs[j]!;
-      const prevFrame = stripHiddenWallForAnalysis(pair.prev, j === 0 && out.length > 0);
-      const currFrame = stripHiddenWallForAnalysis(pair.curr, false);
-      out.push(prevFrame, currFrame);
+
+    const handDiscards: TrajectoryDecision[] = [];
+    const handClaims: TrajectoryClaimDecision[] = [];
+    for (const pair of pairs) {
+      if (pair.kind === 'discard') {
+        const analysis = pair.analysis ?? ctx.gradeDiscard(pair.prev, pair.curr, seat);
+        if (analysis) handDiscards.push({ seq: pair.curr.seq, analysis });
+      } else {
+        const analysis = pair.analysis ?? ctx.gradeClaim(pair.prev, pair.curr, seat);
+        if (analysis) handClaims.push({ seq: pair.curr.seq, analysis });
+      }
     }
+
+    const trajectory = buildTrajectorySummaryFromDecisions(seat, handDiscards, handClaims);
+    trajectoryByHandNumber.set(handNumber, trajectory);
+    totalBlunders += trajectory.counts.mistake;
+    tpState = selectTurningPointCandidate(handNumber, trajectory, tpState);
   }
 
-  return { frames: out, handNumberBySlice };
-}
+  if (!tpState.turningPoint) return null;
+  const winningHandNumber = tpState.turningPoint.handIndex;
+  const trajectory = trajectoryByHandNumber.get(winningHandNumber);
+  if (!trajectory) return null;
 
-function stripHiddenWallForAnalysis(frame: ReplayFrameLike, markNewHand: boolean): ReplayFrameLike {
-  // When `faanMin === 0`, `analyzeDiscardDecision` never invokes `scoreHand`, so an empty
-  // wall skips the unused `extractHandOpeningEfficiency` simulation completely.
-  // Under `faanMin > 0`, preserve non-empty wall with a single neutral sentinel so `海底撈月`
-  // never fires spuriously while keeping hidden wall faces 100% opaque.
-  const { wall, deadWall, rules, seed } = frame.state;
   return {
-    ...frame,
-    state: {
-      ...frame.state,
-      wall: wall.length > 0 && rules.faanMin > 0 ? [NEUTRAL_WALL_SENTINEL] : [],
-      deadWall: deadWall.map(() => NEUTRAL_WALL_SENTINEL),
-    },
-    events: markNewHand ? [{ t: 'handStarted', seed }, ...frame.events] : frame.events,
+    turningPoint: tpState.turningPoint,
+    handNumber: winningHandNumber,
+    totalBlunders,
+    trajectory,
   };
 }
-
-const NEUTRAL_WALL_SENTINEL: Tile = { kind: 'suit', suit: 'man', rank: 1, copy: 0 };
 
 function extractWinFromFrame(
   curr: ReplayFrameLike,
@@ -724,43 +787,6 @@ function extractWinFromFrame(
     };
   }
   return null;
-}
-
-function splitIndexedFramesByHand(frames: readonly ReplayFrameLike[]): IndexedFrame[][] {
-  const hands: IndexedFrame[][] = [];
-  let current: IndexedFrame[] = [];
-
-  for (let i = 0; i < frames.length; i++) {
-    const frame = frames[i]!;
-    const prev = i > 0 ? frames[i - 1]! : null;
-    if (frame.state.phase === 'waiting') {
-      if (current.length > 0) {
-        hands.push(current);
-        current = [];
-      }
-      continue;
-    }
-
-    const startsNewHand =
-      current.length > 0 &&
-      prev !== null &&
-      (frame.events.some((e) => e.t === 'handStarted') ||
-        (prev.state.phase === 'resolved' && frame.state.phase !== 'resolved') ||
-        (frame.state.seed !== prev.state.seed &&
-          frame.state.discardOrder.length < prev.state.discardOrder.length));
-
-    if (startsNewHand) {
-      hands.push(current);
-      current = [{ frameIndex: i, frame }];
-    } else {
-      current.push({ frameIndex: i, frame });
-    }
-  }
-
-  if (current.length > 0) {
-    hands.push(current);
-  }
-  return hands;
 }
 
 function collectVisibleForSeat(state: GameState, seat: Seat): Tile[] {
