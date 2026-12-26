@@ -57,7 +57,8 @@ packages/
                   # skill drills (generateTacticalPuzzle incl. claim-or-pass with
                   # exposed-`gang` scenario, `generatePatternQuiz` scoring quizzes,
                   # 365-day diversity audit, `PuzzleDifficulty` tiers &
-                  # `tacticalTag` metadata, DRILL_CATEGORIES), deterministic `reduce(state, action,
+                  # `tacticalTag` metadata, DRILL_CATEGORIES, full top-candidate
+                  # discard ukeire), deterministic `reduce(state, action,
                   # nowMs?)` (enforcing `!state.drewThisTurn` guard so post-claim
                   # concealed/promoted kong requires drawing first, casual
                   # `faanMax` reset, exposed gang event & rob deadline). Driven by a
@@ -166,7 +167,14 @@ apps/
                   # `ShuffleOverlay`/audio resilience, transport close/heartbeat
                   # cleanup, `quickMatch` race & corrupted-locale guards,
                   # reconnect stats recovery, desktop `turnCountdown`, localized
-                  # `MeldStrip`,
+                  # `MeldStrip`, hardened solo snapshot validation / quota rollback
+                  # / live resume sync (`solo-persist.ts`), `fetchLobbyList`
+                  # abort/timeout + `lobbySummarySchema` validation, integer
+                  # `RulePanel` `turnTimeoutMs` rounding, `/match`
+                  # `<TutorialOverlay>` route guard & `ActiveStep` Tab/Escape
+                  # containment, spelled-out EN `seatBadge` winds, aligned
+                  # `zh-HK` copy (`上碰槓`, `確認重設`), split `replay/headers.ts`,
+                  # `/stats` summary fetch-race abort guard,
                   # tutorial `cancelledRef`/modal `CompletionPrompt` &
                   # dead-wall kong guard, single-row `<700px` landscape
                   # classic 14-tile hand fit (`handFit.ts`), post-restart
@@ -201,7 +209,8 @@ apps/
                   # better?"` discard & claim comparisons +
                   # `/puzzle?drill=flush-building` 3-faan minimum badge & `min=3`
                   # Calculator bridge + `"Explore in Calculator"`
-                  # bridge + streaks), `/calculator` (zero-3D interactive HK Mahjong Hand
+                  # bridge + streaks + accurate top-candidate live ukeire &
+                  # single-pass `zh-HK` `ClaimComparisonCard` localization), `/calculator` (zero-3D interactive HK Mahjong Hand
                   # Calculator & scoring sandbox with presets, visual winning-hand
                   # decomposition & shanten hand structure breakdown, Tenpai
                   # Quality Grade badge, 1-tile hand upgrade swaps, situational

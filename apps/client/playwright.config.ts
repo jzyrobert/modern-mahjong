@@ -22,8 +22,8 @@ const PW_PORT = process.env.PW_PORT ?? '4173';
  *
  * The 3D table suite is split into three balanced files
  * (`three-table-{gameplay,layout,zoom}.spec.ts`) so each shard runs near
- * ~440–500 s on CI with 28–30 specs per shard:
- *   - `shard-1` (28 specs): `three-tutorial` (~271 s) + `three-settings` (~133 s) + `chinese-match` (~46 s) + fast lobby/claim + `wave45`/`wave13`/`wave17`/`wave19`/`wave22`/`wave26`/`wave29`/`wave32` + `hermetic-lobby-summary`
+ * ~440–500 s on CI with 29–30 specs per shard:
+ *   - `shard-1` (29 specs): `three-tutorial` (~271 s) + `three-settings` (~133 s) + `chinese-match` (~46 s) + fast lobby/claim + `wave45`/`wave13`/`wave17`/`wave19`/`wave22`/`wave26`/`wave29`/`wave32`/`wave45-46` + `hermetic-lobby-summary`
  *   - `shard-2` (30 specs): `three-table-gameplay` (~243 s) + `three-coaching-bar` (~80 s) + `three-menu` (~65 s) + `three-replay` (~70 s) + `offline` (~25 s) + landscape replay shot + `wave6`/`wave910`/`wave1415`/`wave18`/`wave20`/`wave23`/`wave24`/`wave27`/`wave30`/`wave34`/`wave35`/`wave36`/`wave37-38`/`wave39-42`/`wave43-44` + compact UI specs
  *   - `shard-3` (30 specs): `three-table-zoom` (~332 s) + `three-context` (~75 s) + screenshot/online/solo-match/replay-phone + `wave78`/`wave16`/`wave21`/`wave25`/`wave28`/`wave31`
  *   - `shard-4` (30 specs, catch-all): `three-table-layout` (~234 s) + remaining tutorial/solo/`learn-mahjong`/tile-reference specs
@@ -58,6 +58,7 @@ const SHARD_1_SPECS = [
   'wave26-features.spec.ts',
   'wave29-features.spec.ts',
   'wave32-features.spec.ts',
+  'wave45-46-features.spec.ts',
   'chinese-match.spec.ts',
   // 3D tutorial coach-marks (~271 s) + 3D settings preview (~133 s).
   'three-settings.spec.ts',
