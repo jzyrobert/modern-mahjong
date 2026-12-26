@@ -33,6 +33,7 @@ const CONTENT_TYPES: Record<string, string> = {
   '.js': 'application/javascript',
   '.mp3': 'audio/mpeg',
   '.png': 'image/png',
+  '.wav': 'audio/wav',
 };
 
 /** Serve an export the way Cloudflare Pages does: a path it doesn't know gets the app's HTML, not a 404. */
