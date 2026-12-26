@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { useGame } from '../../state/game';
+import { useReducedMotion } from '../tutorial/useReducedMotion';
 
 const TOAST_DURATION_MS = 3_500;
 
@@ -46,36 +47,79 @@ export function ClaimMissedToast({
   onVisibleChange,
 }: ClaimMissedToastProps) {
   const { m } = useI18n();
+  const reducedMotion = useReducedMotion();
+  const reducedMotionRef = useRef(reducedMotion);
+  reducedMotionRef.current = reducedMotion;
   const pal = theme === 'glass' ? GLASS : COLORS;
   const seq = useGame((s) => s.claimMissedSeq);
   const [visible, setVisible] = useState(false);
   const opacity = useRef(new Animated.Value(0)).current;
   const dismissHandle = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const fadeAnim = useRef<Animated.CompositeAnimation | null>(null);
+  const dismissing = useRef(false);
   const lastSeq = useRef(seq);
 
   useEffect(() => {
     if (seq === lastSeq.current) return;
     lastSeq.current = seq;
+    dismissing.current = false;
+    fadeAnim.current?.stop();
     setVisible(true);
-    Animated.timing(opacity, {
-      toValue: 1,
-      duration: 180,
-      useNativeDriver: true,
-      easing: Easing.out(Easing.ease),
-    }).start();
+    if (reducedMotionRef.current) {
+      fadeAnim.current = null;
+      opacity.setValue(1);
+    } else {
+      const anim = Animated.timing(opacity, {
+        toValue: 1,
+        duration: 180,
+        useNativeDriver: true,
+        easing: Easing.out(Easing.ease),
+      });
+      fadeAnim.current = anim;
+      anim.start(({ finished }) => {
+        if (finished && fadeAnim.current === anim) fadeAnim.current = null;
+      });
+    }
     if (dismissHandle.current !== null) clearTimeout(dismissHandle.current);
     dismissHandle.current = setTimeout(() => {
-      Animated.timing(opacity, {
-        toValue: 0,
-        duration: 220,
-        useNativeDriver: true,
-        easing: Easing.in(Easing.ease),
-      }).start(() => setVisible(false));
+      dismissing.current = true;
+      fadeAnim.current?.stop();
+      if (reducedMotionRef.current) {
+        fadeAnim.current = null;
+        opacity.setValue(0);
+        setVisible(false);
+      } else {
+        const anim = Animated.timing(opacity, {
+          toValue: 0,
+          duration: 220,
+          useNativeDriver: true,
+          easing: Easing.in(Easing.ease),
+        });
+        fadeAnim.current = anim;
+        anim.start(({ finished }) => {
+          if (fadeAnim.current === anim) fadeAnim.current = null;
+          if (finished) setVisible(false);
+        });
+      }
     }, TOAST_DURATION_MS);
     return () => {
       if (dismissHandle.current !== null) clearTimeout(dismissHandle.current);
+      fadeAnim.current?.stop();
+      fadeAnim.current = null;
     };
   }, [seq, opacity]);
+
+  useEffect(() => {
+    if (!reducedMotion || !visible || !fadeAnim.current) return;
+    fadeAnim.current.stop();
+    fadeAnim.current = null;
+    if (dismissing.current) {
+      opacity.setValue(0);
+      setVisible(false);
+    } else {
+      opacity.setValue(1);
+    }
+  }, [reducedMotion, visible, opacity]);
 
   useEffect(() => {
     onVisibleChange?.(visible);

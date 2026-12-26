@@ -5,6 +5,7 @@ import { useI18n } from '../../i18n';
 import type { LobbyState } from '../../state/game';
 import { PULSE_TEMPO, usePulse } from '../animations';
 import { CAPTION_ON_FELT, COLORS } from '../colors';
+import { useReducedMotion } from '../tutorial/useReducedMotion';
 import { WIND_GLYPH } from '../winds';
 import { MeldStrip } from './MeldStrip';
 import { oppIdentity } from './oppIdentity';
@@ -58,10 +59,18 @@ export function YourHandActiveHalo() {
   // imported from `DrawTileOverlay` so this surface doesn't reach
   // into the overlay's internals — within ~50 ms of TOTAL_MS is
   // close enough; the halo's breathing pulse masks any tail mismatch.
-  const fadeIn = useRef(new Animated.Value(0)).current;
+  const reducedMotion = useReducedMotion();
+  const fadeIn = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
   useEffect(() => {
-    Animated.timing(fadeIn, { toValue: 1, duration: 1200, useNativeDriver: true }).start();
-  }, [fadeIn]);
+    if (reducedMotion) {
+      fadeIn.stopAnimation();
+      fadeIn.setValue(1);
+      return;
+    }
+    const anim = Animated.timing(fadeIn, { toValue: 1, duration: 1200, useNativeDriver: true });
+    anim.start();
+    return () => anim.stop();
+  }, [fadeIn, reducedMotion]);
   // Memoise so the Animated multiply node isn't re-created on every
   // render — both inputs are stable Animated refs/interpolations, so
   // the memo just avoids rebuilding the composite node each pulse

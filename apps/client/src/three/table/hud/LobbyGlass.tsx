@@ -12,6 +12,7 @@ import type { JoinInfo } from '../../../net/join-info';
 import type { LobbyState } from '../../../state/game';
 import { RulePanel } from '../../../ui/RulePanel';
 import { BOT_KINDS } from '../../../ui/match/botOptions';
+import { useReducedMotion } from '../../../ui/tutorial/useReducedMotion';
 import { SEAT_WIND_GLYPH } from '../../../ui/winds';
 import { randomSeed } from '../../../util';
 import {
@@ -188,6 +189,7 @@ function useCopied(): [boolean, (text: string) => void] {
 
 export function LobbyGlass(props: Lobby3DViewProps) {
   const { m } = useI18n();
+  const reducedMotion = useReducedMotion();
   const { rules, lobby, seat, isHost, matchCode, joinInfo, onAction, onLeave } = props;
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -612,6 +614,7 @@ export function LobbyGlass(props: Lobby3DViewProps) {
   return (
     <div
       data-testid="lobby-3d"
+      data-reduced-motion={reducedMotion ? 'true' : undefined}
       style={{
         position: 'absolute',
         inset: 0,

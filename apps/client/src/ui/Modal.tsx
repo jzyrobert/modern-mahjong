@@ -221,7 +221,7 @@ export function Modal({
       aria-label={title}
       visible={glass ? visible : open}
       transparent
-      animationType={glass ? 'none' : isBottom ? 'slide' : 'fade'}
+      animationType={glass || reduce ? 'none' : isBottom ? 'slide' : 'fade'}
       onRequestClose={onRequestClose}
       statusBarTranslucent
       navigationBarTranslucent

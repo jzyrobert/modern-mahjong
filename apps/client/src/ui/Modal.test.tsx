@@ -70,8 +70,20 @@ vi.mock('react-native', async () => {
       in: (fn: (t: number) => number) => fn,
       out: (fn: (t: number) => number) => fn,
     },
-    Modal: ({ visible, children }: { visible?: boolean; children?: ReactNode }) =>
-      visible ? <dialog open>{children}</dialog> : null,
+    Modal: ({
+      visible,
+      animationType,
+      children,
+    }: {
+      visible?: boolean;
+      animationType?: string;
+      children?: ReactNode;
+    }) =>
+      visible ? (
+        <dialog open data-animation-type={animationType}>
+          {children}
+        </dialog>
+      ) : null,
     Platform: { OS: 'web' },
     Pressable: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
     Text: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
@@ -216,5 +228,48 @@ describe('Modal glass presence animation', () => {
       animMock.timings[2]?.finish();
     });
     expect(onOpened).toHaveBeenCalledTimes(2);
+  });
+
+  it('switches paper Modal animationType to none under reduced motion while preserving glass none', async () => {
+    await act(async () => {
+      root.render(
+        <Modal open title="Log" onClose={() => {}} variant="paper" placement="center">
+          <span>Body</span>
+        </Modal>,
+      );
+    });
+    expect(host.querySelector('dialog')?.getAttribute('data-animation-type')).toBe('fade');
+
+    await act(async () => {
+      root.render(
+        <Modal open title="Log" onClose={() => {}} variant="paper" placement="bottom">
+          <span>Body</span>
+        </Modal>,
+      );
+    });
+    expect(host.querySelector('dialog')?.getAttribute('data-animation-type')).toBe('slide');
+
+    await act(async () => {
+      useGame.getState().setSettings({ animations: false });
+    });
+    expect(host.querySelector('dialog')?.getAttribute('data-animation-type')).toBe('none');
+
+    await act(async () => {
+      root.render(
+        <Modal open title="Log" onClose={() => {}} variant="paper" placement="center">
+          <span>Body</span>
+        </Modal>,
+      );
+    });
+    expect(host.querySelector('dialog')?.getAttribute('data-animation-type')).toBe('none');
+
+    await act(async () => {
+      root.render(
+        <Modal open title="Settings" onClose={() => {}} variant="glass" placement="bottom">
+          <span>Body</span>
+        </Modal>,
+      );
+    });
+    expect(host.querySelector('dialog')?.getAttribute('data-animation-type')).toBe('none');
   });
 });
