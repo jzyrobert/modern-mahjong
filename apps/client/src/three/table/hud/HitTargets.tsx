@@ -107,25 +107,58 @@ interface HitTargetsProps {
 
 const MIN_TOUCH = 44;
 
-function applyRect(
+interface AppliedRectStyle {
+  display: 'none' | 'block';
+  transform: string;
+  width: string;
+  height: string;
+}
+
+const appliedRectStyles = new WeakMap<HTMLElement, AppliedRectStyle>();
+
+export function applyRect(
   el: HTMLElement | null,
   rect: ScreenRect | null,
   minH = MIN_TOUCH,
   minW = 0,
 ): ScreenRect | null {
   if (!el) return null;
+  const prev = appliedRectStyles.get(el);
   if (!rect) {
-    el.style.display = 'none';
+    if (prev?.display !== 'none') {
+      if (el.style.display !== 'none') el.style.display = 'none';
+      appliedRectStyles.set(el, {
+        display: 'none',
+        transform: prev?.transform ?? '',
+        width: prev?.width ?? '',
+        height: prev?.height ?? '',
+      });
+    }
     return null;
   }
   const h = Math.max(minH, rect.height);
   const w = Math.max(minW, rect.width);
   const top = rect.top + rect.height - h;
   const left = rect.left - (w - rect.width) / 2;
-  el.style.display = 'block';
-  el.style.transform = `translate(${left.toFixed(1)}px, ${top.toFixed(1)}px)`;
-  el.style.width = `${w.toFixed(1)}px`;
-  el.style.height = `${h.toFixed(1)}px`;
+  const transform = `translate(${left.toFixed(1)}px, ${top.toFixed(1)}px)`;
+  const width = `${w.toFixed(1)}px`;
+  const height = `${h.toFixed(1)}px`;
+  if (
+    prev &&
+    prev.display === 'block' &&
+    prev.transform === transform &&
+    prev.width === width &&
+    prev.height === height
+  ) {
+    return { left, top, width: w, height: h };
+  }
+  if (!prev || prev.display !== 'block') {
+    if (el.style.display !== 'block') el.style.display = 'block';
+  }
+  if (!prev || prev.transform !== transform) el.style.transform = transform;
+  if (!prev || prev.width !== width) el.style.width = width;
+  if (!prev || prev.height !== height) el.style.height = height;
+  appliedRectStyles.set(el, { display: 'block', transform, width, height });
   return { left, top, width: w, height: h };
 }
 
