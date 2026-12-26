@@ -50,6 +50,7 @@ export function createWsTransport(opts: WsTransportOptions): Transport {
   const messageListeners = new Set<(m: ServerMessage) => void>();
   const statusListeners = new Set<(s: TransportStatus) => void>();
   let _status: TransportStatus = 'connecting';
+  let closed = false;
 
   const pingIntervalMs = opts.heartbeat?.pingIntervalMs ?? DEFAULT_PING_INTERVAL_MS;
   const pongTimeoutMs = opts.heartbeat?.pongTimeoutMs ?? DEFAULT_PONG_TIMEOUT_MS;
@@ -72,10 +73,10 @@ export function createWsTransport(opts: WsTransportOptions): Transport {
 
   function startHeartbeat() {
     clearHeartbeat();
-    if (pingIntervalMs <= 0) return;
+    if (closed || pingIntervalMs <= 0) return;
     pingTimer = setInterval(
       () => {
-        if (_status !== 'open' || awaitingPong) return;
+        if (closed || _status !== 'open' || awaitingPong) return;
         if (Date.now() - lastActivityAt < pingIntervalMs) return;
         awaitingPong = true;
         try {
@@ -87,7 +88,7 @@ export function createWsTransport(opts: WsTransportOptions): Transport {
         }
         pongTimer = setTimeout(() => {
           pongTimer = null;
-          if (_status === 'open' && awaitingPong) {
+          if (!closed && _status === 'open' && awaitingPong) {
             clearHeartbeat();
             ws.close();
           }
@@ -104,16 +105,23 @@ export function createWsTransport(opts: WsTransportOptions): Transport {
   }
 
   ws.addEventListener('open', () => {
+    if (closed) {
+      ws.close();
+      return;
+    }
     lastActivityAt = Date.now();
     setStatus('open');
+    if (closed) return;
     ws.send(JSON.stringify(opts.hello));
     startHeartbeat();
   });
   ws.addEventListener('close', () => {
     clearHeartbeat();
+    if (closed) return;
     setStatus('closed');
   });
   ws.addEventListener('message', (ev) => {
+    if (closed) return;
     lastActivityAt = Date.now();
     const hadPendingPing = awaitingPong;
     if (awaitingPong) {
@@ -129,7 +137,10 @@ export function createWsTransport(opts: WsTransportOptions): Transport {
       // `BAD_MESSAGE`, which still confirms the TCP socket is alive.
       // Swallow that synthetic probe error so UI/wire-router logs stay clean.
       if (hadPendingPing && m.t === 'error' && m.code === 'BAD_MESSAGE') return;
-      for (const cb of messageListeners) cb(m);
+      for (const cb of messageListeners) {
+        if (closed) break;
+        cb(m);
+      }
     } catch {
       /* ignore */
     }
@@ -137,13 +148,19 @@ export function createWsTransport(opts: WsTransportOptions): Transport {
 
   return {
     send(msg) {
-      if (_status === 'open') ws.send(JSON.stringify(msg));
+      if (closed || _status !== 'open') return;
+      ws.send(JSON.stringify(msg));
     },
     onMessage(cb) {
+      if (closed) return () => {};
       messageListeners.add(cb);
       return () => messageListeners.delete(cb);
     },
     onStatus(cb) {
+      if (closed) {
+        cb(_status);
+        return () => {};
+      }
       statusListeners.add(cb);
       cb(_status);
       return () => statusListeners.delete(cb);
@@ -152,10 +169,16 @@ export function createWsTransport(opts: WsTransportOptions): Transport {
       return _status;
     },
     close() {
+      if (closed) return;
+      closed = true;
+      _status = 'closed';
       clearHeartbeat();
       // Closing takes a moment, and a room that ends because this player left
-      // it still says goodbye: that message is for the others.
+      // it still says goodbye: that message is for the others. Also clear
+      // status listeners so an explicit close does not fire a stale async
+      // `'closed'` event into a caller that has already swapped transports.
       messageListeners.clear();
+      statusListeners.clear();
       ws.close();
     },
   };

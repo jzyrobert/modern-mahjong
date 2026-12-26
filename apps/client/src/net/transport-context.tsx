@@ -140,6 +140,7 @@ function clearLessonBotRules(): void {
  */
 export function TransportProvider({ children }: { children: ReactNode }) {
   const [transport, setTransport] = useState<Transport | null>(null);
+  const transportRef = useRef<Transport | null>(null);
   const [matchCode, setMatchCode] = useState<string | null>(null);
   const [status, setStatus] = useState<'idle' | TransportStatus>('idle');
   const [reconnectAttempt, setReconnectAttempt] = useState(0);
@@ -172,7 +173,15 @@ export function TransportProvider({ children }: { children: ReactNode }) {
     setReconnectExhausted(false);
   }, [clearReconnectTimer]);
 
-  useEffect(() => clearReconnectTimer, [clearReconnectTimer]);
+  useEffect(
+    () => () => {
+      clearReconnectTimer();
+      const current = transportRef.current;
+      transportRef.current = null;
+      current?.close();
+    },
+    [clearReconnectTimer],
+  );
 
   const reset = useGame((s) => s.reset);
   const recorderFinalizeMatch = useRecorder((s) => s.finalizeMatch);
@@ -191,10 +200,10 @@ export function TransportProvider({ children }: { children: ReactNode }) {
     if (resolveRenderer(useGame.getState().settings.renderer) === '3d') {
       preload3DScenes();
     }
-    setTransport((prev) => {
-      prev?.close();
-      return next;
-    });
+    const prev = transportRef.current;
+    transportRef.current = next;
+    if (prev !== next) prev?.close();
+    setTransport(next);
     setMatchCode(code);
     setStatus(next?.status() ?? 'closed');
   }, []);
@@ -318,9 +327,10 @@ export function TransportProvider({ children }: { children: ReactNode }) {
   }, [openOnline, openLan]);
 
   // Tear down all local transport / match state. Used by both an
-  // explicit `leave()` and the HOST_LEFT server message (handled
-  // inside `useWireRouter`), which both need to reset the same
-  // fields plus reset the engine store.
+  // explicit `leave()` and room-closing server messages (HOST_LEFT,
+  // KICKED, ROOM_EXPIRED — handled inside `useWireRouter`), which all
+  // need to reset the same fields, stop any active LAN host bridge,
+  // and reset the engine store.
   const teardown = useCallback(() => {
     statsLeaveMatch();
     // Persist the in-memory replay draft (auto or explicit) before the
@@ -349,6 +359,14 @@ export function TransportProvider({ children }: { children: ReactNode }) {
     if (activeJoin && activeJoin.kind !== 'solo') {
       clearReconnectToken(activeJoin);
     }
+    const prev = transportRef.current;
+    transportRef.current = null;
+    prev?.close();
+    // Only the LAN host has a bridge. Leaving or losing the room (e.g.
+    // ROOM_EXPIRED) ends the match for every guest because the server lives
+    // in this app: tell them, then free the port, mDNS advertisement, and
+    // keep-awake lock for the next `Host LAN match` (which waits for this).
+    if (getActiveLanHostBridge() !== null) void stopLanHosting();
     setTransport(null);
     setMatchCode(null);
     setStatus('idle');
@@ -359,15 +377,13 @@ export function TransportProvider({ children }: { children: ReactNode }) {
   }, [reset, recorderFinalizeMatch, resetReconnectState, recordRefusal]);
 
   const leave = useCallback(() => {
-    transport?.send({ t: 'leave' });
-    transport?.close();
+    const current = transportRef.current;
+    current?.send({ t: 'leave' });
+    transportRef.current = null;
+    current?.close();
     clearSoloSnapshot();
-    // Only the LAN host has a bridge. Leaving ends the match for every
-    // guest, because the server lives in this app: tell them, then free the
-    // port for the next `Host LAN match` (which waits for this to finish).
-    if (getActiveLanHostBridge() !== null) void stopLanHosting();
     teardown();
-  }, [transport, teardown]);
+  }, [teardown]);
 
   const joinSolo = useCallback(() => {
     recordJoin({ kind: 'solo' });
@@ -620,11 +636,13 @@ export function TransportProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!transport) return;
     return transport.onStatus((s) => {
+      if (transportRef.current !== transport) return;
       setStatus(s);
       if (s !== 'closed') return;
       const info = reconnectInfoRef.current;
       if (!info || info.kind === 'solo') return;
-      setTransport(null);
+      transportRef.current = null;
+      setTransport((cur) => (cur === transport ? null : cur));
       if (refusalRef.current !== null) return;
       if (useGame.getState().state === null) {
         // The server turns down a malformed code before the socket opens.
@@ -643,8 +661,10 @@ export function TransportProvider({ children }: { children: ReactNode }) {
       clearReconnectTimer();
       reconnectTimerRef.current = setTimeout(() => {
         reconnectTimerRef.current = null;
+        if (transportRef.current !== null) return;
         const latest = reconnectInfoRef.current;
         if (!latest || latest.kind === 'solo') return;
+        if (refusalRef.current !== null) return;
         if (AppState.currentState !== 'active') return;
         if (latest.kind === 'online') {
           openOnline(latest.code, {
@@ -663,9 +683,13 @@ export function TransportProvider({ children }: { children: ReactNode }) {
       const join = reconnectInfoRef.current;
       // Asking again with the seat token the server just rejected can't work.
       if (code === 'AUTH' && join && join.kind !== 'solo') clearReconnectToken(join);
+      clearReconnectTimer();
       recordRefusal(code);
+      transportRef.current = null;
+      setTransport(null);
+      setStatus('closed');
     },
-    [recordRefusal],
+    [recordRefusal, clearReconnectTimer],
   );
 
   useWireRouter({
