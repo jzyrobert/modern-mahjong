@@ -288,12 +288,27 @@ describe('replay storage', () => {
       expect(loadRecord(id)).toBeNull();
     });
 
-    it.each(['index', 'reserve'])('keeps the library when a replay is called "%s"', (id) => {
-      saveRecord(makeRecord({ id: 'mine' }), 50);
-      save({ ...makeRecord().header, id });
-      expect(listHeaders().map((h) => h.id)).toEqual(['mine']);
-      expect(loadRecord('mine')).not.toBeNull();
-    });
+    it.each(['index', 'reserve', 'open'])(
+      'rejects reserved storage id "%s" without clobbering internal keys or the library',
+      (id) => {
+        saveRecord(makeRecord({ id: 'mine' }), 50);
+        localStorage.setItem('mj.replay.v1.open', 'mine');
+        const indexBefore = localStorage.getItem('mj.replay.v1.index');
+
+        expect(save({ ...makeRecord().header, id })).toBe(false);
+        expect(listHeaders().map((h) => h.id)).toEqual(['mine']);
+        expect(loadRecord('mine')).not.toBeNull();
+        expect(loadRecord(id)).toBeNull();
+        expect(localStorage.getItem('mj.replay.v1.index')).toBe(indexBefore);
+        expect(localStorage.getItem('mj.replay.v1.open')).toBe('mine');
+        expect(localStorage.getItem('mj.replay.v1.reserve')).toBeNull();
+
+        deleteRecord(id);
+        expect(localStorage.getItem('mj.replay.v1.index')).toBe(indexBefore);
+        expect(localStorage.getItem('mj.replay.v1.open')).toBe('mine');
+        expect(listHeaders().map((h) => h.id)).toEqual(['mine']);
+      },
+    );
   });
 
   it('round-trips the seeded four-hand fixture with substantial size savings', () => {

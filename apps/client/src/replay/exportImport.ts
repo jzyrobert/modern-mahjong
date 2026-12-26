@@ -1,9 +1,12 @@
+import { hasDangerousObjectKeys } from '@mahjong/protocol';
 import * as Clipboard from 'expo-clipboard';
 import { newRandomId } from '../identity';
-import { UNLIMITED_FRAMES, decodeCloudReplayPayloadResult } from './cloud';
+import { MAX_IMPORT_FRAMES, decodeCloudReplayPayloadResult } from './cloud';
 import { serializeReplayEnvelope } from './exportFile';
 import { saveRecord } from './storage';
 import type { ReplayEnvelope, ReplayRecord } from './types';
+
+export { MAX_IMPORT_FRAMES };
 
 /**
  * Copy a `ReplayRecord` to the clipboard as JSON. Returns the byte
@@ -35,14 +38,17 @@ export function tryImportRecord(
   } catch (e) {
     return { kind: 'error', error: `Not valid JSON: ${(e as Error).message}` };
   }
-  if (!parsed || typeof parsed !== 'object') {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     return { kind: 'error', error: 'Top level must be a JSON object' };
   }
   if ((parsed as { encoding?: unknown }).encoding === 'delta-v1') {
-    const decoded = decodeCloudReplayPayloadResult(parsed, UNLIMITED_FRAMES);
+    const decoded = decodeCloudReplayPayloadResult(parsed, MAX_IMPORT_FRAMES);
     return decoded.ok
       ? saveImported(decoded.record, quota)
       : { kind: 'error', error: corruptCompactError ?? decoded.error };
+  }
+  if (hasDangerousObjectKeys(parsed)) {
+    return { kind: 'error', error: 'Replay payload contains disallowed keys' };
   }
   const env = parsed as Partial<ReplayEnvelope>;
   if (env.version !== 1) {
@@ -54,6 +60,12 @@ export function tryImportRecord(
   }
   if (!Array.isArray(rec.frames) || rec.frames.length === 0) {
     return { kind: 'error', error: 'Replay has no frames' };
+  }
+  if (rec.frames.length > MAX_IMPORT_FRAMES) {
+    return {
+      kind: 'error',
+      error: `Replay exceeds maximum frame count (${rec.frames.length} > ${MAX_IMPORT_FRAMES})`,
+    };
   }
   if (!rec.header || typeof rec.header !== 'object') {
     return { kind: 'error', error: 'Missing `header`' };

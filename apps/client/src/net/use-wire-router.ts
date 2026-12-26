@@ -243,8 +243,10 @@ export function useWireRouter({
       }
       if (isStateUpdate) {
         persistSoloIfActive(reconnectInfoRef.current, transport);
-        const { autoRecordReplays, replayQuota } = useGame.getState().settings;
-        recorderSaveHand(autoRecordReplays, replayQuota);
+        if (m.t === 'delta' || m.t === 'state') {
+          const { autoRecordReplays, replayQuota } = useGame.getState().settings;
+          recorderSaveHand(autoRecordReplays, replayQuota);
+        }
       }
     });
   }, [

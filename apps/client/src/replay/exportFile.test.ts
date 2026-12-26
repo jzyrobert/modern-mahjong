@@ -1,5 +1,28 @@
 import { DEFAULT_RULES, emptyState } from '@mahjong/game-logic';
 import { describe, expect, it, vi } from 'vitest';
+
+const codecSpies = vi.hoisted(() => ({
+  decodeFrameDeltas: vi.fn(),
+  validateCompactFrameStream: vi.fn(),
+  decodeValidatedCompactFrameStream: vi.fn(),
+}));
+
+vi.mock('@mahjong/game-logic', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@mahjong/game-logic')>();
+  codecSpies.decodeFrameDeltas.mockImplementation(actual.decodeFrameDeltas);
+  codecSpies.validateCompactFrameStream.mockImplementation(actual.validateCompactFrameStream);
+  codecSpies.decodeValidatedCompactFrameStream.mockImplementation(
+    actual.decodeValidatedCompactFrameStream,
+  );
+  return {
+    ...actual,
+    decodeFrameDeltas: codecSpies.decodeFrameDeltas,
+    validateCompactFrameStream: codecSpies.validateCompactFrameStream,
+    decodeValidatedCompactFrameStream: codecSpies.decodeValidatedCompactFrameStream,
+  };
+});
+
+import { MAX_IMPORT_FRAMES } from './cloud';
 import {
   canDownloadLocalReplay,
   downloadLocalReplayJson,
@@ -108,5 +131,35 @@ describe('replay/exportFile', () => {
         value: origDocument,
       });
     }
+  });
+
+  it('validates compactEnvelope via validateCompactFrameStream without allocating decoded frames', () => {
+    const rec = sampleRecord('zero_alloc_check');
+    codecSpies.validateCompactFrameStream.mockClear();
+    codecSpies.decodeFrameDeltas.mockClear();
+    codecSpies.decodeValidatedCompactFrameStream.mockClear();
+
+    const json = serializeReplayEnvelope(rec);
+    const parsed = JSON.parse(json) as { encoding?: string };
+    expect(parsed.encoding).toBe('delta-v1');
+    expect(codecSpies.validateCompactFrameStream).toHaveBeenCalledTimes(1);
+    expect(codecSpies.validateCompactFrameStream).toHaveBeenCalledWith(expect.anything(), {
+      maxFrames: MAX_IMPORT_FRAMES,
+    });
+    expect(codecSpies.decodeFrameDeltas).not.toHaveBeenCalled();
+    expect(codecSpies.decodeValidatedCompactFrameStream).not.toHaveBeenCalled();
+  });
+
+  it('falls back to full envelope without calling codec when frame count exceeds MAX_IMPORT_FRAMES', () => {
+    const rec = sampleRecord('huge_local');
+    const frame0 = rec.frames[0]!;
+    rec.frames = Array.from({ length: MAX_IMPORT_FRAMES + 1 }, () => frame0);
+
+    codecSpies.validateCompactFrameStream.mockClear();
+    const json = serializeReplayEnvelope(rec);
+    const parsed = JSON.parse(json) as { encoding?: string; record: ReplayRecord };
+    expect(parsed.encoding).toBeUndefined();
+    expect(parsed.record.frames).toHaveLength(MAX_IMPORT_FRAMES + 1);
+    expect(codecSpies.validateCompactFrameStream).not.toHaveBeenCalled();
   });
 });
