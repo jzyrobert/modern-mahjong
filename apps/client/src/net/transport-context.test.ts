@@ -367,6 +367,68 @@ describe('TransportProvider', () => {
       expect(FakeSocket.last.sent).not.toContainEqual({ t: 'leave' });
     });
 
+    it('reconnects when switching between playing and spectating the same online room', async () => {
+      await open({ code: 'ABCDE' });
+      await accept();
+      expect(FakeSocket.all).toHaveLength(1);
+      expect(net.joinInfo).toEqual({
+        kind: 'online',
+        host: 'http://server.test',
+        code: 'ABCDE',
+      });
+
+      await open({ code: 'ABCDE', spectate: '0' });
+      expect(FakeSocket.all).toHaveLength(1);
+
+      await open({ code: 'ABCDE', spectate: '1' });
+      expect(FakeSocket.all).toHaveLength(2);
+      expect(FakeSocket.all[0]!.closed).toBe(true);
+      expect(net.joinInfo).toEqual({
+        kind: 'online',
+        host: 'http://server.test',
+        code: 'ABCDE',
+        spectate: true,
+      });
+      await step(() => FakeSocket.last.open());
+      expect(FakeSocket.last.sent[0]).toMatchObject({ t: 'hello', spectate: true });
+      expect(FakeSocket.last.sent[0]).not.toHaveProperty('reconnectToken');
+
+      await open({ code: 'ABCDE' });
+      expect(FakeSocket.all).toHaveLength(3);
+      expect(FakeSocket.all[1]!.closed).toBe(true);
+      expect(net.joinInfo).toEqual({
+        kind: 'online',
+        host: 'http://server.test',
+        code: 'ABCDE',
+      });
+      await step(() => FakeSocket.last.open());
+      expect(FakeSocket.last.sent[0]).toMatchObject({ t: 'hello', reconnectToken: 'token-1' });
+      expect(FakeSocket.last.sent[0]).not.toHaveProperty('spectate');
+    });
+
+    it('preserves spectate=1 when staying in a spectated match', async () => {
+      await open({ code: 'ABCDE', spectate: '1' });
+      await accept();
+      await open({ code: 'WXYZ9' });
+      await act(async () => {
+        await vi.dynamicImportSettled();
+      });
+      expect(leaveModal.open).toBe(true);
+
+      await step(() => leaveModal.onStay());
+      leaveModal.open = false;
+      expect(vi.mocked(router.setParams).mock.lastCall?.[0]).toStrictEqual({
+        code: 'ABCDE',
+        host: undefined,
+        spectate: '1',
+        solo: undefined,
+      });
+
+      await open({ code: 'ABCDE', spectate: '1' });
+      expect(FakeSocket.all).toHaveLength(1);
+      expect(FakeSocket.last.closed).toBe(false);
+    });
+
     it('is not followed again after the player leaves or starts a lesson', async () => {
       await open({ code: 'ABCDE', host: lanHost });
       await accept();

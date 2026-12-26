@@ -1,6 +1,7 @@
 import '@/src/polyfills';
 
 import { useI18n } from '@/src/i18n';
+import { shouldHideFullscreenPrompt } from '@/src/net/match-route';
 import { TransportProvider } from '@/src/net/transport-context';
 import { registerServiceWorker } from '@/src/pwa/registerSw';
 import { useRenderer } from '@/src/three/renderer';
@@ -122,11 +123,7 @@ function RouteTree({ chrome }: { chrome: PageChrome }) {
   const hydrated = useIsHydrated();
   const pathname = usePathname();
   if (!hydrated) return <View style={{ flex: 1, backgroundColor: STATIC_CHROME.background }} />;
-  const hideFullscreenPrompt =
-    pathname === '/learn' ||
-    pathname?.startsWith('/learn/') ||
-    pathname === '/tiles' ||
-    pathname?.startsWith('/tiles/');
+  const hideFullscreenPrompt = shouldHideFullscreenPrompt(pathname);
   return (
     <>
       <Stack
