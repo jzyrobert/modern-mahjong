@@ -49,7 +49,7 @@ const compact = (title: string, maxFaan: number) =>
   envelope(title, null, {
     encoding: 'delta-v1',
     summary: { handsCount: 5, maxFaan, mode: 'solo' },
-    compactFrames: { base: {}, deltas: [] },
+    compactFrames: { v: 1, base: null, deltas: [] },
   });
 
 async function call(

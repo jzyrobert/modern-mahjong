@@ -575,13 +575,13 @@ describe('protocol — cloudReplayUploadSchema', () => {
       bookmarks: [{ seq: 0, kind: 'hand-start', label: 'East 1' }],
     };
 
-    // Valid compact delta-v1 with object compactFrames, summary, and empty record.frames.
+    // Valid compact delta-v1 with bare { v: 1, base, deltas }, summary, and empty record.frames.
     const compactObj = cloudReplayUploadSchema.safeParse({
       version: 1,
       title: 'Compact Delta Match',
       encoding: 'delta-v1',
       summary: { handsCount: 4, maxFaan: 8, mode: 'online' },
-      compactFrames: { base: { seq: 0, state: { phase: 'playing' } }, deltas: [{ seq: 1 }] },
+      compactFrames: { v: 1, base: { seq: 0, state: { phase: 'playing' } }, deltas: [{ seq: 1 }] },
       record: baseRecord,
     });
     expect(compactObj.success).toBe(true);
@@ -591,17 +591,38 @@ describe('protocol — cloudReplayUploadSchema', () => {
       expect(compactObj.data.record.frames).toEqual([]);
     }
 
-    // Valid compact delta-v1 with array compactFrames and omitted record.frames (defaults to []).
-    const compactArr = cloudReplayUploadSchema.safeParse({
+    // Valid compact delta-v1 with wrapped { stream, meta? } and omitted record.frames (defaults to []).
+    const compactWrapped = cloudReplayUploadSchema.safeParse({
       version: 1,
       encoding: 'delta-v1',
-      compactFrames: [{ seq: 0, delta: { phase: 'playing' } }],
+      compactFrames: {
+        stream: { v: 1, base: {}, deltas: [] },
+        meta: [{ seq: 0, ts: 0, events: [] }],
+      },
       record: { header: baseRecord.header, bookmarks: baseRecord.bookmarks },
     });
-    expect(compactArr.success).toBe(true);
-    if (compactArr.success) {
-      expect(compactArr.data.record.frames).toEqual([]);
+    expect(compactWrapped.success).toBe(true);
+    if (compactWrapped.success) {
+      expect(compactWrapped.data.record.frames).toEqual([]);
     }
+
+    // Valid compact delta-v1 with zipped { v: 2, gz } and bare { v: 1, base: null, deltas: [] }.
+    expect(
+      cloudReplayUploadSchema.safeParse({
+        version: 1,
+        encoding: 'delta-v1',
+        compactFrames: { v: 2, gz: 'H4sIAAAAAAAAA6tWKkktLgEAL7w0eAkAAAA=' },
+        record: baseRecord,
+      }).success,
+    ).toBe(true);
+    expect(
+      cloudReplayUploadSchema.safeParse({
+        version: 1,
+        encoding: 'delta-v1',
+        compactFrames: { v: 1, base: null, deltas: [] },
+        record: baseRecord,
+      }).success,
+    ).toBe(true);
 
     // Explicit encoding: 'full' still requires >= 1 frame in record.frames.
     expect(
@@ -623,8 +644,28 @@ describe('protocol — cloudReplayUploadSchema', () => {
       }).success,
     ).toBe(true);
 
-    // Invalid delta-v1 compactFrames (missing, null, primitive, empty object, empty array, > REPLAY_MAX_FRAMES).
-    for (const badCompact of [undefined, null, '', 'raw', 42, {}, []]) {
+    // Invalid delta-v1 compactFrames (missing, null, primitive, empty object, empty array,
+    // unrecognized shapes, > REPLAY_MAX_FRAMES).
+    for (const badCompact of [
+      undefined,
+      null,
+      '',
+      'raw',
+      42,
+      {},
+      [],
+      [1],
+      { bogus: 1 },
+      { base: { seq: 0 }, deltas: [] },
+      { v: 2, gz: '' },
+      { v: 2, gz: '   ' },
+      { v: 2, gz: 123 },
+      { v: 2, gz: 'abc', extra: 1 },
+      { v: 1, base: {}, deltas: [], extra: 1 },
+      { stream: { v: 1, base: {}, deltas: [] }, extra: 1 },
+      { stream: { v: 2, base: {}, deltas: [] } },
+      { stream: { v: 1, base: {}, deltas: [] }, meta: 'bad' },
+    ]) {
       expect(
         cloudReplayUploadSchema.safeParse({
           version: 1,
@@ -632,6 +673,7 @@ describe('protocol — cloudReplayUploadSchema', () => {
           ...(badCompact !== undefined ? { compactFrames: badCompact } : {}),
           record: baseRecord,
         }).success,
+        `expected rejection for ${JSON.stringify(badCompact)}`,
       ).toBe(false);
     }
     expect(
@@ -658,7 +700,7 @@ describe('protocol — cloudReplayUploadSchema', () => {
 
     // Prototype-pollution keys nested inside compactFrames are rejected.
     const pollutedCompact = JSON.parse(
-      '{"version":1,"encoding":"delta-v1","compactFrames":{"base":{"__proto__":{"pwn":true}}},"record":{"header":{"matchCode":"HK888","joinKind":"online","startedAt":1,"endedAt":2,"durationMs":1,"handsPlayed":1,"localSeat":0,"players":{"0":null,"1":null,"2":null,"3":null},"finalScoreboard":{"0":0,"1":0,"2":0,"3":0}},"frames":[],"bookmarks":[]}}',
+      '{"version":1,"encoding":"delta-v1","compactFrames":{"v":1,"base":{"__proto__":{"pwn":true}},"deltas":[]},"record":{"header":{"matchCode":"HK888","joinKind":"online","startedAt":1,"endedAt":2,"durationMs":1,"handsPlayed":1,"localSeat":0,"players":{"0":null,"1":null,"2":null,"3":null},"finalScoreboard":{"0":0,"1":0,"2":0,"3":0}},"frames":[],"bookmarks":[]}}',
     );
     expect(cloudReplayUploadSchema.safeParse(pollutedCompact).success).toBe(false);
 
@@ -677,6 +719,70 @@ describe('protocol — cloudReplayUploadSchema', () => {
         version: 1,
         encoding: 'delta-v1',
         compactFrames: { v: 1, base: {}, d: oversizedDeltas },
+        record: baseRecord,
+      }).success,
+    ).toBe(false);
+
+    // Caps: header.handsPlayed <= 10_000, frames[*].events <= 32, frameMeta[*].events <= 32,
+    // and wrapped compactFrames.meta[*].events <= 32.
+    expect(
+      cloudReplayUploadSchema.safeParse({
+        version: 1,
+        record: {
+          ...baseRecord,
+          header: { ...baseRecord.header, handsPlayed: 10_000 },
+          frames: [{ seq: 0, ts: 0, state: {}, events: Array.from({ length: 32 }, () => ({})) }],
+        },
+      }).success,
+    ).toBe(true);
+    expect(
+      cloudReplayUploadSchema.safeParse({
+        version: 1,
+        record: {
+          ...baseRecord,
+          header: { ...baseRecord.header, handsPlayed: 10_001 },
+          frames: [{ seq: 0, ts: 0, state: {}, events: [] }],
+        },
+      }).success,
+    ).toBe(false);
+    expect(
+      cloudReplayUploadSchema.safeParse({
+        version: 1,
+        record: {
+          ...baseRecord,
+          header: { ...baseRecord.header, handsPlayed: 999_999 },
+          frames: [{ seq: 0, ts: 0, state: {}, events: [] }],
+        },
+      }).success,
+    ).toBe(false);
+    expect(
+      cloudReplayUploadSchema.safeParse({
+        version: 1,
+        record: {
+          ...baseRecord,
+          frames: [{ seq: 0, ts: 0, state: {}, events: Array.from({ length: 33 }, () => ({})) }],
+        },
+      }).success,
+    ).toBe(false);
+    expect(
+      cloudReplayUploadSchema.safeParse({
+        version: 1,
+        encoding: 'delta-v1',
+        compactFrames: { v: 1, base: {}, deltas: [] },
+        record: {
+          ...baseRecord,
+          frameMeta: [{ seq: 0, ts: 0, events: Array.from({ length: 33 }, () => ({})) }],
+        },
+      }).success,
+    ).toBe(false);
+    expect(
+      cloudReplayUploadSchema.safeParse({
+        version: 1,
+        encoding: 'delta-v1',
+        compactFrames: {
+          stream: { v: 1, base: {}, deltas: [] },
+          meta: [{ seq: 0, ts: 0, events: Array.from({ length: 33 }, () => ({})) }],
+        },
         record: baseRecord,
       }).success,
     ).toBe(false);

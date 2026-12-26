@@ -383,7 +383,7 @@ describe('D1 SQL migrations parity', () => {
       title: 'Migration Parity Compact Delta',
       encoding: 'delta-v1',
       summary: { handsCount: 3, maxFaan: 8, mode: 'online' },
-      compactFrames: { base: { seq: 0, state: { phase: 'playing' } }, deltas: [{ seq: 1 }] },
+      compactFrames: { v: 1, base: null, deltas: [] },
       record: {
         header: {
           matchCode: 'MIGR2',
