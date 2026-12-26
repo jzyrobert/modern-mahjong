@@ -772,8 +772,255 @@ describe('worker router (src/index.ts)', () => {
       expect(Number(limited.headers.get('Retry-After'))).toBeGreaterThanOrEqual(1);
       expect(limited.headers.get('X-Request-Id')).toBe('ray-lob-429');
       expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('"requestId":"ray-lob-429"'));
+
+      const limitedHead = await worker.fetch(
+        new Request('https://worker.test/lobbies', {
+          method: 'HEAD',
+          headers: { 'CF-Connecting-IP': '198.51.100.77', 'cf-ray': 'ray-lob-head-429' },
+        }),
+        env,
+        fakeCtx,
+      );
+      expect(limitedHead.status).toBe(429);
+      expect(Number(limitedHead.headers.get('Retry-After'))).toBeGreaterThanOrEqual(1);
+      expect(limitedHead.headers.get('X-Request-Id')).toBe('ray-lob-head-429');
+      expect(limitedHead.headers.get('Access-Control-Allow-Origin')).toBe('*');
+      expect(await limitedHead.text()).toBe('');
     } finally {
       warnSpy.mockRestore();
+    }
+  });
+
+  it('serves GET and HEAD /lobbies with ETag, If-None-Match 304 (strong, weak, multi-tag, wildcard), Cache-Control, CORS, and error parity', async () => {
+    const env = makeEnv();
+
+    const pre = await worker.fetch(
+      new Request('https://worker.test/lobbies', { method: 'OPTIONS' }),
+      env,
+      fakeCtx,
+    );
+    expect(pre.status).toBe(200);
+    expect(pre.headers.get('Access-Control-Allow-Methods')).toBe('GET, HEAD, OPTIONS');
+    expect(pre.headers.get('Access-Control-Allow-Headers')).toContain('If-None-Match');
+
+    const badMethod = await worker.fetch(
+      new Request('https://worker.test/lobbies', { method: 'DELETE' }),
+      env,
+      fakeCtx,
+    );
+    expect(badMethod.status).toBe(405);
+    expect(badMethod.headers.get('Allow')).toBe('GET, HEAD, OPTIONS');
+
+    const getRes = await worker.fetch(
+      new Request('https://worker.test/lobbies', {
+        headers: { 'CF-Connecting-IP': '198.51.100.81', 'cf-ray': 'ray-lob-etag-get' },
+      }),
+      env,
+      fakeCtx,
+    );
+    expect(getRes.status).toBe(200);
+    expect(getRes.headers.get('Cache-Control')).toBe('public, max-age=2');
+    expect(getRes.headers.get('Access-Control-Allow-Origin')).toBe('*');
+    expect(getRes.headers.get('Access-Control-Expose-Headers')).toContain('ETag');
+    expect(getRes.headers.get('Access-Control-Expose-Headers')).toContain('X-Request-Id');
+    expect(getRes.headers.get('Content-Type')).toBe('application/json');
+    const etag = getRes.headers.get('ETag');
+    expect(etag).toMatch(/^"lobbies-[0-9a-f]{16}"$/);
+    expect(await getRes.json()).toEqual({ lobbies: [] });
+
+    const headRes = await worker.fetch(
+      new Request('https://worker.test/lobbies', {
+        method: 'HEAD',
+        headers: { 'CF-Connecting-IP': '198.51.100.81', 'cf-ray': 'ray-lob-etag-head' },
+      }),
+      env,
+      fakeCtx,
+    );
+    expect(headRes.status).toBe(200);
+    expect(headRes.headers.get('Cache-Control')).toBe('public, max-age=2');
+    expect(headRes.headers.get('ETag')).toBe(etag);
+    expect(headRes.headers.get('Access-Control-Allow-Origin')).toBe('*');
+    expect(headRes.headers.get('Access-Control-Expose-Headers')).toBe(
+      getRes.headers.get('Access-Control-Expose-Headers'),
+    );
+    expect(headRes.headers.get('Content-Type')).toBe('application/json');
+    expect(await headRes.text()).toBe('');
+
+    // Strong, weak, multi-tag, and wildcard If-None-Match hits -> 304 on GET and HEAD.
+    for (const inm of [etag!, `W/${etag!}`, `"other-tag", W/${etag!}`, '*']) {
+      const get304 = await worker.fetch(
+        new Request('https://worker.test/lobbies', {
+          headers: {
+            'CF-Connecting-IP': '198.51.100.82',
+            'If-None-Match': inm,
+          },
+        }),
+        env,
+        fakeCtx,
+      );
+      expect(get304.status, `GET If-None-Match: ${inm}`).toBe(304);
+      expect(get304.headers.get('ETag')).toBe(etag);
+      expect(get304.headers.get('Cache-Control')).toBe('public, max-age=2');
+      expect(get304.headers.get('Content-Type')).toBeNull();
+      expect(get304.headers.get('Access-Control-Allow-Origin')).toBe('*');
+      expect(await get304.text()).toBe('');
+
+      const head304 = await worker.fetch(
+        new Request('https://worker.test/lobbies', {
+          method: 'HEAD',
+          headers: {
+            'CF-Connecting-IP': '198.51.100.82',
+            'If-None-Match': inm,
+          },
+        }),
+        env,
+        fakeCtx,
+      );
+      expect(head304.status, `HEAD If-None-Match: ${inm}`).toBe(304);
+      expect(head304.headers.get('ETag')).toBe(etag);
+      expect(head304.headers.get('Cache-Control')).toBe('public, max-age=2');
+      expect(head304.headers.get('Content-Type')).toBeNull();
+      expect(await head304.text()).toBe('');
+    }
+
+    // Mismatched If-None-Match -> 200 with full JSON body and current ETag.
+    const miss = await worker.fetch(
+      new Request('https://worker.test/lobbies', {
+        headers: {
+          'CF-Connecting-IP': '198.51.100.83',
+          'If-None-Match': '"other-tag", "lobbies-0000000000000000"',
+        },
+      }),
+      env,
+      fakeCtx,
+    );
+    expect(miss.status).toBe(200);
+    expect(miss.headers.get('ETag')).toBe(etag);
+    expect(await miss.json()).toEqual({ lobbies: [] });
+
+    // Filtered response preserves upstream Cache-Control: no-store (or defaults to no-store)
+    // and supports ETag / 304 and HEAD 200 / 304; upstream 400 returns empty body on HEAD.
+    const filteredEnv = makeEnv({
+      LobbyRegistry: {
+        idFromName: () => ({ toString: () => 'global' }) as DurableObjectId,
+        get: () =>
+          ({
+            fetch: async (input: string) => {
+              if (input.includes('faanMin=invalid')) {
+                return new Response(JSON.stringify({ error: 'invalid faanMin filter' }), {
+                  status: 400,
+                  headers: {
+                    'Content-Type': 'application/json',
+                    'Access-Control-Allow-Origin': '*',
+                    'Cache-Control': 'no-store',
+                  },
+                });
+              }
+              const payload = {
+                lobbies: input.includes('faanMin=3') ? [{ code: 'ABCDE' }] : [],
+              };
+              return new Response(JSON.stringify(payload), {
+                status: 200,
+                headers: {
+                  'Content-Type': 'application/json',
+                  'Access-Control-Allow-Origin': '*',
+                  'Cache-Control': input.includes('faanMin=3') ? 'no-store' : 'public, max-age=2',
+                },
+              });
+            },
+          }) as unknown as DurableObjectStub,
+      } as unknown as DurableObjectNamespace,
+    });
+
+    const filteredGet = await worker.fetch(
+      new Request('https://worker.test/lobbies?faanMin=3', {
+        headers: { 'CF-Connecting-IP': '198.51.100.84' },
+      }),
+      filteredEnv,
+      fakeCtx,
+    );
+    expect(filteredGet.status).toBe(200);
+    expect(filteredGet.headers.get('Cache-Control')).toBe('no-store');
+    const filteredEtag = filteredGet.headers.get('ETag');
+    expect(filteredEtag).toMatch(/^"lobbies-[0-9a-f]{16}"$/);
+    expect(filteredEtag).not.toBe(etag);
+    expect(await filteredGet.json()).toEqual({ lobbies: [{ code: 'ABCDE' }] });
+
+    const filtered304 = await worker.fetch(
+      new Request('https://worker.test/lobbies?faanMin=3', {
+        headers: {
+          'CF-Connecting-IP': '198.51.100.84',
+          'If-None-Match': `W/${filteredEtag!}`,
+        },
+      }),
+      filteredEnv,
+      fakeCtx,
+    );
+    expect(filtered304.status).toBe(304);
+    expect(filtered304.headers.get('Cache-Control')).toBe('no-store');
+    expect(filtered304.headers.get('ETag')).toBe(filteredEtag);
+    expect(await filtered304.text()).toBe('');
+
+    const filteredHead = await worker.fetch(
+      new Request('https://worker.test/lobbies?faanMin=3', {
+        method: 'HEAD',
+        headers: { 'CF-Connecting-IP': '198.51.100.84' },
+      }),
+      filteredEnv,
+      fakeCtx,
+    );
+    expect(filteredHead.status).toBe(200);
+    expect(filteredHead.headers.get('Cache-Control')).toBe('no-store');
+    expect(filteredHead.headers.get('ETag')).toBe(filteredEtag);
+    expect(await filteredHead.text()).toBe('');
+
+    const badFilterHead = await worker.fetch(
+      new Request('https://worker.test/lobbies?faanMin=invalid', {
+        method: 'HEAD',
+        headers: { 'CF-Connecting-IP': '198.51.100.84' },
+      }),
+      filteredEnv,
+      fakeCtx,
+    );
+    expect(badFilterHead.status).toBe(400);
+    expect(await badFilterHead.text()).toBe('');
+
+    // Unbound LobbyRegistry and throwing DO stub return 503 with empty body on HEAD.
+    const unboundHead = await worker.fetch(
+      new Request('https://worker.test/lobbies', { method: 'HEAD' }),
+      makeEnv({ LobbyRegistry: undefined as unknown as DurableObjectNamespace }),
+      fakeCtx,
+    );
+    expect(unboundHead.status).toBe(503);
+    expect(unboundHead.headers.get('Access-Control-Allow-Origin')).toBe('*');
+    expect(await unboundHead.text()).toBe('');
+
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const throwingEnv = makeEnv({
+        LobbyRegistry: {
+          idFromName: () => ({ toString: () => 'global' }) as DurableObjectId,
+          get: () =>
+            ({
+              fetch: async () => {
+                throw new Error('DO unavailable');
+              },
+            }) as unknown as DurableObjectStub,
+        } as unknown as DurableObjectNamespace,
+      });
+      const throwHead = await worker.fetch(
+        new Request('https://worker.test/lobbies', {
+          method: 'HEAD',
+          headers: { 'CF-Connecting-IP': '198.51.100.85' },
+        }),
+        throwingEnv,
+        fakeCtx,
+      );
+      expect(throwHead.status).toBe(503);
+      expect(throwHead.headers.get('Access-Control-Allow-Origin')).toBe('*');
+      expect(await throwHead.text()).toBe('');
+    } finally {
+      errSpy.mockRestore();
     }
   });
 

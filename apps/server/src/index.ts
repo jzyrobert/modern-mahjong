@@ -405,8 +405,10 @@ async function handleRequest(
   // Public lobby-browser endpoint. Proxies to the singleton
   // `LobbyRegistry` DO, forwarding optional filter query parameters.
   if (pathname === '/lobbies') {
-    if (req.method === 'OPTIONS') return corsPreflightResponse('GET, OPTIONS');
-    if (req.method !== 'GET') return methodNotAllowedResponse('GET, OPTIONS');
+    if (req.method === 'OPTIONS') return corsPreflightResponse('GET, HEAD, OPTIONS');
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      return methodNotAllowedResponse('GET, HEAD, OPTIONS');
+    }
     const ip = clientIpOf(req);
     const limit = lobbiesLimiter.check(ip, Date.now());
     if (!limit.allowed) {
@@ -414,31 +416,45 @@ async function handleRequest(
         requestId,
         retryAfterSec: limit.retryAfterSec,
       });
-      return jsonResponse(
-        { error: 'too many lobby list requests' },
-        { status: 429, headers: { 'Retry-After': String(limit.retryAfterSec) } },
-      );
+      return req.method === 'HEAD'
+        ? new Response(null, {
+            status: 429,
+            headers: { ...CORS_JSON_HEADERS, 'Retry-After': String(limit.retryAfterSec) },
+          })
+        : jsonResponse(
+            { error: 'too many lobby list requests' },
+            { status: 429, headers: { 'Retry-After': String(limit.retryAfterSec) } },
+          );
     }
     if (!env.LobbyRegistry) {
-      return jsonResponse({ error: 'lobbies unavailable' }, { status: 503 });
+      return req.method === 'HEAD'
+        ? new Response(null, { status: 503, headers: CORS_JSON_HEADERS })
+        : jsonResponse({ error: 'lobbies unavailable' }, { status: 503 });
     }
     try {
       const id = env.LobbyRegistry.idFromName('global');
       const stub = env.LobbyRegistry.get(id);
       const res = await stub.fetch(`http://internal/list${url.search}`);
-      if (url.search === '' && res.status === 200) {
-        const headers = new Headers(res.headers);
-        headers.set('Cache-Control', 'public, max-age=2');
-        return new Response(res.body, {
-          status: res.status,
-          statusText: res.statusText,
-          headers,
-        });
+      if (res.status === 200) {
+        const bodyText = await res.text();
+        const cacheControl =
+          url.search === ''
+            ? 'public, max-age=2'
+            : (res.headers.get('Cache-Control') ?? 'no-store');
+        return withConditionalJsonEtag(req, res, bodyText, 'lobbies', cacheControl);
       }
-      return res;
+      return req.method === 'HEAD'
+        ? new Response(null, {
+            status: res.status,
+            statusText: res.statusText,
+            headers: res.headers,
+          })
+        : res;
     } catch (e) {
       logEvent('error', 'lobbies_list_failed', { requestId, error: String(e) });
-      return jsonResponse({ error: 'lobbies unavailable' }, { status: 503 });
+      return req.method === 'HEAD'
+        ? new Response(null, { status: 503, headers: CORS_JSON_HEADERS })
+        : jsonResponse({ error: 'lobbies unavailable' }, { status: 503 });
     }
   }
 
