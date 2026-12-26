@@ -8,6 +8,7 @@ import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
+import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import fi.iki.elonen.NanoHTTPD
@@ -18,10 +19,13 @@ import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.InetAddress
 import java.net.NetworkInterface
 import java.net.Socket
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
 /**
@@ -61,10 +65,12 @@ import kotlin.concurrent.thread
 class LanServerModule : Module() {
   private var server: WSDServer? = null
   // Map<connectionId, WebSocket> so JS-side `send({ id, data })` can
-  // route to the right open socket. ConcurrentHashMap because NanoWSD
-  // mutates it from per-socket reader threads while Expo AsyncFunctions
-  // access it from module worker threads.
+  // route to the right open socket. ConcurrentHashMap + `socketsLock`
+  // guard atomic capacity checks and paired `pingThreads` cleanup across
+  // NanoWSD reader threads and Expo module worker threads.
   private val sockets = ConcurrentHashMap<String, WebSocket>()
+  private val pingThreads = ConcurrentHashMap<String, Thread>()
+  private val socketsLock = Any()
 
   // mDNS state — at most one advertisement and one active discovery
   // session per process.
@@ -88,7 +94,7 @@ class LanServerModule : Module() {
       val port = (opts["port"] as? Number)?.toInt() ?: 0
       val wsPath = (opts["wsPath"] as? String) ?: "/ws"
       stopServer()
-      val ctx = appContext.reactContext as Context
+      val ctx = appContext.reactContext ?: throw Exceptions.ReactContextLost()
       val srv = WSDServer(port, wsPath, this@LanServerModule, ctx.assets)
       srv.start(READ_TIMEOUT_MS, false)
       server = srv
@@ -121,7 +127,14 @@ class LanServerModule : Module() {
     AsyncFunction("close") { opts: Map<String, Any?> ->
       val id = opts["id"] as? String
         ?: throw IllegalArgumentException("close: missing connection id")
-      val sock = sockets.remove(id) ?: return@AsyncFunction
+      val sock: WebSocket?
+      val pingThread: Thread?
+      synchronized(socketsLock) {
+        sock = sockets.remove(id)
+        pingThread = pingThreads.remove(id)
+      }
+      pingThread?.interrupt()
+      if (sock == null) return@AsyncFunction
       try {
         sock.close(NanoWSD.WebSocketFrame.CloseCode.NormalClosure, "evicted", false)
       } catch (_: IOException) {
@@ -156,9 +169,37 @@ class LanServerModule : Module() {
     }
   }
 
-  internal fun emitConnection(id: String, query: String, sock: WebSocket) {
-    sockets[id] = sock
+  /**
+   * Atomically admit a newly opened LAN WebSocket up to [MAX_LAN_SOCKETS].
+   * Returns `false` when at capacity so the caller can close the excess
+   * connection cleanly without spawning a ping thread or emitting JS events.
+   */
+  internal fun tryRegisterConnection(id: String, query: String, sock: WebSocket): Boolean {
+    val admitted = synchronized(socketsLock) {
+      if (sockets.size >= MAX_LAN_SOCKETS) {
+        false
+      } else {
+        sockets[id] = sock
+        true
+      }
+    }
+    if (!admitted) return false
     sendEvent("connection", mapOf("id" to id, "query" to query))
+    return true
+  }
+
+  internal fun registerPingThread(id: String, pingThread: Thread) {
+    val stillOpen = synchronized(socketsLock) {
+      if (sockets.containsKey(id)) {
+        pingThreads[id] = pingThread
+        true
+      } else {
+        false
+      }
+    }
+    if (!stillOpen) {
+      pingThread.interrupt()
+    }
   }
 
   internal fun emitMessage(id: String, data: String) {
@@ -166,21 +207,44 @@ class LanServerModule : Module() {
   }
 
   internal fun emitClose(id: String) {
-    sockets.remove(id)
+    val pingThread: Thread?
+    synchronized(socketsLock) {
+      sockets.remove(id)
+      pingThread = pingThreads.remove(id)
+    }
+    pingThread?.interrupt()
     sendEvent("close", mapOf("id" to id))
   }
 
   private fun stopServer() {
+    val threadsToStop: List<Thread>
+    val socketsToClose: List<WebSocket>
+    synchronized(socketsLock) {
+      threadsToStop = pingThreads.values.toList()
+      pingThreads.clear()
+      socketsToClose = sockets.values.toList()
+      sockets.clear()
+    }
+    for (t in threadsToStop) {
+      t.interrupt()
+    }
+    for (sock in socketsToClose) {
+      try {
+        sock.close(NanoWSD.WebSocketFrame.CloseCode.GoingAway, "server stopping", false)
+      } catch (_: IOException) {
+        // Already closed.
+      }
+    }
     server?.stop()
     server = null
-    sockets.clear()
   }
 
   private fun ensureNsd(): NsdManager {
     val cached = nsdManager
     if (cached != null) return cached
-    val ctx = appContext.reactContext as Context
-    val mgr = ctx.applicationContext.getSystemService(Context.NSD_SERVICE) as NsdManager
+    val ctx = appContext.reactContext ?: throw Exceptions.ReactContextLost()
+    val mgr = ctx.applicationContext.getSystemService(Context.NSD_SERVICE) as? NsdManager
+      ?: throw IllegalStateException("NSD_SERVICE unavailable")
     nsdManager = mgr
     return mgr
   }
@@ -281,7 +345,7 @@ class LanServerModule : Module() {
       }
 
       override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
-        val host = serviceInfo.host?.hostAddress
+        val host = resolveServiceHost(serviceInfo)
         if (host != null) {
           sendEvent(
             "hostFound",
@@ -310,11 +374,63 @@ class LanServerModule : Module() {
     }
   }
 
+  /**
+   * Select a URL-safe host literal from a resolved mDNS [NsdServiceInfo].
+   * On Android 14+ (API 34+), `serviceInfo.host` is deprecated and often
+   * returns an unbracketed link-local IPv6 address (`fe80::...%wlan0`),
+   * producing an invalid `http://` / `ws://` URL. Prefer the first
+   * non-loopback `Inet4Address` from `serviceInfo.hostAddresses`, falling
+   * back to a bracketed IPv6 literal with any `%scopeId` stripped.
+   */
+  private fun resolveServiceHost(serviceInfo: NsdServiceInfo): String? {
+    val candidates: List<InetAddress> =
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        val modern = serviceInfo.hostAddresses
+        if (modern.isNotEmpty()) modern else legacyHostAddresses(serviceInfo)
+      } else {
+        legacyHostAddresses(serviceInfo)
+      }
+    return selectBestHostAddress(candidates)
+  }
+
+  @Suppress("DEPRECATION")
+  private fun legacyHostAddresses(serviceInfo: NsdServiceInfo): List<InetAddress> =
+    listOfNotNull(serviceInfo.host)
+
+  private fun selectBestHostAddress(addresses: List<InetAddress>): String? {
+    val nonLoopback = addresses.filter { !it.isLoopbackAddress }
+    val preferredV4 = nonLoopback.firstOrNull { it is Inet4Address && !it.isLinkLocalAddress }
+      ?: nonLoopback.firstOrNull { it is Inet4Address }
+    if (preferredV4 != null) return formatHostAddress(preferredV4)
+
+    val preferredV6 = nonLoopback.firstOrNull { it is Inet6Address && !it.isLinkLocalAddress }
+      ?: nonLoopback.firstOrNull { it is Inet6Address }
+    if (preferredV6 != null) return formatHostAddress(preferredV6)
+
+    val other = nonLoopback.firstOrNull() ?: return null
+    return formatHostAddress(other)
+  }
+
+  private fun formatHostAddress(addr: InetAddress): String? {
+    val raw = addr.hostAddress?.takeIf { it.isNotBlank() } ?: return null
+    if (addr is Inet6Address || raw.contains(':')) {
+      val stripped = raw.substringBefore('%').removePrefix("[").removeSuffix("]")
+      return if (stripped.isNotEmpty()) "[$stripped]" else null
+    }
+    return raw
+  }
+
   companion object {
     private const val SERVICE_TYPE = "_modernmahjong._tcp."
 
     /** Longest silence on a socket before NanoHTTPD drops it, WebSockets included. */
     private const val READ_TIMEOUT_MS = 20_000
+
+    /** Hard cap on inbound WebSocket frame size (64 KiB) before crossing the RN JSI bridge. */
+    internal const val MAX_WS_MESSAGE_BYTES = 64 * 1024
+
+    /** Hard cap on concurrent LAN WebSocket connections per host process. */
+    internal const val MAX_LAN_SOCKETS = 32
   }
 
   /**
@@ -423,38 +539,92 @@ private class WSDServer(
     val id = UUID.randomUUID().toString()
     val query = handshake.queryParameterString ?: ""
     return object : WebSocket(handshake) {
+      @Volatile
+      private var admitted = false
+
+      @Volatile
+      private var pingThread: Thread? = null
+
+      private val closeEmitted = AtomicBoolean(false)
+
+      private fun stopPingThread() {
+        val t = pingThread
+        pingThread = null
+        t?.interrupt()
+      }
+
+      private fun handleClosed() {
+        stopPingThread()
+        if (admitted && closeEmitted.compareAndSet(false, true)) {
+          module.emitClose(id)
+        }
+      }
+
       override fun onOpen() {
-        module.emitConnection(id, query, this)
-        keepAlive()
+        if (!module.tryRegisterConnection(id, query, this)) {
+          try {
+            close(WebSocketFrame.CloseCode.PolicyViolation, "server at connection capacity", false)
+          } catch (_: IOException) {
+            // Socket already closing.
+          }
+          return
+        }
+        admitted = true
+        val t = keepAlive()
+        pingThread = t
+        module.registerPingThread(id, t)
       }
 
       /**
        * A player who is thinking sends nothing, but every WebSocket client answers pings by
        * itself. The answers hold off the read timeout, so it only drops guests who are gone.
        */
-      private fun keepAlive() = thread(isDaemon = true, name = "lan-ping-$id") {
+      private fun keepAlive(): Thread = thread(isDaemon = true, name = "lan-ping-$id") {
         try {
-          while (isOpen) {
+          while (isOpen && !Thread.currentThread().isInterrupted) {
             Thread.sleep(PING_EVERY_MS)
+            if (!isOpen || Thread.currentThread().isInterrupted) break
             ping(ByteArray(0))
           }
+        } catch (_: InterruptedException) {
+          // Interrupted cleanly on close or server stop.
+          Thread.currentThread().interrupt()
         } catch (_: IOException) {
           // The socket closed; its reader reports that.
         }
       }
 
       override fun onMessage(message: WebSocketFrame) {
-        module.emitMessage(id, message.textPayload)
+        if (!admitted) return
+        val payloadBytes: ByteArray? = message.binaryPayload
+        if (payloadBytes != null && payloadBytes.size > LanServerModule.MAX_WS_MESSAGE_BYTES) {
+          try {
+            close(WebSocketFrame.CloseCode.MessageTooBig, "message exceeds size limit", false)
+          } catch (_: IOException) {
+            // Socket already closing.
+          }
+          return
+        }
+        val text = message.textPayload ?: return
+        if (text.toByteArray(Charsets.UTF_8).size > LanServerModule.MAX_WS_MESSAGE_BYTES) {
+          try {
+            close(WebSocketFrame.CloseCode.MessageTooBig, "message exceeds size limit", false)
+          } catch (_: IOException) {
+            // Socket already closing.
+          }
+          return
+        }
+        module.emitMessage(id, text)
       }
 
       override fun onClose(code: WebSocketFrame.CloseCode, reason: String, initiatedByRemote: Boolean) {
-        module.emitClose(id)
+        handleClosed()
       }
 
       override fun onPong(pong: WebSocketFrame) { /* keepalive */ }
 
       override fun onException(exception: IOException) {
-        module.emitClose(id)
+        handleClosed()
       }
     }
   }
