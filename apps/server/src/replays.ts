@@ -176,22 +176,56 @@ const readLimiter = new SlidingWindowLimiter(REPLAY_READ_LIMIT_PER_MIN, 60_000);
 const DELETE_TOKEN_BYTES = 24;
 const MAX_DELETE_TOKEN_LEN = 128;
 
-function allowUpload(clientKey: string, now: number): boolean {
-  let bucket = uploadBuckets.get(clientKey);
-  if (!bucket) {
-    if (uploadBuckets.size >= MAX_RATE_BUCKETS) {
-      const oldest = uploadBuckets.keys().next().value;
-      if (oldest !== undefined) uploadBuckets.delete(oldest);
-    }
-    bucket = { tokens: UPLOAD_BURST, lastRefillMs: now };
-    uploadBuckets.set(clientKey, bucket);
-  }
+function refillUploadBucket(clientKey: string, now: number): RateBucket | undefined {
+  const bucket = uploadBuckets.get(clientKey);
+  if (!bucket) return undefined;
   const elapsed = Math.max(0, now - bucket.lastRefillMs);
   bucket.tokens = Math.min(UPLOAD_BURST, bucket.tokens + elapsed * UPLOAD_RATE_PER_MS);
-  bucket.lastRefillMs = now;
-  if (bucket.tokens < 1) return false;
-  bucket.tokens -= 1;
-  return true;
+  if (now > bucket.lastRefillMs) bucket.lastRefillMs = now;
+  // Refresh Map recency so actively rate-limited clients are not evicted ahead of idle ones.
+  uploadBuckets.delete(clientKey);
+  uploadBuckets.set(clientKey, bucket);
+  return bucket;
+}
+
+function sweepRefilledUploadBuckets(now: number): void {
+  for (const [key, bucket] of uploadBuckets) {
+    const elapsed = Math.max(0, now - bucket.lastRefillMs);
+    if (bucket.tokens + elapsed * UPLOAD_RATE_PER_MS >= UPLOAD_BURST) {
+      uploadBuckets.delete(key);
+    }
+  }
+}
+
+function checkUploadQuota(
+  clientKey: string,
+  now: number,
+): { allowed: true } | { allowed: false; retryAfterSec: number } {
+  const existing = refillUploadBucket(clientKey, now);
+  if (existing && existing.tokens < 1) {
+    const retryAfterSec = Math.max(1, Math.ceil((1 - existing.tokens) / UPLOAD_RATE_PER_MS / 1000));
+    return { allowed: false, retryAfterSec };
+  }
+  // Check daily limit before deducting a burst token so daily-limit rejections
+  // never burn burst capacity (and burst rejections never burn daily quota).
+  const daily = dailyUploadLimiter.check(clientKey, now);
+  if (!daily.allowed) {
+    return daily;
+  }
+  if (existing) {
+    existing.tokens -= 1;
+    return { allowed: true };
+  }
+  if (uploadBuckets.size >= MAX_RATE_BUCKETS) {
+    sweepRefilledUploadBuckets(now);
+  }
+  while (uploadBuckets.size >= MAX_RATE_BUCKETS) {
+    const oldest = uploadBuckets.keys().next().value;
+    if (oldest === undefined) break;
+    uploadBuckets.delete(oldest);
+  }
+  uploadBuckets.set(clientKey, { tokens: UPLOAD_BURST - 1, lastRefillMs: now });
+  return { allowed: true };
 }
 
 /** Cooldown window (60s) for deduplicating repeated replay view counts per (IP, replayId). */
@@ -576,14 +610,16 @@ async function uploadReplay(
 
   const now = Date.now();
   const clientIp = clientIpOf(req);
-  if (!allowUpload(clientIp, now) || !dailyUploadLimiter.check(clientIp, now).allowed) {
+  const quota = checkUploadQuota(clientIp, now);
+  if (!quota.allowed) {
     logEvent('warn', 'replay_rate_limited', {
       requestId,
       clientKey: clientIp === 'anonymous' ? 'anon' : 'ip',
+      retryAfterSec: quota.retryAfterSec,
     });
     return new Response(JSON.stringify({ error: 'too many replay uploads' }), {
       status: 429,
-      headers: JSON_NO_STORE_HEADERS,
+      headers: { ...JSON_NO_STORE_HEADERS, 'Retry-After': String(quota.retryAfterSec) },
     });
   }
 
@@ -1270,7 +1306,7 @@ async function listReplays(req: Request, env: ReplaysEnv, requestId: string): Pr
 }
 
 const REPLAY_ENCODING_SQL = `CASE
-  WHEN SUBSTR(payload, 1, 96) LIKE '%"encoding":"delta-v1"%'
+  WHEN SUBSTR(payload, 1, 35) IN ('{"version":1,"encoding":"delta-v1",', '{"version":1,"encoding":"delta-v1"}')
     THEN 'delta-v1'
   ELSE 'full'
 END AS encoding`;

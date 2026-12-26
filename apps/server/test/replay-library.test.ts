@@ -239,6 +239,101 @@ describe('community replay library', () => {
     expect(seenSql).toHaveLength(1);
     expect(seenSql[0]).not.toMatch(/json_valid|json_extract|json_each/i);
   });
+
+  it('refreshes LRU order on burst limiter hits so an active abuser stays blocked under IP churn', async () => {
+    const abuser = '10.9.0.1';
+    for (let i = 0; i < 10; i++) {
+      expect((await upload(db, envelope(`Abuse ${i}`), abuser)).status).toBe(201);
+    }
+    const blocked = await upload(db, envelope('Abuse 10'), abuser);
+    expect(blocked.status).toBe(429);
+    expect(Number(blocked.headers.get('Retry-After'))).toBe(10);
+
+    // Fill the remaining 1,023 buckets with distinct IPs.
+    for (let i = 0; i < 1023; i++) {
+      vi.setSystemTime(START + 1 + i);
+      const ip = `10.10.${Math.floor(i / 256)}.${i % 256}`;
+      expect((await upload(db, envelope(`Churn ${i}`), ip)).status).toBe(201);
+    }
+
+    // Touch abuser again so its bucket moves to MRU, then force one eviction.
+    vi.setSystemTime(START + 1_100);
+    const stillBlocked = await upload(db, envelope('Abuse touch'), abuser);
+    expect(stillBlocked.status).toBe(429);
+    expect(Number(stillBlocked.headers.get('Retry-After'))).toBe(9);
+
+    vi.setSystemTime(START + 1_101);
+    expect((await upload(db, envelope('Overflow'), '10.11.0.1')).status).toBe(201);
+
+    // Abuser must still be limited (not reset back to 10 tokens by FIFO eviction).
+    vi.setSystemTime(START + 1_102);
+    const afterEvict = await upload(db, envelope('Abuse after evict'), abuser);
+    expect(afterEvict.status).toBe(429);
+    expect(Number(afterEvict.headers.get('Retry-After'))).toBe(9);
+  });
+
+  it('sweeps fully-refilled upload buckets before evicting partially-depleted ones', async () => {
+    const heavy = '10.20.0.1';
+    for (let i = 0; i < 10; i++) {
+      expect((await upload(db, envelope(`Heavy ${i}`), heavy)).status).toBe(201);
+    }
+
+    // 1,023 light clients spend only 1 token each (fully refilled after 10s).
+    for (let i = 0; i < 1023; i++) {
+      vi.setSystemTime(START + 1);
+      const ip = `10.21.${Math.floor(i / 256)}.${i % 256}`;
+      expect((await upload(db, envelope(`Light ${i}`), ip)).status).toBe(201);
+    }
+
+    // At +15s, light buckets are fully refilled while `heavy` has only 1.5 tokens.
+    vi.setSystemTime(START + 15_000);
+    expect((await upload(db, envelope('Newcomer'), '10.22.0.1')).status).toBe(201);
+
+    // `heavy` must not have been evicted: 1st upload uses 1.0 (0.5 left), 2nd returns 429 Retry-After: 5.
+    expect((await upload(db, envelope('Heavy retry 1'), heavy)).status).toBe(201);
+    const limited = await upload(db, envelope('Heavy retry 2'), heavy);
+    expect(limited.status).toBe(429);
+    expect(Number(limited.headers.get('Retry-After'))).toBe(5);
+  });
+
+  it('does not burn burst tokens on daily-limit rejections or daily quota on burst rejections, and sets Retry-After', async () => {
+    const ip = '10.30.0.1';
+    // 10 uploads at START consume the burst (daily: 10/50, burst: 0/10).
+    for (let i = 0; i < 10; i++) {
+      expect((await upload(db, envelope(`Initial ${i}`), ip)).status).toBe(201);
+    }
+    // 10 burst-limited uploads must not consume daily quota.
+    for (let i = 0; i < 10; i++) {
+      const res = await upload(db, envelope(`BurstDrop ${i}`), ip);
+      expect(res.status).toBe(429);
+      expect(Number(res.headers.get('Retry-After'))).toBe(10);
+    }
+
+    // Remaining 40 daily uploads succeed when paced at 1 per 10s.
+    for (let i = 0; i < 40; i++) {
+      vi.setSystemTime(START + 20_000 + i * 10_000);
+      expect((await upload(db, envelope(`Daily ${i}`), ip)).status).toBe(201);
+    }
+
+    // 1s before the first 10 daily slots expire, burst is full (10/10).
+    // 10 daily-limit rejections must NOT deduct any burst tokens.
+    vi.setSystemTime(START + DAY_MS - 1_000);
+    for (let i = 0; i < 10; i++) {
+      const res = await upload(db, envelope(`DailyDrop ${i}`), ip);
+      expect(res.status).toBe(429);
+      expect(Number(res.headers.get('Retry-After'))).toBe(1);
+    }
+
+    // At START + DAY_MS, the first 10 daily slots expire at once while burst barely refilled (0.1 token).
+    // All 10 uploads must succeed, proving burst tokens were preserved.
+    vi.setSystemTime(START + DAY_MS);
+    for (let i = 0; i < 10; i++) {
+      expect((await upload(db, envelope(`AfterReset ${i}`), ip)).status).toBe(201);
+    }
+    const eleventh = await upload(db, envelope('AfterReset 10'), ip);
+    expect(eleventh.status).toBe(429);
+    expect(Number(eleventh.headers.get('Retry-After'))).toBe(10);
+  });
 });
 
 it('finds a shared replay by its whole title, however long', async () => {
