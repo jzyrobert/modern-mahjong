@@ -1,3 +1,11 @@
+import {
+  type PendingRouteJoin,
+  isSameActiveMatchTarget,
+  isSpectateParam,
+  matchRouteAddress,
+  matchRouteParamsForJoin,
+  normalizeSpectateParam,
+} from '@/src/net/match-route';
 import { isLanOrigin } from '@/src/net/origin';
 import { useTransport } from '@/src/net/transport-context';
 import { readSoloSnapshot } from '@/src/state/solo-persist';
@@ -54,12 +62,6 @@ const LazyConfirmLeaveMatchModal = lazy(() =>
  * phase don't kick off duplicate joins. A mounted screen gets a second
  * address when the player taps the app link of another match.
  */
-type PendingRouteJoin = {
-  code: string;
-  host?: string | undefined;
-  spectate?: string | undefined;
-};
-
 export default function MatchRoute() {
   const params = useLocalSearchParams<{
     code?: string;
@@ -98,7 +100,7 @@ export default function MatchRoute() {
         transport.joinLan(window.location.origin, req.code);
         return;
       }
-      transport.joinOnline(req.code, { asSpectator: req.spectate === '1' });
+      transport.joinOnline(req.code, { asSpectator: isSpectateParam(req.spectate) });
     },
     [transport],
   );
@@ -107,26 +109,9 @@ export default function MatchRoute() {
     setPendingJoin(null);
     const info = transport.joinInfo;
     if (!info) return;
-    if (info.kind === 'solo') {
-      lastAddress.current = JSON.stringify([undefined, undefined, '1']);
-      router.setParams({ code: undefined, host: undefined, spectate: undefined, solo: '1' });
-    } else if (info.kind === 'lan') {
-      lastAddress.current = JSON.stringify([info.code, info.hostUrl, undefined]);
-      router.setParams({
-        code: info.code,
-        host: info.hostUrl,
-        spectate: undefined,
-        solo: undefined,
-      });
-    } else {
-      lastAddress.current = JSON.stringify([info.code, undefined, undefined]);
-      router.setParams({
-        code: info.code,
-        host: undefined,
-        spectate: info.spectate ? '1' : undefined,
-        solo: undefined,
-      });
-    }
+    const nextParams = matchRouteParamsForJoin(info);
+    lastAddress.current = matchRouteAddress(nextParams);
+    router.setParams(nextParams);
   }, [transport.joinInfo]);
 
   const confirmLeaveAndJoin = useCallback(() => {
@@ -137,25 +122,34 @@ export default function MatchRoute() {
   }, [executeJoin, pendingJoin]);
 
   useEffect(() => {
-    const address = JSON.stringify([params.code, params.host, params.solo]);
+    const spectate = normalizeSpectateParam(params.spectate);
+    const address = matchRouteAddress({
+      code: params.code,
+      host: params.host,
+      solo: params.solo,
+      spectate,
+    });
     if (address === lastAddress.current) return;
     lastAddress.current = address;
     if (typeof params.code === 'string' && params.code.length > 0) {
-      if (transport.matchCode === params.code) {
-        if (transport.hasTransport) return;
-      } else if (transport.matchCode !== null && hasActiveMatchToConfirm()) {
-        setPendingJoin({
-          code: params.code,
-          host: params.host,
-          spectate: params.spectate,
-        });
-        return;
-      }
-      executeJoin({
+      const req: PendingRouteJoin = {
         code: params.code,
         host: params.host,
-        spectate: params.spectate,
-      });
+        spectate,
+      };
+      const lanOrigin = Platform.OS === 'web' && isLanOrigin() && typeof window !== 'undefined';
+      if (transport.matchCode === params.code) {
+        if (
+          transport.hasTransport &&
+          isSameActiveMatchTarget(transport.joinInfo, req, { isLanOrigin: lanOrigin })
+        ) {
+          return;
+        }
+      } else if (transport.matchCode !== null && hasActiveMatchToConfirm()) {
+        setPendingJoin(req);
+        return;
+      }
+      executeJoin(req);
       return;
     }
     if (params.solo === '1' && !transport.hasTransport) {
