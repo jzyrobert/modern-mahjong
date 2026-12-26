@@ -274,6 +274,7 @@ function createRuntime(
 
   canvas.addEventListener('webglcontextlost', (e: Event) => {
     e.preventDefault();
+    rt.loop.stop();
     if (!rt.host) {
       // Nobody is looking at a parked table: the next host builds its own.
       if (rt.parkTimer !== null) destroyRuntime(rt);
@@ -294,8 +295,12 @@ function createRuntime(
     }
     disposeScene(rt);
     expectFirstFrame(rt);
+    rt.sizedOnce = false;
+    presize(rt);
     rt.handle = rt.build(rt.ctx);
-    loop.requestRender();
+    applySize(rt);
+    rt.loop.start();
+    rt.loop.requestRender();
   });
   return rt;
 }
@@ -324,7 +329,7 @@ function presize(rt: Runtime): void {
  *  is `applyHostSize` (core/sizing.ts). */
 function applySize(rt: Runtime): void {
   const host = rt.host;
-  if (!host) return;
+  if (!host || rt.renderer.getContext().isContextLost()) return;
   applyHostSize(rt, host.clientWidth || 1, host.clientHeight || 1, window.devicePixelRatio || 1);
 }
 

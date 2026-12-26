@@ -15,7 +15,7 @@ import {
 } from 'three';
 import type { FeltSkin, TileBackSkin } from '../../state/game';
 import type { SceneContext, SceneHandle } from '../core/SceneHost';
-import { type LightRig, buildLights, buildStudioEnv } from '../core/lights';
+import { type LightRig, type StudioEnv, buildLights, buildStudioEnv } from '../core/lights';
 import { type SpringState, springStep } from '../core/tween';
 import { TilePool } from '../tiles/TilePool';
 import { TILE_D } from '../tiles/geometry';
@@ -68,7 +68,7 @@ export class PreviewScene implements SceneHandle {
   private readonly railMat: MeshPhysicalMaterial;
   private readonly pool: TilePool;
   private readonly lights: LightRig;
-  private ownEnv: Texture | null = null;
+  private ownEnv: StudioEnv | null = null;
   private readonly textures: Texture[] = [];
 
   private readonly feltTarget = new Color();
@@ -108,7 +108,7 @@ export class PreviewScene implements SceneHandle {
       // The preview is three tiles; reflections are what sell the
       // clearcoat, so build the studio env even on the low tier.
       this.ownEnv = buildStudioEnv(renderer);
-      scene.environment = this.ownEnv;
+      scene.environment = this.ownEnv.texture;
     }
     scene.environmentIntensity = PREVIEW_LIGHTS.envIntensity;
 
@@ -298,7 +298,9 @@ export class PreviewScene implements SceneHandle {
     for (const t of this.textures) t.dispose();
     this.textures.length = 0;
     if (this.ownEnv) {
-      this.ctx.scene.environment = null;
+      if (this.ctx.scene.environment === this.ownEnv.texture) {
+        this.ctx.scene.environment = null;
+      }
       this.ownEnv.dispose();
       this.ownEnv = null;
     }
