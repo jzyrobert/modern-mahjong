@@ -313,13 +313,11 @@ test.describe('Wave 36 features: invite query cleanup & guarded lobby entry poin
     expect(wsConnections[wsBefore]?.url).toContain(`/parties/match-room/${createdCode}`);
 
     // 3. Browse Lobbies — Join
-    // Skip `toBeFocused()` on chained-modal handoff: closing `BrowseLobbyModal`
-    // restores/clears focus after `ConfirmLeaveMatchModal` mounts (follow-up).
     await startAndSaveSoloMatch(page);
     await reopenSavedLobby();
     wsBefore = wsConnections.length;
     await openBrowseAndClick('AAAAB', 'Join');
-    await assertStayPreservesMatch({ checkFocus: false });
+    await assertStayPreservesMatch();
     expect(wsConnections.length).toBe(wsBefore);
 
     await openBrowseAndClick('AAAAB', 'Join');
@@ -336,7 +334,7 @@ test.describe('Wave 36 features: invite query cleanup & guarded lobby entry poin
     await reopenSavedLobby();
     wsBefore = wsConnections.length;
     await openBrowseAndClick('BBBBC', 'Watch');
-    await assertStayPreservesMatch({ checkFocus: false });
+    await assertStayPreservesMatch();
     expect(wsConnections.length).toBe(wsBefore);
 
     await openBrowseAndClick('BBBBC', 'Watch');
@@ -353,7 +351,7 @@ test.describe('Wave 36 features: invite query cleanup & guarded lobby entry poin
     await reopenSavedLobby();
     wsBefore = wsConnections.length;
     await openJoinLanAndSubmit();
-    await assertStayPreservesMatch({ checkFocus: false });
+    await assertStayPreservesMatch();
     expect(wsConnections.length).toBe(wsBefore);
 
     await openJoinLanAndSubmit();

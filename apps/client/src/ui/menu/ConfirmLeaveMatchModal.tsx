@@ -1,4 +1,3 @@
-import { useEffect, useRef } from 'react';
 import { Platform, Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { GlassSheet } from './GlassSheet';
@@ -6,6 +5,10 @@ import { DangerButton, GlassButton } from './MenuButtons';
 import { TYPE } from './theme';
 
 export { hasActiveMatchToConfirm, type PendingLeaveAction } from './activeMatch';
+
+/** `dataSet` is an RN-web prop (→ `data-*`) absent from RN's `ViewProps`. */
+const AUTOFOCUS_PROPS: Record<string, unknown> =
+  Platform.OS === 'web' ? { dataSet: { autofocus: 'true' } } : {};
 
 interface ConfirmLeaveMatchModalProps {
   open: boolean;
@@ -15,26 +18,20 @@ interface ConfirmLeaveMatchModalProps {
 
 /**
  * Glass confirmation dialog before dropping an active match in progress.
- * Focuses "Stay" on open so Enter/Space safely cancel by default; Escape,
- * scrim tap, and the close button also cancel via `GlassSheet`, and
- * `DialogScrim` restores focus to the opener on close.
+ * Marks "Stay" with `data-autofocus` so `DialogScrim` / `enterDialog` focuses
+ * it via `takeFocus()` on open (safe across chained-modal transitions) and
+ * restores focus to the opener on close; Enter/Space, Escape, scrim tap, and
+ * the close button all cancel safely via `GlassSheet`.
  */
 export function ConfirmLeaveMatchModal({ open, onStay, onConfirm }: ConfirmLeaveMatchModalProps) {
   const { t } = useI18n();
-  const stayWrapperRef = useRef<View>(null);
-
-  useEffect(() => {
-    if (!open || Platform.OS !== 'web' || typeof window === 'undefined') return;
-    const wrapper = stayWrapperRef.current as unknown as HTMLElement | null;
-    wrapper?.querySelector<HTMLElement>('[role="button"]')?.focus({ preventScroll: true });
-  }, [open]);
 
   return (
     <GlassSheet open={open} title={t.confirmLeaveMatchTitle} onClose={onStay} maxWidth={420}>
       <View testID="confirm-leave-match-modal" style={{ padding: 16, gap: 14 }}>
         <Text style={TYPE.body}>{t.confirmLeaveMatchBody}</Text>
         <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }}>
-          <View ref={stayWrapperRef}>
+          <View {...AUTOFOCUS_PROPS}>
             <GlassButton
               size="md"
               testID="confirm-leave-match-stay"

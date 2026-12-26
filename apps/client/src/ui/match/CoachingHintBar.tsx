@@ -4,6 +4,7 @@ import { Platform, Pressable, Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { Tile } from '../Tile';
 import { MENU, TYPE } from '../menu/theme';
+import { isDialogOpen } from '../useDismissLayer';
 import { formatCoachingBadge, formatCoachingSummary } from './coachingCopy';
 import {
   buildOpeningPlanLine,
@@ -51,6 +52,7 @@ export function useCoach(
     if (Platform.OS !== 'web' || handKey === null) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (matchShortcutAction(e) === 'toggle-hint') {
+        if (e.repeat || isDialogOpen()) return;
         e.preventDefault();
         setDismissedForKey((cur) => (cur === handKey ? null : handKey));
       }
