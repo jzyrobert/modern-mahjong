@@ -41,6 +41,7 @@ vi.mock('react-native-safe-area-context', async () => {
     SafeAreaView: ({ children, style }: { children?: ReactNode; style?: unknown }) => (
       <View style={style as never}>{children}</View>
     ),
+    useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
   };
 });
 
