@@ -50,7 +50,7 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   `faanMin` and how many tiles each still needs; `heuristicBot` heads for
   the nearest one (`nearest.ts`), `strongBot` weighs them all by chance to
   win, payout & danger (`outlook.ts`, `opponents.ts`) and keeps its own kong
-  & `搶槓` checks. `easyBot` is the Easy level; `standInBot`
+  (only after drawing, never immediately post-`chi`/`peng`) & `搶槓` checks. `easyBot` is the Easy level; `standInBot`
   plays for absent players and must stay harmless. `test/calibration.test.ts`
   plays the levels against each other from the same deals (`duel` in
   `test/table.ts`): a few dozen hands prove little, so re-measure over
@@ -73,7 +73,10 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   `ReplayTable3D`; classic/native builds use `DesktopShell.tsx` (wide),
   `LandscapeShell.tsx`, and `MobileShell.tsx`. Supports typed i18n
   (`src/i18n/`: `en` / `zh-HK` / `zh-Hans` + Cantonese/Mandarin claim
-  terminology) and opt-in high-contrast `tileAssist`. Additional routes:
+  terminology — `zh-HK` defaults to Cantonese with sticky
+  `terminologyOverridden` persistence), active-match leave confirmation
+  (`ConfirmLeaveMatchModal` / `activeMatch.ts` across `Lobby`, `MobileLobby`,
+  `app/index.tsx`, `app/match.tsx`), and opt-in high-contrast `tileAssist`. Additional routes:
   `/puzzle` (jade-felt table staging + 4-challenge per-mode daily progress
   hero, 4/4 Daily Sweep sharing, difficulty/tactical badges,
   `?drill=`/`?mode=` URL hydration + daily & random tactical puzzles + `"Score the Hand!"` faan
@@ -582,9 +585,12 @@ short edge is near the breakpoint and the keyboard opens.
   tutorial `phone-small` `TurnChip` suppression & `phone-landscape`
   tight-card fit — `shard-1`), `apps/client/e2e/wave1415-features.spec.ts`
   (Replay Discard Danger Heatmap, Yaku Coaching Targets, `/learn` & `/tiles`
-  `zh-HK` i18n — `shard-2`), and `apps/client/e2e/wave16-features.spec.ts`
+  `zh-HK` i18n — `shard-2`), `apps/client/e2e/wave16-features.spec.ts`
   (Multi-Hand Replay Match Breakdown & Desktop Tutorial Soft Keep-Outs —
-  `shard-3`). Lighthouse CI checks the routes listed in
+  `shard-3`), `apps/client/e2e/wave34-features.spec.ts` (`zh-HK` Cantonese
+  default + explicit override persistence, active-match leave confirmation —
+  `shard-4`), and `apps/client/e2e/hermetic-lobby-summary.spec.ts` (default
+  external worker route stubs, LIFO overrides & local bypass — `shard-4`). Lighthouse CI checks the routes listed in
   `apps/client/lighthouserc.json`. `.github/dependabot.yml` guards Expo
   SDK 54 compatibility by ignoring major bumps of Expo/React/Babel
   packages, and minor bumps of those the SDK pins to a minor version.
@@ -601,9 +607,11 @@ CC0-only asset policy, verifier rules. Operational notes:
   global > `?renderer=classic|3d` query > persisted setting > auto
   (3D on web with WebGL2, classic elsewhere / native). The legacy
   Playwright suite pins `classic` through `e2e/_helpers.ts` (the
-  fixture also wraps `browser.newContext`, so every spec must import
-  `test` from `./_helpers`, never from `@playwright/test`). New 3D specs
-  are `e2e/three-*.spec.ts` and pin `'3d'` themselves.
+  fixture wraps `browser.newContext` and installs external non-localhost
+  worker route stubs on `context` via `hermeticTest` with a `WeakSet`
+  double-install guard, so every spec must import `test` — or `hermeticTest`
+  for 3D/unpinned specs — from `./_helpers`, never from `@playwright/test`).
+  New 3D specs are `e2e/three-*.spec.ts` and pin `'3d'` themselves.
 - **Platform split**: consumers import from `src/three/entry` (native
   stub exporting `null`s) — Metro picks `entry.web.tsx` on web. Always
   null-check the exports. Nothing under `src/three/` other than

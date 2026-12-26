@@ -50,8 +50,9 @@ packages/
                   # exposed-`gang` scenario, `generatePatternQuiz` scoring quizzes,
                   # 365-day diversity audit, `PuzzleDifficulty` tiers &
                   # `tacticalTag` metadata, DRILL_CATEGORIES), deterministic `reduce(state, action,
-                  # nowMs?)`. Driven by a state-scoped XState v5 machine — see
-                  # `docs/state-diagram.md`.
+                  # nowMs?)` (enforcing `!state.drewThisTurn` guard so post-claim
+                  # concealed/promoted kong requires drawing first). Driven by a
+                  # state-scoped XState v5 machine — see `docs/state-diagram.md`.
   protocol/       # Shared client ↔ server message types, `PROTOCOL_VERSION`,
                   # structured `matchSummary`, `extendedYaku` wire sync, in-room
                   # `resetMatch`, host `transferHost`/`kickSeat`, enriched
@@ -109,7 +110,8 @@ apps/
                   # guard), 15s SHA-256 double-click upload dedup, view dedup,
                   # `REPLAY_MAX_FRAMES = 2_000`, prototype-pollution
                   # check & ETag/`304`, `GET`/`HEAD /health` (with
-                  # `lobbiesConfigured` & rate-limited `?check=db` live D1 probe),
+                  # `lobbiesConfigured` & rate-limited `?check=db` live D1 +
+                  # `0001`–`0006` `migrations` readiness probe),
                   # edge-cached `GET`/`HEAD /stats/summary` +
                   # replay metrics (`totalReplayBytes`, `deltaReplays`,
                   # `replaysLast7d` & `avgReplayBytes` telemetry) +
@@ -123,8 +125,11 @@ apps/
                   # (lazy-loaded Three.js 3D default incl. 3D spectators + classic
                   # fallback via react-native-web, `manifest.webmanifest` + `sw.js`,
                   # full 3-locale i18n `en`/`zh-HK`/`zh-Hans` incl. `/learn` &
-                  # `/tiles` + Cantonese/Mandarin terms, opt-in high-contrast
-                  # corner-index `tileAssist`, repo-wide `aria-checked` guard &
+                  # `/tiles` + Cantonese/Mandarin terms (`zh-HK` defaults to
+                  # Cantonese unless explicitly overridden), opt-in high-contrast
+                  # corner-index `tileAssist`, active-match leave confirmation
+                  # (`ConfirmLeaveMatchModal`), hermetic Playwright worker stubs
+                  # (`e2e/_helpers.ts`), repo-wide `aria-checked` guard &
                   # modal focus restoration) + Android (+ iOS local dev),
                   # packaged via EAS Build.
                   # Routes: `/` (lobby + Quick Match + live online activity pill
