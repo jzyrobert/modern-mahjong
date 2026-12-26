@@ -42,6 +42,82 @@ const quickMatchLimiter = new SlidingWindowLimiter(20, 60_000);
 const lobbiesLimiter = new SlidingWindowLimiter(60, 60_000);
 const healthCheckLimiter = new SlidingWindowLimiter(30, 60_000);
 
+const HEALTH_SCHEMA_SQL = "SELECT type, name FROM sqlite_master WHERE type IN ('table', 'index')";
+const HEALTH_REPLAYS_TABLE_INFO_SQL = 'PRAGMA table_info(replays)';
+
+export interface D1MigrationStatus {
+  statsTable: boolean;
+  statsIndexes: boolean;
+  replaysTable: boolean;
+  deleteTokenColumn: boolean;
+  replayIndexes: boolean;
+  replayDedupColumn: boolean;
+  allApplied: boolean;
+}
+
+function readNameSet(rows: unknown, expectedType?: 'table' | 'index'): Set<string> {
+  const names = new Set<string>();
+  if (!Array.isArray(rows)) return names;
+  for (const row of rows) {
+    if (typeof row !== 'object' || row === null) continue;
+    const record = row as Record<string, unknown>;
+    if (expectedType !== undefined && record.type !== expectedType) continue;
+    if (typeof record.name === 'string') {
+      names.add(record.name);
+    }
+  }
+  return names;
+}
+
+function evaluateD1Migrations(schemaRows: unknown, replayColumnRows: unknown): D1MigrationStatus {
+  const tables = readNameSet(schemaRows, 'table');
+  const indexes = readNameSet(schemaRows, 'index');
+  const replayColumns = readNameSet(replayColumnRows);
+
+  // 0001_stats.sql
+  const statsTable =
+    tables.has('visits') &&
+    tables.has('matches') &&
+    tables.has('hands') &&
+    indexes.has('matches_day') &&
+    indexes.has('hands_day');
+  // 0002_stats_indexes.sql
+  const statsIndexes =
+    indexes.has('visits_player_day') &&
+    indexes.has('hands_mode_day') &&
+    indexes.has('matches_mode_day');
+  // 0003_replays.sql
+  const replaysTable = tables.has('replays') && indexes.has('replays_created_at');
+  // 0004_replay_delete_token.sql
+  const deleteTokenColumn = replayColumns.has('delete_token_hash');
+  // 0005_replays_indexes.sql
+  const replayIndexes = indexes.has('idx_replays_created_at') && indexes.has('idx_replays_views');
+  // 0006_replay_list_columns.sql
+  const replayDedupColumn =
+    replayColumns.has('hands_count') &&
+    replayColumns.has('max_faan') &&
+    replayColumns.has('mode') &&
+    replayColumns.has('content_hash') &&
+    indexes.has('idx_replays_list') &&
+    indexes.has('idx_replays_content_hash');
+
+  return {
+    statsTable,
+    statsIndexes,
+    replaysTable,
+    deleteTokenColumn,
+    replayIndexes,
+    replayDedupColumn,
+    allApplied:
+      statsTable &&
+      statsIndexes &&
+      replaysTable &&
+      deleteTokenColumn &&
+      replayIndexes &&
+      replayDedupColumn,
+  };
+}
+
 /** Reset per-isolate `/quick-match` rate limiter (exported for unit tests). */
 export function resetQuickMatchRateLimits(): void {
   quickMatchLimiter.reset();
@@ -163,7 +239,8 @@ async function handleRequest(
 
   // Lightweight health / uptime-monitor / deploy-verification endpoint.
   // Default `GET`/`HEAD /health` is zero-query instant; `?check=db` (or `?check=1`)
-  // performs a rate-limited live D1 connectivity check (`SELECT 1 AS ok`).
+  // performs a rate-limited live D1 connectivity check (`SELECT 1 AS ok`) plus
+  // read-only schema readiness checks (`sqlite_master` + `PRAGMA table_info(replays)`).
   if (pathname === '/health') {
     if (req.method === 'OPTIONS') return corsPreflightResponse('GET, HEAD, OPTIONS');
     if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -227,11 +304,17 @@ async function handleRequest(
 
     const started = Date.now();
     try {
-      await db.batch([db.prepare('SELECT 1 AS ok').bind()]);
+      const results = await db.batch([
+        db.prepare('SELECT 1 AS ok').bind(),
+        db.prepare(HEALTH_SCHEMA_SQL).bind(),
+        db.prepare(HEALTH_REPLAYS_TABLE_INFO_SQL).bind(),
+      ]);
       const d1LatencyMs = Math.max(0, Date.now() - started);
       if (req.method === 'HEAD') {
         return new Response(null, { status: 200, headers: CORS_JSON_HEADERS });
       }
+      const safeResults = Array.isArray(results) ? results : [];
+      const migrations = evaluateD1Migrations(safeResults[1]?.results, safeResults[2]?.results);
       return jsonResponse({
         ok: true,
         d1: true,
@@ -240,6 +323,7 @@ async function handleRequest(
         statsConfigured: true,
         lobbiesConfigured,
         protocolVersion: PROTOCOL_VERSION,
+        migrations,
       });
     } catch (e) {
       const d1LatencyMs = Math.max(0, Date.now() - started);

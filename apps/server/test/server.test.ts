@@ -374,6 +374,7 @@ describe('worker router (src/index.ts)', () => {
       statsConfigured: boolean;
       lobbiesConfigured: boolean;
       protocolVersion: number;
+      migrations: Record<string, boolean>;
     };
     expect(okBody).toMatchObject({
       ok: true,
@@ -382,10 +383,23 @@ describe('worker router (src/index.ts)', () => {
       statsConfigured: true,
       lobbiesConfigured: true,
       protocolVersion: PROTOCOL_VERSION,
+      migrations: {
+        statsTable: false,
+        statsIndexes: false,
+        replaysTable: false,
+        deleteTokenColumn: false,
+        replayIndexes: false,
+        replayDedupColumn: false,
+        allApplied: false,
+      },
     });
     expect(typeof okBody.d1LatencyMs).toBe('number');
     expect(okBody.d1LatencyMs).toBeGreaterThanOrEqual(0);
-    expect(queries).toEqual(['SELECT 1 AS ok']);
+    expect(queries).toEqual([
+      'SELECT 1 AS ok',
+      "SELECT type, name FROM sqlite_master WHERE type IN ('table', 'index')",
+      'PRAGMA table_info(replays)',
+    ]);
 
     const okHead = await worker.fetch(
       new Request('https://worker.test/health?check=1', {

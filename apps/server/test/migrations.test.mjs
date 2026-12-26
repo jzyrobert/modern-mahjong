@@ -25,6 +25,7 @@ vi.mock('partyserver', () => {
 });
 
 import { MatchRoom } from '../src/MatchRoom.ts';
+import worker, { resetHealthCheckRateLimits } from '../src/index.ts';
 import { handleReplays, resetReplayRateLimits } from '../src/replays.ts';
 import { TABLE } from './replayTable.ts';
 
@@ -683,5 +684,154 @@ describe('D1 SQL migrations parity', () => {
     expect(sqlite.prepare('SELECT COUNT(*) AS n FROM replays WHERE id = ?').get(replayId).n).toBe(
       1,
     );
+  });
+
+  it('reports per-migration readiness flags on GET /health?check=db across empty, partial, and full schemas without throwing', async () => {
+    resetHealthCheckRateLimits();
+    const files = readdirSync(MIGRATIONS_DIR)
+      .filter((f) => f.endsWith('.sql'))
+      .sort();
+    const probeSqlite = new DatabaseSync(':memory:');
+    const probeDb = createD1Adapter(probeSqlite);
+    const { ctx } = makeCtx();
+
+    const probe = async (env, ip) => {
+      const res = await worker.fetch(
+        new Request('https://worker.test/health?check=db', {
+          headers: { 'CF-Connecting-IP': ip },
+        }),
+        env,
+        ctx,
+      );
+      return { status: res.status, body: await res.json() };
+    };
+
+    try {
+      const expectedByCount = [
+        {
+          statsTable: false,
+          statsIndexes: false,
+          replaysTable: false,
+          deleteTokenColumn: false,
+          replayIndexes: false,
+          replayDedupColumn: false,
+          allApplied: false,
+        },
+        {
+          statsTable: true,
+          statsIndexes: false,
+          replaysTable: false,
+          deleteTokenColumn: false,
+          replayIndexes: false,
+          replayDedupColumn: false,
+          allApplied: false,
+        },
+        {
+          statsTable: true,
+          statsIndexes: true,
+          replaysTable: false,
+          deleteTokenColumn: false,
+          replayIndexes: false,
+          replayDedupColumn: false,
+          allApplied: false,
+        },
+        {
+          statsTable: true,
+          statsIndexes: true,
+          replaysTable: true,
+          deleteTokenColumn: false,
+          replayIndexes: false,
+          replayDedupColumn: false,
+          allApplied: false,
+        },
+        {
+          statsTable: true,
+          statsIndexes: true,
+          replaysTable: true,
+          deleteTokenColumn: true,
+          replayIndexes: false,
+          replayDedupColumn: false,
+          allApplied: false,
+        },
+        {
+          statsTable: true,
+          statsIndexes: true,
+          replaysTable: true,
+          deleteTokenColumn: true,
+          replayIndexes: true,
+          replayDedupColumn: false,
+          allApplied: false,
+        },
+        {
+          statsTable: true,
+          statsIndexes: true,
+          replaysTable: true,
+          deleteTokenColumn: true,
+          replayIndexes: true,
+          replayDedupColumn: true,
+          allApplied: true,
+        },
+      ];
+
+      for (let count = 0; count <= files.length; count++) {
+        if (count > 0) {
+          probeSqlite.exec(readFileSync(resolve(MIGRATIONS_DIR, files[count - 1]), 'utf8'));
+        }
+        const { status, body } = await probe({ STATS: probeDb }, `198.51.100.${10 + count}`);
+        expect(status).toBe(200);
+        expect(body).toMatchObject({
+          ok: true,
+          d1: true,
+          d1Healthy: true,
+          migrations: expectedByCount[count],
+        });
+      }
+
+      // Unbound D1 gracefully returns 503.
+      const unbound = await probe({}, '198.51.100.30');
+      expect(unbound.status).toBe(503);
+      expect(unbound.body).toMatchObject({
+        ok: false,
+        d1: false,
+        d1Healthy: false,
+        error: 'database not configured',
+      });
+
+      // Default GET /health stays zero-query instant even if D1 would throw.
+      let batchCalls = 0;
+      const throwingDb = {
+        prepare: () => ({ bind: () => ({}) }),
+        async batch() {
+          batchCalls += 1;
+          throw new Error('SQLITE_CANTOPEN: secret path');
+        },
+      };
+      const defaultRes = await worker.fetch(
+        new Request('https://worker.test/health'),
+        { STATS: throwingDb },
+        ctx,
+      );
+      expect(defaultRes.status).toBe(200);
+      expect(batchCalls).toBe(0);
+
+      // Throwing D1 on ?check=db returns 503 without leaking error details.
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      try {
+        const failed = await probe({ STATS: throwingDb }, '198.51.100.31');
+        expect(failed.status).toBe(503);
+        expect(batchCalls).toBe(1);
+        expect(JSON.stringify(failed.body)).not.toContain('secret path');
+        expect(failed.body).toMatchObject({
+          ok: false,
+          d1: true,
+          d1Healthy: false,
+          error: 'database check failed',
+        });
+      } finally {
+        errSpy.mockRestore();
+      }
+    } finally {
+      probeSqlite.close();
+    }
   });
 });
