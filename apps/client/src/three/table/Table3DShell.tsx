@@ -1,7 +1,7 @@
 import type { Action, Tile as MTile, Seat } from '@mahjong/game-logic';
 import type { GameState } from '@mahjong/game-logic';
 import { seatWindFor, tileId } from '@mahjong/game-logic';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Matrix4 } from 'three';
@@ -376,16 +376,17 @@ function presetFor(
   shelfDepth = 0,
   block: RiverZoomBlock = ZOOM_BLOCK_RESERVED,
   row?: WideRow,
+  bottomInset = 0,
 ) {
   const cls = classifyViewport(width, height);
   if (zoom && cls === 'phone-portrait')
-    return riverZoomCameraFor(width, height, topInset, shelfDepth, block);
+    return riverZoomCameraFor(width, height, topInset, shelfDepth, block, bottomInset);
   if (zoom && cls === 'phone-landscape') {
     const yTop = 8 + topInset + CHROME_H_LANDSCAPE + 6;
     // The near wall's inner top edge lands just off the bottom edge.
     return landscapeZoomCameraFor(width, height, yTop, height + 3);
   }
-  return cameraFor(width, height, topInset, row);
+  return cameraFor(width, height, topInset, row, bottomInset);
 }
 /**
  * Held-hand frame for a viewport, or null outside phone portrait.
@@ -401,12 +402,22 @@ function heldFrameFor(
   parked: boolean,
   shelfDepth = 0,
   block: RiverZoomBlock = ZOOM_BLOCK_RESERVED,
+  bottomInset = 0,
 ): HeldHandFrame | null {
   if (classifyViewport(width, height) !== 'phone-portrait') return null;
-  const preset = presetFor(width, height, topInset, zoom, shelfDepth, block);
+  const preset = presetFor(
+    width,
+    height,
+    topInset,
+    zoom,
+    shelfDepth,
+    block,
+    undefined,
+    bottomInset,
+  );
   return parked
-    ? heldHandFrameFor(preset, width, height, heldHandParkedBaseline(width, height))
-    : heldHandFrameFor(preset, width, height);
+    ? heldHandFrameFor(preset, width, height, heldHandParkedBaseline(width, height), bottomInset)
+    : heldHandFrameFor(preset, width, height, undefined, bottomInset);
 }
 /**
  * Approximate height of a glass toast, CSS px (anchor maths only): the
@@ -436,7 +447,7 @@ export function Table3DShell(props: Table3DShellProps) {
   const chromeH = landscape ? CHROME_H_LANDSCAPE : CHROME_H;
   // Portrait HUD metrics under the hand: the tray and its gaps give
   // ground on short phones so the table keeps its band (`portraitMetrics`).
-  const { trayH, trayGap } = portraitMetrics(height);
+  const { trayH, trayGap } = portraitMetrics(height, insets.bottom);
   const sortMode: SortMode = props.sortMode ?? 'suit';
   const tileSheet = globalThis.__MAHJONG_DEBUG_TILE_SHEET__ === true;
 
@@ -465,6 +476,8 @@ export function Table3DShell(props: Table3DShellProps) {
   const heldRef = useRef<HeldHandFrame | null>(null);
   const topInsetRef = useRef(insets.top);
   topInsetRef.current = insets.top;
+  const bottomInsetRef = useRef(insets.bottom);
+  bottomInsetRef.current = insets.bottom;
   const [hudRects, setHudRects] = useState<HudRects>(EMPTY_RECTS);
   // Phone river zoom (tap the discards). Camera-only: the engine state
   // and the held hand are untouched, so it can flip at any time.
@@ -529,7 +542,7 @@ export function Table3DShell(props: Table3DShellProps) {
   const handParked =
     portrait &&
     tutorialStep?.step.targetId === 'dice-ceremony' &&
-    portraitDiceBandShort(width, height, insets.top);
+    portraitDiceBandShort(width, height, insets.top, insets.bottom);
   const handParkedRef = useRef(false);
   handParkedRef.current = handParked;
   // A lesson step about the wall (`wall-draw`, the drawn-game "watch the
@@ -909,6 +922,24 @@ export function Table3DShell(props: Table3DShellProps) {
   );
   const reprojectRef = useRef(reproject);
   reprojectRef.current = reproject;
+  // Clear imperative desktop badge transforms when transitioning into compact
+  // (desktop -> phone-landscape reuses the same DOM nodes for top/left/right
+  // without setting `transform` on left/right) and flush the transform cache
+  // when switching back to desktop so reproject writes fresh transforms.
+  useLayoutEffect(() => {
+    for (const pos of POSITIONS) {
+      const el = badgeEls.current[pos];
+      if (!el) continue;
+      badgeTransformCache.current.delete(el);
+      if (compact && pos !== 'top') {
+        el.style.transform = '';
+      }
+    }
+    if (!compact) {
+      settleFrames.current = 0;
+      reprojectRef.current('immediate', performance.now());
+    }
+  }, [compact]);
   // The forced wall anchor is not a scene input: re-project when it flips
   // so the `wall-draw` rect appears / clears with the lesson step.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the anchor flag is read via its ref
@@ -929,6 +960,7 @@ export function Table3DShell(props: Table3DShellProps) {
       });
       sceneRef.current = scene;
       const inset = topInsetRef.current;
+      const bottomInset = bottomInsetRef.current;
       const zoom = riverZoomRef.current;
       const shelf = shelfDepthRef.current;
       const block = zoomBlockRef.current;
@@ -943,6 +975,7 @@ export function Table3DShell(props: Table3DShellProps) {
               shelf,
               block,
               ownRowRef.current,
+              bottomInset,
             ),
       );
       ctx.rig.halfLife = ctx.reducedMotion ? 0.04 : 0.24;
@@ -958,6 +991,7 @@ export function Table3DShell(props: Table3DShellProps) {
             handParkedRef.current,
             shelf,
             block,
+            bottomInset,
           );
       if (!tileSheet) syncScene();
       settleFrames.current = 0;
@@ -969,19 +1003,20 @@ export function Table3DShell(props: Table3DShellProps) {
         },
         resize: (w, h) => {
           const ti = topInsetRef.current;
+          const bi = bottomInsetRef.current;
           const zoom = riverZoomRef.current;
           const shelf = shelfDepthRef.current;
           const block = zoomBlockRef.current;
           ctx.rig.setPreset(
             tileSheet
               ? sheetCameraFor(w, h)
-              : presetFor(w, h, ti, zoom, shelf, block, ownRowRef.current),
+              : presetFor(w, h, ti, zoom, shelf, block, ownRowRef.current, bi),
           );
           if (!tileSheet) {
             // The held-hand frame is viewport-derived; re-lay the hand
             // out so it slides between the table edge and the held
             // position on rotation.
-            heldRef.current = heldFrameFor(w, h, ti, zoom, handParkedRef.current, shelf, block);
+            heldRef.current = heldFrameFor(w, h, ti, zoom, handParkedRef.current, shelf, block, bi);
             syncScene();
           }
           settleFrames.current = 0;
@@ -1047,21 +1082,33 @@ export function Table3DShell(props: Table3DShellProps) {
     const zoom = riverZoom && compact;
     const { width: w, height: h } = ctx.size;
     ctx.rig.setPreset(
-      presetFor(w, h, topInsetRef.current, zoom, zoomShelfDepth, zoomBlock, ownRow),
+      presetFor(w, h, insets.top, zoom, zoomShelfDepth, zoomBlock, ownRow, insets.bottom),
     );
     heldRef.current = heldFrameFor(
       w,
       h,
-      topInsetRef.current,
+      insets.top,
       zoom,
       handParked,
       zoomShelfDepth,
       zoomBlock,
+      insets.bottom,
     );
     syncScene();
     settleFrames.current = 0;
     ctx.loop.requestRender();
-  }, [riverZoom, compact, tileSheet, syncScene, handParked, zoomShelfDepth, zoomBlock, ownRow]);
+  }, [
+    riverZoom,
+    compact,
+    tileSheet,
+    syncScene,
+    handParked,
+    zoomShelfDepth,
+    zoomBlock,
+    ownRow,
+    insets.top,
+    insets.bottom,
+  ]);
   const toggleRiverZoom = useCallback(() => setRiverZoom((v) => !v), []);
   const exitRiverZoom = useCallback(() => setRiverZoom(false), []);
   const ctaProps = {
@@ -1157,7 +1204,8 @@ export function Table3DShell(props: Table3DShellProps) {
   // (round-5 critic), as it is on every short phone.
   const zoomSlotTop = hudRects.riverBlockBottom !== null ? hudRects.riverBlockBottom + 8 : null;
   const zoomSlotFits =
-    zoomSlotTop !== null && zoomSlotTop + TOAST_H <= heldHandTopPx(width, height) - 6;
+    zoomSlotTop !== null &&
+    zoomSlotTop + TOAST_H <= heldHandTopPx(width, height, insets.bottom) - 6;
   // Toasts. Portrait (full table): over the far rail (glass on wood —
   // the rail is the one table surface that never holds a tile), sitting
   // as low as the far rack's tops allow (6 px clear) and never closer
@@ -1305,7 +1353,7 @@ export function Table3DShell(props: Table3DShellProps) {
         if (hudRects.river && hudRects.river.height > 0)
           return ((hudRects.river.top + hudRects.river.height / 2) / height) * 100;
         const bandTop = PORTRAIT_BAND_TOP + insets.top;
-        const bandBottom = heldHandTopPx(width, height) - PORTRAIT_BAND_GAP;
+        const bandBottom = heldHandTopPx(width, height, insets.bottom) - PORTRAIT_BAND_GAP;
         return ((bandTop + PORTRAIT_BAND_BIAS * Math.max(0, bandBottom - bandTop)) / height) * 100;
       })()
     : 50;
@@ -1372,12 +1420,14 @@ export function Table3DShell(props: Table3DShellProps) {
     if (!portrait || tileSheet) return null;
     const rows = heldRowSplit(ownHand.length, drawnTileId !== null);
     if (rows.length === 0) return null;
-    const m = portraitMetrics(height);
+    const m = portraitMetrics(height, insets.bottom);
     const tilePx = heldHandTilePx(width, height);
     const unparkedBottom = height - m.heldBottom;
     const handBottom = handParked ? heldHandParkedBaseline(width, height) : unparkedBottom;
     const blockH =
-      rows.length === 1 ? TILE_H * tilePx : unparkedBottom - heldHandTopPx(width, height);
+      rows.length === 1
+        ? TILE_H * tilePx
+        : unparkedBottom - heldHandTopPx(width, height, insets.bottom);
     const handTop = handBottom - blockH;
     const top = Math.round(handTop - 7);
     const bottom = Math.round(handBottom + 9);
@@ -1408,7 +1458,7 @@ export function Table3DShell(props: Table3DShellProps) {
               tableCentrePct,
               zoomed ? null : hudRects.nearRailBottom,
               hudRects.nearRailBottom !== null
-                ? heldHandTopPx(width, height) - hudRects.nearRailBottom
+                ? heldHandTopPx(width, height, insets.bottom) - hudRects.nearRailBottom
                 : null,
             )
           : VOID_BG,
@@ -1497,7 +1547,9 @@ export function Table3DShell(props: Table3DShellProps) {
       <SceneHost
         build={build}
         initialCamera={
-          tileSheet ? sheetCameraFor(width, height) : cameraFor(width, height, insets.top, ownRow)
+          tileSheet
+            ? sheetCameraFor(width, height)
+            : cameraFor(width, height, insets.top, ownRow, insets.bottom)
         }
         transparent
         rebuildKey={tileSheet ? 'sheet' : 'table'}
@@ -1559,6 +1611,7 @@ export function Table3DShell(props: Table3DShellProps) {
             ref={hitRef}
             inert={resolved}
             hand={ownHand}
+            handSeed={state.seed}
             hintTileId={props.hintTileId}
             drawnTileId={drawnTileId}
             selectedTileId={props.selectedTileId}
@@ -1713,7 +1766,10 @@ export function Table3DShell(props: Table3DShellProps) {
                   key={b.seat}
                   ref={(el) => {
                     const prev = badgeEls.current[b.position];
-                    if (prev && prev !== el) badgeRoRef.current?.unobserve?.(prev);
+                    if (prev && prev !== el) {
+                      badgeRoRef.current?.unobserve?.(prev);
+                      badgeTransformCache.current.delete(prev);
+                    }
                     badgeEls.current[b.position] = el;
                     if (el && prev !== el) badgeRoRef.current?.observe?.(el);
                   }}
@@ -2078,9 +2134,10 @@ export function Table3DShell(props: Table3DShellProps) {
  * tracks `drawnTileId` from `drew` / `discarded` events; a gang's
  * replacement draw (`gangReplacementCount` steps up, `hasDrawn` stays
  * true) emits neither, so across that step the tile now in the hand
- * that was not there before is the drawn one. The stored id wins while
- * it is still a hand tile (a normal draw); the replacement is forgotten
- * once it leaves the hand or a new hand starts.
+ * that was not there before is the drawn one. A gang replacement wins
+ * over a stale `storeDrawnTileId` (e.g. a concealed or promoted gang
+ * declared with non-drawn tiles while the previously drawn tile stays in
+ * hand) and is cleared once discarded, on turn end, or on a new hand.
  */
 function useEffectiveDrawnTile(
   state: GameState,
@@ -2101,8 +2158,22 @@ function useEffectiveDrawnTile(
       for (const id of handIds) if (!prev.hand.has(id)) replacement = id;
     }
   }
-  if (replacement !== null && !handIds.has(replacement)) replacement = null;
-  if (!prev || prev.hand !== handIds || prev.replacement !== replacement) {
+  if (
+    replacement !== null &&
+    (!handIds.has(replacement) ||
+      state.turn !== seat ||
+      !state.hasDrawn ||
+      state.gangReplacementCount === 0)
+  ) {
+    replacement = null;
+  }
+  if (
+    !prev ||
+    prev.seed !== state.seed ||
+    prev.gangs !== state.gangReplacementCount ||
+    prev.hand !== handIds ||
+    prev.replacement !== replacement
+  ) {
     track.current = {
       seed: state.seed,
       gangs: state.gangReplacementCount,
@@ -2110,6 +2181,7 @@ function useEffectiveDrawnTile(
       replacement,
     };
   }
+  if (replacement !== null) return replacement;
   if (storeDrawnTileId !== null && handIds.has(storeDrawnTileId)) return storeDrawnTileId;
-  return replacement;
+  return null;
 }

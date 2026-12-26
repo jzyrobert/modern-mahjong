@@ -10,6 +10,7 @@ import type { Layout } from './layout';
 import type { ScreenRect } from './picking';
 
 const windowDims = { width: 1280, height: 720 };
+const safeAreaInsets = { top: 0, right: 0, bottom: 0, left: 0 };
 
 vi.mock('react-native', () => ({
   Platform: { OS: 'web' },
@@ -17,7 +18,7 @@ vi.mock('react-native', () => ({
 }));
 
 vi.mock('react-native-safe-area-context', () => ({
-  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
+  useSafeAreaInsets: () => safeAreaInsets,
 }));
 
 // Stub heavy classic HUD modals/overlays and SVG glyph wrappers not under test.
@@ -233,6 +234,10 @@ function makeShellProps(overrides: Partial<Table3DShellProps> = {}): Table3DShel
 beforeEach(async () => {
   windowDims.width = 1280;
   windowDims.height = 720;
+  safeAreaInsets.top = 0;
+  safeAreaInsets.right = 0;
+  safeAreaInsets.bottom = 0;
+  safeAreaInsets.left = 0;
   mockSceneState.live = false;
   mockSceneState.transformsDirty = false;
   mockSceneState.offsetX = 0;
@@ -537,5 +542,235 @@ describe('Table3DShell reproject throttle and post-kong ownHand ordering', () =>
       useGame.getState().setSettings({ animations: true });
     });
     expect(shell?.getAttribute('data-reduced-motion')).toBeNull();
+  });
+
+  test('raises portrait walnutRack above action tray when bottom safe-area inset is non-zero', async () => {
+    windowDims.width = 390;
+    windowDims.height = 844;
+    safeAreaInsets.top = 47;
+    safeAreaInsets.bottom = 0;
+
+    const props = makeShellProps();
+    await act(async () => root.render(createElement(Table3DShell, props)));
+    const rackNoInset = container.querySelector<HTMLElement>('[data-testid="mobile-walnut-rack"]');
+    expect(rackNoInset).not.toBeNull();
+    const topWithoutInset = Number.parseFloat(rackNoInset!.style.top);
+
+    safeAreaInsets.bottom = 34;
+    await act(async () => root.render(createElement(Table3DShell, { ...props })));
+    const rackWithInset = container.querySelector<HTMLElement>(
+      '[data-testid="mobile-walnut-rack"]',
+    );
+    const tray = container.querySelector<HTMLElement>('[data-testid="action-tray"]');
+    expect(rackWithInset).not.toBeNull();
+    expect(tray).not.toBeNull();
+
+    const topWithInset = Number.parseFloat(rackWithInset!.style.top);
+    const heightWithInset = Number.parseFloat(rackWithInset!.style.height);
+    expect(topWithInset).toBe(topWithoutInset - 34);
+
+    // Tray top edge in viewport coordinates: height - (bottom + trayHeight).
+    const trayBottom = Number.parseFloat(tray!.style.bottom);
+    const trayHeight = Number.parseFloat(tray!.style.height);
+    const trayTopY = windowDims.height - (trayBottom + trayHeight);
+    // Held hand baseline is 9 px above walnutRack bottom; baseline stays strictly above tray top.
+    const handBaselineY = topWithInset + heightWithInset - 9;
+    expect(handBaselineY).toBeLessThan(trayTopY);
+  });
+
+  test('clears stale imperative SeatBadge transforms on desktop -> phone-landscape resize and re-applies on desktop return', async () => {
+    // Desktop: reproject writes imperative translate(...) transforms onto badge wrappers.
+    windowDims.width = 1280;
+    windowDims.height = 720;
+    const props = makeShellProps();
+    await act(async () => root.render(createElement(Table3DShell, props)));
+
+    const badgeWrappers = () =>
+      Array.from(container.querySelectorAll<HTMLElement>('[data-seat-badge="opponent"]')).map(
+        (el) => ({
+          label: el.getAttribute('aria-label') ?? '',
+          wrapper: el.parentElement as HTMLElement,
+        }),
+      );
+
+    const desktopBadges = badgeWrappers();
+    expect(desktopBadges).toHaveLength(3);
+    for (const b of desktopBadges) {
+      expect(b.wrapper.style.transform).toMatch(/^translate\(/);
+    }
+
+    // Resize to phone-landscape (compact = true, portrait = false):
+    // top keeps translateX(-50%), while left/right must clear stale desktop translate(...).
+    windowDims.width = 667;
+    windowDims.height = 375;
+    await act(async () => root.render(createElement(Table3DShell, { ...props })));
+
+    const landscapeBadges = badgeWrappers();
+    expect(landscapeBadges).toHaveLength(3);
+    const topBadge = landscapeBadges.find((b) => b.wrapper.style.left === '50%');
+    const sideBadges = landscapeBadges.filter((b) => b.wrapper.style.left !== '50%');
+    expect(topBadge).toBeDefined();
+    expect(topBadge!.wrapper.style.transform).toBe('translateX(-50%)');
+    expect(sideBadges).toHaveLength(2);
+    for (const b of sideBadges) {
+      expect(b.wrapper.style.transform).toBe('');
+    }
+
+    // Resize back to desktop (compact = false): cache was cleared so reproject writes fresh transforms.
+    windowDims.width = 1280;
+    windowDims.height = 720;
+    await act(async () => root.render(createElement(Table3DShell, { ...props })));
+
+    const returnedBadges = badgeWrappers();
+    expect(returnedBadges).toHaveLength(3);
+    for (const b of returnedBadges) {
+      expect(b.wrapper.style.transform).toMatch(/^translate\(/);
+    }
+  });
+
+  test('highlights dead-wall replacement tile over stale storeDrawnTileId after non-drawn concealed gang, then clears on discard and new hand', async () => {
+    const base = startHand(emptyState(), 77, 0).state;
+    const gangTiles: Tile[] = [
+      { kind: 'suit', suit: 'pin', rank: 5, copy: 0 },
+      { kind: 'suit', suit: 'pin', rank: 5, copy: 1 },
+      { kind: 'suit', suit: 'pin', rank: 5, copy: 2 },
+      { kind: 'suit', suit: 'pin', rank: 5, copy: 3 },
+    ];
+    const keepTiles: Tile[] = [
+      { kind: 'suit', suit: 'man', rank: 6, copy: 0 },
+      { kind: 'suit', suit: 'man', rank: 7, copy: 0 },
+      { kind: 'suit', suit: 'sou', rank: 8, copy: 0 },
+      { kind: 'suit', suit: 'sou', rank: 9, copy: 0 },
+    ];
+    // Previously drawn tile stays in hand when player gangs the four 5-Pin tiles.
+    const oldDrawnTile: Tile = { kind: 'suit', suit: 'sou', rank: 3, copy: 0 };
+    const replacementTile: Tile = { kind: 'suit', suit: 'man', rank: 1, copy: 0 };
+    const nextTurnDraw: Tile = { kind: 'suit', suit: 'man', rank: 2, copy: 0 };
+
+    const preGangState: GameState = {
+      ...base,
+      seed: 77,
+      turn: 0,
+      hasDrawn: true,
+      gangReplacementCount: 0,
+      hands: [
+        [...keepTiles, ...gangTiles, oldDrawnTile],
+        base.hands[1],
+        base.hands[2],
+        base.hands[3],
+      ],
+    };
+
+    const staleStoreDrawnId = tileId(oldDrawnTile);
+    await act(async () =>
+      root.render(
+        createElement(
+          Table3DShell,
+          makeShellProps({
+            state: preGangState,
+            seat: 0,
+            drawnTileId: staleStoreDrawnId,
+            sortMode: 'suit',
+          }),
+        ),
+      ),
+    );
+
+    // Concealed gang declared with the four non-drawn 5-Pin tiles: oldDrawnTile is STILL in hand,
+    // replacementTile (1-Man) arrives from the dead wall, storeDrawnTileId stays stale.
+    const postGangState: GameState = {
+      ...preGangState,
+      gangReplacementCount: 1,
+      hands: [
+        [...keepTiles, oldDrawnTile, replacementTile],
+        base.hands[1],
+        base.hands[2],
+        base.hands[3],
+      ],
+    };
+
+    await act(async () =>
+      root.render(
+        createElement(
+          Table3DShell,
+          makeShellProps({
+            state: postGangState,
+            seat: 0,
+            drawnTileId: staleStoreDrawnId,
+            sortMode: 'suit',
+          }),
+        ),
+      ),
+    );
+
+    const renderedIds = () =>
+      Array.from(
+        container.querySelectorAll<HTMLButtonElement>('[data-testid="own-hand-tile"]'),
+      ).map((b) => Number(b.dataset.tileId));
+
+    // Dead-wall replacement tile (1-Man) must win over the still-held oldDrawnTile!
+    expect(renderedIds().at(-1)).toBe(tileId(replacementTile));
+    expect(fakeScene.sync).toHaveBeenLastCalledWith(
+      expect.objectContaining({ drawnTileId: tileId(replacementTile) }),
+      expect.any(Number),
+    );
+
+    // Discard another tile (oldDrawnTile), keeping replacementTile in hand -> replacement clears.
+    const afterDiscardState: GameState = {
+      ...postGangState,
+      turn: 1,
+      hasDrawn: false,
+      gangReplacementCount: 0,
+      hands: [[...keepTiles, replacementTile], base.hands[1], base.hands[2], base.hands[3]],
+    };
+    await act(async () =>
+      root.render(
+        createElement(
+          Table3DShell,
+          makeShellProps({
+            state: afterDiscardState,
+            seat: 0,
+            drawnTileId: null,
+            sortMode: 'suit',
+          }),
+        ),
+      ),
+    );
+    expect(fakeScene.sync).toHaveBeenLastCalledWith(
+      expect.objectContaining({ drawnTileId: null }),
+      expect.any(Number),
+    );
+
+    // Next turn normal draw: new drawn tile wins (replacementTile is no longer locked).
+    const nextTurnState: GameState = {
+      ...afterDiscardState,
+      turn: 0,
+      hasDrawn: true,
+      gangReplacementCount: 0,
+      hands: [
+        [...keepTiles, replacementTile, nextTurnDraw],
+        base.hands[1],
+        base.hands[2],
+        base.hands[3],
+      ],
+    };
+    await act(async () =>
+      root.render(
+        createElement(
+          Table3DShell,
+          makeShellProps({
+            state: nextTurnState,
+            seat: 0,
+            drawnTileId: tileId(nextTurnDraw),
+            sortMode: 'suit',
+          }),
+        ),
+      ),
+    );
+    expect(renderedIds().at(-1)).toBe(tileId(nextTurnDraw));
+    expect(fakeScene.sync).toHaveBeenLastCalledWith(
+      expect.objectContaining({ drawnTileId: tileId(nextTurnDraw) }),
+      expect.any(Number),
+    );
   });
 });
