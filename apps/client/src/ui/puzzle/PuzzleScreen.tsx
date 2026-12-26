@@ -56,18 +56,33 @@ function deal(
   }
 }
 
-function usePuzzleDate() {
+const MIDNIGHT_ROLLOVER_BUFFER_MS = 1000;
+
+export function usePuzzleDate() {
   const [date, setDate] = useState(() => todayDateKey());
   useEffect(() => {
-    const refresh = () => setDate(todayDateKey());
-    const midnight = new Date(`${date}T12:00:00`);
-    midnight.setHours(24, 0, 0, 0);
-    const timer = setTimeout(refresh, midnight.getTime() - Date.now());
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      const midnight = new Date(`${date}T12:00:00`);
+      midnight.setHours(24, 0, 0, 0);
+      const delay = Math.max(0, midnight.getTime() - Date.now()) + MIDNIGHT_ROLLOVER_BUFFER_MS;
+      timer = setTimeout(refresh, delay);
+    };
+    const refresh = () => {
+      const next = todayDateKey();
+      if (next !== date) {
+        setDate(next);
+        return;
+      }
+      if (timer !== undefined) clearTimeout(timer);
+      schedule();
+    };
+    schedule();
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') refresh();
     });
     return () => {
-      clearTimeout(timer);
+      if (timer !== undefined) clearTimeout(timer);
       subscription.remove();
     };
   }, [date]);

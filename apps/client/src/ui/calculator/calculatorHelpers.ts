@@ -401,12 +401,12 @@ export function evaluateCalculatorNotation(
     ...(ctx.openingWin !== null ? { blessing: ctx.openingWin } : {}),
     rules,
   });
-  const structure =
-    result.mode !== 'win' && parsed.concealed.length > 0
-      ? describeHandStructure(parsed.concealed, parsed.melds.length)
-      : undefined;
   const fullConcealed =
     parsed.winningTile !== undefined ? [...parsed.concealed, parsed.winningTile] : parsed.concealed;
+  const structure =
+    result.mode !== 'win' && fullConcealed.length > 0
+      ? describeHandStructure(fullConcealed, parsed.melds.length)
+      : undefined;
   const tenpaiGrade =
     result.mode === 'waiting' && result.shanten === 0
       ? (gradeTenpaiHand({

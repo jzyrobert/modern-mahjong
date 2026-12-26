@@ -332,6 +332,59 @@ describe('calculatorHelpers', () => {
     expect(formatTaatsuKindLabel('penchan', 'zh-Hans')).toBe('边张搭');
   });
 
+  it('includes the + <winningTile> suffix in Hand Structure for both discard and waiting hands', () => {
+    // 14-tile non-winning hand with `+ 9s`: must include 9s as an isolated tile.
+    const discardWithPlus = evaluateCalculatorNotation(
+      '123m456p789s23m55p + 9s',
+      DEFAULT_CALCULATOR_CONTEXT,
+    );
+    expect(discardWithPlus.kind).toBe('ok');
+    if (discardWithPlus.kind === 'ok') {
+      expect(discardWithPlus.result.mode).toBe('discard');
+      expect(discardWithPlus.structure).toBeDefined();
+      expect(discardWithPlus.structure?.groups).toHaveLength(3);
+      expect(discardWithPlus.structure?.pairs).toHaveLength(1);
+      expect(discardWithPlus.structure?.taatsu).toHaveLength(1);
+      expect(discardWithPlus.structure?.isolated).toHaveLength(1);
+      expect(discardWithPlus.structure?.isolated[0]).toMatchObject({
+        kind: 'suit',
+        suit: 'sou',
+        rank: 9,
+      });
+    }
+
+    // 12-tile waiting hand with `+ 2m`: 22m + 2m must form a 4th completed group (triplet), not a pair.
+    const waitingWithPlus = evaluateCalculatorNotation(
+      '123m456p789s22m + 2m',
+      DEFAULT_CALCULATOR_CONTEXT,
+    );
+    expect(waitingWithPlus.kind).toBe('ok');
+    if (waitingWithPlus.kind === 'ok') {
+      expect(waitingWithPlus.result.mode).toBe('waiting');
+      expect(waitingWithPlus.structure).toBeDefined();
+      expect(waitingWithPlus.structure?.groups).toHaveLength(4);
+      expect(waitingWithPlus.structure?.pairs).toHaveLength(0);
+      expect(waitingWithPlus.structure?.isolated).toHaveLength(0);
+    }
+
+    // Four exposed melds + single `+ 5m` tile (0 base concealed tiles) still produces a structure.
+    const meldsOnlyWithPlus = evaluateCalculatorNotation(
+      '[123m][456p][789s][222s] + 5m',
+      DEFAULT_CALCULATOR_CONTEXT,
+    );
+    expect(meldsOnlyWithPlus.kind).toBe('ok');
+    if (meldsOnlyWithPlus.kind === 'ok') {
+      expect(meldsOnlyWithPlus.result.mode).toBe('waiting');
+      expect(meldsOnlyWithPlus.structure).toBeDefined();
+      expect(meldsOnlyWithPlus.structure?.isolated).toHaveLength(1);
+      expect(meldsOnlyWithPlus.structure?.isolated[0]).toMatchObject({
+        kind: 'suit',
+        suit: 'man',
+        rank: 5,
+      });
+    }
+  });
+
   it('simulates next-draw improvement probability for both optimal and what-if discard choices', () => {
     const ev = evaluateCalculatorNotation('123m 456p 789s 23m 9s CC', DEFAULT_CALCULATOR_CONTEXT);
     expect(ev.kind).toBe('ok');

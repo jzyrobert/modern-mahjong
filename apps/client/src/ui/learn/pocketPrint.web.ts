@@ -91,15 +91,25 @@ const PRINT_CSS = `
 }
 `;
 
-/** Injects `@media print` rules on web so printing outputs a single portrait A6 card. */
+let activePrintMounts = 0;
+
+/** Injects `@media print` rules on web while a pocket card is mounted so printing outputs a single portrait A6 card. */
 export function usePocketPrintStyles(): void {
   useEffect(() => {
     if (typeof document === 'undefined') return;
-    if (document.getElementById(STYLE_ELEMENT_ID)) return;
-    const style = document.createElement('style');
-    style.id = STYLE_ELEMENT_ID;
-    style.textContent = PRINT_CSS;
-    document.head.appendChild(style);
+    activePrintMounts += 1;
+    if (!document.getElementById(STYLE_ELEMENT_ID)) {
+      const style = document.createElement('style');
+      style.id = STYLE_ELEMENT_ID;
+      style.textContent = PRINT_CSS;
+      document.head.appendChild(style);
+    }
+    return () => {
+      activePrintMounts = Math.max(0, activePrintMounts - 1);
+      if (activePrintMounts === 0) {
+        document.getElementById(STYLE_ELEMENT_ID)?.remove();
+      }
+    };
   }, []);
 }
 
