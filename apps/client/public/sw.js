@@ -22,15 +22,26 @@ function isHashedFile(pathname) {
   return pathname.startsWith('/_expo/static/') || pathname.startsWith('/assets/');
 }
 
+/** Static PWA manifest and icons precached alongside hashed assets for offline launch. */
+function isPwaAsset(pathname) {
+  return pathname === '/manifest.webmanifest' || pathname.startsWith('/icons/');
+}
+
+function isPrecachedAsset(pathname) {
+  return isHashedFile(pathname) || isPwaAsset(pathname);
+}
+
 /** Pages answers a path it doesn't know with the app's HTML and a 200. */
 function isFile(res) {
   return res.ok && !(res.headers.get('Content-Type') || '').includes('text/html');
 }
 
-/** Copy a file into `cache`, from another build when one already holds it. */
+/** Copy a file into `cache`, reusing another build's copy only for content-hashed paths. */
 async function keepFile(cache, pathname) {
-  const held = await caches.match(pathname);
-  const res = held && isFile(held) ? held : await fetch(pathname);
+  const hashed = isHashedFile(pathname);
+  const held = hashed ? await caches.match(pathname) : undefined;
+  const res =
+    held && isFile(held) ? held : await fetch(pathname, hashed ? undefined : { cache: 'no-cache' });
   if (!isFile(res)) throw new Error(`${pathname} is not on the server`);
   await cache.put(pathname, res);
 }
@@ -141,5 +152,5 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
   if (request.mode === 'navigate') event.respondWith(openPage(request));
-  else if (isHashedFile(url.pathname)) event.respondWith(openFile(request));
+  else if (isPrecachedAsset(url.pathname)) event.respondWith(openFile(request));
 });

@@ -56,7 +56,7 @@ export function CourseFinish({
     <View style={{ gap: 20 }}>
       <View style={{ gap: 8 }}>
         <Text style={[TYPE.label, { color: MENU.goldMuted }]}>{t.courseSummaryEyebrow}</Text>
-        <Text testID="course-title" style={heading(isDesktop ? 34 : 26)}>
+        <Text testID="course-title" accessibilityRole="header" style={heading(isDesktop ? 34 : 26)}>
           {allComplete ? t.courseCompleteTitle : t.courseReadyTitle}
         </Text>
         <Text style={[TYPE.sans, { fontSize: 16, lineHeight: 23, color: MENU.text2 }]}>
