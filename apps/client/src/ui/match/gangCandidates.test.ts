@@ -20,6 +20,7 @@ function turnState(hand: Tile[], melds: GameState['melds'][0] = []): GameState {
     phase: 'turn',
     turn: 0,
     hasDrawn: true,
+    drewThisTurn: true,
     hands: { ...base.hands, 0: hand },
     melds: { ...base.melds, 0: melds },
   };
@@ -69,5 +70,26 @@ describe('gangCandidates', () => {
     expect(candidates).toHaveLength(2);
     expect(candidates[0]).toMatchObject({ kind: 'suit', suit: 'man', rank: 3 });
     expect(candidates[1]).toMatchObject({ kind: 'suit', suit: 'pin', rank: 7 });
+  });
+
+  it('returns empty for both concealed and promoted gangs immediately after chi/peng (drewThisTurn=false)', () => {
+    const hand: Tile[] = [
+      suit('man', 1, 0),
+      suit('man', 1, 1),
+      suit('man', 1, 2),
+      suit('man', 1, 3),
+      suit('pin', 7, 3),
+    ];
+    const melds: GameState['melds'][0] = [
+      { kind: 'peng', tiles: [suit('pin', 7, 0), suit('pin', 7, 1), suit('pin', 7, 2)] },
+    ];
+    const postClaim = { ...turnState(hand, melds), hasDrawn: true, drewThisTurn: false };
+    expect(findConcealedGangCandidates(postClaim, 0)).toEqual([]);
+    expect(findPromotedGangCandidates(postClaim, 0)).toEqual([]);
+
+    // Same hand/melds when drewThisTurn=true (dealer turn 1 or post-draw) exposes both candidates.
+    const postDraw = { ...postClaim, drewThisTurn: true };
+    expect(findConcealedGangCandidates(postDraw, 0)).toHaveLength(1);
+    expect(findPromotedGangCandidates(postDraw, 0)).toHaveLength(1);
   });
 });

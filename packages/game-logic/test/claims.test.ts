@@ -3,6 +3,7 @@ import {
   type ClaimRound,
   DEFAULT_RULES,
   type GameState,
+  IllegalActionError,
   SEATS,
   type Seat,
   type Tile,
@@ -729,6 +730,287 @@ describe('drewThisTurn flag', () => {
     // a real draw for tsumo purposes (any subsequent win scores
     // 槓上開花).
     expect(after.drewThisTurn).toBe(true);
+  });
+
+  it('dealer turn 1 (startHand) has drewThisTurn=true and allows concealed kong immediately', () => {
+    // Craft a deterministic wall whose final dealt tiles give dealer (seat 0) four 1m.
+    // startHand pops 13 rounds of seats 0..3 from the end of `wall`, then 1 extra tile for dealer.
+    const pool = [...buildWall()];
+    const take = (target: Tile): Tile => {
+      const idx = pool.findIndex((t) => sameFace(t, target));
+      if (idx < 0) throw new Error(`pool exhausted for ${tileId(target)}`);
+      return pool.splice(idx, 1)[0]!;
+    };
+    const fourOnes = [
+      take(suit('man', 1)),
+      take(suit('man', 1)),
+      take(suit('man', 1)),
+      take(suit('man', 1)),
+    ];
+    // Construct wall so dealer (seat 0) receives all four 1m in the opening 14-tile hand:
+    // deadWall = last 14 tiles; before that, pop order is round 0..12 (seats 0,1,2,3) then dealer's 14th.
+    const deadWall = pool.splice(0, 14);
+    const dealtTop: Tile[] = [];
+    // Seat 0 gets index 0 of each 4-tile round (popped first from the end) plus the final extra pop.
+    // Easier: build the 53-tile dealt suffix in pop order (reverse of array order).
+    const popOrder: Tile[] = [];
+    for (let r = 0; r < 13; r++) {
+      popOrder.push(r < 3 ? fourOnes[r]! : pool.pop()!); // seat 0
+      popOrder.push(pool.pop()!); // seat 1
+      popOrder.push(pool.pop()!); // seat 2
+      popOrder.push(pool.pop()!); // seat 3
+    }
+    popOrder.push(fourOnes[3]!); // dealer's 14th tile
+    dealtTop.push(...popOrder.reverse());
+    const customWall = [...pool, ...dealtTop, ...deadWall];
+
+    const { state: started } = reduce(emptyState(DEFAULT_RULES), {
+      t: 'startHand',
+      seed: 1,
+      dealer: 0,
+      wall: customWall,
+    });
+    expect(started.phase).toBe('turn');
+    expect(started.turn).toBe(0);
+    expect(started.hasDrawn).toBe(true);
+    expect(started.drewThisTurn).toBe(true);
+    assertTileConservation(started);
+
+    const { state: afterGang, events } = reduce(started, {
+      t: 'declareGangConcealed',
+      seat: 0,
+      tile: suit('man', 1),
+    });
+    expect(afterGang.phase).toBe('turn');
+    expect(afterGang.turn).toBe(0);
+    expect(afterGang.drewThisTurn).toBe(true);
+    expect(afterGang.melds[0]).toHaveLength(1);
+    expect(afterGang.melds[0][0]?.kind).toBe('gang-concealed');
+    expect(afterGang.gangReplacementCount).toBe(1);
+    expect(events).toEqual([{ t: 'gangDeclared', seat: 0, kind: 'concealed' }]);
+    assertTileConservation(afterGang);
+  });
+
+  it('rejects concealed and promoted kong immediately after chi without drawing, then allows after a real draw', () => {
+    const fourM = suit('man', 4);
+    const fiveM = suit('man', 5);
+    const sixM = suit('man', 6);
+    const oneP = suit('pin', 1);
+    const twoP = suit('pin', 2);
+    const state = build(
+      [
+        fourM,
+        sixM,
+        oneP,
+        oneP,
+        oneP,
+        oneP, // concealed quad already in hand when claiming chi
+        twoP, // 4th copy of an existing peng (added below)
+        suit('sou', 1),
+        suit('sou', 2),
+        suit('sou', 3),
+        suit('sou', 7),
+        suit('sou', 8),
+        suit('sou', 9),
+      ],
+      fiveM,
+    );
+    // Give seat 1 an existing peng of 2p (swap 3 tiles from wall/hand? Keep conservation simple:
+    // test concealed gang on `afterChi`, and promoted gang on a separate conserved post-chi state).
+    const fourInHand = state.hands[1].find((t) => sameFace(t, fourM))!;
+    const sixInHand = state.hands[1].find((t) => sameFace(t, sixM))!;
+    const { state: afterChi } = reduce(state, {
+      t: 'declareClaim',
+      seat: 1,
+      claim: { kind: 'chi', with: [fourInHand, sixInHand] },
+    });
+    expect(afterChi.phase).toBe('turn');
+    expect(afterChi.turn).toBe(1);
+    expect(afterChi.hasDrawn).toBe(true);
+    expect(afterChi.drewThisTurn).toBe(false);
+
+    // Concealed kong immediately after chi must be rejected with STATE IllegalActionError.
+    let concealedErr: unknown;
+    try {
+      reduce(afterChi, { t: 'declareGangConcealed', seat: 1, tile: oneP });
+    } catch (e) {
+      concealedErr = e;
+    }
+    expect(concealedErr).toBeInstanceOf(IllegalActionError);
+    expect((concealedErr as IllegalActionError).code).toBe('STATE');
+
+    // Promoted kong immediately after chi must also be rejected with STATE IllegalActionError.
+    const postChiWithPeng: GameState = {
+      ...afterChi,
+      melds: {
+        ...afterChi.melds,
+        1: [
+          ...afterChi.melds[1],
+          {
+            kind: 'peng',
+            tiles: [
+              { ...twoP, copy: 0 },
+              { ...twoP, copy: 1 },
+              { ...twoP, copy: 2 },
+            ],
+            from: 0,
+          },
+        ],
+      },
+    };
+    let promotedErr: unknown;
+    try {
+      reduce(postChiWithPeng, { t: 'declareGangPromoted', seat: 1, tile: twoP });
+    } catch (e) {
+      promotedErr = e;
+    }
+    expect(promotedErr).toBeInstanceOf(IllegalActionError);
+    expect((promotedErr as IllegalActionError).code).toBe('STATE');
+
+    // After a real draw on a subsequent turn (`hasDrawn: false` -> `draw`), both kongs succeed.
+    const readyToDraw: GameState = {
+      ...postChiWithPeng,
+      hasDrawn: false,
+      drewThisTurn: false,
+    };
+    const { state: afterDraw } = reduce(readyToDraw, { t: 'draw', seat: 1 });
+    expect(afterDraw.drewThisTurn).toBe(true);
+    const { state: afterConcealed } = reduce(afterDraw, {
+      t: 'declareGangConcealed',
+      seat: 1,
+      tile: oneP,
+    });
+    expect(afterConcealed.melds[1].some((m) => m.kind === 'gang-concealed')).toBe(true);
+    const { state: afterPromoted } = reduce(afterDraw, {
+      t: 'declareGangPromoted',
+      seat: 1,
+      tile: twoP,
+    });
+    expect(
+      afterPromoted.phase === 'awaitingClaims' ||
+        afterPromoted.melds[1].some((m) => m.kind === 'gang-promoted'),
+    ).toBe(true);
+  });
+
+  it('rejects concealed and promoted kong immediately after peng without drawing, but allows chained kong after exposed gang', () => {
+    const fiveM = suit('man', 5);
+    const eightP = suit('pin', 8);
+    const nineS = suit('sou', 9);
+    const state = build(
+      [
+        fiveM,
+        fiveM,
+        eightP,
+        eightP,
+        eightP,
+        eightP,
+        nineS,
+        suit('sou', 1),
+        suit('sou', 2),
+        suit('sou', 3),
+        suit('pin', 2),
+        suit('pin', 3),
+        suit('pin', 4),
+      ],
+      fiveM,
+    );
+    const { state: afterPeng } = reduce(state, {
+      t: 'declareClaim',
+      seat: 1,
+      claim: { kind: 'peng' },
+    });
+    expect(afterPeng.hasDrawn).toBe(true);
+    expect(afterPeng.drewThisTurn).toBe(false);
+
+    // Concealed kong immediately after peng is illegal.
+    expect(() => reduce(afterPeng, { t: 'declareGangConcealed', seat: 1, tile: eightP })).toThrow(
+      IllegalActionError,
+    );
+
+    // Promoted kong immediately after peng is illegal (even if holding the 4th tile of an earlier peng).
+    const afterPengWithOtherPeng: GameState = {
+      ...afterPeng,
+      melds: {
+        ...afterPeng.melds,
+        1: [
+          ...afterPeng.melds[1],
+          {
+            kind: 'peng',
+            tiles: [
+              { ...nineS, copy: 0 },
+              { ...nineS, copy: 1 },
+              { ...nineS, copy: 2 },
+            ],
+            from: 2,
+          },
+        ],
+      },
+    };
+    expect(() =>
+      reduce(afterPengWithOtherPeng, { t: 'declareGangPromoted', seat: 1, tile: nineS }),
+    ).toThrow(IllegalActionError);
+
+    // By contrast, an exposed-gang claim draws a dead-wall replacement (`drewThisTurn: true`),
+    // so a chained concealed kong on that same turn IS legal.
+    const pool = [...buildWall()];
+    const take = (target: Tile): Tile => {
+      const idx = pool.findIndex((t) => sameFace(t, target));
+      if (idx < 0) throw new Error(`pool exhausted for ${tileId(target)}`);
+      return pool.splice(idx, 1)[0]!;
+    };
+    const discardedFiveM = take(fiveM);
+    const gangSeat1 = [
+      take(fiveM),
+      take(fiveM),
+      take(fiveM),
+      take(eightP),
+      take(eightP),
+      take(eightP),
+      take(eightP),
+      take(suit('sou', 1)),
+      take(suit('sou', 2)),
+      take(suit('sou', 3)),
+      take(suit('pin', 2)),
+      take(suit('pin', 3)),
+      take(suit('pin', 4)),
+    ];
+    const gangSeat0 = Array.from({ length: 13 }, () => pool.pop()!);
+    const gangSeat2 = Array.from({ length: 13 }, () => pool.pop()!);
+    const gangSeat3 = Array.from({ length: 13 }, () => pool.pop()!);
+    const gangDeadWall = pool.splice(pool.length - 14, 14);
+    const gangState: GameState = {
+      ...emptyState(soloRulesFrom(DEFAULT_RULES)),
+      phase: 'awaitingClaims',
+      hasDrawn: false,
+      drewThisTurn: false,
+      turn: 0,
+      hands: { 0: gangSeat0, 1: gangSeat1, 2: gangSeat2, 3: gangSeat3 },
+      discards: { 0: [discardedFiveM], 1: [], 2: [], 3: [] },
+      discardOrder: [{ tile: discardedFiveM, from: 0 }],
+      wall: pool,
+      deadWall: gangDeadWall,
+      lastDiscard: { tile: discardedFiveM, from: 0 },
+      pendingClaims: {
+        discard: { tile: discardedFiveM, from: 0 },
+        deadlineMs: 0,
+        submitted: { 2: { kind: 'pass' }, 3: { kind: 'pass' } },
+      },
+    };
+    assertTileConservation(gangState);
+    const { state: afterExposedGang } = reduce(gangState, {
+      t: 'declareClaim',
+      seat: 1,
+      claim: { kind: 'gang' },
+    });
+    expect(afterExposedGang.drewThisTurn).toBe(true);
+    const { state: afterChained } = reduce(afterExposedGang, {
+      t: 'declareGangConcealed',
+      seat: 1,
+      tile: eightP,
+    });
+    expect(afterChained.gangReplacementCount).toBe(2);
+    expect(afterChained.melds[1].some((m) => m.kind === 'gang-concealed')).toBe(true);
+    assertTileConservation(afterChained);
   });
 
   it('declareWin(selfDraw=true) rejects a chi/peng-claimed shape with STATE error', () => {

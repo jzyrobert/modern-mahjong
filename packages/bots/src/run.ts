@@ -38,7 +38,7 @@ function tickOnce(
     apply({ t: 'declareWin', seat, selfDraw: true });
     return true;
   }
-  if (bot.pickTurnAction && latest.deadWall.length > 0) {
+  if (bot.pickTurnAction && latest.drewThisTurn && latest.deadWall.length > 0) {
     const turnAction = bot.pickTurnAction({ state: latest, seat });
     if (turnAction !== null) {
       apply(turnAction);

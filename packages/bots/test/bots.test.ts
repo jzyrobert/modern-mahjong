@@ -527,7 +527,7 @@ describe('runBotTurns', () => {
   const sTile = (
     suit: 'man' | 'pin' | 'sou',
     rank: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9,
-    copy: 0 | 1 = 0,
+    copy: 0 | 1 | 2 | 3 = 0,
   ) => ({ kind: 'suit', suit, rank, copy }) as const;
 
   it('draws and discards without dispatching speculative failing declareWin actions', () => {
@@ -636,6 +636,51 @@ describe('runBotTurns', () => {
       },
     );
 
+    expect(dispatched.map((a) => a.t)).toEqual(['discard']);
+  });
+
+  it('skips pickTurnAction after a chi/peng claim (drewThisTurn=false) even if a bot would propose a kong', () => {
+    let pickTurnActionCalled = false;
+    const eagerKongBot: Bot = {
+      ...passiveBot,
+      pickTurnAction({ state, seat }) {
+        pickTurnActionCalled = true;
+        return { t: 'declareGangConcealed', seat, tile: state.hands[seat][0]! };
+      },
+    };
+    let state: GameState = {
+      ...emptyState(DEFAULT_RULES),
+      phase: 'turn',
+      turn: 1,
+      hasDrawn: true,
+      drewThisTurn: false,
+      hands: {
+        0: [],
+        1: [
+          sTile('man', 1, 0),
+          sTile('man', 1, 1),
+          sTile('man', 1, 2),
+          sTile('man', 1, 3),
+          sTile('pin', 5, 0),
+        ],
+        2: [],
+        3: [],
+      },
+      wall: [sTile('man', 9)],
+      deadWall: [sTile('sou', 9)],
+    };
+
+    const dispatched: Action[] = [];
+    runBotTurns(
+      () => state,
+      { 0: null, 1: eagerKongBot, 2: null, 3: null },
+      (action) => {
+        dispatched.push(action);
+        ({ state } = reduce(state, action));
+      },
+    );
+
+    expect(pickTurnActionCalled).toBe(false);
     expect(dispatched.map((a) => a.t)).toEqual(['discard']);
   });
 });

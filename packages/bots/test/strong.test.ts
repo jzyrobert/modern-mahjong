@@ -1580,4 +1580,78 @@ describe('strongBot — strategy, defense & benchmark', () => {
     });
     expect(strongBot.pickClaim({ state: alreadyOpen, seat: 0 })).toEqual({ kind: 'gang' });
   });
+
+  it('skips concealed and promoted kongs after a chi/peng claim (drewThisTurn=false) and discards cleanly', () => {
+    // Concealed quad in hand right after claiming chi/peng (`hasDrawn: true, drewThisTurn: false`):
+    const postClaimConcealed = turnState({ faanMin: 1 }, '123m456p45s88pZZZZ', {
+      drewThisTurn: false,
+      deadWall: [hTile('N', 3), hTile('W', 3)],
+    });
+    expect(strongBot.pickTurnAction?.({ state: postClaimConcealed, seat: 0 })).toBeNull();
+    // Same state after a real draw (`drewThisTurn: true`) DOES propose the concealed kong.
+    expect(
+      strongBot.pickTurnAction?.({
+        state: { ...postClaimConcealed, drewThisTurn: true },
+        seat: 0,
+      }),
+    ).toMatchObject({ t: 'declareGangConcealed', seat: 0, tile: { kind: 'honor', honor: 'Z' } });
+
+    // Promotable peng right after claiming chi/peng (`hasDrawn: true, drewThisTurn: false`):
+    const peng5p = {
+      kind: 'peng' as const,
+      tiles: [sTile('pin', 5, 0), sTile('pin', 5, 1), sTile('pin', 5, 2)],
+      from: 1 as const,
+    };
+    const postClaimPromoted: GameState = {
+      ...emptyState(soloRulesFrom({ ...DEFAULT_RULES, faanMin: 1 })),
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: false,
+      hands: {
+        0: [
+          sTile('pin', 5, 3),
+          sTile('man', 1, 0),
+          sTile('man', 2, 0),
+          sTile('man', 3, 0),
+          sTile('sou', 4, 0),
+          sTile('sou', 5, 0),
+          sTile('sou', 6, 0),
+          sTile('sou', 8, 0),
+          sTile('sou', 8, 1),
+          hTile('E', 0),
+          hTile('E', 1),
+        ],
+        1: [],
+        2: [],
+        3: [],
+      },
+      melds: { 0: [peng5p], 1: [], 2: [], 3: [] },
+      discards: { 0: [], 1: [sTile('man', 9, 0)], 2: [], 3: [] },
+      wall: new Array(48).fill(sTile('sou', 1, 3)),
+      deadWall: [hTile('N', 3), hTile('W', 3)],
+    };
+    expect(strongBot.pickTurnAction?.({ state: postClaimPromoted, seat: 0 })).toBeNull();
+    // Same state after a real draw (`drewThisTurn: true`) DOES propose the promoted kong.
+    expect(
+      strongBot.pickTurnAction?.({
+        state: { ...postClaimPromoted, drewThisTurn: true },
+        seat: 0,
+      }),
+    ).toEqual({ t: 'declareGangPromoted', seat: 0, tile: sTile('pin', 5, 3) });
+
+    // `runBotTurns` must also skip `pickTurnAction` on a post-claim turn and proceed to discard
+    // without throwing IllegalActionError (even if a bot would otherwise return a kong action).
+    let liveState = postClaimConcealed;
+    const dispatched: Action[] = [];
+    runBotTurns(
+      () => liveState,
+      { 0: strongBot, 1: null, 2: null, 3: null },
+      (action) => {
+        dispatched.push(action);
+        ({ state: liveState } = reduce(liveState, action));
+      },
+    );
+    expect(dispatched.map((a) => a.t)).toEqual(['discard']);
+  });
 });

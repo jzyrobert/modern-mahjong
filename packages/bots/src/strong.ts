@@ -56,6 +56,7 @@ export const strongBot: Bot<'strong'> = {
       pub.phase !== 'turn' ||
       pub.turn !== pub.seat ||
       !pub.hasDrawn ||
+      !pub.drewThisTurn ||
       pub.deadWallRemaining <= 0
     ) {
       return null;

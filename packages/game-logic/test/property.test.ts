@@ -133,6 +133,57 @@ describe('engine — illegal actions never mutate state', () => {
     assertTileConservation(start);
     void SEATS;
   });
+
+  it('rejects concealed and promoted kongs whenever phase=turn has drewThisTurn=false (post-claim)', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 0xffffffff }),
+        fc.integer({ min: 0, max: 0xffffffff }),
+        (seed, choiceSeed) => {
+          const rand = mulberry32(choiceSeed);
+          const init = emptyState({ ...DEFAULT_RULES, faanMin: 0, turnTimeoutMs: 0 });
+          let state: GameState = reduce(init, { t: 'startHand', seed, dealer: 0 }).state;
+          // Dealer's opening 14-tile hand must always start with drewThisTurn=true.
+          if (!state.drewThisTurn) return false;
+
+          for (let step = 0; step < 80; step++) {
+            const legal = legalActions(state);
+            if (legal.length === 0) break;
+
+            if (state.phase === 'turn' && state.hasDrawn && !state.drewThisTurn) {
+              // Post-chi/peng turn: legalActions must never offer a kong, and the engine
+              // must reject both concealed and promoted kong attempts with IllegalActionError.
+              if (
+                legal.some((a) => a.t === 'declareGangConcealed' || a.t === 'declareGangPromoted')
+              ) {
+                return false;
+              }
+              const seat = state.turn;
+              const sampleTile = state.hands[seat][0];
+              if (sampleTile) {
+                for (const kongAction of [
+                  { t: 'declareGangConcealed', seat, tile: sampleTile } as const,
+                  { t: 'declareGangPromoted', seat, tile: sampleTile } as const,
+                ]) {
+                  try {
+                    reduce(state, kongAction);
+                    return false;
+                  } catch (e) {
+                    if (!(e instanceof IllegalActionError) || e.code !== 'STATE') return false;
+                  }
+                }
+              }
+            }
+
+            const action = pickLegalAction(legal, rand);
+            state = reduce(state, action).state;
+          }
+          return true;
+        },
+      ),
+      { numRuns: 40 },
+    );
+  });
 });
 
 /**
