@@ -3,19 +3,27 @@ import { Platform } from 'react-native';
 import { useGame } from './state/game';
 
 /**
- * Tiny SFX layer over `expo-audio`. We expose three cue families plus a
- * shuffle controller:
+ * Tiny SFX layer over `expo-audio` (with Web Audio API synthesis for the
+ * lighter UI cues when an `AudioContext` is available). We expose six
+ * cues:
  *
- *   - `playTileClick()`  — random `mahjong_tile_*.mp3`. Fired on every
+ *   - `playTileClick()`   — random `mahjong_tile_*.mp3`. Fired on every
  *     discard and on a successful chi/peng/gang claim (the wooden
  *     "clack" of a tile landing).
- *   - `playDiceRoll()`   — random `roll_two_dice_*.mp3`. Fired when the
+ *   - `playDiceRoll()`    — random `roll_two_dice_*.mp3`. Fired when the
  *     opening-rolls dice ceremony surfaces at the start of a hand.
- *   - `startShuffle()`   — random 2 s slice of
+ *   - `startShuffle()`    — random 2 s slice of
  *     `shuffle_the_mahjong_tiles.mp3` with a short fade in + fade out,
  *     for the between-hand shuffle ceremony. Returns a `stop()` that
  *     fades out the slice early (e.g. if the overlay unmounts before
  *     the 2 s elapses).
+ *   - `playWinFanfare()`  — Web Audio pentatonic arpeggio, falling back
+ *     to bundled `sfx_win_fanfare.wav` via `oneShotPool` when Web Audio
+ *     is unavailable (e.g. Android / native).
+ *   - `playClaimChime()`  — Web Audio two-note bell alert, falling back
+ *     to bundled `sfx_claim_chime.wav` via `oneShotPool`.
+ *   - `playTimerTick()`   — Web Audio woodblock countdown tick, falling
+ *     back to bundled `sfx_timer_tick.wav` via `oneShotPool`.
  *
  * Every call gates on `useGame.settings.sound` and swallows playback
  * errors — autoplay can block before a user gesture, and unit-test
@@ -45,6 +53,19 @@ const DICE_SOURCES: number[] = [
 ];
 
 const SHUFFLE_SOURCE: number = require('../assets/sounds/shuffle_the_mahjong_tiles.mp3');
+
+// Bundled native fallback WAVs for synthesized Web Audio cues (used when
+// `getWebAudioContext()` returns null, e.g. Android / native runtimes).
+// Named with `sfx_` so `mahjong_tile_1.mp3` stays first in asset listings.
+const WIN_FANFARE_SOURCES: number[] = [require('../assets/sounds/sfx_win_fanfare.wav')];
+const CLAIM_CHIME_SOURCES: number[] = [require('../assets/sounds/sfx_claim_chime.wav')];
+const TIMER_TICK_SOURCES: number[] = [require('../assets/sounds/sfx_timer_tick.wav')];
+
+// Calibrated 5:4:3 to mirror the Web Audio cue gains (0.10 / 0.08 / 0.06)
+// while sitting cleanly under tile clicks (1.0) and dice rolls (0.7).
+const WIN_FANFARE_VOLUME = 0.5;
+const CLAIM_CHIME_VOLUME = 0.4;
+const TIMER_TICK_VOLUME = 0.3;
 
 const SHUFFLE_SLICE_MS = 2000;
 const SHUFFLE_FADE_MS = 200;
@@ -233,7 +254,7 @@ export function startShuffle(): () => void {
   };
 }
 
-// ─── Subtle Web Audio API synthesized cues (zero binary assets) ────
+// ─── Web Audio API cues (with pooled WAV fallback on native) ────
 
 let webAudioCtx: AudioContext | null = null;
 
@@ -286,12 +307,16 @@ function scheduleTone(
 
 /**
  * Warm pentatonic triad arpeggio played when a hand resolves with a win.
- * Respects `settings.sound` and silently no-ops where Web Audio is unavailable.
+ * Respects `settings.sound`, synthesizes via Web Audio when available, and
+ * falls back to the bundled WAV via `oneShotPool` on native runtimes.
  */
 export function playWinFanfare(): void {
   if (!soundEnabled()) return;
   const ctx = getWebAudioContext();
-  if (!ctx) return;
+  if (!ctx) {
+    playOneShot(WIN_FANFARE_SOURCES, WIN_FANFARE_VOLUME);
+    return;
+  }
   try {
     const notes = [523.25, 659.25, 783.99, 1046.5]; // C5, E5, G5, C6
     notes.forEach((freq, i) => {
@@ -310,12 +335,16 @@ export function playWinFanfare(): void {
 
 /**
  * Subtle two-note bell chime when a meaningful claim window opens for the
- * local player.
+ * local player. Falls back to the bundled WAV via `oneShotPool` when Web Audio
+ * is unavailable.
  */
 export function playClaimChime(): void {
   if (!soundEnabled()) return;
   const ctx = getWebAudioContext();
-  if (!ctx) return;
+  if (!ctx) {
+    playOneShot(CLAIM_CHIME_SOURCES, CLAIM_CHIME_VOLUME);
+    return;
+  }
   try {
     scheduleTone(ctx, { freq: 659.25, startOffsetS: 0, durationS: 0.1, gain: 0.08, type: 'sine' });
     scheduleTone(ctx, {
@@ -332,11 +361,15 @@ export function playClaimChime(): void {
 
 /**
  * Soft woodblock tick during the final 5 seconds of a turn or claim countdown.
+ * Falls back to the bundled WAV via `oneShotPool` when Web Audio is unavailable.
  */
 export function playTimerTick(): void {
   if (!soundEnabled()) return;
   const ctx = getWebAudioContext();
-  if (!ctx) return;
+  if (!ctx) {
+    playOneShot(TIMER_TICK_SOURCES, TIMER_TICK_VOLUME);
+    return;
+  }
   try {
     scheduleTone(ctx, {
       freq: 920,
