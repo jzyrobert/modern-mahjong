@@ -3910,3 +3910,197 @@ describe('MatchSession — alarm-skew & clock-jump resilience', () => {
     expect(s.getStateRevision()).toBe(dissolvedRev);
   });
 });
+
+describe('MatchSession — claim-window soft-floor & stand-in alarm coordination', () => {
+  /**
+   * Build a 4-human session at `turn = 0, hasDrawn = true` with deterministic
+   * hands where discarding `Z` (red dragon) opens `awaitingClaims` with ONLY
+   * seat 1 having a meaningful claim (`peng`), while seats 2 and 3 pre-pass.
+   */
+  function stagedClaimSession(getClock: () => number, opts?: { reconnectGraceMs?: number }) {
+    const base = new MatchSession({
+      botPaceMs: 0,
+      now: getClock,
+      reconnectGraceMs: opts?.reconnectGraceMs ?? 300_000,
+    });
+    helloAs(base, 'c0', 'p0', 'Host');
+    helloAs(base, 'c1', 'p1', 'Guest1');
+    helloAs(base, 'c2', 'p2', 'Guest2');
+    helloAs(base, 'c3', 'p3', 'Guest3');
+    base.applyClientMessage('c0', {
+      t: 'action',
+      action: {
+        t: 'setRules',
+        rules: {
+          turnTimeoutMs: 0,
+          claimWindowMs: 3_000,
+          claimSoftWindowMs: 3_000,
+          claimHardWindowMs: 10_000,
+        },
+      },
+    });
+    base.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'startHand', seed: 7, dealer: 0 },
+    });
+
+    const snap = base.snapshot();
+    // Place Z copies deterministically: seat 0 gets copy 0 (to discard),
+    // seat 1 gets copies 1 & 2 (peng claim), wall/deadWall keeps copy 3,
+    // and seats 2 & 3 hold zero Z tiles so they pre-pass automatically.
+    const allTiles = [
+      ...snap.state.wall,
+      ...snap.state.deadWall,
+      ...SEATS.flatMap((seat) => snap.state.hands[seat]),
+    ];
+    const zTiles = allTiles.filter((t) => t.kind === 'honor' && t.honor === 'Z');
+    const nonZ = allTiles.filter((t) => !(t.kind === 'honor' && t.honor === 'Z'));
+    const hand0 = [zTiles[0]!, ...nonZ.splice(0, 13)];
+    const hand1 = [zTiles[1]!, zTiles[2]!, ...nonZ.splice(0, 11)];
+    const hand2 = nonZ.splice(0, 13);
+    const hand3 = nonZ.splice(0, 13);
+    const deadWall = nonZ.splice(0, 14);
+    const wall = [zTiles[3]!, ...nonZ];
+    snap.state = {
+      ...snap.state,
+      hands: { 0: hand0, 1: hand1, 2: hand2, 3: hand3 },
+      wall,
+      deadWall,
+    };
+
+    const s = new MatchSession({
+      botPaceMs: 0,
+      now: getClock,
+      reconnectGraceMs: opts?.reconnectGraceMs ?? 300_000,
+    });
+    s.restore(snap);
+    s.reconcileConnections([
+      { connectionId: 'c0', playerId: 'p0', spectate: false },
+      { connectionId: 'c1', playerId: 'p1', spectate: false },
+      { connectionId: 'c2', playerId: 'p2', spectate: false },
+      { connectionId: 'c3', playerId: 'p3', spectate: false },
+    ]);
+    return { s, discardTile: zTiles[0]! };
+  }
+
+  function scheduledAlarms(outs: Outbound[]): number[] {
+    return outs
+      .filter((o): o is { kind: 'scheduleAlarm'; deadlineMs: number } => o.kind === 'scheduleAlarm')
+      .map((o) => o.deadlineMs);
+  }
+
+  it('never schedules before pending.deadlineMs when a disconnected human stand-in matures early', () => {
+    let clock = 100_000;
+    const { s, discardTile } = stagedClaimSession(() => clock);
+
+    // Seat 1 disconnects 3s BEFORE seat 0 discards -> standInFromMs = 105_000.
+    s.detachConnection('c1', clock);
+
+    // Seat 0 discards at t = 103_000 -> deadlineMs = 106_000, hardDeadlineMs = 113_000.
+    // standInFromMs (105_000) < deadlineMs (106_000): the alarm MUST respect the
+    // 3s fairness floor (106_000), not schedule early at 105_000!
+    clock = 103_000;
+    const out = s.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'discard', seat: 0, tile: discardTile },
+    });
+    expect(s.getState().phase).toBe('awaitingClaims');
+    const pending = s.getState().pendingClaims!;
+    expect(pending.deadlineMs).toBe(106_000);
+    expect(scheduledAlarms(out)).toEqual([106_000]);
+
+    // An unrelated/early alarm firing at 105_000 (after standInFromMs, before deadlineMs)
+    // must NOT prematurely resolve the claim window, and must re-arm for 106_000.
+    clock = 105_000;
+    const earlyOut = s.fireAlarm(clock);
+    expect(s.getState().phase).toBe('awaitingClaims');
+    expect(scheduledAlarms(earlyOut)).toEqual([106_000]);
+
+    // Firing at deadlineMs (106_000) resolves cleanly.
+    clock = 106_000;
+    s.fireAlarm(clock);
+    expect(s.getState().phase).toBe('turn');
+  });
+
+  it('schedules at standInFromMs when it falls between deadlineMs and hardDeadlineMs, and caps at hardDeadlineMs', () => {
+    // Case A: standInFromMs between deadlineMs (103_000) and hardDeadlineMs (110_000).
+    let clockA = 100_000;
+    const { s: sA, discardTile: tileA } = stagedClaimSession(() => clockA);
+    sA.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'discard', seat: 0, tile: tileA },
+    });
+    expect(sA.getState().pendingClaims?.deadlineMs).toBe(103_000);
+    expect(sA.getState().pendingClaims?.hardDeadlineMs).toBe(110_000);
+
+    // Seat 1 disconnects at t = 101_000 -> standInFromMs = 106_000 (103_000 < 106_000 < 110_000).
+    clockA = 101_000;
+    const detachOutA = sA.detachConnection('c1', clockA);
+    expect(scheduledAlarms(detachOutA)).toEqual([106_000]);
+
+    // Firing at soft floor (103_000) still waits for stand-in grace (106_000).
+    clockA = 103_000;
+    const atSoft = sA.fireAlarm(clockA);
+    expect(sA.getState().phase).toBe('awaitingClaims');
+    expect(scheduledAlarms(atSoft)).toEqual([106_000]);
+
+    // Firing at standInFromMs (106_000) resolves cleanly.
+    clockA = 106_000;
+    sA.fireAlarm(clockA);
+    expect(sA.getState().phase).toBe('turn');
+
+    // Case B: standInFromMs exceeds hardDeadlineMs -> capped at hardDeadlineMs (110_000).
+    let clockB = 100_000;
+    const { s: sB, discardTile: tileB } = stagedClaimSession(() => clockB);
+    sB.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'discard', seat: 0, tile: tileB },
+    });
+    clockB = 107_000; // standInFromMs = 112_000 > hardDeadlineMs = 110_000
+    const detachOutB = sB.detachConnection('c1', clockB);
+    // Alarm was already armed at hardDeadlineMs (110_000); nothing sooner should be scheduled.
+    expect(scheduledAlarms(detachOutB)).toEqual([]);
+    clockB = 109_000;
+    const beforeHard = sB.fireAlarm(clockB);
+    expect(sB.getState().phase).toBe('awaitingClaims');
+    expect(scheduledAlarms(beforeHard)).toEqual([110_000]);
+
+    clockB = 110_000;
+    sB.fireAlarm(clockB);
+    expect(sB.getState().phase).toBe('turn');
+  });
+
+  it('does not prematurely resolve awaitingClaims when an unrelated grace alarm fires before deadlineMs', () => {
+    let clock = 100_000;
+    const { s, discardTile } = stagedClaimSession(() => clock, {
+      reconnectGraceMs: 4_000,
+    });
+    // Seat 1 (claimer) disconnects at 100_000 -> reconnectGraceMs arms the alarm for 104_000.
+    const detachOut = s.detachConnection('c1', clock);
+    expect(scheduledAlarms(detachOut)).toEqual([104_000]);
+    // Seat 0 discards at 103_000 -> deadlineMs = 106_000, hardDeadlineMs = 113_000.
+    // Soonest alarm remains 104_000 (deduped against lastEmittedDeadline).
+    clock = 103_000;
+    const discardOut = s.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'discard', seat: 0, tile: discardTile },
+    });
+    expect(s.getState().phase).toBe('awaitingClaims');
+    expect(s.getState().pendingClaims?.deadlineMs).toBe(106_000);
+    expect(scheduledAlarms(discardOut)).toEqual([]);
+
+    // At 104_000, expireGraceTimers converts seat 1 into a permanent bot (standInFromMs = 0),
+    // making allHumansSubmitted === true while nowMs (104_000) < deadlineMs (106_000)!
+    // fireAlarm MUST NOT resolve the claim window early — it must keep awaitingClaims open
+    // and re-arm the alarm for deadlineMs (106_000).
+    clock = 104_000;
+    const graceOut = s.fireAlarm(clock);
+    expect(s.getState().phase).toBe('awaitingClaims');
+    expect(scheduledAlarms(graceOut)).toEqual([106_000]);
+
+    // At 106_000 (deadlineMs), fireAlarm resolves the claim window.
+    clock = 106_000;
+    s.fireAlarm(clock);
+    expect(s.getState().phase).toBe('turn');
+  });
+});

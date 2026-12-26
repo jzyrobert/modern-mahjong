@@ -657,7 +657,7 @@ export class MatchSession {
       const pending = this.state.pendingClaims;
       const allHumansSubmitted = this.allHumansSubmittedFor(pending, nowMs);
       const requiredDeadline = pending.hardDeadlineMs ?? pending.deadlineMs;
-      if (allHumansSubmitted || nowMs >= requiredDeadline) {
+      if ((allHumansSubmitted && nowMs >= pending.deadlineMs) || nowMs >= requiredDeadline) {
         try {
           out.push(...this.resolveClaimWindow(nowMs));
           out.push(...this.runBots(nowMs));
@@ -1560,7 +1560,7 @@ export class MatchSession {
       soonest = pending.hardDeadlineMs ?? pending.deadlineMs;
       if (awaited.every((s) => this.seats[s].bot !== null)) {
         const standInsFrom = Math.max(0, ...awaited.map((s) => this.standInFromMs(s)));
-        soonest = Math.min(soonest, standInsFrom || pending.deadlineMs);
+        soonest = Math.min(soonest, Math.max(pending.deadlineMs, standInsFrom));
       }
     }
     if (
