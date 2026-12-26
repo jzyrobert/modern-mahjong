@@ -51,13 +51,16 @@ packages/
                   # 15×–40× byte savings), dominant-memoized flush DFS in
                   # `decomposition.ts`, claim/discard tile-accounting fixes
                   # across `analysis.ts`/`heuristic.ts`/`coaching.ts`,
-                  # blunder-retaining `highlights.ts`, tactical puzzles &
+                  # (`extractMatchHighlights` clutch moment extractor in
+                  # `highlights.ts`, blunder-retaining & bounded) +
+                  # tactical puzzles &
                   # skill drills (generateTacticalPuzzle incl. claim-or-pass with
                   # exposed-`gang` scenario, `generatePatternQuiz` scoring quizzes,
                   # 365-day diversity audit, `PuzzleDifficulty` tiers &
                   # `tacticalTag` metadata, DRILL_CATEGORIES), deterministic `reduce(state, action,
                   # nowMs?)` (enforcing `!state.drewThisTurn` guard so post-claim
-                  # concealed/promoted kong requires drawing first). Driven by a
+                  # concealed/promoted kong requires drawing first, casual
+                  # `faanMax` reset, exposed gang event & rob deadline). Driven by a
                   # state-scoped XState v5 machine — see `docs/state-diagram.md`.
   protocol/       # Shared client ↔ server message types, `PROTOCOL_VERSION`,
                   # structured `matchSummary`, `extendedYaku` wire sync, in-room
@@ -79,7 +82,8 @@ packages/
                   # which `strongBot` weighs by chance to win, payout & danger
                   # (`outlook.ts`, `opponents.ts` with `detectFlushTell` unified
                   # with `danger.ts`); concealed/added kong tenpai
-                  # preservation & `搶槓` safety; same-deal duels that keep the
+                  # preservation & `搶槓` safety; planner, kong-trap, claim
+                  # correctness & hot-path perf fixes; same-deal duels that keep the
                   # 4 levels in order & a 16-hand 4-wind (`一雀`) match
   match-session/  # Shared engine session wrapper (server DO + solo/LAN host);
                   # owns versioned snapshot/restore (`snapshotVersion: 1`), seat
@@ -90,7 +94,8 @@ packages/
                   # projection (single-projection multi-spectator fanout verified
                   # by the 20-spectator fanout test in `stress.test.ts`), claim
                   # soft-floor enforcement under stand-in/early alarms, alarm
-                  # clock-skew & post-hibernation idempotency,
+                  # clock-skew, stale `botActionDeadline`, zombie-seat &
+                  # post-hibernation idempotency,
                   # reconnect grace, `serverMessageSchema` contract,
                   # cross-package replay analysis fidelity
                   # (`replay-fidelity.test.ts`) & adversarial stress tests
@@ -127,7 +132,8 @@ apps/
                   # `512 KiB` + server-side `validateCompactFrameStream` upload
                   # guard), 120/min per-IP replay read rate limiting, deleted-
                   # replay stale-`304` checks, prefix-matched `delta-v1` encoding
-                  # queries, 15s SHA-256 double-click upload dedup, view dedup,
+                  # queries, hardened `delta-v1` detection & upload limiter,
+                  # room-code dedup, 15s SHA-256 double-click upload dedup, view dedup,
                   # `REPLAY_MAX_FRAMES = 2_000`, prototype-pollution
                   # check & ETag/`304`, `GET`/`HEAD /health` (with
                   # `lobbiesConfigured` & rate-limited `?check=db` live D1 +
@@ -147,7 +153,8 @@ apps/
                   # `[observability]`)
   client/         # Expo Router + Metro offline PWA — one codebase for web
                   # (lazy-loaded Three.js 3D default incl. 3D spectators + classic
-                  # fallback via react-native-web, `manifest.webmanifest` + `sw.js`,
+                  # fallback via react-native-web, `manifest.webmanifest` +
+                  # `sw.js` precaching `/manifest.webmanifest` & `/icons/`,
                   # full 3-locale i18n `en`/`zh-HK`/`zh-Hans` incl. `/learn` &
                   # `/tiles` + Cantonese/Mandarin terms (`zh-HK` defaults to
                   # Cantonese unless explicitly overridden), opt-in high-contrast
@@ -158,6 +165,8 @@ apps/
                   # Stay), Classic `ResultPanel` `inert` focus containment,
                   # `ShuffleOverlay`/audio resilience, transport close/heartbeat
                   # cleanup, `quickMatch` race & corrupted-locale guards,
+                  # reconnect stats recovery, desktop `turnCountdown`, localized
+                  # `MeldStrip`,
                   # tutorial `cancelledRef`/modal `CompletionPrompt` &
                   # dead-wall kong guard, single-row `<700px` landscape
                   # classic 14-tile hand fit (`handFit.ts`), post-restart
@@ -189,21 +198,30 @@ apps/
                   # links + Best Discard /
                   # Find Waits / Claim-or-Pass / `"Score the Hand!"` faan quiz /
                   # 5-category Skill Drills + side-by-side `"Why was optimal
-                  # better?"` discard & claim comparisons + `"Explore in Calculator"`
+                  # better?"` discard & claim comparisons +
+                  # `/puzzle?drill=flush-building` 3-faan minimum badge & `min=3`
+                  # Calculator bridge + `"Explore in Calculator"`
                   # bridge + streaks), `/calculator` (zero-3D interactive HK Mahjong Hand
                   # Calculator & scoring sandbox with presets, visual winning-hand
                   # decomposition & shanten hand structure breakdown, Tenpai
-                  # Quality Grade badge, 1-tile hand upgrade swaps, situational win context switches, interactive
+                  # Quality Grade badge, 1-tile hand upgrade swaps, situational
+                  # win mutual exclusion, meld-locked opening blessings, removable
+                  # meld chips, localized notation errors, interactive
                   # next-draw probability & what-if discard explorer, shareable
                   # `/calculator?h=...` deep links with `+ <tile>` & situational
                   # param support, compact notation & 34-tile palette), `/learn`
-                  # (3-locale beginner course with `"What's Next"` bridge to
+                  # (3-locale beginner course preserving active-match URL via
+                  # `matchUrlFor`, `heading` role on `course-title`, persistent
+                  # `course-feedback-region` live region, & `"What's Next"` bridge to
                   # `/puzzle` & `/calculator`), `/tiles` (pocket tile guide with
                   # mount-scoped print CSS cleanup + searchable
                   # HK scoring patterns reference), `/replays`
                   # (Local + Community shared replays browser with Mode & Min-Faan
                   # filter chips, total count indicator, `"Load more"` pagination,
-                  # & uploader `"Unshare"` delete-token flow +
+                  # & uploader `"Unshare"` delete-token flow + hardened legacy
+                  # imports, delete/export parity, `shouldRegisterReplayFixtureHatch`
+                  # gating, saved filter, play-from-end rewind, localized
+                  # Cantonese `ClaimComparisonCard`, & multi-wind chapters +
                   # lossless `delta-v1` compact cloud replay
                   # uploads/downloads + one-tap local/cloud `.json` export &
                   # file import (`full` & `delta-v1`) + interactive Replay Review with 4-pillar

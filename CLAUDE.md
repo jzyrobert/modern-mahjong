@@ -604,7 +604,7 @@ short edge is near the breakpoint and the keyboard opens.
   replay heatmap + 4-seat accuracy + Community tab — `shard-3`),
   `apps/client/e2e/wave910-features.spec.ts` (`/puzzle` 5-category Skill
   Drills, Replay Opening-Hand Efficiency, desktop `ShortcutsModal` `?` &
-  `H` hotkey — `shard-4`), `apps/client/e2e/wave13-features.spec.ts` (3D
+  `H` hotkey — `shard-2`), `apps/client/e2e/wave13-features.spec.ts` (3D
   tutorial `phone-small` `TurnChip` suppression & `phone-landscape`
   tight-card fit — `shard-1`), `apps/client/e2e/wave1415-features.spec.ts`
   (Replay Discard Danger Heatmap, Yaku Coaching Targets, `/learn` & `/tiles`
@@ -616,16 +616,22 @@ short edge is near the breakpoint and the keyboard opens.
   single-row classic 14-tile hand fit & 3D tutorial post-restart card settle —
   `shard-2`), `apps/client/e2e/wave36-features.spec.ts` (Stay clears stale
   `?join=`/`?spectate=` while preserving safe params so Resume match works,
-  plus confirm-leave guards across all web lobby entry points — `shard-4`),
+  plus confirm-leave guards across all web lobby entry points — `shard-2`),
   `apps/client/e2e/wave37-38-features.spec.ts` (`FullscreenPrompt` utility-route
   suppression, `/match` `spectate` address switch reconnect, unified Replay
   Review consistency across seats/report card/highlights, and `lazy3D` chunk
-  failure fallback + recovery — `shard-4`),
+  failure fallback + recovery — `shard-2`),
   `apps/client/e2e/wave39-42-features.spec.ts` (`#hash`-relocated invite URL
   confirm-leave/Stay/Resume `#683`, `/calculator` `+ <tile>` Hand Structure &
   `/tiles` pocket print CSS unmount cleanup `#685`, `/puzzle?drill=defense-folding`
   defense-first comparison `#685`, and Classic desktop/mobile `ResultPanel`
-  `inert` focus containment `#669` — `shard-4`),
+  `inert` focus containment `#669` — `shard-2`),
+  `apps/client/e2e/wave43-44-features.spec.ts` (`/calculator` situational
+  toggle mutual exclusion, opening-win meld lock/removal & `zh-HK` notation
+  errors `#689`, `/puzzle?drill=flush-building` 3-faan badge & `min=3` link
+  plus `/learn` `course-title` heading & persistent `course-feedback-region`
+  `#696`, `/replays` play-from-end rewind on Play/Space & `zh-HK` Cantonese
+  `ClaimComparisonCard` labels `#697` — `shard-2`),
   and `apps/client/e2e/hermetic-lobby-summary.spec.ts` (default
   external worker route stubs, LIFO overrides & local bypass — `shard-1`). Lighthouse CI checks the routes listed in
   `apps/client/lighthouserc.json`. `.github/dependabot.yml` guards Expo
@@ -665,6 +671,30 @@ short edge is near the breakpoint and the keyboard opens.
   keeps defense-first comparison reasons + midnight rollover buffer,
   `/calculator` includes `+ <tile>` in Hand Structure, and `pocketPrint.web.ts`
   cleans up `#mahjong-pocket-card-print-styles` on unmount (`#685`).
+
+- **Waves 43–44 operational notes** (`#687`–`#693`, `#695`–`#697`): server
+  hardens `delta-v1` detection, upload rate limiting, and room-code dedup
+  (`#687`); `MatchSession`/`MatchRoom` prevent hibernation hybrid zombie seats,
+  stale `botActionDeadline`, and ghost lobbies (`#688`); `/calculator` enforces
+  situational mutual exclusion, meld-locks/clears opening blessings, makes meld
+  chips removable, aligns tenpai grade parity, and localizes notation errors
+  (`#689`); `decomposition.test.ts` warms flush shapes and relaxes CI timing
+  (`#690`); `game-logic` resets casual `faanMax`, emits exposed gang events,
+  enforces rob deadline, bounds highlights, and fixes report-card kong tenpai
+  (`#691`); `bots` fix planner, kong-trap, claim correctness, and hot-path
+  perf (`#692`); client recovers reconnect stats, passes desktop
+  `turnCountdown`, and localizes `MeldStrip` (`#693`); replay library/player
+  harden legacy imports, delete/export parity, `shouldRegisterReplayFixtureHatch`
+  gating, share downloads, and saved filter (`#695`); `CourseScreen` preserves
+  the active-match URL via `matchUrlFor`, exposes `heading` on `course-title`
+  and persistent `course-feedback-region`, `/puzzle?drill=flush-building` shows
+  the 3-faan minimum badge and links `min=3` to `/calculator`, and `sw.js` /
+  `build-sw.mjs` precache `/manifest.webmanifest` and `/icons/` (`#696`);
+  replays share `ReplayAnalysisContext`, localize `ClaimComparisonCard`
+  reasons/Cantonese labels, fix multi-wind chapters, and rewind from the last
+  frame to frame 0 on Play/Space (`#697`). Playwright shards are balanced at
+  `28 / 30 / 30 / 30` across 118 specs (`wave910`/`wave18`/`wave23`/`wave36`/
+  `wave37-38`/`wave39-42`/`wave43-44` in `shard-2`).
 
 ## Three.js render layer (`apps/client/src/three/`)
 
