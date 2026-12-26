@@ -21,6 +21,7 @@ function turnState(hand: Tile[], melds: GameState['melds'][0] = []): GameState {
     turn: 0,
     hasDrawn: true,
     drewThisTurn: true,
+    deadWall: [suit('man', 9, 0)],
     hands: { ...base.hands, 0: hand },
     melds: { ...base.melds, 0: melds },
   };
@@ -91,5 +92,25 @@ describe('gangCandidates', () => {
     const postDraw = { ...postClaim, drewThisTurn: true };
     expect(findConcealedGangCandidates(postDraw, 0)).toHaveLength(1);
     expect(findPromotedGangCandidates(postDraw, 0)).toHaveLength(1);
+  });
+
+  it('returns empty for both concealed and promoted gangs when deadWall is empty', () => {
+    const hand: Tile[] = [
+      suit('man', 1, 0),
+      suit('man', 1, 1),
+      suit('man', 1, 2),
+      suit('man', 1, 3),
+      suit('pin', 7, 3),
+    ];
+    const melds: GameState['melds'][0] = [
+      { kind: 'peng', tiles: [suit('pin', 7, 0), suit('pin', 7, 1), suit('pin', 7, 2)] },
+    ];
+    const withDeadWall = turnState(hand, melds);
+    expect(findConcealedGangCandidates(withDeadWall, 0)).toHaveLength(1);
+    expect(findPromotedGangCandidates(withDeadWall, 0)).toHaveLength(1);
+
+    const emptyDeadWall = { ...withDeadWall, deadWall: [] };
+    expect(findConcealedGangCandidates(emptyDeadWall, 0)).toEqual([]);
+    expect(findPromotedGangCandidates(emptyDeadWall, 0)).toEqual([]);
   });
 });

@@ -14,9 +14,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
 import { DialogCard, DialogScrim } from '../DialogScrim';
 import { COLORS } from '../colors';
+import { ConfirmLeaveMatchModal } from '../menu/ConfirmLeaveMatchModal';
 import { useReducedMotion } from '../tutorial/useReducedMotion';
 import { useDismissLayer } from '../useDismissLayer';
-import { MenuRowsList, type MenuSheetProps } from './MenuSheet';
+import { MenuRowsList, type MenuSheetProps, useConfirmTutorial } from './MenuSheet';
 import { type SheetTheme, sheetPalette } from './sheetTheme';
 
 const PANEL_WIDTH = 450;
@@ -79,35 +80,42 @@ export function MenuSidePanel({
   const glass = theme === 'glass';
   const reduce = useReducedMotion();
   const insets = useSafeAreaInsets();
-  const [rendered, setRendered] = useState(open);
+  const tutorialConfirm = useConfirmTutorial(open, onClose);
+  const panelOpen = open && !tutorialConfirm.confirming;
+  const [rendered, setRendered] = useState(panelOpen);
   // Both `Animated.Value`s start in the closed state so the open
   // animation runs from off-screen → on-screen on first mount.
   const scrim = useRef(new Animated.Value(0)).current;
   const slide = useRef(new Animated.Value(1)).current;
 
-  const onRequestClose = useDismissLayer(open, onClose);
+  const onRequestClose = useDismissLayer(panelOpen, onClose);
 
-  // Mount as soon as `open` flips true so the open animation can run.
-  // Unmount happens via the animation-finish callback below, not here,
-  // because we need the slide-out to play before the rows leave the
-  // DOM.
+  // Mount as soon as `panelOpen` flips true so the open animation can run.
+  // Unmount immediately while handing off to ConfirmLeaveMatchModal so the
+  // two dialogs never stack or leave duplicate controls in the DOM. Otherwise
+  // unmount happens via the animation-finish callback below, because we need
+  // the slide-out to play before the rows leave the DOM.
   useEffect(() => {
-    if (open) {
+    if (tutorialConfirm.confirming) {
+      setRendered(false);
+      scrim.setValue(0);
+      slide.setValue(1);
+    } else if (panelOpen) {
       setRendered(true);
     }
-  }, [open]);
+  }, [panelOpen, tutorialConfirm.confirming, scrim, slide]);
 
   useEffect(() => {
-    if (!rendered) return;
+    if (!rendered || tutorialConfirm.confirming) return;
     const anim = Animated.parallel([
       Animated.timing(scrim, {
-        toValue: open ? 1 : 0,
+        toValue: panelOpen ? 1 : 0,
         duration: reduce ? 90 : SCRIM_MS,
         easing: Easing.out(Easing.ease),
         useNativeDriver: true,
       }),
       Animated.timing(slide, {
-        toValue: open ? 0 : 1,
+        toValue: panelOpen ? 0 : 1,
         duration: reduce ? 120 : SLIDE_MS,
         easing: Easing.bezier(0.32, 0.72, 0, 1),
         useNativeDriver: true,
@@ -118,10 +126,10 @@ export function MenuSidePanel({
       // (e.g. user re-opening before the close finishes) hits the
       // `finished: false` branch and leaves `rendered` alone so the
       // next open effect can take over.
-      if (finished && !open) setRendered(false);
+      if (finished && !panelOpen) setRendered(false);
     });
     return () => anim.stop();
-  }, [open, rendered, reduce, scrim, slide]);
+  }, [panelOpen, rendered, tutorialConfirm.confirming, reduce, scrim, slide]);
 
   const translateX = slide.interpolate({
     inputRange: [0, 1],
@@ -129,77 +137,89 @@ export function MenuSidePanel({
   });
 
   return (
-    <RNModal
-      aria-label={m.menu}
-      visible={rendered}
-      transparent
-      animationType="none"
-      onRequestClose={onRequestClose}
-      statusBarTranslucent
-      navigationBarTranslucent
-    >
-      <Animated.View
-        pointerEvents="none"
-        style={{
-          position: 'absolute',
-          left: 0,
-          right: 0,
-          top: 0,
-          bottom: 0,
-          backgroundColor: glass ? GLASS_PANEL.scrim : 'rgba(0,0,0,0.25)',
-          opacity: scrim,
-        }}
-      />
-      <DialogScrim onPress={onClose} style={{ flex: 1, alignItems: 'flex-end' }}>
-        <Animated.View
-          accessibilityViewIsModal
-          style={{
-            flex: 1,
-            width: PANEL_WIDTH,
-            maxWidth: '100%',
-            transform: [{ translateX }],
-          }}
+    <>
+      {tutorialConfirm.confirming ? null : (
+        <RNModal
+          aria-label={m.menu}
+          visible={rendered}
+          transparent
+          animationType="none"
+          onRequestClose={onRequestClose}
+          statusBarTranslucent
+          navigationBarTranslucent
         >
-          <DialogCard
-            // The panel column owns its own flex stack: header (fixed) +
-            // scroll area (flex 1).
+          <Animated.View
+            pointerEvents="none"
             style={{
-              flex: 1,
-              backgroundColor: glass ? GLASS_PANEL.bg : COLORS.paper,
-              ...(glass && WEB_BLUR),
-              borderLeftWidth: 1,
-              borderLeftColor: glass ? GLASS_PANEL.border : COLORS.hairline,
-              boxShadow: glass ? '-12px 0 40px rgba(0,0,0,0.35)' : '-8px 0 32px rgba(0,0,0,0.13)',
-              overflow: 'hidden',
-              paddingTop: insets.top,
-              paddingBottom: insets.bottom,
+              position: 'absolute',
+              left: 0,
+              right: 0,
+              top: 0,
+              bottom: 0,
+              backgroundColor: glass ? GLASS_PANEL.scrim : 'rgba(0,0,0,0.25)',
+              opacity: scrim,
             }}
-          >
-            <PanelHeader onClose={onClose} theme={theme} />
-            <ScrollView
-              style={{ flex: 1 }}
-              contentContainerStyle={{
-                paddingTop: glass ? 12 : 7,
-                paddingHorizontal: glass ? 14 : 11,
-                paddingBottom: 14,
-                gap: glass ? 6 : 5,
+          />
+          <DialogScrim onPress={onClose} style={{ flex: 1, alignItems: 'flex-end' }}>
+            <Animated.View
+              accessibilityViewIsModal
+              style={{
+                flex: 1,
+                width: PANEL_WIDTH,
+                maxWidth: '100%',
+                transform: [{ translateX }],
               }}
             >
-              <MenuRowsList
-                onClose={onClose}
-                onOpenSettings={onOpenSettings}
-                onOpenLog={onOpenLog}
-                onOpenReference={onOpenReference}
-                onOpenScoring={onOpenScoring}
-                onOpenShortcuts={onOpenShortcuts}
-                onLeave={onLeave}
-                theme={theme}
-              />
-            </ScrollView>
-          </DialogCard>
-        </Animated.View>
-      </DialogScrim>
-    </RNModal>
+              <DialogCard
+                // The panel column owns its own flex stack: header (fixed) +
+                // scroll area (flex 1).
+                style={{
+                  flex: 1,
+                  backgroundColor: glass ? GLASS_PANEL.bg : COLORS.paper,
+                  ...(glass && WEB_BLUR),
+                  borderLeftWidth: 1,
+                  borderLeftColor: glass ? GLASS_PANEL.border : COLORS.hairline,
+                  boxShadow: glass
+                    ? '-12px 0 40px rgba(0,0,0,0.35)'
+                    : '-8px 0 32px rgba(0,0,0,0.13)',
+                  overflow: 'hidden',
+                  paddingTop: insets.top,
+                  paddingBottom: insets.bottom,
+                }}
+              >
+                <PanelHeader onClose={onClose} theme={theme} />
+                <ScrollView
+                  style={{ flex: 1 }}
+                  contentContainerStyle={{
+                    paddingTop: glass ? 12 : 7,
+                    paddingHorizontal: glass ? 14 : 11,
+                    paddingBottom: 14,
+                    gap: glass ? 6 : 5,
+                  }}
+                >
+                  <MenuRowsList
+                    onClose={onClose}
+                    onOpenSettings={onOpenSettings}
+                    onOpenLog={onOpenLog}
+                    onOpenReference={onOpenReference}
+                    onOpenScoring={onOpenScoring}
+                    onOpenShortcuts={onOpenShortcuts}
+                    onLeave={onLeave}
+                    onRequestConfirmTutorial={tutorialConfirm.requestConfirm}
+                    theme={theme}
+                  />
+                </ScrollView>
+              </DialogCard>
+            </Animated.View>
+          </DialogScrim>
+        </RNModal>
+      )}
+      <ConfirmLeaveMatchModal
+        open={tutorialConfirm.confirming}
+        onStay={tutorialConfirm.stay}
+        onConfirm={tutorialConfirm.confirm}
+      />
+    </>
   );
 }
 
