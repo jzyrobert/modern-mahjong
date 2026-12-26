@@ -536,4 +536,57 @@ describe('stats aggregation', () => {
     expect(replayQuery).toContain('SUBSTR(payload, 1, 96)');
     expect(replayQuery).not.toMatch(/json_valid|json_extract/i);
   });
+
+  it('supports STATS_DB-only D1 binding parity across stats endpoints (including unmigrated replays)', async () => {
+    const dbOnlyEnv = { STATS_DB: createD1Adapter(sqlite) };
+    const visitRes = await callStats(dbOnlyEnv, '/stats/event', {
+      k: 'visit',
+      player: 'legacy-db-player',
+      platform: 'web',
+    });
+    expect(visitRes.status).toBe(204);
+
+    const handRes = await postHand(dbOnlyEnv, {
+      player: 'legacy-db-player',
+      match: 'm-legacy-db',
+      mode: 'solo',
+      room: undefined,
+      outcome: 'win',
+      winner: 'me',
+      selfDraw: true,
+      faan: 3,
+      discards: 24,
+    });
+    expect(handRes.status).toBe(204);
+
+    const summary = await getSummary(dbOnlyEnv, 30);
+    expect(summary).toMatchObject({
+      players: 1,
+      newPlayers: 1,
+      totalReplays: 0,
+      winBreakdown: { tsumo: 1, ron: 0, draw: 0, total: 1 },
+    });
+
+    const headRes = await callStats(dbOnlyEnv, '/stats/summary?days=30', undefined, {
+      method: 'HEAD',
+    });
+    expect(headRes.status).toBe(200);
+    expect(await headRes.text()).toBe('');
+    expect(headRes.headers.get('ETag')).toMatch(/^"stats-30-[0-9a-f]{16}"$/);
+
+    // When both bindings are present, STATS takes precedence over STATS_DB.
+    const otherSqlite = new DatabaseSync(':memory:');
+    try {
+      otherSqlite.exec(SCHEMA_SQL);
+      resetStatsSummaryCache();
+      const bothEnv = {
+        STATS: createD1Adapter(otherSqlite),
+        STATS_DB: dbOnlyEnv.STATS_DB,
+      };
+      const preferred = await getSummary(bothEnv, 30);
+      expect(preferred.players).toBe(0);
+    } finally {
+      otherSqlite.close();
+    }
+  });
 });

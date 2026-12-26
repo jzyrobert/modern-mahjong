@@ -13,11 +13,12 @@ import { SlidingWindowLimiter, clientIpOf } from './rate-limit.js';
 import { STATS_DASHBOARD_HTML } from './stats-dashboard.js';
 
 /**
- * Play statistics on D1 (`STATS` binding, schema in
+ * Play statistics on D1 (`STATS` / `STATS_DB` binding, schema in
  * `migrations/0001_stats.sql` + `0002_stats_indexes.sql`).
  */
 export interface StatsEnv {
   STATS?: D1Database;
+  STATS_DB?: D1Database;
 }
 
 const MAX_BODY_BYTES = 4096;
@@ -134,7 +135,8 @@ async function ingest(
   ctx: ExecutionContext,
   requestId: string,
 ): Promise<Response> {
-  if (!env.STATS) {
+  const db = env.STATS ?? env.STATS_DB;
+  if (!db) {
     return new Response(JSON.stringify({ error: 'stats not configured' }), {
       status: 503,
       headers: { ...CORS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
@@ -181,7 +183,6 @@ async function ingest(
       headers: errHeaders,
     });
   }
-  const db = env.STATS;
   const geo = geoOf(req);
   const now = Date.now();
   ctx.waitUntil(
@@ -474,7 +475,8 @@ async function summary(
       },
     });
   };
-  if (!env.STATS) return errJson(JSON.stringify({ error: 'stats not configured' }), 503);
+  const db = env.STATS ?? env.STATS_DB;
+  if (!db) return errJson(JSON.stringify({ error: 'stats not configured' }), 503);
 
   const days = normalizeSummaryDays(new URL(req.url).searchParams.get('days'));
   const now = Date.now();
@@ -482,7 +484,6 @@ async function summary(
   if (cached && now - cached.at < SUMMARY_TTL_MS) return okJson(cached.body, cached.etag);
 
   const since = dayOf(now - (days - 1) * 86_400_000);
-  const db = env.STATS;
   const keys = Object.keys(SUMMARY_QUERIES) as (keyof typeof SUMMARY_QUERIES)[];
   let results: D1Result<Record<string, unknown>>[];
   try {

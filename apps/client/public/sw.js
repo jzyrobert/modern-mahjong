@@ -38,6 +38,7 @@ async function keepFile(cache, pathname) {
 /** One page serves every route: the export writes the same HTML for all of them. */
 async function keepPage(cache) {
   const page = await fetch('/', { cache: 'no-cache' });
+  if (!page.ok) throw new Error('page fetch failed');
   const files = (await page.clone().text()).match(/\/_expo\/static\/[^"']+/g) || [];
   if (files.length === 0 || !files.every((file) => BUILD.files.includes(file))) {
     throw new Error('the page belongs to another deploy');
@@ -71,13 +72,21 @@ async function install() {
 }
 
 async function activate() {
-  const keys = await caches.keys(); // oldest first
+  const allKeys = await caches.keys(); // oldest first
+  const keys = allKeys.filter((key) => key.startsWith(BUILD_PREFIX));
   const ours = keys.indexOf(CACHE);
   for (const [i, key] of keys.entries()) {
     // After ours comes a newer build still downloading, which has no page yet, or a
-    // whole one: a deploy that was rolled back to this build.
-    const downloading = i > ours && !(await caches.match('/', { cacheName: key }));
+    // whole one: a deploy that was rolled back to this build. If storage eviction
+    // dropped ours (ours === -1), treat downloading as false so stray partials are cleaned.
+    const downloading = ours !== -1 && i > ours && !(await caches.match('/', { cacheName: key }));
     if (i !== ours && !downloading) await caches.delete(key);
+  }
+  // Clear legacy pre-manifest worker caches without touching unrelated origin caches.
+  for (const key of allKeys) {
+    if (key.startsWith('mj-static-') || key.startsWith('mj-pages-')) {
+      await caches.delete(key);
+    }
   }
   await self.clients.claim();
 }
@@ -86,7 +95,8 @@ async function openPage(request) {
   try {
     return await fetch(request);
   } catch (offline) {
-    for (const cacheName of (await caches.keys()).reverse()) {
+    const keys = (await caches.keys()).filter((key) => key.startsWith(BUILD_PREFIX));
+    for (const cacheName of keys.reverse()) {
       const page = await caches.match('/', { cacheName });
       if (page) return page;
     }
