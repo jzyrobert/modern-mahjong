@@ -1,7 +1,7 @@
+import { validateCompactFrameStream } from '@mahjong/game-logic';
 import {
   type CompactCloudReplayPayload,
-  UNLIMITED_FRAMES,
-  decodeCloudReplayPayloadResult,
+  MAX_IMPORT_FRAMES,
   encodeCloudReplayPayload,
 } from './cloud';
 import type { ReplayEnvelope, ReplayRecord } from './types';
@@ -28,9 +28,12 @@ export function serializeReplayEnvelope(record: ReplayRecord): string {
 
 /** Null when the replay could not be read back from this form. */
 function compactEnvelope(record: ReplayRecord): CompactCloudReplayPayload | null {
+  if (record.frames.length === 0 || record.frames.length > MAX_IMPORT_FRAMES) return null;
   try {
     const payload = encodeCloudReplayPayload(record);
-    if (!decodeCloudReplayPayloadResult(payload, UNLIMITED_FRAMES).ok) return null;
+    const { stream, meta } = payload.compactFrames;
+    if (meta.length !== record.frames.length) return null;
+    if (!validateCompactFrameStream(stream, { maxFrames: MAX_IMPORT_FRAMES }).ok) return null;
     // The player's own copy keeps its whole header, unlike one that is shared.
     return { ...payload, record: { ...payload.record, header: record.header } };
   } catch {

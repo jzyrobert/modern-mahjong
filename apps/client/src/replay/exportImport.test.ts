@@ -8,10 +8,11 @@ vi.mock('expo-clipboard', () => ({
   setStringAsync: (text: string) => setStringAsyncMock(text),
 }));
 
-import { encodeCloudReplayPayload } from './cloud';
+import { MAX_IMPORT_FRAMES, encodeCloudReplayPayload } from './cloud';
 import { exportRecordToClipboard, tryImportRecord } from './exportImport';
 import { buildReplayFixture } from './fixture';
 import { listHeaders, loadRecord } from './storage';
+import { zipFrames } from './zippedFrames';
 
 function makeRecord(overrides: Partial<ReplayRecord['header']> = {}): ReplayRecord {
   return {
@@ -157,6 +158,46 @@ describe('tryImportRecord', () => {
     expect(result.kind).toBe('error');
     if (result.kind === 'error') {
       expect(result.error).toMatch(/JSON object/);
+    }
+  });
+
+  it('rejects delta-v1 imports exceeding MAX_IMPORT_FRAMES (including zipped empty-delta bombs)', () => {
+    const rec = buildReplayFixture({ hands: 1 });
+    const single = encodeCloudReplayPayload({ ...rec, frames: [rec.frames[0]!] });
+    const overDeltas = Array.from({ length: MAX_IMPORT_FRAMES }, () => ({}));
+    const hostileStream = {
+      ...single.compactFrames.stream,
+      deltas: overDeltas,
+    };
+    const zippedBomb = {
+      ...single,
+      compactFrames: zipFrames({ stream: hostileStream, meta: [] }),
+    };
+
+    const result = tryImportRecord(JSON.stringify(zippedBomb), 50);
+    expect(result.kind).toBe('error');
+    if (result.kind === 'error') {
+      expect(result.error).toMatch(/maximum frame count/);
+    }
+    expect(listHeaders()).toEqual([]);
+  });
+
+  it('rejects legacy full imports with dangerous keys or exceeding MAX_IMPORT_FRAMES', () => {
+    const rec = makeRecord();
+    const polluted = JSON.stringify({ version: 1, record: rec }).replace(
+      '"bookmarks":[]',
+      '"bookmarks":[],"__proto__":{"polluted":true}',
+    );
+    const pollutedRes = tryImportRecord(polluted, 50);
+    expect(pollutedRes.kind).toBe('error');
+
+    const overFull = makeRecord();
+    const frame0 = overFull.frames[0]!;
+    overFull.frames = Array.from({ length: MAX_IMPORT_FRAMES + 1 }, () => frame0);
+    const overRes = tryImportRecord(JSON.stringify({ version: 1, record: overFull }), 50);
+    expect(overRes.kind).toBe('error');
+    if (overRes.kind === 'error') {
+      expect(overRes.error).toMatch(/maximum frame count/);
     }
   });
 });

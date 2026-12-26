@@ -345,6 +345,64 @@ describe('replay recorder', () => {
       expect(listHeaders()).toEqual([]);
     });
 
+    it('cancels a pending saveHand timer on discardThisMatch without writing or resurrecting open key', () => {
+      const { startMatch, onDelta, discardThisMatch } = useRecorder.getState();
+      startMatch(init());
+      onDelta([{ t: 'handStarted', seed: 1 }], makeState({ seed: 1 }));
+      onDelta([drawn], resolved({ seed: 1, scoreboard: { 0: 8, 1: -8, 2: 0, 3: 0 } }));
+
+      useRecorder.getState().saveHand(true, 50);
+      discardThisMatch();
+      vi.advanceTimersByTime(0);
+
+      expect(listHeaders()).toEqual([]);
+      expect(localStorage.getItem('mj.replay.v1.open')).toBeNull();
+    });
+
+    it('cancels a pending saveHand timer on finalizeMatch without resurrecting open key or writing abandoned drafts', () => {
+      const { startMatch, onDelta, finalizeMatch } = useRecorder.getState();
+      startMatch(init());
+      onDelta([{ t: 'handStarted', seed: 1 }], makeState({ seed: 1 }));
+      onDelta([drawn], resolved({ seed: 1, scoreboard: { 0: 8, 1: -8, 2: 0, 3: 0 } }));
+
+      // Schedule saveHand, then finalize with autoRecord=false before the timer fires.
+      useRecorder.getState().saveHand(true, 50);
+      finalizeMatch(false, 50);
+      vi.advanceTimersByTime(0);
+
+      expect(listHeaders()).toEqual([]);
+      expect(localStorage.getItem('mj.replay.v1.open')).toBeNull();
+
+      // Also verify finalizeMatch(true) writes once and leaves mj.replay.v1.open cleared after timer flush.
+      startMatch(init());
+      onDelta([{ t: 'handStarted', seed: 2 }], makeState({ seed: 2 }));
+      onDelta([drawn], resolved({ seed: 2, scoreboard: { 0: 12, 1: -12, 2: 0, 3: 0 } }));
+
+      useRecorder.getState().saveHand(true, 50);
+      finalizeMatch(true, 50);
+      expect(localStorage.getItem('mj.replay.v1.open')).toBeNull();
+      const setItem = vi.spyOn(Storage.prototype, 'setItem');
+      vi.advanceTimersByTime(0);
+      expect(setItem).not.toHaveBeenCalled();
+      setItem.mockRestore();
+      expect(localStorage.getItem('mj.replay.v1.open')).toBeNull();
+      expect(saved()).toEqual([[1, 12]]);
+    });
+
+    it('cancels a pending saveHand timer when startMatch begins a new match or draft is replaced', () => {
+      const { startMatch, onDelta } = useRecorder.getState();
+      startMatch(init());
+      onDelta([{ t: 'handStarted', seed: 1 }], makeState({ seed: 1 }));
+      onDelta([drawn], resolved({ seed: 1, scoreboard: { 0: 8, 1: -8, 2: 0, 3: 0 } }));
+
+      useRecorder.getState().saveHand(true, 50);
+      startMatch({ ...init(), matchCode: 'BBBB' });
+      vi.advanceTimersByTime(0);
+
+      expect(listHeaders()).toEqual([]);
+      expect(localStorage.getItem('mj.replay.v1.open')).toBeNull();
+    });
+
     describe('followed by a rematch', () => {
       const rules = { ...emptyState().rules, matchLength: 'east' as const };
       /** The fourth and last dealer of an East match. */

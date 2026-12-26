@@ -552,4 +552,53 @@ describe('useWireRouter', () => {
     expect(activeDvrFrame(rewound).state.turn).toBe(1);
     expect(activeDvrFrame(rewound).turnsBehind).toBe(1);
   });
+
+  it('gates recorderSaveHand to delta and state messages, never calling it on lobby messages', async () => {
+    const origSaveHand = useRecorder.getState().saveHand;
+    const saveHandSpy = vi.fn(origSaveHand);
+    useRecorder.setState({ saveHand: saveHandSpy });
+    try {
+      useGame.setState((s) => ({ settings: { ...s.settings, autoRecordReplays: true } }));
+      const { transport, emit } = createMockTransport();
+      await mount({
+        transport,
+        reconnectInfoRef: {
+          current: { kind: 'online', host: 'https://server.test', code: 'LOBBY' },
+        },
+        lastMeaningfulClaimRef: { current: 0 },
+        claimRaceWindowMs: 4_000,
+        teardown: vi.fn(),
+      });
+
+      const base = emptyState(DEFAULT_RULES);
+      await act(async () => {
+        emit({ t: 'state', state: base, you: 0 });
+      });
+      expect(saveHandSpy).toHaveBeenCalledTimes(1);
+
+      saveHandSpy.mockClear();
+      await act(async () => {
+        emit({
+          t: 'lobby',
+          players: [
+            { playerId: 'p0', displayName: 'Alice', seat: 0, connected: true, isBot: false },
+          ],
+          host: 'p0',
+          rules: DEFAULT_RULES,
+        });
+      });
+      expect(saveHandSpy).not.toHaveBeenCalled();
+
+      await act(async () => {
+        emit({
+          t: 'delta',
+          state: { ...base, phase: 'turn' },
+          events: [{ t: 'handStarted', seed: 1 }],
+        });
+      });
+      expect(saveHandSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      useRecorder.setState({ saveHand: origSaveHand });
+    }
+  });
 });

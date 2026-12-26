@@ -8,8 +8,31 @@ import { REPLAY_MAX_BYTES, cloudReplayUploadSchema } from '@mahjong/protocol';
 import { fromByteArray } from 'base64-js';
 import { gzipSync, strToU8 } from 'fflate';
 import { describe, expect, test, vi } from 'vitest';
+
+const codecSpies = vi.hoisted(() => ({
+  decodeFrameDeltas: vi.fn(),
+  validateCompactFrameStream: vi.fn(),
+  decodeValidatedCompactFrameStream: vi.fn(),
+}));
+
+vi.mock('@mahjong/game-logic', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@mahjong/game-logic')>();
+  codecSpies.decodeFrameDeltas.mockImplementation(actual.decodeFrameDeltas);
+  codecSpies.validateCompactFrameStream.mockImplementation(actual.validateCompactFrameStream);
+  codecSpies.decodeValidatedCompactFrameStream.mockImplementation(
+    actual.decodeValidatedCompactFrameStream,
+  );
+  return {
+    ...actual,
+    decodeFrameDeltas: codecSpies.decodeFrameDeltas,
+    validateCompactFrameStream: codecSpies.validateCompactFrameStream,
+    decodeValidatedCompactFrameStream: codecSpies.decodeValidatedCompactFrameStream,
+  };
+});
+
 import type { Locale } from '../i18n';
 import { REPLAY_MESSAGES } from '../i18n/replay';
+import { deriveBookmarks } from './bookmarks';
 import {
   MAX_SHARED_FRAMES,
   buildRawReplayDownloadUrl,
@@ -26,6 +49,7 @@ import {
   uploadCloudReplay,
 } from './cloud';
 import { buildReplayFixture } from './fixture';
+import { computeVisibleSeqs } from './playback';
 import type { ReplayRecord } from './types';
 import { MAX_UNZIPPED_BYTES, zipFrames } from './zippedFrames';
 
@@ -658,5 +682,130 @@ describe('replay/cloud', () => {
     });
     expect(res.ok).toBe(true);
     expect(captured[0]?.searchParams.get('sort')).toBe('faan');
+  });
+
+  test('decodes delta-v1 payloads in a single pass without calling validateCompactFrameStream or decodeFrameDeltas', () => {
+    const rec = buildReplayFixture({ hands: 1 });
+    const payload = encodeCloudReplayPayload(rec, 'SOLO · 1 hand');
+
+    codecSpies.decodeValidatedCompactFrameStream.mockClear();
+    codecSpies.validateCompactFrameStream.mockClear();
+    codecSpies.decodeFrameDeltas.mockClear();
+
+    const decoded = decodeCloudReplayPayloadResult(payload);
+    expect(decoded.ok).toBe(true);
+    expect(codecSpies.decodeValidatedCompactFrameStream).toHaveBeenCalledTimes(1);
+    expect(codecSpies.validateCompactFrameStream).not.toHaveBeenCalled();
+    expect(codecSpies.decodeFrameDeltas).not.toHaveBeenCalled();
+  });
+
+  test('repairs malformed header: {} and strips player ids so deriveBookmarks never crashes', () => {
+    const rec = buildReplayFixture({ hands: 1 });
+    const deltaPayload = encodeCloudReplayPayload(rec);
+
+    // Malformed empty header on delta-v1
+    const deltaRes = decodeCloudReplayPayloadResult({
+      ...deltaPayload,
+      record: { ...deltaPayload.record, header: {} },
+    });
+    expect(deltaRes.ok).toBe(true);
+    if (deltaRes.ok) {
+      expect(() =>
+        deriveBookmarks(deltaRes.record.frames, deltaRes.record.header.players),
+      ).not.toThrow();
+      expect(deltaRes.record.header.players).toEqual({ 0: null, 1: null, 2: null, 3: null });
+    }
+
+    // Malformed empty header + leaked playerIds on legacy full payload
+    const legacyRes = decodeCloudReplayPayloadResult({
+      version: 1,
+      record: {
+        header: {
+          localPlayerId: 'secret-device',
+          players: { 0: { playerId: 'other-device', displayName: 'Ann', isBot: false } },
+        },
+        frames: rec.frames,
+        bookmarks: [],
+      },
+    });
+    expect(legacyRes.ok).toBe(true);
+    if (legacyRes.ok) {
+      expect(JSON.stringify(legacyRes.record.header)).not.toContain('device');
+      expect(legacyRes.record.header.players[0]).toEqual({ displayName: 'Ann', isBot: false });
+      expect(() =>
+        deriveBookmarks(legacyRes.record.frames, legacyRes.record.header.players),
+      ).not.toThrow();
+      expect(() => computeVisibleSeqs(legacyRes.record.frames)).not.toThrow();
+    }
+  });
+
+  test('rejects malformed legacy full frames, dangerous keys, and frames exceeding maxFrames', () => {
+    const rec = sampleRecord();
+
+    // frames: [{}] must be rejected so computeVisibleSeqs cannot crash
+    expect(
+      decodeCloudReplayPayloadResult({
+        version: 1,
+        record: { header: rec.header, frames: [{}], bookmarks: [] },
+      }).ok,
+    ).toBe(false);
+
+    // Frame with missing state fields
+    expect(
+      decodeCloudReplayPayloadResult({
+        version: 1,
+        record: {
+          header: rec.header,
+          frames: [{ seq: 0, ts: 0, state: { phase: 'turn' }, events: [] }],
+          bookmarks: [],
+        },
+      }).ok,
+    ).toBe(false);
+
+    // Frame with malformed events array
+    expect(
+      decodeCloudReplayPayloadResult({
+        version: 1,
+        record: {
+          header: rec.header,
+          frames: [{ seq: 0, ts: 0, state: emptyState(DEFAULT_RULES), events: [null] }],
+          bookmarks: [],
+        },
+      }).ok,
+    ).toBe(false);
+
+    // Dangerous keys in legacy full payload and in delta-v1 metadata
+    const pollutedLegacy: unknown = JSON.parse(
+      JSON.stringify({ version: 1, record: rec }).replace(
+        '"bookmarks":[]',
+        '"bookmarks":[],"__proto__":{"polluted":true}',
+      ),
+    );
+    expect(decodeCloudReplayPayloadResult(pollutedLegacy).ok).toBe(false);
+
+    const deltaPayload = encodeCloudReplayPayload(rec);
+    const pollutedMeta: unknown = JSON.parse(
+      JSON.stringify(deltaPayload).replace(
+        '"events":[]',
+        '"events":[],"__proto__":{"polluted":true}',
+      ),
+    );
+    expect(decodeCloudReplayPayloadResult(pollutedMeta).ok).toBe(false);
+
+    // Legacy full payload exceeding maxFrames
+    const tooManyFrames = Array.from({ length: 5 }, (_, seq) => ({
+      seq,
+      ts: seq * 100,
+      state: emptyState(DEFAULT_RULES),
+      events: [],
+    }));
+    const overMax = decodeCloudReplayPayloadResult(
+      { version: 1, record: { header: rec.header, frames: tooManyFrames, bookmarks: [] } },
+      4,
+    );
+    expect(overMax.ok).toBe(false);
+    if (!overMax.ok) {
+      expect(overMax.error).toMatch(/maximum frame count/);
+    }
   });
 });
