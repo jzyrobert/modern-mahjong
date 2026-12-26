@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, hermeticTest as test } from './_helpers';
 
 /**
  * End-to-end coverage for Wave 16 features (PR #514):
