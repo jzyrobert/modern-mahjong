@@ -17,6 +17,7 @@ import {
   Platform,
   Pressable,
   type PressableStateCallbackType,
+  Modal as RNModal,
   ScrollView,
   StyleSheet,
   Text,
@@ -39,7 +40,9 @@ import {
 } from '../../state/tutorial';
 import { Tutorial3D, tutorialSceneRects } from '../../three/entry';
 import { useRenderer } from '../../three/renderer';
+import { DialogCard, DialogScrim } from '../DialogScrim';
 import { COLORS } from '../colors';
+import { useDismissLayer } from '../useDismissLayer';
 import { HaloRing, PulseRing, SCRIM_ALPHA, SCRIM_RGB, SpotlightScrim } from './SpotlightScrim';
 import {
   type TargetRect,
@@ -1973,6 +1976,7 @@ function CompletionPrompt({ lesson }: { lesson: Lesson }) {
   const next = nextLesson(tutorialsCompleted);
   const nextTitle = next && read(next.title);
   const done = LESSON_ORDER.filter((id) => tutorialsCompleted.includes(id)).length;
+  const onRequestClose = useDismissLayer(true, transport.playOnAfterLesson);
 
   const opacity = useRef(new Animated.Value(0)).current;
   const slide = useRef(new Animated.Value(8)).current;
@@ -2001,117 +2005,127 @@ function CompletionPrompt({ lesson }: { lesson: Lesson }) {
   };
 
   return (
-    <View
-      style={{
-        position: 'absolute',
-        left: 0,
-        top: 0,
-        right: 0,
-        bottom: 0,
-        zIndex: 1000,
-        backgroundColor: `rgba(${SCRIM_RGB},${SCRIM_ALPHA})`,
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 20,
-      }}
+    <RNModal
+      aria-label={tm.niceWork}
+      visible
+      transparent
+      animationType="none"
+      onRequestClose={onRequestClose}
+      statusBarTranslucent
+      navigationBarTranslucent
     >
-      <Animated.View
-        style={[
-          {
-            width: Math.min(440, window.width - 40),
-            backgroundColor: GLASS_BG,
-            borderRadius: 16,
-            borderWidth: 1,
-            borderColor: GLASS_BORDER,
-            padding: 22,
-            gap: 12,
-            boxShadow: '0 12px 40px rgba(0,0,0,0.35)',
+      <DialogScrim
+        onPress={transport.playOnAfterLesson}
+        style={{
+          flex: 1,
+          backgroundColor: `rgba(${SCRIM_RGB},${SCRIM_ALPHA})`,
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: 20,
+        }}
+      >
+        <Animated.View
+          accessibilityViewIsModal
+          style={{
             opacity,
             transform: [{ translateY: slide }],
-          },
-          webOnly({ backdropFilter: `blur(${GLASS_BLUR_PX}px) saturate(140%)` }),
-        ]}
-      >
-        <Text
-          style={{
-            fontSize: 11,
-            fontWeight: '700',
-            letterSpacing: 2,
-            textTransform: 'uppercase',
-            color: COLORS.gold,
-            fontFamily: BODY_FONT,
           }}
         >
-          {tm.curriculumDone(done, LESSON_ORDER.length)}
-        </Text>
-        <Text
-          accessibilityRole="header"
-          style={{
-            fontSize: 24,
-            lineHeight: 30,
-            fontWeight: '800',
-            letterSpacing: -0.4,
-            color: TEXT_PRIMARY,
-            fontFamily: TITLE_FONT,
-          }}
-        >
-          {tm.niceWork}
-        </Text>
-        <Text
-          style={{
-            fontSize: 14,
-            lineHeight: 21,
-            color: 'rgba(255,255,255,0.78)',
-            fontFamily: BODY_FONT,
-          }}
-        >
-          {next ? tm.finished(read(lesson.title)) : tm.finishedAll}
-        </Text>
-        <View style={{ gap: 8, marginTop: 4 }}>
-          {nextTitle ? (
-            <PrimaryButton
-              label={tm.nextLesson(nextTitle)}
-              accessibilityLabel={tm.startNextLesson(nextTitle)}
-              onPress={onNextLesson}
-              stretch
-            />
-          ) : null}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={tm.continuePlaying}
-            onPress={transport.playOnAfterLesson}
-            style={(s: HoverState) => ({
-              minHeight: 44,
-              paddingHorizontal: 18,
-              borderRadius: 12,
-              alignItems: 'center',
-              justifyContent: 'center',
+          <DialogCard
+            style={{
+              width: Math.min(440, window.width - 40),
+              backgroundColor: GLASS_BG,
+              borderRadius: 16,
               borderWidth: 1,
-              borderColor: 'rgba(216,168,90,0.45)',
-              backgroundColor: s.pressed
-                ? 'rgba(255,255,255,0.12)'
-                : s.hovered
-                  ? 'rgba(255,255,255,0.08)'
-                  : 'rgba(255,255,255,0.05)',
-            })}
+              borderColor: GLASS_BORDER,
+              padding: 22,
+              gap: 12,
+              boxShadow: '0 12px 40px rgba(0,0,0,0.35)',
+              ...webOnly({ backdropFilter: `blur(${GLASS_BLUR_PX}px) saturate(140%)` }),
+            }}
           >
             <Text
               style={{
-                fontSize: 14,
-                fontWeight: '800',
-                color: TEXT_PRIMARY,
+                fontSize: 11,
+                fontWeight: '700',
+                letterSpacing: 2,
+                textTransform: 'uppercase',
+                color: COLORS.gold,
                 fontFamily: BODY_FONT,
               }}
             >
-              {tm.continuePlaying}
+              {tm.curriculumDone(done, LESSON_ORDER.length)}
             </Text>
-          </Pressable>
-          <View style={{ alignItems: 'center' }}>
-            <QuietButton label={tm.backToLobby} onPress={onLeaveToLobby} />
-          </View>
-        </View>
-      </Animated.View>
-    </View>
+            <Text
+              accessibilityRole="header"
+              style={{
+                fontSize: 24,
+                lineHeight: 30,
+                fontWeight: '800',
+                letterSpacing: -0.4,
+                color: TEXT_PRIMARY,
+                fontFamily: TITLE_FONT,
+              }}
+            >
+              {tm.niceWork}
+            </Text>
+            <Text
+              style={{
+                fontSize: 14,
+                lineHeight: 21,
+                color: 'rgba(255,255,255,0.78)',
+                fontFamily: BODY_FONT,
+              }}
+            >
+              {next ? tm.finished(read(lesson.title)) : tm.finishedAll}
+            </Text>
+            <View style={{ gap: 8, marginTop: 4 }}>
+              {nextTitle ? (
+                <PrimaryButton
+                  label={tm.nextLesson(nextTitle)}
+                  accessibilityLabel={tm.startNextLesson(nextTitle)}
+                  onPress={onNextLesson}
+                  stretch
+                />
+              ) : null}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={tm.continuePlaying}
+                onPress={transport.playOnAfterLesson}
+                style={(s: HoverState) => ({
+                  minHeight: 44,
+                  paddingHorizontal: 18,
+                  borderRadius: 12,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  borderWidth: 1,
+                  borderColor: 'rgba(216,168,90,0.45)',
+                  backgroundColor: s.pressed
+                    ? 'rgba(255,255,255,0.12)'
+                    : s.hovered
+                      ? 'rgba(255,255,255,0.08)'
+                      : 'rgba(255,255,255,0.05)',
+                })}
+              >
+                <Text
+                  style={{
+                    fontSize: 14,
+                    fontWeight: '800',
+                    color: TEXT_PRIMARY,
+                    fontFamily: BODY_FONT,
+                  }}
+                >
+                  {tm.continuePlaying}
+                </Text>
+              </Pressable>
+              <View style={{ alignItems: 'center' }}>
+                <QuietButton label={tm.backToLobby} onPress={onLeaveToLobby} />
+              </View>
+            </View>
+          </DialogCard>
+        </Animated.View>
+      </DialogScrim>
+    </RNModal>
   );
 }
 
