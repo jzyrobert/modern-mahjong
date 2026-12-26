@@ -1,7 +1,11 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { useTransport } from '../../net/transport-context';
-import { type SoloSnapshot, readUnfinishedSolo } from '../../state/solo-persist';
+import {
+  type SoloSnapshot,
+  readUnfinishedSolo,
+  subscribeSoloSnapshot,
+} from '../../state/solo-persist';
 
 /**
  * Goes back into the solo match that was open when the app was closed, or null
@@ -11,6 +15,13 @@ import { type SoloSnapshot, readUnfinishedSolo } from '../../state/solo-persist'
 export function useResumeMatch(): (() => void) | null {
   const { joinSoloResume } = useTransport();
   const [saved, setSaved] = useState<SoloSnapshot | null>(null);
-  useFocusEffect(useCallback(() => setSaved(readUnfinishedSolo()), []));
+  useFocusEffect(
+    useCallback(() => {
+      setSaved(readUnfinishedSolo());
+      return subscribeSoloSnapshot(() => {
+        setSaved(readUnfinishedSolo());
+      });
+    }, []),
+  );
   return saved && (() => joinSoloResume(saved));
 }
