@@ -35,7 +35,13 @@ function takeFocus(el: HTMLElement | null): boolean {
 export function enterDialog(dialog: HTMLElement): () => void {
   const opener = focusedControl();
   if (!opener?.closest(IN_DIALOG)) fallback = opener;
-  takeFocus(dialog.querySelector<HTMLElement>('[tabindex="0"]'));
+  const preferred = dialog.querySelector<HTMLElement>('[data-autofocus="true"]');
+  if (!(preferred && takeFocus(preferred))) {
+    takeFocus(
+      preferred?.querySelector<HTMLElement>('[tabindex="0"]') ??
+        dialog.querySelector<HTMLElement>('[tabindex="0"]'),
+    );
+  }
   return () => {
     // A dialog opened from this one has it, or is moving it from one control to the next.
     const openerIsOpen = opener?.isConnected && opener.closest(IN_DIALOG);

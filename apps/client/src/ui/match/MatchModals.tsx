@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Platform } from 'react-native';
 import { useGame } from '../../state/game';
 import { resolveRenderer } from '../../three/renderer';
+import { isDialogOpen } from '../useDismissLayer';
 import { GameLog } from './GameLog';
 import { MenuSheet } from './MenuSheet';
 import { MenuSidePanel } from './MenuSidePanel';
@@ -82,18 +83,21 @@ export function MatchModals({
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   // Web hotkey: `?` toggles the keyboard-shortcuts dialog (ignored while
-  // typing in any input/textarea/contentEditable).
+  // typing in any input/textarea/contentEditable, repeating, or when another
+  // dialog is open).
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (matchShortcutAction(e) === 'toggle-shortcuts') {
+        if (e.repeat) return;
+        if (!shortcutsOpen && isDialogOpen()) return;
         e.preventDefault();
         setShortcutsOpen((v) => !v);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [shortcutsOpen]);
 
   return (
     <>
@@ -111,7 +115,6 @@ export function MatchModals({
         theme={resolvedTheme}
       />
       <SettingsPanel open={settingsOpen} onClose={() => setSettingsOpen(false)} />
-      <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       <GameLog
         open={logOpen}
         onClose={() => setLogOpen(false)}
@@ -134,6 +137,7 @@ export function MatchModals({
         mySeat={mySeat}
         theme={resolvedTheme}
       />
+      <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
     </>
   );
 }
