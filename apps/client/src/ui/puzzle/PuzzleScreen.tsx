@@ -21,7 +21,7 @@ import { MENU, TYPE, webStyle } from '../menu/theme';
 import { ClaimChallenge } from './ClaimChallenge';
 import { DiscardChallenge } from './DiscardChallenge';
 import { ModeChip, PuzzleModes } from './PuzzleModes';
-import { PuzzleAnnouncerContext } from './PuzzleResult';
+import { PuzzleAnnouncerContext, PuzzleDateContext } from './PuzzleResult';
 import { ScoreQuizCard } from './ScoreQuizCard';
 import { WaitChallenge } from './WaitChallenge';
 import { drillSeedKey, formatDrillCategory } from './drillHelpers';
@@ -151,9 +151,14 @@ export function PuzzleScreen({ initialMode, initialCategory }: PuzzleStart) {
     mode === 'daily-claim' ||
     mode === 'daily-score';
   const drill = mode === 'skill-drills';
+  const solveKey = `${mode}-${date}-${attempt}-${drillIndex}`;
+  const solvedKeyRef = useRef<string | null>(null);
   const actions = {
     daily,
+    date,
     onSolve: () => {
+      if (solvedKeyRef.current === solveKey) return;
+      solvedKeyRef.current = solveKey;
       if (daily) markDailySolved(date, mode);
       else if (drill) markDrillSolved(category);
     },
@@ -165,79 +170,85 @@ export function PuzzleScreen({ initialMode, initialCategory }: PuzzleStart) {
   };
   return (
     <PuzzleAnnouncerContext.Provider value={announcer}>
-      <View
-        style={{ flex: 1, backgroundColor: MENU.void0, ...webStyle({ overflow: 'clip' }) }}
-        testID="puzzle-screen"
-      >
-        <LobbyBackdrop scene={false} backs={false} glow={{ x: 0.5, y: 0.24 }} />
-        <LiveRegion testID="puzzle-verdict-announcer" live="polite" message={verdictAnnouncement} />
-        <LiveRegion testID="puzzle-sweep-announcer" live="polite" message={sweepAnnouncement} />
-        <SafeAreaView style={{ flex: 1 }}>
-          <ScrollView
-            contentContainerStyle={{
-              padding: compact ? 14 : 28,
-              paddingBottom: 44,
-              gap: compact ? 14 : 22,
-              width: '100%',
-              maxWidth: 1000,
-              alignSelf: 'center',
-            }}
-          >
-            <PuzzleModes dateKey={date} mode={mode} onChange={changeMode} />
-            <Main style={{ gap: compact ? 14 : 22 }}>
-              {drill ? (
-                <View testID="drill-category-picker" style={{ gap: 8 }}>
-                  <View
-                    accessibilityRole="radiogroup"
-                    accessibilityLabel={t.skillDrillsMode}
-                    style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}
-                  >
-                    {DRILL_CATEGORIES.map((cat) => (
-                      <ModeChip
-                        key={cat.id}
-                        active={category === cat.id}
-                        testID={`drill-category-${cat.id}`}
-                        label={formatDrillCategory(cat.id, locale).title}
-                        count={drillSolvedCount(streak, cat.id)}
-                        onPress={() => {
-                          clearVerdict();
-                          setCategory(cat.id);
-                          setDrillIndex(1);
-                          setAttempt((n) => n + 1);
-                        }}
-                      />
-                    ))}
+      <PuzzleDateContext.Provider value={date}>
+        <View
+          style={{ flex: 1, backgroundColor: MENU.void0, ...webStyle({ overflow: 'clip' }) }}
+          testID="puzzle-screen"
+        >
+          <LobbyBackdrop scene={false} backs={false} glow={{ x: 0.5, y: 0.24 }} />
+          <LiveRegion
+            testID="puzzle-verdict-announcer"
+            live="polite"
+            message={verdictAnnouncement}
+          />
+          <LiveRegion testID="puzzle-sweep-announcer" live="polite" message={sweepAnnouncement} />
+          <SafeAreaView style={{ flex: 1 }}>
+            <ScrollView
+              contentContainerStyle={{
+                padding: compact ? 14 : 28,
+                paddingBottom: 44,
+                gap: compact ? 14 : 22,
+                width: '100%',
+                maxWidth: 1000,
+                alignSelf: 'center',
+              }}
+            >
+              <PuzzleModes dateKey={date} mode={mode} onChange={changeMode} />
+              <Main style={{ gap: compact ? 14 : 22 }}>
+                {drill ? (
+                  <View testID="drill-category-picker" style={{ gap: 8 }}>
+                    <View
+                      accessibilityRole="radiogroup"
+                      accessibilityLabel={t.skillDrillsMode}
+                      style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}
+                    >
+                      {DRILL_CATEGORIES.map((cat) => (
+                        <ModeChip
+                          key={cat.id}
+                          active={category === cat.id}
+                          testID={`drill-category-${cat.id}`}
+                          label={formatDrillCategory(cat.id, locale).title}
+                          count={drillSolvedCount(streak, cat.id)}
+                          onPress={() => {
+                            clearVerdict();
+                            setCategory(cat.id);
+                            setDrillIndex(1);
+                            setAttempt((n) => n + 1);
+                          }}
+                        />
+                      ))}
+                    </View>
+                    <Text style={[TYPE.small, { color: MENU.text2, textAlign: 'center' }]}>
+                      #{drillIndex} · {formatDrillCategory(category, locale).description}
+                    </Text>
                   </View>
-                  <Text style={[TYPE.small, { color: MENU.text2, textAlign: 'center' }]}>
-                    #{drillIndex} · {formatDrillCategory(category, locale).description}
-                  </Text>
+                ) : null}
+                <View
+                  key={`${date}-${attempt}-${drillIndex}`}
+                  testID={
+                    drill
+                      ? 'drill-card'
+                      : puzzle.kind === 'score-faan'
+                        ? 'score-quiz-card'
+                        : undefined
+                  }
+                  style={{ gap: 14 }}
+                >
+                  {puzzle.kind === 'score-faan' ? (
+                    <ScoreQuizCard quiz={puzzle} {...actions} />
+                  ) : puzzle.kind === 'find-waits' ? (
+                    <WaitChallenge puzzle={puzzle} {...actions} />
+                  ) : puzzle.kind === 'claim-or-pass' ? (
+                    <ClaimChallenge puzzle={puzzle} {...actions} />
+                  ) : (
+                    <DiscardChallenge puzzle={puzzle} {...actions} />
+                  )}
                 </View>
-              ) : null}
-              <View
-                key={`${date}-${attempt}-${drillIndex}`}
-                testID={
-                  drill
-                    ? 'drill-card'
-                    : puzzle.kind === 'score-faan'
-                      ? 'score-quiz-card'
-                      : undefined
-                }
-                style={{ gap: 14 }}
-              >
-                {puzzle.kind === 'score-faan' ? (
-                  <ScoreQuizCard quiz={puzzle} {...actions} />
-                ) : puzzle.kind === 'find-waits' ? (
-                  <WaitChallenge puzzle={puzzle} {...actions} />
-                ) : puzzle.kind === 'claim-or-pass' ? (
-                  <ClaimChallenge puzzle={puzzle} {...actions} />
-                ) : (
-                  <DiscardChallenge puzzle={puzzle} {...actions} />
-                )}
-              </View>
-            </Main>
-          </ScrollView>
-        </SafeAreaView>
-      </View>
+              </Main>
+            </ScrollView>
+          </SafeAreaView>
+        </View>
+      </PuzzleDateContext.Provider>
     </PuzzleAnnouncerContext.Provider>
   );
 }

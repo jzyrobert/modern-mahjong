@@ -1,7 +1,12 @@
-import { generateCategoryDrill } from '@mahjong/game-logic';
+import {
+  type BestDiscardPuzzle,
+  generateCategoryDrill,
+  generateTacticalPuzzle,
+} from '@mahjong/game-logic';
 import { type ReactNode, act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Locale } from '../../i18n';
+import { tileCode, tileName } from '../../i18n/tiles';
 import { useGame } from '../../state/game';
 import { DiscardChallenge } from './DiscardChallenge';
 
@@ -125,4 +130,54 @@ describe('DiscardChallenge flush-building faanMin: 3', () => {
       expect(url.searchParams.get('min')).toBeNull();
     },
   );
+});
+
+describe('DiscardChallenge top-candidate ukeire consistency', () => {
+  it('displays true live ukeire matching DiscardComparisonCard for non-min-shanten top-4 candidates', async () => {
+    let targetPuzzle: BestDiscardPuzzle | null = null;
+    let nonMinCandidate: BestDiscardPuzzle['ranked'][number] | null = null;
+
+    for (let i = 0; i < 60; i++) {
+      const candidatePuzzle = generateTacticalPuzzle(`top4-ukeire-${i}`, { kind: 'best-discard' });
+      const nonMin = candidatePuzzle.ranked
+        .slice(0, 4)
+        .find((r) => r.shanten > candidatePuzzle.shanten && r.ukeire > 0);
+      if (nonMin) {
+        targetPuzzle = candidatePuzzle;
+        nonMinCandidate = nonMin;
+        break;
+      }
+    }
+    expect(targetPuzzle).not.toBeNull();
+    expect(nonMinCandidate).not.toBeNull();
+
+    await act(async () => {
+      root.render(
+        <DiscardChallenge
+          puzzle={targetPuzzle!}
+          daily={false}
+          onSolve={vi.fn()}
+          onNext={vi.fn()}
+        />,
+      );
+    });
+
+    const pickLabel = `Discard ${tileName(nonMinCandidate!.tile, 'en')}`;
+    const pickButton = Array.from(
+      host.querySelectorAll<HTMLElement>('[data-testid="puzzle-hand"] button'),
+    ).find((el) => el.getAttribute('aria-label') === pickLabel);
+    expect(pickButton).toBeDefined();
+
+    await act(async () => {
+      pickButton!.click();
+    });
+
+    const compareCard = host.querySelector<HTMLElement>('[data-testid="puzzle-discard-compare"]');
+    expect(compareCard).not.toBeNull();
+    const code = tileCode(nonMinCandidate!.tile, 'en');
+    // Both DiscardComparisonCard and Top candidates report the exact same positive live ukeire.
+    expect(compareCard?.textContent).toContain(`Live: ${nonMinCandidate!.ukeire}`);
+    expect(host.textContent).toContain(`${code} · ${nonMinCandidate!.ukeire} live`);
+    expect(host.textContent).not.toContain(`${code} · 0 live`);
+  });
 });

@@ -12,6 +12,7 @@ export interface ChallengeActions {
   onNext: () => void;
   onSolve: () => void;
   daily: boolean;
+  date?: string | undefined;
 }
 
 export interface PuzzleAnnouncer {
@@ -24,6 +25,12 @@ export interface PuzzleAnnouncer {
  */
 export const PuzzleAnnouncerContext = createContext<PuzzleAnnouncer | null>(null);
 
+/**
+ * Provided by `PuzzleScreen` so `PuzzleResult` evaluates daily sweep state
+ * against `usePuzzleDate()` instead of calling `todayDateKey()` inline.
+ */
+export const PuzzleDateContext = createContext<string | null>(null);
+
 export function PuzzleResult({
   correct,
   close = false,
@@ -31,6 +38,7 @@ export function PuzzleResult({
   children,
   calculatorPath,
   daily,
+  date,
   drill = false,
   onNext,
 }: {
@@ -41,15 +49,18 @@ export function PuzzleResult({
   /** `/calculator?h=...` link reproducing this hand under the puzzle's own rules. */
   calculatorPath: string;
   daily: boolean;
+  date?: string | undefined;
   drill?: boolean;
   onNext: () => void;
 }) {
   const { t } = useI18n();
   const router = useRouter();
   const announcer = useContext(PuzzleAnnouncerContext);
+  const contextDate = useContext(PuzzleDateContext);
+  const activeDate = date ?? contextDate ?? todayDateKey();
   const sweep = usePuzzleStreak(
     ({ streak }) =>
-      streak.lastSolvedDate === todayDateKey() && streak.solvedModes?.length === DAILY_MODES.length,
+      streak.lastSolvedDate === activeDate && streak.solvedModes?.length === DAILY_MODES.length,
   );
   const verdictLabel = correct ? t.compareOptimalLabel : close ? t.puzzleClose : t.puzzleMissed;
   const dailyBadge =

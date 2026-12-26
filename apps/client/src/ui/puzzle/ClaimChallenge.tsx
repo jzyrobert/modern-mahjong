@@ -15,12 +15,13 @@ import { ClaimComparisonCard } from '../replay/ClaimComparisonCard';
 import { buildPuzzleClaimComparison } from '../replay/claimCompareHelpers';
 import { type ChallengeActions, PuzzleResult } from './PuzzleResult';
 import { AnswerButton, PuzzleTable, TileRack } from './PuzzleTable';
-import { gradeClaimChoice, localizeClaimComparison } from './claimPuzzleHelpers';
+import { gradeClaimChoice } from './claimPuzzleHelpers';
 import { formatDrillCategory } from './drillHelpers';
 
 export function ClaimChallenge({
   puzzle,
   daily,
+  date,
   onNext,
   onSolve,
 }: ChallengeActions & { puzzle: ClaimOrPassPuzzle | YakuhaiTimingDrill }) {
@@ -138,6 +139,7 @@ export function ClaimChallenge({
             rules: puzzle.rules,
           })}
           daily={daily}
+          date={date}
           drill={drill}
           onNext={onNext}
         >
@@ -151,7 +153,7 @@ export function ClaimChallenge({
           </Text>
           {comparison ? (
             <ClaimComparisonCard
-              comparison={localizeClaimComparison(comparison, locale)}
+              comparison={comparison}
               chosenLabel={t.compareYourPickLabel}
               testID="puzzle-claim-compare"
             />

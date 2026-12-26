@@ -31,6 +31,18 @@ const VALID_DRILL_IDS = new Set<string>(DRILL_CATEGORIES.map((c) => c.id));
 
 const STORAGE_KEY = 'mj.puzzle-streak.v1';
 const MAX_SOLVED_HISTORY = 90;
+const DATE_KEY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+function isValidDateKey(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const match = DATE_KEY_RE.exec(value);
+  if (!match) return false;
+  const y = Number(match[1]);
+  const m = Number(match[2]);
+  const d = Number(match[3]);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
 
 /** Local calendar date key (`YYYY-MM-DD`) so daily puzzles roll over at local midnight. */
 export function todayDateKey(now: Date = new Date()): string {
@@ -42,7 +54,8 @@ export function todayDateKey(now: Date = new Date()): string {
 
 /** Return the `YYYY-MM-DD` date key immediately preceding `dateKey`. */
 export function previousDateKey(dateKey: string): string {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
+  if (!isValidDateKey(dateKey)) return '';
+  const match = DATE_KEY_RE.exec(dateKey);
   if (!match) return '';
   const dt = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
   dt.setUTCDate(dt.getUTCDate() - 1);
@@ -55,22 +68,35 @@ export function previousDateKey(dateKey: string): string {
 /**
  * Record a solved daily puzzle for `dateKey`. Idempotent when `dateKey` is
  * already recorded; extends `currentStreak` when `lastSolvedDate` is yesterday,
- * otherwise starts a fresh streak of 1.
+ * preserves a newer `lastSolvedDate` on westward timezone travel, and otherwise
+ * starts a fresh streak of 1.
  */
 export function recordDailyPuzzleSolve(
   prev: PuzzleStreakState,
   dateKey: string,
   mode?: DailyMode,
 ): PuzzleStreakState {
+  if (!isValidDateKey(dateKey)) return prev;
   if (prev.solvedDates.includes(dateKey)) {
     if (!mode || dateKey !== prev.lastSolvedDate || prev.solvedModes?.includes(mode)) return prev;
     return { ...prev, solvedModes: [...(prev.solvedModes ?? []), mode] };
+  }
+  if (prev.lastSolvedDate !== null && dateKey < prev.lastSolvedDate) {
+    if (prev.solvedDates.length >= MAX_SOLVED_HISTORY && dateKey < prev.solvedDates[0]!) {
+      return prev;
+    }
+    const solvedDates = [...prev.solvedDates, dateKey].sort().slice(-MAX_SOLVED_HISTORY);
+    return {
+      ...prev,
+      totalSolved: prev.totalSolved + 1,
+      solvedDates,
+    };
   }
   const isConsecutive =
     prev.lastSolvedDate !== null && prev.lastSolvedDate === previousDateKey(dateKey);
   const currentStreak = isConsecutive ? prev.currentStreak + 1 : 1;
   const bestStreak = Math.max(prev.bestStreak, currentStreak);
-  const solvedDates = [...prev.solvedDates, dateKey].slice(-MAX_SOLVED_HISTORY);
+  const solvedDates = [...prev.solvedDates, dateKey].sort().slice(-MAX_SOLVED_HISTORY);
   return {
     currentStreak,
     bestStreak,
@@ -117,30 +143,55 @@ export function loadPuzzleStreak(): PuzzleStreakState {
   try {
     const raw = safeStorage.getItem(STORAGE_KEY);
     if (!raw) return EMPTY_PUZZLE_STREAK;
-    const parsed = JSON.parse(raw) as Partial<PuzzleStreakState>;
+    const parsedRaw: unknown = JSON.parse(raw);
+    if (!parsedRaw || typeof parsedRaw !== 'object' || Array.isArray(parsedRaw)) {
+      return EMPTY_PUZZLE_STREAK;
+    }
+    const parsed = parsedRaw as Partial<PuzzleStreakState>;
     const solvedDates = Array.isArray(parsed.solvedDates)
-      ? parsed.solvedDates
-          .filter((d): d is string => typeof d === 'string')
+      ? Array.from(new Set(parsed.solvedDates.filter(isValidDateKey)))
+          .sort()
           .slice(-MAX_SOLVED_HISTORY)
       : [];
+    const currentStreak =
+      typeof parsed.currentStreak === 'number' &&
+      Number.isFinite(parsed.currentStreak) &&
+      parsed.currentStreak >= 0
+        ? Math.floor(parsed.currentStreak)
+        : 0;
+    const rawBestStreak =
+      typeof parsed.bestStreak === 'number' &&
+      Number.isFinite(parsed.bestStreak) &&
+      parsed.bestStreak >= 0
+        ? Math.floor(parsed.bestStreak)
+        : 0;
+    const bestStreak = Math.max(rawBestStreak, currentStreak);
+    const rawTotalSolved =
+      typeof parsed.totalSolved === 'number' &&
+      Number.isFinite(parsed.totalSolved) &&
+      parsed.totalSolved >= 0
+        ? Math.floor(parsed.totalSolved)
+        : solvedDates.length;
+    const totalSolved = Math.max(rawTotalSolved, solvedDates.length);
+    const validLast = isValidDateKey(parsed.lastSolvedDate) ? parsed.lastSolvedDate : null;
+    const latestSolved = solvedDates.length > 0 ? solvedDates[solvedDates.length - 1]! : null;
+    const lastSolvedDate =
+      validLast !== null && (latestSolved === null || validLast >= latestSolved)
+        ? validLast
+        : latestSolved;
+    const preserveModes = lastSolvedDate !== null && lastSolvedDate === validLast;
+    const solvedModes = preserveModes
+      ? DAILY_MODES.filter(
+          (mode) => Array.isArray(parsed.solvedModes) && parsed.solvedModes.includes(mode),
+        )
+      : [];
     return {
-      currentStreak:
-        typeof parsed.currentStreak === 'number' && parsed.currentStreak >= 0
-          ? Math.floor(parsed.currentStreak)
-          : 0,
-      bestStreak:
-        typeof parsed.bestStreak === 'number' && parsed.bestStreak >= 0
-          ? Math.floor(parsed.bestStreak)
-          : 0,
-      totalSolved:
-        typeof parsed.totalSolved === 'number' && parsed.totalSolved >= 0
-          ? Math.floor(parsed.totalSolved)
-          : solvedDates.length,
-      lastSolvedDate: typeof parsed.lastSolvedDate === 'string' ? parsed.lastSolvedDate : null,
+      currentStreak,
+      bestStreak,
+      totalSolved,
+      lastSolvedDate,
       solvedDates,
-      solvedModes: DAILY_MODES.filter(
-        (mode) => Array.isArray(parsed.solvedModes) && parsed.solvedModes.includes(mode),
-      ),
+      solvedModes,
       drillCounts: sanitizeDrillCounts(parsed.drillCounts),
     };
   } catch {

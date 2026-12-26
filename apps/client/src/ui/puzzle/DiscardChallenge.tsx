@@ -23,6 +23,7 @@ export function DiscardChallenge({
   onNext,
   onSolve,
   daily,
+  date,
 }: ChallengeActions & { puzzle: BestDiscardPuzzle | DiscardDrill }) {
   const { t, locale } = useI18n();
   const width = useWindowDimensions().width;
@@ -149,6 +150,7 @@ export function DiscardChallenge({
             ...(flushRules ? { rules: flushRules } : {}),
           })}
           daily={daily}
+          date={date}
           drill={!!drill}
           onNext={onNext}
         >

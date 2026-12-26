@@ -7,7 +7,7 @@ import {
   type WaitReadingDrill,
   faceKey,
 } from '@mahjong/game-logic';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Text, View, useWindowDimensions } from 'react-native';
 import { useI18n } from '../../i18n';
 import { Tile } from '../Tile';
@@ -36,12 +36,14 @@ export function WaitChallenge({
   puzzle,
   onSolve,
   daily,
+  date,
   onNext,
 }: ChallengeActions & { puzzle: FindWaitsPuzzle | WaitReadingDrill }) {
   const { t, m, locale } = useI18n();
   const wide = useWindowDimensions().width >= 900;
   const [selected, setSelected] = useState<number[]>([]);
   const [submitted, setSubmitted] = useState(false);
+  const submittedRef = useRef(false);
   const expected = new Set(puzzle.waits.map(faceKey));
   const correct = expected.size === selected.length && selected.every((k) => expected.has(k));
   const drill = 'category' in puzzle;
@@ -90,6 +92,7 @@ export function WaitChallenge({
               submitted={submitted}
               expected={expected}
               onPick={(tile) => {
+                if (submitted || submittedRef.current) return;
                 const fk = faceKey(tile);
                 setSelected((prev) =>
                   prev.includes(fk) ? prev.filter((key) => key !== fk) : [...prev, fk],
@@ -109,6 +112,7 @@ export function WaitChallenge({
               : `${t.calcWaitsLabel} ${expected.size} · ${puzzle.ukeire} ${t.puzzleLive}`
           }
           daily={daily}
+          date={date}
           drill={drill}
           onNext={onNext}
           calculatorPath={buildCalculatorPathFromHand({ concealed: puzzle.hand })}
@@ -125,6 +129,8 @@ export function WaitChallenge({
           style={{ width: '100%', maxWidth: 430, alignSelf: 'center' }}
           disabled={!selected.length}
           onPress={() => {
+            if (submitted || submittedRef.current) return;
+            submittedRef.current = true;
             setSubmitted(true);
             if (correct) onSolve();
           }}

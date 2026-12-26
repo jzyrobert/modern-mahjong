@@ -1,13 +1,19 @@
-import { faceKey, generateTacticalPuzzle } from '@mahjong/game-logic';
+import { faceKey, generateCategoryDrill, generateTacticalPuzzle } from '@mahjong/game-logic';
 import { type ReactNode, act } from 'react';
 import { AppState } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { tileName } from '../../i18n/tiles';
 import { useGame } from '../../state/game';
-import { EMPTY_PUZZLE_STREAK, todayDateKey, usePuzzleStreak } from '../../state/puzzle-streak';
+import {
+  EMPTY_PUZZLE_STREAK,
+  drillSolvedCount,
+  todayDateKey,
+  usePuzzleStreak,
+} from '../../state/puzzle-streak';
 import { DailyResults } from './DailyResults';
 import { PuzzleResult } from './PuzzleResult';
 import { PuzzleScreen, usePuzzleDate } from './PuzzleScreen';
+import { drillSeedKey } from './drillHelpers';
 
 const mockClipboard = vi.hoisted(() => ({
   setStringAsync: vi.fn(),
@@ -356,5 +362,125 @@ describe('puzzle persistent live regions', () => {
 
     expect(host.querySelector('[data-testid="puzzle-verdict-announcer"]')).toBe(verdictRegion);
     expect(verdictRegion?.textContent?.length).toBeGreaterThan(0);
+  });
+});
+
+describe('PuzzleScreen double-submit guard and midnight rollover date consistency', () => {
+  it('prevents rapid synchronous double-taps from double-incrementing Skill Drill counts', async () => {
+    vi.setSystemTime(new Date(2026, 5, 15, 12, 0, 0, 0));
+    const date = todayDateKey();
+    const drill = generateCategoryDrill('flush-building', drillSeedKey(date, 1));
+    const bestLabel = `Discard ${tileName(drill.optimalTiles[0]!, 'en')}`;
+
+    await act(async () => {
+      root.render(<PuzzleScreen initialMode="skill-drills" initialCategory="flush-building" />);
+    });
+
+    const bestButton = Array.from(
+      host.querySelectorAll<HTMLElement>('[data-testid="puzzle-hand"] button'),
+    ).find((el) => el.getAttribute('aria-label') === bestLabel);
+    expect(bestButton).toBeDefined();
+
+    // Two synchronous clicks in the same turn before React re-renders.
+    await act(async () => {
+      bestButton!.click();
+      bestButton!.click();
+    });
+
+    expect(drillSolvedCount(usePuzzleStreak.getState().streak, 'flush-building')).toBe(1);
+
+    // Advancing to drill #2 allows the next solve to increment cleanly to 2.
+    const nextBtn = host.querySelector<HTMLElement>('[data-testid="drill-next-button"]');
+    expect(nextBtn).not.toBeNull();
+    await act(async () => {
+      nextBtn!.click();
+    });
+
+    const drill2 = generateCategoryDrill('flush-building', drillSeedKey(date, 2));
+    const bestLabel2 = `Discard ${tileName(drill2.optimalTiles[0]!, 'en')}`;
+    const bestButton2 = Array.from(
+      host.querySelectorAll<HTMLElement>('[data-testid="puzzle-hand"] button'),
+    ).find((el) => el.getAttribute('aria-label') === bestLabel2);
+    expect(bestButton2).toBeDefined();
+
+    await act(async () => {
+      bestButton2!.click();
+    });
+
+    expect(drillSolvedCount(usePuzzleStreak.getState().streak, 'flush-building')).toBe(2);
+  });
+
+  it('uses PuzzleScreen date in PuzzleResult so midnight rollover buffers do not drop the 4/4 Daily Sweep badge', async () => {
+    // Open PuzzleScreen 1 second before midnight on 2026-06-15 with 3/4 dailies done.
+    vi.setSystemTime(new Date(2026, 5, 15, 23, 59, 59, 0));
+    const prevDate = todayDateKey();
+    expect(prevDate).toBe('2026-06-15');
+    usePuzzleStreak.setState({
+      streak: {
+        ...EMPTY_PUZZLE_STREAK,
+        currentStreak: 1,
+        bestStreak: 1,
+        totalSolved: 1,
+        lastSolvedDate: prevDate,
+        solvedDates: [prevDate],
+        solvedModes: ['daily-waits', 'daily-claim', 'daily-score'],
+      },
+    });
+
+    await act(async () => {
+      root.render(<PuzzleScreen initialMode="daily-discard" initialCategory="flush-building" />);
+    });
+
+    // Advance clock to 00:00:00.500 on 2026-06-16 (inside the +1000ms midnight buffer:
+    // todayDateKey() is now 2026-06-16, while PuzzleScreen's usePuzzleDate() is still 2026-06-15).
+    vi.setSystemTime(new Date(2026, 5, 16, 0, 0, 0, 500));
+    expect(todayDateKey()).toBe('2026-06-16');
+
+    const puzzle = generateTacticalPuzzle(`${prevDate}:discard`, { kind: 'best-discard' });
+    const bestLabel = `Discard ${tileName(puzzle.optimalTiles[0]!, 'en')}`;
+    const bestButton = Array.from(
+      host.querySelectorAll<HTMLElement>('[data-testid="puzzle-hand"] button'),
+    ).find((el) => el.getAttribute('aria-label') === bestLabel);
+    expect(bestButton).toBeDefined();
+
+    await act(async () => {
+      bestButton!.click();
+    });
+
+    const resultCard = host.querySelector<HTMLElement>('[data-testid="puzzle-result"]');
+    expect(resultCard).not.toBeNull();
+    expect(resultCard?.textContent).toContain('Daily Sweep · 4/4');
+  });
+
+  it('respects explicit date prop on standalone PuzzleResult even after midnight rollover', async () => {
+    vi.setSystemTime(new Date(2026, 5, 16, 0, 0, 5, 0));
+    usePuzzleStreak.setState({
+      streak: {
+        ...EMPTY_PUZZLE_STREAK,
+        currentStreak: 1,
+        bestStreak: 1,
+        totalSolved: 1,
+        lastSolvedDate: '2026-06-15',
+        solvedDates: ['2026-06-15'],
+        solvedModes: ['daily-discard', 'daily-waits', 'daily-claim', 'daily-score'],
+      },
+    });
+
+    await act(async () => {
+      root.render(
+        <PuzzleResult
+          correct
+          summary="Swept"
+          calculatorPath="/calculator?h=123m"
+          daily
+          date="2026-06-15"
+          onNext={vi.fn()}
+        />,
+      );
+    });
+
+    expect(host.querySelector('[data-testid="puzzle-result"]')?.textContent).toContain(
+      'Daily Sweep · 4/4',
+    );
   });
 });
