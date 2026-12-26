@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from 'react';
+import { Component, type ErrorInfo, type ReactNode, useState } from 'react';
 import { Platform, Pressable, Text, View, useWindowDimensions } from 'react-native';
 import { LOCALE_OPTIONS, type Locale, TERMINOLOGIES, type Terminology, useI18n } from '../../i18n';
 import {
@@ -63,6 +63,7 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
   // gap for height (170 px + a 2.3:1 fov cap in `previewConfig`).
   const shortSheet = height < 520;
   const previewHeight = shortSheet ? 170 : isDesktop ? 236 : 206;
+  const staticPreview = <StaticPreview felt={settings.felt} tileBack={settings.tileBack} />;
 
   return (
     <Modal
@@ -83,15 +84,17 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
         }}
       >
         {live3D && SettingsPreview3D ? (
-          <SettingsPreview3D
-            felt={settings.felt}
-            tileBack={settings.tileBack}
-            tileAssist={settings.tileAssist}
-            height={previewHeight}
-            fallback={<StaticPreview felt={settings.felt} tileBack={settings.tileBack} />}
-          />
+          <Preview3DErrorBoundary fallback={staticPreview}>
+            <SettingsPreview3D
+              felt={settings.felt}
+              tileBack={settings.tileBack}
+              tileAssist={settings.tileAssist}
+              height={previewHeight}
+              fallback={staticPreview}
+            />
+          </Preview3DErrorBoundary>
         ) : (
-          <StaticPreview felt={settings.felt} tileBack={settings.tileBack} />
+          staticPreview
         )}
 
         <Section
@@ -669,6 +672,26 @@ function ToggleRow({ label, hint, value, onChange, testID }: ToggleRowProps) {
       />
     </View>
   );
+}
+
+class Preview3DErrorBoundary extends Component<
+  { fallback: ReactNode; children: ReactNode },
+  { hasError: boolean }
+> {
+  override state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  override componentDidCatch(error: Error, info: ErrorInfo): void {
+    console.warn('SettingsPreview3D failed; rendering static preview:', error, info.componentStack);
+  }
+
+  override render(): ReactNode {
+    if (this.state.hasError) return this.props.fallback;
+    return this.props.children;
+  }
 }
 
 /**

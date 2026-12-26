@@ -3,7 +3,16 @@ import type { Tile as MTile } from '@mahjong/game-logic';
 import type { CloudReplayListItem } from '@mahjong/protocol';
 import * as Clipboard from 'expo-clipboard';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Component,
+  type ErrorInfo,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   Platform,
   Pressable,
@@ -962,6 +971,7 @@ function EmptyState({ onImport }: { onImport: () => void }) {
   // × 8.6 ≈ 500 px) — at 44 px the seven tiles read as a 380 px strip
   // adrift in the card (round-5 menu critic: "small and aliased").
   const tileWidth = wide ? WIDE_TILE_W : Math.max(30, Math.min(44, Math.floor((width - 80) / 8.6)));
+  const shelfFallback = <ShelfIllustration tileWidth={tileWidth} />;
   return (
     <GlassCard
       hover={false}
@@ -980,9 +990,11 @@ function EmptyState({ onImport }: { onImport: () => void }) {
       }}
     >
       {shelf3d && ReplayShelf3D ? (
-        <ReplayShelf3D tileWidth={tileWidth} />
+        <Shelf3DErrorBoundary fallback={shelfFallback}>
+          <ReplayShelf3D tileWidth={tileWidth} />
+        </Shelf3DErrorBoundary>
       ) : (
-        <ShelfIllustration tileWidth={tileWidth} />
+        shelfFallback
       )}
       <Text style={{ fontSize: wide ? 18 : 16, fontWeight: '800', color: MENU.text }}>
         {r.emptyTitle}
@@ -998,6 +1010,26 @@ function EmptyState({ onImport }: { onImport: () => void }) {
 // Placeholder for face-down tiles — only the back skin paints.
 const SHELF_BACK: MTile = { kind: 'suit', suit: 'man', rank: 1, copy: 0 };
 const SHELF_WINDS = ['東', '南', '西'] as const;
+
+class Shelf3DErrorBoundary extends Component<
+  { fallback: ReactNode; children: ReactNode },
+  { hasError: boolean }
+> {
+  override state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  override componentDidCatch(error: Error, info: ErrorInfo): void {
+    console.warn('ReplayShelf3D failed; rendering shelf illustration:', error, info.componentStack);
+  }
+
+  override render(): ReactNode {
+    if (this.state.hasError) return this.props.fallback;
+    return this.props.children;
+  }
+}
 
 /**
  * The "empty shelf": a shallow arc of seven tiles resting on a soft
