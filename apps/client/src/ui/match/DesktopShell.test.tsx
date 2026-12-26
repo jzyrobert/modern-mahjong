@@ -24,7 +24,23 @@ vi.mock('./DesktopTable', () => ({
   DesktopTable: () => <div data-testid="mock-desktop-table" />,
 }));
 vi.mock('./DrawTileOverlay', () => ({ DrawTileOverlay: () => null }));
-vi.mock('./GameStatusBar', () => ({ GameStatusBar: () => null }));
+vi.mock('./GameStatusBar', () => ({
+  GameStatusBar: ({
+    isMyTurn,
+    turnCountdown,
+  }: {
+    isMyTurn: boolean;
+    turnCountdown?: number | null;
+  }) => (
+    <div
+      data-testid="mock-game-status-bar"
+      data-my-turn={String(isMyTurn)}
+      data-turn-countdown={
+        turnCountdown === null || turnCountdown === undefined ? 'null' : String(turnCountdown)
+      }
+    />
+  ),
+}));
 vi.mock('./MatchModals', () => ({ MatchModals: () => null }));
 vi.mock('./SelfDrawActions', () => ({ SelfDrawActions: () => null }));
 vi.mock('./TopBar', () => ({ TopBar: () => null }));
@@ -56,7 +72,10 @@ describe('DesktopShell ResultPanel focus containment', () => {
     vi.unstubAllGlobals();
   });
 
-  const renderShell = async (state: GameState) => {
+  const renderShell = async (
+    state: GameState,
+    overrides: { myTurn?: boolean; turnCountdown?: number | null } = {},
+  ) => {
     await act(async () => {
       root.render(
         <DesktopShell
@@ -65,7 +84,7 @@ describe('DesktopShell ResultPanel focus containment', () => {
           lobby={null}
           matchCode="SOLO"
           isHost
-          myTurn={false}
+          myTurn={overrides.myTurn ?? false}
           needsDraw={false}
           canTsumo={false}
           tsumoFaan={null}
@@ -75,7 +94,7 @@ describe('DesktopShell ResultPanel focus containment', () => {
           nextDrawerSeat={null}
           aboutToDraw={false}
           drawCountdown={null}
-          turnCountdown={null}
+          turnCountdown={overrides.turnCountdown ?? null}
           latestDiscardId={null}
           userName="You"
           userWindGlyph="東"
@@ -140,5 +159,24 @@ describe('DesktopShell ResultPanel focus containment', () => {
     expect(backdrop?.contains(table)).toBe(true);
     expect(backdrop?.contains(result)).toBe(false);
     expect(backdrop?.contains(banner)).toBe(false);
+  });
+
+  it('passes turnCountdown to GameStatusBar only during the local player turn', async () => {
+    const turnState = { ...emptyState(), phase: 'turn' as const };
+    const statusBar = () => host.querySelector<HTMLElement>('[data-testid="mock-game-status-bar"]');
+
+    await renderShell(turnState, { myTurn: true, turnCountdown: 12 });
+    expect(statusBar()?.getAttribute('data-my-turn')).toBe('true');
+    expect(statusBar()?.getAttribute('data-turn-countdown')).toBe('12');
+
+    await renderShell(turnState, { myTurn: true, turnCountdown: 0 });
+    expect(statusBar()?.getAttribute('data-turn-countdown')).toBe('0');
+
+    await renderShell(turnState, { myTurn: true, turnCountdown: null });
+    expect(statusBar()?.getAttribute('data-turn-countdown')).toBe('null');
+
+    await renderShell(turnState, { myTurn: false, turnCountdown: 12 });
+    expect(statusBar()?.getAttribute('data-my-turn')).toBe('false');
+    expect(statusBar()?.getAttribute('data-turn-countdown')).toBe('null');
   });
 });

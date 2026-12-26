@@ -134,6 +134,7 @@ export class MatchRoom extends Server {
   private session = new MatchSession();
   private lastSummaryJSON: string | null = null;
   private lastSummarySentAt = 0;
+  private mayBeRegisteredInLobby = false;
   private lobbyRetry: LobbyRetry | null = null;
   private hasStoredSnapshot = false;
   private lastPersistedRevision = -1;
@@ -225,7 +226,11 @@ export class MatchRoom extends Server {
     });
     if (snap || live.length > 0) {
       const outs = this.session.reconcileConnections(live);
-      const forceUnregister = hadConnectedHumanBeforeWake && this.buildLobbySummary() === null;
+      const summaryAfterWake = this.buildLobbySummary();
+      if (snap && (hadConnectedHumanBeforeWake || summaryAfterWake !== null)) {
+        this.mayBeRegisteredInLobby = true;
+      }
+      const forceUnregister = hadConnectedHumanBeforeWake && summaryAfterWake === null;
       await this.dispatch(outs, forceUnregister ? { forceUnregister: true } : undefined);
     }
   }
@@ -354,6 +359,16 @@ export class MatchRoom extends Server {
 
   override async onError(conn: Connection, error: unknown): Promise<void> {
     this.dropSocketBuckets(conn.id);
+    try {
+      conn.setState({} satisfies ConnState);
+    } catch {
+      // Ignore state-clearing errors on an already-errored socket.
+    }
+    try {
+      conn.close(1011, 'socket error');
+    } catch {
+      // Ignore close errors on an already-errored socket.
+    }
     const outs = this.session.detachConnection(conn.id);
     logEvent('warn', 'room_ws_error', {
       room: this.code,
@@ -547,7 +562,8 @@ export class MatchRoom extends Server {
             !this.hasAnyConnection() &&
             (this.hasStoredSnapshot ||
               this.lastSummaryJSON !== null ||
-              this.lobbyRetry?.action === 'unregister')),
+              this.mayBeRegisteredInLobby ||
+              this.lobbyRetry !== null)),
       });
       if (this.isDissolvedAndEmpty()) return;
       await this.reconcileAlarm(lobbyDueAt, {
@@ -931,14 +947,11 @@ export class MatchRoom extends Server {
     const needsUnregister =
       summary === null &&
       (this.lastSummaryJSON !== null ||
+        this.mayBeRegisteredInLobby ||
         opts?.forceUnregister === true ||
-        this.lobbyRetry?.action === 'unregister');
+        this.lobbyRetry !== null);
 
     if (summary === null && !needsUnregister) {
-      if (this.lobbyRetry && this.lobbyRetry.action !== 'unregister') {
-        this.lobbyRetry = null;
-        await this.ctx?.storage?.delete?.(LOBBY_RETRY_KEY);
-      }
       return null;
     }
 
@@ -972,6 +985,7 @@ export class MatchRoom extends Server {
     }
     this.lastSummaryJSON = payload;
     this.lastSummarySentAt = now;
+    this.mayBeRegisteredInLobby = payload !== null;
     return payload === null ? null : now + LOBBY_HEARTBEAT_MS;
   }
 
@@ -1054,6 +1068,7 @@ export class MatchRoom extends Server {
     if (ok) {
       this.lastSummaryJSON = null;
       this.lastSummarySentAt = Date.now();
+      this.mayBeRegisteredInLobby = false;
       if (this.lobbyRetry) {
         this.lobbyRetry = null;
         await this.ctx?.storage?.delete?.(LOBBY_RETRY_KEY);

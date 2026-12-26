@@ -164,6 +164,7 @@ describe('TransportProvider', () => {
     localStorage.clear();
     clearAllReconnectTokens();
     useGame.getState().reset();
+    usePersonalStats.getState().resetStats();
     useRecorder.getState().finalizeMatch(false, 50);
     useTutorial.getState().dismiss();
 
@@ -959,6 +960,189 @@ describe('TransportProvider', () => {
       expect(firstRes).toEqual({ ok: false, errorCode: 'aborted' });
       expect(net.matchCode).toBe('HKMNP');
       expect(FakeSocket.all).toHaveLength(1);
+    });
+  });
+
+  describe('PersonalStats reconnect recovery', () => {
+    const winTile = { kind: 'suit', suit: 'man', rank: 1, copy: 0 } as const;
+    const resolvedWin = (seed: number, winner: 0 | 1 | 2 | 3 = 1, faan = 3): GameState => ({
+      ...emptyState(DEFAULT_RULES),
+      phase: 'resolved',
+      seed,
+      prevailingWind: 'E',
+      dealer: 0,
+      scoreboard:
+        winner === 1 ? { 0: -faan, 1: faan, 2: 0, 3: 0 } : { 0: faan, 1: -faan, 2: 0, 3: 0 },
+      lastResult: {
+        kind: 'win',
+        winner,
+        from: winner === 1 ? 0 : 1,
+        tile: winTile,
+        selfDraw: false,
+        faan,
+        breakdown: [{ name: '混一色', english: 'Half flush', faan, tiles: [] }],
+      },
+    });
+    const resolvedDraw = (seed: number): GameState => ({
+      ...emptyState(DEFAULT_RULES),
+      phase: 'resolved',
+      seed,
+      lastResult: { kind: 'draw', reason: 'wall-empty' },
+    });
+
+    it('recovers a resolved win missed during disconnect and dedupes repeated state snapshots', async () => {
+      await step(() => net.joinOnline('ABCDE'));
+      await accept();
+      await step(() => FakeSocket.last.close());
+
+      // Hand 1 resolves while disconnected; reconnect delivers `state` directly in `resolved`.
+      await wait(60_000);
+      const hand1 = resolvedWin(101, 1, 5);
+      await step(() => {
+        FakeSocket.last.open();
+        FakeSocket.last.receive({ t: 'state', state: hand1, you: 1, reconnectToken: 'token-1' });
+      });
+      expect(usePersonalStats.getState().stats).toMatchObject({
+        handsPlayed: 1,
+        wins: 1,
+        losses: 0,
+        totalFaan: 5,
+        highestFaan: 5,
+        currentStreak: 1,
+      });
+
+      // Another disconnect/reconnect on the same resolved hand must NOT double-count.
+      await step(() => FakeSocket.last.close());
+      await wait(60_000);
+      await step(() => {
+        FakeSocket.last.open();
+        FakeSocket.last.receive({ t: 'state', state: hand1, you: 1, reconnectToken: 'token-1' });
+      });
+      expect(usePersonalStats.getState().stats.handsPlayed).toBe(1);
+      expect(usePersonalStats.getState().stats.wins).toBe(1);
+
+      // A later hand missed across another reconnect IS recorded.
+      await step(() => FakeSocket.last.close());
+      await wait(60_000);
+      await step(() => {
+        FakeSocket.last.open();
+        FakeSocket.last.receive({
+          t: 'state',
+          state: resolvedDraw(102),
+          you: 1,
+          reconnectToken: 'token-1',
+        });
+      });
+      expect(usePersonalStats.getState().stats).toMatchObject({
+        handsPlayed: 2,
+        wins: 1,
+        draws: 1,
+        currentStreak: 1,
+      });
+    });
+
+    it('does not double-count a hand already recorded via delta when reconnect sends state', async () => {
+      await step(() => net.joinOnline('ABCDE'));
+      await accept();
+      const hand = resolvedWin(201, 1, 4);
+      await step(() => {
+        FakeSocket.last.receive({
+          t: 'delta',
+          events: [
+            {
+              t: 'won',
+              seat: 1,
+              from: 0,
+              tile: winTile,
+              selfDraw: false,
+              faan: 4,
+              breakdown: [{ name: '混一色', english: 'Half flush', faan: 4, tiles: [] }],
+            },
+          ],
+          state: hand,
+        });
+      });
+      expect(usePersonalStats.getState().stats).toMatchObject({
+        handsPlayed: 1,
+        wins: 1,
+        totalFaan: 4,
+      });
+
+      // Reconnect sends the exact same resolved state snapshot.
+      await step(() => FakeSocket.last.close());
+      await wait(60_000);
+      await step(() => {
+        FakeSocket.last.open();
+        FakeSocket.last.receive({ t: 'state', state: hand, you: 1, reconnectToken: 'token-1' });
+      });
+      expect(usePersonalStats.getState().stats).toMatchObject({
+        handsPlayed: 1,
+        wins: 1,
+        totalFaan: 4,
+      });
+    });
+
+    it('skips spectator and lesson resolved states without suppressing real seated hands', async () => {
+      await step(() => net.joinOnline('ABCDE', { asSpectator: true }));
+      const hand = resolvedWin(301, 1, 3);
+      await step(() => {
+        FakeSocket.last.open();
+        FakeSocket.last.receive({ t: 'state', state: hand, you: 'spectator' });
+      });
+      expect(usePersonalStats.getState().stats.handsPlayed).toBe(0);
+
+      // Rejoining the same room as a seated player still counts the hand.
+      await step(() => net.joinOnline('ABCDE'));
+      await step(() => {
+        FakeSocket.last.open();
+        FakeSocket.last.receive({ t: 'state', state: hand, you: 1, reconnectToken: 'token-1' });
+      });
+      expect(usePersonalStats.getState().stats.handsPlayed).toBe(1);
+
+      // A resolved lesson state must not be counted.
+      await step(() => net.leave());
+      await step(() => net.joinSoloTutorial('scoring-intro'), 1_000);
+      while (useTutorial.getState().active) await step(() => useTutorial.getState().advance());
+      expect(useGame.getState().state?.phase).toBe('resolved');
+      expect(usePersonalStats.getState().stats.handsPlayed).toBe(1);
+    });
+
+    it('does not double-count a resolved solo hand resumed after page reload', async () => {
+      await step(() => net.joinSolo());
+      const hand = resolvedWin(401, 0, 6);
+      const lobby = { players: [], host: null, rules: hand.rules };
+      usePersonalStats.getState().recordEvents(
+        [
+          {
+            t: 'won',
+            seat: 0,
+            from: 1,
+            tile: winTile,
+            selfDraw: false,
+            faan: 6,
+            breakdown: [],
+          },
+        ],
+        0,
+        JSON.stringify([
+          'solo',
+          hand.seed,
+          hand.prevailingWind,
+          hand.dealer,
+          null,
+          hand.discardOrder.length,
+          hand.scoreboard[0],
+          hand.scoreboard[1],
+          hand.scoreboard[2],
+          hand.scoreboard[3],
+          ['win', 0, 1, 0, 6, 0],
+        ]),
+      );
+      expect(usePersonalStats.getState().stats.handsPlayed).toBe(1);
+
+      // Reload emits initial `state` for the same resolved solo hand.
+      await step(() => net.joinSoloResume({ version: 1, state: hand, lobby, you: 0 }), 10);
+      expect(usePersonalStats.getState().stats.handsPlayed).toBe(1);
     });
   });
 });

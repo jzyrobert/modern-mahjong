@@ -237,6 +237,7 @@ export function DesktopShell(props: DesktopShellProps) {
                 name={userName}
                 wallCount={state.wall.length}
                 isMyTurn={myTurn}
+                turnCountdown={myTurn ? turnCountdown : null}
                 onPress={() => setPlayersOpen(true)}
               />
               {/* As tall as the pills beside it, so the bar never moves the table:

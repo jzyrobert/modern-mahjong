@@ -11,13 +11,17 @@ const ORIGIN = 'https://example.com';
 
 type Files = Record<string, string>;
 
-/** An export with one script and one sound, both named after `version`. */
-function exported(version: string): Files {
+/** An export with one script, one sound, a web manifest, and app icons. */
+function exported(version: string, manifestBody = `{"name":"Modern Mahjong ${version}"}`): Files {
   return {
     '/index.html': `<script src="/_expo/static/js/web/entry-${version}.js" defer></script>`,
     [`/_expo/static/js/web/entry-${version}.js`]: `entry ${version}`,
     [`/assets/sounds/tile-${version}.mp3`]: '0123456789',
     '/assets/sounds/shared.mp3': 'the same in every build',
+    '/manifest.webmanifest': manifestBody,
+    '/icons/icon-192.png': `icon-192-${version}`,
+    '/icons/icon-1024.png': 'icon-1024-shared',
+    '/icons/icon-maskable.png': 'icon-maskable-shared',
   };
 }
 
@@ -193,11 +197,13 @@ describe('offline service worker (public/sw.js)', () => {
     await expect(worker.install()).rejects.toThrow('another deploy');
   });
 
-  it('downloads only what changed since the build already here', async () => {
+  it('downloads only changed hashed files and refreshes unhashed PWA files', async () => {
     await (await deploy('a')).activate();
     requests = [];
     await deploy('b');
     expect(requests).toContain('/_expo/static/js/web/entry-b.js');
+    expect(requests).toContain('/manifest.webmanifest');
+    expect(requests).toContain('/icons/icon-192.png');
     expect(requests).not.toContain('/assets/sounds/shared.mp3');
     expect(held()).toEqual([filesOf('a'), filesOf('b')]);
   });
@@ -324,10 +330,119 @@ describe('offline service worker (public/sw.js)', () => {
     expect(await get('bytes=-3')).toEqual([200, null, '0123456789']);
   });
 
+  it('serves /manifest.webmanifest and /icons/* offline from the build cache', async () => {
+    const worker = await deploy('a');
+    await worker.activate();
+    site = null;
+
+    const manifest = await worker.request('/manifest.webmanifest')!;
+    expect(manifest.status).toBe(200);
+    expect(await manifest.text()).toBe('{"name":"Modern Mahjong a"}');
+
+    const icon192 = await worker.request('/icons/icon-192.png')!;
+    expect(icon192.status).toBe(200);
+    expect(await icon192.text()).toBe('icon-192-a');
+
+    const icon1024 = await worker.request('/icons/icon-1024.png')!;
+    expect(icon1024.status).toBe(200);
+    expect(await icon1024.text()).toBe('icon-1024-shared');
+
+    const maskable = await worker.request('/icons/icon-maskable.png')!;
+    expect(maskable.status).toBe(200);
+    expect(await maskable.text()).toBe('icon-maskable-shared');
+  });
+
+  it('refuses to install when /manifest.webmanifest or an icon is missing on the server', async () => {
+    const workerManifest = startWorker(buildWorker(exported('a')));
+    site = exported('a');
+    // biome-ignore lint/performance/noDelete: simulate missing manifest on server
+    delete site['/manifest.webmanifest'];
+    await expect(workerManifest.install()).rejects.toThrow(
+      '/manifest.webmanifest is not on the server',
+    );
+    expect(await caches.keys()).toEqual([]);
+
+    const workerIcon = startWorker(buildWorker(exported('a')));
+    site = exported('a');
+    // biome-ignore lint/performance/noDelete: simulate missing icon on server
+    delete site['/icons/icon-192.png'];
+    await expect(workerIcon.install()).rejects.toThrow('/icons/icon-192.png is not on the server');
+    expect(await caches.keys()).toEqual([]);
+  });
+
+  it('changes build id and refetches updated unhashed manifest/icon bytes across deploys', async () => {
+    const siteA = exported('a', '{"name":"Old Name"}');
+    const sourceA = buildWorker(siteA);
+    site = siteA;
+    const workerA = startWorker(sourceA);
+    await workerA.install();
+    await workerA.activate();
+
+    const siteB: Files = {
+      ...siteA,
+      '/manifest.webmanifest': '{"name":"New Name"}',
+      '/icons/icon-192.png': 'icon-192-updated',
+    };
+    const sourceB = buildWorker(siteB);
+    expect(sourceB).not.toBe(sourceA);
+
+    requests = [];
+    site = siteB;
+    const workerB = startWorker(sourceB);
+    await workerB.install();
+    await workerB.activate();
+
+    expect(requests).toContain('/manifest.webmanifest');
+    expect(requests).toContain('/icons/icon-192.png');
+    expect(requests).not.toContain('/assets/sounds/shared.mp3');
+
+    site = null;
+    expect(await (await workerB.request('/manifest.webmanifest')!).text()).toBe(
+      '{"name":"New Name"}',
+    );
+    expect(await (await workerB.request('/icons/icon-192.png')!).text()).toBe('icon-192-updated');
+  });
+
+  it('handles minimal exports without manifest.webmanifest or icons/', async () => {
+    const minimal: Files = {
+      '/index.html': '<script src="/_expo/static/js/web/entry-min.js" defer></script>',
+      '/_expo/static/js/web/entry-min.js': 'entry min',
+      '/assets/sounds/shared.mp3': 'audio',
+    };
+    site = minimal;
+    const worker = startWorker(buildWorker(minimal));
+    await worker.install();
+    expect(held()).toEqual([
+      ['/', '/_expo/static/js/web/entry-min.js', '/assets/sounds/shared.mp3'],
+    ]);
+  });
+
+  it('precaches every icon referenced by the real public/manifest.webmanifest', () => {
+    const manifestRaw = fs.readFileSync(path.join(CLIENT, 'public/manifest.webmanifest'), 'utf8');
+    const manifest = JSON.parse(manifestRaw) as { icons: Array<{ src: string }> };
+    const fixture: Files = {
+      '/index.html': '<script src="/_expo/static/js/web/entry-real.js" defer></script>',
+      '/_expo/static/js/web/entry-real.js': 'entry real',
+      '/assets/sounds/shared.mp3': 'audio',
+      '/manifest.webmanifest': manifestRaw,
+    };
+    for (const icon of manifest.icons) {
+      const iconPath = path.join(CLIENT, 'public', icon.src.replace(/^\//, ''));
+      expect(fs.existsSync(iconPath)).toBe(true);
+      fixture[icon.src] = fs.readFileSync(iconPath).toString('base64');
+    }
+    const source = buildWorker(fixture);
+    expect(source).toContain('"/manifest.webmanifest"');
+    for (const icon of manifest.icons) {
+      expect(source).toContain(`"${icon.src}"`);
+    }
+  });
+
   it('leaves every other request to the browser', async () => {
     const worker = await deploy('a');
     expect(worker.request('/lobbies')).toBeUndefined();
-    expect(worker.request('/manifest.webmanifest')).toBeUndefined();
+    expect(worker.request('/iconsfoo')).toBeUndefined();
+    expect(worker.request('/manifest.json')).toBeUndefined();
     expect(worker.request('/stats/event', { method: 'POST' })).toBeUndefined();
     expect(worker.request('https://server.example/assets/x.png')).toBeUndefined();
   });

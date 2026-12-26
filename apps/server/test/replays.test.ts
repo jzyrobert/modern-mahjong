@@ -375,6 +375,7 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
       body: JSON.stringify(sampleReplayEnvelope({ title: 'Over limit' })),
     });
     expect(limited?.status).toBe(429);
+    expect(Number(limited?.headers.get('Retry-After'))).toBe(10);
   });
 
   it('lists paginated recent public replay metadata via GET /replays without raw payload', async () => {
@@ -2869,5 +2870,109 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
     } finally {
       migratedSqlite.close();
     }
+  });
+
+  it('does not misclassify full replays with spoofed "encoding":"delta-v1" in header fields across GET, HEAD, /raw, and /meta', async () => {
+    const baseRecord = sampleReplayEnvelope().record;
+    const spoofedImplicit = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '203.0.113.70' },
+      body: JSON.stringify({
+        version: 1,
+        title: 'Spoofed Implicit Full',
+        record: {
+          ...baseRecord,
+          header: {
+            encoding: 'delta-v1',
+            ...baseRecord.header,
+            localDisplayName: '{"encoding":"delta-v1"}',
+          },
+        },
+      }),
+    });
+    expect(spoofedImplicit?.status).toBe(201);
+    const { id: spoofedImplicitId } = (await spoofedImplicit!.json()) as { id: string };
+
+    // Confirm the stored serialized payload preserves `"encoding":"delta-v1"` inside `record.header`.
+    const storedRow = sqlite
+      .prepare('SELECT payload FROM replays WHERE id = ?')
+      .all(spoofedImplicitId)[0] as { payload: string };
+    expect(storedRow.payload).toContain('"encoding":"delta-v1"');
+
+    // Also test a legacy/direct row where `"encoding":"delta-v1"` sits inside bytes 1..72 of `record.header`.
+    const earlyHeaderPayload = JSON.stringify({
+      version: 1,
+      record: {
+        header: { encoding: 'delta-v1', matchCode: 'ONLINE', joinKind: 'online' },
+        frames: [],
+        bookmarks: [],
+      },
+    });
+    expect(earlyHeaderPayload.slice(0, 72)).toContain('"encoding":"delta-v1"');
+    sqlite
+      .prepare(
+        'INSERT INTO replays (id, created_at, size_bytes, title, payload, views) VALUES (?, ?, ?, ?, ?, 0)',
+      )
+      .all(
+        'HeaderSpf1',
+        Date.now(),
+        Buffer.byteLength(earlyHeaderPayload, 'utf8'),
+        'Early Header Spoof',
+        earlyHeaderPayload,
+      );
+
+    const spoofedExplicit = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '203.0.113.71' },
+      body: JSON.stringify({
+        version: 1,
+        encoding: 'full',
+        title: 'Spoofed Explicit Full',
+        record: {
+          ...baseRecord,
+          header: { encoding: 'delta-v1', ...baseRecord.header },
+        },
+      }),
+    });
+    expect(spoofedExplicit?.status).toBe(201);
+    const { id: spoofedExplicitId } = (await spoofedExplicit!.json()) as { id: string };
+
+    // Decoy prefix where byte 35 is `0` rather than `,` or `}`.
+    sqlite
+      .prepare(
+        'INSERT INTO replays (id, created_at, size_bytes, title, payload, views) VALUES (?, ?, ?, ?, ?, 0)',
+      )
+      .all(
+        'PrefixDec1',
+        Date.now(),
+        50,
+        'Decoy',
+        '{"version":1,"encoding":"delta-v10","record":{}}',
+      );
+
+    for (const id of [spoofedImplicitId, spoofedExplicitId, 'HeaderSpf1']) {
+      for (const path of [`/replays/${id}`, `/replays/${id}/raw`, `/replays/${id}/meta`]) {
+        for (const method of ['GET', 'HEAD'] as const) {
+          const res = await callReplays(env, path, { method });
+          expect(res?.status, `${method} ${path}`).toBe(200);
+          expect(res?.headers.get('X-Replay-Encoding'), `${method} ${path}`).toBe('full');
+          if (method === 'GET' && path.endsWith('/meta')) {
+            const meta = cloudReplayMetaResponseSchema.parse(await res!.json());
+            expect(meta.encoding).toBe('full');
+          } else if (method === 'GET' && path === `/replays/${id}`) {
+            const body = (await res!.json()) as { payload: { encoding?: string } };
+            expect(body.payload.encoding ?? 'full').toBe('full');
+          }
+        }
+      }
+    }
+
+    const decoyHead = await callReplays(env, '/replays/PrefixDec1', { method: 'HEAD' });
+    expect(decoyHead?.status).toBe(200);
+    expect(decoyHead?.headers.get('X-Replay-Encoding')).toBe('full');
+    const decoyMeta = cloudReplayMetaResponseSchema.parse(
+      await (await callReplays(env, '/replays/PrefixDec1/meta'))!.json(),
+    );
+    expect(decoyMeta.encoding).toBe('full');
   });
 });

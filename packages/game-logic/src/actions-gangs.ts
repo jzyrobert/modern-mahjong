@@ -110,6 +110,7 @@ export function declareGangPromoted(
     lastDiscard: { tile: held, from: seat },
     pendingClaims,
     pendingPromotedGang: { seat, tile: held, meldIdx },
+    turnDeadlineMs: undefined,
   };
   return { state: baseState, events: [{ t: 'claimsOpened', deadlineMs }] };
 }

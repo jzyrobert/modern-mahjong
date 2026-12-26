@@ -156,8 +156,9 @@ export type CustomHandEvaluation =
 export function evaluateCustomHand(input: CustomHandInput): CustomHandEvaluation {
   const rules: RuleConfig = { ...DEFAULT_RULES, ...input.rules };
   const melds: Meld[] = [...(input.melds ?? [])];
-  const selfDraw = input.selfDraw ?? true;
   const robbingKong = input.robbingKong ?? false;
+  // Robbing a kong (搶槓) is strictly a ron win, never a self-draw.
+  const selfDraw = robbingKong ? false : (input.selfDraw ?? true);
   const seatWind: Wind = input.seatWind ?? 'E';
   const prevailingWind: Wind = input.prevailingWind ?? 'E';
   const winnerSeat = WINDS.indexOf(seatWind) as Seat;
@@ -232,9 +233,10 @@ export function evaluateCustomHand(input: CustomHandInput): CustomHandEvaluation
     for (const w of waits) excluded.add(faceKey(w));
     const state = buildSyntheticState(fullConcealed, excluded);
 
-    // `lastTile` and `gangReplacementCount` describe the win, so every wait is scored with them.
+    // Situational win flags (`lastTile`, `gangReplacementCount`, `blessing`, `robbingKong`)
+    // describe the win, so every wait is scored with them.
     const waitBreakdown =
-      sh === 0 ? tenpaiWaitBreakdown(state, winnerSeat, { onLaterTurn: false }) : [];
+      sh === 0 ? tenpaiWaitBreakdown(state, winnerSeat, { onLaterTurn: false, robbingKong }) : [];
     const yakuTargets = suggestYakuTargets(state, winnerSeat);
     const upgrades =
       effectiveLen === 13 && sh >= 1

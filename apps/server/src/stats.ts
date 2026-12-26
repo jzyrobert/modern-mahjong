@@ -342,8 +342,10 @@ const UNIQUE_HAND = `CASE WHEN room IS NOT NULL AND mode IN ('online','lan')
  */
 const SERVER_HAND = "match_id LIKE 'srv:%'";
 /** Looks past the date range: clients date a match by its start, the room by its end. */
-const COUNTED_MATCHES = `(SELECT * FROM matches WHERE player != 'server' OR room NOT IN (
-    SELECT room FROM matches WHERE mode = 'online' AND player != 'server' AND room IS NOT NULL))`;
+const COUNTED_MATCHES = `(SELECT * FROM matches AS m WHERE m.player != 'server' OR m.room IS NULL OR NOT EXISTS (
+    SELECT 1 FROM matches AS c
+    WHERE c.mode = 'online' AND c.player != 'server' AND c.room = m.room
+      AND ABS(julianday(c.day) - julianday(m.day)) <= 1))`;
 /** Every player at an online or LAN table reports a match of their own, and a reload adds another. */
 const UNIQUE_MATCH = `CASE WHEN room IS NOT NULL AND mode IN ('online','lan')
   THEN mode || ':' || room || ':' || day ELSE id END`;
@@ -516,7 +518,7 @@ async function summary(
           `SELECT COUNT(*) AS totalReplays,
                   COALESCE(SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), 0) AS recentReplays,
                   COALESCE(SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), 0) AS replaysLast7d,
-                  COALESCE(SUM(CASE WHEN SUBSTR(payload, 1, 96) LIKE '%"encoding":"delta-v1"%' THEN 1 ELSE 0 END), 0) AS deltaReplays,
+                  COALESCE(SUM(CASE WHEN SUBSTR(payload, 1, 35) IN ('{"version":1,"encoding":"delta-v1",', '{"version":1,"encoding":"delta-v1"}') THEN 1 ELSE 0 END), 0) AS deltaReplays,
                   COALESCE(SUM(views), 0) AS totalReplayViews,
                   COALESCE(SUM(size_bytes), 0) AS totalReplayBytes,
                   COALESCE(CAST(ROUND(AVG(size_bytes)) AS INTEGER), 0) AS avgReplayBytes

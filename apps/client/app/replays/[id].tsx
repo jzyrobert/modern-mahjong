@@ -1,5 +1,3 @@
-import '@/src/replay/fixture';
-
 import { useI18n } from '@/src/i18n';
 import { errorText } from '@/src/i18n/errors';
 import { resolveServerHost } from '@/src/net/server-host';
@@ -80,6 +78,7 @@ export default function ReplayDetail() {
   };
 
   const doDelete = () => {
+    setConfirmDelete(false);
     deleteRecord(record.header.id);
     backToLibrary();
   };
@@ -112,10 +111,20 @@ export default function ReplayDetail() {
   }
 
   const onDelete = () => {
-    if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
+    // Keep window.confirm on classic web browsers where available (matching
+    // existing back-navigation E2E), but always fall back to ConfirmDeleteSheet
+    // on native iOS/Android and confirm-less web contexts so deletion never
+    // happens unconfirmed.
+    if (
+      Platform.OS === 'web' &&
+      typeof window !== 'undefined' &&
+      typeof window.confirm === 'function'
+    ) {
       if (!window.confirm(r.deleteThis)) return;
+      doDelete();
+      return;
     }
-    doDelete();
+    setConfirmDelete(true);
   };
 
   return (
@@ -217,6 +226,11 @@ export default function ReplayDetail() {
           <ReplayPlayer />
         </Main>
       </PlaybackProvider>
+      <ConfirmDeleteSheet
+        open={confirmDelete}
+        onCancel={() => setConfirmDelete(false)}
+        onConfirm={doDelete}
+      />
     </SafeAreaView>
   );
 }

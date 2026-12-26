@@ -1,5 +1,5 @@
 import { type Href, useRouter } from 'expo-router';
-import { type ReactNode, useEffect, useRef } from 'react';
+import { type ReactNode, createContext, useContext, useEffect, useRef } from 'react';
 import { Text, View, useWindowDimensions } from 'react-native';
 import { useI18n } from '../../i18n';
 import { DAILY_MODES, todayDateKey, usePuzzleStreak } from '../../state/puzzle-streak';
@@ -13,6 +13,16 @@ export interface ChallengeActions {
   onSolve: () => void;
   daily: boolean;
 }
+
+export interface PuzzleAnnouncer {
+  announceVerdict: (text: string) => void;
+}
+
+/**
+ * Provided by `PuzzleScreen` so verdict and 4/4 sweep announcements populate
+ * persistently mounted live regions instead of freshly mounted banners.
+ */
+export const PuzzleAnnouncerContext = createContext<PuzzleAnnouncer | null>(null);
 
 export function PuzzleResult({
   correct,
@@ -36,10 +46,20 @@ export function PuzzleResult({
 }) {
   const { t } = useI18n();
   const router = useRouter();
+  const announcer = useContext(PuzzleAnnouncerContext);
   const sweep = usePuzzleStreak(
     ({ streak }) =>
       streak.lastSolvedDate === todayDateKey() && streak.solvedModes?.length === DAILY_MODES.length,
   );
+  const verdictLabel = correct ? t.compareOptimalLabel : close ? t.puzzleClose : t.puzzleMissed;
+  const dailyBadge =
+    daily && correct ? (sweep ? `${t.puzzleSweep} · 4/4` : t.puzzleTodaySolved) : '';
+  const announcedText = [verdictLabel, announcer && sweep ? '' : dailyBadge, summary]
+    .filter(Boolean)
+    .join(' · ');
+  useEffect(() => {
+    announcer?.announceVerdict(announcedText);
+  }, [announcer, announcedText]);
   const banner = useRef<View>(null);
   useEffect(() => {
     // Keep the selected tiles in view above the verdict on short screens.
@@ -54,7 +74,7 @@ export function PuzzleResult({
     <GlassCard hover={false} testID="puzzle-result" style={{ padding: compact ? 12 : 20, gap: 16 }}>
       <View
         ref={banner}
-        accessibilityLiveRegion="polite"
+        accessibilityLiveRegion={announcer ? undefined : 'polite'}
         style={{
           padding: 14,
           borderRadius: 10,
@@ -66,13 +86,9 @@ export function PuzzleResult({
       >
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           {daily && correct ? <TrophyIcon size={20} color={MENU.goldHi} /> : null}
-          <Text style={[heading(22), { color: accent }]}>
-            {correct ? t.compareOptimalLabel : close ? t.puzzleClose : t.puzzleMissed}
-          </Text>
+          <Text style={[heading(22), { color: accent }]}>{verdictLabel}</Text>
           {daily && correct ? (
-            <Text style={[TYPE.small, { color: MENU.goldHi }]}>
-              {sweep ? `${t.puzzleSweep} · 4/4` : t.puzzleTodaySolved}
-            </Text>
+            <Text style={[TYPE.small, { color: MENU.goldHi }]}>{dailyBadge}</Text>
           ) : null}
         </View>
         <Text style={[TYPE.body, { color: MENU.text }]}>{summary}</Text>

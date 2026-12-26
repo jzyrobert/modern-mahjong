@@ -6,7 +6,6 @@ import {
   type Seat,
   analyzeDiscardDecision,
   compareSeatAccuracy,
-  createReplayAnalysisContext,
   sameFace,
   sortHand,
   tileId,
@@ -46,9 +45,11 @@ import {
   findReplayClaimComparison,
   formatClaimActionLabel,
   gradeReplayClaimGuess,
+  localizeClaimComparison,
 } from './claimCompareHelpers';
 import { buildDiscardComparison } from './discardCompareHelpers';
 import { playerName } from './events';
+import { QUICKLY_GRADED } from './heatmapHelpers';
 import { buildReplayHighlights } from './highlightsHelpers';
 import { buildReplayReportCard } from './reportCardHelpers';
 
@@ -59,9 +60,6 @@ interface ReplayAnalysisPanelProps {
 
 const G = GLASS_SHEET;
 
-/** Frames, about three hands: a longer match takes a phone long enough that its sheet opens first. */
-const QUICKLY_GRADED = 300;
-
 /**
  * Interactive replay review sheet ("What Would You Have Done?"):
  *   - Full-hand accuracy %, grade counts (Optimal / Good / Inaccuracy / Mistake)
@@ -71,10 +69,20 @@ const QUICKLY_GRADED = 300;
  *     grades their choice against both the engine optimum and the actual play.
  */
 export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps) {
-  const { state, shownSeats, rawFrames, visibleSeqs, cursor, header, pov, goto, pause } =
-    usePlayback();
+  const {
+    state,
+    shownSeats,
+    rawFrames,
+    analysisContext: sharedAnalysisContext,
+    visibleSeqs,
+    cursor,
+    header,
+    pov,
+    goto,
+    pause,
+  } = usePlayback();
   const router = useRouter();
-  const { t, m, r, locale, claims } = useI18n();
+  const { t, m, r, locale, terminology, claims } = useI18n();
   const { width, height } = useWindowDimensions();
   const isDesktop = isWideSheetViewport(width, height);
 
@@ -102,12 +110,10 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
     if (!open) setOpened(false);
   }, [open]);
   const ready = open && (opened || rawFrames.length <= QUICKLY_GRADED);
-  // Single shared replay analysis context: grades every recorded discard/claim transition once
-  // and shares cached danger & opening-efficiency data across review, report card, and highlights.
-  const analysisContext = useMemo(
-    () => (ready ? createReplayAnalysisContext(rawFrames) : null),
-    [ready, rawFrames],
-  );
+  // Single shared replay analysis context owned by PlaybackProvider: grades every recorded
+  // discard/claim transition once and shares cached danger & opening-efficiency data across
+  // timeline decisions, review, report card, and highlights.
+  const analysisContext = ready ? sharedAnalysisContext : null;
   const allSeatsAccuracy = useMemo(
     () =>
       analysisContext
@@ -602,7 +608,11 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                       </View>
                       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                         {guessClaimMove.legalClaims.map((kind) => {
-                          const call = formatClaimActionLabel({ kind } as Claim, locale);
+                          const call = formatClaimActionLabel(
+                            { kind } as Claim,
+                            locale,
+                            terminology,
+                          );
                           const picked = guessedClaimKind === kind;
                           const isBest =
                             guessedClaimKind !== null &&
@@ -659,7 +669,11 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                             }}
                           >
                             {r.yourPick(
-                              formatClaimActionLabel(guessClaimResult.analysis.actualClaim, locale),
+                              formatClaimActionLabel(
+                                guessClaimResult.analysis.actualClaim,
+                                locale,
+                                terminology,
+                              ),
                               r.grade[guessClaimResult.analysis.grade],
                             )}
                           </Text>
@@ -668,17 +682,23 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                               formatClaimActionLabel(
                                 guessClaimMove.actualAnalysis.actualClaim,
                                 locale,
+                                terminology,
                               ),
                               r.grade[guessClaimMove.actualAnalysis.grade],
                               formatClaimActionLabel(
                                 guessClaimMove.actualAnalysis.bestClaim,
                                 locale,
+                                terminology,
                               ),
                             )}
                           </Text>
                           {guessClaimResult.comparison ? (
                             <ClaimComparisonCard
-                              comparison={guessClaimResult.comparison}
+                              comparison={localizeClaimComparison(
+                                guessClaimResult.comparison,
+                                locale,
+                                terminology,
+                              )}
                               chosenLabel={t.compareYourPickLabel}
                               testID="replay-claim-compare"
                             />
@@ -705,7 +725,11 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                     ) : null}
                     {actualClaimComparison ? (
                       <ClaimComparisonCard
-                        comparison={actualClaimComparison.report}
+                        comparison={localizeClaimComparison(
+                          actualClaimComparison.report,
+                          locale,
+                          terminology,
+                        )}
                         chosenLabel={t.compareActualPlayLabel}
                         testID="replay-claim-compare"
                       />

@@ -1,4 +1,10 @@
-import { type BestDiscardPuzzle, type DiscardDrill, faceKey, tileId } from '@mahjong/game-logic';
+import {
+  type BestDiscardPuzzle,
+  DEFAULT_RULES,
+  type DiscardDrill,
+  faceKey,
+  tileId,
+} from '@mahjong/game-logic';
 import { useState } from 'react';
 import { Text, View, useWindowDimensions } from 'react-native';
 import { useI18n } from '../../i18n';
@@ -39,9 +45,13 @@ export function DiscardChallenge({
         })
       : null;
   const meta = drill ? formatDrillCategory(drill.category, locale) : null;
+  const flushRules =
+    drill?.category === 'flush-building' ? { ...DEFAULT_RULES, faanMin: 3 as const } : undefined;
   const east = formatCalculatorWind('E', locale);
   const badges = drill
-    ? []
+    ? flushRules
+      ? [`${t.puzzleMin} ${flushRules.faanMin} ${t.tenpaiFaanUnit}`]
+      : []
     : [`${t.puzzleRound} · ${east}`, `${t.puzzleSeat} · ${east}`, t.compareConcealedLabel];
   const summary =
     locale === 'en'
@@ -134,7 +144,10 @@ export function DiscardChallenge({
           correct={correct}
           close={!drill && comparison !== null && comparison.a.shanten === comparison.b.shanten}
           summary={summary}
-          calculatorPath={buildCalculatorPathFromHand({ concealed: puzzle.hand })}
+          calculatorPath={buildCalculatorPathFromHand({
+            concealed: puzzle.hand,
+            ...(flushRules ? { rules: flushRules } : {}),
+          })}
           daily={daily}
           drill={!!drill}
           onNext={onNext}

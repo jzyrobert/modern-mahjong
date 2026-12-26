@@ -1,4 +1,5 @@
 import { type Meld, faanCapOf } from '@mahjong/game-logic';
+import { UNREACHABLE } from './distance.js';
 import { endChance, throwRates } from './opponents.js';
 import {
   FACES,
@@ -147,9 +148,10 @@ function prospect(
   let selfDraw = 0;
   let lastChance = 0;
   for (let d = 1; d <= missing; d++) {
+    const idx = Math.min(d - 1, usual.draws.length - 1);
     const reach = (d === missing ? now : d === missing - 1 ? next : undefined) ?? {
-      draws: usual.draws[d - 1]!,
-      calls: usual.calls[d - 1]!,
+      draws: usual.draws[idx]!,
+      calls: usual.calls[idx]!,
     };
     let calls = reach.calls;
     if (d === 1) calls *= faan >= pos.scoring.rules.faanMin ? RON : 0;
@@ -270,24 +272,81 @@ function outlook(
   const sets = 4 - melds.length;
   const options = new Map<string, Option>();
   for (const plan of plans) {
-    if (targets && missingFor(plan, counts, pos.live, sets) > targets.get(plan)!) continue;
-    const progress = progressOf(plan, counts, pos.live, sets);
+    const limit = targets?.get(plan);
+    const progress = progressOf(plan, counts, pos.live, sets, limit);
+    if (limit !== undefined && progress.missing > limit) continue;
     const reach = reachOf(progress, counts, pos);
+    const key = goalOf(plan);
     for (const closed of [true, false]) {
       if (!(closed ? plan.closed : plan.open)) continue;
-      const option = {
+      const option: Option = {
         ...prospect(plan, progress.missing, reach, pos, closed),
         plan,
         progress,
         reach,
         closed,
       };
-      const known = options.get(goalOf(plan));
+      if (option.chance <= 0) continue;
+      const known = options.get(key);
+      // Merge disjoint ready waits for the same goal that complete different value triplets
+      // (e.g. a shanpon wait on two live yakuhai pairs), so neither wait is undercounted.
+      const closedBonus = closed ? 1 : 0;
+      const sameRonLegality =
+        known !== undefined &&
+        known.plan.faan + closedBonus >= pos.scoring.rules.faanMin ===
+          plan.faan + closedBonus >= pos.scoring.rules.faanMin;
       if (
-        option.chance > 0 &&
-        (!known || option.chance * option.worth > known.chance * known.worth)
+        known &&
+        known.closed === closed &&
+        known.progress.missing === 1 &&
+        progress.missing === 1 &&
+        known.plan.kind === plan.kind &&
+        known.plan.required !== plan.required &&
+        sameRonLegality
       ) {
-        options.set(goalOf(plan), option);
+        const mergedFaces = [...known.progress.faces];
+        let addedDraws = 0;
+        for (const f of progress.faces) {
+          if (!mergedFaces.includes(f)) {
+            mergedFaces.push(f);
+            addedDraws += pos.live[f]!;
+          }
+        }
+        if (addedDraws > 0) {
+          const mergedProgress: Progress = {
+            missing: 1,
+            faces: mergedFaces,
+            draws: known.progress.draws + addedDraws,
+          };
+          const mergedReach = reachOf(mergedProgress, counts, pos);
+          const mergedProspect = prospect(
+            known.plan.faan <= plan.faan ? known.plan : plan,
+            1,
+            mergedReach,
+            pos,
+            closed,
+          );
+          const merged: Option = {
+            chance: mergedProspect.chance,
+            worth:
+              (known.progress.draws * known.worth + addedDraws * option.worth) /
+              mergedProgress.draws,
+            plan: known.plan.faan >= plan.faan ? known.plan : plan,
+            progress: mergedProgress,
+            reach: mergedReach,
+            closed,
+          };
+          if (
+            merged.chance * merged.worth >
+            Math.max(known.chance * known.worth, option.chance * option.worth)
+          ) {
+            options.set(key, merged);
+            continue;
+          }
+        }
+      }
+      if (!known || option.chance * option.worth > known.chance * known.worth) {
+        options.set(key, option);
       }
     }
   }
@@ -317,17 +376,20 @@ function plansWithinReach(
   pos: Position,
 ): Map<Plan, number> {
   const missing = new Map<Plan, number>();
-  for (const plan of plansFor(melds, counts, pos.scoring)) {
+  for (const plan of plansFor(melds, counts, pos.scoring, pos.live)) {
     missing.set(plan, missingFor(plan, counts, pos.live, 4 - melds.length));
   }
-  const most = Math.min(6, Math.min(...missing.values()) + 2);
+  const closest = Math.min(...missing.values());
+  if (closest >= UNREACHABLE) return new Map();
+  const most = closest <= 6 ? Math.min(6, closest + 2) : Math.min(UNREACHABLE - 1, closest + 2);
   for (const [plan, away] of missing) if (away > most) missing.delete(plan);
   return missing;
 }
 
 /**
  * Whether a hand that was `before` is nearer to the goal it now follows. An open set that brings
- * it no closer only gives options away.
+ * it no closer only gives options away, unless it upgrades an equal-distance tsumo-only plan into
+ * a higher-faan plan that can win on discards.
  */
 export function advances(
   after: Outlook,
@@ -337,10 +399,16 @@ export function advances(
 ): boolean {
   const { plan, missing } = after;
   if (!plan) return false;
-  const same = plansFor(melds, before, pos.scoring).filter(
+  const same = plansFor(melds, before, pos.scoring, pos.live).filter(
     (p) => p.open && goalOf(p) === goalOf(plan),
   );
-  return same.every((p) => missingFor(p, before, pos.live, 4 - melds.length) > missing);
+  return same.every((p) => {
+    const away = missingFor(p, before, pos.live, 4 - melds.length);
+    return (
+      away > missing ||
+      (away === missing && p.faan < plan.faan && p.faan < pos.scoring.rules.faanMin)
+    );
+  });
 }
 
 /** What a hand is worth before its next draw. */
