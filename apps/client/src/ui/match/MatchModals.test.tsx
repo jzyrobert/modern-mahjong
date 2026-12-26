@@ -58,33 +58,40 @@ describe('MatchModals', () => {
   });
 
   const renderModals = async (
-    overrides: Partial<{ settingsOpen: boolean; logOpen: boolean }> = {},
+    overrides: Partial<{
+      menuOpen: boolean;
+      setMenuOpen: (open: boolean) => void;
+      settingsOpen: boolean;
+      setSettingsOpen: (open: boolean) => void;
+      logOpen: boolean;
+      setLogOpen: (open: boolean) => void;
+    }> = {},
   ) => {
     await act(async () => {
       root.render(
         <MatchModals
           mySeat={0}
           settingsOpen={overrides.settingsOpen ?? false}
-          setSettingsOpen={() => {}}
+          setSettingsOpen={overrides.setSettingsOpen ?? (() => {})}
           logOpen={overrides.logOpen ?? false}
-          setLogOpen={() => {}}
+          setLogOpen={overrides.setLogOpen ?? (() => {})}
           referenceOpen={false}
           setReferenceOpen={() => {}}
           scoringOpen={false}
           setScoringOpen={() => {}}
           playersOpen={false}
           setPlayersOpen={() => {}}
-          menuOpen={false}
-          setMenuOpen={() => {}}
+          menuOpen={overrides.menuOpen ?? false}
+          setMenuOpen={overrides.setMenuOpen ?? (() => {})}
           onLeave={() => {}}
         />,
       );
     });
   };
 
-  const pressQuestion = async (repeat = false) => {
+  const pressKey = async (key: string, repeat = false) => {
     const event = new KeyboardEvent('keydown', {
-      key: '?',
+      key,
       repeat,
       bubbles: true,
       cancelable: true,
@@ -94,6 +101,8 @@ describe('MatchModals', () => {
     });
     return event;
   };
+
+  const pressQuestion = (repeat = false) => pressKey('?', repeat);
 
   const shortcutsOpen = () =>
     host.querySelector('[data-testid="sheet-shortcuts"]')?.getAttribute('data-open') === 'true';
@@ -135,10 +144,31 @@ describe('MatchModals', () => {
     expect(shortcutsOpen()).toBe(false);
   });
 
-  it('ignores ? while another dialog is open', async () => {
-    await renderModals({ logOpen: true });
-    const event = await pressQuestion(false);
-    expect(event.defaultPrevented).toBe(false);
-    expect(shortcutsOpen()).toBe(false);
-  });
+  it.each([
+    ['menuOpen', 'setMenuOpen'],
+    ['settingsOpen', 'setSettingsOpen'],
+    ['logOpen', 'setLogOpen'],
+  ] as const)(
+    'opens ShortcutsModal on ? over %s and pops ShortcutsModal first on Escape',
+    async (openKey, setterKey) => {
+      const setUnderlyingOpen = vi.fn();
+      await renderModals({ [openKey]: true, [setterKey]: setUnderlyingOpen });
+
+      const repeatOpen = await pressQuestion(true);
+      expect(repeatOpen.defaultPrevented).toBe(false);
+      expect(shortcutsOpen()).toBe(false);
+
+      const openEvent = await pressQuestion(false);
+      expect(openEvent.defaultPrevented).toBe(true);
+      expect(shortcutsOpen()).toBe(true);
+
+      await pressKey('Escape');
+      expect(shortcutsOpen()).toBe(false);
+      expect(setUnderlyingOpen).not.toHaveBeenCalled();
+
+      await pressKey('Escape');
+      expect(setUnderlyingOpen).toHaveBeenCalledTimes(1);
+      expect(setUnderlyingOpen).toHaveBeenCalledWith(false);
+    },
+  );
 });
