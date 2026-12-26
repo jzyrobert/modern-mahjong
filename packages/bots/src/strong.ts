@@ -62,11 +62,37 @@ export const strongBot: Bot<'strong'> = {
       return null;
     }
 
+    // Fast O(14) pre-check: skip shanten, tenpai grading, and opponent threat estimation
+    // on the ~97% of turns with neither a concealed quad nor a promotable peng.
+    const counts = new Map<number, Tile[]>();
+    for (const t of pub.hand) {
+      const k = faceKey(t);
+      const list = counts.get(k);
+      if (list) list.push(t);
+      else counts.set(k, [t]);
+    }
+    const concealedCandidates: Tile[][] = [];
+    for (const tiles of counts.values()) {
+      if (tiles.length >= 4) concealedCandidates.push(tiles);
+    }
+    const promotedCandidates: { meld: Meld; inHand: Tile }[] = [];
+    for (const meld of pub.melds[pub.seat]) {
+      if (meld.kind !== 'peng') continue;
+      const face = meld.tiles[0];
+      if (!face) continue;
+      const inHand = counts.get(faceKey(face))?.[0];
+      if (inHand) promotedCandidates.push({ meld, inHand });
+    }
+    if (concealedCandidates.length === 0 && promotedCandidates.length === 0) {
+      return null;
+    }
+
     const special = specialShapeOptionsFromRules(pub.rules);
     const exposed = pub.melds[pub.seat].length;
     const baseShanten = shanten({ hand: pub.hand, exposedMelds: exposed, ...special });
     const haiteiWindow = pub.wallRemaining <= 4;
-    const visible = visibleTilesFromView(pub);
+    const visible =
+      concealedCandidates.length > 0 && baseShanten !== 0 ? visibleTilesFromView(pub) : [];
     const externalVisible = baseShanten === 0 ? externalVisibleTilesFromView(pub) : [];
     const seatWind = seatWindFor(pub.dealer, pub.seat);
     const preTenpai =
@@ -75,15 +101,7 @@ export const strongBot: Bot<'strong'> = {
     // 1. Concealed gang (4 of a kind in hand) — preserves 門前清, grants free dead-wall draw.
     // Decline if it worsens shanten, breaks a scorable tenpai into a dead/collapsed wait,
     // or leaves 0 live ukeire.
-    const counts = new Map<number, Tile[]>();
-    for (const t of pub.hand) {
-      const k = faceKey(t);
-      const list = counts.get(k);
-      if (list) list.push(t);
-      else counts.set(k, [t]);
-    }
-    for (const tiles of counts.values()) {
-      if (tiles.length < 4) continue;
+    for (const tiles of concealedCandidates) {
       const candidate = tiles[0]!;
       const remaining = pub.hand.filter((t) => !sameFace(t, candidate));
       // After concealed gang, we hold 13 - 3*(exposed+1) tiles before drawing the replacement.
@@ -117,6 +135,8 @@ export const strongBot: Bot<'strong'> = {
       return { t: 'declareGangConcealed', seat: pub.seat, tile: candidate };
     }
 
+    if (promotedCandidates.length === 0) return null;
+
     // 2. Promoted gang (4th copy matching an existing peng) — preserve shanten/tenpai quality
     // and guard against gifting a 搶槓 (robbing-the-kong) win to elevated/critical opponents
     // unless `wallRemaining <= 4` or the promoted tile is safe genbutsu.
@@ -135,13 +155,7 @@ export const strongBot: Bot<'strong'> = {
       )
       .filter((est) => est.pressureLevel === 'elevated' || est.pressureLevel === 'critical');
 
-    for (const meld of pub.melds[pub.seat]) {
-      if (meld.kind !== 'peng') continue;
-      const face = meld.tiles[0];
-      if (!face) continue;
-      const inHand = pub.hand.find((t) => sameFace(t, face));
-      if (!inHand) continue;
-
+    for (const { meld, inHand } of promotedCandidates) {
       const remaining = removeFirstFace(pub.hand, inHand);
       const shAfter = shanten({ hand: remaining, exposedMelds: exposed, ...special });
       // Promoting must never worsen shanten (e.g. breaking a tenpai or sequence that uses `inHand`).
@@ -342,10 +356,10 @@ function preservesTenpaiQuality(
   faanMin: number,
   haiteiWindow: boolean,
 ): boolean {
-  if (!preTenpai || preTenpai.grade === 'dead' || preTenpai.grade === 'weak') {
+  if (!preTenpai || preTenpai.grade === 'dead') {
     return true;
   }
-  // Never break an existing scorable playable/strong/elite tenpai into 1+-shanten or a dead wait.
+  // Never break an existing live scorable tenpai into 1+-shanten or a dead wait.
   if (postShanten > 0 || !postGrade || isTrappedTenpai(postGrade, faanMin, haiteiWindow)) {
     return false;
   }

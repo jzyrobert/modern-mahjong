@@ -54,6 +54,8 @@ export interface Plan {
   noPair: number;
   /** Faces the closed hand still has to run through for 一條龍. */
   straight: readonly number[];
+  /** Suit (0..2) for a 一條龍 plan, even once all three runs are already melded. */
+  straightSuit?: number;
   /** Faan on a discard, not counting 門前清. A self-draw scores one more. */
   faan: number;
   /** Whether it is worth enough when the hand stays closed, and when it is opened. */
@@ -73,7 +75,12 @@ const suitsOf = (shape: SuitShape): readonly SuitShape[] => [shape, shape, shape
 const oneSuit = (suit: number, shape: SuitShape): readonly SuitShape[] =>
   [0, 1, 2].map((s) => (s === suit ? shape : 'nothing'));
 
-export function plansFor(melds: readonly Meld[], held: Uint8Array, scoring: ScoringSeat): Plan[] {
+export function plansFor(
+  melds: readonly Meld[],
+  held: Uint8Array,
+  scoring: ScoringSeat,
+  live?: Uint8Array,
+): Plan[] {
   const { rules } = scoring;
   const extended = rules.extendedYaku === true;
   const values = honorValues(scoring);
@@ -84,7 +91,7 @@ export function plansFor(melds: readonly Meld[], held: Uint8Array, scoring: Scor
   const noChi = melds.every((m) => m.kind !== 'chi');
   const onlyChi = melds.every((m) => m.kind === 'chi');
   const outside = melds.every((m) => m.tiles.some((t) => t.kind === 'honor' || t.rank % 8 === 1));
-  const valueTriplets = cheapestValueTriplets(values, held);
+  const valueTriplets = cheapestValueTriplets(values, held, live);
   const valueHonors = values.reduce((mask, faan, h) => (faan > 0 ? mask | (1 << h) : mask), 0);
 
   const plans: Plan[] = [];
@@ -94,8 +101,12 @@ export function plansFor(melds: readonly Meld[], held: Uint8Array, scoring: Scor
     faan: number,
     honors: 'sets' | 'plain-pair' | 'none',
     straight: readonly number[] = [],
+    straightSuit?: number,
   ): void => {
+    const sufficient: number[] = [];
     for (const triplets of honors === 'sets' ? valueTriplets : [NO_TRIPLETS]) {
+      // Further value triplets only slow down a hand that can already win on any discard.
+      if (sufficient.some((mask) => (triplets.mask & mask) === mask)) continue;
       const total = faan + meldFaan + triplets.faan;
       const closed = stillClosed && total + 2 >= rules.faanMin;
       const open = total + 1 >= rules.faanMin && !isSpecial(kind);
@@ -107,13 +118,13 @@ export function plansFor(melds: readonly Meld[], held: Uint8Array, scoring: Scor
           noTriplet: honors === 'sets' ? 0 : ALL_HONORS,
           noPair: honors === 'none' ? ALL_HONORS : honors === 'plain-pair' ? valueHonors : 0,
           straight,
+          ...(straightSuit !== undefined ? { straightSuit } : {}),
           faan: total,
           closed,
           open,
         });
       }
-      // Further value triplets only slow down a hand that can already win on any discard.
-      if (total >= rules.faanMin) break;
+      if (total >= rules.faanMin) sufficient.push(triplets.mask);
     }
   };
 
@@ -133,10 +144,10 @@ export function plansFor(melds: readonly Meld[], held: Uint8Array, scoring: Scor
     }
     const straight = extended ? straightFaces(melds, meldLows, suit) : null;
     if (straight) {
-      add('straight', suitsOf('any'), 2, 'sets', straight);
-      if (onlyChi) add('straight', suitsOf('runs'), 3, 'plain-pair', straight);
-      if (!honorMeld) add('straight', suitsOf('any'), 3, 'none', straight);
-      if (!honorMeld && onlyChi) add('straight', suitsOf('runs'), 4, 'none', straight);
+      add('straight', suitsOf('any'), 2, 'sets', straight, suit);
+      if (onlyChi) add('straight', suitsOf('runs'), 3, 'plain-pair', straight, suit);
+      if (!honorMeld) add('straight', suitsOf('any'), 3, 'none', straight, suit);
+      if (!honorMeld && onlyChi) add('straight', suitsOf('runs'), 4, 'none', straight, suit);
     }
   }
   if (melds.length === 0) {
@@ -150,8 +161,15 @@ export const isSpecial = (kind: PlanKind): boolean =>
   kind === 'seven-pairs' || kind === 'thirteen-orphans';
 
 /** The shape a plan is after, whichever value triplets it counts on. */
-export const goalOf = (plan: Plan): string =>
-  `${plan.kind}${isSpecial(plan.kind) ? '' : plan.suits.findIndex((shape) => shape !== 'nothing')}`;
+export const goalOf = (plan: Plan): string => {
+  if (isSpecial(plan.kind)) return plan.kind;
+  if (plan.kind === 'straight') {
+    const suit =
+      plan.straightSuit ?? (plan.straight.length > 0 ? Math.floor(plan.straight[0]! / 9) : 0);
+    return `${plan.kind}${suit}`;
+  }
+  return `${plan.kind}${plan.suits.findIndex((shape) => shape !== 'nothing')}`;
+};
 
 const NO_TRIPLETS = { mask: 0, faan: 0 };
 
@@ -165,19 +183,37 @@ function honorValues({ dealer, prevailingWind, seat }: ScoringSeat): number[] {
   });
 }
 
-/** The quickest way to collect none, one, two or three value triplets from this hand. */
+/** Viable subsets of none, one, two or three live value triplets from this hand. */
 function cheapestValueTriplets(
   values: readonly number[],
   held: Uint8Array,
+  live?: Uint8Array,
 ): { mask: number; faan: number }[] {
   const honors = [0, 1, 2, 3, 4, 5, 6]
-    .filter((h) => values[h]! > 0 && held[FIRST_HONOR + h]! > 0)
-    .sort((a, b) => held[FIRST_HONOR + b]! - held[FIRST_HONOR + a]! || values[b]! - values[a]!);
-  const steps = [NO_TRIPLETS];
-  for (const h of honors.slice(0, 3)) {
-    const last = steps[steps.length - 1]!;
-    steps.push({ mask: last.mask | (1 << h), faan: last.faan + values[h]! });
-  }
+    .filter((h) => {
+      const count = held[FIRST_HONOR + h]!;
+      if (values[h]! <= 0 || count <= 0) return false;
+      return live === undefined || count + live[FIRST_HONOR + h]! >= 3;
+    })
+    .sort(
+      (a, b) =>
+        held[FIRST_HONOR + b]! - held[FIRST_HONOR + a]! ||
+        values[b]! - values[a]! ||
+        (live ? live[FIRST_HONOR + b]! - live[FIRST_HONOR + a]! : 0),
+    );
+  const steps: { mask: number; faan: number }[] = [NO_TRIPLETS];
+  const limit = Math.min(3, honors.length);
+  const emit = (start: number, left: number, mask: number, faan: number): void => {
+    if (left === 0) {
+      steps.push({ mask, faan });
+      return;
+    }
+    for (let i = start; i <= honors.length - left; i++) {
+      const h = honors[i]!;
+      emit(i + 1, left - 1, mask | (1 << h), faan + values[h]!);
+    }
+  };
+  for (let size = 1; size <= limit; size++) emit(0, size, 0, 0);
   return steps;
 }
 
@@ -240,6 +276,9 @@ function readHand(plan: Plan, counts: Uint8Array, live: Uint8Array, sets: number
     };
   }
   const { rest: held, missing: straight } = besidesStraight(plan, counts, live);
+  if (straight >= UNREACHABLE) {
+    return { missing: UNREACHABLE, after: () => UNREACHABLE };
+  }
   const others = sets - plan.straight.length / 3;
   const needs = [0, 1, 2, 3].map((block) => blockNeed(plan, held, live, block));
   const low = joinNeeds(needs[0]!, needs[1]!);
@@ -331,17 +370,18 @@ export interface Progress {
   draws: number;
 }
 
-/** Distance and useful tiles of a hand for `plan`. */
+/** Distance and useful tiles of a hand for `plan`. Skips useful faces when `missing > maxMissing`. */
 export function progressOf(
   plan: Plan,
   counts: Uint8Array,
   live: Uint8Array,
   sets: number,
+  maxMissing = UNREACHABLE - 1,
 ): Progress {
   const reading = readHand(plan, counts, live, sets);
   const { missing } = reading;
   const progress: Progress = { missing, faces: [], draws: 0 };
-  if (missing >= UNREACHABLE) return progress;
+  if (missing === 0 || missing > maxMissing || missing >= UNREACHABLE) return progress;
   for (let f = 0; f < FACES; f++) {
     if (
       live[f] === 0 ||
@@ -373,7 +413,13 @@ export function spareFaces(
 
 /** A lone face only helps a hand that is short of tiles to build sets around. */
 function connects(counts: Uint8Array, face: number, missing: number, plan: Plan): boolean {
-  if (missing > 3 || isSpecial(plan.kind) || plan.straight.length > 0 || counts[face]! > 0)
+  if (
+    missing > 3 ||
+    (missing >= 2 && (plan.kind === 'triplets' || plan.kind === 'flush-triplets')) ||
+    isSpecial(plan.kind) ||
+    plan.straight.length > 0 ||
+    counts[face]! > 0
+  )
     return true;
   if (face >= FIRST_HONOR) return false;
   const rank = face % 9;

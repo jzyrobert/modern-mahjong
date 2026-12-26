@@ -6,6 +6,7 @@ import {
   type Tile,
   faceKey,
   isYakuhaiFace,
+  seatWindFor,
 } from '@mahjong/game-logic';
 import { claimOptions } from './claim-options.js';
 import { FACES, countFaces, missingFor, plansFor, progressOf } from './plans.js';
@@ -28,13 +29,25 @@ export function distance(
   melds: readonly Meld[],
 ): Distance {
   const sets = 4 - melds.length;
-  const plans = plansFor(melds, counts, pub);
+  const plans = plansFor(melds, counts, pub, live);
   const away = plans.map((plan) => missingFor(plan, counts, live, sets));
   const missing = Math.min(...away);
   let draws = 0;
-  plans.forEach((plan, i) => {
-    if (away[i] === missing) draws = Math.max(draws, progressOf(plan, counts, live, sets).draws);
-  });
+  if (missing === 1) {
+    const waits = new Set<number>();
+    plans.forEach((plan, i) => {
+      if (away[i] === 1) {
+        for (const f of progressOf(plan, counts, live, sets, 1).faces) waits.add(f);
+      }
+    });
+    for (const f of waits) draws += live[f]!;
+  } else {
+    plans.forEach((plan, i) => {
+      if (away[i] === missing) {
+        draws = Math.max(draws, progressOf(plan, counts, live, sets, missing).draws);
+      }
+    });
+  }
   return { missing, draws };
 }
 
@@ -72,11 +85,25 @@ export function nearestDiscard(state: GameState, seat: Seat): Tile {
 export function nearestClaim(state: GameState, seat: Seat): Claim {
   const pub = publicViewOf(state, seat);
   const live = unseenCopies(pub);
-  const { missing } = distance(pub, live, countFaces(pub.hand), pub.melds[seat]);
-  const value = state.lastDiscard !== undefined && isYakuhaiFace(state.lastDiscard.tile, pub);
-  let best: Distance = { missing, draws: value ? 0 : Number.POSITIVE_INFINITY };
+  const { missing, draws } = distance(pub, live, countFaces(pub.hand), pub.melds[seat]);
+  const discard = state.lastDiscard?.tile;
+  const yakuhaiFaan =
+    discard && isYakuhaiFace(discard, pub)
+      ? discard.kind === 'honor' &&
+        discard.honor === pub.prevailingWind &&
+        discard.honor === seatWindFor(pub.dealer, seat)
+        ? 2
+        : 1
+      : 0;
+  const isClosed = pub.melds[seat].every((m) => m.kind === 'gang-concealed');
+  const zeroNetGainTenpai = missing === 1 && isClosed && yakuhaiFaan === 1;
+  let best: Distance = {
+    missing,
+    draws: yakuhaiFaan > 0 ? (zeroNetGainTenpai ? draws : 0) : Number.POSITIVE_INFINITY,
+  };
   let claim: Claim = { kind: 'pass' };
   for (const option of claimOptions(state, seat)) {
+    if (option.claim.kind !== 'gang' && pub.wallRemaining === 0) continue;
     const after =
       option.claim.kind === 'gang'
         ? distance(pub, live, option.rest, option.melds)

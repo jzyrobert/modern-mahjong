@@ -148,6 +148,47 @@ describe('Smart level at a table with a minimum', () => {
     });
     expect(heuristicBot.pickClaim({ state, seat: 0 })).toEqual({ kind: 'peng' });
   });
+
+  it('declines peng and chi claims on an empty wall across both faanMin: 0 and faanMin: 3 while still claiming hu', () => {
+    // 1. faanMin: 0 empty-wall peng and chi would force a 0%-win discard into 河底撈魚 risk.
+    const emptyPeng0 = claimState({ faanMin: 0 }, '123m456p789sZZ5p', 'Z', 1, { wall: [] });
+    expect(heuristicBot.pickClaim({ state: emptyPeng0, seat: 0 })).toEqual({ kind: 'pass' });
+
+    const emptyChi0 = claimState({ faanMin: 0 }, '123m456p78s99p2m5m', '9s', 3, { wall: [] });
+    expect(heuristicBot.pickClaim({ state: emptyChi0, seat: 0 })).toEqual({ kind: 'pass' });
+
+    // 2. faanMin: 3 empty-wall peng (nearestClaim path) must also pass.
+    const melds = [
+      { kind: 'peng' as const, tiles: tiles('ZZZ'), from: 1 as const },
+      { kind: 'peng' as const, tiles: tiles('FFF'), from: 2 as const },
+    ];
+    const emptyPeng3 = claimState({ faanMin: 3 }, '45m99pBB2s', 'B', 1, {
+      melds: { 0: melds, 1: [], 2: [], 3: [] },
+      wall: [],
+    });
+    expect(heuristicBot.pickClaim({ state: emptyPeng3, seat: 0 })).toEqual({ kind: 'pass' });
+
+    // 3. Empty-wall hu (河底撈魚) is still claimed immediately!
+    const emptyHu = claimState({ faanMin: 0 }, '123m456p789s55s67m', '8m', 1, { wall: [] });
+    expect(heuristicBot.pickClaim({ state: emptyHu, seat: 0 })).toEqual({ kind: 'hu' });
+  });
+
+  it('does not open a closed tenpai on an equal-shanten single-faan yakuhai peng that degrades wait quality', () => {
+    // Closed ryanmen tenpai (45s waiting 3s/6s = 8 live outs) with dragon pair ZZ.
+    // Penging Z trades 門前清 (-1) for 中 (+1) = 0 net faan gain while shrinking waits from 8 to 3 (tanki).
+    const closedRyanmen0 = claimState({ faanMin: 0 }, '123m456p789s45sZZ', 'Z', 1);
+    expect(heuristicBot.pickClaim({ state: closedRyanmen0, seat: 0 })).toEqual({ kind: 'pass' });
+
+    const closedRyanmen1 = claimState({ faanMin: 1 }, '123m456p789s45sZZ', 'Z', 1);
+    expect(heuristicBot.pickClaim({ state: closedRyanmen1, seat: 0 })).toEqual({ kind: 'pass' });
+
+    // Double wind E (East dealer in East round = +2 faan vs -1 門前清 = +1 net faan gain) is still claimed.
+    const closedDoubleWind = claimState({ faanMin: 1 }, '123m456p789s45sEE', 'E', 1, {
+      dealer: 0,
+      prevailingWind: 'E',
+    });
+    expect(heuristicBot.pickClaim({ state: closedDoubleWind, seat: 0 })).toEqual({ kind: 'peng' });
+  });
 });
 
 describe('passive bot — claim coin-flip', () => {

@@ -35,6 +35,7 @@ import {
   strongBot,
   visibleTilesFromView,
 } from '../src/index.js';
+import * as outlook from '../src/outlook.js';
 import * as plans from '../src/plans.js';
 import { claimState, tiles, turnState } from './table.js';
 
@@ -1786,5 +1787,140 @@ describe('strongBot — strategy, defense & benchmark', () => {
       seat: 0,
       tile: sTile('pin', 5, 3),
     });
+  });
+
+  it('declines concealed and promoted kongs that collapse a live weak tenpai into a dead wait', () => {
+    // 1. Concealed kong: 34m 5555m 678m 123p 88p.
+    //    Discarding 3m leaves tenpai on 6m/9m with 1 copy of 6m + 1 copy of 9m = 2 live copies ('weak').
+    //    Concealed kong 5555m leaves 34m 678m 123p 88p waiting on 2m/5m with all 2m discarded = 0 live ('dead').
+    const weakHand = [
+      sTile('man', 3, 0),
+      sTile('man', 4, 0),
+      sTile('man', 5, 0),
+      sTile('man', 5, 1),
+      sTile('man', 5, 2),
+      sTile('man', 5, 3),
+      sTile('man', 6, 0),
+      sTile('man', 7, 0),
+      sTile('man', 8, 0),
+      sTile('pin', 1, 0),
+      sTile('pin', 2, 0),
+      sTile('pin', 3, 0),
+      sTile('pin', 8, 0),
+      sTile('pin', 8, 1),
+    ];
+    const discards = {
+      0: [sTile('man', 2, 0), sTile('man', 2, 1), sTile('man', 6, 1), sTile('man', 3, 1)],
+      1: [sTile('man', 2, 2), sTile('man', 6, 2), sTile('man', 9, 0), sTile('man', 3, 2)],
+      2: [sTile('man', 2, 3), sTile('man', 9, 1), sTile('man', 9, 2), sTile('man', 3, 3)],
+      3: [],
+    };
+    const weakConcealedState: GameState = {
+      ...emptyState(soloRulesFrom(DEFAULT_RULES)),
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: { 0: weakHand, 1: [], 2: [], 3: [] },
+      discards,
+      wall: new Array(28).fill(sTile('sou', 1, 3)),
+      deadWall: [hTile('N', 3), hTile('W', 3)],
+    };
+    const preGrade = gradeTenpaiHand({
+      concealed: removeFirstFace(weakHand, sTile('man', 3, 0)),
+      melds: [],
+      rules: weakConcealedState.rules,
+      visible: [...discards[0], ...discards[1], ...discards[2], sTile('man', 3, 0)],
+    });
+    expect(preGrade?.grade).toBe('weak');
+    expect(strongBot.pickTurnAction?.({ state: weakConcealedState, seat: 0 })).toBeNull();
+
+    // 2. Promoted kong: open peng [555m], hand 34m 5m 678m 123p 88p.
+    //    Discarding 3m keeps the same 2-live-copy 'weak' tenpai (6m/9m); promoting 5m collapses it to 'dead' (2m/5m).
+    const weakPromotedState: GameState = {
+      ...weakConcealedState,
+      hands: {
+        0: [
+          sTile('man', 3, 0),
+          sTile('man', 4, 0),
+          sTile('man', 5, 3),
+          sTile('man', 6, 0),
+          sTile('man', 7, 0),
+          sTile('man', 8, 0),
+          sTile('pin', 1, 0),
+          sTile('pin', 2, 0),
+          sTile('pin', 3, 0),
+          sTile('pin', 8, 0),
+          sTile('pin', 8, 1),
+        ],
+        1: [],
+        2: [],
+        3: [],
+      },
+      melds: {
+        0: [
+          {
+            kind: 'peng',
+            tiles: [sTile('man', 5, 0), sTile('man', 5, 1), sTile('man', 5, 2)],
+            from: 2,
+          },
+        ],
+        1: [],
+        2: [],
+        3: [],
+      },
+    };
+    expect(strongBot.pickTurnAction?.({ state: weakPromotedState, seat: 0 })).toBeNull();
+  });
+
+  it('retains reachable plans on opening faanMin: 5 hands when minMissing >= 7', () => {
+    // Opening hand under faanMin: 5 with 5 man + 1 non-yakuhai honor + 8 pin/sou singletons
+    // (every 5-faan plan starts >= 7 tiles away: half-flush man is 7+, full-flush/triplets 9+).
+    const state = turnState({ faanMin: 5, allowSevenPairs: false }, '23468m2468p1357sW');
+    const pub = publicViewOf(state, 0);
+    const pos = outlook.positionOf(pub, 3);
+    const view = outlook.prospects(plans.countFaces(pub.hand), [], pos);
+    expect(view.plan).not.toBeNull();
+    expect(view.missing).toBeGreaterThanOrEqual(7);
+    expect(Number.isFinite(view.value)).toBe(true);
+    expect(view.value).toBeGreaterThan(0);
+
+    // Must steer toward the dominant man half-flush by shedding off-suit pin/sou rather than man.
+    const discard = strongBot.pickDiscard({ state, seat: 0 });
+    expect(discard.kind === 'suit' && discard.suit === 'man').toBe(false);
+  });
+
+  it('keeps live tenpai when a dead yakuhai pair sits alongside a live yakuhai pair', () => {
+    const melds = [{ kind: 'chi' as const, tiles: tiles('123m'), from: 3 as const }];
+    // Holding dead ZZ (other 2 Z discarded) + live FF + stray 5p -> must discard 5p to stay tenpai on F.
+    const state = turnState({ faanMin: 1 }, '456p789sZZFF5p', {
+      melds: { 0: melds, 1: [], 2: [], 3: [] },
+      discards: { 0: [], 1: tiles('Z'), 2: tiles('Z'), 3: [] },
+    });
+    const pick = strongBot.pickDiscard({ state, seat: 0 });
+    expect(sameFace(pick, sTile('pin', 5))).toBe(true);
+  });
+
+  it('claims a value-adding double-wind peng E instead of being blocked by an equal-distance tsumo-only plan', () => {
+    // East dealer in East round (E = 2 faan), faanMin: 3, melds [ZZZ] [FFF] (2 faan).
+    // Concealed 45m 888s EE is 1 tile from a 2-faan tsumo-only open hand, whereas peng E
+    // upgrades it at the same distance (missing = 1) to a 4-faan ron-legal hand!
+    const melds = [
+      { kind: 'peng' as const, tiles: tiles('ZZZ'), from: 1 as const },
+      { kind: 'peng' as const, tiles: tiles('FFF'), from: 2 as const },
+    ];
+    const state = claimState({ faanMin: 3 }, '45m888sEE', 'E', 1, {
+      dealer: 0,
+      prevailingWind: 'E',
+      melds: { 0: melds, 1: [], 2: [], 3: [] },
+    });
+    expect(strongBot.pickClaim({ state, seat: 0 })).toEqual({ kind: 'peng' });
+  });
+
+  it('steers reachable flush-triplets hands with fewer than 5 distinct held faces by shedding off-suit tiles', () => {
+    // 4 triplets in man + 2 off-suit tiles under faanMin: 5 (flush-triplets = 6 faan, needs a 5th face for pair).
+    const state = turnState({ faanMin: 5 }, '111222333444m5p8s');
+    const pick = strongBot.pickDiscard({ state, seat: 0 });
+    expect(sameFace(pick, sTile('pin', 5)) || sameFace(pick, sTile('sou', 8))).toBe(true);
   });
 });
