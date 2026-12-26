@@ -23,8 +23,11 @@ import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.NetworkInterface
 import java.net.Socket
+import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 
@@ -71,12 +74,12 @@ class LanServerModule : Module() {
   @Volatile
   private var destroyed = false
   private val stopSeq = AtomicLong(0L)
-  // Map<connectionId, WebSocket> so JS-side `send({ id, data })` can
-  // route to the right open socket. ConcurrentHashMap + `socketsLock`
-  // guard atomic capacity checks and paired `pingThreads` cleanup across
-  // NanoWSD reader threads and Expo module worker threads.
-  private val sockets = ConcurrentHashMap<String, WebSocket>()
-  private val pingThreads = ConcurrentHashMap<String, Thread>()
+  // Map<connectionId, ManagedSocket> so JS-side `send({ id, data })` can
+  // enqueue onto a bounded per-socket outbound queue without blocking Expo
+  // module worker threads on TCP writes. `ConcurrentHashMap` + `socketsLock`
+  // guard atomic capacity checks and teardown across NanoWSD reader threads,
+  // per-socket writer threads, and Expo module worker threads.
+  private val sockets = ConcurrentHashMap<String, ManagedSocket>()
   private val socketsLock = Any()
 
   // mDNS state — at most one advertisement and one active discovery
@@ -96,6 +99,8 @@ class LanServerModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("LanServer")
+
+    Constants("isSupported" to true)
 
     Events("connection", "message", "close", "hostFound", "hostLost")
 
@@ -138,9 +143,12 @@ class LanServerModule : Module() {
         ?: throw IllegalArgumentException("send: missing connection id")
       val data = opts["data"] as? String
         ?: throw IllegalArgumentException("send: missing data")
-      val sock = sockets[id]
+      val conn = sockets[id]
         ?: throw IllegalStateException("send: connection $id not open")
-      sock.send(data)
+      if (!conn.enqueueText(data)) {
+        evictSlowConnection(id, conn)
+        throw IllegalStateException("send: connection $id slow consumer evicted")
+      }
     }
 
     // Close a single connection by id. Used by the host-side LAN
@@ -153,19 +161,9 @@ class LanServerModule : Module() {
     AsyncFunction("close") { opts: Map<String, Any?> ->
       val id = opts["id"] as? String
         ?: throw IllegalArgumentException("close: missing connection id")
-      val sock: WebSocket?
-      val pingThread: Thread?
-      synchronized(socketsLock) {
-        sock = sockets.remove(id)
-        pingThread = pingThreads.remove(id)
-      }
-      pingThread?.interrupt()
-      if (sock == null) return@AsyncFunction
-      try {
-        sock.close(NanoWSD.WebSocketFrame.CloseCode.NormalClosure, "evicted", false)
-      } catch (_: IOException) {
-        // Already torn down — nothing to do.
-      }
+      val conn = synchronized(socketsLock) { sockets.remove(id) } ?: return@AsyncFunction
+      conn.requestClose(NanoWSD.WebSocketFrame.CloseCode.NormalClosure, "evicted")
+      conn.awaitClose(System.nanoTime() + EVICT_CLOSE_GRACE_MS * 1_000_000L)
     }
 
     AsyncFunction("advertise") { opts: Map<String, Any?> ->
@@ -199,20 +197,20 @@ class LanServerModule : Module() {
   /**
    * Atomically admit a newly opened LAN WebSocket up to [MAX_LAN_SOCKETS].
    * Returns `false` when at capacity or when the owning server is stopping so
-   * the caller can close the connection cleanly without spawning a ping thread
+   * the caller can close the connection cleanly without spawning a writer thread
    * or emitting JS events.
    */
   internal fun tryRegisterConnection(
     id: String,
     query: String,
-    sock: WebSocket,
+    conn: ManagedSocket,
     isOwnerStopping: () -> Boolean,
   ): Boolean {
     val admitted = synchronized(socketsLock) {
       if (isOwnerStopping() || sockets.size >= MAX_LAN_SOCKETS) {
         false
       } else {
-        sockets[id] = sock
+        sockets[id] = conn
         true
       }
     }
@@ -220,45 +218,41 @@ class LanServerModule : Module() {
     try {
       sendEvent("connection", mapOf("id" to id, "query" to query))
     } catch (e: Exception) {
-      removeIfRegistered(id)
+      removeIfRegistered(id, conn)
       throw e
     }
     return true
   }
 
-  internal fun isConnectionRegistered(id: String): Boolean =
-    synchronized(socketsLock) { sockets.containsKey(id) }
+  internal fun isConnectionRegistered(id: String, expected: ManagedSocket? = null): Boolean =
+    synchronized(socketsLock) {
+      val current = sockets[id] ?: return@synchronized false
+      expected == null || current === expected
+    }
 
   /**
-   * Atomically remove [id] from the registered socket map and interrupt any
-   * paired keepalive thread. Returns `true` iff [id] was registered and removed
-   * by this call, guaranteeing every admitted socket frees its capacity slot
-   * and emits `"close"` at most once even if `onClose`/`onException` races
-   * before `onOpen()` finishes.
+   * Atomically remove [id] from the registered socket map (when [expected] is
+   * null or matches the current entry). Returns `true` iff this call removed
+   * the socket, guaranteeing every admitted socket frees its capacity slot and
+   * emits `"close"` at most once even if `onClose`, `onException`, writer I/O
+   * failure, or slow-consumer eviction race.
    */
-  internal fun removeIfRegistered(id: String): Boolean {
-    val removed: Boolean
-    val pingThread: Thread?
+  internal fun removeIfRegistered(id: String, expected: ManagedSocket? = null): Boolean =
     synchronized(socketsLock) {
-      removed = sockets.remove(id) != null
-      pingThread = pingThreads.remove(id)
+      val current = sockets[id] ?: return@synchronized false
+      if (expected != null && current !== expected) return@synchronized false
+      sockets.remove(id)
+      true
     }
-    pingThread?.interrupt()
-    return removed
+
+  internal fun onWriterBroken(id: String, conn: ManagedSocket) {
+    evictSlowConnection(id, conn)
   }
 
-  internal fun registerPingThread(id: String, pingThread: Thread) {
-    val stillOpen = synchronized(socketsLock) {
-      if (sockets.containsKey(id)) {
-        pingThreads[id] = pingThread
-        true
-      } else {
-        false
-      }
-    }
-    if (!stillOpen) {
-      pingThread.interrupt()
-    }
+  private fun evictSlowConnection(id: String, conn: ManagedSocket) {
+    if (!removeIfRegistered(id, conn)) return
+    conn.abortTransport()
+    emitClose(id)
   }
 
   internal fun emitMessage(id: String, data: String) {
@@ -270,24 +264,19 @@ class LanServerModule : Module() {
   }
 
   private fun drainAndCloseSockets(stoppingServer: WSDServer? = null) {
-    val threadsToStop: List<Thread>
-    val socketsToClose: List<WebSocket>
+    val toClose: List<ManagedSocket>
     synchronized(socketsLock) {
       stoppingServer?.markStopping()
-      threadsToStop = pingThreads.values.toList()
-      pingThreads.clear()
-      socketsToClose = sockets.values.toList()
+      toClose = sockets.values.toList()
       sockets.clear()
     }
-    for (t in threadsToStop) {
-      t.interrupt()
+    if (toClose.isEmpty()) return
+    for (conn in toClose) {
+      conn.requestClose(NanoWSD.WebSocketFrame.CloseCode.GoingAway, "server stopping")
     }
-    for (sock in socketsToClose) {
-      try {
-        sock.close(NanoWSD.WebSocketFrame.CloseCode.GoingAway, "server stopping", false)
-      } catch (_: IOException) {
-        // Already closed.
-      }
+    val deadlineNanos = System.nanoTime() + CLOSE_GRACE_MS * 1_000_000L
+    for (conn in toClose) {
+      conn.awaitClose(deadlineNanos)
     }
   }
 
@@ -602,17 +591,259 @@ class LanServerModule : Module() {
     return raw
   }
 
+  internal data class InterfaceAddressCandidate(
+    val interfaceName: String,
+    val ipv4: String,
+    val isUp: Boolean = true,
+    val isLoopback: Boolean = false,
+  )
+
+  private sealed class OutboundItem {
+    data class Text(val data: String, val bytes: Int) : OutboundItem()
+    data class Close(
+      val code: WebSocketFrame.CloseCode,
+      val reason: String,
+    ) : OutboundItem()
+  }
+
+  /**
+   * Per-socket bounded outbound queue backed by a dedicated daemon writer thread.
+   * Keeps JS `send()` calls non-blocking and isolates slow/stalled guests so
+   * they can never head-of-line block other players or starve Expo's worker pool.
+   * Also emits periodic WebSocket keepalive pings when idle or on schedule.
+   */
+  internal class ManagedSocket(
+    private val id: String,
+    private val ws: WebSocket,
+    private val rawSocket: Socket?,
+    private val onBroken: (String, ManagedSocket) -> Unit,
+  ) {
+    private val stateLock = Any()
+    private val queue = ArrayBlockingQueue<OutboundItem>(MAX_OUTBOUND_QUEUE)
+    private var queuedBytes = 0
+    private var closed = false
+    private var writerThread: Thread? = null
+
+    fun startWriter() {
+      synchronized(stateLock) {
+        if (closed || writerThread != null) return
+        writerThread = thread(isDaemon = true, name = "lan-write-$id") {
+          runWriterLoop()
+        }
+      }
+    }
+
+    fun enqueueText(data: String): Boolean {
+      val byteLen = data.toByteArray(Charsets.UTF_8).size
+      if (byteLen > MAX_OUTBOUND_BYTES) return false
+      synchronized(stateLock) {
+        if (closed) return false
+        if (queuedBytes + byteLen > MAX_OUTBOUND_BYTES) return false
+        if (!queue.offer(OutboundItem.Text(data, byteLen))) return false
+        queuedBytes += byteLen
+        return true
+      }
+    }
+
+    fun requestClose(code: WebSocketFrame.CloseCode, reason: String) {
+      val mustAbort = synchronized(stateLock) {
+        if (closed) return
+        closed = true
+        !queue.offer(OutboundItem.Close(code, reason))
+      }
+      if (mustAbort) {
+        abortTransport()
+      }
+    }
+
+    fun awaitClose(deadlineNanos: Long) {
+      val t = synchronized(stateLock) { writerThread }
+      if (t != null && t !== Thread.currentThread()) {
+        val remainingMs = (deadlineNanos - System.nanoTime()) / 1_000_000L
+        if (remainingMs > 0L) {
+          try {
+            t.join(remainingMs)
+          } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+          }
+        }
+        if (t.isAlive) {
+          abortTransport()
+        }
+      } else {
+        abortTransport()
+      }
+    }
+
+    fun abortTransport() {
+      val t = synchronized(stateLock) {
+        closed = true
+        queue.clear()
+        queuedBytes = 0
+        writerThread
+      }
+      if (t != null && t !== Thread.currentThread()) {
+        t.interrupt()
+      }
+      try {
+        rawSocket?.close()
+      } catch (_: IOException) {
+        // Already closed.
+      }
+      if (rawSocket == null) {
+        thread(isDaemon = true, name = "lan-abort-$id") {
+          try {
+            ws.close(WebSocketFrame.CloseCode.GoingAway, "aborted", false)
+          } catch (_: IOException) {
+            // Already closed.
+          }
+        }
+      }
+    }
+
+    private fun runWriterLoop() {
+      var nextPingAtNanos = System.nanoTime() + PING_EVERY_NANOS
+      try {
+        while (!Thread.currentThread().isInterrupted) {
+          val waitNanos = nextPingAtNanos - System.nanoTime()
+          val item = if (waitNanos <= 0L) {
+            null
+          } else {
+            queue.poll(waitNanos, TimeUnit.NANOSECONDS)
+          }
+          if (item == null) {
+            if (!ws.isOpen) break
+            // A player who is thinking sends nothing, but every WebSocket client answers
+            // pings by itself, holding off NanoHTTPD's read timeout until they vanish.
+            ws.ping(ByteArray(0))
+            nextPingAtNanos = System.nanoTime() + PING_EVERY_NANOS
+            continue
+          }
+          when (item) {
+            is OutboundItem.Text -> {
+              synchronized(stateLock) {
+                queuedBytes -= item.bytes
+                if (queuedBytes < 0) queuedBytes = 0
+              }
+              if (!ws.isOpen) break
+              ws.send(item.data)
+            }
+            is OutboundItem.Close -> {
+              try {
+                ws.close(item.code, item.reason, false)
+              } catch (_: IOException) {
+                // Already torn down.
+              }
+              try {
+                rawSocket?.close()
+              } catch (_: IOException) {
+                // Already torn down.
+              }
+              break
+            }
+          }
+        }
+      } catch (_: InterruptedException) {
+        Thread.currentThread().interrupt()
+      } catch (_: IOException) {
+        // Socket closed or broken; onBroken handles cleanup if still registered.
+      } finally {
+        val shouldNotifyBroken = synchronized(stateLock) {
+          val notify = !closed
+          closed = true
+          queue.clear()
+          queuedBytes = 0
+          notify
+        }
+        if (shouldNotifyBroken) {
+          onBroken(id, this)
+        }
+      }
+    }
+  }
+
   companion object {
     private const val SERVICE_TYPE = "_modernmahjong._tcp."
 
     /** Longest silence on a socket before NanoHTTPD drops it, WebSockets included. */
     private const val READ_TIMEOUT_MS = 20_000
 
+    /** Interval between keepalive pings sent by each socket's writer thread. */
+    private const val PING_EVERY_NANOS = 5_000L * 1_000_000L
+
+    /** Shared deadline for draining outbound queues during server stop. */
+    private const val CLOSE_GRACE_MS = 200L
+
+    /** Deadline for draining an evicted duplicate seat-holder's close frame. */
+    private const val EVICT_CLOSE_GRACE_MS = 100L
+
+    /** Hard cap on queued outbound frames per socket before evicting a slow consumer. */
+    internal const val MAX_OUTBOUND_QUEUE = 128
+
+    /** Hard cap on queued outbound UTF-8 bytes per socket (2 MiB). */
+    internal const val MAX_OUTBOUND_BYTES = 2 * 1024 * 1024
+
     /** Hard cap on inbound WebSocket frame size (64 KiB) before crossing the RN JSI bridge. */
     internal const val MAX_WS_MESSAGE_BYTES = 64 * 1024
 
     /** Hard cap on concurrent LAN WebSocket connections per host process. */
     internal const val MAX_LAN_SOCKETS = 32
+
+    private val EXCLUDED_IFACE_PREFIXES = listOf(
+      "v4-rmnet",
+      "clat",
+      "ccmni",
+      "seth_lte",
+      "rmnet",
+      "tun",
+      "ppp",
+      "wg",
+      "tailscale",
+    )
+
+    internal fun isExcludedInterfaceName(rawName: String): Boolean {
+      val name = rawName.lowercase(Locale.ROOT)
+      return EXCLUDED_IFACE_PREFIXES.any { name.startsWith(it) }
+    }
+
+    internal fun isRfc1918Ipv4(host: String): Boolean {
+      val parts = host.split('.')
+      if (parts.size != 4) return false
+      val a = parts[0].toIntOrNull() ?: return false
+      val b = parts[1].toIntOrNull() ?: return false
+      val c = parts[2].toIntOrNull() ?: return false
+      val d = parts[3].toIntOrNull() ?: return false
+      if (a !in 0..255 || b !in 0..255 || c !in 0..255 || d !in 0..255) return false
+      return a == 10 || (a == 172 && b in 16..31) || (a == 192 && b == 168)
+    }
+
+    /**
+     * Combine Wi-Fi `LinkProperties` hosts with interface fallback candidates.
+     * Fallback strictly excludes cellular, 464XLAT, and VPN interfaces and only
+     * admits RFC 1918 private LAN/hotspot ranges (`10.0.0.0/8`, `172.16.0.0/12`,
+     * `192.168.0.0/16`), returning an empty list on cellular-only devices.
+     */
+    internal fun selectLanAddresses(
+      wifiHosts: List<String>,
+      ifaceCandidates: List<InterfaceAddressCandidate>,
+      port: Int,
+    ): List<String> {
+      val out = mutableListOf<String>()
+      fun addUnique(host: String) {
+        val candidate = "http://$host:$port"
+        if (!out.contains(candidate)) out.add(candidate)
+      }
+      for (host in wifiHosts) {
+        addUnique(host)
+      }
+      for (cand in ifaceCandidates) {
+        if (!cand.isUp || cand.isLoopback) continue
+        if (isExcludedInterfaceName(cand.interfaceName)) continue
+        if (!isRfc1918Ipv4(cand.ipv4)) continue
+        addUnique(cand.ipv4)
+      }
+      return out
+    }
   }
 
   /**
@@ -623,11 +854,8 @@ class LanServerModule : Module() {
    * VPN / cellular interfaces ahead of Wi-Fi).
    */
   private fun lanAddresses(context: Context, port: Int): List<String> {
-    val out = mutableListOf<String>()
-    fun addUnique(host: String) {
-      val candidate = "http://$host:$port"
-      if (!out.contains(candidate)) out.add(candidate)
-    }
+    val wifiHosts = mutableListOf<String>()
+    val ifaceCandidates = mutableListOf<InterfaceAddressCandidate>()
     try {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
         val cm = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE)
@@ -644,16 +872,18 @@ class LanServerModule : Module() {
             // A VPN over Wi-Fi reports Wi-Fi too, but guests can't reach its address.
             if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue
             val props = cm.getLinkProperties(net) ?: continue
+            val ifaceName = props.interfaceName ?: ""
+            if (ifaceName.isNotEmpty() && isExcludedInterfaceName(ifaceName)) continue
             for (linkAddr in props.linkAddresses) {
               val addr = linkAddr.address
               if (addr is Inet4Address && !addr.isLoopbackAddress && !addr.isLinkLocalAddress) {
-                addr.hostAddress?.let(::addUnique)
+                addr.hostAddress?.let { wifiHosts.add(it) }
               }
             }
           }
         }
       }
-      if (out.isEmpty() && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+      if (wifiHosts.isEmpty() && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
         val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
         @Suppress("DEPRECATION")
         val wifiIpInt = wm?.connectionInfo?.ipAddress ?: 0
@@ -664,24 +894,29 @@ class LanServerModule : Module() {
             wifiIpInt shr 16 and 0xff,
             wifiIpInt shr 24 and 0xff,
           )
-          addUnique(wifiIp)
+          wifiHosts.add(wifiIp)
         }
       }
-      val ifaces = NetworkInterface.getNetworkInterfaces() ?: return out
-      val fallback = mutableListOf<String>()
-      for (iface in ifaces) {
-        if (iface.isLoopback || !iface.isUp) continue
-        val name = iface.name.lowercase()
-        val deprioritized = name.startsWith("tun") || name.startsWith("rmnet") || name.startsWith("ppp")
-        for (addr in iface.inetAddresses) {
-          if (addr !is Inet4Address || addr.isLoopbackAddress || addr.isLinkLocalAddress) continue
-          val host = addr.hostAddress ?: continue
-          if (deprioritized) fallback.add(host) else addUnique(host)
+      val ifaces = NetworkInterface.getNetworkInterfaces()
+      if (ifaces != null) {
+        for (iface in ifaces) {
+          val name = iface.name ?: ""
+          for (addr in iface.inetAddresses) {
+            if (addr !is Inet4Address || addr.isLoopbackAddress || addr.isLinkLocalAddress) continue
+            val host = addr.hostAddress ?: continue
+            ifaceCandidates.add(
+              InterfaceAddressCandidate(
+                interfaceName = name,
+                ipv4 = host,
+                isUp = iface.isUp,
+                isLoopback = iface.isLoopback,
+              ),
+            )
+          }
         }
       }
-      for (host in fallback) addUnique(host)
     } catch (_: Exception) { }
-    return out
+    return selectLanAddresses(wifiHosts, ifaceCandidates, port)
   }
 }
 
@@ -704,6 +939,7 @@ private class WSDServer(
 ) : NanoWSD(port) {
   @Volatile
   private var stopping = false
+  private val currentClientSocket = ThreadLocal<Socket?>()
 
   fun markStopping() {
     stopping = true
@@ -719,84 +955,71 @@ private class WSDServer(
   override fun createClientHandler(finalAccept: Socket, inputStream: InputStream): ClientHandler =
     object : ClientHandler(inputStream, finalAccept) {
       override fun run() {
+        currentClientSocket.set(finalAccept)
         try {
           super.run()
         } catch (_: OutOfMemoryError) {
+        } finally {
+          currentClientSocket.remove()
         }
       }
     }
 
+  override fun isWebsocketRequested(session: IHTTPSession): Boolean =
+    session.uri == wsPath && super.isWebsocketRequested(session)
+
   override fun openWebSocket(handshake: IHTTPSession): WebSocket {
     val id = UUID.randomUUID().toString()
     val query = handshake.queryParameterString ?: ""
+    val rawSocket = currentClientSocket.get()
     return object : WebSocket(handshake) {
-      @Volatile
-      private var pingThread: Thread? = null
-
-      private fun stopPingThread() {
-        val t = pingThread
-        pingThread = null
-        t?.interrupt()
-      }
+      private val managed = LanServerModule.ManagedSocket(
+        id = id,
+        ws = this,
+        rawSocket = rawSocket,
+        onBroken = { brokenId, sock -> module.onWriterBroken(brokenId, sock) },
+      )
 
       private fun handleClosed() {
-        stopPingThread()
-        if (module.removeIfRegistered(id)) {
+        val removed = module.removeIfRegistered(id, managed)
+        managed.abortTransport()
+        if (removed) {
           module.emitClose(id)
         }
       }
 
       override fun onOpen() {
-        if (!module.tryRegisterConnection(id, query, this) { this@WSDServer.isStopping() }) {
+        if (!module.tryRegisterConnection(id, query, managed) { this@WSDServer.isStopping() }) {
           try {
             close(WebSocketFrame.CloseCode.PolicyViolation, "server at connection capacity", false)
           } catch (_: IOException) {
             // Socket already closing.
           }
+          managed.abortTransport()
           return
         }
-        if (!module.isConnectionRegistered(id)) return
-        val t = keepAlive()
-        pingThread = t
-        module.registerPingThread(id, t)
-      }
-
-      /**
-       * A player who is thinking sends nothing, but every WebSocket client answers pings by
-       * itself. The answers hold off the read timeout, so it only drops guests who are gone.
-       */
-      private fun keepAlive(): Thread = thread(isDaemon = true, name = "lan-ping-$id") {
-        try {
-          while (isOpen && !Thread.currentThread().isInterrupted) {
-            Thread.sleep(PING_EVERY_MS)
-            if (!isOpen || Thread.currentThread().isInterrupted) break
-            ping(ByteArray(0))
-          }
-        } catch (_: InterruptedException) {
-          // Interrupted cleanly on close or server stop.
-          Thread.currentThread().interrupt()
-        } catch (_: IOException) {
-          // The socket closed; its reader reports that.
+        if (!module.isConnectionRegistered(id, managed)) {
+          managed.abortTransport()
+          return
         }
+        managed.startWriter()
       }
 
       override fun onMessage(message: WebSocketFrame) {
-        if (!module.isConnectionRegistered(id)) return
+        if (!module.isConnectionRegistered(id, managed)) return
         val payloadBytes: ByteArray? = message.binaryPayload
         if (payloadBytes != null && payloadBytes.size > LanServerModule.MAX_WS_MESSAGE_BYTES) {
-          try {
-            close(WebSocketFrame.CloseCode.MessageTooBig, "message exceeds size limit", false)
-          } catch (_: IOException) {
-            // Socket already closing.
+          if (module.removeIfRegistered(id, managed)) {
+            managed.requestClose(WebSocketFrame.CloseCode.MessageTooBig, "message exceeds size limit")
+            module.emitClose(id)
           }
           return
         }
         val text = message.textPayload ?: return
         if (text.toByteArray(Charsets.UTF_8).size > LanServerModule.MAX_WS_MESSAGE_BYTES) {
-          try {
-            close(WebSocketFrame.CloseCode.MessageTooBig, "message exceeds size limit", false)
-          } catch (_: IOException) {
-            // Socket already closing.
+          if (module.removeIfRegistered(id, managed)) {
+            managed.requestClose(WebSocketFrame.CloseCode.MessageTooBig, "message exceeds size limit")
+            module.emitClose(id)
           }
           return
         }
@@ -817,8 +1040,9 @@ private class WSDServer(
 
   override fun serveHttp(session: IHTTPSession): Response {
     if (session.uri == wsPath) {
-      // NanoWSD handles the upgrade; fall back to the parent which
-      // either upgrades or rejects with 400.
+      // Non-upgrade HTTP requests to `wsPath` reach here because
+      // `isWebsocketRequested` only accepts upgrades on `wsPath`;
+      // delegate to NanoHTTPD rather than serving `index.html`.
       return super.serveHttp(session)
     }
     return serveBundleAsset(session.uri, session.headers["range"])
@@ -1006,6 +1230,5 @@ private class WSDServer(
 
   companion object {
     private const val BUNDLE_ROOT = "lan-bundle"
-    private const val PING_EVERY_MS = 5_000L
   }
 }

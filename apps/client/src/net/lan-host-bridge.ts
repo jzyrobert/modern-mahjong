@@ -63,7 +63,7 @@ export function stopLanHosting(): Promise<void> {
   active = null;
   stopping = stopping.then(async () => {
     if (bridge) {
-      await bridge.shutdown();
+      await bridge.shutdown().catch((err) => console.warn('stopLanHosting: shutdown failed', err));
       await deactivateKeepAwake(KEEP_AWAKE_TAG).catch((err) =>
         console.warn('stopLanHosting: keep-awake failed', err),
       );

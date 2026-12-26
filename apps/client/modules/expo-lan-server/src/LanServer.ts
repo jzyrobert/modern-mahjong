@@ -18,6 +18,7 @@ import type {
  * via `isLanServerAvailable()`.
  */
 const native = requireOptionalNativeModule<{
+  isSupported?: boolean;
   start(opts: LanServerStartOptions): Promise<LanServerStartResult>;
   stop(): Promise<void>;
   send(opts: { id: string; data: string }): Promise<void>;
@@ -34,7 +35,7 @@ const NOT_LOADED_MSG =
   'expo-lan-server: native module not loaded. Build a development client (eas build --profile development --platform android --local) to enable LAN hosting; the module is not bundled in Expo Go.';
 
 export function isLanServerAvailable(): boolean {
-  return native !== null;
+  return Boolean(native?.isSupported);
 }
 
 export async function start(opts: LanServerStartOptions): Promise<LanServerStartResult> {
