@@ -1,4 +1,82 @@
-import { type Page, test as base, expect } from '@playwright/test';
+import type { LobbyAggregateSummary } from '@mahjong/protocol';
+import { type BrowserContext, type Page, test as base, expect } from '@playwright/test';
+
+/**
+ * Schema-valid empty `/lobbies/summary` payload returned by the default E2E
+ * stub so offline browser tests never contact the live production Worker.
+ */
+export const EMPTY_LOBBY_SUMMARY: LobbyAggregateSummary = {
+  openLobbies: 0,
+  activeMatches: 0,
+  totalPlayers: 0,
+  totalViewers: 0,
+};
+
+function isLocalHostname(hostname: string): boolean {
+  return (
+    hostname === 'localhost' ||
+    hostname === '127.0.0.1' ||
+    hostname === '[::1]' ||
+    hostname.endsWith('.localhost')
+  );
+}
+
+/**
+ * Matches non-localhost `/lobbies/summary` and `/stats/event` requests so local
+ * `?serverUrl=` test servers (`127.0.0.1` / `localhost` / `*.localhost`) are
+ * never intercepted.
+ */
+export function isStubbedExternalWorkerUrl(url: URL): boolean {
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+  if (isLocalHostname(url.hostname)) return false;
+  return url.pathname === '/lobbies/summary' || url.pathname === '/stats/event';
+}
+
+const stubbedTargets = new WeakSet<Page | BrowserContext>();
+
+/**
+ * Register default Playwright route stubs for external non-localhost worker
+ * endpoints (`/lobbies/summary` → 200 empty summary JSON, `/stats/event` → 204)
+ * with permissive CORS headers. Registered on the context fixture before test
+ * code runs so per-spec `page.route` and `context.route` handlers for
+ * `/lobbies/summary` win via LIFO.
+ */
+export async function installExternalWorkerStubs(target: Page | BrowserContext): Promise<void> {
+  if (stubbedTargets.has(target)) return;
+  stubbedTargets.add(target);
+  await target.route(isStubbedExternalWorkerUrl, async (route) => {
+    const req = route.request();
+    if (req.resourceType() === 'document') {
+      await route.fallback();
+      return;
+    }
+    if (req.method() === 'OPTIONS') {
+      await route.fulfill({
+        status: 204,
+        headers: {
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+          'Access-Control-Allow-Headers': 'Content-Type',
+        },
+      });
+      return;
+    }
+    const url = new URL(req.url());
+    if (url.pathname === '/lobbies/summary') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        headers: { 'Access-Control-Allow-Origin': '*' },
+        body: JSON.stringify(EMPTY_LOBBY_SUMMARY),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 204,
+      headers: { 'Access-Control-Allow-Origin': '*' },
+    });
+  });
+}
 
 /**
  * Init script shared by every page the suite opens. Pins the classic
@@ -25,7 +103,29 @@ export function legacyInitScript(): void {
   g.__MAHJONG_TEST_BOT_CLAIM_DELAY_MS__ = 0;
 }
 
-export const test = base.extend({
+/**
+ * Base Playwright test fixture that stubs external non-localhost worker calls
+ * without pinning a renderer. Used directly by specs that want the default 3D
+ * renderer (or pin it themselves).
+ */
+export const hermeticTest = base.extend({
+  browser: async ({ browser }, use) => {
+    const original = browser.newContext.bind(browser);
+    browser.newContext = async (options) => {
+      const ctx = await original(options);
+      await installExternalWorkerStubs(ctx);
+      return ctx;
+    };
+    await use(browser);
+    browser.newContext = original;
+  },
+  context: async ({ context }, use) => {
+    await installExternalWorkerStubs(context);
+    await use(context);
+  },
+});
+
+export const test = hermeticTest.extend({
   // Wrap `browser.newContext` so the multi-context online specs
   // (`online-*`, `lobby-browser`) inherit the same init script as the
   // default `page` fixture — a second player's tab must also land on
