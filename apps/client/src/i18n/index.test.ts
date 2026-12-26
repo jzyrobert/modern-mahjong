@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { LOCALE_OPTIONS, MESSAGES, TERMINOLOGIES, claimTermsFor, getMessages } from './index';
+import type { QuickMatchErrorCode } from '../net/quick-match';
+import {
+  LOCALE_OPTIONS,
+  type Locale,
+  MESSAGES,
+  TERMINOLOGIES,
+  claimTermsFor,
+  getMessages,
+  i18nFor,
+  quickMatchErrorText,
+} from './index';
 
 describe('i18n message catalogs', () => {
   it('defines identical keys across en, zh-HK, and zh-Hans with non-empty copy', () => {
@@ -59,5 +69,41 @@ describe('i18n message catalogs', () => {
     expect(en.coursePlayGuidedHand).toBe('Play a guided hand');
     expect(en.replaysSortFaan).toBe('Highest faan');
     expect(en.replayHighlightsTitle).toBe('Match highlights');
+  });
+
+  it('localizes all Quick Match error codes across en, zh-HK, and zh-Hans', () => {
+    const codes: readonly QuickMatchErrorCode[] = [
+      'network_unavailable',
+      'invalid_server_url',
+      'unsupported',
+      'rate_limited',
+      'server_error',
+      'invalid_match_code',
+      'timeout',
+      'unreachable',
+      'aborted',
+    ];
+    for (const code of codes) {
+      const en = quickMatchErrorText(code, 'en', 502);
+      const hk = quickMatchErrorText(code, 'zh-HK', 502);
+      const hans = quickMatchErrorText(code, 'zh-Hans', 502);
+      expect(en.trim()).not.toBe('');
+      expect(hk).toMatch(/\p{Script=Han}/u);
+      expect(hans).toMatch(/\p{Script=Han}/u);
+    }
+    expect(quickMatchErrorText('server_error', 'en', 502)).toBe('Match server returned 502.');
+    expect(quickMatchErrorText('server_error', 'zh-HK', 502)).toBe('對局伺服器傳回錯誤（502）。');
+    expect(quickMatchErrorText('server_error', 'zh-Hans', 502)).toBe('对局服务器返回错误（502）。');
+  });
+
+  it('safely falls back to English for corrupted or prototype-key locales', () => {
+    for (const bogus of ['fr-FR', 'toString', '__proto__', ''] as unknown as Locale[]) {
+      expect(getMessages(bogus)).toBe(MESSAGES.en);
+      expect(claimTermsFor(bogus, 'mandarin')).toEqual(claimTermsFor('en', 'mandarin'));
+      expect(claimTermsFor(bogus, 'cantonese')).toEqual(claimTermsFor('en', 'cantonese'));
+      expect(i18nFor(bogus, 'mandarin').locale).toBe('en');
+      expect(i18nFor(bogus, 'mandarin').m.seat(0)).toBe('Seat 1');
+      expect(quickMatchErrorText('timeout', bogus)).toBe(quickMatchErrorText('timeout', 'en'));
+    }
   });
 });

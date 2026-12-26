@@ -832,4 +832,133 @@ describe('TransportProvider', () => {
       expect(net.status).toBe('idle');
     });
   });
+
+  describe('quickMatch concurrency and abort safety', () => {
+    it('aborts and ignores a stale in-flight quickMatch after joinSolo()', async () => {
+      let resolveFetch!: (res: Response) => void;
+      let capturedSignal: AbortSignal | null | undefined;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((_url: string | URL | Request, init?: RequestInit) => {
+          capturedSignal = init?.signal;
+          return new Promise<Response>((resolve) => {
+            resolveFetch = resolve;
+          });
+        }),
+      );
+
+      let pending!: ReturnType<typeof net.quickMatch>;
+      await act(async () => {
+        pending = net.quickMatch(3);
+      });
+      expect(capturedSignal?.aborted).toBe(false);
+
+      // User changes their mind and starts a solo match while POST /quick-match is still in flight.
+      await step(() => net.joinSolo());
+      expect(capturedSignal?.aborted).toBe(true);
+      expect(net.matchCode).toBe('SOLO');
+      expect(net.joinInfo).toEqual({ kind: 'solo' });
+
+      // Even if the late HTTP response still resolves with a valid room code, it must NOT hijack solo.
+      let result!: Awaited<ReturnType<typeof net.quickMatch>>;
+      await act(async () => {
+        resolveFetch(
+          new Response(JSON.stringify({ matchCode: 'HKMNP', created: true }), { status: 200 }),
+        );
+        result = await pending;
+      });
+      expect(result).toEqual({ ok: false, errorCode: 'aborted' });
+      expect(net.matchCode).toBe('SOLO');
+      expect(net.joinInfo).toEqual({ kind: 'solo' });
+      expect(FakeSocket.all).toHaveLength(0);
+    });
+
+    it('aborts an in-flight quickMatch when joinOnline() or leave() runs', async () => {
+      const signals: Array<AbortSignal | null | undefined> = [];
+      const resolvers: Array<(res: Response) => void> = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((_url: string | URL | Request, init?: RequestInit) => {
+          signals.push(init?.signal);
+          return new Promise<Response>((resolve) => {
+            resolvers.push(resolve);
+          });
+        }),
+      );
+
+      let first!: ReturnType<typeof net.quickMatch>;
+      await act(async () => {
+        first = net.quickMatch();
+      });
+      await step(() => net.joinOnline('ABCDE'));
+      expect(signals[0]?.aborted).toBe(true);
+      let firstRes!: Awaited<ReturnType<typeof net.quickMatch>>;
+      await act(async () => {
+        resolvers[0]!(
+          new Response(JSON.stringify({ matchCode: 'WXYZ9', created: false }), { status: 200 }),
+        );
+        firstRes = await first;
+      });
+      expect(firstRes).toEqual({ ok: false, errorCode: 'aborted' });
+      expect(net.matchCode).toBe('ABCDE');
+      expect(FakeSocket.all).toHaveLength(1);
+
+      let second!: ReturnType<typeof net.quickMatch>;
+      await act(async () => {
+        second = net.quickMatch();
+      });
+      await step(() => net.leave());
+      expect(signals[1]?.aborted).toBe(true);
+      let secondRes!: Awaited<ReturnType<typeof net.quickMatch>>;
+      await act(async () => {
+        resolvers[1]!(
+          new Response(JSON.stringify({ matchCode: 'HKMNP', created: true }), { status: 200 }),
+        );
+        secondRes = await second;
+      });
+      expect(secondRes).toEqual({ ok: false, errorCode: 'aborted' });
+      expect(net.hasTransport).toBe(false);
+      expect(FakeSocket.all).toHaveLength(1);
+    });
+
+    it('aborts the earlier request when two quickMatch() calls overlap', async () => {
+      const signals: Array<AbortSignal | null | undefined> = [];
+      const resolvers: Array<(res: Response) => void> = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((_url: string | URL | Request, init?: RequestInit) => {
+          signals.push(init?.signal);
+          return new Promise<Response>((resolve) => {
+            resolvers.push(resolve);
+          });
+        }),
+      );
+
+      let first!: ReturnType<typeof net.quickMatch>;
+      let second!: ReturnType<typeof net.quickMatch>;
+      await act(async () => {
+        first = net.quickMatch(0);
+        second = net.quickMatch(3);
+      });
+      expect(signals[0]?.aborted).toBe(true);
+      expect(signals[1]?.aborted).toBe(false);
+
+      let firstRes!: Awaited<ReturnType<typeof net.quickMatch>>;
+      let secondRes!: Awaited<ReturnType<typeof net.quickMatch>>;
+      await act(async () => {
+        resolvers[1]!(
+          new Response(JSON.stringify({ matchCode: 'HKMNP', created: false }), { status: 200 }),
+        );
+        secondRes = await second;
+        resolvers[0]!(
+          new Response(JSON.stringify({ matchCode: 'WXYZ9', created: true }), { status: 200 }),
+        );
+        firstRes = await first;
+      });
+      expect(secondRes).toEqual({ ok: true, matchCode: 'HKMNP', created: false });
+      expect(firstRes).toEqual({ ok: false, errorCode: 'aborted' });
+      expect(net.matchCode).toBe('HKMNP');
+      expect(FakeSocket.all).toHaveLength(1);
+    });
+  });
 });

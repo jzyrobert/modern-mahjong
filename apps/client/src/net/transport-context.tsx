@@ -158,6 +158,15 @@ export function TransportProvider({ children }: { children: ReactNode }) {
   const refusalRef = useRef<string | null>(null);
   const reconnectAttemptRef = useRef(0);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const joinSeqRef = useRef(0);
+  const quickMatchAbortRef = useRef<AbortController | null>(null);
+
+  const cancelPendingQuickMatch = useCallback(() => {
+    joinSeqRef.current += 1;
+    const controller = quickMatchAbortRef.current;
+    quickMatchAbortRef.current = null;
+    controller?.abort();
+  }, []);
 
   const clearReconnectTimer = useCallback(() => {
     if (reconnectTimerRef.current !== null) {
@@ -176,11 +185,12 @@ export function TransportProvider({ children }: { children: ReactNode }) {
   useEffect(
     () => () => {
       clearReconnectTimer();
+      cancelPendingQuickMatch();
       const current = transportRef.current;
       transportRef.current = null;
       current?.close();
     },
-    [clearReconnectTimer],
+    [clearReconnectTimer, cancelPendingQuickMatch],
   );
 
   const reset = useGame((s) => s.reset);
@@ -196,17 +206,21 @@ export function TransportProvider({ children }: { children: ReactNode }) {
   const lastMeaningfulClaimRef = useRef<number>(0);
 
   /** Put `next` on the wire; null stands for a connection that never started. */
-  const swap = useCallback((next: Transport | null, code: string | null) => {
-    if (resolveRenderer(useGame.getState().settings.renderer) === '3d') {
-      preload3DScenes();
-    }
-    const prev = transportRef.current;
-    transportRef.current = next;
-    if (prev !== next) prev?.close();
-    setTransport(next);
-    setMatchCode(code);
-    setStatus(next?.status() ?? 'closed');
-  }, []);
+  const swap = useCallback(
+    (next: Transport | null, code: string | null) => {
+      cancelPendingQuickMatch();
+      if (resolveRenderer(useGame.getState().settings.renderer) === '3d') {
+        preload3DScenes();
+      }
+      const prev = transportRef.current;
+      transportRef.current = next;
+      if (prev !== next) prev?.close();
+      setTransport(next);
+      setMatchCode(code);
+      setStatus(next?.status() ?? 'closed');
+    },
+    [cancelPendingQuickMatch],
+  );
 
   const recordRefusal = useCallback((code: string | null) => {
     refusalRef.current = code;
@@ -263,15 +277,31 @@ export function TransportProvider({ children }: { children: ReactNode }) {
 
   const quickMatch = useCallback(
     async (faanMin?: RuleConfig['faanMin']): Promise<QuickMatchResult> => {
+      cancelPendingQuickMatch();
+      const seq = joinSeqRef.current;
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      quickMatchAbortRef.current = controller;
       const host = resolveServerHost();
       setResolvedHost(host);
-      const result = await requestQuickMatch(host, { faanMin });
-      if (result.ok) {
-        openOnline(result.matchCode, { resetBackoff: true });
+      try {
+        const result = await requestQuickMatch(host, {
+          faanMin,
+          ...(controller ? { signal: controller.signal } : {}),
+        });
+        if (joinSeqRef.current !== seq) {
+          return { ok: false, errorCode: 'aborted' };
+        }
+        if (result.ok) {
+          openOnline(result.matchCode, { resetBackoff: true });
+        }
+        return result;
+      } finally {
+        if (quickMatchAbortRef.current === controller) {
+          quickMatchAbortRef.current = null;
+        }
       }
-      return result;
     },
-    [openOnline],
+    [cancelPendingQuickMatch, openOnline],
   );
 
   const openLan = useCallback(
@@ -332,6 +362,7 @@ export function TransportProvider({ children }: { children: ReactNode }) {
   // need to reset the same fields, stop any active LAN host bridge,
   // and reset the engine store.
   const teardown = useCallback(() => {
+    cancelPendingQuickMatch();
     statsLeaveMatch();
     // Persist the in-memory replay draft (auto or explicit) before the
     // store gets cleared. Reads the live settings off the zustand
@@ -374,16 +405,17 @@ export function TransportProvider({ children }: { children: ReactNode }) {
     setJoinInfo(null);
     recordRefusal(null);
     reset();
-  }, [reset, recorderFinalizeMatch, resetReconnectState, recordRefusal]);
+  }, [cancelPendingQuickMatch, reset, recorderFinalizeMatch, resetReconnectState, recordRefusal]);
 
   const leave = useCallback(() => {
+    cancelPendingQuickMatch();
     const current = transportRef.current;
     current?.send({ t: 'leave' });
     transportRef.current = null;
     current?.close();
     clearSoloSnapshot();
     teardown();
-  }, [teardown]);
+  }, [cancelPendingQuickMatch, teardown]);
 
   const joinSolo = useCallback(() => {
     recordJoin({ kind: 'solo' });

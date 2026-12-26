@@ -1,12 +1,14 @@
 import { SCORING_RULES } from '@mahjong/game-logic';
+import { act, createElement } from 'react';
 import { describe, expect, it } from 'vitest';
+import { useGame } from '../state/game';
 import { LESSONS } from '../state/tutorial';
 import { STEPS } from '../ui/learn/course';
 import { missedStep } from '../ui/tutorial/lessons/_shared';
-import { TERMINOLOGIES, claimTermsFor, getMessages } from './index';
+import { type Locale, TERMINOLOGIES, claimTermsFor, getMessages } from './index';
 import { MATCH_MESSAGES } from './match';
 import { patternName } from './patterns';
-import { type LessonText, TUTORIAL_MESSAGES } from './tutorial';
+import { type LessonText, TUTORIAL_MESSAGES, useLessonText, useTutorialMessages } from './tutorial';
 
 const CHINESE = ['zh-HK', 'zh-Hans'] as const;
 type Chinese = (typeof CHINESE)[number];
@@ -150,6 +152,45 @@ describe.each(CHINESE)('the lessons and the beginner course in %s', (locale) => 
       expect(text, key).not.toMatch(/[A-Za-z]/);
       for (const value of english[i]!.text.match(/77|88/g) ?? [])
         expect(text, key).toContain(value);
+    }
+  });
+});
+
+describe('corrupted locale fallback in tutorial hooks', () => {
+  it('falls back to English in useLessonText and useTutorialMessages without crashing', async () => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const prev = useGame.getState().settings;
+    const { createRoot } = (await import('react-dom/client' as string)) as {
+      createRoot: (el: Element) => { render: (node: unknown) => void; unmount: () => void };
+    };
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    let renderedLesson = '';
+    let renderedGotIt = '';
+    const sample: LessonText = {
+      en: (c) => `Press ${c.chi.label}`,
+      'zh-HK': (c) => `按「${c.chi.label}」`,
+      'zh-Hans': (c) => `点“${c.chi.label}”`,
+    };
+    const Probe = () => {
+      const lessonText = useLessonText();
+      const tm = useTutorialMessages();
+      renderedLesson = lessonText(sample);
+      renderedGotIt = tm.gotIt;
+      return null;
+    };
+    try {
+      useGame.setState({
+        settings: { ...prev, locale: 'bogus' as unknown as Locale, terminology: 'mandarin' },
+      });
+      await act(async () => {
+        root.render(createElement(Probe));
+      });
+      expect(renderedLesson).toBe('Press Chi');
+      expect(renderedGotIt).toBe('Got it');
+    } finally {
+      await act(async () => root.unmount());
+      useGame.setState({ settings: prev });
     }
   });
 });

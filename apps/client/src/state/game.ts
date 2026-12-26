@@ -144,6 +144,14 @@ const DEFAULT_SETTINGS: UserSettings = {
 
 const SETTINGS_STORAGE_KEY = 'mj.settings.v1';
 
+const VALID_LOCALES: readonly Locale[] = ['en', 'zh-HK', 'zh-Hans'];
+
+function sanitizeLocale(value: unknown): Locale {
+  return typeof value === 'string' && (VALID_LOCALES as readonly string[]).includes(value)
+    ? (value as Locale)
+    : DEFAULT_SETTINGS.locale;
+}
+
 /** Default claim terminology for a UI locale when the user hasn't explicitly overridden it. */
 export function defaultTerminologyForLocale(locale: Locale): Terminology {
   return locale === 'zh-HK' ? 'cantonese' : 'mandarin';
@@ -183,7 +191,7 @@ export function loadSettings(): UserSettings {
     if (!raw) return fallback();
     const parsed = JSON.parse(raw) as Partial<UserSettings>;
     const skins = defaultSkins(parsed.renderer);
-    const locale: Locale = parsed.locale ?? DEFAULT_SETTINGS.locale;
+    const locale: Locale = sanitizeLocale(parsed.locale);
     const defaultTerminology = defaultTerminologyForLocale(locale);
     const hasExplicitOverride =
       typeof parsed.terminologyOverridden === 'boolean'
@@ -464,7 +472,11 @@ export const useGame = create<ClientGameStore>((set) => ({
   setShuffling: (shuffling) => set({ shuffling }),
   setSettings: (patch) =>
     set((prev) => {
-      const next: UserSettings = { ...prev.settings, ...patch };
+      const next: UserSettings = {
+        ...prev.settings,
+        ...patch,
+        ...(patch.locale !== undefined ? { locale: sanitizeLocale(patch.locale) } : {}),
+      };
       const defaultTerminology = defaultTerminologyForLocale(next.locale);
       if (patch.terminologyOverridden !== undefined) {
         if (patch.terminology === undefined && !patch.terminologyOverridden) {
@@ -631,7 +643,8 @@ export function isSeatHost(lobby: LobbyState | null, seat: Seat | null): boolean
 
 /** "Seat 1" to "Seat 4" in the user's language, for a seat without a name. */
 export function seatLabel(seat: Seat): string {
-  return MATCH_MESSAGES[useGame.getState().settings.locale].seat(seat);
+  const locale = sanitizeLocale(useGame.getState().settings.locale);
+  return (MATCH_MESSAGES[locale] ?? MATCH_MESSAGES.en).seat(seat);
 }
 
 /** `emptySeat` names a seat nobody sits in: `m.seat` from `useI18n()`. */
