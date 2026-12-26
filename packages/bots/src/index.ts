@@ -11,6 +11,7 @@ import {
   mulberry32,
   rankDiscards,
   sameFace,
+  seatWindFor,
   shanten,
   specialShapeOptionsFromRules,
   tileId,
@@ -128,6 +129,8 @@ export const heuristicBot: Bot = {
     const legal = legalClaimsFor(state, seat);
 
     if (legal.includes('gang') && shouldClaimGang(state, seat)) return { kind: 'gang' };
+    // Never claim peng/chi on an empty wall: it forces a 0%-win discard into 河底撈魚 risk.
+    if (state.wall.length === 0) return { kind: 'pass' };
     if (legal.includes('peng') && shouldClaimPeng(state, seat)) return { kind: 'peng' };
 
     if (legal.includes('chi')) {
@@ -340,13 +343,29 @@ function shouldClaimPeng(state: GameState, seat: Seat): boolean {
   const evalAfter = bestPostDiscardEval(after, exposed + 1, specialRules, claimVisible);
   if (evalAfter.shanten < before && evalAfter.ukeire > 0) return true;
   // Allow equal-shanten peng for a yakuhai triplet (secures +1/+2 faan),
-  // provided it keeps a live wait and doesn't break tenpai.
+  // provided it keeps a live wait and doesn't break tenpai or degrade a closed
+  // tenpai's wait quality for zero net faan gain (+1 yakuhai vs -1 門前清).
   const isYakuhai = isYakuhaiFace(tile, {
     dealer: state.dealer,
     prevailingWind: state.prevailingWind,
     seat,
   });
-  return isYakuhai && evalAfter.shanten === before && evalAfter.ukeire > 0;
+  if (!isYakuhai || evalAfter.shanten !== before || evalAfter.ukeire <= 0) return false;
+  const isClosed = state.melds[seat].every((m) => m.kind === 'gang-concealed');
+  const isDoubleWind =
+    tile.kind === 'honor' &&
+    tile.honor === state.prevailingWind &&
+    tile.honor === seatWindFor(state.dealer, seat);
+  if (before === 0 && isClosed && !isDoubleWind) {
+    const beforeUkeire = ukeire({
+      hand,
+      exposedMelds: exposed,
+      ...specialRules,
+      visible: claimBaseVisible(state, seat, tile),
+    });
+    return evalAfter.ukeire > beforeUkeire;
+  }
+  return true;
 }
 
 function shouldClaimGang(state: GameState, seat: Seat): boolean {
