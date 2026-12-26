@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_RULES,
   type GameState,
   type Seat,
   type Tile,
   WINDS,
+  compareDiscardCandidates,
   emptyState,
   evaluateCustomHand,
   findScoringRule,
@@ -13,6 +15,7 @@ import {
   isWinning,
   parseHandNotation,
   removeFirstFace,
+  sameFace,
   scoreHand,
   shanten,
   tileId,
@@ -102,6 +105,64 @@ describe('generateTacticalPuzzle', () => {
     }
     // Across 40 seeds, covers multiple distinct optimal decisions (hu, peng, pass, chi).
     expect(seenKinds.size).toBeGreaterThanOrEqual(3);
+  });
+
+  it('populates true live ukeire (including discarded tile in visible) sorted by (shanten asc, ukeire desc) matching compareDiscardCandidates 1:1', () => {
+    let sawNonMinShantenInTop4 = false;
+
+    for (let i = 0; i < 60; i++) {
+      const puzzle = generateTacticalPuzzle(
+        `2026-03-${String((i % 28) + 1).padStart(2, '0')}-${i}`,
+        {
+          kind: 'best-discard',
+        },
+      );
+      const best = puzzle.ranked[0]!;
+      const base = emptyState(DEFAULT_RULES);
+      const state: GameState = {
+        ...base,
+        phase: 'turn',
+        turn: 0,
+        hasDrawn: true,
+        drewThisTurn: true,
+        hands: { ...base.hands, 0: [...puzzle.hand] },
+        wall: Array.from({ length: 36 }, (_, j) => ({
+          kind: 'suit' as const,
+          suit: 'sou' as const,
+          rank: ((j % 9) + 1) as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9,
+          copy: 0 as const,
+        })),
+      };
+
+      // Every entry in ranked is sorted by (shanten asc, ukeire desc) with true live ukeire.
+      for (let idx = 0; idx < puzzle.ranked.length; idx++) {
+        const entry = puzzle.ranked[idx]!;
+        const after = removeFirstFace(puzzle.hand, entry.tile);
+        expect(entry.shanten).toBe(shanten({ hand: after }));
+        expect(entry.ukeire).toBe(ukeire({ hand: after, visible: [entry.tile] }));
+        if (idx > 0) {
+          const prev = puzzle.ranked[idx - 1]!;
+          expect(entry.shanten).toBeGreaterThanOrEqual(prev.shanten);
+          if (entry.shanten === prev.shanten) {
+            expect(entry.ukeire).toBeLessThanOrEqual(prev.ukeire);
+          }
+        }
+      }
+
+      // Every top-4 candidate matches compareDiscardCandidates 1:1.
+      for (const candidate of puzzle.ranked.slice(0, 4)) {
+        if (candidate.shanten > best.shanten) {
+          sawNonMinShantenInTop4 = true;
+          expect(candidate.ukeire).toBeGreaterThan(0);
+        }
+        if (sameFace(candidate.tile, best.tile)) continue;
+        const cmp = compareDiscardCandidates(state, 0, best.tile, candidate.tile);
+        expect(candidate.shanten).toBe(cmp.b.shanten);
+        expect(candidate.ukeire).toBe(cmp.b.ukeire);
+      }
+    }
+
+    expect(sawNonMinShantenInTop4).toBe(true);
   });
 });
 
