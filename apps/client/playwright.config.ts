@@ -22,11 +22,11 @@ const PW_PORT = process.env.PW_PORT ?? '4173';
  *
  * The 3D table suite is split into three balanced files
  * (`three-table-{gameplay,layout,zoom}.spec.ts`) so each shard runs near
- * ~440–500 s on CI with ~23–33 specs per shard:
+ * ~440–500 s on CI with 28–30 specs per shard:
  *   - `shard-1` (28 specs): `three-tutorial` (~271 s) + `three-settings` (~133 s) + `chinese-match` (~46 s) + fast lobby/claim + `wave45`/`wave13`/`wave17`/`wave19`/`wave22`/`wave26`/`wave29`/`wave32` + `hermetic-lobby-summary`
- *   - `shard-2` (23 specs): `three-table-gameplay` (~243 s) + `three-coaching-bar` (~80 s) + `three-menu` (~65 s) + `three-replay` (~70 s) + `offline` (~25 s) + landscape replay shot + `wave6`/`wave1415`/`wave20`/`wave24`/`wave27`/`wave30`/`wave34`/`wave35` + compact UI specs
+ *   - `shard-2` (30 specs): `three-table-gameplay` (~243 s) + `three-coaching-bar` (~80 s) + `three-menu` (~65 s) + `three-replay` (~70 s) + `offline` (~25 s) + landscape replay shot + `wave6`/`wave910`/`wave1415`/`wave18`/`wave20`/`wave23`/`wave24`/`wave27`/`wave30`/`wave34`/`wave35`/`wave36`/`wave37-38`/`wave39-42`/`wave43-44` + compact UI specs
  *   - `shard-3` (30 specs): `three-table-zoom` (~332 s) + `three-context` (~75 s) + screenshot/online/solo-match/replay-phone + `wave78`/`wave16`/`wave21`/`wave25`/`wave28`/`wave31`
- *   - `shard-4` (33 specs, catch-all): `three-table-layout` (~234 s) + remaining tutorial/solo/`learn-mahjong`/`wave910`/`wave18`/`wave23` specs
+ *   - `shard-4` (30 specs, catch-all): `three-table-layout` (~234 s) + remaining tutorial/solo/`learn-mahjong`/tile-reference specs
  *
  * Re-balance when new heavy specs land. Measure locally with
  *   `pnpm --filter @mahjong/client exec playwright test --project=shard-N`
@@ -75,13 +75,20 @@ const SHARD_2_SPECS = [
   'resume-match.spec.ts',
   'replay-screenshot-landscape.spec.ts',
   'wave6-features.spec.ts',
+  'wave910-features.spec.ts',
   'wave1415-features.spec.ts',
+  'wave18-features.spec.ts',
   'wave20-features.spec.ts',
+  'wave23-features.spec.ts',
   'wave24-features.spec.ts',
   'wave27-features.spec.ts',
   'wave30-features.spec.ts',
   'wave34-features.spec.ts',
   'wave35-features.spec.ts',
+  'wave36-features.spec.ts',
+  'wave37-38-features.spec.ts',
+  'wave39-42-features.spec.ts',
+  'wave43-44-features.spec.ts',
   // Stacked dialogs (~24 s) + concealed gangs in every classic shell (~20 s).
   'concealed-gang.spec.ts',
   'dialog-escape.spec.ts',
