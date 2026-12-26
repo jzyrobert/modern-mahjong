@@ -82,7 +82,7 @@ let caches: FakeCaches;
 let site: Files | null;
 let requests: string[];
 
-function startWorker(source: string) {
+function startWorker(source: string, statusFor?: (pathname: string) => number) {
   const listeners = new Map<string, (event: object) => void>();
   vm.runInNewContext(source, {
     Infinity,
@@ -96,6 +96,7 @@ function startWorker(source: string) {
       const isPage = !(pathname in site);
       const type = isPage ? 'text/html; charset=utf-8' : 'application/octet-stream';
       return new Response(site[isPage ? '/index.html' : pathname], {
+        status: statusFor?.(pathname) ?? 200,
         headers: { 'Content-Type': type },
       });
     },
@@ -329,5 +330,58 @@ describe('offline service worker (public/sw.js)', () => {
     expect(worker.request('/manifest.webmanifest')).toBeUndefined();
     expect(worker.request('/stats/event', { method: 'POST' })).toBeUndefined();
     expect(worker.request('https://server.example/assets/x.png')).toBeUndefined();
+  });
+
+  it('preserves unrelated origin caches across activate() and ignores them in openPage()', async () => {
+    const otherBefore = await caches.open('other-app-v1');
+    await otherBefore.put(
+      '/',
+      new Response('other app shell before', { headers: { 'Content-Type': 'text/html' } }),
+    );
+    const worker = await deploy('a');
+    const [keyA] = await caches
+      .keys()
+      .then((keys) => keys.filter((k) => k.startsWith('mj-build-')));
+    const mjOther = await caches.open('mj-other-feature');
+    await mjOther.put('/note', new Response('keep me'));
+    const otherAfter = await caches.open('other-app-v2');
+    await otherAfter.put(
+      '/',
+      new Response('other app shell after', { headers: { 'Content-Type': 'text/html' } }),
+    );
+
+    await worker.activate();
+    expect(await caches.keys()).toEqual(['other-app-v1', keyA, 'mj-other-feature', 'other-app-v2']);
+
+    site = null;
+    const page = await worker.request('/', { mode: 'navigate' })!;
+    expect(await page.text()).toContain('entry-a.js');
+  });
+
+  it('cleans stray partial build caches when ours was evicted before activate()', async () => {
+    await caches.open('other-app-v1');
+    const worker = await deploy('a');
+    const [keyA] = (await caches.keys()).filter((k) => k.startsWith('mj-build-'));
+    const partial = await caches.open('mj-build-stray-partial');
+    await partial.put(
+      '/_expo/static/js/web/entry-b.js',
+      new Response('entry b', { headers: { 'Content-Type': 'application/octet-stream' } }),
+    );
+
+    // Simulate browser storage eviction dropping our own cache before activate().
+    await caches.delete(keyA!);
+    await worker.activate();
+    expect(await caches.keys()).toEqual(['other-app-v1']);
+  });
+
+  it('rejects install() and deletes its partial cache when "/" returns a non-2xx status', async () => {
+    await (await deploy('a')).activate();
+    const [keyA] = await caches.keys();
+    site = exported('b');
+    const workerB = startWorker(buildWorker(site), (pathname) => (pathname === '/' ? 503 : 200));
+
+    await expect(workerB.install()).rejects.toThrow('page fetch failed');
+    expect(await caches.keys()).toEqual([keyA]);
+    expect(held()).toEqual([filesOf('a')]);
   });
 });

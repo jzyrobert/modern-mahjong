@@ -33,12 +33,16 @@ on:
     paths:
       - "apps/client/app.json"
       - "apps/client/eas.json"
+      - "apps/client/metro.config.js"
       - "apps/client/package.json"
       - "apps/client/app/**"
       - "apps/client/src/**"
       - "apps/client/modules/**"
       - "apps/client/scripts/android-*.sh"
+      - "apps/client/scripts/eas-local-build.sh"
       - "apps/client/scripts/lan-guest-probe.mjs"
+      - "packages/**"
+      - ".easignore"
       - "pnpm-lock.yaml"
       - ".github/workflows/android-lifecycle-smoke.yml"
   workflow_dispatch:
