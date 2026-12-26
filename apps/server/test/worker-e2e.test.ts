@@ -308,6 +308,66 @@ describe('full-worker end-to-end integration (index.ts + real LobbyRegistry DO +
       }),
     );
 
+    const lobbiesOpt = await call('/lobbies', { method: 'OPTIONS' }, 'ray-lob-opt');
+    expect(lobbiesOpt.status).toBe(200);
+    assertHardenedHeaders(lobbiesOpt, 'ray-lob-opt');
+    expect(lobbiesOpt.headers.get('Access-Control-Allow-Methods')).toBe('GET, HEAD, OPTIONS');
+
+    const lobbiesAllGet = await call('/lobbies', {}, 'ray-lob-all-get');
+    expect(lobbiesAllGet.status).toBe(200);
+    assertHardenedHeaders(lobbiesAllGet, 'ray-lob-all-get');
+    expect(lobbiesAllGet.headers.get('Cache-Control')).toBe('public, max-age=2');
+    expect(lobbiesAllGet.headers.get('Access-Control-Expose-Headers')).toContain('ETag');
+    const lobbiesAllEtag = lobbiesAllGet.headers.get('ETag');
+    expect(lobbiesAllEtag).toMatch(/^"lobbies-[0-9a-f]{16}"$/);
+    const allLobbies = (await lobbiesAllGet.json()) as { lobbies: LobbySummary[] };
+    expect(allLobbies.lobbies).toHaveLength(2);
+
+    const lobbiesAllHead = await call('/lobbies', { method: 'HEAD' }, 'ray-lob-all-head');
+    expect(lobbiesAllHead.status).toBe(200);
+    assertHardenedHeaders(lobbiesAllHead, 'ray-lob-all-head');
+    expect(lobbiesAllHead.headers.get('Cache-Control')).toBe('public, max-age=2');
+    expect(lobbiesAllHead.headers.get('ETag')).toBe(lobbiesAllEtag);
+    expect(lobbiesAllHead.headers.get('Content-Type')).toBe(
+      lobbiesAllGet.headers.get('Content-Type'),
+    );
+    expect(lobbiesAllHead.headers.get('Access-Control-Expose-Headers')).toBe(
+      lobbiesAllGet.headers.get('Access-Control-Expose-Headers'),
+    );
+    expect(await lobbiesAllHead.text()).toBe('');
+
+    const lobbiesAll304 = await call(
+      '/lobbies',
+      { headers: { 'If-None-Match': `"stale", W/${lobbiesAllEtag!}` } },
+      'ray-lob-all-304',
+    );
+    expect(lobbiesAll304.status).toBe(304);
+    assertHardenedHeaders(lobbiesAll304, 'ray-lob-all-304');
+    expect(lobbiesAll304.headers.get('ETag')).toBe(lobbiesAllEtag);
+    expect(lobbiesAll304.headers.get('Cache-Control')).toBe('public, max-age=2');
+    expect(lobbiesAll304.headers.get('Content-Type')).toBeNull();
+    expect(await lobbiesAll304.text()).toBe('');
+
+    const lobbiesAllHead304 = await call(
+      '/lobbies',
+      { method: 'HEAD', headers: { 'If-None-Match': lobbiesAllEtag! } },
+      'ray-lob-all-head-304',
+    );
+    expect(lobbiesAllHead304.status).toBe(304);
+    assertHardenedHeaders(lobbiesAllHead304, 'ray-lob-all-head-304');
+    expect(lobbiesAllHead304.headers.get('ETag')).toBe(lobbiesAllEtag);
+    expect(await lobbiesAllHead304.text()).toBe('');
+
+    const lobbiesAllMiss = await call(
+      '/lobbies',
+      { headers: { 'If-None-Match': '"lobbies-0000000000000000"' } },
+      'ray-lob-all-miss',
+    );
+    expect(lobbiesAllMiss.status).toBe(200);
+    assertHardenedHeaders(lobbiesAllMiss, 'ray-lob-all-miss');
+    expect(lobbiesAllMiss.headers.get('ETag')).toBe(lobbiesAllEtag);
+    expect(((await lobbiesAllMiss.json()) as { lobbies: LobbySummary[] }).lobbies).toHaveLength(2);
+
     const lobbiesRes = await call(
       '/lobbies?faanMin=3&hasOpenSeat=true&phase=waiting&matchLength=east',
       {},
@@ -315,10 +375,45 @@ describe('full-worker end-to-end integration (index.ts + real LobbyRegistry DO +
     );
     expect(lobbiesRes.status).toBe(200);
     assertHardenedHeaders(lobbiesRes, 'ray-lob-list');
+    expect(lobbiesRes.headers.get('Cache-Control')).toBe('no-store');
+    const lobbiesFilteredEtag = lobbiesRes.headers.get('ETag');
+    expect(lobbiesFilteredEtag).toMatch(/^"lobbies-[0-9a-f]{16}"$/);
+    expect(lobbiesFilteredEtag).not.toBe(lobbiesAllEtag);
     const listedLobbies = (await lobbiesRes.json()) as { lobbies: LobbySummary[] };
     expect(listedLobbies.lobbies).toHaveLength(1);
     expect(lobbySummarySchema.safeParse(listedLobbies.lobbies[0]).success).toBe(true);
     expect(listedLobbies.lobbies[0]!.code).toBe('ABCDE');
+
+    const lobbiesFiltered304 = await call(
+      '/lobbies?faanMin=3&hasOpenSeat=true&phase=waiting&matchLength=east',
+      { headers: { 'If-None-Match': lobbiesFilteredEtag! } },
+      'ray-lob-list-304',
+    );
+    expect(lobbiesFiltered304.status).toBe(304);
+    assertHardenedHeaders(lobbiesFiltered304, 'ray-lob-list-304');
+    expect(lobbiesFiltered304.headers.get('Cache-Control')).toBe('no-store');
+    expect(lobbiesFiltered304.headers.get('ETag')).toBe(lobbiesFilteredEtag);
+    expect(await lobbiesFiltered304.text()).toBe('');
+
+    const lobbiesFilteredHead = await call(
+      '/lobbies?faanMin=3&hasOpenSeat=true&phase=waiting&matchLength=east',
+      { method: 'HEAD' },
+      'ray-lob-list-head',
+    );
+    expect(lobbiesFilteredHead.status).toBe(200);
+    assertHardenedHeaders(lobbiesFilteredHead, 'ray-lob-list-head');
+    expect(lobbiesFilteredHead.headers.get('Cache-Control')).toBe('no-store');
+    expect(lobbiesFilteredHead.headers.get('ETag')).toBe(lobbiesFilteredEtag);
+    expect(await lobbiesFilteredHead.text()).toBe('');
+
+    const lobbiesBadFilterHead = await call(
+      '/lobbies?faanMin=invalid',
+      { method: 'HEAD' },
+      'ray-lob-list-bad-head',
+    );
+    expect(lobbiesBadFilterHead.status).toBe(400);
+    assertHardenedHeaders(lobbiesBadFilterHead, 'ray-lob-list-bad-head');
+    expect(await lobbiesBadFilterHead.text()).toBe('');
 
     const qmMatch = await call(
       '/quick-match',
