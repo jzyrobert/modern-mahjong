@@ -1,5 +1,5 @@
 import { tileId } from '@mahjong/game-logic';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Animated, Pressable, Text, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { nameForSeat, useGame } from '../state/game';
@@ -70,14 +70,24 @@ function ClassicWinCelebration() {
         ? `draw:${result.reason}`
         : null;
 
+  const fadeOutRef = useRef(fadeOut);
+  fadeOutRef.current = fadeOut;
+  const dismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   useEffect(() => {
     if (resultKey === null) return;
     setDismissed(false);
-    const timer = setTimeout(() => {
-      fadeOut(() => setDismissed(true));
+    dismissTimerRef.current = setTimeout(() => {
+      dismissTimerRef.current = null;
+      fadeOutRef.current(() => setDismissed(true));
     }, DISMISS_MS);
-    return () => clearTimeout(timer);
-  }, [resultKey, fadeOut]);
+    return () => {
+      if (dismissTimerRef.current !== null) {
+        clearTimeout(dismissTimerRef.current);
+        dismissTimerRef.current = null;
+      }
+    };
+  }, [resultKey]);
 
   const win = result && result.kind === 'win' ? result : null;
   if (!visibleForFade || !win) return null;
@@ -85,7 +95,11 @@ function ClassicWinCelebration() {
   return (
     <Pressable
       onPress={() => {
-        fadeOut(() => setDismissed(true));
+        if (dismissTimerRef.current !== null) {
+          clearTimeout(dismissTimerRef.current);
+          dismissTimerRef.current = null;
+        }
+        fadeOutRef.current(() => setDismissed(true));
       }}
       style={{
         position: 'absolute',

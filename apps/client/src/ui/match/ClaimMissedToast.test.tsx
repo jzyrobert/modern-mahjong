@@ -7,9 +7,11 @@ import { ClaimMissedToast } from './ClaimMissedToast';
 interface FakeTimingRecord {
   toValue: number;
   duration: number;
-  start: (cb?: (result: { finished: boolean }) => void) => void;
+  start: (cb?: (result?: { finished: boolean }) => void) => void;
   stop: () => void;
   finish: () => void;
+  interrupt: () => void;
+  forceFinish: (result?: { finished: boolean }) => void;
   stopped: boolean;
 }
 
@@ -36,7 +38,7 @@ vi.mock('react-native', () => {
       <div data-testid="missed-card">{children}</div>
     ),
     timing: (val: FakeValue, config: { toValue: number; duration: number }) => {
-      let cb: ((result: { finished: boolean }) => void) | undefined;
+      let cb: ((result?: { finished: boolean }) => void) | undefined;
       const rec: FakeTimingRecord = {
         toValue: config.toValue,
         duration: config.duration,
@@ -51,6 +53,13 @@ vi.mock('react-native', () => {
           if (rec.stopped) return;
           val.value = config.toValue;
           cb?.({ finished: true });
+        },
+        interrupt: () => {
+          rec.stopped = true;
+          cb?.({ finished: false });
+        },
+        forceFinish: (result) => {
+          cb?.(result);
         },
       };
       animMock.timings.push(rec);
@@ -180,6 +189,42 @@ describe('ClaimMissedToast reduced motion', () => {
       vi.advanceTimersByTime(3_500);
     });
     expect(animMock.setValueCalls).toEqual([1, 0]);
+    expect(host.querySelector('[data-testid="missed-card"]')).toBeNull();
+  });
+
+  it('keeps the new toast visible on back-to-back triggers even if old fade-out callback fires', async () => {
+    await act(async () => {
+      root.render(<ClaimMissedToast />);
+    });
+    await act(async () => {
+      useGame.setState({ claimMissedSeq: 10 });
+    });
+    await act(async () => animMock.timings[0]?.finish());
+    await act(async () => {
+      vi.advanceTimersByTime(3_500);
+    });
+    const oldFadeOut = animMock.timings[1];
+    expect(oldFadeOut).toMatchObject({ toValue: 0, duration: 220 });
+
+    // Back-to-back missed claim arrives mid fade-out.
+    await act(async () => {
+      useGame.setState({ claimMissedSeq: 11 });
+    });
+    expect(oldFadeOut?.stopped).toBe(true);
+    expect(host.querySelector('[data-testid="missed-card"]')).not.toBeNull();
+
+    // Neither interrupted nor stale finished callbacks from the prior fade-out hide the new toast.
+    await act(async () => {
+      oldFadeOut?.interrupt();
+      oldFadeOut?.forceFinish({ finished: true });
+    });
+    expect(host.querySelector('[data-testid="missed-card"]')).not.toBeNull();
+
+    await act(async () => animMock.timings[2]?.finish());
+    await act(async () => {
+      vi.advanceTimersByTime(3_500);
+    });
+    await act(async () => animMock.timings[3]?.forceFinish(undefined));
     expect(host.querySelector('[data-testid="missed-card"]')).toBeNull();
   });
 });

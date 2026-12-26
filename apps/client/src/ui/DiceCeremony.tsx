@@ -150,7 +150,8 @@ export function DiceCeremony() {
   // come to ~200 px, so the card sits in the band instead of running
   // under the strip and over the hand's first row (round-5 feedback).
   // The predicate is shared with the 3D shell (`portraitDiceBandShort`).
-  const bandShort = glass && portraitDiceBandShort ? portraitDiceBandShort(vw, vh) === true : false;
+  const bandShort =
+    glass && portraitDiceBandShort ? portraitDiceBandShort(vw, vh, insets.top) === true : false;
   const short = glass && (vh < 600 || bandShort);
   const dieSize = short ? 40 : 48;
   // Short + wide enough (a 412 px phone, any landscape): the dealer line
@@ -213,8 +214,17 @@ export function DiceCeremony() {
   // it persists to localStorage so a reload (solo / online / LAN)
   // honours it. Shared between the auto-dismiss timer and the
   // tap-to-dismiss handler.
+  const dismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearDismissTimer = useCallback(() => {
+    if (dismissTimerRef.current !== null) {
+      clearTimeout(dismissTimerRef.current);
+      dismissTimerRef.current = null;
+    }
+  }, []);
+
   const dismiss = useCallback(
     (s: number) => {
+      clearDismissTimer();
       setDismissingSeed(s);
       fadeOut(() => {
         if (tutorialLessonId) {
@@ -225,7 +235,7 @@ export function DiceCeremony() {
         }
       });
     },
-    [fadeOut, tutorialLessonId, setDismissedTutorialSeed],
+    [clearDismissTimer, fadeOut, tutorialLessonId, setDismissedTutorialSeed],
   );
 
   // While a lesson step targets the dice ceremony, suspend the
@@ -251,9 +261,12 @@ export function DiceCeremony() {
     // Test seam: the screenshot verifier pins the modal open so the
     // opening-rolls state can be captured after the scene has settled.
     if (globalThis.__MAHJONG_TEST_HOLD_DICE__ === true) return;
-    const timer = setTimeout(() => dismiss(seed), DISMISS_MS);
-    return () => clearTimeout(timer);
-  }, [open, seed, dismiss, tutorialTargetsDice]);
+    dismissTimerRef.current = setTimeout(() => {
+      dismissTimerRef.current = null;
+      dismiss(seed);
+    }, DISMISS_MS);
+    return clearDismissTimer;
+  }, [open, seed, dismiss, tutorialTargetsDice, clearDismissTimer]);
   // Auto-retire the modal when a tutorial that surfaced it advances
   // past the dice step. Without this the dice card would linger
   // under the welcome caption on the next step.
@@ -289,7 +302,11 @@ export function DiceCeremony() {
   useLayoutEffect(() => {
     // Re-run when lessonTop shifts the card's y so dice-ceremony registers its final top before paint.
     void lessonTop;
-    if (Platform.OS !== 'web' || !visible) return;
+    if (!visible) {
+      registry.set('dice-ceremony', null);
+      return;
+    }
+    if (Platform.OS !== 'web') return;
     const rootEl = registry.rootRef.current as unknown as {
       getBoundingClientRect?: () => { left: number; top: number };
     } | null;

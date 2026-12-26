@@ -80,8 +80,8 @@ export function ClaimMissedToast({
         easing: Easing.out(Easing.ease),
       });
       fadeAnim.current = anim;
-      anim.start(({ finished }) => {
-        if (finished && fadeAnim.current === anim) fadeAnim.current = null;
+      anim.start((result) => {
+        if (result?.finished !== false && fadeAnim.current === anim) fadeAnim.current = null;
       });
     }
     if (dismissHandle.current !== null) clearTimeout(dismissHandle.current);
@@ -100,9 +100,10 @@ export function ClaimMissedToast({
           easing: Easing.in(Easing.ease),
         });
         fadeAnim.current = anim;
-        anim.start(({ finished }) => {
-          if (fadeAnim.current === anim) fadeAnim.current = null;
-          if (finished) setVisible(false);
+        anim.start((result) => {
+          const isCurrent = fadeAnim.current === anim;
+          if (isCurrent) fadeAnim.current = null;
+          if (isCurrent && result?.finished !== false) setVisible(false);
         });
       }
     }, TOAST_DURATION_MS);
