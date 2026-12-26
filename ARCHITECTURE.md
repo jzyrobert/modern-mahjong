@@ -225,8 +225,12 @@ Rules:
   outside the match screen read the renderer through `useRenderer`, so they
   switch with it.
 - Context release: `SceneHost` loses the context of every runtime it tears
-  down, pauses its loop on context loss, and disposes PMREM/`HeroScene` GPU
-  resources cleanly; skin toggles avoid full scene rebuilds (`#671`). A parked table is torn down after `POOL_PARK_MS`, or at once when
+  down, pauses its loop on context loss, guards pre-first-frame resize
+  renders, cleans up `build()` throws (`#707`), and disposes PMREM/`HeroScene`
+  GPU resources cleanly; skin toggles avoid full scene rebuilds (`#671`).
+  Wave 45–46 Three.js polish also fixed portrait safe-area overlap, resize
+  badge leak, gang replacement highlight, drag bugs, and 3D lobby open seats
+  (`#703`), plus phone replay seam tuning (`#707`). A parked table is torn down after `POOL_PARK_MS`, or at once when
   its context goes.
 
 ## 4. Performance budget (≥ 60 fps on an average modern phone)
@@ -358,10 +362,11 @@ feature agent's.
   `_helpers-three-table.ts`) and balanced across all four CI shards in
   `playwright.config.ts`.
 - Legacy specs pin `classic` in `e2e/_helpers.ts` and keep running,
-  including Wave 4–44 feature specs (`wave45-features.spec.ts`,
+  including Wave 4–46 feature specs (`wave45-features.spec.ts`,
   `wave17-features.spec.ts`, `wave19-features.spec.ts`,
   `wave22-features.spec.ts`, `wave26-features.spec.ts`,
-  `wave29-features.spec.ts`, `wave32-features.spec.ts` &
+  `wave29-features.spec.ts`, `wave32-features.spec.ts`,
+  `wave45-46-features.spec.ts` &
   `hermetic-lobby-summary.spec.ts` in `shard-1`, `wave6-features.spec.ts`,
   `wave910-features.spec.ts`, `wave1415-features.spec.ts`,
   `wave18-features.spec.ts`, `wave20-features.spec.ts`,
@@ -374,8 +379,8 @@ feature agent's.
   `wave21-features.spec.ts`, `wave25-features.spec.ts`,
   `wave28-features.spec.ts` & `wave31-features.spec.ts` in `shard-3`;
   `shard-4` is the catch-all with `three-table-layout`, `tutorial-*`,
-  `solo-*`, `learn-mahjong`, and remaining specs — balanced `28 / 30 / 30 / 30`
-  across 118 specs),
+  `solo-*`, `learn-mahjong`, and remaining specs — balanced `29 / 30 / 30 / 30`
+  across 119 specs),
   plus 3D tutorial regression coverage in `wave13-features.spec.ts`
   (`shard-1`), `wave16-features.spec.ts` (`shard-3`), and
   `wave35-features.spec.ts` (`shard-2`). `lazy3D` in

@@ -632,6 +632,12 @@ short edge is near the breakpoint and the keyboard opens.
   plus `/learn` `course-title` heading & persistent `course-feedback-region`
   `#696`, `/replays` play-from-end rewind on Play/Space & `zh-HK` Cantonese
   `ClaimComparisonCard` labels `#697` — `shard-2`),
+  `apps/client/e2e/wave45-46-features.spec.ts` (`/puzzle` top-candidate live
+  ukeire & `zh-HK` `3 番` `ClaimComparisonCard` `#700`, `/match`
+  `<TutorialOverlay>` route guard over `/calculator` `#702`, `zh-HK` `上碰槓` /
+  `確認重設` copy & EN `seatBadge` full wind names on 3D table `#704`, and
+  `RulePanel` decimal timeout rounding `10.1234 → 10123 ms` `#706` —
+  `shard-1`),
   and `apps/client/e2e/hermetic-lobby-summary.spec.ts` (default
   external worker route stubs, LIFO overrides & local bypass — `shard-1`). Lighthouse CI checks the routes listed in
   `apps/client/lighthouserc.json`. `.github/dependabot.yml` guards Expo
@@ -695,6 +701,29 @@ short edge is near the breakpoint and the keyboard opens.
   frame to frame 0 on Play/Space (`#697`). Playwright shards are balanced at
   `28 / 30 / 30 / 30` across 118 specs (`wave910`/`wave18`/`wave23`/`wave36`/
   `wave37-38`/`wave39-42`/`wave43-44` in `shard-2`).
+
+- **Waves 45–46 operational notes** (`#699`–`#704`, `#706`–`#707`):
+  `solo-persist.ts` hardens solo snapshot validation, quota rollback, and live
+  resume sync via `subscribeSoloSnapshot` (`#699`); `/puzzle` populates full
+  discard-candidate live ukeire, removes double-localization in
+  `ClaimChallenge` (preserving `3 番`), and fixes westward streak &
+  submit/midnight rollover bugs (`#700`); route switching
+  (`isSameActiveMatchTarget`), lesson replay, reconnect, solo guards, LAN host
+  cleanup, and `drawAnimation` are hardened (`#701`); `<TutorialOverlay>`
+  adds production bot pacing, `/match` route guarding (keeping `_stub`
+  exempt), and `ActiveStep` Escape/Tab containment, and `ResultPanel` hides
+  the calculator win bridge during active lessons (`#702`); Three.js fixes
+  portrait safe-area overlap, resize badge leaks, gang replacement highlight,
+  drag bugs, and 3D lobby open seats (`#703`); EN `seatBadge` spells out full
+  wind names, `zh-HK` aligns HK/Cantonese copy (`上碰槓`, `確認重設`), and
+  `replay/headers.ts` splits out of `storage.ts` (`#704`); `fetchLobbyList`
+  adds abort/timeout + `lobbySummarySchema` validation, `BrowseLobbyModal` &
+  `stats-dashboard.ts` guard fetch races, and `RulePanel` rounds
+  `turnTimeoutMs` to integer ms (`#706`); `SceneHost` guards pre-first-frame
+  resize renders & cleans up `build()` throws while `ReplayTable3D`/
+  `replay/layout.ts` match phone replay seam tuning (`#707`). Playwright shards
+  are balanced at `29 / 30 / 30 / 30` across 119 specs (`wave45-46` in
+  `shard-1`).
 
 ## Three.js render layer (`apps/client/src/three/`)
 
