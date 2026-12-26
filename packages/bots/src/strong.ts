@@ -25,7 +25,7 @@ import {
 import { claimOptions } from './claim-options.js';
 import type { Bot, PlayerView } from './index.js';
 import { distance } from './nearest.js';
-import { dangers } from './opponents.js';
+import { dangerCtxFromView, dangers, detectFlushTell } from './opponents.js';
 import { advances, bestDiscard, positionOf, prospects } from './outlook.js';
 import { countFaces } from './plans.js';
 import { type PublicPlayerView, publicViewOf, unseenCopies, visibleTilesFromView } from './view.js';
@@ -125,7 +125,14 @@ export const strongBot: Bot<'strong'> = {
     const genbutsuBySeat = new Map<Seat, ReadonlySet<number>>();
     for (const t of threats) genbutsuBySeat.set(t.seat, t.genbutsu);
     const activeThreatEstimates = threats
-      .map((t) => estimateOpponentThreatFromContext(dangerCtx, t.seat, pub.phase, t.flushSuit))
+      .map((t) =>
+        estimateOpponentThreatFromContext(
+          dangerCtx,
+          t.seat,
+          pub.phase,
+          detectFlushTell(pub, t.seat)?.suit ?? null,
+        ),
+      )
       .filter((est) => est.pressureLevel === 'elevated' || est.pressureLevel === 'critical');
 
     for (const meld of pub.melds[pub.seat]) {
@@ -386,14 +393,4 @@ function tenpaiGradeUtilityBonus(grade: TenpaiGrade): number {
     case 'dead':
       return -20.0;
   }
-}
-
-function dangerCtxFromView(pub: PublicPlayerView): DangerContextInput {
-  return {
-    seat: pub.seat,
-    melds: pub.melds,
-    discards: pub.discards,
-    discardOrder: pub.discardOrder,
-    wallRemaining: pub.wallRemaining,
-  };
 }
