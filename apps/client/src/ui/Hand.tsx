@@ -3,6 +3,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { type LayoutChangeEvent, View } from 'react-native';
 import { useGame } from '../state/game';
 import { HandTile } from './HandTile';
+import { computeHandFit } from './handFit';
 import { manualOrderHand, orderHand } from './handSort';
 import type { SortMode } from './match/SortPicker';
 
@@ -23,17 +24,11 @@ interface HandProps {
   selectedTileId?: number | null;
   tileWidth?: number;
   tileHeight?: number;
+  /** Keep all tiles on one horizontal row by shrinking gap + width below 30px if needed. */
+  singleRow?: boolean | undefined;
+  /** Explicit horizontal width budget (used with `singleRow` so parent halos stay snug). */
+  availableWidth?: number | undefined;
 }
-
-const TILE_W_DEFAULT = 36;
-const TILE_H_DEFAULT = 50;
-// Floor on auto-fit. The 30-px choice is now driven solely by touch
-// target size on Android Chrome (sub-30-px slugs miss tap registration
-// reliably). `TileGlyph` itself scales fonts proportionally so the
-// glyphs stay legible at any size.
-const TILE_W_MIN = 30;
-const GAP = 4;
-const ASPECT = TILE_H_DEFAULT / TILE_W_DEFAULT; // 50/36 ≈ 1.39
 
 /**
  * The user's own hand, with drag-to-reorder wired up via `HandTile`.
@@ -51,6 +46,8 @@ export function Hand({
   selectedTileId = null,
   tileWidth: tileWidthProp,
   tileHeight: tileHeightProp,
+  singleRow = false,
+  availableWidth,
 }: HandProps) {
   const manualOrder = useGame((s) => s.manualOrder);
   const setManualOrder = useGame((s) => s.setManualOrder);
@@ -87,17 +84,19 @@ export function Hand({
 
   const orderedIds = useMemo(() => ordered.map((t) => tileId(t)), [ordered]);
 
-  // Scale tiles to fit the parent's measured width when the caller doesn't
-  // pass an explicit size. Default 36×50; scale down to 30×42 minimum so a
-  // 14-tile dealer hand fits on a single row down to roughly 360px wide.
-  const fittedWidth = useMemo(() => {
-    if (tileWidthProp !== undefined) return tileWidthProp;
-    if (!containerWidth || ordered.length === 0) return TILE_W_DEFAULT;
-    const totalGap = (ordered.length - 1) * GAP;
-    const fit = Math.floor((containerWidth - totalGap) / ordered.length);
-    return Math.max(TILE_W_MIN, Math.min(TILE_W_DEFAULT, fit));
-  }, [tileWidthProp, containerWidth, ordered.length]);
-  const fittedHeight = tileHeightProp ?? Math.round(fittedWidth * ASPECT);
+  const effectiveWidth = availableWidth !== undefined ? availableWidth : containerWidth;
+
+  const fit = useMemo(
+    () =>
+      computeHandFit({
+        tileCount: ordered.length,
+        containerWidth: effectiveWidth,
+        tileWidthOverride: tileWidthProp,
+        tileHeightOverride: tileHeightProp,
+        singleRow,
+      }),
+    [ordered.length, effectiveWidth, tileWidthProp, tileHeightProp, singleRow],
+  );
 
   const onReorder = useCallback(
     (fromIndex: number, toIndex: number) => {
@@ -128,31 +127,18 @@ export function Hand({
   // tiles unless they happened to be on their own move.
   const tappable = !faceDown && !!onTileClick;
   const draggable = !faceDown && sortMode === 'manual' && !!setManualOrder;
-  const tileWidth = fittedWidth;
-  const tileHeight = fittedHeight;
-  const step = tileWidth + GAP;
-  const rowStep = tileHeight + GAP;
-  // `tilesPerRow` matches the parent flex-wrap layout exactly: each
-  // row fits `floor((containerWidth + GAP) / step)` tiles before the
-  // next one wraps (the trailing GAP is "spent" only between tiles, so
-  // we add one back to the budget when computing capacity). Falls back
-  // to `ordered.length` when the layout hasn't measured yet so the
-  // source tile is treated as part of a single row — drag math then
-  // collapses to the legacy horizontal-only behaviour for that first
-  // paint.
-  const tilesPerRow =
-    containerWidth && step > 0
-      ? Math.max(1, Math.floor((containerWidth + GAP) / step))
-      : Math.max(1, ordered.length);
+  const { tileWidth, tileHeight, gap, tilesPerRow } = fit;
+  const step = tileWidth + gap;
+  const rowStep = tileHeight + gap;
 
   return (
     <View
-      onLayout={onLayout}
+      onLayout={availableWidth === undefined ? onLayout : undefined}
       style={{
         flexDirection: 'row',
-        flexWrap: 'wrap',
-        gap: GAP,
-        width: '100%',
+        flexWrap: singleRow ? 'nowrap' : 'wrap',
+        gap,
+        ...(availableWidth === undefined ? { width: '100%' } : null),
         // Centre every row, including a partial wrapped row. Default
         // `flex-start` left-anchors all rows, so a 14-tile hand that
         // wraps to 11 + 3 on a narrow phone leaves the 3-tile second
