@@ -708,7 +708,7 @@ describe('drewThisTurn flag', () => {
     expect(after.drewThisTurn).toBe(false);
   });
 
-  it('exposed-gang claim leaves drewThisTurn=true (replacement comes from dead wall)', () => {
+  it('exposed-gang claim leaves drewThisTurn=true and emits gangDeclared(exposed)', () => {
     const fiveM = suit('man', 5);
     const state = build(
       [
@@ -719,7 +719,7 @@ describe('drewThisTurn flag', () => {
       ],
       { ...fiveM, copy: 3 },
     );
-    const { state: after } = reduce(state, {
+    const { state: after, events } = reduce(state, {
       t: 'declareClaim',
       seat: 1,
       claim: { kind: 'gang' },
@@ -730,6 +730,38 @@ describe('drewThisTurn flag', () => {
     // a real draw for tsumo purposes (any subsequent win scores
     // 槓上開花).
     expect(after.drewThisTurn).toBe(true);
+    expect(events).toEqual([
+      {
+        t: 'claimsResolved',
+        result: { kind: 'win', seat: 1, claim: { kind: 'gang' } },
+      },
+      { t: 'gangDeclared', seat: 1, kind: 'exposed' },
+    ]);
+
+    // Resolving an exposed gang via timeout (`resolveClaims`) emits the same event parity.
+    const pendingTwoSeats: GameState = {
+      ...state,
+      pendingClaims: {
+        ...state.pendingClaims!,
+        submitted: { 3: { kind: 'pass' } },
+      },
+    };
+    const submitted = reduce(pendingTwoSeats, {
+      t: 'declareClaim',
+      seat: 1,
+      claim: { kind: 'gang' },
+    });
+    expect(submitted.state.phase).toBe('awaitingClaims');
+    expect(submitted.events).toEqual([]);
+    const resolved = reduce(submitted.state, { t: 'resolveClaims', nowMs: 99_999 });
+    expect(resolved.state.phase).toBe('turn');
+    expect(resolved.events).toEqual([
+      {
+        t: 'claimsResolved',
+        result: { kind: 'win', seat: 1, claim: { kind: 'gang' } },
+      },
+      { t: 'gangDeclared', seat: 1, kind: 'exposed' },
+    ]);
   });
 
   it('dealer turn 1 (startHand) has drewThisTurn=true and allows concealed kong immediately', () => {
@@ -1264,6 +1296,87 @@ describe('drewThisTurn flag', () => {
     expect(robOpened.phase).toBe('awaitingClaims');
     expect(robOpened.pendingPromotedGang?.seat).toBe(0);
     expect(scoredHuFaan(robOpened, 1, promotedTile)).toBe(3);
+  });
+
+  it('clears stale turnDeadlineMs when declareGangPromoted opens a robbing-kong window', () => {
+    const promotedTile = suit('man', 5);
+    const pengTiles: Tile[] = [
+      { kind: 'suit', suit: 'man', rank: 5, copy: 0 },
+      { kind: 'suit', suit: 'man', rank: 5, copy: 1 },
+      { kind: 'suit', suit: 'man', rank: 5, copy: 2 },
+    ];
+    const promotedFromHand: Tile = { kind: 'suit', suit: 'man', rank: 5, copy: 3 };
+    const robberTenpai: Tile[] = [
+      { kind: 'suit', suit: 'man', rank: 1, copy: 0 },
+      { kind: 'suit', suit: 'man', rank: 2, copy: 0 },
+      { kind: 'suit', suit: 'man', rank: 3, copy: 0 },
+      { kind: 'suit', suit: 'man', rank: 4, copy: 0 },
+      { kind: 'suit', suit: 'man', rank: 6, copy: 0 },
+      { kind: 'suit', suit: 'pin', rank: 2, copy: 0 },
+      { kind: 'suit', suit: 'pin', rank: 3, copy: 0 },
+      { kind: 'suit', suit: 'pin', rank: 4, copy: 0 },
+      { kind: 'suit', suit: 'sou', rank: 5, copy: 0 },
+      { kind: 'suit', suit: 'sou', rank: 6, copy: 0 },
+      { kind: 'suit', suit: 'sou', rank: 7, copy: 0 },
+      { kind: 'suit', suit: 'sou', rank: 9, copy: 0 },
+      { kind: 'suit', suit: 'sou', rank: 9, copy: 1 },
+    ];
+    const turnTimeoutMs = 30_000;
+    const staleDeadline = 1_700_000_030_000;
+    const timedState: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, faanMin: 3, turnTimeoutMs }),
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: true,
+      turnDeadlineMs: staleDeadline,
+      hands: {
+        0: [promotedFromHand, suit('pin', 1)],
+        1: robberTenpai,
+        2: [],
+        3: [],
+      },
+      melds: {
+        0: [{ kind: 'peng', tiles: pengTiles, from: 2 }],
+        1: [],
+        2: [],
+        3: [],
+      },
+      discards: { 0: [suit('sou', 1)], 1: [], 2: [], 3: [] },
+      wall: [suit('sou', 2)],
+      deadWall: [suit('pin', 9)],
+    };
+
+    const openNow = 1_700_000_005_000;
+    const { state: robWindow, events: openEvents } = reduce(
+      timedState,
+      { t: 'declareGangPromoted', seat: 0, tile: promotedTile },
+      openNow,
+    );
+    expect(robWindow.phase).toBe('awaitingClaims');
+    expect(robWindow.pendingPromotedGang?.seat).toBe(0);
+    expect(robWindow.turnDeadlineMs).toBeUndefined();
+    expect(openEvents.map((e) => e.t)).toEqual(['claimsOpened']);
+
+    // Passing the rob window restores a fresh turn deadline for the replacement turn.
+    const passNow = 1_700_000_008_000;
+    const { state: finalized, events: passEvents } = reduce(
+      robWindow,
+      { t: 'declareClaim', seat: 1, claim: { kind: 'pass' } },
+      passNow,
+    );
+    expect(finalized.phase).toBe('turn');
+    expect(finalized.turnDeadlineMs).toBe(passNow + turnTimeoutMs);
+    expect(passEvents).toContainEqual({ t: 'gangDeclared', seat: 0, kind: 'promoted' });
+
+    // Robbing the kong transitions to resolved with turnDeadlineMs still undefined.
+    const { state: robbed } = reduce(
+      robWindow,
+      { t: 'declareClaim', seat: 1, claim: { kind: 'hu' } },
+      passNow,
+    );
+    expect(robbed.phase).toBe('resolved');
+    expect(robbed.turnDeadlineMs).toBeUndefined();
   });
 });
 

@@ -1,4 +1,4 @@
-import type { RuleConfig } from './state.js';
+import { FAAN_UNCAPPED, type RuleConfig } from './state.js';
 
 export type RulePresetId = 'casual' | 'classic-3faan' | 'competitive-east' | 'full-4wind-hk';
 
@@ -21,6 +21,7 @@ export const RULE_PRESETS: readonly RulePreset[] = [
     description: 'No minimum faan, linear scoring, endless hands — great for learning.',
     rules: {
       faanMin: 0,
+      faanMax: FAAN_UNCAPPED,
       payoutMode: 'linear',
       discarderPaysAll: true,
       matchLength: 'endless',

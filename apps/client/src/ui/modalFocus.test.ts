@@ -85,6 +85,44 @@ describe('enterDialog', () => {
     document.removeEventListener('focus', pullBack, true);
     expect(focusedId()).toBe('close2');
   });
+
+  it('prefers [data-autofocus="true"] over an earlier [tabindex="0"] control', () => {
+    const dialog = document.createElement('div');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.innerHTML =
+      '<div id="close2" tabindex="0"></div><div id="stay" tabindex="0" data-autofocus="true"></div>';
+    document.body.append(dialog);
+    byId('opener').focus();
+    enterDialog(dialog);
+    expect(focusedId()).toBe('stay');
+  });
+
+  it('focuses the first [tabindex="0"] inside a non-focusable [data-autofocus="true"] wrapper', () => {
+    const dialog = document.createElement('div');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.innerHTML =
+      '<div id="close2" tabindex="0"></div><div data-autofocus="true"><div id="stay" tabindex="0"></div></div>';
+    document.body.append(dialog);
+    const pullBack = () => {
+      if (!byId('menu').contains(document.activeElement)) byId('close').focus();
+    };
+    document.addEventListener('focus', pullBack, true);
+    byId('row').focus();
+    enterDialog(dialog);
+    document.removeEventListener('focus', pullBack, true);
+    expect(focusedId()).toBe('stay');
+  });
+
+  it('falls back to the first [tabindex="0"] if a [data-autofocus="true"] wrapper has no focusable child', () => {
+    const dialog = document.createElement('div');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.innerHTML =
+      '<div id="close2" tabindex="0"></div><div data-autofocus="true"><div id="stay" tabindex="-1"></div></div>';
+    document.body.append(dialog);
+    byId('opener').focus();
+    enterDialog(dialog);
+    expect(focusedId()).toBe('close2');
+  });
 });
 
 describe('focusPanel', () => {

@@ -1,6 +1,7 @@
 import {
   DEFAULT_RULES,
   type GameState,
+  type HandNotationErrorCode,
   RULE_PRESETS,
   SCORING_RULES,
   type Tile,
@@ -34,11 +35,18 @@ import {
   evaluateCalculatorNotation,
   formatCalculatorWind,
   formatDecomposedGroupLabel,
+  formatNotationError,
+  formatRemoveMeldLabel,
   formatTaatsuKindLabel,
   parseCalculatorSearchParams,
   removeConcealedTileAt,
+  removeMeldAt,
   simulateCalculatorDiscard,
+  withKongReplacement,
+  withLastTile,
   withOpeningWin,
+  withRobbingKong,
+  withSelfDraw,
 } from './calculatorHelpers';
 
 /** Follow a calculator link and return the pattern names of the win it shows. */
@@ -705,5 +713,200 @@ describe('buildCalculatorPathFromState', () => {
     });
     expect(shown.faan).toBe(faan);
     expect(shown.entries.map((e) => e.name)).toEqual(breakdown.map((e) => e.name));
+  });
+});
+
+describe('situational integrity, tenpai grade parity, localized errors & meld removal', () => {
+  it('keeps tenpaiGrade in parity with waitBreakdown under lastTile, kong, robbingKong, and openingWin', () => {
+    // 1. Open low-faan hand under faanMin: 3 — dead without situational bonuses, strong with kong replacement.
+    const openLow = '456p 789s 45s 88p [123m]';
+    const baseEv = evaluateCalculatorNotation(openLow, {
+      ...DEFAULT_CALCULATOR_CONTEXT,
+      faanMin: 3,
+    });
+    expect(baseEv.kind).toBe('ok');
+    if (baseEv.kind === 'ok' && baseEv.result.mode === 'waiting') {
+      expect(baseEv.result.waitBreakdown.every((w) => !w.meetsFaanMin)).toBe(true);
+      expect(baseEv.tenpaiGrade?.grade).toBe('dead');
+    }
+
+    const kongEv = evaluateCalculatorNotation(openLow, {
+      ...DEFAULT_CALCULATOR_CONTEXT,
+      faanMin: 3,
+      gangReplacementCount: 1,
+    });
+    expect(kongEv.kind).toBe('ok');
+    if (kongEv.kind === 'ok' && kongEv.result.mode === 'waiting') {
+      expect(kongEv.result.waitBreakdown.every((w) => w.meetsFaanMin)).toBe(true);
+      expect(kongEv.tenpaiGrade?.grade).toBe('strong');
+      expect(kongEv.tenpaiGrade?.minScorableFaan).toBe(4);
+      expect(kongEv.tenpaiGrade?.maxFaan).toBe(
+        Math.max(...kongEv.result.waitBreakdown.map((w) => Math.max(w.ronFaan, w.tsumoFaan))),
+      );
+    }
+
+    // 2. Last tile (+1) lifts open 1/2-faan hand to 3 faan under faanMin: 3 (and never triggers 天糊 on concealed).
+    const openDragon = '456p 789s 45s 88p [CCC]';
+    const lastEv = evaluateCalculatorNotation(openDragon, {
+      ...DEFAULT_CALCULATOR_CONTEXT,
+      faanMin: 3,
+      lastTile: true,
+    });
+    expect(lastEv.kind).toBe('ok');
+    if (lastEv.kind === 'ok' && lastEv.result.mode === 'waiting') {
+      expect(lastEv.result.waitBreakdown.every((w) => w.meetsFaanMin)).toBe(true);
+      expect(lastEv.tenpaiGrade?.grade).toBe('strong');
+      expect(lastEv.tenpaiGrade?.maxFaan).toBe(3);
+    }
+    const closedPinfu = '123m 456p 789s 45s 88p';
+
+    // 3. Robbing kong (+1) lifts 4-meld tanki hand from 2 faan to 3 faan on ron.
+    const robEv = evaluateCalculatorNotation('[123m][456p][789s][EEE] 5m', {
+      ...DEFAULT_CALCULATOR_CONTEXT,
+      selfDraw: false,
+      seatWind: 'S',
+      prevailingWind: 'E',
+      faanMin: 3,
+      extendedYaku: true,
+      robbingKong: true,
+    });
+    expect(robEv.kind).toBe('ok');
+    if (robEv.kind === 'ok' && robEv.result.mode === 'waiting') {
+      expect(robEv.result.waitBreakdown[0]?.ronFaan).toBe(3);
+      expect(robEv.result.waitBreakdown[0]?.meetsFaanMin).toBe(true);
+      expect(robEv.tenpaiGrade?.grade).toBe('playable');
+      expect(robEv.tenpaiGrade?.minScorableFaan).toBe(3);
+    }
+
+    // 4. Opening blessing (天糊) lifts concealed hand above faanMin: 5.
+    const heavenEv = evaluateCalculatorNotation(
+      closedPinfu,
+      withOpeningWin({ ...DEFAULT_CALCULATOR_CONTEXT, faanMin: 5 }, 'heaven'),
+    );
+    expect(heavenEv.kind).toBe('ok');
+    if (heavenEv.kind === 'ok' && heavenEv.result.mode === 'waiting') {
+      expect(heavenEv.result.waitBreakdown.every((w) => w.meetsFaanMin)).toBe(true);
+      expect(heavenEv.tenpaiGrade?.grade).toBe('strong');
+      expect(heavenEv.tenpaiGrade?.maxFaan).toBeGreaterThanOrEqual(13);
+    }
+  });
+
+  it('enforces mutual exclusion across situational toggles and clears opening wins when melds exist', () => {
+    const startWithHeaven = withOpeningWin(DEFAULT_CALCULATOR_CONTEXT, 'heaven');
+    expect(startWithHeaven.openingWin).toBe('heaven');
+
+    // Toggling Robbing kong turns off Self-draw, Last tile, Kong replacement, and Opening win.
+    const afterRob = withRobbingKong(
+      { ...startWithHeaven, lastTile: true, gangReplacementCount: 1 },
+      true,
+    );
+    expect(afterRob).toMatchObject({
+      robbingKong: true,
+      selfDraw: false,
+      lastTile: false,
+      gangReplacementCount: 0,
+      openingWin: null,
+    });
+
+    // Toggling Kong replacement turns off Last tile and Robbing kong, and enables Self-draw.
+    const afterKong = withKongReplacement({ ...afterRob, lastTile: true, openingWin: 'earth' }, 1);
+    expect(afterKong).toMatchObject({
+      gangReplacementCount: 1,
+      selfDraw: true,
+      lastTile: false,
+      robbingKong: false,
+      openingWin: null,
+    });
+
+    // Toggling Last tile turns off Robbing kong, Kong replacement, and Opening win.
+    const afterLast = withLastTile({ ...afterKong, robbingKong: true, openingWin: 'heaven' }, true);
+    expect(afterLast).toMatchObject({
+      lastTile: true,
+      robbingKong: false,
+      gangReplacementCount: 0,
+      openingWin: null,
+    });
+
+    // Toggling Self-draw off clears Kong replacement; toggling Self-draw on clears Robbing kong.
+    expect(withSelfDraw(afterKong, false)).toMatchObject({
+      selfDraw: false,
+      gangReplacementCount: 0,
+    });
+    expect(withSelfDraw(afterRob, true)).toMatchObject({
+      selfDraw: true,
+      robbingKong: false,
+    });
+
+    // Opening blessings are blocked/auto-cleared whenever the hand has melds.
+    expect(withOpeningWin(DEFAULT_CALCULATOR_CONTEXT, 'heaven', true).openingWin).toBeNull();
+    expect(dropImpossibleOpeningWin(startWithHeaven, true).openingWin).toBeNull();
+    expect(
+      parseCalculatorSearchParams('h=456p789s45s88p[123m]&open=heaven').context.openingWin,
+    ).toBeNull();
+  });
+
+  it('localizes every HandNotationErrorCode across en, zh-HK, and zh-Hans with zero raw English in Chinese locales', () => {
+    const allCodes: readonly HandNotationErrorCode[] = [
+      'EMPTY_INPUT',
+      'UNEXPECTED_TOKEN',
+      'UNTERMINATED_GROUP',
+      'NESTED_GROUP',
+      'INVALID_HONOR_DIGIT',
+      'DANGLING_DIGITS',
+      'INVALID_MELD',
+      'INVALID_WINNING_TILE',
+      'TOO_MANY_COPIES',
+    ];
+
+    for (const code of allCodes) {
+      const en = formatNotationError(code, 'en');
+      const hk = formatNotationError(code, 'zh-HK');
+      const hans = formatNotationError(code, 'zh-Hans');
+      expect(en.length, code).toBeGreaterThan(0);
+      expect(hk.length, code).toBeGreaterThan(0);
+      expect(hans.length, code).toBeGreaterThan(0);
+      expect(/\p{Script=Han}/u.test(hk), `zh-HK ${code}`).toBe(true);
+      expect(/\p{Script=Han}/u.test(hans), `zh-Hans ${code}`).toBe(true);
+      // No multi-word English sentences leak into Chinese locales.
+      expect(/[a-z]{3,}\s+[a-z]{3,}/i.test(hk), `zh-HK leak ${code}: ${hk}`).toBe(false);
+      expect(/[a-z]{3,}\s+[a-z]{3,}/i.test(hans), `zh-Hans leak ${code}: ${hans}`).toBe(false);
+    }
+
+    // evaluateCalculatorNotation exposes the typed error code for UI localization.
+    const badCopies = evaluateCalculatorNotation('11111m', DEFAULT_CALCULATOR_CONTEXT);
+    expect(badCopies.kind).toBe('error');
+    if (badCopies.kind === 'error' && badCopies.reason === 'notation') {
+      expect(badCopies.code).toBe('TOO_MANY_COPIES');
+      expect(formatNotationError(badCopies.code, 'zh-HK')).toContain('4 隻');
+      expect(formatNotationError(badCopies.code, 'zh-Hans')).toContain('4 张');
+    }
+  });
+
+  it('removes melds cleanly by index and produces localized accessible remove labels', () => {
+    const parsed = parseHandNotation('456p 789s 55m [123m] (9999p)');
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.melds).toHaveLength(2);
+
+    const openMeld = parsed.melds[0]!;
+    const concealedGang = parsed.melds[1]!;
+    expect(formatRemoveMeldLabel(openMeld, 'en')).toMatch(/^Remove meld:/);
+    expect(formatRemoveMeldLabel(openMeld, 'zh-HK')).toMatch(/^移除副露：/);
+    expect(formatRemoveMeldLabel(openMeld, 'zh-Hans')).toMatch(/^移除副露：/);
+    expect(formatRemoveMeldLabel(concealedGang, 'en')).toMatch(/^Remove concealed gang:/);
+    expect(formatRemoveMeldLabel(concealedGang, 'zh-HK')).toMatch(/^移除暗槓：/);
+    expect(formatRemoveMeldLabel(concealedGang, 'zh-Hans')).toMatch(/^移除暗杠：/);
+
+    const afterFirst = removeMeldAt(parsed.melds, 0);
+    expect(afterFirst).toHaveLength(1);
+    expect(formatHandNotation(parsed.concealed, afterFirst)).toBe('55m456p789s (9999p)');
+
+    const afterBoth = removeMeldAt(afterFirst, 0);
+    expect(afterBoth).toHaveLength(0);
+    expect(formatHandNotation(parsed.concealed, afterBoth)).toBe('55m456p789s');
+
+    // Out-of-bounds index leaves melds unchanged.
+    expect(removeMeldAt(parsed.melds, -1)).toHaveLength(2);
+    expect(removeMeldAt(parsed.melds, 5)).toHaveLength(2);
   });
 });
