@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import * as heuristicModule from '../src/heuristic.js';
 import {
   DEFAULT_RULES,
   DRILL_CATEGORIES,
@@ -10,9 +11,11 @@ import {
   SEATS,
   type Seat,
   type Tile,
+  analyzeMatchFrames,
   buildPlayerReportCard,
   canScoredHu,
   chiOptions,
+  createReplayAnalysisContext,
   emptyState,
   faceKey,
   getRulePreset,
@@ -26,6 +29,7 @@ import {
   specialShapeOptionsFromRules,
   startNextHand,
 } from '../src/index.js';
+import * as replayFramesModule from '../src/replay-frames.js';
 import { countHandEvaluations } from './count-hand-evaluations.js';
 
 const s = (
@@ -780,5 +784,36 @@ describe('buildPlayerReportCard', () => {
       highThreshold.pillars.defense.threatenedDiscards,
     );
     expect(highThreshold.pillars.defense.threatenedDiscards).toBe(0);
+  });
+
+  it('reuses a shared ReplayAnalysisContext with zero re-grading and bit-for-bit parity across all 4 seats', () => {
+    const frames = recordMultiHandReplay({
+      rules: CASUAL_RULES,
+      baseSeed: 128,
+      handCount: 3,
+      seat0Strategy: 'suboptimal',
+    });
+
+    const ctx = createReplayAnalysisContext(frames);
+    for (const seat of SEATS) {
+      analyzeMatchFrames(frames, seat, { context: ctx });
+    }
+
+    const rankSpy = vi.spyOn(heuristicModule, 'rankDiscards');
+    const claimSpy = vi.spyOn(replayFramesModule, 'claimAnswerBetween');
+    try {
+      const sharedCards = SEATS.map((seat) =>
+        buildPlayerReportCard(frames, seat, { context: ctx }),
+      );
+      expect(rankSpy.mock.calls.length).toBe(0);
+      expect(claimSpy.mock.calls.length).toBe(0);
+
+      for (const seat of SEATS) {
+        expect(sharedCards[seat]).toEqual(buildPlayerReportCard(structuredClone(frames), seat));
+      }
+    } finally {
+      rankSpy.mockRestore();
+      claimSpy.mockRestore();
+    }
   });
 });

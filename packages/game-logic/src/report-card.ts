@@ -1,19 +1,13 @@
 import {
   type DecisionGrade,
+  type ReplayAnalysisContext,
   type ReplayFrameLike,
-  gradeClaimBetween,
-  gradeDiscardBetween,
+  postDiscardShantenFromAnalysis,
+  resolveReplayAnalysisContext,
 } from './analysis.js';
 import { type TenpaiGrade, gradeTenpaiHand } from './coaching.js';
-import {
-  createDangerEvaluationCache,
-  dangerContextFromState,
-  evaluateTileDangerWithCache,
-  summarizeFrameDanger,
-} from './danger.js';
 import type { DrillCategoryId } from './drills.js';
 import { removeFirstFace } from './hand.js';
-import { recordedSeats, splitFramesByHand } from './replay-frames.js';
 import { sevenPairsShanten, shanten, specialShapeOptionsFromRules } from './shanten.js';
 import type { Seat } from './state.js';
 import { type Tile, faceKey } from './tiles.js';
@@ -34,6 +28,8 @@ export interface PlayerReportCardOptions {
   elevatedThreatPctThreshold?: number;
   /** Maximum number of strings emitted in `strengths` and `focusAreas` (default `3`). */
   maxInsights?: number;
+  /** Optional shared replay analysis context to avoid redundant re-grading across analyzers. */
+  context?: ReplayAnalysisContext;
 }
 
 export interface EfficiencyPillar {
@@ -200,7 +196,8 @@ export function buildPlayerReportCard(
 ): PlayerReportCard {
   const maxInsights = Math.max(1, options?.maxInsights ?? 3);
   const threatThreshold = options?.elevatedThreatPctThreshold;
-  const handSlices = splitFramesByHand(frames).filter((hand) => recordedSeats(hand).includes(seat));
+  const ctx = resolveReplayAnalysisContext(frames, options?.context);
+  const handSlices = ctx.hands.filter((hand) => hand.recordedSeats.includes(seat));
   const handsPlayed = handSlices.length;
 
   // Pillar 1: Efficiency accumulators
@@ -250,12 +247,14 @@ export function buildPlayerReportCard(
   let highestFaanMinSeen = 0;
 
   for (const slice of handSlices) {
+    const seatHand = ctx.getSeatHandDecisions(slice.handIndex, seat, { includeClaims: true });
     const gradedTenpaiKeys = new Set<string>();
     let reachedTenpaiThisHand = false;
 
-    for (let i = 0; i < slice.length; i++) {
-      const curr = slice[i]!;
-      const prev = i > 0 ? slice[i - 1]! : null;
+    for (let i = 0; i < slice.frames.length; i++) {
+      const curr = slice.frames[i]!;
+      const currFrameIndex = slice.frameIndices[i]!;
+      const prev = i > 0 ? slice.frames[i - 1]! : null;
       if (curr.state.rules.faanMin > highestFaanMinSeen) {
         highestFaanMinSeen = curr.state.rules.faanMin;
       }
@@ -299,7 +298,7 @@ export function buildPlayerReportCard(
       if (!prev) continue;
 
       // 1 & 3. Discard decision efficiency + defensive danger awareness.
-      const discard = gradeDiscardBetween(prev, curr, seat);
+      const discard = seatHand.discardByFrameIndex.get(currFrameIndex)?.analysis ?? null;
       if (discard) {
         // Efficiency evaluation.
         const thrownTile = discard.actualDiscard;
@@ -327,8 +326,8 @@ export function buildPlayerReportCard(
           }
         }
 
-        // Defense evaluation via `summarizeFrameDanger`.
-        const frameDanger = summarizeFrameDanger(prev.state, seat);
+        // Defense evaluation via cached `summarizeFrameDanger` and hand danger assessments.
+        const frameDanger = ctx.getFrameDanger(prev.state, seat);
         const opponents = frameDanger.opponentThreats ?? [];
         const underElevatedThreat = opponents.some((opp) =>
           threatThreshold !== undefined
@@ -338,20 +337,14 @@ export function buildPlayerReportCard(
 
         if (underElevatedThreat) {
           threatenedDiscards++;
-          const ctx = dangerContextFromState(prev.state, seat);
-          const cache = createDangerEvaluationCache(ctx);
-          const thrown = evaluateTileDangerWithCache(thrownTile, ctx, cache);
+          const tileDangers = ctx.getHandTileDangers(prev.state, seat);
+          const thrown = tileDangers.get(faceKey(thrownTile))!;
           threatDiscardDangerSum += thrown.score;
 
           let minHandTier = 3;
           let minHandScore = 100;
           let maxHandTier = 0;
-          const seenFaces = new Set<number>();
-          for (const t of prev.state.hands[seat]) {
-            const k = faceKey(t);
-            if (seenFaces.has(k)) continue;
-            seenFaces.add(k);
-            const assessed = evaluateTileDangerWithCache(t, ctx, cache);
+          for (const assessed of tileDangers.values()) {
             if (assessed.danger < minHandTier) minHandTier = assessed.danger;
             if (assessed.score < minHandScore) minHandScore = assessed.score;
             if (assessed.danger > maxHandTier) maxHandTier = assessed.danger;
@@ -375,12 +368,7 @@ export function buildPlayerReportCard(
         const postHand = curr.state.hands[seat];
         const postMelds = curr.state.melds[seat];
         if (postHand.length > 0) {
-          const special = specialShapeOptionsFromRules(curr.state.rules);
-          const postSh = shanten({
-            hand: postHand,
-            exposedMelds: postMelds.length,
-            ...special,
-          });
+          const postSh = postDiscardShantenFromAnalysis(prev, curr, seat, discard);
           if (postSh === 0) {
             reachedTenpaiThisHand = true;
             const shapeKey = handShapeKey(postHand, postMelds.length);
@@ -426,7 +414,7 @@ export function buildPlayerReportCard(
       }
 
       // 2. Claim discipline evaluation.
-      const analysis = gradeClaimBetween(prev, curr, seat);
+      const analysis = seatHand.claimByFrameIndex.get(currFrameIndex)?.analysis ?? null;
       if (analysis) {
         const { actualClaim } = analysis;
         totalWindows++;

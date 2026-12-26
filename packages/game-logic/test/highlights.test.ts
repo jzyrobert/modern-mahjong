@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import * as heuristicModule from '../src/heuristic.js';
 import {
   DEFAULT_RULES,
   type Event,
@@ -11,6 +12,8 @@ import {
   analyzeMatchFrames,
   canScoredHu,
   chiOptions,
+  compareSeatAccuracy,
+  createReplayAnalysisContext,
   emptyState,
   extractMatchHighlights,
   faceKey,
@@ -25,6 +28,7 @@ import {
   specialShapeOptionsFromRules,
   startNextHand,
 } from '../src/index.js';
+import * as replayFramesModule from '../src/replay-frames.js';
 import { countHandEvaluations } from './count-hand-evaluations.js';
 
 const s = (
@@ -663,5 +667,38 @@ describe('extractMatchHighlights', () => {
       handCount: 1,
     });
     expect(extractMatchHighlights(frames, { maxHighlights: 0 })).toEqual([]);
+  });
+
+  it('reuses a shared ReplayAnalysisContext with zero re-grading and matches standalone output in omniscient and POV modes', () => {
+    const frames = recordMultiHandReplay({
+      rules: CASUAL_RULES,
+      baseSeed: 63,
+      handCount: 3,
+      seat0Strategy: 'suboptimal',
+    });
+
+    const ctx = createReplayAnalysisContext(frames);
+    compareSeatAccuracy(frames, { includeClaims: true, context: ctx });
+
+    const rankSpy = vi.spyOn(heuristicModule, 'rankDiscards');
+    const claimSpy = vi.spyOn(replayFramesModule, 'claimAnswerBetween');
+    try {
+      const sharedOmniscient = extractMatchHighlights(frames, { context: ctx });
+      const sharedPov = SEATS.map((seat) =>
+        extractMatchHighlights(frames, { povSeat: seat, context: ctx }),
+      );
+      expect(rankSpy.mock.calls.length).toBe(0);
+      expect(claimSpy.mock.calls.length).toBe(0);
+
+      expect(sharedOmniscient).toEqual(extractMatchHighlights(structuredClone(frames)));
+      for (const seat of SEATS) {
+        expect(sharedPov[seat]).toEqual(
+          extractMatchHighlights(structuredClone(frames), { povSeat: seat }),
+        );
+      }
+    } finally {
+      rankSpy.mockRestore();
+      claimSpy.mockRestore();
+    }
   });
 });

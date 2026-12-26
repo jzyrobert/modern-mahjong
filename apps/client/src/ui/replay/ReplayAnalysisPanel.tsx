@@ -6,6 +6,7 @@ import {
   type Seat,
   analyzeDiscardDecision,
   compareSeatAccuracy,
+  createReplayAnalysisContext,
   sameFace,
   sortHand,
   tileId,
@@ -101,42 +102,65 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
     if (!open) setOpened(false);
   }, [open]);
   const ready = open && (opened || rawFrames.length <= QUICKLY_GRADED);
-  const review = useMemo(
-    () => (ready ? buildReplayReview(rawFrames, selectedSeat, visibleSeqs) : null),
-    [ready, rawFrames, selectedSeat, visibleSeqs],
+  // Single shared replay analysis context: grades every recorded discard/claim transition once
+  // and shares cached danger & opening-efficiency data across review, report card, and highlights.
+  const analysisContext = useMemo(
+    () => (ready ? createReplayAnalysisContext(rawFrames) : null),
+    [ready, rawFrames],
   );
   const allSeatsAccuracy = useMemo(
-    () => (ready ? compareSeatAccuracy(rawFrames, { includeClaims: true }) : []),
-    [ready, rawFrames],
+    () =>
+      analysisContext
+        ? compareSeatAccuracy(rawFrames, { includeClaims: true, context: analysisContext })
+        : [],
+    [analysisContext, rawFrames],
+  );
+  const review = useMemo(
+    () =>
+      analysisContext
+        ? buildReplayReview(rawFrames, selectedSeat, visibleSeqs, analysisContext)
+        : null,
+    [analysisContext, rawFrames, selectedSeat, visibleSeqs],
   );
   // Only seats whose hand the replay shows are graded.
   const selectedAccuracy = allSeatsAccuracy.find((entry) => entry.seat === selectedSeat);
   const openingEfficiency = useMemo(
-    () => (ready ? extractOpeningHandEfficiency(rawFrames, selectedSeat) : null),
-    [ready, rawFrames, selectedSeat],
+    () =>
+      analysisContext
+        ? extractOpeningHandEfficiency(rawFrames, selectedSeat, analysisContext)
+        : null,
+    [analysisContext, rawFrames, selectedSeat],
   );
   const matchBreakdown = useMemo(
-    () => (ready ? buildReplayMatchBreakdown(rawFrames, selectedSeat, visibleSeqs) : null),
-    [ready, rawFrames, selectedSeat, visibleSeqs],
+    () =>
+      analysisContext
+        ? buildReplayMatchBreakdown(rawFrames, selectedSeat, visibleSeqs, analysisContext)
+        : null,
+    [analysisContext, rawFrames, selectedSeat, visibleSeqs],
   );
   const reportCard = useMemo(
-    () => (ready ? buildReplayReportCard(rawFrames, selectedSeat) : null),
-    [ready, rawFrames, selectedSeat],
+    () =>
+      analysisContext ? buildReplayReportCard(rawFrames, selectedSeat, analysisContext) : null,
+    [analysisContext, rawFrames, selectedSeat],
   );
   const highlights = useMemo(
     () =>
-      ready
+      analysisContext
         ? buildReplayHighlights(rawFrames, visibleSeqs, {
             ...(typeof pov === 'number' ? { povSeat: pov } : {}),
             nameFor: (seat) => playerName(header, seat),
+            context: analysisContext,
           })
         : [],
-    [ready, rawFrames, visibleSeqs, pov, header],
+    [analysisContext, rawFrames, visibleSeqs, pov, header],
   );
 
   const frameMove = useMemo(
-    () => (ready ? findGuessableMove(rawFrames, visibleSeqs, cursor, selectedSeat) : null),
-    [ready, rawFrames, visibleSeqs, cursor, selectedSeat],
+    () =>
+      analysisContext
+        ? findGuessableMove(rawFrames, visibleSeqs, cursor, selectedSeat, analysisContext)
+        : null,
+    [analysisContext, rawFrames, visibleSeqs, cursor, selectedSeat],
   );
   const guessMove = guessMode ? frameMove : null;
 
