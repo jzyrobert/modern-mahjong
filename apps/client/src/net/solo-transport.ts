@@ -263,7 +263,11 @@ export function createSoloTransport(opts: SoloOptions): Transport & SoloTranspor
   // the read window for the user's just-thrown tile.
 
   function emit(m: ServerMessage) {
-    for (const cb of messageListeners) cb(m);
+    if (closed) return;
+    for (const cb of messageListeners) {
+      if (closed) break;
+      cb(m);
+    }
   }
 
   /** Full state, plus the final standings once a match of set length is over. */
@@ -681,10 +685,15 @@ export function createSoloTransport(opts: SoloOptions): Transport & SoloTranspor
       }
     },
     onMessage(cb) {
+      if (closed) return () => {};
       messageListeners.add(cb);
       return () => messageListeners.delete(cb);
     },
     onStatus(cb) {
+      if (closed) {
+        cb(_status);
+        return () => {};
+      }
       statusListeners.add(cb);
       cb(_status);
       return () => statusListeners.delete(cb);
@@ -693,6 +702,7 @@ export function createSoloTransport(opts: SoloOptions): Transport & SoloTranspor
       return _status;
     },
     close() {
+      if (closed) return;
       closed = true;
       if (initHandle !== null) {
         clearTimeout(initHandle);
@@ -701,8 +711,9 @@ export function createSoloTransport(opts: SoloOptions): Transport & SoloTranspor
       clearPacing();
       clearTurnTimeout();
       clearClaimHandles();
+      messageListeners.clear();
+      statusListeners.clear();
       _status = 'closed';
-      for (const cb of statusListeners) cb(_status);
     },
     /** Live-update one bot seat's strategy. The lobby waiting room
      *  uses this to let the user dial each bot's skill before the
