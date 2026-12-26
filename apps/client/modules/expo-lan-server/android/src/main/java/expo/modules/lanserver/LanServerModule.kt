@@ -25,7 +25,7 @@ import java.net.NetworkInterface
 import java.net.Socket
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 
 /**
@@ -63,7 +63,14 @@ import kotlin.concurrent.thread
  * `MatchSession.applyClientMessage`, same as the Worker.
  */
 class LanServerModule : Module() {
+  // Guards server start/stop/destroy lifecycle transitions so port 7777 can
+  // never leak across concurrent `start()`, `stop()`, or `OnDestroy` calls.
+  private val serverLock = Any()
+  @Volatile
   private var server: WSDServer? = null
+  @Volatile
+  private var destroyed = false
+  private val stopSeq = AtomicLong(0L)
   // Map<connectionId, WebSocket> so JS-side `send({ id, data })` can
   // route to the right open socket. ConcurrentHashMap + `socketsLock`
   // guard atomic capacity checks and paired `pingThreads` cleanup across
@@ -73,16 +80,18 @@ class LanServerModule : Module() {
   private val socketsLock = Any()
 
   // mDNS state — at most one advertisement and one active discovery
-  // session per process.
+  // session per process. All mutable NSD fields are guarded by `nsdLock`.
+  private val nsdLock = Any()
   private var nsdManager: NsdManager? = null
   private var registrationListener: NsdManager.RegistrationListener? = null
   private var discoveryListener: NsdManager.DiscoveryListener? = null
+  private var discoveryGen: Long = 0L
   // Resolves are async-callback-based; we serialise them so the
   // upstream `NsdManager` doesn't reject overlapping
   // `resolveService` calls (it tolerates one in-flight at a time on
-  // older API levels).
-  private val resolveQueue = ConcurrentHashMap<String, NsdServiceInfo>()
-  @Volatile
+  // older API levels). `resolveInFlight` tracks OS callback completion
+  // independently of `stopNsdDiscovery()` / `startNsdDiscovery()`.
+  private val resolveQueue = LinkedHashMap<String, NsdServiceInfo>()
   private var resolveInFlight = false
 
   override fun definition() = ModuleDefinition {
@@ -93,12 +102,29 @@ class LanServerModule : Module() {
     AsyncFunction("start") { opts: Map<String, Any?> ->
       val port = (opts["port"] as? Number)?.toInt() ?: 0
       val wsPath = (opts["wsPath"] as? String) ?: "/ws"
-      stopServer()
       val ctx = appContext.reactContext ?: throw Exceptions.ReactContextLost()
-      val srv = WSDServer(port, wsPath, this@LanServerModule, ctx.assets)
-      srv.start(READ_TIMEOUT_MS, false)
-      server = srv
-      val bound = srv.listeningPort
+      val bound = synchronized(serverLock) {
+        if (destroyed) throw Exceptions.ReactContextLost()
+        stopServerLocked()
+        val stopBefore = stopSeq.get()
+        val srv = WSDServer(port, wsPath, this@LanServerModule, ctx.assets)
+        try {
+          srv.start(READ_TIMEOUT_MS, false)
+        } catch (e: Exception) {
+          stopServerInstance(srv)
+          throw e
+        }
+        if (destroyed) {
+          stopServerInstance(srv)
+          throw Exceptions.ReactContextLost()
+        }
+        if (stopSeq.get() != stopBefore) {
+          stopServerInstance(srv)
+          throw IllegalStateException("start aborted by concurrent stop")
+        }
+        server = srv
+        srv.listeningPort
+      }
       val addresses = lanAddresses(ctx, bound)
       mapOf("port" to bound, "addresses" to addresses)
     }
@@ -163,6 +189,7 @@ class LanServerModule : Module() {
     }
 
     OnDestroy {
+      destroyed = true
       stopServer()
       unregisterService()
       stopNsdDiscovery()
@@ -171,12 +198,18 @@ class LanServerModule : Module() {
 
   /**
    * Atomically admit a newly opened LAN WebSocket up to [MAX_LAN_SOCKETS].
-   * Returns `false` when at capacity so the caller can close the excess
-   * connection cleanly without spawning a ping thread or emitting JS events.
+   * Returns `false` when at capacity or when the owning server is stopping so
+   * the caller can close the connection cleanly without spawning a ping thread
+   * or emitting JS events.
    */
-  internal fun tryRegisterConnection(id: String, query: String, sock: WebSocket): Boolean {
+  internal fun tryRegisterConnection(
+    id: String,
+    query: String,
+    sock: WebSocket,
+    isOwnerStopping: () -> Boolean,
+  ): Boolean {
     val admitted = synchronized(socketsLock) {
-      if (sockets.size >= MAX_LAN_SOCKETS) {
+      if (isOwnerStopping() || sockets.size >= MAX_LAN_SOCKETS) {
         false
       } else {
         sockets[id] = sock
@@ -184,8 +217,34 @@ class LanServerModule : Module() {
       }
     }
     if (!admitted) return false
-    sendEvent("connection", mapOf("id" to id, "query" to query))
+    try {
+      sendEvent("connection", mapOf("id" to id, "query" to query))
+    } catch (e: Exception) {
+      removeIfRegistered(id)
+      throw e
+    }
     return true
+  }
+
+  internal fun isConnectionRegistered(id: String): Boolean =
+    synchronized(socketsLock) { sockets.containsKey(id) }
+
+  /**
+   * Atomically remove [id] from the registered socket map and interrupt any
+   * paired keepalive thread. Returns `true` iff [id] was registered and removed
+   * by this call, guaranteeing every admitted socket frees its capacity slot
+   * and emits `"close"` at most once even if `onClose`/`onException` races
+   * before `onOpen()` finishes.
+   */
+  internal fun removeIfRegistered(id: String): Boolean {
+    val removed: Boolean
+    val pingThread: Thread?
+    synchronized(socketsLock) {
+      removed = sockets.remove(id) != null
+      pingThread = pingThreads.remove(id)
+    }
+    pingThread?.interrupt()
+    return removed
   }
 
   internal fun registerPingThread(id: String, pingThread: Thread) {
@@ -207,19 +266,14 @@ class LanServerModule : Module() {
   }
 
   internal fun emitClose(id: String) {
-    val pingThread: Thread?
-    synchronized(socketsLock) {
-      sockets.remove(id)
-      pingThread = pingThreads.remove(id)
-    }
-    pingThread?.interrupt()
     sendEvent("close", mapOf("id" to id))
   }
 
-  private fun stopServer() {
+  private fun drainAndCloseSockets(stoppingServer: WSDServer? = null) {
     val threadsToStop: List<Thread>
     val socketsToClose: List<WebSocket>
     synchronized(socketsLock) {
+      stoppingServer?.markStopping()
       threadsToStop = pingThreads.values.toList()
       pingThreads.clear()
       socketsToClose = sockets.values.toList()
@@ -235,11 +289,37 @@ class LanServerModule : Module() {
         // Already closed.
       }
     }
-    server?.stop()
-    server = null
   }
 
-  private fun ensureNsd(): NsdManager {
+  private fun stopServerInstance(srv: WSDServer) {
+    drainAndCloseSockets(srv)
+    try {
+      srv.stop()
+    } catch (_: Exception) {
+      // Already stopped.
+    }
+    // Sweep any socket/ping thread admitted before `srv.stop()` joined the acceptor.
+    drainAndCloseSockets()
+  }
+
+  private fun stopServerLocked() {
+    val srv = server
+    server = null
+    if (srv != null) {
+      stopServerInstance(srv)
+    } else {
+      drainAndCloseSockets()
+    }
+  }
+
+  private fun stopServer() {
+    stopSeq.incrementAndGet()
+    synchronized(serverLock) {
+      stopServerLocked()
+    }
+  }
+
+  private fun ensureNsdLocked(): NsdManager {
     val cached = nsdManager
     if (cached != null) return cached
     val ctx = appContext.reactContext ?: throw Exceptions.ReactContextLost()
@@ -254,65 +334,159 @@ class LanServerModule : Module() {
    * Replaces any existing registration on this module instance.
    */
   private fun registerService(serviceName: String, port: Int) {
-    val mgr = ensureNsd()
-    unregisterService()
+    synchronized(nsdLock) {
+      val mgr = ensureNsdLocked()
+      unregisterServiceLocked()
 
-    val info = NsdServiceInfo().apply {
-      this.serviceName = serviceName
-      this.serviceType = SERVICE_TYPE
-      this.port = port
+      val info = NsdServiceInfo().apply {
+        this.serviceName = serviceName
+        this.serviceType = SERVICE_TYPE
+        this.port = port
+      }
+      val listener = object : NsdManager.RegistrationListener {
+        override fun onServiceRegistered(serviceInfo: NsdServiceInfo) {}
+        override fun onRegistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+          synchronized(nsdLock) {
+            if (registrationListener === this) {
+              registrationListener = null
+            }
+          }
+        }
+
+        override fun onServiceUnregistered(serviceInfo: NsdServiceInfo) {
+          synchronized(nsdLock) {
+            if (registrationListener === this) {
+              registrationListener = null
+            }
+          }
+        }
+
+        override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+          synchronized(nsdLock) {
+            if (registrationListener === this) {
+              registrationListener = null
+            }
+          }
+        }
+      }
+      registrationListener = listener
+      try {
+        mgr.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener)
+      } catch (e: Exception) {
+        if (registrationListener === listener) {
+          registrationListener = null
+        }
+        throw e
+      }
     }
-    val listener = object : NsdManager.RegistrationListener {
-      override fun onServiceRegistered(serviceInfo: NsdServiceInfo) {}
-      override fun onRegistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {}
-      override fun onServiceUnregistered(serviceInfo: NsdServiceInfo) {}
-      override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {}
-    }
-    registrationListener = listener
-    mgr.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener)
   }
 
   private fun unregisterService() {
+    synchronized(nsdLock) {
+      unregisterServiceLocked()
+    }
+  }
+
+  private fun unregisterServiceLocked() {
     val mgr = nsdManager ?: return
     val listener = registrationListener ?: return
+    registrationListener = null
     try {
       mgr.unregisterService(listener)
     } catch (_: IllegalArgumentException) {
       // Already unregistered.
     }
-    registrationListener = null
   }
 
   private fun startNsdDiscovery() {
-    val mgr = ensureNsd()
-    stopNsdDiscovery()
+    synchronized(nsdLock) {
+      val mgr = ensureNsdLocked()
+      stopNsdDiscoveryLocked()
 
-    val listener = object : NsdManager.DiscoveryListener {
-      override fun onDiscoveryStarted(serviceType: String) {}
-      override fun onDiscoveryStopped(serviceType: String) {}
-      override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {}
-      override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {}
-      override fun onServiceFound(serviceInfo: NsdServiceInfo) {
-        // Resolve to get the actual host + port. NsdManager only
-        // tolerates one in-flight resolve at a time on older API
-        // levels, so we queue up.
-        resolveQueue[serviceInfo.serviceName] = serviceInfo
-        drainResolveQueue()
+      val gen = ++discoveryGen
+      val listener = object : NsdManager.DiscoveryListener {
+        override fun onDiscoveryStarted(serviceType: String) {}
+        override fun onDiscoveryStopped(serviceType: String) {
+          synchronized(nsdLock) {
+            if (discoveryListener === this) {
+              discoveryListener = null
+            }
+          }
+        }
+
+        override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
+          synchronized(nsdLock) {
+            if (discoveryListener === this) {
+              discoveryListener = null
+              discoveryGen++
+              resolveQueue.clear()
+            }
+          }
+        }
+
+        override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {
+          synchronized(nsdLock) {
+            if (discoveryListener === this) {
+              discoveryListener = null
+            }
+          }
+        }
+
+        override fun onServiceFound(serviceInfo: NsdServiceInfo) {
+          val name = serviceInfo.serviceName ?: return
+          synchronized(nsdLock) {
+            if (gen != discoveryGen || discoveryListener !== this) return
+            // Resolve to get the actual host + port. NsdManager only
+            // tolerates one in-flight resolve at a time on older API
+            // levels, so we queue up.
+            resolveQueue[name] = serviceInfo
+            drainResolveQueueLocked()
+          }
+        }
+
+        override fun onServiceLost(serviceInfo: NsdServiceInfo) {
+          val name = serviceInfo.serviceName ?: return
+          val shouldEmit = synchronized(nsdLock) {
+            if (gen != discoveryGen || discoveryListener !== this) return@synchronized false
+            resolveQueue.remove(name)
+            true
+          }
+          if (shouldEmit) {
+            sendEvent("hostLost", mapOf("name" to name))
+          }
+        }
       }
-
-      override fun onServiceLost(serviceInfo: NsdServiceInfo) {
-        sendEvent("hostLost", mapOf("name" to serviceInfo.serviceName))
-        resolveQueue.remove(serviceInfo.serviceName)
+      discoveryListener = listener
+      try {
+        mgr.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
+      } catch (e: Exception) {
+        if (discoveryListener === listener) {
+          discoveryListener = null
+          discoveryGen++
+          resolveQueue.clear()
+        }
+        throw e
       }
     }
-    discoveryListener = listener
-    mgr.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
   }
 
-  @Synchronized
   private fun stopNsdDiscovery() {
+    synchronized(nsdLock) {
+      stopNsdDiscoveryLocked()
+    }
+  }
+
+  private fun stopNsdDiscoveryLocked() {
     val mgr = nsdManager
     val listener = discoveryListener
+    discoveryListener = null
+    discoveryGen++
+    resolveQueue.clear()
+    // Do not reset `resolveInFlight` here: an in-flight `resolveService`
+    // remains active inside Android's NsdManager until its callback fires.
+    // Keeping it true prevents overlapping resolves (`FAILURE_ALREADY_ACTIVE`
+    // on Android < 14) across rapid stop/start cycles; the bumped
+    // `discoveryGen` suppresses any stale `"hostFound"` event when it finishes.
     if (mgr != null && listener != null) {
       try {
         mgr.stopServiceDiscovery(listener)
@@ -320,57 +494,65 @@ class LanServerModule : Module() {
         // Already stopped.
       }
     }
-    discoveryListener = null
-    resolveQueue.clear()
-    resolveInFlight = false
   }
 
-  @Synchronized
-  private fun finishResolveAndDrain() {
-    resolveInFlight = false
-    drainResolveQueue()
-  }
-
-  @Synchronized
-  private fun drainResolveQueue() {
+  private fun drainResolveQueueLocked() {
     if (resolveInFlight) return
-    val mgr = nsdManager ?: return
-    val (key, info) = resolveQueue.entries.firstOrNull() ?: return
-    resolveQueue.remove(key)
-    resolveInFlight = true
-
-    val resolveListener = object : NsdManager.ResolveListener {
-      override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
-        finishResolveAndDrain()
-      }
-
-      override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
-        val host = resolveServiceHost(serviceInfo)
-        if (host != null) {
-          sendEvent(
-            "hostFound",
-            mapOf(
-              "name" to serviceInfo.serviceName,
-              "host" to host,
-              "port" to serviceInfo.port,
-            ),
-          )
-        }
-        finishResolveAndDrain()
-      }
+    if (discoveryListener == null) {
+      resolveQueue.clear()
+      return
     }
-    try {
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-        // The newer overload accepts an Executor; we just hand it to
-        // the main thread via a no-op `Runnable::run` since the
-        // resolve callback is already async.
-        mgr.resolveService(info, Runnable::run, resolveListener)
-      } else {
-        @Suppress("DEPRECATION")
-        mgr.resolveService(info, resolveListener)
+    val mgr = nsdManager ?: return
+    while (!resolveInFlight && discoveryListener != null) {
+      val iterator = resolveQueue.entries.iterator()
+      if (!iterator.hasNext()) return
+      val info = iterator.next().value
+      iterator.remove()
+      resolveInFlight = true
+      val gen = discoveryGen
+
+      val resolveListener = object : NsdManager.ResolveListener {
+        override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+          synchronized(nsdLock) {
+            resolveInFlight = false
+            drainResolveQueueLocked()
+          }
+        }
+
+        override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
+          val shouldEmit = synchronized(nsdLock) {
+            resolveInFlight = false
+            val current = gen == discoveryGen && discoveryListener != null
+            drainResolveQueueLocked()
+            current
+          }
+          if (!shouldEmit) return
+          val host = resolveServiceHost(serviceInfo)
+          if (host != null) {
+            sendEvent(
+              "hostFound",
+              mapOf(
+                "name" to serviceInfo.serviceName,
+                "host" to host,
+                "port" to serviceInfo.port,
+              ),
+            )
+          }
+        }
       }
-    } catch (_: Exception) {
-      finishResolveAndDrain()
+      try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+          // The newer overload accepts an Executor; we just hand it to
+          // the main thread via a no-op `Runnable::run` since the
+          // resolve callback is already async.
+          mgr.resolveService(info, Runnable::run, resolveListener)
+        } else {
+          @Suppress("DEPRECATION")
+          mgr.resolveService(info, resolveListener)
+        }
+      } catch (_: Exception) {
+        resolveInFlight = false
+      }
     }
   }
 
@@ -520,6 +702,15 @@ private class WSDServer(
   private val module: LanServerModule,
   private val assets: AssetManager,
 ) : NanoWSD(port) {
+  @Volatile
+  private var stopping = false
+
+  fun markStopping() {
+    stopping = true
+  }
+
+  fun isStopping(): Boolean = stopping
+
   /**
    * NanoWSD allocates the whole length a frame announces before it reads any of it, so one guest
    * can ask for more memory than the app has. That may only cost them their own connection, which
@@ -540,12 +731,7 @@ private class WSDServer(
     val query = handshake.queryParameterString ?: ""
     return object : WebSocket(handshake) {
       @Volatile
-      private var admitted = false
-
-      @Volatile
       private var pingThread: Thread? = null
-
-      private val closeEmitted = AtomicBoolean(false)
 
       private fun stopPingThread() {
         val t = pingThread
@@ -555,13 +741,13 @@ private class WSDServer(
 
       private fun handleClosed() {
         stopPingThread()
-        if (admitted && closeEmitted.compareAndSet(false, true)) {
+        if (module.removeIfRegistered(id)) {
           module.emitClose(id)
         }
       }
 
       override fun onOpen() {
-        if (!module.tryRegisterConnection(id, query, this)) {
+        if (!module.tryRegisterConnection(id, query, this) { this@WSDServer.isStopping() }) {
           try {
             close(WebSocketFrame.CloseCode.PolicyViolation, "server at connection capacity", false)
           } catch (_: IOException) {
@@ -569,7 +755,7 @@ private class WSDServer(
           }
           return
         }
-        admitted = true
+        if (!module.isConnectionRegistered(id)) return
         val t = keepAlive()
         pingThread = t
         module.registerPingThread(id, t)
@@ -595,7 +781,7 @@ private class WSDServer(
       }
 
       override fun onMessage(message: WebSocketFrame) {
-        if (!admitted) return
+        if (!module.isConnectionRegistered(id)) return
         val payloadBytes: ByteArray? = message.binaryPayload
         if (payloadBytes != null && payloadBytes.size > LanServerModule.MAX_WS_MESSAGE_BYTES) {
           try {
