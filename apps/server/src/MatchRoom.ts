@@ -66,6 +66,8 @@ const CHAT_BURST = 5;
 const CHAT_RATE_PER_MS = 0.5 / 1_000;
 /** Hard upper bound on per-socket rate-limit buckets tracked in memory per DO room. */
 export const MAX_SOCKET_BUCKETS = 256;
+/** Hard upper bound on concurrent WebSocket connections accepted by a single MatchRoom DO. */
+export const MAX_ROOM_CONNECTIONS = 64;
 
 const textEncoder = new TextEncoder();
 
@@ -106,6 +108,9 @@ export class MatchRoom extends Server {
   private lastLobbySyncDeadline: number | null = null;
   private lastRecordedHandKey: string | null = null;
   private lastRecordedMatchKey: string | null = null;
+  private inFlightHandKey: string | null = null;
+  private inFlightMatchKey: string | null = null;
+  private ioQueue: Promise<void> = Promise.resolve();
   private generalBuckets = new Map<string, TokenBucket>();
   private chatBuckets = new Map<string, TokenBucket>();
   private messagesHandled = 0;
@@ -171,6 +176,27 @@ export class MatchRoom extends Server {
   override onConnect(conn: Connection, ctx: ConnectionContext): void {
     void ctx;
     if (this.code) this.session.setExpectedMatchCode(this.code);
+    if (this.countActiveConnections(conn.id) > MAX_ROOM_CONNECTIONS) {
+      this.errorsReturned += 1;
+      logEvent('warn', 'room_connection_cap_exceeded', {
+        room: this.code,
+        connId: conn.id,
+        maxConnections: MAX_ROOM_CONNECTIONS,
+      });
+      try {
+        conn.send(
+          JSON.stringify({
+            t: 'error',
+            code: 'ROOM_FULL',
+            detail: 'too many connections to room',
+          } satisfies ServerMessage),
+        );
+      } catch {
+        // Ignore send errors on a socket we are immediately closing.
+      }
+      conn.close(1013, 'room connection limit reached');
+      return;
+    }
     conn.send(JSON.stringify({ t: 'pong' } satisfies ServerMessage));
   }
 
@@ -266,8 +292,7 @@ export class MatchRoom extends Server {
       diagnostics: this.session.getDiagnostics(),
       metrics: this.getRoomMetrics(),
     });
-    await this.dispatch(outs);
-    if (!this.hasAnyConnection()) await this.unregisterFromLobbyRegistry();
+    await this.dispatch(outs, { unregisterIfEmpty: true });
   }
 
   override async onError(conn: Connection, error: unknown): Promise<void> {
@@ -279,8 +304,7 @@ export class MatchRoom extends Server {
       error: String(error),
       diagnostics: this.session.getDiagnostics(),
     });
-    await this.dispatch(outs);
-    if (!this.hasAnyConnection()) await this.unregisterFromLobbyRegistry();
+    await this.dispatch(outs, { unregisterIfEmpty: true });
   }
 
   /**
@@ -363,13 +387,43 @@ export class MatchRoom extends Server {
       }
       bucket = { tokens: max, lastRefillMs: now };
       map.set(connId, bucket);
+    } else {
+      // Refresh LRU recency on hit so active rate-limited sockets are not evicted ahead of idle ones.
+      map.delete(connId);
+      map.set(connId, bucket);
     }
     return consumeToken(bucket, max, rate, now);
+  }
+
+  private countActiveConnections(includingConnId?: string): number {
+    let count = 0;
+    let sawIncluded = false;
+    for (const conn of this.getConnections()) {
+      count += 1;
+      if (includingConnId !== undefined && conn.id === includingConnId) {
+        sawIncluded = true;
+      }
+    }
+    if (includingConnId !== undefined && !sawIncluded) {
+      count += 1;
+    }
+    return count;
   }
 
   private hasAnyConnection(): boolean {
     for (const _conn of this.getConnections()) return true;
     return false;
+  }
+
+  private isDissolvedAndEmpty(): boolean {
+    return this.session.isDissolved() && !this.hasAnyConnection();
+  }
+
+  private enqueueIo(task: () => Promise<void>): Promise<void> {
+    const run = this.ioQueue.then(task, task);
+    // Keep the tail resolved so an unexpected failure in one task never wedges later I/O.
+    this.ioQueue = run.catch(() => undefined);
+    return run;
   }
 
   /** A socket that fails must not cost the others their updates, the alarm or the save. */
@@ -382,7 +436,10 @@ export class MatchRoom extends Server {
     }
   }
 
-  private async dispatch(outs: Outbound[], opts?: { fromAlarm?: boolean }): Promise<void> {
+  private async dispatch(
+    outs: Outbound[],
+    opts?: { fromAlarm?: boolean; unregisterIfEmpty?: boolean },
+  ): Promise<void> {
     let sessionAlarmMutated = false;
     for (const out of outs) {
       switch (out.kind) {
@@ -420,17 +477,42 @@ export class MatchRoom extends Server {
       this.sessionAlarmDeadline = null;
     }
     this.clearStaleRecordedKeys();
-    const dissolved = await this.persist();
-    if (dissolved) return;
-    await this.recordAuthoritativeHandStats();
-    await this.recordAuthoritativeMatchSummary();
-    if (this.hasUnpersistedRecordedKeys()) {
-      await this.persist();
-    }
-    await this.reconcileAlarm(await this.syncLobbyRegistry(), {
-      sessionAlarmMutated,
-      fromAlarm: opts?.fromAlarm === true,
+    await this.enqueueIo(async () => {
+      const dissolved = await this.persist();
+      if (dissolved) return;
+      await this.recordAuthoritativeHandStats();
+      await this.recordAuthoritativeMatchSummary();
+      if (this.isDissolvedAndEmpty()) return;
+      if (this.hasUnpersistedRecordedKeys()) {
+        const dissolvedAfterStats = await this.persist();
+        if (dissolvedAfterStats) return;
+      }
+      const lobbyDueAt = await this.syncLobbyRegistry();
+      if (this.isDissolvedAndEmpty()) return;
+      await this.reconcileAlarm(lobbyDueAt, {
+        sessionAlarmMutated,
+        fromAlarm: opts?.fromAlarm === true,
+      });
+      if (opts?.unregisterIfEmpty && !this.hasAnyConnection()) {
+        await this.unregisterFromLobbyRegistry();
+      }
     });
+  }
+
+  private currentResolvedHandKey(): string | null {
+    const state = this.session.getState();
+    if (state.phase !== 'resolved' || !state.lastResult) return null;
+    const meta = this.session.getHandMetadata();
+    return `srv:online:${this.code ?? 'unknown'}:${meta.publicHandSeed}:${meta.handNo}`;
+  }
+
+  private currentCompletedMatchKey(): string | null {
+    const summary = this.session.getMatchSummary();
+    if (!summary || (summary.matchLength !== 'east' && summary.matchLength !== 'full')) {
+      return null;
+    }
+    const meta = this.session.getHandMetadata();
+    return `srv:match:${this.code ?? 'unknown'}:${summary.matchLength}:${meta.publicHandSeed}:${summary.totalHands}`;
   }
 
   private clearStaleRecordedKeys(): void {
@@ -452,7 +534,7 @@ export class MatchRoom extends Server {
   }
 
   private async persist(): Promise<boolean> {
-    if (this.session.isDissolved() && !this.hasAnyConnection()) {
+    if (this.isDissolvedAndEmpty()) {
       this.sessionAlarmDeadline = null;
       this.armedAlarmDeadline = null;
       this.lastLobbySyncDeadline = null;
@@ -462,6 +544,8 @@ export class MatchRoom extends Server {
       this.lastPersistedMatchKey = null;
       this.lastRecordedHandKey = null;
       this.lastRecordedMatchKey = null;
+      this.inFlightHandKey = null;
+      this.inFlightMatchKey = null;
       this.generalBuckets.clear();
       this.chatBuckets.clear();
       logEvent('info', 'room_dissolved', {
@@ -527,7 +611,7 @@ export class MatchRoom extends Server {
     const meta = this.session.getHandMetadata();
     const room = this.code;
     const handKey = `srv:online:${room ?? 'unknown'}:${meta.publicHandSeed}:${meta.handNo}`;
-    if (handKey === this.lastRecordedHandKey) return;
+    if (handKey === this.lastRecordedHandKey || handKey === this.inFlightHandKey) return;
 
     const env = this.env as MatchRoomEnv | undefined;
     const db = env?.STATS ?? env?.STATS_DB;
@@ -535,6 +619,7 @@ export class MatchRoom extends Server {
 
     const now = Date.now();
     const day = dayOf(now);
+    const lookbackDay = dayOf(now - 86_400_000);
     const result = state.lastResult;
     const isWin = result.kind === 'win';
     const patterns = isWin
@@ -542,6 +627,7 @@ export class MatchRoom extends Server {
       : null;
     const durationMs = meta.startedAtMs !== null ? Math.max(0, now - meta.startedAtMs) : null;
 
+    this.inFlightHandKey = handKey;
     try {
       await db.batch([
         db
@@ -550,7 +636,10 @@ export class MatchRoom extends Server {
                (match_id, day, ts, mode, room, seed, hand_no, outcome, winner,
                 self_draw, faan, patterns, duration_ms, discards, country)
              SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-             WHERE NOT EXISTS (SELECT 1 FROM hands WHERE match_id = ?)`,
+             WHERE NOT EXISTS (
+               SELECT 1 FROM hands
+               WHERE mode = 'online' AND day >= ? AND match_id = ?
+             )`,
           )
           .bind(
             handKey,
@@ -568,10 +657,13 @@ export class MatchRoom extends Server {
             durationMs,
             state.discardOrder.length,
             null,
+            lookbackDay,
             handKey,
           ),
       ]);
-      this.lastRecordedHandKey = handKey;
+      if (this.currentResolvedHandKey() === handKey) {
+        this.lastRecordedHandKey = handKey;
+      }
       logEvent('info', 'room_hand_recorded', {
         room,
         handKey,
@@ -584,6 +676,10 @@ export class MatchRoom extends Server {
         handKey,
         error: String(e),
       });
+    } finally {
+      if (this.inFlightHandKey === handKey) {
+        this.inFlightHandKey = null;
+      }
     }
   }
 
@@ -603,7 +699,7 @@ export class MatchRoom extends Server {
     const meta = this.session.getHandMetadata();
     const room = this.code;
     const matchKey = `srv:match:${room ?? 'unknown'}:${summary.matchLength}:${meta.publicHandSeed}:${summary.totalHands}`;
-    if (matchKey === this.lastRecordedMatchKey) return;
+    if (matchKey === this.lastRecordedMatchKey || matchKey === this.inFlightMatchKey) return;
 
     const env = this.env as MatchRoomEnv | undefined;
     const db = env?.STATS ?? env?.STATS_DB;
@@ -616,6 +712,7 @@ export class MatchRoom extends Server {
     const botKinds = this.session.getSeatBotKinds();
     const botKindsStr = botKinds.length > 0 ? botKinds.join(',') : null;
 
+    this.inFlightMatchKey = matchKey;
     try {
       await db.batch([
         db
@@ -646,7 +743,9 @@ export class MatchRoom extends Server {
             summary.totalHands,
           ),
       ]);
-      this.lastRecordedMatchKey = matchKey;
+      if (this.currentCompletedMatchKey() === matchKey) {
+        this.lastRecordedMatchKey = matchKey;
+      }
       logEvent('info', 'room_match_completed', {
         room,
         matchKey,
@@ -662,6 +761,10 @@ export class MatchRoom extends Server {
         matchKey,
         error: String(e),
       });
+    } finally {
+      if (this.inFlightMatchKey === matchKey) {
+        this.inFlightMatchKey = null;
+      }
     }
   }
 
@@ -690,7 +793,7 @@ export class MatchRoom extends Server {
     const code = this.code;
     if (!code || !(this.env as MatchRoomEnv | undefined)?.LobbyRegistry) return null;
     // Alarms keep the bots of an abandoned hand playing, but nobody can join it.
-    if (!this.hasAnyConnection()) return null;
+    if (this.isDissolvedAndEmpty() || !this.hasAnyConnection()) return null;
     const summary = this.buildLobbySummary();
     const payload = summary === null ? null : JSON.stringify(summary);
     const now = Date.now();
@@ -707,6 +810,7 @@ export class MatchRoom extends Server {
       summary === null
         ? await this.callLobbyRegistry('/unregister', { code })
         : await this.callLobbyRegistry('/register', { code, summary });
+    if (this.isDissolvedAndEmpty()) return null;
     if (!ok) {
       const failures = (this.lobbyRetry?.failures ?? 0) + 1;
       const delay = Math.min(LOBBY_HEARTBEAT_MS, LOBBY_RETRY_MS * 2 ** (failures - 1));
@@ -740,7 +844,9 @@ export class MatchRoom extends Server {
     lobbyDueAt: number | null,
     opts: { sessionAlarmMutated: boolean; fromAlarm: boolean },
   ): Promise<void> {
+    if (this.isDissolvedAndEmpty()) return;
     const existingAlarm = await this.getStoredAlarm();
+    if (this.isDissolvedAndEmpty()) return;
 
     let desired: number | null = null;
     if (this.sessionAlarmDeadline !== null && lobbyDueAt !== null) {

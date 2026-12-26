@@ -38,9 +38,12 @@ const CORS_JSON_HEADERS = {
 
 const PARTY_PATH_RE = /^\/parties\/([^/]+)\/([^/]+)(?:\/.*)?$/;
 const MAX_QUICK_MATCH_BYTES = 1024;
+/** Generous per-IP WebSocket/party upgrade budget per minute (tolerates NAT + E2E bursts). */
+const PARTY_CONNECT_RATE_LIMIT = 120;
 const quickMatchLimiter = new SlidingWindowLimiter(20, 60_000);
 const lobbiesLimiter = new SlidingWindowLimiter(60, 60_000);
 const healthCheckLimiter = new SlidingWindowLimiter(30, 60_000);
+const partyConnectLimiter = new SlidingWindowLimiter(PARTY_CONNECT_RATE_LIMIT, 60_000);
 
 const HEALTH_SCHEMA_SQL = "SELECT type, name FROM sqlite_master WHERE type IN ('table', 'index')";
 const HEALTH_REPLAYS_TABLE_INFO_SQL = 'PRAGMA table_info(replays)';
@@ -52,6 +55,8 @@ export interface D1MigrationStatus {
   deleteTokenColumn: boolean;
   replayIndexes: boolean;
   replayDedupColumn: boolean;
+  /** Informational index from `0007_hands_match_id_index.sql` (optional; not required for `allApplied`). */
+  handsMatchIdIndex: boolean;
   allApplied: boolean;
 }
 
@@ -100,6 +105,8 @@ function evaluateD1Migrations(schemaRows: unknown, replayColumnRows: unknown): D
     replayColumns.has('content_hash') &&
     indexes.has('idx_replays_list') &&
     indexes.has('idx_replays_content_hash');
+  // 0007_hands_match_id_index.sql (optional/informational; pre-0007 uses hands_mode_day)
+  const handsMatchIdIndex = indexes.has('hands_match_id');
 
   return {
     statsTable,
@@ -108,6 +115,7 @@ function evaluateD1Migrations(schemaRows: unknown, replayColumnRows: unknown): D
     deleteTokenColumn,
     replayIndexes,
     replayDedupColumn,
+    handsMatchIdIndex,
     allApplied:
       statsTable &&
       statsIndexes &&
@@ -131,6 +139,16 @@ export function resetLobbiesRateLimits(): void {
 /** Reset per-isolate `/health?check=db` rate limiter (exported for unit tests). */
 export function resetHealthCheckRateLimits(): void {
   healthCheckLimiter.reset();
+}
+
+/** Reset per-isolate `/parties/match-room/:code` rate limiter (exported for unit tests). */
+export function resetPartyConnectRateLimits(): void {
+  partyConnectLimiter.reset();
+}
+
+/** Return the per-IP `/parties/match-room/:code` rate limit (function export for workerd compatibility). */
+export function getPartyConnectRateLimit(): number {
+  return PARTY_CONNECT_RATE_LIMIT;
 }
 
 /** Fast deterministic FNV-1a hex ETag for lightweight JSON proxy responses. */
@@ -583,6 +601,19 @@ async function handleRequest(
     }
     if (roomCode === null || !isValidMatchCode(roomCode)) {
       return new Response('Invalid match code', { status: 400 });
+    }
+    const ip = clientIpOf(req);
+    const limit = partyConnectLimiter.check(ip, Date.now());
+    if (!limit.allowed) {
+      logEvent('warn', 'party_connect_rate_limited', {
+        requestId,
+        roomCode,
+        retryAfterSec: limit.retryAfterSec,
+      });
+      return jsonResponse(
+        { error: 'too many room connection requests' },
+        { status: 429, headers: { 'Retry-After': String(limit.retryAfterSec) } },
+      );
     }
     if (!env.MatchRoom) {
       return jsonResponse({ error: 'match room unavailable' }, { status: 503 });
