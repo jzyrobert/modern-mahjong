@@ -1,5 +1,4 @@
 import { parseInviteQuery } from '@/src/net/invite-url';
-import { matchUrlFor } from '@/src/net/join-info';
 import { fetchLobbySummary, formatLiveActivityLabel } from '@/src/net/lobby-filters';
 import { fetchRoomPreview, formatRoomPreviewLabel } from '@/src/net/room-preview';
 import { resolveServerHost } from '@/src/net/server-host';
@@ -7,7 +6,6 @@ import { useTransport } from '@/src/net/transport-context';
 import {
   type LobbyAggregateSummary,
   type LobbySummary,
-  generateMatchCode,
   normalizeMatchCode,
 } from '@mahjong/protocol';
 import { useFocusEffect, useRouter } from 'expo-router';
@@ -20,7 +18,7 @@ import { useTutorialMessages } from '../../i18n/tutorial';
 import { getDisplayName, setDisplayName } from '../../identity';
 import { listHeaders } from '../../replay/storage';
 import type { ReplayHeader } from '../../replay/types';
-import { isActiveMatchState, useGame } from '../../state/game';
+import { useGame } from '../../state/game';
 import { LESSON_ORDER } from '../../state/tutorial';
 import { BrowseLobbyModal } from '../BrowseLobbyModal';
 import { JoinLanModal } from '../JoinLanModal';
@@ -29,11 +27,7 @@ import { SettingsPanel } from '../match/SettingsPanel';
 import { PersonalStatsModal } from '../stats/PersonalStatsModal';
 import { useIsLandscape } from '../useOrientation';
 import { useStableViewportHeight } from '../useStableViewportHeight';
-import {
-  ConfirmLeaveMatchModal,
-  type PendingLeaveAction,
-  hasActiveMatchToConfirm,
-} from './ConfirmLeaveMatchModal';
+import { ConfirmLeaveMatchModal, hasActiveMatchToConfirm } from './ConfirmLeaveMatchModal';
 import { GlassCard } from './GlassCard';
 import { GlassSheet } from './GlassSheet';
 import { HeroBandSlot } from './HeroBandSlot';
@@ -60,6 +54,7 @@ import {
 } from './icons';
 import { replaySubtitleFor, summariseReplays } from './replaySubtitle';
 import { HOVER_TRANSITION, MENU, TYPE, glass } from './theme';
+import { useConfirmLeaveMatch } from './useConfirmLeaveMatch';
 import { useLanHost } from './useLanHost';
 import { useMenuOccluder } from './useMenuOccluder';
 import { useResumeMatch } from './useResumeMatch';
@@ -143,47 +138,10 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
   const [roomPreview, setRoomPreview] = useState<LobbySummary | null>(null);
   const [expandedRow, setExpandedRow] = useState<'tutorial' | 'lan' | null>(null);
   const [openSheet, setOpenSheet] = useState<'tutorial' | 'lan' | null>(null);
-  const [pendingLeaveAction, setPendingLeaveAction] = useState<PendingLeaveAction | null>(null);
   const lobbyFaanMin = useGame((s) => s.settings.lobbyRulePrefs.faanMin);
   const inviteHandledRef = useRef(false);
   const { canHostLan, hostStatus, hostError, onHostLan } = useLanHost(transport);
   const resumeMatch = useResumeMatch();
-
-  const runOrConfirmLeave = useCallback(
-    (action: PendingLeaveAction) => {
-      if (hasActiveMatchToConfirm({ includeSavedSolo: true })) {
-        setPendingLeaveAction(action);
-        return;
-      }
-      if (action.kind === 'solo') {
-        transport.joinSolo();
-      } else {
-        transport.joinOnline(action.code, action.asSpectator ? { asSpectator: true } : undefined);
-      }
-    },
-    [transport],
-  );
-
-  const stayInCurrentMatch = useCallback(() => {
-    setPendingLeaveAction(null);
-    if (isActiveMatchState(useGame.getState().state)) {
-      router.dismissTo(matchUrlFor(transport.joinInfo));
-    }
-  }, [router, transport.joinInfo]);
-
-  const confirmLeaveAndProceed = useCallback(() => {
-    const action = pendingLeaveAction;
-    setPendingLeaveAction(null);
-    if (!action) return;
-    if (isActiveMatchState(useGame.getState().state)) {
-      transport.leave();
-    }
-    if (action.kind === 'solo') {
-      transport.joinSolo();
-    } else {
-      transport.joinOnline(action.code, action.asSpectator ? { asSpectator: true } : undefined);
-    }
-  }, [pendingLeaveAction, transport]);
 
   const onQuickMatch = async () => {
     if (quickMatching) return;
@@ -197,6 +155,18 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
       setQuickMatchError(res.error);
     }
   };
+
+  const {
+    confirmLeaveOpen,
+    runOrConfirmLeave,
+    promptLeaveForInvite,
+    stayInCurrentMatch,
+    confirmLeaveAndProceed,
+  } = useConfirmLeaveMatch({
+    setCode,
+    onStartQuickMatch: () => void onQuickMatch(),
+    onStartHostLan: () => void onHostLan(),
+  });
 
   useFocusEffect(useCallback(() => setHeaders(listHeaders()), []));
 
@@ -250,21 +220,17 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
     inviteHandledRef.current = true;
     setCode(parsed.code);
     if (parsed.kind === 'spectate') {
-      if (hasActiveMatchToConfirm({ includeSavedSolo: true })) {
-        setPendingLeaveAction({ kind: 'join', code: parsed.code, asSpectator: true });
-      } else {
-        transport.joinOnline(parsed.code, { asSpectator: true });
-      }
+      runOrConfirmLeave({ kind: 'join', code: parsed.code, asSpectator: true });
     } else {
       setInvitedRoom(parsed.code);
       if (
         parsed.code !== transport.matchCode &&
         hasActiveMatchToConfirm({ includeSavedSolo: true })
       ) {
-        setPendingLeaveAction({ kind: 'join', code: parsed.code });
+        promptLeaveForInvite({ code: parsed.code });
       }
     }
-  }, [transport]);
+  }, [transport, runOrConfirmLeave, promptLeaveForInvite]);
 
   const toggle = (row: 'tutorial' | 'lan') => {
     if (isLandscape) setOpenSheet((s) => (s === row ? null : row));
@@ -287,7 +253,7 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
   const startLesson = (id: string) => {
     setOpenSheet(null);
     setExpandedRow(null);
-    transport.joinSoloTutorial(id);
+    runOrConfirmLeave({ kind: 'tutorial', lessonId: id });
   };
 
   const tutorialBody = (
@@ -304,7 +270,11 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
       <InlineHint icon={<BoxIcon color={MENU.text2} />}>{t.lanOfflineHint}</InlineHint>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {canHostLan ? (
-          <GoldButton size="sm" onPress={onHostLan} disabled={hostStatus === 'starting'}>
+          <GoldButton
+            size="sm"
+            onPress={() => runOrConfirmLeave({ kind: 'hostLan' })}
+            disabled={hostStatus === 'starting'}
+          >
             {hostStatus === 'starting' ? t.startingHost : t.hostLanMatch}
           </GoldButton>
         ) : null}
@@ -355,18 +325,16 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
           testID="quick-match-button"
           disabled={quickMatching}
           style={{ paddingHorizontal: 12, ...(isLandscape ? { minHeight: 40 } : {}) }}
-          onPress={onQuickMatch}
+          onPress={() => {
+            if (!quickMatching) runOrConfirmLeave({ kind: 'quickMatch' });
+          }}
         >
           {quickMatching ? t.findingMatch : t.quickMatch}
         </GlassButton>
         <GlassButton
           size={isLandscape ? 'sm' : 'md'}
           style={{ paddingHorizontal: 12, ...(isLandscape ? { minHeight: 40 } : {}) }}
-          onPress={() => {
-            const fresh = generateMatchCode();
-            setCode(fresh);
-            transport.joinOnline(fresh);
-          }}
+          onPress={() => runOrConfirmLeave({ kind: 'create' })}
         >
           {t.create}
         </GlassButton>
@@ -530,18 +498,25 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
         onClose={() => setJoinLanOpen(false)}
         onJoin={(hostUrl, matchCode) => {
           setJoinLanOpen(false);
-          transport.joinLan(hostUrl, matchCode);
+          runOrConfirmLeave({ kind: 'lan', hostUrl, code: matchCode });
         }}
       />
       <BrowseLobbyModal
         open={browseLobbiesOpen}
         onClose={() => setBrowseLobbiesOpen(false)}
-        onJoin={(matchCode, opts) => transport.joinOnline(matchCode, opts)}
+        onJoin={(matchCode, opts) => {
+          setBrowseLobbiesOpen(false);
+          runOrConfirmLeave({
+            kind: 'join',
+            code: matchCode,
+            ...(opts?.asSpectator ? { asSpectator: true } : {}),
+          });
+        }}
       />
       <SettingsPanel open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <PersonalStatsModal open={statsOpen} onClose={() => setStatsOpen(false)} />
       <ConfirmLeaveMatchModal
-        open={pendingLeaveAction !== null}
+        open={confirmLeaveOpen}
         onStay={stayInCurrentMatch}
         onConfirm={confirmLeaveAndProceed}
       />

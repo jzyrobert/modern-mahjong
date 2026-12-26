@@ -8,6 +8,22 @@ import { useGame } from '../../state/game';
 import { clearSoloSnapshot, saveSoloSnapshot } from '../../state/solo-persist';
 import { useTutorial } from '../../state/tutorial';
 import { ConfirmLeaveMatchModal, hasActiveMatchToConfirm } from './ConfirmLeaveMatchModal';
+import { clearInviteQueryParams, useConfirmLeaveMatch } from './useConfirmLeaveMatch';
+
+const { mockRouter, mockTransport } = vi.hoisted(() => ({
+  mockRouter: { dismissTo: vi.fn() },
+  mockTransport: {
+    joinInfo: { kind: 'solo' as const },
+    joinSolo: vi.fn(),
+    joinOnline: vi.fn(),
+    joinLan: vi.fn(),
+    joinSoloTutorial: vi.fn(),
+    leave: vi.fn(),
+  },
+}));
+
+vi.mock('expo-router', () => ({ useRouter: () => mockRouter }));
+vi.mock('@/src/net/transport-context', () => ({ useTransport: () => mockTransport }));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -241,5 +257,168 @@ describe('ConfirmLeaveMatchModal', () => {
     });
     expect(document.activeElement).toBe(opener);
     opener.remove();
+  });
+});
+
+describe('clearInviteQueryParams', () => {
+  afterEach(() => {
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('strips join and spectate params while keeping unrelated params and hash', () => {
+    window.history.replaceState(
+      null,
+      '',
+      '/?join=ABCDE&serverUrl=http%3A%2F%2F127.0.0.1%3A8787&spectate=WXYZ9#top',
+    );
+    clearInviteQueryParams();
+    expect(window.location.search).toBe('?serverUrl=http%3A%2F%2F127.0.0.1%3A8787');
+    expect(window.location.hash).toBe('#top');
+
+    window.history.replaceState(null, '', '/?join=ABCDE');
+    clearInviteQueryParams();
+    expect(window.location.pathname + window.location.search).toBe('/');
+  });
+});
+
+describe('useConfirmLeaveMatch', () => {
+  let host: HTMLDivElement;
+  let root: DomRoot;
+  let hook!: ReturnType<typeof useConfirmLeaveMatch>;
+  const setCode = vi.fn();
+  const onStartQuickMatch = vi.fn();
+  const onStartHostLan = vi.fn();
+
+  function Harness() {
+    hook = useConfirmLeaveMatch({ setCode, onStartQuickMatch, onStartHostLan });
+    return null;
+  }
+
+  const savedSolo = () =>
+    saveSoloSnapshot({
+      state: { ...emptyState(), phase: 'turn' },
+      lobby: { players: [], host: null, rules: emptyState().rules },
+      you: 0,
+      matchStats: emptyMatchStats(),
+    });
+
+  beforeEach(async () => {
+    const { createRoot } = (await import('react-dom/client' as string)) as {
+      createRoot: (container: Element) => DomRoot;
+    };
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    vi.clearAllMocks();
+    useGame.getState().reset();
+    useTutorial.getState().dismiss();
+    clearSoloSnapshot();
+    window.history.replaceState(null, '', '/');
+    await act(async () => {
+      root.render(<Harness />);
+    });
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    host.remove();
+    useGame.getState().reset();
+    useTutorial.getState().dismiss();
+    clearSoloSnapshot();
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('executes every lobby action immediately when no active match is present', async () => {
+    await act(async () => {
+      hook.runOrConfirmLeave({ kind: 'solo' });
+      hook.runOrConfirmLeave({ kind: 'join', code: 'ABCDE' });
+      hook.runOrConfirmLeave({ kind: 'join', code: 'WXYZ9', asSpectator: true });
+      hook.runOrConfirmLeave({ kind: 'create' });
+      hook.runOrConfirmLeave({ kind: 'quickMatch' });
+      hook.runOrConfirmLeave({ kind: 'lan', hostUrl: 'http://10.0.0.2:7777', code: 'HKMNP' });
+      hook.runOrConfirmLeave({ kind: 'hostLan' });
+      hook.runOrConfirmLeave({ kind: 'tutorial', lessonId: 'basics' });
+    });
+
+    expect(hook.confirmLeaveOpen).toBe(false);
+    expect(mockTransport.joinSolo).toHaveBeenCalledTimes(1);
+    expect(mockTransport.joinOnline).toHaveBeenNthCalledWith(1, 'ABCDE', undefined);
+    expect(mockTransport.joinOnline).toHaveBeenNthCalledWith(2, 'WXYZ9', { asSpectator: true });
+    expect(setCode).toHaveBeenCalledWith(expect.stringMatching(/^[A-Z2-9]{5}$/));
+    expect(onStartQuickMatch).toHaveBeenCalledTimes(1);
+    expect(mockTransport.joinLan).toHaveBeenCalledWith('http://10.0.0.2:7777', 'HKMNP');
+    expect(onStartHostLan).toHaveBeenCalledTimes(1);
+    expect(mockTransport.joinSoloTutorial).toHaveBeenCalledWith('basics');
+  });
+
+  it.each([
+    ['solo', { kind: 'solo' as const }],
+    ['join', { kind: 'join' as const, code: 'ABCDE' }],
+    ['watch', { kind: 'join' as const, code: 'WXYZ9', asSpectator: true }],
+    ['create', { kind: 'create' as const }],
+    ['quickMatch', { kind: 'quickMatch' as const }],
+    ['lan', { kind: 'lan' as const, hostUrl: 'http://10.0.0.2:7777', code: 'HKMNP' }],
+    ['hostLan', { kind: 'hostLan' as const }],
+    ['tutorial', { kind: 'tutorial' as const, lessonId: 'basics' }],
+  ])('gates %s behind confirmation when a saved solo match exists', async (_label, action) => {
+    savedSolo();
+
+    await act(async () => hook.runOrConfirmLeave(action));
+    expect(hook.confirmLeaveOpen).toBe(true);
+    expect(mockTransport.joinSolo).not.toHaveBeenCalled();
+    expect(mockTransport.joinOnline).not.toHaveBeenCalled();
+    expect(mockTransport.joinLan).not.toHaveBeenCalled();
+    expect(mockTransport.joinSoloTutorial).not.toHaveBeenCalled();
+    expect(onStartQuickMatch).not.toHaveBeenCalled();
+    expect(onStartHostLan).not.toHaveBeenCalled();
+    expect(setCode).not.toHaveBeenCalled();
+
+    await act(async () => hook.confirmLeaveAndProceed());
+    expect(hook.confirmLeaveOpen).toBe(false);
+    expect(mockTransport.leave).not.toHaveBeenCalled();
+    if (action.kind === 'solo') expect(mockTransport.joinSolo).toHaveBeenCalledTimes(1);
+    else if (action.kind === 'join') expect(mockTransport.joinOnline).toHaveBeenCalledTimes(1);
+    else if (action.kind === 'create') {
+      expect(setCode).toHaveBeenCalledTimes(1);
+      expect(mockTransport.joinOnline).toHaveBeenCalledTimes(1);
+    } else if (action.kind === 'quickMatch') expect(onStartQuickMatch).toHaveBeenCalledTimes(1);
+    else if (action.kind === 'lan') expect(mockTransport.joinLan).toHaveBeenCalledTimes(1);
+    else if (action.kind === 'hostLan') expect(onStartHostLan).toHaveBeenCalledTimes(1);
+    else if (action.kind === 'tutorial') {
+      expect(mockTransport.joinSoloTutorial).toHaveBeenCalledWith('basics');
+    }
+  });
+
+  it('clears stale ?join= on Stay so Resume match is no longer blocked (#496)', async () => {
+    savedSolo();
+    window.history.replaceState(null, '', '/?join=ABCDE&serverUrl=http%3A%2F%2F127.0.0.1%3A8787');
+
+    await act(async () => hook.promptLeaveForInvite({ code: 'ABCDE' }));
+    expect(hook.confirmLeaveOpen).toBe(true);
+
+    await act(async () => hook.stayInCurrentMatch());
+    expect(hook.confirmLeaveOpen).toBe(false);
+    expect(window.location.search).toBe('?serverUrl=http%3A%2F%2F127.0.0.1%3A8787');
+    expect(mockRouter.dismissTo).not.toHaveBeenCalled();
+  });
+
+  it('leaves live match before non-tutorial actions, avoids double leave for tutorial, and returns on Stay', async () => {
+    useGame.setState({ state: { ...emptyState(), phase: 'turn' } });
+    window.history.replaceState(null, '', '/?spectate=ABCDE');
+
+    await act(async () => hook.promptLeaveForInvite({ code: 'ABCDE', asSpectator: true }));
+    await act(async () => hook.stayInCurrentMatch());
+    expect(window.location.search).toBe('');
+    expect(mockRouter.dismissTo).toHaveBeenCalledWith('/match?solo=1');
+
+    await act(async () => hook.runOrConfirmLeave({ kind: 'tutorial', lessonId: 'basics' }));
+    await act(async () => hook.confirmLeaveAndProceed());
+    expect(mockTransport.leave).not.toHaveBeenCalled();
+    expect(mockTransport.joinSoloTutorial).toHaveBeenCalledWith('basics');
+
+    await act(async () => hook.runOrConfirmLeave({ kind: 'quickMatch' }));
+    await act(async () => hook.confirmLeaveAndProceed());
+    expect(mockTransport.leave).toHaveBeenCalledTimes(1);
+    expect(onStartQuickMatch).toHaveBeenCalledTimes(1);
   });
 });
