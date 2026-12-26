@@ -207,4 +207,46 @@ test.describe('Hermetic external worker route stubs', () => {
       await ctx.close();
     }
   });
+
+  test('context.newPage() inherits the default stub and context.route overrides it (LIFO)', async ({
+    context,
+  }) => {
+    const page = await context.newPage();
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    const errors: string[] = [];
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text());
+    });
+    page.on('pageerror', (e) => errors.push(String(e)));
+
+    const defaultSummaryPromise = page.waitForResponse(
+      (res) => isWorkersDev(res.url()) && new URL(res.url()).pathname === '/lobbies/summary',
+    );
+    await page.goto('/');
+    const defaultRes = await defaultSummaryPromise;
+    expect(defaultRes.status()).toBe(200);
+    expect(await defaultRes.json()).toEqual(EMPTY_LOBBY_SUMMARY);
+    expect(await defaultRes.serverAddr()).toBeNull();
+
+    await context.route('**/lobbies/summary', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        headers: { 'Access-Control-Allow-Origin': '*' },
+        body: JSON.stringify({
+          openLobbies: 2,
+          activeMatches: 1,
+          totalPlayers: 4,
+          totalViewers: 0,
+        }),
+      });
+    });
+
+    await page.goto('/');
+    const badge = page.getByTestId('lobby-live-activity');
+    await expect(badge).toBeVisible({ timeout: 10_000 });
+    await expect(badge).toContainText('2 open · 4 playing');
+    expect(errors).toEqual([]);
+  });
 });

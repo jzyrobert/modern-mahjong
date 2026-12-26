@@ -32,13 +32,18 @@ export function isStubbedExternalWorkerUrl(url: URL): boolean {
   return url.pathname === '/lobbies/summary' || url.pathname === '/stats/event';
 }
 
+const stubbedTargets = new WeakSet<Page | BrowserContext>();
+
 /**
  * Register default Playwright route stubs for external non-localhost worker
  * endpoints (`/lobbies/summary` → 200 empty summary JSON, `/stats/event` → 204)
- * with permissive CORS headers. Registered on the fixture before test code runs
- * so per-spec `page.route` handlers for `/lobbies/summary` win via LIFO.
+ * with permissive CORS headers. Registered on the context fixture before test
+ * code runs so per-spec `page.route` and `context.route` handlers for
+ * `/lobbies/summary` win via LIFO.
  */
 export async function installExternalWorkerStubs(target: Page | BrowserContext): Promise<void> {
+  if (stubbedTargets.has(target)) return;
+  stubbedTargets.add(target);
   await target.route(isStubbedExternalWorkerUrl, async (route) => {
     const req = route.request();
     if (req.resourceType() === 'document') {
@@ -114,9 +119,9 @@ export const hermeticTest = base.extend({
     await use(browser);
     browser.newContext = original;
   },
-  page: async ({ page }, use) => {
-    await installExternalWorkerStubs(page);
-    await use(page);
+  context: async ({ context }, use) => {
+    await installExternalWorkerStubs(context);
+    await use(context);
   },
 });
 
