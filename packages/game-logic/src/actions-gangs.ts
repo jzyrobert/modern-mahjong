@@ -15,6 +15,12 @@ export function declareGangConcealed(
   if (state.phase !== 'turn') throw new IllegalActionError('PHASE', 'wrong phase for gang');
   if (state.turn !== seat) throw new IllegalActionError('SEAT', 'not your turn');
   if (!state.hasDrawn) throw new IllegalActionError('STATE', 'must draw before declaring gang');
+  if (!state.drewThisTurn) {
+    throw new IllegalActionError(
+      'STATE',
+      'cannot declare concealed gang after claiming chi or peng without drawing',
+    );
+  }
   if (state.deadWall.length === 0) {
     throw new IllegalActionError('STATE', 'no replacement tiles left in dead wall');
   }
@@ -51,6 +57,12 @@ export function declareGangPromoted(
   if (state.phase !== 'turn') throw new IllegalActionError('PHASE', 'wrong phase for gang');
   if (state.turn !== seat) throw new IllegalActionError('SEAT', 'not your turn');
   if (!state.hasDrawn) throw new IllegalActionError('STATE', 'must draw before declaring gang');
+  if (!state.drewThisTurn) {
+    throw new IllegalActionError(
+      'STATE',
+      'cannot declare promoted gang after claiming chi or peng without drawing',
+    );
+  }
   if (state.deadWall.length === 0) {
     throw new IllegalActionError('STATE', 'no replacement tiles left in dead wall');
   }

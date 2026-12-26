@@ -194,6 +194,7 @@ test('a gang that can be robbed is named once, however long the others take', as
     table({
       turn: 2,
       hasDrawn: true,
+      drewThisTurn: true,
       rules: { ...dealt.rules, faanMin: 0 },
       hands: {
         0: waiting,

@@ -120,7 +120,7 @@ export function legalActions(state: GameState): Action[] {
       out.push({ t: 'draw', seat });
     } else {
       for (const tile of state.hands[seat]) out.push({ t: 'discard', seat, tile });
-      if (state.deadWall.length > 0) {
+      if (state.drewThisTurn && state.deadWall.length > 0) {
         const seen = new Set<number>();
         for (const tile of state.hands[seat]) {
           const k = faceKey(tile);

@@ -7,7 +7,9 @@ import { type GameState, type Tile as MTile, type Seat, sameFace } from '@mahjon
  */
 export function findConcealedGangCandidates(state: GameState | null, seat: Seat | null): MTile[] {
   if (!state || seat === null) return [];
-  if (state.phase !== 'turn' || state.turn !== seat || !state.hasDrawn) return [];
+  if (state.phase !== 'turn' || state.turn !== seat || !state.hasDrawn || !state.drewThisTurn) {
+    return [];
+  }
   const hand = state.hands[seat];
   const out: MTile[] = [];
   for (const candidate of hand) {
@@ -26,7 +28,9 @@ export function findConcealedGangCandidates(state: GameState | null, seat: Seat 
  */
 export function findPromotedGangCandidates(state: GameState | null, seat: Seat | null): MTile[] {
   if (!state || seat === null) return [];
-  if (state.phase !== 'turn' || state.turn !== seat || !state.hasDrawn) return [];
+  if (state.phase !== 'turn' || state.turn !== seat || !state.hasDrawn || !state.drewThisTurn) {
+    return [];
+  }
   const melds = state.melds[seat];
   if (melds.length === 0) return [];
   const hand = state.hands[seat];
