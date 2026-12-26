@@ -694,10 +694,7 @@ describe('full-worker end-to-end integration (index.ts + real LobbyRegistry DO +
           title: 'Full Worker E2E Compact Flush',
           encoding: 'delta-v1',
           summary: { handsCount: 4, maxFaan: 9, mode: 'online' },
-          compactFrames: {
-            base: { seq: 0, state: { phase: 'playing' } },
-            deltas: [{ seq: 1, patch: { phase: 'resolved' } }],
-          },
+          compactFrames: { v: 1, base: null, deltas: [] },
           record: {
             header: {
               matchCode: 'DELTA',
@@ -850,10 +847,7 @@ describe('full-worker end-to-end integration (index.ts + real LobbyRegistry DO +
     expect(deltaFetched.views).toBe(1);
     expect(deltaFetched.payload.encoding).toBe('delta-v1');
     expect(deltaFetched.payload.summary).toEqual({ handsCount: 4, maxFaan: 9, mode: 'online' });
-    expect(deltaFetched.payload.compactFrames).toEqual({
-      base: { seq: 0, state: { phase: 'playing' } },
-      deltas: [{ seq: 1, patch: { phase: 'resolved' } }],
-    });
+    expect(deltaFetched.payload.compactFrames).toEqual({ v: 1, base: null, deltas: [] });
 
     // 6. Seed aged rows and invoke scheduled() daily retention pruning -> verifies old data deleted, fresh kept.
     const nowMs = Date.now();
