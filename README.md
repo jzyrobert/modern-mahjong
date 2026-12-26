@@ -80,14 +80,17 @@ packages/
                   # buffer (`recentFrames`, max 24 projected frames), `resetMatch`
                   # rematches, structured `getDiagnostics()`, hidden-info state
                   # projection (single-projection multi-spectator fanout verified
-                  # by the 20-spectator fanout test in `stress.test.ts`), alarm
+                  # by the 20-spectator fanout test in `stress.test.ts`), claim
+                  # soft-floor enforcement under stand-in/early alarms, alarm
                   # clock-skew & post-hibernation idempotency,
                   # reconnect grace, `serverMessageSchema` contract,
                   # cross-package replay analysis fidelity
                   # (`replay-fidelity.test.ts`) & adversarial stress tests
 apps/
   server/         # partyserver Worker (online matches + 30-min abandoned-room
-                  # DO TTL cleanup + bounded per-socket rate-limit hygiene +
+                  # DO TTL cleanup + authoritative single-slot hibernation alarm
+                  # reconciliation & persisted D1 recorded keys in `MatchRoom.ts` +
+                  # bounded per-socket rate-limit hygiene +
                   # in-memory `MatchRoom.getRoomMetrics()` operational counters +
                   # structured `MatchSession.getDiagnostics()` lifecycle logs,
                   # authoritative match-complete D1 telemetry, unified `http.ts`
@@ -103,11 +106,14 @@ apps/
                   # `GET`/`HEAD /replays/:id/raw`
                   # download with `Content-Disposition`, `X-Replay-Encoding`,
                   # & `ETag`/`304`, + lightweight `GET`/`HEAD /replays/:id/meta`
-                  # zero-payload metadata route) with
+                  # zero-payload metadata route preferring materialized `0006`
+                  # columns) with
                   # `?mode=`/`?minFaan=`/`?q=`/`?sort=recent|views|faan` filters (with SQL
                   # `COALESCE` parity across `full` & `delta-v1` envelopes up to
                   # `512 KiB` + server-side `validateCompactFrameStream` upload
-                  # guard), 15s SHA-256 double-click upload dedup, view dedup,
+                  # guard), 120/min per-IP replay read rate limiting, deleted-
+                  # replay stale-`304` checks, prefix-matched `delta-v1` encoding
+                  # queries, 15s SHA-256 double-click upload dedup, view dedup,
                   # `REPLAY_MAX_FRAMES = 2_000`, prototype-pollution
                   # check & ETag/`304`, `GET`/`HEAD /health` (with
                   # `lobbiesConfigured` & rate-limited `?check=db` live D1 +
@@ -131,7 +137,9 @@ apps/
                   # `/tiles` + Cantonese/Mandarin terms (`zh-HK` defaults to
                   # Cantonese unless explicitly overridden), opt-in high-contrast
                   # corner-index `tileAssist`, active-match leave confirmation
-                  # (`ConfirmLeaveMatchModal`), single-row `<700px` landscape
+                  # (`useConfirmLeaveMatch` + `ConfirmLeaveMatchModal` across all
+                  # lobby entry points, clearing stale `?join=`/`?spectate=` on
+                  # Stay), single-row `<700px` landscape
                   # classic 14-tile hand fit (`handFit.ts`), post-restart
                   # tutorial card-shift guard (`src/ui/tutorial/session.ts`),
                   # hermetic Playwright worker stubs (`e2e/_helpers.ts`),
@@ -185,7 +193,10 @@ apps/
   client/modules/expo-lan-server/
                   # Local Expo Module for the LAN host's embedded
                   # HTTP+WS server (NanoHTTPD-WebSockets + HTTP `Range`/`206`
-                  # static asset support) + mDNS advertise/discover (NsdManager).
+                  # static asset support, 64 KiB WS frame cap, atomic 32-socket
+                  # cap, safe `reactContext`) + mDNS advertise/discover
+                  # (NsdManager with Android 14+ `hostAddresses` IPv4-first /
+                  # bracketed IPv6 resolution).
                   # Android Kotlin implementation is complete; iOS is a Swift
                   # skeleton that throws on `start()`. Autolinked
                   # into every native build via `package.json`.
