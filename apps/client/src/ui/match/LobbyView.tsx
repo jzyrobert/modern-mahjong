@@ -2,7 +2,7 @@ import type { Action, Seat } from '@mahjong/game-logic';
 import { SEATS } from '@mahjong/game-logic';
 import type { PublicPlayer, RuleConfig, SessionBotKind } from '@mahjong/protocol';
 import * as Clipboard from 'expo-clipboard';
-import { useEffect, useState } from 'react';
+import { Component, type ErrorInfo, type ReactNode, useEffect, useState } from 'react';
 import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
@@ -58,20 +58,44 @@ interface LobbyViewProps {
  * mounts this component, so the hook order stays stable from `Match`'s
  * perspective.
  */
+class Lobby3DErrorBoundary extends Component<
+  { fallback: ReactNode; children: ReactNode },
+  { hasError: boolean }
+> {
+  override state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  override componentDidCatch(error: Error, info: ErrorInfo): void {
+    console.warn('Lobby3DView failed; rendering classic lobby:', error, info.componentStack);
+  }
+
+  override render(): ReactNode {
+    if (this.state.hasError) return this.props.fallback;
+    return this.props.children;
+  }
+}
+
 export function LobbyView(props: LobbyViewProps) {
   // Runs here, above the choice of layout, so that a phone-to-desktop
   // flip can't fire a second setRules.
   useLobbyPrefsApply(props.lobby, props.seat, props.rules, props.onAction);
   const { width, height } = useWindowDimensions();
   const rendererSetting = useGame((s) => s.settings.renderer);
+  const isPhone = width < DESKTOP_WIDTH || height < DESKTOP_HEIGHT;
+  const classicFallback = isPhone ? <LobbyAccordion {...props} /> : <DesktopLobbyView {...props} />;
   // The Three.js renderer gets the glass waiting room so the match
   // never opens on a cream page before cutting to the dark parlour.
   if (resolveRenderer(rendererSetting) === '3d' && Lobby3DView !== null) {
-    return <Lobby3DView {...props} />;
+    return (
+      <Lobby3DErrorBoundary fallback={classicFallback}>
+        <Lobby3DView {...props} />
+      </Lobby3DErrorBoundary>
+    );
   }
-  const isPhone = width < DESKTOP_WIDTH || height < DESKTOP_HEIGHT;
-  if (isPhone) return <LobbyAccordion {...props} />;
-  return <DesktopLobbyView {...props} />;
+  return classicFallback;
 }
 
 function DesktopLobbyView({
