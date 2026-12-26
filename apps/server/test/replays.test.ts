@@ -46,6 +46,10 @@ const DELETE_TOKEN_MIGRATION_SQL = readFileSync(
   resolve(dirname(fileURLToPath(import.meta.url)), '../migrations/0004_replay_delete_token.sql'),
   'utf8',
 );
+const LIST_COLUMNS_MIGRATION_SQL = readFileSync(
+  resolve(dirname(fileURLToPath(import.meta.url)), '../migrations/0006_replay_list_columns.sql'),
+  'utf8',
+);
 
 interface SqliteDb {
   exec(sql: string): void;
@@ -1331,14 +1335,21 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
 
     // 2. Compact 'delta-v1' online replay with precomputed summary (frames: [], maxFaan 9).
     vi.setSystemTime(25_010_000);
+    const validCompactStream = encodeFrameDeltas([
+      emptyState(DEFAULT_RULES),
+      startHand(emptyState(DEFAULT_RULES), 12, 0).state,
+    ]);
     const compactPayload = {
       version: 1 as const,
       title: 'Compact Delta Online',
       encoding: 'delta-v1' as const,
       summary: { handsCount: 4, maxFaan: 9, mode: 'online' as const },
       compactFrames: {
-        base: { seq: 0, ts: 0, state: { phase: 'playing' }, events: [] },
-        deltas: [{ seq: 1, ts: 500, patch: { phase: 'resolved' } }],
+        stream: validCompactStream,
+        meta: [
+          { seq: 0, ts: 0, events: [] },
+          { seq: 1, ts: 500, events: [] },
+        ],
       },
       record: {
         header: {
@@ -1362,7 +1373,7 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
     expect(deltaOnlineRes?.status).toBe(201);
     const { id: deltaOnlineId } = (await deltaOnlineRes!.json()) as { id: string };
 
-    // 3. Compact 'delta-v1' solo replay with array compactFrames and summary (maxFaan 3).
+    // 3. Compact 'delta-v1' solo replay with bare CompactFrameStream and summary (maxFaan 3).
     vi.setSystemTime(25_020_000);
     const deltaSoloRes = await callReplays(env, '/replays', {
       method: 'POST',
@@ -1372,10 +1383,7 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
         title: 'Compact Delta Solo',
         encoding: 'delta-v1',
         summary: { handsCount: 2, maxFaan: 3, mode: 'solo' },
-        compactFrames: [
-          { seq: 0, op: 'base' },
-          { seq: 1, op: 'delta' },
-        ],
+        compactFrames: validCompactStream,
         record: {
           header: {
             matchCode: 'DLTA2',
@@ -1403,7 +1411,7 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
         version: 1,
         title: 'Compact Delta LAN No Summary',
         encoding: 'delta-v1',
-        compactFrames: { base: { seq: 0 } },
+        compactFrames: { v: 1, base: null, deltas: [] },
         record: {
           header: {
             matchCode: 'DLTA3',
@@ -2611,6 +2619,255 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
       );
     } finally {
       warnSpy.mockRestore();
+    }
+  });
+
+  it('hardens uploads against spoofed faan/handsPlayed, >32 frame events, and unrecognized delta-v1 compactFrames shapes', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(60_000_000);
+    const baseRecord = sampleReplayEnvelope().record;
+
+    // 1. Reject spoofed handsPlayed > 10_000 and summary bounds > caps with 400.
+    const spoofedHands = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.251' },
+      body: JSON.stringify({
+        version: 1,
+        record: {
+          ...baseRecord,
+          header: { ...baseRecord.header, handsPlayed: 999_999 },
+        },
+      }),
+    });
+    expect(spoofedHands?.status).toBe(400);
+
+    const spoofedSummary = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.252' },
+      body: JSON.stringify({
+        version: 1,
+        summary: { handsCount: 1, maxFaan: 999_999, mode: 'online' },
+        record: baseRecord,
+      }),
+    });
+    expect(spoofedSummary?.status).toBe(400);
+
+    // 2. Reject > 32 events in a single frame, frameMeta item, or compactFrames.meta item with 400.
+    const tooManyEvents = Array.from({ length: 33 }, (_, i) => ({ t: 'note', i }));
+    const frameEventsRes = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.253' },
+      body: JSON.stringify({
+        version: 1,
+        record: {
+          ...baseRecord,
+          frames: [{ seq: 0, ts: 0, state: { phase: 'playing' }, events: tooManyEvents }],
+        },
+      }),
+    });
+    expect(frameEventsRes?.status).toBe(400);
+
+    const validStream = encodeFrameDeltas([emptyState(DEFAULT_RULES)]);
+    const frameMetaEventsRes = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.254' },
+      body: JSON.stringify({
+        version: 1,
+        encoding: 'delta-v1',
+        compactFrames: validStream,
+        record: {
+          ...baseRecord,
+          frames: [],
+          frameMeta: [{ seq: 0, ts: 0, events: tooManyEvents }],
+        },
+      }),
+    });
+    expect(frameMetaEventsRes?.status).toBe(400);
+
+    const wrappedMetaEventsRes = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.255' },
+      body: JSON.stringify({
+        version: 1,
+        encoding: 'delta-v1',
+        compactFrames: {
+          stream: validStream,
+          meta: [{ seq: 0, ts: 0, events: tooManyEvents }],
+        },
+        record: { ...baseRecord, frames: [] },
+      }),
+    });
+    expect(wrappedMetaEventsRes?.status).toBe(400);
+
+    // 3. Reject unrecognized compactFrames shapes on encoding: 'delta-v1' with 400.
+    const badShapes: unknown[] = [
+      { bogus: 1 },
+      [1],
+      { base: { seq: 0 } },
+      { v: 2, gz: '' },
+      { v: 2, gz: '   ' },
+      { v: 2, gz: 'abc', extra: 1 },
+      { v: 1, base: {}, deltas: [], extra: 1 },
+      { stream: validStream, extra: 1 },
+    ];
+    for (const [idx, compactFrames] of badShapes.entries()) {
+      const res = await callReplays(env, '/replays', {
+        method: 'POST',
+        headers: { 'CF-Connecting-IP': `203.0.113.${10 + idx}` },
+        body: JSON.stringify({
+          version: 1,
+          encoding: 'delta-v1',
+          compactFrames,
+          record: { ...baseRecord, frames: [] },
+        }),
+      });
+      expect(res?.status, `expected 400 for ${JSON.stringify(compactFrames)}`).toBe(400);
+      const errBody = (await res!.json()) as { error: string };
+      expect(errBody.error).toContain('compactFrames');
+    }
+
+    // 4. Spoofed frame faan (999999 / MAX_SAFE_INTEGER) and negative/overflowed legacy rows
+    //    must clamp to [0, 100] (faan) and [0, 10_000] (handsCount) on both pre-0006 and 0006 DBs.
+    vi.setSystemTime(60_010_000);
+    const spoofedFrameUpload = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '203.0.113.50' },
+      body: JSON.stringify({
+        version: 1,
+        title: 'Spoofed Frame Faan',
+        record: {
+          ...baseRecord,
+          header: { ...baseRecord.header, handsPlayed: 3 },
+          frames: [
+            {
+              seq: 0,
+              ts: 0,
+              state: { phase: 'resolved', lastResult: { kind: 'win', faan: 999_999 } },
+              events: [{ t: 'won', faan: 9_007_199_254_740_991 }],
+            },
+          ],
+        },
+      }),
+    });
+    expect(spoofedFrameUpload?.status).toBe(201);
+    const { id: spoofedId } = (await spoofedFrameUpload!.json()) as { id: string };
+
+    // Newer legitimate 100-faan replay MUST rank ahead of the older spoofed replay under ?sort=faan!
+    vi.setSystemTime(60_020_000);
+    const legitMaxUpload = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '203.0.113.51' },
+      body: JSON.stringify({
+        version: 1,
+        title: 'Legit Hundred Faan',
+        record: {
+          ...baseRecord,
+          header: { ...baseRecord.header, handsPlayed: 10 },
+          frames: [
+            {
+              seq: 0,
+              ts: 0,
+              state: { phase: 'resolved', lastResult: { kind: 'win', faan: 100 } },
+              events: [{ t: 'won', faan: 100 }],
+            },
+          ],
+        },
+      }),
+    });
+    expect(legitMaxUpload?.status).toBe(201);
+    const { id: legitMaxId } = (await legitMaxUpload!.json()) as { id: string };
+
+    // Legacy row seeded directly with spoofed handsPlayed & negative faan.
+    const legacySpoofPayload = JSON.stringify({
+      version: 1,
+      record: {
+        ...baseRecord,
+        header: { ...baseRecord.header, handsPlayed: 9_007_199_254_740_991 },
+        frames: [
+          {
+            seq: 0,
+            ts: 0,
+            state: { phase: 'resolved', lastResult: { kind: 'win', faan: -5 } },
+            events: [],
+          },
+        ],
+      },
+    });
+    sqlite
+      .prepare(
+        'INSERT INTO replays (id, created_at, size_bytes, title, payload, views) VALUES (?, ?, ?, ?, ?, 0)',
+      )
+      .all(
+        'LegacySpf1',
+        60_005_000,
+        Buffer.byteLength(legacySpoofPayload, 'utf8'),
+        'Legacy',
+        legacySpoofPayload,
+      );
+
+    const pre0006List = cloudReplayListResponseSchema.parse(
+      await (await callReplays(env, '/replays?sort=faan'))!.json(),
+    );
+    expect(pre0006List.replays.map((r) => r.id)).toEqual([legitMaxId, spoofedId, 'LegacySpf1']);
+    expect(pre0006List.replays[0]).toMatchObject({ maxFaan: 100, handsCount: 10 });
+    expect(pre0006List.replays[1]).toMatchObject({ maxFaan: 100, handsCount: 3 });
+    expect(pre0006List.replays[2]).toMatchObject({ maxFaan: 0, handsCount: 10_000 });
+
+    const pre0006Meta = cloudReplayMetaResponseSchema.parse(
+      await (await callReplays(env, `/replays/${spoofedId}/meta`))!.json(),
+    );
+    expect(pre0006Meta.summary).toEqual({ handsCount: 3, maxFaan: 100, mode: 'online' });
+
+    // Verify migrated 0006 DB clamps both new inserts and pre-existing unclamped rows on read & sort.
+    const migratedSqlite = new DatabaseSync(':memory:') as SqliteDb;
+    try {
+      migratedSqlite.exec(SCHEMA_SQL);
+      migratedSqlite.exec(DELETE_TOKEN_MIGRATION_SQL);
+      migratedSqlite.exec(LIST_COLUMNS_MIGRATION_SQL);
+      const migratedEnv = { STATS: createD1Adapter(migratedSqlite) };
+
+      vi.setSystemTime(70_000_000);
+      const migSpoof = await callReplays(migratedEnv, '/replays', {
+        method: 'POST',
+        headers: { 'CF-Connecting-IP': '203.0.113.60' },
+        body: JSON.stringify({
+          version: 1,
+          title: 'Migrated Spoofed',
+          record: {
+            ...baseRecord,
+            frames: [
+              {
+                seq: 0,
+                ts: 0,
+                state: { phase: 'resolved', lastResult: { kind: 'win', faan: 999_999 } },
+                events: [{ t: 'won', faan: 999_999 }],
+              },
+            ],
+          },
+        }),
+      });
+      expect(migSpoof?.status).toBe(201);
+      const { id: migSpoofId } = (await migSpoof!.json()) as { id: string };
+      const storedRow = migratedSqlite
+        .prepare('SELECT hands_count, max_faan FROM replays WHERE id = ?')
+        .all(migSpoofId)[0] as { hands_count: number; max_faan: number };
+      expect(storedRow).toEqual({ hands_count: 2, max_faan: 100 });
+
+      // Simulate an older pre-fix 0006 row with unclamped materialized columns.
+      migratedSqlite
+        .prepare(
+          'INSERT INTO replays (id, created_at, size_bytes, title, payload, views, hands_count, max_faan, mode) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)',
+        )
+        .all('PreFix0006', 69_000_000, 2, 'PreFix Row', '{}', 999_999, 999_999, 'online');
+
+      const migList = cloudReplayListResponseSchema.parse(
+        await (await callReplays(migratedEnv, '/replays?sort=faan'))!.json(),
+      );
+      expect(migList.replays.map((r) => r.id)).toEqual([migSpoofId, 'PreFix0006']);
+      expect(migList.replays[0]).toMatchObject({ maxFaan: 100, handsCount: 2 });
+      expect(migList.replays[1]).toMatchObject({ maxFaan: 100, handsCount: 10_000 });
+    } finally {
+      migratedSqlite.close();
     }
   });
 });

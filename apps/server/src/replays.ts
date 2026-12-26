@@ -95,6 +95,7 @@ export const REPLAY_LIST_MAX_LIMIT = 50;
 export const REPLAY_LIST_MAX_OFFSET = 10_000;
 export const REPLAY_LIST_MAX_QUERY_LEN = 120;
 export const REPLAY_LIST_MAX_MIN_FAAN = 100;
+const REPLAY_MAX_HANDS_COUNT = 10_000;
 const NON_NEG_INT_RE = /^\d+$/;
 
 /** Allowed `?sort=` values for `GET /replays`. */
@@ -516,28 +517,47 @@ export async function handleReplays(
   return hardenResponse(res, requestId);
 }
 
-function extractCompactStreamForValidation(compactFrames: unknown): {
-  shouldValidate: boolean;
-  stream: unknown;
-} {
+type CompactStreamExtraction =
+  | { kind: 'zipped' }
+  | { kind: 'validate'; stream: unknown }
+  | { kind: 'invalid'; error: string };
+
+function extractCompactStreamForValidation(compactFrames: unknown): CompactStreamExtraction {
   if (typeof compactFrames !== 'object' || compactFrames === null || Array.isArray(compactFrames)) {
-    return { shouldValidate: false, stream: undefined };
+    return {
+      kind: 'invalid',
+      error: 'compactFrames must be an object when encoding is delta-v1',
+    };
   }
   const obj = compactFrames as Record<string, unknown>;
+  const keys = Object.keys(obj);
   // Gzipped frames (`{ v: 2, gz }`) are stored unread, so they can't inflate here. The
   // app that opens the replay unzips and validates them, within limits of its own.
-  if (obj.v === 2 && typeof obj.gz === 'string') {
-    return { shouldValidate: false, stream: undefined };
+  if (
+    obj.v === 2 &&
+    typeof obj.gz === 'string' &&
+    obj.gz.trim().length > 0 &&
+    keys.every((k) => k === 'v' || k === 'gz')
+  ) {
+    return { kind: 'zipped' };
   }
   // Client envelope shape (`{ stream: CompactFrameStream, meta?: [...] }`).
-  if ('stream' in obj) {
-    return { shouldValidate: true, stream: obj.stream };
+  if ('stream' in obj && keys.every((k) => k === 'stream' || k === 'meta')) {
+    return { kind: 'validate', stream: obj.stream };
   }
   // Bare `CompactFrameStream` shape (`{ v: 1, base, deltas }`).
-  if ('v' in obj) {
-    return { shouldValidate: true, stream: obj };
+  if (
+    obj.v === 1 &&
+    'base' in obj &&
+    'deltas' in obj &&
+    keys.every((k) => k === 'v' || k === 'base' || k === 'deltas')
+  ) {
+    return { kind: 'validate', stream: obj };
   }
-  return { shouldValidate: false, stream: undefined };
+  return {
+    kind: 'invalid',
+    error: 'unrecognized compactFrames shape for delta-v1 encoding',
+  };
 }
 
 async function uploadReplay(
@@ -636,7 +656,13 @@ async function uploadReplay(
       );
     }
     const candidate = extractCompactStreamForValidation(compactFrames);
-    if (candidate.shouldValidate) {
+    if (candidate.kind === 'invalid') {
+      return new Response(JSON.stringify({ error: `compactFrames: ${candidate.error}` }), {
+        status: 400,
+        headers: JSON_NO_STORE_HEADERS,
+      });
+    }
+    if (candidate.kind === 'validate') {
       const checked = validateCompactFrameStream(candidate.stream, {
         maxFrames: REPLAY_MAX_FRAMES,
       });
@@ -912,11 +938,16 @@ function asNullableNonNegInt(val: unknown): number | null {
   return Number.isFinite(n) && n >= 0 ? Math.trunc(n) : null;
 }
 
+function clampNullableNonNegInt(val: unknown, max: number): number | null {
+  const n = asNullableNonNegInt(val);
+  return n === null ? null : Math.min(n, max);
+}
+
 function asNullableReplayMode(val: unknown): ReplayMode | null {
   return typeof val === 'string' && VALID_REPLAY_MODES.has(val) ? (val as ReplayMode) : null;
 }
 
-const REPLAY_HANDS_COUNT_SQL = `COALESCE(
+const REPLAY_HANDS_COUNT_SQL = `MIN(${REPLAY_MAX_HANDS_COUNT}, MAX(0, COALESCE(
   CASE WHEN json_valid(payload) AND json_type(payload, '$.summary.handsCount') IN ('integer', 'real')
     THEN CAST(json_extract(payload, '$.summary.handsCount') AS INTEGER)
     ELSE NULL
@@ -925,9 +956,9 @@ const REPLAY_HANDS_COUNT_SQL = `COALESCE(
     THEN CAST(json_extract(payload, '$.record.header.handsPlayed') AS INTEGER)
     ELSE NULL
   END
-)`;
+)))`;
 
-const REPLAY_MAX_FAAN_SQL = `COALESCE(
+const REPLAY_MAX_FAAN_SQL = `MIN(${REPLAY_LIST_MAX_MIN_FAAN}, MAX(0, COALESCE(
   CASE WHEN json_valid(payload) AND json_type(payload, '$.summary.maxFaan') IN ('integer', 'real')
     THEN CAST(json_extract(payload, '$.summary.maxFaan') AS INTEGER)
     ELSE NULL
@@ -948,7 +979,7 @@ const REPLAY_MAX_FAAN_SQL = `COALESCE(
     )
     ELSE NULL
   END
-)`;
+)))`;
 
 const REPLAY_MODE_SQL = `COALESCE(
   CASE WHEN json_valid(payload) AND json_type(payload, '$.summary.mode') = 'text'
@@ -1128,7 +1159,7 @@ async function listReplays(req: Request, env: ReplaysEnv, requestId: string): Pr
     sort === 'views'
       ? 'ORDER BY views DESC, created_at DESC, id DESC'
       : sort === 'faan'
-        ? 'ORDER BY COALESCE(max_faan, 0) DESC, created_at DESC, id DESC'
+        ? `ORDER BY MIN(${REPLAY_LIST_MAX_MIN_FAAN}, MAX(0, COALESCE(max_faan, 0))) DESC, created_at DESC, id DESC`
         : 'ORDER BY created_at DESC, id DESC';
 
   const conditions: string[] = [];
@@ -1208,8 +1239,8 @@ async function listReplays(req: Request, env: ReplaysEnv, requestId: string): Pr
     title: row.title,
     views: Number(row.views ?? 0),
     sizeBytes: Number(row.size_bytes ?? 0),
-    handsCount: asNullableNonNegInt(row.hands_count),
-    maxFaan: asNullableNonNegInt(row.max_faan),
+    handsCount: clampNullableNonNegInt(row.hands_count, REPLAY_MAX_HANDS_COUNT),
+    maxFaan: clampNullableNonNegInt(row.max_faan, REPLAY_LIST_MAX_MIN_FAAN),
     mode: asNullableReplayMode(row.mode),
   }));
 
@@ -1630,14 +1661,14 @@ async function fetchReplayMeta(
     return new Response(null, { status: 200, headers });
   }
 
-  const handsCount = asNullableNonNegInt(row.hands_count);
-  const maxFaan = asNullableNonNegInt(row.max_faan);
+  const handsCount = clampNullableNonNegInt(row.hands_count, REPLAY_MAX_HANDS_COUNT);
+  const maxFaan = clampNullableNonNegInt(row.max_faan, REPLAY_LIST_MAX_MIN_FAAN);
   const mode = asNullableReplayMode(row.mode);
   const summary: CloudReplaySummary | null =
     handsCount !== null && mode !== null
       ? {
-          handsCount: Math.min(handsCount, 10_000),
-          maxFaan: Math.min(maxFaan ?? 0, 100),
+          handsCount,
+          maxFaan: maxFaan ?? 0,
           mode,
         }
       : null;
