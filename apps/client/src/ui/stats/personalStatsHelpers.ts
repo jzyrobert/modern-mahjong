@@ -196,7 +196,7 @@ const STATS_COPY: Record<Locale, PersonalStatsCopy> = {
     tapRuleHint: '點選任意番種可查看計番說明。',
     emptyFilter: '此篩選條件下暫無番種。',
     lockedBadge: '未解鎖',
-    confirmResetCta: '確認重置',
+    confirmResetCta: '確認重設',
     faanUnit: '番',
   },
   'zh-Hans': {

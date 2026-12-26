@@ -138,6 +138,23 @@ describe('match messages', () => {
     expect(en.summaryTotals(4, 1, 1)).toBe('4 hands · 1 draw · 1 wind played');
     expect(en.sayTimeLeft(1)).toBe('1 second to decide.');
   });
+
+  it('spells out seat winds in English seatBadge labels for screen readers', () => {
+    const { en } = MATCH_MESSAGES;
+    expect(
+      (['E', 'S', 'W', 'N'] as const).map((wind) =>
+        en.seatBadge({ name: 'Ann', wind, score: 120, isDealer: false, isActive: false }),
+      ),
+    ).toEqual([
+      'Ann, East seat, 120 points',
+      'Ann, South seat, 120 points',
+      'Ann, West seat, 120 points',
+      'Ann, North seat, 120 points',
+    ]);
+    expect(en.seatBadge({ name: 'Ann', wind: 'E', score: 0, isDealer: true, isActive: true })).toBe(
+      'Ann, East seat, 0 points, dealer, active turn',
+    );
+  });
 });
 
 describe('the result card', () => {

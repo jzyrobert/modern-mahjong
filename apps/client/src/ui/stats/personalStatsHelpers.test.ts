@@ -86,5 +86,7 @@ describe('ui/stats/personalStatsHelpers', () => {
       expect(copy.tiers.rare.length).toBeGreaterThan(0);
       expect(copy.tiers.limit.length).toBeGreaterThan(0);
     }
+    expect(getPersonalStatsCopy('zh-HK').confirmResetCta).toBe('確認重設');
+    expect(getPersonalStatsCopy('zh-Hans').confirmResetCta).toBe('确认重置');
   });
 });
