@@ -13,13 +13,7 @@ export interface PendingRouteJoin {
   spectate?: string | undefined;
 }
 
-const FULLSCREEN_PROMPT_HIDDEN_PREFIXES = [
-  '/learn',
-  '/tiles',
-  '/calculator',
-  '/puzzle',
-  '/replays',
-] as const;
+const FULLSCREEN_PROMPT_HIDDEN_PREFIXES = ['/learn', '/tiles', '/calculator', '/puzzle'] as const;
 
 /** Normalize the `spectate` query param to its canonical `'1'` flag or `undefined`. */
 export function normalizeSpectateParam(spectate: string | string[] | undefined): '1' | undefined {
@@ -88,6 +82,8 @@ export function isSameActiveMatchTarget(
 /**
  * True on non-match utility routes where the root floating `FullscreenPrompt`
  * chip should stay hidden so it does not crowd utility headers or controls.
+ * `/replays` stays enabled because `ReplayLibrary` reserves `CHIP_STRIP_W` for
+ * the chip (and `three-menu.spec.ts` asserts alignment against it).
  */
 export function shouldHideFullscreenPrompt(pathname: string | null | undefined): boolean {
   if (!pathname) return false;

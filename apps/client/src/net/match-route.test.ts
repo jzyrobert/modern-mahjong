@@ -184,9 +184,6 @@ describe('shouldHideFullscreenPrompt', () => {
     '/puzzle',
     '/puzzle/',
     '/puzzle/daily',
-    '/replays',
-    '/replays/',
-    '/replays/abc-123',
   ])('hides the prompt on %s', (pathname) => {
     expect(shouldHideFullscreenPrompt(pathname)).toBe(true);
   });
@@ -202,6 +199,9 @@ describe('shouldHideFullscreenPrompt', () => {
     '/tileset',
     '/calculators',
     '/puzzles',
+    '/replays',
+    '/replays/',
+    '/replays/abc-123',
     '/replays-archive',
   ])('keeps the prompt enabled on %s', (pathname) => {
     expect(shouldHideFullscreenPrompt(pathname)).toBe(false);
