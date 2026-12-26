@@ -22,7 +22,7 @@ import { AppState } from 'react-native';
 import { getDisplayName, getPlayerId } from '../identity';
 import { forgetOpenRecording, useRecorder } from '../replay/recorder';
 import { useGame } from '../state/game';
-import { usePersonalStats } from '../state/personal-stats';
+import { resolvedHandKey, usePersonalStats } from '../state/personal-stats';
 import { type SoloSnapshot, clearSoloSnapshot } from '../state/solo-persist';
 import { LESSONS, isLessonHand, useTutorial } from '../state/tutorial';
 import { preload3DScenes } from '../three/entry';
@@ -117,6 +117,13 @@ const CLAIM_RACE_WINDOW_MS = 5_000;
 function clearLessonBotRules(): void {
   globalThis.__MAHJONG_TEST_BOT_SCRIPTS__ = undefined;
   globalThis.__MAHJONG_TUTORIAL_FORCE_PASS__ = undefined;
+}
+
+function statsScopeFor(join: JoinInfo | null): string | undefined {
+  if (!join) return undefined;
+  if (join.kind === 'solo') return 'solo';
+  if (join.kind === 'lan') return `lan:${join.hostUrl}:${join.code}`;
+  return `online:${join.host}:${join.code}`;
 }
 
 /**
@@ -735,14 +742,24 @@ export function TransportProvider({ children }: { children: ReactNode }) {
 
   // Side-channel listener on the live transport for:
   //   1. `state` → the server took us in, so the connection works. An open
-  //      socket alone doesn't show that: it may close again right away.
-  //   2. `delta` hand endings, but for a lesson's hand → update local personal stats.
+  //      socket alone doesn't show that: it may close again right away. Also
+  //      recovers resolved hand endings missed while briefly disconnected
+  //      (deduped against `delta` recordings by hand identity).
+  //   2. `delta` hand endings, except for a lesson's hand → update local personal stats.
   useEffect(() => {
     if (!transport) return;
     return transport.onMessage((m) => {
-      if (m.t === 'state') resetReconnectState();
+      if (m.t === 'state') {
+        resetReconnectState();
+        if (!isLessonHand(m.state)) {
+          usePersonalStats
+            .getState()
+            .recordResolvedState(m.state, m.you, statsScopeFor(reconnectInfoRef.current));
+        }
+      }
       if (m.t === 'delta' && !isLessonHand(m.state)) {
-        usePersonalStats.getState().recordEvents(m.events, useGame.getState().you);
+        const handKey = resolvedHandKey(m.state, statsScopeFor(reconnectInfoRef.current));
+        usePersonalStats.getState().recordEvents(m.events, useGame.getState().you, handKey);
       }
     });
   }, [transport, resetReconnectState]);
