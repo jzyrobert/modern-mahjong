@@ -191,6 +191,70 @@ describe('evaluateCustomHand — Hand Calculator / Scoring Sandbox', () => {
     expect(selfDraws({ gangReplacementCount: 1 })).toEqual([wait('槓上開花'), wait('槓上開花')]);
   });
 
+  it('normalizes robbingKong: true to a ron win (no 自摸 double-count or 3-opponent payout) and scores robbingKong on tenpai waits', () => {
+    const parsed = mustParse('123m 456p 789s 222s 55m');
+
+    // Omitting selfDraw (which normally defaults to true) OR explicitly passing selfDraw: true
+    // must both evaluate as a ron win with 搶槓 (+1), no 自摸, and single-discarder payout.
+    const ronRef = evaluateCustomHand({
+      concealed: parsed.concealed,
+      selfDraw: false,
+      robbingKong: true,
+      rules: { faanMin: 0, payoutMode: 'hk-exponential' },
+    });
+    const omittedSelfDraw = evaluateCustomHand({
+      concealed: parsed.concealed,
+      robbingKong: true,
+      rules: { faanMin: 0, payoutMode: 'hk-exponential' },
+    });
+    const explicitSelfDraw = evaluateCustomHand({
+      concealed: parsed.concealed,
+      selfDraw: true,
+      robbingKong: true,
+      rules: { faanMin: 0, payoutMode: 'hk-exponential' },
+    });
+
+    for (const res of [ronRef, omittedSelfDraw, explicitSelfDraw]) {
+      expect(res.mode).toBe('win');
+      if (res.mode !== 'win') continue;
+      expect(res.entries.some((e) => e.name === '搶槓')).toBe(true);
+      expect(res.entries.some((e) => e.name === '自摸')).toBe(false);
+    }
+    if (
+      ronRef.mode === 'win' &&
+      omittedSelfDraw.mode === 'win' &&
+      explicitSelfDraw.mode === 'win'
+    ) {
+      expect(omittedSelfDraw.faan).toBe(ronRef.faan);
+      expect(omittedSelfDraw.payout).toEqual(ronRef.payout);
+      expect(omittedSelfDraw.winnerPoints).toBe(ronRef.winnerPoints);
+      expect(explicitSelfDraw.faan).toBe(ronRef.faan);
+      expect(explicitSelfDraw.payout).toEqual(ronRef.payout);
+      // Single discarder pays (exactly one seat negative, two seats 0).
+      const payers = Object.values(omittedSelfDraw.payout).filter((v) => v < 0);
+      expect(payers).toHaveLength(1);
+    }
+
+    // In waiting mode, robbingKong: true lifts ron waits (not tsumo waits) by +1 搶槓.
+    const waitHand = mustParse('[123m][456p][789s][EEE] 5m');
+    const waiting = evaluateCustomHand({
+      concealed: waitHand.concealed,
+      melds: waitHand.melds,
+      seatWind: 'S',
+      prevailingWind: 'E',
+      robbingKong: true,
+      rules: { faanMin: 3, extendedYaku: true },
+    });
+    expect(waiting.mode).toBe('waiting');
+    if (waiting.mode === 'waiting') {
+      expect(waiting.waitBreakdown).toHaveLength(1);
+      expect(waiting.waitBreakdown[0]!.ronFaan).toBe(3);
+      expect(waiting.waitBreakdown[0]!.ronEntries.some((e) => e.name === '搶槓')).toBe(true);
+      expect(waiting.waitBreakdown[0]!.tsumoFaan).toBe(2);
+      expect(waiting.waitBreakdown[0]!.meetsFaanMin).toBe(true);
+    }
+  });
+
   it('shows the groups the score is based on', () => {
     const { concealed, winningTile } = mustParse('11122333m 456p 88s + 2m');
     const won = (selfDraw: boolean) => {

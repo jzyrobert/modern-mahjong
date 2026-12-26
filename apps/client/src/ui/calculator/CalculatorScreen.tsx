@@ -46,11 +46,18 @@ import {
   evaluateCalculatorNotation,
   formatCalculatorWind,
   formatDecomposedGroupLabel,
+  formatNotationError,
+  formatRemoveMeldLabel,
   formatTaatsuKindLabel,
   parseCalculatorSearchParams,
   removeConcealedTileAt,
+  removeMeldAt,
   simulateCalculatorDiscard,
+  withKongReplacement,
+  withLastTile,
   withOpeningWin,
+  withRobbingKong,
+  withSelfDraw,
 } from './calculatorHelpers';
 
 const EMPTY_TILES: readonly MTile[] = [];
@@ -80,8 +87,6 @@ export function CalculatorScreen() {
     () => initialQuery.notation ?? CALCULATOR_PRESETS[0]!.notation,
   );
   const [ctx, setCtx] = useState<CalculatorContext>(() => initialQuery.context);
-  const updateCtx = (change: (prev: CalculatorContext) => CalculatorContext) =>
-    setCtx((prev) => dropImpossibleOpeningWin(change(prev)));
   const [selectedDiscardFace, setSelectedDiscardFace] = useState<number | null>(null);
   const [expandedRuleKey, setExpandedRuleKey] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -137,6 +142,17 @@ export function CalculatorScreen() {
   const concealed = parsed?.concealed ?? EMPTY_TILES;
   const melds = parsed?.melds ?? EMPTY_MELDS;
   const winningTile = parsed?.winningTile;
+  const hasMelds = melds.length > 0;
+  const updateCtx = (change: (prev: CalculatorContext) => CalculatorContext) =>
+    setCtx((prev) => dropImpossibleOpeningWin(change(prev), hasMelds));
+
+  // Auto-clear opening blessings (天糊/地糊/人糊) whenever the hand has any melds.
+  useEffect(() => {
+    if (hasMelds && ctx.openingWin !== null) {
+      setCtx((prev) => dropImpossibleOpeningWin(prev, true));
+    }
+  }, [hasMelds, ctx.openingWin]);
+
   const faceCounts = useMemo(
     () => countTileFaceCopies(concealed, melds, winningTile),
     [concealed, melds, winningTile],
@@ -154,6 +170,10 @@ export function CalculatorScreen() {
 
   const onRemoveTile = (index: number) => {
     setNotation(formatHandNotation(removeConcealedTileAt(concealed, index), melds, winningTile));
+  };
+
+  const onRemoveMeld = (index: number) => {
+    setNotation(formatHandNotation(concealed, removeMeldAt(melds, index), winningTile));
   };
 
   const onRemoveWinningTile = () => setNotation(formatHandNotation(concealed, melds));
@@ -253,7 +273,9 @@ export function CalculatorScreen() {
                 {back.label}
               </GlassButton>
               <View style={{ flexShrink: 1 }}>
-                <Text style={heading(compact ? 22 : 26)}>{t.handCalculator}</Text>
+                <Text accessibilityRole="header" style={heading(compact ? 22 : 26)}>
+                  {t.handCalculator}
+                </Text>
                 <Text style={[TYPE.small, { marginTop: 2 }]}>{t.handCalculatorSubtitle}</Text>
               </View>
             </View>
@@ -375,7 +397,7 @@ export function CalculatorScreen() {
                   }}
                 >
                   <Text style={TYPE.label}>{t.calcHandLabel}</Text>
-                  {concealed.length > 0 || winningTile ? (
+                  {concealed.length > 0 || melds.length > 0 || winningTile ? (
                     <Text style={[TYPE.small, { color: MENU.text3 }]}>{t.calcTapToRemoveHint}</Text>
                   ) : null}
                 </View>
@@ -406,10 +428,14 @@ export function CalculatorScreen() {
                         <Tile tile={tile} width={handTileW} height={handTileH} />
                       </Pressable>
                     ))}
-                    {melds.map((meld) => (
-                      <View
+                    {melds.map((meld, idx) => (
+                      <Pressable
                         key={meld.tiles.map(tileId).join('-')}
-                        style={{
+                        testID={`calculator-hand-meld-${idx}`}
+                        accessibilityRole="button"
+                        accessibilityLabel={formatRemoveMeldLabel(meld, locale)}
+                        onPress={() => onRemoveMeld(idx)}
+                        style={({ pressed }) => ({
                           flexDirection: 'row',
                           gap: 2,
                           marginLeft: 6,
@@ -419,7 +445,8 @@ export function CalculatorScreen() {
                           borderWidth: 1,
                           borderColor: MENU.hairline,
                           backgroundColor: MENU.fill,
-                        }}
+                          opacity: pressed ? 0.72 : 1,
+                        })}
                       >
                         {meld.tiles.map((mt) => (
                           <Tile
@@ -429,7 +456,7 @@ export function CalculatorScreen() {
                             height={Math.round(handTileH * 0.86)}
                           />
                         ))}
-                      </View>
+                      </Pressable>
                     ))}
                     {winningTile ? (
                       <Pressable
@@ -481,12 +508,7 @@ export function CalculatorScreen() {
                     { id: 'ron', value: false, label: t.calcRon },
                   ]}
                   onSelect={(selfDraw) =>
-                    updateCtx((prev) => ({
-                      ...prev,
-                      selfDraw,
-                      robbingKong: selfDraw ? false : prev.robbingKong,
-                      gangReplacementCount: selfDraw ? prev.gangReplacementCount : 0,
-                    }))
+                    updateCtx((prev) => withSelfDraw(prev, selfDraw, hasMelds))
                   }
                 />
                 <ChipRadios
@@ -551,18 +573,16 @@ export function CalculatorScreen() {
                     testID="calculator-toggle-last-tile"
                     label={t.calcLastTile}
                     on={ctx.lastTile}
-                    onToggle={(lastTile) => updateCtx((prev) => ({ ...prev, lastTile }))}
+                    onToggle={(lastTile) =>
+                      updateCtx((prev) => withLastTile(prev, lastTile, hasMelds))
+                    }
                   />
                   <SwitchChip
                     testID="calculator-toggle-robbing-kong"
                     label={t.calcRobbingKong}
                     on={ctx.robbingKong}
                     onToggle={(robbingKong) =>
-                      updateCtx((prev) => ({
-                        ...prev,
-                        robbingKong,
-                        ...(robbingKong ? { selfDraw: false, gangReplacementCount: 0 } : {}),
-                      }))
+                      updateCtx((prev) => withRobbingKong(prev, robbingKong, hasMelds))
                     }
                   />
                   <SwitchChip
@@ -570,12 +590,7 @@ export function CalculatorScreen() {
                     label={t.calcKongReplacement}
                     on={ctx.gangReplacementCount > 0}
                     onToggle={(on) =>
-                      updateCtx((prev) => ({
-                        ...prev,
-                        ...(on
-                          ? { gangReplacementCount: 1, selfDraw: true, robbingKong: false }
-                          : { gangReplacementCount: 0 }),
-                      }))
+                      updateCtx((prev) => withKongReplacement(prev, on ? 1 : 0, hasMelds))
                     }
                   />
                   {ctx.gangReplacementCount > 0 ? (
@@ -584,7 +599,7 @@ export function CalculatorScreen() {
                       label={t.calcDoubleKong}
                       on={ctx.gangReplacementCount >= 2}
                       onToggle={(on) =>
-                        updateCtx((prev) => ({ ...prev, gangReplacementCount: on ? 2 : 1 }))
+                        updateCtx((prev) => withKongReplacement(prev, on ? 2 : 1, hasMelds))
                       }
                     />
                   ) : null}
@@ -593,16 +608,19 @@ export function CalculatorScreen() {
               <ChipRadios
                 label={t.calcOpeningWin}
                 testIDPrefix="calculator-opening-win"
-                value={ctx.openingWin}
+                value={hasMelds ? null : ctx.openingWin}
                 options={[
                   { id: 'none', value: null, label: t.calcOpeningWinNone },
                   ...OPENING_WINS.map(({ id, rule, english }) => ({
                     id,
                     value: id,
                     label: locale === 'en' ? `${english} ${rule}` : patternName(rule, locale),
+                    disabled: hasMelds,
                   })),
                 ]}
-                onSelect={(openingWin) => updateCtx((prev) => withOpeningWin(prev, openingWin))}
+                onSelect={(openingWin) =>
+                  updateCtx((prev) => withOpeningWin(prev, openingWin, hasMelds))
+                }
               />
             </GlassCard>
 
@@ -619,7 +637,9 @@ export function CalculatorScreen() {
                   testID="calculator-error"
                   style={{ fontSize: 13, fontWeight: '700', color: '#e59a8b' }}
                 >
-                  {evaluation.reason === 'notation' ? evaluation.message : t.calcTooManyTiles}
+                  {evaluation.reason === 'notation'
+                    ? formatNotationError(evaluation.code, locale)
+                    : t.calcTooManyTiles}
                 </Text>
               ) : evaluation.result.mode === 'win' ? (
                 <View testID="calculator-mode-win" style={{ gap: 10 }}>
@@ -1134,7 +1154,7 @@ function ChipRadios<T extends string | number | boolean | null>({
 }: {
   label: string;
   testIDPrefix: string;
-  options: readonly { id: string; value: T; label: string }[];
+  options: readonly { id: string; value: T; label: string; disabled?: boolean }[];
   value: T;
   onSelect: (value: T) => void;
 }) {
@@ -1148,15 +1168,18 @@ function ChipRadios<T extends string | number | boolean | null>({
       >
         {options.map((opt) => {
           const active = value === opt.value;
+          const disabled = Boolean(opt.disabled);
           return (
             <Pressable
               key={opt.id}
               testID={`${testIDPrefix}-${opt.id}`}
               accessibilityRole="radio"
-              accessibilityState={{ checked: active, selected: active }}
+              accessibilityState={{ checked: active, selected: active, disabled }}
               aria-checked={active}
+              aria-disabled={disabled || undefined}
+              disabled={disabled}
               onPress={() => onSelect(opt.value)}
-              style={chipStyle(active)}
+              style={[chipStyle(active), disabled ? { opacity: 0.4 } : null]}
             >
               <Text style={chipTextStyle(active)}>{opt.label}</Text>
             </Pressable>

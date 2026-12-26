@@ -316,4 +316,114 @@ describe('gradeTenpaiHand', () => {
     expect(lowRyanmenGrade?.scorableLiveCopies).toBe(8);
     expect(lowRyanmenGrade?.grade).toBe('strong');
   });
+
+  it('honors situational bonuses (lastTile, gangReplacementCount, robbingKong, blessing) without spurious 天糊', () => {
+    // Open 0-faan ryanmen hand (ron=0, tsumo=1) under faanMin: 3 -> dead without bonuses.
+    const openLow = mustParse('456p 789s 45s 88p [123m]');
+    expect(
+      gradeTenpaiHand({
+        concealed: openLow.concealed,
+        melds: openLow.melds,
+        rules: { faanMin: 3 },
+      })?.grade,
+    ).toBe('dead');
+
+    // Kong replacement (+2 槓上開花) lifts open 平和 (1/2 faan) to 4 faan tsumo -> strong (8 scorable live copies).
+    const kongGrade = gradeTenpaiHand({
+      concealed: openLow.concealed,
+      melds: openLow.melds,
+      rules: { faanMin: 3 },
+      gangReplacementCount: 1,
+    });
+    expect(kongGrade?.grade).toBe('strong');
+    expect(kongGrade?.scorableLiveCopies).toBe(8);
+    expect(kongGrade?.minScorableFaan).toBe(4);
+    expect(kongGrade?.maxFaan).toBe(4);
+
+    // Double kong (+9 槓上槓) brings tsumo to 11 faan -> high-faan strong.
+    const doubleKongGrade = gradeTenpaiHand({
+      concealed: openLow.concealed,
+      melds: openLow.melds,
+      rules: { faanMin: 3 },
+      gangReplacementCount: 2,
+    });
+    expect(doubleKongGrade?.grade).toBe('strong');
+    expect(doubleKongGrade?.maxFaan).toBe(11);
+    expect(doubleKongGrade?.reasons).toContain('high-faan');
+
+    // Last tile (+1 海底撈月) lifts an open 1/2-faan hand to 3 faan under faanMin: 3.
+    const openDragon = mustParse('456p 789s 45s 88p [CCC]');
+    expect(
+      gradeTenpaiHand({
+        concealed: openDragon.concealed,
+        melds: openDragon.melds,
+        rules: { faanMin: 3 },
+      })?.grade,
+    ).toBe('dead');
+    const lastTileOpenGrade = gradeTenpaiHand({
+      concealed: openDragon.concealed,
+      melds: openDragon.melds,
+      rules: { faanMin: 3 },
+      lastTile: true,
+    });
+    expect(lastTileOpenGrade?.grade).toBe('strong');
+    expect(lastTileOpenGrade?.maxFaan).toBe(3);
+    expect(lastTileOpenGrade?.minScorableFaan).toBe(3);
+
+    // Last tile on a concealed hand adds +1 海底撈月 without spuriously triggering 天糊 (maxFaan = 4, not 13+).
+    const closedPinfu = mustParse('123m 456p 789s 45s 88p');
+    const lastTileClosedGrade = gradeTenpaiHand({
+      concealed: closedPinfu.concealed,
+      rules: { faanMin: 3 },
+      lastTile: true,
+    });
+    expect(lastTileClosedGrade?.grade).toBe('strong');
+    expect(lastTileClosedGrade?.maxFaan).toBe(4);
+    expect(lastTileClosedGrade?.minScorableFaan).toBe(3);
+
+    // Robbing kong (+1 搶槓) lifts a 4-meld tanki hand from 2 faan to 3 faan on ron.
+    const fourMelds = mustParse('[123m][456p][789s][EEE] 5m');
+    expect(
+      gradeTenpaiHand({
+        concealed: fourMelds.concealed,
+        melds: fourMelds.melds,
+        seatWind: 'S',
+        prevailingWind: 'E',
+        rules: { faanMin: 3, extendedYaku: true },
+      })?.grade,
+    ).toBe('dead');
+    const robGrade = gradeTenpaiHand({
+      concealed: fourMelds.concealed,
+      melds: fourMelds.melds,
+      seatWind: 'S',
+      prevailingWind: 'E',
+      rules: { faanMin: 3, extendedYaku: true },
+      robbingKong: true,
+    });
+    expect(robGrade?.grade).toBe('playable');
+    expect(robGrade?.scorableLiveCopies).toBe(3);
+    expect(robGrade?.minScorableFaan).toBe(3);
+
+    // Opening blessings (heaven/earth/man) lift a low-faan concealed hand above faanMin: 5.
+    expect(
+      gradeTenpaiHand({ concealed: closedPinfu.concealed, rules: { faanMin: 5 } })?.grade,
+    ).toBe('dead');
+    const heavenGrade = gradeTenpaiHand({
+      concealed: closedPinfu.concealed,
+      seatWind: 'E',
+      rules: { faanMin: 5 },
+      blessing: 'heaven',
+    });
+    expect(heavenGrade?.grade).toBe('strong');
+    expect(heavenGrade?.maxFaan).toBeGreaterThanOrEqual(13);
+
+    const earthGrade = gradeTenpaiHand({
+      concealed: closedPinfu.concealed,
+      seatWind: 'S',
+      rules: { faanMin: 5 },
+      blessing: 'earth',
+    });
+    expect(earthGrade?.grade).toBe('strong');
+    expect(earthGrade?.maxFaan).toBeGreaterThanOrEqual(13);
+  });
 });
