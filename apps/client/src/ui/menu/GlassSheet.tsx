@@ -51,7 +51,10 @@ export function GlassSheet({
           backgroundColor: 'rgba(4,8,6,0.6)',
           justifyContent: isBottom ? 'flex-end' : 'center',
           alignItems: 'center',
-          padding: isBottom ? 0 : 20,
+          paddingTop: isBottom ? insets.top : Math.max(20, insets.top),
+          paddingRight: isBottom ? insets.right : Math.max(20, insets.right),
+          paddingBottom: isBottom ? 0 : Math.max(20, insets.bottom),
+          paddingLeft: isBottom ? insets.left : Math.max(20, insets.left),
         }}
         onPress={onClose}
       >

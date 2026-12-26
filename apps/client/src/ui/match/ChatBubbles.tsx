@@ -1,7 +1,14 @@
 import type { Seat } from '@mahjong/game-logic';
 import { useEffect, useRef } from 'react';
-import { Text, View, type ViewStyle } from 'react-native';
-import { useGame } from '../../state/game';
+import {
+  Platform,
+  Text,
+  type TextStyle,
+  View,
+  type ViewStyle,
+  useWindowDimensions,
+} from 'react-native';
+import { type ChatEntry, useGame } from '../../state/game';
 import { DISMISS_MS } from '../timing';
 import type { Position } from './seatColor';
 
@@ -10,11 +17,16 @@ interface ChatBubblesProps {
 }
 
 const ANCHOR: Record<Position, ViewStyle> = {
-  bottom: { left: '50%' as const, bottom: 120 },
-  right: { right: 24, top: '50%' as const },
-  top: { left: '50%' as const, top: 120 },
-  left: { left: 24, top: '50%' as const },
+  bottom: { left: 24, right: 24, bottom: 120, alignItems: 'center' },
+  right: { right: 24, top: '50%' as const, transform: [{ translateY: -16 }] },
+  top: { left: 24, right: 24, top: 120, alignItems: 'center' },
+  left: { left: 24, top: '50%' as const, transform: [{ translateY: -16 }] },
 };
+
+const WEB_WRAP: TextStyle | null =
+  Platform.OS === 'web'
+    ? ({ overflowWrap: 'anywhere', wordBreak: 'break-word' } as unknown as TextStyle)
+    : null;
 
 /**
  * Floating emote bubbles. Renders as a plain `<View>` — `react-native-
@@ -27,17 +39,52 @@ const ANCHOR: Record<Position, ViewStyle> = {
 export function ChatBubbles({ seatToPosition }: ChatBubblesProps) {
   const chats = useGame((s) => s.chats);
   const dismissChat = useGame((s) => s.dismissChat);
+  const { width } = useWindowDimensions();
+  const maxBubbleWidth = Math.max(120, Math.min(280, width - 48));
 
-  const scheduled = useRef(new Set<number>());
+  const scheduledTimers = useRef(new Map<number, ReturnType<typeof setTimeout>>());
+  const scheduledEntries = useRef(new Map<number, ChatEntry>());
+
+  // Clear all pending timers on unmount so timers from a left match never fire later.
   useEffect(() => {
+    const timers = scheduledTimers.current;
+    const entries = scheduledEntries.current;
+    return () => {
+      for (const timer of timers.values()) clearTimeout(timer);
+      timers.clear();
+      entries.clear();
+    };
+  }, []);
+
+  useEffect(() => {
+    const timers = scheduledTimers.current;
+    const entries = scheduledEntries.current;
+    if (chats.length === 0) {
+      for (const timer of timers.values()) clearTimeout(timer);
+      timers.clear();
+      entries.clear();
+      return;
+    }
+    const activeBySeq = new Map<number, ChatEntry>();
+    for (const c of chats) activeBySeq.set(c.seq, c);
+    for (const [seq, timer] of timers) {
+      const current = activeBySeq.get(seq);
+      if (!current || entries.get(seq) !== current) {
+        clearTimeout(timer);
+        timers.delete(seq);
+        entries.delete(seq);
+      }
+    }
+    // Always measure DISMISS_MS from client arrival to avoid server/client clock skew.
     for (const c of chats) {
-      if (scheduled.current.has(c.seq)) continue;
-      scheduled.current.add(c.seq);
-      const remaining = Math.max(0, DISMISS_MS - (Date.now() - c.ts));
-      setTimeout(() => {
+      if (timers.has(c.seq)) continue;
+      entries.set(c.seq, c);
+      const timer = setTimeout(() => {
+        timers.delete(c.seq);
+        entries.delete(c.seq);
         dismissChat(c.seq);
-        scheduled.current.delete(c.seq);
-      }, remaining);
+      }, DISMISS_MS);
+      timers.set(c.seq, timer);
     }
   }, [chats, dismissChat]);
 
@@ -56,15 +103,21 @@ export function ChatBubbles({ seatToPosition }: ChatBubblesProps) {
       {chats.map((c) => {
         const position = c.from === 'spectator' ? 'top' : seatToPosition[c.from];
         const anchor = ANCHOR[position];
-        const horiz = position === 'top' || position === 'bottom';
-        const transform = horiz ? [{ translateX: -20 }] : [{ translateY: -16 }];
         return (
           <View
             key={c.seq}
+            pointerEvents="none"
             style={[
               {
                 position: 'absolute',
-                transform,
+              },
+              anchor,
+            ]}
+          >
+            <View
+              testID={`chat-bubble-${c.seq}`}
+              style={{
+                maxWidth: maxBubbleWidth,
                 backgroundColor: '#fbf8f0',
                 borderColor: '#cdc1ad',
                 borderWidth: 1,
@@ -72,11 +125,12 @@ export function ChatBubbles({ seatToPosition }: ChatBubblesProps) {
                 paddingVertical: 6,
                 paddingHorizontal: 12,
                 boxShadow: '0px 2px 6px rgba(0,0,0,0.18)',
-              },
-              anchor,
-            ]}
-          >
-            <Text style={{ fontSize: 22, lineHeight: 24 }}>{c.text}</Text>
+              }}
+            >
+              <Text style={[{ fontSize: 22, lineHeight: 24, flexShrink: 1 }, WEB_WRAP]}>
+                {c.text}
+              </Text>
+            </View>
           </View>
         );
       })}
