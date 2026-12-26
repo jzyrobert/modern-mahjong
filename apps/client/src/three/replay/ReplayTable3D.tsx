@@ -235,7 +235,7 @@ export function ReplayTable3D(props: ReplayTable3DProps) {
         build={build}
         initialCamera={initialCamera}
         transparent
-        rebuildKey={`${felt}:${tileBack}`}
+        rebuildKey="replay"
         // Same pool as the match / waiting table: a replay opened after
         // a match re-attaches the compiled renderer + parked scene.
         poolKey={TABLE_POOL_KEY}

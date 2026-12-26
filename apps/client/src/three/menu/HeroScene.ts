@@ -706,6 +706,7 @@ export function buildHeroScene(ctx: SceneContext, opts: HeroSceneOptions): Scene
       lights.dispose();
       pool.dispose();
       (dice.material as { dispose(): void }).dispose();
+      dice.dispose();
       floorGeo.dispose();
       floorMat.dispose();
       scene.remove(floor, pool.mesh, dice);
