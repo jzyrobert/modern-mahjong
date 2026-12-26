@@ -84,8 +84,9 @@ export const portraitStripBottom: ((width: number, height: number) => number | n
  * spotlights the dice, the 3D shell parks the hand below the viewport
  * so the lesson card docks on free scrim. `null` off portrait / off web.
  */
-export const portraitDiceBandShort: ((width: number, height: number) => boolean | null) | null =
-  null;
+export const portraitDiceBandShort:
+  | ((width: number, height: number, topInset?: number) => boolean | null)
+  | null = null;
 /**
  * Top edge (CSS px) of the dice card while a lesson spotlights it on a
  * short portrait phone: the dice card + docked caption pair is centred in

@@ -364,8 +364,8 @@ export const ZOOM_FAR_RIVER_Y = ZOOM_HEADER_BOTTOM + ZOOM_FAR_RIVER_GAP;
  * frame is built so one tile is `heldHandTilePx` wide and the block's
  * baseline sits `HELD_BOTTOM_PX` above the bottom).
  */
-export function heldHandTopPx(width: number, height: number): number {
-  const m = portraitMetrics(height);
+export function heldHandTopPx(width: number, height: number, bottomInset = 0): number {
+  const m = portraitMetrics(height, bottomInset);
   const tilePx = heldHandTilePx(width, height);
   const block = (2 * TILE_H + m.rowGap) * tilePx;
   return height - m.heldBottom - block;
@@ -599,10 +599,11 @@ export function portraitBandFor(
   width: number,
   height: number,
   topInset = 0,
+  bottomInset = 0,
 ): { bandTop: number; bandBottom: number } {
   return {
     bandTop: PORTRAIT_BAND_TOP + topInset,
-    bandBottom: heldHandTopPx(width, height) - PORTRAIT_BAND_GAP,
+    bandBottom: heldHandTopPx(width, height, bottomInset) - PORTRAIT_BAND_GAP,
   };
 }
 
@@ -782,6 +783,7 @@ export function cameraFor(
   rawHeight: number,
   topInset = 0,
   row: WideRow = ownRowSpan([]),
+  bottomInset = 0,
 ): CameraPreset {
   // A host measured before layout (0×0) must still yield a *finite*
   // preset: the rig's springs would otherwise hold NaN forever, and the
@@ -790,7 +792,7 @@ export function cameraFor(
   const height = Number.isFinite(rawHeight) && rawHeight >= 2 ? rawHeight : 915;
   const cls = classifyViewport(width, height);
   if (cls === 'phone-portrait') {
-    const { bandTop, bandBottom } = portraitBandFor(width, height, topInset);
+    const { bandTop, bandBottom } = portraitBandFor(width, height, topInset, bottomInset);
     const { elevDeg, xHalf } = portraitFitFor(width, height, bandTop, bandBottom);
     // Slack in the band: pin the far rail `PORTRAIT_FAR_RAIL_GAP` under
     // the seat strip (toasts sit on the rail; the slack collects as the
@@ -829,8 +831,13 @@ export function cameraFor(
 }
 
 /** Elevation (degrees) of the portrait full-table camera for a viewport. */
-export function portraitElevationFor(width: number, height: number, topInset = 0): number {
-  const { bandTop, bandBottom } = portraitBandFor(width, height, topInset);
+export function portraitElevationFor(
+  width: number,
+  height: number,
+  topInset = 0,
+  bottomInset = 0,
+): number {
+  const { bandTop, bandBottom } = portraitBandFor(width, height, topInset, bottomInset);
   return portraitFitFor(width, height, bandTop, bandBottom).elevDeg;
 }
 
@@ -875,8 +882,9 @@ export function riverZoomFrameFor(
   topInset = 0,
   shelfDepth = 0,
   block: RiverZoomBlock = ZOOM_BLOCK_RESERVED,
+  bottomInset = 0,
 ): RiverZoomFrame {
-  const { bandBottom } = portraitBandFor(width, height, topInset);
+  const { bandBottom } = portraitBandFor(width, height, topInset, bottomInset);
   const farY = ZOOM_FAR_RIVER_Y + topInset;
   const nearPoint = zoomNearPoint(shelfDepth, block.near);
   const farPoint = zoomFarPoint(block.far);
@@ -903,8 +911,9 @@ export function riverZoomCameraFor(
   topInset = 0,
   shelfDepth = 0,
   block: RiverZoomBlock = ZOOM_BLOCK_RESERVED,
+  bottomInset = 0,
 ): CameraPreset {
-  return riverZoomFrameFor(width, height, topInset, shelfDepth, block).preset;
+  return riverZoomFrameFor(width, height, topInset, shelfDepth, block, bottomInset).preset;
 }
 
 // ─── Pointer parallax ──────────────────────────────────────────────
@@ -1020,8 +1029,9 @@ const PORTRAIT_TRAY_GAP_SHORT = 8;
 const HELD_ROW_GAP_SHORT = 0.3;
 const HELD_TILE_MAX_PX_SHORT = 46;
 
-export function portraitMetrics(height: number): PortraitMetrics {
+export function portraitMetrics(height: number, bottomInset = 0): PortraitMetrics {
   const h = Number.isFinite(height) ? height : PORTRAIT_TALL_H;
+  const inset = Number.isFinite(bottomInset) ? Math.max(0, bottomInset) : 0;
   const t = Math.min(1, Math.max(0, (h - PORTRAIT_SHORT_H) / (PORTRAIT_TALL_H - PORTRAIT_SHORT_H)));
   const lerp = (a: number, b: number) => a + (b - a) * t;
   const trayH = Math.round(lerp(PORTRAIT_TRAY_H_SHORT, PORTRAIT_TRAY_H));
@@ -1029,7 +1039,7 @@ export function portraitMetrics(height: number): PortraitMetrics {
   return {
     trayH,
     trayGap,
-    heldBottom: 12 + 44 + trayGap + trayH + trayGap,
+    heldBottom: 12 + inset + 44 + trayGap + trayH + trayGap,
     rowGap: lerp(HELD_ROW_GAP_SHORT, HELD_ROW_GAP),
     tileMax: Math.round(lerp(HELD_TILE_MAX_PX_SHORT, HELD_TILE_MAX_PX)),
   };
@@ -1094,9 +1104,14 @@ export const PORTRAIT_DICE_REGULAR_H = 434;
  * the dice parks the hand (`heldHandParkedBaseline`). A phone in a
  * browser (412×700) has ~300 px there; the tall 412×915 has ~490. Pure.
  */
-export function portraitDiceBandShort(width: number, height: number, topInset = 0): boolean {
+export function portraitDiceBandShort(
+  width: number,
+  height: number,
+  topInset = 0,
+  bottomInset = 0,
+): boolean {
   const stripBottom = PORTRAIT_STRIP_TOP + PORTRAIT_STRIP_H + topInset;
-  return heldHandTopPx(width, height) - stripBottom < PORTRAIT_DICE_REGULAR_H + 16;
+  return heldHandTopPx(width, height, bottomInset) - stripBottom < PORTRAIT_DICE_REGULAR_H + 16;
 }
 
 /**
@@ -1154,10 +1169,11 @@ export function heldHandFrameFor(
   preset: CameraPreset,
   width: number,
   height: number,
-  baselineY: number = height - portraitMetrics(height).heldBottom,
+  baselineY?: number,
+  bottomInset = 0,
 ): HeldHandFrame {
   const tanV = Math.tan((preset.fov * Math.PI) / 360);
-  const m = portraitMetrics(height);
+  const m = portraitMetrics(height, bottomInset);
   const tilePx = heldHandTilePx(width, height);
   // Distance along the view axis where one world unit is `tilePx`.
   const d = height / 2 / (tanV * tilePx);
@@ -1165,7 +1181,7 @@ export function heldHandFrameFor(
   const fwd = norm(sub(preset.target, pos));
   const right = norm(cross(fwd, [0, 1, 0]));
   const up = norm(cross(right, fwd));
-  const baseY = baselineY;
+  const baseY = baselineY ?? height - m.heldBottom;
   const ny = 1 - (2 * baseY) / height;
   const k = ny * tanV;
   const origin: V3 = [
