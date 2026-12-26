@@ -76,4 +76,38 @@ describe('replay/filter', () => {
     expect(filterReplayHeaders(headers, 'all', 'ONLINE').map((h) => h.id)).toEqual(['loss-online']);
     expect(filterReplayHeaders(headers, 'wins', 'marcus')).toEqual([]);
   });
+
+  test('saved filter excludes 0-hand aborted stubs even when they have a room code', () => {
+    const withStub: ReplayHeader[] = [
+      ...headers,
+      makeHeader({
+        id: 'aborted-solo',
+        matchCode: 'SOLO',
+        joinKind: 'solo',
+        handsPlayed: 0,
+        finalScoreboard: { 0: 0, 1: 0, 2: 0, 3: 0 },
+      }),
+      makeHeader({
+        id: 'aborted-online',
+        matchCode: 'ABRT1',
+        joinKind: 'online',
+        handsPlayed: 0,
+        finalScoreboard: { 0: 0, 1: 0, 2: 0, 3: 0 },
+      }),
+    ];
+
+    expect(filterReplayHeaders(withStub, 'all', '').map((h) => h.id)).toEqual([
+      'win-solo',
+      'loss-online',
+      'draw-lan',
+      'aborted-solo',
+      'aborted-online',
+    ]);
+    expect(filterReplayHeaders(withStub, 'saved', '').map((h) => h.id)).toEqual([
+      'win-solo',
+      'loss-online',
+      'draw-lan',
+    ]);
+    expect(filterReplayHeaders(withStub, 'saved', 'abrt1')).toEqual([]);
+  });
 });

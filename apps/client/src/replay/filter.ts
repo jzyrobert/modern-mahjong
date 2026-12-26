@@ -22,8 +22,8 @@ export function filterReplayHeaders(
     } else if (filter === 'draws') {
       if (winnerOf(h) !== null) return false;
     } else if (filter === 'saved') {
-      // Saved completed matches (at least 1 hand played or explicit room code).
-      if (h.handsPlayed <= 0 && !h.matchCode) return false;
+      // Saved completed matches only — exclude 0-hand aborted stubs even with a room code.
+      if (h.handsPlayed <= 0) return false;
     }
 
     if (!q) return true;
