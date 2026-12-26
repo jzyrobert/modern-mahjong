@@ -158,6 +158,7 @@ const STAND_IN_DELAY_MS = 5_000;
 const DEFAULT_MAX_SPECTATORS = 50;
 const DEFAULT_ABANDONED_ROOM_TTL_MS = 30 * 60 * 1000;
 const MAX_REVOKED_TOKENS = 64;
+const MAX_KICKED_PLAYER_IDS = 64;
 const VALID_PHASES = new Set(['waiting', 'dealing', 'turn', 'awaitingClaims', 'resolved']);
 const VALID_BOT_KINDS = new Set<string>(SESSION_BOT_KINDS);
 
@@ -207,6 +208,8 @@ export interface MatchSessionSnapshot {
   matchStats?: MatchStats;
   /** Bounded list of reconnect tokens invalidated via `kickSeat` so kicked clients cannot auto-reclaim. */
   revokedTokens?: string[];
+  /** Bounded list of playerIds kicked via `kickSeat` so kicked players cannot rejoin even without a token. */
+  kickedPlayerIds?: string[];
 }
 
 /**
@@ -239,6 +242,7 @@ export class MatchSession {
   private abandonedSinceMs: number | null = null;
   private matchStats: MatchStats = emptyMatchStats();
   private revokedTokens: Set<string> = new Set();
+  private kickedPlayerIds: Set<string> = new Set();
   /** In-memory ring buffer of spectator-safe projected frames for live rewind (never persisted to DO storage). */
   private spectatorHistory: SpectatorFrame[] = [];
   private spectatorSeq = 0;
@@ -454,6 +458,7 @@ export class MatchSession {
       abandonedSinceMs: this.abandonedSinceMs,
       matchStats: cloneMatchStats(this.matchStats),
       ...(this.revokedTokens.size > 0 ? { revokedTokens: [...this.revokedTokens] } : {}),
+      ...(this.kickedPlayerIds.size > 0 ? { kickedPlayerIds: [...this.kickedPlayerIds] } : {}),
     };
   }
 
@@ -474,6 +479,7 @@ export class MatchSession {
       ? cloneMatchStats(migrated.matchStats)
       : emptyMatchStats();
     this.revokedTokens = new Set(migrated.revokedTokens ?? []);
+    this.kickedPlayerIds = new Set(migrated.kickedPlayerIds ?? []);
     this.spectatorHistory = [];
     this.spectatorSeq = 0;
     this.lastEmittedDeadline = null;
@@ -522,7 +528,7 @@ export class MatchSession {
   /**
    * Full hibernation-wake reconciliation:
    * 1. Re-binds seated `playerId`s to live non-spectator connections.
-   * 2. Re-populates `this.spectators` from live spectator/unseated sockets.
+   * 2. Re-populates `this.spectators` from live sockets with `spectate === true`.
    * 3. Any seat whose `playerId` is set (previously connected) but whose
    *    socket did not survive hibernation is treated as disconnected:
    *    installs a stand-in bot and arms its grace deadline so
@@ -567,7 +573,7 @@ export class MatchSession {
 
     for (const conn of liveList) {
       if (boundConnIds.has(conn.connectionId)) continue;
-      if (conn.spectate || conn.playerId === undefined || conn.playerId === null) {
+      if (conn.spectate === true) {
         if (!this.spectators.has(conn.connectionId) && this.spectators.size < this.maxSpectators) {
           this.spectators.add(conn.connectionId);
           lobbyChanged = true;
@@ -913,6 +919,7 @@ export class MatchSession {
     this.abandonedSinceMs = null;
     this.matchStats = emptyMatchStats();
     this.revokedTokens.clear();
+    this.kickedPlayerIds.clear();
     this.spectatorHistory = [];
     this.spectatorSeq = 0;
     this.dissolved = true;
@@ -942,6 +949,16 @@ export class MatchSession {
       if (oldest !== undefined) this.revokedTokens.delete(oldest);
     }
     this.revokedTokens.add(token);
+  }
+
+  private recordKickedPlayer(playerId: string | null): void {
+    if (!playerId) return;
+    if (this.kickedPlayerIds.has(playerId)) return;
+    if (this.kickedPlayerIds.size >= MAX_KICKED_PLAYER_IDS) {
+      const oldest = this.kickedPlayerIds.values().next().value;
+      if (oldest !== undefined) this.kickedPlayerIds.delete(oldest);
+    }
+    this.kickedPlayerIds.add(playerId);
   }
 
   private hasAnyRoomState(): boolean {
@@ -1024,6 +1041,9 @@ export class MatchSession {
     }
     if (msg.reconnectToken !== undefined && this.revokedTokens.has(msg.reconnectToken)) {
       return [errMsg(connectionId, 'AUTH', 'reconnect token has been revoked')];
+    }
+    if (this.kickedPlayerIds.has(msg.playerId)) {
+      return [errMsg(connectionId, 'KICKED', 'removed by host')];
     }
 
     const out: Outbound[] = [];
@@ -1130,7 +1150,6 @@ export class MatchSession {
     } else if (
       isSameOwner &&
       existing.reconnectToken !== null &&
-      msg.reconnectToken !== undefined &&
       msg.reconnectToken !== existing.reconnectToken
     ) {
       return [errMsg(connectionId, 'AUTH', 'invalid reconnect token')];
@@ -1437,6 +1456,7 @@ export class MatchSession {
     const kickedConnId = slot.connectionId;
     const wasHuman = slot.playerId !== null;
     this.revokeToken(slot.reconnectToken);
+    this.recordKickedPlayer(slot.playerId);
     this.seats[seat] = emptySeat();
     this.markDirty();
 
@@ -1505,15 +1525,32 @@ export class MatchSession {
       this.matchStats = addHandResult(this.matchStats, next.lastResult);
     }
     this.state = next;
+    const isIntermediateClaim = action.t === 'declareClaim' && next.phase === 'awaitingClaims';
     let projectedSpecState: GameState | null = null;
-    if (
-      action.t !== 'setRules' &&
-      !(action.t === 'declareClaim' && next.phase === 'awaitingClaims')
-    ) {
+    if (action.t !== 'setRules' && !isIntermediateClaim) {
       projectedSpecState = this.recordSpectatorFrame(next);
     }
     this.markDirty();
-    const out = this.deltaBroadcast(events, projectedSpecState);
+    let out: Outbound[];
+    if (isIntermediateClaim) {
+      const claimerConnId = this.seats[action.seat].connectionId;
+      out =
+        claimerConnId !== null
+          ? [
+              {
+                kind: 'sendTo',
+                connectionId: claimerConnId,
+                msg: {
+                  t: 'delta',
+                  events: redactEventsFor(events, action.seat, this.publicHandSeed),
+                  state: projectStateFor(this.state, action.seat, this.publicHandSeed),
+                },
+              },
+            ]
+          : [];
+    } else {
+      out = this.deltaBroadcast(events, projectedSpecState);
+    }
     if (!wasComplete && this.isMatchComplete()) {
       out.push(...this.matchCompleteStateBroadcast());
     }
@@ -1972,6 +2009,12 @@ export function migrateMatchSessionSnapshot(raw: unknown): MatchSessionSnapshot 
         .slice(-MAX_REVOKED_TOKENS)
     : undefined;
 
+  const kickedPlayerIds = Array.isArray(raw.kickedPlayerIds)
+    ? raw.kickedPlayerIds
+        .filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 128)
+        .slice(-MAX_KICKED_PLAYER_IDS)
+    : undefined;
+
   return {
     version: 1,
     snapshotVersion: CURRENT_SNAPSHOT_VERSION,
@@ -1985,6 +2028,7 @@ export function migrateMatchSessionSnapshot(raw: unknown): MatchSessionSnapshot 
     abandonedSinceMs: asNullableFiniteNumber(raw.abandonedSinceMs),
     matchStats: sanitizeMatchStats(raw.matchStats),
     ...(revokedTokens && revokedTokens.length > 0 ? { revokedTokens } : {}),
+    ...(kickedPlayerIds && kickedPlayerIds.length > 0 ? { kickedPlayerIds } : {}),
   };
 }
 
