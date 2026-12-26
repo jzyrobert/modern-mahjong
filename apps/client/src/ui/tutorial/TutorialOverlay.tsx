@@ -85,6 +85,7 @@ import {
   trimStraddlers,
   untrimmedCardHeight,
 } from './placement';
+import { type TutorialSessionRef, nextTutorialSessionId } from './session';
 import type { Lesson, LessonStep } from './types';
 import { useChromeRects } from './useChromeRects';
 import { useReducedMotion } from './useReducedMotion';
@@ -172,17 +173,20 @@ export function TutorialOverlay() {
   // Drive the controller while the overlay is mounted. Its effect is
   // gated on `active`, so this is a no-op between lessons.
   useTutorialController();
+  const rawActive = useTutorial((s) => s.active);
   const active = useActiveTutorialStep();
   const justCompleted = useTutorial((s) => s.justCompleted);
 
-  // The 3D table eases its camera in as the lesson opens; hold the
-  // lesson's first card (and the scrim) until the rig has come to rest so
-  // the opening coach-mark never sits over a table caught mid-dolly.
+  const sessionRef = useRef<TutorialSessionRef>({ prev: null, id: 0 });
+  const sessionId = nextTutorialSessionId(sessionRef.current, rawActive);
+  const sessionKey = active ? `${active.lesson.id}#${sessionId}` : null;
+
+  // The 3D table eases its camera in as the lesson opens (and resets on
+  // restart); hold the lesson's first card (and the scrim) until the rig
+  // has come to rest so the opening coach-mark never sits over a table
+  // caught mid-dolly or mid-restart.
   const is3d = useRenderer() === '3d';
-  const sceneSettled = useCameraSettled(
-    active ? active.lesson.id : null,
-    is3d && (active?.stepIndex ?? 0) === 0,
-  );
+  const sceneSettled = useCameraSettled(sessionKey, is3d && (active?.stepIndex ?? 0) === 0);
 
   const finished = justCompleted === null ? undefined : LESSONS[justCompleted];
   if (!active && finished) return <CompletionPrompt lesson={finished} />;
@@ -190,6 +194,7 @@ export function TutorialOverlay() {
   if (!sceneSettled) return null;
   return (
     <ActiveStep
+      key={sessionKey}
       lesson={active.lesson}
       step={active.step}
       stepIndex={active.stepIndex}
