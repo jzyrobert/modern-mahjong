@@ -47,6 +47,12 @@ export function useLanHost(transport: ReturnType<typeof useTransport>): {
       // kernel hasn't released.
       await stopLanHosting();
 
+      // Wire the bridge listeners BEFORE binding the native server so a
+      // returning guest that reconnects the instant port 7777 opens cannot
+      // miss the native `connection` event (which would leave it out of
+      // `openConnections` and drop every broadcast for the match).
+      startLanHostBridge();
+
       const res = await lanStart({ port: HOST_PORT });
       const hostUrl = res.addresses[0];
       if (!hostUrl) {
@@ -54,7 +60,6 @@ export function useLanHost(transport: ReturnType<typeof useTransport>): {
         setHostStatus(t.lanNoAddress);
         return;
       }
-      startLanHostBridge();
       const serviceName = getDisplayName() || 'Modern Mahjong host';
       lanAdvertise({ serviceName, port: res.port }).catch((err) =>
         console.warn('useLanHost: lanAdvertise failed', err),
@@ -62,6 +67,9 @@ export function useLanHost(transport: ReturnType<typeof useTransport>): {
       transport.joinLan(hostUrl, generateMatchCode());
       setHostStatus(null);
     } catch (err) {
+      await stopLanHosting().catch((cleanupErr) =>
+        console.warn('useLanHost: cleanup after start failure failed', cleanupErr),
+      );
       const msg = err instanceof Error ? err.message : String(err);
       setHostStatus(t.lanStartFailed(msg));
     }
