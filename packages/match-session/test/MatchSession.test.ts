@@ -4525,3 +4525,153 @@ describe('MatchSession — Wave 38 P0 security hardening', () => {
     ]);
   });
 });
+
+describe('MatchSession — grace protection, offline-host publicSummary, and hasPersistableState', () => {
+  it('seatBot refuses to overwrite a disconnected graced human (OCCUPIED) and preserves their name & reclaim', () => {
+    const s = new MatchSession({ reconnectGraceMs: 60_000 });
+    helloAs(s, 'c0', 'p0', 'Host');
+    helloAs(s, 'c1', 'p1', 'Alice');
+    s.detachConnection('c1', 1_000);
+
+    // While p1 is within grace, seatBot MUST reject with OCCUPIED (never overwrite or steal displayName).
+    const denied = s.applyClientMessage('c0', { t: 'seatBot', seat: 1, kind: 'strong' });
+    const errs = pickSends(denied, 'c0').filter((m) => m.t === 'error');
+    expect(errs).toHaveLength(1);
+    expect(errs[0]?.t === 'error' && errs[0].code).toBe('OCCUPIED');
+
+    // Alice can still reclaim seat 1 with her original name.
+    const reconn = helloAs(s, 'c1b', 'p1', 'Alice');
+    expect(stateYouFor(reconn, 'c1b')).toBe(1);
+    const lobby = pickBroadcasts(reconn).find((m) => m.t === 'lobby');
+    expect(lobby?.t === 'lobby' && lobby.players[1]?.displayName).toBe('Alice');
+    expect(lobby?.t === 'lobby' && lobby.players[1]?.isBot).toBe(false);
+  });
+
+  it('unseatBot rejects graced stand-in (AUTO_BOT) but succeeds after grace expiry or mid-hand leave', () => {
+    // 1. After grace expiry: playerId becomes null -> unseatBot frees seat cleanly.
+    const s1 = new MatchSession({ reconnectGraceMs: 10_000 });
+    helloAs(s1, 'c0', 'p0', 'Host');
+    helloAs(s1, 'c1', 'p1', 'Guest');
+    s1.detachConnection('c1', 1_000);
+
+    // Within grace: AUTO_BOT rejection.
+    const withinGrace = s1.applyClientMessage('c0', { t: 'unseatBot', seat: 1 });
+    expect(pickSends(withinGrace, 'c0').some((m) => m.t === 'error' && m.code === 'AUTO_BOT')).toBe(
+      true,
+    );
+
+    // After grace expires: host can unseat the abandoned stand-in bot back to an empty seat.
+    s1.fireAlarm(15_000);
+    const afterGrace = s1.applyClientMessage('c0', { t: 'unseatBot', seat: 1 });
+    expect(pickSends(afterGrace, 'c0').filter((m) => m.t === 'error')).toHaveLength(0);
+    const lobby1 = pickBroadcasts(afterGrace).find((m) => m.t === 'lobby');
+    expect(lobby1?.t === 'lobby' && lobby1.players[1]?.isBot).toBe(false);
+    expect(lobby1?.t === 'lobby' && lobby1.players[1]?.connected).toBe(false);
+
+    // 2. After mid-hand leave once the hand resolves: host can unseat the abandoned stand-in bot.
+    const s2 = new MatchSession({ botPaceMs: 0 });
+    helloAs(s2, 'c0', 'p0', 'Host');
+    helloAs(s2, 'c1', 'p1', 'Guest');
+    seatPassiveBots(s2, [2, 3]);
+    s2.applyClientMessage('c0', {
+      t: 'action',
+      action: { t: 'startHand', seed: 9, dealer: 0 },
+    });
+    // Guest leaves mid-hand -> installs replaceable standInBot (playerId: null, botAutoInstalled: true).
+    s2.applyClientMessage('c1', { t: 'leave' });
+    // Snapshot and restore with phase = resolved to test between-hands unseatBot.
+    const snap = JSON.parse(JSON.stringify(s2.snapshot()));
+    snap.state.phase = 'resolved';
+    snap.state.lastResult = { kind: 'draw', reason: 'wall-empty' };
+    const s2Resolved = new MatchSession({ botPaceMs: 0 });
+    s2Resolved.restore(snap);
+    s2Resolved.reconcileConnections([{ connectionId: 'c0', playerId: 'p0', spectate: false }]);
+
+    const unseatRes = s2Resolved.applyClientMessage('c0', { t: 'unseatBot', seat: 1 });
+    expect(pickSends(unseatRes, 'c0').filter((m) => m.t === 'error')).toHaveLength(0);
+    const lobby2 = pickBroadcasts(unseatRes).find((m) => m.t === 'lobby');
+    expect(lobby2?.t === 'lobby' && lobby2.players[1]?.isBot).toBe(false);
+  });
+
+  it('publicSummary returns null when no humans are connected or when waiting/resolved host is offline, and counts connected humans accurately', () => {
+    const s = new MatchSession({ botPaceMs: 0 });
+    helloAs(s, 'c0', 'p0', 'Host');
+    helloAs(s, 'c1', 'p1', 'Guest');
+    s.applyClientMessage('cSpec', {
+      t: 'hello',
+      playerId: 'pSpec',
+      displayName: 'Spec',
+      matchCode: 'X',
+      spectate: true,
+    });
+
+    expect(s.publicSummary('X')).toMatchObject({
+      humanCount: 2,
+      botCount: 0,
+      isInProgress: false,
+      viewers: 1,
+    });
+
+    // Non-host guest disconnects in waiting room: humanCount reflects only connected humans,
+    // while botCount accounts for the graced stand-in seat so open-seat math stays accurate.
+    s.detachConnection('c1', 1_000);
+    expect(s.publicSummary('X')).toMatchObject({
+      humanCount: 1,
+      botCount: 1,
+      isInProgress: false,
+      hostName: 'Host',
+    });
+
+    // Guest reconnects, then Host disconnects in waiting room: room is unstartable -> null!
+    helloAs(s, 'c1b', 'p1', 'Guest');
+    s.detachConnection('c0', 2_000);
+    expect(s.publicSummary('X')).toBeNull();
+
+    // Host reconnects, all seats filled, hand starts -> mid-hand host disconnect stays listed
+    // as long as another human (Guest) is connected, with accurate connected humanCount = 1.
+    helloAs(s, 'c0b', 'p0', 'Host');
+    seatPassiveBots(s, [2, 3]);
+    s.applyClientMessage('c0b', {
+      t: 'action',
+      action: { t: 'startHand', seed: 12, dealer: 0 },
+    });
+    s.detachConnection('c0b', 3_000);
+    expect(s.publicSummary('X')).toMatchObject({
+      humanCount: 1,
+      botCount: 3,
+      isInProgress: true,
+      hostName: 'Host',
+    });
+
+    // Once the last human (Guest) also disconnects, even with a spectator connected -> null!
+    s.detachConnection('c1b', 4_000);
+    expect(s.publicSummary('X')).toBeNull();
+  });
+
+  it('hasPersistableState is false for empty/probe/spectator-only sessions and true once room state exists', () => {
+    const s = new MatchSession({ expectedMatchCode: 'ROOM1' });
+    expect(s.hasPersistableState()).toBe(false);
+
+    // Ping, bad schema, wrong matchCode, and spectator-only hello do not create persistable state.
+    s.applyClientMessage('cProbe', { t: 'ping' });
+    s.applyClientMessage('cProbe', { t: 'hello', playerId: '' });
+    s.applyClientMessage('cProbe', {
+      t: 'hello',
+      playerId: 'p1',
+      displayName: 'Wrong',
+      matchCode: 'WRONG',
+    });
+    s.applyClientMessage('cSpec', {
+      t: 'hello',
+      playerId: 'pSpec',
+      displayName: 'Watcher',
+      matchCode: 'ROOM1',
+      spectate: true,
+    });
+    expect(s.hasPersistableState()).toBe(false);
+
+    // Valid seated hello flips hasPersistableState to true.
+    helloAs(s, 'cHost', 'pHost', 'Host', 'ROOM1');
+    expect(s.hasPersistableState()).toBe(true);
+  });
+});

@@ -391,13 +391,20 @@ async function handleRequest(
         requestId,
         retryAfterSec: limit.retryAfterSec,
       });
-      return jsonResponse(
-        { error: 'too many lobby summary requests' },
-        { status: 429, headers: { 'Retry-After': String(limit.retryAfterSec) } },
-      );
+      return req.method === 'HEAD'
+        ? new Response(null, {
+            status: 429,
+            headers: { ...CORS_JSON_HEADERS, 'Retry-After': String(limit.retryAfterSec) },
+          })
+        : jsonResponse(
+            { error: 'too many lobby summary requests' },
+            { status: 429, headers: { 'Retry-After': String(limit.retryAfterSec) } },
+          );
     }
     if (!env.LobbyRegistry) {
-      return jsonResponse({ error: 'lobby summary unavailable' }, { status: 503 });
+      return req.method === 'HEAD'
+        ? new Response(null, { status: 503, headers: CORS_JSON_HEADERS })
+        : jsonResponse({ error: 'lobby summary unavailable' }, { status: 503 });
     }
     try {
       const id = env.LobbyRegistry.idFromName('global');
@@ -416,7 +423,9 @@ async function handleRequest(
         : res;
     } catch (e) {
       logEvent('error', 'lobbies_summary_failed', { requestId, error: String(e) });
-      return jsonResponse({ error: 'lobby summary unavailable' }, { status: 503 });
+      return req.method === 'HEAD'
+        ? new Response(null, { status: 503, headers: CORS_JSON_HEADERS })
+        : jsonResponse({ error: 'lobby summary unavailable' }, { status: 503 });
     }
   }
 
@@ -621,12 +630,15 @@ async function handleRequest(
     const partyEnv: Record<string, unknown> = { MatchRoom: env.MatchRoom };
     // partyserver takes a connection's id from `?_pk=`, and a room can't reach
     // either of two sockets that asked for the same one. Without the query it
-    // makes the id itself.
-    const url = new URL(req.url);
-    url.search = '';
+    // makes the id itself. Canonicalize the decoded pathname too so percent-encoded
+    // party/code segments (e.g. `/parties/match-room/%41BCDE` or `/parties/%6datch-room/ABCDE`)
+    // always route to the single canonical `MatchRoom` Durable Object and never 503.
+    const partyUrl = new URL(req.url);
+    partyUrl.pathname = `/parties/match-room/${roomCode}`;
+    partyUrl.search = '';
     try {
       return (
-        (await routePartykitRequest(new Request(url, req), partyEnv)) ??
+        (await routePartykitRequest(new Request(partyUrl, req), partyEnv)) ??
         new Response('Not found', { status: 404 })
       );
     } catch (e) {
