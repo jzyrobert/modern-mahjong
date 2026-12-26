@@ -216,6 +216,29 @@ describe('community replay library', () => {
     expect(Number(limited.headers.get('Retry-After'))).toBeGreaterThan(0);
     expect((await call(db, '/replays?sort=faan', { ip: '203.0.113.2' })).status).toBe(200);
   });
+
+  it('reads /replays/:id/meta from 0006 materialized columns in one query without json_extract or json_each', async () => {
+    const created = await upload(db, compact('Meta Materialized', 7), '10.0.0.9');
+    expect(created.status).toBe(201);
+    const { id } = (await created.json()) as { id: string };
+
+    const seenSql: string[] = [];
+    const watched = d1Over(sqlite, (sql) => {
+      seenSql.push(sql);
+    });
+    const metaRes = await call(watched, `/replays/${id}/meta`);
+    expect(metaRes.status).toBe(200);
+    expect(await metaRes.json()).toMatchObject({
+      ok: true,
+      id,
+      title: 'Meta Materialized',
+      encoding: 'delta-v1',
+      views: 0,
+      summary: { handsCount: 5, maxFaan: 7, mode: 'solo' },
+    });
+    expect(seenSql).toHaveLength(1);
+    expect(seenSql[0]).not.toMatch(/json_valid|json_extract|json_each/i);
+  });
 });
 
 it('finds a shared replay by its whole title, however long', async () => {

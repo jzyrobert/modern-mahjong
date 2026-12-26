@@ -18,6 +18,7 @@ import {
   REPLAY_LIST_MAX_MIN_FAAN,
   REPLAY_LIST_MAX_OFFSET,
   REPLAY_LIST_MAX_QUERY_LEN,
+  REPLAY_READ_LIMIT_PER_MIN,
   REPLAY_SORT_OPTIONS,
   REPLAY_UPLOAD_DEDUP_MAX_KEYS,
   REPLAY_UPLOAD_DEDUP_MS,
@@ -31,6 +32,7 @@ import {
   replayUploadDedupSize,
   replayViewDedupSize,
   resetReplayRateLimits,
+  resetReplayReadRateLimits,
   resetReplayUploadDedupCache,
 } from '../src/replays.js';
 import { TABLE } from './replayTable.js';
@@ -450,14 +452,14 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
     expect(emptyData.replays).toHaveLength(0);
   });
 
-  it('returns ETag on GET /replays/:id and answers matching If-None-Match with 304 without querying D1', async () => {
+  it('checks existence with a lightweight PK query on If-None-Match 304 and returns 404 after deletion', async () => {
     const postRes = await callReplays(env, '/replays', {
       method: 'POST',
       headers: { 'CF-Connecting-IP': '198.51.100.9' },
       body: JSON.stringify(sampleReplayEnvelope({ title: 'Cached Replay' })),
     });
     expect(postRes?.status).toBe(201);
-    const { id } = (await postRes!.json()) as { id: string };
+    const { id, deleteToken } = (await postRes!.json()) as { id: string; deleteToken: string };
     const expectedEtag = replayEtag(id);
     expect(expectedEtag).toBe(`"replay-${id}-v1"`);
 
@@ -466,54 +468,83 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
     expect(getRes?.headers.get('ETag')).toBe(expectedEtag);
     expect(getRes?.headers.get('Access-Control-Expose-Headers')).toContain('ETag');
 
-    // Wrap D1 with a batch spy to prove 304 short-circuits before touching D1.
-    const batchSpy = vi.spyOn(env.STATS, 'batch');
-    try {
-      // Exact strong ETag match -> 304 Not Modified with CORS + cache headers.
-      const hitStrong = await callReplays(env, `/replays/${id}`, {
-        headers: { 'If-None-Match': expectedEtag },
-      });
-      expect(hitStrong?.status).toBe(304);
-      expect(hitStrong?.headers.get('ETag')).toBe(expectedEtag);
-      expect(hitStrong?.headers.get('Cache-Control')).toBe('public, max-age=300');
-      expect(hitStrong?.headers.get('Access-Control-Allow-Origin')).toBe('*');
-      expect(await hitStrong!.text()).toBe('');
+    // Conditional 304 checks only `SELECT id FROM replays WHERE id = ?` (never payload or UPDATE).
+    const executedSql: string[] = [];
+    const spyingEnv = {
+      STATS: {
+        prepare(sql: string) {
+          executedSql.push(sql);
+          return env.STATS.prepare(sql);
+        },
+        batch: (stmts: D1PreparedStatement[]) => env.STATS.batch(stmts),
+      } as unknown as D1Database,
+    };
 
-      // Weak ETag and comma-separated tag list also return 304.
-      const hitWeak = await callReplays(env, `/replays/${id}`, {
-        headers: { 'If-None-Match': `"other-tag", W/${expectedEtag}` },
-      });
-      expect(hitWeak?.status).toBe(304);
-      expect(batchSpy).not.toHaveBeenCalled();
+    // Exact strong ETag match -> 304 Not Modified with CORS + cache headers.
+    const hitStrong = await callReplays(spyingEnv, `/replays/${id}`, {
+      headers: { 'If-None-Match': expectedEtag },
+    });
+    expect(hitStrong?.status).toBe(304);
+    expect(hitStrong?.headers.get('ETag')).toBe(expectedEtag);
+    expect(hitStrong?.headers.get('Cache-Control')).toBe('public, max-age=300');
+    expect(hitStrong?.headers.get('Access-Control-Allow-Origin')).toBe('*');
+    expect(await hitStrong!.text()).toBe('');
 
-      // Non-matching ETag still queries D1 and returns 200.
-      const miss = await callReplays(env, `/replays/${id}`, {
-        headers: { 'If-None-Match': '"replay-different-v1"' },
-      });
-      expect(miss?.status).toBe(200);
-      expect(batchSpy).toHaveBeenCalled();
+    // Weak ETag and comma-separated tag list also return 304 using the PK-only query.
+    const hitWeak = await callReplays(spyingEnv, `/replays/${id}`, {
+      headers: { 'If-None-Match': `"other-tag", W/${expectedEtag}` },
+    });
+    expect(hitWeak?.status).toBe(304);
+    expect(executedSql).toEqual([
+      'SELECT id FROM replays WHERE id = ?',
+      'SELECT id FROM replays WHERE id = ?',
+    ]);
 
-      // Wildcard `*` on existing replay returns 304 (RFC 9110) without incrementing views;
-      // on nonexistent replay it still queries D1 and returns 404.
-      const existingWildcard = await callReplays(env, `/replays/${id}`, {
-        headers: { 'If-None-Match': '*' },
-      });
-      expect(existingWildcard?.status).toBe(304);
-      expect(existingWildcard?.headers.get('ETag')).toBe(expectedEtag);
-      expect(await existingWildcard!.text()).toBe('');
+    // Non-matching ETag still queries D1 for payload and returns 200.
+    const miss = await callReplays(spyingEnv, `/replays/${id}`, {
+      headers: { 'If-None-Match': '"replay-different-v1"' },
+    });
+    expect(miss?.status).toBe(200);
+    expect(executedSql.some((q) => /\bpayload\b/i.test(q))).toBe(true);
 
-      const headWildcard = await callReplays(env, `/replays/${id}`, {
-        method: 'HEAD',
-        headers: { 'If-None-Match': '*' },
-      });
-      expect(headWildcard?.status).toBe(304);
+    // Wildcard `*` on existing replay returns 304 (RFC 9110) without incrementing views;
+    // on nonexistent replay it returns 404.
+    const existingWildcard = await callReplays(env, `/replays/${id}`, {
+      headers: { 'If-None-Match': '*' },
+    });
+    expect(existingWildcard?.status).toBe(304);
+    expect(existingWildcard?.headers.get('ETag')).toBe(expectedEtag);
+    expect(await existingWildcard!.text()).toBe('');
 
-      const missingWildcard = await callReplays(env, '/replays/AbCdEf1234', {
-        headers: { 'If-None-Match': '*' },
-      });
-      expect(missingWildcard?.status).toBe(404);
-    } finally {
-      batchSpy.mockRestore();
+    const headWildcard = await callReplays(env, `/replays/${id}`, {
+      method: 'HEAD',
+      headers: { 'If-None-Match': '*' },
+    });
+    expect(headWildcard?.status).toBe(304);
+
+    const missingWildcard = await callReplays(env, '/replays/AbCdEf1234', {
+      headers: { 'If-None-Match': '*' },
+    });
+    expect(missingWildcard?.status).toBe(404);
+
+    // After DELETE, previously cached strong/weak/wildcard ETags must return 404 (not stale 304).
+    const delRes = await callReplays(env, `/replays/${id}`, {
+      method: 'DELETE',
+      headers: { 'X-Delete-Token': deleteToken },
+    });
+    expect(delRes?.status).toBe(200);
+    for (const inm of [expectedEtag, `W/${expectedEtag}`, '*']) {
+      expect(
+        (await callReplays(env, `/replays/${id}`, { headers: { 'If-None-Match': inm } }))?.status,
+      ).toBe(404);
+      expect(
+        (
+          await callReplays(env, `/replays/${id}`, {
+            method: 'HEAD',
+            headers: { 'If-None-Match': inm },
+          })
+        )?.status,
+      ).toBe(404);
     }
   });
 
@@ -997,26 +1028,33 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
     }))!.json()) as { views: number };
     expect(normalGet.views).toBe(1);
 
-    // If-None-Match short-circuits to 304 without touching D1.
-    const batchSpy = vi.spyOn(env.STATS, 'batch');
-    try {
-      const hit304 = await callReplays(env, `/replays/${id}/raw`, {
-        headers: { 'If-None-Match': expectedRawEtag },
-      });
-      expect(hit304?.status).toBe(304);
-      expect(hit304?.headers.get('ETag')).toBe(expectedRawEtag);
-      expect(await hit304!.text()).toBe('');
-      expect(batchSpy).not.toHaveBeenCalled();
+    // If-None-Match checks existence via PK-only query and returns 304 without reading payload.
+    const rawSql: string[] = [];
+    const rawSpyEnv = {
+      STATS: {
+        prepare(sql: string) {
+          rawSql.push(sql);
+          return env.STATS.prepare(sql);
+        },
+        batch: (stmts: D1PreparedStatement[]) => env.STATS.batch(stmts),
+      } as unknown as D1Database,
+    };
+    const hit304 = await callReplays(rawSpyEnv, `/replays/${id}/raw`, {
+      headers: { 'If-None-Match': expectedRawEtag },
+    });
+    expect(hit304?.status).toBe(304);
+    expect(hit304?.headers.get('ETag')).toBe(expectedRawEtag);
+    expect(await hit304!.text()).toBe('');
 
-      const head304 = await callReplays(env, `/replays/${id}/raw`, {
-        method: 'HEAD',
-        headers: { 'If-None-Match': `W/${expectedRawEtag}` },
-      });
-      expect(head304?.status).toBe(304);
-      expect(batchSpy).not.toHaveBeenCalled();
-    } finally {
-      batchSpy.mockRestore();
-    }
+    const head304 = await callReplays(rawSpyEnv, `/replays/${id}/raw`, {
+      method: 'HEAD',
+      headers: { 'If-None-Match': `W/${expectedRawEtag}` },
+    });
+    expect(head304?.status).toBe(304);
+    expect(rawSql).toEqual([
+      'SELECT id FROM replays WHERE id = ?',
+      'SELECT id FROM replays WHERE id = ?',
+    ]);
 
     // Wildcard If-None-Match returns 304 for existing ID and 404 for unknown ID.
     expect(
@@ -2350,9 +2388,13 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
       summary: { handsCount: 2, maxFaan: 7, mode: 'online' },
     });
     expect(fullMeta.byteLength).toBeGreaterThan(0);
-    expect(executedSql).toHaveLength(1);
-    expect(executedSql[0]).not.toMatch(/\bUPDATE\b/i);
-    expect(executedSql[0]).not.toMatch(/SELECT[\s\S]*,\s*payload\b/i);
+    // Pre-0006 schema tries materialized columns first, then falls back cleanly to json_extract.
+    expect(executedSql.length).toBeGreaterThanOrEqual(1);
+    expect(executedSql.length).toBeLessThanOrEqual(2);
+    for (const sql of executedSql) {
+      expect(sql).not.toMatch(/\bUPDATE\b/i);
+      expect(sql).not.toMatch(/SELECT[\s\S]*,\s*payload\b/i);
+    }
 
     // 2. GET & HEAD /replays/:id/meta for delta-v1 replay (views remain 0 across repeated meta calls).
     const deltaMetaRes = await callReplays(env, `/replays/${deltaId}/meta`);
@@ -2491,5 +2533,84 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
     });
     expect(updated304?.status).toBe(304);
     expect(updated304?.headers.get('ETag')).toBe(updatedEtag);
+  });
+
+  it('returns 404 (not stale 304) on /replays/:id/raw after deletion and rate-limits replay read endpoints per IP', async () => {
+    const postRes = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.250' },
+      body: JSON.stringify(sampleReplayEnvelope({ title: 'Raw Delete ETag' })),
+    });
+    expect(postRes?.status).toBe(201);
+    const { id, deleteToken } = (await postRes!.json()) as { id: string; deleteToken: string };
+    const rawTag = replayRawEtag(id);
+    expect(
+      (await callReplays(env, `/replays/${id}/raw`, { headers: { 'If-None-Match': rawTag } }))
+        ?.status,
+    ).toBe(304);
+
+    expect(
+      (
+        await callReplays(env, `/replays/${id}`, {
+          method: 'DELETE',
+          headers: { 'X-Delete-Token': deleteToken },
+        })
+      )?.status,
+    ).toBe(200);
+    for (const method of ['GET', 'HEAD'] as const) {
+      expect(
+        (
+          await callReplays(env, `/replays/${id}/raw`, {
+            method,
+            headers: { 'If-None-Match': rawTag },
+          })
+        )?.status,
+      ).toBe(404);
+    }
+
+    // Shared per-IP read limiter across GET/HEAD /replays/:id, /raw, and /meta.
+    resetReplayReadRateLimits();
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const ipHeaders = { 'CF-Connecting-IP': '203.0.113.188' };
+      const endpoints = [
+        { path: `/replays/${id}`, method: 'HEAD' },
+        { path: `/replays/${id}/raw`, method: 'HEAD' },
+        { path: `/replays/${id}/meta`, method: 'GET' },
+      ] as const;
+      for (let i = 0; i < REPLAY_READ_LIMIT_PER_MIN; i++) {
+        const ep = endpoints[i % endpoints.length]!;
+        const r = await callReplays(env, ep.path, { method: ep.method, headers: ipHeaders });
+        expect(r?.status).toBe(404);
+      }
+
+      const limitedGet = await callReplays(env, `/replays/${id}/meta`, { headers: ipHeaders });
+      expect(limitedGet?.status).toBe(429);
+      expect(Number(limitedGet?.headers.get('Retry-After'))).toBeGreaterThanOrEqual(1);
+      expect(await limitedGet?.json()).toEqual({ error: 'too many replay read requests' });
+
+      const limitedHead = await callReplays(env, `/replays/${id}/raw`, {
+        method: 'HEAD',
+        headers: ipHeaders,
+      });
+      expect(limitedHead?.status).toBe(429);
+      expect(await limitedHead?.text()).toBe('');
+
+      // Independent IP is unaffected, and resetReplayReadRateLimits() restores the blocked IP.
+      expect(
+        (
+          await callReplays(env, `/replays/${id}/meta`, {
+            headers: { 'CF-Connecting-IP': '203.0.113.189' },
+          })
+        )?.status,
+      ).toBe(404);
+
+      resetReplayReadRateLimits();
+      expect((await callReplays(env, `/replays/${id}/meta`, { headers: ipHeaders }))?.status).toBe(
+        404,
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 });

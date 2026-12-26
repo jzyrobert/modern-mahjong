@@ -170,6 +170,8 @@ const uploadBuckets = new Map<string, RateBucket>();
 const dailyUploadLimiter = new SlidingWindowLimiter(50, DAY_MS, MAX_RATE_BUCKETS);
 const deleteLimiter = new SlidingWindowLimiter(20, 60_000);
 const listLimiter = new SlidingWindowLimiter(60, 60_000);
+export const REPLAY_READ_LIMIT_PER_MIN = 120;
+const readLimiter = new SlidingWindowLimiter(REPLAY_READ_LIMIT_PER_MIN, 60_000);
 const DELETE_TOKEN_BYTES = 24;
 const MAX_DELETE_TOKEN_LEN = 128;
 
@@ -287,14 +289,36 @@ export function replayViewDedupSize(): number {
   return recentReplayViews.size;
 }
 
+/** Reset per-isolate `/replays/:id` read rate limiter (exported for unit tests). */
+export function resetReplayReadRateLimits(): void {
+  readLimiter.reset();
+}
+
 /** Reset per-isolate rate limiter, upload-dedup, and view-dedup state (exported for unit tests). */
 export function resetReplayRateLimits(): void {
   uploadBuckets.clear();
   dailyUploadLimiter.reset();
   deleteLimiter.reset();
   listLimiter.reset();
+  readLimiter.reset();
   recentReplayViews.clear();
   recentReplayUploads.clear();
+}
+
+function checkReplayReadLimit(req: Request, requestId: string, headOnly: boolean): Response | null {
+  const quota = readLimiter.check(clientIpOf(req), Date.now());
+  if (quota.allowed) return null;
+  logEvent('warn', 'replay_read_rate_limited', {
+    requestId,
+    retryAfterSec: quota.retryAfterSec,
+  });
+  return new Response(
+    headOnly ? null : JSON.stringify({ error: 'too many replay read requests' }),
+    {
+      status: 429,
+      headers: { ...JSON_NO_STORE_HEADERS, 'Retry-After': String(quota.retryAfterSec) },
+    },
+  );
 }
 
 /** Generate a cryptographically random URL-safe 24-byte deletion token (32 base64url chars). */
@@ -1215,11 +1239,45 @@ async function listReplays(req: Request, env: ReplaysEnv, requestId: string): Pr
 }
 
 const REPLAY_ENCODING_SQL = `CASE
-  WHEN json_valid(payload) AND json_extract(payload, '$.encoding') = 'delta-v1'
+  WHEN SUBSTR(payload, 1, 96) LIKE '%"encoding":"delta-v1"%'
     THEN 'delta-v1'
   ELSE 'full'
 END AS encoding`;
 const REPLAY_HEAD_SELECT = `SELECT id, ${REPLAY_ENCODING_SQL} FROM replays WHERE id = ?`;
+
+async function conditionalNotModifiedIfExists(
+  db: D1Database,
+  id: string,
+  etag: string,
+  requestId: string,
+  headOnly: boolean,
+): Promise<Response> {
+  let existsRow: { id: string } | undefined;
+  try {
+    existsRow = await findReplay<{ id: string }>(db, 'SELECT id FROM replays WHERE id = ?', id);
+  } catch (e) {
+    logEvent('error', 'replay_read_error', { requestId, id, error: String(e) });
+    return new Response(headOnly ? null : JSON.stringify({ error: 'failed to load replay' }), {
+      status: 500,
+      headers: JSON_NO_STORE_HEADERS,
+    });
+  }
+  if (!existsRow) {
+    return new Response(headOnly ? null : JSON.stringify({ error: 'replay not found' }), {
+      status: 404,
+      headers: JSON_NO_STORE_HEADERS,
+    });
+  }
+  return new Response(null, {
+    status: 304,
+    headers: {
+      ...CORS_HEADERS,
+      ...SECURITY_HEADERS,
+      'Cache-Control': 'public, max-age=300',
+      ETag: etag,
+    },
+  });
+}
 
 function normalizeReplayEncodingHeader(value: unknown): 'delta-v1' | 'full' {
   return value === 'delta-v1' ? 'delta-v1' : 'full';
@@ -1248,6 +1306,9 @@ async function fetchReplay(
     });
   }
 
+  const limited = checkReplayReadLimit(req, requestId, headOnly);
+  if (limited) return limited;
+
   if (!REPLAY_ID_RE.test(id)) {
     return new Response(headOnly ? null : JSON.stringify({ error: 'invalid replay id' }), {
       status: 400,
@@ -1257,18 +1318,9 @@ async function fetchReplay(
 
   const etag = replayEtag(id);
   const ifNoneMatch = req.headers.get('if-none-match');
-  if (ifNoneMatchMatches(ifNoneMatch, etag)) {
-    return new Response(null, {
-      status: 304,
-      headers: {
-        ...CORS_HEADERS,
-        ...SECURITY_HEADERS,
-        'Cache-Control': 'public, max-age=300',
-        ETag: etag,
-      },
-    });
+  if (ifNoneMatchMatches(ifNoneMatch, etag) || hasWildcardIfNoneMatch(ifNoneMatch)) {
+    return conditionalNotModifiedIfExists(db, id, etag, requestId, headOnly);
   }
-  const wildcardIfNoneMatch = hasWildcardIfNoneMatch(ifNoneMatch);
 
   if (headOnly) {
     let headRow: { id: string; encoding?: unknown } | undefined;
@@ -1285,17 +1337,6 @@ async function fetchReplay(
       return new Response(null, {
         status: 404,
         headers: JSON_NO_STORE_HEADERS,
-      });
-    }
-    if (wildcardIfNoneMatch) {
-      return new Response(null, {
-        status: 304,
-        headers: {
-          ...CORS_HEADERS,
-          ...SECURITY_HEADERS,
-          'Cache-Control': 'public, max-age=300',
-          ETag: etag,
-        },
       });
     }
     return new Response(null, {
@@ -1327,18 +1368,6 @@ async function fetchReplay(
     return new Response(JSON.stringify({ error: 'replay not found' }), {
       status: 404,
       headers: JSON_NO_STORE_HEADERS,
-    });
-  }
-
-  if (wildcardIfNoneMatch) {
-    return new Response(null, {
-      status: 304,
-      headers: {
-        ...CORS_HEADERS,
-        ...SECURITY_HEADERS,
-        'Cache-Control': 'public, max-age=300',
-        ETag: etag,
-      },
     });
   }
 
@@ -1401,6 +1430,9 @@ async function fetchReplayRaw(
     });
   }
 
+  const limited = checkReplayReadLimit(req, requestId, headOnly);
+  if (limited) return limited;
+
   if (!REPLAY_ID_RE.test(id)) {
     return new Response(headOnly ? null : JSON.stringify({ error: 'invalid replay id' }), {
       status: 400,
@@ -1419,18 +1451,9 @@ async function fetchReplayRaw(
   } as const;
 
   const ifNoneMatch = req.headers.get('if-none-match');
-  if (ifNoneMatchMatches(ifNoneMatch, etag)) {
-    return new Response(null, {
-      status: 304,
-      headers: {
-        ...CORS_HEADERS,
-        ...SECURITY_HEADERS,
-        'Cache-Control': 'public, max-age=300',
-        ETag: etag,
-      },
-    });
+  if (ifNoneMatchMatches(ifNoneMatch, etag) || hasWildcardIfNoneMatch(ifNoneMatch)) {
+    return conditionalNotModifiedIfExists(db, id, etag, requestId, headOnly);
   }
-  const wildcardIfNoneMatch = hasWildcardIfNoneMatch(ifNoneMatch);
 
   if (headOnly) {
     let headRow: { id: string; encoding?: unknown } | undefined;
@@ -1447,17 +1470,6 @@ async function fetchReplayRaw(
       return new Response(null, {
         status: 404,
         headers: JSON_NO_STORE_HEADERS,
-      });
-    }
-    if (wildcardIfNoneMatch) {
-      return new Response(null, {
-        status: 304,
-        headers: {
-          ...CORS_HEADERS,
-          ...SECURITY_HEADERS,
-          'Cache-Control': 'public, max-age=300',
-          ETag: etag,
-        },
       });
     }
     return new Response(null, {
@@ -1488,18 +1500,6 @@ async function fetchReplayRaw(
     return new Response(JSON.stringify({ error: 'replay not found' }), {
       status: 404,
       headers: JSON_NO_STORE_HEADERS,
-    });
-  }
-
-  if (wildcardIfNoneMatch) {
-    return new Response(null, {
-      status: 304,
-      headers: {
-        ...CORS_HEADERS,
-        ...SECURITY_HEADERS,
-        'Cache-Control': 'public, max-age=300',
-        ETag: etag,
-      },
     });
   }
 
@@ -1535,14 +1535,28 @@ interface ReplayMetaRow {
   mode: string | null;
 }
 
-const REPLAY_META_SELECT = `SELECT id, created_at, title, views,
+/**
+ * Prefer materialized `0006_replay_list_columns.sql` columns so `/replays/:id/meta`
+ * never parses full frame arrays; fall back to `json_extract` pre-`0006`.
+ */
+const REPLAY_META_SELECTS = [
+  `SELECT id, created_at, title, views,
+  CASE WHEN size_bytes > 0 THEN size_bytes ELSE LENGTH(CAST(payload AS BLOB)) END AS byte_length,
+  ${REPLAY_ENCODING_SQL},
+  hands_count,
+  max_faan,
+  mode
+FROM replays
+WHERE id = ?`,
+  `SELECT id, created_at, title, views,
   CASE WHEN size_bytes > 0 THEN size_bytes ELSE LENGTH(CAST(payload AS BLOB)) END AS byte_length,
   ${REPLAY_ENCODING_SQL},
   ${REPLAY_HANDS_COUNT_SQL} AS hands_count,
   ${REPLAY_MAX_FAAN_SQL} AS max_faan,
   ${REPLAY_MODE_SQL} AS mode
 FROM replays
-WHERE id = ?`;
+WHERE id = ?`,
+] as const;
 
 async function fetchReplayMeta(
   req: Request,
@@ -1559,6 +1573,9 @@ async function fetchReplayMeta(
     });
   }
 
+  const limited = checkReplayReadLimit(req, requestId, headOnly);
+  if (limited) return limited;
+
   if (!REPLAY_ID_RE.test(id)) {
     return new Response(headOnly ? null : JSON.stringify({ error: 'invalid replay id' }), {
       status: 400,
@@ -1568,7 +1585,9 @@ async function fetchReplayMeta(
 
   let row: ReplayMetaRow | undefined;
   try {
-    row = await findReplay<ReplayMetaRow>(db, REPLAY_META_SELECT, id);
+    row = await withNewestSchema(REPLAY_META_SELECTS, (sql) =>
+      findReplay<ReplayMetaRow>(db, sql, id),
+    );
   } catch (e) {
     logEvent('error', 'replay_meta_error', { requestId, id, error: String(e) });
     return new Response(headOnly ? null : JSON.stringify({ error: 'failed to load replay meta' }), {
