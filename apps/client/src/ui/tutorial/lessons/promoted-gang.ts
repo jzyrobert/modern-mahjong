@@ -223,6 +223,26 @@ export const promotedGangLesson: Lesson = {
       completedWhen: (state) => (state.discards[0]?.length ?? 0) >= 2,
     },
     {
+      id: 'watch-bots',
+      caption: {
+        title: {
+          en: 'Watch the bots play',
+          'zh-HK': '看電腦打牌',
+          'zh-Hans': '看电脑打牌',
+        },
+        body: {
+          en: "The other seats take their turns. Once play loops back to you, you'll draw the fourth copy of the face you peng'd.",
+          'zh-HK': '電腦輪流打牌。等他們打完一圈輪回你，你就會摸到剛才碰的第四隻牌。',
+          'zh-Hans': '电脑轮流打牌。等他们打完一圈轮回你，你就会摸到刚才碰的第四张牌。',
+        },
+      },
+      targetId: 'shared-discards',
+      // Wait for all three bots to finish their turns before prompting
+      // the user to draw so production 3 s bot pacing does not show a
+      // premature "bots are done" caption.
+      completedWhen: (state) => state.phase === 'turn' && state.turn === 0 && !state.hasDrawn,
+    },
+    {
       id: 'draw',
       caption: {
         title: {
