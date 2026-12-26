@@ -357,7 +357,7 @@ feature agent's.
   `_helpers-three-table.ts`) and balanced across all four CI shards in
   `playwright.config.ts`.
 - Legacy specs pin `classic` in `e2e/_helpers.ts` and keep running,
-  including Wave 4–35 feature specs (`wave45-features.spec.ts`,
+  including Wave 4–36 feature specs (`wave45-features.spec.ts`,
   `wave17-features.spec.ts`, `wave19-features.spec.ts`,
   `wave22-features.spec.ts`, `wave26-features.spec.ts`,
   `wave29-features.spec.ts`, `wave32-features.spec.ts` &
@@ -369,7 +369,8 @@ feature agent's.
   `wave16-features.spec.ts`, `wave21-features.spec.ts`,
   `wave25-features.spec.ts`, `wave28-features.spec.ts` &
   `wave31-features.spec.ts` in `shard-3`, `wave910-features.spec.ts`,
-  `wave18-features.spec.ts` & `wave23-features.spec.ts` in `shard-4`),
+  `wave18-features.spec.ts`, `wave23-features.spec.ts` &
+  `wave36-features.spec.ts` in `shard-4`),
   plus 3D tutorial regression coverage in `wave13-features.spec.ts`
   (`shard-1`), `wave16-features.spec.ts` (`shard-3`), and
   `wave35-features.spec.ts` (`shard-2`). Default

@@ -59,14 +59,18 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   the solo client transport; owns versioned snapshot / restore
   (`snapshotVersion: 1` via `migrateMatchSessionSnapshot`), `resetMatch`,
   clean spectator↔seat transitions, mid-claim `leave`/`detachConnection`
-  stand-in resolution, alarm clock-skew & post-hibernation idempotency,
+  stand-in resolution, claim soft-floor enforcement under stand-in/early
+  alarms (`pending.deadlineMs`), alarm clock-skew & post-hibernation idempotency,
   single-projection multi-spectator
   broadcast fanout (guarded by 20-spectator perf benchmark in
   `test/stress.test.ts`), cross-package replay analysis fidelity
   (`test/replay-fidelity.test.ts`), and host `transferHost`/`kickSeat`
   (with `revokedTokens` persistence).
 - `apps/server` — partyserver Durable Object on Cloudflare; thin shell
-  around `MatchSession`.
+  around `MatchSession` with single-slot hibernation alarm reconciliation
+  (`reconcileAlarm`) + persisted `sessionAlarmDeadline`/recorded D1 dedup keys,
+  deleted-replay stale-`304` checks, 120/min per-IP replay read rate limiting,
+  and materialized `0006` metadata queries.
 - `apps/client` — Expo Router + Metro app (web + native). On web with
   WebGL2, `Match.tsx` defaults to the Three.js 3D shell
   (`src/three/table/Table3DShell.tsx`) and `SpectatorView` renders on
@@ -75,8 +79,10 @@ Hong Kong mahjong client + server, monorepo via pnpm workspaces.
   (`src/i18n/`: `en` / `zh-HK` / `zh-Hans` + Cantonese/Mandarin claim
   terminology — `zh-HK` defaults to Cantonese with sticky
   `terminologyOverridden` persistence), active-match leave confirmation
-  (`ConfirmLeaveMatchModal` / `activeMatch.ts` across `Lobby`, `MobileLobby`,
-  `app/index.tsx`, `app/match.tsx`), single-row `<700px` landscape classic
+  (`useConfirmLeaveMatch` / `ConfirmLeaveMatchModal` / `activeMatch.ts` across
+  every lobby entry point in `Lobby` & `MobileLobby`, clearing stale
+  `?join=`/`?spectate=` on Stay; plus `app/index.tsx` & `app/match.tsx`),
+  single-row `<700px` landscape classic
   14-tile hand fit (`src/ui/handFit.ts`, `Hand.tsx`, `LandscapeShell.tsx`),
   post-restart tutorial coach-mark settle guard (`src/ui/tutorial/session.ts`,
   `chromeRects.ts`, `useChromeRects.ts`, `useTargetTracking.ts`), and opt-in
@@ -595,13 +601,23 @@ short edge is near the breakpoint and the keyboard opens.
   default + explicit override persistence, active-match leave confirmation —
   `shard-2`), `apps/client/e2e/wave35-features.spec.ts` (`<700px` landscape
   single-row classic 14-tile hand fit & 3D tutorial post-restart card settle —
-  `shard-2`), and `apps/client/e2e/hermetic-lobby-summary.spec.ts` (default
+  `shard-2`), `apps/client/e2e/wave36-features.spec.ts` (Stay clears stale
+  `?join=`/`?spectate=` while preserving safe params so Resume match works,
+  plus confirm-leave guards across all web lobby entry points — `shard-4`),
+  and `apps/client/e2e/hermetic-lobby-summary.spec.ts` (default
   external worker route stubs, LIFO overrides & local bypass — `shard-1`). Lighthouse CI checks the routes listed in
   `apps/client/lighthouserc.json`. `.github/dependabot.yml` guards Expo
   SDK 54 compatibility by ignoring major bumps of Expo/React/Babel
   packages, and minor bumps of those the SDK pins to a minor version.
   `apps/client/src/ci.test.ts` covers that list, the `ci-ok` gate and the
   shell scripts of the Android workflows.
+
+- **Native LAN server (`expo-lan-server`)**: Android `LanServerModule.kt`
+  uses Android 14+ (API 34+) `serviceInfo.hostAddresses` with IPv4-first /
+  bracketed scope-stripped IPv6 mDNS resolution, caps inbound WebSocket frames
+  at 64 KiB (`MAX_WS_MESSAGE_BYTES`), enforces an atomic 32-socket cap
+  (`MAX_LAN_SOCKETS`) with paired `pingThreads` cleanup, and throws
+  `Exceptions.ReactContextLost()` if `appContext.reactContext` is null.
 
 ## Three.js render layer (`apps/client/src/three/`)
 
