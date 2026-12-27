@@ -74,9 +74,11 @@ describe('tenpaiPreviewHelpers', () => {
 
   it('formats per-wait status strings clearly', () => {
     const m = MATCH_MESSAGES.en;
-    expect(formatWaitStatus(qualifying, 3, m)).toBe('3 left · Ron 3番 / Tsumo 4番');
+    expect(formatWaitStatus(qualifying, 3, m)).toBe(
+      '3 left · Discard win 3 faan · Self-draw 4 faan',
+    );
     expect(formatWaitStatus(blockedAndDead, 3, m)).toBe(
-      '0 left (dead) · Ron 1番 / Tsumo 2番 · Below 3番 min',
+      '0 left (dead) · Discard win 1 faan · Self-draw 2 faan · Below 3 faan minimum',
     );
   });
 

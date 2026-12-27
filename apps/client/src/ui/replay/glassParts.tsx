@@ -25,7 +25,7 @@ export const MICRO = {
   letterSpacing: 1,
 } as const;
 
-/** Colour of the event dot per event class (the paper rail's border hues, lifted for glass). */
+/** Event categories share their colors between the history and ticker. */
 const EVENT_DOT: Record<EventKindBucket, string> = {
   gang: '#c78be6',
   claim: MENU.goldHi,

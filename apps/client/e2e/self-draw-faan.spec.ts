@@ -89,7 +89,7 @@ test('self-draw button is visible at faanMin threshold and hidden below it', asy
 
   // At threshold (3 >= 3): self-draw CTA is present.
   await injectWinningTurn(3, true);
-  await expect(page.getByRole('button', { name: 'Declare win (tsumo, 3 faan)' })).toBeVisible({
+  await expect(page.getByRole('button', { name: 'Declare win (3 faan)' })).toBeVisible({
     timeout: 5_000,
   });
 

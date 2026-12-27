@@ -377,10 +377,7 @@ export function Match() {
             }
           : null;
     return (
-      // Outer cream View extends the background past the bottom
-      // safe-area inset (Android software nav, iOS home indicator)
-      // so scrolling doesn't reveal the Stack's default content
-      // background as a stripe. Same pattern as `MobileShell`.
+      // Carry the page surface under the phone's bottom safe area.
       <View style={{ flex: 1, backgroundColor: MENU.void0 }}>
         <SafeAreaView style={{ flex: 1, backgroundColor: MENU.void0 }}>
           <View

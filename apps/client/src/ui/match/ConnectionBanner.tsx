@@ -3,6 +3,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
 import { BACKOFF_MAX_RETRIES } from '../../net/reconnect-backoff';
 import type { TransportStatus } from '../../net/transport';
+import { MENU } from '../menu/palette';
 import { useRefusal } from '../useRefusal';
 import { GLASS_SHEET } from './sheetTheme';
 
@@ -135,7 +136,7 @@ function BannerButton({
         borderRadius: 999,
         borderWidth: 1,
         borderColor: quiet ? G.text : 'transparent',
-        backgroundColor: quiet ? 'transparent' : pressed ? '#c99a4c' : G.gold,
+        backgroundColor: quiet ? 'transparent' : pressed ? MENU.goldPressed : G.gold,
         opacity: quiet && pressed ? 0.6 : 1,
       })}
     >

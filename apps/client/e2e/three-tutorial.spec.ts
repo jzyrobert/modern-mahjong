@@ -1013,7 +1013,7 @@ test.describe('3D coach-marks: tsumo button ring (phone)', () => {
     await expect(page.getByText('Winning a hand')).toBeVisible({ timeout: 15_000 });
     await page.getByTestId('tutorial-next').click();
     await expect(page.getByText("You're already winning!")).toBeVisible();
-    const button = page.getByRole('button', { name: /^Declare win \(tsumo/ });
+    const button = page.getByRole('button', { name: /^Declare win \(/ });
     await expect(button).toBeVisible();
     const halo = page.getByTestId('tutorial-halo');
     await expect
@@ -1062,7 +1062,7 @@ test.describe('3D coach-marks: tsumo button ring (desktop)', () => {
     await expect(page.getByText('Winning a hand')).toBeVisible({ timeout: 15_000 });
     await page.getByTestId('tutorial-next').click();
     await expect(page.getByText("You're already winning!")).toBeVisible();
-    const button = page.getByRole('button', { name: /^Declare win \(tsumo/ });
+    const button = page.getByRole('button', { name: /^Declare win \(/ });
     await expect(button).toBeVisible();
     const tiles = await ownHandTileBoxes(page);
     expect(tiles.length).toBeGreaterThan(0);

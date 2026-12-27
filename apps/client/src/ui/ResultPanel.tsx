@@ -108,9 +108,7 @@ export function ResultPanel({
   const winnerName = r.kind === 'win' ? nameOf(r.winner) : null;
   const winnerTitle = winnerName === null ? t.youWin : `${winnerName} ${t.winsSuffix}`;
   const wonBy =
-    r.kind === 'win'
-      ? m.wonBy(r.faan, { selfDraw: r.selfDraw, from: nameOf(r.from) }, 'glass')
-      : null;
+    r.kind === 'win' ? m.wonBy(r.faan, { selfDraw: r.selfDraw, from: nameOf(r.from) }) : null;
 
   const panelProps = {
     ref: panelRef,
@@ -241,7 +239,7 @@ export function ResultPanel({
               marginLeft: 'auto',
             }}
           >
-            {m.nextDealer(nameOf(dealerForNext), 'glass')}
+            {m.nextDealer(nameOf(dealerForNext))}
           </Text>
         )}
       </View>

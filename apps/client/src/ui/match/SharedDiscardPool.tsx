@@ -4,7 +4,6 @@ import { ScrollView, Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { tileName } from '../../i18n/tiles';
 import { type LobbyState, nameForSeat, useGame } from '../../state/game';
-import { CAPTION_ON_FELT } from '../colors';
 import { MENU } from '../menu/palette';
 import { Tile } from '../Tile';
 import { TouchTarget } from '../TouchTarget';
@@ -198,7 +197,7 @@ function PlayerView({
                 fontFamily: 'Noto Serif TC',
                 fontSize: 13,
                 fontWeight: '700',
-                color: CAPTION_ON_FELT,
+                color: MENU.captionOnFelt,
               }}
             >
               {WIND_GLYPH[wind]}

@@ -22,6 +22,7 @@ export const MENU = {
   jadeHi: '#28624B',
   gold: '#D8A85A',
   goldHi: '#E7BC72',
+  goldPressed: '#C99A4C',
   goldInk: '#241E14',
   /** Gold for small meta text (lesson numerals) — ≥ 4.5:1 on glass. */
   goldMuted: 'rgba(216,168,90,0.85)',
@@ -35,6 +36,8 @@ export const MENU = {
   successHi: '#88E5B5',
   successTint: 'rgba(58,160,102,0.16)',
   ivory: '#F5EFE0',
+  /** Small labels placed directly on a felt skin. */
+  captionOnFelt: 'rgba(255,255,255,0.90)',
   glassBg: 'rgba(12,25,21,0.88)',
   glassQuiet: 'rgba(12,25,21,0.78)',
   glassSolid: 'rgba(11,21,18,0.95)',

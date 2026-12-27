@@ -167,7 +167,7 @@ export interface FocusRects {
   /** The descendant that ends the band (`focus.through`), or `null`. */
   through: HaloRect | null;
   /** The target's first element child — its content box without the
-   *  wrapper's outer margin — so the band starts at the panel's paper
+   *  wrapper's outer margin — so the band starts at the panel's edge
    *  rather than 16 px of margin above it. */
   from: HaloRect | null;
 }

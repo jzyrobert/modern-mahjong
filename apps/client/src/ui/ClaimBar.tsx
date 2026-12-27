@@ -53,7 +53,7 @@ const CLAIM_GLASS = {
 const GLASS_BTN = {
   primary: {
     bg: G.gold,
-    pressed: '#c99a4c',
+    pressed: MENU.goldPressed,
     fg: G.goldInk,
     border: 'rgba(255,235,190,0.55)',
   },

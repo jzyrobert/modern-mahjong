@@ -235,9 +235,7 @@ test('the player hears about the win and the gangs they can declare', async () =
   listen();
   await vi.advanceTimersByTimeAsync(QUIET_MS);
   await play({ t: 'draw', seat: 0 });
-  expect(said.at(-1)).toMatch(
-    /^You drew 9 pin\. You can choose: Declare win \(tsumo, \d+ faan\)\.$/,
-  );
+  expect(said.at(-1)).toMatch(/^You drew 9 pin\. You can choose: Declare win \(\d+ faan\)\.$/);
 });
 
 test('a gang names its tile, unless it is hidden from the player', async () => {

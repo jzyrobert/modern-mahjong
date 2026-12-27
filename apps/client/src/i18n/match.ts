@@ -188,7 +188,7 @@ const EN = {
   yourSeat: 'Your seat',
   seatWind: (wind: Wind) => `${WIND_GLYPH[wind]} ${EN.wind[wind]}`,
   waitingOn: 'Tenpai · waiting on',
-  belowMin: (faan: number) => `Below ${faan}番 min`,
+  belowMin: (faan: number) => `Below ${faan} faan minimum`,
   tilesInWall: (count: number) => `${count} tiles remaining in wall`,
   tilesInDeadWall: (count: number) => `${count} tiles in the dead wall`,
   tilesLeft: (count: number) => `${count} left`,
@@ -207,8 +207,8 @@ const EN = {
   sort: { suit: 'Suit', num: 'Number', manual: 'Manual' },
   sortBy: (order: string) => `Sort by ${order}`,
   sortCycle: (order: string) => `Sort mode: ${order}. Tap to cycle.`,
-  declareWin: 'Declare win (tsumo)',
-  declareWinFaan: (faan: number) => `Declare win (tsumo, ${faan} faan)`,
+  declareWin: 'Declare win (self-draw)',
+  declareWinFaan: (faan: number) => `Declare win (${faan} faan)`,
   declareGang: ({ label }: ClaimTerm) => `Declare ${label.toLowerCase()}`,
   promoteGang: ({ label }: ClaimTerm) => `Promote ${label.toLowerCase()}`,
   withTile: (action: string, tile: string) => `${action} (${tile})`,
@@ -299,23 +299,18 @@ const EN = {
   youWin: 'You win',
   wins: (name: string) => `${name} wins`,
   winTitle: (who: string, faan: number) => `${who} — ${faan} faan`,
-  selfDraw: 'Self-draw (tsumo)',
+  selfDraw: 'Self-draw',
   discardedBy: (name: string | null) => `Discarded by ${name ?? 'you'}`,
   total: 'Total',
   baseHandOnly: 'No bonus patterns — base hand only.',
   wallEmpty: 'Wall empty',
   drawnGame: 'Drawn game',
   drawnGameWallEmpty: 'Drawn game (wall empty)',
-  wonBy: (faan: number, how: WonHow, card: 'glass' | 'paper') => {
-    const via = how.selfDraw ? 'self-draw 自摸' : null;
-    return card === 'glass'
-      ? `${faan} faan · ${via ?? `ron from ${how.from ?? 'you'}`}`
-      : `${faan} faan (${via ?? `from ${how.from ?? 'you'}`})`;
-  },
+  wonBy: (faan: number, how: WonHow) =>
+    `${faan} faan · ${how.selfDraw ? 'Self-draw' : EN.discardedBy(how.from)}`,
   wonInBrief: (name: string, faan: number, selfDraw: boolean) =>
-    `${name} ${selfDraw ? 'tsumo' : 'ron'} · ${faan} faan`,
-  nextDealer: (name: string | null, card: 'glass' | 'paper') =>
-    `Next dealer${card === 'glass' ? ' ·' : ':'} ${name ?? 'you'}`,
+    `${name} · ${selfDraw ? 'Self-draw' : 'Discard win'} · ${faan} faan`,
+  nextDealer: (name: string | null) => `Next dealer · ${name ?? 'you'}`,
   saveReplay: 'Save replay',
   save: 'SAVE',
   saved: 'SAVED',
@@ -378,7 +373,8 @@ const EN = {
 
   // Ready-hand preview
   copiesLeft: (copies: number) => (copies === 0 ? '0 left (dead)' : `${copies} left`),
-  offDiscardOrDraw: (discard: number, draw: number) => `Ron ${discard}番 / Tsumo ${draw}番`,
+  offDiscardOrDraw: (discard: number, draw: number) =>
+    `Discard win ${discard} faan · Self-draw ${draw} faan`,
 
   // Tile reference and fullscreen
   tileSetNotes:

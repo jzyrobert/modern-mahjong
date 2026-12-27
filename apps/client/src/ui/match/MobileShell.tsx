@@ -113,10 +113,7 @@ interface MobileShellProps {
  * The chrome row + scroll body + bottom band live inside the
  * orientation-specific shells. The outer felt-coloured `View` wraps
  * the SafeAreaView here so the background extends beneath the
- * safe-area inset; without it, on Android Chrome the area below the
- * URL-bar's retract zone shows the Stack's default cream
- * `contentStyle` through, which reads as a stripe of "white"
- * beneath the felt.
+ * safe-area inset, including the extra space when the URL bar retracts.
  */
 export function MobileShell(props: MobileShellProps) {
   const {
