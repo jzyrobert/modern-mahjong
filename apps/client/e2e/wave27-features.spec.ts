@@ -1,5 +1,36 @@
 import { expect, test } from './_helpers';
 
+test('calculator separates shape, self-draw and discard eligibility at three faan', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('/calculator?h=123m456p789s45s88p&min=3');
+  const notation = page.getByTestId('calculator-notation-input');
+  const waits = page.getByTestId('calculator-mode-waiting');
+  await expect(waits.getByText('4 left · Self-draw only', { exact: true })).toHaveCount(2);
+  await expect(waits.getByText('Discard win 2 · Self-draw 3', { exact: true })).toHaveCount(2);
+
+  await notation.fill('[345s]123m456p45s88p');
+  await expect(page.getByTestId('calculator-tenpai-grade')).toHaveText('Below min faan · 0/7');
+  await expect(waits.getByText(/left · Below min faan/)).toHaveCount(2);
+
+  // Two East winds qualify. The two eights complete the shape but miss the minimum.
+  await notation.fill('123m456p789sEE88p9p');
+  const odds = page.getByTestId('calculator-draw-prob');
+  await expect(odds).toContainText('1.6% · 2/122');
+  await expect(odds.getByText('2 left · Below min faan')).toBeVisible();
+  await expect(page.getByRole('radio', { name: /Only some qualify/ })).toBeChecked();
+
+  await notation.fill('[789s][456p][123m]45mEE9p');
+  await page.getByRole('radio', { name: /Below min faan/ }).click();
+  await expect(odds).toContainText('0.0% · 0/122');
+  await expect(odds.getByText('Win', { exact: true })).toHaveCount(0);
+  await expect(odds.getByText(/left · Below min faan/)).toHaveCount(2);
+  for (const card of await odds.getByTestId(/^scoring-wait-/).all()) {
+    expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+});
+
 /**
  * End-to-end coverage for Wave 27 user-facing features (PR #558):
  *   1. `/calculator` Tenpai Quality Grade badge (`calculator-tenpai-grade`):

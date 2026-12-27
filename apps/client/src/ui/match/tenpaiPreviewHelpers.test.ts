@@ -3,12 +3,14 @@ import { describe, expect, it } from 'vitest';
 import { getMessages } from '../../i18n';
 import { MATCH_MESSAGES } from '../../i18n/match';
 import {
+  countWaitOptions,
   formatTenpaiGradeBadge,
   formatTenpaiGradeLabel,
   formatWaitStatus,
   getTenpaiGradePalette,
   resolveTenpaiCallout,
   summarizeTenpaiWaits,
+  waitLimitLabel,
 } from './tenpaiPreviewHelpers';
 
 describe('tenpaiPreviewHelpers', () => {
@@ -47,6 +49,27 @@ describe('tenpaiPreviewHelpers', () => {
       hasBlockedWait: true,
       hasDeadWait: true,
     });
+  });
+
+  it('counts each qualifying copy once and distinguishes the two win methods', () => {
+    const drawOnly = { ...qualifying, ronFaan: 2, tsumoFaan: 3 };
+    const blocked = { ...blockedAndDead, remainingCopies: 4 };
+    expect(countWaitOptions([qualifying, drawOnly, blocked, blockedAndDead], 3)).toEqual({
+      unseen: 10,
+      qualifying: 6,
+      selfDraw: 6,
+      onDiscard: 3,
+    });
+    for (const locale of ['en', 'zh-HK', 'zh-Hans'] as const) {
+      const t = getMessages(locale);
+      expect(waitLimitLabel([blockedAndDead], 3, t)).toBe(t.tenpaiDead);
+      expect(waitLimitLabel([qualifying], 3, t)).toBeNull();
+      expect(waitLimitLabel([drawOnly], 3, t)).toBe(t.tenpaiSelfDrawOnly);
+      expect(waitLimitLabel([drawOnly], 0, t)).toBeNull();
+      expect(waitLimitLabel([blocked], 3, t)).toBe(t.calcBelowMinFaan);
+      expect(waitLimitLabel([drawOnly, blocked], 3, t)).toBe(t.tenpaiRestricted);
+      expect(waitLimitLabel([drawOnly, qualifying], 3, t)).toBe(t.tenpaiMixedMethods);
+    }
   });
 
   it('formats per-wait status strings clearly', () => {

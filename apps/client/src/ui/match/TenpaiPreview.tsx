@@ -24,6 +24,7 @@ import {
   getTenpaiGradePalette,
   resolveTenpaiCallout,
   summarizeTenpaiWaits,
+  waitLimitLabel,
 } from './tenpaiPreviewHelpers';
 import { formatWaitShapeBadge } from './waitShapeLabels';
 
@@ -213,11 +214,7 @@ export function TenpaiPreview({ open, onClose, state, seat }: TenpaiPreviewProps
                         color: dead ? '#eb8f80' : blocked ? '#f0b27a' : '#6dd19c',
                       }}
                     >
-                      {dead
-                        ? t.tenpaiDead
-                        : blocked
-                          ? m.belowMin(state.rules.faanMin)
-                          : t.tenpaiQualifies}
+                      {waitLimitLabel([entry], state.rules.faanMin, t) ?? t.tenpaiQualifies}
                     </Text>
                   </View>
                   <Text style={[TYPE.small, { color: G.text2 }]}>

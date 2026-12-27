@@ -1,5 +1,6 @@
 import {
   analyzeDiscardDecision,
+  type DiscardAnalysis,
   type DiscardOutcomeSimulation,
   simulateDiscardOutcome,
 } from './analysis.js';
@@ -7,7 +8,7 @@ import { suggestYakuTargets, type YakuTarget } from './coaching.js';
 import { decomposeWinningHand, type WinningHandDecomposition } from './decomposition.js';
 import type { Meld } from './hand.js';
 import { removeFirstFace } from './hand.js';
-import { ALL_FACES, type DiscardScore, ukeire, waitTiles } from './heuristic.js';
+import { ALL_FACES, ukeire, waitTiles } from './heuristic.js';
 import { formatHandNotation } from './notation.js';
 import {
   classifyWaitShape,
@@ -129,7 +130,7 @@ export interface CustomHandDiscardResult {
   isWinning: false;
   shanten: number;
   bestDiscards: Tile[];
-  ranked: DiscardScore[];
+  ranked: DiscardAnalysis['ranked'];
   yakuTargets: YakuTarget[];
   /** Percentage (`0..100`, 1 decimal) of drawing an improving/winning tile after `bestDiscards[0]`. */
   nextDrawImprovePct?: number;

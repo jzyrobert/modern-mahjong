@@ -207,6 +207,24 @@ describe('evaluateCustomHand — Hand Calculator / Scoring Sandbox', () => {
     expect(strict.at(-1)).toEqual(['1p', 5]);
   });
 
+  it('retains both scores even for ready discards demoted by the minimum', () => {
+    const after9p = (hand: string, faanMin: 0 | 3) => {
+      const { concealed, melds } = mustParse(hand);
+      const res = evaluateCustomHand({ concealed, melds, rules: { faanMin } });
+      if (res.mode !== 'discard') throw new Error(`expected discard advice, got ${res.mode}`);
+      return res.ranked.find((c) => tileLabel(c.tile) === '9p')?.waitBreakdown;
+    };
+    expect(after9p('123m456p789s45s88p9p', 0)).toBeUndefined();
+    expect(after9p('123m456p789s45s88p9p', 3)).toMatchObject([
+      { remainingCopies: 4, ronFaan: 2, tsumoFaan: 3, meetsFaanMin: true },
+      { remainingCopies: 4, ronFaan: 2, tsumoFaan: 3, meetsFaanMin: true },
+    ]);
+    expect(after9p('[789s][456p][123m]45mEE9p', 3)).toMatchObject([
+      { remainingCopies: 3, meetsFaanMin: false },
+      { remainingCopies: 4, meetsFaanMin: false },
+    ]);
+  });
+
   it('reports both a middle wait and a pair wait on the same winning tile', () => {
     const res = evaluateCustomHand({ concealed: mustParse('1234567892225m').concealed });
     if (res.mode !== 'waiting') throw new Error(`expected waits, got ${res.mode}`);

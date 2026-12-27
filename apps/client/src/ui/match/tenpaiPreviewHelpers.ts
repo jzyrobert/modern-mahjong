@@ -2,6 +2,37 @@ import type { TenpaiGrade, TenpaiQualityGrade, TenpaiWaitEntry } from '@mahjong/
 import type { MessageCatalog } from '../../i18n';
 import type { MatchMessages } from '../../i18n/match';
 
+/** A copy may be drawable, claimable, both, or neither. Count it only once in the total. */
+export function countWaitOptions(waits: readonly TenpaiWaitEntry[], minimum: number) {
+  let unseen = 0;
+  let qualifying = 0;
+  let selfDraw = 0;
+  let onDiscard = 0;
+  for (const w of waits) {
+    unseen += w.remainingCopies;
+    if (w.tsumoFaan >= minimum) selfDraw += w.remainingCopies;
+    if (w.ronFaan >= minimum) onDiscard += w.remainingCopies;
+    if (Math.max(w.tsumoFaan, w.ronFaan) >= minimum) qualifying += w.remainingCopies;
+  }
+  return { unseen, qualifying, selfDraw, onDiscard };
+}
+
+/** Use the same short label on a single wait or a proposed discard's entire wait list. */
+export function waitLimitLabel(
+  waits: readonly TenpaiWaitEntry[],
+  minimum: number,
+  t: MessageCatalog,
+): string | null {
+  const { unseen, qualifying, selfDraw, onDiscard } = countWaitOptions(waits, minimum);
+  if (!unseen) return t.tenpaiDead;
+  if (!qualifying) return t.calcBelowMinFaan;
+  if (qualifying < unseen) return t.tenpaiRestricted;
+  if (!onDiscard) return t.tenpaiSelfDrawOnly;
+  if (!selfDraw) return t.tenpaiDiscardOnly;
+  if (selfDraw < unseen || onDiscard < unseen) return t.tenpaiMixedMethods;
+  return null;
+}
+
 export interface TenpaiSummary {
   totalLiveCopies: number;
   maxRonFaan: number;
@@ -112,6 +143,9 @@ export function formatTenpaiGradeLabel(grade: TenpaiGrade, t: MessageCatalog): s
 
 /** Concise badge copy combining grade label + live outs count (e.g. `Strong · 8 live`). */
 export function formatTenpaiGradeBadge(info: TenpaiQualityGrade, t: MessageCatalog): string {
+  if (info.totalLiveCopies > 0 && info.scorableLiveCopies === 0) {
+    return `${t.calcBelowMinFaan} · 0/${info.totalLiveCopies}`;
+  }
   const outs =
     info.scorableLiveCopies < info.totalLiveCopies && info.totalLiveCopies > 0
       ? `${info.scorableLiveCopies}/${info.totalLiveCopies}`

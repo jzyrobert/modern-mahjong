@@ -417,6 +417,13 @@ export interface MessageCatalog {
   calcYakuTargetsLabel: string;
   calcMeetsMinFaan: string;
   calcBelowMinFaan: string;
+  tenpaiSelfDrawOnly: string;
+  tenpaiDiscardOnly: string;
+  tenpaiRestricted: string;
+  tenpaiMixedMethods: string;
+  calcShapeWaits: string;
+  calcWinningDraw: string;
+  calcWinningDrawHint: string;
   calcPayoutLabel: string;
   calcNoWaitsHint: string;
   calcUkeireUnit: string;
@@ -977,6 +984,14 @@ const EN: MessageCatalog = {
   calcYakuTargetsLabel: 'Scoring paths',
   calcMeetsMinFaan: 'Meets min faan',
   calcBelowMinFaan: 'Below min faan',
+  tenpaiSelfDrawOnly: 'Self-draw only',
+  tenpaiDiscardOnly: 'Discard win only',
+  tenpaiRestricted: 'Only some qualify',
+  tenpaiMixedMethods: 'Win method varies',
+  calcShapeWaits: 'Tiles that complete the hand',
+  calcWinningDraw: 'Winning self-draw',
+  calcWinningDrawHint:
+    'Only unseen copies that reach the minimum on a self-draw count towards these odds.',
   calcPayoutLabel: 'Winner payout',
   calcNoWaitsHint:
     'Shanten counts the steps to a ready hand. At 0, one more tile can complete your hand.',
@@ -1506,6 +1521,13 @@ const ZH_HK: MessageCatalog = {
   calcYakuTargetsLabel: '可攻番種方向',
   calcMeetsMinFaan: '達起糊番數',
   calcBelowMinFaan: '未達起糊番數',
+  tenpaiSelfDrawOnly: '只可自摸',
+  tenpaiDiscardOnly: '只可食出銃',
+  tenpaiRestricted: '部分符合起糊',
+  tenpaiMixedMethods: '糊牌方式視乎牌面',
+  calcShapeWaits: '能完成牌型的牌',
+  calcWinningDraw: '自摸食糊機會',
+  calcWinningDrawHint: '此機會只計算自摸時能達到起糊番數的未見牌。',
   calcPayoutLabel: '勝方得分',
   calcNoWaitsHint: '向聽數表示距離叫糊還有幾步。0 向聽即已叫糊，只差一隻牌就可以完成牌型。',
   calcUkeireUnit: '隻進張',
@@ -2029,6 +2051,13 @@ const ZH_HANS: MessageCatalog = {
   calcYakuTargetsLabel: '目标番种',
   calcMeetsMinFaan: '达到起和番',
   calcBelowMinFaan: '未达起和番',
+  tenpaiSelfDrawOnly: '仅可自摸',
+  tenpaiDiscardOnly: '只能和他人打出的牌',
+  tenpaiRestricted: '部分符合起和',
+  tenpaiMixedMethods: '和牌方式视牌而定',
+  calcShapeWaits: '能完成牌型的牌',
+  calcWinningDraw: '自摸和牌概率',
+  calcWinningDrawHint: '此概率只计算自摸时能达到起和番数的未见牌。',
   calcPayoutLabel: '胜方得分',
   calcNoWaitsHint: '向听数表示距离听牌还有几步。0 向听即已听牌，只差一张牌就可以完成牌型。',
   calcUkeireUnit: '张进张',

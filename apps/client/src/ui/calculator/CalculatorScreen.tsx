@@ -28,7 +28,13 @@ import { tileCode, tileName } from '../../i18n/tiles';
 import { faanLimitNote } from '../faanLimit';
 import { Main } from '../Main';
 import { formatYakuTargets } from '../match/coachingHelpers';
-import { formatTenpaiGradeBadge, getTenpaiGradePalette } from '../match/tenpaiPreviewHelpers';
+import { ScoringWaits } from '../match/ScoringWaits';
+import {
+  countWaitOptions,
+  formatTenpaiGradeBadge,
+  getTenpaiGradePalette,
+  waitLimitLabel,
+} from '../match/tenpaiPreviewHelpers';
 import { formatWaitShapeBadge } from '../match/waitShapeLabels';
 import { BackButton } from '../menu/BackButton';
 import { GlassCard } from '../menu/GlassCard';
@@ -177,6 +183,15 @@ export function CalculatorScreen() {
   const improvements = activeDiscardOutcome?.improvingFaces ?? [];
   const liveDraws = improvements.filter((item) => item.remainingCopies > 0);
   const exhausted = improvements.filter((item) => item.remainingCopies === 0);
+  // In tenpai, a tile can complete the shape without winning on a draw. The engine
+  // has already scored both methods when ranking discards under a minimum.
+  const scoredWaits = activeDiscardCandidate?.waitBreakdown;
+  const drawCount = scoredWaits
+    ? countWaitOptions(scoredWaits, ctx.faanMin).selfDraw
+    : (activeDiscardOutcome?.totalImprovingCopies ?? 0);
+  const drawPercent = activeDiscardOutcome?.totalUnseenTiles
+    ? (100 * drawCount) / activeDiscardOutcome.totalUnseenTiles
+    : 0;
 
   const parsed = 'parsed' in evaluation ? evaluation.parsed : undefined;
   const concealed = parsed?.concealed ?? EMPTY_TILES;
@@ -890,41 +905,14 @@ export function CalculatorScreen() {
 
           {evaluation.result.waitBreakdown.length > 0 ? (
             <View style={{ gap: 6 }}>
-              <Text style={TYPE.label}>{t.calcWaitsLabel}</Text>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                {evaluation.result.waitBreakdown.map((w) => (
-                  <View
-                    key={faceKey(w.face)}
-                    style={{
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      gap: 8,
-                      paddingHorizontal: 10,
-                      paddingVertical: 6,
-                      borderRadius: 12,
-                      borderWidth: 1,
-                      borderColor: MENU.hairline,
-                      backgroundColor: MENU.fill,
-                    }}
-                  >
-                    <Tile tile={w.face} width={28} height={38} />
-                    <View style={{ gap: 2 }}>
-                      <Text style={{ fontSize: 12, fontWeight: '800', color: MENU.text }}>
-                        {`${t.calcRon} ${w.ronFaan} · ${t.calcSelfDraw} ${w.tsumoFaan}`}
-                      </Text>
-                      <Text style={[TYPE.small, { color: MENU.text3 }]}>
-                        {`${w.remainingCopies} ${t.tenpaiLeftSuffix}`}
-                      </Text>
-                    </View>
-                  </View>
-                ))}
-              </View>
+              <Text style={TYPE.label}>
+                {ctx.faanMin
+                  ? `${t.calcShapeWaits} · ${t.calcFaanMin} ${ctx.faanMin}`
+                  : t.calcWaitsLabel}
+              </Text>
+              <ScoringWaits waits={evaluation.result.waitBreakdown} minimum={ctx.faanMin} />
             </View>
-          ) : (
-            <Text style={TYPE.small}>
-              {effectiveCount < 13 ? t.calcEmptyResult : t.calcNoWaitsHint}
-            </Text>
-          )}
+          ) : null}
 
           {evaluation.result.upgrades && evaluation.result.upgrades.length > 0 ? (
             <HandUpgradesSection
@@ -998,6 +986,14 @@ export function CalculatorScreen() {
             >
               {discardCandidates.map((cand) => {
                 const fk = faceKey(cand.tile);
+                const limit = cand.waitBreakdown
+                  ? waitLimitLabel(cand.waitBreakdown, ctx.faanMin, t)
+                  : cand.shanten === 0 && cand.ukeire === 0
+                    ? t.tenpaiDead
+                    : null;
+                const distance =
+                  cand.shanten === 0 ? t.calcTenpaiLabel : `${t.calcShantenLabel} ${cand.shanten}`;
+                const copies = `${cand.ukeire} ${t.calcUkeireUnit}`;
                 const isSelected =
                   activeDiscardCandidate !== null && faceKey(activeDiscardCandidate.tile) === fk;
                 return (
@@ -1005,6 +1001,9 @@ export function CalculatorScreen() {
                     key={fk}
                     testID={`calculator-discard-option-${fk}`}
                     accessibilityRole="radio"
+                    accessibilityLabel={[tileName(cand.tile, locale), distance, copies, limit]
+                      .filter(Boolean)
+                      .join(' · ')}
                     accessibilityState={{ checked: isSelected, selected: isSelected }}
                     aria-checked={isSelected}
                     onPress={() => setSelectedDiscardFace(fk)}
@@ -1033,13 +1032,12 @@ export function CalculatorScreen() {
                           color: isSelected ? MENU.goldHi : MENU.text,
                         }}
                       >
-                        {cand.shanten === 0
-                          ? t.calcTenpaiLabel
-                          : `${t.calcShantenLabel} ${cand.shanten}`}
+                        {distance}
                       </Text>
-                      <Text style={[TYPE.small, { color: MENU.text2 }]}>
-                        {`${cand.ukeire} ${t.calcUkeireUnit}`}
-                      </Text>
+                      <Text style={[TYPE.small, { color: MENU.text2 }]}>{copies}</Text>
+                      {limit ? (
+                        <Text style={[TYPE.small, { color: MENU.goldHi }]}>{limit}</Text>
+                      ) : null}
                     </View>
                   </Pressable>
                 );
@@ -1071,13 +1069,15 @@ export function CalculatorScreen() {
                 <View
                   style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}
                 >
-                  <Text style={TYPE.label}>{t.calcNextDrawProbTitle}</Text>
+                  <Text style={TYPE.label}>
+                    {scoredWaits ? t.calcWinningDraw : t.calcNextDrawProbTitle}
+                  </Text>
                   <Text style={[TYPE.small, { color: MENU.text2 }]}>
                     {`${t.calcWhatIfDiscardPrefix} ${tileCode(activeDiscardOutcome.discardTile, locale)}`}
                   </Text>
                 </View>
                 <Pill tone="gold">
-                  {`${activeDiscardOutcome.improvePct.toFixed(1)}% · ${activeDiscardOutcome.totalImprovingCopies}/${activeDiscardOutcome.totalUnseenTiles}`}
+                  {`${drawPercent.toFixed(1)}% · ${drawCount}/${activeDiscardOutcome.totalUnseenTiles}`}
                 </Pill>
               </View>
 
@@ -1092,16 +1092,20 @@ export function CalculatorScreen() {
                 <View
                   style={{
                     height: 5,
-                    width: `${Math.max(0, Math.min(100, activeDiscardOutcome.improvePct))}%`,
+                    width: `${Math.max(0, Math.min(100, drawPercent))}%`,
                     borderRadius: 999,
                     backgroundColor: MENU.goldHi,
                   }}
                 />
               </View>
 
-              <Text style={[TYPE.small, { color: MENU.text3 }]}>{t.calcLiveDrawsHint}</Text>
+              <Text style={[TYPE.small, { color: MENU.text3 }]}>
+                {scoredWaits ? t.calcWinningDrawHint : t.calcLiveDrawsHint}
+              </Text>
 
-              {liveDraws.length > 0 ? (
+              {scoredWaits ? (
+                <ScoringWaits waits={scoredWaits} minimum={ctx.faanMin} />
+              ) : liveDraws.length > 0 ? (
                 <View style={{ gap: 6 }}>
                   <Text style={[TYPE.small, { fontWeight: '700', color: MENU.text2 }]}>
                     {t.calcImprovingDrawsLabel}
@@ -1147,7 +1151,7 @@ export function CalculatorScreen() {
                   </View>
                 </View>
               ) : null}
-              {exhausted.length > 0 ? (
+              {!scoredWaits && exhausted.length > 0 ? (
                 <Text testID="calculator-exhausted" style={[TYPE.small, { color: MENU.text2 }]}>
                   {exhausted.map((item) => tileCode(item.face, locale)).join(' · ')} ·{' '}
                   {t.tenpaiDead}

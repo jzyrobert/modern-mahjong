@@ -23,6 +23,7 @@ import {
 import { claimAnswerBetween, recordedSeats } from './replay-frames.js';
 import {
   classifyWaitShape,
+  type TenpaiWaitEntry,
   tenpaiWaitBreakdown,
   type WaitShapeInfo,
   type WaitShapeKind,
@@ -68,8 +69,8 @@ export interface DiscardAnalysis {
   actualDiscard: Tile;
   /** All distinct tile faces tied for the best discard (lowest shanten, highest live ukeire). */
   bestDiscards: Tile[];
-  /** Full discard ranking with live-copy ukeire populated for competitive & actual candidates. */
-  ranked: DiscardScore[];
+  /** Full rankings also retain the waits already scored for the minimum-faan check. */
+  ranked: (DiscardScore & { waitBreakdown?: TenpaiWaitEntry[] })[];
   actualScore: DiscardScore;
   bestScore: DiscardScore;
   /** 1-indexed rank of `actualDiscard` (ties for optimal share rank 1). */
@@ -195,7 +196,7 @@ export function analyzeDiscardDecision(
   const visible = collectPublicVisibleTiles(state, seat);
   const discardCounts = buildDiscardCounts(state);
 
-  const ranked = rankDiscards({
+  const ranked: DiscardAnalysis['ranked'] = rankDiscards({
     ...options,
     hand,
     exposedMelds,
@@ -221,7 +222,9 @@ export function analyzeDiscardDecision(
       if (r.shanten === 0 && r.ukeire > 0) {
         anyTenpai = true;
         const postHand = removeFirstFace(hand, r.tile);
-        const qualifies = hasQualifyingLiveTenpaiWait(state, seat, postHand, r.tile);
+        const waits = waitsAfterDiscard(state, seat, postHand, r.tile);
+        if (options.fullRanking) r.waitBreakdown = waits;
+        const qualifies = waits.some(isQualifyingLiveWait);
         tenpaiQualifies.set(faceKey(r.tile), qualifies);
         if (qualifies) anyQualifyingTenpai = true;
         else anyUnscorableTenpai = true;
@@ -483,7 +486,7 @@ export function compareDiscardCandidates(
       sh === 0
         ? state.rules.faanMin === 0
           ? uk > 0
-          : hasQualifyingLiveTenpaiWait(state, seat, remaining, tile)
+          : waitsAfterDiscard(state, seat, remaining, tile).some(isQualifyingLiveWait)
         : null;
     return {
       tile,
@@ -2264,19 +2267,22 @@ function claimsMatch(a: Claim, b: Claim): boolean {
   return true;
 }
 
-function hasQualifyingLiveTenpaiWait(
+function isQualifyingLiveWait(w: TenpaiWaitEntry): boolean {
+  return w.remainingCopies > 0 && w.meetsFaanMin;
+}
+
+function waitsAfterDiscard(
   state: GameState,
   seat: Seat,
   postHand: readonly Tile[],
   discardedTile: Tile,
-): boolean {
+): TenpaiWaitEntry[] {
   const previewState: GameState = {
     ...state,
     hands: { ...state.hands, [seat]: [...postHand] },
     discards: { ...state.discards, [seat]: [...state.discards[seat], discardedTile] },
   };
-  const waits = tenpaiWaitBreakdown(previewState, seat);
-  return waits.some((w) => w.remainingCopies > 0 && w.meetsFaanMin);
+  return tenpaiWaitBreakdown(previewState, seat);
 }
 
 function compareFaanAwareDiscardScore(
