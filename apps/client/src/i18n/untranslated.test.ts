@@ -77,6 +77,11 @@ const OTHER_FILES = fs
 
 const SAME_IN_EVERY_LANGUAGE: [file: RegExp, text: RegExp, reason: string][] = [
   [/^ui\/menu\/LobbyHeader|\+html/, /^Modern Mahjong$/, 'the name of the app'],
+  [
+    /^\.\.\/app\/\+html\.tsx$/,
+    /^(Modern Mahjong: [Pp]lay Hong Kong [Mm]ahjong [Ff]ree [Oo]nline|Play Hong Kong mahjong free in your browser with a 3D table\. Practise against bots, learn with the tutorial, or play online with friends\. No download or account\.|Needs JavaScript to run\.|How to play|Scoring \(faan\) table|Board game|Web browser|Game|Offer|USD)$/,
+    'static SSR HTML shell SEO metadata, schema.org literals, and noscript fallback',
+  ],
   [/^ui\/menu\/useLanHost/, /^Modern Mahjong host$/, 'the name a phone announces on its network'],
   [/Lobby\.tsx$|JoinLanModal/, /^ABCDE$/, 'a sample match code'],
   [

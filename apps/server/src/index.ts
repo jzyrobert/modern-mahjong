@@ -636,9 +636,15 @@ async function handleRequest(
     const partyUrl = new URL(req.url);
     partyUrl.pathname = `/parties/match-room/${roomCode}`;
     partyUrl.search = '';
+    const partyReq = new Request(partyUrl, req);
+    // Supply the validated room code for runtimes (e.g. local Wrangler 3 /
+    // older workerd) that do not populate `ctx.id.name`, and strip any
+    // untrusted client-supplied `x-partykit-props` before partyserver decodes it.
+    partyReq.headers.set('x-partykit-room', roomCode);
+    partyReq.headers.delete('x-partykit-props');
     try {
       return (
-        (await routePartykitRequest(new Request(partyUrl, req), partyEnv)) ??
+        (await routePartykitRequest(partyReq, partyEnv)) ??
         new Response('Not found', { status: 404 })
       );
     } catch (e) {

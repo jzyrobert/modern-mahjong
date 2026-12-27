@@ -170,6 +170,20 @@ export class MatchRoom extends Server {
     }
   }
 
+  /**
+   * Bootstrap the room name via `setName()` on runtimes that do not yet
+   * populate `ctx.id.name` (e.g. local Wrangler 3 / older workerd), so the
+   * `__ps_name` fallback is persisted in DO storage and survives hibernation.
+   * Modern runtimes with `ctx.id.name` bypass this completely.
+   */
+  override async fetch(request: Request): Promise<Response> {
+    if (!this.ctx?.id?.name && this.code === null) {
+      const room = request.headers.get('x-partykit-room');
+      if (room) await this.setName(room);
+    }
+    return super.fetch(request);
+  }
+
   override async onStart(): Promise<void> {
     this.hibernationWakes += 1;
     if (this.code) this.session.setExpectedMatchCode(this.code);
@@ -397,7 +411,9 @@ export class MatchRoom extends Server {
 
   /** Rooms stored before their code was still carry it on every hibernated socket. */
   private codeFromSockets(): string | null {
-    for (const conn of this.getConnections()) return conn.server;
+    for (const conn of this.getConnections()) {
+      if (conn.server) return conn.server;
+    }
     return null;
   }
 
