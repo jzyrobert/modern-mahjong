@@ -11,6 +11,20 @@ interface IconProps {
   color?: string;
 }
 
+export function FullscreenIcon({ size = 16, color = 'currentColor' }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"
+        stroke={color}
+        strokeWidth={2.3}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
+
 export function GlobeIcon({ size = 20, color = 'currentColor' }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
@@ -206,12 +220,26 @@ export function UserIcon({ size = 14, color = 'currentColor' }: IconProps) {
 export function SettingsIcon({ size = 16, color = 'currentColor' }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <Circle cx={12} cy={12} r={3.2} stroke={color} strokeWidth={2.2} />
       <Path
-        d="M12 2.5v2.4M12 19.1v2.4M4.9 4.9l1.7 1.7M17.4 17.4l1.7 1.7M2.5 12h2.4M19.1 12h2.4M4.9 19.1l1.7-1.7M17.4 6.6l1.7-1.7"
+        d="M10 2h4l.6 2.4 2 .9L19 4l2.3 3.8-2 1.8.3 2.4-.3 2.4 2 1.8L19 20l-2.4-1.3-2 .9L14 22h-4l-.6-2.4-2-.9L5 20l-2.3-3.8 2-1.8-.3-2.4.3-2.4-2-1.8L5 4l2.4 1.3 2-.9Z"
         stroke={color}
-        strokeWidth={2.2}
+        strokeWidth={1.9}
+        strokeLinejoin="round"
+      />
+      <Circle cx={12} cy={12} r={3.4} stroke={color} strokeWidth={2} />
+    </Svg>
+  );
+}
+
+export function EditIcon({ size = 16, color = 'currentColor' }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M4 15 16 3a2 2 0 0 1 3 0l2 2a2 2 0 0 1 0 3L9 20l-6 1zM14 5l5 5"
+        stroke={color}
+        strokeWidth={2}
         strokeLinecap="round"
+        strokeLinejoin="round"
       />
     </Svg>
   );

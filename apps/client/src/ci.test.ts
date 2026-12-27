@@ -312,18 +312,45 @@ esac`,
 
     describe('android-lan-host-smoke.sh', () => {
       /** Hosts from a phone lobby. The guest runs `guest`, and then exits with its status. */
-      function smoke(hosting: string, guest = 'echo "Still connected"', wakefulness = 'Awake') {
+      function smoke(
+        hosting: string,
+        guest = 'echo "Still connected"',
+        wakefulness = 'Awake',
+        saved?: 'lifecycle' | 'personal',
+      ) {
+        const prompt = 'Leave current match?';
         device({
           'LAN / offline': 'Host LAN match',
-          'Host LAN match': hosting,
+          'Host LAN match': saved ? prompt : hosting,
+          [prompt]: hosting,
           [hosting]: 'Play vs bots',
         });
         writeFileSync(join(dir, 'wakefulness'), `mWakefulness=${wakefulness}`);
         fake('node', `echo "$*" > "$DIR/guest"; ${guest}`);
         return run(
-          script('android-lan-host-smoke.sh').replace('"Leave" "Leave"', '"Leave" "Lobby"'),
+          // The fake can display one label per screen, so tap each screen's
+          // title in place of the button beside it.
+          script('android-lan-host-smoke.sh')
+            .replace('"Leave" "Leave"', '"Leave" "Lobby"')
+            .replace('"Leave match" "Leave match"', '"Leave match" "Leave current match[?]"'),
+          saved === 'lifecycle' ? ['--after-lifecycle'] : [],
         );
       }
+
+      test('leaves the saved lifecycle hand and still requires a working guest connection', () => {
+        const { status, stdout } = smoke('Lobby', undefined, undefined, 'lifecycle');
+        expect(stdout).toContain("tap 'Leave match'");
+        expect(stdout).toContain('LAN host smoke OK');
+        expect(status).toBe(0);
+      });
+
+      test('does not abandon an existing hand in a standalone smoke run', () => {
+        const { status, stdout } = smoke('Lobby', undefined, undefined, 'personal');
+        expect(status).toBe(1);
+        expect(stdout).toContain('Leave it manually');
+        expect(stdout).not.toContain("tap 'Leave match'");
+        expect(existsSync(join(dir, 'guest'))).toBe(false);
+      });
 
       test('hosts from the collapsed LAN row and passes when the guest stays', () => {
         const { status, stdout } = smoke('Lobby');

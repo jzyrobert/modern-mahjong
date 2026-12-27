@@ -92,4 +92,16 @@ const JSON_LD = JSON.stringify({
 
 const backgroundCss = `
 html, body { background-color: ${MENU.void0}; }
+/* A light ring with an ink edge stays visible over felt, ivory tiles and gold actions. */
+:is(button, a, input, textarea, [role="button"], [role="radio"], [role="checkbox"], [role="switch"], [role="tab"]):focus-visible {
+  outline: 2px solid ${MENU.goldHi};
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px ${MENU.void0}, 0 0 0 5px ${MENU.void0} !important;
+}
+@media (forced-colors: active) {
+  :focus-visible { outline: 2px solid Highlight !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  button, a, [role="button"], [role="radio"], [role="switch"] { transition: none !important; }
+}
 `;

@@ -5,8 +5,8 @@ import { useI18n } from '../../i18n';
 import { STEPS } from '../learn/course';
 import { formatLearnCtaContext } from '../learn/courseFinishHelpers';
 import { useCourseProgress } from '../learn/progress';
-import { TutorialIcon } from './icons';
-import { GlassButton, GoldButton } from './MenuButtons';
+import { ChevronRightIcon, TutorialIcon } from './icons';
+import { GlassButton } from './MenuButtons';
 import { CONTROL_WEIGHT, HOVER_TRANSITION, MENU, TYPE } from './theme';
 import { useMenuOccluder } from './useMenuOccluder';
 
@@ -39,11 +39,7 @@ function MiniTileMark({ size = 16 }: { size?: number }) {
   );
 }
 
-/**
- * Primary beginner-course CTA (`testID="learn-mahjong"`). Always 48 px tall
- * with a 12 px radius, graduation-cap icon, and gold fill; flips to
- * "Continue learning" once the learner has started.
- */
+/** Keep the next course step and its context together in one target. */
 export function LearnMahjongCta({
   compact = false,
   showContext = true,
@@ -59,31 +55,43 @@ export function LearnMahjongCta({
   const label = started ? t.learnCtaContinue : t.learnCtaStart;
   const context = formatLearnCtaContext(completed.length, STEPS.length, started, t);
 
+  const [hovered, setHovered] = useState(false);
+  const occluder = useMenuOccluder('solid');
+
   return (
-    <View style={{ gap: compact ? 4 : 6 }}>
-      <GoldButton
-        size="lg"
-        full
-        testID="learn-mahjong"
-        accessibilityLabel={label}
-        icon={<TutorialIcon size={18} color={MENU.goldInk} />}
-        onPress={() => router.push('/learn')}
-        occlude
-      >
-        {label}
-      </GoldButton>
-      {showContext ? (
-        <Text
-          style={[
-            TYPE.small,
-            { color: MENU.text2 },
-            compact ? { fontSize: 11, lineHeight: 15 } : null,
-          ]}
-        >
-          {context}
+    <Pressable
+      ref={occluder.ref}
+      onLayout={occluder.onLayout}
+      testID="learn-mahjong"
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityHint={showContext ? context : undefined}
+      onPress={() => router.push('/learn')}
+      onHoverIn={() => setHovered(true)}
+      onHoverOut={() => setHovered(false)}
+      style={({ pressed }) => ({
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: compact ? 9 : 12,
+        paddingHorizontal: compact ? 12 : 14,
+        paddingVertical: 10,
+        borderRadius: 12,
+        minHeight: 48,
+        backgroundColor: pressed ? MENU.jadeHi : '#17392E',
+        borderWidth: 1,
+        borderColor: hovered ? MENU.goldEdge : MENU.hairline,
+        ...HOVER_TRANSITION,
+      })}
+    >
+      <TutorialIcon size={20} color={MENU.goldHi} />
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={[TYPE.sans, { color: MENU.text, fontSize: 15, fontWeight: '700' }]}>
+          {label}
         </Text>
-      ) : null}
-    </View>
+        {showContext ? <Text style={[TYPE.small, { color: MENU.text2 }]}>{context}</Text> : null}
+      </View>
+      <ChevronRightIcon color={MENU.goldHi} />
+    </Pressable>
   );
 }
 

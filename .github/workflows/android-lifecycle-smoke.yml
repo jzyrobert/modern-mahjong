@@ -129,7 +129,7 @@ jobs:
           disable-animations: true
           script: |
             bash apps/client/scripts/android-lifecycle-smoke.sh
-            bash apps/client/scripts/android-lan-host-smoke.sh
+            bash apps/client/scripts/android-lan-host-smoke.sh --after-lifecycle
 
       - name: Upload smoke screenshots, UI dumps + logs
         if: always()

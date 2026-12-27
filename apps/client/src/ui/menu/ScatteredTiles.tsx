@@ -24,19 +24,9 @@ type Backs = Record<ViewportClass, ScatteredTile[]>;
  *  the title block, the fan (`heroAnchor`) and the card stack so
  *  nothing peeks out from behind the hand or blurs through a card. */
 const MENU_BACKS: Backs = {
-  portrait: [
-    { fx: 0.06, fy: 0.165, rot: -16, size: 0.9, opacity: 0.3 },
-    { fx: 0.9, fy: 0.175, rot: 14, size: 0.8, opacity: 0.26 },
-    { fx: 0.92, fy: 0.29, rot: -9, size: 0.95, opacity: 0.22 },
-  ],
-  // Landscape: title column + fan on the left, cards from x ≈ 0.32 down
-  // to y ≈ 0.76, credits bottom-right — the backs live in the strip
-  // under the cards, left of the credits.
-  'landscape-phone': [
-    { fx: 0.05, fy: 0.86, rot: -14, size: 0.9, opacity: 0.24 },
-    { fx: 0.4, fy: 0.8, rot: 8, size: 0.85, opacity: 0.22 },
-    { fx: 0.6, fy: 0.85, rot: -6, size: 0.75, opacity: 0.18 },
-  ],
+  // The heading and fan occupy the full width of their phone column.
+  portrait: [],
+  'landscape-phone': [],
   wide: [
     { fx: 0.08, fy: 0.16, rot: -16, size: 0.9, opacity: 0.32 },
     { fx: 0.88, fy: 0.12, rot: 14, size: 0.8, opacity: 0.26 },

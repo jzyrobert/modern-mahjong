@@ -47,6 +47,19 @@ config.resolver.unstable_conditionNames = ['module', 'browser', 'require'];
 
 const defaultResolver = config.resolver.resolveRequest;
 config.resolver.resolveRequest = (context, moduleName, platform) => {
+  // RN 0.81.6 embeds the React 19.1.4 renderer and aborts at startup on
+  // any other patch. Route *every* native import (including JSX runtimes)
+  // to that one copy. Web and static rendering keep the React DOM pair.
+  if (
+    (platform === 'android' || platform === 'ios') &&
+    (moduleName === 'react' || moduleName.startsWith('react/'))
+  ) {
+    return context.resolveRequest(
+      context,
+      moduleName.replace(/^react/, '@mahjong/native-react'),
+      platform,
+    );
+  }
   // Strip `.js` from any relative import. The workspace TS packages
   // (`@mahjong/game-logic` etc.) author imports with the `.js`
   // suffix Node's ESM resolver requires at runtime, but Metro is

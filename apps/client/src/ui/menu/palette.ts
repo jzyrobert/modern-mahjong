@@ -25,6 +25,8 @@ export const MENU = {
   hairlineSoft: 'rgba(245,239,224,0.07)',
   fill: 'rgba(245,239,224,0.05)',
   fillHi: 'rgba(245,239,224,0.09)',
+  jade: '#215440',
+  jadeHi: '#28624B',
   gold: '#D8A85A',
   goldHi: '#E7BC72',
   goldInk: '#241E14',

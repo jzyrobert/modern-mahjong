@@ -2,19 +2,19 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
-  Platform,
   Pressable,
   Modal as RNModal,
   Text,
   useWindowDimensions,
   View,
-  type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../i18n';
 import { COLORS as SHARED_COLORS } from './colors';
 import { DialogCard, DialogScrim } from './DialogScrim';
 import { SHEET_MAX_FRAC, sheetMaxHeightFrac } from './match/sheetLayout';
+import { GLASS_SHEET } from './match/sheetTheme';
+import { MENU } from './menu/palette';
 import { useReducedMotion } from './tutorial/useReducedMotion';
 import { useDismissLayer } from './useDismissLayer';
 
@@ -44,9 +44,7 @@ interface ModalProps {
   placement?: 'center' | 'bottom' | 'right';
   /**
    * Chrome theme. `'paper'` (default) is the cream dialog the classic
-   * sheets were designed on. `'glass'` is the dark frosted panel of the
-   * 3D render layer's HUD language (blurred backdrop on web, a denser
-   * tint on native where `backdrop-filter` doesn't exist).
+   * sheets were designed on. `'glass'` is the solid jade panel used by the menus and 3D HUD.
    */
   variant?: 'paper' | 'glass';
 }
@@ -59,12 +57,11 @@ const COLORS = {
   // backdrop-filter blur.
   scrim: 'rgba(20,15,10,0.55)',
   glassScrim: 'rgba(4,8,6,0.5)',
-  // Dense enough that muted text (0.56 white) clears 4.5:1 even when the
-  // blurred backdrop is a bright felt.
-  glassBg: Platform.OS === 'web' ? 'rgba(14,20,17,0.76)' : 'rgba(14,20,17,0.94)',
-  glassBorder: 'rgba(255,255,255,0.12)',
-  glassText: 'rgba(255,255,255,0.92)',
-  glassText2: 'rgba(255,255,255,0.62)',
+  // The animated wrapper can isolate backdrop-filter. Keep the underlying
+  // lobby labels and replay controls illegible even when blur is unavailable.
+  glassBg: MENU.voidMid,
+  glassBorder: MENU.hairline,
+  glassText: GLASS_SHEET.text,
 };
 
 /**
@@ -144,16 +141,6 @@ function useGlassPresence(
   }, [open, enabled, reduce]);
   return { visible, progress };
 }
-
-// `backdrop-filter` isn't in RN's style typings but react-native-web
-// forwards it verbatim; native ignores the spread entirely.
-const WEB_BLUR: ViewStyle | null =
-  Platform.OS === 'web'
-    ? ({
-        backdropFilter: 'blur(16px) saturate(140%)',
-        WebkitBackdropFilter: 'blur(16px) saturate(140%)',
-      } as unknown as ViewStyle)
-    : null;
 
 /**
  * Cream-paper (or dark-glass) dialog over an ink scrim, title row with
@@ -284,7 +271,6 @@ export function Modal({
               flexShrink: 1,
               ...(isRight && { height: '100%' }),
               backgroundColor: glass ? COLORS.glassBg : COLORS.paperHi,
-              ...(glass && WEB_BLUR),
               borderTopLeftRadius: 16,
               borderTopRightRadius: isRight ? 0 : 16,
               borderBottomLeftRadius: isBottom ? 0 : 16,
@@ -318,15 +304,18 @@ export function Modal({
                 flexDirection: 'row',
                 alignItems: 'center',
                 justifyContent: 'space-between',
+                gap: 12,
                 paddingHorizontal: 18,
                 paddingVertical: glass ? 12 : 14,
                 paddingTop: isRight ? Math.max(glass ? 12 : 14, insets.top) : glass ? 12 : 14,
                 borderBottomWidth: 1,
-                borderColor: glass ? 'rgba(255,255,255,0.08)' : COLORS.hairline,
+                borderColor: glass ? MENU.hairlineSoft : COLORS.hairline,
               }}
             >
               <Text
+                accessibilityRole="header"
                 style={{
+                  flexShrink: 1,
                   fontSize: glass ? 17 : 16,
                   fontWeight: glass ? '800' : '900',
                   letterSpacing: glass ? -0.3 : 0,

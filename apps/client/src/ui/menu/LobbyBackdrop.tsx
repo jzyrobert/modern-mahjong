@@ -54,6 +54,10 @@ export function LobbyBackdrop({
       testID={use3d ? 'lobby-backdrop-3d' : 'lobby-backdrop-classic'}
       style={{
         position: 'absolute',
+        // The gradient extends below the viewport for the retracting URL bar.
+        // Keep this paint out of document overflow so focus and window scrolling
+        // cannot shift the whole app past the bottom of its own scroll views.
+        ...webStyle({ position: 'fixed' }),
         top: 0,
         left: 0,
         right: 0,

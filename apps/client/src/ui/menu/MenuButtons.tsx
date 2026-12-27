@@ -108,6 +108,7 @@ export function GoldButton({
         style={[
           TYPE.sans,
           {
+            flexShrink: 1,
             color: disabled ? MENU.text2 : MENU.goldInk,
             fontWeight: CONTROL_WEIGHT,
             fontSize: p.font,
@@ -122,7 +123,7 @@ export function GoldButton({
   );
 }
 
-/** Secondary — glass fill with a gold-tinted 1 px border. */
+/** Secondary actions. Jade gives the main action in a group more weight. */
 export function GlassButton({
   children,
   onPress,
@@ -133,7 +134,8 @@ export function GlassButton({
   testID,
   icon,
   style,
-}: ButtonProps) {
+  tone = 'glass',
+}: ButtonProps & { tone?: 'glass' | 'jade' }) {
   const p = PAD[size];
   const [hovered, hoverProps] = useHover();
   return (
@@ -146,7 +148,8 @@ export function GlassButton({
       testID={testID}
       {...hoverProps}
       style={({ pressed }) => ({
-        backgroundColor: pressed ? MENU.fillHi : MENU.fill,
+        backgroundColor:
+          tone === 'jade' ? (pressed ? MENU.jadeHi : MENU.jade) : pressed ? MENU.fillHi : MENU.fill,
         borderWidth: 1,
         borderColor: hovered && !disabled ? MENU.goldEdge : MENU.hairline,
         borderRadius: 12,
@@ -167,7 +170,13 @@ export function GlassButton({
       <Text
         style={[
           TYPE.sans,
-          { color: MENU.text, fontWeight: CONTROL_WEIGHT, fontSize: p.font, textAlign: 'center' },
+          {
+            flexShrink: 1,
+            color: MENU.text,
+            fontWeight: CONTROL_WEIGHT,
+            fontSize: p.font,
+            textAlign: 'center',
+          },
         ]}
       >
         {children}
@@ -220,6 +229,7 @@ interface MenuTextFieldProps {
   label: string;
   value: string;
   onChangeText: (v: string) => void;
+  onSubmitEditing?: () => void;
   placeholder?: string;
   mono?: boolean;
   maxLength?: number;
@@ -238,6 +248,7 @@ export function MenuTextField({
   label,
   value,
   onChangeText,
+  onSubmitEditing,
   placeholder,
   mono = false,
   maxLength,
@@ -257,6 +268,8 @@ export function MenuTextField({
       <TextInput
         value={value}
         onChangeText={onChangeText}
+        onSubmitEditing={onSubmitEditing}
+        returnKeyType={onSubmitEditing ? 'go' : 'done'}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
         placeholder={placeholder}
@@ -273,11 +286,11 @@ export function MenuTextField({
           paddingHorizontal: 12,
           minHeight: compact ? 40 : 44,
           backgroundColor: focused ? 'rgba(216,168,90,0.06)' : MENU.fill,
-          fontSize: mono ? 16 : 14,
+          fontSize: mono || Platform.OS === 'web' ? 16 : 14,
           fontWeight: '600',
           fontStyle: monoEmpty ? 'italic' : 'normal',
           color: MENU.text,
-          letterSpacing: mono && !monoEmpty ? 4 : 0,
+          letterSpacing: mono && !monoEmpty ? (compact ? 2 : 4) : 0,
           ...(mono ? TYPE.mono : TYPE.sans),
           ...(focused ? { boxShadow: '0px 0px 0px 3px rgba(216,168,90,0.18)' } : {}),
         }}

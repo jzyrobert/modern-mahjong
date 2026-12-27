@@ -4,6 +4,7 @@ import { useI18n } from '../i18n';
 import { useTutorial } from '../state/tutorial';
 import { useRenderer } from '../three/renderer';
 import { COLORS } from './colors';
+import { FullscreenIcon } from './menu/icons';
 import { TouchTarget } from './TouchTarget';
 import { useIsLandscape } from './useOrientation';
 
@@ -96,7 +97,7 @@ export function FullscreenPrompt({ inline = false }: { inline?: boolean } = {}) 
   const [inFullscreen, setInFullscreen] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const tutorialShowing = useTutorial((s) => s.active !== null || s.justCompleted !== null);
-  const glass = useRenderer() === '3d';
+  const glass = useRenderer() === '3d' || inline;
   const claimed = useSyncExternalStore(subscribeClaims, readClaims, readNoClaims);
   // An inline host owns the prompt while mounted (see `claimInlinePrompt`).
   useEffect(() => (inline ? claimInlinePrompt() : undefined), [inline]);
@@ -148,7 +149,7 @@ export function FullscreenPrompt({ inline = false }: { inline?: boolean } = {}) 
         inline
           ? // In a header row: the two pills side by side, scrolling with
             // the page, so no card ever passes under them.
-            { flexDirection: 'row-reverse', alignItems: 'center', gap: 6 }
+            { flexDirection: 'row', alignItems: 'center', gap: 4 }
           : { position: 'absolute', top: 8, right: 8, zIndex: 1000, alignItems: 'flex-end' }
       }
     >
@@ -164,7 +165,8 @@ export function FullscreenPrompt({ inline = false }: { inline?: boolean } = {}) 
                 gap: 6,
                 paddingHorizontal: 12,
                 paddingVertical: 7,
-                borderRadius: 999,
+                borderRadius: inline ? 12 : 999,
+                ...(inline ? { minHeight: 44, paddingHorizontal: 9 } : {}),
                 backgroundColor: pressed ? GLASS_PROMPT.bgPressed : GLASS_PROMPT.bg,
                 borderWidth: 1,
                 borderColor: GLASS_PROMPT.border,
@@ -184,14 +186,11 @@ export function FullscreenPrompt({ inline = false }: { inline?: boolean } = {}) 
               }
         }
       >
-        <Text
-          style={{ fontSize: 13, fontWeight: '900', color: glass ? GLASS_PROMPT.gold : '#3a2c0d' }}
-        >
-          ⛶
-        </Text>
+        <FullscreenIcon size={inline ? 16 : 14} color={glass ? GLASS_PROMPT.gold : '#3a2c0d'} />
         <Text
           style={{
             fontSize: glass ? 10 : 9,
+            lineHeight: 14,
             fontWeight: glass ? '800' : '900',
             color: glass ? GLASS_PROMPT.fg : '#3a2c0d',
             letterSpacing: glass ? 1.6 : 0.5,
@@ -221,18 +220,28 @@ export function FullscreenPrompt({ inline = false }: { inline?: boolean } = {}) 
           borderWidth: glass ? 1 : 0,
           borderColor: glass ? 'rgba(255,255,255,0.12)' : 'transparent',
           borderRadius: glass ? 999 : 5,
+          ...(inline
+            ? {
+                width: 44,
+                height: 44,
+                alignItems: 'center',
+                justifyContent: 'center',
+                borderRadius: 12,
+              }
+            : {}),
         })}
       >
         <Text
           style={{
-            fontSize: glass ? 10 : 8,
+            fontSize: inline ? 16 : glass ? 10 : 8,
+            lineHeight: inline ? 20 : 14,
             fontWeight: '800',
             color: glass ? GLASS_PROMPT.dismissFg : COLORS.paper,
             letterSpacing: glass ? 1.2 : 0.5,
             textTransform: 'uppercase',
           }}
         >
-          {m.dismiss}
+          {inline ? '×' : m.dismiss}
         </Text>
       </TouchTarget>
     </View>

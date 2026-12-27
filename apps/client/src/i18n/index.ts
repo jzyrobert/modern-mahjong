@@ -60,7 +60,6 @@ export interface MessageCatalog {
   sameWifi: string;
   sameWifiNoAccounts: string;
   lanIntro: string;
-  lanIntroPhone: string;
   lanIntroGuest: string;
   lanOfflineHint: string;
   startingHost: string;
@@ -558,15 +557,15 @@ const EN: MessageCatalog = {
   pageNotFound: 'Page not found',
   pageNotFoundHint: 'There is nothing at this address. The link may be mistyped or out of date.',
   onlineMatch: 'Online match',
-  onlineSubtitle: 'Play with friends over the internet',
+  onlineSubtitle: 'Join a room or find a table',
   practiceVsBots: 'Practice vs bots',
-  practiceSubtitle: 'Single device · no connection',
+  practiceSubtitle: 'Offline · Three opponents',
   tutorial: 'Tutorial',
   lanOffline: 'LAN / offline',
-  lanSubtitle: 'Same-Wi-Fi matches',
+  lanSubtitle: 'Play on the same Wi-Fi',
   hostLeftNotice: 'The host left, so the match has ended.',
   replays: 'Replays',
-  replaysSubtitle: 'Watch saved matches with the scrubber',
+  replaysSubtitle: 'Step through past hands',
   joinMatch: 'Join match',
   createNewMatch: 'Create new match',
   browseOpenLobbies: 'Browse open lobbies',
@@ -582,28 +581,24 @@ const EN: MessageCatalog = {
   browse: 'Browse',
   inviteReady: (code) => `Invite ready for room ${code} — tap Join match to enter.`,
   inviteReadyShort: (code) => `Invite ready for room ${code} — tap Join match.`,
-  practiceIntro:
-    'Three opponents at varying skill. Runs entirely on this device — pick their skill in the lobby.',
-  threeBots: { lead: 'Three bots — ', comma: ', ', and: ', and ', end: '. Runs offline.' },
-  vsBotsOffline: 'vs bots · offline',
+  practiceIntro: 'Adjust each bot’s skill before you start.',
+  threeBots: { lead: '', comma: ' · ', and: ' · ', end: '' },
+  vsBotsOffline: 'Offline practice',
   sameWifi: 'Same Wi-Fi',
   sameWifiNoAccounts: 'Same Wi-Fi · no accounts',
   lanIntro:
-    'Four-player matches over local Wi-Fi. Host shares the URL; guests paste it into any browser on the same network.',
-  lanIntroPhone:
-    'Four-player matches over local Wi-Fi. Host shares a URL; guests paste it into any browser on the same network.',
-  lanIntroGuest:
-    'Paste the host’s URL to join a match on your Wi-Fi. Hosting needs the Android app.',
+    'Host from this device and share the address and match code with friends on your Wi-Fi.',
+  lanIntroGuest: 'Enter the host’s address and match code. The host needs the Android app.',
   lanOfflineHint: 'Works offline. No accounts. The match runs on the host’s phone.',
   startingHost: 'Starting host…',
   lanNoAddress: 'No LAN address found — are you on Wi-Fi?',
   lanStartFailed: (reason) => `Couldn't start the embedded server: ${reason}`,
   savedReplays: (replays) =>
     replays === 0
-      ? 'No replays yet. Hit "Save this match" from the in-match menu, or flip on auto-record.'
-      : `${replays} saved replay${replays === 1 ? '' : 's'}. Step through any past hand and see every player's tiles.`,
+      ? 'No replays yet. Choose “Save this match” during play or turn on auto-record.'
+      : `${replays} saved replay${replays === 1 ? '' : 's'}.`,
   appEyebrow: 'Hong Kong Mahjong',
-  appTagline: '136 tiles · play online with friends, on the same Wi-Fi, or against bots.',
+  appTagline: '136 tiles · Play with friends or practise solo',
   displayName: 'Display name',
   editDisplayName: 'Edit display name',
   doneEditingName: 'Done editing display name',
@@ -612,7 +607,7 @@ const EN: MessageCatalog = {
   soundCredit: (site) => `Sound by ${site}`,
   assetCredit: 'Procedural tiles & felt · CC0 assets only · open source',
   joinLanPick: "Pick a nearby host below, or paste the host's URL + match code manually.",
-  joinLanPaste: "Get the host's URL and match code from whoever's hosting, then paste them in.",
+  joinLanPaste: 'Enter the URL and match code shared by the host.',
   hostUrl: 'Host URL',
   nearbyHosts: 'NEARBY HOSTS',
   scanningHosts: 'Scanning the local network… nothing yet.',
@@ -831,8 +826,7 @@ const EN: MessageCatalog = {
   browseFilterFaan: 'Minimum faan filter',
   browseFilterLength: 'Match length filter',
   browseUnreachable: "Couldn't reach the lobby browser",
-  browseUnreachableHint:
-    'The server may be offline, or this build pre-dates the lobby browser feature. You can still join a match by entering its code directly.',
+  browseUnreachableHint: 'Refresh to try again, or enter a match code in the lobby.',
   browseLoading: 'Loading…',
   browseEmpty:
     'No open lobbies right now. Host your own from the Online card, or refresh in a moment.',
@@ -1122,14 +1116,13 @@ const ZH_HK: MessageCatalog = {
   browse: '瀏覽',
   inviteReady: (code) => `已收到房間 ${code} 的邀請，輕觸「加入對局」。`,
   inviteReadyShort: (code) => `已收到房間 ${code} 的邀請，輕觸「加入對局」。`,
-  practiceIntro: '與三個程度不同的電腦對戰，全程在這部裝置上運行。可在等候室選擇電腦程度。',
+  practiceIntro: '開局前可在等候室設定三位對手的程度。',
   threeBots: { lead: '三個電腦：', comma: '、', and: '和', end: '。離線也可以玩。' },
   vsBotsOffline: '對電腦 · 離線',
   sameWifi: '同一 Wi-Fi',
   sameWifiNoAccounts: '同一 Wi-Fi · 免註冊',
-  lanIntro: '四人經同一 Wi-Fi 對局。房主分享網址，朋友在同一網絡的任何瀏覽器貼上便可加入。',
-  lanIntroPhone: '四人經同一 Wi-Fi 對局。房主分享網址，朋友在同一網絡的任何瀏覽器貼上便可加入。',
-  lanIntroGuest: '貼上房主的網址，便可加入同一 Wi-Fi 的對局。建立房間需要使用 Android 應用程式。',
+  lanIntro: '在這部裝置建立房間，將網址及房號分享給同一 Wi-Fi 的朋友。',
+  lanIntroGuest: '輸入房主的網址及房號即可加入。房主需使用 Android 應用程式。',
   lanOfflineHint: '無需上網，免註冊。對局在房主的手機上運行。',
   startingHost: '正在建立房間…',
   lanNoAddress: '找不到區域網位址，請檢查是否已連接 Wi-Fi。',
@@ -1139,7 +1132,7 @@ const ZH_HK: MessageCatalog = {
       ? '未有回放。在對局選單按「儲存這場對局」，或開啟自動儲存。'
       : `已儲存 ${replays} 個回放。可逐步重溫每一局，查看各家的手牌。`,
   appEyebrow: '香港麻雀',
-  appTagline: '136 隻牌 · 與朋友線上對局、同一 Wi-Fi 開枱，或與電腦對戰。',
+  appTagline: '136 隻牌 · 與朋友開枱，或單人練習',
   displayName: '顯示名稱',
   editDisplayName: '更改顯示名稱',
   doneEditingName: '完成更改顯示名稱',
@@ -1354,7 +1347,7 @@ const ZH_HK: MessageCatalog = {
   browseFilterFaan: '按起糊番數篩選',
   browseFilterLength: '按對局長度篩選',
   browseUnreachable: '未能載入公開房間',
-  browseUnreachableHint: '伺服器可能離線，或版本太舊，未支援瀏覽房間。你仍可直接輸入房號加入對局。',
+  browseUnreachableHint: '請重新整理，或返回大堂直接輸入房號加入對局。',
   browseLoading: '載入中…',
   browseEmpty: '暫時沒有公開房間。你可以在「線上對局」自行建立，或稍後重新整理。',
   browseNoHost: '（沒有房主）',
@@ -1629,15 +1622,13 @@ const ZH_HANS: MessageCatalog = {
   browse: '浏览',
   inviteReady: (code) => `已收到房间 ${code} 的邀请，点击“加入对局”。`,
   inviteReadyShort: (code) => `已收到房间 ${code} 的邀请，点击“加入对局”。`,
-  practiceIntro: '与三个水平不同的电脑对战，全程在本机运行。可在等候室选择电脑水平。',
+  practiceIntro: '开局前可在等候室设置三位对手的水平。',
   threeBots: { lead: '三个电脑：', comma: '、', and: '和', end: '。离线也能玩。' },
   vsBotsOffline: '对电脑 · 离线',
   sameWifi: '同一 Wi-Fi',
   sameWifiNoAccounts: '同一 Wi-Fi · 免注册',
-  lanIntro: '四人通过同一 Wi-Fi 对局。房主分享网址，朋友在同一网络的任何浏览器中粘贴即可加入。',
-  lanIntroPhone:
-    '四人通过同一 Wi-Fi 对局。房主分享网址，朋友在同一网络的任何浏览器中粘贴即可加入。',
-  lanIntroGuest: '粘贴房主的网址，即可加入同一 Wi-Fi 的对局。创建房间需要使用 Android 应用。',
+  lanIntro: '在本机创建房间，将网址和房间号分享给同一 Wi-Fi 的好友。',
+  lanIntroGuest: '输入房主的网址和房间号即可加入。房主需使用 Android 应用。',
   lanOfflineHint: '无需上网，免注册。对局在房主的手机上运行。',
   startingHost: '正在创建房间…',
   lanNoAddress: '找不到局域网地址，请检查是否已连接 Wi-Fi。',
@@ -1647,7 +1638,7 @@ const ZH_HANS: MessageCatalog = {
       ? '还没有回放。在对局菜单中点击“保存这场对局”，或开启自动保存。'
       : `已保存 ${replays} 个回放。可逐步重温每一局，查看各家的手牌。`,
   appEyebrow: '香港麻将',
-  appTagline: '136 张牌 · 与朋友联机对战、同一 Wi-Fi 开局，或与电脑对战。',
+  appTagline: '136 张牌 · 与好友开局，或单人练习',
   displayName: '显示名称',
   editDisplayName: '更改显示名称',
   doneEditingName: '完成更改显示名称',
@@ -1863,8 +1854,7 @@ const ZH_HANS: MessageCatalog = {
   browseFilterFaan: '按起和番数筛选',
   browseFilterLength: '按对局长度筛选',
   browseUnreachable: '无法加载公开房间',
-  browseUnreachableHint:
-    '服务器可能离线，或版本太旧，还不支持浏览房间。你仍可直接输入房间号加入对局。',
+  browseUnreachableHint: '请刷新重试，或返回大厅直接输入房间号加入对局。',
   browseLoading: '加载中…',
   browseEmpty: '暂时没有公开房间。你可以在“联机对战”中自行创建，或稍后刷新。',
   browseNoHost: '（没有房主）',
