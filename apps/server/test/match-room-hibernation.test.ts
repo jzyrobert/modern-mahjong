@@ -48,6 +48,7 @@ function createFakeDoStorage(opts?: { omitGetAlarm?: boolean }) {
   const map = new Map<string, unknown>();
   let alarm: number | null = null;
   let putCalls = 0;
+  let roomPutCalls = 0;
   let setAlarmCalls = 0;
   let deleteAlarmCalls = 0;
   const setAlarmHistory: number[] = [];
@@ -59,6 +60,7 @@ function createFakeDoStorage(opts?: { omitGetAlarm?: boolean }) {
     },
     async put(key: string, value: unknown): Promise<void> {
       putCalls++;
+      if (key !== '__ps_name') roomPutCalls++;
       map.set(key, structuredClone(value));
     },
     async delete(key: string | string[]): Promise<boolean | number> {
@@ -97,6 +99,10 @@ function createFakeDoStorage(opts?: { omitGetAlarm?: boolean }) {
       alarm = ms;
     },
     getPutCalls: () => putCalls,
+    /** Counts DO storage puts excluding partyserver's internal `__ps_name` fallback key. */
+    getRoomPutCalls: () => roomPutCalls,
+    /** Returns stored keys excluding partyserver's internal `__ps_name` fallback key. */
+    getRoomKeys: () => [...map.keys()].filter((k) => k !== '__ps_name'),
     getSetAlarmCalls: () => setAlarmCalls,
     getDeleteAlarmCalls: () => deleteAlarmCalls,
     setAlarmHistory,
@@ -156,6 +162,7 @@ async function mountMatchRoom(opts?: {
   };
 
   const ctx = {
+    id: { toString: () => code },
     storage: backing.storage,
     getWebSockets: () => [],
     waitUntil: () => undefined,
@@ -698,8 +705,8 @@ describe('MatchRoom hibernation alarm coordination & wake-time D1 persistence', 
       expect(persistedAfterComplete.lastRecordedHandKey).toMatch(/^srv:online:D1HIB:/);
       expect(persistedAfterComplete.lastRecordedMatchKey).toMatch(/^srv:match:D1HIB:east:/);
 
-      // Multiple hibernation wakes, pings, and alarm ticks on the resolved room must execute ZERO D1 writes and ZERO DO storage rewrites.
-      const putsAfterComplete = backing.getPutCalls();
+      // Multiple hibernation wakes, pings, and alarm ticks on the resolved room must execute ZERO D1 writes and ZERO MatchRoom DO storage rewrites.
+      const putsAfterComplete = backing.getRoomPutCalls();
       for (let i = 0; i < 3; i++) {
         vi.setSystemTime(Date.now() + 10_000);
         const woken = await mountMatchRoom({
@@ -714,7 +721,7 @@ describe('MatchRoom hibernation alarm coordination & wake-time D1 persistence', 
         await woken.room.alarm();
       }
       expect(d1.getBatchCalls()).toBe(2);
-      expect(backing.getPutCalls()).toBe(putsAfterComplete);
+      expect(backing.getRoomPutCalls()).toBe(putsAfterComplete);
 
       // Trigger a rematch (`resetMatch: true`): must clear both persisted keys in StoredRoom.
       const rematchRoom = await mountMatchRoom({
@@ -1376,7 +1383,7 @@ describe('MatchRoom serialized async I/O, connection cap, and LRU rate-limit evi
     });
     await woken2.room.alarm();
     expect(woken2.registryCalls.some((c) => c.url.endsWith('/unregister'))).toBe(true);
-    expect(backing2.map.size).toBe(0);
+    expect(backing2.getRoomKeys()).toEqual([]);
     expect(backing2.getAlarm()).toBeNull();
   });
 
@@ -1595,8 +1602,8 @@ describe('MatchRoom serialized async I/O, connection cap, and LRU rate-limit evi
     removeConn('cProbe');
     await room.onClose(probe as never);
 
-    expect(backing.getPutCalls()).toBe(0);
-    expect(backing.map.size).toBe(0);
+    expect(backing.getRoomPutCalls()).toBe(0);
+    expect(backing.getRoomKeys()).toEqual([]);
     expect(backing.getAlarm()).toBeNull();
     expect(registryCalls).toHaveLength(0);
   });

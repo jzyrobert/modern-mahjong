@@ -81,7 +81,12 @@ function mountRoom(code, db) {
     async setAlarm() {},
     async deleteAlarm() {},
   };
-  const ctx = { storage, getWebSockets: () => [], waitUntil: () => undefined };
+  const ctx = {
+    id: { toString: () => code },
+    storage,
+    getWebSockets: () => [],
+    waitUntil: () => undefined,
+  };
   const env = { STATS: db };
   const room = new MatchRoom(ctx, env);
   Object.defineProperty(room, 'name', { value: code, configurable: true });

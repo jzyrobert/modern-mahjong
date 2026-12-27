@@ -34,12 +34,17 @@ function createFakeDoStorage() {
   const map = new Map<string, unknown>();
   let alarm: number | null = null;
   let putCalls = 0;
+  let roomPutCalls = 0;
   let deleteAllCalls = 0;
   let deleteAlarmCalls = 0;
   return {
     map,
     getAlarm: () => alarm,
     getPutCalls: () => putCalls,
+    /** Counts DO storage puts excluding partyserver's internal `__ps_name` fallback key. */
+    getRoomPutCalls: () => roomPutCalls,
+    /** Returns stored keys excluding partyserver's internal `__ps_name` fallback key. */
+    getRoomKeys: () => [...map.keys()].filter((k) => k !== '__ps_name'),
     getDeleteAllCalls: () => deleteAllCalls,
     getDeleteAlarmCalls: () => deleteAlarmCalls,
     storage: {
@@ -48,6 +53,7 @@ function createFakeDoStorage() {
       },
       async put(key: string, value: unknown): Promise<void> {
         putCalls++;
+        if (key !== '__ps_name') roomPutCalls++;
         map.set(key, value);
       },
       async delete(key: string | string[]): Promise<boolean | number> {
@@ -152,6 +158,7 @@ async function mountMatchRoom(opts?: {
   };
 
   const ctx = {
+    id: { toString: () => code },
     storage: backing.storage,
     getWebSockets: () => [],
     waitUntil: () => undefined,
@@ -614,6 +621,28 @@ describe('worker router (src/index.ts)', () => {
 
     const nf = await worker.fetch(new Request('https://worker.test/nope'), env, fakeCtx);
     expect(nf.status).toBe(404);
+  });
+
+  it('sets canonical x-partykit-room and strips untrusted x-partykit-props when routing to MatchRoom', async () => {
+    resetPartyConnectRateLimits();
+    const env = makeEnv();
+    const res = await worker.fetch(
+      new Request('https://worker.test/parties/match-room/%41BCDE', {
+        headers: {
+          'x-partykit-room': 'SPOOF',
+          'x-partykit-props': 'not-valid-base64!!!',
+        },
+      }),
+      env,
+      fakeCtx,
+    );
+    expect(res.status).toBe(200);
+    const stub = env.MatchRoom.get('ABCDE' as unknown as DurableObjectId) as unknown as {
+      fetch: ReturnType<typeof vi.fn>;
+    };
+    const forwarded = stub.fetch.mock.calls.at(-1)?.[0] as Request;
+    expect(forwarded.headers.get('x-partykit-room')).toBe('ABCDE');
+    expect(forwarded.headers.get('x-partykit-props')).toBeNull();
   });
 
   it('rate-limits /parties/match-room/:code upgrades per IP with 429, Retry-After, and CORS headers', async () => {
@@ -2119,12 +2148,12 @@ describe('MatchRoom DO hardening & lifecycle', () => {
       host as never,
       JSON.stringify({ t: 'hello', playerId: 'pHost', displayName: 'Host', matchCode: 'ABCDE' }),
     );
-    const putsAfterHello = backing.getPutCalls();
+    const putsAfterHello = backing.getRoomPutCalls();
     expect(putsAfterHello).toBe(1);
 
     await room.onMessage(host as never, JSON.stringify({ t: 'chat', text: 'hello table' }));
     await room.onMessage(host as never, JSON.stringify({ t: 'hello', playerId: '' }));
-    expect(backing.getPutCalls()).toBe(putsAfterHello);
+    expect(backing.getRoomPutCalls()).toBe(putsAfterHello);
   });
 
   it('enforces per-connection chat rate limiting', async () => {
@@ -2228,6 +2257,7 @@ describe('MatchRoom DO hardening & lifecycle', () => {
       const { backing, stored } = await hibernateMidHand();
       const { room: _code, ...legacy } = stored;
       backing.map.set('session-snapshot', legacy);
+      backing.map.delete('__ps_name');
 
       const woken = await mountMatchRoom({ storage: backing, cold: true });
       woken.addConn('cHost', { playerId: 'pHost', spectate: false });
@@ -2241,6 +2271,7 @@ describe('MatchRoom DO hardening & lifecycle', () => {
       const { backing, stored } = await hibernateMidHand();
       const { room: _code, ...legacy } = stored;
       backing.map.set('session-snapshot', legacy);
+      backing.map.delete('__ps_name');
 
       const woken = await mountMatchRoom({ storage: backing, cold: true });
       await woken.room.alarm();
@@ -2322,7 +2353,7 @@ describe('MatchRoom DO hardening & lifecycle', () => {
       await nextAlarm();
       expect(mounted.registryCalls.at(-1)?.url).toMatch(/\/register$/);
       expect(await nextAlarm()).toBe(LOBBY_HEARTBEAT_MS);
-      expect([...backing.map.keys()]).toEqual(['session-snapshot']);
+      expect(backing.getRoomKeys()).toEqual(['session-snapshot']);
     },
   );
 
@@ -2359,7 +2390,7 @@ describe('MatchRoom DO hardening & lifecycle', () => {
       host as never,
       JSON.stringify({ t: 'hello', playerId: 'pHost', displayName: 'Host', matchCode: 'ABCDE' }),
     );
-    expect(backing.map.size).toBe(1);
+    expect(backing.getRoomKeys()).toEqual(['session-snapshot']);
 
     // Host leaves explicitly → closes socket, dissolves room; onClose removes last connection.
     removeConn('cHost');
@@ -2377,13 +2408,13 @@ describe('MatchRoom DO hardening & lifecycle', () => {
       host as never,
       JSON.stringify({ t: 'hello', playerId: 'pHost', displayName: 'Host', matchCode: 'ABAND' }),
     );
-    expect(backing.map.size).toBe(1);
+    expect(backing.getRoomKeys()).toEqual(['session-snapshot']);
 
     // Host drops socket → room becomes human-empty (no explicit leave).
     removeConn('cHost');
     await room.onClose(host as never);
     // Storage is still retained during grace + abandonment TTL.
-    expect(backing.map.size).toBe(1);
+    expect(backing.getRoomKeys()).toEqual(['session-snapshot']);
 
     // Advance past 30-min abandoned-room TTL and fire DO alarm → dissolves and wipes DO storage.
     vi.setSystemTime(Date.now() + 31 * 60 * 1000);
@@ -2737,7 +2768,7 @@ describe('MatchRoom DO hardening & lifecycle', () => {
     expect(hostA.closed).toBe(true);
     expect(hostA.state).toEqual({});
     removeConn('cA');
-    expect(backing.map.size).toBe(1);
+    expect(backing.getRoomKeys()).toEqual(['session-snapshot']);
     expect(room.buildLobbySummary()?.hostName).toBe('Bob');
   });
 
