@@ -77,6 +77,27 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+for (const locale of ['en', 'zh-HK', 'zh-Hans']) {
+  test(`rules guides in ${locale} keep their headings and table semantics on phones`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    for (const article of ['how-to-play', 'scoring']) {
+      const route = locale === 'en' ? `/${article}/` : `/${locale}/${article}/`;
+      await page.goto(route);
+      await expect(page.locator('html')).toHaveAttribute('lang', locale);
+      await expect(page.getByRole('main')).toHaveCount(1);
+      await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
+      if (article === 'scoring') {
+        await expect(page.getByRole('table')).toHaveCount(5);
+        await expect(page.getByRole('rowheader')).toHaveCount(33);
+        await expect(page.getByRole('columnheader')).toHaveCount(15);
+      }
+      await check(page, route);
+    }
+  });
+}
+
 for (const [name, viewport] of Object.entries(VIEWPORTS)) {
   test(`${name}: every page is accessible and has one main part`, async ({ page }) => {
     await page.setViewportSize(viewport);

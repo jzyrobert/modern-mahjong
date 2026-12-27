@@ -36,6 +36,17 @@ const manifestPath = path.join(dist, 'manifest.webmanifest');
 if (existsSync(manifestPath) && statSync(manifestPath).isFile()) {
   unhashedFiles.push('/manifest.webmanifest');
 }
+// These guides have their own HTML. Fetch the canonical directory URLs that
+// Pages serves without redirecting, and revision them by their exported bytes.
+const guides = [
+  ...['/', '/zh-HK/', '/zh-Hans/'].flatMap((root) => [`${root}how-to-play/`, `${root}scoring/`]),
+  '/rules.css',
+  '/winning-hand.svg',
+];
+const localFile = (url) => path.join(dist, url, url.endsWith('/') ? 'index.html' : '');
+for (const url of guides) {
+  if (existsSync(localFile(url))) unhashedFiles.push(url);
+}
 unhashedFiles.sort();
 
 const files = [...hashedFiles, ...unhashedFiles].sort();
@@ -53,12 +64,14 @@ for (const file of unhashedFiles) {
   hash
     .update(file)
     .update('\0')
-    .update(readFileSync(path.join(dist, file.slice(1))));
+    .update(readFileSync(localFile(file)));
 }
 const id = hash.digest('hex').slice(0, 12);
 
 writeFileSync(
   path.join(dist, 'sw.js'),
-  template.replace(placeholder, () => JSON.stringify({ id, files })),
+  template.replace(placeholder, () =>
+    JSON.stringify({ id, files, guides: guides.filter((url) => files.includes(url)) }),
+  ),
 );
 console.log(`sw.js: build ${id}, ${files.length} files`);

@@ -29,6 +29,8 @@ export interface MessageCatalog {
   matchTitle: string;
   pageNotFound: string;
   pageNotFoundHint: string;
+  howToPlayGuide: string;
+  scoringGuide: string;
   onlineMatch: string;
   onlineSubtitle: string;
   practiceVsBots: string;
@@ -583,7 +585,9 @@ const EN: MessageCatalog = {
   back: 'Back',
   matchTitle: 'Match',
   pageNotFound: 'Page not found',
-  pageNotFoundHint: 'There is nothing at this address. The link may be mistyped or out of date.',
+  pageNotFoundHint: 'Check the link or head back to the lobby to play, practise or open a replay.',
+  howToPlayGuide: 'How to play',
+  scoringGuide: 'Scoring guide',
   onlineMatch: 'Online match',
   onlineSubtitle: 'Join a room or find a table',
   practiceVsBots: 'Practice vs bots',
@@ -1150,7 +1154,9 @@ const ZH_HK: MessageCatalog = {
   back: '返回',
   matchTitle: '對局',
   pageNotFound: '找不到這個頁面',
-  pageNotFoundHint: '這個網址沒有內容，連結可能打錯了或者已經失效。',
+  pageNotFoundHint: '請檢查連結，或返回大堂開局、練習或觀看回放。',
+  howToPlayGuide: '玩法指南',
+  scoringGuide: '計番指南',
   onlineMatch: '線上對局',
   onlineSubtitle: '與朋友經互聯網開枱',
   practiceVsBots: '單人練習',
@@ -1684,7 +1690,9 @@ const ZH_HANS: MessageCatalog = {
   back: '返回',
   matchTitle: '对局',
   pageNotFound: '找不到这个页面',
-  pageNotFoundHint: '这个网址没有内容，链接可能输错了或者已经失效。',
+  pageNotFoundHint: '请检查链接，或返回大厅开局、练习或观看回放。',
+  howToPlayGuide: '玩法指南',
+  scoringGuide: '计番指南',
   onlineMatch: '联机对战',
   onlineSubtitle: '与好友在线开局',
   practiceVsBots: '单人练习',

@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 472 160" fill="none">
+  <title>Three runs, a triplet of red dragons and a pair of East winds</title>
+  <defs>
+    <linearGradient id="ivory" x2=".15" y2="1">
+      <stop stop-color="#fffdf4"/>
+      <stop offset="1" stop-color="#eee5d1"/>
+    </linearGradient>
+    <g id="tile">
+      <rect y="4" width="46" height="62" rx="7" fill="#ad9c7b"/>
+      <rect x=".7" y=".7" width="44.6" height="60.6" rx="6.3" fill="url(#ivory)" stroke="#d8ccb6" stroke-width="1.4"/>
+      <path d="M4 11V8Q4 4 8 4H38" stroke="#fff" stroke-linecap="round" stroke-width="2"/>
+    </g>
+    <g id="man">
+      <use href="#tile"/>
+      <path d="M12 33h22m-16-3v6m10-6v6M15 38h16v8H15zM15 42h16m-8-4v15m-10 3v-7h20v7h-3m-13-3h11l-1-2m1 2 1 2"
+        stroke="#b43721" stroke-width="2" stroke-linecap="square" stroke-linejoin="round"/>
+    </g>
+    <g id="pip">
+      <circle r="5" stroke="currentColor" stroke-width="2.8"/>
+      <circle r="1.8" fill="currentColor"/>
+    </g>
+    <g id="four">
+      <use href="#tile"/>
+      <use href="#pip" x="13.5" y="16" color="#18574b"/>
+      <use href="#pip" x="32.5" y="16" color="#244876"/>
+      <use href="#pip" x="13.5" y="46" color="#244876"/>
+      <use href="#pip" x="32.5" y="46" color="#18574b"/>
+    </g>
+    <g id="stick" fill="currentColor">
+      <rect x="-2.5" y="-10" width="5" height="20" rx="2"/>
+      <path d="M-3-9h6M-3 0h6M-3 9h6" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+      <path d="M-1-7v5m0 4v5" stroke="#fff" opacity=".5"/>
+    </g>
+    <g id="dragon">
+      <use href="#tile"/>
+      <path d="M8 39V18h30v21M9 36h28M23 9v44" stroke="#b53020" stroke-width="4" stroke-linecap="square"/>
+    </g>
+    <g id="east">
+      <use href="#tile"/>
+      <path d="M6 14h34M10 35V20h26v15H10zm0-7.5h26M23 8v45M22 35Q15 45 5 49m19-14q7 10 17 14"
+        stroke="#332d21" stroke-width="3.3" stroke-linecap="square"/>
+    </g>
+  </defs>
+  <!-- Characters 1–3 -->
+  <g transform="translate(1 4)" stroke-linecap="square">
+    <use href="#man"/><use href="#man" x="48"/><use href="#man" x="96"/>
+    <path d="M12 17h22M63 12h16M60 23h22M109 10h20M111 17h16M108 24h22" stroke="#332d21" stroke-width="3.3"/>
+  </g>
+  <!-- Dots 4–6 -->
+  <g transform="translate(165 4)">
+    <use href="#four"/>
+    <use href="#four" x="48"/>
+    <use href="#pip" x="71" y="31" color="#b53020"/>
+    <use href="#tile" x="96"/>
+    <g color="#18574b">
+      <use href="#pip" x="110" y="13"/><use href="#pip" x="128" y="13"/>
+    </g>
+    <g color="#b53020">
+      <use href="#pip" x="110" y="31"/><use href="#pip" x="128" y="31"/>
+      <use href="#pip" x="110" y="48"/><use href="#pip" x="128" y="48"/>
+    </g>
+  </g>
+  <!-- Bamboo 2–4 -->
+  <g transform="translate(329 4)" color="#17634d">
+    <use href="#tile"/><use href="#tile" x="48"/><use href="#tile" x="96"/>
+    <use href="#stick" x="23" y="18" color="#244876"/><use href="#stick" x="23" y="44"/>
+    <use href="#stick" x="71" y="18" color="#244876"/><use href="#stick" x="62" y="44"/><use href="#stick" x="80" y="44"/>
+    <use href="#stick" x="110" y="18"/><use href="#stick" x="128" y="18" color="#244876"/>
+    <use href="#stick" x="110" y="44" color="#244876"/><use href="#stick" x="128" y="44"/>
+  </g>
+  <g transform="translate(107 86)">
+    <use href="#dragon"/><use href="#dragon" x="48"/><use href="#dragon" x="96"/>
+    <use href="#east" x="164"/><use href="#east" x="212"/>
+  </g>
+</svg>

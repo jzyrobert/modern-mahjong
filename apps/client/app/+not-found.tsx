@@ -1,33 +1,23 @@
 import { useRouter } from 'expo-router';
-import { Text, View } from 'react-native';
 import { useI18n } from '@/src/i18n';
-import { Main } from '@/src/ui/Main';
-import { GlassButton } from '@/src/ui/menu/MenuButtons';
-import { heading, MENU, TYPE } from '@/src/ui/menu/theme';
+import { PageStatus } from '@/src/ui/menu/PageStatus';
+import { APP_NAME } from '@/src/ui/pageTitle';
 
 /** Shown for any address that no route answers. */
 export default function NotFoundRoute() {
   const router = useRouter();
   const { t } = useI18n();
   return (
-    <Main
+    <PageStatus
       testID="not-found-screen"
-      style={{
-        flex: 1,
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 14,
-        padding: 24,
-        backgroundColor: MENU.void0,
+      section={APP_NAME}
+      title={t.pageNotFound}
+      body={t.pageNotFoundHint}
+      back={{
+        label: t.courseBackToLobby,
+        onPress: () => router.replace('/'),
+        testID: 'not-found-lobby',
       }}
-    >
-      <Text accessibilityRole="header" style={[heading(28), { textAlign: 'center' }]}>
-        {t.pageNotFound}
-      </Text>
-      <Text style={[TYPE.body, { maxWidth: 420, textAlign: 'center' }]}>{t.pageNotFoundHint}</Text>
-      <GlassButton size="md" testID="not-found-lobby" onPress={() => router.replace('/')}>
-        {t.courseBackToLobby}
-      </GlassButton>
-    </Main>
+    />
   );
 }

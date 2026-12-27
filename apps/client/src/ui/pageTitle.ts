@@ -1,6 +1,6 @@
 import type { MessageCatalog } from '../i18n';
 
-const APP_NAME = 'Modern Mahjong';
+export const APP_NAME = 'Modern Mahjong';
 
 /** Browser tab title for a route: `Hand Calculator · Modern Mahjong`. */
 export function pageTitle(pathname: string, t: MessageCatalog): string {

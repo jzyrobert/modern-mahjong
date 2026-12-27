@@ -14,6 +14,7 @@ import { fetchRoomPreview, formatRoomPreviewLabel } from '@/src/net/room-preview
 import { resolveServerHost } from '@/src/net/server-host';
 import { useTransport } from '@/src/net/transport-context';
 import { listHeaders } from '@/src/replay/headers';
+import { guideUrl } from '../../guides/routes';
 import { quickMatchErrorText, useI18n } from '../../i18n';
 import { useTutorialMessages } from '../../i18n/tutorial';
 import { getDisplayName, setDisplayName } from '../../identity';
@@ -573,7 +574,7 @@ export function Lobby() {
         ) : (
           <ScrollView
             style={{ flex: 1, backgroundColor: 'transparent' }}
-            contentContainerStyle={{ paddingBottom: 24 }}
+            contentContainerStyle={{ paddingBottom: inlineFooter ? 8 : 24 }}
           >
             <View
               role="banner"
@@ -731,8 +732,21 @@ const GROW = { flex: 1 } as const;
 
 const SOUND_SITE = 'みんなの創作支援サイトＴスタ';
 
-/** Credit lines under the cards — sound licence + the CC0 asset policy.
- *  Registers as a `solid` occluder so no drift tile crosses the copy. */
+// The guides have their own HTML entry points outside the Expo router.
+const guideLinkStyle = {
+  color: MENU.goldHi,
+  minHeight: 44,
+  display: 'inline-flex',
+  alignItems: 'center',
+  fontWeight: 600,
+  fontFamily: TYPE.sans.fontFamily,
+  fontSize: 13,
+  textUnderlineOffset: 4,
+  textDecorationColor: MENU.goldEdge,
+  borderRadius: 5,
+} as const;
+
+/** Keep drifting tiles clear of the rules links and asset credits. */
 export function Footer({
   compact = false,
   align = 'center',
@@ -742,7 +756,7 @@ export function Footer({
   align?: 'center' | 'left' | 'right';
   inline?: boolean;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const items = align === 'center' ? 'center' : align === 'left' ? 'flex-start' : 'flex-end';
   const occluder = useMenuOccluder('solid');
   return (
@@ -754,12 +768,36 @@ export function Footer({
         alignSelf: items,
         alignItems: items,
         gap: 4,
-        marginTop: compact ? 18 : 24,
+        flexDirection: inline ? 'row' : 'column',
+        justifyContent: items,
+        maxWidth: '100%',
+        flexWrap: inline ? 'wrap' : 'nowrap',
+        columnGap: 22,
+        marginTop: inline ? 10 : compact ? 12 : 16,
         paddingHorizontal: compact ? 12 : 24,
       }}
     >
+      {Platform.OS === 'web' ? (
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: items,
+            flexWrap: 'wrap',
+            columnGap: 18,
+            maxWidth: '100%',
+          }}
+        >
+          <a href={guideUrl('how-to-play', locale)} hrefLang={locale} style={guideLinkStyle}>
+            {t.howToPlayGuide}
+          </a>
+          <a href={guideUrl('scoring', locale)} hrefLang={locale} style={guideLinkStyle}>
+            {t.scoringGuide}
+          </a>
+        </View>
+      ) : null}
       {inline ? (
-        <Text style={[TYPE.small, { textAlign: align }]}>
+        <Text style={[TYPE.small, { textAlign: align, flexShrink: 1 }]}>
           {t.soundCredit(SOUND_SITE)} · {t.assetCredit}
         </Text>
       ) : (

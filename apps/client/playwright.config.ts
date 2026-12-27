@@ -165,7 +165,9 @@ export default defineConfig({
   // same minute. CI runs `pnpm --filter @mahjong/client export-web`
   // before Playwright, so `dist/` already exists when this fires.
   webServer: {
-    command: `npx serve dist -l ${PW_PORT} -s`,
+    // The --single shortcut also rewrites the two standalone guides to the game.
+    // Serve their directory indexes first, then fall back to the app for routes.
+    command: `npx serve dist -l ${PW_PORT} --config ../e2e/serve.json`,
     url: `http://127.0.0.1:${PW_PORT}`,
     timeout: 60_000,
     reuseExistingServer: !process.env.CI,

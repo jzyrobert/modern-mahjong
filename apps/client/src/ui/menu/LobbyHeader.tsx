@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { Platform, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { computeInitials } from '../../util';
+import { APP_NAME } from '../pageTitle';
 import { TouchTarget } from '../TouchTarget';
 import { CheckIcon, EditIcon } from './icons';
 import { glass, heading, MENU, TYPE } from './theme';
@@ -81,7 +82,7 @@ export function TitleBlock({ size = 'lg', align = 'center', tagline = true }: Ti
             center ? { textAlign: 'center' } : null,
           ]}
         >
-          Modern Mahjong
+          {APP_NAME}
         </Text>
         <View
           aria-hidden

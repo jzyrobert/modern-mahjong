@@ -256,3 +256,77 @@ test('the replay library keeps its search and drops a replay deleted in the play
   await expect(lobbies(page)).toHaveCount(1);
   await expect(page.getByText(/^No replays yet/)).toBeVisible();
 });
+
+test('an unknown address has a reachable route home on a short phone', async ({ page }) => {
+  await page.setViewportSize({ width: 667, height: 300 });
+  await page.goto('/expired-page');
+  await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+  const lobby = page.getByTestId('not-found-lobby');
+  await lobby.scrollIntoViewIfNeeded();
+  await expect(lobby).toBeInViewport({ ratio: 1 });
+  await lobby.click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole('button', { name: 'Play vs bots' })).toBeVisible();
+});
+
+test('the lobby guides fit a narrow phone and lead back to the game', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('/');
+  const fits = async () => {
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      320,
+    );
+    const brand = page.getByRole('banner').getByRole('link', { name: 'Modern Mahjong' });
+    const play = page.getByRole('banner').getByRole('link', { name: 'Play now' });
+    const a = (await brand.boundingBox())!;
+    const b = (await play.boundingBox())!;
+    expect(a.y + a.height / 2).toBeCloseTo(b.y + b.height / 2, 0);
+    expect(a.x + a.width).toBeLessThan(b.x);
+    await page.setViewportSize({ width: 740, height: 360 });
+    for (const link of await page.locator('.hero a').all()) {
+      await expect(link).toBeInViewport({ ratio: 1 });
+    }
+    await page.setViewportSize({ width: 320, height: 568 });
+  };
+  await page.getByRole('link', { name: 'Scoring guide', exact: true }).click();
+  await expect(page.getByRole('heading', { name: /Scoring in faan/ })).toBeVisible();
+  await expect(page.locator('tbody tr')).toHaveCount(33);
+  await fits();
+  await page.getByRole('link', { name: 'All 33 patterns' }).click();
+  await expect(page.locator('#winning-title')).toBeInViewport();
+  await page
+    .getByRole('navigation', { name: 'Main' })
+    .getByRole('link', { name: 'How to play' })
+    .click();
+  await expect(page.getByRole('heading', { name: /How to play/ })).toBeVisible();
+  await fits();
+  await page.getByRole('banner').getByRole('link', { name: 'Play now' }).click();
+  await expect(page.getByRole('button', { name: 'Play vs bots' })).toBeVisible();
+});
+
+for (const [locale, title] of [
+  ['zh-HK', '計番指南'],
+  ['zh-Hans', '计番指南'],
+] as const) {
+  test(`the ${locale} lobby opens the matching scoring table and how-to guide`, async ({
+    page,
+  }) => {
+    await page.addInitScript((locale) => {
+      localStorage.setItem('mj.settings.v1', JSON.stringify({ locale, renderer: 'classic' }));
+    }, locale);
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto('/');
+    await page.getByRole('link', { name: title, exact: true }).click();
+    await expect(page.locator('html')).toHaveAttribute('lang', locale);
+    await expect(page.locator('tbody tr')).toHaveCount(33);
+    await expect(page.locator('tbody .optional')).toHaveCount(4);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      320,
+    );
+    await page.locator(`header nav a[href="/${locale}/how-to-play/"]`).click();
+    await expect(page.locator('html')).toHaveAttribute('lang', locale);
+    await expect(page.locator('h1')).toContainText('玩法');
+    await page.locator('figure a').click();
+    await expect(page.getByTestId('calculator-mode-win')).toContainText(/3\s*番/);
+  });
+}

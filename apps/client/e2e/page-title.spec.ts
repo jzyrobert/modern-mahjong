@@ -23,7 +23,7 @@ const EXPORTED_TITLES = {
 };
 
 // The production host serves each route's own file. The test server answers
-// every route with `index.html`, so this reads the export instead.
+// app routes with `index.html`, so this reads the export instead.
 test('each exported page has one title before any script runs', () => {
   const dist = join(test.info().config.rootDir, '../dist');
   const titles: Record<string, string[]> = {};
