@@ -11,6 +11,20 @@ interface IconProps {
   color?: string;
 }
 
+export function FullscreenIcon({ size = 16, color = 'currentColor' }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"
+        stroke={color}
+        strokeWidth={2.3}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
+
 export function GlobeIcon({ size = 20, color = 'currentColor' }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">

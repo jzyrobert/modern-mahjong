@@ -54,8 +54,8 @@ const VOID_BG =
 const PANEL_FADE_H = 22;
 /**
  * Phone landscape: the header row is at least this tall so the merged
- * panel starts under the root `FullscreenPrompt` (its FULLSCREEN pill
- * runs y 8–38 and the DISMISS pill under it to y ≈ 62 at the top-right)
+ * panel starts under the root `FullscreenPrompt` (its fullscreen pill
+ * runs y 8–38 and the dismiss pill under it to y 64 at the top-right)
  * — round-6: the panel's top-right corner sat under the DISMISS pill.
  * 12 px pad + 47 + 10 px gap puts the panel's top edge at y = 69 (>= 68).
  */
@@ -560,7 +560,9 @@ export function LobbyGlass(props: Lobby3DViewProps) {
       collapsible={rulesCollapsed}
       flat
       compact={shortWide || sideScene}
-      hideDisabledTimeout={shortWide}
+      // On phones, make room for the settings that apply to this match.
+      // Enabling the clock reveals the seconds field immediately.
+      hideDisabledTimeout={compact}
     />
   );
 
@@ -602,7 +604,7 @@ export function LobbyGlass(props: Lobby3DViewProps) {
 
   const column: CSSProperties = {
     display: 'grid',
-    gap: shortWide ? 4 : compact ? 10 : 9,
+    gap: shortWide ? 4 : compact ? 8 : 9,
     alignContent: 'start',
     minWidth: 0,
   };
@@ -926,7 +928,7 @@ export function LobbyGlass(props: Lobby3DViewProps) {
                     data-testid="lobby-portrait-scroll"
                     data-fold-snapped={foldMaxHeight !== undefined ? 'true' : 'false'}
                     style={{
-                      padding: `${PHONE_PANEL_PAD + 2}px ${PHONE_PANEL_PAD + 2}px`,
+                      padding: `${PHONE_PANEL_PAD}px ${PHONE_PANEL_PAD + 2}px`,
                       display: 'grid',
                       gap: 12,
                       minHeight: 0,

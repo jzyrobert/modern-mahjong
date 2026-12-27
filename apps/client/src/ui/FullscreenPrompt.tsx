@@ -4,6 +4,7 @@ import { useI18n } from '../i18n';
 import { useTutorial } from '../state/tutorial';
 import { useRenderer } from '../three/renderer';
 import { COLORS } from './colors';
+import { FullscreenIcon } from './menu/icons';
 import { TouchTarget } from './TouchTarget';
 import { useIsLandscape } from './useOrientation';
 
@@ -185,14 +186,11 @@ export function FullscreenPrompt({ inline = false }: { inline?: boolean } = {}) 
               }
         }
       >
-        <Text
-          style={{ fontSize: 13, fontWeight: '900', color: glass ? GLASS_PROMPT.gold : '#3a2c0d' }}
-        >
-          ⛶
-        </Text>
+        <FullscreenIcon size={inline ? 16 : 14} color={glass ? GLASS_PROMPT.gold : '#3a2c0d'} />
         <Text
           style={{
             fontSize: glass ? 10 : 9,
+            lineHeight: 14,
             fontWeight: glass ? '800' : '900',
             color: glass ? GLASS_PROMPT.fg : '#3a2c0d',
             letterSpacing: glass ? 1.6 : 0.5,
@@ -236,6 +234,7 @@ export function FullscreenPrompt({ inline = false }: { inline?: boolean } = {}) 
         <Text
           style={{
             fontSize: inline ? 16 : glass ? 10 : 8,
+            lineHeight: inline ? 20 : 14,
             fontWeight: '800',
             color: glass ? GLASS_PROMPT.dismissFg : COLORS.paper,
             letterSpacing: glass ? 1.2 : 0.5,
