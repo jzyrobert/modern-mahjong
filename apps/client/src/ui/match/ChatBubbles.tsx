@@ -9,6 +9,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { type ChatEntry, useGame } from '../../state/game';
+import { MENU } from '../menu/palette';
 import { DISMISS_MS } from '../timing';
 import type { Position } from './seatColor';
 
@@ -118,16 +119,21 @@ export function ChatBubbles({ seatToPosition }: ChatBubblesProps) {
               testID={`chat-bubble-${c.seq}`}
               style={{
                 maxWidth: maxBubbleWidth,
-                backgroundColor: '#fbf8f0',
-                borderColor: '#cdc1ad',
+                backgroundColor: MENU.glassSolid,
+                borderColor: MENU.goldEdge,
                 borderWidth: 1,
                 borderRadius: 14,
                 paddingVertical: 6,
                 paddingHorizontal: 12,
-                boxShadow: '0px 2px 6px rgba(0,0,0,0.18)',
+                boxShadow: MENU.shadowSoft,
               }}
             >
-              <Text style={[{ fontSize: 22, lineHeight: 24, flexShrink: 1 }, WEB_WRAP]}>
+              <Text
+                style={[
+                  { fontSize: 22, lineHeight: 24, flexShrink: 1, color: MENU.text },
+                  WEB_WRAP,
+                ]}
+              >
                 {c.text}
               </Text>
             </View>

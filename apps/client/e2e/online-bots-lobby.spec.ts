@@ -13,7 +13,7 @@ import { startTestServer, type TestServerHandle } from './test-server/server.js'
  *      "Start match" button (because seats 1-3 are empty).
  *   2. Picker fills each empty seat with a bot. Lobby preview updates
  *      with the new bot names; "Start match" enables.
- *   3. Removing one bot puts the seat back to "Open seat…" and
+ *   3. Removing one bot puts the seat back to "Open seat" and
  *      re-disables "Start match".
  *   4. Re-seat the bot, click "Start match" — the engine deals tiles
  *      and the wall-count HUD appears.
@@ -75,7 +75,7 @@ test('host can fill empty seats with bots and start the hand', async ({ browser 
     await page.getByLabel('Remove bot from seat 3').click();
     await expect(startBtn).toBeDisabled();
     await expect(page.getByText(botDisplayName('simple'), { exact: true })).toBeHidden();
-    await expect(page.getByText('Open seat…', { exact: true })).toBeVisible();
+    await expect(page.getByText('Open seat', { exact: true })).toBeVisible();
 
     // Re-seat seat 3 with a different kind, then start the hand.
     await page.getByLabel('Set seat 3 to Easy').click();

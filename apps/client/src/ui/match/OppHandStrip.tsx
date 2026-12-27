@@ -4,11 +4,12 @@ import { Animated, Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import type { LobbyState } from '../../state/game';
 import { PULSE_TEMPO, usePulse } from '../animations';
-import { COLORS as SHARED_COLORS } from '../colors';
+import { glass, MENU } from '../menu/theme';
 import { WIND_GLYPH } from '../winds';
 import { MeldStrip } from './MeldStrip';
 import { oppIdentity } from './oppIdentity';
 import { type Position, SEAT_COLOR } from './seatColor';
+import { GLASS_SHEET } from './sheetTheme';
 
 interface OppHandStripProps {
   seat: Seat;
@@ -48,16 +49,6 @@ interface OppHandStripProps {
    *  players sheet. */
   compact?: boolean;
 }
-
-const COLORS = {
-  ...SHARED_COLORS,
-  // OppHandStrip's "about-to-draw" gold halo uses a brighter
-  // saturation than the shared `gold` (which targets win badges +
-  // dealer ribbons). The opponent strip's halo competes with the
-  // active-turn red glow for attention, so we lean into a more
-  // luminous tone. Local override.
-  gold: '#f3c54a',
-};
 
 // Compact tile dims for the inline meld row. Smaller than the previous
 // 14×20 so the row can comfortably hold four chi/peng melds inside a
@@ -114,21 +105,20 @@ export function OppHandStrip({
   return (
     <View
       style={{
-        backgroundColor: isActive ? COLORS.redHot : COLORS.paperHi,
-        borderColor: isActive ? COLORS.gold : cueBorder ? COLORS.gold : COLORS.hairline,
+        ...glass({ radius: 12 }),
+        borderColor: isActive ? MENU.gold : cueBorder ? MENU.goldEdge : MENU.hairline,
         // Stays 2 px in every state — toggling 1↔2 with `isActive`
         // grew the card by 1 px on each side when the turn rotated
         // and shifted the rows below it on a portrait phone.
         borderWidth: 2,
-        borderRadius: 10,
         paddingVertical: compact ? 3 : 6,
         paddingHorizontal: compact ? 8 : 10,
         gap: melds.length > 0 ? 4 : 0,
         boxShadow: isActive
-          ? `0px 4px 12px ${COLORS.redHot}73`
+          ? '0px 0px 12px rgba(216,168,90,0.45)'
           : cueBorder
-            ? '0px 0px 8px rgba(243,197,74,0.5)'
-            : 'none',
+            ? '0px 0px 8px rgba(216,168,90,0.35)'
+            : MENU.shadowSoft,
       }}
     >
       {isActive ? <ActiveHalo /> : null}
@@ -149,11 +139,7 @@ export function OppHandStrip({
             height: ringSize,
             borderRadius: ringSize / 2,
             borderWidth: compact ? 1.5 : 2,
-            // Stays seat-coloured even on the active red fill — the
-            // three opponent palette entries (jade / mauve / sky) are
-            // all distinct from `redHot`, and keeping the ring colour
-            // stable means the user can still cross-reference a discard
-            // underline against the strip while it's lit up.
+            // Stays seat-coloured for identity — matches discard underlines.
             borderColor: SEAT_COLOR[position],
             alignItems: 'center',
             justifyContent: 'center',
@@ -164,7 +150,7 @@ export function OppHandStrip({
               fontFamily: 'Noto Serif TC',
               fontSize: ringFontSize,
               lineHeight: ringFontSize + 2,
-              color: isActive ? 'white' : COLORS.red,
+              color: isActive ? MENU.gold : MENU.text,
               fontWeight: '700',
             }}
           >
@@ -175,7 +161,7 @@ export function OppHandStrip({
           style={{
             fontSize: nameFontSize,
             fontWeight: '800',
-            color: isActive ? 'white' : COLORS.ink,
+            color: MENU.text,
             // Cap name width so a long human displayName doesn't push
             // the bot-status chip off the row on a narrow portrait
             // viewport. 110 px fits ~10 chars of bold-weight Inter,
@@ -192,7 +178,7 @@ export function OppHandStrip({
         {!compact && botStatus ? (
           <View
             style={{
-              backgroundColor: isActive ? 'rgba(255,255,255,0.18)' : 'rgba(115,90,163,0.12)',
+              backgroundColor: isActive ? MENU.goldTint : GLASS_SHEET.surfaceHi,
               borderRadius: 4,
               paddingVertical: 1,
               paddingHorizontal: 5,
@@ -203,7 +189,7 @@ export function OppHandStrip({
                 fontSize: 9,
                 fontWeight: '800',
                 letterSpacing: 0.3,
-                color: isActive ? 'rgba(255,255,255,0.92)' : COLORS.bot,
+                color: isActive ? MENU.gold : MENU.text2,
               }}
             >
               {botStatus}
@@ -213,12 +199,12 @@ export function OppHandStrip({
         {/* Spacer pushes any countdown chip to the right edge. */}
         <View style={{ flex: 1 }} />
         {cueBorder && drawCountdown !== null ? (
-          <Text style={{ fontSize: 9, fontWeight: '800', color: COLORS.red }} numberOfLines={1}>
+          <Text style={{ fontSize: 9, fontWeight: '800', color: MENU.gold }} numberOfLines={1}>
             {m.drawingIn(drawCountdown)}
           </Text>
         ) : null}
         {isActive && turnCountdown !== null ? (
-          <Text style={{ fontSize: 9, fontWeight: '800', color: 'white' }} numberOfLines={1}>
+          <Text style={{ fontSize: 9, fontWeight: '800', color: MENU.gold }} numberOfLines={1}>
             {m.shortSecondsLeft(turnCountdown)}
           </Text>
         ) : null}
@@ -286,9 +272,9 @@ function ActiveHalo() {
         left: -2,
         right: -2,
         bottom: -2,
-        borderRadius: 12,
+        borderRadius: 14,
         borderWidth: 2,
-        borderColor: COLORS.gold,
+        borderColor: MENU.gold,
         opacity,
         transform: [{ scaleX }, { scaleY }],
       }}

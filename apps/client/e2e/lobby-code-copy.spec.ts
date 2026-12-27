@@ -49,8 +49,9 @@ test('tapping the match-code badge copies it + flashes COPIED', async ({ browser
     const text = await page.evaluate(() => navigator.clipboard.readText());
     expect(text).toBe(MATCH_CODE);
 
-    // 1.5s auto-dismiss: the COPY label returns.
-    await expect(page.getByText('COPY', { exact: true })).toBeVisible({ timeout: 3_000 });
+    // The confirmation clears and the code becomes actionable again.
+    await expect(copyBtn).toBeVisible({ timeout: 3_000 });
+    await expect(copyBtn).toContainText(MATCH_CODE);
 
     // Denied permission must never produce a success pulse. A manual
     // fallback also keeps the complete link available on a narrow phone.

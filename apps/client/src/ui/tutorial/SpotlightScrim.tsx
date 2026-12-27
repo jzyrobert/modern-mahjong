@@ -9,7 +9,7 @@ import Svg, {
   Rect,
   Stop,
 } from 'react-native-svg';
-import { COLORS } from '../colors';
+import { MENU } from '../menu/palette';
 import {
   FEATHER_OUT,
   FEATHER_TIGHT,
@@ -471,7 +471,7 @@ function WebPulseRing({ halo, radius, reducedMotion, feather, open }: PulseRingP
           height: at.height + ext.top + ext.bottom,
           borderRadius: radius,
           borderWidth: PULSE_STROKE,
-          borderColor: COLORS.gold,
+          borderColor: MENU.gold,
           boxShadow: PULSE_SHADOW,
         },
         reducedMotion
@@ -532,7 +532,7 @@ function NativePulseRing({ halo, radius, reducedMotion, feather, open }: PulseRi
         height: at.height + ext.top + ext.bottom,
         borderRadius: radius,
         borderWidth: PULSE_STROKE,
-        borderColor: COLORS.gold,
+        borderColor: MENU.gold,
         boxShadow: PULSE_SHADOW,
         opacity,
         transform: [{ translateX }, { translateY }, { scaleX }, { scaleY }],

@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import type { TransportStatus } from '../../net/transport';
 import type { LobbyState } from '../../state/game';
 import { ClaimBar } from '../ClaimBar';
-import { COLORS } from '../colors';
+import { MENU } from '../menu/theme';
 import { ResultPanel } from '../ResultPanel';
 import { Scoreboard } from '../Scoreboard';
 import { TutorialTarget } from '../tutorial/TargetRegistry';
@@ -189,11 +189,11 @@ export function DesktopShell(props: DesktopShellProps) {
     ) : null;
 
   return (
-    // Outer cream View so the background extends past the bottom
+    // Outer void View so the background extends past the bottom
     // safe-area inset (iPad home indicator on tablet-width desktop
     // shells); same pattern as `MobileShell` and `Lobby`.
-    <View style={{ flex: 1, backgroundColor: COLORS.cream }}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.cream }}>
+    <View style={{ flex: 1, backgroundColor: MENU.void0 }}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: MENU.void0 }}>
         <ConnectionBanner
           status={connectionStatus}
           isSolo={matchCode === 'SOLO'}
@@ -201,7 +201,6 @@ export function DesktopShell(props: DesktopShellProps) {
           reconnectExhausted={reconnectExhausted}
           onReconnect={onReconnect}
           onLeave={onLeave}
-          theme="paper"
         />
         <View
           testID="desktop-table-backdrop"

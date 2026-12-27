@@ -104,7 +104,6 @@ export function JoinLanModal({ open, onClose, onJoin, defaultUrl = '' }: JoinLan
       title={t.joinLanMatch}
       placement={placement}
       maxWidth={440}
-      variant="glass"
     >
       <View style={{ flexShrink: 1, minHeight: 0 }}>
         <ScrollView

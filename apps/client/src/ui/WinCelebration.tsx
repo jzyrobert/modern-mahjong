@@ -6,27 +6,26 @@ import { nameForSeat, useGame } from '../state/game';
 import { LESSONS, useTutorial } from '../state/tutorial';
 import { useRenderer } from '../three/renderer';
 import { PULSE_TEMPO, useFadeInOut, usePulse } from './animations';
-import { COLORS } from './colors';
+import { GLASS_SHEET } from './match/sheetTheme';
+import { MENU, webStyle } from './menu/theme';
 import { DISMISS_MS } from './timing';
 
 /**
- * Celebratory overlay on `state.lastResult.kind === 'win'`.
- * Auto-dismisses after `DISMISS_MS` (or on tap). The 和 emblem
- * pulses + rocks subtly via the shared `usePulse` hook; the fade-in
- * / fade-out lifecycle goes through `useFadeInOut`. Both hold still
- * under reduced motion.
+ * Celebratory jade/glass overlay on `state.lastResult.kind === 'win'`.
+ * Auto-dismisses after `DISMISS_MS` (or on tap). The 和 emblem pulses +
+ * rocks subtly via the shared `usePulse` hook; the fade-in / fade-out
+ * lifecycle goes through `useFadeInOut`. Both hold still under reduced motion.
  *
- * Classic renderer only: under the Three.js renderer the celebration
- * is the gold 和 stamp that lands on the glass result card
- * (`three/table/hud/ResultVeil`), so this cream card would be a
- * second, older-looking popup over it.
+ * Skipped under the 3D renderer where the gold 和 stamp lands directly on
+ * the glass result card (`three/table/hud/ResultVeil`), preventing a second
+ * popup over it.
  */
 export function WinCelebration() {
   if (useRenderer() === '3d') return null;
-  return <ClassicWinCelebration />;
+  return <GlassWinCelebration />;
 }
 
-function ClassicWinCelebration() {
+function GlassWinCelebration() {
   const { m, locale } = useI18n();
   const result = useGame((s) => s.state?.lastResult);
   const lobby = useGame((s) => s.lobby);
@@ -109,7 +108,7 @@ function ClassicWinCelebration() {
         bottom: 0,
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: 'rgba(40, 30, 20, 0.55)',
+        backgroundColor: 'rgba(7,12,10,0.68)',
         // Gutter so the celebration card never sits edge-to-edge on a
         // 320 px portrait phone.
         padding: 20,
@@ -119,20 +118,23 @@ function ClassicWinCelebration() {
       <Animated.View
         style={{
           opacity: fade,
-          backgroundColor: COLORS.paperHi,
-          borderColor: COLORS.hairline,
+          backgroundColor: MENU.glassSolid,
+          borderColor: MENU.goldEdge,
           borderWidth: 1,
           borderRadius: 24,
           paddingVertical: 40,
           // Horizontal padding shrinks below ~360 wide so the inner
           // content (winner name + faan readout) keeps a real gutter
-          // even on iPhone SE-class viewports. The earlier hard
-          // `paddingHorizontal: 56` + `minWidth: 340` overflowed.
+          // even on iPhone SE-class viewports.
           paddingHorizontal: 32,
           width: '100%',
           maxWidth: 420,
           alignItems: 'center',
-          boxShadow: '0px 24px 60px rgba(0,0,0,0.3)',
+          boxShadow: MENU.shadow,
+          ...webStyle({
+            backdropFilter: 'blur(16px) saturate(140%)',
+            WebkitBackdropFilter: 'blur(16px) saturate(140%)',
+          }),
         }}
       >
         <PulseEmblem />
@@ -140,8 +142,9 @@ function ClassicWinCelebration() {
           style={{
             fontSize: 12,
             fontWeight: '800',
-            letterSpacing: 1.4,
-            color: COLORS.gold,
+            letterSpacing: 1.8,
+            textTransform: 'uppercase',
+            color: MENU.goldHi,
             marginBottom: 8,
           }}
         >
@@ -151,7 +154,7 @@ function ClassicWinCelebration() {
           style={{
             fontSize: 22,
             fontWeight: '900',
-            color: COLORS.ink,
+            color: MENU.text,
             marginBottom: 12,
             textAlign: 'center',
           }}
@@ -163,8 +166,8 @@ function ClassicWinCelebration() {
             flexDirection: 'row',
             alignItems: 'baseline',
             gap: 6,
-            backgroundColor: COLORS.accentSalmonSwatch,
-            borderColor: '#e8a890',
+            backgroundColor: MENU.goldTint,
+            borderColor: MENU.goldEdge,
             borderWidth: 1,
             borderRadius: 12,
             paddingVertical: 8,
@@ -177,7 +180,7 @@ function ClassicWinCelebration() {
               fontFamily: 'Noto Serif TC',
               fontSize: 28,
               fontWeight: '700',
-              color: COLORS.red,
+              color: MENU.goldHi,
             }}
           >
             {win.faan}
@@ -186,26 +189,24 @@ function ClassicWinCelebration() {
             style={{
               fontFamily: 'Noto Serif TC',
               fontSize: 16,
-              color: COLORS.red,
+              color: MENU.goldHi,
               fontWeight: '600',
             }}
           >
             番
           </Text>
           {locale === 'en' ? (
-            <Text style={{ fontSize: 12, fontWeight: '800', color: COLORS.ink, marginLeft: 4 }}>
+            <Text style={{ fontSize: 12, fontWeight: '800', color: MENU.text, marginLeft: 4 }}>
               {m.faan}
             </Text>
           ) : null}
         </View>
-        <Text style={{ fontSize: 13, color: COLORS.ink3, fontWeight: '600' }}>
+        <Text style={{ fontSize: 13, color: MENU.text2, fontWeight: '600' }}>
           {win.selfDraw
             ? m.selfDrawWin
             : m.discardedBy(win.from === you ? null : nameForSeat(lobby, win.from, m.seat))}
         </Text>
-        <Text style={{ fontSize: 10, color: COLORS.ink3, marginTop: 18, opacity: 0.6 }}>
-          {m.tapToDismiss}
-        </Text>
+        <Text style={{ fontSize: 10, color: MENU.text3, marginTop: 18 }}>{m.tapToDismiss}</Text>
       </Animated.View>
     </Pressable>
   );
@@ -222,7 +223,7 @@ function PulseEmblem() {
           fontFamily: 'Noto Serif TC',
           fontSize: 96,
           lineHeight: 96,
-          color: COLORS.red,
+          color: GLASS_SHEET.red,
           fontWeight: '700',
         }}
       >

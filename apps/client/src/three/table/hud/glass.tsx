@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react';
+import { MENU } from '../../../ui/menu/palette';
 
 /**
  * Glass-language primitives for the DOM HUD over the WebGL table.
@@ -7,18 +8,18 @@ import type { CSSProperties, ReactNode } from 'react';
  * semantics for free. Web-only — this tree never renders on native.
  */
 export const GLASS = {
-  bg: 'rgba(12,25,21,0.88)',
-  bgStrong: 'rgba(12,25,21,0.94)',
-  border: '1px solid rgba(244,238,225,0.14)',
-  borderGold: '1px solid rgba(216,168,90,0.5)',
-  shadow: '0 6px 18px rgba(0,0,0,0.28)',
+  bg: MENU.glassBg,
+  bgStrong: MENU.glassSolid,
+  border: `1px solid ${MENU.hairline}`,
+  borderGold: `1px solid ${MENU.goldEdge}`,
+  shadow: MENU.shadow,
   blur: 'blur(8px) saturate(115%)',
-  text: 'rgba(255,255,255,0.92)',
-  text2: 'rgba(244,238,225,0.68)',
-  gold: '#D8A85A',
-  goldInk: '#2a2418',
-  red: '#b14d3a',
-  success: '#3aa066',
+  text: MENU.text,
+  text2: MENU.text2,
+  gold: MENU.gold,
+  goldInk: MENU.goldInk,
+  red: MENU.red,
+  success: MENU.success,
   font: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
   serif: "Georgia, 'Noto Serif TC', 'Noto Serif CJK TC', serif",
 } as const;
@@ -109,7 +110,7 @@ export function GlassButton({
   };
   const kinds: Record<GlassButtonKind, CSSProperties> = {
     primary: {
-      background: 'linear-gradient(180deg, #e2b568 0%, #D8A85A 100%)',
+      background: `linear-gradient(180deg, ${MENU.goldHi} 0%, ${MENU.gold} 100%)`,
       color: GLASS.goldInk,
       border: '1px solid rgba(255,235,190,0.5)',
       boxShadow: '0 4px 14px rgba(216,168,90,0.24), inset 0 1px 0 rgba(255,244,220,0.3)',
@@ -123,8 +124,8 @@ export function GlassButton({
       boxShadow: GLASS.shadow,
     },
     destructive: {
-      background: 'rgba(177,77,58,0.12)',
-      color: '#f0a08e',
+      background: MENU.redTint,
+      color: MENU.redHi,
       border: '1px solid rgba(177,77,58,0.75)',
     },
     ghost: {

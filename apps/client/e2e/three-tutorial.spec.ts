@@ -573,7 +573,7 @@ test.describe('classic coach-marks: landscape side dock', () => {
     const layout = await page.evaluate(() => globalThis.__MAHJONG_TEST_TUTORIAL_LAYOUT__);
     expect(layout?.open?.bottom).toBe(true);
     // The dice card still shows its rolls above the cut.
-    const dice = (await page.getByTestId('dice-ceremony-paper').boundingBox()) as Box;
+    const dice = (await page.getByTestId('dice-ceremony-glass').boundingBox()) as Box;
     const halo = (await page.getByTestId('tutorial-halo').boundingBox()) as Box;
     expect(halo.y + halo.height).toBeGreaterThan(dice.y + dice.height * 0.5);
   });

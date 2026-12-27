@@ -2,7 +2,7 @@ import type { Meld } from '@mahjong/game-logic';
 import { tileId } from '@mahjong/game-logic';
 import { Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
-import { COLORS } from '../colors';
+import { MENU } from '../menu/theme';
 import { Tile } from '../Tile';
 
 interface MeldStripProps {
@@ -72,8 +72,8 @@ export function MeldStrip({
             style={{
               flexDirection: 'row',
               gap: 1,
-              backgroundColor: COLORS.creamLow,
-              borderColor: COLORS.hairline,
+              backgroundColor: MENU.fillHi,
+              borderColor: MENU.hairline,
               borderWidth: 1,
               borderRadius: 4,
               padding: 2,
@@ -101,7 +101,7 @@ export function MeldStrip({
                   style={{
                     fontSize: locale === 'en' ? 8 : 10,
                     fontWeight: '700',
-                    color: COLORS.ink3,
+                    color: MENU.text3,
                   }}
                 >
                   {kindLabel(meld.kind)}

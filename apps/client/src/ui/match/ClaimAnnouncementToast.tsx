@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { nameForSeat, useGame } from '../../state/game';
-import { COLORS } from '../colors';
+import { MENU } from '../menu/theme';
 import { useReducedMotion } from '../tutorial/useReducedMotion';
+import { GLASS_SHEET } from './sheetTheme';
 
-const TOAST_DURATION_MS = 2_200;
-/** Glass theme holds a beat longer — the card is the only cue that a claim happened. */
-const GLASS_TOAST_DURATION_MS = 2_800;
+/** Hold time before auto-dismiss — the card is the only cue that a claim happened. */
+const TOAST_DURATION_MS = 2_800;
 
 /**
  * Center-top toast that flashes when an opponent (or the user) lands
@@ -27,11 +27,7 @@ const GLASS_TOAST_DURATION_MS = 2_800;
  * re-flowing the layout (any open `ClaimBar` / `ClaimMissedToast` is
  * still in flight when this fires).
  */
-export type ClaimToastTheme = 'paper' | 'glass';
-
 interface ClaimAnnouncementToastProps {
-  /** `glass` is the dark translucent card the Three.js HUD uses. */
-  theme?: ClaimToastTheme;
   /** Distance from the shell's top edge, px (default 56). */
   top?: number;
   /**
@@ -40,7 +36,7 @@ interface ClaimAnnouncementToastProps {
    */
   onVisibleChange?: ((visible: boolean) => void) | undefined;
   /**
-   * Glass only: an opaque card. Phone portrait parks the toast on the
+   * Uses an opaque card. Phone portrait parks the toast on the
    * seat-strip row over the far seat's badge, and even a 3 % translucency
    * lets that badge's avatar and name ghost through the glyph.
    */
@@ -53,31 +49,14 @@ interface ClaimAnnouncementToastProps {
   insetRight?: number;
 }
 
-const THEMES = {
-  paper: {
-    bg: COLORS.paperHi,
-    border: COLORS.gold,
-    borderWidth: 2,
-    glyph: COLORS.red,
-    label: COLORS.ink3,
-    text: COLORS.ink,
-    solidBg: COLORS.paperHi,
-    shadow: '0px 6px 16px rgba(0,0,0,0.28)',
-  },
-  glass: {
-    bg: 'rgba(14,20,17,0.97)',
-    solidBg: 'rgb(14,20,17)',
-    border: 'rgba(216,168,90,0.7)',
-    borderWidth: 1,
-    glyph: '#d8a85a',
-    // 0.78 alpha (not the HUD's 0.62 secondary tone): the toast can sit in
-    // the portrait seat-strip slot over the warm glow, where the lighter
-    // backdrop pulled the 11 px kind label to 3.9:1 (round-7).
-    label: 'rgba(255,255,255,0.78)',
-    text: 'rgba(255,255,255,0.96)',
-    shadow:
-      '0px 0px 0px 3px rgba(216,168,90,0.16), 0px 0px 32px rgba(216,168,90,0.28), 0px 12px 40px rgba(0,0,0,0.45)',
-  },
+const TOAST_GLASS = {
+  bg: 'rgba(14,27,23,0.97)',
+  solidBg: MENU.voidMid,
+  border: 'rgba(216,168,90,0.7)',
+  glyph: GLASS_SHEET.gold,
+  text: 'rgba(255,255,255,0.96)',
+  shadow:
+    '0px 0px 0px 3px rgba(216,168,90,0.16), 0px 0px 32px rgba(216,168,90,0.28), 0px 12px 40px rgba(0,0,0,0.45)',
 } as const;
 
 function stopAnim(anim: Animated.CompositeAnimation | null) {
@@ -85,7 +64,6 @@ function stopAnim(anim: Animated.CompositeAnimation | null) {
 }
 
 export function ClaimAnnouncementToast({
-  theme = 'paper',
   top = 56,
   onVisibleChange,
   solid = false,
@@ -97,7 +75,6 @@ export function ClaimAnnouncementToast({
   const reducedMotion = useReducedMotion();
   const reducedMotionRef = useRef(reducedMotion);
   reducedMotionRef.current = reducedMotion;
-  const pal = THEMES[theme];
   const announcement = useGame((s) => s.claimAnnouncement);
   const lobby = useGame((s) => s.lobby);
   const youSeat = useGame((s) => s.you);
@@ -144,37 +121,34 @@ export function ClaimAnnouncementToast({
       });
     }
     if (dismissHandle.current !== null) clearTimeout(dismissHandle.current);
-    dismissHandle.current = setTimeout(
-      () => {
-        dismissing.current = true;
-        stopAnim(fadeAnim.current);
-        if (reducedMotionRef.current) {
-          fadeAnim.current = null;
-          opacity.setValue(0);
-          setVisible(false);
-        } else {
-          const anim = Animated.timing(opacity, {
-            toValue: 0,
-            duration: 220,
-            useNativeDriver: true,
-            easing: Easing.in(Easing.ease),
-          });
-          fadeAnim.current = anim;
-          anim.start((result) => {
-            const isCurrent = fadeAnim.current === anim;
-            if (isCurrent) fadeAnim.current = null;
-            if (isCurrent && result?.finished !== false) setVisible(false);
-          });
-        }
-      },
-      theme === 'glass' ? GLASS_TOAST_DURATION_MS : TOAST_DURATION_MS,
-    );
+    dismissHandle.current = setTimeout(() => {
+      dismissing.current = true;
+      stopAnim(fadeAnim.current);
+      if (reducedMotionRef.current) {
+        fadeAnim.current = null;
+        opacity.setValue(0);
+        setVisible(false);
+      } else {
+        const anim = Animated.timing(opacity, {
+          toValue: 0,
+          duration: 220,
+          useNativeDriver: true,
+          easing: Easing.in(Easing.ease),
+        });
+        fadeAnim.current = anim;
+        anim.start((result) => {
+          const isCurrent = fadeAnim.current === anim;
+          if (isCurrent) fadeAnim.current = null;
+          if (isCurrent && result?.finished !== false) setVisible(false);
+        });
+      }
+    }, TOAST_DURATION_MS);
     return () => {
       if (dismissHandle.current !== null) clearTimeout(dismissHandle.current);
       stopAnim(fadeAnim.current);
       fadeAnim.current = null;
     };
-  }, [announcement, opacity, theme]);
+  }, [announcement, opacity]);
 
   useEffect(() => {
     if (!reducedMotion || !visible || !fadeAnim.current) return;
@@ -210,28 +184,28 @@ export function ClaimAnnouncementToast({
       <Animated.View
         style={{
           opacity,
-          backgroundColor: solid ? pal.solidBg : pal.bg,
-          borderColor: pal.border,
-          borderWidth: pal.borderWidth,
-          borderRadius: theme === 'glass' ? (compact ? 14 : 18) : 14,
-          // Glass: 7 + 32 + 7 (+ border) ≈ 48 px — the chrome row's height,
+          backgroundColor: solid ? TOAST_GLASS.solidBg : TOAST_GLASS.bg,
+          borderColor: TOAST_GLASS.border,
+          borderWidth: 1,
+          borderRadius: compact ? 14 : 18,
+          // 7 + 32 + 7 (+ border) ≈ 48 px — the chrome row's height,
           // so the landscape toast slot never runs onto the far wall.
-          paddingVertical: theme === 'glass' ? (compact ? 5 : 7) : 10,
-          paddingHorizontal: theme === 'glass' ? (compact ? 12 : 20) : 16,
+          paddingVertical: compact ? 5 : 7,
+          paddingHorizontal: compact ? 12 : 20,
           flexDirection: 'row',
           alignItems: 'center',
-          gap: theme === 'glass' ? (compact ? 8 : 14) : 10,
-          boxShadow: pal.shadow,
+          gap: compact ? 8 : 14,
+          boxShadow: TOAST_GLASS.shadow,
         }}
       >
         <Text
           testID="claim-toast-glyph"
           style={{
             fontFamily: 'Noto Serif TC',
-            fontSize: theme === 'glass' ? (compact ? 24 : 30) : 22,
+            fontSize: compact ? 24 : 30,
             fontWeight: '800',
-            color: pal.glyph,
-            lineHeight: theme === 'glass' ? (compact ? 26 : 32) : 26,
+            color: TOAST_GLASS.glyph,
+            lineHeight: compact ? 26 : 32,
           }}
         >
           {label.glyph}
@@ -240,10 +214,10 @@ export function ClaimAnnouncementToast({
           {locale === 'en' ? (
             <Text
               style={{
-                fontSize: theme === 'glass' ? (compact ? 10 : 12) : 11,
+                fontSize: compact ? 10 : 12,
                 fontWeight: '900',
-                color: theme === 'glass' ? pal.glyph : pal.label,
-                letterSpacing: theme === 'glass' ? (compact ? 1.6 : 2.2) : 0.6,
+                color: TOAST_GLASS.glyph,
+                letterSpacing: compact ? 1.6 : 2.2,
               }}
             >
               {label.label.toUpperCase()}
@@ -251,9 +225,9 @@ export function ClaimAnnouncementToast({
           ) : null}
           <Text
             style={{
-              fontSize: theme === 'glass' ? (compact ? 13 : 15) : 13,
+              fontSize: compact ? 13 : 15,
               fontWeight: '800',
-              color: pal.text,
+              color: TOAST_GLASS.text,
             }}
           >
             {m.calledClaim(seatName)}

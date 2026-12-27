@@ -2,15 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { useGame } from '../../state/game';
+import { MENU } from '../menu/theme';
 import { useReducedMotion } from '../tutorial/useReducedMotion';
+import { GLASS_SHEET } from './sheetTheme';
 
 const TOAST_DURATION_MS = 3_500;
-
-const COLORS = {
-  panel: 'rgba(58,51,40,0.92)',
-  border: '#dc9f4f',
-  text: '#fbf8f0',
-};
 
 /**
  * Brief toast that flashes when a claim attempt loses the race —
@@ -27,34 +23,23 @@ const COLORS = {
  * push it down).
  */
 interface ClaimMissedToastProps {
-  /** `glass` is the dark translucent card the Three.js HUD uses. */
-  theme?: 'paper' | 'glass';
   /** Distance from the shell's top edge, px (default 12). */
   top?: number;
   /** Reports the toast mounting / leaving (see `ClaimAnnouncementToast`). */
   onVisibleChange?: ((visible: boolean) => void) | undefined;
 }
 
-const GLASS = {
-  panel: 'rgba(14,20,17,0.84)',
-  border: 'rgba(216,168,90,0.55)',
-  text: 'rgba(255,255,255,0.92)',
-};
+const TOAST_BORDER = 'rgba(216,168,90,0.55)';
 
 function stopAnim(anim: Animated.CompositeAnimation | null) {
   if (typeof anim?.stop === 'function') anim.stop();
 }
 
-export function ClaimMissedToast({
-  theme = 'paper',
-  top = 12,
-  onVisibleChange,
-}: ClaimMissedToastProps) {
+export function ClaimMissedToast({ top = 12, onVisibleChange }: ClaimMissedToastProps) {
   const { m } = useI18n();
   const reducedMotion = useReducedMotion();
   const reducedMotionRef = useRef(reducedMotion);
   reducedMotionRef.current = reducedMotion;
-  const pal = theme === 'glass' ? GLASS : COLORS;
   const seq = useGame((s) => s.claimMissedSeq);
   const [visible, setVisible] = useState(false);
   const opacity = useRef(new Animated.Value(0)).current;
@@ -146,16 +131,18 @@ export function ClaimMissedToast({
       <Animated.View
         style={{
           opacity,
-          backgroundColor: pal.panel,
-          borderColor: pal.border,
+          backgroundColor: MENU.glassBg,
+          borderColor: TOAST_BORDER,
           borderWidth: 1,
-          borderRadius: theme === 'glass' ? 16 : 10,
+          borderRadius: 16,
           paddingVertical: 8,
           paddingHorizontal: 14,
           boxShadow: '0px 4px 12px rgba(0,0,0,0.25)',
         }}
       >
-        <Text style={{ color: pal.text, fontWeight: '700', fontSize: 13 }}>{m.claimMissed}</Text>
+        <Text style={{ color: GLASS_SHEET.text, fontWeight: '700', fontSize: 13 }}>
+          {m.claimMissed}
+        </Text>
       </Animated.View>
     </View>
   );

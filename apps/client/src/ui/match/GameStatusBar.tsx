@@ -1,8 +1,24 @@
 import type { ReactNode } from 'react';
-import { Text, View, type ViewStyle } from 'react-native';
+import { Text, useWindowDimensions, View, type ViewStyle } from 'react-native';
 import { useI18n } from '../../i18n';
-import { COLORS, PANEL_ON_FELT } from '../colors';
+import { glass, MENU } from '../menu/theme';
 import { TouchTarget } from '../TouchTarget';
+import { GLASS_SHEET } from './sheetTheme';
+
+function Divider() {
+  return (
+    <View
+      accessible={false}
+      importantForAccessibility="no"
+      style={{
+        width: 1,
+        height: 12,
+        backgroundColor: GLASS_SHEET.border,
+        flexShrink: 0,
+      }}
+    />
+  );
+}
 
 interface GameStatusBarProps {
   /** Wind glyph (東/南/西/北) to render in the leading circle. The
@@ -61,7 +77,7 @@ export const WALL_LOW_THRESHOLD = 14;
  *  info-rail Wall row) when `wallCount <= WALL_LOW_THRESHOLD`. Exported
  *  so other status surfaces stay in sync with this pill's palette
  *  rather than duplicating the hex. */
-export const STATUS_LOW_WALL_RED = '#b2503b';
+export const STATUS_LOW_WALL_RED = MENU.redHi;
 
 /**
  * Top-of-table status pill — wind glyph in a seat-coloured circle, the
@@ -84,6 +100,12 @@ export function GameStatusBar({
   inlineScores,
 }: GameStatusBarProps) {
   const { m } = useI18n();
+  const { width } = useWindowDimensions();
+  const compact = width < 380;
+  const statusGap = compact ? 4 : 8;
+  const outerGap = compact ? 5 : 8;
+  const stackTrailing = compact && Boolean(trailing);
+  const stackScores = width < 560 && Boolean(inlineScores);
   const low = wallCount <= WALL_LOW_THRESHOLD;
   // Press surface is the status content itself, NOT the outer pill —
   // when `trailing` contains nested Pressables (the mobile chrome's ☰
@@ -95,10 +117,10 @@ export function GameStatusBar({
   const statusStyle: ViewStyle = {
     flexDirection: 'row',
     alignItems: 'center',
-    flexWrap: 'wrap',
+    flexWrap: 'nowrap',
     flexShrink: 1,
-    gap: 8,
-    rowGap: 4,
+    minWidth: 0,
+    gap: statusGap,
   };
   const content = (
     <>
@@ -110,6 +132,7 @@ export function GameStatusBar({
           backgroundColor: windBg,
           alignItems: 'center',
           justifyContent: 'center',
+          flexShrink: 0,
         }}
       >
         <Text
@@ -127,23 +150,26 @@ export function GameStatusBar({
         style={{
           fontSize: 11,
           fontWeight: '800',
-          color: COLORS.ink,
+          color: MENU.text,
           letterSpacing: 0.3,
           flexShrink: 1,
-          maxWidth: 110,
+          minWidth: 0,
+          maxWidth: compact && !stackTrailing ? 80 : 110,
         }}
         numberOfLines={1}
       >
         {name}
       </Text>
-      <Text style={{ opacity: 0.3, color: COLORS.ink, fontSize: 10 }}>│</Text>
+      <Divider />
       <Text
         accessibilityLabel={m.tilesInWall(wallCount)}
+        numberOfLines={1}
         style={{
           fontSize: 10,
           letterSpacing: 0.4,
-          color: low ? STATUS_LOW_WALL_RED : COLORS.ink,
+          color: low ? STATUS_LOW_WALL_RED : MENU.text,
           fontWeight: '700',
+          flexShrink: 0,
         }}
       >
         {m.tileCount(wallCount)}
@@ -155,18 +181,21 @@ export function GameStatusBar({
             width: 8,
             height: 8,
             borderRadius: 4,
-            backgroundColor: COLORS.redHot,
-            boxShadow: `0px 0px 4px ${COLORS.redHot}99`,
+            backgroundColor: MENU.gold,
+            boxShadow: '0px 0px 4px rgba(216,168,90,0.6)',
+            flexShrink: 0,
           }}
         />
       ) : null}
       {isMyTurn ? (
         <Text
+          numberOfLines={1}
           style={{
             fontSize: 10,
             fontWeight: '800',
-            color: COLORS.red,
+            color: MENU.gold,
             letterSpacing: 0.4,
+            flexShrink: 0,
           }}
           accessibilityLabel={turnCountdown !== null ? m.secondsLeft(turnCountdown) : m.noTurnTimer}
         >
@@ -188,33 +217,62 @@ export function GameStatusBar({
   ) : (
     <View style={statusStyle}>{content}</View>
   );
+  // Reserve the same rows throughout a hand. On phones the turn indicator
+  // and timer can otherwise push the room code onto a row of its own.
+  // Below 380 px, move room code + viewers below status so the player name,
+  // wall count, and turn timer never collide with a 5-char code.
+  const row: ViewStyle = {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: outerGap,
+    minWidth: 0,
+  };
+  const showSecondRow = stackScores || stackTrailing;
   return (
     <View
+      testID="game-status-bar"
       style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        flexWrap: 'wrap',
+        minHeight: 44,
+        justifyContent: 'center',
         flexShrink: 1,
-        gap: 8,
-        rowGap: 4,
+        minWidth: 0,
+        gap: 3,
         paddingVertical: 5,
-        paddingLeft: 8,
-        paddingRight: 10,
-        ...PANEL_ON_FELT,
+        paddingLeft: compact ? 7 : 8,
+        paddingRight: compact ? 7 : 10,
+        ...glass({ radius: 12 }),
       }}
     >
-      {status}
-      {inlineScores ? (
-        <>
-          <Text style={{ opacity: 0.3, color: COLORS.ink, fontSize: 10 }}>│</Text>
-          {inlineScores}
-        </>
-      ) : null}
-      {trailing ? (
-        <>
-          <Text style={{ opacity: 0.3, color: COLORS.ink, fontSize: 10 }}>│</Text>
-          {trailing}
-        </>
+      <View style={row}>
+        {status}
+        {inlineScores && !stackScores ? (
+          <>
+            <Divider />
+            {inlineScores}
+          </>
+        ) : null}
+        {trailing && !stackTrailing ? (
+          <>
+            <Divider />
+            {trailing}
+          </>
+        ) : null}
+      </View>
+      {showSecondRow ? (
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: stackScores ? 'space-between' : 'flex-end',
+            flexWrap: 'wrap',
+            gap: 6,
+            rowGap: 2,
+            minWidth: 0,
+          }}
+        >
+          {stackScores ? inlineScores : null}
+          {stackTrailing ? trailing : null}
+        </View>
       ) : null}
     </View>
   );

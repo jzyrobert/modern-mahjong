@@ -6,7 +6,7 @@ import type { LobbyState } from '../../state/game';
 import { nameForSeat } from '../../state/game';
 import { computeInitials } from '../../util';
 import { PULSE_TEMPO, usePulse } from '../animations';
-import { COLORS as SHARED_COLORS } from '../colors';
+import { glass, MENU } from '../menu/theme';
 import { WIND_GLYPH } from '../winds';
 import { type Position, SEAT_COLOR } from './seatColor';
 
@@ -35,15 +35,6 @@ interface PlayerBadgeProps {
    *  Null when the rule is off, in solo, or this seat isn't active. */
   turnCountdown?: number | null;
 }
-
-const COLORS = {
-  ...SHARED_COLORS,
-  // PlayerBadge's idle background is a translucent white rather than
-  // the shared opaque `paperHi` so the badge reads as floating over
-  // the felt instead of carved into it. Stays a local override since
-  // no other surface wants this exact alpha.
-  paperHi: 'rgba(255,255,255,0.92)',
-};
 
 /**
  * Per-seat badge — coloured avatar circle with player initials, display
@@ -90,20 +81,15 @@ export function PlayerBadge({
         gap: 8,
         paddingVertical: 6,
         paddingHorizontal: 10,
-        borderRadius: 14,
-        backgroundColor: isActive ? COLORS.redHot : COLORS.paperHi,
+        ...glass({ radius: 12 }),
         boxShadow: isActive
-          ? `0px 4px 12px ${COLORS.redHot}73`
+          ? '0px 0px 12px rgba(216,168,90,0.45)'
           : cueBorder
-            ? '0px 0px 8px rgba(243,197,74,0.5)'
-            : '0px 4px 6px rgba(0,0,0,0.1)',
-        // Stays 2 px in every state — toggling 0↔2 between active /
-        // about-to-draw / idle grew the badge by 4 px when the turn
-        // rotated and shifted the desktop perimeter row by the same
-        // amount every cycle. Transparent in the idle state reads
-        // identically to `borderWidth: 0` without the layout cost.
+            ? '0px 0px 8px rgba(216,168,90,0.35)'
+            : MENU.shadowSoft,
+        // Stays 2 px in every state so turn rotation never shifts the row.
         borderWidth: 2,
-        borderColor: isActive || cueBorder ? '#f3c54a' : 'transparent',
+        borderColor: isActive ? MENU.gold : cueBorder ? MENU.goldEdge : MENU.hairline,
       }}
     >
       {isActive ? <ActiveHalo /> : null}
@@ -118,7 +104,7 @@ export function PlayerBadge({
           boxShadow: '0px 1px 2px rgba(0,0,0,0.18)',
         }}
       >
-        <Text style={{ color: 'white', fontWeight: '800', fontSize: 12 }}>{initials}</Text>
+        <Text style={{ color: MENU.text, fontWeight: '800', fontSize: 12 }}>{initials}</Text>
       </View>
       <View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
@@ -127,7 +113,7 @@ export function PlayerBadge({
             style={{
               fontWeight: '800',
               fontSize: 12,
-              color: isActive ? 'white' : COLORS.ink,
+              color: MENU.text,
               maxWidth: 110,
             }}
           >
@@ -137,7 +123,7 @@ export function PlayerBadge({
             style={{
               fontFamily: 'Noto Serif TC',
               fontSize: 13,
-              color: isActive ? 'rgba(255,255,255,0.9)' : COLORS.red,
+              color: isActive ? MENU.gold : MENU.text2,
               fontWeight: '700',
             }}
           >
@@ -148,7 +134,10 @@ export function PlayerBadge({
           style={{
             fontSize: 10,
             fontWeight: '700',
-            color: isActive ? 'rgba(255,255,255,0.85)' : 'rgba(58,51,40,0.7)',
+            color:
+              (drawCountdown !== null && cueBorder) || (isActive && turnCountdown !== null)
+                ? MENU.gold
+                : MENU.text2,
           }}
         >
           {drawCountdown !== null && cueBorder
@@ -200,9 +189,9 @@ function ActiveHalo() {
         left: -2,
         right: -2,
         bottom: -2,
-        borderRadius: 16,
+        borderRadius: 14,
         borderWidth: 2,
-        borderColor: '#f3c54a',
+        borderColor: MENU.gold,
         opacity,
         transform: [{ scaleX }, { scaleY }],
       }}

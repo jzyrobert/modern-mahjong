@@ -2,7 +2,8 @@ import { type GameState, SEATS, seatWindFor } from '@mahjong/game-logic';
 import { Text, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { useGame } from '../state/game';
-import { COLORS } from './colors';
+import { GLASS_SHEET } from './match/sheetTheme';
+import { glass, MENU } from './menu/theme';
 import { WIND_GLYPH } from './winds';
 
 /**
@@ -45,10 +46,7 @@ export function Scoreboard({ state: stateProp }: ScoreboardProps = {}) {
         gap: 14,
         paddingVertical: 6,
         paddingHorizontal: 10,
-        backgroundColor: COLORS.paper,
-        borderColor: COLORS.hairline,
-        borderWidth: 1,
-        borderRadius: 6,
+        ...glass({ radius: 10, quiet: true }),
       }}
     >
       {SEATS.map((s) => {
@@ -62,15 +60,15 @@ export function Scoreboard({ state: stateProp }: ScoreboardProps = {}) {
                 fontFamily: 'Noto Serif TC',
                 fontSize: 14,
                 fontWeight: '700',
-                color: isDealer ? COLORS.red : COLORS.ink,
+                color: isDealer ? GLASS_SHEET.red : MENU.text,
               }}
             >
               {WIND_GLYPH[seatWind]}
             </Text>
             {isYou ? (
-              <Text style={{ fontSize: 9, color: COLORS.ink3, fontWeight: '700' }}>{m.youTag}</Text>
+              <Text style={{ fontSize: 9, color: MENU.text3, fontWeight: '700' }}>{m.youTag}</Text>
             ) : null}
-            <Text style={{ fontSize: 13, fontWeight: '800', color: COLORS.ink }}>
+            <Text style={{ fontSize: 13, fontWeight: '800', color: MENU.text }}>
               {state.scoreboard[s]}
             </Text>
           </View>

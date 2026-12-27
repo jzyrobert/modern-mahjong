@@ -13,17 +13,18 @@ import { useI18n } from '../../i18n';
 import type { FeltSkin, LobbyState } from '../../state/game';
 import { nameForSeat } from '../../state/game';
 import { ClaimBar } from '../ClaimBar';
-import { COLORS, PANEL_ON_FELT } from '../colors';
+import { FullscreenPrompt } from '../FullscreenPrompt';
 import { Hand } from '../Hand';
 import {
   LANDSCAPE_HAND_HALO_PAD,
   landscapeHandAvailableWidth,
   landscapeHandRowMetrics,
 } from '../handFit';
+import { MENU } from '../menu/theme';
 import { TutorialTarget } from '../tutorial/TargetRegistry';
 import { WIND_GLYPH } from '../winds';
 import { CoachingHintBar } from './CoachingHintBar';
-import { STATUS_LOW_WALL_RED, WALL_LOW_THRESHOLD } from './GameStatusBar';
+import { WALL_LOW_THRESHOLD } from './GameStatusBar';
 import { MeldStrip } from './MeldStrip';
 import {
   DenseOppRow,
@@ -39,6 +40,7 @@ import { type SortMode, SortPicker } from './SortPicker';
 import { type Position, SEAT_COLOR } from './seatColor';
 import type { SeatPlacement } from './seatPlacement';
 import type { FELT_SKINS } from './skins';
+import { MatchMenuButton, ViewerCount } from './TopBar';
 
 /** Right-rail width — fixed so the SharedDiscardPool's flex middle
  *  doesn't reflow when the rail's content changes (claim takeover,
@@ -47,17 +49,17 @@ import type { FELT_SKINS } from './skins';
 const RAIL_WIDTH = 190;
 
 const RAIL_CARD = {
-  backgroundColor: COLORS.paperHi,
-  borderColor: COLORS.hairline,
+  backgroundColor: MENU.glassSolid,
+  borderColor: MENU.hairline,
   borderWidth: 1,
   borderRadius: 12,
-  boxShadow: '0px 4px 12px rgba(0,0,0,0.08)',
+  boxShadow: MENU.shadowSoft,
 } as const;
 
 const RAIL_SECTION_LABEL_STYLE = {
   fontSize: 9,
   fontWeight: '800' as const,
-  color: COLORS.ink3,
+  color: MENU.text3,
   letterSpacing: 0.6,
   marginBottom: 4,
 };
@@ -186,27 +188,15 @@ export function LandscapeShell({
         style={{
           flexDirection: 'row',
           alignItems: 'center',
-          paddingHorizontal: 12,
+          paddingHorizontal: 8,
           paddingTop: 6,
           paddingBottom: 4,
-          gap: 6,
+          gap: 4,
         }}
       >
-        <Pressable
-          onPress={() => setMenuOpen(true)}
-          accessibilityRole="button"
-          accessibilityLabel={m.openMenu}
-          style={({ pressed }) => ({
-            paddingHorizontal: 10,
-            paddingVertical: 6,
-            ...PANEL_ON_FELT,
-            ...(pressed ? { backgroundColor: COLORS.creamLow } : null),
-          })}
-        >
-          <Text style={{ fontSize: 15, fontWeight: '700', color: COLORS.ink }}>☰</Text>
-        </Pressable>
+        <MatchMenuButton onPress={() => setMenuOpen(true)} />
         {byPosition ? (
-          <View style={{ flex: 1, flexDirection: 'row', gap: 6 }}>
+          <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', gap: 4 }}>
             {OPP_PLAYING_ORDER.map((pos) => {
               const placement = byPosition[pos];
               const seatAbout = aboutToDraw && nextDrawerSeat === placement.seat;
@@ -219,12 +209,14 @@ export function LandscapeShell({
                     aboutToDraw={seatAbout}
                     drawCountdown={seatAbout ? drawCountdown : null}
                     turnCountdown={turnCountdown}
+                    compact
                   />
                 </View>
               );
             })}
           </View>
         ) : null}
+        <FullscreenPrompt inline="table" />
       </View>
 
       {/* Middle — flex row: SharedDiscardPool (left, flex:1) +
@@ -248,7 +240,7 @@ export function LandscapeShell({
               flex: 1,
               minHeight: 0,
               backgroundColor: felt.bottom,
-              borderColor: 'rgba(255,255,255,0.12)',
+              borderColor: MENU.hairline,
               borderWidth: 1,
               borderRadius: 12,
               padding: 6,
@@ -335,7 +327,7 @@ export function LandscapeShell({
           paddingBottom: 4,
           gap: 6,
           backgroundColor: felt.top,
-          borderTopColor: 'rgba(0,0,0,0.12)',
+          borderTopColor: MENU.hairline,
           borderTopWidth: 1,
         }}
       >
@@ -398,7 +390,7 @@ interface LandscapeInfoRailProps {
 }
 
 /**
- * Idle right-rail content — cream card with four stacked sections:
+ * Idle right-rail content — dark glass card with four stacked sections:
  *
  *  1. Self player card — coral bar + user's wind glyph + name +
  *     #CODE / SOLO badge (or viewer count). Tappable, opens the
@@ -434,7 +426,6 @@ function LandscapeInfoRail({
   const { m } = useI18n();
   const showCode = matchCode !== null && matchCode !== 'SOLO';
   const isSolo = matchCode === 'SOLO';
-  const hasViewers = viewers !== null && viewers > 0;
   const lowWall = state.wall.length <= WALL_LOW_THRESHOLD;
   const ownMelds = state.melds[seat];
   const prevailingGlyph = WIND_GLYPH[state.prevailingWind];
@@ -463,10 +454,10 @@ function LandscapeInfoRail({
           gap: 6,
           paddingVertical: 6,
           paddingHorizontal: 8,
-          backgroundColor: pressed ? COLORS.cream : COLORS.creamLow,
+          backgroundColor: pressed ? MENU.fillHi : MENU.fill,
           borderRadius: 8,
           borderWidth: 1,
-          borderColor: COLORS.hairline,
+          borderColor: MENU.hairline,
         })}
       >
         {/* Coral seat-bar — the user always sits at the bottom-position,
@@ -484,13 +475,13 @@ function LandscapeInfoRail({
             fontFamily: 'Noto Serif TC',
             fontSize: 12,
             fontWeight: '700',
-            color: COLORS.red,
+            color: MENU.gold,
           }}
         >
           {userWindGlyph}
         </Text>
         <Text
-          style={{ fontSize: 12, fontWeight: '800', color: COLORS.ink, flex: 1, minWidth: 0 }}
+          style={{ fontSize: 12, fontWeight: '800', color: MENU.text, flex: 1, minWidth: 0 }}
           numberOfLines={1}
         >
           {userName}
@@ -502,8 +493,8 @@ function LandscapeInfoRail({
               width: 7,
               height: 7,
               borderRadius: 4,
-              backgroundColor: COLORS.redHot,
-              boxShadow: `0px 0px 4px ${COLORS.redHot}99`,
+              backgroundColor: MENU.gold,
+              boxShadow: `0px 0px 4px ${MENU.gold}99`,
             }}
           />
         ) : null}
@@ -512,27 +503,25 @@ function LandscapeInfoRail({
             accessibilityLabel={
               turnCountdown !== null ? m.secondsLeft(turnCountdown) : m.noTurnTimer
             }
-            style={{ fontSize: 10, fontWeight: '800', color: COLORS.red }}
+            style={{ fontSize: 10, fontWeight: '800', color: MENU.gold }}
           >
             {turnCountdown !== null ? m.countdown(turnCountdown) : '∞'}
           </Text>
         ) : null}
         {showCode ? (
           <Text
-            style={{ fontSize: 10, fontWeight: '800', color: COLORS.red, letterSpacing: 1 }}
+            style={{ fontSize: 10, fontWeight: '800', color: MENU.gold, letterSpacing: 1 }}
             numberOfLines={1}
           >
             #{matchCode}
           </Text>
         ) : null}
         {isSolo ? (
-          <Text style={{ fontSize: 10, fontWeight: '800', color: COLORS.ink3, letterSpacing: 1 }}>
+          <Text style={{ fontSize: 10, fontWeight: '800', color: MENU.text3, letterSpacing: 1 }}>
             {m.solo.toUpperCase()}
           </Text>
         ) : null}
-        {hasViewers ? (
-          <Text style={{ fontSize: 10, color: COLORS.ink3, fontWeight: '600' }}>👁 {viewers}</Text>
-        ) : null}
+        <ViewerCount viewers={viewers} />
       </Pressable>
 
       {/* ROUND section */}
@@ -544,7 +533,9 @@ function LandscapeInfoRail({
               width: 22,
               height: 22,
               borderRadius: 11,
-              backgroundColor: '#ecd9b8',
+              backgroundColor: MENU.goldTint,
+              borderWidth: 1,
+              borderColor: MENU.goldEdge,
               alignItems: 'center',
               justifyContent: 'center',
             }}
@@ -554,37 +545,46 @@ function LandscapeInfoRail({
                 fontFamily: 'Noto Serif TC',
                 fontSize: 12,
                 fontWeight: '700',
-                color: COLORS.red,
+                color: MENU.gold,
               }}
             >
               {prevailingGlyph}
             </Text>
           </View>
-          <Text style={{ fontSize: 10, fontWeight: '700', color: COLORS.ink }}>
+          <Text style={{ fontSize: 10, fontWeight: '700', color: MENU.text }}>
             {m.windRound(state.prevailingWind)}
           </Text>
         </View>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-          <Text style={{ fontSize: 10, fontWeight: '700', color: COLORS.ink3 }}>{m.wall}</Text>
+          <Text style={{ fontSize: 10, fontWeight: '700', color: MENU.text3 }}>{m.wall}</Text>
           <Text
             style={{
               fontSize: 10,
               fontWeight: '800',
-              color: lowWall ? STATUS_LOW_WALL_RED : COLORS.ink,
+              color: lowWall ? MENU.redHi : MENU.text,
             }}
           >
             {m.tileCount(state.wall.length)}
           </Text>
         </View>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-          <Text style={{ fontSize: 10, fontWeight: '700', color: COLORS.ink3 }}>{m.dealer}</Text>
-          <Text style={{ fontSize: 10, fontWeight: '800', color: COLORS.red }} numberOfLines={1}>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+          <Text style={{ fontSize: 10, fontWeight: '700', color: MENU.text3 }}>{m.dealer}</Text>
+          <Text
+            style={{
+              fontSize: 10,
+              fontWeight: '800',
+              color: MENU.gold,
+              flexShrink: 1,
+              minWidth: 0,
+            }}
+            numberOfLines={1}
+          >
             {dealerName}
           </Text>
         </View>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-          <Text style={{ fontSize: 10, fontWeight: '700', color: COLORS.ink3 }}>{m.yourSeat}</Text>
-          <Text style={{ fontSize: 10, fontWeight: '800', color: COLORS.ink, letterSpacing: 0.4 }}>
+          <Text style={{ fontSize: 10, fontWeight: '700', color: MENU.text3 }}>{m.yourSeat}</Text>
+          <Text style={{ fontSize: 10, fontWeight: '800', color: MENU.text, letterSpacing: 0.4 }}>
             {m.seatWind(userSeatWind)}
           </Text>
         </View>

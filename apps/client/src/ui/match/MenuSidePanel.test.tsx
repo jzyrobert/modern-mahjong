@@ -108,7 +108,7 @@ describe('MenuSidePanel safe-area insets', () => {
     vi.unstubAllGlobals();
   });
 
-  const renderPanel = (theme: 'paper' | 'glass' = 'paper') =>
+  const renderPanel = () =>
     act(async () => {
       root.render(
         <MenuSidePanel
@@ -119,13 +119,12 @@ describe('MenuSidePanel safe-area insets', () => {
           onOpenReference={() => {}}
           onOpenScoring={() => {}}
           onLeave={() => {}}
-          theme={theme}
         />,
       );
     });
 
   it('keeps zero padding when safe-area insets are 0', async () => {
-    await renderPanel('glass');
+    await renderPanel();
     const card = host.querySelector('dialog > div > div > div');
     expect(readStyle(card)).toMatchObject({
       paddingTop: 0,
@@ -137,7 +136,7 @@ describe('MenuSidePanel safe-area insets', () => {
 
   it('applies top, bottom, and right insets on wide viewports and left inset when narrow', async () => {
     panelMock.insets = { top: 44, right: 48, bottom: 21, left: 32 };
-    await renderPanel('paper');
+    await renderPanel();
     let card = host.querySelector('dialog > div > div > div');
     expect(readStyle(card)).toMatchObject({
       paddingTop: 44,
@@ -147,7 +146,7 @@ describe('MenuSidePanel safe-area insets', () => {
     });
 
     panelMock.dimensions = { width: 400, height: 800 };
-    await renderPanel('glass');
+    await renderPanel();
     card = host.querySelector('dialog > div > div > div');
     expect(readStyle(card)).toMatchObject({
       paddingTop: 44,

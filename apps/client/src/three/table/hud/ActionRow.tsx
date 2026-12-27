@@ -106,7 +106,6 @@ export function ReadyBadgeCta({ waits, compact, dense = false }: ReadyBadgeCtaPr
       <div style={{ pointerEvents: 'auto', display: 'inline-flex' }}>
         <ReadyHandBadge
           waits={waits}
-          theme="glass"
           {...(dense
             ? { tileWidth: 18, tileHeight: 25, dense: true }
             : compact

@@ -83,12 +83,10 @@ export function PersonalStatsModal({ open, onClose }: PersonalStatsModalProps) {
         setExpandedRuleName(null);
         onClose();
       }}
-      variant="glass"
       placement={isDesktop ? 'right' : 'bottom'}
       maxWidth={isDesktop ? 460 : 600}
     >
       <SheetBody
-        theme="glass"
         testID="personal-stats-modal"
         contentContainerStyle={{
           padding: sheetPad,

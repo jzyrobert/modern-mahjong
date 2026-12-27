@@ -4,7 +4,7 @@ import { Animated, Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import type { LobbyState } from '../../state/game';
 import { PULSE_TEMPO, usePulse } from '../animations';
-import { CAPTION_ON_FELT, COLORS } from '../colors';
+import { MENU } from '../menu/theme';
 import { useReducedMotion } from '../tutorial/useReducedMotion';
 import { WIND_GLYPH } from '../winds';
 import { MeldStrip } from './MeldStrip';
@@ -98,7 +98,7 @@ export function YourHandActiveHalo() {
         bottom: 0,
         borderRadius: 14,
         borderWidth: 2,
-        borderColor: COLORS.gold,
+        borderColor: MENU.gold,
         opacity,
         transform: [{ scaleX }, { scaleY }],
       }}
@@ -181,11 +181,11 @@ export function YourTurnBadge({ needsDraw, compact = false, stacked = false }: Y
         gap: 4,
         paddingHorizontal: compact ? 6 : 8,
         borderRadius: compact ? 8 : 10,
-        backgroundColor: COLORS.gold,
-        borderColor: '#a87f24',
+        backgroundColor: MENU.gold,
+        borderColor: MENU.goldHi,
         borderWidth: 1,
         opacity,
-        ...(compact ? null : { boxShadow: '0px 2px 6px rgba(196,159,52,0.35)' }),
+        ...(compact ? null : { boxShadow: '0px 2px 8px rgba(216,168,90,0.35)' }),
       }}
     >
       <Text
@@ -195,7 +195,7 @@ export function YourTurnBadge({ needsDraw, compact = false, stacked = false }: Y
           lineHeight: 14,
           textAlign: 'center',
           fontWeight: '900',
-          color: '#3a2c0d',
+          color: MENU.goldInk,
           letterSpacing: compact ? 0.4 : 0.6,
         }}
       >
@@ -212,22 +212,26 @@ interface DenseOppRowProps {
   aboutToDraw: boolean;
   drawCountdown: number | null;
   turnCountdown: number | null;
+  /** Two-line compact layout for `LandscapeShell`'s narrow 3-up top chrome
+   *  row so names, bot labels, countdowns, and melds stay inside their slot
+   *  beside the menu and fullscreen buttons at 568×320. */
+  compact?: boolean;
 }
 
 /**
  * Transparent, single-line opponent row used by both `PortraitShell`
  * (three vertical rows above the shared discard pool) and
  * `LandscapeShell`'s top chrome (three equal-flex strips alongside the
- * ☰ menu). Drops the cream `OppHandStrip` card to ~22 px tall so the
+ * ☰ menu, using `compact` for a two-line fit inside the 44 px header).
+ * Drops the cream `OppHandStrip` card to ~22 px tall so the
  * shared discard pool's `flex: 1` recovers ~60 px of vertical space
  * across the three opp rows.
  *
- * Active state: subtle red-tinted background + matching border + soft
+ * Active state: subtle gold-tinted background + matching border + soft
  * glow. Border stays 1 px in both states so the row doesn't shift by
  * a pixel when the turn rotates. The 3-px seat-colour bar on the left
  * stays in the seat palette (jade / mauve / sky) in every state — the
- * red halo + tint carry the "this seat is on the move" cue; a red bar
- * duplicates that role and reads as "this seat is red".
+ * gold halo + tint carry the "this seat is on the move" cue.
  *
  * Bot label sits LEFT of the flex spacer next to the name (not
  * right-aligned), so countdowns stay anchored at the right edge
@@ -240,12 +244,130 @@ export function DenseOppRow({
   aboutToDraw,
   drawCountdown,
   turnCountdown,
+  compact = false,
 }: DenseOppRowProps) {
   const { m } = useI18n();
   const { name, botLabel } = oppIdentity(lobby, placement.seat, m);
   const seatColor = SEAT_COLOR[placement.position];
   const isActive = state.turn === placement.seat && state.phase === 'turn';
   const meldsForSeat = state.melds[placement.seat];
+
+  if (compact) {
+    const showTurnTimer = isActive && turnCountdown !== null;
+    const showDrawTimer = !isActive && aboutToDraw && drawCountdown !== null;
+    return (
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          minHeight: 38,
+          minWidth: 0,
+          gap: 5,
+          paddingHorizontal: 5,
+          paddingVertical: 2,
+          overflow: 'hidden',
+          backgroundColor: isActive ? MENU.goldTint : 'transparent',
+          borderWidth: 1,
+          borderColor: isActive ? MENU.goldEdge : 'transparent',
+          borderRadius: 8,
+          boxShadow: isActive ? '0px 0px 10px rgba(216,168,90,0.22)' : 'none',
+        }}
+      >
+        <View
+          style={{
+            width: 3,
+            alignSelf: 'stretch',
+            borderRadius: 2,
+            backgroundColor: seatColor,
+            flexShrink: 0,
+          }}
+        />
+        <View style={{ flex: 1, minWidth: 0, gap: 1, justifyContent: 'center' }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, minWidth: 0 }}>
+            <Text
+              style={{
+                fontFamily: 'Noto Serif TC',
+                fontSize: 11,
+                fontWeight: '700',
+                color: isActive ? MENU.gold : MENU.text,
+                flexShrink: 0,
+              }}
+            >
+              {WIND_GLYPH[placement.seatWind]}
+            </Text>
+            <Text
+              style={{
+                fontSize: 11,
+                fontWeight: '800',
+                color: MENU.text,
+                flex: 1,
+                minWidth: 0,
+              }}
+              numberOfLines={1}
+            >
+              {name}
+            </Text>
+            {showTurnTimer ? (
+              <Text
+                numberOfLines={1}
+                style={{
+                  fontSize: 9,
+                  fontWeight: '900',
+                  color: MENU.gold,
+                  flexShrink: 0,
+                }}
+              >
+                {m.shortSecondsLeft(turnCountdown)}
+              </Text>
+            ) : null}
+            {showDrawTimer ? (
+              <Text
+                numberOfLines={1}
+                style={{
+                  fontSize: 9,
+                  fontWeight: '800',
+                  color: MENU.goldHi,
+                  flexShrink: 0,
+                }}
+              >
+                {m.drawingIn(drawCountdown)}
+              </Text>
+            ) : null}
+          </View>
+          {botLabel || meldsForSeat.length > 0 ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, minWidth: 0 }}>
+              {botLabel ? (
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    fontSize: 9,
+                    fontWeight: '700',
+                    color: isActive ? MENU.gold : MENU.text2,
+                    flexShrink: 1,
+                    minWidth: 0,
+                  }}
+                >
+                  {botLabel}
+                </Text>
+              ) : null}
+              <View style={{ flex: 1, minWidth: 0 }} />
+              {meldsForSeat.length > 0 ? (
+                <View style={{ flexShrink: 1, minWidth: 0, overflow: 'hidden' }}>
+                  <MeldStrip
+                    melds={meldsForSeat}
+                    tileWidth={9}
+                    tileHeight={13}
+                    showKindLabel={false}
+                    revealConcealed={state.phase === 'resolved'}
+                  />
+                </View>
+              ) : null}
+            </View>
+          ) : null}
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View
@@ -261,11 +383,11 @@ export function DenseOppRow({
         // + box-shadow.
         paddingHorizontal: 6,
         paddingVertical: 2,
-        backgroundColor: isActive ? 'rgba(219,93,74,0.16)' : 'transparent',
+        backgroundColor: isActive ? MENU.goldTint : 'transparent',
         borderWidth: 1,
-        borderColor: isActive ? 'rgba(219,93,74,0.38)' : 'transparent',
+        borderColor: isActive ? MENU.goldEdge : 'transparent',
         borderRadius: 8,
-        boxShadow: isActive ? '0px 0px 10px rgba(219,93,74,0.28)' : 'none',
+        boxShadow: isActive ? '0px 0px 10px rgba(216,168,90,0.22)' : 'none',
       }}
     >
       <View
@@ -281,7 +403,7 @@ export function DenseOppRow({
           fontFamily: 'Noto Serif TC',
           fontSize: 11,
           fontWeight: '700',
-          color: isActive ? 'white' : CAPTION_ON_FELT,
+          color: isActive ? MENU.gold : MENU.text,
         }}
       >
         {WIND_GLYPH[placement.seatWind]}
@@ -310,7 +432,7 @@ export function DenseOppRow({
             style={{
               fontSize: 12,
               fontWeight: '800',
-              color: isActive ? 'white' : 'rgba(255,255,255,0.88)',
+              color: MENU.text,
             }}
             numberOfLines={1}
           >
@@ -322,7 +444,7 @@ export function DenseOppRow({
           style={{
             fontSize: 12,
             fontWeight: '800',
-            color: isActive ? 'white' : 'rgba(255,255,255,0.88)',
+            color: MENU.text,
             flexShrink: 1,
           }}
           numberOfLines={1}
@@ -335,7 +457,7 @@ export function DenseOppRow({
           style={{
             fontSize: 9,
             fontWeight: '700',
-            color: isActive ? 'white' : CAPTION_ON_FELT,
+            color: isActive ? MENU.gold : MENU.text2,
           }}
         >
           {botLabel}
@@ -343,12 +465,12 @@ export function DenseOppRow({
       ) : null}
       <View style={{ flex: 1 }} />
       {isActive && turnCountdown !== null ? (
-        <Text style={{ fontSize: 9, fontWeight: '900', color: 'rgba(255,255,255,0.9)' }}>
+        <Text style={{ fontSize: 9, fontWeight: '900', color: MENU.gold }}>
           {m.shortSecondsLeft(turnCountdown)}
         </Text>
       ) : null}
       {!isActive && aboutToDraw && drawCountdown !== null ? (
-        <Text style={{ fontSize: 9, fontWeight: '800', color: COLORS.gold }}>
+        <Text style={{ fontSize: 9, fontWeight: '800', color: MENU.goldHi }}>
           {m.drawingIn(drawCountdown)}
         </Text>
       ) : null}

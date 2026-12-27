@@ -1,6 +1,6 @@
 import { expect, test } from './_helpers';
 
-test('classic desktop keeps lobby controls pinned and draws menu icons without emoji fonts', async ({
+test('2D desktop keeps lobby controls pinned and draws menu icons without emoji fonts', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 720 });
@@ -8,7 +8,7 @@ test('classic desktop keeps lobby controls pinned and draws menu icons without e
   await page.getByRole('button', { name: 'Play vs bots' }).click();
 
   const header = page.getByRole('heading', { name: 'Lobby' });
-  const bar = page.getByTestId('lobby-action-bar');
+  const bar = page.getByTestId('lobby-merged-actions');
   const start = bar.getByRole('button', { name: 'Start match' });
   const leave = bar.getByRole('button', { name: 'Leave' });
   await expect(start).toBeEnabled();
@@ -19,14 +19,20 @@ test('classic desktop keeps lobby controls pinned and draws menu icons without e
   const timer = page.getByLabel('No turn timer (∞)');
   await expect(timer).toBeChecked();
   const thumb = timer.locator('..').locator('div').nth(1);
-  await expect(thumb).toHaveCSS('background-color', 'rgb(251, 248, 240)');
+  await expect(thumb).toHaveCSS('background-color', 'rgb(251, 246, 234)');
   const before = await bar.boundingBox();
-  const heading = await header.boundingBox();
-  expect((await start.boundingBox())?.x).toBeCloseTo(heading!.x, 0);
-  await header.hover();
-  await page.mouse.wheel(0, 1600);
-  await expect(header).not.toBeInViewport();
+  const scroll = page.getByTestId('lobby-merged-scroll');
+  await expect(page.getByTestId('lobby-3d')).toHaveCount(0);
+  await expect(page.getByTestId('lobby-glass')).toBeVisible();
+  await expect(start).toHaveCSS('color', 'rgb(36, 30, 20)');
+  await expect(header).toBeInViewport({ ratio: 1 });
+  await scroll.evaluate((pane) => {
+    pane.scrollTop = pane.scrollHeight;
+  });
   await expect.poll(() => bar.boundingBox()).toEqual(before);
+  await expect(header).toBeInViewport({ ratio: 1 });
+  await expect(leave).toBeInViewport({ ratio: 1 });
+  await start.click({ trial: true });
 
   await start.click();
   const menu = page.getByRole('button', { name: 'Open menu' });

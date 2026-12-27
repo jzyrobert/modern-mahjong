@@ -137,7 +137,7 @@ describe('Modal glass presence animation', () => {
     const onOpened = vi.fn();
     await act(async () => {
       root.render(
-        <Modal open={false} title="Settings" onClose={() => {}} onOpened={onOpened} variant="glass">
+        <Modal open={false} title="Settings" onClose={() => {}} onOpened={onOpened}>
           <span>Body</span>
         </Modal>,
       );
@@ -146,7 +146,7 @@ describe('Modal glass presence animation', () => {
 
     await act(async () => {
       root.render(
-        <Modal open title="Settings" onClose={() => {}} onOpened={onOpened} variant="glass">
+        <Modal open title="Settings" onClose={() => {}} onOpened={onOpened}>
           <span>Body</span>
         </Modal>,
       );
@@ -181,7 +181,7 @@ describe('Modal glass presence animation', () => {
     const onOpened = vi.fn();
     await act(async () => {
       root.render(
-        <Modal open title="Settings" onClose={() => {}} onOpened={onOpened} variant="glass">
+        <Modal open title="Settings" onClose={() => {}} onOpened={onOpened}>
           <span>Body</span>
         </Modal>,
       );
@@ -207,7 +207,7 @@ describe('Modal glass presence animation', () => {
     const onOpened = vi.fn();
     await act(async () => {
       root.render(
-        <Modal open title="Settings" onClose={() => {}} onOpened={onOpened} variant="glass">
+        <Modal open title="Settings" onClose={() => {}} onOpened={onOpened}>
           <span>Body</span>
         </Modal>,
       );
@@ -217,7 +217,7 @@ describe('Modal glass presence animation', () => {
     });
     await act(async () => {
       root.render(
-        <Modal open={false} title="Settings" onClose={() => {}} onOpened={onOpened} variant="glass">
+        <Modal open={false} title="Settings" onClose={() => {}} onOpened={onOpened}>
           <span>Body</span>
         </Modal>,
       );
@@ -227,7 +227,7 @@ describe('Modal glass presence animation', () => {
     });
     await act(async () => {
       root.render(
-        <Modal open title="Settings" onClose={() => {}} onOpened={onOpened} variant="glass">
+        <Modal open title="Settings" onClose={() => {}} onOpened={onOpened}>
           <span>Body</span>
         </Modal>,
       );
@@ -240,48 +240,23 @@ describe('Modal glass presence animation', () => {
     expect(onOpened).toHaveBeenCalledTimes(2);
   });
 
-  it('switches paper Modal animationType to none under reduced motion while preserving glass none', async () => {
-    await act(async () => {
-      root.render(
-        <Modal open title="Log" onClose={() => {}} variant="paper" placement="center">
-          <span>Body</span>
-        </Modal>,
-      );
-    });
-    expect(host.querySelector('dialog')?.getAttribute('data-animation-type')).toBe('fade');
-
-    await act(async () => {
-      root.render(
-        <Modal open title="Log" onClose={() => {}} variant="paper" placement="bottom">
-          <span>Body</span>
-        </Modal>,
-      );
-    });
-    expect(host.querySelector('dialog')?.getAttribute('data-animation-type')).toBe('slide');
-
-    await act(async () => {
-      useGame.getState().setSettings({ animations: false });
-    });
-    expect(host.querySelector('dialog')?.getAttribute('data-animation-type')).toBe('none');
-
-    await act(async () => {
-      root.render(
-        <Modal open title="Log" onClose={() => {}} variant="paper" placement="center">
-          <span>Body</span>
-        </Modal>,
-      );
-    });
-    expect(host.querySelector('dialog')?.getAttribute('data-animation-type')).toBe('none');
-
-    await act(async () => {
-      root.render(
-        <Modal open title="Settings" onClose={() => {}} variant="glass" placement="bottom">
-          <span>Body</span>
-        </Modal>,
-      );
-    });
-    expect(host.querySelector('dialog')?.getAttribute('data-animation-type')).toBe('none');
-  });
+  it.each(['center', 'bottom', 'right'] as const)(
+    'applies motion once for %s placement',
+    async (placement) => {
+      await act(async () => {
+        root.render(
+          <Modal open title="Log" onClose={() => {}} placement={placement}>
+            <span>Body</span>
+          </Modal>,
+        );
+      });
+      expect(host.querySelector('dialog')?.getAttribute('data-animation-type')).toBe('none');
+      await act(async () => {
+        useGame.getState().setSettings({ animations: false });
+      });
+      expect(host.querySelector('dialog')?.getAttribute('data-animation-type')).toBe('none');
+    },
+  );
 });
 
 function readStyle(el: Element | null | undefined): Record<string, unknown> {
@@ -318,7 +293,7 @@ describe('Modal safe-area insets', () => {
   it('adds zero extra offset when insets are 0 across placements', async () => {
     await act(async () => {
       root.render(
-        <Modal open title="Center" onClose={() => {}} variant="paper" placement="center">
+        <Modal open title="Center" onClose={() => {}} placement="center">
           <span>Body</span>
         </Modal>,
       );
@@ -333,7 +308,7 @@ describe('Modal safe-area insets', () => {
 
     await act(async () => {
       root.render(
-        <Modal open title="Right" onClose={() => {}} variant="glass" placement="right">
+        <Modal open title="Right" onClose={() => {}} placement="right">
           <span>Body</span>
         </Modal>,
       );
@@ -352,7 +327,7 @@ describe('Modal safe-area insets', () => {
 
     await act(async () => {
       root.render(
-        <Modal open title="Bottom" onClose={() => {}} variant="paper" placement="bottom">
+        <Modal open title="Bottom" onClose={() => {}} placement="bottom">
           <span>Body</span>
         </Modal>,
       );
@@ -373,7 +348,7 @@ describe('Modal safe-area insets', () => {
 
     await act(async () => {
       root.render(
-        <Modal open title="Center" onClose={() => {}} variant="paper" placement="center">
+        <Modal open title="Center" onClose={() => {}} placement="center">
           <span>Body</span>
         </Modal>,
       );
@@ -390,7 +365,7 @@ describe('Modal safe-area insets', () => {
     // Wide right sheet keeps left edge flush while clearing top/right/bottom insets.
     await act(async () => {
       root.render(
-        <Modal open title="Settings" onClose={() => {}} variant="glass" placement="right">
+        <Modal open title="Settings" onClose={() => {}} placement="right">
           <span>Body</span>
         </Modal>,
       );
@@ -403,7 +378,7 @@ describe('Modal safe-area insets', () => {
     // Paper right sheet also clears insets.top and insets.right.
     await act(async () => {
       root.render(
-        <Modal open title="Settings" onClose={() => {}} variant="paper" placement="right">
+        <Modal open title="Settings" onClose={() => {}} placement="right">
           <span>Body</span>
         </Modal>,
       );
@@ -416,7 +391,7 @@ describe('Modal safe-area insets', () => {
     animMock.dimensions = { width: 400, height: 800 };
     await act(async () => {
       root.render(
-        <Modal open title="Settings" onClose={() => {}} variant="paper" placement="right">
+        <Modal open title="Settings" onClose={() => {}} placement="right">
           <span>Body</span>
         </Modal>,
       );
@@ -428,7 +403,7 @@ describe('Modal safe-area insets', () => {
     animMock.dimensions = { width: 420, height: 800 };
     await act(async () => {
       root.render(
-        <Modal open title="Sheet" onClose={() => {}} variant="paper" placement="bottom">
+        <Modal open title="Sheet" onClose={() => {}} placement="bottom">
           <span>Body</span>
         </Modal>,
       );

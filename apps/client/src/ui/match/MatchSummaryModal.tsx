@@ -49,12 +49,10 @@ export function MatchSummaryModal({
       open={open}
       title={t.matchSummaryTitle}
       onClose={onClose}
-      variant="glass"
       placement="center"
       maxWidth={480}
     >
       <SheetBody
-        theme="glass"
         testID="match-summary-modal"
         contentContainerStyle={{
           padding: 18,

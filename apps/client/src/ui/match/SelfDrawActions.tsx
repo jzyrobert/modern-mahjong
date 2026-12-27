@@ -2,7 +2,7 @@ import { type Action, type Tile as MTile, type Seat, tileId } from '@mahjong/gam
 import { View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { tileCode } from '../../i18n/tiles';
-import { PrimaryButton } from '../buttons';
+import { GoldButton } from '../menu/MenuButtons';
 import { TutorialTarget } from '../tutorial/TargetRegistry';
 
 interface SelfDrawActionsProps {
@@ -33,28 +33,30 @@ export function SelfDrawActions({
       style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}
     >
       {canTsumo ? (
-        <PrimaryButton onPress={() => onAction({ t: 'declareWin', seat, selfDraw: true })}>
+        <GoldButton size="sm" onPress={() => onAction({ t: 'declareWin', seat, selfDraw: true })}>
           {tsumoFaan !== null ? m.declareWinFaan(tsumoFaan) : m.declareWin}
-        </PrimaryButton>
+        </GoldButton>
       ) : null}
       {concealedGangTiles.map((tile) => (
-        <PrimaryButton
+        <GoldButton
+          size="sm"
           key={`cg-${tileId(tile)}`}
           onPress={() => onAction({ t: 'declareGangConcealed', seat, tile })}
         >
           {gangLabel(m.declareGang(claims.gang), tile, concealedGangTiles)}
-        </PrimaryButton>
+        </GoldButton>
       ))}
       {promotedGangTiles.length > 0 ? (
         <TutorialTarget id="promote-gang">
           <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
             {promotedGangTiles.map((tile) => (
-              <PrimaryButton
+              <GoldButton
+                size="sm"
                 key={`pg-${tileId(tile)}`}
                 onPress={() => onAction({ t: 'declareGangPromoted', seat, tile })}
               >
                 {gangLabel(m.promoteGang(claims.gang), tile, promotedGangTiles)}
-              </PrimaryButton>
+              </GoldButton>
             ))}
           </View>
         </TutorialTarget>

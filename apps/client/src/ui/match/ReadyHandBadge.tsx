@@ -4,43 +4,34 @@ import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { useGame } from '../../state/game';
-import { COLORS } from '../colors';
+import { MENU } from '../menu/theme';
 import { Tile } from '../Tile';
+import { GLASS_SHEET } from './sheetTheme';
 import { TenpaiPreview } from './TenpaiPreview';
 
 interface ReadyHandBadgeProps {
   /** Distinct wait faces (`waitTiles` output). Empty → component returns null. */
   waits: readonly MTile[];
-  /** Optional sizing override — defaults to the mini-tile sizing used by
-   *  the own-melds / own-discards strips so the badge nests cleanly into
-   *  either action zone. */
+  /** Optional sizing override — defaults to 24 × 33 unless a compact host overrides it. */
   tileWidth?: number;
   tileHeight?: number;
   /**
-   * `paper` (default) is the cream pill of the classic shells; `glass`
-   * is the Three.js HUD's dark gold-glass card: bigger 聽 glyph, gold
-   * ring and 24 × 33 wait tiles so the tenpai state reads from across
-   * the table, not as a footnote.
-   */
-  theme?: 'paper' | 'glass';
-  /**
-   * Glass only: a 40 px-tall footer variant (18 px 聽, no READY label,
+   * Compact 40 px-tall footer variant (18 px 聽, no READY label,
    * tighter pads) for the phone portrait footer row, where it stands in
    * for the sort control during a claim window.
    */
   dense?: boolean;
   /**
-   * Glass only: the desktop footer variant — 28 px 聽, 13 px READY and
-   * wider pads, so the badge reads from the hand's centre rather than as
-   * a footnote in a corner.
+   * Desktop footer variant — 28 px 聽, 13 px READY and wider pads, so
+   * the badge reads from the hand's centre rather than as a footnote in
+   * a corner.
    */
   large?: boolean;
 }
 
-const DEFAULT_TILE_W = 16;
-const DEFAULT_TILE_H = 22;
-const GLASS_TILE_W = 24;
-const GLASS_TILE_H = 33;
+const G = GLASS_SHEET;
+const DEFAULT_TILE_W = 24;
+const DEFAULT_TILE_H = 33;
 
 /**
  * Compact pill rendered above the user's hand when their concealed hand
@@ -56,7 +47,6 @@ export function ReadyHandBadge({
   waits,
   tileWidth,
   tileHeight,
-  theme = 'paper',
   dense = false,
   large = false,
 }: ReadyHandBadgeProps) {
@@ -66,11 +56,10 @@ export function ReadyHandBadge({
   const you = useGame((s) => s.you);
   if (waits.length === 0) return null;
   const canPreview = state !== null && typeof you === 'number';
-  const glass = theme === 'glass';
-  const tight = glass && dense;
-  const big = glass && large && !dense;
-  const tw = tileWidth ?? (glass ? GLASS_TILE_W : DEFAULT_TILE_W);
-  const th = tileHeight ?? (glass ? GLASS_TILE_H : DEFAULT_TILE_H);
+  const tight = dense;
+  const big = large && !dense;
+  const tw = tileWidth ?? DEFAULT_TILE_W;
+  const th = tileHeight ?? DEFAULT_TILE_H;
   return (
     <>
       <Pressable
@@ -83,30 +72,29 @@ export function ReadyHandBadge({
           flexDirection: 'row',
           alignItems: 'center',
           alignSelf: 'flex-start',
-          gap: tight ? 8 : glass ? 12 : 8,
-          paddingVertical: tight ? 4 : big ? 8 : glass ? 7 : 4,
-          paddingHorizontal: tight ? 10 : big ? 18 : glass ? 14 : 10,
-          borderRadius: glass ? 999 : 14,
-          backgroundColor: glass ? 'rgba(14, 20, 17, 0.88)' : 'rgba(255, 250, 234, 0.95)',
-          borderColor: glass ? 'rgba(216, 168, 90, 0.75)' : '#dca84a',
+          gap: tight ? 8 : 12,
+          paddingVertical: tight ? 4 : big ? 8 : 7,
+          paddingHorizontal: tight ? 10 : big ? 18 : 14,
+          borderRadius: 999,
+          backgroundColor: MENU.glassBg,
+          borderColor: 'rgba(216, 168, 90, 0.75)',
           borderWidth: 1,
-          boxShadow: glass
-            ? '0px 0px 0px 3px rgba(216,168,90,0.14), 0px 0px 24px rgba(216,168,90,0.3), 0px 12px 40px rgba(0,0,0,0.35)'
-            : '0px 0px 6px rgba(220, 168, 74, 0.45)',
+          boxShadow:
+            '0px 0px 0px 3px rgba(216,168,90,0.14), 0px 0px 24px rgba(216,168,90,0.3), 0px 12px 40px rgba(0,0,0,0.35)',
           flexShrink: 1,
           flexWrap: 'wrap',
           rowGap: 4,
           opacity: pressed ? 0.9 : 1,
         })}
       >
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: glass ? 7 : 4 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
           <Text
             style={{
               fontFamily: 'Noto Serif TC',
-              fontSize: tight ? 18 : big ? 28 : glass ? 22 : 14,
-              lineHeight: tight ? 22 : big ? 32 : glass ? 26 : undefined,
+              fontSize: tight ? 18 : big ? 28 : 22,
+              lineHeight: tight ? 22 : big ? 32 : 26,
               fontWeight: '900',
-              color: glass ? '#d8a85a' : '#a16b1c',
+              color: G.gold,
             }}
           >
             {locale === 'en' || tight ? m.readyGlyph : m.readyHand}
@@ -114,17 +102,17 @@ export function ReadyHandBadge({
           {tight || locale !== 'en' ? null : (
             <Text
               style={{
-                fontSize: big ? 13 : glass ? 11 : 10,
+                fontSize: big ? 13 : 11,
                 fontWeight: '900',
-                color: glass ? 'rgba(255,255,255,0.92)' : COLORS.ink,
-                letterSpacing: big ? 2.4 : glass ? 2 : 1,
+                color: G.text,
+                letterSpacing: big ? 2.4 : 2,
               }}
             >
               {m.readyHand}
             </Text>
           )}
         </View>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: glass ? 4 : 3 }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
           {waits.map((tile) => (
             <Tile key={tileId(tile)} tile={tile} width={tw} height={th} />
           ))}

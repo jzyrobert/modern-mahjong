@@ -71,12 +71,10 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
       open={open}
       title={t.settingsTitle}
       onClose={onClose}
-      variant="glass"
       placement={isDesktop ? 'right' : 'bottom'}
       maxWidth={isDesktop ? 440 : 600}
     >
       <SheetBody
-        theme="glass"
         testID="settings-panel"
         contentContainerStyle={{
           padding: isDesktop ? 18 : 14,

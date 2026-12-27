@@ -1,62 +1,52 @@
 import { Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
-import { COLORS } from '../colors';
 import { Modal } from '../Modal';
 import { SheetBody } from './SheetBody';
-import { type SheetTheme, sheetPalette } from './sheetTheme';
+import { GLASS_SHEET } from './sheetTheme';
 import { TileReference } from './TileReference';
 import { useSheetPlacement } from './useSheetPlacement';
+
+const G = GLASS_SHEET;
 
 interface TileReferenceSheetProps {
   open: boolean;
   onClose: () => void;
-  /** `paper` (default) is the classic cream sheet; `glass` is the 3D
-   *  HUD's dark panel with the tiles on felt-dark cards. */
-  theme?: SheetTheme;
 }
 
 /**
  * Bottom-sheet wrapper around the 136-tile reference grid. Opens from
  * the match `TopBar`'s 📖 button. Anchors to the bottom of the viewport
- * via the `Modal` primitive's `placement="bottom"` so on portrait phones
- * the user's thumb naturally sits near the close button without the
- * card hovering mid-screen (the glass sheet centres itself on desktop-
- * class viewports). The reference itself scrolls if its content
- * overflows the sheet's `maxHeight`, with a fold cue while it does.
+ * on portrait phones (and centres itself on desktop-class viewports).
+ * The reference itself scrolls if its content overflows the sheet's
+ * `maxHeight`, with a fold cue while it does.
  */
-export function TileReferenceSheet({ open, onClose, theme = 'paper' }: TileReferenceSheetProps) {
+export function TileReferenceSheet({ open, onClose }: TileReferenceSheetProps) {
   const { t, m } = useI18n();
-  const glass = theme === 'glass';
-  const P = sheetPalette(theme);
   const placement = useSheetPlacement();
   return (
     <Modal
       open={open}
       title={t.tileReference}
       onClose={onClose}
-      placement={glass ? placement : 'bottom'}
+      placement={placement}
       maxWidth={560}
-      variant={theme}
     >
-      <SheetBody
-        theme={theme}
-        contentContainerStyle={{ padding: glass ? 14 : 18, paddingBottom: 28, gap: 14 }}
-      >
+      <SheetBody contentContainerStyle={{ padding: 14, paddingBottom: 28, gap: 14 }}>
         <Text
           style={{
-            fontSize: glass ? 13 : 12,
-            color: glass ? P.text : COLORS.ink2,
+            fontSize: 13,
+            color: G.text,
             fontWeight: '600',
             lineHeight: 18,
           }}
         >
           {t.tilesPhysicalSummary}
         </Text>
-        <TileReference theme={theme} />
+        <TileReference />
         <Text
           style={{
-            fontSize: glass ? 12 : 11,
-            color: glass ? P.text2 : COLORS.ink3,
+            fontSize: 12,
+            color: G.text2,
             fontWeight: '500',
             lineHeight: 16,
           }}

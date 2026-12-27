@@ -185,7 +185,6 @@ export function MobileShell(props: MobileShellProps) {
           reconnectExhausted={reconnectExhausted}
           onReconnect={onReconnect}
           onLeave={onLeave}
-          theme="paper"
         />
         <View
           testID="mobile-table-backdrop"

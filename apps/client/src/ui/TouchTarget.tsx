@@ -71,7 +71,9 @@ export function TouchSwitch({
           top: -SWITCH_SLOP,
           bottom: -SWITCH_SLOP,
           left: -SWITCH_SLOP,
-          right: -SWITCH_SLOP,
+          // Settings and rules both place the switch at the right edge.
+          // Keep the extra hit area in its column, away from adjacent controls.
+          right: 0,
         }}
       />
       <Switch {...props} value={value} disabled={disabled} onValueChange={onChange} />

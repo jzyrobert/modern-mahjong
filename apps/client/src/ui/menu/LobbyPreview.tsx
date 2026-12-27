@@ -1,56 +1,23 @@
 import { SEATS } from '@mahjong/game-logic';
 import type { BotKind } from '@mahjong/protocol';
-import { Pressable, Text, useWindowDimensions, View } from 'react-native';
+import { Text, useWindowDimensions, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import type { LobbyState } from '../../state/game';
-import { COLORS as SHARED_COLORS, SUCCESS_PILL } from '../colors';
-import { useLobbyCopy } from '../match/LobbyCopy';
 import { SEAT_WIND_GLYPH } from '../winds';
+import { glass, MENU, TYPE } from './theme';
 
 interface LobbyPreviewProps {
   lobby: LobbyState;
+  /** Retained for caller compatibility; callers currently pass `null`. */
   matchCode: string | null;
 }
 
-// Layout breakpoint for the seat-card grid. Below 620 px the four
-// cards reflow to 2 × 2 (each at flexBasis 47%); at or above we get
-// 4 × 1 (each at flexBasis 23%). 620 px is roughly the lowest tablet
-// portrait width (iPad mini = 768) plus enough margin to avoid
-// triggering the wide layout on phones in landscape.
-//
-// Note: this exceeds the 520 px max-width the in-match modals use,
-// so on a 620–700 px tablet width the lobby grid will look wider
-// than a Settings / Players sheet would. That asymmetry is
-// intentional — the lobby header is a hero element shown
-// pre-match, where modals don't compete for attention.
 const WIDE_GRID_BREAKPOINT = 620;
 
-const COLORS = {
-  ...SHARED_COLORS,
-  /** Lobby's "open / waiting" indicator dot — uses the shared
-   *  `success` token. Previously a one-off `#44ad60` literal that
-   *  drifted from the `success` hue used elsewhere; collapsed back
-   *  onto the token so a single tweak repaints both. */
-  lobbyDot: SHARED_COLORS.success,
-};
-
-/**
- * Per-seat status pill colour palette. Three explicit kinds:
- *   - `bot`     — purple (lavender bg, deep purple text). Reads as
- *                 a non-human player.
- *   - `online`  — soft green. Real human, currently connected.
- *   - `offline` — neutral cream / muted text. Real human, dropped.
- *
- * Lifted out of the inline `kind === 'x' ? … : …` ternary in
- * `StatusPill` so a designer can tweak the palette without grepping
- * the component body. The shapes intentionally use bg + text-color
- * pairs (not a single accent) so the pill stays legible at the
- * 9 px font size.
- */
 const STATUS_COLORS = {
-  bot: { color: COLORS.bot, bg: COLORS.botSwatch, border: null },
-  online: { color: SUCCESS_PILL.fg, bg: SUCCESS_PILL.bg, border: SUCCESS_PILL.border },
-  offline: { color: COLORS.ink3, bg: COLORS.creamLow, border: null },
+  bot: { color: MENU.goldHi, bg: MENU.goldTint, border: MENU.goldEdge },
+  online: { color: MENU.successHi, bg: MENU.successTint, border: 'rgba(136,229,181,0.35)' },
+  offline: { color: MENU.text3, bg: MENU.fill, border: MENU.hairline },
 } as const;
 
 /**
@@ -65,17 +32,12 @@ export function LobbyPreview({ lobby, matchCode }: LobbyPreviewProps) {
   const players = SEATS.map((seat) => lobby.players.find((p) => p.seat === seat) ?? null);
   const cardBasis = width >= WIDE_GRID_BREAKPOINT ? '23%' : '47%';
   const full = players.every((p) => p && (p.isBot || p.connected));
-  const { copiedText, copy } = useLobbyCopy();
-  const copied = copiedText === matchCode;
 
   return (
     <View
       style={{
+        ...glass({ radius: 14 }),
         marginTop: 20,
-        backgroundColor: COLORS.paperHi,
-        borderColor: COLORS.hairline,
-        borderWidth: 1,
-        borderRadius: 14,
         padding: 18,
       }}
     >
@@ -83,81 +45,46 @@ export function LobbyPreview({ lobby, matchCode }: LobbyPreviewProps) {
         style={{
           flexDirection: 'row',
           alignItems: 'center',
-          justifyContent: 'space-between',
+          gap: 8,
           marginBottom: 12,
-          gap: 12,
           flexWrap: 'wrap',
         }}
       >
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <View
-            style={{
-              width: 8,
-              height: 8,
-              borderRadius: 4,
-              backgroundColor: COLORS.lobbyDot,
-            }}
-          />
-          <Text style={{ fontSize: 14, fontWeight: '900', color: COLORS.ink }}>{m.inLobby}</Text>
-          {full ? null : (
-            <Text style={{ fontSize: 11, color: COLORS.ink3, fontWeight: '700' }}>
-              · {m.waitingForPlayers}
-            </Text>
-          )}
-        </View>
+        <View
+          style={{
+            width: 8,
+            height: 8,
+            borderRadius: 4,
+            backgroundColor: MENU.successHi,
+          }}
+        />
+        <Text style={{ fontSize: 14, fontWeight: '900', color: MENU.text }}>{m.inLobby}</Text>
+        {full ? null : (
+          <Text style={{ fontSize: 11, color: MENU.text3, fontWeight: '700' }}>
+            · {m.waitingForPlayers}
+          </Text>
+        )}
         {matchCode ? (
-          <Pressable
-            onPress={() => copy(matchCode)}
-            accessibilityRole="button"
-            accessibilityLabel={copied ? m.codeCopied : m.copyMatchCode(matchCode)}
-            hitSlop={8}
-            style={({ pressed }) => ({
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 8,
-              backgroundColor: copied
-                ? SUCCESS_PILL.bg
-                : pressed
-                  ? COLORS.creamPressed
-                  : COLORS.creamLow,
-              borderColor: copied ? SUCCESS_PILL.border : COLORS.hairline,
-              borderWidth: 1,
-              borderRadius: 8,
-              paddingVertical: 6,
-              paddingHorizontal: 12,
-            })}
+          <Text
+            style={[
+              TYPE.mono,
+              {
+                marginLeft: 'auto',
+                fontSize: 12,
+                fontWeight: '700',
+                letterSpacing: 2,
+                color: MENU.goldHi,
+              },
+            ]}
           >
-            <Text
-              style={{
-                fontFamily: 'JetBrains Mono',
-                fontSize: 13,
-                fontWeight: '800',
-                letterSpacing: 3,
-                color: COLORS.ink,
-              }}
-            >
-              {matchCode}
-            </Text>
-            <Text
-              style={{
-                fontSize: 10,
-                fontWeight: '800',
-                letterSpacing: 0.6,
-                color: copied ? SUCCESS_PILL.fg : COLORS.ink3,
-              }}
-            >
-              {(copied ? m.copied : m.copy).toUpperCase()}
-            </Text>
-          </Pressable>
+            {matchCode}
+          </Text>
         ) : null}
       </View>
 
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {SEATS.map((seat) => {
           const p = players[seat];
-          // Server projects an inert placeholder for empty seats so the
-          // lobby array is always length 4 — flatten to a "filled" check
-          // so the card falls through to the dashed "Open seat…" state.
           const filled = !!p && (p.isBot || p.connected);
           return (
             <View
@@ -165,8 +92,8 @@ export function LobbyPreview({ lobby, matchCode }: LobbyPreviewProps) {
               style={{
                 flexBasis: cardBasis,
                 flexGrow: 1,
-                backgroundColor: filled ? COLORS.creamLow : 'transparent',
-                borderColor: COLORS.hairline,
+                backgroundColor: filled ? MENU.fillHi : 'transparent',
+                borderColor: MENU.hairline,
                 borderWidth: 1,
                 borderStyle: filled ? 'solid' : 'dashed',
                 borderRadius: 10,
@@ -177,12 +104,13 @@ export function LobbyPreview({ lobby, matchCode }: LobbyPreviewProps) {
             >
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                 <Text
-                  style={{
-                    fontFamily: 'Noto Serif TC',
-                    fontSize: 16,
-                    color: COLORS.red,
-                    fontWeight: '700',
-                  }}
+                  style={[
+                    TYPE.serif,
+                    {
+                      fontSize: 16,
+                      color: MENU.goldHi,
+                    },
+                  ]}
                 >
                   {SEAT_WIND_GLYPH[seat]}
                 </Text>
@@ -190,7 +118,7 @@ export function LobbyPreview({ lobby, matchCode }: LobbyPreviewProps) {
                   style={{
                     fontSize: 10,
                     fontWeight: '800',
-                    color: COLORS.ink3,
+                    color: MENU.text3,
                     letterSpacing: 0.6,
                   }}
                 >
@@ -203,7 +131,7 @@ export function LobbyPreview({ lobby, matchCode }: LobbyPreviewProps) {
                     style={{
                       fontSize: 13,
                       fontWeight: '800',
-                      color: COLORS.ink,
+                      color: MENU.text,
                       lineHeight: 16,
                     }}
                   >
@@ -218,7 +146,7 @@ export function LobbyPreview({ lobby, matchCode }: LobbyPreviewProps) {
                 <Text
                   style={{
                     fontSize: 12,
-                    color: COLORS.ink3,
+                    color: MENU.text3,
                     fontStyle: 'italic',
                     fontWeight: '600',
                   }}
@@ -236,23 +164,12 @@ export function LobbyPreview({ lobby, matchCode }: LobbyPreviewProps) {
 
 interface StatusPillProps {
   kind: 'bot' | 'online' | 'offline';
-  /** When this is a bot, the strategy kind drives the inline
-   *  difficulty label (`Bot (Easy)` / `Bot (Standard)` / `Bot (Smart)`).
-   *  Falls back to the bare `Bot` label when the server hasn't
-   *  projected one (older snapshots). */
   botKind?: BotKind | null;
 }
 
 function StatusPill({ kind, botKind = null }: StatusPillProps) {
   const { m } = useI18n();
   const palette = STATUS_COLORS[kind];
-  // For a bot, surface its difficulty inline so the lobby reads
-  // "Riley · Bot (Easy)" rather than just "Riley · Bot" — the host
-  // can tell at a glance which opponent is the soft target. The
-  // bot label is rendered sentence-case (the parenthesised form
-  // reads worse all-caps); the online/offline labels keep the
-  // existing all-caps style for visual consistency with the rest
-  // of the pre-game lobby chrome.
   const label =
     kind !== 'bot'
       ? (kind === 'online' ? m.online : m.disconnected).toUpperCase()
@@ -267,7 +184,8 @@ function StatusPill({ kind, botKind = null }: StatusPillProps) {
         paddingVertical: 2,
         paddingHorizontal: 6,
         alignSelf: 'flex-start',
-        ...(palette.border ? { borderWidth: 1, borderColor: palette.border } : null),
+        borderWidth: 1,
+        borderColor: palette.border,
       }}
     >
       <Text

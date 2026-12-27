@@ -89,7 +89,7 @@ export function GlassSheet({
             >
               {title}
             </Text>
-            <DialogCloseButton glass label={m.close} onClose={onClose} />
+            <DialogCloseButton label={m.close} onClose={onClose} />
           </View>
           {children}
           {isBottom && insets.bottom > 0 ? <View style={{ height: insets.bottom }} /> : null}

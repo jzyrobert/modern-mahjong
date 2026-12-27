@@ -12,7 +12,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
 import { TILE_GUIDE } from '../../i18n/tileGuide';
 import { DialogCard, DialogScrim } from '../DialogScrim';
-import { type SheetTheme, sheetPalette } from '../match/sheetTheme';
+import { GLASS_SHEET as p } from '../match/sheetTheme';
 import { ChevronLeftIcon, ChevronRightIcon } from '../menu/icons';
 import { CONTROL_WEIGHT, glass, heading, MENU, TYPE } from '../menu/theme';
 import { Tile } from '../Tile';
@@ -21,7 +21,7 @@ import { useDismissLayer } from '../useDismissLayer';
 import { FAMILIES, type Face, type FaceFamily, faceTile } from './faces';
 import { localizedFamilyName } from './ReferenceGuide';
 
-export type ReferenceDetailTheme = 'menu' | SheetTheme;
+export type ReferenceDetailTheme = 'menu' | 'glass';
 
 interface ReferenceDetailModalProps {
   face: Face | null;
@@ -67,10 +67,9 @@ function detailColors(theme: ReferenceDetailTheme): DetailColors {
       divider: MENU.hairlineSoft,
     };
   }
-  const p = sheetPalette(theme);
   return {
-    scrim: theme === 'glass' ? 'rgba(4,8,6,0.68)' : 'rgba(20,15,10,0.6)',
-    cardBg: theme === 'glass' ? '#0e1814' : p.surface,
+    scrim: 'rgba(4,8,6,0.68)',
+    cardBg: '#0e1814',
     cardBorder: p.border,
     text: p.text,
     text2: p.text2,

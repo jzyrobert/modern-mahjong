@@ -33,12 +33,10 @@ export function ShortcutsModal({ open, onClose }: ShortcutsModalProps) {
       open={open}
       title={t.keyboardShortcuts}
       onClose={onClose}
-      variant="glass"
       placement="center"
       maxWidth={440}
     >
       <SheetBody
-        theme="glass"
         testID="shortcuts-modal"
         contentContainerStyle={{
           padding: 18,
@@ -91,7 +89,7 @@ function ShortcutSection({ title, entries }: { title: string; entries: readonly 
                 paddingHorizontal: 8,
                 paddingVertical: 4,
                 borderRadius: 6,
-                backgroundColor: 'rgba(216,168,90,0.14)',
+                backgroundColor: MENU.goldTint,
                 borderWidth: 1,
                 borderColor: MENU.goldEdge,
                 minWidth: 36,

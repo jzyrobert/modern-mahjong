@@ -1,6 +1,7 @@
 import { Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
-import { COLORS } from '../colors';
+import { SortIcon } from '../menu/icons';
+import { glass, MENU } from '../menu/theme';
 import { TouchTarget } from '../TouchTarget';
 
 export type SortMode = 'suit' | 'num' | 'manual';
@@ -47,20 +48,16 @@ export function SortPicker({ mode, onChange, compact = false, slim = false }: So
           gap: 4,
           paddingVertical: 6,
           paddingHorizontal: 10,
-          borderRadius: 8,
-          backgroundColor: pressed ? COLORS.creamLow : COLORS.paperHi,
-          borderColor: COLORS.hairline,
-          borderWidth: 1,
+          ...glass({ radius: 12 }),
+          ...(pressed ? { backgroundColor: MENU.fillHi } : null),
         })}
       >
-        <Text style={{ fontSize: 11, fontWeight: '700', color: COLORS.ink, letterSpacing: 0.4 }}>
-          ⇅
-        </Text>
+        <SortIcon size={14} color={MENU.text2} />
         <Text
           style={{
             fontSize: 11,
             fontWeight: '800',
-            color: COLORS.red,
+            color: MENU.gold,
             letterSpacing: 0.4,
           }}
         >
@@ -73,10 +70,7 @@ export function SortPicker({ mode, onChange, compact = false, slim = false }: So
     <View
       style={{
         flexDirection: 'row',
-        backgroundColor: COLORS.paperHi,
-        borderColor: COLORS.hairline,
-        borderWidth: 1,
-        borderRadius: 8,
+        ...glass({ radius: 12 }),
         padding: 2,
       }}
     >
@@ -95,18 +89,14 @@ export function SortPicker({ mode, onChange, compact = false, slim = false }: So
               paddingVertical: slim ? 4 : 6,
               paddingHorizontal: slim ? 7 : 12,
               borderRadius: 6,
-              backgroundColor: active
-                ? COLORS.accentSalmonSwatch
-                : pressed
-                  ? COLORS.creamLow
-                  : 'transparent',
+              backgroundColor: active ? MENU.gold : pressed ? MENU.fillHi : 'transparent',
             })}
           >
             <Text
               style={{
                 fontSize: slim ? 10 : 11,
                 fontWeight: active ? '800' : '600',
-                color: active ? COLORS.red : COLORS.ink,
+                color: active ? MENU.goldInk : MENU.text,
                 letterSpacing: 0.4,
               }}
             >

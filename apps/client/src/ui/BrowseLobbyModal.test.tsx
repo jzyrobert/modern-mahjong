@@ -301,21 +301,21 @@ describe('BrowseLobbyModal fetch-race guards', () => {
     await act(async () => {
       root.render(<BrowseLobbyModal open onClose={() => {}} onJoin={() => {}} />);
     });
-    expect(uiMock.lastModalProps).toMatchObject({ variant: 'glass', placement: 'center' });
+    expect(uiMock.lastModalProps).toMatchObject({ placement: 'center' });
 
     uiMock.width = 390;
     uiMock.height = 844;
     await act(async () => {
       root.render(<BrowseLobbyModal open onClose={() => {}} onJoin={() => {}} />);
     });
-    expect(uiMock.lastModalProps).toMatchObject({ variant: 'glass', placement: 'bottom' });
+    expect(uiMock.lastModalProps).toMatchObject({ placement: 'bottom' });
 
     uiMock.width = 844;
     uiMock.height = 390;
     await act(async () => {
       root.render(<BrowseLobbyModal open onClose={() => {}} onJoin={() => {}} />);
     });
-    expect(uiMock.lastModalProps).toMatchObject({ variant: 'glass', placement: 'bottom' });
+    expect(uiMock.lastModalProps).toMatchObject({ placement: 'bottom' });
   });
 
   it('shows Join only when seats are open and keeps Watch operable for filled rooms', async () => {

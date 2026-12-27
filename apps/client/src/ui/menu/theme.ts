@@ -1,13 +1,6 @@
 import { Platform, type TextStyle, type ViewStyle } from 'react-native';
 
-export {
-  CLASSIC_PAGE_BG,
-  MENU,
-  type PageChrome,
-  type PageSurface,
-  pageChrome,
-  pageSurface,
-} from './palette';
+export { MENU } from './palette';
 
 import { MENU } from './palette';
 

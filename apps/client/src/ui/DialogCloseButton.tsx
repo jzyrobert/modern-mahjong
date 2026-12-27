@@ -1,15 +1,13 @@
 import { Pressable, Text, View } from 'react-native';
-import { COLORS } from './colors';
 import { MENU } from './menu/theme';
 
 interface Props {
-  glass: boolean;
   label: string;
   onClose: () => void;
 }
 
 /** The 32px roundel leaves a 44px touch target in every sheet header. */
-export function DialogCloseButton({ glass, label, onClose }: Props) {
+export function DialogCloseButton({ label, onClose }: Props) {
   return (
     <Pressable
       accessibilityLabel={label}
@@ -23,7 +21,7 @@ export function DialogCloseButton({ glass, label, onClose }: Props) {
         borderRadius: 22,
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: pressed ? (glass ? MENU.fillHi : COLORS.creamLow) : 'transparent',
+        backgroundColor: pressed ? MENU.fillHi : 'transparent',
       })}
     >
       <View
@@ -33,9 +31,9 @@ export function DialogCloseButton({ glass, label, onClose }: Props) {
           borderRadius: 16,
           alignItems: 'center',
           justifyContent: 'center',
-          backgroundColor: glass ? MENU.fill : COLORS.paperHi,
+          backgroundColor: MENU.fill,
           borderWidth: 1,
-          borderColor: glass ? MENU.hairline : COLORS.hairline,
+          borderColor: MENU.hairline,
         }}
       >
         <Text
@@ -43,7 +41,7 @@ export function DialogCloseButton({ glass, label, onClose }: Props) {
             fontSize: 18,
             lineHeight: 20,
             fontWeight: '700',
-            color: glass ? MENU.text : COLORS.ink,
+            color: MENU.text,
           }}
         >
           ×

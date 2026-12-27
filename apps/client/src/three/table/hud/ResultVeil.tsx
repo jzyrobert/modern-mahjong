@@ -130,7 +130,7 @@ export function ResultVeil({ onAction, seat, isHost, onLeave, vpClass }: ResultV
             mySeat={seat}
             isHost={isHost}
             onLeave={onLeave}
-            theme="glass"
+            card={false}
             compact={compact}
             handTileWidth={compact ? resultHandTileWidth(panelW ?? Math.min(width - 24, 560)) : 40}
           />

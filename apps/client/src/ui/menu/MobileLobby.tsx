@@ -181,7 +181,6 @@ export function MobileLobby({
   const modals = (
     <>
       <Modal
-        variant="glass"
         maxWidth={480}
         open={openSheet === 'tutorial'}
         title={t.tutorial}
@@ -195,7 +194,6 @@ export function MobileLobby({
         </ScrollView>
       </Modal>
       <Modal
-        variant="glass"
         maxWidth={480}
         open={openSheet === 'lan'}
         title={t.lanOffline}

@@ -2,8 +2,7 @@ import { Pressable, Text, View } from 'react-native';
 import { type Locale, type MessageCatalog, useI18n } from '../../i18n';
 import { TILE_GUIDE } from '../../i18n/tileGuide';
 import { tileName } from '../../i18n/tiles';
-import { COLORS } from '../colors';
-import { microLabel, type SheetTheme, sheetPalette } from '../match/sheetTheme';
+import { microLabel, GLASS_SHEET as P } from '../match/sheetTheme';
 import { glass, heading, MENU } from '../menu/theme';
 import { Tile } from '../Tile';
 import { FAMILIES, type Face, type FaceFamily, faceTile } from './faces';
@@ -44,7 +43,7 @@ function faceShortCaption(face: Face, locale: Locale): string {
 
 interface ReferenceFamilyGridProps {
   family: FaceFamily;
-  theme: 'menu' | SheetTheme;
+  theme: 'menu' | 'glass';
   tileWidth: number;
   tileHeight: number;
   gap: number;
@@ -56,7 +55,7 @@ interface ReferenceFamilyGridProps {
 /**
  * Shared family card + tappable tile grid for both the standalone `/tiles`
  * route (`theme="menu"`) and the in-match `TileReferenceSheet`
- * (`theme="glass" | "paper"`).
+ * (`theme="glass"`).
  */
 export function ReferenceFamilyGrid({
   family,
@@ -74,8 +73,6 @@ export function ReferenceFamilyGrid({
   const displayName = localizedFamilyName(family.id, family.name, t);
   const extras = locale === 'en' ? ENGLISH_EXTRAS[family.id] : undefined;
   const menu = theme === 'menu';
-  const glassSheet = theme === 'glass';
-  const P = sheetPalette(theme === 'glass' ? 'glass' : 'paper');
 
   const cellWidth = Math.max(44, tileWidth);
   const labelFontSize = tileWidth >= 48 ? 13 : 11;
@@ -99,7 +96,7 @@ export function ReferenceFamilyGrid({
       {family.faces.map((face) => {
         const caption = faceShortCaption(face, locale);
         const fullName = guide.name(face);
-        const captionColor = menu ? MENU.text2 : glassSheet ? P.text2 : COLORS.ink2;
+        const captionColor = menu ? MENU.text2 : P.text2;
         return (
           <Pressable
             key={face}
@@ -117,12 +114,7 @@ export function ReferenceFamilyGrid({
               transform: [{ scale: pressed ? 0.96 : 1 }],
             })}
           >
-            <Tile
-              tile={faceTile(face)}
-              width={tileWidth}
-              height={tileHeight}
-              elevation={menu || glassSheet ? 'discard' : 'flat'}
-            />
+            <Tile tile={faceTile(face)} width={tileWidth} height={tileHeight} elevation="discard" />
             <Text
               style={{
                 fontSize: labelFontSize,
@@ -178,68 +170,53 @@ export function ReferenceFamilyGrid({
 
   return (
     <View
-      style={
-        glassSheet
-          ? {
-              borderRadius: 14,
-              overflow: 'hidden',
-              borderWidth: 1,
-              borderColor: P.border,
-              backgroundColor: P.surface,
-            }
-          : { gap: 8 }
-      }
+      style={{
+        borderRadius: 14,
+        overflow: 'hidden',
+        borderWidth: 1,
+        borderColor: P.border,
+        backgroundColor: P.surface,
+      }}
     >
-      {glassSheet ? (
-        <View
-          style={{
-            paddingHorizontal: 12,
-            paddingVertical: 9,
-            borderBottomWidth: 1,
-            borderBottomColor: P.hairline,
-            gap: 4,
-          }}
-        >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            {extras ? (
-              <Text style={{ fontFamily: P.serif, fontSize: 15, lineHeight: 18, color: P.gold }}>
-                {extras.han}
-              </Text>
-            ) : null}
-            <Text style={{ ...microLabel(P.text), flexShrink: 1 }} numberOfLines={1}>
-              {displayName}
-              {extras?.romanised}
+      <View
+        style={{
+          paddingHorizontal: 12,
+          paddingVertical: 9,
+          borderBottomWidth: 1,
+          borderBottomColor: P.hairline,
+          gap: 4,
+        }}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          {extras ? (
+            <Text style={{ fontFamily: P.serif, fontSize: 15, lineHeight: 18, color: P.gold }}>
+              {extras.han}
             </Text>
-            <Text
-              style={{
-                fontSize: 11,
-                lineHeight: 13,
-                fontWeight: '600',
-                color: P.text3,
-                marginLeft: 'auto',
-              }}
-            >
-              {count}
-            </Text>
-          </View>
-          <Text style={{ fontSize: 12, lineHeight: 16, color: P.text2 }}>{hint}</Text>
+          ) : null}
+          <Text style={{ ...microLabel(P.text), flexShrink: 1 }} numberOfLines={1}>
+            {displayName}
+            {extras?.romanised}
+          </Text>
+          <Text
+            style={{
+              fontSize: 11,
+              lineHeight: 13,
+              fontWeight: '600',
+              color: P.text3,
+              marginLeft: 'auto',
+            }}
+          >
+            {count}
+          </Text>
         </View>
-      ) : (
-        <View style={{ gap: 2 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
-            <Text style={{ fontWeight: '900', fontSize: 13, color: COLORS.ink2 }}>
-              {extras ? `${displayName} · ${extras.han}${extras.romanised}` : displayName}
-            </Text>
-            <Text style={{ fontSize: 10, fontWeight: '600', color: COLORS.ink3 }}>{count}</Text>
-          </View>
-          <Text style={{ fontSize: 11, lineHeight: 15, color: COLORS.ink3 }}>{hint}</Text>
-        </View>
-      )}
+        <Text style={{ fontSize: 12, lineHeight: 16, color: P.text2 }}>{hint}</Text>
+      </View>
+
       <View
         style={{
           padding: 12,
           backgroundColor: P.feltCard,
-          borderRadius: glassSheet ? 0 : 12,
+          borderRadius: 0,
         }}
       >
         {renderTiles()}

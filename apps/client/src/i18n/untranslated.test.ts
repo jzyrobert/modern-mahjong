@@ -14,7 +14,7 @@ const MATCH_FILES = fs
   .filter((file) => !/\.test\.tsx$/.test(file))
   // The menu's join and browse dialogs, which are open before there is a match.
   .filter((file) => !/^ui\/(BrowseLobbyModal|JoinLanModal)\.tsx$/.test(file))
-  .concat('ui/menu/LanInviteCard.tsx', 'ui/menu/LessonPicker.tsx');
+  .concat('ui/menu/LessonPicker.tsx');
 
 /** A capitalised word, two words in a row, `(you)`, `LAN`, `45s`; `◆` stands for `${…}`. */
 const ENGLISH =

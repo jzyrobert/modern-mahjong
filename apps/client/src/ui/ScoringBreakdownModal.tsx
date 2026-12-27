@@ -4,11 +4,10 @@ import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { patternName } from '../i18n/patterns';
-import { COLORS } from './colors';
 import { faanLimitNote } from './faanLimit';
 import { Modal } from './Modal';
 import { SheetBody } from './match/SheetBody';
-import { microLabel, type SheetPalette, type SheetTheme, sheetPalette } from './match/sheetTheme';
+import { GLASS_SHEET, microLabel } from './match/sheetTheme';
 import { resolveScoreRuleTooltip } from './scoreRuleTooltip';
 import { Tile } from './Tile';
 
@@ -19,21 +18,16 @@ interface ScoringBreakdownModalProps {
   onClose: () => void;
   result: WinResult;
   faanMin: number;
-  /** `paper` (default) is the classic cream dialog; `glass` is the 3D
-   *  HUD's dark panel the `ResultVeil` opens it from — serif pattern
-   *  names, gold faan deltas, tiles on a felt-dark strip. */
-  theme?: SheetTheme;
   /** Display name of a seat; `null` for the player reading the dialog. */
   nameOf: (seat: Seat) => string | null;
 }
 
 /**
  * Per-pattern faan breakdown shown when a hand resolves to `kind: 'win'`.
- * Each row
- * carries the pattern name (Chinese), english gloss, the tiles that
- * triggered it (rendered as small face-up `<Tile>`s), and the faan
- * delta. The total row at the bottom shows `result.faan`, with a note
- * when the table's faan cap cut it below the sum of the rows.
+ * Each row carries the pattern name (Chinese), English gloss, the tiles that
+ * triggered it (rendered as small face-up `<Tile>`s), and the faan delta.
+ * The total row at the bottom shows `result.faan`, with a note when the
+ * table's faan cap cut it below the sum of the rows.
  *
  * Opens via `ResultPanel` when the active result is a win.
  */
@@ -42,22 +36,19 @@ export function ScoringBreakdownModal({
   onClose,
   result,
   faanMin,
-  theme = 'paper',
   nameOf,
 }: ScoringBreakdownModalProps) {
   const { winner, from, selfDraw, tile, faan, breakdown } = result;
   const { locale, m } = useI18n();
   const winnerName = nameOf(winner);
   const limitNote = faanLimitNote(faan, breakdown, locale);
-  const glass = theme === 'glass';
-  const P = sheetPalette(theme);
+  const P = GLASS_SHEET;
   return (
     <Modal
       open={open}
       title={m.winTitle(winnerName === null ? m.youWin : m.wins(winnerName), faan)}
       onClose={onClose}
       maxWidth={520}
-      variant={theme}
     >
       <View
         style={{
@@ -66,40 +57,29 @@ export function ScoringBreakdownModal({
           gap: 12,
           paddingHorizontal: 18,
           paddingTop: 14,
-          paddingBottom: glass ? 12 : 8,
+          paddingBottom: 12,
         }}
       >
-        <Text
-          style={
-            glass
-              ? { ...microLabel(P.text2), flex: 1, lineHeight: 15 }
-              : { fontSize: 12, color: COLORS.ink2, fontWeight: '700', flex: 1 }
-          }
-        >
+        <Text style={{ ...microLabel(P.text2), flex: 1, lineHeight: 15 }}>
           {selfDraw ? m.selfDraw : m.discardedBy(nameOf(from))}
           {' · '}
           {m.minFaanIs(faanMin)}
         </Text>
         <View
-          style={
-            glass
-              ? {
-                  padding: 3,
-                  borderRadius: 6,
-                  backgroundColor: 'rgba(216,168,90,0.22)',
-                  borderWidth: 1,
-                  borderColor: P.gold,
-                  boxShadow: '0 0 12px rgba(216,168,90,0.5)',
-                }
-              : undefined
-          }
+          style={{
+            padding: 3,
+            borderRadius: 6,
+            backgroundColor: 'rgba(216,168,90,0.22)',
+            borderWidth: 1,
+            borderColor: P.gold,
+            boxShadow: '0 0 12px rgba(216,168,90,0.5)',
+          }}
         >
           <Tile tile={tile} width={28} height={38} />
         </View>
       </View>
 
       <SheetBody
-        theme={theme}
         testID="breakdown-body"
         contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 8, gap: 8 }}
         footer={
@@ -113,22 +93,14 @@ export function ScoringBreakdownModal({
                 flexDirection: 'row',
                 justifyContent: 'space-between',
                 alignItems: 'center',
-                borderTopWidth: glass ? 1 : 2,
-                borderColor: glass ? P.goldBorder : COLORS.ink,
+                borderTopWidth: 1,
+                borderColor: P.goldBorder,
                 paddingTop: 10,
                 paddingBottom: 16,
                 marginHorizontal: 18,
               }}
             >
-              <Text
-                style={
-                  glass
-                    ? microLabel(P.text)
-                    : { fontSize: 14, fontWeight: '900', color: COLORS.ink }
-                }
-              >
-                {m.total}
-              </Text>
+              <Text style={microLabel(P.text)}>{m.total}</Text>
               {limitNote ? (
                 <Text
                   testID="breakdown-limit"
@@ -138,7 +110,7 @@ export function ScoringBreakdownModal({
                     textAlign: 'right',
                     fontSize: 12,
                     fontWeight: '600',
-                    color: glass ? P.text2 : COLORS.ink3,
+                    color: P.text2,
                   }}
                 >
                   {limitNote}
@@ -146,9 +118,9 @@ export function ScoringBreakdownModal({
               ) : null}
               <Text
                 style={{
-                  fontSize: glass ? 18 : 14,
-                  fontWeight: glass ? '800' : '900',
-                  color: glass ? P.gold : COLORS.success,
+                  fontSize: 18,
+                  fontWeight: '800',
+                  color: P.gold,
                   fontVariant: ['tabular-nums'],
                 }}
               >
@@ -162,8 +134,8 @@ export function ScoringBreakdownModal({
           <Text
             style={{
               fontSize: 12,
-              color: glass ? P.text2 : COLORS.ink3,
-              fontWeight: glass ? '500' : '600',
+              color: P.text2,
+              fontWeight: '500',
               paddingVertical: 8,
             }}
           >
@@ -175,8 +147,6 @@ export function ScoringBreakdownModal({
               // biome-ignore lint/suspicious/noArrayIndexKey: `name` alone isn't unique because the engine can emit duplicate-named entries
               key={`${b.name}-${i}`}
               entry={b}
-              P={P}
-              glass={glass}
             />
           ))
         )}
@@ -185,18 +155,11 @@ export function ScoringBreakdownModal({
   );
 }
 
-function BreakdownRow({
-  entry,
-  P,
-  glass,
-}: {
-  entry: FaanBreakdown;
-  P: SheetPalette;
-  glass: boolean;
-}) {
+function BreakdownRow({ entry }: { entry: FaanBreakdown }) {
   const { locale } = useI18n();
   const [expanded, setExpanded] = useState(false);
   const tooltip = resolveScoreRuleTooltip(entry.name, locale);
+  const P = GLASS_SHEET;
   // Sort the per-entry tiles into canonical hand-display order
   // (man < pin < sou < honors; rank ascending within suit). The engine
   // emits tiles in iteration order — concealed-then-exposed for full-
@@ -207,10 +170,10 @@ function BreakdownRow({
   return (
     <View
       style={{
-        gap: glass ? 8 : 6,
-        paddingVertical: glass ? 10 : 8,
+        gap: 8,
+        paddingVertical: 10,
         borderBottomWidth: 1,
-        borderColor: glass ? P.hairline : COLORS.hairline,
+        borderColor: P.hairline,
       }}
     >
       <Pressable
@@ -224,9 +187,9 @@ function BreakdownRow({
       >
         <Text
           style={{
-            fontFamily: glass ? P.serif : undefined,
-            fontSize: glass ? 16 : 13,
-            fontWeight: glass ? '700' : '800',
+            fontFamily: P.serif,
+            fontSize: 16,
+            fontWeight: '700',
             color: P.text,
           }}
         >
@@ -234,9 +197,9 @@ function BreakdownRow({
         </Text>
         <Text
           style={{
-            fontSize: glass ? 12 : 11,
-            color: glass ? P.text2 : COLORS.ink3,
-            fontWeight: glass ? '500' : '600',
+            fontSize: 12,
+            color: P.text2,
+            fontWeight: '500',
             flex: 1,
           }}
         >
@@ -244,9 +207,9 @@ function BreakdownRow({
         </Text>
         <Text
           style={{
-            fontSize: glass ? 14 : 13,
-            fontWeight: glass ? '800' : '900',
-            color: glass ? P.gold : COLORS.success,
+            fontSize: 14,
+            fontWeight: '800',
+            color: P.gold,
             fontVariant: ['tabular-nums'],
           }}
         >
@@ -257,7 +220,7 @@ function BreakdownRow({
             style={{
               fontSize: 11,
               fontWeight: '800',
-              color: glass ? P.text3 : COLORS.ink3,
+              color: P.text3,
             }}
           >
             {expanded ? '▴' : '▾'}
@@ -271,9 +234,9 @@ function BreakdownRow({
             paddingHorizontal: 10,
             paddingVertical: 7,
             borderRadius: 8,
-            backgroundColor: glass ? P.surface : 'rgba(0,0,0,0.04)',
+            backgroundColor: P.surface,
             borderWidth: 1,
-            borderColor: glass ? P.goldBorder : COLORS.hairline,
+            borderColor: P.goldBorder,
             gap: 2,
           }}
         >
@@ -282,7 +245,7 @@ function BreakdownRow({
               fontSize: 10,
               fontWeight: '800',
               letterSpacing: 0.4,
-              color: glass ? P.gold : COLORS.red,
+              color: P.gold,
             }}
           >
             {tooltip.categoryLabel}
@@ -291,7 +254,7 @@ function BreakdownRow({
             style={{
               fontSize: 12,
               lineHeight: 17,
-              color: glass ? P.text2 : COLORS.ink2,
+              color: P.text2,
               fontWeight: '500',
             }}
           >
@@ -305,14 +268,12 @@ function BreakdownRow({
             flexDirection: 'row',
             flexWrap: 'wrap',
             gap: 3,
-            ...(glass && {
-              padding: 6,
-              borderRadius: 8,
-              backgroundColor: P.feltCard,
-              borderWidth: 1,
-              borderColor: P.feltCardBorder,
-              alignSelf: 'flex-start',
-            }),
+            padding: 6,
+            borderRadius: 8,
+            backgroundColor: P.feltCard,
+            borderWidth: 1,
+            borderColor: P.feltCardBorder,
+            alignSelf: 'flex-start',
           }}
         >
           {tiles.map((t: MTile, i: number) => (

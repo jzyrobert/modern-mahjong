@@ -1,6 +1,8 @@
 import { Pressable, Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
-import { COLORS, PANEL_ON_FELT } from '../colors';
+import { MenuIcon, WatchIcon } from '../menu/icons';
+import { glass, MENU } from '../menu/theme';
+import { GLASS_SHEET } from './sheetTheme';
 
 interface TopBarProps {
   matchCode: string | null;
@@ -16,68 +18,86 @@ interface TopBarProps {
   menuOpen?: boolean;
 }
 
-/**
- * Top-right corner — Live · #CODE pill, viewer count, ☰ menu
- * button. The four individual icon buttons (settings ⚙ / game
- * log 📜 / tile reference 📖 / leave) live behind a single ☰
- * button now, surfaced via the `MenuSheet` bottom-sheet — the
- * old row clipped on a 320 px iPhone SE even with flex-wrap.
- */
+export function ViewerCount({ viewers }: { viewers: number | null }) {
+  const { m } = useI18n();
+  if (!viewers || viewers < 1) return null;
+  return (
+    <View
+      accessible
+      accessibilityRole="image"
+      accessibilityLabel={m.watchers(viewers)}
+      style={{ flexDirection: 'row', gap: 3, alignItems: 'center' }}
+    >
+      <WatchIcon color={MENU.text2} />
+      <Text style={{ fontSize: 11, fontWeight: '700', color: MENU.text2 }}>{viewers}</Text>
+    </View>
+  );
+}
+
+/** The desktop trigger shares its background with the room code. */
+export function MatchMenuButton({
+  onPress,
+  expanded,
+}: {
+  onPress: () => void;
+  expanded?: boolean;
+}) {
+  const { m } = useI18n();
+  return (
+    <Pressable
+      testID="open-menu"
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={m.openMenu}
+      {...(expanded !== undefined
+        ? { 'aria-expanded': expanded, accessibilityState: { expanded } }
+        : {})}
+      style={({ pressed }) => ({
+        width: 44,
+        height: 44,
+        flexShrink: 0,
+        alignItems: 'center',
+        justifyContent: 'center',
+        ...(expanded === undefined ? glass({ radius: 12 }) : { borderRadius: 10 }),
+        ...(expanded
+          ? { backgroundColor: MENU.goldTint, borderColor: MENU.goldEdge }
+          : pressed
+            ? { backgroundColor: MENU.fillHi }
+            : null),
+      })}
+    >
+      <MenuIcon color={expanded ? MENU.gold : MENU.text} />
+    </Pressable>
+  );
+}
+
 export function TopBar({ matchCode, viewers, onOpenMenu, menuOpen = false }: TopBarProps) {
-  const { m, locale } = useI18n();
+  const { m } = useI18n();
   return (
     <View
       style={{
         flexDirection: 'row',
         alignItems: 'center',
         gap: 8,
-        paddingVertical: 6,
-        paddingHorizontal: 10,
-        ...PANEL_ON_FELT,
+        paddingLeft: 10,
+        ...glass({ radius: 12 }),
       }}
     >
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-        <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: COLORS.success }} />
-        <Text style={{ fontSize: 10, fontWeight: '800', color: COLORS.ink, letterSpacing: 0.4 }}>
+        <View
+          style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: GLASS_SHEET.success }}
+        />
+        <Text style={{ fontSize: 10, fontWeight: '800', color: MENU.text, letterSpacing: 0.4 }}>
           {m.live.toUpperCase()}
         </Text>
         {matchCode ? (
-          <Text style={{ fontSize: 11, fontWeight: '800', color: COLORS.red, letterSpacing: 1.2 }}>
-            {matchCode === 'SOLO' && locale !== 'en' ? m.solo : `#${matchCode}`}
+          <Text style={{ fontSize: 11, fontWeight: '800', color: MENU.gold, letterSpacing: 1.2 }}>
+            {matchCode === 'SOLO' ? m.solo.toUpperCase() : `#${matchCode}`}
           </Text>
         ) : null}
       </View>
-      {viewers && viewers > 0 ? (
-        <Text style={{ fontSize: 11, color: COLORS.ink3, fontWeight: '600' }}>👁 {viewers}</Text>
-      ) : null}
-      <Pressable
-        onPress={onOpenMenu}
-        accessibilityRole="button"
-        accessibilityLabel={m.openMenu}
-        testID="open-menu"
-        style={({ pressed }) => ({
-          paddingHorizontal: 10,
-          paddingVertical: 4,
-          borderRadius: 8,
-          backgroundColor: menuOpen
-            ? COLORS.accentSalmonSwatch
-            : pressed
-              ? COLORS.creamLow
-              : 'transparent',
-          borderColor: menuOpen ? COLORS.red : COLORS.hairline,
-          borderWidth: 1,
-        })}
-      >
-        <Text
-          style={{
-            fontSize: 14,
-            fontWeight: '700',
-            color: menuOpen ? COLORS.red : COLORS.ink,
-          }}
-        >
-          ☰
-        </Text>
-      </Pressable>
+      <ViewerCount viewers={viewers} />
+      <MatchMenuButton onPress={onOpenMenu} expanded={menuOpen} />
     </View>
   );
 }

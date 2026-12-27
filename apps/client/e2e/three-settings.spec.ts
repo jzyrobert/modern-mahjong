@@ -189,7 +189,7 @@ test.describe('3D settings panel', () => {
     for (const id of ['quality-auto', 'quality-low', 'quality-mid', 'quality-high']) {
       await expect(page.getByTestId(id)).toBeVisible();
     }
-    await expect(page.getByText('3D needs WebGL2; Classic is the original table.')).toBeVisible();
+    await expect(page.getByText('3D uses WebGL2. Choose 2D for a lighter table.')).toBeVisible();
     await expect(page.getByRole('radio', { name: 'Felt skin: Jade' })).toBeVisible();
     await expect(page.getByRole('radio', { name: 'Tile back skin: Plum' })).toBeVisible();
     await expect(page.getByTestId('renderer-auto')).toHaveAttribute('aria-checked', 'true');
@@ -293,7 +293,7 @@ test.describe('3D settings panel', () => {
     // The status pill reads "Classic active" here (the legacy fixture
     // pins the classic shells) — either label is the same 11 px pill.
     expect(
-      await page.getByText(/^(3D|Classic) active$/).evaluate((el) => getComputedStyle(el).fontSize),
+      await page.getByText(/^(3D|2D) active$/).evaluate((el) => getComputedStyle(el).fontSize),
     ).toBe('11px');
 
     // Renderer control writes through to the store.
@@ -307,7 +307,7 @@ test.describe('3D settings panel', () => {
     await expect(page.getByTestId('settings-preview-static')).toBeVisible();
     await expect(page.getByTestId('settings-preview-3d')).toHaveCount(0);
     await expect(page.getByTestId('quality-auto')).toHaveCount(0);
-    await expect(page.getByText('Classic active')).toBeVisible();
+    await expect(page.getByText('2D active')).toBeVisible();
 
     expect(errors).toEqual([]);
   });

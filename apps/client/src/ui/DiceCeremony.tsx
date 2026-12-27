@@ -1,14 +1,6 @@
 import { SEATS, type Seat, seatWindFor } from '@mahjong/game-logic';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import {
-  Animated,
-  Easing,
-  Platform,
-  Pressable,
-  Text,
-  useWindowDimensions,
-  View,
-} from 'react-native';
+import { Animated, Platform, Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../i18n';
 import { safeStorage } from '../safeStorage';
@@ -22,8 +14,7 @@ import {
 } from '../three/entry';
 import { useRenderer } from '../three/renderer';
 import { useFadeInOut } from './animations';
-import { COLORS } from './colors';
-import { webStyle } from './menu/theme';
+import { glass, MENU, webStyle } from './menu/theme';
 import { DISMISS_MS } from './timing';
 import { useTargetRegistry } from './tutorial/TargetRegistry';
 import { useReducedMotion } from './tutorial/useReducedMotion';
@@ -63,25 +54,13 @@ const PIPS: Record<number, [number, number][]> = {
   ],
 };
 
-/**
- * Over the Three.js table the ceremony wears the HUD's glass language
- * (dark glass + gold hairline, uppercase micro-label, ivory chunky dice
- * with the traditional red 1 / 4 pips, gold totals). The classic shells
- * keep the cream paper card. Picked by `useRenderer`, the same switch
- * `Match.tsx` uses to mount the shell.
- */
-const GLASS_DICE = {
+/** Physical ivory dice art tokens (preserved across all web surfaces). */
+const DICE_ART = {
   scrim: 'rgba(6,10,8,0.56)',
-  bg: 'rgba(14,20,17,0.84)',
-  border: 'rgba(216,168,90,0.45)',
-  text: 'rgba(255,255,255,0.92)',
-  text2: 'rgba(255,255,255,0.62)',
-  gold: '#d8a85a',
   ivory: '#f4ecd8',
   ivorySide: '#c8b78f',
   pipInk: '#2a2418',
   pipRed: '#b14d3a',
-  shadow: '0px 12px 40px rgba(0,0,0,0.35)',
   font: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
 } as const;
 
@@ -124,39 +103,25 @@ export function DiceCeremony() {
   const rolls = useGame((s) => s.state?.openingRolls);
   const dealer = useGame((s) => s.state?.dealer);
   const lobby = useGame((s) => s.lobby);
-  const glass = useRenderer() === '3d';
-  // Glass layout variants. Wide (landscape phone, desktop): the four
-  // seats sit in one row so the panel never wraps into a 2×2 block that
-  // would cover the chrome; short (landscape phone): a compact card —
-  // 40 px dice with the total inline beside the pair, one-line names, the
-  // dealer line and dismiss hint on one row — ≤ 150 px tall, so it sits
-  // centred in the 412 px viewport clear of both the 46 px chrome row
-  // and the hand row's tops (~300 px). Round-3: the 220 px card cut
-  // across the top of every hand tile.
+  const is3D = useRenderer() === '3d';
+  // Wide (landscape phone, desktop): the four seats sit in one row so the
+  // panel never wraps into a 2×2 block that would cover the chrome; short
+  // (landscape phone): a compact card — 40 px dice with the total inline
+  // beside the pair, one-line names, the dealer line and dismiss hint on
+  // one row — ≤ 150 px tall, clear of both chrome and hand rows.
   const { width: vw, height: vh } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const wide = glass && vw >= 700;
-  // Phone portrait over the 3D table: the held hand sits high (its top
-  // ~ 590 px on a 915 px phone, above the action tray) and the seat strip
-  // ends ~ 98 px down, so the card is centred in the band between them
-  // instead of the whole viewport — it never covers the tiles, and its
-  // top edge clears the strip (round-4: the table moved up under the
-  // strip and the centred card's top edge met the badges).
-  const handTop = glass && portraitHeldHandTop ? portraitHeldHandTop(vw, vh) : null;
-  const stripBottom = glass && portraitStripBottom ? portraitStripBottom(vw, vh) : null;
-  // The compact card also serves portrait phones whose band between the
-  // strip and the hand cannot hold the 434 px regular card (a phone in
-  // a browser at 412×700 has ~300 px): 2×2 seats at the dense metrics
-  // come to ~200 px, so the card sits in the band instead of running
-  // under the strip and over the hand's first row (round-5 feedback).
-  // The predicate is shared with the 3D shell (`portraitDiceBandShort`).
+  const wide = vw >= 700;
+  // Phone portrait over the 3D table: centre the card in the band between
+  // the seat strip and the held hand so it clears both.
+  const handTop = is3D && portraitHeldHandTop ? portraitHeldHandTop(vw, vh) : null;
+  const stripBottom = is3D && portraitStripBottom ? portraitStripBottom(vw, vh) : null;
   const bandShort =
-    glass && portraitDiceBandShort ? portraitDiceBandShort(vw, vh, insets.top) === true : false;
-  const short = glass && (vh < 600 || bandShort);
+    is3D && portraitDiceBandShort ? portraitDiceBandShort(vw, vh, insets.top) === true : false;
+  const short = vh < 600 || bandShort;
   const dieSize = short ? 40 : 48;
   // Short + wide enough (a 412 px phone, any landscape): the dealer line
-  // and the dismiss hint share one row; a 360 px phone stacks them (the
-  // row wrapped with the separator orphaned on the first line — round-6).
+  // and the dismiss hint share one row; a 360 px phone stacks them.
   const footerInline = short && vw >= 400;
   const scrimPadBottom = handTop !== null ? Math.max(20, vh - handTop + 12) : 20;
   const scrimPadTop = stripBottom !== null ? Math.max(20, stripBottom + insets.top + 8) : 20;
@@ -357,7 +322,7 @@ export function DiceCeremony() {
         bottom: 0,
         alignItems: 'center',
         justifyContent: pinTop ? 'flex-start' : 'center',
-        backgroundColor: glass ? GLASS_DICE.scrim : 'rgba(40, 30, 20, 0.5)',
+        backgroundColor: DICE_ART.scrim,
         // Matches the `Modal` primitive's gutter so the dialog never
         // sits edge-to-edge on a portrait phone (a 320px iPhone SE
         // would otherwise clip the rounded corners).
@@ -394,68 +359,38 @@ export function DiceCeremony() {
             });
           });
         }}
-        testID={glass ? 'dice-ceremony-glass' : 'dice-ceremony-paper'}
+        testID="dice-ceremony-glass"
         {...(tutorialTargetsDice ? { dataSet: { tutorialTarget: 'dice-ceremony' } } : null)}
-        style={
-          glass
-            ? {
-                opacity: fade,
-                backgroundColor: GLASS_DICE.bg,
-                borderColor: GLASS_DICE.border,
-                borderWidth: 1,
-                padding: short ? 12 : 22,
-                paddingTop: short ? 10 : 18,
-                borderRadius: short ? 16 : 20,
-                alignItems: 'center',
-                width: '100%',
-                // Four 126 px columns + gaps + padding on wide viewports;
-                // 2×2 on portrait phones.
-                maxWidth: wide ? (short ? 600 : 620) : 400,
-                boxShadow: GLASS_DICE.shadow,
-                ...webStyle({
-                  backdropFilter: 'blur(16px) saturate(140%)',
-                  WebkitBackdropFilter: 'blur(16px) saturate(140%)',
-                }),
-              }
-            : {
-                opacity: fade,
-                backgroundColor: COLORS.paperHi,
-                borderColor: COLORS.hairline,
-                borderWidth: 1,
-                padding: 24,
-                borderRadius: 16,
-                alignItems: 'center',
-                // Width cap so the dialog stays compact on tablets / desktop
-                // without growing absurd.
-                width: '100%',
-                maxWidth: 420,
-                boxShadow: '0px 24px 60px rgba(0,0,0,0.2)',
-              }
-        }
+        style={{
+          opacity: fade,
+          ...glass({ radius: short ? 16 : 20 }),
+          borderColor: MENU.goldEdge,
+          padding: short ? 12 : 22,
+          paddingTop: short ? 10 : 18,
+          alignItems: 'center',
+          width: '100%',
+          // Four 126 px columns + gaps + padding on wide viewports;
+          // 2×2 on portrait phones.
+          maxWidth: wide ? (short ? 600 : 620) : 400,
+        }}
       >
-        {glass ? (
-          <Text
-            style={{
-              fontSize: 11,
-              fontWeight: '700',
-              letterSpacing: 2,
-              textTransform: 'uppercase',
-              color: GLASS_DICE.text2,
-              fontFamily: GLASS_DICE.font,
-              marginBottom: short ? 8 : 16,
-            }}
-          >
-            {title}
-          </Text>
-        ) : (
-          <Text style={{ fontSize: 18, fontWeight: '900', color: COLORS.ink, marginBottom: 16 }}>
-            {title}
-          </Text>
-        )}
+        <Text
+          style={{
+            fontSize: 11,
+            fontWeight: '700',
+            letterSpacing: 2,
+            textTransform: 'uppercase',
+            color: MENU.text2,
+            fontFamily: DICE_ART.font,
+            marginBottom: short ? 8 : 16,
+          }}
+        >
+          {title}
+        </Text>
         <View
           style={{
             flexDirection: 'row',
-            gap: glass ? (short ? 12 : 22) : 24,
+            gap: short ? 12 : 22,
             justifyContent: 'center',
             flexWrap: wide ? 'nowrap' : 'wrap',
           }}
@@ -467,51 +402,42 @@ export function DiceCeremony() {
             return (
               <View
                 key={seat}
-                testID={glass ? 'dice-seat' : undefined}
+                testID="dice-seat"
                 style={{
                   alignItems: 'center',
-                  gap: glass ? (short ? 4 : 8) : 6,
+                  gap: short ? 4 : 8,
                   // Fixed columns keep the dice rows aligned when one
                   // name wraps to two lines (compact: one line + the
                   // inline total needs the extra width).
-                  width: glass ? (short ? 132 : wide ? 126 : 118) : undefined,
+                  width: short ? 132 : wide ? 126 : 118,
                 }}
               >
-                {glass ? (
-                  <View
-                    style={{
-                      minHeight: short ? 14 : 28,
-                      justifyContent: 'flex-end',
-                      alignItems: 'center',
-                      alignSelf: 'stretch',
-                    }}
-                  >
-                    <Text
-                      style={{
-                        fontSize: 11,
-                        fontWeight: '700',
-                        letterSpacing: 0.4,
-                        lineHeight: 14,
-                        textAlign: 'center',
-                        color: isDealer ? GLASS_DICE.gold : GLASS_DICE.text2,
-                        fontFamily: GLASS_DICE.font,
-                      }}
-                      numberOfLines={short ? 1 : 2}
-                    >
-                      {labelFor(seat)}
-                    </Text>
-                  </View>
-                ) : (
+                <View
+                  style={{
+                    minHeight: short ? 14 : 28,
+                    justifyContent: 'flex-end',
+                    alignItems: 'center',
+                    alignSelf: 'stretch',
+                  }}
+                >
                   <Text
-                    style={{ fontSize: 11, fontWeight: '700', color: COLORS.ink3 }}
-                    numberOfLines={1}
+                    style={{
+                      fontSize: 11,
+                      fontWeight: '700',
+                      letterSpacing: 0.4,
+                      lineHeight: 14,
+                      textAlign: 'center',
+                      color: isDealer ? MENU.gold : MENU.text2,
+                      fontFamily: DICE_ART.font,
+                    }}
+                    numberOfLines={short ? 1 : 2}
                   >
                     {labelFor(seat)}
                   </Text>
-                )}
-                <View style={{ flexDirection: 'row', gap: glass ? 8 : 6, alignItems: 'center' }}>
-                  <Die value={pair[0]} delay={0} glass={glass} size={dieSize} />
-                  <Die value={pair[1]} delay={120} glass={glass} size={dieSize} />
+                </View>
+                <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+                  <Die value={pair[0]} delay={0} size={dieSize} />
+                  <Die value={pair[1]} delay={120} size={dieSize} />
                   {short ? (
                     // Compact: the total sits beside the pair instead of
                     // under it, saving a text row.
@@ -519,8 +445,8 @@ export function DiceCeremony() {
                       style={{
                         fontSize: 17,
                         fontWeight: '800',
-                        color: GLASS_DICE.gold,
-                        fontFamily: GLASS_DICE.font,
+                        color: MENU.gold,
+                        fontFamily: DICE_ART.font,
                         letterSpacing: 0.5,
                         marginLeft: 2,
                         minWidth: 22,
@@ -533,17 +459,13 @@ export function DiceCeremony() {
                 </View>
                 {short ? null : (
                   <Text
-                    style={
-                      glass
-                        ? {
-                            fontSize: 18,
-                            fontWeight: '800',
-                            color: GLASS_DICE.gold,
-                            fontFamily: GLASS_DICE.font,
-                            letterSpacing: 0.5,
-                          }
-                        : { fontSize: 12, fontWeight: '800', color: COLORS.ink }
-                    }
+                    style={{
+                      fontSize: 18,
+                      fontWeight: '800',
+                      color: MENU.gold,
+                      fontFamily: DICE_ART.font,
+                      letterSpacing: 0.5,
+                    }}
                   >
                     {pair[0] + pair[1]}
                   </Text>
@@ -552,58 +474,41 @@ export function DiceCeremony() {
             );
           })}
         </View>
-        {glass ? (
-          // Short (landscape phone): the dealer line and the dismiss hint
-          // share one row, so the panel ends ~20 px sooner and the
-          // tutorial's bottom strip (`placement.kind === 'strip'`) sits
-          // clear of it below the hand row instead of over its footer.
-          <View
+        <View
+          style={{
+            marginTop: short ? 8 : 18,
+            paddingTop: short ? 6 : 12,
+            borderTopWidth: 1,
+            borderTopColor: MENU.hairline,
+            alignSelf: 'stretch',
+            alignItems: 'center',
+            justifyContent: 'center',
+            flexDirection: footerInline ? 'row' : 'column',
+            flexWrap: 'nowrap',
+            columnGap: 10,
+            rowGap: short ? 4 : 6,
+          }}
+        >
+          <Text style={{ fontSize: 13, color: MENU.text, fontFamily: DICE_ART.font }}>
+            {m.dealer}{' '}
+            <Text style={{ color: MENU.gold, fontWeight: '800' }}>{labelFor(dealer)}</Text>
+          </Text>
+          {footerInline ? (
+            <Text style={{ fontSize: 11, lineHeight: 16, color: MENU.text2 }} accessible={false}>
+              ·
+            </Text>
+          ) : null}
+          <Text
             style={{
-              marginTop: short ? 8 : 18,
-              paddingTop: short ? 6 : 12,
-              borderTopWidth: 1,
-              borderTopColor: 'rgba(255,255,255,0.12)',
-              alignSelf: 'stretch',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexDirection: footerInline ? 'row' : 'column',
-              flexWrap: 'nowrap',
-              columnGap: 10,
-              rowGap: short ? 4 : 6,
+              fontSize: 11,
+              lineHeight: short ? 16 : undefined,
+              color: MENU.text2,
+              fontFamily: DICE_ART.font,
             }}
           >
-            <Text style={{ fontSize: 13, color: GLASS_DICE.text, fontFamily: GLASS_DICE.font }}>
-              {m.dealer}{' '}
-              <Text style={{ color: GLASS_DICE.gold, fontWeight: '800' }}>{labelFor(dealer)}</Text>
-            </Text>
-            {footerInline ? (
-              <Text
-                style={{ fontSize: 11, lineHeight: 16, color: GLASS_DICE.text2 }}
-                accessible={false}
-              >
-                ·
-              </Text>
-            ) : null}
-            <Text
-              style={{
-                fontSize: 11,
-                lineHeight: short ? 16 : undefined,
-                color: GLASS_DICE.text2,
-                fontFamily: GLASS_DICE.font,
-              }}
-            >
-              {m.tapToDismiss}
-            </Text>
-          </View>
-        ) : (
-          <>
-            <Text style={{ marginTop: 18, fontSize: 13, color: COLORS.ink }}>
-              {m.dealer}{' '}
-              <Text style={{ color: COLORS.red, fontWeight: '700' }}>{labelFor(dealer)}</Text>
-            </Text>
-            <Text style={{ marginTop: 6, fontSize: 11, color: COLORS.ink3 }}>{m.tapToDismiss}</Text>
-          </>
-        )}
+            {m.tapToDismiss}
+          </Text>
+        </View>
       </Animated.View>
     </Pressable>
   );
@@ -612,13 +517,11 @@ export function DiceCeremony() {
 function Die({
   value,
   delay,
-  glass = false,
   size: sizeOverride,
 }: {
   value: number;
   delay: number;
-  glass?: boolean;
-  /** Glass only: die edge in px (48 default; short viewports pass 40). */
+  /** Die edge in px (48 default; short viewports pass 40). */
   size?: number | undefined;
 }) {
   const reducedMotion = useReducedMotion();
@@ -636,17 +539,13 @@ function Die({
   const scale = t.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] });
   const rotate = t.interpolate({ inputRange: [0, 1], outputRange: ['-90deg', '0deg'] });
   // Traditional mahjong dice: the 1 and the 4 are red, the rest ink.
-  const pipColor = glass
-    ? value === 1 || value === 4
-      ? GLASS_DICE.pipRed
-      : GLASS_DICE.pipInk
-    : COLORS.red;
-  const size = glass ? (sizeOverride ?? 48) : 44;
+  const pipColor = value === 1 || value === 4 ? DICE_ART.pipRed : DICE_ART.pipInk;
+  const size = sizeOverride ?? 48;
   const pips = Array.from({ length: 9 }, (_, i) => {
     const row = Math.floor(i / 3) + 1;
     const col = (i % 3) + 1;
     const filled = (PIPS[value] ?? []).some(([r, c]) => r === row && c === col);
-    const big = glass && value === 1;
+    const big = value === 1;
     return (
       <View
         // biome-ignore lint/suspicious/noArrayIndexKey: 3x3 grid is fixed
@@ -661,42 +560,18 @@ function Die({
         {filled ? (
           <View
             style={{
-              width: big ? 11 : glass ? 8 : 7,
-              height: big ? 11 : glass ? 8 : 7,
+              width: big ? 11 : 8,
+              height: big ? 11 : 8,
               borderRadius: 6,
               backgroundColor: pipColor,
-              ...(glass ? { boxShadow: 'inset 0px 1px 1px rgba(0,0,0,0.35)' } : {}),
+              boxShadow: 'inset 0px 1px 1px rgba(0,0,0,0.35)',
             }}
           />
         ) : null}
       </View>
     );
   });
-  if (!glass) {
-    return (
-      <Animated.View
-        style={{
-          width: size,
-          height: size,
-          backgroundColor: '#fdfaf2',
-          borderColor: COLORS.hairline,
-          borderWidth: 1,
-          borderRadius: 8,
-          padding: 6,
-          boxShadow: '0px 2px 6px rgba(0,0,0,0.18)',
-          flexDirection: 'row',
-          flexWrap: 'wrap',
-          opacity: t,
-          transform: [{ scale }, { rotate }],
-        }}
-      >
-        {pips}
-      </Animated.View>
-    );
-  }
-  // Glass: a chunky ivory die — a darker side slab peeks out under the
-  // lit top face (inset highlight along the top edge, shade along the
-  // bottom) so it reads as a shaded block, not a flat card.
+  // Chunky ivory die — a darker side slab peeks out under the lit top face.
   return (
     <Animated.View
       style={{
@@ -714,7 +589,7 @@ function Die({
           top: 5,
           bottom: 0,
           borderRadius: 10,
-          backgroundColor: GLASS_DICE.ivorySide,
+          backgroundColor: DICE_ART.ivorySide,
           boxShadow: '0px 8px 18px rgba(0,0,0,0.5)',
         }}
       />
@@ -723,7 +598,7 @@ function Die({
           width: size,
           height: size,
           borderRadius: 10,
-          backgroundColor: GLASS_DICE.ivory,
+          backgroundColor: DICE_ART.ivory,
           padding: 6,
           flexDirection: 'row',
           flexWrap: 'wrap',

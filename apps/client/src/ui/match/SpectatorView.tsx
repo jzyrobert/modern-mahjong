@@ -8,8 +8,7 @@ import type { LobbyState } from '../../state/game';
 import { nameForSeat, useGame } from '../../state/game';
 import { ReplayTable3D } from '../../three/entry';
 import { hasWebGL2, resolveRenderer } from '../../three/renderer';
-import { GhostButton } from '../buttons';
-import { COLORS } from '../colors';
+import { glass, MENU } from '../menu/theme';
 import { Scoreboard } from '../Scoreboard';
 import { TouchTarget } from '../TouchTarget';
 import { WIND_GLYPH } from '../winds';
@@ -28,13 +27,11 @@ import {
   stepBackward,
   stepForward,
 } from './spectatorDvr';
+import { ViewerCount } from './TopBar';
 
-/** Spectator's identity slot — neutral cream + brand-red glyph, since
- *  the watcher has no seat colour of their own. Surfaces the prevailing
- *  round wind + dealer name (the "front of the table" cues a spectator
- *  uses to orient themselves). */
-const SPECTATOR_WIND_BG = '#ecd9b8';
-const SPECTATOR_WIND_FG = COLORS.red;
+/** Spectator's identity slot — jade/gold tint matching the glass HUD. */
+const SPECTATOR_WIND_BG = MENU.goldTint;
+const SPECTATOR_WIND_FG = MENU.goldHi;
 
 interface SpectatorViewProps {
   /** Engine state at the latest delta. */
@@ -135,7 +132,6 @@ export function SpectatorView({
         jumpLabel={t.dvrJumpToLive}
         backLabel={t.dvrStepBack}
         forwardLabel={t.dvrStepForward}
-        theme={show3D ? 'glass' : 'paper'}
         onStepBack={() => setDvr((prev) => stepBackward(prev))}
         onStepForward={() => setDvr((prev) => stepForward(prev))}
         onJumpToLive={() => setDvr((prev) => jumpToLive(prev))}
@@ -165,17 +161,20 @@ export function SpectatorView({
         />
       </View>
       {can3D ? (
-        <GhostButton testID="spectator-toggle-view" onPress={() => setPreferClassic((v) => !v)}>
+        <SpectatorActionButton
+          testID="spectator-toggle-view"
+          onPress={() => setPreferClassic((v) => !v)}
+        >
           {show3D ? m.classicView : m.tableView}
-        </GhostButton>
+        </SpectatorActionButton>
       ) : null}
-      <GhostButton onPress={onLeave}>{m.stopWatching}</GhostButton>
+      <SpectatorActionButton onPress={onLeave}>{m.stopWatching}</SpectatorActionButton>
     </View>
   );
 
   if (show3D && ReplayTable3D) {
     return (
-      <View testID="spectator-3d-shell" style={{ flex: 1, backgroundColor: '#0b120f' }}>
+      <View testID="spectator-3d-shell" style={{ flex: 1, backgroundColor: MENU.void0 }}>
         <View style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}>
           <Spectator3DErrorBoundary onError={() => setWebglFailed(true)}>
             <ReplayTable3D
@@ -199,7 +198,6 @@ export function SpectatorView({
               reconnectExhausted={reconnectExhausted}
               onReconnect={onReconnect}
               onLeave={onLeave}
-              theme="glass"
             />
             {headerBar}
           </View>
@@ -233,7 +231,6 @@ export function SpectatorView({
           reconnectExhausted={reconnectExhausted}
           onReconnect={onReconnect}
           onLeave={onLeave}
-          theme="paper"
         />
         {headerBar}
         {dvrBar ? <View style={{ paddingHorizontal: 12, paddingBottom: 6 }}>{dvrBar}</View> : null}
@@ -288,6 +285,34 @@ export function SpectatorView({
   );
 }
 
+function SpectatorActionButton({
+  testID,
+  onPress,
+  children,
+}: {
+  testID?: string;
+  onPress: () => void;
+  children: string;
+}) {
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => ({
+        ...glass({ radius: 10, quiet: true }),
+        minHeight: 36,
+        paddingHorizontal: 12,
+        justifyContent: 'center',
+        borderColor: pressed ? MENU.goldEdge : MENU.hairline,
+        backgroundColor: pressed ? MENU.fillHi : MENU.glassBg,
+      })}
+    >
+      <Text style={{ fontSize: 12, fontWeight: '700', color: MENU.text }}>{children}</Text>
+    </Pressable>
+  );
+}
+
 interface WatchingBadgeProps {
   code: string | null;
   viewers: number | null;
@@ -302,21 +327,21 @@ function WatchingBadge({ code, viewers }: WatchingBadgeProps) {
           paddingHorizontal: 6,
           paddingVertical: 2,
           borderRadius: 6,
-          backgroundColor: '#f0e3d0',
+          backgroundColor: MENU.goldTint,
+          borderWidth: 1,
+          borderColor: MENU.goldEdge,
         }}
       >
-        <Text style={{ fontSize: 9, fontWeight: '900', color: '#a16b1c', letterSpacing: 1 }}>
+        <Text style={{ fontSize: 9, fontWeight: '900', color: MENU.goldHi, letterSpacing: 1 }}>
           {m.watching.toUpperCase()}
         </Text>
       </View>
       {code ? (
-        <Text style={{ fontSize: 11, fontWeight: '800', color: COLORS.red, letterSpacing: 1.2 }}>
+        <Text style={{ fontSize: 11, fontWeight: '800', color: MENU.gold, letterSpacing: 1.2 }}>
           #{code}
         </Text>
       ) : null}
-      {viewers && viewers > 0 ? (
-        <Text style={{ fontSize: 11, color: COLORS.ink3, fontWeight: '600' }}>👁 {viewers}</Text>
-      ) : null}
+      <ViewerCount viewers={viewers} />
     </View>
   );
 }
@@ -339,15 +364,13 @@ function ResultBanner({ state, lobby }: { state: GameState; lobby: LobbyState | 
   return (
     <View
       style={{
+        ...glass({ radius: 10 }),
         paddingVertical: 10,
         paddingHorizontal: 14,
-        backgroundColor: 'rgba(255,250,234,0.95)',
-        borderRadius: 10,
-        borderColor: '#dca84a',
-        borderWidth: 1,
+        borderColor: MENU.goldEdge,
       }}
     >
-      <Text style={{ fontSize: 13, fontWeight: '900', color: COLORS.ink, letterSpacing: 0.4 }}>
+      <Text style={{ fontSize: 13, fontWeight: '900', color: MENU.text, letterSpacing: 0.4 }}>
         {label}
       </Text>
     </View>
@@ -388,7 +411,6 @@ interface SpectatorDvrBarProps {
   jumpLabel: string;
   backLabel: string;
   forwardLabel: string;
-  theme: 'glass' | 'paper';
   onStepBack: () => void;
   onStepForward: () => void;
   onJumpToLive: () => void;
@@ -403,25 +425,17 @@ function SpectatorDvrBar({
   jumpLabel,
   backLabel,
   forwardLabel,
-  theme,
   onStepBack,
   onStepForward,
   onJumpToLive,
 }: SpectatorDvrBarProps) {
   const { m } = useI18n();
-  const glass = theme === 'glass';
-  const bg = glass ? 'rgba(14,20,17,0.88)' : 'rgba(255,250,238,0.94)';
-  const border = glass ? 'rgba(255,255,255,0.14)' : COLORS.hairline;
-  const fg = glass ? 'rgba(255,255,255,0.92)' : COLORS.ink;
-  const btnBg = glass ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)';
-  const liveBg = isLive
-    ? glass
-      ? 'rgba(58,160,102,0.22)'
-      : 'rgba(58,160,102,0.16)'
-    : glass
-      ? 'rgba(216,168,90,0.22)'
-      : 'rgba(216,168,90,0.26)';
-  const liveColor = isLive ? (glass ? '#6dd19c' : '#257949') : glass ? '#e7bc72' : '#8a5a10';
+  const bg = MENU.glassSolid;
+  const border = MENU.hairline;
+  const fg = MENU.text;
+  const btnBg = MENU.fillHi;
+  const liveBg = isLive ? MENU.successTint : MENU.goldTint;
+  const liveColor = isLive ? MENU.successHi : MENU.goldHi;
 
   return (
     <View

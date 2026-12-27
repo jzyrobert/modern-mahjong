@@ -40,8 +40,8 @@ import {
 } from '../../state/tutorial';
 import { Tutorial3D, tutorialSceneRects } from '../../three/entry';
 import { useRenderer } from '../../three/renderer';
-import { COLORS } from '../colors';
 import { DialogCard, DialogScrim } from '../DialogScrim';
+import { MENU } from '../menu/palette';
 import { useDismissLayer } from '../useDismissLayer';
 import {
   BODY_CUE_H,
@@ -357,7 +357,6 @@ const REVEAL_HARD_MAX_MS = 2500;
 const REVEAL_HARD_MAX_FRAMES = 12;
 const TEXT_PRIMARY = 'rgba(255,255,255,0.92)';
 const TEXT_SECONDARY = 'rgba(255,255,255,0.64)';
-const INK_ON_GOLD = '#2a2418';
 
 const webOnly = (style: Record<string, unknown>): ViewStyle =>
   Platform.OS === 'web' ? (style as ViewStyle) : {};
@@ -1775,7 +1774,7 @@ function StripBody({
       >
         {titleText}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 0 }}>
-          <Text numberOfLines={1} style={[MICRO_LABEL, { color: COLORS.gold }]}>
+          <Text numberOfLines={1} style={[MICRO_LABEL, { color: MENU.gold }]}>
             {lessonLabel}
           </Text>
           {ids.length > 1 ? (
@@ -1834,7 +1833,7 @@ function CardHeader({
   const tm = useTutorialMessages();
   const count = ids.length;
   const lesson = (
-    <Text numberOfLines={1} style={[MICRO_LABEL, { color: COLORS.gold }]}>
+    <Text numberOfLines={1} style={[MICRO_LABEL, { color: MENU.gold }]}>
       {lessonLabel}
     </Text>
   );
@@ -1914,7 +1913,7 @@ function StepDots({ ids, index }: { ids: string[]; index: number }) {
               borderRadius: 3,
               backgroundColor:
                 state === 'active'
-                  ? COLORS.gold
+                  ? MENU.gold
                   : state === 'done'
                     ? 'rgba(216,168,90,0.55)'
                     : 'rgba(255,255,255,0.22)',
@@ -1958,7 +1957,7 @@ function PrimaryButton({
           minHeight: 44,
           paddingHorizontal: compact ? 14 : 20,
           borderRadius: 12,
-          backgroundColor: COLORS.gold,
+          backgroundColor: MENU.gold,
           alignItems: 'center',
           justifyContent: 'center',
           alignSelf: stretch ? 'stretch' : 'auto',
@@ -1975,7 +1974,7 @@ function PrimaryButton({
         }),
       ]}
     >
-      <Text style={{ fontSize: 14, fontWeight: '800', color: INK_ON_GOLD, fontFamily: BODY_FONT }}>
+      <Text style={{ fontSize: 14, fontWeight: '800', color: MENU.goldInk, fontFamily: BODY_FONT }}>
         {label}
       </Text>
     </Pressable>
@@ -2189,7 +2188,7 @@ function CompletionPrompt({ lesson }: { lesson: Lesson }) {
                 fontWeight: '700',
                 letterSpacing: 2,
                 textTransform: 'uppercase',
-                color: COLORS.gold,
+                color: MENU.gold,
                 fontFamily: BODY_FONT,
               }}
             >

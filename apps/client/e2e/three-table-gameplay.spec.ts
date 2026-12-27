@@ -727,6 +727,9 @@ for (const vp of [
 
     // Both inputs should draw from the same wall. The cue returns to a
     // status label as soon as a tile is in hand, with no second draw.
+    const wall = await page.getByTestId('wall-draw-next').boundingBox();
+    expect(wall!.width).toBeGreaterThanOrEqual(44);
+    expect(wall!.height).toBeGreaterThanOrEqual(44);
     const chip = page.getByTestId('turn-chip');
     await expect(chip).toHaveRole('button');
     await expect(chip).toHaveAccessibleName(/your turn · draw/i);

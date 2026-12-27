@@ -105,7 +105,6 @@ export function BrowseLobbyModal({ open, onClose, onJoin }: BrowseLobbyModalProp
       title={t.browseOpenLobbies}
       placement={placement}
       maxWidth={560}
-      variant="glass"
     >
       <View
         style={{
