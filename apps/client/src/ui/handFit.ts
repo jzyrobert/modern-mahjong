@@ -8,6 +8,23 @@ export const HAND_GAP_DEFAULT = 4;
 export const HAND_GAP_COMPACT = 2;
 export const HAND_TILE_ASPECT = HAND_TILE_H_DEFAULT / HAND_TILE_W_DEFAULT;
 
+/** Balance two rows when a 2D hand cannot fit at the desired minimum width.
+ * Budget for the drawn tile so the remaining tiles keep their size between turns. */
+export function portraitHandFit(
+  available: number,
+  fullHand: number,
+  limits = { min: HAND_TILE_W_MIN, max: HAND_TILE_W_DEFAULT, wrapped: 44 },
+) {
+  const slots = Math.max(1, fullHand);
+  const fit = (n: number) => Math.floor((available + HAND_GAP_DEFAULT) / n) - HAND_GAP_DEFAULT;
+  const columns = fit(slots) < limits.min ? Math.ceil(slots / 2) : slots;
+  const tileWidth = Math.max(
+    1,
+    Math.min(columns === slots ? limits.max : limits.wrapped, fit(columns)),
+  );
+  return { tileWidth, rowWidth: columns * tileWidth + (columns - 1) * HAND_GAP_DEFAULT };
+}
+
 export const LANDSCAPE_HAND_COMPACT_BREAKPOINT = 700;
 export const LANDSCAPE_HAND_HALO_PAD = 4;
 export const LANDSCAPE_HAND_ROW_PAD_DEFAULT = 12;

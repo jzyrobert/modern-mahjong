@@ -1,5 +1,5 @@
 import { SEATS, type Seat, seatWindFor, tileId } from '@mahjong/game-logic';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   Animated,
   ScrollView,
@@ -14,6 +14,7 @@ import { useGame } from '../../state/game';
 import { PULSE_TEMPO, usePulse } from '../animations';
 import { FullscreenPrompt } from '../FullscreenPrompt';
 import { Hand } from '../Hand';
+import { portraitHandFit } from '../handFit';
 import { MeldStrip } from '../match/MeldStrip';
 import { type Position, SEAT_COLOR } from '../match/seatColor';
 import { FELT_SKINS } from '../match/skins';
@@ -68,7 +69,7 @@ export function ReplayBoard2D({ actions }: { actions: ReplayPlayerActions }) {
   const compact = density !== 'roomy';
   const iconsOnly = compact || width < 1000;
   const buttonSize = landscape ? 38 : 44;
-  const pad = landscape ? 10 : portrait ? 10 : 16;
+  const pad = compact ? COMPACT_PAD : 16;
 
   const localSeat = header.localSeat;
   const positions = useMemo(() => positionMapFor(pov, localSeat), [pov, localSeat]);
@@ -703,6 +704,9 @@ function DiscardWell({
   const { m } = useI18n();
   const { state } = usePlayback();
   const order = state.discardOrder;
+  const discards = useRef<ScrollView>(null);
+  // Follow the most recent row when a new row arrives or the phone rotates.
+  const revealLatest = () => discards.current?.scrollToEnd({ animated: false });
   const lastId = state.lastDiscard ? tileId(state.lastDiscard.tile) : null;
   const felt = useFeltSkin();
   const { width, height } = useWindowDimensions();
@@ -740,6 +744,10 @@ function DiscardWell({
         {ticker}
       </View>
       <ScrollView
+        testID="replay-discard-scroll"
+        ref={discards}
+        onContentSizeChange={revealLatest}
+        onLayout={revealLatest}
         style={{ flex: 1 }}
         contentContainerStyle={{
           flexDirection: 'row',
@@ -783,6 +791,9 @@ function DiscardWell({
 
 // ─── Self seat card / strip ─────────────────────────────────────────
 
+const COMPACT_PAD = 10;
+const SELF_PAD = 8;
+
 function SelfCard({
   seat,
   seatColor,
@@ -803,20 +814,23 @@ function SelfCard({
   const isActive = state.phase === 'turn' && state.turn === seat;
   const seatWind = seatWindFor(state.dealer, seat);
   const { width, height } = useWindowDimensions();
-  const handSize =
-    density === 'roomy'
-      ? width >= 1100 && height >= 680
-        ? { w: 36, h: 50 }
-        : { w: 24, h: 34 }
-      : height >= 680
-        ? { w: 30, h: 42 }
-        : { w: 22, h: 30 };
+  // Reserve the draw slot and both active seat borders. Unlike the live
+  // table, playback tiles are read-only so we can fit more on one line.
+  const max = height >= 680 ? 30 : 22;
+  const handFit =
+    density === 'portrait'
+      ? portraitHandFit(
+          width - 2 * (COMPACT_PAD + SELF_PAD + 2),
+          Math.max(tiles.length, 14 - 3 * melds.length),
+          { min: height >= 680 ? 24 : 21, max, wrapped: max },
+        )
+      : { tileWidth: width >= 1100 && height >= 680 ? 36 : 24, rowWidth: undefined };
   const scoreColor = score > 0 ? SCORE_POS : score < 0 ? SCORE_NEG : MENU.text2;
   return (
     <View
       style={{
         ...seatCardStyle(isActive, 14),
-        padding: density === 'roomy' ? 12 : 8,
+        padding: density === 'roomy' ? 12 : SELF_PAD,
         gap: 6,
       }}
     >
@@ -872,7 +886,17 @@ function SelfCard({
         ) : null}
       </View>
       {shownSeats.includes(seat) ? (
-        <Hand tiles={tiles} sortMode="suit" tileWidth={handSize.w} tileHeight={handSize.h} />
+        <View
+          testID="replay-bottom-hand"
+          style={{ width: handFit.rowWidth, alignSelf: handFit.rowWidth ? 'center' : 'stretch' }}
+        >
+          <Hand
+            tiles={tiles}
+            sortMode="suit"
+            tileWidth={handFit.tileWidth}
+            availableWidth={handFit.rowWidth}
+          />
+        </View>
       ) : (
         <FaceDownRow count={tiles.length} orientation="horizontal" />
       )}

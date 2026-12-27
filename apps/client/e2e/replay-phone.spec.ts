@@ -419,6 +419,8 @@ test('2D desktop event history seeks by frame and the map stays beside the board
   await older.click();
   await expect(player).toHaveAttribute('data-cursor', String(frame - 1));
   await expect(rows.first()).toContainText(String(frame));
+  await expect(rows.first()).toHaveAttribute('aria-current', 'step');
+  await expect(page.locator('[data-testid="replay-event-jump"][aria-current]')).toHaveCount(1);
   const well = page.getByTestId('replay-discard-well');
   const before = await well.boundingBox();
   await page.getByTestId('toggle-replay-danger').click();
@@ -429,4 +431,36 @@ test('2D desktop event history seeks by frame and the map stays beside the board
   await expect(page.getByTestId('replay-events')).toHaveCount(0);
   await page.getByTestId('replay-danger-close').click();
   await expect(rows.first()).toContainText(String(frame));
+});
+
+test('2D keeps a ten-tile hand together and the newest discard visible on rotation', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  const id = await seedReplay(page);
+  await page.goto(`/replays/${id}?frame=82`);
+  const hand = page.getByTestId('replay-bottom-hand');
+  await expect(hand).toBeInViewport({ ratio: 1 });
+  // The fixture has one meld and ten tiles. Leave room for the next draw
+  // without sending the last tile to a row of its own.
+  const row = await hand.boundingBox();
+  expect(row!.height).toBeGreaterThanOrEqual(30);
+  expect(row!.height).toBeLessThanOrEqual(42);
+  const discards = page.getByTestId('replay-discard-scroll');
+  await expect(discards).toBeVisible();
+  await page.setViewportSize({ width: 568, height: 320 });
+  await expect(page.getByTestId('replay-player')).toHaveAttribute(
+    'data-viewport',
+    'phone-landscape',
+  );
+  await expect
+    .poll(() =>
+      discards.evaluate(
+        (el) =>
+          el.scrollHeight > el.clientHeight &&
+          el.scrollTop + el.clientHeight >= el.scrollHeight - 1,
+      ),
+    )
+    .toBe(true);
+  await expect(page.getByTestId('replay-ticker')).toBeVisible();
 });

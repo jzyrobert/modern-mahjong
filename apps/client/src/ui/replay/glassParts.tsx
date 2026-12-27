@@ -378,8 +378,8 @@ export function EventsRail({
         showsVerticalScrollIndicator={false}
       >
         {history?.entries.length ? (
-          history.entries.map(({ cursor, event, index }) => {
-            const current = cursor === history.cursor;
+          history.entries.map(({ cursor, event, index }, row) => {
+            const current = row === 0 && cursor === history.cursor;
             const description = describeEvent(event, nameFor, i18n);
             return (
               <Pressable
@@ -388,6 +388,7 @@ export function EventsRail({
                 accessibilityRole="button"
                 accessibilityLabel={`${r.frameOf(cursor + 1, history.total)} · ${description}`}
                 accessibilityState={{ selected: current }}
+                aria-current={current ? 'step' : undefined}
                 onPress={() => history.seek(cursor)}
                 style={({ pressed }) => ({
                   flexDirection: 'row',
