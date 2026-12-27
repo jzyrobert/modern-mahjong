@@ -14,7 +14,7 @@ import {
 import { exportRecordToClipboard } from '../../replay/exportImport';
 import type { ReplayRecord } from '../../replay/types';
 import { ManualCopyDialog } from '../ManualCopyDialog';
-import { sheetPalette } from '../match/sheetTheme';
+import { GLASS_SHEET as palette } from '../match/sheetTheme';
 import { MENU, TYPE } from '../menu/theme';
 import { formatBytes } from './libraryHelpers';
 
@@ -25,7 +25,7 @@ type Feedback =
 
 /** Links and JSON stay selectable until dismissed. Only transient messages
  * expire, and an earlier clipboard request cannot overwrite the latest one. */
-export function useReplayTransfer(glass: boolean, location: 'player' | 'library' = 'player') {
+export function useReplayTransfer(location: 'player' | 'library' = 'player') {
   const insets = useSafeAreaInsets();
   const { t, r, locale } = useI18n();
   const sequence = useRef(0);
@@ -100,7 +100,6 @@ export function useReplayTransfer(glass: boolean, location: 'player' | 'library'
 
   const message = feedback && feedback.kind !== 'manual' ? feedback.text : null;
   const isError = feedback?.kind === 'notice' && feedback.tone === 'error';
-  const palette = sheetPalette(glass ? 'glass' : 'paper');
   // The live region stays mounted. Long notices wrap over the table without
   // displacing the file controls or changing the scrubber's position.
   const feedbackLayer = (
@@ -123,7 +122,7 @@ export function useReplayTransfer(glass: boolean, location: 'player' | 'library'
             style={{
               maxWidth: '100%',
               borderRadius: 12,
-              backgroundColor: glass ? MENU.void0 : palette.surface,
+              backgroundColor: MENU.void0,
               borderWidth: 1,
               borderColor: isError ? palette.redBorder : palette.goldBorder,
               paddingHorizontal: 14,
@@ -136,7 +135,7 @@ export function useReplayTransfer(glass: boolean, location: 'player' | 'library'
                 {
                   textAlign: 'center',
                   maxWidth: 460,
-                  color: isError ? palette.red : glass ? MENU.goldHi : palette.text,
+                  color: isError ? palette.red : MENU.goldHi,
                 },
               ]}
             >
@@ -148,7 +147,6 @@ export function useReplayTransfer(glass: boolean, location: 'player' | 'library'
       {feedback?.kind === 'manual' ? (
         <ManualCopyDialog
           testID={`replay-${feedback.format}-manual`}
-          glass={glass}
           value={feedback.text}
           onClose={() => setFeedback(null)}
         />

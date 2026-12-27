@@ -1,17 +1,20 @@
 import type { Event as EngineEvent, Seat, Wind } from '@mahjong/game-logic';
 import type React from 'react';
 import type { ReactNode } from 'react';
-import { Pressable, ScrollView, Text, View, type ViewStyle } from 'react-native';
+import { Platform, Pressable, ScrollView, Text, View, type ViewStyle } from 'react-native';
 import { useI18n } from '../../i18n';
+import { BackButton } from '../menu/BackButton';
+import { ChevronLeftIcon, TrophyIcon } from '../menu/icons';
 import { glass, HOVER_TRANSITION, MENU, TYPE } from '../menu/theme';
 import { WIND_GLYPH } from '../winds';
 import { describeEvent, type EventKindBucket, eventKind } from './events';
+import { ShieldIcon } from './icons';
 
 /**
- * Glass HUD parts for the 3D replay player. RN primitives styled with
- * the parlour tokens (`menu/theme`) so the chrome shares its glass with
- * the library and the in-match sheets; nothing here reads game state —
- * `GlassReplayPlayer` derives every value and passes it down.
+ * Shared glass HUD parts for both the 3D and 2D replay players. RN primitives
+ * styled with the parlour tokens (`menu/theme`) so both renderers share one
+ * jade/glass chrome with the library and in-match sheets; nothing here reads
+ * game state.
  */
 
 /** 11 px uppercase micro-label. */
@@ -339,14 +342,23 @@ export function EventTicker({
   );
 }
 
-/** Desktop: the frame's events as glass rows, newest last and lit. */
+/** The compact 3D overlay shows just this frame. A dedicated sidebar can
+ * also show the preceding events, with the newest at the top. */
+interface EventHistory {
+  entries: readonly { cursor: number; index: number; event: EngineEvent }[];
+  cursor: number;
+  total: number;
+  seek: (cursor: number) => void;
+}
 export function EventsRail({
   events,
+  history,
   handNumber,
   nameFor,
   style,
 }: {
   events: readonly EngineEvent[];
+  history?: EventHistory;
   handNumber: number;
   nameFor: (seat: Seat) => string;
   style?: ViewStyle;
@@ -361,11 +373,67 @@ export function EventsRail({
         <Text style={[MICRO, { color: MENU.goldMuted }]}>{r.hand(handNumber)}</Text>
       </View>
       <ScrollView
-        style={{ flexGrow: 0 }}
+        style={history ? { flex: 1, minHeight: 0 } : { flexGrow: 0 }}
         contentContainerStyle={{ gap: 2 }}
         showsVerticalScrollIndicator={false}
       >
-        {events.length === 0 ? (
+        {history?.entries.length ? (
+          history.entries.map(({ cursor, event, index }) => {
+            const current = cursor === history.cursor;
+            const description = describeEvent(event, nameFor, i18n);
+            return (
+              <Pressable
+                key={`${cursor}-${index}`}
+                testID="replay-event-jump"
+                accessibilityRole="button"
+                accessibilityLabel={`${r.frameOf(cursor + 1, history.total)} · ${description}`}
+                accessibilityState={{ selected: current }}
+                onPress={() => history.seek(cursor)}
+                style={({ pressed }) => ({
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 8,
+                  paddingHorizontal: 8,
+                  paddingVertical: 6,
+                  borderRadius: 8,
+                  minHeight: 38,
+                  backgroundColor: pressed ? MENU.fillHi : current ? MENU.goldTint : 'transparent',
+                })}
+              >
+                <Text
+                  style={{
+                    ...MICRO,
+                    color: current ? MENU.goldHi : MENU.text3,
+                    minWidth: 24,
+                    fontVariant: ['tabular-nums'],
+                  }}
+                >
+                  {cursor + 1}
+                </Text>
+                <View
+                  style={{
+                    width: 6,
+                    height: 6,
+                    borderRadius: 3,
+                    backgroundColor: EVENT_DOT[eventKind(event)],
+                  }}
+                />
+                <Text
+                  numberOfLines={2}
+                  style={{
+                    flex: 1,
+                    fontSize: 12,
+                    lineHeight: 16,
+                    fontWeight: current ? '800' : '600',
+                    color: current ? MENU.text : MENU.text2,
+                  }}
+                >
+                  {description}
+                </Text>
+              </Pressable>
+            );
+          })
+        ) : events.length === 0 ? (
           <Text style={[TYPE.small, { paddingVertical: 4 }]}>{r.noEvents}</Text>
         ) : (
           events.map((e, i) => {
@@ -453,4 +521,109 @@ export function ChromeIconButton({
       {icon}
     </Pressable>
   );
+}
+
+/** Shared back control: compact icon button on phones, labeled pill on wider screens. */
+export function ReplayBackControl({
+  compact,
+  size,
+  onPress,
+}: {
+  compact: boolean;
+  size: number;
+  onPress: () => void;
+}) {
+  const { r } = useI18n();
+  if (compact) {
+    return (
+      <ChromeIconButton
+        label={r.backLink}
+        icon={<ChevronLeftIcon size={16} color={MENU.text} />}
+        onPress={onPress}
+        size={size}
+        testID="replay-back"
+      />
+    );
+  }
+  return (
+    <BackButton
+      label={r.library}
+      accessibilityLabel={r.backLink}
+      onPress={onPress}
+      testID="replay-back"
+    />
+  );
+}
+
+/** Shared opt-in Discard Danger Map switch styled in the jade/glass chrome. */
+export function ReplayDangerButton({
+  open,
+  iconsOnly,
+  size,
+  onToggle,
+}: {
+  open: boolean;
+  iconsOnly: boolean;
+  size: number;
+  onToggle: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <Pressable
+      onPress={onToggle}
+      testID="toggle-replay-danger"
+      accessibilityRole="switch"
+      accessibilityState={{ checked: open }}
+      aria-checked={open}
+      accessibilityLabel={t.replayDangerMap}
+      style={({ pressed }) => ({
+        height: size,
+        ...(iconsOnly
+          ? { width: size, borderRadius: 12 }
+          : { paddingHorizontal: 12, borderRadius: 999 }),
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: open ? MENU.goldTint : pressed ? 'rgba(255,255,255,0.14)' : MENU.glassBg,
+        borderWidth: 1,
+        borderColor: open ? MENU.goldEdge : MENU.hairline,
+      })}
+    >
+      {iconsOnly ? (
+        <ShieldIcon size={17} color={open ? MENU.goldHi : MENU.text2} />
+      ) : (
+        <Text
+          style={{
+            fontSize: 11,
+            fontWeight: '800',
+            color: open ? MENU.goldHi : MENU.text2,
+          }}
+        >
+          {t.replayDangerMap}
+        </Text>
+      )}
+    </Pressable>
+  );
+}
+
+/** Shared button opening the replay decision review panel. */
+export function ReplayReviewButton({ size, onPress }: { size: number; onPress: () => void }) {
+  const { r } = useI18n();
+  return (
+    <ChromeIconButton
+      label={r.reviewDecisions}
+      icon={<TrophyIcon size={15} color={MENU.goldHi} />}
+      onPress={onPress}
+      size={size}
+      testID="replay-review"
+    />
+  );
+}
+
+/**
+ * `dataSet` is an RN-web prop (→ `data-*` attributes) the RN typings
+ * don't know; the replay specs read `data-theme` / `data-cursor` /
+ * `data-pov` off the root. Empty off-web.
+ */
+export function dataAttrs(values: Record<string, string>): Record<string, unknown> {
+  return Platform.OS === 'web' ? { dataSet: values } : {};
 }

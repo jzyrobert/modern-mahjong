@@ -48,14 +48,14 @@ function SharedReplayView({ shareId }: { shareId: string }) {
   const backToLibrary = useGoBack('/replays');
   const rendererSetting = useGame((s) => s.settings.renderer);
   const quota = useGame((s) => s.settings.replayQuota);
-  const glass = Platform.OS === 'web' && resolveRenderer(rendererSetting) === '3d' && hasWebGL2();
+  const use3D = Platform.OS === 'web' && resolveRenderer(rendererSetting) === '3d' && hasWebGL2();
 
   const [state, setState] = useState<
     | { status: 'loading' }
     | { status: 'error'; message: string; retryable: boolean }
     | { status: 'ready'; record: ReplayRecord }
   >({ status: 'loading' });
-  const { notify, copyJson, downloadShared, feedbackLayer } = useReplayTransfer(glass);
+  const { notify, copyJson, downloadShared, feedbackLayer } = useReplayTransfer();
 
   useEffect(() => {
     if (state.status !== 'loading') return;
@@ -103,7 +103,7 @@ function SharedReplayView({ shareId }: { shareId: string }) {
 
   return (
     <ReplayPlayer
-      glass={glass}
+      use3D={use3D}
       record={record}
       actions={{
         onBack: backToLibrary,

@@ -7,7 +7,6 @@ import { useChapters } from './chapters';
 import { GlassScrubber } from './GlassScrubber';
 import { mistakesAround } from './heatmapHelpers';
 import { ReplayAnnouncer } from './ReplayAnnouncer';
-import { Scrubber } from './Scrubber';
 import { type Decisions, useDecisions } from './useDecisions';
 import { useReplayKeys } from './useReplayKeys';
 
@@ -48,7 +47,8 @@ afterEach(async () => {
 let playback: ReturnType<typeof usePlayback>;
 let decisions: Decisions;
 
-function Player({ glass, mistakes }: { glass: boolean; mistakes: readonly number[] }) {
+type TimelineLayout = 'stack' | 'row' | 'two-rows';
+function Player({ layout, mistakes }: { layout: TimelineLayout; mistakes: readonly number[] }) {
   playback = usePlayback();
   const chapters = useChapters();
   const real = useDecisions();
@@ -65,26 +65,22 @@ function Player({ glass, mistakes }: { glass: boolean; mistakes: readonly number
   return (
     <>
       <ReplayAnnouncer />
-      {glass ? (
-        <GlassScrubber
-          chapters={chapters}
-          decisions={decisions}
-          showMistakes
-          layout="stack"
-          compact
-        />
-      ) : (
-        <Scrubber chapters={chapters} decisions={decisions} compact />
-      )}
+      <GlassScrubber
+        chapters={chapters}
+        decisions={decisions}
+        showMistakes
+        layout={layout}
+        compact={layout !== 'row'}
+      />
     </>
   );
 }
 
-const show = (glass: boolean, mistakes: readonly number[] = [], cursor = 0) =>
+const show = (layout: TimelineLayout, mistakes: readonly number[] = [], cursor = 0) =>
   act(async () =>
     root.render(
       <PlaybackProvider record={record} initialCursor={cursor}>
-        <Player glass={glass} mistakes={mistakes} />
+        <Player layout={layout} mistakes={mistakes} />
       </PlaybackProvider>,
     ),
   );
@@ -96,12 +92,9 @@ const press = (key: string, target: EventTarget = document.body) => {
   });
 };
 
-describe.each([
-  ['classic', false],
-  ['3D', true],
-] as const)('the %s scrubber', (_, glass) => {
+describe.each(['stack', 'row', 'two-rows'] as const)('the %s scrubber', (layout) => {
   it('has a timeline that is one slider and says how the frame was graded', async () => {
-    await show(glass);
+    await show(layout);
     const marker = decisions.markers[0]!;
     await act(async () => playback.goto(marker.visibleCursor));
     const timeline = byLabel('Replay timeline');
@@ -112,7 +105,7 @@ describe.each([
   });
 
   it('goes from mistake to mistake by button and by key', async () => {
-    await show(glass, [4, 9]);
+    await show(layout, [4, 9]);
     expect(byLabel('Previous mistake').getAttribute('aria-disabled')).toBe('true');
     await act(async () => byLabel('Next mistake').click());
     expect(playback.cursor).toBe(4);
@@ -126,7 +119,7 @@ describe.each([
   });
 
   it('has no control lower than 32 px', async () => {
-    await show(glass, [4]);
+    await show(layout, [4]);
     const controls = host.querySelectorAll<HTMLElement>(
       '[aria-label^="Speed"], [aria-label^="POV"], [aria-label$="mistake"], [aria-label$="bookmark"], [aria-label^="Step"], [aria-label="Play"]',
     );
@@ -140,14 +133,14 @@ describe.each([
 });
 
 it('chooses a focused option on Space instead of starting playback', async () => {
-  await show(false);
+  await show('row');
   await press(' ', byLabel('Speed 2x'));
   expect(playback.speed).toBe(2);
   expect(playback.isPlaying).toBe(false);
 });
 
 it('leaves Space to a focused button, and every key to an open dialog', async () => {
-  await show(false);
+  await show('row');
   await press(' ', byLabel('Step forward'));
   expect(playback.isPlaying).toBe(false);
   dialog.open = true;
@@ -164,7 +157,7 @@ it('leaves Space to a focused button, and every key to an open dialog', async ()
 
 it('says what happened on the frame the player stops on, not during playback', async () => {
   const thrown = record.frames.findIndex((f) => f.events.some((e) => e.t === 'discarded'));
-  await show(false);
+  await show('row');
   const news = host.querySelector('[data-testid="replay-news"]')!;
   expect(news.getAttribute('aria-live')).toBe('polite');
   await act(async () => playback.goto(playback.visibleSeqs.indexOf(thrown)));

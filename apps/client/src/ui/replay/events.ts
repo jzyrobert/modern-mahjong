@@ -3,17 +3,8 @@ import type { I18n } from '../../i18n';
 import { tileName } from '../../i18n/tiles';
 import type { ReplayHeader } from '../../replay/types';
 import { seatLabel } from '../../state/game';
-import { COLORS } from '../colors';
 
 export type EventKindBucket = 'gang' | 'claim' | 'draw' | 'discard' | 'other';
-export const EVENT_BORDER: Record<EventKindBucket, string> = {
-  gang: '#a64ad9',
-  claim: COLORS.gold,
-  draw: COLORS.success,
-  discard: COLORS.creamLow,
-  other: COLORS.creamLow,
-};
-
 export function eventKind(e: EngineEvent): EventKindBucket {
   switch (e.t) {
     case 'gangDeclared':

@@ -12,16 +12,12 @@ import { describe, expect, it } from 'vitest';
 import {
   buildReplayDangerSnapshot,
   DANGER_LEVEL_META,
-  DANGER_LEVEL_META_PAPER,
   formatDangerLevel,
   formatDangerReason,
   formatThreatPressure,
   formatThreatSignal,
   formatThreatSuit,
-  getDangerLevelMeta,
-  getThreatPressureMeta,
   THREAT_PRESSURE_META,
-  THREAT_PRESSURE_META_PAPER,
 } from './dangerHeatmapHelpers';
 
 function buildExposedFlushThreatState(): GameState {
@@ -189,12 +185,7 @@ describe('dangerHeatmapHelpers', () => {
     expect(seat1?.estimatedTenpaiPct).toBeGreaterThan(50);
   });
 
-  it('selects theme-appropriate danger and pressure palettes with >= 4.5:1 paper contrast', () => {
-    expect(getDangerLevelMeta('glass')).toBe(DANGER_LEVEL_META);
-    expect(getDangerLevelMeta('paper')).toBe(DANGER_LEVEL_META_PAPER);
-    expect(getThreatPressureMeta('glass')).toBe(THREAT_PRESSURE_META);
-    expect(getThreatPressureMeta('paper')).toBe(THREAT_PRESSURE_META_PAPER);
-
+  it('keeps danger and pressure labels readable over the brightest tinted glass', () => {
     const luminance = (hex: string) => {
       const channels = [1, 3, 5].map((i) => {
         const s = Number.parseInt(hex.slice(i, i + 2), 16) / 255;
@@ -207,10 +198,18 @@ describe('dangerHeatmapHelpers', () => {
       return (hi! + 0.05) / (lo! + 0.05);
     };
     for (const meta of [
-      ...Object.values(DANGER_LEVEL_META_PAPER),
-      ...Object.values(THREAT_PRESSURE_META_PAPER),
+      ...Object.values(DANGER_LEVEL_META),
+      ...Object.values(THREAT_PRESSURE_META),
     ]) {
-      expect(contrast(meta.color, '#fbf8f0')).toBeGreaterThanOrEqual(4.5);
+      // Composite the level tint over MENU.glassSolid at 95% opacity
+      // with a white object immediately behind the card.
+      const [r, g, b, alpha] = meta.bg.slice(5, -1).split(',').map(Number);
+      const back = [11, 21, 18];
+      const bg = [r, g, b].map((channel, i) =>
+        Math.round(channel! * alpha! + (back[i]! * 0.95 + 255 * 0.05) * (1 - alpha!)),
+      );
+      const hex = `#${bg.map((value) => value.toString(16).padStart(2, '0')).join('')}`;
+      expect(contrast(meta.color, hex)).toBeGreaterThanOrEqual(4.5);
     }
   });
 });

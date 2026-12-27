@@ -103,10 +103,8 @@ export function ReplayLibrary() {
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const [filter, setFilter] = useState<ReplayFilter>('all');
   const [query, setQuery] = useState('');
-  const { share, notify, downloadLocal, downloadShared, feedbackLayer } = useReplayTransfer(
-    true,
-    'library',
-  );
+  const { share, notify, downloadLocal, downloadShared, feedbackLayer } =
+    useReplayTransfer('library');
   const [deleteTokens, setDeleteTokens] = useState<Record<string, string>>(() =>
     listReplayDeleteTokens(),
   );

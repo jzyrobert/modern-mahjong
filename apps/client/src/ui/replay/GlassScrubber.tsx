@@ -66,8 +66,8 @@ export function GlassScrubber({
 }) {
   const playback = usePlayback();
   const { width } = useWindowDimensions();
-  // All of it on one short line: narrower controls leave the timeline its width.
-  const narrow = compact && layout === 'row' && width < 960;
+  // All of it on one short line (or a compact two-row landscape phone footer).
+  const narrow = compact && width < 960 && (layout === 'row' || layout === 'two-rows');
   const controls = (
     <TransportGroup compact={compact} narrow={narrow || (layout === 'stack' && width < 350)} />
   );
@@ -114,8 +114,10 @@ export function GlassScrubber({
   if (layout === 'two-rows') {
     return (
       <View testID="replay-scrubber" style={{ gap: 6 }}>
-        <View style={{ flexDirection: 'row' }}>{timeline(true, false)}</View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minWidth: 0 }}>
+        <View style={{ flexDirection: 'row' }}>{timeline(true, compact)}</View>
+        <View
+          style={{ flexDirection: 'row', alignItems: 'center', gap: compact ? 6 : 8, minWidth: 0 }}
+        >
           {leading}
           <View style={{ flex: 1 }} />
           {controls}

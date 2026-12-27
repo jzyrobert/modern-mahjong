@@ -152,7 +152,7 @@ describe('ReplayDangerCard', () => {
     vi.unstubAllGlobals();
   });
 
-  it('uses dark-ink colors on paper, scrolls body content, and wires the close button', () => {
+  it('keeps the dark overlay legible and lets players close it while scrolling', () => {
     const onClose = vi.fn();
     act(() => {
       root.render(
@@ -161,7 +161,6 @@ describe('ReplayDangerCard', () => {
           viewerSeat={0}
           handShown
           header={header}
-          theme="paper"
           onClose={onClose}
         />,
       );
@@ -169,10 +168,8 @@ describe('ReplayDangerCard', () => {
 
     expect(captured.scrollCount).toBe(1);
     expect(captured.cardStyle?.maxHeight).toBe('100%');
-    expect(captured.headingColors).toContain('#9b2c20');
-    expect(captured.headingColors).toContain('#1c6b41');
-    expect(captured.headingColors).not.toContain('#eb8f80');
-    expect(captured.headingColors).not.toContain('#6dd19c');
+    expect(captured.headingColors).toContain('#f2a397');
+    expect(captured.headingColors).toContain('#6dd19c');
 
     const closeBtn = host.querySelector('[data-testid="replay-danger-close"]') as HTMLButtonElement;
     expect(closeBtn).not.toBeNull();
@@ -184,13 +181,7 @@ describe('ReplayDangerCard', () => {
   it('omits the close button when rendered inline and uses solid glass tokens', () => {
     act(() => {
       root.render(
-        <ReplayDangerCard
-          state={buildThreatState()}
-          viewerSeat={0}
-          handShown
-          header={header}
-          theme="glass"
-        />,
+        <ReplayDangerCard state={buildThreatState()} viewerSeat={0} handShown header={header} />,
       );
     });
 

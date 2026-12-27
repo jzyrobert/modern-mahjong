@@ -416,6 +416,7 @@ test('landscape: the chrome cluster keeps clear of the fullscreen prompt', async
   for (const [width, height] of [
     [740, 360],
     [667, 375],
+    [568, 320],
   ] as const) {
     await page.setViewportSize({ width, height });
     await expect

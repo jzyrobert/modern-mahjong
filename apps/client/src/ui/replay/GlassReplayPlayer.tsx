@@ -1,30 +1,30 @@
 import { SEATS, type Seat, seatWindFor, tileId } from '@mahjong/game-logic';
 import { Component, type ErrorInfo, type ReactNode, useMemo, useState } from 'react';
-import { Platform, Pressable, Text, useWindowDimensions, View, type ViewStyle } from 'react-native';
+import { Text, useWindowDimensions, View, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
 import { usePlayback } from '../../replay/playback';
 import { ReplayTable3D, replayHudLayout } from '../../three/entry';
 import { type Position, SEAT_COLOR } from '../match/seatColor';
-import { BackButton } from '../menu/BackButton';
 import { GlassCard } from '../menu/GlassCard';
-import { ChevronLeftIcon, TrophyIcon } from '../menu/icons';
 import { MENU, TYPE, webStyle } from '../menu/theme';
 import { Tile } from '../Tile';
 import { useChapters, useHandNumber } from './chapters';
 import { playerName } from './events';
 import { GlassScrubber } from './GlassScrubber';
 import {
-  ChromeIconButton,
+  dataAttrs,
   EventsRail,
   EventTicker,
   MICRO,
+  ReplayBackControl,
+  ReplayDangerButton,
+  ReplayReviewButton,
   ReplaySeatBadge,
   type ReplaySeatBadgeProps,
   ReplayStatusPill,
   SEAT_BADGE_H,
 } from './glassParts';
-import { ShieldIcon } from './icons';
 import { ReplayAnalysisPanel } from './ReplayAnalysisPanel';
 import { ReplayAnnouncer } from './ReplayAnnouncer';
 import { ReplayDangerCard } from './ReplayDangerCard';
@@ -77,7 +77,6 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
     () => replayHudLayout?.apron(width, height, insets) ?? null,
     [width, height, insets],
   );
-  const { t, r } = useI18n();
   const [tableFailed, setTableFailed] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [dangerOpen, setDangerOpen] = useState(false);
@@ -165,50 +164,13 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
 
   const chromeButtons = (
     <>
-      <Pressable
-        onPress={() => setDangerOpen((v) => !v)}
-        testID="toggle-replay-danger"
-        accessibilityRole="switch"
-        accessibilityState={{ checked: dangerOpen }}
-        aria-checked={dangerOpen}
-        accessibilityLabel={t.replayDangerMap}
-        style={({ pressed }) => ({
-          height: buttonSize,
-          ...(iconsOnly
-            ? { width: buttonSize, borderRadius: 12 }
-            : { paddingHorizontal: 12, borderRadius: 999 }),
-          alignItems: 'center',
-          justifyContent: 'center',
-          backgroundColor: dangerOpen
-            ? MENU.goldTint
-            : pressed
-              ? 'rgba(255,255,255,0.14)'
-              : MENU.glassBg,
-          borderWidth: 1,
-          borderColor: dangerOpen ? MENU.goldEdge : MENU.hairline,
-        })}
-      >
-        {iconsOnly ? (
-          <ShieldIcon size={17} color={dangerOpen ? MENU.goldHi : MENU.text2} />
-        ) : (
-          <Text
-            style={{
-              fontSize: 11,
-              fontWeight: '800',
-              color: dangerOpen ? MENU.goldHi : MENU.text2,
-            }}
-          >
-            {t.replayDangerMap}
-          </Text>
-        )}
-      </Pressable>
-      <ChromeIconButton
-        label={r.reviewDecisions}
-        icon={<TrophyIcon size={15} color={MENU.goldHi} />}
-        onPress={() => setReviewOpen(true)}
+      <ReplayDangerButton
+        open={dangerOpen}
+        iconsOnly={iconsOnly}
         size={buttonSize}
-        testID="replay-review"
+        onToggle={() => setDangerOpen((v) => !v)}
       />
+      <ReplayReviewButton size={buttonSize} onPress={() => setReviewOpen(true)} />
       {actions ? (
         <ReplayFileActions {...actions} buttonSize={buttonSize} collapsed={iconsOnly} />
       ) : null}
@@ -257,22 +219,11 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
         }}
       >
         {actions ? (
-          compact && (landscape || width < 480) ? (
-            <ChromeIconButton
-              label={r.backLink}
-              icon={<ChevronLeftIcon size={16} color={MENU.text} />}
-              onPress={actions.onBack}
-              size={buttonSize}
-              testID="replay-back"
-            />
-          ) : (
-            <BackButton
-              label={r.library}
-              accessibilityLabel={r.backLink}
-              onPress={actions.onBack}
-              testID="replay-back"
-            />
-          )
+          <ReplayBackControl
+            compact={compact && (landscape || width < 480)}
+            size={buttonSize}
+            onPress={actions.onBack}
+          />
         ) : null}
         <ReplayStatusPill
           prevailingWind={state.prevailingWind}
@@ -282,7 +233,7 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
           wallCount={state.wall.length}
           compact={compact}
           dense={landscape || (portrait && width < 360)}
-          showCounter={!portrait}
+          showCounter={chrome.showCounter}
           dealt={state.phase !== 'waiting'}
         />
         <View style={{ flex: 1 }} />
@@ -384,7 +335,6 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
             viewerSeat={me}
             handShown={meShown}
             header={header}
-            theme="glass"
             compact={compact}
             onClose={() => setDangerOpen(false)}
           />
@@ -479,15 +429,6 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
       <ReplayAnalysisPanel open={reviewOpen} onClose={() => setReviewOpen(false)} />
     </View>
   );
-}
-
-/**
- * `dataSet` is an RN-web prop (→ `data-*` attributes) the RN typings
- * don't know; the 3D replay spec reads `data-cursor` / `data-pov` off
- * the root. Empty off-web.
- */
-function dataAttrs(values: Record<string, string>): Record<string, unknown> {
-  return Platform.OS === 'web' ? { dataSet: values } : {};
 }
 
 /**

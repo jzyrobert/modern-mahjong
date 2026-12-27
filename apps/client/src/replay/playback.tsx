@@ -360,6 +360,28 @@ function filterEvents(
   });
 }
 
+/** The 2D event rail shows a short, seekable history of the current hand.
+ * Use the same filtered frames as the timeline. Never read beyond the cursor. */
+export function recentReplayEvents(
+  frames: readonly ReplayFrame[],
+  visibleSeqs: readonly number[],
+  cursor: number,
+  handStart: number,
+) {
+  const entries: { cursor: number; index: number; event: EngineEvent }[] = [];
+  for (let i = cursor; i >= Math.max(0, handStart) && entries.length < 16; i--) {
+    const seq = visibleSeqs[i];
+    if (seq === undefined) continue;
+    const frame = frames[seq];
+    if (!frame) continue;
+    const events = filterEvents(frame.events, frame, frames[seq - 1]);
+    for (let j = events.length - 1; j >= 0 && entries.length < 16; j--) {
+      entries.push({ cursor: i, index: j, event: events[j]! });
+    }
+  }
+  return entries;
+}
+
 /** Clamp a requested opening cursor to the visible-frame range. */
 export function clampCursor(requested: number | undefined, totalFrames: number): number {
   if (requested === undefined || Number.isNaN(requested)) return 0;

@@ -22,9 +22,9 @@ export default function ReplayDetail() {
   const initialCursor = useMemo(() => parseFrameParam(params.frame), [params.frame]);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const rendererSetting = useGame((s) => s.settings.renderer);
-  const glass = Platform.OS === 'web' && resolveRenderer(rendererSetting) === '3d' && hasWebGL2();
+  const use3D = Platform.OS === 'web' && resolveRenderer(rendererSetting) === '3d' && hasWebGL2();
 
-  const { copyJson, share, downloadLocal, feedbackLayer } = useReplayTransfer(glass);
+  const { copyJson, share, downloadLocal, feedbackLayer } = useReplayTransfer();
   if (!record) {
     return (
       <PageStatus
@@ -44,34 +44,16 @@ export default function ReplayDetail() {
     backToLibrary();
   };
 
-  const onDelete = () => {
-    // Keep window.confirm on classic web browsers where available (matching
-    // existing back-navigation E2E), but always fall back to ConfirmDeleteSheet
-    // on native iOS/Android and confirm-less web contexts so deletion never
-    // happens unconfirmed.
-    if (
-      !glass &&
-      Platform.OS === 'web' &&
-      typeof window !== 'undefined' &&
-      typeof window.confirm === 'function'
-    ) {
-      if (!window.confirm(r.deleteThis)) return;
-      doDelete();
-      return;
-    }
-    setConfirmDelete(true);
-  };
-
   return (
     <ReplayPlayer
-      glass={glass}
+      use3D={use3D}
       record={record}
       initialCursor={initialCursor}
       actions={{
         onBack: backToLibrary,
         onExport,
         onShare,
-        onDelete,
+        onDelete: () => setConfirmDelete(true),
         onDownload: downloadLocal ? () => downloadLocal(record) : undefined,
         cloudDownload: false,
       }}

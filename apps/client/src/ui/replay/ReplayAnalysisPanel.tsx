@@ -896,7 +896,6 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                   viewerSeat={selectedSeat}
                   handShown={shownSeats.includes(selectedSeat)}
                   header={header}
-                  theme="glass"
                   compact
                   testID="replay-analysis-danger"
                 />

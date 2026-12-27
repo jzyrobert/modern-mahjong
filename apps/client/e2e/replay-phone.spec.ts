@@ -11,13 +11,21 @@ test('the classic player fits a narrow phone and counts hands as they are played
   const id = await seedReplay(page);
 
   await page.goto(`/replays/${id}?frame=40`);
-  await expect(page.getByText('EAST · HAND 1')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId('replay-status-pill')).toHaveAttribute(
+    'aria-label',
+    /^Hand 1, East round, frame /i,
+    { timeout: 15_000 },
+  );
   await expect(page.getByTestId('replay-review')).toBeInViewport({ ratio: 1 });
   await expect(page.getByText('Siu Yin').first()).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
 
   await page.goto(`/replays/${id}?frame=end`);
-  await expect(page.getByText('EAST · HAND 2')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId('replay-status-pill')).toHaveAttribute(
+    'aria-label',
+    /^Hand 2, East round, frame /i,
+    { timeout: 15_000 },
+  );
 });
 
 test('sideways, the fullscreen offer leaves the classic player its buttons', async ({ page }) => {
@@ -27,8 +35,11 @@ test('sideways, the fullscreen offer leaves the classic player its buttons', asy
   const offer = page.getByRole('button', { name: 'Enter fullscreen' });
   await expect(offer).toHaveCount(1);
   await expect(offer).toBeVisible();
+  await page.getByTestId('replay-more').click();
   for (const name of ['Share link', 'Copy replay JSON', 'Download .json', 'Delete replay'])
-    await page.getByLabel(name, { exact: true }).click({ trial: true });
+    await page.getByRole('button', { name, exact: true }).click({ trial: true });
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('replay-more')).toBeFocused();
 });
 
 const setLocale = (page: Page, locale: string) =>
@@ -85,6 +96,7 @@ for (const [width, height] of [
       await page.goto(`/replays/${id}?frame=60`);
       const player = page.getByTestId('replay-player');
       await expect(player).toBeVisible({ timeout: 20_000 });
+      await expect(player).toHaveAttribute('data-theme', 'glass');
       await expect(page.getByTestId('replay-route-glass')).toHaveCount(renderer === '3d' ? 1 : 0);
       const boxes = await player
         .locator('button, [role="radio"], [role="switch"]')
@@ -200,24 +212,26 @@ test('classic file actions fit a 320px phone and stay put during transfer errors
   const id = await seedReplay(page);
   await page.goto(`/replays/${id}`);
   const bar = page.getByRole('banner');
-  const actions = [
-    'replay-back',
-    'replay-export',
-    'download-local-replay',
-    'replay-share',
-    'replay-delete',
-  ];
-  for (const name of actions) {
+  const more = page.getByTestId('replay-more');
+  const before = await bar.boundingBox();
+  expect(before!.height).toBeLessThanOrEqual(64);
+  for (const name of ['replay-back', 'replay-more']) {
     const button = bar.getByTestId(name);
+    await expect(button).toBeInViewport({ ratio: 1 });
+    const box = (await button.boundingBox())!;
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+  }
+  await more.click();
+  const options = page.getByRole('dialog', { name: 'Replay options' });
+  for (const name of ['replay-export', 'download-local-replay', 'replay-share', 'replay-delete']) {
+    const button = options.getByTestId(name);
     await expect(button).toBeInViewport({ ratio: 1 });
     const rect = (await button.boundingBox())!;
     expect(Math.min(rect.width, rect.height)).toBeGreaterThanOrEqual(44);
   }
-  await expect(bar.getByTestId('replay-export')).toHaveAccessibleName('Copy replay JSON');
-  const before = await bar.boundingBox();
-  expect(before!.height).toBeLessThan(60);
+  await expect(options.getByTestId('replay-export')).toHaveAccessibleName('Copy replay JSON');
   const downloaded = page.waitForEvent('download');
-  await bar.getByTestId('download-local-replay').click();
+  await options.getByTestId('download-local-replay').click();
   expect((await downloaded).suggestedFilename()).toMatch(/\.json$/);
   await page.route('**/replays', async (route) => {
     if (route.request().method() === 'GET') return route.fallback();
@@ -230,7 +244,10 @@ test('classic file actions fit a 320px phone and stay put during transfer errors
       },
     });
   });
-  await bar.getByTestId('replay-share').click();
+  await expect(options).toBeHidden();
+  await more.click();
+  await options.getByTestId('replay-share').click();
+  await expect(options).toBeHidden();
   const notice = page.getByTestId('replay-notice');
   await expect(notice).toContainText('Cloud replay sharing is not enabled on this server.');
   await expect(notice).toBeInViewport({ ratio: 1 });
@@ -330,6 +347,8 @@ test('shared replay retries a transient failure and keeps JSON selectable on a n
   await retry.click();
   await expect(page.getByTestId('replay-player')).toBeVisible({ timeout: 15000 });
   expect(attempts).toBe(2);
+  const more = page.getByTestId('replay-more');
+  await more.click();
   const download = page.getByTestId('download-cloud-replay');
   await expect(download).toHaveCount(1);
   await expect(download).toBeInViewport({ ratio: 1 });
@@ -339,7 +358,7 @@ test('shared replay retries a transient failure and keeps JSON selectable on a n
   expect(JSON.parse(await input.inputValue()).record.header.id).toBe(record.header.id);
   await page.keyboard.press('Escape');
   await expect(input).toHaveCount(0);
-  await expect(page.getByTestId('replay-export')).toBeFocused();
+  await expect(more).toBeFocused();
 });
 
 test('expired shared replays give a way back without an ineffective retry', async ({ page }) => {
@@ -382,4 +401,32 @@ test('import in short landscape offers manual paste after denial and keeps its a
   await expect(sheet.getByRole('alert')).toBeVisible();
   await cancel.click();
   await expect(sheet).toHaveCount(0);
+});
+
+test('2D desktop event history seeks by frame and the map stays beside the board', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const id = await seedReplay(page);
+  await page.goto(`/replays/${id}?frame=42`);
+  const player = page.getByTestId('replay-player');
+  const rows = page.getByTestId('replay-event-jump');
+  await expect(rows.first()).toBeVisible();
+  const older = rows.nth(5);
+  const frame = Number((await older.innerText()).match(/^\d+/)?.[0]);
+  expect(frame).toBeGreaterThan(0);
+  expect(frame).toBeLessThan(42);
+  await older.click();
+  await expect(player).toHaveAttribute('data-cursor', String(frame - 1));
+  await expect(rows.first()).toContainText(String(frame));
+  const well = page.getByTestId('replay-discard-well');
+  const before = await well.boundingBox();
+  await page.getByTestId('toggle-replay-danger').click();
+  await expect(page.getByTestId('replay-danger-close')).toBeVisible();
+  expect(await well.boundingBox()).toEqual(before);
+  const map = await page.getByTestId('replay-danger-overlay').boundingBox();
+  expect(map!.x).toBeGreaterThan(before!.x + before!.width);
+  await expect(page.getByTestId('replay-events')).toHaveCount(0);
+  await page.getByTestId('replay-danger-close').click();
+  await expect(rows.first()).toContainText(String(frame));
 });

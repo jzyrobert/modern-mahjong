@@ -1,7 +1,6 @@
 import { type ReactNode, useState } from 'react';
-import { Pressable, Text, useWindowDimensions, View } from 'react-native';
+import { Pressable, ScrollView, Text } from 'react-native';
 import { useI18n } from '../../i18n';
-import { COLORS } from '../colors';
 import { GlassSheet } from '../menu/GlassSheet';
 import { ImportIcon, TrashIcon } from '../menu/icons';
 import { DangerButton, GlassButton } from '../menu/MenuButtons';
@@ -22,7 +21,6 @@ export interface ReplayPlayerActions {
 }
 
 interface ReplayFileActionsProps extends Omit<ReplayPlayerActions, 'onBack'> {
-  paper?: boolean;
   buttonSize: number;
   /** Phones have no room for one button each, so a sheet lists them by name. */
   collapsed: boolean;
@@ -44,12 +42,10 @@ export function ReplayFileActions({
   onSave,
   onDelete,
   buttonSize,
-  paper = false,
   collapsed,
 }: ReplayFileActionsProps) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
-  const { width } = useWindowDimensions();
 
   const exportAction: FileAction = {
     testID: 'replay-export',
@@ -82,53 +78,6 @@ export function ReplayFileActions({
       }
     : null;
 
-  if (paper) {
-    const deleteAction: FileAction | null = onDelete
-      ? {
-          testID: 'replay-delete',
-          label: t.replayDelete,
-          icon: (color) => <TrashIcon size={17} color={color} />,
-          onPress: onDelete,
-        }
-      : null;
-    return (
-      <>
-        {[exportAction, downloadAction, shareAction, saveAction, deleteAction].map((action) => {
-          if (!action) return null;
-          const destructive = action === deleteAction;
-          const color = destructive ? COLORS.red : COLORS.ink;
-          return (
-            <Pressable
-              key={action.testID}
-              testID={action.testID}
-              onPress={action.onPress}
-              accessibilityRole="button"
-              accessibilityLabel={action.label}
-              style={({ pressed }) => ({
-                flexDirection: 'row',
-                gap: 6,
-                alignItems: 'center',
-                justifyContent: 'center',
-                minHeight: buttonSize,
-                minWidth: buttonSize,
-                paddingHorizontal: 10,
-                borderRadius: 10,
-                borderColor: destructive ? COLORS.accentSalmonEdge : COLORS.hairline,
-                borderWidth: 1,
-                backgroundColor: pressed ? COLORS.creamLow : COLORS.paperHi,
-              })}
-            >
-              {action.icon(color)}
-              {width >= 880 ? (
-                <Text style={{ color, fontSize: 12, fontWeight: '700' }}>{action.label}</Text>
-              ) : null}
-            </Pressable>
-          );
-        })}
-      </>
-    );
-  }
-
   if (collapsed) {
     const pick = (action: () => void) => () => {
       setOpen(false);
@@ -149,7 +98,10 @@ export function ReplayFileActions({
           onClose={() => setOpen(false)}
           placement="bottom"
         >
-          <View style={{ padding: 16, gap: 10 }}>
+          <ScrollView
+            style={{ flexShrink: 1, minHeight: 0 }}
+            contentContainerStyle={{ padding: 16, gap: 10 }}
+          >
             {[exportAction, downloadAction, shareAction, saveAction].map((action) =>
               action ? (
                 <GlassButton
@@ -175,7 +127,7 @@ export function ReplayFileActions({
                 {t.replayDelete}
               </DangerButton>
             ) : null}
-          </View>
+          </ScrollView>
         </GlassSheet>
       </>
     );

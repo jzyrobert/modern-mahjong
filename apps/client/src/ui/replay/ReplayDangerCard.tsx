@@ -4,19 +4,18 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { tileCode } from '../../i18n/tiles';
 import type { ReplayHeader } from '../../replay/types';
-import { COLORS } from '../colors';
 import { GLASS_SHEET } from '../match/sheetTheme';
 import { MENU, TYPE, webStyle } from '../menu/theme';
 import { Tile } from '../Tile';
 import {
   buildReplayDangerSnapshot,
+  DANGER_LEVEL_META as dangerMeta,
   formatDangerLevel,
   formatDangerReason,
   formatThreatPressure,
   formatThreatSignal,
   formatThreatSuit,
-  getDangerLevelMeta,
-  getThreatPressureMeta,
+  THREAT_PRESSURE_META as pressureMeta,
 } from './dangerHeatmapHelpers';
 import { playerName } from './events';
 
@@ -26,7 +25,6 @@ interface ReplayDangerCardProps {
   /** Whether `state` holds the viewer seat's real tiles. */
   handShown: boolean;
   header: ReplayHeader;
-  theme?: 'glass' | 'paper';
   compact?: boolean;
   /** Renders an accessible header close button when hosted as a floating overlay. */
   onClose?: (() => void) | undefined;
@@ -48,26 +46,22 @@ export function ReplayDangerCard({
   viewerSeat,
   handShown,
   header,
-  theme = 'glass',
   compact = false,
   onClose,
   testID = 'replay-danger-card',
 }: ReplayDangerCardProps) {
   const { t, m, locale } = useI18n();
-  const glass = theme === 'glass';
-  const dangerMeta = getDangerLevelMeta(theme);
-  const pressureMeta = getThreatPressureMeta(theme);
   const snapshot = useMemo(
     () => buildReplayDangerSnapshot(state, viewerSeat, handShown),
     [state, viewerSeat, handShown],
   );
 
   const seatName = (s: Seat) => playerName(header, s);
-  const cardBg = glass ? MENU.glassSolid : COLORS.paperHi;
-  const borderColor = glass ? MENU.hairline : COLORS.hairline;
-  const textPrimary = glass ? G.text : COLORS.ink;
-  const textSecondary = glass ? G.text2 : COLORS.ink2;
-  const reasonBg = glass ? 'rgba(255,255,255,0.08)' : 'rgba(58,51,40,0.07)';
+  const cardBg = MENU.glassSolid;
+  const borderColor = MENU.hairline;
+  const textPrimary = G.text;
+  const textSecondary = G.text2;
+  const reasonBg = 'rgba(255,255,255,0.08)';
   const tileW = compact ? 22 : 26;
   const tileH = compact ? 30 : 36;
   const pad = compact ? 10 : 12;
@@ -84,8 +78,8 @@ export function ReplayDangerCard({
         borderWidth: 1,
         borderColor,
         gap,
-        boxShadow: glass ? MENU.shadow : '0px 10px 28px rgba(42,32,20,0.22)',
-        ...(glass ? webStyle({ backdropFilter: 'blur(16px) saturate(140%)' }) : {}),
+        boxShadow: MENU.shadow,
+        ...webStyle({ backdropFilter: 'blur(16px) saturate(140%)' }),
       }}
     >
       <View
@@ -97,9 +91,7 @@ export function ReplayDangerCard({
         }}
       >
         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-          <Text style={[TYPE.label, { color: glass ? MENU.goldHi : COLORS.red }]}>
-            {t.replayDangerMap}
-          </Text>
+          <Text style={[TYPE.label, { color: MENU.goldHi }]}>{t.replayDangerMap}</Text>
           {snapshot.activeThreatSeats.length > 0 ? (
             <Text style={[TYPE.small, { color: textSecondary }]}>
               {m.labelled(
@@ -130,14 +122,8 @@ export function ReplayDangerCard({
               alignItems: 'center',
               justifyContent: 'center',
               borderWidth: 1,
-              borderColor: glass ? MENU.hairline : COLORS.hairline,
-              backgroundColor: glass
-                ? pressed
-                  ? MENU.fillHi
-                  : MENU.fill
-                : pressed
-                  ? COLORS.creamPressed
-                  : COLORS.creamLow,
+              borderColor: MENU.hairline,
+              backgroundColor: pressed ? MENU.fillHi : MENU.fill,
             })}
           >
             <Text
@@ -232,9 +218,7 @@ export function ReplayDangerCard({
         {/* Opponent tenpai pressure meters (elevated / critical only) */}
         {snapshot.elevatedOpponentThreats.length > 0 ? (
           <View style={{ gap: 6 }} testID="replay-opponent-threats">
-            <Text
-              style={[TYPE.small, { fontWeight: '700', color: glass ? MENU.goldHi : COLORS.red }]}
-            >
+            <Text style={[TYPE.small, { fontWeight: '700', color: MENU.goldHi }]}>
               {t.replayOpponentPressure}
             </Text>
             <View style={{ gap: 6 }}>
@@ -274,7 +258,7 @@ export function ReplayDangerCard({
                             borderRadius: 999,
                             borderWidth: 1,
                             borderColor: meta.border,
-                            backgroundColor: glass ? 'rgba(0,0,0,0.28)' : 'rgba(255,255,255,0.85)',
+                            backgroundColor: 'rgba(0,0,0,0.28)',
                           }}
                         >
                           <Text style={{ fontSize: 10, fontWeight: '800', color: meta.color }}>
@@ -307,7 +291,7 @@ export function ReplayDangerCard({
                       style={{
                         height: 4,
                         borderRadius: 999,
-                        backgroundColor: glass ? 'rgba(255,255,255,0.12)' : 'rgba(58,51,40,0.12)',
+                        backgroundColor: 'rgba(255,255,255,0.12)',
                         overflow: 'hidden',
                       }}
                     >
