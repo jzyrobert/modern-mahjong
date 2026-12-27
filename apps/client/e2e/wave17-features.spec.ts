@@ -221,6 +221,7 @@ test.describe('Wave 17 features: /calculator & Community Replay filters', () => 
     // Every sort/mode/faan control and label stays inside the search gutters at 320px.
     await page.setViewportSize({ width: 320, height: 568 });
     await expect(controls).toBeVisible();
+    await expect(page.getByTestId('tile-back')).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       320,
     );
