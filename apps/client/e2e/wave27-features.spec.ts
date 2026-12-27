@@ -7,6 +7,9 @@ test('calculator separates shape, self-draw and discard eligibility at three faa
   await page.goto('/calculator?h=123m456p789s45s88p&min=3');
   const notation = page.getByTestId('calculator-notation-input');
   const waits = page.getByTestId('calculator-mode-waiting');
+  await expect(page.getByTestId('calculator-tenpai-grade')).toHaveText(
+    'Strong · 8 live · Self-draw only',
+  );
   await expect(waits.getByText('4 left · Self-draw only', { exact: true })).toHaveCount(2);
   await expect(waits.getByText('Discard win 2 · Self-draw 3', { exact: true })).toHaveCount(2);
 
@@ -19,7 +22,7 @@ test('calculator separates shape, self-draw and discard eligibility at three faa
   const odds = page.getByTestId('calculator-draw-prob');
   await expect(odds).toContainText('1.6% · 2/122');
   await expect(odds.getByText('2 left · Below min faan')).toBeVisible();
-  await expect(page.getByRole('radio', { name: /Only some qualify/ })).toBeChecked();
+  await expect(page.getByRole('radio', { name: /2\/4 tiles · Only some qualify/ })).toBeChecked();
 
   await notation.fill('[789s][456p][123m]45mEE9p');
   await page.getByRole('radio', { name: /Below min faan/ }).click();

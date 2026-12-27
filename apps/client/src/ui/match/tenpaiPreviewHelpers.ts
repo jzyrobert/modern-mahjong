@@ -141,16 +141,26 @@ export function formatTenpaiGradeLabel(grade: TenpaiGrade, t: MessageCatalog): s
   }
 }
 
-/** Concise badge copy combining grade label + live outs count (e.g. `Strong · 8 live`). */
-export function formatTenpaiGradeBadge(info: TenpaiQualityGrade, t: MessageCatalog): string {
+/** A fraction tells the player how many of the unseen copies clear the minimum. */
+export function formatWaitCopies(qualifying: number, unseen: number): string {
+  return qualifying < unseen ? `${qualifying}/${unseen}` : String(unseen);
+}
+
+/** Include method restrictions where the individual wait scores are available. */
+export function formatTenpaiGradeBadge(
+  info: TenpaiQualityGrade,
+  t: MessageCatalog,
+  limit: string | null = null,
+): string {
+  const outs = formatWaitCopies(info.scorableLiveCopies, info.totalLiveCopies);
   if (info.totalLiveCopies > 0 && info.scorableLiveCopies === 0) {
-    return `${t.calcBelowMinFaan} · 0/${info.totalLiveCopies}`;
+    return `${t.calcBelowMinFaan} · ${outs}`;
   }
-  const outs =
-    info.scorableLiveCopies < info.totalLiveCopies && info.totalLiveCopies > 0
-      ? `${info.scorableLiveCopies}/${info.totalLiveCopies}`
-      : `${info.totalLiveCopies}`;
-  return `${formatTenpaiGradeLabel(info.grade, t)} · ${outs} ${t.tenpaiOutsUnit}`;
+  const badge = `${formatTenpaiGradeLabel(info.grade, t)} · ${outs} ${t.tenpaiOutsUnit}`;
+  // Partial and exhausted waits already show the relevant count in the badge.
+  return limit && info.totalLiveCopies > 0 && info.scorableLiveCopies === info.totalLiveCopies
+    ? `${badge} · ${limit}`
+    : badge;
 }
 
 /**

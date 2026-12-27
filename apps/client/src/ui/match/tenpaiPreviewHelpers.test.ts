@@ -104,6 +104,9 @@ describe('tenpaiPreviewHelpers', () => {
       reasons: ['wide-wait'],
     };
     expect(formatTenpaiGradeBadge(strong, en)).toBe('Strong · 8 live');
+    expect(formatTenpaiGradeBadge(strong, en, en.tenpaiSelfDrawOnly)).toBe(
+      'Strong · 8 live · Self-draw only',
+    );
 
     const partial: TenpaiQualityGrade = {
       grade: 'playable',
@@ -115,6 +118,7 @@ describe('tenpaiPreviewHelpers', () => {
       reasons: ['partial-scorable'],
     };
     expect(formatTenpaiGradeBadge(partial, en)).toBe('Playable · 3/7 live');
+    expect(formatTenpaiGradeBadge(partial, en, en.tenpaiRestricted)).toBe('Playable · 3/7 live');
   });
 
   it('resolves advisory callouts for dead waits and minimum-faan failures', () => {

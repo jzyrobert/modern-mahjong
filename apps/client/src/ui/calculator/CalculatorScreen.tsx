@@ -32,6 +32,7 @@ import { ScoringWaits } from '../match/ScoringWaits';
 import {
   countWaitOptions,
   formatTenpaiGradeBadge,
+  formatWaitCopies,
   getTenpaiGradePalette,
   waitLimitLabel,
 } from '../match/tenpaiPreviewHelpers';
@@ -882,6 +883,7 @@ export function CalculatorScreen() {
               <View
                 testID="calculator-tenpai-grade"
                 style={{
+                  maxWidth: '100%',
                   paddingHorizontal: 10,
                   paddingVertical: 4,
                   borderRadius: 999,
@@ -897,7 +899,11 @@ export function CalculatorScreen() {
                     color: getTenpaiGradePalette(evaluation.tenpaiGrade.grade).color,
                   }}
                 >
-                  {formatTenpaiGradeBadge(evaluation.tenpaiGrade, t)}
+                  {formatTenpaiGradeBadge(
+                    evaluation.tenpaiGrade,
+                    t,
+                    waitLimitLabel(evaluation.result.waitBreakdown, ctx.faanMin, t),
+                  )}
                 </Text>
               </View>
             ) : null}
@@ -993,7 +999,13 @@ export function CalculatorScreen() {
                     : null;
                 const distance =
                   cand.shanten === 0 ? t.calcTenpaiLabel : `${t.calcShantenLabel} ${cand.shanten}`;
-                const copies = `${cand.ukeire} ${t.calcUkeireUnit}`;
+                const options = cand.waitBreakdown
+                  ? countWaitOptions(cand.waitBreakdown, ctx.faanMin)
+                  : null;
+                const count = options
+                  ? formatWaitCopies(options.qualifying, options.unseen)
+                  : String(cand.ukeire);
+                const copies = `${count} ${t.calcUkeireUnit}`;
                 const isSelected =
                   activeDiscardCandidate !== null && faceKey(activeDiscardCandidate.tile) === fk;
                 return (
