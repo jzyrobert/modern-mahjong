@@ -1522,7 +1522,7 @@ const ZH_HK: MessageCatalog = {
   calcMeetsMinFaan: '達起糊番數',
   calcBelowMinFaan: '未達起糊番數',
   tenpaiSelfDrawOnly: '只可自摸',
-  tenpaiDiscardOnly: '只可食出銃',
+  tenpaiDiscardOnly: '只可食出沖',
   tenpaiRestricted: '部分符合起糊',
   tenpaiMixedMethods: '糊牌方式視乎牌面',
   calcShapeWaits: '能完成牌型的牌',
