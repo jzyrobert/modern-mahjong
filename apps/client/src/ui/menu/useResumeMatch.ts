@@ -2,8 +2,8 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { useTransport } from '../../net/transport-context';
 import {
-  type SoloSnapshot,
   readUnfinishedSolo,
+  type SoloSnapshot,
   subscribeSoloSnapshot,
 } from '../../state/solo-persist';
 

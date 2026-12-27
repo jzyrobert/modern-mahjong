@@ -1,7 +1,7 @@
 import { useRef, useSyncExternalStore } from 'react';
 import { tutorialSceneRects } from '../../three/entry';
-import type { TargetRect } from './TargetRegistry';
 import { HALO_PAD } from './placement';
+import type { TargetRect } from './TargetRegistry';
 import type { TutorialTargetId } from './types';
 
 /**

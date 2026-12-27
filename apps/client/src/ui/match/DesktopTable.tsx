@@ -1,6 +1,6 @@
-import type { Tile as MTile, Meld, Phase, Seat } from '@mahjong/game-logic';
+import type { Meld, Tile as MTile, Phase, Seat } from '@mahjong/game-logic';
 import type { ReactNode } from 'react';
-import { View, useWindowDimensions } from 'react-native';
+import { useWindowDimensions, View } from 'react-native';
 import type { LobbyState } from '../../state/game';
 import { useGame } from '../../state/game';
 import { Hand } from '../Hand';
@@ -11,11 +11,11 @@ import { PlayerBadge } from './PlayerBadge';
 import { ReadyHandBadge } from './ReadyHandBadge';
 import { SeatDiscardPile } from './SeatDiscardPile';
 import { type SortMode, SortPicker } from './SortPicker';
-import { WallEdge } from './WallEdge';
 import type { Position } from './seatColor';
-import { type SeatPlacement, layoutFor } from './seatPlacement';
+import { layoutFor, type SeatPlacement } from './seatPlacement';
 import { FELT_SKINS, TILE_BACK_SKINS } from './skins';
-import { LIVE_WALL_TILES, computeWallLayout } from './wallLayout';
+import { WallEdge } from './WallEdge';
+import { computeWallLayout, LIVE_WALL_TILES } from './wallLayout';
 
 interface DesktopTableProps {
   mySeat: Seat;

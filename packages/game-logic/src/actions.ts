@@ -3,28 +3,28 @@ import { drawTile, setRules, startHand, startNextHand } from './actions-deal.js'
 import { declareGangConcealed, declareGangPromoted } from './actions-gangs.js';
 import {
   type Action,
+  assertTileConservation,
   type Event,
   IllegalActionError,
-  assertTileConservation,
 } from './actions-types.js';
 import { declareWin } from './actions-win.js';
 import type { GameState } from './state.js';
 
 export {
   type Action,
-  type Event,
-  IllegalActionError,
   assertTileConservation,
-  setRules,
-  startHand,
-  startNextHand,
-  drawTile,
-  discard,
   declareClaim,
-  resolveAndApply,
   declareGangConcealed,
   declareGangPromoted,
   declareWin,
+  discard,
+  drawTile,
+  type Event,
+  IllegalActionError,
+  resolveAndApply,
+  setRules,
+  startHand,
+  startNextHand,
 };
 
 /**

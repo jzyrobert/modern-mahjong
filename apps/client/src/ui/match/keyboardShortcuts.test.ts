@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
-  MATCH_SHORTCUTS,
-  REPLAY_SHORTCUTS,
   claimForKey,
   isEditableEventTarget,
   localizedShortcuts,
+  MATCH_SHORTCUTS,
   matchShortcutAction,
+  REPLAY_SHORTCUTS,
 } from './keyboardShortcuts';
 
 describe('keyboardShortcuts', () => {

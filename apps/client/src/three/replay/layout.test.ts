@@ -11,21 +11,21 @@ import {
 import {
   HAND_Z,
   OWN_HAND_Z,
+  rowTuningFor,
   SIDE_MELD_GAP_BEHIND,
   SIDE_WALL_IN_LOW,
-  rowTuningFor,
 } from '../table/layout';
 import { TILE_D, TILE_H } from '../tiles/geometry';
 import {
-  REPLAY_BADGE_H,
-  SIDE_KEY_Z,
   desktopBadgeSlots,
   landscapeBadgeSlots,
   portraitApronFor,
+  REPLAY_BADGE_H,
   replayCameraFor,
   replayChromeFor,
   replayHeldFrameFor,
   replaySyncTuning,
+  SIDE_KEY_Z,
   sideOuterExtent,
 } from './layout';
 

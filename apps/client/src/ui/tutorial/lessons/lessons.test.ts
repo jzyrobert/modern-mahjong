@@ -1,6 +1,6 @@
 import { emptyState, sameFace, startHand, waitTiles } from '@mahjong/game-logic';
 import { describe, expect, test } from 'vitest';
-import { LESSONS, LESSON_ORDER } from '../../../state/tutorial';
+import { LESSON_ORDER, LESSONS } from '../../../state/tutorial';
 import type { Lesson } from '../types';
 
 function openingState(lesson: Lesson) {

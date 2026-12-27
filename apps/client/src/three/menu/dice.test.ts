@@ -4,8 +4,8 @@ import {
   DICE_ATLAS_COLS,
   DICE_ATLAS_ROWS,
   DIE_FACE_VALUES,
-  PIP_LAYOUT,
   diceCellFor,
+  PIP_LAYOUT,
   remapDiceUvs,
 } from './dice';
 

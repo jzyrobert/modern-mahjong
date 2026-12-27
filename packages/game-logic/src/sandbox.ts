@@ -1,43 +1,43 @@
 import {
-  type DiscardOutcomeSimulation,
   analyzeDiscardDecision,
+  type DiscardOutcomeSimulation,
   simulateDiscardOutcome,
 } from './analysis.js';
-import { type YakuTarget, suggestYakuTargets } from './coaching.js';
-import { type WinningHandDecomposition, decomposeWinningHand } from './decomposition.js';
+import { suggestYakuTargets, type YakuTarget } from './coaching.js';
+import { decomposeWinningHand, type WinningHandDecomposition } from './decomposition.js';
 import type { Meld } from './hand.js';
 import { removeFirstFace } from './hand.js';
 import { ALL_FACES, type DiscardScore, ukeire, waitTiles } from './heuristic.js';
 import { formatHandNotation } from './notation.js';
-import { EXTENDED_YAKU_RULE_NAMES, findScoringRule } from './scoring-catalog.js';
 import {
-  type TenpaiWaitEntry,
-  type WaitShapeInfo,
   classifyWaitShape,
   scoreHand,
+  type TenpaiWaitEntry,
   tenpaiWaitBreakdown,
+  type WaitShapeInfo,
 } from './scoring.js';
+import { EXTENDED_YAKU_RULE_NAMES, findScoringRule } from './scoring-catalog.js';
 import { isWinning, sevenPairsShanten, shanten, specialShapeOptionsFromRules } from './shanten.js';
 import {
+  computeHandPayout,
   DEFAULT_RULES,
+  emptyState,
   type FaanBreakdown,
   type GameState,
   type RuleConfig,
   type Seat,
-  computeHandPayout,
-  emptyState,
 } from './state.js';
 import {
   DRAGONS,
+  faceKey,
   HONORS,
   type Honor,
   SUITS,
   type Suit,
+  sameFace,
   type Tile,
   WINDS,
   type Wind,
-  faceKey,
-  sameFace,
 } from './tiles.js';
 
 export type BlessingContext = 'heaven' | 'earth' | 'man';
@@ -138,9 +138,7 @@ export interface CustomHandDiscardResult {
 }
 
 export type CustomHandEvaluation =
-  | CustomHandWaitingResult
-  | CustomHandWinResult
-  | CustomHandDiscardResult;
+  CustomHandWaitingResult | CustomHandWinResult | CustomHandDiscardResult;
 
 /**
  * Evaluate any custom Hong Kong Mahjong hand for a Hand Calculator / Scoring

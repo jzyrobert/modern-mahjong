@@ -1,12 +1,12 @@
 import {
+  buildWall,
   DEFAULT_RULES,
+  faanCapOf,
+  faceKey,
   type GameState,
   type Meld,
   RULE_PRESETS,
   type RuleConfig,
-  buildWall,
-  faanCapOf,
-  faceKey,
   scoredHuFaan,
   sevenPairsShanten,
   shanten,
@@ -15,15 +15,15 @@ import {
   thirteenOrphansShanten,
 } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
-import { UNREACHABLE, tripletNeed } from '../src/distance.js';
+import { tripletNeed, UNREACHABLE } from '../src/distance.js';
 import { publicViewOf } from '../src/index.js';
 import { distance } from '../src/nearest.js';
 import { positionOf, prospects } from '../src/outlook.js';
 import {
-  type Plan,
   countFaces,
   goalOf,
   missingFor,
+  type Plan,
   plansFor,
   progressOf,
   spareFaces,

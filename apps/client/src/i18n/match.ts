@@ -1,5 +1,5 @@
 import type { MatchLength, PayoutMode, Seat, Wind } from '@mahjong/game-logic';
-import { SESSION_BOT_LABELS, type SessionBotKind, botDisplayName } from '@mahjong/protocol';
+import { botDisplayName, SESSION_BOT_LABELS, type SessionBotKind } from '@mahjong/protocol';
 import { WIND_GLYPH } from '../ui/winds';
 import type { ClaimTerm, Locale } from './index';
 

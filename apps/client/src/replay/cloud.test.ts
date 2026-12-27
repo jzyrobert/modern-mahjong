@@ -1,10 +1,10 @@
 import {
-  DEFAULT_RULES,
   buildWall,
+  DEFAULT_RULES,
   emptyState,
   validateCompactFrameStream,
 } from '@mahjong/game-logic';
-import { REPLAY_MAX_BYTES, cloudReplayUploadSchema } from '@mahjong/protocol';
+import { cloudReplayUploadSchema, REPLAY_MAX_BYTES } from '@mahjong/protocol';
 import { fromByteArray } from 'base64-js';
 import { gzipSync, strToU8 } from 'fflate';
 import { describe, expect, test, vi } from 'vitest';
@@ -34,7 +34,6 @@ import type { Locale } from '../i18n';
 import { REPLAY_MESSAGES } from '../i18n/replay';
 import { deriveBookmarks } from './bookmarks';
 import {
-  MAX_SHARED_FRAMES,
   buildRawReplayDownloadUrl,
   buildReplayShareUrl,
   decodeCloudReplayPayload,
@@ -45,6 +44,7 @@ import {
   fetchSharedReplays,
   formatCommunityReplayMeta,
   formatSharedReplayTitle,
+  MAX_SHARED_FRAMES,
   parseShareParam,
   uploadCloudReplay,
 } from './cloud';

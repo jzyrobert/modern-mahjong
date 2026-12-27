@@ -2,12 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import * as dangerModule from '../src/danger.js';
 import * as heuristicModule from '../src/heuristic.js';
 import {
-  DEFAULT_RULES,
-  type Event,
-  type GameState,
-  type ReplayFrameLike,
-  SEATS,
-  type Tile,
   analyzeClaimDecision,
   analyzeDiscardDecision,
   analyzeHandTrajectory,
@@ -20,13 +14,18 @@ import {
   compareDiscardCandidates,
   compareSeatAccuracy,
   createReplayAnalysisContext,
+  DEFAULT_RULES,
+  type Event,
   emptyState,
   extractMatchHighlights,
+  type GameState,
   getRulePreset,
   legalClaimsFor,
+  type ReplayFrameLike,
   rankDiscards,
   reduce,
   removeFirstFace,
+  SEATS,
   sameFace,
   scoredTsumoFaan,
   shanten,
@@ -34,6 +33,7 @@ import {
   soloRulesFrom,
   specialShapeOptionsFromRules,
   startNextHand,
+  type Tile,
   tileLabel,
 } from '../src/index.js';
 import * as replayFramesModule from '../src/replay-frames.js';

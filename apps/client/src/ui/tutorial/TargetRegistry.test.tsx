@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { type ReactNode, StrictMode, act, forwardRef, useCallback, useRef } from 'react';
+import { act, forwardRef, type ReactNode, StrictMode, useCallback, useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type TargetRect,

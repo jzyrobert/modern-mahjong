@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
-import type { TargetRect } from './TargetRegistry';
 import { findFocusRect } from './chromeRects';
-import { HALO_PAD, focusRect } from './placement';
+import { focusRect, HALO_PAD } from './placement';
+import type { TargetRect } from './TargetRegistry';
 import type { TargetFocus, TutorialTargetId } from './types';
 
 /**

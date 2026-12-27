@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_RULES,
   EXTENDED_YAKU_RULE_NAMES,
+  emptyState,
+  findScoringRule,
   type GameState,
+  isWinning,
   SCORING_RULES,
   type ScoringInput,
   type ScoringRule,
-  emptyState,
-  findScoringRule,
-  isWinning,
   scoreHand,
   searchScoringRules,
 } from '../src/index.js';

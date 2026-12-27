@@ -1,13 +1,13 @@
 import {
+  analyzeOpeningHand,
   type GameState,
+  getTurnCoachingHint,
   type Seat,
+  seatWindFor,
   type TenpaiQualityGrade,
   type TurnCoachingHint,
   type YakuTarget,
   type YakuTargetId,
-  analyzeOpeningHand,
-  getTurnCoachingHint,
-  seatWindFor,
 } from '@mahjong/game-logic';
 import type { Locale, MessageCatalog } from '../../i18n';
 import { formatOpeningPlan } from './coachingCopy';

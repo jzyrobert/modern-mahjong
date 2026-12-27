@@ -1,6 +1,6 @@
 import type { BrowserContext } from '@playwright/test';
 import { expect, test } from './_helpers';
-import { type TestServerHandle, startTestServer } from './test-server/server.js';
+import { startTestServer, type TestServerHandle } from './test-server/server.js';
 
 /**
  * Regression: in online matches the dice-ceremony overlay was

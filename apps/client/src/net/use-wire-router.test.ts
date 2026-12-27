@@ -1,7 +1,7 @@
-import { DEFAULT_RULES, type GameState, type Tile, emptyState } from '@mahjong/game-logic';
+import { DEFAULT_RULES, emptyState, type GameState, type Tile } from '@mahjong/game-logic';
 import { emptyMatchStats } from '@mahjong/match-session';
 import type { PublicPlayer, ServerMessage } from '@mahjong/protocol';
-import { type ReactElement, act, createElement } from 'react';
+import { act, createElement, type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getMessages } from '../i18n';
 import { useRecorder } from '../replay/recorder';

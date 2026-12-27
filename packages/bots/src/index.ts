@@ -1,19 +1,19 @@
 import {
   type Claim,
-  type GameState,
-  SEATS,
-  type Seat,
-  type Tile,
   canChi,
   canScoredHu,
+  type GameState,
   isYakuhaiFace,
   legalClaimsFor,
   mulberry32,
   rankDiscards,
+  SEATS,
+  type Seat,
   sameFace,
   seatWindFor,
   shanten,
   specialShapeOptionsFromRules,
+  type Tile,
   tileId,
   ukeire,
 } from '@mahjong/game-logic';
@@ -216,8 +216,8 @@ export const allBots: Record<AnyBotKind, Bot<AnyBotKind>> = {
   strong: strongBot,
 };
 
-export { type BotTurnAction, strongBot, type PublicPlayerView, publicViewOf, visibleTilesFromView };
 export { runBotTurns } from './run.js';
+export { type BotTurnAction, type PublicPlayerView, publicViewOf, strongBot, visibleTilesFromView };
 
 // --- helpers -----------------------------------------------------------
 

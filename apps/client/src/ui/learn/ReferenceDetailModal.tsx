@@ -5,21 +5,21 @@ import {
   Modal as RNModal,
   ScrollView,
   Text,
-  View,
   useWindowDimensions,
+  View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
 import { TILE_GUIDE } from '../../i18n/tileGuide';
 import { DialogCard, DialogScrim } from '../DialogScrim';
-import { Tile } from '../Tile';
 import { type SheetTheme, sheetPalette } from '../match/sheetTheme';
 import { ChevronLeftIcon, ChevronRightIcon } from '../menu/icons';
-import { CONTROL_WEIGHT, MENU, TYPE, glass, heading } from '../menu/theme';
+import { CONTROL_WEIGHT, glass, heading, MENU, TYPE } from '../menu/theme';
+import { Tile } from '../Tile';
 import { useReducedMotion } from '../tutorial/useReducedMotion';
 import { useDismissLayer } from '../useDismissLayer';
-import { localizedFamilyName } from './ReferenceGuide';
 import { FAMILIES, type Face, type FaceFamily, faceTile } from './faces';
+import { localizedFamilyName } from './ReferenceGuide';
 
 export type ReferenceDetailTheme = 'menu' | SheetTheme;
 

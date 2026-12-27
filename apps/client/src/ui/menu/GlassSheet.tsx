@@ -5,7 +5,7 @@ import { useI18n } from '../../i18n';
 import { DialogCard, DialogScrim } from '../DialogScrim';
 import { useReducedMotion } from '../tutorial/useReducedMotion';
 import { useDismissLayer } from '../useDismissLayer';
-import { MENU, glass } from './theme';
+import { glass, MENU } from './theme';
 
 interface GlassSheetProps {
   open: boolean;

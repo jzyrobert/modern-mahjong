@@ -1,9 +1,9 @@
+import { useRouter } from 'expo-router';
+import { Text, View } from 'react-native';
 import { useI18n } from '@/src/i18n';
 import { Main } from '@/src/ui/Main';
 import { GlassButton } from '@/src/ui/menu/MenuButtons';
-import { MENU, TYPE, heading } from '@/src/ui/menu/theme';
-import { useRouter } from 'expo-router';
-import { Text, View } from 'react-native';
+import { heading, MENU, TYPE } from '@/src/ui/menu/theme';
 
 /** Shown for any address that no route answers. */
 export default function NotFoundRoute() {

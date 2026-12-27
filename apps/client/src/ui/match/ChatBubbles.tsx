@@ -4,9 +4,9 @@ import {
   Platform,
   Text,
   type TextStyle,
+  useWindowDimensions,
   View,
   type ViewStyle,
-  useWindowDimensions,
 } from 'react-native';
 import { type ChatEntry, useGame } from '../../state/game';
 import { DISMISS_MS } from '../timing';

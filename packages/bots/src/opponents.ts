@@ -1,12 +1,12 @@
 import {
   type DangerContextInput,
-  SEATS,
-  SUITS,
-  type Seat,
-  type Suit,
   faceKey,
+  SEATS,
+  type Seat,
+  SUITS,
+  type Suit,
 } from '@mahjong/game-logic';
-import { FACES, FIRST_HONOR, countFaces } from './plans.js';
+import { countFaces, FACES, FIRST_HONOR } from './plans.js';
 import type { PublicPlayerView } from './view.js';
 
 /*

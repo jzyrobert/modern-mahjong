@@ -6,16 +6,15 @@ import {
   Pressable,
   ScrollView,
   Text,
-  View,
   useWindowDimensions,
+  View,
 } from 'react-native';
 import { useI18n } from '../../i18n';
+import type { FeltSkin, LobbyState } from '../../state/game';
 import { nameForSeat } from '../../state/game';
-import type { LobbyState } from '../../state/game';
-import type { FeltSkin } from '../../state/game';
 import { ClaimBar } from '../ClaimBar';
-import { Hand } from '../Hand';
 import { COLORS, PANEL_ON_FELT } from '../colors';
+import { Hand } from '../Hand';
 import {
   LANDSCAPE_HAND_HALO_PAD,
   landscapeHandAvailableWidth,

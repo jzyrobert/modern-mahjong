@@ -3,8 +3,8 @@ import { scoreHand } from './scoring.js';
 import { isWinning, specialShapeOptionsFromRules } from './shanten.js';
 import type { Claim, ClaimRound, GameState, Seat } from './state.js';
 import { computeTurnDeadline, nextSeat } from './state.js';
-import { sameFace } from './tiles.js';
 import type { Tile } from './tiles.js';
+import { sameFace } from './tiles.js';
 
 /**
  * Resolve a completed claim round to a single winner. Returns:
@@ -21,8 +21,7 @@ import type { Tile } from './tiles.js';
  * The function is pure: it inspects only `round` and never mutates state.
  */
 export type ClaimResolution =
-  | { kind: 'win'; seat: Seat; claim: Exclude<Claim, { kind: 'pass' }> }
-  | { kind: 'pass' };
+  { kind: 'win'; seat: Seat; claim: Exclude<Claim, { kind: 'pass' }> } | { kind: 'pass' };
 
 export function resolveClaims(round: ClaimRound): ClaimResolution {
   const seats = Object.keys(round.submitted).map((s) => Number(s) as Seat);

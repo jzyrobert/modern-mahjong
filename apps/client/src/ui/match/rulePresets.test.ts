@@ -1,7 +1,7 @@
 import { DEFAULT_RULES, type RuleConfig } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
 import { MESSAGES } from '../../i18n';
-import { RULE_PRESETS, matchingPresetId, presetLabel, presetRulePatch } from './rulePresets';
+import { matchingPresetId, presetLabel, presetRulePatch, RULE_PRESETS } from './rulePresets';
 
 describe('rulePresets helpers', () => {
   it('matches default rules to casual and detects every preset after applying its patch', () => {

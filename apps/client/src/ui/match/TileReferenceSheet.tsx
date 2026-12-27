@@ -1,10 +1,10 @@
 import { Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
-import { Modal } from '../Modal';
 import { COLORS } from '../colors';
+import { Modal } from '../Modal';
 import { SheetBody } from './SheetBody';
-import { TileReference } from './TileReference';
 import { type SheetTheme, sheetPalette } from './sheetTheme';
+import { TileReference } from './TileReference';
 import { useSheetPlacement } from './useSheetPlacement';
 
 interface TileReferenceSheetProps {

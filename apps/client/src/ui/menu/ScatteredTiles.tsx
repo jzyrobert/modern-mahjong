@@ -1,8 +1,8 @@
 import type { Tile as MTile } from '@mahjong/game-logic';
-import { View, useWindowDimensions } from 'react-native';
+import { useWindowDimensions, View } from 'react-native';
 import { Tile } from '../Tile';
 import { useHeroBand } from './HeroBandSlot';
-import { DOM_FAN_TILES, type ViewportClass, classifyViewport, domFan } from './heroAnchor';
+import { classifyViewport, DOM_FAN_TILES, domFan, type ViewportClass } from './heroAnchor';
 
 // Tile only renders the back when `faceDown`, so the engine value here
 // is a placeholder — the tile-back skin gradient is what paints.
@@ -89,7 +89,10 @@ const LIBRARY_BACKS: Backs = {
 export function ScatteredTiles({
   fan: showFan = true,
   variant = showFan ? 'menu' : 'library',
-}: { fan?: boolean; variant?: 'menu' | 'library' }) {
+}: {
+  fan?: boolean;
+  variant?: 'menu' | 'library';
+}) {
   const { width, height } = useWindowDimensions();
   const band = useHeroBand();
   const tiles = (variant === 'menu' ? MENU_BACKS : LIBRARY_BACKS)[classifyViewport(width, height)];
@@ -145,6 +148,7 @@ export function ScatteredTiles({
             if (!tile) return null;
             return (
               <View
+                // biome-ignore lint/suspicious/noArrayIndexKey: static decorative fan slots in fixed order
                 key={`fan-${i}-${slot.left}`}
                 style={{ position: 'absolute', left: slot.left, top: slot.top }}
               >

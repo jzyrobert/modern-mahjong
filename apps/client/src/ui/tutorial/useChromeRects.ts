@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Platform } from 'react-native';
-import type { TargetRect } from './TargetRegistry';
 import {
   chromeSignature,
   collectChromeRects,
@@ -10,6 +9,7 @@ import {
   hasRunningChromeAnimation,
 } from './chromeRects';
 import type { HaloRect } from './placement';
+import type { TargetRect } from './TargetRegistry';
 import type { TutorialTargetId } from './types';
 
 /** How often the DOM is re-read for chrome while a step is active. A

@@ -1,9 +1,9 @@
 import {
   type GameState,
   type Meld,
+  nextSeat,
   SEATS,
   type Seat,
-  nextSeat,
   seatWindFor,
 } from '@mahjong/game-logic';
 import { useI18n } from '../../../i18n';

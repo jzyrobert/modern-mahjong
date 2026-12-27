@@ -1,4 +1,4 @@
-import { type GameState, type Seat, analyzeDiscardDecision, tileId } from '@mahjong/game-logic';
+import { analyzeDiscardDecision, type GameState, type Seat, tileId } from '@mahjong/game-logic';
 
 /**
  * The tile to mark on `seat`'s discard turn: the first one the coach and the

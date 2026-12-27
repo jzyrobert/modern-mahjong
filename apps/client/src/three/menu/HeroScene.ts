@@ -11,34 +11,34 @@ import {
 } from 'three';
 import type { TileBackSkin } from '../../state/game';
 import {
+  getOccluders,
   OCCLUDER_BAND_PX,
   type OccluderRect,
-  getOccluders,
   occluderFactor,
   occluderVersion,
   subscribeOccluders,
 } from '../../ui/menu/menuOccluders';
-import type { SceneContext, SceneHandle } from '../core/SceneHost';
 import { buildLights } from '../core/lights';
+import type { SceneContext, SceneHandle } from '../core/SceneHost';
 import { clamp01, easeOutCubic, lerp } from '../core/tween';
-import { TilePool } from '../tiles/TilePool';
 import { TILE_D, TILE_H, TILE_W } from '../tiles/geometry';
+import { TilePool } from '../tiles/TilePool';
 import { createDice } from './dice';
 import {
   DIE_R,
-  HERO_COUNT,
-  type MenuLayout,
-  type MenuView,
-  type ScreenRect,
-  type Slot,
   diceCandidateOffsets,
   fanSlots,
+  HERO_COUNT,
   heroCells,
+  type MenuLayout,
+  type MenuView,
   menuLayout,
+  type ScreenRect,
+  type Slot,
   seededRandom,
 } from './layout';
 import { setHeroDebugProvider } from './menuDebug';
-import { MENU_PARALLAX, PointerSmoother, normalisePointer } from './parallax';
+import { MENU_PARALLAX, normalisePointer, PointerSmoother } from './parallax';
 
 /**
  * Menu hero: the fanned winning hand + two dice resting on an unseen

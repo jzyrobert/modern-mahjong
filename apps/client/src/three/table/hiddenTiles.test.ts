@@ -1,29 +1,29 @@
 import {
   type Action,
-  type Claim,
-  DEFAULT_RULES,
-  type GameState,
-  SEATS,
-  type Seat,
-  type Tile,
   buildWall,
+  type Claim,
   canScoredHu,
   chiOptions,
+  DEFAULT_RULES,
   emptyState,
+  type GameState,
   legalClaimsFor,
   reduce,
+  SEATS,
+  type Seat,
   sameFace,
   scoredTsumoFaan,
   shuffle,
   soloRulesFrom,
   sortHand,
+  type Tile,
   tileId,
 } from '@mahjong/game-logic';
 import { projectStateFor } from '@mahjong/match-session';
 import { describe, expect, test } from 'vitest';
 import { Choreographer } from './choreography';
-import { type TableView, settleHiddenTiles } from './hiddenTiles';
-import { type TileSlot, computeLayout } from './layout';
+import { settleHiddenTiles, type TableView } from './hiddenTiles';
+import { computeLayout, type TileSlot } from './layout';
 
 type Viewer = Seat | 'spectator';
 const VIEWERS: readonly Viewer[] = [...SEATS, 'spectator'];
@@ -130,7 +130,9 @@ function spotsOf(state: GameState): Map<number, string> {
   for (const seat of SEATS) {
     lay(state.hands[seat], () => `hand ${seat}`);
     lay(state.discards[seat], () => `river ${seat}`);
-    state.melds[seat].forEach((m, i) => lay(m.tiles, () => `meld ${seat}.${i}`));
+    state.melds[seat].forEach((m, i) => {
+      lay(m.tiles, () => `meld ${seat}.${i}`);
+    });
   }
   return spots;
 }

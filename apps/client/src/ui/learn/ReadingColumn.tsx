@@ -26,7 +26,6 @@ export function ReadingColumn({ scrollRef, label, children }: ReadingColumnProps
     <View style={{ flex: 1 }}>
       <ScrollView
         ref={scrollRef}
-        // biome-ignore lint/a11y/useSemanticElements: react-native-web renders this as <section>
         role="region"
         tabIndex={0}
         accessibilityLabel={label}

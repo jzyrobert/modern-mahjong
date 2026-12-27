@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'vitest';
-import { PerfMonitor, WARMUP_FRAMES, resetPerfMonitorsForTests } from './perf';
+import { PerfMonitor, resetPerfMonitorsForTests, WARMUP_FRAMES } from './perf';
 
 /** The slice of `WebGLRenderer` the monitor reads. */
 function fakeRenderer(o: { calls: number; tris: number; textures: number; programs: number }) {

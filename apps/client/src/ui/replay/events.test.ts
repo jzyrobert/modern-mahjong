@@ -1,6 +1,6 @@
 import type { Event as EngineEvent, Seat } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
-import { type Locale, i18nFor } from '../../i18n';
+import { i18nFor, type Locale } from '../../i18n';
 import { describeEvent, playerName } from './events';
 
 describe('describeEvent', () => {

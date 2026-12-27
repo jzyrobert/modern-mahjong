@@ -1,15 +1,15 @@
-import { type StatsEvent, parseStatsEvent } from '@mahjong/protocol';
+import { parseStatsEvent, type StatsEvent } from '@mahjong/protocol';
 import {
-  DASHBOARD_SECURITY_HEADERS,
-  SECURITY_HEADERS,
   corsPreflightResponse,
+  DASHBOARD_SECURITY_HEADERS,
   hardenResponse,
   methodNotAllowedResponse,
   normalizePathname,
   readTextWithByteLimit,
+  SECURITY_HEADERS,
 } from './http.js';
 import { logEvent, requestIdOf } from './log.js';
-import { SlidingWindowLimiter, clientIpOf } from './rate-limit.js';
+import { clientIpOf, SlidingWindowLimiter } from './rate-limit.js';
 import { STATS_DASHBOARD_HTML } from './stats-dashboard.js';
 
 /**

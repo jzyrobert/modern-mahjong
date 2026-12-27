@@ -1,7 +1,7 @@
 import {
   type DiscardComparisonReason,
-  type Meld,
   generateCategoryDrill,
+  type Meld,
   parseHandNotation,
   sameFace,
 } from '@mahjong/game-logic';

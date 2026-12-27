@@ -1,15 +1,15 @@
 import * as Clipboard from 'expo-clipboard';
 import { useContext, useEffect, useState } from 'react';
-import { Platform, Text, View, useWindowDimensions } from 'react-native';
+import { Platform, Text, useWindowDimensions, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { useI18n } from '../../i18n';
 import { DAILY_MODES } from '../../state/puzzle-streak';
 import { LiveRegion } from '../match/TableAnnouncer';
-import { GlassButton } from '../menu/MenuButtons';
 import { CheckIcon, TrophyIcon } from '../menu/icons';
-import { MENU, TYPE, heading, webStyle } from '../menu/theme';
-import { PuzzleAnnouncerContext } from './PuzzleResult';
+import { GlassButton } from '../menu/MenuButtons';
+import { heading, MENU, TYPE, webStyle } from '../menu/theme';
 import { type DailyProgress, dailySummary } from './dailySummary';
+import { PuzzleAnnouncerContext } from './PuzzleResult';
 
 function ShareIcon() {
   return (

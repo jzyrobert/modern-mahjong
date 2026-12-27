@@ -1,13 +1,13 @@
 import { type Tile as MTile, type PatternQuiz, sameTile, tileId } from '@mahjong/game-logic';
 import { useState } from 'react';
-import { Pressable, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { patternLabel } from '../../i18n/patterns';
-import { Tile } from '../Tile';
 import { formatDecomposedGroupLabel } from '../calculator/calculatorHelpers';
 import { faanLimitNote } from '../faanLimit';
 import { MENU, TYPE } from '../menu/theme';
 import { resolveScoreRuleTooltip } from '../scoreRuleTooltip';
+import { Tile } from '../Tile';
 import { type ChallengeActions, PuzzleResult } from './PuzzleResult';
 import { AnswerButton, PuzzleTable } from './PuzzleTable';
 import {

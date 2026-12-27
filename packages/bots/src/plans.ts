@@ -1,24 +1,24 @@
 import {
+  faceKey,
   HONORS,
+  isYakuhaiFace,
   type Meld,
   type RuleConfig,
   type Seat,
+  seatWindFor,
   type Tile,
   type Wind,
-  faceKey,
-  isYakuhaiFace,
-  seatWindFor,
 } from '@mahjong/game-logic';
 import {
-  KEY_STEP,
-  NOTHING,
-  type Need,
-  UNREACHABLE,
   handNeed,
   joinNeeds,
+  KEY_STEP,
+  type Need,
+  NOTHING,
   runNeedFor,
   suitKey,
   tripletNeed,
+  UNREACHABLE,
 } from './distance.js';
 
 export const FACES = 34;

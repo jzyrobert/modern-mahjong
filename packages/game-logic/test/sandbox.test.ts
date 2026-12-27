@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
-  type CustomHandInput,
-  SCORING_RULES,
   analyzeOpeningHand,
   buildScoringRulePlaygroundPreset,
+  type CustomHandInput,
   evaluateCustomHand,
   findScoringRule,
   parseHandNotation,
+  SCORING_RULES,
   sameFace,
   suggestHandUpgrades,
   tileLabel,

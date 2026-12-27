@@ -1,8 +1,8 @@
 import { type Tile, tileId } from '@mahjong/game-logic';
-import { type ReactNode, act, createElement, createRef } from 'react';
+import { act, createElement, createRef, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { DRAG_HOLD_MS } from '../dragReorder';
-import { HitTargets, type HitTargetsHandle, type HudRects, applyRect } from './HitTargets';
+import { applyRect, HitTargets, type HitTargetsHandle, type HudRects } from './HitTargets';
 
 vi.mock('../../../ui/tutorial/TargetRegistry', () => ({
   TutorialTarget: () => null,

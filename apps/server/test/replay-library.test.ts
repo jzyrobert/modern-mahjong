@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type HandleReplaysOptions,
-  REPLAY_UPLOAD_DEDUP_MS,
   handleReplays,
+  REPLAY_UPLOAD_DEDUP_MS,
   resetReplayRateLimits,
 } from '../src/replays.js';
 import { handleStats, resetStatsSummaryCache } from '../src/stats.js';
-import { MIGRATIONS, type SqliteDb, applyMigrations, d1Over, openDb, startD1 } from './d1.js';
+import { applyMigrations, d1Over, MIGRATIONS, openDb, type SqliteDb, startD1 } from './d1.js';
 import { TABLE } from './replayTable.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;

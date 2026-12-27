@@ -3,9 +3,9 @@ import {
   type ComponentType,
   type ErrorInfo,
   type LazyExoticComponent,
+  lazy,
   type ReactNode,
   Suspense,
-  lazy,
   useState,
 } from 'react';
 import { MENU } from '../ui/menu/palette';
@@ -13,8 +13,8 @@ import { Menu3DHero as MenuHero } from './menu/Menu3DBackdrop';
 import type { ReplayShelf3DProps } from './menu/ReplayShelf3D';
 import type { ReplayTable3DProps } from './replay/ReplayTable3D';
 import type { SettingsPreview3DProps } from './settings/SettingsPreview3D';
-import type { Table3DShellProps } from './table/Table3DShell';
 import type { Lobby3DViewProps } from './table/hud/LobbyGlass';
+import type { Table3DShellProps } from './table/Table3DShell';
 
 export {
   portraitDiceBandShort,
@@ -129,6 +129,7 @@ function lazy3D<P extends object>(
   };
   let LazyComp = createLazy();
 
+  // biome-ignore lint/correctness/noComponentHookFactories: module-level lazy wrapper factory, never invoked during render
   return function Lazy3DWrapper(props: P) {
     // Pin the lazy instance for this mount so a rejection settles cleanly
     // into the error boundary without re-triggering a retry loop in place.

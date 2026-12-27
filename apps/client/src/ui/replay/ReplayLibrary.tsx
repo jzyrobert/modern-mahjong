@@ -1,5 +1,5 @@
-import { SEATS, type Seat } from '@mahjong/game-logic';
 import type { Tile as MTile } from '@mahjong/game-logic';
+import { SEATS, type Seat } from '@mahjong/game-logic';
 import type { CloudReplayListItem } from '@mahjong/protocol';
 import * as Clipboard from 'expo-clipboard';
 import { useFocusEffect, useRouter } from 'expo-router';
@@ -19,20 +19,20 @@ import {
   ScrollView,
   Text,
   TextInput,
-  View,
   useWindowDimensions,
+  View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
 import { errorText } from '../../i18n/errors';
 import { resolveServerHost } from '../../net/server-host';
 import {
-  type SharedReplayMode,
-  type SharedReplaySort,
   deleteSharedReplay,
   fetchSharedReplays,
   formatCommunityReplayMeta,
   formatSharedReplayTitle,
+  type SharedReplayMode,
+  type SharedReplaySort,
   triggerRawReplayDownload,
   uploadCloudReplay,
 } from '../../replay/cloud';
@@ -42,7 +42,7 @@ import {
   removeReplayDeleteToken,
 } from '../../replay/deleteTokens';
 import { canDownloadLocalReplay, downloadLocalReplayJson } from '../../replay/exportFile';
-import { REPLAY_FILTERS, type ReplayFilter, filterReplayHeaders } from '../../replay/filter';
+import { filterReplayHeaders, REPLAY_FILTERS, type ReplayFilter } from '../../replay/filter';
 import {
   approximateStorageBytes,
   clearAll,
@@ -56,20 +56,19 @@ import { useGame } from '../../state/game';
 import { ReplayShelf3D } from '../../three/entry';
 import { hasWebGL2, resolveRenderer } from '../../three/renderer';
 import { Main } from '../Main';
-import { Tile } from '../Tile';
 import { type Position, SEAT_COLOR } from '../match/seatColor';
 import { GlassCard } from '../menu/GlassCard';
 import { GlassSheet } from '../menu/GlassSheet';
+import { ChevronLeftIcon, ImportIcon, PlayIcon, TrashIcon } from '../menu/icons';
 import { LobbyBackdrop } from '../menu/LobbyBackdrop';
 import { DangerButton, GlassButton, GoldButton, Pill } from '../menu/MenuButtons';
 import { Reveal } from '../menu/Reveal';
+import { glass, HOVER_TRANSITION, heading, MENU, TYPE } from '../menu/theme';
 import { WindEmblem } from '../menu/WindEmblem';
-import { ChevronLeftIcon, ImportIcon, PlayIcon, TrashIcon } from '../menu/icons';
-import { HOVER_TRANSITION, MENU, TYPE, glass, heading } from '../menu/theme';
+import { Tile } from '../Tile';
 import { useGoBack } from '../useGoBack';
 import { SEAT_WIND_GLYPH } from '../winds';
 import { ConfirmDeleteSheet } from './ConfirmDeleteSheet';
-import { ReplayImportModal } from './ReplayImportModal';
 import { playerName } from './events';
 import { ExportIcon, ShareLinkIcon } from './icons';
 import {
@@ -77,6 +76,7 @@ import {
   formatCommunityCountLabel,
   mergeCommunityReplayPages,
 } from './libraryHelpers';
+import { ReplayImportModal } from './ReplayImportModal';
 import { summarise, summaryLine } from './summary';
 
 /**

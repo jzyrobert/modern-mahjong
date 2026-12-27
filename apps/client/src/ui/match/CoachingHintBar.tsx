@@ -1,9 +1,9 @@
-import { type GameState, type Seat, faceKey, tileId } from '@mahjong/game-logic';
+import { faceKey, type GameState, type Seat, tileId } from '@mahjong/game-logic';
 import { useEffect, useMemo, useState } from 'react';
 import { Platform, Pressable, Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
-import { Tile } from '../Tile';
 import { MENU, TYPE } from '../menu/theme';
+import { Tile } from '../Tile';
 import { isDialogOpen } from '../useDismissLayer';
 import { formatCoachingBadge, formatCoachingSummary } from './coachingCopy';
 import {

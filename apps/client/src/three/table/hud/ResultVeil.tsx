@@ -6,7 +6,7 @@ import { useGame } from '../../../state/game';
 import { LESSONS, useTutorial } from '../../../state/tutorial';
 import { ResultPanel } from '../../../ui/ResultPanel';
 import { TutorialTarget } from '../../../ui/tutorial/TargetRegistry';
-import { type ViewportClass, resultPanelPinsTop } from '../cameraPresets';
+import { resultPanelPinsTop, type ViewportClass } from '../cameraPresets';
 import { GLASS, glassStyle } from './glass';
 
 interface ResultVeilProps {

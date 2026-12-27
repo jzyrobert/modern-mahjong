@@ -1,15 +1,15 @@
 import type { Meld } from './hand.js';
 import {
   type Copy,
+  faceKey,
   HONORS,
   type Honor,
   SUITS,
   type Suit,
   type SuitRank,
-  type Tile,
-  faceKey,
   sameFace,
   sortHand,
+  type Tile,
 } from './tiles.js';
 
 export type HandNotationErrorCode =

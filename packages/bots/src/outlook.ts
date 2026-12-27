@@ -1,18 +1,18 @@
-import { type Meld, faanCapOf } from '@mahjong/game-logic';
+import { faanCapOf, type Meld } from '@mahjong/game-logic';
 import { UNREACHABLE } from './distance.js';
 import { endChance, throwRates } from './opponents.js';
 import {
   FACES,
   FIRST_HONOR,
-  type Plan,
-  type PlanKind,
-  type Progress,
-  type ScoringSeat,
   goalOf,
   isSpecial,
   missingFor,
+  type Plan,
+  type PlanKind,
+  type Progress,
   plansFor,
   progressOf,
+  type ScoringSeat,
   spareFaces,
 } from './plans.js';
 import { type PublicPlayerView, unseenCopies } from './view.js';

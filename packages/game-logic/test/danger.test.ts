@@ -1,18 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_RULES,
-  type GameState,
-  SEATS,
-  type Tile,
   assessTileDanger,
   computeDiscardDangerMap,
+  DEFAULT_RULES,
   emptyState,
   estimateOpponentThreat,
   faceKey,
+  type GameState,
   generateCategoryDrill,
   reduce,
+  SEATS,
   sujiSafetyMultiplier,
   summarizeFrameDanger,
+  type Tile,
 } from '../src/index.js';
 
 const s = (

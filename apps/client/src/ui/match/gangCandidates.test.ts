@@ -1,4 +1,4 @@
-import { type GameState, type Tile, emptyState } from '@mahjong/game-logic';
+import { emptyState, type GameState, type Tile } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
 import { findConcealedGangCandidates, findPromotedGangCandidates } from './gangCandidates';
 

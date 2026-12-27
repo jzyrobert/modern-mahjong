@@ -1,8 +1,8 @@
 import { shownSeatsByFrame } from '@mahjong/game-logic';
 import { describe, expect, test } from 'vitest';
 import {
-  FIXTURE_MID_FRAME,
   buildReplayFixture,
+  FIXTURE_MID_FRAME,
   replayFixtureId,
   shouldRegisterReplayFixtureHatch,
 } from './fixture';

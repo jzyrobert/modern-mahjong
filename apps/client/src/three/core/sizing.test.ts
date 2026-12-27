@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vitest';
-import { type SizableRuntime, applyHostSize } from './sizing';
+import { applyHostSize, type SizableRuntime } from './sizing';
 
 function fakeRuntime(awaitingFirstFrame = false): SizableRuntime & { calls: string[] } {
   const calls: string[] = [];

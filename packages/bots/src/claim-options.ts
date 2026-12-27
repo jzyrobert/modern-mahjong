@@ -1,12 +1,12 @@
 import {
   type Claim,
+  chiOptions,
+  faceKey,
   type GameState,
+  legalClaimsFor,
   type Meld,
   type Seat,
   type Tile,
-  chiOptions,
-  faceKey,
-  legalClaimsFor,
 } from '@mahjong/game-logic';
 import { countFaces } from './plans.js';
 

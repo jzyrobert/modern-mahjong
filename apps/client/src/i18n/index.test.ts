@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { QuickMatchErrorCode } from '../net/quick-match';
 import {
-  LOCALE_OPTIONS,
-  type Locale,
-  MESSAGES,
-  TERMINOLOGIES,
   claimTermsFor,
   getMessages,
   i18nFor,
+  LOCALE_OPTIONS,
+  type Locale,
+  MESSAGES,
   quickMatchErrorText,
+  TERMINOLOGIES,
 } from './index';
 
 describe('i18n message catalogs', () => {

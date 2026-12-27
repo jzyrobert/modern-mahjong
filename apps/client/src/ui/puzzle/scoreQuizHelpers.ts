@@ -1,4 +1,4 @@
-import { type PatternQuiz, faanCapOf, generatePatternQuiz } from '@mahjong/game-logic';
+import { faanCapOf, generatePatternQuiz, type PatternQuiz } from '@mahjong/game-logic';
 import type { Locale } from '../../i18n';
 import { MATCH_MESSAGES } from '../../i18n/match';
 import { buildCalculatorPathFromHand, formatCalculatorWind } from '../calculator/calculatorHelpers';

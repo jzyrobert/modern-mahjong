@@ -8,14 +8,14 @@ import {
   Vector3,
 } from 'three';
 import type { TileBackSkin } from '../../state/game';
-import type { SceneContext, SceneHandle } from '../core/SceneHost';
 import type { CameraPreset } from '../core/camera';
 import { buildLights } from '../core/lights';
+import type { SceneContext, SceneHandle } from '../core/SceneHost';
 import { clamp01, easeOutCubic } from '../core/tween';
-import { TilePool } from '../tiles/TilePool';
 import { BACK_CELL } from '../tiles/faceAtlas';
 import { TILE_D, TILE_H, TILE_W } from '../tiles/geometry';
-import { type FanParams, type Slot, fanSlots, fanWidth, fitDistance } from './layout';
+import { TilePool } from '../tiles/TilePool';
+import { type FanParams, fanSlots, fanWidth, fitDistance, type Slot } from './layout';
 
 /**
  * The replay library's "empty shelf": seven tiles resting in a shallow

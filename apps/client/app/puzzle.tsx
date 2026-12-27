@@ -1,6 +1,6 @@
+import { useLocalSearchParams } from 'expo-router';
 import { PuzzleScreen } from '@/src/ui/puzzle/PuzzleScreen';
 import { resolvePuzzleStart } from '@/src/ui/puzzle/puzzleNavigation';
-import { useLocalSearchParams } from 'expo-router';
 
 export default function PuzzleRoute() {
   const { mode, drill } = useLocalSearchParams<{

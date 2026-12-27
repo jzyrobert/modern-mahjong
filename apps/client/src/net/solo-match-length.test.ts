@@ -1,9 +1,9 @@
 import {
+  emptyState,
   type GameState,
   type MatchLength,
-  type Tile,
-  emptyState,
   soloRulesFrom,
+  type Tile,
 } from '@mahjong/game-logic';
 import type { MatchSummary, ServerMessage, WireAction } from '@mahjong/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

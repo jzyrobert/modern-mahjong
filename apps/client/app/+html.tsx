@@ -1,6 +1,6 @@
-import { MENU } from '@/src/ui/menu/palette';
 import { ScrollViewStyleReset } from 'expo-router/html';
 import type { PropsWithChildren } from 'react';
+import { MENU } from '@/src/ui/menu/palette';
 
 /**
  * Static HTML shell for the web build (Metro static export). Expo

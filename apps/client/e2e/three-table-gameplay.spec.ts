@@ -458,28 +458,30 @@ test('the discard flight stretches under the slow-motion seam and carries the go
   // The poll runs alongside the click: on a loaded SwiftShader shard the
   // click's actionability wait alone can eat most of the 4.2 s flight,
   // and the poll must be watching before the tile takes off.
-  const flight = expect
-    .poll(
-      () =>
-        page.evaluate((id) => {
-          const dbg = (
-            globalThis as {
-              __MAHJONG_TABLE_3D_DEBUG__?: () => {
-                tiles: {
-                  id: number;
-                  zone: string | null;
-                  flight: { kind: string; ms: number } | null;
-                }[];
-              } | null;
-            }
-          ).__MAHJONG_TABLE_3D_DEBUG__?.();
-          const t = dbg?.tiles.find((x) => x.id === id);
-          return t ? `${t.zone}:${t.flight?.kind ?? 'none'}:${t.flight?.ms ?? 0}` : 'missing';
-        }, tileId),
-      { timeout: 8_000, intervals: [50, 100, 100, 200] },
-    )
-    .toBe('discard:discard:4160');
-  await Promise.all([flight, page.getByTestId('own-hand-tile').nth(3).dispatchEvent('click')]);
+  await Promise.all([
+    expect
+      .poll(
+        () =>
+          page.evaluate((id) => {
+            const dbg = (
+              globalThis as {
+                __MAHJONG_TABLE_3D_DEBUG__?: () => {
+                  tiles: {
+                    id: number;
+                    zone: string | null;
+                    flight: { kind: string; ms: number } | null;
+                  }[];
+                } | null;
+              }
+            ).__MAHJONG_TABLE_3D_DEBUG__?.();
+            const t = dbg?.tiles.find((x) => x.id === id);
+            return t ? `${t.zone}:${t.flight?.kind ?? 'none'}:${t.flight?.ms ?? 0}` : 'missing';
+          }, tileId),
+        { timeout: 8_000, intervals: [50, 100, 100, 200] },
+      )
+      .toBe('discard:discard:4160'),
+    page.getByTestId('own-hand-tile').nth(3).dispatchEvent('click'),
+  ]);
   expect(errors, 'console / page errors').toEqual([]);
 });
 

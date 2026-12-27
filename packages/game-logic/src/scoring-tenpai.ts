@@ -9,7 +9,7 @@ import {
   thirteenOrphansShanten,
 } from './shanten.js';
 import { type FaanBreakdown, type GameState, SEATS, type Seat } from './state.js';
-import { type Suit, type Tile, faceKey, sameFace } from './tiles.js';
+import { faceKey, type Suit, sameFace, type Tile } from './tiles.js';
 
 export interface TenpaiWaitEntry {
   face: Tile;

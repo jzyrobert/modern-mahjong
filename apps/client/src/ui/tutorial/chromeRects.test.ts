@@ -1,8 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
   CHROME_MAX_HEIGHT,
-  OVERLAY_ATTR,
-  TARGET_ATTR,
   chromeSignature,
   collectChromeRects,
   collectKeepOutRects,
@@ -11,6 +9,8 @@ import {
   handTilesInPlace,
   hasRunningChromeAnimation,
   isChromeCandidate,
+  OVERLAY_ATTR,
+  TARGET_ATTR,
 } from './chromeRects';
 
 const phone = { width: 412, height: 915 };

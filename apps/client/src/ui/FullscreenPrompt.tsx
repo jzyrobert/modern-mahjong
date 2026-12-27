@@ -1,10 +1,10 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { Platform, Pressable, Text, View, useWindowDimensions } from 'react-native';
+import { Platform, Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { useTutorial } from '../state/tutorial';
 import { useRenderer } from '../three/renderer';
-import { TouchTarget } from './TouchTarget';
 import { COLORS } from './colors';
+import { TouchTarget } from './TouchTarget';
 import { useIsLandscape } from './useOrientation';
 
 /**

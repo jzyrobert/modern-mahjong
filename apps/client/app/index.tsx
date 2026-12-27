@@ -1,12 +1,12 @@
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useEffect } from 'react';
+import { Platform } from 'react-native';
 import { parseInviteFromLocation } from '@/src/net/invite-url';
 import { matchUrlFor } from '@/src/net/join-info';
 import { useTransport } from '@/src/net/transport-context';
 import { useGame } from '@/src/state/game';
-import { Lobby } from '@/src/ui/menu/Lobby';
 import { hasActiveMatchToConfirm } from '@/src/ui/menu/activeMatch';
-import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useEffect } from 'react';
-import { Platform } from 'react-native';
+import { Lobby } from '@/src/ui/menu/Lobby';
 
 /**
  * Root route. The lobby renders here while no transport is open. Once a

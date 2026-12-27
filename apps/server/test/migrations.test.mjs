@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,8 +24,8 @@ vi.mock('partyserver', () => {
   return { Server: MockServer, routePartykitRequest: async () => null };
 });
 
-import { MatchRoom } from '../src/MatchRoom.ts';
 import worker, { resetHealthCheckRateLimits } from '../src/index.ts';
+import { MatchRoom } from '../src/MatchRoom.ts';
 import { handleReplays, resetReplayRateLimits } from '../src/replays.ts';
 import { TABLE } from './replayTable.ts';
 

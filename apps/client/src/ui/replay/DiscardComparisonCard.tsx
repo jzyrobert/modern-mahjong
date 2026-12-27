@@ -2,8 +2,8 @@ import type { DiscardComparisonResult } from '@mahjong/game-logic';
 import { Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { tileCode } from '../../i18n/tiles';
-import { Tile } from '../Tile';
 import { MENU, TYPE } from '../menu/theme';
+import { Tile } from '../Tile';
 import { DANGER_LEVEL_META, formatDangerLevel } from './dangerHeatmapHelpers';
 import { formatComparisonReason } from './discardCompareHelpers';
 

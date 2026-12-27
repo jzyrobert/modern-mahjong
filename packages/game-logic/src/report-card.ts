@@ -1,16 +1,16 @@
 import {
   type DecisionGrade,
+  postDiscardShantenFromAnalysis,
   type ReplayAnalysisContext,
   type ReplayFrameLike,
-  postDiscardShantenFromAnalysis,
   resolveReplayAnalysisContext,
 } from './analysis.js';
-import { type TenpaiGrade, gradeTenpaiHand } from './coaching.js';
+import { gradeTenpaiHand, type TenpaiGrade } from './coaching.js';
 import type { DrillCategoryId } from './drills.js';
 import { removeFirstFace } from './hand.js';
 import { sevenPairsShanten, shanten, specialShapeOptionsFromRules } from './shanten.js';
 import type { GameState, Seat } from './state.js';
-import { type Tile, faceKey, sameFace } from './tiles.js';
+import { faceKey, sameFace, type Tile } from './tiles.js';
 
 export type ReportCardGrade = 'S' | 'A' | 'B' | 'C' | 'D';
 

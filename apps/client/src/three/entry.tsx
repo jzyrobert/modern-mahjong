@@ -1,11 +1,11 @@
 import type { ComponentType } from 'react';
 import type { CameraMotion, ScreenBounds } from './core/sceneRects';
 import type { ReplayShelf3DProps } from './menu/ReplayShelf3D';
-import type { ReplayTable3DProps } from './replay/ReplayTable3D';
 import type { BadgeSlot, Insets, ReplayChrome } from './replay/layout';
+import type { ReplayTable3DProps } from './replay/ReplayTable3D';
 import type { SettingsPreview3DProps } from './settings/SettingsPreview3D';
-import type { Table3DShellProps } from './table/Table3DShell';
 import type { Lobby3DViewProps } from './table/hud/LobbyGlass';
+import type { Table3DShellProps } from './table/Table3DShell';
 
 /**
  * Native fallback for the Three.js layer. Metro resolves

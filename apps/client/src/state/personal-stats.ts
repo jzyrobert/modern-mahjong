@@ -1,8 +1,8 @@
 import {
   type Event as EngineEvent,
+  findScoringRule,
   type GameState,
   type Seat,
-  findScoringRule,
   tileId,
 } from '@mahjong/game-logic';
 import { create } from 'zustand';

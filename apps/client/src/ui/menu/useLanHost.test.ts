@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { type ReactNode, act, createElement } from 'react';
+import { act, createElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { useTransport } from '../../net/transport-context';
 import { HOST_PORT, useLanHost } from './useLanHost';

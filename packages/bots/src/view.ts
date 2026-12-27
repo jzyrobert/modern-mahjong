@@ -1,5 +1,5 @@
 import type { GameState, Meld, RuleConfig, Seat, Tile, Wind } from '@mahjong/game-logic';
-import { SEATS, faceKey } from '@mahjong/game-logic';
+import { faceKey, SEATS } from '@mahjong/game-logic';
 
 /**
  * Fog-of-war projection of `GameState` for a single seat: exposes ONLY the

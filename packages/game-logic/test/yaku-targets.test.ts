@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_RULES,
-  type GameState,
-  type Tile,
   emptyState,
+  type GameState,
   getTurnCoachingHint,
   suggestYakuTargets,
+  type Tile,
 } from '../src/index.js';
 
 const s = (

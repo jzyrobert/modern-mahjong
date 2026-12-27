@@ -1,9 +1,9 @@
 import {
+  chiOptions,
   type GameState,
+  legalClaimsFor,
   type Tile as MTile,
   type Seat,
-  chiOptions,
-  legalClaimsFor,
   scoredHuFaan,
 } from '@mahjong/game-logic';
 

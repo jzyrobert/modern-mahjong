@@ -10,6 +10,6 @@ export { HeroSceneView } from './menu/MenuSceneView';
 export { ReplayShelf3D } from './menu/ReplayShelf3D';
 export { ReplayTable3D } from './replay/ReplayTable3D';
 export { SettingsPreview3D } from './settings/SettingsPreview3D';
-export { Table3DShell } from './table/Table3DShell';
 export { LobbyGlass } from './table/hud/LobbyGlass';
+export { Table3DShell } from './table/Table3DShell';
 export { Tutorial3D } from './tutorial/Tutorial3D';

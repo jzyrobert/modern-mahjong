@@ -5,7 +5,7 @@ import {
   generateTacticalPuzzle,
 } from '@mahjong/game-logic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { AppState, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
 import {
@@ -20,13 +20,13 @@ import { LobbyBackdrop } from '../menu/LobbyBackdrop';
 import { MENU, TYPE, webStyle } from '../menu/theme';
 import { ClaimChallenge } from './ClaimChallenge';
 import { DiscardChallenge } from './DiscardChallenge';
+import { drillSeedKey, formatDrillCategory } from './drillHelpers';
 import { ModeChip, PuzzleModes } from './PuzzleModes';
 import { PuzzleAnnouncerContext, PuzzleDateContext } from './PuzzleResult';
-import { ScoreQuizCard } from './ScoreQuizCard';
-import { WaitChallenge } from './WaitChallenge';
-import { drillSeedKey, formatDrillCategory } from './drillHelpers';
 import { type Mode, type PuzzleStart, practiceFor } from './puzzleNavigation';
+import { ScoreQuizCard } from './ScoreQuizCard';
 import { buildDailyScoreQuiz, buildPracticeScoreQuiz } from './scoreQuizHelpers';
+import { WaitChallenge } from './WaitChallenge';
 
 function deal(
   mode: Mode,

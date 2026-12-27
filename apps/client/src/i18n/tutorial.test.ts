@@ -5,7 +5,7 @@ import { useGame } from '../state/game';
 import { LESSONS } from '../state/tutorial';
 import { STEPS } from '../ui/learn/course';
 import { missedStep } from '../ui/tutorial/lessons/_shared';
-import { type Locale, TERMINOLOGIES, claimTermsFor, getMessages } from './index';
+import { claimTermsFor, getMessages, type Locale, TERMINOLOGIES } from './index';
 import { MATCH_MESSAGES } from './match';
 import { patternName } from './patterns';
 import { type LessonText, TUTORIAL_MESSAGES, useLessonText, useTutorialMessages } from './tutorial';

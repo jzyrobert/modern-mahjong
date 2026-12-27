@@ -1,29 +1,29 @@
-import { type AnyBotKind, type Bot, allBots, passiveBot } from '@mahjong/bots';
+import { type AnyBotKind, allBots, type Bot, passiveBot } from '@mahjong/bots';
 import {
   type Action,
   type Claim,
+  emptyState,
   type GameState,
   IllegalActionError,
+  reduce,
   SEATS,
   type Seat,
-  type Tile,
-  emptyState,
-  reduce,
   sameFace,
   soloRulesFrom,
+  type Tile,
 } from '@mahjong/game-logic';
 import {
-  type MatchStats,
   addHandResult,
   buildMatchSummary,
   emptyMatchStats,
   isMatchComplete,
+  type MatchStats,
 } from '@mahjong/match-session';
 import {
   type BotKind,
+  pickRandomBotName,
   type ServerMessage,
   type SessionBotKind,
-  pickRandomBotName,
 } from '@mahjong/protocol';
 import type { Transport, TransportStatus } from './transport';
 

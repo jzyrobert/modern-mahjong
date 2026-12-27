@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_RULES,
+  emptyState,
   type GameState,
   type HandResult,
-  SEATS,
-  type Seat,
-  emptyState,
   reduce,
   rollDice,
+  SEATS,
+  type Seat,
   startNextHand,
 } from '../src/index.js';
 

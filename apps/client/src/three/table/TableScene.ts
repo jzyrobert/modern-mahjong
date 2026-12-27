@@ -19,25 +19,24 @@ import {
   Object3D,
   PlaneGeometry,
   Quaternion,
-  SRGBColorSpace,
   type Scene,
+  SRGBColorSpace,
   type Texture,
   Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { FeltSkin, TileBackSkin } from '../../state/game';
 import type { SortMode } from '../../ui/match/SortPicker';
-import type { SceneContext } from '../core/SceneHost';
-import { type LightRig, buildLights } from '../core/lights';
+import { buildLights, type LightRig } from '../core/lights';
 import type { QualityProfile } from '../core/quality';
-import { type ScreenBounds, publishRiverInterior, publishSoftKeepOuts } from '../core/sceneRects';
+import type { SceneContext } from '../core/SceneHost';
+import { publishRiverInterior, publishSoftKeepOuts, type ScreenBounds } from '../core/sceneRects';
 import {
   getSpotlightTiles,
   spotlightPulse,
   spotlightVersion,
   subscribeSpotlightTiles,
 } from '../core/spotlight';
-import { TilePool, type TilePose } from '../tiles/TilePool';
 import { TILE_D, TILE_H, TILE_RADIUS, TILE_W } from '../tiles/geometry';
 import {
   createTileDepthMaterial,
@@ -45,18 +44,21 @@ import {
   setTileBackFinish,
   setTileBackGradient,
 } from '../tiles/materials';
+import { TilePool, type TilePose } from '../tiles/TilePool';
 import {
   Choreographer,
-  SHADOW_CAST_FLOOR,
-  type TileMotionState,
   orientedBoxTop,
+  SHADOW_CAST_FLOOR,
   sinkCastsShadow,
   slotPose,
+  type TileMotionState,
 } from './choreography';
 import { DRAG_LIFT, DRAG_TILT } from './dragReorder';
-import { type TableView, settleHiddenTiles } from './hiddenTiles';
+import { settleHiddenTiles, type TableView } from './hiddenTiles';
 import {
   CENTRE_PLATE_RADIUS,
+  computeLayout,
+  dealerChipLocal,
   FELT_HALF,
   type HeldHandFrame,
   type Layout,
@@ -64,25 +66,22 @@ import {
   RAIL_WIDTH,
   type Rel,
   type RowTuning,
-  type ZoomShelfBlock,
-  computeLayout,
-  dealerChipLocal,
   relOf,
   tileSheetLayout,
   toWorld,
   wallInnerFaceAt,
+  type ZoomShelfBlock,
 } from './layout';
 import {
-  type ScreenRect,
-  type TileCornerPoint,
   projectPlaneRect,
   projectTileCorners,
   projectTileFaceRect,
   projectTileRect,
+  type ScreenRect,
+  type TileCornerPoint,
 } from './picking';
 import { buildRailGeometry } from './rail';
 import {
-  type PlateInfo,
   buildCueBandTexture,
   buildCueHaloTexture,
   buildDealerMarkerTexture,
@@ -93,6 +92,7 @@ import {
   buildPlateTexture,
   buildWoodMap,
   drawPlate,
+  type PlateInfo,
 } from './textures';
 
 /**

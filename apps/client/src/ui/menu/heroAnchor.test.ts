@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'vitest';
 import {
-  DOM_FAN_TILES,
-  PHONE_SHORT_EDGE_MAX,
   classifyAspect,
   classifyViewport,
+  DOM_FAN_TILES,
   domFan,
   heroAnchor,
+  PHONE_SHORT_EDGE_MAX,
 } from './heroAnchor';
 import { HERO_GAP_BOTTOM_PX, HERO_GAP_TOP_PX, heroBox } from './heroBand';
 

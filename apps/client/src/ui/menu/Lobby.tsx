@@ -1,10 +1,3 @@
-import { parseInviteFromLocation } from '@/src/net/invite-url';
-import { fetchLobbySummary, formatLiveActivityLabel } from '@/src/net/lobby-filters';
-import type { QuickMatchFailure } from '@/src/net/quick-match';
-import { fetchRoomPreview, formatRoomPreviewLabel } from '@/src/net/room-preview';
-import { resolveServerHost } from '@/src/net/server-host';
-import { useTransport } from '@/src/net/transport-context';
-import { listHeaders } from '@/src/replay/headers';
 import {
   type LobbyAggregateSummary,
   type LobbySummary,
@@ -12,8 +5,15 @@ import {
 } from '@mahjong/protocol';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
-import { Platform, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { Platform, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { parseInviteFromLocation } from '@/src/net/invite-url';
+import { fetchLobbySummary, formatLiveActivityLabel } from '@/src/net/lobby-filters';
+import type { QuickMatchFailure } from '@/src/net/quick-match';
+import { fetchRoomPreview, formatRoomPreviewLabel } from '@/src/net/room-preview';
+import { resolveServerHost } from '@/src/net/server-host';
+import { useTransport } from '@/src/net/transport-context';
+import { listHeaders } from '@/src/replay/headers';
 import { quickMatchErrorText, useI18n } from '../../i18n';
 import { useTutorialMessages } from '../../i18n/tutorial';
 import { getDisplayName, setDisplayName } from '../../identity';
@@ -29,15 +29,6 @@ import { useRefusal } from '../useRefusal';
 import { useStableViewportHeight } from '../useStableViewportHeight';
 import { ConfirmLeaveMatchModal, hasActiveMatchToConfirm } from './ConfirmLeaveMatchModal';
 import { HeroBandSlot } from './HeroBandSlot';
-import { AppBarTilesButton, LearnMahjongCta, TileReferenceButton } from './LearnCtas';
-import { LessonGrid, LessonProgress, useLessonItems, useLessonProgressLabel } from './LessonPicker';
-import { LobbyBackdrop } from './LobbyBackdrop';
-import { BrandMark, IdentityPill, TitleBlock } from './LobbyHeader';
-import { LobbyPreview } from './LobbyPreview';
-import { GlassButton, GoldButton, MenuTextField, Pill } from './MenuButtons';
-import { AppBarIconButtons, MobileLobby, useIsPhoneViewport } from './MobileLobby';
-import { Columns, ModeCard } from './ModeCard';
-import { Reveal } from './Reveal';
 import {
   BotIcon,
   BoxIcon,
@@ -48,6 +39,15 @@ import {
   TutorialIcon,
   WifiIcon,
 } from './icons';
+import { AppBarTilesButton, LearnMahjongCta, TileReferenceButton } from './LearnCtas';
+import { LessonGrid, LessonProgress, useLessonItems, useLessonProgressLabel } from './LessonPicker';
+import { LobbyBackdrop } from './LobbyBackdrop';
+import { BrandMark, IdentityPill, TitleBlock } from './LobbyHeader';
+import { LobbyPreview } from './LobbyPreview';
+import { GlassButton, GoldButton, MenuTextField, Pill } from './MenuButtons';
+import { AppBarIconButtons, MobileLobby, useIsPhoneViewport } from './MobileLobby';
+import { Columns, ModeCard } from './ModeCard';
+import { Reveal } from './Reveal';
 import { MENU, TYPE } from './theme';
 import { useConfirmLeaveMatch } from './useConfirmLeaveMatch';
 import { useLanHost } from './useLanHost';
@@ -637,7 +637,11 @@ export function Footer({
   compact = false,
   align = 'center',
   inline = false,
-}: { compact?: boolean; align?: 'center' | 'left' | 'right'; inline?: boolean }) {
+}: {
+  compact?: boolean;
+  align?: 'center' | 'left' | 'right';
+  inline?: boolean;
+}) {
   const { t } = useI18n();
   const items = align === 'center' ? 'center' : align === 'left' ? 'flex-start' : 'flex-end';
   const occluder = useMenuOccluder('solid');

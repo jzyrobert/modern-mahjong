@@ -1,9 +1,9 @@
 import {
+  getSpotlightTiles,
   SPOTLIGHT_MAX,
   SPOTLIGHT_MIN,
   SPOTLIGHT_PERIOD_MS,
   SPOTLIGHT_STATIC,
-  getSpotlightTiles,
   spotlightPulse,
   spotlightVersion,
 } from '../core/spotlight';

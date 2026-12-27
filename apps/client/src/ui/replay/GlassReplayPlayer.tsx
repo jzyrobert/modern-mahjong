@@ -1,6 +1,6 @@
 import { SEATS, type Seat, seatWindFor, tileId } from '@mahjong/game-logic';
 import { Component, type ErrorInfo, type ReactNode, useEffect, useMemo, useState } from 'react';
-import { Platform, Pressable, Text, View, type ViewStyle, useWindowDimensions } from 'react-native';
+import { Platform, Pressable, Text, useWindowDimensions, View, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
 import { resolveServerHost } from '../../net/server-host';
@@ -9,23 +9,19 @@ import { parseShareParam, triggerRawReplayDownload } from '../../replay/cloud';
 import { canDownloadLocalReplay, downloadLocalReplayJson } from '../../replay/exportFile';
 import { usePlayback } from '../../replay/playback';
 import { ReplayTable3D, replayHudLayout } from '../../three/entry';
-import { Tile } from '../Tile';
 import { type Position, SEAT_COLOR } from '../match/seatColor';
 import { GlassCard } from '../menu/GlassCard';
 import { ChevronLeftIcon, TrophyIcon } from '../menu/icons';
 import { MENU, TYPE, webStyle } from '../menu/theme';
-import { GlassScrubber } from './GlassScrubber';
-import { ReplayAnalysisPanel } from './ReplayAnalysisPanel';
-import { ReplayAnnouncer } from './ReplayAnnouncer';
-import { ReplayDangerCard } from './ReplayDangerCard';
-import { ReplayFileActions } from './ReplayFileActions';
+import { Tile } from '../Tile';
 import { useChapters, useHandNumber } from './chapters';
 import { playerName } from './events';
+import { GlassScrubber } from './GlassScrubber';
 import {
   ChromeIconButton,
   ChromeToast,
-  EventTicker,
   EventsRail,
+  EventTicker,
   MICRO,
   ReplaySeatBadge,
   type ReplaySeatBadgeProps,
@@ -33,6 +29,10 @@ import {
   SEAT_BADGE_H,
 } from './glassParts';
 import { ShieldIcon } from './icons';
+import { ReplayAnalysisPanel } from './ReplayAnalysisPanel';
+import { ReplayAnnouncer } from './ReplayAnnouncer';
+import { ReplayDangerCard } from './ReplayDangerCard';
+import { ReplayFileActions } from './ReplayFileActions';
 import { positionMapFor, povSeat } from './seats';
 import { useDecisions } from './useDecisions';
 import { useReplayKeys } from './useReplayKeys';
@@ -609,6 +609,7 @@ function TableFallback({ me }: { me: Seat }) {
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 3, justifyContent: 'center' }}>
           {state.hands[me].map((t, i) => (
             <Tile
+              // biome-ignore lint/suspicious/noArrayIndexKey: hidden replay tiles share placeholder ids
               key={`${tileId(t)}-${i}`}
               tile={t}
               faceDown={!shownSeats.includes(me)}

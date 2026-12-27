@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LOCALE_OPTIONS, getMessages } from '../i18n';
+import { getMessages, LOCALE_OPTIONS } from '../i18n';
 import { describeRefusal } from './refusal';
 
 describe.each(LOCALE_OPTIONS.map((o) => o.value))('describeRefusal in %s', (locale) => {

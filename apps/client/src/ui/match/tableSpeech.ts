@@ -1,8 +1,8 @@
 import {
   type GameState,
+  hasMeaningfulClaim,
   type Tile as MTile,
   type Seat,
-  hasMeaningfulClaim,
   sameFace,
   scoredTsumoFaan,
   tileId,

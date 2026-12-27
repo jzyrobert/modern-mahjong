@@ -4,9 +4,9 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { type LobbyListFilters, lobbyRuleBadges } from '../net/lobby-filters';
 import { useTransport } from '../net/transport-context';
-import { Modal } from './Modal';
 import { GhostButton, PrimaryButton } from './buttons';
 import { COLORS } from './colors';
+import { Modal } from './Modal';
 
 interface BrowseLobbyModalProps {
   open: boolean;

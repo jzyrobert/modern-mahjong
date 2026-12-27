@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_RULES,
-  type GameState,
-  type Tile,
   classifyWaitShape,
+  DEFAULT_RULES,
   emptyState,
+  type GameState,
   getTurnCoachingHint,
+  type Tile,
 } from '../src/index.js';
 
 const s = (

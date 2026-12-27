@@ -1,6 +1,6 @@
-import { type ScoringRuleCategory, findScoringRule } from '@mahjong/game-logic';
+import { findScoringRule, type ScoringRuleCategory } from '@mahjong/game-logic';
 import type { Locale } from '../i18n';
-import { RULES_SHEET, patternDescription, patternLabel } from '../i18n/patterns';
+import { patternDescription, patternLabel, RULES_SHEET } from '../i18n/patterns';
 
 export interface ScoreRuleTooltip {
   label: string;

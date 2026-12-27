@@ -1,5 +1,4 @@
-import type { Action, Tile as MTile, Seat } from '@mahjong/game-logic';
-import type { GameState } from '@mahjong/game-logic';
+import type { Action, GameState, Tile as MTile, Seat } from '@mahjong/game-logic';
 import { seatWindFor, tileId } from '@mahjong/game-logic';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useWindowDimensions } from 'react-native';
@@ -25,25 +24,6 @@ import { useReducedMotion } from '../../ui/tutorial/useReducedMotion';
 import { type SceneContext, type SceneHandle, SceneHost } from '../core/SceneHost';
 import { TILE_H } from '../tiles/geometry';
 import {
-  TABLE_POOL_KEY,
-  type TableDebugSnapshot,
-  type TableDebugTile,
-  type TableScene,
-  acquireTableScene,
-  releaseTableScene,
-} from './TableScene';
-import {
-  PORTRAIT_BAND_BIAS,
-  PORTRAIT_BAND_GAP,
-  PORTRAIT_BAND_TOP,
-  PORTRAIT_FAR_RAIL_POINT,
-  PORTRAIT_RIVER_SCALE,
-  PORTRAIT_STRIP_H,
-  type RiverZoomBlock,
-  TABLE_PARALLAX,
-  type ViewportClass,
-  type WideRow,
-  ZOOM_BLOCK_RESERVED,
   cameraFor,
   classifyViewport,
   fitZoomBlockToShelf,
@@ -55,22 +35,34 @@ import {
   landscapeZoomCameraFor,
   matchRowFor,
   ownRowGap,
+  PORTRAIT_BAND_BIAS,
+  PORTRAIT_BAND_GAP,
+  PORTRAIT_BAND_TOP,
+  PORTRAIT_FAR_RAIL_POINT,
+  PORTRAIT_RIVER_SCALE,
+  PORTRAIT_STRIP_H,
   portraitDiceBandShort,
   portraitMetrics,
+  type RiverZoomBlock,
   riverZoomBlock,
   riverZoomCameraFor,
   rowOverhangFeltFor,
   sheetCameraFor,
   sideSeamFeltFor,
+  TABLE_PARALLAX,
+  type ViewportClass,
+  type WideRow,
+  ZOOM_BLOCK_RESERVED,
   zoomNearPoint,
 } from './cameraPresets';
 import {
   ActionCtas,
   ActionRow,
   FOOTER_LEADING_MAX,
-  ReadyBadgeCta,
   hasActionCtas,
+  ReadyBadgeCta,
 } from './hud/ActionRow';
+import { GLASS, GlassButton, HUD_CSS } from './hud/glass';
 import { DrawPill, HandRail } from './hud/HandRail';
 import { HitTargets, type HitTargetsHandle, type HudRects } from './hud/HitTargets';
 import { MenuButtons } from './hud/MenuButtons';
@@ -80,32 +72,39 @@ import { SeatPiles } from './hud/SeatPiles';
 import { StatusPill } from './hud/StatusPill';
 import { TableChip } from './hud/TableChip';
 import { TurnChip } from './hud/TurnChip';
-import { GLASS, GlassButton, HUD_CSS } from './hud/glass';
 import {
   CENTRE_PLATE_RADIUS,
   FAR_SEAT_OUT,
   FELT_HALF,
   HAND_Z,
   type HeldHandFrame,
+  heldRowSplit,
+  meldsRowWidth,
+  orderOwnHand,
   RAIL_MELD_Z,
   RAIL_TOP,
   RAIL_WIDTH,
   type Rel,
+  rowTuningFor,
   SIDE_MELD_GAP_BEHIND,
   SIDE_MELD_SCALE_PORTRAIT,
   SIDE_SEAT_OUT_DESKTOP,
   SIDE_SEAT_OUT_LOW,
   SIDE_SEAT_OUT_PORTRAIT,
   SIDE_WALL_IN_LOW,
-  WALL_OVERHANG_OUTER,
-  heldRowSplit,
-  meldsRowWidth,
-  orderOwnHand,
-  rowTuningFor,
   toWorld,
+  WALL_OVERHANG_OUTER,
   zoomMeldShelf,
 } from './layout';
-import { type ScreenRect, type TileCornerPoint, padRect, rectsClose, unionRects } from './picking';
+import { padRect, rectsClose, type ScreenRect, type TileCornerPoint, unionRects } from './picking';
+import {
+  acquireTableScene,
+  releaseTableScene,
+  TABLE_POOL_KEY,
+  type TableDebugSnapshot,
+  type TableDebugTile,
+  type TableScene,
+} from './TableScene';
 
 /**
  * The Three.js match shell `Match.tsx` mounts when the renderer

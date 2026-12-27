@@ -1,4 +1,4 @@
-import { type ReactNode, act } from 'react';
+import { act, type ReactNode } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { TouchSwitch, TouchTarget } from './TouchTarget';
 

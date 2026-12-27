@@ -2,8 +2,8 @@ import type { ReactNode } from 'react';
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useGame } from '../../state/game';
-import { ReferenceDetailModal } from './ReferenceDetailModal';
 import { FAMILIES } from './faces';
+import { ReferenceDetailModal } from './ReferenceDetailModal';
 
 vi.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),

@@ -1,4 +1,4 @@
-import { type ReactNode, act, createElement } from 'react';
+import { act, createElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { useDismissLayer } from './useDismissLayer';
 

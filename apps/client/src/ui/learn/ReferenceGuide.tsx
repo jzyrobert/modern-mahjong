@@ -2,10 +2,10 @@ import { Pressable, Text, View } from 'react-native';
 import { type Locale, type MessageCatalog, useI18n } from '../../i18n';
 import { TILE_GUIDE } from '../../i18n/tileGuide';
 import { tileName } from '../../i18n/tiles';
-import { Tile } from '../Tile';
 import { COLORS } from '../colors';
-import { type SheetTheme, microLabel, sheetPalette } from '../match/sheetTheme';
-import { MENU, glass, heading } from '../menu/theme';
+import { microLabel, type SheetTheme, sheetPalette } from '../match/sheetTheme';
+import { glass, heading, MENU } from '../menu/theme';
+import { Tile } from '../Tile';
 import { FAMILIES, type Face, type FaceFamily, faceTile } from './faces';
 
 /** What the English titles add for a player reading a Chinese table: the suit's characters and romanised name. */

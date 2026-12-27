@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { MENU_PARALLAX, MENU_PARALLAX_BEFORE, PointerSmoother, normalisePointer } from './parallax';
+import { MENU_PARALLAX, MENU_PARALLAX_BEFORE, normalisePointer, PointerSmoother } from './parallax';
 
 describe('menu parallax (round 4: gentler pointer response)', () => {
   test('every response is 35–45 % of what the menu answered with before', () => {

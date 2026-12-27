@@ -1,6 +1,6 @@
 import type { Tile as MTile } from '@mahjong/game-logic';
 import { useState } from 'react';
-import { Pressable, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import {
   DAILY_MODES,
@@ -8,10 +8,10 @@ import {
   previousDateKey,
   usePuzzleStreak,
 } from '../../state/puzzle-streak';
-import { Tile } from '../Tile';
-import { GlassButton } from '../menu/MenuButtons';
 import { CheckIcon, ChevronLeftIcon, DiceIcon, TrophyIcon } from '../menu/icons';
-import { HOVER_TRANSITION, MENU, TYPE, heading, webStyle } from '../menu/theme';
+import { GlassButton } from '../menu/MenuButtons';
+import { HOVER_TRANSITION, heading, MENU, TYPE, webStyle } from '../menu/theme';
+import { Tile } from '../Tile';
 import { useBackButton } from '../useGoBack';
 import { DailyResults } from './DailyResults';
 import { type Mode, practiceFor } from './puzzleNavigation';
@@ -27,7 +27,11 @@ export function PuzzleModes({
   mode,
   dateKey,
   onChange,
-}: { mode: Mode; dateKey: string; onChange: (mode: Mode) => void }) {
+}: {
+  mode: Mode;
+  dateKey: string;
+  onChange: (mode: Mode) => void;
+}) {
   const { t, m, locale } = useI18n();
   const back = useBackButton();
   const { width } = useWindowDimensions();

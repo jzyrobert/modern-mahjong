@@ -1,18 +1,18 @@
 import { describe, expect, test } from 'vitest';
 import {
   BODY_CUE_H,
+  bodyCap,
+  chooseFrame,
   DENSE_SAVINGS,
   FRAME_HYSTERESIS,
+  fitBody,
   MIN_SCROLL_LINES,
   MIN_STRIP_LINES,
   SCARCE_ROOM,
   STACKED_HEADER_SAVINGS,
+  shouldTightRelaxPadding,
   TIGHT_RELAX_SAVINGS,
   TIGHT_ROOM,
-  bodyCap,
-  chooseFrame,
-  fitBody,
-  shouldTightRelaxPadding,
 } from './bodyCap';
 
 const LINE = 21;

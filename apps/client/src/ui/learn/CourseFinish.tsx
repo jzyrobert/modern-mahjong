@@ -1,9 +1,9 @@
 import { Pressable, Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { useLessonText } from '../../i18n/tutorial';
-import { GlassButton, GoldButton } from '../menu/MenuButtons';
 import { CheckIcon, ChevronRightIcon, PlayIcon, TrophyIcon } from '../menu/icons';
-import { HOVER_TRANSITION, MENU, TYPE, glass, heading } from '../menu/theme';
+import { GlassButton, GoldButton } from '../menu/MenuButtons';
+import { glass, HOVER_TRANSITION, heading, MENU, TYPE } from '../menu/theme';
 import {
   buildCourseNextStepCards,
   computeCourseFinishProgress,

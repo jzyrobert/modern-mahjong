@@ -7,9 +7,7 @@ import type { I18n } from '../i18n';
 import { lobbyRuleBadges } from './lobby-filters';
 
 export type RoomPreviewResult =
-  | { status: 'found'; lobby: LobbySummary }
-  | { status: 'not-found' }
-  | { status: 'offline' };
+  { status: 'found'; lobby: LobbySummary } | { status: 'not-found' } | { status: 'offline' };
 
 const DEFAULT_PREVIEW_TIMEOUT_MS = 3_000;
 

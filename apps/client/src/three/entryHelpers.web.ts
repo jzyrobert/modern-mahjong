@@ -15,12 +15,12 @@ import {
   replayChromeFor,
 } from './replay/layout';
 import {
-  PORTRAIT_STRIP_H,
-  PORTRAIT_STRIP_TOP,
   classifyViewport,
   portraitDiceBandShort as diceBandShort,
   portraitDiceLessonTop as diceLessonTop,
   heldHandTopPx,
+  PORTRAIT_STRIP_H,
+  PORTRAIT_STRIP_TOP,
 } from './table/cameraPresets';
 
 /**

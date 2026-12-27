@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_MAX_LIMITER_KEYS, SlidingWindowLimiter, clientIpOf } from '../src/rate-limit.js';
+import { clientIpOf, DEFAULT_MAX_LIMITER_KEYS, SlidingWindowLimiter } from '../src/rate-limit.js';
 
 describe('SlidingWindowLimiter — memory bounds & expired sweep', () => {
   it('defaults to 10,000 maxKeys and enforces strict cap under high-cardinality IP floods', () => {

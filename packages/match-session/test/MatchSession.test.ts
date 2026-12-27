@@ -1,27 +1,27 @@
 import { heuristicBot, passiveBot, simpleBot, strongBot } from '@mahjong/bots';
 import {
   DEFAULT_RULES,
+  emptyState,
   type GameState,
+  parseHandNotation,
   type RuleConfig,
   SEATS,
   type Seat,
-  TOTAL_TILES,
-  type Tile,
-  emptyState,
-  parseHandNotation,
   startHand,
+  type Tile,
+  TOTAL_TILES,
   tileId,
 } from '@mahjong/game-logic';
 import { PROTOCOL_VERSION, type ServerMessage, serverMessageSchema } from '@mahjong/protocol';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  botByKind,
   CURRENT_SNAPSHOT_VERSION,
   MAX_SPECTATOR_HISTORY,
-  type Outbound,
-  REDACTED_DRAW_TILE,
-  MatchSession as RandomlyDealtMatchSession,
-  botByKind,
   migrateMatchSessionSnapshot,
+  type Outbound,
+  MatchSession as RandomlyDealtMatchSession,
+  REDACTED_DRAW_TILE,
 } from '../src/index.js';
 import { MatchSession } from './_session.js';
 

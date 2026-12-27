@@ -1,11 +1,11 @@
 import { SCORING_RULES, searchScoringRules } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
 import {
-  RULES_SHEET,
   patternDescription,
   patternLabel,
   patternName,
   patternNote,
+  RULES_SHEET,
 } from './patterns';
 
 const CHINESE = ['zh-HK', 'zh-Hans'] as const;

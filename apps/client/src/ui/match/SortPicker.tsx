@@ -1,7 +1,7 @@
 import { Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
-import { TouchTarget } from '../TouchTarget';
 import { COLORS } from '../colors';
+import { TouchTarget } from '../TouchTarget';
 
 export type SortMode = 'suit' | 'num' | 'manual';
 

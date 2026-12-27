@@ -2,14 +2,14 @@ import { type Bot, bots } from '@mahjong/bots';
 import {
   type Action,
   type Event as EngineEvent,
+  emptyState,
   type GameState,
   IllegalActionError,
+  nextDealer,
   type RuleConfig,
+  reduce,
   SEATS,
   type Seat,
-  emptyState,
-  nextDealer,
-  reduce,
   soloRulesFrom,
 } from '@mahjong/game-logic';
 import { projectStateFor, redactEventsFor } from '@mahjong/match-session';

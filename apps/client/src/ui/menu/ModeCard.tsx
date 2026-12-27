@@ -57,7 +57,11 @@ export function IconSwatch({
   icon,
   accent = false,
   size = 40,
-}: { icon: ReactNode; accent?: boolean; size?: number }) {
+}: {
+  icon: ReactNode;
+  accent?: boolean;
+  size?: number;
+}) {
   return (
     <View
       style={{
@@ -136,6 +140,7 @@ export function Columns({
     <View style={{ maxWidth, width: '100%', alignSelf: 'center', paddingHorizontal }}>
       <View style={{ flexDirection: 'row', alignItems: 'stretch', gap }}>
         {columns.map((col, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: fixed-order layout columns
           <View key={`col-${i}-${col.length}`} style={{ flex: 1, minWidth: 0, gap }}>
             {col}
           </View>

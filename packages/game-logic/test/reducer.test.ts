@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
+  assertTileConservation,
   DEFAULT_RULES,
+  emptyState,
   type GameState,
   IllegalActionError,
   type RuleConfig,
+  reduce,
   SEATS,
   type Seat,
-  type Tile,
-  assertTileConservation,
-  emptyState,
-  reduce,
   sameFace,
+  type Tile,
 } from '../src/index.js';
 
 function startedHand(seed = 1, rules: RuleConfig = DEFAULT_RULES): GameState {

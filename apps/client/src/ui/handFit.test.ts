@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  computeHandFit,
   HAND_GAP_COMPACT,
   HAND_GAP_DEFAULT,
   HAND_TILE_H_DEFAULT,
   HAND_TILE_W_DEFAULT,
   HAND_TILE_W_MIN,
   HAND_TILE_W_SINGLE_ROW_MIN,
-  computeHandFit,
   landscapeHandAvailableWidth,
   landscapeHandRowMetrics,
 } from './handFit';

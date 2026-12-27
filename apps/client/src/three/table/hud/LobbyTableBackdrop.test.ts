@@ -3,13 +3,13 @@ import { PerspectiveCamera, Vector3 } from 'three';
 import { describe, expect, test } from 'vitest';
 import { TILE_D, TILE_H } from '../../tiles/geometry';
 import {
+  computeLayout,
   FELT_HALF,
   RAIL_H,
   RAIL_WIDTH,
   STACKS_PER_WALL,
   WALL_D,
   WALL_END,
-  computeLayout,
 } from '../layout';
 import {
   LOBBY_LANDSCAPE_FELT_BAND,

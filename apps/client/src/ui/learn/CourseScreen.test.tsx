@@ -1,5 +1,5 @@
 import { emptyState } from '@mahjong/game-logic';
-import { type ReactNode, act, useEffect } from 'react';
+import { act, type ReactNode, useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { JoinInfo } from '../../net/join-info';
 import { useGame } from '../../state/game';
@@ -35,7 +35,6 @@ vi.mock('react-native-svg', () => ({
 vi.mock('expo-router', () => ({
   useRouter: () => mockRouter,
   useFocusEffect: (callback: () => void) => {
-    // biome-ignore lint/correctness/useExhaustiveDependencies: test mock mirrors expo-router useFocusEffect
     useEffect(callback, [callback]);
   },
 }));

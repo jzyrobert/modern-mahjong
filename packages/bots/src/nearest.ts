@@ -1,15 +1,15 @@
 import {
   type Claim,
+  faceKey,
   type GameState,
+  isYakuhaiFace,
   type Meld,
   type Seat,
-  type Tile,
-  faceKey,
-  isYakuhaiFace,
   seatWindFor,
+  type Tile,
 } from '@mahjong/game-logic';
 import { claimOptions } from './claim-options.js';
-import { FACES, countFaces, missingFor, plansFor, progressOf } from './plans.js';
+import { countFaces, FACES, missingFor, plansFor, progressOf } from './plans.js';
 import { type PublicPlayerView, publicViewOf, unseenCopies } from './view.js';
 
 /** How far a hand is from the nearest win that reaches the table's minimum. */

@@ -3,8 +3,8 @@ import { useCallback, useEffect, useRef } from 'react';
 import { Animated, Easing, type LayoutChangeEvent, Pressable, Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { useGame } from '../../state/game';
-import { Tile } from '../Tile';
 import { PULSE_TEMPO, usePulse } from '../animations';
+import { Tile } from '../Tile';
 import { TutorialTarget } from '../tutorial/TargetRegistry';
 import { useReducedMotion } from '../tutorial/useReducedMotion';
 import type { Position } from './seatColor';
@@ -526,7 +526,11 @@ function PulseHalo({
   width,
   height,
   children,
-}: { width: number; height: number; children: React.ReactNode }) {
+}: {
+  width: number;
+  height: number;
+  children: React.ReactNode;
+}) {
   const t = usePulse({ durationMs: PULSE_TEMPO.urgent });
   const scale = t.interpolate({ inputRange: [0, 1], outputRange: [1, HALO_MAX_SCALE] });
   const opacity = t.interpolate({ inputRange: [0, 1], outputRange: [0.6, 0] });
@@ -576,7 +580,12 @@ function TopFace({
   height,
   feltEdge,
   backSurface,
-}: { width: number; height: number; feltEdge: Position; backSurface: string }) {
+}: {
+  width: number;
+  height: number;
+  feltEdge: Position;
+  backSurface: string;
+}) {
   return (
     <View
       style={{

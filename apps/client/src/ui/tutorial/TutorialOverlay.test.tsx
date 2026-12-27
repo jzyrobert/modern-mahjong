@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-import { type ReactNode, act } from 'react';
+import { act, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useGame } from '../../state/game';
 import { useTutorial } from '../../state/tutorial';
 import { isDialogOpen } from '../useDismissLayer';
-import { TutorialOverlay } from './TutorialOverlay';
 import { TARGET_ATTR } from './chromeRects';
+import { TutorialOverlay } from './TutorialOverlay';
 
 const mocks = vi.hoisted(() => ({
   os: 'web' as 'web' | 'android',

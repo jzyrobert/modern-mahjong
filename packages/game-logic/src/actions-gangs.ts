@@ -1,10 +1,10 @@
-import { type Event, IllegalActionError, computeClaimDeadlines } from './actions-types.js';
+import { computeClaimDeadlines, type Event, IllegalActionError } from './actions-types.js';
 import { canScoredHu } from './claims.js';
 import type { Meld } from './hand.js';
 import type { Claim, ClaimRound, GameState, Seat } from './state.js';
-import { SEATS, computeTurnDeadline } from './state.js';
-import { sameFace } from './tiles.js';
+import { computeTurnDeadline, SEATS } from './state.js';
 import type { Tile } from './tiles.js';
+import { sameFace } from './tiles.js';
 
 export function declareGangConcealed(
   state: GameState,

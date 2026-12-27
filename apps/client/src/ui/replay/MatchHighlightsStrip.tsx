@@ -5,10 +5,10 @@ import { highlightText } from '../../i18n/highlights';
 import { GLASS_SHEET } from '../match/sheetTheme';
 import { MENU, TYPE } from '../menu/theme';
 import {
-  type MappedMatchHighlight,
   formatHighlightKindLabel,
   formatHighlightMeta,
   getHighlightPalette,
+  type MappedMatchHighlight,
 } from './highlightsHelpers';
 
 const G = GLASS_SHEET;

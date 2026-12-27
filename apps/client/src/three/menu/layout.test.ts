@@ -2,10 +2,8 @@ import { describe, expect, test } from 'vitest';
 import { HERO_GAP_BOTTOM_PX, HERO_GAP_TOP_PX, heroBox } from '../../ui/menu/heroBand';
 import { TILE_D, TILE_H } from '../tiles/geometry';
 import {
-  DIE_R,
-  HERO_COUNT,
-  HERO_HAND_CELLS,
   classifyAspect,
+  DIE_R,
   diceCandidateOffsets,
   diceSlots,
   eulerXYZBasis,
@@ -14,6 +12,8 @@ import {
   fitDistance,
   fogDensityFor,
   frameWidthAt,
+  HERO_COUNT,
+  HERO_HAND_CELLS,
   heroCells,
   heroElevation,
   heroVisibility,

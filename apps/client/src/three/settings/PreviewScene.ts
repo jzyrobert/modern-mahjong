@@ -14,14 +14,15 @@ import {
   Vector3,
 } from 'three';
 import type { FeltSkin, TileBackSkin } from '../../state/game';
+import { buildLights, buildStudioEnv, type LightRig, type StudioEnv } from '../core/lights';
 import type { SceneContext, SceneHandle } from '../core/SceneHost';
-import { type LightRig, type StudioEnv, buildLights, buildStudioEnv } from '../core/lights';
 import { type SpringState, springStep } from '../core/tween';
-import { TilePool } from '../tiles/TilePool';
 import { TILE_D } from '../tiles/geometry';
 import { feltColors, setTileBackFinish, tileBackColors } from '../tiles/materials';
+import { TilePool } from '../tiles/TilePool';
 import {
   AUTO_ORBIT_MS,
+  compensateBackColor,
   ORBIT_AMPLITUDE,
   ORBIT_SPEED,
   PREVIEW_BACK_FINISH,
@@ -31,7 +32,6 @@ import {
   PREVIEW_TABLE,
   PREVIEW_TILES,
   TINT_HALF_LIFE,
-  compensateBackColor,
   verticalFovFor,
 } from './previewConfig';
 import { buildClothNormal, buildFeltVignette, buildWoodGrain } from './textures';

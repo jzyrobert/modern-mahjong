@@ -1,16 +1,16 @@
 import type { Seat } from '@mahjong/game-logic';
 import { emptyState, soloRulesFrom, startHand } from '@mahjong/game-logic';
 import {
+  isValidMatchCode,
   type ListLobbiesResponse,
   type RuleConfig,
   type SessionBotKind,
   type WireAction,
-  isValidMatchCode,
 } from '@mahjong/protocol';
 import { router } from 'expo-router';
 import {
-  type ReactNode,
   createContext,
+  type ReactNode,
   useCallback,
   useContext,
   useEffect,
@@ -23,8 +23,8 @@ import { getDisplayName, getPlayerId } from '../identity';
 import { forgetOpenRecording, useRecorder } from '../replay/recorder';
 import { useGame } from '../state/game';
 import { resolvedHandKey, usePersonalStats } from '../state/personal-stats';
-import { type SoloSnapshot, clearSoloSnapshot } from '../state/solo-persist';
-import { LESSONS, isLessonHand, useTutorial } from '../state/tutorial';
+import { clearSoloSnapshot, type SoloSnapshot } from '../state/solo-persist';
+import { isLessonHand, LESSONS, useTutorial } from '../state/tutorial';
 import { preload3DScenes } from '../three/entry';
 import { resolveRenderer } from '../three/renderer';
 import { buildKickSeatMessage, buildTransferHostMessage } from './host-controls';
@@ -37,17 +37,17 @@ import { computeBackoffMs, shouldRetry } from './reconnect-backoff';
 import { clearReconnectToken, getReconnectToken } from './reconnect-token';
 import { resolveServerHost } from './server-host';
 import {
-  type SoloTransportControls,
   applyTestWallDepth,
   createSoloTransport,
+  type SoloTransportControls,
 } from './solo-transport';
 import { reportTutorial, reportVisit, statsLeaveMatch } from './stats';
 import {
-  type Transport,
-  type TransportStatus,
   createLanTransport,
   createOnlineTransport,
   fetchLobbyList,
+  type Transport,
+  type TransportStatus,
 } from './transport';
 import { useReconnectOnForeground } from './use-reconnect';
 import { useWireRouter } from './use-wire-router';

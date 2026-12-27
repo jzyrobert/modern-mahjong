@@ -1,6 +1,6 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { useI18n } from '../../i18n';
@@ -9,20 +9,20 @@ import { matchUrlFor } from '../../net/join-info';
 import { useTransport } from '../../net/transport-context';
 import { useGame } from '../../state/game';
 import { Main } from '../Main';
-import { Tile } from '../Tile';
 import { GlassSheet } from '../menu/GlassSheet';
-import { GlassButton, GoldButton } from '../menu/MenuButtons';
 import { CheckIcon, ChevronLeftIcon } from '../menu/icons';
-import { HOVER_TRANSITION, MENU, TYPE, glass, heading } from '../menu/theme';
+import { GlassButton, GoldButton } from '../menu/MenuButtons';
+import { glass, HOVER_TRANSITION, heading, MENU, TYPE } from '../menu/theme';
+import { Tile } from '../Tile';
 import { useGoBack } from '../useGoBack';
 import { useIsLandscape } from '../useOrientation';
 import { CourseChapters } from './CourseChapters';
 import { CourseDiagram } from './CourseDiagram';
 import { CourseFinish } from './CourseFinish';
-import { ReadingColumn } from './ReadingColumn';
 import { type CourseText, STEPS } from './course';
 import { faceTile } from './faces';
 import { useCourseProgress } from './progress';
+import { ReadingColumn } from './ReadingColumn';
 
 const DESKTOP_MIN_WIDTH = 960;
 
@@ -406,6 +406,7 @@ export function CourseScreen() {
 
           return (
             <Pressable
+              // biome-ignore lint/suspicious/noArrayIndexKey: static multiple-choice options in fixed lesson order
               key={`${step.id}-choice-${idx}`}
               testID={`course-option-${idx}`}
               accessibilityRole="button"
@@ -433,6 +434,7 @@ export function CourseScreen() {
                   <View style={{ flexDirection: 'row', gap: 6, flexShrink: 0 }}>
                     {choice.tiles.map((face, tIdx) => (
                       <Tile
+                        // biome-ignore lint/suspicious/noArrayIndexKey: static option tiles can repeat the same face
                         key={`${step.id}-c${idx}-t${tIdx}-${face}`}
                         tile={faceTile(face)}
                         width={isLandscape ? 34 : 40}

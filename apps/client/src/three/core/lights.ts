@@ -5,8 +5,8 @@ import {
   EquirectangularReflectionMapping,
   HemisphereLight,
   PMREMGenerator,
-  SRGBColorSpace,
   type Scene,
+  SRGBColorSpace,
   type Texture,
   type WebGLRenderer,
 } from 'three';

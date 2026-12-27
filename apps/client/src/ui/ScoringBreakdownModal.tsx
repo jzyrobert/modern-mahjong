@@ -4,13 +4,13 @@ import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { patternName } from '../i18n/patterns';
-import { Modal } from './Modal';
-import { Tile } from './Tile';
 import { COLORS } from './colors';
 import { faanLimitNote } from './faanLimit';
+import { Modal } from './Modal';
 import { SheetBody } from './match/SheetBody';
-import { type SheetPalette, type SheetTheme, microLabel, sheetPalette } from './match/sheetTheme';
+import { microLabel, type SheetPalette, type SheetTheme, sheetPalette } from './match/sheetTheme';
 import { resolveScoreRuleTooltip } from './scoreRuleTooltip';
+import { Tile } from './Tile';
 
 type WinResult = Extract<HandResult, { kind: 'win' }>;
 
@@ -172,8 +172,7 @@ export function ScoringBreakdownModal({
         ) : (
           breakdown.map((b, i) => (
             <BreakdownRow
-              // Stable per-row key — `name` alone isn't unique because
-              // the engine can emit duplicate-named entries.
+              // biome-ignore lint/suspicious/noArrayIndexKey: `name` alone isn't unique because the engine can emit duplicate-named entries
               key={`${b.name}-${i}`}
               entry={b}
               P={P}
@@ -190,7 +189,11 @@ function BreakdownRow({
   entry,
   P,
   glass,
-}: { entry: FaanBreakdown; P: SheetPalette; glass: boolean }) {
+}: {
+  entry: FaanBreakdown;
+  P: SheetPalette;
+  glass: boolean;
+}) {
   const { locale } = useI18n();
   const [expanded, setExpanded] = useState(false);
   const tooltip = resolveScoreRuleTooltip(entry.name, locale);

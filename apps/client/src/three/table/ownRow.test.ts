@@ -1,8 +1,8 @@
 import {
+  emptyState,
   type GameState,
   type Meld,
   type Seat,
-  emptyState,
   startHand,
   tileId,
 } from '@mahjong/game-logic';
@@ -12,26 +12,26 @@ import type { CameraPreset } from '../core/camera';
 import { replayCameraFor, replaySyncTuning } from '../replay/layout';
 import { TILE_D, TILE_H, TILE_W } from '../tiles/geometry';
 import {
-  TABLE_CAMERA,
-  type ViewportClass,
-  type WideRow,
   cameraFor,
   classifyViewport,
   matchRowFor,
   ownRowGap,
   projectPreset,
+  TABLE_CAMERA,
+  type ViewportClass,
+  type WideRow,
 } from './cameraPresets';
 import { slotQuaternion } from './choreography';
 import {
+  computeLayout,
   FAR_SEAT_OUT,
   type LayoutOptions,
+  ownRowSpan,
+  rowTuningFor,
   SIDE_SEAT_OUT_DESKTOP,
   SIDE_SEAT_OUT_LOW,
   SIDE_WALL_IN_LOW,
   type TileSlot,
-  computeLayout,
-  ownRowSpan,
-  rowTuningFor,
 } from './layout';
 
 const dealt = startHand(emptyState(), 5, 0).state;

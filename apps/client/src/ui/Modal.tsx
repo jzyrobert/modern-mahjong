@@ -6,14 +6,14 @@ import {
   Pressable,
   Modal as RNModal,
   Text,
+  useWindowDimensions,
   View,
   type ViewStyle,
-  useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../i18n';
-import { DialogCard, DialogScrim } from './DialogScrim';
 import { COLORS as SHARED_COLORS } from './colors';
+import { DialogCard, DialogScrim } from './DialogScrim';
 import { SHEET_MAX_FRAC, sheetMaxHeightFrac } from './match/sheetLayout';
 import { useReducedMotion } from './tutorial/useReducedMotion';
 import { useDismissLayer } from './useDismissLayer';

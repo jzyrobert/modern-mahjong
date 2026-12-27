@@ -1,13 +1,13 @@
 import type { Action, GameState, Tile as MTile, Seat } from '@mahjong/game-logic';
 import type { ReactNode } from 'react';
-import { Platform, ScrollView, View, useWindowDimensions } from 'react-native';
+import { Platform, ScrollView, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { TransportStatus } from '../../net/transport';
 import type { LobbyState } from '../../state/game';
 import { ClaimBar } from '../ClaimBar';
+import { COLORS } from '../colors';
 import { ResultPanel } from '../ResultPanel';
 import { Scoreboard } from '../Scoreboard';
-import { COLORS } from '../colors';
 import { TutorialTarget } from '../tutorial/TargetRegistry';
 import { ChatBubbles } from './ChatBubbles';
 import { ClaimAnnouncementToast } from './ClaimAnnouncementToast';
@@ -20,8 +20,8 @@ import { GameStatusBar } from './GameStatusBar';
 import { MatchModals } from './MatchModals';
 import { SelfDrawActions } from './SelfDrawActions';
 import type { SortMode } from './SortPicker';
-import { TopBar } from './TopBar';
 import type { Position } from './seatColor';
+import { TopBar } from './TopBar';
 
 interface DesktopShellProps {
   /** Validated by `Match.tsx` to be non-null + non-`'spectator'`. */

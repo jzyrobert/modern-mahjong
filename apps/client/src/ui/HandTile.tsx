@@ -5,9 +5,9 @@ import { Animated, PanResponder, Platform, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { tileName } from '../i18n/tiles';
 import { useGame } from '../state/game';
+import { PULSE_TEMPO, usePulse } from './animations';
 import { FlipBagContext } from './FlipBag';
 import { TILE_CORNER_RADIUS_RATIO, Tile } from './Tile';
-import { PULSE_TEMPO, usePulse } from './animations';
 
 /**
  * After a tap-to-discard, the hand re-flows and (on a narrow viewport

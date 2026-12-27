@@ -4,19 +4,19 @@ import { Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { tileCode } from '../../i18n/tiles';
 import type { ReplayHeader } from '../../replay/types';
-import { Tile } from '../Tile';
 import { COLORS } from '../colors';
 import { GLASS_SHEET } from '../match/sheetTheme';
 import { MENU, TYPE } from '../menu/theme';
+import { Tile } from '../Tile';
 import {
-  DANGER_LEVEL_META,
-  THREAT_PRESSURE_META,
   buildReplayDangerSnapshot,
+  DANGER_LEVEL_META,
   formatDangerLevel,
   formatDangerReason,
   formatThreatPressure,
   formatThreatSignal,
   formatThreatSuit,
+  THREAT_PRESSURE_META,
 } from './dangerHeatmapHelpers';
 import { playerName } from './events';
 

@@ -1,13 +1,13 @@
-import { type ReactNode, act } from 'react';
+import { act, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildReplayFixture } from '../../replay/fixture';
 import { PlaybackProvider, usePlayback } from '../../replay/playback';
 import { useGame } from '../../state/game';
+import { useChapters } from './chapters';
 import { GlassScrubber } from './GlassScrubber';
+import { mistakesAround } from './heatmapHelpers';
 import { ReplayAnnouncer } from './ReplayAnnouncer';
 import { Scrubber } from './Scrubber';
-import { useChapters } from './chapters';
-import { mistakesAround } from './heatmapHelpers';
 import { type Decisions, useDecisions } from './useDecisions';
 import { useReplayKeys } from './useReplayKeys';
 

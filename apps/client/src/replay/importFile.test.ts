@@ -1,4 +1,4 @@
-import { DEFAULT_RULES, type GameState, emptyState } from '@mahjong/game-logic';
+import { DEFAULT_RULES, emptyState, type GameState } from '@mahjong/game-logic';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('expo-clipboard', () => ({
@@ -6,13 +6,13 @@ vi.mock('expo-clipboard', () => ({
   getStringAsync: vi.fn(),
 }));
 
-import { MAX_SHARED_FRAMES, encodeCloudReplayPayload } from './cloud';
+import { encodeCloudReplayPayload, MAX_SHARED_FRAMES } from './cloud';
 import { serializeReplayEnvelope } from './exportFile';
 import { buildReplayFixture } from './fixture';
 import {
-  MAX_LOCAL_REPLAY_IMPORT_BYTES,
   canPickLocalReplayFile,
   importReplayJsonText,
+  MAX_LOCAL_REPLAY_IMPORT_BYTES,
   pickLocalReplayJsonFile,
   validateReplayImportFileSize,
 } from './importFile';

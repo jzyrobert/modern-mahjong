@@ -1,5 +1,5 @@
 import type { ListLobbiesResponse, LobbySummary } from '@mahjong/protocol';
-import { type ReactNode, act } from 'react';
+import { act, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LobbyListFilters } from '../net/lobby-filters';
 import { BrowseLobbyModal } from './BrowseLobbyModal';

@@ -1,15 +1,15 @@
 import {
+  createContext,
   type ReactNode,
   type RefObject,
-  createContext,
   useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
+  useSyncExternalStore,
 } from 'react';
-import { useSyncExternalStore } from 'react';
 import { Platform, type StyleProp, View, type ViewStyle } from 'react-native';
 import { activeStepOf, useTutorial } from '../../state/tutorial';
 import { TARGET_ATTR } from './chromeRects';

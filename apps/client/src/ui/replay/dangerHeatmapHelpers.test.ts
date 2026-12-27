@@ -1,11 +1,11 @@
 import {
   type DangerLevel,
   type DangerReason,
+  emptyState,
   type GameState,
   type Suit,
   type ThreatPressureLevel,
   type ThreatSignal,
-  emptyState,
   tileLabel,
 } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';

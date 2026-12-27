@@ -4,15 +4,15 @@ import { useWindowDimensions } from 'react-native';
 import { useI18n } from '../../i18n';
 import { useGame } from '../../state/game';
 import { type SceneContext, type SceneHandle, SceneHost } from '../core/SceneHost';
+import { classifyViewport, matchRowFor, TABLE_PARALLAX } from '../table/cameraPresets';
+import type { HeldHandFrame } from '../table/layout';
 import {
+  acquireTableScene,
+  releaseTableScene,
   TABLE_POOL_KEY,
   type TableDebugSnapshot,
   type TableScene,
-  acquireTableScene,
-  releaseTableScene,
 } from '../table/TableScene';
-import { TABLE_PARALLAX, classifyViewport, matchRowFor } from '../table/cameraPresets';
-import type { HeldHandFrame } from '../table/layout';
 import { replayCameraFor, replayHeldFrameFor, replaySyncTuning } from './layout';
 
 /**

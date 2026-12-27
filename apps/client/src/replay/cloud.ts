@@ -1,9 +1,9 @@
 import {
   type CompactFrameStream,
-  type Event as EngineEvent,
-  SEATS,
   decodeValidatedCompactFrameStream,
+  type Event as EngineEvent,
   encodeFrameDeltas,
+  SEATS,
 } from '@mahjong/game-logic';
 import {
   type CloudReplayCreateResponse,
@@ -12,13 +12,13 @@ import {
   type CloudReplayResponse,
   type CloudReplaySort,
   type CloudReplaySummary,
-  REPLAY_ID_RE,
-  REPLAY_MAX_BYTES,
-  REPLAY_MAX_FRAMES,
   cloudReplayDeleteResponseSchema,
   dropReplayPlayerIds,
   hasDangerousObjectKeys,
   publicReplayHeader,
+  REPLAY_ID_RE,
+  REPLAY_MAX_BYTES,
+  REPLAY_MAX_FRAMES,
 } from '@mahjong/protocol';
 import type { ReplayMessages } from '../i18n/replay';
 import { shareOrigin } from '../net/origin';
@@ -69,8 +69,7 @@ export type CloudReplayUploadResult =
   | { ok: false; error: string };
 
 export type CloudReplayDeleteResult =
-  | { ok: true; id: string; deleted: true }
-  | { ok: false; error: string; status?: number };
+  { ok: true; id: string; deleted: true } | { ok: false; error: string; status?: number };
 
 export type CloudReplayFetchResult =
   | { ok: true; id: string; title: string | null; views: number; record: ReplayRecord }
@@ -240,8 +239,7 @@ function isValidLegacyFrame(value: unknown): value is ReplayFrame {
 }
 
 export type CloudReplayDecodeResult =
-  | { ok: true; record: ReplayRecord }
-  | { ok: false; error: string };
+  { ok: true; record: ReplayRecord } | { ok: false; error: string };
 
 /** Most frames opened from a share link. A four-wind match with a 3-faan minimum has some 10,000. */
 export const MAX_SHARED_FRAMES = 20_000;

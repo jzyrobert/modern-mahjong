@@ -1,12 +1,12 @@
 import { type Href, useRouter } from 'expo-router';
-import { type ReactNode, createContext, useContext, useEffect, useRef } from 'react';
-import { Text, View, useWindowDimensions } from 'react-native';
+import { createContext, type ReactNode, useContext, useEffect, useRef } from 'react';
+import { Text, useWindowDimensions, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { DAILY_MODES, todayDateKey, usePuzzleStreak } from '../../state/puzzle-streak';
 import { GlassCard } from '../menu/GlassCard';
-import { GlassButton, GoldButton } from '../menu/MenuButtons';
 import { TrophyIcon } from '../menu/icons';
-import { MENU, TYPE, heading } from '../menu/theme';
+import { GlassButton, GoldButton } from '../menu/MenuButtons';
+import { heading, MENU, TYPE } from '../menu/theme';
 
 export interface ChallengeActions {
   onNext: () => void;

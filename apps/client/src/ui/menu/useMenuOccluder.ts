@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useId, useRef } from 'react';
 import { Platform, type View } from 'react-native';
+import type { OccluderKind } from './menuOccluders';
 import {
   addOccluderMeasurer,
   remeasureOccluders,
   removeOccluder,
   setOccluder,
 } from './menuOccluders';
-import type { OccluderKind } from './menuOccluders';
 
 let webListenersInstalled = false;
 let scheduled = false;

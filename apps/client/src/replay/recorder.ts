@@ -1,8 +1,8 @@
 import {
   type Event as EngineEvent,
+  emptyState,
   type GameState,
   type Seat,
-  emptyState,
 } from '@mahjong/game-logic';
 import { isMatchComplete } from '@mahjong/match-session';
 import type { ServerMessage } from '@mahjong/protocol';

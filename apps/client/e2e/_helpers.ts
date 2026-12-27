@@ -1,5 +1,5 @@
 import type { LobbyAggregateSummary } from '@mahjong/protocol';
-import { type BrowserContext, type Page, test as base, expect } from '@playwright/test';
+import { type BrowserContext, test as base, expect, type Page } from '@playwright/test';
 
 /**
  * Schema-valid empty `/lobbies/summary` payload returned by the default E2E

@@ -1,10 +1,10 @@
 import {
+  extractMatchHighlights,
   type MatchHighlight,
   type MatchHighlightKind,
   type ReplayAnalysisContext,
   type ReplayFrameLike,
   type Seat,
-  extractMatchHighlights,
 } from '@mahjong/game-logic';
 import type { I18n, MessageCatalog } from '../../i18n';
 import { mapRawSeqToVisibleCursor } from './analysisHelpers';

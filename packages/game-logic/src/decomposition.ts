@@ -1,13 +1,13 @@
 import type { Meld } from './hand.js';
 import {
-  type WinContext,
   bestReading,
   detectSevenPairs,
   detectThirteenOrphans,
+  type WinContext,
 } from './scoring-patterns.js';
 import { shanten } from './shanten.js';
 import { DEFAULT_RULES, type RuleConfig } from './state.js';
-import { type Tile, faceKey, sortHand } from './tiles.js';
+import { faceKey, sortHand, type Tile } from './tiles.js';
 
 export type { WinContext };
 
@@ -37,9 +37,7 @@ export interface ThirteenOrphansDecomposition {
 }
 
 export type WinningHandDecomposition =
-  | StandardWinningDecomposition
-  | SevenPairsDecomposition
-  | ThirteenOrphansDecomposition;
+  StandardWinningDecomposition | SevenPairsDecomposition | ThirteenOrphansDecomposition;
 
 export type TaatsuKind = 'ryanmen' | 'kanchan' | 'penchan';
 

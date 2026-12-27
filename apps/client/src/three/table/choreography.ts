@@ -1,10 +1,10 @@
-import { TOTAL_TILES } from '@mahjong/game-logic';
 import type { GameState, Seat } from '@mahjong/game-logic';
+import { TOTAL_TILES } from '@mahjong/game-logic';
 import { Quaternion, Vector3 } from 'three';
-import { type Ease, clamp01, easeInCubic, easeInOutCubic, easeOutCubic } from '../core/tween';
+import { clamp01, type Ease, easeInCubic, easeInOutCubic, easeOutCubic } from '../core/tween';
 import { TILE_D, TILE_H, TILE_W } from '../tiles/geometry';
 import type { SettledTiles } from './hiddenTiles';
-import { type Layout, type TileSlot, type Zone, fullWallLayout } from './layout';
+import { fullWallLayout, type Layout, type TileSlot, type Zone } from './layout';
 
 /**
  * Turns successive layouts into tile motion. `Choreographer.setLayout`
@@ -21,14 +21,7 @@ export interface Pose {
 }
 
 export type FlightKind =
-  | 'draw'
-  | 'discard'
-  | 'claim'
-  | 'slide'
-  | 'dispense'
-  | 'reveal'
-  | 'rise'
-  | 'vanish';
+  'draw' | 'discard' | 'claim' | 'slide' | 'dispense' | 'reveal' | 'rise' | 'vanish';
 
 /**
  * How far a tile travels straight down to leave the table, world units:

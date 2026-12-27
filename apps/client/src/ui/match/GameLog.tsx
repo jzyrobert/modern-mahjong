@@ -1,12 +1,12 @@
 import type { Tile as MTile, Seat } from '@mahjong/game-logic';
-import { type ReactNode, createContext, useContext } from 'react';
+import { createContext, type ReactNode, useContext } from 'react';
 import { Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { tileCode, tileName } from '../../i18n/tiles';
 import { type LogEntry, nameForSeat, useGame } from '../../state/game';
+import { COLORS } from '../colors';
 import { Modal } from '../Modal';
 import { Tile } from '../Tile';
-import { COLORS } from '../colors';
 import { SheetBody } from './SheetBody';
 import { GLASS_SHEET, type SheetTheme, seatColorFrom, sheetPalette } from './sheetTheme';
 import { useSheetPlacement } from './useSheetPlacement';

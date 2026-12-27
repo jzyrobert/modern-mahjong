@@ -1,5 +1,5 @@
 import { strongBot } from '@mahjong/bots';
-import { type ServerMessage, parseServerMessage, serverMessageSchema } from '@mahjong/protocol';
+import { parseServerMessage, type ServerMessage, serverMessageSchema } from '@mahjong/protocol';
 import { describe, expect, it } from 'vitest';
 import type { Outbound } from '../src/index.js';
 import { MatchSession } from './_session.js';

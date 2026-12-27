@@ -1,19 +1,18 @@
 import {
   DEFAULT_RULES,
-  type Tile as MTile,
-  type Meld,
-  type Seat,
   emptyState,
+  type Meld,
+  type Tile as MTile,
+  type Seat,
 } from '@mahjong/game-logic';
 import type { PublicPlayer } from '@mahjong/protocol';
-import { type ReactNode, act } from 'react';
+import { act, type ReactNode } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { type LobbyState, useGame } from '../state/game';
 import { LobbyGlass } from '../three/table/hud/LobbyGlass';
 import { SeatPiles } from '../three/table/hud/SeatPiles';
-import { Modal } from './Modal';
-import { Tile } from './Tile';
 import { ReferenceDetailModal } from './learn/ReferenceDetailModal';
+import { Modal } from './Modal';
 import { GameLog } from './match/GameLog';
 import { GameStatusBar } from './match/GameStatusBar';
 import { LobbyAccordion } from './match/LobbyAccordion';
@@ -24,6 +23,7 @@ import { TableAnnouncer } from './match/TableAnnouncer';
 import { GlassSheet } from './menu/GlassSheet';
 import { LessonProgress } from './menu/LessonPicker';
 import { TileRack } from './puzzle/PuzzleTable';
+import { Tile } from './Tile';
 
 vi.mock('react-native', () => vi.importActual('react-native-web' as string));
 vi.mock('react-native-svg', () => {

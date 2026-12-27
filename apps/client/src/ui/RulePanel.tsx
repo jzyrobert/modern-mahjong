@@ -1,25 +1,25 @@
 import {
   FAAN_OPTIONS,
   FAAN_UNCAPPED,
+  faanCapOf,
   type MatchLength,
   type PayoutMode,
-  faanCapOf,
 } from '@mahjong/game-logic';
 import type { Action, RuleConfig } from '@mahjong/protocol';
 import { createContext, useContext, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { useGame } from '../state/game';
-import { TouchSwitch, TouchTarget } from './TouchTarget';
 import { COLORS, SWITCH_TRACK } from './colors';
 import {
-  RULE_PRESETS,
-  type RulePresetId,
   matchingPresetId,
   presetLabel,
   presetRulePatch,
+  RULE_PRESETS,
+  type RulePresetId,
 } from './match/rulePresets';
 import { GLASS_SWITCH, glassSwitchProps } from './match/sheetTheme';
+import { TouchSwitch, TouchTarget } from './TouchTarget';
 
 interface RulePanelProps {
   rules: RuleConfig;

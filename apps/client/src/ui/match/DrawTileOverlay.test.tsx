@@ -1,5 +1,5 @@
 import type { Tile as TileType } from '@mahjong/game-logic';
-import { type ReactNode, act } from 'react';
+import { act, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useGame } from '../../state/game';
 import { DrawTileOverlay } from './DrawTileOverlay';

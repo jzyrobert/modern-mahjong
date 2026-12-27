@@ -1,5 +1,5 @@
 import { expect, test } from './_helpers';
-import { type TestServerHandle, startTestServer } from './test-server/server.js';
+import { startTestServer, type TestServerHandle } from './test-server/server.js';
 
 /**
  * End-to-end coverage for the lobby browser feature:

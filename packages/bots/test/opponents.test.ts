@@ -1,12 +1,12 @@
 import {
+  assessOpponentThreats,
   DEFAULT_RULES,
+  emptyState,
+  faceKey,
   type GameState,
   type Meld,
   type RuleConfig,
   type Tile,
-  assessOpponentThreats,
-  emptyState,
-  faceKey,
 } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
 import { dangerCtxFromView, dangers, detectFlushTell, flushSuit } from '../src/opponents.js';

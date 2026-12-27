@@ -1,6 +1,6 @@
 import * as Clipboard from 'expo-clipboard';
 import { useState } from 'react';
-import { Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { errorText } from '../../i18n/errors';
 import { tryImportRecord } from '../../replay/exportImport';

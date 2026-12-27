@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
-  type Tile,
   buildWall,
   faceKey,
   mulberry32,
   rankDiscards,
   shanten,
+  type Tile,
   tileLabel,
 } from '../src/index.js';
 

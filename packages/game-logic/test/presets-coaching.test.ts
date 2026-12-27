@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_RULES,
-  type GameState,
-  RULE_PRESETS,
-  type Tile,
   emptyState,
+  type GameState,
   getRulePreset,
   getTurnCoachingHint,
   gradeTenpaiHand,
   parseHandNotation,
+  RULE_PRESETS,
   reduce,
   sameFace,
+  type Tile,
 } from '../src/index.js';
 
 const s = (

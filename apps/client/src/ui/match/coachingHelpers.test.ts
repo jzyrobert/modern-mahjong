@@ -1,4 +1,4 @@
-import { type YakuTarget, emptyState, parseHandNotation, reduce } from '@mahjong/game-logic';
+import { emptyState, parseHandNotation, reduce, type YakuTarget } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
 import { getMessages } from '../../i18n';
 import {

@@ -4,20 +4,20 @@ import {
   Pressable,
   ScrollView,
   Text,
+  useWindowDimensions,
   View,
   type ViewStyle,
-  useWindowDimensions,
 } from 'react-native';
 import Svg, { Path, Rect } from 'react-native-svg';
 import { type Locale, useI18n } from '../../i18n';
 import { TILE_GUIDE } from '../../i18n/tileGuide';
 import { tileName } from '../../i18n/tiles';
+import { CONTROL_WEIGHT, glass, MENU, TYPE } from '../menu/theme';
 import { Tile } from '../Tile';
-import { CONTROL_WEIGHT, MENU, TYPE, glass } from '../menu/theme';
 import { useIsLandscape } from '../useOrientation';
-import { localizedFamilyName } from './ReferenceGuide';
 import { FAMILIES, type Face, type FaceFamily, faceTile } from './faces';
 import { triggerPocketPrint, usePocketPrintStyles } from './pocketPrint';
+import { localizedFamilyName } from './ReferenceGuide';
 
 export interface TilePocketCardProps {
   hidden: boolean;

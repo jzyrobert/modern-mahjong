@@ -1,4 +1,4 @@
-import { Scene, type WebGLRenderTarget, type WebGLRenderer } from 'three';
+import { Scene, type WebGLRenderer, type WebGLRenderTarget } from 'three';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { buildLights, buildStudioEnv } from './lights';
 import { QUALITY_PROFILES } from './quality';

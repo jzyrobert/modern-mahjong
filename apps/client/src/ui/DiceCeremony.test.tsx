@@ -1,6 +1,6 @@
-import { type Seat, emptyState, reduce } from '@mahjong/game-logic';
+import { emptyState, reduce, type Seat } from '@mahjong/game-logic';
 import type { PublicPlayer } from '@mahjong/protocol';
-import { type ReactNode, act } from 'react';
+import { act, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type LobbyState, useGame } from '../state/game';
 import { DiceCeremony } from './DiceCeremony';

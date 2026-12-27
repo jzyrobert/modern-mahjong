@@ -9,12 +9,11 @@ import {
 import type { ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
-import type { LobbyState } from '../../state/game';
-import type { FeltSkin } from '../../state/game';
+import type { FeltSkin, LobbyState } from '../../state/game';
 import { useGame } from '../../state/game';
 import { ClaimBar } from '../ClaimBar';
-import { Hand } from '../Hand';
 import { COLORS, PANEL_ON_FELT } from '../colors';
+import { Hand } from '../Hand';
 import { TutorialTarget } from '../tutorial/TargetRegistry';
 import { WIND_GLYPH } from '../winds';
 import { CoachingHintBar } from './CoachingHintBar';

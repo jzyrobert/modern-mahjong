@@ -1,4 +1,4 @@
-import { type ReactNode, act, createElement, useEffect } from 'react';
+import { act, createElement, type ReactNode, useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { useGame } from '../../../state/game';
 import type { SceneContext, SceneHandle, SceneHostProps } from '../../core/SceneHost';

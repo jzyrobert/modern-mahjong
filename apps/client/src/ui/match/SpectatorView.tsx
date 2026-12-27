@@ -8,17 +8,17 @@ import type { LobbyState } from '../../state/game';
 import { nameForSeat, useGame } from '../../state/game';
 import { ReplayTable3D } from '../../three/entry';
 import { hasWebGL2, resolveRenderer } from '../../three/renderer';
-import { Scoreboard } from '../Scoreboard';
-import { TouchTarget } from '../TouchTarget';
 import { GhostButton } from '../buttons';
 import { COLORS } from '../colors';
+import { Scoreboard } from '../Scoreboard';
+import { TouchTarget } from '../TouchTarget';
 import { WIND_GLYPH } from '../winds';
 import { ConnectionBanner } from './ConnectionBanner';
 import { GameStatusBar } from './GameStatusBar';
 import { OppHandStrip } from './OppHandStrip';
 import { SharedDiscardPool } from './SharedDiscardPool';
 import type { Position } from './seatColor';
-import { type SeatPlacement, layoutFor } from './seatPlacement';
+import { layoutFor, type SeatPlacement } from './seatPlacement';
 import { FELT_SKINS } from './skins';
 import {
   activeDvrFrame,

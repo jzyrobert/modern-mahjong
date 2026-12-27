@@ -1,13 +1,13 @@
 import { assign, setup } from 'xstate';
 import {
   type Action,
-  type Event,
   declareClaim,
   declareGangConcealed,
   declareGangPromoted,
   declareWin,
   discard,
   drawTile,
+  type Event,
   resolveAndApply,
   setRules,
   startHand,

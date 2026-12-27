@@ -7,14 +7,14 @@ import {
   Modal as RNModal,
   ScrollView,
   Text,
+  useWindowDimensions,
   View,
   type ViewStyle,
-  useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
-import { DialogCard, DialogScrim } from '../DialogScrim';
 import { COLORS } from '../colors';
+import { DialogCard, DialogScrim } from '../DialogScrim';
 import { ConfirmLeaveMatchModal } from '../menu/ConfirmLeaveMatchModal';
 import { useReducedMotion } from '../tutorial/useReducedMotion';
 import { useDismissLayer } from '../useDismissLayer';

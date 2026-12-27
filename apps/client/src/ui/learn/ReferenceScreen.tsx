@@ -1,19 +1,19 @@
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Pressable, ScrollView, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
-import { RULES_SHEET, patternDescription, patternLabel } from '../../i18n/patterns';
-import { Main } from '../Main';
+import { patternDescription, patternLabel, RULES_SHEET } from '../../i18n/patterns';
 import { TryRuleLink } from '../calculator/TryRuleLink';
+import { Main } from '../Main';
 import { filterScoringRulesByCategory } from '../match/scoringRulesFilter';
 import { ChevronLeftIcon } from '../menu/icons';
-import { CONTROL_WEIGHT, MENU, TYPE, glass, heading } from '../menu/theme';
+import { CONTROL_WEIGHT, glass, heading, MENU, TYPE } from '../menu/theme';
 import { useBackButton } from '../useGoBack';
 import { useIsLandscape } from '../useOrientation';
-import { ReferenceDetailModal } from './ReferenceDetailModal';
-import { ALL_REFERENCE_FACES, ReferenceFamilyGrid, localizedFamilyName } from './ReferenceGuide';
-import { TilePocketCard } from './TilePocketCard';
 import { FAMILIES, type Face } from './faces';
+import { ReferenceDetailModal } from './ReferenceDetailModal';
+import { ALL_REFERENCE_FACES, localizedFamilyName, ReferenceFamilyGrid } from './ReferenceGuide';
+import { TilePocketCard } from './TilePocketCard';
 
 type FilterId = 'all' | number;
 type ReferenceMode = 'lookup' | 'pocket';

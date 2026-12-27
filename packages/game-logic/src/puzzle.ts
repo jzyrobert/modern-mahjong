@@ -1,6 +1,6 @@
-import { type ClaimAnalysis, analyzeClaimDecision } from './analysis.js';
+import { analyzeClaimDecision, type ClaimAnalysis } from './analysis.js';
 import { canScoredHu, legalClaimsFor } from './claims.js';
-import { type WinningHandDecomposition, decomposeWinningHand } from './decomposition.js';
+import { decomposeWinningHand, type WinningHandDecomposition } from './decomposition.js';
 import { type Meld, removeFirstFace } from './hand.js';
 import { type DiscardScore, isYakuhaiFace, rankDiscards, ukeire, waitTiles } from './heuristic.js';
 import { mulberry32 } from './rng.js';
@@ -16,31 +16,31 @@ import { shanten } from './shanten.js';
 import {
   type Claim,
   DEFAULT_RULES,
+  emptyState,
   type FaanBreakdown,
+  faanCapOf,
   type GameState,
   HK_LIMIT_FAAN,
   type RuleConfig,
   type Seat,
-  emptyState,
-  faanCapOf,
 } from './state.js';
 import {
+  buildWall,
   type Copy,
   DRAGONS,
   type Dragon,
+  faceKey,
   HONORS,
   type Honor,
   SUITS,
   type Suit,
   type SuitRank,
-  type Tile,
-  WINDS,
-  type Wind,
-  buildWall,
-  faceKey,
   sameFace,
   sortHand,
+  type Tile,
   tileLabel,
+  WINDS,
+  type Wind,
 } from './tiles.js';
 
 export type PuzzleKind = 'best-discard' | 'find-waits' | 'claim-or-pass';

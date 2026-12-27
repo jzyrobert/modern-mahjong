@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  SCORING_RULES,
   buildWall,
   decomposeWinningHand,
   describeHandStructure,
@@ -8,6 +7,7 @@ import {
   faceKey,
   isWinning,
   parseHandNotation,
+  SCORING_RULES,
   shanten,
   shuffle,
   tileId,

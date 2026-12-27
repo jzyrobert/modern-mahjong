@@ -1,20 +1,19 @@
 import type { CameraPreset } from '../core/camera';
-import type { SyncInput } from '../table/TableScene';
 import {
-  PORTRAIT_NEAR_RAIL_POINT,
-  PORTRAIT_RIVER_SCALE,
-  PORTRAIT_STRIP_H,
-  type ViewportClass,
-  type WideRow,
   cameraFor,
   classifyViewport,
   heldHandFrameFor,
   heldHandTopPx,
   ownRowGap,
+  PORTRAIT_NEAR_RAIL_POINT,
+  PORTRAIT_RIVER_SCALE,
+  PORTRAIT_STRIP_H,
   portraitMetrics,
   projectPreset,
   rowOverhangFeltFor,
   sideSeamFeltFor,
+  type ViewportClass,
+  type WideRow,
 } from '../table/cameraPresets';
 import {
   FAR_SEAT_OUT,
@@ -24,15 +23,16 @@ import {
   MELD_Z,
   RAIL_H,
   RAIL_WIDTH,
+  rowTuningFor,
   SIDE_MELD_GAP_BEHIND,
   SIDE_MELD_SCALE_PORTRAIT,
   SIDE_SEAT_OUT_DESKTOP,
   SIDE_SEAT_OUT_LOW,
   SIDE_SEAT_OUT_PORTRAIT,
   SIDE_WALL_IN_LOW,
-  rowTuningFor,
   seatAnchor,
 } from '../table/layout';
+import type { SyncInput } from '../table/TableScene';
 import { TILE_D, TILE_H } from '../tiles/dimensions';
 
 /**

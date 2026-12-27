@@ -1,16 +1,16 @@
 import { removeFirstFace } from './hand.js';
-import { type SpecialShapeOptions, resolveSpecialShapeOptions, shanten } from './shanten.js';
+import { resolveSpecialShapeOptions, type SpecialShapeOptions, shanten } from './shanten.js';
 import { type Seat, seatWindFor } from './state.js';
 import {
   DRAGONS,
+  faceKey,
   HONORS,
+  isTerminalOrHonor,
   RANKS,
   SUITS,
+  sameFace,
   type Tile,
   type Wind,
-  faceKey,
-  isTerminalOrHonor,
-  sameFace,
 } from './tiles.js';
 
 /**

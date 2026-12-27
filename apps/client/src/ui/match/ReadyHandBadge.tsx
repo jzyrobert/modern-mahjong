@@ -4,8 +4,8 @@ import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { useGame } from '../../state/game';
-import { Tile } from '../Tile';
 import { COLORS } from '../colors';
+import { Tile } from '../Tile';
 import { TenpaiPreview } from './TenpaiPreview';
 
 interface ReadyHandBadgeProps {

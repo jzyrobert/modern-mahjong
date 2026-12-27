@@ -1,23 +1,23 @@
 import {
   type FindWaitsPuzzle,
+  faceKey,
   HONORS,
   type Tile as MTile,
   SUITS,
   type SuitRank,
   type WaitReadingDrill,
-  faceKey,
 } from '@mahjong/game-logic';
 import { useRef, useState } from 'react';
-import { Text, View, useWindowDimensions } from 'react-native';
+import { Text, useWindowDimensions, View } from 'react-native';
 import { useI18n } from '../../i18n';
-import { Tile } from '../Tile';
 import { buildCalculatorPathFromHand } from '../calculator/calculatorHelpers';
 import { formatWaitShapeBadge } from '../match/waitShapeLabels';
 import { GoldButton } from '../menu/MenuButtons';
 import { MENU, TYPE } from '../menu/theme';
+import { Tile } from '../Tile';
+import { formatDrillCategory } from './drillHelpers';
 import { type ChallengeActions, PuzzleResult } from './PuzzleResult';
 import { PuzzleTable, TileRack } from './PuzzleTable';
-import { formatDrillCategory } from './drillHelpers';
 
 const RANKS: readonly SuitRank[] = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 

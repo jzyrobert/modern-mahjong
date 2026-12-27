@@ -1,5 +1,5 @@
 import type { Action, MatchLength, PayoutMode, Seat } from '@mahjong/game-logic';
-import { FAAN_OPTIONS, FAAN_UNCAPPED, SEATS, faanCapOf } from '@mahjong/game-logic';
+import { FAAN_OPTIONS, FAAN_UNCAPPED, faanCapOf, SEATS } from '@mahjong/game-logic';
 import type { PublicPlayer, RuleConfig, SessionBotKind } from '@mahjong/protocol';
 import * as Clipboard from 'expo-clipboard';
 import * as Linking from 'expo-linking';
@@ -10,8 +10,8 @@ import {
   ScrollView,
   Share,
   Text,
-  View,
   useWindowDimensions,
+  View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
@@ -26,7 +26,7 @@ import { LanHostNote } from '../menu/LanInviteCard';
 import { useIsLandscape } from '../useOrientation';
 import { SEAT_WIND_GLYPH } from '../winds';
 import { BOT_KINDS } from './botOptions';
-import { RULE_PRESETS, matchingPresetId, presetLabel, presetRulePatch } from './rulePresets';
+import { matchingPresetId, presetLabel, presetRulePatch, RULE_PRESETS } from './rulePresets';
 
 /**
  * Phone-class redesign of the pre-game waiting room. Replaces the

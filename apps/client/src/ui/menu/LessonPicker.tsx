@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useLessonText, useTutorialMessages } from '../../i18n/tutorial';
 import { useGame } from '../../state/game';
-import { LESSONS, LESSON_ORDER } from '../../state/tutorial';
+import { LESSON_ORDER, LESSONS } from '../../state/tutorial';
 import { CheckIcon } from './icons';
 import { HOVER_TRANSITION, MENU, TYPE, webStyle } from './theme';
 
