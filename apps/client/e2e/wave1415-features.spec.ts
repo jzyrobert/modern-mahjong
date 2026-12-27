@@ -124,15 +124,23 @@ test.describe('Wave 14–15 features: danger heatmap, yaku targets & /learn + /t
     // /learn Traditional Chinese chrome
     await page.goto('/learn');
     await expect(page.getByText('新手入門課程', { exact: true }).first()).toBeVisible();
-    await expect(page.getByText('牌面', { exact: true }).first()).toBeVisible();
+    const tiles = page.getByTestId('course-tiles');
+    await expect(tiles).toHaveText('牌面圖鑑');
+    await expect(tiles).toHaveAccessibleName('牌面圖鑑');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(tiles).toHaveText('牌面');
+    await expect(tiles).toHaveAccessibleName('牌面');
 
     // /tiles Traditional Chinese chrome & family headings
-    await page.goto('/tiles');
+    await tiles.click();
+    await expect(page).toHaveURL(/\/tiles$/);
     await expect(page.getByText('圖鑑查詢', { exact: true }).first()).toBeVisible();
     await expect(page.getByText('隨身速查卡', { exact: true }).first()).toBeVisible();
-    await expect(page.getByText('萬子', { exact: true }).first()).toBeVisible();
-    await expect(page.getByText('筒子', { exact: true }).first()).toBeVisible();
-    await expect(page.getByText('索子', { exact: true }).first()).toBeVisible();
+    const reference = page.getByRole('main');
+    for (const name of ['萬子', '筒子', '索子']) {
+      await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
+      await expect(reference.getByText(name, { exact: true })).toBeVisible();
+    }
 
     expect(errors).toEqual([]);
   });
