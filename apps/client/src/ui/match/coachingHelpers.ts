@@ -11,7 +11,7 @@ import {
 } from '@mahjong/game-logic';
 import type { Locale, MessageCatalog } from '../../i18n';
 import { formatOpeningPlan } from './coachingCopy';
-import { formatTenpaiGradeBadge } from './tenpaiPreviewHelpers';
+import { formatTenpaiGradeLabel } from './tenpaiPreviewHelpers';
 
 export interface PracticeHintGate {
   enabled: boolean;
@@ -108,12 +108,12 @@ export function formatYakuTargets(
 
 /**
  * Format a compact inline Tenpai Quality chip for `CoachingHintBar` when
- * `hint.tenpaiGrade` is present.
+ * `hint.tenpaiGrade` is present. The adjacent badge already counts unseen copies.
  */
 export function formatCoachingTenpaiGrade(
   grade: TenpaiQualityGrade | undefined,
   t: MessageCatalog,
 ): string | null {
   if (!grade) return null;
-  return formatTenpaiGradeBadge(grade, t);
+  return formatTenpaiGradeLabel(grade.grade, t);
 }

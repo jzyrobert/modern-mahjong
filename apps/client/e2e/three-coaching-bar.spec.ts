@@ -1,8 +1,22 @@
 import { expect, hermeticTest as test } from './_helpers';
-import { type CoachedHand, expectCoachBarClear, turnOnHints } from './_helpers-coach';
+import {
+  type CoachedHand,
+  expectCoachBarClear,
+  expectCoachExplanation,
+  turnOnHints,
+} from './_helpers-coach';
 import { setupThreeTableHooks, startSolo, waitForDealSettled } from './_helpers-three-table';
 
 setupThreeTableHooks();
+
+test('the 3D table can explain the hint without taking a turn', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await turnOnHints(page);
+  const errors: string[] = [];
+  await startSolo(page, errors);
+  await expectCoachExplanation(page, () => waitForDealSettled(page));
+  expect(errors).toEqual([]);
+});
 
 // Where gang buttons leave the bar no room, it stays away.
 for (const [screen, sizes] of [

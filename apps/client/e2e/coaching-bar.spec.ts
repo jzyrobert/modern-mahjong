@@ -1,11 +1,20 @@
 import { expect, test } from './_helpers';
-import { expectCoachBarClear, turnOnHints } from './_helpers-coach';
+import { expectCoachBarClear, expectCoachExplanation, turnOnHints } from './_helpers-coach';
 
 test.beforeEach(async ({ page }) => {
   await turnOnHints(page);
   await page.addInitScript(() => {
     Object.assign(globalThis, { __MAHJONG_TEST_SEED__: 5 });
   });
+});
+
+test('a phone can inspect the coach without changing the hand', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Play vs bots' }).click();
+  await page.getByRole('button', { name: 'Start match' }).click();
+  await expect(page.getByTestId('own-hand-tile')).toHaveCount(14);
+  await expectCoachExplanation(page);
 });
 
 test('the coach covers nothing on the classic table', async ({ page }) => {

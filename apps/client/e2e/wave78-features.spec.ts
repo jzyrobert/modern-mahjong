@@ -134,7 +134,7 @@ test.describe('Wave 7–8 features: claim puzzles, presets, coaching & replay co
     await page.getByRole('button', { name: 'Start match' }).click();
     const hintBar = page.getByTestId('coaching-hint-bar');
     await expect(hintBar).toBeVisible({ timeout: 10_000 });
-    await expect(hintBar.getByText(/(shanten|Tenpai|TSUMO)/).first()).toBeVisible();
+    await expect(hintBar.getByText(/(to ready|Ready ·|Self-draw)/).first()).toBeVisible();
 
     // Dismissing hides the hint bar cleanly.
     await page.getByTestId('dismiss-coaching-hint').click();

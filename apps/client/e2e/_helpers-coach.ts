@@ -120,3 +120,40 @@ export async function turnOnHints(page: Page) {
     localStorage.setItem('mj.settings.v1', JSON.stringify({ practiceHints: true }));
   });
 }
+
+export async function expectCoachExplanation(page: Page, settle = async () => {}) {
+  // Many faces are useful, so the unseen copies outnumber the wall draws.
+  await hold(page, '9m,1p,4p,5p,5p,6p,8p,1s,3s,5s,7s,E,F,9s');
+  await settle();
+  const bar = page.getByTestId('coaching-hint-bar');
+  const explain = bar.getByRole('button', { name: 'Explain this hint' });
+  const snapshot = () =>
+    page.evaluate(() => {
+      const { state } = (
+        globalThis as unknown as {
+          __MAHJONG_TEST_GET_STATE__: () => { state: GameState };
+        }
+      ).__MAHJONG_TEST_GET_STATE__();
+      return { hand: state.hands[0], wall: state.wall.length, discards: state.discards[0] };
+    });
+  const before = await snapshot();
+  await expect(explain).toBeInViewport({ ratio: 1 });
+  await explain.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Explain this hint' });
+  await expect(dialog).toBeInViewport({ ratio: 0.99 });
+  await expect(dialog.getByTestId('coach-wall')).toContainText(`${before.wall} left in the wall`);
+  const draws = await dialog.getByTestId('coach-useful-tiles').innerText();
+  const count = Array.from(draws.matchAll(/×(\d+)/g)).reduce(
+    (sum, match) => sum + Number(match[1]),
+    0,
+  );
+  expect(count).toBeGreaterThan(before.wall);
+  await expect(dialog.getByTestId('coach-unseen')).toContainText(`${count} useful copies unseen`);
+  await page.keyboard.press('h');
+  await page.keyboard.press('1');
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(explain).toBeFocused();
+  expect(await snapshot()).toEqual(before);
+}

@@ -138,12 +138,8 @@ describe('coachingHelpers', () => {
     const hint = buildPracticeHint(tenpaiTurn, 0);
     expect(hint.kind).toBe('tenpai');
     expect(hint.tenpaiGrade).toBeDefined();
-    expect(formatCoachingTenpaiGrade(hint.tenpaiGrade, getMessages('en'))).toBe('Strong · 7 live');
-    expect(formatCoachingTenpaiGrade(hint.tenpaiGrade, getMessages('zh-HK'))).toBe(
-      '強勢叫糊 · 7 隻有效牌',
-    );
-    expect(formatCoachingTenpaiGrade(hint.tenpaiGrade, getMessages('zh-Hans'))).toBe(
-      '强势听牌 · 7 张有效牌',
-    );
+    expect(formatCoachingTenpaiGrade(hint.tenpaiGrade, getMessages('en'))).toBe('Strong');
+    expect(formatCoachingTenpaiGrade(hint.tenpaiGrade, getMessages('zh-HK'))).toBe('強勢叫糊');
+    expect(formatCoachingTenpaiGrade(hint.tenpaiGrade, getMessages('zh-Hans'))).toBe('强势听牌');
   });
 });

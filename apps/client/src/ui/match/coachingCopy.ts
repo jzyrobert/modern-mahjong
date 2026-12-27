@@ -22,10 +22,10 @@ interface CoachingCopy {
   tsumoBadge: string;
   tenpaiBadge(live: number): string;
   shantenBadge(shanten: number, live: number): string;
-  /** Absent in English, where the engine's own summary is used. */
-  summary?: {
-    win(tile: string): string;
+  summary: {
+    win(tile: string, faan?: number): string;
     ready(discard: string, waits: string): string;
+    exhausted(discard: string): string;
     belowMinimum(faanMin: number): string;
     improve(discard: string, shanten: number): string;
   };
@@ -38,9 +38,17 @@ interface CoachingCopy {
 const COPY: Record<Locale, CoachingCopy> = {
   en: {
     or: ' or ',
-    tsumoBadge: 'TSUMO',
-    tenpaiBadge: (live) => `Tenpai · ${live} live`,
-    shantenBadge: (shanten, live) => `${shanten}-shanten · ${live} live`,
+    tsumoBadge: 'Self-draw',
+    tenpaiBadge: (live) => `Ready · ${live} unseen`,
+    shantenBadge: (shanten, live) => `${shanten} to ready · ${live} unseen`,
+    summary: {
+      win: (tile, faan) => `Win on ${tile}${faan === undefined ? '' : ` for ${faan} faan`}.`,
+      ready: (discard, waits) => `Discard ${discard}. Wait for ${waits}.`,
+      exhausted: (discard) => `Discard ${discard}. All copies of the tiles you need are visible.`,
+      belowMinimum: (faanMin) => ` No wait currently reaches ${faanMin} faan.`,
+      improve: (discard, steps) =>
+        `Discard ${discard} to stay ${steps} ${steps === 1 ? 'step' : 'steps'} from ready.`,
+    },
     plans: {
       'full-flush': (faan, suit) =>
         `Or go bigger: full flush in ${suit}, up to about ${faan} faan. Let go of the other suits first.`,
@@ -63,11 +71,12 @@ const COPY: Record<Locale, CoachingCopy> = {
   'zh-HK': {
     or: '或',
     tsumoBadge: '自摸',
-    tenpaiBadge: (live) => `叫糊 · 餘 ${live} 隻`,
-    shantenBadge: (shanten, live) => `${shanten} 向聽 · 有效牌 ${live} 隻`,
+    tenpaiBadge: (live) => `叫糊 · ${live} 隻未見`,
+    shantenBadge: (shanten, live) => `${shanten} 向聽 · ${live} 隻未見`,
     summary: {
-      win: (tile) => `摸到${tile}，可以食糊！`,
+      win: (tile, faan) => `摸到${tile}，可以食糊${faan === undefined ? '' : `（${faan} 番）`}！`,
       ready: (discard, waits) => `打${discard}即可叫糊，聽${waits}。`,
+      exhausted: (discard) => `打${discard}後，所聽的牌已全部見晒。`,
       belowMinimum: (faanMin) => `但未夠 ${faanMin} 番起糊。`,
       improve: (discard, shanten) => `打${discard}，保持 ${shanten} 向聽。`,
     },
@@ -89,11 +98,12 @@ const COPY: Record<Locale, CoachingCopy> = {
   'zh-Hans': {
     or: '或',
     tsumoBadge: '自摸',
-    tenpaiBadge: (live) => `听牌 · 剩 ${live} 张`,
-    shantenBadge: (shanten, live) => `${shanten} 向听 · 有效牌 ${live} 张`,
+    tenpaiBadge: (live) => `听牌 · ${live} 张未见`,
+    shantenBadge: (shanten, live) => `${shanten} 向听 · ${live} 张未见`,
     summary: {
-      win: (tile) => `摸到${tile}，可以和牌！`,
+      win: (tile, faan) => `摸到${tile}，可以和牌${faan === undefined ? '' : `（${faan} 番）`}！`,
       ready: (discard, waits) => `打${discard}即可听牌，听${waits}。`,
+      exhausted: (discard) => `打${discard}后，所听的牌已全部可见。`,
       belowMinimum: (faanMin) => `但不够 ${faanMin} 番起和。`,
       improve: (discard, shanten) => `打${discard}，保持 ${shanten} 向听。`,
     },
@@ -134,19 +144,26 @@ export function formatCoachingSummary(
   locale: Locale,
 ): string {
   const { summary, or } = COPY[locale];
-  if (!summary) return hint.summary;
   const tile = (t: Tile) => tileName(t, locale);
-  const discard = hint.recommendedTiles.slice(0, 2).map(tile).join(or);
+  // Waits belong to the first discard. A tie on unseen copies can wait on different faces.
+  const discard = hint.recommendedTiles
+    .slice(0, hint.kind === 'tenpai' ? 1 : 2)
+    .map(tile)
+    .join(or);
   switch (hint.kind) {
     case 'tsumo':
-      return summary.win(discard);
+      return summary.win(discard, hint.selfDrawFaan);
     case 'discard':
       return summary.improve(discard, hint.shanten);
     case 'tenpai': {
-      const waits = hint.waits.slice(0, 4).map((wait) => tile(wait.face));
-      const scores = faanMin === 0 || hint.waits.some((wait) => wait.meetsFaanMin);
+      const unseen = hint.waits.filter((wait) => wait.remainingCopies > 0);
+      if (!unseen.length) return summary.exhausted(discard);
+      const qualifying = unseen.filter((wait) => faanMin === 0 || wait.meetsFaanMin);
+      const choices = qualifying.length ? qualifying : unseen;
+      const names = choices.slice(0, 4).map((wait) => tile(wait.face));
+      const waits = names.join(locale === 'en' ? (names.length === 2 ? or : ', ') : '、');
       return (
-        summary.ready(discard, waits.join('、')) + (scores ? '' : summary.belowMinimum(faanMin))
+        summary.ready(discard, waits) + (qualifying.length ? '' : summary.belowMinimum(faanMin))
       );
     }
     case 'wait':

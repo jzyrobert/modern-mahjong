@@ -2,9 +2,11 @@ import { faceKey, type GameState, type Seat, tileId } from '@mahjong/game-logic'
 import { useEffect, useMemo, useState } from 'react';
 import { Platform, Pressable, Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
+import { tileName } from '../../i18n/tiles';
 import { MENU, TYPE } from '../menu/theme';
 import { Tile } from '../Tile';
 import { isDialogOpen } from '../useDismissLayer';
+import { CoachExplanation, EXPLANATION } from './CoachExplanation';
 import { formatCoachingBadge, formatCoachingSummary } from './coachingCopy';
 import {
   buildOpeningPlanLine,
@@ -78,6 +80,9 @@ export function CoachingHintBar({
 }: CoachingHintBarProps) {
   const { t, m, locale } = useI18n();
   const hint = useMemo(() => buildPracticeHint(state, seat), [state, seat]);
+  const [explainedHand, setExplainedHand] = useState<string | null>(null);
+  const handKey = state.hands[seat].map(tileId).join(',');
+  const canExplain = hint.kind === 'discard' || hint.kind === 'tenpai';
   const yakuLabels = useMemo(
     () => formatYakuTargets(hint.yakuTargets, locale, 2),
     [hint.yakuTargets, locale],
@@ -98,7 +103,7 @@ export function CoachingHintBar({
 
   const tiles = (
     <View style={{ flexDirection: 'row', gap: 3, flexShrink: 0 }}>
-      {hint.recommendedTiles.slice(0, 2).map((tile) => (
+      {hint.recommendedTiles.slice(0, line || hint.kind === 'tenpai' ? 1 : 2).map((tile) => (
         <Tile
           key={faceKey(tile)}
           tile={tile}
@@ -108,24 +113,49 @@ export function CoachingHintBar({
       ))}
     </View>
   );
-  const close = (
-    <Pressable
-      onPress={onDismiss}
-      testID="dismiss-coaching-hint"
-      accessibilityRole="button"
-      accessibilityLabel={t.dismiss}
-      hitSlop={8}
-      style={({ pressed }) => ({
-        width: 28,
-        height: 28,
-        borderRadius: 14,
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: pressed ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.06)',
-      })}
-    >
-      <Text style={{ fontSize: 12, fontWeight: '800', color: MENU.text2 }}>✕</Text>
-    </Pressable>
+  const controls = (
+    <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+      {canExplain && (
+        <Pressable
+          testID="explain-coaching-hint"
+          accessibilityRole="button"
+          accessibilityLabel={EXPLANATION[locale].title}
+          onPress={() => setExplainedHand(handKey)}
+          hitSlop={{ top: 8, bottom: 8, left: 3, right: 3 }}
+          style={({ pressed }) => ({
+            width: 28,
+            height: 28,
+            borderRadius: 14,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: pressed ? MENU.fillHi : MENU.goldTint,
+            borderWidth: 1,
+            borderColor: MENU.goldEdge,
+          })}
+        >
+          <Text style={[TYPE.sans, { fontSize: 15, fontWeight: '800', color: MENU.goldHi }]}>
+            ?
+          </Text>
+        </Pressable>
+      )}
+      <Pressable
+        onPress={onDismiss}
+        testID="dismiss-coaching-hint"
+        accessibilityRole="button"
+        accessibilityLabel={t.dismiss}
+        hitSlop={{ top: 8, bottom: 8, left: 3, right: 8 }}
+        style={({ pressed }) => ({
+          width: 28,
+          height: 28,
+          borderRadius: 14,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: pressed ? MENU.fillHi : MENU.fill,
+        })}
+      >
+        <Text style={{ fontSize: 12, fontWeight: '800', color: MENU.text2 }}>✕</Text>
+      </Pressable>
+    </View>
   );
   const aims =
     yakuLabels.length > 0 ? (
@@ -226,7 +256,9 @@ export function CoachingHintBar({
         flexShrink: 1,
       }}
     >
-      {formatCoachingSummary(hint, state.rules, locale)}
+      {line && canExplain && hint.recommendedTiles[0]
+        ? `${m.discard} ${tileName(hint.recommendedTiles[0], locale)}`
+        : formatCoachingSummary(hint, state.rules, locale)}
     </Text>
   );
   const plan = openingPlan ? (
@@ -244,58 +276,70 @@ export function CoachingHintBar({
     </Text>
   ) : null;
   return (
-    <View
-      testID="coaching-hint-bar"
-      pointerEvents="auto"
-      style={{
-        maxWidth,
-        ...(size === 'card' ? { width: '100%' } : { flexShrink: 1, minWidth: 0 }),
-        alignSelf: 'center',
-        flexDirection: size === 'brief' ? 'column' : 'row',
-        ...(size === 'brief' ? null : { alignItems: 'center' }),
-        gap: size === 'brief' ? 2 : 10,
-        paddingHorizontal: line ? 8 : 12,
-        paddingVertical: size === 'card' ? 8 : line ? 4 : 6,
-        borderRadius: 12,
-        backgroundColor: 'rgba(11, 21, 18, 0.92)',
-        borderWidth: 1,
-        borderColor: MENU.goldEdge,
-        boxShadow: '0px 8px 24px rgba(0,0,0,0.35)',
-      }}
-    >
-      {size === 'brief' ? (
-        <>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            {planOnly ? (
-              <Text style={{ fontSize: 12, color: MENU.text, fontWeight: '600' }}>{m.discard}</Text>
-            ) : null}
-            {tiles}
-            {badges}
-            {turnCountdown !== null ? (
-              <Text style={{ fontSize: 12, fontWeight: '800', color: MENU.goldHi }}>
-                {m.countdown(turnCountdown)}
-              </Text>
-            ) : null}
-            {close}
-          </View>
-          {planOnly ? plan : advice}
-        </>
-      ) : (
-        <>
-          {tiles}
-          {line ? (
-            advice
-          ) : (
-            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+    <>
+      <View
+        testID="coaching-hint-bar"
+        pointerEvents="auto"
+        style={{
+          maxWidth,
+          ...(size === 'card' ? { width: '100%' } : { flexShrink: 1, minWidth: 0 }),
+          alignSelf: 'center',
+          flexDirection: size === 'brief' ? 'column' : 'row',
+          ...(size === 'brief' ? null : { alignItems: 'center' }),
+          gap: size === 'brief' ? 2 : 10,
+          paddingHorizontal: line ? 8 : 12,
+          paddingVertical: size === 'card' ? 8 : line ? 4 : 6,
+          borderRadius: 12,
+          backgroundColor: MENU.glassSolid,
+          borderWidth: 1,
+          borderColor: MENU.goldEdge,
+          boxShadow: '0px 8px 24px rgba(0,0,0,0.35)',
+        }}
+      >
+        {size === 'brief' ? (
+          <>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              {planOnly ? (
+                <Text style={{ fontSize: 12, color: MENU.text, fontWeight: '600' }}>
+                  {m.discard}
+                </Text>
+              ) : null}
+              {tiles}
               {badges}
-              {advice}
-              {plan}
-              {aims}
+              {turnCountdown !== null ? (
+                <Text style={{ fontSize: 12, fontWeight: '800', color: MENU.goldHi }}>
+                  {m.countdown(turnCountdown)}
+                </Text>
+              ) : null}
+              {controls}
             </View>
-          )}
-          {close}
-        </>
+            {planOnly ? plan : advice}
+          </>
+        ) : (
+          <>
+            {tiles}
+            {line ? (
+              advice
+            ) : (
+              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                {badges}
+                {advice}
+                {plan}
+                {aims}
+              </View>
+            )}
+            {controls}
+          </>
+        )}
+      </View>
+      {canExplain && (
+        <CoachExplanation
+          open={explainedHand === handKey}
+          onClose={() => setExplainedHand(null)}
+          state={state}
+          hint={hint}
+        />
       )}
-    </View>
+    </>
   );
 }

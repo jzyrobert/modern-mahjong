@@ -107,6 +107,8 @@ export interface TenpaiGradeHandInput {
 export interface TurnCoachingHint {
   seat: Seat;
   kind: CoachingHintKind;
+  /** Actual score of a recommended self-draw, before presentation in the player's language. */
+  selfDrawFaan?: number;
   /** Winning tile for `'tsumo'`, optimal discard(s) for `'tenpai'`/`'discard'`, `[]` for `'wait'`. */
   recommendedTiles: Tile[];
   /** Resulting shanten after following the recommendation (`-1` when declaring `'tsumo'`). */
@@ -677,6 +679,7 @@ export function getTurnCoachingHint(state: GameState, seat: Seat): TurnCoachingH
         return {
           seat,
           kind: 'tsumo',
+          selfDrawFaan: scored.faan,
           recommendedTiles: [winningTile],
           shanten: -1,
           ukeire: 0,

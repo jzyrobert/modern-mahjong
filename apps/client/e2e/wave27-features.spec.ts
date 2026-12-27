@@ -301,7 +301,8 @@ test.describe('Wave 27 features: Tenpai Quality Grade badges in /calculator & Ma
     });
 
     await expect(page.getByTestId('coaching-hint-bar')).toBeVisible({ timeout: 5_000 });
-    await expect(page.getByTestId('coaching-tenpai-grade')).toHaveText('Strong · 7 live');
+    await expect(page.getByTestId('coaching-tenpai-grade')).toHaveText('Strong');
+    await expect(page.getByTestId('coaching-hint-bar')).toContainText('Ready · 7 unseen');
 
     expect(errors).toEqual([]);
   });
