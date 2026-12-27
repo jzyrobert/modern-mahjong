@@ -421,6 +421,12 @@ test('2D desktop event history seeks by frame and the map stays beside the board
   await expect(rows.first()).toContainText(String(frame));
   await expect(rows.first()).toHaveAttribute('aria-current', 'step');
   await expect(page.locator('[data-testid="replay-event-jump"][aria-current]')).toHaveCount(1);
+  const events = page.getByTestId('replay-event-scroll');
+  const scrollBefore = await events.evaluate((el) => {
+    el.scrollTop = 48;
+    return el.scrollTop;
+  });
+  expect(scrollBefore).toBeGreaterThan(0);
   const well = page.getByTestId('replay-discard-well');
   const before = await well.boundingBox();
   await page.getByTestId('toggle-replay-danger').click();
@@ -428,9 +434,11 @@ test('2D desktop event history seeks by frame and the map stays beside the board
   expect(await well.boundingBox()).toEqual(before);
   const map = await page.getByTestId('replay-danger-overlay').boundingBox();
   expect(map!.x).toBeGreaterThan(before!.x + before!.width);
-  await expect(page.getByTestId('replay-events')).toHaveCount(0);
+  await expect(page.getByTestId('replay-events')).toBeHidden();
   await page.getByTestId('replay-danger-close').click();
+  await expect(rows.first()).toBeVisible();
   await expect(rows.first()).toContainText(String(frame));
+  await expect.poll(() => events.evaluate((el) => el.scrollTop)).toBe(scrollBefore);
 });
 
 test('2D keeps a ten-tile hand together and the newest discard visible on rotation', async ({
@@ -448,6 +456,15 @@ test('2D keeps a ten-tile hand together and the newest discard visible on rotati
   expect(row!.height).toBeLessThanOrEqual(42);
   const discards = page.getByTestId('replay-discard-scroll');
   await expect(discards).toBeVisible();
+  // The fixture is past the claim window for Kwok Fai's 4 sou.
+  const latest = discards.getByTestId('replay-latest-discard');
+  await expect(latest).toBeInViewport({ ratio: 1 });
+  await expect(latest).not.toHaveCSS('box-shadow', 'none');
+  const dealer = page.getByTestId('replay-opponent-dealer');
+  await expect(dealer).toHaveCount(0);
+  await page.getByLabel('POV W').click();
+  await expect(dealer).toBeInViewport({ ratio: 1 });
+  await expect(dealer).toHaveAttribute('aria-label', 'Dealer');
   await page.setViewportSize({ width: 568, height: 320 });
   await expect(page.getByTestId('replay-player')).toHaveAttribute(
     'data-viewport',
@@ -463,4 +480,6 @@ test('2D keeps a ten-tile hand together and the newest discard visible on rotati
     )
     .toBe(true);
   await expect(page.getByTestId('replay-ticker')).toBeVisible();
+  await expect(latest).toBeInViewport({ ratio: 0.98 });
+  await expect(dealer).toBeInViewport({ ratio: 1 });
 });

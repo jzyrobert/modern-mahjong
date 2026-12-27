@@ -133,6 +133,37 @@ function Divider() {
 
 // ─── Seat badge ─────────────────────────────────────────────────────
 
+/** The small opponent row combines East and the dealer seal so a long
+ * name can ellipsize without hiding the current dealer or the score. */
+export function ReplayDealerChip({ wind, seatColor }: { wind?: string; seatColor?: string }) {
+  const { m, locale } = useI18n();
+  return (
+    <View
+      testID={wind ? 'replay-opponent-dealer' : undefined}
+      accessibilityLabel={m.dealer}
+      style={{
+        paddingHorizontal: wind ? 2 : 4,
+        paddingVertical: 1,
+        borderRadius: 5,
+        backgroundColor: MENU.red,
+        boxShadow: '0px 1px 4px rgba(177,77,58,0.45)',
+        flexShrink: 0,
+        ...(seatColor ? { borderWidth: 1, borderColor: seatColor } : null),
+      }}
+    >
+      <Text
+        style={[
+          TYPE.serif,
+          { fontSize: wind ? 10 : 11, color: 'white', lineHeight: wind ? 12 : 13 },
+        ]}
+      >
+        {wind}
+        {locale === 'zh-Hans' ? '庄' : '莊'}
+      </Text>
+    </View>
+  );
+}
+
 export interface ReplaySeatBadgeProps {
   name: string;
   seatColor: string;
@@ -185,20 +216,7 @@ export function ReplaySeatBadge({
     isActive,
   });
   const scoreColor = score > 0 ? '#7fd6a3' : score < 0 ? '#e59a8b' : MENU.text2;
-  const dealerChip = isDealer ? (
-    <View
-      accessibilityLabel={m.dealer}
-      style={{
-        paddingHorizontal: 4,
-        paddingVertical: 1,
-        borderRadius: 5,
-        backgroundColor: MENU.red,
-        boxShadow: '0px 1px 4px rgba(177,77,58,0.45)',
-      }}
-    >
-      <Text style={[TYPE.serif, { fontSize: 11, color: 'white', lineHeight: 13 }]}>莊</Text>
-    </View>
-  ) : null;
+  const dealerChip = isDealer ? <ReplayDealerChip /> : null;
   const scoreText = (
     <Text style={[MICRO, { letterSpacing: 0.6, color: scoreColor }]}>
       {sign}
@@ -373,10 +391,19 @@ export function EventsRail({
         <Text style={[MICRO, { color: MENU.goldMuted }]}>{r.hand(handNumber)}</Text>
       </View>
       <ScrollView
+        testID="replay-event-scroll"
         style={history ? { flex: 1, minHeight: 0 } : { flexGrow: 0 }}
         contentContainerStyle={{ gap: 2 }}
         showsVerticalScrollIndicator={false}
       >
+        {history && history.entries.length > 0 && history.entries[0]?.cursor !== history.cursor ? (
+          <Text
+            aria-current="step"
+            style={[TYPE.small, { paddingVertical: 4, color: MENU.goldHi }]}
+          >
+            {r.frameOf(history.cursor + 1, history.total)} · {r.noEvents}
+          </Text>
+        ) : null}
         {history?.entries.length ? (
           history.entries.map(({ cursor, event, index }, row) => {
             const current = row === 0 && cursor === history.cursor;

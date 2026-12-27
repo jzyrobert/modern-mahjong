@@ -31,6 +31,7 @@ import {
   MICRO,
   ReplayBackControl,
   ReplayDangerButton,
+  ReplayDealerChip,
   ReplayReviewButton,
   ReplaySeatBadge,
   ReplayStatusPill,
@@ -230,25 +231,22 @@ export function ReplayBoard2D({ actions }: { actions: ReplayPlayerActions }) {
                 minHeight: 0,
               }}
             >
-              {dangerOpen ? (
-                dangerOverlay
-              ) : (
-                <EventsRail
-                  events={events}
-                  history={{
-                    entries: recent,
-                    cursor,
-                    total: totalFrames,
-                    seek: (index) => {
-                      pause();
-                      goto(index);
-                    },
-                  }}
-                  handNumber={handNumber}
-                  nameFor={nameFor}
-                  style={{ flex: 1, minHeight: 0 }}
-                />
-              )}
+              {dangerOverlay}
+              <EventsRail
+                events={events}
+                history={{
+                  entries: recent,
+                  cursor,
+                  total: totalFrames,
+                  seek: (index) => {
+                    pause();
+                    goto(index);
+                  },
+                }}
+                handNumber={handNumber}
+                nameFor={nameFor}
+                style={{ flex: 1, minHeight: 0, display: dangerOpen ? 'none' : 'flex' }}
+              />
             </View>
           </View>
           <View style={{ paddingHorizontal: pad, paddingBottom: 12 }}>
@@ -367,25 +365,6 @@ function seatCardStyle(isActive: boolean, radius: number): ViewStyle {
   };
 }
 
-function DealerChip() {
-  const { m } = useI18n();
-  return (
-    <View
-      accessibilityLabel={m.dealer}
-      style={{
-        paddingHorizontal: 4,
-        paddingVertical: 1,
-        borderRadius: 5,
-        backgroundColor: MENU.red,
-        boxShadow: '0px 1px 4px rgba(177,77,58,0.45)',
-        flexShrink: 0,
-      }}
-    >
-      <Text style={[TYPE.serif, { fontSize: 10, color: 'white', lineHeight: 12 }]}>莊</Text>
-    </View>
-  );
-}
-
 // ─── Felt table (desktop / roomy) ───────────────────────────────────
 
 function FeltTable({
@@ -489,7 +468,7 @@ function OppSeatCard({
             >
               {name}
             </Text>
-            {isDealer ? <DealerChip /> : null}
+            {isDealer ? <ReplayDealerChip /> : null}
           </View>
           <Text style={{ fontSize: 10, fontWeight: '700', color: scoreColor }} numberOfLines={1}>
             {r.tiles(tiles.length)} · {score >= 0 ? `+${score}` : score}
@@ -586,6 +565,7 @@ function MiniOppPill({ seat, seatColor }: { seat: Seat; seatColor: string }) {
   const score = state.scoreboard[seat];
   const faceUp = (pov === 'all' || pov === seat) && shownSeats.includes(seat);
   const isActive = state.phase === 'turn' && state.turn === seat;
+  const isDealer = state.dealer === seat;
   const seatWind = seatWindFor(state.dealer, seat);
   const sign = score >= 0 ? '+' : '';
   const scoreColor = score > 0 ? SCORE_POS : score < 0 ? SCORE_NEG : MENU.text2;
@@ -601,7 +581,10 @@ function MiniOppPill({ seat, seatColor }: { seat: Seat; seatColor: string }) {
       }}
     >
       {isActive ? <ActiveHalo /> : null}
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+      <View
+        accessibilityLabel={r.seatBadge({ name, wind: seatWind, score, isDealer, isActive })}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
+      >
         <View
           style={{
             flexDirection: 'row',
@@ -612,22 +595,26 @@ function MiniOppPill({ seat, seatColor }: { seat: Seat; seatColor: string }) {
             minWidth: 0,
           }}
         >
-          <View
-            style={{
-              width: 16,
-              height: 16,
-              borderRadius: 8,
-              borderWidth: 1.5,
-              borderColor: seatColor,
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0,
-            }}
-          >
-            <Text style={[TYPE.serif, { fontSize: 10, color: MENU.goldHi, lineHeight: 12 }]}>
-              {WIND_GLYPH[seatWind]}
-            </Text>
-          </View>
+          {isDealer ? (
+            <ReplayDealerChip wind={WIND_GLYPH[seatWind]} seatColor={seatColor} />
+          ) : (
+            <View
+              style={{
+                width: 16,
+                height: 16,
+                borderRadius: 8,
+                borderWidth: 1.5,
+                borderColor: seatColor,
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}
+            >
+              <Text style={[TYPE.serif, { fontSize: 10, color: MENU.goldHi, lineHeight: 12 }]}>
+                {WIND_GLYPH[seatWind]}
+              </Text>
+            </View>
+          )}
           <Text
             numberOfLines={1}
             style={{
@@ -707,7 +694,10 @@ function DiscardWell({
   const discards = useRef<ScrollView>(null);
   // Follow the most recent row when a new row arrives or the phone rotates.
   const revealLatest = () => discards.current?.scrollToEnd({ animated: false });
-  const lastId = state.lastDiscard ? tileId(state.lastDiscard.tile) : null;
+  // Passing clears lastDiscard. Match the danger map's last river tile.
+  // During a promoted gang the pending tile isn't in the river at all.
+  const latest = state.lastDiscard ?? order[order.length - 1];
+  const lastId = latest ? tileId(latest.tile) : null;
   const felt = useFeltSkin();
   const { width, height } = useWindowDimensions();
   const tileSize =
@@ -764,10 +754,11 @@ function DiscardWell({
             // biome-ignore lint/suspicious/noArrayIndexKey: discard order is append-only per hand
             <View key={`${i}-${id}`} style={{ alignItems: 'center', gap: 2 }}>
               <View
+                testID={isLast ? 'replay-latest-discard' : undefined}
                 style={{
                   borderRadius: 4,
                   boxShadow: isLast
-                    ? '0px 0px 0px 1.5px #d8a85a, 0px 0px 6px rgba(216,168,90,0.5)'
+                    ? `0px 0px 0px 1.5px ${MENU.gold}, 0px 0px 6px rgba(216,168,90,0.5)`
                     : undefined,
                 }}
               >
@@ -869,7 +860,7 @@ function SelfCard({
             >
               {isLocal ? r.nameIsYou(name) : name}
             </Text>
-            {isDealer ? <DealerChip /> : null}
+            {isDealer ? <ReplayDealerChip /> : null}
           </View>
           <Text style={{ fontSize: 10, fontWeight: '700', color: scoreColor }}>
             {r.tiles(tiles.length)} · {score >= 0 ? `+${score}` : score}
