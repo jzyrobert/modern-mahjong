@@ -856,6 +856,106 @@ describe('protocol — cloudReplayUploadSchema', () => {
       expect(cloudReplaySummarySchema.safeParse(badSummary).success).toBe(false);
     }
   });
+
+  it('emits well-formed Zod v4 issues across all custom superRefine bounds and paths', () => {
+    const validFrame = { seq: 0, ts: 0, state: { phase: 'waiting' }, events: [] };
+    const baseHeader = {
+      matchCode: 'HK888',
+      joinKind: 'online' as const,
+      startedAt: 1000,
+      endedAt: 5000,
+      durationMs: 4000,
+      handsPlayed: 1,
+      ...TABLE,
+    };
+
+    // Full encoding with empty frames -> too_small (origin: 'array')
+    const emptyFrames = cloudReplayUploadSchema.safeParse({
+      version: 1,
+      encoding: 'full',
+      record: { header: baseHeader, frames: [], bookmarks: [] },
+    });
+    expect(emptyFrames.success).toBe(false);
+    if (!emptyFrames.success) {
+      expect(emptyFrames.error.issues[0]).toMatchObject({
+        code: 'too_small',
+        origin: 'array',
+        minimum: 1,
+        inclusive: true,
+        path: ['record', 'frames'],
+        message: 'Array must contain at least 1 element(s)',
+      });
+    }
+
+    // Non-delta-v1 oversized array compactFrames -> too_big (origin: 'array')
+    const oversizedArray = Array.from({ length: REPLAY_MAX_FRAMES + 1 }, () => ({}));
+    const fullArrayCompact = cloudReplayUploadSchema.safeParse({
+      version: 1,
+      compactFrames: oversizedArray,
+      record: { header: baseHeader, frames: [validFrame], bookmarks: [] },
+    });
+    expect(fullArrayCompact.success).toBe(false);
+    if (!fullArrayCompact.success) {
+      expect(fullArrayCompact.error.issues[0]).toMatchObject({
+        code: 'too_big',
+        origin: 'array',
+        maximum: REPLAY_MAX_FRAMES,
+        inclusive: true,
+        path: ['compactFrames'],
+        message: `Array must contain at most ${REPLAY_MAX_FRAMES} element(s)`,
+      });
+    }
+
+    // Non-delta-v1 oversized object compactFrames.deltas / compactFrames.d -> too_big (origin: 'array')
+    for (const key of ['deltas', 'd'] as const) {
+      const fullObjCompact = cloudReplayUploadSchema.safeParse({
+        version: 1,
+        compactFrames: { [key]: oversizedArray },
+        record: { header: baseHeader, frames: [validFrame], bookmarks: [] },
+      });
+      expect(fullObjCompact.success).toBe(false);
+      if (!fullObjCompact.success) {
+        expect(fullObjCompact.error.issues[0]).toMatchObject({
+          code: 'too_big',
+          origin: 'array',
+          maximum: REPLAY_MAX_FRAMES,
+          inclusive: true,
+          path: ['compactFrames', key],
+          message: `Array must contain at most ${REPLAY_MAX_FRAMES} element(s)`,
+        });
+      }
+    }
+
+    // delta-v1 nested compactFrames issue propagation preserves path prefix and custom code
+    const badZipped = cloudReplayUploadSchema.safeParse({
+      version: 1,
+      encoding: 'delta-v1',
+      compactFrames: { v: 2, gz: '   ' },
+      record: { header: baseHeader, frames: [], bookmarks: [] },
+    });
+    expect(badZipped.success).toBe(false);
+    if (!badZipped.success) {
+      expect(badZipped.error.issues[0]).toMatchObject({
+        code: 'custom',
+        path: ['compactFrames', 'gz'],
+        message: 'gz must not be empty',
+      });
+    }
+
+    const badWrapped = cloudReplayUploadSchema.safeParse({
+      version: 1,
+      encoding: 'delta-v1',
+      compactFrames: { stream: { v: 2, base: {}, deltas: [] } },
+      record: { header: baseHeader, frames: [], bookmarks: [] },
+    });
+    expect(badWrapped.success).toBe(false);
+    if (!badWrapped.success) {
+      expect(badWrapped.error.issues[0]).toMatchObject({
+        code: 'custom',
+        path: ['compactFrames', 'stream', 'v'],
+      });
+    }
+  });
 });
 
 describe('protocol — stats events', () => {

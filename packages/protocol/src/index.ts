@@ -323,19 +323,15 @@ export const unseatBotSchema = z.object({
   seat: seatLiteral,
 });
 
-export const transferHostSchema = z
-  .object({
-    t: z.literal('transferHost'),
-    seat: seatLiteral,
-  })
-  .strict();
+export const transferHostSchema = z.strictObject({
+  t: z.literal('transferHost'),
+  seat: seatLiteral,
+});
 
-export const kickSeatSchema = z
-  .object({
-    t: z.literal('kickSeat'),
-    seat: seatLiteral,
-  })
-  .strict();
+export const kickSeatSchema = z.strictObject({
+  t: z.literal('kickSeat'),
+  seat: seatLiteral,
+});
 
 const suitSchema = z.enum(['man', 'pin', 'sou']);
 const suitRankSchema = z.union([
@@ -358,36 +354,32 @@ export const payoutModeSchema = z.enum(['linear', 'hk-exponential']);
 export const matchLengthSchema = z.enum(['endless', 'east', 'full']);
 
 export const tileSchema = z.discriminatedUnion('kind', [
-  z
-    .object({
-      kind: z.literal('suit'),
-      suit: suitSchema,
-      rank: suitRankSchema,
-      copy: copySchema,
-    })
-    .strict(),
-  z
-    .object({
-      kind: z.literal('honor'),
-      honor: honorSchema,
-      copy: copySchema,
-    })
-    .strict(),
+  z.strictObject({
+    kind: z.literal('suit'),
+    suit: suitSchema,
+    rank: suitRankSchema,
+    copy: copySchema,
+  }),
+  z.strictObject({
+    kind: z.literal('honor'),
+    honor: honorSchema,
+    copy: copySchema,
+  }),
 ]);
 
 const nonPassClaimSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('chi'), with: z.tuple([tileSchema, tileSchema]) }).strict(),
-  z.object({ kind: z.literal('peng') }).strict(),
-  z.object({ kind: z.literal('gang') }).strict(),
-  z.object({ kind: z.literal('hu') }).strict(),
+  z.strictObject({ kind: z.literal('chi'), with: z.tuple([tileSchema, tileSchema]) }),
+  z.strictObject({ kind: z.literal('peng') }),
+  z.strictObject({ kind: z.literal('gang') }),
+  z.strictObject({ kind: z.literal('hu') }),
 ]);
 
 export const claimSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('pass') }).strict(),
-  z.object({ kind: z.literal('chi'), with: z.tuple([tileSchema, tileSchema]) }).strict(),
-  z.object({ kind: z.literal('peng') }).strict(),
-  z.object({ kind: z.literal('gang') }).strict(),
-  z.object({ kind: z.literal('hu') }).strict(),
+  z.strictObject({ kind: z.literal('pass') }),
+  z.strictObject({ kind: z.literal('chi'), with: z.tuple([tileSchema, tileSchema]) }),
+  z.strictObject({ kind: z.literal('peng') }),
+  z.strictObject({ kind: z.literal('gang') }),
+  z.strictObject({ kind: z.literal('hu') }),
 ]);
 
 export const ruleConfigSchema = z.object({
@@ -405,22 +397,20 @@ export const ruleConfigSchema = z.object({
   claimHardWindowMs: z.number().int().min(0).max(120_000).optional(),
 });
 
-export const rulePatchSchema = z
-  .object({
-    faanMin: faanMinSchema.optional(),
-    faanMax: faanMaxSchema.optional(),
-    allowSevenPairs: z.boolean().optional(),
-    allowThirteenOrphans: z.boolean().optional(),
-    extendedYaku: z.boolean().optional(),
-    payoutMode: payoutModeSchema.optional(),
-    discarderPaysAll: z.boolean().optional(),
-    matchLength: matchLengthSchema.optional(),
-    turnTimeoutMs: z.number().int().min(0).max(300_000).optional(),
-    claimWindowMs: z.number().int().min(0).max(60_000).optional(),
-    claimSoftWindowMs: z.number().int().min(0).max(120_000).optional(),
-    claimHardWindowMs: z.number().int().min(0).max(120_000).optional(),
-  })
-  .strict();
+export const rulePatchSchema = z.strictObject({
+  faanMin: faanMinSchema.optional(),
+  faanMax: faanMaxSchema.optional(),
+  allowSevenPairs: z.boolean().optional(),
+  allowThirteenOrphans: z.boolean().optional(),
+  extendedYaku: z.boolean().optional(),
+  payoutMode: payoutModeSchema.optional(),
+  discarderPaysAll: z.boolean().optional(),
+  matchLength: matchLengthSchema.optional(),
+  turnTimeoutMs: z.number().int().min(0).max(300_000).optional(),
+  claimWindowMs: z.number().int().min(0).max(60_000).optional(),
+  claimSoftWindowMs: z.number().int().min(0).max(120_000).optional(),
+  claimHardWindowMs: z.number().int().min(0).max(120_000).optional(),
+});
 
 /**
  * Strictly validated wire actions allowed from clients.
@@ -429,22 +419,20 @@ export const rulePatchSchema = z
  * engine action driven by `MatchSession` timers / all-submitted checks.
  */
 const actionSchema = z.discriminatedUnion('t', [
-  z
-    .object({
-      t: z.literal('startHand'),
-      seed: z.number().int(),
-      dealer: seatLiteral.optional(),
-      prevailingWind: windSchema.optional(),
-      resetMatch: z.boolean().optional(),
-    })
-    .strict(),
-  z.object({ t: z.literal('setRules'), rules: rulePatchSchema }).strict(),
-  z.object({ t: z.literal('draw'), seat: seatLiteral }).strict(),
-  z.object({ t: z.literal('discard'), seat: seatLiteral, tile: tileSchema }).strict(),
-  z.object({ t: z.literal('declareClaim'), seat: seatLiteral, claim: claimSchema }).strict(),
-  z.object({ t: z.literal('declareGangConcealed'), seat: seatLiteral, tile: tileSchema }).strict(),
-  z.object({ t: z.literal('declareGangPromoted'), seat: seatLiteral, tile: tileSchema }).strict(),
-  z.object({ t: z.literal('declareWin'), seat: seatLiteral, selfDraw: z.boolean() }).strict(),
+  z.strictObject({
+    t: z.literal('startHand'),
+    seed: z.number().int(),
+    dealer: seatLiteral.optional(),
+    prevailingWind: windSchema.optional(),
+    resetMatch: z.boolean().optional(),
+  }),
+  z.strictObject({ t: z.literal('setRules'), rules: rulePatchSchema }),
+  z.strictObject({ t: z.literal('draw'), seat: seatLiteral }),
+  z.strictObject({ t: z.literal('discard'), seat: seatLiteral, tile: tileSchema }),
+  z.strictObject({ t: z.literal('declareClaim'), seat: seatLiteral, claim: claimSchema }),
+  z.strictObject({ t: z.literal('declareGangConcealed'), seat: seatLiteral, tile: tileSchema }),
+  z.strictObject({ t: z.literal('declareGangPromoted'), seat: seatLiteral, tile: tileSchema }),
+  z.strictObject({ t: z.literal('declareWin'), seat: seatLiteral, selfDraw: z.boolean() }),
 ]);
 
 export const actionEnvelopeSchema = z.object({
@@ -470,7 +458,7 @@ export type ParsedClientMessage = z.infer<typeof clientMessageSchema>;
 function formatSchemaError(err: z.ZodError): string {
   const first = err.issues[0];
   if (!first) return 'invalid message schema';
-  const path = first.path.length > 0 ? `${first.path.join('.')}: ` : '';
+  const path = first.path.length > 0 ? `${first.path.map(String).join('.')}: ` : '';
   return `${path}${first.message}`.slice(0, 160);
 }
 
@@ -497,7 +485,7 @@ const discardEntrySchema = z.object({
   from: seatLiteral,
 });
 
-const seatRecord = <T extends z.ZodTypeAny>(item: T) =>
+const seatRecord = <T extends z.ZodType>(item: T) =>
   z.object({
     0: item,
     1: item,
@@ -505,7 +493,7 @@ const seatRecord = <T extends z.ZodTypeAny>(item: T) =>
     3: item,
   });
 
-const partialSeatRecord = <T extends z.ZodTypeAny>(item: T) =>
+const partialSeatRecord = <T extends z.ZodType>(item: T) =>
   z.object({
     0: item.optional(),
     1: item.optional(),
@@ -763,11 +751,9 @@ export const lobbyRoomPreviewResponseSchema = z.object({
 });
 
 /** Request payload for `POST /quick-match`. */
-export const quickMatchRequestSchema = z
-  .object({
-    faanMin: faanMinSchema.optional(),
-  })
-  .strict();
+export const quickMatchRequestSchema = z.strictObject({
+  faanMin: faanMinSchema.optional(),
+});
 
 export type QuickMatchRequest = z.infer<typeof quickMatchRequestSchema>;
 
@@ -793,13 +779,11 @@ const REPLAY_MAX_HANDS = 10_000;
 const REPLAY_MAX_FAAN = 100;
 const REPLAY_MAX_EVENTS_PER_FRAME = 32;
 
-export const cloudReplaySummarySchema = z
-  .object({
-    handsCount: z.number().int().min(0).max(REPLAY_MAX_HANDS),
-    maxFaan: z.number().int().min(0).max(REPLAY_MAX_FAAN),
-    mode: replayModeSchema,
-  })
-  .strict();
+export const cloudReplaySummarySchema = z.strictObject({
+  handsCount: z.number().int().min(0).max(REPLAY_MAX_HANDS),
+  maxFaan: z.number().int().min(0).max(REPLAY_MAX_FAAN),
+  mode: replayModeSchema,
+});
 
 export type CloudReplaySummary = z.infer<typeof cloudReplaySummarySchema>;
 
@@ -837,41 +821,33 @@ function isNonEmptyCompactFrames(value: unknown): boolean {
   return false;
 }
 
-const replayFrameMetaSchema = z
-  .object({
-    seq: z.number().int().min(0),
-    ts: z.number().min(0).optional(),
-    at: z.number().min(0).optional(),
-    events: z.array(z.record(z.string(), z.unknown())).max(REPLAY_MAX_EVENTS_PER_FRAME),
-  })
-  .passthrough();
+const replayFrameMetaSchema = z.looseObject({
+  seq: z.number().int().min(0),
+  ts: z.number().min(0).optional(),
+  at: z.number().min(0).optional(),
+  events: z.array(z.record(z.string(), z.unknown())).max(REPLAY_MAX_EVENTS_PER_FRAME),
+});
 
 const replayFrameMetaArraySchema = z.array(replayFrameMetaSchema).max(REPLAY_MAX_FRAMES);
 
-const compactZippedFramesSchema = z
-  .object({
-    v: z.literal(2),
-    gz: z
-      .string()
-      .min(1)
-      .refine((s) => s.trim().length > 0, 'gz must not be empty'),
-  })
-  .strict();
+const compactZippedFramesSchema = z.strictObject({
+  v: z.literal(2),
+  gz: z
+    .string()
+    .min(1)
+    .refine((s) => s.trim().length > 0, 'gz must not be empty'),
+});
 
-const compactBareStreamSchema = z
-  .object({
-    v: z.literal(1),
-    base: z.record(z.string(), z.unknown()).nullable(),
-    deltas: z.array(z.record(z.string(), z.unknown())).max(REPLAY_MAX_FRAMES),
-  })
-  .strict();
+const compactBareStreamSchema = z.strictObject({
+  v: z.literal(1),
+  base: z.record(z.string(), z.unknown()).nullable(),
+  deltas: z.array(z.record(z.string(), z.unknown())).max(REPLAY_MAX_FRAMES),
+});
 
-const compactWrappedStreamSchema = z
-  .object({
-    stream: compactBareStreamSchema,
-    meta: replayFrameMetaArraySchema.optional(),
-  })
-  .strict();
+const compactWrappedStreamSchema = z.strictObject({
+  stream: compactBareStreamSchema,
+  meta: replayFrameMetaArraySchema.optional(),
+});
 
 /**
  * Cloud replay share envelope (`POST /replays` & `GET /replays/:id`).
@@ -888,26 +864,24 @@ const cloudReplayBodySchema = z
     summary: cloudReplaySummarySchema.optional(),
     compactFrames: z.unknown().optional(),
     record: z.object({
-      header: z
-        .object({
-          id: z.string().min(1).max(64).optional(),
-          matchCode: z.string().min(1).max(32),
-          joinKind: replayModeSchema,
-          startedAt: z.number(),
-          endedAt: z.number(),
-          durationMs: z.number().min(0),
-          handsPlayed: z.number().int().min(0).max(REPLAY_MAX_HANDS),
-          engineVersion: z.string().max(32).optional(),
-          localDisplayName: z.string().max(64).optional(),
-          // Released apps can't open their home screen once a replay without these is saved.
-          localSeat: viewerSchema,
-          players: seatRecord(
-            z.object({ displayName: z.string(), isBot: z.boolean() }).passthrough().nullable(),
-          ),
-          finalScoreboard: seatRecord(z.number()),
-          rules: ruleConfigSchema.optional(),
-        })
-        .passthrough(),
+      header: z.looseObject({
+        id: z.string().min(1).max(64).optional(),
+        matchCode: z.string().min(1).max(32),
+        joinKind: replayModeSchema,
+        startedAt: z.number(),
+        endedAt: z.number(),
+        durationMs: z.number().min(0),
+        handsPlayed: z.number().int().min(0).max(REPLAY_MAX_HANDS),
+        engineVersion: z.string().max(32).optional(),
+        localDisplayName: z.string().max(64).optional(),
+        // Released apps can't open their home screen once a replay without these is saved.
+        localSeat: viewerSchema,
+        players: seatRecord(
+          z.looseObject({ displayName: z.string(), isBot: z.boolean() }).nullable(),
+        ),
+        finalScoreboard: seatRecord(z.number()),
+        rules: ruleConfigSchema.optional(),
+      }),
       frames: z
         .array(
           z.object({
@@ -936,7 +910,7 @@ const cloudReplayBodySchema = z
       const cf = data.compactFrames;
       if (typeof cf !== 'object' || cf === null || Array.isArray(cf)) {
         ctx.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: 'custom',
           path: ['compactFrames'],
           message:
             'compactFrames must be { v: 2, gz }, { stream, meta? }, or { v: 1, base, deltas } when encoding is delta-v1',
@@ -949,7 +923,7 @@ const cloudReplayBodySchema = z
         if (!wrapped.success) {
           for (const issue of wrapped.error.issues) {
             ctx.addIssue({
-              code: z.ZodIssueCode.custom,
+              code: 'custom',
               path: ['compactFrames', ...issue.path],
               message: issue.message,
             });
@@ -962,7 +936,7 @@ const cloudReplayBodySchema = z
         if (!zipped.success) {
           for (const issue of zipped.error.issues) {
             ctx.addIssue({
-              code: z.ZodIssueCode.custom,
+              code: 'custom',
               path: ['compactFrames', ...issue.path],
               message: issue.message,
             });
@@ -975,7 +949,7 @@ const cloudReplayBodySchema = z
         if (!bare.success) {
           for (const issue of bare.error.issues) {
             ctx.addIssue({
-              code: z.ZodIssueCode.custom,
+              code: 'custom',
               path: ['compactFrames', ...issue.path],
               message: issue.message,
             });
@@ -984,7 +958,7 @@ const cloudReplayBodySchema = z
         return;
       }
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['compactFrames'],
         message:
           'compactFrames must be { v: 2, gz }, { stream, meta? }, or { v: 1, base, deltas } when encoding is delta-v1',
@@ -994,9 +968,9 @@ const cloudReplayBodySchema = z
 
     if (data.record.frames.length === 0) {
       ctx.addIssue({
-        code: z.ZodIssueCode.too_small,
+        code: 'too_small',
+        origin: 'array',
         minimum: 1,
-        type: 'array',
         inclusive: true,
         path: ['record', 'frames'],
         message: 'Array must contain at least 1 element(s)',
@@ -1004,15 +978,15 @@ const cloudReplayBodySchema = z
     }
     if (data.compactFrames !== undefined && !isNonEmptyCompactFrames(data.compactFrames)) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['compactFrames'],
         message: 'compactFrames must be a non-empty object or array',
       });
     } else if (Array.isArray(data.compactFrames) && data.compactFrames.length > REPLAY_MAX_FRAMES) {
       ctx.addIssue({
-        code: z.ZodIssueCode.too_big,
+        code: 'too_big',
+        origin: 'array',
         maximum: REPLAY_MAX_FRAMES,
-        type: 'array',
         inclusive: true,
         path: ['compactFrames'],
         message: `Array must contain at most ${REPLAY_MAX_FRAMES} element(s)`,
@@ -1027,9 +1001,9 @@ const cloudReplayBodySchema = z
         const arr = cf[key];
         if (Array.isArray(arr) && arr.length > REPLAY_MAX_FRAMES) {
           ctx.addIssue({
-            code: z.ZodIssueCode.too_big,
+            code: 'too_big',
+            origin: 'array',
             maximum: REPLAY_MAX_FRAMES,
-            type: 'array',
             inclusive: true,
             path: ['compactFrames', key],
             message: `Array must contain at most ${REPLAY_MAX_FRAMES} element(s)`,
