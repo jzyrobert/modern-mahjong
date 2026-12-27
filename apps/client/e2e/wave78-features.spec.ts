@@ -144,7 +144,8 @@ test.describe('Wave 7–8 features: claim puzzles, presets, coaching & replay co
   test('replay heatmap, all-seats accuracy & /replays Community tab switcher', async ({ page }) => {
     await setupReplayPage(page);
     await page.setViewportSize({ width: 1280, height: 900 });
-    await buildSampleReplayAndOpenPlayer(page);
+    // The heatmap needs three decisions by the current player.
+    await buildSampleReplayAndOpenPlayer(page, 3);
 
     // The ticks are a picture; the timeline itself is one slider.
     const timeline = page.getByRole('slider', { name: 'Replay timeline' });

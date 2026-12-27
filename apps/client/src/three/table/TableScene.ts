@@ -1726,7 +1726,9 @@ export class TableScene {
         y: round2(t.pos.y),
         z: round2(t.pos.z),
         scale: round2(t.scale),
-        top: round2(orientedBoxTop(p.position.y, p.quaternion, p.scale)),
+        // Preserve the value used by sinkCastsShadow. Rounding to two
+        // decimals puts values just above 0.15 on the wrong side of the cutoff.
+        top: orientedBoxTop(p.position.y, p.quaternion, p.scale),
         castsShadow: this.castsShadow[id] === 1,
         flight: t.flight
           ? {
@@ -1750,7 +1752,7 @@ export class TableScene {
         ? null
         : {
             visible: this.marker.visible,
-            top: round2(this.marker.position.y + CHIP_H / 2),
+            top: this.marker.position.y + CHIP_H / 2,
             castsShadow: this.marker.castShadow,
             rect: this.marker.visible ? this.chipRect() : null,
           };

@@ -318,8 +318,9 @@ function ChapterCard({
         borderRadius: 8,
         borderWidth: 1,
         borderColor: c.current ? 'rgba(216,168,90,0.6)' : MENU.hairlineSoft,
-        backgroundColor: c.current ? MENU.goldTint : MENU.fill,
-        opacity: c.pending ? 0.55 : 1,
+        // Pending hands can still be selected. Distinguish the card
+        // without dimming the wind, chapter number or result label.
+        backgroundColor: c.current ? MENU.goldTint : c.pending ? 'transparent' : MENU.fill,
         flexDirection: 'row',
         alignItems: 'center',
         gap: 6,
@@ -355,7 +356,7 @@ function ChapterCard({
  */
 function ChapterResult({ text }: { text: string }) {
   const parts = splitChapterResult(text);
-  const base = { fontSize: 11, lineHeight: 13, fontWeight: '600' as const, color: MENU.text3 };
+  const base = { fontSize: 11, lineHeight: 13, fontWeight: '600' as const, color: MENU.text2 };
   if (!parts) {
     return (
       <Text style={[base, { flexShrink: 1, minWidth: 0 }]} numberOfLines={1}>
