@@ -17,6 +17,9 @@ const EXPORTED_TITLES = {
   '+not-found.html': ['Page not found · Modern Mahjong'],
   [join('replays', 'index.html')]: ['Replays · Modern Mahjong'],
   [join('replays', '[id].html')]: ['Replays · Modern Mahjong'],
+  // Static SEO pages copied verbatim from `public/`.
+  [join('how-to-play', 'index.html')]: ['How to Play Hong Kong Mahjong | Modern Mahjong'],
+  [join('scoring', 'index.html')]: ['Hong Kong Mahjong Scoring: Faan Table | Modern Mahjong'],
 };
 
 // The production host serves each route's own file. The test server answers

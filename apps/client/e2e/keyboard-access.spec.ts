@@ -76,7 +76,10 @@ for (const [shell, viewport] of [
     await expect(focusIn(settings)).toHaveCount(1);
 
     await page.keyboard.press('Escape');
-    await expect(settings).toBeHidden();
+    // Settings mounts SettingsPreview3D (WebGL2); on software-rendered CI
+    // runners a SwiftShader ReadPixels stall can delay the 180 ms leave tween
+    // past Playwright's default 5 s assertion timeout.
+    await expect(settings).toBeHidden({ timeout: 15_000 });
     await expect(openMenu).toBeFocused();
     expect(await focusRingShown(page)).toBe(true);
   });

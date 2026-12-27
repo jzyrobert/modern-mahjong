@@ -608,6 +608,8 @@ function SecondsInput({ label, disabled, ms, min, max, onCommit }: SecondsInputP
           onChangeText={setDraft}
           onBlur={commit}
           editable={!disabled}
+          aria-disabled={disabled || undefined}
+          accessibilityState={{ disabled }}
           keyboardType="numeric"
           // The Text label sits as a sibling, not a `labelFor` parent —
           // screen readers and Playwright's `getByLabel` wouldn't pick
