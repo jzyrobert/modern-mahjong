@@ -25,6 +25,7 @@
     "@mahjong/bots": "workspace:*",
     "@mahjong/game-logic": "workspace:*",
     "@mahjong/match-session": "workspace:*",
+    "@mahjong/native-react": "npm:react@19.1.4",
     "@mahjong/protocol": "workspace:*",
     "base64-js": "^1.5.1",
     "expo": "~54.0.38",

@@ -44,6 +44,9 @@ importers:
       '@mahjong/match-session':
         specifier: workspace:*
         version: link:../../packages/match-session
+      '@mahjong/native-react':
+        specifier: npm:react@19.1.4
+        version: react@19.1.4
       '@mahjong/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
@@ -4792,6 +4795,10 @@ packages:
 
   react@19.1.10:
     resolution: {integrity: sha512-xLes4RnWjC02mmkdHO2GPNjO0le6RMBPLYWKMaMf4jUIMFjTqrYBobxWAh8rU0pjfefJ6OLdef9zbYj+7iXH9Q==}
+    engines: {node: '>=0.10.0'}
+
+  react@19.1.4:
+    resolution: {integrity: sha512-DHINL3PAmPUiK1uszfbKiXqfE03eszdt5BpVSuEAHb5nfmNPwnsy7g39h2t8aXFc/Bv99GH81s+j8dobtD+jOw==}
     engines: {node: '>=0.10.0'}
 
   readable-stream@3.6.2:
@@ -11070,6 +11077,8 @@ snapshots:
       '@types/react': 19.1.17
 
   react@19.1.10: {}
+
+  react@19.1.4: {}
 
   readable-stream@3.6.2:
     dependencies:
