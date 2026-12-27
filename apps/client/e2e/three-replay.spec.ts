@@ -419,20 +419,26 @@ test('landscape: the chrome cluster keeps clear of the fullscreen prompt', async
     [568, 320],
   ] as const) {
     await page.setViewportSize({ width, height });
+    // Read a single painted layout. Three locator round trips can span
+    // different sizes while WebGL is resizing on a slower device.
     await expect
       .poll(
-        async () => {
-          const status = (await page
-            .getByLabel(/^Hand \d+/i)
-            .first()
-            .boundingBox())!;
-          const far = (await page.getByLabel(/^Kwok Fai/).boundingBox())!;
-          const buttons = (await page.getByTestId('toggle-replay-danger').boundingBox())!;
-          return far.x - (status.x + status.width) >= 4 && buttons.x - (far.x + far.width) >= 4;
-        },
-        { message: `the far seat between the status pill and the buttons at ${width}` },
+        () =>
+          page.evaluate((w) => {
+            const box = (selector: string) =>
+              document.querySelector(selector)?.getBoundingClientRect();
+            const status = box('[data-testid="replay-status-pill"]');
+            const far = box('[aria-label^="Kwok Fai,"]');
+            const danger = box('[data-testid="toggle-replay-danger"]');
+            const more = box('[data-testid="replay-more"]');
+            if (!status?.width || !far?.width || !danger?.width || !more?.width) return -1;
+            // Keep the full 124px fullscreen offer and its 8px margin clear.
+            if (more.right > w - 124 - 8) return -1;
+            return Math.min(far.left - status.right, danger.left - far.right);
+          }, width),
+        { timeout: 15_000, message: `the far seat and fullscreen offer fit at ${width}` },
       )
-      .toBe(true);
+      .toBeGreaterThanOrEqual(4);
   }
   expect(errors, 'console / page errors').toEqual([]);
 });
