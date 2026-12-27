@@ -102,8 +102,6 @@ jobs:
               - '!.github/screenshots/**'
               - '!.github/dependabot.yml'
               - '!.github/workflows/preview.yml'
-              - '!.github/workflows/react-native-cicd.yml'
-              - '!.github/workflows/android-lifecycle-smoke.yml'
               - '!apps/client/e2e/**'
 
   # The two `test` checks that a docs change can break.

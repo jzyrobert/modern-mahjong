@@ -2,7 +2,7 @@
   "name": "modern-mahjong",
   "version": "0.0.0",
   "private": true,
-  "description": "Modern Hong Kong Mahjong — cross-platform web/mobile game",
+  "description": "Modern Hong Kong Mahjong — multiplayer web game",
   "packageManager": "pnpm@10.33.0",
   "engines": {
     "node": ">=22.13.0"

@@ -161,11 +161,9 @@ Every subsystem passed its art-director critic before the manual play-tests; the
   - [x] [low] Tooling: desktop recipes stall on the dice-modal dismiss step under load — _run critic shots with `SHOT_TIMEOUT_SCALE=3` on a shared host (shot.mjs header); all four stalls pass at 3×._
 - **whole game** (round 3: **8.7/10, pass** — visual 8.8 / motion 8.7 / legibility 8.4 / polish 8.4 / cohesion 9.1; rounds 8.2 → 8.6 → 8.7): scored before the feedback round; re-score after the residuals above are closed. 13 ranked residuals remain in `docs/STATUS.json` → `wholeGame.issues` (several are now fixed by the feedback round: dead-wall marker on every viewport, landscape lobby, coach-card opacity, camera settle).
 - **blind judges**: 3 judges × 15 A/B pairs (3D vs pre-rewrite baseline, labels shuffled) → 45/45 preferred the rewrite (`docs/STATUS.json` → `blindJudges`).
-- [ ] Native (Android) still uses the classic shells — the `expo-gl` port of `src/three/` is out of scope for this pass (ARCHITECTURE.md §0). Sized in `docs/NATIVE-3D.md`: roughly 3–6 weeks for parity (canvas-drawn textures, DOM HUD, `fwidth` shader, no device evidence pipeline); the cheap route is the exported web build in a WebView, or the PWA.
 
 ### Future (post-MVP)
 
-- [x] UIAutomator mid-hand Android lifecycle smoke — `apps/client/scripts/android-lifecycle-smoke.sh` now drives the app from Lobby → Solo lobby → active mid-hand match via `uiautomator dump` + bounds taps, backgrounds with `MODERATE` memory trim for 35 s, resumes, and asserts both process survival (zero fatal logcat crashes) and that the active match UI (not the main lobby) is still restored.
 - Replay-system follow-ups (deferred from the v1 PR):
   - [x] Cloud share-links — D1 `0003_replays.sql` + `POST /replays`, `GET /replays`, `GET /replays/:id` + client share/import UI (#466, #468, #471).
   - [x] "What would you have done?" diff mode — interactive Replay Review sheet (`ReplayAnalysisPanel.tsx`) with accuracy %, clickable key moments, and "Guess my move" grading (#470, #475, #479).
@@ -177,5 +175,5 @@ Every subsystem passed its art-director critic before the manual play-tests; the
 
 ## Out of scope until a maintainer decides
 
-- **iOS build.** No iOS shell or build profile is currently planned; the project ships web + Android only. The Swift `LanServer` skeleton at `apps/client/modules/expo-lan-server/ios/LanServerModule.swift` exists so `expo prebuild` produces a valid `ios/` tree, not because a Swift implementation is being worked on. If a maintainer ever does want iOS, the Android Kotlin module is the reference: drop in Telegraph (or Swifter / GCDWebServer + a WS layer) for the HTTP+WS server, `NetService` / `NWBrowser` for mDNS, `getifaddrs` for `lanAddresses()`. Macos runner + signing certs would also need to be added to CI.
+- **Native mobile builds.** The maintained client runs on desktop and mobile browsers. Android APK distribution has ended. The native LAN implementation remains available for reference.
 - Account system / cross-device identity sync.
