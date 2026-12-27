@@ -13,12 +13,9 @@ projection of store state, never a second copy of it.**
 | A significantly more modern, 3D, animated look for menu, match, tutorial and settings | Critic gauntlet (`docs/STATUS.json`): every subsystem scores ≥ 8.5 / 10 with zero console errors before it counts as done. |
 | ≥ 60 fps on an average modern phone (2023-class mid-range Android, e.g. Snapdragon 7-series / Dimensity 8000, 1080×2400 at DPR ≤ 2) | Draw-call, triangle, texture and JS-frame-time budgets below, enforced by the screenshot verifier's JSON log. |
 | CC0 assets only | Asset policy (§5). No downloads at build time; everything is procedural or vendored CC0. |
-| Nothing regresses for the engine, server, protocol, native app or the existing Playwright suite | Renderer is a runtime switch (§3). Legacy shells stay in the tree and stay tested. |
+| Nothing regresses for the engine, server, protocol, or the existing Playwright suite | Renderer is a runtime switch (§3). Legacy shells stay in the tree and stay tested. |
 
-Non-goals for this pass: native (Android) WebGL via `expo-gl` (the native
-app keeps the legacy shells; see §3 and the sizing in `docs/NATIVE-3D.md`), WebGPU (three r185's WebGPURenderer is
-not yet a safe default on mid-range Android browsers), replacing the replay
-library / lobby-browser CRUD screens (they get the new theme, not a 3D scene).
+Non-goals for this pass include native WebGL via `expo-gl` (Android distribution is retired, with desktop and mobile browsers on the web/PWA client and historical sizing in `docs/NATIVE-3D.md`), WebGPU (three r185's WebGPURenderer is not yet a safe default on mid-range Android browsers), and replacing the replay library or lobby-browser CRUD screens (they get the new theme, not a 3D scene).
 
 ## 1. Folder layout — one folder per subsystem
 
@@ -213,10 +210,11 @@ Rules:
   `SettingsPanel` gains the live preview and renderer control.
   The tutorial overlay is untouched; `tutorial/targets.ts` feeds it
   projected rects through the existing `TargetRegistry`.
-- Native builds resolve to `'classic'` always (the three tree is
-  `.web.tsx`-split at the entry: `entry.tsx` is the universal/native stub
-  exporting null components and Metro picks `entry.web.tsx` on web), so
-  the Android APK size and behaviour don't change.
+- Non-web entry points resolve to `'classic'` always. The three tree is
+  `.web.tsx`-split at the entry (`entry.tsx` exports null components and
+  Metro picks `entry.web.tsx` on web), keeping the retained native source
+  isolated while web/PWA at `https://mahjong.robertj.in` is the maintained
+  client. Android APK distribution is retired.
 - Context loss: `SceneHost` listens for `webglcontextlost`, shows the
   glass "Restoring table…" veil and rebuilds the scene from nothing on
   `webglcontextrestored`. A third loss, or a context that can't be created,

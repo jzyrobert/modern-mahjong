@@ -1,21 +1,17 @@
 # Deployment
 
-This repo ships three deployable artifacts, all built by GitHub Actions
-from `main`. The first two deploy once a commit's `ci` run has passed:
+After CI passes on `main`, GitHub Actions deploys the web client and game server.
 
-| Surface         | Where it runs                                | Tier needed                                            |
-| --------------- | -------------------------------------------- | ------------------------------------------------------ |
-| Client (web)    | Cloudflare Pages (`modern-mahjong`)          | Free                                                   |
-| Server          | Cloudflare Workers + Durable Objects         | Workers Paid ($5/mo) — Durable Objects require this    |
-| Client (Android) | Versioned production APK attached to a GitHub Release (+ workflow artifact) | Free |
+| Surface          | Where it runs                                                           | Tier needed                                         |
+| ---------------- | ----------------------------------------------------------------------- | --------------------------------------------------- |
+| Client (web/PWA) | Cloudflare Pages (`modern-mahjong`, custom domain `mahjong.robertj.in`) | Free                                                |
+| Server           | Cloudflare Workers + Durable Objects                                    | Workers Paid ($5/mo) — Durable Objects require this |
 
-> **Toolchain note.** The client runs on Expo Router + Metro
-> (`expo export --platform web` writes `apps/client/dist/`); the
-> previous Vite + Capacitor stack was retired in #80. The Android
-> APK comes from `eas build --platform android --local` running on
-> the GitHub Actions runner.
+> **Toolchain note.** The maintained client is the Expo Router + Metro
+> web/PWA build (`expo export --platform web` writes `apps/client/dist/`).
+> Run `pnpm --filter @mahjong/client export-web` to include the offline cache manifest.
 
-> **Heads-up.** The free Workers plan does *not* include Durable Objects. Because partyserver rooms are DOs, the server deploy needs **Workers Paid**. Pages and the Android APK both stay free.
+> **Heads-up.** The free Workers plan does *not* include Durable Objects. Because partyserver rooms are DOs, the server deploy needs **Workers Paid**. Cloudflare Pages stays free.
 
 ## One-time setup
 
@@ -43,7 +39,8 @@ In **GitHub → Settings → Secrets and variables → Actions → New repositor
 | `CLOUDFLARE_API_TOKEN`     | The token from step 2.                                                                                                                                 |
 | `CLOUDFLARE_ACCOUNT_ID`    | Your account ID from step 1.                                                                                                                           |
 | `EXPO_PUBLIC_SERVER_URL`   | The deployed Worker's URL — fill in **after the first server deploy** (see below). Example: `https://modern-mahjong-server.your-subdomain.workers.dev`. Expo's runtime reads any env var prefixed with `EXPO_PUBLIC_*`. |
-| `EXPO_TOKEN`               | Generated at `expo.dev → Account Settings → Access Tokens`. Authenticates `eas build --local` on the GitHub Actions runner. No EAS cloud usage; just identity for the CLI. Required for the `build-and-deploy` job in `react-native-cicd.yml` (and `android-lifecycle-smoke.yml`). |
+
+Web and server deployments do not require `EXPO_TOKEN`. That secret belonged to the retired Android APK workflows.
 
 ### 4. First deploy
 
@@ -60,13 +57,13 @@ If this is the *very* first deploy, `EXPO_PUBLIC_SERVER_URL` is still empty and 
 Subsequent deploys are fully automated. How they behave:
 
 - `ci` runs on `main` wait for each other. If several commits land during one run, only the newest waits; it is tested and deployed with everything since the last green run.
-- A commit that changes nothing production serves (docs, e2e specs, the Android workflows) doesn't deploy.
+- A commit that changes nothing production serves (such as docs or e2e specs) doesn't deploy.
 - Re-running the `ci` run of an older commit refuses to deploy, so it can't replace a newer one.
 - To ship a commit without waiting, run the `deploy` workflow by hand. Cancel any older `ci` run on `main` first: when it passes, it deploys its own commit over yours.
 
 ## Production URL
 
-The project root is **`https://modern-mahjong.pages.dev`** — that's the URL you bookmark and share. Each individual deploy *also* gets a unique hashed alias (e.g. `https://7b19a3.modern-mahjong.pages.dev`) for stable historical access; that's what wrangler logs at the end of `pages deploy`. Both are valid; the root URL just always reflects the *latest production* deploy.
+The maintained web and PWA client runs at **`https://mahjong.robertj.in`** (served by the Cloudflare Pages project `modern-mahjong`, whose default Pages hostname is `https://modern-mahjong.pages.dev`). Each individual deploy *also* gets a unique hashed alias (for example `https://7b19a3.modern-mahjong.pages.dev`) for historical access, logged at the end of `pages deploy`. The production domains always reflect the *latest production* deploy.
 
 A deploy lands on production iff the project's **Production branch** setting matches the `--branch=` argument we pass (`main`). Our CI creates the project with `--production-branch=main`, so this works out of the box for fresh setups.
 
@@ -74,7 +71,7 @@ A deploy lands on production iff the project's **Production branch** setting mat
 
 1. Cloudflare dashboard → **Workers & Pages → modern-mahjong → Settings → Builds & deployments**
 2. **Production branch** → change to `main` → Save
-3. Start **Actions → deploy → Run workflow**. This and later deploys will update `https://modern-mahjong.pages.dev`.
+3. Start **Actions → deploy → Run workflow**. This and later deploys will update `https://mahjong.robertj.in` and `https://modern-mahjong.pages.dev`.
 
 Alternative if you'd rather start clean: `wrangler pages project delete modern-mahjong` (run locally with the API token) and let CI recreate it on the next push — the auto-create call uses `--production-branch=main`.
 
@@ -316,7 +313,7 @@ false outages; unbound or failing D1 bindings return HTTP `503`.
 ## Custom domain (optional)
 
 By default you'll get:
-- Client: `https://modern-mahjong.pages.dev`
+- Client: `https://mahjong.robertj.in` (Cloudflare Pages origin `https://modern-mahjong.pages.dev`)
 - Server: `https://modern-mahjong-server.<your-subdomain>.workers.dev`
 
 To use your own domain:
@@ -328,86 +325,18 @@ To use your own domain:
 Nothing in this guide is required to run the app locally. The
 client uses Expo Router + Metro now; the developer flow is:
 
-- `pnpm --filter @mahjong/client start` — Metro dev server. With
-  an Android emulator running, hit `a` (or `expo start --android`)
-  to install Expo Go and load the JS bundle. The first run on a
-  fresh emulator needs `adb reverse tcp:8081 tcp:8081` so Expo
-  Go can reach Metro at the host's localhost.
-- `pnpm --filter @mahjong/server dev` — `wrangler dev` against
-  `localhost:8787`. The client's transport defaults to that URL
-  if `EXPO_PUBLIC_SERVER_URL` is unset.
-- LAN play runs entirely peer-to-peer between devices on the same
-  Wi-Fi and never touches Cloudflare. The native LAN host bridge
-  ships as a local Expo Module at
-  `apps/client/modules/expo-lan-server/`. The Android (Kotlin /
-  NanoHTTPD-WebSockets) side is implemented; the iOS (Swift) side
-  is a skeleton that throws. The module is **autolinked** into
-  every native build via `apps/client/package.json`'s
-  `"expo-lan-server": "file:./modules/expo-lan-server"` dependency,
-  so any Android dev/preview/production APK hosts; the web bundle
-  and Expo Go fall back to manual host-URL entry since
-  `requireOptionalNativeModule` returns null there. Module-side
-  notes: `apps/client/modules/expo-lan-server/README.md`.
+- `pnpm --filter @mahjong/client web` — local web dev server for desktop and mobile browsers (`pnpm --filter @mahjong/client start` also starts Metro).
+- `pnpm --filter @mahjong/client export-web` — builds the static web/PWA bundle and offline service worker into `apps/client/dist/`.
+- `pnpm --filter @mahjong/server dev` — `wrangler dev` against `localhost:8787`. The client's transport defaults to that URL if `EXPO_PUBLIC_SERVER_URL` is unset.
+- Browsers can join an existing compatible LAN host using the local address and match code. For browser-only groups, create an online room and share its invitation link.
 
 ## Android APK
 
-Client/package pushes to `main` trigger `react-native-cicd.yml`, which
-runs `eas build --local` on the GitHub Actions runner for the
-`production-apk` profile in `apps/client/eas.json`, stamps a monotonic
-`versionCode` / `versionName` (`0.1.<commit-count>`), uploads
-`modern-mahjong-v0.1.<N>.apk` as the `app-builds` workflow artifact
-(7-day retention), and publishes it directly on a **GitHub Release**
-(`v0.1.<N>`). The `development` APK step is currently commented out in
-`react-native-cicd.yml` (re-enable there if a dev-client APK is needed).
-Server-only, docs-only, and E2E-only pushes do not trigger an Android
-build; use `workflow_dispatch` to run a manual build on demand.
-
-The local-EAS flow runs entirely on the GitHub runner — no EAS
-cloud minutes / paid plan needed. The `EXPO_TOKEN` repo secret is
-required for CLI authentication only; nothing actually flows
-through Expo's build infrastructure.
-
-To install on a device, enable "Install unknown apps" for your
-browser/file manager, transfer the APK, and tap to install. For
-Play Store releases you'll need to add a release-signing keystore
-and switch to the `production` app-bundle profile in
-`apps/client/eas.json` — configured but not wired into the workflow
-until release time.
-
-- **Android lifecycle smoke (`.github/workflows/android-lifecycle-smoke.yml`):**
-  runs on pushes to `main` touching client/manifest files (and via
-  `workflow_dispatch`), builds a local `preview` APK, boots an x86_64
-  Pixel 5 AVD, and runs `apps/client/scripts/android-lifecycle-smoke.sh`
-  using UIAutomator to drive Lobby → Solo waiting room → active mid-hand
-  match, background with a `MODERATE` memory trim for 35 s, resume, and
-  assert both zero fatal logcat crashes and that the active match UI
-  remained restored. `apps/client/scripts/android-lan-host-smoke.sh` then
-  hosts a LAN match on the same device, and a guest on the runner loads the
-  web client from it, stays silent for 30 s and must still get an answer.
-  The phone's screen has to stay on meanwhile, and the guest has to hear
-  that the host left.
-
-### Android manifest notes (`apps/client/app.json`)
-
-- **`android.edgeToEdgeEnabled: false`** — kept disabled intentionally
-  (#301) so the game felt stops cleanly above translucent system
-  navigation bars on real devices. Revisit with full inset padding
-  verification before targeting Android 16+ (`targetSdkVersion` 36,
-  where edge-to-edge becomes mandatory).
-- **`expo-build-properties` `android.usesCleartextTraffic: true`** —
-  required so the embedded LAN host (`expo-lan-server`) and LAN guests
-  can communicate over plain `http://` / `ws://` on local Wi-Fi
-  (RFC1918 addresses). Replace with a scoped `network_security_config.xml`
-  config plugin only if Play Store review requires restricting cleartext
-  strictly to local subnets.
+Use <https://mahjong.robertj.in> on mobile. Android APK distribution and the emulator workflow are retired. Existing builds receive no further updates. The [native LAN implementation](../apps/client/modules/expo-lan-server/README.md) remains available for reference.
 
 ## iOS
 
-Deferred. iOS builds need a `macos-latest` runner + Apple
-Developer signing certs; the EAS local build flow we use for
-Android works on macOS too, but it's unwired in the current
-workflow. Until then, iOS dev is local-only via
-`pnpm --filter @mahjong/client ios` (Xcode required).
+Play in a browser or add the web app to the Home Screen. There is no native iOS release.
 
 ## Offline copies of the web app
 
@@ -464,8 +393,3 @@ Prefer additive, `IF NOT EXISTS`-safe SQL migrations (`000N_*.sql`) so rolling b
   code maps 1:1 to a single-threaded DO, which is what makes
   claim resolution race-condition-proof. The migration didn't
   touch the server.
-- **GitHub-hosted runners + EAS local** for the Android APK: no
-  Android Studio needed locally; `setup-java` + EAS CLI + Gradle
-  do everything in a clean `ubuntu-latest` runner. APKs are
-  reproducible from the source tree alone. Replaces the previous
-  Capacitor + `npx cap add android` + `assembleDebug` flow.

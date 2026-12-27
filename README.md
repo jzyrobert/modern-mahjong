@@ -1,8 +1,8 @@
 # Modern Mahjong
 
-A cross-platform Hong Kong mahjong game (web + iOS + Android) built around a pure, fully unit-tested game engine.
+Play Hong Kong mahjong in a desktop or mobile browser. Practice against bots, play online with friends, or install the web app for offline solo play.
 
-The web build runs at <https://modern-mahjong.pages.dev>. See the design plan in [`docs/PLAN.md`](./docs/PLAN.md) (historical reference; the original Vite + Capacitor stack has since been replaced by Expo Router + Metro), the deployment guide in [`docs/DEPLOY.md`](./docs/DEPLOY.md), and the live roadmap in [`TODO.md`](./TODO.md).
+The game runs at <https://mahjong.robertj.in> (hosted on Cloudflare Pages with a Cloudflare Workers backend). See the design plan in [`docs/PLAN.md`](./docs/PLAN.md) (historical reference, before Expo Router + Metro replaced Vite + Capacitor), the deployment guide in [`docs/DEPLOY.md`](./docs/DEPLOY.md), and the live roadmap in [`TODO.md`](./TODO.md).
 
 ## Layout
 
@@ -185,8 +185,8 @@ apps/
                   # fallbacks (`src/sound.ts`), `FullscreenPrompt` suppression
                   # on utility routes (`/learn`, `/tiles`, `/calculator`,
                   # `/puzzle`), repo-wide `aria-checked` guard &
-                  # modal focus restoration) + Android (+ iOS local dev),
-                  # packaged via EAS Build.
+                  # modal focus restoration). Maintained as web/PWA only
+                  # (Android distribution is retired).
                   # Routes: `/` (lobby + Quick Match + live online activity pill
                   # + live `GET /lobbies/:code` invite room preview pill
                   # + filtered lobby browser + invite links/QR), `/match` (normalized
@@ -251,11 +251,10 @@ apps/
                   # cap, safe `reactContext`) + mDNS advertise/discover
                   # (NsdManager with Android 14+ `hostAddresses` IPv4-first /
                   # bracketed IPv6 resolution).
-                  # Android Kotlin implementation (concurrency-hardened,
-                  # `wsPath`-enforced, cellular/VPN IP-filtered, no
-                  # head-of-line blocking) is complete; iOS is a Swift
-                  # skeleton gated unavailable that throws on `start()`. Autolinked
-                  # into every native build via `package.json`.
+                  # Existing native source retained for reference after
+                  # Android distribution retirement. The Android Kotlin
+                  # module is complete, and iOS is an unavailable Swift
+                  # skeleton that throws on `start()`.
 ```
 
 ## Quick start
@@ -272,7 +271,7 @@ pnpm lint           # biome check
 Day-to-day client work:
 
 ```sh
-pnpm --filter @mahjong/client start        # Metro dev server (native + web)
+pnpm --filter @mahjong/client start        # Metro dev server
 pnpm --filter @mahjong/client web          # web-only dev (browser at :8081)
 pnpm --filter @mahjong/client export-web   # static web bundle + its offline worker into apps/client/dist/
 pnpm --filter @mahjong/client e2e          # Playwright (against the static bundle)
@@ -280,30 +279,9 @@ pnpm --filter @mahjong/client e2e          # Playwright (against the static bund
 
 For the online server: `pnpm --filter @mahjong/server dev` (`wrangler dev` on `:8787`). The client picks up `EXPO_PUBLIC_SERVER_URL` if set and falls back to `localhost:8787`.
 
-## Running on an Android emulator (AVD)
+## Playing on mobile
 
-One-time setup:
-
-1. Install Android Studio and create an AVD in **Tools → Device Manager** (Pixel 6 / API 34 is a good default).
-2. Add `platform-tools` to your `PATH` so `adb` is on the shell — usually `~/Android/Sdk/platform-tools` (macOS/Linux) or `%LOCALAPPDATA%\Android\Sdk\platform-tools` (Windows).
-3. Boot the AVD from Android Studio's Device Manager (or `emulator -avd <name>` from the command line) and wait for the home screen.
-
-Run the app — pick **one** path:
-
-- **Expo Go** (fastest, JS-only changes):
-  ```sh
-  pnpm --filter @mahjong/client start   # Metro on :8081
-  # then press `a` in the Metro terminal to launch on the running AVD
-  ```
-  First time on a fresh emulator, run `adb reverse tcp:8081 tcp:8081` once so Expo Go can reach Metro at the host's localhost. Expo Go cannot host a LAN match (the `expo-lan-server` native module is unavailable there) — use a development build for that.
-
-- **Development build** (required for native modules — LAN host, etc.):
-  ```sh
-  pnpm --filter @mahjong/client android   # = `expo run:android` — builds + installs the dev client on the running AVD
-  ```
-  Subsequent JS-only changes only need `pnpm --filter @mahjong/client start` again; rebuild only when native deps change.
-
-Verify the emulator is visible to `adb`: `adb devices` should list `emulator-5554` (or similar) before pressing `a` or running `expo run:android`. If the bundle stays stuck on "Bundling…", confirm `adb reverse tcp:8081 tcp:8081` ran — Metro listens on the host's loopback only.
+Open <https://mahjong.robertj.in> in a mobile browser or install the web app from the browser menu. The [Android APK](./docs/DEPLOY.md#android-apk) is retired. Existing installations no longer receive releases.
 
 ## Running tests
 
@@ -330,8 +308,6 @@ Notes for anyone running this for the first time:
 - **Load-bearing test IDs**: `data-testid="own-hand-tile"`, `wall-draw-next`, and `hand-tile-recommended` are exercised by the e2e suite. Refactors to `Hand`, `Wall`, or `HandTile` need to keep these on the live click target — see `CLAUDE.md` for the full list.
 - **Property tests**: `packages/game-logic/test/property.test.ts` and `invariants.test.ts` run random-action fast-check sequences against the XState reducer to guard against regressions. `fuzz-campaign.test.ts` is the long-running variant (`MAHJONG_FUZZ=1` env opt-in; defaults to 30 min split across three properties).
 
-To build a real Android APK locally see [`docs/DEPLOY.md`](./docs/DEPLOY.md#android-apk); CI also produces a versioned production APK on client/package pushes to `main` (attached to a GitHub Release + `app-builds` artifact via `react-native-cicd.yml`).
-
 ## Architecture
 
 The same `@mahjong/game-logic` package is the single source of truth on both server and client. Clients send `Action` messages over a thin `Transport` interface (with exponential-backoff reconnection and heartbeat keepalives); the server validates payloads, verifies seat ownership, runs them through the engine, and broadcasts per-viewer projected state (hiding opponents' concealed hands, walls, and PRNG seed until resolution). All claim races (`chi`/`peng`/`gang`/`hu`) are resolved server-authoritatively in the room actor's single-threaded event loop.
@@ -342,4 +318,4 @@ There are three transport flavours, sharing a `createWsTransport` core:
 
 - **Online** — a `partyserver` Durable Object on Cloudflare Workers. Each match code maps 1:1 to a single-threaded DO actor.
 - **Solo** — an in-process engine loop that seats three bots (strong / heuristic / simple / passive). No WebSocket, no server. Works offline when installed as a PWA.
-- **LAN** — guests connect to `ws://<host-lan-ip>:<port>/`. The host runs an embedded HTTP+WS server inside the app, exposed via the `expo-lan-server` native module (autolinked into every native build). On Android the host auto-populates its URL + advertises `_modernmahjong._tcp.` over mDNS; the guest's Join LAN modal subscribes to discovery and shows tap-to-pick nearby hosts. iOS native builds load the Swift skeleton — `start()` throws "not implemented" until Telegraph (or equivalent) is wired up. Web / Expo Go fall back to manual host-URL entry. Full activation notes: [`apps/client/modules/expo-lan-server/README.md`](./apps/client/modules/expo-lan-server/README.md).
+- **LAN** — join an existing compatible host using its local address and match code. Browsers can create online matches and join LAN matches. The archived native host is documented in [expo-lan-server](./apps/client/modules/expo-lan-server/README.md).

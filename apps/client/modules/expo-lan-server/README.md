@@ -1,5 +1,7 @@
 # expo-lan-server
 
+> Archived native module. Android builds have been retired. This document describes the host bundled with earlier APKs.
+
 Local Expo native module for hosting an HTTP + WebSocket server inside the
 Modern Mahjong app — used by the lobby's **Host LAN match** flow. Mirrors the
 shape of the legacy Capacitor `LanServer` plugin so adopting it requires no
@@ -35,60 +37,9 @@ modules linked in.
 | Web bundle (Cloudflare Pages) | `false` | `requireOptionalNativeModule` returns `null`; lobby falls back to manual host URL entry. |
 | Expo Go | `false` | Same as web — third-party modules aren't bundled. |
 
-## Local Android dev-client cycle
+## Browser guests
 
-```bash
-# 1. (Recommended) Produce the static Expo Web export so the LAN
-#    host can serve guest browsers — see "Bundling the web client"
-#    below.
-pnpm --filter @mahjong/client export-web
-
-# 2. Build a dev client APK locally on the workstation:
-cd apps/client && eas build --profile development --platform android --local --output=./dev-client.apk
-
-# 3. Install on a device or emulator.
-adb install ./dev-client.apk
-```
-
-## Bundling the web client (browser guest join)
-
-For guests to load the host's URL (`http://<lan-ip>:<port>/`) in any browser
-without installing the app, the Expo Web export needs to be bundled into the
-APK as Android assets. The module's `android/build.gradle` declares a Gradle
-copy task (`stageLanBundleAssets`) that copies `apps/client/dist/` into
-`assets/lan-bundle/` during APK build. So the activation sequence becomes:
-
-```bash
-# 1. Produce the static Expo Web export.
-pnpm --filter @mahjong/client export-web   # writes apps/client/dist/
-
-# 2. Build the dev client APK as before — Gradle picks dist/ up
-#    automatically and ships it inside the APK.
-cd apps/client && eas build --profile development --platform android --local
-```
-
-If `apps/client/dist/` doesn't exist, `stageLanBundleAssets` is a no-op and
-the resulting APK ships without the web bundle. In that mode `serveHttp`
-returns a 404 with a hint pointing at this section — i.e. host-WS still
-works, but browser-join is disabled.
-
-The monorepo root's `.easignore` overrides the root `.gitignore`
-(which excludes `dist/` everywhere) so EAS keeps the freshly-exported
-bundle in the build tarball. Without that file the prod APK builds
-clean but ships empty, since EAS would tar the project respecting
-`.gitignore` and strip `dist/` back out. The file must live at the
-**monorepo root** — `eas build --local` in monorepo mode does not
-consult a workspace-local `apps/client/.easignore`.
-
-The host's URL serves:
-
-- `/` and SPA routes (`/match`, etc.) → the Expo Router static HTML shell
-  (deep-linked routes resolve via Expo Router's exported `*.html` files,
-  with `index.html` as the SPA fallback).
-- `/_expo/static/...` → the hashed JS / asset bundle, with
-  `Cache-Control: public, immutable, max-age=31536000`.
-- `/ws` (configurable via `start({ wsPath })`) → WebSocket upgrade for the
-  match session.
+Existing Android hosts can serve a bundled copy of the web client from their LAN address. That copy stays at the version packaged in the APK. Browser guests can join a compatible host via its local address and match code. The maintained web app uses online rooms when a group needs to start a new match without a native host.
 
 ## Architecture
 
