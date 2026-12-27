@@ -4,7 +4,8 @@
 # connected adb device) and plays a guest against it:
 #
 #   1. Opens "LAN / offline" in the lobby, taps "Host LAN match" and waits
-#      for the waiting room.
+#      for the waiting room. Only pass --after-lifecycle on the disposable
+#      emulator that just ran android-lifecycle-smoke.sh.
 #   2. Reaches the phone's embedded server through `adb forward`, loads the
 #      web client from it, and keeps a WebSocket open without saying
 #      anything, as a guest does while thinking. A second guest announces a
@@ -53,13 +54,24 @@ fi
 echo "→ Host a LAN match"
 scroll_and_tap "Host LAN match" "Host LAN match" || fail "No 'Host LAN match' button"
 
-if ! wait_for_ui 30 "$OUT_DIR/02-waiting-room.xml" 'text="Lobby"'; then
+# Installing with adb -r preserves the solo hand from the preceding check.
+# Exercise the confirmation flow instead of wiping all app data or assuming
+# that an arbitrary phone's saved hand belongs to the test.
+room="$OUT_DIR/02-waiting-room.xml"
+if ! wait_for_ui 30 "$room" 'text="Lobby"|text="Leave current match[?]"'; then
   if grep -q "start the embedded server" "$OUT_DIR/02-waiting-room.xml" 2>/dev/null; then
     fail "The app could not start its embedded server"
   elif grep -q "No LAN address found" "$OUT_DIR/02-waiting-room.xml" 2>/dev/null; then
     fail "No LAN address found: the device is not on Wi-Fi"
   fi
   fail "The waiting room did not appear within 30s"
+fi
+if grep -Fq 'text="Leave current match?"' "$room"; then
+  mv "$room" "$OUT_DIR/01b-confirm-leave.xml"
+  [[ "${1:-}" == "--after-lifecycle" ]] || fail "A match is already in progress. Leave it manually before testing."
+  echo "→ Leave the previous lifecycle test's solo hand"
+  scroll_and_tap "Leave match" "Leave match" || fail "No confirmation to leave the test match"
+  wait_for_ui 30 "$room" 'text="Lobby"' || fail "The waiting room did not appear after leaving the test match"
 fi
 
 # Shorter than the guest's silence, so only the app can keep the screen on. Set once it hosts:
