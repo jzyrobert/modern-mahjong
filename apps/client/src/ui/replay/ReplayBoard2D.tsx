@@ -545,18 +545,33 @@ function MiniOppRow({
     const seat = SEATS.find((s) => positions[s] === pos);
     return seat === undefined ? null : { seat, pos };
   });
+  // Keep the wind, name and score legible on narrow phones even with wide system fonts.
+  const { width } = useWindowDimensions();
   return (
     <View style={{ flexDirection: 'row', gap: 6, alignItems: 'stretch' }}>
       {seats.map((s) =>
         s === null ? null : (
-          <MiniOppPill key={s.seat} seat={s.seat} seatColor={seatColor[s.seat]} />
+          <MiniOppPill
+            stacked={width < 400}
+            key={s.seat}
+            seat={s.seat}
+            seatColor={seatColor[s.seat]}
+          />
         ),
       )}
     </View>
   );
 }
 
-function MiniOppPill({ seat, seatColor }: { seat: Seat; seatColor: string }) {
+function MiniOppPill({
+  seat,
+  seatColor,
+  stacked,
+}: {
+  seat: Seat;
+  seatColor: string;
+  stacked: boolean;
+}) {
   const { r } = useI18n();
   const { state, shownSeats, header, pov } = usePlayback();
   const name = playerName(header, seat);
@@ -575,7 +590,7 @@ function MiniOppPill({ seat, seatColor }: { seat: Seat; seatColor: string }) {
         ...seatCardStyle(isActive, 10),
         flex: 1,
         minWidth: 0,
-        paddingHorizontal: 6,
+        paddingHorizontal: stacked ? 4 : 6,
         paddingVertical: 4,
         gap: 3,
       }}
@@ -583,38 +598,39 @@ function MiniOppPill({ seat, seatColor }: { seat: Seat; seatColor: string }) {
       {isActive ? <ActiveHalo /> : null}
       <View
         accessibilityLabel={r.seatBadge({ name, wind: seatWind, score, isDealer, isActive })}
-        style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: stacked ? 3 : 4 }}
       >
+        {isDealer ? (
+          <ReplayDealerChip wind={WIND_GLYPH[seatWind]} seatColor={seatColor} />
+        ) : (
+          <View
+            style={{
+              width: 16,
+              height: 16,
+              borderRadius: 8,
+              borderWidth: 1.5,
+              borderColor: seatColor,
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+            }}
+          >
+            <Text style={[TYPE.serif, { fontSize: 10, color: MENU.goldHi, lineHeight: 12 }]}>
+              {WIND_GLYPH[seatWind]}
+            </Text>
+          </View>
+        )}
+
         <View
           style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 4,
-            flexGrow: 1,
-            flexShrink: 1,
+            flex: 1,
             minWidth: 0,
+            flexDirection: stacked ? 'column' : 'row',
+            alignItems: stacked ? 'flex-start' : 'center',
+            justifyContent: 'space-between',
+            gap: stacked ? 1 : 4,
           }}
         >
-          {isDealer ? (
-            <ReplayDealerChip wind={WIND_GLYPH[seatWind]} seatColor={seatColor} />
-          ) : (
-            <View
-              style={{
-                width: 16,
-                height: 16,
-                borderRadius: 8,
-                borderWidth: 1.5,
-                borderColor: seatColor,
-                alignItems: 'center',
-                justifyContent: 'center',
-                flexShrink: 0,
-              }}
-            >
-              <Text style={[TYPE.serif, { fontSize: 10, color: MENU.goldHi, lineHeight: 12 }]}>
-                {WIND_GLYPH[seatWind]}
-              </Text>
-            </View>
-          )}
           <Text
             numberOfLines={1}
             style={{
@@ -627,20 +643,21 @@ function MiniOppPill({ seat, seatColor }: { seat: Seat; seatColor: string }) {
           >
             {name}
           </Text>
+
+          <Text
+            style={{
+              fontSize: 10,
+              fontWeight: '800',
+              paddingHorizontal: stacked ? 0 : 4,
+              borderRadius: 4,
+              backgroundColor: stacked ? 'transparent' : MENU.fill,
+              color: scoreColor,
+            }}
+          >
+            {sign}
+            {score}
+          </Text>
         </View>
-        <Text
-          style={{
-            fontSize: 10,
-            fontWeight: '800',
-            paddingHorizontal: 4,
-            borderRadius: 4,
-            backgroundColor: MENU.fill,
-            color: scoreColor,
-          }}
-        >
-          {sign}
-          {score}
-        </Text>
       </View>
       {faceUp ? (
         <View

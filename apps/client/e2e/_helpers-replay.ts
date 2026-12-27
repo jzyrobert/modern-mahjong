@@ -82,17 +82,17 @@ export async function stepReplayForward(page: Page, frames: number): Promise<voi
   }
 }
 
-/** Puts a two-hand replay in the library; resolves to its id. */
-export async function seedReplay(page: Page): Promise<string> {
+/** Seed a library replay. Most screenshots use the same two hands. */
+export async function seedReplay(page: Page, hands = 2): Promise<string> {
   await page.goto('/replays');
   await expect(page.getByRole('heading', { name: 'Replays' })).toBeVisible({ timeout: 20_000 });
-  return page.evaluate(() => {
+  return page.evaluate((hands) => {
     const build = (
       globalThis as {
         __MAHJONG_TEST_REPLAY_FIXTURE__?: (o: Record<string, unknown>) => string;
       }
     ).__MAHJONG_TEST_REPLAY_FIXTURE__;
     if (!build) throw new Error('replay fixture hatch missing');
-    return build({ seed: 5, hands: 2 });
-  });
+    return build({ seed: 5, hands });
+  }, hands);
 }

@@ -71,9 +71,9 @@ export function ReplayStatusPill({
         minHeight: h,
         flexDirection: 'row',
         alignItems: 'center',
-        gap: compact ? 8 : 10,
+        gap: dense ? 4 : compact ? 8 : 10,
         paddingLeft: dense ? 4 : 6,
-        paddingRight: dense ? 8 : compact ? 12 : 16,
+        paddingRight: dense ? 6 : compact ? 12 : 16,
         flexShrink: 1,
         minWidth: 0,
       }}
@@ -96,7 +96,11 @@ export function ReplayStatusPill({
           {WIND_GLYPH[prevailingWind]}
         </Text>
       </View>
-      <Text style={[MICRO, { color: MENU.text }]} numberOfLines={1}>
+      {/* Leave space for two-digit hands in wider system fonts at 320 px. */}
+      <Text
+        style={[MICRO, { color: MENU.text }, dense && { letterSpacing: 0, textTransform: 'none' }]}
+        numberOfLines={1}
+      >
         {r.hand(handNumber)}
       </Text>
       {compact ? null : (
@@ -268,7 +272,7 @@ export function ReplaySeatBadge({
       <>
         {dot}
         <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, minWidth: 0 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3, minWidth: 0 }}>
             <Text
               style={{
                 fontSize: 11,

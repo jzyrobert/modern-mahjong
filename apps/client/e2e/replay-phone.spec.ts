@@ -89,7 +89,7 @@ for (const [width, height] of [
   for (const renderer of ['classic', '3d'] as const)
     test(`every control of the ${renderer} player fits at ${width}x${height}`, async ({ page }) => {
       await page.setViewportSize({ width, height });
-      const id = await seedReplay(page);
+      const id = await seedReplay(page, width === 320 ? 12 : 2);
       await page.addInitScript((r) => {
         (globalThis as { __MAHJONG_TEST_RENDERER__?: string }).__MAHJONG_TEST_RENDERER__ = r;
       }, renderer);
@@ -130,13 +130,14 @@ for (const [width, height] of [
       const timeline = (await page.getByRole('slider', { name: 'Replay timeline' }).boundingBox())!;
       expect(timeline.width).toBeGreaterThan(70);
       if (width === 320) {
+        const status = '[data-testid="replay-status-pill"]';
+        expect(await cutTexts(page, status)).toEqual([]);
         if (renderer === 'classic') {
           const well = page.getByTestId('replay-discard-well');
           await expect(well).toBeInViewport({ ratio: 0.99 });
           expect((await well.boundingBox())!.height).toBeGreaterThanOrEqual(56);
           await expect(well.getByRole('img').first()).toBeInViewport({ ratio: 0.95 });
         } else {
-          expect(await cutTexts(page, '[data-testid="replay-status-pill"]')).toEqual([]);
           expect(await cutTexts(page, '[data-testid="replay-seat-strip"]')).toEqual([]);
           expect(await cutTexts(page, '[data-testid="replay-you-badge"]')).toEqual([]);
           // The score must stay inside the badge, clear of the POV controls.
@@ -156,6 +157,17 @@ for (const [width, height] of [
         await page.getByRole('slider', { name: 'Replay timeline' }).click({ trial: true });
         await page.getByTestId('replay-danger-close').click();
         await expect(page.getByTestId('replay-danger-overlay')).toBeHidden();
+        // A wider system font and a two-digit hand still need to fit beside all four controls.
+        await page.keyboard.press('End');
+        await expect(page.getByTestId('replay-status-pill')).toHaveAttribute(
+          'aria-label',
+          /^Hand 12,/,
+        );
+        for (const locale of ['en', 'zh-HK', 'zh-Hans'] as const) {
+          await setLocale(page, locale);
+          await expect(page.locator('html')).toHaveAttribute('lang', locale);
+          expect(await cutTexts(page, status), locale).toEqual([]);
+        }
       }
     });
 
