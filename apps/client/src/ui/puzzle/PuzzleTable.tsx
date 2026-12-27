@@ -159,7 +159,11 @@ export function TileRack(props: RackProps) {
           const best = answered && (props.kind === 'wait' ? props.expected : props.optimal).has(fk);
           const lifted = picked || best || (!answered && hover === key);
           const accent =
-            best && (!picker || picked) ? '#81efb6' : picked && answered ? '#ff9989' : MENU.goldHi;
+            best && (!picker || picked)
+              ? MENU.successHi
+              : picked && answered
+                ? MENU.redHi
+                : MENU.goldHi;
           const common = {
             disabled: answered,
             onPress: () => props.onPick(tile),
@@ -169,7 +173,11 @@ export function TileRack(props: RackProps) {
               borderRadius: tileWidth * TILE_CORNER_RADIUS_RATIO + 2,
               borderWidth: 2,
               borderColor: lifted || pressed ? accent : 'transparent',
-              boxShadow: lifted ? '0px 3px 13px rgba(235,185,90,0.58)' : undefined,
+              boxShadow: lifted
+                ? answered
+                  ? MENU.shadowSoft
+                  : '0px 3px 13px rgba(235,185,90,0.58)'
+                : undefined,
               opacity: picker && answered && !lifted ? 0.42 : 1,
               transform: [{ translateY: pressed ? -2 : lifted ? (picker ? -3 : -6) : 0 }],
               ...HOVER_TRANSITION,
@@ -223,9 +231,9 @@ export function AnswerButton({
   const compact = useWindowDimensions().width < 520;
   const [hover, setHover] = useState(false);
   const accent = best
-    ? '#81efb6'
+    ? MENU.successHi
     : picked
-      ? '#ff9989'
+      ? MENU.redHi
       : hover && !answered
         ? MENU.goldHi
         : MENU.hairline;

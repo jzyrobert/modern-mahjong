@@ -33,6 +33,8 @@ test.describe('Lobby mode cards', () => {
     await page.setViewportSize({ width: 412, height: 900 });
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Modern Mahjong' })).toBeVisible();
+    await expect(page.getByRole('contentinfo')).toBeVisible();
+    await expect(page.getByRole('main').getByRole('contentinfo')).toHaveCount(0);
 
     // Every visible row in the mobile lobby (two primary cards +
     // three secondary rows). `Practice vs bots` is a primary card

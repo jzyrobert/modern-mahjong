@@ -217,6 +217,7 @@ export function MobileLobby({
           contentContainerStyle={{ padding: 12, paddingBottom: 12, flexGrow: 1 }}
         >
           <View
+            role="banner"
             testID="lobby-header"
             style={{
               flexDirection: 'row',
@@ -356,9 +357,9 @@ export function MobileLobby({
             </Reveal>
             <Reveal index={4}>{replaysRow}</Reveal>
             {lobby ? <LobbyPreview lobby={lobby} matchCode={null} /> : null}
-            <Footer compact />
           </View>
         </Main>
+        <Footer compact />
       </ScrollView>
       {modals}
     </>
@@ -395,6 +396,7 @@ function AppBar({
     <View
       ref={occluder.ref}
       onLayout={occluder.onLayout}
+      role="banner"
       testID="lobby-app-bar"
       style={{
         flexDirection: 'row',

@@ -52,12 +52,16 @@ test.describe('Wave 18 features: /calculator deep links, Open in Calculator & Sc
     await expect(winResult.getByText(/自摸/).first()).toBeVisible();
     await expect(winResult.getByText(/三元牌/).first()).toBeVisible();
 
-    // Copy link button is enabled and responds cleanly when clicked.
+    // This is the allowed branch. The palette spec covers a rejected write.
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
     const copyLink = page.getByTestId('calculator-copy-link');
     await expect(copyLink).toBeVisible();
     await expect(copyLink).toBeEnabled();
     await copyLink.click();
     await expect(copyLink).toContainText(/copied/i);
+    const shared = new URL(await page.evaluate(() => navigator.clipboard.readText()));
+    expect(shared.pathname).toBe('/calculator');
+    expect(shared.searchParams.get('h')?.replace(/\s/g, '')).toBe('123m456p789sEEZZ+Z');
 
     expect(errors).toEqual([]);
   });
@@ -102,7 +106,7 @@ test.describe('Wave 18 features: /calculator deep links, Open in Calculator & Sc
     expect(errors).toEqual([]);
   });
 
-  test('ScoringRulesSheet: search ("三元" / "flush" / "一條龍") & Extended HK yaku toggle', async ({
+  test('ScoringRulesSheet: search ("三元" / "flush" / "一條龍") & Extended HK patterns toggle', async ({
     page,
   }) => {
     const errors: string[] = [];

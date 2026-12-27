@@ -1081,21 +1081,21 @@ function placeCentred(
   };
   const tops = new Set<number>([idealTop]);
   const lefts = new Set<number>([idealLeft]);
+  // Round away from the obstacle. Rounding inward by a fraction of a pixel
+  // incurs a clearance penalty and can send Done to the other side of the
+  // available space while a claimed tile moves into place.
+  for (const r of [...chrome, ...hard]) {
+    tops.add(Math.floor(r.top - CENTRE_CHROME_GAP - h));
+    tops.add(Math.ceil(r.top + r.height + CENTRE_CHROME_GAP));
+  }
   for (const r of chrome) {
-    // Clear of the control on either side …
-    tops.add(Math.round(r.top - CENTRE_CHROME_GAP - h));
-    tops.add(Math.round(r.top + r.height + CENTRE_CHROME_GAP));
-    lefts.add(Math.round(r.left - CENTRE_CHROME_GAP - width));
-    lefts.add(Math.round(r.left + r.width + CENTRE_CHROME_GAP));
-    // … or flush over it, covering it whole (the card paints solid).
+    lefts.add(Math.floor(r.left - CENTRE_CHROME_GAP - width));
+    lefts.add(Math.ceil(r.left + r.width + CENTRE_CHROME_GAP));
+    // Or cover a control whole (the card paints solid).
     tops.add(Math.round(r.top));
     tops.add(Math.round(r.top + r.height - h));
     lefts.add(Math.round(r.left));
     lefts.add(Math.round(r.left + r.width - width));
-  }
-  for (const r of hard) {
-    tops.add(Math.round(r.top - CENTRE_CHROME_GAP - h));
-    tops.add(Math.round(r.top + r.height + CENTRE_CHROME_GAP));
   }
   const usable = (set: Set<number>, ideal: number, lo: number, hi: number) =>
     [...set].filter((v) => v >= lo && v <= hi && Math.abs(v - ideal) <= MAX_CENTRE_SHIFT);

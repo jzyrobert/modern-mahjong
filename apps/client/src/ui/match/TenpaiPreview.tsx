@@ -24,6 +24,7 @@ import {
   getTenpaiGradePalette,
   resolveTenpaiCallout,
   summarizeTenpaiWaits,
+  waitLimitLabel,
 } from './tenpaiPreviewHelpers';
 import { formatWaitShapeBadge } from './waitShapeLabels';
 
@@ -114,6 +115,7 @@ export function TenpaiPreview({ open, onClose, state, seat }: TenpaiPreviewProps
             <View
               testID="tenpai-grade-badge"
               style={{
+                maxWidth: '100%',
                 paddingHorizontal: 10,
                 paddingVertical: 5,
                 borderRadius: 999,
@@ -123,7 +125,11 @@ export function TenpaiPreview({ open, onClose, state, seat }: TenpaiPreviewProps
               }}
             >
               <Text style={{ fontSize: 12, fontWeight: '800', color: gradePalette.color }}>
-                {formatTenpaiGradeBadge(tenpaiGrade, t)}
+                {formatTenpaiGradeBadge(
+                  tenpaiGrade,
+                  t,
+                  waitLimitLabel(entries, state.rules.faanMin, t),
+                )}
               </Text>
             </View>
           ) : null}
@@ -174,6 +180,7 @@ export function TenpaiPreview({ open, onClose, state, seat }: TenpaiPreviewProps
           {entries.map((entry) => {
             const dead = entry.remainingCopies === 0;
             const blocked = !entry.meetsFaanMin;
+            const limit = waitLimitLabel([entry], state.rules.faanMin, t);
             return (
               <View
                 key={faceKey(entry.face)}
@@ -210,14 +217,16 @@ export function TenpaiPreview({ open, onClose, state, seat }: TenpaiPreviewProps
                       style={{
                         fontSize: 11,
                         fontWeight: '800',
-                        color: dead ? '#eb8f80' : blocked ? '#f0b27a' : '#6dd19c',
+                        color: dead
+                          ? '#eb8f80'
+                          : blocked
+                            ? '#f0b27a'
+                            : limit
+                              ? MENU.goldHi
+                              : '#6dd19c',
                       }}
                     >
-                      {dead
-                        ? t.tenpaiDead
-                        : blocked
-                          ? m.belowMin(state.rules.faanMin)
-                          : t.tenpaiQualifies}
+                      {limit ?? t.tenpaiQualifies}
                     </Text>
                   </View>
                   <Text style={[TYPE.small, { color: G.text2 }]}>

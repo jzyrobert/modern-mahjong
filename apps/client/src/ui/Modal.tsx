@@ -1,5 +1,13 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Modal as RNModal, Text, useWindowDimensions, View } from 'react-native';
+import {
+  Animated,
+  Easing,
+  Platform,
+  Modal as RNModal,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../i18n';
 import { COLORS as SHARED_COLORS } from './colors';
@@ -167,6 +175,11 @@ export function Modal({
   if (open) lastShown.current = children;
   const { width, height } = useWindowDimensions();
   const onRequestClose = useDismissLayer(open, onClose);
+
+  // RN Web inserts its portal when the modal mounts, even when hidden.
+  // Mount glass sheets in opening order so a chooser added on rotation can't
+  // paint over its own form. Keep the portal until the exit animation ends.
+  if (Platform.OS === 'web' && glass && !visible) return null;
 
   // Glass bottom sheets stop at 78 % on portrait phones (`sheetLayout`);
   // the paper sheets of the classic shells keep their 90 %.

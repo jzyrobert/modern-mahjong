@@ -58,7 +58,7 @@ test.describe('Wave 19 features: /calculator decomposition & structure + /tiles 
     expect(errors).toEqual([]);
   });
 
-  test('/tiles scoring patterns search filters 三元 / 一條龍 & Extended HK yaku toggle', async ({
+  test('/tiles scoring patterns search filters 三元 / 一條龍 & Extended HK patterns toggle', async ({
     page,
   }) => {
     const errors: string[] = [];
@@ -77,6 +77,11 @@ test.describe('Wave 19 features: /calculator decomposition & structure + /tiles 
     const extendedToggle = page.getByTestId('tiles-scoring-extended-toggle');
     await expect(searchInput).toBeVisible();
     await expect(extendedToggle).toHaveAttribute('aria-checked', 'false');
+
+    await searchInput.fill('no matches for this');
+    await page.getByTestId('tiles-scoring-clear').click();
+    await expect(searchInput).toHaveValue('');
+    await expect(searchInput).toBeFocused();
 
     // Filter standard dragon patterns ("三元").
     await searchInput.fill('三元');

@@ -71,7 +71,7 @@ const EN = {
     passive: 'Often throws the tile it just drew, claims about half the time, never misses a win.',
     simple: 'Drops the most isolated tile.',
     heuristic: 'Minimises shanten + claims to improve.',
-    strong: 'Targets faan & yaku, counts live waits, defends & declares kongs.',
+    strong: 'Pursues scoring patterns, counts live waits, defends and declares kongs.',
   } as Record<SessionBotKind, string>,
   invite: 'Invite',
   inviteSameWifi: 'Invite · same Wi-Fi',
@@ -130,7 +130,7 @@ const EN = {
   >,
   payout: 'Payout',
   payoutMode: 'Payout mode',
-  payoutModes: { linear: 'Linear', 'hk-exponential': 'HK 2^faan' } satisfies Record<
+  payoutModes: { linear: 'Linear', 'hk-exponential': 'HK doubling' } satisfies Record<
     PayoutMode,
     string
   >,
@@ -141,7 +141,7 @@ const EN = {
   hideLengthAndPayout: 'Hide match length and payout options',
   payoutAndCap: 'Payout & faan cap',
   onlyHostRules: 'Only the lobby host can change rules.',
-  extendedYaku: 'Extended yaku',
+  extendedYaku: 'Extended HK patterns',
   on: 'ON',
   off: 'OFF',
   rulesSummary: (faan: number, seconds: number | null) =>
@@ -511,7 +511,7 @@ const ZH_HK: MatchMessages = {
   matchLengths: { endless: '不限局', east: '東風圈', full: '四風圈' },
   payout: '計分方式',
   payoutMode: '計分方式',
-  payoutModes: { linear: '線性', 'hk-exponential': '港式 2^番' },
+  payoutModes: { linear: '線性', 'hk-exponential': '港式每番加倍' },
   faanCap: '封頂番數',
   noCap: '不封頂',
   cap: (faan) => `${faan} 番封頂`,
@@ -851,7 +851,7 @@ const ZH_HANS: MatchMessages = {
   matchLengths: { endless: '不限局', east: '东风圈', full: '四风圈' },
   payout: '计分方式',
   payoutMode: '计分方式',
-  payoutModes: { linear: '线性', 'hk-exponential': '港式 2^番' },
+  payoutModes: { linear: '线性', 'hk-exponential': '港式每番翻倍' },
   faanCap: '封顶番数',
   noCap: '不封顶',
   cap: (faan) => `${faan} 番封顶`,

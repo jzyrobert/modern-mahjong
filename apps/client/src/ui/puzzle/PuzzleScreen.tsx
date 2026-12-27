@@ -193,7 +193,9 @@ export function PuzzleScreen({ initialMode, initialCategory }: PuzzleStart) {
                 alignSelf: 'center',
               }}
             >
-              <PuzzleModes dateKey={date} mode={mode} onChange={changeMode} />
+              <View role="banner" style={{ gap: compact ? 14 : 22 }}>
+                <PuzzleModes dateKey={date} mode={mode} onChange={changeMode} />
+              </View>
               <Main style={{ gap: compact ? 14 : 22 }}>
                 {drill ? (
                   <View testID="drill-category-picker" style={{ gap: 8 }}>

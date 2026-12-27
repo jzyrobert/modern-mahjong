@@ -10,6 +10,7 @@ import {
 import { useRef, useState } from 'react';
 import { Text, useWindowDimensions, View } from 'react-native';
 import { useI18n } from '../../i18n';
+import { tileName } from '../../i18n/tiles';
 import { buildCalculatorPathFromHand } from '../calculator/calculatorHelpers';
 import { formatWaitShapeBadge } from '../match/waitShapeLabels';
 import { GoldButton } from '../menu/MenuButtons';
@@ -117,10 +118,27 @@ export function WaitChallenge({
           onNext={onNext}
           calculatorPath={buildCalculatorPathFromHand({ concealed: puzzle.hand })}
         >
-          <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
-            {puzzle.waits.map((w) => (
-              <Tile key={faceKey(w)} tile={w} width={34} height={46} />
-            ))}
+          <View testID="puzzle-winning-waits" style={{ gap: 8 }}>
+            <Text style={TYPE.label}>{t.calcWaitsLabel}</Text>
+            <View style={{ flexDirection: 'row', gap: 12, flexWrap: 'wrap' }}>
+              {puzzle.waits.map((tile) => {
+                const key = faceKey(tile);
+                const missed = !selected.includes(key);
+                return (
+                  <View key={key} style={{ alignItems: 'center', gap: 4 }}>
+                    <View aria-hidden importantForAccessibility="no-hide-descendants">
+                      <Tile tile={tile} width={34} height={46} />
+                    </View>
+                    <Text style={[TYPE.small, { color: MENU.text }]}>{tileName(tile, locale)}</Text>
+                    {missed ? (
+                      <Text style={[TYPE.small, { color: MENU.goldHi }]}>
+                        {t.puzzleNotSelected}
+                      </Text>
+                    ) : null}
+                  </View>
+                );
+              })}
+            </View>
           </View>
         </PuzzleResult>
       ) : (

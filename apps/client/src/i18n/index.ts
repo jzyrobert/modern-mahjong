@@ -200,6 +200,7 @@ export interface MessageCatalog {
   puzzleRound: string;
   puzzleSeat: string;
   puzzleSelected: string;
+  puzzleNotSelected: string;
   puzzleTenpai: string;
   puzzleNext: string;
   puzzleDiscardNote: string;
@@ -370,10 +371,19 @@ export interface MessageCatalog {
   handCalculator: string;
   handCalculatorSubtitle: string;
   calcPresetsLabel: string;
+  calcExampleWaiting: string;
+  calcExampleDiscard: string;
+  calcScoringOptions: string;
+  calcJumpHand: string;
+  calcJumpResult: string;
+  calcJumpTiles: string;
+  calcJumpRules: string;
   calcNotationLabel: string;
   calcNotationPlaceholder: string;
   calcCopyNotation: string;
   calcCopied: string;
+  calcCopyFailed: string;
+  calcCopyManualLabel: string;
   calcClear: string;
   calcHandLabel: string;
   calcEmptyHandHint: string;
@@ -383,6 +393,8 @@ export interface MessageCatalog {
   calcRemoveTile: (tile: string) => string;
   calcRemoveWinningTile: (tile: string) => string;
   calcSelfDraw: string;
+  calcWinMethod: string;
+  calcEmptyResult: string;
   calcRon: string;
   calcSeatWind: string;
   calcPrevailingWind: string;
@@ -392,16 +404,26 @@ export interface MessageCatalog {
   calcFaanCap: string;
   calcNoFaanCap: string;
   calcPaletteLabel: string;
+  calcPaletteDisabledError: string;
+  calcPaletteDisabledFull: string;
   calcModeWin: string;
   calcModeWaiting: string;
   calcModeDiscard: string;
   calcShantenLabel: string;
   calcTenpaiLabel: string;
   calcWaitsLabel: string;
+  calcWaitShapeAlso: (shape: string) => string;
   calcBestDiscardsLabel: string;
   calcYakuTargetsLabel: string;
   calcMeetsMinFaan: string;
   calcBelowMinFaan: string;
+  tenpaiSelfDrawOnly: string;
+  tenpaiDiscardOnly: string;
+  tenpaiRestricted: string;
+  tenpaiMixedMethods: string;
+  calcShapeWaits: string;
+  calcWinningDraw: string;
+  calcWinningDrawHint: string;
   calcPayoutLabel: string;
   calcNoWaitsHint: string;
   calcUkeireUnit: string;
@@ -420,6 +442,7 @@ export interface MessageCatalog {
   tryInCalculator: string;
   scoringSearchPlaceholder: string;
   scoringSearchEmpty: string;
+  scoringClearSearch: string;
   scoringShowExtended: string;
   // Wave 19: Visual decomposition, Hand structure, Raw replay download, /tiles scoring search
   calcDecompositionTitle: string;
@@ -452,11 +475,11 @@ export interface MessageCatalog {
   compareUkeireCol: string;
   compareDangerCol: string;
   replaysImportJsonFile: string;
-  // Wave 22: Next-draw improvement probability & What-If discard explorer
+  // Wave 22: Chance to improvement probability & What-If discard explorer
   compareNextDrawLabel: string;
   calcNextDrawProbTitle: string;
   calcWhatIfDiscardPrefix: string;
-  calcLiveDrawsUnit: string;
+  calcLiveDrawsHint: string;
   calcImprovingDrawsLabel: string;
   calcWinDrawBadge: string;
   calcWhatIfHint: string;
@@ -588,8 +611,9 @@ const EN: MessageCatalog = {
   sameWifiNoAccounts: 'Same Wi-Fi · no accounts',
   lanIntro:
     'Host from this device and share the address and match code with friends on your Wi-Fi.',
-  lanIntroGuest: 'Enter the host’s address and match code. The host needs the Android app.',
-  lanOfflineHint: 'Works offline. No accounts. The match runs on the host’s phone.',
+  lanIntroGuest:
+    'Enter the host’s address and match code. To host in a browser, create an online match.',
+  lanOfflineHint: 'Works offline. No accounts. Use the same Wi-Fi as the host.',
   startingHost: 'Starting host…',
   lanNoAddress: 'No LAN address found — are you on Wi-Fi?',
   lanStartFailed: (reason) => `Couldn't start the embedded server: ${reason}`,
@@ -665,7 +689,7 @@ const EN: MessageCatalog = {
   statsDraws: 'Draws',
   statsStreak: 'Streak',
   statsHighestFaan: 'Highest faan',
-  statsYakuCollection: 'Yaku collection',
+  statsYakuCollection: 'Pattern collection',
   statsReset: 'Reset stats',
   statsResetLabel: 'Reset personal stats',
   statsResetConfirm: 'Confirm reset personal stats',
@@ -681,12 +705,12 @@ const EN: MessageCatalog = {
   guessMyMove: 'Guess my move',
   tenpaiPreviewTitle: 'Tenpai wait breakdown',
   matchSummaryTitle: 'Final standings',
-  extendedYakuLabel: 'Extended HK yaku',
+  extendedYakuLabel: 'Extended HK patterns',
   extendedYakuHint:
     'Adds Three Concealed Pungs (三暗刻), Pure Straight (一條龍), All Melded (全求人) & No Honors (無字).',
   practiceHints: 'Solo practice hints',
   practiceHintsHint:
-    'Show a live coaching tip with recommended discard, shanten, and live ukeire in solo matches only.',
+    'In solo matches, suggest a discard and show how many tiles could improve your hand.',
   practiceHintTitle: 'Practice coach',
   dismiss: 'Dismiss',
   rulePresetsLabel: 'Presets',
@@ -730,6 +754,7 @@ const EN: MessageCatalog = {
   puzzleRound: 'Round',
   puzzleSeat: 'Seat',
   puzzleSelected: 'selected',
+  puzzleNotSelected: 'Not selected',
   puzzleTenpai: 'Tenpai',
   puzzleNext: 'Next puzzle',
   puzzleDiscardNote: 'Keep shanten low and leave as many improving tiles as possible.',
@@ -743,7 +768,7 @@ const EN: MessageCatalog = {
     'Your hand is open already, so the kong costs nothing and draws one more tile that may win.',
   puzzleBestDiscardTitle: 'Best Discard (14 tiles)',
   puzzleBestDiscardSubtitle:
-    'Tap a tile to discard. Minimize shanten, then maximize live draws (ukeire).',
+    'Tap a tile to discard. Aim for a ready hand in the fewest steps, then keep the most ways to improve.',
   puzzleFindWaitsTitle: 'Find All Waits (13 tiles · Tenpai)',
   puzzleFindWaitsSubtitle:
     'This hand is ready (tenpai). Select every winning wait tile below, then check your answer.',
@@ -832,7 +857,7 @@ const EN: MessageCatalog = {
     'No open lobbies right now. Host your own from the Online card, or refresh in a moment.',
   browseNoHost: '(no host)',
   browsePlaying: 'PLAYING',
-  browseExtended: 'Ext. Yaku',
+  browseExtended: 'Extra patterns',
   browseSeats: ({ humans, bots, open, faanMin }) =>
     [
       `${humans} human${humans === 1 ? '' : 's'}`,
@@ -845,7 +870,7 @@ const EN: MessageCatalog = {
   podiumMatchSummary: 'Match Summary',
   statsSavedLocallyHint:
     'Saved locally on this device across solo, online, and LAN hands (tutorials excluded).',
-  statsConfirmErase: 'Erase all local stats & yaku progress?',
+  statsConfirmErase: 'Erase local stats and pattern progress?',
   cancel: 'Cancel',
   reset: 'Reset',
   tenpaiLeftSuffix: 'left',
@@ -874,7 +899,7 @@ const EN: MessageCatalog = {
   learnChapters: 'Chapters',
   learnTiles: 'Tiles',
   learnSummary: 'Summary',
-  learnBack: '‹ Back',
+  learnBack: '‹ Previous',
   learnContinue: 'Continue →',
   learnFinish: 'Finish →',
   learnContinueLabel: 'Continue',
@@ -912,43 +937,65 @@ const EN: MessageCatalog = {
   reviewAvgEfficiency: 'Avg draws to tenpai',
   reviewBiggestTurningPoint: 'Biggest turning point',
   handCalculator: 'Hand Calculator',
-  handCalculatorSubtitle: 'Build any 13- or 14-tile hand to inspect shanten, waits, and HK faan.',
+  handCalculatorSubtitle: 'Build a hand to see your waits, best discards and Hong Kong faan.',
   calcPresetsLabel: 'Quick examples',
+  calcExampleWaiting: 'Find waits',
+  calcExampleDiscard: 'Best discard',
+  calcScoringOptions: 'Scoring options',
+  calcJumpHand: 'Hand',
+  calcJumpResult: 'Result',
+  calcJumpTiles: 'Add tiles',
+  calcJumpRules: 'Scoring',
   calcNotationLabel: 'Hand notation',
   calcNotationPlaceholder: 'e.g. 123m 456p 789s EE ZZ or [123m]',
   calcCopyNotation: 'Copy notation',
   calcCopied: 'Copied!',
+  calcCopyFailed: 'Copy failed',
+  calcCopyManualLabel: 'Select the text below to copy it manually.',
   calcClear: 'Clear',
   calcHandLabel: 'Current hand',
-  calcEmptyHandHint:
-    'Tap tiles below, pick an example, or type notation like 123m 456p 789s EE ZZ.',
+  calcEmptyHandHint: 'Tap a tile, choose an example or type a hand like 123m 456p 789s EE ZZ.',
   calcTooManyTiles: 'A hand has at most 14 tiles (a kong counts as 3). Remove the extra ones.',
   calcTapToRemoveHint: 'Tap a concealed tile to remove it.',
   calcAddTile: (tile) => `Add ${tile}`,
   calcRemoveTile: (tile) => `Remove ${tile}`,
   calcRemoveWinningTile: (tile) => `Remove Win tile ${tile}`,
   calcSelfDraw: 'Self-draw',
-  calcRon: 'Ron',
+  calcWinMethod: 'Win method',
+  calcEmptyResult: 'Enter 13 tiles to see waits, or 14 to score a win or compare discards.',
+  calcRon: 'Discard win',
   calcSeatWind: 'Seat wind',
   calcPrevailingWind: 'Prevailing wind',
-  calcExtendedYaku: 'Extended HK yaku',
-  calcHkExponential: 'HK 2^faan',
+  calcExtendedYaku: 'Extended HK patterns',
+  calcHkExponential: 'HK doubling',
   calcFaanMin: 'Min faan',
   calcFaanCap: 'Faan cap',
   calcNoFaanCap: 'No cap',
   calcPaletteLabel: 'Tile palette (tap to add)',
+  calcPaletteDisabledError: 'Fix or clear the notation error to add tiles.',
+  calcPaletteDisabledFull: 'Hand is full (14/14). Remove a tile before adding another.',
   calcModeWin: 'Winning hand',
   calcModeWaiting: '13-tile hand',
-  calcModeDiscard: '14-tile non-winning',
+  calcModeDiscard: '14 tiles · Choose a discard',
   calcShantenLabel: 'Shanten',
   calcTenpaiLabel: 'Tenpai (0 shanten)',
   calcWaitsLabel: 'Winning waits',
-  calcBestDiscardsLabel: 'Top recommended discards',
-  calcYakuTargetsLabel: 'Yaku paths',
+  calcWaitShapeAlso: (shape) => `Also: ${shape}`,
+  calcBestDiscardsLabel: 'Recommended discards',
+  calcYakuTargetsLabel: 'Scoring paths',
   calcMeetsMinFaan: 'Meets min faan',
   calcBelowMinFaan: 'Below min faan',
+  tenpaiSelfDrawOnly: 'Self-draw only',
+  tenpaiDiscardOnly: 'Discard win only',
+  tenpaiRestricted: 'Only some qualify',
+  tenpaiMixedMethods: 'Win method varies',
+  calcShapeWaits: 'Waits',
+  calcWinningDraw: 'Self-draw odds',
+  calcWinningDrawHint:
+    'Only unseen copies that reach the minimum on a self-draw count towards these odds.',
   calcPayoutLabel: 'Winner payout',
-  calcNoWaitsHint: 'Not yet tenpai — keep building toward 0 shanten.',
+  calcNoWaitsHint:
+    'Shanten counts the steps to a ready hand. At 0, one more tile can complete your hand.',
   calcUkeireUnit: 'tiles',
   replaysFilterModeAll: 'All',
   replaysFilterModeOnline: 'Online',
@@ -964,7 +1011,8 @@ const EN: MessageCatalog = {
   tryInCalculator: 'Try in Calculator',
   scoringSearchPlaceholder: 'Search patterns (English, 中文, pinyin)…',
   scoringSearchEmpty: 'No scoring patterns match your search.',
-  scoringShowExtended: 'Extended HK yaku',
+  scoringClearSearch: 'Clear search',
+  scoringShowExtended: 'Extended HK patterns',
   calcDecompositionTitle: 'Grouped winning hand',
   calcGroupPair: 'Pair',
   calcSevenPairs: 'Seven pairs',
@@ -994,12 +1042,14 @@ const EN: MessageCatalog = {
   compareDangerCol: 'Danger',
   replaysImportJsonFile: 'Import .json file',
   compareNextDrawLabel: 'Next-draw improve',
-  calcNextDrawProbTitle: 'Next-draw probability',
-  calcWhatIfDiscardPrefix: 'If discarding',
-  calcLiveDrawsUnit: 'live unseen tiles',
+  calcNextDrawProbTitle: 'Next draw',
+  calcWhatIfDiscardPrefix: 'After discarding',
+  calcLiveDrawsHint:
+    'These odds count every unseen copy that would move your hand closer to winning.',
   calcImprovingDrawsLabel: 'Top improving draws',
   calcWinDrawBadge: 'Win',
-  calcWhatIfHint: 'Tap any discard above to simulate its next-draw odds.',
+  calcWhatIfHint:
+    'Shanten counts the steps to a ready hand. Select a discard to see which tiles help.',
   replaysImportEmptyError: 'Selected replay file is empty.',
   replaysImportTooLargeError: 'Replay file exceeds the 100 MB import limit.',
   scoreRuleExplainHint: 'Tap any pattern for its rule explanation.',
@@ -1122,8 +1172,8 @@ const ZH_HK: MessageCatalog = {
   sameWifi: '同一 Wi-Fi',
   sameWifiNoAccounts: '同一 Wi-Fi · 免註冊',
   lanIntro: '在這部裝置建立房間，將網址及房號分享給同一 Wi-Fi 的朋友。',
-  lanIntroGuest: '輸入房主的網址及房號即可加入。房主需使用 Android 應用程式。',
-  lanOfflineHint: '無需上網，免註冊。對局在房主的手機上運行。',
+  lanIntroGuest: '輸入房主的網址及房號即可加入。如想在瀏覽器開枱，請建立線上對局。',
+  lanOfflineHint: '請與房主連接同一 Wi-Fi，無需上網或註冊。',
   startingHost: '正在建立房間…',
   lanNoAddress: '找不到區域網位址，請檢查是否已連接 Wi-Fi。',
   lanStartFailed: (reason) => `未能啟動本機伺服器：${reason}`,
@@ -1206,7 +1256,7 @@ const ZH_HK: MessageCatalog = {
   dailyPuzzle: '每日一題',
   dailyPuzzleSubtitle: '每日練習捨牌與叫糊判斷',
   bestDiscardChallenge: '最佳捨牌',
-  findWaitsChallenge: '找出聽哪些牌',
+  findWaitsChallenge: '找出食糊牌',
   randomPractice: '隨機練習',
   replayReview: '對局覆盤',
   guessMyMove: '猜猜我會打邊隻',
@@ -1251,7 +1301,7 @@ const ZH_HK: MessageCatalog = {
   puzzleOptimalCall: '最佳選擇：',
   puzzleBestCall: '最佳選擇是',
   puzzleDiscard: '打出',
-  puzzleWait: '聽',
+  puzzleWait: '食糊牌',
   puzzleHonors: '字牌',
   puzzleLive: '隻有效進張',
   puzzleMin: '起糊',
@@ -1259,6 +1309,7 @@ const ZH_HK: MessageCatalog = {
   puzzleRound: '圈風',
   puzzleSeat: '門風',
   puzzleSelected: '已選',
+  puzzleNotSelected: '未選',
   puzzleTenpai: '叫糊',
   puzzleNext: '下一題',
   puzzleDiscardNote: '先減少向聽數，再保留最多有效進張。',
@@ -1270,7 +1321,7 @@ const ZH_HK: MessageCatalog = {
   puzzleClaimGang: '你已經有副露，開槓沒有損失，還可以多補一隻牌，有機會即時食糊。',
   puzzleBestDiscardTitle: '最佳捨牌（14 隻）',
   puzzleBestDiscardSubtitle: '點選你會打出的牌，以追求最少向聽數與最多有效進張。',
-  puzzleFindWaitsTitle: '找出聽哪些牌（13 隻 · 叫糊）',
+  puzzleFindWaitsTitle: '找出食糊牌（13 隻 · 叫糊）',
   puzzleFindWaitsSubtitle: '這手牌已叫糊，請於下方選出所有食糊牌後核對答案。',
   puzzleCheckWaits: '核對答案',
   puzzleNextRandom: '下一題隨機練習',
@@ -1425,40 +1476,61 @@ const ZH_HK: MessageCatalog = {
   handCalculator: '牌型計番機',
   handCalculatorSubtitle: '自由組合 13 或 14 隻牌，即時檢視向聽數、叫糊隻數與港式番數。',
   calcPresetsLabel: '快速範例',
+  calcExampleWaiting: '找出叫糊牌',
+  calcExampleDiscard: '最佳出牌',
+  calcScoringOptions: '計番設定',
+  calcJumpHand: '手牌',
+  calcJumpResult: '結果',
+  calcJumpTiles: '選牌',
+  calcJumpRules: '計番',
   calcNotationLabel: '牌型簡寫',
   calcNotationPlaceholder: '例：123m 456p 789s EE ZZ 或 [123m]',
   calcCopyNotation: '複製牌型',
   calcCopied: '已複製',
+  calcCopyFailed: '複製失敗',
+  calcCopyManualLabel: '無法自動複製，請手動選取複製：',
   calcClear: '清空',
   calcHandLabel: '目前手牌',
-  calcEmptyHandHint: '點選下方麻雀牌、選擇範例，或輸入如 123m 456p 789s EE ZZ。',
+  calcEmptyHandHint: '點選麻雀牌、選擇範例，或輸入如 123m 456p 789s EE ZZ。',
   calcTooManyTiles: '一手牌最多 14 隻（槓算 3 隻），請移除多出的牌。',
   calcTapToRemoveHint: '點一下手牌即可移除。',
   calcAddTile: (tile) => `加入一隻${tile}`,
   calcRemoveTile: (tile) => `移除一隻${tile}`,
   calcRemoveWinningTile: (tile) => `移除食糊牌：${tile}`,
   calcSelfDraw: '自摸',
+  calcWinMethod: '糊牌方式',
+  calcEmptyResult: '輸入 13 隻牌查看叫糊牌，或輸入 14 隻牌計番或比較出牌。',
   calcRon: '出沖',
   calcSeatWind: '門風',
   calcPrevailingWind: '圈風',
   calcExtendedYaku: '擴展港式番種',
-  calcHkExponential: '港式 2^番計分',
+  calcHkExponential: '港式每番加倍',
   calcFaanMin: '起糊番數',
   calcFaanCap: '封頂番數',
   calcNoFaanCap: '不封頂',
   calcPaletteLabel: '選牌盤（點選加入）',
+  calcPaletteDisabledError: '請先修正或清空牌型錯誤，再點選加牌。',
+  calcPaletteDisabledFull: '已達 14 隻上限，點一下手牌即可移除。',
   calcModeWin: '食糊牌型',
   calcModeWaiting: '13 隻手牌',
-  calcModeDiscard: '14 隻未食糊',
+  calcModeDiscard: '14 隻牌 · 選擇出牌',
   calcShantenLabel: '向聽數',
   calcTenpaiLabel: '叫糊（0 向聽）',
-  calcWaitsLabel: '叫糊隻數',
-  calcBestDiscardsLabel: '建議打牌',
+  calcWaitsLabel: '食糊牌',
+  calcWaitShapeAlso: (shape) => `亦可作：${shape}`,
+  calcBestDiscardsLabel: '建議出牌',
   calcYakuTargetsLabel: '可攻番種方向',
   calcMeetsMinFaan: '達起糊番數',
   calcBelowMinFaan: '未達起糊番數',
+  tenpaiSelfDrawOnly: '只可自摸',
+  tenpaiDiscardOnly: '只可食出沖',
+  tenpaiRestricted: '部分符合起糊',
+  tenpaiMixedMethods: '糊牌方式視乎牌面',
+  calcShapeWaits: '能完成牌型的牌',
+  calcWinningDraw: '自摸食糊機會',
+  calcWinningDrawHint: '此機會只計算自摸時能達到起糊番數的未見牌。',
   calcPayoutLabel: '勝方得分',
-  calcNoWaitsHint: '尚未叫糊 — 請繼續組牌至 0 向聽。',
+  calcNoWaitsHint: '向聽數表示距離叫糊還有幾步。0 向聽即已叫糊，只差一隻牌就可以完成牌型。',
   calcUkeireUnit: '隻進張',
   replaysFilterModeAll: '全部模式',
   replaysFilterModeOnline: '線上',
@@ -1474,6 +1546,7 @@ const ZH_HK: MessageCatalog = {
   tryInCalculator: '用計番機試算',
   scoringSearchPlaceholder: '搜尋番種（中文、英文、拼音）…',
   scoringSearchEmpty: '找不到符合條件的番種。',
+  scoringClearSearch: '清除搜尋',
   scoringShowExtended: '顯示擴展港式番種',
   calcDecompositionTitle: '食糊牌組拆解',
   calcGroupPair: '對子（眼）',
@@ -1506,10 +1579,10 @@ const ZH_HK: MessageCatalog = {
   compareNextDrawLabel: '下巡進張率',
   calcNextDrawProbTitle: '下巡進張機率',
   calcWhatIfDiscardPrefix: '若打出',
-  calcLiveDrawsUnit: '隻未現進張',
+  calcLiveDrawsHint: '機率按未現身的牌中，有幾多隻可以令手牌更接近食糊計算。',
   calcImprovingDrawsLabel: '主要有效進張',
   calcWinDrawBadge: '食糊',
-  calcWhatIfHint: '點選上方任意候選捨牌，即時模擬下巡進張機率。',
+  calcWhatIfHint: '向聽數表示距離叫糊還有幾步。選擇要打出的牌，查看下一巡的有效進張。',
   replaysImportEmptyError: '所選回放檔案為空。',
   replaysImportTooLargeError: '回放檔案超過 100 MB 匯入上限。',
   scoreRuleExplainHint: '點選任意番種可查看規則說明。',
@@ -1628,8 +1701,8 @@ const ZH_HANS: MessageCatalog = {
   sameWifi: '同一 Wi-Fi',
   sameWifiNoAccounts: '同一 Wi-Fi · 免注册',
   lanIntro: '在本机创建房间，将网址和房间号分享给同一 Wi-Fi 的好友。',
-  lanIntroGuest: '输入房主的网址和房间号即可加入。房主需使用 Android 应用。',
-  lanOfflineHint: '无需上网，免注册。对局在房主的手机上运行。',
+  lanIntroGuest: '输入房主的网址和房间号即可加入。如需在浏览器中开局，请在“联机对战”中创建房间。',
+  lanOfflineHint: '请与房主连接同一 Wi-Fi，无需上网或注册。',
   startingHost: '正在创建房间…',
   lanNoAddress: '找不到局域网地址，请检查是否已连接 Wi-Fi。',
   lanStartFailed: (reason) => `无法启动本机服务器：${reason}`,
@@ -1765,6 +1838,7 @@ const ZH_HANS: MessageCatalog = {
   puzzleRound: '圈风',
   puzzleSeat: '门风',
   puzzleSelected: '已选',
+  puzzleNotSelected: '未选',
   puzzleTenpai: '听牌',
   puzzleNext: '下一题',
   puzzleDiscardNote: '先减少向听数，再保留最多有效进张。',
@@ -1932,40 +2006,61 @@ const ZH_HANS: MessageCatalog = {
   handCalculator: '牌型计番器',
   handCalculatorSubtitle: '自由组合 13 或 14 张牌，实时查看向听数、听牌与港式番数。',
   calcPresetsLabel: '快速示例',
+  calcExampleWaiting: '找出听牌',
+  calcExampleDiscard: '最佳出牌',
+  calcScoringOptions: '计番设置',
+  calcJumpHand: '手牌',
+  calcJumpResult: '结果',
+  calcJumpTiles: '选牌',
+  calcJumpRules: '计番',
   calcNotationLabel: '牌型简写',
   calcNotationPlaceholder: '例：123m 456p 789s EE ZZ 或 [123m]',
   calcCopyNotation: '复制牌型',
   calcCopied: '已复制',
+  calcCopyFailed: '复制失败',
+  calcCopyManualLabel: '无法自动复制，请手动选取复制：',
   calcClear: '清空',
   calcHandLabel: '当前手牌',
-  calcEmptyHandHint: '点击下方麻将牌、选择示例，或输入如 123m 456p 789s EE ZZ。',
+  calcEmptyHandHint: '点击麻将牌、选择示例，或输入如 123m 456p 789s EE ZZ。',
   calcTooManyTiles: '一手牌最多 14 张（杠算 3 张），请移除多余的牌。',
   calcTapToRemoveHint: '点击暗牌可移除。',
   calcAddTile: (tile) => `加入一张${tile}`,
   calcRemoveTile: (tile) => `移除一张${tile}`,
   calcRemoveWinningTile: (tile) => `移除和牌张：${tile}`,
   calcSelfDraw: '自摸',
+  calcWinMethod: '和牌方式',
+  calcEmptyResult: '输入 13 张牌查看听牌，或输入 14 张牌计番或比较出牌。',
   calcRon: '点炮',
   calcSeatWind: '门风',
   calcPrevailingWind: '圈风',
   calcExtendedYaku: '扩展港式番种',
-  calcHkExponential: '港式 2^番计分',
+  calcHkExponential: '港式每番翻倍',
   calcFaanMin: '起和番数',
   calcFaanCap: '封顶番数',
   calcNoFaanCap: '不封顶',
   calcPaletteLabel: '选牌盘（点击加入）',
+  calcPaletteDisabledError: '请先修正或清空牌型错误，再点击加牌。',
+  calcPaletteDisabledFull: '已达 14 张上限，点击手牌即可移除。',
   calcModeWin: '和牌牌型',
   calcModeWaiting: '13 张手牌',
-  calcModeDiscard: '14 张未和牌',
+  calcModeDiscard: '14 张牌 · 选择出牌',
   calcShantenLabel: '向听数',
   calcTenpaiLabel: '听牌（0 向听）',
   calcWaitsLabel: '听牌列表',
-  calcBestDiscardsLabel: '推荐舍牌',
+  calcWaitShapeAlso: (shape) => `也可看作：${shape}`,
+  calcBestDiscardsLabel: '推荐出牌',
   calcYakuTargetsLabel: '目标番种',
   calcMeetsMinFaan: '达到起和番',
   calcBelowMinFaan: '未达起和番',
+  tenpaiSelfDrawOnly: '仅可自摸',
+  tenpaiDiscardOnly: '只能和他人打出的牌',
+  tenpaiRestricted: '部分符合起和',
+  tenpaiMixedMethods: '和牌方式视牌而定',
+  calcShapeWaits: '能完成牌型的牌',
+  calcWinningDraw: '自摸和牌概率',
+  calcWinningDrawHint: '此概率只计算自摸时能达到起和番数的未见牌。',
   calcPayoutLabel: '胜方得分',
-  calcNoWaitsHint: '尚未听牌 — 继续调整至 0 向听。',
+  calcNoWaitsHint: '向听数表示距离听牌还有几步。0 向听即已听牌，只差一张牌就可以完成牌型。',
   calcUkeireUnit: '张进张',
   replaysFilterModeAll: '全部模式',
   replaysFilterModeOnline: '联机',
@@ -1981,6 +2076,7 @@ const ZH_HANS: MessageCatalog = {
   tryInCalculator: '用计番器试算',
   scoringSearchPlaceholder: '搜索番种（中文、英文、拼音）…',
   scoringSearchEmpty: '未找到匹配的番种。',
+  scoringClearSearch: '清除搜索',
   scoringShowExtended: '显示扩展港式番种',
   calcDecompositionTitle: '和牌牌组拆解',
   calcGroupPair: '将牌（对子）',
@@ -2013,10 +2109,10 @@ const ZH_HANS: MessageCatalog = {
   compareNextDrawLabel: '下巡进张率',
   calcNextDrawProbTitle: '下巡进张概率',
   calcWhatIfDiscardPrefix: '若打出',
-  calcLiveDrawsUnit: '张未现进张',
+  calcLiveDrawsHint: '概率按未出现的牌中，有多少张能让手牌更接近和牌计算。',
   calcImprovingDrawsLabel: '主要有效进张',
   calcWinDrawBadge: '和牌',
-  calcWhatIfHint: '点击上方任意候选舍牌，实时模拟下巡进张概率。',
+  calcWhatIfHint: '向听数表示距离听牌还有几步。选择要打出的牌，查看下一巡的有效进张。',
   replaysImportEmptyError: '所选回放文件为空。',
   replaysImportTooLargeError: '回放文件超过 100 MB 导入上限。',
   scoreRuleExplainHint: '点击任意番种可查看规则说明。',

@@ -35,7 +35,7 @@ export function buildLobbyListUrl(host: string, filters?: LobbyListFilters): str
 }
 
 /**
- * Extract compact rule badges (`East`, `4-Wind`, `HK 2^faan`, `Ext. Yaku`)
+ * Extract compact rule badges (`East`, `4-Wind`, `HK doubling`, `Extra patterns`)
  * from a `LobbySummary`, reading top-level enriched metadata with fallback
  * to `lobby.rules`.
  */

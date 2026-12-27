@@ -354,6 +354,23 @@ describe('featherFor', () => {
 });
 
 describe('placeCaption', () => {
+  test('a fractional tile edge cannot move Done across the screen after claiming a peng', () => {
+    const tops = [489.875, 488.444, 489.875].map((top) => {
+      const p = placeCaption({
+        viewport: { width: 1280, height: 720 },
+        halo: null,
+        cardHeight: 260,
+        avoid: [
+          { left: 632, top: 101, width: 41, height: 31 },
+          { left: 629, top, width: 22, height: 30 },
+        ],
+      });
+      expect(p.top + 260 + CENTRE_CHROME_GAP).toBeLessThanOrEqual(top);
+      return p.top;
+    });
+    expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(2);
+  });
+
   test('no target → centred card inside the safe area', () => {
     const p = placeCaption({ viewport: phone, halo: null, cardHeight: 200 });
     expect(p.kind).toBe('center');

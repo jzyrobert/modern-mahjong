@@ -6,6 +6,7 @@ import {
   evaluateCustomHand,
   findScoringRule,
   parseHandNotation,
+  rankDiscards,
   SCORING_RULES,
   sameFace,
   suggestHandUpgrades,
@@ -165,6 +166,69 @@ describe('evaluateCustomHand — Hand Calculator / Scoring Sandbox', () => {
     expect(res.bestDiscards.map(tileLabel)).toEqual(best);
     expect(res.ranked[0]!.ukeire).toBe(live);
     expect(res.bestDiscardOutcome!.totalImprovingCopies).toBe(live);
+  });
+
+  it('counts the lower-ranked discards shown in the calculator without slowing down normal bot rankings', () => {
+    const { concealed } = mustParse('12789m377p55667sE');
+    const res = evaluateCustomHand({ concealed });
+    if (res.mode !== 'discard') throw new Error(`expected discard advice, got ${res.mode}`);
+    expect(res.ranked.slice(0, 4).map((r) => [tileLabel(r.tile), r.ukeire])).toEqual([
+      ['3p', 11],
+      ['E', 11],
+      ['6s', 47],
+      ['1m', 45],
+    ]);
+    const fast = rankDiscards({
+      hand: concealed,
+      yakuhai: { dealer: 0, seat: 0, prevailingWind: 'E' },
+    });
+    expect(fast[0]?.tile).toEqual(res.ranked[0]?.tile);
+    expect(fast.find((r) => tileLabel(r.tile) === '6s')?.ukeire).toBe(0);
+  });
+
+  it('counts the exposed set and visible tiles even when the faan minimum changes the top discard', () => {
+    const { concealed, melds } = mustParse('[345s]123m456p45s88p1p');
+    const visible = mustParse('3s6s').concealed;
+    const rows = (faanMin: 0 | 3) => {
+      const res = evaluateCustomHand({ concealed, melds, visible, rules: { faanMin } });
+      if (res.mode !== 'discard') throw new Error(`expected discard advice, got ${res.mode}`);
+      expect(res.bestDiscardOutcome?.totalImprovingCopies).toBe(res.ranked[0]?.ukeire);
+      return res.ranked.map((r) => [tileLabel(r.tile), r.ukeire]);
+    };
+    // 3s and 6s have only five copies left across both waits. This open
+    // hand cannot reach 3 faan on either of them.
+    expect(rows(0).slice(0, 3)).toEqual([
+      ['1p', 5],
+      ['4s', 26],
+      ['5s', 26],
+    ]);
+    const strict = rows(3);
+    expect(strict[0]).toEqual(['4s', 26]);
+    expect(strict.at(-1)).toEqual(['1p', 5]);
+  });
+
+  it('retains both scores even for ready discards demoted by the minimum', () => {
+    const after9p = (hand: string, faanMin: 0 | 3) => {
+      const { concealed, melds } = mustParse(hand);
+      const res = evaluateCustomHand({ concealed, melds, rules: { faanMin } });
+      if (res.mode !== 'discard') throw new Error(`expected discard advice, got ${res.mode}`);
+      return res.ranked.find((c) => tileLabel(c.tile) === '9p')?.waitBreakdown;
+    };
+    expect(after9p('123m456p789s45s88p9p', 0)).toBeUndefined();
+    expect(after9p('123m456p789s45s88p9p', 3)).toMatchObject([
+      { remainingCopies: 4, ronFaan: 2, tsumoFaan: 3, meetsFaanMin: true },
+      { remainingCopies: 4, ronFaan: 2, tsumoFaan: 3, meetsFaanMin: true },
+    ]);
+    expect(after9p('[789s][456p][123m]45mEE9p', 3)).toMatchObject([
+      { remainingCopies: 3, meetsFaanMin: false },
+      { remainingCopies: 4, meetsFaanMin: false },
+    ]);
+  });
+
+  it('reports both a middle wait and a pair wait on the same winning tile', () => {
+    const res = evaluateCustomHand({ concealed: mustParse('1234567892225m').concealed });
+    if (res.mode !== 'waiting') throw new Error(`expected waits, got ${res.mode}`);
+    expect(res.waitShape).toMatchObject({ kind: 'kanchan', alternates: ['tanki'] });
   });
 
   it('does not advise a tenpai that is worth less than the faan minimum', () => {

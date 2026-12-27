@@ -8,8 +8,8 @@ import {
   previousDateKey,
   usePuzzleStreak,
 } from '../../state/puzzle-streak';
-import { CheckIcon, ChevronLeftIcon, DiceIcon, TrophyIcon } from '../menu/icons';
-import { GlassButton } from '../menu/MenuButtons';
+import { BackButton } from '../menu/BackButton';
+import { CheckIcon, DiceIcon, TrophyIcon } from '../menu/icons';
 import { HOVER_TRANSITION, heading, MENU, TYPE, webStyle } from '../menu/theme';
 import { Tile } from '../Tile';
 import { useBackButton } from '../useGoBack';
@@ -34,8 +34,10 @@ export function PuzzleModes({
 }) {
   const { t, m, locale } = useI18n();
   const back = useBackButton();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const compact = width < 840;
+  const narrow = width < 640;
+  const landscape = compact && !narrow && height <= 480;
   const streak = usePuzzleStreak((s) => s.streak);
   const today = streak.lastSolvedDate === dateKey;
   const current =
@@ -62,14 +64,7 @@ export function PuzzleModes({
           flexWrap: 'wrap',
         }}
       >
-        <GlassButton
-          size="sm"
-          testID="puzzle-back-button"
-          icon={<ChevronLeftIcon size={12} color={MENU.text2} />}
-          onPress={back.onPress}
-        >
-          {back.label}
-        </GlassButton>
+        <BackButton testID="puzzle-back-button" {...back} />
         <View
           style={{
             flexDirection: 'row',
@@ -94,14 +89,18 @@ export function PuzzleModes({
       </View>
       <View
         pointerEvents="box-none"
-        style={{ alignItems: 'center', gap: 7, marginTop: compact ? -4 : -32 }}
+        style={{
+          alignItems: 'center',
+          gap: landscape ? 4 : 7,
+          marginTop: landscape ? -58 : compact ? -4 : -32,
+        }}
       >
         <View pointerEvents="none" style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           <View style={{ height: 1, width: 38, backgroundColor: MENU.goldEdge }} />
           <Text style={[TYPE.label, { color: MENU.goldHi }]}>{date}</Text>
           <View style={{ height: 1, width: 38, backgroundColor: MENU.goldEdge }} />
         </View>
-        <Text accessibilityRole="header" style={heading(compact ? 34 : 44)}>
+        <Text accessibilityRole="header" style={heading(landscape ? 28 : compact ? 34 : 44)}>
           {t.dailyPuzzle}
         </Text>
       </View>
@@ -152,6 +151,7 @@ export function PuzzleModes({
               key={id}
               id={id}
               compact={compact}
+              narrow={narrow}
               label={labels[id]}
               active={mode === id}
               solved={completed.includes(id)}
@@ -177,6 +177,7 @@ export function PuzzleModes({
               flexDirection: 'row',
               flexWrap: 'wrap',
               flexShrink: 1,
+              width: compact ? '100%' : undefined,
               justifyContent: 'center',
               gap: 4,
             }}
@@ -210,6 +211,7 @@ export function PuzzleModes({
 function Challenge({
   id,
   compact,
+  narrow,
   active,
   solved,
   label,
@@ -217,6 +219,7 @@ function Challenge({
 }: {
   id: DailyMode;
   compact: boolean;
+  narrow: boolean;
   active: boolean;
   solved: boolean;
   label: string;
@@ -236,11 +239,11 @@ function Challenge({
       onHoverOut={() => setHover(false)}
       style={({ pressed }) => ({
         flexGrow: 1,
-        flexBasis: compact ? '46%' : '22%',
+        flexBasis: narrow ? '46%' : '22%',
         flexDirection: 'row',
         alignItems: 'center',
         paddingHorizontal: compact ? 7 : 16,
-        paddingVertical: compact ? 12 : 20,
+        paddingVertical: compact ? 9 : 20,
         gap: compact ? 5 : 13,
         backgroundColor: active ? '#275945' : hover ? MENU.fillHi : '#182d26',
         borderRadius: 14,
@@ -310,8 +313,11 @@ export function ModeChip({
 }) {
   const [hover, setHover] = useState(false);
   const { t, m } = useI18n();
-  const compact = useWindowDimensions().width < 840;
+  const { width } = useWindowDimensions();
+  const compact = width < 840;
   const drill = count !== undefined;
+  // Three practice buttons, then two equal buttons, even with short Chinese labels.
+  const splitPractice = !drill && width < 560;
   return (
     <Pressable
       testID={testID}
@@ -323,8 +329,9 @@ export function ModeChip({
       onHoverIn={() => setHover(true)}
       onHoverOut={() => setHover(false)}
       style={({ pressed }) => ({
-        paddingHorizontal: 9,
-        minHeight: drill ? 44 : 34,
+        paddingHorizontal: splitPractice ? 5 : 9,
+        ...(splitPractice ? { flexBasis: '30%', flexGrow: 1 } : {}),
+        minHeight: 44,
         flexDirection: 'row',
         alignItems: 'center',
         gap: 6,
@@ -332,7 +339,7 @@ export function ModeChip({
         justifyContent: 'center',
         borderRadius: 8,
         borderWidth: 1,
-        borderColor: active ? MENU.gold : hover ? MENU.goldEdge : 'transparent',
+        borderColor: active ? MENU.gold : hover ? MENU.goldEdge : MENU.hairline,
         backgroundColor: active ? MENU.goldTint : pressed || hover ? MENU.fillHi : MENU.fill,
         ...HOVER_TRANSITION,
       })}
@@ -340,7 +347,12 @@ export function ModeChip({
       <Text
         style={[
           TYPE.small,
-          { flexShrink: 1, fontWeight: '600', color: active ? MENU.goldHi : MENU.text2 },
+          {
+            flexShrink: 1,
+            textAlign: 'center',
+            fontWeight: '600',
+            color: active ? MENU.goldHi : MENU.text2,
+          },
         ]}
       >
         {label}

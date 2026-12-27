@@ -564,7 +564,7 @@ export const scoringIntroLesson: Lesson = {
       caption: {
         title: LESSON_COMPLETE,
         body: {
-          en: "That's six common faan rules. The full HK scoring set is larger — the next lesson, Yaku gallery, walks through rarer big hands such as 大三元, 字一色 and 十三幺. For now, just being able to spot 平和 / 對對和 / 混一色 / 清一色 / 自摸 / 海底撈月 in your own hand puts you ahead of a casual table.",
+          en: "That's six common faan rules. The full HK scoring set is larger — the next lesson, Pattern gallery, walks through rarer big hands such as 大三元, 字一色 and 十三幺. For now, just being able to spot 平和 / 對對和 / 混一色 / 清一色 / 自摸 / 海底撈月 in your own hand puts you ahead of a casual table.",
           'zh-HK':
             '六個常見番種都看過了。香港麻雀的番種還有很多，下一課「大牌圖鑑」會看大三元、字一色、十三幺這些罕見的大牌。現在只要認得出平糊、對對糊、混一色、清一色、自摸和海底撈月，跟朋友打牌已經很夠用。',
           'zh-Hans':

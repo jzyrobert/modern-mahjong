@@ -9,8 +9,9 @@ import { matchUrlFor } from '../../net/join-info';
 import { useTransport } from '../../net/transport-context';
 import { useGame } from '../../state/game';
 import { Main } from '../Main';
+import { BackButton } from '../menu/BackButton';
 import { GlassSheet } from '../menu/GlassSheet';
-import { CheckIcon, ChevronLeftIcon } from '../menu/icons';
+import { CheckIcon } from '../menu/icons';
 import { GlassButton, GoldButton } from '../menu/MenuButtons';
 import { glass, HOVER_TRANSITION, heading, MENU, TYPE } from '../menu/theme';
 import { Tile } from '../Tile';
@@ -20,6 +21,7 @@ import { CourseChapters } from './CourseChapters';
 import { CourseDiagram } from './CourseDiagram';
 import { CourseFinish } from './CourseFinish';
 import { type CourseText, STEPS } from './course';
+import { computeCourseFinishProgress, formatCourseProgressHeadline } from './courseFinishHelpers';
 import { faceTile } from './faces';
 import { useCourseProgress } from './progress';
 import { ReadingColumn } from './ReadingColumn';
@@ -79,6 +81,9 @@ export function CourseScreen() {
   const [selectedByStep, setSelectedByStep] = useState<Record<string, number>>({});
   const [chaptersOpen, setChaptersOpen] = useState(false);
   const [showFinish, setShowFinish] = useState(false);
+  // A smooth feedback scroll can outlive a quick press of Continue. Give the
+  // next page its own scroll container so the old motion can't hide its title.
+  const pageKey = showFinish ? 'summary' : stepId;
 
   const mainScrollRef = useRef<ScrollView>(null);
   const practiceScrollRef = useRef<ScrollView>(null);
@@ -193,6 +198,13 @@ export function CourseScreen() {
   }, [transport]);
 
   const chapterNumber = useMemo(() => getChapterNumber(stepIndex), [stepIndex]);
+  const {
+    completedCount,
+    totalSteps,
+    pct: progressPct,
+    allComplete,
+  } = useMemo(() => computeCourseFinishProgress(completed), [completed]);
+  const progressText = formatCourseProgressHeadline(completedCount, totalSteps, locale);
 
   if (!step) return null;
 
@@ -201,13 +213,13 @@ export function CourseScreen() {
   const selectedChoice = hasSelection ? step.choices[selectedOption] : undefined;
   const isCorrect = hasSelection && selectedOption === step.correct;
 
-  const headerHeight = isDesktop ? 56 : isLandscape ? 44 : 52;
-  const footerHeight = isDesktop ? 64 : isLandscape ? 52 : 64;
-  const outerGutter = isDesktop ? 24 : 12;
-  const progressPct = showFinish ? 100 : Math.round(((stepIndex + 1) / STEPS.length) * 100);
+  const headerHeight = isDesktop ? 56 : isLandscape ? 54 : 52;
+  const footerHeight = isDesktop ? 64 : isLandscape ? 56 : 64;
+  const outerGutter = isDesktop ? 24 : isLandscape ? 16 : 12;
 
   const header = (
     <View
+      role="banner"
       style={{
         paddingTop: insets.top,
         backgroundColor: MENU.void0,
@@ -217,7 +229,8 @@ export function CourseScreen() {
     >
       <View
         style={{
-          height: headerHeight,
+          minHeight: headerHeight,
+          paddingVertical: isLandscape ? 4 : 0,
           width: '100%',
           maxWidth: isDesktop ? 1040 + outerGutter * 2 : undefined,
           alignSelf: 'center',
@@ -228,27 +241,11 @@ export function CourseScreen() {
           gap: 8,
         }}
       >
-        <Pressable
+        <BackButton
           onPress={handleBackToLobby}
-          accessibilityRole="button"
+          label={t.puzzleBackToLobby}
           accessibilityLabel={t.courseBackToLobby}
-          style={({ pressed }) => ({
-            minHeight: 44,
-            minWidth: 44,
-            paddingHorizontal: 8,
-            borderRadius: 10,
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 4,
-            backgroundColor: pressed ? MENU.fillHi : 'transparent',
-            ...HOVER_TRANSITION,
-          })}
-        >
-          <ChevronLeftIcon size={12} color={MENU.text} />
-          <Text style={[TYPE.sans, { fontSize: 14, fontWeight: '600', color: MENU.text }]}>
-            {t.puzzleBackToLobby}
-          </Text>
-        </Pressable>
+        />
 
         {!isDesktop ? (
           <Pressable
@@ -281,7 +278,8 @@ export function CourseScreen() {
           testID="course-tiles"
           onPress={handleOpenTiles}
           accessibilityRole="button"
-          accessibilityLabel={t.tileReference}
+          accessibilityLabel={isDesktop ? t.tileReference : t.learnTiles}
+          accessibilityHint={isDesktop ? undefined : t.tileReference}
           style={({ pressed }) => ({
             minHeight: 44,
             minWidth: 44,
@@ -294,7 +292,7 @@ export function CourseScreen() {
           })}
         >
           <Text style={[TYPE.sans, { fontSize: 14, fontWeight: '600', color: MENU.gold }]}>
-            {t.learnTiles}
+            {isDesktop ? t.tileReference : t.learnTiles}
           </Text>
         </Pressable>
       </View>
@@ -312,6 +310,19 @@ export function CourseScreen() {
         }}
       >
         <View
+          testID="course-progress"
+          accessibilityRole="progressbar"
+          accessibilityLabel={t.learnBeginnerCourse}
+          accessibilityValue={{
+            min: 0,
+            max: totalSteps,
+            now: completedCount,
+            text: progressText,
+          }}
+          aria-valuemin={0}
+          aria-valuemax={totalSteps}
+          aria-valuenow={completedCount}
+          aria-valuetext={progressText}
           style={{
             flex: 1,
             height: 4,
@@ -321,20 +332,24 @@ export function CourseScreen() {
           }}
         >
           <View
+            testID="course-progress-fill"
             style={{
               height: '100%',
               width: `${progressPct}%`,
-              backgroundColor: MENU.gold,
+              backgroundColor: allComplete ? MENU.success : MENU.gold,
               borderRadius: 999,
             }}
           />
         </View>
-        <Text style={[TYPE.small, { color: MENU.text2, fontWeight: '600' }]}>
+        <Text
+          testID="course-step-indicator"
+          style={[TYPE.small, { color: MENU.text2, fontWeight: '600' }]}
+        >
           {showFinish
-            ? t.learnSummary
+            ? `${t.learnSummary} · ${completedCount}/${totalSteps}`
             : locale === 'en'
-              ? `Step ${stepIndex + 1} of ${STEPS.length}`
-              : `${stepIndex + 1} / ${STEPS.length}`}
+              ? `Step ${stepIndex + 1} of ${totalSteps}`
+              : `${stepIndex + 1} / ${totalSteps}`}
         </Text>
       </View>
     </View>
@@ -524,7 +539,7 @@ export function CourseScreen() {
                   {
                     fontSize: 13,
                     fontWeight: '700',
-                    color: isCorrect ? '#6BCD93' : MENU.gold,
+                    color: isCorrect ? MENU.successHi : MENU.gold,
                   },
                 ]}
               >
@@ -546,12 +561,13 @@ export function CourseScreen() {
         backgroundColor: MENU.void0,
         borderTopWidth: 1,
         borderTopColor: MENU.hairlineSoft,
-        paddingBottom: insets.bottom,
+        paddingBottom: Math.max(insets.bottom, isLandscape ? 4 : 0),
       }}
     >
       <View
         style={{
-          height: footerHeight,
+          minHeight: footerHeight,
+          paddingVertical: isLandscape ? 4 : 0,
           width: '100%',
           maxWidth: isDesktop ? 1040 + outerGutter * 2 : undefined,
           alignSelf: 'center',
@@ -661,6 +677,7 @@ export function CourseScreen() {
             </View>
 
             <ScrollView
+              key={pageKey}
               ref={mainScrollRef}
               style={{ flex: 1, maxWidth: 720 }}
               contentContainerStyle={{ gap: 24, paddingBottom: 24 }}
@@ -687,6 +704,7 @@ export function CourseScreen() {
             </ScrollView>
           ) : (
             <View
+              key={pageKey}
               style={{
                 flex: 1,
                 flexDirection: 'row',
@@ -709,6 +727,7 @@ export function CourseScreen() {
           )
         ) : (
           <ScrollView
+            key={pageKey}
             ref={mainScrollRef}
             style={{ flex: 1 }}
             contentContainerStyle={{
