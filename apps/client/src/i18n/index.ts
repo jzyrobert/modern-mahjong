@@ -988,8 +988,8 @@ const EN: MessageCatalog = {
   tenpaiDiscardOnly: 'Discard win only',
   tenpaiRestricted: 'Only some qualify',
   tenpaiMixedMethods: 'Win method varies',
-  calcShapeWaits: 'Tiles that complete the hand',
-  calcWinningDraw: 'Winning self-draw',
+  calcShapeWaits: 'Waits',
+  calcWinningDraw: 'Self-draw odds',
   calcWinningDrawHint:
     'Only unseen copies that reach the minimum on a self-draw count towards these odds.',
   calcPayoutLabel: 'Winner payout',

@@ -1067,7 +1067,14 @@ export function CalculatorScreen() {
                 }}
               >
                 <View
-                  style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}
+                  style={{
+                    flexDirection: 'row',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    maxWidth: '100%',
+                    minWidth: 0,
+                    gap: 6,
+                  }}
                 >
                   <Text style={TYPE.label}>
                     {scoredWaits ? t.calcWinningDraw : t.calcNextDrawProbTitle}

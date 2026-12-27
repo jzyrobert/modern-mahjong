@@ -24,6 +24,7 @@ test('calculator separates shape, self-draw and discard eligibility at three faa
   await notation.fill('[789s][456p][123m]45mEE9p');
   await page.getByRole('radio', { name: /Below min faan/ }).click();
   await expect(odds).toContainText('0.0% · 0/122');
+  expect(await odds.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await expect(odds.getByText('Win', { exact: true })).toHaveCount(0);
   await expect(odds.getByText(/left · Below min faan/)).toHaveCount(2);
   for (const card of await odds.getByTestId(/^scoring-wait-/).all()) {
