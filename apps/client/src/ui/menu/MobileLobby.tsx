@@ -357,9 +357,9 @@ export function MobileLobby({
             </Reveal>
             <Reveal index={4}>{replaysRow}</Reveal>
             {lobby ? <LobbyPreview lobby={lobby} matchCode={null} /> : null}
-            <Footer compact />
           </View>
         </Main>
+        <Footer compact />
       </ScrollView>
       {modals}
     </>
