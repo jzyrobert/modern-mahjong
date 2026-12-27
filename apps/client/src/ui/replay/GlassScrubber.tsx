@@ -68,7 +68,9 @@ export function GlassScrubber({
   const { width } = useWindowDimensions();
   // All of it on one short line: narrower controls leave the timeline its width.
   const narrow = compact && layout === 'row' && width < 960;
-  const controls = <TransportGroup compact={compact} narrow={narrow} />;
+  const controls = (
+    <TransportGroup compact={compact} narrow={narrow || (layout === 'stack' && width < 350)} />
+  );
   const timeline = (showResult: boolean, dense = compact) => (
     <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
       {showMistakes ? (
@@ -515,9 +517,11 @@ function TransportButton({
 
 // ─── Segmented pickers ──────────────────────────────────────────────
 
-function Segmented({ children }: { children: ReactNode }) {
+function Segmented({ children, label }: { children: ReactNode; label: string }) {
   return (
     <View
+      accessibilityRole="radiogroup"
+      accessibilityLabel={label}
       style={{
         ...glass({ radius: 999, quiet: true }),
         flexDirection: 'row',
@@ -547,10 +551,10 @@ function Segment({
   return (
     <Pressable
       onPress={onPress}
-      accessibilityRole="button"
+      accessibilityRole="radio"
       accessibilityLabel={label}
-      accessibilityState={{ selected: active }}
-      aria-pressed={active}
+      accessibilityState={{ checked: active }}
+      aria-checked={active}
       style={({ pressed }) => ({
         minWidth: narrow ? 24 : 30,
         height: 32,
@@ -584,7 +588,7 @@ function SpeedPicker({
 }) {
   const { r } = useI18n();
   return (
-    <Segmented>
+    <Segmented label={r.playbackSpeed}>
       {SPEEDS.map((s) => (
         <Segment
           key={s}
@@ -628,7 +632,7 @@ function PovPicker({
 }) {
   const { r } = useI18n();
   return (
-    <Segmented>
+    <Segmented label={r.pointOfView}>
       {POVS.map((p) => {
         const active = pov === p;
         return (

@@ -26,6 +26,45 @@ function addDialog(): HTMLElement {
 }
 
 describe('enterDialog', () => {
+  it('isolates the active portal even when the older one finishes closing first', () => {
+    const root = document.createElement('main');
+    root.id = 'root';
+    root.append(byId('opener'));
+    document.body.prepend(root);
+    byId('opener').focus();
+    const menu = byId('menu');
+    const leaveMenu = enterDialog(menu);
+    expect(root.hasAttribute('inert')).toBe(true);
+    expect(menu.hasAttribute('inert')).toBe(false);
+
+    const settings = addDialog();
+    const leaveSettings = enterDialog(settings);
+    expect(menu.hasAttribute('inert')).toBe(true);
+    expect(settings.hasAttribute('inert')).toBe(false);
+    menu.remove();
+    leaveMenu();
+    expect(root.hasAttribute('inert')).toBe(true);
+    settings.remove();
+    leaveSettings();
+    expect(root.hasAttribute('inert')).toBe(false);
+    expect(focusedId()).toBe('opener');
+  });
+
+  it('leaves a previously inert root alone and reactivates a revealed dialog', () => {
+    document.body.insertAdjacentHTML('afterbegin', '<main id="root" inert></main>');
+    const menu = byId('menu');
+    const leaveMenu = enterDialog(menu);
+    const inner = addDialog();
+    const leaveInner = enterDialog(inner);
+    expect(menu.hasAttribute('inert')).toBe(true);
+    inner.remove();
+    leaveInner();
+    expect(menu.hasAttribute('inert')).toBe(false);
+    menu.remove();
+    leaveMenu();
+    expect(byId('root').hasAttribute('inert')).toBe(true);
+  });
+
   it('focuses the first control, and the opener once the dialog is gone', () => {
     byId('opener').focus();
     const leave = enterDialog(byId('menu'));

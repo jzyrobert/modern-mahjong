@@ -1,6 +1,6 @@
 import * as Clipboard from 'expo-clipboard';
-import { useState } from 'react';
-import { Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { useRef, useState } from 'react';
+import { ScrollView, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { errorText } from '../../i18n/errors';
 import { tryImportRecord } from '../../replay/exportImport';
@@ -29,19 +29,25 @@ export function ReplayImportModal({ open, onClose, onImported }: ReplayImportMod
   const [focused, setFocused] = useState(false);
   const { t, r, locale } = useI18n();
   const replayQuota = useGame((s) => s.settings.replayQuota);
-  const narrow = useWindowDimensions().width < 400;
+  const short = useWindowDimensions().height < 460;
+  const request = useRef(0);
+  const input = useRef<TextInput>(null);
   const filePickerAvailable = canPickLocalReplayFile();
 
   const onPasteFromClipboard = async () => {
-    try {
-      const fromClip = await Clipboard.getStringAsync();
-      if (fromClip) setText(fromClip);
-    } catch (e) {
-      setError(r.clipboardFailed((e as Error).message));
+    const id = ++request.current;
+    setError(null);
+    const value = await Clipboard.getStringAsync().catch(() => '');
+    if (id !== request.current) return;
+    if (value.trim()) setText(value);
+    else {
+      setError(r.clipboardFailed);
+      input.current?.focus();
     }
   };
 
   const onPickJsonFile = async () => {
+    request.current++;
     setError(null);
     const result = await pickLocalReplayJsonFile(replayQuota, {
       emptyError: t.replaysImportEmptyError,
@@ -59,6 +65,7 @@ export function ReplayImportModal({ open, onClose, onImported }: ReplayImportMod
   };
 
   const onImport = () => {
+    request.current++;
     setError(null);
     const result = tryImportRecord(text, replayQuota, t.replaysImportCorruptCompactError);
     if (result.kind === 'ok') {
@@ -70,6 +77,7 @@ export function ReplayImportModal({ open, onClose, onImported }: ReplayImportMod
   };
 
   const onCancel = () => {
+    request.current++;
     setText('');
     setError(null);
     onClose();
@@ -77,13 +85,22 @@ export function ReplayImportModal({ open, onClose, onImported }: ReplayImportMod
 
   return (
     <GlassSheet open={open} title={r.importTitle} onClose={onCancel} maxWidth={560}>
-      <View style={{ padding: 16, gap: 12 }}>
+      <ScrollView
+        style={{ flexShrink: 1, minHeight: 0 }}
+        contentContainerStyle={{ padding: 16, gap: 12 }}
+        keyboardShouldPersistTaps="handled"
+      >
         <Text style={TYPE.body}>{r.importBody}</Text>
         <TextInput
           value={text}
-          onChangeText={setText}
+          ref={input}
+          onChangeText={(value) => {
+            request.current++;
+            setError(null);
+            setText(value);
+          }}
           multiline
-          numberOfLines={6}
+          numberOfLines={short ? 3 : 6}
           placeholder='{"header":{...},"frames":[...],"bookmarks":[...]}'
           placeholderTextColor={MENU.text3}
           accessibilityLabel={r.pasteJson}
@@ -97,9 +114,9 @@ export function ReplayImportModal({ open, onClose, onImported }: ReplayImportMod
             backgroundColor: MENU.fill,
             color: MENU.text,
             ...TYPE.mono,
-            fontSize: 11,
+            fontSize: 13,
             lineHeight: 16,
-            minHeight: 140,
+            minHeight: short ? 80 : 140,
             textAlignVertical: 'top',
           }}
         />
@@ -119,40 +136,45 @@ export function ReplayImportModal({ open, onClose, onImported }: ReplayImportMod
             </Text>
           </View>
         ) : null}
-        {/* Narrow phones: the paste chip takes its own row so Cancel +
-            the gold Import stay together on the last line (a wrapped row
-            orphaned Import under the other two at 360 px). */}
-        <View
-          style={{
-            flexDirection: narrow ? 'column' : 'row',
-            gap: 8,
-            alignItems: narrow ? 'stretch' : 'center',
-          }}
-        >
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            <GlassButton size="sm" onPress={onPasteFromClipboard}>
-              {r.pasteFromClipboard}
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          <GlassButton size="sm" style={{ minHeight: 44 }} onPress={onPasteFromClipboard}>
+            {r.pasteFromClipboard}
+          </GlassButton>
+          {filePickerAvailable ? (
+            <GlassButton
+              size="sm"
+              testID="import-local-replay-file"
+              style={{ minHeight: 44 }}
+              onPress={() => void onPickJsonFile()}
+            >
+              {t.replaysImportJsonFile}
             </GlassButton>
-            {filePickerAvailable ? (
-              <GlassButton
-                size="sm"
-                testID="import-local-replay-file"
-                onPress={() => void onPickJsonFile()}
-              >
-                {t.replaysImportJsonFile}
-              </GlassButton>
-            ) : null}
-          </View>
-          {narrow ? null : <View style={{ flex: 1 }} />}
-          <View style={{ flexDirection: 'row', gap: 8, justifyContent: 'flex-end' }}>
-            <GlassButton size="sm" onPress={onCancel}>
-              {t.cancel}
-            </GlassButton>
-            <GoldButton size="sm" onPress={onImport} disabled={text.trim().length === 0}>
-              {r.import}
-            </GoldButton>
-          </View>
+          ) : null}
         </View>
+      </ScrollView>
+      <View
+        style={{
+          flexShrink: 0,
+          borderTopWidth: 1,
+          borderColor: MENU.hairlineSoft,
+          paddingHorizontal: 16,
+          paddingVertical: short ? 8 : 12,
+          flexDirection: 'row',
+          gap: 8,
+          justifyContent: 'flex-end',
+        }}
+      >
+        <GlassButton size="sm" style={{ minHeight: 44 }} onPress={onCancel}>
+          {t.cancel}
+        </GlassButton>
+        <GoldButton
+          size="sm"
+          style={{ minHeight: 44 }}
+          onPress={onImport}
+          disabled={text.trim().length === 0}
+        >
+          {r.import}
+        </GoldButton>
       </View>
     </GlassSheet>
   );

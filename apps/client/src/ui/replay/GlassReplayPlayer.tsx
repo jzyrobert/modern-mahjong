@@ -1,15 +1,12 @@
 import { SEATS, type Seat, seatWindFor, tileId } from '@mahjong/game-logic';
-import { Component, type ErrorInfo, type ReactNode, useEffect, useMemo, useState } from 'react';
+import { Component, type ErrorInfo, type ReactNode, useMemo, useState } from 'react';
 import { Platform, Pressable, Text, useWindowDimensions, View, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
-import { resolveServerHost } from '../../net/server-host';
-import { deriveBookmarks } from '../../replay/bookmarks';
-import { parseShareParam, triggerRawReplayDownload } from '../../replay/cloud';
-import { canDownloadLocalReplay, downloadLocalReplayJson } from '../../replay/exportFile';
 import { usePlayback } from '../../replay/playback';
 import { ReplayTable3D, replayHudLayout } from '../../three/entry';
 import { type Position, SEAT_COLOR } from '../match/seatColor';
+import { BackButton } from '../menu/BackButton';
 import { GlassCard } from '../menu/GlassCard';
 import { ChevronLeftIcon, TrophyIcon } from '../menu/icons';
 import { MENU, TYPE, webStyle } from '../menu/theme';
@@ -19,7 +16,6 @@ import { playerName } from './events';
 import { GlassScrubber } from './GlassScrubber';
 import {
   ChromeIconButton,
-  ChromeToast,
   EventsRail,
   EventTicker,
   MICRO,
@@ -32,7 +28,7 @@ import { ShieldIcon } from './icons';
 import { ReplayAnalysisPanel } from './ReplayAnalysisPanel';
 import { ReplayAnnouncer } from './ReplayAnnouncer';
 import { ReplayDangerCard } from './ReplayDangerCard';
-import { ReplayFileActions } from './ReplayFileActions';
+import { ReplayFileActions, type ReplayPlayerActions } from './ReplayFileActions';
 import { positionMapFor, povSeat } from './seats';
 import { useDecisions } from './useDecisions';
 import { useReplayKeys } from './useReplayKeys';
@@ -58,17 +54,6 @@ import { useReplayKeys } from './useReplayKeys';
  * The page behind is `LobbyBackdrop scene={false}` (the route paints
  * it), so a WebGL failure falls back to a glass card over the void.
  */
-export interface ReplayPlayerActions {
-  onBack: () => void;
-  onExport: () => void;
-  onShare?: (() => void) | undefined;
-  /** Copy a replay that is not in the library into it. */
-  onSave?: (() => void) | undefined;
-  onDownloadRaw?: (() => void) | undefined;
-  onDelete?: (() => void) | undefined;
-  exportLabel: string | null;
-}
-
 export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions | undefined }) {
   const playback = usePlayback();
   const { state, shownSeats, header, pov, cursor, totalFrames, events } = playback;
@@ -96,27 +81,6 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
   const [tableFailed, setTableFailed] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [dangerOpen, setDangerOpen] = useState(false);
-  const currentSearch =
-    Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.search : '';
-  const sharedReplayId = useMemo(() => parseShareParam(currentSearch), [currentSearch]);
-  const handleDownloadRaw =
-    actions?.onDownloadRaw ??
-    (sharedReplayId
-      ? () => {
-          triggerRawReplayDownload(resolveServerHost(), sharedReplayId);
-        }
-      : undefined);
-  const handleDownloadLocal =
-    !handleDownloadRaw && canDownloadLocalReplay()
-      ? () => {
-          downloadLocalReplayJson({
-            header: playback.header,
-            frames: [...playback.rawFrames],
-            bookmarks: deriveBookmarks(playback.rawFrames, playback.header.players),
-          });
-        }
-      : undefined;
-
   const me = povSeat(pov, header.localSeat);
   const meShown = shownSeats.includes(me);
   const positions = useMemo(() => positionMapFor(pov, header.localSeat), [pov, header.localSeat]);
@@ -246,38 +210,19 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
         testID="replay-review"
       />
       {actions ? (
-        <>
-          <ChromeIconButton
-            label={r.backLink}
-            icon={<ChevronLeftIcon size={12} color={MENU.text2} />}
-            onPress={actions.onBack}
-            size={buttonSize}
-            testID="replay-back"
-          />
-          <ReplayFileActions
-            onExport={actions.onExport}
-            onDownload={handleDownloadRaw ?? handleDownloadLocal}
-            cloudDownload={handleDownloadRaw !== undefined}
-            onShare={actions.onShare}
-            onSave={actions.onSave}
-            onDelete={actions.onDelete}
-            buttonSize={buttonSize}
-            collapsed={iconsOnly}
-          />
-        </>
+        <ReplayFileActions {...actions} buttonSize={buttonSize} collapsed={iconsOnly} />
       ) : null}
     </>
   );
 
-  // Always mounted: a screen reader does not read a live region that appears with its text.
-  const toast = (
-    <View accessibilityLiveRegion="polite" style={{ flexShrink: 1, minWidth: 0 }}>
-      {actions?.exportLabel ? <ChromeToast>{actions.exportLabel}</ChromeToast> : null}
-    </View>
-  );
-
   const youBadge = (
-    <ReplaySeatBadge {...badgeFor(me)} fluid dense={dense} testID="replay-you-badge" />
+    <ReplaySeatBadge
+      {...badgeFor(me)}
+      fluid
+      dense={dense}
+      stacked={portrait && width <= 360}
+      testID="replay-you-badge"
+    />
   );
 
   return (
@@ -307,10 +252,28 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
           minHeight: chrome.chromeH,
           flexDirection: 'row',
           alignItems: 'center',
-          gap: 8,
+          gap: portrait && width < 360 ? 4 : 8,
           zIndex: 5,
         }}
       >
+        {actions ? (
+          compact && (landscape || width < 480) ? (
+            <ChromeIconButton
+              label={r.backLink}
+              icon={<ChevronLeftIcon size={16} color={MENU.text} />}
+              onPress={actions.onBack}
+              size={buttonSize}
+              testID="replay-back"
+            />
+          ) : (
+            <BackButton
+              label={r.library}
+              accessibilityLabel={r.backLink}
+              onPress={actions.onBack}
+              testID="replay-back"
+            />
+          )
+        ) : null}
         <ReplayStatusPill
           prevailingWind={state.prevailingWind}
           handNumber={handNumber}
@@ -318,29 +281,13 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
           totalFrames={totalFrames}
           wallCount={state.wall.length}
           compact={compact}
-          dense={landscape}
+          dense={landscape || (portrait && width < 360)}
           showCounter={!portrait}
           dealt={state.phase !== 'waiting'}
         />
         <View style={{ flex: 1 }} />
-        {dense ? null : toast}
         {chromeButtons}
       </View>
-      {dense ? (
-        <View
-          pointerEvents="none"
-          style={{
-            position: 'absolute',
-            left: pad + insets.left,
-            right: pad + insets.right,
-            top: panelTop,
-            alignItems: 'center',
-            zIndex: 6,
-          }}
-        >
-          {toast}
-        </View>
-      ) : null}
 
       {/* Seat badges */}
       {portrait ? (
@@ -417,12 +364,18 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
       {dangerOpen ? (
         <View
           testID="replay-danger-overlay"
+          pointerEvents="box-none"
           style={{
             position: 'absolute',
-            right: pad + insets.right,
             top: panelTop,
-            width: portrait ? Math.min(340, width - (pad + insets.left + insets.right) * 2) : 320,
-            maxWidth: '92%',
+            bottom:
+              (portrait ? chrome.dockBottom + chrome.dockH : chrome.footerBottom + chrome.footerH) +
+              8,
+            right: pad + insets.right,
+            ...(portrait
+              ? { left: pad + insets.left }
+              : { width: landscape ? Math.min(310, Math.floor(width * 0.46)) : 320 }),
+            justifyContent: 'flex-start',
             zIndex: 6,
           }}
         >
@@ -433,6 +386,7 @@ export function GlassReplayPlayer({ actions }: { actions?: ReplayPlayerActions |
             header={header}
             theme="glass"
             compact={compact}
+            onClose={() => setDangerOpen(false)}
           />
         </View>
       ) : null}

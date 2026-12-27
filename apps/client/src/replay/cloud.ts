@@ -73,7 +73,7 @@ export type CloudReplayDeleteResult =
 
 export type CloudReplayFetchResult =
   | { ok: true; id: string; title: string | null; views: number; record: ReplayRecord }
-  | { ok: false; error: string };
+  | { ok: false; error: string; retryable?: boolean };
 
 /** Parse `?share=<id>` from a URL search string. Returns null if missing or malformed. */
 export function parseShareParam(search: string): string | null {
@@ -108,24 +108,7 @@ export function buildRawReplayDownloadUrl(serverUrl: string, id: string): string
   }
 }
 
-/**
- * Trigger a portable `.json` download of a shared cloud replay in browser contexts.
- * Returns `true` if a download was initiated.
- */
-export function triggerRawReplayDownload(serverUrl: string, id: string): boolean {
-  const url = buildRawReplayDownloadUrl(serverUrl, id);
-  if (!url || typeof document === 'undefined') return false;
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `mahjong-replay-${id.trim()}.json`;
-  a.rel = 'noopener noreferrer';
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  return true;
-}
-
-function utf8ByteLength(str: string): number {
+export function utf8ByteLength(str: string): number {
   if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(str).byteLength;
   return str.length;
 }
@@ -478,7 +461,11 @@ export async function fetchCloudReplay(
       return { ok: false, error: 'This shared replay link has expired or does not exist.' };
     }
     if (!res.ok) {
-      return { ok: false, error: `Could not load shared replay (HTTP ${res.status}).` };
+      return {
+        ok: false,
+        error: `Could not load shared replay (HTTP ${res.status}).`,
+        retryable: res.status === 408 || res.status === 429 || res.status >= 500,
+      };
     }
     const data = (await res.json()) as Partial<CloudReplayResponse>;
     const decoded = decodeCloudReplayPayloadResult(data.payload);
@@ -493,7 +480,11 @@ export async function fetchCloudReplay(
       record: decoded.record,
     };
   } catch {
-    return { ok: false, error: 'Could not reach the server to load this shared replay.' };
+    return {
+      ok: false,
+      error: 'Could not reach the server to load this shared replay.',
+      retryable: true,
+    };
   }
 }
 

@@ -170,6 +170,10 @@ export interface MessageCatalog {
   replaysSortViews: string;
   replaysCommunityEmpty: string;
   replaysCommunityOffline: string;
+  replaysCommunitySubtitle: string;
+  replaysResetFilters: string;
+  replaysFilterModeLabel: string;
+  replaysFilterFaanLabel: string;
   replaysCommunitySearchPlaceholder: string;
   replaysViewsSuffix: string;
   puzzleBrand: string;
@@ -724,6 +728,10 @@ const EN: MessageCatalog = {
   replaysSortViews: 'Most viewed',
   replaysCommunityEmpty: 'No shared replays yet — share one from your local library!',
   replaysCommunityOffline: 'Community replays unavailable',
+  replaysCommunitySubtitle: 'Shared matches from the community',
+  replaysResetFilters: 'Clear filters',
+  replaysFilterModeLabel: 'Mode',
+  replaysFilterFaanLabel: 'Min faan',
   replaysCommunitySearchPlaceholder: 'Search shared replays…',
   replaysViewsSuffix: 'views',
   puzzleBrand: 'HK Mahjong',
@@ -1032,7 +1040,7 @@ const EN: MessageCatalog = {
   replayShare: 'Share link',
   replayDelete: 'Delete replay',
   replaysSaveCopy: 'Save copy',
-  replaysDownloadedToast: 'Downloaded replay JSON file',
+  replaysDownloadedToast: 'Replay download started',
   compareWhyOptimalTitle: 'Why was the optimal discard better?',
   compareOptimalLabel: 'Optimal',
   compareYourPickLabel: 'Your pick',
@@ -1279,6 +1287,10 @@ const ZH_HK: MessageCatalog = {
   replaysSortViews: '最多觀看',
   replaysCommunityEmpty: '暫無社群分享回放 — 可從本機回放分享第一局！',
   replaysCommunityOffline: '暫時無法連線至社群回放',
+  replaysCommunitySubtitle: '社群玩家分享的對局回放',
+  replaysResetFilters: '清除篩選',
+  replaysFilterModeLabel: '模式',
+  replaysFilterFaanLabel: '最低番數',
   replaysCommunitySearchPlaceholder: '搜尋社群回放…',
   replaysViewsSuffix: '次觀看',
   puzzleBrand: '港式麻雀',
@@ -1567,7 +1579,7 @@ const ZH_HK: MessageCatalog = {
   replayShare: '分享連結',
   replayDelete: '刪除回放',
   replaysSaveCopy: '儲存副本',
-  replaysDownloadedToast: '已下載回放 JSON 檔案',
+  replaysDownloadedToast: '已開始下載回放',
   compareWhyOptimalTitle: '為何最佳捨牌更優勝？',
   compareOptimalLabel: '最佳',
   compareYourPickLabel: '你的選擇',
@@ -1808,6 +1820,10 @@ const ZH_HANS: MessageCatalog = {
   replaysSortViews: '最多观看',
   replaysCommunityEmpty: '暂无社区分享回放 — 可从本地回放分享第一局！',
   replaysCommunityOffline: '暂时无法连接社区回放',
+  replaysCommunitySubtitle: '社区玩家分享的对局回放',
+  replaysResetFilters: '清除筛选',
+  replaysFilterModeLabel: '模式',
+  replaysFilterFaanLabel: '最低番数',
   replaysCommunitySearchPlaceholder: '搜索社区回放…',
   replaysViewsSuffix: '次观看',
   puzzleBrand: '港式麻将',
@@ -2097,7 +2113,7 @@ const ZH_HANS: MessageCatalog = {
   replayShare: '分享链接',
   replayDelete: '删除回放',
   replaysSaveCopy: '保存副本',
-  replaysDownloadedToast: '已下载回放 JSON 文件',
+  replaysDownloadedToast: '已开始下载回放',
   compareWhyOptimalTitle: '为何最优舍牌更好？',
   compareOptimalLabel: '最优',
   compareYourPickLabel: '你的选择',

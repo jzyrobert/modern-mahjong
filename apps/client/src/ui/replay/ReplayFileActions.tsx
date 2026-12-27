@@ -1,14 +1,16 @@
 import { type ReactNode, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { useI18n } from '../../i18n';
+import { COLORS } from '../colors';
 import { GlassSheet } from '../menu/GlassSheet';
 import { ImportIcon, TrashIcon } from '../menu/icons';
 import { DangerButton, GlassButton } from '../menu/MenuButtons';
 import { MENU } from '../menu/theme';
 import { ChromeIconButton } from './glassParts';
-import { DownloadIcon, ExportIcon, MoreIcon, ShareLinkIcon } from './icons';
+import { CopyIcon, DownloadIcon, MoreIcon, ShareLinkIcon } from './icons';
 
-interface ReplayFileActionsProps {
+export interface ReplayPlayerActions {
+  onBack: () => void;
   onExport: () => void;
   onDownload?: (() => void) | undefined;
   /** Marks a download that comes from the server rather than from this device. */
@@ -17,6 +19,10 @@ interface ReplayFileActionsProps {
   /** Copy a replay that is not in the library into it. */
   onSave?: (() => void) | undefined;
   onDelete?: (() => void) | undefined;
+}
+
+interface ReplayFileActionsProps extends Omit<ReplayPlayerActions, 'onBack'> {
+  paper?: boolean;
   buttonSize: number;
   /** Phones have no room for one button each, so a sheet lists them by name. */
   collapsed: boolean;
@@ -38,15 +44,17 @@ export function ReplayFileActions({
   onSave,
   onDelete,
   buttonSize,
+  paper = false,
   collapsed,
 }: ReplayFileActionsProps) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
+  const { width } = useWindowDimensions();
 
   const exportAction: FileAction = {
     testID: 'replay-export',
     label: t.replayExport,
-    icon: (color) => <ExportIcon size={16} color={color} />,
+    icon: (color) => <CopyIcon size={16} color={color} />,
     onPress: onExport,
   };
   const downloadAction: FileAction | null = onDownload
@@ -73,6 +81,53 @@ export function ReplayFileActions({
         onPress: onSave,
       }
     : null;
+
+  if (paper) {
+    const deleteAction: FileAction | null = onDelete
+      ? {
+          testID: 'replay-delete',
+          label: t.replayDelete,
+          icon: (color) => <TrashIcon size={17} color={color} />,
+          onPress: onDelete,
+        }
+      : null;
+    return (
+      <>
+        {[exportAction, downloadAction, shareAction, saveAction, deleteAction].map((action) => {
+          if (!action) return null;
+          const destructive = action === deleteAction;
+          const color = destructive ? COLORS.red : COLORS.ink;
+          return (
+            <Pressable
+              key={action.testID}
+              testID={action.testID}
+              onPress={action.onPress}
+              accessibilityRole="button"
+              accessibilityLabel={action.label}
+              style={({ pressed }) => ({
+                flexDirection: 'row',
+                gap: 6,
+                alignItems: 'center',
+                justifyContent: 'center',
+                minHeight: buttonSize,
+                minWidth: buttonSize,
+                paddingHorizontal: 10,
+                borderRadius: 10,
+                borderColor: destructive ? COLORS.accentSalmonEdge : COLORS.hairline,
+                borderWidth: 1,
+                backgroundColor: pressed ? COLORS.creamLow : COLORS.paperHi,
+              })}
+            >
+              {action.icon(color)}
+              {width >= 880 ? (
+                <Text style={{ color, fontSize: 12, fontWeight: '700' }}>{action.label}</Text>
+              ) : null}
+            </Pressable>
+          );
+        })}
+      </>
+    );
+  }
 
   if (collapsed) {
     const pick = (action: () => void) => () => {

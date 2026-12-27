@@ -1,6 +1,6 @@
-import * as Clipboard from 'expo-clipboard';
+import { copyText } from '../copyText';
 import { newRandomId } from '../identity';
-import { decodeCloudReplayPayloadResult, MAX_IMPORT_FRAMES } from './cloud';
+import { decodeCloudReplayPayloadResult, MAX_IMPORT_FRAMES, utf8ByteLength } from './cloud';
 import { serializeReplayEnvelope } from './exportFile';
 import { saveRecord } from './storage';
 import type { ReplayRecord } from './types';
@@ -8,13 +8,15 @@ import type { ReplayRecord } from './types';
 export { MAX_IMPORT_FRAMES };
 
 /**
- * Copy a `ReplayRecord` to the clipboard as JSON. Returns the byte
- * length of the payload so the caller can show "Copied N KB" feedback.
+ * Report the copied byte count, or return the same serialized JSON so
+ * someone without clipboard permission can still select and copy it.
  */
-export async function exportRecordToClipboard(record: ReplayRecord): Promise<number> {
+export async function exportRecordToClipboard(
+  record: ReplayRecord,
+): Promise<{ copied: true; bytes: number } | { copied: false; json: string }> {
   const json = serializeReplayEnvelope(record);
-  await Clipboard.setStringAsync(json);
-  return json.length;
+  if (!(await copyText(json))) return { copied: false, json };
+  return { copied: true, bytes: utf8ByteLength(json) };
 }
 
 export type ImportResult = { kind: 'ok'; record: ReplayRecord } | { kind: 'error'; error: string };

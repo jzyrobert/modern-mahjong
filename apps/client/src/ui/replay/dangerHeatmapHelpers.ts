@@ -55,6 +55,33 @@ export const DANGER_LEVEL_META: Record<DangerLevel, { color: string; bg: string;
     },
   };
 
+/** Dark-ink danger palette tuned for ≥ 4.5:1 contrast on classic cream paper surfaces. */
+export const DANGER_LEVEL_META_PAPER: Record<
+  DangerLevel,
+  { color: string; bg: string; border: string }
+> = {
+  safe: {
+    color: '#1c6b41',
+    bg: 'rgba(45,134,82,0.12)',
+    border: 'rgba(28,107,65,0.38)',
+  },
+  low: {
+    color: '#1c577c',
+    bg: 'rgba(45,115,158,0.12)',
+    border: 'rgba(28,87,124,0.38)',
+  },
+  medium: {
+    color: '#8a4b0c',
+    bg: 'rgba(196,118,28,0.13)',
+    border: 'rgba(138,75,12,0.40)',
+  },
+  high: {
+    color: '#9b2c20',
+    bg: 'rgba(177,77,58,0.13)',
+    border: 'rgba(155,44,32,0.42)',
+  },
+};
+
 export const THREAT_PRESSURE_META: Record<
   ThreatPressureLevel,
   { color: string; bg: string; border: string }
@@ -75,6 +102,36 @@ export const THREAT_PRESSURE_META: Record<
     border: 'rgba(235,143,128,0.56)',
   },
 };
+
+/** Dark-ink threat-pressure palette tuned for ≥ 4.5:1 contrast on classic cream paper surfaces. */
+export const THREAT_PRESSURE_META_PAPER: Record<
+  ThreatPressureLevel,
+  { color: string; bg: string; border: string }
+> = {
+  low: {
+    color: '#1c577c',
+    bg: 'rgba(45,115,158,0.12)',
+    border: 'rgba(28,87,124,0.38)',
+  },
+  elevated: {
+    color: '#8a4b0c',
+    bg: 'rgba(196,118,28,0.13)',
+    border: 'rgba(138,75,12,0.42)',
+  },
+  critical: {
+    color: '#9b2c20',
+    bg: 'rgba(177,77,58,0.14)',
+    border: 'rgba(155,44,32,0.44)',
+  },
+};
+
+export function getDangerLevelMeta(theme: 'glass' | 'paper') {
+  return theme === 'glass' ? DANGER_LEVEL_META : DANGER_LEVEL_META_PAPER;
+}
+
+export function getThreatPressureMeta(theme: 'glass' | 'paper') {
+  return theme === 'glass' ? THREAT_PRESSURE_META : THREAT_PRESSURE_META_PAPER;
+}
 
 const LEVEL_LABELS: Record<Locale, Record<DangerLevel, string>> = {
   en: { safe: 'Very low', low: 'Low', medium: 'Medium', high: 'High' },

@@ -1,3 +1,4 @@
+import { utf8ByteLength } from './cloud';
 import { type ImportResult, tryImportRecord } from './exportImport';
 import type { ReplayRecord } from './types';
 
@@ -22,11 +23,6 @@ export type LocalReplayImportFileResult =
 /** True when the runtime supports browser `<input type="file">` picking (web only). */
 export function canPickLocalReplayFile(): boolean {
   return typeof document !== 'undefined';
-}
-
-function utf8ByteLength(text: string): number {
-  if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(text).byteLength;
-  return text.length;
 }
 
 /** Validate a candidate replay JSON file size against `MAX_LOCAL_REPLAY_IMPORT_BYTES`. */

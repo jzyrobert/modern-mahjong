@@ -1,10 +1,7 @@
 import { DEFAULT_RULES, emptyState, type GameState } from '@mahjong/game-logic';
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('expo-clipboard', () => ({
-  setStringAsync: vi.fn(),
-  getStringAsync: vi.fn(),
-}));
+vi.mock('../copyText', () => ({ copyText: vi.fn() }));
 
 import { encodeCloudReplayPayload, MAX_SHARED_FRAMES } from './cloud';
 import { serializeReplayEnvelope } from './exportFile';

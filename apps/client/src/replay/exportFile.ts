@@ -1,5 +1,6 @@
 import { validateCompactFrameStream } from '@mahjong/game-logic';
 import {
+  buildRawReplayDownloadUrl,
   type CompactCloudReplayPayload,
   encodeCloudReplayPayload,
   MAX_IMPORT_FRAMES,
@@ -45,7 +46,7 @@ function compactEnvelope(record: ReplayRecord): CompactCloudReplayPayload | null
  * True when the runtime supports browser Blob file downloads (web only; gracefully
  * returns `false` on React Native / SSR).
  */
-export function canDownloadLocalReplay(): boolean {
+export function canDownloadReplay(): boolean {
   return (
     typeof document !== 'undefined' &&
     typeof Blob !== 'undefined' &&
@@ -63,10 +64,33 @@ export type LocalReplayDownloadResult =
  * downloads are unavailable (e.g. React Native).
  */
 export function downloadLocalReplayJson(record: ReplayRecord): LocalReplayDownloadResult {
-  if (!canDownloadLocalReplay()) return { ok: false };
+  if (!canDownloadReplay()) return { ok: false };
   const json = serializeReplayEnvelope(record);
   const filename = replayFilename(record);
   const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+  saveReplayFile(blob, filename);
+  return { ok: true, filename, bytes: blob.size };
+}
+
+/** Read the server's original file without re-encoding the record. A direct
+ * link to the API could navigate away from playback or save a JSON error. */
+export async function downloadSharedReplayJson(serverUrl: string, id: string): Promise<boolean> {
+  const url = buildRawReplayDownloadUrl(serverUrl, id);
+  if (!url || !canDownloadReplay()) return false;
+  try {
+    const response = await fetch(url);
+    if (!response.ok) return false;
+    const blob = await response.blob();
+    if (!blob.size || blob.type.split(';')[0]?.trim().toLowerCase() !== 'application/json')
+      return false;
+    saveReplayFile(blob, `mahjong-replay-${id.trim()}.json`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function saveReplayFile(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -78,8 +102,8 @@ export function downloadLocalReplayJson(record: ReplayRecord): LocalReplayDownlo
   } finally {
     document.body.removeChild(a);
     if (typeof URL.revokeObjectURL === 'function') {
-      URL.revokeObjectURL(url);
+      // Let the browser start reading the download before releasing its URL.
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
   }
-  return { ok: true, filename, bytes: json.length };
 }

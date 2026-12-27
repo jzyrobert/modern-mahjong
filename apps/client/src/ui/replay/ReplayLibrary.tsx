@@ -1,7 +1,6 @@
 import type { Tile as MTile } from '@mahjong/game-logic';
 import { SEATS, type Seat } from '@mahjong/game-logic';
 import type { CloudReplayListItem } from '@mahjong/protocol';
-import * as Clipboard from 'expo-clipboard';
 import { useFocusEffect, useRouter } from 'expo-router';
 import {
   Component,
@@ -29,19 +28,15 @@ import { resolveServerHost } from '../../net/server-host';
 import {
   deleteSharedReplay,
   fetchSharedReplays,
-  formatCommunityReplayMeta,
   formatSharedReplayTitle,
   type SharedReplayMode,
   type SharedReplaySort,
-  triggerRawReplayDownload,
-  uploadCloudReplay,
 } from '../../replay/cloud';
 import {
   getReplayDeleteCopy,
   listReplayDeleteTokens,
   removeReplayDeleteToken,
 } from '../../replay/deleteTokens';
-import { canDownloadLocalReplay, downloadLocalReplayJson } from '../../replay/exportFile';
 import { filterReplayHeaders, REPLAY_FILTERS, type ReplayFilter } from '../../replay/filter';
 import {
   approximateStorageBytes,
@@ -57,9 +52,10 @@ import { ReplayShelf3D } from '../../three/entry';
 import { hasWebGL2, resolveRenderer } from '../../three/renderer';
 import { Main } from '../Main';
 import { type Position, SEAT_COLOR } from '../match/seatColor';
+import { BackButton } from '../menu/BackButton';
 import { GlassCard } from '../menu/GlassCard';
 import { GlassSheet } from '../menu/GlassSheet';
-import { ChevronLeftIcon, ImportIcon, PlayIcon, TrashIcon } from '../menu/icons';
+import { ImportIcon, PlayIcon, TrashIcon } from '../menu/icons';
 import { LobbyBackdrop } from '../menu/LobbyBackdrop';
 import { DangerButton, GlassButton, GoldButton, Pill } from '../menu/MenuButtons';
 import { Reveal } from '../menu/Reveal';
@@ -70,14 +66,17 @@ import { useGoBack } from '../useGoBack';
 import { SEAT_WIND_GLYPH } from '../winds';
 import { ConfirmDeleteSheet } from './ConfirmDeleteSheet';
 import { playerName } from './events';
-import { ExportIcon, ShareLinkIcon } from './icons';
+import { DownloadIcon, ShareLinkIcon } from './icons';
 import {
   COMMUNITY_REPLAYS_PAGE_SIZE,
+  formatBytes,
   formatCommunityCountLabel,
+  formatCommunityMeta,
   mergeCommunityReplayPages,
 } from './libraryHelpers';
 import { ReplayImportModal } from './ReplayImportModal';
 import { summarise, summaryLine } from './summary';
+import { useReplayTransfer } from './useReplayTransfer';
 
 /**
  * Replay library — the lobby's dark-glass theme without the 3D scene.
@@ -104,13 +103,15 @@ export function ReplayLibrary() {
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const [filter, setFilter] = useState<ReplayFilter>('all');
   const [query, setQuery] = useState('');
-  const [shareToast, setShareToast] = useState<string | null>(null);
+  const { share, notify, downloadLocal, downloadShared, feedbackLayer } = useReplayTransfer(
+    true,
+    'library',
+  );
   const [deleteTokens, setDeleteTokens] = useState<Record<string, string>>(() =>
     listReplayDeleteTokens(),
   );
   const [confirmUnshareId, setConfirmUnshareId] = useState<string | null>(null);
   const [unsharingId, setUnsharingId] = useState<string | null>(null);
-  const [communityNotice, setCommunityNotice] = useState<string | null>(null);
   const [communitySort, setCommunitySort] = useState<SharedReplaySort>('recent');
   const [communityMode, setCommunityMode] = useState<'all' | SharedReplayMode>('all');
   const [communityMinFaan, setCommunityMinFaan] = useState<0 | 3 | 6>(0);
@@ -230,7 +231,6 @@ export function ReplayLibrary() {
       const token = deleteTokens[id];
       if (!token || unsharingId !== null) return;
       setUnsharingId(id);
-      setCommunityNotice(null);
       const res = await deleteSharedReplay(resolveServerHost(), id, token);
       setUnsharingId(null);
       if (res.ok || res.status === 404) {
@@ -246,15 +246,13 @@ export function ReplayLibrary() {
             totalCount: Math.max(remaining.length, prev.totalCount - 1),
           };
         });
-        setCommunityNotice(deleteCopy.deletedNotice);
-        setTimeout(() => setCommunityNotice(null), 2800);
+        notify(deleteCopy.deletedNotice);
       } else {
         setConfirmUnshareId(null);
-        setCommunityNotice(errorText(res.error, locale));
-        setTimeout(() => setCommunityNotice(null), 3500);
+        notify(errorText(res.error, locale), 'error');
       }
     },
-    [deleteTokens, unsharingId, deleteCopy.deletedNotice, locale],
+    [deleteTokens, unsharingId, deleteCopy.deletedNotice, locale, notify],
   );
 
   const refresh = useCallback(() => {
@@ -271,49 +269,23 @@ export function ReplayLibrary() {
   const onOpenReplay = (id: string) => {
     router.push(`/replays/${id}`);
   };
-  const onShareReplay = async (id: string) => {
-    const rec = loadRecord(id);
-    if (!rec) {
-      setShareToast(r.unreadable);
-      setTimeout(() => setShareToast(null), 2800);
-      return;
-    }
-    setShareToast(r.uploading);
-    const res = await uploadCloudReplay(rec, { host: resolveServerHost() });
-    if (!res.ok) {
-      setShareToast(errorText(res.error, locale));
-      setTimeout(() => setShareToast(null), 3500);
-      return;
-    }
-    if (res.deleteToken) {
-      setDeleteTokens(listReplayDeleteTokens());
-    }
-    try {
-      await Clipboard.setStringAsync(res.shareUrl);
-      setShareToast(r.shareLinkCopied);
-    } catch {
-      setShareToast(res.shareUrl);
-    }
-    setTimeout(() => setShareToast(null), 3000);
+  const onShareReplay = (id: string) => {
+    const record = loadRecord(id);
+    if (!record) return notify(r.unreadable, 'error');
+    return share(record, () => setDeleteTokens(listReplayDeleteTokens()));
   };
-
   const onDownloadLocalReplay = useCallback(
     (id: string) => {
       const rec = loadRecord(id);
       if (!rec) {
-        setShareToast(r.unreadable);
-        setTimeout(() => setShareToast(null), 2800);
+        notify(r.unreadable, 'error');
         return;
       }
-      const res = downloadLocalReplayJson(rec);
-      if (res.ok) {
-        setShareToast(t.replaysDownloadedToast);
-        setTimeout(() => setShareToast(null), 2600);
-      }
+      downloadLocal?.(rec);
     },
-    [t.replaysDownloadedToast, r.unreadable],
+    [notify, downloadLocal, r.unreadable],
   );
-  const localDownloadAvailable = canDownloadLocalReplay();
+  const localDownloadAvailable = Boolean(downloadLocal);
 
   const filteredHeaders = useMemo(
     () => filterReplayHeaders(headers, filter, query),
@@ -322,19 +294,24 @@ export function ReplayLibrary() {
   const groups = useMemo(() => groupByDate(filteredHeaders), [filteredHeaders]);
   const summary = useMemo(() => summarise(headers), [headers]);
   const empty = headers.length === 0;
-  // Over the page: a row's button is often far below the top of the list.
-  const notice = shareToast ?? communityNotice;
+  const showEmptyShelf = tab === 'local' && empty;
+  const communityFiltered =
+    communityQuery.trim() !== '' || communityMode !== 'all' || communityMinFaan !== 0;
 
   return (
     <View style={{ flex: 1, backgroundColor: MENU.void0 }}>
       {/* Empty shelf: no scattered backs (the shelf illustration is the
           focal object) and the warm glow aims at the centred card. */}
-      <LobbyBackdrop scene={false} backs={!empty} glow={empty ? EMPTY_GLOW : undefined} />
+      <LobbyBackdrop
+        scene={false}
+        backs={!showEmptyShelf}
+        glow={showEmptyShelf ? EMPTY_GLOW : undefined}
+      />
       <SafeAreaView style={{ flex: 1, backgroundColor: 'transparent' }}>
         <ScrollView
           style={{ flex: 1 }}
           contentContainerStyle={{
-            paddingBottom: empty ? 28 : 60,
+            paddingBottom: showEmptyShelf ? 28 : 60,
             maxWidth: 960,
             width: '100%',
             alignSelf: 'center',
@@ -345,8 +322,12 @@ export function ReplayLibrary() {
           showsVerticalScrollIndicator={false}
         >
           <Hero
-            count={headers.length}
-            summary={summary}
+            subtitle={
+              tab === 'community'
+                ? t.replaysCommunitySubtitle
+                : summaryLine(headers.length, summary, r)
+            }
+            secondaryImport={tab === 'community'}
             onBack={backToLobby}
             onImport={() => setImportOpen(true)}
           />
@@ -460,7 +441,7 @@ export function ReplayLibrary() {
                     <Text style={[TYPE.small, { textAlign: 'center' }]}>
                       {errorText(communityState.message, locale)}
                     </Text>
-                    <GlassButton
+                    <GoldButton
                       size="sm"
                       onPress={() =>
                         void loadCommunity(
@@ -472,13 +453,25 @@ export function ReplayLibrary() {
                       }
                     >
                       {r.retry}
-                    </GlassButton>
+                    </GoldButton>
                   </GlassCard>
                 ) : communityState.replays.length === 0 ? (
                   <GlassCard hover={false} style={{ padding: 20, alignItems: 'center', gap: 8 }}>
                     <Text style={[TYPE.body, { textAlign: 'center' }]}>
-                      {t.replaysCommunityEmpty}
+                      {communityFiltered ? r.noMatching : t.replaysCommunityEmpty}
                     </Text>
+                    {communityFiltered && (
+                      <GlassButton
+                        testID="community-clear-filters"
+                        onPress={() => {
+                          setCommunityQuery('');
+                          setCommunityMode('all');
+                          setCommunityMinFaan(0);
+                        }}
+                      >
+                        {t.replaysResetFilters}
+                      </GlassButton>
+                    )}
                   </GlassCard>
                 ) : (
                   <>
@@ -503,7 +496,7 @@ export function ReplayLibrary() {
                       </Text>
                     </View>
                     {communityState.replays.map((item) => {
-                      const metaBadge = formatCommunityReplayMeta(item, r);
+                      const metaBadge = formatCommunityMeta(item, r);
                       const title = item.title && formatSharedReplayTitle(item.title, r);
                       const hasDeleteToken = Boolean(deleteTokens[item.id]);
                       const isConfirming = confirmUnshareId === item.id;
@@ -560,23 +553,33 @@ export function ReplayLibrary() {
                                 : {}),
                             }}
                           >
-                            <Pressable
-                              testID="download-cloud-replay"
-                              accessibilityRole="button"
-                              accessibilityLabel={`${t.replaysDownloadJson} ${title ?? item.id}`}
-                              onPress={() => triggerRawReplayDownload(resolveServerHost(), item.id)}
-                              style={({ pressed }) => ({
-                                paddingHorizontal: 12,
-                                paddingVertical: 14,
-                                borderLeftWidth: 1,
-                                borderLeftColor: MENU.hairline,
-                                backgroundColor: pressed ? MENU.fillHi : 'transparent',
-                              })}
-                            >
-                              <Text style={{ fontSize: 11, fontWeight: '800', color: MENU.goldHi }}>
-                                {t.replaysDownloadJson}
-                              </Text>
-                            </Pressable>
+                            {downloadShared && (
+                              <Pressable
+                                testID="download-cloud-replay"
+                                accessibilityRole="button"
+                                accessibilityLabel={`${t.replaysDownloadJson} ${title ?? item.id}`}
+                                onPress={() => void downloadShared(item.id)}
+                                style={({ pressed }) => ({
+                                  minHeight: 40,
+                                  flexDirection: 'row',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  gap: 6,
+                                  paddingHorizontal: 12,
+                                  paddingVertical: 12,
+                                  borderLeftWidth: 1,
+                                  borderLeftColor: MENU.hairline,
+                                  backgroundColor: pressed ? MENU.fillHi : 'transparent',
+                                })}
+                              >
+                                <DownloadIcon size={13} color={MENU.goldHi} />
+                                <Text
+                                  style={{ fontSize: 11, fontWeight: '800', color: MENU.goldHi }}
+                                >
+                                  {t.replaysDownloadJson}
+                                </Text>
+                              </Pressable>
+                            )}
                             {hasDeleteToken ? (
                               <View
                                 style={{
@@ -603,8 +606,10 @@ export function ReplayLibrary() {
                                     }
                                   }}
                                   style={({ pressed }) => ({
+                                    minHeight: 40,
+                                    justifyContent: 'center',
                                     paddingHorizontal: 11,
-                                    paddingVertical: 14,
+                                    paddingVertical: 12,
                                     backgroundColor: isConfirming
                                       ? 'rgba(177,77,58,0.22)'
                                       : pressed
@@ -630,8 +635,10 @@ export function ReplayLibrary() {
                                     accessibilityLabel={deleteCopy.cancel}
                                     onPress={() => setConfirmUnshareId(null)}
                                     style={({ pressed }) => ({
-                                      paddingHorizontal: 9,
-                                      paddingVertical: 14,
+                                      minHeight: 40,
+                                      justifyContent: 'center',
+                                      paddingHorizontal: 10,
+                                      paddingVertical: 12,
                                       borderLeftWidth: 1,
                                       borderLeftColor: MENU.hairline,
                                       backgroundColor: pressed ? MENU.fillHi : 'transparent',
@@ -701,6 +708,15 @@ export function ReplayLibrary() {
                     {r.noMatching}
                   </Text>
                   <Text style={[TYPE.small, { textAlign: 'center' }]}>{r.noMatchingHint}</Text>
+                  <GlassButton
+                    testID="local-clear-filters"
+                    onPress={() => {
+                      setQuery('');
+                      setFilter('all');
+                    }}
+                  >
+                    {t.replaysResetFilters}
+                  </GlassButton>
                 </GlassCard>
               </View>
             ) : (
@@ -727,35 +743,8 @@ export function ReplayLibrary() {
             )}
           </Main>
         </ScrollView>
-        {/* Always mounted: a screen reader does not read a live region that appears with its text. */}
-        <View
-          accessibilityLiveRegion="polite"
-          testID="replay-notice"
-          style={{
-            position: 'absolute',
-            bottom: 20,
-            left: 20,
-            right: 20,
-            alignItems: 'center',
-            pointerEvents: 'none',
-          }}
-        >
-          {notice ? (
-            <View
-              style={{
-                ...glass({ radius: 12 }),
-                backgroundColor: MENU.void0,
-                borderColor: MENU.goldEdge,
-                maxWidth: '100%',
-                paddingHorizontal: 14,
-                paddingVertical: 9,
-              }}
-            >
-              <Text style={[TYPE.small, { color: MENU.goldHi }]}>{notice}</Text>
-            </View>
-          ) : null}
-        </View>
       </SafeAreaView>
+      {feedbackLayer}
       <ReplayImportModal
         open={importOpen}
         onClose={() => setImportOpen(false)}
@@ -810,13 +799,13 @@ const NARROW = 560;
 const EMPTY_GLOW = { x: 0.5, y: 0.55 };
 
 function Hero({
-  count,
-  summary,
+  subtitle,
+  secondaryImport,
   onBack,
   onImport,
 }: {
-  count: number;
-  summary: { wins: number; losses: number; draws: number; streak: number };
+  subtitle: string;
+  secondaryImport: boolean;
   onBack: () => void;
   onImport: () => void;
 }) {
@@ -835,21 +824,23 @@ function Hero({
       <Text accessibilityRole="header" style={heading(phone ? 34 : 44)}>
         {t.replays}
       </Text>
-      <Text style={TYPE.body}>{summaryLine(count, summary, r)}</Text>
+      <Text style={TYPE.body}>{subtitle}</Text>
     </View>
   );
   // Icon + "Lobby"; the accessible name keeps the legacy "← Lobby".
   const back = (
-    <GlassButton
-      size="sm"
-      onPress={onBack}
-      accessibilityLabel={r.backToLobby}
-      icon={<ChevronLeftIcon size={10} color={MENU.text2} />}
-    >
-      {t.puzzleBackToLobby}
-    </GlassButton>
+    <BackButton label={t.puzzleBackToLobby} accessibilityLabel={r.backToLobby} onPress={onBack} />
   );
-  const importBtn = (
+  const importBtn = secondaryImport ? (
+    <GlassButton
+      onPress={onImport}
+      size={phone ? 'md' : 'lg'}
+      full={phone}
+      icon={<ImportIcon size={16} color={MENU.text2} />}
+    >
+      {r.importReplays}
+    </GlassButton>
+  ) : (
     <GoldButton
       onPress={onImport}
       size={phone ? 'md' : 'lg'}
@@ -862,7 +853,10 @@ function Hero({
 
   if (phone) {
     return (
-      <View style={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 14, gap: 16 }}>
+      <View
+        role="banner"
+        style={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 14, gap: 16 }}
+      >
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
           {back}
           <View style={{ flex: 1 }}>{importBtn}</View>
@@ -873,6 +867,7 @@ function Hero({
   }
   return (
     <View
+      role="banner"
       style={{
         flexDirection: 'row',
         alignItems: 'center',
@@ -1291,7 +1286,7 @@ function ReplayRow({
                 backgroundColor: pressed ? MENU.goldTint : 'transparent',
               })}
             >
-              <ExportIcon size={14} color={MENU.text2} />
+              <DownloadIcon size={14} color={MENU.text2} />
             </Pressable>
           ) : null}
           <Pressable
@@ -1348,7 +1343,6 @@ function ScoreChip({
   isWinner: boolean;
 }) {
   const { r } = useI18n();
-  const player = header.players[seat];
   const score = header.finalScoreboard[seat] ?? 0;
   const isYou = header.localSeat === seat;
   const name = playerName(header, seat);
@@ -1452,12 +1446,6 @@ function positionMapFor(localSeat: Seat | 'spectator'): Record<Seat, Position> {
     2: POSITION_CYCLE[(2 - anchor + 4) % 4]!,
     3: POSITION_CYCLE[(3 - anchor + 4) % 4]!,
   };
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
 function StorageBar({
@@ -1618,22 +1606,60 @@ function CommunityControls({
   modeLabels: Record<'all' | SharedReplayMode, string>;
   faanLabels: Record<0 | 3 | 6, string>;
 }) {
-  const { r } = useI18n();
+  const { t, r } = useI18n();
+  const narrow = useWindowDimensions().width < 480;
+  const chipPadX = narrow ? 10 : 12;
+  const choicesStyle = {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    flexShrink: 1,
+    width: narrow ? '100%' : undefined,
+    maxWidth: '100%',
+    minWidth: 0,
+  } as const;
+  const communityChip = {
+    alignItems: 'center',
+    flexGrow: narrow ? 1 : 0,
+    minWidth: 40,
+    minHeight: 40,
+    maxWidth: '100%',
+    flexShrink: 1,
+    justifyContent: 'center',
+    paddingVertical: 6,
+    borderRadius: 999,
+  } as const;
+  const groupCardStyle = {
+    flexDirection: narrow ? 'column' : 'row',
+    flexWrap: narrow ? 'nowrap' : 'wrap',
+    alignItems: narrow ? 'stretch' : 'center',
+    gap: narrow ? 6 : 8,
+    width: narrow ? '100%' : undefined,
+    maxWidth: '100%',
+    minWidth: 0,
+    paddingHorizontal: narrow ? 10 : 6,
+    paddingLeft: 10,
+    paddingVertical: narrow ? 8 : 6,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: MENU.hairlineSoft,
+    backgroundColor: MENU.glassQuiet,
+  } as const;
   return (
-    <View testID="community-replay-controls" style={{ gap: 8, paddingVertical: 4 }}>
+    <View
+      testID="community-replay-controls"
+      style={{ gap: 10, paddingVertical: 4, width: '100%', maxWidth: '100%', minWidth: 0 }}
+    >
       <View
         style={{
           flexDirection: 'row',
           flexWrap: 'wrap',
           alignItems: 'center',
           gap: 8,
+          minWidth: 0,
         }}
       >
-        <View
-          accessibilityRole="radiogroup"
-          accessibilityLabel={r.sortShared}
-          style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}
-        >
+        <View accessibilityRole="radiogroup" accessibilityLabel={r.sortShared} style={choicesStyle}>
           {(
             [
               { value: 'recent' as const, label: recentLabel },
@@ -1651,15 +1677,11 @@ function CommunityControls({
                 accessibilityState={{ selected: active, checked: active }}
                 aria-checked={active}
                 style={({ pressed }) => ({
-                  ...CHIP,
-                  paddingHorizontal: 11,
+                  ...communityChip,
+                  paddingHorizontal: chipPadX,
                   borderWidth: 1,
                   borderColor: active ? MENU.goldEdge : MENU.hairline,
-                  backgroundColor: active
-                    ? MENU.goldTint
-                    : pressed
-                      ? 'rgba(255,255,255,0.08)'
-                      : MENU.fill,
+                  backgroundColor: active ? MENU.goldTint : pressed ? MENU.fillHi : MENU.fill,
                 })}
               >
                 <Text
@@ -1685,8 +1707,10 @@ function CommunityControls({
           style={{
             flex: 1,
             minWidth: 160,
+            maxWidth: '100%',
+            minHeight: 40,
             paddingHorizontal: 12,
-            paddingVertical: 7,
+            paddingVertical: 8,
             borderRadius: 999,
             borderWidth: 1,
             borderColor: MENU.hairline,
@@ -1704,88 +1728,92 @@ function CommunityControls({
           flexWrap: 'wrap',
           alignItems: 'center',
           gap: 10,
+          minWidth: 0,
         }}
       >
-        <View
-          accessibilityRole="radiogroup"
-          accessibilityLabel={r.filterSharedByMode}
-          style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}
-        >
-          {(['all', 'online', 'solo', 'lan'] as const).map((opt) => {
-            const active = mode === opt;
-            return (
-              <Pressable
-                key={opt}
-                testID={`community-mode-${opt}`}
-                onPress={() => onModeChange(opt)}
-                accessibilityRole="radio"
-                accessibilityState={{ selected: active, checked: active }}
-                aria-checked={active}
-                style={({ pressed }) => ({
-                  ...CHIP,
-                  paddingHorizontal: 10,
-                  borderWidth: 1,
-                  borderColor: active ? MENU.goldEdge : MENU.hairline,
-                  backgroundColor: active
-                    ? MENU.goldTint
-                    : pressed
-                      ? 'rgba(255,255,255,0.08)'
-                      : MENU.fill,
-                })}
-              >
-                <Text
-                  style={{
-                    fontSize: 11,
-                    fontWeight: active ? '800' : '600',
-                    color: active ? MENU.goldHi : MENU.text2,
-                  }}
+        <View style={groupCardStyle}>
+          <Text style={[TYPE.label, { fontSize: 10, letterSpacing: 1.4, color: MENU.text2 }]}>
+            {t.replaysFilterModeLabel}
+          </Text>
+          <View
+            accessibilityRole="radiogroup"
+            accessibilityLabel={r.filterSharedByMode}
+            style={choicesStyle}
+          >
+            {(['all', 'online', 'solo', 'lan'] as const).map((opt) => {
+              const active = mode === opt;
+              return (
+                <Pressable
+                  key={opt}
+                  testID={`community-mode-${opt}`}
+                  onPress={() => onModeChange(opt)}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: active, checked: active }}
+                  aria-checked={active}
+                  style={({ pressed }) => ({
+                    ...communityChip,
+                    paddingHorizontal: chipPadX,
+                    borderWidth: 1,
+                    borderColor: active ? MENU.goldEdge : MENU.hairline,
+                    backgroundColor: active ? MENU.goldTint : pressed ? MENU.fillHi : MENU.fill,
+                  })}
                 >
-                  {modeLabels[opt]}
-                </Text>
-              </Pressable>
-            );
-          })}
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      fontWeight: active ? '800' : '600',
+                      color: active ? MENU.goldHi : MENU.text2,
+                    }}
+                  >
+                    {modeLabels[opt]}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
         </View>
 
-        <View
-          accessibilityRole="radiogroup"
-          accessibilityLabel={r.filterSharedByFaan}
-          style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}
-        >
-          {([0, 3, 6] as const).map((opt) => {
-            const active = minFaan === opt;
-            return (
-              <Pressable
-                key={opt}
-                testID={`community-minfaan-${opt}`}
-                onPress={() => onMinFaanChange(opt)}
-                accessibilityRole="radio"
-                accessibilityState={{ selected: active, checked: active }}
-                aria-checked={active}
-                style={({ pressed }) => ({
-                  ...CHIP,
-                  paddingHorizontal: 10,
-                  borderWidth: 1,
-                  borderColor: active ? MENU.goldEdge : MENU.hairline,
-                  backgroundColor: active
-                    ? MENU.goldTint
-                    : pressed
-                      ? 'rgba(255,255,255,0.08)'
-                      : MENU.fill,
-                })}
-              >
-                <Text
-                  style={{
-                    fontSize: 11,
-                    fontWeight: active ? '800' : '600',
-                    color: active ? MENU.goldHi : MENU.text2,
-                  }}
+        <View style={groupCardStyle}>
+          <Text style={[TYPE.label, { fontSize: 10, letterSpacing: 1.4, color: MENU.text2 }]}>
+            {t.replaysFilterFaanLabel}
+          </Text>
+          <View
+            accessibilityRole="radiogroup"
+            accessibilityLabel={r.filterSharedByFaan}
+            style={choicesStyle}
+          >
+            {([0, 3, 6] as const).map((opt) => {
+              const active = minFaan === opt;
+              return (
+                <Pressable
+                  key={opt}
+                  testID={`community-minfaan-${opt}`}
+                  onPress={() => onMinFaanChange(opt)}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: active, checked: active }}
+                  aria-checked={active}
+                  style={({ pressed }) => ({
+                    ...communityChip,
+                    borderRadius: 10,
+                    paddingHorizontal: chipPadX,
+                    borderWidth: 1,
+                    borderColor: active ? MENU.goldEdge : MENU.hairline,
+                    backgroundColor: active ? MENU.goldTint : pressed ? MENU.fillHi : MENU.fill,
+                  })}
                 >
-                  {faanLabels[opt]}
-                </Text>
-              </Pressable>
-            );
-          })}
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      fontWeight: active ? '800' : '600',
+                      color: active ? MENU.goldHi : MENU.text2,
+                    }}
+                  >
+                    {faanLabels[opt]}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
         </View>
       </View>
     </View>

@@ -1,5 +1,5 @@
 import { type ReactNode, useCallback, useRef, useState } from 'react';
-import { type LayoutChangeEvent, Pressable, Text, View } from 'react-native';
+import { type LayoutChangeEvent, Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { type PlaybackPov, usePlayback } from '../../replay/playback';
 import { COLORS } from '../colors';
@@ -32,7 +32,10 @@ export function Scrubber({
   decisions: Decisions;
 }) {
   const { r } = useI18n();
-  const target = short ? 32 : 40;
+  // At 320 px the last transport button would wrap by itself. Keep all
+  // seven together and fit speed and POV on the next line.
+  const { width } = useWindowDimensions();
+  const target = short ? 32 : compact && width < 350 ? 36 : 40;
   const playback = usePlayback();
   const [trackWidth, setTrackWidth] = useState(0);
   const onTrackLayout = useCallback((e: LayoutChangeEvent) => {

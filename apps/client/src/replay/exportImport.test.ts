@@ -3,11 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { errorText } from '../i18n/errors';
 import type { ReplayRecord } from './types';
 
-// Mock expo-clipboard before importing the module under test — the
-// real module is a thin native bridge that doesn't load in jsdom.
-const setStringAsyncMock = vi.fn();
-vi.mock('expo-clipboard', () => ({
-  setStringAsync: (text: string) => setStringAsyncMock(text),
+const copyMock = vi.fn();
+vi.mock('../copyText', () => ({
+  copyText: (text: string) => copyMock(text),
 }));
 
 import { encodeCloudReplayPayload, MAX_IMPORT_FRAMES } from './cloud';
@@ -54,8 +52,8 @@ function makeRecord(overrides: Partial<ReplayRecord['header']> = {}): ReplayReco
 
 beforeEach(() => {
   localStorage.clear();
-  setStringAsyncMock.mockReset();
-  setStringAsyncMock.mockResolvedValue(undefined);
+  copyMock.mockReset();
+  copyMock.mockResolvedValue(true);
 });
 
 afterEach(() => {
@@ -63,15 +61,21 @@ afterEach(() => {
 });
 
 describe('exportRecordToClipboard', () => {
+  it('never reports a copied size if the browser rejects the write', async () => {
+    copyMock.mockResolvedValueOnce(false);
+    const result = await exportRecordToClipboard(makeRecord());
+    expect(result).toEqual({ copied: false, json: copyMock.mock.calls[0]![0] });
+  });
+
   it('serialises the record into an envelope and copies it', async () => {
     const rec = makeRecord();
-    const bytes = await exportRecordToClipboard(rec);
-    expect(setStringAsyncMock).toHaveBeenCalledTimes(1);
-    const arg = setStringAsyncMock.mock.calls[0]![0] as string;
+    const result = await exportRecordToClipboard(rec);
+    expect(copyMock).toHaveBeenCalledTimes(1);
+    const arg = copyMock.mock.calls[0]![0] as string;
     const parsed = JSON.parse(arg);
     expect(parsed.version).toBe(1);
     expect(parsed.record.header.id).toBe('fixed-id');
-    expect(bytes).toBe(arg.length);
+    expect(result).toEqual({ copied: true, bytes: new TextEncoder().encode(arg).byteLength });
   });
 });
 

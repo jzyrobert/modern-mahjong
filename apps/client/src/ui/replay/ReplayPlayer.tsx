@@ -1,63 +1,104 @@
 import { SEATS, type Seat, seatWindFor, tileId } from '@mahjong/game-logic';
-import { useMemo, useState } from 'react';
-import {
-  Animated,
-  Platform,
-  Pressable,
-  ScrollView,
-  Text,
-  useWindowDimensions,
-  View,
-} from 'react-native';
+import { type ReactNode, useMemo, useState } from 'react';
+import { Animated, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
-import { resolveServerHost } from '../../net/server-host';
-import { parseShareParam, triggerRawReplayDownload } from '../../replay/cloud';
-import { usePlayback } from '../../replay/playback';
+import { PlaybackProvider, usePlayback } from '../../replay/playback';
+import type { ReplayRecord } from '../../replay/types';
 import { useGame } from '../../state/game';
 import { PULSE_TEMPO, usePulse } from '../animations';
 import { CAPTION_ON_FELT, COLORS, PANEL_ON_FELT, SUCCESS_PILL } from '../colors';
+import { FullscreenPrompt } from '../FullscreenPrompt';
 import { Hand } from '../Hand';
+import { Main } from '../Main';
 import { MeldStrip } from '../match/MeldStrip';
 import { type Position, SEAT_COLOR } from '../match/seatColor';
 import { FELT_SKINS } from '../match/skins';
+import { ChevronLeftIcon } from '../menu/icons';
+import { LobbyBackdrop } from '../menu/LobbyBackdrop';
+import { MENU } from '../menu/theme';
 import { Tile } from '../Tile';
 import { WIND_GLYPH } from '../winds';
 import { useChapters, useHandNumber } from './chapters';
 import { describeEvent, EVENT_BORDER, eventKind, playerName } from './events';
-import { GlassReplayPlayer, type ReplayPlayerActions } from './GlassReplayPlayer';
+import { GlassReplayPlayer } from './GlassReplayPlayer';
 import { ReplayAnalysisPanel } from './ReplayAnalysisPanel';
 import { ReplayAnnouncer } from './ReplayAnnouncer';
 import { ReplayDangerCard } from './ReplayDangerCard';
+import { ReplayFileActions, type ReplayPlayerActions } from './ReplayFileActions';
 import { Scrubber } from './Scrubber';
 import { positionMapFor, povSeat } from './seats';
 import { useDecisions } from './useDecisions';
 import { useReplayKeys } from './useReplayKeys';
 
-export type ReplayPlayerTheme = 'paper' | 'glass';
-
-/**
- * Replay player. `theme` follows the renderer the route resolved:
- * `'glass'` under the 3D renderer mounts `GlassReplayPlayer` (the
- * match's Three.js table + glass chrome), the default `'paper'` keeps
- * the classic felt / paper shell below unchanged.
- */
+/** One set of file actions for both renderers. Classic keeps its paper
+ * toolbar outside the felt, leaving the status pill for play and review. */
 export function ReplayPlayer({
-  theme = 'paper',
+  glass,
+  record,
   actions,
-  shareId,
-  onDownloadRaw,
+  initialCursor,
+  children,
 }: {
-  theme?: ReplayPlayerTheme;
-  /** Route actions the glass chrome hosts in its top row. */
-  actions?: ReplayPlayerActions | undefined;
-  /** Active shared replay ID passed by the route so client-side navigation never goes stale. */
-  shareId?: string | null | undefined;
-  /** Explicit raw cloud download callback overriding `window.location.search`. */
-  onDownloadRaw?: (() => void) | undefined;
+  glass: boolean;
+  record: ReplayRecord;
+  actions: ReplayPlayerActions;
+  initialCursor?: number | undefined;
+  children?: ReactNode;
 }) {
-  if (theme === 'glass') return <GlassReplayPlayer actions={actions} />;
+  const { r } = useI18n();
   return (
-    <PaperReplayPlayer shareId={shareId} onDownloadRaw={actions?.onDownloadRaw ?? onDownloadRaw} />
+    <SafeAreaView
+      testID={glass ? 'replay-route-glass' : undefined}
+      edges={glass ? [] : ['top', 'left', 'right', 'bottom']}
+      style={{ flex: 1, backgroundColor: glass ? MENU.void0 : COLORS.cream }}
+    >
+      {glass ? (
+        <LobbyBackdrop scene={false} backs={false} glow={{ x: 0.5, y: 0.4 }} />
+      ) : (
+        <View
+          role="banner"
+          style={{
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: 6,
+            paddingHorizontal: 8,
+            paddingVertical: 4,
+          }}
+        >
+          <Pressable
+            testID="replay-back"
+            accessibilityRole="button"
+            accessibilityLabel={r.backLink}
+            onPress={actions.onBack}
+            style={({ pressed }) => ({
+              minHeight: 44,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 5,
+              paddingHorizontal: 10,
+              borderRadius: 10,
+              backgroundColor: pressed ? COLORS.creamLow : COLORS.paperHi,
+              borderWidth: 1,
+              borderColor: COLORS.hairline,
+            })}
+          >
+            <ChevronLeftIcon size={12} color={COLORS.ink} />
+            <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.ink }}>{r.library}</Text>
+          </Pressable>
+          <View style={{ flex: 1 }} />
+          <FullscreenPrompt inline />
+          <ReplayFileActions {...actions} paper buttonSize={44} collapsed={false} />
+        </View>
+      )}
+      <PlaybackProvider key={record.header.id} record={record} initialCursor={initialCursor}>
+        <Main style={{ flex: 1 }}>
+          {glass ? <GlassReplayPlayer actions={actions} /> : <PaperReplayPlayer />}
+        </Main>
+      </PlaybackProvider>
+      {children}
+    </SafeAreaView>
   );
 }
 
@@ -88,13 +129,7 @@ export function ReplayPlayer({
  *   - `landscape` (width > height, height < 540): two-column main —
  *                 felt left, events rail right
  */
-function PaperReplayPlayer({
-  shareId,
-  onDownloadRaw,
-}: {
-  shareId?: string | null | undefined;
-  onDownloadRaw?: (() => void) | undefined;
-}) {
+function PaperReplayPlayer() {
   const playback = usePlayback();
   const decisions = useDecisions();
   useReplayKeys(decisions);
@@ -131,12 +166,33 @@ function PaperReplayPlayer({
   const dangerOverlay = dangerOpen ? (
     <View
       testID="replay-danger-overlay"
+      pointerEvents="box-none"
       style={{
-        paddingHorizontal: density === 'roomy' ? 16 : 10,
-        paddingBottom: 6,
-        maxWidth: 680,
-        width: '100%',
-        alignSelf: 'center',
+        position: 'absolute',
+        zIndex: 20,
+        ...(density === 'portrait'
+          ? {
+              left: 10,
+              right: 10,
+              top: 4,
+              bottom: 4,
+              justifyContent: 'flex-end',
+            }
+          : density === 'landscape'
+            ? {
+                top: 4,
+                right: 10,
+                bottom: 4,
+                width: Math.min(320, Math.floor(width * 0.48)),
+                justifyContent: 'flex-start',
+              }
+            : {
+                top: 4,
+                right: 16,
+                bottom: 12,
+                width: Math.min(340, width - 32),
+                justifyContent: 'flex-start',
+              }),
       }}
     >
       <ReplayDangerCard
@@ -146,6 +202,7 @@ function PaperReplayPlayer({
         header={playback.header}
         theme="paper"
         compact={density !== 'roomy'}
+        onClose={() => setDangerOpen(false)}
       />
     </View>
   ) : null;
@@ -157,10 +214,7 @@ function PaperReplayPlayer({
           density={density}
           dangerOpen={dangerOpen}
           onToggleDanger={() => setDangerOpen((v) => !v)}
-          shareId={shareId}
-          onDownloadRaw={onDownloadRaw}
         />
-        {dangerOverlay}
         <View
           style={{
             flex: 1,
@@ -178,6 +232,7 @@ function PaperReplayPlayer({
             density={density}
           />
           <EventsRail density={density} />
+          {dangerOverlay}
         </View>
         <Scrubber chapters={chapters} decisions={decisions} />
       </FeltPage>
@@ -191,10 +246,7 @@ function PaperReplayPlayer({
           density={density}
           dangerOpen={dangerOpen}
           onToggleDanger={() => setDangerOpen((v) => !v)}
-          shareId={shareId}
-          onDownloadRaw={onDownloadRaw}
         />
-        {dangerOverlay}
         <View
           style={{
             flex: 1,
@@ -208,9 +260,10 @@ function PaperReplayPlayer({
           <View style={{ flex: 1, minWidth: 0, flexDirection: 'column', gap: 4 }}>
             <MiniOppRow positions={positions} seatColor={seatColor} density={density} />
             <DiscardWell positions={positions} seatColor={seatColor} density={density} />
-            <SelfStrip seat={seatByPosition.bottom} seatColor={seatColor} density={density} />
+            <SelfStrip seat={seatByPosition.bottom} seatColor={seatColor} />
           </View>
           <EventsRail density={density} />
+          {dangerOverlay}
         </View>
         <Scrubber chapters={chapters} decisions={decisions} compact short />
       </FeltPage>
@@ -224,15 +277,17 @@ function PaperReplayPlayer({
         dangerOpen={dangerOpen}
         onToggleDanger={() => setDangerOpen((v) => !v)}
       />
-      {dangerOverlay}
-      <View style={{ paddingHorizontal: 10, paddingBottom: 4 }}>
-        <MiniOppRow positions={positions} seatColor={seatColor} density={density} />
-      </View>
-      <View style={{ flex: 1, minHeight: 0, paddingHorizontal: 10, paddingBottom: 4 }}>
-        <DiscardWell positions={positions} seatColor={seatColor} density={density} />
-      </View>
-      <View style={{ paddingHorizontal: 10, paddingBottom: 4 }}>
-        <SelfCard seat={seatByPosition.bottom} seatColor={seatColor} density={density} />
+      <View style={{ flex: 1, minHeight: 0 }}>
+        <View style={{ paddingHorizontal: 10, paddingBottom: 4 }}>
+          <MiniOppRow positions={positions} seatColor={seatColor} density={density} />
+        </View>
+        <View style={{ flex: 1, minHeight: 0, paddingHorizontal: 10, paddingBottom: 4 }}>
+          <DiscardWell positions={positions} seatColor={seatColor} density={density} />
+        </View>
+        <View style={{ paddingHorizontal: 10, paddingBottom: 4 }}>
+          <SelfCard seat={seatByPosition.bottom} seatColor={seatColor} density={density} />
+        </View>
+        {dangerOverlay}
       </View>
       <View style={{ paddingHorizontal: 10, paddingBottom: 4 }}>
         <LatestEventTicker />
@@ -272,14 +327,10 @@ function StatusPill({
   density,
   dangerOpen,
   onToggleDanger,
-  shareId,
-  onDownloadRaw,
 }: {
   density: Density;
   dangerOpen: boolean;
   onToggleDanger: () => void;
-  shareId?: string | null | undefined;
-  onDownloadRaw?: (() => void) | undefined;
 }) {
   const playback = usePlayback();
   const { t, m, r } = useI18n();
@@ -288,6 +339,8 @@ function StatusPill({
   const dealer = state.dealer;
   const dealerName = playerName(header, dealer);
   const compact = density !== 'roomy';
+  const { width } = useWindowDimensions();
+  const narrow = density === 'portrait' && width < 376;
   const ringSize = compact ? 22 : 26;
   return (
     <View
@@ -302,35 +355,38 @@ function StatusPill({
         style={{
           flexDirection: 'row',
           alignItems: 'center',
-          gap: compact ? 8 : 10,
+          gap: narrow ? 5 : compact ? 8 : 10,
           flexWrap: 'wrap',
           maxWidth: '100%',
-          paddingHorizontal: compact ? 10 : 14,
+          paddingHorizontal: narrow ? 6 : compact ? 10 : 14,
           paddingVertical: compact ? 3 : 6,
           ...PANEL_ON_FELT,
         }}
       >
-        <View
-          style={{
-            width: ringSize,
-            height: ringSize,
-            borderRadius: ringSize / 2,
-            backgroundColor: '#ecd9b8',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          <Text
+        {/* The round name is also spelled out. Keep both actions on one line. */}
+        {narrow ? null : (
+          <View
             style={{
-              fontFamily: 'Noto Serif TC',
-              fontSize: compact ? 12 : 14,
-              fontWeight: '700',
-              color: COLORS.red,
+              width: ringSize,
+              height: ringSize,
+              borderRadius: ringSize / 2,
+              backgroundColor: '#ecd9b8',
+              alignItems: 'center',
+              justifyContent: 'center',
             }}
           >
-            {WIND_GLYPH[state.prevailingWind]}
-          </Text>
-        </View>
+            <Text
+              style={{
+                fontFamily: 'Noto Serif TC',
+                fontSize: compact ? 12 : 14,
+                fontWeight: '700',
+                color: COLORS.red,
+              }}
+            >
+              {WIND_GLYPH[state.prevailingWind]}
+            </Text>
+          </View>
+        )}
         <View style={{ gap: 1 }}>
           <Text
             style={{
@@ -407,45 +463,8 @@ function StatusPill({
           </Text>
         </Pressable>
         <ReviewPillButton />
-        <CloudDownloadPillButton shareId={shareId} onDownloadRaw={onDownloadRaw} />
       </View>
     </View>
-  );
-}
-
-function CloudDownloadPillButton({
-  shareId: shareIdProp,
-  onDownloadRaw,
-}: {
-  shareId?: string | null | undefined;
-  onDownloadRaw?: (() => void) | undefined;
-}) {
-  const { t } = useI18n();
-  const currentSearch =
-    Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.search : '';
-  const urlShareId = useMemo(() => parseShareParam(currentSearch), [currentSearch]);
-  const shareId = shareIdProp !== undefined ? shareIdProp : urlShareId;
-  const handlePress =
-    onDownloadRaw ??
-    (shareId ? () => triggerRawReplayDownload(resolveServerHost(), shareId) : undefined);
-  if (!handlePress) return null;
-  return (
-    <Pressable
-      testID="download-cloud-replay"
-      accessibilityRole="button"
-      accessibilityLabel={t.replaysDownloadJson}
-      onPress={handlePress}
-      style={({ pressed }) => ({
-        ...PILL_BUTTON,
-        backgroundColor: pressed ? COLORS.creamLow : 'rgba(255,255,255,0.75)',
-        borderWidth: 1,
-        borderColor: '#dca84a',
-      })}
-    >
-      <Text style={{ fontSize: 10, fontWeight: '800', color: '#8a5912' }}>
-        {t.replaysDownloadJson}
-      </Text>
-    </Pressable>
   );
 }
 
@@ -737,7 +756,6 @@ function MiniOppPill({
   const { r } = useI18n();
   const playback = usePlayback();
   const { state, shownSeats, header, pov } = playback;
-  const player = header.players[seat];
   const name = playerName(header, seat);
   const tiles = state.hands[seat];
   const melds = state.melds[seat];
@@ -876,6 +894,7 @@ function DiscardWell({
   const tileColor = (seat: Seat): string => SEAT_COLOR[positions[seat]];
   return (
     <View
+      testID="replay-discard-well"
       style={{
         flex: 1,
         minHeight: 0,
@@ -884,8 +903,8 @@ function DiscardWell({
         borderRadius: 16,
         borderWidth: density === 'roomy' ? 1 : 3,
         borderColor: density === 'roomy' ? 'rgba(255,255,255,0.12)' : 'rgba(216,168,90,0.45)',
-        padding: density === 'roomy' ? 12 : 10,
-        gap: 6,
+        padding: density === 'roomy' ? 12 : density === 'portrait' ? 6 : 10,
+        gap: density === 'portrait' ? 3 : 6,
         boxShadow: density === 'roomy' ? undefined : '0px 6px 18px rgba(0,0,0,0.22)',
       }}
     >
@@ -966,7 +985,6 @@ function SelfCard({
   const { m, r } = useI18n();
   const playback = usePlayback();
   const { state, shownSeats, header } = playback;
-  const player = header.players[seat];
   const name = playerName(header, seat);
   const tiles = state.hands[seat];
   const melds = state.melds[seat];
@@ -1045,22 +1063,13 @@ function SelfCard({
   );
 }
 
-function SelfStrip({
-  seat,
-  seatColor,
-  density,
-}: {
-  seat: Seat;
-  seatColor: Record<Seat, string>;
-  density: Density;
-}) {
+function SelfStrip({ seat, seatColor }: { seat: Seat; seatColor: Record<Seat, string> }) {
   const { m } = useI18n();
   // Landscape variant — single horizontal row with name + score
   // inline + the hand to the right. Keeps the felt + events visible
   // above without a tall card.
   const playback = usePlayback();
   const { state, shownSeats, header } = playback;
-  const player = header.players[seat];
   const name = playerName(header, seat);
   const tiles = state.hands[seat];
   const score = state.scoreboard[seat];

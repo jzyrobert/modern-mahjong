@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
+import { buildReplayFixture } from '../src/replay/fixture';
 import { expect, test } from './_helpers';
 import { seedReplay } from './_helpers-replay';
 
@@ -25,7 +27,7 @@ test('sideways, the fullscreen offer leaves the classic player its buttons', asy
   const offer = page.getByRole('button', { name: 'Enter fullscreen' });
   await expect(offer).toHaveCount(1);
   await expect(offer).toBeVisible();
-  for (const name of ['Share link', 'Export replay JSON', 'Delete replay'])
+  for (const name of ['Share link', 'Copy replay JSON', 'Download .json', 'Delete replay'])
     await page.getByLabel(name, { exact: true }).click({ trial: true });
 });
 
@@ -68,6 +70,7 @@ for (const locale of ['en', 'zh-HK', 'zh-Hans'] as const)
   });
 
 for (const [width, height] of [
+  [320, 568],
   [360, 640],
   [667, 375],
   [844, 390],
@@ -114,6 +117,34 @@ for (const [width, height] of [
           ).toBe(false);
       const timeline = (await page.getByRole('slider', { name: 'Replay timeline' }).boundingBox())!;
       expect(timeline.width).toBeGreaterThan(70);
+      if (width === 320) {
+        if (renderer === 'classic') {
+          const well = page.getByTestId('replay-discard-well');
+          await expect(well).toBeInViewport({ ratio: 0.99 });
+          expect((await well.boundingBox())!.height).toBeGreaterThanOrEqual(56);
+          await expect(well.getByRole('img').first()).toBeInViewport({ ratio: 0.95 });
+        } else {
+          expect(await cutTexts(page, '[data-testid="replay-status-pill"]')).toEqual([]);
+          expect(await cutTexts(page, '[data-testid="replay-seat-strip"]')).toEqual([]);
+          expect(await cutTexts(page, '[data-testid="replay-you-badge"]')).toEqual([]);
+          // The score must stay inside the badge, clear of the POV controls.
+          const badge = page.getByTestId('replay-you-badge');
+          expect(
+            await badge.evaluate((el) => {
+              const bounds = el.getBoundingClientRect();
+              return Array.from(el.querySelectorAll('*')).every((part) => {
+                const box = part.getBoundingClientRect();
+                return box.left >= bounds.left - 1 && box.right <= bounds.right + 1;
+              });
+            }),
+          ).toBe(true);
+        }
+        await page.getByTestId('toggle-replay-danger').click();
+        await expect(page.getByTestId('replay-danger-close')).toBeInViewport({ ratio: 1 });
+        await page.getByRole('slider', { name: 'Replay timeline' }).click({ trial: true });
+        await page.getByTestId('replay-danger-close').click();
+        await expect(page.getByTestId('replay-danger-overlay')).toBeHidden();
+      }
     });
 
 for (const [width, height] of [
@@ -160,4 +191,195 @@ test('sharing from far down the library says so where the player looks', async (
   await page.getByRole('button', { name: /^Share link for replay/ }).click();
   await expect(notice).not.toBeEmpty();
   await expect(notice).toBeInViewport({ ratio: 1 });
+});
+
+test('classic file actions fit a 320px phone and stay put during transfer errors', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const id = await seedReplay(page);
+  await page.goto(`/replays/${id}`);
+  const bar = page.getByRole('banner');
+  const actions = [
+    'replay-back',
+    'replay-export',
+    'download-local-replay',
+    'replay-share',
+    'replay-delete',
+  ];
+  for (const name of actions) {
+    const button = bar.getByTestId(name);
+    await expect(button).toBeInViewport({ ratio: 1 });
+    const rect = (await button.boundingBox())!;
+    expect(Math.min(rect.width, rect.height)).toBeGreaterThanOrEqual(44);
+  }
+  await expect(bar.getByTestId('replay-export')).toHaveAccessibleName('Copy replay JSON');
+  const before = await bar.boundingBox();
+  expect(before!.height).toBeLessThan(60);
+  const downloaded = page.waitForEvent('download');
+  await bar.getByTestId('download-local-replay').click();
+  expect((await downloaded).suggestedFilename()).toMatch(/\.json$/);
+  await page.route('**/replays', async (route) => {
+    if (route.request().method() === 'GET') return route.fallback();
+    await route.fulfill({
+      status: route.request().method() === 'OPTIONS' ? 204 : 503,
+      headers: {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'POST, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type',
+      },
+    });
+  });
+  await bar.getByTestId('replay-share').click();
+  const notice = page.getByTestId('replay-notice');
+  await expect(notice).toContainText('Cloud replay sharing is not enabled on this server.');
+  await expect(notice).toBeInViewport({ ratio: 1 });
+  expect(await cutTexts(page, '[data-testid="replay-notice"]')).toEqual([]);
+  expect(await bar.boundingBox()).toEqual(before);
+});
+
+test('a failed clipboard write leaves the shared link available to copy manually', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await seedReplay(page);
+  await page.reload();
+  await page.route(
+    (url) => url.pathname === '/replays',
+    async (route) => {
+      if (route.request().method() === 'GET') return route.fallback();
+      await route.fulfill({
+        status: 200,
+        headers: {
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Allow-Methods': 'POST, OPTIONS',
+          'Access-Control-Allow-Headers': 'Content-Type',
+        },
+        json: { id: 'manualCOPY' },
+      });
+    },
+  );
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: () => Promise.reject(new Error('denied')) },
+    });
+  });
+  await page.getByRole('button', { name: /^Share link for replay/ }).click();
+  const url = page.getByTestId('replay-link-manual');
+  await expect(url).toHaveValue(/replays\?share=manualCOPY$/);
+  await expect(url).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Escape');
+  await expect(url).toHaveCount(0);
+});
+
+test('community download stays in the library on failure and preserves the original file on retry', async ({
+  page,
+}) => {
+  const id = 'shared-9';
+  const raw = JSON.stringify({ version: 1, record: buildReplayFixture({ seed: 9, hands: 1 }) });
+  const item = {
+    id,
+    title: 'Evening game',
+    createdAt: Date.now(),
+    views: 3,
+    sizeBytes: raw.length,
+  };
+  await page.route('**/replays*', async (route) => {
+    if (route.request().resourceType() !== 'fetch') return route.continue();
+    await route.fulfill({ json: { replays: [item] } });
+  });
+  let attempts = 0;
+  await page.route(`**/replays/${id}/raw`, async (route) => {
+    if (++attempts === 1) return route.fulfill({ status: 503, json: { error: 'unavailable' } });
+    await route.fulfill({ contentType: 'application/json', body: raw });
+  });
+  const files: string[] = [];
+  page.on('download', (file) => files.push(file.suggestedFilename()));
+  await page.goto('/replays');
+  await page.getByRole('tab', { name: 'Community' }).click();
+  const button = page.getByTestId('download-cloud-replay');
+  await button.click();
+  await expect(page.getByTestId('replay-notice')).toContainText('Could not download');
+  await expect(page).toHaveURL(/\/replays\/?$/);
+  expect(files).toEqual([]);
+  const ready = page.waitForEvent('download');
+  await button.click();
+  const file = await ready;
+  expect(readFileSync(await file.path(), 'utf8')).toBe(raw);
+  expect(files).toEqual([`mahjong-replay-${id}.json`]);
+});
+
+test('shared replay retries a transient failure and keeps JSON selectable on a narrow phone', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined }),
+  );
+  const record = buildReplayFixture({ seed: 5, hands: 1 });
+  let attempts = 0;
+  await page.route(/\/replays\/shared-5$/, async (route) => {
+    attempts++;
+    if (attempts === 1) return route.fulfill({ status: 503 });
+    await route.fulfill({ json: { id: 'shared-5', payload: { version: 1, record } } });
+  });
+  await page.goto('/replays?share=shared-5');
+  const retry = page.getByRole('button', { name: 'Retry' });
+  await expect(retry).toBeInViewport({ ratio: 1 });
+  await retry.click();
+  await expect(page.getByTestId('replay-player')).toBeVisible({ timeout: 15000 });
+  expect(attempts).toBe(2);
+  const download = page.getByTestId('download-cloud-replay');
+  await expect(download).toHaveCount(1);
+  await expect(download).toBeInViewport({ ratio: 1 });
+  await page.getByTestId('replay-export').click();
+  const input = page.getByTestId('replay-json-manual');
+  await expect(input).toBeFocused();
+  expect(JSON.parse(await input.inputValue()).record.header.id).toBe(record.header.id);
+  await page.keyboard.press('Escape');
+  await expect(input).toHaveCount(0);
+  await expect(page.getByTestId('replay-export')).toBeFocused();
+});
+
+test('expired shared replays give a way back without an ineffective retry', async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 320 });
+  await page.route(/\/replays\/shared-5$/, (route) => route.fulfill({ status: 404 }));
+  await page.goto('/replays?share=shared-5');
+  const status = page.getByTestId('shared-replay-status');
+  await expect(status).toContainText('expired');
+  await expect(status.getByRole('button', { name: 'Retry' })).toHaveCount(0);
+  await status.getByRole('button', { name: 'Back to library' }).click();
+  await expect(page).toHaveURL(/\/replays$/);
+});
+
+test('import in short landscape offers manual paste after denial and keeps its actions visible', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 740, height: 360 });
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { readText: () => Promise.reject(new Error('private error details')) },
+    }),
+  );
+  await page.goto('/replays');
+  await page.getByRole('button', { name: 'Import replays' }).first().click();
+  const sheet = page.getByRole('dialog', { name: 'Import replay' });
+  await sheet.getByRole('button', { name: 'Paste from clipboard' }).click();
+  const field = sheet.getByLabel('Paste replay JSON');
+  await expect(sheet.getByRole('alert')).toContainText('Paste your replay');
+  await expect(sheet).not.toContainText('private error details');
+  await expect(field).toBeFocused();
+  await field.fill('not a replay');
+  await expect(sheet.getByRole('alert')).toHaveCount(0);
+  await page.setViewportSize({ width: 740, height: 280 });
+  const submit = sheet.getByRole('button', { name: 'Import', exact: true });
+  const cancel = sheet.getByRole('button', { name: 'Cancel' });
+  await expect(submit).toBeInViewport({ ratio: 1 });
+  await expect(cancel).toBeInViewport({ ratio: 1 });
+  await submit.click();
+  await expect(sheet.getByRole('alert')).toBeVisible();
+  await cancel.click();
+  await expect(sheet).toHaveCount(0);
 });

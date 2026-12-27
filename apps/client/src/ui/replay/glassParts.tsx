@@ -70,7 +70,7 @@ export function ReplayStatusPill({
         alignItems: 'center',
         gap: compact ? 8 : 10,
         paddingLeft: dense ? 4 : 6,
-        paddingRight: compact ? 12 : 16,
+        paddingRight: dense ? 8 : compact ? 12 : 16,
         flexShrink: 1,
         minWidth: 0,
       }}
@@ -227,11 +227,10 @@ export function ReplaySeatBadge({
             }
           : {}),
         height: dense ? SEAT_BADGE_H_DENSE : SEAT_BADGE_H,
-        paddingLeft: 10,
-        paddingRight: 10,
+        paddingHorizontal: stacked ? 6 : 10,
         flexDirection: 'row',
         alignItems: 'center',
-        gap: dense ? 6 : 8,
+        gap: stacked ? 4 : dense ? 6 : 8,
         minWidth: 0,
         maxWidth: fluid || stacked ? '100%' : dense ? 150 : 220,
         flex: stacked ? 1 : undefined,
@@ -282,7 +281,7 @@ export function ReplaySeatBadge({
           fontWeight: '800',
           color: MENU.text,
           flexShrink: 1,
-          minWidth: 56,
+          minWidth: fluid ? 0 : 56,
         }}
         numberOfLines={1}
       >
@@ -453,24 +452,5 @@ export function ChromeIconButton({
     >
       {icon}
     </Pressable>
-  );
-}
-
-/** Transient glass pill (the export confirmation). */
-export function ChromeToast({ children }: { children: ReactNode }) {
-  return (
-    <View
-      style={{
-        ...glass({ radius: 999, quiet: true }),
-        paddingHorizontal: 12,
-        paddingVertical: 7,
-        flexShrink: 1,
-        minWidth: 0,
-      }}
-    >
-      <Text style={[MICRO, { color: MENU.goldHi }]} numberOfLines={1}>
-        {children}
-      </Text>
-    </View>
   );
 }

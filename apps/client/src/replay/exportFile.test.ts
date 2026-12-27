@@ -24,8 +24,9 @@ vi.mock('@mahjong/game-logic', async (importOriginal) => {
 
 import { MAX_IMPORT_FRAMES } from './cloud';
 import {
-  canDownloadLocalReplay,
+  canDownloadReplay,
   downloadLocalReplayJson,
+  downloadSharedReplayJson,
   replayFilename,
   serializeReplayEnvelope,
 } from './exportFile';
@@ -71,6 +72,7 @@ describe('replay/exportFile', () => {
   });
 
   it('triggers a Blob anchor download and revokes the object URL when DOM APIs exist', () => {
+    vi.useFakeTimers();
     const click = vi.fn();
     const appendChild = vi.fn();
     const removeChild = vi.fn();
@@ -93,7 +95,7 @@ describe('replay/exportFile', () => {
     URL.revokeObjectURL = revokeObjectURL;
 
     try {
-      expect(canDownloadLocalReplay()).toBe(true);
+      expect(canDownloadReplay()).toBe(true);
       const res = downloadLocalReplayJson(sampleRecord('local_99'));
       expect(res.ok).toBe(true);
       if (res.ok) {
@@ -105,14 +107,51 @@ describe('replay/exportFile', () => {
       expect(click).toHaveBeenCalledTimes(1);
       expect(appendChild).toHaveBeenCalledTimes(1);
       expect(removeChild).toHaveBeenCalledTimes(1);
+      expect(revokeObjectURL).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1000);
       expect(revokeObjectURL).toHaveBeenCalledWith('blob:mahjong-test-url');
     } finally {
+      vi.useRealTimers();
       Object.defineProperty(globalThis, 'document', {
         configurable: true,
         value: origDocument,
       });
       URL.createObjectURL = origCreate;
       URL.revokeObjectURL = origRevoke;
+    }
+  });
+
+  it('refuses server errors, a fallback HTML shell and empty JSON downloads', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response('{}', { status: 404, headers: { 'Content-Type': 'application/json' } }),
+      )
+      .mockResolvedValueOnce(
+        new Response('<html></html>', { headers: { 'Content-Type': 'text/html' } }),
+      )
+      .mockResolvedValueOnce(new Response('', { headers: { 'Content-Type': 'application/json' } }))
+      .mockRejectedValueOnce(new Error('offline'));
+    const create = vi.fn();
+    vi.stubGlobal('document', { createElement: create });
+    vi.stubGlobal(
+      'URL',
+      class extends URL {
+        static override createObjectURL = vi.fn(() => 'blob:unexpected');
+      },
+    );
+    vi.stubGlobal('fetch', fetch);
+    try {
+      expect(canDownloadReplay()).toBe(true);
+      expect(await downloadSharedReplayJson('https://api.example.com', 'bad/id')).toBe(false);
+      expect(fetch).not.toHaveBeenCalled();
+      for (let i = 0; i < 4; i++) {
+        expect(await downloadSharedReplayJson('https://api.example.com', 'shared-9')).toBe(false);
+      }
+      expect(fetch).toHaveBeenCalledTimes(4);
+      expect(create).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 
@@ -123,7 +162,7 @@ describe('replay/exportFile', () => {
       value: undefined,
     });
     try {
-      expect(canDownloadLocalReplay()).toBe(false);
+      expect(canDownloadReplay()).toBe(false);
       expect(downloadLocalReplayJson(sampleRecord())).toEqual({ ok: false });
     } finally {
       Object.defineProperty(globalThis, 'document', {

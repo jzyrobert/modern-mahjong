@@ -236,9 +236,19 @@ test('small phone: the dock clears the held hand and names survive the strip', a
       const text = el.querySelector('div,span') ?? el;
       return Number.parseFloat(getComputedStyle(text).fontSize);
     });
-  expect(await px(page.getByRole('button', { name: 'Speed 1x' }))).toBeGreaterThanOrEqual(11);
-  expect(await px(page.getByRole('button', { name: 'POV All' }))).toBeGreaterThanOrEqual(11);
+  expect(await px(page.getByRole('radio', { name: 'Speed 1x' }))).toBeGreaterThanOrEqual(11);
+  expect(await px(page.getByRole('radio', { name: 'POV All' }))).toBeGreaterThanOrEqual(11);
   expect(await px(page.getByLabel('Dealer').first())).toBeGreaterThanOrEqual(11);
+  const speeds = page.getByRole('radiogroup', { name: 'Playback speed' });
+  await speeds.getByRole('radio', { name: 'Speed 2x' }).focus();
+  await page.keyboard.press('Space');
+  await expect(speeds.getByRole('radio', { checked: true })).toHaveAccessibleName('Speed 2x');
+  const slider = page.getByRole('slider', { name: 'Replay timeline' });
+  await slider.focus();
+  await page.keyboard.press('End');
+  await expect(slider).toHaveAttribute('aria-valuenow', String(TOTAL_FRAMES));
+  await page.keyboard.press('Home');
+  await expect(slider).toHaveAttribute('aria-valuenow', '1');
   expect(errors, 'console / page errors').toEqual([]);
 });
 
@@ -254,6 +264,7 @@ test('desktop: scrubbing springs the tiles and the point of view re-seats the ca
   await expect(player).toHaveAttribute('data-viewport', 'desktop');
   await expect(page.getByTestId('replay-events')).toBeVisible();
   await expect(page.getByTestId('replay-footer')).toBeVisible();
+  await expect(page.getByTestId('replay-back')).toContainText('Library');
   // Wide layouts show the frame counter once, in the status pill.
   await expect(page.getByTestId('replay-frame-counter')).toHaveCount(0);
   await expect(page.getByTestId('replay-status-pill')).toContainText(
@@ -364,10 +375,10 @@ test('portrait: a narrow phone has room for every control, and the file actions 
   await openPlayer(page, `?frame=${MID_FRAME}`);
   let right = 0;
   for (const id of [
+    'replay-back',
     'replay-status-pill',
     'toggle-replay-danger',
     'replay-review',
-    'replay-back',
     'replay-more',
   ]) {
     const box = (await page.getByTestId(id).boundingBox())!;
