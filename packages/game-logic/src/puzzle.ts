@@ -1,7 +1,7 @@
 import { analyzeClaimDecision, type ClaimAnalysis } from './analysis.js';
 import { canScoredHu, legalClaimsFor } from './claims.js';
 import { decomposeWinningHand, type WinningHandDecomposition } from './decomposition.js';
-import { type Meld, removeFirstFace } from './hand.js';
+import type { Meld } from './hand.js';
 import { type DiscardScore, isYakuhaiFace, rankDiscards, ukeire, waitTiles } from './heuristic.js';
 import { mulberry32 } from './rng.js';
 import {
@@ -349,28 +349,6 @@ function buildFindWaitsPuzzle(seedKey: string, rand: () => number): FindWaitsPuz
   };
 }
 
-function populateFullDiscardUkeire(
-  hand: readonly Tile[],
-  ranked: readonly DiscardScore[],
-): DiscardScore[] {
-  const bestShanten = ranked[0]?.shanten ?? Number.POSITIVE_INFINITY;
-  const filled = ranked.map((entry) => {
-    if (entry.shanten === bestShanten) return entry;
-    const remaining = removeFirstFace(hand, entry.tile);
-    return {
-      ...entry,
-      ukeire: ukeire({ hand: remaining, visible: [entry.tile] }),
-    };
-  });
-  filled.sort((a, b) => {
-    if (a.shanten !== b.shanten) return a.shanten - b.shanten;
-    if (a.ukeire !== b.ukeire) return b.ukeire - a.ukeire;
-    if (a.yakuhaiPairs !== b.yakuhaiPairs) return b.yakuhaiPairs - a.yakuhaiPairs;
-    return b.safety - a.safety;
-  });
-  return filled;
-}
-
 function buildBestDiscardPuzzle(seedKey: string, rand: () => number): BestDiscardPuzzle {
   const yakuhai = { dealer: 0 as const, prevailingWind: 'E' as const, seat: 0 as const };
 
@@ -437,7 +415,7 @@ function buildBestDiscardPuzzle(seedKey: string, rand: () => number): BestDiscar
     // Must not already be a winning 14-tile hand.
     if (shanten({ hand }) < 0) continue;
 
-    const ranked = rankDiscards({ hand, yakuhai });
+    const ranked = rankDiscards({ hand, yakuhai, fullRanking: true });
     const best = ranked[0];
     if (!best || best.shanten > 1 || best.ukeire < 4) continue;
 
@@ -451,7 +429,6 @@ function buildBestDiscardPuzzle(seedKey: string, rand: () => number): BestDiscar
     if (optimalTiles.length > 3 || margin < 2) continue;
 
     const sorted = sortHand(hand);
-    const fullRanked = populateFullDiscardUkeire(sorted, ranked);
     const optLabels = optimalTiles.map(tileLabel).join(' / ');
     const stage = best.shanten === 0 ? 'tenpai' : `${best.shanten}-shanten`;
     const { difficulty, tacticalTag } = classifyBestDiscardMeta(best, nonOptimal, margin);
@@ -463,7 +440,7 @@ function buildBestDiscardPuzzle(seedKey: string, rand: () => number): BestDiscar
       shanten: best.shanten,
       ukeire: best.ukeire,
       secondBestUkeire: nonOptimal.shanten === best.shanten ? nonOptimal.ukeire : 0,
-      ranked: fullRanked,
+      ranked,
       explanation: `Discard ${optLabels} to reach ${stage} with ${best.ukeire} live accepting tiles.`,
       difficulty,
       tacticalTag,
@@ -488,10 +465,7 @@ function buildBestDiscardPuzzle(seedKey: string, rand: () => number): BestDiscar
     bag.takeSuit('pin', 8)!,
     bag.takeSuit('pin', 1)!,
   ]);
-  const ranked = populateFullDiscardUkeire(
-    fallbackHand,
-    rankDiscards({ hand: fallbackHand, yakuhai }),
-  );
+  const ranked = rankDiscards({ hand: fallbackHand, yakuhai, fullRanking: true });
   const best = ranked[0]!;
   const optimalTiles = ranked
     .filter((r) => r.shanten === best.shanten && r.ukeire === best.ukeire)

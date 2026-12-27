@@ -12,6 +12,7 @@ import {
 import { type Meld, removeFirstFace } from './hand.js';
 import {
   ALL_FACES,
+  type DiscardChoiceInput,
   type DiscardScore,
   isYakuhaiFace,
   rankDiscards,
@@ -183,6 +184,7 @@ export function analyzeDiscardDecision(
   state: GameState,
   seat: Seat,
   actualDiscard: Tile,
+  options: Pick<DiscardChoiceInput, 'fullRanking'> = {},
 ): DiscardAnalysis {
   const hand = state.hands[seat];
   if (hand.length === 0) {
@@ -194,6 +196,7 @@ export function analyzeDiscardDecision(
   const discardCounts = buildDiscardCounts(state);
 
   const ranked = rankDiscards({
+    ...options,
     hand,
     exposedMelds,
     ...special,
@@ -225,7 +228,7 @@ export function analyzeDiscardDecision(
       }
     }
     if (anyTenpai && anyUnscorableTenpai) {
-      if (!anyQualifyingTenpai) {
+      if (!anyQualifyingTenpai && !options.fullRanking) {
         for (let i = 0; i < ranked.length; i++) {
           const r = ranked[i]!;
           if (r.shanten === 1 && r.ukeire === 0) {
@@ -256,7 +259,7 @@ export function analyzeDiscardDecision(
   // it had worse shanten than minShanten (where `rankDiscards` leaves ukeire=0).
   const rawActual = ranked[actualIdx]!;
   let actualScore = rawActual;
-  if (rawActual.shanten !== bestScore.shanten && rawActual.ukeire === 0) {
+  if (!options.fullRanking && rawActual.shanten !== bestScore.shanten && rawActual.ukeire === 0) {
     const remainingAfterActual = removeFirstFace(hand, actualDiscard);
     const exactUkeire = ukeire({
       hand: remainingAfterActual,
@@ -1754,7 +1757,7 @@ export function createReplayAnalysisContext(
   ): SeatHandDecisions => {
     const slice = hands[handIndex];
     const includeClaims = options?.includeClaims === true;
-    if (!slice || !slice.recordedSeats.includes(seat)) {
+    if (!slice?.recordedSeats.includes(seat)) {
       return {
         handIndex,
         handNumber: handIndex + 1,

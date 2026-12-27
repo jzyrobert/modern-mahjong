@@ -35,6 +35,8 @@ export type WaitShapeKind =
 
 export interface WaitShapeInfo {
   kind: WaitShapeKind;
+  /** Other standard ways to complete these same waits, in priority order. */
+  alternates?: readonly WaitShapeKind[];
   chinese: string;
   english: string;
   waits: Tile[];
@@ -136,6 +138,13 @@ export function classifyWaitShape(input: UkeireInput): WaitShapeInfo | null {
     return make('multi');
   }
 
+  // A hand can have more than one valid decomposition. Keep the historical
+  // first reading for coaching while explaining alternatives in the calculator.
+  const readings: WaitShapeKind[] = [];
+  const result = (fallback: WaitShapeKind): WaitShapeInfo => ({
+    ...make(readings[0] ?? fallback),
+    ...(readings.length > 1 ? { alternates: readings.slice(1) } : {}),
+  });
   if (waits.length === 2) {
     const [w0, w1] = [waits[0]!, waits[1]!];
     // Ryanmen (兩面): two waits in the same suit separated by 3 ranks, formed by (lo+1, lo+2).
@@ -148,16 +157,16 @@ export function classifyWaitShape(input: UkeireInput): WaitShapeInfo | null {
       const lo = Math.min(w0.rank, w1.rank);
       const rem = removeSuitRanks(hand, w0.suit, [lo + 1, lo + 2]);
       if (rem && isWinning({ hand: rem, exposedMelds: exposedMelds + 1, allowSpecial: false })) {
-        return make('ryanmen');
+        readings.push('ryanmen');
       }
     }
     // Shanpon (雙碰): two pairs in hand; removing both pairs leaves purely complete groups.
     const remShanpon = removeFaces(hand, [w0, w0, w1, w1]);
     if (remShanpon && canDecomposeIntoExactGroups(remShanpon)) {
-      return make('shanpon');
+      readings.push('shanpon');
     }
     // Two-way non-ryanmen/non-shanpon complex (e.g. nobetan 2-3-4-5 waiting 2/5).
-    return make('multi');
+    return result('multi');
   }
 
   // Single wait (`waits.length === 1`).
@@ -167,25 +176,27 @@ export function classifyWaitShape(input: UkeireInput): WaitShapeInfo | null {
     if (w.rank === 3) {
       const rem = removeSuitRanks(hand, w.suit, [1, 2]);
       if (rem && isWinning({ hand: rem, exposedMelds: exposedMelds + 1, allowSpecial: false })) {
-        return make('penchan');
+        readings.push('penchan');
       }
     } else if (w.rank === 7) {
       const rem = removeSuitRanks(hand, w.suit, [8, 9]);
       if (rem && isWinning({ hand: rem, exposedMelds: exposedMelds + 1, allowSpecial: false })) {
-        return make('penchan');
+        readings.push('penchan');
       }
     }
     // Kanchan (嵌張): (r-1, r+1) waiting on r.
     if (w.rank >= 2 && w.rank <= 8) {
       const rem = removeSuitRanks(hand, w.suit, [w.rank - 1, w.rank + 1]);
       if (rem && isWinning({ hand: rem, exposedMelds: exposedMelds + 1, allowSpecial: false })) {
-        return make('kanchan');
+        readings.push('kanchan');
       }
     }
   }
 
   // Tanki (單釣): single tile waiting to complete the pair.
-  return make('tanki');
+  const remainingGroups = removeFaces(hand, [w]);
+  if (remainingGroups && canDecomposeIntoExactGroups(remainingGroups)) readings.push('tanki');
+  return result('tanki');
 }
 
 function removeSuitRanks(

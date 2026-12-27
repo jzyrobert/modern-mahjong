@@ -8,7 +8,6 @@ import {
   isTerminalOrHonor,
   RANKS,
   SUITS,
-  sameFace,
   type Tile,
   type Wind,
 } from './tiles.js';
@@ -214,6 +213,8 @@ export function waitTiles(input: UkeireInput): Tile[] {
 }
 
 export interface DiscardChoiceInput extends SpecialShapeOptions {
+  /** Include live counts for all rows in a displayed ranking, even suboptimal discards. */
+  fullRanking?: boolean;
   hand: readonly Tile[];
   exposedMelds?: number;
   yakuhai: YakuhaiContext;
@@ -247,7 +248,7 @@ export interface DiscardScore {
  * Returns the candidates sorted best-first; the bot picks `[0]`, the
  * UI hint highlights `[0].tile`.
  *
- * Two-pass to keep the cost reasonable: only candidates that *already*
+ * Two-pass by default to keep the cost reasonable: only candidates that *already*
  * tie for min shanten run the inner ukeire loop (~34 shanten calls
  * each). Discards that worsen shanten get `ukeire: 0` since they
  * can't be the bot's pick anyway. Per turn this is ~`uniqueFaces`
@@ -300,7 +301,7 @@ export function rankDiscards(input: DiscardChoiceInput): DiscardScore[] {
     safety: p.safety,
   }));
   const anyMinHasLiveWait = out.some((c) => c.shanten === minShanten && c.ukeire > 0);
-  if (!anyMinHasLiveWait) {
+  if (input.fullRanking || !anyMinHasLiveWait) {
     for (let i = 0; i < out.length; i++) {
       const p = partial[i]!;
       if (p.shanten !== minShanten) {
@@ -313,7 +314,13 @@ export function rankDiscards(input: DiscardChoiceInput): DiscardScore[] {
       }
     }
   }
-  out.sort(compareDiscardScore);
+  // The puzzle is dealt in a different order from its calculator link. Break
+  // exact ties by face on both screens, leaving bot tie-breaking untouched.
+  out.sort(
+    input.fullRanking
+      ? (a, b) => compareDiscardScore(a, b) || faceKey(a.tile) - faceKey(b.tile)
+      : compareDiscardScore,
+  );
   return out;
 }
 

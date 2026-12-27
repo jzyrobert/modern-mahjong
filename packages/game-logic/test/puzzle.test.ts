@@ -18,6 +18,7 @@ import {
   shanten,
   type Tile,
   tileId,
+  tileLabel,
   ukeire,
   WINDS,
   waitTiles,
@@ -25,6 +26,18 @@ import {
 import { countHandEvaluations } from './count-hand-evaluations.js';
 
 describe('generateTacticalPuzzle', () => {
+  it('keeps tied recommendations in the same order when opening the calculator', () => {
+    const puzzle = generateTacticalPuzzle('2026-12-20:discard', { kind: 'best-discard' });
+    expect(puzzle.optimalTiles.map(tileLabel)).toEqual(['1m', '4m']);
+    for (const concealed of [puzzle.hand, [...puzzle.hand].reverse()]) {
+      const answer = evaluateCustomHand({ concealed });
+      if (answer.mode !== 'discard') throw new Error('expected discard recommendations');
+      const rows = (ranked: typeof puzzle.ranked) =>
+        ranked.map(({ tile, shanten, ukeire }) => [tileLabel(tile), shanten, ukeire]);
+      expect(rows(answer.ranked)).toEqual(rows(puzzle.ranked));
+    }
+  });
+
   it('is 100% deterministic for string date keys and integer seeds', () => {
     const a = generateTacticalPuzzle('2026-12-22');
     const b = generateTacticalPuzzle('2026-12-22');

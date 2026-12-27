@@ -314,7 +314,11 @@ export function evaluateCustomHand(input: CustomHandInput): CustomHandEvaluation
     ...state,
     discards: { 0: [], 1: [], 2: [], 3: [], [otherSeat]: [...(input.visible ?? [])] },
   };
-  const analysis = analyzeDiscardDecision(turnState, winnerSeat, fullConcealed[0]!);
+  // The calculator shows alternatives too. Compute their live counts before
+  // ranking, so faan qualification and open melds are respected for every row.
+  const analysis = analyzeDiscardDecision(turnState, winnerSeat, fullConcealed[0]!, {
+    fullRanking: true,
+  });
   const yakuTargets = suggestYakuTargets(turnState, winnerSeat);
   const bestDiscard = analysis.bestDiscards[0];
   const bestDiscardOutcome = bestDiscard
