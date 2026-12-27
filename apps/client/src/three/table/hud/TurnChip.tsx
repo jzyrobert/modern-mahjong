@@ -7,6 +7,8 @@ export interface TurnChipProps {
   /** It is the user's turn (draw or discard). */
   isMyTurn: boolean;
   needsDraw: boolean;
+  /** The same draw action as the wall. Omit when the tray is hidden. */
+  onDraw?: React.MouseEventHandler<HTMLElement> | undefined;
   turnCountdown: number | null;
   /** Whose turn it is otherwise (display name), or null between turns. */
   activeName: string | null;
@@ -36,6 +38,7 @@ export interface TurnChipProps {
 export function TurnChip({
   isMyTurn,
   needsDraw,
+  onDraw,
   turnCountdown,
   activeName,
   activeColour,
@@ -57,11 +60,21 @@ export function TurnChip({
         ? m.turnOf(activeName)
         : m.between;
   const dot = isMyTurn ? GLASS.gold : claimsOpen ? '#f0a08e' : (activeColour ?? GLASS.text2);
+  const draw = isMyTurn && needsDraw && !claimsOpen ? onDraw : undefined;
+  const Chip = draw ? 'button' : 'div';
   const chip = (
-    <div
+    <Chip
+      type={draw ? 'button' : undefined}
+      className={draw ? 'mj-glass-btn' : undefined}
+      onClick={draw}
+      title={draw ? m.drawNextTile : undefined}
       data-testid="turn-chip"
       aria-label={
-        isMyTurn ? (turnCountdown !== null ? m.yourTurnLeft(turnCountdown) : m.yourTurn) : label
+        isMyTurn && !draw
+          ? turnCountdown !== null
+            ? m.yourTurnLeft(turnCountdown)
+            : m.yourTurn
+          : label
       }
       style={glassStyle({
         display: 'inline-flex',
@@ -72,38 +85,56 @@ export function TurnChip({
         minHeight,
         borderRadius: 999,
         border: isMyTurn ? '1px solid rgba(216,168,90,0.75)' : GLASS.border,
-        background: isMyTurn ? 'rgba(216,168,90,0.14)' : GLASS.bg,
+        background: draw ? GLASS.gold : isMyTurn ? 'rgba(216,168,90,0.14)' : GLASS.bg,
         boxShadow: isMyTurn
           ? '0 0 0 1px rgba(216,168,90,0.16), 0 6px 18px rgba(0,0,0,0.28)'
           : GLASS.shadow,
-        pointerEvents: 'none',
+        pointerEvents: draw ? 'auto' : 'none',
+        cursor: draw ? 'pointer' : undefined,
+        touchAction: draw ? 'manipulation' : undefined,
         whiteSpace: 'nowrap',
         ...style,
       })}
     >
-      <span
-        className={isMyTurn ? 'mj-pulse' : undefined}
-        style={{
-          width: size === 'large' ? 10 : 8,
-          height: size === 'large' ? 10 : 8,
-          borderRadius: 5,
-          background: dot,
-          boxShadow: isMyTurn ? '0 0 10px rgba(216,168,90,0.9)' : 'none',
-          flexShrink: 0,
-        }}
-      />
+      {draw ? (
+        <svg
+          aria-hidden="true"
+          width="16"
+          height="16"
+          viewBox="0 0 18 18"
+          fill="none"
+          stroke={GLASS.goldInk}
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M9 2v10m-4-4 4 4 4-4M3 16h12" />
+        </svg>
+      ) : (
+        <span
+          className={isMyTurn ? 'mj-pulse' : undefined}
+          style={{
+            width: size === 'large' ? 10 : 8,
+            height: size === 'large' ? 10 : 8,
+            borderRadius: 5,
+            background: dot,
+            boxShadow: isMyTurn ? '0 0 10px rgba(216,168,90,0.9)' : 'none',
+            flexShrink: 0,
+          }}
+        />
+      )}
       <span
         style={{
           fontFamily: GLASS.font,
           fontSize,
-          fontWeight: 600,
+          fontWeight: draw ? 700 : 600,
           letterSpacing: 0.2,
-          color: isMyTurn ? GLASS.gold : GLASS.text,
+          color: draw ? GLASS.goldInk : isMyTurn ? GLASS.gold : GLASS.text,
         }}
       >
         {label}
       </span>
-    </div>
+    </Chip>
   );
   return isMyTurn ? <TutorialTarget id="turn-countdown">{chip}</TutorialTarget> : chip;
 }

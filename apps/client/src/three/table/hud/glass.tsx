@@ -153,6 +153,7 @@ export function GlassButton({
 export const HUD_CSS = `
 .mj-glass-btn:hover:not(:disabled){transform:translateY(-1px);filter:brightness(1.05)}
 .mj-glass-btn:active:not(:disabled){transform:scale(0.97)}
+.mj-hand-hit::before{content:"";position:absolute;inset:var(--mj-hit-inset,0);pointer-events:auto}
 .mj-hit:focus-visible{outline:2px solid #d8a85a;outline-offset:2px}
 .mj-hud-fade{animation:mjFade 200ms cubic-bezier(.2,.7,.2,1)}
 @keyframes mjFade{from{transform:translateY(8px)}to{transform:none}}

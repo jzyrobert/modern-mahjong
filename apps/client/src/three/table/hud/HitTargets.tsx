@@ -54,7 +54,14 @@ export interface HitTargetsHandle {
    * drag-to-reorder resolves the pointer against these so the slots
    * stay put while the tiles are still re-flowing.
    */
-  setTileRect(id: number, rect: ScreenRect | null, settled?: ScreenRect | null): void;
+  setTileRect(
+    id: number,
+    rect: ScreenRect | null,
+    settled?: ScreenRect | null,
+    slots?: readonly ScreenRect[],
+  ): void;
+  /** Keyboard draw transfers focus once the new tile has a visible target. */
+  focusNextDraw(): void;
   setWallRect(rect: ScreenRect | null): void;
 }
 
@@ -91,7 +98,7 @@ interface HitTargetsProps {
    * the bots drain it). The draw button itself stays gated on `needsDraw`.
    */
   wallAnchor?: boolean | undefined;
-  onDraw: () => void;
+  onDraw: React.MouseEventHandler<HTMLElement>;
   rects: HudRects;
   /**
    * Portrait: tapping the river region toggles the camera between the
@@ -105,9 +112,44 @@ interface HitTargetsProps {
    * portrait tray (`DrawPill`) under the same `wall-draw-next` id.
    */
   wallHidden?: boolean | undefined;
+  /** A landscape river zoom uses HandRail instead of the off-screen projected hand. */
+  handHidden?: boolean | undefined;
 }
 
 const MIN_TOUCH = 44;
+
+/**
+ * In perspective the beveled edges of neighboring tiles project onto one
+ * another. Split those pixels at the midpoint between the tile centers.
+ * Leave the full button in place for focus, measurement and drag sorting.
+ * The slots are stable through hover lifts. Tiles in flight keep their own
+ * bounds until they approach the destination row.
+ */
+export function handHitInset(
+  box: ScreenRect,
+  slot: ScreenRect,
+  slots: readonly ScreenRect[],
+): string {
+  const x = slot.left + slot.width / 2;
+  const y = slot.top + slot.height / 2;
+  if (
+    Math.abs(box.left + box.width / 2 - x) > slot.width / 4 ||
+    Math.abs(box.top - slot.top) > slot.height / 2
+  )
+    return '';
+  let left = 0;
+  let right = 0;
+  for (const other of slots) {
+    if (Math.abs(other.top + other.height / 2 - y) > Math.min(slot.height, other.height) / 2)
+      continue;
+    const otherX = other.left + other.width / 2;
+    const edge = (x + otherX) / 2;
+    if (otherX < x) left = Math.max(left, edge - box.left);
+    if (otherX > x) right = Math.max(right, box.left + box.width - edge);
+  }
+  if (left === 0 && right === 0) return '';
+  return `0 ${right.toFixed(1)}px 0 ${left.toFixed(1)}px`;
+}
 
 interface AppliedRectStyle {
   display: 'none' | 'block';
@@ -154,7 +196,7 @@ export function applyRect(
   ) {
     return { left, top, width: w, height: h };
   }
-  if (!prev || prev.display !== 'block') {
+  if (prev?.display !== 'block') {
     if (el.style.display !== 'block') el.style.display = 'block';
   }
   if (!prev || prev.transform !== transform) el.style.transform = transform;
@@ -223,6 +265,7 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
     onRiverTap,
     riverZoomed = false,
     wallHidden = false,
+    handHidden = false,
   },
   ref,
 ) {
@@ -231,6 +274,7 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
   const tileEls = useRef(new Map<number, HTMLButtonElement>());
   const settledRects = useRef(new Map<number, ScreenRect>());
   const wallEl = useRef<HTMLButtonElement | null>(null);
+  const focusDraw = useRef(false);
   const drag = useRef<DragState | null>(null);
   const suppressClick = useRef(false);
   // Latest props for the pointer handlers (bound once per render is
@@ -258,7 +302,10 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
   useImperativeHandle(
     ref,
     () => ({
-      setTileRect(id, rect, settled) {
+      focusNextDraw() {
+        focusDraw.current = true;
+      },
+      setTileRect(id, rect, settled, slots) {
         // Tiles project ≥ 44 px wide on every preset; the floor only
         // kicks in on very narrow phones, where neighbours may overlap
         // by a few px rather than leave a sub-44 px target.
@@ -272,7 +319,21 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
                 height: Math.max(rect.height, settled.top + settled.height - rect.top),
               }
             : rect;
-        applyRect(tileEls.current.get(id) ?? null, stableRect, MIN_TOUCH, MIN_TOUCH);
+        const el = tileEls.current.get(id);
+        const box = applyRect(el ?? null, stableRect, MIN_TOUCH, MIN_TOUCH);
+        if (el && box) {
+          // Only inset the pointer surface. A clip-path on the button would
+          // cut off its focus ring at every shared edge.
+          const inset = settled && slots ? handHitInset(box, settled, slots) : '';
+          if (el.style.getPropertyValue('--mj-hit-inset') !== inset) {
+            el.style.setProperty('--mj-hit-inset', inset);
+          }
+          if (focusDraw.current && id === live.current.drawnTileId) {
+            focusDraw.current = false;
+            // Don't steal focus if the player moved on while waiting for the server.
+            if (document.activeElement === document.body) el.focus({ preventScroll: true });
+          }
+        }
         const s = settled ?? rect;
         if (s) settledRects.current.set(id, s);
         else settledRects.current.delete(id);
@@ -370,6 +431,9 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
     if (!canDiscard) live.current.onHover(null);
   }, [canDiscard]);
   useEffect(() => endDrag, [endDrag]);
+  useEffect(() => {
+    if (inert || (!needsDraw && drawnTileId === null)) focusDraw.current = false;
+  }, [inert, needsDraw, drawnTileId]);
 
   const onTilePointerDown = (e: React.PointerEvent<HTMLButtonElement>, t: MTile) => {
     if (inert) return;
@@ -378,8 +442,7 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
     live.current.onHover(null);
     if (drag.current) endDrag();
     suppressClick.current = false;
-    // The drawn tile always sits last (with its gap) in the 3D row, so it
-    // has no other slot to be carried to; a press on it stays a tap.
+    // The drawn tile has a fixed slot. A tap discards it, a drag cancels.
     const movable = live.current.hand.length > 1 && id !== live.current.drawnTileId;
     const el = e.currentTarget;
     const p = toLocal(e.clientX, e.clientY);
@@ -390,6 +453,7 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
       if (!d.active) {
         if (!exceedsDragThreshold(q.x - d.startX, q.y - d.startY)) return;
         if (!movable) {
+          suppressClick.current = true;
           endDrag();
           return;
         }
@@ -459,6 +523,8 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
   /** Keyboard fallback: Alt / Shift + Arrow moves the focused tile one slot. */
   const onTileKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, id: number) => {
     if (e.key === 'Enter' || e.key === ' ') {
+      // Holding Enter to draw must not immediately discard the focused tile.
+      if (e.repeat) e.preventDefault();
       suppressClick.current = false;
       return;
     }
@@ -534,6 +600,7 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
               else tileEls.current.delete(id);
             }}
             data-testid="own-hand-tile"
+            disabled={handHidden}
             data-tile-id={id}
             aria-pressed={selected || undefined}
             aria-label={m.handTile(tileName(t, locale), {
@@ -543,7 +610,7 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
               canReorder: id !== drawnTileId,
             })}
             aria-keyshortcuts={id === drawnTileId ? undefined : 'Shift+ArrowLeft Shift+ArrowRight'}
-            className="mj-hit"
+            className="mj-hit mj-hand-hit"
             onClick={(e) => onTileClick(e, t)}
             onPointerDown={(e) => onTilePointerDown(e, t)}
             onContextMenu={(e) => {
@@ -568,8 +635,11 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
               margin: 0,
               border: 0,
               background: 'transparent',
+              // Preserve live projection for the return animation, while keeping
+              // the offscreen buttons out of the tab order and accessibility tree.
+              visibility: handHidden ? 'hidden' : undefined,
               cursor: canDiscard ? 'pointer' : 'default',
-              pointerEvents: 'auto',
+              pointerEvents: 'none',
               borderRadius: 6,
               // The table never scrolls under a hand tile: claim the
               // gesture outright so a touch drag reorders instead of

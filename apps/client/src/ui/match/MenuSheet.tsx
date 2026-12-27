@@ -10,7 +10,7 @@ import { nextLesson, useTutorial } from '../../state/tutorial';
 import { COLORS } from '../colors';
 import { Modal } from '../Modal';
 import { ConfirmLeaveMatchModal, hasActiveMatchToConfirm } from '../menu/ConfirmLeaveMatchModal';
-import { CheckIcon, TrophyIcon, TutorialIcon } from '../menu/icons';
+import { CheckIcon, SettingsIcon, TrophyIcon, TutorialIcon } from '../menu/icons';
 import { basicsLesson } from '../tutorial/lessons/basics';
 import { SheetBody } from './SheetBody';
 import { type SheetTheme, sheetPalette } from './sheetTheme';
@@ -31,7 +31,7 @@ export interface MenuSheetProps {
   theme?: SheetTheme;
 }
 
-/** Row glyph — emoji on paper, an inline stroke icon on glass. */
+/** Row glyph — inline stroke icon shared by both paper and glass themes. */
 export type MenuIconId =
   | 'settings'
   | 'log'
@@ -44,20 +44,6 @@ export type MenuIconId =
   | 'record-on'
   | 'record-off'
   | 'leave';
-
-const PAPER_ICON: Record<MenuIconId, string> = {
-  settings: '⚙',
-  log: '📜',
-  reference: '📖',
-  scoring: '🏆',
-  shortcuts: '⌨',
-  tutorial: '🎓',
-  save: '💾',
-  saved: '✓',
-  'record-on': '◉',
-  'record-off': '○',
-  leave: '←',
-};
 
 interface MenuRowProps {
   icon: MenuIconId;
@@ -218,7 +204,7 @@ export function MenuRowsList({
     onClose();
     cb();
   };
-  const { t, m, locale } = useI18n();
+  const { t, m } = useI18n();
   const draftActive = useRecorder((s) => s.draft !== null);
   const savedThisMatch = useRecorder((s) => s.savedThisMatch);
   const saveExplicit = useRecorder((s) => s.saveExplicit);
@@ -270,11 +256,7 @@ export function MenuRowsList({
       <MenuRow
         icon="settings"
         title={t.settings}
-        hint={
-          locale === 'en'
-            ? 'Renderer, quality, felt, tile back, sound, animations.'
-            : t.menuSettingsHint
-        }
+        hint={t.menuSettingsHint}
         onPress={handle(onOpenSettings)}
         testID="open-settings"
         theme={theme}
@@ -282,23 +264,21 @@ export function MenuRowsList({
       <MenuRow
         icon="log"
         title={t.menuGameLog}
-        hint={locale === 'en' ? 'Recent engine events for this hand.' : t.menuGameLogHint}
+        hint={t.menuGameLogHint}
         onPress={handle(onOpenLog)}
         theme={theme}
       />
       <MenuRow
         icon="reference"
         title={t.menuTileReference}
-        hint={locale === 'en' ? 'All 136 tiles grouped by suit + honors.' : t.menuTileReferenceHint}
+        hint={t.menuTileReferenceHint}
         onPress={handle(onOpenReference)}
         theme={theme}
       />
       <MenuRow
         icon="scoring"
         title={t.menuScoringRules}
-        hint={
-          locale === 'en' ? 'Every fan pattern with worked example hands.' : t.menuScoringRulesHint
-        }
+        hint={t.menuScoringRulesHint}
         onPress={handle(onOpenScoring)}
         theme={theme}
       />
@@ -341,7 +321,7 @@ export function MenuRowsList({
       <MenuRow
         icon="leave"
         title={t.menuLeaveMatch}
-        hint={locale === 'en' ? 'Disconnects and returns to the lobby.' : t.menuLeaveMatchHint}
+        hint={t.menuLeaveMatchHint}
         onPress={handle(onLeave)}
         destructive
         theme={theme}
@@ -409,13 +389,10 @@ export function MenuRow({
           borderWidth: 1,
         }}
       >
-        {glass ? (
-          <MenuGlyph id={icon} color={destructive ? P.red : P.gold} />
-        ) : (
-          <Text style={{ fontSize: 16, color: destructive ? COLORS.red : COLORS.ink }}>
-            {PAPER_ICON[icon]}
-          </Text>
-        )}
+        <MenuGlyph
+          id={icon}
+          color={glass ? (destructive ? P.red : P.gold) : destructive ? COLORS.red : COLORS.ink}
+        />
       </View>
       <View style={{ flex: 1 }}>
         <Text
@@ -444,8 +421,8 @@ export function MenuRow({
 }
 
 /**
- * Inline stroke icons for the glass menu rows (asset policy: no emoji
- * inside the 3D flow). 24-unit viewBox, 2.2 stroke, painted in the
+ * Inline stroke icons for the menu rows (asset policy: no emoji on
+ * either paper or glass). 24-unit viewBox, 2.2 stroke, painted in the
  * row's accent colour.
  */
 function MenuGlyph({ id, color }: { id: MenuIconId; color: string }) {
@@ -453,15 +430,7 @@ function MenuGlyph({ id, color }: { id: MenuIconId; color: string }) {
   const stroke = { stroke: color, strokeWidth: 2.2, strokeLinecap: 'round' as const };
   switch (id) {
     case 'settings':
-      return (
-        <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-          <Circle cx={12} cy={12} r={3.4} {...stroke} />
-          <Path
-            d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"
-            {...stroke}
-          />
-        </Svg>
-      );
+      return <SettingsIcon size={size} color={color} />;
     case 'log':
       return (
         <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">

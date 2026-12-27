@@ -1,8 +1,7 @@
 import type { Action, Seat } from '@mahjong/game-logic';
 import { SEATS } from '@mahjong/game-logic';
 import type { PublicPlayer, RuleConfig, SessionBotKind } from '@mahjong/protocol';
-import * as Clipboard from 'expo-clipboard';
-import { Component, type ErrorInfo, type ReactNode, useEffect, useState } from 'react';
+import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
@@ -13,14 +12,15 @@ import { type LobbyState, useGame } from '../../state/game';
 import { Lobby3DView } from '../../three/entry';
 import { resolveRenderer } from '../../three/renderer';
 import { randomSeed } from '../../util';
-import { GhostButton, PrimaryButton } from '../buttons';
 import { COLORS, SUCCESS_PILL } from '../colors';
 import { LanHostNote, LanInviteCard } from '../menu/LanInviteCard';
 import { LobbyPreview } from '../menu/LobbyPreview';
+import { heading } from '../menu/theme';
 import { RulePanel } from '../RulePanel';
 import { SEAT_WIND_GLYPH } from '../winds';
 import { BOT_KINDS } from './botOptions';
-import { LobbyAccordion } from './LobbyAccordion';
+import { ActionBar, LobbyAccordion } from './LobbyAccordion';
+import { LobbyCopyProvider, useLobbyCopy } from './LobbyCopy';
 import { useLobbyPrefsApply } from './useLobbyPrefsApply';
 
 // Phone-class viewport gate, kept in sync with `Match.tsx`'s shell
@@ -88,14 +88,18 @@ export function LobbyView(props: LobbyViewProps) {
   const classicFallback = isPhone ? <LobbyAccordion {...props} /> : <DesktopLobbyView {...props} />;
   // The Three.js renderer gets the glass waiting room so the match
   // never opens on a cream page before cutting to the dark parlour.
-  if (resolveRenderer(rendererSetting) === '3d' && Lobby3DView !== null) {
-    return (
-      <Lobby3DErrorBoundary fallback={classicFallback}>
-        <Lobby3DView {...props} />
-      </Lobby3DErrorBoundary>
-    );
-  }
-  return classicFallback;
+  const glass = resolveRenderer(rendererSetting) === '3d' && Lobby3DView !== null;
+  return (
+    <LobbyCopyProvider glass={glass} key={props.matchCode}>
+      {glass && Lobby3DView ? (
+        <Lobby3DErrorBoundary fallback={classicFallback}>
+          <Lobby3DView {...props} />
+        </Lobby3DErrorBoundary>
+      ) : (
+        classicFallback
+      )}
+    </LobbyCopyProvider>
+  );
 }
 
 function DesktopLobbyView({
@@ -123,45 +127,15 @@ function DesktopLobbyView({
       : '';
   const inviteUrl = matchCode && !isSolo && !isLanHost ? buildInviteUrl(joinInfo, matchCode) : '';
 
-  // "COPIED" pulse for the header-row Copy URL / Copy invite link button.
-  const [joinUrlCopied, setJoinUrlCopied] = useState(false);
-  const [inviteCopied, setInviteCopied] = useState(false);
-  useEffect(() => {
-    if (!joinUrlCopied) return;
-    const t = setTimeout(() => setJoinUrlCopied(false), 1500);
-    return () => clearTimeout(t);
-  }, [joinUrlCopied]);
-  useEffect(() => {
-    if (!inviteCopied) return;
-    const t = setTimeout(() => setInviteCopied(false), 1500);
-    return () => clearTimeout(t);
-  }, [inviteCopied]);
-
-  const onCopyHeaderJoinUrl = async () => {
-    if (!headerJoinUrl) return;
-    try {
-      await Clipboard.setStringAsync(headerJoinUrl);
-      setJoinUrlCopied(true);
-    } catch {
-      // Clipboard access can be denied on non-HTTPS browsers or
-      // backgrounded apps — the LanInviteCard below renders the
-      // same URL with its own COPY/SHARE row as a fallback.
-    }
-  };
-
-  const onCopyInvite = async () => {
-    if (!inviteUrl) return;
-    try {
-      await Clipboard.setStringAsync(inviteUrl);
-      setInviteCopied(true);
-    } catch {
-      /* clipboard denied — code remains selectable */
-    }
-  };
-
+  const { copiedText, copy } = useLobbyCopy();
+  const joinUrlCopied = copiedText === headerJoinUrl;
+  const inviteCopied = copiedText === inviteUrl;
   return (
     <View style={{ flex: 1, backgroundColor: COLORS.cream }}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.cream }}>
+      <SafeAreaView
+        edges={['top', 'left', 'right']}
+        style={{ flex: 1, backgroundColor: COLORS.cream }}
+      >
         <ScrollView
           style={{ flex: 1 }}
           contentContainerStyle={{
@@ -180,10 +154,7 @@ function DesktopLobbyView({
               flexWrap: 'wrap',
             }}
           >
-            <Text
-              accessibilityRole="header"
-              style={{ fontSize: 28, fontWeight: '900', color: COLORS.ink }}
-            >
+            <Text accessibilityRole="header" style={{ ...heading(32), color: COLORS.ink }}>
               {m.lobby}
             </Text>
             {/* Header-row quick-copy of the LAN join URL. Sits next to
@@ -193,7 +164,7 @@ function DesktopLobbyView({
              * controls for the browser URL + native deep link. */}
             {isLanHost ? (
               <Pressable
-                onPress={onCopyHeaderJoinUrl}
+                onPress={() => copy(headerJoinUrl)}
                 accessibilityRole="button"
                 accessibilityLabel={joinUrlCopied ? m.joinUrlCopied : m.copyJoinUrl}
                 style={({ pressed }) => ({
@@ -222,7 +193,7 @@ function DesktopLobbyView({
               </Pressable>
             ) : inviteUrl ? (
               <Pressable
-                onPress={onCopyInvite}
+                onPress={() => copy(inviteUrl)}
                 accessibilityRole="button"
                 accessibilityLabel={inviteCopied ? m.inviteLinkCopied : m.copyInviteLink}
                 style={({ pressed }) => ({
@@ -288,27 +259,23 @@ function DesktopLobbyView({
             />
           ) : null}
           <RulePanel rules={rules} isHost={isHost} onAction={onAction} />
-          <View style={{ flexDirection: 'row', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
-            <PrimaryButton
-              // Mirror the server's all-seats-filled gate so the host
-              // gets a disabled button instead of a silent error.
-              disabled={!isHost || !allSeatsFilled(lobby)}
-              // No explicit dealer — engine derives it from the
-              // opening dice roll (highest sum wins; ties go to the
-              // lowest-indexed seat). Subsequent hands rotate via
-              // `nextDealer(state)` from `ResultPanel`'s "Start next
-              // hand" button. Hardcoding `dealer: 0` here was the bug
-              // that made the user always dealer regardless of dice.
-              onPress={() => onAction({ t: 'startHand', seed: randomSeed() })}
-            >
-              {m.startMatch}
-            </PrimaryButton>
-            <GhostButton onPress={onLeave}>{m.leave}</GhostButton>
-          </View>
-          {isHost && !allSeatsFilled(lobby) ? (
-            <Text style={{ marginTop: 6, fontSize: 12, color: COLORS.ink3 }}>{m.fillSeats}</Text>
-          ) : null}
         </ScrollView>
+        {/* Share the classic sticky footer so Start match / Leave stay
+         * visible on desktop. No explicit dealer — engine derives it
+         * from the opening dice roll (highest sum wins; ties go to the
+         * lowest-indexed seat). Subsequent hands rotate via
+         * `nextDealer(state)` from `ResultPanel`'s "Start next hand"
+         * button. Hardcoding `dealer: 0` here was the bug that made
+         * the user always dealer regardless of dice. */}
+        <ActionBar
+          isHost={isHost}
+          allFilled={allSeatsFilled(lobby)}
+          onStart={() => onAction({ t: 'startHand', seed: randomSeed() })}
+          onLeave={onLeave}
+          compact={false}
+          maxWidth={760}
+          horizontalPadding={24}
+        />
       </SafeAreaView>
     </View>
   );
@@ -413,6 +380,8 @@ function LobbySeatControls({ players, mySeat, isSolo, onSeat, onUnseat }: LobbyS
                     accessibilityLabel={m.setSeatTo(seat, m.botName[kind])}
                     style={({ pressed }) => ({
                       flex: 1,
+                      minHeight: 40,
+                      justifyContent: 'center',
                       paddingVertical: 6,
                       borderRadius: 6,
                       alignItems: 'center',

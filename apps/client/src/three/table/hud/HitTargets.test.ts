@@ -2,7 +2,13 @@ import { type Tile, tileId } from '@mahjong/game-logic';
 import { act, createElement, createRef, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { DRAG_HOLD_MS } from '../dragReorder';
-import { applyRect, HitTargets, type HitTargetsHandle, type HudRects } from './HitTargets';
+import {
+  applyRect,
+  HitTargets,
+  type HitTargetsHandle,
+  type HudRects,
+  handHitInset,
+} from './HitTargets';
 
 vi.mock('../../../ui/tutorial/TargetRegistry', () => ({
   TutorialTarget: () => null,
@@ -52,6 +58,17 @@ function makeTrackedElement() {
     state,
   };
 }
+
+test('hand targets split overlapping bevels between neighboring centers only in their own row', () => {
+  const left = { left: 0, top: 100, width: 60, height: 75 };
+  const right = { ...left, left: 52 };
+  const otherRow = { ...left, left: 44, top: 0 };
+  const row = [left, right, otherRow];
+  expect(handHitInset(left, left, row)).toBe('0 4.0px 0 0.0px');
+  expect(handHitInset(right, right, row)).toBe('0 0.0px 0 4.0px');
+  expect(handHitInset(otherRow, otherRow, row)).toBe('');
+  expect(handHitInset({ ...right, left: 120 }, right, row)).toBe('');
+});
 
 describe('HitTargets applyRect', () => {
   test('skips all style writes when the projected rect is unchanged', () => {

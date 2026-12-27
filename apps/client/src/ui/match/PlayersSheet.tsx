@@ -39,7 +39,7 @@ const RELATIVE_COLOR: Record<'you' | 'next' | 'across' | 'prev', string> = {
  * Bottom-sheet roster of every seat in the current match. Opens from
  * the match `TopBar`'s 📋 button. Each row carries the seat's
  * coloured avatar, display name, seat-wind glyph + name, dealer
- * badge, cumulative faan score, and a soft "your turn" highlight
+ * badge, cumulative points, and a soft "your turn" highlight
  * for the seat the engine's currently waiting on. Mirrors the
  * `Scoreboard` data + `PlayerBadge` styling, but laid out vertically
  * so on a portrait phone every player is visible at once without
@@ -271,16 +271,7 @@ function PlayerRow({
             fontVariant: ['tabular-nums'],
           }}
         >
-          {score}
-        </Text>
-        <Text
-          style={
-            glass
-              ? { ...microLabel(P.text3), fontSize: 9, lineHeight: 11 }
-              : { fontSize: 9, color: COLORS.ink3, fontWeight: '700', letterSpacing: 0.4 }
-          }
-        >
-          {m.faan.toUpperCase()}
+          {m.points(score)}
         </Text>
       </View>
       {isActive ? (

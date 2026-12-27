@@ -54,6 +54,7 @@ export function PrimaryButton({
         backgroundColor: disabled ? '#c9c1b3' : pressed ? COLORS.redHot : COLORS.red,
         borderRadius: 10,
         paddingVertical: padding.vertical,
+        ...(size === 'lg' ? { minHeight: 44, justifyContent: 'center' } : null),
         paddingHorizontal: padding.horizontal,
         opacity: disabled ? 0.6 : 1,
         transform: [{ translateY: pressed && !disabled ? -1 : 0 }],
@@ -76,6 +77,7 @@ export function PrimaryButton({
 }
 
 interface GhostButtonProps {
+  size?: 'md' | 'lg';
   children: ReactNode;
   onPress?: () => void;
   disabled?: boolean;
@@ -87,6 +89,7 @@ interface GhostButtonProps {
  * Cream-paper ghost button with hairline border.
  */
 export function GhostButton({
+  size = 'md',
   children,
   onPress,
   disabled = false,
@@ -107,6 +110,7 @@ export function GhostButton({
         borderRadius: 10,
         paddingVertical: 10,
         paddingHorizontal: 16,
+        ...(size === 'lg' ? { minHeight: 44, justifyContent: 'center' } : null),
         opacity: disabled ? 0.5 : 1,
         alignSelf: full ? 'stretch' : 'auto',
       })}

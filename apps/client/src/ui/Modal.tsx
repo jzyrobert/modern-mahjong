@@ -1,16 +1,9 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import {
-  Animated,
-  Easing,
-  Pressable,
-  Modal as RNModal,
-  Text,
-  useWindowDimensions,
-  View,
-} from 'react-native';
+import { Animated, Easing, Modal as RNModal, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../i18n';
 import { COLORS as SHARED_COLORS } from './colors';
+import { DialogCloseButton } from './DialogCloseButton';
 import { DialogCard, DialogScrim } from './DialogScrim';
 import { SHEET_MAX_FRAC, sheetMaxHeightFrac } from './match/sheetLayout';
 import { GLASS_SHEET } from './match/sheetTheme';
@@ -324,69 +317,7 @@ export function Modal({
               >
                 {title}
               </Text>
-              <Pressable
-                onPress={onClose}
-                accessibilityLabel={m.close}
-                accessibilityRole="button"
-                hitSlop={6}
-                style={({ pressed }) =>
-                  glass
-                    ? {
-                        width: 44,
-                        height: 44,
-                        margin: -6,
-                        borderRadius: 22,
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        backgroundColor: pressed ? 'rgba(255,255,255,0.12)' : 'transparent',
-                      }
-                    : {
-                        minWidth: 44,
-                        minHeight: 44,
-                        margin: -8,
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        borderRadius: 8,
-                        backgroundColor: pressed ? COLORS.cream : 'transparent',
-                      }
-                }
-              >
-                {glass ? (
-                  <View
-                    style={{
-                      width: 32,
-                      height: 32,
-                      borderRadius: 16,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      backgroundColor: 'rgba(255,255,255,0.08)',
-                      borderWidth: 1,
-                      borderColor: COLORS.glassBorder,
-                    }}
-                  >
-                    <Text
-                      style={{
-                        fontSize: 18,
-                        lineHeight: 20,
-                        color: 'rgba(255,255,255,0.85)',
-                        fontWeight: '700',
-                      }}
-                    >
-                      ×
-                    </Text>
-                  </View>
-                ) : (
-                  <Text
-                    style={{
-                      fontSize: 18,
-                      color: COLORS.ink3,
-                      fontWeight: '700',
-                    }}
-                  >
-                    ×
-                  </Text>
-                )}
-              </Pressable>
+              <DialogCloseButton glass={glass} label={m.close} onClose={onClose} />
             </View>
             {open ? children : lastShown.current}
             {/* `navigationBarTranslucent` lets the modal extend behind

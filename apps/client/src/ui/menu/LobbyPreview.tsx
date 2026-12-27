@@ -1,11 +1,10 @@
 import { SEATS } from '@mahjong/game-logic';
 import type { BotKind } from '@mahjong/protocol';
-import * as Clipboard from 'expo-clipboard';
-import { useEffect, useState } from 'react';
 import { Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import type { LobbyState } from '../../state/game';
 import { COLORS as SHARED_COLORS, SUCCESS_PILL } from '../colors';
+import { useLobbyCopy } from '../match/LobbyCopy';
 import { SEAT_WIND_GLYPH } from '../winds';
 
 interface LobbyPreviewProps {
@@ -66,23 +65,8 @@ export function LobbyPreview({ lobby, matchCode }: LobbyPreviewProps) {
   const players = SEATS.map((seat) => lobby.players.find((p) => p.seat === seat) ?? null);
   const cardBasis = width >= WIDE_GRID_BREAKPOINT ? '23%' : '47%';
   const full = players.every((p) => p && (p.isBot || p.connected));
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const t = setTimeout(() => setCopied(false), 1500);
-    return () => clearTimeout(t);
-  }, [copied]);
-  const onCopy = async () => {
-    if (!matchCode) return;
-    try {
-      await Clipboard.setStringAsync(matchCode);
-      setCopied(true);
-    } catch {
-      // Clipboard access can be denied on browsers without HTTPS or
-      // on backgrounded native apps. Failing silently is fine — the
-      // user can long-press to fall back to native text selection.
-    }
-  };
+  const { copiedText, copy } = useLobbyCopy();
+  const copied = copiedText === matchCode;
 
   return (
     <View
@@ -123,7 +107,7 @@ export function LobbyPreview({ lobby, matchCode }: LobbyPreviewProps) {
         </View>
         {matchCode ? (
           <Pressable
-            onPress={onCopy}
+            onPress={() => copy(matchCode)}
             accessibilityRole="button"
             accessibilityLabel={copied ? m.codeCopied : m.copyMatchCode(matchCode)}
             hitSlop={8}

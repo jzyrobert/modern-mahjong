@@ -11,7 +11,6 @@ import {
 } from '../../state/game';
 import { SettingsPreview3D } from '../../three/entry';
 import { hasWebGL2, rendererOverride, resolveRenderer } from '../../three/renderer';
-import { COLORS } from '../colors';
 import { Modal } from '../Modal';
 import { HOVER_TRANSITION } from '../menu/theme';
 import { TouchSwitch } from '../TouchTarget';
@@ -56,7 +55,9 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
   // Mirrors `Match.tsx`'s shell breakpoint so the sheet placement follows the shell.
   const isDesktop = isWideSheetViewport(width, height);
   const webgl2 = Platform.OS === 'web' && hasWebGL2();
-  const live3D = webgl2 && SettingsPreview3D !== null;
+  // Respect an explicit Classic choice in the preview too. Auto and 3D
+  // still demonstrate the live scene on capable devices.
+  const live3D = settings.renderer !== 'classic' && webgl2 && SettingsPreview3D !== null;
   const resolved = resolveRenderer(settings.renderer);
   const override = rendererOverride();
   // Landscape phones: the sheet is short, so the stage trades section
@@ -118,17 +119,19 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
           <Hint muted>{rendererDetail(settings.renderer, webgl2, m, override)}</Hint>
         </Section>
 
-        <Section label={t.sectionQuality}>
-          <Segmented<QualityChoice>
-            options={segmentOptions(QUALITY_CHOICES, m.qualityLabels)}
-            value={settings.quality}
-            onChange={(quality) => setSettings({ quality })}
-            testIDPrefix="quality"
-            groupLabel={t.sectionQuality}
-            compact={isDesktop}
-          />
-          <Hint>{m.qualityHints[settings.quality]}</Hint>
-        </Section>
+        {live3D ? (
+          <Section label={t.sectionQuality}>
+            <Segmented<QualityChoice>
+              options={segmentOptions(QUALITY_CHOICES, m.qualityLabels)}
+              value={settings.quality}
+              onChange={(quality) => setSettings({ quality })}
+              testIDPrefix="quality"
+              groupLabel={t.sectionQuality}
+              compact={isDesktop}
+            />
+            <Hint>{m.qualityHints[settings.quality]}</Hint>
+          </Section>
+        ) : null}
 
         <Section label={t.sectionFelt}>
           <SkinChipRow

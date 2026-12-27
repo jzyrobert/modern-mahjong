@@ -118,14 +118,16 @@ const fakeScene = {
       height: 64,
     };
   }),
-  settledTileRect: vi.fn(
-    (id: number): ScreenRect => ({
+  handSlotRects: vi.fn((id: number) => {
+    const live = {
       left: 200 + (id % 14) * 50 + mockSceneState.offsetX,
       top: 600,
       width: 46,
       height: 64,
-    }),
-  ),
+    };
+    // During an ease-in the camera's destination is ahead of the visible row.
+    return { live, goal: { ...live, left: live.left + 8 } };
+  }),
   projectPoint: vi.fn((x: number, _y: number, z: number) => ({
     x: 640 + x * 20 + mockSceneState.offsetX,
     y: 360 + z * 20,
@@ -150,6 +152,7 @@ vi.mock('../core/SceneHost', () => ({
             matrixWorld: camMatrix,
             updateMatrixWorld: vi.fn(),
           },
+          goalCamera: vi.fn(),
           goalPreset: { position: [0, 14, 24], target: [0, 0, 1], fov: 40 },
           snap: vi.fn(),
           setPreset: vi.fn(),
@@ -281,6 +284,24 @@ afterEach(async () => {
 });
 
 describe('Table3DShell reproject throttle and post-kong ownHand ordering', () => {
+  test('projects the tutorial toward the camera goal but picks tiles at their live positions', async () => {
+    const props = makeShellProps();
+    await act(async () => root.render(createElement(Table3DShell, props)));
+    await act(async () => {
+      activeHandle!.update!(0.016, performance.now());
+    });
+    const tiles = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('[data-testid="own-hand-tile"]'),
+    );
+    expect(tiles.length).toBeGreaterThan(1);
+    const left = Math.min(...tiles.map((tile) => 200 + (Number(tile.dataset.tileId) % 14) * 50));
+    const target = container.querySelector<HTMLElement>('[data-tutorial-target="own-hand"]');
+    expect(Number(target?.dataset.left)).toBe(left + 8 - 6); // destination, padded by 6px
+    // The live slots have a 4px gap. Mixing in the destination would shift
+    // the shared edges by 8px and incorrectly shrink each tile on one side.
+    for (const tile of tiles) expect(tile.style.getPropertyValue('--mj-hit-inset')).toBe('');
+  });
+
   test('skips reprojection during non-geometric glow pulses and throttles React hudRects to >140 ms during motion', async () => {
     let now = 100;
     vi.spyOn(performance, 'now').mockImplementation(() => now);

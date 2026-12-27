@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
-import { Pressable, Modal as RNModal, Text, View } from 'react-native';
+import { Modal as RNModal, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
+import { DialogCloseButton } from '../DialogCloseButton';
 import { DialogCard, DialogScrim } from '../DialogScrim';
 import { useReducedMotion } from '../tutorial/useReducedMotion';
 import { useDismissLayer } from '../useDismissLayer';
@@ -88,24 +89,7 @@ export function GlassSheet({
             >
               {title}
             </Text>
-            <Pressable
-              onPress={onClose}
-              accessibilityRole="button"
-              accessibilityLabel={m.close}
-              style={({ pressed }) => ({
-                width: 44,
-                height: 44,
-                margin: -6,
-                borderRadius: 999,
-                alignItems: 'center',
-                justifyContent: 'center',
-                backgroundColor: pressed ? MENU.fillHi : MENU.fill,
-              })}
-            >
-              <Text style={{ fontSize: 18, color: MENU.text, fontWeight: '700', lineHeight: 20 }}>
-                ×
-              </Text>
-            </Pressable>
+            <DialogCloseButton glass label={m.close} onClose={onClose} />
           </View>
           {children}
           {isBottom && insets.bottom > 0 ? <View style={{ height: insets.bottom }} /> : null}

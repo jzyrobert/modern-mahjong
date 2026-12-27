@@ -16,7 +16,7 @@ export interface HandRailProps {
   /** The user has to draw: the rail ends in a gold draw pill. */
   needsDraw: boolean;
   onShowHand: () => void;
-  onDraw: () => void;
+  onDraw: React.MouseEventHandler<HTMLElement>;
 }
 
 /**
@@ -50,6 +50,7 @@ export function HandRail({ hand, drawnTileId, needsDraw, onShowHand, onDraw }: H
       <button
         type="button"
         aria-label={m.showHand}
+        aria-description={hand.map((t) => tileName(t, locale)).join(', ')}
         onClick={onShowHand}
         className="mj-glass-btn"
         style={glassStyle({
@@ -106,7 +107,7 @@ export function HandRail({ hand, drawnTileId, needsDraw, onShowHand, onDraw }: H
  * the tutorial and the e2e suite keep their hook; `HitTargets` skips its
  * projected target (`wallHidden`) while one of these is mounted.
  */
-export function DrawPill({ onDraw }: { onDraw: () => void }) {
+export function DrawPill({ onDraw }: { onDraw: React.MouseEventHandler<HTMLElement> }) {
   const { m } = useI18n();
   return (
     <TutorialTarget id="wall-draw">
