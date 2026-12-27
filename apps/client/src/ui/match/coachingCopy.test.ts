@@ -9,7 +9,7 @@ import {
   simulateDiscardOutcome,
 } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
-import { LOCALE_OPTIONS } from '../../i18n';
+import { getMessages, LOCALE_OPTIONS } from '../../i18n';
 import { formatCoachingBadge, formatCoachingSummary, formatOpeningPlan } from './coachingCopy';
 import { buildOpeningPlanLine } from './coachingHelpers';
 
@@ -140,16 +140,33 @@ describe('coaching summary and badge', () => {
 
   it('excludes exhausted waits and distinguishes the table minimum from hand shape', () => {
     const hint = getTurnCoachingHint(tenpai, 0);
-    const waits = hint.waits.map((w, i) => ({ ...w, meetsFaanMin: i === 1 }));
+    const waits = hint.waits.map((w, i) => ({
+      ...w,
+      meetsFaanMin: i === 1,
+      ronFaan: i === 1 ? 3 : 0,
+      tsumoFaan: i === 1 ? 4 : 1,
+    }));
+    expect(formatCoachingBadge({ ...hint, waits }, 'en')).toBe('3 of 7 qualify');
     expect(formatCoachingSummary({ ...hint, waits }, { faanMin: 3 }, 'en')).toBe(
       'Discard 9 pin. Wait for 3 man.',
     );
     waits[1]!.remainingCopies = 0;
     expect(formatCoachingSummary({ ...hint, waits }, { faanMin: 3 }, 'en')).toBe(
-      'Discard 9 pin. Wait for 6 man. No wait currently reaches 3 faan.',
+      'After discarding 9 pin, no wait currently reaches 3 faan.',
     );
     waits[0]!.remainingCopies = 0;
     expect(formatCoachingSummary({ ...hint, waits }, { faanMin: 3 }, 'en')).toContain('All copies');
+  });
+
+  it('identifies when the only qualifying waits need a self-draw', () => {
+    const state = openingState('123m456p789sZZ88p9p', { faanMin: 3 });
+    const hint = getTurnCoachingHint(state, 0);
+    expect(formatCoachingBadge(hint, 'en')).toBe('2 of 4 qualify');
+    for (const locale of LOCALES) {
+      expect(formatCoachingSummary(hint, state.rules, locale)).toContain(
+        getMessages(locale).tenpaiSelfDrawOnly,
+      );
+    }
   });
 
   it('keeps the self-draw score when localizing the winning tile', () => {

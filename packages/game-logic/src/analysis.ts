@@ -221,8 +221,7 @@ export function analyzeDiscardDecision(
     for (const r of ranked) {
       if (r.shanten === 0 && r.ukeire > 0) {
         anyTenpai = true;
-        const postHand = removeFirstFace(hand, r.tile);
-        const waits = waitsAfterDiscard(state, seat, postHand, r.tile);
+        const waits = waitsAfterDiscard(state, seat, r.tile);
         if (options.fullRanking) r.waitBreakdown = waits;
         const qualifies = waits.some(isQualifyingLiveWait);
         tenpaiQualifies.set(faceKey(r.tile), qualifies);
@@ -486,7 +485,7 @@ export function compareDiscardCandidates(
       sh === 0
         ? state.rules.faanMin === 0
           ? uk > 0
-          : waitsAfterDiscard(state, seat, remaining, tile).some(isQualifyingLiveWait)
+          : waitsAfterDiscard(state, seat, tile, remaining).some(isQualifyingLiveWait)
         : null;
     return {
       tile,
@@ -2271,11 +2270,12 @@ function isQualifyingLiveWait(w: TenpaiWaitEntry): boolean {
   return w.remainingCopies > 0 && w.meetsFaanMin;
 }
 
-function waitsAfterDiscard(
+/** Preview a potential discard. Its copy is still visible on the table. */
+export function waitsAfterDiscard(
   state: GameState,
   seat: Seat,
-  postHand: readonly Tile[],
   discardedTile: Tile,
+  postHand: readonly Tile[] = removeFirstFace(state.hands[seat], discardedTile),
 ): TenpaiWaitEntry[] {
   const previewState: GameState = {
     ...state,

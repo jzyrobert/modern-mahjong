@@ -115,5 +115,6 @@ export function formatCoachingTenpaiGrade(
   t: MessageCatalog,
 ): string | null {
   if (!grade) return null;
+  if (grade.totalLiveCopies > 0 && !grade.scorableLiveCopies) return t.calcBelowMinFaan;
   return formatTenpaiGradeLabel(grade.grade, t);
 }

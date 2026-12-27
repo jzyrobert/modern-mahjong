@@ -15,7 +15,7 @@ import {
   formatYakuTargets,
 } from './coachingHelpers';
 import { matchShortcutAction } from './keyboardShortcuts';
-import { getTenpaiGradePalette } from './tenpaiPreviewHelpers';
+import { getTenpaiGradePalette, waitLimitLabel } from './tenpaiPreviewHelpers';
 import { formatWaitShapeBadge } from './waitShapeLabels';
 
 /**
@@ -97,6 +97,8 @@ export function CoachingHintBar({
     : null;
 
   const line = size === 'line';
+  const limit =
+    line && hint.kind === 'tenpai' ? waitLimitLabel(hint.waits, state.rules.faanMin, t) : null;
   // The plan and the advice do not both fit in `brief`. The tiles and the badge
   // beside them already give the advice, so the plan wins.
   const planOnly = size === 'brief' && openingPlan !== null;
@@ -113,48 +115,54 @@ export function CoachingHintBar({
       ))}
     </View>
   );
-  const controls = (
-    <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
-      {canExplain && (
-        <Pressable
-          testID="explain-coaching-hint"
-          accessibilityRole="button"
-          accessibilityLabel={EXPLANATION[locale].title}
-          onPress={() => setExplainedHand(handKey)}
-          hitSlop={{ top: 8, bottom: 8, left: 3, right: 3 }}
-          style={({ pressed }) => ({
+  // Each symbol gets its own target inside the bar. Extra hit slop can cover
+  // a neighbouring control or the player's tiles.
+  const control = (explain: boolean) => (
+    <Pressable
+      testID={explain ? 'explain-coaching-hint' : 'dismiss-coaching-hint'}
+      accessibilityRole="button"
+      accessibilityLabel={explain ? EXPLANATION[locale].title : t.dismiss}
+      onPress={explain ? () => setExplainedHand(handKey) : onDismiss}
+      style={{
+        width: size === 'card' ? 44 : 40,
+        height: size === 'card' ? 44 : line ? 34 : 32,
+        justifyContent: 'center',
+        alignItems: 'center',
+        borderRadius: 12,
+      }}
+    >
+      {({ pressed }) => (
+        <View
+          style={{
             width: 28,
             height: 28,
-            borderRadius: 14,
             alignItems: 'center',
             justifyContent: 'center',
-            backgroundColor: pressed ? MENU.fillHi : MENU.goldTint,
-            borderWidth: 1,
-            borderColor: MENU.goldEdge,
-          })}
+            borderRadius: 14,
+            backgroundColor: pressed ? MENU.fillHi : explain ? MENU.goldTint : MENU.fill,
+            ...(explain ? { borderWidth: 1, borderColor: MENU.goldEdge } : null),
+          }}
         >
-          <Text style={[TYPE.sans, { fontSize: 15, fontWeight: '800', color: MENU.goldHi }]}>
-            ?
+          <Text
+            style={[
+              TYPE.sans,
+              {
+                fontSize: explain ? 15 : 12,
+                fontWeight: '800',
+                color: explain ? MENU.goldHi : MENU.text2,
+              },
+            ]}
+          >
+            {explain ? '?' : '✕'}
           </Text>
-        </Pressable>
+        </View>
       )}
-      <Pressable
-        onPress={onDismiss}
-        testID="dismiss-coaching-hint"
-        accessibilityRole="button"
-        accessibilityLabel={t.dismiss}
-        hitSlop={{ top: 8, bottom: 8, left: 3, right: 8 }}
-        style={({ pressed }) => ({
-          width: 28,
-          height: 28,
-          borderRadius: 14,
-          alignItems: 'center',
-          justifyContent: 'center',
-          backgroundColor: pressed ? MENU.fillHi : MENU.fill,
-        })}
-      >
-        <Text style={{ fontSize: 12, fontWeight: '800', color: MENU.text2 }}>✕</Text>
-      </Pressable>
+    </Pressable>
+  );
+  const controls = (
+    <View style={{ flexDirection: 'row', gap: 4, alignItems: 'center' }}>
+      {canExplain && control(true)}
+      {control(false)}
     </View>
   );
   const aims =
@@ -247,7 +255,7 @@ export function CoachingHintBar({
   );
   const advice = (
     <Text
-      {...(size === 'card' ? {} : { numberOfLines: 2 })}
+      {...(size === 'card' ? {} : { numberOfLines: limit ? 1 : 2 })}
       style={{
         fontSize: line ? 11 : 12,
         lineHeight: line ? 13 : 16,
@@ -267,7 +275,7 @@ export function CoachingHintBar({
       {...(size === 'card' ? {} : { numberOfLines: 3 })}
       style={{
         fontSize: 11,
-        lineHeight: size === 'card' ? 15 : 13,
+        lineHeight: size === 'card' ? 15 : 12,
         color: MENU.text2,
         fontWeight: '600',
       }}
@@ -286,9 +294,9 @@ export function CoachingHintBar({
           alignSelf: 'center',
           flexDirection: size === 'brief' ? 'column' : 'row',
           ...(size === 'brief' ? null : { alignItems: 'center' }),
-          gap: size === 'brief' ? 2 : 10,
-          paddingHorizontal: line ? 8 : 12,
-          paddingVertical: size === 'card' ? 8 : line ? 4 : 6,
+          gap: size === 'brief' ? 2 : line ? 6 : 8,
+          paddingHorizontal: line ? 6 : 10,
+          paddingVertical: size === 'card' ? 8 : line ? 0 : 2,
           borderRadius: 12,
           backgroundColor: MENU.glassSolid,
           borderWidth: 1,
@@ -318,7 +326,17 @@ export function CoachingHintBar({
         ) : (
           <>
             {tiles}
-            {line ? (
+            {limit ? (
+              <View style={{ minWidth: 0, flexShrink: 1, gap: 1 }}>
+                {advice}
+                <Text
+                  numberOfLines={1}
+                  style={{ fontSize: 11, lineHeight: 13, fontWeight: '700', color: MENU.goldHi }}
+                >
+                  {limit}
+                </Text>
+              </View>
+            ) : line ? (
               advice
             ) : (
               <View style={{ flex: 1, minWidth: 0, gap: 2 }}>

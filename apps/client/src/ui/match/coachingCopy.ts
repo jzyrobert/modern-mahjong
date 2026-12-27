@@ -8,6 +8,7 @@ import {
 } from '@mahjong/game-logic';
 import { getMessages, type Locale, type MessageCatalog } from '../../i18n';
 import { tileName } from '../../i18n/tiles';
+import { waitLimitLabel } from './tenpaiPreviewHelpers';
 
 type PlanCopyKind =
   | 'full-flush'
@@ -21,12 +22,13 @@ interface CoachingCopy {
   or: string;
   tsumoBadge: string;
   tenpaiBadge(live: number): string;
+  qualifyingBadge(n: number, total: number): string;
   shantenBadge(shanten: number, live: number): string;
   summary: {
     win(tile: string, faan?: number): string;
     ready(discard: string, waits: string): string;
     exhausted(discard: string): string;
-    belowMinimum(faanMin: number): string;
+    belowMinimum(discard: string, faanMin: number): string;
     improve(discard: string, shanten: number): string;
   };
   /** `value` is the flush suit or the value honors; other plans ignore it.
@@ -40,12 +42,14 @@ const COPY: Record<Locale, CoachingCopy> = {
     or: ' or ',
     tsumoBadge: 'Self-draw',
     tenpaiBadge: (live) => `Ready · ${live} unseen`,
+    qualifyingBadge: (n, total) => `${n} of ${total} qualify`,
     shantenBadge: (shanten, live) => `${shanten} to ready · ${live} unseen`,
     summary: {
       win: (tile, faan) => `Win on ${tile}${faan === undefined ? '' : ` for ${faan} faan`}.`,
       ready: (discard, waits) => `Discard ${discard}. Wait for ${waits}.`,
       exhausted: (discard) => `Discard ${discard}. All copies of the tiles you need are visible.`,
-      belowMinimum: (faanMin) => ` No wait currently reaches ${faanMin} faan.`,
+      belowMinimum: (discard, n) =>
+        `After discarding ${discard}, no wait currently reaches ${n} faan.`,
       improve: (discard, steps) =>
         `Discard ${discard} to stay ${steps} ${steps === 1 ? 'step' : 'steps'} from ready.`,
     },
@@ -72,12 +76,13 @@ const COPY: Record<Locale, CoachingCopy> = {
     or: '或',
     tsumoBadge: '自摸',
     tenpaiBadge: (live) => `叫糊 · ${live} 隻未見`,
+    qualifyingBadge: (n, total) => `${n}/${total} 隻夠番`,
     shantenBadge: (shanten, live) => `${shanten} 向聽 · ${live} 隻未見`,
     summary: {
       win: (tile, faan) => `摸到${tile}，可以食糊${faan === undefined ? '' : `（${faan} 番）`}！`,
       ready: (discard, waits) => `打${discard}即可叫糊，聽${waits}。`,
       exhausted: (discard) => `打${discard}後，所聽的牌已全部見晒。`,
-      belowMinimum: (faanMin) => `但未夠 ${faanMin} 番起糊。`,
+      belowMinimum: (discard, n) => `打${discard}可叫糊，但未夠 ${n} 番起糊。`,
       improve: (discard, shanten) => `打${discard}，保持 ${shanten} 向聽。`,
     },
     plans: {
@@ -99,12 +104,13 @@ const COPY: Record<Locale, CoachingCopy> = {
     or: '或',
     tsumoBadge: '自摸',
     tenpaiBadge: (live) => `听牌 · ${live} 张未见`,
+    qualifyingBadge: (n, total) => `${n}/${total} 张够番`,
     shantenBadge: (shanten, live) => `${shanten} 向听 · ${live} 张未见`,
     summary: {
       win: (tile, faan) => `摸到${tile}，可以和牌${faan === undefined ? '' : `（${faan} 番）`}！`,
       ready: (discard, waits) => `打${discard}即可听牌，听${waits}。`,
       exhausted: (discard) => `打${discard}后，所听的牌已全部可见。`,
-      belowMinimum: (faanMin) => `但不够 ${faanMin} 番起和。`,
+      belowMinimum: (discard, n) => `打${discard}可听牌，但不够 ${n} 番起和。`,
       improve: (discard, shanten) => `打${discard}，保持 ${shanten} 向听。`,
     },
     plans: {
@@ -133,6 +139,10 @@ const SUIT_MESSAGE = {
 export function formatCoachingBadge(hint: TurnCoachingHint, locale: Locale): string {
   const copy = COPY[locale];
   if (hint.kind === 'tsumo') return copy.tsumoBadge;
+  if (hint.kind === 'tenpai') {
+    const eligible = hint.waits.reduce((n, w) => n + (w.meetsFaanMin ? w.remainingCopies : 0), 0);
+    if (eligible < hint.ukeire) return copy.qualifyingBadge(eligible, hint.ukeire);
+  }
   return hint.shanten === 0
     ? copy.tenpaiBadge(hint.ukeire)
     : copy.shantenBadge(hint.shanten, hint.ukeire);
@@ -159,12 +169,13 @@ export function formatCoachingSummary(
       const unseen = hint.waits.filter((wait) => wait.remainingCopies > 0);
       if (!unseen.length) return summary.exhausted(discard);
       const qualifying = unseen.filter((wait) => faanMin === 0 || wait.meetsFaanMin);
-      const choices = qualifying.length ? qualifying : unseen;
-      const names = choices.slice(0, 4).map((wait) => tile(wait.face));
+      if (!qualifying.length) return summary.belowMinimum(discard, faanMin);
+      const names = qualifying.slice(0, 4).map((wait) => tile(wait.face));
+      if (qualifying.length > names.length) names.push(`+${qualifying.length - names.length}`);
       const waits = names.join(locale === 'en' ? (names.length === 2 ? or : ', ') : '、');
-      return (
-        summary.ready(discard, waits) + (qualifying.length ? '' : summary.belowMinimum(faanMin))
-      );
+      const action = summary.ready(discard, waits);
+      const limit = waitLimitLabel(qualifying, faanMin, getMessages(locale));
+      return limit ? action + (locale === 'en' ? ` ${limit}.` : `${limit}。`) : action;
     }
     case 'wait':
       return hint.summary;

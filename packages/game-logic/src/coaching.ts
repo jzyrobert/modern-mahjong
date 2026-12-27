@@ -1,4 +1,4 @@
-import { analyzeDiscardDecision } from './analysis.js';
+import { analyzeDiscardDecision, waitsAfterDiscard } from './analysis.js';
 import { type Meld, removeFirstFace } from './hand.js';
 import { ALL_FACES, isYakuhaiFace, ukeire, waitTiles } from './heuristic.js';
 import {
@@ -698,12 +698,7 @@ export function getTurnCoachingHint(state: GameState, seat: Seat): TurnCoachingH
 
     if (best.shanten === 0) {
       const postHand = removeFirstFace(hand, best.tile);
-      const previewState: GameState = {
-        ...state,
-        hands: { ...state.hands, [seat]: postHand },
-        discards: { ...state.discards, [seat]: [...state.discards[seat], best.tile] },
-      };
-      const waits = sortWaits(tenpaiWaitBreakdown(previewState, seat));
+      const waits = sortWaits(waitsAfterDiscard(state, seat, best.tile, postHand));
       const waitShape = classifyWaitShape({ hand: postHand, exposedMelds, ...special });
       const tenpaiGrade =
         waits.length > 0 ? evaluateTenpaiWaits(waits, waitShape, state.rules.faanMin) : undefined;
