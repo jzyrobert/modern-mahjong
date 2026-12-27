@@ -54,7 +54,12 @@ export interface HitTargetsHandle {
    * drag-to-reorder resolves the pointer against these so the slots
    * stay put while the tiles are still re-flowing.
    */
-  setTileRect(id: number, rect: ScreenRect | null, settled?: ScreenRect | null): void;
+  setTileRect(
+    id: number,
+    rect: ScreenRect | null,
+    settled?: ScreenRect | null,
+    slots?: readonly ScreenRect[],
+  ): void;
   setWallRect(rect: ScreenRect | null): void;
 }
 
@@ -105,9 +110,46 @@ interface HitTargetsProps {
    * portrait tray (`DrawPill`) under the same `wall-draw-next` id.
    */
   wallHidden?: boolean | undefined;
+  /** A landscape river zoom uses HandRail instead of the off-screen projected hand. */
+  handHidden?: boolean | undefined;
 }
 
 const MIN_TOUCH = 44;
+
+/**
+ * In perspective the beveled edges of neighboring tiles project onto one
+ * another. Split those pixels at the midpoint between the tile centers.
+ * Leave the full button in place for focus, measurement and drag sorting.
+ * The slots are stable through hover lifts. Tiles in flight keep their own
+ * bounds until they approach the destination row.
+ */
+export function handHitClip(
+  box: ScreenRect,
+  slot: ScreenRect,
+  slots: readonly ScreenRect[],
+): string {
+  const x = slot.left + slot.width / 2;
+  const y = slot.top + slot.height / 2;
+  if (
+    Math.abs(box.left + box.width / 2 - x) > slot.width / 4 ||
+    Math.abs(box.top - slot.top) > slot.height / 2
+  )
+    return '';
+  let left = 0;
+  let right = 0;
+  for (const other of slots) {
+    if (Math.abs(other.top + other.height / 2 - y) > Math.min(slot.height, other.height) / 2)
+      continue;
+    const otherX = other.left + other.width / 2;
+    const edge = (x + otherX) / 2;
+    if (otherX < x) left = Math.max(left, edge - box.left);
+    if (otherX > x) right = Math.max(right, box.left + box.width - edge);
+  }
+  if (left === 0 && right === 0) return '';
+  // Keep room for the keyboard focus outline on unshared edges.
+  const inset = (px: number) => (px > 0 ? `${px.toFixed(1)}px` : '-6px');
+  return `inset(-6px ${inset(right)} -6px ${inset(left)})`;
+}
 
 interface AppliedRectStyle {
   display: 'none' | 'block';
@@ -117,6 +159,9 @@ interface AppliedRectStyle {
 }
 
 const appliedRectStyles = new WeakMap<HTMLElement, AppliedRectStyle>();
+// Browsers normalize inset() (e.g. 4.0px becomes 4px), so comparing to
+// style.clipPath directly would rewrite it on every frame.
+const appliedClips = new WeakMap<HTMLElement, string>();
 
 export function applyRect(
   el: HTMLElement | null,
@@ -154,7 +199,7 @@ export function applyRect(
   ) {
     return { left, top, width: w, height: h };
   }
-  if (!prev || prev.display !== 'block') {
+  if (prev?.display !== 'block') {
     if (el.style.display !== 'block') el.style.display = 'block';
   }
   if (!prev || prev.transform !== transform) el.style.transform = transform;
@@ -223,6 +268,7 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
     onRiverTap,
     riverZoomed = false,
     wallHidden = false,
+    handHidden = false,
   },
   ref,
 ) {
@@ -258,7 +304,7 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
   useImperativeHandle(
     ref,
     () => ({
-      setTileRect(id, rect, settled) {
+      setTileRect(id, rect, settled, slots) {
         // Tiles project ≥ 44 px wide on every preset; the floor only
         // kicks in on very narrow phones, where neighbours may overlap
         // by a few px rather than leave a sub-44 px target.
@@ -272,7 +318,15 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
                 height: Math.max(rect.height, settled.top + settled.height - rect.top),
               }
             : rect;
-        applyRect(tileEls.current.get(id) ?? null, stableRect, MIN_TOUCH, MIN_TOUCH);
+        const el = tileEls.current.get(id);
+        const box = applyRect(el ?? null, stableRect, MIN_TOUCH, MIN_TOUCH);
+        if (el && box) {
+          const clip = settled && slots ? handHitClip(box, settled, slots) : '';
+          if ((appliedClips.get(el) ?? '') !== clip) {
+            el.style.clipPath = clip;
+            appliedClips.set(el, clip);
+          }
+        }
         const s = settled ?? rect;
         if (s) settledRects.current.set(id, s);
         else settledRects.current.delete(id);
@@ -534,6 +588,7 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
               else tileEls.current.delete(id);
             }}
             data-testid="own-hand-tile"
+            disabled={handHidden}
             data-tile-id={id}
             aria-pressed={selected || undefined}
             aria-label={m.handTile(tileName(t, locale), {
@@ -568,6 +623,9 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
               margin: 0,
               border: 0,
               background: 'transparent',
+              // Preserve live projection for the return animation, while keeping
+              // the offscreen buttons out of the tab order and accessibility tree.
+              visibility: handHidden ? 'hidden' : undefined,
               cursor: canDiscard ? 'pointer' : 'default',
               pointerEvents: 'auto',
               borderRadius: 6,

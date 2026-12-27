@@ -1,11 +1,11 @@
-import * as Clipboard from 'expo-clipboard';
 import * as Linking from 'expo-linking';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Platform, Pressable, Share, Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { buildLanInviteUrl } from '../../net/invite-url';
 import { getActiveLanHostBridge } from '../../net/lan-host-bridge';
 import { COLORS, SUCCESS_PILL } from '../colors';
+import { useLobbyCopy } from '../match/LobbyCopy';
 import { QrCodeSvg } from '../qr/QrCodeSvg';
 
 interface LanInviteCardProps {
@@ -118,30 +118,11 @@ export function LanHostNote() {
 /**
  * Compact URL row with COPY + (where supported) SHARE. Used for both
  * the browser-friendly and deep-link URLs inside `<LanInviteCard>`.
- * Local copy-confirmation state so each row's "COPIED" pulse is
- * independent of the other.
  */
 function CopyableLink({ title, hint, url, canShare }: CopyableLinkProps) {
   const { m } = useI18n();
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const t = setTimeout(() => setCopied(false), 1500);
-    return () => clearTimeout(t);
-  }, [copied]);
-
-  const onCopy = async () => {
-    try {
-      await Clipboard.setStringAsync(url);
-      setCopied(true);
-    } catch {
-      // Clipboard access can be denied on browsers without HTTPS or on
-      // backgrounded native apps. Failing silently is fine — the user
-      // can long-press the displayed URL to fall back to native text
-      // selection.
-    }
-  };
-
+  const { copiedText, copy } = useLobbyCopy();
+  const copied = copiedText === url;
   const onShare = async () => {
     try {
       await Share.share({ message: m.joinMyMatch(url), url });
@@ -182,7 +163,7 @@ function CopyableLink({ title, hint, url, canShare }: CopyableLinkProps) {
       </View>
       <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
         <Pressable
-          onPress={onCopy}
+          onPress={() => copy(url)}
           accessibilityRole="button"
           accessibilityLabel={(copied ? m.whatCopied : m.copyWhat)(title)}
           style={({ pressed }) => ({

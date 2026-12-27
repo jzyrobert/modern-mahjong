@@ -783,6 +783,7 @@ export function Table3DShell(props: Table3DShellProps) {
 
       const { props: p } = inputRef.current;
       const handRects: ScreenRect[] = [];
+      const handTargets: { id: number; rect: ScreenRect | null; settled: ScreenRect | null }[] = [];
       // Projected extents the HUD anchors to: every river, so toasts /
       // the landscape claim strip land on free felt instead of a fixed
       // offset that only held for one break position.
@@ -797,7 +798,7 @@ export function Table3DShell(props: Table3DShellProps) {
             // tap targets still follow the visible tiles; the settled
             // rect is the slot drag-to-reorder resolves against).
             const settled = scene.settledTileRect(s.id);
-            hitRef.current?.setTileRect(s.id, r, settled);
+            handTargets.push({ id: s.id, rect: r, settled });
             if (settled) handRects.push({ ...settled });
             else if (r) handRects.push({ ...r });
           } else if (s.zone === 'discard') {
@@ -805,6 +806,10 @@ export function Table3DShell(props: Table3DShellProps) {
             if (r) discardRects.push({ ...r });
           }
         }
+      }
+      // Each projected tile needs the adjacent slots to split shared edges.
+      for (const target of handTargets) {
+        hitRef.current?.setTileRect(target.id, target.rect, target.settled, handRects);
       }
       const nextId = scene.nextDrawTileId;
       const wallRect =
@@ -1175,6 +1180,7 @@ export function Table3DShell(props: Table3DShellProps) {
     () => orderOwnHand(state.hands[seat], { sortMode, manualOrder, drawnTileId }),
     [state, seat, sortMode, manualOrder, drawnTileId],
   );
+  const drawTile = () => props.onAction({ t: 'draw', seat });
   const nextDrawTile = state.wall.length > 0 ? state.wall[state.wall.length - 1]! : null;
   // Newest discard of the hand (the engine's `lastDiscard` only lives
   // through the claim window; `discardOrder` is the hand's full log).
@@ -1624,10 +1630,11 @@ export function Table3DShell(props: Table3DShellProps) {
             nextDrawTile={nextDrawTile}
             needsDraw={props.needsDraw}
             wallAnchor={tutorialWallAnchor}
-            onDraw={() => props.onAction({ t: 'draw', seat })}
+            onDraw={drawTile}
             // Zoomed: the landscape rail's / the portrait tray's draw pill
             // is the draw control (the wall is off-frame or not laid out).
             wallHidden={landscapeRail || trayDraw}
+            handHidden={landscapeRail}
             rects={hudRects}
             onRiverTap={zoomAvailable ? toggleRiverZoom : undefined}
             riverZoomed={compact && riverZoom}
@@ -1858,10 +1865,11 @@ export function Table3DShell(props: Table3DShellProps) {
                         gold pill *is* the turn readout — a "YOUR TURN · DRAW"
                         chip beside a "DRAW" pill said it twice (round-4 critic). */}
                     {trayDraw ? (
-                      <DrawPill onDraw={() => props.onAction({ t: 'draw', seat })} />
+                      <DrawPill onDraw={drawTile} />
                     ) : (
                       <TurnChip
                         isMyTurn={props.myTurn && !shuffling}
+                        onDraw={!tutorialBottomStrip && nextDrawTile ? drawTile : undefined}
                         needsDraw={props.needsDraw}
                         turnCountdown={props.turnCountdown}
                         activeName={
@@ -1973,7 +1981,7 @@ export function Table3DShell(props: Table3DShellProps) {
                     drawnTileId={drawnTileId}
                     needsDraw={props.needsDraw && nextDrawTile !== null}
                     onShowHand={exitRiverZoom}
-                    onDraw={() => props.onAction({ t: 'draw', seat })}
+                    onDraw={drawTile}
                   />
                 ) : (footerTurnChip || desktopCtas || desktopReadyBadge) &&
                   !desktopStrip &&
@@ -2001,6 +2009,7 @@ export function Table3DShell(props: Table3DShellProps) {
                     ) : footerTurnChip ? (
                       <TurnChip
                         isMyTurn
+                        onDraw={nextDrawTile ? drawTile : undefined}
                         needsDraw={props.needsDraw}
                         turnCountdown={props.turnCountdown}
                         activeName={null}

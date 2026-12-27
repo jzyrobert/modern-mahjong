@@ -45,6 +45,9 @@ test.describe('Players sheet', () => {
     // The local seat carries a YOU badge.
     await expect(page.getByText('YOU').first()).toBeVisible();
 
+    // Cumulative scores use points. Faan only describes the winning hand.
+    await expect(page.getByTestId('dialog-card').getByText('0 pt', { exact: true })).toHaveCount(4);
+
     // Dismiss with the × close button.
     await page.getByLabel('Close').click();
     await expect(heading).toBeHidden({ timeout: 5_000 });

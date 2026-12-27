@@ -3,7 +3,6 @@ import {
   Animated,
   Easing,
   Platform,
-  Pressable,
   Modal as RNModal,
   ScrollView,
   Text,
@@ -14,6 +13,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
 import { COLORS } from '../colors';
+import { DialogCloseButton } from '../DialogCloseButton';
 import { DialogCard, DialogScrim } from '../DialogScrim';
 import { ConfirmLeaveMatchModal } from '../menu/ConfirmLeaveMatchModal';
 import { useReducedMotion } from '../tutorial/useReducedMotion';
@@ -238,16 +238,18 @@ function PanelHeader({ onClose, theme }: { onClose: () => void; theme: SheetThem
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
-        paddingTop: glass ? 14 : 13,
-        paddingBottom: glass ? 12 : 10,
-        paddingHorizontal: glass ? 18 : 13,
+        paddingVertical: 12,
+        paddingHorizontal: 18,
+        gap: 12,
         borderBottomWidth: 1,
         borderBottomColor: glass ? P.hairline : COLORS.hairline,
       }}
     >
       <Text
+        accessibilityRole="header"
         style={{
-          fontSize: glass ? 17 : 14,
+          flexShrink: 1,
+          fontSize: 17,
           fontWeight: glass ? '800' : '900',
           letterSpacing: glass ? -0.3 : 0,
           color: P.text,
@@ -255,69 +257,7 @@ function PanelHeader({ onClose, theme }: { onClose: () => void; theme: SheetThem
       >
         {t.menuTitle}
       </Text>
-      <Pressable
-        onPress={onClose}
-        accessibilityLabel={m.closeMenu}
-        accessibilityRole="button"
-        hitSlop={6}
-        style={({ pressed }) =>
-          glass
-            ? {
-                width: 44,
-                height: 44,
-                margin: -6,
-                borderRadius: 22,
-                alignItems: 'center',
-                justifyContent: 'center',
-                backgroundColor: pressed ? 'rgba(255,255,255,0.12)' : 'transparent',
-              }
-            : {
-                minWidth: 44,
-                minHeight: 44,
-                margin: -8,
-                alignItems: 'center',
-                justifyContent: 'center',
-                borderRadius: 7,
-                backgroundColor: pressed ? COLORS.creamLow : 'transparent',
-              }
-        }
-      >
-        {glass ? (
-          <View
-            style={{
-              width: 32,
-              height: 32,
-              borderRadius: 16,
-              alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: 'rgba(255,255,255,0.08)',
-              borderWidth: 1,
-              borderColor: GLASS_PANEL.border,
-            }}
-          >
-            <Text
-              style={{
-                fontSize: 18,
-                lineHeight: 20,
-                fontWeight: '700',
-                color: 'rgba(255,255,255,0.85)',
-              }}
-            >
-              ×
-            </Text>
-          </View>
-        ) : (
-          <Text
-            style={{
-              fontSize: 13,
-              fontWeight: '700',
-              color: COLORS.ink3,
-            }}
-          >
-            ✕
-          </Text>
-        )}
-      </Pressable>
+      <DialogCloseButton glass={glass} label={m.closeMenu} onClose={onClose} />
     </View>
   );
 }

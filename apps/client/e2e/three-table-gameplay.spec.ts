@@ -101,6 +101,7 @@ test('3D table mounts within budget with the classic hit-targets', async ({ page
 });
 
 test('tapping a hand tile discards it and the wall cue draws', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   const errors: string[] = [];
   await startSolo(page, errors);
   const before = await page.evaluate(() => {
@@ -117,9 +118,33 @@ test('tapping a hand tile discards it and the wall cue draws', async ({ page }) 
   await expect(piles.getByRole('heading')).toHaveCount(4);
   await expect(piles.locator('h2:text("You, East") + p')).toHaveText('no discards');
 
-  // Let the dispense settle so the hit-target rects are stable.
-  await page.waitForTimeout(1500);
-  await page.getByTestId('own-hand-tile').first().click();
+  await waitForDealSettled(page);
+  // In perspective, the beveled edges overlap by up to 9px. A click just
+  // inside either tile must belong to that tile regardless of DOM order.
+  const hand = page.getByTestId('own-hand-tile');
+  const misses = await hand.evaluateAll((tiles) => {
+    const row = tiles
+      .map((tile) => {
+        const r = tile.getBoundingClientRect();
+        return { tile, r, x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      })
+      .sort((a, b) => a.x - b.x);
+    const misses: string[] = [];
+    for (const [i, current] of row.entries()) {
+      const hits = (x: number, target: typeof current) =>
+        document.elementFromPoint(x, target.y)?.closest('[data-testid="own-hand-tile"]') ===
+        target.tile;
+      if (!hits(current.x, current)) misses.push(`center ${i}`);
+      const next = row[i + 1];
+      if (!next || current.r.right < next.r.left) continue;
+      const edge = (current.x + next.x) / 2;
+      if (!hits(edge - 2, current)) misses.push(`right edge ${i}`);
+      if (!hits(edge + 2, next)) misses.push(`left edge ${i + 1}`);
+    }
+    return misses;
+  });
+  expect(misses).toEqual([]);
+  await hand.first().click();
   await expect
     .poll(
       () =>
@@ -693,6 +718,18 @@ for (const vp of [
     await expect.poll(() => readHint(page), POLL).toBeNull();
     await page.waitForTimeout(600);
     expect((await readPerf(page)).programs).toBe(withHint.programs);
+
+    // Both inputs should draw from the same wall. The cue returns to a
+    // status label as soon as a tile is in hand, with no second draw.
+    const chip = page.getByTestId('turn-chip');
+    await expect(chip).toHaveRole('button');
+    await expect(chip).toHaveAccessibleName(/your turn · draw/i);
+    if (vp.name === 'desktop') await chip.press('Enter');
+    else await chip.click();
+    await expect(chip).toContainText(/discard/i);
+    await expect(chip).not.toHaveRole('button');
+    await expect(page.getByTestId('wall-draw-next')).toHaveCount(0);
+    await expect(page.getByTestId('own-hand-tile')).toHaveCount(14);
     expect(errors, 'console / page errors').toEqual([]);
   });
 }

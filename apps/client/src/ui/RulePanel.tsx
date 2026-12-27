@@ -7,7 +7,7 @@ import {
 } from '@mahjong/game-logic';
 import type { Action, RuleConfig } from '@mahjong/protocol';
 import { createContext, useContext, useState } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { Pressable, Text, TextInput, View, type ViewStyle } from 'react-native';
 import { useI18n } from '../i18n';
 import { useGame } from '../state/game';
 import { COLORS, SWITCH_TRACK } from './colors';
@@ -64,7 +64,7 @@ interface RulePalette {
 
 const PALETTES: Record<RulePanelTheme, RulePalette> = {
   paper: {
-    bg: COLORS.paper,
+    bg: COLORS.paperHi,
     border: COLORS.hairline,
     heading: COLORS.ink,
     label: COLORS.ink,
@@ -102,6 +102,31 @@ const PALETTES: Record<RulePanelTheme, RulePalette> = {
     glass: true,
   },
 };
+
+function ruleChipStyle(
+  pal: RulePalette,
+  active: boolean,
+  pressed: boolean,
+  disabled: boolean,
+  paddingHorizontal = 10,
+): ViewStyle {
+  return {
+    borderWidth: 1,
+    borderColor: active ? pal.chipActiveBorder : pal.chipBorder,
+    backgroundColor: active
+      ? pal.chipActiveBg
+      : pressed && !disabled
+        ? pal.chipPressedBg
+        : pal.chipBg,
+    borderRadius: 8,
+    paddingHorizontal,
+    paddingVertical: 6,
+    opacity: disabled ? 0.6 : 1,
+    ...(pal.glass
+      ? null
+      : { minHeight: 40, minWidth: 44, justifyContent: 'center', alignItems: 'center' }),
+  };
+}
 
 const PaletteContext = createContext<RulePalette>(PALETTES.paper);
 
@@ -205,9 +230,7 @@ export function RulePanel({
       {m.rules}
     </Text>
   ) : (
-    <Text style={{ fontSize: 13, fontWeight: '700', color: pal.heading, opacity: 0.85 }}>
-      {m.rules}
-    </Text>
+    <Text style={{ fontSize: 14, fontWeight: '800', color: pal.heading }}>{m.rules}</Text>
   );
 
   return (
@@ -217,7 +240,7 @@ export function RulePanel({
           backgroundColor: flat ? 'transparent' : pal.bg,
           borderColor: flat ? 'transparent' : pal.border,
           borderWidth: flat ? 0 : 1,
-          borderRadius: flat ? 0 : glass ? 14 : 8,
+          borderRadius: flat ? 0 : 14,
           padding: flat ? 0 : glass ? 12 : 14,
           marginVertical: flat ? 0 : glass ? 8 : 12,
           gap: compact ? 8 : 12,
@@ -298,19 +321,7 @@ export function RulePanel({
                         accessibilityLabel={m.labelled(t.rulePresetsLabel, opt.label)}
                         accessibilityState={{ selected: active, checked: active, disabled }}
                         aria-checked={active}
-                        style={({ pressed }) => ({
-                          borderWidth: 1,
-                          borderColor: active ? pal.chipActiveBorder : pal.chipBorder,
-                          backgroundColor: active
-                            ? pal.chipActiveBg
-                            : pressed && !disabled
-                              ? pal.chipPressedBg
-                              : pal.chipBg,
-                          borderRadius: 8,
-                          paddingHorizontal: 10,
-                          paddingVertical: 6,
-                          opacity: disabled ? 0.6 : 1,
-                        })}
+                        style={({ pressed }) => ruleChipStyle(pal, active, pressed, disabled)}
                       >
                         <Text
                           style={{
@@ -344,19 +355,7 @@ export function RulePanel({
                       accessibilityLabel={m.labelled(m.minFaan, n)}
                       accessibilityState={{ selected: active, checked: active, disabled }}
                       aria-checked={active}
-                      style={({ pressed }) => ({
-                        borderWidth: 1,
-                        borderColor: active ? pal.chipActiveBorder : pal.chipBorder,
-                        backgroundColor: active
-                          ? pal.chipActiveBg
-                          : pressed && !disabled
-                            ? pal.chipPressedBg
-                            : pal.chipBg,
-                        borderRadius: 8,
-                        paddingHorizontal: 12,
-                        paddingVertical: 6,
-                        opacity: disabled ? 0.6 : 1,
-                      })}
+                      style={({ pressed }) => ruleChipStyle(pal, active, pressed, disabled, 12)}
                     >
                       <Text
                         style={{
@@ -509,19 +508,7 @@ function ChipRadioGroup<T extends string | number>({
             accessibilityLabel={m.labelled(groupLabel, opt.label)}
             accessibilityState={{ selected: active, checked: active, disabled }}
             aria-checked={active}
-            style={({ pressed }) => ({
-              borderWidth: 1,
-              borderColor: active ? pal.chipActiveBorder : pal.chipBorder,
-              backgroundColor: active
-                ? pal.chipActiveBg
-                : pressed && !disabled
-                  ? pal.chipPressedBg
-                  : pal.chipBg,
-              borderRadius: 8,
-              paddingHorizontal: 10,
-              paddingVertical: 6,
-              opacity: disabled ? 0.6 : 1,
-            })}
+            style={({ pressed }) => ruleChipStyle(pal, active, pressed, disabled)}
           >
             <Text
               style={{
@@ -572,7 +559,14 @@ function ToggleRow({
         accessibilityState={{ checked: value, disabled }}
         // Glass: gold track + ivory knob like the settings sheet's rows
         // (RN-web's default on-knob is teal); paper keeps the coral track.
-        {...(pal.glass ? glassSwitchProps() : { trackColor: pal.track })}
+        {...(pal.glass
+          ? glassSwitchProps()
+          : {
+              trackColor: pal.track,
+              thumbColor: COLORS.paperHi,
+              activeThumbColor: COLORS.paperHi,
+              ios_backgroundColor: pal.track.false,
+            })}
       />
     </View>
   );

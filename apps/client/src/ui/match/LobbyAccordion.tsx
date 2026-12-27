@@ -1,9 +1,8 @@
 import type { Action, MatchLength, PayoutMode, Seat } from '@mahjong/game-logic';
 import { FAAN_OPTIONS, FAAN_UNCAPPED, faanCapOf, SEATS } from '@mahjong/game-logic';
 import type { PublicPlayer, RuleConfig, SessionBotKind } from '@mahjong/protocol';
-import * as Clipboard from 'expo-clipboard';
 import * as Linking from 'expo-linking';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo } from 'react';
 import {
   Platform,
   Pressable,
@@ -13,7 +12,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
 import { canModerateGuestSeat } from '../../net/host-controls';
 import { buildInviteUrl, buildLanInviteUrl } from '../../net/invite-url';
@@ -23,9 +22,11 @@ import { randomSeed } from '../../util';
 import { GhostButton, PrimaryButton } from '../buttons';
 import { COLORS, SUCCESS_PILL } from '../colors';
 import { LanHostNote } from '../menu/LanInviteCard';
+import { heading } from '../menu/theme';
 import { useIsLandscape } from '../useOrientation';
 import { SEAT_WIND_GLYPH } from '../winds';
 import { BOT_KINDS } from './botOptions';
+import { useLobbyCopy } from './LobbyCopy';
 import { matchingPresetId, presetLabel, presetRulePatch, RULE_PRESETS } from './rulePresets';
 
 /**
@@ -148,7 +149,10 @@ function PortraitBody(props: LobbyAccordionProps) {
 
   return (
     <View style={{ flex: 1, backgroundColor: COLORS.cream }}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.cream }}>
+      <SafeAreaView
+        edges={['top', 'left', 'right']}
+        style={{ flex: 1, backgroundColor: COLORS.cream }}
+      >
         <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 10 }}>
           <HeaderRow humanCount={humanCount} compact={false} />
           {/* SOLO matches don't have a server-side code worth sharing —
@@ -267,7 +271,10 @@ function LandscapeBody(props: LobbyAccordionProps) {
 
   return (
     <View style={{ flex: 1, backgroundColor: COLORS.cream }}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.cream }}>
+      <SafeAreaView
+        edges={['top', 'left', 'right']}
+        style={{ flex: 1, backgroundColor: COLORS.cream }}
+      >
         <View style={{ flex: 1, flexDirection: 'row', minHeight: 0 }}>
           {/* Left column: title + match-code + compact seat grid */}
           <ScrollView
@@ -282,10 +289,7 @@ function LandscapeBody(props: LobbyAccordionProps) {
                 marginBottom: 4,
               }}
             >
-              <Text
-                accessibilityRole="header"
-                style={{ fontSize: 18, fontWeight: '900', color: COLORS.ink }}
-              >
+              <Text accessibilityRole="header" style={{ ...heading(19), color: COLORS.ink }}>
                 {m.lobby}
               </Text>
               <Text
@@ -378,8 +382,7 @@ function HeaderRow({ humanCount, compact }: { humanCount: number; compact: boole
       <Text
         accessibilityRole="header"
         style={{
-          fontSize: compact ? 18 : 22,
-          fontWeight: '900',
+          ...heading(compact ? 19 : 24),
           color: COLORS.ink,
         }}
       >
@@ -410,40 +413,13 @@ function MatchCodeChip({
   inviteUrl: string | null;
 }) {
   const { m } = useI18n();
-  const [copied, setCopied] = useState(false);
-  const [linkCopied, setLinkCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const t = setTimeout(() => setCopied(false), 1500);
-    return () => clearTimeout(t);
-  }, [copied]);
-  useEffect(() => {
-    if (!linkCopied) return;
-    const t = setTimeout(() => setLinkCopied(false), 1500);
-    return () => clearTimeout(t);
-  }, [linkCopied]);
-  const onCopy = async () => {
-    try {
-      await Clipboard.setStringAsync(matchCode);
-      setCopied(true);
-    } catch {
-      // Clipboard denial — fall back to long-press selection on the
-      // visible code text. Same fallback pattern as `LobbyPreview`.
-    }
-  };
-  const onCopyLink = async () => {
-    if (!inviteUrl) return;
-    try {
-      await Clipboard.setStringAsync(inviteUrl);
-      setLinkCopied(true);
-    } catch {
-      /* silent */
-    }
-  };
+  const { copiedText, copy } = useLobbyCopy();
+  const copied = copiedText === matchCode;
+  const linkCopied = copiedText === inviteUrl;
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: compact ? 6 : 8 }}>
       <Pressable
-        onPress={onCopy}
+        onPress={() => copy(matchCode)}
         accessibilityRole="button"
         accessibilityLabel={copied ? m.codeCopied : m.copyMatchCode(matchCode)}
         style={({ pressed }) => ({
@@ -507,7 +483,7 @@ function MatchCodeChip({
       </Pressable>
       {inviteUrl ? (
         <Pressable
-          onPress={onCopyLink}
+          onPress={() => copy(inviteUrl)}
           accessibilityRole="button"
           accessibilityLabel={linkCopied ? m.inviteLinkCopied : m.copyInviteLink}
           style={({ pressed }) => ({
@@ -1333,20 +1309,8 @@ interface InviteLinkProps {
 
 function InviteLink({ title, hint, url, canShare, compact }: InviteLinkProps) {
   const { m } = useI18n();
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const t = setTimeout(() => setCopied(false), 1500);
-    return () => clearTimeout(t);
-  }, [copied]);
-  const onCopy = async () => {
-    try {
-      await Clipboard.setStringAsync(url);
-      setCopied(true);
-    } catch {
-      // Clipboard denial — visible URL stays selectable as a fallback.
-    }
-  };
+  const { copiedText, copy } = useLobbyCopy();
+  const copied = copiedText === url;
   const onShare = async () => {
     try {
       await Share.share({ message: m.joinMyMatch(url), url });
@@ -1395,7 +1359,7 @@ function InviteLink({ title, hint, url, canShare, compact }: InviteLinkProps) {
       </View>
       <View style={{ flexDirection: 'row', gap: 5, alignItems: 'center' }}>
         <Pressable
-          onPress={onCopy}
+          onPress={() => copy(url)}
           accessibilityRole="button"
           accessibilityLabel={(copied ? m.whatCopied : m.copyWhat)(title)}
           style={({ pressed }) => ({
@@ -1451,52 +1415,74 @@ function InviteLink({ title, hint, url, canShare, compact }: InviteLinkProps) {
   );
 }
 
-interface ActionBarProps {
+export interface ActionBarProps {
   isHost: boolean;
   allFilled: boolean;
   onStart: () => void;
   onLeave: () => void;
   compact: boolean;
+  /** Optional inner-content max width so desktop aligns with the centered scroll column. */
+  maxWidth?: number;
+  /** Optional horizontal padding override (e.g. 24 on desktop). */
+  horizontalPadding?: number;
 }
 
-function ActionBar({ isHost, allFilled, onStart, onLeave, compact }: ActionBarProps) {
+export function ActionBar({
+  isHost,
+  allFilled,
+  onStart,
+  onLeave,
+  compact,
+  maxWidth,
+  horizontalPadding,
+}: ActionBarProps) {
   const { m } = useI18n();
+  const insets = useSafeAreaInsets();
+  const padX = horizontalPadding ?? (compact ? 10 : 14);
+  const padTop = compact ? 10 : 14;
+  const padBottom = (compact ? 10 : 18) + insets.bottom;
   return (
     <View
+      testID="lobby-action-bar"
       style={{
-        flexDirection: 'row',
-        gap: 8,
-        paddingHorizontal: compact ? 10 : 14,
-        paddingTop: compact ? 10 : 14,
-        paddingBottom: compact ? 10 : 18,
         borderTopColor: COLORS.hairline,
         borderTopWidth: 1,
         backgroundColor: COLORS.paperHi,
-        alignItems: 'center',
       }}
     >
-      <View style={{ flex: 1 }}>
-        <PrimaryButton disabled={!isHost || !allFilled} full onPress={onStart}>
-          {m.startMatch}
-        </PrimaryButton>
+      <View
+        style={{
+          width: '100%',
+          ...(maxWidth !== undefined ? { maxWidth, alignSelf: 'center' } : null),
+          paddingHorizontal: padX,
+          paddingTop: isHost && !allFilled ? Math.max(8, padTop - 4) : padTop,
+          paddingBottom: padBottom,
+          gap: 6,
+        }}
+      >
+        {isHost && !allFilled ? (
+          <Text
+            style={{
+              textAlign: 'center',
+              fontSize: maxWidth !== undefined ? 12 : 10,
+              color: COLORS.ink3,
+              fontWeight: '700',
+            }}
+          >
+            {m.fillSeats}
+          </Text>
+        ) : null}
+        <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+          <View style={{ flex: 1 }}>
+            <PrimaryButton size="lg" disabled={!isHost || !allFilled} full onPress={onStart}>
+              {m.startMatch}
+            </PrimaryButton>
+          </View>
+          <GhostButton size="lg" onPress={onLeave}>
+            {m.leave}
+          </GhostButton>
+        </View>
       </View>
-      <GhostButton onPress={onLeave}>{m.leave}</GhostButton>
-      {isHost && !allFilled ? (
-        <Text
-          style={{
-            position: 'absolute',
-            left: 0,
-            right: 0,
-            top: -16,
-            textAlign: 'center',
-            fontSize: 10,
-            color: COLORS.ink3,
-            fontWeight: '700',
-          }}
-        >
-          {m.fillSeats}
-        </Text>
-      ) : null}
     </View>
   );
 }

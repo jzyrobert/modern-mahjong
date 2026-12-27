@@ -2,7 +2,6 @@ import type { GameState } from '@mahjong/game-logic';
 import type { Page } from '@playwright/test';
 import { expect, hermeticTest as test } from './_helpers';
 import {
-  type Box,
   BUDGET,
   dismissDice,
   handTileBoxes,
@@ -663,6 +662,13 @@ test('landscape river zoom stays through the own turn with the hand rail and dra
   // zoom attribute by seconds.
   const rail = page.getByTestId('hand-rail');
   await expect(rail).toBeVisible({ timeout: 15_000 });
+  // The projected hand still tracks the camera, but tab navigation
+  // must reach the visible rail instead of fourteen offscreen tiles.
+  await expect(tiles.first()).toBeHidden();
+  await expect(tiles.first()).toBeDisabled();
+  await expect(rail.getByRole('button', { name: 'Show the hand' })).toHaveAccessibleDescription(
+    /\S/,
+  );
   await expect(page.getByTestId('hand-rail-tile')).toHaveCount(14, { timeout: 15_000 });
   await expect(page.getByTestId('wall-draw-next')).toHaveCount(0);
   const railBox = (await rail.boundingBox())!;
@@ -696,6 +702,7 @@ test('landscape river zoom stays through the own turn with the hand rail and dra
   await page.getByRole('button', { name: 'Show the hand' }).click();
   await expect(table).toHaveAttribute('data-river-zoom', 'false');
   await expect(tiles).toHaveCount(14);
+  await expect(tiles.first()).toBeEnabled();
 
   // Discard; the bots play out (zero pacing) and the user's draw cue
   // comes round. Zooming now keeps the zoom (no auto-exit on the own

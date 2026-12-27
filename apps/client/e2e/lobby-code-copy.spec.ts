@@ -51,6 +51,37 @@ test('tapping the match-code badge copies it + flashes COPIED', async ({ browser
 
     // 1.5s auto-dismiss: the COPY label returns.
     await expect(page.getByText('COPY', { exact: true })).toBeVisible({ timeout: 3_000 });
+
+    // Denied permission must never produce a success pulse. A manual
+    // fallback also keeps the complete link available on a narrow phone.
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText: () => Promise.reject(new Error('denied')) },
+      });
+    });
+    await copyBtn.click();
+    const field = page.getByTestId('lobby-copy-manual');
+    await expect(field).toHaveValue(MATCH_CODE);
+    await expect(field).toBeFocused();
+    await expect
+      .poll(() =>
+        field.evaluate((el: HTMLInputElement) =>
+          el.value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0),
+        ),
+      )
+      .toBe(MATCH_CODE);
+    await expect(page.getByText('COPIED', { exact: true })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(field).toHaveCount(0);
+    await expect(copyBtn).toBeFocused();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: 'Copy invite link' }).click();
+    await expect(field).toHaveValue(new RegExp(MATCH_CODE));
+    await expect(field).toBeInViewport({ ratio: 1 });
+    await expect(field).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(field).toHaveCount(0);
   } finally {
     await ctx.close();
   }

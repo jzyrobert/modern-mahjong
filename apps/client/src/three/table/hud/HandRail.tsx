@@ -50,6 +50,7 @@ export function HandRail({ hand, drawnTileId, needsDraw, onShowHand, onDraw }: H
       <button
         type="button"
         aria-label={m.showHand}
+        aria-description={hand.map((t) => tileName(t, locale)).join(', ')}
         onClick={onShowHand}
         className="mj-glass-btn"
         style={glassStyle({

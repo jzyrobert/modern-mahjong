@@ -304,6 +304,9 @@ test.describe('3D settings panel', () => {
         ?.renderer;
     });
     expect(renderer).toBe('classic');
+    await expect(page.getByTestId('settings-preview-static')).toBeVisible();
+    await expect(page.getByTestId('settings-preview-3d')).toHaveCount(0);
+    await expect(page.getByTestId('quality-auto')).toHaveCount(0);
     await expect(page.getByText('Classic active')).toBeVisible();
 
     expect(errors).toEqual([]);

@@ -1,8 +1,7 @@
 import type { Action, Seat } from '@mahjong/game-logic';
 import { SEATS } from '@mahjong/game-logic';
 import type { PublicPlayer, RuleConfig, SessionBotKind } from '@mahjong/protocol';
-import * as Clipboard from 'expo-clipboard';
-import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type CSSProperties, useLayoutEffect, useRef, useState } from 'react';
 import { useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../../../i18n';
@@ -11,6 +10,7 @@ import { buildInviteUrl, buildLanInviteUrl } from '../../../net/invite-url';
 import type { JoinInfo } from '../../../net/join-info';
 import type { LobbyState } from '../../../state/game';
 import { BOT_KINDS } from '../../../ui/match/botOptions';
+import { useLobbyCopy } from '../../../ui/match/LobbyCopy';
 import { RulePanel } from '../../../ui/RulePanel';
 import { useReducedMotion } from '../../../ui/tutorial/useReducedMotion';
 import { SEAT_WIND_GLYPH } from '../../../ui/winds';
@@ -170,23 +170,6 @@ function allSeatsFilled(lobby: { players: readonly PublicPlayer[] } | null): boo
   return true;
 }
 
-function useCopied(): [boolean, (text: string) => void] {
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const t = setTimeout(() => setCopied(false), 1500);
-    return () => clearTimeout(t);
-  }, [copied]);
-  const copy = (text: string) => {
-    Clipboard.setStringAsync(text)
-      .then(() => setCopied(true))
-      .catch(() => {
-        // Clipboard can be denied off-HTTPS; the text stays selectable.
-      });
-  };
-  return [copied, copy];
-}
-
 export function LobbyGlass(props: Lobby3DViewProps) {
   const { m } = useI18n();
   const reducedMotion = useReducedMotion();
@@ -221,9 +204,10 @@ export function LobbyGlass(props: Lobby3DViewProps) {
       ? buildLanInviteUrl(joinInfo.hostUrl, matchCode ?? '')
       : '';
   const inviteUrl = matchCode && !isSolo && !isLanHost ? buildInviteUrl(joinInfo, matchCode) : '';
-  const [codeCopied, copyCode] = useCopied();
-  const [urlCopied, copyUrl] = useCopied();
-  const [inviteCopied, copyInvite] = useCopied();
+  const { copiedText, copy } = useLobbyCopy();
+  const codeCopied = copiedText === matchCode;
+  const urlCopied = copiedText === joinUrl;
+  const inviteCopied = copiedText === inviteUrl;
   const filled = allSeatsFilled(lobby);
   const humans = lobby?.players.filter((p) => !p.isBot && p.connected).length ?? 0;
 
@@ -531,7 +515,7 @@ export function LobbyGlass(props: Lobby3DViewProps) {
           kind={urlCopied ? 'primary' : 'secondary'}
           minHeight={36}
           ariaLabel={urlCopied ? m.joinUrlCopied : m.copyJoinUrl}
-          onClick={() => copyUrl(joinUrl)}
+          onClick={() => copy(joinUrl)}
           style={{ fontSize: 13, fontWeight: 650, letterSpacing: 0 }}
         >
           {urlCopied ? m.copied : m.copyJoinUrl}
@@ -735,7 +719,7 @@ export function LobbyGlass(props: Lobby3DViewProps) {
                 <button
                   type="button"
                   aria-label={codeCopied ? m.codeCopied : m.copyMatchCode(matchCode)}
-                  onClick={() => copyCode(matchCode)}
+                  onClick={() => copy(matchCode)}
                   className="mj-glass-btn"
                   style={glassStyle({
                     borderRadius: 999,
@@ -766,7 +750,7 @@ export function LobbyGlass(props: Lobby3DViewProps) {
                     kind={inviteCopied ? 'primary' : 'secondary'}
                     minHeight={44}
                     ariaLabel={inviteCopied ? m.inviteLinkCopied : m.copyInviteLink}
-                    onClick={() => copyInvite(inviteUrl)}
+                    onClick={() => copy(inviteUrl)}
                     style={{ fontSize: 13, fontWeight: 650, letterSpacing: 0 }}
                   >
                     {inviteCopied ? m.linkCopied : m.copyInviteLink}
