@@ -61,7 +61,7 @@ test('lobby browser: lists active rooms and supports Watch into a spectator view
     // Host A creates match AAAAA.
     await pageA.goto(`/?serverUrl=${encodeURIComponent(serverUrl)}`);
     await pageA.getByLabel('Match code').fill('AAAAA');
-    await pageA.getByRole('button', { name: 'Join match' }).click();
+    await pageA.getByLabel('Match code').press('Enter');
     await expect(pageA.getByRole('heading', { name: 'Lobby' })).toBeVisible({ timeout: 15_000 });
 
     // Host B creates match BBBBB.
@@ -76,11 +76,8 @@ test('lobby browser: lists active rooms and supports Watch into a spectator view
       timeout: 15_000,
     });
     await pageV.getByRole('button', { name: 'Browse open lobbies' }).click();
-    // The Modal title is a plain Text node, not a heading-role element.
-    // Use the modal's accessible Close button as the "modal mounted"
-    // signal instead — it has an accessibilityLabel="Close" set by
-    // Modal.tsx that's unique to the bottom-sheet.
-    await expect(pageV.getByLabel('Close')).toBeVisible({ timeout: 5_000 });
+    const browserDialog = pageV.getByRole('dialog', { name: 'Browse open lobbies' });
+    await expect(browserDialog).toBeVisible();
 
     // Both rooms appear in the picker. Match by code; the host name
     // sits in the same row so we can assert it independently.
@@ -96,7 +93,21 @@ test('lobby browser: lists active rooms and supports Watch into a spectator view
       .filter({ has: pageV.getByText('#AAAAA') })
       .filter({ has: pageV.getByRole('button', { name: 'Watch' }) })
       .last();
-    await aliceRow.getByRole('button', { name: 'Watch' }).click();
+    // The list must remain scrollable when filters and controls fill a short screen.
+    const watch = aliceRow.getByRole('button', { name: 'Watch' });
+    await pageV.setViewportSize({ width: 844, height: 390 });
+    const openSeats = browserDialog.getByTestId('lobby-filter-open-seats');
+    await openSeats.click();
+    await expect(openSeats).toHaveAttribute('aria-checked', 'true');
+    const join = aliceRow.getByRole('button', { name: 'Join' });
+    await join.scrollIntoViewIfNeeded();
+    await expect(join).toBeInViewport({ ratio: 0.99 });
+    await watch.scrollIntoViewIfNeeded();
+    await expect(watch).toBeInViewport({ ratio: 0.99 });
+
+    await pageV.setViewportSize({ width: 390, height: 844 });
+    await expect(openSeats).toHaveAttribute('aria-checked', 'true');
+    await watch.click();
 
     // SpectatorView mounted — "Stop watching" and WATCHING badge are
     // unique to that surface.
@@ -112,4 +123,32 @@ test('lobby browser: lists active rooms and supports Watch into a spectator view
   } finally {
     await Promise.all(contexts.map((ctx) => ctx.close()));
   }
+});
+
+test('LAN actions stay reachable above the keyboard and a resize keeps the entered address', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 740, height: 360 });
+  await page.goto('/');
+  await page.getByTestId('mode-lan').click();
+  await page.getByRole('button', { name: 'Join LAN match' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Join LAN match' });
+  const url = dialog.getByLabel('Host URL');
+  const code = dialog.getByLabel('Match code');
+  const cancel = dialog.getByRole('button', { name: 'Cancel' });
+  const join = dialog.getByRole('button', { name: 'Join match' });
+  await expect(cancel).toBeInViewport({ ratio: 0.99 });
+  await expect(join).toBeInViewport({ ratio: 0.99 });
+  await expect(join).toBeDisabled();
+  await url.fill('http://192.168.1.42:7777');
+  await page.setViewportSize({ width: 740, height: 280 });
+  await code.fill('abcde');
+  await expect(cancel).toBeInViewport({ ratio: 0.99 });
+  await expect(join).toBeInViewport({ ratio: 0.99 });
+  await expect(join).toBeEnabled();
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await expect(url).toHaveValue('http://192.168.1.42:7777');
+  await expect(code).toHaveValue('ABCDE');
+  await cancel.click();
+  await expect(dialog).toBeHidden();
 });

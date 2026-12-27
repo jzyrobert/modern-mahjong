@@ -1165,14 +1165,15 @@ test.describe('3D coach-marks: portrait dice step keeps off the hand', () => {
     await expect(cta).toBeVisible();
     const ctaBox = await cta.boundingBox();
     expect(ctaBox!.y + ctaBox!.height).toBeLessThanOrEqual(915);
-    // The strip grows to its band: the four-line dice caption shows
-    // whole (no overflow chevron) instead of two lines and a scroll.
-    await expect
-      .poll(() => bodyLines(page), { timeout: 5_000 })
-      .toMatchObject({
-        overflow: false,
-        visible: 4,
-      });
+    // System fonts wrap the same caption into three or four lines. Check the
+    // whole measured caption fits, including the last line, with no scroll cue.
+    await expect(async () => {
+      const lines = await bodyLines(page);
+      expect(lines).not.toBeNull();
+      expect(lines!.overflow).toBe(false);
+      expect(lines!.visible).toBeGreaterThanOrEqual(3);
+      expect(lines!.visible).toBe(lines!.total);
+    }).toPass({ timeout: 5_000 });
     // Every HUD control under the strip (turn chip, table chip, footer
     // badge, sort pills) is either clear of it or covered whole — the
     // strip stretches over the band rather than cutting a chip in two.
@@ -1680,7 +1681,7 @@ for (const [label, viewport] of [
         );
         expect(
           Math.max(...drift),
-          `card moved after reveal: ${JSON.stringify(samples.filter((s, i) => drift[i]! > 1).slice(0, 3))}`,
+          `card moved after reveal: ${JSON.stringify(samples.filter((_, i) => drift[i]! > 1).slice(0, 3))}`,
         ).toBeLessThanOrEqual(1);
       });
     }

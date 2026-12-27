@@ -125,7 +125,7 @@ export function LessonCard({
   );
 }
 
-/** Quiet, lightly divided row (desktop card): tick + title + compact index. */
+/** Quiet, lightly divided row (desktop card): lesson number or tick, then title. */
 export function LessonChip({ item, onPress }: LessonPressableProps) {
   const [hovered, setHovered] = useState(false);
   return (
@@ -137,10 +137,10 @@ export function LessonChip({ item, onPress }: LessonPressableProps) {
       style={({ pressed }) => ({
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 8,
-        paddingVertical: 7,
-        paddingHorizontal: 6,
-        minHeight: 36,
+        gap: 7,
+        paddingVertical: 5,
+        paddingHorizontal: 2,
+        minHeight: 46,
         borderRadius: 6,
         backgroundColor: pressed ? MENU.fillHi : hovered ? MENU.fill : 'transparent',
         borderBottomWidth: 1,
@@ -148,7 +148,24 @@ export function LessonChip({ item, onPress }: LessonPressableProps) {
         ...HOVER_TRANSITION,
       })}
     >
-      <TickBadge done={item.done} size={16} />
+      {item.done ? (
+        <TickBadge done size={20} />
+      ) : (
+        <Text
+          style={[
+            TYPE.sans,
+            {
+              width: 20,
+              fontSize: 12,
+              fontWeight: '600',
+              color: MENU.goldMuted,
+              textAlign: 'center',
+            },
+          ]}
+        >
+          {String(item.index).padStart(2, '0')}
+        </Text>
+      )}
       <Text
         style={[
           TYPE.sans,
@@ -161,21 +178,8 @@ export function LessonChip({ item, onPress }: LessonPressableProps) {
             color: MENU.text,
           },
         ]}
-        numberOfLines={2}
       >
         {item.title}
-      </Text>
-      <Text
-        style={[
-          TYPE.sans,
-          {
-            fontSize: 11,
-            fontWeight: '600',
-            color: item.done ? MENU.goldMuted : MENU.text3,
-          },
-        ]}
-      >
-        {String(item.index).padStart(2, '0')}
       </Text>
     </Pressable>
   );
@@ -223,16 +227,22 @@ export function LessonRail({ items, onStart, gutter = 12 }: PickerProps & { gutt
 
 /** Two-column divided row list — desktop card body. */
 export function LessonGrid({ items, onStart, columns = 2 }: PickerProps & { columns?: number }) {
-  const basis = `${Math.floor(100 / columns) - 2}%` as `${number}%`;
-  return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 14, rowGap: 0 }}>
-      {items.map((item) => (
-        <View key={item.id} style={{ flexBasis: basis, flexGrow: 1 }}>
-          <LessonChip item={item} onPress={() => onStart(item.id)} />
-        </View>
-      ))}
-    </View>
-  );
+  // A fixed percentage plus a gap overflowed the row by 2px on a full desktop.
+  // Give each pair its own flex row so long translations can use another line.
+  const rows = [];
+  for (let i = 0; i < items.length; i += columns) {
+    const row = items.slice(i, i + columns);
+    rows.push(
+      <View key={row[0]?.id} style={{ flexDirection: 'row', gap: 10 }}>
+        {row.map((item) => (
+          <View key={item.id} style={{ flex: 1, minWidth: 0 }}>
+            <LessonChip item={item} onPress={() => onStart(item.id)} />
+          </View>
+        ))}
+      </View>,
+    );
+  }
+  return <View>{rows}</View>;
 }
 
 /** Thin gold progress bar under the tutorial card header. */

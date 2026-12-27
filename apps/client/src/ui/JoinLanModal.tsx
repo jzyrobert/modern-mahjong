@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { useI18n } from '../i18n';
 import {
   addListener,
@@ -7,9 +7,10 @@ import {
   startDiscovery as lanStartDiscovery,
   stopDiscovery as lanStopDiscovery,
 } from '../native/lan-server';
-import { GhostButton, PrimaryButton, TextField } from './buttons';
-import { COLORS } from './colors';
 import { Modal } from './Modal';
+import { sheetPlacementFor } from './match/sheetLayout';
+import { GlassButton, GoldButton, MenuTextField } from './menu/MenuButtons';
+import { HOVER_TRANSITION, MENU, TYPE } from './menu/theme';
 
 interface JoinLanModalProps {
   open: boolean;
@@ -27,10 +28,11 @@ interface DiscoveredHost {
 }
 
 /**
- * Guest-side modal for joining a LAN match. Two TextFields (URL + match code)
- * and a "Join match" primary; URL gets reset to `defaultUrl` whenever
- * the modal opens so a stale value from a previous attempt doesn't
- * stick.
+ * Guest-side modal for joining a LAN match. Two MenuTextFields (URL + match
+ * code) sit inside a flex-shrinking ScrollView above a pinned Cancel / Join
+ * footer so short landscape and soft-keyboard viewports never clip actions.
+ * URL resets to `defaultUrl` whenever the modal opens so a stale value from
+ * a previous attempt doesn't stick.
  *
  * On native builds where `LanServer` is autolinked (Android since #97),
  * the modal also subscribes to `LanServer.startDiscovery()` while open
@@ -43,8 +45,17 @@ interface DiscoveredHost {
  */
 export function JoinLanModal({ open, onClose, onJoin, defaultUrl = '' }: JoinLanModalProps) {
   const { t } = useI18n();
+  const { width, height } = useWindowDimensions();
+  const placement = sheetPlacementFor(width, height);
+  const shortViewport = height < 460;
+
   const [url, setUrl] = useState(defaultUrl);
   const [code, setCode] = useState('');
+  const sideBySide = shortViewport && width >= 440;
+  const canJoin = !!url.trim() && code.length === 5;
+  const join = () => {
+    if (canJoin) onJoin(url.trim(), code);
+  };
   const [hosts, setHosts] = useState<DiscoveredHost[]>([]);
   const [available] = useState(() => isLanServerAvailable());
   // Refs to keep the host map stable across renders without
@@ -87,43 +98,93 @@ export function JoinLanModal({ open, onClose, onJoin, defaultUrl = '' }: JoinLan
   }, [open, available]);
 
   return (
-    <Modal open={open} onClose={onClose} title={t.joinLanMatch} maxWidth={420}>
-      <View style={{ padding: 18, gap: 14 }}>
-        <Text style={{ fontSize: 12, color: COLORS.ink3, lineHeight: 18, fontWeight: '600' }}>
-          {available ? t.joinLanPick : t.joinLanPaste}
-        </Text>
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={t.joinLanMatch}
+      placement={placement}
+      maxWidth={440}
+      variant="glass"
+    >
+      <View style={{ flexShrink: 1, minHeight: 0 }}>
+        <ScrollView
+          style={{ flexShrink: 1, minHeight: 0 }}
+          showsVerticalScrollIndicator
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{
+            padding: shortViewport ? 14 : 18,
+            gap: shortViewport ? 10 : 14,
+          }}
+        >
+          <Text style={[TYPE.body, { fontSize: 13, lineHeight: 19, color: MENU.text2 }]}>
+            {available ? t.joinLanPick : t.joinLanPaste}
+          </Text>
 
-        {available ? (
-          <DiscoveryList
-            hosts={hosts}
-            onPick={(picked) => setUrl(picked.url)}
-            currentUrl={url.trim()}
-          />
-        ) : null}
+          {available ? (
+            <DiscoveryList
+              hosts={hosts}
+              onPick={(picked) => setUrl(picked.url)}
+              currentUrl={url.trim()}
+            />
+          ) : null}
 
-        <TextField
-          label={t.hostUrl}
-          value={url}
-          onChangeText={setUrl}
-          placeholder="http://192.168.1.42:7777"
-        />
-        <TextField
-          label={t.matchCode}
-          value={code}
-          onChangeText={(v) => setCode(v.toUpperCase())}
-          placeholder="ABCDE"
-          mono
-          maxLength={5}
-          autoCapitalize="characters"
-        />
-        <View style={{ flexDirection: 'row', gap: 8, justifyContent: 'flex-end', marginTop: 4 }}>
-          <GhostButton onPress={onClose}>{t.cancel}</GhostButton>
-          <PrimaryButton
-            onPress={() => onJoin(url.trim(), code)}
-            disabled={!url.trim() || code.length !== 5}
+          <View
+            style={{ flexDirection: sideBySide ? 'row' : 'column', gap: shortViewport ? 10 : 14 }}
+          >
+            <View style={sideBySide ? { flex: 2 } : undefined}>
+              <MenuTextField
+                label={t.hostUrl}
+                value={url}
+                onChangeText={setUrl}
+                placeholder="http://192.168.1.42:7777"
+                compact={shortViewport}
+              />
+            </View>
+            <View style={sideBySide ? { flex: 1 } : undefined}>
+              <MenuTextField
+                label={t.matchCode}
+                onSubmitEditing={join}
+                value={code}
+                onChangeText={(v) => setCode(v.toUpperCase())}
+                placeholder="ABCDE"
+                mono
+                maxLength={5}
+                autoCapitalize="characters"
+                compact={shortViewport}
+              />
+            </View>
+          </View>
+        </ScrollView>
+
+        <View
+          style={{
+            flexShrink: 0,
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            gap: 8,
+            justifyContent: 'flex-end',
+            paddingHorizontal: shortViewport ? 14 : 18,
+            paddingVertical: shortViewport ? 10 : 12,
+            borderTopWidth: 1,
+            borderTopColor: MENU.hairlineSoft,
+            backgroundColor: 'rgba(11,21,18,0.42)',
+          }}
+        >
+          <GlassButton
+            size={shortViewport ? 'sm' : 'md'}
+            onPress={onClose}
+            style={{ minHeight: 44 }}
+          >
+            {t.cancel}
+          </GlassButton>
+          <GoldButton
+            size={shortViewport ? 'sm' : 'md'}
+            onPress={join}
+            disabled={!canJoin}
+            style={{ minHeight: 44 }}
           >
             {t.joinMatch}
-          </PrimaryButton>
+          </GoldButton>
         </View>
       </View>
     </Modal>
@@ -143,26 +204,21 @@ function DiscoveryList({ hosts, onPick, currentUrl }: DiscoveryListProps) {
       <View
         style={{
           padding: 12,
-          borderRadius: 10,
-          borderColor: COLORS.hairline,
+          borderRadius: 12,
+          borderColor: MENU.hairline,
           borderWidth: 1,
-          backgroundColor: COLORS.cream,
+          backgroundColor: MENU.fill,
+          gap: 4,
         }}
       >
-        <Text style={{ fontSize: 11, fontWeight: '700', color: COLORS.ink3, letterSpacing: 0.6 }}>
-          {t.nearbyHosts}
-        </Text>
-        <Text style={{ fontSize: 12, color: COLORS.ink3, fontWeight: '600', marginTop: 4 }}>
-          {t.scanningHosts}
-        </Text>
+        <Text style={TYPE.label}>{t.nearbyHosts}</Text>
+        <Text style={[TYPE.small, { color: MENU.text2 }]}>{t.scanningHosts}</Text>
       </View>
     );
   }
   return (
     <View style={{ gap: 6 }}>
-      <Text style={{ fontSize: 11, fontWeight: '700', color: COLORS.ink3, letterSpacing: 0.6 }}>
-        {t.nearbyHosts}
-      </Text>
+      <Text style={TYPE.label}>{t.nearbyHosts}</Text>
       {hosts.map((h) => {
         const selected = currentUrl === h.url;
         return (
@@ -171,16 +227,24 @@ function DiscoveryList({ hosts, onPick, currentUrl }: DiscoveryListProps) {
             onPress={() => onPick(h)}
             accessibilityRole="button"
             accessibilityLabel={t.pickHost(h.name)}
+            accessibilityState={{ selected }}
+            aria-pressed={selected}
             style={({ pressed }) => ({
               flexDirection: 'row',
               alignItems: 'center',
               gap: 10,
+              minHeight: 44,
               paddingVertical: 10,
               paddingHorizontal: 12,
-              borderRadius: 10,
-              backgroundColor: pressed ? COLORS.creamLow : COLORS.cream,
-              borderColor: selected ? COLORS.success : COLORS.hairline,
-              borderWidth: selected ? 2 : 1,
+              borderRadius: 12,
+              backgroundColor: selected
+                ? MENU.goldTint
+                : pressed
+                  ? MENU.fillHi
+                  : 'rgba(20,46,37,0.68)',
+              borderColor: selected ? MENU.goldEdge : MENU.hairline,
+              borderWidth: 1,
+              ...HOVER_TRANSITION,
             })}
           >
             <View
@@ -188,12 +252,19 @@ function DiscoveryList({ hosts, onPick, currentUrl }: DiscoveryListProps) {
                 width: 8,
                 height: 8,
                 borderRadius: 4,
-                backgroundColor: COLORS.success,
+                backgroundColor: MENU.success,
               }}
             />
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 13, fontWeight: '900', color: COLORS.ink }}>{h.name}</Text>
-              <Text style={{ fontSize: 11, color: COLORS.ink3, fontWeight: '600' }}>{h.url}</Text>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text
+                style={[TYPE.sans, { fontSize: 13, fontWeight: '700', color: MENU.text }]}
+                numberOfLines={1}
+              >
+                {h.name}
+              </Text>
+              <Text style={[TYPE.small, { color: MENU.text2 }]} numberOfLines={1}>
+                {h.url}
+              </Text>
             </View>
           </Pressable>
         );

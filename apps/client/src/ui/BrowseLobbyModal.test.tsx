@@ -11,26 +11,51 @@ const transportMock = vi.hoisted(() => {
 });
 const fetchOpenLobbiesMock = transportMock.fetchOpenLobbies;
 
+const uiMock = vi.hoisted(() => ({
+  width: 1280,
+  height: 800,
+  lastModalProps: null as {
+    placement?: string | undefined;
+    variant?: string | undefined;
+    maxWidth?: number | undefined;
+  } | null,
+}));
+
 vi.mock('../net/transport-context', () => ({
   useTransport: () => transportMock,
 }));
 
 vi.mock('./Modal', () => ({
-  Modal: ({ open, children }: { open: boolean; children?: ReactNode }) =>
-    open ? <div data-testid="browse-modal-root">{children}</div> : null,
+  Modal: ({
+    open,
+    children,
+    placement,
+    variant,
+    maxWidth,
+  }: {
+    open: boolean;
+    children?: ReactNode;
+    placement?: string;
+    variant?: string;
+    maxWidth?: number;
+  }) => {
+    uiMock.lastModalProps = { placement, variant, maxWidth };
+    return open ? <div data-testid="browse-modal-root">{children}</div> : null;
+  },
 }));
 
-vi.mock('./buttons', () => ({
-  GhostButton: ({ children, onPress }: { children?: ReactNode; onPress?: () => void }) => (
+vi.mock('./menu/MenuButtons', () => ({
+  GlassButton: ({ children, onPress }: { children?: ReactNode; onPress?: () => void }) => (
     <button type="button" onClick={onPress}>
       {children}
     </button>
   ),
-  PrimaryButton: ({ children, onPress }: { children?: ReactNode; onPress?: () => void }) => (
+  GoldButton: ({ children, onPress }: { children?: ReactNode; onPress?: () => void }) => (
     <button type="button" onClick={onPress}>
       {children}
     </button>
   ),
+  Pill: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
 }));
 
 vi.mock('react-native', () => ({
@@ -60,6 +85,7 @@ vi.mock('react-native', () => ({
   ),
   ScrollView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   Text: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
+  useWindowDimensions: () => ({ width: uiMock.width, height: uiMock.height }),
   View: ({ children, testID }: { children?: ReactNode; testID?: string }) => (
     <div data-testid={testID}>{children}</div>
   ),
@@ -265,5 +291,59 @@ describe('BrowseLobbyModal fetch-race guards', () => {
       root.render(<BrowseLobbyModal open onClose={() => {}} onJoin={() => {}} />);
     });
     expect(host.textContent).toContain("Couldn't reach the lobby browser");
+  });
+
+  it('uses glass modal chrome with adaptive placement across desktop, portrait, and landscape', async () => {
+    fetchOpenLobbiesMock.mockResolvedValue({ lobbies: [] });
+
+    uiMock.width = 1280;
+    uiMock.height = 800;
+    await act(async () => {
+      root.render(<BrowseLobbyModal open onClose={() => {}} onJoin={() => {}} />);
+    });
+    expect(uiMock.lastModalProps).toMatchObject({ variant: 'glass', placement: 'center' });
+
+    uiMock.width = 390;
+    uiMock.height = 844;
+    await act(async () => {
+      root.render(<BrowseLobbyModal open onClose={() => {}} onJoin={() => {}} />);
+    });
+    expect(uiMock.lastModalProps).toMatchObject({ variant: 'glass', placement: 'bottom' });
+
+    uiMock.width = 844;
+    uiMock.height = 390;
+    await act(async () => {
+      root.render(<BrowseLobbyModal open onClose={() => {}} onJoin={() => {}} />);
+    });
+    expect(uiMock.lastModalProps).toMatchObject({ variant: 'glass', placement: 'bottom' });
+  });
+
+  it('shows Join only when seats are open and keeps Watch operable for filled rooms', async () => {
+    const fullLobby: LobbySummary = {
+      ...makeLobby('FULL1', 'FullHost'),
+      humanCount: 4,
+      botCount: 0,
+      totalSeats: 4,
+      isInProgress: true,
+    };
+    const openLobby = makeLobby('OPEN1', 'OpenHost');
+    const onJoin = vi.fn();
+    const onClose = vi.fn();
+    fetchOpenLobbiesMock.mockResolvedValueOnce({ lobbies: [fullLobby, openLobby] });
+
+    await act(async () => {
+      root.render(<BrowseLobbyModal open onClose={onClose} onJoin={onJoin} />);
+    });
+
+    const buttons = Array.from(host.querySelectorAll('button'));
+    expect(buttons.filter((b) => b.textContent === 'Join')).toHaveLength(1);
+    const watchButtons = buttons.filter((b) => b.textContent === 'Watch');
+    expect(watchButtons).toHaveLength(2);
+
+    await act(async () => {
+      watchButtons[0]!.click();
+    });
+    expect(onJoin).toHaveBeenCalledWith('FULL1', { asSpectator: true });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

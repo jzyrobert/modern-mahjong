@@ -142,13 +142,14 @@ test.describe('Lobby mode cards', () => {
                 );
                 return [
                   bar.querySelectorAll('button, input').length >= 5,
+                  document.documentElement.scrollHeight - innerHeight,
                   ...offScreen.map((el) => el.getAttribute('aria-label')),
                   ...cut.map((el) => el.textContent),
                 ];
               }),
             { message: `${width}x${height}` },
           )
-          .toEqual([true]);
+          .toEqual([true, 0]);
       }
     });
   }
@@ -211,4 +212,34 @@ test.describe('Lobby mode cards', () => {
 
     await expectFanClearOfTitle(page);
   });
+});
+
+test('a match code survives the phone breakpoint and the online actions stay aligned', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/?join=ABCDE');
+  const code = page.getByLabel('Match code');
+  await expect(code).toHaveValue('ABCDE');
+  await code.fill('bcdef');
+  await expect(page.getByTestId('invite-query-hint')).toBeHidden();
+  for (const [width, height] of [
+    [1440, 900],
+    [320, 568],
+    [740, 360],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(page.getByTestId(width === 320 ? 'lobby-app-bar' : 'lobby-header')).toBeVisible();
+    await expect(code).toHaveValue('BCDEF');
+    const online = page.getByTestId('mode-online');
+    const create = online.getByRole('button', { name: 'Create new match' });
+    const browse = online.getByRole('button', { name: 'Browse open lobbies' });
+    await expect
+      .poll(async () => {
+        const a = await create.boundingBox();
+        const b = await browse.boundingBox();
+        return a && b && Math.abs(a.y - b.y) < 2 && Math.abs(a.width - b.width) < 2;
+      })
+      .toBe(true);
+  }
 });

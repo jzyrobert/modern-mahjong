@@ -1,7 +1,9 @@
 import { useRef, useState } from 'react';
-import { Platform, Text, TextInput, View } from 'react-native';
+import { Platform, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useI18n } from '../../i18n';
+import { computeInitials } from '../../util';
 import { TouchTarget } from '../TouchTarget';
+import { CheckIcon, EditIcon } from './icons';
 import { glass, heading, MENU, TYPE } from './theme';
 import { useMenuOccluder } from './useMenuOccluder';
 
@@ -19,8 +21,7 @@ interface TitleBlockProps {
   tagline?: boolean;
 }
 
-const HEADING_SIZE = { lg: 52, md: 34, sm: 24 } as const;
-const MARK_SIZE = { lg: 34, md: 24, sm: 18 } as const;
+const HEADING_SIZE = { lg: 52, md: 36, sm: 21 } as const;
 
 /**
  * Legibility for the title copy: the hero is laid out *below* the
@@ -38,7 +39,10 @@ const TITLE_SHADOW = {
 
 export function TitleBlock({ size = 'lg', align = 'center', tagline = true }: TitleBlockProps) {
   const { t } = useI18n();
-  const h = HEADING_SIZE[size];
+  const { width } = useWindowDimensions();
+  // Leave space for the seal even on a 320 px handset.
+  const h = Math.min(HEADING_SIZE[size], Math.floor((width - 72) / 8.8));
+  const mark = size === 'lg' ? 16 : size === 'md' ? 13 : 10;
   const center = align === 'center';
   // Solid occluder: the 3D drift field fades out under the heading.
   const occluder = useMenuOccluder('solid');
@@ -49,16 +53,20 @@ export function TitleBlock({ size = 'lg', align = 'center', tagline = true }: Ti
       style={{
         alignSelf: center ? 'center' : 'flex-start',
         alignItems: center ? 'center' : 'flex-start',
-        gap: size === 'lg' ? 10 : 6,
+        maxWidth: '100%',
+        gap: size === 'lg' ? 6 : 5,
       }}
     >
-      <Text style={[TYPE.label, TITLE_SHADOW, { color: MENU.gold }]}>{t.appEyebrow}</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        {center ? <View style={{ width: 26, height: 1, backgroundColor: MENU.goldEdge }} /> : null}
+        <Text style={[TYPE.label, TITLE_SHADOW, { color: MENU.goldHi }]}>{t.appEyebrow}</Text>
+        <View style={{ width: 26, height: 1, backgroundColor: MENU.goldEdge }} />
+      </View>
       <View
         style={{
           flexDirection: 'row',
-          alignItems: 'baseline',
-          gap: size === 'lg' ? 16 : 10,
-          flexWrap: 'wrap',
+          alignItems: 'center',
+          gap: size === 'lg' ? 14 : 8,
           justifyContent: center ? 'center' : 'flex-start',
         }}
       >
@@ -66,23 +74,35 @@ export function TitleBlock({ size = 'lg', align = 'center', tagline = true }: Ti
           accessibilityRole="header"
           // RN-Web maps `accessibilityRole="header"` to an `<h1>` so
           // `getByRole('heading', { name: 'Modern Mahjong' })` resolves.
-          style={[heading(h), TITLE_SHADOW, center ? { textAlign: 'center' } : null]}
+          style={[
+            heading(h),
+            TITLE_SHADOW,
+            { flexShrink: 1, lineHeight: Math.round(h * (size === 'md' ? 1.25 : 1.15)) },
+            center ? { textAlign: 'center' } : null,
+          ]}
         >
           Modern Mahjong
         </Text>
-        <Text
-          style={[
-            TYPE.serif,
-            TITLE_SHADOW,
-            {
-              fontSize: MARK_SIZE[size],
-              lineHeight: MARK_SIZE[size] + 4,
-              color: 'rgba(245,239,224,0.82)',
-            },
-          ]}
+        <View
+          aria-hidden
+          style={{
+            paddingHorizontal: 3,
+            paddingVertical: 2,
+            borderRadius: 4,
+            borderWidth: 1,
+            borderColor: 'rgba(245,239,224,0.32)',
+            backgroundColor: MENU.red,
+          }}
         >
-          麻將
-        </Text>
+          <Text
+            style={[
+              TYPE.serif,
+              { fontSize: mark, lineHeight: mark + 1, color: MENU.ivory, textAlign: 'center' },
+            ]}
+          >
+            {'麻\n將'}
+          </Text>
+        </View>
       </View>
       {tagline ? (
         <Text
@@ -125,7 +145,7 @@ export function IdentityPill({
   grow = false,
 }: IdentityPillProps) {
   const { t } = useI18n();
-  const initials = (name || '?').slice(0, 2).toUpperCase();
+  const initials = computeInitials(name);
   const inputRef = useRef<TextInput>(null);
   const [focused, setFocused] = useState(false);
   const webBlurGuard: { onMouseDown?: (e: { preventDefault?: () => void }) => void } =
@@ -134,7 +154,7 @@ export function IdentityPill({
     if (inputRef.current?.isFocused()) inputRef.current.blur();
     else inputRef.current?.focus();
   };
-  const avatar = compact ? 26 : 30;
+  const avatar = 30;
   // Glass occluder: the pill is small, so a drift tile straddling it
   // would read as a smudge behind the name.
   const occluder = useMenuOccluder('glass');
@@ -147,8 +167,9 @@ export function IdentityPill({
         borderColor: focused ? MENU.goldEdge : MENU.hairline,
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 8,
+        gap: compact ? 5 : 8,
         paddingVertical: 4,
+        minHeight: 44,
         paddingLeft: 4,
         paddingRight: 6,
         ...(grow ? { flex: 1, minWidth: 0 } : { minWidth: compact ? 180 : 220 }),
@@ -178,6 +199,8 @@ export function IdentityPill({
       <TextInput
         ref={inputRef}
         value={name}
+        maxLength={32}
+        returnKeyType="done"
         onChangeText={onChangeName}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
@@ -187,12 +210,13 @@ export function IdentityPill({
         style={[
           TYPE.sans,
           {
-            fontSize: 13,
+            fontSize: focused && Platform.OS === 'web' ? 16 : 13,
             fontWeight: '600',
             color: MENU.text,
             flex: 1,
             minWidth: 0,
             padding: 0,
+            ...(Platform.OS === 'web' && !focused ? { textOverflow: 'ellipsis' } : {}),
           },
         ]}
       />
@@ -205,25 +229,34 @@ export function IdentityPill({
         style={({ pressed }) => ({
           backgroundColor: focused ? MENU.gold : pressed ? MENU.fillHi : MENU.fill,
           borderRadius: 999,
-          paddingHorizontal: 8,
-          paddingVertical: 4,
-          minHeight: 22,
+          paddingHorizontal: compact ? 0 : 10,
+          minWidth: 32,
+          minHeight: 32,
+          alignItems: 'center',
           justifyContent: 'center',
         })}
       >
-        <Text
-          style={[
-            TYPE.sans,
-            {
-              fontSize: 10,
-              fontWeight: '700',
-              color: focused ? MENU.goldInk : MENU.text2,
-              letterSpacing: 1.0,
-            },
-          ]}
-        >
-          {focused ? t.done : t.edit}
-        </Text>
+        {compact ? (
+          focused ? (
+            <CheckIcon size={16} color={MENU.goldInk} />
+          ) : (
+            <EditIcon size={16} color={MENU.text2} />
+          )
+        ) : (
+          <Text
+            style={[
+              TYPE.sans,
+              {
+                fontSize: 11,
+                fontWeight: '700',
+                color: focused ? MENU.goldInk : MENU.text2,
+                letterSpacing: 1.0,
+              },
+            ]}
+          >
+            {focused ? t.done : t.edit}
+          </Text>
+        )}
       </TouchTarget>
     </View>
   );

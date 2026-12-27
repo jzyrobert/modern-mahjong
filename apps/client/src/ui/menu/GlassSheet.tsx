@@ -17,8 +17,7 @@ interface GlassSheetProps {
 }
 
 /**
- * Dark-glass dialog for the menu + replay surfaces (the shared
- * `ui/Modal` stays cream for the match). Same contract: scrim tap and
+ * Compact dialog for the menu and replay surfaces. Scrim taps and
  * the × button (accessibilityLabel "Close") dismiss, as do Android back
  * and Escape on web (`useDismissLayer`).
  */
@@ -61,7 +60,7 @@ export function GlassSheet({
         <DialogCard
           style={{
             ...glass({ radius: 20 }),
-            backgroundColor: MENU.glassSolid,
+            backgroundColor: MENU.voidMid,
             width: '100%',
             maxWidth,
             maxHeight: '90%',
@@ -76,29 +75,34 @@ export function GlassSheet({
               flexDirection: 'row',
               alignItems: 'center',
               justifyContent: 'space-between',
+              gap: 12,
               paddingHorizontal: 18,
-              paddingVertical: 14,
+              paddingVertical: 12,
               borderBottomWidth: 1,
               borderColor: MENU.hairlineSoft,
             }}
           >
-            <Text style={{ fontSize: 16, fontWeight: '800', color: MENU.text }}>{title}</Text>
+            <Text
+              accessibilityRole="header"
+              style={{ flexShrink: 1, fontSize: 17, fontWeight: '800', color: MENU.text }}
+            >
+              {title}
+            </Text>
             <Pressable
               onPress={onClose}
               accessibilityRole="button"
               accessibilityLabel={m.close}
               style={({ pressed }) => ({
-                width: 32,
-                height: 32,
+                width: 44,
+                height: 44,
+                margin: -6,
                 borderRadius: 999,
                 alignItems: 'center',
                 justifyContent: 'center',
                 backgroundColor: pressed ? MENU.fillHi : MENU.fill,
-                borderWidth: 1,
-                borderColor: MENU.hairline,
               })}
             >
-              <Text style={{ fontSize: 16, color: MENU.text2, fontWeight: '700', lineHeight: 18 }}>
+              <Text style={{ fontSize: 18, color: MENU.text, fontWeight: '700', lineHeight: 20 }}>
                 ×
               </Text>
             </Pressable>

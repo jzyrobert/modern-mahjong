@@ -1,13 +1,13 @@
 import type { ReactNode } from 'react';
 import { Text, View, type ViewStyle } from 'react-native';
 import { GlassCard } from './GlassCard';
-import { MENU, TYPE } from './theme';
+import { MENU, TYPE, webStyle } from './theme';
 
 interface ModeCardProps {
   title: string;
   subtitle: string;
   icon: ReactNode;
-  /** Gold-tinted icon swatch for the primary (Online) entry. */
+  /** Highlight the primary entry. */
   accent?: boolean;
   children: ReactNode;
   /** Phone cards use 12 (the legacy layout spec pins it); desktop 16. */
@@ -41,9 +41,20 @@ export function ModeCard({
       quiet={quiet}
       radius={radius}
       testID={testID}
+      hover={false}
       style={{
-        padding: compact ? 14 : 20,
-        gap: compact ? 10 : 14,
+        padding: compact ? 14 : 18,
+        gap: compact ? 10 : 12,
+        ...(accent
+          ? {
+              backgroundColor: '#102920',
+              borderColor: MENU.goldEdge,
+              ...webStyle({
+                backgroundImage:
+                  'radial-gradient(ellipse at top left, rgba(58,160,102,0.15), transparent 75%)',
+              }),
+            }
+          : {}),
         ...style,
       }}
     >
@@ -125,7 +136,6 @@ export function CardHeader({
  */
 export function Columns({
   columns,
-  children,
   gap = 14,
   maxWidth = 1120,
   paddingHorizontal = 24,
