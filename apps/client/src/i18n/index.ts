@@ -1,4 +1,5 @@
 import type { Honor } from '@mahjong/game-logic';
+import type { QuickMatchErrorCode } from '../net/quick-match';
 import { useGame } from '../state/game';
 import { MATCH_MESSAGES, type MatchMessages } from './match';
 import { REPLAY_MESSAGES, type ReplayMessages } from './replay';
@@ -117,6 +118,10 @@ export interface MessageCatalog {
   menuScoringRulesHint: string;
   menuLeaveMatch: string;
   menuLeaveMatchHint: string;
+  confirmLeaveMatchTitle: string;
+  confirmLeaveMatchBody: string;
+  confirmLeaveMatchStay: string;
+  confirmLeaveMatchConfirm: string;
   // Result panel
   youWin: string;
   winsSuffix: string;
@@ -201,6 +206,7 @@ export interface MessageCatalog {
   puzzleDiscardNote: string;
   puzzleClaimWin: string;
   puzzleClaimPass: string;
+  puzzleClaimPassKong: string;
   puzzleClaimPeng: string;
   puzzleClaimChi: string;
   puzzleClaimGang: string;
@@ -308,6 +314,7 @@ export interface MessageCatalog {
   reviewJumpToNextDecision: string;
   reviewJump: string;
   puzzleOpponentDiscarded: string;
+  puzzleYourSets: string;
   puzzleTopCandidates: string;
   // Wave 13: Live Spectator DVR rewind controls
   dvrLive: string;
@@ -533,6 +540,16 @@ export interface MessageCatalog {
   replayHighlightTenpaiRace: string;
   replayHighlightTurningPoint: string;
   replayHighlightBoldFold: string;
+  // Wave 42: Localized Quick Match error codes
+  quickMatchErrNetworkUnavailable: string;
+  quickMatchErrInvalidServerUrl: string;
+  quickMatchErrUnsupported: string;
+  quickMatchErrRateLimited: string;
+  quickMatchErrServerError: (status: number) => string;
+  quickMatchErrInvalidMatchCode: string;
+  quickMatchErrTimeout: string;
+  quickMatchErrUnreachable: string;
+  quickMatchErrAborted: string;
 }
 
 const EN: MessageCatalog = {
@@ -636,6 +653,11 @@ const EN: MessageCatalog = {
   menuScoringRulesHint: 'Hong Kong faan table with examples',
   menuLeaveMatch: 'Leave match',
   menuLeaveMatchHint: 'Return to the main lobby',
+  confirmLeaveMatchTitle: 'Leave current match?',
+  confirmLeaveMatchBody:
+    'A match is still in progress. Leaving now will abandon your current hand.',
+  confirmLeaveMatchStay: 'Stay',
+  confirmLeaveMatchConfirm: 'Leave match',
   youWin: 'You win!',
   winsSuffix: 'wins!',
   drawnWallEmpty: 'Drawn — wall empty',
@@ -718,9 +740,12 @@ const EN: MessageCatalog = {
   puzzleDiscardNote: 'Keep shanten low and leave as many improving tiles as possible.',
   puzzleClaimWin: 'Win immediately with the discarded tile.',
   puzzleClaimPass: 'Keep the hand closed to preserve its scoring potential.',
+  puzzleClaimPassKong:
+    'The three you hold already count. A kong would open your closed hand and lose its extra faan.',
   puzzleClaimPeng: 'Secure a valuable triplet and advance the hand.',
   puzzleClaimChi: 'Complete a sequence and advance the hand.',
-  puzzleClaimGang: 'Make a kong and draw a replacement tile.',
+  puzzleClaimGang:
+    'Your hand is open already, so the kong costs nothing and draws one more tile that may win.',
   puzzleBestDiscardTitle: 'Best Discard (14 tiles)',
   puzzleBestDiscardSubtitle:
     'Tap a tile to discard. Minimize shanten, then maximize live draws (ukeire).',
@@ -835,6 +860,7 @@ const EN: MessageCatalog = {
   reviewJumpToNextDecision: 'Jump to next decision →',
   reviewJump: 'Jump →',
   puzzleOpponentDiscarded: 'Opponent discarded',
+  puzzleYourSets: 'Your called set',
   puzzleTopCandidates: 'Top candidates',
   dvrLive: 'LIVE',
   dvrJumpToLive: 'Jump to live',
@@ -1055,6 +1081,15 @@ const EN: MessageCatalog = {
   replayHighlightTenpaiRace: 'Tenpai race',
   replayHighlightTurningPoint: 'Turning point',
   replayHighlightBoldFold: 'Bold fold',
+  quickMatchErrNetworkUnavailable: 'Network unavailable on this device.',
+  quickMatchErrInvalidServerUrl: 'Invalid match server URL.',
+  quickMatchErrUnsupported: 'Quick Match is not supported by this server yet.',
+  quickMatchErrRateLimited: 'Too many requests — try again in a moment.',
+  quickMatchErrServerError: (status) => `Match server returned ${status}.`,
+  quickMatchErrInvalidMatchCode: 'Server returned an invalid match code.',
+  quickMatchErrTimeout: 'Quick Match timed out. Please try again.',
+  quickMatchErrUnreachable: 'Could not reach the match server. Check your connection.',
+  quickMatchErrAborted: 'Quick Match was cancelled.',
 };
 
 const ZH_HK: MessageCatalog = {
@@ -1152,6 +1187,10 @@ const ZH_HK: MessageCatalog = {
   menuScoringRulesHint: '香港麻雀番種與例牌',
   menuLeaveMatch: '離開對局',
   menuLeaveMatchHint: '返回主大廳',
+  confirmLeaveMatchTitle: '離開目前對局？',
+  confirmLeaveMatchBody: '目前仍有進行中的對局，現在離開將會放棄這局牌。',
+  confirmLeaveMatchStay: '留低',
+  confirmLeaveMatchConfirm: '離開對局',
   youWin: '你食糊了！',
   winsSuffix: '食糊！',
   drawnWallEmpty: '流局 — 牌牆已盡',
@@ -1232,9 +1271,10 @@ const ZH_HK: MessageCatalog = {
   puzzleDiscardNote: '先減少向聽數，再保留最多有效進張。',
   puzzleClaimWin: '這隻捨牌可即時食糊。',
   puzzleClaimPass: '保持門清，保留足夠番數的機會。',
+  puzzleClaimPassKong: '手上三隻已經計番，開槓只會破壞門清，白白少一番。',
   puzzleClaimPeng: '碰出有價值的刻子，加快成手。',
-  puzzleClaimChi: '吃牌組成順子，加快成手。',
-  puzzleClaimGang: '開槓後可補牌。',
+  puzzleClaimChi: '上牌組成順子，加快成手。',
+  puzzleClaimGang: '你已經有副露，開槓沒有損失，還可以多補一隻牌，有機會即時食糊。',
   puzzleBestDiscardTitle: '最佳捨牌（14 隻）',
   puzzleBestDiscardSubtitle: '點選你會打出的牌，以追求最少向聽數與最多有效進張。',
   puzzleFindWaitsTitle: '找出聽哪些牌（13 隻 · 叫糊）',
@@ -1255,9 +1295,9 @@ const ZH_HK: MessageCatalog = {
   tenpaiQualifies: '符合起糊',
   tenpaiDead: '已絕張（餘 0）',
   podiumBackToTable: '返回牌桌',
-  claimOrPassChallenge: '吃碰槓或過',
-  puzzleClaimOrPassTitle: '吃碰槓決策（13 隻 + 對手捨牌）',
-  puzzleClaimOrPassSubtitle: '對手剛打出標示的麻雀牌，請判斷應該吃、碰、槓還是過。',
+  claimOrPassChallenge: '上碰槓或過',
+  puzzleClaimOrPassTitle: '上碰槓決策（13 隻 + 對手捨牌）',
+  puzzleClaimOrPassSubtitle: '對手剛打出標示的麻雀牌，請判斷應該上、碰、槓還是過。',
   reviewAllSeats: '全場準確率',
   podiumRematch: '再來一局',
   lobbyFilterOpenSeats: '有空位',
@@ -1340,6 +1380,7 @@ const ZH_HK: MessageCatalog = {
   reviewJumpToNextDecision: '跳至下一個決策 →',
   reviewJump: '跳轉 →',
   puzzleOpponentDiscarded: '對手捨牌',
+  puzzleYourSets: '你的副露',
   puzzleTopCandidates: '最佳候選',
   dvrLive: '直播',
   dvrJumpToLive: '返回直播',
@@ -1547,6 +1588,15 @@ const ZH_HK: MessageCatalog = {
   replayHighlightTenpaiRace: '多方叫糊',
   replayHighlightTurningPoint: '關鍵轉折',
   replayHighlightBoldFold: '果斷棄糊',
+  quickMatchErrNetworkUnavailable: '這部裝置沒有網絡連線。',
+  quickMatchErrInvalidServerUrl: '對局伺服器網址無效。',
+  quickMatchErrUnsupported: '這個伺服器未支援快速配對。',
+  quickMatchErrRateLimited: '要求太頻密，請稍後再試。',
+  quickMatchErrServerError: (status) => `對局伺服器傳回錯誤（${status}）。`,
+  quickMatchErrInvalidMatchCode: '伺服器傳回的房號無效。',
+  quickMatchErrTimeout: '快速配對逾時，請再試一次。',
+  quickMatchErrUnreachable: '無法連接對局伺服器，請檢查網絡連線。',
+  quickMatchErrAborted: '已取消快速配對。',
 };
 
 const ZH_HANS: MessageCatalog = {
@@ -1645,6 +1695,10 @@ const ZH_HANS: MessageCatalog = {
   menuScoringRulesHint: '港式麻将番种与示例',
   menuLeaveMatch: '离开对局',
   menuLeaveMatchHint: '返回主大厅',
+  confirmLeaveMatchTitle: '离开当前对局？',
+  confirmLeaveMatchBody: '当前仍有进行中的对局，现在离开将会放弃这局牌。',
+  confirmLeaveMatchStay: '留下',
+  confirmLeaveMatchConfirm: '离开对局',
   youWin: '你和牌了！',
   winsSuffix: '和牌！',
   drawnWallEmpty: '流局 — 牌墙已空',
@@ -1725,9 +1779,10 @@ const ZH_HANS: MessageCatalog = {
   puzzleDiscardNote: '先减少向听数，再保留最多有效进张。',
   puzzleClaimWin: '这张舍牌可以直接和牌。',
   puzzleClaimPass: '保持门清，保留足够番数的机会。',
+  puzzleClaimPassKong: '手上三张已经计番，开杠只会破坏门清，白白少一番。',
   puzzleClaimPeng: '碰出有价值的刻子，加快成手。',
   puzzleClaimChi: '吃牌组成顺子，加快成手。',
-  puzzleClaimGang: '开杠后可以补牌。',
+  puzzleClaimGang: '你已经有副露，开杠没有损失，还能多补一张牌，有机会立即和牌。',
   puzzleBestDiscardTitle: '最佳舍牌（14 张）',
   puzzleBestDiscardSubtitle: '点击你要打出的牌，追求最少向听数与最多有效进张。',
   puzzleFindWaitsTitle: '找出所有听牌（13 张 · 听牌）',
@@ -1835,6 +1890,7 @@ const ZH_HANS: MessageCatalog = {
   reviewJumpToNextDecision: '跳到下一个决策 →',
   reviewJump: '跳转 →',
   puzzleOpponentDiscarded: '对手舍牌',
+  puzzleYourSets: '你的副露',
   puzzleTopCandidates: '最佳候选',
   dvrLive: '直播',
   dvrJumpToLive: '回到直播',
@@ -2042,6 +2098,15 @@ const ZH_HANS: MessageCatalog = {
   replayHighlightTenpaiRace: '多方听牌',
   replayHighlightTurningPoint: '关键转折',
   replayHighlightBoldFold: '果断弃和',
+  quickMatchErrNetworkUnavailable: '此设备没有网络连接。',
+  quickMatchErrInvalidServerUrl: '对局服务器网址无效。',
+  quickMatchErrUnsupported: '这个服务器还不支持快速匹配。',
+  quickMatchErrRateLimited: '请求过于频繁，请稍后再试。',
+  quickMatchErrServerError: (status) => `对局服务器返回错误（${status}）。`,
+  quickMatchErrInvalidMatchCode: '服务器返回的房间号无效。',
+  quickMatchErrTimeout: '快速匹配超时，请重试。',
+  quickMatchErrUnreachable: '无法连接对局服务器，请检查网络连接。',
+  quickMatchErrAborted: '已取消快速匹配。',
 };
 
 export const MESSAGES: Record<Locale, MessageCatalog> = {
@@ -2063,32 +2128,19 @@ export interface ClaimTerms {
   pass: ClaimTerm;
 }
 
+export function resolveLocale(locale: unknown): Locale {
+  return locale === 'en' || locale === 'zh-HK' || locale === 'zh-Hans' ? locale : 'en';
+}
+
 /**
  * Resolve claim button glyph + label for a given locale and terminology.
  * Default (`en`, `mandarin`) matches the legacy `ClaimBar` labels verbatim
  * (`吃/Chi`, `碰/Peng`, `槓/Gang`, `糊/Win`, `過/Pass`).
+ * Invalid or corrupted locales safely fall back to English (`en`).
  */
 export function claimTermsFor(locale: Locale, terminology: Terminology): ClaimTerms {
-  if (locale === 'en') {
-    if (terminology === 'cantonese') {
-      return {
-        chi: { glyph: '上', label: 'Sheung' },
-        peng: { glyph: '碰', label: 'Pung' },
-        gang: { glyph: '槓', label: 'Kong' },
-        hu: { glyph: '食糊', label: 'Sik Wu' },
-        pass: { glyph: '過', label: 'Pass' },
-      };
-    }
-    return {
-      chi: { glyph: '吃', label: 'Chi' },
-      peng: { glyph: '碰', label: 'Peng' },
-      gang: { glyph: '槓', label: 'Gang' },
-      hu: { glyph: '糊', label: 'Win' },
-      pass: { glyph: '過', label: 'Pass' },
-    };
-  }
-
-  if (locale === 'zh-HK') {
+  const safeLocale = resolveLocale(locale);
+  if (safeLocale === 'zh-HK') {
     const cantonese = terminology === 'cantonese';
     return {
       chi: { glyph: cantonese ? '上' : '吃', label: cantonese ? '上' : '吃' },
@@ -2099,19 +2151,67 @@ export function claimTermsFor(locale: Locale, terminology: Terminology): ClaimTe
     };
   }
 
-  // zh-Hans
-  const cantonese = terminology === 'cantonese';
+  if (safeLocale === 'zh-Hans') {
+    const cantonese = terminology === 'cantonese';
+    return {
+      chi: { glyph: cantonese ? '上' : '吃', label: cantonese ? '上' : '吃' },
+      peng: { glyph: '碰', label: '碰' },
+      gang: { glyph: '杠', label: '杠' },
+      hu: { glyph: cantonese ? '食糊' : '和', label: cantonese ? '食糊' : '和' },
+      pass: { glyph: '过', label: '过' },
+    };
+  }
+
+  // en (and safe fallback for any unknown/corrupted locale)
+  if (terminology === 'cantonese') {
+    return {
+      chi: { glyph: '上', label: 'Sheung' },
+      peng: { glyph: '碰', label: 'Pung' },
+      gang: { glyph: '槓', label: 'Kong' },
+      hu: { glyph: '食糊', label: 'Sik Wu' },
+      pass: { glyph: '過', label: 'Pass' },
+    };
+  }
   return {
-    chi: { glyph: cantonese ? '上' : '吃', label: cantonese ? '上' : '吃' },
-    peng: { glyph: '碰', label: '碰' },
-    gang: { glyph: '杠', label: '杠' },
-    hu: { glyph: cantonese ? '食糊' : '和', label: cantonese ? '食糊' : '和' },
-    pass: { glyph: '过', label: '过' },
+    chi: { glyph: '吃', label: 'Chi' },
+    peng: { glyph: '碰', label: 'Peng' },
+    gang: { glyph: '槓', label: 'Gang' },
+    hu: { glyph: '糊', label: 'Win' },
+    pass: { glyph: '過', label: 'Pass' },
   };
 }
 
 export function getMessages(locale: Locale): MessageCatalog {
-  return MESSAGES[locale] ?? EN;
+  return MESSAGES[resolveLocale(locale)] ?? EN;
+}
+
+/** Map a typed Quick Match error code (+ optional HTTP status) into the active locale. */
+export function quickMatchErrorText(
+  errorCode: QuickMatchErrorCode,
+  locale: Locale,
+  status?: number,
+): string {
+  const t = getMessages(locale);
+  switch (errorCode) {
+    case 'network_unavailable':
+      return t.quickMatchErrNetworkUnavailable;
+    case 'invalid_server_url':
+      return t.quickMatchErrInvalidServerUrl;
+    case 'unsupported':
+      return t.quickMatchErrUnsupported;
+    case 'rate_limited':
+      return t.quickMatchErrRateLimited;
+    case 'server_error':
+      return t.quickMatchErrServerError(status ?? 500);
+    case 'invalid_match_code':
+      return t.quickMatchErrInvalidMatchCode;
+    case 'timeout':
+      return t.quickMatchErrTimeout;
+    case 'aborted':
+      return t.quickMatchErrAborted;
+    case 'unreachable':
+      return t.quickMatchErrUnreachable;
+  }
 }
 
 export interface I18n {
@@ -2126,13 +2226,14 @@ export interface I18n {
 }
 
 export function i18nFor(locale: Locale, terminology: Terminology): I18n {
+  const safeLocale = resolveLocale(locale);
   return {
-    locale,
+    locale: safeLocale,
     terminology,
-    t: getMessages(locale),
-    m: MATCH_MESSAGES[locale] ?? MATCH_MESSAGES.en,
-    r: REPLAY_MESSAGES[locale] ?? REPLAY_MESSAGES.en,
-    claims: claimTermsFor(locale, terminology),
+    t: getMessages(safeLocale),
+    m: MATCH_MESSAGES[safeLocale] ?? MATCH_MESSAGES.en,
+    r: REPLAY_MESSAGES[safeLocale] ?? REPLAY_MESSAGES.en,
+    claims: claimTermsFor(safeLocale, terminology),
   };
 }
 

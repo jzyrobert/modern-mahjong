@@ -121,6 +121,10 @@ export function useSettledRect(
   const [settled, setSettled] = useState<TargetRect | null>(target);
   const settledRef = useRef<TargetRect | null>(target);
   const keyRef = useRef(stepKey);
+  // Derived at render time (mirroring `useFollowedRect`) so Render 1 of
+  // a new step or restart never lays out or measures against the
+  // previous step's target rect.
+  const snapped = keyRef.current !== stepKey;
 
   useEffect(() => {
     const keyChanged = keyRef.current !== stepKey;
@@ -138,7 +142,7 @@ export function useSettledRect(
     return () => clearTimeout(id);
   }, [target, stepKey, delayMs]);
 
-  return settled;
+  return snapped ? target : settled;
 }
 
 function sameRect(a: TargetRect, b: TargetRect): boolean {

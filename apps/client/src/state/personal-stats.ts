@@ -1,4 +1,10 @@
-import { type Event as EngineEvent, type Seat, findScoringRule } from '@mahjong/game-logic';
+import {
+  type Event as EngineEvent,
+  type GameState,
+  type Seat,
+  findScoringRule,
+  tileId,
+} from '@mahjong/game-logic';
 import { create } from 'zustand';
 import { safeStorage } from '../safeStorage';
 
@@ -25,6 +31,8 @@ export interface PersonalStats {
 }
 
 export const PERSONAL_STATS_STORAGE_KEY = 'mj.personalStats.v1';
+export const PERSONAL_STATS_HAND_KEYS_STORAGE_KEY = 'mj.personalStats.handKeys.v1';
+const MAX_RECORDED_HAND_KEYS = 64;
 
 export function emptyPersonalStats(): PersonalStats {
   return {
@@ -96,6 +104,61 @@ function persistPersonalStats(stats: PersonalStats): void {
   safeStorage.setItem(PERSONAL_STATS_STORAGE_KEY, JSON.stringify(stats));
 }
 
+function loadRecordedHandKeys(): string[] {
+  try {
+    const raw = safeStorage.getItem(PERSONAL_STATS_HAND_KEYS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((k): k is string => typeof k === 'string' && k.length > 0)
+      .slice(-MAX_RECORDED_HAND_KEYS);
+  } catch {
+    return [];
+  }
+}
+
+function persistRecordedHandKeys(keys: readonly string[]): void {
+  safeStorage.setItem(PERSONAL_STATS_HAND_KEYS_STORAGE_KEY, JSON.stringify(keys));
+}
+
+/**
+ * Stable identity key for a resolved hand so reconnect `state` snapshots and
+ * `delta` broadcasts for the same hand never double-count in `PersonalStats`.
+ * Returns `null` while the hand is still in progress or lacks `lastResult`.
+ */
+export function resolvedHandKey(state: GameState, scope?: string): string | null {
+  if (state.phase !== 'resolved' || !state.lastResult) return null;
+  const r = state.lastResult;
+  const result =
+    r.kind === 'win'
+      ? ['win', r.winner, r.from, r.selfDraw ? 1 : 0, r.faan, tileId(r.tile)]
+      : ['draw', r.reason];
+  return JSON.stringify([
+    scope ?? '',
+    state.seed,
+    state.prevailingWind,
+    state.dealer,
+    state.roundStartDealer ?? null,
+    state.discardOrder.length,
+    state.scoreboard[0],
+    state.scoreboard[1],
+    state.scoreboard[2],
+    state.scoreboard[3],
+    result,
+  ]);
+}
+
+/** Synthesize the hand-ending engine event from a resolved `GameState` snapshot. */
+export function resolvedStateToEvents(state: GameState): EngineEvent[] {
+  if (state.phase !== 'resolved' || !state.lastResult) return [];
+  if (state.lastResult.kind === 'win') {
+    const { kind: _kind, winner, ...win } = state.lastResult;
+    return [{ t: 'won', seat: winner, ...win }];
+  }
+  return [{ t: 'drawn-game', reason: state.lastResult.reason }];
+}
+
 /**
  * Pure reducer applying a batch of engine events for the local player's seat.
  * Returns the original reference unchanged when no hand-ending event occurred.
@@ -153,24 +216,50 @@ export function applyHandEventsToStats(
 
 interface PersonalStatsStore {
   stats: PersonalStats;
-  recordEvents: (events: readonly EngineEvent[], you: Seat | 'spectator' | null) => void;
+  recordedHandKeys: string[];
+  recordEvents: (
+    events: readonly EngineEvent[],
+    you: Seat | 'spectator' | null,
+    handKey?: string | null,
+  ) => void;
+  recordResolvedState: (state: GameState, you: Seat | 'spectator' | null, scope?: string) => void;
   resetStats: () => void;
   reload: () => void;
 }
 
+function recordWithDedupe(
+  prev: { stats: PersonalStats; recordedHandKeys: string[] },
+  events: readonly EngineEvent[],
+  you: Seat | 'spectator' | null,
+  handKey?: string | null,
+): { stats: PersonalStats; recordedHandKeys: string[] } | null {
+  if (handKey && prev.recordedHandKeys.includes(handKey)) return null;
+  const next = applyHandEventsToStats(prev.stats, events, you);
+  if (next === prev.stats) return null;
+  persistPersonalStats(next);
+  if (!handKey) return { stats: next, recordedHandKeys: prev.recordedHandKeys };
+  const recordedHandKeys = [...prev.recordedHandKeys, handKey].slice(-MAX_RECORDED_HAND_KEYS);
+  persistRecordedHandKeys(recordedHandKeys);
+  return { stats: next, recordedHandKeys };
+}
+
 export const usePersonalStats = create<PersonalStatsStore>((set) => ({
   stats: loadPersonalStats(),
-  recordEvents: (events, you) =>
-    set((prev) => {
-      const next = applyHandEventsToStats(prev.stats, events, you);
-      if (next === prev.stats) return prev;
-      persistPersonalStats(next);
-      return { stats: next };
-    }),
+  recordedHandKeys: loadRecordedHandKeys(),
+  recordEvents: (events, you, handKey) =>
+    set((prev) => recordWithDedupe(prev, events, you, handKey) ?? prev),
+  recordResolvedState: (state, you, scope) => {
+    const handKey = resolvedHandKey(state, scope);
+    if (!handKey) return;
+    const events = resolvedStateToEvents(state);
+    if (events.length === 0) return;
+    set((prev) => recordWithDedupe(prev, events, you, handKey) ?? prev);
+  },
   resetStats: () => {
     const fresh = emptyPersonalStats();
     persistPersonalStats(fresh);
-    set({ stats: fresh });
+    safeStorage.removeItem(PERSONAL_STATS_HAND_KEYS_STORAGE_KEY);
+    set({ stats: fresh, recordedHandKeys: [] });
   },
-  reload: () => set({ stats: loadPersonalStats() }),
+  reload: () => set({ stats: loadPersonalStats(), recordedHandKeys: loadRecordedHandKeys() }),
 }));

@@ -263,7 +263,11 @@ export function createSoloTransport(opts: SoloOptions): Transport & SoloTranspor
   // the read window for the user's just-thrown tile.
 
   function emit(m: ServerMessage) {
-    for (const cb of messageListeners) cb(m);
+    if (closed) return;
+    for (const cb of messageListeners) {
+      if (closed) break;
+      cb(m);
+    }
   }
 
   /** Full state, plus the final standings once a match of set length is over. */
@@ -454,12 +458,25 @@ export function createSoloTransport(opts: SoloOptions): Transport & SoloTranspor
             // but a throw from inside a setTimeout callback becomes an
             // uncaught exception — the round would stall in
             // `awaitingClaims` with no UI signal and the user couldn't
-            // continue without a reload. Log + treat as if the bot
-            // passed; the engine resolves the round once the remaining
-            // submissions are in (or the seat is forced to pass via the
-            // next driveBots cycle).
+            // continue without a reload. Log and force a pass so the
+            // seat is marked submitted and cannot re-enter this timer
+            // in an infinite retry loop.
             if (!(e instanceof IllegalActionError)) {
               console.error('solo bot claim error', e);
+            }
+            if (
+              !closed &&
+              state.phase === 'awaitingClaims' &&
+              state.pendingClaims &&
+              !state.pendingClaims.submitted[seat]
+            ) {
+              try {
+                applyAction({ t: 'declareClaim', seat, claim: { kind: 'pass' } });
+              } catch (passErr) {
+                if (!(passErr instanceof IllegalActionError)) {
+                  console.error('solo bot fallback pass error', passErr);
+                }
+              }
             }
           }
           driveBots();
@@ -655,6 +672,14 @@ export function createSoloTransport(opts: SoloOptions): Transport & SoloTranspor
         if (msg.action.t === 'startHand') {
           const { resetMatch, ...handAction } = msg.action;
           if (resetMatch) {
+            if (state.phase !== 'waiting' && state.phase !== 'resolved') {
+              emit({
+                t: 'error',
+                code: 'PHASE',
+                detail: 'resetMatch is only allowed between hands',
+              });
+              return;
+            }
             state = emptyState(state.rules);
             matchStats = emptyMatchStats();
           } else if (isMatchComplete(state)) {
@@ -681,10 +706,15 @@ export function createSoloTransport(opts: SoloOptions): Transport & SoloTranspor
       }
     },
     onMessage(cb) {
+      if (closed) return () => {};
       messageListeners.add(cb);
       return () => messageListeners.delete(cb);
     },
     onStatus(cb) {
+      if (closed) {
+        cb(_status);
+        return () => {};
+      }
       statusListeners.add(cb);
       cb(_status);
       return () => statusListeners.delete(cb);
@@ -693,6 +723,7 @@ export function createSoloTransport(opts: SoloOptions): Transport & SoloTranspor
       return _status;
     },
     close() {
+      if (closed) return;
       closed = true;
       if (initHandle !== null) {
         clearTimeout(initHandle);
@@ -701,8 +732,9 @@ export function createSoloTransport(opts: SoloOptions): Transport & SoloTranspor
       clearPacing();
       clearTurnTimeout();
       clearClaimHandles();
+      messageListeners.clear();
+      statusListeners.clear();
       _status = 'closed';
-      for (const cb of statusListeners) cb(_status);
     },
     /** Live-update one bot seat's strategy. The lobby waiting room
      *  uses this to let the user dial each bot's skill before the

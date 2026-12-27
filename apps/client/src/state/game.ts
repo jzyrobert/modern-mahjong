@@ -60,8 +60,11 @@ export interface UserSettings {
   tileAssist: boolean;
   /** UI display language (`en` default so existing English selectors stay intact). */
   locale: Locale;
-  /** Claim terminology (`mandarin` default: Chi/Peng/Gang/Win; `cantonese`: Sheung/Pung/Kong/Sik Wu). */
+  /** Claim terminology (`mandarin` default for `en`/`zh-Hans`; `cantonese` default for `zh-HK`). */
   terminology: Terminology;
+  /** True once the user explicitly picked Mandarin or Cantonese in Settings.
+   *  Optional for backwards compatibility with existing `mj.settings.v1` blobs. */
+  terminologyOverridden?: boolean;
   /** Per-seat bot kind for solo / practice matches. Indexed by seat
    *  1..3 (seat 0 is the user). The default mirrors the historical
    *  hard-coded mix in `createSoloTransport`. Persisted across
@@ -141,6 +144,24 @@ const DEFAULT_SETTINGS: UserSettings = {
 
 const SETTINGS_STORAGE_KEY = 'mj.settings.v1';
 
+const VALID_LOCALES: readonly Locale[] = ['en', 'zh-HK', 'zh-Hans'];
+
+function sanitizeLocale(value: unknown): Locale {
+  return typeof value === 'string' && (VALID_LOCALES as readonly string[]).includes(value)
+    ? (value as Locale)
+    : DEFAULT_SETTINGS.locale;
+}
+
+/** Default claim terminology for a UI locale when the user hasn't explicitly overridden it. */
+export function defaultTerminologyForLocale(locale: Locale): Terminology {
+  return locale === 'zh-HK' ? 'cantonese' : 'mandarin';
+}
+
+/** True when `state` represents a live match in progress (not idle, lobby, or match-over). */
+export function isActiveMatchState(state: GameState | null): boolean {
+  return state !== null && state.phase !== 'waiting' && !isMatchComplete(state);
+}
+
 /**
  * Read the persisted UserSettings out of localStorage, with each
  * sub-field falling back to `DEFAULT_SETTINGS` when missing.
@@ -170,16 +191,35 @@ export function loadSettings(): UserSettings {
     if (!raw) return fallback();
     const parsed = JSON.parse(raw) as Partial<UserSettings>;
     const skins = defaultSkins(parsed.renderer);
-    return {
+    const locale: Locale = sanitizeLocale(parsed.locale);
+    const defaultTerminology = defaultTerminologyForLocale(locale);
+    const hasExplicitOverride =
+      typeof parsed.terminologyOverridden === 'boolean'
+        ? parsed.terminologyOverridden
+        : parsed.terminology !== undefined && parsed.terminology !== defaultTerminology;
+    const terminology: Terminology =
+      parsed.terminology !== undefined &&
+      (hasExplicitOverride || parsed.terminologyOverridden === undefined)
+        ? parsed.terminology
+        : defaultTerminology;
+    const loaded: UserSettings = {
       ...DEFAULT_SETTINGS,
       ...parsed,
       felt: parsed.felt ?? skins.felt,
       tileBack: parsed.tileBack ?? skins.tileBack,
+      locale,
+      terminology,
       lobbyRulePrefs: {
         ...DEFAULT_SETTINGS.lobbyRulePrefs,
         ...parsed.lobbyRulePrefs,
       },
     };
+    if (parsed.terminologyOverridden !== undefined) {
+      loaded.terminologyOverridden = parsed.terminologyOverridden;
+    } else if (hasExplicitOverride) {
+      loaded.terminologyOverridden = true;
+    }
+    return loaded;
   } catch {
     return fallback();
   }
@@ -432,7 +472,23 @@ export const useGame = create<ClientGameStore>((set) => ({
   setShuffling: (shuffling) => set({ shuffling }),
   setSettings: (patch) =>
     set((prev) => {
-      const next = { ...prev.settings, ...patch };
+      const next: UserSettings = {
+        ...prev.settings,
+        ...patch,
+        ...(patch.locale !== undefined ? { locale: sanitizeLocale(patch.locale) } : {}),
+      };
+      const defaultTerminology = defaultTerminologyForLocale(next.locale);
+      if (patch.terminologyOverridden !== undefined) {
+        if (patch.terminology === undefined && !patch.terminologyOverridden) {
+          next.terminology = defaultTerminology;
+        }
+      } else if (patch.terminology !== undefined) {
+        if (patch.locale === undefined || patch.terminology !== defaultTerminology) {
+          next.terminologyOverridden = true;
+        }
+      } else if (patch.locale !== undefined && !prev.settings.terminologyOverridden) {
+        next.terminology = defaultTerminology;
+      }
       persistSettings(next);
       return { settings: next };
     }),
@@ -587,7 +643,8 @@ export function isSeatHost(lobby: LobbyState | null, seat: Seat | null): boolean
 
 /** "Seat 1" to "Seat 4" in the user's language, for a seat without a name. */
 export function seatLabel(seat: Seat): string {
-  return MATCH_MESSAGES[useGame.getState().settings.locale].seat(seat);
+  const locale = sanitizeLocale(useGame.getState().settings.locale);
+  return (MATCH_MESSAGES[locale] ?? MATCH_MESSAGES.en).seat(seat);
 }
 
 /** `emptySeat` names a seat nobody sits in: `m.seat` from `useI18n()`. */

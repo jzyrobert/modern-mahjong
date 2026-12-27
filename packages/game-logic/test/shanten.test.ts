@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { type Tile, rankDiscards, shanten } from '../src/index.js';
+import {
+  type Tile,
+  buildWall,
+  faceKey,
+  mulberry32,
+  rankDiscards,
+  shanten,
+  tileLabel,
+} from '../src/index.js';
 
 function tiles(spec: string): Tile[] {
   // Spec like "1m 2m 3m 4p 5p 6p 7s 8s 9s E E S S"
@@ -22,6 +30,38 @@ function tiles(spec: string): Tile[] {
     }
   }
   return out;
+}
+
+/** The standard-shape distance, from every way to split the tiles into sets, partials and a pair. */
+function shantenOfEverySplit(hand: readonly Tile[], exposedMelds: number): number {
+  const counts = new Array<number>(34).fill(0);
+  for (const t of hand) counts[faceKey(t)]!++;
+  let best = 8;
+  const split = (k: number, groups: number, partials: number, pair: number): void => {
+    if (k === 34) {
+      best = Math.min(best, 8 - 2 * groups - Math.min(partials, 4 - groups) - pair);
+      return;
+    }
+    if (counts[k] === 0) {
+      split(k + 1, groups, partials, pair);
+      return;
+    }
+    const without = (steps: readonly number[], next: () => void): void => {
+      for (const s of steps) counts[k + s]!--;
+      if (steps.every((s) => counts[k + s]! >= 0)) next();
+      for (const s of steps) counts[k + s]!++;
+    };
+    const rank = k < 27 ? k % 9 : 8;
+    without([0, 0, 0], () => split(k, groups + 1, partials, pair));
+    if (rank <= 6) without([0, 1, 2], () => split(k, groups + 1, partials, pair));
+    if (pair === 0) without([0, 0], () => split(k, groups, partials, 1));
+    without([0, 0], () => split(k, groups, partials + 1, pair));
+    if (rank <= 7) without([0, 1], () => split(k, groups, partials + 1, pair));
+    if (rank <= 6) without([0, 2], () => split(k, groups, partials + 1, pair));
+    without([0], () => split(k, groups, partials, pair));
+  };
+  split(0, exposedMelds, 0, 0);
+  return best;
 }
 
 describe('shanten', () => {
@@ -112,6 +152,30 @@ describe('shanten', () => {
     expect(
       rankDiscards({ hand: flush14, yakuhai: { dealer: 0, prevailingWind: 'E', seat: 0 } }).length,
     ).toBeGreaterThan(0);
+  });
+
+  it('agrees with trying every split of the hand', () => {
+    const rand = mulberry32(2026);
+    const seen = new Set<number>();
+    for (let i = 0; i < 240; i++) {
+      const exposedMelds = Math.floor(rand() * 5);
+      // Whole wall, one suit with honors, or one suit, where most splits compete.
+      const pool = buildWall().filter(
+        (t) => i % 3 === 0 || (t.kind === 'honor' ? i % 3 === 1 : t.suit === 'pin'),
+      );
+      const size = 14 - 3 * exposedMelds - Math.floor(rand() * 2);
+      const hand = Array.from(
+        { length: size },
+        () => pool.splice(Math.floor(rand() * pool.length), 1)[0]!,
+      );
+      const expected = shantenOfEverySplit(hand, exposedMelds);
+      expect(
+        shanten({ hand, exposedMelds, allowSpecial: false }),
+        hand.map(tileLabel).join(' '),
+      ).toBe(expected);
+      seen.add(expected);
+    }
+    expect([...seen].sort((a, b) => a - b).slice(0, 5)).toEqual([-1, 0, 1, 2, 3]);
   });
 
   it('does not search one suit exponentially', () => {

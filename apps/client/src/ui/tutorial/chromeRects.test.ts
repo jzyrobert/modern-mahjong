@@ -9,6 +9,7 @@ import {
   collectSeatBadgeRects,
   findFocusRect,
   handTilesInPlace,
+  hasRunningChromeAnimation,
   isChromeCandidate,
 } from './chromeRects';
 
@@ -283,5 +284,83 @@ describe('collectSeatBadgeRects', () => {
     ]);
     document.body.innerHTML = '';
     expect(collectSeatBadgeRects(document, { x: 0, y: 0 })).toEqual([]);
+  });
+});
+
+describe('hasRunningChromeAnimation', () => {
+  interface StubAnim {
+    playState: AnimationPlayState;
+    animationName?: string;
+    effect?: { getTiming: () => { iterations?: number } };
+  }
+
+  function withAnims(node: HTMLElement, anims: StubAnim[]): HTMLElement {
+    Object.defineProperty(node, 'getAnimations', {
+      configurable: true,
+      value: () => anims,
+    });
+    return node;
+  }
+
+  test('detects running finite CSS keyframe animations on HUD chrome (e.g. .mj-hud-fade)', () => {
+    document.body.innerHTML = '';
+    const badge = document.createElement('div');
+    badge.className = 'mj-hud-fade';
+    badge.setAttribute('aria-label', 'North seat');
+    withAnims(badge, [
+      {
+        playState: 'running',
+        animationName: 'mjFade',
+        effect: { getTiming: () => ({ iterations: 1 }) },
+      },
+    ]);
+    document.body.appendChild(badge);
+    expect(hasRunningChromeAnimation(document)).toBe(true);
+  });
+
+  test('ignores infinite loops, finished animations, plain transitions, and overlay/ignored subtrees', () => {
+    document.body.innerHTML = '';
+    const pulsing = document.createElement('div');
+    pulsing.setAttribute('data-testid', 'pulse-chip');
+    withAnims(pulsing, [
+      {
+        playState: 'running',
+        animationName: 'mjPulse',
+        effect: { getTiming: () => ({ iterations: Number.POSITIVE_INFINITY }) },
+      },
+    ]);
+    const finished = document.createElement('div');
+    finished.className = 'mj-hud-fade';
+    withAnims(finished, [
+      {
+        playState: 'finished',
+        animationName: 'mjFade',
+        effect: { getTiming: () => ({ iterations: 1 }) },
+      },
+    ]);
+    const colorTransition = document.createElement('div');
+    colorTransition.setAttribute('role', 'button');
+    withAnims(colorTransition, [
+      {
+        playState: 'running',
+        // Plain CSSTransition has no `animationName`
+        effect: { getTiming: () => ({ iterations: 1 }) },
+      },
+    ]);
+    const overlay = document.createElement('div');
+    overlay.setAttribute(OVERLAY_ATTR, '1');
+    const overlayChild = document.createElement('div');
+    overlayChild.className = 'mj-hud-fade';
+    withAnims(overlayChild, [
+      {
+        playState: 'running',
+        animationName: 'mjFade',
+        effect: { getTiming: () => ({ iterations: 1 }) },
+      },
+    ]);
+    overlay.appendChild(overlayChild);
+    document.body.append(pulsing, finished, colorTransition, overlay);
+
+    expect(hasRunningChromeAnimation(document)).toBe(false);
   });
 });

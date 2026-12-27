@@ -35,6 +35,7 @@ import {
   strongBot,
   visibleTilesFromView,
 } from '../src/index.js';
+import * as outlook from '../src/outlook.js';
 import * as plans from '../src/plans.js';
 import { claimState, tiles, turnState } from './table.js';
 
@@ -1579,5 +1580,347 @@ describe('strongBot — strategy, defense & benchmark', () => {
       melds: { 0: open, 1: [], 2: [], 3: [] },
     });
     expect(strongBot.pickClaim({ state: alreadyOpen, seat: 0 })).toEqual({ kind: 'gang' });
+  });
+
+  it('skips concealed and promoted kongs after a chi/peng claim (drewThisTurn=false) and discards cleanly', () => {
+    // Concealed quad in hand right after claiming chi/peng (`hasDrawn: true, drewThisTurn: false`):
+    const postClaimConcealed = turnState({ faanMin: 1 }, '123m456p45s88pZZZZ', {
+      drewThisTurn: false,
+      deadWall: [hTile('N', 3), hTile('W', 3)],
+    });
+    expect(strongBot.pickTurnAction?.({ state: postClaimConcealed, seat: 0 })).toBeNull();
+    // Same state after a real draw (`drewThisTurn: true`) DOES propose the concealed kong.
+    expect(
+      strongBot.pickTurnAction?.({
+        state: { ...postClaimConcealed, drewThisTurn: true },
+        seat: 0,
+      }),
+    ).toMatchObject({ t: 'declareGangConcealed', seat: 0, tile: { kind: 'honor', honor: 'Z' } });
+
+    // Promotable peng right after claiming chi/peng (`hasDrawn: true, drewThisTurn: false`):
+    const peng5p = {
+      kind: 'peng' as const,
+      tiles: [sTile('pin', 5, 0), sTile('pin', 5, 1), sTile('pin', 5, 2)],
+      from: 1 as const,
+    };
+    const postClaimPromoted: GameState = {
+      ...emptyState(soloRulesFrom({ ...DEFAULT_RULES, faanMin: 1 })),
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: false,
+      hands: {
+        0: [
+          sTile('pin', 5, 3),
+          sTile('man', 1, 0),
+          sTile('man', 2, 0),
+          sTile('man', 3, 0),
+          sTile('sou', 4, 0),
+          sTile('sou', 5, 0),
+          sTile('sou', 6, 0),
+          sTile('sou', 8, 0),
+          sTile('sou', 8, 1),
+          hTile('E', 0),
+          hTile('E', 1),
+        ],
+        1: [],
+        2: [],
+        3: [],
+      },
+      melds: { 0: [peng5p], 1: [], 2: [], 3: [] },
+      discards: { 0: [], 1: [sTile('man', 9, 0)], 2: [], 3: [] },
+      wall: new Array(48).fill(sTile('sou', 1, 3)),
+      deadWall: [hTile('N', 3), hTile('W', 3)],
+    };
+    expect(strongBot.pickTurnAction?.({ state: postClaimPromoted, seat: 0 })).toBeNull();
+    // Same state after a real draw (`drewThisTurn: true`) DOES propose the promoted kong.
+    expect(
+      strongBot.pickTurnAction?.({
+        state: { ...postClaimPromoted, drewThisTurn: true },
+        seat: 0,
+      }),
+    ).toEqual({ t: 'declareGangPromoted', seat: 0, tile: sTile('pin', 5, 3) });
+
+    // `runBotTurns` must also skip `pickTurnAction` on a post-claim turn and proceed to discard
+    // without throwing IllegalActionError (even if a bot would otherwise return a kong action).
+    let liveState = postClaimConcealed;
+    const dispatched: Action[] = [];
+    runBotTurns(
+      () => liveState,
+      { 0: strongBot, 1: null, 2: null, 3: null },
+      (action) => {
+        dispatched.push(action);
+        ({ state: liveState } = reduce(liveState, action));
+      },
+    );
+    expect(dispatched.map((a) => a.t)).toEqual(['discard']);
+  });
+
+  it('avoids feeding an opponent flush suit even at faanMin: 0 when off-suit discards are available', () => {
+    // At faanMin: 0, seat 1 exposes 2 man melds and discards only pin/sou tiles.
+    // Seat 0 holds a hopeless 3-shanten hand late in the wall with symmetric live middle tiles
+    // (5m vs 5p — neither genbutsu, neither connected to pairs). strongBot must detect the man
+    // flush tell and shed off-suit rather than live man!
+    const hand14: Tile[] = [
+      sTile('man', 5),
+      sTile('pin', 5),
+      sTile('sou', 1),
+      sTile('sou', 4),
+      sTile('sou', 7),
+      sTile('pin', 1),
+      sTile('pin', 9),
+      sTile('man', 1),
+      sTile('man', 9),
+      hTile('E'),
+      hTile('S'),
+      hTile('W'),
+      hTile('N'),
+      hTile('F'),
+    ];
+    const state: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, faanMin: 0 }),
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: { 0: hand14, 1: [], 2: [], 3: [] },
+      melds: {
+        0: [],
+        1: [
+          { kind: 'chi', tiles: [sTile('man', 1, 1), sTile('man', 2), sTile('man', 3)], from: 0 },
+          { kind: 'chi', tiles: [sTile('man', 7), sTile('man', 8), sTile('man', 9, 1)], from: 0 },
+        ],
+        2: [],
+        3: [],
+      },
+      discards: {
+        0: [],
+        1: [sTile('pin', 2), sTile('sou', 2), sTile('pin', 8), sTile('sou', 8)],
+        2: [],
+        3: [],
+      },
+      wall: new Array(10).fill(sTile('sou', 3)),
+    };
+    const pick = strongBot.pickDiscard({ state, seat: 0 });
+    expect(pick.kind === 'suit' && pick.suit === 'man').toBe(false);
+  });
+
+  it('does not treat an opponent with 1 exposed meld + 1 concealed gang or 3+ in-suit discards as a flush threat', () => {
+    // 1. Seat 1 has 1 exposed pin meld + 1 concealed gang (redacted to tiles: [] in PublicPlayerView):
+    //    promoting our own 5p peng should NOT be blocked as a flush threat when danger < 2.
+    const peng5p = {
+      kind: 'peng' as const,
+      tiles: [sTile('pin', 5, 0), sTile('pin', 5, 1), sTile('pin', 5, 2)],
+      from: 2 as const,
+    };
+    const promotableHand = [
+      sTile('pin', 5, 3),
+      sTile('man', 1, 0),
+      sTile('man', 2, 0),
+      sTile('man', 3, 0),
+      sTile('man', 4, 0),
+      sTile('man', 5, 0),
+      sTile('man', 6, 0),
+      sTile('sou', 4, 0),
+      sTile('sou', 5, 0),
+      sTile('sou', 8, 0),
+      sTile('sou', 8, 1),
+    ];
+    // Seat 1 also discarded 2p + 8p (double-suji safe on 5p) so robAssessment.danger < 2;
+    // the ONLY way 5p would be blocked is if seat 1 were falsely flagged with suspectedFlushSuit === 'pin'.
+    const concealedGangState: GameState = {
+      ...emptyState(soloRulesFrom({ ...DEFAULT_RULES, faanMin: 3 })),
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: { 0: promotableHand, 1: [], 2: [], 3: [] },
+      melds: {
+        0: [peng5p],
+        1: [
+          { kind: 'chi', tiles: [sTile('pin', 1), sTile('pin', 2, 1), sTile('pin', 3)], from: 0 },
+          {
+            kind: 'gang-concealed',
+            tiles: [sTile('pin', 9, 0), sTile('pin', 9, 1), sTile('pin', 9, 2), sTile('pin', 9, 3)],
+          },
+        ],
+        2: [],
+        3: [],
+      },
+      discards: {
+        0: [],
+        1: [sTile('pin', 2, 0), sTile('pin', 8, 0), sTile('sou', 1), sTile('man', 9)],
+        2: [],
+        3: [],
+      },
+      wall: new Array(32).fill(sTile('sou', 1, 3)),
+      deadWall: [hTile('N', 3), hTile('W', 3)],
+    };
+    expect(strongBot.pickTurnAction?.({ state: concealedGangState, seat: 0 })).toEqual({
+      t: 'declareGangPromoted',
+      seat: 0,
+      tile: sTile('pin', 5, 3),
+    });
+
+    // 2. Seat 1 has 2 exposed pin melds but discarded 3 pin tiles (2p, 4p, 8p -> > 2 in-suit discards):
+    //    not a pin flush threat either, so safe double-suji 5p promotion is allowed!
+    const discardedSuitState: GameState = {
+      ...concealedGangState,
+      melds: {
+        0: [peng5p],
+        1: [
+          { kind: 'chi', tiles: [sTile('pin', 1), sTile('pin', 2, 1), sTile('pin', 3)], from: 0 },
+          { kind: 'chi', tiles: [sTile('pin', 7), sTile('pin', 8, 1), sTile('pin', 9)], from: 0 },
+        ],
+        2: [],
+        3: [],
+      },
+      discards: {
+        0: [],
+        1: [sTile('pin', 2, 0), sTile('pin', 4, 0), sTile('pin', 8, 0), sTile('man', 9)],
+        2: [],
+        3: [],
+      },
+    };
+    expect(strongBot.pickTurnAction?.({ state: discardedSuitState, seat: 0 })).toEqual({
+      t: 'declareGangPromoted',
+      seat: 0,
+      tile: sTile('pin', 5, 3),
+    });
+  });
+
+  it('declines concealed and promoted kongs that collapse a live weak tenpai into a dead wait', () => {
+    // 1. Concealed kong: 34m 5555m 678m 123p 88p.
+    //    Discarding 3m leaves tenpai on 6m/9m with 1 copy of 6m + 1 copy of 9m = 2 live copies ('weak').
+    //    Concealed kong 5555m leaves 34m 678m 123p 88p waiting on 2m/5m with all 2m discarded = 0 live ('dead').
+    const weakHand = [
+      sTile('man', 3, 0),
+      sTile('man', 4, 0),
+      sTile('man', 5, 0),
+      sTile('man', 5, 1),
+      sTile('man', 5, 2),
+      sTile('man', 5, 3),
+      sTile('man', 6, 0),
+      sTile('man', 7, 0),
+      sTile('man', 8, 0),
+      sTile('pin', 1, 0),
+      sTile('pin', 2, 0),
+      sTile('pin', 3, 0),
+      sTile('pin', 8, 0),
+      sTile('pin', 8, 1),
+    ];
+    const discards = {
+      0: [sTile('man', 2, 0), sTile('man', 2, 1), sTile('man', 6, 1), sTile('man', 3, 1)],
+      1: [sTile('man', 2, 2), sTile('man', 6, 2), sTile('man', 9, 0), sTile('man', 3, 2)],
+      2: [sTile('man', 2, 3), sTile('man', 9, 1), sTile('man', 9, 2), sTile('man', 3, 3)],
+      3: [],
+    };
+    const weakConcealedState: GameState = {
+      ...emptyState(soloRulesFrom(DEFAULT_RULES)),
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: { 0: weakHand, 1: [], 2: [], 3: [] },
+      discards,
+      wall: new Array(28).fill(sTile('sou', 1, 3)),
+      deadWall: [hTile('N', 3), hTile('W', 3)],
+    };
+    const preGrade = gradeTenpaiHand({
+      concealed: removeFirstFace(weakHand, sTile('man', 3, 0)),
+      melds: [],
+      rules: weakConcealedState.rules,
+      visible: [...discards[0], ...discards[1], ...discards[2], sTile('man', 3, 0)],
+    });
+    expect(preGrade?.grade).toBe('weak');
+    expect(strongBot.pickTurnAction?.({ state: weakConcealedState, seat: 0 })).toBeNull();
+
+    // 2. Promoted kong: open peng [555m], hand 34m 5m 678m 123p 88p.
+    //    Discarding 3m keeps the same 2-live-copy 'weak' tenpai (6m/9m); promoting 5m collapses it to 'dead' (2m/5m).
+    const weakPromotedState: GameState = {
+      ...weakConcealedState,
+      hands: {
+        0: [
+          sTile('man', 3, 0),
+          sTile('man', 4, 0),
+          sTile('man', 5, 3),
+          sTile('man', 6, 0),
+          sTile('man', 7, 0),
+          sTile('man', 8, 0),
+          sTile('pin', 1, 0),
+          sTile('pin', 2, 0),
+          sTile('pin', 3, 0),
+          sTile('pin', 8, 0),
+          sTile('pin', 8, 1),
+        ],
+        1: [],
+        2: [],
+        3: [],
+      },
+      melds: {
+        0: [
+          {
+            kind: 'peng',
+            tiles: [sTile('man', 5, 0), sTile('man', 5, 1), sTile('man', 5, 2)],
+            from: 2,
+          },
+        ],
+        1: [],
+        2: [],
+        3: [],
+      },
+    };
+    expect(strongBot.pickTurnAction?.({ state: weakPromotedState, seat: 0 })).toBeNull();
+  });
+
+  it('retains reachable plans on opening faanMin: 5 hands when minMissing >= 7', () => {
+    // Opening hand under faanMin: 5 with 5 man + 1 non-yakuhai honor + 8 pin/sou singletons
+    // (every 5-faan plan starts >= 7 tiles away: half-flush man is 7+, full-flush/triplets 9+).
+    const state = turnState({ faanMin: 5, allowSevenPairs: false }, '23468m2468p1357sW');
+    const pub = publicViewOf(state, 0);
+    const pos = outlook.positionOf(pub, 3);
+    const view = outlook.prospects(plans.countFaces(pub.hand), [], pos);
+    expect(view.plan).not.toBeNull();
+    expect(view.missing).toBeGreaterThanOrEqual(7);
+    expect(Number.isFinite(view.value)).toBe(true);
+    expect(view.value).toBeGreaterThan(0);
+
+    // Must steer toward the dominant man half-flush by shedding off-suit pin/sou rather than man.
+    const discard = strongBot.pickDiscard({ state, seat: 0 });
+    expect(discard.kind === 'suit' && discard.suit === 'man').toBe(false);
+  });
+
+  it('keeps live tenpai when a dead yakuhai pair sits alongside a live yakuhai pair', () => {
+    const melds = [{ kind: 'chi' as const, tiles: tiles('123m'), from: 3 as const }];
+    // Holding dead ZZ (other 2 Z discarded) + live FF + stray 5p -> must discard 5p to stay tenpai on F.
+    const state = turnState({ faanMin: 1 }, '456p789sZZFF5p', {
+      melds: { 0: melds, 1: [], 2: [], 3: [] },
+      discards: { 0: [], 1: tiles('Z'), 2: tiles('Z'), 3: [] },
+    });
+    const pick = strongBot.pickDiscard({ state, seat: 0 });
+    expect(sameFace(pick, sTile('pin', 5))).toBe(true);
+  });
+
+  it('claims a value-adding double-wind peng E instead of being blocked by an equal-distance tsumo-only plan', () => {
+    // East dealer in East round (E = 2 faan), faanMin: 3, melds [ZZZ] [FFF] (2 faan).
+    // Concealed 45m 888s EE is 1 tile from a 2-faan tsumo-only open hand, whereas peng E
+    // upgrades it at the same distance (missing = 1) to a 4-faan ron-legal hand!
+    const melds = [
+      { kind: 'peng' as const, tiles: tiles('ZZZ'), from: 1 as const },
+      { kind: 'peng' as const, tiles: tiles('FFF'), from: 2 as const },
+    ];
+    const state = claimState({ faanMin: 3 }, '45m888sEE', 'E', 1, {
+      dealer: 0,
+      prevailingWind: 'E',
+      melds: { 0: melds, 1: [], 2: [], 3: [] },
+    });
+    expect(strongBot.pickClaim({ state, seat: 0 })).toEqual({ kind: 'peng' });
+  });
+
+  it('steers reachable flush-triplets hands with fewer than 5 distinct held faces by shedding off-suit tiles', () => {
+    // 4 triplets in man + 2 off-suit tiles under faanMin: 5 (flush-triplets = 6 faan, needs a 5th face for pair).
+    const state = turnState({ faanMin: 5 }, '111222333444m5p8s');
+    const pick = strongBot.pickDiscard({ state, seat: 0 });
+    expect(sameFace(pick, sTile('pin', 5)) || sameFace(pick, sTile('sou', 8))).toBe(true);
   });
 });

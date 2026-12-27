@@ -180,12 +180,15 @@ export interface GameState {
   hasDrawn: boolean;
   /**
    * Whether the current `hasDrawn: true` state was reached via a real
-   * wall/dead-wall draw (vs. via a chi or peng claim, which sets
-   * `hasDrawn: true` so the claimer must discard but where no tile was
-   * actually drawn). Required for `declareWin(selfDraw: true)` —
-   * winning via the chi/peng-claimed tile is not a self-draw and must
-   * not pick up the 自摸 +1 faan bonus. Reset to `false` when the
-   * turn ends (discard) or claim window opens.
+   * wall/dead-wall draw (or the dealer's initial 14-tile hand), vs. via
+   * a chi or peng claim, which sets `hasDrawn: true` so the claimer must
+   * discard but where no tile was actually drawn. Required for
+   * `declareWin(selfDraw: true)` (winning via a chi/peng-claimed tile is
+   * not a self-draw and must not pick up the 自摸 +1 faan bonus) and for
+   * `declareGangConcealed` / `declareGangPromoted` (under HK rules,
+   * claiming chi or peng requires an immediate discard without declaring
+   * a kong first). Reset to `false` when the turn ends (discard) or
+   * claim window opens.
    */
   drewThisTurn: boolean;
   wall: Tile[];

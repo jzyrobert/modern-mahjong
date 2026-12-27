@@ -12,6 +12,7 @@ import type { JoinInfo } from '../../../net/join-info';
 import type { LobbyState } from '../../../state/game';
 import { RulePanel } from '../../../ui/RulePanel';
 import { BOT_KINDS } from '../../../ui/match/botOptions';
+import { useReducedMotion } from '../../../ui/tutorial/useReducedMotion';
 import { SEAT_WIND_GLYPH } from '../../../ui/winds';
 import { randomSeed } from '../../../util';
 import {
@@ -188,6 +189,7 @@ function useCopied(): [boolean, (text: string) => void] {
 
 export function LobbyGlass(props: Lobby3DViewProps) {
   const { m } = useI18n();
+  const reducedMotion = useReducedMotion();
   const { rules, lobby, seat, isHost, matchCode, joinInfo, onAction, onLeave } = props;
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -269,14 +271,18 @@ export function LobbyGlass(props: Lobby3DViewProps) {
         {players.map((p, i) => {
           const s = i as Seat;
           const you = s === seat;
-          const status = !p
+          // Server projects inert `bot-*` placeholders for empty online seats so
+          // the lobby array stays length 4 (matching `LobbyPreview`); treat them
+          // as open seats instead of disconnected human players.
+          const isOpen = !p || (!p.isBot && !p.connected && p.playerId.startsWith('bot-'));
+          const status = isOpen
             ? m.empty
             : p.isBot
               ? `${m.bot} · ${m.botName[p.botKind ?? 'simple']}`
               : p.connected
                 ? m.online
                 : m.disconnected;
-          const statusColor = !p
+          const statusColor = isOpen
             ? GLASS.text2
             : p.isBot
               ? '#c9b3e6'
@@ -315,13 +321,13 @@ export function LobbyGlass(props: Lobby3DViewProps) {
                 style={{
                   fontWeight: 500,
                   fontSize: shortWide ? 13 : 14,
-                  color: p ? GLASS.text : GLASS.text2,
+                  color: isOpen ? GLASS.text2 : GLASS.text,
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
                   whiteSpace: 'nowrap',
                 }}
               >
-                {p ? p.displayName : m.openSeat}
+                {isOpen ? m.openSeat : p.displayName}
               </span>
               <span
                 style={{ fontSize: 11, fontWeight: 600, letterSpacing: 0.2, color: statusColor }}
@@ -612,6 +618,7 @@ export function LobbyGlass(props: Lobby3DViewProps) {
   return (
     <div
       data-testid="lobby-3d"
+      data-reduced-motion={reducedMotion ? 'true' : undefined}
       style={{
         position: 'absolute',
         inset: 0,

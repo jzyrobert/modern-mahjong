@@ -1,3 +1,4 @@
+import { emptyState } from '@mahjong/game-logic';
 import type { ServerMessage } from '@mahjong/protocol';
 import { router } from 'expo-router';
 import { type MutableRefObject, useEffect, useRef } from 'react';
@@ -8,7 +9,7 @@ import { useGame } from '../state/game';
 import { saveSoloSnapshot } from '../state/solo-persist';
 import { isLessonHand, useTutorial } from '../state/tutorial';
 import { SPECTATOR_DVR_MAX_FRAMES } from '../ui/match/spectatorDvr';
-import { detectAutoDiscardSeats } from './auto-discard';
+import { detectAutoDiscardSeats, shouldClearDrawAnimationOnDiscard } from './auto-discard';
 import { type JoinInfo, matchCodeFor } from './join-info';
 import { setReconnectToken } from './reconnect-token';
 import { roomClosedNotice } from './refusal';
@@ -69,6 +70,7 @@ export function useWireRouter({
   const flashClaimMissed = useGame((s) => s.flashClaimMissed);
   const flashClaimAnnouncement = useGame((s) => s.flashClaimAnnouncement);
   const flashDrawAnimation = useGame((s) => s.flashDrawAnimation);
+  const clearDrawAnimation = useGame((s) => s.clearDrawAnimation);
   const recorderStartMatch = useRecorder((s) => s.startMatch);
   const recorderOnDelta = useRecorder((s) => s.onDelta);
   const recorderOnState = useRecorder((s) => s.onState);
@@ -92,11 +94,19 @@ export function useWireRouter({
     // `startMatch`, which replaces the stale draft.
     const draftAtMount = useRecorder.getState().draft;
     const joinAtMount = reconnectInfoRef.current;
+    const localSeatAtMount = useGame.getState().you;
+    const spectateMatchesAtMount =
+      joinAtMount?.kind !== 'online' ||
+      (joinAtMount.spectate === true
+        ? draftAtMount?.header.localSeat === 'spectator'
+        : draftAtMount?.header.localSeat !== 'spectator' || localSeatAtMount === 'spectator');
     let recorderStarted =
       draftAtMount !== null &&
       joinAtMount !== null &&
       draftAtMount.header.matchCode === matchCodeFor(joinAtMount) &&
-      draftAtMount.header.joinKind === joinAtMount.kind;
+      draftAtMount.header.joinKind === joinAtMount.kind &&
+      spectateMatchesAtMount &&
+      (localSeatAtMount === null || draftAtMount.header.localSeat === localSeatAtMount);
     return transport.onMessage((m: ServerMessage) => {
       // Any inbound that mutates engine / lobby state needs to flow back
       // into the solo snapshot so a reload of `/match?solo=1` rebuilds
@@ -123,7 +133,9 @@ export function useWireRouter({
           // with throwaway lesson runs. Auto-record stays honoured
           // for ordinary solo matches.
           if (useTutorial.getState().active !== null) break;
-          if (join && !recorderStarted) {
+          const activeDraft = useRecorder.getState().draft;
+          const draftSeatMatches = activeDraft !== null && activeDraft.header.localSeat === m.you;
+          if (join && (!recorderStarted || !draftSeatMatches)) {
             recorderStartMatch({
               state: m.state,
               you: m.you,
@@ -143,14 +155,32 @@ export function useWireRouter({
           setState(m.state);
           appendEvents(m.events);
           const { you, lobby, settings } = useGame.getState();
-          recorderSplitAtRematch(m.state, settings.autoRecordReplays, settings.replayQuota);
-          recorderOnDelta(m.events, m.state);
           const join = reconnectInfoRef.current;
           if (!isLessonHand(m.state)) {
             statsOnEvents(join, m.events, m.state, you, lobby?.players ?? []);
             // The next hand after a lesson is the player's own.
             if (join?.kind === 'solo' && join.lesson) reconnectInfoRef.current = { kind: 'solo' };
           }
+          const activeJoin = reconnectInfoRef.current;
+          if (
+            !recorderStarted &&
+            activeJoin &&
+            you !== null &&
+            !isLessonHand(m.state) &&
+            useTutorial.getState().active === null
+          ) {
+            recorderStartMatch({
+              state: emptyState(m.state.rules),
+              you,
+              matchCode: matchCodeFor(activeJoin),
+              joinKind: activeJoin.kind,
+              rules: m.state.rules,
+            });
+            if (lobby) recorderOnLobby({ t: 'lobby', ...lobby });
+            recorderStarted = true;
+          }
+          recorderSplitAtRematch(m.state, settings.autoRecordReplays, settings.replayQuota);
+          recorderOnDelta(m.events, m.state);
           // Suppress the draw popup for any seat whose `drew` is
           // immediately followed by their own `discarded` in the same
           // batch — that's the auto-discard signature
@@ -162,8 +192,13 @@ export function useWireRouter({
           // slot. See `auto-discard.ts` for the detection contract.
           const autoDiscardSeats = detectAutoDiscardSeats(m.events);
           for (const event of m.events) {
-            if (event.t === 'discarded') playTileClick();
-            else if (event.t === 'opened') playDiceRoll();
+            if (event.t === 'discarded') {
+              playTileClick();
+              const { you: localSeat, drawAnimation } = useGame.getState();
+              if (shouldClearDrawAnimationOnDiscard(drawAnimation?.tile, localSeat, event)) {
+                clearDrawAnimation();
+              }
+            } else if (event.t === 'opened') playDiceRoll();
             else if (event.t === 'drew') {
               // Trigger the local user's draw popup + flip animation
               // (DrawTileOverlay reads `useGame.drawAnimation`). Skip
@@ -243,8 +278,10 @@ export function useWireRouter({
       }
       if (isStateUpdate) {
         persistSoloIfActive(reconnectInfoRef.current, transport);
-        const { autoRecordReplays, replayQuota } = useGame.getState().settings;
-        recorderSaveHand(autoRecordReplays, replayQuota);
+        if (m.t === 'delta' || m.t === 'state') {
+          const { autoRecordReplays, replayQuota } = useGame.getState().settings;
+          recorderSaveHand(autoRecordReplays, replayQuota);
+        }
       }
     });
   }, [
@@ -256,6 +293,7 @@ export function useWireRouter({
     flashClaimMissed,
     flashClaimAnnouncement,
     flashDrawAnimation,
+    clearDrawAnimation,
     teardown,
     onRefused,
     recorderStartMatch,

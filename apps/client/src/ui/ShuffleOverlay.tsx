@@ -54,11 +54,57 @@ export function ShuffleOverlay() {
   const setShuffling = useGame((s) => s.setShuffling);
   const rendererSetting = useGame((s) => s.settings.renderer);
   const lastSeed = useRef<number | undefined>(undefined);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stopSoundRef = useRef<(() => void) | null>(null);
+  const inShuffleRef = useRef(false);
+  const cycleRef = useRef(0);
   const [active, setActive] = useState(false);
   const { fade, fadeOut } = useFadeInOut({ visible: active, durationMs: 200 });
+  const fadeOutRef = useRef(fadeOut);
+  fadeOutRef.current = fadeOut;
+  const setShufflingRef = useRef(setShuffling);
+  setShufflingRef.current = setShuffling;
   const { m } = useI18n();
 
+  const inPlay = seed !== undefined && phase !== 'waiting';
+
+  // Tear down any active shuffle timer, audio slice, and in-flight
+  // fade-out on unmount without keying the main lifecycle effect on
+  // `phase` or `fadeOut`.
+  useEffect(
+    () => () => {
+      cycleRef.current += 1;
+      if (timerRef.current !== null) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+      if (stopSoundRef.current !== null) {
+        stopSoundRef.current();
+        stopSoundRef.current = null;
+      }
+      if (inShuffleRef.current) {
+        inShuffleRef.current = false;
+        setShufflingRef.current(false);
+      }
+    },
+    [],
+  );
+
   useEffect(() => {
+    const clearPending = () => {
+      cycleRef.current += 1;
+      if (timerRef.current !== null) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+      if (stopSoundRef.current !== null) {
+        // Fade the slice out early if cleared before its natural 2 s end
+        // (e.g. user left mid-shuffle or a new seed superseded it).
+        stopSoundRef.current();
+        stopSoundRef.current = null;
+      }
+    };
+
     // Reset the cached seed in two cases so a "fresh" first hand
     // never trips the shuffle:
     //   - `seed === undefined`: state was cleared (user left a
@@ -68,31 +114,34 @@ export function ShuffleOverlay() {
     //     is 0; without this gate, the lobby seed → first
     //     `startHand` seed transition would always trigger a
     //     shuffle on hand one of every match.
-    if (seed === undefined || phase === 'waiting') {
+    if (!inPlay) {
+      clearPending();
       lastSeed.current = undefined;
+      inShuffleRef.current = false;
+      setActive(false);
+      setShuffling(false);
       return;
     }
     if (lastSeed.current !== undefined && lastSeed.current !== seed) {
+      clearPending();
+      const cycle = cycleRef.current;
+      inShuffleRef.current = true;
       setActive(true);
       setShuffling(true);
-      const stopShuffleSound = startShuffle();
-      const timer = setTimeout(() => {
-        fadeOut(() => {
+      stopSoundRef.current = startShuffle();
+      timerRef.current = setTimeout(() => {
+        timerRef.current = null;
+        fadeOutRef.current(() => {
+          if (cycleRef.current !== cycle) return;
+          stopSoundRef.current = null;
+          inShuffleRef.current = false;
           setActive(false);
           setShuffling(false);
         });
       }, shuffleMs());
-      lastSeed.current = seed;
-      return () => {
-        clearTimeout(timer);
-        // Fade the slice out early if the overlay tears down before
-        // the natural 2 s end (e.g. the user navigated away mid-
-        // shuffle). No-op once the slice has already retired.
-        stopShuffleSound();
-      };
     }
     lastSeed.current = seed;
-  }, [seed, phase, setShuffling, fadeOut]);
+  }, [seed, inPlay, setShuffling]);
 
   if (!active) return null;
   // Picked per render (the same rule `DiceCeremony` uses) so a renderer

@@ -25,6 +25,7 @@ vi.mock('partyserver', () => {
 });
 
 import { MatchRoom } from '../src/MatchRoom.ts';
+import worker, { resetHealthCheckRateLimits } from '../src/index.ts';
 import { handleReplays, resetReplayRateLimits } from '../src/replays.ts';
 import { TABLE } from './replayTable.ts';
 
@@ -80,7 +81,12 @@ function mountRoom(code, db) {
     async setAlarm() {},
     async deleteAlarm() {},
   };
-  const ctx = { storage, getWebSockets: () => [], waitUntil: () => undefined };
+  const ctx = {
+    id: { toString: () => code },
+    storage,
+    getWebSockets: () => [],
+    waitUntil: () => undefined,
+  };
   const env = { STATS: db };
   const room = new MatchRoom(ctx, env);
   Object.defineProperty(room, 'name', { value: code, configurable: true });
@@ -136,6 +142,7 @@ describe('D1 SQL migrations parity', () => {
       '0004_replay_delete_token.sql',
       '0005_replays_indexes.sql',
       '0006_replay_list_columns.sql',
+      '0007_hands_match_id_index.sql',
     ]);
     for (const file of files) {
       sqlite.exec(readFileSync(resolve(MIGRATIONS_DIR, file), 'utf8'));
@@ -381,7 +388,7 @@ describe('D1 SQL migrations parity', () => {
       title: 'Migration Parity Compact Delta',
       encoding: 'delta-v1',
       summary: { handsCount: 3, maxFaan: 8, mode: 'online' },
-      compactFrames: { base: { seq: 0, state: { phase: 'playing' } }, deltas: [{ seq: 1 }] },
+      compactFrames: { v: 1, base: null, deltas: [] },
       record: {
         header: {
           matchCode: 'MIGR2',
@@ -683,5 +690,228 @@ describe('D1 SQL migrations parity', () => {
     expect(sqlite.prepare('SELECT COUNT(*) AS n FROM replays WHERE id = ?').get(replayId).n).toBe(
       1,
     );
+  });
+
+  it('reports per-migration readiness flags on GET /health?check=db across empty, partial, and full schemas without throwing', async () => {
+    resetHealthCheckRateLimits();
+    const files = readdirSync(MIGRATIONS_DIR)
+      .filter((f) => f.endsWith('.sql'))
+      .sort();
+    const probeSqlite = new DatabaseSync(':memory:');
+    const probeDb = createD1Adapter(probeSqlite);
+    const { ctx } = makeCtx();
+
+    const probe = async (env, ip) => {
+      const res = await worker.fetch(
+        new Request('https://worker.test/health?check=db', {
+          headers: { 'CF-Connecting-IP': ip },
+        }),
+        env,
+        ctx,
+      );
+      return { status: res.status, body: await res.json() };
+    };
+
+    try {
+      const expectedByCount = [
+        {
+          statsTable: false,
+          statsIndexes: false,
+          replaysTable: false,
+          deleteTokenColumn: false,
+          replayIndexes: false,
+          replayDedupColumn: false,
+          handsMatchIdIndex: false,
+          allApplied: false,
+        },
+        {
+          statsTable: true,
+          statsIndexes: false,
+          replaysTable: false,
+          deleteTokenColumn: false,
+          replayIndexes: false,
+          replayDedupColumn: false,
+          handsMatchIdIndex: false,
+          allApplied: false,
+        },
+        {
+          statsTable: true,
+          statsIndexes: true,
+          replaysTable: false,
+          deleteTokenColumn: false,
+          replayIndexes: false,
+          replayDedupColumn: false,
+          handsMatchIdIndex: false,
+          allApplied: false,
+        },
+        {
+          statsTable: true,
+          statsIndexes: true,
+          replaysTable: true,
+          deleteTokenColumn: false,
+          replayIndexes: false,
+          replayDedupColumn: false,
+          handsMatchIdIndex: false,
+          allApplied: false,
+        },
+        {
+          statsTable: true,
+          statsIndexes: true,
+          replaysTable: true,
+          deleteTokenColumn: true,
+          replayIndexes: false,
+          replayDedupColumn: false,
+          handsMatchIdIndex: false,
+          allApplied: false,
+        },
+        {
+          statsTable: true,
+          statsIndexes: true,
+          replaysTable: true,
+          deleteTokenColumn: true,
+          replayIndexes: true,
+          replayDedupColumn: false,
+          handsMatchIdIndex: false,
+          allApplied: false,
+        },
+        {
+          statsTable: true,
+          statsIndexes: true,
+          replaysTable: true,
+          deleteTokenColumn: true,
+          replayIndexes: true,
+          replayDedupColumn: true,
+          handsMatchIdIndex: false,
+          allApplied: true,
+        },
+        {
+          statsTable: true,
+          statsIndexes: true,
+          replaysTable: true,
+          deleteTokenColumn: true,
+          replayIndexes: true,
+          replayDedupColumn: true,
+          handsMatchIdIndex: true,
+          allApplied: true,
+        },
+      ];
+
+      for (let count = 0; count <= files.length; count++) {
+        if (count > 0) {
+          probeSqlite.exec(readFileSync(resolve(MIGRATIONS_DIR, files[count - 1]), 'utf8'));
+        }
+        const { status, body } = await probe({ STATS: probeDb }, `198.51.100.${10 + count}`);
+        expect(status).toBe(200);
+        expect(body).toMatchObject({
+          ok: true,
+          d1: true,
+          d1Healthy: true,
+          migrations: expectedByCount[count],
+        });
+      }
+
+      // Unbound D1 gracefully returns 503.
+      const unbound = await probe({}, '198.51.100.30');
+      expect(unbound.status).toBe(503);
+      expect(unbound.body).toMatchObject({
+        ok: false,
+        d1: false,
+        d1Healthy: false,
+        error: 'database not configured',
+      });
+
+      // Default GET /health stays zero-query instant even if D1 would throw.
+      let batchCalls = 0;
+      const throwingDb = {
+        prepare: () => ({ bind: () => ({}) }),
+        async batch() {
+          batchCalls += 1;
+          throw new Error('SQLITE_CANTOPEN: secret path');
+        },
+      };
+      const defaultRes = await worker.fetch(
+        new Request('https://worker.test/health'),
+        { STATS: throwingDb },
+        ctx,
+      );
+      expect(defaultRes.status).toBe(200);
+      expect(batchCalls).toBe(0);
+
+      // Throwing D1 on ?check=db returns 503 without leaking error details.
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      try {
+        const failed = await probe({ STATS: throwingDb }, '198.51.100.31');
+        expect(failed.status).toBe(503);
+        expect(batchCalls).toBe(1);
+        expect(JSON.stringify(failed.body)).not.toContain('secret path');
+        expect(failed.body).toMatchObject({
+          ok: false,
+          d1: true,
+          d1Healthy: false,
+          error: 'database check failed',
+        });
+      } finally {
+        errSpy.mockRestore();
+      }
+    } finally {
+      probeSqlite.close();
+    }
+  });
+
+  it('uses an index (never SCAN hands) for MatchRoom hand dedup both pre-0007 (hands_mode_day) and post-0007 (hands_match_id)', () => {
+    const files = readdirSync(MIGRATIONS_DIR)
+      .filter((f) => f.endsWith('.sql'))
+      .sort();
+    const planSql =
+      "EXPLAIN QUERY PLAN SELECT 1 FROM hands WHERE mode = 'online' AND day >= ? AND match_id = ?";
+    const explain = (conn) =>
+      conn
+        .prepare(planSql)
+        .all('2026-12-25', 'srv:online:ABCDE:1:1')
+        .map((r) => String(r.detail))
+        .join(' ');
+
+    const seedOnlineHands = (conn) => {
+      const ins = conn.prepare(
+        "INSERT INTO hands (match_id, day, ts, mode, outcome) VALUES (?, '2026-12-26', 1700000000000, 'online', 'win')",
+      );
+      for (let i = 0; i < 40; i++) {
+        ins.run(`srv:online:RM${String(i).padStart(3, '0')}:1:1`);
+      }
+      conn.exec('ANALYZE');
+    };
+
+    // 1. Minimal 0001-only schema: uses hands_day index (never full-table SCAN hands).
+    const db0001 = new DatabaseSync(':memory:');
+    try {
+      db0001.exec(readFileSync(resolve(MIGRATIONS_DIR, files[0]), 'utf8'));
+      seedOnlineHands(db0001);
+      const plan0001 = explain(db0001);
+      expect(plan0001).toContain('hands_day');
+      expect(plan0001).not.toContain('SCAN hands');
+    } finally {
+      db0001.close();
+    }
+
+    // 2. Pre-0007 schema (0001..0006): uses hands_mode_day index (never SCAN hands).
+    const dbPre0007 = new DatabaseSync(':memory:');
+    try {
+      for (const file of files.slice(0, 6)) {
+        dbPre0007.exec(readFileSync(resolve(MIGRATIONS_DIR, file), 'utf8'));
+      }
+      seedOnlineHands(dbPre0007);
+      const planPre0007 = explain(dbPre0007);
+      expect(planPre0007).toContain('hands_mode_day');
+      expect(planPre0007).not.toContain('SCAN hands');
+
+      // 3. Post-0007 schema (0001..0007): uses hands_match_id index (never SCAN hands).
+      dbPre0007.exec(readFileSync(resolve(MIGRATIONS_DIR, files[6]), 'utf8'));
+      dbPre0007.exec('ANALYZE');
+      const planPost0007 = explain(dbPre0007);
+      expect(planPost0007).toContain('hands_match_id');
+      expect(planPost0007).not.toContain('SCAN hands');
+    } finally {
+      dbPre0007.close();
+    }
   });
 });

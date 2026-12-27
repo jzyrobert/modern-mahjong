@@ -250,4 +250,49 @@ describe('describeHandStructure', () => {
       expect(outIds.sort((a, b) => a - b)).toEqual(hand13.map(tileId).sort((a, b) => a - b));
     }
   });
+
+  it('decomposes dense 14-tile single-suit flush hands in < 50ms with exact shanten and tile conservation', () => {
+    const flushNotations = [
+      '22334455667788m',
+      '11122233344455m',
+      '1112345678999m 5m',
+      '1112345678999m',
+      '2233445566778m',
+    ];
+
+    // Warm up JIT across all shapes (runs and triplets) before measuring.
+    for (const notation of flushNotations) {
+      describeHandStructure(mustParse(notation).concealed, 0);
+    }
+
+    for (const notation of flushNotations) {
+      const parsed = mustParse(notation);
+      const t0 = performance.now();
+      const res = describeHandStructure(parsed.concealed, 0);
+      const elapsedMs = performance.now() - t0;
+
+      expect(elapsedMs, `${notation} took ${elapsedMs.toFixed(2)}ms`).toBeLessThan(50);
+
+      const expectedSh = shanten({ hand: parsed.concealed, exposedMelds: 0, allowSpecial: false });
+      expect(res.shanten).toBe(expectedSh);
+
+      const g = res.groups.length;
+      const p = res.pairs.length;
+      const t = res.taatsu.length;
+      const hasEye = p > 0 ? 1 : 0;
+      const usableBlocks = Math.min(4 - g, t + Math.max(0, p - 1));
+      expect(8 - 2 * g - usableBlocks - hasEye).toBe(expectedSh);
+
+      const outIds = [
+        ...res.groups.flatMap((gr) => gr.tiles),
+        ...res.pairs.flat(),
+        ...res.taatsu.flatMap((tb) => tb.tiles),
+        ...res.isolated,
+      ].map(tileId);
+      expect(outIds).toHaveLength(parsed.concealed.length);
+      expect(outIds.sort((a, b) => a - b)).toEqual(
+        parsed.concealed.map(tileId).sort((a, b) => a - b),
+      );
+    }
+  });
 });

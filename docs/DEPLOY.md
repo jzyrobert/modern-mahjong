@@ -138,11 +138,15 @@ Worker endpoints & observability:
   uptime-monitor endpoint returning
   `{ ok: true, d1: boolean, statsConfigured: boolean, lobbiesConfigured: boolean, protocolVersion }`
   (zero-query instant by default; pass `?check=db` or `?check=1` for a
-  per-IP rate-limited `30/60s` live D1 `SELECT 1` probe returning
-  `d1Healthy: true` & `d1LatencyMs` on `200`, or `503` when D1 is unbound
-  or fails; empty body on `HEAD`, with graceful `500`/`503` JSON
-  fault-resilience guards verified across all top-level routes in
-  `apps/server/test/error-resilience.test.ts` and `worker-e2e.test.ts`).
+  per-IP rate-limited `30/60s` live D1 `SELECT 1` + read-only metadata
+  probe via `sqlite_master` and `PRAGMA table_info(replays)`, returning
+  `d1Healthy: true`, `d1LatencyMs`, and the additive `migrations`
+  readiness object `{ statsTable, statsIndexes, replaysTable,
+  deleteTokenColumn, replayIndexes, replayDedupColumn, allApplied }` on
+  `200`, or `503` when D1 is unbound or fails; empty body on `HEAD`, with
+  graceful `500`/`503` JSON fault-resilience guards verified across all
+  top-level routes in `apps/server/test/error-resilience.test.ts`,
+  `migrations.test.mjs`, and `worker-e2e.test.ts`).
 - `GET /lobbies?faanMin=&hasOpenSeat=&phase=&matchLength=`,
   `GET`/`HEAD /lobbies/summary`, & `GET`/`HEAD /lobbies/:code` — live
   public lobby list, aggregate room/player/viewer counts, and single-room
@@ -288,14 +292,26 @@ Deploying does not apply them. New schema changes go in a new
 `pnpm --filter @mahjong/server exec wrangler d1 migrations apply modern-mahjong-stats --remote`.
 Not earlier: an older Worker leaves columns it does not know empty.
 
-| Migration                      | Adds                                  | Until it is applied                                                               |
-| ------------------------------ | ------------------------------------- | --------------------------------------------------------------------------------- |
-| `0001_stats.sql`               | `visits`, `matches` and `hands`       | No statistics.                                                                    |
-| `0002_stats_indexes.sql`       | Dashboard indexes                     | The dashboard is slower.                                                          |
-| `0003_replays.sql`             | `replays`                             | The replay library is empty: uploads and deletes answer `503`, reads by id `404`. |
-| `0004_replay_delete_token.sql` | `delete_token_hash`                   | Uploads issue no `deleteToken`, deletes answer `503`.                             |
-| `0005_replays_indexes.sql`     | Replay list indexes                   | The list is slower.                                                               |
-| `0006_replay_list_columns.sql` | Replay list columns, `content_hash`   | The list parses every stored replay, and a double click can store one twice.      |
+| Migration                      | Adds                                                                                         | Probe flag (`migrations.*`) | Until it is applied                                                               |
+| ------------------------------ | -------------------------------------------------------------------------------------------- | --------------------------- | --------------------------------------------------------------------------------- |
+| `0001_stats.sql`               | `visits`, `matches`, `hands`, `matches_day`, `hands_day`                                     | `statsTable`                | No statistics.                                                                    |
+| `0002_stats_indexes.sql`       | `visits_player_day`, `hands_mode_day`, `matches_mode_day`                                    | `statsIndexes`              | The dashboard is slower.                                                          |
+| `0003_replays.sql`             | `replays`, `replays_created_at`                                                              | `replaysTable`              | The replay library is empty: uploads and deletes answer `503`, reads by id `404`. |
+| `0004_replay_delete_token.sql` | `delete_token_hash` column on `replays`                                                      | `deleteTokenColumn`         | Uploads issue no `deleteToken`, deletes answer `503`.                             |
+| `0005_replays_indexes.sql`     | `idx_replays_created_at`, `idx_replays_views`                                                | `replayIndexes`             | The list is slower.                                                               |
+| `0006_replay_list_columns.sql` | `hands_count`, `max_faan`, `mode`, `content_hash`, `idx_replays_list`, `idx_replays_content_hash` | `replayDedupColumn`         | The list parses every stored replay, and a double click can store one twice.      |
+
+Verify D1 connectivity and migration readiness in one command:
+
+```sh
+curl -fsS "https://<worker>/health?check=db"
+```
+
+A fully migrated database returns HTTP `200` with `"d1Healthy":true` and
+`"migrations":{"statsTable":true,"statsIndexes":true,"replaysTable":true,"deleteTokenColumn":true,"replayIndexes":true,"replayDedupColumn":true,"allApplied":true}`.
+Partially migrated databases still return HTTP `200` with individual flags
+set to `false` (and `"allApplied":false`) so rollout windows do not trigger
+false outages; unbound or failing D1 bindings return HTTP `503`.
 
 ## Custom domain (optional)
 
@@ -423,7 +439,7 @@ The Vite-era artifacts (everything before #80) are still in the deployment histo
    pnpm --filter @mahjong/server exec wrangler deployments list
    pnpm --filter @mahjong/server exec wrangler rollback
    ```
-2. Verify `GET https://<worker>/health` returns `{"ok":true,"statsConfigured":true,"lobbiesConfigured":true,...}`.
+2. Verify `GET https://<worker>/health` returns `{"ok":true,"statsConfigured":true,"lobbiesConfigured":true,...}` (or `curl -fsS "https://<worker>/health?check=db"` to also verify `d1Healthy` and `migrations.allApplied`).
 3. **Durable Object migration caution:** `apps/server/wrangler.toml` `[[migrations]]` tags (`v1` `MatchRoom`, `v2` `LobbyRegistry`) are append-only in Cloudflare. Never rename, reorder, or delete an applied migration tag; if a new DO class is introduced and rolled back, keep its migration tag intact until any replacement migration lands.
 
 ### Cloudflare D1 (`modern-mahjong-stats`)

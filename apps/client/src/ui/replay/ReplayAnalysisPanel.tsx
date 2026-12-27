@@ -45,9 +45,11 @@ import {
   findReplayClaimComparison,
   formatClaimActionLabel,
   gradeReplayClaimGuess,
+  localizeClaimComparison,
 } from './claimCompareHelpers';
 import { buildDiscardComparison } from './discardCompareHelpers';
 import { playerName } from './events';
+import { QUICKLY_GRADED } from './heatmapHelpers';
 import { buildReplayHighlights } from './highlightsHelpers';
 import { buildReplayReportCard } from './reportCardHelpers';
 
@@ -67,10 +69,20 @@ const G = GLASS_SHEET;
  *     grades their choice against both the engine optimum and the actual play.
  */
 export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps) {
-  const { state, shownSeats, rawFrames, visibleSeqs, cursor, header, pov, goto, pause } =
-    usePlayback();
+  const {
+    state,
+    shownSeats,
+    rawFrames,
+    analysisContext: sharedAnalysisContext,
+    visibleSeqs,
+    cursor,
+    header,
+    pov,
+    goto,
+    pause,
+  } = usePlayback();
   const router = useRouter();
-  const { t, m, r, locale, claims } = useI18n();
+  const { t, m, r, locale, terminology, claims } = useI18n();
   const { width, height } = useWindowDimensions();
   const isDesktop = isWideSheetViewport(width, height);
 
@@ -93,42 +105,68 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
     setGuessedClaimKind(null);
   }, [cursor, selectedSeat]);
 
-  const review = useMemo(
-    () => (open ? buildReplayReview(rawFrames, selectedSeat, visibleSeqs) : null),
-    [open, rawFrames, selectedSeat, visibleSeqs],
-  );
+  const [opened, setOpened] = useState(false);
+  useEffect(() => {
+    if (!open) setOpened(false);
+  }, [open]);
+  const ready = open && (opened || rawFrames.length <= QUICKLY_GRADED);
+  // Single shared replay analysis context owned by PlaybackProvider: grades every recorded
+  // discard/claim transition once and shares cached danger & opening-efficiency data across
+  // timeline decisions, review, report card, and highlights.
+  const analysisContext = ready ? sharedAnalysisContext : null;
   const allSeatsAccuracy = useMemo(
-    () => (open ? compareSeatAccuracy(rawFrames, { includeClaims: true }) : []),
-    [open, rawFrames],
+    () =>
+      analysisContext
+        ? compareSeatAccuracy(rawFrames, { includeClaims: true, context: analysisContext })
+        : [],
+    [analysisContext, rawFrames],
+  );
+  const review = useMemo(
+    () =>
+      analysisContext
+        ? buildReplayReview(rawFrames, selectedSeat, visibleSeqs, analysisContext)
+        : null,
+    [analysisContext, rawFrames, selectedSeat, visibleSeqs],
   );
   // Only seats whose hand the replay shows are graded.
   const selectedAccuracy = allSeatsAccuracy.find((entry) => entry.seat === selectedSeat);
   const openingEfficiency = useMemo(
-    () => (open ? extractOpeningHandEfficiency(rawFrames, selectedSeat) : null),
-    [open, rawFrames, selectedSeat],
+    () =>
+      analysisContext
+        ? extractOpeningHandEfficiency(rawFrames, selectedSeat, analysisContext)
+        : null,
+    [analysisContext, rawFrames, selectedSeat],
   );
   const matchBreakdown = useMemo(
-    () => (open ? buildReplayMatchBreakdown(rawFrames, selectedSeat, visibleSeqs) : null),
-    [open, rawFrames, selectedSeat, visibleSeqs],
+    () =>
+      analysisContext
+        ? buildReplayMatchBreakdown(rawFrames, selectedSeat, visibleSeqs, analysisContext)
+        : null,
+    [analysisContext, rawFrames, selectedSeat, visibleSeqs],
   );
   const reportCard = useMemo(
-    () => (open ? buildReplayReportCard(rawFrames, selectedSeat) : null),
-    [open, rawFrames, selectedSeat],
+    () =>
+      analysisContext ? buildReplayReportCard(rawFrames, selectedSeat, analysisContext) : null,
+    [analysisContext, rawFrames, selectedSeat],
   );
   const highlights = useMemo(
     () =>
-      open
+      analysisContext
         ? buildReplayHighlights(rawFrames, visibleSeqs, {
             ...(typeof pov === 'number' ? { povSeat: pov } : {}),
             nameFor: (seat) => playerName(header, seat),
+            context: analysisContext,
           })
         : [],
-    [open, rawFrames, visibleSeqs, pov, header],
+    [analysisContext, rawFrames, visibleSeqs, pov, header],
   );
 
   const frameMove = useMemo(
-    () => (open ? findGuessableMove(rawFrames, visibleSeqs, cursor, selectedSeat) : null),
-    [open, rawFrames, visibleSeqs, cursor, selectedSeat],
+    () =>
+      analysisContext
+        ? findGuessableMove(rawFrames, visibleSeqs, cursor, selectedSeat, analysisContext)
+        : null,
+    [analysisContext, rawFrames, visibleSeqs, cursor, selectedSeat],
   );
   const guessMove = guessMode ? frameMove : null;
 
@@ -165,7 +203,7 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
   }, [frameMove, guessMode]);
 
   const actualClaimComparison = useMemo(() => {
-    if (!open || !review || guessMode) return null;
+    if (!review || guessMode) return null;
     return findReplayClaimComparison(
       rawFrames,
       visibleSeqs,
@@ -173,10 +211,10 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
       selectedSeat,
       review.trajectory.claimDecisions,
     );
-  }, [open, review, guessMode, rawFrames, visibleSeqs, cursor, selectedSeat]);
+  }, [review, guessMode, rawFrames, visibleSeqs, cursor, selectedSeat]);
 
   const guessClaimMove = useMemo(() => {
-    if (!open || !review || !guessMode || frameMove) return null;
+    if (!review || !guessMode || frameMove) return null;
     return findGuessableClaimMove(
       rawFrames,
       visibleSeqs,
@@ -184,7 +222,7 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
       selectedSeat,
       review.trajectory.claimDecisions,
     );
-  }, [open, review, guessMode, frameMove, rawFrames, visibleSeqs, cursor, selectedSeat]);
+  }, [review, guessMode, frameMove, rawFrames, visibleSeqs, cursor, selectedSeat]);
 
   const guessClaimResult = useMemo(() => {
     if (!guessClaimMove || !guessedClaimKind) return null;
@@ -225,6 +263,7 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
       open={open}
       title={t.replayReview}
       onClose={onClose}
+      onOpened={() => setOpened(true)}
       variant="glass"
       placement={isDesktop ? 'right' : 'bottom'}
       maxWidth={isDesktop ? 460 : 620}
@@ -569,7 +608,11 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                       </View>
                       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                         {guessClaimMove.legalClaims.map((kind) => {
-                          const call = formatClaimActionLabel({ kind } as Claim, locale);
+                          const call = formatClaimActionLabel(
+                            { kind } as Claim,
+                            locale,
+                            terminology,
+                          );
                           const picked = guessedClaimKind === kind;
                           const isBest =
                             guessedClaimKind !== null &&
@@ -626,7 +669,11 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                             }}
                           >
                             {r.yourPick(
-                              formatClaimActionLabel(guessClaimResult.analysis.actualClaim, locale),
+                              formatClaimActionLabel(
+                                guessClaimResult.analysis.actualClaim,
+                                locale,
+                                terminology,
+                              ),
                               r.grade[guessClaimResult.analysis.grade],
                             )}
                           </Text>
@@ -635,17 +682,23 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                               formatClaimActionLabel(
                                 guessClaimMove.actualAnalysis.actualClaim,
                                 locale,
+                                terminology,
                               ),
                               r.grade[guessClaimMove.actualAnalysis.grade],
                               formatClaimActionLabel(
                                 guessClaimMove.actualAnalysis.bestClaim,
                                 locale,
+                                terminology,
                               ),
                             )}
                           </Text>
                           {guessClaimResult.comparison ? (
                             <ClaimComparisonCard
-                              comparison={guessClaimResult.comparison}
+                              comparison={localizeClaimComparison(
+                                guessClaimResult.comparison,
+                                locale,
+                                terminology,
+                              )}
                               chosenLabel={t.compareYourPickLabel}
                               testID="replay-claim-compare"
                             />
@@ -672,7 +725,11 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                     ) : null}
                     {actualClaimComparison ? (
                       <ClaimComparisonCard
-                        comparison={actualClaimComparison.report}
+                        comparison={localizeClaimComparison(
+                          actualClaimComparison.report,
+                          locale,
+                          terminology,
+                        )}
                         chosenLabel={t.compareActualPlayLabel}
                         testID="replay-claim-compare"
                       />
@@ -952,7 +1009,12 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
               </View>
             ) : null}
           </>
-        ) : null}
+        ) : (
+          // As tall as the screen, so that the sheet doesn't grow when the figures arrive.
+          <View style={{ minHeight: height }}>
+            <Text style={[TYPE.small, { color: G.text2 }]}>{r.reviewing}</Text>
+          </View>
+        )}
       </SheetBody>
     </Modal>
   );

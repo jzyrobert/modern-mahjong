@@ -18,6 +18,7 @@ import {
   REPLAY_LIST_MAX_MIN_FAAN,
   REPLAY_LIST_MAX_OFFSET,
   REPLAY_LIST_MAX_QUERY_LEN,
+  REPLAY_READ_LIMIT_PER_MIN,
   REPLAY_SORT_OPTIONS,
   REPLAY_UPLOAD_DEDUP_MAX_KEYS,
   REPLAY_UPLOAD_DEDUP_MS,
@@ -31,6 +32,7 @@ import {
   replayUploadDedupSize,
   replayViewDedupSize,
   resetReplayRateLimits,
+  resetReplayReadRateLimits,
   resetReplayUploadDedupCache,
 } from '../src/replays.js';
 import { TABLE } from './replayTable.js';
@@ -42,6 +44,10 @@ const SCHEMA_SQL = readFileSync(
 );
 const DELETE_TOKEN_MIGRATION_SQL = readFileSync(
   resolve(dirname(fileURLToPath(import.meta.url)), '../migrations/0004_replay_delete_token.sql'),
+  'utf8',
+);
+const LIST_COLUMNS_MIGRATION_SQL = readFileSync(
+  resolve(dirname(fileURLToPath(import.meta.url)), '../migrations/0006_replay_list_columns.sql'),
   'utf8',
 );
 
@@ -369,6 +375,7 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
       body: JSON.stringify(sampleReplayEnvelope({ title: 'Over limit' })),
     });
     expect(limited?.status).toBe(429);
+    expect(Number(limited?.headers.get('Retry-After'))).toBe(10);
   });
 
   it('lists paginated recent public replay metadata via GET /replays without raw payload', async () => {
@@ -450,14 +457,14 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
     expect(emptyData.replays).toHaveLength(0);
   });
 
-  it('returns ETag on GET /replays/:id and answers matching If-None-Match with 304 without querying D1', async () => {
+  it('checks existence with a lightweight PK query on If-None-Match 304 and returns 404 after deletion', async () => {
     const postRes = await callReplays(env, '/replays', {
       method: 'POST',
       headers: { 'CF-Connecting-IP': '198.51.100.9' },
       body: JSON.stringify(sampleReplayEnvelope({ title: 'Cached Replay' })),
     });
     expect(postRes?.status).toBe(201);
-    const { id } = (await postRes!.json()) as { id: string };
+    const { id, deleteToken } = (await postRes!.json()) as { id: string; deleteToken: string };
     const expectedEtag = replayEtag(id);
     expect(expectedEtag).toBe(`"replay-${id}-v1"`);
 
@@ -466,54 +473,83 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
     expect(getRes?.headers.get('ETag')).toBe(expectedEtag);
     expect(getRes?.headers.get('Access-Control-Expose-Headers')).toContain('ETag');
 
-    // Wrap D1 with a batch spy to prove 304 short-circuits before touching D1.
-    const batchSpy = vi.spyOn(env.STATS, 'batch');
-    try {
-      // Exact strong ETag match -> 304 Not Modified with CORS + cache headers.
-      const hitStrong = await callReplays(env, `/replays/${id}`, {
-        headers: { 'If-None-Match': expectedEtag },
-      });
-      expect(hitStrong?.status).toBe(304);
-      expect(hitStrong?.headers.get('ETag')).toBe(expectedEtag);
-      expect(hitStrong?.headers.get('Cache-Control')).toBe('public, max-age=300');
-      expect(hitStrong?.headers.get('Access-Control-Allow-Origin')).toBe('*');
-      expect(await hitStrong!.text()).toBe('');
+    // Conditional 304 checks only `SELECT id FROM replays WHERE id = ?` (never payload or UPDATE).
+    const executedSql: string[] = [];
+    const spyingEnv = {
+      STATS: {
+        prepare(sql: string) {
+          executedSql.push(sql);
+          return env.STATS.prepare(sql);
+        },
+        batch: (stmts: D1PreparedStatement[]) => env.STATS.batch(stmts),
+      } as unknown as D1Database,
+    };
 
-      // Weak ETag and comma-separated tag list also return 304.
-      const hitWeak = await callReplays(env, `/replays/${id}`, {
-        headers: { 'If-None-Match': `"other-tag", W/${expectedEtag}` },
-      });
-      expect(hitWeak?.status).toBe(304);
-      expect(batchSpy).not.toHaveBeenCalled();
+    // Exact strong ETag match -> 304 Not Modified with CORS + cache headers.
+    const hitStrong = await callReplays(spyingEnv, `/replays/${id}`, {
+      headers: { 'If-None-Match': expectedEtag },
+    });
+    expect(hitStrong?.status).toBe(304);
+    expect(hitStrong?.headers.get('ETag')).toBe(expectedEtag);
+    expect(hitStrong?.headers.get('Cache-Control')).toBe('public, max-age=300');
+    expect(hitStrong?.headers.get('Access-Control-Allow-Origin')).toBe('*');
+    expect(await hitStrong!.text()).toBe('');
 
-      // Non-matching ETag still queries D1 and returns 200.
-      const miss = await callReplays(env, `/replays/${id}`, {
-        headers: { 'If-None-Match': '"replay-different-v1"' },
-      });
-      expect(miss?.status).toBe(200);
-      expect(batchSpy).toHaveBeenCalled();
+    // Weak ETag and comma-separated tag list also return 304 using the PK-only query.
+    const hitWeak = await callReplays(spyingEnv, `/replays/${id}`, {
+      headers: { 'If-None-Match': `"other-tag", W/${expectedEtag}` },
+    });
+    expect(hitWeak?.status).toBe(304);
+    expect(executedSql).toEqual([
+      'SELECT id FROM replays WHERE id = ?',
+      'SELECT id FROM replays WHERE id = ?',
+    ]);
 
-      // Wildcard `*` on existing replay returns 304 (RFC 9110) without incrementing views;
-      // on nonexistent replay it still queries D1 and returns 404.
-      const existingWildcard = await callReplays(env, `/replays/${id}`, {
-        headers: { 'If-None-Match': '*' },
-      });
-      expect(existingWildcard?.status).toBe(304);
-      expect(existingWildcard?.headers.get('ETag')).toBe(expectedEtag);
-      expect(await existingWildcard!.text()).toBe('');
+    // Non-matching ETag still queries D1 for payload and returns 200.
+    const miss = await callReplays(spyingEnv, `/replays/${id}`, {
+      headers: { 'If-None-Match': '"replay-different-v1"' },
+    });
+    expect(miss?.status).toBe(200);
+    expect(executedSql.some((q) => /\bpayload\b/i.test(q))).toBe(true);
 
-      const headWildcard = await callReplays(env, `/replays/${id}`, {
-        method: 'HEAD',
-        headers: { 'If-None-Match': '*' },
-      });
-      expect(headWildcard?.status).toBe(304);
+    // Wildcard `*` on existing replay returns 304 (RFC 9110) without incrementing views;
+    // on nonexistent replay it returns 404.
+    const existingWildcard = await callReplays(env, `/replays/${id}`, {
+      headers: { 'If-None-Match': '*' },
+    });
+    expect(existingWildcard?.status).toBe(304);
+    expect(existingWildcard?.headers.get('ETag')).toBe(expectedEtag);
+    expect(await existingWildcard!.text()).toBe('');
 
-      const missingWildcard = await callReplays(env, '/replays/AbCdEf1234', {
-        headers: { 'If-None-Match': '*' },
-      });
-      expect(missingWildcard?.status).toBe(404);
-    } finally {
-      batchSpy.mockRestore();
+    const headWildcard = await callReplays(env, `/replays/${id}`, {
+      method: 'HEAD',
+      headers: { 'If-None-Match': '*' },
+    });
+    expect(headWildcard?.status).toBe(304);
+
+    const missingWildcard = await callReplays(env, '/replays/AbCdEf1234', {
+      headers: { 'If-None-Match': '*' },
+    });
+    expect(missingWildcard?.status).toBe(404);
+
+    // After DELETE, previously cached strong/weak/wildcard ETags must return 404 (not stale 304).
+    const delRes = await callReplays(env, `/replays/${id}`, {
+      method: 'DELETE',
+      headers: { 'X-Delete-Token': deleteToken },
+    });
+    expect(delRes?.status).toBe(200);
+    for (const inm of [expectedEtag, `W/${expectedEtag}`, '*']) {
+      expect(
+        (await callReplays(env, `/replays/${id}`, { headers: { 'If-None-Match': inm } }))?.status,
+      ).toBe(404);
+      expect(
+        (
+          await callReplays(env, `/replays/${id}`, {
+            method: 'HEAD',
+            headers: { 'If-None-Match': inm },
+          })
+        )?.status,
+      ).toBe(404);
     }
   });
 
@@ -997,26 +1033,33 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
     }))!.json()) as { views: number };
     expect(normalGet.views).toBe(1);
 
-    // If-None-Match short-circuits to 304 without touching D1.
-    const batchSpy = vi.spyOn(env.STATS, 'batch');
-    try {
-      const hit304 = await callReplays(env, `/replays/${id}/raw`, {
-        headers: { 'If-None-Match': expectedRawEtag },
-      });
-      expect(hit304?.status).toBe(304);
-      expect(hit304?.headers.get('ETag')).toBe(expectedRawEtag);
-      expect(await hit304!.text()).toBe('');
-      expect(batchSpy).not.toHaveBeenCalled();
+    // If-None-Match checks existence via PK-only query and returns 304 without reading payload.
+    const rawSql: string[] = [];
+    const rawSpyEnv = {
+      STATS: {
+        prepare(sql: string) {
+          rawSql.push(sql);
+          return env.STATS.prepare(sql);
+        },
+        batch: (stmts: D1PreparedStatement[]) => env.STATS.batch(stmts),
+      } as unknown as D1Database,
+    };
+    const hit304 = await callReplays(rawSpyEnv, `/replays/${id}/raw`, {
+      headers: { 'If-None-Match': expectedRawEtag },
+    });
+    expect(hit304?.status).toBe(304);
+    expect(hit304?.headers.get('ETag')).toBe(expectedRawEtag);
+    expect(await hit304!.text()).toBe('');
 
-      const head304 = await callReplays(env, `/replays/${id}/raw`, {
-        method: 'HEAD',
-        headers: { 'If-None-Match': `W/${expectedRawEtag}` },
-      });
-      expect(head304?.status).toBe(304);
-      expect(batchSpy).not.toHaveBeenCalled();
-    } finally {
-      batchSpy.mockRestore();
-    }
+    const head304 = await callReplays(rawSpyEnv, `/replays/${id}/raw`, {
+      method: 'HEAD',
+      headers: { 'If-None-Match': `W/${expectedRawEtag}` },
+    });
+    expect(head304?.status).toBe(304);
+    expect(rawSql).toEqual([
+      'SELECT id FROM replays WHERE id = ?',
+      'SELECT id FROM replays WHERE id = ?',
+    ]);
 
     // Wildcard If-None-Match returns 304 for existing ID and 404 for unknown ID.
     expect(
@@ -1293,14 +1336,21 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
 
     // 2. Compact 'delta-v1' online replay with precomputed summary (frames: [], maxFaan 9).
     vi.setSystemTime(25_010_000);
+    const validCompactStream = encodeFrameDeltas([
+      emptyState(DEFAULT_RULES),
+      startHand(emptyState(DEFAULT_RULES), 12, 0).state,
+    ]);
     const compactPayload = {
       version: 1 as const,
       title: 'Compact Delta Online',
       encoding: 'delta-v1' as const,
       summary: { handsCount: 4, maxFaan: 9, mode: 'online' as const },
       compactFrames: {
-        base: { seq: 0, ts: 0, state: { phase: 'playing' }, events: [] },
-        deltas: [{ seq: 1, ts: 500, patch: { phase: 'resolved' } }],
+        stream: validCompactStream,
+        meta: [
+          { seq: 0, ts: 0, events: [] },
+          { seq: 1, ts: 500, events: [] },
+        ],
       },
       record: {
         header: {
@@ -1324,7 +1374,7 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
     expect(deltaOnlineRes?.status).toBe(201);
     const { id: deltaOnlineId } = (await deltaOnlineRes!.json()) as { id: string };
 
-    // 3. Compact 'delta-v1' solo replay with array compactFrames and summary (maxFaan 3).
+    // 3. Compact 'delta-v1' solo replay with bare CompactFrameStream and summary (maxFaan 3).
     vi.setSystemTime(25_020_000);
     const deltaSoloRes = await callReplays(env, '/replays', {
       method: 'POST',
@@ -1334,10 +1384,7 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
         title: 'Compact Delta Solo',
         encoding: 'delta-v1',
         summary: { handsCount: 2, maxFaan: 3, mode: 'solo' },
-        compactFrames: [
-          { seq: 0, op: 'base' },
-          { seq: 1, op: 'delta' },
-        ],
+        compactFrames: validCompactStream,
         record: {
           header: {
             matchCode: 'DLTA2',
@@ -1365,7 +1412,7 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
         version: 1,
         title: 'Compact Delta LAN No Summary',
         encoding: 'delta-v1',
-        compactFrames: { base: { seq: 0 } },
+        compactFrames: { v: 1, base: null, deltas: [] },
         record: {
           header: {
             matchCode: 'DLTA3',
@@ -2350,9 +2397,13 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
       summary: { handsCount: 2, maxFaan: 7, mode: 'online' },
     });
     expect(fullMeta.byteLength).toBeGreaterThan(0);
-    expect(executedSql).toHaveLength(1);
-    expect(executedSql[0]).not.toMatch(/\bUPDATE\b/i);
-    expect(executedSql[0]).not.toMatch(/SELECT[\s\S]*,\s*payload\b/i);
+    // Pre-0006 schema tries materialized columns first, then falls back cleanly to json_extract.
+    expect(executedSql.length).toBeGreaterThanOrEqual(1);
+    expect(executedSql.length).toBeLessThanOrEqual(2);
+    for (const sql of executedSql) {
+      expect(sql).not.toMatch(/\bUPDATE\b/i);
+      expect(sql).not.toMatch(/SELECT[\s\S]*,\s*payload\b/i);
+    }
 
     // 2. GET & HEAD /replays/:id/meta for delta-v1 replay (views remain 0 across repeated meta calls).
     const deltaMetaRes = await callReplays(env, `/replays/${deltaId}/meta`);
@@ -2491,5 +2542,437 @@ describe('cloud replays API (POST /replays, GET /replays/:id)', () => {
     });
     expect(updated304?.status).toBe(304);
     expect(updated304?.headers.get('ETag')).toBe(updatedEtag);
+  });
+
+  it('returns 404 (not stale 304) on /replays/:id/raw after deletion and rate-limits replay read endpoints per IP', async () => {
+    const postRes = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.250' },
+      body: JSON.stringify(sampleReplayEnvelope({ title: 'Raw Delete ETag' })),
+    });
+    expect(postRes?.status).toBe(201);
+    const { id, deleteToken } = (await postRes!.json()) as { id: string; deleteToken: string };
+    const rawTag = replayRawEtag(id);
+    expect(
+      (await callReplays(env, `/replays/${id}/raw`, { headers: { 'If-None-Match': rawTag } }))
+        ?.status,
+    ).toBe(304);
+
+    expect(
+      (
+        await callReplays(env, `/replays/${id}`, {
+          method: 'DELETE',
+          headers: { 'X-Delete-Token': deleteToken },
+        })
+      )?.status,
+    ).toBe(200);
+    for (const method of ['GET', 'HEAD'] as const) {
+      expect(
+        (
+          await callReplays(env, `/replays/${id}/raw`, {
+            method,
+            headers: { 'If-None-Match': rawTag },
+          })
+        )?.status,
+      ).toBe(404);
+    }
+
+    // Shared per-IP read limiter across GET/HEAD /replays/:id, /raw, and /meta.
+    resetReplayReadRateLimits();
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const ipHeaders = { 'CF-Connecting-IP': '203.0.113.188' };
+      const endpoints = [
+        { path: `/replays/${id}`, method: 'HEAD' },
+        { path: `/replays/${id}/raw`, method: 'HEAD' },
+        { path: `/replays/${id}/meta`, method: 'GET' },
+      ] as const;
+      for (let i = 0; i < REPLAY_READ_LIMIT_PER_MIN; i++) {
+        const ep = endpoints[i % endpoints.length]!;
+        const r = await callReplays(env, ep.path, { method: ep.method, headers: ipHeaders });
+        expect(r?.status).toBe(404);
+      }
+
+      const limitedGet = await callReplays(env, `/replays/${id}/meta`, { headers: ipHeaders });
+      expect(limitedGet?.status).toBe(429);
+      expect(Number(limitedGet?.headers.get('Retry-After'))).toBeGreaterThanOrEqual(1);
+      expect(await limitedGet?.json()).toEqual({ error: 'too many replay read requests' });
+
+      const limitedHead = await callReplays(env, `/replays/${id}/raw`, {
+        method: 'HEAD',
+        headers: ipHeaders,
+      });
+      expect(limitedHead?.status).toBe(429);
+      expect(await limitedHead?.text()).toBe('');
+
+      // Independent IP is unaffected, and resetReplayReadRateLimits() restores the blocked IP.
+      expect(
+        (
+          await callReplays(env, `/replays/${id}/meta`, {
+            headers: { 'CF-Connecting-IP': '203.0.113.189' },
+          })
+        )?.status,
+      ).toBe(404);
+
+      resetReplayReadRateLimits();
+      expect((await callReplays(env, `/replays/${id}/meta`, { headers: ipHeaders }))?.status).toBe(
+        404,
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('hardens uploads against spoofed faan/handsPlayed, >32 frame events, and unrecognized delta-v1 compactFrames shapes', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(60_000_000);
+    const baseRecord = sampleReplayEnvelope().record;
+
+    // 1. Reject spoofed handsPlayed > 10_000 and summary bounds > caps with 400.
+    const spoofedHands = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.251' },
+      body: JSON.stringify({
+        version: 1,
+        record: {
+          ...baseRecord,
+          header: { ...baseRecord.header, handsPlayed: 999_999 },
+        },
+      }),
+    });
+    expect(spoofedHands?.status).toBe(400);
+
+    const spoofedSummary = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.252' },
+      body: JSON.stringify({
+        version: 1,
+        summary: { handsCount: 1, maxFaan: 999_999, mode: 'online' },
+        record: baseRecord,
+      }),
+    });
+    expect(spoofedSummary?.status).toBe(400);
+
+    // 2. Reject > 32 events in a single frame, frameMeta item, or compactFrames.meta item with 400.
+    const tooManyEvents = Array.from({ length: 33 }, (_, i) => ({ t: 'note', i }));
+    const frameEventsRes = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.253' },
+      body: JSON.stringify({
+        version: 1,
+        record: {
+          ...baseRecord,
+          frames: [{ seq: 0, ts: 0, state: { phase: 'playing' }, events: tooManyEvents }],
+        },
+      }),
+    });
+    expect(frameEventsRes?.status).toBe(400);
+
+    const validStream = encodeFrameDeltas([emptyState(DEFAULT_RULES)]);
+    const frameMetaEventsRes = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.254' },
+      body: JSON.stringify({
+        version: 1,
+        encoding: 'delta-v1',
+        compactFrames: validStream,
+        record: {
+          ...baseRecord,
+          frames: [],
+          frameMeta: [{ seq: 0, ts: 0, events: tooManyEvents }],
+        },
+      }),
+    });
+    expect(frameMetaEventsRes?.status).toBe(400);
+
+    const wrappedMetaEventsRes = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '198.51.100.255' },
+      body: JSON.stringify({
+        version: 1,
+        encoding: 'delta-v1',
+        compactFrames: {
+          stream: validStream,
+          meta: [{ seq: 0, ts: 0, events: tooManyEvents }],
+        },
+        record: { ...baseRecord, frames: [] },
+      }),
+    });
+    expect(wrappedMetaEventsRes?.status).toBe(400);
+
+    // 3. Reject unrecognized compactFrames shapes on encoding: 'delta-v1' with 400.
+    const badShapes: unknown[] = [
+      { bogus: 1 },
+      [1],
+      { base: { seq: 0 } },
+      { v: 2, gz: '' },
+      { v: 2, gz: '   ' },
+      { v: 2, gz: 'abc', extra: 1 },
+      { v: 1, base: {}, deltas: [], extra: 1 },
+      { stream: validStream, extra: 1 },
+    ];
+    for (const [idx, compactFrames] of badShapes.entries()) {
+      const res = await callReplays(env, '/replays', {
+        method: 'POST',
+        headers: { 'CF-Connecting-IP': `203.0.113.${10 + idx}` },
+        body: JSON.stringify({
+          version: 1,
+          encoding: 'delta-v1',
+          compactFrames,
+          record: { ...baseRecord, frames: [] },
+        }),
+      });
+      expect(res?.status, `expected 400 for ${JSON.stringify(compactFrames)}`).toBe(400);
+      const errBody = (await res!.json()) as { error: string };
+      expect(errBody.error).toContain('compactFrames');
+    }
+
+    // 4. Spoofed frame faan (999999 / MAX_SAFE_INTEGER) and negative/overflowed legacy rows
+    //    must clamp to [0, 100] (faan) and [0, 10_000] (handsCount) on both pre-0006 and 0006 DBs.
+    vi.setSystemTime(60_010_000);
+    const spoofedFrameUpload = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '203.0.113.50' },
+      body: JSON.stringify({
+        version: 1,
+        title: 'Spoofed Frame Faan',
+        record: {
+          ...baseRecord,
+          header: { ...baseRecord.header, handsPlayed: 3 },
+          frames: [
+            {
+              seq: 0,
+              ts: 0,
+              state: { phase: 'resolved', lastResult: { kind: 'win', faan: 999_999 } },
+              events: [{ t: 'won', faan: 9_007_199_254_740_991 }],
+            },
+          ],
+        },
+      }),
+    });
+    expect(spoofedFrameUpload?.status).toBe(201);
+    const { id: spoofedId } = (await spoofedFrameUpload!.json()) as { id: string };
+
+    // Newer legitimate 100-faan replay MUST rank ahead of the older spoofed replay under ?sort=faan!
+    vi.setSystemTime(60_020_000);
+    const legitMaxUpload = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '203.0.113.51' },
+      body: JSON.stringify({
+        version: 1,
+        title: 'Legit Hundred Faan',
+        record: {
+          ...baseRecord,
+          header: { ...baseRecord.header, handsPlayed: 10 },
+          frames: [
+            {
+              seq: 0,
+              ts: 0,
+              state: { phase: 'resolved', lastResult: { kind: 'win', faan: 100 } },
+              events: [{ t: 'won', faan: 100 }],
+            },
+          ],
+        },
+      }),
+    });
+    expect(legitMaxUpload?.status).toBe(201);
+    const { id: legitMaxId } = (await legitMaxUpload!.json()) as { id: string };
+
+    // Legacy row seeded directly with spoofed handsPlayed & negative faan.
+    const legacySpoofPayload = JSON.stringify({
+      version: 1,
+      record: {
+        ...baseRecord,
+        header: { ...baseRecord.header, handsPlayed: 9_007_199_254_740_991 },
+        frames: [
+          {
+            seq: 0,
+            ts: 0,
+            state: { phase: 'resolved', lastResult: { kind: 'win', faan: -5 } },
+            events: [],
+          },
+        ],
+      },
+    });
+    sqlite
+      .prepare(
+        'INSERT INTO replays (id, created_at, size_bytes, title, payload, views) VALUES (?, ?, ?, ?, ?, 0)',
+      )
+      .all(
+        'LegacySpf1',
+        60_005_000,
+        Buffer.byteLength(legacySpoofPayload, 'utf8'),
+        'Legacy',
+        legacySpoofPayload,
+      );
+
+    const pre0006List = cloudReplayListResponseSchema.parse(
+      await (await callReplays(env, '/replays?sort=faan'))!.json(),
+    );
+    expect(pre0006List.replays.map((r) => r.id)).toEqual([legitMaxId, spoofedId, 'LegacySpf1']);
+    expect(pre0006List.replays[0]).toMatchObject({ maxFaan: 100, handsCount: 10 });
+    expect(pre0006List.replays[1]).toMatchObject({ maxFaan: 100, handsCount: 3 });
+    expect(pre0006List.replays[2]).toMatchObject({ maxFaan: 0, handsCount: 10_000 });
+
+    const pre0006Meta = cloudReplayMetaResponseSchema.parse(
+      await (await callReplays(env, `/replays/${spoofedId}/meta`))!.json(),
+    );
+    expect(pre0006Meta.summary).toEqual({ handsCount: 3, maxFaan: 100, mode: 'online' });
+
+    // Verify migrated 0006 DB clamps both new inserts and pre-existing unclamped rows on read & sort.
+    const migratedSqlite = new DatabaseSync(':memory:') as SqliteDb;
+    try {
+      migratedSqlite.exec(SCHEMA_SQL);
+      migratedSqlite.exec(DELETE_TOKEN_MIGRATION_SQL);
+      migratedSqlite.exec(LIST_COLUMNS_MIGRATION_SQL);
+      const migratedEnv = { STATS: createD1Adapter(migratedSqlite) };
+
+      vi.setSystemTime(70_000_000);
+      const migSpoof = await callReplays(migratedEnv, '/replays', {
+        method: 'POST',
+        headers: { 'CF-Connecting-IP': '203.0.113.60' },
+        body: JSON.stringify({
+          version: 1,
+          title: 'Migrated Spoofed',
+          record: {
+            ...baseRecord,
+            frames: [
+              {
+                seq: 0,
+                ts: 0,
+                state: { phase: 'resolved', lastResult: { kind: 'win', faan: 999_999 } },
+                events: [{ t: 'won', faan: 999_999 }],
+              },
+            ],
+          },
+        }),
+      });
+      expect(migSpoof?.status).toBe(201);
+      const { id: migSpoofId } = (await migSpoof!.json()) as { id: string };
+      const storedRow = migratedSqlite
+        .prepare('SELECT hands_count, max_faan FROM replays WHERE id = ?')
+        .all(migSpoofId)[0] as { hands_count: number; max_faan: number };
+      expect(storedRow).toEqual({ hands_count: 2, max_faan: 100 });
+
+      // Simulate an older pre-fix 0006 row with unclamped materialized columns.
+      migratedSqlite
+        .prepare(
+          'INSERT INTO replays (id, created_at, size_bytes, title, payload, views, hands_count, max_faan, mode) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)',
+        )
+        .all('PreFix0006', 69_000_000, 2, 'PreFix Row', '{}', 999_999, 999_999, 'online');
+
+      const migList = cloudReplayListResponseSchema.parse(
+        await (await callReplays(migratedEnv, '/replays?sort=faan'))!.json(),
+      );
+      expect(migList.replays.map((r) => r.id)).toEqual([migSpoofId, 'PreFix0006']);
+      expect(migList.replays[0]).toMatchObject({ maxFaan: 100, handsCount: 2 });
+      expect(migList.replays[1]).toMatchObject({ maxFaan: 100, handsCount: 10_000 });
+    } finally {
+      migratedSqlite.close();
+    }
+  });
+
+  it('does not misclassify full replays with spoofed "encoding":"delta-v1" in header fields across GET, HEAD, /raw, and /meta', async () => {
+    const baseRecord = sampleReplayEnvelope().record;
+    const spoofedImplicit = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '203.0.113.70' },
+      body: JSON.stringify({
+        version: 1,
+        title: 'Spoofed Implicit Full',
+        record: {
+          ...baseRecord,
+          header: {
+            encoding: 'delta-v1',
+            ...baseRecord.header,
+            localDisplayName: '{"encoding":"delta-v1"}',
+          },
+        },
+      }),
+    });
+    expect(spoofedImplicit?.status).toBe(201);
+    const { id: spoofedImplicitId } = (await spoofedImplicit!.json()) as { id: string };
+
+    // Confirm the stored serialized payload preserves `"encoding":"delta-v1"` inside `record.header`.
+    const storedRow = sqlite
+      .prepare('SELECT payload FROM replays WHERE id = ?')
+      .all(spoofedImplicitId)[0] as { payload: string };
+    expect(storedRow.payload).toContain('"encoding":"delta-v1"');
+
+    // Also test a legacy/direct row where `"encoding":"delta-v1"` sits inside bytes 1..72 of `record.header`.
+    const earlyHeaderPayload = JSON.stringify({
+      version: 1,
+      record: {
+        header: { encoding: 'delta-v1', matchCode: 'ONLINE', joinKind: 'online' },
+        frames: [],
+        bookmarks: [],
+      },
+    });
+    expect(earlyHeaderPayload.slice(0, 72)).toContain('"encoding":"delta-v1"');
+    sqlite
+      .prepare(
+        'INSERT INTO replays (id, created_at, size_bytes, title, payload, views) VALUES (?, ?, ?, ?, ?, 0)',
+      )
+      .all(
+        'HeaderSpf1',
+        Date.now(),
+        Buffer.byteLength(earlyHeaderPayload, 'utf8'),
+        'Early Header Spoof',
+        earlyHeaderPayload,
+      );
+
+    const spoofedExplicit = await callReplays(env, '/replays', {
+      method: 'POST',
+      headers: { 'CF-Connecting-IP': '203.0.113.71' },
+      body: JSON.stringify({
+        version: 1,
+        encoding: 'full',
+        title: 'Spoofed Explicit Full',
+        record: {
+          ...baseRecord,
+          header: { encoding: 'delta-v1', ...baseRecord.header },
+        },
+      }),
+    });
+    expect(spoofedExplicit?.status).toBe(201);
+    const { id: spoofedExplicitId } = (await spoofedExplicit!.json()) as { id: string };
+
+    // Decoy prefix where byte 35 is `0` rather than `,` or `}`.
+    sqlite
+      .prepare(
+        'INSERT INTO replays (id, created_at, size_bytes, title, payload, views) VALUES (?, ?, ?, ?, ?, 0)',
+      )
+      .all(
+        'PrefixDec1',
+        Date.now(),
+        50,
+        'Decoy',
+        '{"version":1,"encoding":"delta-v10","record":{}}',
+      );
+
+    for (const id of [spoofedImplicitId, spoofedExplicitId, 'HeaderSpf1']) {
+      for (const path of [`/replays/${id}`, `/replays/${id}/raw`, `/replays/${id}/meta`]) {
+        for (const method of ['GET', 'HEAD'] as const) {
+          const res = await callReplays(env, path, { method });
+          expect(res?.status, `${method} ${path}`).toBe(200);
+          expect(res?.headers.get('X-Replay-Encoding'), `${method} ${path}`).toBe('full');
+          if (method === 'GET' && path.endsWith('/meta')) {
+            const meta = cloudReplayMetaResponseSchema.parse(await res!.json());
+            expect(meta.encoding).toBe('full');
+          } else if (method === 'GET' && path === `/replays/${id}`) {
+            const body = (await res!.json()) as { payload: { encoding?: string } };
+            expect(body.payload.encoding ?? 'full').toBe('full');
+          }
+        }
+      }
+    }
+
+    const decoyHead = await callReplays(env, '/replays/PrefixDec1', { method: 'HEAD' });
+    expect(decoyHead?.status).toBe(200);
+    expect(decoyHead?.headers.get('X-Replay-Encoding')).toBe('full');
+    const decoyMeta = cloudReplayMetaResponseSchema.parse(
+      await (await callReplays(env, '/replays/PrefixDec1/meta'))!.json(),
+    );
+    expect(decoyMeta.encoding).toBe('full');
   });
 });

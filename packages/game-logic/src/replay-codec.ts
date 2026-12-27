@@ -156,6 +156,10 @@ export type CompactFrameStreamValidationResult =
   | { ok: true; stream: CompactFrameStream }
   | { ok: false; error: string };
 
+export type CompactFrameStreamDecodeResult =
+  | { ok: true; states: GameState[] }
+  | { ok: false; error: string };
+
 export const MAX_COMPACT_STREAM_FRAMES = 5_000;
 
 /** A seat holds at most four melds, and a kong is the largest of them. */
@@ -1234,13 +1238,7 @@ function* iterateFrames(stream: CompactFrameStream): Generator<GameState, void> 
   }
 }
 
-/**
- * Non-throwing validator for untrusted JSON `CompactFrameStream` payloads.
- * Verifies codec version, frame-count cap, prototype-pollution safety, base
- * state structure, tile codes, seat bounds, and every sequential delta patch
- * without throwing raw exceptions.
- */
-export function validateCompactFrameStream(
+function validateStreamEnvelope(
   raw: unknown,
   options?: { maxFrames?: number },
 ): CompactFrameStreamValidationResult {
@@ -1271,10 +1269,50 @@ export function validateCompactFrameStream(
       error: `compact frame stream exceeds maximum frame count (${frameCount} > ${maxFrames})`,
     };
   }
+  return { ok: true, stream: candidate as CompactFrameStream };
+}
+
+/**
+ * Non-throwing validator for untrusted JSON `CompactFrameStream` payloads.
+ * Verifies codec version, frame-count cap, prototype-pollution safety, base
+ * state structure, tile codes, seat bounds, and every sequential delta patch
+ * without throwing raw exceptions or retaining decoded frames in memory.
+ */
+export function validateCompactFrameStream(
+  raw: unknown,
+  options?: { maxFrames?: number },
+): CompactFrameStreamValidationResult {
+  const envelope = validateStreamEnvelope(raw, options);
+  if (!envelope.ok) return envelope;
 
   try {
-    for (const _frame of iterateFrames(candidate as CompactFrameStream));
-    return { ok: true, stream: candidate as CompactFrameStream };
+    for (const _frame of iterateFrames(envelope.stream));
+    return { ok: true, stream: envelope.stream };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return { ok: false, error: message };
+  }
+}
+
+/**
+ * Single-pass non-throwing validator + decoder for untrusted JSON
+ * `CompactFrameStream` payloads. Performs every check of
+ * `validateCompactFrameStream` while collecting each decoded `GameState` in
+ * one pass, avoiding a redundant second decode.
+ */
+export function decodeValidatedCompactFrameStream(
+  raw: unknown,
+  options?: { maxFrames?: number },
+): CompactFrameStreamDecodeResult {
+  const envelope = validateStreamEnvelope(raw, options);
+  if (!envelope.ok) return envelope;
+
+  try {
+    const states: GameState[] = [];
+    for (const frame of iterateFrames(envelope.stream)) {
+      states.push(frame);
+    }
+    return { ok: true, states };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return { ok: false, error: message };

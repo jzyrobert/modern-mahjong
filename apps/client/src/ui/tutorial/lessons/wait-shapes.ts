@@ -27,16 +27,20 @@ import { LESSON_COMPLETE } from './_shared';
  *   2. discard the tail honor (auto-advance on first own discard);
  *      after the discard the 13-tile hand is shanten-0 kanchan,
  *      `waitTiles` returns [7s], and `<ReadyHandBadge>` mounts.
- *   3. kanchan caption — the hand the user just produced by discarding
+ *   3. watch caption — wait for all three bots to finish their turns
+ *      (`phase === 'turn' && turn === 0 && !hasDrawn`) so production
+ *      3 s bot pacing cannot emit late deltas that overwrite the
+ *      staged hands in steps 4–7.
+ *   4. kanchan caption — the hand the user just produced by discarding
  *      W is the kanchan example. No `setupBeforeStep` here; the
  *      lesson's `prepareState` already set up the right shape.
- *   4. ryanmen caption — `setupBeforeStep` swaps in a new 13-tile
+ *   5. ryanmen caption — `setupBeforeStep` swaps in a new 13-tile
  *      shanten-0 hand whose waits are 6p / 9p (two-sided run on 7p-8p).
- *   5. shanpon caption — swap to a hand with two pairs (9m-9m + 5p-5p)
+ *   6. shanpon caption — swap to a hand with two pairs (9m-9m + 5p-5p)
  *      plus three complete melds; waits = 9m or 5p.
- *   6. tanki caption — swap to a hand with four complete melds plus a
+ *   7. tanki caption — swap to a hand with four complete melds plus a
  *      lone 5s; wait = 5s.
- *   7. lesson-complete dismissal (R14 — strategy lesson ends without
+ *   8. lesson-complete dismissal (R14 — strategy lesson ends without
  *      driving the engine to a terminal state).
  *
  * CTA convention chosen: every read-and-advance step **omits**
@@ -48,12 +52,13 @@ import { LESSON_COMPLETE } from './_shared';
  * Safety invariant (per U1 Approach): `setupBeforeStep` updates the
  * React mirror of engine state via `useGame.setState`, NOT the
  * authoritative state owned by the solo transport. Safe here because
- * no engine emit fires between step entry and step exit for the four
- * shape captions: the tutorial forces bots passive
- * (`__MAHJONG_TUTORIAL_FORCE_PASS__`), `turnTimeoutMs: 0` disables
- * auto-discard re-emits, and the lesson never reaches a bot's claim
- * window. The staged hand therefore persists visually until the user
- * taps Got it / leaves the lesson.
+ * the `watch` step waits until all three bots finish their turns and
+ * play returns to seat 0 (`phase === 'turn' && turn === 0 && !hasDrawn`),
+ * so no engine emit fires between step entry and step exit for the four
+ * shape captions (`__MAHJONG_TUTORIAL_FORCE_PASS__` keeps bots passive
+ * and `turnTimeoutMs: 0` disables auto-discard re-emits). The staged
+ * hand therefore persists visually until the user taps Got it / leaves
+ * the lesson.
  *
  * The 14-tile dealer hand installed by `prepareState`:
  *   1m 2m 3m 4m 5m 6m 1p 2p 3p 5s 5s 6s 8s + W (west wind)
@@ -218,6 +223,28 @@ export const waitShapesLesson: Lesson = {
       completedWhen: (state) => (state.discards[0]?.length ?? 0) >= 1,
     },
     {
+      id: 'watch',
+      caption: {
+        title: {
+          en: 'Watch the bots play',
+          'zh-HK': '看電腦打牌',
+          'zh-Hans': '看电脑打牌',
+        },
+        body: {
+          en: "The other seats take their turns while your hand sits ready on 7-sou. Once play loops back to you, we'll look at each of the four classic wait shapes.",
+          'zh-HK':
+            '電腦輪流打牌，你手上已經叫糊等七索。等他們打完一圈輪回你，我們再逐一看四種叫糊型態。',
+          'zh-Hans':
+            '电脑轮流打牌，你手里已经听牌等七索。等他们打完一圈轮回你，我们再逐个看四种听牌形态。',
+        },
+      },
+      targetId: 'shared-discards',
+      // Wait for all three bots to finish their turns before staging
+      // wait shapes so production 3 s bot pacing cannot emit a late
+      // delta that overwrites `setupBeforeStep`.
+      completedWhen: (state) => state.phase === 'turn' && state.turn === 0 && !state.hasDrawn,
+    },
+    {
       id: 'kanchan',
       caption: {
         title: {
@@ -322,21 +349,31 @@ export const waitShapesLesson: Lesson = {
  * Approach: build a `targetIds` multiset (using `tileId` keys),
  * walk seat 0's current hand and either keep tiles that are needed or
  * mark them as surplus. The donor pool is the other three hands +
- * wall + deadWall, scanned in that order. Throws if a required tile
- * cannot be found — that would indicate a target-hand typo (e.g.
- * asking for 5 copies of one face). When `target.length` matches the
- * current seat-0 hand length the surplus / deficit counts balance
- * exactly; when they differ (we don't currently use mismatched
- * lengths, but the helper allows it), surplus tiles are returned to
- * the donor pool and any shortfall is taken without backfill.
+ * wall + deadWall + bot discards (`discards[1..3]`), scanned in that
+ * order. Including bot discards ensures `setupBeforeStep` never throws
+ * if a bot discarded a needed `tileId` during the `watch` cycle, while
+ * swapping with `surplus` preserves every seat's discard count. Throws
+ * if a required tile cannot be found — that would indicate a
+ * target-hand typo (e.g. asking for 5 copies of one face). When
+ * `target.length` matches the current seat-0 hand length the surplus /
+ * deficit counts balance exactly; when they differ (we don't currently
+ * use mismatched lengths, but the helper allows it), surplus tiles are
+ * returned to the donor pool and any shortfall is taken without backfill.
  */
-function installSeat0Hand(state: GameState, target: readonly Tile[]): GameState {
+export function installSeat0Hand(state: GameState, target: readonly Tile[]): GameState {
   const hands: Record<Seat, Tile[]> = {
     0: [...state.hands[0]],
     1: [...state.hands[1]],
     2: [...state.hands[2]],
     3: [...state.hands[3]],
   };
+  const discards: Record<Seat, Tile[]> = {
+    0: [...state.discards[0]],
+    1: [...state.discards[1]],
+    2: [...state.discards[2]],
+    3: [...state.discards[3]],
+  };
+  let lastDiscard = state.lastDiscard;
   const wall = [...state.wall];
   const deadWall = [...state.deadWall];
 
@@ -364,26 +401,45 @@ function installSeat0Hand(state: GameState, target: readonly Tile[]): GameState 
   }
 
   // Pass 2: for each still-needed tile, find one in the donor pool
-  // (other hands → wall → deadWall) and pull it. Replace the donor
-  // slot with one of `surplus` (so the donor location keeps its
-  // count) until surplus is exhausted, then splice the donor slot
-  // when no surplus is left. This works for both equal-length
-  // replacements (full swap, no net change in counts anywhere) and
-  // shrink/grow replacements (surplus drains first, then we splice).
+  // (other hands → wall → deadWall → bot discards) and pull it.
+  // Replace the donor slot with one of `surplus` (so the donor
+  // location keeps its count) until surplus is exhausted, then splice
+  // the donor slot when no surplus is left. This works for both
+  // equal-length replacements (full swap, no net change in counts
+  // anywhere) and shrink/grow replacements (surplus drains first,
+  // then we splice).
   const acquired: Tile[] = [];
-  const donorBuckets: Array<Tile[]> = [hands[1], hands[2], hands[3], wall, deadWall];
+  const donorBuckets: Array<{ tiles: Tile[]; discardSeat?: Seat }> = [
+    { tiles: hands[1] },
+    { tiles: hands[2] },
+    { tiles: hands[3] },
+    { tiles: wall },
+    { tiles: deadWall },
+    { tiles: discards[1], discardSeat: 1 },
+    { tiles: discards[2], discardSeat: 2 },
+    { tiles: discards[3], discardSeat: 3 },
+  ];
   for (const [id, count] of need) {
     for (let k = 0; k < count; k++) {
       let found = false;
       for (const bucket of donorBuckets) {
-        for (let i = 0; i < bucket.length; i++) {
-          if (tileId(bucket[i]!) === id) {
-            acquired.push(bucket[i]!);
+        const { tiles, discardSeat } = bucket;
+        for (let i = 0; i < tiles.length; i++) {
+          if (tileId(tiles[i]!) === id) {
+            acquired.push(tiles[i]!);
             const replacement = surplus.pop();
             if (replacement) {
-              bucket[i] = replacement;
+              tiles[i] = replacement;
+              if (
+                discardSeat !== undefined &&
+                lastDiscard &&
+                lastDiscard.from === discardSeat &&
+                tileId(lastDiscard.tile) === id
+              ) {
+                lastDiscard = { ...lastDiscard, tile: replacement };
+              }
             } else {
-              bucket.splice(i, 1);
+              tiles.splice(i, 1);
             }
             found = true;
             break;
@@ -414,6 +470,8 @@ function installSeat0Hand(state: GameState, target: readonly Tile[]): GameState 
   return {
     ...state,
     hands,
+    discards,
+    ...(lastDiscard !== state.lastDiscard ? { lastDiscard } : {}),
     wall,
     deadWall,
   };

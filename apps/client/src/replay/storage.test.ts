@@ -5,6 +5,7 @@ import { summariseReplays } from '../ui/menu/replaySubtitle';
 import { summarise } from '../ui/replay/summary';
 import { filterReplayHeaders } from './filter';
 import { buildReplayFixture } from './fixture';
+import { listHeaders as listHeadersFromHeaders } from './headers';
 import {
   approximateStorageBytes,
   clearAll,
@@ -71,6 +72,8 @@ describe('replay storage', () => {
     saveRecord(makeRecord({ id: 'c' }), 50);
     const headers = listHeaders();
     expect(headers.map((h) => h.id)).toEqual(['c', 'b', 'a']);
+    expect(listHeadersFromHeaders).toBe(listHeaders);
+    expect(listHeadersFromHeaders().map((h) => h.id)).toEqual(['c', 'b', 'a']);
   });
 
   it('updates an existing record in place without duplicating the header entry', () => {
@@ -134,14 +137,22 @@ describe('replay storage', () => {
     expect(loadRecord('v2')).toBeNull();
   });
 
-  it('listHeaders recovers from a malformed index', () => {
+  it('listHeaders recovers from a malformed index and skips reserved ids', () => {
     localStorage.setItem('mj.replay.v1.index', '{not json');
-    expect(listHeaders()).toEqual([]);
+    expect(listHeadersFromHeaders()).toEqual([]);
     localStorage.setItem(
       'mj.replay.v1.index',
       JSON.stringify({ version: 99, headers: [{ id: 'x' }] }),
     );
-    expect(listHeaders()).toEqual([]);
+    expect(listHeadersFromHeaders()).toEqual([]);
+    localStorage.setItem(
+      'mj.replay.v1.index',
+      JSON.stringify({
+        version: 1,
+        headers: [{ id: 'index' }, { id: 'reserve' }, { id: 'open' }, { id: 'ok' }],
+      }),
+    );
+    expect(listHeadersFromHeaders().map((h) => h.id)).toEqual(['ok']);
   });
 
   it('reads legacy uncompressed JSON envelopes transparently', () => {
@@ -288,12 +299,27 @@ describe('replay storage', () => {
       expect(loadRecord(id)).toBeNull();
     });
 
-    it.each(['index', 'reserve'])('keeps the library when a replay is called "%s"', (id) => {
-      saveRecord(makeRecord({ id: 'mine' }), 50);
-      save({ ...makeRecord().header, id });
-      expect(listHeaders().map((h) => h.id)).toEqual(['mine']);
-      expect(loadRecord('mine')).not.toBeNull();
-    });
+    it.each(['index', 'reserve', 'open'])(
+      'rejects reserved storage id "%s" without clobbering internal keys or the library',
+      (id) => {
+        saveRecord(makeRecord({ id: 'mine' }), 50);
+        localStorage.setItem('mj.replay.v1.open', 'mine');
+        const indexBefore = localStorage.getItem('mj.replay.v1.index');
+
+        expect(save({ ...makeRecord().header, id })).toBe(false);
+        expect(listHeaders().map((h) => h.id)).toEqual(['mine']);
+        expect(loadRecord('mine')).not.toBeNull();
+        expect(loadRecord(id)).toBeNull();
+        expect(localStorage.getItem('mj.replay.v1.index')).toBe(indexBefore);
+        expect(localStorage.getItem('mj.replay.v1.open')).toBe('mine');
+        expect(localStorage.getItem('mj.replay.v1.reserve')).toBeNull();
+
+        deleteRecord(id);
+        expect(localStorage.getItem('mj.replay.v1.index')).toBe(indexBefore);
+        expect(localStorage.getItem('mj.replay.v1.open')).toBe('mine');
+        expect(listHeaders().map((h) => h.id)).toEqual(['mine']);
+      },
+    );
   });
 
   it('round-trips the seeded four-hand fixture with substantial size savings', () => {

@@ -1,9 +1,9 @@
 import {
   type CompactFrameStream,
   type Event as EngineEvent,
-  decodeFrameDeltas,
+  SEATS,
+  decodeValidatedCompactFrameStream,
   encodeFrameDeltas,
-  validateCompactFrameStream,
 } from '@mahjong/game-logic';
 import {
   type CloudReplayCreateResponse,
@@ -16,12 +16,15 @@ import {
   REPLAY_MAX_BYTES,
   REPLAY_MAX_FRAMES,
   cloudReplayDeleteResponseSchema,
+  dropReplayPlayerIds,
+  hasDangerousObjectKeys,
   publicReplayHeader,
 } from '@mahjong/protocol';
 import type { ReplayMessages } from '../i18n/replay';
 import { shareOrigin } from '../net/origin';
 import { toHttpHost } from '../net/quick-match';
 import { saveReplayDeleteToken } from './deleteTokens';
+import { repairHeader } from './repairHeader';
 import type { ReplayFrame, ReplayJoinKind, ReplayRecord } from './types';
 import { unzipFrames, zipFrames } from './zippedFrames';
 
@@ -181,6 +184,61 @@ function isRecordObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+const DANGEROUS_TOP_LEVEL_KEYS: ReadonlySet<string> = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+]);
+
+const VALID_LEGACY_PHASES: ReadonlySet<string> = new Set([
+  'waiting',
+  'dealing',
+  'turn',
+  'awaitingClaims',
+  'resolved',
+]);
+
+function isValidLegacyFrame(value: unknown): value is ReplayFrame {
+  if (!isRecordObject(value)) return false;
+  if (typeof value.seq !== 'number' || !Number.isFinite(value.seq)) return false;
+  if (typeof value.ts !== 'number' || !Number.isFinite(value.ts)) return false;
+  if (!Array.isArray(value.events)) return false;
+  for (let i = 0; i < value.events.length; i++) {
+    const evt = value.events[i];
+    if (!isRecordObject(evt) || typeof evt.t !== 'string') return false;
+  }
+  const state = value.state;
+  if (!isRecordObject(state)) return false;
+  if (typeof state.phase !== 'string' || !VALID_LEGACY_PHASES.has(state.phase)) return false;
+  if (
+    !Array.isArray(state.wall) ||
+    !Array.isArray(state.deadWall) ||
+    !Array.isArray(state.discardOrder)
+  ) {
+    return false;
+  }
+  if (
+    !isRecordObject(state.hands) ||
+    !isRecordObject(state.melds) ||
+    !isRecordObject(state.discards) ||
+    !isRecordObject(state.scoreboard)
+  ) {
+    return false;
+  }
+  for (const seat of SEATS) {
+    if (
+      !Array.isArray(state.hands[seat]) ||
+      !Array.isArray(state.melds[seat]) ||
+      !Array.isArray(state.discards[seat])
+    ) {
+      return false;
+    }
+    const score = state.scoreboard[seat];
+    if (typeof score !== 'number' || !Number.isFinite(score)) return false;
+  }
+  return true;
+}
+
 export type CloudReplayDecodeResult =
   | { ok: true; record: ReplayRecord }
   | { ok: false; error: string };
@@ -188,13 +246,13 @@ export type CloudReplayDecodeResult =
 /** Most frames opened from a share link. A four-wind match with a 3-faan minimum has some 10,000. */
 export const MAX_SHARED_FRAMES = 20_000;
 
-/** Frame limit for the player's own files and library, which hold matches of any length. */
-export const UNLIMITED_FRAMES = Number.MAX_SAFE_INTEGER;
+/** Upper bound for local JSON imports and compact envelope validation to prevent OOM on hostile delta streams. */
+export const MAX_IMPORT_FRAMES = 50_000;
 
 /**
  * Transparently validate and decode either a `delta-v1` compact cloud replay
- * payload (via non-throwing `validateCompactFrameStream` before `decodeFrameDeltas`)
- * or a legacy `'full'` replay envelope back into a canonical `ReplayRecord`.
+ * payload (single-pass via `decodeValidatedCompactFrameStream`) or a legacy
+ * `'full'` replay envelope back into a canonical `ReplayRecord`.
  */
 export function decodeCloudReplayPayloadResult(
   payload: unknown,
@@ -203,17 +261,29 @@ export function decodeCloudReplayPayloadResult(
   if (!isRecordObject(payload)) {
     return { ok: false, error: 'Shared replay payload is malformed.' };
   }
+  for (const key of Object.keys(payload)) {
+    if (DANGEROUS_TOP_LEVEL_KEYS.has(key)) {
+      return { ok: false, error: 'Shared replay payload contains disallowed keys.' };
+    }
+  }
   const rawRecord = payload.record;
   if (!isRecordObject(rawRecord)) {
     return { ok: false, error: 'Shared replay payload is missing record data.' };
   }
-  const header = rawRecord.header as ReplayRecord['header'] | undefined;
+  const rawHeader = rawRecord.header;
   const bookmarks = rawRecord.bookmarks as ReplayRecord['bookmarks'] | undefined;
-  if (!header || !isRecordObject(header) || !Array.isArray(bookmarks)) {
+  if (!isRecordObject(rawHeader) || !Array.isArray(bookmarks)) {
     return { ok: false, error: 'Shared replay header or bookmarks are malformed.' };
   }
 
   if (payload.encoding === 'delta-v1') {
+    if (hasDangerousObjectKeys(rawRecord)) {
+      return { ok: false, error: 'Shared replay record contains disallowed keys.' };
+    }
+    const header = repairHeader(
+      dropReplayPlayerIds(rawHeader as unknown as ReplayRecord['header']),
+    );
+
     let compact: unknown;
     try {
       compact = unzipFrames(payload.compactFrames);
@@ -224,9 +294,9 @@ export function decodeCloudReplayPayloadResult(
       return { ok: false, error: 'Compact replay payload is missing frame stream data.' };
     }
     const streamCandidate = isRecordObject(compact.stream) ? compact.stream : compact;
-    const validated = validateCompactFrameStream(streamCandidate, { maxFrames });
-    if (!validated.ok) {
-      return { ok: false, error: `Compact replay stream is invalid: ${validated.error}` };
+    const decodedStream = decodeValidatedCompactFrameStream(streamCandidate, { maxFrames });
+    if (!decodedStream.ok) {
+      return { ok: false, error: `Compact replay stream is invalid: ${decodedStream.error}` };
     }
 
     const metaList = Array.isArray(compact.meta)
@@ -234,8 +304,11 @@ export function decodeCloudReplayPayloadResult(
       : Array.isArray(rawRecord.frameMeta)
         ? (rawRecord.frameMeta as CompactReplayFrameMeta[])
         : null;
+    if (metaList !== null && hasDangerousObjectKeys(metaList)) {
+      return { ok: false, error: 'Compact replay frame metadata contains disallowed keys.' };
+    }
 
-    const states = decodeFrameDeltas(validated.stream);
+    const { states } = decodedStream;
     if (states.length === 0) {
       return { ok: false, error: 'Compact replay stream contains no frames.' };
     }
@@ -246,8 +319,8 @@ export function decodeCloudReplayPayloadResult(
     const frames: ReplayFrame[] = states.map((state, idx) => {
       const m = metaList?.[idx];
       return {
-        seq: typeof m?.seq === 'number' ? m.seq : idx,
-        ts: typeof m?.ts === 'number' ? m.ts : idx * 1000,
+        seq: typeof m?.seq === 'number' && Number.isFinite(m.seq) ? m.seq : idx,
+        ts: typeof m?.ts === 'number' && Number.isFinite(m.ts) ? m.ts : idx * 1000,
         state,
         events: Array.isArray(m?.events) ? m.events : [],
       };
@@ -255,11 +328,26 @@ export function decodeCloudReplayPayloadResult(
     return { ok: true, record: { header, frames, bookmarks } };
   }
 
-  const frames = rawRecord.frames as ReplayRecord['frames'] | undefined;
-  if (!Array.isArray(frames) || frames.length === 0) {
+  if (hasDangerousObjectKeys(payload)) {
+    return { ok: false, error: 'Shared replay payload contains disallowed keys.' };
+  }
+  const rawFrames = rawRecord.frames;
+  if (!Array.isArray(rawFrames) || rawFrames.length === 0) {
     return { ok: false, error: 'Shared replay payload has no frames.' };
   }
-  return { ok: true, record: { header, frames, bookmarks } };
+  if (rawFrames.length > maxFrames) {
+    return {
+      ok: false,
+      error: `Shared replay exceeds maximum frame count (${rawFrames.length} > ${maxFrames}).`,
+    };
+  }
+  for (let i = 0; i < rawFrames.length; i++) {
+    if (!isValidLegacyFrame(rawFrames[i])) {
+      return { ok: false, error: `Shared replay frame ${i} is malformed.` };
+    }
+  }
+  const header = repairHeader(dropReplayPlayerIds(rawHeader as unknown as ReplayRecord['header']));
+  return { ok: true, record: { header, frames: rawFrames as ReplayFrame[], bookmarks } };
 }
 
 /**

@@ -1,4 +1,5 @@
 import { Pressable, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
 import { BACKOFF_MAX_RETRIES } from '../../net/reconnect-backoff';
 import type { TransportStatus } from '../../net/transport';
@@ -34,6 +35,7 @@ export function ConnectionBanner({
 }: ConnectionBannerProps) {
   const { t, m } = useI18n();
   const refusal = useRefusal();
+  const insets = useSafeAreaInsets();
   // During a retry, an open socket proves nothing until the match arrives on it.
   const connected = status === 'open' && reconnectAttempt === 0;
   if (isSolo || status === 'idle' || (connected && !refusal)) return null;
@@ -58,9 +60,9 @@ export function ConnectionBanner({
       pointerEvents="box-none"
       style={{
         position: 'absolute',
-        top: 10,
-        left: 12,
-        right: 12,
+        top: 10 + insets.top,
+        left: 12 + insets.left,
+        right: 12 + insets.right,
         alignItems: 'center',
         zIndex: 40,
       }}

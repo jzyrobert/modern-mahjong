@@ -1,4 +1,4 @@
-import { type ClaimTerms, type Locale, useI18n } from './index';
+import { type ClaimTerms, type Locale, resolveLocale, useI18n } from './index';
 
 /**
  * One text of a lesson in every language. A function where it names a claim
@@ -9,8 +9,9 @@ export type LessonText = Record<Locale, string | ((claims: ClaimTerms) => string
 /** Reads the texts of the lessons in the player's language. */
 export function useLessonText(): (text: LessonText) => string {
   const { locale, claims } = useI18n();
+  const safeLocale = resolveLocale(locale);
   return (text) => {
-    const copy = text[locale];
+    const copy = text[safeLocale] ?? text.en;
     return typeof copy === 'string' ? copy : copy(claims);
   };
 }
@@ -121,5 +122,5 @@ export const TUTORIAL_MESSAGES: Record<Locale, typeof EN> = {
 };
 
 export function useTutorialMessages(): typeof EN {
-  return TUTORIAL_MESSAGES[useI18n().locale];
+  return TUTORIAL_MESSAGES[resolveLocale(useI18n().locale)] ?? EN;
 }

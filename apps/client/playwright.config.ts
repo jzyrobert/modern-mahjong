@@ -21,26 +21,25 @@ const PW_PORT = process.env.PW_PORT ?? '4173';
  * shard 4 by default rather than disappearing.
  *
  * The 3D table suite is split into three balanced files
- * (`three-table-{gameplay,layout,zoom}.spec.ts`) so each shard lands
- * near ~466 s of test time (~3.9 m wall clock on CI):
- *   - `shard-1` (~555 s): `three-tutorial` (~271 s) + `three-settings` (~133 s) + `chinese-match` (~46 s) + fast lobby/claim + `wave45-features` + `wave13-features` + `wave17-features` + `wave19-features` + `wave22-features` specs
- *   - `shard-2` (~589 s): `three-table-gameplay` (~397 s) + `three-menu` (~64 s) + `three-replay` (~54 s) + `offline` (~25 s) + landscape replay shot + `wave6-features` + `wave1415-features` + `wave20-features` + `wave24-features`
- *   - `shard-3` (~570 s): `three-table-zoom` (~332 s) + `three-context` (~75 s) + screenshot/online/solo-match + `wave78-features` + `wave16-features` + `wave21-features` + `wave25-features` specs
- *   - `shard-4` (~640 s, catch-all): `three-table-layout` (~234 s) + `three-coaching-bar` (~145 s) + remaining fast tutorial/solo/online + `wave910-features` + `wave18-features` + `wave23-features` specs
+ * (`three-table-{gameplay,layout,zoom}.spec.ts`) so each shard runs near
+ * ~440–500 s on CI with 29–30 specs per shard:
+ *   - `shard-1` (29 specs): `three-tutorial` (~271 s) + `three-settings` (~133 s) + `chinese-match` (~46 s) + fast lobby/claim + `wave45`/`wave13`/`wave17`/`wave19`/`wave22`/`wave26`/`wave29`/`wave32`/`wave45-46` + `hermetic-lobby-summary`
+ *   - `shard-2` (30 specs): `three-table-gameplay` (~243 s) + `three-coaching-bar` (~80 s) + `three-menu` (~65 s) + `three-replay` (~70 s) + `offline` (~25 s) + landscape replay shot + `wave6`/`wave910`/`wave1415`/`wave18`/`wave20`/`wave23`/`wave24`/`wave27`/`wave30`/`wave34`/`wave35`/`wave36`/`wave37-38`/`wave39-42`/`wave43-44` + compact UI specs
+ *   - `shard-3` (30 specs): `three-table-zoom` (~332 s) + `three-context` (~75 s) + screenshot/online/solo-match/replay-phone + `wave78`/`wave16`/`wave21`/`wave25`/`wave28`/`wave31`
+ *   - `shard-4` (30 specs, catch-all): `three-table-layout` (~234 s) + remaining tutorial/solo/`learn-mahjong`/tile-reference specs
  *
  * Re-balance when new heavy specs land. Measure locally with
  *   `pnpm --filter @mahjong/client exec playwright test --project=shard-N`
  * and adjust the lists.
  */
 const SHARD_1_SPECS = [
-  // axe-core over every page and the main dialogs.
-  'accessibility.spec.ts',
   'claim-bar-options.spec.ts',
   'claim-announcement-toast.spec.ts',
   'claim-missed-toast.spec.ts',
   'coaching-bar.spec.ts',
   'discard-hint.spec.ts',
   'discard-sort-survives-remount.spec.ts',
+  'hermetic-lobby-summary.spec.ts',
   'lan-browser-join.spec.ts',
   'lobby-accordion-persistence.spec.ts',
   'lobby-browser.spec.ts',
@@ -56,6 +55,10 @@ const SHARD_1_SPECS = [
   'wave17-features.spec.ts',
   'wave19-features.spec.ts',
   'wave22-features.spec.ts',
+  'wave26-features.spec.ts',
+  'wave29-features.spec.ts',
+  'wave32-features.spec.ts',
+  'wave45-46-features.spec.ts',
   'chinese-match.spec.ts',
   // 3D tutorial coach-marks (~271 s) + 3D settings preview (~133 s).
   'three-settings.spec.ts',
@@ -63,42 +66,71 @@ const SHARD_1_SPECS = [
 ];
 
 const SHARD_2_SPECS = [
+  'calculator-palette.spec.ts',
+  'match-chrome-portrait.spec.ts',
   'match-reload-stranded.spec.ts',
+  'menu-sheet.spec.ts',
   'overlay-portrait.spec.ts',
+  'page-title.spec.ts',
   // A solo match resumed from the lobby (~40 s).
   'resume-match.spec.ts',
   'replay-screenshot-landscape.spec.ts',
   'wave6-features.spec.ts',
+  'wave910-features.spec.ts',
   'wave1415-features.spec.ts',
+  'wave18-features.spec.ts',
   'wave20-features.spec.ts',
+  'wave23-features.spec.ts',
   'wave24-features.spec.ts',
+  'wave27-features.spec.ts',
+  'wave30-features.spec.ts',
+  'wave34-features.spec.ts',
+  'wave35-features.spec.ts',
+  'wave36-features.spec.ts',
+  'wave37-38-features.spec.ts',
+  'wave39-42-features.spec.ts',
+  'wave43-44-features.spec.ts',
   // Stacked dialogs (~24 s) + concealed gangs in every classic shell (~20 s).
   'concealed-gang.spec.ts',
   'dialog-escape.spec.ts',
   // Installing the web app, redeploying it and opening it offline.
   'offline.spec.ts',
-  // 3D menu (~64 s) + 3D replay (~54 s) + 3D table gameplay/drag/hints (~397 s).
+  // 3D coaching bar (~80 s) + menu (~65 s) + replay (~70 s) + table gameplay/drag/hints (~243 s).
+  'three-coaching-bar.spec.ts',
   'three-menu.spec.ts',
   'three-replay.spec.ts',
   'three-table-gameplay.spec.ts',
 ];
 
 const SHARD_3_SPECS = [
+  // axe-core over every page and the main dialogs (~47 s).
+  'accessibility.spec.ts',
   'keyboard-access.spec.ts',
   'manual-sort-drag.spec.ts',
   'mobile-portrait.spec.ts',
   'online-bots-lobby.spec.ts',
+  'online-dice-once.spec.ts',
   'online-foreground-rejoin.spec.ts',
+  'online-host-leave.spec.ts',
+  'online-join-refused.spec.ts',
+  'online-multi-player.spec.ts',
+  'online-reload-survival.spec.ts',
   'post-game-save-replay.spec.ts',
   'replay.spec.ts',
+  'replay-online.spec.ts',
+  'replay-phone.spec.ts',
   'replay-library-screenshot-portrait.spec.ts',
   'replay-screenshot-desktop.spec.ts',
   'replay-screenshot-portrait.spec.ts',
+  'scoring-rules-sheet.spec.ts',
   'solo-match.spec.ts',
+  'storage.spec.ts',
   'wave78-features.spec.ts',
   'wave16-features.spec.ts',
   'wave21-features.spec.ts',
   'wave25-features.spec.ts',
+  'wave28-features.spec.ts',
+  'wave31-features.spec.ts',
   // Back buttons and the match kept underneath (~55 s).
   'back-navigation.spec.ts',
   // Lost / released WebGL contexts (~75 s) + 3D table river-zoom & wall/meld clearance (~332 s).

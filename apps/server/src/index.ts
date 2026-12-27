@@ -38,9 +38,93 @@ const CORS_JSON_HEADERS = {
 
 const PARTY_PATH_RE = /^\/parties\/([^/]+)\/([^/]+)(?:\/.*)?$/;
 const MAX_QUICK_MATCH_BYTES = 1024;
+/** Generous per-IP WebSocket/party upgrade budget per minute (tolerates NAT + E2E bursts). */
+const PARTY_CONNECT_RATE_LIMIT = 120;
 const quickMatchLimiter = new SlidingWindowLimiter(20, 60_000);
 const lobbiesLimiter = new SlidingWindowLimiter(60, 60_000);
 const healthCheckLimiter = new SlidingWindowLimiter(30, 60_000);
+const partyConnectLimiter = new SlidingWindowLimiter(PARTY_CONNECT_RATE_LIMIT, 60_000);
+
+const HEALTH_SCHEMA_SQL = "SELECT type, name FROM sqlite_master WHERE type IN ('table', 'index')";
+const HEALTH_REPLAYS_TABLE_INFO_SQL = 'PRAGMA table_info(replays)';
+
+export interface D1MigrationStatus {
+  statsTable: boolean;
+  statsIndexes: boolean;
+  replaysTable: boolean;
+  deleteTokenColumn: boolean;
+  replayIndexes: boolean;
+  replayDedupColumn: boolean;
+  /** Informational index from `0007_hands_match_id_index.sql` (optional; not required for `allApplied`). */
+  handsMatchIdIndex: boolean;
+  allApplied: boolean;
+}
+
+function readNameSet(rows: unknown, expectedType?: 'table' | 'index'): Set<string> {
+  const names = new Set<string>();
+  if (!Array.isArray(rows)) return names;
+  for (const row of rows) {
+    if (typeof row !== 'object' || row === null) continue;
+    const record = row as Record<string, unknown>;
+    if (expectedType !== undefined && record.type !== expectedType) continue;
+    if (typeof record.name === 'string') {
+      names.add(record.name);
+    }
+  }
+  return names;
+}
+
+function evaluateD1Migrations(schemaRows: unknown, replayColumnRows: unknown): D1MigrationStatus {
+  const tables = readNameSet(schemaRows, 'table');
+  const indexes = readNameSet(schemaRows, 'index');
+  const replayColumns = readNameSet(replayColumnRows);
+
+  // 0001_stats.sql
+  const statsTable =
+    tables.has('visits') &&
+    tables.has('matches') &&
+    tables.has('hands') &&
+    indexes.has('matches_day') &&
+    indexes.has('hands_day');
+  // 0002_stats_indexes.sql
+  const statsIndexes =
+    indexes.has('visits_player_day') &&
+    indexes.has('hands_mode_day') &&
+    indexes.has('matches_mode_day');
+  // 0003_replays.sql
+  const replaysTable = tables.has('replays') && indexes.has('replays_created_at');
+  // 0004_replay_delete_token.sql
+  const deleteTokenColumn = replayColumns.has('delete_token_hash');
+  // 0005_replays_indexes.sql
+  const replayIndexes = indexes.has('idx_replays_created_at') && indexes.has('idx_replays_views');
+  // 0006_replay_list_columns.sql
+  const replayDedupColumn =
+    replayColumns.has('hands_count') &&
+    replayColumns.has('max_faan') &&
+    replayColumns.has('mode') &&
+    replayColumns.has('content_hash') &&
+    indexes.has('idx_replays_list') &&
+    indexes.has('idx_replays_content_hash');
+  // 0007_hands_match_id_index.sql (optional/informational; pre-0007 uses hands_mode_day)
+  const handsMatchIdIndex = indexes.has('hands_match_id');
+
+  return {
+    statsTable,
+    statsIndexes,
+    replaysTable,
+    deleteTokenColumn,
+    replayIndexes,
+    replayDedupColumn,
+    handsMatchIdIndex,
+    allApplied:
+      statsTable &&
+      statsIndexes &&
+      replaysTable &&
+      deleteTokenColumn &&
+      replayIndexes &&
+      replayDedupColumn,
+  };
+}
 
 /** Reset per-isolate `/quick-match` rate limiter (exported for unit tests). */
 export function resetQuickMatchRateLimits(): void {
@@ -55,6 +139,16 @@ export function resetLobbiesRateLimits(): void {
 /** Reset per-isolate `/health?check=db` rate limiter (exported for unit tests). */
 export function resetHealthCheckRateLimits(): void {
   healthCheckLimiter.reset();
+}
+
+/** Reset per-isolate `/parties/match-room/:code` rate limiter (exported for unit tests). */
+export function resetPartyConnectRateLimits(): void {
+  partyConnectLimiter.reset();
+}
+
+/** Return the per-IP `/parties/match-room/:code` rate limit (function export for workerd compatibility). */
+export function getPartyConnectRateLimit(): number {
+  return PARTY_CONNECT_RATE_LIMIT;
 }
 
 /** Fast deterministic FNV-1a hex ETag for lightweight JSON proxy responses. */
@@ -163,7 +257,8 @@ async function handleRequest(
 
   // Lightweight health / uptime-monitor / deploy-verification endpoint.
   // Default `GET`/`HEAD /health` is zero-query instant; `?check=db` (or `?check=1`)
-  // performs a rate-limited live D1 connectivity check (`SELECT 1 AS ok`).
+  // performs a rate-limited live D1 connectivity check (`SELECT 1 AS ok`) plus
+  // read-only schema readiness checks (`sqlite_master` + `PRAGMA table_info(replays)`).
   if (pathname === '/health') {
     if (req.method === 'OPTIONS') return corsPreflightResponse('GET, HEAD, OPTIONS');
     if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -227,11 +322,17 @@ async function handleRequest(
 
     const started = Date.now();
     try {
-      await db.batch([db.prepare('SELECT 1 AS ok').bind()]);
+      const results = await db.batch([
+        db.prepare('SELECT 1 AS ok').bind(),
+        db.prepare(HEALTH_SCHEMA_SQL).bind(),
+        db.prepare(HEALTH_REPLAYS_TABLE_INFO_SQL).bind(),
+      ]);
       const d1LatencyMs = Math.max(0, Date.now() - started);
       if (req.method === 'HEAD') {
         return new Response(null, { status: 200, headers: CORS_JSON_HEADERS });
       }
+      const safeResults = Array.isArray(results) ? results : [];
+      const migrations = evaluateD1Migrations(safeResults[1]?.results, safeResults[2]?.results);
       return jsonResponse({
         ok: true,
         d1: true,
@@ -240,6 +341,7 @@ async function handleRequest(
         statsConfigured: true,
         lobbiesConfigured,
         protocolVersion: PROTOCOL_VERSION,
+        migrations,
       });
     } catch (e) {
       const d1LatencyMs = Math.max(0, Date.now() - started);
@@ -289,13 +391,20 @@ async function handleRequest(
         requestId,
         retryAfterSec: limit.retryAfterSec,
       });
-      return jsonResponse(
-        { error: 'too many lobby summary requests' },
-        { status: 429, headers: { 'Retry-After': String(limit.retryAfterSec) } },
-      );
+      return req.method === 'HEAD'
+        ? new Response(null, {
+            status: 429,
+            headers: { ...CORS_JSON_HEADERS, 'Retry-After': String(limit.retryAfterSec) },
+          })
+        : jsonResponse(
+            { error: 'too many lobby summary requests' },
+            { status: 429, headers: { 'Retry-After': String(limit.retryAfterSec) } },
+          );
     }
     if (!env.LobbyRegistry) {
-      return jsonResponse({ error: 'lobby summary unavailable' }, { status: 503 });
+      return req.method === 'HEAD'
+        ? new Response(null, { status: 503, headers: CORS_JSON_HEADERS })
+        : jsonResponse({ error: 'lobby summary unavailable' }, { status: 503 });
     }
     try {
       const id = env.LobbyRegistry.idFromName('global');
@@ -314,15 +423,19 @@ async function handleRequest(
         : res;
     } catch (e) {
       logEvent('error', 'lobbies_summary_failed', { requestId, error: String(e) });
-      return jsonResponse({ error: 'lobby summary unavailable' }, { status: 503 });
+      return req.method === 'HEAD'
+        ? new Response(null, { status: 503, headers: CORS_JSON_HEADERS })
+        : jsonResponse({ error: 'lobby summary unavailable' }, { status: 503 });
     }
   }
 
   // Public lobby-browser endpoint. Proxies to the singleton
   // `LobbyRegistry` DO, forwarding optional filter query parameters.
   if (pathname === '/lobbies') {
-    if (req.method === 'OPTIONS') return corsPreflightResponse('GET, OPTIONS');
-    if (req.method !== 'GET') return methodNotAllowedResponse('GET, OPTIONS');
+    if (req.method === 'OPTIONS') return corsPreflightResponse('GET, HEAD, OPTIONS');
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      return methodNotAllowedResponse('GET, HEAD, OPTIONS');
+    }
     const ip = clientIpOf(req);
     const limit = lobbiesLimiter.check(ip, Date.now());
     if (!limit.allowed) {
@@ -330,31 +443,45 @@ async function handleRequest(
         requestId,
         retryAfterSec: limit.retryAfterSec,
       });
-      return jsonResponse(
-        { error: 'too many lobby list requests' },
-        { status: 429, headers: { 'Retry-After': String(limit.retryAfterSec) } },
-      );
+      return req.method === 'HEAD'
+        ? new Response(null, {
+            status: 429,
+            headers: { ...CORS_JSON_HEADERS, 'Retry-After': String(limit.retryAfterSec) },
+          })
+        : jsonResponse(
+            { error: 'too many lobby list requests' },
+            { status: 429, headers: { 'Retry-After': String(limit.retryAfterSec) } },
+          );
     }
     if (!env.LobbyRegistry) {
-      return jsonResponse({ error: 'lobbies unavailable' }, { status: 503 });
+      return req.method === 'HEAD'
+        ? new Response(null, { status: 503, headers: CORS_JSON_HEADERS })
+        : jsonResponse({ error: 'lobbies unavailable' }, { status: 503 });
     }
     try {
       const id = env.LobbyRegistry.idFromName('global');
       const stub = env.LobbyRegistry.get(id);
       const res = await stub.fetch(`http://internal/list${url.search}`);
-      if (url.search === '' && res.status === 200) {
-        const headers = new Headers(res.headers);
-        headers.set('Cache-Control', 'public, max-age=2');
-        return new Response(res.body, {
-          status: res.status,
-          statusText: res.statusText,
-          headers,
-        });
+      if (res.status === 200) {
+        const bodyText = await res.text();
+        const cacheControl =
+          url.search === ''
+            ? 'public, max-age=2'
+            : (res.headers.get('Cache-Control') ?? 'no-store');
+        return withConditionalJsonEtag(req, res, bodyText, 'lobbies', cacheControl);
       }
-      return res;
+      return req.method === 'HEAD'
+        ? new Response(null, {
+            status: res.status,
+            statusText: res.statusText,
+            headers: res.headers,
+          })
+        : res;
     } catch (e) {
       logEvent('error', 'lobbies_list_failed', { requestId, error: String(e) });
-      return jsonResponse({ error: 'lobbies unavailable' }, { status: 503 });
+      return req.method === 'HEAD'
+        ? new Response(null, { status: 503, headers: CORS_JSON_HEADERS })
+        : jsonResponse({ error: 'lobbies unavailable' }, { status: 503 });
     }
   }
 
@@ -484,18 +611,40 @@ async function handleRequest(
     if (roomCode === null || !isValidMatchCode(roomCode)) {
       return new Response('Invalid match code', { status: 400 });
     }
+    const ip = clientIpOf(req);
+    const limit = partyConnectLimiter.check(ip, Date.now());
+    if (!limit.allowed) {
+      logEvent('warn', 'party_connect_rate_limited', {
+        requestId,
+        roomCode,
+        retryAfterSec: limit.retryAfterSec,
+      });
+      return jsonResponse(
+        { error: 'too many room connection requests' },
+        { status: 429, headers: { 'Retry-After': String(limit.retryAfterSec) } },
+      );
+    }
     if (!env.MatchRoom) {
       return jsonResponse({ error: 'match room unavailable' }, { status: 503 });
     }
     const partyEnv: Record<string, unknown> = { MatchRoom: env.MatchRoom };
     // partyserver takes a connection's id from `?_pk=`, and a room can't reach
     // either of two sockets that asked for the same one. Without the query it
-    // makes the id itself.
-    const url = new URL(req.url);
-    url.search = '';
+    // makes the id itself. Canonicalize the decoded pathname too so percent-encoded
+    // party/code segments (e.g. `/parties/match-room/%41BCDE` or `/parties/%6datch-room/ABCDE`)
+    // always route to the single canonical `MatchRoom` Durable Object and never 503.
+    const partyUrl = new URL(req.url);
+    partyUrl.pathname = `/parties/match-room/${roomCode}`;
+    partyUrl.search = '';
+    const partyReq = new Request(partyUrl, req);
+    // Supply the validated room code for runtimes (e.g. local Wrangler 3 /
+    // older workerd) that do not populate `ctx.id.name`, and strip any
+    // untrusted client-supplied `x-partykit-props` before partyserver decodes it.
+    partyReq.headers.set('x-partykit-room', roomCode);
+    partyReq.headers.delete('x-partykit-props');
     try {
       return (
-        (await routePartykitRequest(new Request(url, req), partyEnv)) ??
+        (await routePartykitRequest(partyReq, partyEnv)) ??
         new Response('Not found', { status: 404 })
       );
     } catch (e) {

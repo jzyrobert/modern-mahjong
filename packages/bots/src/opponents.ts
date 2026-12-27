@@ -1,4 +1,11 @@
-import { SEATS, type Seat, faceKey } from '@mahjong/game-logic';
+import {
+  type DangerContextInput,
+  SEATS,
+  SUITS,
+  type Seat,
+  type Suit,
+  faceKey,
+} from '@mahjong/game-logic';
 import { FACES, FIRST_HONOR, countFaces } from './plans.js';
 import type { PublicPlayerView } from './view.js';
 
@@ -62,8 +69,15 @@ export function dangers(pub: PublicPlayerView, live: Uint8Array): number[] {
     if (s === pub.seat) continue;
     const ready = readyChance(pub, s, 0);
     const thrown = countFaces(pub.discards[s]);
-    const lastTurn = pub.discardOrder.map((d) => d.from).lastIndexOf(s);
-    const passed = countFaces(pub.discardOrder.slice(lastTurn + 1).map((d) => d.tile));
+    const passed = new Uint8Array(FACES);
+    let prevDist = pub.phase === 'awaitingClaims' ? 4 : 3;
+    for (let i = pub.discardOrder.length - 1; i >= 0; i--) {
+      const entry = pub.discardOrder[i]!;
+      const dist = (entry.from - s + 4) % 4;
+      if (dist === 0 || dist >= prevDist) break;
+      passed[faceKey(entry.tile)]!++;
+      prevDist = dist;
+    }
     const flush = flushSuit(pub, s);
     for (let f = 0; f < FACES; f++) {
       if (passed[f]! > 0) continue;
@@ -91,11 +105,80 @@ function waitChance(face: number, left: number, thrown: Uint8Array): number {
   return thrown[face]! > 0 ? chance * 0.12 : chance;
 }
 
-/** The suit a player is visibly collecting, when the table's minimum makes a flush likely. */
-function flushSuit(pub: PublicPlayerView, seat: Seat): number | null {
-  const melds = pub.melds[seat];
-  if (pub.rules.faanMin < 3 || melds.length < 2) return null;
-  const faces = melds.flatMap((m) => m.tiles).map(faceKey);
-  const suits = new Set(faces.filter((f) => f < FIRST_HONOR).map((f) => Math.floor(f / 9)));
-  return suits.size === 1 ? [...suits][0]! : null;
+/** Public flush-tell assessment for one opponent, unified with `danger.ts`'s rules. */
+export interface FlushTell {
+  /** Suit index (`0` man, `1` pin, `2` sou) matching `Math.floor(faceKey(tile) / 9)`. */
+  suitIndex: number;
+  /** Canonical suit name (`'man' | 'pin' | 'sou'`). */
+  suit: Suit;
+  /** Count of exposed non-concealed melds with visible tiles (`>= 2`). */
+  visibleMelds: number;
+  /** Number of tiles discarded by this opponent in `suit`. */
+  discardedInSuit: number;
+  /** Number of suited tiles discarded by this opponent in the other two suits. */
+  discardedOtherSuits: number;
+}
+
+/** Convert a fog-of-war `PublicPlayerView` into a `@mahjong/game-logic` danger context. */
+export function dangerCtxFromView(pub: PublicPlayerView): DangerContextInput {
+  return {
+    seat: pub.seat,
+    melds: pub.melds,
+    discards: pub.discards,
+    discardOrder: pub.discardOrder,
+    wallRemaining: pub.wallRemaining,
+  };
+}
+
+/**
+ * Detect whether `seat` is visibly signalling a single-suit flush, aligned with
+ * `danger.ts`'s `assessOpponentThreats`:
+ * - Active at every `faanMin` (not only `faanMin >= 3`).
+ * - Excludes concealed gangs and redacted melds (`tiles: []`) from meld count and suit purity.
+ * - Requires 2+ visible melds touching exactly one suit (suit-only or suit + honors).
+ * - Rejects candidates once the opponent has discarded more than 2 tiles in that suit, and at
+ *   `faanMin < 3` with only 2 visible melds requires discard evidence skewed away from that suit.
+ */
+export function detectFlushTell(pub: PublicPlayerView, seat: Seat): FlushTell | null {
+  let visibleMelds = 0;
+  const suits = new Set<number>();
+  for (const m of pub.melds[seat]) {
+    if (m.kind === 'gang-concealed' || m.tiles.length === 0) continue;
+    visibleMelds++;
+    for (const t of m.tiles) {
+      const f = faceKey(t);
+      if (f < FIRST_HONOR) suits.add(Math.floor(f / 9));
+    }
+  }
+  if (visibleMelds < 2 || suits.size !== 1) return null;
+
+  const suitIndex = [...suits][0]!;
+  let discardedInSuit = 0;
+  let discardedOtherSuits = 0;
+  for (const t of pub.discards[seat]) {
+    const f = faceKey(t);
+    if (f >= FIRST_HONOR) continue;
+    if (Math.floor(f / 9) === suitIndex) discardedInSuit++;
+    else discardedOtherSuits++;
+  }
+  if (discardedInSuit > 2) return null;
+
+  if (pub.rules.faanMin < 3 && visibleMelds < 3) {
+    const strongDiscardSignal =
+      (discardedInSuit <= 1 && discardedOtherSuits >= 2) || discardedOtherSuits >= 4;
+    if (!strongDiscardSignal) return null;
+  }
+
+  return {
+    suitIndex,
+    suit: SUITS[suitIndex]!,
+    visibleMelds,
+    discardedInSuit,
+    discardedOtherSuits,
+  };
+}
+
+/** The suit index (`0` man, `1` pin, `2` sou) a player is visibly collecting, or `null`. */
+export function flushSuit(pub: PublicPlayerView, seat: Seat): number | null {
+  return detectFlushTell(pub, seat)?.suitIndex ?? null;
 }

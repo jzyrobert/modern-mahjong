@@ -138,6 +138,7 @@ interface Runtime {
   setVeil: ((v: 'loading' | 'restoring' | null) => void) | null;
   sizedOnce: boolean;
   parkTimer: ReturnType<typeof setTimeout> | null;
+  destroyed: boolean;
 }
 
 const POOL = new Map<string, Runtime>();
@@ -216,6 +217,7 @@ function createRuntime(
     setVeil: null,
     sizedOnce: false,
     parkTimer: null,
+    destroyed: false,
   };
 
   const loop = new Loop({
@@ -274,6 +276,7 @@ function createRuntime(
 
   canvas.addEventListener('webglcontextlost', (e: Event) => {
     e.preventDefault();
+    rt.loop.stop();
     if (!rt.host) {
       // Nobody is looking at a parked table: the next host builds its own.
       if (rt.parkTimer !== null) destroyRuntime(rt);
@@ -294,8 +297,24 @@ function createRuntime(
     }
     disposeScene(rt);
     expectFirstFrame(rt);
-    rt.handle = rt.build(rt.ctx);
-    loop.requestRender();
+    rt.sizedOnce = false;
+    presize(rt);
+    try {
+      rt.handle = rt.build(rt.ctx);
+    } catch (e) {
+      const onFatal = rt.onFatal;
+      rt.host = null;
+      rt.build = null;
+      rt.onReady = null;
+      rt.onFatal = null;
+      rt.setVeil = null;
+      destroyRuntime(rt);
+      onFatal?.(`Scene build failed: ${String(e)}`);
+      return;
+    }
+    applySize(rt);
+    rt.loop.start();
+    rt.loop.requestRender();
   });
   return rt;
 }
@@ -324,7 +343,7 @@ function presize(rt: Runtime): void {
  *  is `applyHostSize` (core/sizing.ts). */
 function applySize(rt: Runtime): void {
   const host = rt.host;
-  if (!host) return;
+  if (!host || rt.renderer.getContext().isContextLost()) return;
   applyHostSize(rt, host.clientWidth || 1, host.clientHeight || 1, window.devicePixelRatio || 1);
 }
 
@@ -347,6 +366,8 @@ function releaseContext(rt: Runtime): void {
 }
 
 function destroyRuntime(rt: Runtime): void {
+  if (rt.destroyed) return;
+  rt.destroyed = true;
   for (const [key, pooled] of POOL) if (pooled === rt) POOL.delete(key);
   if (rt.parkTimer !== null) clearTimeout(rt.parkTimer);
   rt.parkTimer = null;
@@ -373,12 +394,17 @@ export function SceneHost({
   poolKey,
 }: SceneHostProps) {
   const hostRef = useRef<HTMLDivElement>(null);
+  const runtimeRef = useRef<Runtime | null>(null);
   const buildRef = useRef(build);
   buildRef.current = build;
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
   const onFatalRef = useRef(onFatal);
   onFatalRef.current = onFatal;
+  const maxDprRef = useRef(maxDpr);
+  maxDprRef.current = maxDpr;
+  const minDprRef = useRef(minDpr);
+  minDprRef.current = minDpr;
   const [veil, setVeil] = useState<'loading' | 'restoring' | null>('loading');
   const { m } = useI18n();
   const qualitySetting = useGame((s) => s.settings.quality);
@@ -433,9 +459,10 @@ export function SceneHost({
     const runtime = rt;
     let disposed = false;
 
+    runtimeRef.current = runtime;
     runtime.host = host;
-    runtime.maxDpr = maxDpr;
-    runtime.minDpr = minDpr;
+    runtime.maxDpr = maxDprRef.current;
+    runtime.minDpr = minDprRef.current;
     runtime.build = (ctx) => buildRef.current(ctx);
     runtime.onReady = () => {
       if (!disposed) onReadyRef.current?.();
@@ -456,7 +483,19 @@ export function SceneHost({
     // when the first `applySize` lands — the table's opening dolly. The
     // full `applySize` below still runs (renderer size, dpr, `resize`).
     presize(runtime);
-    runtime.handle = runtime.build(runtime.ctx);
+    try {
+      runtime.handle = runtime.build(runtime.ctx);
+    } catch (e) {
+      if (runtimeRef.current === runtime) runtimeRef.current = null;
+      runtime.host = null;
+      runtime.build = null;
+      runtime.onReady = null;
+      runtime.onFatal = null;
+      runtime.setVeil = null;
+      destroyRuntime(runtime);
+      onFatalRef.current?.(`Scene build failed: ${String(e)}`);
+      return;
+    }
     applySize(runtime);
     runtime.loop.requestRender();
     runtime.loop.start();
@@ -468,6 +507,7 @@ export function SceneHost({
 
     return () => {
       disposed = true;
+      if (runtimeRef.current === runtime) runtimeRef.current = null;
       ro.disconnect();
       window.removeEventListener('resize', onResize);
       runtime.loop.stop();
@@ -478,7 +518,7 @@ export function SceneHost({
       runtime.onReady = null;
       runtime.onFatal = null;
       runtime.setVeil = null;
-      if (key && !runtime.renderer.getContext().isContextLost()) {
+      if (key && !runtime.destroyed && !runtime.renderer.getContext().isContextLost()) {
         // Park: keep the context, programs and whatever the subsystem
         // left in the scene; drop the stale perf snapshot so nothing
         // reads the previous host's numbers while nothing renders.
@@ -489,7 +529,18 @@ export function SceneHost({
         destroyRuntime(runtime);
       }
     };
-  }, [rebuildKey, qualitySetting, animations, transparent, clearColor, maxDpr, minDpr, poolKey]);
+  }, [rebuildKey, qualitySetting, animations, transparent, clearColor, poolKey]);
+
+  // Update DPR clamps in place when viewport orientation changes so rotating
+  // a phone adjusts pixel ratio without tearing down and re-dealing the scene.
+  useEffect(() => {
+    const runtime = runtimeRef.current;
+    if (!runtime || runtime.destroyed) return;
+    if (runtime.maxDpr === maxDpr && runtime.minDpr === minDpr) return;
+    runtime.maxDpr = maxDpr;
+    runtime.minDpr = minDpr;
+    applySize(runtime);
+  }, [maxDpr, minDpr]);
 
   return (
     <div

@@ -2319,4 +2319,87 @@ describe('scoring — Wave 7 deep edge-case audit', () => {
     ).state;
     expect(afterDiscard.gangReplacementCount).toBe(0);
   });
+
+  it('never stacks 搶槓 (robbingKong) onto a self-draw win and forwards robbingKong to tenpaiWaitBreakdown ron waits only', () => {
+    const winningTile = suit('man', 5, 0);
+    const hand: Tile[] = [
+      suit('man', 1, 0),
+      suit('man', 1, 1),
+      suit('man', 1, 2),
+      suit('pin', 2, 0),
+      suit('pin', 3, 0),
+      suit('pin', 4, 0),
+      suit('sou', 5, 0),
+      suit('sou', 6, 0),
+      suit('sou', 7, 0),
+      suit('sou', 8, 0),
+      suit('sou', 9, 0),
+      honor('E', 0),
+      honor('E', 1),
+    ];
+    const state: GameState = {
+      ...stateWith(hand),
+      discards: { 0: [suit('pin', 9, 0)], 1: [], 2: [], 3: [] },
+      wall: [],
+    };
+    const selfDrawWithRob = scoreHand({
+      state,
+      winner: 0,
+      winningTile,
+      selfDraw: true,
+      robbingKong: true,
+    });
+    expect(selfDrawWithRob.breakdown.find((b) => b.name === '自摸')?.faan).toBe(1);
+    expect(selfDrawWithRob.breakdown.find((b) => b.name === '搶槓')).toBeUndefined();
+    // Since robbingKong is ignored on self-draw, 海底撈月 still applies on an empty wall.
+    expect(selfDrawWithRob.breakdown.find((b) => b.name === '海底撈月')?.faan).toBe(1);
+
+    // tenpaiWaitBreakdown with robbingKong: true adds 搶槓 (+1) to ron waits only, never tsumo waits.
+    const tenpaiState: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, faanMin: 3, extendedYaku: true }),
+      dealer: 0,
+      prevailingWind: 'E',
+      hands: { 0: [], 1: [suit('man', 5, 0)], 2: [], 3: [] },
+      melds: {
+        0: [],
+        1: [
+          {
+            kind: 'chi',
+            tiles: [suit('man', 1, 0), suit('man', 2, 0), suit('man', 3, 0)],
+            from: 0,
+          },
+          {
+            kind: 'chi',
+            tiles: [suit('pin', 4, 0), suit('pin', 5, 0), suit('pin', 6, 0)],
+            from: 0,
+          },
+          {
+            kind: 'chi',
+            tiles: [suit('sou', 7, 0), suit('sou', 8, 0), suit('sou', 9, 0)],
+            from: 0,
+          },
+          { kind: 'peng', tiles: [honor('E', 0), honor('E', 1), honor('E', 2)], from: 0 },
+        ],
+        2: [],
+        3: [],
+      },
+      wall: [suit('pin', 9, 0)],
+    };
+    const baseWaits = tenpaiWaitBreakdown(tenpaiState, 1, { onLaterTurn: false });
+    expect(baseWaits).toHaveLength(1);
+    expect(baseWaits[0]!.ronFaan).toBe(2); // 全求人(1) + 圈風(1)
+    expect(baseWaits[0]!.tsumoFaan).toBe(2); // 自摸(1) + 圈風(1)
+    expect(baseWaits[0]!.meetsFaanMin).toBe(false);
+
+    const robWaits = tenpaiWaitBreakdown(tenpaiState, 1, {
+      onLaterTurn: false,
+      robbingKong: true,
+    });
+    expect(robWaits).toHaveLength(1);
+    expect(robWaits[0]!.ronFaan).toBe(3); // 搶槓(1) + 全求人(1) + 圈風(1)
+    expect(robWaits[0]!.ronEntries.some((e) => e.name === '搶槓')).toBe(true);
+    expect(robWaits[0]!.tsumoFaan).toBe(2);
+    expect(robWaits[0]!.tsumoEntries.some((e) => e.name === '搶槓')).toBe(false);
+    expect(robWaits[0]!.meetsFaanMin).toBe(true);
+  });
 });

@@ -8,6 +8,8 @@ import {
   FAAN_UNCAPPED,
   type GameState,
   HONORS,
+  type HandNotationError,
+  type HandNotationErrorCode,
   type HandStructureBreakdown,
   type HandUpgradeSuggestion,
   type Meld,
@@ -36,6 +38,7 @@ import {
   simulateDiscardOutcome,
 } from '@mahjong/game-logic';
 import type { Locale } from '../../i18n';
+import { tileName } from '../../i18n/tiles';
 import { shareOrigin } from '../../net/origin';
 
 export interface CalculatorPreset {
@@ -128,6 +131,66 @@ export function formatTaatsuKindLabel(kind: TaatsuKind, locale: Locale): string 
   return TAATSU_LABELS[locale][kind];
 }
 
+const NOTATION_ERROR_MESSAGES: Record<Locale, Record<HandNotationErrorCode, string>> = {
+  en: {
+    EMPTY_INPUT: 'Enter tiles using notation like 123m 456p 789s EE.',
+    UNEXPECTED_TOKEN: 'Invalid character or mismatched bracket in hand notation.',
+    UNTERMINATED_GROUP: 'Unclosed meld bracket — close every [...] or (...) group.',
+    NESTED_GROUP: 'Nested brackets are not allowed inside a meld group.',
+    INVALID_HONOR_DIGIT: 'Numeric honor shorthand only accepts 1z through 7z.',
+    DANGLING_DIGITS: 'Add a suit letter (m, p, s, or z) after every group of digits.',
+    INVALID_MELD: 'Invalid meld — use 3-tile chi/peng or 4-tile kong inside brackets.',
+    INVALID_WINNING_TILE: 'Write exactly one winning tile after "+".',
+    TOO_MANY_COPIES: 'A tile face can appear at most 4 times in a hand.',
+  },
+  'zh-HK': {
+    EMPTY_INPUT: '請輸入牌型簡寫，例如 123m 456p 789s EE。',
+    UNEXPECTED_TOKEN: '牌型簡寫包含無效字元或括號不配對。',
+    UNTERMINATED_GROUP: '副露括號未閉合，請補齊對應的括號。',
+    NESTED_GROUP: '副露括號內不可再嵌套括號。',
+    INVALID_HONOR_DIGIT: '數字番子只接受 1z 至 7z。',
+    DANGLING_DIGITS: '每組數字後面必須加上花色字母（m、p、s 或 z）。',
+    INVALID_MELD: '副露格式錯誤，括號內需為 3 隻順子／刻子或 4 隻槓牌。',
+    INVALID_WINNING_TILE: '「+」號後面只可填寫 1 隻食糊牌。',
+    TOO_MANY_COPIES: '同一牌面最多只能出現 4 隻。',
+  },
+  'zh-Hans': {
+    EMPTY_INPUT: '请输入牌型简写，例如 123m 456p 789s EE。',
+    UNEXPECTED_TOKEN: '牌型简写包含无效字符或括号不匹配。',
+    UNTERMINATED_GROUP: '副露括号未闭合，请补全对应的括号。',
+    NESTED_GROUP: '副露括号内不能嵌套其他括号。',
+    INVALID_HONOR_DIGIT: '数字字牌只接受 1z 至 7z。',
+    DANGLING_DIGITS: '每组数字后面必须加上花色字母（m、p、s 或 z）。',
+    INVALID_MELD: '副露格式无效，括号内需为 3 张顺子或刻子，或 4 张杠牌。',
+    INVALID_WINNING_TILE: '“+”号后面只能填写 1 张和牌张。',
+    TOO_MANY_COPIES: '同一牌面最多只能出现 4 张。',
+  },
+};
+
+/** Localize a `parseHandNotation` error code into user-facing copy for the active locale. */
+export function formatNotationError(
+  error: Pick<HandNotationError, 'code'> | HandNotationErrorCode,
+  locale: Locale,
+): string {
+  const code = typeof error === 'string' ? error : error.code;
+  return NOTATION_ERROR_MESSAGES[locale][code];
+}
+
+/** Accessible label for removing an added meld chip in the calculator hand strip. */
+export function formatRemoveMeldLabel(meld: Meld, locale: Locale): string {
+  const sep = locale === 'en' ? ', ' : '、';
+  const tiles = meld.tiles.map((t) => tileName(t, locale)).join(sep);
+  if (locale === 'en') {
+    return meld.kind === 'gang-concealed'
+      ? `Remove concealed gang: ${tiles}`
+      : `Remove meld: ${tiles}`;
+  }
+  if (locale === 'zh-HK') {
+    return meld.kind === 'gang-concealed' ? `移除暗槓：${tiles}` : `移除副露：${tiles}`;
+  }
+  return meld.kind === 'gang-concealed' ? `移除暗杠：${tiles}` : `移除副露：${tiles}`;
+}
+
 const RANKS: readonly SuitRank[] = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 
 export interface PaletteGroup {
@@ -190,8 +253,9 @@ export const OPENING_WINS: readonly { id: BlessingContext; rule: string; english
 export function withOpeningWin(
   ctx: CalculatorContext,
   openingWin: BlessingContext | null,
+  hasMelds = false,
 ): CalculatorContext {
-  if (openingWin === null) return { ...ctx, openingWin };
+  if (openingWin === null || hasMelds) return { ...ctx, openingWin: null };
   const nonDealerSeat = ctx.seatWind === 'E' ? 'S' : ctx.seatWind;
   return {
     ...ctx,
@@ -204,12 +268,81 @@ export function withOpeningWin(
   };
 }
 
-/** Clear an opening win that another choice has ruled out. */
-export function dropImpossibleOpeningWin(ctx: CalculatorContext): CalculatorContext {
+/** Clear an opening win that another choice (or any meld on the hand) has ruled out. */
+export function dropImpossibleOpeningWin(
+  ctx: CalculatorContext,
+  hasMelds = false,
+): CalculatorContext {
   if (ctx.openingWin === null) return ctx;
+  if (hasMelds) return { ...ctx, openingWin: null };
   const required = withOpeningWin(ctx, ctx.openingWin);
   const keys = Object.keys(required) as (keyof CalculatorContext)[];
   return keys.every((key) => required[key] === ctx[key]) ? ctx : { ...ctx, openingWin: null };
+}
+
+/** Toggle self-draw vs ron while clearing incompatible situational flags. */
+export function withSelfDraw(
+  ctx: CalculatorContext,
+  selfDraw: boolean,
+  hasMelds = false,
+): CalculatorContext {
+  return dropImpossibleOpeningWin(
+    {
+      ...ctx,
+      selfDraw,
+      robbingKong: selfDraw ? false : ctx.robbingKong,
+      gangReplacementCount: selfDraw ? ctx.gangReplacementCount : 0,
+    },
+    hasMelds,
+  );
+}
+
+/** Toggle last-tile (`海底撈月`) while clearing mutually exclusive kong/robbing/opening flags. */
+export function withLastTile(
+  ctx: CalculatorContext,
+  lastTile: boolean,
+  hasMelds = false,
+): CalculatorContext {
+  return dropImpossibleOpeningWin(
+    {
+      ...ctx,
+      lastTile,
+      ...(lastTile ? { robbingKong: false, gangReplacementCount: 0 } : {}),
+    },
+    hasMelds,
+  );
+}
+
+/** Toggle robbing-the-kong (`搶槓`) — strictly a ron win, mutually exclusive with last-tile, kong replacement, and opening blessings. */
+export function withRobbingKong(
+  ctx: CalculatorContext,
+  robbingKong: boolean,
+  hasMelds = false,
+): CalculatorContext {
+  return dropImpossibleOpeningWin(
+    {
+      ...ctx,
+      robbingKong,
+      ...(robbingKong ? { selfDraw: false, lastTile: false, gangReplacementCount: 0 } : {}),
+    },
+    hasMelds,
+  );
+}
+
+/** Set kong-replacement count (`0`, `1` = 槓上開花, `2` = 槓上槓) while clearing mutually exclusive flags. */
+export function withKongReplacement(
+  ctx: CalculatorContext,
+  gangReplacementCount: KongReplacementCount,
+  hasMelds = false,
+): CalculatorContext {
+  return dropImpossibleOpeningWin(
+    {
+      ...ctx,
+      gangReplacementCount,
+      ...(gangReplacementCount > 0 ? { selfDraw: true, lastTile: false, robbingKong: false } : {}),
+    },
+    hasMelds,
+  );
 }
 
 const STANDARD_FAAN_CAPS: readonly (number | null)[] = [null, 8, 10, 13];
@@ -225,7 +358,7 @@ export type ParsedHandOk = Extract<ParseHandNotationResult, { ok: true }>;
 
 export type CalculatorEvaluation =
   | { kind: 'empty' }
-  | { kind: 'error'; reason: 'notation'; message: string }
+  | { kind: 'error'; reason: 'notation'; code: HandNotationErrorCode; message: string }
   | { kind: 'error'; reason: 'too-many-tiles'; parsed: ParsedHandOk }
   | {
       kind: 'ok';
@@ -323,6 +456,12 @@ export function removeConcealedTileAt(concealed: readonly Tile[], index: number)
   return [...concealed.slice(0, index), ...concealed.slice(index + 1)];
 }
 
+/** Remove the meld at `index`, returning a new array. */
+export function removeMeldAt(melds: readonly Meld[], index: number): Meld[] {
+  if (index < 0 || index >= melds.length) return [...melds];
+  return [...melds.slice(0, index), ...melds.slice(index + 1)];
+}
+
 /**
  * Apply a one-tile hand upgrade swap (`dropTile` -> `addFace`) to a concealed hand.
  * Removes the first concealed tile matching `dropTile`'s face and appends one copy
@@ -382,7 +521,12 @@ export function evaluateCalculatorNotation(
   }
   const parsed = parseHandNotation(input);
   if (!parsed.ok) {
-    return { kind: 'error', reason: 'notation', message: parsed.error.message };
+    return {
+      kind: 'error',
+      reason: 'notation',
+      code: parsed.error.code,
+      message: parsed.error.message,
+    };
   }
   if (effectiveHandTileCount(parsed.concealed, parsed.melds, parsed.winningTile) > 14) {
     return { kind: 'error', reason: 'too-many-tiles', parsed };
@@ -401,12 +545,12 @@ export function evaluateCalculatorNotation(
     ...(ctx.openingWin !== null ? { blessing: ctx.openingWin } : {}),
     rules,
   });
-  const structure =
-    result.mode !== 'win' && parsed.concealed.length > 0
-      ? describeHandStructure(parsed.concealed, parsed.melds.length)
-      : undefined;
   const fullConcealed =
     parsed.winningTile !== undefined ? [...parsed.concealed, parsed.winningTile] : parsed.concealed;
+  const structure =
+    result.mode !== 'win' && fullConcealed.length > 0
+      ? describeHandStructure(fullConcealed, parsed.melds.length)
+      : undefined;
   const tenpaiGrade =
     result.mode === 'waiting' && result.shanten === 0
       ? (gradeTenpaiHand({
@@ -415,6 +559,10 @@ export function evaluateCalculatorNotation(
           rules,
           seatWind: ctx.seatWind,
           prevailingWind: ctx.prevailingWind,
+          lastTile: ctx.lastTile,
+          robbingKong: ctx.robbingKong,
+          gangReplacementCount: ctx.gangReplacementCount,
+          ...(ctx.openingWin !== null ? { blessing: ctx.openingWin } : {}),
         }) ?? undefined)
       : undefined;
   return {
@@ -557,21 +705,28 @@ export function parseCalculatorSearchParams(
   const gangReplacementCount = parseKongParam(firstParamValue(bag, 'kong'));
   const openingWin = firstParamValue(bag, 'open');
 
+  const parsedHand = notation !== null ? parseHandNotation(notation) : null;
+  const hasMelds = Boolean(parsedHand?.ok && parsedHand.melds.length > 0);
+
   return {
     notation,
-    context: dropImpossibleOpeningWin({
-      selfDraw: selfDraw ?? DEFAULT_CALCULATOR_CONTEXT.selfDraw,
-      seatWind: seatWind ?? DEFAULT_CALCULATOR_CONTEXT.seatWind,
-      prevailingWind: prevailingWind ?? DEFAULT_CALCULATOR_CONTEXT.prevailingWind,
-      faanMin: faanMin ?? DEFAULT_CALCULATOR_CONTEXT.faanMin,
-      faanCap: parseFaanCapParam(firstParamValue(bag, 'cap')),
-      extendedYaku: extendedYaku ?? DEFAULT_CALCULATOR_CONTEXT.extendedYaku,
-      hkExponential: hkExponential ?? DEFAULT_CALCULATOR_CONTEXT.hkExponential,
-      lastTile: lastTile ?? DEFAULT_CALCULATOR_CONTEXT.lastTile,
-      robbingKong: robbingKong ?? DEFAULT_CALCULATOR_CONTEXT.robbingKong,
-      gangReplacementCount: gangReplacementCount ?? DEFAULT_CALCULATOR_CONTEXT.gangReplacementCount,
-      openingWin: OPENING_WINS.find((win) => win.id === openingWin)?.id ?? null,
-    }),
+    context: dropImpossibleOpeningWin(
+      {
+        selfDraw: selfDraw ?? DEFAULT_CALCULATOR_CONTEXT.selfDraw,
+        seatWind: seatWind ?? DEFAULT_CALCULATOR_CONTEXT.seatWind,
+        prevailingWind: prevailingWind ?? DEFAULT_CALCULATOR_CONTEXT.prevailingWind,
+        faanMin: faanMin ?? DEFAULT_CALCULATOR_CONTEXT.faanMin,
+        faanCap: parseFaanCapParam(firstParamValue(bag, 'cap')),
+        extendedYaku: extendedYaku ?? DEFAULT_CALCULATOR_CONTEXT.extendedYaku,
+        hkExponential: hkExponential ?? DEFAULT_CALCULATOR_CONTEXT.hkExponential,
+        lastTile: lastTile ?? DEFAULT_CALCULATOR_CONTEXT.lastTile,
+        robbingKong: robbingKong ?? DEFAULT_CALCULATOR_CONTEXT.robbingKong,
+        gangReplacementCount:
+          gangReplacementCount ?? DEFAULT_CALCULATOR_CONTEXT.gangReplacementCount,
+        openingWin: OPENING_WINS.find((win) => win.id === openingWin)?.id ?? null,
+      },
+      hasMelds,
+    ),
   };
 }
 

@@ -402,6 +402,7 @@ describe('Wave 12 audit — drills.ts & puzzle.ts alignment & non-triviality', (
         dealer: 0,
         turn: p.discardFrom,
         hands: { 0: p.hand, 1: [], 2: [], 3: [] },
+        melds: { 0: p.melds ?? [], 1: [], 2: [], 3: [] },
         lastDiscard: { tile: p.discardedTile, from: p.discardFrom },
         pendingClaims: {
           discard: { tile: p.discardedTile, from: p.discardFrom },
@@ -420,7 +421,8 @@ describe('Wave 12 audit — drills.ts & puzzle.ts alignment & non-triviality', (
       expectOneRightAnswer(state, p.analysis, p.optimalClaim);
 
       // Every tile in hand + discardedTile must have a distinct 136-tile ID.
-      const ids = [...p.hand, p.discardedTile].map(tileId);
+      const called = (p.melds ?? []).flatMap((m) => m.tiles);
+      const ids = [...p.hand, ...called, p.discardedTile].map(tileId);
       expect(new Set(ids).size).toBe(14);
     }
   });

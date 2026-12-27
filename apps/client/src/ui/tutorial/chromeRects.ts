@@ -276,3 +276,27 @@ export function handTilesInPlace(doc: Document): boolean {
   }
   return true;
 }
+
+/**
+ * True when any non-overlay HUD element currently has a running finite
+ * CSS animation (such as `.mj-hud-fade`'s 200 ms `translateY(8px)` slide
+ * when HUD chrome mounts or remounts after a lesson restart). Infinite
+ * ambient loops (e.g. `.mj-pulse`) and non-keyframe color transitions are
+ * ignored so they never hold the tutorial reveal gate.
+ */
+export function hasRunningChromeAnimation(doc: Document): boolean {
+  const nodes = Array.from(doc.querySelectorAll<HTMLElement>(`${SELECTOR}, .mj-hud-fade`));
+  for (const el of nodes) {
+    if (el.closest(`[${OVERLAY_ATTR}], [${IGNORE_ATTR}]`)) continue;
+    const getAnims = (el as { getAnimations?: () => readonly Animation[] }).getAnimations;
+    if (typeof getAnims !== 'function') continue;
+    for (const anim of getAnims.call(el)) {
+      if (anim.playState !== 'running') continue;
+      if (!('animationName' in anim)) continue;
+      const iterations = anim.effect?.getTiming?.()?.iterations;
+      if (iterations !== undefined && !Number.isFinite(iterations)) continue;
+      return true;
+    }
+  }
+  return false;
+}

@@ -23,8 +23,10 @@ import { LobbyRegistry, MAX_LOBBIES, STALE_MS } from '../src/LobbyRegistry.js';
 import { LOBBY_HEARTBEAT_MS, MAX_SOCKET_BUCKETS, MatchRoom } from '../src/MatchRoom.js';
 import worker, {
   type Env,
+  getPartyConnectRateLimit,
   resetHealthCheckRateLimits,
   resetLobbiesRateLimits,
+  resetPartyConnectRateLimits,
   resetQuickMatchRateLimits,
 } from '../src/index.js';
 
@@ -32,12 +34,17 @@ function createFakeDoStorage() {
   const map = new Map<string, unknown>();
   let alarm: number | null = null;
   let putCalls = 0;
+  let roomPutCalls = 0;
   let deleteAllCalls = 0;
   let deleteAlarmCalls = 0;
   return {
     map,
     getAlarm: () => alarm,
     getPutCalls: () => putCalls,
+    /** Counts DO storage puts excluding partyserver's internal `__ps_name` fallback key. */
+    getRoomPutCalls: () => roomPutCalls,
+    /** Returns stored keys excluding partyserver's internal `__ps_name` fallback key. */
+    getRoomKeys: () => [...map.keys()].filter((k) => k !== '__ps_name'),
     getDeleteAllCalls: () => deleteAllCalls,
     getDeleteAlarmCalls: () => deleteAlarmCalls,
     storage: {
@@ -46,6 +53,7 @@ function createFakeDoStorage() {
       },
       async put(key: string, value: unknown): Promise<void> {
         putCalls++;
+        if (key !== '__ps_name') roomPutCalls++;
         map.set(key, value);
       },
       async delete(key: string | string[]): Promise<boolean | number> {
@@ -150,6 +158,7 @@ async function mountMatchRoom(opts?: {
   };
 
   const ctx = {
+    id: { toString: () => code },
     storage: backing.storage,
     getWebSockets: () => [],
     waitUntil: () => undefined,
@@ -374,6 +383,7 @@ describe('worker router (src/index.ts)', () => {
       statsConfigured: boolean;
       lobbiesConfigured: boolean;
       protocolVersion: number;
+      migrations: Record<string, boolean>;
     };
     expect(okBody).toMatchObject({
       ok: true,
@@ -382,10 +392,23 @@ describe('worker router (src/index.ts)', () => {
       statsConfigured: true,
       lobbiesConfigured: true,
       protocolVersion: PROTOCOL_VERSION,
+      migrations: {
+        statsTable: false,
+        statsIndexes: false,
+        replaysTable: false,
+        deleteTokenColumn: false,
+        replayIndexes: false,
+        replayDedupColumn: false,
+        allApplied: false,
+      },
     });
     expect(typeof okBody.d1LatencyMs).toBe('number');
     expect(okBody.d1LatencyMs).toBeGreaterThanOrEqual(0);
-    expect(queries).toEqual(['SELECT 1 AS ok']);
+    expect(queries).toEqual([
+      'SELECT 1 AS ok',
+      "SELECT type, name FROM sqlite_master WHERE type IN ('table', 'index')",
+      'PRAGMA table_info(replays)',
+    ]);
 
     const okHead = await worker.fetch(
       new Request('https://worker.test/health?check=1', {
@@ -562,7 +585,8 @@ describe('worker router (src/index.ts)', () => {
     expect(forbiddenParty.status).toBe(404);
   });
 
-  it('routes valid 5-char match codes to MatchRoom and returns 404 for unknown paths', async () => {
+  it('routes valid 5-char match codes to MatchRoom, canonicalizes percent-encoded /parties segments, and returns 404 for unknown paths', async () => {
+    resetPartyConnectRateLimits();
     const env = makeEnv();
     const ok = await worker.fetch(
       new Request('https://worker.test/parties/match-room/ABCDE'),
@@ -572,8 +596,98 @@ describe('worker router (src/index.ts)', () => {
     expect(ok.status).toBe(200);
     expect(await ok.text()).toBe('match-room-ok');
 
+    // Percent-encoded room code must resolve to the SAME canonical DO (`ABCDE`), never a split-brain `%41BCDE` DO.
+    const encodedCode = await worker.fetch(
+      new Request('https://worker.test/parties/match-room/%41BCDE'),
+      env,
+      fakeCtx,
+    );
+    expect(encodedCode.status).toBe(200);
+    expect(await encodedCode.text()).toBe('match-room-ok');
+
+    // Percent-encoded party name must resolve cleanly to `match-room` (never 503).
+    const encodedParty = await worker.fetch(
+      new Request('https://worker.test/parties/%6datch-room/ABCDE'),
+      env,
+      fakeCtx,
+    );
+    expect(encodedParty.status).toBe(200);
+    expect(await encodedParty.text()).toBe('match-room-ok');
+
+    const idCalls = (env.MatchRoom.idFromName as ReturnType<typeof vi.fn>).mock.calls.map(
+      (c) => c[0],
+    );
+    expect(idCalls).toEqual(['ABCDE', 'ABCDE', 'ABCDE']);
+
     const nf = await worker.fetch(new Request('https://worker.test/nope'), env, fakeCtx);
     expect(nf.status).toBe(404);
+  });
+
+  it('sets canonical x-partykit-room and strips untrusted x-partykit-props when routing to MatchRoom', async () => {
+    resetPartyConnectRateLimits();
+    const env = makeEnv();
+    const res = await worker.fetch(
+      new Request('https://worker.test/parties/match-room/%41BCDE', {
+        headers: {
+          'x-partykit-room': 'SPOOF',
+          'x-partykit-props': 'not-valid-base64!!!',
+        },
+      }),
+      env,
+      fakeCtx,
+    );
+    expect(res.status).toBe(200);
+    const stub = env.MatchRoom.get('ABCDE' as unknown as DurableObjectId) as unknown as {
+      fetch: ReturnType<typeof vi.fn>;
+    };
+    const forwarded = stub.fetch.mock.calls.at(-1)?.[0] as Request;
+    expect(forwarded.headers.get('x-partykit-room')).toBe('ABCDE');
+    expect(forwarded.headers.get('x-partykit-props')).toBeNull();
+  });
+
+  it('rate-limits /parties/match-room/:code upgrades per IP with 429, Retry-After, and CORS headers', async () => {
+    resetPartyConnectRateLimits();
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const env = makeEnv();
+      const ip = '198.51.100.88';
+      const maxConnects = getPartyConnectRateLimit();
+      for (let i = 0; i < maxConnects; i++) {
+        const res = await worker.fetch(
+          new Request('https://worker.test/parties/match-room/ABCDE', {
+            headers: { 'CF-Connecting-IP': ip },
+          }),
+          env,
+          fakeCtx,
+        );
+        expect(res.status).toBe(200);
+      }
+
+      const blocked = await worker.fetch(
+        new Request('https://worker.test/parties/match-room/ABCDE', {
+          headers: { 'CF-Connecting-IP': ip },
+        }),
+        env,
+        fakeCtx,
+      );
+      expect(blocked.status).toBe(429);
+      expect(Number(blocked.headers.get('Retry-After'))).toBeGreaterThanOrEqual(1);
+      expect(blocked.headers.get('Access-Control-Allow-Origin')).toBe('*');
+      expect(await blocked.json()).toEqual({ error: 'too many room connection requests' });
+
+      // Another IP stays unaffected.
+      const otherIp = await worker.fetch(
+        new Request('https://worker.test/parties/match-room/ABCDE', {
+          headers: { 'CF-Connecting-IP': '198.51.100.89' },
+        }),
+        env,
+        fakeCtx,
+      );
+      expect(otherIp.status).toBe(200);
+    } finally {
+      resetPartyConnectRateLimits();
+      warnSpy.mockRestore();
+    }
   });
 
   it('handles POST /quick-match with validation, CORS preflight, and size limits', async () => {
@@ -758,8 +872,255 @@ describe('worker router (src/index.ts)', () => {
       expect(Number(limited.headers.get('Retry-After'))).toBeGreaterThanOrEqual(1);
       expect(limited.headers.get('X-Request-Id')).toBe('ray-lob-429');
       expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('"requestId":"ray-lob-429"'));
+
+      const limitedHead = await worker.fetch(
+        new Request('https://worker.test/lobbies', {
+          method: 'HEAD',
+          headers: { 'CF-Connecting-IP': '198.51.100.77', 'cf-ray': 'ray-lob-head-429' },
+        }),
+        env,
+        fakeCtx,
+      );
+      expect(limitedHead.status).toBe(429);
+      expect(Number(limitedHead.headers.get('Retry-After'))).toBeGreaterThanOrEqual(1);
+      expect(limitedHead.headers.get('X-Request-Id')).toBe('ray-lob-head-429');
+      expect(limitedHead.headers.get('Access-Control-Allow-Origin')).toBe('*');
+      expect(await limitedHead.text()).toBe('');
     } finally {
       warnSpy.mockRestore();
+    }
+  });
+
+  it('serves GET and HEAD /lobbies with ETag, If-None-Match 304 (strong, weak, multi-tag, wildcard), Cache-Control, CORS, and error parity', async () => {
+    const env = makeEnv();
+
+    const pre = await worker.fetch(
+      new Request('https://worker.test/lobbies', { method: 'OPTIONS' }),
+      env,
+      fakeCtx,
+    );
+    expect(pre.status).toBe(200);
+    expect(pre.headers.get('Access-Control-Allow-Methods')).toBe('GET, HEAD, OPTIONS');
+    expect(pre.headers.get('Access-Control-Allow-Headers')).toContain('If-None-Match');
+
+    const badMethod = await worker.fetch(
+      new Request('https://worker.test/lobbies', { method: 'DELETE' }),
+      env,
+      fakeCtx,
+    );
+    expect(badMethod.status).toBe(405);
+    expect(badMethod.headers.get('Allow')).toBe('GET, HEAD, OPTIONS');
+
+    const getRes = await worker.fetch(
+      new Request('https://worker.test/lobbies', {
+        headers: { 'CF-Connecting-IP': '198.51.100.81', 'cf-ray': 'ray-lob-etag-get' },
+      }),
+      env,
+      fakeCtx,
+    );
+    expect(getRes.status).toBe(200);
+    expect(getRes.headers.get('Cache-Control')).toBe('public, max-age=2');
+    expect(getRes.headers.get('Access-Control-Allow-Origin')).toBe('*');
+    expect(getRes.headers.get('Access-Control-Expose-Headers')).toContain('ETag');
+    expect(getRes.headers.get('Access-Control-Expose-Headers')).toContain('X-Request-Id');
+    expect(getRes.headers.get('Content-Type')).toBe('application/json');
+    const etag = getRes.headers.get('ETag');
+    expect(etag).toMatch(/^"lobbies-[0-9a-f]{16}"$/);
+    expect(await getRes.json()).toEqual({ lobbies: [] });
+
+    const headRes = await worker.fetch(
+      new Request('https://worker.test/lobbies', {
+        method: 'HEAD',
+        headers: { 'CF-Connecting-IP': '198.51.100.81', 'cf-ray': 'ray-lob-etag-head' },
+      }),
+      env,
+      fakeCtx,
+    );
+    expect(headRes.status).toBe(200);
+    expect(headRes.headers.get('Cache-Control')).toBe('public, max-age=2');
+    expect(headRes.headers.get('ETag')).toBe(etag);
+    expect(headRes.headers.get('Access-Control-Allow-Origin')).toBe('*');
+    expect(headRes.headers.get('Access-Control-Expose-Headers')).toBe(
+      getRes.headers.get('Access-Control-Expose-Headers'),
+    );
+    expect(headRes.headers.get('Content-Type')).toBe('application/json');
+    expect(await headRes.text()).toBe('');
+
+    // Strong, weak, multi-tag, and wildcard If-None-Match hits -> 304 on GET and HEAD.
+    for (const inm of [etag!, `W/${etag!}`, `"other-tag", W/${etag!}`, '*']) {
+      const get304 = await worker.fetch(
+        new Request('https://worker.test/lobbies', {
+          headers: {
+            'CF-Connecting-IP': '198.51.100.82',
+            'If-None-Match': inm,
+          },
+        }),
+        env,
+        fakeCtx,
+      );
+      expect(get304.status, `GET If-None-Match: ${inm}`).toBe(304);
+      expect(get304.headers.get('ETag')).toBe(etag);
+      expect(get304.headers.get('Cache-Control')).toBe('public, max-age=2');
+      expect(get304.headers.get('Content-Type')).toBeNull();
+      expect(get304.headers.get('Access-Control-Allow-Origin')).toBe('*');
+      expect(await get304.text()).toBe('');
+
+      const head304 = await worker.fetch(
+        new Request('https://worker.test/lobbies', {
+          method: 'HEAD',
+          headers: {
+            'CF-Connecting-IP': '198.51.100.82',
+            'If-None-Match': inm,
+          },
+        }),
+        env,
+        fakeCtx,
+      );
+      expect(head304.status, `HEAD If-None-Match: ${inm}`).toBe(304);
+      expect(head304.headers.get('ETag')).toBe(etag);
+      expect(head304.headers.get('Cache-Control')).toBe('public, max-age=2');
+      expect(head304.headers.get('Content-Type')).toBeNull();
+      expect(await head304.text()).toBe('');
+    }
+
+    // Mismatched If-None-Match -> 200 with full JSON body and current ETag.
+    const miss = await worker.fetch(
+      new Request('https://worker.test/lobbies', {
+        headers: {
+          'CF-Connecting-IP': '198.51.100.83',
+          'If-None-Match': '"other-tag", "lobbies-0000000000000000"',
+        },
+      }),
+      env,
+      fakeCtx,
+    );
+    expect(miss.status).toBe(200);
+    expect(miss.headers.get('ETag')).toBe(etag);
+    expect(await miss.json()).toEqual({ lobbies: [] });
+
+    // Filtered response preserves upstream Cache-Control: no-store (or defaults to no-store)
+    // and supports ETag / 304 and HEAD 200 / 304; upstream 400 returns empty body on HEAD.
+    const filteredEnv = makeEnv({
+      LobbyRegistry: {
+        idFromName: () => ({ toString: () => 'global' }) as DurableObjectId,
+        get: () =>
+          ({
+            fetch: async (input: string) => {
+              if (input.includes('faanMin=invalid')) {
+                return new Response(JSON.stringify({ error: 'invalid faanMin filter' }), {
+                  status: 400,
+                  headers: {
+                    'Content-Type': 'application/json',
+                    'Access-Control-Allow-Origin': '*',
+                    'Cache-Control': 'no-store',
+                  },
+                });
+              }
+              const payload = {
+                lobbies: input.includes('faanMin=3') ? [{ code: 'ABCDE' }] : [],
+              };
+              return new Response(JSON.stringify(payload), {
+                status: 200,
+                headers: {
+                  'Content-Type': 'application/json',
+                  'Access-Control-Allow-Origin': '*',
+                  'Cache-Control': input.includes('faanMin=3') ? 'no-store' : 'public, max-age=2',
+                },
+              });
+            },
+          }) as unknown as DurableObjectStub,
+      } as unknown as DurableObjectNamespace,
+    });
+
+    const filteredGet = await worker.fetch(
+      new Request('https://worker.test/lobbies?faanMin=3', {
+        headers: { 'CF-Connecting-IP': '198.51.100.84' },
+      }),
+      filteredEnv,
+      fakeCtx,
+    );
+    expect(filteredGet.status).toBe(200);
+    expect(filteredGet.headers.get('Cache-Control')).toBe('no-store');
+    const filteredEtag = filteredGet.headers.get('ETag');
+    expect(filteredEtag).toMatch(/^"lobbies-[0-9a-f]{16}"$/);
+    expect(filteredEtag).not.toBe(etag);
+    expect(await filteredGet.json()).toEqual({ lobbies: [{ code: 'ABCDE' }] });
+
+    const filtered304 = await worker.fetch(
+      new Request('https://worker.test/lobbies?faanMin=3', {
+        headers: {
+          'CF-Connecting-IP': '198.51.100.84',
+          'If-None-Match': `W/${filteredEtag!}`,
+        },
+      }),
+      filteredEnv,
+      fakeCtx,
+    );
+    expect(filtered304.status).toBe(304);
+    expect(filtered304.headers.get('Cache-Control')).toBe('no-store');
+    expect(filtered304.headers.get('ETag')).toBe(filteredEtag);
+    expect(await filtered304.text()).toBe('');
+
+    const filteredHead = await worker.fetch(
+      new Request('https://worker.test/lobbies?faanMin=3', {
+        method: 'HEAD',
+        headers: { 'CF-Connecting-IP': '198.51.100.84' },
+      }),
+      filteredEnv,
+      fakeCtx,
+    );
+    expect(filteredHead.status).toBe(200);
+    expect(filteredHead.headers.get('Cache-Control')).toBe('no-store');
+    expect(filteredHead.headers.get('ETag')).toBe(filteredEtag);
+    expect(await filteredHead.text()).toBe('');
+
+    const badFilterHead = await worker.fetch(
+      new Request('https://worker.test/lobbies?faanMin=invalid', {
+        method: 'HEAD',
+        headers: { 'CF-Connecting-IP': '198.51.100.84' },
+      }),
+      filteredEnv,
+      fakeCtx,
+    );
+    expect(badFilterHead.status).toBe(400);
+    expect(await badFilterHead.text()).toBe('');
+
+    // Unbound LobbyRegistry and throwing DO stub return 503 with empty body on HEAD.
+    const unboundHead = await worker.fetch(
+      new Request('https://worker.test/lobbies', { method: 'HEAD' }),
+      makeEnv({ LobbyRegistry: undefined as unknown as DurableObjectNamespace }),
+      fakeCtx,
+    );
+    expect(unboundHead.status).toBe(503);
+    expect(unboundHead.headers.get('Access-Control-Allow-Origin')).toBe('*');
+    expect(await unboundHead.text()).toBe('');
+
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const throwingEnv = makeEnv({
+        LobbyRegistry: {
+          idFromName: () => ({ toString: () => 'global' }) as DurableObjectId,
+          get: () =>
+            ({
+              fetch: async () => {
+                throw new Error('DO unavailable');
+              },
+            }) as unknown as DurableObjectStub,
+        } as unknown as DurableObjectNamespace,
+      });
+      const throwHead = await worker.fetch(
+        new Request('https://worker.test/lobbies', {
+          method: 'HEAD',
+          headers: { 'CF-Connecting-IP': '198.51.100.85' },
+        }),
+        throwingEnv,
+        fakeCtx,
+      );
+      expect(throwHead.status).toBe(503);
+      expect(throwHead.headers.get('Access-Control-Allow-Origin')).toBe('*');
+      expect(await throwHead.text()).toBe('');
+    } finally {
+      errSpy.mockRestore();
     }
   });
 
@@ -1242,6 +1603,33 @@ describe('worker router (src/index.ts)', () => {
       expect(Number(limited.headers.get('Retry-After'))).toBeGreaterThanOrEqual(1);
       expect(limited.headers.get('X-Request-Id')).toBe('ray-sum-429');
       expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('"requestId":"ray-sum-429"'));
+
+      // HEAD /lobbies/summary returns empty body on both 429 and 503 (unbound & throwing).
+      const limitedHead = await worker.fetch(
+        new Request('https://worker.test/lobbies/summary', {
+          method: 'HEAD',
+          headers: { 'CF-Connecting-IP': '198.51.100.88', 'cf-ray': 'ray-sum-429-head' },
+        }),
+        env,
+        fakeCtx,
+      );
+      expect(limitedHead.status).toBe(429);
+      expect(Number(limitedHead.headers.get('Retry-After'))).toBeGreaterThanOrEqual(1);
+      expect(await limitedHead.text()).toBe('');
+
+      const unboundEnv = makeEnv({
+        LobbyRegistry: undefined as unknown as DurableObjectNamespace,
+      });
+      const unboundHead503 = await worker.fetch(
+        new Request('https://worker.test/lobbies/summary', {
+          method: 'HEAD',
+          headers: { 'CF-Connecting-IP': '198.51.100.90' },
+        }),
+        unboundEnv,
+        fakeCtx,
+      );
+      expect(unboundHead503.status).toBe(503);
+      expect(await unboundHead503.text()).toBe('');
     } finally {
       warnSpy.mockRestore();
     }
@@ -1760,12 +2148,12 @@ describe('MatchRoom DO hardening & lifecycle', () => {
       host as never,
       JSON.stringify({ t: 'hello', playerId: 'pHost', displayName: 'Host', matchCode: 'ABCDE' }),
     );
-    const putsAfterHello = backing.getPutCalls();
+    const putsAfterHello = backing.getRoomPutCalls();
     expect(putsAfterHello).toBe(1);
 
     await room.onMessage(host as never, JSON.stringify({ t: 'chat', text: 'hello table' }));
     await room.onMessage(host as never, JSON.stringify({ t: 'hello', playerId: '' }));
-    expect(backing.getPutCalls()).toBe(putsAfterHello);
+    expect(backing.getRoomPutCalls()).toBe(putsAfterHello);
   });
 
   it('enforces per-connection chat rate limiting', async () => {
@@ -1869,6 +2257,7 @@ describe('MatchRoom DO hardening & lifecycle', () => {
       const { backing, stored } = await hibernateMidHand();
       const { room: _code, ...legacy } = stored;
       backing.map.set('session-snapshot', legacy);
+      backing.map.delete('__ps_name');
 
       const woken = await mountMatchRoom({ storage: backing, cold: true });
       woken.addConn('cHost', { playerId: 'pHost', spectate: false });
@@ -1882,6 +2271,7 @@ describe('MatchRoom DO hardening & lifecycle', () => {
       const { backing, stored } = await hibernateMidHand();
       const { room: _code, ...legacy } = stored;
       backing.map.set('session-snapshot', legacy);
+      backing.map.delete('__ps_name');
 
       const woken = await mountMatchRoom({ storage: backing, cold: true });
       await woken.room.alarm();
@@ -1963,7 +2353,7 @@ describe('MatchRoom DO hardening & lifecycle', () => {
       await nextAlarm();
       expect(mounted.registryCalls.at(-1)?.url).toMatch(/\/register$/);
       expect(await nextAlarm()).toBe(LOBBY_HEARTBEAT_MS);
-      expect([...backing.map.keys()]).toEqual(['session-snapshot']);
+      expect(backing.getRoomKeys()).toEqual(['session-snapshot']);
     },
   );
 
@@ -2000,7 +2390,7 @@ describe('MatchRoom DO hardening & lifecycle', () => {
       host as never,
       JSON.stringify({ t: 'hello', playerId: 'pHost', displayName: 'Host', matchCode: 'ABCDE' }),
     );
-    expect(backing.map.size).toBe(1);
+    expect(backing.getRoomKeys()).toEqual(['session-snapshot']);
 
     // Host leaves explicitly → closes socket, dissolves room; onClose removes last connection.
     removeConn('cHost');
@@ -2018,13 +2408,13 @@ describe('MatchRoom DO hardening & lifecycle', () => {
       host as never,
       JSON.stringify({ t: 'hello', playerId: 'pHost', displayName: 'Host', matchCode: 'ABAND' }),
     );
-    expect(backing.map.size).toBe(1);
+    expect(backing.getRoomKeys()).toEqual(['session-snapshot']);
 
     // Host drops socket → room becomes human-empty (no explicit leave).
     removeConn('cHost');
     await room.onClose(host as never);
     // Storage is still retained during grace + abandonment TTL.
-    expect(backing.map.size).toBe(1);
+    expect(backing.getRoomKeys()).toEqual(['session-snapshot']);
 
     // Advance past 30-min abandoned-room TTL and fire DO alarm → dissolves and wipes DO storage.
     vi.setSystemTime(Date.now() + 31 * 60 * 1000);
@@ -2378,7 +2768,7 @@ describe('MatchRoom DO hardening & lifecycle', () => {
     expect(hostA.closed).toBe(true);
     expect(hostA.state).toEqual({});
     removeConn('cA');
-    expect(backing.map.size).toBe(1);
+    expect(backing.getRoomKeys()).toEqual(['session-snapshot']);
     expect(room.buildLobbySummary()?.hostName).toBe('Bob');
   });
 

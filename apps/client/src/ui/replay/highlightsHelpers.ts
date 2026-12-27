@@ -1,6 +1,7 @@
 import {
   type MatchHighlight,
   type MatchHighlightKind,
+  type ReplayAnalysisContext,
   type ReplayFrameLike,
   type Seat,
   extractMatchHighlights,
@@ -85,7 +86,12 @@ export interface MappedMatchHighlight extends MatchHighlight {
 export function buildReplayHighlights(
   rawFrames: readonly ReplayFrameLike[],
   visibleSeqs: readonly number[],
-  opts?: { povSeat?: Seat; maxHighlights?: number; nameFor?: (seat: Seat) => string },
+  opts?: {
+    povSeat?: Seat;
+    maxHighlights?: number;
+    nameFor?: (seat: Seat) => string;
+    context?: ReplayAnalysisContext;
+  },
 ): MappedMatchHighlight[] {
   if (rawFrames.length < 2) return [];
   try {

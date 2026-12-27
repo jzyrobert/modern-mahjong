@@ -13,11 +13,12 @@ import { SlidingWindowLimiter, clientIpOf } from './rate-limit.js';
 import { STATS_DASHBOARD_HTML } from './stats-dashboard.js';
 
 /**
- * Play statistics on D1 (`STATS` binding, schema in
+ * Play statistics on D1 (`STATS` / `STATS_DB` binding, schema in
  * `migrations/0001_stats.sql` + `0002_stats_indexes.sql`).
  */
 export interface StatsEnv {
   STATS?: D1Database;
+  STATS_DB?: D1Database;
 }
 
 const MAX_BODY_BYTES = 4096;
@@ -134,7 +135,8 @@ async function ingest(
   ctx: ExecutionContext,
   requestId: string,
 ): Promise<Response> {
-  if (!env.STATS) {
+  const db = env.STATS ?? env.STATS_DB;
+  if (!db) {
     return new Response(JSON.stringify({ error: 'stats not configured' }), {
       status: 503,
       headers: { ...CORS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
@@ -181,7 +183,6 @@ async function ingest(
       headers: errHeaders,
     });
   }
-  const db = env.STATS;
   const geo = geoOf(req);
   const now = Date.now();
   ctx.waitUntil(
@@ -341,8 +342,10 @@ const UNIQUE_HAND = `CASE WHEN room IS NOT NULL AND mode IN ('online','lan')
  */
 const SERVER_HAND = "match_id LIKE 'srv:%'";
 /** Looks past the date range: clients date a match by its start, the room by its end. */
-const COUNTED_MATCHES = `(SELECT * FROM matches WHERE player != 'server' OR room NOT IN (
-    SELECT room FROM matches WHERE mode = 'online' AND player != 'server' AND room IS NOT NULL))`;
+const COUNTED_MATCHES = `(SELECT * FROM matches AS m WHERE m.player != 'server' OR m.room IS NULL OR NOT EXISTS (
+    SELECT 1 FROM matches AS c
+    WHERE c.mode = 'online' AND c.player != 'server' AND c.room = m.room
+      AND ABS(julianday(c.day) - julianday(m.day)) <= 1))`;
 /** Every player at an online or LAN table reports a match of their own, and a reload adds another. */
 const UNIQUE_MATCH = `CASE WHEN room IS NOT NULL AND mode IN ('online','lan')
   THEN mode || ':' || room || ':' || day ELSE id END`;
@@ -474,7 +477,8 @@ async function summary(
       },
     });
   };
-  if (!env.STATS) return errJson(JSON.stringify({ error: 'stats not configured' }), 503);
+  const db = env.STATS ?? env.STATS_DB;
+  if (!db) return errJson(JSON.stringify({ error: 'stats not configured' }), 503);
 
   const days = normalizeSummaryDays(new URL(req.url).searchParams.get('days'));
   const now = Date.now();
@@ -482,7 +486,6 @@ async function summary(
   if (cached && now - cached.at < SUMMARY_TTL_MS) return okJson(cached.body, cached.etag);
 
   const since = dayOf(now - (days - 1) * 86_400_000);
-  const db = env.STATS;
   const keys = Object.keys(SUMMARY_QUERIES) as (keyof typeof SUMMARY_QUERIES)[];
   let results: D1Result<Record<string, unknown>>[];
   try {
@@ -515,7 +518,7 @@ async function summary(
           `SELECT COUNT(*) AS totalReplays,
                   COALESCE(SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), 0) AS recentReplays,
                   COALESCE(SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), 0) AS replaysLast7d,
-                  COALESCE(SUM(CASE WHEN json_valid(payload) AND json_extract(payload, '$.encoding') = 'delta-v1' THEN 1 ELSE 0 END), 0) AS deltaReplays,
+                  COALESCE(SUM(CASE WHEN SUBSTR(payload, 1, 35) IN ('{"version":1,"encoding":"delta-v1",', '{"version":1,"encoding":"delta-v1"}') THEN 1 ELSE 0 END), 0) AS deltaReplays,
                   COALESCE(SUM(views), 0) AS totalReplayViews,
                   COALESCE(SUM(size_bytes), 0) AS totalReplayBytes,
                   COALESCE(CAST(ROUND(AVG(size_bytes)) AS INTEGER), 0) AS avgReplayBytes

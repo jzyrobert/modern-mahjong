@@ -36,11 +36,16 @@ const OPTIONS: RunOptions = {
 /** Check what is on screen now. Problems are collected, so one run shows them all. */
 async function check(page: Page, what: string): Promise<void> {
   if (!(await page.evaluate(() => 'axe' in globalThis))) await page.addScriptTag({ path: AXE });
+  // Half-faded text has half its contrast. Dialogs fade in by script, everything else by CSS.
+  await page.waitForFunction(() =>
+    Array.from(document.querySelectorAll('[data-testid="dialog-card"]')).every(
+      (card) => getComputedStyle(card).opacity === '1',
+    ),
+  );
   const problems = await page.evaluate(async (options) => {
     const { axe } = globalThis as unknown as {
       axe: { run(root: Document, options: unknown): Promise<AxeResults> };
     };
-    // Half-faded text has half its contrast.
     await Promise.all(
       document
         .getAnimations()

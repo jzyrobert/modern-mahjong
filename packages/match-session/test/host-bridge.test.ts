@@ -342,3 +342,214 @@ describe('LanHostBridge — dispose', () => {
     expect(fake.sends).toHaveLength(0);
   });
 });
+
+describe('LanHostBridge — concurrency, shutdown fence, and alarm generation', () => {
+  it('delivers broadcasts concurrently so a hanging guest A does not stall guest B', async () => {
+    const listeners = new Map<string, ((e: unknown) => void)[]>();
+    const delivered: { id: string; msg: ServerMessage }[] = [];
+    let hangA = false;
+
+    const native: LanHostBridgeNative = {
+      addListener(event, cb) {
+        const list = listeners.get(event) ?? [];
+        list.push(cb as (e: unknown) => void);
+        listeners.set(event, list);
+        return {
+          remove() {
+            const idx = list.indexOf(cb as (e: unknown) => void);
+            if (idx >= 0) list.splice(idx, 1);
+          },
+        };
+      },
+      send(opts) {
+        if (hangA && opts.id === 'a') {
+          return new Promise<void>(() => undefined);
+        }
+        delivered.push({ id: opts.id, msg: JSON.parse(opts.data) as ServerMessage });
+        return Promise.resolve();
+      },
+      async close() {},
+    };
+    const emit = (event: string, payload: unknown) => {
+      for (const cb of listeners.get(event) ?? []) cb(payload);
+    };
+
+    const bridge = new LanHostBridge({
+      native,
+      sendTimeoutMs: 40,
+      shutdownTimeoutMs: 40,
+    });
+    emit('connection', { id: 'a', query: '' });
+    emit('message', { id: 'a', data: helloMessage('pa', 'Alice') });
+    emit('connection', { id: 'b', query: '' });
+    emit('message', { id: 'b', data: helloMessage('pb', 'Bob') });
+    await flush();
+    delivered.length = 0;
+
+    hangA = true;
+    emit('message', { id: 'b', data: JSON.stringify({ t: 'chat', text: 'first' }) });
+    await vi.waitFor(() => {
+      expect(
+        delivered.some((d) => d.id === 'b' && d.msg.t === 'chat' && d.msg.text === 'first'),
+      ).toBe(true);
+    });
+
+    // Follow-up broadcast also reaches guest B once sendTimeoutMs unblocks the queue.
+    emit('message', { id: 'b', data: JSON.stringify({ t: 'chat', text: 'second' }) });
+    await vi.waitFor(() => {
+      expect(
+        delivered.some((d) => d.id === 'b' && d.msg.t === 'chat' && d.msg.text === 'second'),
+      ).toBe(true);
+    });
+
+    await bridge.shutdown();
+  });
+
+  it('fences in-flight queued tasks before HOST_LEFT and bounds hanging shutdown sends', async () => {
+    const order: string[] = [];
+    const listeners = new Map<string, ((e: unknown) => void)[]>();
+    let releaseFirstSend: (() => void) | null = null;
+    let firstSendStarted = false;
+
+    const native: LanHostBridgeNative = {
+      addListener(event, cb) {
+        const list = listeners.get(event) ?? [];
+        list.push(cb as (e: unknown) => void);
+        listeners.set(event, list);
+        return { remove: () => listeners.delete(event) };
+      },
+      send(opts) {
+        const parsed = JSON.parse(opts.data) as ServerMessage;
+        if (!firstSendStarted && opts.id === 'c1' && parsed.t === 'pong') {
+          firstSendStarted = true;
+          return new Promise<void>((resolve) => {
+            releaseFirstSend = () => {
+              order.push('c1 pong');
+              resolve();
+            };
+          });
+        }
+        order.push(`${opts.id} ${parsed.t === 'error' ? parsed.code : parsed.t}`);
+        return Promise.resolve();
+      },
+      async close() {},
+    };
+
+    const bridge = new LanHostBridge({ native, shutdownTimeoutMs: 50 });
+    for (const cb of listeners.get('connection') ?? []) cb({ id: 'c1', query: '' });
+    await vi.waitFor(() => expect(firstSendStarted).toBe(true));
+
+    const shuttingDown = bridge.shutdown();
+    const concurrentShutdown = bridge.shutdown();
+    // HOST_LEFT must wait for the in-flight pong rather than racing ahead of it.
+    await new Promise((r) => setTimeout(r, 10));
+    expect(order).toEqual([]);
+    releaseFirstSend!();
+    await Promise.all([shuttingDown, concurrentShutdown]);
+    expect(order).toEqual(['c1 pong', 'c1 HOST_LEFT']);
+
+    // Now verify shutdown also terminates within shutdownTimeoutMs when both an
+    // in-flight task and a HOST_LEFT send hang permanently.
+    const hangingListeners = new Map<string, ((e: unknown) => void)[]>();
+    const hangingNative: LanHostBridgeNative = {
+      addListener(event, cb) {
+        const list = hangingListeners.get(event) ?? [];
+        list.push(cb as (e: unknown) => void);
+        hangingListeners.set(event, list);
+        return { remove: () => hangingListeners.delete(event) };
+      },
+      send() {
+        return new Promise<void>(() => undefined);
+      },
+      async close() {},
+    };
+    const hangingBridge = new LanHostBridge({ native: hangingNative, shutdownTimeoutMs: 25 });
+    for (const cb of hangingListeners.get('connection') ?? []) cb({ id: 'stall', query: '' });
+    await flush();
+
+    const start = Date.now();
+    await hangingBridge.shutdown();
+    expect(Date.now() - start).toBeLessThan(500);
+  });
+
+  it('stops executing remaining outbounds if disposed mid-dispatch', async () => {
+    const fake = makeFakeNative();
+    const bridge = new LanHostBridge({ native: fake.native });
+    let resolveFirst!: () => void;
+    const origSend = fake.native.send;
+    let first = true;
+    fake.native.send = (opts) => {
+      if (first) {
+        first = false;
+        return new Promise<void>((resolve) => {
+          resolveFirst = resolve;
+        });
+      }
+      return origSend(opts);
+    };
+
+    const internal = bridge as unknown as {
+      dispatch(outs: unknown[]): Promise<void>;
+    };
+    const running = internal.dispatch([
+      { kind: 'sendTo', connectionId: 'c1', msg: { t: 'pong' } },
+      { kind: 'sendTo', connectionId: 'c1', msg: { t: 'error', code: 'PARSE' } },
+    ]);
+    bridge.dispose();
+    resolveFirst();
+    await running;
+    expect(fake.sends).toHaveLength(0);
+  });
+
+  it('ignores stale queued alarms so they cannot clear a newer alarmHandle', async () => {
+    const fake = makeFakeNative();
+    const now = 1_000;
+    const scheduled: { id: number; cb: () => void }[] = [];
+    const setTimer = vi.fn((cb: () => void) => {
+      const handle = { id: scheduled.length + 1, cb };
+      scheduled.push(handle);
+      return handle;
+    });
+    const clearTimer = vi.fn();
+
+    const bridge = new LanHostBridge({
+      native: fake.native,
+      now: () => now,
+      setTimer,
+      clearTimer,
+    });
+
+    const internal = bridge as unknown as {
+      alarmHandle: unknown;
+      alarmDeadline: number | null;
+      session: { fireAlarm: (ts: number) => unknown[] };
+      scheduleAlarm: (deadlineMs: number) => void;
+      clearAlarm: () => void;
+    };
+    const fireSpy = vi.spyOn(internal.session, 'fireAlarm').mockReturnValue([]);
+
+    // Arm alarm #1 and trigger its timer callback (queues fireAlarm(gen=1)).
+    internal.scheduleAlarm(now + 5_000);
+    expect(scheduled).toHaveLength(1);
+    scheduled[0]!.cb();
+
+    // Before the queued callback runs, replace it with alarm #2 (gen=2).
+    internal.scheduleAlarm(now + 10_000);
+    expect(scheduled).toHaveLength(2);
+    const activeHandle = internal.alarmHandle;
+
+    await flush();
+
+    // Stale alarm #1 must NOT clear alarm #2's handle or call session.fireAlarm.
+    expect(fireSpy).not.toHaveBeenCalled();
+    expect(internal.alarmHandle).toBe(activeHandle);
+    expect(internal.alarmDeadline).toBe(now + 10_000);
+
+    // Queue alarm #2 and then clearAlarm() before it runs — also ignored.
+    scheduled[1]!.cb();
+    internal.clearAlarm();
+    await flush();
+    expect(fireSpy).not.toHaveBeenCalled();
+    expect(internal.alarmHandle).toBeNull();
+  });
+});

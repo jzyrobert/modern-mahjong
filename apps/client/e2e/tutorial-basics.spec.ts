@@ -335,6 +335,12 @@ test.describe('tutorial: basics', () => {
     await expect(page.getByLabel('Tutorial: Reading the table')).toBeVisible();
 
     await page.getByLabel('Tutorial: Reading the table').click();
+    // Launching a tutorial during a live match asks for confirmation first,
+    // and hides the menu so duplicate controls do not remain behind the modal.
+    await expect(page.getByTestId('confirm-leave-match-modal')).toBeVisible();
+    await expect(page.getByLabel('Tutorial: Reading the table')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Leave match' }).click();
+    await expect(page.getByTestId('confirm-leave-match-modal')).toBeHidden();
     await expect(page.getByText('Reading the table')).toBeVisible();
   });
 });

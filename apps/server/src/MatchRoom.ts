@@ -33,12 +33,54 @@ interface ConnState {
 interface StoredRoom extends MatchSessionSnapshot {
   /** Match code, so an alarm can name a cold room before a request or socket does. */
   room?: string;
+  /** Last known game/grace alarm deadline from `MatchSession`, restored across hibernation. */
+  sessionAlarmDeadline?: number;
+  /** Deterministic key of the last completed hand already written to D1. */
+  lastRecordedHandKey?: string;
+  /** Deterministic key of the last completed east/full match already written to D1. */
+  lastRecordedMatchKey?: string;
 }
 
 /** `LobbyRegistry` calls failing in a row. Stored, because idle rooms hibernate between retries. */
 interface LobbyRetry {
   failures: number;
   at: number;
+  /** Pending registry operation (`register` when omitted for backwards compatibility). */
+  action?: 'register' | 'unregister';
+  /** Room code fallback so an alarm can retry `/unregister` even after `STORAGE_KEY` is deleted. */
+  room?: string;
+}
+
+/** Immutable snapshot of a completed hand captured synchronously before async `ioQueue` execution. */
+interface PendingHandRecord {
+  readonly handKey: string;
+  readonly room: string | null;
+  readonly publicHandSeed: number;
+  readonly handNo: number;
+  readonly outcome: 'win' | 'draw';
+  readonly winnerKind: 'human' | 'bot' | null;
+  readonly selfDraw: number | null;
+  readonly faan: number | null;
+  readonly patterns: string | null;
+  readonly startedAtMs: number | null;
+  readonly discards: number;
+  readonly recordedAtMs: number;
+}
+
+/** Immutable snapshot of a completed east/full match captured synchronously before async `ioQueue` execution. */
+interface PendingMatchRecord {
+  readonly matchKey: string;
+  readonly room: string | null;
+  readonly matchLength: 'east' | 'full';
+  readonly totalHands: number;
+  readonly draws: number;
+  readonly windsCompleted: number;
+  readonly winnerSeat: number | null;
+  readonly humans: number;
+  readonly bots: number;
+  readonly botKindsStr: string | null;
+  readonly startedAtMs: number | null;
+  readonly recordedAtMs: number;
 }
 
 /** Lightweight in-memory operational counters per DO room (never persisted to DO storage). */
@@ -60,6 +102,8 @@ const CHAT_BURST = 5;
 const CHAT_RATE_PER_MS = 0.5 / 1_000;
 /** Hard upper bound on per-socket rate-limit buckets tracked in memory per DO room. */
 export const MAX_SOCKET_BUCKETS = 256;
+/** Hard upper bound on concurrent WebSocket connections accepted by a single MatchRoom DO. */
+export const MAX_ROOM_CONNECTIONS = 64;
 
 const textEncoder = new TextEncoder();
 
@@ -90,11 +134,23 @@ export class MatchRoom extends Server {
   private session = new MatchSession();
   private lastSummaryJSON: string | null = null;
   private lastSummarySentAt = 0;
+  private mayBeRegisteredInLobby = false;
   private lobbyRetry: LobbyRetry | null = null;
+  private hasStoredSnapshot = false;
   private lastPersistedRevision = -1;
+  private lastPersistedAlarmDeadline: number | null = null;
+  private lastPersistedHandKey: string | null = null;
+  private lastPersistedMatchKey: string | null = null;
   private sessionAlarmDeadline: number | null = null;
+  private armedAlarmDeadline: number | null = null;
+  private lastLobbySyncDeadline: number | null = null;
   private lastRecordedHandKey: string | null = null;
   private lastRecordedMatchKey: string | null = null;
+  private inFlightHandKey: string | null = null;
+  private inFlightMatchKey: string | null = null;
+  private pendingHandRecords = new Map<string, PendingHandRecord>();
+  private pendingMatchRecords = new Map<string, PendingMatchRecord>();
+  private ioQueue: Promise<void> = Promise.resolve();
   private generalBuckets = new Map<string, TokenBucket>();
   private chatBuckets = new Map<string, TokenBucket>();
   private messagesHandled = 0;
@@ -114,15 +170,57 @@ export class MatchRoom extends Server {
     }
   }
 
+  /**
+   * Bootstrap the room name via `setName()` on runtimes that do not yet
+   * populate `ctx.id.name` (e.g. local Wrangler 3 / older workerd), so the
+   * `__ps_name` fallback is persisted in DO storage and survives hibernation.
+   * Modern runtimes with `ctx.id.name` bypass this completely.
+   */
+  override async fetch(request: Request): Promise<Response> {
+    if (!this.ctx?.id?.name && this.code === null) {
+      const room = request.headers.get('x-partykit-room');
+      if (room) await this.setName(room);
+    }
+    return super.fetch(request);
+  }
+
   override async onStart(): Promise<void> {
     this.hibernationWakes += 1;
     if (this.code) this.session.setExpectedMatchCode(this.code);
     const snap = await this.ctx?.storage?.get<StoredRoom>(STORAGE_KEY);
+    const hadConnectedHumanBeforeWake =
+      snap !== undefined &&
+      snap !== null &&
+      typeof snap === 'object' &&
+      snap.seats !== undefined &&
+      snap.seats !== null &&
+      typeof snap.seats === 'object'
+        ? Object.values(snap.seats).some(
+            (seat) =>
+              seat !== null &&
+              typeof seat === 'object' &&
+              seat.playerId !== null &&
+              seat.disconnectedSinceMs === null,
+          )
+        : false;
     if (snap) {
+      this.hasStoredSnapshot = true;
       this.session.restore(snap);
       this.lastPersistedRevision = this.session.getStateRevision();
+      this.sessionAlarmDeadline =
+        typeof snap.sessionAlarmDeadline === 'number' && Number.isFinite(snap.sessionAlarmDeadline)
+          ? snap.sessionAlarmDeadline
+          : null;
+      this.lastRecordedHandKey =
+        typeof snap.lastRecordedHandKey === 'string' ? snap.lastRecordedHandKey : null;
+      this.lastRecordedMatchKey =
+        typeof snap.lastRecordedMatchKey === 'string' ? snap.lastRecordedMatchKey : null;
+      this.lastPersistedAlarmDeadline = this.sessionAlarmDeadline;
+      this.lastPersistedHandKey = this.lastRecordedHandKey;
+      this.lastPersistedMatchKey = this.lastRecordedMatchKey;
     }
     this.lobbyRetry = (await this.ctx?.storage?.get<LobbyRetry>(LOBBY_RETRY_KEY)) ?? null;
+    this.lastLobbySyncDeadline = this.lobbyRetry?.at ?? null;
     const live: LiveConnectionInfo[] = [];
     const liveIds = new Set<string>();
     for (const conn of this.getConnections<ConnState>()) {
@@ -141,13 +239,40 @@ export class MatchRoom extends Server {
       diagnostics: this.session.getDiagnostics(),
     });
     if (snap || live.length > 0) {
-      await this.dispatch(this.session.reconcileConnections(live));
+      const outs = this.session.reconcileConnections(live);
+      const summaryAfterWake = this.buildLobbySummary();
+      if (snap && (hadConnectedHumanBeforeWake || summaryAfterWake !== null)) {
+        this.mayBeRegisteredInLobby = true;
+      }
+      const forceUnregister = hadConnectedHumanBeforeWake && summaryAfterWake === null;
+      await this.dispatch(outs, forceUnregister ? { forceUnregister: true } : undefined);
     }
   }
 
   override onConnect(conn: Connection, ctx: ConnectionContext): void {
     void ctx;
     if (this.code) this.session.setExpectedMatchCode(this.code);
+    if (this.countActiveConnections(conn.id) > MAX_ROOM_CONNECTIONS) {
+      this.errorsReturned += 1;
+      logEvent('warn', 'room_connection_cap_exceeded', {
+        room: this.code,
+        connId: conn.id,
+        maxConnections: MAX_ROOM_CONNECTIONS,
+      });
+      try {
+        conn.send(
+          JSON.stringify({
+            t: 'error',
+            code: 'ROOM_FULL',
+            detail: 'too many connections to room',
+          } satisfies ServerMessage),
+        );
+      } catch {
+        // Ignore send errors on a socket we are immediately closing.
+      }
+      conn.close(1013, 'room connection limit reached');
+      return;
+    }
     conn.send(JSON.stringify({ t: 'pong' } satisfies ServerMessage));
   }
 
@@ -243,12 +368,21 @@ export class MatchRoom extends Server {
       diagnostics: this.session.getDiagnostics(),
       metrics: this.getRoomMetrics(),
     });
-    await this.dispatch(outs);
-    if (!this.hasAnyConnection()) await this.unregisterFromLobbyRegistry();
+    await this.dispatch(outs, { unregisterIfEmpty: true });
   }
 
   override async onError(conn: Connection, error: unknown): Promise<void> {
     this.dropSocketBuckets(conn.id);
+    try {
+      conn.setState({} satisfies ConnState);
+    } catch {
+      // Ignore state-clearing errors on an already-errored socket.
+    }
+    try {
+      conn.close(1011, 'socket error');
+    } catch {
+      // Ignore close errors on an already-errored socket.
+    }
     const outs = this.session.detachConnection(conn.id);
     logEvent('warn', 'room_ws_error', {
       room: this.code,
@@ -256,8 +390,7 @@ export class MatchRoom extends Server {
       error: String(error),
       diagnostics: this.session.getDiagnostics(),
     });
-    await this.dispatch(outs);
-    if (!this.hasAnyConnection()) await this.unregisterFromLobbyRegistry();
+    await this.dispatch(outs, { unregisterIfEmpty: true });
   }
 
   /**
@@ -269,7 +402,8 @@ export class MatchRoom extends Server {
   override async alarm(): Promise<void> {
     if (this.code === null) {
       const stored = await this.ctx.storage.get<StoredRoom>(STORAGE_KEY);
-      const code = stored?.room ?? this.codeFromSockets();
+      const retry = stored?.room ? null : await this.ctx.storage.get<LobbyRetry>(LOBBY_RETRY_KEY);
+      const code = stored?.room ?? retry?.room ?? this.codeFromSockets();
       if (code) await this.setName(code);
     }
     await super.alarm();
@@ -277,14 +411,17 @@ export class MatchRoom extends Server {
 
   /** Rooms stored before their code was still carry it on every hibernated socket. */
   private codeFromSockets(): string | null {
-    for (const conn of this.getConnections()) return conn.server;
+    for (const conn of this.getConnections()) {
+      if (conn.server) return conn.server;
+    }
     return null;
   }
 
   override async onAlarm(): Promise<void> {
     this.sessionAlarmDeadline = null;
+    this.armedAlarmDeadline = null;
     this.pruneStaleBuckets();
-    await this.dispatch(this.session.fireAlarm(Date.now()));
+    await this.dispatch(this.session.fireAlarm(Date.now()), { fromAlarm: true });
   }
 
   /** Read-only count of active per-socket rate-limit buckets (for diagnostics & tests). */
@@ -339,13 +476,43 @@ export class MatchRoom extends Server {
       }
       bucket = { tokens: max, lastRefillMs: now };
       map.set(connId, bucket);
+    } else {
+      // Refresh LRU recency on hit so active rate-limited sockets are not evicted ahead of idle ones.
+      map.delete(connId);
+      map.set(connId, bucket);
     }
     return consumeToken(bucket, max, rate, now);
+  }
+
+  private countActiveConnections(includingConnId?: string): number {
+    let count = 0;
+    let sawIncluded = false;
+    for (const conn of this.getConnections()) {
+      count += 1;
+      if (includingConnId !== undefined && conn.id === includingConnId) {
+        sawIncluded = true;
+      }
+    }
+    if (includingConnId !== undefined && !sawIncluded) {
+      count += 1;
+    }
+    return count;
   }
 
   private hasAnyConnection(): boolean {
     for (const _conn of this.getConnections()) return true;
     return false;
+  }
+
+  private isDissolvedAndEmpty(): boolean {
+    return this.session.isDissolved() && !this.hasAnyConnection();
+  }
+
+  private enqueueIo(task: () => Promise<void>): Promise<void> {
+    const run = this.ioQueue.then(task, task);
+    // Keep the tail resolved so an unexpected failure in one task never wedges later I/O.
+    this.ioQueue = run.catch(() => undefined);
+    return run;
   }
 
   /** A socket that fails must not cost the others their updates, the alarm or the save. */
@@ -358,7 +525,11 @@ export class MatchRoom extends Server {
     }
   }
 
-  private async dispatch(outs: Outbound[]): Promise<void> {
+  private async dispatch(
+    outs: Outbound[],
+    opts?: { fromAlarm?: boolean; unregisterIfEmpty?: boolean; forceUnregister?: boolean },
+  ): Promise<void> {
+    let sessionAlarmMutated = false;
     for (const out of outs) {
       switch (out.kind) {
         case 'sendTo': {
@@ -383,26 +554,88 @@ export class MatchRoom extends Server {
         }
         case 'scheduleAlarm':
           this.sessionAlarmDeadline = out.deadlineMs;
-          if (this.ctx?.storage?.setAlarm) await this.ctx.storage.setAlarm(out.deadlineMs);
+          sessionAlarmMutated = true;
           break;
         case 'clearAlarm':
           this.sessionAlarmDeadline = null;
-          if (this.ctx?.storage?.deleteAlarm) await this.ctx.storage.deleteAlarm();
+          sessionAlarmMutated = true;
           break;
       }
     }
-    await this.persist();
-    await this.recordAuthoritativeHandStats();
-    await this.recordAuthoritativeMatchSummary();
-    await this.scheduleLobbySync(await this.syncLobbyRegistry());
+    if (!this.session.getDiagnostics().hasPendingAlarm) {
+      this.sessionAlarmDeadline = null;
+    }
+    this.clearStaleRecordedKeys();
+    this.capturePendingD1Records();
+    await this.enqueueIo(async () => {
+      await this.flushPendingD1Records();
+      const dissolved = await this.persist();
+      if (dissolved) return;
+      const lobbyDueAt = await this.syncLobbyRegistry({
+        forceUnregister:
+          opts?.forceUnregister === true ||
+          (opts?.unregisterIfEmpty === true &&
+            !this.hasAnyConnection() &&
+            (this.hasStoredSnapshot ||
+              this.lastSummaryJSON !== null ||
+              this.mayBeRegisteredInLobby ||
+              this.lobbyRetry !== null)),
+      });
+      if (this.isDissolvedAndEmpty()) return;
+      await this.reconcileAlarm(lobbyDueAt, {
+        sessionAlarmMutated,
+        fromAlarm: opts?.fromAlarm === true,
+      });
+    });
   }
 
-  private async persist(): Promise<void> {
-    if (this.session.isDissolved() && !this.hasAnyConnection()) {
+  private currentResolvedHandKey(): string | null {
+    const state = this.session.getState();
+    if (state.phase !== 'resolved' || !state.lastResult) return null;
+    const meta = this.session.getHandMetadata();
+    return `srv:online:${this.code ?? 'unknown'}:${meta.publicHandSeed}:${meta.handNo}`;
+  }
+
+  private currentCompletedMatchKey(): string | null {
+    const summary = this.session.getMatchSummary();
+    if (!summary || (summary.matchLength !== 'east' && summary.matchLength !== 'full')) {
+      return null;
+    }
+    const meta = this.session.getHandMetadata();
+    return `srv:match:${this.code ?? 'unknown'}:${summary.matchLength}:${meta.publicHandSeed}:${summary.totalHands}`;
+  }
+
+  private clearStaleRecordedKeys(): void {
+    const state = this.session.getState();
+    if (state.phase !== 'resolved' || !state.lastResult) {
+      this.lastRecordedHandKey = null;
+    }
+    const summary = this.session.getMatchSummary();
+    if (!summary || (summary.matchLength !== 'east' && summary.matchLength !== 'full')) {
+      this.lastRecordedMatchKey = null;
+    }
+  }
+
+  private hasUnpersistedRecordedKeys(): boolean {
+    return (
+      this.lastRecordedHandKey !== this.lastPersistedHandKey ||
+      this.lastRecordedMatchKey !== this.lastPersistedMatchKey
+    );
+  }
+
+  private async persist(): Promise<boolean> {
+    if (this.isDissolvedAndEmpty()) {
       this.sessionAlarmDeadline = null;
+      this.armedAlarmDeadline = null;
+      this.lastLobbySyncDeadline = null;
       this.lastPersistedRevision = -1;
+      this.lastPersistedAlarmDeadline = null;
+      this.lastPersistedHandKey = null;
+      this.lastPersistedMatchKey = null;
       this.lastRecordedHandKey = null;
       this.lastRecordedMatchKey = null;
+      this.inFlightHandKey = null;
+      this.inFlightMatchKey = null;
       this.generalBuckets.clear();
       this.chatBuckets.clear();
       logEvent('info', 'room_dissolved', {
@@ -420,53 +653,153 @@ export class MatchRoom extends Server {
       } else if (this.ctx?.storage?.delete) {
         await this.ctx.storage.delete(STORAGE_KEY);
       }
+      this.hasStoredSnapshot = false;
       await this.unregisterFromLobbyRegistry();
-      return;
+      return true;
+    }
+    if (!this.hasStoredSnapshot && !this.session.hasPersistableState()) {
+      return false;
     }
     const rev = this.session.getStateRevision();
-    if (rev === this.lastPersistedRevision) return;
+    if (
+      rev === this.lastPersistedRevision &&
+      this.sessionAlarmDeadline === this.lastPersistedAlarmDeadline &&
+      !this.hasUnpersistedRecordedKeys()
+    ) {
+      return false;
+    }
     if (this.ctx?.storage?.put) {
       const stored: StoredRoom = {
         ...this.session.snapshot(),
         ...(this.code !== null ? { room: this.code } : {}),
+        ...(this.sessionAlarmDeadline !== null
+          ? { sessionAlarmDeadline: this.sessionAlarmDeadline }
+          : {}),
+        ...(this.lastRecordedHandKey !== null
+          ? { lastRecordedHandKey: this.lastRecordedHandKey }
+          : {}),
+        ...(this.lastRecordedMatchKey !== null
+          ? { lastRecordedMatchKey: this.lastRecordedMatchKey }
+          : {}),
       };
       await this.ctx.storage.put(STORAGE_KEY, stored);
+      this.hasStoredSnapshot = true;
       this.lastPersistedRevision = rev;
+      this.lastPersistedAlarmDeadline = this.sessionAlarmDeadline;
+      this.lastPersistedHandKey = this.lastRecordedHandKey;
+      this.lastPersistedMatchKey = this.lastRecordedMatchKey;
+    }
+    return false;
+  }
+
+  /**
+   * Synchronously capture immutable snapshots of any newly resolved hand or
+   * completed structured (`east` / `full`) match BEFORE `enqueueIo`, so a fast
+   * subsequent `startHand` or `leave`/dissolve cannot mutate live session state
+   * and drop authoritative D1 stats.
+   */
+  private capturePendingD1Records(): void {
+    const env = this.env as MatchRoomEnv | undefined;
+    if (!(env?.STATS ?? env?.STATS_DB)) return;
+
+    const state = this.session.getState();
+    if (state.phase === 'resolved' && state.lastResult) {
+      const meta = this.session.getHandMetadata();
+      const room = this.code;
+      const handKey = `srv:online:${room ?? 'unknown'}:${meta.publicHandSeed}:${meta.handNo}`;
+      if (
+        handKey !== this.lastRecordedHandKey &&
+        handKey !== this.inFlightHandKey &&
+        !this.pendingHandRecords.has(handKey)
+      ) {
+        const result = state.lastResult;
+        const isWin = result.kind === 'win';
+        this.pendingHandRecords.set(handKey, {
+          handKey,
+          room,
+          publicHandSeed: meta.publicHandSeed,
+          handNo: meta.handNo,
+          outcome: result.kind,
+          winnerKind: meta.winnerKind,
+          selfDraw: isWin ? (result.selfDraw ? 1 : 0) : null,
+          faan: isWin ? result.faan : null,
+          patterns: isWin ? JSON.stringify(result.breakdown.map((b) => b.english || b.name)) : null,
+          startedAtMs: meta.startedAtMs,
+          discards: state.discardOrder.length,
+          recordedAtMs: Date.now(),
+        });
+      }
+    }
+
+    const summary = this.session.getMatchSummary();
+    if (summary && (summary.matchLength === 'east' || summary.matchLength === 'full')) {
+      const meta = this.session.getHandMetadata();
+      const room = this.code;
+      const matchKey = `srv:match:${room ?? 'unknown'}:${summary.matchLength}:${meta.publicHandSeed}:${summary.totalHands}`;
+      if (
+        matchKey !== this.lastRecordedMatchKey &&
+        matchKey !== this.inFlightMatchKey &&
+        !this.pendingMatchRecords.has(matchKey)
+      ) {
+        const humans = summary.standings.filter((s) => !s.isBot).length;
+        const bots = summary.standings.length - humans;
+        const botKinds = this.session.getSeatBotKinds();
+        this.pendingMatchRecords.set(matchKey, {
+          matchKey,
+          room,
+          matchLength: summary.matchLength,
+          totalHands: summary.totalHands,
+          draws: summary.draws,
+          windsCompleted: summary.windsCompleted,
+          winnerSeat: summary.standings[0]?.seat ?? null,
+          humans,
+          bots,
+          botKindsStr: botKinds.length > 0 ? botKinds.join(',') : null,
+          startedAtMs: meta.startedAtMs,
+          recordedAtMs: Date.now(),
+        });
+      }
+    }
+  }
+
+  private async flushPendingD1Records(): Promise<void> {
+    while (this.pendingHandRecords.size > 0) {
+      const next = this.pendingHandRecords.entries().next().value;
+      if (!next) break;
+      const [handKey, record] = next;
+      this.pendingHandRecords.delete(handKey);
+      await this.writeAuthoritativeHandRecord(record);
+    }
+    while (this.pendingMatchRecords.size > 0) {
+      const next = this.pendingMatchRecords.entries().next().value;
+      if (!next) break;
+      const [matchKey, record] = next;
+      this.pendingMatchRecords.delete(matchKey);
+      await this.writeAuthoritativeMatchRecord(record);
     }
   }
 
   /**
-   * Authoritatively record completed online hands into D1 (`STATS` / `STATS_DB`).
+   * Authoritatively record a captured online hand into D1 (`STATS` / `STATS_DB`).
    * Uses a deterministic `match_id` (`srv:online:<code>:<publicHandSeed>:<handNo>`)
    * with `WHERE NOT EXISTS` so repeated dispatches or hibernation restarts never
    * double-insert, and uses the wire `publicHandSeed` so `stats.ts`'s `UNIQUE_HAND`
    * deduplicates cleanly with any client beacons for the same hand.
    */
-  private async recordAuthoritativeHandStats(): Promise<void> {
-    const state = this.session.getState();
-    if (state.phase !== 'resolved' || !state.lastResult) return;
-
-    const meta = this.session.getHandMetadata();
-    const room = this.code;
-    const handKey = `srv:online:${room ?? 'unknown'}:${meta.publicHandSeed}:${meta.handNo}`;
-    if (handKey === this.lastRecordedHandKey) return;
+  private async writeAuthoritativeHandRecord(record: PendingHandRecord): Promise<void> {
+    const { handKey, room } = record;
+    if (handKey === this.lastRecordedHandKey || handKey === this.inFlightHandKey) return;
 
     const env = this.env as MatchRoomEnv | undefined;
     const db = env?.STATS ?? env?.STATS_DB;
-    if (!db) {
-      this.lastRecordedHandKey = handKey;
-      return;
-    }
+    if (!db) return;
 
-    const now = Date.now();
+    const now = record.recordedAtMs;
     const day = dayOf(now);
-    const result = state.lastResult;
-    const isWin = result.kind === 'win';
-    const patterns = isWin
-      ? JSON.stringify(result.breakdown.map((b) => b.english || b.name))
-      : null;
-    const durationMs = meta.startedAtMs !== null ? Math.max(0, now - meta.startedAtMs) : null;
+    const lookbackDay = dayOf(now - 86_400_000);
+    const durationMs = record.startedAtMs !== null ? Math.max(0, now - record.startedAtMs) : null;
 
+    this.inFlightHandKey = handKey;
     try {
       await db.batch([
         db
@@ -475,7 +808,10 @@ export class MatchRoom extends Server {
                (match_id, day, ts, mode, room, seed, hand_no, outcome, winner,
                 self_draw, faan, patterns, duration_ms, discards, country)
              SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-             WHERE NOT EXISTS (SELECT 1 FROM hands WHERE match_id = ?)`,
+             WHERE NOT EXISTS (
+               SELECT 1 FROM hands
+               WHERE mode = 'online' AND day >= ? AND match_id = ?
+             )`,
           )
           .bind(
             handKey,
@@ -483,25 +819,28 @@ export class MatchRoom extends Server {
             now,
             'online',
             room,
-            meta.publicHandSeed,
-            meta.handNo,
-            result.kind,
-            meta.winnerKind,
-            isWin ? (result.selfDraw ? 1 : 0) : null,
-            isWin ? result.faan : null,
-            patterns,
+            record.publicHandSeed,
+            record.handNo,
+            record.outcome,
+            record.winnerKind,
+            record.selfDraw,
+            record.faan,
+            record.patterns,
             durationMs,
-            state.discardOrder.length,
+            record.discards,
             null,
+            lookbackDay,
             handKey,
           ),
       ]);
-      this.lastRecordedHandKey = handKey;
+      if (this.currentResolvedHandKey() === handKey) {
+        this.lastRecordedHandKey = handKey;
+      }
       logEvent('info', 'room_hand_recorded', {
         room,
         handKey,
-        outcome: result.kind,
-        faan: isWin ? result.faan : null,
+        outcome: record.outcome,
+        faan: record.faan,
       });
     } catch (e) {
       logEvent('warn', 'stats_write_error', {
@@ -509,41 +848,31 @@ export class MatchRoom extends Server {
         handKey,
         error: String(e),
       });
+    } finally {
+      if (this.inFlightHandKey === handKey) {
+        this.inFlightHandKey = null;
+      }
     }
   }
 
   /**
-   * Authoritatively record completion of a structured (`east` / `full`) online
-   * match into D1 `matches`. Uses a deterministic primary key (`matchKey`) with
-   * `INSERT OR IGNORE` so repeated dispatches or hibernation restarts never
+   * Authoritatively record completion of a captured structured (`east` / `full`)
+   * online match into D1 `matches`. Uses a deterministic primary key (`matchKey`)
+   * with `INSERT OR IGNORE` so repeated dispatches or hibernation restarts never
    * double-write, skips cleanly when D1 is unbound, and catches transient errors.
    */
-  private async recordAuthoritativeMatchSummary(): Promise<void> {
-    const summary = this.session.getMatchSummary();
-    if (!summary || (summary.matchLength !== 'east' && summary.matchLength !== 'full')) {
-      this.lastRecordedMatchKey = null;
-      return;
-    }
-
-    const meta = this.session.getHandMetadata();
-    const room = this.code;
-    const matchKey = `srv:match:${room ?? 'unknown'}:${summary.matchLength}:${meta.publicHandSeed}:${summary.totalHands}`;
-    if (matchKey === this.lastRecordedMatchKey) return;
+  private async writeAuthoritativeMatchRecord(record: PendingMatchRecord): Promise<void> {
+    const { matchKey, room } = record;
+    if (matchKey === this.lastRecordedMatchKey || matchKey === this.inFlightMatchKey) return;
 
     const env = this.env as MatchRoomEnv | undefined;
     const db = env?.STATS ?? env?.STATS_DB;
-    if (!db) {
-      this.lastRecordedMatchKey = matchKey;
-      return;
-    }
+    if (!db) return;
 
-    const now = Date.now();
+    const now = record.recordedAtMs;
     const day = dayOf(now);
-    const humans = summary.standings.filter((s) => !s.isBot).length;
-    const bots = summary.standings.length - humans;
-    const botKinds = this.session.getSeatBotKinds();
-    const botKindsStr = botKinds.length > 0 ? botKinds.join(',') : null;
 
+    this.inFlightMatchKey = matchKey;
     try {
       await db.batch([
         db
@@ -559,30 +888,32 @@ export class MatchRoom extends Server {
             'server',
             'online',
             room,
-            humans,
-            bots,
-            botKindsStr,
+            record.humans,
+            record.bots,
+            record.botKindsStr,
             'server',
             null,
             null,
             null,
             null,
             day,
-            meta.startedAtMs ?? now,
+            record.startedAtMs ?? now,
             now,
-            summary.totalHands,
-            summary.totalHands,
+            record.totalHands,
+            record.totalHands,
           ),
       ]);
-      this.lastRecordedMatchKey = matchKey;
+      if (this.currentCompletedMatchKey() === matchKey) {
+        this.lastRecordedMatchKey = matchKey;
+      }
       logEvent('info', 'room_match_completed', {
         room,
         matchKey,
-        matchLength: summary.matchLength,
-        totalHands: summary.totalHands,
-        draws: summary.draws,
-        windsCompleted: summary.windsCompleted,
-        winnerSeat: summary.standings[0]?.seat ?? null,
+        matchLength: record.matchLength,
+        totalHands: record.totalHands,
+        draws: record.draws,
+        windsCompleted: record.windsCompleted,
+        winnerSeat: record.winnerSeat,
       });
     } catch (e) {
       logEvent('warn', 'match_summary_write_error', {
@@ -590,6 +921,10 @@ export class MatchRoom extends Server {
         matchKey,
         error: String(e),
       });
+    } finally {
+      if (this.inFlightMatchKey === matchKey) {
+        this.inFlightMatchKey = null;
+      }
     }
   }
 
@@ -609,63 +944,163 @@ export class MatchRoom extends Server {
 
   /**
    * Push the current public summary to the singleton lobby registry, and return
-   * when to do so again (`null` for a room that is not listed). Refreshes every
-   * `LOBBY_HEARTBEAT_MS` even when unchanged so active lobbies aren't evicted by
-   * `LobbyRegistry`'s 5-min stale cap. The next dispatch retries a failed call;
-   * once that fails too, every caller waits for `lobbyRetry.at`.
+   * when to do so again (`null` for a room that is not listed and has no pending
+   * unregister retry). Refreshes every `LOBBY_HEARTBEAT_MS` even when unchanged
+   * so active lobbies aren't evicted by `LobbyRegistry`'s 5-min stale cap.
+   * Failed `/register` and `/unregister` calls both persist `lobbyRetry` and
+   * arm an alarm with exponential backoff up to `LOBBY_HEARTBEAT_MS`.
    */
-  private async syncLobbyRegistry(): Promise<number | null> {
+  private async syncLobbyRegistry(opts?: { forceUnregister?: boolean }): Promise<number | null> {
     const code = this.code;
     if (!code || !(this.env as MatchRoomEnv | undefined)?.LobbyRegistry) return null;
+    if (this.isDissolvedAndEmpty()) return null;
+
     // Alarms keep the bots of an abandoned hand playing, but nobody can join it.
-    if (!this.hasAnyConnection()) return null;
-    const summary = this.buildLobbySummary();
+    const summary = this.hasAnyConnection() ? this.buildLobbySummary() : null;
     const payload = summary === null ? null : JSON.stringify(summary);
     const now = Date.now();
-    if (payload === this.lastSummaryJSON) {
-      if (payload === null) return null;
+
+    const needsUnregister =
+      summary === null &&
+      (this.lastSummaryJSON !== null ||
+        this.mayBeRegisteredInLobby ||
+        opts?.forceUnregister === true ||
+        this.lobbyRetry !== null);
+
+    if (summary === null && !needsUnregister) {
+      return null;
+    }
+
+    const action: 'register' | 'unregister' = summary === null ? 'unregister' : 'register';
+    const retryMatchesAction =
+      this.lobbyRetry !== null && (this.lobbyRetry.action ?? 'register') === action;
+
+    if (summary !== null && payload === this.lastSummaryJSON && !retryMatchesAction) {
       const nextHeartbeat = this.lastSummarySentAt + LOBBY_HEARTBEAT_MS;
       if (now < nextHeartbeat) return nextHeartbeat;
     }
-    if (this.lobbyRetry && this.lobbyRetry.failures > 1 && now < this.lobbyRetry.at) {
-      return this.lobbyRetry.at;
+    if (retryMatchesAction && this.lobbyRetry!.failures > 1 && now < this.lobbyRetry!.at) {
+      return this.lobbyRetry!.at;
     }
 
     const ok =
-      summary === null
+      action === 'unregister'
         ? await this.callLobbyRegistry('/unregister', { code })
         : await this.callLobbyRegistry('/register', { code, summary });
+    if (this.isDissolvedAndEmpty()) return null;
     if (!ok) {
-      const failures = (this.lobbyRetry?.failures ?? 0) + 1;
+      const failures = (retryMatchesAction ? this.lobbyRetry!.failures : 0) + 1;
       const delay = Math.min(LOBBY_HEARTBEAT_MS, LOBBY_RETRY_MS * 2 ** (failures - 1));
-      this.lobbyRetry = { failures, at: Date.now() + delay };
-      await this.ctx.storage.put(LOBBY_RETRY_KEY, this.lobbyRetry);
+      this.lobbyRetry = { failures, at: Date.now() + delay, action, room: code };
+      await this.ctx?.storage?.put?.(LOBBY_RETRY_KEY, this.lobbyRetry);
       return this.lobbyRetry.at;
     }
     if (this.lobbyRetry) {
       this.lobbyRetry = null;
-      await this.ctx.storage.delete(LOBBY_RETRY_KEY);
+      await this.ctx?.storage?.delete?.(LOBBY_RETRY_KEY);
     }
     this.lastSummaryJSON = payload;
     this.lastSummarySentAt = now;
+    this.mayBeRegisteredInLobby = payload !== null;
     return payload === null ? null : now + LOBBY_HEARTBEAT_MS;
   }
 
-  /** Arm an alarm for the next registry call, unless a game or grace alarm comes first. */
-  private async scheduleLobbySync(dueAt: number | null): Promise<void> {
-    if (dueAt === null || !this.ctx?.storage?.setAlarm) return;
-    if (this.sessionAlarmDeadline !== null && this.sessionAlarmDeadline <= dueAt) return;
-    await this.ctx.storage.setAlarm(dueAt);
+  private async getStoredAlarm(): Promise<number | null> {
+    if (typeof this.ctx?.storage?.getAlarm === 'function') {
+      const existing = await this.ctx.storage.getAlarm();
+      return typeof existing === 'number' && Number.isFinite(existing) ? existing : null;
+    }
+    return this.armedAlarmDeadline;
+  }
+
+  /**
+   * Authoritatively reconcile the DO's single alarm slot across the session's
+   * game/grace deadline, the next `LobbyRegistry` heartbeat/retry deadline,
+   * and any existing alarm already armed in DO storage.
+   */
+  private async reconcileAlarm(
+    lobbyDueAt: number | null,
+    opts: { sessionAlarmMutated: boolean; fromAlarm: boolean },
+  ): Promise<void> {
+    if (this.isDissolvedAndEmpty()) return;
+    const existingAlarm = await this.getStoredAlarm();
+    if (this.isDissolvedAndEmpty()) return;
+
+    let desired: number | null = null;
+    if (this.sessionAlarmDeadline !== null && lobbyDueAt !== null) {
+      desired = Math.min(this.sessionAlarmDeadline, lobbyDueAt);
+    } else {
+      desired = this.sessionAlarmDeadline ?? lobbyDueAt;
+    }
+
+    // When the session did not explicitly schedule or clear an alarm on this
+    // dispatch, never allow a later lobby heartbeat to push back an earlier
+    // alarm already armed in DO storage (unless that earlier alarm was our own
+    // previous lobby sync/retry alarm that is now being superseded).
+    if (
+      !opts.sessionAlarmMutated &&
+      !opts.fromAlarm &&
+      existingAlarm !== null &&
+      existingAlarm !== this.lastLobbySyncDeadline &&
+      (desired === null || existingAlarm < desired)
+    ) {
+      desired = existingAlarm;
+    }
+
+    this.lastLobbySyncDeadline = lobbyDueAt;
+
+    if (desired === null) {
+      if (existingAlarm !== null || opts.sessionAlarmMutated || opts.fromAlarm) {
+        if (this.ctx?.storage?.deleteAlarm) await this.ctx.storage.deleteAlarm();
+      }
+      this.armedAlarmDeadline = null;
+      return;
+    }
+
+    if ((opts.fromAlarm || existingAlarm !== desired) && this.ctx?.storage?.setAlarm) {
+      await this.ctx.storage.setAlarm(desired);
+    }
+    this.armedAlarmDeadline = desired;
   }
 
   private async unregisterFromLobbyRegistry(): Promise<void> {
     const code = this.code;
-    if (!code) return;
+    if (!code || !(this.env as MatchRoomEnv | undefined)?.LobbyRegistry) return;
+    const now = Date.now();
+    if (
+      this.lobbyRetry?.action === 'unregister' &&
+      this.lobbyRetry.failures > 1 &&
+      now < this.lobbyRetry.at
+    ) {
+      await this.ctx?.storage?.put?.(LOBBY_RETRY_KEY, this.lobbyRetry);
+      if (this.ctx?.storage?.setAlarm) {
+        await this.ctx.storage.setAlarm(this.lobbyRetry.at);
+      }
+      this.armedAlarmDeadline = this.lobbyRetry.at;
+      this.lastLobbySyncDeadline = this.lobbyRetry.at;
+      return;
+    }
     const ok = await this.callLobbyRegistry('/unregister', { code });
     if (ok) {
       this.lastSummaryJSON = null;
       this.lastSummarySentAt = Date.now();
+      this.mayBeRegisteredInLobby = false;
+      if (this.lobbyRetry) {
+        this.lobbyRetry = null;
+        await this.ctx?.storage?.delete?.(LOBBY_RETRY_KEY);
+      }
+      return;
     }
+    const prevFailures = this.lobbyRetry?.action === 'unregister' ? this.lobbyRetry.failures : 0;
+    const failures = prevFailures + 1;
+    const delay = Math.min(LOBBY_HEARTBEAT_MS, LOBBY_RETRY_MS * 2 ** (failures - 1));
+    this.lobbyRetry = { failures, at: Date.now() + delay, action: 'unregister', room: code };
+    await this.ctx?.storage?.put?.(LOBBY_RETRY_KEY, this.lobbyRetry);
+    if (this.ctx?.storage?.setAlarm) {
+      await this.ctx.storage.setAlarm(this.lobbyRetry.at);
+    }
+    this.armedAlarmDeadline = this.lobbyRetry.at;
+    this.lastLobbySyncDeadline = this.lobbyRetry.at;
   }
 
   private async callLobbyRegistry(

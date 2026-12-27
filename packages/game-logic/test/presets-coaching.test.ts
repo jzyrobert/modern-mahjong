@@ -98,6 +98,48 @@ describe('getTurnCoachingHint', () => {
     expect(highMinHint.kind).not.toBe('tsumo');
   });
 
+  it('discounts the recommended discard tile in getTurnCoachingHint tenpai preview waits', () => {
+    // Forced discard from a below-faanMin winning shape: 123m 456p 789s 345s 88p under faanMin: 5.
+    // All 3 other copies of 3s are already discarded, so discarding 3s leaves 0 live copies of 3s
+    // (only 6s x4 remain live -> total ukeire = 4, NOT 5 with a phantom +1 copy of 3s).
+    const hand = [
+      s('man', 1, 0),
+      s('man', 2, 0),
+      s('man', 3, 0),
+      s('pin', 4, 0),
+      s('pin', 5, 0),
+      s('pin', 6, 0),
+      s('sou', 7, 0),
+      s('sou', 8, 0),
+      s('sou', 9, 0),
+      s('sou', 3, 0),
+      s('sou', 4, 0),
+      s('sou', 5, 0),
+      s('pin', 8, 0),
+      s('pin', 8, 1),
+    ];
+    const state = baseTurn(hand, {
+      rules: { ...DEFAULT_RULES, faanMin: 5 },
+      drewThisTurn: false,
+      discards: {
+        0: [s('sou', 3, 1)],
+        1: [s('sou', 3, 2)],
+        2: [s('sou', 3, 3)],
+        3: [],
+      },
+    });
+    const hint = getTurnCoachingHint(state, 0);
+    expect(hint.kind).toBe('tenpai');
+    // Sum of preview wait remainingCopies must exactly match hint.ukeire (no phantom +1 copy).
+    const sumWaits = hint.waits.reduce((acc, w) => acc + w.remainingCopies, 0);
+    expect(sumWaits).toBe(hint.ukeire);
+    // If 3s is chosen, 3s must have 0 remaining copies because all 4 copies are accounted for.
+    if (hint.recommendedTiles.some((t) => sameFace(t, s('sou', 3)))) {
+      const wait3s = hint.waits.find((w) => sameFace(w.face, s('sou', 3)));
+      expect(wait3s?.remainingCopies ?? 0).toBe(0);
+    }
+  });
+
   it('recommends tenpai discard with sorted wait breakdown when 1 tile away from tenpai', () => {
     const hand = [
       s('man', 1),
@@ -273,5 +315,115 @@ describe('gradeTenpaiHand', () => {
     expect(lowRyanmenGrade?.totalLiveCopies).toBe(8);
     expect(lowRyanmenGrade?.scorableLiveCopies).toBe(8);
     expect(lowRyanmenGrade?.grade).toBe('strong');
+  });
+
+  it('honors situational bonuses (lastTile, gangReplacementCount, robbingKong, blessing) without spurious 天糊', () => {
+    // Open 0-faan ryanmen hand (ron=0, tsumo=1) under faanMin: 3 -> dead without bonuses.
+    const openLow = mustParse('456p 789s 45s 88p [123m]');
+    expect(
+      gradeTenpaiHand({
+        concealed: openLow.concealed,
+        melds: openLow.melds,
+        rules: { faanMin: 3 },
+      })?.grade,
+    ).toBe('dead');
+
+    // Kong replacement (+2 槓上開花) lifts open 平和 (1/2 faan) to 4 faan tsumo -> strong (8 scorable live copies).
+    const kongGrade = gradeTenpaiHand({
+      concealed: openLow.concealed,
+      melds: openLow.melds,
+      rules: { faanMin: 3 },
+      gangReplacementCount: 1,
+    });
+    expect(kongGrade?.grade).toBe('strong');
+    expect(kongGrade?.scorableLiveCopies).toBe(8);
+    expect(kongGrade?.minScorableFaan).toBe(4);
+    expect(kongGrade?.maxFaan).toBe(4);
+
+    // Double kong (+9 槓上槓) brings tsumo to 11 faan -> high-faan strong.
+    const doubleKongGrade = gradeTenpaiHand({
+      concealed: openLow.concealed,
+      melds: openLow.melds,
+      rules: { faanMin: 3 },
+      gangReplacementCount: 2,
+    });
+    expect(doubleKongGrade?.grade).toBe('strong');
+    expect(doubleKongGrade?.maxFaan).toBe(11);
+    expect(doubleKongGrade?.reasons).toContain('high-faan');
+
+    // Last tile (+1 海底撈月) lifts an open 1/2-faan hand to 3 faan under faanMin: 3.
+    const openDragon = mustParse('456p 789s 45s 88p [CCC]');
+    expect(
+      gradeTenpaiHand({
+        concealed: openDragon.concealed,
+        melds: openDragon.melds,
+        rules: { faanMin: 3 },
+      })?.grade,
+    ).toBe('dead');
+    const lastTileOpenGrade = gradeTenpaiHand({
+      concealed: openDragon.concealed,
+      melds: openDragon.melds,
+      rules: { faanMin: 3 },
+      lastTile: true,
+    });
+    expect(lastTileOpenGrade?.grade).toBe('strong');
+    expect(lastTileOpenGrade?.maxFaan).toBe(3);
+    expect(lastTileOpenGrade?.minScorableFaan).toBe(3);
+
+    // Last tile on a concealed hand adds +1 海底撈月 without spuriously triggering 天糊 (maxFaan = 4, not 13+).
+    const closedPinfu = mustParse('123m 456p 789s 45s 88p');
+    const lastTileClosedGrade = gradeTenpaiHand({
+      concealed: closedPinfu.concealed,
+      rules: { faanMin: 3 },
+      lastTile: true,
+    });
+    expect(lastTileClosedGrade?.grade).toBe('strong');
+    expect(lastTileClosedGrade?.maxFaan).toBe(4);
+    expect(lastTileClosedGrade?.minScorableFaan).toBe(3);
+
+    // Robbing kong (+1 搶槓) lifts a 4-meld tanki hand from 2 faan to 3 faan on ron.
+    const fourMelds = mustParse('[123m][456p][789s][EEE] 5m');
+    expect(
+      gradeTenpaiHand({
+        concealed: fourMelds.concealed,
+        melds: fourMelds.melds,
+        seatWind: 'S',
+        prevailingWind: 'E',
+        rules: { faanMin: 3, extendedYaku: true },
+      })?.grade,
+    ).toBe('dead');
+    const robGrade = gradeTenpaiHand({
+      concealed: fourMelds.concealed,
+      melds: fourMelds.melds,
+      seatWind: 'S',
+      prevailingWind: 'E',
+      rules: { faanMin: 3, extendedYaku: true },
+      robbingKong: true,
+    });
+    expect(robGrade?.grade).toBe('playable');
+    expect(robGrade?.scorableLiveCopies).toBe(3);
+    expect(robGrade?.minScorableFaan).toBe(3);
+
+    // Opening blessings (heaven/earth/man) lift a low-faan concealed hand above faanMin: 5.
+    expect(
+      gradeTenpaiHand({ concealed: closedPinfu.concealed, rules: { faanMin: 5 } })?.grade,
+    ).toBe('dead');
+    const heavenGrade = gradeTenpaiHand({
+      concealed: closedPinfu.concealed,
+      seatWind: 'E',
+      rules: { faanMin: 5 },
+      blessing: 'heaven',
+    });
+    expect(heavenGrade?.grade).toBe('strong');
+    expect(heavenGrade?.maxFaan).toBeGreaterThanOrEqual(13);
+
+    const earthGrade = gradeTenpaiHand({
+      concealed: closedPinfu.concealed,
+      seatWind: 'S',
+      rules: { faanMin: 5 },
+      blessing: 'earth',
+    });
+    expect(earthGrade?.grade).toBe('strong');
+    expect(earthGrade?.maxFaan).toBeGreaterThanOrEqual(13);
   });
 });

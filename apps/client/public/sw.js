@@ -22,15 +22,26 @@ function isHashedFile(pathname) {
   return pathname.startsWith('/_expo/static/') || pathname.startsWith('/assets/');
 }
 
+/** Static PWA manifest and icons precached alongside hashed assets for offline launch. */
+function isPwaAsset(pathname) {
+  return pathname === '/manifest.webmanifest' || pathname.startsWith('/icons/');
+}
+
+function isPrecachedAsset(pathname) {
+  return isHashedFile(pathname) || isPwaAsset(pathname);
+}
+
 /** Pages answers a path it doesn't know with the app's HTML and a 200. */
 function isFile(res) {
   return res.ok && !(res.headers.get('Content-Type') || '').includes('text/html');
 }
 
-/** Copy a file into `cache`, from another build when one already holds it. */
+/** Copy a file into `cache`, reusing another build's copy only for content-hashed paths. */
 async function keepFile(cache, pathname) {
-  const held = await caches.match(pathname);
-  const res = held && isFile(held) ? held : await fetch(pathname);
+  const hashed = isHashedFile(pathname);
+  const held = hashed ? await caches.match(pathname) : undefined;
+  const res =
+    held && isFile(held) ? held : await fetch(pathname, hashed ? undefined : { cache: 'no-cache' });
   if (!isFile(res)) throw new Error(`${pathname} is not on the server`);
   await cache.put(pathname, res);
 }
@@ -38,6 +49,7 @@ async function keepFile(cache, pathname) {
 /** One page serves every route: the export writes the same HTML for all of them. */
 async function keepPage(cache) {
   const page = await fetch('/', { cache: 'no-cache' });
+  if (!page.ok) throw new Error('page fetch failed');
   const files = (await page.clone().text()).match(/\/_expo\/static\/[^"']+/g) || [];
   if (files.length === 0 || !files.every((file) => BUILD.files.includes(file))) {
     throw new Error('the page belongs to another deploy');
@@ -47,26 +59,45 @@ async function keepPage(cache) {
 
 async function install() {
   const cache = await caches.open(CACHE);
-  await Promise.all(BUILD.files.map((file) => keepFile(cache, file)));
-  // Last, so that a cache with a page in it is always a whole build.
-  await keepPage(cache);
+  try {
+    await Promise.all(BUILD.files.map((file) => keepFile(cache, file)));
+    // Last, so that a cache with a page in it is always a whole build.
+    await keepPage(cache);
+  } catch (err) {
+    await caches.delete(CACHE);
+    throw err;
+  }
 
   // Open tabs run on the oldest build here, or on the latest before this one if they
   // were reloaded since. A tab left open for weeks would collect all those between.
+  // Only count complete builds (those holding '/') so a stray partial cache never
+  // displaces the live previous build from the retention window.
   const others = (await caches.keys()).filter(
     (key) => key.startsWith(BUILD_PREFIX) && key !== CACHE,
   );
-  await Promise.all(others.slice(1, -1).map((key) => caches.delete(key)));
+  const complete = [];
+  for (const key of others) {
+    if (await caches.match('/', { cacheName: key })) complete.push(key);
+  }
+  await Promise.all(complete.slice(1, -1).map((key) => caches.delete(key)));
 }
 
 async function activate() {
-  const keys = await caches.keys(); // oldest first
+  const allKeys = await caches.keys(); // oldest first
+  const keys = allKeys.filter((key) => key.startsWith(BUILD_PREFIX));
   const ours = keys.indexOf(CACHE);
   for (const [i, key] of keys.entries()) {
     // After ours comes a newer build still downloading, which has no page yet, or a
-    // whole one: a deploy that was rolled back to this build.
-    const downloading = i > ours && !(await caches.match('/', { cacheName: key }));
+    // whole one: a deploy that was rolled back to this build. If storage eviction
+    // dropped ours (ours === -1), treat downloading as false so stray partials are cleaned.
+    const downloading = ours !== -1 && i > ours && !(await caches.match('/', { cacheName: key }));
     if (i !== ours && !downloading) await caches.delete(key);
+  }
+  // Clear legacy pre-manifest worker caches without touching unrelated origin caches.
+  for (const key of allKeys) {
+    if (key.startsWith('mj-static-') || key.startsWith('mj-pages-')) {
+      await caches.delete(key);
+    }
   }
   await self.clients.claim();
 }
@@ -75,7 +106,8 @@ async function openPage(request) {
   try {
     return await fetch(request);
   } catch (offline) {
-    for (const cacheName of (await caches.keys()).reverse()) {
+    const keys = (await caches.keys()).filter((key) => key.startsWith(BUILD_PREFIX));
+    for (const cacheName of keys.reverse()) {
       const page = await caches.match('/', { cacheName });
       if (page) return page;
     }
@@ -120,5 +152,5 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
   if (request.mode === 'navigate') event.respondWith(openPage(request));
-  else if (isHashedFile(url.pathname)) event.respondWith(openFile(request));
+  else if (isPrecachedAsset(url.pathname)) event.respondWith(openFile(request));
 });

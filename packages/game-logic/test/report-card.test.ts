@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import * as heuristicModule from '../src/heuristic.js';
 import {
   DEFAULT_RULES,
   DRILL_CATEGORIES,
@@ -10,9 +11,11 @@ import {
   SEATS,
   type Seat,
   type Tile,
+  analyzeMatchFrames,
   buildPlayerReportCard,
   canScoredHu,
   chiOptions,
+  createReplayAnalysisContext,
   emptyState,
   faceKey,
   getRulePreset,
@@ -26,6 +29,7 @@ import {
   specialShapeOptionsFromRules,
   startNextHand,
 } from '../src/index.js';
+import * as replayFramesModule from '../src/replay-frames.js';
 import { countHandEvaluations } from './count-hand-evaluations.js';
 
 const s = (
@@ -780,5 +784,200 @@ describe('buildPlayerReportCard', () => {
       highThreshold.pillars.defense.threatenedDiscards,
     );
     expect(highThreshold.pillars.defense.threatenedDiscards).toBe(0);
+  });
+
+  it('reuses a shared ReplayAnalysisContext with zero re-grading and bit-for-bit parity across all 4 seats', () => {
+    const frames = recordMultiHandReplay({
+      rules: CASUAL_RULES,
+      baseSeed: 128,
+      handCount: 3,
+      seat0Strategy: 'suboptimal',
+    });
+
+    const ctx = createReplayAnalysisContext(frames);
+    for (const seat of SEATS) {
+      analyzeMatchFrames(frames, seat, { context: ctx });
+    }
+
+    const rankSpy = vi.spyOn(heuristicModule, 'rankDiscards');
+    const claimSpy = vi.spyOn(replayFramesModule, 'claimAnswerBetween');
+    try {
+      const sharedCards = SEATS.map((seat) =>
+        buildPlayerReportCard(frames, seat, { context: ctx }),
+      );
+      expect(rankSpy.mock.calls.length).toBe(0);
+      expect(claimSpy.mock.calls.length).toBe(0);
+
+      for (const seat of SEATS) {
+        expect(sharedCards[seat]).toEqual(buildPlayerReportCard(structuredClone(frames), seat));
+      }
+    } finally {
+      rankSpy.mockRestore();
+      claimSpy.mockRestore();
+    }
+  });
+
+  it('grades tenpai reached via concealed and exposed gang declarations before replacement wins (槓上開花)', () => {
+    // 1. Concealed gang on turn 1 into immediate replacement win (no post-kong discard).
+    // Hand: 123m 456p 789s 5555s 8p -> concealed gang 5s -> tenpai waiting on 8p -> draws 8p -> tsumo!
+    const concealedStart = makeTurnState({
+      hands: {
+        0: [
+          s('man', 1, 0),
+          s('man', 2, 0),
+          s('man', 3, 0),
+          s('pin', 4, 0),
+          s('pin', 5, 0),
+          s('pin', 6, 0),
+          s('sou', 7, 0),
+          s('sou', 8, 0),
+          s('sou', 9, 0),
+          s('sou', 5, 0),
+          s('sou', 5, 1),
+          s('sou', 5, 2),
+          s('sou', 5, 3),
+          s('pin', 8, 0),
+        ],
+        1: [],
+        2: [],
+        3: [],
+      },
+      deadWall: [s('pin', 8, 1), h('W', 3)],
+    });
+    const afterConcealed = reduce(concealedStart, {
+      t: 'declareGangConcealed',
+      seat: 0,
+      tile: s('sou', 5, 0),
+    });
+    expect(afterConcealed.state.hasDrawn).toBe(true);
+    expect(afterConcealed.events).toContainEqual({ t: 'gangDeclared', seat: 0, kind: 'concealed' });
+    const afterConcealedWin = reduce(afterConcealed.state, {
+      t: 'declareWin',
+      seat: 0,
+      selfDraw: true,
+    });
+    const concealedFrames: ReplayFrameLike[] = [
+      { seq: 0, state: concealedStart, events: [{ t: 'handStarted', seed: 1 }] },
+      { seq: 1, state: afterConcealed.state, events: afterConcealed.events },
+      { seq: 2, state: afterConcealedWin.state, events: afterConcealedWin.events },
+    ];
+    const concealedCard = buildPlayerReportCard(concealedFrames, 0);
+    expect(concealedCard.pillars.tenpai.handsReachedTenpai).toBe(1);
+    expect(concealedCard.pillars.tenpai.gradedTenpaiEntries).toBe(1);
+    expect(concealedCard.pillars.tenpai.avgTenpaiGrade).not.toBeNull();
+    expect(concealedCard.pillars.tenpai.wins).toBe(1);
+    expect(concealedCard.pillars.tenpai.tsumoWins).toBe(1);
+
+    // 2. Exposed gang claim into immediate replacement win (verifies both exposed gangDeclared
+    //    event parity and pre-replacement tenpai grading).
+    const discardedFiveS = s('sou', 5, 3);
+    const exposedAwaiting: GameState = {
+      ...makeTurnState({
+        phase: 'awaitingClaims',
+        turn: 0,
+        hasDrawn: false,
+        drewThisTurn: false,
+        hands: {
+          0: [],
+          1: [
+            s('man', 1, 0),
+            s('man', 2, 0),
+            s('man', 3, 0),
+            s('pin', 4, 0),
+            s('pin', 5, 0),
+            s('pin', 6, 0),
+            s('sou', 7, 0),
+            s('sou', 8, 0),
+            s('sou', 9, 0),
+            s('sou', 5, 0),
+            s('sou', 5, 1),
+            s('sou', 5, 2),
+            s('pin', 8, 0),
+          ],
+          2: [],
+          3: [],
+        },
+        discards: { 0: [discardedFiveS], 1: [], 2: [], 3: [] },
+        discardOrder: [{ tile: discardedFiveS, from: 0 }],
+        lastDiscard: { tile: discardedFiveS, from: 0 },
+        pendingClaims: {
+          discard: { tile: discardedFiveS, from: 0 },
+          deadlineMs: 0,
+          submitted: { 2: { kind: 'pass' }, 3: { kind: 'pass' } },
+        },
+        deadWall: [s('pin', 8, 1), h('W', 3)],
+      }),
+    };
+    const afterExposed = reduce(exposedAwaiting, {
+      t: 'declareClaim',
+      seat: 1,
+      claim: { kind: 'gang' },
+    });
+    expect(afterExposed.state.hasDrawn).toBe(true);
+    expect(afterExposed.events).toContainEqual({ t: 'gangDeclared', seat: 1, kind: 'exposed' });
+    const afterExposedWin = reduce(afterExposed.state, {
+      t: 'declareWin',
+      seat: 1,
+      selfDraw: true,
+    });
+    const exposedFrames: ReplayFrameLike[] = [
+      { seq: 0, state: exposedAwaiting, events: [{ t: 'handStarted', seed: 2 }] },
+      { seq: 1, state: afterExposed.state, events: afterExposed.events },
+      { seq: 2, state: afterExposedWin.state, events: afterExposedWin.events },
+    ];
+    const exposedCard = buildPlayerReportCard(exposedFrames, 1);
+    expect(exposedCard.pillars.tenpai.handsReachedTenpai).toBe(1);
+    expect(exposedCard.pillars.tenpai.gradedTenpaiEntries).toBe(1);
+    expect(exposedCard.pillars.tenpai.wins).toBe(1);
+    expect(exposedCard.pillars.tenpai.tsumoWins).toBe(1);
+
+    // 3. Promoted kong from an already-tenpai hand deduplicates cleanly with the subsequent
+    //    tsumogiri discard (graded once, not double-counted).
+    const promotedPre = makeTurnState({
+      hands: {
+        0: [
+          s('man', 1, 0),
+          s('man', 2, 0),
+          s('man', 3, 0),
+          s('pin', 4, 0),
+          s('pin', 5, 0),
+          s('pin', 6, 0),
+          s('sou', 7, 0),
+          s('sou', 8, 0),
+          s('sou', 9, 0),
+          s('pin', 8, 0),
+          s('sou', 5, 3),
+        ],
+        1: [],
+        2: [],
+        3: [],
+      },
+      melds: {
+        0: [{ kind: 'peng', tiles: [s('sou', 5, 0), s('sou', 5, 1), s('sou', 5, 2)], from: 2 }],
+        1: [],
+        2: [],
+        3: [],
+      },
+      deadWall: [h('N', 0), h('W', 3)],
+    });
+    const afterPromoted = reduce(promotedPre, {
+      t: 'declareGangPromoted',
+      seat: 0,
+      tile: s('sou', 5, 3),
+    });
+    expect(afterPromoted.events).toContainEqual({ t: 'gangDeclared', seat: 0, kind: 'promoted' });
+    const afterTsumogiri = reduce(afterPromoted.state, {
+      t: 'discard',
+      seat: 0,
+      tile: h('N', 0),
+    });
+    const promotedFrames: ReplayFrameLike[] = [
+      { seq: 0, state: promotedPre, events: [{ t: 'handStarted', seed: 3 }] },
+      { seq: 1, state: afterPromoted.state, events: afterPromoted.events },
+      { seq: 2, state: afterTsumogiri.state, events: afterTsumogiri.events },
+    ];
+    const promotedCard = buildPlayerReportCard(promotedFrames, 0);
+    expect(promotedCard.pillars.tenpai.handsReachedTenpai).toBe(1);
+    expect(promotedCard.pillars.tenpai.gradedTenpaiEntries).toBe(1);
   });
 });

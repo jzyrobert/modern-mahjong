@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import * as heuristicModule from '../src/heuristic.js';
 import {
   DEFAULT_RULES,
   type Event,
@@ -11,6 +12,8 @@ import {
   analyzeMatchFrames,
   canScoredHu,
   chiOptions,
+  compareSeatAccuracy,
+  createReplayAnalysisContext,
   emptyState,
   extractMatchHighlights,
   faceKey,
@@ -25,6 +28,7 @@ import {
   specialShapeOptionsFromRules,
   startNextHand,
 } from '../src/index.js';
+import * as replayFramesModule from '../src/replay-frames.js';
 import { countHandEvaluations } from './count-hand-evaluations.js';
 
 const s = (
@@ -663,5 +667,348 @@ describe('extractMatchHighlights', () => {
       handCount: 1,
     });
     expect(extractMatchHighlights(frames, { maxHighlights: 0 })).toEqual([]);
+  });
+
+  it('reuses a shared ReplayAnalysisContext with zero re-grading and matches standalone output in omniscient and POV modes', () => {
+    const frames = recordMultiHandReplay({
+      rules: CASUAL_RULES,
+      baseSeed: 63,
+      handCount: 3,
+      seat0Strategy: 'suboptimal',
+    });
+
+    const ctx = createReplayAnalysisContext(frames);
+    compareSeatAccuracy(frames, { includeClaims: true, context: ctx });
+
+    const rankSpy = vi.spyOn(heuristicModule, 'rankDiscards');
+    const claimSpy = vi.spyOn(replayFramesModule, 'claimAnswerBetween');
+    try {
+      const sharedOmniscient = extractMatchHighlights(frames, { context: ctx });
+      const sharedPov = SEATS.map((seat) =>
+        extractMatchHighlights(frames, { povSeat: seat, context: ctx }),
+      );
+      expect(rankSpy.mock.calls.length).toBe(0);
+      expect(claimSpy.mock.calls.length).toBe(0);
+
+      expect(sharedOmniscient).toEqual(extractMatchHighlights(structuredClone(frames)));
+      for (const seat of SEATS) {
+        expect(sharedPov[seat]).toEqual(
+          extractMatchHighlights(structuredClone(frames), { povSeat: seat }),
+        );
+      }
+    } finally {
+      rankSpy.mockRestore();
+      claimSpy.mockRestore();
+    }
+  });
+
+  it('never evicts a severity-200 dead-wait tenpai blunder behind 3+ ordinary +1 shanten blunders and stays aligned with analyzeMatchFrames', () => {
+    // Hand 1: Seat 0 makes 4 separate +1 shanten non-tenpai blunders (breaking 45s / 23p etc.).
+    // Hand 2: Seat 0 holds tenpai 123p 789p 456s 88s 3m 5m 6m with all 4 copies of 4m dead in discards
+    //         and discards 6m -> walks into a dead wait (beforeSh=0, afterSh=0, severity 204 > 150+!).
+    const oneShantenHand: Tile[] = [
+      s('man', 1, 0),
+      s('man', 2, 0),
+      s('man', 3, 0),
+      s('pin', 4, 0),
+      s('pin', 5, 0),
+      s('pin', 6, 0),
+      s('sou', 4, 0),
+      s('sou', 5, 0),
+      s('man', 7, 0),
+      s('man', 8, 0),
+      s('pin', 8, 0),
+      s('pin', 8, 1),
+      h('E', 0),
+      h('N', 0),
+    ];
+    const frames: ReplayFrameLike[] = [];
+    let seq = 0;
+
+    // 4 ordinary +1 shanten blunders in Hand 1 (discarding 4s instead of isolated E/N).
+    for (let k = 0; k < 4; k++) {
+      const pre: GameState = {
+        ...emptyState(CASUAL_RULES),
+        seed: 100,
+        phase: 'turn',
+        turn: 0,
+        hasDrawn: true,
+        drewThisTurn: true,
+        hands: { 0: oneShantenHand, 1: [], 2: [], 3: [] },
+        wall: new Array(40 - k * 4).fill(s('sou', 1, 3)),
+        deadWall: [h('B', 3)],
+      };
+      const post: GameState = {
+        ...pre,
+        phase: 'awaitingClaims',
+        hasDrawn: false,
+        drewThisTurn: false,
+        hands: { ...pre.hands, 0: removeFirstFace(oneShantenHand, s('sou', 4, 0)) },
+        discards: { 0: [s('sou', 4, 0)], 1: [], 2: [], 3: [] },
+        discardOrder: [{ tile: s('sou', 4, 0), from: 0 }],
+        lastDiscard: { tile: s('sou', 4, 0), from: 0 },
+      };
+      frames.push({
+        seq: seq++,
+        state: pre,
+        events: k === 0 ? [{ t: 'handStarted', seed: 100 }] : [],
+      });
+      frames.push({
+        seq: seq++,
+        state: post,
+        events: [{ t: 'discarded', seat: 0, tile: s('sou', 4, 0) }],
+      });
+    }
+
+    // Hand 2: severity-200 dead-wait tenpai blunder (beforeSh=0, afterSh=0).
+    const deadWaitHand: Tile[] = [
+      s('pin', 1, 0),
+      s('pin', 2, 0),
+      s('pin', 3, 0),
+      s('pin', 7, 0),
+      s('pin', 8, 0),
+      s('pin', 9, 0),
+      s('sou', 4, 0),
+      s('sou', 5, 0),
+      s('sou', 6, 0),
+      s('sou', 8, 0),
+      s('sou', 8, 1),
+      s('man', 3, 0),
+      s('man', 5, 0),
+      s('man', 6, 0),
+    ];
+    const deadPre: GameState = {
+      ...emptyState(CASUAL_RULES),
+      seed: 101,
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: { 0: deadWaitHand, 1: [], 2: [], 3: [] },
+      discards: {
+        0: [s('man', 4, 0)],
+        1: [s('man', 4, 1)],
+        2: [s('man', 4, 2)],
+        3: [s('man', 4, 3)],
+      },
+      wall: new Array(30).fill(s('sou', 1, 3)),
+      deadWall: [h('B', 3)],
+    };
+    const deadPost: GameState = {
+      ...deadPre,
+      phase: 'awaitingClaims',
+      hasDrawn: false,
+      drewThisTurn: false,
+      hands: { ...deadPre.hands, 0: removeFirstFace(deadWaitHand, s('man', 6, 0)) },
+      discards: { ...deadPre.discards, 0: [...deadPre.discards[0], s('man', 6, 0)] },
+      discardOrder: [{ tile: s('man', 6, 0), from: 0 }],
+      lastDiscard: { tile: s('man', 6, 0), from: 0 },
+    };
+    frames.push({ seq: seq++, state: deadPre, events: [{ t: 'handStarted', seed: 101 }] });
+    const deadWaitFrameIndex = frames.length;
+    frames.push({
+      seq: seq++,
+      state: deadPost,
+      events: [{ t: 'discarded', seat: 0, tile: s('man', 6, 0) }],
+    });
+
+    const ctx = createReplayAnalysisContext(frames);
+    const matchAnalysis = analyzeMatchFrames(frames, 0, { context: ctx });
+    expect(matchAnalysis.biggestTurningPoint?.seq).toBe(deadWaitFrameIndex);
+
+    // Shared context (`hasFull === true`) must preserve the Hand 2 dead-wait blunder.
+    const shared = extractMatchHighlights(frames, { povSeat: 0, context: ctx });
+    const sharedTp = shared.find((hl) => hl.kind === 'turning-point');
+    expect(sharedTp).toBeDefined();
+    expect(sharedTp?.handNumber).toBe(2);
+    expect(sharedTp?.frameIndex).toBe(deadWaitFrameIndex);
+    expect(sharedTp?.facts).toMatchObject({ kind: 'discard', mistake: 'dead-wait' });
+
+    // Standalone mode (`hasFull === false`) must also preserve it and match shared output exactly.
+    const standalone = extractMatchHighlights(structuredClone(frames), { povSeat: 0 });
+    expect(standalone).toEqual(shared);
+  });
+
+  it('keeps 1-shanten dead-wait turning points and skips totalBlunders inflation on optimal discards over 0-ukeire shapes', () => {
+    const threeMelds: Meld[] = [
+      { kind: 'chi', tiles: [s('sou', 1, 0), s('sou', 2, 0), s('sou', 3, 0)], from: 3 },
+      { kind: 'chi', tiles: [s('sou', 4, 0), s('sou', 5, 0), s('sou', 6, 0)], from: 3 },
+      { kind: 'chi', tiles: [s('sou', 7, 0), s('sou', 8, 0), s('sou', 9, 0)], from: 3 },
+    ];
+    // 1m 3m E S W with 1m/2m/3m/E/S/W all exhausted in discards:
+    //   - All 1-shanten discards (E/S/W) have 0 live ukeire.
+    //   - Discarding 1m (afterSh=2 > beforeSh=1) is OPTIMAL (8 live copies on 4m/5m).
+    //   - Discarding 3m (afterSh=2 > beforeSh=1) is a critical dead-wait blunder (severity 208).
+    const deadPoolHand: Tile[] = [s('man', 1, 0), s('man', 3, 0), h('E', 0), h('S', 0), h('W', 0)];
+    const exhaustedDiscards: Tile[] = [
+      s('man', 1, 1),
+      s('man', 1, 2),
+      s('man', 1, 3),
+      s('man', 2, 0),
+      s('man', 2, 1),
+      s('man', 2, 2),
+      s('man', 2, 3),
+      s('man', 3, 1),
+      s('man', 3, 2),
+      s('man', 3, 3),
+      h('E', 1),
+      h('E', 2),
+      h('E', 3),
+      h('S', 1),
+      h('S', 2),
+      h('S', 3),
+      h('W', 1),
+      h('W', 2),
+      h('W', 3),
+    ];
+
+    // Scenario A: Hand 1 has a tenpai dead-wait blunder (severity 204), Hand 2 has a 1-shanten
+    // dead-wait blunder (severity 208 > 204). Standalone mode must agree with full-context mode.
+    const tenpaiDeadHand: Tile[] = [
+      s('pin', 1, 0),
+      s('pin', 2, 0),
+      s('pin', 3, 0),
+      s('pin', 7, 0),
+      s('pin', 8, 0),
+      s('pin', 9, 0),
+      s('sou', 4, 0),
+      s('sou', 5, 0),
+      s('sou', 6, 0),
+      s('sou', 8, 0),
+      s('sou', 8, 1),
+      s('man', 3, 0),
+      s('man', 5, 0),
+      s('man', 6, 0),
+    ];
+    const h1Pre: GameState = {
+      ...emptyState(CASUAL_RULES),
+      seed: 201,
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: { 0: tenpaiDeadHand, 1: [], 2: [], 3: [] },
+      discards: {
+        0: [s('man', 4, 0)],
+        1: [s('man', 4, 1)],
+        2: [s('man', 4, 2)],
+        3: [s('man', 4, 3)],
+      },
+      wall: new Array(30).fill(s('sou', 1, 3)),
+      deadWall: [h('B', 3)],
+    };
+    const h1Post: GameState = {
+      ...h1Pre,
+      phase: 'awaitingClaims',
+      hasDrawn: false,
+      drewThisTurn: false,
+      hands: { ...h1Pre.hands, 0: removeFirstFace(tenpaiDeadHand, s('man', 6, 0)) },
+      discards: { ...h1Pre.discards, 0: [...h1Pre.discards[0], s('man', 6, 0)] },
+      discardOrder: [{ tile: s('man', 6, 0), from: 0 }],
+      lastDiscard: { tile: s('man', 6, 0), from: 0 },
+    };
+
+    const h2Pre: GameState = {
+      ...emptyState(CASUAL_RULES),
+      seed: 202,
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: { 0: deadPoolHand, 1: [], 2: [], 3: [] },
+      melds: { 0: threeMelds, 1: [], 2: [], 3: [] },
+      discards: { 0: exhaustedDiscards, 1: [], 2: [], 3: [] },
+      wall: new Array(24).fill(s('pin', 9, 3)),
+      deadWall: [h('B', 3)],
+    };
+    const h2PostDead: GameState = {
+      ...h2Pre,
+      phase: 'awaitingClaims',
+      hasDrawn: false,
+      drewThisTurn: false,
+      hands: { ...h2Pre.hands, 0: removeFirstFace(deadPoolHand, s('man', 3, 0)) },
+      discards: { ...h2Pre.discards, 0: [...exhaustedDiscards, s('man', 3, 0)] },
+      discardOrder: [{ tile: s('man', 3, 0), from: 0 }],
+      lastDiscard: { tile: s('man', 3, 0), from: 0 },
+    };
+
+    const deadWaitFrames: ReplayFrameLike[] = [
+      { seq: 0, state: h1Pre, events: [{ t: 'handStarted', seed: 201 }] },
+      { seq: 1, state: h1Post, events: [{ t: 'discarded', seat: 0, tile: s('man', 6, 0) }] },
+      { seq: 2, state: h2Pre, events: [{ t: 'handStarted', seed: 202 }] },
+      { seq: 3, state: h2PostDead, events: [{ t: 'discarded', seat: 0, tile: s('man', 3, 0) }] },
+    ];
+    const dwCtx = createReplayAnalysisContext(deadWaitFrames);
+    const dwMatch = analyzeMatchFrames(deadWaitFrames, 0, { context: dwCtx });
+    expect(dwMatch.biggestTurningPoint?.seq).toBe(3);
+
+    const dwShared = extractMatchHighlights(deadWaitFrames, { povSeat: 0, context: dwCtx });
+    const dwStandalone = extractMatchHighlights(structuredClone(deadWaitFrames), { povSeat: 0 });
+    expect(dwStandalone).toEqual(dwShared);
+    expect(dwStandalone.find((hl) => hl.kind === 'turning-point')?.frameIndex).toBe(3);
+
+    // Scenario B: Optimal shanten-worsening discard over 0-ukeire shapes (discarding 1m from
+    // `deadPoolHand`) must NOT inflate `totalBlunders` or importance vs full-context analysis.
+    const ordinaryHand: Tile[] = [
+      s('man', 1, 0),
+      s('man', 2, 0),
+      s('man', 3, 0),
+      s('pin', 4, 0),
+      s('pin', 5, 0),
+      s('pin', 6, 0),
+      s('sou', 4, 0),
+      s('sou', 5, 0),
+      s('man', 7, 0),
+      s('man', 8, 0),
+      s('pin', 8, 0),
+      s('pin', 8, 1),
+      h('E', 0),
+      h('N', 0),
+    ];
+    const ordPre: GameState = {
+      ...emptyState(CASUAL_RULES),
+      seed: 203,
+      phase: 'turn',
+      turn: 0,
+      hasDrawn: true,
+      drewThisTurn: true,
+      hands: { 0: ordinaryHand, 1: [], 2: [], 3: [] },
+      wall: new Array(32).fill(s('sou', 1, 3)),
+      deadWall: [h('B', 3)],
+    };
+    const ordPost: GameState = {
+      ...ordPre,
+      phase: 'awaitingClaims',
+      hasDrawn: false,
+      drewThisTurn: false,
+      hands: { ...ordPre.hands, 0: removeFirstFace(ordinaryHand, s('sou', 4, 0)) },
+      discards: { 0: [s('sou', 4, 0)], 1: [], 2: [], 3: [] },
+      discardOrder: [{ tile: s('sou', 4, 0), from: 0 }],
+      lastDiscard: { tile: s('sou', 4, 0), from: 0 },
+    };
+    const h2PostOptimal: GameState = {
+      ...h2Pre,
+      phase: 'awaitingClaims',
+      hasDrawn: false,
+      drewThisTurn: false,
+      hands: { ...h2Pre.hands, 0: removeFirstFace(deadPoolHand, s('man', 1, 0)) },
+      discards: { ...h2Pre.discards, 0: [...exhaustedDiscards, s('man', 1, 0)] },
+      discardOrder: [{ tile: s('man', 1, 0), from: 0 }],
+      lastDiscard: { tile: s('man', 1, 0), from: 0 },
+    };
+    const optFrames: ReplayFrameLike[] = [
+      { seq: 0, state: ordPre, events: [{ t: 'handStarted', seed: 203 }] },
+      { seq: 1, state: ordPost, events: [{ t: 'discarded', seat: 0, tile: s('sou', 4, 0) }] },
+      { seq: 2, state: h2Pre, events: [{ t: 'handStarted', seed: 202 }] },
+      { seq: 3, state: h2PostOptimal, events: [{ t: 'discarded', seat: 0, tile: s('man', 1, 0) }] },
+    ];
+    const optCtx = createReplayAnalysisContext(optFrames);
+    const optMatch = analyzeMatchFrames(optFrames, 0, { context: optCtx });
+    expect(optMatch.totalBlunders).toBe(1);
+
+    const optShared = extractMatchHighlights(optFrames, { povSeat: 0, context: optCtx });
+    const optStandalone = extractMatchHighlights(structuredClone(optFrames), { povSeat: 0 });
+    expect(optStandalone).toEqual(optShared);
+    expect(optStandalone.find((hl) => hl.kind === 'turning-point')?.importance).toBe(73);
   });
 });

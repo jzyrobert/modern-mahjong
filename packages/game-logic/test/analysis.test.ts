@@ -1,6 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import * as dangerModule from '../src/danger.js';
+import * as heuristicModule from '../src/heuristic.js';
 import {
   DEFAULT_RULES,
+  type Event,
   type GameState,
   type ReplayFrameLike,
   SEATS,
@@ -8,17 +11,32 @@ import {
   analyzeClaimDecision,
   analyzeDiscardDecision,
   analyzeHandTrajectory,
+  analyzeMatchFrames,
   buildDecisionHeatmap,
+  buildPlayerReportCard,
+  canScoredHu,
+  chiOptions,
   compareClaimDecision,
   compareDiscardCandidates,
   compareSeatAccuracy,
+  createReplayAnalysisContext,
   emptyState,
+  extractMatchHighlights,
+  getRulePreset,
+  legalClaimsFor,
+  rankDiscards,
   reduce,
+  removeFirstFace,
   sameFace,
+  scoredTsumoFaan,
+  shanten,
   simulateDiscardOutcome,
   soloRulesFrom,
+  specialShapeOptionsFromRules,
+  startNextHand,
   tileLabel,
 } from '../src/index.js';
+import * as replayFramesModule from '../src/replay-frames.js';
 import { countHandEvaluations } from './count-hand-evaluations.js';
 
 const s = (
@@ -392,6 +410,29 @@ describe('analyzeClaimDecision & trajectory includeClaims/keyMoments', () => {
     expect(tookPeng.reasons).toContain('improves-shanten');
   });
 
+  it('advises the fourth dragon only when the hand is open already', () => {
+    const rest = [
+      ...[s('man', 7), s('man', 8), s('man', 9)],
+      ...[s('sou', 4), s('sou', 5), s('pin', 6, 0), s('pin', 6, 1)],
+      ...[h('Z', 0), h('Z', 1), h('Z', 2)],
+    ];
+    const set = [s('pin', 1), s('pin', 2), s('pin', 3)];
+    const rules = { ...DEFAULT_RULES, faanMin: 1 as const };
+    const closed = claimState([...set, ...rest], h('Z', 3), 2, { rules });
+    const open = claimState(rest, h('Z', 3), 2, {
+      rules,
+      melds: { 0: [{ kind: 'chi', tiles: set, from: 3 }], 1: [], 2: [], 3: [] },
+    });
+    const grades = (state: GameState) =>
+      (['pass', 'gang', 'peng'] as const).map(
+        (kind) => analyzeClaimDecision(state, 0, { kind }).grade,
+      );
+    // Three in hand score as they are, and calling the fourth would give up 門前清.
+    expect(grades(closed)).toEqual(['optimal', 'inaccuracy', 'inaccuracy']);
+    // Nothing left to give up, and the replacement tile may win.
+    expect(grades(open)).toEqual(['good', 'optimal', 'good']);
+  });
+
   it('captures claim decisions and keyMoments when includeClaims is true', () => {
     const tenpaiHand = [
       s('man', 1),
@@ -475,7 +516,10 @@ describe('analyzeClaimDecision & trajectory includeClaims/keyMoments', () => {
     const quarter = Math.ceil(frames.length / 4);
     const inQuarters = [0, 1, 2, 3].reduce(
       // One frame of overlap, because a decision spans two frames.
-      (sum, i) => sum + analyze(frames.slice(i * quarter, (i + 1) * quarter + 1)).evaluations,
+      // Copies, because a move that has been graded is not graded again.
+      (sum, i) =>
+        sum +
+        analyze(structuredClone(frames.slice(i * quarter, (i + 1) * quarter + 1))).evaluations,
       0,
     );
     expect(evaluations).toBeLessThan(1.5 * inQuarters);
@@ -483,6 +527,12 @@ describe('analyzeClaimDecision & trajectory includeClaims/keyMoments', () => {
     const decisions = summary.decisions.length + summary.claimDecisions.length;
     // One decision takes about 90, so doing the work twice is over the limit.
     expect(evaluations / decisions).toBeLessThan(150);
+
+    const again = analyze([...frames]);
+    // Only which claims were legal is looked at again.
+    expect(again.evaluations).toBeLessThan(evaluations / 50);
+    expect(again.result).toEqual(summary);
+    expect(analyze(structuredClone(frames)).result).toEqual(summary);
   });
 });
 
@@ -1127,5 +1177,523 @@ describe('compareClaimDecision', () => {
 
     // The shanten of 14 discards and of 34 draws after each. A second draw would multiply it by 34.
     expect(evaluations).toBeLessThan(14 * 35);
+  });
+});
+
+describe('ReplayAnalysisContext — unified single-pass parity & deduplication', () => {
+  function recordMultiHandReplay(opts: {
+    rules: GameState['rules'];
+    baseSeed: number;
+    handCount: number;
+  }): ReplayFrameLike[] {
+    const frames: ReplayFrameLike[] = [];
+    let seq = 0;
+    let state = emptyState(opts.rules);
+    frames.push({ seq: seq++, state, events: [] });
+
+    const push = (res: { state: GameState; events: Event[] }) => {
+      state = res.state;
+      frames.push({ seq: seq++, state, events: res.events });
+    };
+
+    push(reduce(state, { t: 'startHand', seed: opts.baseSeed, dealer: 0 }, 1_700_000_000_000));
+
+    for (let handIdx = 0; handIdx < opts.handCount; handIdx++) {
+      let steps = 0;
+      while (state.phase !== 'resolved' && steps < 420) {
+        steps++;
+        const nowMs = 1_700_000_000_000 + handIdx * 150_000 + steps * 100;
+        if (state.phase === 'turn') {
+          const seat = state.turn;
+          if (!state.hasDrawn) {
+            push(reduce(state, { t: 'draw', seat }, nowMs));
+            continue;
+          }
+          if (state.drewThisTurn && scoredTsumoFaan(state, seat) !== null) {
+            push(reduce(state, { t: 'declareWin', seat, selfDraw: true }, nowMs));
+            continue;
+          }
+          const special = specialShapeOptionsFromRules(state.rules);
+          const ranked = rankDiscards({
+            hand: state.hands[seat],
+            exposedMelds: state.melds[seat].length,
+            ...special,
+            yakuhai: { dealer: state.dealer, prevailingWind: state.prevailingWind, seat },
+          });
+          // Mix suboptimal seat 0 discards with optimal play on other seats so blunders,
+          // report cards, and turning-point highlights are all exercised across hands.
+          const chosen =
+            seat === 0 && steps % 4 === 0 ? ranked[ranked.length - 1]!.tile : ranked[0]!.tile;
+          push(reduce(state, { t: 'discard', seat, tile: chosen }, nowMs));
+        } else if (state.phase === 'awaitingClaims' && state.pendingClaims && state.lastDiscard) {
+          let acted = false;
+          for (const seat of SEATS) {
+            if (state.phase !== 'awaitingClaims' || !state.pendingClaims || !state.lastDiscard) {
+              break;
+            }
+            if (seat === state.lastDiscard.from) continue;
+            if (state.pendingClaims.submitted[seat] !== undefined) continue;
+            const tile = state.lastDiscard.tile;
+            const legal = legalClaimsFor(state, seat);
+            const special = specialShapeOptionsFromRules(state.rules);
+            const curSh = shanten({
+              hand: state.hands[seat],
+              exposedMelds: state.melds[seat].length,
+              ...special,
+            });
+            let claim:
+              | { kind: 'pass' | 'peng' | 'gang' | 'hu' }
+              | { kind: 'chi'; with: [Tile, Tile] } = { kind: 'pass' };
+            if (canScoredHu(state, seat, tile)) {
+              claim = { kind: 'hu' };
+            } else if (legal.includes('peng')) {
+              const after = removeFirstFace(removeFirstFace(state.hands[seat], tile), tile);
+              const nextSh = shanten({
+                hand: after,
+                exposedMelds: state.melds[seat].length + 1,
+                ...special,
+              });
+              if (nextSh < curSh) claim = { kind: 'peng' };
+            } else if (legal.includes('chi')) {
+              for (const pair of chiOptions(state.hands[seat], tile)) {
+                const after = removeFirstFace(removeFirstFace(state.hands[seat], pair[0]), pair[1]);
+                const nextSh = shanten({
+                  hand: after,
+                  exposedMelds: state.melds[seat].length + 1,
+                  ...special,
+                });
+                if (nextSh < curSh) {
+                  claim = { kind: 'chi', with: pair };
+                  break;
+                }
+              }
+            }
+            push(reduce(state, { t: 'declareClaim', seat, claim }, nowMs));
+            acted = true;
+          }
+          if (!acted && state.phase === 'awaitingClaims') {
+            push(reduce(state, { t: 'resolveClaims', nowMs: nowMs + 20_000 }, nowMs + 20_000));
+          }
+        }
+      }
+      if (handIdx + 1 < opts.handCount && state.phase === 'resolved') {
+        const nextNow = 1_700_000_000_000 + (handIdx + 1) * 150_000;
+        push(startNextHand(state, opts.baseSeed + handIdx + 1, nextNow));
+      }
+    }
+
+    return frames;
+  }
+
+  it('produces bit-for-bit identical trajectories, match summaries, report cards, and highlights across all 4 seats under casual and 3-faan rules', () => {
+    const ruleSets = [
+      soloRulesFrom({ ...DEFAULT_RULES, ...getRulePreset('casual').rules }),
+      soloRulesFrom({ ...DEFAULT_RULES, ...getRulePreset('classic-3faan').rules }),
+    ];
+
+    for (let rIdx = 0; rIdx < ruleSets.length; rIdx++) {
+      const frames = recordMultiHandReplay({
+        rules: ruleSets[rIdx]!,
+        baseSeed: 210 + rIdx * 37,
+        handCount: 3,
+      });
+
+      const ctx = createReplayAnalysisContext(frames);
+      const sharedSeats = compareSeatAccuracy(frames, { includeClaims: true, context: ctx });
+      const standaloneSeats = compareSeatAccuracy(structuredClone(frames), { includeClaims: true });
+      expect(sharedSeats).toEqual(standaloneSeats);
+
+      for (const seat of SEATS) {
+        const sharedTraj = analyzeHandTrajectory(frames, seat, {
+          includeClaims: true,
+          context: ctx,
+        });
+        const standaloneTraj = analyzeHandTrajectory(structuredClone(frames), seat, {
+          includeClaims: true,
+        });
+        expect(sharedTraj).toEqual(standaloneTraj);
+
+        const sharedMatch = analyzeMatchFrames(frames, seat, { context: ctx });
+        const standaloneMatch = analyzeMatchFrames(structuredClone(frames), seat);
+        expect(sharedMatch).toEqual(standaloneMatch);
+
+        const sharedCard = buildPlayerReportCard(frames, seat, { context: ctx });
+        const standaloneCard = buildPlayerReportCard(structuredClone(frames), seat);
+        expect(sharedCard).toEqual(standaloneCard);
+
+        const sharedPovHighlights = extractMatchHighlights(frames, {
+          povSeat: seat,
+          context: ctx,
+        });
+        const standalonePovHighlights = extractMatchHighlights(structuredClone(frames), {
+          povSeat: seat,
+        });
+        expect(sharedPovHighlights).toEqual(standalonePovHighlights);
+      }
+
+      const sharedOmniscient = extractMatchHighlights(frames, { context: ctx });
+      const standaloneOmniscient = extractMatchHighlights(structuredClone(frames));
+      expect(sharedOmniscient).toEqual(standaloneOmniscient);
+    }
+  });
+
+  it('eliminates redundant discard/claim grading, claim-window lookups, and frame-danger work across the full Replay Review pipeline', () => {
+    const frames = recordMultiHandReplay({
+      rules: soloRulesFrom({ ...DEFAULT_RULES, ...getRulePreset('casual').rules }),
+      baseSeed: 315,
+      handCount: 3,
+    });
+
+    const rankSpy = vi.spyOn(heuristicModule, 'rankDiscards');
+    const claimAnswerSpy = vi.spyOn(replayFramesModule, 'claimAnswerBetween');
+    const dangerSpy = vi.spyOn(dangerModule, 'summarizeFrameDanger');
+
+    try {
+      const ctx = createReplayAnalysisContext(frames);
+
+      // Pass 1: grade all 4 seats once via compareSeatAccuracy (exact ReplayAnalysisPanel order).
+      const seatAccuracy = compareSeatAccuracy(frames, { includeClaims: true, context: ctx });
+      expect(seatAccuracy).toHaveLength(4);
+      const rankCallsAfterSeatPass = rankSpy.mock.calls.length;
+      const claimCallsAfterSeatPass = claimAnswerSpy.mock.calls.length;
+      expect(rankCallsAfterSeatPass).toBeGreaterThan(0);
+      expect(claimCallsAfterSeatPass).toBeGreaterThan(0);
+
+      // Pass 2: analyzeHandTrajectory for every seat reuses cached decisions with 0 re-grading.
+      for (const seat of SEATS) {
+        analyzeHandTrajectory(frames, seat, { includeClaims: true, context: ctx });
+      }
+      expect(rankSpy.mock.calls.length).toBe(rankCallsAfterSeatPass);
+      expect(claimAnswerSpy.mock.calls.length).toBe(claimCallsAfterSeatPass);
+
+      // Pass 3: buildPlayerReportCard for every seat reuses cached decisions with 0 re-grading.
+      for (const seat of SEATS) {
+        buildPlayerReportCard(frames, seat, { context: ctx });
+      }
+      expect(rankSpy.mock.calls.length).toBe(rankCallsAfterSeatPass);
+      expect(claimAnswerSpy.mock.calls.length).toBe(claimCallsAfterSeatPass);
+      const dangerCallsAfterReportCards = dangerSpy.mock.calls.length;
+      expect(dangerCallsAfterReportCards).toBeGreaterThan(0);
+
+      // Pass 4: extractMatchHighlights (omniscient + all 4 POV seats) reuses cached grades &
+      // cached frame danger with 0 re-grading, 0 claimAnswerBetween, and 0 summarizeFrameDanger!
+      extractMatchHighlights(frames, { context: ctx });
+      for (const seat of SEATS) {
+        extractMatchHighlights(frames, { povSeat: seat, context: ctx });
+      }
+      expect(rankSpy.mock.calls.length).toBe(rankCallsAfterSeatPass);
+      expect(claimAnswerSpy.mock.calls.length).toBe(claimCallsAfterSeatPass);
+      expect(dangerSpy.mock.calls.length).toBe(dangerCallsAfterReportCards);
+
+      // Pass 5: analyzeMatchFrames for every seat incurs 0 claimAnswerBetween calls and
+      // re-running analyzeMatchFrames a second time incurs 0 additional rankDiscards calls.
+      for (const seat of SEATS) {
+        analyzeMatchFrames(frames, seat, { context: ctx });
+      }
+      expect(claimAnswerSpy.mock.calls.length).toBe(claimCallsAfterSeatPass);
+      const rankCallsAfterMatchBreakdown = rankSpy.mock.calls.length;
+      for (const seat of SEATS) {
+        analyzeMatchFrames(frames, seat, { context: ctx });
+      }
+      expect(rankSpy.mock.calls.length).toBe(rankCallsAfterMatchBreakdown);
+    } finally {
+      rankSpy.mockRestore();
+      claimAnswerSpy.mockRestore();
+      dangerSpy.mockRestore();
+    }
+
+    // End-to-end shanten/isWinning evaluation comparison:
+    // 1) Decision-grading suite for seat 0 (trajectory + reportCard + POV highlights):
+    //    grades seat 0 once; follow-up reportCard + POV highlights add < 15% of one pass.
+    const freshSingle = structuredClone(frames);
+    const singleCtx = createReplayAnalysisContext(freshSingle);
+    const singlePass = countHandEvaluations(() =>
+      analyzeHandTrajectory(freshSingle, 0, { includeClaims: true, context: singleCtx }),
+    );
+    const followUp = countHandEvaluations(() => {
+      buildPlayerReportCard(freshSingle, 0, { context: singleCtx });
+      extractMatchHighlights(freshSingle, { povSeat: 0, context: singleCtx });
+    });
+
+    const redundantDecisionGrading =
+      countHandEvaluations(() =>
+        analyzeHandTrajectory(structuredClone(frames), 0, { includeClaims: true }),
+      ).evaluations +
+      countHandEvaluations(() => buildPlayerReportCard(structuredClone(frames), 0)).evaluations +
+      countHandEvaluations(() => extractMatchHighlights(structuredClone(frames), { povSeat: 0 }))
+        .evaluations;
+
+    expect(followUp.evaluations).toBeLessThan(singlePass.evaluations * 0.15);
+    expect(singlePass.evaluations + followUp.evaluations).toBeLessThan(
+      redundantDecisionGrading * 0.5,
+    );
+
+    // 2) Full 4-seat Replay Review pipeline (compareSeatAccuracy + per-seat trajectory,
+    //    matchBreakdown, reportCard + omniscient highlights): grades every seat once instead of 4x-5x.
+    const unifiedAllSeats = countHandEvaluations(() => {
+      const fresh = structuredClone(frames);
+      const ctx = createReplayAnalysisContext(fresh);
+      compareSeatAccuracy(fresh, { includeClaims: true, context: ctx });
+      for (const seat of SEATS) {
+        analyzeHandTrajectory(fresh, seat, { includeClaims: true, context: ctx });
+        analyzeMatchFrames(fresh, seat, { context: ctx });
+        buildPlayerReportCard(fresh, seat, { context: ctx });
+      }
+      extractMatchHighlights(fresh, { context: ctx });
+    });
+
+    let redundantAllSeats =
+      countHandEvaluations(() =>
+        compareSeatAccuracy(structuredClone(frames), { includeClaims: true }),
+      ).evaluations +
+      countHandEvaluations(() => extractMatchHighlights(structuredClone(frames))).evaluations;
+    for (const seat of SEATS) {
+      redundantAllSeats +=
+        countHandEvaluations(() =>
+          analyzeHandTrajectory(structuredClone(frames), seat, { includeClaims: true }),
+        ).evaluations +
+        countHandEvaluations(() => analyzeMatchFrames(structuredClone(frames), seat)).evaluations +
+        countHandEvaluations(() => buildPlayerReportCard(structuredClone(frames), seat))
+          .evaluations;
+    }
+
+    expect(unifiedAllSeats.evaluations).toBeLessThan(redundantAllSeats * 0.55);
+  });
+
+  it('invalidates WeakMap-cached context when frames array grows in place', () => {
+    const full = recordMultiHandReplay({
+      rules: soloRulesFrom({ ...DEFAULT_RULES, ...getRulePreset('casual').rules }),
+      baseSeed: 405,
+      handCount: 2,
+    });
+    const splitAt = Math.floor(full.length / 2);
+    const growing = full.slice(0, splitAt);
+    const firstSummary = analyzeMatchFrames(growing, 0);
+    growing.push(...full.slice(splitAt));
+    const secondSummary = analyzeMatchFrames(growing, 0);
+    expect(secondSummary).toEqual(analyzeMatchFrames(structuredClone(full), 0));
+    expect(secondSummary.totalDecisions).toBeGreaterThanOrEqual(firstSummary.totalDecisions);
+  });
+});
+
+describe('tile accounting regressions (claim & discard visibility)', () => {
+  it('accounts for claimed meld tiles in analyzeClaimDecision and compareClaimDecision so dead-wait exposed gang/peng are rejected', () => {
+    // 1. Dead-wait exposed gang trap:
+    //    Hand: 111m 23m 456p 789s 88p (13 tiles). All 4 copies of 4m are in discards;
+    //    seat 3 just discarded the 4th 1m. Calling gang puts all 4x 1m into the open gang,
+    //    leaving 23m tenpai on 1m/4m with 0 live waits!
+    const gangHand: Tile[] = [
+      s('man', 1, 0),
+      s('man', 1, 1),
+      s('man', 1, 2),
+      s('man', 2, 0),
+      s('man', 3, 0),
+      s('pin', 4, 0),
+      s('pin', 5, 0),
+      s('pin', 6, 0),
+      s('sou', 7, 0),
+      s('sou', 8, 0),
+      s('sou', 9, 0),
+      s('pin', 8, 0),
+      s('pin', 8, 1),
+    ];
+    const gangDiscard = s('man', 1, 3);
+    // Use faanMin: 3 so hu on 1m (1 faan) is illegal and gang vs pass is evaluated directly.
+    const gangState: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, faanMin: 3 }),
+      phase: 'awaitingClaims',
+      turn: 3,
+      hasDrawn: false,
+      drewThisTurn: false,
+      hands: { 0: gangHand, 1: [], 2: [], 3: [] },
+      discards: {
+        0: [s('man', 4, 0), s('man', 4, 1)],
+        1: [s('man', 4, 2)],
+        2: [s('man', 4, 3)],
+        3: [gangDiscard],
+      },
+      lastDiscard: { tile: gangDiscard, from: 3 },
+      pendingClaims: {
+        discard: { tile: gangDiscard, from: 3 },
+        deadlineMs: 1_700_000_010_000,
+        submitted: {},
+      },
+      wall: new Array(30).fill(s('sou', 1, 3)),
+      deadWall: new Array(14).fill(s('sou', 2, 3)),
+    };
+
+    const gangAnalysis = analyzeClaimDecision(gangState, 0, { kind: 'gang' });
+    const gangOpt = gangAnalysis.options.find((o) => o.claim.kind === 'gang')!;
+    expect(gangOpt.shanten).toBe(0);
+    expect(gangOpt.ukeire).toBe(0);
+    expect(gangAnalysis.bestClaim.kind).toBe('pass');
+    expect(gangAnalysis.grade).not.toBe('optimal');
+
+    const gangCmp = compareClaimDecision(
+      gangState,
+      0,
+      gangDiscard,
+      { kind: 'gang' },
+      { kind: 'pass' },
+    );
+    expect(gangCmp.chosen.ukeire).toBe(0);
+    expect(gangCmp.chosen.tenpaiGrade?.grade).toBe('dead');
+
+    // 2. Live peng & chi tile accounting:
+    //    Hand: 11m 23m 456p 789s 88p 9p (13 tiles). Seat 3 discards 1m.
+    //    After peng 1m + discard 9p -> 23m tenpai on 1m (1 copy left, NOT 3!) and 4m (4 copies) = 5 live.
+    const pengHand: Tile[] = [
+      s('man', 1, 0),
+      s('man', 1, 1),
+      s('man', 2, 0),
+      s('man', 3, 0),
+      s('pin', 4, 0),
+      s('pin', 5, 0),
+      s('pin', 6, 0),
+      s('sou', 7, 0),
+      s('sou', 8, 0),
+      s('sou', 9, 0),
+      s('pin', 8, 0),
+      s('pin', 8, 1),
+      s('pin', 9, 0),
+    ];
+    const pengDiscard = s('man', 1, 2);
+    const pengState: GameState = {
+      ...gangState,
+      rules: { ...DEFAULT_RULES, faanMin: 0 },
+      hands: { 0: pengHand, 1: [], 2: [], 3: [] },
+      discards: { 0: [], 1: [], 2: [], 3: [pengDiscard] },
+      lastDiscard: { tile: pengDiscard, from: 3 },
+      pendingClaims: {
+        discard: { tile: pengDiscard, from: 3 },
+        deadlineMs: 1_700_000_010_000,
+        submitted: {},
+      },
+    };
+    const pengAnalysis = analyzeClaimDecision(pengState, 0, { kind: 'peng' });
+    const pengOpt = pengAnalysis.options.find((o) => o.claim.kind === 'peng')!;
+    expect(pengOpt.shanten).toBe(0);
+    expect(pengOpt.ukeire).toBe(5);
+
+    //    Chi accounting: hand 13m 24m 456p 789s 88p 9p, seat 3 discards 2m.
+    //    Chi [1m, 3m] + discard 9p leaves 24m waiting on 3m (3 copies left, NOT 4!).
+    const chiHand: Tile[] = [
+      s('man', 1, 0),
+      s('man', 3, 0),
+      s('man', 2, 0),
+      s('man', 4, 0),
+      s('pin', 4, 0),
+      s('pin', 5, 0),
+      s('pin', 6, 0),
+      s('sou', 7, 0),
+      s('sou', 8, 0),
+      s('sou', 9, 0),
+      s('pin', 8, 0),
+      s('pin', 8, 1),
+      s('pin', 9, 0),
+    ];
+    const chiDiscard = s('man', 2, 1);
+    const chiState: GameState = {
+      ...gangState,
+      rules: { ...DEFAULT_RULES, faanMin: 0 },
+      hands: { 0: chiHand, 1: [], 2: [], 3: [] },
+      discards: { 0: [], 1: [], 2: [], 3: [chiDiscard] },
+      lastDiscard: { tile: chiDiscard, from: 3 },
+      pendingClaims: {
+        discard: { tile: chiDiscard, from: 3 },
+        deadlineMs: 1_700_000_010_000,
+        submitted: {},
+      },
+    };
+    const chiAnalysis = analyzeClaimDecision(chiState, 0, {
+      kind: 'chi',
+      with: [s('man', 1, 0), s('man', 3, 0)],
+    });
+    const chiOpt = chiAnalysis.options.find((o) => o.claim.kind === 'chi')!;
+    expect(chiOpt.shanten).toBe(0);
+    expect(chiOpt.ukeire).toBe(3);
+
+    const chiCmp = compareClaimDecision(
+      chiState,
+      0,
+      chiDiscard,
+      { kind: 'chi', with: [s('man', 1, 0), s('man', 3, 0)] },
+      { kind: 'pass' },
+    );
+    expect(chiCmp.chosen.ukeire).toBe(3);
+  });
+
+  it('includes discarded tile in visible across analyzeDiscardDecision and compareDiscardCandidates (no phantom +1 copy)', () => {
+    // 1111m 23m 456p 789s 88p (forced discard with all 4x 4m already discarded):
+    // Discarding 1m leaves 111m 23m waiting on 1m (0 live!) and 4m (0 live!) -> dead wait!
+    const hand: Tile[] = [
+      s('man', 1, 0),
+      s('man', 1, 1),
+      s('man', 1, 2),
+      s('man', 1, 3),
+      s('man', 2, 0),
+      s('man', 3, 0),
+      s('pin', 4, 0),
+      s('pin', 5, 0),
+      s('pin', 6, 0),
+      s('sou', 7, 0),
+      s('sou', 8, 0),
+      s('sou', 9, 0),
+      s('pin', 8, 0),
+      s('pin', 8, 1),
+    ];
+    const st = turnState(hand, {
+      rules: { ...DEFAULT_RULES, faanMin: 0 },
+      drewThisTurn: false,
+      discards: {
+        0: [s('man', 4, 0), s('pin', 8, 2)],
+        1: [s('man', 4, 1), s('pin', 8, 3)],
+        2: [s('man', 4, 2)],
+        3: [s('man', 4, 3)],
+      },
+    });
+
+    const discardAnalysis = analyzeDiscardDecision(st, 0, s('man', 1, 0));
+    expect(discardAnalysis.actualScore.shanten).toBe(0);
+    expect(discardAnalysis.actualScore.ukeire).toBe(0);
+    expect(discardAnalysis.grade).toBe('mistake');
+    expect(discardAnalysis.reasons).toContain('dead-wait');
+
+    const cmp = compareDiscardCandidates(st, 0, s('man', 1, 0), s('man', 2, 0));
+    expect(cmp.a.ukeire).toBe(0);
+    expect(cmp.a.nextDrawImprovePct).toBe(0);
+    expect(cmp.preferred).toBe('b');
+    expect(cmp.reasons).toContain('avoids-dead-wait');
+
+    // Breaking tenpai by discarding 4s from 123m 456p 789s 45s 88p 1p when 3x 4s are already in discards:
+    // actualScore.ukeire must NOT phantom-count the just-discarded 4th copy of 4s!
+    const tenpaiHand: Tile[] = [
+      s('man', 1, 0),
+      s('man', 2, 0),
+      s('man', 3, 0),
+      s('pin', 4, 0),
+      s('pin', 5, 0),
+      s('pin', 6, 0),
+      s('sou', 7, 0),
+      s('sou', 8, 0),
+      s('sou', 9, 0),
+      s('sou', 4, 0),
+      s('sou', 5, 0),
+      s('pin', 8, 0),
+      s('pin', 8, 1),
+      s('pin', 1, 0),
+    ];
+    const breakSt = turnState(tenpaiHand, {
+      rules: { ...DEFAULT_RULES, faanMin: 0 },
+      discards: {
+        0: [s('sou', 4, 1)],
+        1: [s('sou', 4, 2)],
+        2: [s('sou', 4, 3)],
+        3: [],
+      },
+    });
+    const breakAnalysis = analyzeDiscardDecision(breakSt, 0, s('sou', 4, 0));
+    const sim = simulateDiscardOutcome(breakSt, 0, s('sou', 4, 0));
+    expect(breakAnalysis.actualScore.ukeire).toBe(sim.totalImprovingCopies);
   });
 });

@@ -157,4 +157,22 @@ test.describe('Wave 29 features: live room preview pill & ClaimComparisonCard', 
 
     expect(errors).toEqual([]);
   });
+
+  test('a claim puzzle for an open hand shows the set already called, and hands it to the calculator', async ({
+    page,
+  }) => {
+    // The fourth dragon turns up, with a set called already.
+    await pinPuzzleDate(page, '2026-12-16');
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page.goto('/puzzle');
+    await page.getByTestId('puzzle-mode-daily-claim').click();
+    const called = page.getByTestId('puzzle-called-sets');
+    await expect(called.locator('[role="img"][aria-label]')).toHaveCount(3);
+    const hand = page.getByTestId('puzzle-hand').locator('[role="img"][aria-label]');
+    await expect(hand).toHaveCount(10);
+    await page.getByTestId('puzzle-claim-gang').click();
+    await expect(page.getByTestId('puzzle-result')).toContainText('your hand is open already');
+    await page.getByTestId('puzzle-open-calculator').click();
+    await expect(page).toHaveURL((url) => /\[\d{3}[mps]\]/.test(url.searchParams.get('h') ?? ''));
+  });
 });

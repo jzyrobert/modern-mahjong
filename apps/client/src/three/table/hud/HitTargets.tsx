@@ -1,5 +1,5 @@
 import { type Tile as MTile, tileId } from '@mahjong/game-logic';
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef } from 'react';
 import { useI18n } from '../../../i18n';
 import { tileName } from '../../../i18n/tiles';
 import type { SortMode } from '../../../ui/match/SortPicker';
@@ -62,6 +62,8 @@ interface HitTargetsProps {
   /** The table is covered: nothing on it can take focus. */
   inert: boolean;
   hand: readonly MTile[];
+  /** Current hand seed: cancels any in-flight drag on a new hand even if tile IDs overlap. */
+  handSeed?: number | undefined;
   hintTileId: number | null;
   drawnTileId: number | null;
   /** Engine `tileId` selected for two-tap confirm-discard (raised in 3D). */
@@ -107,25 +109,58 @@ interface HitTargetsProps {
 
 const MIN_TOUCH = 44;
 
-function applyRect(
+interface AppliedRectStyle {
+  display: 'none' | 'block';
+  transform: string;
+  width: string;
+  height: string;
+}
+
+const appliedRectStyles = new WeakMap<HTMLElement, AppliedRectStyle>();
+
+export function applyRect(
   el: HTMLElement | null,
   rect: ScreenRect | null,
   minH = MIN_TOUCH,
   minW = 0,
 ): ScreenRect | null {
   if (!el) return null;
+  const prev = appliedRectStyles.get(el);
   if (!rect) {
-    el.style.display = 'none';
+    if (prev?.display !== 'none') {
+      if (el.style.display !== 'none') el.style.display = 'none';
+      appliedRectStyles.set(el, {
+        display: 'none',
+        transform: prev?.transform ?? '',
+        width: prev?.width ?? '',
+        height: prev?.height ?? '',
+      });
+    }
     return null;
   }
   const h = Math.max(minH, rect.height);
   const w = Math.max(minW, rect.width);
   const top = rect.top + rect.height - h;
   const left = rect.left - (w - rect.width) / 2;
-  el.style.display = 'block';
-  el.style.transform = `translate(${left.toFixed(1)}px, ${top.toFixed(1)}px)`;
-  el.style.width = `${w.toFixed(1)}px`;
-  el.style.height = `${h.toFixed(1)}px`;
+  const transform = `translate(${left.toFixed(1)}px, ${top.toFixed(1)}px)`;
+  const width = `${w.toFixed(1)}px`;
+  const height = `${h.toFixed(1)}px`;
+  if (
+    prev &&
+    prev.display === 'block' &&
+    prev.transform === transform &&
+    prev.width === width &&
+    prev.height === height
+  ) {
+    return { left, top, width: w, height: h };
+  }
+  if (!prev || prev.display !== 'block') {
+    if (el.style.display !== 'block') el.style.display = 'block';
+  }
+  if (!prev || prev.transform !== transform) el.style.transform = transform;
+  if (!prev || prev.width !== width) el.style.width = width;
+  if (!prev || prev.height !== height) el.style.height = height;
+  appliedRectStyles.set(el, { display: 'block', transform, width, height });
   return { left, top, width: w, height: h };
 }
 
@@ -169,6 +204,7 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
   {
     inert,
     hand,
+    handSeed,
     hintTileId,
     drawnTileId,
     selectedTileId = null,
@@ -254,11 +290,12 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
     return { x: clientX - (r?.left ?? 0), y: clientY - (r?.top ?? 0) };
   }, []);
 
-  /** Slots of the current hand from their settled rects, display order. */
+  /** Slots of the current hand from their settled rects, display order (excluding the fixed drawn tile). */
   const currentSlots = useCallback(() => {
     const entries: { id: number; rect: ScreenRect }[] = [];
     for (const t of live.current.hand) {
       const id = tileId(t);
+      if (id === live.current.drawnTileId) continue;
       const rect = settledRects.current.get(id);
       if (rect) entries.push({ id, rect });
     }
@@ -310,17 +347,32 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
     }
   }, []);
 
-  // The carried tile left the hand (claim / hand end) — drop the drag.
+  // Canonical hand composition (order-invariant so drag reorders don't cancel
+  // themselves, while draws/discards/claims/gangs/new hands do).
+  const handCompositionKey = useMemo(() => {
+    const ids = hand.map((t) => tileId(t)).sort((a, b) => a - b);
+    return `${drawnTileId ?? ''}:${ids.join(',')}`;
+  }, [hand, drawnTileId]);
+
+  // Cancel any active drag when the hand composition or hand seed changes.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: handCompositionKey and handSeed trigger drag cancellation on hand changes
   useEffect(() => {
-    const d = drag.current;
-    if (d && !hand.some((t) => tileId(t) === d.id)) endDrag();
-  }, [hand, endDrag]);
+    endDrag();
+  }, [handCompositionKey, handSeed, endDrag]);
+  useEffect(() => {
+    if (inert) {
+      endDrag();
+      suppressClick.current = false;
+      live.current.onHover(null);
+    }
+  }, [inert, endDrag]);
   useEffect(() => {
     if (!canDiscard) live.current.onHover(null);
   }, [canDiscard]);
   useEffect(() => endDrag, [endDrag]);
 
   const onTilePointerDown = (e: React.PointerEvent<HTMLButtonElement>, t: MTile) => {
+    if (inert) return;
     const id = tileId(t);
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     live.current.onHover(null);
@@ -393,16 +445,23 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
       }, DRAG_HOLD_MS);
     }
   };
-  const onTileClick = (t: MTile) => {
+  const onTileClick = (e: React.MouseEvent<HTMLButtonElement>, t: MTile) => {
     live.current.onHover(null);
     if (suppressClick.current) {
       suppressClick.current = false;
-      return;
+      // Only swallow pointer-generated clicks (detail > 0); keyboard Enter/Space
+      // activation has detail === 0 and must never be swallowed by a prior
+      // off-button drag release or touch long-press.
+      if (e.detail > 0) return;
     }
     onTileTap(t);
   };
   /** Keyboard fallback: Alt / Shift + Arrow moves the focused tile one slot. */
   const onTileKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, id: number) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      suppressClick.current = false;
+      return;
+    }
     if (!(e.altKey || e.shiftKey)) return;
     const key = e.key;
     if (key !== 'ArrowLeft' && key !== 'ArrowRight' && key !== 'ArrowUp' && key !== 'ArrowDown')
@@ -485,7 +544,7 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
             })}
             aria-keyshortcuts={id === drawnTileId ? undefined : 'Shift+ArrowLeft Shift+ArrowRight'}
             className="mj-hit"
-            onClick={() => onTileClick(t)}
+            onClick={(e) => onTileClick(e, t)}
             onPointerDown={(e) => onTilePointerDown(e, t)}
             onContextMenu={(e) => {
               if (drag.current) e.preventDefault();

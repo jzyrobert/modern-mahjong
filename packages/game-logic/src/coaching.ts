@@ -1,6 +1,6 @@
 import { analyzeDiscardDecision } from './analysis.js';
 import { type Meld, removeFirstFace } from './hand.js';
-import { ALL_FACES, isYakuhaiFace, ukeire } from './heuristic.js';
+import { ALL_FACES, isYakuhaiFace, ukeire, waitTiles } from './heuristic.js';
 import {
   type TenpaiWaitEntry,
   type WaitShapeInfo,
@@ -94,6 +94,14 @@ export interface TenpaiGradeHandInput {
   visible?: readonly Tile[];
   seatWind?: Wind;
   prevailingWind?: Wind;
+  /** When true, models an empty wall so last-tile `海底撈月` (+1) applies to waits. */
+  lastTile?: boolean;
+  /** Consecutive kong-replacement draws (`1` = 槓上開花, `2` = 槓上槓). */
+  gangReplacementCount?: number;
+  /** Optional robbing-kong flag (`搶槓`, +1 on ron waits). */
+  robbingKong?: boolean;
+  /** Optional opening-turn blessing context (`天糊` / `地糊` / `人糊`). */
+  blessing?: 'heaven' | 'earth' | 'man';
 }
 
 export interface TurnCoachingHint {
@@ -452,6 +460,8 @@ export function gradeTenpaiHand(
 ): TenpaiQualityGrade | null {
   let state: GameState;
   let seat: Seat;
+  let onLaterTurn = true;
+  let robbingKong = false;
 
   if (maybeSeat !== undefined) {
     state = stateOrInput as GameState;
@@ -468,14 +478,48 @@ export function gradeTenpaiHand(
     if (shanten({ hand: input.concealed, exposedMelds: melds.length, ...special }) !== 0) {
       return null;
     }
+    const gangReplacementCount = input.gangReplacementCount ?? 0;
+    robbingKong = input.robbingKong ?? false;
+    const hasCurrentTurnBonus = Boolean(
+      input.lastTile || gangReplacementCount > 0 || input.blessing,
+    );
+    onLaterTurn = !hasCurrentTurnBonus;
+
     const hands: Record<Seat, Tile[]> = { 0: [], 1: [], 2: [], 3: [] };
     hands[seat] = [...input.concealed];
     const allMelds: Record<Seat, Meld[]> = { 0: [], 1: [], 2: [], 3: [] };
     allMelds[seat] = melds;
     const discards: Record<Seat, Tile[]> = { 0: [], 1: [], 2: [], 3: [] };
-    if (input.visible && input.visible.length > 0) {
+
+    if (hasCurrentTurnBonus) {
+      const excluded = new Set<number>();
+      for (const t of input.concealed) excluded.add(faceKey(t));
+      for (const m of melds) for (const t of m.tiles) excluded.add(faceKey(t));
+      for (const w of waitTiles({
+        hand: input.concealed,
+        exposedMelds: melds.length,
+        ...special,
+      })) {
+        excluded.add(faceKey(w));
+      }
+      if (input.visible) {
+        for (const t of input.visible) excluded.add(faceKey(t));
+      }
+      const filler = ALL_FACES.find((face) => !excluded.has(faceKey(face))) ?? ALL_FACES[0]!;
+      if (input.blessing === 'heaven') {
+        // Dealer wins on opening draw with zero discards on table.
+      } else if (input.blessing === 'earth' || input.blessing === 'man') {
+        discards[0] = [filler];
+      } else {
+        discards[seat] = [filler, { ...filler, copy: 1 }];
+        if (input.visible && input.visible.length > 0) {
+          discards[otherSeat] = [...input.visible];
+        }
+      }
+    } else if (input.visible && input.visible.length > 0) {
       discards[otherSeat] = [...input.visible];
     }
+
     state = {
       ...emptyState(rules),
       phase: 'turn',
@@ -487,15 +531,16 @@ export function gradeTenpaiHand(
       hands,
       melds: allMelds,
       discards,
-      // With an empty wall every claimed win would be a last-tile win.
-      wall: [ALL_FACES[0]!],
+      // With an empty wall every claimed win (or self-draw when !onLaterTurn) is a last-tile win.
+      wall: input.lastTile ? [] : [ALL_FACES[0]!],
+      gangReplacementCount,
     };
   }
 
   const hand = state.hands[seat];
   const exposedMelds = state.melds[seat].length;
   const special = specialShapeOptionsFromRules(state.rules);
-  const waits = tenpaiWaitBreakdown(state, seat);
+  const waits = tenpaiWaitBreakdown(state, seat, { onLaterTurn, robbingKong });
   if (waits.length === 0) return null;
 
   const waitShape = classifyWaitShape({ hand, exposedMelds, ...special });
@@ -653,6 +698,7 @@ export function getTurnCoachingHint(state: GameState, seat: Seat): TurnCoachingH
       const previewState: GameState = {
         ...state,
         hands: { ...state.hands, [seat]: postHand },
+        discards: { ...state.discards, [seat]: [...state.discards[seat], best.tile] },
       };
       const waits = sortWaits(tenpaiWaitBreakdown(previewState, seat));
       const waitShape = classifyWaitShape({ hand: postHand, exposedMelds, ...special });

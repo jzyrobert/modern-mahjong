@@ -82,11 +82,13 @@ export function MatchModals({
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   // Web hotkey: `?` toggles the keyboard-shortcuts dialog (ignored while
-  // typing in any input/textarea/contentEditable).
+  // typing in any input/textarea/contentEditable or repeating). Rendered last
+  // so it opens in front of other match sheets and Escape pops it first.
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (matchShortcutAction(e) === 'toggle-shortcuts') {
+        if (e.repeat) return;
         e.preventDefault();
         setShortcutsOpen((v) => !v);
       }
@@ -111,7 +113,6 @@ export function MatchModals({
         theme={resolvedTheme}
       />
       <SettingsPanel open={settingsOpen} onClose={() => setSettingsOpen(false)} />
-      <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       <GameLog
         open={logOpen}
         onClose={() => setLogOpen(false)}
@@ -134,6 +135,7 @@ export function MatchModals({
         mySeat={mySeat}
         theme={resolvedTheme}
       />
+      <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
     </>
   );
 }

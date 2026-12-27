@@ -1,23 +1,22 @@
-import { parseInviteQuery } from '@/src/net/invite-url';
+import { parseInviteFromLocation } from '@/src/net/invite-url';
 import { fetchLobbySummary, formatLiveActivityLabel } from '@/src/net/lobby-filters';
+import type { QuickMatchFailure } from '@/src/net/quick-match';
 import { fetchRoomPreview, formatRoomPreviewLabel } from '@/src/net/room-preview';
 import { resolveServerHost } from '@/src/net/server-host';
 import { useTransport } from '@/src/net/transport-context';
+import { listHeaders } from '@/src/replay/headers';
 import {
   type LobbyAggregateSummary,
   type LobbySummary,
-  generateMatchCode,
   normalizeMatchCode,
 } from '@mahjong/protocol';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useI18n } from '../../i18n';
-import { errorText } from '../../i18n/errors';
+import { quickMatchErrorText, useI18n } from '../../i18n';
 import { useTutorialMessages } from '../../i18n/tutorial';
 import { getDisplayName, setDisplayName } from '../../identity';
-import { listHeaders } from '../../replay/storage';
 import { useGame } from '../../state/game';
 import { LESSON_ORDER } from '../../state/tutorial';
 import { BrowseLobbyModal } from '../BrowseLobbyModal';
@@ -28,6 +27,7 @@ import { SettingsPanel } from '../match/SettingsPanel';
 import { PersonalStatsModal } from '../stats/PersonalStatsModal';
 import { useRefusal } from '../useRefusal';
 import { useStableViewportHeight } from '../useStableViewportHeight';
+import { ConfirmLeaveMatchModal, hasActiveMatchToConfirm } from './ConfirmLeaveMatchModal';
 import { HeroBandSlot } from './HeroBandSlot';
 import { AppBarTilesButton, LearnMahjongCta, TileReferenceButton } from './LearnCtas';
 import { LessonGrid, LessonProgress, useLessonItems, useLessonProgressLabel } from './LessonPicker';
@@ -49,6 +49,7 @@ import {
   WifiIcon,
 } from './icons';
 import { MENU, TYPE } from './theme';
+import { useConfirmLeaveMatch } from './useConfirmLeaveMatch';
 import { useLanHost } from './useLanHost';
 import { useMenuOccluder } from './useMenuOccluder';
 import { useResumeMatch } from './useResumeMatch';
@@ -95,7 +96,7 @@ function DesktopLobby() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
   const [quickMatching, setQuickMatching] = useState(false);
-  const [quickMatchError, setQuickMatchError] = useState<string | null>(null);
+  const [quickMatchError, setQuickMatchError] = useState<QuickMatchFailure | null>(null);
   const [replayCount, setReplayCount] = useState(0);
   const [liveSummary, setLiveSummary] = useState<LobbyAggregateSummary | null>(null);
   const [roomPreview, setRoomPreview] = useState<LobbySummary | null>(null);
@@ -113,10 +114,22 @@ function DesktopLobby() {
     setQuickMatching(false);
     if (res.ok) {
       setCode(res.matchCode);
-    } else {
-      setQuickMatchError(res.error);
+    } else if (res.errorCode !== 'aborted') {
+      setQuickMatchError(res);
     }
   };
+
+  const {
+    confirmLeaveOpen,
+    runOrConfirmLeave,
+    promptLeaveForInvite,
+    stayInCurrentMatch,
+    confirmLeaveAndProceed,
+  } = useConfirmLeaveMatch({
+    setCode,
+    onStartQuickMatch: () => void onQuickMatch(),
+    onStartHostLan: () => void onHostLan(),
+  });
 
   useFocusEffect(useCallback(() => setReplayCount(listHeaders().length), []));
 
@@ -167,16 +180,22 @@ function DesktopLobby() {
   // the online join flow from a shared invite URL.
   useEffect(() => {
     if (inviteHandledRef.current || Platform.OS !== 'web' || typeof window === 'undefined') return;
-    const parsed = parseInviteQuery(window.location.search);
+    const parsed = parseInviteFromLocation(window.location.search, window.location.hash);
     if (!parsed) return;
     inviteHandledRef.current = true;
     setCode(parsed.code);
     if (parsed.kind === 'spectate') {
-      transport.joinOnline(parsed.code, { asSpectator: true });
+      runOrConfirmLeave({ kind: 'join', code: parsed.code, asSpectator: true });
     } else {
       setInvitedRoom(parsed.code);
+      if (
+        parsed.code !== transport.matchCode &&
+        hasActiveMatchToConfirm({ includeSavedSolo: true })
+      ) {
+        promptLeaveForInvite({ code: parsed.code });
+      }
     }
-  }, [transport]);
+  }, [transport, runOrConfirmLeave, promptLeaveForInvite]);
 
   const columns = width >= 960 ? 3 : 2;
   // A landscape phone whose URL bar has retracted (915 × 512) lands
@@ -212,7 +231,7 @@ function DesktopLobby() {
       />
       <GoldButton
         full
-        onPress={() => code && transport.joinOnline(code)}
+        onPress={() => code && runOrConfirmLeave({ kind: 'join', code })}
         disabled={code.length !== 5}
         occlude
       >
@@ -236,18 +255,13 @@ function DesktopLobby() {
           style={{ flex: 1 }}
           testID="quick-match-button"
           disabled={quickMatching}
-          onPress={onQuickMatch}
+          onPress={() => {
+            if (!quickMatching) runOrConfirmLeave({ kind: 'quickMatch' });
+          }}
         >
           {quickMatching ? t.findingMatch : t.quickMatch}
         </GlassButton>
-        <GlassButton
-          style={{ flex: 1 }}
-          onPress={() => {
-            const fresh = generateMatchCode();
-            setCode(fresh);
-            transport.joinOnline(fresh);
-          }}
-        >
+        <GlassButton style={{ flex: 1 }} onPress={() => runOrConfirmLeave({ kind: 'create' })}>
           {t.createNewMatch}
         </GlassButton>
         <GlassButton style={{ flex: 1 }} onPress={() => setBrowseLobbiesOpen(true)}>
@@ -256,7 +270,7 @@ function DesktopLobby() {
       </View>
       {quickMatchError ? (
         <Text style={{ fontSize: 12, color: '#e59a8b', fontWeight: '700', lineHeight: 16 }}>
-          {errorText(quickMatchError, locale)}
+          {quickMatchErrorText(quickMatchError.errorCode, locale, quickMatchError.status)}
         </Text>
       ) : null}
       {liveActivityLabel ? (
@@ -290,7 +304,7 @@ function DesktopLobby() {
           {t.resumeMatch}
         </GoldButton>
       ) : null}
-      <PlayButton full onPress={transport.joinSolo} occlude>
+      <PlayButton full onPress={() => runOrConfirmLeave({ kind: 'solo' })} occlude>
         {t.playVsBots}
       </PlayButton>
       <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -324,7 +338,11 @@ function DesktopLobby() {
       <View style={{ gap: 8, marginTop: 2 }}>
         <Text style={TYPE.label}>{guidedLessons}</Text>
         <LessonProgress done={completedCount} total={LESSON_ORDER.length} />
-        <LessonGrid items={lessons} onStart={(id) => transport.joinSoloTutorial(id)} columns={2} />
+        <LessonGrid
+          items={lessons}
+          onStart={(id) => runOrConfirmLeave({ kind: 'tutorial', lessonId: id })}
+          columns={2}
+        />
       </View>
     </ModeCard>
   );
@@ -342,7 +360,10 @@ function DesktopLobby() {
       <InlineHint icon={<BoxIcon color={MENU.text2} />}>{t.lanOfflineHint}</InlineHint>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {canHostLan ? (
-          <GoldButton onPress={onHostLan} disabled={hostStatus === 'starting'}>
+          <GoldButton
+            onPress={() => runOrConfirmLeave({ kind: 'hostLan' })}
+            disabled={hostStatus === 'starting'}
+          >
             {hostStatus === 'starting' ? t.startingHost : t.hostLanMatch}
           </GoldButton>
         ) : null}
@@ -578,18 +599,28 @@ function DesktopLobby() {
           onClose={() => setJoinLanOpen(false)}
           onJoin={(hostUrl, matchCode) => {
             setJoinLanOpen(false);
-            transport.joinLan(hostUrl, matchCode);
+            runOrConfirmLeave({ kind: 'lan', hostUrl, code: matchCode });
           }}
         />
         <BrowseLobbyModal
           open={browseLobbiesOpen}
           onClose={() => setBrowseLobbiesOpen(false)}
           onJoin={(matchCode, opts) => {
-            transport.joinOnline(matchCode, opts);
+            setBrowseLobbiesOpen(false);
+            runOrConfirmLeave({
+              kind: 'join',
+              code: matchCode,
+              ...(opts?.asSpectator ? { asSpectator: true } : {}),
+            });
           }}
         />
         <SettingsPanel open={settingsOpen} onClose={() => setSettingsOpen(false)} />
         <PersonalStatsModal open={statsOpen} onClose={() => setStatsOpen(false)} />
+        <ConfirmLeaveMatchModal
+          open={confirmLeaveOpen}
+          onStay={stayInCurrentMatch}
+          onConfirm={confirmLeaveAndProceed}
+        />
       </SafeAreaView>
     </View>
   );

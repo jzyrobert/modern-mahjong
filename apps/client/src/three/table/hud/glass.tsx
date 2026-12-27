@@ -160,5 +160,6 @@ export const HUD_CSS = `
 @keyframes mjPulse{0%,100%{opacity:.55}50%{opacity:1}}
 .mj-win-stamp{animation:mjStamp 520ms cubic-bezier(.2,.8,.2,1) both}
 @keyframes mjStamp{0%{transform:rotate(-8deg) scale(1.7)}60%{transform:rotate(-8deg) scale(.94)}100%{transform:rotate(-8deg) scale(1)}}
-@media (prefers-reduced-motion: reduce){.mj-hud-fade,.mj-pulse,.mj-win-stamp{animation:none}}
+@media (prefers-reduced-motion: reduce){.mj-hud-fade,.mj-pulse,.mj-win-stamp{animation:none;transition:none}}
+[data-reduced-motion="true"] .mj-hud-fade,[data-reduced-motion="true"] .mj-pulse,[data-reduced-motion="true"] .mj-win-stamp{animation:none;transition:none}
 `;

@@ -1,3 +1,5 @@
+import { linkedServer } from './linked-server';
+
 /**
  * Re-create info captured every time someone joins a match. The
  * provider mirrors this into both React state (so route components
@@ -36,5 +38,7 @@ export function matchUrlFor(info: JoinInfo | null): string {
   // LAN — both code + hostUrl are required for a returning client to
   // re-establish the WS, so we encode both.
   if (info.kind === 'lan') return `${url}&host=${encodeURIComponent(info.hostUrl)}`;
-  return info.spectate ? `${url}&spectate=1` : url;
+  const seat = info.spectate ? `${url}&spectate=1` : url;
+  const server = linkedServer();
+  return server ? `${seat}&serverUrl=${encodeURIComponent(server)}` : seat;
 }

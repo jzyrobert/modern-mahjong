@@ -1,6 +1,7 @@
 import {
   type DrillCategory,
   type PlayerReportCard,
+  type ReplayAnalysisContext,
   type ReplayFrameLike,
   type ReportCardGrade,
   type ReportCardPillarId,
@@ -229,10 +230,11 @@ export function formatPracticeDrillButtonLabel(drill: DrillCategory, locale: Loc
 export function buildReplayReportCard(
   rawFrames: readonly ReplayFrameLike[],
   seat: Seat,
+  context?: ReplayAnalysisContext,
 ): PlayerReportCard | null {
   if (rawFrames.length < 2) return null;
   try {
-    const card = buildPlayerReportCard(rawFrames, seat);
+    const card = buildPlayerReportCard(rawFrames, seat, context ? { context } : undefined);
     return card.handsPlayed > 0 ? card : null;
   } catch {
     return null;

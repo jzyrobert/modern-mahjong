@@ -270,6 +270,7 @@ describe('Worker fault-injection resilience suite', () => {
           status: 503,
           ray: 'ray-throw-summary-head',
           event: 'lobbies_summary_failed',
+          head: true,
         },
         {
           req: new Request('https://worker.test/quick-match', {

@@ -486,4 +486,182 @@ describe('stats aggregation', () => {
     expect(res304.headers.get('Cache-Control')).toBe('public, max-age=30');
     expect(await res304.text()).toBe('');
   });
+
+  it('counts delta-v1 replays in /stats/summary via canonical prefix without json_valid/json_extract and ignores spoofed headers', async () => {
+    sqlite.exec(readFileSync(resolve(MIGRATIONS_DIR, '0003_replays.sql'), 'utf8'));
+    const now = Date.now();
+    sqlite
+      .prepare(
+        'INSERT INTO replays (id, created_at, size_bytes, title, payload, views) VALUES (?, ?, ?, ?, ?, ?)',
+      )
+      .run(
+        'DeltaPref1',
+        now,
+        200,
+        'Delta',
+        JSON.stringify({ version: 1, encoding: 'delta-v1', record: { header: {} } }),
+        1,
+      );
+    sqlite
+      .prepare(
+        'INSERT INTO replays (id, created_at, size_bytes, title, payload, views) VALUES (?, ?, ?, ?, ?, ?)',
+      )
+      .run(
+        'FullPref02',
+        now,
+        300,
+        'Full',
+        JSON.stringify({
+          version: 1,
+          record: { header: { encoding: 'delta-v1', matchCode: 'ABCDE' } },
+        }),
+        2,
+      );
+    sqlite
+      .prepare(
+        'INSERT INTO replays (id, created_at, size_bytes, title, payload, views) VALUES (?, ?, ?, ?, ?, ?)',
+      )
+      .run('DecoyPref3', now, 120, 'Decoy', '{"version":1,"encoding":"delta-v10","record":{}}', 0);
+
+    const seenSql = [];
+    const spyingEnv = {
+      STATS: {
+        prepare: (sql) => {
+          seenSql.push(sql);
+          return env.STATS.prepare(sql);
+        },
+        batch: (stmts) => env.STATS.batch(stmts),
+      },
+    };
+    resetStatsSummaryCache();
+    const summary = await getSummary(spyingEnv, 7);
+    expect(summary).toMatchObject({ totalReplays: 3, deltaReplays: 1 });
+    const replayQuery = seenSql.find((q) => q.includes('FROM replays'));
+    expect(replayQuery).toBeDefined();
+    expect(replayQuery).toContain(
+      `SUBSTR(payload, 1, 35) IN ('{"version":1,"encoding":"delta-v1",', '{"version":1,"encoding":"delta-v1"}')`,
+    );
+    expect(replayQuery).not.toMatch(/json_valid|json_extract/i);
+
+    // Spoofed full replay alone reports deltaReplays === 0.
+    sqlite.exec("DELETE FROM replays WHERE id = 'DeltaPref1'");
+    resetStatsSummaryCache();
+    const spoofOnly = await getSummary(spyingEnv, 7);
+    expect(spoofOnly).toMatchObject({ totalReplays: 2, deltaReplays: 0 });
+  });
+
+  it('scopes COUNTED_MATCHES server dedup to +/-1 day so reused room codes count across separate days', async () => {
+    vi.useFakeTimers({ now: Date.parse('2026-12-06T12:00:00Z'), toFake: ['Date'] });
+    try {
+      const insertMatch = (id, player, mode, room, day, country, handsFinished = 4) => {
+        const ts = Date.parse(`${day}T12:00:00Z`);
+        sqlite
+          .prepare(
+            `INSERT INTO matches
+               (id, player, mode, room, humans, bots, bot_kinds, platform,
+                country, region, city, continent, day, started_at, last_at,
+                hands_started, hands_finished)
+             VALUES (?, ?, ?, ?, 4, 0, NULL, ?, ?, NULL, NULL, NULL, ?, ?, ?, ?, ?)`,
+          )
+          .run(
+            id,
+            player,
+            mode,
+            room,
+            player === 'server' ? 'server' : 'web',
+            country,
+            day,
+            ts,
+            ts + 60_000,
+            handsFinished,
+            handsFinished,
+          );
+      };
+
+      // Reused room code `HOUSE`: client beacon on Day 1, server-only on Day 5 -> MUST count BOTH (2).
+      insertMatch('c-house-d1', 'p1', 'online', 'HOUSE', '2026-12-01', 'HK');
+      insertMatch('srv:house-d5', 'server', 'online', 'HOUSE', '2026-12-05', null);
+
+      // Same-day client + server for `SAME` -> MUST dedup to 1.
+      insertMatch('c-same-d1', 'p2', 'online', 'SAME', '2026-12-01', 'HK');
+      insertMatch('srv:same-d1', 'server', 'online', 'SAME', '2026-12-01', null);
+
+      // Adjacent-day (+1 day) client + server for `CROSS` -> MUST dedup to 1.
+      insertMatch('c-cross-d1', 'p3', 'online', 'CROSS', '2026-12-01', 'HK');
+      insertMatch('srv:cross-d2', 'server', 'online', 'CROSS', '2026-12-02', null);
+
+      // Reverse adjacent-day (-1 day) client + server for `REV` -> MUST dedup to 1.
+      insertMatch('c-rev-d2', 'p4', 'online', 'REV', '2026-12-02', 'HK');
+      insertMatch('srv:rev-d1', 'server', 'online', 'REV', '2026-12-01', null);
+
+      // 2-day gap (`GAP2`) is outside +/-1 day -> MUST count BOTH (2).
+      insertMatch('c-gap-d1', 'p5', 'online', 'GAP2', '2026-12-01', 'HK');
+      insertMatch('srv:gap-d3', 'server', 'online', 'GAP2', '2026-12-03', null);
+
+      const summary = await getSummary(env, 30);
+      expect(summary.modes).toEqual([{ mode: 'online', matches: 7, abandoned: 0, avgHands: 4 }]);
+      const byDay = Object.fromEntries(summary.daily.map((d) => [d.day, d.matches]));
+      expect(byDay).toEqual({
+        '2026-12-01': 4, // HOUSE (c), SAME (c), CROSS (c), GAP2 (c)
+        '2026-12-02': 1, // REV (c)
+        '2026-12-03': 1, // GAP2 (srv)
+        '2026-12-05': 1, // HOUSE (srv)
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('supports STATS_DB-only D1 binding parity across stats endpoints (including unmigrated replays)', async () => {
+    const dbOnlyEnv = { STATS_DB: createD1Adapter(sqlite) };
+    const visitRes = await callStats(dbOnlyEnv, '/stats/event', {
+      k: 'visit',
+      player: 'legacy-db-player',
+      platform: 'web',
+    });
+    expect(visitRes.status).toBe(204);
+
+    const handRes = await postHand(dbOnlyEnv, {
+      player: 'legacy-db-player',
+      match: 'm-legacy-db',
+      mode: 'solo',
+      room: undefined,
+      outcome: 'win',
+      winner: 'me',
+      selfDraw: true,
+      faan: 3,
+      discards: 24,
+    });
+    expect(handRes.status).toBe(204);
+
+    const summary = await getSummary(dbOnlyEnv, 30);
+    expect(summary).toMatchObject({
+      players: 1,
+      newPlayers: 1,
+      totalReplays: 0,
+      winBreakdown: { tsumo: 1, ron: 0, draw: 0, total: 1 },
+    });
+
+    const headRes = await callStats(dbOnlyEnv, '/stats/summary?days=30', undefined, {
+      method: 'HEAD',
+    });
+    expect(headRes.status).toBe(200);
+    expect(await headRes.text()).toBe('');
+    expect(headRes.headers.get('ETag')).toMatch(/^"stats-30-[0-9a-f]{16}"$/);
+
+    // When both bindings are present, STATS takes precedence over STATS_DB.
+    const otherSqlite = new DatabaseSync(':memory:');
+    try {
+      otherSqlite.exec(SCHEMA_SQL);
+      resetStatsSummaryCache();
+      const bothEnv = {
+        STATS: createD1Adapter(otherSqlite),
+        STATS_DB: dbOnlyEnv.STATS_DB,
+      };
+      const preferred = await getSummary(bothEnv, 30);
+      expect(preferred.players).toBe(0);
+    } finally {
+      otherSqlite.close();
+    }
+  });
 });

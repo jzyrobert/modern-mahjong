@@ -116,8 +116,6 @@ export function tripletNeed(
   const need = NOTHING.slice();
   for (let face = from; face < to; face++) {
     const bit = 1 << (face - from);
-    // Building a set out of nothing is never the short way while any other tile is held.
-    if (counts[face] === 0 && !(required & bit)) continue;
     const triplet = noTriplet & bit ? UNREACHABLE : missingCopies(face, 3, counts, live);
     if (required & bit) {
       if (triplet === UNREACHABLE) return IMPOSSIBLE;

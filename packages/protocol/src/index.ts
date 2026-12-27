@@ -789,10 +789,14 @@ export const CLOUD_REPLAY_SORTS = ['recent', 'views', 'faan'] as const;
 export type CloudReplaySort = (typeof CLOUD_REPLAY_SORTS)[number];
 export const cloudReplaySortSchema = z.enum(CLOUD_REPLAY_SORTS);
 
+const REPLAY_MAX_HANDS = 10_000;
+const REPLAY_MAX_FAAN = 100;
+const REPLAY_MAX_EVENTS_PER_FRAME = 32;
+
 export const cloudReplaySummarySchema = z
   .object({
-    handsCount: z.number().int().min(0).max(10_000),
-    maxFaan: z.number().int().min(0).max(100),
+    handsCount: z.number().int().min(0).max(REPLAY_MAX_HANDS),
+    maxFaan: z.number().int().min(0).max(REPLAY_MAX_FAAN),
     mode: replayModeSchema,
   })
   .strict();
@@ -833,6 +837,42 @@ function isNonEmptyCompactFrames(value: unknown): boolean {
   return false;
 }
 
+const replayFrameMetaSchema = z
+  .object({
+    seq: z.number().int().min(0),
+    ts: z.number().min(0).optional(),
+    at: z.number().min(0).optional(),
+    events: z.array(z.record(z.string(), z.unknown())).max(REPLAY_MAX_EVENTS_PER_FRAME),
+  })
+  .passthrough();
+
+const replayFrameMetaArraySchema = z.array(replayFrameMetaSchema).max(REPLAY_MAX_FRAMES);
+
+const compactZippedFramesSchema = z
+  .object({
+    v: z.literal(2),
+    gz: z
+      .string()
+      .min(1)
+      .refine((s) => s.trim().length > 0, 'gz must not be empty'),
+  })
+  .strict();
+
+const compactBareStreamSchema = z
+  .object({
+    v: z.literal(1),
+    base: z.record(z.string(), z.unknown()).nullable(),
+    deltas: z.array(z.record(z.string(), z.unknown())).max(REPLAY_MAX_FRAMES),
+  })
+  .strict();
+
+const compactWrappedStreamSchema = z
+  .object({
+    stream: compactBareStreamSchema,
+    meta: replayFrameMetaArraySchema.optional(),
+  })
+  .strict();
+
 /**
  * Cloud replay share envelope (`POST /replays` & `GET /replays/:id`).
  * Mirrors the client's `ReplayEnvelope` (`{ version: 1, record: { header, frames, bookmarks } }`)
@@ -856,7 +896,7 @@ const cloudReplayBodySchema = z
           startedAt: z.number(),
           endedAt: z.number(),
           durationMs: z.number().min(0),
-          handsPlayed: z.number().int().min(0),
+          handsPlayed: z.number().int().min(0).max(REPLAY_MAX_HANDS),
           engineVersion: z.string().max(32).optional(),
           localDisplayName: z.string().max(64).optional(),
           // Released apps can't open their home screen once a replay without these is saved.
@@ -874,24 +914,12 @@ const cloudReplayBodySchema = z
             seq: z.number().int().min(0),
             ts: z.number().min(0),
             state: z.record(z.string(), z.unknown()),
-            events: z.array(z.record(z.string(), z.unknown())),
+            events: z.array(z.record(z.string(), z.unknown())).max(REPLAY_MAX_EVENTS_PER_FRAME),
           }),
         )
         .max(REPLAY_MAX_FRAMES)
         .default([]),
-      frameMeta: z
-        .array(
-          z
-            .object({
-              seq: z.number().int().min(0),
-              ts: z.number().min(0).optional(),
-              at: z.number().min(0).optional(),
-              events: z.array(z.record(z.string(), z.unknown())),
-            })
-            .passthrough(),
-        )
-        .max(REPLAY_MAX_FRAMES)
-        .optional(),
+      frameMeta: replayFrameMetaArraySchema.optional(),
       bookmarks: z
         .array(
           z.object({
@@ -905,14 +933,66 @@ const cloudReplayBodySchema = z
   })
   .superRefine((data, ctx) => {
     if (data.encoding === 'delta-v1') {
-      if (!isNonEmptyCompactFrames(data.compactFrames)) {
+      const cf = data.compactFrames;
+      if (typeof cf !== 'object' || cf === null || Array.isArray(cf)) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ['compactFrames'],
-          message: 'compactFrames must be a non-empty object or array when encoding is delta-v1',
+          message:
+            'compactFrames must be { v: 2, gz }, { stream, meta? }, or { v: 1, base, deltas } when encoding is delta-v1',
         });
+        return;
       }
-    } else if (data.record.frames.length === 0) {
+      const obj = cf as Record<string, unknown>;
+      if ('stream' in obj) {
+        const wrapped = compactWrappedStreamSchema.safeParse(cf);
+        if (!wrapped.success) {
+          for (const issue of wrapped.error.issues) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: ['compactFrames', ...issue.path],
+              message: issue.message,
+            });
+          }
+        }
+        return;
+      }
+      if (obj.v === 2 && !('base' in obj) && !('deltas' in obj)) {
+        const zipped = compactZippedFramesSchema.safeParse(cf);
+        if (!zipped.success) {
+          for (const issue of zipped.error.issues) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: ['compactFrames', ...issue.path],
+              message: issue.message,
+            });
+          }
+        }
+        return;
+      }
+      if ('v' in obj || 'base' in obj || 'deltas' in obj) {
+        const bare = compactBareStreamSchema.safeParse(cf);
+        if (!bare.success) {
+          for (const issue of bare.error.issues) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: ['compactFrames', ...issue.path],
+              message: issue.message,
+            });
+          }
+        }
+        return;
+      }
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['compactFrames'],
+        message:
+          'compactFrames must be { v: 2, gz }, { stream, meta? }, or { v: 1, base, deltas } when encoding is delta-v1',
+      });
+      return;
+    }
+
+    if (data.record.frames.length === 0) {
       ctx.addIssue({
         code: z.ZodIssueCode.too_small,
         minimum: 1,
@@ -923,13 +1003,11 @@ const cloudReplayBodySchema = z
       });
     }
     if (data.compactFrames !== undefined && !isNonEmptyCompactFrames(data.compactFrames)) {
-      if (data.encoding !== 'delta-v1') {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['compactFrames'],
-          message: 'compactFrames must be a non-empty object or array',
-        });
-      }
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['compactFrames'],
+        message: 'compactFrames must be a non-empty object or array',
+      });
     } else if (Array.isArray(data.compactFrames) && data.compactFrames.length > REPLAY_MAX_FRAMES) {
       ctx.addIssue({
         code: z.ZodIssueCode.too_big,

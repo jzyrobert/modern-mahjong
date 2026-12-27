@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, hermeticTest as test } from './_helpers';
 
 /**
  * Targeted Playwright regression coverage for Wave 13 UI / tutorial

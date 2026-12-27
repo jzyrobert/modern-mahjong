@@ -126,6 +126,14 @@ interface UseFadeInOutOptions {
 export function useFadeInOut({ visible, durationMs = 250 }: UseFadeInOutOptions) {
   const reducedMotion = useReducedMotion();
   const fade = useRef(new Animated.Value(0)).current;
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!visible) return;
@@ -146,7 +154,9 @@ export function useFadeInOut({ visible, durationMs = 250 }: UseFadeInOutOptions)
           toValue: 0,
           duration: durationMs,
           useNativeDriver: true,
-        }).start(() => onComplete?.());
+        }).start((result) => {
+          if (result?.finished !== false && mountedRef.current) onComplete?.();
+        });
       }
     },
     [reducedMotion, durationMs, fade],

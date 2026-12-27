@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, hermeticTest as test } from './_helpers';
 
 /**
  * Tutorial coach-marks over the Three.js table (ARCHITECTURE.md §8).

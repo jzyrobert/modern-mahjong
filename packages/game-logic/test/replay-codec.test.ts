@@ -10,6 +10,7 @@ import {
   canScoredHu,
   chiOptions,
   decodeFrameDeltas,
+  decodeValidatedCompactFrameStream,
   emptyState,
   encodeFrameDeltas,
   faceKey,
@@ -431,5 +432,39 @@ describe('encodeFrameDeltas / decodeFrameDeltas — lossless replay delta codec'
     expect(idle!.hands[0]).toBe(first!.hands[0]);
     expect(drew!.wall).toHaveLength(first!.wall.length - 1);
     expect(drew!.deadWall).toBe(first!.deadWall);
+  });
+
+  it('decodeValidatedCompactFrameStream validates and decodes in a single pass without throwing', () => {
+    const emptyRes = decodeValidatedCompactFrameStream({ v: 1, base: null, deltas: [] });
+    expect(emptyRes).toEqual({ ok: true, states: [] });
+
+    const states = recordMultiHandStates({
+      rules: soloRulesFrom({ ...DEFAULT_RULES, faanMin: 0 }),
+      baseSeed: 6200,
+      handCount: 2,
+    });
+    const encoded = JSON.parse(JSON.stringify(encodeFrameDeltas(states))) as CompactFrameStream;
+
+    const decoded = decodeValidatedCompactFrameStream(encoded);
+    expect(decoded.ok).toBe(true);
+    if (decoded.ok) {
+      expect(decoded.states).toEqual(states);
+    }
+
+    // Enforces maxFrames up front without throwing.
+    const overMax = decodeValidatedCompactFrameStream(encoded, { maxFrames: 2 });
+    expect(overMax.ok).toBe(false);
+    if (!overMax.ok) {
+      expect(overMax.error).toMatch(/maximum frame count/);
+    }
+
+    // Rejects dangerous keys and corrupt patches cleanly.
+    const polluted: unknown = JSON.parse(
+      '{"v":1,"base":null,"deltas":[],"__proto__":{"polluted":true}}',
+    );
+    expect(decodeValidatedCompactFrameStream(polluted).ok).toBe(false);
+    expect(
+      decodeValidatedCompactFrameStream({ ...encoded, deltas: [{ w: { pop: 999 } }] }).ok,
+    ).toBe(false);
   });
 });

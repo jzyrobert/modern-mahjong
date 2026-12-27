@@ -15,10 +15,14 @@ import {
   thirteenOrphansShanten,
 } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
+import { UNREACHABLE, tripletNeed } from '../src/distance.js';
 import { publicViewOf } from '../src/index.js';
+import { distance } from '../src/nearest.js';
+import { positionOf, prospects } from '../src/outlook.js';
 import {
   type Plan,
   countFaces,
+  goalOf,
   missingFor,
   plansFor,
   progressOf,
@@ -144,5 +148,141 @@ describe('plans', () => {
     };
     expect(straights('123p').length).toBeGreaterThan(0);
     expect(straights('234p').every((p) => p.straight.length === 9)).toBe(true);
+  });
+
+  it('includes zero-held live faces in tripletNeed for reachable triplets and flush-triplets hands', () => {
+    // 4 triplets in man + 1 off-suit tile (only 4 distinct man/honor faces held; needs a 5th for pair).
+    const state = turnState({ faanMin: 5 }, '111222333444m5p');
+    const pub = publicViewOf(state, 0);
+    const counts = countFaces(pub.hand);
+    const live = unseenCopies(pub);
+    const flushTriplets = plansFor([], counts, pub, live).find(
+      (p) => p.kind === 'flush-triplets' && p.suits[0] === 'triplets',
+    )!;
+    expect(flushTriplets).toBeDefined();
+
+    // Zero-held man/honor faces are live (>= 2 copies), so exact missing is 2 (pair from scratch).
+    expect(missingFor(flushTriplets, counts, live, 4)).toBe(2);
+    const prog = progressOf(flushTriplets, counts, live, 4);
+    expect(prog.missing).toBe(2);
+    expect(prog.draws).toBeGreaterThan(0);
+
+    // If every zero-held man and honor face has only 1 live copy left, no pair can be formed.
+    const almostDead = live.slice();
+    for (let f = 4; f < 9; f++) almostDead[f] = 1;
+    for (let f = 27; f < 34; f++) almostDead[f] = 1;
+    expect(missingFor(flushTriplets, counts, almostDead, 4)).toBe(UNREACHABLE);
+
+    // Needing a triplet from a zero-held face requires live >= 3 (live === 2 is unreachable).
+    const threeSetsAndPair = countFaces(tiles('11122233344m56p'));
+    const twoLive = new Uint8Array(34);
+    twoLive[8] = 2; // 9m has only 2 live copies -> enough for pair, not triplet.
+    expect(tripletNeed(threeSetsAndPair, twoLive, 0, 9)[9]).toBe(UNREACHABLE);
+    twoLive[8] = 3; // 9m has 3 live copies -> exact missing = 3.
+    expect(tripletNeed(threeSetsAndPair, twoLive, 0, 9)[9]).toBe(3);
+  });
+
+  it('filters dead yakuhai pairs and emits all viable value-triplet subsets without poisoning live pairs', () => {
+    const melds: Meld[] = [{ kind: 'chi', tiles: tiles('123m'), from: 3 }];
+    const state = turnState({ faanMin: 1 }, '456p789sZZFF', {
+      melds: { 0: melds, 1: [], 2: [], 3: [] },
+      discards: { 0: [], 1: tiles('Z'), 2: tiles('Z'), 3: [] },
+    });
+    const pub = publicViewOf(state, 0);
+    const counts = countFaces(pub.hand);
+    const live = unseenCopies(pub);
+    const zBit = 1 << 4;
+    const fBit = 1 << 5;
+
+    // Z is dead (2 held + 0 live < 3), F is live (2 held + 2 live >= 3).
+    const livePlans = plansFor(melds, counts, pub, live).filter((p) => p.kind === 'any');
+    expect(livePlans.some((p) => (p.required & fBit) !== 0)).toBe(true);
+    expect(livePlans.every((p) => (p.required & zBit) === 0)).toBe(true);
+    const fPlan = livePlans.find((p) => p.required === fBit)!;
+    expect(missingFor(fPlan, counts, live, 3)).toBe(1);
+
+    // When both Z and F are live, both {Z} and {F} subsets are emitted and shanpon waits count all 4 copies.
+    const bothLiveState = turnState({ faanMin: 1 }, '456p789sZZFF', {
+      melds: { 0: melds, 1: [], 2: [], 3: [] },
+    });
+    const bothPub = publicViewOf(bothLiveState, 0);
+    const bothCounts = countFaces(bothPub.hand);
+    const bothLive = unseenCopies(bothPub);
+    const bothPlans = plansFor(melds, bothCounts, bothPub, bothLive).filter(
+      (p) => p.kind === 'any',
+    );
+    expect(bothPlans.some((p) => p.required === zBit)).toBe(true);
+    expect(bothPlans.some((p) => p.required === fBit)).toBe(true);
+
+    // Shanpon on two live value pairs (4 waits: 2 Z + 2 F) beats single value pair + plain pair (2 waits: 2 Z)
+    // under faanMin: 3 with an existing 1-faan [BBB] meld (where a plain pair cannot reach 3 faan even on tsumo).
+    const shanponMelds: Meld[] = [
+      { kind: 'chi', tiles: tiles('123m'), from: 3 },
+      { kind: 'peng', tiles: tiles('BBB'), from: 2 },
+    ];
+    const twoValueState = turnState({ faanMin: 3 }, '456sZZFF', {
+      melds: { 0: shanponMelds, 1: [], 2: [], 3: [] },
+    });
+    const oneValueState = turnState({ faanMin: 3 }, '456sZZ55p', {
+      melds: { 0: shanponMelds, 1: [], 2: [], 3: [] },
+    });
+    const twoPub = publicViewOf(twoValueState, 0);
+    const twoCounts = countFaces(twoPub.hand);
+    const twoLive = unseenCopies(twoPub);
+    const onePub = publicViewOf(oneValueState, 0);
+    const oneCounts = countFaces(onePub.hand);
+    const oneLive = unseenCopies(onePub);
+    expect(distance(twoPub, twoLive, twoCounts, shanponMelds)).toEqual({ missing: 1, draws: 4 });
+    expect(distance(onePub, oneLive, oneCounts, shanponMelds)).toEqual({ missing: 1, draws: 2 });
+    const bothOutlook = prospects(twoCounts, shanponMelds, positionOf(twoPub, 3));
+    const oneOutlook = prospects(oneCounts, shanponMelds, positionOf(onePub, 3));
+    expect(bothOutlook.value).toBeGreaterThan(oneOutlook.value * 1.25);
+  });
+
+  it('gives distinct goalOf keys to man, pin, and sou straights even after all runs are melded', () => {
+    const rules = { faanMin: 3 as const, extendedYaku: true };
+    const state = turnState(rules, '123m456p789s55sEE');
+    const straightPlans = plansFor([], countFaces(state.hands[0]), publicViewOf(state, 0)).filter(
+      (p) => p.kind === 'straight',
+    );
+    const goals = new Set(straightPlans.map(goalOf));
+    expect(goals).toEqual(new Set(['straight0', 'straight1', 'straight2']));
+
+    // Once all 3 chows of pin are melded (`straight: []`), goalOf still identifies suit 1 ('straight1').
+    const melds: Meld[] = [
+      { kind: 'chi', tiles: tiles('123p'), from: 3 },
+      { kind: 'chi', tiles: tiles('456p'), from: 3 },
+      { kind: 'chi', tiles: tiles('789p'), from: 3 },
+    ];
+    const completedState = turnState(rules, '56sEE', {
+      melds: { 0: melds, 1: [], 2: [], 3: [] },
+    });
+    const completedStraight = plansFor(
+      melds,
+      countFaces(completedState.hands[0]),
+      publicViewOf(completedState, 0),
+    ).filter((p) => p.kind === 'straight');
+    expect(completedStraight.length).toBeGreaterThan(0);
+    expect(completedStraight.every((p) => goalOf(p) === 'straight1')).toBe(true);
+  });
+
+  it('skips enumerating useful faces in progressOf when missing exceeds maxMissing', () => {
+    const state = turnState({ faanMin: 0 }, '147m258p369sESWN');
+    const pub = publicViewOf(state, 0);
+    const counts = countFaces(pub.hand);
+    const live = unseenCopies(pub);
+    const anyPlan = plansFor([], counts, pub, live).find((p) => p.kind === 'any')!;
+
+    const full = progressOf(anyPlan, counts, live, 4);
+    expect(full.missing).toBeGreaterThan(2);
+    expect(full.faces.length).toBeGreaterThan(0);
+
+    const capped = progressOf(anyPlan, counts, live, 4, full.missing - 1);
+    expect(capped.missing).toBe(full.missing);
+    expect(capped.faces).toEqual([]);
+    expect(capped.draws).toBe(0);
+
+    const exact = progressOf(anyPlan, counts, live, 4, full.missing);
+    expect(exact).toEqual(full);
   });
 });

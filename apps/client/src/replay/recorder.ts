@@ -49,6 +49,15 @@ import { announceUnsavedReplay } from './unsavedNotice';
 /** Id of the saved recording whose match has not ended, for a reload to go on with. */
 const OPEN_KEY = 'mj.replay.v1.open';
 
+let pendingSaveTimer: ReturnType<typeof setTimeout> | null = null;
+
+function cancelPendingSave(): void {
+  if (pendingSaveTimer !== null) {
+    clearTimeout(pendingSaveTimer);
+    pendingSaveTimer = null;
+  }
+}
+
 interface ActiveDraft {
   header: ReplayHeader;
   frames: ReplayFrame[];
@@ -201,6 +210,7 @@ export const useRecorder = create<RecorderStore>((set, get) => ({
   savedThisMatch: false,
 
   startMatch: (init) => {
+    cancelPendingSave();
     restoreReserve();
     const open = openRecording(init);
     if (open) {
@@ -280,6 +290,7 @@ export const useRecorder = create<RecorderStore>((set, get) => ({
     const cur = get().draft;
     if (!cur) return false;
     const ok = write(cur, quota);
+    if (ok) cancelPendingSave();
     set({ savedThisMatch: ok });
     return ok;
   },
@@ -289,8 +300,16 @@ export const useRecorder = create<RecorderStore>((set, get) => ({
     if (!cur || !(autoRecord || get().savedThisMatch)) return;
     const handEnded = cur.frames.at(-1)?.events.some((e) => e.t === 'won' || e.t === 'drawn-game');
     if (!handEnded) return;
-    setTimeout(() => {
-      if (cur.frames.length > cur.savedFrames) write(cur, quota);
+    cancelPendingSave();
+    pendingSaveTimer = setTimeout(() => {
+      pendingSaveTimer = null;
+      if (
+        get().draft === cur &&
+        (autoRecord || get().savedThisMatch) &&
+        cur.frames.length > cur.savedFrames
+      ) {
+        write(cur, quota);
+      }
     }, 0);
   },
 
@@ -298,11 +317,13 @@ export const useRecorder = create<RecorderStore>((set, get) => ({
     // The on-disk record stays in the library — the user can still
     // reach it from /replays. "Discard" just flips the in-match flag
     // so nothing more of it is written.
+    cancelPendingSave();
     forgetOpenRecording();
     set({ savedThisMatch: false });
   },
 
   finalizeMatch: (autoRecord, quota) => {
+    cancelPendingSave();
     const cur = get().draft;
     const played = cur !== null && cur.frames.at(-1)?.state.phase !== 'waiting';
     if (played && (autoRecord || get().savedThisMatch) && cur.frames.length > cur.savedFrames) {

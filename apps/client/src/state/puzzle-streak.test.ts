@@ -108,4 +108,101 @@ describe('daily challenge progress', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('rejects invalid YYYY-MM-DD date keys cleanly without mutating state', () => {
+    expect(previousDateKey('')).toBe('');
+    expect(previousDateKey('not-a-date')).toBe('');
+    expect(previousDateKey('2026-02-30')).toBe('');
+    expect(previousDateKey('2026-13-01')).toBe('');
+
+    const base = recordDailyPuzzleSolve(EMPTY_PUZZLE_STREAK, '2026-12-23', 'daily-discard');
+    for (const bad of ['', 'invalid', '2026-2-5', '2026-02-30', '2026-13-01', '2026-00-10']) {
+      expect(recordDailyPuzzleSolve(base, bad, 'daily-waits')).toBe(base);
+    }
+  });
+
+  it('handles westward timezone travel without regressing lastSolvedDate, resetting streak, or locking a newer date at 0/4', () => {
+    // Player builds a 3-day streak ending 2026-12-25 in Tokyo, with 1/4 daily solved on Dec 25.
+    let state = recordDailyPuzzleSolve(EMPTY_PUZZLE_STREAK, '2026-12-22', 'daily-discard');
+    state = recordDailyPuzzleSolve(state, '2026-12-23', 'daily-discard');
+    state = recordDailyPuzzleSolve(state, '2026-12-25', 'daily-discard');
+    state = { ...state, currentStreak: 3, bestStreak: 5 };
+
+    // Player travels west to LA where local date is 2026-12-24 (unsolved) and solves a daily.
+    const afterWest = recordDailyPuzzleSolve(state, '2026-12-24', 'daily-waits');
+    expect(afterWest.lastSolvedDate).toBe('2026-12-25');
+    expect(afterWest.currentStreak).toBe(3);
+    expect(afterWest.bestStreak).toBe(5);
+    expect(afterWest.totalSolved).toBe(4);
+    expect(afterWest.solvedDates).toEqual(['2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25']);
+    expect(afterWest.solvedModes).toEqual(['daily-discard']);
+
+    // Solving 2026-12-24 again is idempotent.
+    expect(recordDailyPuzzleSolve(afterWest, '2026-12-24', 'daily-claim')).toBe(afterWest);
+
+    // When LA reaches 2026-12-25, the player is NOT locked at 0/4 and can complete all 4/4 modes.
+    let dec25 = recordDailyPuzzleSolve(afterWest, '2026-12-25', 'daily-waits');
+    dec25 = recordDailyPuzzleSolve(dec25, '2026-12-25', 'daily-claim');
+    dec25 = recordDailyPuzzleSolve(dec25, '2026-12-25', 'daily-score');
+    expect(dec25.lastSolvedDate).toBe('2026-12-25');
+    expect(dec25.solvedModes).toEqual(DAILY_MODES);
+    expect(dec25.totalSolved).toBe(4);
+
+    // Next day (2026-12-26) extends the consecutive streak normally.
+    const dec26 = recordDailyPuzzleSolve(dec25, '2026-12-26', 'daily-discard');
+    expect(dec26.lastSolvedDate).toBe('2026-12-26');
+    expect(dec26.currentStreak).toBe(4);
+    expect(dec26.bestStreak).toBe(5);
+    expect(dec26.solvedModes).toEqual(['daily-discard']);
+  });
+
+  it('sanitizes malformed storage payloads: finite checks, date validation, deduplication, bestStreak >= currentStreak, and regressed lastSolvedDate repair', () => {
+    let saved = 'null';
+    vi.stubGlobal('localStorage', {
+      getItem: () => saved,
+      setItem: (_key: string, value: string) => {
+        saved = value;
+      },
+    });
+    try {
+      expect(loadPuzzleStreak()).toEqual(EMPTY_PUZZLE_STREAK);
+
+      saved = JSON.stringify([1, 2, 3]);
+      expect(loadPuzzleStreak()).toEqual(EMPTY_PUZZLE_STREAK);
+
+      saved = JSON.stringify({
+        currentStreak: 6.8,
+        bestStreak: 2,
+        totalSolved: 1,
+        lastSolvedDate: '2026-02-30',
+        solvedDates: ['2026-12-25', '2026-12-24', '2026-12-25', 'invalid-date', '2026-02-30', 42],
+        solvedModes: ['daily-discard'],
+        drillCounts: { 'wait-reading': 3.7, bogus: 5, 'seven-pairs': -1 },
+      });
+      const loaded = loadPuzzleStreak();
+      expect(loaded.currentStreak).toBe(6);
+      expect(loaded.bestStreak).toBe(6);
+      expect(loaded.solvedDates).toEqual(['2026-12-24', '2026-12-25']);
+      expect(loaded.totalSolved).toBe(2);
+      expect(loaded.lastSolvedDate).toBe('2026-12-25');
+      expect(loaded.solvedModes).toEqual([]);
+      expect(loaded.drillCounts).toEqual({ 'wait-reading': 3 });
+
+      // Pre-fix westward-regressed save (`lastSolvedDate` older than latest `solvedDates`) repairs cleanly.
+      saved = JSON.stringify({
+        currentStreak: 1,
+        bestStreak: 3,
+        totalSolved: 2,
+        lastSolvedDate: '2026-12-24',
+        solvedDates: ['2026-12-25', '2026-12-24'],
+        solvedModes: ['daily-waits'],
+      });
+      const repaired = loadPuzzleStreak();
+      expect(repaired.lastSolvedDate).toBe('2026-12-25');
+      expect(repaired.solvedDates).toEqual(['2026-12-24', '2026-12-25']);
+      expect(repaired.solvedModes).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

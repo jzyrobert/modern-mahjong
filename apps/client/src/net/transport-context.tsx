@@ -22,7 +22,7 @@ import { AppState } from 'react-native';
 import { getDisplayName, getPlayerId } from '../identity';
 import { forgetOpenRecording, useRecorder } from '../replay/recorder';
 import { useGame } from '../state/game';
-import { usePersonalStats } from '../state/personal-stats';
+import { resolvedHandKey, usePersonalStats } from '../state/personal-stats';
 import { type SoloSnapshot, clearSoloSnapshot } from '../state/solo-persist';
 import { LESSONS, isLessonHand, useTutorial } from '../state/tutorial';
 import { preload3DScenes } from '../three/entry';
@@ -31,6 +31,7 @@ import { buildKickSeatMessage, buildTransferHostMessage } from './host-controls'
 import type { JoinInfo } from './join-info';
 import { getActiveLanHostBridge, stopLanHosting } from './lan-host-bridge';
 import type { LobbyListFilters } from './lobby-filters';
+import { normalizeLanHostUrl } from './match-route';
 import { type QuickMatchResult, requestQuickMatch } from './quick-match';
 import { computeBackoffMs, shouldRetry } from './reconnect-backoff';
 import { clearReconnectToken, getReconnectToken } from './reconnect-token';
@@ -119,6 +120,13 @@ function clearLessonBotRules(): void {
   globalThis.__MAHJONG_TUTORIAL_FORCE_PASS__ = undefined;
 }
 
+function statsScopeFor(join: JoinInfo | null): string | undefined {
+  if (!join) return undefined;
+  if (join.kind === 'solo') return 'solo';
+  if (join.kind === 'lan') return `lan:${join.hostUrl}:${join.code}`;
+  return `online:${join.host}:${join.code}`;
+}
+
 /**
  * Single source of truth for the live transport. Owns the WebSocket /
  * solo-bot loop and exposes join / leave / send / sendChat actions to
@@ -140,6 +148,7 @@ function clearLessonBotRules(): void {
  */
 export function TransportProvider({ children }: { children: ReactNode }) {
   const [transport, setTransport] = useState<Transport | null>(null);
+  const transportRef = useRef<Transport | null>(null);
   const [matchCode, setMatchCode] = useState<string | null>(null);
   const [status, setStatus] = useState<'idle' | TransportStatus>('idle');
   const [reconnectAttempt, setReconnectAttempt] = useState(0);
@@ -157,6 +166,42 @@ export function TransportProvider({ children }: { children: ReactNode }) {
   const refusalRef = useRef<string | null>(null);
   const reconnectAttemptRef = useRef(0);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const joinSeqRef = useRef(0);
+  const quickMatchAbortRef = useRef<AbortController | null>(null);
+  const hostedLanRef = useRef<{ bridge: object; hostUrl: string; code: string } | null>(null);
+
+  const stopLeakedLanHost = useCallback((nextLan?: { hostUrl: string; code: string }) => {
+    const activeBridge = getActiveLanHostBridge();
+    if (activeBridge === null) {
+      hostedLanRef.current = null;
+      return;
+    }
+    if (!nextLan) {
+      hostedLanRef.current = null;
+      void stopLanHosting();
+      return;
+    }
+    const prev = hostedLanRef.current;
+    if (prev === null || prev.bridge !== activeBridge) {
+      // Fresh bridge created by `useLanHost` right before calling `joinLan`.
+      hostedLanRef.current = { bridge: activeBridge, hostUrl: nextLan.hostUrl, code: nextLan.code };
+      return;
+    }
+    const sameHostedTarget =
+      prev.code === nextLan.code &&
+      normalizeLanHostUrl(prev.hostUrl) === normalizeLanHostUrl(nextLan.hostUrl);
+    if (!sameHostedTarget) {
+      hostedLanRef.current = null;
+      void stopLanHosting();
+    }
+  }, []);
+
+  const cancelPendingQuickMatch = useCallback(() => {
+    joinSeqRef.current += 1;
+    const controller = quickMatchAbortRef.current;
+    quickMatchAbortRef.current = null;
+    controller?.abort();
+  }, []);
 
   const clearReconnectTimer = useCallback(() => {
     if (reconnectTimerRef.current !== null) {
@@ -172,7 +217,16 @@ export function TransportProvider({ children }: { children: ReactNode }) {
     setReconnectExhausted(false);
   }, [clearReconnectTimer]);
 
-  useEffect(() => clearReconnectTimer, [clearReconnectTimer]);
+  useEffect(
+    () => () => {
+      clearReconnectTimer();
+      cancelPendingQuickMatch();
+      const current = transportRef.current;
+      transportRef.current = null;
+      current?.close();
+    },
+    [clearReconnectTimer, cancelPendingQuickMatch],
+  );
 
   const reset = useGame((s) => s.reset);
   const recorderFinalizeMatch = useRecorder((s) => s.finalizeMatch);
@@ -187,17 +241,21 @@ export function TransportProvider({ children }: { children: ReactNode }) {
   const lastMeaningfulClaimRef = useRef<number>(0);
 
   /** Put `next` on the wire; null stands for a connection that never started. */
-  const swap = useCallback((next: Transport | null, code: string | null) => {
-    if (resolveRenderer(useGame.getState().settings.renderer) === '3d') {
-      preload3DScenes();
-    }
-    setTransport((prev) => {
-      prev?.close();
-      return next;
-    });
-    setMatchCode(code);
-    setStatus(next?.status() ?? 'closed');
-  }, []);
+  const swap = useCallback(
+    (next: Transport | null, code: string | null) => {
+      cancelPendingQuickMatch();
+      if (resolveRenderer(useGame.getState().settings.renderer) === '3d') {
+        preload3DScenes();
+      }
+      const prev = transportRef.current;
+      transportRef.current = next;
+      if (prev !== next) prev?.close();
+      setTransport(next);
+      setMatchCode(code);
+      setStatus(next?.status() ?? 'closed');
+    },
+    [cancelPendingQuickMatch],
+  );
 
   const recordRefusal = useCallback((code: string | null) => {
     refusalRef.current = code;
@@ -219,6 +277,7 @@ export function TransportProvider({ children }: { children: ReactNode }) {
 
   const openOnline = useCallback(
     (code: string, opts: { asSpectator?: boolean; resetBackoff?: boolean } = {}) => {
+      stopLeakedLanHost();
       const spectate = opts.asSpectator === true;
       if (opts.resetBackoff !== false) resetReconnectState();
       else clearReconnectTimer();
@@ -242,7 +301,7 @@ export function TransportProvider({ children }: { children: ReactNode }) {
         code,
       );
     },
-    [swap, recordJoin, resetReconnectState, clearReconnectTimer],
+    [swap, recordJoin, resetReconnectState, clearReconnectTimer, stopLeakedLanHost],
   );
 
   const joinOnline = useCallback(
@@ -254,19 +313,36 @@ export function TransportProvider({ children }: { children: ReactNode }) {
 
   const quickMatch = useCallback(
     async (faanMin?: RuleConfig['faanMin']): Promise<QuickMatchResult> => {
+      cancelPendingQuickMatch();
+      const seq = joinSeqRef.current;
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      quickMatchAbortRef.current = controller;
       const host = resolveServerHost();
       setResolvedHost(host);
-      const result = await requestQuickMatch(host, { faanMin });
-      if (result.ok) {
-        openOnline(result.matchCode, { resetBackoff: true });
+      try {
+        const result = await requestQuickMatch(host, {
+          faanMin,
+          ...(controller ? { signal: controller.signal } : {}),
+        });
+        if (joinSeqRef.current !== seq) {
+          return { ok: false, errorCode: 'aborted' };
+        }
+        if (result.ok) {
+          openOnline(result.matchCode, { resetBackoff: true });
+        }
+        return result;
+      } finally {
+        if (quickMatchAbortRef.current === controller) {
+          quickMatchAbortRef.current = null;
+        }
       }
-      return result;
     },
-    [openOnline],
+    [cancelPendingQuickMatch, openOnline],
   );
 
   const openLan = useCallback(
     (hostUrl: string, code: string, resetBackoff = true) => {
+      stopLeakedLanHost({ hostUrl, code });
       if (resetBackoff) resetReconnectState();
       else clearReconnectTimer();
       const join = { kind: 'lan', hostUrl, code } as const;
@@ -294,7 +370,7 @@ export function TransportProvider({ children }: { children: ReactNode }) {
       }
       swap(next, code);
     },
-    [swap, recordJoin, resetReconnectState, clearReconnectTimer],
+    [swap, recordJoin, resetReconnectState, clearReconnectTimer, stopLeakedLanHost],
   );
 
   const joinLan = useCallback(
@@ -318,10 +394,12 @@ export function TransportProvider({ children }: { children: ReactNode }) {
   }, [openOnline, openLan]);
 
   // Tear down all local transport / match state. Used by both an
-  // explicit `leave()` and the HOST_LEFT server message (handled
-  // inside `useWireRouter`), which both need to reset the same
-  // fields plus reset the engine store.
+  // explicit `leave()` and room-closing server messages (HOST_LEFT,
+  // KICKED, ROOM_EXPIRED — handled inside `useWireRouter`), which all
+  // need to reset the same fields, stop any active LAN host bridge,
+  // and reset the engine store.
   const teardown = useCallback(() => {
+    cancelPendingQuickMatch();
     statsLeaveMatch();
     // Persist the in-memory replay draft (auto or explicit) before the
     // store gets cleared. Reads the live settings off the zustand
@@ -349,6 +427,15 @@ export function TransportProvider({ children }: { children: ReactNode }) {
     if (activeJoin && activeJoin.kind !== 'solo') {
       clearReconnectToken(activeJoin);
     }
+    const prev = transportRef.current;
+    transportRef.current = null;
+    prev?.close();
+    // Only the LAN host has a bridge. Leaving or losing the room (e.g.
+    // ROOM_EXPIRED) ends the match for every guest because the server lives
+    // in this app: tell them, then free the port, mDNS advertisement, and
+    // keep-awake lock for the next `Host LAN match` (which waits for this).
+    hostedLanRef.current = null;
+    if (getActiveLanHostBridge() !== null) void stopLanHosting();
     setTransport(null);
     setMatchCode(null);
     setStatus('idle');
@@ -356,20 +443,20 @@ export function TransportProvider({ children }: { children: ReactNode }) {
     setJoinInfo(null);
     recordRefusal(null);
     reset();
-  }, [reset, recorderFinalizeMatch, resetReconnectState, recordRefusal]);
+  }, [cancelPendingQuickMatch, reset, recorderFinalizeMatch, resetReconnectState, recordRefusal]);
 
   const leave = useCallback(() => {
-    transport?.send({ t: 'leave' });
-    transport?.close();
+    cancelPendingQuickMatch();
+    const current = transportRef.current;
+    current?.send({ t: 'leave' });
+    transportRef.current = null;
+    current?.close();
     clearSoloSnapshot();
-    // Only the LAN host has a bridge. Leaving ends the match for every
-    // guest, because the server lives in this app: tell them, then free the
-    // port for the next `Host LAN match` (which waits for this to finish).
-    if (getActiveLanHostBridge() !== null) void stopLanHosting();
     teardown();
-  }, [transport, teardown]);
+  }, [cancelPendingQuickMatch, teardown]);
 
   const joinSolo = useCallback(() => {
+    stopLeakedLanHost();
     recordJoin({ kind: 'solo' });
     // Fresh solo launch wipes any stale snapshot from a previous run —
     // the new transport will overwrite it on its first `setState` /
@@ -386,7 +473,7 @@ export function TransportProvider({ children }: { children: ReactNode }) {
       }),
       'SOLO',
     );
-  }, [swap, recordJoin]);
+  }, [swap, recordJoin, stopLeakedLanHost]);
 
   const joinSoloTutorial = useCallback(
     (lessonId: string) => {
@@ -449,6 +536,8 @@ export function TransportProvider({ children }: { children: ReactNode }) {
         useGame.getState().setState(tutorialState, 0);
         // The route stays too, with the address of the match just left.
         router.setParams({ solo: '1', code: undefined, host: undefined, spectate: undefined });
+      } else {
+        stopLeakedLanHost();
       }
       recordJoin({ kind: 'solo', lesson: true });
       clearSoloSnapshot();
@@ -493,7 +582,7 @@ export function TransportProvider({ children }: { children: ReactNode }) {
       useTutorial.getState().begin(lessonId);
       reportTutorial(lessonId);
     },
-    [swap, recordJoin, leave],
+    [swap, recordJoin, leave, stopLeakedLanHost],
   );
 
   const playOnAfterLesson = useCallback(() => {
@@ -502,6 +591,7 @@ export function TransportProvider({ children }: { children: ReactNode }) {
     // The lesson chose the dealer, not the dice, so their card stays closed.
     if (lessonSeed !== null) setDismissedTutorialSeed(lessonSeed);
     clearLessonBotRules();
+    recordJoin({ kind: 'solo' });
     const solo = transport as (Transport & Partial<SoloTransportControls>) | null;
     const [first, second, third] = useGame.getState().settings.botSkills;
     solo?.setBotSkill?.(1, first);
@@ -509,10 +599,11 @@ export function TransportProvider({ children }: { children: ReactNode }) {
     solo?.setBotSkill?.(3, third);
     // Some lessons end on an example that exists only on screen.
     if (solo?.state) useGame.getState().setState(solo.state());
-  }, [transport]);
+  }, [transport, recordJoin]);
 
   const joinSoloResume = useCallback(
     (snap: SoloSnapshot) => {
+      stopLeakedLanHost();
       recordJoin({ kind: 'solo' });
       const { rules, phase, turnDeadlineMs } = snap.state;
       // A turn in progress starts over: its deadline may be long gone, and the
@@ -543,7 +634,7 @@ export function TransportProvider({ children }: { children: ReactNode }) {
         'SOLO',
       );
     },
-    [swap, recordJoin],
+    [swap, recordJoin, stopLeakedLanHost],
   );
 
   const seatBot = useCallback(
@@ -620,11 +711,13 @@ export function TransportProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!transport) return;
     return transport.onStatus((s) => {
+      if (transportRef.current !== transport) return;
       setStatus(s);
       if (s !== 'closed') return;
       const info = reconnectInfoRef.current;
       if (!info || info.kind === 'solo') return;
-      setTransport(null);
+      transportRef.current = null;
+      setTransport((cur) => (cur === transport ? null : cur));
       if (refusalRef.current !== null) return;
       if (useGame.getState().state === null) {
         // The server turns down a malformed code before the socket opens.
@@ -643,8 +736,10 @@ export function TransportProvider({ children }: { children: ReactNode }) {
       clearReconnectTimer();
       reconnectTimerRef.current = setTimeout(() => {
         reconnectTimerRef.current = null;
+        if (transportRef.current !== null) return;
         const latest = reconnectInfoRef.current;
         if (!latest || latest.kind === 'solo') return;
+        if (refusalRef.current !== null) return;
         if (AppState.currentState !== 'active') return;
         if (latest.kind === 'online') {
           openOnline(latest.code, {
@@ -663,9 +758,13 @@ export function TransportProvider({ children }: { children: ReactNode }) {
       const join = reconnectInfoRef.current;
       // Asking again with the seat token the server just rejected can't work.
       if (code === 'AUTH' && join && join.kind !== 'solo') clearReconnectToken(join);
+      clearReconnectTimer();
       recordRefusal(code);
+      transportRef.current = null;
+      setTransport(null);
+      setStatus('closed');
     },
-    [recordRefusal],
+    [recordRefusal, clearReconnectTimer],
   );
 
   useWireRouter({
@@ -679,14 +778,24 @@ export function TransportProvider({ children }: { children: ReactNode }) {
 
   // Side-channel listener on the live transport for:
   //   1. `state` → the server took us in, so the connection works. An open
-  //      socket alone doesn't show that: it may close again right away.
-  //   2. `delta` hand endings, but for a lesson's hand → update local personal stats.
+  //      socket alone doesn't show that: it may close again right away. Also
+  //      recovers resolved hand endings missed while briefly disconnected
+  //      (deduped against `delta` recordings by hand identity).
+  //   2. `delta` hand endings, except for a lesson's hand → update local personal stats.
   useEffect(() => {
     if (!transport) return;
     return transport.onMessage((m) => {
-      if (m.t === 'state') resetReconnectState();
+      if (m.t === 'state') {
+        resetReconnectState();
+        if (!isLessonHand(m.state)) {
+          usePersonalStats
+            .getState()
+            .recordResolvedState(m.state, m.you, statsScopeFor(reconnectInfoRef.current));
+        }
+      }
       if (m.t === 'delta' && !isLessonHand(m.state)) {
-        usePersonalStats.getState().recordEvents(m.events, useGame.getState().you);
+        const handKey = resolvedHandKey(m.state, statsScopeFor(reconnectInfoRef.current));
+        usePersonalStats.getState().recordEvents(m.events, useGame.getState().you, handKey);
       }
     });
   }, [transport, resetReconnectState]);

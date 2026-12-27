@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { useI18n } from '../../i18n';
 import { useLessonText } from '../../i18n/tutorial';
+import { matchUrlFor } from '../../net/join-info';
 import { useTransport } from '../../net/transport-context';
 import { useGame } from '../../state/game';
 import { Main } from '../Main';
@@ -96,8 +97,8 @@ export function CourseScreen() {
   // On a direct visit there is no lobby underneath to open the guided hand.
   useFocusEffect(
     useCallback(() => {
-      if (gameState) router.dismissTo('/match?solo=1');
-    }, [gameState, router]),
+      if (gameState) router.dismissTo(matchUrlFor(transport.joinInfo));
+    }, [gameState, router, transport.joinInfo]),
   );
 
   const handleBackToLobby = useGoBack('/');
@@ -345,7 +346,7 @@ export function CourseScreen() {
         <Text style={[TYPE.label, { color: MENU.goldMuted }]}>
           {t.learnChapter(chapterNumber)} · {text(step.chapter)}
         </Text>
-        <Text testID="course-title" style={heading(isDesktop ? 34 : 24)}>
+        <Text testID="course-title" accessibilityRole="header" style={heading(isDesktop ? 34 : 24)}>
           {text(step.title)}
         </Text>
       </View>
@@ -479,57 +480,61 @@ export function CourseScreen() {
         })}
       </View>
 
-      {selectedChoice ? (
-        <View
-          key={`${step.id}-${selectedOption}`}
-          testID="course-feedback"
-          onLayout={() => {
-            if (!shouldScrollFeedbackRef.current) return;
-            shouldScrollFeedbackRef.current = false;
-            cancelPendingFeedbackScroll();
-            scrollRafRef.current = requestAnimationFrame(() => {
-              scrollRafRef.current = null;
-              const targetScroll = isLandscape ? practiceScrollRef.current : mainScrollRef.current;
-              targetScroll?.scrollToEnd({ animated: true });
-            });
-          }}
-          style={{
-            padding: 12,
-            borderRadius: 12,
-            borderWidth: 1,
-            borderColor: isCorrect ? MENU.success : MENU.redEdge,
-            backgroundColor: isCorrect ? MENU.successTint : MENU.redTint,
-            flexDirection: 'row',
-            alignItems: 'flex-start',
-            gap: 10,
-          }}
-        >
-          <View style={{ paddingTop: 2 }}>
-            {isCorrect ? (
-              <CheckIcon size={16} color={MENU.success} />
-            ) : (
-              <RetryIcon size={16} color={MENU.red} />
-            )}
+      <View testID="course-feedback-region" accessibilityLiveRegion="polite">
+        {selectedChoice ? (
+          <View
+            key={`${step.id}-${selectedOption}`}
+            testID="course-feedback"
+            onLayout={() => {
+              if (!shouldScrollFeedbackRef.current) return;
+              shouldScrollFeedbackRef.current = false;
+              cancelPendingFeedbackScroll();
+              scrollRafRef.current = requestAnimationFrame(() => {
+                scrollRafRef.current = null;
+                const targetScroll = isLandscape
+                  ? practiceScrollRef.current
+                  : mainScrollRef.current;
+                targetScroll?.scrollToEnd({ animated: true });
+              });
+            }}
+            style={{
+              padding: 12,
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: isCorrect ? MENU.success : MENU.redEdge,
+              backgroundColor: isCorrect ? MENU.successTint : MENU.redTint,
+              flexDirection: 'row',
+              alignItems: 'flex-start',
+              gap: 10,
+            }}
+          >
+            <View style={{ paddingTop: 2 }}>
+              {isCorrect ? (
+                <CheckIcon size={16} color={MENU.success} />
+              ) : (
+                <RetryIcon size={16} color={MENU.red} />
+              )}
+            </View>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text
+                style={[
+                  TYPE.sans,
+                  {
+                    fontSize: 13,
+                    fontWeight: '700',
+                    color: isCorrect ? '#6BCD93' : MENU.gold,
+                  },
+                ]}
+              >
+                {isCorrect ? t.learnCorrect : t.learnTryAgain}
+              </Text>
+              <Text style={[TYPE.sans, { fontSize: 14, lineHeight: 20, color: MENU.text }]}>
+                {text(selectedChoice.feedback)}
+              </Text>
+            </View>
           </View>
-          <View style={{ flex: 1, gap: 2 }}>
-            <Text
-              style={[
-                TYPE.sans,
-                {
-                  fontSize: 13,
-                  fontWeight: '700',
-                  color: isCorrect ? '#6BCD93' : MENU.gold,
-                },
-              ]}
-            >
-              {isCorrect ? t.learnCorrect : t.learnTryAgain}
-            </Text>
-            <Text style={[TYPE.sans, { fontSize: 14, lineHeight: 20, color: MENU.text }]}>
-              {text(selectedChoice.feedback)}
-            </Text>
-          </View>
-        </View>
-      ) : null}
+        ) : null}
+      </View>
     </View>
   );
 

@@ -288,15 +288,14 @@ export function rankDiscards(input: DiscardChoiceInput): DiscardScore[] {
   // e.g. a 4-copy impossible tanki like `1111m` + 3 sets, or waits completely
   // exhausted in discards/melds), also evaluate non-min candidates so a live
   // higher-shanten discard beats a dead lower-shanten trap.
-  const ukeireInputBase = {
-    exposedMelds,
-    ...special,
-    ...(visible !== undefined ? { visible } : {}),
-  };
+  const visibleWith = (tile: Tile): Tile[] => (visible !== undefined ? [...visible, tile] : [tile]);
   const out: DiscardScore[] = partial.map((p) => ({
     tile: p.tile,
     shanten: p.shanten,
-    ukeire: p.shanten === minShanten ? ukeire({ hand: p.remaining, ...ukeireInputBase }) : 0,
+    ukeire:
+      p.shanten === minShanten
+        ? ukeire({ hand: p.remaining, exposedMelds, ...special, visible: visibleWith(p.tile) })
+        : 0,
     yakuhaiPairs: p.yakuhaiPairs,
     safety: p.safety,
   }));
@@ -305,7 +304,12 @@ export function rankDiscards(input: DiscardChoiceInput): DiscardScore[] {
     for (let i = 0; i < out.length; i++) {
       const p = partial[i]!;
       if (p.shanten !== minShanten) {
-        out[i]!.ukeire = ukeire({ hand: p.remaining, ...ukeireInputBase });
+        out[i]!.ukeire = ukeire({
+          hand: p.remaining,
+          exposedMelds,
+          ...special,
+          visible: visibleWith(p.tile),
+        });
       }
     }
   }

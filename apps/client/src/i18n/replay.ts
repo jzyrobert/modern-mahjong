@@ -94,6 +94,7 @@ const EN = {
   filterSharedByFaan: 'Filter shared replays by minimum faan',
   sharedReplay: 'Shared replay',
   loadingReplay: 'Loading replay…',
+  reviewing: 'Going over the moves…',
   replayUnavailable: 'Replay unavailable',
   fetchingShared: 'Fetching shared match recording from the server.',
 
@@ -292,6 +293,7 @@ const ZH_HK: ReplayMessages = {
   filterSharedByFaan: '按番數篩選社群回放',
   sharedReplay: '分享的回放',
   loadingReplay: '正在載入回放…',
+  reviewing: '正在分析每一步…',
   replayUnavailable: '未能開啟回放',
   fetchingShared: '正在從伺服器下載分享的對局記錄。',
 
@@ -465,6 +467,7 @@ const ZH_HANS: ReplayMessages = {
   filterSharedByFaan: '按番数筛选社区回放',
   sharedReplay: '分享的回放',
   loadingReplay: '正在加载回放…',
+  reviewing: '正在分析每一步…',
   replayUnavailable: '无法打开回放',
   fetchingShared: '正在从服务器下载分享的对局记录。',
 

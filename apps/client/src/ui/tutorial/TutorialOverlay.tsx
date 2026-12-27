@@ -1,5 +1,7 @@
-import { useRouter } from 'expo-router';
+import { usePathname, useRouter } from 'expo-router';
 import {
+  Component,
+  type ErrorInfo,
   type ReactNode,
   useCallback,
   useEffect,
@@ -15,6 +17,7 @@ import {
   Platform,
   Pressable,
   type PressableStateCallbackType,
+  Modal as RNModal,
   ScrollView,
   StyleSheet,
   Text,
@@ -37,7 +40,9 @@ import {
 } from '../../state/tutorial';
 import { Tutorial3D, tutorialSceneRects } from '../../three/entry';
 import { useRenderer } from '../../three/renderer';
+import { DialogCard, DialogScrim } from '../DialogScrim';
 import { COLORS } from '../colors';
+import { useDismissLayer } from '../useDismissLayer';
 import { HaloRing, PulseRing, SCRIM_ALPHA, SCRIM_RGB, SpotlightScrim } from './SpotlightScrim';
 import {
   type TargetRect,
@@ -61,7 +66,7 @@ import {
   fitBody,
   shouldTightRelaxPadding,
 } from './bodyCap';
-import { OVERLAY_ATTR, isChromeCandidate } from './chromeRects';
+import { IGNORE_ATTR, OVERLAY_ATTR, TARGET_ATTR, isChromeCandidate } from './chromeRects';
 import { focusFor } from './focus';
 import {
   CARD_MAX_WIDTH,
@@ -85,6 +90,7 @@ import {
   trimStraddlers,
   untrimmedCardHeight,
 } from './placement';
+import { type TutorialSessionRef, nextTutorialSessionId } from './session';
 import type { Lesson, LessonStep } from './types';
 import { useChromeRects } from './useChromeRects';
 import { useReducedMotion } from './useReducedMotion';
@@ -168,21 +174,48 @@ const webEntrance =
  * After a lesson's last step the overlay flips to `<CompletionPrompt>`
  * (drained by `useTutorial.justCompleted`).
  */
+class Tutorial3DErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean }> {
+  override state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  override componentDidCatch(error: Error, info: ErrorInfo): void {
+    console.warn('Tutorial3D failed; continuing with 2D overlay:', error, info.componentStack);
+  }
+
+  override render(): ReactNode {
+    if (this.state.hasError) return null;
+    return this.props.children;
+  }
+}
+
 export function TutorialOverlay() {
   // Drive the controller while the overlay is mounted. Its effect is
   // gated on `active`, so this is a no-op between lessons.
   useTutorialController();
+  const pathname = usePathname();
+  const rawActive = useTutorial((s) => s.active);
   const active = useActiveTutorialStep();
   const justCompleted = useTutorial((s) => s.justCompleted);
 
-  // The 3D table eases its camera in as the lesson opens; hold the
-  // lesson's first card (and the scrim) until the rig has come to rest so
-  // the opening coach-mark never sits over a table caught mid-dolly.
+  const sessionRef = useRef<TutorialSessionRef>({ prev: null, id: 0 });
+  const sessionId = nextTutorialSessionId(sessionRef.current, rawActive);
+  const sessionKey = active ? `${active.lesson.id}#${sessionId}` : null;
+
+  // The 3D table eases its camera in as the lesson opens (and resets on
+  // restart); hold the lesson's first card (and the scrim) until the rig
+  // has come to rest so the opening coach-mark never sits over a table
+  // caught mid-dolly or mid-restart.
   const is3d = useRenderer() === '3d';
-  const sceneSettled = useCameraSettled(
-    active ? active.lesson.id : null,
-    is3d && (active?.stepIndex ?? 0) === 0,
-  );
+  const sceneSettled = useCameraSettled(sessionKey, is3d && (active?.stepIndex ?? 0) === 0);
+
+  // Tutorials live on `/match`; navigating away via browser/Android Back or
+  // deep link must never drop a tap-blocking scrim over `/calculator`,
+  // `/puzzle`, or `/`. Keep the internal `_stub` smoke-test lesson exempt so
+  // `tutorial-framework.spec.ts` can exercise centered captions on `/`.
+  if (pathname !== '/match' && active?.lesson.id !== '_stub') return null;
 
   const finished = justCompleted === null ? undefined : LESSONS[justCompleted];
   if (!active && finished) return <CompletionPrompt lesson={finished} />;
@@ -190,6 +223,7 @@ export function TutorialOverlay() {
   if (!sceneSettled) return null;
   return (
     <ActiveStep
+      key={sessionKey}
       lesson={active.lesson}
       step={active.step}
       stepIndex={active.stepIndex}
@@ -341,6 +375,9 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
   const advance = useTutorial((s) => s.advance);
   const missed = useTutorial((s) => s.active?.missed);
   const transport = useTransport();
+  // Escape (web) / hardware Back (Android) skips the active lesson cleanly,
+  // matching the "Skip lesson" action and `<CompletionPrompt>`.
+  useDismissLayer(true, transport.playOnAfterLesson);
   const window = useWindowDimensions();
   const reducedMotion = useReducedMotion();
   const registry = useTargetRegistry();
@@ -601,6 +638,47 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
   const stripRef = useRef<View | null>(null);
   /** Layout the card is currently rendered in (read by the measurers). */
   const modeRef = useRef<'card' | 'strip'>('card');
+
+  // Web Tab focus containment: keep keyboard traversal inside the tutorial
+  // card and the active spotlight target so Tab cannot escape into dimmed
+  // background controls behind the scrim. Yields whenever a modal dialog
+  // (`[aria-modal="true"]`, e.g. ScoringBreakdownModal) is open above us.
+  const focusBandRef = useRef<HaloRect | null>(null);
+  focusBandRef.current = focused ? toHalo(liveRect) : null;
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    const win = globalThis.window;
+    if (!win?.addEventListener) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab' || e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
+      if (document.querySelector('[aria-modal="true"]') !== null) return;
+      const cardNode = cardRef.current as unknown as HTMLElement | null;
+      const rootEl = rootRef.current as unknown as {
+        getBoundingClientRect?: () => DOMRect;
+      } | null;
+      const origin = rootEl?.getBoundingClientRect?.();
+      const allowed = collectTutorialFocusables(
+        document,
+        cardNode,
+        targetId,
+        focusBandRef.current,
+        origin ? { x: origin.left, y: origin.top } : { x: 0, y: 0 },
+      );
+      e.preventDefault();
+      if (allowed.length === 0) return;
+      const current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      const idx = current ? allowed.indexOf(current) : -1;
+      const next =
+        idx === -1
+          ? e.shiftKey
+            ? allowed[allowed.length - 1]
+            : allowed[0]
+          : allowed[(idx + (e.shiftKey ? -1 : 1) + allowed.length) % allowed.length];
+      next?.focus();
+    };
+    win.addEventListener('keydown', onKeyDown, true);
+    return () => win.removeEventListener('keydown', onKeyDown, true);
+  }, [targetId]);
   // Body (ScrollView) height, same keying — `cardHeight - bodyHeight` is
   // the card's real chrome, which sizes the body cap below.
   const [bodyMeasured, setBodyMeasured] = useState<{ key: string; height: number } | null>(null);
@@ -1033,7 +1111,11 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
     >
       {/* World-space accent on the 3D table: the targeted tiles take the
           gold highlight while this step is active (no-op under classic). */}
-      {Tutorial3D ? <Tutorial3D /> : null}
+      {Tutorial3D ? (
+        <Tutorial3DErrorBoundary>
+          <Tutorial3D />
+        </Tutorial3DErrorBoundary>
+      ) : null}
       <SpotlightScrim
         width={overlaySize.w}
         height={overlaySize.h}
@@ -1352,6 +1434,94 @@ function publishLayout(snapshot: TutorialLayoutSnapshot): void {
 
 function toHalo(r: TargetRect | null): HaloRect | null {
   return r ? { left: r.x, top: r.y, width: r.w, height: r.h } : null;
+}
+
+const FOCUSABLE_SELECTOR = [
+  'a[href]',
+  'button:not([disabled])',
+  'input:not([disabled])',
+  'select:not([disabled])',
+  'textarea:not([disabled])',
+  '[tabindex]:not([tabindex="-1"])',
+].join(', ');
+
+function isElementFocusable(el: HTMLElement): boolean {
+  if (el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true') return false;
+  if (el.getAttribute('tabindex') === '-1') return false;
+  if (el.closest('[aria-hidden="true"], [hidden], [inert]') !== null) return false;
+  const checkVis = (el as { checkVisibility?: () => boolean }).checkVisibility;
+  if (typeof checkVis === 'function') {
+    if (!checkVis.call(el)) return false;
+  } else {
+    const view = el.ownerDocument.defaultView;
+    if (view) {
+      const cs = view.getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+    }
+  }
+  return true;
+}
+
+function rectsIntersect(a: HaloRect, b: HaloRect): boolean {
+  return (
+    a.left < b.left + b.width &&
+    a.left + a.width > b.left &&
+    a.top < b.top + b.height &&
+    a.top + a.height > b.top
+  );
+}
+
+/**
+ * Collect focusable controls allowed during an active tutorial step on web:
+ * controls inside the coach-mark card plus any focusable descendants of the
+ * currently spotlit `<TutorialTarget>` (clipped to `focusBand` when a step
+ * spotlights only part of the target).
+ */
+function collectTutorialFocusables(
+  doc: Document,
+  cardEl: HTMLElement | null,
+  targetId: string | null,
+  focusBand: HaloRect | null,
+  origin: { x: number; y: number },
+): HTMLElement[] {
+  const out: HTMLElement[] = [];
+  const seen = new Set<HTMLElement>();
+  const add = (el: HTMLElement) => {
+    if (seen.has(el) || !isElementFocusable(el)) return;
+    seen.add(el);
+    out.push(el);
+  };
+  if (cardEl) {
+    for (const el of Array.from(cardEl.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))) {
+      add(el);
+    }
+  }
+  if (targetId) {
+    const roots = Array.from(doc.querySelectorAll<HTMLElement>(`[${TARGET_ATTR}="${targetId}"]`));
+    for (const root of roots) {
+      if (root.closest(`[${OVERLAY_ATTR}], [${IGNORE_ATTR}]`) !== null) continue;
+      const candidates = root.matches(FOCUSABLE_SELECTOR)
+        ? [root, ...Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))]
+        : Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+      for (const el of candidates) {
+        if (el.closest(`[${OVERLAY_ATTR}], [${IGNORE_ATTR}]`) !== null) continue;
+        if (focusBand) {
+          const b = el.getBoundingClientRect();
+          if (b.width > 0 && b.height > 0) {
+            const rect: HaloRect = {
+              left: b.left - origin.x,
+              top: b.top - origin.y,
+              width: b.width,
+              height: b.height,
+            };
+            if (!rectsIntersect(rect, focusBand)) continue;
+          }
+        }
+        add(el);
+      }
+    }
+  }
+  return out;
 }
 
 /** Tag the overlay root on web so the chrome scan skips its own DOM. */
@@ -1945,6 +2115,7 @@ function CompletionPrompt({ lesson }: { lesson: Lesson }) {
   const next = nextLesson(tutorialsCompleted);
   const nextTitle = next && read(next.title);
   const done = LESSON_ORDER.filter((id) => tutorialsCompleted.includes(id)).length;
+  const onRequestClose = useDismissLayer(true, transport.playOnAfterLesson);
 
   const opacity = useRef(new Animated.Value(0)).current;
   const slide = useRef(new Animated.Value(8)).current;
@@ -1973,117 +2144,127 @@ function CompletionPrompt({ lesson }: { lesson: Lesson }) {
   };
 
   return (
-    <View
-      style={{
-        position: 'absolute',
-        left: 0,
-        top: 0,
-        right: 0,
-        bottom: 0,
-        zIndex: 1000,
-        backgroundColor: `rgba(${SCRIM_RGB},${SCRIM_ALPHA})`,
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 20,
-      }}
+    <RNModal
+      aria-label={tm.niceWork}
+      visible
+      transparent
+      animationType="none"
+      onRequestClose={onRequestClose}
+      statusBarTranslucent
+      navigationBarTranslucent
     >
-      <Animated.View
-        style={[
-          {
-            width: Math.min(440, window.width - 40),
-            backgroundColor: GLASS_BG,
-            borderRadius: 16,
-            borderWidth: 1,
-            borderColor: GLASS_BORDER,
-            padding: 22,
-            gap: 12,
-            boxShadow: '0 12px 40px rgba(0,0,0,0.35)',
+      <DialogScrim
+        onPress={transport.playOnAfterLesson}
+        style={{
+          flex: 1,
+          backgroundColor: `rgba(${SCRIM_RGB},${SCRIM_ALPHA})`,
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: 20,
+        }}
+      >
+        <Animated.View
+          accessibilityViewIsModal
+          style={{
             opacity,
             transform: [{ translateY: slide }],
-          },
-          webOnly({ backdropFilter: `blur(${GLASS_BLUR_PX}px) saturate(140%)` }),
-        ]}
-      >
-        <Text
-          style={{
-            fontSize: 11,
-            fontWeight: '700',
-            letterSpacing: 2,
-            textTransform: 'uppercase',
-            color: COLORS.gold,
-            fontFamily: BODY_FONT,
           }}
         >
-          {tm.curriculumDone(done, LESSON_ORDER.length)}
-        </Text>
-        <Text
-          accessibilityRole="header"
-          style={{
-            fontSize: 24,
-            lineHeight: 30,
-            fontWeight: '800',
-            letterSpacing: -0.4,
-            color: TEXT_PRIMARY,
-            fontFamily: TITLE_FONT,
-          }}
-        >
-          {tm.niceWork}
-        </Text>
-        <Text
-          style={{
-            fontSize: 14,
-            lineHeight: 21,
-            color: 'rgba(255,255,255,0.78)',
-            fontFamily: BODY_FONT,
-          }}
-        >
-          {next ? tm.finished(read(lesson.title)) : tm.finishedAll}
-        </Text>
-        <View style={{ gap: 8, marginTop: 4 }}>
-          {nextTitle ? (
-            <PrimaryButton
-              label={tm.nextLesson(nextTitle)}
-              accessibilityLabel={tm.startNextLesson(nextTitle)}
-              onPress={onNextLesson}
-              stretch
-            />
-          ) : null}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={tm.continuePlaying}
-            onPress={transport.playOnAfterLesson}
-            style={(s: HoverState) => ({
-              minHeight: 44,
-              paddingHorizontal: 18,
-              borderRadius: 12,
-              alignItems: 'center',
-              justifyContent: 'center',
+          <DialogCard
+            style={{
+              width: Math.min(440, window.width - 40),
+              backgroundColor: GLASS_BG,
+              borderRadius: 16,
               borderWidth: 1,
-              borderColor: 'rgba(216,168,90,0.45)',
-              backgroundColor: s.pressed
-                ? 'rgba(255,255,255,0.12)'
-                : s.hovered
-                  ? 'rgba(255,255,255,0.08)'
-                  : 'rgba(255,255,255,0.05)',
-            })}
+              borderColor: GLASS_BORDER,
+              padding: 22,
+              gap: 12,
+              boxShadow: '0 12px 40px rgba(0,0,0,0.35)',
+              ...webOnly({ backdropFilter: `blur(${GLASS_BLUR_PX}px) saturate(140%)` }),
+            }}
           >
             <Text
               style={{
-                fontSize: 14,
-                fontWeight: '800',
-                color: TEXT_PRIMARY,
+                fontSize: 11,
+                fontWeight: '700',
+                letterSpacing: 2,
+                textTransform: 'uppercase',
+                color: COLORS.gold,
                 fontFamily: BODY_FONT,
               }}
             >
-              {tm.continuePlaying}
+              {tm.curriculumDone(done, LESSON_ORDER.length)}
             </Text>
-          </Pressable>
-          <View style={{ alignItems: 'center' }}>
-            <QuietButton label={tm.backToLobby} onPress={onLeaveToLobby} />
-          </View>
-        </View>
-      </Animated.View>
-    </View>
+            <Text
+              accessibilityRole="header"
+              style={{
+                fontSize: 24,
+                lineHeight: 30,
+                fontWeight: '800',
+                letterSpacing: -0.4,
+                color: TEXT_PRIMARY,
+                fontFamily: TITLE_FONT,
+              }}
+            >
+              {tm.niceWork}
+            </Text>
+            <Text
+              style={{
+                fontSize: 14,
+                lineHeight: 21,
+                color: 'rgba(255,255,255,0.78)',
+                fontFamily: BODY_FONT,
+              }}
+            >
+              {next ? tm.finished(read(lesson.title)) : tm.finishedAll}
+            </Text>
+            <View style={{ gap: 8, marginTop: 4 }}>
+              {nextTitle ? (
+                <PrimaryButton
+                  label={tm.nextLesson(nextTitle)}
+                  accessibilityLabel={tm.startNextLesson(nextTitle)}
+                  onPress={onNextLesson}
+                  stretch
+                />
+              ) : null}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={tm.continuePlaying}
+                onPress={transport.playOnAfterLesson}
+                style={(s: HoverState) => ({
+                  minHeight: 44,
+                  paddingHorizontal: 18,
+                  borderRadius: 12,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  borderWidth: 1,
+                  borderColor: 'rgba(216,168,90,0.45)',
+                  backgroundColor: s.pressed
+                    ? 'rgba(255,255,255,0.12)'
+                    : s.hovered
+                      ? 'rgba(255,255,255,0.08)'
+                      : 'rgba(255,255,255,0.05)',
+                })}
+              >
+                <Text
+                  style={{
+                    fontSize: 14,
+                    fontWeight: '800',
+                    color: TEXT_PRIMARY,
+                    fontFamily: BODY_FONT,
+                  }}
+                >
+                  {tm.continuePlaying}
+                </Text>
+              </Pressable>
+              <View style={{ alignItems: 'center' }}>
+                <QuietButton label={tm.backToLobby} onPress={onLeaveToLobby} />
+              </View>
+            </View>
+          </DialogCard>
+        </Animated.View>
+      </DialogScrim>
+    </RNModal>
   );
 }
 

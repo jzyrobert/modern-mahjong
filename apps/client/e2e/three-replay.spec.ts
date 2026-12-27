@@ -1,5 +1,6 @@
-import { type Page, expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { buildReplayFixture } from '../src/replay/fixture';
+import { expect, hermeticTest as test } from './_helpers';
 
 /**
  * Three.js replay player (`src/three/replay/` + `src/ui/replay/Glass*`).

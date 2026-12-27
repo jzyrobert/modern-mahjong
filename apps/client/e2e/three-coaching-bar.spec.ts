@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, hermeticTest as test } from './_helpers';
 import { type CoachedHand, expectCoachBarClear, turnOnHints } from './_helpers-coach';
 import { setupThreeTableHooks, startSolo, waitForDealSettled } from './_helpers-three-table';
 

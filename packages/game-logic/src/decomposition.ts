@@ -326,33 +326,58 @@ function enumerateSuitPartitions(counts: Uint8Array, base: number): SuitPartitio
   const c = new Int8Array(9);
   for (let i = 0; i < 9; i++) c[i] = counts[base + i]!;
 
-  const bestByKey = new Map<string, { part: SuitPartition; quality: number }>();
-  const groups: RawGroupSpec[] = [];
-  const pairs: number[] = [];
-  const taatsu: RawTaatsuSpec[] = [];
-  const isolated: number[] = [];
+  const bestByKey = new Map<number, { part: SuitPartition; quality: number }>();
+  const bestRyanmen = new Map<number, number>();
+
+  // Fixed-size typed stacks avoid per-node object/array allocations during DFS;
+  // RawGroupSpec / RawTaatsuSpec objects are materialized only when `record()` improves a key.
+  // Group type: 0 = triplet, 1 = run. Taatsu kind: 0 = ryanmen, 1 = penchan, 2 = kanchan.
+  const gType = new Uint8Array(12);
+  const gFace = new Uint8Array(12);
+  const pFace = new Uint8Array(18);
+  const tKind = new Uint8Array(18);
+  const tFace = new Uint8Array(18);
+  const isoFace = new Uint8Array(36);
+  let gLen = 0;
+  let pLen = 0;
+  let tLen = 0;
+  let isoLen = 0;
+  let ryanmenCount = 0;
 
   function record() {
-    const key = `${groups.length}:${pairs.length}:${taatsu.length}`;
-    let ryanmenCount = 0;
-    for (const tb of taatsu) if (tb.kind === 'ryanmen') ryanmenCount++;
-    const quality = ryanmenCount * 10 - isolated.length;
+    const key = (gLen << 10) | (pLen << 5) | tLen;
+    const quality = ryanmenCount * 10 - isoLen;
     const prev = bestByKey.get(key);
     if (!prev || quality > prev.quality) {
+      const groups: RawGroupSpec[] = new Array(gLen);
+      for (let i = 0; i < gLen; i++) {
+        const f = gFace[i]!;
+        groups[i] =
+          gType[i] === 0
+            ? { type: 'triplet', faces: [f, f, f] }
+            : { type: 'run', faces: [f, f + 1, f + 2] };
+      }
+      const pairs: number[] = new Array(pLen);
+      for (let i = 0; i < pLen; i++) pairs[i] = pFace[i]!;
+      const taatsu: RawTaatsuSpec[] = new Array(tLen);
+      for (let i = 0; i < tLen; i++) {
+        const f = tFace[i]!;
+        const k = tKind[i]!;
+        taatsu[i] =
+          k === 2
+            ? { kind: 'kanchan', faces: [f, f + 2] }
+            : { kind: k === 0 ? 'ryanmen' : 'penchan', faces: [f, f + 1] };
+      }
+      const isolated: number[] = new Array(isoLen);
+      for (let i = 0; i < isoLen; i++) isolated[i] = isoFace[i]!;
       bestByKey.set(key, {
-        part: {
-          groups: [...groups],
-          pairs: [...pairs],
-          taatsu: [...taatsu],
-          isolated: [...isolated],
-          ryanmenCount,
-        },
+        part: { groups, pairs, taatsu, isolated, ryanmenCount },
         quality,
       });
     }
   }
 
-  function dfs(start: number) {
+  function dfs(start: number, minAction: number) {
     let idx = start;
     while (idx < 9 && c[idx] === 0) idx++;
     if (idx === 9) {
@@ -360,70 +385,100 @@ function enumerateSuitPartitions(counts: Uint8Array, base: number): SuitPartitio
       return;
     }
 
+    const activeMinAction = idx === start ? minAction : 0;
+
+    // When entering a rank with all actions eligible (`activeMinAction === 0`),
+    // no action at `< idx` (nor triplets at `idx`) can ever touch `c[idx + 2 .. 8]`,
+    // so `(idx, c[idx], c[idx + 1])` uniquely determines the remaining suit counts.
+    // Because `isoLen` is fixed by `(gLen, pLen, tLen)`, any later visit with the same
+    // `(idx, remaining, gLen, pLen, tLen)` and `ryanmenCount <= prevBest` is strictly dominated.
+    if (activeMinAction === 0) {
+      const c0 = c[idx]!;
+      const c1 = idx < 8 ? c[idx + 1]! : 0;
+      if (c0 <= 4 && c1 <= 4 && gLen < 16 && pLen < 16 && tLen < 16) {
+        const stateKey = ((((idx * 5 + c0) * 5 + c1) * 16 + gLen) * 16 + pLen) * 16 + tLen;
+        const prevBest = bestRyanmen.get(stateKey);
+        if (prevBest !== undefined && ryanmenCount <= prevBest) {
+          return;
+        }
+        bestRyanmen.set(stateKey, ryanmenCount);
+      }
+    }
+
     const f = base + idx;
 
-    // 1. Triplet.
-    if (c[idx]! >= 3) {
+    // 0. Triplet.
+    if (activeMinAction <= 0 && c[idx]! >= 3) {
       c[idx]! -= 3;
-      groups.push({ type: 'triplet', faces: [f, f, f] });
-      dfs(idx);
-      groups.pop();
+      gType[gLen] = 0;
+      gFace[gLen] = f;
+      gLen++;
+      dfs(idx, 0);
+      gLen--;
       c[idx]! += 3;
     }
 
-    // 2. Run.
-    if (idx <= 6 && c[idx]! >= 1 && c[idx + 1]! >= 1 && c[idx + 2]! >= 1) {
+    // 1. Run.
+    if (activeMinAction <= 1 && idx <= 6 && c[idx]! >= 1 && c[idx + 1]! >= 1 && c[idx + 2]! >= 1) {
       c[idx]!--;
       c[idx + 1]!--;
       c[idx + 2]!--;
-      groups.push({ type: 'run', faces: [f, f + 1, f + 2] });
-      dfs(idx);
-      groups.pop();
+      gType[gLen] = 1;
+      gFace[gLen] = f;
+      gLen++;
+      dfs(idx, 1);
+      gLen--;
       c[idx]!++;
       c[idx + 1]!++;
       c[idx + 2]!++;
     }
 
-    // 3. Pair.
-    if (c[idx]! >= 2) {
+    // 2. Pair.
+    if (activeMinAction <= 2 && c[idx]! >= 2) {
       c[idx]! -= 2;
-      pairs.push(f);
-      dfs(idx);
-      pairs.pop();
+      pFace[pLen++] = f;
+      dfs(idx, 2);
+      pLen--;
       c[idx]! += 2;
     }
 
-    // 4. Adjacent taatsu (ryanmen or penchan).
-    if (idx <= 7 && c[idx]! >= 1 && c[idx + 1]! >= 1) {
+    // 3. Adjacent taatsu (ryanmen or penchan).
+    if (activeMinAction <= 3 && idx <= 7 && c[idx]! >= 1 && c[idx + 1]! >= 1) {
       c[idx]!--;
       c[idx + 1]!--;
-      const kind: TaatsuKind = idx === 0 || idx === 7 ? 'penchan' : 'ryanmen';
-      taatsu.push({ kind, faces: [f, f + 1] });
-      dfs(idx);
-      taatsu.pop();
+      const isPenchan = idx === 0 || idx === 7;
+      if (!isPenchan) ryanmenCount++;
+      tKind[tLen] = isPenchan ? 1 : 0;
+      tFace[tLen] = f;
+      tLen++;
+      dfs(idx, 3);
+      tLen--;
+      if (!isPenchan) ryanmenCount--;
       c[idx]!++;
       c[idx + 1]!++;
     }
 
-    // 5. Gapped taatsu (kanchan).
-    if (idx <= 6 && c[idx]! >= 1 && c[idx + 2]! >= 1) {
+    // 4. Gapped taatsu (kanchan).
+    if (activeMinAction <= 4 && idx <= 6 && c[idx]! >= 1 && c[idx + 2]! >= 1) {
       c[idx]!--;
       c[idx + 2]!--;
-      taatsu.push({ kind: 'kanchan', faces: [f, f + 2] });
-      dfs(idx);
-      taatsu.pop();
+      tKind[tLen] = 2;
+      tFace[tLen] = f;
+      tLen++;
+      dfs(idx, 4);
+      tLen--;
       c[idx]!++;
       c[idx + 2]!++;
     }
 
-    // 6. Leave 1 copy isolated.
+    // 5. Leave 1 copy isolated.
     c[idx]!--;
-    isolated.push(f);
-    dfs(idx);
-    isolated.pop();
+    isoFace[isoLen++] = f;
+    dfs(idx, 5);
+    isoLen--;
     c[idx]!++;
   }
 
-  dfs(0);
+  dfs(0, 0);
   return [...bestByKey.values()].map((v) => v.part);
 }

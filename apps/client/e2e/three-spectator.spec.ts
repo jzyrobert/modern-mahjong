@@ -1,7 +1,8 @@
 import { type GameState, sortHand, tileId } from '@mahjong/game-logic';
 import type { ClientMessage, ServerMessage } from '@mahjong/protocol';
-import { type Page, expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { WebSocket } from 'ws';
+import { expect, hermeticTest as test } from './_helpers';
 import { startTestServer } from './test-server/server.js';
 
 const MATCH_CODE = 'WATCH';

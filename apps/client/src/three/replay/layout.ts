@@ -10,8 +10,11 @@ import {
   classifyViewport,
   heldHandFrameFor,
   heldHandTopPx,
+  ownRowGap,
   portraitMetrics,
   projectPreset,
+  rowOverhangFeltFor,
+  sideSeamFeltFor,
 } from '../table/cameraPresets';
 import {
   FAR_SEAT_OUT,
@@ -21,10 +24,13 @@ import {
   MELD_Z,
   RAIL_H,
   RAIL_WIDTH,
+  SIDE_MELD_GAP_BEHIND,
   SIDE_MELD_SCALE_PORTRAIT,
   SIDE_SEAT_OUT_DESKTOP,
   SIDE_SEAT_OUT_LOW,
   SIDE_SEAT_OUT_PORTRAIT,
+  SIDE_WALL_IN_LOW,
+  rowTuningFor,
   seatAnchor,
 } from '../table/layout';
 import { TILE_D, TILE_H } from '../tiles/dimensions';
@@ -153,6 +159,12 @@ export function replayHeldFrameFor(
   return heldHandFrameFor(replayCameraFor(width, height, topInset), width, height);
 }
 
+export interface ReplaySyncView {
+  preset: CameraPreset;
+  width: number;
+  height: number;
+}
+
 /**
  * Per-viewport `TableScene.sync` tuning, identical to the match shell's
  * so a replayed table composes exactly like the live one.
@@ -160,6 +172,7 @@ export function replayHeldFrameFor(
 export function replaySyncTuning(
   cls: ViewportClass,
   held: boolean,
+  view?: ReplaySyncView,
 ): Pick<
   SyncInput,
   | 'riverScale'
@@ -168,11 +181,19 @@ export function replaySyncTuning(
   | 'farSeatOut'
   | 'farMeldsOnRail'
   | 'sideMeldsNear'
+  | 'rows'
+  | 'sideWallIn'
+  | 'leftMeldGap'
+  | 'sideSeamCamera'
+  | 'sideSeamFelt'
   | 'sideMeldScale'
   | 'ownMeldsStanding'
 > {
   const landscape = cls === 'phone-landscape';
   const compact = cls !== 'desktop';
+  // `sideWallIn` pulls the left wall's tip inward and shifts `rowLeftLimit`,
+  // which pairs with a camera fitted to `matchRowFor` (`view` provided).
+  const sideWallIn = landscape && view ? SIDE_WALL_IN_LOW : 0;
   return {
     riverScale: held ? PORTRAIT_RIVER_SCALE : 1,
     nearWallDim: landscape ? 0.85 : 1,
@@ -184,6 +205,23 @@ export function replaySyncTuning(
     farSeatOut: FAR_SEAT_OUT,
     farMeldsOnRail: landscape,
     sideMeldsNear: true,
+    rows: view
+      ? {
+          ...rowTuningFor(
+            view.preset.position,
+            rowOverhangFeltFor(view.preset, view.width, view.height),
+            sideWallIn,
+          ),
+          ownOverhangGap: ownRowGap(cls),
+        }
+      : undefined,
+    sideWallIn,
+    leftMeldGap: landscape ? SIDE_MELD_GAP_BEHIND : undefined,
+    sideSeamCamera: compact && !landscape && view ? view.preset.position : undefined,
+    sideSeamFelt:
+      compact && !landscape && view
+        ? sideSeamFeltFor(view.preset, view.width, view.height)
+        : undefined,
     sideMeldScale: held ? SIDE_MELD_SCALE_PORTRAIT : 1,
     ownMeldsStanding: true,
   };

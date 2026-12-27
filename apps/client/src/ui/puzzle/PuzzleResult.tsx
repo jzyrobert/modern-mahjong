@@ -1,5 +1,5 @@
 import { type Href, useRouter } from 'expo-router';
-import { type ReactNode, useEffect, useRef } from 'react';
+import { type ReactNode, createContext, useContext, useEffect, useRef } from 'react';
 import { Text, View, useWindowDimensions } from 'react-native';
 import { useI18n } from '../../i18n';
 import { DAILY_MODES, todayDateKey, usePuzzleStreak } from '../../state/puzzle-streak';
@@ -12,7 +12,24 @@ export interface ChallengeActions {
   onNext: () => void;
   onSolve: () => void;
   daily: boolean;
+  date?: string | undefined;
 }
+
+export interface PuzzleAnnouncer {
+  announceVerdict: (text: string) => void;
+}
+
+/**
+ * Provided by `PuzzleScreen` so verdict and 4/4 sweep announcements populate
+ * persistently mounted live regions instead of freshly mounted banners.
+ */
+export const PuzzleAnnouncerContext = createContext<PuzzleAnnouncer | null>(null);
+
+/**
+ * Provided by `PuzzleScreen` so `PuzzleResult` evaluates daily sweep state
+ * against `usePuzzleDate()` instead of calling `todayDateKey()` inline.
+ */
+export const PuzzleDateContext = createContext<string | null>(null);
 
 export function PuzzleResult({
   correct,
@@ -21,6 +38,7 @@ export function PuzzleResult({
   children,
   calculatorPath,
   daily,
+  date,
   drill = false,
   onNext,
 }: {
@@ -31,15 +49,28 @@ export function PuzzleResult({
   /** `/calculator?h=...` link reproducing this hand under the puzzle's own rules. */
   calculatorPath: string;
   daily: boolean;
+  date?: string | undefined;
   drill?: boolean;
   onNext: () => void;
 }) {
   const { t } = useI18n();
   const router = useRouter();
+  const announcer = useContext(PuzzleAnnouncerContext);
+  const contextDate = useContext(PuzzleDateContext);
+  const activeDate = date ?? contextDate ?? todayDateKey();
   const sweep = usePuzzleStreak(
     ({ streak }) =>
-      streak.lastSolvedDate === todayDateKey() && streak.solvedModes?.length === DAILY_MODES.length,
+      streak.lastSolvedDate === activeDate && streak.solvedModes?.length === DAILY_MODES.length,
   );
+  const verdictLabel = correct ? t.compareOptimalLabel : close ? t.puzzleClose : t.puzzleMissed;
+  const dailyBadge =
+    daily && correct ? (sweep ? `${t.puzzleSweep} · 4/4` : t.puzzleTodaySolved) : '';
+  const announcedText = [verdictLabel, announcer && sweep ? '' : dailyBadge, summary]
+    .filter(Boolean)
+    .join(' · ');
+  useEffect(() => {
+    announcer?.announceVerdict(announcedText);
+  }, [announcer, announcedText]);
   const banner = useRef<View>(null);
   useEffect(() => {
     // Keep the selected tiles in view above the verdict on short screens.
@@ -54,7 +85,7 @@ export function PuzzleResult({
     <GlassCard hover={false} testID="puzzle-result" style={{ padding: compact ? 12 : 20, gap: 16 }}>
       <View
         ref={banner}
-        accessibilityLiveRegion="polite"
+        accessibilityLiveRegion={announcer ? undefined : 'polite'}
         style={{
           padding: 14,
           borderRadius: 10,
@@ -66,13 +97,9 @@ export function PuzzleResult({
       >
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           {daily && correct ? <TrophyIcon size={20} color={MENU.goldHi} /> : null}
-          <Text style={[heading(22), { color: accent }]}>
-            {correct ? t.compareOptimalLabel : close ? t.puzzleClose : t.puzzleMissed}
-          </Text>
+          <Text style={[heading(22), { color: accent }]}>{verdictLabel}</Text>
           {daily && correct ? (
-            <Text style={[TYPE.small, { color: MENU.goldHi }]}>
-              {sweep ? `${t.puzzleSweep} · 4/4` : t.puzzleTodaySolved}
-            </Text>
+            <Text style={[TYPE.small, { color: MENU.goldHi }]}>{dailyBadge}</Text>
           ) : null}
         </View>
         <Text style={[TYPE.body, { color: MENU.text }]}>{summary}</Text>

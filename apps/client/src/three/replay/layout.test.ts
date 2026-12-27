@@ -1,6 +1,20 @@
 import { describe, expect, test } from 'vitest';
-import { cameraFor, portraitMetrics, projectPreset } from '../table/cameraPresets';
-import { HAND_Z, OWN_HAND_Z } from '../table/layout';
+import {
+  cameraFor,
+  matchRowFor,
+  ownRowGap,
+  portraitMetrics,
+  projectPreset,
+  rowOverhangFeltFor,
+  sideSeamFeltFor,
+} from '../table/cameraPresets';
+import {
+  HAND_Z,
+  OWN_HAND_Z,
+  SIDE_MELD_GAP_BEHIND,
+  SIDE_WALL_IN_LOW,
+  rowTuningFor,
+} from '../table/layout';
 import { TILE_D, TILE_H } from '../tiles/geometry';
 import {
   REPLAY_BADGE_H,
@@ -103,8 +117,72 @@ describe('camera + held hand', () => {
       riverScale: 1,
       nearWallDim: 0.85,
       farMeldsOnRail: true,
+      leftMeldGap: SIDE_MELD_GAP_BEHIND,
+      sideWallIn: 0,
+      rows: undefined,
+      sideSeamCamera: undefined,
+      sideSeamFelt: undefined,
     });
     expect(replaySyncTuning('desktop', false).sideSeatOut).toBeGreaterThan(0);
+  });
+  test('sync tuning forwards match-table phone wall/meld seam fields when given the active camera view', () => {
+    // Phone portrait: side seam projection tuning + camera-sized row overhang tuning.
+    const portraitPreset = replayCameraFor(412, 700, 0);
+    const portraitTuning = replaySyncTuning('phone-portrait', true, {
+      preset: portraitPreset,
+      width: 412,
+      height: 700,
+    });
+    expect(portraitTuning).toMatchObject({
+      sideWallIn: 0,
+      leftMeldGap: undefined,
+      sideSeamCamera: portraitPreset.position,
+      sideSeamFelt: sideSeamFeltFor(portraitPreset, 412, 700),
+      rows: {
+        ...rowTuningFor(portraitPreset.position, rowOverhangFeltFor(portraitPreset, 412, 700), 0),
+        ownOverhangGap: ownRowGap('phone-portrait'),
+      },
+    });
+
+    // Phone landscape: inward side walls, wider left-meld gap, and landscape row tuning.
+    const landscapePreset = replayCameraFor(915, 412, 0, matchRowFor('phone-landscape', []));
+    const landscapeTuning = replaySyncTuning('phone-landscape', false, {
+      preset: landscapePreset,
+      width: 915,
+      height: 412,
+    });
+    expect(landscapeTuning).toMatchObject({
+      sideWallIn: SIDE_WALL_IN_LOW,
+      leftMeldGap: SIDE_MELD_GAP_BEHIND,
+      sideSeamCamera: undefined,
+      sideSeamFelt: undefined,
+      rows: {
+        ...rowTuningFor(
+          landscapePreset.position,
+          rowOverhangFeltFor(landscapePreset, 915, 412),
+          SIDE_WALL_IN_LOW,
+        ),
+        ownOverhangGap: ownRowGap('phone-landscape'),
+      },
+    });
+
+    // Desktop: camera-sized row tuning, no phone wall step or portrait seam camera.
+    const desktopPreset = replayCameraFor(1440, 900, 0, matchRowFor('desktop', []));
+    const desktopTuning = replaySyncTuning('desktop', false, {
+      preset: desktopPreset,
+      width: 1440,
+      height: 900,
+    });
+    expect(desktopTuning).toMatchObject({
+      sideWallIn: 0,
+      leftMeldGap: undefined,
+      sideSeamCamera: undefined,
+      sideSeamFelt: undefined,
+      rows: {
+        ...rowTuningFor(desktopPreset.position, rowOverhangFeltFor(desktopPreset, 1440, 900), 0),
+        ownOverhangGap: ownRowGap('desktop'),
+      },
+    });
   });
 });
 

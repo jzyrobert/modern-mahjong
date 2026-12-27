@@ -185,13 +185,36 @@ export function buildReplayFixture(opts: ReplayFixtureOptions = {}): ReplayRecor
  * from the `/replays` page (`evaluate`) before navigating to the
  * player, the same way `__MAHJONG_TEST_RECORDER__` seeds post-hand UI.
  */
+export function shouldRegisterReplayFixtureHatch(env?: {
+  dev?: boolean;
+  nodeEnv?: string | undefined;
+  hostname?: string | undefined;
+}): boolean {
+  const dev = env && 'dev' in env ? Boolean(env.dev) : typeof __DEV__ !== 'undefined' && __DEV__;
+  if (dev) return true;
+  const nodeEnv =
+    env && 'nodeEnv' in env
+      ? env.nodeEnv
+      : typeof process !== 'undefined'
+        ? process.env?.NODE_ENV
+        : undefined;
+  if (nodeEnv === 'test') return true;
+  const hostname =
+    env && 'hostname' in env
+      ? env.hostname
+      : typeof location !== 'undefined'
+        ? location.hostname
+        : undefined;
+  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]';
+}
+
 declare global {
   // eslint-disable-next-line no-var
   var __MAHJONG_TEST_REPLAY_FIXTURE__:
     | ((opts?: ReplayFixtureOptions & { quota?: number }) => string)
     | undefined;
 }
-if (typeof globalThis !== 'undefined') {
+if (typeof globalThis !== 'undefined' && shouldRegisterReplayFixtureHatch()) {
   globalThis.__MAHJONG_TEST_REPLAY_FIXTURE__ = (opts = {}) => {
     const record = buildReplayFixture(opts);
     saveRecord(record, opts.quota ?? 50);

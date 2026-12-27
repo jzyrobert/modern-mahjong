@@ -95,6 +95,7 @@ describe('engine — concealed gang flow', () => {
       phase: 'turn',
       turn: 0,
       hasDrawn: true,
+      drewThisTurn: true,
       hands: { 0: hand0, 1: hand1, 2: hand2, 3: hand3 },
       wall,
       deadWall,
@@ -501,6 +502,7 @@ describe('engine — promoted gang (搶槓) flow', () => {
       phase: 'turn',
       turn: 0,
       hasDrawn: true,
+      drewThisTurn: true,
       hands: { 0: hand0, 1: hand1, 2: hand2, 3: hand3 },
       melds: {
         0: [{ kind: 'peng', tiles: pengTiles, from: 1 }],

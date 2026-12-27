@@ -2,7 +2,6 @@ import type { Meld } from '@mahjong/game-logic';
 import { tileId } from '@mahjong/game-logic';
 import { Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
-import { RULES_SHEET } from '../../i18n/patterns';
 import { Tile } from '../Tile';
 import { COLORS } from '../colors';
 
@@ -32,10 +31,27 @@ export function MeldStrip({
   showKindLabel = true,
   revealConcealed = false,
 }: MeldStripProps) {
-  const { locale, claims } = useI18n();
+  const { locale, m, claims } = useI18n();
   const kindLabel = (kind: Meld['kind']) => {
-    if (locale === 'en') return kind.toUpperCase();
-    return kind === 'chi' ? claims.chi.label : RULES_SHEET[locale].melds[kind];
+    let label: string;
+    switch (kind) {
+      case 'chi':
+        label = claims.chi.label;
+        break;
+      case 'peng':
+        label = claims.peng.label;
+        break;
+      case 'gang-exposed':
+        label = m.logGang('exposed', claims.gang);
+        break;
+      case 'gang-concealed':
+        label = m.logGang('concealed', claims.gang);
+        break;
+      case 'gang-promoted':
+        label = m.logGang('promoted', claims.gang);
+        break;
+    }
+    return locale === 'en' ? label.toUpperCase() : label;
   };
   if (melds.length === 0) return null;
   return (
@@ -50,7 +66,7 @@ export function MeldStrip({
             {...(faceDown && !showKindLabel
               ? {
                   accessibilityRole: 'image',
-                  accessibilityLabel: RULES_SHEET[locale].melds[meld.kind],
+                  accessibilityLabel: kindLabel(meld.kind),
                 }
               : null)}
             style={{

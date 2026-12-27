@@ -95,6 +95,7 @@ export const REPLAY_LIST_MAX_LIMIT = 50;
 export const REPLAY_LIST_MAX_OFFSET = 10_000;
 export const REPLAY_LIST_MAX_QUERY_LEN = 120;
 export const REPLAY_LIST_MAX_MIN_FAAN = 100;
+const REPLAY_MAX_HANDS_COUNT = 10_000;
 const NON_NEG_INT_RE = /^\d+$/;
 
 /** Allowed `?sort=` values for `GET /replays`. */
@@ -170,25 +171,61 @@ const uploadBuckets = new Map<string, RateBucket>();
 const dailyUploadLimiter = new SlidingWindowLimiter(50, DAY_MS, MAX_RATE_BUCKETS);
 const deleteLimiter = new SlidingWindowLimiter(20, 60_000);
 const listLimiter = new SlidingWindowLimiter(60, 60_000);
+export const REPLAY_READ_LIMIT_PER_MIN = 120;
+const readLimiter = new SlidingWindowLimiter(REPLAY_READ_LIMIT_PER_MIN, 60_000);
 const DELETE_TOKEN_BYTES = 24;
 const MAX_DELETE_TOKEN_LEN = 128;
 
-function allowUpload(clientKey: string, now: number): boolean {
-  let bucket = uploadBuckets.get(clientKey);
-  if (!bucket) {
-    if (uploadBuckets.size >= MAX_RATE_BUCKETS) {
-      const oldest = uploadBuckets.keys().next().value;
-      if (oldest !== undefined) uploadBuckets.delete(oldest);
-    }
-    bucket = { tokens: UPLOAD_BURST, lastRefillMs: now };
-    uploadBuckets.set(clientKey, bucket);
-  }
+function refillUploadBucket(clientKey: string, now: number): RateBucket | undefined {
+  const bucket = uploadBuckets.get(clientKey);
+  if (!bucket) return undefined;
   const elapsed = Math.max(0, now - bucket.lastRefillMs);
   bucket.tokens = Math.min(UPLOAD_BURST, bucket.tokens + elapsed * UPLOAD_RATE_PER_MS);
-  bucket.lastRefillMs = now;
-  if (bucket.tokens < 1) return false;
-  bucket.tokens -= 1;
-  return true;
+  if (now > bucket.lastRefillMs) bucket.lastRefillMs = now;
+  // Refresh Map recency so actively rate-limited clients are not evicted ahead of idle ones.
+  uploadBuckets.delete(clientKey);
+  uploadBuckets.set(clientKey, bucket);
+  return bucket;
+}
+
+function sweepRefilledUploadBuckets(now: number): void {
+  for (const [key, bucket] of uploadBuckets) {
+    const elapsed = Math.max(0, now - bucket.lastRefillMs);
+    if (bucket.tokens + elapsed * UPLOAD_RATE_PER_MS >= UPLOAD_BURST) {
+      uploadBuckets.delete(key);
+    }
+  }
+}
+
+function checkUploadQuota(
+  clientKey: string,
+  now: number,
+): { allowed: true } | { allowed: false; retryAfterSec: number } {
+  const existing = refillUploadBucket(clientKey, now);
+  if (existing && existing.tokens < 1) {
+    const retryAfterSec = Math.max(1, Math.ceil((1 - existing.tokens) / UPLOAD_RATE_PER_MS / 1000));
+    return { allowed: false, retryAfterSec };
+  }
+  // Check daily limit before deducting a burst token so daily-limit rejections
+  // never burn burst capacity (and burst rejections never burn daily quota).
+  const daily = dailyUploadLimiter.check(clientKey, now);
+  if (!daily.allowed) {
+    return daily;
+  }
+  if (existing) {
+    existing.tokens -= 1;
+    return { allowed: true };
+  }
+  if (uploadBuckets.size >= MAX_RATE_BUCKETS) {
+    sweepRefilledUploadBuckets(now);
+  }
+  while (uploadBuckets.size >= MAX_RATE_BUCKETS) {
+    const oldest = uploadBuckets.keys().next().value;
+    if (oldest === undefined) break;
+    uploadBuckets.delete(oldest);
+  }
+  uploadBuckets.set(clientKey, { tokens: UPLOAD_BURST - 1, lastRefillMs: now });
+  return { allowed: true };
 }
 
 /** Cooldown window (60s) for deduplicating repeated replay view counts per (IP, replayId). */
@@ -287,14 +324,36 @@ export function replayViewDedupSize(): number {
   return recentReplayViews.size;
 }
 
+/** Reset per-isolate `/replays/:id` read rate limiter (exported for unit tests). */
+export function resetReplayReadRateLimits(): void {
+  readLimiter.reset();
+}
+
 /** Reset per-isolate rate limiter, upload-dedup, and view-dedup state (exported for unit tests). */
 export function resetReplayRateLimits(): void {
   uploadBuckets.clear();
   dailyUploadLimiter.reset();
   deleteLimiter.reset();
   listLimiter.reset();
+  readLimiter.reset();
   recentReplayViews.clear();
   recentReplayUploads.clear();
+}
+
+function checkReplayReadLimit(req: Request, requestId: string, headOnly: boolean): Response | null {
+  const quota = readLimiter.check(clientIpOf(req), Date.now());
+  if (quota.allowed) return null;
+  logEvent('warn', 'replay_read_rate_limited', {
+    requestId,
+    retryAfterSec: quota.retryAfterSec,
+  });
+  return new Response(
+    headOnly ? null : JSON.stringify({ error: 'too many replay read requests' }),
+    {
+      status: 429,
+      headers: { ...JSON_NO_STORE_HEADERS, 'Retry-After': String(quota.retryAfterSec) },
+    },
+  );
 }
 
 /** Generate a cryptographically random URL-safe 24-byte deletion token (32 base64url chars). */
@@ -492,28 +551,47 @@ export async function handleReplays(
   return hardenResponse(res, requestId);
 }
 
-function extractCompactStreamForValidation(compactFrames: unknown): {
-  shouldValidate: boolean;
-  stream: unknown;
-} {
+type CompactStreamExtraction =
+  | { kind: 'zipped' }
+  | { kind: 'validate'; stream: unknown }
+  | { kind: 'invalid'; error: string };
+
+function extractCompactStreamForValidation(compactFrames: unknown): CompactStreamExtraction {
   if (typeof compactFrames !== 'object' || compactFrames === null || Array.isArray(compactFrames)) {
-    return { shouldValidate: false, stream: undefined };
+    return {
+      kind: 'invalid',
+      error: 'compactFrames must be an object when encoding is delta-v1',
+    };
   }
   const obj = compactFrames as Record<string, unknown>;
+  const keys = Object.keys(obj);
   // Gzipped frames (`{ v: 2, gz }`) are stored unread, so they can't inflate here. The
   // app that opens the replay unzips and validates them, within limits of its own.
-  if (obj.v === 2 && typeof obj.gz === 'string') {
-    return { shouldValidate: false, stream: undefined };
+  if (
+    obj.v === 2 &&
+    typeof obj.gz === 'string' &&
+    obj.gz.trim().length > 0 &&
+    keys.every((k) => k === 'v' || k === 'gz')
+  ) {
+    return { kind: 'zipped' };
   }
   // Client envelope shape (`{ stream: CompactFrameStream, meta?: [...] }`).
-  if ('stream' in obj) {
-    return { shouldValidate: true, stream: obj.stream };
+  if ('stream' in obj && keys.every((k) => k === 'stream' || k === 'meta')) {
+    return { kind: 'validate', stream: obj.stream };
   }
   // Bare `CompactFrameStream` shape (`{ v: 1, base, deltas }`).
-  if ('v' in obj) {
-    return { shouldValidate: true, stream: obj };
+  if (
+    obj.v === 1 &&
+    'base' in obj &&
+    'deltas' in obj &&
+    keys.every((k) => k === 'v' || k === 'base' || k === 'deltas')
+  ) {
+    return { kind: 'validate', stream: obj };
   }
-  return { shouldValidate: false, stream: undefined };
+  return {
+    kind: 'invalid',
+    error: 'unrecognized compactFrames shape for delta-v1 encoding',
+  };
 }
 
 async function uploadReplay(
@@ -532,14 +610,16 @@ async function uploadReplay(
 
   const now = Date.now();
   const clientIp = clientIpOf(req);
-  if (!allowUpload(clientIp, now) || !dailyUploadLimiter.check(clientIp, now).allowed) {
+  const quota = checkUploadQuota(clientIp, now);
+  if (!quota.allowed) {
     logEvent('warn', 'replay_rate_limited', {
       requestId,
       clientKey: clientIp === 'anonymous' ? 'anon' : 'ip',
+      retryAfterSec: quota.retryAfterSec,
     });
     return new Response(JSON.stringify({ error: 'too many replay uploads' }), {
       status: 429,
-      headers: JSON_NO_STORE_HEADERS,
+      headers: { ...JSON_NO_STORE_HEADERS, 'Retry-After': String(quota.retryAfterSec) },
     });
   }
 
@@ -612,7 +692,13 @@ async function uploadReplay(
       );
     }
     const candidate = extractCompactStreamForValidation(compactFrames);
-    if (candidate.shouldValidate) {
+    if (candidate.kind === 'invalid') {
+      return new Response(JSON.stringify({ error: `compactFrames: ${candidate.error}` }), {
+        status: 400,
+        headers: JSON_NO_STORE_HEADERS,
+      });
+    }
+    if (candidate.kind === 'validate') {
       const checked = validateCompactFrameStream(candidate.stream, {
         maxFrames: REPLAY_MAX_FRAMES,
       });
@@ -888,11 +974,16 @@ function asNullableNonNegInt(val: unknown): number | null {
   return Number.isFinite(n) && n >= 0 ? Math.trunc(n) : null;
 }
 
+function clampNullableNonNegInt(val: unknown, max: number): number | null {
+  const n = asNullableNonNegInt(val);
+  return n === null ? null : Math.min(n, max);
+}
+
 function asNullableReplayMode(val: unknown): ReplayMode | null {
   return typeof val === 'string' && VALID_REPLAY_MODES.has(val) ? (val as ReplayMode) : null;
 }
 
-const REPLAY_HANDS_COUNT_SQL = `COALESCE(
+const REPLAY_HANDS_COUNT_SQL = `MIN(${REPLAY_MAX_HANDS_COUNT}, MAX(0, COALESCE(
   CASE WHEN json_valid(payload) AND json_type(payload, '$.summary.handsCount') IN ('integer', 'real')
     THEN CAST(json_extract(payload, '$.summary.handsCount') AS INTEGER)
     ELSE NULL
@@ -901,9 +992,9 @@ const REPLAY_HANDS_COUNT_SQL = `COALESCE(
     THEN CAST(json_extract(payload, '$.record.header.handsPlayed') AS INTEGER)
     ELSE NULL
   END
-)`;
+)))`;
 
-const REPLAY_MAX_FAAN_SQL = `COALESCE(
+const REPLAY_MAX_FAAN_SQL = `MIN(${REPLAY_LIST_MAX_MIN_FAAN}, MAX(0, COALESCE(
   CASE WHEN json_valid(payload) AND json_type(payload, '$.summary.maxFaan') IN ('integer', 'real')
     THEN CAST(json_extract(payload, '$.summary.maxFaan') AS INTEGER)
     ELSE NULL
@@ -924,7 +1015,7 @@ const REPLAY_MAX_FAAN_SQL = `COALESCE(
     )
     ELSE NULL
   END
-)`;
+)))`;
 
 const REPLAY_MODE_SQL = `COALESCE(
   CASE WHEN json_valid(payload) AND json_type(payload, '$.summary.mode') = 'text'
@@ -1104,7 +1195,7 @@ async function listReplays(req: Request, env: ReplaysEnv, requestId: string): Pr
     sort === 'views'
       ? 'ORDER BY views DESC, created_at DESC, id DESC'
       : sort === 'faan'
-        ? 'ORDER BY COALESCE(max_faan, 0) DESC, created_at DESC, id DESC'
+        ? `ORDER BY MIN(${REPLAY_LIST_MAX_MIN_FAAN}, MAX(0, COALESCE(max_faan, 0))) DESC, created_at DESC, id DESC`
         : 'ORDER BY created_at DESC, id DESC';
 
   const conditions: string[] = [];
@@ -1184,8 +1275,8 @@ async function listReplays(req: Request, env: ReplaysEnv, requestId: string): Pr
     title: row.title,
     views: Number(row.views ?? 0),
     sizeBytes: Number(row.size_bytes ?? 0),
-    handsCount: asNullableNonNegInt(row.hands_count),
-    maxFaan: asNullableNonNegInt(row.max_faan),
+    handsCount: clampNullableNonNegInt(row.hands_count, REPLAY_MAX_HANDS_COUNT),
+    maxFaan: clampNullableNonNegInt(row.max_faan, REPLAY_LIST_MAX_MIN_FAAN),
     mode: asNullableReplayMode(row.mode),
   }));
 
@@ -1215,11 +1306,45 @@ async function listReplays(req: Request, env: ReplaysEnv, requestId: string): Pr
 }
 
 const REPLAY_ENCODING_SQL = `CASE
-  WHEN json_valid(payload) AND json_extract(payload, '$.encoding') = 'delta-v1'
+  WHEN SUBSTR(payload, 1, 35) IN ('{"version":1,"encoding":"delta-v1",', '{"version":1,"encoding":"delta-v1"}')
     THEN 'delta-v1'
   ELSE 'full'
 END AS encoding`;
 const REPLAY_HEAD_SELECT = `SELECT id, ${REPLAY_ENCODING_SQL} FROM replays WHERE id = ?`;
+
+async function conditionalNotModifiedIfExists(
+  db: D1Database,
+  id: string,
+  etag: string,
+  requestId: string,
+  headOnly: boolean,
+): Promise<Response> {
+  let existsRow: { id: string } | undefined;
+  try {
+    existsRow = await findReplay<{ id: string }>(db, 'SELECT id FROM replays WHERE id = ?', id);
+  } catch (e) {
+    logEvent('error', 'replay_read_error', { requestId, id, error: String(e) });
+    return new Response(headOnly ? null : JSON.stringify({ error: 'failed to load replay' }), {
+      status: 500,
+      headers: JSON_NO_STORE_HEADERS,
+    });
+  }
+  if (!existsRow) {
+    return new Response(headOnly ? null : JSON.stringify({ error: 'replay not found' }), {
+      status: 404,
+      headers: JSON_NO_STORE_HEADERS,
+    });
+  }
+  return new Response(null, {
+    status: 304,
+    headers: {
+      ...CORS_HEADERS,
+      ...SECURITY_HEADERS,
+      'Cache-Control': 'public, max-age=300',
+      ETag: etag,
+    },
+  });
+}
 
 function normalizeReplayEncodingHeader(value: unknown): 'delta-v1' | 'full' {
   return value === 'delta-v1' ? 'delta-v1' : 'full';
@@ -1248,6 +1373,9 @@ async function fetchReplay(
     });
   }
 
+  const limited = checkReplayReadLimit(req, requestId, headOnly);
+  if (limited) return limited;
+
   if (!REPLAY_ID_RE.test(id)) {
     return new Response(headOnly ? null : JSON.stringify({ error: 'invalid replay id' }), {
       status: 400,
@@ -1257,18 +1385,9 @@ async function fetchReplay(
 
   const etag = replayEtag(id);
   const ifNoneMatch = req.headers.get('if-none-match');
-  if (ifNoneMatchMatches(ifNoneMatch, etag)) {
-    return new Response(null, {
-      status: 304,
-      headers: {
-        ...CORS_HEADERS,
-        ...SECURITY_HEADERS,
-        'Cache-Control': 'public, max-age=300',
-        ETag: etag,
-      },
-    });
+  if (ifNoneMatchMatches(ifNoneMatch, etag) || hasWildcardIfNoneMatch(ifNoneMatch)) {
+    return conditionalNotModifiedIfExists(db, id, etag, requestId, headOnly);
   }
-  const wildcardIfNoneMatch = hasWildcardIfNoneMatch(ifNoneMatch);
 
   if (headOnly) {
     let headRow: { id: string; encoding?: unknown } | undefined;
@@ -1285,17 +1404,6 @@ async function fetchReplay(
       return new Response(null, {
         status: 404,
         headers: JSON_NO_STORE_HEADERS,
-      });
-    }
-    if (wildcardIfNoneMatch) {
-      return new Response(null, {
-        status: 304,
-        headers: {
-          ...CORS_HEADERS,
-          ...SECURITY_HEADERS,
-          'Cache-Control': 'public, max-age=300',
-          ETag: etag,
-        },
       });
     }
     return new Response(null, {
@@ -1327,18 +1435,6 @@ async function fetchReplay(
     return new Response(JSON.stringify({ error: 'replay not found' }), {
       status: 404,
       headers: JSON_NO_STORE_HEADERS,
-    });
-  }
-
-  if (wildcardIfNoneMatch) {
-    return new Response(null, {
-      status: 304,
-      headers: {
-        ...CORS_HEADERS,
-        ...SECURITY_HEADERS,
-        'Cache-Control': 'public, max-age=300',
-        ETag: etag,
-      },
     });
   }
 
@@ -1401,6 +1497,9 @@ async function fetchReplayRaw(
     });
   }
 
+  const limited = checkReplayReadLimit(req, requestId, headOnly);
+  if (limited) return limited;
+
   if (!REPLAY_ID_RE.test(id)) {
     return new Response(headOnly ? null : JSON.stringify({ error: 'invalid replay id' }), {
       status: 400,
@@ -1419,18 +1518,9 @@ async function fetchReplayRaw(
   } as const;
 
   const ifNoneMatch = req.headers.get('if-none-match');
-  if (ifNoneMatchMatches(ifNoneMatch, etag)) {
-    return new Response(null, {
-      status: 304,
-      headers: {
-        ...CORS_HEADERS,
-        ...SECURITY_HEADERS,
-        'Cache-Control': 'public, max-age=300',
-        ETag: etag,
-      },
-    });
+  if (ifNoneMatchMatches(ifNoneMatch, etag) || hasWildcardIfNoneMatch(ifNoneMatch)) {
+    return conditionalNotModifiedIfExists(db, id, etag, requestId, headOnly);
   }
-  const wildcardIfNoneMatch = hasWildcardIfNoneMatch(ifNoneMatch);
 
   if (headOnly) {
     let headRow: { id: string; encoding?: unknown } | undefined;
@@ -1447,17 +1537,6 @@ async function fetchReplayRaw(
       return new Response(null, {
         status: 404,
         headers: JSON_NO_STORE_HEADERS,
-      });
-    }
-    if (wildcardIfNoneMatch) {
-      return new Response(null, {
-        status: 304,
-        headers: {
-          ...CORS_HEADERS,
-          ...SECURITY_HEADERS,
-          'Cache-Control': 'public, max-age=300',
-          ETag: etag,
-        },
       });
     }
     return new Response(null, {
@@ -1488,18 +1567,6 @@ async function fetchReplayRaw(
     return new Response(JSON.stringify({ error: 'replay not found' }), {
       status: 404,
       headers: JSON_NO_STORE_HEADERS,
-    });
-  }
-
-  if (wildcardIfNoneMatch) {
-    return new Response(null, {
-      status: 304,
-      headers: {
-        ...CORS_HEADERS,
-        ...SECURITY_HEADERS,
-        'Cache-Control': 'public, max-age=300',
-        ETag: etag,
-      },
     });
   }
 
@@ -1535,14 +1602,28 @@ interface ReplayMetaRow {
   mode: string | null;
 }
 
-const REPLAY_META_SELECT = `SELECT id, created_at, title, views,
+/**
+ * Prefer materialized `0006_replay_list_columns.sql` columns so `/replays/:id/meta`
+ * never parses full frame arrays; fall back to `json_extract` pre-`0006`.
+ */
+const REPLAY_META_SELECTS = [
+  `SELECT id, created_at, title, views,
+  CASE WHEN size_bytes > 0 THEN size_bytes ELSE LENGTH(CAST(payload AS BLOB)) END AS byte_length,
+  ${REPLAY_ENCODING_SQL},
+  hands_count,
+  max_faan,
+  mode
+FROM replays
+WHERE id = ?`,
+  `SELECT id, created_at, title, views,
   CASE WHEN size_bytes > 0 THEN size_bytes ELSE LENGTH(CAST(payload AS BLOB)) END AS byte_length,
   ${REPLAY_ENCODING_SQL},
   ${REPLAY_HANDS_COUNT_SQL} AS hands_count,
   ${REPLAY_MAX_FAAN_SQL} AS max_faan,
   ${REPLAY_MODE_SQL} AS mode
 FROM replays
-WHERE id = ?`;
+WHERE id = ?`,
+] as const;
 
 async function fetchReplayMeta(
   req: Request,
@@ -1559,6 +1640,9 @@ async function fetchReplayMeta(
     });
   }
 
+  const limited = checkReplayReadLimit(req, requestId, headOnly);
+  if (limited) return limited;
+
   if (!REPLAY_ID_RE.test(id)) {
     return new Response(headOnly ? null : JSON.stringify({ error: 'invalid replay id' }), {
       status: 400,
@@ -1568,7 +1652,9 @@ async function fetchReplayMeta(
 
   let row: ReplayMetaRow | undefined;
   try {
-    row = await findReplay<ReplayMetaRow>(db, REPLAY_META_SELECT, id);
+    row = await withNewestSchema(REPLAY_META_SELECTS, (sql) =>
+      findReplay<ReplayMetaRow>(db, sql, id),
+    );
   } catch (e) {
     logEvent('error', 'replay_meta_error', { requestId, id, error: String(e) });
     return new Response(headOnly ? null : JSON.stringify({ error: 'failed to load replay meta' }), {
@@ -1611,14 +1697,14 @@ async function fetchReplayMeta(
     return new Response(null, { status: 200, headers });
   }
 
-  const handsCount = asNullableNonNegInt(row.hands_count);
-  const maxFaan = asNullableNonNegInt(row.max_faan);
+  const handsCount = clampNullableNonNegInt(row.hands_count, REPLAY_MAX_HANDS_COUNT);
+  const maxFaan = clampNullableNonNegInt(row.max_faan, REPLAY_LIST_MAX_MIN_FAAN);
   const mode = asNullableReplayMode(row.mode);
   const summary: CloudReplaySummary | null =
     handsCount !== null && mode !== null
       ? {
-          handsCount: Math.min(handsCount, 10_000),
-          maxFaan: Math.min(maxFaan ?? 0, 100),
+          handsCount,
+          maxFaan: maxFaan ?? 0,
           mode,
         }
       : null;
