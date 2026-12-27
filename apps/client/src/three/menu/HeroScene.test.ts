@@ -1,9 +1,9 @@
 import { InstancedMesh, Scene, Texture, type WebGLRenderer } from 'three';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import type { SceneContext } from '../core/SceneHost';
 import { CameraRig } from '../core/camera';
 import type { Loop } from '../core/loop';
 import { QUALITY_PROFILES } from '../core/quality';
+import type { SceneContext } from '../core/SceneHost';
 import { buildHeroScene } from './HeroScene';
 
 vi.mock('../tiles/faceAtlas', async (importOriginal) => {

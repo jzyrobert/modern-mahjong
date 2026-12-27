@@ -3,8 +3,8 @@ import { useEffect, useRef } from 'react';
 import { Animated, Dimensions, Pressable, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { useGame } from '../../state/game';
-import { TILE_CORNER_RADIUS_RATIO, Tile } from '../Tile';
 import { PULSE_TEMPO, usePulse } from '../animations';
+import { TILE_CORNER_RADIUS_RATIO, Tile } from '../Tile';
 import { TutorialTarget } from '../tutorial/TargetRegistry';
 import { DRAW_ANCHOR_Y_RATIO } from './DrawTileOverlay';
 

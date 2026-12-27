@@ -2,6 +2,9 @@ import { describe, expect, test } from 'vitest';
 import { BACK_CELL, FACE_COUNT } from '../tiles/faceAtlas';
 import {
   AUTO_ORBIT_MS,
+  compensateBackColor,
+  honorCell,
+  linearLuminance,
   ORBIT_AMPLITUDE,
   PREVIEW_BACK_ALBEDO,
   PREVIEW_BACK_FINISH,
@@ -12,9 +15,6 @@ import {
   PREVIEW_MAX_ASPECT,
   PREVIEW_TABLE,
   PREVIEW_TILES,
-  compensateBackColor,
-  honorCell,
-  linearLuminance,
   previewPixelRatio,
   suitCell,
   verticalFovFor,

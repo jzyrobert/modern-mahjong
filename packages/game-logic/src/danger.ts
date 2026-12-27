@@ -1,7 +1,7 @@
 import type { Meld } from './hand.js';
 import { ALL_FACES } from './heuristic.js';
 import { type GameState, SEATS, type Seat } from './state.js';
-import { type Suit, type Tile, faceKey, tileId } from './tiles.js';
+import { faceKey, type Suit, type Tile, tileId } from './tiles.js';
 
 export type DangerTier = 0 | 1 | 2 | 3;
 

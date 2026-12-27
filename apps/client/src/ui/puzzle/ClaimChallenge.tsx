@@ -1,22 +1,22 @@
 import {
   type Claim,
   type ClaimOrPassPuzzle,
-  type YakuhaiTimingDrill,
   tileId,
+  type YakuhaiTimingDrill,
 } from '@mahjong/game-logic';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { tileCode } from '../../i18n/tiles';
-import { Tile } from '../Tile';
 import { buildCalculatorPathFromHand, formatCalculatorWind } from '../calculator/calculatorHelpers';
 import { MENU, TYPE } from '../menu/theme';
 import { ClaimComparisonCard } from '../replay/ClaimComparisonCard';
 import { buildPuzzleClaimComparison } from '../replay/claimCompareHelpers';
-import { type ChallengeActions, PuzzleResult } from './PuzzleResult';
-import { AnswerButton, PuzzleTable, TileRack } from './PuzzleTable';
+import { Tile } from '../Tile';
 import { gradeClaimChoice } from './claimPuzzleHelpers';
 import { formatDrillCategory } from './drillHelpers';
+import { type ChallengeActions, PuzzleResult } from './PuzzleResult';
+import { AnswerButton, PuzzleTable, TileRack } from './PuzzleTable';
 
 export function ClaimChallenge({
   puzzle,

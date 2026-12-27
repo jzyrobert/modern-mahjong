@@ -1,5 +1,5 @@
-import { type GameState, emptyState } from '@mahjong/game-logic';
-import { type ReactNode, act } from 'react';
+import { emptyState, type GameState } from '@mahjong/game-logic';
+import { act, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MobileShell } from './MobileShell';
 import { FELT_SKINS } from './skins';

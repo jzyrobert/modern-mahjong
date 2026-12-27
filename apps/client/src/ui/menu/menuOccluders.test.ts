@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import {
+  getOccluders,
   OCCLUDER_BAND_PX,
   type OccluderRect,
-  getOccluders,
   occluderFactor,
   occluderVersion,
   rectSignedDistance,

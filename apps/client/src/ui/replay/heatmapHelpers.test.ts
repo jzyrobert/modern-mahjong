@@ -1,11 +1,11 @@
 import {
-  type ReplayFrameLike,
   createReplayAnalysisContext,
   emptyState,
+  type ReplayFrameLike,
   reduce,
 } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
-import { HEATMAP_COLORS, QUICKLY_GRADED, buildScaledHeatmap } from './heatmapHelpers';
+import { buildScaledHeatmap, HEATMAP_COLORS, QUICKLY_GRADED } from './heatmapHelpers';
 
 describe('heatmapHelpers', () => {
   it('scales decision heatmap markers onto [0, 1] visible timeline ratios', () => {

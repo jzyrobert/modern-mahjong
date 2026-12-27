@@ -1,23 +1,23 @@
 import {
   type Action,
+  assertTileConservation,
   DEFAULT_RULES,
+  emptyState,
   type GameState,
   IllegalActionError,
+  reduce,
   SEATS,
   type Seat,
-  assertTileConservation,
-  emptyState,
-  reduce,
   soloRulesFrom,
 } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
 import {
   type AnyBotKind,
-  type Bot,
-  type PlayerView,
   allBots,
+  type Bot,
   easyBot,
   heuristicBot,
+  type PlayerView,
   passiveBot,
   runBotTurns,
   simpleBot,

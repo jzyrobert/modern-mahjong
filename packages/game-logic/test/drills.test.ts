@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_RULES,
-  DRILL_CATEGORIES,
   buildWall,
   classifyWaitShape,
+  DEFAULT_RULES,
+  DRILL_CATEGORIES,
   evaluateHandEfficiency,
   faceKey,
   generateCategoryDrill,

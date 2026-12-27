@@ -1,8 +1,8 @@
 import {
+  buildPlayerReportCard,
   type PlayerReportCard,
   type RecommendedDrillCause,
   type ReportCardPillarId,
-  buildPlayerReportCard,
 } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
 import { reportCardText } from './reportCard';

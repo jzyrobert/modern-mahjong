@@ -1,9 +1,9 @@
 import {
-  type ReplayFrameLike,
-  SEATS,
   compareSeatAccuracy,
   emptyState,
+  type ReplayFrameLike,
   reduce,
+  SEATS,
 } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
 import { buildReplayFixture } from '../../replay/fixture';

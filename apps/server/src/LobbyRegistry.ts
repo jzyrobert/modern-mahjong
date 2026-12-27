@@ -1,11 +1,11 @@
 import {
+  generateMatchCode,
   type ListLobbiesResponse,
   type LobbyAggregateSummary,
   type LobbyRoomPreviewResponse,
   type LobbySummary,
-  type QuickMatchResponse,
-  generateMatchCode,
   normalizeMatchCode,
+  type QuickMatchResponse,
   quickMatchRequestSchema,
 } from '@mahjong/protocol';
 import { safeDecodePathSegment } from './http.js';

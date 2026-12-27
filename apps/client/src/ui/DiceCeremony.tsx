@@ -6,8 +6,8 @@ import {
   Platform,
   Pressable,
   Text,
-  View,
   useWindowDimensions,
+  View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../i18n';

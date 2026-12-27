@@ -1,6 +1,6 @@
 import { type Action, DEFAULT_RULES, type RuleConfig } from '@mahjong/game-logic';
 import type { PublicPlayer } from '@mahjong/protocol';
-import { type ReactElement, act, createElement } from 'react';
+import { act, createElement, type ReactElement } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { type LobbyState, useGame } from '../../state/game';
 import { useLobbyPrefsApply } from './useLobbyPrefsApply';

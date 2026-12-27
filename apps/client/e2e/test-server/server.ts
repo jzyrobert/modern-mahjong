@@ -1,4 +1,4 @@
-import { type IncomingMessage, createServer } from 'node:http';
+import { createServer, type IncomingMessage } from 'node:http';
 import { MatchSession, type Outbound } from '@mahjong/match-session';
 import type { ListLobbiesResponse } from '@mahjong/protocol';
 import { type WebSocket, WebSocketServer } from 'ws';

@@ -2,13 +2,13 @@ import { dropReplayPlayerIds } from '@mahjong/protocol';
 import { fromByteArray, toByteArray } from 'base64-js';
 import { gzipSync, strFromU8, strToU8 } from 'fflate';
 import { safeStorage } from '../safeStorage';
-import { MAX_IMPORT_FRAMES, decodeCloudReplayPayloadResult } from './cloud';
+import { decodeCloudReplayPayloadResult, MAX_IMPORT_FRAMES } from './cloud';
 import { serializeReplayEnvelope } from './exportFile';
 import { gunzip } from './gunzip';
 import {
   INDEX_KEY,
-  RESERVE_KEY,
   isReservedRecordId,
+  RESERVE_KEY,
   readIndex,
   recordKey,
   writeIndex,

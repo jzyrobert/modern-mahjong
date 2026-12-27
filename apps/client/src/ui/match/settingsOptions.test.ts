@@ -2,10 +2,10 @@ import { describe, expect, test } from 'vitest';
 import { MATCH_MESSAGES } from '../../i18n/match';
 import {
   CHIP_METRICS,
-  QUALITY_CHOICES,
-  RENDERER_CHOICES,
   chipGrid,
   chipMinWidth,
+  QUALITY_CHOICES,
+  RENDERER_CHOICES,
   rendererDetail,
   segmentOptions,
 } from './settingsOptions';

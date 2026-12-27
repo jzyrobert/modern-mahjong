@@ -1,6 +1,6 @@
 import { type ReactNode, useState } from 'react';
 import { View, type ViewStyle } from 'react-native';
-import { HOVER_TRANSITION, glass } from './theme';
+import { glass, HOVER_TRANSITION } from './theme';
 import { useMenuOccluder } from './useMenuOccluder';
 
 interface GlassCardProps {

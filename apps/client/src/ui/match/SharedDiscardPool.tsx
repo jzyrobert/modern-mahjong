@@ -4,9 +4,9 @@ import { ScrollView, Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { tileName } from '../../i18n/tiles';
 import { type LobbyState, nameForSeat, useGame } from '../../state/game';
+import { CAPTION_ON_FELT } from '../colors';
 import { Tile } from '../Tile';
 import { TouchTarget } from '../TouchTarget';
-import { CAPTION_ON_FELT } from '../colors';
 import { WIND_GLYPH } from '../winds';
 import { discardHaloStyle } from './SeatDiscardPile';
 import { type Position, SEAT_COLOR } from './seatColor';
@@ -134,6 +134,7 @@ function OrderView({ discardOrder, lobby, seatToPosition, latestId }: SharedDisc
     >
       {discardOrder.map((entry, i) => (
         <DiscardCell
+          // biome-ignore lint/suspicious/noArrayIndexKey: discard order is append-only and stable; tiles can repeat in synthetic fixtures
           key={`${tileId(entry.tile)}-${i}`}
           entry={entry}
           label={m.list([tileName(entry.tile, locale), nameForSeat(lobby, entry.from, m.seat)])}
@@ -177,7 +178,6 @@ function PlayerView({
         return (
           <View
             key={seat}
-            // biome-ignore lint/a11y/useSemanticElements: React Native has no fieldset
             role="group"
             accessibilityLabel={m.discardsOf(nameForSeat(lobby, seat, m.seat), wind)}
             style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: TILE_H + 6 }}

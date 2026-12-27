@@ -4,7 +4,7 @@ import { Pressable, Text, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { useGame } from '../state/game';
 import { formatRecoveryError, resetClientLocalCache } from './errorRecovery';
-import { MENU, TYPE, heading } from './menu/theme';
+import { heading, MENU, TYPE } from './menu/theme';
 
 export { formatRecoveryError, resetClientLocalCache };
 

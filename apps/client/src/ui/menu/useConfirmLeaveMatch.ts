@@ -1,10 +1,10 @@
-import { stripInviteFromUrl } from '@/src/net/invite-url';
-import { matchUrlFor } from '@/src/net/join-info';
-import { useTransport } from '@/src/net/transport-context';
 import { generateMatchCode } from '@mahjong/protocol';
 import { useRouter } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { Platform } from 'react-native';
+import { stripInviteFromUrl } from '@/src/net/invite-url';
+import { matchUrlFor } from '@/src/net/join-info';
+import { useTransport } from '@/src/net/transport-context';
 import { isActiveMatchState, useGame } from '../../state/game';
 import { hasActiveMatchToConfirm } from './activeMatch';
 

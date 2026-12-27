@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
-  TOTAL_TILES,
-  type Tile,
   buildWall,
   faceKey,
   sameFace,
   sameTile,
   shuffle,
+  type Tile,
+  TOTAL_TILES,
   tileFromId,
   tileId,
   tileLabel,

@@ -3,10 +3,10 @@ import { type ReactNode, type Ref, useEffect, useRef } from 'react';
 import { Animated, Platform, Pressable, Text, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { useGame } from '../state/game';
-import { TILE_CORNER_RADIUS_RATIO, Tile } from './Tile';
 import { CLAIM_BUTTON, COLORS } from './colors';
 import { claimOffer } from './match/claimOffer';
 import { CLAIM_KEYS, claimForKey } from './match/keyboardShortcuts';
+import { TILE_CORNER_RADIUS_RATIO, Tile } from './Tile';
 import { isDialogOpen } from './useDismissLayer';
 
 interface ClaimBarProps {

@@ -2,8 +2,7 @@ import type { Action, GameState, Tile as MTile, Seat } from '@mahjong/game-logic
 import { Platform, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { TransportStatus } from '../../net/transport';
-import type { LobbyState } from '../../state/game';
-import type { FeltSkin } from '../../state/game';
+import type { FeltSkin, LobbyState } from '../../state/game';
 import { ResultPanel } from '../ResultPanel';
 import { TutorialTarget } from '../tutorial/TargetRegistry';
 import { ChatBubbles } from './ChatBubbles';

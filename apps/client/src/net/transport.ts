@@ -2,11 +2,11 @@ import {
   type ClientMessage,
   type ListLobbiesResponse,
   type LobbySummary,
+  lobbySummarySchema,
   PROTOCOL_VERSION,
   type ServerMessage,
-  lobbySummarySchema,
 } from '@mahjong/protocol';
-import { type LobbyListFilters, buildLobbyListUrl } from './lobby-filters';
+import { buildLobbyListUrl, type LobbyListFilters } from './lobby-filters';
 
 export type TransportStatus = 'connecting' | 'open' | 'closed';
 

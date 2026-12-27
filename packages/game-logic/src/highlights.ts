@@ -1,38 +1,34 @@
 import {
+  buildTrajectorySummaryFromDecisions,
   type ClaimAnalysis,
   type DiscardAnalysis,
   type HandTrajectorySummary,
   type KeyMoment,
   type MatchTurningPoint,
-  type ReplayAnalysisContext,
-  type ReplayFrameLike,
-  type TrajectoryClaimDecision,
-  type TrajectoryDecision,
-  buildTrajectorySummaryFromDecisions,
   postDiscardShantenFromAnalysis,
   preDiscardShantenFromAnalysis,
+  type ReplayAnalysisContext,
+  type ReplayFrameLike,
   resolveReplayAnalysisContext,
   selectTurningPointCandidate,
+  type TrajectoryClaimDecision,
+  type TrajectoryDecision,
 } from './analysis.js';
 import { ukeire } from './heuristic.js';
 import { shanten, specialShapeOptionsFromRules } from './shanten.js';
 import {
   type Claim,
   type FaanBreakdown,
+  faanCapOf,
   type GameState,
   HK_LIMIT_FAAN,
   SEATS,
   type Seat,
-  faanCapOf,
 } from './state.js';
-import { type Tile, faceKey, sameFace, tileLabel } from './tiles.js';
+import { faceKey, sameFace, type Tile, tileLabel } from './tiles.js';
 
 export type MatchHighlightKind =
-  | 'big-hand'
-  | 'clutch-win'
-  | 'tenpai-race'
-  | 'turning-point'
-  | 'bold-fold';
+  'big-hand' | 'clutch-win' | 'tenpai-race' | 'turning-point' | 'bold-fold';
 
 /** What a highlight's English text says, as data, for callers that word it themselves. */
 export type MatchHighlightFacts =

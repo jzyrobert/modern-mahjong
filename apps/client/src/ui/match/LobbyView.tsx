@@ -3,7 +3,7 @@ import { SEATS } from '@mahjong/game-logic';
 import type { PublicPlayer, RuleConfig, SessionBotKind } from '@mahjong/protocol';
 import * as Clipboard from 'expo-clipboard';
 import { Component, type ErrorInfo, type ReactNode, useEffect, useState } from 'react';
-import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
 import { canModerateGuestSeat } from '../../net/host-controls';
@@ -13,14 +13,14 @@ import { type LobbyState, useGame } from '../../state/game';
 import { Lobby3DView } from '../../three/entry';
 import { resolveRenderer } from '../../three/renderer';
 import { randomSeed } from '../../util';
-import { RulePanel } from '../RulePanel';
 import { GhostButton, PrimaryButton } from '../buttons';
 import { COLORS, SUCCESS_PILL } from '../colors';
 import { LanHostNote, LanInviteCard } from '../menu/LanInviteCard';
 import { LobbyPreview } from '../menu/LobbyPreview';
+import { RulePanel } from '../RulePanel';
 import { SEAT_WIND_GLYPH } from '../winds';
-import { LobbyAccordion } from './LobbyAccordion';
 import { BOT_KINDS } from './botOptions';
+import { LobbyAccordion } from './LobbyAccordion';
 import { useLobbyPrefsApply } from './useLobbyPrefsApply';
 
 // Phone-class viewport gate, kept in sync with `Match.tsx`'s shell

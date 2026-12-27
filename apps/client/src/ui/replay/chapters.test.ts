@@ -1,12 +1,12 @@
-import { type ComponentType, type ReactElement, act, createElement } from 'react';
+import { act, type ComponentType, createElement, type ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { REPLAY_MESSAGES } from '../../i18n/replay';
 import { buildReplayFixture } from '../../replay/fixture';
 import { PlaybackProvider, usePlayback } from '../../replay/playback';
 import type { ReplayBookmark, ReplayRecord } from '../../replay/types';
 import {
-  type ReplayChapter,
   deriveChapters,
+  type ReplayChapter,
   shortChapterResult,
   splitChapterResult,
   useChapters,

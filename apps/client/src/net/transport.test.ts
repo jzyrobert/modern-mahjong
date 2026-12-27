@@ -1,7 +1,7 @@
 import type { ClientMessage, LobbySummary, ServerMessage } from '@mahjong/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createSoloTransport } from './solo-transport';
-import { type TransportStatus, createWsTransport, fetchLobbyList } from './transport';
+import { createWsTransport, fetchLobbyList, type TransportStatus } from './transport';
 
 class FakeWebSocket {
   sent: ClientMessage[] = [];

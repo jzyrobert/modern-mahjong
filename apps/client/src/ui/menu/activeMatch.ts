@@ -3,8 +3,7 @@ import { readUnfinishedSolo } from '../../state/solo-persist';
 import { useTutorial } from '../../state/tutorial';
 
 export type PendingLeaveAction =
-  | { kind: 'solo' }
-  | { kind: 'join'; code: string; asSpectator?: boolean };
+  { kind: 'solo' } | { kind: 'join'; code: string; asSpectator?: boolean };
 
 /**
  * True when starting a new solo match or following an invite link would drop

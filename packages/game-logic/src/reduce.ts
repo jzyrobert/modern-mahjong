@@ -1,5 +1,5 @@
 import { initialTransition, transition } from 'xstate';
-import { type Action, type Event, applyAction } from './actions.js';
+import { type Action, applyAction, type Event } from './actions.js';
 import { machineEventFor, mahjongMachine } from './machine.js';
 import type { GameState } from './state.js';
 

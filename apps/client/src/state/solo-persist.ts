@@ -3,11 +3,11 @@ import {
   type GameState,
   HONORS,
   SEATS,
-  SUITS,
   type Seat,
+  SUITS,
   WINDS,
 } from '@mahjong/game-logic';
-import { type MatchStats, isMatchComplete } from '@mahjong/match-session';
+import { isMatchComplete, type MatchStats } from '@mahjong/match-session';
 import { SESSION_BOT_KINDS } from '@mahjong/protocol';
 import { safeStorage } from '../safeStorage';
 import type { LobbyState } from './game';
@@ -126,7 +126,7 @@ function isCopy(value: unknown): boolean {
 function isSeatRecord(value: unknown, check: (entry: unknown) => boolean): boolean {
   if (!isRecord(value)) return false;
   for (const seat of SEATS) {
-    if (!Object.prototype.hasOwnProperty.call(value, seat)) return false;
+    if (!Object.hasOwn(value, seat)) return false;
     if (!check(value[seat])) return false;
   }
   return true;

@@ -1,4 +1,4 @@
-import { type Copy, type Tile, isWinning, removeFirstFace, shanten } from '@mahjong/game-logic';
+import { type Copy, isWinning, removeFirstFace, shanten, type Tile } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
 import { TILE_GUIDE } from '../../i18n/tileGuide';
 import { type CourseStep, type CourseText, STEPS } from './course';

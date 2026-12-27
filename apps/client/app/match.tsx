@@ -1,10 +1,13 @@
+import { router, useLocalSearchParams } from 'expo-router';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Platform } from 'react-native';
 import {
-  type PendingRouteJoin,
   isSameActiveMatchTarget,
   isSpectateParam,
   matchRouteAddress,
   matchRouteParamsForJoin,
   normalizeSpectateParam,
+  type PendingRouteJoin,
 } from '@/src/net/match-route';
 import { isLanOrigin } from '@/src/net/origin';
 import { useTransport } from '@/src/net/transport-context';
@@ -13,9 +16,6 @@ import { Main } from '@/src/ui/Main';
 import { Match } from '@/src/ui/Match';
 import { TableAnnouncer } from '@/src/ui/match/TableAnnouncer';
 import { hasActiveMatchToConfirm } from '@/src/ui/menu/activeMatch';
-import { router, useLocalSearchParams } from 'expo-router';
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
-import { Platform } from 'react-native';
 
 const LazyConfirmLeaveMatchModal = lazy(() =>
   import('@/src/ui/menu/ConfirmLeaveMatchModal').then((m) => ({

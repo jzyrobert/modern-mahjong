@@ -1,5 +1,5 @@
 import { finalizePromotion } from './actions-gangs.js';
-import { type Event, IllegalActionError, computeClaimDeadlines } from './actions-types.js';
+import { computeClaimDeadlines, type Event, IllegalActionError } from './actions-types.js';
 import { canFinalizeHu, declareWin } from './actions-win.js';
 import {
   applyClaim,
@@ -10,9 +10,9 @@ import {
 } from './claims.js';
 import { removeFirstFace } from './hand.js';
 import type { Claim, ClaimRound, GameState, Seat } from './state.js';
-import { SEATS, computeTurnDeadline, nextSeat } from './state.js';
-import { sameFace, sameTile } from './tiles.js';
+import { computeTurnDeadline, nextSeat, SEATS } from './state.js';
 import type { Tile } from './tiles.js';
+import { sameFace, sameTile } from './tiles.js';
 
 export function discard(
   state: GameState,

@@ -16,16 +16,16 @@ import {
   View,
 } from 'react-native';
 import { useI18n } from '../../i18n';
-import { RULES_SHEET, patternDescription, patternName, patternNote } from '../../i18n/patterns';
-import { Modal } from '../Modal';
-import { Tile } from '../Tile';
+import { patternDescription, patternName, patternNote, RULES_SHEET } from '../../i18n/patterns';
 import { TryRuleLink } from '../calculator/TryRuleLink';
 import { COLORS } from '../colors';
+import { Modal } from '../Modal';
+import { Tile } from '../Tile';
 import { useReducedMotion } from '../tutorial/useReducedMotion';
 import { SheetBody } from './SheetBody';
-import { SCORING_CATEGORY_ORDER, filterScoringRulesByCategory } from './scoringRulesFilter';
+import { filterScoringRulesByCategory, SCORING_CATEGORY_ORDER } from './scoringRulesFilter';
 import { EXAMPLE_TILE_GAP, exampleTileWidth } from './sheetLayout';
-import { type SheetPalette, type SheetTheme, microLabel, sheetPalette } from './sheetTheme';
+import { microLabel, type SheetPalette, type SheetTheme, sheetPalette } from './sheetTheme';
 import { useSheetPlacement } from './useSheetPlacement';
 
 interface ScoringRulesSheetProps {
@@ -336,7 +336,12 @@ function RuleCard({
   onClose,
   P,
   glass,
-}: { rule: ScoringRule; onClose: () => void; P: SheetPalette; glass: boolean }) {
+}: {
+  rule: ScoringRule;
+  onClose: () => void;
+  P: SheetPalette;
+  glass: boolean;
+}) {
   const { locale } = useI18n();
   return (
     <View
@@ -464,6 +469,7 @@ function ExampleHand({ concealed, melds, winningTile, note, P, glass }: ExampleH
         }}
       >
         {concealed.map((t, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: static example hand tiles in positional order
           <Tile key={`c-${i}-${tileId(t)}`} tile={t} width={tileW} height={tileH} />
         ))}
         <View style={{ width: 6 }} />
@@ -497,6 +503,7 @@ function ExampleHand({ concealed, melds, winningTile, note, P, glass }: ExampleH
               }}
             >
               {m.tiles.map((t, j) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: static example meld tiles in positional order
                 <Tile key={`m-${i}-${j}-${tileId(t)}`} tile={t} width={20} height={28} />
               ))}
               <Text

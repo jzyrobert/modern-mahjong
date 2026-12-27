@@ -1,14 +1,14 @@
-import { type Meld, type Seat, emptyState, startHand } from '@mahjong/game-logic';
-import { type ReactNode, act, createElement, useEffect } from 'react';
+import { emptyState, type Meld, type Seat, startHand } from '@mahjong/game-logic';
+import { act, createElement, type ReactNode, useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { useGame } from '../../state/game';
-import type { SceneContext, SceneHandle, SceneHostProps } from '../core/SceneHost';
 import type { CameraPreset } from '../core/camera';
-import type { SyncInput, TableScene } from '../table/TableScene';
+import type { SceneContext, SceneHandle, SceneHostProps } from '../core/SceneHost';
 import { matchRowFor } from '../table/cameraPresets';
 import { SIDE_MELD_GAP_BEHIND, SIDE_WALL_IN_LOW } from '../table/layout';
-import { ReplayTable3D } from './ReplayTable3D';
+import type { SyncInput, TableScene } from '../table/TableScene';
 import { replayCameraFor, replaySyncTuning } from './layout';
+import { ReplayTable3D } from './ReplayTable3D';
 
 const windowDims = { width: 1280, height: 720 };
 

@@ -1,10 +1,9 @@
-import { useTransport } from '@/src/net/transport-context';
 import {
   type Action,
-  type Tile as MTile,
-  type Seat,
   hasMeaningfulClaim,
+  type Tile as MTile,
   nextSeat,
+  type Seat,
   scoredTsumoFaan,
   seatWindFor,
   tileId,
@@ -12,31 +11,32 @@ import {
 } from '@mahjong/game-logic';
 import { useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Text, View, useWindowDimensions } from 'react-native';
+import { Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useTransport } from '@/src/net/transport-context';
 import { useI18n } from '../i18n';
 import { playClaimChime, playTimerTick } from '../sound';
 import { isSeatHost, nameForSeat, useGame } from '../state/game';
 import { useTutorial } from '../state/tutorial';
 import { Table3DShell } from '../three/entry';
 import { giveUpOnWebGL, useRenderer } from '../three/renderer';
-import { SceneErrorBoundary } from './ErrorBoundary';
 import { GhostButton, PrimaryButton } from './buttons';
 import { COLORS } from './colors';
+import { SceneErrorBoundary } from './ErrorBoundary';
 import { orderHand } from './handSort';
 import { useCoach } from './match/CoachingHintBar';
 import { ConnectionBanner } from './match/ConnectionBanner';
+import { shouldShowPracticeHint } from './match/coachingHelpers';
+import { resolveDiscardTap } from './match/confirmDiscard';
 import { DesktopShell } from './match/DesktopShell';
+import { discardHintTileId } from './match/discardHint';
+import { findConcealedGangCandidates, findPromotedGangCandidates } from './match/gangCandidates';
 import { LobbyView } from './match/LobbyView';
 import { MobileShell } from './match/MobileShell';
 import type { SortMode } from './match/SortPicker';
 import { SpectatorView } from './match/SpectatorView';
-import { shouldShowPracticeHint } from './match/coachingHelpers';
-import { resolveDiscardTap } from './match/confirmDiscard';
-import { discardHintTileId } from './match/discardHint';
-import { findConcealedGangCandidates, findPromotedGangCandidates } from './match/gangCandidates';
 import { type Position, SEAT_COLOR } from './match/seatColor';
-import { type SeatPlacement, layoutFor } from './match/seatPlacement';
+import { layoutFor, type SeatPlacement } from './match/seatPlacement';
 import { FELT_SKINS } from './match/skins';
 import { useDeadlineCrossed, useSecondsUntil } from './match/useClaimCue';
 import { useRefusal } from './useRefusal';

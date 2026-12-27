@@ -1,14 +1,14 @@
-import { SEATS, type Seat, type Wind, seatWindFor } from '@mahjong/game-logic';
+import { SEATS, type Seat, seatWindFor, type Wind } from '@mahjong/game-logic';
 import type { BotKind } from '@mahjong/protocol';
 import { Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { type LobbyState, nameForSeat, playerForSeat, useGame } from '../../state/game';
 import { computeInitials } from '../../util';
-import { Modal } from '../Modal';
 import { COLORS } from '../colors';
+import { Modal } from '../Modal';
 import { WIND_GLYPH } from '../winds';
 import { SheetBody } from './SheetBody';
-import { type SheetPalette, type SheetTheme, microLabel, sheetPalette } from './sheetTheme';
+import { microLabel, type SheetPalette, type SheetTheme, sheetPalette } from './sheetTheme';
 import { useSheetPlacement } from './useSheetPlacement';
 
 interface PlayersSheetProps {

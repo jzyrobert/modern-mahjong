@@ -1,6 +1,6 @@
 import type { BrowserContext, Page } from '@playwright/test';
 import { expect, setVisibility, test } from './_helpers';
-import { type TestServerHandle, startTestServer } from './test-server/server.js';
+import { startTestServer, type TestServerHandle } from './test-server/server.js';
 
 /**
  * Regression: brief screen locks used to disconnect the user from

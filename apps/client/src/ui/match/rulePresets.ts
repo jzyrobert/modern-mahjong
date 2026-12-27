@@ -1,10 +1,10 @@
 import {
   FAAN_UNCAPPED,
+  faanCapOf,
+  getRulePreset,
   RULE_PRESETS,
   type RuleConfig,
   type RulePresetId,
-  faanCapOf,
-  getRulePreset,
 } from '@mahjong/game-logic';
 import type { MessageCatalog } from '../../i18n';
 

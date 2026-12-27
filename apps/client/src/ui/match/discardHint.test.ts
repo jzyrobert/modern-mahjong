@@ -1,9 +1,9 @@
 import {
   DEFAULT_RULES,
-  type GameState,
-  type Tile,
   emptyState,
+  type GameState,
   parseHandNotation,
+  type Tile,
   tileId,
 } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';

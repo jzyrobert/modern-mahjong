@@ -1,4 +1,4 @@
-import { type ReactElement, act, createElement } from 'react';
+import { act, createElement, type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TransportProvider, useTransport } from '../../../net/transport-context';
 import { useGame } from '../../../state/game';

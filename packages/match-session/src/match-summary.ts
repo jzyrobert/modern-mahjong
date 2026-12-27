@@ -1,10 +1,10 @@
 import {
   type GameState,
   type HandResult,
+  nextRoundState,
   SEATS,
   type Seat,
   WINDS,
-  nextRoundState,
 } from '@mahjong/game-logic';
 import type { MatchSummary, SeatMatchStats } from '@mahjong/protocol';
 

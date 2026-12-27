@@ -14,12 +14,12 @@ import {
   type Wind,
 } from './state.js';
 import {
+  faceKey,
   HONORS,
   SUITS,
   type SuitRank,
-  TOTAL_TILES,
   type Tile,
-  faceKey,
+  TOTAL_TILES,
   tileFromId,
   tileId,
 } from './tiles.js';
@@ -33,17 +33,12 @@ import {
 export type CompactTileCode = number;
 
 export type TileListPatch =
-  | CompactTileCode[]
-  | { pop: number }
-  | { push: CompactTileCode[] }
-  | { del: number };
+  CompactTileCode[] | { pop: number } | { push: CompactTileCode[] } | { del: number };
 
 export type DiscardOrderEntryCode = [CompactTileCode, Seat];
 
 export type DiscardOrderPatch =
-  | DiscardOrderEntryCode[]
-  | { pop: number }
-  | { push: DiscardOrderEntryCode[] };
+  DiscardOrderEntryCode[] | { pop: number } | { push: DiscardOrderEntryCode[] };
 
 export interface CompactMeld {
   k: MeldKind;
@@ -153,12 +148,10 @@ export interface CompactFrameStream {
 }
 
 export type CompactFrameStreamValidationResult =
-  | { ok: true; stream: CompactFrameStream }
-  | { ok: false; error: string };
+  { ok: true; stream: CompactFrameStream } | { ok: false; error: string };
 
 export type CompactFrameStreamDecodeResult =
-  | { ok: true; states: GameState[] }
-  | { ok: false; error: string };
+  { ok: true; states: GameState[] } | { ok: false; error: string };
 
 export const MAX_COMPACT_STREAM_FRAMES = 5_000;
 

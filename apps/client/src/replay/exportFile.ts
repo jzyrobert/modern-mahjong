@@ -1,8 +1,8 @@
 import { validateCompactFrameStream } from '@mahjong/game-logic';
 import {
   type CompactCloudReplayPayload,
-  MAX_IMPORT_FRAMES,
   encodeCloudReplayPayload,
+  MAX_IMPORT_FRAMES,
 } from './cloud';
 import type { ReplayEnvelope, ReplayRecord } from './types';
 
@@ -55,8 +55,7 @@ export function canDownloadLocalReplay(): boolean {
 }
 
 export type LocalReplayDownloadResult =
-  | { ok: true; filename: string; bytes: number }
-  | { ok: false };
+  { ok: true; filename: string; bytes: number } | { ok: false };
 
 /**
  * Download a locally saved `ReplayRecord` directly as `mahjong-replay-<id>.json`

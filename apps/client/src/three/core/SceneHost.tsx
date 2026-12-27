@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ACESFilmicToneMapping, PCFShadowMap, SRGBColorSpace, Scene, WebGLRenderer } from 'three';
+import { ACESFilmicToneMapping, PCFShadowMap, Scene, SRGBColorSpace, WebGLRenderer } from 'three';
 import { useI18n } from '../../i18n';
 import { useGame } from '../../state/game';
 import { type CameraPreset, CameraRig } from './camera';
@@ -8,9 +8,9 @@ import { PerfMonitor } from './perf';
 import {
   DOWNGRADE_P95_MS,
   DOWNGRADE_WINDOW_MS,
+  downgrade,
   QUALITY_PROFILES,
   type QualityProfile,
-  downgrade,
   readDeviceHints,
   resolveQuality,
 } from './quality';

@@ -8,6 +8,7 @@ export {
   pageChrome,
   pageSurface,
 } from './palette';
+
 import { MENU } from './palette';
 
 /** Style keys that only exist on the web (RN-web forwards them to

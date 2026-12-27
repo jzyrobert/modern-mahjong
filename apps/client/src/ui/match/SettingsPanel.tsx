@@ -1,5 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode, useState } from 'react';
-import { Platform, Pressable, Text, View, useWindowDimensions } from 'react-native';
+import { Platform, Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { LOCALE_OPTIONS, type Locale, TERMINOLOGIES, type Terminology, useI18n } from '../../i18n';
 import {
   type FeltSkin,
@@ -11,19 +11,19 @@ import {
 } from '../../state/game';
 import { SettingsPreview3D } from '../../three/entry';
 import { hasWebGL2, rendererOverride, resolveRenderer } from '../../three/renderer';
-import { Modal } from '../Modal';
-import { TouchSwitch } from '../TouchTarget';
 import { COLORS } from '../colors';
+import { Modal } from '../Modal';
 import { HOVER_TRANSITION } from '../menu/theme';
+import { TouchSwitch } from '../TouchTarget';
 import { SheetBody } from './SheetBody';
 import {
   CHIP_METRICS,
-  QUALITY_CHOICES,
-  RENDERER_CHOICES,
-  type SegmentOption,
   chipGrid,
   chipMinWidth,
+  QUALITY_CHOICES,
+  RENDERER_CHOICES,
   rendererDetail,
+  type SegmentOption,
   segmentOptions,
 } from './settingsOptions';
 import { isWideSheetViewport } from './sheetLayout';
@@ -242,7 +242,11 @@ function Section({
   label,
   trailing,
   children,
-}: { label: string; trailing?: ReactNode; children: ReactNode }) {
+}: {
+  label: string;
+  trailing?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <View style={{ gap: 10 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -526,7 +530,13 @@ function Swatch({
   width,
   height,
   radius,
-}: { top: string; bottom: string; width: number; height: number; radius: number }) {
+}: {
+  top: string;
+  bottom: string;
+  width: number;
+  height: number;
+  radius: number;
+}) {
   return (
     <View
       style={{

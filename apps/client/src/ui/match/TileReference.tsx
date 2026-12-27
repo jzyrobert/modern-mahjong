@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { View } from 'react-native';
+import { FAMILIES, type Face } from '../learn/faces';
 import { ReferenceDetailModal } from '../learn/ReferenceDetailModal';
 import { ALL_REFERENCE_FACES, ReferenceFamilyGrid } from '../learn/ReferenceGuide';
-import { FAMILIES, type Face } from '../learn/faces';
 import type { SheetTheme } from './sheetTheme';
 
 /**

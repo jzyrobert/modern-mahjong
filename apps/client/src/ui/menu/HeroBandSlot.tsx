@@ -3,7 +3,7 @@ import { Platform, View, type ViewStyle } from 'react-native';
 import { useGame } from '../../state/game';
 import { Menu3DHero } from '../../three/entry';
 import { resolveMenuBackdrop } from '../../three/renderer';
-import { type HeroBand, getHeroBand, setHeroBand, subscribeHeroBand } from './heroBand';
+import { getHeroBand, type HeroBand, setHeroBand, subscribeHeroBand } from './heroBand';
 
 let scheduled = false;
 const measurers = new Set<() => void>();
@@ -48,7 +48,10 @@ function ensureListeners(): void {
 export function HeroBandSlot({
   style,
   testID = 'hero-band',
-}: { style?: ViewStyle; testID?: string }) {
+}: {
+  style?: ViewStyle;
+  testID?: string;
+}) {
   const ref = useRef<View>(null);
   const rendererSetting = useGame((s) => s.settings.renderer);
   // Same gate as `LobbyBackdrop`: under `auto` the low quality tier

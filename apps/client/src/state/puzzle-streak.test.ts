@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   DAILY_MODES,
-  EMPTY_PUZZLE_STREAK,
   drillSolvedCount,
+  EMPTY_PUZZLE_STREAK,
   loadPuzzleStreak,
   persistPuzzleStreak,
   previousDateKey,

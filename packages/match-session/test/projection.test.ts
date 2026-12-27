@@ -1,15 +1,15 @@
 import {
+  buildWall,
   DEFAULT_RULES,
+  emptyState,
   type GameState,
+  reduce,
   SEATS,
   type Seat,
-  TOTAL_TILES,
-  type Tile,
-  buildWall,
-  emptyState,
-  reduce,
   shuffle,
   soloRulesFrom,
+  type Tile,
+  TOTAL_TILES,
   tileId,
 } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';

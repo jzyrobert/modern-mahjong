@@ -11,21 +11,21 @@ import {
 } from '@mahjong/bots';
 import {
   type Action,
+  buildWall,
   type Claim,
   DEFAULT_RULES,
   type Event,
+  emptyState,
   type GameState,
   IllegalActionError,
-  SEATS,
-  type Seat,
-  type Tile,
-  buildWall,
-  emptyState,
   nextRoundState,
   nextSeat,
   reduce,
+  SEATS,
+  type Seat,
   sameFace,
   shuffleWith,
+  type Tile,
 } from '@mahjong/game-logic';
 import {
   type BotKind,
@@ -35,22 +35,22 @@ import {
   type MatchSummary,
   PROTOCOL_VERSION,
   type PublicPlayer,
+  parseClientMessage,
+  pickRandomBotName,
+  botDisplayName as protocolBotDisplayName,
   SESSION_BOT_KINDS,
   type ServerMessage,
   type SessionBotKind,
   type SpectatorFrame,
-  type WireAction,
-  parseClientMessage,
-  pickRandomBotName,
-  botDisplayName as protocolBotDisplayName,
   sanitizeWireText,
+  type WireAction,
 } from '@mahjong/protocol';
 import {
-  type MatchStats,
   addHandResult,
   buildMatchSummary,
   emptyMatchStats,
   isMatchComplete,
+  type MatchStats,
 } from './match-summary';
 import { projectStateFor, redactEventsFor } from './projection';
 

@@ -9,28 +9,28 @@ import {
   type CloudReplayResponse,
   type CloudReplaySort,
   type CloudReplaySummary,
+  cloudReplayUploadSchema,
+  hasControlCharacters,
+  hasDangerousObjectKeys,
+  publicReplayHeader,
   REPLAY_ID_RE,
   REPLAY_MAX_BYTES,
   REPLAY_MAX_FRAMES,
   REPLAY_MODES,
   type ReplayMode,
-  cloudReplayUploadSchema,
-  hasControlCharacters,
-  hasDangerousObjectKeys,
-  publicReplayHeader,
   sanitizeWireText,
 } from '@mahjong/protocol';
 import {
-  SECURITY_HEADERS,
   corsPreflightResponse,
   hardenResponse,
   methodNotAllowedResponse,
   normalizePathname,
   readTextWithByteLimit,
+  SECURITY_HEADERS,
   safeDecodePathSegment,
 } from './http.js';
 import { logEvent, requestIdOf } from './log.js';
-import { SlidingWindowLimiter, clientIpOf } from './rate-limit.js';
+import { clientIpOf, SlidingWindowLimiter } from './rate-limit.js';
 
 /**
  * Cloud replay share links backed by D1 (`migrations/0003_replays.sql`):
@@ -552,9 +552,7 @@ export async function handleReplays(
 }
 
 type CompactStreamExtraction =
-  | { kind: 'zipped' }
-  | { kind: 'validate'; stream: unknown }
-  | { kind: 'invalid'; error: string };
+  { kind: 'zipped' } | { kind: 'validate'; stream: unknown } | { kind: 'invalid'; error: string };
 
 function extractCompactStreamForValidation(compactFrames: unknown): CompactStreamExtraction {
   if (typeof compactFrames !== 'object' || compactFrames === null || Array.isArray(compactFrames)) {

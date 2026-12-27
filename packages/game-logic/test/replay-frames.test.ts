@@ -1,23 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import {
   type Action,
-  type Claim,
-  type Copy,
-  DEFAULT_RULES,
-  type GameState,
-  type ReplayFrameLike,
-  type Seat,
-  type Tile,
   analyzeHandTrajectory,
   analyzeMatchFrames,
   buildPlayerReportCard,
+  type Claim,
+  type Copy,
   compareSeatAccuracy,
+  DEFAULT_RULES,
   emptyState,
   extractMatchHighlights,
   faceKey,
+  type GameState,
   parseHandNotation,
+  type ReplayFrameLike,
   reduce,
+  type Seat,
   soloRulesFrom,
+  type Tile,
 } from '../src/index.js';
 
 /** Parses notation, handing out each copy of a face once across the whole table. */

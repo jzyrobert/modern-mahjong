@@ -1,6 +1,6 @@
 import { type Action, DEFAULT_RULES, type RuleConfig, type Seat } from '@mahjong/game-logic';
 import { useEffect, useRef } from 'react';
-import { type LobbyState, isSeatHost, useGame } from '../../state/game';
+import { isSeatHost, type LobbyState, useGame } from '../../state/game';
 
 /**
  * Apply the user's saved lobby rules (`faanMin` + `turnTimeoutMs`) to a table

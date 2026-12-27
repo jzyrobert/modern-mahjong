@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, test } from 'vitest';
 import {
+  getHeroBand,
   HERO_GAP_BOTTOM_PX,
   HERO_GAP_TOP_PX,
-  getHeroBand,
   heroBandVersion,
   heroBox,
   resetHeroBand,

@@ -22,9 +22,9 @@ import {
   StyleSheet,
   Text,
   type TextStyle,
+  useWindowDimensions,
   View,
   type ViewStyle,
-  useWindowDimensions,
 } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { useI18n } from '../../i18n';
@@ -32,65 +32,65 @@ import { useLessonText, useTutorialMessages } from '../../i18n/tutorial';
 import { useTransport } from '../../net/transport-context';
 import { useGame } from '../../state/game';
 import {
-  LESSONS,
   LESSON_ORDER,
+  LESSONS,
   nextLesson,
   useActiveTutorialStep,
   useTutorial,
 } from '../../state/tutorial';
 import { Tutorial3D, tutorialSceneRects } from '../../three/entry';
 import { useRenderer } from '../../three/renderer';
-import { DialogCard, DialogScrim } from '../DialogScrim';
 import { COLORS } from '../colors';
+import { DialogCard, DialogScrim } from '../DialogScrim';
 import { useDismissLayer } from '../useDismissLayer';
-import { HaloRing, PulseRing, SCRIM_ALPHA, SCRIM_RGB, SpotlightScrim } from './SpotlightScrim';
-import {
-  type TargetRect,
-  type TargetRegistryApi,
-  useTargetRegistry,
-  useTutorialTargetRect,
-} from './TargetRegistry';
 import {
   BODY_CUE_H,
+  bodyCap,
   type CardFrame,
+  chooseFrame,
+  fitBody,
   MIN_SCROLL_LINES,
   MIN_STRIP_LINES,
   STACKED_HEADER_MAX_WIDTH,
   STRIP_BREATHING,
+  shouldTightRelaxPadding,
+  TIGHT_RELAX_SAVINGS,
   TIGHT_RELAXED_GAP,
   TIGHT_RELAXED_PAD_V,
-  TIGHT_RELAX_SAVINGS,
   TIGHT_ROOM,
-  bodyCap,
-  chooseFrame,
-  fitBody,
-  shouldTightRelaxPadding,
 } from './bodyCap';
-import { IGNORE_ATTR, OVERLAY_ATTR, TARGET_ATTR, isChromeCandidate } from './chromeRects';
+import { IGNORE_ATTR, isChromeCandidate, OVERLAY_ATTR, TARGET_ATTR } from './chromeRects';
 import { focusFor } from './focus';
 import {
   CARD_MAX_WIDTH,
-  CENTRE_CHROME_GAP,
   type CaptionPlacement,
-  HALO_RADIUS,
-  type HaloRect,
-  NARROW_STRIP_MAX_WIDTH,
-  SHORT_VIEWPORT_MAX_HEIGHT,
-  type SideMask,
+  CENTRE_CHROME_GAP,
   centredRoom,
   clearGrazers,
   encloseStraddlers,
   featherFor,
+  HALO_RADIUS,
+  type HaloRect,
   haloFor,
+  NARROW_STRIP_MAX_WIDTH,
   noSideSlot,
   placeMeasured,
+  SHORT_VIEWPORT_MAX_HEIGHT,
+  type SideMask,
   safeInset,
   sideDockRoom,
   slotRoom,
   trimStraddlers,
   untrimmedCardHeight,
 } from './placement';
-import { type TutorialSessionRef, nextTutorialSessionId } from './session';
+import { HaloRing, PulseRing, SCRIM_ALPHA, SCRIM_RGB, SpotlightScrim } from './SpotlightScrim';
+import { nextTutorialSessionId, type TutorialSessionRef } from './session';
+import {
+  type TargetRect,
+  type TargetRegistryApi,
+  useTargetRegistry,
+  useTutorialTargetRect,
+} from './TargetRegistry';
 import type { Lesson, LessonStep } from './types';
 import { useChromeRects } from './useChromeRects';
 import { useReducedMotion } from './useReducedMotion';
@@ -308,7 +308,7 @@ function useCameraSettled(lessonId: string | null, enabled: boolean): boolean {
       unsubRiver();
       if (timer !== null) clearTimeout(timer);
     };
-  }, [enabled, rects, lessonId, openFor]);
+  }, [enabled, lessonId, openFor]);
   if (!enabled || !rects || lessonId === null) return true;
   return openFor === lessonId;
 }

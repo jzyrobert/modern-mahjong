@@ -1,5 +1,5 @@
 import { type ClaimOrPassPuzzle, generateTacticalPuzzle } from '@mahjong/game-logic';
-import { type ReactNode, act } from 'react';
+import { act, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Locale } from '../../i18n';
 import { useGame } from '../../state/game';

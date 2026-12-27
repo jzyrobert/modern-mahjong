@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LessonText } from '../i18n/tutorial';
 import type { Lesson } from '../ui/tutorial/types';
 import { useGame } from './game';
-import { LESSONS, activeStepOf, useTutorial } from './tutorial';
+import { activeStepOf, LESSONS, useTutorial } from './tutorial';
 
 /**
  * Coverage for the `LessonStep.setupBeforeStep` hook wired into

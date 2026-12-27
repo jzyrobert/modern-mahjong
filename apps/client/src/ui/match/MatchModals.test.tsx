@@ -11,8 +11,13 @@ vi.mock('react-native', () => ({
 vi.mock('../../three/renderer', () => ({ resolveRenderer: () => 'classic' }));
 
 function makeSheetStub(id: string, trackLayer = false) {
+  if (!trackLayer) {
+    return ({ open }: { open: boolean; onClose: () => void }) => (
+      <div data-testid={id} data-open={String(open)} />
+    );
+  }
   return ({ open, onClose }: { open: boolean; onClose: () => void }) => {
-    if (trackLayer) useDismissLayer(open, onClose);
+    useDismissLayer(open, onClose);
     return <div data-testid={id} data-open={String(open)} />;
   };
 }

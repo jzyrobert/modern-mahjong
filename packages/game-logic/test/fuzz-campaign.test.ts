@@ -4,8 +4,8 @@ import {
   type Action,
   type GameState,
   IllegalActionError,
-  type Tile,
   reduce,
+  type Tile,
 } from '../src/index.js';
 import { mulberry32 } from '../src/rng.js';
 import {

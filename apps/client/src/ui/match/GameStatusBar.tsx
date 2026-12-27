@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
 import { Text, View, type ViewStyle } from 'react-native';
 import { useI18n } from '../../i18n';
-import { TouchTarget } from '../TouchTarget';
 import { COLORS, PANEL_ON_FELT } from '../colors';
+import { TouchTarget } from '../TouchTarget';
 
 interface GameStatusBarProps {
   /** Wind glyph (東/南/西/北) to render in the leading circle. The

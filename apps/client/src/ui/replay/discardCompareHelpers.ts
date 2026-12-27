@@ -1,15 +1,15 @@
 import {
+  compareDiscardCandidates,
   DEFAULT_RULES,
   type DiscardComparisonReason,
   type DiscardComparisonResult,
   type DrillCategoryId,
+  emptyState,
   type GameState,
   type Meld,
   type Seat,
-  type Tile,
-  compareDiscardCandidates,
-  emptyState,
   sameFace,
+  type Tile,
 } from '@mahjong/game-logic';
 import type { Locale } from '../../i18n';
 

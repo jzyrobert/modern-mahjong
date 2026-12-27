@@ -1,6 +1,6 @@
 import type { BrowserContext } from '@playwright/test';
 import { expect, test } from './_helpers';
-import { type TestServerHandle, startTestServer } from './test-server/server.js';
+import { startTestServer, type TestServerHandle } from './test-server/server.js';
 
 /**
  * Multi-player online flow exercised end-to-end against an in-process

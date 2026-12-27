@@ -1,4 +1,5 @@
 import {
+  buildPlayerReportCard,
   type DrillCategory,
   type PlayerReportCard,
   type ReplayAnalysisContext,
@@ -6,7 +7,6 @@ import {
   type ReportCardGrade,
   type ReportCardPillarId,
   type Seat,
-  buildPlayerReportCard,
 } from '@mahjong/game-logic';
 import type { Locale } from '../../i18n';
 

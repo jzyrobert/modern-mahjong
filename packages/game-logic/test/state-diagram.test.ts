@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { type Action, type GameState, emptyState, rankDiscards, reduce } from '../src/index.js';
-import { SOLO_RULES, legalActions } from './invariants-driver.js';
+import { type Action, emptyState, type GameState, rankDiscards, reduce } from '../src/index.js';
+import { legalActions, SOLO_RULES } from './invariants-driver.js';
 
 /** Actions the diagram draws as `∅`: the phase that follows depends on what comes of them. */
 const DECIDED_BY_OUTCOME = new Set<Action['t']>(['draw', 'declareClaim', 'resolveClaims']);

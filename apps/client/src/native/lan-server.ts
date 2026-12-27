@@ -23,6 +23,16 @@
  *     `canHostLan` in `Lobby.tsx`).
  */
 
+export type {
+  LanServerAdvertiseOptions,
+  LanServerCloseEvent,
+  LanServerConnectionEvent,
+  LanServerDiscoveredHost,
+  LanServerHostLostEvent,
+  LanServerMessageEvent,
+  LanServerStartOptions,
+  LanServerStartResult,
+} from 'expo-lan-server';
 export {
   addListener,
   advertise,
@@ -34,14 +44,4 @@ export {
   stop,
   stopDiscovery,
   unadvertise,
-} from 'expo-lan-server';
-export type {
-  LanServerAdvertiseOptions,
-  LanServerCloseEvent,
-  LanServerConnectionEvent,
-  LanServerDiscoveredHost,
-  LanServerHostLostEvent,
-  LanServerMessageEvent,
-  LanServerStartOptions,
-  LanServerStartResult,
 } from 'expo-lan-server';

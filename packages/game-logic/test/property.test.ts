@@ -2,15 +2,15 @@ import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   type Action,
-  DEFAULT_RULES,
-  type GameState,
-  IllegalActionError,
-  SEATS,
   applyAction,
   assertTileConservation,
   buildWall,
+  DEFAULT_RULES,
   emptyState,
+  type GameState,
+  IllegalActionError,
   reduce,
+  SEATS,
   shuffle,
   tileId,
 } from '../src/index.js';

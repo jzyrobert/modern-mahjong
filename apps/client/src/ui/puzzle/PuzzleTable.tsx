@@ -1,11 +1,11 @@
-import { type Tile as MTile, faceKey, tileId } from '@mahjong/game-logic';
+import { faceKey, type Tile as MTile, tileId } from '@mahjong/game-logic';
 import { type ReactNode, useState } from 'react';
-import { Pressable, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { tileName } from '../../i18n/tiles';
-import { TILE_CORNER_RADIUS_RATIO, Tile } from '../Tile';
 import { Pill } from '../menu/MenuButtons';
-import { HOVER_TRANSITION, MENU, TYPE, heading, webStyle } from '../menu/theme';
+import { HOVER_TRANSITION, heading, MENU, TYPE, webStyle } from '../menu/theme';
+import { TILE_CORNER_RADIUS_RATIO, Tile } from '../Tile';
 import { PuzzleBadges, type PuzzleMeta } from './PuzzleBadges';
 import { rackLayout } from './puzzleLayout';
 

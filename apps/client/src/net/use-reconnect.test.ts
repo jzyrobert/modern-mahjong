@@ -1,5 +1,5 @@
 import { DEFAULT_RULES, emptyState } from '@mahjong/game-logic';
-import { type ReactElement, act, createElement } from 'react';
+import { act, createElement, type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useGame } from '../state/game';
 import type { JoinInfo } from './join-info';

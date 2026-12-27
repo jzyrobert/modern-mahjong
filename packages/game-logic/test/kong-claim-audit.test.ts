@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_RULES,
-  type GameState,
-  IllegalActionError,
-  type Tile,
   assertTileConservation,
   buildWall,
+  DEFAULT_RULES,
   emptyState,
+  type GameState,
+  IllegalActionError,
   legalClaimsFor,
   reduce,
   sameFace,
   soloRulesFrom,
+  type Tile,
 } from '../src/index.js';
 
 const s = (

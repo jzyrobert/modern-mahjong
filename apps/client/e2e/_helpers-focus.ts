@@ -1,4 +1,4 @@
-import { type Page, expect } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 
 /** Whether the focused element draws a focus ring. */
 export function focusRingShown(page: Page): Promise<boolean> {

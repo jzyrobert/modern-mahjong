@@ -2,7 +2,7 @@ import { SEATS } from '@mahjong/game-logic';
 import type { BotKind } from '@mahjong/protocol';
 import * as Clipboard from 'expo-clipboard';
 import { useEffect, useState } from 'react';
-import { Pressable, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import type { LobbyState } from '../../state/game';
 import { COLORS as SHARED_COLORS, SUCCESS_PILL } from '../colors';

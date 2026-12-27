@@ -1,24 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_RULES,
-  type GameState,
-  type Meld,
-  type RuleConfig,
-  type Seat,
-  type Tile,
-  WINDS,
   declareWin,
   decomposeWinningHand,
   emptyState,
   faceKey,
   findScoringRule,
   formatHandNotation,
+  type GameState,
   getRulePreset,
+  type Meld,
   parseHandNotation,
+  type RuleConfig,
+  type Seat,
   scoreHand,
   seatWindFor,
+  type Tile,
   tileFromId,
   tileLabel,
+  WINDS,
 } from '../src/index.js';
 import { mulberry32 } from '../src/rng.js';
 

@@ -1,39 +1,35 @@
-import { type ClaimAnalysis, analyzeClaimDecision } from './analysis.js';
+import { analyzeClaimDecision, type ClaimAnalysis } from './analysis.js';
 import { canScoredHu, legalClaimsFor } from './claims.js';
 import type { Meld } from './hand.js';
 import { rankDiscards, ukeire } from './heuristic.js';
-import { type PuzzleDifficulty, generateTacticalPuzzle } from './puzzle.js';
+import { generateTacticalPuzzle, type PuzzleDifficulty } from './puzzle.js';
 import { mulberry32 } from './rng.js';
-import { type WaitShapeInfo, classifyWaitShape } from './scoring-tenpai.js';
+import { classifyWaitShape, type WaitShapeInfo } from './scoring-tenpai.js';
 import { sevenPairsShanten, shanten } from './shanten.js';
 import {
   type Claim,
   DEFAULT_RULES,
+  emptyState,
   type GameState,
   type RuleConfig,
   type Seat,
-  emptyState,
 } from './state.js';
 import {
+  buildWall,
   DRAGONS,
+  faceKey,
   HONORS,
   type Honor,
   SUITS,
   type Suit,
-  type Tile,
-  buildWall,
-  faceKey,
   sameFace,
   sortHand,
+  type Tile,
   tileLabel,
 } from './tiles.js';
 
 export type DrillCategoryId =
-  | 'wait-reading'
-  | 'flush-building'
-  | 'yakuhai-timing'
-  | 'seven-pairs'
-  | 'defense-folding';
+  'wait-reading' | 'flush-building' | 'yakuhai-timing' | 'seven-pairs' | 'defense-folding';
 
 export interface DrillCategoryMeta {
   id: DrillCategoryId;

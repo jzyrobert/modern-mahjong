@@ -1,20 +1,20 @@
 import {
-  type GameState,
-  type Seat,
   classifyWaitShape,
   faceKey,
+  type GameState,
   gradeTenpaiHand,
+  type Seat,
   specialShapeOptionsFromRules,
   tenpaiWaitBreakdown,
 } from '@mahjong/game-logic';
 import { useMemo } from 'react';
-import { Text, View, useWindowDimensions } from 'react-native';
+import { Text, useWindowDimensions, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { patternName } from '../../i18n/patterns';
 import { tileCode } from '../../i18n/tiles';
 import { Modal } from '../Modal';
-import { Tile } from '../Tile';
 import { MENU, TYPE } from '../menu/theme';
+import { Tile } from '../Tile';
 import { SheetBody } from './SheetBody';
 import { isWideSheetViewport } from './sheetLayout';
 import { GLASS_SHEET } from './sheetTheme';
@@ -227,6 +227,7 @@ export function TenpaiPreview({ open, onClose, state, seat }: TenpaiPreviewProps
                     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 2 }}>
                       {entry.tsumoEntries.map((f, i) => (
                         <View
+                          // biome-ignore lint/suspicious/noArrayIndexKey: scoring entries can repeat a pattern name
                           key={`${f.name}-${i}`}
                           style={{
                             paddingHorizontal: 6,

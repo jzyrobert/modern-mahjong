@@ -1,12 +1,12 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { STEPS } from '../learn/course';
 import { formatLearnCtaContext } from '../learn/courseFinishHelpers';
 import { useCourseProgress } from '../learn/progress';
-import { GlassButton, GoldButton } from './MenuButtons';
 import { TutorialIcon } from './icons';
+import { GlassButton, GoldButton } from './MenuButtons';
 import { CONTROL_WEIGHT, HOVER_TRANSITION, MENU, TYPE } from './theme';
 import { useMenuOccluder } from './useMenuOccluder';
 

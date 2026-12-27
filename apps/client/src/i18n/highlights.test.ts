@@ -1,7 +1,7 @@
 import type { MatchHighlightFacts, Seat, Tile } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
 import { highlightText, markerText, momentText } from './highlights';
-import { type Locale, claimTermsFor } from './index';
+import { claimTermsFor, type Locale } from './index';
 
 const NAMES = ['甲', '乙', '丙', '丁'];
 const say = (facts: MatchHighlightFacts, locale: Locale) =>

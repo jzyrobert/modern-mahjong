@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
-  TOTAL_TILES,
   buildWall,
   faceKey,
   mulberry32,
   rollDice,
   shuffle,
+  TOTAL_TILES,
   tileId,
 } from '../src/index.js';
 

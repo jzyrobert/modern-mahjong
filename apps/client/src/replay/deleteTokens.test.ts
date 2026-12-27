@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
-  MAX_REPLAY_DELETE_TOKENS,
-  type StorageLike,
   getReplayDeleteCopy,
   getReplayDeleteToken,
   listReplayDeleteTokens,
+  MAX_REPLAY_DELETE_TOKENS,
   removeReplayDeleteToken,
+  type StorageLike,
   saveReplayDeleteToken,
 } from './deleteTokens';
 

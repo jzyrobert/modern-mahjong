@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { FELT_HALF, RAIL_H, RAIL_WIDTH } from './layout';
-import { RAIL_SKIRT, buildRailGeometry, railProfile } from './rail';
+import { buildRailGeometry, RAIL_SKIRT, railProfile } from './rail';
 
 describe('mitred rail', () => {
   test('the profile runs from the felt edge to the outer skirt with a chamfered top', () => {

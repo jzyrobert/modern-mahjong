@@ -1,11 +1,11 @@
 import type { Event as EngineEvent, Seat, Wind } from '@mahjong/game-logic';
-import type { ReactNode } from 'react';
 import type React from 'react';
+import type { ReactNode } from 'react';
 import { Pressable, ScrollView, Text, View, type ViewStyle } from 'react-native';
 import { useI18n } from '../../i18n';
-import { HOVER_TRANSITION, MENU, TYPE, glass } from '../menu/theme';
+import { glass, HOVER_TRANSITION, MENU, TYPE } from '../menu/theme';
 import { WIND_GLYPH } from '../winds';
-import { type EventKindBucket, describeEvent, eventKind } from './events';
+import { describeEvent, type EventKindBucket, eventKind } from './events';
 
 /**
  * Glass HUD parts for the 3D replay player. RN primitives styled with

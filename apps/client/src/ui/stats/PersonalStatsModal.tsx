@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Pressable, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { patternName } from '../../i18n/patterns';
 import { usePersonalStats } from '../../state/personal-stats';
@@ -7,17 +7,17 @@ import { Modal } from '../Modal';
 import { SheetBody } from '../match/SheetBody';
 import { isWideSheetViewport } from '../match/sheetLayout';
 import { GLASS_SHEET } from '../match/sheetTheme';
-import { DangerButton, GlassButton } from '../menu/MenuButtons';
 import { CheckIcon } from '../menu/icons';
+import { DangerButton, GlassButton } from '../menu/MenuButtons';
 import { MENU, TYPE } from '../menu/theme';
 import { resolveScoreRuleTooltip } from '../scoreRuleTooltip';
 import {
-  type YakuMasteryStatusFilter,
-  type YakuTierFilter,
   buildYakuMasterySummary,
   computeOutcomeDistribution,
   filterYakuMasteryEntries,
   getPersonalStatsCopy,
+  type YakuMasteryStatusFilter,
+  type YakuTierFilter,
 } from './personalStatsHelpers';
 
 interface PersonalStatsModalProps {

@@ -1,5 +1,5 @@
-import type { TargetRect } from './TargetRegistry';
 import { TIGHT_ROOM } from './bodyCap';
+import type { TargetRect } from './TargetRegistry';
 
 /**
  * Pure caption-placement math for `<TutorialOverlay>`. Kept free of

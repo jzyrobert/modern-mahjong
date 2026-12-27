@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-import { type ReactNode, act } from 'react';
+import { act, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { TargetRect } from './TargetRegistry';
 import { bodyCap, chooseFrame, fitBody } from './bodyCap';
 import { TARGET_ATTR } from './chromeRects';
-import { type HaloRect, centredRoom, placeCaption } from './placement';
-import { type TutorialSessionRef, nextTutorialSessionId } from './session';
-import { SCANS_TRACKED, nextChromeScanCount, useChromeRects } from './useChromeRects';
+import { centredRoom, type HaloRect, placeCaption } from './placement';
+import { nextTutorialSessionId, type TutorialSessionRef } from './session';
+import type { TargetRect } from './TargetRegistry';
+import { nextChromeScanCount, SCANS_TRACKED, useChromeRects } from './useChromeRects';
 import { useSettledRect } from './useTargetTracking';
 
 interface DomRoot {

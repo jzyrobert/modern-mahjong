@@ -1,7 +1,7 @@
 import { botDisplayName } from '@mahjong/protocol';
 import type { BrowserContext } from '@playwright/test';
 import { expect, test } from './_helpers';
-import { type TestServerHandle, startTestServer } from './test-server/server.js';
+import { startTestServer, type TestServerHandle } from './test-server/server.js';
 
 /**
  * Online lobby host controls: with the all-seats-filled gate on

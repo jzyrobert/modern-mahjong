@@ -2,13 +2,13 @@ import { type Event, IllegalActionError } from './actions-types.js';
 import { rollDice, shuffle } from './rng.js';
 import type { DiePair, GameState, OpeningRolls, RuleConfig, Seat, Wind } from './state.js';
 import {
-  DEFAULT_RULES,
-  FAAN_OPTIONS,
-  SEATS,
   computeTurnDeadline,
+  DEFAULT_RULES,
   emptyState,
+  FAAN_OPTIONS,
   nextRoundState,
   nextWind,
+  SEATS,
 } from './state.js';
 import type { Tile } from './tiles.js';
 import { buildWall } from './tiles.js';

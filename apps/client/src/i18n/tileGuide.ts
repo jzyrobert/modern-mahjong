@@ -1,9 +1,9 @@
 import type { Honor, SuitRank } from '@mahjong/game-logic';
 import {
-  FAMILIES,
-  type Face,
   faceHint as englishHint,
   faceName as englishName,
+  FAMILIES,
+  type Face,
   faceTile,
 } from '../ui/learn/faces';
 import type { Locale } from './index';

@@ -6,29 +6,29 @@ import {
   Pressable,
   ScrollView,
   Text,
-  View,
   useWindowDimensions,
+  View,
 } from 'react-native';
 import { useI18n } from '../../i18n';
 import { resolveServerHost } from '../../net/server-host';
 import { parseShareParam, triggerRawReplayDownload } from '../../replay/cloud';
 import { usePlayback } from '../../replay/playback';
 import { useGame } from '../../state/game';
-import { Hand } from '../Hand';
-import { Tile } from '../Tile';
 import { PULSE_TEMPO, usePulse } from '../animations';
 import { CAPTION_ON_FELT, COLORS, PANEL_ON_FELT, SUCCESS_PILL } from '../colors';
+import { Hand } from '../Hand';
 import { MeldStrip } from '../match/MeldStrip';
 import { type Position, SEAT_COLOR } from '../match/seatColor';
 import { FELT_SKINS } from '../match/skins';
+import { Tile } from '../Tile';
 import { WIND_GLYPH } from '../winds';
+import { useChapters, useHandNumber } from './chapters';
+import { describeEvent, EVENT_BORDER, eventKind, playerName } from './events';
 import { GlassReplayPlayer, type ReplayPlayerActions } from './GlassReplayPlayer';
 import { ReplayAnalysisPanel } from './ReplayAnalysisPanel';
 import { ReplayAnnouncer } from './ReplayAnnouncer';
 import { ReplayDangerCard } from './ReplayDangerCard';
 import { Scrubber } from './Scrubber';
-import { useChapters, useHandNumber } from './chapters';
-import { EVENT_BORDER, describeEvent, eventKind, playerName } from './events';
 import { positionMapFor, povSeat } from './seats';
 import { useDecisions } from './useDecisions';
 import { useReplayKeys } from './useReplayKeys';
@@ -637,6 +637,7 @@ function OppSeatCard({
           }}
         >
           {tiles.map((t, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: hidden replay tiles can share placeholder ids
             <Tile key={`${tileId(t)}-${i}`} tile={t} width={handTile.w} height={handTile.h} />
           ))}
         </View>
@@ -826,6 +827,7 @@ function MiniOppPill({
           }}
         >
           {tiles.map((t, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: hidden replay tiles can share placeholder ids
             <Tile key={`${tileId(t)}-${i}`} tile={t} width={10} height={14} />
           ))}
         </View>
@@ -916,6 +918,7 @@ function DiscardWell({
           const id = tileId(entry.tile);
           const isLast = id === lastId;
           return (
+            // biome-ignore lint/suspicious/noArrayIndexKey: discard order is append-only per hand
             <View key={`${i}-${id}`} style={{ alignItems: 'center', gap: 2 }}>
               <View
                 style={{

@@ -3,8 +3,8 @@ import { Text, View } from 'react-native';
 import { type I18n, useI18n } from '../../i18n';
 import { TILE_GUIDE } from '../../i18n/tileGuide';
 import { useLessonText } from '../../i18n/tutorial';
+import { glass, MENU, TYPE } from '../menu/theme';
 import { Tile } from '../Tile';
-import { MENU, TYPE, glass } from '../menu/theme';
 import type { CourseStep } from './course';
 import { type Face, faceTile } from './faces';
 
@@ -133,6 +133,7 @@ export function CourseDiagram({ step, isDesktop, isLandscape, viewportWidth }: C
         >
           {step.groups.map((group, groupIdx) => (
             <View
+              // biome-ignore lint/suspicious/noArrayIndexKey: static diagram groups in fixed lesson order
               key={`${step.id}-group-${groupIdx}`}
               style={{
                 alignItems: 'center',
@@ -142,6 +143,7 @@ export function CourseDiagram({ step, isDesktop, isLandscape, viewportWidth }: C
               <View style={{ flexDirection: 'row', gap: 2 }}>
                 {group.map((face, faceIdx) => (
                   <Tile
+                    // biome-ignore lint/suspicious/noArrayIndexKey: static diagram tiles can repeat the same face
                     key={`${step.id}-g${groupIdx}-f${faceIdx}-${face}`}
                     tile={faceTile(face)}
                     width={tileW}
@@ -229,6 +231,7 @@ export function CourseDiagram({ step, isDesktop, isLandscape, viewportWidth }: C
     >
       {step.groups.map((group, groupIdx) => (
         <View
+          // biome-ignore lint/suspicious/noArrayIndexKey: static diagram groups in fixed lesson order
           key={`${step.id}-group-${groupIdx}`}
           style={{
             width: '100%',
@@ -240,6 +243,7 @@ export function CourseDiagram({ step, isDesktop, isLandscape, viewportWidth }: C
         >
           {group.map((face, faceIdx) => (
             <View
+              // biome-ignore lint/suspicious/noArrayIndexKey: static diagram tiles can repeat the same face
               key={`${step.id}-g${groupIdx}-f${faceIdx}-${face}`}
               style={{
                 alignItems: 'center',

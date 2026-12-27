@@ -6,10 +6,10 @@ import { usePlayback } from '../../replay/playback';
 import type { ReplayFrame } from '../../replay/types';
 import { useHandNumber } from './chapters';
 import {
-  QUICKLY_GRADED,
-  type ScaledHeatmapMarker,
   buildScaledHeatmap,
   mistakesAround,
+  QUICKLY_GRADED,
+  type ScaledHeatmapMarker,
 } from './heatmapHelpers';
 import { povSeat } from './seats';
 

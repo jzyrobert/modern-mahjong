@@ -1,4 +1,4 @@
-import { TOTAL_TILES, type Tile, tileId } from '@mahjong/game-logic';
+import { type Tile, TOTAL_TILES, tileId } from '@mahjong/game-logic';
 import {
   Color,
   DynamicDrawUsage,
@@ -13,7 +13,7 @@ import {
 import type { TileBackSkin } from '../../state/game';
 import { BACK_CELL, buildFaceAtlas, cellIndexFor, cellOffset } from './faceAtlas';
 import { tileGeometry } from './geometry';
-import { type TileMaterialUniforms, createTileMaterial, setTileBackSkin } from './materials';
+import { createTileMaterial, setTileBackSkin, type TileMaterialUniforms } from './materials';
 
 /**
  * One InstancedMesh holding every physical tile (136 instances, keyed

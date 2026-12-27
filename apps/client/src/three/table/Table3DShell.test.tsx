@@ -1,13 +1,13 @@
-import { type GameState, type Tile, emptyState, startHand, tileId } from '@mahjong/game-logic';
-import { type ReactNode, act, createElement, useEffect } from 'react';
+import { emptyState, type GameState, startHand, type Tile, tileId } from '@mahjong/game-logic';
+import { act, createElement, type ReactNode, useEffect } from 'react';
 import { Matrix4 } from 'three';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { useGame } from '../../state/game';
 import type { SceneContext, SceneHandle, SceneHostProps } from '../core/SceneHost';
-import { Table3DShell, type Table3DShellProps } from './Table3DShell';
-import type { TableScene } from './TableScene';
 import type { Layout } from './layout';
 import type { ScreenRect } from './picking';
+import { Table3DShell, type Table3DShellProps } from './Table3DShell';
+import type { TableScene } from './TableScene';
 
 const windowDims = { width: 1280, height: 720 };
 const safeAreaInsets = { top: 0, right: 0, bottom: 0, left: 0 };

@@ -1,6 +1,6 @@
 import { EXTENDED_YAKU_RULE_NAMES } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
-import { SCORING_CATEGORY_ORDER, filterScoringRulesByCategory } from './scoringRulesFilter';
+import { filterScoringRulesByCategory, SCORING_CATEGORY_ORDER } from './scoringRulesFilter';
 
 describe('scoringRulesFilter', () => {
   it('returns all 5 categories sorted by ascending faan when query is empty', () => {

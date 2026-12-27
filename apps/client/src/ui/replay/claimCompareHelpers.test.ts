@@ -1,13 +1,13 @@
 import {
+  analyzeHandTrajectory,
   type Claim,
   type ClaimComparisonReport,
   DEFAULT_RULES,
-  type GameState,
-  type ReplayFrameLike,
-  analyzeHandTrajectory,
   emptyState,
+  type GameState,
   generateTacticalPuzzle,
   parseHandNotation,
+  type ReplayFrameLike,
 } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
 import { getMessages } from '../../i18n';

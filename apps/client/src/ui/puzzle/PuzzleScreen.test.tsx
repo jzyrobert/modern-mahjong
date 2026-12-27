@@ -1,19 +1,19 @@
 import { faceKey, generateCategoryDrill, generateTacticalPuzzle } from '@mahjong/game-logic';
-import { type ReactNode, act } from 'react';
+import { act, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { tileName } from '../../i18n/tiles';
 import { useGame } from '../../state/game';
 import {
-  EMPTY_PUZZLE_STREAK,
   drillSolvedCount,
+  EMPTY_PUZZLE_STREAK,
   todayDateKey,
   usePuzzleStreak,
 } from '../../state/puzzle-streak';
 import { DailyResults } from './DailyResults';
+import { drillSeedKey } from './drillHelpers';
 import { PuzzleResult } from './PuzzleResult';
 import { PuzzleScreen, usePuzzleDate } from './PuzzleScreen';
-import { drillSeedKey } from './drillHelpers';
 
 const mockClipboard = vi.hoisted(() => ({
   setStringAsync: vi.fn(),

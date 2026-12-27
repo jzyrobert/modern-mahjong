@@ -1,5 +1,5 @@
 import type { GameState, Meld, Seat, Tile } from '@mahjong/game-logic';
-import { TOTAL_TILES, acrossSeat, nextSeat, prevSeat, tileId } from '@mahjong/game-logic';
+import { acrossSeat, nextSeat, prevSeat, TOTAL_TILES, tileId } from '@mahjong/game-logic';
 import { manualOrderHand, orderHand } from '../../ui/handSort';
 import type { SortMode } from '../../ui/match/SortPicker';
 import { TILE_D, TILE_H, TILE_W } from '../tiles/dimensions';

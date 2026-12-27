@@ -11,9 +11,6 @@ import { useRecorder } from '../replay/recorder';
 import { nameForSeat, useGame } from '../state/game';
 import { useTutorial } from '../state/tutorial';
 import { randomSeed } from '../util';
-import { RulePanel } from './RulePanel';
-import { ScoringBreakdownModal } from './ScoringBreakdownModal';
-import { Tile } from './Tile';
 import { GhostButton, PrimaryButton } from './buttons';
 import { buildCalculatorPathFromState } from './calculator/calculatorHelpers';
 import { COLORS } from './colors';
@@ -21,7 +18,10 @@ import { MatchSummaryModal } from './match/MatchSummaryModal';
 import { MeldStrip } from './match/MeldStrip';
 import { webStyle } from './menu/theme';
 import { focusPanel } from './modalFocus';
+import { RulePanel } from './RulePanel';
 import { groupWinningConcealedTiles } from './resultGrouping';
+import { ScoringBreakdownModal } from './ScoringBreakdownModal';
+import { Tile } from './Tile';
 import { DISMISS_MS } from './timing';
 
 interface ResultPanelProps {

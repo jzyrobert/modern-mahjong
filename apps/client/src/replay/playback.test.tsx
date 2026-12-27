@@ -1,4 +1,4 @@
-import { type ReactElement, act } from 'react';
+import { act, type ReactElement } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Locale } from '../i18n';
 import { useGame } from '../state/game';

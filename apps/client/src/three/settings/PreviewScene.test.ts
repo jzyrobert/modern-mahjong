@@ -1,9 +1,9 @@
-import { Scene, Texture, type WebGLRenderTarget, type WebGLRenderer } from 'three';
+import { Scene, Texture, type WebGLRenderer, type WebGLRenderTarget } from 'three';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import type { SceneContext } from '../core/SceneHost';
 import { CameraRig } from '../core/camera';
 import type { Loop } from '../core/loop';
 import { QUALITY_PROFILES } from '../core/quality';
+import type { SceneContext } from '../core/SceneHost';
 import { PreviewScene } from './PreviewScene';
 import { PREVIEW_CAMERA } from './previewConfig';
 

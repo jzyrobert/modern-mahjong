@@ -1,13 +1,13 @@
-import { type GameState, type HandResult, emptyState } from '@mahjong/game-logic';
+import { emptyState, type GameState, type HandResult } from '@mahjong/game-logic';
 import * as matchSession from '@mahjong/match-session';
 import { emptyMatchStats } from '@mahjong/match-session';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { safeStorage } from '../safeStorage';
 import {
-  type SoloSnapshot,
   clearSoloSnapshot,
   readSoloSnapshot,
   readUnfinishedSolo,
+  type SoloSnapshot,
   saveSoloSnapshot,
   subscribeSoloSnapshot,
 } from './solo-persist';

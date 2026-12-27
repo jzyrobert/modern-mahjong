@@ -2,8 +2,8 @@ import {
   type GameState,
   SEATS,
   type Seat,
-  TOTAL_TILES,
   type Tile,
+  TOTAL_TILES,
   tileFromId,
   tileId,
 } from '@mahjong/game-logic';

@@ -1,4 +1,4 @@
-import { type GameState, type Seat, emptyState, startHand, tileId } from '@mahjong/game-logic';
+import { emptyState, type GameState, type Seat, startHand, tileId } from '@mahjong/game-logic';
 import { Quaternion, Vector3 } from 'three';
 import { describe, expect, test } from 'vitest';
 import { TILE_D, TILE_H, TILE_W } from '../tiles/geometry';
@@ -6,18 +6,18 @@ import {
   Choreographer,
   DISCARD_TURN_BY,
   DRAW_TURN_FROM,
-  SHADOW_CAST_FLOOR,
-  SINK_DEPTH,
-  VANISH_MS,
   dispenseDelay,
   flightFor,
   looksFreshlyDealt,
   orientedBoxTop,
   rotationProgress,
+  SHADOW_CAST_FLOOR,
+  SINK_DEPTH,
   sinkCastsShadow,
   slotQuaternion,
+  VANISH_MS,
 } from './choreography';
-import { type TileSlot, computeLayout, fullWallLayout } from './layout';
+import { computeLayout, fullWallLayout, type TileSlot } from './layout';
 
 function dealt(seed = 5, dealer: Seat = 0): GameState {
   return startHand(emptyState(), seed, dealer).state;

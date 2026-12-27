@@ -1,20 +1,20 @@
 import {
   type Action,
   type Claim,
-  type GameState,
-  IllegalActionError,
   canScoredHu,
   chiOptions,
+  type GameState,
+  IllegalActionError,
   legalClaimsFor,
   reduce,
   sameFace,
   tileId,
 } from '@mahjong/game-logic';
-import { type ReactElement, act, createElement } from 'react';
+import { act, createElement, type ReactElement } from 'react';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { TransportProvider, useTransport } from '../../../net/transport-context';
 import { useGame } from '../../../state/game';
-import { LESSONS, LESSON_ORDER, activeStepOf, useTutorial } from '../../../state/tutorial';
+import { activeStepOf, LESSON_ORDER, LESSONS, useTutorial } from '../../../state/tutorial';
 import type { TutorialTargetId } from '../types';
 import { useTutorialController } from '../useTutorialController';
 

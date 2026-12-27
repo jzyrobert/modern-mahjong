@@ -1,12 +1,12 @@
-import { type GameState, emptyState } from '@mahjong/game-logic';
+import { emptyState, type GameState } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
 import {
-  SPECTATOR_DVR_MAX_FRAMES,
   activeDvrFrame,
   createSpectatorDvr,
   extractRecentFramesFromMessage,
   jumpToLive,
   pushLiveFrame,
+  SPECTATOR_DVR_MAX_FRAMES,
   stepBackward,
   stepForward,
 } from './spectatorDvr';

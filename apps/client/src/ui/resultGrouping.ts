@@ -1,10 +1,10 @@
 import {
+  decomposeWinningHand,
   type Meld,
   type RuleConfig,
+  sortHand,
   type Tile,
   type WinContext,
-  decomposeWinningHand,
-  sortHand,
 } from '@mahjong/game-logic';
 
 export interface GroupedConcealedCluster {

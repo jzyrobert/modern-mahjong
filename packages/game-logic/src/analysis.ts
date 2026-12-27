@@ -1,13 +1,13 @@
 import type { Event } from './actions-types.js';
 import { canScoredHu, chiOptions, legalClaimsFor } from './claims.js';
-import { type TenpaiGrade, type TenpaiQualityGrade, gradeTenpaiHand } from './coaching.js';
+import { gradeTenpaiHand, type TenpaiGrade, type TenpaiQualityGrade } from './coaching.js';
 import {
-  type FrameDangerSummary,
-  type TileDangerAssessment,
   createDangerEvaluationCache,
   dangerContextFromState,
   evaluateTileDangerWithCache,
+  type FrameDangerSummary,
   summarizeFrameDanger,
+  type TileDangerAssessment,
 } from './danger.js';
 import { type Meld, removeFirstFace } from './hand.js';
 import {
@@ -21,10 +21,10 @@ import {
 } from './heuristic.js';
 import { claimAnswerBetween, recordedSeats } from './replay-frames.js';
 import {
-  type WaitShapeInfo,
-  type WaitShapeKind,
   classifyWaitShape,
   tenpaiWaitBreakdown,
+  type WaitShapeInfo,
+  type WaitShapeKind,
 } from './scoring-tenpai.js';
 import { isWinning, shanten, specialShapeOptionsFromRules } from './shanten.js';
 import {
@@ -36,7 +36,7 @@ import {
   type Seat,
   seatWindFor,
 } from './state.js';
-import { type Suit, type Tile, faceKey, sameFace, sortHand, tileId, tileLabel } from './tiles.js';
+import { faceKey, type Suit, sameFace, sortHand, type Tile, tileId, tileLabel } from './tiles.js';
 
 export type DecisionGrade = 'optimal' | 'good' | 'inaccuracy' | 'mistake';
 

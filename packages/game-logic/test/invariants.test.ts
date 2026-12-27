@@ -6,17 +6,17 @@ import {
   type GameState,
   IllegalActionError,
   type RuleConfig,
+  reduce,
   SEATS,
   type Tile,
-  reduce,
 } from '../src/index.js';
 import { mulberry32 } from '../src/rng.js';
 import {
-  MAX_STEPS,
-  SOLO_RULES,
   checkInvariants,
   legalActions,
+  MAX_STEPS,
   pickAction,
+  SOLO_RULES,
   snapshotEqual,
   startDriver,
 } from './invariants-driver.js';

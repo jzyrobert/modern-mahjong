@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   EXAMPLE_TILE_GAP,
+  exampleTileWidth,
+  isWideSheetViewport,
   SHEET_CUE_SLACK_PX,
   SHEET_CUE_STRIP_ALPHA,
   SHEET_CUE_STRIP_PX,
   SHEET_FADE_PX,
   SHEET_MAX_FRAC,
   SHEET_PHONE_MAX_FRAC,
-  exampleTileWidth,
-  isWideSheetViewport,
   sheetCueAlphaAt,
   sheetCueGradient,
   sheetMaxHeightFrac,

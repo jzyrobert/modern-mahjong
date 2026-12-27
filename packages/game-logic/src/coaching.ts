@@ -2,11 +2,11 @@ import { analyzeDiscardDecision } from './analysis.js';
 import { type Meld, removeFirstFace } from './hand.js';
 import { ALL_FACES, isYakuhaiFace, ukeire, waitTiles } from './heuristic.js';
 import {
-  type TenpaiWaitEntry,
-  type WaitShapeInfo,
   classifyWaitShape,
   scoreHand,
+  type TenpaiWaitEntry,
   tenpaiWaitBreakdown,
+  type WaitShapeInfo,
 } from './scoring.js';
 import {
   isWinning,
@@ -17,23 +17,23 @@ import {
 } from './shanten.js';
 import {
   DEFAULT_RULES,
+  emptyState,
   type GameState,
   type RuleConfig,
   SEATS,
   type Seat,
-  emptyState,
   seatWindFor,
 } from './state.js';
 import {
   DRAGONS,
+  faceKey,
+  isTerminalOrHonor,
   SUITS,
   type Suit,
   type Tile,
+  tileLabel,
   WINDS,
   type Wind,
-  faceKey,
-  isTerminalOrHonor,
-  tileLabel,
 } from './tiles.js';
 
 export type CoachingHintKind = 'tsumo' | 'tenpai' | 'discard' | 'wait';

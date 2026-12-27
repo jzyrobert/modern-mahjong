@@ -291,7 +291,10 @@ export function MenuTextField({
 export function Pill({
   children,
   tone = 'neutral',
-}: { children: ReactNode; tone?: 'neutral' | 'gold' | 'success' | 'red' }) {
+}: {
+  children: ReactNode;
+  tone?: 'neutral' | 'gold' | 'success' | 'red';
+}) {
   const bg =
     tone === 'gold'
       ? MENU.goldTint

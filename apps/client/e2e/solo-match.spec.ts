@@ -1,4 +1,4 @@
-import { type GameState, emptyState, soloRulesFrom } from '@mahjong/game-logic';
+import { emptyState, type GameState, soloRulesFrom } from '@mahjong/game-logic';
 import type { Page } from '@playwright/test';
 import { expect, test, waitForUserDrawCue } from './_helpers';
 

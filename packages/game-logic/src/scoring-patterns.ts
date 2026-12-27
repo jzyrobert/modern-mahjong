@@ -1,7 +1,7 @@
 import type { Meld } from './hand.js';
 import type { RuleConfig } from './state.js';
-import { DRAGONS, HONORS, RANKS, SUITS, faceKey, isTerminalOrHonor, sameFace } from './tiles.js';
 import type { Honor, Tile, Wind } from './tiles.js';
+import { DRAGONS, faceKey, HONORS, isTerminalOrHonor, RANKS, SUITS, sameFace } from './tiles.js';
 
 /** Return the first `n` same-face tiles matching `pred`, or [] if not enough exist. */
 export function findN(tiles: readonly Tile[], pred: (t: Tile) => boolean, n: number): Tile[] {

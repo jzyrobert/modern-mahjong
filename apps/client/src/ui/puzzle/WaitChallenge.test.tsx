@@ -1,5 +1,5 @@
 import { faceKey, generateTacticalPuzzle } from '@mahjong/game-logic';
-import { type ReactNode, act } from 'react';
+import { act, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { tileName } from '../../i18n/tiles';
 import { useGame } from '../../state/game';

@@ -1,17 +1,17 @@
-import { type GameState, buildWall, emptyState } from '@mahjong/game-logic';
+import { buildWall, emptyState, type GameState } from '@mahjong/game-logic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useGame } from '../../../state/game';
-import { type SceneContext, type SceneHandle, SceneHost } from '../../core/SceneHost';
 import type { CameraPreset } from '../../core/camera';
+import { type SceneContext, type SceneHandle, SceneHost } from '../../core/SceneHost';
 import { TILE_H } from '../../tiles/geometry';
-import {
-  TABLE_POOL_KEY,
-  type TableScene,
-  acquireTableScene,
-  releaseTableScene,
-} from '../TableScene';
 import { portraitCameraAnchored, projectPreset } from '../cameraPresets';
 import { FELT_HALF, RAIL_H, RAIL_WIDTH, WALL_D } from '../layout';
+import {
+  acquireTableScene,
+  releaseTableScene,
+  TABLE_POOL_KEY,
+  type TableScene,
+} from '../TableScene';
 
 /**
  * The waiting room's scene: the match table itself, walls built and

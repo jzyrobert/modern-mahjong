@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { Platform, Text, TextInput, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { TouchTarget } from '../TouchTarget';
-import { MENU, TYPE, glass, heading } from './theme';
+import { glass, heading, MENU, TYPE } from './theme';
 import { useMenuOccluder } from './useMenuOccluder';
 
 /**

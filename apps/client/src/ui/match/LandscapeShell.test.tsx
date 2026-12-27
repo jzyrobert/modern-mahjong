@@ -1,5 +1,5 @@
-import { type GameState, type Tile, emptyState } from '@mahjong/game-logic';
-import { type ReactNode, act } from 'react';
+import { emptyState, type GameState, type Tile } from '@mahjong/game-logic';
+import { act, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useGame } from '../../state/game';
 import { LandscapeShell } from './LandscapeShell';

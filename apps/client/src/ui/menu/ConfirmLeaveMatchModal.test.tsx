@@ -71,6 +71,7 @@ vi.mock('react-native', async () => {
       },
       ref: Ref<HTMLDivElement>,
     ) => (
+      // biome-ignore lint/a11y/noStaticElementInteractions: jsdom mock for React Native Pressable with dynamic accessibilityRole
       <div
         ref={ref}
         role={accessibilityRole}

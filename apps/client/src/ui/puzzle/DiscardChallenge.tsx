@@ -6,17 +6,17 @@ import {
   tileId,
 } from '@mahjong/game-logic';
 import { useState } from 'react';
-import { Text, View, useWindowDimensions } from 'react-native';
+import { Text, useWindowDimensions, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { tileCode } from '../../i18n/tiles';
-import { Tile } from '../Tile';
 import { buildCalculatorPathFromHand, formatCalculatorWind } from '../calculator/calculatorHelpers';
 import { MENU, TYPE } from '../menu/theme';
 import { DiscardComparisonCard } from '../replay/DiscardComparisonCard';
 import { buildPuzzleDiscardComparison } from '../replay/discardCompareHelpers';
+import { Tile } from '../Tile';
+import { formatDrillCategory } from './drillHelpers';
 import { type ChallengeActions, PuzzleResult } from './PuzzleResult';
 import { PuzzleTable, TileRack } from './PuzzleTable';
-import { formatDrillCategory } from './drillHelpers';
 
 export function DiscardChallenge({
   puzzle,
@@ -95,6 +95,7 @@ export function DiscardChallenge({
                 style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }}
               >
                 {drill.opponentMelds.map((meld, idx) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: static drill melds can share the same kind
                   <View key={`${meld.kind}-${idx}`} style={{ flexDirection: 'row', gap: 2 }}>
                     {meld.tiles.map((tile) => (
                       <Tile

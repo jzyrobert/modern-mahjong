@@ -10,7 +10,7 @@ vi.mock('expo-clipboard', () => ({
   setStringAsync: (text: string) => setStringAsyncMock(text),
 }));
 
-import { MAX_IMPORT_FRAMES, encodeCloudReplayPayload } from './cloud';
+import { encodeCloudReplayPayload, MAX_IMPORT_FRAMES } from './cloud';
 import { exportRecordToClipboard, tryImportRecord } from './exportImport';
 import { buildReplayFixture } from './fixture';
 import { listHeaders, loadRecord } from './storage';
@@ -150,7 +150,6 @@ describe('tryImportRecord', () => {
 
   it('errors when bookmarks is missing', () => {
     const rec = makeRecord();
-    // biome-ignore lint/performance/noDelete: stripping the optional field for the test fixture
     delete (rec as Partial<ReplayRecord>).bookmarks;
     const json = JSON.stringify({ version: 1, record: rec });
     const result = tryImportRecord(json, 50);

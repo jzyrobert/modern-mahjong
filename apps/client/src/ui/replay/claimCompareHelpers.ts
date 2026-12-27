@@ -1,29 +1,29 @@
 import {
+  analyzeClaimDecision,
   type Claim,
   type ClaimAnalysis,
   type ClaimComparisonReport,
   type ClaimOrPassPuzzle,
   type ClaimOutcomeSnapshot,
-  type GameState,
-  type ReplayFrameLike,
-  type Seat,
-  type TenpaiGrade,
-  type Tile,
-  type TrajectoryClaimDecision,
-  analyzeClaimDecision,
   canScoredHu,
   chiOptions,
   compareClaimDecision,
   emptyState,
+  type GameState,
   legalClaimsFor,
+  type ReplayFrameLike,
+  type Seat,
   sameFace,
+  type TenpaiGrade,
+  type Tile,
+  type TrajectoryClaimDecision,
 } from '@mahjong/game-logic';
 import {
+  claimTermsFor,
+  getMessages,
   type Locale,
   type MessageCatalog,
   type Terminology,
-  claimTermsFor,
-  getMessages,
 } from '../../i18n';
 import type { MatchMessages } from '../../i18n/match';
 import { formatTenpaiGradeLabel } from '../match/tenpaiPreviewHelpers';

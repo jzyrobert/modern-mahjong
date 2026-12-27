@@ -1,10 +1,10 @@
 import {
-  type GameState,
-  type RuleConfig,
   analyzeOpeningHand,
   emptyState,
+  type GameState,
   getTurnCoachingHint,
   parseHandNotation,
+  type RuleConfig,
   reduce,
 } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';

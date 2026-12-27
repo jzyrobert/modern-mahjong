@@ -1,4 +1,4 @@
-import { type Tile, emptyState, reduce, soloRulesFrom } from '@mahjong/game-logic';
+import { emptyState, reduce, soloRulesFrom, type Tile } from '@mahjong/game-logic';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createSoloTransport } from './solo-transport';
 

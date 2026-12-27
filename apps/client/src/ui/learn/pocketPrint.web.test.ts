@@ -1,4 +1,4 @@
-import { type ReactNode, act, createElement } from 'react';
+import { act, createElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { usePocketPrintStyles } from './pocketPrint.web';
 

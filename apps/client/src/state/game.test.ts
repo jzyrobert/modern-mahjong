@@ -10,9 +10,9 @@ import { DEFAULT_RULES, emptyState, tileId } from '@mahjong/game-logic';
 import type { MatchSummary } from '@mahjong/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  type LobbyState,
   defaultTerminologyForLocale,
   isActiveMatchState,
+  type LobbyState,
   loadSettings,
   nameForSeat,
   seatLabel,

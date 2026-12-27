@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   ALL_FACES,
-  type Tile,
   isYakuhaiFace,
   rankDiscards,
   sameFace,
   seatWind,
+  type Tile,
   ukeire,
   waitTiles,
   yakuhaiPairCount,

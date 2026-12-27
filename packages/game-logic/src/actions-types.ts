@@ -9,8 +9,8 @@ import type {
   Wind,
 } from './state.js';
 import { SEATS } from './state.js';
-import { TOTAL_TILES, tileId } from './tiles.js';
 import type { Tile } from './tiles.js';
+import { TOTAL_TILES, tileId } from './tiles.js';
 
 export type Action =
   | {

@@ -1,5 +1,5 @@
 import { expect, legacyInitScript, test } from './_helpers';
-import { type TestServerHandle, startTestServer } from './test-server/server.js';
+import { startTestServer, type TestServerHandle } from './test-server/server.js';
 
 /**
  * One player, two windows. The windows of one browser share the player id, but

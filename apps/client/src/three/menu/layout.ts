@@ -1,8 +1,8 @@
 import {
-  type ViewportClass,
   classifyAspect,
   classifyViewport,
   heroAnchor,
+  type ViewportClass,
 } from '../../ui/menu/heroAnchor';
 import { type HeroBand, heroBox } from '../../ui/menu/heroBand';
 import type { CameraPreset } from '../core/camera';

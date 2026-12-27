@@ -7,9 +7,9 @@ import {
   startDiscovery as lanStartDiscovery,
   stopDiscovery as lanStopDiscovery,
 } from '../native/lan-server';
-import { Modal } from './Modal';
 import { GhostButton, PrimaryButton, TextField } from './buttons';
 import { COLORS } from './colors';
+import { Modal } from './Modal';
 
 interface JoinLanModalProps {
   open: boolean;

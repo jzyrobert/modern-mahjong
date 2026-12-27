@@ -1,21 +1,21 @@
 import {
-  type Event,
-  type GameState,
-  SEATS,
-  type Seat,
   analyzeHandTrajectory,
   analyzeMatchFrames,
   buildDecisionHeatmap,
   compareSeatAccuracy,
   decodeFrameDeltas,
+  type Event,
   encodeFrameDeltas,
+  type GameState,
+  SEATS,
+  type Seat,
   summarizeFrameDanger,
 } from '@mahjong/game-logic';
 import {
+  cloudReplayUploadSchema,
   PROTOCOL_VERSION,
   REPLAY_MAX_BYTES,
   type ServerMessage,
-  cloudReplayUploadSchema,
   serverMessageSchema,
 } from '@mahjong/protocol';
 import { describe, expect, it } from 'vitest';

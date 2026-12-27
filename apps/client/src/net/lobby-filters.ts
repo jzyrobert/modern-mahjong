@@ -1,8 +1,8 @@
 import {
   type LobbyAggregateSummary,
   type LobbySummary,
-  type RuleConfig,
   lobbyAggregateSchema,
+  type RuleConfig,
 } from '@mahjong/protocol';
 import type { I18n } from '../i18n';
 

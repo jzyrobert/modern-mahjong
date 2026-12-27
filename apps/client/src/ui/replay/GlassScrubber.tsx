@@ -4,12 +4,12 @@ import {
   type LayoutChangeEvent,
   Pressable,
   Text,
-  View,
   useWindowDimensions,
+  View,
 } from 'react-native';
 import { useI18n } from '../../i18n';
 import { type PlaybackPov, usePlayback } from '../../replay/playback';
-import { HOVER_TRANSITION, MENU, TYPE, glass } from '../menu/theme';
+import { glass, HOVER_TRANSITION, MENU, TYPE } from '../menu/theme';
 import { SEAT_WIND_GLYPH } from '../winds';
 import { MISTAKE_TEXT } from './analysisHelpers';
 import { type ReplayChapter, shortChapterResult, splitChapterResult } from './chapters';
@@ -25,10 +25,10 @@ import {
   StepForwardIcon,
 } from './icons';
 import {
-  TIMELINE_CARD_BASE,
-  TIMELINE_GAP,
   pressX,
   ratioToX,
+  TIMELINE_CARD_BASE,
+  TIMELINE_GAP,
   timelineSegments,
   xToCursor,
 } from './timeline';

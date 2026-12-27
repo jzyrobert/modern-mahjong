@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
-  type Meld,
-  SUITS,
-  type Tile,
   buildWall,
   evaluateCustomHand,
   faceKey,
   formatHandNotation,
+  type Meld,
   mulberry32,
   normalizeHandNotation,
   parseHandNotation,
+  SUITS,
   sameFace,
   shuffle,
+  type Tile,
   tileId,
 } from '../src/index.js';
 

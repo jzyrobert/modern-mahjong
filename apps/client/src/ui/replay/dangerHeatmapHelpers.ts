@@ -7,11 +7,11 @@ import {
   type OpponentThreatInfo,
   type Seat,
   type Suit,
+  summarizeFrameDanger,
   type ThreatPressureLevel,
   type ThreatSignal,
   type Tile,
   type TileDangerAssessment,
-  summarizeFrameDanger,
 } from '@mahjong/game-logic';
 import type { Locale } from '../../i18n';
 

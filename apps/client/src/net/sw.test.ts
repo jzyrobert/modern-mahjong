@@ -166,7 +166,6 @@ describe('offline service worker (public/sw.js)', () => {
   it('refuses to install a build that is only partly on the server', async () => {
     const worker = startWorker(buildWorker(exported('a')));
     site = exported('a');
-    // biome-ignore lint/performance/noDelete: the server must not know the path at all
     delete site['/_expo/static/js/web/entry-a.js'];
     await expect(worker.install()).rejects.toThrow('entry-a.js is not on the server');
     expect(await caches.keys()).toEqual([]);
@@ -184,7 +183,6 @@ describe('offline service worker (public/sw.js)', () => {
     const [existingKey] = await caches.keys();
     const workerB = startWorker(buildWorker(exported('b')));
     site = exported('b');
-    // biome-ignore lint/performance/noDelete: simulate radio drop / missing chunk for build b
     delete site['/_expo/static/js/web/entry-b.js'];
     await expect(workerB.install()).rejects.toThrow('entry-b.js is not on the server');
     expect(await caches.keys()).toEqual([existingKey]);
@@ -355,7 +353,6 @@ describe('offline service worker (public/sw.js)', () => {
   it('refuses to install when /manifest.webmanifest or an icon is missing on the server', async () => {
     const workerManifest = startWorker(buildWorker(exported('a')));
     site = exported('a');
-    // biome-ignore lint/performance/noDelete: simulate missing manifest on server
     delete site['/manifest.webmanifest'];
     await expect(workerManifest.install()).rejects.toThrow(
       '/manifest.webmanifest is not on the server',
@@ -364,7 +361,6 @@ describe('offline service worker (public/sw.js)', () => {
 
     const workerIcon = startWorker(buildWorker(exported('a')));
     site = exported('a');
-    // biome-ignore lint/performance/noDelete: simulate missing icon on server
     delete site['/icons/icon-192.png'];
     await expect(workerIcon.install()).rejects.toThrow('/icons/icon-192.png is not on the server');
     expect(await caches.keys()).toEqual([]);

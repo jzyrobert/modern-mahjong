@@ -1,28 +1,28 @@
 import {
-  PROTOCOL_VERSION,
   isValidMatchCode,
   normalizeMatchCode,
+  PROTOCOL_VERSION,
   quickMatchRequestSchema,
 } from '@mahjong/protocol';
 import { routePartykitRequest } from 'partyserver';
-import { LobbyRegistry } from './LobbyRegistry.js';
-import { MatchRoom } from './MatchRoom.js';
 import {
-  SECURITY_HEADERS,
   corsPreflightResponse,
   hardenResponse,
   jsonResponse,
   methodNotAllowedResponse,
   normalizePathname,
   readTextWithByteLimit,
+  SECURITY_HEADERS,
   safeDecodePathSegment,
 } from './http.js';
+import { LobbyRegistry } from './LobbyRegistry.js';
 import { logEvent, requestIdOf } from './log.js';
-import { SlidingWindowLimiter, clientIpOf } from './rate-limit.js';
-import { type ReplaysEnv, handleReplays } from './replays.js';
-import { type StatsEnv, handleStats, pruneOldStats } from './stats.js';
+import { MatchRoom } from './MatchRoom.js';
+import { clientIpOf, SlidingWindowLimiter } from './rate-limit.js';
+import { handleReplays, type ReplaysEnv } from './replays.js';
+import { handleStats, pruneOldStats, type StatsEnv } from './stats.js';
 
-export { MatchRoom, LobbyRegistry };
+export { LobbyRegistry, MatchRoom };
 
 export interface Env extends StatsEnv, ReplaysEnv {
   MatchRoom: DurableObjectNamespace;

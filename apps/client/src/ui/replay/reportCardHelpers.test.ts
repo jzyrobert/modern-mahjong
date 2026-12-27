@@ -1,8 +1,8 @@
 import {
   DEFAULT_RULES,
+  emptyState,
   type ReplayFrameLike,
   type ReportCardGrade,
-  emptyState,
   reduce,
 } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';

@@ -1,45 +1,41 @@
 import {
+  analyzeDiscardDecision,
   type Claim,
+  compareSeatAccuracy,
   type DiscardAnalysis,
   type Tile as MTile,
   SEATS,
   type Seat,
-  analyzeDiscardDecision,
-  compareSeatAccuracy,
   sameFace,
   sortHand,
   tileId,
 } from '@mahjong/game-logic';
 import { type Href, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { Pressable, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { momentText } from '../../i18n/highlights';
 import { tileCode } from '../../i18n/tiles';
 import { usePlayback } from '../../replay/playback';
-import { Modal } from '../Modal';
-import { Tile } from '../Tile';
 import { buildCalculatorPathFromState } from '../calculator/calculatorHelpers';
+import { Modal } from '../Modal';
 import { SheetBody } from '../match/SheetBody';
 import { isWideSheetViewport } from '../match/sheetLayout';
 import { GLASS_SHEET } from '../match/sheetTheme';
 import { formatWaitShapeBadge } from '../match/waitShapeLabels';
 import { GlassButton, GoldButton } from '../menu/MenuButtons';
 import { MENU, TYPE } from '../menu/theme';
-import { ClaimComparisonCard } from './ClaimComparisonCard';
-import { DiscardComparisonCard } from './DiscardComparisonCard';
-import { MatchHighlightsStrip } from './MatchHighlightsStrip';
-import { PlayerReportCardView } from './PlayerReportCardView';
-import { ReplayDangerCard } from './ReplayDangerCard';
+import { Tile } from '../Tile';
 import {
-  GRADE_META,
-  MISTAKE_TEXT,
   buildReplayMatchBreakdown,
   buildReplayReview,
   extractOpeningHandEfficiency,
   findGuessableMove,
   formatAccuracy,
+  GRADE_META,
+  MISTAKE_TEXT,
 } from './analysisHelpers';
+import { ClaimComparisonCard } from './ClaimComparisonCard';
 import {
   findGuessableClaimMove,
   findReplayClaimComparison,
@@ -47,10 +43,14 @@ import {
   gradeReplayClaimGuess,
   localizeClaimComparison,
 } from './claimCompareHelpers';
+import { DiscardComparisonCard } from './DiscardComparisonCard';
 import { buildDiscardComparison } from './discardCompareHelpers';
 import { playerName } from './events';
 import { QUICKLY_GRADED } from './heatmapHelpers';
 import { buildReplayHighlights } from './highlightsHelpers';
+import { MatchHighlightsStrip } from './MatchHighlightsStrip';
+import { PlayerReportCardView } from './PlayerReportCardView';
+import { ReplayDangerCard } from './ReplayDangerCard';
 import { buildReplayReportCard } from './reportCardHelpers';
 
 interface ReplayAnalysisPanelProps {
@@ -976,6 +976,7 @@ export function ReplayAnalysisPanel({ open, onClose }: ReplayAnalysisPanelProps)
                     const meta = GRADE_META[km.grade];
                     return (
                       <Pressable
+                        // biome-ignore lint/suspicious/noArrayIndexKey: key moments list is static per review and may share seq
                         key={`${km.seq}-${idx}`}
                         onPress={() => jumpToCursor(km.visibleCursor, !isDesktop)}
                         accessibilityRole="button"

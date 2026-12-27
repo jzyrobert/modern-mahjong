@@ -2,8 +2,8 @@ import type { GameState } from '@mahjong/game-logic';
 import type { Page } from '@playwright/test';
 import { expect, hermeticTest as test } from './_helpers';
 import {
-  BUDGET,
   type Box,
+  BUDGET,
   dismissDice,
   handTileBoxes,
   overlaps,

@@ -1,14 +1,14 @@
 import {
   type Action,
   type Event,
+  emptyState,
   type GameState,
   type Honor,
-  type Tile as MTile,
   type Meld,
+  type Tile as MTile,
+  reduce,
   type Seat,
   type Suit,
-  emptyState,
-  reduce,
 } from '@mahjong/game-logic';
 import type { PublicPlayer } from '@mahjong/protocol';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';

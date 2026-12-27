@@ -4,15 +4,15 @@ import { Platform } from 'react-native';
 import { useGame } from '../../state/game';
 import { resolveRenderer } from '../../three/renderer';
 import { GameLog } from './GameLog';
+import { matchShortcutAction } from './keyboardShortcuts';
 import { MenuSheet } from './MenuSheet';
 import { MenuSidePanel } from './MenuSidePanel';
 import { PlayersSheet } from './PlayersSheet';
 import { ScoringRulesSheet } from './ScoringRulesSheet';
 import { SettingsPanel } from './SettingsPanel';
 import { ShortcutsModal } from './ShortcutsModal';
-import { TileReferenceSheet } from './TileReferenceSheet';
-import { matchShortcutAction } from './keyboardShortcuts';
 import type { SheetTheme } from './sheetTheme';
+import { TileReferenceSheet } from './TileReferenceSheet';
 
 interface MatchModalsProps {
   mySeat: Seat;

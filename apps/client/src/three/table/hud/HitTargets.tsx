@@ -6,11 +6,11 @@ import type { SortMode } from '../../../ui/match/SortPicker';
 import { TutorialTarget } from '../../../ui/tutorial/TargetRegistry';
 import {
   DRAG_HOLD_MS,
-  type Pt,
   exceedsDragThreshold,
   keyboardMoveIndex,
   moveIndex,
   nearestSlotIndex,
+  type Pt,
   slotsFromRects,
 } from '../dragReorder';
 import type { ScreenRect } from '../picking';

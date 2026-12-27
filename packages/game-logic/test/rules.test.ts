@@ -1,18 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_RULES,
-  FAAN_UNCAPPED,
-  type GameState,
-  IllegalActionError,
-  type Seat,
   computeHandPayout,
+  DEFAULT_RULES,
   emptyState,
+  FAAN_UNCAPPED,
   faanCapOf,
+  type GameState,
   getRulePreset,
+  IllegalActionError,
   nextDealer,
   nextRoundState,
   nextWind,
   reduce,
+  type Seat,
   startNextHand,
 } from '../src/index.js';
 

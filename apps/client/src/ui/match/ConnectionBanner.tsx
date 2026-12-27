@@ -123,7 +123,12 @@ function BannerButton({
   onPress,
   glass,
   quiet = false,
-}: { label: string; onPress: () => void; glass: boolean; quiet?: boolean }) {
+}: {
+  label: string;
+  onPress: () => void;
+  glass: boolean;
+  quiet?: boolean;
+}) {
   const fill = glass ? '#d8a85a' : COLORS.red;
   const pressedFill = glass ? '#c99a4c' : COLORS.creamPressed;
   const quietInk = glass ? 'rgba(255,255,255,0.92)' : COLORS.ink;

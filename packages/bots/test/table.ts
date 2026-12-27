@@ -1,14 +1,14 @@
 import {
   type Action,
+  applyAction,
   DEFAULT_RULES,
+  emptyState,
   type GameState,
+  parseHandNotation,
   type RuleConfig,
   SEATS,
   type Seat,
   type Tile,
-  applyAction,
-  emptyState,
-  parseHandNotation,
 } from '@mahjong/game-logic';
 import { type AnyBotKind, type Bot, runBotTurns } from '../src/index.js';
 

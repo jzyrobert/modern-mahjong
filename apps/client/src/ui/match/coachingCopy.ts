@@ -1,12 +1,12 @@
 import {
+  faanCapOf,
   type OpeningHandPlan,
   type RuleConfig,
   type Suit,
   type Tile,
   type TurnCoachingHint,
-  faanCapOf,
 } from '@mahjong/game-logic';
-import { type Locale, type MessageCatalog, getMessages } from '../../i18n';
+import { getMessages, type Locale, type MessageCatalog } from '../../i18n';
 import { tileName } from '../../i18n/tiles';
 
 type PlanCopyKind =

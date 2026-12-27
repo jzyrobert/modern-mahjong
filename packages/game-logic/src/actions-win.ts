@@ -4,8 +4,8 @@ import { scoreHand } from './scoring.js';
 import { isWinning, specialShapeOptionsFromRules } from './shanten.js';
 import type { GameState, Seat } from './state.js';
 import { computeHandPayout } from './state.js';
-import { sameFace } from './tiles.js';
 import type { Tile } from './tiles.js';
+import { sameFace } from './tiles.js';
 
 export function declareWin(
   state: GameState,

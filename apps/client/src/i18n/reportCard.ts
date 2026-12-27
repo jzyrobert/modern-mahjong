@@ -1,6 +1,6 @@
 import type { PlayerReportCard, ReportCardPillarId } from '@mahjong/game-logic';
 import { formatTenpaiGradeLabel } from '../ui/match/tenpaiPreviewHelpers';
-import { type Locale, getMessages } from './index';
+import { getMessages, type Locale } from './index';
 
 interface ReportCardText {
   strengths: string[];

@@ -10,17 +10,17 @@ import { canModerateGuestSeat } from '../../../net/host-controls';
 import { buildInviteUrl, buildLanInviteUrl } from '../../../net/invite-url';
 import type { JoinInfo } from '../../../net/join-info';
 import type { LobbyState } from '../../../state/game';
-import { RulePanel } from '../../../ui/RulePanel';
 import { BOT_KINDS } from '../../../ui/match/botOptions';
+import { RulePanel } from '../../../ui/RulePanel';
 import { useReducedMotion } from '../../../ui/tutorial/useReducedMotion';
 import { SEAT_WIND_GLYPH } from '../../../ui/winds';
 import { randomSeed } from '../../../util';
+import { GLASS, GlassButton, GlassPanel, glassStyle, HUD_CSS, labelStyle } from './glass';
 import {
   LOBBY_LANDSCAPE_FELT_BAND,
   LOBBY_PORTRAIT_FELT_BAND,
   LobbyTableBackdrop,
 } from './LobbyTableBackdrop';
-import { GLASS, GlassButton, GlassPanel, HUD_CSS, glassStyle, labelStyle } from './glass';
 
 /**
  * Pre-game waiting room in the parlour's glass language, mounted by

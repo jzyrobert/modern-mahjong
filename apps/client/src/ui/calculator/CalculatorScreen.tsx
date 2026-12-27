@@ -1,44 +1,43 @@
 import {
   FAAN_OPTIONS,
-  type HandStructureBreakdown,
-  type HandUpgradeSuggestion,
-  type Tile as MTile,
-  type Meld,
-  type WinningHandDecomposition,
   faceKey,
   formatHandNotation,
+  type HandStructureBreakdown,
+  type HandUpgradeSuggestion,
+  type Meld,
+  type Tile as MTile,
   tileId,
+  type WinningHandDecomposition,
 } from '@mahjong/game-logic';
 import * as Clipboard from 'expo-clipboard';
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Pressable, ScrollView, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
 import { patternLabel, patternName } from '../../i18n/patterns';
 import { tileCode, tileName } from '../../i18n/tiles';
-import { Main } from '../Main';
-import { Tile } from '../Tile';
 import { faanLimitNote } from '../faanLimit';
+import { Main } from '../Main';
 import { formatYakuTargets } from '../match/coachingHelpers';
 import { formatTenpaiGradeBadge, getTenpaiGradePalette } from '../match/tenpaiPreviewHelpers';
 import { formatWaitShapeBadge } from '../match/waitShapeLabels';
 import { GlassCard } from '../menu/GlassCard';
+import { ChevronLeftIcon } from '../menu/icons';
 import { LobbyBackdrop } from '../menu/LobbyBackdrop';
 import { GlassButton, Pill } from '../menu/MenuButtons';
-import { ChevronLeftIcon } from '../menu/icons';
-import { MENU, TYPE, heading } from '../menu/theme';
+import { heading, MENU, TYPE } from '../menu/theme';
 import { resolveScoreRuleTooltip } from '../scoreRuleTooltip';
+import { Tile } from '../Tile';
 import { useBackButton } from '../useGoBack';
 import {
+  appendTileToHand,
+  applyHandUpgradeSwap,
+  buildCalculatorShareUrl,
   CALCULATOR_PALETTE_GROUPS,
   CALCULATOR_PRESETS,
   CALCULATOR_WINDS,
   type CalculatorContext,
-  OPENING_WINS,
-  appendTileToHand,
-  applyHandUpgradeSwap,
-  buildCalculatorShareUrl,
   calculatorFaanCapOptions,
   countTileFaceCopies,
   dropImpossibleOpeningWin,
@@ -49,6 +48,7 @@ import {
   formatNotationError,
   formatRemoveMeldLabel,
   formatTaatsuKindLabel,
+  OPENING_WINS,
   parseCalculatorSearchParams,
   removeConcealedTileAt,
   removeMeldAt,

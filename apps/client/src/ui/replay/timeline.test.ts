@@ -2,9 +2,9 @@ import { describe, expect, test } from 'vitest';
 import type { ReplayChapter } from './chapters';
 import { shortChapterResult, splitChapterResult } from './chapters';
 import {
-  TIMELINE_CARD_BASE,
   pressX,
   ratioToX,
+  TIMELINE_CARD_BASE,
   timelineSegments,
   xToCursor,
   xToRatio,

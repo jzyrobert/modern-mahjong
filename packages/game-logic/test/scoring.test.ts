@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_RULES,
-  type GameState,
-  type Tile,
   emptyState,
+  type GameState,
   reduce,
   scoreHand,
+  type Tile,
   tenpaiWaitBreakdown,
 } from '../src/index.js';
 

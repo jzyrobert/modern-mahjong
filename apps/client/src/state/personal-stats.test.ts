@@ -1,19 +1,19 @@
 import {
   type Event as EngineEvent,
-  type GameState,
-  type Tile,
   emptyState,
   evaluateCustomHand,
+  type GameState,
   parseHandNotation,
+  type Tile,
 } from '@mahjong/game-logic';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { buildYakuMasterySummary } from '../ui/stats/personalStatsHelpers';
 import {
-  PERSONAL_STATS_HAND_KEYS_STORAGE_KEY,
-  PERSONAL_STATS_STORAGE_KEY,
   applyHandEventsToStats,
   emptyPersonalStats,
   loadPersonalStats,
+  PERSONAL_STATS_HAND_KEYS_STORAGE_KEY,
+  PERSONAL_STATS_STORAGE_KEY,
   resolvedHandKey,
   resolvedStateToEvents,
   usePersonalStats,

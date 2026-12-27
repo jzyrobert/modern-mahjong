@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { Component, type ReactNode, act, lazy } from 'react';
+import { act, Component, lazy, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 interface DomRoot {
@@ -166,7 +166,7 @@ describe('entry.web lazy3D recovery and error boundaries', () => {
     expect(rootCatch).not.toHaveBeenCalled();
     expect(onError).toHaveBeenCalledTimes(1);
     expect(onError.mock.calls[0]?.[0]).toBeInstanceOf(Error);
-    expect((onError.mock.calls[0]?.[0] as Error).message).toBe('webgl boom');
+    expect((onError.mock.calls[0]?.[0] as Error | undefined)?.message).toBe('webgl boom');
   });
 
   it('Lazy3DErrorBoundary catches rejected React.lazy chunks without reaching the root boundary', async () => {
@@ -340,7 +340,7 @@ describe('entry.web lazy3D recovery and error boundaries', () => {
 
     expect(onFatal).toHaveBeenCalledTimes(1);
     expect(typeof onFatal.mock.calls[0]?.[0]).toBe('string');
-    expect((onFatal.mock.calls[0]?.[0] as string).length).toBeGreaterThan(0);
+    expect((onFatal.mock.calls[0]?.[0] as string | undefined)?.length).toBeGreaterThan(0);
     expect(rootCatch).not.toHaveBeenCalled();
 
     // Remount retries `loadScenes()`, resolves the module, and now catches a

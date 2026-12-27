@@ -1,13 +1,13 @@
-import { type GameState, TOTAL_TILES, emptyState, startHand, tileId } from '@mahjong/game-logic';
+import { emptyState, type GameState, startHand, TOTAL_TILES, tileId } from '@mahjong/game-logic';
 import { PerspectiveCamera } from 'three';
 import { afterEach, describe, expect, test } from 'vitest';
-import { SPOTLIGHT_LEVEL_BACK, getSpotlightLevel } from '../core/spotlight';
+import { getSpotlightLevel, SPOTLIGHT_LEVEL_BACK } from '../core/spotlight';
 import {
+  applySpotlight,
   SPOTLIGHT_MAX,
   SPOTLIGHT_MIN,
   SPOTLIGHT_STATIC,
   Spotlight,
-  applySpotlight,
   spotlightPulse,
 } from './Spotlight';
 import {

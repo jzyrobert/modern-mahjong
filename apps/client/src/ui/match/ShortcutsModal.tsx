@@ -2,8 +2,8 @@ import { Text, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { Modal } from '../Modal';
 import { MENU, TYPE } from '../menu/theme';
+import { CLAIM_KEYS, localizedShortcuts, type ShortcutEntry } from './keyboardShortcuts';
 import { SheetBody } from './SheetBody';
-import { CLAIM_KEYS, type ShortcutEntry, localizedShortcuts } from './keyboardShortcuts';
 import { GLASS_SHEET } from './sheetTheme';
 
 interface ShortcutsModalProps {
@@ -56,13 +56,7 @@ export function ShortcutsModal({ open, onClose }: ShortcutsModalProps) {
   );
 }
 
-function ShortcutSection({
-  title,
-  entries,
-}: {
-  title: string;
-  entries: readonly ShortcutEntry[];
-}) {
+function ShortcutSection({ title, entries }: { title: string; entries: readonly ShortcutEntry[] }) {
   return (
     <View style={{ gap: 8 }}>
       <Text style={TYPE.label}>{title}</Text>

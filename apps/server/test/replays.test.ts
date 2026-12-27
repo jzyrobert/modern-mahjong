@@ -5,15 +5,16 @@ import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { DEFAULT_RULES, emptyState, encodeFrameDeltas, startHand } from '@mahjong/game-logic';
 import {
-  REPLAY_ID_RE,
-  REPLAY_MAX_BYTES,
   cloudReplayDeleteResponseSchema,
   cloudReplayListResponseSchema,
   cloudReplayMetaResponseSchema,
+  REPLAY_ID_RE,
+  REPLAY_MAX_BYTES,
 } from '@mahjong/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type HandleReplaysOptions,
+  handleReplays,
   REPLAY_LIST_MAX_LIMIT,
   REPLAY_LIST_MAX_MIN_FAAN,
   REPLAY_LIST_MAX_OFFSET,
@@ -24,7 +25,6 @@ import {
   REPLAY_UPLOAD_DEDUP_MS,
   REPLAY_VIEW_DEDUP_MAX_KEYS,
   REPLAY_VIEW_DEDUP_MS,
-  handleReplays,
   replayEtag,
   replayListEtag,
   replayMetaEtag,

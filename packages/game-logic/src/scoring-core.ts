@@ -1,23 +1,23 @@
 import {
-  SHAPE_FAAN,
-  type ShapePattern,
   bestReading,
   detectSevenPairs,
   detectThirteenOrphans,
   findN,
   isNineGatesShape,
   pureStraightTiles,
+  SHAPE_FAAN,
+  type ShapePattern,
 } from './scoring-patterns.js';
 import {
   type FaanBreakdown,
+  faanCapOf,
   type GameState,
   SEATS,
   type Seat,
-  faanCapOf,
   seatWindFor,
 } from './state.js';
-import { DRAGONS, WINDS, isHonor, isTerminal, isTerminalOrHonor } from './tiles.js';
 import type { Tile, Wind } from './tiles.js';
+import { DRAGONS, isHonor, isTerminal, isTerminalOrHonor, WINDS } from './tiles.js';
 
 export interface ScoringInput {
   state: GameState;

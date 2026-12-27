@@ -1,5 +1,11 @@
 import '@/src/polyfills';
 
+import { type ErrorBoundaryProps, Stack, usePathname } from 'expo-router';
+import Head from 'expo-router/head';
+import { StatusBar } from 'expo-status-bar';
+import { useEffect } from 'react';
+import { Platform, View } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useI18n } from '@/src/i18n';
 import { shouldHideFullscreenPrompt } from '@/src/net/match-route';
 import { TransportProvider } from '@/src/net/transport-context';
@@ -9,20 +15,14 @@ import { DiceCeremony } from '@/src/ui/DiceCeremony';
 import { ErrorRecoveryView } from '@/src/ui/ErrorBoundary';
 import { FlipBagProvider } from '@/src/ui/FlipBag';
 import { FullscreenPrompt } from '@/src/ui/FullscreenPrompt';
-import { ShuffleOverlay } from '@/src/ui/ShuffleOverlay';
-import { WinCelebration } from '@/src/ui/WinCelebration';
 import { type PageChrome, pageChrome, pageSurface } from '@/src/ui/menu/theme';
 import { pageTitle } from '@/src/ui/pageTitle';
+import { ShuffleOverlay } from '@/src/ui/ShuffleOverlay';
 import { useSpaceActivation } from '@/src/ui/spaceActivation';
 import { TargetRegistryProvider } from '@/src/ui/tutorial/TargetRegistry';
 import { TutorialOverlay } from '@/src/ui/tutorial/TutorialOverlay';
 import { useIsHydrated } from '@/src/ui/useIsHydrated';
-import { type ErrorBoundaryProps, Stack, usePathname } from 'expo-router';
-import Head from 'expo-router/head';
-import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
-import { Platform, View } from 'react-native';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { WinCelebration } from '@/src/ui/WinCelebration';
 
 /**
  * Root layout. Mounts the providers every screen needs:

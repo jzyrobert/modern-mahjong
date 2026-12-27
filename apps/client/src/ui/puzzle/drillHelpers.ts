@@ -2,9 +2,9 @@ import {
   type Claim,
   type DiscardDrill,
   type DrillCategoryId,
+  faceKey,
   type WaitReadingDrill,
   type YakuhaiTimingDrill,
-  faceKey,
 } from '@mahjong/game-logic';
 import type { Locale } from '../../i18n';
 import type { ClaimPuzzleGrade } from './claimPuzzleHelpers';

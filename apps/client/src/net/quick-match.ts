@@ -1,4 +1,4 @@
-import { type QuickMatchResponse, type RuleConfig, isValidMatchCode } from '@mahjong/protocol';
+import { isValidMatchCode, type QuickMatchResponse, type RuleConfig } from '@mahjong/protocol';
 
 export const QUICK_MATCH_TIMEOUT_MS = 10_000;
 
@@ -20,8 +20,7 @@ export interface QuickMatchFailure {
 }
 
 export type QuickMatchResult =
-  | { ok: true; matchCode: string; created: boolean }
-  | QuickMatchFailure;
+  { ok: true; matchCode: string; created: boolean } | QuickMatchFailure;
 
 /**
  * Normalize an online server host (`http(s)://` or `ws(s)://`) to an HTTP URL

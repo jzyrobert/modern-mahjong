@@ -1,10 +1,10 @@
 import {
-  type Seat,
-  type Wind,
   acrossSeat,
   nextSeat,
   prevSeat,
+  type Seat,
   seatWindFor,
+  type Wind,
 } from '@mahjong/game-logic';
 import type { Position } from './seatColor';
 

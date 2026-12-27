@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from 'react';
 import { useGame } from '../../state/game';
 import { type SceneContext, type SceneHandle, SceneHost } from '../core/SceneHost';
-import { SHELF_CANVAS_ASPECT, buildShelfScene, shelfCamera } from './ShelfScene';
+import { buildShelfScene, SHELF_CANVAS_ASPECT, shelfCamera } from './ShelfScene';
 
 export interface ReplayShelf3DProps {
   /** Reference tile width in CSS px — sizes the canvas (~8.6 tiles wide). */

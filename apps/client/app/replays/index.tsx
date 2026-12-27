@@ -1,3 +1,7 @@
+import { useLocalSearchParams } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { Platform, Pressable, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '@/src/i18n';
 import { errorText } from '@/src/i18n/errors';
 import { resolveServerHost } from '@/src/net/server-host';
@@ -8,19 +12,15 @@ import { saveRecord } from '@/src/replay/storage';
 import type { ReplayRecord } from '@/src/replay/types';
 import { useGame } from '@/src/state/game';
 import { hasWebGL2, resolveRenderer } from '@/src/three/renderer';
-import { Main } from '@/src/ui/Main';
 import { COLORS } from '@/src/ui/colors';
+import { Main } from '@/src/ui/Main';
 import { GlassCard } from '@/src/ui/menu/GlassCard';
 import { LobbyBackdrop } from '@/src/ui/menu/LobbyBackdrop';
 import { GoldButton } from '@/src/ui/menu/MenuButtons';
-import { MENU, TYPE, heading } from '@/src/ui/menu/theme';
+import { heading, MENU, TYPE } from '@/src/ui/menu/theme';
 import { ReplayLibrary } from '@/src/ui/replay/ReplayLibrary';
 import { ReplayPlayer } from '@/src/ui/replay/ReplayPlayer';
 import { useGoBack } from '@/src/ui/useGoBack';
-import { useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { Platform, Pressable, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 // Playwright E2E and shot-states.mjs run against production `export-web` builds
 // on loopback hosts and call `globalThis.__MAHJONG_TEST_REPLAY_FIXTURE__`

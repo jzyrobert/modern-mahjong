@@ -1,12 +1,12 @@
 import type { ClaimComparisonReport } from '@mahjong/game-logic';
-import { type ReactNode, act } from 'react';
+import { act, type ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { buildReplayFixture } from '../../replay/fixture';
 import { PlaybackProvider, usePlayback } from '../../replay/playback';
 import { useGame } from '../../state/game';
 import { ClaimComparisonCard } from './ClaimComparisonCard';
-import { ReplayAnalysisPanel } from './ReplayAnalysisPanel';
 import { QUICKLY_GRADED } from './heatmapHelpers';
+import { ReplayAnalysisPanel } from './ReplayAnalysisPanel';
 import { type Decisions, useDecisions } from './useDecisions';
 
 // Animations end at once in tests, so these wait for `settle`.

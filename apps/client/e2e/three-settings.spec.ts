@@ -1,5 +1,5 @@
 import { inflateSync } from 'node:zlib';
-import { type Rgb, gradientDeltaE, hexToRgb, luminance } from '../src/three/settings/colorMath';
+import { gradientDeltaE, hexToRgb, luminance, type Rgb } from '../src/three/settings/colorMath';
 import {
   SHEET_CUE_STRIP_ALPHA,
   SHEET_CUE_STRIP_PX,
@@ -300,7 +300,8 @@ test.describe('3D settings panel', () => {
     await page.getByTestId('renderer-classic').click();
     const renderer = await page.evaluate(() => {
       const g = globalThis as { __MAHJONG_TEST_GET_STATE__?: () => { settings: unknown } };
-      return (g.__MAHJONG_TEST_GET_STATE__?.().settings as { renderer: string }).renderer;
+      return (g.__MAHJONG_TEST_GET_STATE__?.()?.settings as { renderer: string } | undefined)
+        ?.renderer;
     });
     expect(renderer).toBe('classic');
     await expect(page.getByText('Classic active')).toBeVisible();
