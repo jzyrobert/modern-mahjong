@@ -783,6 +783,8 @@ export function Table3DShell(props: Table3DShellProps) {
 
       const { props: p } = inputRef.current;
       const handRects: ScreenRect[] = [];
+      const hitSlots: ScreenRect[] = [];
+      const goalCamera = ctx.rig.goalCamera();
       const handTargets: { id: number; rect: ScreenRect | null; settled: ScreenRect | null }[] = [];
       // Projected extents the HUD anchors to: every river, so toasts /
       // the landscape claim strip land on free felt instead of a fixed
@@ -797,10 +799,11 @@ export function Table3DShell(props: Table3DShellProps) {
             // so it is stable from the first frame of the deal (the
             // tap targets still follow the visible tiles; the settled
             // rect is the slot drag-to-reorder resolves against).
-            const settled = scene.settledTileRect(s.id);
-            handTargets.push({ id: s.id, rect: r, settled });
-            if (settled) handRects.push({ ...settled });
-            else if (r) handRects.push({ ...r });
+            const slot = scene.handSlotRects(s.id, goalCamera);
+            handTargets.push({ id: s.id, rect: r, settled: slot?.live ?? null });
+            if (slot?.live) hitSlots.push(slot.live);
+            const anchor = slot?.goal ?? r;
+            if (anchor) handRects.push(anchor);
           } else if (s.zone === 'discard') {
             const r = scene.tileRect(s.id);
             if (r) discardRects.push({ ...r });
@@ -809,7 +812,7 @@ export function Table3DShell(props: Table3DShellProps) {
       }
       // Each projected tile needs the adjacent slots to split shared edges.
       for (const target of handTargets) {
-        hitRef.current?.setTileRect(target.id, target.rect, target.settled, handRects);
+        hitRef.current?.setTileRect(target.id, target.rect, target.settled, hitSlots);
       }
       const nextId = scene.nextDrawTileId;
       const wallRect =
@@ -1180,7 +1183,13 @@ export function Table3DShell(props: Table3DShellProps) {
     () => orderOwnHand(state.hands[seat], { sortMode, manualOrder, drawnTileId }),
     [state, seat, sortMode, manualOrder, drawnTileId],
   );
-  const drawTile = () => props.onAction({ t: 'draw', seat });
+  const drawTile = (event: React.MouseEvent<HTMLElement>) => {
+    if (event.detail === 0) {
+      if (landscape && riverZoom) exitRiverZoom();
+      hitRef.current?.focusNextDraw();
+    }
+    props.onAction({ t: 'draw', seat });
+  };
   const nextDrawTile = state.wall.length > 0 ? state.wall[state.wall.length - 1]! : null;
   // Newest discard of the hand (the engine's `lastDiscard` only lives
   // through the claim window; `discardOrder` is the hand's full log).

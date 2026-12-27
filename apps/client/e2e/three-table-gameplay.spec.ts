@@ -144,6 +144,12 @@ test('tapping a hand tile discards it and the wall cue draws', async ({ page }) 
     return misses;
   });
   expect(misses).toEqual([]);
+  // The pointer inset must leave the full keyboard outline uncut.
+  await hand.nth(4).focus();
+  await page.keyboard.press('Tab');
+  await expect(hand.nth(5)).toBeFocused();
+  await expect(hand.nth(5)).toHaveCSS('clip-path', 'none');
+  await expect(hand.nth(5)).toHaveCSS('outline-style', 'solid');
   await hand.first().click();
   await expect
     .poll(
@@ -729,7 +735,22 @@ for (const vp of [
     await expect(chip).toContainText(/discard/i);
     await expect(chip).not.toHaveRole('button');
     await expect(page.getByTestId('wall-draw-next')).toHaveCount(0);
-    await expect(page.getByTestId('own-hand-tile')).toHaveCount(14);
+    const tiles = page.getByTestId('own-hand-tile');
+    await expect(tiles).toHaveCount(14);
+    if (vp.name === 'desktop') {
+      await expect(tiles.last()).toBeFocused();
+      // This tile occupies a fixed slot. Trying to move it must not discard it.
+      await waitForDealSettled(page);
+      const r = (await tiles.last().boundingBox())!;
+      const x = r.x + r.width / 2;
+      const y = r.y + r.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + 12, y, { steps: 4 });
+      await page.mouse.up();
+      await expect(tiles).toHaveCount(14);
+      await expect(chip).toContainText(/discard/i);
+    }
     expect(errors, 'console / page errors').toEqual([]);
   });
 }

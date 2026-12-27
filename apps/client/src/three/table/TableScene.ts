@@ -2,6 +2,7 @@ import { type GameState, SEATS, type Seat, type Wind } from '@mahjong/game-logic
 import {
   BoxGeometry,
   BufferGeometry,
+  type Camera,
   CanvasTexture,
   CircleGeometry,
   Color,
@@ -1680,26 +1681,22 @@ export class TableScene {
     );
   }
 
-  /**
-   * Screen rect (CSS px) of a tile at its *settled* pose — the flight
-   * destination while it is in the air (or has not started), the current
-   * pose once it has landed — projected through the camera's goal
-   * preset; null when the tile has no slot. Additive
-   * (tutorial): the coach-mark overlay keys the hand-row keep-out off
-   * this so the dice card docks the same way before, during and after
-   * the deal instead of re-docking when the tiles land.
-   */
-  settledTileRect(id: number, out?: ScreenRect): ScreenRect | null {
+  /** Project a hand slot through the current camera for input and the
+   * destination camera for tutorial overlays that must not move mid-deal. */
+  handSlotRects(
+    id: number,
+    goal: Camera,
+  ): { live: ScreenRect | null; goal: ScreenRect | null } | null {
     const t = this.choreo.tiles[id];
     if (!t?.slot) return null;
     const pose = t.target ?? (t.flight ? t.flight.to : t.visible ? t : slotPose(t.slot));
     _settleScale.setScalar(t.slot.scale ?? 1);
     _m.compose(pose.pos, pose.quat, _settleScale);
-    // …seen from where the camera is *going*, not where its ease-in has
-    // reached: on match start the intro move keeps the hand off-screen
-    // for a second or more.
-    const cam = this.ctx.rig.goalCamera();
-    return projectTileRect(_m, cam, this.ctx.size.width, this.ctx.size.height, out);
+    const { width, height } = this.ctx.size;
+    return {
+      live: projectTileRect(_m, this.ctx.rig.camera, width, height),
+      goal: projectTileRect(_m, goal, width, height),
+    };
   }
 
   /** Project an arbitrary world point to CSS px. */

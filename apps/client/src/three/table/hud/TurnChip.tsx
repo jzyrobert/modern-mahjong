@@ -8,7 +8,7 @@ export interface TurnChipProps {
   isMyTurn: boolean;
   needsDraw: boolean;
   /** The same draw action as the wall. Omit when the tray is hidden. */
-  onDraw?: (() => void) | undefined;
+  onDraw?: React.MouseEventHandler<HTMLElement> | undefined;
   turnCountdown: number | null;
   /** Whose turn it is otherwise (display name), or null between turns. */
   activeName: string | null;

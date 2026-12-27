@@ -7,7 +7,7 @@ import {
   HitTargets,
   type HitTargetsHandle,
   type HudRects,
-  handHitClip,
+  handHitInset,
 } from './HitTargets';
 
 vi.mock('../../../ui/tutorial/TargetRegistry', () => ({
@@ -64,10 +64,10 @@ test('hand targets split overlapping bevels between neighboring centers only in 
   const right = { ...left, left: 52 };
   const otherRow = { ...left, left: 44, top: 0 };
   const row = [left, right, otherRow];
-  expect(handHitClip(left, left, row)).toBe('inset(-6px 4.0px -6px -6px)');
-  expect(handHitClip(right, right, row)).toBe('inset(-6px -6px -6px 4.0px)');
-  expect(handHitClip(otherRow, otherRow, row)).toBe('');
-  expect(handHitClip({ ...right, left: 120 }, right, row)).toBe('');
+  expect(handHitInset(left, left, row)).toBe('0 4.0px 0 0.0px');
+  expect(handHitInset(right, right, row)).toBe('0 0.0px 0 4.0px');
+  expect(handHitInset(otherRow, otherRow, row)).toBe('');
+  expect(handHitInset({ ...right, left: 120 }, right, row)).toBe('');
 });
 
 describe('HitTargets applyRect', () => {
