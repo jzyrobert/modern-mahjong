@@ -9,11 +9,17 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useI18n } from '../../i18n';
+import { TILE_GUIDE } from '../../i18n/tileGuide';
+import { DialogCard, DialogScrim } from '../DialogScrim';
 import { Tile } from '../Tile';
 import { type SheetTheme, sheetPalette } from '../match/sheetTheme';
 import { ChevronLeftIcon, ChevronRightIcon } from '../menu/icons';
 import { CONTROL_WEIGHT, MENU, TYPE, glass, heading } from '../menu/theme';
-import { FAMILIES, type Face, faceHint, faceName, faceTile } from './faces';
+import { useReducedMotion } from '../tutorial/useReducedMotion';
+import { useDismissLayer } from '../useDismissLayer';
+import { localizedFamilyName } from './ReferenceGuide';
+import { FAMILIES, type Face, type FaceFamily, faceTile } from './faces';
 
 export type ReferenceDetailTheme = 'menu' | SheetTheme;
 
@@ -26,10 +32,10 @@ interface ReferenceDetailModalProps {
   theme?: ReferenceDetailTheme;
 }
 
-const FAMILY_BY_FACE = new Map<Face, string>();
+const FAMILY_BY_FACE = new Map<Face, FaceFamily>();
 for (const family of FAMILIES) {
   for (const f of family.faces) {
-    FAMILY_BY_FACE.set(f, family.name);
+    FAMILY_BY_FACE.set(f, family);
   }
 }
 
@@ -91,6 +97,9 @@ export function ReferenceDetailModal({
 }: ReferenceDetailModalProps) {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const { t, locale } = useI18n();
+  const reducedMotion = useReducedMotion();
+  const guide = TILE_GUIDE[locale];
   const index = face ? faces.indexOf(face) : -1;
   const hasMultiple = faces.length > 1 && index >= 0;
 
@@ -108,14 +117,12 @@ export function ReferenceDetailModal({
     if (target) onSelectFace(target);
   };
 
+  const onRequestClose = useDismissLayer(face !== null, onClose);
+
   useEffect(() => {
     if (!face || Platform.OS !== 'web' || typeof window === 'undefined') return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        onClose();
-      } else if (e.key === 'ArrowLeft') {
+      if (e.key === 'ArrowLeft') {
         e.preventDefault();
         goPrev();
       } else if (e.key === 'ArrowRight') {
@@ -130,9 +137,10 @@ export function ReferenceDetailModal({
   if (!face) return null;
 
   const C = detailColors(theme);
-  const name = faceName(face);
-  const hint = faceHint(face);
-  const familyName = FAMILY_BY_FACE.get(face) ?? 'Tile';
+  const name = guide.name(face);
+  const hint = guide.hint(face);
+  const family = FAMILY_BY_FACE.get(face);
+  const familyName = family ? localizedFamilyName(family.id, family.name, t) : '';
   const menuGlass = theme === 'menu' ? glass({ radius: 16 }) : null;
 
   const compactLandscape = height < 500;
@@ -166,7 +174,7 @@ export function ReferenceDetailModal({
         testID="face-close"
         onPress={onClose}
         accessibilityRole="button"
-        accessibilityLabel="Close"
+        accessibilityLabel={guide.close}
         style={({ pressed }) => ({
           minWidth: 44,
           minHeight: 44,
@@ -186,7 +194,7 @@ export function ReferenceDetailModal({
             color: C.text,
           }}
         >
-          Close
+          {guide.close}
         </Text>
       </Pressable>
     </View>
@@ -212,7 +220,7 @@ export function ReferenceDetailModal({
           color: C.gold,
         }}
       >
-        How to spot it
+        {guide.spot}
       </Text>
       <Text
         style={{
@@ -241,7 +249,7 @@ export function ReferenceDetailModal({
         onPress={goPrev}
         disabled={!hasMultiple}
         accessibilityRole="button"
-        accessibilityLabel="Previous tile"
+        accessibilityLabel={guide.previousTile}
         style={({ pressed }) => ({
           minWidth: 44,
           minHeight: 44,
@@ -258,7 +266,9 @@ export function ReferenceDetailModal({
         })}
       >
         <ChevronLeftIcon size={12} color={C.text} />
-        <Text style={{ fontSize: 13, fontWeight: CONTROL_WEIGHT, color: C.text }}>Prev</Text>
+        <Text style={{ fontSize: 13, fontWeight: CONTROL_WEIGHT, color: C.text }}>
+          {guide.previous}
+        </Text>
       </Pressable>
 
       <Text
@@ -276,7 +286,7 @@ export function ReferenceDetailModal({
         onPress={goNext}
         disabled={!hasMultiple}
         accessibilityRole="button"
-        accessibilityLabel="Next tile"
+        accessibilityLabel={guide.nextTile}
         style={({ pressed }) => ({
           minWidth: 44,
           minHeight: 44,
@@ -292,15 +302,25 @@ export function ReferenceDetailModal({
           opacity: hasMultiple ? 1 : 0.45,
         })}
       >
-        <Text style={{ fontSize: 13, fontWeight: CONTROL_WEIGHT, color: C.text }}>Next</Text>
+        <Text style={{ fontSize: 13, fontWeight: CONTROL_WEIGHT, color: C.text }}>
+          {guide.next}
+        </Text>
         <ChevronRightIcon size={12} color={C.text} />
       </Pressable>
     </View>
   );
 
   return (
-    <RNModal visible transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
-      <View
+    <RNModal
+      aria-label={name}
+      visible
+      transparent
+      animationType={reducedMotion ? 'none' : 'fade'}
+      onRequestClose={onRequestClose}
+      statusBarTranslucent
+    >
+      <DialogScrim
+        onPress={onClose}
         style={{
           flex: 1,
           backgroundColor: C.scrim,
@@ -312,28 +332,19 @@ export function ReferenceDetailModal({
           paddingRight: padRight,
         }}
       >
-        <Pressable
-          onPress={onClose}
-          accessibilityRole="button"
-          accessibilityLabel="Dismiss tile detail"
-          style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
-        />
-        <View
+        <DialogCard
           testID="face-detail"
-          accessibilityViewIsModal
-          style={[
-            {
-              width: '100%',
-              maxWidth: compactLandscape ? Math.min(620, availW) : Math.min(400, availW),
-              maxHeight: compactLandscape ? Math.min(350, availH) : availH,
-              borderRadius: 16,
-              borderWidth: 1,
-              borderColor: C.cardBorder,
-              backgroundColor: C.cardBg,
-              overflow: 'hidden',
-            },
-            menuGlass,
-          ]}
+          style={{
+            width: '100%',
+            maxWidth: compactLandscape ? Math.min(620, availW) : Math.min(400, availW),
+            maxHeight: compactLandscape ? Math.min(350, availH) : availH,
+            borderRadius: 16,
+            borderWidth: 1,
+            borderColor: C.cardBorder,
+            backgroundColor: C.cardBg,
+            overflow: 'hidden',
+            ...menuGlass,
+          }}
         >
           {compactLandscape ? (
             <View
@@ -412,7 +423,7 @@ export function ReferenceDetailModal({
                       color: C.text3,
                     }}
                   >
-                    4 copies in the 136-tile set
+                    {guide.copies}
                   </Text>
                 </View>
               </View>
@@ -421,8 +432,8 @@ export function ReferenceDetailModal({
               {navRow}
             </ScrollView>
           )}
-        </View>
-      </View>
+        </DialogCard>
+      </DialogScrim>
     </RNModal>
   );
 }

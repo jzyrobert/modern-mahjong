@@ -2,14 +2,27 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_RULES,
   type GameState,
+  type HandResult,
   SEATS,
+  type Seat,
   emptyState,
   reduce,
   rollDice,
+  startNextHand,
 } from '../src/index.js';
 
+const win = (winner: Seat): HandResult => ({
+  kind: 'win',
+  winner,
+  from: 0,
+  tile: { kind: 'honor', honor: 'E', copy: 0 },
+  selfDraw: false,
+  faan: 3,
+  breakdown: [],
+});
+
 describe('engine — opening dice rolls', () => {
-  it('first hand of a session rolls dice for all four seats', () => {
+  it('first hand of a match rolls dice for all four seats', () => {
     const init = emptyState(DEFAULT_RULES);
     const { state } = reduce(init, { t: 'startHand', seed: 1234, dealer: 0 });
     expect(state.openingRolls).toBeDefined();
@@ -24,40 +37,23 @@ describe('engine — opening dice rolls', () => {
     }
   });
 
-  it('subsequent hand after a win rolls dice only for the previous winner', () => {
-    const init = emptyState(DEFAULT_RULES);
-    const winner = 2;
-    const seeded: GameState = {
-      ...reduce(init, { t: 'startHand', seed: 100, dealer: 0 }).state,
+  it.each<[string, HandResult, Seat]>([
+    ['a win by the dealer, who stays', win(1), 1],
+    ['a win by another player', win(3), 2],
+    ['a drawn hand, where the dealer stays', { kind: 'draw', reason: 'wall-empty' }, 1],
+  ])('after %s only the dealer rolls, to break the wall', (_, lastResult, dealer) => {
+    const resolved: GameState = {
+      ...reduce(emptyState(DEFAULT_RULES), { t: 'startHand', seed: 100, dealer: 1 }).state,
       phase: 'resolved',
-      lastResult: {
-        kind: 'win',
-        winner,
-        from: 0,
-        tile: { kind: 'honor', honor: 'E', copy: 0 },
-        selfDraw: false,
-        faan: 3,
-        breakdown: [],
-      },
+      lastResult,
     };
-    const { state } = reduce(seeded, { t: 'startHand', seed: 200, dealer: 0 });
-    expect(state.openingRolls!.fullRoll).toBe(false);
-    expect(state.openingRolls!.dice[winner]).toBeDefined();
-    for (const s of SEATS) {
-      if (s === winner) continue;
-      expect(state.openingRolls!.dice[s]).toBeUndefined();
-    }
-  });
-
-  it('drawn hand triggers a full re-roll for the next hand', () => {
-    const init = emptyState(DEFAULT_RULES);
-    const seeded: GameState = {
-      ...reduce(init, { t: 'startHand', seed: 1, dealer: 0 }).state,
-      phase: 'resolved',
-      lastResult: { kind: 'draw', reason: 'wall-empty' },
-    };
-    const { state } = reduce(seeded, { t: 'startHand', seed: 2, dealer: 0 });
-    expect(state.openingRolls!.fullRoll).toBe(true);
+    const { state } = startNextHand(resolved, 200);
+    const { dice, breakPosition, fullRoll } = state.openingRolls!;
+    expect(state.dealer).toBe(dealer);
+    expect(fullRoll).toBe(false);
+    expect(Object.keys(dice)).toEqual([String(dealer)]);
+    const [a, b] = dice[dealer]!;
+    expect(a + b).toBe(breakPosition);
   });
 
   it('rollDice is deterministic and within d6 range', () => {
@@ -95,29 +91,15 @@ describe('engine — opening dice rolls', () => {
     }
   });
 
-  it('omitting `dealer` on a re-roll hand inherits the previous dealer', () => {
-    // Partial-roll hands (post-win) only roll for the winner — the
-    // engine has nothing to compare across seats, so it falls back to
-    // the inherited `state.dealer` instead of guessing.
-    const init = emptyState(DEFAULT_RULES);
-    const winner = 2;
-    const seeded: GameState = {
-      ...reduce(init, { t: 'startHand', seed: 100, dealer: 1 }).state,
-      phase: 'resolved',
-      lastResult: {
-        kind: 'win',
-        winner,
-        from: 0,
-        tile: { kind: 'honor', honor: 'E', copy: 0 },
-        selfDraw: false,
-        faan: 3,
-        breakdown: [],
-      },
-    };
-    const { state } = reduce(seeded, { t: 'startHand', seed: 200 });
-    expect(state.openingRolls!.fullRoll).toBe(false);
-    // Inherited dealer = the seat that was dealer on the previous hand.
-    expect(state.dealer).toBe(1);
+  it('omitting `dealer` on a later hand inherits the previous dealer', () => {
+    for (const lastResult of [win(2), { kind: 'draw', reason: 'wall-empty' } as const]) {
+      const resolved: GameState = {
+        ...reduce(emptyState(DEFAULT_RULES), { t: 'startHand', seed: 100, dealer: 1 }).state,
+        phase: 'resolved',
+        lastResult,
+      };
+      expect(reduce(resolved, { t: 'startHand', seed: 200 }).state.dealer).toBe(1);
+    }
   });
 
   it('explicit `dealer` always wins over the dice', () => {

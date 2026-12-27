@@ -1,7 +1,8 @@
 import { type Tile as MTile, tileId } from '@mahjong/game-logic';
+import { useI18n } from '../../../i18n';
+import { tileName } from '../../../i18n/tiles';
 import { TileGlyph } from '../../../ui/TileGlyph';
 import { TutorialTarget } from '../../../ui/tutorial/TargetRegistry';
-import { tileName } from './HitTargets';
 import { GLASS, glassStyle } from './glass';
 
 /** Thumbnail size, CSS px (a 36 : 50 face). */
@@ -33,6 +34,7 @@ export interface HandRailProps {
  * the real hand and the claim strip.
  */
 export function HandRail({ hand, drawnTileId, needsDraw, onShowHand, onDraw }: HandRailProps) {
+  const { m, locale } = useI18n();
   return (
     <div
       data-testid="hand-rail"
@@ -47,7 +49,7 @@ export function HandRail({ hand, drawnTileId, needsDraw, onShowHand, onDraw }: H
     >
       <button
         type="button"
-        aria-label="Show the hand"
+        aria-label={m.showHand}
         onClick={onShowHand}
         className="mj-glass-btn"
         style={glassStyle({
@@ -70,7 +72,7 @@ export function HandRail({ hand, drawnTileId, needsDraw, onShowHand, onDraw }: H
             <span
               key={id}
               data-testid="hand-rail-tile"
-              title={tileName(t)}
+              title={tileName(t, locale)}
               aria-hidden="true"
               style={{
                 width: RAIL_TILE_W,
@@ -105,12 +107,13 @@ export function HandRail({ hand, drawnTileId, needsDraw, onShowHand, onDraw }: H
  * projected target (`wallHidden`) while one of these is mounted.
  */
 export function DrawPill({ onDraw }: { onDraw: () => void }) {
+  const { m } = useI18n();
   return (
     <TutorialTarget id="wall-draw">
       <button
         type="button"
         data-testid="wall-draw-next"
-        aria-label="Draw next tile"
+        aria-label={m.drawNextTile}
         onClick={onDraw}
         className="mj-glass-btn"
         style={glassStyle({
@@ -143,7 +146,7 @@ export function DrawPill({ onDraw }: { onDraw: () => void }) {
             boxShadow: '0 0 8px rgba(216,168,90,0.9)',
           }}
         />
-        Draw
+        {m.draw}
       </button>
     </TutorialTarget>
   );

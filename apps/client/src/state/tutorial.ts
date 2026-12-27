@@ -1,4 +1,6 @@
+import type { GameState, Tile } from '@mahjong/game-logic';
 import { create } from 'zustand';
+import { missedStep } from '../ui/tutorial/lessons/_shared';
 import { stubLesson } from '../ui/tutorial/lessons/_stub';
 import { basicsLesson } from '../ui/tutorial/lessons/basics';
 import { claimsLesson } from '../ui/tutorial/lessons/claims';
@@ -14,7 +16,7 @@ import { scoringIntroLesson } from '../ui/tutorial/lessons/scoring-intro';
 import { waitShapesLesson } from '../ui/tutorial/lessons/wait-shapes';
 import { winLesson } from '../ui/tutorial/lessons/win';
 import { yakuGalleryLesson } from '../ui/tutorial/lessons/yaku-gallery';
-import type { Lesson } from '../ui/tutorial/types';
+import type { Lesson, LessonStep } from '../ui/tutorial/types';
 import { useGame } from './game';
 
 /**
@@ -84,11 +86,10 @@ export function nextLesson(completed: readonly string[]): Lesson | null {
 }
 
 interface TutorialState {
-  active: { lessonId: string; stepIndex: number } | null;
-  /** Most recent action the controller saw — used as a debug crumb
-   *  in tests and to drive the "Hmm, that's not quite right" toast
-   *  in a follow-up. The framework PR only reads it from tests. */
-  lastNudge: { stepId: string; seq: number } | null;
+  /** `missed` once the player let the step's `claim` go: only a restart helps then. */
+  active: { lessonId: string; stepIndex: number; missed?: boolean } | null;
+  /** The player tried a discard that the active step can't continue from. */
+  wrongDiscard: boolean;
   /** Id of the lesson the user just finished — drives the post-
    *  completion prompt rendered by `<TutorialOverlay>` with the
    *  "next lesson / continue playing / back to lobby" choice. Cleared
@@ -110,21 +111,26 @@ interface TutorialState {
    *  which time the open predicate has already evaluated against the
    *  stale value and the modal stays hidden). */
   dismissedTutorialSeed: number | null;
+  /** Seed of the latest lesson's hand, which can outlast the lesson; see `isLessonHand`. */
+  lessonSeed: number | null;
+  /** True while `<TutorialOverlay>` is showing a bottom strip on a portrait
+   *  phone so the 3D shell can hide the turn pill beneath it without peeking. */
+  bottomStripActive: boolean;
   begin(lessonId: string): void;
   advance(): void;
+  /** Moves the lesson on, or notes a missed claim, if `state` calls for it. */
+  follow(state: GameState): void;
   dismiss(): void;
-  /** Clear the completion prompt without changing anything else.
-   *  Used by the "Continue playing" / "Back to lobby" / "Next lesson"
-   *  CTAs in the post-completion card. */
+  setBottomStripActive(active: boolean): void;
+  /** Clear the completion prompt without changing anything else. */
   dismissCompletion(): void;
   /** Called by `<DiceCeremony>` when the user dismisses the opening
    *  dice modal while a tutorial is active. Pins the lesson's seed
    *  so the modal stays hidden post-dismissal even after the lesson
    *  ends. See `dismissedTutorialSeed` above. */
   setDismissedTutorialSeed(seed: number): void;
-  /** Bump the nudge counter for the active step — UI subscribes to
-   *  this and surfaces a transient toast when it changes. */
-  nudge(): void;
+  /** Whether the active step lets the player throw `tile`. */
+  allowDiscard(tile: Tile): boolean;
 }
 
 /**
@@ -148,13 +154,24 @@ function runStepSetup(lessonId: string, stepIndex: number): void {
   game.setState(next);
 }
 
+/** What the card shows: the active step, or what stands in for it once its claim is missed. */
+export function activeStepOf({ active }: Pick<TutorialState, 'active'>): LessonStep | undefined {
+  const step = active ? LESSONS[active.lessonId]?.steps[active.stepIndex] : undefined;
+  return active?.missed && step?.claim ? missedStep(step.claim) : step;
+}
+
 export const useTutorial = create<TutorialState>((set, get) => ({
   active: null,
-  lastNudge: null,
+  wrongDiscard: false,
   justCompleted: null,
   dismissedTutorialSeed: null,
+  lessonSeed: null,
+  bottomStripActive: false,
+  setBottomStripActive: (active) =>
+    set((prev) => (prev.bottomStripActive === active ? prev : { bottomStripActive: active })),
   begin: (lessonId) => {
-    if (!LESSONS[lessonId]) {
+    const lesson = LESSONS[lessonId];
+    if (!lesson) {
       throw new Error(`Unknown tutorial lesson: ${lessonId}`);
     }
     // Starting a new lesson always clears any leftover completion
@@ -168,9 +185,11 @@ export const useTutorial = create<TutorialState>((set, get) => ({
     // DiceCeremony render).
     set({
       active: { lessonId, stepIndex: 0 },
-      lastNudge: null,
+      wrongDiscard: false,
       justCompleted: null,
       dismissedTutorialSeed: null,
+      lessonSeed: lesson.seed,
+      bottomStripActive: false,
     });
     // Fire the first step's `setupBeforeStep` hook (if any) so the
     // staged engine state lands before the next render commits the
@@ -217,29 +236,58 @@ export const useTutorial = create<TutorialState>((set, get) => ({
       // entirely once stub's last predicate fires.
       const justCompleted = active.lessonId === '_stub' ? null : active.lessonId;
       const seed = useGame.getState().state?.seed ?? null;
-      set({ active: null, lastNudge: null, justCompleted, dismissedTutorialSeed: seed });
+      set({
+        active: null,
+        wrongDiscard: false,
+        justCompleted,
+        dismissedTutorialSeed: seed,
+        bottomStripActive: false,
+      });
       return;
     }
-    set({ active: { lessonId: active.lessonId, stepIndex: nextIndex } });
+    set({ active: { lessonId: active.lessonId, stepIndex: nextIndex }, wrongDiscard: false });
+  },
+  follow: (state) => {
+    const { active, advance } = get();
+    const step = activeStepOf({ active });
+    if (step?.completedWhen?.(state)) advance();
+    // A claim is only missed once the window has closed on every seat's answer.
+    else if (active && step?.claim && state.phase !== 'awaitingClaims')
+      set({ active: { ...active, missed: true } });
   },
   // `dismissedTutorialSeed` clears too — otherwise a tutorial-completed
   // pin can survive into the lobby and (under Playwright's fixed
   // `__MAHJONG_TEST_SEED__`) suppress the dice modal in a follow-on
   // non-tutorial match whose seed happens to match.
   dismiss: () =>
-    set({ active: null, lastNudge: null, justCompleted: null, dismissedTutorialSeed: null }),
+    set({
+      active: null,
+      wrongDiscard: false,
+      justCompleted: null,
+      dismissedTutorialSeed: null,
+      bottomStripActive: false,
+    }),
   dismissCompletion: () => set({ justCompleted: null }),
   setDismissedTutorialSeed: (seed) => set({ dismissedTutorialSeed: seed }),
-  nudge: () => {
-    const { active, lastNudge } = get();
-    if (!active) return;
-    const lesson = LESSONS[active.lessonId];
-    const step = lesson?.steps[active.stepIndex];
-    if (!step) return;
-    const seq = (lastNudge?.seq ?? 0) + 1;
-    set({ lastNudge: { stepId: step.id, seq } });
+  allowDiscard: (tile) => {
+    const step = activeStepOf(get());
+    if (!step) return true;
+    // Taps stop at the scrim around the spotlight, but keys get past it.
+    if (step.targetId !== 'own-hand') return false;
+    const allowed = step.onlyDiscard?.allows(tile) ?? true;
+    set({ wrongDiscard: !allowed });
+    return allowed;
   },
 }));
+
+/**
+ * Whether `state` is a hand some lesson set up. Played on after the lesson, it
+ * still says nothing about the player, so it stays out of their statistics.
+ */
+export function isLessonHand(state: GameState): boolean {
+  const { active, lessonSeed } = useTutorial.getState();
+  return active !== null || state.seed === lessonSeed;
+}
 
 /** Convenience selector: the currently-active lesson + step, or null.
  *
@@ -254,9 +302,8 @@ export function useActiveTutorialStep() {
   const active = useTutorial((s) => s.active);
   if (!active) return null;
   const lesson = LESSONS[active.lessonId];
-  if (!lesson) return null;
-  const step = lesson.steps[active.stepIndex];
-  if (!step) return null;
+  const step = activeStepOf({ active });
+  if (!lesson || !step) return null;
   return { lesson, step, stepIndex: active.stepIndex };
 }
 

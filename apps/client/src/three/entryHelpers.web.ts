@@ -1,8 +1,10 @@
 import {
   getCameraMotion,
   getRiverInterior,
+  getSoftKeepOuts,
   subscribeCameraMotion,
   subscribeRiverInterior,
+  subscribeSoftKeepOuts,
 } from './core/sceneRects';
 import type { ReplayHudLayout, TutorialSceneRects } from './entry';
 import {
@@ -52,6 +54,8 @@ export const replayHudLayout: ReplayHudLayout | null = {
 export const tutorialSceneRects: TutorialSceneRects | null = {
   subscribe: subscribeRiverInterior,
   getRiverInterior,
+  subscribeSoftKeepOuts,
+  getSoftKeepOuts,
   subscribeCamera: subscribeCameraMotion,
   getCameraMotion,
 };
@@ -63,10 +67,12 @@ export const portraitHeldHandTop: ((width: number, height: number) => number | n
 ) => (classifyViewport(width, height) === 'phone-portrait' ? heldHandTopPx(width, height) : null);
 
 /** Short dice band on portrait (see `entry.tsx`). */
-export const portraitDiceBandShort: ((width: number, height: number) => boolean | null) | null = (
-  width,
-  height,
-) => (classifyViewport(width, height) === 'phone-portrait' ? diceBandShort(width, height) : null);
+export const portraitDiceBandShort:
+  | ((width: number, height: number, topInset?: number) => boolean | null)
+  | null = (width, height, topInset = 0) =>
+  classifyViewport(width, height) === 'phone-portrait'
+    ? diceBandShort(width, height, topInset)
+    : null;
 
 /** Dice card top while a lesson spotlights it on a short portrait phone (see `entry.tsx`). */
 export const portraitDiceLessonTop:

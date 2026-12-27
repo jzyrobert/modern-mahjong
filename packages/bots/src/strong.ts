@@ -1,18 +1,20 @@
 import {
   type Action,
   type Claim,
+  type DangerContextInput,
+  type Meld,
   SEATS,
   type Seat,
-  type Suit,
+  type TenpaiGrade,
+  type TenpaiQualityGrade,
   type Tile,
-  canChi,
+  assessOpponentThreats,
   canScoredHu,
-  chiOptions,
+  createDangerEvaluationCache,
+  estimateOpponentThreatFromContext,
+  evaluateTileDangerWithCache,
   faceKey,
-  isTerminalOrHonor,
-  isYakuhaiFace,
-  legalClaimsFor,
-  mulberry32,
+  gradeTenpaiHand,
   removeFirstFace,
   sameFace,
   seatWindFor,
@@ -20,28 +22,30 @@ import {
   specialShapeOptionsFromRules,
   ukeire,
 } from '@mahjong/game-logic';
+import { claimOptions } from './claim-options.js';
 import type { Bot, PlayerView } from './index.js';
-import { type PublicPlayerView, publicViewOf, visibleTilesFromView } from './view.js';
+import { distance } from './nearest.js';
+import { dangerCtxFromView, dangers, detectFlushTell } from './opponents.js';
+import { advances, bestDiscard, positionOf, prospects } from './outlook.js';
+import { countFaces } from './plans.js';
+import { type PublicPlayerView, publicViewOf, unseenCopies, visibleTilesFromView } from './view.js';
+
+/**
+ * How much better than passing the first claim has to be when a table asks for five faan: few open
+ * hands get there, and opening gives up the closed ones.
+ */
+const OPENING = 1.15;
 
 export type BotTurnAction = Extract<Action, { t: 'declareGangConcealed' | 'declareGangPromoted' }>;
 
-interface OpponentThreat {
-  seat: Seat;
-  /** Overall threat weight in [0, 3+]: higher when opponent has multiple melds or flush tell. */
-  level: number;
-  /** Suspected single-suit flush if opponent's exposed melds point to one suit. */
-  flushSuit: Suit | null;
-  /** Face keys already discarded by this opponent (genbutsu = 0 deal-in risk). */
-  genbutsu: Set<number>;
-}
-
 /**
- * `strong`: advanced deterministic bot tier with:
- *   - Fog-of-war reasoning strictly through `PublicPlayerView`
- *   - `faanMin` & yaku targeting (flush, all-triplets, yakuhai, seven-pairs, concealed)
- *   - Live-copy `ukeire` weighting + 4-copy dead-tenpai avoidance
- *   - Opponent threat reading & defensive push/fold danger scoring (genbutsu, flush tells, wall pressure)
- *   - Smart concealed/promoted kong declarations (`pickTurnAction`) + EV-aware claims
+ * `strong`: plays for the points a hand can be expected to win.
+ *
+ * It only sees `PublicPlayerView`. `plansFor` lists the shapes that would reach the table's
+ * minimum, and `outlook` weighs how often each can still be finished, from the live tiles, the
+ * turns left and what the others throw, against what it pays. A discard also counts the chance
+ * that somebody wins on it, and a claim has to beat passing. Kongs are declared when they bring no
+ * legal win further away and are safe from being robbed.
  */
 export const strongBot: Bot<'strong'> = {
   kind: 'strong',
@@ -52,18 +56,14 @@ export const strongBot: Bot<'strong'> = {
       pub.phase !== 'turn' ||
       pub.turn !== pub.seat ||
       !pub.hasDrawn ||
+      !pub.drewThisTurn ||
       pub.deadWallRemaining <= 0
     ) {
       return null;
     }
 
-    const special = specialShapeOptionsFromRules(pub.rules);
-    const exposed = pub.melds[pub.seat].length;
-    const baseShanten = shanten({ hand: pub.hand, exposedMelds: exposed, ...special });
-    const threats = assessThreats(pub);
-    const maxThreat = Math.max(0, ...threats.map((t) => t.level));
-
-    // 1. Concealed gang (4 of a kind in hand) — preserves 門前清, grants free dead-wall draw.
+    // Fast O(14) pre-check: skip shanten, tenpai grading, and opponent threat estimation
+    // on the ~97% of turns with neither a concealed quad nor a promotable peng.
     const counts = new Map<number, Tile[]>();
     for (const t of pub.hand) {
       const k = faceKey(t);
@@ -71,33 +71,170 @@ export const strongBot: Bot<'strong'> = {
       if (list) list.push(t);
       else counts.set(k, [t]);
     }
+    const concealedCandidates: Tile[][] = [];
     for (const tiles of counts.values()) {
-      if (tiles.length < 4) continue;
+      if (tiles.length >= 4) concealedCandidates.push(tiles);
+    }
+    const promotedCandidates: { meld: Meld; inHand: Tile }[] = [];
+    for (const meld of pub.melds[pub.seat]) {
+      if (meld.kind !== 'peng') continue;
+      const face = meld.tiles[0];
+      if (!face) continue;
+      const inHand = counts.get(faceKey(face))?.[0];
+      if (inHand) promotedCandidates.push({ meld, inHand });
+    }
+    if (concealedCandidates.length === 0 && promotedCandidates.length === 0) {
+      return null;
+    }
+
+    const special = specialShapeOptionsFromRules(pub.rules);
+    const exposed = pub.melds[pub.seat].length;
+    const baseShanten = shanten({ hand: pub.hand, exposedMelds: exposed, ...special });
+    const haiteiWindow = pub.wallRemaining <= 4;
+    const visible =
+      concealedCandidates.length > 0 && baseShanten !== 0 ? visibleTilesFromView(pub) : [];
+    const externalVisible = baseShanten === 0 ? externalVisibleTilesFromView(pub) : [];
+    const seatWind = seatWindFor(pub.dealer, pub.seat);
+    const preTenpai =
+      baseShanten === 0 ? bestPreKongTenpaiGrade(pub, special, externalVisible, seatWind) : null;
+
+    // 1. Concealed gang (4 of a kind in hand) — preserves 門前清, grants free dead-wall draw.
+    // Decline if it worsens shanten, breaks a scorable tenpai into a dead/collapsed wait,
+    // or leaves 0 live ukeire.
+    for (const tiles of concealedCandidates) {
       const candidate = tiles[0]!;
       const remaining = pub.hand.filter((t) => !sameFace(t, candidate));
       // After concealed gang, we hold 13 - 3*(exposed+1) tiles before drawing the replacement.
       const shAfter = shanten({ hand: remaining, exposedMelds: exposed + 1, ...special });
-      if (shAfter <= baseShanten) {
-        return { t: 'declareGangConcealed', seat: pub.seat, tile: candidate };
+      if (shAfter > baseShanten) continue;
+
+      const meldsAfter: Meld[] = [...pub.melds[pub.seat], { kind: 'gang-concealed', tiles }];
+      if (losesLegalWin(pub, remaining, meldsAfter)) continue;
+
+      if (baseShanten === 0) {
+        const postGrade =
+          shAfter === 0
+            ? gradeTenpaiHand({
+                concealed: remaining,
+                melds: meldsAfter,
+                rules: pub.rules,
+                visible: externalVisible,
+                seatWind,
+                prevailingWind: pub.prevailingWind,
+              })
+            : null;
+        if (
+          !preservesTenpaiQuality(preTenpai, shAfter, postGrade, pub.rules.faanMin, haiteiWindow)
+        ) {
+          continue;
+        }
+      } else if (ukeire({ hand: remaining, exposedMelds: exposed + 1, ...special, visible }) <= 0) {
+        continue;
       }
+
+      return { t: 'declareGangConcealed', seat: pub.seat, tile: candidate };
     }
 
-    // 2. Promoted gang (4th copy matching an existing peng) — risk of 搶槓 when opponents threaten.
-    const highRobRisk = maxThreat >= 2 && pub.wallRemaining <= 20 && baseShanten > 0;
-    if (!highRobRisk) {
-      for (const meld of pub.melds[pub.seat]) {
-        if (meld.kind !== 'peng') continue;
-        const face = meld.tiles[0];
-        if (!face) continue;
-        const inHand = pub.hand.find((t) => sameFace(t, face));
-        if (!inHand) continue;
-        const remaining = removeFirstFace(pub.hand, inHand);
-        const shAfter = shanten({ hand: remaining, exposedMelds: exposed, ...special });
-        // Promoting doesn't change meld count; ensure dropping the tile doesn't hurt shanten.
-        if (shAfter <= baseShanten + 1) {
-          return { t: 'declareGangPromoted', seat: pub.seat, tile: inHand };
+    if (promotedCandidates.length === 0) return null;
+
+    // 2. Promoted gang (4th copy matching an existing peng) — preserve shanten/tenpai quality
+    // and guard against gifting a 搶槓 (robbing-the-kong) win to elevated/critical opponents
+    // unless `wallRemaining <= 4` or the promoted tile is safe genbutsu.
+    const dangerCtx = dangerCtxFromView(pub);
+    const threats = assessOpponentThreats(dangerCtx);
+    const genbutsuBySeat = new Map<Seat, ReadonlySet<number>>();
+    for (const t of threats) genbutsuBySeat.set(t.seat, t.genbutsu);
+    const activeThreatEstimates = threats
+      .map((t) =>
+        estimateOpponentThreatFromContext(
+          dangerCtx,
+          t.seat,
+          pub.phase,
+          detectFlushTell(pub, t.seat)?.suit ?? null,
+        ),
+      )
+      .filter((est) => est.pressureLevel === 'elevated' || est.pressureLevel === 'critical');
+
+    for (const { meld, inHand } of promotedCandidates) {
+      const remaining = removeFirstFace(pub.hand, inHand);
+      const shAfter = shanten({ hand: remaining, exposedMelds: exposed, ...special });
+      // Promoting must never worsen shanten (e.g. breaking a tenpai or sequence that uses `inHand`).
+      if (shAfter > baseShanten) continue;
+
+      const promotedMeld: Meld = {
+        kind: 'gang-promoted',
+        tiles: [...meld.tiles, inHand],
+        ...(meld.from !== undefined ? { from: meld.from } : {}),
+      };
+      const meldsAfter = pub.melds[pub.seat].map((m) => (m === meld ? promotedMeld : m));
+      if (losesLegalWin(pub, remaining, meldsAfter)) continue;
+
+      if (baseShanten === 0) {
+        const postGrade =
+          shAfter === 0
+            ? gradeTenpaiHand({
+                concealed: remaining,
+                melds: meldsAfter,
+                rules: pub.rules,
+                visible: externalVisible,
+                seatWind,
+                prevailingWind: pub.prevailingWind,
+              })
+            : null;
+        if (
+          !preservesTenpaiQuality(preTenpai, shAfter, postGrade, pub.rules.faanMin, haiteiWindow)
+        ) {
+          continue;
         }
       }
+
+      if (!haiteiWindow && activeThreatEstimates.length > 0) {
+        const k = faceKey(inHand);
+        const nonGenbutsuOpps = activeThreatEstimates.filter(
+          (est) => !genbutsuBySeat.get(est.seat)?.has(k),
+        );
+        if (nonGenbutsuOpps.length > 0) {
+          // Evaluate robbing-the-kong danger excluding our own 3-tile peng so suited sequence
+          // waits (e.g. opponent holding 4p-6p or 3p-4p waiting on 5p) are scored accurately.
+          const robCtx: DangerContextInput = {
+            ...dangerCtx,
+            melds: {
+              ...dangerCtx.melds,
+              [pub.seat]: pub.melds[pub.seat].filter((m) => m !== meld),
+            },
+          };
+          const robCache = createDangerEvaluationCache(robCtx);
+          const robAssessment = evaluateTileDangerWithCache(inHand, robCtx, robCache);
+
+          if (inHand.kind === 'suit') {
+            const matchesFlushThreat = nonGenbutsuOpps.some(
+              (opp) => opp.suspectedFlushSuit === inHand.suit,
+            );
+            const criticalSuitThreat = nonGenbutsuOpps.some(
+              (opp) =>
+                opp.pressureLevel === 'critical' &&
+                (opp.suspectedFlushSuit === null || opp.suspectedFlushSuit === inHand.suit),
+            );
+            if (
+              matchesFlushThreat ||
+              robAssessment.danger >= 2 ||
+              (criticalSuitThreat && robAssessment.danger >= 1)
+            ) {
+              continue;
+            }
+          } else if (
+            pub.rules.allowThirteenOrphans &&
+            nonGenbutsuOpps.some(
+              (opp) => opp.pressureLevel === 'critical' && opp.exposedMelds === 0,
+            ) &&
+            robAssessment.danger >= 2
+          ) {
+            continue;
+          }
+        }
+      }
+
+      return { t: 'declareGangPromoted', seat: pub.seat, tile: inHand };
     }
 
     return null;
@@ -105,464 +242,169 @@ export const strongBot: Bot<'strong'> = {
 
   pickDiscard(view: PlayerView): Tile {
     const pub = publicViewOf(view.state, view.seat);
-    const hand = pub.hand;
-    if (hand.length <= 1) return hand[0]!;
-
-    const exposed = pub.melds[pub.seat].length;
-    const special = specialShapeOptionsFromRules(pub.rules);
-    const visible = visibleTilesFromView(pub);
-    const visibleCounts = buildFaceCounts(visible);
-    const threats = assessThreats(pub);
-    const maxThreat = Math.max(0, ...threats.map((t) => t.level));
-
-    interface Candidate {
-      tile: Tile;
-      remaining: Tile[];
-      shanten: number;
-      ukeire: number;
-      yakuScore: number;
-      danger: number;
-      tieBreak: number;
-    }
-
-    const seen = new Set<number>();
-    const candidates: Candidate[] = [];
-    let minShanten = Number.POSITIVE_INFINITY;
-
-    for (const tile of hand) {
-      const k = faceKey(tile);
-      if (seen.has(k)) continue;
-      seen.add(k);
-      const remaining = removeFirstFace(hand, tile);
-      const sh = shanten({ hand: remaining, exposedMelds: exposed, ...special });
-      if (sh < minShanten) minShanten = sh;
-      candidates.push({
-        tile,
-        remaining,
-        shanten: sh,
-        ukeire: 0,
-        yakuScore: yakuPotential(remaining, pub),
-        danger: tileDanger(tile, pub, threats, visibleCounts),
-        tieBreak: deterministicTieBreak(pub, tile),
-      });
-    }
-
-    // Compute live-copy ukeire for `minShanten` candidates first.
-    let allMinDead = true;
-    let bestMinYaku = Number.NEGATIVE_INFINITY;
-    for (const c of candidates) {
-      if (c.shanten === minShanten) {
-        c.ukeire = ukeire({ hand: c.remaining, exposedMelds: exposed, ...special, visible });
-        if (c.ukeire > 0) allMinDead = false;
-        if (c.yakuScore > bestMinYaku) bestMinYaku = c.yakuScore;
-      }
-    }
-
-    // Determine tactical stance:
-    // - FOLD: strong opponent threat + late wall + we are far from tenpai (>= 2-shanten)
-    // - PUSH: tenpai (with live wait) or early/safe table
-    // - BALANCED: moderate threat or 1-shanten
-    const lateWall = pub.wallRemaining <= 24;
-    const folding = maxThreat >= 1.8 && lateWall && minShanten >= 2;
-    const pushing = minShanten === 0 && !allMinDead;
-    const faanWeight = pub.rules.faanMin >= 5 ? 2.4 : pub.rules.faanMin >= 3 ? 1.6 : 0.6;
-
-    // Only compute `ukeire` for `minShanten + 1` candidates when they can
-    // actually beat a `minShanten` discard (folding, all minShanten waits are
-    // dead, or stepping back improves yaku potential).
-    for (const c of candidates) {
-      if (
-        c.shanten === minShanten + 1 &&
-        (folding || allMinDead || c.yakuScore > bestMinYaku + 0.01)
-      ) {
-        c.ukeire = ukeire({ hand: c.remaining, exposedMelds: exposed, ...special, visible });
-      }
-    }
-
-    let best = candidates[0]!;
-    let bestUtility = Number.NEGATIVE_INFINITY;
-
-    for (const c of candidates) {
-      const isDeadWait = c.shanten >= 0 && c.ukeire === 0;
-      let utility: number;
-
-      if (folding) {
-        // Minimize deal-in danger first, keeping hand progression as secondary tiebreak.
-        utility = -c.danger * 6.0 - c.shanten * 12.0 + c.ukeire * 0.4 + c.yakuScore * 0.5;
-      } else {
-        // Offensive efficiency: shanten dominates, with live ukeire + yaku targeting + danger penalty.
-        const shantenPenalty = isDeadWait ? (c.shanten + 2.5) * 32 : c.shanten * 32;
-        const ukeireBonus = Math.min(c.ukeire, 28) * 1.45;
-        const yakuBonus = c.yakuScore * faanWeight * 3.5;
-        const dangerWeight = pushing ? 0.15 : maxThreat >= 1.5 ? 0.85 : 0.35;
-        utility = -shantenPenalty + ukeireBonus + yakuBonus - c.danger * dangerWeight;
-      }
-      utility += c.tieBreak * 0.001;
-
-      if (utility > bestUtility) {
-        bestUtility = utility;
-        best = c;
-      }
-    }
-
-    return best.tile;
+    const pos = positionOf(pub, 3);
+    const { face } = bestDiscard(
+      countFaces(pub.hand),
+      pub.melds[pub.seat],
+      pos,
+      dangers(pub, pos.live),
+    );
+    return pub.hand.find((t) => faceKey(t) === face)!;
   },
 
   pickClaim(view: PlayerView): Claim {
     const { state, seat } = view;
     if (!state.lastDiscard) return { kind: 'pass' };
-    if (canScoredHu(state, seat, state.lastDiscard.tile)) return { kind: 'hu' };
+    const { tile, from } = state.lastDiscard;
+    if (canScoredHu(state, seat, tile)) return { kind: 'hu' };
+    const options = claimOptions(state, seat);
+    if (options.length === 0) return { kind: 'pass' };
 
     const pub = publicViewOf(state, seat);
-    const legal = legalClaimsFor(state, seat);
-    const tile = state.lastDiscard.tile;
-    const special = specialShapeOptionsFromRules(pub.rules);
-    const exposed = pub.melds[seat].length;
-    const beforeShanten = shanten({ hand: pub.hand, exposedMelds: exposed, ...special });
-    const visible = visibleTilesFromView(pub);
-    const threats = assessThreats(pub);
-    const maxThreat = Math.max(0, ...threats.map((t) => t.level));
-
-    // Don't open a far-from-tenpai hand late against a dangerous opponent.
-    const lateFold = maxThreat >= 2 && pub.wallRemaining <= 16 && beforeShanten >= 2;
-    if (lateFold) return { kind: 'pass' };
-
-    if (legal.includes('gang') && pub.deadWallRemaining > 0) {
-      const after = removeFirstFace(removeFirstFace(removeFirstFace(pub.hand, tile), tile), tile);
-      if (claimFitsFaanStrategy(pub, 'gang', tile, after)) {
-        const shAfter = shanten({ hand: after, exposedMelds: exposed + 1, ...special });
-        if (shAfter <= beforeShanten) return { kind: 'gang' };
+    const hand = countFaces(pub.hand);
+    const passing = positionOf(pub, ((seat - from + 4) % 4) - 1);
+    const pos = positionOf(pub, 3);
+    const danger = dangers(pub, pos.live);
+    let best: Claim = { kind: 'pass' };
+    let bestValue = prospects(hand, pub.melds[seat], passing).value;
+    if (pub.rules.faanMin >= 5 && pub.melds[seat].length === 0) bestValue *= OPENING;
+    for (const { claim, melds, rest } of options) {
+      let value: number;
+      if (claim.kind === 'gang') {
+        // The replacement tile comes before any discard, so it counts as one more draw.
+        ({ value } = prospects(rest, melds, { ...pos, turns: pos.turns + 1 }));
+      } else {
+        // The hand ends with the last discard, so a set made from it can no longer win.
+        if (pub.wallRemaining === 0) continue;
+        const after = bestDiscard(rest, melds, pos, danger);
+        if (!advances(after, hand, pub.melds[seat], pos)) continue;
+        ({ value } = after);
       }
+      if (value <= bestValue) continue;
+      best = claim;
+      bestValue = value;
     }
-
-    if (legal.includes('peng')) {
-      const after = removeFirstFace(removeFirstFace(pub.hand, tile), tile);
-      if (claimFitsFaanStrategy(pub, 'peng', tile, after)) {
-        const evalAfter = bestPostDiscardEval(after, exposed + 1, special, visible);
-        const isYakuhai = isYakuhaiFace(tile, {
-          dealer: pub.dealer,
-          prevailingWind: pub.prevailingWind,
-          seat,
-        });
-        if (
-          evalAfter.shanten < beforeShanten ||
-          (isYakuhai && evalAfter.shanten === beforeShanten && evalAfter.ukeire > 0)
-        ) {
-          return { kind: 'peng' };
-        }
-      }
-    }
-
-    if (legal.includes('chi') && canChi(pub.hand, tile)) {
-      const options = chiOptions(pub.hand, tile);
-      let bestChi: Claim | undefined;
-      let bestShanten = beforeShanten;
-      let bestScore = Number.NEGATIVE_INFINITY;
-
-      for (const [a, b] of options) {
-        const after = removeFirstFace(removeFirstFace(pub.hand, a), b);
-        if (!claimFitsFaanStrategy(pub, 'chi', tile, after)) continue;
-        const evalAfter = bestPostDiscardEval(after, exposed + 1, special, visible);
-        if (evalAfter.shanten >= beforeShanten) continue;
-        const score = evalAfter.ukeire * 1.5 + yakuPotential(after, pub) * 2.0;
-        if (
-          evalAfter.shanten < bestShanten ||
-          (evalAfter.shanten === bestShanten && score > bestScore)
-        ) {
-          bestShanten = evalAfter.shanten;
-          bestScore = score;
-          bestChi = { kind: 'chi', with: [a, b] };
-        }
-      }
-      if (bestChi) return bestChi;
-    }
-
-    return { kind: 'pass' };
+    return best;
   },
 };
 
-function assessThreats(pub: PublicPlayerView): OpponentThreat[] {
-  const out: OpponentThreat[] = [];
-  for (const s of SEATS) {
-    if (s === pub.seat) continue;
-    const melds = pub.melds[s];
-    const genbutsu = new Set<number>();
-    for (const d of pub.discards[s]) genbutsu.add(faceKey(d));
+/** Whether a kong that leaves `rest` and `melds` moves the hand away from a win worth the minimum. */
+function losesLegalWin(
+  pub: PublicPlayerView,
+  rest: readonly Tile[],
+  melds: readonly Meld[],
+): boolean {
+  const live = unseenCopies(pub);
+  const now = distance(pub, live, countFaces(pub.hand), pub.melds[pub.seat]);
+  return distance(pub, live, countFaces(rest), melds).missing > now.missing;
+}
 
-    // Exposed meld pressure + flush tell detection.
-    let level = melds.length * 0.85;
-    let flushSuit: Suit | null = null;
-    if (melds.length >= 2) {
-      const meldSuits = new Set<Suit>();
-      for (const m of melds) {
-        for (const t of m.tiles) {
-          if (t.kind === 'suit') meldSuits.add(t.suit);
-        }
-      }
-      if (meldSuits.size === 1) {
-        const candidateSuit = [...meldSuits][0]!;
-        const discardedInSuit = pub.discards[s].filter(
-          (t) => t.kind === 'suit' && t.suit === candidateSuit,
-        ).length;
-        if (discardedInSuit <= 2) {
-          flushSuit = candidateSuit;
-          level += 1.0;
-        }
-      }
+function externalVisibleTilesFromView(pub: PublicPlayerView): Tile[] {
+  const out: Tile[] = [];
+  for (const s of SEATS) {
+    for (const d of pub.discards[s]) out.push(d);
+    if (s === pub.seat) continue;
+    for (const m of pub.melds[s]) {
+      for (const t of m.tiles) out.push(t);
     }
-    if (pub.wallRemaining <= 20) level += 0.5;
-    out.push({ seat: s, level, flushSuit, genbutsu });
   }
   return out;
 }
 
-function tileDanger(
-  tile: Tile,
+function bestPreKongTenpaiGrade(
   pub: PublicPlayerView,
-  threats: readonly OpponentThreat[],
-  visibleCounts: ReadonlyMap<number, number>,
-): number {
-  const k = faceKey(tile);
-  const visibleCount = visibleCounts.get(k) ?? 0;
-  // A tile with 3+ copies already visible (4th copy in our hand) is nearly impossible to deal in.
-  if (visibleCount >= 3) return 0.5;
-
-  // Base intrinsic danger: middle tiles (4-6) > 2-3/7-8 > terminals/honors.
-  let baseDanger: number;
-  if (tile.kind === 'honor') {
-    baseDanger = visibleCount >= 1 ? 2 : 7;
-  } else if (tile.rank === 1 || tile.rank === 9) {
-    baseDanger = visibleCount >= 2 ? 2 : 5;
-  } else if (tile.rank === 2 || tile.rank === 8) {
-    baseDanger = 8;
-  } else {
-    baseDanger = 12;
-  }
-
-  let total = 0;
-  for (const opp of threats) {
-    if (opp.genbutsu.has(k)) continue; // 100% safe against this opponent
-    let mult = 0.6 + opp.level;
-    if (opp.flushSuit !== null) {
-      if (tile.kind === 'suit' && tile.suit === opp.flushSuit) {
-        mult *= 2.8;
-      } else if (tile.kind === 'honor') {
-        mult *= 1.4;
-      } else {
-        mult *= 0.25;
-      }
-    }
-    total += baseDanger * mult;
-  }
-
-  // Recent discards (last 4 across table) are usually safer than unplayed middle tiles.
-  const recent = pub.discardOrder.slice(-4);
-  if (recent.some((e) => faceKey(e.tile) === k)) {
-    total *= 0.4;
-  }
-  return total;
-}
-
-/**
- * Estimate reachable yaku / faan potential of `remaining` concealed tiles
- * alongside `pub.melds[pub.seat]`. Higher values steer discards toward hands
- * that satisfy `rules.faanMin` (flush, all-triplets, yakuhai, seven pairs).
- */
-function yakuPotential(remaining: readonly Tile[], pub: PublicPlayerView): number {
-  const melds = pub.melds[pub.seat];
-  const yakuhaiCtx = {
-    dealer: pub.dealer,
-    prevailingWind: pub.prevailingWind,
-    seat: pub.seat,
-  };
-  const sWind = seatWindFor(pub.dealer, pub.seat);
-
-  let score = 0;
-  const counts = buildFaceCounts(remaining);
-
-  // 1. Yakuhai value in melds and hand.
-  for (const m of melds) {
-    const face = m.tiles[0];
-    if (m.kind !== 'chi' && face && isYakuhaiFace(face, yakuhaiCtx)) {
-      const doubleWind =
-        face.kind === 'honor' && face.honor === pub.prevailingWind && face.honor === sWind;
-      score += doubleWind ? 2.4 : 1.4;
-    }
-  }
-  for (const t of remaining) {
-    if (!isYakuhaiFace(t, yakuhaiCtx)) continue;
-    const c = counts.get(faceKey(t)) ?? 0;
-    if (c >= 3)
-      score += 0.5; // counted per tile -> ~1.5 per triplet
-    else if (c === 2) score += 0.35; // ~0.7 per yakuhai pair
-  }
-
-  // 2. Concealed hand bonus (門前清 +1).
-  if (melds.every((m) => m.kind === 'gang-concealed')) {
-    score += 0.9;
-  }
-
-  // 3. Flush affinity (清一色 / 混一色): check suit concentration compatible with exposed melds.
-  const meldSuits = new Set<Suit>();
-  let meldHasHonors = false;
-  for (const m of melds) {
-    for (const t of m.tiles) {
-      if (t.kind === 'suit') meldSuits.add(t.suit);
-      else meldHasHonors = true;
-    }
-  }
-  if (meldSuits.size <= 1) {
-    const fixedSuit = [...meldSuits][0];
-    const suitCounts: Record<Suit, number> = { man: 0, pin: 0, sou: 0 };
-    let honorCount = 0;
-    for (const t of remaining) {
-      if (t.kind === 'suit') suitCounts[t.suit]++;
-      else honorCount++;
-    }
-    const bestSuitCount =
-      fixedSuit !== undefined
-        ? suitCounts[fixedSuit]
-        : Math.max(suitCounts.man, suitCounts.pin, suitCounts.sou);
-    const total = Math.max(1, remaining.length);
-    const halfFlushFrac = (bestSuitCount + honorCount) / total;
-    const fullFlushFrac = meldHasHonors ? 0 : bestSuitCount / total;
-    if (fullFlushFrac === 1) score += 6.5;
-    else if (halfFlushFrac === 1) score += 4.8;
-    else if (fullFlushFrac >= 0.85) score += 3.2;
-    else if (halfFlushFrac >= 0.82) score += 1.8;
-    else if (halfFlushFrac >= 0.7) score += 1.0;
-  }
-
-  // 4. All-triplets (對對和 / 混么九) affinity when no exposed chi exists.
-  if (melds.every((m) => m.kind !== 'chi')) {
-    let trips = melds.length;
-    let pairs = 0;
-    for (const c of counts.values()) {
-      if (c >= 3) trips++;
-      else if (c === 2) pairs++;
-    }
-    if (trips + pairs >= 4) score += 1.8;
-    else if (trips >= 2 && pairs >= 1) score += 0.9;
-  }
-
-  // 5. Seven-pairs affinity when allowed and hand is closed.
-  if (pub.rules.allowSevenPairs && melds.length === 0) {
-    let distinctPairs = 0;
-    for (const c of counts.values()) if (c >= 2) distinctPairs++;
-    if (distinctPairs >= 5) score += 2.4;
-    else if (distinctPairs === 4) score += 1.0;
-  }
-
-  // 6. Outside-hand (全帶么 / 混么九) mild nudge when nearly all tiles are terminals/honors.
-  const outsideCount = remaining.filter(isTerminalOrHonor).length;
-  if (remaining.length > 0 && outsideCount >= remaining.length - 1) {
-    score += 0.8;
-  }
-
-  return score;
-}
-
-function claimFitsFaanStrategy(
-  pub: PublicPlayerView,
-  claimKind: 'chi' | 'peng' | 'gang',
-  claimedTile: Tile,
-  remainingHand: readonly Tile[],
-): boolean {
-  const faanMin = pub.rules.faanMin;
-  if (faanMin === 0) return true;
-
-  const yakuhaiCtx = {
-    dealer: pub.dealer,
-    prevailingWind: pub.prevailingWind,
-    seat: pub.seat,
-  };
-  const melds = pub.melds[pub.seat];
-  let guaranteedFaan = 0;
-  for (const m of melds) {
-    if (m.kind !== 'chi' && m.tiles[0] && isYakuhaiFace(m.tiles[0], yakuhaiCtx)) {
-      guaranteedFaan += 1;
-    }
-  }
-  if (claimKind !== 'chi' && isYakuhaiFace(claimedTile, yakuhaiCtx)) {
-    guaranteedFaan += 1;
-  }
-  if (guaranteedFaan >= faanMin) return true;
-
-  // Flush compatibility.
-  const meldTiles = [...melds.flatMap((m) => m.tiles), claimedTile];
-  const meldSuits = new Set<Suit>();
-  for (const t of meldTiles) if (t.kind === 'suit') meldSuits.add(t.suit);
-  if (meldSuits.size <= 1) {
-    const targetSuit = [...meldSuits][0];
-    const suitMatches = remainingHand.filter(
-      (t) => t.kind === 'honor' || (targetSuit !== undefined && t.suit === targetSuit),
-    ).length;
-    if (
-      remainingHand.length === 0 ||
-      (targetSuit !== undefined && suitMatches >= Math.ceil(remainingHand.length * 0.72)) ||
-      (targetSuit === undefined && remainingHand.every((t) => t.kind === 'honor'))
-    ) {
-      return true;
-    }
-  }
-
-  // 對對和 (3 faan).
-  if (claimKind !== 'chi' && melds.every((m) => m.kind !== 'chi') && faanMin <= 3) {
-    const counts = buildFaceCounts(remainingHand);
-    let pairsOrTrips = 0;
-    for (const c of counts.values()) if (c >= 2) pairsOrTrips++;
-    if (melds.length > 0 || pairsOrTrips >= 2) return true;
-  }
-
-  // 平和 (1 faan).
-  if (claimKind === 'chi' && faanMin === 1 && melds.every((m) => m.kind === 'chi')) {
-    return true;
-  }
-
-  return false;
-}
-
-function bestPostDiscardEval(
-  handAfterClaim: readonly Tile[],
-  exposedAfter: number,
   special: ReturnType<typeof specialShapeOptionsFromRules>,
-  visible: readonly Tile[],
-): { shanten: number; ukeire: number } {
+  externalVisible: readonly Tile[],
+  seatWind: ReturnType<typeof seatWindFor>,
+): TenpaiQualityGrade | null {
   const seen = new Set<number>();
-  let bestShanten = Number.POSITIVE_INFINITY;
-  let bestUkeire = -1;
-  for (const t of handAfterClaim) {
+  const exposed = pub.melds[pub.seat].length;
+  let bestGrade: TenpaiQualityGrade | null = null;
+  let bestRank = Number.NEGATIVE_INFINITY;
+
+  for (const t of pub.hand) {
     const k = faceKey(t);
     if (seen.has(k)) continue;
     seen.add(k);
-    const remaining = removeFirstFace(handAfterClaim, t);
-    const sh = shanten({ hand: remaining, exposedMelds: exposedAfter, ...special });
-    if (sh < bestShanten) {
-      bestShanten = sh;
-      bestUkeire = ukeire({ hand: remaining, exposedMelds: exposedAfter, ...special, visible });
-    } else if (sh === bestShanten) {
-      const uk = ukeire({ hand: remaining, exposedMelds: exposedAfter, ...special, visible });
-      if (uk > bestUkeire) bestUkeire = uk;
+    const after = removeFirstFace(pub.hand, t);
+    if (shanten({ hand: after, exposedMelds: exposed, ...special }) !== 0) continue;
+    const grade = gradeTenpaiHand({
+      concealed: after,
+      melds: pub.melds[pub.seat],
+      rules: pub.rules,
+      visible: [...externalVisible, t],
+      seatWind,
+      prevailingWind: pub.prevailingWind,
+    });
+    if (!grade) continue;
+    const rank =
+      tenpaiGradeUtilityBonus(grade.grade) * 10 +
+      grade.scorableLiveCopies * 2 +
+      Math.min(grade.maxFaan, 13);
+    if (rank > bestRank) {
+      bestRank = rank;
+      bestGrade = grade;
     }
   }
-  return { shanten: bestShanten, ukeire: Math.max(0, bestUkeire) };
+  return bestGrade;
 }
 
-function buildFaceCounts(tiles: readonly Tile[]): Map<number, number> {
-  const counts = new Map<number, number>();
-  for (const t of tiles) {
-    const k = faceKey(t);
-    counts.set(k, (counts.get(k) ?? 0) + 1);
+function preservesTenpaiQuality(
+  preTenpai: TenpaiQualityGrade | null,
+  postShanten: number,
+  postGrade: TenpaiQualityGrade | null,
+  faanMin: number,
+  haiteiWindow: boolean,
+): boolean {
+  if (!preTenpai || preTenpai.grade === 'dead') {
+    return true;
   }
-  return counts;
+  // Never break an existing live scorable tenpai into 1+-shanten or a dead wait.
+  if (postShanten > 0 || !postGrade || isTrappedTenpai(postGrade, faanMin, haiteiWindow)) {
+    return false;
+  }
+  // Also decline collapsing an elite/strong wide wait down into a narrow weak wait.
+  if (
+    (preTenpai.grade === 'elite' || preTenpai.grade === 'strong') &&
+    postGrade.grade === 'weak' &&
+    postGrade.scorableLiveCopies + 3 <= preTenpai.scorableLiveCopies
+  ) {
+    return false;
+  }
+  return true;
 }
 
-function deterministicTieBreak(pub: PublicPlayerView, tile: Tile): number {
-  const mixed =
-    (pub.seed ^
-      Math.imul(pub.discardOrder.length + 1, 0x9e3779b1) ^
-      Math.imul(pub.seat + 1, 0x85ebca6b) ^
-      Math.imul(faceKey(tile) + 1, 0xc2b2ae35)) >>>
-    0;
-  return mulberry32(mixed)();
+function isTrappedTenpai(
+  grade: TenpaiQualityGrade | null,
+  faanMin: number,
+  haiteiWindow: boolean,
+): boolean {
+  if (!grade) return false;
+  if (grade.grade !== 'dead') return false;
+  // In the final rotation (wall <= 4), a live tenpai 1 faan shy of faanMin can still
+  // win via +1 海底撈月 / 河底撈魚 on the last tile.
+  if (
+    haiteiWindow &&
+    grade.totalLiveCopies > 0 &&
+    grade.reasons.includes('below-faan-min') &&
+    grade.maxFaan + 1 >= faanMin
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function tenpaiGradeUtilityBonus(grade: TenpaiGrade): number {
+  switch (grade) {
+    case 'elite':
+      return 5.0;
+    case 'strong':
+      return 2.5;
+    case 'playable':
+      return 0.8;
+    case 'weak':
+      return -1.5;
+    case 'dead':
+      return -20.0;
+  }
 }

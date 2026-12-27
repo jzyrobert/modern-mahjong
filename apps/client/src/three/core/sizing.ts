@@ -7,6 +7,8 @@ export interface SizableRuntime {
   /** CSS-pixel size, shared with the scene through `SceneContext`. */
   size: { width: number; height: number };
   sizedOnce: boolean;
+  /** True until the first rAF has presented the veiled warm-up frame. */
+  awaitingFirstFrame: boolean;
   minDpr: number | undefined;
   maxDpr: number | undefined;
   quality: { maxDpr: number };
@@ -37,7 +39,10 @@ export type SizeOutcome = 'unchanged' | 'first' | 'resized';
  *   the compositor takes the frame — so the scene is redrawn right
  *   here, in the same task, or the page shows an empty canvas until
  *   the next animation frame (the menu's tiles blinking while Android
- *   Chrome's URL bar retracts mid-scroll).
+ *   Chrome's URL bar retracts mid-scroll). While `awaitingFirstFrame`
+ *   is still true, nothing has been presented yet, so a pre-first-frame
+ *   resize only schedules a render instead of drawing an unposed scene
+ *   and prematurely lifting the veil / firing `onReady`.
  */
 export function applyHostSize(
   rt: SizableRuntime,
@@ -64,7 +69,7 @@ export function applyHostSize(
   rt.renderer.setSize(w, h, false);
   rt.rig.setAspect(w / h);
   rt.handle?.resize?.(w, h);
-  if (outcome === 'resized') rt.loop.renderNow();
+  if (outcome === 'resized' && !rt.awaitingFirstFrame) rt.loop.renderNow();
   else rt.loop.requestRender();
   return outcome;
 }

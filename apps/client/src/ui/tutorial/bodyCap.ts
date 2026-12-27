@@ -169,3 +169,29 @@ export function chooseFrame({
   const slack = current === 'dense' ? FRAME_HYSTERESIS : 0;
   return room - regularChrome >= contentHeight + slack ? 'regular' : 'dense';
 }
+
+/** Relaxed vertical padding & gap used by a `tight` card when the body
+ *  overflows by at most one line height — trading 14 px of padding/gap
+ *  (2 × (10 − 5) + 2 × (4 − 2)) to show the last line whole without a
+ *  scroll chevron on short phone-landscape viewports. */
+export const TIGHT_RELAXED_PAD_V = 5;
+export const TIGHT_RELAXED_GAP = 2;
+export const TIGHT_RELAX_SAVINGS = (10 - TIGHT_RELAXED_PAD_V) * 2 + (4 - TIGHT_RELAXED_GAP) * 2;
+
+export function shouldTightRelaxPadding(input: {
+  tight: boolean;
+  room: number;
+  chrome: number | null;
+  contentHeight: number | null;
+  lineHeight: number;
+}): boolean {
+  if (!input.tight || input.chrome === null || input.contentHeight === null) return false;
+  if (!Number.isFinite(input.room)) return false;
+  const baseCap = input.room - input.chrome;
+  // Already fits without relaxing.
+  if (input.contentHeight <= baseCap + 1) return false;
+  const deficit = input.contentHeight - baseCap;
+  // Only relax when the last line is within one line height AND relaxing
+  // padding meaningfully brings it into view.
+  return deficit <= input.lineHeight && input.contentHeight <= baseCap + TIGHT_RELAX_SAVINGS + 1;
+}

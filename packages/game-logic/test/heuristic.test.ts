@@ -484,4 +484,55 @@ describe('rankDiscards', () => {
     expect(rankedLive[0]!.tile).toEqual(SUIT_TILE('man', 1));
     expect(rankedLive[0]!.ukeire).toBeGreaterThan(0);
   });
+
+  it('rankDiscards includes the candidate discarded tile in visible so it never phantom-counts +1 live copy', () => {
+    // 1111m 23m 456p 789s 88p (14 tiles; e.g. forced discard from a non-tsumo shape):
+    // Discarding 1m leaves 111m 23m 456p 789s 88p (tenpai on 1m and 4m).
+    // Because 3 copies of 1m stay in hand and the 4th copy was just discarded, 1m has 0 live copies!
+    const hand = [
+      SUIT_TILE('man', 1),
+      SUIT_TILE('man', 1),
+      SUIT_TILE('man', 1),
+      SUIT_TILE('man', 1),
+      SUIT_TILE('man', 2),
+      SUIT_TILE('man', 3),
+      SUIT_TILE('pin', 4),
+      SUIT_TILE('pin', 5),
+      SUIT_TILE('pin', 6),
+      SUIT_TILE('sou', 7),
+      SUIT_TILE('sou', 8),
+      SUIT_TILE('sou', 9),
+      SUIT_TILE('pin', 8),
+      SUIT_TILE('pin', 8),
+    ];
+
+    // Without external visible tiles: discarding 1m leaves 111m 23m 456p 789s 88p waiting on
+    // 4m (4 copies), 8p (2 copies — shanpon via 11m + 123m + 888p), and 1m (0 live copies, NOT 1!) = 6.
+    const rankedNoVisible = rankDiscards({ hand, yakuhai: ctx, allowSpecial: false });
+    const discard1mNoVis = rankedNoVisible.find((r) => sameFace(r.tile, SUIT_TILE('man', 1)))!;
+    expect(discard1mNoVis.shanten).toBe(0);
+    expect(discard1mNoVis.ukeire).toBe(6);
+
+    // With all 4 copies of 4m and the remaining 2 copies of 8p already visible:
+    // discarding 1m leaves 0 live copies (dead wait), so rankDiscards must NOT recommend 1m.
+    const deadOtherWaits = [
+      SUIT_TILE('man', 4),
+      SUIT_TILE('man', 4),
+      SUIT_TILE('man', 4),
+      SUIT_TILE('man', 4),
+      SUIT_TILE('pin', 8),
+      SUIT_TILE('pin', 8),
+    ];
+    const rankedAllDead = rankDiscards({
+      hand,
+      yakuhai: ctx,
+      allowSpecial: false,
+      visible: deadOtherWaits,
+    });
+    const discard1mDead = rankedAllDead.find((r) => sameFace(r.tile, SUIT_TILE('man', 1)))!;
+    expect(discard1mDead.shanten).toBe(0);
+    expect(discard1mDead.ukeire).toBe(0);
+    expect(sameFace(rankedAllDead[0]!.tile, SUIT_TILE('man', 1))).toBe(false);
+    expect(rankedAllDead[0]!.ukeire).toBeGreaterThan(0);
+  });
 });

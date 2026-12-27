@@ -1,9 +1,11 @@
 import type { GameState } from '@mahjong/game-logic';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Text, View } from 'react-native';
+import { useI18n } from '../../i18n';
 import type { LobbyState } from '../../state/game';
 import { PULSE_TEMPO, usePulse } from '../animations';
-import { COLORS } from '../colors';
+import { CAPTION_ON_FELT, COLORS } from '../colors';
+import { useReducedMotion } from '../tutorial/useReducedMotion';
 import { WIND_GLYPH } from '../winds';
 import { MeldStrip } from './MeldStrip';
 import { oppIdentity } from './oppIdentity';
@@ -57,10 +59,20 @@ export function YourHandActiveHalo() {
   // imported from `DrawTileOverlay` so this surface doesn't reach
   // into the overlay's internals — within ~50 ms of TOTAL_MS is
   // close enough; the halo's breathing pulse masks any tail mismatch.
-  const fadeIn = useRef(new Animated.Value(0)).current;
+  const reducedMotion = useReducedMotion();
+  const fadeIn = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
   useEffect(() => {
-    Animated.timing(fadeIn, { toValue: 1, duration: 1200, useNativeDriver: true }).start();
-  }, [fadeIn]);
+    if (reducedMotion) {
+      fadeIn.stopAnimation();
+      fadeIn.setValue(1);
+      return;
+    }
+    const anim = Animated.timing(fadeIn, { toValue: 1, duration: 1200, useNativeDriver: true });
+    anim.start();
+    return () => {
+      if (typeof anim?.stop === 'function') anim.stop();
+    };
+  }, [fadeIn, reducedMotion]);
   // Memoise so the Animated multiply node isn't re-created on every
   // render — both inputs are stable Animated refs/interpolations, so
   // the memo just avoids rebuilding the composite node each pulse
@@ -128,29 +140,36 @@ export const YOUR_TURN_BADGE_WIDTH_COMPACT = 152;
  *  the const because `YourTurnBadge` below still reads it. */
 const YOUR_TURN_BADGE_HEIGHT = 30;
 const YOUR_TURN_BADGE_HEIGHT_COMPACT = 26;
+/** The two-line badge fits the slot beside a sideways phone's hand. */
+export const YOUR_TURN_BADGE_WIDTH_STACKED = 88;
+const YOUR_TURN_BADGE_HEIGHT_STACKED = 38;
 
 interface YourTurnBadgeProps {
   needsDraw: boolean;
   /** Shrinks the pill (smaller width + smaller font + shorter
    *  height) so it fits alongside the slim SortPicker on a 393-px
-   *  portrait viewport without wrapping. Default false (desktop +
-   *  landscape mobile use the full size). */
+   *  portrait viewport without wrapping. */
   compact?: boolean;
+  /** Puts the action on a second line. */
+  stacked?: boolean;
 }
 
-export function YourTurnBadge({ needsDraw, compact = false }: YourTurnBadgeProps) {
+export function YourTurnBadge({ needsDraw, compact = false, stacked = false }: YourTurnBadgeProps) {
+  const { m } = useI18n();
   const t = usePulse({ durationMs: PULSE_TEMPO.state });
   const opacity = t.interpolate({ inputRange: [0, 1], outputRange: [0.78, 1] });
-  const width = compact ? YOUR_TURN_BADGE_WIDTH_COMPACT : YOUR_TURN_BADGE_WIDTH;
-  const height = compact ? YOUR_TURN_BADGE_HEIGHT_COMPACT : YOUR_TURN_BADGE_HEIGHT;
+  const [width, height] = stacked
+    ? [YOUR_TURN_BADGE_WIDTH_STACKED, YOUR_TURN_BADGE_HEIGHT_STACKED]
+    : compact
+      ? [YOUR_TURN_BADGE_WIDTH_COMPACT, YOUR_TURN_BADGE_HEIGHT_COMPACT]
+      : [YOUR_TURN_BADGE_WIDTH, YOUR_TURN_BADGE_HEIGHT];
+  const label = (needsDraw ? m.yourTurnDraw : m.yourTurnDiscard).toUpperCase();
   const fontSize = compact ? 9 : 10;
   // Compact variant rides the same row as the slim SortPicker in
   // PortraitShell — match its borderRadius (8 vs the old 10), drop
   // the gold drop-shadow, and tighten letter-spacing so both chips
   // read as siblings on the bottom action row rather than as a
-  // hand-rolled pill next to a segmented control. Desktop /
-  // landscape variants keep their original chrome since they don't
-  // share a baseline with the segmented picker there.
+  // hand-rolled pill next to a segmented control.
   return (
     <Animated.View
       style={{
@@ -170,15 +189,17 @@ export function YourTurnBadge({ needsDraw, compact = false }: YourTurnBadgeProps
       }}
     >
       <Text
-        numberOfLines={1}
+        numberOfLines={stacked ? 2 : 1}
         style={{
           fontSize,
+          lineHeight: 14,
+          textAlign: 'center',
           fontWeight: '900',
           color: '#3a2c0d',
           letterSpacing: compact ? 0.4 : 0.6,
         }}
       >
-        YOUR TURN {needsDraw ? '· DRAW' : '· DISCARD'}
+        {stacked ? label.replace(' · ', '\n') : label}
       </Text>
     </Animated.View>
   );
@@ -220,7 +241,8 @@ export function DenseOppRow({
   drawCountdown,
   turnCountdown,
 }: DenseOppRowProps) {
-  const { name, botLabel } = oppIdentity(lobby, placement.seat);
+  const { m } = useI18n();
+  const { name, botLabel } = oppIdentity(lobby, placement.seat, m);
   const seatColor = SEAT_COLOR[placement.position];
   const isActive = state.turn === placement.seat && state.phase === 'turn';
   const meldsForSeat = state.melds[placement.seat];
@@ -259,7 +281,7 @@ export function DenseOppRow({
           fontFamily: 'Noto Serif TC',
           fontSize: 11,
           fontWeight: '700',
-          color: isActive ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,255,0.65)',
+          color: isActive ? 'white' : CAPTION_ON_FELT,
         }}
       >
         {WIND_GLYPH[placement.seatWind]}
@@ -313,7 +335,7 @@ export function DenseOppRow({
           style={{
             fontSize: 9,
             fontWeight: '700',
-            color: isActive ? 'rgba(255,255,255,0.55)' : 'rgba(255,255,255,0.36)',
+            color: isActive ? 'white' : CAPTION_ON_FELT,
           }}
         >
           {botLabel}
@@ -322,16 +344,22 @@ export function DenseOppRow({
       <View style={{ flex: 1 }} />
       {isActive && turnCountdown !== null ? (
         <Text style={{ fontSize: 9, fontWeight: '900', color: 'rgba(255,255,255,0.9)' }}>
-          {turnCountdown}s left
+          {m.shortSecondsLeft(turnCountdown)}
         </Text>
       ) : null}
       {!isActive && aboutToDraw && drawCountdown !== null ? (
         <Text style={{ fontSize: 9, fontWeight: '800', color: COLORS.gold }}>
-          drawing in {drawCountdown}s
+          {m.drawingIn(drawCountdown)}
         </Text>
       ) : null}
       {meldsForSeat.length > 0 ? (
-        <MeldStrip melds={meldsForSeat} tileWidth={10} tileHeight={15} showKindLabel={false} />
+        <MeldStrip
+          melds={meldsForSeat}
+          tileWidth={10}
+          tileHeight={15}
+          showKindLabel={false}
+          revealConcealed={state.phase === 'resolved'}
+        />
       ) : null}
     </View>
   );

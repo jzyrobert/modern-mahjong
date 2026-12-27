@@ -14,13 +14,31 @@ import type { Honor, Tile } from './tiles.js';
 
 type Counts = number[]; // length 9 (suit) or 7 (honors)
 
-interface BlockResult {
-  /** Complete groups (triplet or run). */
-  g: number;
-  /** Non-pair partials (ryanmen, penchan, kanchan, or unused pair). */
-  p: number;
-  /** Whether the decomposition has selected a pair as THE pair. */
-  pair: boolean;
+/**
+ * One way to split a block of tiles: complete groups (triplet or run), partials (ryanmen, penchan,
+ * kanchan, or unused pair), and whether a pair is set aside as THE pair. Packed into one number, so
+ * that adding the splits of two blocks adds up each of the three.
+ */
+type Split = number;
+
+const GROUP = 1 << 8;
+const PARTIAL = 1 << 3;
+const PAIR = 1;
+
+const groupsOf = (split: Split): number => split >> 8;
+const partialsOf = (split: Split): number => (split >> 3) & 31;
+const pairsOf = (split: Split): number => split & 7;
+
+/**
+ * Whether `a` serves every hand at least as well as `b`. A group is worth two partials and is never
+ * one too many, and a pair set aside can always be left unused.
+ */
+function atLeastAsGood(a: Split, b: Split): boolean {
+  return (
+    groupsOf(a) >= groupsOf(b) &&
+    2 * groupsOf(a) + partialsOf(a) >= 2 * groupsOf(b) + partialsOf(b) &&
+    pairsOf(a) >= pairsOf(b)
+  );
 }
 
 const HONOR_INDEX: Record<Honor, number> = {
@@ -47,17 +65,8 @@ function bucket(tiles: readonly Tile[]): { suits: Counts[]; honors: Counts } {
   return { suits, honors };
 }
 
-function dedupe(arr: BlockResult[]): BlockResult[] {
-  const seen = new Map<string, BlockResult>();
-  for (const r of arr) {
-    const k = `${r.g}:${r.p}:${r.pair ? 1 : 0}`;
-    if (!seen.has(k)) seen.set(k, r);
-  }
-  return [...seen.values()];
-}
-
 const SUIT_MELDS_CACHE_MAX = 50_000;
-const suitMeldsCache = new Map<number, readonly BlockResult[]>();
+const suitMeldsCache = new Map<number, readonly Split[]>();
 
 /** Encode a 9-rank suit count vector (each entry 0..4) into a base-5 integer,
  *  or return -1 if any count exceeds 4 (synthetic inputs). */
@@ -71,11 +80,11 @@ function encodeSuitCounts(counts: Counts): number {
   return key;
 }
 
-/** Enumerate all shanten-relevant decompositions of one suit block.
+/** The splits of one suit block that no other split of it beats.
  *  Uses in-place backtracking with `g + p <= 4` partial pruning and
  *  per-call state memoization, plus a bounded module-level cache keyed
  *  by the 9-rank base-5 count vector. */
-function suitMelds(counts: Counts): readonly BlockResult[] {
+function suitMelds(counts: Counts): readonly Split[] {
   const cacheKey = encodeSuitCounts(counts);
   if (cacheKey >= 0) {
     const cached = suitMeldsCache.get(cacheKey);
@@ -86,7 +95,7 @@ function suitMelds(counts: Counts): readonly BlockResult[] {
   const fastKeyAllowed = cacheKey >= 0;
   const seenInt = new Set<number>();
   const seenStr = new Set<string>();
-  const seenOut = new Map<number, BlockResult>();
+  const found = new Set<Split>();
 
   function dfs(startIdx: number, g: number, p: number, pair: boolean): void {
     let idx = startIdx;
@@ -94,8 +103,7 @@ function suitMelds(counts: Counts): readonly BlockResult[] {
     const maxP = Math.max(0, 4 - g);
     const cappedP = p > maxP ? maxP : p;
     if (idx === 9) {
-      const outKey = (g << 4) | (cappedP << 1) | (pair ? 1 : 0);
-      if (!seenOut.has(outKey)) seenOut.set(outKey, { g, p: cappedP, pair });
+      found.add(g * GROUP + cappedP * PARTIAL + (pair ? PAIR : 0));
       return;
     }
 
@@ -165,7 +173,8 @@ function suitMelds(counts: Counts): readonly BlockResult[] {
   }
 
   dfs(0, 0, 0, false);
-  const result = [...seenOut.values()];
+  const all = [...found];
+  const result = all.filter((split) => !all.some((o) => o !== split && atLeastAsGood(o, split)));
   if (cacheKey >= 0) {
     if (suitMeldsCache.size >= SUIT_MELDS_CACHE_MAX) {
       suitMeldsCache.clear();
@@ -176,69 +185,57 @@ function suitMelds(counts: Counts): readonly BlockResult[] {
 }
 
 /** Honors decompose as triplets, pairs, or floaters — no runs. */
-function honorMelds(counts: Counts): BlockResult[] {
-  let frontier: BlockResult[] = [{ g: 0, p: 0, pair: false }];
+function honorMelds(counts: Counts): readonly Split[] {
+  let triplets = 0;
+  let pairs = 0;
   for (let i = 0; i < 7; i++) {
-    const c = counts[i] ?? 0;
-    const next: BlockResult[] = [];
-    for (const f of frontier) {
-      // skip
-      next.push(f);
-      if (c >= 3) next.push({ g: f.g + 1, p: f.p, pair: f.pair });
-      if (!f.pair && c >= 2) next.push({ g: f.g, p: f.p, pair: true });
-      if (c >= 2) next.push({ g: f.g, p: f.p + 1, pair: f.pair });
-    }
-    frontier = dedupe(next);
+    const c = counts[i]!;
+    if (c >= 3) triplets++;
+    else if (c === 2) pairs++;
   }
-  return frontier;
-}
-
-function combineBlocks(blocks: readonly (readonly BlockResult[])[]): BlockResult[] {
-  let acc: BlockResult[] = [{ g: 0, p: 0, pair: false }];
-  for (const block of blocks) {
-    const next: BlockResult[] = [];
-    for (const a of acc) {
-      for (const b of block) {
-        // Pair from at most one block.
-        if (a.pair && b.pair) continue;
-        next.push({ g: a.g + b.g, p: a.p + b.p, pair: a.pair || b.pair });
-      }
-    }
-    acc = dedupe(next);
-  }
-  return acc;
+  const whole = triplets * GROUP + pairs * PARTIAL;
+  if (pairs > 0) return [whole, whole - PARTIAL + PAIR];
+  // Without a pair, a triplet can stand in for one.
+  return triplets > 0 ? [whole, whole - GROUP + PAIR] : [whole];
 }
 
 function standardShanten(suits: Counts[], honors: Counts, alreadyGroups: number): number {
-  const blocks = [
-    suitMelds(suits[0]!),
-    suitMelds(suits[1]!),
-    suitMelds(suits[2]!),
-    honorMelds(honors),
-  ];
-  const combos = combineBlocks(blocks);
+  const blocks = [suitMelds(suits[0]!), suitMelds(suits[1]!), suitMelds(suits[2]!)];
+  let hands = honorMelds(honors);
+  for (const block of blocks) {
+    if (block.length === 1 && block[0] === 0) continue;
+    const next: Split[] = [];
+    for (const a of hands) {
+      for (const b of block) {
+        // The pair comes from one block at most.
+        if (pairsOf(a + b) <= 1) next.push(a + b);
+      }
+    }
+    hands = next;
+  }
 
   let best = Number.POSITIVE_INFINITY;
-  for (const { g, p, pair } of combos) {
-    const totalGroups = alreadyGroups + g;
-    const usablePartials = Math.max(0, Math.min(p, 4 - totalGroups));
-    const sh = 8 - 2 * totalGroups - usablePartials - (pair ? 1 : 0);
-    if (sh < best) best = sh;
+  for (const split of hands) {
+    const groups = alreadyGroups + groupsOf(split);
+    const usablePartials = Math.max(0, Math.min(partialsOf(split), 4 - groups));
+    best = Math.min(best, 8 - 2 * groups - usablePartials - pairsOf(split));
   }
   return best;
 }
 
-function sevenPairsShanten(tiles: readonly Tile[]): number {
-  const { suits, honors } = bucket(tiles);
+function sevenPairsShantenFromBuckets(suits: Counts[], honors: Counts): number {
   let pairs = 0;
   let kinds = 0;
-  for (const block of suits) {
-    for (const c of block) {
+  for (let s = 0; s < 3; s++) {
+    const block = suits[s]!;
+    for (let i = 0; i < 9; i++) {
+      const c = block[i]!;
       if (c >= 2) pairs++;
       if (c >= 1) kinds++;
     }
   }
-  for (const c of honors) {
+  for (let i = 0; i < 7; i++) {
+    const c = honors[i]!;
     if (c >= 2) pairs++;
     if (c >= 1) kinds++;
   }
@@ -247,24 +244,33 @@ function sevenPairsShanten(tiles: readonly Tile[]): number {
   return 6 - pairs + missingKinds;
 }
 
-function thirteenOrphansShanten(tiles: readonly Tile[]): number {
+export function sevenPairsShanten(tiles: readonly Tile[]): number {
   const { suits, honors } = bucket(tiles);
-  const targets: number[] = [
-    suits[0]![0]!,
-    suits[0]![8]!,
-    suits[1]![0]!,
-    suits[1]![8]!,
-    suits[2]![0]!,
-    suits[2]![8]!,
-    ...honors,
-  ];
+  return sevenPairsShantenFromBuckets(suits, honors);
+}
+
+function thirteenOrphansShantenFromBuckets(suits: Counts[], honors: Counts): number {
   let kinds = 0;
   let hasPair = false;
-  for (const c of targets) {
+  for (let s = 0; s < 3; s++) {
+    const c0 = suits[s]![0]!;
+    if (c0 >= 1) kinds++;
+    if (c0 >= 2) hasPair = true;
+    const c8 = suits[s]![8]!;
+    if (c8 >= 1) kinds++;
+    if (c8 >= 2) hasPair = true;
+  }
+  for (let i = 0; i < 7; i++) {
+    const c = honors[i]!;
     if (c >= 1) kinds++;
     if (c >= 2) hasPair = true;
   }
   return 13 - kinds - (hasPair ? 1 : 0);
+}
+
+export function thirteenOrphansShanten(tiles: readonly Tile[]): number {
+  const { suits, honors } = bucket(tiles);
+  return thirteenOrphansShantenFromBuckets(suits, honors);
 }
 
 export interface SpecialShapeOptions {
@@ -309,8 +315,8 @@ export function shanten(input: ShantenInput): number {
   let best = standardShanten(suits, honors, exposedMelds);
   if (exposedMelds > 0) return best;
 
-  if (allowSevenPairs) best = Math.min(best, sevenPairsShanten(hand));
-  if (allowThirteenOrphans) best = Math.min(best, thirteenOrphansShanten(hand));
+  if (allowSevenPairs) best = Math.min(best, sevenPairsShantenFromBuckets(suits, honors));
+  if (allowThirteenOrphans) best = Math.min(best, thirteenOrphansShantenFromBuckets(suits, honors));
   return best;
 }
 

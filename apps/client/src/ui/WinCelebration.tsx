@@ -1,9 +1,10 @@
 import { tileId } from '@mahjong/game-logic';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Animated, Pressable, Text, View } from 'react-native';
+import { useI18n } from '../i18n';
 import { nameForSeat, useGame } from '../state/game';
 import { LESSONS, useTutorial } from '../state/tutorial';
-import { resolveRenderer } from '../three/renderer';
+import { useRenderer } from '../three/renderer';
 import { PULSE_TEMPO, useFadeInOut, usePulse } from './animations';
 import { COLORS } from './colors';
 import { DISMISS_MS } from './timing';
@@ -12,8 +13,8 @@ import { DISMISS_MS } from './timing';
  * Celebratory overlay on `state.lastResult.kind === 'win'`.
  * Auto-dismisses after `DISMISS_MS` (or on tap). The 和 emblem
  * pulses + rocks subtly via the shared `usePulse` hook; the fade-in
- * / fade-out lifecycle goes through `useFadeInOut` which honours
- * `useGame.settings.animations` (snap when reduced-motion is on).
+ * / fade-out lifecycle goes through `useFadeInOut`. Both hold still
+ * under reduced motion.
  *
  * Classic renderer only: under the Three.js renderer the celebration
  * is the gold 和 stamp that lands on the glass result card
@@ -21,14 +22,15 @@ import { DISMISS_MS } from './timing';
  * second, older-looking popup over it.
  */
 export function WinCelebration() {
-  const rendererSetting = useGame((s) => s.settings.renderer);
-  if (resolveRenderer(rendererSetting) === '3d') return null;
+  if (useRenderer() === '3d') return null;
   return <ClassicWinCelebration />;
 }
 
 function ClassicWinCelebration() {
+  const { m, locale } = useI18n();
   const result = useGame((s) => s.state?.lastResult);
   const lobby = useGame((s) => s.lobby);
+  const you = useGame((s) => s.you);
   const [dismissed, setDismissed] = useState(false);
   const isWin = !!result && result.kind === 'win';
   // The DISMISS_MS timer below keeps running while the tutorial
@@ -68,14 +70,24 @@ function ClassicWinCelebration() {
         ? `draw:${result.reason}`
         : null;
 
+  const fadeOutRef = useRef(fadeOut);
+  fadeOutRef.current = fadeOut;
+  const dismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   useEffect(() => {
     if (resultKey === null) return;
     setDismissed(false);
-    const timer = setTimeout(() => {
-      fadeOut(() => setDismissed(true));
+    dismissTimerRef.current = setTimeout(() => {
+      dismissTimerRef.current = null;
+      fadeOutRef.current(() => setDismissed(true));
     }, DISMISS_MS);
-    return () => clearTimeout(timer);
-  }, [resultKey, fadeOut]);
+    return () => {
+      if (dismissTimerRef.current !== null) {
+        clearTimeout(dismissTimerRef.current);
+        dismissTimerRef.current = null;
+      }
+    };
+  }, [resultKey]);
 
   const win = result && result.kind === 'win' ? result : null;
   if (!visibleForFade || !win) return null;
@@ -83,7 +95,11 @@ function ClassicWinCelebration() {
   return (
     <Pressable
       onPress={() => {
-        fadeOut(() => setDismissed(true));
+        if (dismissTimerRef.current !== null) {
+          clearTimeout(dismissTimerRef.current);
+          dismissTimerRef.current = null;
+        }
+        fadeOutRef.current(() => setDismissed(true));
       }}
       style={{
         position: 'absolute',
@@ -129,7 +145,7 @@ function ClassicWinCelebration() {
             marginBottom: 8,
           }}
         >
-          WINNER
+          {m.winner}
         </Text>
         <Text
           style={{
@@ -140,7 +156,7 @@ function ClassicWinCelebration() {
             textAlign: 'center',
           }}
         >
-          {nameForSeat(lobby, win.winner)}
+          {nameForSeat(lobby, win.winner, m.seat)}
         </Text>
         <View
           style={{
@@ -176,15 +192,19 @@ function ClassicWinCelebration() {
           >
             番
           </Text>
-          <Text style={{ fontSize: 12, fontWeight: '800', color: COLORS.ink, marginLeft: 4 }}>
-            faan
-          </Text>
+          {locale === 'en' ? (
+            <Text style={{ fontSize: 12, fontWeight: '800', color: COLORS.ink, marginLeft: 4 }}>
+              {m.faan}
+            </Text>
+          ) : null}
         </View>
         <Text style={{ fontSize: 13, color: COLORS.ink3, fontWeight: '600' }}>
-          {win.selfDraw ? '自摸 · self-draw' : `Won off seat ${win.from}`}
+          {win.selfDraw
+            ? m.selfDrawWin
+            : m.discardedBy(win.from === you ? null : nameForSeat(lobby, win.from, m.seat))}
         </Text>
         <Text style={{ fontSize: 10, color: COLORS.ink3, marginTop: 18, opacity: 0.6 }}>
-          Tap anywhere to dismiss
+          {m.tapToDismiss}
         </Text>
       </Animated.View>
     </Pressable>

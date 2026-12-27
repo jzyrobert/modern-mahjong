@@ -1,0 +1,279 @@
+import { emptyState, startHand, tileId } from '@mahjong/game-logic';
+import { Scene, Texture, type WebGLRenderer } from 'three';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import type { SceneContext } from '../core/SceneHost';
+import { CameraRig } from '../core/camera';
+import type { Loop } from '../core/loop';
+import { QUALITY_PROFILES } from '../core/quality';
+import {
+  getRiverInterior,
+  getSoftKeepOuts,
+  publishRiverInterior,
+  publishSoftKeepOuts,
+} from '../core/sceneRects';
+import { setSpotlightTiles } from '../core/spotlight';
+import { type SyncInput, TableScene, acquireTableScene, releaseTableScene } from './TableScene';
+import { cameraFor } from './cameraPresets';
+
+vi.mock('../tiles/faceAtlas', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../tiles/faceAtlas')>();
+  return {
+    ...actual,
+    buildFaceAtlas: () => ({ texture: new Texture() }),
+  };
+});
+
+function stubCanvas2d(): void {
+  const gradient = { addColorStop: vi.fn() };
+  const base: Record<string, unknown> = {
+    createLinearGradient: vi.fn(() => gradient),
+    createRadialGradient: vi.fn(() => gradient),
+    createImageData: vi.fn((w: number, h: number) => ({
+      data: new Uint8ClampedArray(w * h * 4),
+      width: w,
+      height: h,
+    })),
+    measureText: vi.fn(() => ({ width: 20 })),
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    font: '',
+    textAlign: 'center',
+    textBaseline: 'middle',
+    globalAlpha: 1,
+    shadowColor: '',
+    shadowBlur: 0,
+  };
+  const ctx2d = new Proxy(base, {
+    get(target, prop) {
+      if (prop in target) return target[prop as string];
+      const fn = vi.fn();
+      target[prop as string] = fn;
+      return fn;
+    },
+  }) as unknown as CanvasRenderingContext2D;
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx2d);
+}
+
+function makeContext(opts: { pooled?: boolean; reducedMotion?: boolean } = {}): SceneContext {
+  const canvas = document.createElement('canvas');
+  vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({
+    left: 0,
+    top: 0,
+    right: 1280,
+    bottom: 720,
+    width: 1280,
+    height: 720,
+    x: 0,
+    y: 0,
+    toJSON: () => ({}),
+  });
+  const renderer = {
+    domElement: canvas,
+    capabilities: { getMaxAnisotropy: () => 4 },
+    shadowMap: { autoUpdate: false, needsUpdate: false, enabled: false, type: 0 },
+  } as unknown as WebGLRenderer;
+  const preset = cameraFor(1280, 720, 0);
+  return {
+    renderer,
+    scene: new Scene(),
+    rig: new CameraRig(preset, 1280 / 720),
+    loop: {
+      requestRender: vi.fn(),
+      renderNow: vi.fn(),
+      start: vi.fn(),
+      stop: vi.fn(),
+      add: vi.fn(() => () => {}),
+    } as unknown as Loop,
+    quality: QUALITY_PROFILES.low,
+    reducedMotion: opts.reducedMotion ?? false,
+    canvas,
+    size: { width: 1280, height: 720 },
+    pooled: opts.pooled ?? true,
+    onDestroy: new Set(),
+  };
+}
+
+function baseSync(overrides: Partial<SyncInput> = {}): SyncInput {
+  const state = startHand(emptyState(), 42, 0).state;
+  return {
+    state,
+    me: 0,
+    sortMode: 'suit',
+    manualOrder: [],
+    drawnTileId: null,
+    latestDiscardId: null,
+    hintTileId: null,
+    needsDraw: false,
+    shuffling: false,
+    snap: true,
+    ...overrides,
+  };
+}
+
+beforeEach(() => {
+  stubCanvas2d();
+  publishRiverInterior(null);
+  publishSoftKeepOuts([]);
+  setSpotlightTiles([]);
+});
+
+afterEach(() => {
+  publishRiverInterior(null);
+  publishSoftKeepOuts([]);
+  setSpotlightTiles([]);
+  vi.restoreAllMocks();
+});
+
+describe('TableScene pooled hygiene, transformsDirty split, and soft keep-outs', () => {
+  test('reset() clears portrait river-zoom felt scale, sunk rail, interior cache, and honors snap in sync()', () => {
+    const ctx = makeContext({ pooled: true, reducedMotion: false });
+    const scene = acquireTableScene(ctx, {
+      felt: 'sage',
+      tileBack: 'cream',
+      reducedMotion: false,
+    });
+
+    // Snap into portrait river zoom (hideWalls: true): felt scales to 2x and rail hides below plane.
+    scene.sync(baseSync({ hideWalls: true, snap: true }), 100);
+    const felt = ctx.scene.getObjectByName('felt')!;
+    const rail = ctx.scene.getObjectByName('rail')!;
+    expect(felt.scale.x).toBeCloseTo(2, 4);
+    expect(rail.visible).toBe(false);
+    expect(rail.position.y).toBeLessThan(0);
+
+    // First update publishes river interior & soft keep-outs.
+    scene.update(0.016, 116);
+    expect(getRiverInterior()).not.toBeNull();
+
+    // Release (park) must clear published sceneRects so stale bounds never leak.
+    releaseTableScene(ctx, scene);
+    expect(getRiverInterior()).toBeNull();
+    expect(getSoftKeepOuts()).toEqual([]);
+
+    // Re-acquiring from the pool runs reset() — rail & felt must return to normal table state.
+    const reacquired = acquireTableScene(ctx, {
+      felt: 'jade',
+      tileBack: 'blue',
+      reducedMotion: false,
+    });
+    expect(reacquired).toBe(scene);
+    expect(felt.scale.x).toBe(1);
+    expect(rail.visible).toBe(true);
+    expect(rail.position.y).toBe(0);
+
+    // Even with the exact same camera matrix, reset() cleared interiorPublished / interiorCam
+    // so the next update re-publishes river interior and soft keep-outs.
+    reacquired.sync(baseSync({ hideWalls: false, snap: true }), 200);
+    reacquired.update(0.016, 216);
+    expect(getRiverInterior()).not.toBeNull();
+    expect(getSoftKeepOuts().length).toBeGreaterThan(0);
+
+    reacquired.dispose();
+  });
+
+  test('non-geometric discard glow, hint breathe, and tutorial spotlight keep transformsDirty false', () => {
+    const ctx = makeContext({ pooled: false, reducedMotion: false });
+    const scene = new TableScene(ctx, {
+      felt: 'sage',
+      tileBack: 'cream',
+      reducedMotion: false,
+    });
+    const state = startHand(emptyState(), 7, 0).state;
+    const handTile = state.hands[0][0]!;
+    const discardTile = state.wall[0]!;
+    // Give seat 0 a discard so latestDiscardId pulses.
+    const nextState = {
+      ...state,
+      discards: [[discardTile], [], [], []] as typeof state.discards,
+      wall: state.wall.slice(1),
+    };
+
+    scene.sync(
+      baseSync({
+        state: nextState,
+        latestDiscardId: tileId(discardTile),
+        hintTileId: tileId(handTile),
+        snap: true,
+      }),
+      100,
+    );
+
+    // Run frames until hover/hint lift settles; hint frame & discard glow continue breathing.
+    let t = 116;
+    for (let i = 0; i < 60; i++) {
+      scene.update(0.05, t);
+      t += 50;
+    }
+
+    // Now trigger tutorial spotlight too (pure highlight pulse).
+    setSpotlightTiles([tileId(handTile)]);
+    const live = scene.update(0.016, t);
+    expect(live).toBe(true);
+    expect(scene.transformsDirty).toBe(false);
+
+    // Next frame of spotlight + discard pulse + hint breathe stays live without dirtying transforms.
+    const live2 = scene.update(0.016, t + 16);
+    expect(live2).toBe(true);
+    expect(scene.transformsDirty).toBe(false);
+
+    // Actual geometric change (hovering a tile) sets transformsDirty true.
+    scene.setHover(tileId(state.hands[0][1]!));
+    scene.update(0.016, t + 32);
+    expect(scene.transformsDirty).toBe(true);
+
+    scene.dispose();
+  });
+
+  test('publishes updated soft keep-outs on stationary camera once tiles settle', () => {
+    const ctx = makeContext({ pooled: false, reducedMotion: false });
+    const scene = new TableScene(ctx, {
+      felt: 'sage',
+      tileBack: 'cream',
+      reducedMotion: false,
+    });
+    const state = startHand(emptyState(), 99, 0).state;
+
+    scene.sync(baseSync({ state, snap: true }), 100);
+    scene.update(0.016, 116);
+    const initialKeepOuts = getSoftKeepOuts();
+    expect(initialKeepOuts.length).toBeGreaterThan(0);
+
+    // Remove the walls without moving the camera (e.g. hideWalls: true, snap: true).
+    // Previously `if (this.posesDirty || !this.interiorPublished)` was unreachable so
+    // softKeepOuts stayed stuck at the old wall & dealer-chip bounds.
+    scene.sync(baseSync({ state, hideWalls: true, snap: true }), 200);
+    scene.update(0.016, 216);
+    expect(getSoftKeepOuts()).toEqual([]);
+
+    scene.dispose();
+  });
+
+  test('includes deadWall tiles and staggered near-wall overhang via slot.rel (seed 5 basics-4)', () => {
+    const ctx = makeContext({ pooled: false, reducedMotion: false });
+    const scene = new TableScene(ctx, {
+      felt: 'sage',
+      tileBack: 'cream',
+      reducedMotion: false,
+    });
+    // Seed 5 / dealer 0 (the `basics` lesson): the near wall (rel 0) holds all 14
+    // dead-wall tiles plus 4 staggered live overhang tiles, while the left wall (rel 3)
+    // is empty and the next live draw comes off the far wall's (rel 2) left overhang.
+    const { state } = startHand(emptyState(), 5, 0);
+    const afterFirstBotDraw = {
+      ...state,
+      wall: state.wall.slice(0, -1),
+    };
+
+    scene.sync(baseSync({ state: afterFirstBotDraw, snap: true }), 100);
+    scene.update(0.016, 116);
+    const keepOuts = getSoftKeepOuts();
+    // Near wall run (14 deadWall + 4 live overhang tiles) + dealer chip = 2 bounds.
+    expect(keepOuts.length).toBe(2);
+    // Near-wall run spans multiple tiles horizontally, not a single 24px far-wall tile.
+    const nearWallRect = keepOuts[0]!;
+    expect(nearWallRect.right - nearWallRect.left).toBeGreaterThan(100);
+
+    scene.dispose();
+  });
+});

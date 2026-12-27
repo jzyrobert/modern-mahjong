@@ -1,20 +1,26 @@
-import { usePathname, useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
+import { useI18n } from '../../i18n';
+import { useLessonText } from '../../i18n/tutorial';
+import { matchUrlFor } from '../../net/join-info';
 import { useTransport } from '../../net/transport-context';
 import { useGame } from '../../state/game';
+import { Main } from '../Main';
 import { Tile } from '../Tile';
 import { GlassSheet } from '../menu/GlassSheet';
 import { GlassButton, GoldButton } from '../menu/MenuButtons';
 import { CheckIcon, ChevronLeftIcon } from '../menu/icons';
 import { HOVER_TRANSITION, MENU, TYPE, glass, heading } from '../menu/theme';
+import { useGoBack } from '../useGoBack';
 import { useIsLandscape } from '../useOrientation';
 import { CourseChapters } from './CourseChapters';
 import { CourseDiagram } from './CourseDiagram';
 import { CourseFinish } from './CourseFinish';
-import { STEPS } from './course';
+import { ReadingColumn } from './ReadingColumn';
+import { type CourseText, STEPS } from './course';
 import { faceTile } from './faces';
 import { useCourseProgress } from './progress';
 
@@ -36,7 +42,7 @@ function RetryIcon({ size = 14, color = 'currentColor' }: { size?: number; color
 
 function getChapterNumber(stepIndex: number): number {
   let chapterNum = 0;
-  let lastChapter = '';
+  let lastChapter: CourseText | null = null;
   for (let i = 0; i <= stepIndex && i < STEPS.length; i++) {
     const item = STEPS[i];
     if (item && item.chapter !== lastChapter) {
@@ -53,10 +59,6 @@ function getChapterNumber(stepIndex: number): number {
  */
 export function CourseScreen() {
   const router = useRouter();
-  const pathname = usePathname();
-  const pathnameRef = useRef(pathname);
-  pathnameRef.current = pathname;
-
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const landscapeHook = useIsLandscape();
@@ -64,6 +66,8 @@ export function CourseScreen() {
   const isLandscape = !isDesktop && landscapeHook;
 
   const transport = useTransport();
+  const { t, locale } = useI18n();
+  const text = useLessonText();
   const gameState = useGame((s) => s.state);
 
   const { completed, current, complete, visit } = useCourseProgress();
@@ -80,7 +84,6 @@ export function CourseScreen() {
   const practiceScrollRef = useRef<ScrollView>(null);
   const shouldScrollFeedbackRef = useRef(false);
   const scrollRafRef = useRef<number | null>(null);
-  const routedRef = useRef(false);
 
   const cancelPendingFeedbackScroll = useCallback(() => {
     if (scrollRafRef.current !== null) {
@@ -91,32 +94,25 @@ export function CourseScreen() {
 
   useEffect(() => cancelPendingFeedbackScroll, [cancelPendingFeedbackScroll]);
 
-  // Route to /match?solo=1 when a guided hand starts from a direct /learn load.
-  // If Index (`app/index.tsx`) is mounted beneath `/learn` in the Stack, its
-  // effect runs on the same commit and unmounts `/learn`, cancelling this timer
-  // so `/match` never double-mounts.
-  useEffect(() => {
-    if (!gameState || routedRef.current) return;
-    if (pathnameRef.current !== '/learn') return;
-    const timer = setTimeout(() => {
-      if (routedRef.current) return;
-      if (pathnameRef.current !== '/learn') return;
-      routedRef.current = true;
-      router.replace('/match?solo=1');
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [gameState, router]);
+  // On a direct visit there is no lobby underneath to open the guided hand.
+  useFocusEffect(
+    useCallback(() => {
+      if (gameState) router.dismissTo(matchUrlFor(transport.joinInfo));
+    }, [gameState, router, transport.joinInfo]),
+  );
 
-  const handleBackToLobby = useCallback(() => {
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace('/');
-    }
-  }, [router]);
+  const handleBackToLobby = useGoBack('/');
 
   const handleOpenTiles = useCallback(() => {
     router.push('/tiles');
+  }, [router]);
+
+  const handleOpenPuzzle = useCallback(() => {
+    router.push('/puzzle');
+  }, [router]);
+
+  const handleOpenCalculator = useCallback(() => {
+    router.push('/calculator');
   }, [router]);
 
   const handleSelectStep = useCallback(
@@ -235,7 +231,7 @@ export function CourseScreen() {
         <Pressable
           onPress={handleBackToLobby}
           accessibilityRole="button"
-          accessibilityLabel="Back to Lobby"
+          accessibilityLabel={t.courseBackToLobby}
           style={({ pressed }) => ({
             minHeight: 44,
             minWidth: 44,
@@ -250,7 +246,7 @@ export function CourseScreen() {
         >
           <ChevronLeftIcon size={12} color={MENU.text} />
           <Text style={[TYPE.sans, { fontSize: 14, fontWeight: '600', color: MENU.text }]}>
-            Lobby
+            {t.puzzleBackToLobby}
           </Text>
         </Pressable>
 
@@ -259,7 +255,7 @@ export function CourseScreen() {
             testID="course-chapters"
             onPress={() => setChaptersOpen(true)}
             accessibilityRole="button"
-            accessibilityLabel="Chapters"
+            accessibilityLabel={t.learnChapters}
             style={({ pressed }) => ({
               minHeight: 44,
               minWidth: 44,
@@ -274,18 +270,18 @@ export function CourseScreen() {
             })}
           >
             <Text style={[TYPE.sans, { fontSize: 13, fontWeight: '600', color: MENU.text }]}>
-              Chapters
+              {t.learnChapters}
             </Text>
           </Pressable>
         ) : (
-          <Text style={[TYPE.label, { color: MENU.goldMuted }]}>Beginner Course</Text>
+          <Text style={[TYPE.label, { color: MENU.goldMuted }]}>{t.learnBeginnerCourse}</Text>
         )}
 
         <Pressable
           testID="course-tiles"
           onPress={handleOpenTiles}
           accessibilityRole="button"
-          accessibilityLabel="Tile reference"
+          accessibilityLabel={t.tileReference}
           style={({ pressed }) => ({
             minHeight: 44,
             minWidth: 44,
@@ -298,7 +294,7 @@ export function CourseScreen() {
           })}
         >
           <Text style={[TYPE.sans, { fontSize: 14, fontWeight: '600', color: MENU.gold }]}>
-            Tiles
+            {t.learnTiles}
           </Text>
         </Pressable>
       </View>
@@ -334,7 +330,11 @@ export function CourseScreen() {
           />
         </View>
         <Text style={[TYPE.small, { color: MENU.text2, fontWeight: '600' }]}>
-          {showFinish ? 'Summary' : `Step ${stepIndex + 1} of ${STEPS.length}`}
+          {showFinish
+            ? t.learnSummary
+            : locale === 'en'
+              ? `Step ${stepIndex + 1} of ${STEPS.length}`
+              : `${stepIndex + 1} / ${STEPS.length}`}
         </Text>
       </View>
     </View>
@@ -344,10 +344,10 @@ export function CourseScreen() {
     <View style={{ gap: isDesktop ? 16 : 10 }}>
       <View style={{ gap: 4 }}>
         <Text style={[TYPE.label, { color: MENU.goldMuted }]}>
-          Chapter {chapterNumber} · {step.chapter}
+          {t.learnChapter(chapterNumber)} · {text(step.chapter)}
         </Text>
-        <Text testID="course-title" style={heading(isDesktop ? 34 : 24)}>
-          {step.title}
+        <Text testID="course-title" accessibilityRole="header" style={heading(isDesktop ? 34 : 24)}>
+          {text(step.title)}
         </Text>
       </View>
 
@@ -361,7 +361,7 @@ export function CourseScreen() {
           },
         ]}
       >
-        {step.body}
+        {text(step.body)}
       </Text>
 
       <CourseDiagram
@@ -386,7 +386,7 @@ export function CourseScreen() {
           },
         ]}
       >
-        {step.question}
+        {text(step.question)}
       </Text>
 
       <View style={{ gap: isDesktop ? 8 : 6 }}>
@@ -409,8 +409,9 @@ export function CourseScreen() {
               key={`${step.id}-choice-${idx}`}
               testID={`course-option-${idx}`}
               accessibilityRole="button"
-              accessibilityLabel={choice.label}
+              accessibilityLabel={text(choice.label)}
               accessibilityState={{ selected: isSelected }}
+              aria-pressed={isSelected}
               onPress={() => handleSelectOption(idx)}
               style={({ pressed }) => ({
                 minHeight: 44,
@@ -452,7 +453,7 @@ export function CourseScreen() {
                     },
                   ]}
                 >
-                  {choice.label}
+                  {text(choice.label)}
                 </Text>
               </View>
 
@@ -479,59 +480,61 @@ export function CourseScreen() {
         })}
       </View>
 
-      {selectedChoice ? (
-        <View
-          key={`${step.id}-${selectedOption}`}
-          testID="course-feedback"
-          onLayout={() => {
-            if (!shouldScrollFeedbackRef.current) return;
-            shouldScrollFeedbackRef.current = false;
-            cancelPendingFeedbackScroll();
-            scrollRafRef.current = requestAnimationFrame(() => {
-              scrollRafRef.current = null;
-              const targetScroll = isLandscape ? practiceScrollRef.current : mainScrollRef.current;
-              targetScroll?.scrollToEnd({ animated: true });
-            });
-          }}
-          style={{
-            padding: 12,
-            borderRadius: 12,
-            borderWidth: 1,
-            borderColor: isCorrect ? MENU.success : MENU.redEdge,
-            backgroundColor: isCorrect ? MENU.successTint : MENU.redTint,
-            flexDirection: 'row',
-            alignItems: 'flex-start',
-            gap: 10,
-          }}
-        >
-          <View style={{ paddingTop: 2 }}>
-            {isCorrect ? (
-              <CheckIcon size={16} color={MENU.success} />
-            ) : (
-              <RetryIcon size={16} color={MENU.red} />
-            )}
+      <View testID="course-feedback-region" accessibilityLiveRegion="polite">
+        {selectedChoice ? (
+          <View
+            key={`${step.id}-${selectedOption}`}
+            testID="course-feedback"
+            onLayout={() => {
+              if (!shouldScrollFeedbackRef.current) return;
+              shouldScrollFeedbackRef.current = false;
+              cancelPendingFeedbackScroll();
+              scrollRafRef.current = requestAnimationFrame(() => {
+                scrollRafRef.current = null;
+                const targetScroll = isLandscape
+                  ? practiceScrollRef.current
+                  : mainScrollRef.current;
+                targetScroll?.scrollToEnd({ animated: true });
+              });
+            }}
+            style={{
+              padding: 12,
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: isCorrect ? MENU.success : MENU.redEdge,
+              backgroundColor: isCorrect ? MENU.successTint : MENU.redTint,
+              flexDirection: 'row',
+              alignItems: 'flex-start',
+              gap: 10,
+            }}
+          >
+            <View style={{ paddingTop: 2 }}>
+              {isCorrect ? (
+                <CheckIcon size={16} color={MENU.success} />
+              ) : (
+                <RetryIcon size={16} color={MENU.red} />
+              )}
+            </View>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text
+                style={[
+                  TYPE.sans,
+                  {
+                    fontSize: 13,
+                    fontWeight: '700',
+                    color: isCorrect ? '#6BCD93' : MENU.gold,
+                  },
+                ]}
+              >
+                {isCorrect ? t.learnCorrect : t.learnTryAgain}
+              </Text>
+              <Text style={[TYPE.sans, { fontSize: 14, lineHeight: 20, color: MENU.text }]}>
+                {text(selectedChoice.feedback)}
+              </Text>
+            </View>
           </View>
-          <View style={{ flex: 1, gap: 2 }}>
-            <Text
-              style={[
-                TYPE.sans,
-                {
-                  fontSize: 13,
-                  fontWeight: '700',
-                  color: isCorrect ? '#6BCD93' : MENU.gold,
-                },
-              ]}
-            >
-              {isCorrect ? 'Correct' : 'Try again — pick another option'}
-            </Text>
-            <Text style={[TYPE.sans, { fontSize: 14, lineHeight: 20, color: MENU.text }]}>
-              {isCorrect
-                ? selectedChoice.feedback.replace(/^Correct[.,!:]\s*/i, '')
-                : selectedChoice.feedback}
-            </Text>
-          </View>
-        </View>
-      ) : null}
+        ) : null}
+      </View>
     </View>
   );
 
@@ -560,12 +563,12 @@ export function CourseScreen() {
         <GlassButton
           size={isLandscape ? 'sm' : 'md'}
           testID="course-back"
-          accessibilityLabel="Previous step"
+          accessibilityLabel={t.learnPreviousStep}
           disabled={!showFinish && stepIndex === 0}
           onPress={handleBackStep}
           style={{ minHeight: 44, minWidth: 100 }}
         >
-          ‹ Back
+          {t.learnBack}
         </GlassButton>
 
         {!showFinish ? (
@@ -573,22 +576,26 @@ export function CourseScreen() {
             <GoldButton
               size={isLandscape ? 'sm' : 'md'}
               testID="course-next"
-              accessibilityLabel={stepIndex === STEPS.length - 1 ? 'Finish course' : 'Continue'}
+              accessibilityLabel={
+                stepIndex === STEPS.length - 1 ? t.learnFinishLabel : t.learnContinueLabel
+              }
               onPress={handleNextStep}
               style={{ minHeight: 44, minWidth: 132 }}
             >
-              {stepIndex === STEPS.length - 1 ? 'Finish →' : 'Continue →'}
+              {stepIndex === STEPS.length - 1 ? t.learnFinish : t.learnContinue}
             </GoldButton>
           ) : (
             <GlassButton
               size={isLandscape ? 'sm' : 'md'}
               testID="course-next"
-              accessibilityLabel={stepIndex === STEPS.length - 1 ? 'Finish course' : 'Continue'}
+              accessibilityLabel={
+                stepIndex === STEPS.length - 1 ? t.learnFinishLabel : t.learnContinueLabel
+              }
               disabled
               onPress={handleNextStep}
               style={{ minHeight: 44, minWidth: 132 }}
             >
-              {stepIndex === STEPS.length - 1 ? 'Finish →' : 'Continue →'}
+              {stepIndex === STEPS.length - 1 ? t.learnFinish : t.learnContinue}
             </GlassButton>
           )
         ) : (
@@ -605,46 +612,108 @@ export function CourseScreen() {
       onStartGuidedHand={handleStartGuidedHand}
       onJumpToStep={handleReviewStep}
       onBackToLobby={handleBackToLobby}
+      onOpenPuzzle={handleOpenPuzzle}
+      onOpenCalculator={handleOpenCalculator}
     />
   );
 
   return (
-    <View style={{ flex: 1, backgroundColor: MENU.void0 }}>
+    <View
+      style={{
+        flex: 1,
+        backgroundColor: MENU.void0,
+        paddingLeft: insets.left,
+        paddingRight: insets.right,
+      }}
+    >
       {header}
 
-      {isDesktop ? (
-        <View
-          style={{
-            flex: 1,
-            width: '100%',
-            maxWidth: 1040 + outerGutter * 2,
-            alignSelf: 'center',
-            paddingHorizontal: outerGutter,
-            paddingVertical: 24,
-            flexDirection: 'row',
-            gap: 32,
-          }}
-        >
+      <Main style={{ flex: 1 }}>
+        {isDesktop ? (
           <View
             style={{
-              width: 240,
-              ...glass({ radius: 16 }),
-              overflow: 'hidden',
+              flex: 1,
+              width: '100%',
+              maxWidth: 1040 + outerGutter * 2,
+              alignSelf: 'center',
+              paddingHorizontal: outerGutter,
+              paddingVertical: 24,
+              flexDirection: 'row',
+              gap: 32,
             }}
           >
-            <CourseChapters
-              currentIndex={stepIndex}
-              completed={completed}
-              isFinishActive={showFinish}
-              onSelectStep={handleSelectStep}
-              onSelectFinish={handleSelectFinish}
-            />
-          </View>
+            <View
+              style={{
+                width: 240,
+                ...glass({ radius: 16 }),
+                overflow: 'hidden',
+              }}
+            >
+              <CourseChapters
+                currentIndex={stepIndex}
+                completed={completed}
+                isFinishActive={showFinish}
+                onSelectStep={handleSelectStep}
+                onSelectFinish={handleSelectFinish}
+              />
+            </View>
 
+            <ScrollView
+              ref={mainScrollRef}
+              style={{ flex: 1, maxWidth: 720 }}
+              contentContainerStyle={{ gap: 24, paddingBottom: 24 }}
+              showsVerticalScrollIndicator={false}
+            >
+              {showFinish ? (
+                finishNode
+              ) : (
+                <>
+                  {explanationSection}
+                  {practiceSection}
+                </>
+              )}
+            </ScrollView>
+          </View>
+        ) : isLandscape ? (
+          showFinish ? (
+            <ScrollView
+              ref={mainScrollRef}
+              style={{ flex: 1 }}
+              contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 14 }}
+            >
+              {finishNode}
+            </ScrollView>
+          ) : (
+            <View
+              style={{
+                flex: 1,
+                flexDirection: 'row',
+                paddingHorizontal: 12,
+                gap: 16,
+              }}
+            >
+              <ReadingColumn scrollRef={mainScrollRef} label={text(step.title)}>
+                {explanationSection}
+              </ReadingColumn>
+              <ScrollView
+                ref={practiceScrollRef}
+                style={{ flex: 1 }}
+                contentContainerStyle={{ paddingVertical: 12 }}
+                showsVerticalScrollIndicator={false}
+              >
+                {practiceSection}
+              </ScrollView>
+            </View>
+          )
+        ) : (
           <ScrollView
             ref={mainScrollRef}
-            style={{ flex: 1, maxWidth: 720 }}
-            contentContainerStyle={{ gap: 24, paddingBottom: 24 }}
+            style={{ flex: 1 }}
+            contentContainerStyle={{
+              paddingHorizontal: 12,
+              paddingVertical: 10,
+              gap: 12,
+            }}
             showsVerticalScrollIndicator={false}
           >
             {showFinish ? (
@@ -656,70 +725,14 @@ export function CourseScreen() {
               </>
             )}
           </ScrollView>
-        </View>
-      ) : isLandscape ? (
-        showFinish ? (
-          <ScrollView
-            ref={mainScrollRef}
-            style={{ flex: 1 }}
-            contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 14 }}
-          >
-            {finishNode}
-          </ScrollView>
-        ) : (
-          <View
-            style={{
-              flex: 1,
-              flexDirection: 'row',
-              paddingHorizontal: 12,
-              gap: 16,
-            }}
-          >
-            <ScrollView
-              ref={mainScrollRef}
-              style={{ flex: 1 }}
-              contentContainerStyle={{ paddingVertical: 12 }}
-              showsVerticalScrollIndicator={false}
-            >
-              {explanationSection}
-            </ScrollView>
-            <ScrollView
-              ref={practiceScrollRef}
-              style={{ flex: 1 }}
-              contentContainerStyle={{ paddingVertical: 12 }}
-              showsVerticalScrollIndicator={false}
-            >
-              {practiceSection}
-            </ScrollView>
-          </View>
-        )
-      ) : (
-        <ScrollView
-          ref={mainScrollRef}
-          style={{ flex: 1 }}
-          contentContainerStyle={{
-            paddingHorizontal: 12,
-            paddingVertical: 10,
-            gap: 12,
-          }}
-          showsVerticalScrollIndicator={false}
-        >
-          {showFinish ? (
-            finishNode
-          ) : (
-            <>
-              {explanationSection}
-              {practiceSection}
-            </>
-          )}
-        </ScrollView>
-      )}
+        )}
 
-      {footer}
+        {footer}
+      </Main>
 
       <GlassSheet
         open={chaptersOpen}
-        title="Chapters"
+        title={t.learnChapters}
         onClose={() => setChaptersOpen(false)}
         placement={Platform.OS === 'web' ? 'center' : 'bottom'}
       >

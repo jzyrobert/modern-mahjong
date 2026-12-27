@@ -1,7 +1,8 @@
 import { strongBot } from '@mahjong/bots';
 import { type ServerMessage, parseServerMessage, serverMessageSchema } from '@mahjong/protocol';
 import { describe, expect, it } from 'vitest';
-import { MatchSession, type Outbound } from '../src/index.js';
+import type { Outbound } from '../src/index.js';
+import { MatchSession } from './_session.js';
 
 /**
  * End-to-end wire contract test: drives a full 4-player + spectator match

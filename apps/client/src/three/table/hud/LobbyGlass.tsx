@@ -1,14 +1,18 @@
 import type { Action, Seat } from '@mahjong/game-logic';
 import { SEATS } from '@mahjong/game-logic';
-import { BOT_LABELS, type BotKind, type PublicPlayer, type RuleConfig } from '@mahjong/protocol';
+import type { PublicPlayer, RuleConfig, SessionBotKind } from '@mahjong/protocol';
 import * as Clipboard from 'expo-clipboard';
 import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { buildOnlineInviteUrl } from '../../../net/invite-url';
+import { useI18n } from '../../../i18n';
+import { canModerateGuestSeat } from '../../../net/host-controls';
+import { buildInviteUrl, buildLanInviteUrl } from '../../../net/invite-url';
 import type { JoinInfo } from '../../../net/join-info';
 import type { LobbyState } from '../../../state/game';
 import { RulePanel } from '../../../ui/RulePanel';
+import { BOT_KINDS } from '../../../ui/match/botOptions';
+import { useReducedMotion } from '../../../ui/tutorial/useReducedMotion';
 import { SEAT_WIND_GLYPH } from '../../../ui/winds';
 import { randomSeed } from '../../../util';
 import {
@@ -34,8 +38,10 @@ export interface Lobby3DViewProps {
   joinInfo: JoinInfo | null;
   onAction: (action: Action) => void;
   onLeave: () => void;
-  onSeatBot: (seat: Seat, kind: BotKind) => void;
+  onSeatBot: (seat: Seat, kind: SessionBotKind) => void;
   onUnseatBot: (seat: Seat) => void;
+  onTransferHost?: ((seat: Seat) => void) | undefined;
+  onKickSeat?: ((seat: Seat) => void) | undefined;
 }
 
 /** Deep jade void gradient matching the menu backdrop. */
@@ -43,20 +49,6 @@ const VOID_BG =
   'radial-gradient(ellipse 72% 42% at 50% 42%, rgba(28,66,51,0.72) 0%, rgba(18,44,34,0.42) 48%, rgba(11,21,18,0) 100%), ' +
   'radial-gradient(ellipse 42% 24% at 50% 42%, rgba(216,168,90,0.08) 0%, rgba(216,168,90,0) 100%), ' +
   'linear-gradient(180deg, #0b120f 0%, #0B1512 36%, #0B1512 72%, #0b120f 100%)';
-
-const BOT_KIND_OPTIONS: ReadonlyArray<{ kind: BotKind; label: string; hint: string }> = [
-  {
-    kind: 'passive',
-    label: BOT_LABELS.passive,
-    hint: 'Discards the last drawn tile, never claims.',
-  },
-  { kind: 'simple', label: BOT_LABELS.simple, hint: 'Drops the most isolated tile.' },
-  {
-    kind: 'heuristic',
-    label: BOT_LABELS.heuristic,
-    hint: 'Minimises shanten + claims to improve.',
-  },
-];
 
 /** Height of the scroll cue fade at the bottom of an overflowing panel. */
 const PANEL_FADE_H = 22;
@@ -196,6 +188,8 @@ function useCopied(): [boolean, (text: string) => void] {
 }
 
 export function LobbyGlass(props: Lobby3DViewProps) {
+  const { m } = useI18n();
+  const reducedMotion = useReducedMotion();
   const { rules, lobby, seat, isHost, matchCode, joinInfo, onAction, onLeave } = props;
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -224,9 +218,9 @@ export function LobbyGlass(props: Lobby3DViewProps) {
   const isLanHost = !!(isHost && joinInfo?.kind === 'lan' && joinInfo.hostUrl && matchCode);
   const joinUrl =
     isLanHost && joinInfo?.kind === 'lan'
-      ? `${joinInfo.hostUrl.trim().replace(/\/$/, '')}/match?code=${encodeURIComponent(matchCode ?? '')}`
+      ? buildLanInviteUrl(joinInfo.hostUrl, matchCode ?? '')
       : '';
-  const onlineInviteUrl = matchCode && !isSolo && !isLanHost ? buildOnlineInviteUrl(matchCode) : '';
+  const inviteUrl = matchCode && !isSolo && !isLanHost ? buildInviteUrl(joinInfo, matchCode) : '';
   const [codeCopied, copyCode] = useCopied();
   const [urlCopied, copyUrl] = useCopied();
   const [inviteCopied, copyInvite] = useCopied();
@@ -252,7 +246,7 @@ export function LobbyGlass(props: Lobby3DViewProps) {
               boxShadow: '0 0 8px rgba(58,160,102,0.8)',
             }}
           />
-          <span style={labelStyle}>Seats</span>
+          <span style={labelStyle}>{m.seats}</span>
         </span>
         <span
           style={{
@@ -262,7 +256,7 @@ export function LobbyGlass(props: Lobby3DViewProps) {
             color: GLASS.text2,
           }}
         >
-          {humans} {humans === 1 ? 'player' : 'players'} · {filled ? 'ready' : 'waiting'}
+          {m.playerCount(humans)} · {filled ? m.ready : m.waiting}
         </span>
       </div>
       <div
@@ -277,14 +271,18 @@ export function LobbyGlass(props: Lobby3DViewProps) {
         {players.map((p, i) => {
           const s = i as Seat;
           const you = s === seat;
-          const status = !p
-            ? 'Empty'
+          // Server projects inert `bot-*` placeholders for empty online seats so
+          // the lobby array stays length 4 (matching `LobbyPreview`); treat them
+          // as open seats instead of disconnected human players.
+          const isOpen = !p || (!p.isBot && !p.connected && p.playerId.startsWith('bot-'));
+          const status = isOpen
+            ? m.empty
             : p.isBot
-              ? `Bot · ${BOT_LABELS[p.botKind ?? 'simple']}`
+              ? `${m.bot} · ${m.botName[p.botKind ?? 'simple']}`
               : p.connected
-                ? 'Online'
-                : 'Disconnected';
-          const statusColor = !p
+                ? m.online
+                : m.disconnected;
+          const statusColor = isOpen
             ? GLASS.text2
             : p.isBot
               ? '#c9b3e6'
@@ -317,26 +315,72 @@ export function LobbyGlass(props: Lobby3DViewProps) {
                 >
                   {SEAT_WIND_GLYPH[s]}
                 </span>
-                <span style={{ ...labelStyle, whiteSpace: 'nowrap' }}>Seat {s}</span>
+                <span style={{ ...labelStyle, whiteSpace: 'nowrap' }}>{m.seat(s)}</span>
               </div>
               <span
                 style={{
                   fontWeight: 500,
                   fontSize: shortWide ? 13 : 14,
-                  color: p ? GLASS.text : GLASS.text2,
+                  color: isOpen ? GLASS.text2 : GLASS.text,
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
                   whiteSpace: 'nowrap',
                 }}
               >
-                {p ? p.displayName : 'Open seat'}
+                {isOpen ? m.openSeat : p.displayName}
               </span>
               <span
                 style={{ fontSize: 11, fontWeight: 600, letterSpacing: 0.2, color: statusColor }}
               >
-                {you ? <span style={{ color: GLASS.gold }}>You · </span> : null}
+                {you ? <span style={{ color: GLASS.gold }}>{m.you} · </span> : null}
                 {status}
               </span>
+              {canModerateGuestSeat({ isHost, isSolo, mySeat: seat, player: p }) ? (
+                <div style={{ display: 'flex', gap: 10, marginTop: 4, flexWrap: 'wrap' }}>
+                  {props.onTransferHost ? (
+                    <button
+                      type="button"
+                      data-testid={`make-host-seat-${s}`}
+                      aria-label={m.makeNameHost(p!.displayName)}
+                      onClick={() => props.onTransferHost?.(s)}
+                      style={{
+                        fontSize: 10,
+                        fontWeight: 700,
+                        color: GLASS.gold,
+                        background: 'rgba(216,168,90,0.14)',
+                        border: GLASS.borderGold,
+                        borderRadius: 6,
+                        minHeight: 28,
+                        padding: '3px 9px',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {m.makeHost}
+                    </button>
+                  ) : null}
+                  {props.onKickSeat ? (
+                    <button
+                      type="button"
+                      data-testid={`kick-seat-${s}`}
+                      aria-label={m.kickName(p!.displayName)}
+                      onClick={() => props.onKickSeat?.(s)}
+                      style={{
+                        fontSize: 10,
+                        fontWeight: 700,
+                        color: '#f0a08e',
+                        background: 'rgba(177,77,58,0.18)',
+                        border: '1px solid rgba(240,160,142,0.45)',
+                        borderRadius: 6,
+                        minHeight: 28,
+                        padding: '3px 9px',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {m.kick}
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
           );
         })}
@@ -357,12 +401,10 @@ export function LobbyGlass(props: Lobby3DViewProps) {
     hasBots ? (
       <>
         <div>
-          <div style={labelStyle}>Bot skill</div>
+          <div style={labelStyle}>{m.botSkill}</div>
           {compact ? null : (
             <div style={{ fontSize: 12, fontWeight: 500, color: GLASS.text2, marginTop: 3 }}>
-              {isSolo
-                ? "Tune each opponent's strategy. Saved across sessions."
-                : 'Fill empty seats with bots, or swap a bot’s strategy.'}
+              {isSolo ? m.botSkillSolo : m.botSkillOnline}
             </div>
           )}
         </div>
@@ -398,10 +440,10 @@ export function LobbyGlass(props: Lobby3DViewProps) {
                 >
                   {SEAT_WIND_GLYPH[s]}
                 </span>
-                <span style={{ ...labelStyle, lineHeight: 1.1 }}>Seat {s}</span>
+                <span style={{ ...labelStyle, lineHeight: 1.1 }}>{m.seat(s)}</span>
               </span>
               <fieldset
-                aria-label={`Seat ${s} bot skill`}
+                aria-label={m.seatBotSkill(s)}
                 style={{
                   display: 'flex',
                   flex: 1,
@@ -414,16 +456,16 @@ export function LobbyGlass(props: Lobby3DViewProps) {
                   gap: 2,
                 }}
               >
-                {BOT_KIND_OPTIONS.map((opt) => {
-                  const active = p.botKind === opt.kind;
+                {BOT_KINDS.map((kind) => {
+                  const active = p.botKind === kind;
                   return (
                     <button
-                      key={opt.kind}
+                      key={kind}
                       type="button"
                       aria-pressed={active}
-                      aria-label={`Set seat ${s} to ${opt.label}`}
-                      title={opt.hint}
-                      onClick={() => props.onSeatBot(s, opt.kind)}
+                      aria-label={m.setSeatTo(s, m.botName[kind])}
+                      title={m.botHint[kind]}
+                      onClick={() => props.onSeatBot(s, kind)}
                       className="mj-glass-btn"
                       style={{
                         appearance: 'none',
@@ -441,7 +483,7 @@ export function LobbyGlass(props: Lobby3DViewProps) {
                         transition: 'background 160ms ease-out, color 160ms ease-out',
                       }}
                     >
-                      {opt.label}
+                      {m.botName[kind]}
                     </button>
                   );
                 })}
@@ -450,11 +492,11 @@ export function LobbyGlass(props: Lobby3DViewProps) {
                 <GlassButton
                   kind="ghost"
                   minHeight={shortWide ? 32 : 36}
-                  ariaLabel={`Remove bot from seat ${s}`}
+                  ariaLabel={m.removeBot(s)}
                   onClick={() => props.onUnseatBot(s)}
                   style={{ fontSize: 13, fontWeight: 650, letterSpacing: 0 }}
                 >
-                  Remove
+                  {m.remove}
                 </GlassButton>
               ) : null}
             </div>
@@ -466,7 +508,7 @@ export function LobbyGlass(props: Lobby3DViewProps) {
 
   const inviteBody = isLanHost ? (
     <div style={{ display: 'grid', gap: 8 }}>
-      <div style={labelStyle}>Invite · same Wi-Fi</div>
+      <div style={labelStyle}>{m.inviteSameWifi}</div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         <code
           style={{
@@ -488,11 +530,11 @@ export function LobbyGlass(props: Lobby3DViewProps) {
         <GlassButton
           kind={urlCopied ? 'primary' : 'secondary'}
           minHeight={36}
-          ariaLabel={urlCopied ? 'Join URL copied' : 'Copy join URL'}
+          ariaLabel={urlCopied ? m.joinUrlCopied : m.copyJoinUrl}
           onClick={() => copyUrl(joinUrl)}
           style={{ fontSize: 13, fontWeight: 650, letterSpacing: 0 }}
         >
-          {urlCopied ? 'Copied' : 'Copy join URL'}
+          {urlCopied ? m.copied : m.copyJoinUrl}
         </GlassButton>
       </div>
     </div>
@@ -537,7 +579,7 @@ export function LobbyGlass(props: Lobby3DViewProps) {
             letterSpacing: 0.2,
           }}
         >
-          Start match
+          {m.startMatch}
         </GlassButton>
         <GlassButton
           kind="secondary"
@@ -549,13 +591,11 @@ export function LobbyGlass(props: Lobby3DViewProps) {
             letterSpacing: 0.2,
           }}
         >
-          Leave
+          {m.leave}
         </GlassButton>
       </div>
       {isHost && !filled ? (
-        <span style={{ fontSize: 12, fontWeight: 500, color: GLASS.text2 }}>
-          Fill every seat with a player or a bot before starting.
-        </span>
+        <span style={{ fontSize: 12, fontWeight: 500, color: GLASS.text2 }}>{m.fillSeats}</span>
       ) : null}
     </div>
   );
@@ -578,6 +618,7 @@ export function LobbyGlass(props: Lobby3DViewProps) {
   return (
     <div
       data-testid="lobby-3d"
+      data-reduced-motion={reducedMotion ? 'true' : undefined}
       style={{
         position: 'absolute',
         inset: 0,
@@ -648,7 +689,7 @@ export function LobbyGlass(props: Lobby3DViewProps) {
               }
             >
               <span style={{ ...labelStyle, whiteSpace: 'nowrap' }}>
-                {isSolo ? 'Solo · vs bots' : 'Online match'}
+                {isSolo ? m.soloVsBots : m.onlineMatch}
               </span>
               <h1
                 style={{
@@ -661,7 +702,7 @@ export function LobbyGlass(props: Lobby3DViewProps) {
                   color: GLASS.text,
                 }}
               >
-                Lobby
+                {m.lobby}
               </h1>
               <span
                 style={{
@@ -679,19 +720,19 @@ export function LobbyGlass(props: Lobby3DViewProps) {
                 }}
               >
                 {isLanHost
-                  ? 'Share the join URL with friends on the same Wi-Fi. Start when everyone is ready.'
+                  ? m.shareLanUrl
                   : isHost
                     ? isSolo
-                      ? 'Pick your opponents and rules, then start.'
-                      : 'Share the match code with friends. Start when everyone is ready.'
-                    : 'Waiting for the host to start the match.'}
+                      ? m.soloIntro
+                      : m.shareCode
+                    : m.waitingForHost}
               </span>
             </div>
             {matchCode && !isSolo ? (
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <button
                   type="button"
-                  aria-label={codeCopied ? 'Match code copied' : `Copy match code ${matchCode}`}
+                  aria-label={codeCopied ? m.codeCopied : m.copyMatchCode(matchCode)}
                   onClick={() => copyCode(matchCode)}
                   className="mj-glass-btn"
                   style={glassStyle({
@@ -705,7 +746,7 @@ export function LobbyGlass(props: Lobby3DViewProps) {
                     border: codeCopied ? '1px solid rgba(58,160,102,0.7)' : GLASS.borderGold,
                   })}
                 >
-                  <span style={labelStyle}>Code</span>
+                  <span style={labelStyle}>{m.code}</span>
                   <span
                     style={{
                       fontFamily: "'JetBrains Mono', ui-monospace, monospace",
@@ -715,18 +756,18 @@ export function LobbyGlass(props: Lobby3DViewProps) {
                       color: codeCopied ? GLASS.success : GLASS.gold,
                     }}
                   >
-                    {codeCopied ? 'COPIED' : matchCode}
+                    {codeCopied ? m.copied.toUpperCase() : matchCode}
                   </span>
                 </button>
-                {onlineInviteUrl ? (
+                {inviteUrl ? (
                   <GlassButton
                     kind={inviteCopied ? 'primary' : 'secondary'}
                     minHeight={44}
-                    ariaLabel={inviteCopied ? 'Invite link copied' : 'Copy invite link'}
-                    onClick={() => copyInvite(onlineInviteUrl)}
+                    ariaLabel={inviteCopied ? m.inviteLinkCopied : m.copyInviteLink}
+                    onClick={() => copyInvite(inviteUrl)}
                     style={{ fontSize: 13, fontWeight: 650, letterSpacing: 0 }}
                   >
-                    {inviteCopied ? 'Link copied' : 'Copy invite link'}
+                    {inviteCopied ? m.linkCopied : m.copyInviteLink}
                   </GlassButton>
                 ) : null}
               </div>

@@ -1,4 +1,5 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useI18n } from '../../i18n';
 import type { FeltSkin, TileBackSkin } from '../../state/game';
 import { type SceneContext, type SceneHandle, SceneHost } from '../core/SceneHost';
 import { PreviewScene } from './PreviewScene';
@@ -18,6 +19,7 @@ import { PREVIEW_CAMERA, previewPixelRatio } from './previewConfig';
 export interface SettingsPreview3DProps {
   felt: FeltSkin;
   tileBack: TileBackSkin;
+  tileAssist?: boolean | undefined;
   height?: number;
   /** Rendered when WebGL fails fatally (e.g. repeated context loss). */
   fallback?: ReactNode;
@@ -26,14 +28,16 @@ export interface SettingsPreview3DProps {
 export function SettingsPreview3D({
   felt,
   tileBack,
+  tileAssist = false,
   height = 210,
   fallback = null,
 }: SettingsPreview3DProps) {
+  const { m } = useI18n();
   const sceneRef = useRef<PreviewScene | null>(null);
   // Latest skins for the (ref-read) `build` — the scene may mount
   // after a prop change, so it must not close over stale values.
-  const skinsRef = useRef({ felt, tileBack });
-  skinsRef.current = { felt, tileBack };
+  const skinsRef = useRef({ felt, tileBack, tileAssist });
+  skinsRef.current = { felt, tileBack, tileAssist };
   const [fatal, setFatal] = useState<string | null>(null);
   // Kept unconditionally above any early return (Rules of Hooks).
   const dpr = useMemo(() => previewPixelRatio(globalThis.devicePixelRatio ?? 1), []);
@@ -52,8 +56,8 @@ export function SettingsPreview3D({
   }, []);
 
   useEffect(() => {
-    sceneRef.current?.setSkins({ felt, tileBack });
-  }, [felt, tileBack]);
+    sceneRef.current?.setSkins({ felt, tileBack, tileAssist });
+  }, [felt, tileBack, tileAssist]);
 
   if (fatal) return <>{fallback}</>;
 
@@ -78,7 +82,6 @@ export function SettingsPreview3D({
         build={build}
         initialCamera={PREVIEW_CAMERA}
         transparent
-        releaseContextOnUnmount
         // Full sharpness on every tier: the canvas is small and the
         // scene is ~6.6k triangles, and the face glyphs must stay crisp.
         // `minDpr` supersamples dpr-1 desktops (stair-step edges
@@ -114,7 +117,7 @@ export function SettingsPreview3D({
           pointerEvents: 'none',
         }}
       >
-        Live preview
+        {m.livePreview}
       </div>
     </div>
   );

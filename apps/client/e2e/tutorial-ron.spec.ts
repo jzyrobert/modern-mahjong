@@ -60,6 +60,10 @@ test.describe('tutorial: ron', () => {
     // `setupAfterFirstDiscard` reads the resulting 13-tile hand and
     // scripts seat 1's first discard to the matching wait tile (1m).
     await expect(page.getByText('Set up your wait')).toBeVisible();
+    // Any other tile would leave no win to claim, so it stays in the hand.
+    await page.getByTestId('own-hand-tile').first().click();
+    await expect(page.getByText(/^Keep that tile/)).toBeVisible();
+    await expect(page.getByTestId('own-hand-tile')).toHaveCount(14);
     await page.getByTestId('own-hand-tile').last().click();
 
     // Step 3 — watch bots. The lesson sits on this caption until the

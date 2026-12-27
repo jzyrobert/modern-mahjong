@@ -1,12 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
+import { useI18n } from '../../i18n';
+import { useLessonText } from '../../i18n/tutorial';
 import { useTransport } from '../../net/transport-context';
 import { useRecorder } from '../../replay/recorder';
 import { useGame } from '../../state/game';
 import { nextLesson, useTutorial } from '../../state/tutorial';
 import { Modal } from '../Modal';
 import { COLORS } from '../colors';
+import { ConfirmLeaveMatchModal, hasActiveMatchToConfirm } from '../menu/ConfirmLeaveMatchModal';
 import { CheckIcon, TrophyIcon, TutorialIcon } from '../menu/icons';
 import { basicsLesson } from '../tutorial/lessons/basics';
 import { SheetBody } from './SheetBody';
@@ -19,6 +22,7 @@ export interface MenuSheetProps {
   onOpenLog: () => void;
   onOpenReference: () => void;
   onOpenScoring: () => void;
+  onOpenShortcuts?: (() => void) | undefined;
   onLeave: () => void;
   /** Optional chat callback kept for caller compatibility. */
   onSendChat?: ((text: string) => void) | undefined;
@@ -33,6 +37,7 @@ export type MenuIconId =
   | 'log'
   | 'reference'
   | 'scoring'
+  | 'shortcuts'
   | 'tutorial'
   | 'save'
   | 'saved'
@@ -45,6 +50,7 @@ const PAPER_ICON: Record<MenuIconId, string> = {
   log: '📜',
   reference: '📖',
   scoring: '🏆',
+  shortcuts: '⌨',
   tutorial: '🎓',
   save: '💾',
   saved: '✓',
@@ -84,6 +90,36 @@ interface MenuRowProps {
  * inside its slide-in container without duplicating the recorder /
  * tutorial / auto-record logic.
  */
+export function useConfirmTutorial(open: boolean, onClose: () => void) {
+  const transport = useTransport();
+  const [confirmTutorialLessonId, setConfirmTutorialLessonId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) setConfirmTutorialLessonId(null);
+  }, [open]);
+
+  const requestConfirm = (lessonId: string) => {
+    setConfirmTutorialLessonId(lessonId);
+  };
+  const stay = () => {
+    setConfirmTutorialLessonId(null);
+  };
+  const confirm = () => {
+    const lessonId = confirmTutorialLessonId;
+    setConfirmTutorialLessonId(null);
+    if (!lessonId) return;
+    onClose();
+    transport.joinSoloTutorial(lessonId);
+  };
+
+  return {
+    confirming: open && confirmTutorialLessonId !== null,
+    requestConfirm,
+    stay,
+    confirm,
+  };
+}
+
 export function MenuSheet({
   open,
   onClose,
@@ -91,38 +127,55 @@ export function MenuSheet({
   onOpenLog,
   onOpenReference,
   onOpenScoring,
+  onOpenShortcuts,
   onLeave,
   theme = 'paper',
 }: MenuSheetProps) {
   const glass = theme === 'glass';
+  const { t } = useI18n();
+  const tutorialConfirm = useConfirmTutorial(open, onClose);
   return (
-    <Modal
-      open={open}
-      title="Menu"
-      onClose={onClose}
-      placement="bottom"
-      maxWidth={520}
-      variant={theme}
-    >
-      {/* `SheetBody` (a ScrollView with a fold cue) so short viewports
-          (iPhone SE in landscape, or mobile portrait once Tutorial /
-          Save-match / Auto-record rows stack above Leave) can still
-          reach every row. The Modal's 90% maxHeight already caps the
-          sheet; the body just lets content beyond that height scroll
-          instead of clipping Leave off the bottom, and still hugs its
-          content when everything fits. */}
-      <SheetBody theme={theme} contentContainerStyle={{ padding: 14, gap: glass ? 6 : 8 }}>
-        <MenuRowsList
+    <>
+      {/* Unmount the sheet while ConfirmLeaveMatchModal is active so the two
+          modals never stack (broken on native) or leave duplicate controls in
+          the DOM behind the confirmation dialog on web. */}
+      {tutorialConfirm.confirming ? null : (
+        <Modal
+          open={open}
+          title={t.menuTitle}
           onClose={onClose}
-          onOpenSettings={onOpenSettings}
-          onOpenLog={onOpenLog}
-          onOpenReference={onOpenReference}
-          onOpenScoring={onOpenScoring}
-          onLeave={onLeave}
-          theme={theme}
-        />
-      </SheetBody>
-    </Modal>
+          placement="bottom"
+          maxWidth={520}
+          variant={theme}
+        >
+          {/* `SheetBody` (a ScrollView with a fold cue) so short viewports
+              (iPhone SE in landscape, or mobile portrait once Tutorial /
+              Save-match / Auto-record rows stack above Leave) can still
+              reach every row. The Modal's 90% maxHeight already caps the
+              sheet; the body just lets content beyond that height scroll
+              instead of clipping Leave off the bottom, and still hugs its
+              content when everything fits. */}
+          <SheetBody theme={theme} contentContainerStyle={{ padding: 14, gap: glass ? 6 : 8 }}>
+            <MenuRowsList
+              onClose={onClose}
+              onOpenSettings={onOpenSettings}
+              onOpenLog={onOpenLog}
+              onOpenReference={onOpenReference}
+              onOpenScoring={onOpenScoring}
+              onOpenShortcuts={onOpenShortcuts}
+              onLeave={onLeave}
+              onRequestConfirmTutorial={tutorialConfirm.requestConfirm}
+              theme={theme}
+            />
+          </SheetBody>
+        </Modal>
+      )}
+      <ConfirmLeaveMatchModal
+        open={tutorialConfirm.confirming}
+        onStay={tutorialConfirm.stay}
+        onConfirm={tutorialConfirm.confirm}
+      />
+    </>
   );
 }
 
@@ -132,7 +185,9 @@ interface MenuRowsListProps {
   onOpenLog: () => void;
   onOpenReference: () => void;
   onOpenScoring: () => void;
+  onOpenShortcuts?: (() => void) | undefined;
   onLeave: () => void;
+  onRequestConfirmTutorial: (lessonId: string) => void;
   theme?: SheetTheme;
 }
 
@@ -154,13 +209,16 @@ export function MenuRowsList({
   onOpenLog,
   onOpenReference,
   onOpenScoring,
+  onOpenShortcuts,
   onLeave,
+  onRequestConfirmTutorial,
   theme = 'paper',
 }: MenuRowsListProps) {
   const handle = (cb: () => void) => () => {
     onClose();
     cb();
   };
+  const { t, m, locale } = useI18n();
   const draftActive = useRecorder((s) => s.draft !== null);
   const savedThisMatch = useRecorder((s) => s.savedThisMatch);
   const saveExplicit = useRecorder((s) => s.saveExplicit);
@@ -177,6 +235,7 @@ export function MenuRowsList({
   // restart hatch into the next-up lesson.
   const showTutorialRow = tutorialActive || tutorialsCompleted.length > 0;
   const tutorialTarget = nextLesson(tutorialsCompleted) ?? basicsLesson;
+  const tutorialTitle = useLessonText()(tutorialTarget.title);
   const [saveError, setSaveError] = useState(false);
 
   const onSaveMatch = () => {
@@ -191,7 +250,18 @@ export function MenuRowsList({
   const onToggleAutoRecord = () => {
     setSettings({ autoRecordReplays: !autoRecord });
   };
-  const onRestartTutorial = () => {
+  const onTutorialPress = () => {
+    const activeLessonId = useTutorial.getState().active?.lessonId;
+    if (activeLessonId) {
+      onClose();
+      transport.joinSoloTutorial(activeLessonId);
+      return;
+    }
+    if (hasActiveMatchToConfirm()) {
+      onRequestConfirmTutorial(tutorialTarget.id);
+      return;
+    }
+    onClose();
     transport.joinSoloTutorial(tutorialTarget.id);
   };
 
@@ -199,63 +269,63 @@ export function MenuRowsList({
     <>
       <MenuRow
         icon="settings"
-        title="Settings"
-        hint="Renderer, quality, felt, tile back, sound, animations."
+        title={t.settings}
+        hint={
+          locale === 'en'
+            ? 'Renderer, quality, felt, tile back, sound, animations.'
+            : t.menuSettingsHint
+        }
         onPress={handle(onOpenSettings)}
         testID="open-settings"
         theme={theme}
       />
       <MenuRow
         icon="log"
-        title="Game log"
-        hint="Recent engine events for this hand."
+        title={t.menuGameLog}
+        hint={locale === 'en' ? 'Recent engine events for this hand.' : t.menuGameLogHint}
         onPress={handle(onOpenLog)}
         theme={theme}
       />
       <MenuRow
         icon="reference"
-        title="Tile reference"
-        hint="All 136 tiles grouped by suit + honors."
+        title={t.menuTileReference}
+        hint={locale === 'en' ? 'All 136 tiles grouped by suit + honors.' : t.menuTileReferenceHint}
         onPress={handle(onOpenReference)}
         theme={theme}
       />
       <MenuRow
         icon="scoring"
-        title="Scoring rules"
-        hint="Every fan pattern with worked example hands."
+        title={t.menuScoringRules}
+        hint={
+          locale === 'en' ? 'Every fan pattern with worked example hands.' : t.menuScoringRulesHint
+        }
         onPress={handle(onOpenScoring)}
         theme={theme}
       />
+      {onOpenShortcuts ? (
+        <MenuRow
+          icon="shortcuts"
+          title={t.keyboardShortcuts}
+          hint={t.keyboardShortcutsHint}
+          onPress={handle(onOpenShortcuts)}
+          testID="open-shortcuts"
+          theme={theme}
+        />
+      ) : null}
       {showTutorialRow ? (
         <MenuRow
           icon="tutorial"
-          title={tutorialActive ? 'Restart tutorial' : `Tutorial: ${tutorialTarget.title}`}
-          hint={
-            tutorialActive
-              ? 'Reset the lesson back to the welcome step.'
-              : `Open the "${tutorialTarget.title}" lesson.`
-          }
-          onPress={handle(onRestartTutorial)}
+          title={tutorialActive ? m.restartTutorial : m.tutorial(tutorialTitle)}
+          hint={tutorialActive ? m.restartTutorialHint : m.tutorialHint(tutorialTitle)}
+          onPress={onTutorialPress}
           theme={theme}
         />
       ) : null}
       {draftActive ? (
         <MenuRow
           icon={savedThisMatch ? 'saved' : 'save'}
-          title={
-            saveError
-              ? 'Save failed · storage full'
-              : savedThisMatch
-                ? 'Saved · tap to discard'
-                : 'Save this match'
-          }
-          hint={
-            saveError
-              ? 'Browser storage is full — delete old replays in /replays and try again.'
-              : savedThisMatch
-                ? 'Stays available in /replays. Tap to stop persisting further deltas.'
-                : 'Records this match to your replay library.'
-          }
+          title={saveError ? m.saveFailed : savedThisMatch ? m.savedMatch : m.saveMatch}
+          hint={saveError ? m.saveFailedHint : savedThisMatch ? m.savedMatchHint : m.saveMatchHint}
           destructive={saveError}
           onPress={onSaveMatch}
           theme={theme}
@@ -263,19 +333,15 @@ export function MenuRowsList({
       ) : null}
       <MenuRow
         icon={autoRecord ? 'record-on' : 'record-off'}
-        title={autoRecord ? 'Auto-record: on' : 'Auto-record: off'}
-        hint={
-          autoRecord
-            ? 'Every match auto-saves on teardown. Tap to disable.'
-            : 'Future matches save only if you tap "Save this match".'
-        }
+        title={autoRecord ? m.autoRecordOn : m.autoRecordOff}
+        hint={autoRecord ? m.autoRecordOnHint : m.autoRecordOffHint}
         onPress={onToggleAutoRecord}
         theme={theme}
       />
       <MenuRow
         icon="leave"
-        title="Leave match"
-        hint="Disconnects and returns to the lobby."
+        title={t.menuLeaveMatch}
+        hint={locale === 'en' ? 'Disconnects and returns to the lobby.' : t.menuLeaveMatchHint}
         onPress={handle(onLeave)}
         destructive
         theme={theme}
@@ -416,6 +482,13 @@ function MenuGlyph({ id, color }: { id: MenuIconId; color: string }) {
       );
     case 'scoring':
       return <TrophyIcon size={size} color={color} />;
+    case 'shortcuts':
+      return (
+        <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+          <Rect x={2.5} y={6} width={19} height={12} rx={2.5} {...stroke} />
+          <Path d="M6.5 10h1M10.5 10h1M14.5 10h1M17.5 10h0.5M7 14h10" {...stroke} />
+        </Svg>
+      );
     case 'tutorial':
       return <TutorialIcon size={size} color={color} />;
     case 'save':

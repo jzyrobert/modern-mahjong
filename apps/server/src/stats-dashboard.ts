@@ -77,6 +77,8 @@ td.barcell { width: 40%; }
 (function () {
   var app = document.getElementById('app');
   var state = { days: 30, metric: 'hands', data: null };
+  var loadSeq = 0;
+  var loadController = null;
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -97,13 +99,31 @@ td.barcell { width: 40%; }
   }
 
   function load() {
-    fetch('/stats/summary?days=' + state.days)
+    var seq = ++loadSeq;
+    if (loadController) {
+      loadController.abort();
+      loadController = null;
+    }
+    var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    loadController = controller;
+    var url = '/stats/summary?days=' + state.days;
+    var req = controller ? fetch(url, { signal: controller.signal }) : fetch(url);
+    req
       .then(function (r) {
+        if (seq !== loadSeq || (controller && controller.signal.aborted)) return;
         if (!r.ok) throw new Error('Summary failed (' + r.status + ').');
         return r.json();
       })
-      .then(function (d) { state.data = d; render(); })
+      .then(function (d) {
+        if (seq !== loadSeq || (controller && controller.signal.aborted) || d === undefined) return;
+        loadController = null;
+        state.data = d;
+        render();
+      })
       .catch(function (e) {
+        if (seq !== loadSeq || (controller && controller.signal.aborted)) return;
+        if (e && e.name === 'AbortError') return;
+        loadController = null;
         var p = document.createElement('p');
         p.className = 'err';
         p.textContent = e && e.message ? e.message : 'Summary failed.';
@@ -193,6 +213,119 @@ td.barcell { width: 40%; }
     return out;
   }
 
+  function fmtBytes(bytes) {
+    var n = Number(bytes || 0);
+    if (!isFinite(n) || n <= 0) return '0 B';
+    if (n < 1024) return Math.round(n) + ' B';
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+    return (n / (1024 * 1024)).toFixed(2) + ' MB';
+  }
+
+  function buildReplaysCard(d) {
+    var card = document.createElement('div');
+    card.className = 'card';
+    card.setAttribute('data-card', 'replays');
+    var heading = document.createElement('h2');
+    heading.textContent = 'Shared replays';
+    card.appendChild(heading);
+
+    var table = document.createElement('table');
+    var headRow = document.createElement('tr');
+    var thMetric = document.createElement('th');
+    thMetric.textContent = 'Metric';
+    var thValue = document.createElement('th');
+    thValue.textContent = 'Count';
+    headRow.appendChild(thMetric);
+    headRow.appendChild(thValue);
+    table.appendChild(headRow);
+
+    var totalRep = Number(d.totalReplays || 0);
+    var deltaRep = Number(d.deltaReplays || 0);
+    var rows = [
+      ['Total shared replays', fmt(totalRep)],
+      ['Shared in window', fmt(d.recentReplays || 0)],
+      ['Shared (last 7d)', fmt(d.replaysLast7d || 0)],
+      [
+        'Compact (delta-v1)',
+        fmt(deltaRep) + (totalRep > 0 ? ' (' + pct(deltaRep, totalRep) + ')' : ''),
+      ],
+      ['Total views', fmt(d.totalReplayViews || 0)],
+      ['Storage used', fmtBytes(d.totalReplayBytes || 0)],
+      ['Avg replay size', fmtBytes(d.avgReplayBytes || 0)],
+    ];
+    rows.forEach(function (pair) {
+      var tr = document.createElement('tr');
+      var tdLabel = document.createElement('td');
+      tdLabel.textContent = pair[0];
+      var tdVal = document.createElement('td');
+      tdVal.textContent = pair[1];
+      tr.appendChild(tdLabel);
+      tr.appendChild(tdVal);
+      table.appendChild(tr);
+    });
+    card.appendChild(table);
+    return card;
+  }
+
+  function buildWinBreakdownCard(d) {
+    var card = document.createElement('div');
+    card.className = 'card';
+    card.setAttribute('data-card', 'win-breakdown');
+    var heading = document.createElement('h2');
+    heading.textContent = 'Win breakdown';
+    card.appendChild(heading);
+
+    var wb = d.winBreakdown || {};
+    var tsumo = Number(wb.tsumo || 0);
+    var ron = Number(wb.ron || 0);
+    var draw = Number(wb.draw || 0);
+    var total = Number(wb.total || (tsumo + ron + draw));
+    if (!total) {
+      var empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = 'No data yet';
+      card.appendChild(empty);
+      return card;
+    }
+
+    var table = document.createElement('table');
+    var headRow = document.createElement('tr');
+    ['Type', 'Hands', 'Share', ''].forEach(function (label) {
+      var th = document.createElement('th');
+      th.textContent = label;
+      headRow.appendChild(th);
+    });
+    table.appendChild(headRow);
+
+    var max = Math.max(tsumo, ron, draw, 1);
+    [
+      ['Self-draw (Tsumo)', tsumo],
+      ['Discard win (Ron)', ron],
+      ['Drawn game', draw],
+    ].forEach(function (item) {
+      var tr = document.createElement('tr');
+      var tdLabel = document.createElement('td');
+      tdLabel.textContent = item[0];
+      var tdCount = document.createElement('td');
+      tdCount.textContent = fmt(item[1]);
+      var tdShare = document.createElement('td');
+      tdShare.textContent = pct(item[1], total);
+      var tdBar = document.createElement('td');
+      tdBar.className = 'barcell';
+      var bar = document.createElement('div');
+      bar.className = 'bar';
+      bar.style.width = (100 * item[1]) / max + '%';
+      tdBar.appendChild(bar);
+      tr.appendChild(tdLabel);
+      tr.appendChild(tdCount);
+      tr.appendChild(tdShare);
+      tr.appendChild(tdBar);
+      table.appendChild(tr);
+    });
+    card.appendChild(table);
+    return card;
+  }
+
   function render() {
     var d = state.data;
     charts = [];
@@ -218,7 +351,7 @@ td.barcell { width: 40%; }
       '<section class="tiles">' +
         tile(fmt(d.players), 'Active players', fmt(d.newPlayers) + ' new') +
         tile(fmt(matches), 'Matches started', pct(abandoned, matches) + ' left before a hand finished') +
-        tile(fmt(hands), 'Hands played', 'online hands counted once per table') +
+        tile(fmt(hands), 'Hands played', 'online play is counted once per table') +
         tile(soloTotal ? pct(me.n || 0, soloTotal) : '–', 'Player win rate vs bots', pct(drawn.n || 0, soloTotal) + ' drawn games') +
         tile(mins(avgDur), 'Average hand length') +
       '</section>' +
@@ -268,6 +401,12 @@ td.barcell { width: 40%; }
         ], 'n') + '</div>' +
       '</section>' +
       '<p class="note">Geography comes from Cloudflare at request time; no IP addresses are stored. Players are counted by an anonymous per-device id.</p>';
+
+    var gridEl = app.querySelector('.grid');
+    if (gridEl) {
+      gridEl.appendChild(buildWinBreakdownCard(d));
+      gridEl.appendChild(buildReplaysCard(d));
+    }
 
     charts.forEach(drawChart);
     app.querySelectorAll('[data-days]').forEach(function (b) {

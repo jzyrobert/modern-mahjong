@@ -1,21 +1,37 @@
 import { SEATS, type Seat, seatWindFor, tileId } from '@mahjong/game-logic';
 import { useMemo, useState } from 'react';
-import { Animated, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import {
+  Animated,
+  Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
+import { useI18n } from '../../i18n';
+import { resolveServerHost } from '../../net/server-host';
+import { parseShareParam, triggerRawReplayDownload } from '../../replay/cloud';
 import { usePlayback } from '../../replay/playback';
 import { useGame } from '../../state/game';
 import { Hand } from '../Hand';
 import { Tile } from '../Tile';
 import { PULSE_TEMPO, usePulse } from '../animations';
-import { COLORS, PANEL_ON_FELT, SUCCESS_PILL } from '../colors';
+import { CAPTION_ON_FELT, COLORS, PANEL_ON_FELT, SUCCESS_PILL } from '../colors';
 import { MeldStrip } from '../match/MeldStrip';
 import { type Position, SEAT_COLOR } from '../match/seatColor';
 import { FELT_SKINS } from '../match/skins';
 import { WIND_GLYPH } from '../winds';
 import { GlassReplayPlayer, type ReplayPlayerActions } from './GlassReplayPlayer';
+import { ReplayAnalysisPanel } from './ReplayAnalysisPanel';
+import { ReplayAnnouncer } from './ReplayAnnouncer';
+import { ReplayDangerCard } from './ReplayDangerCard';
 import { Scrubber } from './Scrubber';
-import { useChapters } from './chapters';
-import { EVENT_BORDER, describeEvent, eventIndexHint, eventKind } from './events';
-import { positionMapFor } from './seats';
+import { useChapters, useHandNumber } from './chapters';
+import { EVENT_BORDER, describeEvent, eventKind, playerName } from './events';
+import { positionMapFor, povSeat } from './seats';
+import { useDecisions } from './useDecisions';
+import { useReplayKeys } from './useReplayKeys';
 
 export type ReplayPlayerTheme = 'paper' | 'glass';
 
@@ -28,13 +44,21 @@ export type ReplayPlayerTheme = 'paper' | 'glass';
 export function ReplayPlayer({
   theme = 'paper',
   actions,
+  shareId,
+  onDownloadRaw,
 }: {
   theme?: ReplayPlayerTheme;
   /** Route actions the glass chrome hosts in its top row. */
   actions?: ReplayPlayerActions | undefined;
+  /** Active shared replay ID passed by the route so client-side navigation never goes stale. */
+  shareId?: string | null | undefined;
+  /** Explicit raw cloud download callback overriding `window.location.search`. */
+  onDownloadRaw?: (() => void) | undefined;
 }) {
   if (theme === 'glass') return <GlassReplayPlayer actions={actions} />;
-  return <PaperReplayPlayer />;
+  return (
+    <PaperReplayPlayer shareId={shareId} onDownloadRaw={actions?.onDownloadRaw ?? onDownloadRaw} />
+  );
 }
 
 /**
@@ -64,8 +88,16 @@ export function ReplayPlayer({
  *   - `landscape` (width > height, height < 540): two-column main —
  *                 felt left, events rail right
  */
-function PaperReplayPlayer() {
+function PaperReplayPlayer({
+  shareId,
+  onDownloadRaw,
+}: {
+  shareId?: string | null | undefined;
+  onDownloadRaw?: (() => void) | undefined;
+}) {
   const playback = usePlayback();
+  const decisions = useDecisions();
+  useReplayKeys(decisions);
   const { width, height } = useWindowDimensions();
   const isLandscape = width > height && height < 540;
   const isCompactPortrait = !isLandscape && width < 480;
@@ -94,11 +126,41 @@ function PaperReplayPlayer() {
   }, [positions]);
 
   const chapters = useChapters();
+  const [dangerOpen, setDangerOpen] = useState(false);
+  const viewerSeat = povSeat(pov, localSeat);
+  const dangerOverlay = dangerOpen ? (
+    <View
+      testID="replay-danger-overlay"
+      style={{
+        paddingHorizontal: density === 'roomy' ? 16 : 10,
+        paddingBottom: 6,
+        maxWidth: 680,
+        width: '100%',
+        alignSelf: 'center',
+      }}
+    >
+      <ReplayDangerCard
+        state={playback.state}
+        viewerSeat={viewerSeat}
+        handShown={playback.shownSeats.includes(viewerSeat)}
+        header={playback.header}
+        theme="paper"
+        compact={density !== 'roomy'}
+      />
+    </View>
+  ) : null;
 
   if (density === 'roomy') {
     return (
       <FeltPage density={density}>
-        <StatusPill density={density} />
+        <StatusPill
+          density={density}
+          dangerOpen={dangerOpen}
+          onToggleDanger={() => setDangerOpen((v) => !v)}
+          shareId={shareId}
+          onDownloadRaw={onDownloadRaw}
+        />
+        {dangerOverlay}
         <View
           style={{
             flex: 1,
@@ -117,7 +179,7 @@ function PaperReplayPlayer() {
           />
           <EventsRail density={density} />
         </View>
-        <Scrubber chapters={chapters} />
+        <Scrubber chapters={chapters} decisions={decisions} />
       </FeltPage>
     );
   }
@@ -125,7 +187,14 @@ function PaperReplayPlayer() {
   if (density === 'landscape') {
     return (
       <FeltPage density={density}>
-        <StatusPill density={density} />
+        <StatusPill
+          density={density}
+          dangerOpen={dangerOpen}
+          onToggleDanger={() => setDangerOpen((v) => !v)}
+          shareId={shareId}
+          onDownloadRaw={onDownloadRaw}
+        />
+        {dangerOverlay}
         <View
           style={{
             flex: 1,
@@ -143,14 +212,19 @@ function PaperReplayPlayer() {
           </View>
           <EventsRail density={density} />
         </View>
-        <Scrubber chapters={chapters} compact />
+        <Scrubber chapters={chapters} decisions={decisions} compact short />
       </FeltPage>
     );
   }
 
   return (
     <FeltPage density={density}>
-      <StatusPill density={density} />
+      <StatusPill
+        density={density}
+        dangerOpen={dangerOpen}
+        onToggleDanger={() => setDangerOpen((v) => !v)}
+      />
+      {dangerOverlay}
       <View style={{ paddingHorizontal: 10, paddingBottom: 4 }}>
         <MiniOppRow positions={positions} seatColor={seatColor} density={density} />
       </View>
@@ -163,7 +237,7 @@ function PaperReplayPlayer() {
       <View style={{ paddingHorizontal: 10, paddingBottom: 4 }}>
         <LatestEventTicker />
       </View>
-      <Scrubber chapters={chapters} compact />
+      <Scrubber chapters={chapters} decisions={decisions} compact />
     </FeltPage>
   );
 }
@@ -175,6 +249,7 @@ function FeltPage({ density, children }: { density: Density; children: React.Rea
   return (
     <View testID="replay-player" style={{ flex: 1, backgroundColor: felt.top }}>
       <View style={{ flex: 1, paddingTop: density === 'roomy' ? 4 : 0 }}>{children}</View>
+      <ReplayAnnouncer />
     </View>
   );
 }
@@ -186,11 +261,32 @@ function useFeltSkin() {
 
 // ─── Status pill ────────────────────────────────────────────────────
 
-function StatusPill({ density }: { density: Density }) {
+const PILL_BUTTON = {
+  minHeight: 32,
+  justifyContent: 'center',
+  paddingHorizontal: 8,
+  borderRadius: 6,
+} as const;
+
+function StatusPill({
+  density,
+  dangerOpen,
+  onToggleDanger,
+  shareId,
+  onDownloadRaw,
+}: {
+  density: Density;
+  dangerOpen: boolean;
+  onToggleDanger: () => void;
+  shareId?: string | null | undefined;
+  onDownloadRaw?: (() => void) | undefined;
+}) {
   const playback = usePlayback();
+  const { t, m, r } = useI18n();
   const { state, header, cursor, totalFrames } = playback;
+  const handNumber = useHandNumber();
   const dealer = state.dealer;
-  const dealerName = header.players[dealer]?.displayName ?? `Seat ${dealer}`;
+  const dealerName = playerName(header, dealer);
   const compact = density !== 'roomy';
   const ringSize = compact ? 22 : 26;
   return (
@@ -199,7 +295,7 @@ function StatusPill({ density }: { density: Density }) {
         flexDirection: 'row',
         justifyContent: 'center',
         paddingHorizontal: 12,
-        paddingVertical: compact ? 6 : 10,
+        paddingVertical: density === 'landscape' ? 3 : compact ? 6 : 10,
       }}
     >
       <View
@@ -208,8 +304,9 @@ function StatusPill({ density }: { density: Density }) {
           alignItems: 'center',
           gap: compact ? 8 : 10,
           flexWrap: 'wrap',
+          maxWidth: '100%',
           paddingHorizontal: compact ? 10 : 14,
-          paddingVertical: compact ? 5 : 6,
+          paddingVertical: compact ? 3 : 6,
           ...PANEL_ON_FELT,
         }}
       >
@@ -243,11 +340,11 @@ function StatusPill({ density }: { density: Density }) {
               letterSpacing: 0.4,
             }}
           >
-            {WIND_LABEL[state.prevailingWind]} · HAND {Math.max(header.handsPlayed, 1)}
+            {r.roundAndHand(state.prevailingWind, handNumber)}
           </Text>
           {compact ? null : (
             <Text style={{ fontSize: 10, fontWeight: '700', color: COLORS.ink3 }} numberOfLines={1}>
-              {dealerName} · {WIND_LABEL[seatWindFor(dealer, dealer)]} · Dealer
+              {dealerName} · {m.wind[seatWindFor(dealer, dealer)].toUpperCase()} · {m.dealer}
             </Text>
           )}
         </View>
@@ -260,25 +357,121 @@ function StatusPill({ density }: { density: Density }) {
             letterSpacing: 0.3,
           }}
         >
-          {state.wall.length} tiles in wall
+          {density === 'portrait'
+            ? m.tilesLeft(state.wall.length)
+            : r.tilesInWall(state.wall.length)}
         </Text>
-        <Divider />
-        <Text
-          style={{
-            fontSize: 10,
-            fontWeight: '700',
-            color: COLORS.ink3,
-            fontFamily: 'Courier',
-          }}
+        {/* The scrubber shows the frame too, and a phone has no room for both. */}
+        {density === 'portrait' ? null : (
+          <>
+            <Divider />
+            <Text
+              style={{
+                fontSize: 10,
+                fontWeight: '700',
+                color: COLORS.ink3,
+                fontFamily: 'Courier',
+              }}
+            >
+              {r.frameOf(cursor + 1, totalFrames)}
+            </Text>
+            <Divider />
+          </>
+        )}
+        <Pressable
+          onPress={onToggleDanger}
+          testID="toggle-replay-danger"
+          accessibilityRole="switch"
+          accessibilityState={{ checked: dangerOpen }}
+          aria-checked={dangerOpen}
+          accessibilityLabel={t.replayDangerMap}
+          style={({ pressed }) => ({
+            ...PILL_BUTTON,
+            backgroundColor: dangerOpen
+              ? '#f0e3d0'
+              : pressed
+                ? COLORS.creamLow
+                : 'rgba(255,255,255,0.75)',
+            borderWidth: 1,
+            borderColor: dangerOpen ? '#dca84a' : COLORS.hairline,
+          })}
         >
-          FRAME {cursor + 1}/{totalFrames}
-        </Text>
+          <Text
+            style={{
+              fontSize: 10,
+              fontWeight: '800',
+              color: dangerOpen ? '#8a5912' : COLORS.ink3,
+            }}
+          >
+            {t.replayDangerMap}
+          </Text>
+        </Pressable>
+        <ReviewPillButton />
+        <CloudDownloadPillButton shareId={shareId} onDownloadRaw={onDownloadRaw} />
       </View>
     </View>
   );
 }
 
-const WIND_LABEL = { E: 'EAST', S: 'SOUTH', W: 'WEST', N: 'NORTH' } as const;
+function CloudDownloadPillButton({
+  shareId: shareIdProp,
+  onDownloadRaw,
+}: {
+  shareId?: string | null | undefined;
+  onDownloadRaw?: (() => void) | undefined;
+}) {
+  const { t } = useI18n();
+  const currentSearch =
+    Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.search : '';
+  const urlShareId = useMemo(() => parseShareParam(currentSearch), [currentSearch]);
+  const shareId = shareIdProp !== undefined ? shareIdProp : urlShareId;
+  const handlePress =
+    onDownloadRaw ??
+    (shareId ? () => triggerRawReplayDownload(resolveServerHost(), shareId) : undefined);
+  if (!handlePress) return null;
+  return (
+    <Pressable
+      testID="download-cloud-replay"
+      accessibilityRole="button"
+      accessibilityLabel={t.replaysDownloadJson}
+      onPress={handlePress}
+      style={({ pressed }) => ({
+        ...PILL_BUTTON,
+        backgroundColor: pressed ? COLORS.creamLow : 'rgba(255,255,255,0.75)',
+        borderWidth: 1,
+        borderColor: '#dca84a',
+      })}
+    >
+      <Text style={{ fontSize: 10, fontWeight: '800', color: '#8a5912' }}>
+        {t.replaysDownloadJson}
+      </Text>
+    </Pressable>
+  );
+}
+
+function ReviewPillButton() {
+  const { t, r } = useI18n();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Pressable
+        onPress={() => setOpen(true)}
+        testID="replay-review"
+        accessibilityRole="button"
+        accessibilityLabel={r.reviewDecisions}
+        style={({ pressed }) => ({
+          ...PILL_BUTTON,
+          backgroundColor: pressed ? COLORS.creamLow : '#f0e3d0',
+          borderWidth: 1,
+          borderColor: '#dca84a',
+        })}
+      >
+        <Text style={{ fontSize: 10, fontWeight: '800', color: '#8a5912' }}>{t.replayReview}</Text>
+      </Pressable>
+      <ReplayAnalysisPanel open={open} onClose={() => setOpen(false)} />
+    </>
+  );
+}
 
 function Divider() {
   return <View style={{ width: 1, height: 14, backgroundColor: COLORS.hairline, opacity: 0.6 }} />;
@@ -359,15 +552,16 @@ function OppSeatCard({
   seatColor: Record<Seat, string>;
   density: Density;
 }) {
+  const { m, r } = useI18n();
   const playback = usePlayback();
-  const { state, header, pov } = playback;
+  const { state, shownSeats, header, pov } = playback;
   const player = header.players[seat];
-  const name = player?.displayName ?? `Seat ${seat}`;
+  const name = playerName(header, seat);
   const isBot = player?.isBot ?? false;
   const tiles = state.hands[seat];
   const melds = state.melds[seat];
   const score = state.scoreboard[seat];
-  const faceUp = pov === 'all' || pov === seat;
+  const faceUp = (pov === 'all' || pov === seat) && shownSeats.includes(seat);
   const isActive = state.phase === 'turn' && state.turn === seat;
   const isDealer = state.dealer === seat;
   const seatWind = seatWindFor(state.dealer, seat);
@@ -376,7 +570,7 @@ function OppSeatCard({
   return (
     <View
       style={{
-        backgroundColor: isActive ? COLORS.redHot : 'rgba(255,255,255,0.92)',
+        backgroundColor: isActive ? COLORS.red : 'rgba(255,255,255,0.92)',
         borderRadius: 12,
         borderWidth: 2,
         borderColor: isActive ? '#f3c54a' : COLORS.hairline,
@@ -419,17 +613,17 @@ function OppSeatCard({
             numberOfLines={1}
           >
             {name}
-            {isBot ? ' · BOT' : ''}
-            {isDealer ? ' · DEALER' : ''}
+            {isBot ? ` · ${m.bot.toUpperCase()}` : ''}
+            {isDealer ? ` · ${m.dealer.toUpperCase()}` : ''}
           </Text>
           <Text
             style={{
               fontSize: 10,
               fontWeight: '700',
-              color: isActive ? 'rgba(255,255,255,0.85)' : COLORS.ink3,
+              color: isActive ? 'white' : COLORS.ink3,
             }}
           >
-            {tiles.length} tiles · {score >= 0 ? `+${score}` : score}
+            {r.tiles(tiles.length)} · {score >= 0 ? `+${score}` : score}
           </Text>
         </View>
       </View>
@@ -453,7 +647,13 @@ function OppSeatCard({
         />
       )}
       {melds.length > 0 ? (
-        <MeldStrip melds={melds} tileWidth={12} tileHeight={17} showKindLabel={false} />
+        <MeldStrip
+          melds={melds}
+          tileWidth={12}
+          tileHeight={17}
+          showKindLabel={false}
+          revealConcealed={faceUp}
+        />
       ) : null}
     </View>
   );
@@ -533,14 +733,15 @@ function MiniOppPill({
   seatColor: string;
   density: Density;
 }) {
+  const { r } = useI18n();
   const playback = usePlayback();
-  const { state, header, pov } = playback;
+  const { state, shownSeats, header, pov } = playback;
   const player = header.players[seat];
-  const name = player?.displayName ?? `Seat ${seat}`;
+  const name = playerName(header, seat);
   const tiles = state.hands[seat];
   const melds = state.melds[seat];
   const score = state.scoreboard[seat];
-  const faceUp = pov === 'all' || pov === seat;
+  const faceUp = (pov === 'all' || pov === seat) && shownSeats.includes(seat);
   const isActive = state.phase === 'turn' && state.turn === seat;
   const seatWind = seatWindFor(state.dealer, seat);
   const sign = score >= 0 ? '+' : '';
@@ -549,7 +750,7 @@ function MiniOppPill({
       style={{
         flex: 1,
         minWidth: 0,
-        backgroundColor: isActive ? COLORS.redHot : 'rgba(255,255,255,0.92)',
+        backgroundColor: isActive ? COLORS.red : 'rgba(255,255,255,0.92)',
         borderRadius: 10,
         borderWidth: 2,
         borderColor: isActive ? '#f3c54a' : COLORS.hairline,
@@ -560,42 +761,46 @@ function MiniOppPill({
       }}
     >
       {isActive ? <ActiveHalo /> : null}
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+      {/* The score drops under a name that needs the whole width. */}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 5 }}>
         <View
-          style={{
-            width: 16,
-            height: 16,
-            borderRadius: 8,
-            borderWidth: 1.5,
-            borderColor: seatColor,
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 5, flexGrow: 1, flexShrink: 1 }}
         >
-          <Text
+          <View
             style={{
-              fontFamily: 'Noto Serif TC',
-              fontSize: 10,
-              fontWeight: '700',
-              color: isActive ? 'white' : COLORS.red,
-              lineHeight: 12,
+              width: 16,
+              height: 16,
+              borderRadius: 8,
+              borderWidth: 1.5,
+              borderColor: seatColor,
+              alignItems: 'center',
+              justifyContent: 'center',
             }}
           >
-            {WIND_GLYPH[seatWind]}
+            <Text
+              style={{
+                fontFamily: 'Noto Serif TC',
+                fontSize: 10,
+                fontWeight: '700',
+                color: isActive ? 'white' : COLORS.red,
+                lineHeight: 12,
+              }}
+            >
+              {WIND_GLYPH[seatWind]}
+            </Text>
+          </View>
+          <Text
+            style={{
+              fontSize: 11,
+              fontWeight: '800',
+              color: isActive ? 'white' : COLORS.ink,
+              flexShrink: 1,
+              minWidth: 0,
+            }}
+          >
+            {name}
           </Text>
         </View>
-        <Text
-          style={{
-            fontSize: 11,
-            fontWeight: '800',
-            color: isActive ? 'white' : COLORS.ink,
-            flex: 1,
-            minWidth: 0,
-          }}
-          numberOfLines={1}
-        >
-          {name}
-        </Text>
         <Text
           style={{
             fontSize: 10,
@@ -603,7 +808,7 @@ function MiniOppPill({
             fontFamily: 'Courier',
             paddingHorizontal: 4,
             borderRadius: 3,
-            backgroundColor: isActive ? 'rgba(255,255,255,0.18)' : COLORS.creamLow,
+            backgroundColor: isActive ? 'rgba(0,0,0,0.18)' : COLORS.creamLow,
             color: isActive ? 'white' : score >= 0 ? SUCCESS_PILL.fg : COLORS.red,
           }}
         >
@@ -625,12 +830,24 @@ function MiniOppPill({
           ))}
         </View>
       ) : (
-        <Text style={{ fontSize: 9, color: 'rgba(255,255,255,0.85)', fontWeight: '700' }}>
-          {tiles.length} hidden
+        <Text
+          style={{
+            fontSize: 9,
+            color: isActive ? 'white' : COLORS.ink3,
+            fontWeight: '700',
+          }}
+        >
+          {r.hiddenTiles(tiles.length)}
         </Text>
       )}
       {melds.length > 0 ? (
-        <MeldStrip melds={melds} tileWidth={9} tileHeight={13} showKindLabel={false} />
+        <MeldStrip
+          melds={melds}
+          tileWidth={9}
+          tileHeight={13}
+          showKindLabel={false}
+          revealConcealed={faceUp}
+        />
       ) : null}
     </View>
   );
@@ -647,6 +864,7 @@ function DiscardWell({
   seatColor: Record<Seat, string>;
   density: Density;
 }) {
+  const { m } = useI18n();
   const playback = usePlayback();
   const { state } = playback;
   const order = state.discardOrder;
@@ -678,9 +896,9 @@ function DiscardWell({
             color: 'rgba(255,255,255,0.72)',
           }}
         >
-          DISCARDS
+          {m.discards.toUpperCase()}
         </Text>
-        <Text style={{ fontSize: 9, fontWeight: '700', color: 'rgba(255,255,255,0.45)' }}>
+        <Text style={{ fontSize: 9, fontWeight: '700', color: CAPTION_ON_FELT }}>
           · {order.length}
         </Text>
       </View>
@@ -742,10 +960,11 @@ function SelfCard({
   seatColor: Record<Seat, string>;
   density: Density;
 }) {
+  const { m, r } = useI18n();
   const playback = usePlayback();
-  const { state, header } = playback;
+  const { state, shownSeats, header } = playback;
   const player = header.players[seat];
-  const name = player?.displayName ?? `Seat ${seat}`;
+  const name = playerName(header, seat);
   const tiles = state.hands[seat];
   const melds = state.melds[seat];
   const score = state.scoreboard[seat];
@@ -797,19 +1016,28 @@ function SelfCard({
             }}
             numberOfLines={1}
           >
-            {name}
-            {isLocal ? ' (you)' : ''}
-            {isDealer ? ' · DEALER' : ''}
+            {isLocal ? r.nameIsYou(name) : name}
+            {isDealer ? ` · ${m.dealer.toUpperCase()}` : ''}
           </Text>
           <Text style={{ fontSize: 10, fontWeight: '700', color: COLORS.ink3 }}>
-            {tiles.length} tiles · {score >= 0 ? `+${score}` : score}
+            {r.tiles(tiles.length)} · {score >= 0 ? `+${score}` : score}
           </Text>
         </View>
         {melds.length > 0 ? (
-          <MeldStrip melds={melds} tileWidth={14} tileHeight={20} showKindLabel={false} />
+          <MeldStrip
+            melds={melds}
+            tileWidth={14}
+            tileHeight={20}
+            showKindLabel={false}
+            revealConcealed={shownSeats.includes(seat)}
+          />
         ) : null}
       </View>
-      <Hand tiles={tiles} sortMode="suit" tileWidth={handSize.w} tileHeight={handSize.h} />
+      {shownSeats.includes(seat) ? (
+        <Hand tiles={tiles} sortMode="suit" tileWidth={handSize.w} tileHeight={handSize.h} />
+      ) : (
+        <FaceDownRow count={tiles.length} orientation="horizontal" />
+      )}
     </View>
   );
 }
@@ -823,13 +1051,14 @@ function SelfStrip({
   seatColor: Record<Seat, string>;
   density: Density;
 }) {
+  const { m } = useI18n();
   // Landscape variant — single horizontal row with name + score
   // inline + the hand to the right. Keeps the felt + events visible
   // above without a tall card.
   const playback = usePlayback();
-  const { state, header } = playback;
+  const { state, shownSeats, header } = playback;
   const player = header.players[seat];
-  const name = player?.displayName ?? `Seat ${seat}`;
+  const name = playerName(header, seat);
   const tiles = state.hands[seat];
   const score = state.scoreboard[seat];
   const seatWind = seatWindFor(state.dealer, seat);
@@ -871,10 +1100,14 @@ function SelfStrip({
         </Text>
       </View>
       <Text style={{ fontSize: 10, fontWeight: '900', color: COLORS.ink, flexShrink: 0 }}>
-        {isLocal ? 'You' : name} · {score >= 0 ? `+${score}` : score}
+        {isLocal ? m.you : name} · {score >= 0 ? `+${score}` : score}
       </Text>
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Hand tiles={tiles} sortMode="suit" tileWidth={18} tileHeight={26} />
+        {shownSeats.includes(seat) ? (
+          <Hand tiles={tiles} sortMode="suit" tileWidth={18} tileHeight={26} />
+        ) : (
+          <FaceDownRow count={tiles.length} orientation="horizontal" />
+        )}
       </View>
     </View>
   );
@@ -883,7 +1116,9 @@ function SelfStrip({
 // ─── Events transcript ─────────────────────────────────────────────
 
 function EventsRail({ density }: { density: Density }) {
+  const { r } = useI18n();
   const playback = usePlayback();
+  const handNumber = useHandNumber();
   const events = playback.events;
   if (events.length === 0 && density !== 'roomy') return null;
   const compact = density !== 'roomy';
@@ -919,7 +1154,7 @@ function EventsRail({ density }: { density: Density }) {
             letterSpacing: 0.8,
           }}
         >
-          EVENTS
+          {r.events.toUpperCase()}
         </Text>
         <View style={{ flex: 1 }} />
         <Text
@@ -930,7 +1165,7 @@ function EventsRail({ density }: { density: Density }) {
             letterSpacing: 0.4,
           }}
         >
-          HAND {Math.max(playback.header.handsPlayed, 1)}
+          {r.hand(handNumber).toUpperCase()}
         </Text>
       </View>
       <ScrollView
@@ -940,7 +1175,7 @@ function EventsRail({ density }: { density: Density }) {
       >
         {events.length === 0 ? (
           <Text style={{ fontSize: 11, color: COLORS.ink3, fontWeight: '600', padding: 4 }}>
-            No events on this frame yet.
+            {r.noEvents}
           </Text>
         ) : (
           events.map((e, i) => (
@@ -967,6 +1202,8 @@ function EventRow({
   latest: boolean;
   compact: boolean;
 }) {
+  const i18n = useI18n();
+  const { header } = usePlayback();
   const kind = eventKind(event);
   const borderColor = latest ? COLORS.red : EVENT_BORDER[kind];
   return (
@@ -993,7 +1230,7 @@ function EventRow({
           flexShrink: 0,
         }}
       >
-        ·{eventIndexHint(event)}
+        ·
       </Text>
       <Text
         style={{
@@ -1004,16 +1241,18 @@ function EventRow({
           fontWeight: '600',
           lineHeight: compact ? 14 : 16,
         }}
-        numberOfLines={compact ? 1 : 2}
+        numberOfLines={2}
       >
-        {describeEvent(event)}
+        {describeEvent(event, (seat) => playerName(header, seat), i18n)}
       </Text>
     </View>
   );
 }
 
 function LatestEventTicker() {
+  const i18n = useI18n();
   const playback = usePlayback();
+  const { header } = playback;
   const events = playback.events;
   if (events.length === 0) return null;
   const latest = events[events.length - 1]!;
@@ -1041,9 +1280,8 @@ function LatestEventTicker() {
           fontWeight: '700',
           color: COLORS.ink,
         }}
-        numberOfLines={1}
       >
-        {describeEvent(latest)}
+        {describeEvent(latest, (seat) => playerName(header, seat), i18n)}
       </Text>
     </View>
   );

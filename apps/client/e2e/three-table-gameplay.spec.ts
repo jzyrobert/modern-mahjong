@@ -1,4 +1,5 @@
-import { type Page, expect, test } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+import { expect, hermeticTest as test } from './_helpers';
 import {
   BUDGET,
   dismissDice,
@@ -7,6 +8,7 @@ import {
   setupThreeTableHooks,
   startSolo,
   waitForDealSettled,
+  waitForDrawCue,
 } from './_helpers-three-table';
 
 setupThreeTableHooks();
@@ -110,6 +112,10 @@ test('tapping a hand tile discards it and the wall cue draws', async ({ page }) 
     return s?.state.discards[0]?.length ?? -1;
   });
   expect(before).toBe(0);
+  // The canvas says nothing to a screen reader; this list does.
+  const piles = page.getByTestId('seat-piles');
+  await expect(piles.getByRole('heading')).toHaveCount(4);
+  await expect(piles.locator('h2:text("You, East") + p')).toHaveText('no discards');
 
   // Let the dispense settle so the hit-target rects are stable.
   await page.waitForTimeout(1500);
@@ -130,6 +136,7 @@ test('tapping a hand tile discards it and the wall cue draws', async ({ page }) 
       { timeout: 10_000 },
     )
     .toBe(1);
+  await expect(piles.locator('h2:text("You, East") + p')).toHaveText(/^Discards: \S+ \S+$/);
 
   // Bots play out (zero pacing), then the user's draw cue appears on
   // the next wall tile; clicking it dispatches `{ t: 'draw' }`.
@@ -311,6 +318,105 @@ test('phone portrait drag reorders within and across the two held rows', async (
   await page.getByTestId('own-hand-tile').first().click();
   await expect(page.getByTestId('own-hand-tile')).toHaveCount(13, { timeout: 10_000 });
   expect(errors, 'console / page errors').toEqual([]);
+});
+
+test.describe('with a finger', () => {
+  test.use({ hasTouch: true, viewport: { width: 412, height: 700 } });
+
+  /**
+   * Press a hand tile, keep the finger still for `holdMs`, optionally carry
+   * it to another tile, and let go.
+   */
+  async function press(page: Page, index: number, holdMs: number, carryTo?: number) {
+    const tiles = page.getByTestId('own-hand-tile');
+    const centre = async (i: number) => {
+      const b = (await tiles.nth(i).boundingBox())!;
+      return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+    };
+    const from = await centre(index);
+    const to = carryTo === undefined ? undefined : await centre(carryTo);
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', at?: typeof from) =>
+      cdp.send('Input.dispatchTouchEvent', { type, touchPoints: at ? [at] : [] });
+    await touch('touchStart', from);
+    await page.waitForTimeout(holdMs);
+    for (let step = 1; to && step <= 12; step++) {
+      const k = step / 12;
+      await touch('touchMove', {
+        x: from.x + (to.x - from.x) * k,
+        y: from.y + (to.y - from.y) * k,
+      });
+    }
+    await touch('touchEnd');
+    await cdp.detach();
+  }
+
+  const manualSort = (page: Page) => page.getByRole('button', { name: 'Sort by Manual' });
+
+  test('a slow tap discards the tile and leaves the sorting alone', async ({ page }) => {
+    test.slow();
+    // A phone sends no click after a long press; desktop Chromium does.
+    await page.addInitScript(() => {
+      let touchedAt = Number.POSITIVE_INFINITY;
+      window.addEventListener(
+        'pointerdown',
+        (e) => {
+          touchedAt = e.pointerType === 'touch' ? e.timeStamp : Number.POSITIVE_INFINITY;
+        },
+        true,
+      );
+      window.addEventListener(
+        'click',
+        (e) => {
+          if (e.isTrusted && e.timeStamp - touchedAt > 500) e.stopImmediatePropagation();
+        },
+        true,
+      );
+    });
+    await startSolo(page, []);
+    await waitForDealSettled(page);
+    const tiles = page.getByTestId('own-hand-tile');
+    const slowTapDiscards = async (tile: Locator, holdMs: number) => {
+      const id = Number(await tile.getAttribute('data-tile-id'));
+      await press(page, (await domHandOrder(page)).indexOf(id), holdMs);
+      await expect.poll(() => domHandOrder(page), POLL).not.toContain(id);
+      await expect(tiles).toHaveCount(13);
+      await expect(manualSort(page)).toHaveAttribute('aria-pressed', 'false');
+    };
+    await slowTapDiscards(tiles.first(), 300);
+
+    await waitForDrawCue(page);
+    await page.getByTestId('wall-draw-next').dispatchEvent('click');
+    await expect(tiles).toHaveCount(14, POLL);
+    await waitForDealSettled(page);
+    await slowTapDiscards(page.getByRole('button', { name: 'just drawn' }), 1000);
+  });
+
+  test('a slow tap selects a tile once when discards are confirmed', async ({ page }) => {
+    await page.addInitScript(() =>
+      localStorage.setItem('mj.settings.v1', JSON.stringify({ confirmDiscard: true })),
+    );
+    await startSolo(page, []);
+    await waitForDealSettled(page);
+    const tiles = page.getByTestId('own-hand-tile');
+    await press(page, 1, 300);
+    await expect(tiles.nth(1)).toHaveAttribute('aria-pressed', 'true');
+    // The click that follows is not a second tap, which would confirm.
+    await page.waitForTimeout(300);
+    await expect(tiles).toHaveCount(14);
+    await press(page, 1, 60);
+    await expect(tiles).toHaveCount(13);
+  });
+
+  test('a held tile can be carried to a new place without being discarded', async ({ page }) => {
+    await startSolo(page, []);
+    await waitForDealSettled(page);
+    const before = await domHandOrder(page);
+    await press(page, 0, 300, 3);
+    await expect.poll(() => domHandOrder(page), POLL).toEqual(moved(before, 0, 3));
+    await expect(manualSort(page)).toHaveAttribute('aria-pressed', 'true');
+    expect(await ownDiscardCount(page)).toBe(0);
+  });
 });
 
 test('the discard flight stretches under the slow-motion seam and carries the gold pulse', async ({
@@ -581,7 +687,7 @@ for (const vp of [
     await page
       .locator(`[data-testid="own-hand-tile"][data-tile-id="${before.tileId}"]`)
       .dispatchEvent('click');
-    await expect(page.getByTestId('wall-draw-next')).toBeVisible({ timeout: 45_000 });
+    await waitForDrawCue(page);
     await expect.poll(() => readHint(page), POLL).toBeNull();
     await page.waitForTimeout(600);
     expect((await readPerf(page)).programs).toBe(withHint.programs);

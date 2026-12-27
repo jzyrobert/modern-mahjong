@@ -1,11 +1,16 @@
-import type { FaanBreakdown, HandResult, Tile as MTile } from '@mahjong/game-logic';
+import type { FaanBreakdown, HandResult, Tile as MTile, Seat } from '@mahjong/game-logic';
 import { sortHand } from '@mahjong/game-logic';
-import { Text, View } from 'react-native';
+import { useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
+import { useI18n } from '../i18n';
+import { patternName } from '../i18n/patterns';
 import { Modal } from './Modal';
 import { Tile } from './Tile';
 import { COLORS } from './colors';
+import { faanLimitNote } from './faanLimit';
 import { SheetBody } from './match/SheetBody';
 import { type SheetPalette, type SheetTheme, microLabel, sheetPalette } from './match/sheetTheme';
+import { resolveScoreRuleTooltip } from './scoreRuleTooltip';
 
 type WinResult = Extract<HandResult, { kind: 'win' }>;
 
@@ -18,13 +23,8 @@ interface ScoringBreakdownModalProps {
    *  HUD's dark panel the `ResultVeil` opens it from — serif pattern
    *  names, gold faan deltas, tiles on a felt-dark strip. */
   theme?: SheetTheme;
-  /**
-   * Header copy: the winner as a subject phrase ("You win", "Sharp
-   * Phoenix wins") and the discarder's display name ("you", "Quiet
-   * Crane"). Without them the header falls back to seat indices.
-   */
-  winnerLabel?: string | undefined;
-  fromName?: string | undefined;
+  /** Display name of a seat; `null` for the player reading the dialog. */
+  nameOf: (seat: Seat) => string | null;
 }
 
 /**
@@ -32,7 +32,8 @@ interface ScoringBreakdownModalProps {
  * Each row
  * carries the pattern name (Chinese), english gloss, the tiles that
  * triggered it (rendered as small face-up `<Tile>`s), and the faan
- * delta. A total row at the bottom sums to `result.faan`.
+ * delta. The total row at the bottom shows `result.faan`, with a note
+ * when the table's faan cap cut it below the sum of the rows.
  *
  * Opens via `ResultPanel` when the active result is a win.
  */
@@ -42,16 +43,18 @@ export function ScoringBreakdownModal({
   result,
   faanMin,
   theme = 'paper',
-  winnerLabel,
-  fromName,
+  nameOf,
 }: ScoringBreakdownModalProps) {
   const { winner, from, selfDraw, tile, faan, breakdown } = result;
+  const { locale, m } = useI18n();
+  const winnerName = nameOf(winner);
+  const limitNote = faanLimitNote(faan, breakdown, locale);
   const glass = theme === 'glass';
   const P = sheetPalette(theme);
   return (
     <Modal
       open={open}
-      title={`${winnerLabel ?? `Seat ${winner} wins`} — ${faan} faan`}
+      title={m.winTitle(winnerName === null ? m.youWin : m.wins(winnerName), faan)}
       onClose={onClose}
       maxWidth={520}
       variant={theme}
@@ -73,8 +76,9 @@ export function ScoringBreakdownModal({
               : { fontSize: 12, color: COLORS.ink2, fontWeight: '700', flex: 1 }
           }
         >
-          {selfDraw ? 'Self-draw (tsumo)' : `Discarded by ${fromName ?? `seat ${from}`}`}
-          {' · '}Min faan: {faanMin}
+          {selfDraw ? m.selfDraw : m.discardedBy(nameOf(from))}
+          {' · '}
+          {m.minFaanIs(faanMin)}
         </Text>
         <View
           style={
@@ -123,8 +127,23 @@ export function ScoringBreakdownModal({
                     : { fontSize: 14, fontWeight: '900', color: COLORS.ink }
                 }
               >
-                Total
+                {m.total}
               </Text>
+              {limitNote ? (
+                <Text
+                  testID="breakdown-limit"
+                  style={{
+                    flex: 1,
+                    paddingHorizontal: 10,
+                    textAlign: 'right',
+                    fontSize: 12,
+                    fontWeight: '600',
+                    color: glass ? P.text2 : COLORS.ink3,
+                  }}
+                >
+                  {limitNote}
+                </Text>
+              ) : null}
               <Text
                 style={{
                   fontSize: glass ? 18 : 14,
@@ -148,7 +167,7 @@ export function ScoringBreakdownModal({
               paddingVertical: 8,
             }}
           >
-            No bonus patterns — base hand only.
+            {m.baseHandOnly}
           </Text>
         ) : (
           breakdown.map((b, i) => (
@@ -172,6 +191,9 @@ function BreakdownRow({
   P,
   glass,
 }: { entry: FaanBreakdown; P: SheetPalette; glass: boolean }) {
+  const { locale } = useI18n();
+  const [expanded, setExpanded] = useState(false);
+  const tooltip = resolveScoreRuleTooltip(entry.name, locale);
   // Sort the per-entry tiles into canonical hand-display order
   // (man < pin < sou < honors; rank ascending within suit). The engine
   // emits tiles in iteration order — concealed-then-exposed for full-
@@ -188,7 +210,15 @@ function BreakdownRow({
         borderColor: glass ? P.hairline : COLORS.hairline,
       }}
     >
-      <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+      <Pressable
+        testID={`breakdown-entry-${entry.name}`}
+        accessibilityRole="button"
+        accessibilityState={{ expanded }}
+        aria-expanded={expanded}
+        disabled={!tooltip}
+        onPress={() => setExpanded((prev) => !prev)}
+        style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}
+      >
         <Text
           style={{
             fontFamily: glass ? P.serif : undefined,
@@ -197,7 +227,7 @@ function BreakdownRow({
             color: P.text,
           }}
         >
-          {entry.name}
+          {patternName(entry.name, locale)}
         </Text>
         <Text
           style={{
@@ -207,7 +237,7 @@ function BreakdownRow({
             flex: 1,
           }}
         >
-          {entry.english}
+          {locale === 'en' ? entry.english : null}
         </Text>
         <Text
           style={{
@@ -219,7 +249,53 @@ function BreakdownRow({
         >
           +{entry.faan}
         </Text>
-      </View>
+        {tooltip ? (
+          <Text
+            style={{
+              fontSize: 11,
+              fontWeight: '800',
+              color: glass ? P.text3 : COLORS.ink3,
+            }}
+          >
+            {expanded ? '▴' : '▾'}
+          </Text>
+        ) : null}
+      </Pressable>
+      {expanded && tooltip ? (
+        <View
+          testID="score-entry-explanation"
+          style={{
+            paddingHorizontal: 10,
+            paddingVertical: 7,
+            borderRadius: 8,
+            backgroundColor: glass ? P.surface : 'rgba(0,0,0,0.04)',
+            borderWidth: 1,
+            borderColor: glass ? P.goldBorder : COLORS.hairline,
+            gap: 2,
+          }}
+        >
+          <Text
+            style={{
+              fontSize: 10,
+              fontWeight: '800',
+              letterSpacing: 0.4,
+              color: glass ? P.gold : COLORS.red,
+            }}
+          >
+            {tooltip.categoryLabel}
+          </Text>
+          <Text
+            style={{
+              fontSize: 12,
+              lineHeight: 17,
+              color: glass ? P.text2 : COLORS.ink2,
+              fontWeight: '500',
+            }}
+          >
+            {tooltip.summary}
+          </Text>
+        </View>
+      ) : null}
       {tiles.length > 0 ? (
         <View
           style={{

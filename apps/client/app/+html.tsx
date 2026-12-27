@@ -23,6 +23,8 @@ import type { PropsWithChildren } from 'react';
  *
  * `ScrollViewStyleReset` is the Expo-recommended <style> that lets
  * `<ScrollView>` work correctly on web (overflow: hidden on body, etc).
+ *
+ * The <title> comes from `DocumentHead` in `app/_layout.tsx`.
  */
 export default function Root({ children }: PropsWithChildren) {
   return (

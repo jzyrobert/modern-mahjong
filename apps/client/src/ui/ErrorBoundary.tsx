@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
+import { useI18n } from '../i18n';
 import { useGame } from '../state/game';
 import { formatRecoveryError, resetClientLocalCache } from './errorRecovery';
 import { MENU, TYPE, heading } from './menu/theme';
@@ -9,7 +10,8 @@ export { formatRecoveryError, resetClientLocalCache };
 
 export interface ErrorRecoveryProps {
   error: Error;
-  title?: string;
+  /** The 3D table failed, not the whole app. */
+  scene?: boolean;
   onRetry?: (() => void) | undefined;
   onSwitchClassic?: (() => void) | undefined;
 }
@@ -22,10 +24,11 @@ export interface ErrorRecoveryProps {
  */
 export function ErrorRecoveryView({
   error,
-  title = 'Something went wrong',
+  scene = false,
   onRetry,
   onSwitchClassic,
 }: ErrorRecoveryProps) {
+  const text = useI18n().m.crash;
   const handleLobby = () => {
     try {
       useGame.getState().reset();
@@ -83,15 +86,17 @@ export function ErrorRecoveryView({
           borderColor: MENU.hairline,
         }}
       >
-        <Text style={[TYPE.label, { color: MENU.gold }]}>Recovery</Text>
+        <Text style={[TYPE.label, { color: MENU.gold }]}>{text.recovery}</Text>
         <Text accessibilityRole="header" style={heading(24)}>
-          {title}
+          {scene ? text.sceneTitle : text.title}
         </Text>
-        <Text style={[TYPE.body, { color: MENU.text2 }]}>{formatRecoveryError(error)}</Text>
+        <Text style={[TYPE.body, { color: MENU.text2 }]}>
+          {formatRecoveryError(error, text.body)}
+        </Text>
         <View style={{ gap: 8, marginTop: 6 }}>
-          <RecoveryButton primary label="Return to Lobby" onPress={handleLobby} />
-          <RecoveryButton label="Switch to Classic renderer" onPress={handleClassic} />
-          <RecoveryButton label="Reset local cache" onPress={handleResetCache} danger />
+          <RecoveryButton primary label={text.returnToLobby} onPress={handleLobby} />
+          <RecoveryButton label={text.switchToClassic} onPress={handleClassic} />
+          <RecoveryButton label={text.resetCache} onPress={handleResetCache} danger />
         </View>
       </View>
     </View>
@@ -184,7 +189,7 @@ export class SceneErrorBoundary extends Component<
       return (
         <ErrorRecoveryView
           error={this.state.error}
-          title="3D table unavailable"
+          scene
           onRetry={this.reset}
           onSwitchClassic={() => {
             this.props.onFallbackClassic?.();

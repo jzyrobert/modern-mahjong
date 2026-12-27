@@ -1,17 +1,17 @@
-import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useI18n } from '../../i18n';
+import { RULES_SHEET, patternDescription, patternLabel } from '../../i18n/patterns';
+import { Main } from '../Main';
+import { TryRuleLink } from '../calculator/TryRuleLink';
+import { filterScoringRulesByCategory } from '../match/scoringRulesFilter';
 import { ChevronLeftIcon } from '../menu/icons';
 import { CONTROL_WEIGHT, MENU, TYPE, glass, heading } from '../menu/theme';
+import { useBackButton } from '../useGoBack';
 import { useIsLandscape } from '../useOrientation';
 import { ReferenceDetailModal } from './ReferenceDetailModal';
-import {
-  ALL_REFERENCE_FACES,
-  PHYSICAL_SET_NOTES,
-  PHYSICAL_SET_SUMMARY,
-  ReferenceFamilyGrid,
-} from './ReferenceGuide';
+import { ALL_REFERENCE_FACES, ReferenceFamilyGrid, localizedFamilyName } from './ReferenceGuide';
 import { TilePocketCard } from './TilePocketCard';
 import { FAMILIES, type Face } from './faces';
 
@@ -58,13 +58,22 @@ function computeGridMetrics(width: number, isLandscape: boolean): GridMetrics {
  * Direct, bookmarkable, no introductory screen.
  */
 export function ReferenceScreen() {
-  const router = useRouter();
+  const back = useBackButton();
+  const { t, m, locale } = useI18n();
   const { width } = useWindowDimensions();
   const isLandscape = useIsLandscape();
   const [mode, setMode] = useState<ReferenceMode>('lookup');
   const [pocketHidden, setPocketHidden] = useState(false);
   const [filter, setFilter] = useState<FilterId>('all');
   const [selectedFace, setSelectedFace] = useState<Face | null>(null);
+  const [scoringQuery, setScoringQuery] = useState('');
+  const [includeExtendedScoring, setIncludeExtendedScoring] = useState(false);
+
+  const scoringRules = useMemo(
+    () =>
+      filterScoringRulesByCategory(scoringQuery, includeExtendedScoring).flatMap((g) => g.rules),
+    [scoringQuery, includeExtendedScoring],
+  );
 
   const narrowPhone = width < 520;
   const compactHeader = width < 600;
@@ -80,14 +89,6 @@ export function ReferenceScreen() {
     () => (filter === 'all' ? ALL_REFERENCE_FACES : visibleFamilies.flatMap((f) => f.faces)),
     [filter, visibleFamilies],
   );
-
-  const handleBack = () => {
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace('/');
-    }
-  };
 
   const showChrome = !(mode === 'pocket' && pocketHidden);
 
@@ -105,6 +106,7 @@ export function ReferenceScreen() {
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ selected }}
+      aria-pressed={selected}
       style={({ pressed }) => ({
         minHeight: 44,
         paddingHorizontal: narrowPhone ? 8 : 14,
@@ -140,6 +142,7 @@ export function ReferenceScreen() {
         accessibilityRole="button"
         accessibilityLabel={label}
         accessibilityState={{ selected }}
+        aria-pressed={selected}
         style={({ pressed }) => ({
           ...(compactHeader ? { flex: 1 } : { minWidth: 108, flexShrink: 0 }),
           minHeight: 44,
@@ -166,7 +169,7 @@ export function ReferenceScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: MENU.void0 }}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: MENU.void0 }} edges={['top', 'bottom']}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: MENU.void0 }}>
         {showChrome && (
           <View
             style={{
@@ -197,9 +200,8 @@ export function ReferenceScreen() {
                 >
                   <Pressable
                     testID="tiles-back"
-                    onPress={handleBack}
+                    onPress={back.onPress}
                     accessibilityRole="button"
-                    accessibilityLabel="Back to lobby"
                     style={({ pressed }) => ({
                       minHeight: 44,
                       minWidth: 44,
@@ -215,7 +217,7 @@ export function ReferenceScreen() {
                   >
                     <ChevronLeftIcon size={12} color={MENU.text} />
                     <Text style={{ fontSize: 14, fontWeight: CONTROL_WEIGHT, color: MENU.text }}>
-                      Lobby
+                      {back.label}
                     </Text>
                   </Pressable>
 
@@ -228,7 +230,7 @@ export function ReferenceScreen() {
                     accessibilityRole="header"
                     numberOfLines={1}
                   >
-                    Tile reference
+                    {t.tileReference}
                   </Text>
                 </View>
 
@@ -243,8 +245,8 @@ export function ReferenceScreen() {
                     gap: 4,
                   }}
                 >
-                  {renderSegment('lookup', 'Lookup', 'lookup-mode')}
-                  {renderSegment('pocket', 'Pocket card', 'pocket-mode')}
+                  {renderSegment('lookup', t.tilesLookup, 'lookup-mode')}
+                  {renderSegment('pocket', t.tilesPocketCard, 'pocket-mode')}
                 </View>
               </View>
 
@@ -256,13 +258,13 @@ export function ReferenceScreen() {
                     gap: 6,
                   }}
                 >
-                  {renderFilterChip('all', 'All', 'tile-filter-all', filter === 'all', () =>
+                  {renderFilterChip('all', t.tilesAll, 'tile-filter-all', filter === 'all', () =>
                     setFilter('all'),
                   )}
                   {FAMILIES.map((family, index) =>
                     renderFilterChip(
                       family.id,
-                      family.name,
+                      localizedFamilyName(family.id, family.name, t),
                       `tile-filter-${index}`,
                       filter === index,
                       () => setFilter(index),
@@ -274,57 +276,180 @@ export function ReferenceScreen() {
           </View>
         )}
 
-        {/* Keep Lookup mounted while in Pocket mode so filter & scroll position persist. */}
-        <View style={{ flex: 1, display: mode === 'lookup' ? 'flex' : 'none' }}>
-          <ScrollView
-            style={{ flex: 1 }}
-            contentContainerStyle={{
-              paddingHorizontal: narrowPhone ? 12 : 16,
-              paddingTop: 10,
-              paddingBottom: 32,
-            }}
-            showsVerticalScrollIndicator={false}
-          >
-            <View style={{ maxWidth: 960, width: '100%', alignSelf: 'center', gap: 12 }}>
-              <Text style={{ ...TYPE.small, color: MENU.text2, paddingHorizontal: 2 }}>
-                {PHYSICAL_SET_SUMMARY}
-              </Text>
-
-              {visibleFamilies.map((family) => (
-                <ReferenceFamilyGrid
-                  key={family.id}
-                  family={family}
-                  theme="menu"
-                  tileWidth={grid.tileWidth}
-                  tileHeight={grid.tileHeight}
-                  gap={grid.gap}
-                  maxGridWidth={grid.maxGridWidth}
-                  onSelectFace={setSelectedFace}
-                />
-              ))}
-
-              <View
-                style={{
-                  ...glass({ quiet: true, radius: 14, flat: true }),
-                  padding: 12,
-                }}
-              >
-                <Text style={{ ...TYPE.small, color: MENU.text2, lineHeight: 18 }}>
-                  {PHYSICAL_SET_NOTES}
+        <Main style={{ flex: 1 }}>
+          {/* Keep Lookup mounted while in Pocket mode so filter & scroll position persist. */}
+          <View style={{ flex: 1, display: mode === 'lookup' ? 'flex' : 'none' }}>
+            <ScrollView
+              style={{ flex: 1 }}
+              contentContainerStyle={{
+                paddingHorizontal: narrowPhone ? 12 : 16,
+                paddingTop: 10,
+                paddingBottom: 32,
+              }}
+              showsVerticalScrollIndicator={false}
+            >
+              <View style={{ maxWidth: 960, width: '100%', alignSelf: 'center', gap: 12 }}>
+                <Text style={{ ...TYPE.small, color: MENU.text2, paddingHorizontal: 2 }}>
+                  {t.tilesPhysicalSummary}
                 </Text>
-              </View>
-            </View>
-          </ScrollView>
-        </View>
 
-        {mode === 'pocket' && (
-          <View style={{ flex: 1 }}>
-            <TilePocketCard
-              hidden={pocketHidden}
-              onToggle={() => setPocketHidden((prev) => !prev)}
-            />
+                {visibleFamilies.map((family) => (
+                  <ReferenceFamilyGrid
+                    key={family.id}
+                    family={family}
+                    theme="menu"
+                    tileWidth={grid.tileWidth}
+                    tileHeight={grid.tileHeight}
+                    gap={grid.gap}
+                    maxGridWidth={grid.maxGridWidth}
+                    onSelectFace={setSelectedFace}
+                  />
+                ))}
+
+                <View
+                  style={{
+                    ...glass({ quiet: true, radius: 14, flat: true }),
+                    padding: 12,
+                  }}
+                >
+                  <Text style={{ ...TYPE.small, color: MENU.text2, lineHeight: 18 }}>
+                    {m.tileSetNotes}
+                  </Text>
+                </View>
+
+                {/* Searchable Scoring Patterns Reference */}
+                <View
+                  testID="tiles-scoring-section"
+                  style={{
+                    ...glass({ radius: 14, flat: true }),
+                    padding: 14,
+                    gap: 10,
+                  }}
+                >
+                  <Text style={heading(16)}>{t.tilesScoringSectionTitle}</Text>
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      flexWrap: 'wrap',
+                      alignItems: 'center',
+                      gap: 8,
+                    }}
+                  >
+                    <TextInput
+                      testID="tiles-scoring-search"
+                      value={scoringQuery}
+                      onChangeText={setScoringQuery}
+                      placeholder={t.scoringSearchPlaceholder}
+                      placeholderTextColor={MENU.text3}
+                      accessibilityLabel={t.scoringSearchPlaceholder}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      style={{
+                        flex: 1,
+                        minWidth: 180,
+                        paddingHorizontal: 12,
+                        paddingVertical: 8,
+                        borderRadius: 10,
+                        borderWidth: 1,
+                        borderColor: MENU.hairline,
+                        backgroundColor: MENU.fill,
+                        color: MENU.text,
+                        fontSize: 13,
+                        fontWeight: '600',
+                      }}
+                    />
+                    <Pressable
+                      testID="tiles-scoring-extended-toggle"
+                      accessibilityRole="switch"
+                      accessibilityState={{ checked: includeExtendedScoring }}
+                      aria-checked={includeExtendedScoring}
+                      onPress={() => setIncludeExtendedScoring((prev) => !prev)}
+                      style={({ pressed }) => ({
+                        minHeight: 40,
+                        paddingHorizontal: 12,
+                        paddingVertical: 8,
+                        borderRadius: 10,
+                        borderWidth: 1,
+                        borderColor: includeExtendedScoring ? MENU.goldEdge : MENU.hairline,
+                        backgroundColor: includeExtendedScoring
+                          ? MENU.goldTint
+                          : pressed
+                            ? MENU.fillHi
+                            : MENU.fill,
+                        justifyContent: 'center',
+                      })}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 12,
+                          fontWeight: includeExtendedScoring ? '800' : CONTROL_WEIGHT,
+                          color: includeExtendedScoring ? MENU.goldHi : MENU.text2,
+                        }}
+                      >
+                        {RULES_SHEET[locale].extended(
+                          t.scoringShowExtended,
+                          includeExtendedScoring,
+                        )}
+                      </Text>
+                    </Pressable>
+                  </View>
+
+                  {scoringRules.length === 0 ? (
+                    <Text style={[TYPE.small, { color: MENU.text2, paddingVertical: 8 }]}>
+                      {t.scoringSearchEmpty}
+                    </Text>
+                  ) : (
+                    <View style={{ gap: 6 }}>
+                      {scoringRules.map((rule) => (
+                        <View
+                          key={`${rule.name}-${rule.english}`}
+                          style={{
+                            paddingHorizontal: 12,
+                            paddingVertical: 9,
+                            borderRadius: 10,
+                            borderWidth: 1,
+                            borderColor: MENU.hairline,
+                            backgroundColor: MENU.fill,
+                            gap: 3,
+                          }}
+                        >
+                          <View
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: 8,
+                            }}
+                          >
+                            <Text style={{ fontSize: 13, fontWeight: '800', color: MENU.text }}>
+                              {patternLabel(rule, locale)}
+                            </Text>
+                            <Text style={[TYPE.mono, { fontWeight: '800', color: MENU.goldHi }]}>
+                              {`+${rule.faan} ${t.tenpaiFaanUnit}`}
+                            </Text>
+                          </View>
+                          <Text style={[TYPE.small, { color: MENU.text2, lineHeight: 16 }]}>
+                            {patternDescription(rule, locale)}
+                          </Text>
+                          <TryRuleLink ruleName={rule.name} color={MENU.goldHi} />
+                        </View>
+                      ))}
+                    </View>
+                  )}
+                </View>
+              </View>
+            </ScrollView>
           </View>
-        )}
+
+          {mode === 'pocket' && (
+            <View style={{ flex: 1 }}>
+              <TilePocketCard
+                hidden={pocketHidden}
+                onToggle={() => setPocketHidden((prev) => !prev)}
+              />
+            </View>
+          )}
+        </Main>
       </SafeAreaView>
 
       <ReferenceDetailModal

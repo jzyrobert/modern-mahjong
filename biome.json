@@ -40,9 +40,25 @@
         "useImportType": "error"
       },
       "suspicious": {
-        "noExplicitAny": "warn"
+        "noExplicitAny": "error"
       }
     }
   },
-  "organizeImports": { "enabled": true }
+  "organizeImports": { "enabled": true },
+  "overrides": [
+    {
+      "include": ["apps/client/app/**", "apps/client/src/**"],
+      "ignore": ["**/*.test.ts", "**/*.test.tsx", "apps/client/src/safeStorage.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": { "deniedGlobals": ["localStorage"] }
+            }
+          }
+        }
+      }
+    }
+  ]
 }

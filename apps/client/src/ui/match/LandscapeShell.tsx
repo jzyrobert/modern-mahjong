@@ -1,25 +1,40 @@
 import type { Action, GameState, Tile as MTile, Seat } from '@mahjong/game-logic';
-import { seatWindFor, tileId, tileLabel } from '@mahjong/game-logic';
-import type { ReactNode } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { seatWindFor } from '@mahjong/game-logic';
+import { type ReactNode, useCallback, useState } from 'react';
+import {
+  type LayoutChangeEvent,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
+import { useI18n } from '../../i18n';
 import { nameForSeat } from '../../state/game';
 import type { LobbyState } from '../../state/game';
 import type { FeltSkin } from '../../state/game';
 import { ClaimBar } from '../ClaimBar';
 import { Hand } from '../Hand';
-import { Tile } from '../Tile';
-import { PrimaryButton } from '../buttons';
 import { COLORS, PANEL_ON_FELT } from '../colors';
+import {
+  LANDSCAPE_HAND_HALO_PAD,
+  landscapeHandAvailableWidth,
+  landscapeHandRowMetrics,
+} from '../handFit';
 import { TutorialTarget } from '../tutorial/TargetRegistry';
-import { WIND_GLYPH, WIND_NAME } from '../winds';
+import { WIND_GLYPH } from '../winds';
+import { CoachingHintBar } from './CoachingHintBar';
 import { STATUS_LOW_WALL_RED, WALL_LOW_THRESHOLD } from './GameStatusBar';
 import { MeldStrip } from './MeldStrip';
 import {
   DenseOppRow,
   OPP_PLAYING_ORDER,
+  YOUR_TURN_BADGE_WIDTH_STACKED,
   YourHandActiveHalo,
   YourTurnBadge,
 } from './MobileShellShared';
+import { ReadyHandBadge } from './ReadyHandBadge';
+import { SelfDrawActions } from './SelfDrawActions';
 import { SharedDiscardPool } from './SharedDiscardPool';
 import { type SortMode, SortPicker } from './SortPicker';
 import { type Position, SEAT_COLOR } from './seatColor';
@@ -71,6 +86,8 @@ interface LandscapeShellProps {
   drawnTileId: number | null;
   hintTileId: number | null;
   selectedTileId?: number | null | undefined;
+  /** Sends the coach's bar away; `null` while the coach has nothing to say. */
+  dismissCoach: (() => void) | null;
   readyWaits: readonly MTile[];
   sortMode: SortMode;
   onSortModeChange: (m: SortMode) => void;
@@ -135,6 +152,7 @@ export function LandscapeShell({
   drawnTileId,
   hintTileId,
   selectedTileId = null,
+  dismissCoach,
   readyWaits,
   sortMode,
   onSortModeChange,
@@ -145,8 +163,19 @@ export function LandscapeShell({
   setPlayersOpen,
   setMenuOpen,
 }: LandscapeShellProps): ReactNode {
+  const { m } = useI18n();
+  const { width: viewportWidth } = useWindowDimensions();
+  const [handSlotWidth, setHandSlotWidth] = useState<number | null>(null);
+  const onHandSlotLayout = useCallback((e: LayoutChangeEvent) => {
+    setHandSlotWidth(Math.floor(e.nativeEvent.layout.width));
+  }, []);
+  const handRowMetrics = landscapeHandRowMetrics(viewportWidth);
+  const handAvailableWidth =
+    handSlotWidth !== null && handSlotWidth > 0
+      ? Math.max(0, handSlotWidth - LANDSCAPE_HAND_HALO_PAD * 2)
+      : landscapeHandAvailableWidth(viewportWidth, YOUR_TURN_BADGE_WIDTH_STACKED);
   const viewers = lobby?.viewers ?? null;
-  const dealerName = nameForSeat(lobby, state.dealer);
+  const dealerName = nameForSeat(lobby, state.dealer, m.seat);
 
   return (
     <>
@@ -167,7 +196,7 @@ export function LandscapeShell({
         <Pressable
           onPress={() => setMenuOpen(true)}
           accessibilityRole="button"
-          accessibilityLabel="Open menu"
+          accessibilityLabel={m.openMenu}
           style={({ pressed }) => ({
             paddingHorizontal: 10,
             paddingVertical: 6,
@@ -214,87 +243,63 @@ export function LandscapeShell({
           backgroundColor: felt.top,
         }}
       >
-        <View
-          style={{
-            flex: 1,
-            minHeight: 0,
-            backgroundColor: felt.bottom,
-            borderColor: 'rgba(255,255,255,0.12)',
-            borderWidth: 1,
-            borderRadius: 12,
-            padding: 6,
-            // Relative parent for the absolute-positioned tsumo /
-            // gang overlay below — the overlay anchors over the
-            // discard pool's lower edge so it sits above the hand
-            // row visually without competing for InfoRail space.
-            position: 'relative',
-          }}
-        >
-          <TutorialTarget id="shared-discards" style={{ flex: 1, minHeight: 0 }}>
-            <SharedDiscardPool
-              discardOrder={state.discardOrder}
-              seatToPosition={seatToPosition}
-              latestId={latestDiscardId}
-            />
-          </TutorialTarget>
-          {canTsumo || concealedGangTiles.length > 0 || promotedGangTiles.length > 0 ? (
-            <TutorialTarget
-              id="tsumo-button"
-              style={{
-                position: 'absolute',
-                left: 0,
-                right: 0,
-                bottom: 8,
-                alignItems: 'center',
-                pointerEvents: 'box-none',
-              }}
-            >
-              <View
-                pointerEvents="box-none"
+        <View style={{ flex: 1, minHeight: 0, gap: 6 }}>
+          <View
+            style={{
+              flex: 1,
+              minHeight: 0,
+              backgroundColor: felt.bottom,
+              borderColor: 'rgba(255,255,255,0.12)',
+              borderWidth: 1,
+              borderRadius: 12,
+              padding: 6,
+              // Relative parent for the absolute-positioned tsumo /
+              // gang overlay below — the overlay anchors over the
+              // discard pool's lower edge so it sits above the hand
+              // row visually without competing for InfoRail space.
+              position: 'relative',
+            }}
+          >
+            <TutorialTarget id="shared-discards" style={{ flex: 1, minHeight: 0 }}>
+              <SharedDiscardPool
+                dealer={state.dealer}
+                lobby={lobby}
+                discardOrder={state.discardOrder}
+                seatToPosition={seatToPosition}
+                latestId={latestDiscardId}
+              />
+            </TutorialTarget>
+            {canTsumo || concealedGangTiles.length > 0 || promotedGangTiles.length > 0 ? (
+              <TutorialTarget
+                id="tsumo-button"
                 style={{
-                  flexDirection: 'row',
-                  gap: 8,
-                  flexWrap: 'wrap',
-                  justifyContent: 'center',
+                  position: 'absolute',
+                  left: 0,
+                  right: 0,
+                  bottom: 8,
+                  alignItems: 'center',
+                  pointerEvents: 'box-none',
                 }}
               >
-                {canTsumo ? (
-                  <PrimaryButton
-                    onPress={() => onAction({ t: 'declareWin', seat, selfDraw: true })}
-                  >
-                    {tsumoFaan !== null
-                      ? `Declare win (tsumo, ${tsumoFaan} faan)`
-                      : 'Declare win (tsumo)'}
-                  </PrimaryButton>
-                ) : null}
-                {concealedGangTiles.map((tile) => (
-                  <PrimaryButton
-                    key={`cg-${tileId(tile)}`}
-                    onPress={() => onAction({ t: 'declareGangConcealed', seat, tile })}
-                  >
-                    {concealedGangTiles.length > 1
-                      ? `Declare gang (${tileLabel(tile)})`
-                      : 'Declare gang'}
-                  </PrimaryButton>
-                ))}
-                {promotedGangTiles.length > 0 ? (
-                  <TutorialTarget id="promote-gang">
-                    <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-                      {promotedGangTiles.map((tile) => (
-                        <PrimaryButton
-                          key={`pg-${tileId(tile)}`}
-                          onPress={() => onAction({ t: 'declareGangPromoted', seat, tile })}
-                        >
-                          {promotedGangTiles.length > 1
-                            ? `Promote gang (${tileLabel(tile)})`
-                            : 'Promote gang'}
-                        </PrimaryButton>
-                      ))}
-                    </View>
-                  </TutorialTarget>
-                ) : null}
-              </View>
-            </TutorialTarget>
+                <SelfDrawActions
+                  seat={seat}
+                  canTsumo={canTsumo}
+                  tsumoFaan={tsumoFaan}
+                  concealedGangTiles={concealedGangTiles}
+                  promotedGangTiles={promotedGangTiles}
+                  onAction={onAction}
+                />
+              </TutorialTarget>
+            ) : null}
+          </View>
+          {dismissCoach ? (
+            <CoachingHintBar
+              state={state}
+              seat={seat}
+              size="brief"
+              maxWidth="100%"
+              onDismiss={dismissCoach}
+            />
           ) : null}
         </View>
         <View style={{ width: RAIL_WIDTH, minHeight: 0 }}>
@@ -326,7 +331,7 @@ export function LandscapeShell({
           right rail in landscape, so this row stays minimal. */}
       <View
         style={{
-          paddingHorizontal: 12,
+          paddingHorizontal: handRowMetrics.paddingHorizontal,
           paddingTop: 6,
           paddingBottom: 4,
           gap: 6,
@@ -339,30 +344,23 @@ export function LandscapeShell({
           style={{
             flexDirection: 'row',
             alignItems: 'center',
-            gap: 8,
+            gap: handRowMetrics.gap,
           }}
         >
-          {/* Left slot — YOUR TURN pill or empty spacer matched to the
-              compact sort picker on the right so the hand stays
-              centred on the row regardless of whether the pill is
-              showing. */}
-          {/* Left/right slot widths are 88px each — deliberately
-              narrower than `YOUR_TURN_BADGE_WIDTH` (160) so the
-              non-compact YourTurnBadge can overflow its slot if
-              needed without pushing the hand off-centre. The 88px
-              floor matches the compact SortPicker pill's outer
-              width on the right, so both sides reserve the same
-              space and the hand stays centred whether or not the
-              badge / picker has visible content. */}
-          <View style={{ minWidth: 88, alignItems: 'flex-start' }}>
-            {myTurn ? <YourTurnBadge needsDraw={needsDraw} /> : null}
+          {/* Both side slots are as wide as the badge, so the hand sits
+              centred and keeps its place and size when it comes and goes. */}
+          <View style={{ minWidth: YOUR_TURN_BADGE_WIDTH_STACKED, alignItems: 'flex-start' }}>
+            {myTurn ? <YourTurnBadge needsDraw={needsDraw} stacked /> : null}
           </View>
-          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+          <View
+            onLayout={onHandSlotLayout}
+            style={{ flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center' }}
+          >
             <TutorialTarget id="own-hand">
               {/* `position: 'relative'` + 4 px padding give the
                   absolute halo room to breathe outward by GROWTH_PX
                   without clipping. */}
-              <View style={{ position: 'relative', padding: 4 }}>
+              <View style={{ position: 'relative', padding: LANDSCAPE_HAND_HALO_PAD }}>
                 {myTurn && !needsDraw ? <YourHandActiveHalo /> : null}
                 <Hand
                   tiles={state.hands[seat]}
@@ -371,11 +369,13 @@ export function LandscapeShell({
                   drawnTileId={drawnTileId}
                   hintTileId={hintTileId}
                   selectedTileId={selectedTileId}
+                  singleRow
+                  availableWidth={handAvailableWidth}
                 />
               </View>
             </TutorialTarget>
           </View>
-          <View style={{ minWidth: 88, alignItems: 'flex-end' }}>
+          <View style={{ minWidth: YOUR_TURN_BADGE_WIDTH_STACKED, alignItems: 'flex-end' }}>
             <SortPicker mode={sortMode} onChange={onSortModeChange} compact />
           </View>
         </View>
@@ -409,8 +409,9 @@ interface LandscapeInfoRailProps {
  *  3. YOUR MELDS — small inline `MeldStrip` of the user's exposed
  *     melds (only rendered when melds.length > 0).
  *  4. Bottom — either:
- *       - the TENPAI · WAITING ON pill with wait-tile glyphs when the
- *         user is on the move and shanten 0, or
+ *       - the `ReadyHandBadge` pill with wait-tile glyphs when the
+ *         user's 13-tile hand is at shanten 0 (regardless of whose
+ *         turn it is), or
  *       - empty (no scores here — the player card's #CODE already
  *         carries the game context per the Alt D spec).
  *
@@ -431,13 +432,13 @@ function LandscapeInfoRail({
   readyWaits,
   onOpenPlayers,
 }: LandscapeInfoRailProps) {
+  const { m } = useI18n();
   const showCode = matchCode !== null && matchCode !== 'SOLO';
   const isSolo = matchCode === 'SOLO';
   const hasViewers = viewers !== null && viewers > 0;
   const lowWall = state.wall.length <= WALL_LOW_THRESHOLD;
   const ownMelds = state.melds[seat];
   const prevailingGlyph = WIND_GLYPH[state.prevailingWind];
-  const prevailingName = WIND_NAME[state.prevailingWind];
   const userSeatWind = seatWindFor(state.dealer, seat);
   return (
     <ScrollView
@@ -456,7 +457,7 @@ function LandscapeInfoRail({
       <Pressable
         onPress={onOpenPlayers}
         accessibilityRole="button"
-        accessibilityLabel="Open players panel"
+        accessibilityLabel={m.openPlayers}
         style={({ pressed }) => ({
           flexDirection: 'row',
           alignItems: 'center',
@@ -497,7 +498,7 @@ function LandscapeInfoRail({
         </Text>
         {myTurn ? (
           <View
-            accessibilityLabel="Your turn"
+            accessibilityLabel={m.yourTurn}
             style={{
               width: 7,
               height: 7,
@@ -510,13 +511,11 @@ function LandscapeInfoRail({
         {myTurn ? (
           <Text
             accessibilityLabel={
-              turnCountdown !== null
-                ? `${turnCountdown} seconds left in your turn`
-                : 'No turn timer'
+              turnCountdown !== null ? m.secondsLeft(turnCountdown) : m.noTurnTimer
             }
             style={{ fontSize: 10, fontWeight: '800', color: COLORS.red }}
           >
-            {turnCountdown !== null ? `${turnCountdown}s` : '∞'}
+            {turnCountdown !== null ? m.countdown(turnCountdown) : '∞'}
           </Text>
         ) : null}
         {showCode ? (
@@ -529,7 +528,7 @@ function LandscapeInfoRail({
         ) : null}
         {isSolo ? (
           <Text style={{ fontSize: 10, fontWeight: '800', color: COLORS.ink3, letterSpacing: 1 }}>
-            SOLO
+            {m.solo.toUpperCase()}
           </Text>
         ) : null}
         {hasViewers ? (
@@ -539,7 +538,7 @@ function LandscapeInfoRail({
 
       {/* ROUND section */}
       <View style={{ gap: 4 }}>
-        <Text style={RAIL_SECTION_LABEL_STYLE}>ROUND</Text>
+        <Text style={RAIL_SECTION_LABEL_STYLE}>{m.roundHeading.toUpperCase()}</Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           <View
             style={{
@@ -563,11 +562,11 @@ function LandscapeInfoRail({
             </Text>
           </View>
           <Text style={{ fontSize: 10, fontWeight: '700', color: COLORS.ink }}>
-            {prevailingName} round
+            {m.windRound(state.prevailingWind)}
           </Text>
         </View>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-          <Text style={{ fontSize: 10, fontWeight: '700', color: COLORS.ink3 }}>Wall</Text>
+          <Text style={{ fontSize: 10, fontWeight: '700', color: COLORS.ink3 }}>{m.wall}</Text>
           <Text
             style={{
               fontSize: 10,
@@ -575,19 +574,19 @@ function LandscapeInfoRail({
               color: lowWall ? STATUS_LOW_WALL_RED : COLORS.ink,
             }}
           >
-            {state.wall.length} tiles
+            {m.tileCount(state.wall.length)}
           </Text>
         </View>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-          <Text style={{ fontSize: 10, fontWeight: '700', color: COLORS.ink3 }}>Dealer</Text>
+          <Text style={{ fontSize: 10, fontWeight: '700', color: COLORS.ink3 }}>{m.dealer}</Text>
           <Text style={{ fontSize: 10, fontWeight: '800', color: COLORS.red }} numberOfLines={1}>
             {dealerName}
           </Text>
         </View>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-          <Text style={{ fontSize: 10, fontWeight: '700', color: COLORS.ink3 }}>Your seat</Text>
+          <Text style={{ fontSize: 10, fontWeight: '700', color: COLORS.ink3 }}>{m.yourSeat}</Text>
           <Text style={{ fontSize: 10, fontWeight: '800', color: COLORS.ink, letterSpacing: 0.4 }}>
-            {WIND_GLYPH[userSeatWind]} {WIND_NAME[userSeatWind]}
+            {m.seatWind(userSeatWind)}
           </Text>
         </View>
       </View>
@@ -595,8 +594,14 @@ function LandscapeInfoRail({
       {/* YOUR MELDS section — only when there's something to show. */}
       {ownMelds.length > 0 ? (
         <View style={{ gap: 4 }}>
-          <Text style={RAIL_SECTION_LABEL_STYLE}>YOUR MELDS</Text>
-          <MeldStrip melds={ownMelds} tileWidth={14} tileHeight={20} showKindLabel={false} />
+          <Text style={RAIL_SECTION_LABEL_STYLE}>{m.yourMelds.toUpperCase()}</Text>
+          <MeldStrip
+            melds={ownMelds}
+            tileWidth={14}
+            tileHeight={20}
+            showKindLabel={false}
+            revealConcealed
+          />
         </View>
       ) : null}
 
@@ -608,22 +613,9 @@ function LandscapeInfoRail({
           discard pool in the parent shell, NOT in this rail — they
           need to read as time-critical actions over the centre of
           the table, not stacked at the bottom of an info card. */}
-      {myTurn && readyWaits.length > 0 ? (
+      {readyWaits.length > 0 ? (
         <TutorialTarget id="ready-hand-badge">
-          <View style={{ gap: 4 }}>
-            <Text style={RAIL_SECTION_LABEL_STYLE}>TENPAI · WAITING ON</Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 3 }}>
-              {readyWaits.map((tile, i) => (
-                <Tile
-                  // biome-ignore lint/suspicious/noArrayIndexKey: ready-wait set is positional, deduped upstream
-                  key={i}
-                  tile={tile}
-                  width={16}
-                  height={22}
-                />
-              ))}
-            </View>
-          </View>
+          <ReadyHandBadge waits={readyWaits} tileWidth={16} tileHeight={22} />
         </TutorialTarget>
       ) : null}
     </ScrollView>

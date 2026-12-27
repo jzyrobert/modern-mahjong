@@ -54,6 +54,9 @@ export const replayHudLayout: ReplayHudLayout | null = null;
 export interface TutorialSceneRects {
   subscribe(cb: () => void): () => void;
   getRiverInterior(): ScreenBounds | null;
+  /** Secondary desktop soft keep-outs (remaining near/left wall runs & dealer chip). */
+  subscribeSoftKeepOuts(cb: () => void): () => void;
+  getSoftKeepOuts(): readonly ScreenBounds[];
   /** Camera rig motion (`core/sceneRects`): the overlay holds a lesson's
    *  first coach card until the rig has come to rest. */
   subscribeCamera(cb: () => void): () => void;
@@ -81,8 +84,9 @@ export const portraitStripBottom: ((width: number, height: number) => number | n
  * spotlights the dice, the 3D shell parks the hand below the viewport
  * so the lesson card docks on free scrim. `null` off portrait / off web.
  */
-export const portraitDiceBandShort: ((width: number, height: number) => boolean | null) | null =
-  null;
+export const portraitDiceBandShort:
+  | ((width: number, height: number, topInset?: number) => boolean | null)
+  | null = null;
 /**
  * Top edge (CSS px) of the dice card while a lesson spotlights it on a
  * short portrait phone: the dice card + docked caption pair is centred in

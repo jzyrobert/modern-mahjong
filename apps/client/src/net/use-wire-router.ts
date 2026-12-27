@@ -1,14 +1,19 @@
+import { emptyState } from '@mahjong/game-logic';
 import type { ServerMessage } from '@mahjong/protocol';
 import { router } from 'expo-router';
-import { type MutableRefObject, useEffect } from 'react';
+import { type MutableRefObject, useEffect, useRef } from 'react';
+import { getMessages } from '../i18n';
 import { useRecorder } from '../replay/recorder';
 import { playDiceRoll, playTileClick, playWinFanfare } from '../sound';
 import { useGame } from '../state/game';
 import { saveSoloSnapshot } from '../state/solo-persist';
-import { useTutorial } from '../state/tutorial';
-import { detectAutoDiscardSeats } from './auto-discard';
+import { isLessonHand, useTutorial } from '../state/tutorial';
+import { SPECTATOR_DVR_MAX_FRAMES } from '../ui/match/spectatorDvr';
+import { detectAutoDiscardSeats, shouldClearDrawAnimationOnDiscard } from './auto-discard';
 import { type JoinInfo, matchCodeFor } from './join-info';
 import { setReconnectToken } from './reconnect-token';
+import { roomClosedNotice } from './refusal';
+import type { SoloTransportControls } from './solo-transport';
 import { statsOnEvents } from './stats';
 import type { Transport } from './transport';
 
@@ -30,16 +35,19 @@ interface UseWireRouterArgs {
    *  as a claim-window race. Passed in so the constant stays
    *  co-located with the producer-side bookkeeping. */
   claimRaceWindowMs: number;
-  /** Match teardown — invoked on a server `HOST_LEFT` so guests bounce
-   *  back to the lobby instead of stranding on the match route. */
+  /** Match teardown — invoked when the server closes the room or removes
+   *  this player, so they bounce back to the lobby instead of stranding
+   *  on the match route. */
   teardown: () => void;
+  /** The server will not have this client in the room; `code` says why. */
+  onRefused: (code: string) => void;
 }
 
 /**
  * Subscribes to the active transport's inbound `ServerMessage` stream
  * and fans each message out to the relevant zustand stores + side-
  * effects (recorder draft, sound cues, draw flash, claim-race state,
- * solo snapshot mirror, HOST_LEFT route bounce).
+ * solo snapshot mirror, refused joins, route bounce when the room closes).
  *
  * Extracted from the inline `useEffect` in `TransportProvider` so the
  * routing logic is testable in isolation and so the provider itself
@@ -51,7 +59,10 @@ export function useWireRouter({
   lastMeaningfulClaimRef,
   claimRaceWindowMs,
   teardown,
+  onRefused,
 }: UseWireRouterArgs): void {
+  /** The transport that has delivered the match, i.e. whose `hello` was accepted. */
+  const joinedRef = useRef<Transport | null>(null);
   const setState = useGame((s) => s.setState);
   const setLobby = useGame((s) => s.setLobby);
   const appendEvents = useGame((s) => s.appendEvents);
@@ -59,16 +70,19 @@ export function useWireRouter({
   const flashClaimMissed = useGame((s) => s.flashClaimMissed);
   const flashClaimAnnouncement = useGame((s) => s.flashClaimAnnouncement);
   const flashDrawAnimation = useGame((s) => s.flashDrawAnimation);
+  const clearDrawAnimation = useGame((s) => s.clearDrawAnimation);
   const recorderStartMatch = useRecorder((s) => s.startMatch);
   const recorderOnDelta = useRecorder((s) => s.onDelta);
   const recorderOnState = useRecorder((s) => s.onState);
   const recorderOnLobby = useRecorder((s) => s.onLobby);
+  const recorderSplitAtRematch = useRecorder((s) => s.splitAtRematch);
+  const recorderSaveHand = useRecorder((s) => s.saveHand);
 
   useEffect(() => {
     if (!transport) return;
     // Track whether the recorder draft has been started for this transport
     // session. The first `state` message begins the draft; subsequent
-    // `state` messages (reconnect) update the latest frame instead.
+    // `state` messages (reconnect) only add what was missed in between.
     //
     // Seed from the existing draft so a transport swap mid-match (e.g.,
     // AppState foreground rejoin re-establishing the socket) keeps
@@ -80,11 +94,19 @@ export function useWireRouter({
     // `startMatch`, which replaces the stale draft.
     const draftAtMount = useRecorder.getState().draft;
     const joinAtMount = reconnectInfoRef.current;
+    const localSeatAtMount = useGame.getState().you;
+    const spectateMatchesAtMount =
+      joinAtMount?.kind !== 'online' ||
+      (joinAtMount.spectate === true
+        ? draftAtMount?.header.localSeat === 'spectator'
+        : draftAtMount?.header.localSeat !== 'spectator' || localSeatAtMount === 'spectator');
     let recorderStarted =
       draftAtMount !== null &&
       joinAtMount !== null &&
       draftAtMount.header.matchCode === matchCodeFor(joinAtMount) &&
-      draftAtMount.header.joinKind === joinAtMount.kind;
+      draftAtMount.header.joinKind === joinAtMount.kind &&
+      spectateMatchesAtMount &&
+      (localSeatAtMount === null || draftAtMount.header.localSeat === localSeatAtMount);
     return transport.onMessage((m: ServerMessage) => {
       // Any inbound that mutates engine / lobby state needs to flow back
       // into the solo snapshot so a reload of `/match?solo=1` rebuilds
@@ -93,17 +115,27 @@ export function useWireRouter({
       const isStateUpdate = m.t === 'state' || m.t === 'delta' || m.t === 'lobby';
       switch (m.t) {
         case 'state': {
-          setState(m.state, m.you);
+          joinedRef.current = transport;
+          setState(m.state, m.you, m.matchSummary);
+          if (m.recentFrames && m.recentFrames.length > 0) {
+            useGame
+              .getState()
+              .setSpectatorRecentFrames(m.recentFrames.slice(-SPECTATOR_DVR_MAX_FRAMES));
+          } else if (m.you !== 'spectator' || m.state.phase === 'waiting') {
+            useGame.getState().setSpectatorRecentFrames(null);
+          }
           const join = reconnectInfoRef.current;
           if (m.reconnectToken && join && join.kind !== 'solo') {
-            setReconnectToken(join.code, m.reconnectToken);
+            setReconnectToken(join, m.reconnectToken);
           }
           // Tutorial sessions don't tee into the replay library —
           // saving them would pollute the user's saved-matches list
           // with throwaway lesson runs. Auto-record stays honoured
           // for ordinary solo matches.
           if (useTutorial.getState().active !== null) break;
-          if (join && !recorderStarted) {
+          const activeDraft = useRecorder.getState().draft;
+          const draftSeatMatches = activeDraft !== null && activeDraft.header.localSeat === m.you;
+          if (join && (!recorderStarted || !draftSeatMatches)) {
             recorderStartMatch({
               state: m.state,
               you: m.you,
@@ -113,6 +145,8 @@ export function useWireRouter({
             });
             recorderStarted = true;
           } else if (recorderStarted) {
+            const { autoRecordReplays, replayQuota } = useGame.getState().settings;
+            recorderSplitAtRematch(m.state, autoRecordReplays, replayQuota);
             recorderOnState(m.state);
           }
           break;
@@ -120,11 +154,33 @@ export function useWireRouter({
         case 'delta': {
           setState(m.state);
           appendEvents(m.events);
-          recorderOnDelta(m.events, m.state);
-          if (useTutorial.getState().active === null) {
-            const { you, lobby } = useGame.getState();
-            statsOnEvents(reconnectInfoRef.current, m.events, m.state, you, lobby?.players ?? []);
+          const { you, lobby, settings } = useGame.getState();
+          const join = reconnectInfoRef.current;
+          if (!isLessonHand(m.state)) {
+            statsOnEvents(join, m.events, m.state, you, lobby?.players ?? []);
+            // The next hand after a lesson is the player's own.
+            if (join?.kind === 'solo' && join.lesson) reconnectInfoRef.current = { kind: 'solo' };
           }
+          const activeJoin = reconnectInfoRef.current;
+          if (
+            !recorderStarted &&
+            activeJoin &&
+            you !== null &&
+            !isLessonHand(m.state) &&
+            useTutorial.getState().active === null
+          ) {
+            recorderStartMatch({
+              state: emptyState(m.state.rules),
+              you,
+              matchCode: matchCodeFor(activeJoin),
+              joinKind: activeJoin.kind,
+              rules: m.state.rules,
+            });
+            if (lobby) recorderOnLobby({ t: 'lobby', ...lobby });
+            recorderStarted = true;
+          }
+          recorderSplitAtRematch(m.state, settings.autoRecordReplays, settings.replayQuota);
+          recorderOnDelta(m.events, m.state);
           // Suppress the draw popup for any seat whose `drew` is
           // immediately followed by their own `discarded` in the same
           // batch — that's the auto-discard signature
@@ -136,8 +192,13 @@ export function useWireRouter({
           // slot. See `auto-discard.ts` for the detection contract.
           const autoDiscardSeats = detectAutoDiscardSeats(m.events);
           for (const event of m.events) {
-            if (event.t === 'discarded') playTileClick();
-            else if (event.t === 'opened') playDiceRoll();
+            if (event.t === 'discarded') {
+              playTileClick();
+              const { you: localSeat, drawAnimation } = useGame.getState();
+              if (shouldClearDrawAnimationOnDiscard(drawAnimation?.tile, localSeat, event)) {
+                clearDrawAnimation();
+              }
+            } else if (event.t === 'opened') playDiceRoll();
             else if (event.t === 'drew') {
               // Trigger the local user's draw popup + flip animation
               // (DrawTileOverlay reads `useGame.drawAnimation`). Skip
@@ -190,17 +251,22 @@ export function useWireRouter({
               lastMeaningfulClaimRef.current = 0;
             }
           }
-          // Host explicitly left an online/LAN match with no other
-          // humans present, so the server dissolved the room and
-          // closed every remaining socket. Mirror the leaver's tear-
-          // down on the guests' side: drop the transport, clear the
-          // engine state, and bounce back to the lobby instead of
-          // landing on `Match.tsx`'s "No active match" stranded
-          // screen.
-          if (m.code === 'HOST_LEFT') {
-            transport?.close();
+          const join = reconnectInfoRef.current;
+          const { settings, setRoomNotice } = useGame.getState();
+          const closedNotice = roomClosedNotice(m.code, getMessages(settings.locale));
+          if (closedNotice !== null) {
+            transport.close();
             teardown();
-            router.replace('/');
+            setRoomNotice(closedNotice);
+            router.dismissTo('/');
+          } else if (
+            join !== null &&
+            join.kind !== 'solo' &&
+            // An error in place of the match is the answer to our `hello`.
+            (joinedRef.current !== transport || m.code === 'SUPERSEDED')
+          ) {
+            onRefused(m.code);
+            transport.close();
           }
           return;
         }
@@ -210,7 +276,13 @@ export function useWireRouter({
           pushChat({ from: m.from, text: m.text, ts: m.ts });
           return;
       }
-      if (isStateUpdate) persistSoloIfActive(reconnectInfoRef.current);
+      if (isStateUpdate) {
+        persistSoloIfActive(reconnectInfoRef.current, transport);
+        if (m.t === 'delta' || m.t === 'state') {
+          const { autoRecordReplays, replayQuota } = useGame.getState().settings;
+          recorderSaveHand(autoRecordReplays, replayQuota);
+        }
+      }
     });
   }, [
     transport,
@@ -221,11 +293,15 @@ export function useWireRouter({
     flashClaimMissed,
     flashClaimAnnouncement,
     flashDrawAnimation,
+    clearDrawAnimation,
     teardown,
+    onRefused,
     recorderStartMatch,
     recorderOnState,
     recorderOnDelta,
     recorderOnLobby,
+    recorderSplitAtRematch,
+    recorderSaveHand,
     reconnectInfoRef,
     lastMeaningfulClaimRef,
     claimRaceWindowMs,
@@ -236,10 +312,14 @@ export function useWireRouter({
  *  `/match?solo=1` can rebuild the bot loop from the persisted
  *  snapshot — see `apps/client/src/state/solo-persist.ts` and
  *  `apps/client/app/match.tsx`. Online + LAN have their own
- *  server-side rebind, so they skip this entirely. */
-function persistSoloIfActive(join: JoinInfo | null): void {
-  if (join?.kind !== 'solo') return;
+ *  server-side rebind, so they skip this entirely, and the hand of a
+ *  lesson is no match to come back to. */
+function persistSoloIfActive(
+  join: JoinInfo | null,
+  transport: Transport & Partial<SoloTransportControls>,
+): void {
+  if (join?.kind !== 'solo' || join.lesson) return;
   const { state, lobby, you } = useGame.getState();
   if (state === null || lobby === null || you === null) return;
-  saveSoloSnapshot({ state, lobby, you });
+  saveSoloSnapshot({ state, lobby, you, matchStats: transport.matchStats?.() });
 }

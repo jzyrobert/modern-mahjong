@@ -1,6 +1,7 @@
 import type { Seat, Tile } from '@mahjong/game-logic';
 import { sameFace } from '@mahjong/game-logic';
 import type { Lesson, LessonBotScripts } from '../types';
+import { LESSON_COMPLETE } from './_shared';
 
 /**
  * Open-gang-claim lesson — call `gang` on an opponent's discard when
@@ -24,10 +25,8 @@ import type { Lesson, LessonBotScripts } from '../types';
  *   *any* face they hold three copies of, then finds the first bot
  *   (seat 1 → 2 → 3) holding the fourth copy and scripts that bot's
  *   first discard via `__MAHJONG_TEST_BOT_SCRIPTS__`. The reactive
- *   shape survives the user discarding into the engineered triple —
- *   if they drop a man-1 we just look for a different triple, and
- *   if none exists the lesson hangs gracefully on the watch step
- *   (same fail mode as `claims.ts` and `peng.ts`).
+ *   shape survives whatever else the user discards; the man-1s
+ *   themselves, their only triple, stay in the hand (`onlyDiscard`).
  * - Per the post-#419 fix, unscripted bot claim windows in tutorials
  *   default to pass, so we don't have to defend against another bot
  *   peng-ing the user's discard before our scripted bot reaches its
@@ -42,8 +41,16 @@ export const openGangClaimLesson: Lesson = {
   // discard). Seed 271 was the first hit and satisfies all four.
   seed: 271,
   dealer: 0,
-  title: 'Claiming an open gang',
-  blurb: "Grab the fourth copy of a face you already hold three of from an opponent's discard.",
+  title: {
+    en: 'Claiming an open gang',
+    'zh-HK': '怎樣明槓',
+    'zh-Hans': '怎么明杠',
+  },
+  blurb: {
+    en: "Grab the fourth copy of a face you already hold three of from an opponent's discard.",
+    'zh-HK': '你有三隻一樣的牌，別人打出第四隻，就槓過來。',
+    'zh-Hans': '你有三张一样的牌，别人打出第四张，就杠过来。',
+  },
   // Bot script is decided at runtime in `setupAfterFirstDiscard`.
   botScripts: {},
   setupAfterFirstDiscard: (state) => {
@@ -59,25 +66,60 @@ export const openGangClaimLesson: Lesson = {
     {
       id: 'intro',
       caption: {
-        title: 'Claiming an open gang',
-        body: "When you hold three copies of a face and an opponent discards the fourth, you can call 'gang' to grab it — same as peng, but for four-of-a-kind. This is the *open* version of a gang, formed from a discard; the hidden version (four-in-hand) comes later. Open gangs lock four tiles into a meld and earn you a replacement draw from the back of the wall.",
+        title: {
+          en: 'Claiming an open gang',
+          'zh-HK': '怎樣明槓',
+          'zh-Hans': '怎么明杠',
+        },
+        body: {
+          en: "When you hold three copies of a face and an opponent discards the fourth, you can call 'gang' to grab it — same as peng, but for four-of-a-kind. This is the *open* version of a gang, formed from a discard; the hidden version (four-in-hand) comes later. Open gangs lock four tiles into a meld and earn you a replacement draw from the back of the wall.",
+          'zh-HK':
+            '你手上有三隻一樣的牌，對手打出第四隻，就可以叫「槓」拿過來。跟碰差不多，不過是四隻一樣。用別人打出的牌來槓叫「明槓」；四隻都在自己手上的「暗槓」，之後再學。槓完四隻牌翻開放好，再從牌牆尾補一隻牌。',
+          'zh-Hans':
+            '你手里有三张一样的牌，对手打出第四张，就可以叫“杠”拿过来。跟碰差不多，不过是四张一样。用别人打出的牌来杠叫“明杠”；四张都在自己手里的“暗杠”，之后再学。杠完四张牌翻开放好，再从牌墙尾补一张牌。',
+        },
       },
-      ctaLabel: 'Got it',
     },
     {
       id: 'discard',
       caption: {
-        title: 'Take your first turn',
-        body: 'Tap any tile *except* a triple you might want to gang. Your honour tiles at the end of your hand are usually safe — they’re rare singles. Once you discard, the bots will play and one of them will throw the fourth copy of a face you hold three of.',
+        title: {
+          en: 'Take your first turn',
+          'zh-HK': '先打一隻牌',
+          'zh-Hans': '先打一张牌',
+        },
+        body: {
+          en: 'Tap any tile *except* a triple you might want to gang. Your honour tiles at the end of your hand are usually safe — they’re rare singles. Once you discard, the bots will play and one of them will throw the fourth copy of a face you hold three of.',
+          'zh-HK':
+            '按任何一隻牌打出，但不要拆開那三隻一樣的牌，留着等槓。手牌最尾的番子多數是孤張，打走也不可惜。之後會有電腦打出第四隻。',
+          'zh-Hans':
+            '点任意一张牌打出，但不要拆开那三张一样的牌，留着等杠。手牌最后的字牌多半是孤张，打掉也不可惜。之后会有电脑打出第四张。',
+        },
       },
       targetId: 'own-hand',
+      onlyDiscard: {
+        allows: (tile) => !(tile.kind === 'suit' && tile.suit === 'man' && tile.rank === 1),
+        otherwise: {
+          en: 'Keep that tile: you need all three for the gang. Tap another one, such as an honour tile at the end of your hand.',
+          'zh-HK': '這隻先留着，三隻一樣的都要留來槓。請按另一隻，例如手牌最尾的番子。',
+          'zh-Hans': '这张先留着，三张一样的都要留来杠。请点另一张，比如手牌最后的字牌。',
+        },
+      },
       completedWhen: (state) => (state.discards[0]?.length ?? 0) >= 1,
     },
     {
       id: 'watch',
       caption: {
-        title: 'Watch the bots play',
-        body: "The other seats take their turns. An open gang can be called on any seat's discard — when a bot throws the fourth copy of one of your triples, the claim bar will light up.",
+        title: {
+          en: 'Watch the bots play',
+          'zh-HK': '看電腦打牌',
+          'zh-Hans': '看电脑打牌',
+        },
+        body: {
+          en: "The other seats take their turns. An open gang can be called on any seat's discard — when a bot throws the fourth copy of one of your triples, the claim bar will light up.",
+          'zh-HK': '電腦輪流打牌。哪一家打的牌都可以槓，一有電腦打出你要的第四隻，按鈕就會彈出來。',
+          'zh-Hans': '电脑轮流打牌。哪一家打的牌都能杠，一有电脑打出你要的第四张，按钮就会弹出来。',
+        },
       },
       // Anchor on the shared discard pool — `claim-bar` doesn't mount
       // until the engine parks at the right `awaitingClaims` state,
@@ -103,10 +145,19 @@ export const openGangClaimLesson: Lesson = {
     {
       id: 'claim',
       caption: {
-        title: 'Claim the gang!',
-        body: 'A bot just discarded the fourth copy of one of your triples. Tap "Gang" to lock all four tiles into an open meld — you’ll also draw a replacement tile from the back of the wall.',
+        title: {
+          en: 'Claim the gang!',
+          'zh-HK': '槓這隻牌！',
+          'zh-Hans': '杠这张牌！',
+        },
+        body: {
+          en: 'A bot just discarded the fourth copy of one of your triples. Tap "Gang" to lock all four tiles into an open meld — you’ll also draw a replacement tile from the back of the wall.',
+          'zh-HK': '電腦剛打出你要的第四隻。按「槓」，四隻牌就翻開成為一組，你再從牌牆尾補一隻牌。',
+          'zh-Hans': '电脑刚打出你要的第四张。点“杠”，四张牌就翻开成为一组，你再从牌墙尾补一张牌。',
+        },
       },
       targetId: 'claim-bar',
+      claim: 'gang',
       // Auto-advance once a `gang-exposed` meld lands in the user's
       // melds slot. Asserting the meld *kind* (rather than just the
       // length) distinguishes this lesson's open-gang outcome from
@@ -117,10 +168,15 @@ export const openGangClaimLesson: Lesson = {
     {
       id: 'complete',
       caption: {
-        title: 'Lesson complete!',
-        body: "That's an open gang. It's worth more than a peng (four tiles instead of three) and earns you a replacement draw from the back of the wall — but it also exposes a full set of a face, so opponents know exactly what you have. The hidden version of a gang (four copies in your concealed hand) comes in a later lesson.",
+        title: LESSON_COMPLETE,
+        body: {
+          en: "That's an open gang. It counts as one group, like a peng, but earns you a replacement draw from the back of the wall — and if that tile wins you the hand, it adds 槓上開花 (+2 faan). The price: opponents see exactly what you have. The hidden version of a gang (four copies in your concealed hand) comes in a later lesson.",
+          'zh-HK':
+            '這就是明槓。它跟碰一樣只算一組牌，但可以從牌牆尾補一隻牌；如果補到的牌剛好食糊，就多計「槓上開花」2 番。代價是對手看得到你有甚麼。四隻都在手上的暗槓，之後有一課會教。',
+          'zh-Hans':
+            '这就是明杠。它跟碰一样只算一组牌，但可以从牌墙尾补一张牌；如果补到的牌刚好和牌，就多计“杠上开花”2 番。代价是对手看得到你有什么。四张都在手里的暗杠，之后有一课会教。',
+        },
       },
-      ctaLabel: 'Done',
     },
   ],
 };
@@ -129,9 +185,8 @@ export const openGangClaimLesson: Lesson = {
  * Look for a triple (three of a face) in the user's hand whose
  * fourth copy is held by at least one bot. Returns the seat to
  * script and the tile to discard. Walks bots in seat order
- * (1 → 2 → 3) so earlier seats fire sooner. Falls back to `null`
- * if no triple-and-fourth combination exists (silent-hang
- * fallback, same as `peng.ts`).
+ * (1 → 2 → 3) so earlier seats fire sooner. `null` if no
+ * triple-and-fourth combination exists.
  *
  * Skips faces where the user already holds 4 — that would be a
  * concealed gang opportunity, not a claim-bar gang, and there's no

@@ -26,13 +26,13 @@ test('solo bot-skill picker updates LobbyPreview names + persists', async ({ pag
   await expect(page.getByText(botDisplayName('simple'), { exact: true })).toBeVisible();
   await expect(page.getByText(botDisplayName('passive'), { exact: true })).toBeVisible();
 
-  // The picker for seat 1 starts on SMART. Switch to EASY.
-  await page.getByLabel('Set seat 1 to Easy').click();
+  // The first bot sits in seat 2 and starts on SMART. Switch to EASY.
+  await page.getByLabel('Set seat 2 to Easy').click();
 
   // LobbyPreview re-renders with the new bot name (re-emitted via
   // setBotSkill → emitLobby).
   await expect(page.getByText(botDisplayName('passive'), { exact: true })).toHaveCount(2);
-  // Seat 1's old name is gone — only seat 3 still maps to passive.
+  // Seat 2's old name is gone — only seat 4 still maps to passive.
   await expect(page.getByText(botDisplayName('heuristic'), { exact: true })).toBeHidden();
 
   // Persistence: leave and re-enter from a fresh transport, check
@@ -44,7 +44,7 @@ test('solo bot-skill picker updates LobbyPreview names + persists', async ({ pag
   await page.getByRole('button', { name: 'Play vs bots' }).click();
   await expect(page.getByRole('heading', { name: 'Lobby' })).toBeVisible({ timeout: 10_000 });
 
-  // Both seat 1 and seat 3 are now `passive` — that's the persisted
+  // Both seat 2 and seat 4 are now `passive` — that's the persisted
   // override, applied on top of the default for the remaining seats.
   await expect(page.getByText(botDisplayName('passive'), { exact: true })).toHaveCount(2);
   await expect(page.getByText(botDisplayName('simple'), { exact: true })).toBeVisible();
@@ -61,4 +61,16 @@ test('solo bot-skill picker is hidden for online matches', async ({ page }) => {
   // picker only lives in the waiting room (`/match` with
   // matchCode === 'SOLO').
   await expect(page.getByText('Bot skill', { exact: true })).toBeHidden();
+});
+
+test.describe('on a desktop', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test('a solo waiting room offers no code to share and waits for nobody', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Play vs bots' }).first().click();
+    await expect(page.getByText('Pick your opponents and rules, then start.')).toBeVisible();
+    await expect(page.getByRole('button', { name: /match code/ })).toHaveCount(0);
+    await expect(page.getByText(/waiting for players/)).toHaveCount(0);
+  });
 });

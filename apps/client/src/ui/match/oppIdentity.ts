@@ -1,5 +1,6 @@
 import type { Seat } from '@mahjong/game-logic';
-import { type BotKind, botDisplayName } from '@mahjong/protocol';
+import type { BotKind } from '@mahjong/protocol';
+import type { MatchMessages } from '../../i18n/match';
 import type { LobbyState } from '../../state/game';
 
 export interface OppIdentity {
@@ -31,11 +32,11 @@ export interface OppIdentity {
  * opponent surface — a change to the bot-label format or the
  * `Seat N` fallback wording stays one edit.
  */
-export function oppIdentity(lobby: LobbyState | null, seat: Seat): OppIdentity {
+export function oppIdentity(lobby: LobbyState | null, seat: Seat, m: MatchMessages): OppIdentity {
   const player = lobby?.players.find((p) => p.seat === seat);
-  const name = player?.displayName ?? `Seat ${seat}`;
+  const name = player?.displayName ?? m.seat(seat);
   const isBot = player?.isBot ?? false;
   const botKind: BotKind | null = player?.botKind ?? null;
-  const botLabel = isBot ? (botKind ? botDisplayName(botKind) : 'Bot') : null;
+  const botLabel = isBot ? m.botLabel(botKind) : null;
   return { name, isBot, botKind, botLabel };
 }

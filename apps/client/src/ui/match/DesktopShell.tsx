@@ -1,30 +1,24 @@
-import {
-  type Action,
-  type GameState,
-  type Tile as MTile,
-  type Seat,
-  tileId,
-  tileLabel,
-} from '@mahjong/game-logic';
+import type { Action, GameState, Tile as MTile, Seat } from '@mahjong/game-logic';
 import type { ReactNode } from 'react';
-import { ScrollView, View } from 'react-native';
+import { Platform, ScrollView, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { TransportStatus } from '../../net/transport';
 import type { LobbyState } from '../../state/game';
 import { ClaimBar } from '../ClaimBar';
 import { ResultPanel } from '../ResultPanel';
 import { Scoreboard } from '../Scoreboard';
-import { PrimaryButton } from '../buttons';
 import { COLORS } from '../colors';
 import { TutorialTarget } from '../tutorial/TargetRegistry';
 import { ChatBubbles } from './ChatBubbles';
 import { ClaimAnnouncementToast } from './ClaimAnnouncementToast';
 import { ClaimMissedToast } from './ClaimMissedToast';
+import { CoachingHintBar } from './CoachingHintBar';
 import { ConnectionBanner } from './ConnectionBanner';
 import { DesktopTable } from './DesktopTable';
 import { DrawTileOverlay } from './DrawTileOverlay';
 import { GameStatusBar } from './GameStatusBar';
 import { MatchModals } from './MatchModals';
+import { SelfDrawActions } from './SelfDrawActions';
 import type { SortMode } from './SortPicker';
 import { TopBar } from './TopBar';
 import type { Position } from './seatColor';
@@ -74,6 +68,8 @@ interface DesktopShellProps {
    *  as the heuristic ranker's recommended discard. */
   hintTileId: number | null;
   selectedTileId?: number | null | undefined;
+  /** Sends the coach's bar away; `null` while the coach has nothing to say. */
+  dismissCoach: (() => void) | null;
   /** Distinct wait faces when the user's concealed hand is at shanten 0
    *  (聽牌). Empty array means no badge. Computed in `Match.tsx`. */
   readyWaits: readonly MTile[];
@@ -101,6 +97,9 @@ interface DesktopShellProps {
   menuOpen: boolean;
   setMenuOpen: (open: boolean) => void;
 }
+
+/** From here on the chrome row holds a whole opening plan on one line. */
+const COACH_BRIEF_MIN_WIDTH = 1240;
 
 /**
  * Desktop / large-tablet match body — perimeter felt with seats around
@@ -143,6 +142,7 @@ export function DesktopShell(props: DesktopShellProps) {
     drawnTileId,
     hintTileId,
     selectedTileId = null,
+    dismissCoach,
     readyWaits,
     sortMode,
     onSortModeChange,
@@ -165,6 +165,9 @@ export function DesktopShell(props: DesktopShellProps) {
     setMenuOpen,
   } = props;
 
+  const { width } = useWindowDimensions();
+  const resolved = Boolean(state.lastResult);
+
   // The desktop center HUD only shows the tsumo button (when winning)
   // or nothing. The legacy `<DrawCue>` is redundant on this layout —
   // `WallEdge` already wraps the next-draw stack with a pulsing halo
@@ -174,39 +177,14 @@ export function DesktopShell(props: DesktopShellProps) {
   const centerHud: ReactNode =
     canTsumo || concealedGangTiles.length > 0 || promotedGangTiles.length > 0 ? (
       <TutorialTarget id="tsumo-button">
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          {canTsumo ? (
-            <PrimaryButton onPress={() => onAction({ t: 'declareWin', seat, selfDraw: true })}>
-              {tsumoFaan !== null
-                ? `Declare win (tsumo, ${tsumoFaan} faan)`
-                : 'Declare win (tsumo)'}
-            </PrimaryButton>
-          ) : null}
-          {concealedGangTiles.map((tile) => (
-            <PrimaryButton
-              key={`cg-${tileId(tile)}`}
-              onPress={() => onAction({ t: 'declareGangConcealed', seat, tile })}
-            >
-              {concealedGangTiles.length > 1 ? `Declare gang (${tileLabel(tile)})` : 'Declare gang'}
-            </PrimaryButton>
-          ))}
-          {promotedGangTiles.length > 0 ? (
-            <TutorialTarget id="promote-gang">
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                {promotedGangTiles.map((tile) => (
-                  <PrimaryButton
-                    key={`pg-${tileId(tile)}`}
-                    onPress={() => onAction({ t: 'declareGangPromoted', seat, tile })}
-                  >
-                    {promotedGangTiles.length > 1
-                      ? `Promote gang (${tileLabel(tile)})`
-                      : 'Promote gang'}
-                  </PrimaryButton>
-                ))}
-              </View>
-            </TutorialTarget>
-          ) : null}
-        </View>
+        <SelfDrawActions
+          seat={seat}
+          canTsumo={canTsumo}
+          tsumoFaan={tsumoFaan}
+          concealedGangTiles={concealedGangTiles}
+          promotedGangTiles={promotedGangTiles}
+          onAction={onAction}
+        />
       </TutorialTarget>
     ) : null;
 
@@ -215,54 +193,86 @@ export function DesktopShell(props: DesktopShellProps) {
     // safe-area inset (iPad home indicator on tablet-width desktop
     // shells); same pattern as `MobileShell` and `Lobby`.
     <View style={{ flex: 1, backgroundColor: COLORS.cream }}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.cream }} edges={['top', 'bottom']}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.cream }}>
         <ConnectionBanner
           status={connectionStatus}
           isSolo={matchCode === 'SOLO'}
           reconnectAttempt={reconnectAttempt}
           reconnectExhausted={reconnectExhausted}
           onReconnect={onReconnect}
+          onLeave={onLeave}
           theme="paper"
         />
-        <ScrollView
+        <View
+          testID="desktop-table-backdrop"
           style={{ flex: 1 }}
-          contentContainerStyle={{
-            padding: 16,
-            gap: 12,
-            maxWidth: 1320,
-            alignSelf: 'center',
-            width: '100%',
-          }}
+          aria-hidden={resolved || undefined}
+          accessibilityElementsHidden={resolved}
+          importantForAccessibility={resolved ? 'no-hide-descendants' : 'auto'}
+          {...(Platform.OS === 'web' && resolved ? ({ inert: true } as object) : null)}
         >
-          <View
-            style={{
-              flexDirection: 'row',
-              flexWrap: 'wrap',
-              alignItems: 'flex-start',
-              justifyContent: 'space-between',
-              gap: 8,
+          <ScrollView
+            style={{ flex: 1 }}
+            contentContainerStyle={{
+              padding: 16,
+              gap: 12,
+              maxWidth: 1320,
+              alignSelf: 'center',
+              width: '100%',
             }}
           >
-            <GameStatusBar
-              windGlyph={userWindGlyph}
-              windBg={userWindBg}
-              windFg={userWindFg}
-              name={userName}
-              wallCount={state.wall.length}
-              isMyTurn={myTurn}
-              onPress={() => setPlayersOpen(true)}
-            />
-            <TopBar
-              matchCode={matchCode}
-              viewers={lobby?.viewers ?? null}
-              onOpenMenu={() => setMenuOpen(true)}
-              menuOpen={menuOpen}
-            />
-          </View>
+            <View
+              style={{
+                flexDirection: 'row',
+                flexWrap: 'wrap',
+                alignItems: 'flex-start',
+                justifyContent: 'space-between',
+                gap: 8,
+              }}
+            >
+              <GameStatusBar
+                windGlyph={userWindGlyph}
+                windBg={userWindBg}
+                windFg={userWindFg}
+                name={userName}
+                wallCount={state.wall.length}
+                isMyTurn={myTurn}
+                turnCountdown={myTurn ? turnCountdown : null}
+                onPress={() => setPlayersOpen(true)}
+              />
+              {/* As tall as the pills beside it, so the bar never moves the table:
+                a taller one reaches into the gaps above and below the row. */}
+              <View
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  height: 41,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                {dismissCoach ? (
+                  <CoachingHintBar
+                    state={state}
+                    seat={seat}
+                    size={width >= COACH_BRIEF_MIN_WIDTH ? 'brief' : 'line'}
+                    maxWidth={860}
+                    onDismiss={dismissCoach}
+                  />
+                ) : null}
+              </View>
+              <TopBar
+                matchCode={matchCode}
+                viewers={lobby?.viewers ?? null}
+                onOpenMenu={() => setMenuOpen(true)}
+                menuOpen={menuOpen}
+              />
+            </View>
 
-          <Scoreboard />
+            <Scoreboard />
 
-          {/* DesktopTable is wrapped in a position:relative container so
+            {/* DesktopTable is wrapped in a position:relative container so
               the ClaimBar V2 can sit as an absolute overlay anchored to
               the felt's right edge instead of below it. The handoff
               moved the bar off the page flow so it overlaps the right
@@ -270,51 +280,51 @@ export function DesktopShell(props: DesktopShellProps) {
               chrome down. `pointerEvents: 'box-none'` on the wrapper
               lets taps fall through to discards underneath; the inner
               ClaimBar still receives its own. */}
-          <View style={{ position: 'relative' }}>
-            <DesktopTable
-              mySeat={seat}
-              dealer={state.dealer}
-              turn={state.turn}
-              phase={state.phase}
-              hands={state.hands}
-              melds={state.melds}
-              discards={state.discards}
-              scoreboard={state.scoreboard}
-              lobby={lobby}
-              ownHandClickable={myTurn && state.hasDrawn ? onTileTap : undefined}
-              sortMode={sortMode}
-              onSortModeChange={onSortModeChange}
-              drawnTileId={drawnTileId}
-              hintTileId={hintTileId}
-              selectedTileId={selectedTileId}
-              readyWaits={readyWaits}
-              latestDiscardId={latestDiscardId}
-              centerHud={centerHud}
-              liveWallCount={state.wall.length}
-              nextDrawTile={state.wall.length > 0 ? state.wall[state.wall.length - 1]! : null}
-              breakPosition={state.openingRolls?.breakPosition}
-              onDrawNext={needsDraw ? () => onAction({ t: 'draw', seat }) : undefined}
-              needsDraw={needsDraw}
-              nextDrawerSeat={nextDrawerSeat}
-              aboutToDraw={aboutToDraw}
-              drawCountdown={drawCountdown}
-              turnCountdown={turnCountdown}
-            />
-            {hasClaimOption ? (
-              <View
-                pointerEvents="box-none"
-                style={{
-                  position: 'absolute',
-                  right: 12,
-                  top: 0,
-                  bottom: 0,
-                  width: 260,
-                  zIndex: 10,
-                  justifyContent: 'center',
-                  alignItems: 'stretch',
-                }}
-              >
-                {/* Wrap the bar in a ScrollView so a tall variant (multi-chi
+            <View style={{ position: 'relative' }}>
+              <DesktopTable
+                mySeat={seat}
+                dealer={state.dealer}
+                turn={state.turn}
+                phase={state.phase}
+                hands={state.hands}
+                melds={state.melds}
+                discards={state.discards}
+                scoreboard={state.scoreboard}
+                lobby={lobby}
+                ownHandClickable={myTurn && state.hasDrawn ? onTileTap : undefined}
+                sortMode={sortMode}
+                onSortModeChange={onSortModeChange}
+                drawnTileId={drawnTileId}
+                hintTileId={hintTileId}
+                selectedTileId={selectedTileId}
+                readyWaits={readyWaits}
+                latestDiscardId={latestDiscardId}
+                centerHud={centerHud}
+                liveWallCount={state.wall.length}
+                nextDrawTile={state.wall.length > 0 ? state.wall[state.wall.length - 1]! : null}
+                breakPosition={state.openingRolls?.breakPosition}
+                onDrawNext={needsDraw ? () => onAction({ t: 'draw', seat }) : undefined}
+                needsDraw={needsDraw}
+                nextDrawerSeat={nextDrawerSeat}
+                aboutToDraw={aboutToDraw}
+                drawCountdown={drawCountdown}
+                turnCountdown={turnCountdown}
+              />
+              {hasClaimOption ? (
+                <View
+                  pointerEvents="box-none"
+                  style={{
+                    position: 'absolute',
+                    right: 12,
+                    top: 0,
+                    bottom: 0,
+                    width: 260,
+                    zIndex: 10,
+                    justifyContent: 'center',
+                    alignItems: 'stretch',
+                  }}
+                >
+                  {/* Wrap the bar in a ScrollView so a tall variant (multi-chi
                     chip picker stacking 2-3 chip rows in the vertical
                     column) stays reachable when the felt's intrinsic
                     height is short — typically at the ~768 × 600 desktop
@@ -324,23 +334,24 @@ export function DesktopShell(props: DesktopShellProps) {
                     unable to dismiss the claim. `flexGrow: 1 +
                     justifyContent: center` preserves the centred read
                     when content fits. */}
-                <ScrollView
-                  showsVerticalScrollIndicator={false}
-                  style={{ maxHeight: '100%' }}
-                  contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }}
-                >
-                  <TutorialTarget id="claim-bar">
-                    <ClaimBar onAction={onAction} seat={seat} orientation="desktop" />
-                  </TutorialTarget>
-                </ScrollView>
-              </View>
-            ) : null}
-          </View>
+                  <ScrollView
+                    showsVerticalScrollIndicator={false}
+                    style={{ maxHeight: '100%' }}
+                    contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }}
+                  >
+                    <TutorialTarget id="claim-bar">
+                      <ClaimBar onAction={onAction} seat={seat} orientation="desktop" />
+                    </TutorialTarget>
+                  </ScrollView>
+                </View>
+              ) : null}
+            </View>
 
-          <ChatBubbles seatToPosition={seatToPosition} />
-          <ClaimMissedToast />
-          <ClaimAnnouncementToast />
-        </ScrollView>
+            <ChatBubbles seatToPosition={seatToPosition} />
+            <ClaimMissedToast />
+            <ClaimAnnouncementToast />
+          </ScrollView>
+        </View>
 
         {/* DrawTileOverlay lives OUTSIDE the ScrollView so its
             absolute-positioned wrapper anchors to the SafeAreaView at

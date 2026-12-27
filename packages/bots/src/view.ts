@@ -1,5 +1,5 @@
 import type { GameState, Meld, RuleConfig, Seat, Tile, Wind } from '@mahjong/game-logic';
-import { SEATS } from '@mahjong/game-logic';
+import { SEATS, faceKey } from '@mahjong/game-logic';
 
 /**
  * Fog-of-war projection of `GameState` for a single seat: exposes ONLY the
@@ -87,4 +87,14 @@ export function visibleTilesFromView(view: PublicPlayerView): Tile[] {
     }
   }
   return out;
+}
+
+/** Copies of each face the player cannot see, whoever holds them, indexed by `faceKey`. */
+export function unseenCopies(view: PublicPlayerView): Uint8Array {
+  const left = new Uint8Array(34).fill(4);
+  for (const t of [...view.hand, ...visibleTilesFromView(view)]) {
+    const f = faceKey(t);
+    if (left[f]! > 0) left[f]!--;
+  }
+  return left;
 }

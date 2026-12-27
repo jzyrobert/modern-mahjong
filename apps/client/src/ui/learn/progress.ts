@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { safeStorage } from '../../safeStorage';
 
 const STORAGE_KEY = 'mj.learn.progress.v1';
 const STORAGE_VERSION = 1;
@@ -43,8 +44,7 @@ function sanitizeCompleted(raw: unknown): string[] {
 
 function readPersistedProgress(): Snapshot {
   try {
-    if (typeof localStorage === 'undefined') return { ...DEFAULT_SNAPSHOT };
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = safeStorage.getItem(STORAGE_KEY);
     if (!raw) return { ...DEFAULT_SNAPSHOT };
     const parsed = JSON.parse(raw) as Partial<PersistedProgress> | null;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
@@ -63,26 +63,12 @@ function readPersistedProgress(): Snapshot {
 }
 
 function writePersistedProgress(snapshot: Snapshot): void {
-  try {
-    if (typeof localStorage === 'undefined') return;
-    const payload: PersistedProgress = {
-      version: STORAGE_VERSION,
-      completed: snapshot.completed,
-      current: snapshot.current,
-    };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-  } catch {
-    // Storage full or disabled (private mode / SSR) — fall back to in-memory state.
-  }
-}
-
-function clearPersistedProgress(): void {
-  try {
-    if (typeof localStorage === 'undefined') return;
-    localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // Ignore unavailable storage.
-  }
+  const payload: PersistedProgress = {
+    version: STORAGE_VERSION,
+    completed: snapshot.completed,
+    current: snapshot.current,
+  };
+  safeStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
 }
 
 const initial = readPersistedProgress();
@@ -112,7 +98,7 @@ export const useCourseProgress = create<CourseProgressState>((set, get) => ({
     set({ current: index });
   },
   reset: () => {
-    clearPersistedProgress();
+    safeStorage.removeItem(STORAGE_KEY);
     set({ completed: [], current: 0 });
   },
 }));

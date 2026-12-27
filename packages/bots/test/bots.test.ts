@@ -8,9 +8,22 @@ import {
   assertTileConservation,
   emptyState,
   reduce,
+  soloRulesFrom,
 } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
-import { heuristicBot, passiveBot, runBotTurns, simpleBot } from '../src/index.js';
+import {
+  type AnyBotKind,
+  type Bot,
+  type PlayerView,
+  allBots,
+  easyBot,
+  heuristicBot,
+  passiveBot,
+  runBotTurns,
+  simpleBot,
+  standInBot,
+} from '../src/index.js';
+import { claimState, playHand, tiles, turnState } from './table.js';
 
 function startedHand(seed: number): GameState {
   const init = emptyState(DEFAULT_RULES);
@@ -34,6 +47,147 @@ describe('bots — basic legality', () => {
     const s = startedHand(3);
     const tile = passiveBot.pickDiscard({ state: s, seat: 0 });
     expect(tile).toBe(s.hands[0][s.hands[0].length - 1]);
+  });
+});
+
+describe('hidden tiles', () => {
+  /** The same table to `seat`, with every tile it cannot see dealt out differently. */
+  function redealt({ state, seat }: PlayerView): PlayerView {
+    const others = SEATS.filter((s) => s !== seat);
+    const hidden = [...others.flatMap((s) => state.hands[s]), ...state.wall, ...state.deadWall];
+    hidden.reverse();
+    const hands = { ...state.hands };
+    for (const s of others) hands[s] = hidden.splice(0, hands[s].length);
+    const wall = hidden.splice(0, state.wall.length);
+    return { state: { ...state, hands, wall, deadWall: hidden }, seat };
+  }
+
+  it('make no difference to what any level does', () => {
+    let asked = 0;
+    const blind = (bot: Bot<AnyBotKind>): Bot<AnyBotKind> => {
+      const same = <T>(ask: (view: PlayerView) => T, view: PlayerView): T => {
+        const answer = ask(view);
+        expect(ask(redealt(view))).toEqual(answer);
+        asked++;
+        return answer;
+      };
+      return {
+        kind: bot.kind,
+        pickTurnAction: (view) => same((v) => bot.pickTurnAction?.(v) ?? null, view),
+        pickDiscard: (view) => same(bot.pickDiscard, view),
+        pickClaim: (view) => same(bot.pickClaim, view),
+      };
+    };
+    const { strong, heuristic, simple, passive } = allBots;
+    const seats = { 0: blind(strong), 1: blind(heuristic), 2: blind(simple), 3: blind(passive) };
+    for (const faanMin of [0, 3, 5] as const) {
+      playHand(soloRulesFrom({ ...DEFAULT_RULES, faanMin }), seats, 70_000 + faanMin, 0);
+    }
+    expect(asked).toBeGreaterThan(200);
+  });
+});
+
+describe('Easy level', () => {
+  it('is what players seat, while the disconnect stand-in still throws the tile it drew', () => {
+    expect(allBots.passive).toBe(easyBot);
+    for (let seed = 1; seed <= 30; seed++) {
+      const state = startedHand(seed);
+      expect(standInBot.pickDiscard({ state, seat: 0 })).toBe(state.hands[0].at(-1));
+    }
+  });
+
+  it('throws the most isolated tile on most turns and the drawn one on the others', () => {
+    let drawn = 0;
+    let isolated = 0;
+    for (let seed = 1; seed <= 300; seed++) {
+      const state = startedHand(seed);
+      const view = { state, seat: 0 as const };
+      const alone = simpleBot.pickDiscard(view);
+      const last = passiveBot.pickDiscard(view);
+      if (alone === last) continue;
+      const pick = easyBot.pickDiscard(view);
+      expect(easyBot.pickDiscard(view)).toBe(pick);
+      if (pick === last) drawn++;
+      else if (pick === alone) isolated++;
+      else throw new Error('neither the drawn nor the isolated tile');
+    }
+    expect(drawn).toBeGreaterThan(50);
+    expect(isolated).toBeGreaterThan(drawn);
+  });
+
+  it('never lets a win go by', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const state = claimState({}, '123m456p789s55s67m', '8m', 1, { seed });
+      expect(easyBot.pickClaim({ state, seat: 0 })).toEqual({ kind: 'hu' });
+    }
+  });
+});
+
+describe('Smart level at a table with a minimum', () => {
+  it('waits for a hand it may win with instead of the widest ready hand', () => {
+    // Throwing the 4p is ready for more tiles, but for one faan at most; keeping it is 對對和.
+    const hand = '222m4p5556667777s';
+    const throws = (faanMin: 0 | 3) =>
+      heuristicBot.pickDiscard({ state: turnState({ faanMin }, hand), seat: 0 });
+    expect(throws(3)).toMatchObject({ suit: 'sou', rank: 7 });
+    expect(throws(0)).toMatchObject({ suit: 'pin', rank: 4 });
+  });
+
+  it('leaves a pung alone that brings a legal win no closer', () => {
+    const state = claimState({ faanMin: 3 }, '247m566p123s5599s', '6p', 3);
+    expect(heuristicBot.pickClaim({ state, seat: 0 })).toEqual({ kind: 'pass' });
+  });
+
+  it('takes the pung that gives a hand its last faan', () => {
+    const melds = [
+      { kind: 'peng' as const, tiles: tiles('ZZZ'), from: 1 as const },
+      { kind: 'peng' as const, tiles: tiles('FFF'), from: 2 as const },
+    ];
+    const state = claimState({ faanMin: 3 }, '45m99pBB2s', 'B', 1, {
+      melds: { 0: melds, 1: [], 2: [], 3: [] },
+    });
+    expect(heuristicBot.pickClaim({ state, seat: 0 })).toEqual({ kind: 'peng' });
+  });
+
+  it('declines peng and chi claims on an empty wall across both faanMin: 0 and faanMin: 3 while still claiming hu', () => {
+    // 1. faanMin: 0 empty-wall peng and chi would force a 0%-win discard into 河底撈魚 risk.
+    const emptyPeng0 = claimState({ faanMin: 0 }, '123m456p789sZZ5p', 'Z', 1, { wall: [] });
+    expect(heuristicBot.pickClaim({ state: emptyPeng0, seat: 0 })).toEqual({ kind: 'pass' });
+
+    const emptyChi0 = claimState({ faanMin: 0 }, '123m456p78s99p2m5m', '9s', 3, { wall: [] });
+    expect(heuristicBot.pickClaim({ state: emptyChi0, seat: 0 })).toEqual({ kind: 'pass' });
+
+    // 2. faanMin: 3 empty-wall peng (nearestClaim path) must also pass.
+    const melds = [
+      { kind: 'peng' as const, tiles: tiles('ZZZ'), from: 1 as const },
+      { kind: 'peng' as const, tiles: tiles('FFF'), from: 2 as const },
+    ];
+    const emptyPeng3 = claimState({ faanMin: 3 }, '45m99pBB2s', 'B', 1, {
+      melds: { 0: melds, 1: [], 2: [], 3: [] },
+      wall: [],
+    });
+    expect(heuristicBot.pickClaim({ state: emptyPeng3, seat: 0 })).toEqual({ kind: 'pass' });
+
+    // 3. Empty-wall hu (河底撈魚) is still claimed immediately!
+    const emptyHu = claimState({ faanMin: 0 }, '123m456p789s55s67m', '8m', 1, { wall: [] });
+    expect(heuristicBot.pickClaim({ state: emptyHu, seat: 0 })).toEqual({ kind: 'hu' });
+  });
+
+  it('does not open a closed tenpai on an equal-shanten single-faan yakuhai peng that degrades wait quality', () => {
+    // Closed ryanmen tenpai (45s waiting 3s/6s = 8 live outs) with dragon pair ZZ.
+    // Penging Z trades 門前清 (-1) for 中 (+1) = 0 net faan gain while shrinking waits from 8 to 3 (tanki).
+    const closedRyanmen0 = claimState({ faanMin: 0 }, '123m456p789s45sZZ', 'Z', 1);
+    expect(heuristicBot.pickClaim({ state: closedRyanmen0, seat: 0 })).toEqual({ kind: 'pass' });
+
+    const closedRyanmen1 = claimState({ faanMin: 1 }, '123m456p789s45sZZ', 'Z', 1);
+    expect(heuristicBot.pickClaim({ state: closedRyanmen1, seat: 0 })).toEqual({ kind: 'pass' });
+
+    // Double wind E (East dealer in East round = +2 faan vs -1 門前清 = +1 net faan gain) is still claimed.
+    const closedDoubleWind = claimState({ faanMin: 1 }, '123m456p789s45sEE', 'E', 1, {
+      dealer: 0,
+      prevailingWind: 'E',
+    });
+    expect(heuristicBot.pickClaim({ state: closedDoubleWind, seat: 0 })).toEqual({ kind: 'peng' });
   });
 });
 
@@ -414,7 +568,7 @@ describe('runBotTurns', () => {
   const sTile = (
     suit: 'man' | 'pin' | 'sou',
     rank: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9,
-    copy: 0 | 1 = 0,
+    copy: 0 | 1 | 2 | 3 = 0,
   ) => ({ kind: 'suit', suit, rank, copy }) as const;
 
   it('draws and discards without dispatching speculative failing declareWin actions', () => {
@@ -524,5 +678,128 @@ describe('runBotTurns', () => {
     );
 
     expect(dispatched.map((a) => a.t)).toEqual(['discard']);
+  });
+
+  it('skips pickTurnAction after a chi/peng claim (drewThisTurn=false) even if a bot would propose a kong', () => {
+    let pickTurnActionCalled = false;
+    const eagerKongBot: Bot = {
+      ...passiveBot,
+      pickTurnAction({ state, seat }) {
+        pickTurnActionCalled = true;
+        return { t: 'declareGangConcealed', seat, tile: state.hands[seat][0]! };
+      },
+    };
+    let state: GameState = {
+      ...emptyState(DEFAULT_RULES),
+      phase: 'turn',
+      turn: 1,
+      hasDrawn: true,
+      drewThisTurn: false,
+      hands: {
+        0: [],
+        1: [
+          sTile('man', 1, 0),
+          sTile('man', 1, 1),
+          sTile('man', 1, 2),
+          sTile('man', 1, 3),
+          sTile('pin', 5, 0),
+        ],
+        2: [],
+        3: [],
+      },
+      wall: [sTile('man', 9)],
+      deadWall: [sTile('sou', 9)],
+    };
+
+    const dispatched: Action[] = [];
+    runBotTurns(
+      () => state,
+      { 0: null, 1: eagerKongBot, 2: null, 3: null },
+      (action) => {
+        dispatched.push(action);
+        ({ state } = reduce(state, action));
+      },
+    );
+
+    expect(pickTurnActionCalled).toBe(false);
+    expect(dispatched.map((a) => a.t)).toEqual(['discard']);
+  });
+
+  it('heuristicBot declines suicidal dead-wait exposed gang and exposed peng claims', () => {
+    const sTileCopy = (
+      suit: 'man' | 'pin' | 'sou',
+      rank: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9,
+      copy: 0 | 1 | 2 | 3,
+    ) => ({ kind: 'suit', suit, rank, copy }) as const;
+
+    // 1. Dead-wait exposed gang trap:
+    //    Hand 111m 234p 567p 789s 5s (tanki tenpai on 5s), all 3 other copies of 5s already
+    //    discarded (0 live waits), seat 3 discards 4th 1m. Exposed gang keeps dead 0-ukeire tenpai.
+    const gangHand = [
+      sTileCopy('man', 1, 0),
+      sTileCopy('man', 1, 1),
+      sTileCopy('man', 1, 2),
+      sTileCopy('pin', 2, 0),
+      sTileCopy('pin', 3, 0),
+      sTileCopy('pin', 4, 0),
+      sTileCopy('pin', 5, 0),
+      sTileCopy('pin', 6, 0),
+      sTileCopy('pin', 7, 0),
+      sTileCopy('sou', 7, 0),
+      sTileCopy('sou', 8, 0),
+      sTileCopy('sou', 9, 0),
+      sTileCopy('sou', 5, 0),
+    ];
+    const gangDiscard = sTileCopy('man', 1, 3);
+    const gangState: GameState = {
+      ...emptyState({ ...DEFAULT_RULES, faanMin: 0 }),
+      phase: 'awaitingClaims',
+      turn: 3,
+      hands: { 0: gangHand, 1: [], 2: [], 3: [] },
+      discards: {
+        0: [sTileCopy('sou', 5, 1)],
+        1: [sTileCopy('sou', 5, 2)],
+        2: [sTileCopy('sou', 5, 3)],
+        3: [gangDiscard],
+      },
+      lastDiscard: { tile: gangDiscard, from: 3 },
+      wall: new Array(20).fill(sTileCopy('sou', 1, 3)),
+      deadWall: new Array(14).fill(sTileCopy('sou', 2, 3)),
+    };
+    expect(heuristicBot.pickClaim({ state: gangState, seat: 0 })).toEqual({ kind: 'pass' });
+
+    // 2. Dead-wait exposed peng trap:
+    //    Hand 11m 23m 456p 789s 88p 9p (1-shanten), 4th 1m + all 4 copies of 4m + other 2x 8p
+    //    already discarded, seat 3 discards 3rd 1m. Penging 1m + discarding 9p enters dead
+    //    0-ukeire tenpai on 1m/4m (without claim accounting, 1m was phantom-counted as 2 live copies).
+    const pengHand = [
+      sTileCopy('man', 1, 0),
+      sTileCopy('man', 1, 1),
+      sTileCopy('man', 2, 0),
+      sTileCopy('man', 3, 0),
+      sTileCopy('pin', 4, 0),
+      sTileCopy('pin', 5, 0),
+      sTileCopy('pin', 6, 0),
+      sTileCopy('sou', 7, 0),
+      sTileCopy('sou', 8, 0),
+      sTileCopy('sou', 9, 0),
+      sTileCopy('pin', 8, 0),
+      sTileCopy('pin', 8, 1),
+      sTileCopy('pin', 9, 0),
+    ];
+    const pengDiscard = sTileCopy('man', 1, 2);
+    const pengState: GameState = {
+      ...gangState,
+      turn: 2,
+      hands: { 0: pengHand, 1: [], 2: [], 3: [] },
+      discards: {
+        0: [sTileCopy('man', 4, 0), sTileCopy('man', 4, 1), sTileCopy('pin', 8, 2)],
+        1: [sTileCopy('man', 4, 2), sTileCopy('man', 1, 3), sTileCopy('pin', 8, 3)],
+        2: [pengDiscard],
+        3: [sTileCopy('man', 4, 3)],
+      },
+      lastDiscard: { tile: pengDiscard, from: 2 },
+    };
+    expect(heuristicBot.pickClaim({ state: pengState, seat: 0 })).toEqual({ kind: 'pass' });
   });
 });

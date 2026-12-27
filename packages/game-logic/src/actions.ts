@@ -46,7 +46,14 @@ function legacyReduce(
 ): { state: GameState; events: Event[] } {
   switch (action.t) {
     case 'startHand':
-      return startHand(state, action.seed, action.dealer, action.prevailingWind, nowMs);
+      return startHand(
+        state,
+        action.seed,
+        action.dealer,
+        action.prevailingWind,
+        nowMs,
+        action.wall,
+      );
     case 'setRules':
       return setRules(state, action.rules);
     case 'draw':
@@ -58,11 +65,15 @@ function legacyReduce(
     case 'resolveClaims':
       return resolveAndApply(state, action.nowMs);
     case 'declareGangConcealed':
-      return declareGangConcealed(state, action.seat, action.tile);
+      return declareGangConcealed(state, action.seat, action.tile, nowMs);
     case 'declareGangPromoted':
       return declareGangPromoted(state, action.seat, action.tile, nowMs);
     case 'declareWin':
-      return declareWin(state, action.seat, action.selfDraw);
+      // A direct win on someone else's tile would skip seat priority.
+      if (!action.selfDraw) {
+        throw new IllegalActionError('PHASE', 'a win on a discard is claimed with declareClaim hu');
+      }
+      return declareWin(state, action.seat, true);
   }
 }
 

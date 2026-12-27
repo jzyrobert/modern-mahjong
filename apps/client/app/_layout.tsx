@@ -1,9 +1,10 @@
 import '@/src/polyfills';
 
+import { useI18n } from '@/src/i18n';
+import { shouldHideFullscreenPrompt } from '@/src/net/match-route';
 import { TransportProvider } from '@/src/net/transport-context';
 import { registerServiceWorker } from '@/src/pwa/registerSw';
-import { useGame } from '@/src/state/game';
-import { resolveRenderer } from '@/src/three/renderer';
+import { useRenderer } from '@/src/three/renderer';
 import { DiceCeremony } from '@/src/ui/DiceCeremony';
 import { ErrorRecoveryView } from '@/src/ui/ErrorBoundary';
 import { FlipBagProvider } from '@/src/ui/FlipBag';
@@ -11,10 +12,13 @@ import { FullscreenPrompt } from '@/src/ui/FullscreenPrompt';
 import { ShuffleOverlay } from '@/src/ui/ShuffleOverlay';
 import { WinCelebration } from '@/src/ui/WinCelebration';
 import { type PageChrome, pageChrome, pageSurface } from '@/src/ui/menu/theme';
+import { pageTitle } from '@/src/ui/pageTitle';
+import { useSpaceActivation } from '@/src/ui/spaceActivation';
 import { TargetRegistryProvider } from '@/src/ui/tutorial/TargetRegistry';
 import { TutorialOverlay } from '@/src/ui/tutorial/TutorialOverlay';
 import { useIsHydrated } from '@/src/ui/useIsHydrated';
 import { type ErrorBoundaryProps, Stack, usePathname } from 'expo-router';
+import Head from 'expo-router/head';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { Platform, View } from 'react-native';
@@ -48,11 +52,13 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
 
 export default function RootLayout() {
   const chrome = usePageChrome();
+  useSpaceActivation();
   useEffect(() => {
     registerServiceWorker();
   }, []);
   return (
     <View style={{ flex: 1 }}>
+      {Platform.OS === 'web' ? <DocumentHead /> : null}
       <SafeAreaProvider>
         <TransportProvider>
           <FlipBagProvider>
@@ -64,6 +70,24 @@ export default function RootLayout() {
         </TransportProvider>
       </SafeAreaProvider>
     </View>
+  );
+}
+
+/**
+ * Page title and language. Rendered outside `<RouteTree>`, so the static
+ * HTML of every route carries its title (in English, like the document it
+ * sits in), and both follow the language setting once the app runs.
+ */
+function DocumentHead() {
+  const { t, locale } = useI18n();
+  const pathname = usePathname();
+  useEffect(() => {
+    document.documentElement.lang = locale;
+  }, [locale]);
+  return (
+    <Head>
+      <title>{pageTitle(pathname, t)}</title>
+    </Head>
   );
 }
 
@@ -99,11 +123,7 @@ function RouteTree({ chrome }: { chrome: PageChrome }) {
   const hydrated = useIsHydrated();
   const pathname = usePathname();
   if (!hydrated) return <View style={{ flex: 1, backgroundColor: STATIC_CHROME.background }} />;
-  const hideFullscreenPrompt =
-    pathname === '/learn' ||
-    pathname?.startsWith('/learn/') ||
-    pathname === '/tiles' ||
-    pathname?.startsWith('/tiles/');
+  const hideFullscreenPrompt = shouldHideFullscreenPrompt(pathname);
   return (
     <>
       <Stack
@@ -146,11 +166,9 @@ const STATIC_CHROME = pageChrome('menu', '3d');
  */
 function usePageChrome(): PageChrome {
   const hydrated = useIsHydrated();
-  const setting = useGame((s) => s.settings.renderer);
+  const renderer = useRenderer();
   const pathname = usePathname();
-  const chrome = hydrated
-    ? pageChrome(pageSurface(pathname), resolveRenderer(setting))
-    : STATIC_CHROME;
+  const chrome = hydrated ? pageChrome(pageSurface(pathname), renderer) : STATIC_CHROME;
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
     document.documentElement.style.backgroundColor = chrome.background;

@@ -1,4 +1,5 @@
-import { type Page, expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, hermeticTest as test } from './_helpers';
 
 /**
  * Shared setup and helpers for the Three.js in-game table E2E suite
@@ -70,6 +71,16 @@ export async function waitForDealSettled(page: Page) {
     )
     .toBe(0);
   await page.waitForTimeout(300);
+}
+
+/** Wait for the user's draw cue, passing on whatever the bots throw in the meantime. */
+export async function waitForDrawCue(page: Page) {
+  const pass = page.getByRole('button', { name: 'Pass' });
+  await expect(async () => {
+    // Dispatched, because at a few fps a real click can outlast its actionability checks.
+    if (await pass.isVisible()) await pass.dispatchEvent('click', undefined, { timeout: 1_000 });
+    await expect(page.getByTestId('wall-draw-next')).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 60_000 });
 }
 
 /**

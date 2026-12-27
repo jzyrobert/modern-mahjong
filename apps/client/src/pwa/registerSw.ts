@@ -1,9 +1,12 @@
 import { Platform } from 'react-native';
+import { afterPaintWhenIdle } from '../ui/afterPaint';
 
 /**
  * Register the offline service worker (`public/sw.js`) in production web
  * deployments. Skips dev servers and localhost/127.0.0.1 so local HMR and
  * Playwright E2E runs never serve stale cached responses across contexts.
+ * Installing downloads the whole app, the 3D scenes included, so it waits
+ * until the page has painted and gone idle.
  */
 export function registerServiceWorker(): void {
   if (Platform.OS !== 'web') return;
@@ -26,9 +29,5 @@ export function registerServiceWorker(): void {
       });
   };
 
-  if (document.readyState === 'complete') {
-    register();
-  } else {
-    window.addEventListener('load', register, { once: true });
-  }
+  afterPaintWhenIdle(register);
 }

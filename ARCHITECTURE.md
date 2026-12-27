@@ -42,13 +42,16 @@ apps/client/src/three/
 │   │                      procedural gradient sky), soft contact shadows.
 │   ├── tween.ts           Tiny spring / ease helpers (no GSAP dependency).
 │   ├── sizing.ts          Canvas / viewport sizing helpers.
-│   ├── sceneRects.ts      World-to-screen rect projection helpers.
+│   ├── sceneRects.ts      World-to-screen rect projection helpers + desktop
+│   │                      tutorial soft keep-outs (wall runs & dealer chip).
 │   └── spotlight.ts       Shared spotlight dim/highlight primitives.
 ├── tiles/         Tile assets. Shared by menu, table, settings, tutorial.
 │   ├── dimensions.ts      Pure tile-dimension constants (shared without importing `three`).
 │   ├── geometry.ts        Rounded-box tile geometry (one BufferGeometry).
 │   ├── faceAtlas.ts       Canvas2D-drawn 136-face atlas (ports TileGlyph
-│   │                      SVG geometry + Noto Serif TC glyphs to Canvas).
+│   │                      SVG geometry + Noto Serif TC glyphs to Canvas;
+│   │                      supports opt-in high-contrast `tileAssist` corner
+│   │                      indices).
 │   ├── materials.ts       Face / back / side materials, skin-aware
 │   │                      (reads FELT_SKINS / TILE_BACK_SKINS).
 │   └── TilePool.ts        InstancedMesh pool: 136 tiles max, per-instance
@@ -72,6 +75,8 @@ apps/client/src/three/
 │   ├── cameraPresets.ts   Per-viewport table & river-zoom camera framing.
 │   ├── choreography.ts    Diffs successive GameStates into tile motions
 │   │                      (draw, discard, claim, dispense, gang).
+│   ├── hiddenTiles.ts     Follows face-down tiles through states that hide
+│   │                      them (online, LAN, spectators; pure, unit-tested).
 │   ├── dragReorder.ts     Pointer drag-to-reorder maths for the held hand.
 │   ├── picking.ts         Raycast → tile / wall-slot; hover + press.
 │   ├── rail.ts            Mitred wooden rail geometry builder.
@@ -111,10 +116,11 @@ apps/client/src/three/
 │   │                      to screen so the existing coach-mark overlay
 │   │                      (TutorialOverlay) keeps working unchanged.
 │   └── Tutorial3D.tsx
-└── replay/        Replay player (`/replays/[id]` under the 3D renderer).
+└── replay/        Replay player (`/replays/[id]`) & 3D web spectator
     ├── ReplayTable3D.tsx  Read-only table: the match's TableScene fed
-    │                      `frames[cursor].state`, camera behind the
-    │                      point-of-view seat, no hit targets; a cursor
+    │                      `frames[cursor].state` (or live projected state
+    │                      when mounted by `SpectatorView`), camera behind
+    │                      the point-of-view seat, no hit targets; a cursor
     │                      step springs the moved tiles (snaps under
     │                      reduced motion).
     └── layout.ts          HUD bands + seat-badge docks per viewport
@@ -173,7 +179,7 @@ Rules:
   still table or settled menu hero costs 0 GPU frames and 0 idle rAF ticks,
   and pauses immediately on `visibilitychange: hidden`. The Three.js scene
   modules are also lazy-loaded behind dynamic imports so non-3D routes
-  (`/learn`, `/tiles`) and initial menu paint avoid parsing `three`.
+  (`/learn`, `/tiles`, `/puzzle`, `/calculator`) and initial menu paint avoid parsing `three`.
 - **Anything that must move with scrolled DOM is DOM.** A canvas that
   chases scroll events (re-aiming a camera from a scroll listener) is
   redrawn a frame or more behind the compositor-scrolled page on a real
@@ -182,7 +188,7 @@ Rules:
   CSS felt ground (`ui/menu/LobbyBackdrop`); `__MAHJONG_PERF__` sums
   the live canvases so the budget still covers the page.
 - **Reduced motion** (`settings.animations === false` or the OS query)
-  collapses every tween to ≤ 120 ms and disables parallax and post-fx.
+  collapses every tween to ≤ 120 ms and disables parallax.
 
 ## 3. Integration and the renderer switch
 
@@ -192,7 +198,7 @@ Rules:
 - `resolveRenderer()` → `'3d'` when `Platform.OS === 'web'`, WebGL2 is
   available, and the setting isn't `'classic'`; otherwise `'classic'`.
   A `?renderer=classic|3d` query param and a
-  `globalThis.__MAHJONG_TEST_RENDERER__` global override both, so the
+  `globalThis.__MAHJONG_TEST_RENDERER__` global override the setting, so the
   legacy e2e suite pins `classic` in one place (`e2e/_helpers.ts`) and
   new 3D specs pin `3d`.
 - `Match.tsx` mounts `Table3DShell` instead of `DesktopShell` /
@@ -212,8 +218,20 @@ Rules:
   exporting null components and Metro picks `entry.web.tsx` on web), so
   the Android APK size and behaviour don't change.
 - Context loss: `SceneHost` listens for `webglcontextlost`, shows the
-  glass "Restoring table…" veil, rebuilds on `webglcontextrestored`; after
-  two losses in a session it falls back to classic and persists nothing.
+  glass "Restoring table…" veil and rebuilds the scene from nothing on
+  `webglcontextrestored`. A third loss, or a context that can't be created,
+  makes the match resolve to classic until the page reloads
+  (`giveUpOnWebGL`); the saved setting is left alone. Overlays mounted
+  outside the match screen read the renderer through `useRenderer`, so they
+  switch with it.
+- Context release: `SceneHost` loses the context of every runtime it tears
+  down, pauses its loop on context loss, guards pre-first-frame resize
+  renders, cleans up `build()` throws (`#707`), and disposes PMREM/`HeroScene`
+  GPU resources cleanly; skin toggles avoid full scene rebuilds (`#671`).
+  Wave 45–46 Three.js polish also fixed portrait safe-area overlap, resize
+  badge leak, gang replacement highlight, drag bugs, and 3D lobby open seats
+  (`#703`), plus phone replay seam tuning (`#707`). A parked table is torn down after `POOL_PARK_MS`, or at once when
+  its context goes.
 
 ## 4. Performance budget (≥ 60 fps on an average modern phone)
 
@@ -233,14 +251,13 @@ Reference device: 2023 mid-range Android (Snapdragon 7 Gen 1 / Dimensity
 | Programs (shaders) | ≤ 12 compiled, all compiled during the load veil | `renderer.info.programs.length` |
 | Lights | ≤ 1 shadow-casting directional + 1 hemisphere + env | code review |
 | Shadow map | 1024² mid / 512² low / 2048² high, updated only when tiles move | `lights.ts` |
-| Post-processing | none on low / mid; bloom + vignette on high only | `postfx.ts` |
 | Bundle | `three` core + addons used ≤ 700 kB minified before gzip (~170 kB gz); no `drei`, no `postprocessing`, no GSAP | `expo export` size log |
 | First interactive (menu) | ≤ 2.5 s on Moto G-class 4G (Lighthouse perf ≥ 0.9 stays green) | CI Lighthouse |
 | Steady-state idle | 0 renders/s when nothing animates | `__MAHJONG_PERF__.idle` |
 
 Quality tiers (`core/quality.ts`): `high` (desktop-class GPU: DPR ≤ 2,
-2048 shadows, post-fx), `mid` (default phone: DPR ≤ 2, 1024 shadows, no
-post-fx), `low` (`navigator.hardwareConcurrency ≤ 4` or `deviceMemory ≤ 4`
+2048 shadows), `mid` (default phone: DPR ≤ 2, 1024 shadows),
+`low` (`navigator.hardwareConcurrency ≤ 4` or `deviceMemory ≤ 3`
 or a measured p95 > 12 ms for 2 s: DPR ≤ 1.5, 512 shadows, no env
 reflections, no parallax). Auto-downgrade is one-way per session.
 
@@ -268,7 +285,8 @@ runs the same software GL without pinning `'3d'`, so it exercises the
 - **If a downloaded texture is ever added**: vendor it under
   `apps/client/assets/cc0/<source>/<name>/` with a `LICENSE.txt` naming
   the source URL and "CC0 1.0", downsized to ≤ 1024² and ≤ 300 kB per
-  map, and list it in `docs/ASSETS.md`. Agents must not fetch assets
+  map, and create an asset manifest (docs/ASSETS.md, currently absent
+  because all 3D textures are procedural). Agents must not fetch assets
   at build or run time.
 - No emoji, no stock icons, no AI-generated images committed as assets.
   Icons are inline SVG paths (existing `menu/icons.tsx`).
@@ -343,4 +361,37 @@ feature agent's.
   `three-table-layout.spec.ts`, `three-table-zoom.spec.ts`, sharing
   `_helpers-three-table.ts`) and balanced across all four CI shards in
   `playwright.config.ts`.
-- Legacy specs pin `classic` in `e2e/_helpers.ts` and keep running.
+- Legacy specs pin `classic` in `e2e/_helpers.ts` and keep running,
+  including Wave 4–46 feature specs (`wave45-features.spec.ts`,
+  `wave17-features.spec.ts`, `wave19-features.spec.ts`,
+  `wave22-features.spec.ts`, `wave26-features.spec.ts`,
+  `wave29-features.spec.ts`, `wave32-features.spec.ts`,
+  `wave45-46-features.spec.ts` &
+  `hermetic-lobby-summary.spec.ts` in `shard-1`, `wave6-features.spec.ts`,
+  `wave910-features.spec.ts`, `wave1415-features.spec.ts`,
+  `wave18-features.spec.ts`, `wave20-features.spec.ts`,
+  `wave23-features.spec.ts`, `wave24-features.spec.ts`,
+  `wave27-features.spec.ts`, `wave30-features.spec.ts`,
+  `wave34-features.spec.ts`, `wave35-features.spec.ts`,
+  `wave36-features.spec.ts`, `wave37-38-features.spec.ts`,
+  `wave39-42-features.spec.ts` & `wave43-44-features.spec.ts` in `shard-2`,
+  `wave78-features.spec.ts`, `wave16-features.spec.ts`,
+  `wave21-features.spec.ts`, `wave25-features.spec.ts`,
+  `wave28-features.spec.ts` & `wave31-features.spec.ts` in `shard-3`;
+  `shard-4` is the catch-all with `three-table-layout`, `tutorial-*`,
+  `solo-*`, `learn-mahjong`, and remaining specs — balanced `29 / 30 / 30 / 30`
+  across 119 specs),
+  plus 3D tutorial regression coverage in `wave13-features.spec.ts`
+  (`shard-1`), `wave16-features.spec.ts` (`shard-3`), and
+  `wave35-features.spec.ts` (`shard-2`). `lazy3D` in
+  `apps/client/src/three/entry.web.tsx` clears `scenesPromise` and drops
+  rejected `React.lazy` instances on chunk failure so remounting retries
+  cleanly, and isolates non-table surfaces behind `Lazy3DErrorBoundary`. Default
+  context-fixture route stubs in `e2e/_helpers.ts` keep external
+  non-localhost `/lobbies/summary` and `/stats/event` requests offline. Multi-route
+  Lighthouse CI (`apps/client/lighthouserc.json`) audits `/`, `/learn`,
+  `/tiles`, `/puzzle`, and `/calculator`. Biome enforces
+  `noExplicitAny: "error"` across the repo,
+  `apps/client/src/ui/ariaChecked.test.ts` guards ARIA `aria-checked`
+  attributes on `switch`/`checkbox`/`radio` controls, and
+  `apps/client/src/docs-links.test.ts` guards documentation links/paths.

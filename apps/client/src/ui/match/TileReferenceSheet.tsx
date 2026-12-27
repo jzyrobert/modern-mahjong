@@ -1,7 +1,7 @@
 import { Text, View } from 'react-native';
+import { useI18n } from '../../i18n';
 import { Modal } from '../Modal';
 import { COLORS } from '../colors';
-import { PHYSICAL_SET_NOTES, PHYSICAL_SET_SUMMARY } from '../learn/ReferenceGuide';
 import { SheetBody } from './SheetBody';
 import { TileReference } from './TileReference';
 import { type SheetTheme, sheetPalette } from './sheetTheme';
@@ -25,13 +25,14 @@ interface TileReferenceSheetProps {
  * overflows the sheet's `maxHeight`, with a fold cue while it does.
  */
 export function TileReferenceSheet({ open, onClose, theme = 'paper' }: TileReferenceSheetProps) {
+  const { t, m } = useI18n();
   const glass = theme === 'glass';
   const P = sheetPalette(theme);
   const placement = useSheetPlacement();
   return (
     <Modal
       open={open}
-      title="Tile reference"
+      title={t.tileReference}
       onClose={onClose}
       placement={glass ? placement : 'bottom'}
       maxWidth={560}
@@ -49,7 +50,7 @@ export function TileReferenceSheet({ open, onClose, theme = 'paper' }: TileRefer
             lineHeight: 18,
           }}
         >
-          {PHYSICAL_SET_SUMMARY}
+          {t.tilesPhysicalSummary}
         </Text>
         <TileReference theme={theme} />
         <Text
@@ -60,7 +61,7 @@ export function TileReferenceSheet({ open, onClose, theme = 'paper' }: TileRefer
             lineHeight: 16,
           }}
         >
-          {PHYSICAL_SET_NOTES}
+          {m.tileSetNotes}
         </Text>
       </SheetBody>
       <View style={{ height: 8 }} />

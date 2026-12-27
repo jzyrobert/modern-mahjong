@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useRef } from 'react';
 import { Animated, Easing, Platform, StyleSheet, View, type ViewStyle } from 'react-native';
-import { useGame } from '../../state/game';
+import { useReducedMotion } from '../tutorial/useReducedMotion';
 
 interface RevealProps {
   /** Stagger slot — each slot delays the entrance by 60 ms. */
@@ -13,21 +13,10 @@ const DURATION_MS = 400;
 const STAGGER_MS = 60;
 const LIFT_PX = 12;
 
-/** OS-level reduced-motion query (web only; native reads the setting). */
-export function prefersReducedMotion(): boolean {
-  if (Platform.OS !== 'web' || typeof window === 'undefined') return false;
-  try {
-    return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
-  } catch {
-    return false;
-  }
-}
-
 /**
  * Entrance choreography for lobby cards: translateY 12 → 0 + opacity
  * 0 → 1 over 400 ms (transform / opacity only), staggered by `index`.
- * Collapses to an instant show when `settings.animations` is off or
- * the OS asks for reduced motion.
+ * Collapses to an instant show under reduced motion.
  *
  * Web drives it with a CSS animation (`animationKeyframes`, compiled by
  * RN-web into a stylesheet rule) so the compositor runs it even while
@@ -40,8 +29,7 @@ export function prefersReducedMotion(): boolean {
  * of sleeping.
  */
 export function Reveal({ index = 0, style, children }: RevealProps) {
-  const animations = useGame((s) => s.settings.animations);
-  const reduce = !animations || prefersReducedMotion();
+  const reduce = useReducedMotion();
   if (Platform.OS === 'web') {
     return (
       <View

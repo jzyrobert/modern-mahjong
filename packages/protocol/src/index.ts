@@ -19,11 +19,40 @@ export const PROTOCOL_VERSION = 1 as const;
 /** Maximum raw WebSocket frame size accepted by `MatchRoom` and `LanHostBridge`. */
 export const MAX_WS_MESSAGE_BYTES = 16_384;
 
-/** Maximum serialized cloud replay upload size (128 KiB). */
-export const REPLAY_MAX_BYTES = 128 * 1024;
+/** Maximum serialized cloud replay upload size (512 KiB). */
+export const REPLAY_MAX_BYTES = 512 * 1024;
+
+/** Maximum frame count permitted in a cloud replay upload. */
+export const REPLAY_MAX_FRAMES = 2_000;
+
+/** Maximum number of recent spectator-projected frames buffered for live rewind. */
+export const MAX_SPECTATOR_HISTORY = 24 as const;
 
 /** Valid URL-safe cloud replay share ID format. */
 export const REPLAY_ID_RE = /^[A-Za-z0-9_-]{6,32}$/;
+
+const DANGEROUS_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+/**
+ * Recursively detects dangerous prototype-pollution keys (`__proto__`,
+ * `constructor`, `prototype`) or excessive nesting depth in untrusted JSON.
+ */
+export function hasDangerousObjectKeys(value: unknown, maxDepth = 32): boolean {
+  if (maxDepth < 0) return true;
+  if (value === null || typeof value !== 'object') return false;
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) {
+      if (hasDangerousObjectKeys(value[i], maxDepth - 1)) return true;
+    }
+    return false;
+  }
+  const obj = value as Record<string, unknown>;
+  for (const key of Object.keys(obj)) {
+    if (DANGEROUS_OBJECT_KEYS.has(key)) return true;
+    if (hasDangerousObjectKeys(obj[key], maxDepth - 1)) return true;
+  }
+  return false;
+}
 
 /** True for ASCII C0/DEL, C1 control characters, and Unicode bidi override controls. */
 function isControlCodePoint(code: number): boolean {
@@ -148,6 +177,18 @@ export interface PublicPlayer {
   botKind?: BotKind;
 }
 
+/**
+ * Wire `startHand` action allowing an optional `resetMatch` flag for rematches.
+ * `seed` only matters to solo games: a server deals a wall of its own.
+ */
+export type WireStartHandAction = Omit<Extract<Action, { t: 'startHand' }>, 'wall'> & {
+  /** Reset scoreboard, match stats, prevailing wind, and hand counter for a fresh rematch. */
+  resetMatch?: boolean;
+};
+
+/** Wire-level action union accepted inside `{ t: 'action', action }` client messages. */
+export type WireAction = Exclude<Action, { t: 'startHand' }> | WireStartHandAction;
+
 export type ClientMessage =
   | {
       t: 'hello';
@@ -170,7 +211,7 @@ export type ClientMessage =
        */
       protocolVersion?: number;
     }
-  | { t: 'action'; action: Action }
+  | { t: 'action'; action: WireAction }
   | { t: 'chat'; text: string }
   | { t: 'leave' }
   /** Client liveness ping — server replies with `{ t: 'pong' }`. */
@@ -178,7 +219,11 @@ export type ClientMessage =
   /** Host-only; server enforces seat-empty + between-hands phase. */
   | { t: 'seatBot'; seat: Seat; kind: SessionBotKind }
   /** Host-only; frees the seat for a joiner. */
-  | { t: 'unseatBot'; seat: Seat };
+  | { t: 'unseatBot'; seat: Seat }
+  /** Host-only; transfers host privileges to another connected human seat between hands. */
+  | { t: 'transferHost'; seat: Seat }
+  /** Host-only; removes a guest or bot from a seat while in the waiting room. */
+  | { t: 'kickSeat'; seat: Seat };
 
 export interface SeatMatchStats {
   seat: Seat;
@@ -198,6 +243,11 @@ export interface MatchSummary {
   standings: SeatMatchStats[];
 }
 
+export interface SpectatorFrame {
+  seq: number;
+  state: GameState;
+}
+
 export type ServerMessage =
   | {
       t: 'state';
@@ -209,6 +259,11 @@ export type ServerMessage =
       protocolVersion?: number;
       /** Populated when a structured match (`east` / `full`) has completed. */
       matchSummary?: MatchSummary;
+      /**
+       * Bounded chronological ring buffer of recent spectator-projected hand
+       * frames included on mid-hand spectator join for live DVR rewind.
+       */
+      recentFrames?: SpectatorFrame[];
     }
   | { t: 'delta'; events: Event[]; state: GameState }
   | {
@@ -268,6 +323,20 @@ export const unseatBotSchema = z.object({
   seat: seatLiteral,
 });
 
+export const transferHostSchema = z
+  .object({
+    t: z.literal('transferHost'),
+    seat: seatLiteral,
+  })
+  .strict();
+
+export const kickSeatSchema = z
+  .object({
+    t: z.literal('kickSeat'),
+    seat: seatLiteral,
+  })
+  .strict();
+
 const suitSchema = z.enum(['man', 'pin', 'sou']);
 const suitRankSchema = z.union([
   z.literal(1),
@@ -326,6 +395,7 @@ export const ruleConfigSchema = z.object({
   faanMax: faanMaxSchema.optional(),
   allowSevenPairs: z.boolean(),
   allowThirteenOrphans: z.boolean(),
+  extendedYaku: z.boolean().optional(),
   payoutMode: payoutModeSchema.optional(),
   discarderPaysAll: z.boolean().optional(),
   matchLength: matchLengthSchema.optional(),
@@ -341,6 +411,7 @@ export const rulePatchSchema = z
     faanMax: faanMaxSchema.optional(),
     allowSevenPairs: z.boolean().optional(),
     allowThirteenOrphans: z.boolean().optional(),
+    extendedYaku: z.boolean().optional(),
     payoutMode: payoutModeSchema.optional(),
     discarderPaysAll: z.boolean().optional(),
     matchLength: matchLengthSchema.optional(),
@@ -364,6 +435,7 @@ const actionSchema = z.discriminatedUnion('t', [
       seed: z.number().int(),
       dealer: seatLiteral.optional(),
       prevailingWind: windSchema.optional(),
+      resetMatch: z.boolean().optional(),
     })
     .strict(),
   z.object({ t: z.literal('setRules'), rules: rulePatchSchema }).strict(),
@@ -388,6 +460,8 @@ export const clientMessageSchema = z.union([
   pingSchema,
   seatBotSchema,
   unseatBotSchema,
+  transferHostSchema,
+  kickSeatSchema,
 ]);
 
 export type ParsedClientMessage = z.infer<typeof clientMessageSchema>;
@@ -573,6 +647,11 @@ export const matchSummarySchema = z.object({
   standings: z.array(seatMatchStatsSchema),
 });
 
+export const spectatorFrameSchema = z.object({
+  seq: z.number().int().min(0),
+  state: gameStateSchema,
+});
+
 export const serverMessageSchema = z.discriminatedUnion('t', [
   z.object({
     t: z.literal('state'),
@@ -581,6 +660,7 @@ export const serverMessageSchema = z.discriminatedUnion('t', [
     reconnectToken: z.string().optional(),
     protocolVersion: z.number().int().positive().optional(),
     matchSummary: matchSummarySchema.optional(),
+    recentFrames: z.array(spectatorFrameSchema).max(MAX_SPECTATOR_HISTORY).optional(),
   }),
   z.object({
     t: z.literal('delta'),
@@ -630,11 +710,57 @@ export interface LobbySummary {
   totalSeats: 4;
   isInProgress: boolean;
   rules: RuleConfig;
+  /** Live non-seated spectator count for this room (optional on older servers). */
+  viewers?: number;
+  /** Optional top-level rule metadata mirrors for fast lobby-browser badges & filtering. */
+  matchLength?: 'endless' | 'east' | 'full';
+  payoutMode?: 'linear' | 'hk-exponential';
+  extendedYaku?: boolean;
 }
+
+export const lobbySummarySchema = z.object({
+  code: z.string().min(1).max(16),
+  hostName: z.string().nullable(),
+  humanCount: z.number().int().min(0).max(4),
+  botCount: z.number().int().min(0).max(4),
+  totalSeats: z.literal(4),
+  isInProgress: z.boolean(),
+  rules: ruleConfigSchema,
+  viewers: z.number().int().min(0).optional(),
+  matchLength: matchLengthSchema.optional(),
+  payoutMode: payoutModeSchema.optional(),
+  extendedYaku: z.boolean().optional(),
+});
+
+/** Aggregate live lobby/player/spectator counts served by `GET /lobbies/summary`. */
+export interface LobbyAggregateSummary {
+  openLobbies: number;
+  activeMatches: number;
+  totalPlayers: number;
+  totalViewers: number;
+}
+
+export const lobbyAggregateSchema = z.object({
+  openLobbies: z.number().int().min(0),
+  activeMatches: z.number().int().min(0),
+  totalPlayers: z.number().int().min(0),
+  totalViewers: z.number().int().min(0),
+});
 
 export interface ListLobbiesResponse {
   lobbies: LobbySummary[];
 }
+
+/** Single-room preview response served by `GET /lobbies/:code`. */
+export interface LobbyRoomPreviewResponse {
+  ok: true;
+  lobby: LobbySummary;
+}
+
+export const lobbyRoomPreviewResponseSchema = z.object({
+  ok: z.literal(true),
+  lobby: lobbySummarySchema,
+});
 
 /** Request payload for `POST /quick-match`. */
 export const quickMatchRequestSchema = z
@@ -651,61 +777,293 @@ export interface QuickMatchResponse {
   created: boolean;
 }
 
+export const REPLAY_MODES = ['online', 'solo', 'lan'] as const;
+export type ReplayMode = (typeof REPLAY_MODES)[number];
+export const replayModeSchema = z.enum(REPLAY_MODES);
+
+export const REPLAY_ENCODINGS = ['full', 'delta-v1'] as const;
+export type ReplayEncoding = (typeof REPLAY_ENCODINGS)[number];
+export const replayEncodingSchema = z.enum(REPLAY_ENCODINGS);
+
+export const CLOUD_REPLAY_SORTS = ['recent', 'views', 'faan'] as const;
+export type CloudReplaySort = (typeof CLOUD_REPLAY_SORTS)[number];
+export const cloudReplaySortSchema = z.enum(CLOUD_REPLAY_SORTS);
+
+const REPLAY_MAX_HANDS = 10_000;
+const REPLAY_MAX_FAAN = 100;
+const REPLAY_MAX_EVENTS_PER_FRAME = 32;
+
+export const cloudReplaySummarySchema = z
+  .object({
+    handsCount: z.number().int().min(0).max(REPLAY_MAX_HANDS),
+    maxFaan: z.number().int().min(0).max(REPLAY_MAX_FAAN),
+    mode: replayModeSchema,
+  })
+  .strict();
+
+export type CloudReplaySummary = z.infer<typeof cloudReplaySummarySchema>;
+
+function dropPlayerId(player: unknown): unknown {
+  if (typeof player !== 'object' || player === null) return player;
+  const { playerId: _playerId, ...rest } = player as Record<string, unknown>;
+  return rest;
+}
+
+/**
+ * Strip persistent device ids from a replay header. Clients used to record them,
+ * but nothing reads them, and a hello naming someone else's id can claim their seat.
+ */
+export function dropReplayPlayerIds<H extends object>(header: H): H {
+  const { localPlayerId: _localPlayerId, ...rest } = header as Record<string, unknown>;
+  const { players } = rest;
+  if (typeof players === 'object' && players !== null) {
+    rest.players = Object.fromEntries(
+      Object.entries(players).map(([seat, player]) => [seat, dropPlayerId(player)]),
+    );
+  }
+  return rest as H;
+}
+
+/** The replay header anyone may see: no device ids, and no code to a possibly private room. */
+export function publicReplayHeader<H extends { matchCode: string; joinKind: string }>(
+  header: H,
+): H {
+  return { ...dropReplayPlayerIds(header), matchCode: header.joinKind.toUpperCase() };
+}
+
+function isNonEmptyCompactFrames(value: unknown): boolean {
+  if (Array.isArray(value)) return value.length > 0;
+  if (typeof value === 'object' && value !== null) return Object.keys(value).length > 0;
+  return false;
+}
+
+const replayFrameMetaSchema = z
+  .object({
+    seq: z.number().int().min(0),
+    ts: z.number().min(0).optional(),
+    at: z.number().min(0).optional(),
+    events: z.array(z.record(z.string(), z.unknown())).max(REPLAY_MAX_EVENTS_PER_FRAME),
+  })
+  .passthrough();
+
+const replayFrameMetaArraySchema = z.array(replayFrameMetaSchema).max(REPLAY_MAX_FRAMES);
+
+const compactZippedFramesSchema = z
+  .object({
+    v: z.literal(2),
+    gz: z
+      .string()
+      .min(1)
+      .refine((s) => s.trim().length > 0, 'gz must not be empty'),
+  })
+  .strict();
+
+const compactBareStreamSchema = z
+  .object({
+    v: z.literal(1),
+    base: z.record(z.string(), z.unknown()).nullable(),
+    deltas: z.array(z.record(z.string(), z.unknown())).max(REPLAY_MAX_FRAMES),
+  })
+  .strict();
+
+const compactWrappedStreamSchema = z
+  .object({
+    stream: compactBareStreamSchema,
+    meta: replayFrameMetaArraySchema.optional(),
+  })
+  .strict();
+
 /**
  * Cloud replay share envelope (`POST /replays` & `GET /replays/:id`).
  * Mirrors the client's `ReplayEnvelope` (`{ version: 1, record: { header, frames, bookmarks } }`)
- * with an optional sanitized display `title`.
+ * with an optional sanitized display `title`, optional `encoding` (`'full' | 'delta-v1'`),
+ * optional precomputed `summary` for D1 list/filter parity, and optional `compactFrames`
+ * for compact delta-encoded replays.
  */
-export const cloudReplayUploadSchema = z.object({
-  version: z.literal(1),
-  title: cleanText(120).optional(),
-  record: z.object({
-    header: z
-      .object({
-        id: z.string().min(1).max(64).optional(),
-        matchCode: z.string().min(1).max(32),
-        joinKind: z.enum(['online', 'solo', 'lan']),
-        startedAt: z.number(),
-        endedAt: z.number(),
-        durationMs: z.number().min(0),
-        handsPlayed: z.number().int().min(0),
-        engineVersion: z.string().max(32).optional(),
-        localDisplayName: z.string().max(64).optional(),
-        localSeat: viewerSchema.optional(),
-        players: z.record(z.string(), z.unknown()).optional(),
-        finalScoreboard: seatRecord(z.number()).optional(),
-        rules: ruleConfigSchema.optional(),
-      })
-      .passthrough(),
-    frames: z
-      .array(
-        z.object({
-          seq: z.number().int().min(0),
-          ts: z.number().min(0),
-          state: z.record(z.string(), z.unknown()),
-          events: z.array(z.record(z.string(), z.unknown())),
-        }),
-      )
-      .min(1)
-      .max(5_000),
-    bookmarks: z
-      .array(
-        z.object({
-          seq: z.number().int().min(0),
-          kind: z.string().min(1).max(32),
-          label: z.string().max(120),
-        }),
-      )
-      .max(500),
-  }),
-});
+const cloudReplayBodySchema = z
+  .object({
+    version: z.literal(1),
+    title: cleanText(120).optional(),
+    encoding: replayEncodingSchema.optional(),
+    summary: cloudReplaySummarySchema.optional(),
+    compactFrames: z.unknown().optional(),
+    record: z.object({
+      header: z
+        .object({
+          id: z.string().min(1).max(64).optional(),
+          matchCode: z.string().min(1).max(32),
+          joinKind: replayModeSchema,
+          startedAt: z.number(),
+          endedAt: z.number(),
+          durationMs: z.number().min(0),
+          handsPlayed: z.number().int().min(0).max(REPLAY_MAX_HANDS),
+          engineVersion: z.string().max(32).optional(),
+          localDisplayName: z.string().max(64).optional(),
+          // Released apps can't open their home screen once a replay without these is saved.
+          localSeat: viewerSchema,
+          players: seatRecord(
+            z.object({ displayName: z.string(), isBot: z.boolean() }).passthrough().nullable(),
+          ),
+          finalScoreboard: seatRecord(z.number()),
+          rules: ruleConfigSchema.optional(),
+        })
+        .passthrough(),
+      frames: z
+        .array(
+          z.object({
+            seq: z.number().int().min(0),
+            ts: z.number().min(0),
+            state: z.record(z.string(), z.unknown()),
+            events: z.array(z.record(z.string(), z.unknown())).max(REPLAY_MAX_EVENTS_PER_FRAME),
+          }),
+        )
+        .max(REPLAY_MAX_FRAMES)
+        .default([]),
+      frameMeta: replayFrameMetaArraySchema.optional(),
+      bookmarks: z
+        .array(
+          z.object({
+            seq: z.number().int().min(0),
+            kind: z.string().min(1).max(32),
+            label: z.string().max(120),
+          }),
+        )
+        .max(500),
+    }),
+  })
+  .superRefine((data, ctx) => {
+    if (data.encoding === 'delta-v1') {
+      const cf = data.compactFrames;
+      if (typeof cf !== 'object' || cf === null || Array.isArray(cf)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['compactFrames'],
+          message:
+            'compactFrames must be { v: 2, gz }, { stream, meta? }, or { v: 1, base, deltas } when encoding is delta-v1',
+        });
+        return;
+      }
+      const obj = cf as Record<string, unknown>;
+      if ('stream' in obj) {
+        const wrapped = compactWrappedStreamSchema.safeParse(cf);
+        if (!wrapped.success) {
+          for (const issue of wrapped.error.issues) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: ['compactFrames', ...issue.path],
+              message: issue.message,
+            });
+          }
+        }
+        return;
+      }
+      if (obj.v === 2 && !('base' in obj) && !('deltas' in obj)) {
+        const zipped = compactZippedFramesSchema.safeParse(cf);
+        if (!zipped.success) {
+          for (const issue of zipped.error.issues) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: ['compactFrames', ...issue.path],
+              message: issue.message,
+            });
+          }
+        }
+        return;
+      }
+      if ('v' in obj || 'base' in obj || 'deltas' in obj) {
+        const bare = compactBareStreamSchema.safeParse(cf);
+        if (!bare.success) {
+          for (const issue of bare.error.issues) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: ['compactFrames', ...issue.path],
+              message: issue.message,
+            });
+          }
+        }
+        return;
+      }
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['compactFrames'],
+        message:
+          'compactFrames must be { v: 2, gz }, { stream, meta? }, or { v: 1, base, deltas } when encoding is delta-v1',
+      });
+      return;
+    }
+
+    if (data.record.frames.length === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.too_small,
+        minimum: 1,
+        type: 'array',
+        inclusive: true,
+        path: ['record', 'frames'],
+        message: 'Array must contain at least 1 element(s)',
+      });
+    }
+    if (data.compactFrames !== undefined && !isNonEmptyCompactFrames(data.compactFrames)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['compactFrames'],
+        message: 'compactFrames must be a non-empty object or array',
+      });
+    } else if (Array.isArray(data.compactFrames) && data.compactFrames.length > REPLAY_MAX_FRAMES) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.too_big,
+        maximum: REPLAY_MAX_FRAMES,
+        type: 'array',
+        inclusive: true,
+        path: ['compactFrames'],
+        message: `Array must contain at most ${REPLAY_MAX_FRAMES} element(s)`,
+      });
+    } else if (
+      typeof data.compactFrames === 'object' &&
+      data.compactFrames !== null &&
+      !Array.isArray(data.compactFrames)
+    ) {
+      const cf = data.compactFrames as Record<string, unknown>;
+      for (const key of ['deltas', 'd'] as const) {
+        const arr = cf[key];
+        if (Array.isArray(arr) && arr.length > REPLAY_MAX_FRAMES) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.too_big,
+            maximum: REPLAY_MAX_FRAMES,
+            type: 'array',
+            inclusive: true,
+            path: ['compactFrames', key],
+            message: `Array must contain at most ${REPLAY_MAX_FRAMES} element(s)`,
+          });
+        }
+      }
+    }
+  });
+
+export const cloudReplayUploadSchema = z
+  .unknown()
+  .refine((val) => !hasDangerousObjectKeys(val), 'payload contains forbidden keys')
+  .pipe(cloudReplayBodySchema);
 
 export type CloudReplayUpload = z.infer<typeof cloudReplayUploadSchema>;
 
 export interface CloudReplayCreateResponse {
   id: string;
   createdAt: number;
+  /** One-time URL-safe deletion token returned on `201` creation when supported by D1. */
+  deleteToken?: string;
 }
+
+export interface CloudReplayDeleteResponse {
+  ok: true;
+  id: string;
+  deleted: true;
+}
+
+export const cloudReplayDeleteResponseSchema = z.object({
+  ok: z.literal(true),
+  id: z.string().regex(REPLAY_ID_RE),
+  deleted: z.literal(true),
+});
 
 export interface CloudReplayResponse {
   id: string;
@@ -715,17 +1073,65 @@ export interface CloudReplayResponse {
   payload: Omit<CloudReplayUpload, 'title'>;
 }
 
+/** Lightweight metadata response served by `GET /replays/:id/meta` without full frame payloads. */
+export interface CloudReplayMetaResponse {
+  ok: true;
+  id: string;
+  title: string | null;
+  createdAt: number;
+  views: number;
+  encoding: ReplayEncoding;
+  byteLength: number;
+  summary: CloudReplaySummary | null;
+}
+
+export const cloudReplayMetaResponseSchema = z.object({
+  ok: z.literal(true),
+  id: z.string().regex(REPLAY_ID_RE),
+  title: z.string().nullable(),
+  createdAt: z.number().int().min(0),
+  views: z.number().int().min(0),
+  encoding: replayEncodingSchema,
+  byteLength: z.number().int().min(0),
+  summary: cloudReplaySummarySchema.nullable(),
+});
+
 export interface CloudReplayListItem {
   id: string;
   createdAt: number;
   title: string | null;
   views: number;
   sizeBytes: number;
+  /** Optional lightweight metadata extracted from the replay envelope. */
+  handsCount?: number | null;
+  maxFaan?: number | null;
+  mode?: ReplayMode | null;
 }
+
+export const cloudReplayListItemSchema = z.object({
+  id: z.string().regex(REPLAY_ID_RE),
+  createdAt: z.number().int().min(0),
+  title: z.string().nullable(),
+  views: z.number().int().min(0),
+  sizeBytes: z.number().int().min(0),
+  handsCount: z.number().int().min(0).nullable().optional(),
+  maxFaan: z.number().int().min(0).nullable().optional(),
+  mode: replayModeSchema.nullable().optional(),
+});
 
 export interface CloudReplayListResponse {
   replays: CloudReplayListItem[];
+  /** Total matching replays across all pages for the active filter set. */
+  totalCount?: number;
+  /** True when additional replays exist past `offset + replays.length`. */
+  hasMore?: boolean;
 }
+
+export const cloudReplayListResponseSchema = z.object({
+  replays: z.array(cloudReplayListItemSchema),
+  totalCount: z.number().int().min(0).optional(),
+  hasMore: z.boolean().optional(),
+});
 
 /** Match codes: 5 chars from a confusion-resistant alphabet (no 0/O/1/I/L). */
 export const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -741,6 +1147,15 @@ export function generateMatchCode(rand: () => number = Math.random): string {
 export function isValidMatchCode(code: string): boolean {
   if (code.length !== 5) return false;
   return [...code].every((c) => CODE_ALPHABET.includes(c));
+}
+
+/**
+ * Trim and uppercase a candidate match code, returning the canonical 5-char
+ * code if valid or `null` otherwise.
+ */
+export function normalizeMatchCode(raw: string): string | null {
+  const normalized = raw.trim().toUpperCase();
+  return isValidMatchCode(normalized) ? normalized : null;
 }
 
 /**

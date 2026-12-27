@@ -5,12 +5,16 @@ import {
   PORTRAIT_RIVER_SCALE,
   PORTRAIT_STRIP_H,
   type ViewportClass,
+  type WideRow,
   cameraFor,
   classifyViewport,
   heldHandFrameFor,
   heldHandTopPx,
+  ownRowGap,
   portraitMetrics,
   projectPreset,
+  rowOverhangFeltFor,
+  sideSeamFeltFor,
 } from '../table/cameraPresets';
 import {
   FAR_SEAT_OUT,
@@ -20,10 +24,13 @@ import {
   MELD_Z,
   RAIL_H,
   RAIL_WIDTH,
+  SIDE_MELD_GAP_BEHIND,
   SIDE_MELD_SCALE_PORTRAIT,
   SIDE_SEAT_OUT_DESKTOP,
   SIDE_SEAT_OUT_LOW,
   SIDE_SEAT_OUT_PORTRAIT,
+  SIDE_WALL_IN_LOW,
+  rowTuningFor,
   seatAnchor,
 } from '../table/layout';
 import { TILE_D, TILE_H } from '../tiles/dimensions';
@@ -46,6 +53,8 @@ export interface Insets {
 
 export interface ReplayChrome {
   cls: ViewportClass;
+  /** Phones, tablets and small windows: no width for full-size controls and badges. */
+  dense: boolean;
   /** Side / top padding, CSS px (12 on phones, 24 on desktop). */
   pad: number;
   /** Top edge of the chrome row (device inset included). */
@@ -65,6 +74,8 @@ export interface ReplayChrome {
   /** Landscape / desktop footer row height and bottom offset. */
   footerH: number;
   footerBottom: number;
+  /** Desktop: the timeline has a row of its own above the controls (a tablet held upright). */
+  footerTwoRows: boolean;
   /**
    * Width the root fullscreen prompt reserves at the top-right on
    * landscape phones (web): the chrome row stops short of it.
@@ -81,6 +92,12 @@ export const REPLAY_FOOTER_PAD_LANDSCAPE = 5;
 /** Desktop footer: the scrubber panel over the near rail's void band. */
 export const REPLAY_FOOTER_H_DESKTOP = 64;
 export const REPLAY_FOOTER_PAD_DESKTOP = 12;
+/** The same in a window too low for that panel: the hand's tiles end 69 px above the bottom at 600. */
+export const REPLAY_FOOTER_H_LOW = 48;
+export const REPLAY_FOOTER_PAD_LOW = 8;
+const LOW_WINDOW = 740;
+/** Two rows of controls, where the window is narrow and leaves 100 px and more under the hand. */
+export const REPLAY_FOOTER_H_TWO_ROWS = 86;
 /** Root `FullscreenPrompt` pill + margin on landscape phones. */
 export const FULLSCREEN_RESERVE = 124 + 8 + 12;
 
@@ -92,8 +109,19 @@ export function replayChromeFor(width: number, height: number, insets: Insets): 
   const chromeH = landscape ? REPLAY_CHROME_H_LANDSCAPE : REPLAY_CHROME_H;
   const chromeTop = (landscape ? 8 : pad) + insets.top;
   const m = portraitMetrics(height);
+  const dense = compact || width < 1180;
+  const footerTwoRows = !compact && width < 1000 && height >= 900;
+  const low = height < LOW_WINDOW;
+  const [footerH, footerPad] = landscape
+    ? [REPLAY_FOOTER_H_LANDSCAPE, REPLAY_FOOTER_PAD_LANDSCAPE]
+    : footerTwoRows
+      ? [REPLAY_FOOTER_H_TWO_ROWS, REPLAY_FOOTER_PAD_DESKTOP]
+      : low
+        ? [REPLAY_FOOTER_H_LOW, REPLAY_FOOTER_PAD_LOW]
+        : [REPLAY_FOOTER_H_DESKTOP, REPLAY_FOOTER_PAD_DESKTOP];
   return {
     cls,
+    dense,
     pad,
     chromeTop,
     chromeH,
@@ -101,16 +129,24 @@ export function replayChromeFor(width: number, height: number, insets: Insets): 
     stripH: PORTRAIT_STRIP_H,
     dockH: REPLAY_CHROME_H + m.trayGap + m.trayH,
     dockBottom: pad + insets.bottom,
-    footerH: landscape ? REPLAY_FOOTER_H_LANDSCAPE : REPLAY_FOOTER_H_DESKTOP,
-    footerBottom:
-      (landscape ? REPLAY_FOOTER_PAD_LANDSCAPE : REPLAY_FOOTER_PAD_DESKTOP) + insets.bottom,
+    footerH,
+    footerBottom: footerPad + insets.bottom,
+    footerTwoRows,
     fullscreenReserve: landscape ? FULLSCREEN_RESERVE : 0,
   };
 }
 
-/** The match's camera for the viewport (portrait fits the HUD band). */
-export function replayCameraFor(width: number, height: number, topInset: number): CameraPreset {
-  return cameraFor(width, height, topInset);
+/**
+ * The match's camera for the viewport (portrait fits the HUD band; the wide
+ * ones keep `row`, the point-of-view seat's tiles, on screen).
+ */
+export function replayCameraFor(
+  width: number,
+  height: number,
+  topInset: number,
+  row?: WideRow,
+): CameraPreset {
+  return cameraFor(width, height, topInset, row);
 }
 
 /** Portrait: the near-camera frame the POV seat's hand is held in; null elsewhere. */
@@ -123,6 +159,12 @@ export function replayHeldFrameFor(
   return heldHandFrameFor(replayCameraFor(width, height, topInset), width, height);
 }
 
+export interface ReplaySyncView {
+  preset: CameraPreset;
+  width: number;
+  height: number;
+}
+
 /**
  * Per-viewport `TableScene.sync` tuning, identical to the match shell's
  * so a replayed table composes exactly like the live one.
@@ -130,6 +172,7 @@ export function replayHeldFrameFor(
 export function replaySyncTuning(
   cls: ViewportClass,
   held: boolean,
+  view?: ReplaySyncView,
 ): Pick<
   SyncInput,
   | 'riverScale'
@@ -138,11 +181,19 @@ export function replaySyncTuning(
   | 'farSeatOut'
   | 'farMeldsOnRail'
   | 'sideMeldsNear'
+  | 'rows'
+  | 'sideWallIn'
+  | 'leftMeldGap'
+  | 'sideSeamCamera'
+  | 'sideSeamFelt'
   | 'sideMeldScale'
   | 'ownMeldsStanding'
 > {
   const landscape = cls === 'phone-landscape';
   const compact = cls !== 'desktop';
+  // `sideWallIn` pulls the left wall's tip inward and shifts `rowLeftLimit`,
+  // which pairs with a camera fitted to `matchRowFor` (`view` provided).
+  const sideWallIn = landscape && view ? SIDE_WALL_IN_LOW : 0;
   return {
     riverScale: held ? PORTRAIT_RIVER_SCALE : 1,
     nearWallDim: landscape ? 0.85 : 1,
@@ -154,6 +205,23 @@ export function replaySyncTuning(
     farSeatOut: FAR_SEAT_OUT,
     farMeldsOnRail: landscape,
     sideMeldsNear: true,
+    rows: view
+      ? {
+          ...rowTuningFor(
+            view.preset.position,
+            rowOverhangFeltFor(view.preset, view.width, view.height),
+            sideWallIn,
+          ),
+          ownOverhangGap: ownRowGap(cls),
+        }
+      : undefined,
+    sideWallIn,
+    leftMeldGap: landscape ? SIDE_MELD_GAP_BEHIND : undefined,
+    sideSeamCamera: compact && !landscape && view ? view.preset.position : undefined,
+    sideSeamFelt:
+      compact && !landscape && view
+        ? sideSeamFeltFor(view.preset, view.width, view.height)
+        : undefined,
     sideMeldScale: held ? SIDE_MELD_SCALE_PORTRAIT : 1,
     ownMeldsStanding: true,
   };
@@ -167,6 +235,7 @@ export interface BadgeSlot {
   bottom?: number;
   /** Centre the badge horizontally on this x (overrides left / right). */
   centerX?: number;
+  maxWidth?: number;
 }
 
 /** Glass seat badge height, CSS px (single-line dense badge). */
@@ -175,6 +244,9 @@ export const REPLAY_BADGE_H = 34;
 export const DESKTOP_BADGE_GAP = 14;
 /** World z the side docks key off: the rack slice level with the badge's height band on the pitched view. */
 export const SIDE_KEY_Z = 3;
+/** A side badge at its usual widest (short name, dealer chip, two-digit score), CSS px. */
+const SIDE_BADGE_W = 200;
+const SIDE_BADGE_W_DENSE = 160;
 
 /** Outermost |x| a side seat's tiles reach on the desktop preset (flat meld / revealed tile edge). */
 export function sideOuterExtent(): number {
@@ -185,7 +257,9 @@ export function sideOuterExtent(): number {
  * Desktop seat badges are placed off the table's projected landmarks
  * (the match projects the seats' world anchors): the far seat's badge
  * centred above the far rail, the side seats' badges outboard of their
- * racks at the racks' mid-height, the near seat's in the footer. Pure —
+ * racks at the racks' mid-height, the near seat's in the footer. Where the
+ * table leaves no room beside it (tablets), the side badges go to the
+ * corners under the chrome row. Pure —
  * a function of the preset + viewport, exact once the rig has settled
  * (the replay snaps its camera, so immediately).
  */
@@ -215,6 +289,14 @@ export function desktopBadgeSlots(
     chrome.chromeTop + chrome.chromeH + 8,
     Math.round(farRailTop.y - DESKTOP_BADGE_GAP - REPLAY_BADGE_H),
   );
+  // Standing tiles reach the furthest out: measured on them, a badge keeps its place all replay long.
+  const room = projectPreset(preset, width, height, [-outer, TILE_H, SIDE_KEY_Z]).x;
+  if (room - DESKTOP_BADGE_GAP < (chrome.dense ? SIDE_BADGE_W_DENSE : SIDE_BADGE_W))
+    return {
+      top: { centerX: Math.round(far.x), top: farTop },
+      left: { left: chrome.pad, top: chrome.stripTop },
+      right: { right: chrome.pad, top: chrome.stripTop },
+    };
   return {
     top: { centerX: Math.round(far.x), top: farTop },
     left: {
@@ -228,19 +310,39 @@ export function desktopBadgeSlots(
   };
 }
 
+/** The status pill at its widest ("HAND 12 | 100 / 173"), CSS px. */
+const LANDSCAPE_STATUS_W = 178;
+/** `ReplaySeatBadge`'s own limit when dense. */
+const LANDSCAPE_BADGE_MAX_W = 150;
+
 /**
  * Landscape seat badges pin like the match's: the far badge shares the
  * chrome row at the top centre (the far wall's top edge sits just under
  * the row), the side badges tuck into the top corners under the chrome
- * — the right one below the root fullscreen prompt.
+ * — the right one below the root fullscreen prompt. Below ≈ 800 px of
+ * width the row's four buttons reach past the centre, so the far badge
+ * steps left between them and the status pill.
  */
 export function landscapeBadgeSlots(
   width: number,
   chrome: ReplayChrome,
   insets: Insets,
 ): { top: BadgeSlot; left: BadgeSlot; right: BadgeSlot } {
+  const from = chrome.pad + insets.left + LANDSCAPE_STATUS_W + 8;
+  const to =
+    width -
+    (chrome.pad + insets.right + chrome.fullscreenReserve) -
+    (4 * chrome.chromeH + 3 * 8) -
+    8;
+  const centerX = Math.round(
+    Math.min(width / 2, Math.max((from + to) / 2, to - LANDSCAPE_BADGE_MAX_W / 2)),
+  );
   return {
-    top: { centerX: Math.round(width / 2), top: chrome.chromeTop + 2 },
+    top: {
+      centerX,
+      top: chrome.chromeTop + 2,
+      maxWidth: 2 * Math.min(centerX - from, to - centerX),
+    },
     left: { left: chrome.pad + insets.left, top: chrome.chromeTop + chrome.chromeH + 14 },
     right: { right: chrome.pad + insets.right, top: chrome.chromeTop + 76 },
   };

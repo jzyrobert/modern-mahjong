@@ -62,6 +62,19 @@ jobs:
 
       - uses: ./.github/actions/setup
 
+      # Only what Gradle downloads: the rest of ~/.gradle/caches is build
+      # output, too big for the repository's cache quota. Must run before
+      # app.json gets its per-commit version, or every commit would save a
+      # new entry. android-lifecycle-smoke.yml shares the key.
+      - name: Cache Gradle downloads
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'apps/client/app.json', 'apps/client/modules/*/android/build.gradle') }}
+          restore-keys: gradle-${{ runner.os }}-
+
       - name: 📦 Install EAS CLI
         run: npm install -g eas-cli@28.3.1
 
@@ -148,7 +161,7 @@ jobs:
         working-directory: apps/client
         run: |
           export NODE_OPTIONS="--openssl-legacy-provider --max_old_space_size=4096"
-          eas build --platform android --profile production-apk --local --non-interactive --output=./app-prod.apk
+          bash scripts/eas-local-build.sh production-apk ./app-prod.apk
         env:
           NODE_ENV: production
 
@@ -198,4 +211,16 @@ jobs:
             ```
           files: apps/client/modern-mahjong-v${{ steps.version.outputs.version_name }}.apk
           fail_on_unmatched_files: true
-          make_latest: true
+          make_latest: false
+
+      # Builds of consecutive commits overlap and can finish out of order,
+      # so the label goes to the highest version, not to the last to finish.
+      - name: 🏷️ Mark the newest version as Latest
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ steps.version.outputs.version_name }}
+        run: |
+          releases=$(gh release list --json tagName --jq '.[].tagName')
+          newest=$(printf '%s\n' "$TAG" "$releases" | sort -V | tail -1)
+          gh release edit "$newest" --latest

@@ -1,4 +1,6 @@
 import type { Seat } from '@mahjong/game-logic';
+import { useEffect, useState } from 'react';
+import { Platform } from 'react-native';
 import { useGame } from '../../state/game';
 import { resolveRenderer } from '../../three/renderer';
 import { GameLog } from './GameLog';
@@ -7,7 +9,9 @@ import { MenuSidePanel } from './MenuSidePanel';
 import { PlayersSheet } from './PlayersSheet';
 import { ScoringRulesSheet } from './ScoringRulesSheet';
 import { SettingsPanel } from './SettingsPanel';
+import { ShortcutsModal } from './ShortcutsModal';
 import { TileReferenceSheet } from './TileReferenceSheet';
+import { matchShortcutAction } from './keyboardShortcuts';
 import type { SheetTheme } from './sheetTheme';
 
 interface MatchModalsProps {
@@ -75,8 +79,39 @@ export function MatchModals({
   const resolvedTheme: SheetTheme =
     theme ?? (resolveRenderer(rendererChoice) === '3d' ? 'glass' : 'paper');
   const MenuComponent = menuVariant === 'sidePanel' ? MenuSidePanel : MenuSheet;
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+
+  // Web hotkey: `?` toggles the keyboard-shortcuts dialog (ignored while
+  // typing in any input/textarea/contentEditable or repeating). Rendered last
+  // so it opens in front of other match sheets and Escape pops it first.
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (matchShortcutAction(e) === 'toggle-shortcuts') {
+        if (e.repeat) return;
+        e.preventDefault();
+        setShortcutsOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   return (
     <>
+      {/* First, because later siblings open in front of it. */}
+      <MenuComponent
+        open={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenLog={() => setLogOpen(true)}
+        onOpenReference={() => setReferenceOpen(true)}
+        onOpenScoring={() => setScoringOpen(true)}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
+        onLeave={onLeave}
+        onSendChat={onSendChat}
+        theme={resolvedTheme}
+      />
       <SettingsPanel open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <GameLog
         open={logOpen}
@@ -100,17 +135,7 @@ export function MatchModals({
         mySeat={mySeat}
         theme={resolvedTheme}
       />
-      <MenuComponent
-        open={menuOpen}
-        onClose={() => setMenuOpen(false)}
-        onOpenSettings={() => setSettingsOpen(true)}
-        onOpenLog={() => setLogOpen(true)}
-        onOpenReference={() => setReferenceOpen(true)}
-        onOpenScoring={() => setScoringOpen(true)}
-        onLeave={onLeave}
-        onSendChat={onSendChat}
-        theme={resolvedTheme}
-      />
+      <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
     </>
   );
 }

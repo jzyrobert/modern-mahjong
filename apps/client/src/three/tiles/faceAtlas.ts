@@ -1,5 +1,6 @@
 import { HONORS, type Tile, tileId } from '@mahjong/game-logic';
 import { CanvasTexture, LinearMipmapLinearFilter, SRGBColorSpace, type Texture } from 'three';
+import { CORNER_TONE_HEX, tileCornerIndexForCell } from '../../ui/tileAssist';
 
 /**
  * 136-tile face atlas drawn on a canvas at mount. 34 distinct faces +
@@ -67,7 +68,7 @@ export interface AtlasResult {
   scale: number;
 }
 
-const cache = new Map<number, AtlasResult>();
+const cache = new Map<string, AtlasResult>();
 
 export interface AtlasOptions {
   backColor?: string | undefined;
@@ -75,11 +76,15 @@ export interface AtlasOptions {
   scale?: number | undefined;
   /** Anisotropic filtering level for the texture. */
   anisotropy?: number | undefined;
+  /** High-contrast ivory + Western corner index (`1M`–`9S`, `E/S/W/N`, `C/F/B`). */
+  tileAssist?: boolean | undefined;
 }
 
 export function buildFaceAtlas(opts: AtlasOptions = {}): AtlasResult {
   const scale = Math.min(1.25, Math.max(0.5, opts.scale ?? 1));
-  const hit = cache.get(scale);
+  const tileAssist = opts.tileAssist === true;
+  const cacheKey = `${scale}:${tileAssist ? 1 : 0}`;
+  const hit = cache.get(cacheKey);
   if (hit) {
     if (opts.anisotropy && opts.anisotropy > hit.texture.anisotropy) {
       hit.texture.anisotropy = opts.anisotropy;
@@ -100,7 +105,7 @@ export function buildFaceAtlas(opts: AtlasOptions = {}): AtlasResult {
     ctx.save();
     ctx.translate(col * cw, row * ch);
     ctx.scale(scale, scale);
-    drawFaceCell(ctx, cell);
+    drawFaceCell(ctx, cell, tileAssist);
     ctx.restore();
   }
   // Back cell — a neutral placeholder. The tile material swaps in the
@@ -121,8 +126,16 @@ export function buildFaceAtlas(opts: AtlasOptions = {}): AtlasResult {
   texture.minFilter = LinearMipmapLinearFilter;
   texture.anisotropy = opts.anisotropy ?? 4;
   const result = { texture, canvas, scale };
-  cache.set(scale, result);
+  cache.set(cacheKey, result);
   return result;
+}
+
+/** Clear cached face atlas textures (e.g. on disposal or tests). */
+export function invalidateFaceAtlas(): void {
+  for (const entry of cache.values()) {
+    entry.texture.dispose();
+  }
+  cache.clear();
 }
 
 /**
@@ -130,10 +143,15 @@ export function buildFaceAtlas(opts: AtlasOptions = {}): AtlasResult {
  * caller applies any raster scale). Exported so the debug tile-sheet
  * and unit tests can rasterise a single cell.
  */
-export function drawFaceCell(ctx: CanvasRenderingContext2D, cell: number): void {
+export function drawFaceCell(
+  ctx: CanvasRenderingContext2D,
+  cell: number,
+  tileAssist = false,
+): void {
   // Ivory face with a faint warm vignette so the printed face reads as
-  // an inlaid slab against the body colour in `materials.ts`.
-  ctx.fillStyle = IVORY;
+  // an inlaid slab against the body colour in `materials.ts`. High-contrast
+  // assist brightens the face ground and adds a crisp inner border + corner index.
+  ctx.fillStyle = tileAssist ? '#fdfbf5' : IVORY;
   ctx.fillRect(0, 0, CELL_W, CELL_H);
   const vg = ctx.createRadialGradient(
     CELL_W / 2,
@@ -144,9 +162,14 @@ export function drawFaceCell(ctx: CanvasRenderingContext2D, cell: number): void 
     CELL_W * 0.95,
   );
   vg.addColorStop(0, 'rgba(0,0,0,0)');
-  vg.addColorStop(1, 'rgba(85,68,42,0.09)');
+  vg.addColorStop(1, tileAssist ? 'rgba(30,25,18,0.05)' : 'rgba(85,68,42,0.09)');
   ctx.fillStyle = vg;
   ctx.fillRect(0, 0, CELL_W, CELL_H);
+  if (tileAssist) {
+    ctx.strokeStyle = 'rgba(30,25,18,0.22)';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(8, 8, CELL_W - 16, CELL_H - 16);
+  }
 
   // Map the 36×50 reference space onto the cell.
   const s = CELL_W / W;
@@ -165,6 +188,33 @@ export function drawFaceCell(ctx: CanvasRenderingContext2D, cell: number): void 
     drawHonor(ctx, honor);
   }
   ctx.restore();
+
+  if (tileAssist) {
+    const corner = tileCornerIndexForCell(cell);
+    if (corner) {
+      ctx.save();
+      ctx.font = '800 40px system-ui, -apple-system, sans-serif';
+      const label = corner.text;
+      const metrics = ctx.measureText(label);
+      const padX = 10;
+      const boxW = Math.max(46, Math.ceil(metrics.width) + padX * 2);
+      const boxH = 50;
+      const bx = 14;
+      const by = 14;
+      ctx.fillStyle = 'rgba(253, 251, 245, 0.94)';
+      ctx.strokeStyle = 'rgba(30, 25, 18, 0.25)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, boxW, boxH, 10);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = CORNER_TONE_HEX[corner.tone];
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, bx + boxW / 2, by + boxH / 2 + 2);
+      ctx.restore();
+    }
+  }
 }
 
 function text(

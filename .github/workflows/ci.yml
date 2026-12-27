@@ -6,9 +6,13 @@ on:
   pull_request:
   workflow_dispatch:
 
+# A new push to a pull request replaces the older run. Runs on main queue
+# instead, so the one in progress always finishes. GitHub keeps only the
+# newest waiting run; `changes` below makes that run answer for the
+# commits it replaced.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   # OpenSSL legacy provider keeps Node 20 + older crypto-using build
@@ -17,35 +21,56 @@ env:
 
 jobs:
   # Path-filter gate: emits flags for what changed so downstream jobs
-  # can `if:`-skip when their inputs didn't move. A skipped required
-  # status check still counts as success for branch protection, so
-  # docs-only PRs (CLAUDE.md, TODO.md, README, *.md, docs/**, .github
-  # screenshots, etc.) finish CI in ~10s with every heavyweight job
-  # marked "skipped".
+  # can `if:`-skip when their inputs didn't move. Docs-only PRs
+  # (CLAUDE.md, TODO.md, README, *.md, docs/**, etc.) skip every
+  # heavyweight job.
   #
   # `code` — anything that should re-run typecheck / lint / unit tests.
   # `client` — narrower subset that should additionally re-run the
   #            Playwright suite and Lighthouse. Server-only changes
   #            (apps/server/**) trip `code` but not `client`.
+  # `docs` — docs changed and `code` didn't.
+  # `deploy` — anything that can change what production serves.
   #
-  # Always-include paths in both filters: `ci.yml` itself, the shared
-  # `setup` composite action, and `pnpm-lock.yaml` — any of those moving
-  # means the CI environment / dep graph changed and the full pipeline
-  # has to run.
+  # Always-include paths in `code` and `client`: `ci.yml` itself, the
+  # shared `setup` composite action, and `pnpm-lock.yaml` — any of those
+  # moving means the CI environment / dep graph changed and the full
+  # pipeline has to run.
   changes:
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
     outputs:
       code: ${{ steps.filter.outputs.code }}
       client: ${{ steps.filter.outputs.client }}
+      docs: ${{ steps.filter.outputs.docs == 'true' && steps.filter.outputs.code != 'true' }}
+      deploy: ${{ steps.filter.outputs.deploy }}
     steps:
       - uses: actions/checkout@v7
+
+      # Not the previous push: a docs commit on top of a red or replaced one
+      # would then skip that commit's tests, turn main green and leave it
+      # undeployed.
+      - name: Find the last commit on main that passed
+        id: green
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty')
+          echo "Comparing with ${sha:-the previous push}"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
       - uses: dorny/paths-filter@v4
         id: filter
         with:
+          base: ${{ steps.green.outputs.sha }}
+          predicate-quantifier: some-with-excludes
           filters: |
             code:
-              - '.github/workflows/ci.yml'
-              - '.github/actions/setup/**'
+              - '.github/**'
               - 'apps/**'
               - 'packages/**'
               - 'pnpm-lock.yaml'
@@ -66,6 +91,37 @@ jobs:
               - 'pnpm-workspace.yaml'
               - 'tsconfig*.json'
               - 'biome.json'
+            docs:
+              - '*.md'
+              - 'docs/**'
+            deploy:
+              - '**'
+              - '!**/*.md'
+              - '!LICENSE'
+              - '!docs/**'
+              - '!.github/screenshots/**'
+              - '!.github/dependabot.yml'
+              - '!.github/workflows/preview.yml'
+              - '!.github/workflows/react-native-cicd.yml'
+              - '!.github/workflows/android-lifecycle-smoke.yml'
+              - '!apps/client/e2e/**'
+
+  # The two `test` checks that a docs change can break.
+  docs:
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+
+      - name: Check doc links
+        run: pnpm --filter @mahjong/client exec vitest run src/docs-links.test.ts
+
+      - name: Check state diagram is up to date
+        run: |
+          pnpm --filter @mahjong/game-logic diagram
+          git diff --exit-code docs/state-diagram.md
 
   test:
     runs-on: ubuntu-latest
@@ -95,21 +151,28 @@ jobs:
           pnpm --filter @mahjong/game-logic diagram
           git diff --exit-code docs/state-diagram.md
 
+  # GitHub counts a skipped required check as passed, so this job must
+  # fail, not skip, when `test` didn't pass. Only the path filter may
+  # skip it.
   build-server:
     runs-on: ubuntu-latest
     needs: [changes, test]
-    if: needs.changes.outputs.code == 'true'
+    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.code == 'true')
     steps:
+      - name: Require the test job
+        if: needs.test.result != 'success'
+        run: |
+          echo "::error::test ended as '${{ needs.test.result }}'"
+          exit 1
+
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
 
       - name: Dry-run server bundle
         run: pnpm --filter @mahjong/server build
 
-  # Per-shard runner for the Playwright suite. `e2e` below depends on
-  # this matrix and exists purely as a sync point so the "e2e" status
-  # check name stays stable for branch protection. The matrix expands
-  # to "e2e-shard (1)" / "(2)" / ... etc. Each shard runs a named
+  # Per-shard runner for the Playwright suite. The matrix expands to
+  # "e2e-shard (1)" / "(2)" / ... etc. Each shard runs a named
   # Playwright project (`shard-N`) defined in `playwright.config.ts`
   # with an explicit per-shard `testMatch` list — hand-balanced so
   # the wall-clock per shard stays within ~30 % of the median.
@@ -162,19 +225,7 @@ jobs:
         with:
           name: playwright-report-shard-${{ matrix.shard }}
           path: apps/client/playwright-report/
-          if-no-files-found: ignore
           retention-days: 7
-
-  # Aggregator: succeeds iff every shard succeeded. Lets branch
-  # protection keep requiring a single check named "e2e" without
-  # having to enumerate every matrix leg. Skips along with the matrix
-  # when the path-filter says no client paths moved.
-  e2e:
-    runs-on: ubuntu-latest
-    needs: [changes, e2e-shard]
-    if: needs.changes.outputs.client == 'true'
-    steps:
-      - run: 'echo "All e2e shards passed"'
 
   lighthouse:
     runs-on: ubuntu-latest
@@ -201,3 +252,40 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7
+
+  # The one check to require in the branch ruleset. It always runs, so it
+  # can't pass by being skipped, and it accepts a skipped job only when the
+  # path filter asked for the skip.
+  ci-ok:
+    runs-on: ubuntu-latest
+    needs: [changes, docs, test, build-server, e2e-shard, lighthouse]
+    if: always()
+    steps:
+      - name: Check every job
+        run: |
+          check() { # <job> <did the path filter want it> <result>
+            expected=skipped
+            if [ "$2" = true ]; then expected=success; fi
+            echo "$1: $3"
+            if [ "$3" != "$expected" ]; then
+              echo "::error::$1 ended as '$3', expected '$expected'"
+              failed=1
+            fi
+          }
+          check changes true '${{ needs.changes.result }}'
+          check docs '${{ needs.changes.outputs.docs }}' '${{ needs.docs.result }}'
+          check test '${{ needs.changes.outputs.code }}' '${{ needs.test.result }}'
+          check build-server '${{ needs.changes.outputs.code }}' '${{ needs.build-server.result }}'
+          check e2e-shard '${{ needs.changes.outputs.client }}' '${{ needs.e2e-shard.result }}'
+          check lighthouse '${{ needs.changes.outputs.client }}' '${{ needs.lighthouse.result }}'
+          exit "${failed:-0}"
+
+  # The explicit `!cancelled()` matters: without a status function, GitHub
+  # also skips this job whenever the path filter skipped any earlier one.
+  deploy:
+    needs: [changes, ci-ok]
+    if: >-
+      !cancelled() && github.event_name == 'push' &&
+      needs.ci-ok.result == 'success' && needs.changes.outputs.deploy == 'true'
+    uses: ./.github/workflows/deploy.yml
+    secrets: inherit

@@ -11,7 +11,7 @@ import {
 } from 'react';
 import { useSyncExternalStore } from 'react';
 import { Platform, type StyleProp, View, type ViewStyle } from 'react-native';
-import { LESSONS, useTutorial } from '../../state/tutorial';
+import { activeStepOf, useTutorial } from '../../state/tutorial';
 import { TARGET_ATTR } from './chromeRects';
 import type { TutorialTargetId } from './types';
 
@@ -241,6 +241,12 @@ export function TutorialTarget({ id, children, enabled = true, style }: Tutorial
   // registry after the unmount has already cleared the entry —
   // which would re-paint the halo at a dead location.
   const cancelledRef = useRef(false);
+  // Monotonic counter bumped on cleanup so an in-flight async
+  // `measureInWindow` / rAF from a previous effect generation (e.g.
+  // before an `id`, `api`, or `enabled` change or StrictMode remount)
+  // cannot write a stale rect once the next generation resets
+  // `cancelledRef.current = false`.
+  const generationRef = useRef(0);
 
   // True iff this target is the currently-active tutorial step's
   // target. When this flips true we kick off a settling re-measure
@@ -252,12 +258,7 @@ export function TutorialTarget({ id, children, enabled = true, style }: Tutorial
   // moving its frame inside its flex parent (and so without firing
   // onLayout on the wrapper). See PR #421 for the originating
   // `promote-gang` target.
-  const isActiveTarget = useTutorial((s) => {
-    if (!enabled || !s.active) return false;
-    const lesson = LESSONS[s.active.lessonId];
-    const step = lesson?.steps[s.active.stepIndex];
-    return step?.targetId === id;
-  });
+  const isActiveTarget = useTutorial((s) => enabled && activeStepOf(s)?.targetId === id);
 
   // Web: the View refs are DOM elements and `getBoundingClientRect` is
   // synchronous, so the rect lands in the registry inside the same
@@ -300,12 +301,13 @@ export function TutorialTarget({ id, children, enabled = true, style }: Tutorial
     // overlays) — subtracting the root y cancels that, leaving a
     // value in the same coord space `<TutorialOverlay>` paints in
     // (the overlay is mounted inside this same root).
+    const gen = generationRef.current;
     requestAnimationFrame(() => {
-      if (cancelledRef.current) return;
+      if (cancelledRef.current || gen !== generationRef.current) return;
       rootNode.measureInWindow((rootX, rootY) => {
-        if (cancelledRef.current) return;
+        if (cancelledRef.current || gen !== generationRef.current) return;
         ref.current?.measureInWindow((targetX, targetY, width, height) => {
-          if (cancelledRef.current) return;
+          if (cancelledRef.current || gen !== generationRef.current) return;
           api.set(id, {
             x: targetX - rootX,
             y: targetY - rootY,
@@ -376,18 +378,25 @@ export function TutorialTarget({ id, children, enabled = true, style }: Tutorial
     };
   }, [isActiveTarget, measureAndRegister]);
 
-  // Clear on unmount so a target that's torn down (e.g. mobile→desktop
-  // shell swap) doesn't leave a phantom rect in the registry. Targets
-  // re-register from the destination shell's tree on the next layout.
-  // Setting `cancelledRef.current` first ensures any in-flight rAF or
-  // async measureInWindow callback no-ops instead of clobbering the
-  // null clear we're about to write.
+  // Clear on unmount (or before `api` / `id` / `enabled` change) so a
+  // target that's torn down (e.g. mobile→desktop shell swap) doesn't
+  // leave a phantom rect in the registry. Targets re-register from the
+  // destination shell's tree on the next layout. Reset `cancelledRef`
+  // on effect entry and re-measure when enabled so React StrictMode
+  // double-mounts and `enabled` `false -> true` transitions don't
+  // permanently latch registration off. Setting `cancelledRef.current`
+  // and bumping `generationRef.current` on cleanup ensures any
+  // in-flight rAF or async measureInWindow callback no-ops instead of
+  // clobbering the null clear or resurrecting a stale rect.
   useEffect(() => {
+    cancelledRef.current = false;
+    if (enabled) measureAndRegister();
     return () => {
       cancelledRef.current = true;
+      generationRef.current++;
       if (enabled) api.set(id, null);
     };
-  }, [api, id, enabled]);
+  }, [api, id, enabled, measureAndRegister]);
 
   return (
     <View

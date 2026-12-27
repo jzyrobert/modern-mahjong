@@ -1,13 +1,14 @@
 import { describe, expect, test, vi } from 'vitest';
 import { type SizableRuntime, applyHostSize } from './sizing';
 
-function fakeRuntime(): SizableRuntime & { calls: string[] } {
+function fakeRuntime(awaitingFirstFrame = false): SizableRuntime & { calls: string[] } {
   const calls: string[] = [];
   let ratio = 1;
   return {
     calls,
     size: { width: 1, height: 1 },
     sizedOnce: false,
+    awaitingFirstFrame,
     minDpr: undefined,
     maxDpr: undefined,
     quality: { maxDpr: 2 },
@@ -96,5 +97,36 @@ describe('applyHostSize — the resize → redraw contract', () => {
     applyHostSize(rt, 300, 200, 1);
     applyHostSize(rt, 300, 250, 1);
     expect(render).toHaveBeenCalledTimes(1);
+  });
+
+  test('a resize before the first frame schedules a render instead of calling renderNow synchronously', () => {
+    const rt = fakeRuntime(true);
+    expect(applyHostSize(rt, 412, 700, 2)).toBe('first');
+    rt.calls.length = 0;
+
+    expect(applyHostSize(rt, 412, 800, 2)).toBe('resized');
+    expect(rt.calls).toEqual([
+      'dpr:2',
+      'size:412x800',
+      `aspect:${(412 / 800).toFixed(3)}`,
+      'resize:412x800',
+      'requestRender',
+    ]);
+    expect(rt.calls).not.toContain('renderNow');
+    expect(rt.size).toEqual({ width: 412, height: 800 });
+
+    // A DPR change before the first frame also waits for the loop.
+    rt.quality.maxDpr = 1.5;
+    rt.calls.length = 0;
+    expect(applyHostSize(rt, 412, 800, 2)).toBe('resized');
+    expect(rt.calls[0]).toBe('dpr:1.5');
+    expect(rt.calls.at(-1)).toBe('requestRender');
+    expect(rt.calls).not.toContain('renderNow');
+
+    // Once the first frame has presented, subsequent resizes redraw synchronously.
+    rt.awaitingFirstFrame = false;
+    rt.calls.length = 0;
+    expect(applyHostSize(rt, 412, 850, 2)).toBe('resized');
+    expect(rt.calls.at(-1)).toBe('renderNow');
   });
 });

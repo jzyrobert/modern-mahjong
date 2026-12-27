@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Text, View, useWindowDimensions } from 'react-native';
+import { useI18n } from '../i18n';
 import { startShuffle } from '../sound';
 import { useGame } from '../state/game';
 import { resolveRenderer } from '../three/renderer';
-import { useFadeInOut } from './animations';
+import { useFadeInOut, usePulse } from './animations';
+import { useReducedMotion } from './tutorial/useReducedMotion';
 
 const SHUFFLE_MS = 1700;
 const SPIN_COUNT = 12;
@@ -42,9 +44,8 @@ const RADIUS = 80;
  *     at the same moment.
  *
  * The outer fade-in / fade-out goes through the shared
- * `useFadeInOut` hook so the overlay snaps in / out when the user
- * has disabled animations via `useGame.settings.animations` (the
- * SHUFFLE_MS lifecycle still elapses so the engine's seed swap
+ * `useFadeInOut` hook so the overlay snaps in / out under reduced
+ * motion (the SHUFFLE_MS lifecycle still elapses so the engine's seed swap
  * lands cleanly either way).
  */
 export function ShuffleOverlay() {
@@ -53,10 +54,57 @@ export function ShuffleOverlay() {
   const setShuffling = useGame((s) => s.setShuffling);
   const rendererSetting = useGame((s) => s.settings.renderer);
   const lastSeed = useRef<number | undefined>(undefined);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stopSoundRef = useRef<(() => void) | null>(null);
+  const inShuffleRef = useRef(false);
+  const cycleRef = useRef(0);
   const [active, setActive] = useState(false);
   const { fade, fadeOut } = useFadeInOut({ visible: active, durationMs: 200 });
+  const fadeOutRef = useRef(fadeOut);
+  fadeOutRef.current = fadeOut;
+  const setShufflingRef = useRef(setShuffling);
+  setShufflingRef.current = setShuffling;
+  const { m } = useI18n();
+
+  const inPlay = seed !== undefined && phase !== 'waiting';
+
+  // Tear down any active shuffle timer, audio slice, and in-flight
+  // fade-out on unmount without keying the main lifecycle effect on
+  // `phase` or `fadeOut`.
+  useEffect(
+    () => () => {
+      cycleRef.current += 1;
+      if (timerRef.current !== null) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+      if (stopSoundRef.current !== null) {
+        stopSoundRef.current();
+        stopSoundRef.current = null;
+      }
+      if (inShuffleRef.current) {
+        inShuffleRef.current = false;
+        setShufflingRef.current(false);
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
+    const clearPending = () => {
+      cycleRef.current += 1;
+      if (timerRef.current !== null) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+      if (stopSoundRef.current !== null) {
+        // Fade the slice out early if cleared before its natural 2 s end
+        // (e.g. user left mid-shuffle or a new seed superseded it).
+        stopSoundRef.current();
+        stopSoundRef.current = null;
+      }
+    };
+
     // Reset the cached seed in two cases so a "fresh" first hand
     // never trips the shuffle:
     //   - `seed === undefined`: state was cleared (user left a
@@ -66,31 +114,34 @@ export function ShuffleOverlay() {
     //     is 0; without this gate, the lobby seed → first
     //     `startHand` seed transition would always trigger a
     //     shuffle on hand one of every match.
-    if (seed === undefined || phase === 'waiting') {
+    if (!inPlay) {
+      clearPending();
       lastSeed.current = undefined;
+      inShuffleRef.current = false;
+      setActive(false);
+      setShuffling(false);
       return;
     }
     if (lastSeed.current !== undefined && lastSeed.current !== seed) {
+      clearPending();
+      const cycle = cycleRef.current;
+      inShuffleRef.current = true;
       setActive(true);
       setShuffling(true);
-      const stopShuffleSound = startShuffle();
-      const timer = setTimeout(() => {
-        fadeOut(() => {
+      stopSoundRef.current = startShuffle();
+      timerRef.current = setTimeout(() => {
+        timerRef.current = null;
+        fadeOutRef.current(() => {
+          if (cycleRef.current !== cycle) return;
+          stopSoundRef.current = null;
+          inShuffleRef.current = false;
           setActive(false);
           setShuffling(false);
         });
       }, shuffleMs());
-      lastSeed.current = seed;
-      return () => {
-        clearTimeout(timer);
-        // Fade the slice out early if the overlay tears down before
-        // the natural 2 s end (e.g. the user navigated away mid-
-        // shuffle). No-op once the slice has already retired.
-        stopShuffleSound();
-      };
     }
     lastSeed.current = seed;
-  }, [seed, phase, setShuffling, fadeOut]);
+  }, [seed, inPlay, setShuffling]);
 
   if (!active) return null;
   // Picked per render (the same rule `DiceCeremony` uses) so a renderer
@@ -137,7 +188,7 @@ export function ShuffleOverlay() {
               letterSpacing: 0.6,
             }}
           >
-            Shuffling…
+            {`${m.shuffling}…`}
           </Text>
         </View>
       </View>
@@ -153,13 +204,13 @@ export function ShuffleOverlay() {
  * (desktop: between the status pill and the menu cluster; phone
  * portrait: under the seat strip; phone landscape: under the chrome
  * row), so the between-hand dice card over the centre never covers it.
- * The dot's pulse is skipped under reduced motion.
+ * The dot holds still under reduced motion.
  */
 function GlassShufflePill({ fade }: { fade: Animated.Value }) {
-  const animsEnabled = useGame((s) => s.settings.animations);
   const { width, height } = useWindowDimensions();
   const landscapePhone = width > height && height < 600;
   const portraitPhone = !landscapePhone && width < 768;
+  const { m, locale } = useI18n();
   // Portrait: over the seat-strip row (12 + 44 chrome + 8, less 6 so the
   // 40 px pill straddles the 34 px strip) — the same slot the claim
   // toast takes there: the band between the strip and the far rail is
@@ -172,31 +223,7 @@ function GlassShufflePill({ fade }: { fade: Animated.Value }) {
   const slot = landscapePhone
     ? { left: '50%' as const, marginLeft: 60, right: 140, alignItems: 'flex-start' as const }
     : { left: 0, right: 0, alignItems: 'center' as const };
-  const pulse = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    if (!animsEnabled) {
-      pulse.setValue(1);
-      return;
-    }
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulse, {
-          toValue: 1,
-          duration: 520,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.timing(pulse, {
-          toValue: 0,
-          duration: 520,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [animsEnabled, pulse]);
+  const pulse = usePulse({ durationMs: 520 });
   const dotOpacity = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.45, 1] });
   return (
     <Animated.View
@@ -236,7 +263,7 @@ function GlassShufflePill({ fade }: { fade: Animated.Value }) {
             color: '#d8a85a',
           }}
         >
-          洗牌
+          {locale === 'en' ? '洗牌' : m.shuffling}
         </Text>
         <Animated.View
           style={{
@@ -248,31 +275,33 @@ function GlassShufflePill({ fade }: { fade: Animated.Value }) {
             boxShadow: '0px 0px 10px rgba(216,168,90,0.9)',
           }}
         />
-        <Text
-          style={{
-            fontSize: 11,
-            fontWeight: '800',
-            letterSpacing: 2.2,
-            textTransform: 'uppercase',
-            color: 'rgba(255,255,255,0.92)',
-          }}
-        >
-          Shuffling
-        </Text>
+        {locale === 'en' ? (
+          <Text
+            style={{
+              fontSize: 11,
+              fontWeight: '800',
+              letterSpacing: 2.2,
+              textTransform: 'uppercase',
+              color: 'rgba(255,255,255,0.92)',
+            }}
+          >
+            {m.shuffling}
+          </Text>
+        ) : null}
       </View>
     </Animated.View>
   );
 }
 
 function SpinningTile({ index }: { index: number }) {
-  const animsEnabled = useGame((s) => s.settings.animations);
+  const reducedMotion = useReducedMotion();
   const angle = (index / SPIN_COUNT) * Math.PI * 2;
   const targetX = Math.cos(angle) * RADIUS;
   const targetY = Math.sin(angle) * RADIUS;
   const t = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    if (!animsEnabled) {
+    if (reducedMotion) {
       // Reduced-motion path — snap each token straight to its final
       // ring position. Visual still reads as "tiles fanned around the
       // wall" so the user knows shuffling is happening.
@@ -289,7 +318,7 @@ function SpinningTile({ index }: { index: number }) {
         useNativeDriver: true,
       }),
     ]).start();
-  }, [index, t, animsEnabled]);
+  }, [index, t, reducedMotion]);
 
   const tx = t.interpolate({ inputRange: [0, 1], outputRange: [0, targetX] });
   const ty = t.interpolate({ inputRange: [0, 1], outputRange: [0, targetY] });

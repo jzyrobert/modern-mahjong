@@ -13,14 +13,13 @@ function makeHeader(overrides: Partial<ReplayHeader>): ReplayHeader {
     durationMs: 60_000,
     handsPlayed: 2,
     engineVersion: '1',
-    localPlayerId: 'p0',
     localDisplayName: 'Alice',
     localSeat: 0,
     players: {
-      0: { playerId: 'p0', displayName: 'Alice', isBot: false },
-      1: { playerId: 'b1', displayName: 'Aiko', isBot: true },
-      2: { playerId: 'b2', displayName: 'Bao', isBot: true },
-      3: { playerId: 'b3', displayName: 'Dao', isBot: true },
+      0: { displayName: 'Alice', isBot: false },
+      1: { displayName: 'Aiko', isBot: true },
+      2: { displayName: 'Bao', isBot: true },
+      3: { displayName: 'Dao', isBot: true },
     },
     finalScoreboard: { 0: 6, 1: 0, 2: 0, 3: 0 },
     rules: DEFAULT_RULES,
@@ -41,10 +40,10 @@ describe('replay/filter', () => {
       matchCode: 'WXYZ9',
       joinKind: 'online',
       players: {
-        0: { playerId: 'p0', displayName: 'Alice', isBot: false },
-        1: { playerId: 'p1', displayName: 'Marcus', isBot: false },
-        2: { playerId: 'b2', displayName: 'Bao', isBot: true },
-        3: { playerId: 'b3', displayName: 'Dao', isBot: true },
+        0: { displayName: 'Alice', isBot: false },
+        1: { displayName: 'Marcus', isBot: false },
+        2: { displayName: 'Bao', isBot: true },
+        3: { displayName: 'Dao', isBot: true },
       },
       finalScoreboard: { 0: 2, 1: 10, 2: 0, 3: 0 },
     }),
@@ -76,5 +75,39 @@ describe('replay/filter', () => {
     expect(filterReplayHeaders(headers, 'all', 'abcd2').map((h) => h.id)).toEqual(['draw-lan']);
     expect(filterReplayHeaders(headers, 'all', 'ONLINE').map((h) => h.id)).toEqual(['loss-online']);
     expect(filterReplayHeaders(headers, 'wins', 'marcus')).toEqual([]);
+  });
+
+  test('saved filter excludes 0-hand aborted stubs even when they have a room code', () => {
+    const withStub: ReplayHeader[] = [
+      ...headers,
+      makeHeader({
+        id: 'aborted-solo',
+        matchCode: 'SOLO',
+        joinKind: 'solo',
+        handsPlayed: 0,
+        finalScoreboard: { 0: 0, 1: 0, 2: 0, 3: 0 },
+      }),
+      makeHeader({
+        id: 'aborted-online',
+        matchCode: 'ABRT1',
+        joinKind: 'online',
+        handsPlayed: 0,
+        finalScoreboard: { 0: 0, 1: 0, 2: 0, 3: 0 },
+      }),
+    ];
+
+    expect(filterReplayHeaders(withStub, 'all', '').map((h) => h.id)).toEqual([
+      'win-solo',
+      'loss-online',
+      'draw-lan',
+      'aborted-solo',
+      'aborted-online',
+    ]);
+    expect(filterReplayHeaders(withStub, 'saved', '').map((h) => h.id)).toEqual([
+      'win-solo',
+      'loss-online',
+      'draw-lan',
+    ]);
+    expect(filterReplayHeaders(withStub, 'saved', 'abrt1')).toEqual([]);
   });
 });

@@ -1,5 +1,11 @@
+import { shownSeatsByFrame } from '@mahjong/game-logic';
 import { describe, expect, test } from 'vitest';
-import { FIXTURE_MID_FRAME, buildReplayFixture, replayFixtureId } from './fixture';
+import {
+  FIXTURE_MID_FRAME,
+  buildReplayFixture,
+  replayFixtureId,
+  shouldRegisterReplayFixtureHatch,
+} from './fixture';
 import { computeVisibleSeqs } from './playback';
 import { listHeaders, loadRecord } from './storage';
 
@@ -32,6 +38,20 @@ describe('buildReplayFixture', () => {
     expect(JSON.stringify(a, strip)).toBe(JSON.stringify(b, strip));
   });
 
+  test('an online recording holds only the local hand until a hand is over', () => {
+    const table = buildReplayFixture({ seed: 5, hands: 2, localSeat: 1 });
+    const rec = buildReplayFixture({ seed: 5, hands: 2, localSeat: 1, online: true });
+    expect(rec.header.joinKind).toBe('online');
+    const shown = shownSeatsByFrame(rec.frames);
+    rec.frames.forEach(({ state }, i) => {
+      const inPlay = state.phase !== 'waiting' && state.phase !== 'resolved';
+      expect(shown[i]).toEqual(inPlay ? [1] : [0, 1, 2, 3]);
+      for (const seat of shown[i]!) {
+        expect(state.hands[seat]).toEqual(table.frames[i]!.state.hands[seat]);
+      }
+    });
+  });
+
   test('the mid-frame recipe constant lands on a busy table', () => {
     // `replay-player-mid` deep-links to `?frame=FIXTURE_MID_FRAME` (a
     // visible-frame cursor) and expects exposed melds and a well-filled
@@ -57,5 +77,41 @@ describe('buildReplayFixture', () => {
     expect(id).toBe(replayFixtureId(7));
     expect(listHeaders().some((h) => h.id === id)).toBe(true);
     expect(loadRecord(id)?.frames.length).toBeGreaterThan(10);
+  });
+
+  test('gates the test hatch to dev, test, and loopback web hosts', () => {
+    expect(
+      shouldRegisterReplayFixtureHatch({
+        dev: true,
+        nodeEnv: 'production',
+        hostname: 'modern-mahjong.pages.dev',
+      }),
+    ).toBe(true);
+    expect(
+      shouldRegisterReplayFixtureHatch({
+        dev: false,
+        nodeEnv: 'test',
+        hostname: 'modern-mahjong.pages.dev',
+      }),
+    ).toBe(true);
+    for (const hostname of ['localhost', '127.0.0.1', '[::1]']) {
+      expect(
+        shouldRegisterReplayFixtureHatch({ dev: false, nodeEnv: 'production', hostname }),
+      ).toBe(true);
+    }
+    expect(
+      shouldRegisterReplayFixtureHatch({
+        dev: false,
+        nodeEnv: 'production',
+        hostname: 'modern-mahjong.pages.dev',
+      }),
+    ).toBe(false);
+    expect(
+      shouldRegisterReplayFixtureHatch({
+        dev: false,
+        nodeEnv: 'production',
+        hostname: undefined,
+      }),
+    ).toBe(false);
   });
 });

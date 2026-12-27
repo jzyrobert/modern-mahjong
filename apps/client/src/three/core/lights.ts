@@ -19,6 +19,11 @@ import type { QualityProfile } from './quality';
  * No external HDRI (asset policy §5) — the "studio" is painted onto a
  * 256×128 canvas.
  */
+export interface StudioEnv {
+  texture: Texture;
+  dispose(): void;
+}
+
 export interface LightRig {
   key: DirectionalLight;
   hemi: HemisphereLight;
@@ -57,10 +62,10 @@ export function buildLights(
   const ambient = new AmbientLight(0xffffff, 0.15);
   scene.add(ambient);
 
-  let env: Texture | null = null;
+  let studioEnv: StudioEnv | null = null;
   if (quality.envReflections) {
-    env = buildStudioEnv(renderer);
-    scene.environment = env;
+    studioEnv = buildStudioEnv(renderer);
+    scene.environment = studioEnv.texture;
     scene.environmentIntensity = 0.55;
   }
 
@@ -68,22 +73,23 @@ export function buildLights(
     key,
     hemi,
     ambient,
-    env,
+    env: studioEnv?.texture ?? null,
     dispose() {
       scene.remove(key, key.target, hemi, ambient);
       key.dispose();
       hemi.dispose();
       ambient.dispose();
-      if (env) {
-        scene.environment = null;
-        env.dispose();
+      if (studioEnv) {
+        if (scene.environment === studioEnv.texture) scene.environment = null;
+        studioEnv.dispose();
+        studioEnv = null;
       }
     },
   };
 }
 
 /** Procedural "soft box studio" equirect → PMREM. */
-export function buildStudioEnv(renderer: WebGLRenderer): Texture {
+export function buildStudioEnv(renderer: WebGLRenderer): StudioEnv {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 128;
@@ -108,7 +114,15 @@ export function buildStudioEnv(renderer: WebGLRenderer): Texture {
   const target = pmrem.fromEquirectangular(tex);
   tex.dispose();
   pmrem.dispose();
-  return target.texture;
+  let disposed = false;
+  return {
+    texture: target.texture,
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      target.dispose();
+    },
+  };
 }
 
 function roundRect(

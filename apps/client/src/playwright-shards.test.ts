@@ -1,7 +1,7 @@
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import config from '../playwright.config';
 
 /**
@@ -84,5 +84,38 @@ describe('Playwright shard configuration', () => {
       }
     }
     expect(orphaned).toEqual([]);
+  });
+});
+
+describe('Playwright specs do not depend on the day they run', () => {
+  // `/puzzle` deals are seeded from today's date: on 2026-12-24 an unpinned spec
+  // met its first limit hand and turned every open PR red.
+  test('every test that reaches /puzzle pins its date', () => {
+    const unpinned: string[] = [];
+    let puzzleTests = 0;
+    for (const spec of readdirSync(E2E_DIR).filter((f) => f.endsWith('.spec.ts'))) {
+      const [, ...tests] = readFileSync(join(E2E_DIR, spec), 'utf8').split(/^\s*test\(/m);
+      for (const body of tests) {
+        if (!/puzzle/.test(body)) continue;
+        puzzleTests++;
+        if (!body.includes('pinPuzzleDate('))
+          unpinned.push(`${spec}: ${body.trim().split('\n')[0]}`);
+      }
+    }
+    expect(unpinned).toEqual([]);
+    expect(puzzleTests).toBeGreaterThan(0);
+  });
+});
+
+describe('Playwright on CI', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  test('writes the report that a failed shard uploads', async () => {
+    vi.stubEnv('CI', 'true');
+    vi.resetModules();
+    const { default: ciConfig } = await import('../playwright.config');
+    expect(ciConfig.reporter).toContainEqual(['html']);
+    const workflow = readFileSync(resolve(__dirname, '../../../.github/workflows/ci.yml'), 'utf8');
+    expect(workflow).toContain('path: apps/client/playwright-report/\n');
   });
 });

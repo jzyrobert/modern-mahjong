@@ -103,3 +103,70 @@ export function ShareLinkIcon({ size = 15, color = 'currentColor' }: IconProps) 
     </Svg>
   );
 }
+
+/** Arrow down into a tray — save a file. */
+export function DownloadIcon({ size = 16, color = 'currentColor' }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5"
+        stroke={color}
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <Path
+        d="M4 14v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"
+        stroke={color}
+        strokeWidth={2}
+        strokeLinecap="round"
+      />
+    </Svg>
+  );
+}
+
+/** Shield with an exclamation mark — the discard danger map. */
+export function ShieldIcon({ size = 16, color = 'currentColor' }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M12 3l7.5 2.8v5.4c0 4.6-3.1 8-7.5 9.8-4.4-1.8-7.5-5.2-7.5-9.8V5.8L12 3z"
+        stroke={color}
+        strokeWidth={2}
+        strokeLinejoin="round"
+      />
+      <Path d="M12 8v4.5M12 15.6v.1" stroke={color} strokeWidth={2.2} strokeLinecap="round" />
+    </Svg>
+  );
+}
+
+/** Three dots — more actions. */
+export function MoreIcon({ size = 18, color = 'currentColor' }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M5 12h.01M12 12h.01M19 12h.01"
+        stroke={color}
+        strokeWidth={3.4}
+        strokeLinecap="round"
+      />
+    </Svg>
+  );
+}
+
+/** Skips to a mistake: a chevron beside an exclamation mark. */
+export function MistakeIcon({
+  size = 16,
+  color = 'currentColor',
+  direction,
+}: IconProps & { direction: 'previous' | 'next' }) {
+  const [chevron, bar] = direction === 'previous' ? ['M11 6l-6 6 6 6', 17] : ['M13 6l6 6-6 6', 7];
+  const stroke = { stroke: color, strokeWidth: 2.6, strokeLinecap: 'round' } as const;
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path d={chevron} {...stroke} strokeLinejoin="round" />
+      <Line x1={bar} y1="5" x2={bar} y2="13.5" {...stroke} />
+      <Line x1={bar} y1="19" x2={bar} y2="19" {...stroke} />
+    </Svg>
+  );
+}

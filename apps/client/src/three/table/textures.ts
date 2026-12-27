@@ -243,7 +243,8 @@ export interface PlateInfo {
   prevailingWind: Wind;
   /** Live wall count; `null` between hands (the waiting table shows the wind only). */
   wallCount: number | null;
-  deadCount?: number | undefined;
+  /** The dead wall's count in the player's language: "14 dead", 嶺上 14 張. */
+  deadText?: string | undefined;
   /** Portrait phone: omit counts so the ivory wind character dominates cleanly. */
   hideCounts?: boolean | undefined;
 }
@@ -315,10 +316,10 @@ export function drawPlate(ctx: CanvasRenderingContext2D, size: number, info: Pla
     ctx.fillStyle = '#efd496';
     ctx.font = `800 ${size * 0.145}px ${SANS}`;
     ctx.fillText(`${info.wallCount}`, r, r * 1.43);
-    if (info.deadCount !== undefined && info.deadCount > 0) {
+    if (info.deadText) {
       ctx.fillStyle = 'rgba(216,173,104,0.9)';
       ctx.font = `700 ${size * 0.075}px ${SANS}`;
-      ctx.fillText(`${info.deadCount} DEAD`, r, r * 1.65);
+      ctx.fillText(info.deadText.toUpperCase(), r, r * 1.65);
     }
   }
   ctx.restore();

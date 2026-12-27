@@ -1,5 +1,5 @@
-import '@/src/replay/fixture';
-
+import { useI18n } from '@/src/i18n';
+import { errorText } from '@/src/i18n/errors';
 import { resolveServerHost } from '@/src/net/server-host';
 import { uploadCloudReplay } from '@/src/replay/cloud';
 import { exportRecordToClipboard } from '@/src/replay/exportImport';
@@ -8,6 +8,8 @@ import { deleteRecord, loadRecord } from '@/src/replay/storage';
 import type { ReplayRecord } from '@/src/replay/types';
 import { useGame } from '@/src/state/game';
 import { hasWebGL2, resolveRenderer } from '@/src/three/renderer';
+import { FullscreenPrompt } from '@/src/ui/FullscreenPrompt';
+import { Main } from '@/src/ui/Main';
 import { COLORS } from '@/src/ui/colors';
 import { GlassCard } from '@/src/ui/menu/GlassCard';
 import { LobbyBackdrop } from '@/src/ui/menu/LobbyBackdrop';
@@ -15,8 +17,9 @@ import { GoldButton } from '@/src/ui/menu/MenuButtons';
 import { MENU, TYPE, heading } from '@/src/ui/menu/theme';
 import { ConfirmDeleteSheet } from '@/src/ui/replay/ConfirmDeleteSheet';
 import { ReplayPlayer } from '@/src/ui/replay/ReplayPlayer';
+import { useGoBack } from '@/src/ui/useGoBack';
 import * as Clipboard from 'expo-clipboard';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Platform, Pressable, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -34,7 +37,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
  * `frame=end`) opens on a visible frame — the screenshot recipes use it.
  */
 export default function ReplayDetail() {
-  const router = useRouter();
+  const { t, r, locale } = useI18n();
+  const backToLibrary = useGoBack('/replays');
   const params = useLocalSearchParams();
   const id = typeof params.id === 'string' ? params.id : null;
   const record = useMemo<ReplayRecord | null>(() => (id ? loadRecord(id) : null), [id]);
@@ -44,29 +48,29 @@ export default function ReplayDetail() {
   const rendererSetting = useGame((s) => s.settings.renderer);
   const glass = Platform.OS === 'web' && resolveRenderer(rendererSetting) === '3d' && hasWebGL2();
 
-  if (!record) return <NotFound onBack={() => router.replace('/replays')} />;
+  if (!record) return <NotFound onBack={backToLibrary} />;
 
   const onExport = async () => {
     try {
       const bytes = await exportRecordToClipboard(record);
-      setExportLabel(`Copied ${formatBytes(bytes)} to clipboard`);
+      setExportLabel(r.copiedSize(formatBytes(bytes)));
       setTimeout(() => setExportLabel(null), 2400);
     } catch (e) {
-      setExportLabel(`Copy failed: ${(e as Error).message}`);
+      setExportLabel(r.copyFailedWith((e as Error).message));
     }
   };
 
   const onShare = async () => {
-    setExportLabel('Uploading share link…');
+    setExportLabel(r.uploading);
     const res = await uploadCloudReplay(record, { host: resolveServerHost() });
     if (!res.ok) {
-      setExportLabel(res.error);
+      setExportLabel(errorText(res.error, locale));
       setTimeout(() => setExportLabel(null), 3500);
       return;
     }
     try {
       await Clipboard.setStringAsync(res.shareUrl);
-      setExportLabel('Share link copied to clipboard');
+      setExportLabel(r.shareLinkCopied);
     } catch {
       setExportLabel(res.shareUrl);
     }
@@ -74,8 +78,9 @@ export default function ReplayDetail() {
   };
 
   const doDelete = () => {
+    setConfirmDelete(false);
     deleteRecord(record.header.id);
-    router.replace('/replays');
+    backToLibrary();
   };
 
   if (glass) {
@@ -83,16 +88,18 @@ export default function ReplayDetail() {
       <View style={{ flex: 1, backgroundColor: MENU.void0 }} testID="replay-route-glass">
         <LobbyBackdrop scene={false} backs={false} glow={{ x: 0.5, y: 0.4 }} />
         <PlaybackProvider record={record} initialCursor={initialCursor}>
-          <ReplayPlayer
-            theme="glass"
-            actions={{
-              onBack: () => router.replace('/replays'),
-              onExport,
-              onShare,
-              onDelete: () => setConfirmDelete(true),
-              exportLabel,
-            }}
-          />
+          <Main style={{ flex: 1 }}>
+            <ReplayPlayer
+              theme="glass"
+              actions={{
+                onBack: backToLibrary,
+                onExport,
+                onShare,
+                onDelete: () => setConfirmDelete(true),
+                exportLabel,
+              }}
+            />
+          </Main>
         </PlaybackProvider>
         <ConfirmDeleteSheet
           open={confirmDelete}
@@ -104,18 +111,29 @@ export default function ReplayDetail() {
   }
 
   const onDelete = () => {
-    if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
-      if (!window.confirm('Delete this replay?')) return;
+    // Keep window.confirm on classic web browsers where available (matching
+    // existing back-navigation E2E), but always fall back to ConfirmDeleteSheet
+    // on native iOS/Android and confirm-less web contexts so deletion never
+    // happens unconfirmed.
+    if (
+      Platform.OS === 'web' &&
+      typeof window !== 'undefined' &&
+      typeof window.confirm === 'function'
+    ) {
+      if (!window.confirm(r.deleteThis)) return;
+      doDelete();
+      return;
     }
-    doDelete();
+    setConfirmDelete(true);
   };
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.cream }} edges={['top', 'bottom']}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.cream }}>
       <PlaybackProvider record={record} initialCursor={initialCursor}>
         <View
           style={{
             flexDirection: 'row',
+            flexWrap: 'wrap',
             alignItems: 'center',
             gap: 8,
             paddingHorizontal: 12,
@@ -123,7 +141,7 @@ export default function ReplayDetail() {
           }}
         >
           <Pressable
-            onPress={() => router.replace('/replays')}
+            onPress={backToLibrary}
             accessibilityRole="button"
             style={({ pressed }) => ({
               paddingHorizontal: 10,
@@ -134,28 +152,32 @@ export default function ReplayDetail() {
               backgroundColor: pressed ? COLORS.cream : 'white',
             })}
           >
-            <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.ink }}>← Library</Text>
+            <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.ink }}>{r.backLink}</Text>
           </Pressable>
           <View style={{ flex: 1 }} />
-          {exportLabel ? (
-            <View
-              style={{
-                paddingHorizontal: 8,
-                paddingVertical: 4,
-                borderRadius: 6,
-                backgroundColor: COLORS.creamLow,
-                borderColor: COLORS.hairline,
-                borderWidth: 1,
-              }}
-            >
-              <Text style={{ fontSize: 11, color: COLORS.ink3, fontWeight: '700' }}>
-                {exportLabel}
-              </Text>
-            </View>
-          ) : null}
+          <FullscreenPrompt inline />
+          <View accessibilityLiveRegion="polite">
+            {exportLabel ? (
+              <View
+                style={{
+                  paddingHorizontal: 8,
+                  paddingVertical: 4,
+                  borderRadius: 6,
+                  backgroundColor: COLORS.creamLow,
+                  borderColor: COLORS.hairline,
+                  borderWidth: 1,
+                }}
+              >
+                <Text style={{ fontSize: 11, color: COLORS.ink3, fontWeight: '700' }}>
+                  {exportLabel}
+                </Text>
+              </View>
+            ) : null}
+          </View>
           <Pressable
             onPress={onShare}
-            accessibilityLabel="Share link"
+            accessibilityRole="button"
+            accessibilityLabel={t.replayShare}
             style={({ pressed }) => ({
               paddingHorizontal: 10,
               paddingVertical: 8,
@@ -165,11 +187,14 @@ export default function ReplayDetail() {
               backgroundColor: pressed ? COLORS.cream : 'white',
             })}
           >
-            <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.ink }}>Share link</Text>
+            <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.ink }}>
+              {t.replayShare}
+            </Text>
           </Pressable>
           <Pressable
             onPress={onExport}
-            accessibilityLabel="Export replay JSON"
+            accessibilityRole="button"
+            accessibilityLabel={r.exportJson}
             style={({ pressed }) => ({
               paddingHorizontal: 10,
               paddingVertical: 8,
@@ -179,11 +204,12 @@ export default function ReplayDetail() {
               backgroundColor: pressed ? COLORS.cream : 'white',
             })}
           >
-            <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.ink }}>Export</Text>
+            <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.ink }}>{r.export}</Text>
           </Pressable>
           <Pressable
             onPress={onDelete}
-            accessibilityLabel="Delete replay"
+            accessibilityRole="button"
+            accessibilityLabel={t.replayDelete}
             style={({ pressed }) => ({
               paddingHorizontal: 10,
               paddingVertical: 8,
@@ -193,40 +219,46 @@ export default function ReplayDetail() {
               backgroundColor: pressed ? COLORS.accentSalmonSwatch : 'white',
             })}
           >
-            <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.red }}>Delete</Text>
+            <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.red }}>{r.delete}</Text>
           </Pressable>
         </View>
-        <ReplayPlayer />
+        <Main style={{ flex: 1 }}>
+          <ReplayPlayer />
+        </Main>
       </PlaybackProvider>
+      <ConfirmDeleteSheet
+        open={confirmDelete}
+        onCancel={() => setConfirmDelete(false)}
+        onConfirm={doDelete}
+      />
     </SafeAreaView>
   );
 }
 
 /** Glass card on the void — the library's language, whichever renderer. */
 function NotFound({ onBack }: { onBack: () => void }) {
+  const { t, r } = useI18n();
   return (
     <View style={{ flex: 1, backgroundColor: MENU.void0 }} testID="replay-not-found">
       <LobbyBackdrop scene={false} backs={false} glow={{ x: 0.5, y: 0.45 }} />
       <SafeAreaView
         style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}
-        edges={['top', 'bottom']}
       >
-        <GlassCard
-          hover={false}
-          style={{ padding: 24, gap: 12, alignItems: 'center', maxWidth: 420 }}
-        >
-          <Text style={[TYPE.label, { color: MENU.gold }]}>Replays</Text>
-          <Text accessibilityRole="header" style={heading(26)}>
-            Replay not found
-          </Text>
-          <Text style={[TYPE.body, { textAlign: 'center' }]}>
-            The replay link points at an id that's no longer in your library — it may have been
-            deleted or pruned past your quota.
-          </Text>
-          <GoldButton onPress={onBack} style={{ marginTop: 4 }}>
-            Back to library
-          </GoldButton>
-        </GlassCard>
+        <Main>
+          <GlassCard
+            hover={false}
+            style={{ padding: 24, gap: 12, alignItems: 'center', maxWidth: 420 }}
+          >
+            <Text style={[TYPE.label, { color: MENU.gold }]}>{t.replays}</Text>
+            <Text accessibilityRole="header" style={heading(26)}>
+              {r.notFound}
+            </Text>
+            <Text style={[TYPE.body, { textAlign: 'center' }]}>{r.notFoundBody}</Text>
+            <GoldButton onPress={onBack} style={{ marginTop: 4 }}>
+              {r.backToLibrary}
+            </GoldButton>
+          </GlassCard>
+        </Main>
       </SafeAreaView>
     </View>
   );

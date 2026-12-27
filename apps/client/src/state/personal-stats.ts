@@ -1,5 +1,12 @@
-import type { Event as EngineEvent, Seat } from '@mahjong/game-logic';
+import {
+  type Event as EngineEvent,
+  type GameState,
+  type Seat,
+  findScoringRule,
+  tileId,
+} from '@mahjong/game-logic';
 import { create } from 'zustand';
+import { safeStorage } from '../safeStorage';
 
 /**
  * Local-first personal play statistics persisted in `localStorage`.
@@ -24,6 +31,8 @@ export interface PersonalStats {
 }
 
 export const PERSONAL_STATS_STORAGE_KEY = 'mj.personalStats.v1';
+export const PERSONAL_STATS_HAND_KEYS_STORAGE_KEY = 'mj.personalStats.handKeys.v1';
+const MAX_RECORDED_HAND_KEYS = 64;
 
 export function emptyPersonalStats(): PersonalStats {
   return {
@@ -46,20 +55,29 @@ function nonNegInt(v: unknown): number {
   return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0;
 }
 
+/**
+ * Catalogue name for a scored entry. The engine names honor triplets after
+ * their tile ('三元牌 Z', '圈風 E'), and stats count the pattern, not the tile.
+ */
+function yakuName(entryName: string): string {
+  return findScoringRule(entryName)?.name ?? entryName;
+}
+
+/** Saved maps may hold the engine's per-tile names, which fold into their pattern. */
 function sanitizeYakuMap(raw: unknown): Record<string, number> {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
   const out: Record<string, number> = {};
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
     const count = nonNegInt(v);
-    if (k.length > 0 && count > 0) out[k] = count;
+    const name = yakuName(k);
+    if (name.length > 0 && count > 0) out[name] = (out[name] ?? 0) + count;
   }
   return out;
 }
 
 export function loadPersonalStats(): PersonalStats {
-  if (typeof localStorage === 'undefined') return emptyPersonalStats();
   try {
-    const raw = localStorage.getItem(PERSONAL_STATS_STORAGE_KEY);
+    const raw = safeStorage.getItem(PERSONAL_STATS_STORAGE_KEY);
     if (!raw) return emptyPersonalStats();
     const parsed = JSON.parse(raw) as Partial<PersonalStats>;
     if (!parsed || typeof parsed !== 'object') return emptyPersonalStats();
@@ -83,12 +101,62 @@ export function loadPersonalStats(): PersonalStats {
 }
 
 function persistPersonalStats(stats: PersonalStats): void {
-  if (typeof localStorage === 'undefined') return;
+  safeStorage.setItem(PERSONAL_STATS_STORAGE_KEY, JSON.stringify(stats));
+}
+
+function loadRecordedHandKeys(): string[] {
   try {
-    localStorage.setItem(PERSONAL_STATS_STORAGE_KEY, JSON.stringify(stats));
+    const raw = safeStorage.getItem(PERSONAL_STATS_HAND_KEYS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((k): k is string => typeof k === 'string' && k.length > 0)
+      .slice(-MAX_RECORDED_HAND_KEYS);
   } catch {
-    /* private mode / quota full — keep in-memory state */
+    return [];
   }
+}
+
+function persistRecordedHandKeys(keys: readonly string[]): void {
+  safeStorage.setItem(PERSONAL_STATS_HAND_KEYS_STORAGE_KEY, JSON.stringify(keys));
+}
+
+/**
+ * Stable identity key for a resolved hand so reconnect `state` snapshots and
+ * `delta` broadcasts for the same hand never double-count in `PersonalStats`.
+ * Returns `null` while the hand is still in progress or lacks `lastResult`.
+ */
+export function resolvedHandKey(state: GameState, scope?: string): string | null {
+  if (state.phase !== 'resolved' || !state.lastResult) return null;
+  const r = state.lastResult;
+  const result =
+    r.kind === 'win'
+      ? ['win', r.winner, r.from, r.selfDraw ? 1 : 0, r.faan, tileId(r.tile)]
+      : ['draw', r.reason];
+  return JSON.stringify([
+    scope ?? '',
+    state.seed,
+    state.prevailingWind,
+    state.dealer,
+    state.roundStartDealer ?? null,
+    state.discardOrder.length,
+    state.scoreboard[0],
+    state.scoreboard[1],
+    state.scoreboard[2],
+    state.scoreboard[3],
+    result,
+  ]);
+}
+
+/** Synthesize the hand-ending engine event from a resolved `GameState` snapshot. */
+export function resolvedStateToEvents(state: GameState): EngineEvent[] {
+  if (state.phase !== 'resolved' || !state.lastResult) return [];
+  if (state.lastResult.kind === 'win') {
+    const { kind: _kind, winner, ...win } = state.lastResult;
+    return [{ t: 'won', seat: winner, ...win }];
+  }
+  return [{ t: 'drawn-game', reason: state.lastResult.reason }];
 }
 
 /**
@@ -128,10 +196,8 @@ export function applyHandEventsToStats(
         if (faan > s.highestFaan) s.highestFaan = faan;
         s.currentStreak += 1;
         if (s.currentStreak > s.bestStreak) s.bestStreak = s.currentStreak;
-        for (const item of event.breakdown) {
-          if (item.name) {
-            s.discoveredYaku[item.name] = (s.discoveredYaku[item.name] ?? 0) + 1;
-          }
+        for (const name of new Set(event.breakdown.map((item) => yakuName(item.name)))) {
+          if (name) s.discoveredYaku[name] = (s.discoveredYaku[name] ?? 0) + 1;
         }
       } else {
         s.losses += 1;
@@ -150,24 +216,50 @@ export function applyHandEventsToStats(
 
 interface PersonalStatsStore {
   stats: PersonalStats;
-  recordEvents: (events: readonly EngineEvent[], you: Seat | 'spectator' | null) => void;
+  recordedHandKeys: string[];
+  recordEvents: (
+    events: readonly EngineEvent[],
+    you: Seat | 'spectator' | null,
+    handKey?: string | null,
+  ) => void;
+  recordResolvedState: (state: GameState, you: Seat | 'spectator' | null, scope?: string) => void;
   resetStats: () => void;
   reload: () => void;
 }
 
+function recordWithDedupe(
+  prev: { stats: PersonalStats; recordedHandKeys: string[] },
+  events: readonly EngineEvent[],
+  you: Seat | 'spectator' | null,
+  handKey?: string | null,
+): { stats: PersonalStats; recordedHandKeys: string[] } | null {
+  if (handKey && prev.recordedHandKeys.includes(handKey)) return null;
+  const next = applyHandEventsToStats(prev.stats, events, you);
+  if (next === prev.stats) return null;
+  persistPersonalStats(next);
+  if (!handKey) return { stats: next, recordedHandKeys: prev.recordedHandKeys };
+  const recordedHandKeys = [...prev.recordedHandKeys, handKey].slice(-MAX_RECORDED_HAND_KEYS);
+  persistRecordedHandKeys(recordedHandKeys);
+  return { stats: next, recordedHandKeys };
+}
+
 export const usePersonalStats = create<PersonalStatsStore>((set) => ({
   stats: loadPersonalStats(),
-  recordEvents: (events, you) =>
-    set((prev) => {
-      const next = applyHandEventsToStats(prev.stats, events, you);
-      if (next === prev.stats) return prev;
-      persistPersonalStats(next);
-      return { stats: next };
-    }),
+  recordedHandKeys: loadRecordedHandKeys(),
+  recordEvents: (events, you, handKey) =>
+    set((prev) => recordWithDedupe(prev, events, you, handKey) ?? prev),
+  recordResolvedState: (state, you, scope) => {
+    const handKey = resolvedHandKey(state, scope);
+    if (!handKey) return;
+    const events = resolvedStateToEvents(state);
+    if (events.length === 0) return;
+    set((prev) => recordWithDedupe(prev, events, you, handKey) ?? prev);
+  },
   resetStats: () => {
     const fresh = emptyPersonalStats();
     persistPersonalStats(fresh);
-    set({ stats: fresh });
+    safeStorage.removeItem(PERSONAL_STATS_HAND_KEYS_STORAGE_KEY);
+    set({ stats: fresh, recordedHandKeys: [] });
   },
-  reload: () => set({ stats: loadPersonalStats() }),
+  reload: () => set({ stats: loadPersonalStats(), recordedHandKeys: loadRecordedHandKeys() }),
 }));

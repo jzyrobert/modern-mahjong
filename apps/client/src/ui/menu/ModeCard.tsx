@@ -104,7 +104,6 @@ export function CardHeader({
             compact ? { fontSize: 12, lineHeight: 16 } : null,
             { marginTop: 2 },
           ]}
-          numberOfLines={1}
         >
           {subtitle}
         </Text>

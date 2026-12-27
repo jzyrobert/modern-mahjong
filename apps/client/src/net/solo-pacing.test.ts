@@ -1,4 +1,10 @@
-import { type GameState, type Tile, emptyState, soloRulesFrom } from '@mahjong/game-logic';
+import {
+  type GameState,
+  type Tile,
+  emptyState,
+  soloRulesFrom,
+  startHand,
+} from '@mahjong/game-logic';
 import type { ServerMessage } from '@mahjong/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -341,6 +347,32 @@ describe('driveBots synchronous-pass optimization', () => {
       (
         globalThis as { __MAHJONG_TUTORIAL_FORCE_PASS__?: boolean | undefined }
       ).__MAHJONG_TUTORIAL_FORCE_PASS__ = undefined;
+    }
+  });
+
+  it('has every bot throw the tile it just drew in a lesson', () => {
+    const lesson = globalThis as { __MAHJONG_TUTORIAL_FORCE_PASS__?: boolean | undefined };
+    lesson.__MAHJONG_TUTORIAL_FORCE_PASS__ = true;
+    try {
+      for (const seed of [1, 2, 3, 4, 5, 6]) {
+        const { state } = startHand(emptyState(soloRulesFrom()), seed, 1);
+        const transport = createSoloTransport({
+          playerId: 'p0',
+          displayName: 'You',
+          botSkills: ['passive', 'passive', 'passive'],
+          seedState: state,
+        });
+        createdTransport = transport;
+        let first: Tile | undefined;
+        transport.onMessage((m: ServerMessage) => {
+          if (m.t === 'state' || m.t === 'delta') first ??= m.state?.discardOrder[0]?.tile;
+        });
+        vi.advanceTimersByTime(1);
+        expect(first).toEqual(state.hands[1].at(-1));
+        transport.close();
+      }
+    } finally {
+      lesson.__MAHJONG_TUTORIAL_FORCE_PASS__ = undefined;
     }
   });
 });

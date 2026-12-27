@@ -1,6 +1,7 @@
 import type { Action, Seat } from '@mahjong/game-logic';
 import { type CSSProperties, useLayoutEffect, useRef, useState } from 'react';
 import { useWindowDimensions } from 'react-native';
+import { useI18n } from '../../../i18n';
 import { useGame } from '../../../state/game';
 import { LESSONS, useTutorial } from '../../../state/tutorial';
 import { ResultPanel } from '../../../ui/ResultPanel';
@@ -148,12 +149,13 @@ export function ResultVeil({ onAction, seat, isHost, onLeave, vpClass }: ResultV
  * collapse it to the resting pose via `mj-win-stamp` (see `HUD_CSS`).
  */
 function WinStamp({ compact }: { compact: boolean }) {
+  const { m } = useI18n();
   const reduced = useGame((s) => !s.settings.animations);
   const size = compact ? 64 : 88;
   return (
     <div
       data-testid="win-stamp"
-      aria-label="Winning hand"
+      aria-label={m.winningHand}
       className={reduced ? undefined : 'mj-win-stamp'}
       style={{
         position: 'absolute',

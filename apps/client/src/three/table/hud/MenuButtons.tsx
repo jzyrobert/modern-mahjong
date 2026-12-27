@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react';
+import { useI18n } from '../../../i18n';
 import { TutorialTarget } from '../../../ui/tutorial/TargetRegistry';
 import { GLASS, glassStyle } from './glass';
 
@@ -35,6 +36,7 @@ export function MenuButtons({
   leading,
   size = 44,
 }: MenuButtonsProps) {
+  const { t, m } = useI18n();
   const btn: CSSProperties = {
     appearance: 'none',
     width: size,
@@ -70,15 +72,15 @@ export function MenuButtons({
           })}
         >
           {viewers !== null && viewers > 0 ? (
-            <span style={{ color: GLASS.success }}>● {viewers} watching</span>
+            <span style={{ color: GLASS.success }}>● {m.watchers(viewers)}</span>
           ) : null}
-          <span>{matchCode}</span>
+          <span>{matchCode === 'SOLO' ? m.solo.toUpperCase() : matchCode}</span>
         </span>
       ) : null}
       <button
         type="button"
         data-testid="open-settings"
-        aria-label="Settings"
+        aria-label={t.settings}
         onClick={onOpenSettings}
         className="mj-glass-btn"
         style={glassStyle({ ...btn })}
@@ -90,7 +92,7 @@ export function MenuButtons({
       <TutorialTarget id="menu-pill">
         <button
           type="button"
-          aria-label="Open menu"
+          aria-label={m.openMenu}
           aria-expanded={menuOpen}
           onClick={onOpenMenu}
           className="mj-glass-btn"

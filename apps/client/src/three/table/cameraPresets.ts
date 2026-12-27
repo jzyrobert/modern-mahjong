@@ -1,27 +1,34 @@
-import type { Seat } from '@mahjong/game-logic';
+import type { Meld, Seat } from '@mahjong/game-logic';
 import type { CameraPreset } from '../core/camera';
 import { TILE_D, TILE_H, TILE_W } from '../tiles/dimensions';
 import {
   FELT_HALF,
+  HAND_TILT,
   HAND_Z,
   HELD_ROW_GAP,
   HELD_ROW_UNITS,
   type HeldHandFrame,
+  OWN_HAND_Z,
   RAIL_H,
   RAIL_WIDTH,
   RIVER_COLS,
   RIVER_NEAR_EDGE,
   RIVER_ROWS,
   ROW_OVERHANG_FELT,
+  type RowSpan,
   SIDE_MELD_RACK_FELT,
+  SIDE_WALL_IN_LOW,
+  STAND_Y,
   WALL_D,
   WALL_END,
   WALL_OVERHANG_INNER,
   ZOOM_BLOCK_PAD,
   type ZoomShelfBlock,
+  ownRowSpan,
   relOf,
   riverMetrics,
   riverZ0,
+  rowTuningFor,
   toWorld,
   zoomShelfXHalf,
 } from './layout';
@@ -357,8 +364,8 @@ export const ZOOM_FAR_RIVER_Y = ZOOM_HEADER_BOTTOM + ZOOM_FAR_RIVER_GAP;
  * frame is built so one tile is `heldHandTilePx` wide and the block's
  * baseline sits `HELD_BOTTOM_PX` above the bottom).
  */
-export function heldHandTopPx(width: number, height: number): number {
-  const m = portraitMetrics(height);
+export function heldHandTopPx(width: number, height: number, bottomInset = 0): number {
+  const m = portraitMetrics(height, bottomInset);
   const tilePx = heldHandTilePx(width, height);
   const block = (2 * TILE_H + m.rowGap) * tilePx;
   return height - m.heldBottom - block;
@@ -592,10 +599,11 @@ export function portraitBandFor(
   width: number,
   height: number,
   topInset = 0,
+  bottomInset = 0,
 ): { bandTop: number; bandBottom: number } {
   return {
     bandTop: PORTRAIT_BAND_TOP + topInset,
-    bandBottom: heldHandTopPx(width, height) - PORTRAIT_BAND_GAP,
+    bandBottom: heldHandTopPx(width, height, bottomInset) - PORTRAIT_BAND_GAP,
   };
 }
 
@@ -688,10 +696,95 @@ export function portraitFitFor(
 }
 
 /**
- * Camera preset for a viewport. `topInset` is the device safe-area
- * inset the HUD's chrome is pushed down by (portrait only).
+ * Felt between the left wall's tip and the user's row on a wide camera
+ * (`RowTuning.ownOverhangGap`). Sized for the preset itself, not the camera
+ * `cameraFor` fits to the row, so the row and its camera can't chase each other.
  */
-export function cameraFor(rawWidth: number, rawHeight: number, topInset = 0): CameraPreset {
+export function ownRowGap(cls: ViewportClass): number {
+  return rowTuningFor(
+    TABLE_CAMERA[cls === 'phone-landscape' ? cls : 'desktop'].position,
+    ROW_OVERHANG_FELT,
+    ownRowTipIn(cls),
+  ).ownOverhangGap;
+}
+const ownRowTipIn = (cls: ViewportClass) => (cls === 'phone-landscape' ? SIDE_WALL_IN_LOW : 0);
+/** The user's row in a match, for `cameraFor`. */
+export function matchRowFor(cls: ViewportClass, melds: readonly Meld[]): RowSpan {
+  return ownRowSpan(melds, ownRowGap(cls), ownRowTipIn(cls));
+}
+/** Screen kept free beside the user's row, CSS px. */
+export const ROW_SCREEN_PAD = 8;
+/** The user's row on a wide camera, and the screen a camera cut-out takes from its sides. */
+export interface WideRow extends RowSpan {
+  insetLeft?: number;
+  insetRight?: number;
+}
+/** Top front edge of a hand tile: the part of the row nearest the camera. */
+const ROW_EDGE: V3 = [
+  0,
+  STAND_Y + (TILE_H / 2) * Math.cos(HAND_TILT) + (TILE_D / 2) * Math.sin(HAND_TILT),
+  OWN_HAND_Z - (TILE_H / 2) * Math.sin(HAND_TILT) + (TILE_D / 2) * Math.cos(HAND_TILT),
+];
+/**
+ * A wide preset with the user's whole row on screen. The presets fix the
+ * vertical field of view, so a narrower window simply sees less to each side:
+ * the drawn tile ran off a 667×375 phone, and the first and last tiles off
+ * every tablet held upright. The camera first moves sideways, which keeps the
+ * tiles their size: on a sideways phone the row sits right of the centre
+ * (`RowTuning`), so there is spare screen on its left. Only a row wider than
+ * the screen makes it step back. A tablet held upright steps back far enough
+ * to show `xHalf` to each side of the table's centre: the side seats' melds.
+ * The row keeps its height on screen throughout.
+ */
+function fitWideCamera(
+  base: CameraPreset,
+  width: number,
+  height: number,
+  row: WideRow,
+  xHalf: number,
+): CameraPreset {
+  const focal = height / 2 / Math.tan((base.fov * Math.PI) / 360);
+  const depth = projectPreset(base, width, height, ROW_EDGE).depth;
+  const min = (row.insetLeft ?? 0) + ROW_SCREEN_PAD;
+  const max = width - (row.insetRight ?? 0) - ROW_SCREEN_PAD;
+  const fwd = sub(base.target, base.position);
+  // Stepping back by a factor puts the row that much further away, and the
+  // table's centre line further by the same distance.
+  const centre = projectPreset(base, width, height, [0, 0, 0]).depth;
+  const back = Math.max(
+    1,
+    ((row.right - row.left) * focal) / depth / Math.max(1, max - min),
+    1 + ((xHalf * focal) / (width / 2) - centre) / depth,
+  );
+  const scale = focal / (depth * back);
+  const pan = Math.min(
+    Math.max(0, row.right - (max - width / 2) / scale),
+    row.left + (width / 2 - min) / scale,
+  );
+  if (back === 1 && pan === 0) return base;
+  const move = (p: V3): V3 => [p[0] + pan, p[1], p[2]];
+  const position = ROW_EDGE.map(
+    (v, i) => v + ((base.position[i] ?? 0) - v) * back,
+  ) as unknown as V3;
+  return {
+    position: move(position),
+    target: move([position[0] + fwd[0], position[1] + fwd[1], position[2] + fwd[2]]),
+    fov: base.fov,
+  };
+}
+
+/**
+ * Camera preset for a viewport. `topInset` is the device safe-area
+ * inset the HUD's chrome is pushed down by (portrait only); `row` the
+ * user's row of tiles, which the wide cameras keep on screen.
+ */
+export function cameraFor(
+  rawWidth: number,
+  rawHeight: number,
+  topInset = 0,
+  row: WideRow = ownRowSpan([]),
+  bottomInset = 0,
+): CameraPreset {
   // A host measured before layout (0×0) must still yield a *finite*
   // preset: the rig's springs would otherwise hold NaN forever, and the
   // real size arrives through `resize` a frame later.
@@ -699,7 +792,7 @@ export function cameraFor(rawWidth: number, rawHeight: number, topInset = 0): Ca
   const height = Number.isFinite(rawHeight) && rawHeight >= 2 ? rawHeight : 915;
   const cls = classifyViewport(width, height);
   if (cls === 'phone-portrait') {
-    const { bandTop, bandBottom } = portraitBandFor(width, height, topInset);
+    const { bandTop, bandBottom } = portraitBandFor(width, height, topInset, bottomInset);
     const { elevDeg, xHalf } = portraitFitFor(width, height, bandTop, bandBottom);
     // Slack in the band: pin the far rail `PORTRAIT_FAR_RAIL_GAP` under
     // the seat strip (toasts sit on the rail; the slack collects as the
@@ -728,12 +821,23 @@ export function cameraFor(rawWidth: number, rawHeight: number, topInset = 0): Ca
       elevDeg,
     );
   }
-  return TABLE_CAMERA[cls];
+  return fitWideCamera(
+    TABLE_CAMERA[cls],
+    width,
+    height,
+    row,
+    cls === 'desktop' ? PORTRAIT_X_HALF : 0,
+  );
 }
 
 /** Elevation (degrees) of the portrait full-table camera for a viewport. */
-export function portraitElevationFor(width: number, height: number, topInset = 0): number {
-  const { bandTop, bandBottom } = portraitBandFor(width, height, topInset);
+export function portraitElevationFor(
+  width: number,
+  height: number,
+  topInset = 0,
+  bottomInset = 0,
+): number {
+  const { bandTop, bandBottom } = portraitBandFor(width, height, topInset, bottomInset);
   return portraitFitFor(width, height, bandTop, bandBottom).elevDeg;
 }
 
@@ -778,8 +882,9 @@ export function riverZoomFrameFor(
   topInset = 0,
   shelfDepth = 0,
   block: RiverZoomBlock = ZOOM_BLOCK_RESERVED,
+  bottomInset = 0,
 ): RiverZoomFrame {
-  const { bandBottom } = portraitBandFor(width, height, topInset);
+  const { bandBottom } = portraitBandFor(width, height, topInset, bottomInset);
   const farY = ZOOM_FAR_RIVER_Y + topInset;
   const nearPoint = zoomNearPoint(shelfDepth, block.near);
   const farPoint = zoomFarPoint(block.far);
@@ -806,8 +911,9 @@ export function riverZoomCameraFor(
   topInset = 0,
   shelfDepth = 0,
   block: RiverZoomBlock = ZOOM_BLOCK_RESERVED,
+  bottomInset = 0,
 ): CameraPreset {
-  return riverZoomFrameFor(width, height, topInset, shelfDepth, block).preset;
+  return riverZoomFrameFor(width, height, topInset, shelfDepth, block, bottomInset).preset;
 }
 
 // ─── Pointer parallax ──────────────────────────────────────────────
@@ -923,8 +1029,9 @@ const PORTRAIT_TRAY_GAP_SHORT = 8;
 const HELD_ROW_GAP_SHORT = 0.3;
 const HELD_TILE_MAX_PX_SHORT = 46;
 
-export function portraitMetrics(height: number): PortraitMetrics {
+export function portraitMetrics(height: number, bottomInset = 0): PortraitMetrics {
   const h = Number.isFinite(height) ? height : PORTRAIT_TALL_H;
+  const inset = Number.isFinite(bottomInset) ? Math.max(0, bottomInset) : 0;
   const t = Math.min(1, Math.max(0, (h - PORTRAIT_SHORT_H) / (PORTRAIT_TALL_H - PORTRAIT_SHORT_H)));
   const lerp = (a: number, b: number) => a + (b - a) * t;
   const trayH = Math.round(lerp(PORTRAIT_TRAY_H_SHORT, PORTRAIT_TRAY_H));
@@ -932,7 +1039,7 @@ export function portraitMetrics(height: number): PortraitMetrics {
   return {
     trayH,
     trayGap,
-    heldBottom: 12 + 44 + trayGap + trayH + trayGap,
+    heldBottom: 12 + inset + 44 + trayGap + trayH + trayGap,
     rowGap: lerp(HELD_ROW_GAP_SHORT, HELD_ROW_GAP),
     tileMax: Math.round(lerp(HELD_TILE_MAX_PX_SHORT, HELD_TILE_MAX_PX)),
   };
@@ -997,9 +1104,14 @@ export const PORTRAIT_DICE_REGULAR_H = 434;
  * the dice parks the hand (`heldHandParkedBaseline`). A phone in a
  * browser (412×700) has ~300 px there; the tall 412×915 has ~490. Pure.
  */
-export function portraitDiceBandShort(width: number, height: number, topInset = 0): boolean {
+export function portraitDiceBandShort(
+  width: number,
+  height: number,
+  topInset = 0,
+  bottomInset = 0,
+): boolean {
   const stripBottom = PORTRAIT_STRIP_TOP + PORTRAIT_STRIP_H + topInset;
-  return heldHandTopPx(width, height) - stripBottom < PORTRAIT_DICE_REGULAR_H + 16;
+  return heldHandTopPx(width, height, bottomInset) - stripBottom < PORTRAIT_DICE_REGULAR_H + 16;
 }
 
 /**
@@ -1057,10 +1169,11 @@ export function heldHandFrameFor(
   preset: CameraPreset,
   width: number,
   height: number,
-  baselineY: number = height - portraitMetrics(height).heldBottom,
+  baselineY?: number,
+  bottomInset = 0,
 ): HeldHandFrame {
   const tanV = Math.tan((preset.fov * Math.PI) / 360);
-  const m = portraitMetrics(height);
+  const m = portraitMetrics(height, bottomInset);
   const tilePx = heldHandTilePx(width, height);
   // Distance along the view axis where one world unit is `tilePx`.
   const d = height / 2 / (tanV * tilePx);
@@ -1068,7 +1181,7 @@ export function heldHandFrameFor(
   const fwd = norm(sub(preset.target, pos));
   const right = norm(cross(fwd, [0, 1, 0]));
   const up = norm(cross(right, fwd));
-  const baseY = baselineY;
+  const baseY = baselineY ?? height - m.heldBottom;
   const ny = 1 - (2 * baseY) / height;
   const k = ny * tanV;
   const origin: V3 = [

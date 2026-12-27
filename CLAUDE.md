@@ -9,20 +9,128 @@ up the rules without re-deriving them.
 Hong Kong mahjong client + server, monorepo via pnpm workspaces.
 
 - `packages/game-logic` — pure TS engine, XState v5 reducer with property
-  fuzzing. State, scoring, shanten, claims, openings.
+  fuzzing. State, modular scoring (`scoring-{patterns,core,tenpai}.ts`,
+  incl. opt-in `extendedYaku`), fast `Uint8Array` shanten, claims,
+  openings, named `RULE_PRESETS`, `classifyWaitShape`,
+  `getTurnCoachingHint` + `gradeTenpaiHand` (`coaching.ts`) +
+  `suggestYakuTargets`, `tenpaiWaitBreakdown`,
+  `computeDiscardDangerMap` / `assessTileDanger` / `summarizeFrameDanger` /
+  fog-of-war safe `estimateOpponentThreat` (`danger.ts`), replay analysis +
+  shared `ReplayAnalysisContext` (`createReplayAnalysisContext`) unifying
+  review/report-card/highlights, `analyzeMatchFrames` / `compareDiscardCandidates` /
+  `compareClaimDecision` / `buildPlayerReportCard` (`report-card.ts`) /
+  `extractMatchHighlights` (`highlights.ts`) /
+  `simulateDiscardOutcome` / `buildDecisionHeatmap` / `compareSeatAccuracy` /
+  `evaluateHandEfficiency`, compact hand notation (`notation.ts` with
+  `+ <tile>` winning-tile suffix & `normalizeHandNotation`) + custom hand
+  scoring sandbox (`sandbox.ts`, incl. one-tile swap suggester
+  `suggestHandUpgrades`) + winning-hand decomposition & shanten
+  structure explainer (`decomposeWinningHand` — cross-validated across all
+  33 `SCORING_RULES` examples — & `describeHandStructure`
+  in `decomposition.ts`), searchable 33-rule scoring catalog
+  (`searchScoringRules` & O(1) runtime `findScoringRule` in
+  `scoring-catalog.ts`), 40-hand multi-rule XState/scoring/decomposition
+  fuzz guardrail (`test/wave22-multi-rule-fuzz.test.ts`), lossless
+  frame-delta replay codec (`encodeFrameDeltas` / `decodeFrameDeltas` /
+  `validateCompactFrameStream` in `replay-codec.ts`),
+  `generateTacticalPuzzle` (incl. `'claim-or-pass'` with exposed-`gang`
+  scenario, 365-day diversity audit, `PuzzleDifficulty` tiers &
+  `tacticalTag` metadata),
+  `generatePatternQuiz` (`'score-faan'` scoring quizzes in `puzzle.ts`),
+  and `DRILL_CATEGORIES`.
 - `packages/protocol` — wire contract (`ServerMessage` / `ClientMessage`
-  unions + zod schemas).
-- `packages/bots` — opponent strategies.
+  unions + zod schemas with bidirectional compile-time type-parity audit
+  in `test/protocol.test.ts`, `extendedYaku` rules, `matchSummary`,
+  `resetMatch`, `transferHost`/`kickSeat`, enriched `lobbySummarySchema`,
+  `lobbyRoomPreviewResponseSchema` & `normalizeMatchCode`,
+  `REPLAY_MAX_BYTES = 512 KiB`, `cloudReplayListResponseSchema`
+  (`totalCount`/`hasMore`), `CLOUD_REPLAY_SORTS` (`recent`/`views`/`faan`),
+  `cloudReplayMetaResponseSchema`, `cloudReplayDeleteResponseSchema`
+  (optional `deleteToken`), & compact `delta-v1` cloud replay schema).
+- `packages/bots` — opponent strategies. `plans.ts` lists the shapes that reach
+  `faanMin` and how many tiles each still needs; `heuristicBot` heads for
+  the nearest one (`nearest.ts`), `strongBot` weighs them all by chance to
+  win, payout & danger (`outlook.ts`, `opponents.ts` — with `detectFlushTell`
+  / `flushSuit` / `dangerCtxFromView` unified with `danger.ts`) and keeps its own kong
+  (only after drawing, never immediately post-`chi`/`peng`) & `搶槓` checks. `easyBot` is the Easy level; `standInBot`
+  plays for absent players and must stay harmless. `test/calibration.test.ts`
+  plays the levels against each other from the same deals (`duel` in
+  `test/table.ts`): a few dozen hands prove little, so re-measure over
+  thousands before retuning a constant.
 - `packages/match-session` — engine wrapper used by both the server and
-  the solo client transport; owns snapshot / restore.
+  the solo client transport; owns versioned snapshot / restore
+  (`snapshotVersion: 1` via `migrateMatchSessionSnapshot`), `resetMatch`,
+  clean spectator↔seat transitions, mid-claim `leave`/`detachConnection`
+  stand-in resolution, claim soft-floor enforcement under stand-in/early
+  alarms (`pending.deadlineMs`), alarm clock-skew & post-hibernation idempotency,
+  single-projection multi-spectator
+  broadcast fanout (guarded by 20-spectator perf benchmark in
+  `test/stress.test.ts`), cross-package replay analysis fidelity
+  (`test/replay-fidelity.test.ts`), and host `transferHost`/`kickSeat`
+  (with `revokedTokens` persistence).
 - `apps/server` — partyserver Durable Object on Cloudflare; thin shell
-  around `MatchSession`.
+  around `MatchSession` with single-slot hibernation alarm reconciliation
+  (`reconcileAlarm`), serialized async I/O (`ioQueue`, `inFlightHandKey`/
+  `inFlightMatchKey`), `MAX_ROOM_CONNECTIONS = 64` WS cap, persisted
+  `sessionAlarmDeadline`/recorded D1 dedup keys, `PARTY_CONNECT_RATE_LIMIT`
+  (`120/min` per IP on `/parties/match-room/:code`), `HEAD` + conditional
+  `ETag`/`304` parity on `GET /lobbies`, deleted-replay stale-`304` checks,
+  120/min per-IP replay read rate limiting, materialized `0006` metadata
+  queries, and optional/informational `0007_hands_match_id_index.sql`
+  (`handsMatchIdIndex` in `/health?check=db`, not required for `allApplied`).
 - `apps/client` — Expo Router + Metro app (web + native). On web with
   WebGL2, `Match.tsx` defaults to the Three.js 3D shell
-  (`src/three/table/Table3DShell.tsx`); classic/native builds use
-  `DesktopShell.tsx` (wide), `LandscapeShell.tsx`, and `MobileShell.tsx`.
-  Additional routes: `/learn` (interactive beginner course), `/tiles`
-  (pocket tile guide), and `/replays` (local replay library + player).
+  (`src/three/table/Table3DShell.tsx`) and `SpectatorView` renders on
+  `ReplayTable3D`; classic/native builds use `DesktopShell.tsx` (wide),
+  `LandscapeShell.tsx`, and `MobileShell.tsx`. Supports typed i18n
+  (`src/i18n/`: `en` / `zh-HK` / `zh-Hans` + Cantonese/Mandarin claim
+  terminology — `zh-HK` defaults to Cantonese with sticky
+  `terminologyOverridden` persistence), active-match leave confirmation
+  (`useConfirmLeaveMatch` / `ConfirmLeaveMatchModal` / `activeMatch.ts` across
+  every lobby entry point in `Lobby` & `MobileLobby`, clearing stale
+  `?join=`/`?spectate=` on Stay; plus `app/index.tsx` & `app/match.tsx`),
+  single-row `<700px` landscape classic
+  14-tile hand fit (`src/ui/handFit.ts`, `Hand.tsx`, `LandscapeShell.tsx`),
+  post-restart tutorial coach-mark settle guard (`src/ui/tutorial/session.ts`,
+  `chromeRects.ts`, `useChromeRects.ts`, `useTargetTracking.ts`), normalized
+  `spectate` in the `/match` route address key + `FullscreenPrompt` suppression
+  on `/learn`, `/tiles`, `/calculator`, `/puzzle` (`src/net/match-route.ts`,
+  `app/match.tsx`, `app/_layout.tsx`; `/replays` stays enabled), native WAV SFX
+  fallbacks (`sfx_win_fanfare.wav`, `sfx_claim_chime.wav`, `sfx_timer_tick.wav`
+  in `src/sound.ts`), retryable `lazy3D` chunk loading with
+  `Lazy3DErrorBoundary` fallbacks (`src/three/entry.web.tsx`), and opt-in
+  high-contrast `tileAssist`. Additional routes:
+  `/puzzle` (jade-felt table staging + 4-challenge per-mode daily progress
+  hero, 4/4 Daily Sweep sharing, difficulty/tactical badges,
+  `?drill=`/`?mode=` URL hydration + daily & random tactical puzzles + `"Score the Hand!"` faan
+  quiz + streaks + side-by-side `DiscardComparisonCard` with next-draw
+  odds + `ClaimComparisonCard` + `"Explore in Calculator"` bridge), `/calculator`
+  (zero-3D interactive HK Mahjong Hand Calculator & scoring sandbox with
+  visual winning-hand decomposition, shanten hand structure breakdown,
+  Tenpai Quality Grade badge (`tenpaiPreviewHelpers.ts`), 1-tile hand
+  upgrade swaps, situational win context toggles (`lastTile`,
+  `robbingKong`, `gangReplacementCount`), interactive next-draw
+  probability & what-if discard explorer, shareable `/calculator?h=...`
+  deep links (`+ <tile>` & situational params) & `"Open in Calculator"`
+  bridges from `ResultPanel` / `ReplayAnalysisPanel` / `/puzzle`),
+  `/learn` (3-locale interactive beginner course with `CourseFinish`
+  `"What's Next"` bridge to `/puzzle` & `/calculator`), `/tiles` (pocket tile guide +
+  searchable HK scoring patterns reference), `/replays` (local + community
+  replay library with Mode/Min-Faan filter chips, total count indicator,
+  `"Load more"` pagination (`libraryHelpers.ts`), & uploader `"Unshare"`
+  delete-token flow (`deleteTokens.ts`) + lossless `delta-v1`
+  compact cloud replay uploads/downloads (`cloud.ts`) + one-tap local/cloud
+  `.json` export & file import (`full` & `delta-v1`) + interactive
+  Replay Review with 4-pillar `PlayerReportCardView` & `/puzzle?drill=` recommendation +
+  side-by-side `DiscardComparisonCard` & `ClaimComparisonCard` + multi-hand match breakdown +
+  opponent tenpai pressure meters in `ReplayDangerCard` + player), and
+  Personal Stats modal (`PersonalStatsModal` + `personalStatsHelpers.ts`:
+  outcome breakdown bar, Yaku Mastery progress/status/tier filters,
+  tap-to-expand rule explanations & 2-step reset). Also includes
+  decomposed winning-hand grouping in `ResultPanel`, tap-to-expand
+  `findScoringRule` pattern explanations (`scoreRuleTooltip.ts`) in
+  `CalculatorScreen` & `ScoringBreakdownModal`, and instant
+  `searchScoringRules` filtering in `ScoringRulesSheet`.
   Sounds, animations, and recorder hooks fan in through
   `transport-context.tsx` (universal, not per-shell) — that's also where
   engine events (`drew`, `discarded`, `opened`, `claimsResolved`,
@@ -106,7 +214,7 @@ Once the open PR squash-merges, the default ("one PR = one branch off
    after a merge) and you're testing a stale bundle. Pushing red-on-CI
    burns a CI cycle for nothing.
 2. After opening the PR, **always poll the CI status every ~2 minutes**
-   until every check is green, then squash-merge — don't wait to be told.
+   until `ci-ok` is green, then squash-merge — don't wait to be told.
    The default is "open → poll → merge" as one continuous flow, not
    three separate user-prompted steps. Stop only if the user explicitly
    says to hold the merge (e.g. "wait for me to review", "don't merge
@@ -116,26 +224,27 @@ Once the open PR squash-merges, the default ("one PR = one branch off
    with `method: 'get_check_runs'`. From a local checkout it's:
 
    ```sh
-   until gh pr view <PR> --json statusCheckRollup --jq \
-     '[.statusCheckRollup[] | select(.status != "COMPLETED")] | length == 0' \
-     | grep -q true; do sleep 30; done
+   until s=$(gh pr view <PR> --json statusCheckRollup --jq \
+     '.statusCheckRollup[] | select(.name == "ci-ok" and .status == "COMPLETED") | .conclusion') \
+     && [ -n "$s" ]; do sleep 30; done; echo "ci-ok: $s"
    ```
 
-   The `ci` workflow expands into 9 separate check runs
-   (`changes` → `test` → `build-server` / `e2e-shard (1..4)` → `e2e` /
-   `lighthouse`), so a naive `gh pr view ... --jq '.[].status'` returns a
-   multi-line string and `[ "$status" = "COMPLETED" ]` never matches even
-   when every check is green. Use the "are any checks unfinished?"
-   predicate above, not a single-value equality on a named check. Don't
-   suppress stderr on the poll — that's how `gh pr checks --json` (an
-   invalid flag) silently turned past loops into infinite no-ops.
+   Merge only on `SUCCESS`. `ci-ok` closes every `ci` run on a PR
+   (`changes` → `docs` or `test` → `build-server` / `e2e-shard (1..4)` /
+   `lighthouse` → `ci-ok`) and fails unless every other job passed or was
+   skipped by the path filter. "No unfinished checks" is not the same as
+   green: it is also true of a red PR, and of one whose jobs haven't
+   started. Don't suppress stderr on the poll — that's how
+   `gh pr checks --json` (an invalid flag) silently turned past loops into
+   infinite no-ops.
 
    For PRs that came with a sidecar screenshot branch, delete that
    branch immediately after the squash-merge lands (see "PR screenshots"
    below).
 3. After merge, sync `main` (`git fetch origin main && git reset --hard
    origin/main` is fine on the working branch since it's just been
-   incorporated) and branch off again for the next PR.
+   incorporated) and branch off again for the next PR. Production deploys
+   once the merge commit's own `ci` run on `main` has passed.
 4. Squash-merge by default. The repo's history reads cleanest with one
    commit per PR; the title format is `<change summary> (#NN)` (the GitHub
    default).
@@ -182,6 +291,11 @@ shard fall into shard 4 via its `testIgnore` catch-all — fine for
 small specs, drifty for heavy ones. A vitest case
 (`src/playwright-shards.test.ts`) catches duplicate or missing
 assignments before CI does.
+
+A spec that reaches `/puzzle` calls `pinPuzzleDate(page)` from
+`./_helpers` before navigating (the same vitest file enforces it). Deals
+are seeded from today's date, so an unpinned spec can go red overnight;
+`E2E_PUZZLE_DATE=YYYY-MM-DD` replays the pinned specs as of another day.
 
 Pure logic, copy, or refactor PRs that don't reach the client can skip
 the e2e step.
@@ -295,7 +409,9 @@ sync with `main`:
   initialize the field in `emptyState()` so `startHand` (which spreads
   `emptyState`) resets it cleanly each hand. Confirm `MatchSession.snapshot()`
   / `restore()` round-trip the new field — partyserver / local persistence
-  serialise via `JSON.stringify` so plain-object fields just work.
+  serialise via `JSON.stringify` so plain-object fields just work. Replays
+  don't: saved, exported and shared ones all go through
+  `packages/game-logic/src/replay-codec.ts`, which drops fields it doesn't know.
 - **Protocol additions**: the `ServerMessage` / `ClientMessage` unions in
   `packages/protocol/src/index.ts` are the wire contract. Add zod schemas
   alongside the type if the field is something the server validates;
@@ -312,12 +428,41 @@ sync with `main`:
   intentionally public and must stay unlinked from the app (user call).
 - **Client state**: `useGame` (zustand) holds session state. New slices that
   shouldn't survive a `reset()` need explicit clearing in the reset action.
-  Anything that should outlive a tab refresh uses `localStorage` directly
-  (backed by `expo-sqlite/localStorage/install` on native via
-  `apps/client/src/polyfills.ts`). Settings (the `useGame.settings` slice)
-  round-trip via `loadSettings()` / `persistSettings()` to `localStorage`;
+  Anything that should outlive a tab refresh goes through `safeStorage`
+  (`apps/client/src/safeStorage.ts`), never `localStorage` itself: in a
+  browser that blocks site data the bare name throws, and one throw while
+  modules load keeps the app from starting. Biome enforces it. (Native backs
+  it with `expo-sqlite/localStorage/install` via
+  `apps/client/src/polyfills.ts`.) Settings (the `useGame.settings` slice)
+  round-trip via `loadSettings()` / `persistSettings()`;
   new settings default in `DEFAULT_SETTINGS` and users with persisted
   overrides keep theirs.
+- **Offline web app**: `apps/client/public/sw.js` keeps one whole build on
+  the device; `export-web` fills in its file list
+  (`apps/client/scripts/build-sw.mjs`). It waits for every tab to close
+  before it replaces an old build, so don't add `skipWaiting`. The app doesn't
+  register it on `localhost` or `127.0.0.1`; `e2e/offline.spec.ts` serves the
+  export on `mj.localhost` instead.
+- **Dialogs**: a dialog is a React Native `Modal` with its title as `aria-label`,
+  `useDismissLayer` (Escape / back order) and, inside it, a `DialogScrim` around a
+  `DialogCard` (`apps/client/src/ui/DialogScrim.tsx`), which move keyboard
+  focus in and back out on web. Never use a `Pressable` as the backdrop:
+  react-native-web focuses it first, and Enter there closes the dialog.
+  Page-wide letter keys check `isDialogOpen()` first.
+- **Pages and touch areas**: every route wraps its content in one `Main`
+  (`apps/client/src/ui/Main.tsx`), below its top bar. react-native-web ignores
+  `hitSlop`; for a small control use `TouchTarget` / `TouchSwitch`
+  (`apps/client/src/ui/TouchTarget.tsx`). `e2e/accessibility.spec.ts` runs
+  axe-core over every page but the replays.
+- **Lesson text** (`apps/client/src/ui/tutorial/lessons/*.ts` and the
+  `/learn` course in `apps/client/src/ui/learn/course.ts`): every text is a
+  `LessonText` with `en`, `zh-HK` and `zh-Hans` side by side. Both use the
+  same Chinese word for the same thing. "Which tile is West Wind?" is no
+  question next to a tile that reads 西, so the Chinese course asks for such
+  a tile in another way. A sentence that names the chow or win button is a
+  function of the claim terms, because those two words follow a setting. The
+  card and menu around the lessons read `src/i18n/tutorial.ts`. Never find
+  an element by its visible label (`TARGET_FOCUS` takes test ids).
 - **CSS-var skinning**: per-skin overrides (felt, tile-back) are applied as
   CSS vars on the `Match` container. Components like `Tile.tsx` and
   `Table.tsx` read `var(--token, fallback)` so they render correctly outside
@@ -437,8 +582,148 @@ short edge is near the breakpoint and the keyboard opens.
   must keep these testIds on the live click-target.
 - `pnpm test` covers engine, protocol, bots, match-session, server, and
   client unit tests; `packages/match-session/test/MatchSession.test.ts`
-  in particular guards the snapshot/restore round-trip, the host-only
-  action gate, and the spectator viewer count.
+  and `stress.test.ts` guard snapshot/restore round-trips, host gates,
+  adversarial security/reconnect bursts, and spectator transitions.
+  `apps/client/src/ui/ariaChecked.test.ts` ensures every RN Web
+  `switch`/`checkbox`/`radio` passes direct `aria-checked`,
+  `apps/client/src/ui/tutorial/lessons/other-moves.test.ts` plays every
+  guided lesson with every move the player could make instead and fails where
+  the card asks for something out of reach (a step that waits for a claim names
+  it in `claim`; a discard the lesson can't survive is refused by
+  `onlyDiscard`),
+  `apps/client/src/docs-links.test.ts` verifies relative markdown links
+  and concrete inline paths in top-level docs exist on disk, and
+  `biome.json` enforces `noExplicitAny: "error"`.
+- Wave 4–10 UI surfaces are covered by `apps/client/e2e/wave45-features.spec.ts`
+  (Lobby Settings i18n/terminology/tileAssist persistence, Personal Stats
+  modal, `/replays` search & filter chips — `shard-1`),
+  `apps/client/e2e/wave6-features.spec.ts` (`/puzzle` Best Discard / Find
+  Waits grading, Replay Review + "Guess my move", Extended HK Yaku toggle
+  — `shard-2`), `apps/client/e2e/wave78-features.spec.ts` (`/puzzle`
+  Claim-or-Pass mode, one-tap HK Rule Presets + Solo `CoachingHintBar`,
+  replay heatmap + 4-seat accuracy + Community tab — `shard-3`),
+  `apps/client/e2e/wave910-features.spec.ts` (`/puzzle` 5-category Skill
+  Drills, Replay Opening-Hand Efficiency, desktop `ShortcutsModal` `?` &
+  `H` hotkey — `shard-2`), `apps/client/e2e/wave13-features.spec.ts` (3D
+  tutorial `phone-small` `TurnChip` suppression & `phone-landscape`
+  tight-card fit — `shard-1`), `apps/client/e2e/wave1415-features.spec.ts`
+  (Replay Discard Danger Heatmap, Yaku Coaching Targets, `/learn` & `/tiles`
+  `zh-HK` i18n — `shard-2`), `apps/client/e2e/wave16-features.spec.ts`
+  (Multi-Hand Replay Match Breakdown & Desktop Tutorial Soft Keep-Outs —
+  `shard-3`), `apps/client/e2e/wave34-features.spec.ts` (`zh-HK` Cantonese
+  default + explicit override persistence, active-match leave confirmation —
+  `shard-2`), `apps/client/e2e/wave35-features.spec.ts` (`<700px` landscape
+  single-row classic 14-tile hand fit & 3D tutorial post-restart card settle —
+  `shard-2`), `apps/client/e2e/wave36-features.spec.ts` (Stay clears stale
+  `?join=`/`?spectate=` while preserving safe params so Resume match works,
+  plus confirm-leave guards across all web lobby entry points — `shard-2`),
+  `apps/client/e2e/wave37-38-features.spec.ts` (`FullscreenPrompt` utility-route
+  suppression, `/match` `spectate` address switch reconnect, unified Replay
+  Review consistency across seats/report card/highlights, and `lazy3D` chunk
+  failure fallback + recovery — `shard-2`),
+  `apps/client/e2e/wave39-42-features.spec.ts` (`#hash`-relocated invite URL
+  confirm-leave/Stay/Resume `#683`, `/calculator` `+ <tile>` Hand Structure &
+  `/tiles` pocket print CSS unmount cleanup `#685`, `/puzzle?drill=defense-folding`
+  defense-first comparison `#685`, and Classic desktop/mobile `ResultPanel`
+  `inert` focus containment `#669` — `shard-2`),
+  `apps/client/e2e/wave43-44-features.spec.ts` (`/calculator` situational
+  toggle mutual exclusion, opening-win meld lock/removal & `zh-HK` notation
+  errors `#689`, `/puzzle?drill=flush-building` 3-faan badge & `min=3` link
+  plus `/learn` `course-title` heading & persistent `course-feedback-region`
+  `#696`, `/replays` play-from-end rewind on Play/Space & `zh-HK` Cantonese
+  `ClaimComparisonCard` labels `#697` — `shard-2`),
+  `apps/client/e2e/wave45-46-features.spec.ts` (`/puzzle` top-candidate live
+  ukeire & `zh-HK` `3 番` `ClaimComparisonCard` `#700`, `/match`
+  `<TutorialOverlay>` route guard over `/calculator` `#702`, `zh-HK` `上碰槓` /
+  `確認重設` copy & EN `seatBadge` full wind names on 3D table `#704`, and
+  `RulePanel` decimal timeout rounding `10.1234 → 10123 ms` `#706` —
+  `shard-1`),
+  and `apps/client/e2e/hermetic-lobby-summary.spec.ts` (default
+  external worker route stubs, LIFO overrides & local bypass — `shard-1`). Lighthouse CI checks the routes listed in
+  `apps/client/lighthouserc.json`. `.github/dependabot.yml` guards Expo
+  SDK 54 compatibility by ignoring major bumps of Expo/React/Babel
+  packages, and minor bumps of those the SDK pins to a minor version.
+  `apps/client/src/ci.test.ts` covers that list, the `ci-ok` gate and the
+  shell scripts of the Android workflows.
+
+- **Native LAN server (`expo-lan-server`)**: Android `LanServerModule.kt`
+  uses Android 14+ (API 34+) `serviceInfo.hostAddresses` with IPv4-first /
+  bracketed scope-stripped IPv6 mDNS resolution (filtering cellular/VPN IPs),
+  enforces `wsPath`, avoids head-of-line blocking and concurrency races
+  (`#670`, `#677`), caps inbound WebSocket frames at 64 KiB
+  (`MAX_WS_MESSAGE_BYTES`), enforces an atomic 32-socket cap
+  (`MAX_LAN_SOCKETS`) with paired `pingThreads` cleanup, and throws
+  `Exceptions.ReactContextLost()` if `appContext.reactContext` is null; iOS
+  availability is gated unavailable (`LanServerModule.swift`, `#677`).
+
+- **Waves 39–42 operational notes** (`#668`–`#674`, `#676`–`#678`,
+  `#680`–`#681`, `#683`–`#685`): cloud replay uploads enforce stricter
+  validation + faan/hands clamps (`#668`); Classic shells wrap the background
+  table in `inert` + `aria-hidden="true"` while `ResultPanel` is open (`#669`);
+  Three.js disposes PMREM/`HeroScene` GPU resources, pauses on context loss,
+  and avoids skin-toggle rebuilds (`#671`); `transport.ts`/`transport-context.tsx`
+  eliminate close races, leaked heartbeats, and `ROOM_EXPIRED` LAN leaks
+  (`#672`); `sw.js` avoids partial-cache eviction (`#673`, `#681`); client
+  replay decoding uses single-pass validation with hardened storage/recorder
+  integrity (`#674`); `ShuffleOverlay`/audio guard against freezes and Web/Native
+  failures (`#676`); `MatchSession`/`MatchRoom` harden grace predicates, lobby
+  sync, D1 snapshots, DO storage, and `/parties` routing (`#678`); engine/bots
+  fix claim/discard visibility accounting, dense-flush DFS performance,
+  `highlights.ts` blunder retention, and backwards CCW danger scanning (`#680`);
+  `STATS_DB` parity & tightened Android smoke CI paths (`#681`); `invite-url.ts`
+  parses/strips Expo Router `#hash`-relocated `?join=`/`?spectate=` params plus
+  `quickMatch` race/i18n and corrupted-locale guards (`#683`); tutorial resets
+  `cancelledRef` and wraps `CompletionPrompt` in a modal (`#684`); `/puzzle`
+  keeps defense-first comparison reasons + midnight rollover buffer,
+  `/calculator` includes `+ <tile>` in Hand Structure, and `pocketPrint.web.ts`
+  cleans up `#mahjong-pocket-card-print-styles` on unmount (`#685`).
+
+- **Waves 43–44 operational notes** (`#687`–`#693`, `#695`–`#697`): server
+  hardens `delta-v1` detection, upload rate limiting, and room-code dedup
+  (`#687`); `MatchSession`/`MatchRoom` prevent hibernation hybrid zombie seats,
+  stale `botActionDeadline`, and ghost lobbies (`#688`); `/calculator` enforces
+  situational mutual exclusion, meld-locks/clears opening blessings, makes meld
+  chips removable, aligns tenpai grade parity, and localizes notation errors
+  (`#689`); `decomposition.test.ts` warms flush shapes and relaxes CI timing
+  (`#690`); `game-logic` resets casual `faanMax`, emits exposed gang events,
+  enforces rob deadline, bounds highlights, and fixes report-card kong tenpai
+  (`#691`); `bots` fix planner, kong-trap, claim correctness, and hot-path
+  perf (`#692`); client recovers reconnect stats, passes desktop
+  `turnCountdown`, and localizes `MeldStrip` (`#693`); replay library/player
+  harden legacy imports, delete/export parity, `shouldRegisterReplayFixtureHatch`
+  gating, share downloads, and saved filter (`#695`); `CourseScreen` preserves
+  the active-match URL via `matchUrlFor`, exposes `heading` on `course-title`
+  and persistent `course-feedback-region`, `/puzzle?drill=flush-building` shows
+  the 3-faan minimum badge and links `min=3` to `/calculator`, and `sw.js` /
+  `build-sw.mjs` precache `/manifest.webmanifest` and `/icons/` (`#696`);
+  replays share `ReplayAnalysisContext`, localize `ClaimComparisonCard`
+  reasons/Cantonese labels, fix multi-wind chapters, and rewind from the last
+  frame to frame 0 on Play/Space (`#697`). Playwright shards are balanced at
+  `28 / 30 / 30 / 30` across 118 specs (`wave910`/`wave18`/`wave23`/`wave36`/
+  `wave37-38`/`wave39-42`/`wave43-44` in `shard-2`).
+
+- **Waves 45–46 operational notes** (`#699`–`#704`, `#706`–`#707`):
+  `solo-persist.ts` hardens solo snapshot validation, quota rollback, and live
+  resume sync via `subscribeSoloSnapshot` (`#699`); `/puzzle` populates full
+  discard-candidate live ukeire, removes double-localization in
+  `ClaimChallenge` (preserving `3 番`), and fixes westward streak &
+  submit/midnight rollover bugs (`#700`); route switching
+  (`isSameActiveMatchTarget`), lesson replay, reconnect, solo guards, LAN host
+  cleanup, and `drawAnimation` are hardened (`#701`); `<TutorialOverlay>`
+  adds production bot pacing, `/match` route guarding (keeping `_stub`
+  exempt), and `ActiveStep` Escape/Tab containment, and `ResultPanel` hides
+  the calculator win bridge during active lessons (`#702`); Three.js fixes
+  portrait safe-area overlap, resize badge leaks, gang replacement highlight,
+  drag bugs, and 3D lobby open seats (`#703`); EN `seatBadge` spells out full
+  wind names, `zh-HK` aligns HK/Cantonese copy (`上碰槓`, `確認重設`), and
+  `replay/headers.ts` splits out of `storage.ts` (`#704`); `fetchLobbyList`
+  adds abort/timeout + `lobbySummarySchema` validation, `BrowseLobbyModal` &
+  `stats-dashboard.ts` guard fetch races, and `RulePanel` rounds
+  `turnTimeoutMs` to integer ms (`#706`); `SceneHost` guards pre-first-frame
+  resize renders & cleans up `build()` throws while `ReplayTable3D`/
+  `replay/layout.ts` match phone replay seam tuning (`#707`). Playwright shards
+  are balanced at `29 / 30 / 30 / 30` across 119 specs (`wave45-46` in
+  `shard-1`).
 
 ## Three.js render layer (`apps/client/src/three/`)
 
@@ -450,9 +735,11 @@ CC0-only asset policy, verifier rules. Operational notes:
   global > `?renderer=classic|3d` query > persisted setting > auto
   (3D on web with WebGL2, classic elsewhere / native). The legacy
   Playwright suite pins `classic` through `e2e/_helpers.ts` (the
-  fixture also wraps `browser.newContext`, so every spec must import
-  `test` from `./_helpers`, never from `@playwright/test`). New 3D specs
-  are `e2e/three-*.spec.ts` and pin `'3d'` themselves.
+  fixture wraps `browser.newContext` and installs external non-localhost
+  worker route stubs on `context` via `hermeticTest` with a `WeakSet`
+  double-install guard, so every spec must import `test` — or `hermeticTest`
+  for 3D/unpinned specs — from `./_helpers`, never from `@playwright/test`).
+  New 3D specs are `e2e/three-*.spec.ts` and pin `'3d'` themselves.
 - **Platform split**: consumers import from `src/three/entry` (native
   stub exporting `null`s) — Metro picks `entry.web.tsx` on web. Always
   null-check the exports. Nothing under `src/three/` other than

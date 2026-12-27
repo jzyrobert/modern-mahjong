@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import { expect, test } from './_helpers';
 
 /**
@@ -16,22 +17,39 @@ import { expect, test } from './_helpers';
  * as a session start, not a between-hand transition.
  */
 
-const TEST_SEED = 5;
+// Equal seeds never trigger the ceremony, so the matches are dealt from two
+// different ones. Both make the user the dealer, whose hand is live at once.
+const FIRST_SEED = 5;
+const SECOND_SEED = 9;
 
-test.beforeEach(async ({ page }) => {
-  await page.addInitScript((seed) => {
-    (globalThis as { __MAHJONG_TEST_SEED__?: number }).__MAHJONG_TEST_SEED__ = seed;
-  }, TEST_SEED);
-});
+interface TestHooks {
+  __MAHJONG_TEST_SEED__?: number;
+  __MAHJONG_TEST_SHUFFLE_MS__?: number;
+  __MAHJONG_TEST_GET_STATE__?: () => { state: { seed: number } | null };
+}
+
+/** Deal a solo match from `seed`; returns the seed the overlay reads. */
+async function startMatch(page: Page, seed: number): Promise<number | undefined> {
+  await page.evaluate((s) => {
+    (globalThis as TestHooks).__MAHJONG_TEST_SEED__ = s;
+  }, seed);
+  await page.getByRole('button', { name: 'Play vs bots' }).click();
+  await page.getByRole('button', { name: 'Start match' }).click();
+  await expect(page.getByTestId('own-hand-tile').first()).toBeVisible({ timeout: 10_000 });
+  return page.evaluate(() => (globalThis as TestHooks).__MAHJONG_TEST_GET_STATE__?.().state?.seed);
+}
 
 test('solo: leaving and starting a fresh match does not play the shuffle ceremony', async ({
   page,
 }) => {
+  // A ceremony that starts outlasts the test, so it can't come and go unseen.
+  await page.addInitScript(() => {
+    (globalThis as TestHooks).__MAHJONG_TEST_SHUFFLE_MS__ = 120_000;
+  });
+
   // Match 1.
   await page.goto('/');
-  await page.getByRole('button', { name: 'Play vs bots' }).click();
-  await page.getByRole('button', { name: 'Start match' }).click();
-  await expect(page.getByTestId('own-hand-tile').first()).toBeVisible({ timeout: 10_000 });
+  const firstSeed = await startMatch(page, FIRST_SEED);
 
   // Leave the match — handler is the lobby's `Leave` button on the
   // dealer's pre-discard screen, but we're already past
@@ -44,30 +62,7 @@ test('solo: leaving and starting a fresh match does not play the shuffle ceremon
   });
 
   // Match 2.
-  await page.getByRole('button', { name: 'Play vs bots' }).click();
-  await page.getByRole('button', { name: 'Start match' }).click();
-
-  // The shuffle ceremony lifecycle is ~1.7s and the "Shuffling…" text
-  // is the load-bearing identifier. If the bug regresses, the
-  // overlay would race the dice ceremony on hand-start. Wait long
-  // enough for any racey trigger to render and assert the text was
-  // never seen.
-  let sawShuffle = false;
-  for (let i = 0; i < 8; i++) {
-    if (
-      await page
-        .getByText('Shuffling…')
-        .isVisible()
-        .catch(() => false)
-    ) {
-      sawShuffle = true;
-      break;
-    }
-    await page.waitForTimeout(150);
-  }
-  expect(sawShuffle).toBe(false);
-
-  // Sanity check that match 2 actually started (we're not just
-  // sitting on the lobby).
-  await expect(page.getByTestId('own-hand-tile').first()).toBeVisible({ timeout: 10_000 });
+  const secondSeed = await startMatch(page, SECOND_SEED);
+  expect(secondSeed).not.toBe(firstSeed);
+  await expect(page.getByText('Shuffling…')).toHaveCount(0);
 });

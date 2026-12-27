@@ -1,11 +1,9 @@
-import type { Event as EngineEvent, Seat, Tile } from '@mahjong/game-logic';
-import { tileLabel } from '@mahjong/game-logic';
+import type { Event as EngineEvent, Seat } from '@mahjong/game-logic';
+import type { I18n } from '../../i18n';
+import { tileName } from '../../i18n/tiles';
+import type { ReplayHeader } from '../../replay/types';
+import { seatLabel } from '../../state/game';
 import { COLORS } from '../colors';
-
-/** Event log copy + classification shared by the paper and glass players. */
-export function eventIndexHint(_event: EngineEvent): string {
-  return '';
-}
 
 export type EventKindBucket = 'gang' | 'claim' | 'draw' | 'discard' | 'other';
 export const EVENT_BORDER: Record<EventKindBucket, string> = {
@@ -32,74 +30,40 @@ export function eventKind(e: EngineEvent): EventKindBucket {
   }
 }
 
-export function describeEvent(e: EngineEvent): string {
+/** The player's name, or the seat's when the recording has none. */
+export function playerName(header: Pick<ReplayHeader, 'players'>, seat: Seat): string {
+  return header.players[seat]?.displayName ?? seatLabel(seat);
+}
+
+/** One line of the event log: "Siu Yin discarded 2 sou". */
+export function describeEvent(
+  e: EngineEvent,
+  nameFor: (seat: Seat) => string,
+  { r, locale, claims }: Pick<I18n, 'r' | 'locale' | 'claims'>,
+): string {
   switch (e.t) {
     case 'handStarted':
-      return `Hand started (seed ${e.seed})`;
+      return r.event.handStarted(e.seed);
     case 'opened':
-      return e.rolls.fullRoll ? 'Opening rolls — all four seats rolled' : 'Winner re-rolled';
+      return r.event.openingRolls(e.rolls.fullRoll);
     case 'rulesChanged':
-      return 'Rules updated';
+      return r.event.rulesUpdated;
     case 'drew':
-      return `Seat ${e.seat} drew a tile`;
+      return r.event.drew(nameFor(e.seat));
     case 'discarded':
-      return `Seat ${e.seat} discarded ${tileLabel(e.tile)}`;
+      return r.event.discarded(nameFor(e.seat), tileName(e.tile, locale));
     case 'claimsOpened':
-      return 'Claim window open';
+      return r.event.claimsOpen;
     case 'claimsResolved':
-      if (e.result.kind === 'pass') return 'All passed';
-      return `Seat ${e.result.seat} called ${e.result.claim.kind}`;
+      if (e.result.kind === 'pass') return r.event.allPassed;
+      return r.event.called(nameFor(e.result.seat), e.result.claim.kind, claims);
     case 'gangDeclared':
-      return `Seat ${e.seat} declared ${e.kind} gang`;
+      return r.event.gang(nameFor(e.seat), e.kind);
     case 'won':
-      return `Seat ${e.seat} won ${e.faan} faan${e.selfDraw ? ' (self-draw)' : ''}`;
+      return r.event.won(nameFor(e.seat), e.faan, e.selfDraw);
     case 'drawn-game':
-      return 'Drawn game — wall empty';
+      return r.event.drawnGame;
     default:
       return JSON.stringify(e);
-  }
-}
-
-/** Spoken tile name — "5 pin", "East wind", "Red dragon" (the glass player's copy). */
-export function readableTile(t: Tile): string {
-  if (t.kind === 'suit') return `${t.rank} ${t.suit}`;
-  switch (t.honor) {
-    case 'E':
-      return 'East wind';
-    case 'S':
-      return 'South wind';
-    case 'W':
-      return 'West wind';
-    case 'N':
-      return 'North wind';
-    case 'Z':
-      return 'Red dragon';
-    case 'F':
-      return 'Green dragon';
-    default:
-      return 'White dragon';
-  }
-}
-
-/**
- * `describeEvent` with the players' names and spoken tile names — the
- * glass player's ticker and events rail ("Siu Yin discarded 2 sou").
- * The paper player keeps the seat-numbered form above.
- */
-export function describeEventNamed(e: EngineEvent, nameFor: (seat: Seat) => string): string {
-  switch (e.t) {
-    case 'drew':
-      return `${nameFor(e.seat)} drew a tile`;
-    case 'discarded':
-      return `${nameFor(e.seat)} discarded ${readableTile(e.tile)}`;
-    case 'claimsResolved':
-      if (e.result.kind === 'pass') return 'All passed';
-      return `${nameFor(e.result.seat)} called ${e.result.claim.kind}`;
-    case 'gangDeclared':
-      return `${nameFor(e.seat)} declared ${e.kind} gang`;
-    case 'won':
-      return `${nameFor(e.seat)} won ${e.faan} faan${e.selfDraw ? ' (self-draw)' : ''}`;
-    default:
-      return describeEvent(e);
   }
 }

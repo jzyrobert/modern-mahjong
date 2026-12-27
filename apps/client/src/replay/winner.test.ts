@@ -14,7 +14,6 @@ function headerWithScores(scoreboard: Record<Seat, number>): ReplayHeader {
     startedAt: 0,
     endedAt: 0,
     durationMs: 0,
-    localPlayerId: 'p0',
     localSeat: 0,
     localDisplayName: 'You',
     players: { 0: null, 1: null, 2: null, 3: null },

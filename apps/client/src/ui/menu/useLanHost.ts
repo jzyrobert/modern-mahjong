@@ -1,22 +1,19 @@
 import { generateMatchCode } from '@mahjong/protocol';
 import { useState } from 'react';
 import { Platform } from 'react-native';
+import { useI18n } from '../../i18n';
 import { getDisplayName } from '../../identity';
 import {
   isLanServerAvailable,
   advertise as lanAdvertise,
   start as lanStart,
-  stop as lanStop,
-  unadvertise as lanUnadvertise,
 } from '../../native/lan-server';
-import { startLanHostBridge, stopLanHostBridge } from '../../net/lan-host-bridge';
+import { startLanHostBridge, stopLanHosting } from '../../net/lan-host-bridge';
 import type { useTransport } from '../../net/transport-context';
 
 // Embedded NanoHTTPD port the host's LAN server listens on. Matches the
 // legacy LanServer convention so any prior copy-pasted URLs from the
-// mobile app keep working. The native module falls back to a free port
-// if 7777 is already taken — the resolved port is what we read back
-// from `start()`.
+// mobile app keep working. Hosting fails if another app holds the port.
 export const HOST_PORT = 7777;
 
 export type HostStatus = null | 'starting' | string;
@@ -37,6 +34,7 @@ export function useLanHost(transport: ReturnType<typeof useTransport>): {
   hostError: string | null;
   onHostLan: () => Promise<void>;
 } {
+  const { t } = useI18n();
   const [hostStatus, setHostStatus] = useState<HostStatus>(null);
   const canHostLan = Platform.OS !== 'web' && isLanServerAvailable();
 
@@ -46,20 +44,22 @@ export function useLanHost(transport: ReturnType<typeof useTransport>): {
     try {
       // Defensive cleanup: a back-navigation can leave the bridge wired
       // to a half-dead server, and `lanStart` then lands on a port the
-      // kernel hasn't released. Both calls are idempotent no-ops when
-      // there's nothing to tear down.
-      stopLanHostBridge();
-      await lanUnadvertise().catch((err) => console.warn('useLanHost: lanUnadvertise failed', err));
-      await lanStop().catch((err) => console.warn('useLanHost: lanStop (pre-start) failed', err));
+      // kernel hasn't released.
+      await stopLanHosting();
+
+      // Wire the bridge listeners BEFORE binding the native server so a
+      // returning guest that reconnects the instant port 7777 opens cannot
+      // miss the native `connection` event (which would leave it out of
+      // `openConnections` and drop every broadcast for the match).
+      startLanHostBridge();
 
       const res = await lanStart({ port: HOST_PORT });
       const hostUrl = res.addresses[0];
       if (!hostUrl) {
-        await lanStop().catch((err) => console.warn('useLanHost: lanStop (rollback) failed', err));
-        setHostStatus('No LAN address found — are you on Wi-Fi?');
+        await stopLanHosting();
+        setHostStatus(t.lanNoAddress);
         return;
       }
-      startLanHostBridge();
       const serviceName = getDisplayName() || 'Modern Mahjong host';
       lanAdvertise({ serviceName, port: res.port }).catch((err) =>
         console.warn('useLanHost: lanAdvertise failed', err),
@@ -67,8 +67,11 @@ export function useLanHost(transport: ReturnType<typeof useTransport>): {
       transport.joinLan(hostUrl, generateMatchCode());
       setHostStatus(null);
     } catch (err) {
+      await stopLanHosting().catch((cleanupErr) =>
+        console.warn('useLanHost: cleanup after start failure failed', cleanupErr),
+      );
       const msg = err instanceof Error ? err.message : String(err);
-      setHostStatus(`Couldn't start the embedded server: ${msg}`);
+      setHostStatus(t.lanStartFailed(msg));
     }
   };
 

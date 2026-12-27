@@ -3,12 +3,7 @@ import { winnerOf } from './winner';
 
 export type ReplayFilter = 'all' | 'wins' | 'draws' | 'saved';
 
-export const REPLAY_FILTERS: ReadonlyArray<{ id: ReplayFilter; label: string }> = [
-  { id: 'all', label: 'All' },
-  { id: 'wins', label: 'Wins' },
-  { id: 'draws', label: 'Draws' },
-  { id: 'saved', label: 'Saved' },
-];
+export const REPLAY_FILTERS: readonly ReplayFilter[] = ['all', 'wins', 'draws', 'saved'];
 
 /**
  * Filter replay library headers by outcome filter chip and free-text query
@@ -27,8 +22,8 @@ export function filterReplayHeaders(
     } else if (filter === 'draws') {
       if (winnerOf(h) !== null) return false;
     } else if (filter === 'saved') {
-      // Saved completed matches (at least 1 hand played or explicit room code).
-      if (h.handsPlayed <= 0 && !h.matchCode) return false;
+      // Saved completed matches only — exclude 0-hand aborted stubs even with a room code.
+      if (h.handsPlayed <= 0) return false;
     }
 
     if (!q) return true;

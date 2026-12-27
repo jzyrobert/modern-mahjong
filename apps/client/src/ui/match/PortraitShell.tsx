@@ -5,20 +5,19 @@ import {
   SEATS,
   type Seat,
   seatWindFor,
-  tileId,
-  tileLabel,
 } from '@mahjong/game-logic';
 import type { ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
+import { useI18n } from '../../i18n';
 import type { LobbyState } from '../../state/game';
 import type { FeltSkin } from '../../state/game';
 import { useGame } from '../../state/game';
 import { ClaimBar } from '../ClaimBar';
 import { Hand } from '../Hand';
-import { PrimaryButton } from '../buttons';
 import { COLORS, PANEL_ON_FELT } from '../colors';
 import { TutorialTarget } from '../tutorial/TargetRegistry';
 import { WIND_GLYPH } from '../winds';
+import { CoachingHintBar } from './CoachingHintBar';
 import { GameStatusBar } from './GameStatusBar';
 import { MeldStrip } from './MeldStrip';
 import {
@@ -28,6 +27,7 @@ import {
   YourTurnBadge,
 } from './MobileShellShared';
 import { ReadyHandBadge } from './ReadyHandBadge';
+import { SelfDrawActions } from './SelfDrawActions';
 import { SharedDiscardPool } from './SharedDiscardPool';
 import { type SortMode, SortPicker } from './SortPicker';
 import type { Position } from './seatColor';
@@ -59,6 +59,8 @@ interface PortraitShellProps {
   drawnTileId: number | null;
   hintTileId: number | null;
   selectedTileId?: number | null | undefined;
+  /** Sends the coach's bar away; `null` while the coach has nothing to say. */
+  dismissCoach: (() => void) | null;
   readyWaits: readonly MTile[];
   sortMode: SortMode;
   onSortModeChange: (m: SortMode) => void;
@@ -109,6 +111,7 @@ export function PortraitShell({
   drawnTileId,
   hintTileId,
   selectedTileId = null,
+  dismissCoach,
   readyWaits,
   sortMode,
   onSortModeChange,
@@ -119,6 +122,7 @@ export function PortraitShell({
   setPlayersOpen,
   setMenuOpen,
 }: PortraitShellProps): ReactNode {
+  const { m } = useI18n();
   // Solo's matchCode is the placeholder `'SOLO'`; the trailing chrome
   // renders a `SOLO` badge in its place so the user still knows what
   // kind of match they're in. Online / LAN matches keep the real
@@ -255,6 +259,8 @@ export function PortraitShell({
         >
           <TutorialTarget id="shared-discards" style={{ flex: 1, minHeight: 0 }}>
             <SharedDiscardPool
+              dealer={state.dealer}
+              lobby={lobby}
               discardOrder={state.discardOrder}
               seatToPosition={seatToPosition}
               latestId={latestDiscardId}
@@ -276,49 +282,14 @@ export function PortraitShell({
               pointerEvents: 'box-none',
             }}
           >
-            <View
-              pointerEvents="box-none"
-              style={{
-                flexDirection: 'row',
-                gap: 8,
-                flexWrap: 'wrap',
-                justifyContent: 'center',
-              }}
-            >
-              {canTsumo ? (
-                <PrimaryButton onPress={() => onAction({ t: 'declareWin', seat, selfDraw: true })}>
-                  {tsumoFaan !== null
-                    ? `Declare win (tsumo, ${tsumoFaan} faan)`
-                    : 'Declare win (tsumo)'}
-                </PrimaryButton>
-              ) : null}
-              {concealedGangTiles.map((tile) => (
-                <PrimaryButton
-                  key={`cg-${tileId(tile)}`}
-                  onPress={() => onAction({ t: 'declareGangConcealed', seat, tile })}
-                >
-                  {concealedGangTiles.length > 1
-                    ? `Declare gang (${tileLabel(tile)})`
-                    : 'Declare gang'}
-                </PrimaryButton>
-              ))}
-              {promotedGangTiles.length > 0 ? (
-                <TutorialTarget id="promote-gang">
-                  <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-                    {promotedGangTiles.map((tile) => (
-                      <PrimaryButton
-                        key={`pg-${tileId(tile)}`}
-                        onPress={() => onAction({ t: 'declareGangPromoted', seat, tile })}
-                      >
-                        {promotedGangTiles.length > 1
-                          ? `Promote gang (${tileLabel(tile)})`
-                          : 'Promote gang'}
-                      </PrimaryButton>
-                    ))}
-                  </View>
-                </TutorialTarget>
-              ) : null}
-            </View>
+            <SelfDrawActions
+              seat={seat}
+              canTsumo={canTsumo}
+              tsumoFaan={tsumoFaan}
+              concealedGangTiles={concealedGangTiles}
+              promotedGangTiles={promotedGangTiles}
+              onAction={onAction}
+            />
           </TutorialTarget>
         ) : null}
       </View>
@@ -366,9 +337,14 @@ export function PortraitShell({
                     letterSpacing: 0.5,
                   }}
                 >
-                  YOUR MELDS
+                  {m.yourMelds.toUpperCase()}
                 </Text>
-                <MeldStrip melds={state.melds[seat]} tileWidth={14} tileHeight={20} />
+                <MeldStrip
+                  melds={state.melds[seat]}
+                  tileWidth={14}
+                  tileHeight={20}
+                  revealConcealed
+                />
               </View>
             ) : (
               <View />
@@ -391,6 +367,10 @@ export function PortraitShell({
           <TutorialTarget id="claim-bar">
             <ClaimBar onAction={onAction} seat={seat} />
           </TutorialTarget>
+        ) : null}
+
+        {dismissCoach ? (
+          <CoachingHintBar state={state} seat={seat} size="card" onDismiss={dismissCoach} />
         ) : null}
 
         {/* SortPicker sits flush-right above the hand so the user can
@@ -466,6 +446,7 @@ interface ChromeTrailingProps {
  * widths.
  */
 function ChromeTrailing({ showCode, matchCode, viewers }: ChromeTrailingProps) {
+  const { m } = useI18n();
   const isSolo = matchCode === 'SOLO';
   const hasViewers = viewers !== null && viewers > 0;
   if (!showCode && !isSolo && !hasViewers) return null;
@@ -496,7 +477,7 @@ function ChromeTrailing({ showCode, matchCode, viewers }: ChromeTrailingProps) {
             letterSpacing: 1.2,
           }}
         >
-          SOLO
+          {m.solo.toUpperCase()}
         </Text>
       ) : null}
       {viewers && viewers > 0 ? (
@@ -564,11 +545,12 @@ function InlineScores() {
  * surfaced.
  */
 function MenuPill({ onPress }: { onPress: () => void }) {
+  const { m } = useI18n();
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel="Open menu"
+      accessibilityLabel={m.openMenu}
       style={({ pressed }) => ({
         paddingHorizontal: 12,
         paddingVertical: 7,

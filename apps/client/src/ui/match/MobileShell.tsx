@@ -1,5 +1,5 @@
 import type { Action, GameState, Tile as MTile, Seat } from '@mahjong/game-logic';
-import { ScrollView, View } from 'react-native';
+import { Platform, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { TransportStatus } from '../../net/transport';
 import type { LobbyState } from '../../state/game';
@@ -65,6 +65,8 @@ interface MobileShellProps {
    *  heuristic ranker's recommended discard. */
   hintTileId: number | null;
   selectedTileId?: number | null | undefined;
+  /** Sends the coach's bar away; `null` while the coach has nothing to say. */
+  dismissCoach: (() => void) | null;
   /** Distinct wait faces when the user's concealed hand is at shanten
    *  0 (聽牌). Empty array → no badge rendered. */
   readyWaits: readonly MTile[];
@@ -148,6 +150,7 @@ export function MobileShell(props: MobileShellProps) {
     drawnTileId,
     hintTileId,
     selectedTileId = null,
+    dismissCoach,
     readyWaits,
     sortMode,
     onSortModeChange,
@@ -171,104 +174,117 @@ export function MobileShell(props: MobileShellProps) {
     menuOpen,
     setMenuOpen,
   } = props;
+  const resolved = Boolean(state.lastResult);
 
   return (
     <View style={{ flex: 1, backgroundColor: felt.top }}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: felt.top }} edges={['top', 'bottom']}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: felt.top }}>
         <ConnectionBanner
           status={connectionStatus}
           isSolo={matchCode === 'SOLO'}
           reconnectAttempt={reconnectAttempt}
           reconnectExhausted={reconnectExhausted}
           onReconnect={onReconnect}
+          onLeave={onLeave}
           theme="paper"
         />
-        {isLandscape ? (
-          <LandscapeShell
-            state={state}
-            seat={seat}
-            lobby={lobby}
-            matchCode={matchCode}
-            felt={felt}
-            myTurn={myTurn}
-            needsDraw={needsDraw}
-            canTsumo={canTsumo}
-            tsumoFaan={tsumoFaan}
-            concealedGangTiles={concealedGangTiles}
-            promotedGangTiles={promotedGangTiles}
-            hasClaimOption={hasClaimOption}
-            nextDrawerSeat={nextDrawerSeat}
-            aboutToDraw={aboutToDraw}
-            drawCountdown={drawCountdown}
-            turnCountdown={turnCountdown}
-            latestDiscardId={latestDiscardId}
-            userName={userName}
-            userWindGlyph={userWindGlyph}
-            drawnTileId={drawnTileId}
-            hintTileId={hintTileId}
-            selectedTileId={selectedTileId}
-            readyWaits={readyWaits}
-            sortMode={sortMode}
-            onSortModeChange={onSortModeChange}
-            onAction={onAction}
-            onTileTap={onTileTap}
-            byPosition={byPosition}
-            seatToPosition={seatToPosition}
-            setPlayersOpen={setPlayersOpen}
-            setMenuOpen={setMenuOpen}
-          />
-        ) : (
-          <PortraitShell
-            state={state}
-            seat={seat}
-            lobby={lobby}
-            matchCode={matchCode}
-            felt={felt}
-            myTurn={myTurn}
-            needsDraw={needsDraw}
-            canTsumo={canTsumo}
-            tsumoFaan={tsumoFaan}
-            concealedGangTiles={concealedGangTiles}
-            promotedGangTiles={promotedGangTiles}
-            hasClaimOption={hasClaimOption}
-            nextDrawerSeat={nextDrawerSeat}
-            aboutToDraw={aboutToDraw}
-            drawCountdown={drawCountdown}
-            turnCountdown={turnCountdown}
-            latestDiscardId={latestDiscardId}
-            userName={userName}
-            userWindGlyph={userWindGlyph}
-            userWindBg={userWindBg}
-            userWindFg={userWindFg}
-            drawnTileId={drawnTileId}
-            hintTileId={hintTileId}
-            selectedTileId={selectedTileId}
-            readyWaits={readyWaits}
-            sortMode={sortMode}
-            onSortModeChange={onSortModeChange}
-            onAction={onAction}
-            onTileTap={onTileTap}
-            byPosition={byPosition}
-            seatToPosition={seatToPosition}
-            setPlayersOpen={setPlayersOpen}
-            setMenuOpen={setMenuOpen}
-          />
-        )}
+        <View
+          testID="mobile-table-backdrop"
+          style={{ flex: 1 }}
+          aria-hidden={resolved || undefined}
+          accessibilityElementsHidden={resolved}
+          importantForAccessibility={resolved ? 'no-hide-descendants' : 'auto'}
+          {...(Platform.OS === 'web' && resolved ? ({ inert: true } as object) : null)}
+        >
+          {isLandscape ? (
+            <LandscapeShell
+              state={state}
+              seat={seat}
+              lobby={lobby}
+              matchCode={matchCode}
+              felt={felt}
+              myTurn={myTurn}
+              needsDraw={needsDraw}
+              canTsumo={canTsumo}
+              tsumoFaan={tsumoFaan}
+              concealedGangTiles={concealedGangTiles}
+              promotedGangTiles={promotedGangTiles}
+              hasClaimOption={hasClaimOption}
+              nextDrawerSeat={nextDrawerSeat}
+              aboutToDraw={aboutToDraw}
+              drawCountdown={drawCountdown}
+              turnCountdown={turnCountdown}
+              latestDiscardId={latestDiscardId}
+              userName={userName}
+              userWindGlyph={userWindGlyph}
+              drawnTileId={drawnTileId}
+              hintTileId={hintTileId}
+              selectedTileId={selectedTileId}
+              dismissCoach={dismissCoach}
+              readyWaits={readyWaits}
+              sortMode={sortMode}
+              onSortModeChange={onSortModeChange}
+              onAction={onAction}
+              onTileTap={onTileTap}
+              byPosition={byPosition}
+              seatToPosition={seatToPosition}
+              setPlayersOpen={setPlayersOpen}
+              setMenuOpen={setMenuOpen}
+            />
+          ) : (
+            <PortraitShell
+              state={state}
+              seat={seat}
+              lobby={lobby}
+              matchCode={matchCode}
+              felt={felt}
+              myTurn={myTurn}
+              needsDraw={needsDraw}
+              canTsumo={canTsumo}
+              tsumoFaan={tsumoFaan}
+              concealedGangTiles={concealedGangTiles}
+              promotedGangTiles={promotedGangTiles}
+              hasClaimOption={hasClaimOption}
+              nextDrawerSeat={nextDrawerSeat}
+              aboutToDraw={aboutToDraw}
+              drawCountdown={drawCountdown}
+              turnCountdown={turnCountdown}
+              latestDiscardId={latestDiscardId}
+              userName={userName}
+              userWindGlyph={userWindGlyph}
+              userWindBg={userWindBg}
+              userWindFg={userWindFg}
+              drawnTileId={drawnTileId}
+              hintTileId={hintTileId}
+              selectedTileId={selectedTileId}
+              dismissCoach={dismissCoach}
+              readyWaits={readyWaits}
+              sortMode={sortMode}
+              onSortModeChange={onSortModeChange}
+              onAction={onAction}
+              onTileTap={onTileTap}
+              byPosition={byPosition}
+              seatToPosition={seatToPosition}
+              setPlayersOpen={setPlayersOpen}
+              setMenuOpen={setMenuOpen}
+            />
+          )}
 
-        {/* Floating emote bubbles overlay (absolute-positioned). */}
-        <ChatBubbles seatToPosition={seatToPosition} />
-        <ClaimMissedToast />
-        <ClaimAnnouncementToast />
-        {/* Centre-of-felt draw cue + the post-tap flip/fly overlay.
+          {/* Floating emote bubbles overlay (absolute-positioned). */}
+          <ChatBubbles seatToPosition={seatToPosition} />
+          <ClaimMissedToast />
+          <ClaimAnnouncementToast />
+          {/* Centre-of-felt draw cue + the post-tap flip/fly overlay.
             Both anchor at the same screen rect (`viewportW/2`,
             `viewportH*0.4`, 64×88), so the cue unmounts and the
             popup mounts at the same coordinates — the tap reads as
             "this tile flipped and flew into my hand" rather than
             "I tapped over there and a thing happened in the middle". */}
-        <MobileDrawCue
-          tile={needsDraw && state.wall.length > 0 ? state.wall[state.wall.length - 1]! : null}
-          onPress={() => onAction({ t: 'draw', seat })}
-        />
+          <MobileDrawCue
+            tile={needsDraw && state.wall.length > 0 ? state.wall[state.wall.length - 1]! : null}
+            onPress={() => onAction({ t: 'draw', seat })}
+          />
+        </View>
         <DrawTileOverlay />
 
         {/* ResultPanel — between-hand summary. Lifted out of the

@@ -7,10 +7,12 @@ import {
   MIN_STRIP_LINES,
   SCARCE_ROOM,
   STACKED_HEADER_SAVINGS,
+  TIGHT_RELAX_SAVINGS,
   TIGHT_ROOM,
   bodyCap,
   chooseFrame,
   fitBody,
+  shouldTightRelaxPadding,
 } from './bodyCap';
 
 const LINE = 21;
@@ -211,5 +213,53 @@ describe('chooseFrame: body lines before decoration', () => {
     expect(
       chooseFrame({ room, chrome: realRegular, current: 'regular', contentHeight: 84, ...phone }),
     ).toBe('regular');
+  });
+});
+
+describe('shouldTightRelaxPadding: phone-landscape tight card last-line recovery', () => {
+  test('relaxes vertical padding when a tight 4-line card misses by less than one line height', () => {
+    // 4 lines (84 px) in a 168 px room with 88 px base tight chrome -> 4 px short.
+    expect(
+      shouldTightRelaxPadding({
+        tight: true,
+        room: 168,
+        chrome: 88,
+        contentHeight: 84,
+        lineHeight: LINE,
+      }),
+    ).toBe(true);
+    // With TIGHT_RELAX_SAVINGS recovered, all 4 lines fit with no overflow cue.
+    const cap = bodyCap(168, 88 - TIGHT_RELAX_SAVINGS, LINE);
+    expect(fitBody(84, cap, LINE)).toEqual({ overflow: false, height: 84, lines: 4 });
+  });
+
+  test('does not relax when non-tight, already fitting, or overflowing by more than savings', () => {
+    expect(
+      shouldTightRelaxPadding({
+        tight: false,
+        room: 168,
+        chrome: 88,
+        contentHeight: 84,
+        lineHeight: LINE,
+      }),
+    ).toBe(false);
+    expect(
+      shouldTightRelaxPadding({
+        tight: true,
+        room: 180,
+        chrome: 88,
+        contentHeight: 84,
+        lineHeight: LINE,
+      }),
+    ).toBe(false);
+    expect(
+      shouldTightRelaxPadding({
+        tight: true,
+        room: 168,
+        chrome: 88,
+        contentHeight: 126,
+        lineHeight: LINE,
+      }),
+    ).toBe(false);
   });
 });

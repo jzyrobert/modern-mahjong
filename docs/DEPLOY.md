@@ -1,7 +1,7 @@
 # Deployment
 
-This repo ships three deployable artifacts, all built (and the first
-two deployed) by GitHub Actions on every push to `main`:
+This repo ships three deployable artifacts, all built by GitHub Actions
+from `main`. The first two deploy once a commit's `ci` run has passed:
 
 | Surface         | Where it runs                                | Tier needed                                            |
 | --------------- | -------------------------------------------- | ------------------------------------------------------ |
@@ -19,7 +19,7 @@ two deployed) by GitHub Actions on every push to `main`:
 
 ## One-time setup
 
-You'll do this once, in this order. The workflow at [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) handles the actual deploys.
+You'll do this once, in this order. The workflow at [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) handles the actual deploys. The `ci` workflow calls it as its last job, and **Actions → deploy → Run workflow** starts it by hand without waiting for CI.
 
 ### 1. Cloudflare account
 
@@ -47,17 +47,22 @@ In **GitHub → Settings → Secrets and variables → Actions → New repositor
 
 ### 4. First deploy
 
-Push any commit to `main`. The workflow will:
+Push a code change to `main`. Once its `ci` run has passed, the `deploy` job will:
 
 1. **Deploy the Worker first.** On success, look at the Action logs — wrangler prints the worker URL (e.g. `https://modern-mahjong-server.your-subdomain.workers.dev`).
 2. **Deploy Pages second.** The `deploy-client` job runs `wrangler pages project create modern-mahjong` (idempotent — succeeds if the project already exists), runs `pnpm --filter @mahjong/client export-web` to produce `apps/client/dist/`, then deploys the bundle. The build picks up `EXPO_PUBLIC_SERVER_URL` if you've set it; otherwise it hard-fails the job.
 
-If this is the *very* first deploy, `EXPO_PUBLIC_SERVER_URL` is still empty and the `deploy-client` job will **fail loudly** rather than silently bake `http://localhost:8787` into the production bundle. Fix it by adding the secret (step 3 above) and re-running the workflow:
+If this is the *very* first deploy, `EXPO_PUBLIC_SERVER_URL` is still empty and the `deploy-client` job will **fail loudly** rather than silently bake `http://localhost:8787` into the production bundle. Fix it by adding the secret (step 3 above) and deploying again:
 
-- **Actions → deploy → Re-run all jobs**, or
+- **Actions → deploy → Run workflow** on `main`, or
 - push another commit.
 
-Subsequent deploys are fully automated.
+Subsequent deploys are fully automated. How they behave:
+
+- `ci` runs on `main` wait for each other. If several commits land during one run, only the newest waits; it is tested and deployed with everything since the last green run.
+- A commit that changes nothing production serves (docs, e2e specs, the Android workflows) doesn't deploy.
+- Re-running the `ci` run of an older commit refuses to deploy, so it can't replace a newer one.
+- To ship a commit without waiting, run the `deploy` workflow by hand. Cancel any older `ci` run on `main` first: when it passes, it deploys its own commit over yours.
 
 ## Production URL
 
@@ -69,7 +74,7 @@ A deploy lands on production iff the project's **Production branch** setting mat
 
 1. Cloudflare dashboard → **Workers & Pages → modern-mahjong → Settings → Builds & deployments**
 2. **Production branch** → change to `main` → Save
-3. Re-run the deploy workflow. Subsequent runs will update `https://modern-mahjong.pages.dev`.
+3. Start **Actions → deploy → Run workflow**. This and later deploys will update `https://modern-mahjong.pages.dev`.
 
 Alternative if you'd rather start clean: `wrangler pages project delete modern-mahjong` (run locally with the API token) and let CI recreate it on the next push — the auto-create call uses `--production-branch=main`.
 
@@ -118,8 +123,8 @@ repo's `CLOUDFLARE_API_TOKEN` (Workers + Pages scopes only) can do.
 
 The Worker records anonymous play stats and shared cloud replays into the
 D1 database `modern-mahjong-stats` (binding `STATS` in
-`apps/server/wrangler.toml`, migrations in `apps/server/migrations/`:
-`0001_stats.sql`, `0002_stats_indexes.sql`, `0003_replays.sql`). Clients
+`apps/server/wrangler.toml`, [migrations](#d1-migrations) in
+`apps/server/migrations/`). Clients
 beacon `POST /stats/event` — one visit per player per day, plus hand
 start / end and tutorial starts — and `MatchRoom` also emits authoritative
 online hand records directly to D1 (deduplicated by deterministic hand
@@ -129,31 +134,184 @@ stored). Client beacons are skipped under automation
 spectators.
 
 Worker endpoints & observability:
-- `GET /health` — lightweight deploy-verification endpoint returning
-  `{ ok: true, d1: boolean, statsConfigured: boolean, protocolVersion }`.
-- `GET /lobbies` — live public lobby list from the `LobbyRegistry` DO.
+- `GET /health` & `HEAD /health` — lightweight deploy-verification and
+  uptime-monitor endpoint returning
+  `{ ok: true, d1: boolean, statsConfigured: boolean, lobbiesConfigured: boolean, protocolVersion }`
+  (zero-query instant by default; pass `?check=db` or `?check=1` for a
+  per-IP rate-limited `30/60s` live D1 `SELECT 1` + read-only metadata
+  probe via `sqlite_master` and `PRAGMA table_info(replays)`, returning
+  `d1Healthy: true`, `d1LatencyMs`, and the additive `migrations`
+  readiness object `{ statsTable, statsIndexes, replaysTable,
+  deleteTokenColumn, replayIndexes, replayDedupColumn, allApplied }` on
+  `200`, or `503` when D1 is unbound or fails; empty body on `HEAD`, with
+  graceful `500`/`503` JSON fault-resilience guards verified across all
+  top-level routes in `apps/server/test/error-resilience.test.ts`,
+  `migrations.test.mjs`, and `worker-e2e.test.ts`).
+- `GET /lobbies?faanMin=&hasOpenSeat=&phase=&matchLength=`,
+  `GET`/`HEAD /lobbies/summary`, & `GET`/`HEAD /lobbies/:code` — live
+  public lobby list, aggregate room/player/viewer counts, and single-room
+  code preview (`LobbyRoomPreviewResponse` via `normalizeMatchCode`, `400`
+  on invalid/malformed codes, `404` when absent/stale, `Cache-Control:
+  public, max-age=3`) from the `LobbyRegistry` DO (500-room cap,
+  chunked `<= 128`-key DO storage stale eviction, proactive `alarm()`
+  cleanup & `getPruneStats()` telemetry verified by
+  `apps/server/test/lobby-registry.test.ts`), with
+  joinable-first sorting, enriched rule metadata (`matchLength`,
+  `payoutMode`, `extendedYaku`, `viewers`), per-IP sliding-window rate
+  limiting (`60/60s`, `429` + `Retry-After`), and short-lived edge caching
+  (`Cache-Control: public, max-age=2` on unfiltered `/lobbies`, `max-age=5`
+  on `/lobbies/summary`, `max-age=3` on `/lobbies/:code`).
 - `POST /quick-match` — matches into an open public waiting lobby
   (optionally filtered by `faanMin`) or allocates a collision-checked
-  fresh 5-char match code (`{ matchCode, created }`).
-- `POST /replays` / `GET /replays` / `GET /replays/:id` — cloud replay
-  share links stored in D1 (`0003_replays.sql`, 128 KiB streaming cap,
-  paginated metadata list, view counter, automatic pruning).
-- `GET /stats` / `GET /stats/summary?days=N` — unauthenticated, unlinked
-  aggregate dashboard (memoised per isolate for 60 s).
-- `[observability]` (`enabled = true` in `apps/server/wrangler.toml`) +
-  structured JSON logging (`apps/server/src/log.ts`) capture room
-  lifecycle and error events in Cloudflare Workers Logs.
+  fresh 5-char match code (`{ matchCode, created }`). Protected by
+  per-IP sliding-window rate limiting (returns `429` + `Retry-After` on
+  burst abuse; same limiter guards `POST /stats/event`).
+- `POST /replays` /
+  `GET /replays?q=&mode=&minFaan=&sort=recent|views|faan&offset=&limit=` /
+  `GET`, `HEAD` & `DELETE /replays/:id` / `GET` & `HEAD /replays/:id/meta` /
+  `GET` & `HEAD /replays/:id/raw`
+  — cloud replay share links stored in D1 (512 KiB streaming
+  cap supporting both legacy `full` and compact `delta-v1` envelopes with
+  optional `summary` / `compactFrames` (strictly validated server-side via
+  `validateCompactFrameStream`; the client gzips the frames of a match too long
+  for that, `{ v: 2, gz }`, and they are stored unread) and D1 SQL
+  `COALESCE` metadata extraction, `REPLAY_MAX_FRAMES = 2_000` and recursive
+  prototype-pollution rejection, 24-byte URL-safe `deleteToken` issued once on
+  `201` with `SHA-256(deleteToken)` stored in `delete_token_hash` (never leaked on
+  `200` dedup hits), authenticated
+  `DELETE /replays/:id` via `X-Delete-Token` header with constant-time
+  hash check (`401`/`403`/`404`/`429`/`503`) and dedup cache eviction,
+  15 s double-click upload deduplication by SHA-256 of title and payload,
+  checked inside the D1 insert and returning `200` with existing ID,
+  per-client limits in each isolate (uploads: 10 at once, then one per 10 s,
+  50 a day; lists: `60/60s` with `429` + `Retry-After`), validated query bounds
+  `limit <= 50` / `offset <= 10_000` / `q.length <= 120` + SQLite/D1
+  `?mode=solo|online|lan` & `?minFaan=0..100` filters + `?sort=faan`
+  (highest winning faan across `delta-v1` & `full` payloads with
+  deterministic tie-breaking), batched
+  `SELECT COUNT(*)` pagination returning exact `totalCount` & `hasMore`
+  with lightweight `handsCount`/`maxFaan`/`mode` extraction, lightweight
+  `GET`/`HEAD`/`OPTIONS /replays/:id/meta` zero-payload metadata endpoint
+  (`ETag`/`304`, `Cache-Control: public, max-age=30`, `X-Replay-Encoding`,
+  zero view increment), strong `ETag`
+  + `If-None-Match` (incl. `*`) → `304 Not Modified` short-circuit before
+  D1, bounded 60 s per-`(IP, replayId)` view-count deduplication,
+  `HEAD /replays/:id` probe without incrementing views (with
+  `X-Replay-Encoding: delta-v1 | full` exposed via CORS on
+  `GET`/`HEAD /replays/:id` and `/raw`, extracted via `json_extract` on
+  `HEAD` without reading payload blobs), direct portable
+  JSON downloads via `GET`/`HEAD /replays/:id/raw` with
+  `Content-Disposition: attachment; filename="mahjong-replay-<id>.json"`,
+  `ETag`/`304`, and zero view inflation (raw-download → re-upload
+  round-trip & unicode/UTF-8 title hygiene verified in `replays.test.ts`
+  and `migrations.test.mjs`), automatic pruning to the newest 2,000 replays
+  of the last 90 days). A full library takes at most 100 new replays a day and
+  answers further uploads with `429` (logged as `replay_library_full`), so a
+  flood of uploads cannot push out what everybody else shared.
+- `GET /stats` / `GET` & `HEAD /stats/summary?days=N` — unauthenticated,
+  unlinked aggregate dashboard (memoised per isolate for 60 s,
+  `Cache-Control: public, max-age=30` + `ETag`/`304`, `HEAD` returns
+  empty body + `Allow: GET, HEAD, OPTIONS` on `405`, including shared
+  replay metrics, `totalReplayBytes` storage usage, `deltaReplays`
+  compact-format share, rolling 7-day `replaysLast7d` count, and
+  `avgReplayBytes` average size rendered via pure DOM APIs with graceful
+  `0` fallback pre-`0003`). `MatchRoom` also
+  records completed structured (`east`/`full`) matches idempotently into
+  D1 `matches` (`INSERT OR IGNORE`) with human/bot counts and hand
+  totals; the dashboard counts them only for games that no client reported.
+  `pruneOldStats()` (`apps/server/src/stats.ts`, default 365-day
+  stats / 90-day replay retention) is wired into the Worker's
+  `scheduled()` handler and triggered daily at 04:17 UTC via
+  `[triggers] crons = ["17 4 * * *"]` in `apps/server/wrangler.toml`
+  with structured JSON logs and safe unbound-D1 handling. An automated
+  `node:sqlite` suite (`apps/server/test/migrations.test.mjs`) applies
+  all `apps/server/migrations/*.sql` files in order and validates every
+  runtime SQL and retention query against them,
+  `apps/server/test/replay-library.test.ts` runs the D1 routes on workerd's own
+  D1 with only the first 1, 2, … migrations applied, while
+  `apps/server/test/worker-e2e.test.ts` exercises the complete Worker
+  `fetch` + `scheduled` lifecycle end-to-end against real `node:sqlite`
+  and `LobbyRegistry` (including full multi-hand `MatchSession` →
+  `encodeFrameDeltas` → `POST /replays` `delta-v1` → `GET /replays/:id`
+  & `/raw` → `decodeFrameDeltas` → `analyzeMatchFrames` round-trip
+  fidelity and `compactFrames` DoS bounds).
+- **Abandoned-room DO TTL cleanup, room controls & snapshot safety:**
+  `MatchRoom` schedules an alarm when all human sockets disconnect
+  (30 min default; cancelled on reconnect) to evict abandoned state and
+  prune its `LobbyRegistry` entry, and bounds per-socket rate-limit
+  buckets (`MAX_SOCKET_BUCKETS = 256` with `onError`/`alarm`/`onStart`
+  cleanup so ephemeral spectator churn never leaks memory). Supports
+  host-only `transferHost`, waiting-room `kickSeat` (with bounded
+  `revokedTokens` persistence so kicked tokens cannot hijack back in),
+  clean spectator↔seat transitions, live mid-hand spectator rewind ring
+  buffer (`recentFrames`, max 24 spectator-projected frames with
+  concealed-gang fog-of-war redaction kept strictly in memory so DO
+  snapshot size stays flat), and post-`MATCH_COMPLETE` `resetMatch: true`
+  rematches. Persisted DO snapshots carry `snapshotVersion: 1` and pass
+  through `migrateMatchSessionSnapshot()` so legacy or corrupt snapshots
+  never crash `MatchRoom.onStart()`, and `MatchSession.fireAlarm()`
+  handles early DO alarm skew, 60 s+ post-hibernation multi-deadline
+  wakes, and post-dissolve/duplicate alarms idempotently.
+- **Unified HTTP security, bounded rate limiting & observability:**
+  `apps/server/src/http.ts` enforces `X-Content-Type-Options: nosniff`,
+  `Referrer-Policy: no-referrer`, `X-Request-Id`, CORS (verified with
+  `OPTIONS` preflight across all 10 canonical + trailing-slash routes),
+  trailing-slash normalization (`normalizePathname`), malformed
+  percent-encoding safety (`safeDecodePathSegment`, returning `400`
+  instead of `500`), strict CSP on `/stats` HTML, and `405` + `Allow`
+  across all HTTP routes (leaving `101` WebSocket upgrades untouched),
+  while every POST endpoint
+  (`/replays`, `/quick-match`, `/stats/event`) returns structured
+  `400`/`413` JSON on malformed/oversized bodies (verified by the
+  malformed-body matrix in `apps/server/test/error-resilience.test.ts`).
+  `SlidingWindowLimiter` knows a client by its IPv4 address or IPv6 `/64` and enforces a
+  10,000-key memory cap with expired-bucket sweeps, LRU/FIFO eviction,
+  backwards clock-jump ordering & bounded `Retry-After` clamping (audited
+  in `apps/server/test/rate-limit.test.ts`).
+  `[observability]` (`enabled = true` in `apps/server/wrangler.toml`,
+  `compatibility_date = "2025-12-01"`, deployed via `wrangler@3.114.17` on
+  Node 24 GitHub Actions) + structured JSON logging (`apps/server/src/log.ts`,
+  including `MatchSession.getDiagnostics()` snapshots and in-memory
+  `MatchRoom.getRoomMetrics()` operational counters (`messagesHandled`,
+  `errorsReturned`, `rateLimitedCount`, `hibernationWakes`) on
+  `room_start`, `room_close`, `room_ws_error`, and `room_dissolved`) and
+  `X-Request-Id` response/log correlation capture room lifecycle and
+  error events in Cloudflare Workers Logs.
 
 - The database already exists (created out of band; its id is in
   `wrangler.toml`), and deploying a Worker with a D1 binding needs only
   Workers edit, so the CI `CLOUDFLARE_API_TOKEN` needs no D1 scope.
   Only the `wrangler d1 …` commands below need D1 permissions.
-- New schema changes go in a new `migrations/000N_*.sql` and are applied
-  with `pnpm --filter @mahjong/server exec wrangler d1 migrations apply
-  modern-mahjong-stats --remote` (`0001_stats.sql`, `0002_stats_indexes.sql`,
-  and `0003_replays.sql` are `IF NOT EXISTS`-safe to re-run).
 - Ad-hoc queries: `pnpm --filter @mahjong/server exec wrangler d1 execute
   modern-mahjong-stats --remote --command "SELECT country, COUNT(*) FROM hands GROUP BY 1"`.
+
+### D1 migrations
+
+Deploying does not apply them. New schema changes go in a new
+`migrations/000N_*.sql`; once the Worker that came with one is live, apply it with
+`pnpm --filter @mahjong/server exec wrangler d1 migrations apply modern-mahjong-stats --remote`.
+Not earlier: an older Worker leaves columns it does not know empty.
+
+| Migration                      | Adds                                                                                         | Probe flag (`migrations.*`) | Until it is applied                                                               |
+| ------------------------------ | -------------------------------------------------------------------------------------------- | --------------------------- | --------------------------------------------------------------------------------- |
+| `0001_stats.sql`               | `visits`, `matches`, `hands`, `matches_day`, `hands_day`                                     | `statsTable`                | No statistics.                                                                    |
+| `0002_stats_indexes.sql`       | `visits_player_day`, `hands_mode_day`, `matches_mode_day`                                    | `statsIndexes`              | The dashboard is slower.                                                          |
+| `0003_replays.sql`             | `replays`, `replays_created_at`                                                              | `replaysTable`              | The replay library is empty: uploads and deletes answer `503`, reads by id `404`. |
+| `0004_replay_delete_token.sql` | `delete_token_hash` column on `replays`                                                      | `deleteTokenColumn`         | Uploads issue no `deleteToken`, deletes answer `503`.                             |
+| `0005_replays_indexes.sql`     | `idx_replays_created_at`, `idx_replays_views`                                                | `replayIndexes`             | The list is slower.                                                               |
+| `0006_replay_list_columns.sql` | `hands_count`, `max_faan`, `mode`, `content_hash`, `idx_replays_list`, `idx_replays_content_hash` | `replayDedupColumn`         | The list parses every stored replay, and a double click can store one twice.      |
+
+Verify D1 connectivity and migration readiness in one command:
+
+```sh
+curl -fsS "https://<worker>/health?check=db"
+```
+
+A fully migrated database returns HTTP `200` with `"d1Healthy":true` and
+`"migrations":{"statsTable":true,"statsIndexes":true,"replaysTable":true,"deleteTokenColumn":true,"replayIndexes":true,"replayDedupColumn":true,"allApplied":true}`.
+Partially migrated databases still return HTTP `200` with individual flags
+set to `false` (and `"allApplied":false`) so rollout windows do not trigger
+false outages; unbound or failing D1 bindings return HTTP `503`.
 
 ## Custom domain (optional)
 
@@ -211,10 +369,23 @@ through Expo's build infrastructure.
 
 To install on a device, enable "Install unknown apps" for your
 browser/file manager, transfer the APK, and tap to install. For
-production / Play Store releases you'll need to add a release-
-signing keystore and switch to the `production-apk` (or
-`production` app-bundle) profile in `apps/client/eas.json` —
-configured but not wired into the workflow until release time.
+Play Store releases you'll need to add a release-signing keystore
+and switch to the `production` app-bundle profile in
+`apps/client/eas.json` — configured but not wired into the workflow
+until release time.
+
+- **Android lifecycle smoke (`.github/workflows/android-lifecycle-smoke.yml`):**
+  runs on pushes to `main` touching client/manifest files (and via
+  `workflow_dispatch`), builds a local `preview` APK, boots an x86_64
+  Pixel 5 AVD, and runs `apps/client/scripts/android-lifecycle-smoke.sh`
+  using UIAutomator to drive Lobby → Solo waiting room → active mid-hand
+  match, background with a `MODERATE` memory trim for 35 s, resume, and
+  assert both zero fatal logcat crashes and that the active match UI
+  remained restored. `apps/client/scripts/android-lan-host-smoke.sh` then
+  hosts a LAN match on the same device, and a guest on the runner loads the
+  web client from it, stays silent for 30 s and must still get an answer.
+  The phone's screen has to stay on meanwhile, and the guest has to hear
+  that the host left.
 
 ### Android manifest notes (`apps/client/app.json`)
 
@@ -238,6 +409,19 @@ Android works on macOS too, but it's unwired in the current
 workflow. Until then, iOS dev is local-only via
 `pnpm --filter @mahjong/client ios` (Xcode required).
 
+## Offline copies of the web app
+
+After its first page load the app installs a service worker, `dist/sw.js`,
+which keeps one whole build on the device so that the app opens and plays solo
+matches offline. `export-web` writes that build's file list into it
+(`apps/client/scripts/build-sw.mjs`). Deploy what `export-web` wrote: after a
+bare `expo export` the worker refuses to install.
+
+- A page load asks the network first, so a deploy or rollback reaches players on
+  their next reload. The copy on the device is only opened when they are offline.
+- A tab keeps the files of the build it was opened with. They are deleted once
+  every tab of the app has been closed.
+
 ## Rolling back a bad deploy
 
 ### Cloudflare Pages (web client)
@@ -255,7 +439,7 @@ The Vite-era artifacts (everything before #80) are still in the deployment histo
    pnpm --filter @mahjong/server exec wrangler deployments list
    pnpm --filter @mahjong/server exec wrangler rollback
    ```
-2. Verify `GET https://<worker>/health` returns `{"ok":true,"statsConfigured":true}`.
+2. Verify `GET https://<worker>/health` returns `{"ok":true,"statsConfigured":true,"lobbiesConfigured":true,...}` (or `curl -fsS "https://<worker>/health?check=db"` to also verify `d1Healthy` and `migrations.allApplied`).
 3. **Durable Object migration caution:** `apps/server/wrangler.toml` `[[migrations]]` tags (`v1` `MatchRoom`, `v2` `LobbyRegistry`) are append-only in Cloudflare. Never rename, reorder, or delete an applied migration tag; if a new DO class is introduced and rolled back, keep its migration tag intact until any replacement migration lands.
 
 ### Cloudflare D1 (`modern-mahjong-stats`)

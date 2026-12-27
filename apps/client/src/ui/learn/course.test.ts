@@ -1,6 +1,7 @@
 import { type Copy, type Tile, isWinning, removeFirstFace, shanten } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
-import { type CourseStep, STEPS } from './course';
+import { TILE_GUIDE } from '../../i18n/tileGuide';
+import { type CourseStep, type CourseText, STEPS } from './course';
 import { FAMILIES, type Face, faceTile } from './faces';
 
 const VALID_FACES = new Set<Face>(FAMILIES.flatMap((f) => f.faces));
@@ -24,7 +25,7 @@ describe('learn course integrity', () => {
   it('has contiguous chapters, unique ids, valid faces, and valid choices', () => {
     expect(STEPS.length).toBeGreaterThan(0);
 
-    const chapters: string[] = [];
+    const chapters: CourseText[] = [];
     const ids = new Set<string>();
 
     for (const step of STEPS) {
@@ -37,9 +38,9 @@ describe('learn course integrity', () => {
       expect(ids.has(step.id)).toBe(false);
       ids.add(step.id);
 
-      expect(step.title.trim().length).toBeGreaterThan(0);
-      expect(step.body.trim().length).toBeGreaterThan(0);
-      expect(step.question.trim().length).toBeGreaterThan(0);
+      expect(step.title.en.trim().length).toBeGreaterThan(0);
+      expect(step.body.en.trim().length).toBeGreaterThan(0);
+      expect(step.question.en.trim().length).toBeGreaterThan(0);
       expect(step.groups.length).toBeGreaterThan(0);
 
       const faceCounts = new Map<Face, number>();
@@ -58,8 +59,8 @@ describe('learn course integrity', () => {
       expect(step.correct).toBeLessThan(step.choices.length);
 
       for (const choice of step.choices) {
-        expect(choice.label.trim().length).toBeGreaterThan(0);
-        expect(choice.feedback.trim().length).toBeGreaterThan(0);
+        expect(choice.label.en.trim().length).toBeGreaterThan(0);
+        expect(choice.feedback.en.trim().length).toBeGreaterThan(0);
         if (choice.tiles) {
           expect(choice.tiles.length).toBeGreaterThan(0);
           for (const face of choice.tiles) {
@@ -69,6 +70,18 @@ describe('learn course integrity', () => {
       }
     }
   });
+
+  it.each(['zh-HK', 'zh-Hans'] as const)(
+    'never asks for a tile by the word printed on it, in %s',
+    (locale) => {
+      const named = STEPS.filter(({ question, choices, correct }) => {
+        const [face, ...rest] = choices[correct]!.tiles ?? [];
+        if (!face || rest.length > 0 || /^[ps]/.test(face)) return false;
+        return String(question[locale]).includes(TILE_GUIDE[locale].name(face));
+      });
+      expect(named.map(({ id }) => id)).toEqual([]);
+    },
+  );
 });
 
 describe('learn course mahjong engine validation', () => {

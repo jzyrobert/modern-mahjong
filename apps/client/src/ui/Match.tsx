@@ -5,11 +5,8 @@ import {
   type Seat,
   hasMeaningfulClaim,
   nextSeat,
-  rankDiscards,
-  sameFace,
   scoredTsumoFaan,
   seatWindFor,
-  specialShapeOptionsFromRules,
   tileId,
   waitTiles,
 } from '@mahjong/game-logic';
@@ -17,25 +14,32 @@ import { useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useI18n } from '../i18n';
 import { playClaimChime, playTimerTick } from '../sound';
 import { isSeatHost, nameForSeat, useGame } from '../state/game';
+import { useTutorial } from '../state/tutorial';
 import { Table3DShell } from '../three/entry';
-import { resolveRenderer } from '../three/renderer';
+import { giveUpOnWebGL, useRenderer } from '../three/renderer';
 import { SceneErrorBoundary } from './ErrorBoundary';
-import { PrimaryButton } from './buttons';
+import { GhostButton, PrimaryButton } from './buttons';
 import { COLORS } from './colors';
 import { orderHand } from './handSort';
+import { useCoach } from './match/CoachingHintBar';
+import { ConnectionBanner } from './match/ConnectionBanner';
 import { DesktopShell } from './match/DesktopShell';
 import { LobbyView } from './match/LobbyView';
 import { MobileShell } from './match/MobileShell';
 import type { SortMode } from './match/SortPicker';
 import { SpectatorView } from './match/SpectatorView';
+import { shouldShowPracticeHint } from './match/coachingHelpers';
 import { resolveDiscardTap } from './match/confirmDiscard';
+import { discardHintTileId } from './match/discardHint';
 import { findConcealedGangCandidates, findPromotedGangCandidates } from './match/gangCandidates';
 import { type Position, SEAT_COLOR } from './match/seatColor';
 import { type SeatPlacement, layoutFor } from './match/seatPlacement';
 import { FELT_SKINS } from './match/skins';
 import { useDeadlineCrossed, useSecondsUntil } from './match/useClaimCue';
+import { useRefusal } from './useRefusal';
 import { WIND_GLYPH } from './winds';
 
 /**
@@ -66,17 +70,20 @@ const DESKTOP_HEIGHT = 600;
  *   - `<MobileShell>` — vertical stack of opponent hand strips, shared
  *     discard pool, own hand. Picked for everything below the threshold.
  *
- * The stranded "no active match" recovery screen is rendered inline
- * because it has no other natural home.
+ * The "no active match" and "couldn't join" screens are rendered inline
+ * because they have no other natural home.
  */
 export function Match() {
   const router = useRouter();
   const transport = useTransport();
+  const refusal = useRefusal();
+  const { t, m } = useI18n();
   const state = useGame((s) => s.state);
   const lobby = useGame((s) => s.lobby);
   const you = useGame((s) => s.you);
   const drawnTileId = useGame((s) => s.drawnTileId);
   const settings = useGame((s) => s.settings);
+  const tutorialActive = useTutorial((s) => s.active !== null);
   const { width: viewportWidth, height: viewportHeight } = useWindowDimensions();
   const isDesktop = viewportWidth >= DESKTOP_WIDTH && viewportHeight >= DESKTOP_HEIGHT;
   // Landscape phones still hit `MobileShell` (height < DESKTOP_HEIGHT
@@ -104,7 +111,7 @@ export function Match() {
   // Three.js table (`src/three/`) vs the classic RN shells — see
   // ARCHITECTURE.md §3. Resolved per render so the Settings toggle
   // swaps live; the resolver itself is cheap (cached WebGL probe).
-  const use3D = resolveRenderer(settings.renderer) === '3d' && Table3DShell !== null;
+  const use3D = useRenderer() === '3d' && Table3DShell !== null;
   const seat = you !== null && you !== 'spectator' ? you : null;
   const isHost = isSeatHost(lobby, seat);
 
@@ -132,7 +139,7 @@ export function Match() {
     // route first batches the URL change with the transport reset, so
     // by the time the effect would re-run, `params.code` is `undefined`
     // (and `MatchRoute` is unmounting anyway).
-    router.replace('/');
+    router.dismissTo('/');
     transport.leave();
   };
 
@@ -206,32 +213,14 @@ export function Match() {
     });
   }, [readyHandKey, readyMeldCount, readyAllowSevenPairs, readyAllowThirteenOrphans]);
 
-  // Discard hint — runs the same `rankDiscards` scorer the
-  // `heuristicBot` uses against the user's hand and surfaces the top
-  // pick's tileId. The shells pass it through to `Hand` → `HandTile`
-  // which renders a teal halo on the matching tile. Returns null
-  // unless the toggle is on AND it's the user's own discard turn
-  // (after the draw). Hoisted above the early returns below so
-  // `useMemo` is called unconditionally on every render — React
-  // forbids hooks behind conditional returns.
-  const hintTileId = useMemo<number | null>(() => {
-    if (!settings.discardHint) return null;
-    if (!state || seat === null) return null;
-    if (state.phase !== 'turn' || state.turn !== seat || !state.hasDrawn) return null;
-    const ranked = rankDiscards({
-      hand: state.hands[seat],
-      exposedMelds: state.melds[seat].length,
-      ...specialShapeOptionsFromRules(state.rules),
-      yakuhai: { dealer: state.dealer, prevailingWind: state.prevailingWind, seat },
-      // No safety scorer here — the hint should match the bot's
-      // *strategic* pick rather than shadowing whichever opponent's
-      // discard pool happens to be largest mid-hand.
-    });
-    const best = ranked[0];
-    if (!best) return null;
-    const concrete = state.hands[seat].find((t) => sameFace(t, best.tile));
-    return concrete ? tileId(concrete) : null;
-  }, [settings.discardHint, state, seat]);
+  // Discard hint. The shells pass the tile through to `Hand` →
+  // `HandTile`, which renders a teal halo on it. Hoisted above the
+  // early returns below so `useMemo` is called unconditionally on
+  // every render — React forbids hooks behind conditional returns.
+  const hintTileId = useMemo<number | null>(
+    () => (settings.discardHint && state && seat !== null ? discardHintTileId(state, seat) : null),
+    [settings.discardHint, state, seat],
+  );
 
   // "Next player about to draw" cue. Hooks run unconditionally on
   // every render (Rules of Hooks); we just gate the values they
@@ -307,6 +296,18 @@ export function Match() {
     prevLowSecondsRef.current = activeLowSeconds;
   }, [activeLowSeconds]);
 
+  const dismissCoach = useCoach(
+    shouldShowPracticeHint({
+      enabled: settings.practiceHints,
+      isSolo: transport.matchCode === 'SOLO',
+      tutorialActive,
+      state,
+      seat,
+    }),
+    state,
+    seat,
+  );
+
   // Tsumo + concealed-gang derivations. Hoisted above the early returns
   // below so the `useMemo` calls run unconditionally on every render
   // (Rules of Hooks); guards inside return `null` when the engine state
@@ -352,23 +353,36 @@ export function Match() {
   }
 
   if (!state || seat === null) {
-    // Two reasons we can land here without a usable game:
+    // Three reasons we can land here without a usable game:
     //   1. We just opened a transport and the first `state` message
     //      hasn't arrived yet — show a short "Waiting…" placeholder.
-    //   2. The user reloaded the tab (or deep-linked) directly into
+    //   2. The join failed: the server turned us away, or can't be
+    //      reached. Say which, and offer another try.
+    //   3. The user reloaded the tab (or deep-linked) directly into
     //      `/match` with no live transport. Solo / LAN matches don't
     //      survive a reload (no server-side session to reconnect to),
     //      so we'd otherwise hang on the placeholder forever. Detect
     //      `status === 'idle'` (no join ever happened in this tab) and
     //      surface an explicit recovery screen instead.
     const stranded = transport.status === 'idle' && !transport.hasTransport;
+    const problem = stranded
+      ? { title: t.noActiveMatch, hint: t.noActiveMatchHint, retry: null }
+      : refusal
+        ? { title: t.joinRefused, hint: refusal.message, retry: refusal.action }
+        : transport.status === 'closed'
+          ? {
+              title: t.serverUnreachable,
+              hint: t.serverUnreachableHint,
+              retry: { label: t.tryAgain, onPress: transport.reconnectNow },
+            }
+          : null;
     return (
       // Outer cream View extends the background past the bottom
       // safe-area inset (Android software nav, iOS home indicator)
       // so scrolling doesn't reveal the Stack's default content
       // background as a stripe. Same pattern as `MobileShell`.
       <View style={{ flex: 1, backgroundColor: COLORS.cream }}>
-        <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.cream }} edges={['top', 'bottom']}>
+        <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.cream }}>
           <View
             style={{
               flex: 1,
@@ -378,7 +392,7 @@ export function Match() {
               gap: 12,
             }}
           >
-            {stranded ? (
+            {problem ? (
               <>
                 <Text
                   accessibilityRole="header"
@@ -389,7 +403,7 @@ export function Match() {
                     textAlign: 'center',
                   }}
                 >
-                  No active match
+                  {problem.title}
                 </Text>
                 <Text
                   style={{
@@ -399,14 +413,23 @@ export function Match() {
                     maxWidth: 360,
                   }}
                 >
-                  This match isn't available anymore — the original session has ended or the link
-                  doesn't carry enough info to restore it. Head back to the main menu to start a new
-                  one.
+                  {problem.hint}
                 </Text>
-                <PrimaryButton onPress={() => router.replace('/')}>Back to main menu</PrimaryButton>
+                {problem.retry ? (
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                    <PrimaryButton onPress={problem.retry.onPress}>
+                      {problem.retry.label}
+                    </PrimaryButton>
+                    <GhostButton onPress={onLeave}>{t.backToMainMenu}</GhostButton>
+                  </View>
+                ) : (
+                  <PrimaryButton onPress={stranded ? () => router.dismissTo('/') : onLeave}>
+                    {t.backToMainMenu}
+                  </PrimaryButton>
+                )}
               </>
             ) : (
-              <Text style={{ color: COLORS.ink3 }}>Waiting for the game to start…</Text>
+              <Text style={{ color: COLORS.ink3 }}>{t.waitingForGame}</Text>
             )}
           </View>
         </SafeAreaView>
@@ -416,18 +439,31 @@ export function Match() {
 
   if (state.phase === 'waiting') {
     return (
-      <LobbyView
-        rules={state.rules}
-        lobby={lobby}
-        seat={seat}
-        isHost={isHost}
-        matchCode={transport.matchCode}
-        joinInfo={transport.joinInfo}
-        onAction={onAction}
-        onLeave={onLeave}
-        onSeatBot={transport.seatBot}
-        onUnseatBot={transport.unseatBot}
-      />
+      <View style={{ flex: 1 }}>
+        <LobbyView
+          rules={state.rules}
+          lobby={lobby}
+          seat={seat}
+          isHost={isHost}
+          matchCode={transport.matchCode}
+          joinInfo={transport.joinInfo}
+          onAction={onAction}
+          onLeave={onLeave}
+          onSeatBot={transport.seatBot}
+          onUnseatBot={transport.unseatBot}
+          onTransferHost={transport.transferHost}
+          onKickSeat={transport.kickSeat}
+        />
+        <ConnectionBanner
+          status={transport.status}
+          isSolo={transport.matchCode === 'SOLO'}
+          reconnectAttempt={transport.reconnectAttempt}
+          reconnectExhausted={transport.reconnectExhausted}
+          onReconnect={transport.reconnectNow}
+          onLeave={onLeave}
+          theme={use3D ? 'glass' : 'paper'}
+        />
+      </View>
     );
   }
 
@@ -479,7 +515,7 @@ export function Match() {
     if (!myTurn || !state.hasDrawn) return;
     const outcome = resolveDiscardTap(settings.confirmDiscard, selectedTileId, tileId(t));
     setSelectedTileId(outcome.nextSelectedId);
-    if (outcome.action === 'discard') {
+    if (outcome.action === 'discard' && useTutorial.getState().allowDiscard(t)) {
       onAction({ t: 'discard', seat, tile: t });
     }
   };
@@ -491,7 +527,7 @@ export function Match() {
   // with dealer changes (`seatWindFor` returns the user's wind
   // relative to whoever currently sits East). White-on-coral keeps
   // the glyph legible against the user's accent.
-  const userName = nameForSeat(lobby, seat);
+  const userName = nameForSeat(lobby, seat, m.seat);
   const userWindGlyph = WIND_GLYPH[seatWindFor(state.dealer, seat)];
   const userWindBg = SEAT_COLOR.bottom;
   const userWindFg = 'white';
@@ -525,6 +561,7 @@ export function Match() {
     drawnTileId,
     hintTileId,
     selectedTileId,
+    dismissCoach,
     readyWaits,
     sortMode,
     onSortModeChange,
@@ -552,14 +589,12 @@ export function Match() {
       <SceneErrorBoundary
         onFallbackClassic={() => useGame.getState().setSettings({ renderer: 'classic' })}
       >
-        <Table3DShell {...sharedProps} />
+        <Table3DShell {...sharedProps} onFatal={giveUpOnWebGL} />
       </SceneErrorBoundary>
     );
   }
 
-  if (isDesktop) {
-    return <DesktopShell {...sharedProps} />;
-  }
+  if (isDesktop) return <DesktopShell {...sharedProps} />;
 
   return (
     <MobileShell {...sharedProps} felt={felt} byPosition={byPosition} isLandscape={isLandscape} />

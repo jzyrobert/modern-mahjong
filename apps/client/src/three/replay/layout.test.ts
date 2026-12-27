@@ -1,6 +1,20 @@
 import { describe, expect, test } from 'vitest';
-import { cameraFor, portraitMetrics, projectPreset } from '../table/cameraPresets';
-import { HAND_Z, OWN_HAND_Z } from '../table/layout';
+import {
+  cameraFor,
+  matchRowFor,
+  ownRowGap,
+  portraitMetrics,
+  projectPreset,
+  rowOverhangFeltFor,
+  sideSeamFeltFor,
+} from '../table/cameraPresets';
+import {
+  HAND_Z,
+  OWN_HAND_Z,
+  SIDE_MELD_GAP_BEHIND,
+  SIDE_WALL_IN_LOW,
+  rowTuningFor,
+} from '../table/layout';
 import { TILE_D, TILE_H } from '../tiles/geometry';
 import {
   REPLAY_BADGE_H,
@@ -54,6 +68,24 @@ describe('replayChromeFor', () => {
     const handBottom = projectPreset(cameraFor(w, h), w, h, [0, 0, OWN_HAND_Z + TILE_D / 2]).y;
     expect(h - c.footerBottom - c.footerH).toBeGreaterThan(handBottom + 8);
   });
+  test('tablets and low windows: the footer stays under the hand', () => {
+    for (const [w, h] of [
+      [768, 600],
+      [768, 900],
+      [768, 1024],
+      [820, 1180],
+      [1000, 900],
+      [1024, 600],
+      [1024, 768],
+      [1280, 739],
+      [1280, 800],
+    ] as const) {
+      const c = replayChromeFor(w, h, NO_INSETS);
+      const handBottom = projectPreset(cameraFor(w, h), w, h, [0, 0, OWN_HAND_Z + TILE_D / 2]).y;
+      expect(h - c.footerBottom - c.footerH, `${w}x${h}`).toBeGreaterThan(handBottom + 8);
+      expect(c.footerTwoRows, `${w}x${h}`).toBe(w < 1000 && h >= 900);
+    }
+  });
   test('device insets push the chrome and the dock inward', () => {
     const c = replayChromeFor(412, 700, { top: 30, bottom: 20, left: 0, right: 0 });
     expect(c.chromeTop).toBe(42);
@@ -85,8 +117,72 @@ describe('camera + held hand', () => {
       riverScale: 1,
       nearWallDim: 0.85,
       farMeldsOnRail: true,
+      leftMeldGap: SIDE_MELD_GAP_BEHIND,
+      sideWallIn: 0,
+      rows: undefined,
+      sideSeamCamera: undefined,
+      sideSeamFelt: undefined,
     });
     expect(replaySyncTuning('desktop', false).sideSeatOut).toBeGreaterThan(0);
+  });
+  test('sync tuning forwards match-table phone wall/meld seam fields when given the active camera view', () => {
+    // Phone portrait: side seam projection tuning + camera-sized row overhang tuning.
+    const portraitPreset = replayCameraFor(412, 700, 0);
+    const portraitTuning = replaySyncTuning('phone-portrait', true, {
+      preset: portraitPreset,
+      width: 412,
+      height: 700,
+    });
+    expect(portraitTuning).toMatchObject({
+      sideWallIn: 0,
+      leftMeldGap: undefined,
+      sideSeamCamera: portraitPreset.position,
+      sideSeamFelt: sideSeamFeltFor(portraitPreset, 412, 700),
+      rows: {
+        ...rowTuningFor(portraitPreset.position, rowOverhangFeltFor(portraitPreset, 412, 700), 0),
+        ownOverhangGap: ownRowGap('phone-portrait'),
+      },
+    });
+
+    // Phone landscape: inward side walls, wider left-meld gap, and landscape row tuning.
+    const landscapePreset = replayCameraFor(915, 412, 0, matchRowFor('phone-landscape', []));
+    const landscapeTuning = replaySyncTuning('phone-landscape', false, {
+      preset: landscapePreset,
+      width: 915,
+      height: 412,
+    });
+    expect(landscapeTuning).toMatchObject({
+      sideWallIn: SIDE_WALL_IN_LOW,
+      leftMeldGap: SIDE_MELD_GAP_BEHIND,
+      sideSeamCamera: undefined,
+      sideSeamFelt: undefined,
+      rows: {
+        ...rowTuningFor(
+          landscapePreset.position,
+          rowOverhangFeltFor(landscapePreset, 915, 412),
+          SIDE_WALL_IN_LOW,
+        ),
+        ownOverhangGap: ownRowGap('phone-landscape'),
+      },
+    });
+
+    // Desktop: camera-sized row tuning, no phone wall step or portrait seam camera.
+    const desktopPreset = replayCameraFor(1440, 900, 0, matchRowFor('desktop', []));
+    const desktopTuning = replaySyncTuning('desktop', false, {
+      preset: desktopPreset,
+      width: 1440,
+      height: 900,
+    });
+    expect(desktopTuning).toMatchObject({
+      sideWallIn: 0,
+      leftMeldGap: undefined,
+      sideSeamCamera: undefined,
+      sideSeamFelt: undefined,
+      rows: {
+        ...rowTuningFor(desktopPreset.position, rowOverhangFeltFor(desktopPreset, 1440, 900), 0),
+        ownOverhangGap: ownRowGap('desktop'),
+      },
+    });
   });
 });
 
@@ -127,6 +223,25 @@ describe('badge slots', () => {
       }
     }
   });
+  test('tablets: side badges with no room beside the table sit in the corners', () => {
+    const slotsFor = (w: number, h: number, sideRevealed: boolean) =>
+      desktopBadgeSlots(cameraFor(w, h), w, h, replayChromeFor(w, h, NO_INSETS), { sideRevealed });
+    for (const [w, h] of [
+      [768, 1024],
+      [820, 1180],
+      [1024, 768],
+    ] as const)
+      for (const revealed of [false, true]) {
+        const { left, right } = slotsFor(w, h, revealed);
+        expect(left).toEqual({ left: 24, top: 76 });
+        expect(right).toEqual({ right: 24, top: 76 });
+      }
+    for (const [w, h] of [
+      [1024, 600],
+      [1280, 800],
+    ] as const)
+      expect(slotsFor(w, h, true).left.left).toBeUndefined();
+  });
   test('landscape: the far badge rides in the chrome row', () => {
     const chrome = replayChromeFor(915, 412, NO_INSETS);
     const slots = landscapeBadgeSlots(915, chrome, NO_INSETS);
@@ -135,6 +250,17 @@ describe('badge slots', () => {
     expect(slots.left.top!).toBeGreaterThan(chrome.chromeTop + chrome.chromeH);
     expect(slots.right.top!).toBeGreaterThan(slots.left.top!);
   });
+  test.each([844, 800, 780, 740, 667, 640])(
+    'landscape %i wide: the far badge fits between the status pill and the buttons',
+    (width) => {
+      const chrome = replayChromeFor(width, 360, NO_INSETS);
+      const { centerX, maxWidth } = landscapeBadgeSlots(width, chrome, NO_INSETS).top;
+      const buttons = width - chrome.pad - chrome.fullscreenReserve - 4 * chrome.chromeH - 3 * 8;
+      expect(centerX! + maxWidth! / 2).toBeLessThanOrEqual(buttons - 8);
+      expect(centerX! - maxWidth! / 2).toBeGreaterThanOrEqual(chrome.pad + 178);
+      expect(maxWidth).toBeGreaterThanOrEqual(100);
+    },
+  );
 });
 
 describe('portraitApronFor', () => {

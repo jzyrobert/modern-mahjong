@@ -143,6 +143,18 @@ before touching anything under `apps/client/src/three/`.
   `__MAHJONG_TEST_REPLAY_FIXTURE__` (`src/replay/fixture.ts`) and deep-
   link with `?frame=`. RN-web `nativeEvent` has no `locationX` — use
   `src/ui/replay/timeline.ts`'s `pressX` for any tap-to-seek surface.
+- **A tile id is one physical tile only once its face is known.** Online,
+  LAN and spectator states (and replays of them) name hidden tiles with
+  placeholder ids in ascending order, so ids shift every time a tile turns
+  up. `TableScene.sync` passes each state through
+  `hiddenTiles.settleHiddenTiles` first: backs keep their id from one state
+  to the next, and a tile that turns up trades places with the back it must
+  have been (`swaps`, applied by `Choreographer.setLayout`). Key motion off
+  the state `sync` laid out, never off a raw `wall` or opponent's `hands`
+  id, and never sort by one: a hand shown as backs (`concealOwn`) keeps the
+  order it has. A discard always leaves the middle of a hidden rack: the
+  server does not say which tile was played, and the table must not pretend
+  to know.
 - **Tiles leave a layout by sinking, never blinking**
   (`choreography` `vanish` / `rise`, `SINK_DEPTH` 1.7, 360 / 320 ms):
   a tile whose next slot is null sinks straight down through the felt
@@ -241,6 +253,18 @@ before touching anything under `apps/client/src/three/`.
   wide for a 1.12 chip (round-6 "wedged"). Four *claimed* held melds
   (18.9 wide, right-aligned at 10.7) reach −8.25 and lie over it — the
   accepted edge case; three groups or four concealed gangs clear it.
+- **The wide cameras are fitted to the user's row** (`cameraFor`'s
+  `row`, from `matchRowFor` / `ownRowSpan`). A preset fixes the
+  vertical field of view, so a narrower window sees less to each side:
+  the drawn tile ran off a 667×375 phone, a gang's last tile off an
+  844×390 one, and two tiles off *each* side of an upright tablet. The
+  camera moves sideways first (tiles keep their size; the landscape row
+  sits right of the centre, so there is spare screen on its left) and
+  steps back only for a row wider than the screen. An upright tablet
+  steps back until `PORTRAIT_X_HALF` shows. The span is the row *after a
+  draw*, so the camera moves only when a meld lands, and its left end
+  comes from the preset (`ownRowGap`), not the fitted camera, or the two
+  would chase each other. `ownRow.test.ts` checks every size and call.
 - **The landscape hand's silhouette top is ≈ 292 CSS px for any lean**
   (round-6 item "hand row stands in front of the near wall's lower
   row", 7–12 px of overlap): the tile's 1.36 face height sets the
@@ -270,7 +294,10 @@ before touching anything under `apps/client/src/three/`.
   (`layoutMeldStanding` / `placeStandingMelds`) sit on the hand's line
   with no claimed-tile step — under the 44° desktop camera a tile
   stepped toward the camera read as misplaced; only the flat opponents'
-  melds keep the turned-tile provenance rule. The phone held hand splits
+  melds keep the turned-tile provenance rule. A concealed kong
+  (`ConcealedGangView`) shows its owner one face on top of three backs, or
+  two faces between backs when standing; everyone else sees backs until the
+  hand is over, then all four faces. The phone held hand splits
   rows from the hand *with the drawn slot reserved*
   (`heldRowSplit(total, hasDrawn)`): a row never exceeds
   `HELD_ROW_UNITS` (7 tiles incl. the drawn one) and the back row holds
@@ -299,7 +326,7 @@ before touching anything under `apps/client/src/three/`.
   offset with the new aspect immediately), the eased fit runs once.
   `three-menu.spec.ts` asserts exactly +1 `driftRelayouts` per width
   change. The lazy scene import also waits for the `first-contentful-
-  paint` entry (`Menu3DBackdrop.afterFirstContentfulPaint`, 3 s cap).
+  paint` entry (`ui/afterPaint.ts`, 3 s cap).
 - **In-match glass sheets follow the shell, not the phone**: placement
   comes from `ui/match/sheetLayout.ts` (`sheetPlacementFor` — bottom
   sheet under 768 × 600, centred panel above; the same breakpoint
@@ -391,7 +418,7 @@ before touching anything under `apps/client/src/three/`.
   (`HudRects.feltNearRight` → `ActionRow.sortInset`), off the rail's
   bottom-right mitre; the portrait pill carries "N left · 14 dead"
   (`StatusPill.deadAlways`); the breakdown header takes display names
-  (`ScoringBreakdownModal.winnerLabel` / `fromName`).
+  (`ScoringBreakdownModal.nameOf`).
 - **Shot tooling under load**: the desktop and portrait recipes stall
   on the `Start match` / dice-dismiss clicks when the box's load
   average is ≳ 15 (four agents shooting at once) — rerun with

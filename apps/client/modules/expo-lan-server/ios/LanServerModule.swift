@@ -9,11 +9,10 @@ import ExpoModulesCore
  * shell has a place to start), not because a Swift implementation is
  * actively being worked on.
  *
- * Every async function except `stop` / `unadvertise` /
- * `stopDiscovery` throws — the JS bridge calls
- * `requireOptionalNativeModule` and the lobby's "Host LAN match"
- * button hides itself when `isLanServerAvailable()` returns false,
- * the same path web + Expo Go take.
+ * Every async function except `stop` / `close` / `unadvertise` /
+ * `stopDiscovery` throws, and `Constants(["isSupported": false])`
+ * ensures `isLanServerAvailable()` returns `false` on iOS — the same
+ * path web + Expo Go take, so the lobby hides host/mDNS UI.
  *
  * If someone does pick this up later, the Android Kotlin module is
  * the reference: drop in Telegraph (or Swifter / GCDWebServer + a
@@ -23,6 +22,8 @@ import ExpoModulesCore
 public class LanServerModule: Module {
   public func definition() -> ModuleDefinition {
     Name("LanServer")
+
+    Constants(["isSupported": false])
 
     Events("connection", "message", "close", "hostFound", "hostLost")
 
@@ -36,6 +37,10 @@ public class LanServerModule: Module {
 
     AsyncFunction("send") { (opts: [String: Any]) -> Void in
       throw notImplemented("send")
+    }
+
+    AsyncFunction("close") { (opts: [String: Any]) -> Void in
+      // No-op: nothing open.
     }
 
     AsyncFunction("advertise") { (opts: [String: Any]) -> Void in

@@ -1,9 +1,12 @@
 import {
   type ClientMessage,
   type ListLobbiesResponse,
+  type LobbySummary,
   PROTOCOL_VERSION,
   type ServerMessage,
+  lobbySummarySchema,
 } from '@mahjong/protocol';
+import { type LobbyListFilters, buildLobbyListUrl } from './lobby-filters';
 
 export type TransportStatus = 'connecting' | 'open' | 'closed';
 
@@ -49,6 +52,7 @@ export function createWsTransport(opts: WsTransportOptions): Transport {
   const messageListeners = new Set<(m: ServerMessage) => void>();
   const statusListeners = new Set<(s: TransportStatus) => void>();
   let _status: TransportStatus = 'connecting';
+  let closed = false;
 
   const pingIntervalMs = opts.heartbeat?.pingIntervalMs ?? DEFAULT_PING_INTERVAL_MS;
   const pongTimeoutMs = opts.heartbeat?.pongTimeoutMs ?? DEFAULT_PONG_TIMEOUT_MS;
@@ -71,10 +75,10 @@ export function createWsTransport(opts: WsTransportOptions): Transport {
 
   function startHeartbeat() {
     clearHeartbeat();
-    if (pingIntervalMs <= 0) return;
+    if (closed || pingIntervalMs <= 0) return;
     pingTimer = setInterval(
       () => {
-        if (_status !== 'open' || awaitingPong) return;
+        if (closed || _status !== 'open' || awaitingPong) return;
         if (Date.now() - lastActivityAt < pingIntervalMs) return;
         awaitingPong = true;
         try {
@@ -86,7 +90,7 @@ export function createWsTransport(opts: WsTransportOptions): Transport {
         }
         pongTimer = setTimeout(() => {
           pongTimer = null;
-          if (_status === 'open' && awaitingPong) {
+          if (!closed && _status === 'open' && awaitingPong) {
             clearHeartbeat();
             ws.close();
           }
@@ -103,16 +107,23 @@ export function createWsTransport(opts: WsTransportOptions): Transport {
   }
 
   ws.addEventListener('open', () => {
+    if (closed) {
+      ws.close();
+      return;
+    }
     lastActivityAt = Date.now();
     setStatus('open');
+    if (closed) return;
     ws.send(JSON.stringify(opts.hello));
     startHeartbeat();
   });
   ws.addEventListener('close', () => {
     clearHeartbeat();
+    if (closed) return;
     setStatus('closed');
   });
   ws.addEventListener('message', (ev) => {
+    if (closed) return;
     lastActivityAt = Date.now();
     const hadPendingPing = awaitingPong;
     if (awaitingPong) {
@@ -128,7 +139,10 @@ export function createWsTransport(opts: WsTransportOptions): Transport {
       // `BAD_MESSAGE`, which still confirms the TCP socket is alive.
       // Swallow that synthetic probe error so UI/wire-router logs stay clean.
       if (hadPendingPing && m.t === 'error' && m.code === 'BAD_MESSAGE') return;
-      for (const cb of messageListeners) cb(m);
+      for (const cb of messageListeners) {
+        if (closed) break;
+        cb(m);
+      }
     } catch {
       /* ignore */
     }
@@ -136,13 +150,19 @@ export function createWsTransport(opts: WsTransportOptions): Transport {
 
   return {
     send(msg) {
-      if (_status === 'open') ws.send(JSON.stringify(msg));
+      if (closed || _status !== 'open') return;
+      ws.send(JSON.stringify(msg));
     },
     onMessage(cb) {
+      if (closed) return () => {};
       messageListeners.add(cb);
       return () => messageListeners.delete(cb);
     },
     onStatus(cb) {
+      if (closed) {
+        cb(_status);
+        return () => {};
+      }
       statusListeners.add(cb);
       cb(_status);
       return () => statusListeners.delete(cb);
@@ -151,7 +171,16 @@ export function createWsTransport(opts: WsTransportOptions): Transport {
       return _status;
     },
     close() {
+      if (closed) return;
+      closed = true;
+      _status = 'closed';
       clearHeartbeat();
+      // Closing takes a moment, and a room that ends because this player left
+      // it still says goodbye: that message is for the others. Also clear
+      // status listeners so an explicit close does not fire a stale async
+      // `'closed'` event into a caller that has already swapped transports.
+      messageListeners.clear();
+      statusListeners.clear();
       ws.close();
     },
   };
@@ -180,8 +209,6 @@ interface MatchOptions {
 /** Online transport via partysocket-routed WebSocket. */
 export function createOnlineTransport(opts: { host: string } & MatchOptions): Transport {
   const url = new URL(`/parties/match-room/${opts.matchCode}`, opts.host);
-  url.searchParams.set('playerId', opts.playerId);
-  url.searchParams.set('name', opts.displayName);
   return createWsTransport({
     wsUrl: url.toString().replace(/^http/, 'ws'),
     hello: helloFor(opts),
@@ -192,18 +219,16 @@ export function createOnlineTransport(opts: { host: string } & MatchOptions): Tr
 /**
  * LAN transport: connects to the host's bundled WebSocket server. The
  * `hostUrl` is a typed-in or QR-scanned `http://lan-ip:port` (or
- * `ws://lan-ip:port`) that the host advertises; we always upgrade to a
- * `ws://...path` URL pointing at the well-known `/ws` endpoint exposed by
- * the host's native LanServer plugin.
+ * `ws://lan-ip:port`, or just `lan-ip:port`) that the host advertises; we
+ * always upgrade to a `ws://...path` URL pointing at the well-known `/ws`
+ * endpoint exposed by the host's native LanServer plugin.
  */
 export function createLanTransport(opts: { hostUrl: string } & MatchOptions): Transport {
-  const url = new URL(opts.hostUrl);
+  const url = new URL(opts.hostUrl.includes('://') ? opts.hostUrl : `http://${opts.hostUrl}`);
   // Force the websocket protocol; the LAN host is plain http (no LAN cert).
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
   if (!url.pathname || url.pathname === '/') url.pathname = '/ws';
   url.searchParams.set('matchCode', opts.matchCode);
-  url.searchParams.set('playerId', opts.playerId);
-  url.searchParams.set('name', opts.displayName);
   return createWsTransport({
     wsUrl: url.toString(),
     hello: helloFor(opts),
@@ -223,12 +248,21 @@ function helloFor(opts: MatchOptions): ClientMessage & { t: 'hello' } {
   };
 }
 
+export const FETCH_LOBBY_LIST_TIMEOUT_MS = 10_000;
+
+export interface FetchLobbyListOptions {
+  /** Optional caller abort signal (e.g. filter change, refresh, modal close). */
+  signal?: AbortSignal | undefined;
+  /** Request timeout in ms. `0` disables the timeout timer. Defaults to 10 s. */
+  timeoutMs?: number | undefined;
+}
+
 /**
- * Fetch the server's public lobby list. Returns `null` on any network /
- * parse error; the caller is expected to surface a "Couldn't reach
- * server" affordance in that case. Older servers (no `/lobbies`
- * endpoint) return a 404 → mapped to null so the lobby-browser UI
- * degrades gracefully.
+ * Fetch the server's public lobby list. Returns `null` on any network,
+ * abort, timeout, HTTP, or schema-validation error; the caller is expected
+ * to surface a "Couldn't reach server" affordance in that case. Older
+ * servers (no `/lobbies` endpoint) return a 404 → mapped to null so the
+ * lobby-browser UI degrades gracefully.
  *
  * Accepts both http(s):// and ws(s):// hosts — the e2e test setup
  * passes `ws://` via the `?serverUrl=…` override, so we rewrite to
@@ -236,32 +270,51 @@ function helloFor(opts: MatchOptions): ClientMessage & { t: 'hello' } {
  * the same port). Mirrors `createOnlineTransport`'s symmetric
  * rewrite of http → ws on the WS upgrade URL.
  */
-export async function fetchLobbyList(host: string): Promise<ListLobbiesResponse | null> {
+export async function fetchLobbyList(
+  host: string,
+  filters?: LobbyListFilters,
+  opts?: FetchLobbyListOptions,
+): Promise<ListLobbiesResponse | null> {
+  if (opts?.signal?.aborted) return null;
+  const timeoutMs = opts?.timeoutMs ?? FETCH_LOBBY_LIST_TIMEOUT_MS;
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  let timeoutId: ReturnType<typeof setTimeout> | null = null;
+  const onExternalAbort = () => controller?.abort();
+  opts?.signal?.addEventListener('abort', onExternalAbort, { once: true });
+  if (timeoutMs > 0 && controller) {
+    timeoutId = setTimeout(() => {
+      controller.abort();
+    }, timeoutMs);
+  }
   try {
-    const url = new URL('/lobbies', host);
-    if (url.protocol === 'ws:') url.protocol = 'http:';
-    else if (url.protocol === 'wss:') url.protocol = 'https:';
-    const res = await fetch(url.toString(), { method: 'GET' });
-    if (!res.ok) return null;
-    return (await res.json()) as ListLobbiesResponse;
+    const endpoint = buildLobbyListUrl(host, filters);
+    const res = await fetch(endpoint, {
+      method: 'GET',
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+    if (opts?.signal?.aborted || controller?.signal.aborted || !res.ok) return null;
+    const data: unknown = await res.json();
+    if (opts?.signal?.aborted || controller?.signal.aborted) return null;
+    if (
+      typeof data !== 'object' ||
+      data === null ||
+      Array.isArray(data) ||
+      !Array.isArray((data as { lobbies?: unknown }).lobbies)
+    ) {
+      return null;
+    }
+    const rawLobbies = (data as { lobbies: unknown[] }).lobbies;
+    const lobbies: LobbySummary[] = [];
+    for (const entry of rawLobbies) {
+      const parsed = lobbySummarySchema.safeParse(entry);
+      if (!parsed.success) return null;
+      lobbies.push(parsed.data as LobbySummary);
+    }
+    return { lobbies };
   } catch {
     return null;
+  } finally {
+    if (timeoutId !== null) clearTimeout(timeoutId);
+    opts?.signal?.removeEventListener('abort', onExternalAbort);
   }
-}
-
-/**
- * True when the page is being served from a private-range LAN IP — i.e.,
- * the user opened a host's QR URL in their browser. We use this to
- * default the lobby UX into "LAN guest" mode.
- */
-export function isLanOrigin(): boolean {
-  if (typeof window === 'undefined') return false;
-  const host = window.location.hostname;
-  if (host === 'localhost' || host === '127.0.0.1') return false;
-  return (
-    /^10\./.test(host) ||
-    /^192\.168\./.test(host) ||
-    /^172\.(1[6-9]|2\d|3[0-1])\./.test(host) ||
-    /\.local$/.test(host)
-  );
 }
