@@ -138,6 +138,7 @@ test('rotating into the landscape lobby keeps Join LAN above the chooser', async
   await expect(page.getByTestId('stats-yaku-mastery')).toBeHidden();
   await page.setViewportSize({ width: 740, height: 360 });
   await page.getByTestId('mode-lan').click();
+  await expect(page.getByText(/To host in a browser, create an online match/)).toBeVisible();
   await page.getByRole('button', { name: 'Join LAN match' }).click();
   const form = page.getByRole('dialog', { name: 'Join LAN match' });
   const url = form.getByLabel('Host URL');
