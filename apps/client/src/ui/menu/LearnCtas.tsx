@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, Text, useWindowDimensions, View } from 'react-native';
+import { Platform, Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { STEPS } from '../learn/course';
 import { formatLearnCtaContext } from '../learn/courseFinishHelpers';
@@ -14,6 +14,7 @@ import { useMenuOccluder } from './useMenuOccluder';
 function MiniTileMark({ size = 16 }: { size?: number }) {
   return (
     <View
+      aria-hidden
       style={{
         width: size,
         height: Math.round(size * 1.3),
@@ -64,8 +65,8 @@ export function LearnMahjongCta({
       onLayout={occluder.onLayout}
       testID="learn-mahjong"
       accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityHint={showContext ? context : undefined}
+      accessibilityLabel={Platform.OS === 'web' ? undefined : label}
+      accessibilityHint={showContext && Platform.OS !== 'web' ? context : undefined}
       onPress={() => router.push('/learn')}
       onHoverIn={() => setHovered(true)}
       onHoverOut={() => setHovered(false)}

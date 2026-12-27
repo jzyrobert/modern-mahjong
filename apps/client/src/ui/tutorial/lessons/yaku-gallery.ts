@@ -425,7 +425,7 @@ function removeWinningTile(hand: readonly Tile[], winningTile: Tile): Tile[] {
 export const yakuGalleryLesson: Lesson = {
   id: 'yaku-gallery',
   title: {
-    en: 'Yaku gallery',
+    en: 'Pattern gallery',
     'zh-HK': '大牌圖鑑',
     'zh-Hans': '大牌图鉴',
   },
@@ -452,7 +452,7 @@ export const yakuGalleryLesson: Lesson = {
       id: 'intro',
       caption: {
         title: {
-          en: 'Yaku gallery',
+          en: 'Pattern gallery',
           'zh-HK': '大牌圖鑑',
           'zh-Hans': '大牌图鉴',
         },

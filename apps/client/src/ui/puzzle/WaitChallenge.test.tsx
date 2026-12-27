@@ -47,7 +47,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-describe('WaitChallenge double-submit guard', () => {
+describe('WaitChallenge', () => {
   it('calls onSolve only once on rapid synchronous double-taps of Check waits', async () => {
     const puzzle = generateTacticalPuzzle('2026-06-15:waits', { kind: 'find-waits' });
     const onSolve = vi.fn();
@@ -85,5 +85,32 @@ describe('WaitChallenge double-submit guard', () => {
     expect(onSolve).toHaveBeenCalledTimes(1);
     expect(host.querySelector('[data-testid="puzzle-result"]')).not.toBeNull();
     expect(host.querySelector('[data-testid="puzzle-result"]')?.textContent).toContain('Optimal');
+    const waits = host.querySelector('[data-testid="puzzle-winning-waits"]')?.textContent;
+    for (const tile of puzzle.waits) expect(waits).toContain(tileName(tile, 'en'));
+    expect(waits).not.toContain('Not selected');
+  });
+
+  it('names the winning tiles and marks only the ones the player missed', async () => {
+    const puzzle = generateTacticalPuzzle('2026-06-15:waits', { kind: 'find-waits' });
+    const onSolve = vi.fn();
+    useGame.getState().setSettings({ locale: 'zh-HK' });
+    await act(async () => {
+      root.render(
+        <WaitChallenge puzzle={puzzle} daily={false} onSolve={onSolve} onNext={vi.fn()} />,
+      );
+    });
+    const firstName = tileName(puzzle.waits[0]!, 'zh-HK');
+    const first = host.querySelector<HTMLElement>(`[aria-label="食糊牌 ${firstName}"]`);
+    await act(async () => first!.click());
+    await act(async () =>
+      host.querySelector<HTMLElement>('[data-testid="puzzle-check-waits"]')!.click(),
+    );
+    const waits = host.querySelector('[data-testid="puzzle-winning-waits"]')?.textContent;
+    expect(waits).toContain(firstName);
+    expect(waits).not.toContain(`${firstName}未選`);
+    for (const missed of puzzle.waits.slice(1)) {
+      expect(waits).toContain(`${tileName(missed, 'zh-HK')}未選`);
+    }
+    expect(onSolve).not.toHaveBeenCalled();
   });
 });

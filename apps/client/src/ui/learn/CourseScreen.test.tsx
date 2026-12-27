@@ -189,4 +189,81 @@ describe('CourseScreen active-match redirect and accessibility', () => {
     const title = host.querySelector<HTMLElement>('[data-testid="course-title"]');
     expect(title?.getAttribute('role')).toBe('heading');
   });
+
+  it('tracks real completed steps on the progress bar when starting, skipping ahead, and jumping to summary', async () => {
+    await act(async () => {
+      root.render(<CourseScreen />);
+    });
+
+    const getBar = () => host.querySelector<HTMLElement>('[data-testid="course-progress"]')!;
+    const getFill = () => host.querySelector<HTMLElement>('[data-testid="course-progress-fill"]')!;
+    const getIndicator = () =>
+      host.querySelector<HTMLElement>('[data-testid="course-step-indicator"]')!;
+
+    // Fresh start: 0 of 24 completed.
+    expect(getBar().getAttribute('role')).toBe('progressbar');
+    expect(getBar().getAttribute('aria-valuemin')).toBe('0');
+    expect(getBar().getAttribute('aria-valuemax')).toBe(String(STEPS.length));
+    expect(getBar().getAttribute('aria-valuenow')).toBe('0');
+    expect(getBar().getAttribute('aria-valuetext')).toBe(`0 of ${STEPS.length} steps completed`);
+    expect(getFill().style.width).toBe('0%');
+    expect(getIndicator().textContent).toBe(`Step 1 of ${STEPS.length}`);
+
+    // Complete step 1, then skip ahead to step 12: bar stays at 1/24 (4%), not 12/24 (50%).
+    await act(async () => {
+      host
+        .querySelector<HTMLElement>(`[data-testid="course-option-${STEPS[0]!.correct}"]`)!
+        .click();
+    });
+    await act(async () => {
+      host.querySelector<HTMLElement>('[data-testid="course-step-11"]')!.click();
+    });
+    expect(getBar().getAttribute('aria-valuenow')).toBe('1');
+    expect(getBar().getAttribute('aria-valuetext')).toBe(`1 of ${STEPS.length} steps completed`);
+    expect(getFill().style.width).toBe(`${Math.round((1 / STEPS.length) * 100)}%`);
+    expect(getIndicator().textContent).toBe(`Step 12 of ${STEPS.length}`);
+
+    // Jump to Summary with 1 completed: bar stays at 1/24 (4%), never 100%, with honest count.
+    const summaryButton = host.querySelector<HTMLElement>(
+      '[aria-label="Course summary and guided hand"]',
+    )!;
+    await act(async () => {
+      summaryButton.click();
+    });
+    expect(getBar().getAttribute('aria-valuenow')).toBe('1');
+    expect(getBar().getAttribute('aria-valuetext')).toBe(`1 of ${STEPS.length} steps completed`);
+    expect(getFill().style.width).toBe(`${Math.round((1 / STEPS.length) * 100)}%`);
+    expect(getIndicator().textContent).toBe(`Summary · 1/${STEPS.length}`);
+  });
+
+  it('shows localized progress text and 100% completion when all steps are done', async () => {
+    useGame.getState().setSettings({ locale: 'zh-HK' });
+    useCourseProgress.setState({ completed: [STEPS[0]!.id], current: 0 });
+
+    await act(async () => {
+      root.render(<CourseScreen />);
+    });
+
+    const summaryZh = host.querySelector<HTMLElement>('[aria-label="課程總結與指導牌局"]')!;
+    await act(async () => {
+      summaryZh.click();
+    });
+    const bar = host.querySelector<HTMLElement>('[data-testid="course-progress"]')!;
+    const fill = host.querySelector<HTMLElement>('[data-testid="course-progress-fill"]')!;
+    const indicator = host.querySelector<HTMLElement>('[data-testid="course-step-indicator"]')!;
+    expect(bar.getAttribute('aria-valuenow')).toBe('1');
+    expect(bar.getAttribute('aria-valuetext')).toBe(`已完成 1 / ${STEPS.length} 個步驟`);
+    expect(fill.style.width).toBe(`${Math.round((1 / STEPS.length) * 100)}%`);
+    expect(indicator.textContent).toBe(`總結 · 1/${STEPS.length}`);
+
+    await act(async () => {
+      useCourseProgress.setState({ completed: STEPS.map((s) => s.id), current: STEPS.length - 1 });
+    });
+    expect(bar.getAttribute('aria-valuenow')).toBe(String(STEPS.length));
+    expect(bar.getAttribute('aria-valuetext')).toBe(
+      `已完成 ${STEPS.length} / ${STEPS.length} 個步驟`,
+    );
+    expect(fill.style.width).toBe('100%');
+    expect(indicator.textContent).toBe(`總結 · ${STEPS.length}/${STEPS.length}`);
+  });
 });

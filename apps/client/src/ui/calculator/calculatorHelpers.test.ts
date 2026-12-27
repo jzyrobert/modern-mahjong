@@ -13,8 +13,10 @@ import {
   type Tile,
 } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
+import { MESSAGES } from '../../i18n';
 import { buildReplayFixture } from '../../replay/fixture';
 import { faanLimitNote } from '../faanLimit';
+import { formatWaitShapeBadge } from '../match/waitShapeLabels';
 import {
   appendTileToHand,
   applyHandUpgradeSwap,
@@ -908,5 +910,86 @@ describe('situational integrity, tenpai grade parity, localized errors & meld re
     // Out-of-bounds index leaves melds unchanged.
     expect(removeMeldAt(parsed.melds, -1)).toHaveLength(2);
     expect(removeMeldAt(parsed.melds, 5)).toHaveLength(2);
+  });
+});
+
+describe('calculator accuracy regressions (discard ukeire & ambiguous wait shapes)', () => {
+  it('shows exact live tile counts for less efficient discards', () => {
+    const ev = evaluateCalculatorNotation('12789m377p55667sE', DEFAULT_CALCULATOR_CONTEXT);
+    expect(ev.kind).toBe('ok');
+    if (ev.kind !== 'ok') return;
+    expect(ev.result.mode).toBe('discard');
+    if (ev.result.mode !== 'discard') return;
+
+    const top5 = ev.result.ranked.slice(0, 5).map((r) => ({
+      code: formatHandNotation([r.tile]),
+      shanten: r.shanten,
+      ukeire: r.ukeire,
+    }));
+
+    expect(top5[0]).toMatchObject({ shanten: 1, ukeire: 11 });
+    expect(top5[1]).toMatchObject({ shanten: 1, ukeire: 11 });
+    expect(
+      top5
+        .map((r) => r.code)
+        .slice(0, 2)
+        .sort(),
+    ).toEqual(['3p', 'E']);
+    // 6s (47 live) must outrank 1m (45 live) at shanten 2 — matching /puzzle.
+    expect(top5[2]).toEqual({ code: '6s', shanten: 2, ukeire: 47 });
+    expect(top5[3]).toEqual({ code: '1m', shanten: 2, ukeire: 45 });
+    for (const row of ev.result.ranked) {
+      expect(row.ukeire).toBeGreaterThan(0);
+    }
+    expect(ev.result.bestDiscardOutcome).toBeDefined();
+    expect(formatHandNotation([ev.result.bestDiscardOutcome!.discardTile])).toBe(top5[0]!.code);
+  });
+
+  it('keeps genuine 0-ukeire dead discards sorted after live candidates', () => {
+    // Dropping anything other than a 1m keeps four 1m in hand; dropping 2m leaves
+    // 1111m + 3 complete sets (dead tanki, 0 live 1m copies).
+    const ev = evaluateCalculatorNotation('1111m2m456p789sEEE', DEFAULT_CALCULATOR_CONTEXT);
+    expect(ev.kind).toBe('ok');
+    if (ev.kind !== 'ok' || ev.result.mode !== 'discard') return;
+
+    const dead2m = ev.result.ranked.find((r) => formatHandNotation([r.tile]) === '2m');
+    expect(dead2m?.shanten).toBe(0);
+    expect(dead2m?.ukeire).toBe(0);
+    // Live candidates must appear before the dead 0-ukeire discard.
+    const liveIdx = ev.result.ranked.findIndex((r) => r.ukeire > 0);
+    const deadIdx = ev.result.ranked.findIndex((r) => formatHandNotation([r.tile]) === '2m');
+    expect(liveIdx).toBeGreaterThanOrEqual(0);
+    expect(deadIdx).toBeGreaterThan(liveIdx);
+  });
+
+  it('reports alternate valid wait-shape readings on ambiguous single-wait hands', () => {
+    // 123m 456m 789m 222m 5m waits only on 5m: both kanchan (4_6 + 55 pair)
+    // and tanki (456 + isolated 5_) are mathematically valid.
+    const ambiguous = evaluateCalculatorNotation('123m456m789m222m5m', DEFAULT_CALCULATOR_CONTEXT);
+    expect(ambiguous.kind).toBe('ok');
+    if (ambiguous.kind !== 'ok' || ambiguous.result.mode !== 'waiting') return;
+    expect(ambiguous.result.waitShape?.kind).toBe('kanchan');
+    expect(ambiguous.result.waitShape?.alternates).toEqual(['tanki']);
+
+    // Unambiguous single-wait hand (East wind tanki) has no alternate reading.
+    const unambiguous = evaluateCalculatorNotation('123m456p789s111mE', DEFAULT_CALCULATOR_CONTEXT);
+    expect(unambiguous.kind).toBe('ok');
+    if (unambiguous.kind !== 'ok' || unambiguous.result.mode !== 'waiting') return;
+    expect(unambiguous.result.waitShape?.kind).toBe('tanki');
+    expect(unambiguous.result.waitShape?.alternates).toBeUndefined();
+  });
+
+  it('provides localized copy-failure, palette-disabled, and alternate-wait labels for all locales', () => {
+    for (const locale of ['en', 'zh-HK', 'zh-Hans'] as const) {
+      const cat = MESSAGES[locale];
+      expect(cat.calcCopyFailed.length).toBeGreaterThan(0);
+      expect(cat.calcCopyManualLabel.length).toBeGreaterThan(0);
+      expect(cat.calcPaletteDisabledError.length).toBeGreaterThan(0);
+      expect(cat.calcPaletteDisabledFull.length).toBeGreaterThan(0);
+      const shape = formatWaitShapeBadge('tanki', locale);
+      expect(cat.calcWaitShapeAlso(shape)).toContain(shape);
+    }
+    expect(MESSAGES['zh-HK'].calcPaletteDisabledError).not.toMatch(/[a-zA-Z]{4,}/);
+    expect(MESSAGES['zh-Hans'].calcPaletteDisabledError).not.toMatch(/[a-zA-Z]{4,}/);
   });
 });

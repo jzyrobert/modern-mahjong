@@ -1,7 +1,7 @@
-import * as Clipboard from 'expo-clipboard';
 import { useContext, useEffect, useState } from 'react';
-import { Platform, Text, useWindowDimensions, View } from 'react-native';
+import { Text, useWindowDimensions, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
+import { copyText } from '../../copyText';
 import { useI18n } from '../../i18n';
 import { DAILY_MODES } from '../../state/puzzle-streak';
 import { LiveRegion } from '../match/TableAnnouncer';
@@ -59,17 +59,7 @@ export function DailyResults(progress: DailyProgress) {
   }, [status]);
   async function copy() {
     setStatus('copying');
-    try {
-      // On web the legacy clipboard fallback may return true even when permission is denied.
-      if (Platform.OS === 'web') {
-        await navigator.clipboard.writeText(summary);
-        setStatus('copied');
-      } else {
-        setStatus((await Clipboard.setStringAsync(summary)) ? 'copied' : 'manual');
-      }
-    } catch {
-      setStatus('manual');
-    }
+    setStatus((await copyText(summary)) ? 'copied' : 'manual');
   }
   const copied = status === 'copied';
   return (

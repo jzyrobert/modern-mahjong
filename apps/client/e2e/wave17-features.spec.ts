@@ -7,7 +7,7 @@ import { expect, test } from './_helpers';
  *      presets (`小三元`, `大三元`), verifies winning faan & yaku breakdown
  *      render cleanly, clears & enters a 13-tile tenpai hand in compact
  *      notation (`123m456p789s234p E`), verifies shanten/wait-shape/faan
- *      waits render, and toggles `Extended HK yaku` & `Self-draw` / `Ron`
+ *      waits render, and toggles `Extended HK patterns` & `Self-draw` / `Ron`
  *      with zero console or page errors.
  *   2. Community Replay Mode & Min-Faan Filters (`/replays`):
  *      switches to the `Community` tab, verifies Mode (`Online`/`Solo`/`LAN`)
@@ -71,9 +71,9 @@ test.describe('Wave 17 features: /calculator & Community Replay filters', () => 
     await expect(waitingResult.getByText('Tenpai (0 shanten)', { exact: true })).toBeVisible();
     await expect(waitingResult.getByText('單釣 Single', { exact: true })).toBeVisible();
     await expect(waitingResult.getByText('Winning waits', { exact: true })).toBeVisible();
-    await expect(waitingResult.getByText(/Ron \d+ · Self-draw \d+/).first()).toBeVisible();
+    await expect(waitingResult.getByText(/Discard win \d+ · Self-draw \d+/).first()).toBeVisible();
 
-    // Toggle Extended HK yaku & Self-draw / Ron switches cleanly.
+    // Toggle Extended HK patterns & Self-draw / Ron switches cleanly.
     const extendedToggle = page.getByTestId('calculator-toggle-extended');
     await expect(extendedToggle).toHaveAttribute('aria-checked', 'false');
     await extendedToggle.click();

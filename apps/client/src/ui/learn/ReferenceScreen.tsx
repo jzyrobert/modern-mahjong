@@ -1,15 +1,15 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, useWindowDimensions, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../../i18n';
 import { patternDescription, patternLabel, RULES_SHEET } from '../../i18n/patterns';
 import { TryRuleLink } from '../calculator/TryRuleLink';
 import { Main } from '../Main';
 import { filterScoringRulesByCategory } from '../match/scoringRulesFilter';
-import { ChevronLeftIcon } from '../menu/icons';
+import { BackButton } from '../menu/BackButton';
+import { GlassButton } from '../menu/MenuButtons';
 import { CONTROL_WEIGHT, glass, heading, MENU, TYPE } from '../menu/theme';
 import { useBackButton } from '../useGoBack';
-import { useIsLandscape } from '../useOrientation';
 import { FAMILIES, type Face } from './faces';
 import { ReferenceDetailModal } from './ReferenceDetailModal';
 import { ALL_REFERENCE_FACES, localizedFamilyName, ReferenceFamilyGrid } from './ReferenceGuide';
@@ -25,31 +25,20 @@ interface GridMetrics {
   maxGridWidth?: number;
 }
 
-function computeGridMetrics(width: number, isLandscape: boolean): GridMetrics {
-  if (width >= 900) {
-    return {
-      tileWidth: 64,
-      tileHeight: 89,
-      gap: 10,
-    };
-  }
-  if (isLandscape) {
-    // 9 across where space permits, 44x61px minimum.
-    const avail = Math.min(width, 960) - 32 - 28;
-    const tileWidth = Math.min(64, Math.max(44, Math.floor((avail - 8 * 8) / 9)));
-    const tileHeight = Math.max(61, Math.round(tileWidth * (89 / 64)));
-    return {
-      tileWidth,
-      tileHeight,
-      gap: 8,
-    };
-  }
-  // Portrait phone (360x640+): 5 columns, 48x67px tiles, 8px gaps; suits wrap 5 + 4.
+function computeGridMetrics(available: number): GridMetrics {
+  // Keep a suit on a single line when nine 44px buttons fit. Narrow
+  // phones can still balance two rows instead of wrapping 4 + 4 + 1.
+  const gap = available >= 656 ? 10 : 8;
+  const columns = available >= 9 * 44 + 8 * gap ? 9 : 5;
+  const tileWidth = Math.max(
+    44,
+    Math.min(64, Math.floor((available - (columns - 1) * gap) / columns)),
+  );
   return {
-    tileWidth: 48,
-    tileHeight: 67,
-    gap: 8,
-    maxGridWidth: 5 * 48 + 4 * 8,
+    tileWidth,
+    tileHeight: Math.round((tileWidth * 89) / 64),
+    gap,
+    maxGridWidth: columns * tileWidth + (columns - 1) * gap,
   };
 }
 
@@ -61,7 +50,8 @@ export function ReferenceScreen() {
   const back = useBackButton();
   const { t, m, locale } = useI18n();
   const { width } = useWindowDimensions();
-  const isLandscape = useIsLandscape();
+  const insets = useSafeAreaInsets();
+  const search = useRef<TextInput>(null);
   const [mode, setMode] = useState<ReferenceMode>('lookup');
   const [pocketHidden, setPocketHidden] = useState(false);
   const [filter, setFilter] = useState<FilterId>('all');
@@ -77,7 +67,9 @@ export function ReferenceScreen() {
 
   const narrowPhone = width < 520;
   const compactHeader = width < 600;
-  const grid = useMemo(() => computeGridMetrics(width, isLandscape), [width, isLandscape]);
+  const gutter = narrowPhone ? 12 : 16;
+  const contentWidth = Math.min(width - insets.left - insets.right - 2 * gutter, 960);
+  const grid = computeGridMetrics(contentWidth - 2 * (14 + 1));
 
   const visibleFamilies = useMemo(() => {
     if (filter === 'all') return FAMILIES;
@@ -172,11 +164,12 @@ export function ReferenceScreen() {
       <SafeAreaView style={{ flex: 1, backgroundColor: MENU.void0 }}>
         {showChrome && (
           <View
+            role="banner"
             style={{
               backgroundColor: MENU.void0,
               borderBottomWidth: 1,
               borderBottomColor: MENU.hairline,
-              paddingHorizontal: narrowPhone ? 12 : 16,
+              paddingHorizontal: gutter,
               paddingTop: 6,
               paddingBottom: 10,
             }}
@@ -198,32 +191,7 @@ export function ReferenceScreen() {
                     flexWrap: 'wrap',
                   }}
                 >
-                  <Pressable
-                    testID="tiles-back"
-                    onPress={back.onPress}
-                    accessibilityRole="button"
-                    style={({ pressed }) => ({
-                      minHeight: 44,
-                      minWidth: 44,
-                      paddingHorizontal: 10,
-                      borderRadius: 12,
-                      borderWidth: 1,
-                      borderColor: MENU.hairline,
-                      backgroundColor: pressed ? MENU.fillHi : MENU.fill,
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      gap: 6,
-                    })}
-                  >
-                    <ChevronLeftIcon size={12} color={MENU.text} />
-                    <Text style={{ fontSize: 14, fontWeight: CONTROL_WEIGHT, color: MENU.text }}>
-                      {back.label}
-                    </Text>
-                  </Pressable>
-
-                  <Text style={{ fontSize: 15, color: MENU.text4 }} accessibilityElementsHidden>
-                    ·
-                  </Text>
+                  <BackButton testID="tiles-back" {...back} />
 
                   <Text
                     style={heading(narrowPhone ? 18 : 22)}
@@ -280,9 +248,10 @@ export function ReferenceScreen() {
           {/* Keep Lookup mounted while in Pocket mode so filter & scroll position persist. */}
           <View style={{ flex: 1, display: mode === 'lookup' ? 'flex' : 'none' }}>
             <ScrollView
+              keyboardShouldPersistTaps="handled"
               style={{ flex: 1 }}
               contentContainerStyle={{
-                paddingHorizontal: narrowPhone ? 12 : 16,
+                paddingHorizontal: gutter,
                 paddingTop: 10,
                 paddingBottom: 32,
               }}
@@ -336,6 +305,7 @@ export function ReferenceScreen() {
                     }}
                   >
                     <TextInput
+                      ref={search}
                       testID="tiles-scoring-search"
                       value={scoringQuery}
                       onChangeText={setScoringQuery}
@@ -347,6 +317,7 @@ export function ReferenceScreen() {
                       style={{
                         flex: 1,
                         minWidth: 180,
+                        minHeight: 44,
                         paddingHorizontal: 12,
                         paddingVertical: 8,
                         borderRadius: 10,
@@ -365,7 +336,7 @@ export function ReferenceScreen() {
                       aria-checked={includeExtendedScoring}
                       onPress={() => setIncludeExtendedScoring((prev) => !prev)}
                       style={({ pressed }) => ({
-                        minHeight: 40,
+                        minHeight: 44,
                         paddingHorizontal: 12,
                         paddingVertical: 8,
                         borderRadius: 10,
@@ -395,9 +366,23 @@ export function ReferenceScreen() {
                   </View>
 
                   {scoringRules.length === 0 ? (
-                    <Text style={[TYPE.small, { color: MENU.text2, paddingVertical: 8 }]}>
-                      {t.scoringSearchEmpty}
-                    </Text>
+                    <View style={{ gap: 8, alignItems: 'flex-start' }}>
+                      <Text
+                        accessibilityLiveRegion="polite"
+                        style={[TYPE.small, { color: MENU.text2 }]}
+                      >
+                        {t.scoringSearchEmpty}
+                      </Text>
+                      <GlassButton
+                        testID="tiles-scoring-clear"
+                        onPress={() => {
+                          setScoringQuery('');
+                          search.current?.focus();
+                        }}
+                      >
+                        {t.scoringClearSearch}
+                      </GlassButton>
+                    </View>
                   ) : (
                     <View style={{ gap: 6 }}>
                       {scoringRules.map((rule) => (

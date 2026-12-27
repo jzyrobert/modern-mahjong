@@ -217,6 +217,7 @@ export function MobileLobby({
           contentContainerStyle={{ padding: 12, paddingBottom: 12, flexGrow: 1 }}
         >
           <View
+            role="banner"
             testID="lobby-header"
             style={{
               flexDirection: 'row',
@@ -395,6 +396,7 @@ function AppBar({
     <View
       ref={occluder.ref}
       onLayout={occluder.onLayout}
+      role="banner"
       testID="lobby-app-bar"
       style={{
         flexDirection: 'row',

@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { STEPS } from '../src/ui/learn/course';
-import { FAMILIES, type Face, faceHint, faceName } from '../src/ui/learn/faces';
+import { FAMILIES, faceHint, faceName } from '../src/ui/learn/faces';
 import { expect, test } from './_helpers';
 
 async function expectNoHorizontalOverflow(page: Page): Promise<void> {
@@ -23,6 +23,21 @@ async function expectTappable(page: Page, testId: string): Promise<void> {
 }
 
 test.describe('Learn Mahjong course & tile reference', () => {
+  test('a quick Continue starts the next lesson at the top on a small phone', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto('/learn');
+    const title = page.getByTestId('course-title');
+    await expect(title).toHaveText(STEPS[0]!.title.en);
+    const top = () => title.evaluate((el) => el.getBoundingClientRect().top);
+    const start = await top();
+    await page.getByTestId(`course-option-${STEPS[0]!.correct}`).click();
+    await page.getByTestId('course-next').click();
+    await expect(title).toHaveText(STEPS[1]!.title.en);
+    await expect(title).toBeInViewport({ ratio: 1 });
+    await expect.poll(top).toBe(start);
+    await expect(page.getByTestId('course-progress')).toHaveAttribute('aria-valuenow', '1');
+  });
+
   test('touch: lobby -> course feedback/retry, tile reference preserves position, reload persists progress', async ({
     page,
   }) => {
@@ -160,6 +175,30 @@ test.describe('Learn Mahjong course & tile reference', () => {
     for (const face of allFaces) {
       await expect(page.getByTestId(`face-${face}`)).toBeVisible();
     }
+
+    // The smallest supported screen still fits a suit in two centered rows.
+    await page.setViewportSize({ width: 320, height: 568 });
+    await expect
+      .poll(async () =>
+        page.locator('[data-testid^="face-m"]').evaluateAll((faces) => {
+          const rows = new Map<number, DOMRect[]>();
+          for (const face of faces) {
+            const r = face.getBoundingClientRect();
+            const row = rows.get(r.top) ?? [];
+            row.push(r);
+            rows.set(r.top, row);
+          }
+          return Array.from(rows.values(), (row) => [
+            row.length,
+            Math.round((row[0]!.left + row.at(-1)!.right) / 2),
+          ]);
+        }),
+      )
+      .toEqual([
+        [5, 160],
+        [4, 160],
+      ]);
+    await page.setViewportSize({ width: 360, height: 640 });
 
     // Select a tile, navigate next/prev, and close detail.
     await page.getByTestId('face-m1').click();

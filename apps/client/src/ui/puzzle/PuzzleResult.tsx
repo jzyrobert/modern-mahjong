@@ -80,7 +80,7 @@ export function PuzzleResult({
     }
   }, []);
   const compact = useWindowDimensions().width < 520;
-  const accent = correct ? '#88e5b5' : close ? MENU.goldHi : '#ffa799';
+  const accent = correct ? MENU.successHi : close ? MENU.goldHi : MENU.redHi;
   return (
     <GlassCard hover={false} testID="puzzle-result" style={{ padding: compact ? 12 : 20, gap: 16 }}>
       <View

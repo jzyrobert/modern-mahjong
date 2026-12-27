@@ -106,7 +106,7 @@ test.describe('Wave 6 features: daily puzzle, replay review & extended yaku', ()
     await page.getByRole('button', { name: 'Play vs bots' }).click();
     await expect(page.getByRole('heading', { name: 'Lobby' })).toBeVisible({ timeout: 10_000 });
 
-    const toggle = page.getByLabel('Extended HK yaku');
+    const toggle = page.getByLabel('Extended HK patterns');
     await expect(toggle).toBeVisible();
     await expect(toggle).not.toBeChecked();
 

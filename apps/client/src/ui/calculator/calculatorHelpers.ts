@@ -244,9 +244,9 @@ export const DEFAULT_CALCULATOR_CONTEXT: CalculatorContext = {
 
 /** The opening wins, each with the scoring rule it earns. */
 export const OPENING_WINS: readonly { id: BlessingContext; rule: string; english: string }[] = [
-  { id: 'heaven', rule: '天糊', english: 'Heaven' },
-  { id: 'earth', rule: '地糊', english: 'Earth' },
-  { id: 'man', rule: '人糊', english: 'Man' },
+  { id: 'heaven', rule: '天糊', english: 'Dealer’s opening hand' },
+  { id: 'earth', rule: '地糊', english: 'Dealer’s first discard' },
+  { id: 'man', rule: '人糊', english: 'First self-draw' },
 ];
 
 /** Pick an opening win together with the one situation it can happen in. */
@@ -591,7 +591,7 @@ export function simulateCalculatorDiscard(
   if (fullConcealed.length === 0) return null;
   const rules = buildCalculatorRules(ctx);
   const seatIdx = WINDS.indexOf(ctx.seatWind);
-  const seat = (seatIdx >= 0 ? seatIdx : 0) as Seat;
+  const seat = Math.max(0, seatIdx) as Seat;
   const base = emptyState(rules);
   const state: GameState = {
     ...base,

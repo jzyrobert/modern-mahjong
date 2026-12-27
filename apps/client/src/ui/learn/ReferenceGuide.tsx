@@ -86,6 +86,13 @@ export function ReferenceFamilyGrid({
         flexDirection: 'row',
         flexWrap: 'wrap',
         gap,
+        ...(menu
+          ? {
+              alignSelf: 'center' as const,
+              width: '100%' as const,
+              justifyContent: 'center' as const,
+            }
+          : {}),
         maxWidth: maxGridWidth,
       }}
     >
@@ -154,6 +161,7 @@ export function ReferenceFamilyGrid({
             style={{
               flexDirection: 'row',
               alignItems: 'baseline',
+              flexWrap: 'wrap',
               justifyContent: 'space-between',
               gap: 8,
             }}

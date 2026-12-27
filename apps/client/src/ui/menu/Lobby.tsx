@@ -576,6 +576,7 @@ export function Lobby() {
             contentContainerStyle={{ paddingBottom: 24 }}
           >
             <View
+              role="banner"
               style={{
                 minHeight: heroMinHeight,
                 paddingTop: 16,
@@ -748,6 +749,7 @@ export function Footer({
     <View
       ref={occluder.ref}
       onLayout={occluder.onLayout}
+      role="contentinfo"
       style={{
         alignSelf: items,
         alignItems: items,

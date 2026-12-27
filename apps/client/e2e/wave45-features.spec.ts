@@ -72,8 +72,8 @@ test.describe('Wave 4–5 lobby settings, stats & replay filters', () => {
       await expect(modal.getByText(label, { exact: true })).toBeVisible();
     }
 
-    // Yaku collection checklist
-    await expect(modal.getByText('Yaku collection', { exact: true })).toBeVisible();
+    // Pattern collection checklist
+    await expect(modal.getByText('Pattern collection', { exact: true })).toBeVisible();
     await expect(modal.getByText('自摸', { exact: true })).toBeVisible();
     await expect(modal.getByText('門前清', { exact: true })).toBeVisible();
 
