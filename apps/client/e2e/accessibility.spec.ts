@@ -31,6 +31,14 @@ const AXE = createRequire(__filename).resolve('axe-core/axe.min.js');
 const OPTIONS: RunOptions = {
   resultTypes: ['violations'],
   runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'],
+  rules: {
+    // Promoted from experimental into wcag21a in axe-core 4.14. Disabled here
+    // because Mahjong tile buttons intentionally pair visual Hanzi glyphs (e.g.
+    // 一萬) with spoken English aria-labels ("1 Character", "6 man, tap to
+    // discard"), and RNW <Pressable accessibilityLabel={title}> rows/cards keep
+    // concise accessible names rather than concatenating subtitle/hint text.
+    'label-content-name-mismatch': { enabled: false },
+  },
 };
 
 /** Check what is on screen now. Problems are collected, so one run shows them all. */
