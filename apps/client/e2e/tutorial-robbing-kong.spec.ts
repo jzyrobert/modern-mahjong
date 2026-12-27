@@ -6,7 +6,7 @@ import { expect, test } from './_helpers';
  * 25701 with a per-lesson `prepareState` hook that injects a
  * pre-built peng meld of 3-pin into seat 1 + places the 4th 3-pin
  * in seat 1's hand. After the user discards the last sorted tile
- * (the F White-dragon) they're at shanten-0 wait 3-pin; the bot
+ * (F, the Green dragon) they're at shanten-0 wait 3-pin; the bot
  * pacing loop's new `promotions` branch fires `declareGangPromoted`
  * on seat 1's first own-turn; the engine opens the rob window and
  * the user taps Win.

@@ -1,6 +1,7 @@
 import type { Tile as MTile } from '@mahjong/game-logic';
 import { useEffect, useRef } from 'react';
 import { Animated, Dimensions, Pressable, View } from 'react-native';
+import { useI18n } from '../../i18n';
 import { useGame } from '../../state/game';
 import { TILE_CORNER_RADIUS_RATIO, Tile } from '../Tile';
 import { PULSE_TEMPO, usePulse } from '../animations';
@@ -42,6 +43,7 @@ interface MobileDrawCueProps {
  * desktop layout.
  */
 export function MobileDrawCue({ tile, onPress }: MobileDrawCueProps) {
+  const { m } = useI18n();
   // Hide while `DrawTileOverlay` is in flight — the popup paints the
   // tile at the same screen position and takes over the visual cue.
   const animating = useGame((s) => s.drawAnimation !== null);
@@ -134,7 +136,7 @@ export function MobileDrawCue({ tile, onPress }: MobileDrawCueProps) {
             onPress();
           }}
           testID="wall-draw-next"
-          accessibilityLabel="Draw next tile"
+          accessibilityLabel={m.drawNextTile}
           accessibilityRole="button"
           style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1 })}
         >

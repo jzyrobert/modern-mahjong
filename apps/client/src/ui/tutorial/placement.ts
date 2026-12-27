@@ -1,4 +1,5 @@
 import type { TargetRect } from './TargetRegistry';
+import { TIGHT_ROOM } from './bodyCap';
 
 /**
  * Pure caption-placement math for `<TutorialOverlay>`. Kept free of
@@ -148,7 +149,7 @@ export const NARROW_STRIP_HEIGHT_ESTIMATE = 128;
 export const STRIP_MIN_BAND = 100;
 /** How far past its natural height a strip may stretch to swallow the
  *  chrome under it whole (see `CaptionPlacement.height`). */
-export const STRIP_STRETCH_MAX = 48;
+export const STRIP_STRETCH_MAX = 56;
 export function stripHeightEstimate(viewportWidth: number): number {
   return viewportWidth - safeInset(viewportWidth) * 2 < NARROW_STRIP_MAX_WIDTH
     ? NARROW_STRIP_HEIGHT_ESTIMATE
@@ -306,6 +307,24 @@ export function placeCaption(input: PlacementInput): CaptionPlacement {
     if (regions.every((r) => intersectionArea(card, r) <= 0)) return p;
   }
   return base;
+}
+
+/**
+ * Place a card that is taller when it is narrower. `input.cardHeight` is
+ * its height at the width it has now; a spot of another width where
+ * `heightAt` remembers it taller is judged by that height. Without this, a
+ * card that outgrows a narrow column moves out, gets shorter, fits the
+ * column again and moves back, every frame.
+ */
+export function placeMeasured(
+  input: PlacementInput,
+  heightAt: (width: number) => number | undefined,
+): CaptionPlacement {
+  const placement = placeCaption(input);
+  const height = placement.kind === 'strip' ? undefined : heightAt(placement.width);
+  return input.cardHeight !== null && height !== undefined && height > input.cardHeight
+    ? placeMeasured({ ...input, cardHeight: height }, heightAt)
+    : placement;
 }
 
 function placeCaptionStrict({
@@ -908,6 +927,23 @@ export function noSideSlot(halo: HaloRect, viewport: { width: number; height: nu
 }
 
 /**
+ * Height to place a card by until its text has been measured, which is when
+ * the text can be trimmed to the room. A docked slot a little too short for
+ * the card, with no side strip to turn to, still takes it. Placed by its
+ * full height it would go straight to the strip and never be measured as a
+ * card: the strip would stay over the hand.
+ */
+export function untrimmedCardHeight(
+  halo: HaloRect | null,
+  viewport: { width: number; height: number },
+  height = CARD_HEIGHT_ESTIMATE,
+): number {
+  if (!halo || !noSideSlot(halo, viewport)) return height;
+  const room = Math.floor(slotRoom(halo, viewport));
+  return room < TIGHT_ROOM ? height : Math.min(height, room);
+}
+
+/**
  * Vertical room a side-docked card has: the tallest band of the wider
  * side strip between the keep-out regions crossing it (an opponent's
  * badge above, the hand row below on a landscape phone) and the safe
@@ -1174,6 +1210,44 @@ export function centredRoom(
 export const STRADDLE_MAX = 24;
 /** Air between an enclosed straddler and the ring stroke. */
 export const STRADDLE_PAD = 4;
+/** Fewest neighbours side by side that count as a row, not as labels. */
+const ROW_MIN = 3;
+
+/** Total length of the halo edge covered by the crossing rects. */
+function covered(spans: Array<[number, number]>, lo: number, hi: number): number {
+  const clipped = spans
+    .map(([a, b]) => [Math.max(lo, a), Math.min(hi, b)] as [number, number])
+    .filter(([a, b]) => b > a)
+    .sort((p, q) => p[0] - q[0]);
+  let total = 0;
+  let curA = Number.NEGATIVE_INFINITY;
+  let curB = Number.NEGATIVE_INFINITY;
+  for (const [a, b] of clipped) {
+    if (a > curB) {
+      if (curB > curA) total += curB - curA;
+      curA = a;
+      curB = b;
+    } else if (b > curB) curB = b;
+  }
+  if (curB > curA) total += curB - curA;
+  return total;
+}
+
+/**
+ * The tiles of a hand row that crosses the halo's bottom edge. However
+ * little of the row sticks out below, the ring is cut above it: growing
+ * the ring around a row leaves its sides running through the end tiles.
+ */
+function rowAcrossBottom(halo: HaloRect, avoid: readonly HaloRect[]): readonly HaloRect[] {
+  const bottom = halo.top + halo.height;
+  const row = avoid.filter(
+    (r) => r.width > 0 && r.top < bottom - HALO_PAD && r.top + r.height > bottom,
+  );
+  const spans = row.map((r): [number, number] => [r.left, r.left + r.width]);
+  const across = covered(spans, halo.left, halo.left + halo.width) >= TRIM_MIN_SPAN * halo.width;
+  const kept = Math.min(...row.map((r) => r.top)) - STRADDLE_PAD - halo.top;
+  return row.length >= ROW_MIN && across && kept >= TRIM_MIN_KEEP * halo.height ? row : [];
+}
 
 /**
  * Grow the halo so its ring never bisects a small control: any chrome
@@ -1194,11 +1268,13 @@ export function encloseStraddlers(
   let top = halo.top;
   let right = halo.left + halo.width;
   let bottom = halo.top + halo.height;
-  // Every avoid rect counts here — a chip mostly inside the ring with a
-  // sliver outside is exactly the bisect this prevents.
+  const row = rowAcrossBottom(halo, avoid);
+  // Every other avoid rect counts here — a chip mostly inside the ring
+  // with a sliver outside is exactly the bisect this prevents.
   for (let pass = 0; pass < 2; pass++) {
     let changed = false;
     for (const r of avoid) {
+      if (row.includes(r)) continue;
       const rRight = r.left + r.width;
       const rBottom = r.top + r.height;
       // Only a control that is *mostly* inside the ring (its centre lies
@@ -1284,25 +1360,7 @@ export function trimStraddlers(
   // neighbour whatever share of it the halo happens to cover — the hand
   // tiles half under the dice modal included.
   const neighbours = avoid.filter((r) => r.width > 0 && r.height > 0);
-  /** Total length of the halo edge covered by the crossing rects. */
-  const covered = (spans: Array<[number, number]>, lo: number, hi: number): number => {
-    const clipped = spans
-      .map(([a, b]) => [Math.max(lo, a), Math.min(hi, b)] as [number, number])
-      .filter(([a, b]) => b > a)
-      .sort((p, q) => p[0] - q[0]);
-    let total = 0;
-    let curA = Number.NEGATIVE_INFINITY;
-    let curB = Number.NEGATIVE_INFINITY;
-    for (const [a, b] of clipped) {
-      if (a > curB) {
-        if (curB > curA) total += curB - curA;
-        curA = a;
-        curB = b;
-      } else if (b > curB) curB = b;
-    }
-    if (curB > curA) total += curB - curA;
-    return total;
-  };
+  const row = rowAcrossBottom(halo, avoid);
   // Bottom
   {
     let cut = Number.POSITIVE_INFINITY;
@@ -1310,7 +1368,7 @@ export function trimStraddlers(
     for (const r of neighbours) {
       const rBottom = r.top + r.height;
       if (!(r.top < bottom && rBottom > bottom)) continue;
-      if (rBottom - bottom <= STRADDLE_MAX) continue;
+      if (rBottom - bottom <= STRADDLE_MAX && !row.includes(r)) continue;
       if (bottom - r.top <= HALO_PAD) continue;
       spans.push([r.left, r.left + r.width]);
       cut = Math.min(cut, r.top);

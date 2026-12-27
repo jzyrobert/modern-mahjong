@@ -86,4 +86,30 @@ describe('PerfMonitor page aggregation', () => {
     a.maybePublish(3000, true);
     expect(globalThis.__MAHJONG_PERF__?.drawCalls).toBe(5);
   });
+
+  test('peakDrawCalls / peakTriangles retain full-frame high-water marks after lighter frames', () => {
+    const r = {
+      info: {
+        render: { calls: 12, triangles: 83_000 },
+        memory: { textures: 5, geometries: 1 },
+        programs: new Array(4).fill(null),
+      },
+      getSize: (v: { x: number; y: number }) => {
+        v.x = 400;
+        v.y = 300;
+        return v;
+      },
+      getPixelRatio: () => 2,
+    };
+    const m = new PerfMonitor(r as unknown as ConstructorParameters<typeof PerfMonitor>[0]);
+    m.recordFrame(2, 100);
+    r.info.render = { calls: 8, triangles: 42_000 };
+    m.recordFrame(1, 200);
+    m.maybePublish(1000, true);
+    const snap = globalThis.__MAHJONG_PERF__;
+    expect(snap?.drawCalls).toBe(8);
+    expect(snap?.triangles).toBe(42_000);
+    expect(snap?.peakDrawCalls).toBe(12);
+    expect(snap?.peakTriangles).toBe(83_000);
+  });
 });

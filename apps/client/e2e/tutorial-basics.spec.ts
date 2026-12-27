@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import { expect, test } from './_helpers';
 
 /**
@@ -12,6 +13,18 @@ import { expect, test } from './_helpers';
  * the same wall, so the "tap any tile to discard" step always
  * advances on the same engine state shape.
  */
+
+/** What plays at each bot seat: the lesson's `passive` bots, or the user's own choice. */
+const botKinds = (page: Page) =>
+  page.evaluate(() => {
+    interface Store {
+      lobby: { players: { botKind?: string }[] } | null;
+    }
+    const get = (globalThis as { __MAHJONG_TEST_GET_STATE__?: () => Store })
+      .__MAHJONG_TEST_GET_STATE__;
+    return get?.().lobby?.players.flatMap((p) => p.botKind ?? []);
+  });
+const DEFAULT_BOTS = ['heuristic', 'simple', 'passive'];
 
 test.describe('tutorial: basics', () => {
   test('happy path: lobby card → 6 steps → completion persists', async ({ page }) => {
@@ -62,8 +75,10 @@ test.describe('tutorial: basics', () => {
 
     // Dismiss the prompt — "Continue playing" leaves the user in
     // the just-finished tutorial's match without starting a new one.
+    expect(await botKinds(page)).toEqual(['passive', 'passive', 'passive']);
     await page.getByLabel('Continue playing').click();
     await expect(page.getByText('Nice work!')).toBeHidden();
+    expect(await botKinds(page)).toEqual(DEFAULT_BOTS);
 
     // Regression: once the lesson is over the dice modal must not
     // come back. The tutorial dismissal used to be keyed only by
@@ -156,7 +171,7 @@ test.describe('tutorial: basics', () => {
     await page.getByRole('button', { name: 'Done' }).click();
 
     // Return to the lobby via the post-completion prompt's "Back to
-    // lobby" affordance (a soft `router.replace('/')` — see
+    // lobby" affordance (a soft `router.dismissTo('/')` — see
     // `CompletionPrompt.onLeaveToLobby` in TutorialOverlay.tsx).
     // Crucially NOT `page.goto('/')`: a hard reload would unmount
     // DiceCeremony (root layout) and wipe the stale local state the
@@ -184,10 +199,15 @@ test.describe('tutorial: basics', () => {
     await expect(page.getByText('Welcome to mahjong')).toBeVisible();
     await page.getByRole('button', { name: 'Got it' }).click();
     await expect(page.getByText('These are your 14 tiles')).toBeVisible();
+    await expect(page.getByText('Opening rolls')).toBeHidden();
 
     // Skip from step 2.
     await page.getByRole('button', { name: 'Skip lesson' }).click();
     await expect(page.getByText('These are your 14 tiles')).toBeHidden();
+    expect(await botKinds(page)).toEqual(DEFAULT_BOTS);
+    // The hand goes on where it was, without a second look at the dice, which
+    // would close by themselves if this waited for them to go.
+    expect(await page.getByText('Opening rolls').count()).toBe(0);
 
     // tutorialsCompleted stays empty.
     const completed = await page.evaluate(() => {
@@ -315,6 +335,12 @@ test.describe('tutorial: basics', () => {
     await expect(page.getByLabel('Tutorial: Reading the table')).toBeVisible();
 
     await page.getByLabel('Tutorial: Reading the table').click();
+    // Launching a tutorial during a live match asks for confirmation first,
+    // and hides the menu so duplicate controls do not remain behind the modal.
+    await expect(page.getByTestId('confirm-leave-match-modal')).toBeVisible();
+    await expect(page.getByLabel('Tutorial: Reading the table')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Leave match' }).click();
+    await expect(page.getByTestId('confirm-leave-match-modal')).toBeHidden();
     await expect(page.getByText('Reading the table')).toBeVisible();
   });
 });

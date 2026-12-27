@@ -58,7 +58,7 @@
       ],
       "history": [
         {
-          "round": 4,
+          "round": 1,
           "score": 8.3,
           "errors": 0,
           "perfPass": true,
@@ -66,7 +66,8 @@
           "critic": "art-director",
           "openIssues": 9,
           "notes": "4 rounds: 7.9 → 8.2 → 8.2 → 8.3. Zero errors; 11 draw calls / 83k triangles / 9 programs on every state. Merged into integration; open issues carried forward.",
-          "at": "2026-09-04T03:10:00Z"
+          "at": "2026-09-04T03:10:00Z",
+          "iterations": 4
         },
         {
           "round": 2,
@@ -115,7 +116,7 @@
       ]
     },
     "menu": {
-      "score": 9.0,
+      "score": 9,
       "errors": 0,
       "pass": true,
       "issues": [
@@ -143,7 +144,7 @@
       ],
       "history": [
         {
-          "round": 3,
+          "round": 1,
           "score": 8.5,
           "errors": 0,
           "perfPass": true,
@@ -151,7 +152,8 @@
           "critic": "art-director",
           "openIssues": 5,
           "notes": "Passed round 3 (8.4 → 8.4 → 8.5). Merged into integration.",
-          "at": "2026-09-04T01:28:00Z"
+          "at": "2026-09-04T01:28:00Z",
+          "iterations": 3
         },
         {
           "round": 2,
@@ -165,8 +167,32 @@
           "at": "2026-09-04T06:33:00Z"
         },
         {
+          "round": 4,
+          "iteration": 1,
+          "score": 8.6,
+          "errors": 0,
+          "perfPass": true,
+          "pass": true,
+          "critic": "menu-art-director",
+          "openIssues": 3,
+          "notes": "feedback round 2",
+          "at": "2026-09-05T10:10:44Z"
+        },
+        {
+          "round": 5,
+          "iteration": 2,
+          "score": 8.9,
+          "errors": 0,
+          "perfPass": true,
+          "pass": true,
+          "critic": "menu-art-director",
+          "openIssues": 3,
+          "notes": "feedback round 3 — hero rack in a scroll-native canvas",
+          "at": "2026-09-05T16:15:57Z"
+        },
+        {
           "round": 6,
-          "score": 9.0,
+          "score": 9,
           "errors": 0,
           "perfPass": true,
           "pass": true,
@@ -175,26 +201,7 @@
           "notes": "Round 6: rack keep-out on every viewport class (no drift back on the hero's corner), replay shelf 331 -> 438 px and 3x supersampled at dpr 1, drift fragments gone from the 360 px edges, fullscreen prompt inline in the wide lobby header, DISMISS 0.84, settings letterbox void 38 -> 30 %, hero scroll invariants unchanged. The critic's new mediums (fold chevron on live text; portrait drift field reduced to one tile) were fixed by the menu follow-up: opaque 16 px cue strip, deeper portrait drift plane floored at the hero band with rack + dice keep-outs (8 whole tiles at 412x700, 6 at 360x640, frozen tilt capped under reduced motion), 78 % phone sheets, glass lobby switch, 700x412 classified as a landscape phone.",
           "at": "2026-09-06T22:13:32Z"
         }
-      ],
-      "rounds": [
-        {
-          "round": 1,
-          "at": "2026-09-05T10:10:44Z",
-          "score": 8.6,
-          "pass": true,
-          "errors": 0,
-          "context": "feedback round 2"
-        },
-        {
-          "round": 2,
-          "at": "2026-09-05T16:15:57Z",
-          "score": 8.9,
-          "pass": true,
-          "errors": 0,
-          "context": "feedback round 3 — hero rack in a scroll-native canvas"
-        }
-      ],
-      "openIssues": 3
+      ]
     },
     "settings": {
       "score": 8.8,
@@ -203,7 +210,7 @@
       "issues": [],
       "history": [
         {
-          "round": 2,
+          "round": 1,
           "score": 8.6,
           "errors": 0,
           "perfPass": true,
@@ -211,7 +218,8 @@
           "critic": "art-director",
           "openIssues": 7,
           "notes": "Passed round 2 (8.4 → 8.6). Merged into integration at e5bc1f3.",
-          "at": "2026-09-03T23:53:00Z"
+          "at": "2026-09-03T23:53:00Z",
+          "iterations": 2
         },
         {
           "round": 3,
@@ -301,7 +309,7 @@
       ],
       "history": [
         {
-          "round": 4,
+          "round": 1,
           "score": 8.3,
           "errors": 0,
           "perfPass": true,
@@ -309,7 +317,8 @@
           "critic": "art-director",
           "openIssues": 6,
           "notes": "4 rounds: 8.4 → 8.4 → 8.3 → 8.3. Zero errors, perf ok, all tutorial specs green; merged into integration so the next loop resumes from these issues. 3D targeted steps depend on the table registering TutorialTarget rects.",
-          "at": "2026-09-04T01:40:00Z"
+          "at": "2026-09-04T01:40:00Z",
+          "iterations": 4
         },
         {
           "round": 2,
@@ -334,6 +343,30 @@
           "at": "2026-09-05T03:59:09.218Z"
         },
         {
+          "round": 5,
+          "iteration": 1,
+          "score": 7.5,
+          "errors": 0,
+          "perfPass": true,
+          "pass": false,
+          "critic": "tutorial-art-director",
+          "openIssues": 8,
+          "notes": "feedback round 3 — body room (round 1)",
+          "at": "2026-09-05T16:15:57Z"
+        },
+        {
+          "round": 5,
+          "iteration": 2,
+          "score": 9,
+          "errors": 0,
+          "perfPass": true,
+          "pass": true,
+          "critic": "tutorial-art-director",
+          "openIssues": 8,
+          "notes": "feedback round 3 — after hand keep-out / reveal gate fixes (3a4a4c7)",
+          "at": "2026-09-05T16:15:57Z"
+        },
+        {
           "round": 6,
           "score": 8.9,
           "errors": 0,
@@ -344,53 +377,38 @@
           "notes": "Round 6: basics-4 keeps every opponent badge visible (phone bottom strip, desktop left column, landscape between badge and hand; 0 px overlap); desktop no-target cards side-dock beside the river block with plate and rivers clear; drawn-game-2 rings the last live wall tile and docks the card beside it (partial: the card's lower band covers the rest of the near-wall run at desktop / landscape). Lows: 360x640 strip title whole with 4/4 lines, landscape claim / tsumo rings open toward the edge, dice strip covers the hand tops whole, spotlit wall tile keeps its back shade. Single reveal at final geometry confirmed across independent captures.",
           "at": "2026-09-06T22:13:32Z"
         }
-      ],
-      "rounds": [
-        {
-          "round": 1,
-          "at": "2026-09-05T16:15:57Z",
-          "score": 7.5,
-          "pass": false,
-          "errors": 0,
-          "context": "feedback round 3 — body room (round 1)"
-        },
-        {
-          "round": 2,
-          "at": "2026-09-05T16:15:57Z",
-          "score": 9.0,
-          "pass": true,
-          "errors": 0,
-          "context": "feedback round 3 — after hand keep-out / reveal gate fixes (3a4a4c7)"
-        }
-      ],
-      "openIssues": 8
+      ]
     },
     "replay": {
-      "owner": "replay",
       "score": 9.2,
-      "pass": true,
       "errors": 0,
-      "rounds": [
-        {
-          "round": 1,
-          "at": "2026-09-05T10:10:44Z",
-          "score": 7.5,
-          "pass": false,
-          "errors": 0,
-          "context": "feedback round 2 — glass player on the match TableScene"
-        },
-        {
-          "round": 2,
-          "at": "2026-09-05T10:10:44Z",
-          "score": 9.0,
-          "pass": true,
-          "errors": 0,
-          "context": "after the timeline seek / dock / badge / name fixes (e729348)"
-        }
-      ],
-      "openIssues": 0,
+      "pass": true,
       "issues": [],
       "history": [
+        {
+          "round": 4,
+          "iteration": 1,
+          "score": 7.5,
+          "errors": 0,
+          "perfPass": true,
+          "pass": false,
+          "critic": "replay-art-director",
+          "openIssues": 0,
+          "notes": "feedback round 2 — glass player on the match TableScene",
+          "at": "2026-09-05T10:10:44Z"
+        },
+        {
+          "round": 4,
+          "iteration": 2,
+          "score": 9,
+          "errors": 0,
+          "perfPass": true,
+          "pass": true,
+          "critic": "replay-art-director",
+          "openIssues": 0,
+          "notes": "after the timeline seek / dock / badge / name fixes (e729348)",
+          "at": "2026-09-05T10:10:44Z"
+        },
         {
           "round": 6,
           "score": 9.2,
@@ -1231,14 +1249,14 @@
               "total": 1
             },
             {
-              "score": 9.0,
+              "score": 9,
               "pass": true,
               "errors": 0,
               "fixed": 1,
               "total": 1
             }
           ],
-          "final": 9.0,
+          "final": 9,
           "pass": true
         },
         "table": {
@@ -1309,14 +1327,14 @@
               "total": 1
             },
             {
-              "score": 9.0,
+              "score": 9,
               "pass": true,
               "errors": 0,
               "fixed": 1,
               "total": 1
             }
           ],
-          "final": 9.0,
+          "final": 9,
           "pass": true
         },
         "table": {
@@ -1568,12 +1586,12 @@
         "menu": {
           "rounds": [
             {
-              "score": 9.0,
+              "score": 9,
               "pass": true,
               "errors": 0
             }
           ],
-          "final": 9.0,
+          "final": 9,
           "pass": true
         },
         "settings": {

@@ -29,6 +29,9 @@ export function tileId(t: Tile): number {
 }
 
 export function tileFromId(id: number): Tile {
+  if (!Number.isInteger(id) || id < 0 || id >= TOTAL_TILES) {
+    throw new RangeError(`tileFromId: id out of range (${id})`);
+  }
   if (id < 27 * 4) {
     const s = Math.floor(id / 36);
     const rank = (Math.floor(id / 4) % 9) + 1;
@@ -56,6 +59,14 @@ export function sameFace(a: Tile, b: Tile): boolean {
 /** Strict equality including copy index. */
 export function sameTile(a: Tile, b: Tile): boolean {
   return tileId(a) === tileId(b);
+}
+
+/** Compact 0..33 integer key identifying a tile's face (ignores copy index). */
+export function faceKey(t: Tile): number {
+  if (t.kind === 'suit') {
+    return SUITS.indexOf(t.suit) * 9 + (t.rank - 1);
+  }
+  return 27 + HONORS.indexOf(t.honor);
 }
 
 /** Build the canonical 136-tile multiset (unsorted). */
@@ -94,7 +105,7 @@ export function isTerminalOrHonor(t: Tile): boolean {
 
 /** Stable order suitable for hand display: man < pin < sou < honors; within suit by rank then copy. */
 export function tileOrder(t: Tile): number {
-  return tileId(t);
+  return faceKey(t) * 4 + (t.copy ?? 0);
 }
 
 export function sortHand(tiles: readonly Tile[]): Tile[] {

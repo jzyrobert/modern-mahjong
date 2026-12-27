@@ -1,6 +1,7 @@
 import type { Meld, Seat, Wind } from '@mahjong/game-logic';
 import { useState } from 'react';
 import { Animated, Text, View } from 'react-native';
+import { useI18n } from '../../i18n';
 import type { LobbyState } from '../../state/game';
 import { PULSE_TEMPO, usePulse } from '../animations';
 import { COLORS as SHARED_COLORS } from '../colors';
@@ -23,6 +24,8 @@ interface OppHandStripProps {
    *  the active-turn cue, and the strip ate ~30 px per seat × 3 seats
    *  of vertical space on a phone for visual filler. */
   melds: readonly Meld[];
+  /** The hand is over, so concealed gangs lie face up. */
+  revealConcealed: boolean;
   /** Highlight when this seat is on the move. */
   isActive: boolean;
   /** Set when this seat would draw next once claims resolve AND the
@@ -90,13 +93,15 @@ export function OppHandStrip({
   position,
   lobby,
   melds,
+  revealConcealed,
   isActive,
   aboutToDraw = false,
   drawCountdown = null,
   turnCountdown = null,
   compact = false,
 }: OppHandStripProps) {
-  const { name, botLabel: botStatus } = oppIdentity(lobby, seat);
+  const { m } = useI18n();
+  const { name, botLabel: botStatus } = oppIdentity(lobby, seat, m);
 
   // `aboutToDraw` only surfaces when this seat is *not* the current
   // turn (it's the "next" seat). Active-turn cue takes priority.
@@ -198,7 +203,7 @@ export function OppHandStrip({
                 fontSize: 9,
                 fontWeight: '800',
                 letterSpacing: 0.3,
-                color: isActive ? 'rgba(255,255,255,0.92)' : '#735aa3',
+                color: isActive ? 'rgba(255,255,255,0.92)' : COLORS.bot,
               }}
             >
               {botStatus}
@@ -209,12 +214,12 @@ export function OppHandStrip({
         <View style={{ flex: 1 }} />
         {cueBorder && drawCountdown !== null ? (
           <Text style={{ fontSize: 9, fontWeight: '800', color: COLORS.red }} numberOfLines={1}>
-            drawing in {drawCountdown}s
+            {m.drawingIn(drawCountdown)}
           </Text>
         ) : null}
         {isActive && turnCountdown !== null ? (
           <Text style={{ fontSize: 9, fontWeight: '800', color: 'white' }} numberOfLines={1}>
-            {turnCountdown}s left
+            {m.shortSecondsLeft(turnCountdown)}
           </Text>
         ) : null}
       </View>
@@ -228,6 +233,7 @@ export function OppHandStrip({
           tileWidth={MELD_TILE_W}
           tileHeight={MELD_TILE_H}
           showKindLabel={false}
+          revealConcealed={revealConcealed}
         />
       ) : null}
     </View>

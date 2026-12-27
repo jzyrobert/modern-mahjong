@@ -1,8 +1,12 @@
+import { parseInviteFromLocation } from '@/src/net/invite-url';
+import { matchUrlFor } from '@/src/net/join-info';
 import { useTransport } from '@/src/net/transport-context';
 import { useGame } from '@/src/state/game';
 import { Lobby } from '@/src/ui/menu/Lobby';
-import { useRouter } from 'expo-router';
-import { useEffect } from 'react';
+import { hasActiveMatchToConfirm } from '@/src/ui/menu/activeMatch';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useEffect } from 'react';
+import { Platform } from 'react-native';
 
 /**
  * Root route. The lobby renders here while no transport is open. Once a
@@ -12,31 +16,31 @@ import { useEffect } from 'react';
  * reload of `/match?code=ABCDE` (or `?solo=1`) can rebuild the
  * transport without bouncing through the lobby first — see
  * `app/match.tsx`'s reload-survival effect.
+ *
+ * The lobby stays mounted under the screens opened from it. `dismissTo`
+ * keeps a match that is already in front instead of rebuilding it.
  */
 export default function Index() {
   const router = useRouter();
-  const state = useGame((s) => s.state);
-  const joinInfo = useTransport().joinInfo;
+  const live = useGame((s) => s.state !== null);
+  const { joinInfo, matchCode } = useTransport();
+  const matchUrl = matchUrlFor(joinInfo);
 
-  useEffect(() => {
-    if (!state) return;
-    router.replace(matchUrlFor(joinInfo));
-  }, [state, joinInfo, router]);
+  const openMatch = useCallback(() => {
+    if (!live) return;
+    const invite =
+      Platform.OS === 'web' && typeof window !== 'undefined'
+        ? parseInviteFromLocation(window.location.search, window.location.hash)
+        : null;
+    if (invite && invite.code !== matchCode && hasActiveMatchToConfirm()) {
+      return;
+    }
+    router.dismissTo(matchUrl);
+  }, [live, matchCode, matchUrl, router]);
+  // When it starts, over any screen opened while the server was answering.
+  useEffect(() => openMatch(), [openMatch]);
+  // When the player comes back to the lobby during a match.
+  useFocusEffect(openMatch);
 
   return <Lobby />;
-}
-
-function matchUrlFor(info: ReturnType<typeof useTransport>['joinInfo']): string {
-  if (!info) return '/match';
-  // Solo gets `?solo=1` so a reload of the route can tell the auto-
-  // rejoin effect (`app/match.tsx`) to look in localStorage for the
-  // persisted engine snapshot rather than fall through to the
-  // "stranded" recovery screen. The actual state-of-the-world lives
-  // in `mj.activeMatch.solo.v1` — the URL param is just a hint that
-  // there *should* be something to rebuild.
-  if (info.kind === 'solo') return '/match?solo=1';
-  if (info.kind === 'online') return `/match?code=${encodeURIComponent(info.code)}`;
-  // LAN — both code + hostUrl are required for a returning client to
-  // re-establish the WS, so we encode both.
-  return `/match?code=${encodeURIComponent(info.code)}&host=${encodeURIComponent(info.hostUrl)}`;
 }

@@ -1,9 +1,10 @@
 import type { Copy, GameState, SuitRank, Tile } from '@mahjong/game-logic';
-import { emptyState } from '@mahjong/game-logic';
+import { emptyState, sameFace } from '@mahjong/game-logic';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { LessonText } from '../i18n/tutorial';
 import type { Lesson } from '../ui/tutorial/types';
 import { useGame } from './game';
-import { LESSONS, useTutorial } from './tutorial';
+import { LESSONS, activeStepOf, useTutorial } from './tutorial';
 
 /**
  * Coverage for the `LessonStep.setupBeforeStep` hook wired into
@@ -13,6 +14,7 @@ import { LESSONS, useTutorial } from './tutorial';
  * 2). Plan: docs/plans/2026-05-21-002-feat-strategy-shell-extension-plan.md.
  */
 
+const BLANK: LessonText = { en: '', 'zh-HK': '', 'zh-Hans': '' };
 const TEST_LESSON_ID = '__test_setupBeforeStep__';
 
 function makeTile(rank: SuitRank, copy: Copy = 0): Tile {
@@ -60,7 +62,7 @@ beforeEach(() => {
   });
   useTutorial.setState({
     active: null,
-    lastNudge: null,
+    wrongDiscard: false,
     justCompleted: null,
     dismissedTutorialSeed: null,
   });
@@ -75,16 +77,16 @@ describe('useTutorial: setupBeforeStep hook', () => {
     seedEngineState();
     registerTestLesson({
       id: TEST_LESSON_ID,
-      title: 'test',
-      blurb: '',
+      title: BLANK,
+      blurb: BLANK,
       seed: 0,
       dealer: 0,
       botScripts: {},
       steps: [
-        { id: 'a', caption: { title: '', body: '' } },
+        { id: 'a', caption: { title: BLANK, body: BLANK } },
         {
           id: 'b',
-          caption: { title: '', body: '' },
+          caption: { title: BLANK, body: BLANK },
           setupBeforeStep: (s) => withSeat0Hand(s, HAND_KANCHAN),
         },
       ],
@@ -112,14 +114,14 @@ describe('useTutorial: setupBeforeStep hook', () => {
 
     registerTestLesson({
       id: TEST_LESSON_ID,
-      title: 'test',
-      blurb: '',
+      title: BLANK,
+      blurb: BLANK,
       seed: 0,
       dealer: 0,
       botScripts: {},
       steps: [
-        { id: 'a', caption: { title: '', body: '' } },
-        { id: 'b', caption: { title: '', body: '' } },
+        { id: 'a', caption: { title: BLANK, body: BLANK } },
+        { id: 'b', caption: { title: BLANK, body: BLANK } },
       ],
     });
 
@@ -138,14 +140,14 @@ describe('useTutorial: setupBeforeStep hook', () => {
     const noopHook = vi.fn((s: GameState) => s);
     registerTestLesson({
       id: TEST_LESSON_ID,
-      title: 'test',
-      blurb: '',
+      title: BLANK,
+      blurb: BLANK,
       seed: 0,
       dealer: 0,
       botScripts: {},
       steps: [
-        { id: 'a', caption: { title: '', body: '' } },
-        { id: 'b', caption: { title: '', body: '' }, setupBeforeStep: noopHook },
+        { id: 'a', caption: { title: BLANK, body: BLANK } },
+        { id: 'b', caption: { title: BLANK, body: BLANK }, setupBeforeStep: noopHook },
       ],
     });
 
@@ -163,25 +165,25 @@ describe('useTutorial: setupBeforeStep hook', () => {
     seedEngineState();
     registerTestLesson({
       id: TEST_LESSON_ID,
-      title: 'test',
-      blurb: '',
+      title: BLANK,
+      blurb: BLANK,
       seed: 0,
       dealer: 0,
       botScripts: {},
       steps: [
         {
           id: 'kanchan',
-          caption: { title: '', body: '' },
+          caption: { title: BLANK, body: BLANK },
           setupBeforeStep: (s) => withSeat0Hand(s, HAND_KANCHAN),
         },
         {
           id: 'ryanmen',
-          caption: { title: '', body: '' },
+          caption: { title: BLANK, body: BLANK },
           setupBeforeStep: (s) => withSeat0Hand(s, HAND_RYANMEN),
         },
         {
           id: 'shanpon',
-          caption: { title: '', body: '' },
+          caption: { title: BLANK, body: BLANK },
           setupBeforeStep: (s) => withSeat0Hand(s, HAND_SHANPON),
         },
       ],
@@ -202,15 +204,15 @@ describe('useTutorial: setupBeforeStep hook', () => {
     seedEngineState();
     registerTestLesson({
       id: TEST_LESSON_ID,
-      title: 'test',
-      blurb: '',
+      title: BLANK,
+      blurb: BLANK,
       seed: 0,
       dealer: 0,
       botScripts: {},
       steps: [
         {
           id: 'a',
-          caption: { title: '', body: '' },
+          caption: { title: BLANK, body: BLANK },
           setupBeforeStep: (s) => withSeat0Hand(s, HAND_KANCHAN),
         },
       ],
@@ -226,21 +228,21 @@ describe('useTutorial: setupBeforeStep hook', () => {
     let invocationCount = 0;
     registerTestLesson({
       id: TEST_LESSON_ID,
-      title: 'test',
-      blurb: '',
+      title: BLANK,
+      blurb: BLANK,
       seed: 0,
       dealer: 0,
       botScripts: {},
       steps: [
         {
           id: 'a',
-          caption: { title: '', body: '' },
+          caption: { title: BLANK, body: BLANK },
           setupBeforeStep: (s) => {
             invocationCount += 1;
             return withSeat0Hand(s, HAND_KANCHAN);
           },
         },
-        { id: 'b', caption: { title: '', body: '' } },
+        { id: 'b', caption: { title: BLANK, body: BLANK } },
       ],
     });
 
@@ -270,16 +272,16 @@ describe('useTutorial: setupBeforeStep hook', () => {
     const finalHook = vi.fn((s: GameState) => withSeat0Hand(s, HAND_KANCHAN));
     registerTestLesson({
       id: TEST_LESSON_ID,
-      title: 'test',
-      blurb: '',
+      title: BLANK,
+      blurb: BLANK,
       seed: 0,
       dealer: 0,
       botScripts: {},
       steps: [
-        { id: 'a', caption: { title: '', body: '' } },
+        { id: 'a', caption: { title: BLANK, body: BLANK } },
         {
           id: 'b',
-          caption: { title: '', body: '' },
+          caption: { title: BLANK, body: BLANK },
           setupBeforeStep: finalHook,
         },
       ],
@@ -308,15 +310,15 @@ describe('useTutorial: setupBeforeStep hook', () => {
     const hook = vi.fn((s: GameState) => s);
     registerTestLesson({
       id: TEST_LESSON_ID,
-      title: 'test',
-      blurb: '',
+      title: BLANK,
+      blurb: BLANK,
       seed: 0,
       dealer: 0,
       botScripts: {},
       steps: [
         {
           id: 'a',
-          caption: { title: '', body: '' },
+          caption: { title: BLANK, body: BLANK },
           setupBeforeStep: hook,
         },
       ],
@@ -325,5 +327,99 @@ describe('useTutorial: setupBeforeStep hook', () => {
     // Should not throw — the helper short-circuits on null engine state.
     expect(() => useTutorial.getState().begin(TEST_LESSON_ID)).not.toThrow();
     expect(hook).not.toHaveBeenCalled();
+  });
+});
+
+describe('useTutorial: onlyDiscard', () => {
+  const steps: Lesson['steps'] = [
+    {
+      id: 'discard',
+      caption: { title: BLANK, body: BLANK },
+      targetId: 'own-hand',
+      onlyDiscard: { allows: (tile) => sameFace(tile, makeTile(9)), otherwise: BLANK },
+    },
+    { id: 'next', caption: { title: BLANK, body: BLANK }, targetId: 'own-hand' },
+    { id: 'away', caption: { title: BLANK, body: BLANK }, targetId: 'tsumo-button' },
+  ];
+
+  it('refuses any other face until the right one, and any face while the hand is not lit', () => {
+    registerTestLesson({
+      id: TEST_LESSON_ID,
+      title: BLANK,
+      blurb: BLANK,
+      seed: 0,
+      dealer: 0,
+      botScripts: {},
+      steps,
+    });
+    const { allowDiscard, begin, advance } = useTutorial.getState();
+    expect(allowDiscard(makeTile(1))).toBe(true);
+
+    begin(TEST_LESSON_ID);
+    expect(allowDiscard(makeTile(1))).toBe(false);
+    expect(useTutorial.getState().wrongDiscard).toBe(true);
+    expect(allowDiscard(makeTile(9, 2))).toBe(true);
+    expect(useTutorial.getState().wrongDiscard).toBe(false);
+
+    allowDiscard(makeTile(1));
+    advance();
+    expect(useTutorial.getState().wrongDiscard).toBe(false);
+    expect(allowDiscard(makeTile(1))).toBe(true);
+
+    advance();
+    expect(allowDiscard(makeTile(9))).toBe(false);
+    advance();
+    expect(allowDiscard(makeTile(1))).toBe(true);
+  });
+});
+
+describe('useTutorial: a claim the player lets go', () => {
+  const claimed = (state: GameState) => state.melds[0].length > 0;
+  const waiting: GameState = { ...emptyState(), phase: 'awaitingClaims' };
+  const closed: GameState = { ...emptyState(), phase: 'turn' };
+  const card = () => activeStepOf(useTutorial.getState())!;
+
+  beforeEach(() => {
+    registerTestLesson({
+      id: TEST_LESSON_ID,
+      title: BLANK,
+      blurb: BLANK,
+      seed: 0,
+      dealer: 0,
+      botScripts: {},
+      steps: [
+        {
+          id: 'claim',
+          caption: { title: BLANK, body: BLANK },
+          targetId: 'claim-bar',
+          claim: 'gang',
+          completedWhen: claimed,
+        },
+        { id: 'next', caption: { title: BLANK, body: BLANK } },
+      ],
+    });
+    useTutorial.getState().begin(TEST_LESSON_ID);
+  });
+
+  it('waits while the claims are being settled, and goes on once the claim is made', () => {
+    const { follow } = useTutorial.getState();
+    follow(waiting);
+    expect(card().id).toBe('claim');
+    follow({
+      ...closed,
+      melds: { ...closed.melds, 0: [{ kind: 'gang-exposed', tiles: [], from: 1 }] },
+    });
+    expect(card().id).toBe('next');
+  });
+
+  it('says so until the lesson is restarted, whatever is thrown next', () => {
+    const { follow, begin } = useTutorial.getState();
+    follow(closed);
+    expect(card()).toMatchObject({ id: 'missed' });
+    expect(card().targetId).toBeUndefined();
+    follow(waiting);
+    expect(card().id).toBe('missed');
+    begin(TEST_LESSON_ID);
+    expect(card().id).toBe('claim');
   });
 });

@@ -83,7 +83,7 @@ export interface TileMaterialUniforms {
 /** Half-width of the ink height-map's finite difference, atlas texels. */
 export const INLAY_STEP = 3.0;
 /** Normal tilt per unit of ink gradient — see `TileMaterialUniforms.uInlayDepth`. */
-export const INLAY_DEPTH = 1.6;
+export const INLAY_DEPTH = 1.65;
 /**
  * Face width (device px) under which the carved relief is off, and from
  * which it runs at full depth. The relief is a finite difference over a
@@ -102,7 +102,7 @@ export const INLAY_FADE_PX = 56;
 export const INLAY_FULL_PX = 76;
 
 /** Body roughness shared by the tile faces and, by default, the back. */
-export const TILE_BODY_ROUGHNESS = 0.5; // see the material note below on the satin finish
+export const TILE_BODY_ROUGHNESS = 0.52; // see the material note below on the satin finish
 
 export function tileBackColors(skin: TileBackSkin): { top: Color; bottom: Color } {
   const s = TILE_BACK_SKINS[skin];
@@ -150,7 +150,7 @@ export function createTileMaterial(
   const uniforms: TileMaterialUniforms = {
     uAtlas: { value: atlas },
     uCellScale: { value: new Vector2(CELL_SCALE[0], CELL_SCALE[1]) },
-    uBodyColor: { value: new Color('#efe6d2') },
+    uBodyColor: { value: new Color('#ede4cf') },
     uBackColor: { value: back.top },
     uBackColor2: { value: back.bottom },
     // A saturated lacquer gold: the cue rim must read *gold* on an
@@ -168,16 +168,14 @@ export function createTileMaterial(
     color: 0xffffff,
     roughness: TILE_BODY_ROUGHNESS,
     metalness: 0.0,
-    // Satin, not lacquer: the steep phone camera looks at the held hand
-    // almost face-on, and a glossy body (0.32) + tight clearcoat (0.55 /
-    // 0.22) put the key light's specular lobe across the right-hand
-    // faces — ivory washed out, black ink greyed toward the row's end
-    // (round-FB3 feedback). Rougher body + softer coat keeps the bevel
-    // sheen while the faces stay even across the row.
-    clearcoat: 0.3,
-    clearcoatRoughness: 0.45,
-    sheen: 0.15,
-    sheenColor: new Color('#fff4dc'),
+    // Satin face, polished bevels: clearcoat is scaled down on the
+    // flat +Z face in the fragment shader so the key light doesn't wash
+    // out the row (even face luminance across the held hand), while
+    // bevels and edges keep the coat for thin polished bevel glints.
+    clearcoat: 0.45,
+    clearcoatRoughness: 0.35,
+    sheen: 0.12,
+    sheenColor: new Color('#fff6e4'),
   }) as MeshPhysicalMaterial & { tileUniforms: TileMaterialUniforms };
   mat.defines = { ...(mat.defines ?? {}), USE_UV: '' };
   mat.tileUniforms = uniforms;
@@ -362,7 +360,7 @@ export function createTileMaterial(
       )
       .replace(
         'material.clearcoat = clearcoat;',
-        'material.clearcoat = clearcoat * mix(1.0, uBackClearcoat, showBack);',
+        'material.clearcoat = clearcoat * mix(mix(1.0, 0.25, showFace), uBackClearcoat, showBack);',
       )
       .replace(
         'material.sheenColor = sheenColor;',
@@ -379,7 +377,7 @@ export function createTileMaterial(
   };
   // Distinct cache key so three doesn't share the program with a stock
   // MeshPhysicalMaterial.
-  mat.customProgramCacheKey = () => 'mahjong-tile-v12';
+  mat.customProgramCacheKey = () => 'mahjong-tile-v13';
   return mat;
 }
 

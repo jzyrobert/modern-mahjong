@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, hermeticTest as test } from './_helpers';
 
 /**
  * Tutorial coach-marks over the Three.js table (ARCHITECTURE.md §8).
@@ -18,6 +18,20 @@ import { expect, test } from '@playwright/test';
  */
 
 const BUDGET = { drawCalls: 48, triangles: 160_000, programs: 14 };
+
+/**
+ * Wait for `TutorialOverlay` to finish measuring and reveal (`opacity: 1`).
+ * During the initial deal (0–350 ms) the card stays at `opacity: 0` while
+ * tiles animate into place; reading geometry or clicking before `revealed`
+ * races the hidden pre-layout frame.
+ */
+async function waitForTutorialRevealed(page: import('@playwright/test').Page): Promise<void> {
+  await expect
+    .poll(() => page.evaluate(() => globalThis.__MAHJONG_TEST_TUTORIAL_LAYOUT__?.revealed), {
+      timeout: 15_000,
+    })
+    .toBe(true);
+}
 
 declare global {
   // Published by `TutorialOverlay` (see `publishLayout`).
@@ -696,15 +710,17 @@ test.describe('classic coach-marks: landscape side dock', () => {
  * Readiness under CPU pressure (round-2 critic, issue 4). With three
  * software-GL Chromiums in parallel the first coach-mark sat behind a
  * full-screen dim with no ring and no card for over a second, and the
- * CTA was not clickable for eight. The overlay now registers target
- * rects and measures the card synchronously on web, paints the card at
- * once and animates opacity only, so the hole, the card and a working
- * CTA all land within `READY_BUDGET_MS` of the scrim — asserted here
- * under a 4× CDP CPU throttle on top of SwiftShader.
+ * CTA was not clickable for eight. The overlay measures synchronously on
+ * web and animates opacity only, so the hole lands in the scrim's own
+ * frame and a working CTA 3-5 rendered frames later. `READY_FRAMES` stays
+ * under the 12 at which a card that never settled shows regardless. It
+ * counts frames because one can take over a second under a 4× CDP CPU
+ * throttle on SwiftShader; a faster machine may use all of `READY_MS`.
  */
 test.describe('3D coach-marks: readiness under CPU throttling', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
-  const READY_BUDGET_MS = 1500;
+  const READY_FRAMES = 10;
+  const READY_MS = 1500;
   // The first card also waits for the camera rig (≤ 3.5 s); under a 4x
   // throttle on an already loaded machine the whole flow needs headroom.
   test.setTimeout(90_000);
@@ -718,7 +734,7 @@ test.describe('3D coach-marks: readiness under CPU throttling', () => {
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
 
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: 'Modern Mahjong' })).toBeVisible();
+    await page.getByRole('heading', { name: 'Modern Mahjong' }).waitFor({ timeout: 20_000 });
     await page.evaluate(() => {
       (
         globalThis as { __MAHJONG_TEST_START_TUTORIAL__?: (id: string) => void }
@@ -738,35 +754,33 @@ test.describe('3D coach-marks: readiness under CPU throttling', () => {
           o = Math.min(o, Number(getComputedStyle(n).opacity));
         return o;
       };
+      type Seen = { frame: number; ms: number };
+      let scrim: Seen | null = null;
+      let ring: Seen | null = null;
+      let cta: Seen | null = null;
       const start = performance.now();
-      let scrimAt: number | null = null;
-      let ringAt: number | null = null;
-      let ctaAt: number | null = null;
-      while (performance.now() - start < 30_000) {
-        const now = performance.now();
-        if (scrimAt === null && q('tutorial-scrim')) scrimAt = now;
-        if (ringAt === null && q('tutorial-halo')) ringAt = now;
-        if (ctaAt === null) {
-          const c = q('tutorial-next');
-          const r = c?.getBoundingClientRect();
-          if (c && r && r.width > 0 && r.height > 0 && opacityOf(c) >= 0.5) ctaAt = now;
-        }
-        if (scrimAt !== null && ringAt !== null && ctaAt !== null) break;
-        await new Promise((r) => setTimeout(r, 16));
+      for (let frame = 0; performance.now() - start < 60_000; frame++) {
+        await new Promise(requestAnimationFrame);
+        const now = { frame, ms: performance.now() };
+        if (q('tutorial-scrim')) scrim ??= now;
+        if (q('tutorial-halo')) ring ??= now;
+        const c = q('tutorial-next');
+        const r = c?.getBoundingClientRect();
+        if (c && r && r.width > 0 && r.height > 0 && opacityOf(c) >= 0.5) cta ??= now;
+        if (scrim && ring && cta) break;
       }
-      return { scrimAt, ringAt, ctaAt };
+      return { scrim, ring, cta };
     });
-    expect(t.scrimAt, 'scrim never appeared').not.toBeNull();
-    expect(t.ringAt, 'ring never appeared').not.toBeNull();
-    expect(t.ctaAt, 'CTA never appeared').not.toBeNull();
-    const ringLag = t.ringAt! - t.scrimAt!;
-    const ctaLag = t.ctaAt! - t.scrimAt!;
-    expect(ringLag, `hole cut ${Math.round(ringLag)} ms after the scrim`).toBeLessThanOrEqual(
-      READY_BUDGET_MS,
-    );
-    expect(ctaLag, `card up ${Math.round(ctaLag)} ms after the scrim`).toBeLessThanOrEqual(
-      READY_BUDGET_MS,
-    );
+    if (!t.scrim) throw new Error('scrim never appeared');
+    if (!t.ring) throw new Error('ring never appeared');
+    if (!t.cta) throw new Error('CTA never appeared');
+    expect(t.ring.frame - t.scrim.frame, 'frames between the scrim and its hole').toBe(0);
+    const frames = t.cta.frame - t.scrim.frame;
+    const ms = Math.round(t.cta.ms - t.scrim.ms);
+    expect(
+      frames <= READY_FRAMES || ms <= READY_MS,
+      `card up ${frames} frames / ${ms} ms after the scrim`,
+    ).toBe(true);
 
     // The CTA is clickable at once — the entrance fade never gates
     // pointer events, so a hit test at its centre resolves to the button
@@ -789,7 +803,7 @@ test.describe('3D coach-marks: readiness under CPU throttling', () => {
     );
     expect(hit, 'hit test at the CTA centre').toBe('cta');
     await page.mouse.click(cx, cy);
-    await expect(page.getByText('Welcome to mahjong')).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByText('Welcome to mahjong')).toBeVisible({ timeout: 20_000 });
     expect(pageErrors, pageErrors.join('\n')).toEqual([]);
   });
 });
@@ -851,6 +865,8 @@ for (const [label, use] of [
         g.__MAHJONG_TEST_START_TUTORIAL__?.('claims');
       });
       await expect(page.getByText('Claiming a tile')).toBeVisible({ timeout: 15_000 });
+      // Wait for the overlay to reveal after the initial deal settles before clicking Next.
+      await waitForTutorialRevealed(page);
       await page.getByTestId('tutorial-next').click();
       await expect(page.getByText('Take your first turn')).toBeVisible();
       await page.getByTestId('own-hand-tile').first().click();
@@ -1279,6 +1295,8 @@ for (const [label, viewport] of [
       }, lesson);
       await expect(page.getByText(title)).toBeVisible({ timeout: 15_000 });
       await expect(page.getByTestId('own-hand-tile').first()).toBeAttached({ timeout: 15_000 });
+      // Wait for the intro card to settle and reveal after the initial deal animation.
+      await waitForTutorialRevealed(page);
     };
 
     /** Whole text, or ≥ 4 lines above the cue — and the card clear of
@@ -1421,11 +1439,7 @@ async function driveToWatchBots(page: import('@playwright/test').Page): Promise<
   await page.getByTestId('own-hand-tile').first().click();
   await expect(page.getByText('Now watch the bots')).toBeVisible({ timeout: 15_000 });
   // The ring follows the river; wait for the card to reveal in its final frame.
-  await expect
-    .poll(() => page.evaluate(() => globalThis.__MAHJONG_TEST_TUTORIAL_LAYOUT__?.revealed), {
-      timeout: 15_000,
-    })
-    .toBe(true);
+  await waitForTutorialRevealed(page);
 }
 
 /** Client boxes of the opponents' seat badges (the 3D shell's `SeatBadge`). */
@@ -1710,5 +1724,92 @@ test.describe('3D coach-marks: centred card keeps off the seat strip (412×600)'
     expect((await page.getByTestId('tutorial-next').boundingBox())!.height).toBeGreaterThanOrEqual(
       44,
     );
+  });
+});
+
+/**
+ * Here a card changes width from step to step, and a narrower card is
+ * taller: its text wraps, and so do its title and its buttons. Sizes taken
+ * at one width must not be used at another.
+ */
+test.describe('3D coach-marks: cards on a small sideways phone', () => {
+  test.use({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true });
+
+  const start = async (page: import('@playwright/test').Page, id: string) => {
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'Modern Mahjong' })).toBeVisible();
+    await page.evaluate((lesson) => {
+      const g = globalThis as { __MAHJONG_TEST_START_TUTORIAL__?: (id: string) => void };
+      g.__MAHJONG_TEST_START_TUTORIAL__?.(lesson);
+    }, id);
+  };
+
+  test('the discard hint tip stays where it is, and its button works', async ({ page }) => {
+    await start(page, 'safety');
+    await page.getByTestId('tutorial-next').click();
+    await expect(page.getByText('Take a turn')).toBeVisible();
+    await page.getByTestId('own-hand-tile').last().click();
+    await expect(page.getByText('Tip: enable the discard hint')).toBeVisible({ timeout: 20_000 });
+    await waitForTutorialRevealed(page);
+    const places = await page.evaluate(async () => {
+      const seen = new Set<string>();
+      for (const until = performance.now() + 1500; performance.now() < until; ) {
+        const b = document.querySelector('[data-testid="tutorial-card"]')!.getBoundingClientRect();
+        seen.add(`${Math.round(b.left)},${Math.round(b.width)}`);
+        await new Promise((r) => requestAnimationFrame(r));
+      }
+      return [...seen];
+    });
+    expect(places).toHaveLength(1);
+    await page.getByTestId('tutorial-next').click();
+    await expect(page.getByText('Lesson complete!')).toBeVisible();
+  });
+
+  test('the discard after a peng leaves the hand clear to tap (667×375)', async ({ page }) => {
+    await page.setViewportSize({ width: 667, height: 375 });
+    await start(page, 'promoted-gang');
+    await page.getByTestId('tutorial-next').click();
+    await expect(page.getByText('Take your first turn')).toBeVisible();
+    await page.getByTestId('own-hand-tile').last().click();
+    await expect(page.getByText('Claim the peng')).toBeVisible({ timeout: 20_000 });
+    await page.getByRole('button', { name: 'Peng' }).click();
+    await expect(page.getByText('Take your post-peng turn')).toBeVisible();
+    await waitForTutorialRevealed(page);
+    await page.getByTestId('own-hand-tile').last().click();
+    await expect(page.getByText('Take your post-peng turn')).toBeHidden();
+  });
+
+  test('every scoring card keeps its buttons on the screen', async ({ page }) => {
+    await start(page, 'scoring-intro');
+    await page.getByTestId('tutorial-next').click();
+    for (let n = 1; n <= 6; n++) {
+      await expect(page.getByText(new RegExp(`^${n} / 6 — `))).toBeVisible();
+      await waitForTutorialRevealed(page);
+      await expect
+        .poll(async () => {
+          const card = (await page.getByTestId('tutorial-card').boundingBox())!;
+          return card.y + card.height;
+        })
+        .toBeLessThanOrEqual(390);
+      await page.getByTestId('tutorial-next').click();
+    }
+  });
+
+  test('the discard step leaves the hand clear to tap', async ({ page }) => {
+    await start(page, 'basics');
+    const card = page.getByTestId('tutorial-card');
+    for (const step of ['Opening dice', 'Welcome to mahjong', 'These are your 14 tiles']) {
+      await expect(card).toContainText(step);
+      await page.getByTestId('tutorial-next').click();
+    }
+    await expect(card).toContainText('Pick a tile to discard');
+    await waitForTutorialRevealed(page);
+    const ring = (await page.getByTestId('tutorial-halo').boundingBox())!;
+    await expect
+      .poll(async () => {
+        const box = await card.boundingBox();
+        return box && Math.round(ring.y - box.y - box.height);
+      })
+      .toBeGreaterThanOrEqual(0);
   });
 });

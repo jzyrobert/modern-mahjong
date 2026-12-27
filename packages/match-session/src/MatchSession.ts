@@ -1,4 +1,14 @@
-import { type Bot, type BotKind, heuristicBot, passiveBot, simpleBot } from '@mahjong/bots';
+import {
+  type AnyBotKind,
+  type Bot,
+  type BotTurnAction,
+  easyBot,
+  heuristicBot,
+  passiveBot,
+  simpleBot,
+  standInBot,
+  strongBot,
+} from '@mahjong/bots';
 import {
   type Action,
   type Claim,
@@ -8,110 +18,204 @@ import {
   IllegalActionError,
   SEATS,
   type Seat,
+  type Tile,
+  buildWall,
   emptyState,
+  nextRoundState,
+  nextSeat,
   reduce,
+  sameFace,
+  shuffleWith,
 } from '@mahjong/game-logic';
 import {
+  type BotKind,
   type ClientMessage,
   type LobbySummary,
+  MAX_SPECTATOR_HISTORY,
+  type MatchSummary,
+  PROTOCOL_VERSION,
   type PublicPlayer,
+  SESSION_BOT_KINDS,
   type ServerMessage,
+  type SessionBotKind,
+  type SpectatorFrame,
+  type WireAction,
   parseClientMessage,
   pickRandomBotName,
   botDisplayName as protocolBotDisplayName,
+  sanitizeWireText,
 } from '@mahjong/protocol';
+import {
+  type MatchStats,
+  addHandResult,
+  buildMatchSummary,
+  emptyMatchStats,
+  isMatchComplete,
+} from './match-summary';
+import { projectStateFor, redactEventsFor } from './projection';
 
 interface SeatState {
   playerId: string | null;
   displayName: string | null;
-  bot: Bot | null;
+  bot: Bot<AnyBotKind> | null;
   /** Connection ID of the currently-attached client, if any. */
   connectionId: string | null;
   /** Server time when the seat's owner disconnected, or null if connected/empty. */
   disconnectedSinceMs: number | null;
   /**
-   * True iff `bot` was installed automatically by `detachConnection` (vs.
-   * placed deliberately via `seatBot`). Auto-installed bots act as a
-   * stand-in until reconnect or grace-expiry; an intentionally-seated bot
-   * is permanent for the match.
+   * True iff `bot` was installed automatically by `detachConnection` or
+   * mid-hand `leave` (vs. placed deliberately via `seatBot`).
    */
   botAutoInstalled: boolean;
   /**
    * After grace expires, the original `playerId` moves here so a returning
    * player can still reclaim their original seat from the auto-bot stand-in
-   * via `findOrAssignSeat`. Cleared on a fresh hello, an explicit `seatBot`,
-   * or `leave` (any path that replaces / clears the slot). Stays `null` while
-   * `playerId` is still set (within grace) — the live `playerId` already
-   * carries that information, no need to duplicate.
+   * via `findOrAssignSeat`.
    */
   formerPlayerId: string | null;
+  /**
+   * Per-match secret reconnect token issued to the seat owner on join.
+   * Never broadcast in `lobby` — sent only via targeted `sendTo` `state`
+   * so only the genuine seat owner can perform a live-socket takeover.
+   */
+  reconnectToken: string | null;
 }
-
-const HOST_ONLY_ACTIONS: ReadonlySet<Action['t']> = new Set(['startHand', 'setRules']);
 
 export type Outbound =
   | { kind: 'sendTo'; connectionId: string; msg: ServerMessage }
   | { kind: 'broadcast'; msg: ServerMessage }
   | { kind: 'closeConnection'; connectionId: string }
-  | { kind: 'scheduleAlarm'; deadlineMs: number };
+  | { kind: 'scheduleAlarm'; deadlineMs: number }
+  | { kind: 'clearAlarm' };
+
+export interface LiveConnectionInfo {
+  connectionId: string;
+  playerId?: string | null;
+  spectate?: boolean;
+}
 
 export interface MatchSessionOptions {
   /**
-   * How long a seat is held for its owner after they drop. After this
-   * elapses without a reconnect the seat is freed (the auto-bot keeps
-   * playing) so a new player can take it — but the original `playerId`
-   * is preserved as `formerPlayerId` so the owner can still reclaim the
-   * seat from the stand-in if they come back later. Default 5 minutes —
-   * mobile-friendly enough to survive a short screen-lock + tab-away
-   * without yanking the player into a different seat on resume.
+   * How long a seat is held for its owner after they drop. Default 5 minutes.
    */
   reconnectGraceMs?: number;
   /**
    * Minimum delay between a bot's draw and its discard, in milliseconds.
-   * Gives humans time to read what the bot just pulled before the next
-   * action fires. Default 3000ms; tests pass 0 to short-circuit the
-   * alarm-driven pacing entirely.
+   * Default 3000ms; tests pass 0 to short-circuit alarm-driven pacing.
    */
   botPaceMs?: number;
+  /** Clock source (defaults to `Date.now`). Injectable for deterministic tests. */
+  now?: () => number;
+  /** Maximum concurrent spectator connections per room. Default 50. */
+  maxSpectators?: number;
+  /** Optional generator for per-seat reconnect tokens. */
+  tokenGenerator?: () => string;
+  /**
+   * Picks each new hand's dice seed and wall (default: shuffled from that seed).
+   * Unless set, both are random and the seed the host asked for is ignored:
+   * tests use `(seed) => ({ seed })` to know every hand in advance.
+   */
+  dealHand?: (requestedSeed: number) => { seed: number; wall?: Tile[] };
+  /**
+   * Optional room match code that `hello.matchCode` must match. When omitted
+   * (e.g. unit tests or LAN), any non-empty matchCode is accepted.
+   */
+  expectedMatchCode?: string;
+  /**
+   * How long a room with zero connected humans may linger before an
+   * abandonment alarm dissolves it and clears persisted DO storage.
+   * Default 30 minutes; set `<= 0` to disable.
+   */
+  abandonedRoomTtlMs?: number;
+}
+
+export interface HandMetadata {
+  handNo: number;
+  publicHandSeed: number;
+  startedAtMs: number | null;
+  winnerKind: 'human' | 'bot' | null;
+}
+
+export interface MatchSessionDiagnostics {
+  phase: GameState['phase'];
+  handNo: number;
+  seatedHumans: number;
+  seatedBots: number;
+  spectators: number;
+  recentFrames: number;
+  revokedTokens: number;
+  dissolved: boolean;
+  hasPendingAlarm: boolean;
 }
 
 const DEFAULT_BOT_PACE_MS = 3_000;
 
+/**
+ * How long a stand-in leaves the claims and turn of a player who dropped alone.
+ * Switching to another tab and back closes the socket for a moment too.
+ */
+const STAND_IN_DELAY_MS = 5_000;
+const DEFAULT_MAX_SPECTATORS = 50;
+const DEFAULT_ABANDONED_ROOM_TTL_MS = 30 * 60 * 1000;
+const MAX_REVOKED_TOKENS = 64;
+const MAX_KICKED_PLAYER_IDS = 64;
+const VALID_PHASES = new Set(['waiting', 'dealing', 'turn', 'awaitingClaims', 'resolved']);
+const VALID_BOT_KINDS = new Set<string>(SESSION_BOT_KINDS);
+
+/** Current DO snapshot schema version written by `MatchSession.snapshot()`. */
+export const CURRENT_SNAPSHOT_VERSION = 1 as const;
+
 interface SerializableSeat {
   playerId: string | null;
   displayName: string | null;
-  botKind: BotKind | null;
+  botKind: SessionBotKind | null;
   disconnectedSinceMs: number | null;
   botAutoInstalled: boolean;
   /** Added later; older snapshots without this field default to null on restore. */
   formerPlayerId?: string | null;
+  /** Added later; older snapshots without this field default to null on restore. */
+  reconnectToken?: string | null;
 }
 
 /**
  * Plain-object snapshot of a `MatchSession`'s persisted state. Deliberately
- * excludes per-connection runtime fields (`connectionId`,
- * `lastEmittedDeadline`) — clients reconnect via `hello` after restore
- * and the alarm is re-armed by the next `maybeScheduleAlarm` call.
+ * excludes per-connection runtime fields (`connectionId`, `lastEmittedDeadline`).
  */
 export interface MatchSessionSnapshot {
   version: 1;
+  /** Explicit schema version for forward/backward DO migrations (optional on legacy inputs). */
+  snapshotVersion?: 1;
   state: GameState;
   hostPlayerId: string | null;
   seats: Record<Seat, SerializableSeat>;
   /**
    * Server-clock deadline for the currently-pending bot discard, if any.
-   * Round-trips through hibernation so a bot that drew right before a
-   * DO sleep still discards `botPaceMs` after that draw, not instantly
-   * on wake.
    */
   botActionDeadline: number | null;
+  /**
+   * Per-hand seed shown on the wire: it identifies the hand and rolls its
+   * dice. Differs from `state.seed` only in a hand dealt before walls were
+   * shuffled separately, whose `state.seed` must stay hidden.
+   */
+  publicHandSeed?: number;
+  /** 1-based counter of hands started in this room. */
+  handNo?: number;
+  /** Server-clock timestamp when the current hand started. */
+  handStartedAtMs?: number | null;
+  /** Server-clock timestamp when the room became human-empty, or null. */
+  abandonedSinceMs?: number | null;
+  /** Accumulated per-seat hand statistics for structured match summaries. */
+  matchStats?: MatchStats;
+  /** Bounded list of reconnect tokens invalidated via `kickSeat` or tokenless reconnect rotation. */
+  revokedTokens?: string[];
+  /** Bounded list of playerIds kicked via `kickSeat` so kicked players cannot rejoin even without a token. */
+  kickedPlayerIds?: string[];
 }
 
 /**
  * Authoritative match logic, decoupled from the partyserver runtime so it
  * can be unit-tested directly. Every public method returns an `Outbound[]`
- * the caller is expected to dispatch (send to a specific connection,
- * broadcast, close a connection, or arm a scheduler alarm).
+ * the caller is expected to dispatch.
  */
 export class MatchSession {
   private state: GameState = emptyState(DEFAULT_RULES);
@@ -122,92 +226,224 @@ export class MatchSession {
     2: emptySeat(),
     3: emptySeat(),
   };
-  /**
-   * Live connection ids of non-seated viewers — clients that joined when
-   * the room was full and are now watching. Drives the `viewers` count
-   * on every lobby broadcast. Not persisted in the snapshot — clients
-   * re-hello after a DO restart and start fresh.
-   */
   private spectators: Set<string> = new Set();
   private readonly reconnectGraceMs: number;
   private readonly botPaceMs: number;
-  /**
-   * Server-clock deadline at which the bot whose turn it currently is
-   * should fire its discard. Set when a bot draws (so the felt animates
-   * the wall tick) and cleared after the discard fires; null when no
-   * bot is mid-turn. The DO alarm is armed for whichever is sooner —
-   * this, the claim-window deadline, or a reconnect grace timer.
-   */
+  private readonly abandonedRoomTtlMs: number;
+  private readonly now: () => number;
+  private readonly maxSpectators: number;
+  private readonly generateToken: () => string;
+  private readonly dealHand: NonNullable<MatchSessionOptions['dealHand']>;
   private botActionDeadline: number | null = null;
-  /**
-   * The deadline currently armed via `scheduleAlarm`, or null if no
-   * alarm is set. Cached so we don't re-emit the same `scheduleAlarm`
-   * outbound on every action when nothing about the deadline changed.
-   */
   private lastEmittedDeadline: number | null = null;
+  private publicHandSeed = 0;
+  private handNo = 0;
+  private handStartedAtMs: number | null = null;
+  private abandonedSinceMs: number | null = null;
+  private matchStats: MatchStats = emptyMatchStats();
+  private revokedTokens: Set<string> = new Set();
+  private kickedPlayerIds: Set<string> = new Set();
+  /** In-memory ring buffer of spectator-safe projected frames for live rewind (never persisted to DO storage). */
+  private spectatorHistory: SpectatorFrame[] = [];
+  private spectatorSeq = 0;
+  private expectedMatchCode: string | null = null;
+  private stateRevision = 0;
+  private dissolved = false;
 
   constructor(opts: MatchSessionOptions = {}) {
     this.reconnectGraceMs = opts.reconnectGraceMs ?? 300_000;
     this.botPaceMs = opts.botPaceMs ?? DEFAULT_BOT_PACE_MS;
+    this.abandonedRoomTtlMs = opts.abandonedRoomTtlMs ?? DEFAULT_ABANDONED_ROOM_TTL_MS;
+    this.now = opts.now ?? Date.now;
+    this.maxSpectators = opts.maxSpectators ?? DEFAULT_MAX_SPECTATORS;
+    this.generateToken = opts.tokenGenerator ?? defaultTokenGenerator;
+    this.dealHand = opts.dealHand ?? dealRandomHand;
+    this.expectedMatchCode = opts.expectedMatchCode ?? null;
+  }
+
+  /** Number of seats currently held by a connected human player. */
+  connectedHumanCount(): number {
+    let n = 0;
+    for (const s of SEATS) {
+      if (this.seats[s].playerId !== null && this.seats[s].connectionId !== null) n++;
+    }
+    return n;
+  }
+
+  /** True when a structured match (`east` or `full`) has finished its final wind. */
+  isMatchComplete(): boolean {
+    return isMatchComplete(this.state);
+  }
+
+  /**
+   * Returns a ranked standings & hand-statistics summary when a structured
+   * match (`east` / `full`) has completed, or `null` otherwise.
+   */
+  getMatchSummary(): MatchSummary | null {
+    const player = (seat: Seat) => {
+      const slot = this.seats[seat];
+      return {
+        displayName: slot.displayName ?? (slot.bot ? botDisplayName(slot.bot) : `Seat ${seat + 1}`),
+        isBot: slot.bot !== null && slot.playerId === null,
+      };
+    };
+    return buildMatchSummary(
+      this.state,
+      { ...this.matchStats, totalHands: Math.max(this.matchStats.totalHands, this.handNo) },
+      { 0: player(0), 1: player(1), 2: player(2), 3: player(3) },
+    );
+  }
+
+  /** Sorted bot strategy kinds for pure-bot seats (used for authoritative match telemetry). */
+  getSeatBotKinds(): SessionBotKind[] {
+    const kinds: SessionBotKind[] = [];
+    for (const s of SEATS) {
+      const slot = this.seats[s];
+      if (slot.bot !== null && slot.playerId === null) {
+        kinds.push(slot.bot.kind);
+      }
+    }
+    return kinds.sort();
+  }
+
+  /** Set or clear the expected room match code checked on `hello`. */
+  setExpectedMatchCode(code: string | null): void {
+    this.expectedMatchCode = code && code.length > 0 ? code : null;
+  }
+
+  /** Authoritative metadata for the current/most-recent hand (used for server stats). */
+  getHandMetadata(): HandMetadata {
+    const result = this.state.lastResult;
+    let winnerKind: 'human' | 'bot' | null = null;
+    if (result?.kind === 'win') {
+      const winnerSlot = this.seats[result.winner];
+      winnerKind = winnerSlot.bot !== null && winnerSlot.playerId === null ? 'bot' : 'human';
+    }
+    return {
+      handNo: this.handNo,
+      publicHandSeed: this.publicHandSeed,
+      startedAtMs: this.handStartedAtMs,
+      winnerKind,
+    };
   }
 
   getState(): GameState {
     return this.state;
   }
 
+  /** Monotonic revision incremented only when persisted session state mutates. */
+  getStateRevision(): number {
+    return this.stateRevision;
+  }
+
+  /** True after a `HOST_LEFT` dissolution until a new player joins. */
+  isDissolved(): boolean {
+    return this.dissolved;
+  }
+
+  /** Public read-only seat lookup for runtime adapters (e.g. `MatchRoom.setState`). */
+  seatForConnection(connectionId: string): Seat | null {
+    return this.seatFor(connectionId);
+  }
+
+  /** Public read-only playerId lookup for runtime adapters. */
+  playerIdForConnection(connectionId: string): string | null {
+    return this.playerIdFor(connectionId);
+  }
+
+  /** Public read-only spectator check for runtime adapters. */
+  isSpectator(connectionId: string): boolean {
+    return this.spectators.has(connectionId);
+  }
+
   /**
    * Public-safe snapshot for the lobby browser. Returns null when the
-   * session shouldn't be advertised — i.e. there's no host (an empty
-   * waiting room) or no humans at all (a pure-bot session). Adapters
-   * like `MatchRoom` call this after each lobby state change and ping
-   * a registry DO with the result; the registry serves `GET /lobbies`.
-   *
-   * Important: this intentionally excludes the engine state itself.
-   * Only metadata that should be visible to any potential joiner is
-   * exposed.
+   * session shouldn't be advertised (e.g. no connected humans, or waiting/resolved
+   * lobby whose host is offline and cannot start the hand).
    */
   publicSummary(matchCode: string): LobbySummary | null {
     if (this.hostPlayerId === null) return null;
     let hostName: string | null = null;
+    let hostConnected = false;
     let humanCount = 0;
     let botCount = 0;
     for (const seat of SEATS) {
       const slot = this.seats[seat];
-      if (slot.bot !== null && slot.playerId === null) botCount++;
-      else if (slot.playerId !== null) {
+      if (slot.playerId !== null && slot.playerId === this.hostPlayerId) {
+        hostName = slot.displayName;
+        hostConnected = slot.connectionId !== null;
+      }
+      if (slot.playerId !== null && slot.connectionId !== null) {
         humanCount++;
-        if (slot.playerId === this.hostPlayerId) hostName = slot.displayName;
+      } else if (slot.bot !== null) {
+        botCount++;
       }
     }
     if (humanCount === 0) return null;
+    const isInProgress = this.state.phase === 'turn' || this.state.phase === 'awaitingClaims';
+    if (!isInProgress && !hostConnected) return null;
     return {
       code: matchCode,
       hostName,
       humanCount,
       botCount,
       totalSeats: 4,
-      isInProgress: this.state.phase === 'turn' || this.state.phase === 'awaitingClaims',
+      isInProgress,
       rules: this.state.rules,
+      viewers: this.spectators.size,
+      matchLength: this.state.rules.matchLength ?? 'endless',
+      payoutMode: this.state.rules.payoutMode ?? 'linear',
+      extendedYaku: this.state.rules.extendedYaku ?? false,
     };
   }
 
-  /** Test/seeding helper: place a bot in a specific seat. Defaults the
-   *  displayName to a randomly-picked entry from `BOT_NAME_POOL` that
-   *  isn't already in use by another seat — matches the production
-   *  `onSeatBot` path so tests inherit the same uniqueness invariant
-   *  the lobby renderer relies on. */
-  seatBot(seat: Seat, bot: Bot, displayName?: string): void {
+  /**
+   * True when the session holds meaningful room state (host, seats, hand
+   * progress, abandonment timestamp, or revocation/kick records) that should
+   * be persisted to Durable Object storage. Empty rooms touched only by
+   * probes, `ping`, or rejected `hello` return false.
+   */
+  hasPersistableState(): boolean {
+    return (
+      this.hasAnyRoomState() ||
+      this.abandonedSinceMs !== null ||
+      this.revokedTokens.size > 0 ||
+      this.kickedPlayerIds.size > 0
+    );
+  }
+
+  /** Structured snapshot of live session counters & lifecycle state for observability. */
+  getDiagnostics(): MatchSessionDiagnostics {
+    let seatedHumans = 0;
+    let seatedBots = 0;
+    for (const seat of SEATS) {
+      const slot = this.seats[seat];
+      if (slot.bot !== null && slot.playerId === null) seatedBots++;
+      else if (slot.playerId !== null) seatedHumans++;
+    }
+    return {
+      phase: this.state.phase,
+      handNo: this.handNo,
+      seatedHumans,
+      seatedBots,
+      spectators: this.spectators.size,
+      recentFrames: this.spectatorHistory.length,
+      revokedTokens: this.revokedTokens.size,
+      dissolved: this.dissolved,
+      hasPendingAlarm: this.computeSoonestAlarmDeadline() !== null,
+    };
+  }
+
+  /** Test/seeding helper: place a bot in a specific seat. */
+  seatBot(seat: Seat, bot: Bot<AnyBotKind>, displayName?: string): void {
     this.seats[seat] = {
       ...emptySeat(),
       displayName: displayName ?? this.allocateBotName(seat),
       bot,
     };
+    this.markDirty();
   }
 
-  /** Pick a `BOT_NAME_POOL` entry that no other seat already owns. The
-   *  excluded seat (where we're about to write) is skipped so seat
-   *  re-skinning (host swaps Easy → Smart on the same seat) doesn't
-   *  collide with the slot's existing name. */
   private allocateBotName(forSeat: Seat): string {
     const taken: string[] = [];
     for (const s of SEATS) {
@@ -218,11 +454,6 @@ export class MatchSession {
     return pickRandomBotName(taken);
   }
 
-  /**
-   * Serializable snapshot for DO storage. `connectionId` is intentionally
-   * omitted — the partyserver runtime hands out fresh ones on the next
-   * `hello`, so persisting them across hibernation would point at zombies.
-   */
   snapshot(): MatchSessionSnapshot {
     const seats = {} as Record<Seat, SerializableSeat>;
     for (const seat of SEATS) {
@@ -234,49 +465,59 @@ export class MatchSession {
         disconnectedSinceMs: slot.disconnectedSinceMs,
         botAutoInstalled: slot.botAutoInstalled,
         formerPlayerId: slot.formerPlayerId,
+        reconnectToken: slot.reconnectToken,
       };
     }
     return {
       version: 1,
+      snapshotVersion: CURRENT_SNAPSHOT_VERSION,
       state: this.state,
       hostPlayerId: this.hostPlayerId,
       seats,
       botActionDeadline: this.botActionDeadline,
+      publicHandSeed: this.publicHandSeed,
+      handNo: this.handNo,
+      handStartedAtMs: this.handStartedAtMs,
+      abandonedSinceMs: this.abandonedSinceMs,
+      matchStats: cloneMatchStats(this.matchStats),
+      ...(this.revokedTokens.size > 0 ? { revokedTokens: [...this.revokedTokens] } : {}),
+      ...(this.kickedPlayerIds.size > 0 ? { kickedPlayerIds: [...this.kickedPlayerIds] } : {}),
     };
   }
 
-  /**
-   * Rehydrate from a snapshot — used when a hibernated DO comes back to
-   * life. All connections start cleared; clients are expected to re-hello.
-   * If the alarm was set pre-hibernation, the next `maybeScheduleAlarm`
-   * will recompute and re-arm. Snapshots from a different schema version
-   * are dropped (room boots fresh rather than mis-restoring).
-   */
   restore(snap: MatchSessionSnapshot): void {
-    if (snap.version !== 1) {
-      console.warn(`MatchSession: ignoring snapshot with unknown version ${snap.version}`);
+    const migrated = migrateMatchSessionSnapshot(snap);
+    if (!migrated) {
+      console.warn('MatchSession: ignoring invalid or unsupported snapshot');
       return;
     }
-    // `drewThisTurn` was added after the v1 schema landed; older
-    // snapshots have it undefined at runtime. Default to false so a
-    // mid-match DO restart doesn't grant a spurious tsumo on the
-    // first claim — restored seats fall back to "needs to draw or
-    // claim again before tsumo is legal," which matches the engine's
-    // post-restart guard in `declareWin`.
-    this.state = { ...snap.state, drewThisTurn: snap.state.drewThisTurn ?? false };
-    this.hostPlayerId = snap.hostPlayerId;
-    this.botActionDeadline = snap.botActionDeadline ?? null;
+    this.state = migrated.state;
+    this.hostPlayerId = migrated.hostPlayerId;
+    this.botActionDeadline = migrated.botActionDeadline;
+    this.publicHandSeed = migrated.publicHandSeed ?? migrated.state.seed;
+    this.handNo = migrated.handNo ?? 0;
+    this.handStartedAtMs = migrated.handStartedAtMs ?? null;
+    this.abandonedSinceMs = migrated.abandonedSinceMs ?? null;
+    this.matchStats = migrated.matchStats
+      ? cloneMatchStats(migrated.matchStats)
+      : emptyMatchStats();
+    this.revokedTokens = new Set(migrated.revokedTokens ?? []);
+    this.kickedPlayerIds = new Set(migrated.kickedPlayerIds ?? []);
+    this.spectatorHistory = [];
+    this.spectatorSeq = 0;
     this.lastEmittedDeadline = null;
+    this.dissolved = false;
     for (const seat of SEATS) {
-      const ser = snap.seats[seat];
+      const ser = migrated.seats[seat];
       this.seats[seat] = {
         playerId: ser.playerId,
         displayName: ser.displayName,
-        bot: ser.botKind ? botByKind(ser.botKind) : null,
+        bot: ser.botAutoInstalled ? standInBot : ser.botKind ? botByKind(ser.botKind) : null,
         connectionId: null,
         disconnectedSinceMs: ser.disconnectedSinceMs,
         botAutoInstalled: ser.botAutoInstalled,
         formerPlayerId: ser.formerPlayerId ?? null,
+        reconnectToken: ser.reconnectToken ?? null,
       };
     }
   }
@@ -289,13 +530,9 @@ export class MatchSession {
 
   /**
    * Re-bind seats to live connection ids after a hibernation cycle.
-   * The snapshot intentionally drops `connectionId` (a partyserver
-   * connection id is meaningless after the JS heap is recreated), but
-   * Cloudflare keeps the WebSockets themselves alive across hibernation.
-   * On wake, the runtime hands us a `playerId → connectionId` map
-   * derived from each connection's persisted state, and we restore the
-   * seat→connection mapping so subsequent broadcasts and host-action
-   * gates work without forcing every client to re-hello.
+   * Retained for backwards compatibility with existing callers/tests;
+   * `MatchRoom.onStart` calls `reconcileConnections` to also restore
+   * live spectators and recover dead-socket seats.
    */
   attachAll(byPlayerId: Map<string, string>): Outbound[] {
     let changed = false;
@@ -311,6 +548,85 @@ export class MatchSession {
     return changed ? [this.lobbyBroadcast()] : [];
   }
 
+  /**
+   * Full hibernation-wake reconciliation:
+   * 1. Re-binds seated `playerId`s to live non-spectator connections.
+   * 2. Re-populates `this.spectators` from live sockets with `spectate === true`.
+   * 3. Any seat whose `playerId` is set (previously connected) but whose
+   *    socket did not survive hibernation is treated as disconnected:
+   *    installs a stand-in bot and arms its grace deadline so
+   *    matches never stall on dead-socket zombie seats.
+   */
+  reconcileConnections(
+    liveConnections: Iterable<LiveConnectionInfo>,
+    nowMs: number = this.now(),
+  ): Outbound[] {
+    let lobbyChanged = false;
+    let botsNeeded = false;
+    const byPlayerId = new Map<string, string>();
+    const liveList = [...liveConnections];
+
+    for (const conn of liveList) {
+      if (!conn.spectate && conn.playerId) {
+        byPlayerId.set(conn.playerId, conn.connectionId);
+      }
+    }
+
+    const boundConnIds = new Set<string>();
+    for (const seat of SEATS) {
+      const slot = this.seats[seat];
+      if (slot.playerId === null) continue;
+      const connId = byPlayerId.get(slot.playerId);
+      if (connId !== undefined) {
+        if (slot.connectionId !== connId) {
+          slot.connectionId = connId;
+          lobbyChanged = true;
+        }
+        if (slot.bot !== null || slot.botAutoInstalled || slot.disconnectedSinceMs !== null) {
+          slot.bot = null;
+          slot.botAutoInstalled = false;
+          slot.disconnectedSinceMs = null;
+          this.markDirty();
+          lobbyChanged = true;
+        }
+        if (
+          this.botActionDeadline !== null &&
+          this.state.phase === 'turn' &&
+          this.state.turn === seat
+        ) {
+          this.botActionDeadline = null;
+          this.markDirty();
+        }
+        boundConnIds.add(connId);
+      } else if (slot.connectionId === null && slot.bot === null) {
+        // Socket vanished while hibernated — install passive stand-in + grace timer.
+        slot.bot = standInBot;
+        slot.botAutoInstalled = true;
+        slot.disconnectedSinceMs = slot.disconnectedSinceMs ?? nowMs;
+        this.markDirty();
+        lobbyChanged = true;
+        botsNeeded = true;
+      }
+    }
+
+    for (const conn of liveList) {
+      if (boundConnIds.has(conn.connectionId)) continue;
+      if (conn.spectate === true) {
+        if (!this.spectators.has(conn.connectionId) && this.spectators.size < this.maxSpectators) {
+          this.spectators.add(conn.connectionId);
+          lobbyChanged = true;
+        }
+      }
+    }
+
+    const out: Outbound[] = [];
+    this.refreshAbandonment(nowMs);
+    if (lobbyChanged) out.push(this.lobbyBroadcast());
+    if (botsNeeded) out.push(...this.runBots(nowMs));
+    out.push(...this.maybeScheduleAlarm());
+    return out;
+  }
+
   /** True when every seat holds a connected human or a bot. */
   private allSeatsFilled(): boolean {
     for (const s of SEATS) {
@@ -320,45 +636,76 @@ export class MatchSession {
     return true;
   }
 
-  detachConnection(connectionId: string, nowMs: number = Date.now()): Outbound[] {
+  detachConnection(connectionId: string, nowMs: number = this.now()): Outbound[] {
     let changed = false;
     for (const seat of SEATS) {
       const slot = this.seats[seat];
       if (slot.connectionId === connectionId) {
         slot.connectionId = null;
         if (slot.playerId !== null && slot.bot === null) {
-          slot.bot = passiveBot;
+          slot.bot = standInBot;
           slot.botAutoInstalled = true;
           slot.disconnectedSinceMs = nowMs;
+          this.markDirty();
         }
         changed = true;
       }
     }
     if (this.spectators.delete(connectionId)) changed = true;
     if (!changed) return [];
+    this.refreshAbandonment(nowMs);
     const out: Outbound[] = [this.lobbyBroadcast()];
     out.push(...this.runBots(nowMs));
+    out.push(...this.maybeFinishClaimWindow(nowMs));
     out.push(...this.maybeScheduleAlarm());
     return out;
   }
 
   fireAlarm(nowMs: number): Outbound[] {
+    // The runtime just consumed the previously armed alarm; clear our
+    // cached deadline so `maybeScheduleAlarm` always re-arms if any
+    // deadline still remains (even if it equals the prior timestamp).
+    this.lastEmittedDeadline = null;
+
+    if (this.dissolved) {
+      return [{ kind: 'clearAlarm' }];
+    }
+
+    // Abandoned-room TTL cleanup: if no human has been connected for
+    // `abandonedRoomTtlMs`, dissolve the room and clear storage so reused
+    // match codes never resurrect stale games.
+    if (
+      this.abandonedSinceMs !== null &&
+      this.abandonedRoomTtlMs > 0 &&
+      nowMs - this.abandonedSinceMs >= this.abandonedRoomTtlMs &&
+      this.connectedHumanCount() === 0
+    ) {
+      const out: Outbound[] = [];
+      if (this.spectators.size > 0) {
+        out.push({
+          kind: 'broadcast',
+          msg: { t: 'error', code: 'ROOM_EXPIRED', detail: 'room closed due to inactivity' },
+        });
+        for (const specConn of this.spectators) {
+          out.push({ kind: 'closeConnection', connectionId: specConn });
+        }
+      }
+      this.resetDissolved();
+      out.push({ kind: 'clearAlarm' });
+      return out;
+    }
+
     const out: Outbound[] = [];
     out.push(...this.expireGraceTimers(nowMs));
-    // Humans-only claim ladder: bots don't gate the soft floor; they're
-    // polled at resolution time. Hard fallback resolves regardless. The
-    // DO alarm fires at or after the armed deadline, so reaching either
-    // condition here means we're past the soft floor.
     if (this.state.phase === 'awaitingClaims' && this.state.pendingClaims) {
       const pending = this.state.pendingClaims;
-      const allHumansSubmitted = this.allHumansSubmittedFor(pending);
-      const hard = pending.hardDeadlineMs;
-      const pastHard = hard === undefined ? false : nowMs >= hard;
-      const noLadder = hard === undefined;
-      if (allHumansSubmitted || pastHard || noLadder) {
+      const allHumansSubmitted = this.allHumansSubmittedFor(pending, nowMs);
+      const requiredDeadline = pending.hardDeadlineMs ?? pending.deadlineMs;
+      if ((allHumansSubmitted && nowMs >= pending.deadlineMs) || nowMs >= requiredDeadline) {
         try {
           out.push(...this.resolveClaimWindow(nowMs));
           out.push(...this.runBots(nowMs));
+          out.push(...this.maybeFinishClaimWindow(nowMs));
         } catch (e) {
           console.error('alarm reduce error', e);
         }
@@ -367,15 +714,11 @@ export class MatchSession {
     if (this.botActionDeadline !== null && nowMs >= this.botActionDeadline) {
       try {
         out.push(...this.runBots(nowMs));
+        out.push(...this.maybeFinishClaimWindow(nowMs));
       } catch (e) {
         console.error('alarm bot-pace error', e);
       }
     }
-    // Per-turn timeout — see `isActiveSeatStalledHuman`. The auto-
-    // discard uses `passiveBot.pickDiscard` so the choice mirrors the
-    // disconnect path (same default behaviour for a stalled seat,
-    // whether they timed out or dropped); `runBots` won't fire on
-    // its own since the seat is human, not bot-occupied.
     if (
       this.state.phase === 'turn' &&
       this.state.turnDeadlineMs !== undefined &&
@@ -388,46 +731,59 @@ export class MatchSession {
         console.error('alarm turn-timeout error', e);
       }
     }
-    out.push(...this.maybeScheduleAlarm());
+    const alarmOut = this.maybeScheduleAlarm();
+    if (alarmOut.length > 0) {
+      out.push(...alarmOut);
+    } else if (this.lastEmittedDeadline === null) {
+      // No future deadlines remain: emit an idempotent `clearAlarm` so any
+      // duplicate/stale runtime alarm is explicitly cleared.
+      out.push({ kind: 'clearAlarm' });
+    }
     return out;
   }
 
-  /** Apply a passive auto-discard for the current `turn` seat. If the
-   *  seat hasn't drawn yet, draw first; if the draw resolves the hand
-   *  (wall-empty) skip the discard. After the discard runs, kick the
-   *  bot loop so any bot seats waiting on this human's action proceed
-   *  through the next turn(s). */
   private forceTurnAutoDiscard(nowMs: number): Outbound[] {
     const out: Outbound[] = [];
     const seat = this.state.turn;
+    if (this.botActionDeadline !== null) {
+      this.botActionDeadline = null;
+    }
     if (!this.state.hasDrawn) {
-      out.push(this.apply({ t: 'draw', seat }));
+      out.push(...this.apply({ t: 'draw', seat }, nowMs));
       if (this.state.phase !== 'turn') {
         out.push(...this.runBots(nowMs));
+        out.push(...this.maybeFinishClaimWindow(nowMs));
         return out;
       }
     }
-    const tile = passiveBot.pickDiscard({ state: this.state, seat });
-    out.push(this.apply({ t: 'discard', seat, tile }));
-    out.push(...this.runBots(nowMs));
+    const tile = this.safeBotDiscard(passiveBot, seat);
+    if (tile) {
+      out.push(...this.apply({ t: 'discard', seat, tile }, nowMs));
+      out.push(...this.runBots(nowMs));
+      out.push(...this.maybeFinishClaimWindow(nowMs));
+    }
     return out;
   }
 
+  /** When a stand-in may act for `seat`; 0 for every other bot. */
+  private standInFromMs(seat: Seat): number {
+    const since = this.seats[seat].disconnectedSinceMs;
+    return since === null ? 0 : since + STAND_IN_DELAY_MS;
+  }
+
   /** Bot seats and the discarder are skipped; bots are polled at resolution. */
-  private allHumansSubmittedFor(pending: NonNullable<GameState['pendingClaims']>): boolean {
+  private allHumansSubmittedFor(
+    pending: NonNullable<GameState['pendingClaims']>,
+    nowMs: number,
+  ): boolean {
     return SEATS.every(
       (s) =>
         s === pending.discard.from ||
-        this.seats[s].bot !== null ||
-        pending.submitted[s] !== undefined,
+        pending.submitted[s] !== undefined ||
+        (this.seats[s].bot !== null && nowMs >= this.standInFromMs(s)),
     );
   }
 
-  /**
-   * Drive a stuck claim window to completion: poll each unsubmitted bot,
-   * then `resolveClaims` to pad silent humans with passes. A bot pick
-   * that the engine refuses (defence-in-depth) is retried as `pass`.
-   */
   private resolveClaimWindow(nowMs: number): Outbound[] {
     const out: Outbound[] = [];
     for (const seat of SEATS) {
@@ -445,17 +801,17 @@ export class MatchSession {
         claim = { kind: 'pass' };
       }
       try {
-        out.push(this.apply({ t: 'declareClaim', seat, claim }));
+        out.push(...this.apply({ t: 'declareClaim', seat, claim }, nowMs));
       } catch (e) {
         if (e instanceof IllegalActionError) {
-          out.push(this.apply({ t: 'declareClaim', seat, claim: { kind: 'pass' } }));
+          out.push(...this.apply({ t: 'declareClaim', seat, claim: { kind: 'pass' } }, nowMs));
         } else {
           throw e;
         }
       }
     }
     if (this.state.phase === 'awaitingClaims') {
-      out.push(this.apply({ t: 'resolveClaims', nowMs }));
+      out.push(...this.apply({ t: 'resolveClaims', nowMs }, nowMs));
     }
     return out;
   }
@@ -467,30 +823,20 @@ export class MatchSession {
       if (slot.disconnectedSinceMs === null) continue;
       if (nowMs - slot.disconnectedSinceMs < this.reconnectGraceMs) continue;
       const wasHost = slot.playerId !== null && slot.playerId === this.hostPlayerId;
-      // Preserve the original playerId as `formerPlayerId` so the owner
-      // can still reclaim this seat from the bot stand-in if they come
-      // back later — that's the mobile reality where a screen-lock can
-      // outlast even a generous grace window. `findOrAssignSeat` checks
-      // `formerPlayerId` after the live-playerId pass but before falling
-      // through to "any empty seat", so the original owner still wins
-      // over a brand-new joiner.
       slot.formerPlayerId = slot.playerId;
       slot.playerId = null;
-      // Past the grace window the seat reads as "this is now a bot
-      // playing in place of the absent human" — assign a fresh random
-      // name from `BOT_NAME_POOL` so the felt rotates seat avatars
-      // away from the disconnected human's identity. The status chip
-      // (rendered from `botKind`) still surfaces the difficulty.
       slot.displayName = slot.bot ? this.allocateBotName(seat) : null;
       slot.disconnectedSinceMs = null;
       if (wasHost) this.hostPlayerId = this.firstConnectedPlayerId();
       evicted = true;
     }
+    if (evicted) this.markDirty();
     return evicted ? [this.lobbyBroadcast()] : [];
   }
 
-  private firstConnectedPlayerId(): string | null {
+  private firstConnectedPlayerId(excludeSeat?: Seat): string | null {
     for (const seat of SEATS) {
+      if (seat === excludeSeat) continue;
       const slot = this.seats[seat];
       if (slot.playerId !== null && slot.connectionId !== null) return slot.playerId;
     }
@@ -507,43 +853,39 @@ export class MatchSession {
         return this.onChat(connectionId, msg.text);
       case 'leave':
         return this.onLeave(connectionId);
+      case 'ping':
+        return [{ kind: 'sendTo', connectionId, msg: { t: 'pong' } }];
       case 'seatBot':
         return this.onSeatBot(connectionId, msg.seat, msg.kind);
       case 'unseatBot':
         return this.onUnseatBot(connectionId, msg.seat);
+      case 'transferHost':
+        return this.onTransferHost(connectionId, msg.seat);
+      case 'kickSeat':
+        return this.onKickSeat(connectionId, msg.seat);
     }
   }
 
   /**
-   * Explicit leave from a seated player or spectator. Differs from
-   * `detachConnection` (the dropped-WS path):
-   *   - Frees the seat completely — no auto-bot, no grace window. The
-   *     leaver is intentionally walking away, so a new joiner should be
-   *     able to take their seat immediately rather than waiting 60s for
-   *     the grace timer to evict an absent player.
-   *   - If the leaver was the host, host is reassigned to the next
-   *     connected human right now (instead of after grace expiry, which
-   *     left guests staring at a frozen lobby for a minute).
-   *   - If the leaver was the host AND no other humans remain, the
-   *     match is dissolved: every remaining connection (spectators,
-   *     bot-only seats can't act on their own) gets a `HOST_LEFT` error
-   *     and is closed, matching the user expectation that "host left,
-   *     party's over."
+   * Explicit leave from a seated player or spectator:
+   * - Between hands (`waiting` / `resolved`): frees the seat to `emptySeat()`.
+   * - Mid-hand (`turn` / `awaitingClaims`): installs a replaceable `standInBot`
+   *   stand-in (`playerId: null, botAutoInstalled: true`) so the hand finishes
+   *   instead of deadlocking while a new joiner can still claim the seat.
+   * - If the host leaves and no other connected humans remain, dissolves the
+   *   room, notifies remaining sockets with `HOST_LEFT`, closes them, clears
+   *   alarms, and resets session state.
    */
   private onLeave(connectionId: string): Outbound[] {
     const out: Outbound[] = [];
     const leaverSeat = this.seatFor(connectionId);
     if (leaverSeat !== null) {
       const wasHost = this.seats[leaverSeat].playerId === this.hostPlayerId;
-      this.seats[leaverSeat] = emptySeat();
+      const inHand = this.state.phase === 'turn' || this.state.phase === 'awaitingClaims';
+
       if (wasHost) {
-        const nextHost = this.firstConnectedPlayerId();
-        this.hostPlayerId = nextHost;
+        const nextHost = this.firstConnectedPlayerId(leaverSeat);
         if (nextHost === null) {
-          // Match dissolved — broadcast the reason then close every
-          // remaining connection. The leaver's connection is closed
-          // separately below; their client already initiated `leave()`
-          // so the inbound HOST_LEFT is harmless noise.
           out.push({ kind: 'broadcast', msg: { t: 'error', code: 'HOST_LEFT' } });
           for (const s of SEATS) {
             const other = this.seats[s].connectionId;
@@ -556,52 +898,352 @@ export class MatchSession {
               out.push({ kind: 'closeConnection', connectionId: specConn });
             }
           }
+          out.push({ kind: 'closeConnection', connectionId });
+          this.resetDissolved();
+          if (this.lastEmittedDeadline !== null) {
+            this.lastEmittedDeadline = null;
+            out.push({ kind: 'clearAlarm' });
+          }
+          return out;
         }
+        this.hostPlayerId = nextHost;
       }
+
+      if (inHand) {
+        this.seats[leaverSeat] = {
+          playerId: null,
+          displayName: this.allocateBotName(leaverSeat),
+          bot: standInBot,
+          connectionId: null,
+          disconnectedSinceMs: null,
+          botAutoInstalled: true,
+          formerPlayerId: null,
+          reconnectToken: null,
+        };
+      } else {
+        this.seats[leaverSeat] = emptySeat();
+      }
+      this.markDirty();
+      const nowMs = this.now();
+      this.refreshAbandonment(nowMs);
+      out.push(this.lobbyBroadcast());
+      if (inHand) {
+        out.push(...this.runBots(nowMs));
+        out.push(...this.maybeFinishClaimWindow(nowMs));
+      }
+      out.push(...this.maybeScheduleAlarm());
+      out.push({ kind: 'closeConnection', connectionId });
+      return out;
+    }
+
+    if (this.spectators.delete(connectionId)) {
       out.push(this.lobbyBroadcast());
     }
     out.push({ kind: 'closeConnection', connectionId });
     return out;
   }
 
+  private resetDissolved(): void {
+    this.state = emptyState(DEFAULT_RULES);
+    this.hostPlayerId = null;
+    this.seats = {
+      0: emptySeat(),
+      1: emptySeat(),
+      2: emptySeat(),
+      3: emptySeat(),
+    };
+    this.spectators.clear();
+    this.botActionDeadline = null;
+    this.publicHandSeed = 0;
+    this.handNo = 0;
+    this.handStartedAtMs = null;
+    this.abandonedSinceMs = null;
+    this.matchStats = emptyMatchStats();
+    this.revokedTokens.clear();
+    this.kickedPlayerIds.clear();
+    this.spectatorHistory = [];
+    this.spectatorSeq = 0;
+    this.dissolved = true;
+    this.markDirty();
+  }
+
+  private clearSpectatorHistory(): void {
+    this.spectatorHistory = [];
+    this.spectatorSeq = 0;
+  }
+
+  private recordSpectatorFrame(state: GameState): GameState | null {
+    if (state.phase === 'waiting' || state.phase === 'dealing') return null;
+    const projected = projectStateFor(state, 'spectator', this.publicHandSeed);
+    this.spectatorHistory.push({ seq: this.spectatorSeq++, state: projected });
+    if (this.spectatorHistory.length > MAX_SPECTATOR_HISTORY) {
+      this.spectatorHistory.splice(0, this.spectatorHistory.length - MAX_SPECTATOR_HISTORY);
+    }
+    return projected;
+  }
+
+  private revokeToken(token: string | null): void {
+    if (!token) return;
+    if (this.revokedTokens.has(token)) return;
+    if (this.revokedTokens.size >= MAX_REVOKED_TOKENS) {
+      const oldest = this.revokedTokens.values().next().value;
+      if (oldest !== undefined) this.revokedTokens.delete(oldest);
+    }
+    this.revokedTokens.add(token);
+  }
+
+  private recordKickedPlayer(playerId: string | null): void {
+    if (!playerId) return;
+    if (this.kickedPlayerIds.has(playerId)) return;
+    if (this.kickedPlayerIds.size >= MAX_KICKED_PLAYER_IDS) {
+      const oldest = this.kickedPlayerIds.values().next().value;
+      if (oldest !== undefined) this.kickedPlayerIds.delete(oldest);
+    }
+    this.kickedPlayerIds.add(playerId);
+  }
+
+  private hasAnyRoomState(): boolean {
+    if (this.hostPlayerId !== null || this.state.phase !== 'waiting' || this.handNo > 0) {
+      return true;
+    }
+    for (const s of SEATS) {
+      const slot = this.seats[s];
+      if (slot.playerId !== null || slot.bot !== null || slot.formerPlayerId !== null) return true;
+    }
+    return false;
+  }
+
+  private refreshAbandonment(nowMs: number): void {
+    if (this.abandonedRoomTtlMs <= 0 || this.dissolved) {
+      this.abandonedSinceMs = null;
+      return;
+    }
+    if (this.connectedHumanCount() > 0) {
+      if (this.abandonedSinceMs !== null) {
+        this.abandonedSinceMs = null;
+        this.markDirty();
+      }
+      return;
+    }
+    if (this.abandonedSinceMs === null && this.hasAnyRoomState()) {
+      this.abandonedSinceMs = nowMs;
+      this.markDirty();
+    }
+  }
+
+  private stateMsgFor(
+    viewer: Seat | 'spectator',
+    reconnectToken?: string,
+    includeRecentFrames = false,
+  ): Extract<ServerMessage, { t: 'state' }> {
+    const matchSummary = this.getMatchSummary();
+    const recentFrames =
+      viewer === 'spectator' && includeRecentFrames && this.spectatorHistory.length > 0
+        ? this.spectatorHistory.slice()
+        : undefined;
+    return {
+      t: 'state',
+      state: projectStateFor(this.state, viewer, this.publicHandSeed),
+      you: viewer,
+      ...(reconnectToken !== undefined ? { reconnectToken } : {}),
+      protocolVersion: PROTOCOL_VERSION,
+      ...(matchSummary !== null ? { matchSummary } : {}),
+      ...(recentFrames !== undefined ? { recentFrames } : {}),
+    };
+  }
+
   private onHello(
     connectionId: string,
-    msg: { playerId: string; displayName: string; matchCode: string; spectate?: boolean },
+    msg: {
+      playerId: string;
+      displayName: string;
+      matchCode: string;
+      spectate?: boolean;
+      reconnectToken?: string;
+      protocolVersion?: number;
+    },
   ): Outbound[] {
-    // Honour an explicit spectate request even when seats are open —
-    // the user picked Watch from the lobby browser. Skip the
-    // findOrAssignSeat() pass entirely so reaching this path doesn't
-    // accidentally take a vacant seat. Reconnecting spectators don't
-    // need re-deduplication (the spectator set is keyed on the
-    // connection id, which is unique per WS).
-    const seat = msg.spectate ? null : this.findOrAssignSeat(msg.playerId);
+    if (msg.protocolVersion !== undefined && msg.protocolVersion !== PROTOCOL_VERSION) {
+      return [
+        errMsg(
+          connectionId,
+          'VERSION',
+          `unsupported protocol version ${msg.protocolVersion}; expected ${PROTOCOL_VERSION}`,
+        ),
+      ];
+    }
+    if (this.expectedMatchCode !== null && msg.matchCode !== this.expectedMatchCode) {
+      return [errMsg(connectionId, 'MATCH_CODE', 'matchCode does not match room')];
+    }
+
+    const displayName = sanitizeWireText(msg.displayName).slice(0, 32);
+    if (displayName.length === 0) {
+      return [errMsg(connectionId, 'SCHEMA', 'displayName must not be empty')];
+    }
+    if (msg.reconnectToken !== undefined && this.revokedTokens.has(msg.reconnectToken)) {
+      return [errMsg(connectionId, 'AUTH', 'reconnect token has been revoked')];
+    }
+    if (this.kickedPlayerIds.has(msg.playerId)) {
+      return [errMsg(connectionId, 'KICKED', 'removed by host')];
+    }
+
+    const out: Outbound[] = [];
+    const currentSeat = this.seatFor(connectionId);
+
+    // Explicit spectate request (including downgrading a non-host seated guest between hands).
+    if (msg.spectate) {
+      if (currentSeat !== null) {
+        const held = this.seats[currentSeat];
+        if (held.playerId !== null && held.playerId === this.hostPlayerId) {
+          return [errMsg(connectionId, 'HOST', 'host must transfer host before spectating')];
+        }
+        if (this.state.phase !== 'waiting' && this.state.phase !== 'resolved') {
+          return [errMsg(connectionId, 'PHASE', 'cannot switch to spectator mid-hand')];
+        }
+        if (!this.spectators.has(connectionId) && this.spectators.size >= this.maxSpectators) {
+          return [errMsg(connectionId, 'ROOM_FULL', 'spectator limit reached')];
+        }
+        // Cleanly vacate the guest's seat between hands (no zombie passive stand-in).
+        this.seats[currentSeat] = emptySeat();
+        this.markDirty();
+        this.refreshAbandonment(this.now());
+      } else if (!this.spectators.has(connectionId) && this.spectators.size >= this.maxSpectators) {
+        return [
+          errMsg(connectionId, 'ROOM_FULL', 'spectator limit reached'),
+          { kind: 'closeConnection', connectionId },
+        ];
+      }
+      this.dissolved = false;
+      this.spectators.add(connectionId);
+      out.push(
+        {
+          kind: 'sendTo',
+          connectionId,
+          msg: this.stateMsgFor('spectator', undefined, true),
+        },
+        this.lobbyBroadcast(),
+        ...this.maybeScheduleAlarm(),
+      );
+      return out;
+    }
+
+    // Prevent a single live socket from claiming multiple seats simultaneously.
+    if (currentSeat !== null) {
+      const held = this.seats[currentSeat];
+      if (held.playerId !== msg.playerId) {
+        return [errMsg(connectionId, 'ALREADY_SEATED', 'connection already holds another seat')];
+      }
+      // Idempotent re-hello on the same connection: refresh displayName and resend state.
+      if (held.displayName !== displayName) {
+        held.displayName = displayName;
+        this.markDirty();
+      }
+      const token = held.reconnectToken ?? this.generateToken();
+      held.reconnectToken = token;
+      this.dissolved = false;
+      this.refreshAbandonment(this.now());
+      return [
+        {
+          kind: 'sendTo',
+          connectionId,
+          msg: this.stateMsgFor(currentSeat, token),
+        },
+        this.lobbyBroadcast(),
+        ...this.maybeScheduleAlarm(),
+      ];
+    }
+
+    const seat = this.findOrAssignSeat(msg.playerId);
     if (seat === null) {
-      // Room is full OR the user explicitly opted to spectate. Either
-      // way, keep the connection alive as a spectator. The client gets
-      // a 'state' with you === 'spectator' (already in the protocol),
-      // and the viewer count on lobby broadcasts increments by one.
+      if (!this.spectators.has(connectionId) && this.spectators.size >= this.maxSpectators) {
+        return [
+          errMsg(connectionId, 'ROOM_FULL', 'spectator limit reached'),
+          { kind: 'closeConnection', connectionId },
+        ];
+      }
+      this.dissolved = false;
       this.spectators.add(connectionId);
       return [
         {
           kind: 'sendTo',
           connectionId,
-          msg: { t: 'state', state: this.state, you: 'spectator' },
+          msg: this.stateMsgFor('spectator', undefined, true),
         },
         this.lobbyBroadcast(),
       ];
     }
+
+    const existing = this.seats[seat];
+    const isSameOwner =
+      existing.playerId === msg.playerId || existing.formerPlayerId === msg.playerId;
+
+    // Seat hijacking guard: refuse overwriting an actively-connected seat
+    // unless the caller presents the server-issued `reconnectToken`.
+    if (existing.connectionId !== null && existing.connectionId !== connectionId) {
+      if (existing.reconnectToken !== null && msg.reconnectToken === existing.reconnectToken) {
+        out.push(
+          errMsg(existing.connectionId, 'SUPERSEDED', 'this seat was opened in another window'),
+          { kind: 'closeConnection', connectionId: existing.connectionId },
+        );
+      } else {
+        return [errMsg(connectionId, 'SEAT_TAKEN', 'seat is already connected on another socket')];
+      }
+    } else if (
+      isSameOwner &&
+      existing.reconnectToken !== null &&
+      msg.reconnectToken !== undefined &&
+      msg.reconnectToken !== existing.reconnectToken
+    ) {
+      return [errMsg(connectionId, 'AUTH', 'invalid reconnect token')];
+    }
+
+    // Remove from spectator set if a viewer is upgrading into an open seat.
+    this.dissolved = false;
+    this.spectators.delete(connectionId);
+
+    let token: string;
+    if (
+      isSameOwner &&
+      existing.reconnectToken !== null &&
+      msg.reconnectToken === existing.reconnectToken
+    ) {
+      token = existing.reconnectToken;
+    } else {
+      if (isSameOwner && existing.reconnectToken !== null && msg.reconnectToken === undefined) {
+        // Tokenless disconnected-owner reclaim (e.g. a second window sharing localStorage
+        // playerId after the first window closed): rotate and revoke the prior token so it
+        // is never exfiltrated and can no longer be reused.
+        this.revokeToken(existing.reconnectToken);
+      }
+      token = this.generateToken();
+    }
+
     this.seats[seat] = {
       ...emptySeat(),
       playerId: msg.playerId,
-      displayName: msg.displayName,
+      displayName,
       connectionId,
+      reconnectToken: token,
     };
+    if (
+      this.botActionDeadline !== null &&
+      this.state.phase === 'turn' &&
+      this.state.turn === seat
+    ) {
+      this.botActionDeadline = null;
+    }
     if (this.hostPlayerId === null) this.hostPlayerId = msg.playerId;
+    this.refreshAbandonment(this.now());
+    this.markDirty();
 
-    const out: Outbound[] = [
-      { kind: 'sendTo', connectionId, msg: { t: 'state', state: this.state, you: seat } },
+    out.push(
+      {
+        kind: 'sendTo',
+        connectionId,
+        msg: this.stateMsgFor(seat, token),
+      },
       this.lobbyBroadcast(),
-    ];
+    );
     out.push(...this.maybeScheduleAlarm());
     return out;
   }
@@ -611,61 +1253,172 @@ export class MatchSession {
     for (const s of SEATS) {
       if (this.seats[s].playerId === playerId) return s;
     }
-    // 2. Post-grace reclaim — the owner has come back after the grace
-    //    window already collapsed their `playerId` into `formerPlayerId`.
-    //    Prefer this over any empty seat so a returning player always
-    //    lands in their original seat, even after a long screen-lock.
+    // 2. Post-grace reclaim — original owner returning after grace expired.
     for (const s of SEATS) {
       if (this.seats[s].playerId === null && this.seats[s].formerPlayerId === playerId) return s;
     }
-    // 3. Empty seat — no `playerId`, no bot.
+    // 3. Empty seat — no playerId, no bot.
     for (const s of SEATS) {
       if (this.seats[s].playerId === null && this.seats[s].bot === null) return s;
     }
-    // 4. Any abandoned auto-bot stand-in — last-resort claim for a new
-    //    joiner when every other seat is locked or filled.
+    // 4. Any abandoned auto-bot stand-in — last-resort claim for a new joiner.
     for (const s of SEATS) {
       if (this.seats[s].playerId === null && this.seats[s].botAutoInstalled) return s;
     }
     return null;
   }
 
-  private onAction(connectionId: string, action: Action): Outbound[] {
-    if (HOST_ONLY_ACTIONS.has(action.t)) {
+  private onAction(connectionId: string, action: WireAction): Outbound[] {
+    if (action.t === 'resolveClaims') {
+      return [errMsg(connectionId, 'FORBIDDEN', 'resolveClaims is server-only')];
+    }
+    if (action.t === 'declareWin' && !action.selfDraw) {
+      return [errMsg(connectionId, 'FORBIDDEN', 'ron must be declared via declareClaim hu')];
+    }
+
+    if (action.t === 'startHand' || action.t === 'setRules') {
       const sender = this.playerIdFor(connectionId);
       if (sender === null || sender !== this.hostPlayerId) {
         return [errMsg(connectionId, 'HOST', 'only the host can perform this action')];
       }
+    } else {
+      const callerSeat = this.seatFor(connectionId);
+      if (callerSeat === null || action.seat !== callerSeat) {
+        return [errMsg(connectionId, 'SEAT', 'cannot act for another seat')];
+      }
     }
+
     if (action.t === 'startHand' && !this.allSeatsFilled()) {
       return [errMsg(connectionId, 'SEATS', 'all seats must be filled before starting')];
     }
-    const nowMs = Date.now();
+
+    // Automatic round-wind progression, match-length enforcement, and
+    // in-room rematch (`resetMatch: true`) between hands.
+    let effectiveAction: Action;
+    if (action.t === 'startHand') {
+      const { resetMatch, ...startHandBase } = action;
+      if (resetMatch === true) {
+        if (this.state.phase !== 'waiting' && this.state.phase !== 'resolved') {
+          return [errMsg(connectionId, 'PHASE', 'resetMatch is only allowed between hands')];
+        }
+        // Reset scoreboard, match stats, wind, and hand counter while preserving room rules & seats.
+        this.state = emptyState(this.state.rules);
+        this.matchStats = emptyMatchStats();
+        this.handNo = 0;
+        this.handStartedAtMs = null;
+        this.clearSpectatorHistory();
+        this.markDirty();
+        effectiveAction = {
+          ...startHandBase,
+          prevailingWind: startHandBase.prevailingWind ?? 'E',
+        };
+      } else if (this.state.phase === 'resolved') {
+        const nextRound = nextRoundState(this.state);
+        if (nextRound.matchComplete) {
+          return [errMsg(connectionId, 'MATCH_COMPLETE', 'configured match length has completed')];
+        }
+        if (startHandBase.dealer === undefined && startHandBase.prevailingWind === undefined) {
+          effectiveAction = {
+            ...startHandBase,
+            dealer: nextRound.dealer,
+            prevailingWind: nextRound.prevailingWind,
+          };
+        } else if (
+          startHandBase.prevailingWind === undefined &&
+          startHandBase.dealer === nextRound.dealer
+        ) {
+          effectiveAction = {
+            ...startHandBase,
+            prevailingWind: nextRound.prevailingWind,
+          };
+        } else {
+          effectiveAction = startHandBase;
+        }
+      } else {
+        effectiveAction = startHandBase;
+      }
+    } else {
+      effectiveAction = action;
+    }
+
+    if (effectiveAction.t === 'declareClaim' && effectiveAction.claim.kind === 'chi') {
+      const chiErr = this.validateChiClaim(effectiveAction.seat, effectiveAction.claim.with);
+      if (chiErr !== null) return [errMsg(connectionId, 'CLAIM', chiErr)];
+    }
+
+    const nowMs = this.now();
+    const hadNoActiveBot = this.state.phase !== 'turn' || this.seats[this.state.turn].bot === null;
+    let out: Outbound[];
     try {
-      const out: Outbound[] = [this.apply(action)];
-      out.push(...this.runBots(nowMs));
-      out.push(...this.maybeFinishClaimWindow(nowMs));
-      out.push(...this.maybeScheduleAlarm());
-      return out;
+      out = this.apply(effectiveAction, nowMs);
     } catch (e) {
       if (e instanceof IllegalActionError) {
         return [errMsg(connectionId, e.code, e.message)];
       }
-      return [errMsg(connectionId, 'INTERNAL', String(e))];
+      console.error('onAction apply error', e);
+      return [errMsg(connectionId, 'INTERNAL', 'internal error')];
     }
+    if (hadNoActiveBot && this.botActionDeadline !== null) {
+      this.botActionDeadline = null;
+    }
+
+    // Action already mutated `this.state` and produced its deltas; never drop
+    // `out` if subsequent bot/claim automation hits an unexpected error.
+    try {
+      out.push(...this.runBots(nowMs));
+      out.push(...this.maybeFinishClaimWindow(nowMs));
+    } catch (e) {
+      console.error('onAction follow-up error', e);
+    }
+    out.push(...this.maybeScheduleAlarm());
+    return out;
+  }
+
+  /**
+   * Defense-in-depth validation of `chi` tile pairs before `declareClaim`
+   * persists them into `pendingClaims.submitted`. Prevents invalid `with`
+   * tiles from crashing `applyClaim` later during claim resolution.
+   */
+  private validateChiClaim(seat: Seat, withTiles: [Tile, Tile]): string | null {
+    if (this.state.phase !== 'awaitingClaims' || !this.state.pendingClaims) {
+      return 'no claim window open';
+    }
+    if (this.state.pendingPromotedGang) {
+      return 'chi is not legal during a rob window';
+    }
+    if (seat !== nextSeat(this.state.pendingClaims.discard.from)) {
+      return 'only the next seat can chi';
+    }
+    const discard = this.state.pendingClaims.discard.tile;
+    const [a, b] = withTiles;
+    if (discard.kind !== 'suit' || a.kind !== 'suit' || b.kind !== 'suit') {
+      return 'chi requires suit tiles';
+    }
+    if (a.suit !== discard.suit || b.suit !== discard.suit) {
+      return 'chi tiles must match discard suit';
+    }
+    const ranks = [discard.rank, a.rank, b.rank].sort((x, y) => x - y);
+    if (ranks[1] !== ranks[0]! + 1 || ranks[2] !== ranks[1]! + 1) {
+      return 'chi tiles must form a consecutive sequence';
+    }
+    const hand = this.state.hands[seat];
+    const idxA = hand.findIndex((t) => sameFace(t, a));
+    if (idxA < 0) return 'chi tile not in hand';
+    const idxB = hand.findIndex((t, i) => i !== idxA && sameFace(t, b));
+    if (idxB < 0) return 'chi tile not in hand';
+    return null;
   }
 
   private maybeFinishClaimWindow(nowMs: number): Outbound[] {
     if (this.state.phase !== 'awaitingClaims' || !this.state.pendingClaims) return [];
     const pending = this.state.pendingClaims;
-    if (!this.allHumansSubmittedFor(pending)) return [];
+    if (!this.allHumansSubmittedFor(pending, nowMs)) return [];
     if (nowMs < pending.deadlineMs) return [];
     const out = this.resolveClaimWindow(nowMs);
     out.push(...this.runBots(nowMs));
     return out;
   }
 
-  /** Returns error outbounds on rejection, or null when the caller may proceed. */
   private requireHostBetweenHands(connectionId: string, verb: string): Outbound[] | null {
     const sender = this.playerIdFor(connectionId);
     if (sender === null || sender !== this.hostPlayerId) {
@@ -677,24 +1430,18 @@ export class MatchSession {
     return null;
   }
 
-  private onSeatBot(connectionId: string, seat: Seat, kind: BotKind): Outbound[] {
+  private onSeatBot(connectionId: string, seat: Seat, kind: SessionBotKind): Outbound[] {
     const gate = this.requireHostBetweenHands(connectionId, 'seat bots');
     if (gate) return gate;
     const slot = this.seats[seat];
     if (slot.connectionId !== null) {
       return [errMsg(connectionId, 'OCCUPIED', 'seat is held by a connected player')];
     }
-    // Auto-installed stand-ins are reseatable; a still-graced disconnected
-    // human is not — the seat is held for them to reconnect into.
-    if (slot.playerId !== null && !slot.botAutoInstalled) {
+    if (slot.playerId !== null) {
       return [errMsg(connectionId, 'OCCUPIED', 'seat is held for a disconnected player')];
     }
     const bot = botByKind(kind);
-    // If the seat already held a bot (host swapping difficulty), keep
-    // the existing random name — the player is the "same" character at
-    // the table, just with new strategy. Fresh seats get a freshly
-    // allocated unique name.
-    const existingName = slot.bot ? slot.displayName : null;
+    const existingName = slot.bot !== null && slot.playerId === null ? slot.displayName : null;
     this.seats[seat] = {
       playerId: null,
       displayName: existingName ?? this.allocateBotName(seat),
@@ -703,9 +1450,9 @@ export class MatchSession {
       disconnectedSinceMs: null,
       botAutoInstalled: false,
       formerPlayerId: null,
+      reconnectToken: null,
     };
-    // Overwriting an auto-bot stand-in clears its grace deadline; re-arm
-    // so the previously-armed alarm doesn't wake the DO for nothing.
+    this.markDirty();
     return [this.lobbyBroadcast(), ...this.maybeScheduleAlarm()];
   }
 
@@ -716,11 +1463,80 @@ export class MatchSession {
     if (slot.bot === null) {
       return [errMsg(connectionId, 'EMPTY', 'seat does not hold a bot')];
     }
-    if (slot.botAutoInstalled) {
+    if (slot.botAutoInstalled && slot.playerId !== null) {
       return [errMsg(connectionId, 'AUTO_BOT', 'cannot unseat a stand-in for a graced player')];
     }
     this.seats[seat] = emptySeat();
+    this.markDirty();
     return [this.lobbyBroadcast(), ...this.maybeScheduleAlarm()];
+  }
+
+  /**
+   * Host-only transfer of host privileges to another connected human player.
+   * Allowed in `waiting` or `resolved` (between hands); rejects bots, empty
+   * seats, disconnected players, self-transfer, and non-hosts.
+   */
+  private onTransferHost(connectionId: string, seat: Seat): Outbound[] {
+    const gate = this.requireHostBetweenHands(connectionId, 'transfer host');
+    if (gate) return gate;
+    const slot = this.seats[seat];
+    if (slot.playerId === null) {
+      return [errMsg(connectionId, 'INVALID_TARGET', 'target seat does not hold a human player')];
+    }
+    if (slot.playerId === this.hostPlayerId) {
+      return [errMsg(connectionId, 'INVALID_TARGET', 'cannot transfer host to yourself')];
+    }
+    if (slot.connectionId === null) {
+      return [errMsg(connectionId, 'INVALID_TARGET', 'target player must be connected')];
+    }
+    this.hostPlayerId = slot.playerId;
+    this.markDirty();
+    return [this.lobbyBroadcast()];
+  }
+
+  /**
+   * Host-only seat removal in the `waiting` room. Removes a guest human or bot
+   * from `seat`; if human and connected, notifies them with a `KICKED` error
+   * and closes their socket. Cannot kick self, empty seats, or mid-hand/post-hand.
+   */
+  private onKickSeat(connectionId: string, seat: Seat): Outbound[] {
+    const sender = this.playerIdFor(connectionId);
+    if (sender === null || sender !== this.hostPlayerId) {
+      return [errMsg(connectionId, 'HOST', 'only the host can kick seats')];
+    }
+    if (this.state.phase !== 'waiting') {
+      return [errMsg(connectionId, 'PHASE', 'kicking seats is only allowed in the waiting room')];
+    }
+    const slot = this.seats[seat];
+    if (
+      slot.connectionId === connectionId ||
+      (slot.playerId !== null && slot.playerId === this.hostPlayerId)
+    ) {
+      return [errMsg(connectionId, 'INVALID_TARGET', 'host cannot kick themselves')];
+    }
+    if (slot.playerId === null && slot.bot === null) {
+      return [errMsg(connectionId, 'EMPTY', 'seat is already empty')];
+    }
+
+    const kickedConnId = slot.connectionId;
+    const wasHuman = slot.playerId !== null;
+    this.revokeToken(slot.reconnectToken);
+    this.recordKickedPlayer(slot.playerId);
+    this.seats[seat] = emptySeat();
+    this.markDirty();
+
+    const out: Outbound[] = [];
+    if (wasHuman && kickedConnId !== null) {
+      out.push({
+        kind: 'sendTo',
+        connectionId: kickedConnId,
+        msg: { t: 'error', code: 'KICKED', detail: 'removed by host' },
+      });
+      out.push({ kind: 'closeConnection', connectionId: kickedConnId });
+    }
+    out.push(this.lobbyBroadcast());
+    out.push(...this.maybeScheduleAlarm());
+    return out;
   }
 
   private playerIdFor(connectionId: string): string | null {
@@ -737,15 +1553,13 @@ export class MatchSession {
     return null;
   }
 
-  /**
-   * Broadcast a chat / emote to all connected clients, tagged with the
-   * sender's seat (or 'spectator' if they're connected without one).
-   * Server-truncates the text at 280 chars to match `chatSchema`.
-   */
   private onChat(connectionId: string, text: string): Outbound[] {
-    const trimmed = text.slice(0, 280);
+    const trimmed = sanitizeWireText(text).slice(0, 280);
     if (trimmed.length === 0) return [];
     const seat = this.seatFor(connectionId);
+    if (seat === null && !this.spectators.has(connectionId)) {
+      return [errMsg(connectionId, 'FORBIDDEN', 'join the room before chatting')];
+    }
     return [
       {
         kind: 'broadcast',
@@ -753,54 +1567,105 @@ export class MatchSession {
           t: 'chat',
           from: seat ?? 'spectator',
           text: trimmed,
-          ts: Date.now(),
+          ts: this.now(),
         },
       },
     ];
   }
 
-  /** Apply an action through the engine and return its broadcast event. Mutates `this.state`. */
-  private apply(action: Action): Outbound {
-    const { state: next, events } = reduce(this.state, action);
+  /** Apply an action through the engine and return per-viewer projected deltas. */
+  private apply(action: Action, nowMs: number = this.now()): Outbound[] {
+    const prevPhase = this.state.phase;
+    const wasComplete = this.isMatchComplete();
+    const dealt: Action =
+      action.t === 'startHand' ? { ...action, ...this.dealHand(action.seed) } : action;
+    const { state: next, events } = reduce(this.state, dealt, nowMs);
+    if (action.t === 'startHand') {
+      this.botActionDeadline = null;
+      this.publicHandSeed = next.seed;
+      this.handNo += 1;
+      this.handStartedAtMs = nowMs;
+      this.clearSpectatorHistory();
+    }
+    if (prevPhase !== 'resolved' && next.phase === 'resolved' && next.lastResult) {
+      this.matchStats = addHandResult(this.matchStats, next.lastResult);
+    }
     this.state = next;
-    return this.deltaBroadcast(events);
+    const isIntermediateClaim = action.t === 'declareClaim' && next.phase === 'awaitingClaims';
+    let projectedSpecState: GameState | null = null;
+    if (action.t !== 'setRules' && !isIntermediateClaim) {
+      projectedSpecState = this.recordSpectatorFrame(next);
+    }
+    this.markDirty();
+    let out: Outbound[];
+    if (isIntermediateClaim) {
+      const claimerConnId = this.seats[action.seat].connectionId;
+      out =
+        claimerConnId !== null
+          ? [
+              {
+                kind: 'sendTo',
+                connectionId: claimerConnId,
+                msg: {
+                  t: 'delta',
+                  events: redactEventsFor(events, action.seat, this.publicHandSeed),
+                  state: projectStateFor(this.state, action.seat, this.publicHandSeed),
+                },
+              },
+            ]
+          : [];
+    } else {
+      out = this.deltaBroadcast(events, projectedSpecState);
+    }
+    if (!wasComplete && this.isMatchComplete()) {
+      out.push(...this.matchCompleteStateBroadcast());
+    }
+    return out;
   }
 
   /**
-   * Compute the soonest deadline across active timers and emit a
-   * `scheduleAlarm` for it. Cloudflare DOs only support one scheduled
-   * alarm at a time, so we always re-arm to the earliest pending
-   * deadline. Skips emission when the deadline matches what's already
-   * armed — keeps the MatchRoom's per-action dispatch quiet during
-   * steady-state play.
-   *
-   * Claim-window timing follows the ladder added in PR A:
-   *   - All non-discarder seats already in `submitted` (e.g. a discard
-   *     nobody can act on, every seat pre-passed in the reducer): arm
-   *     for the soft floor (`deadlineMs`) so the round resolves at the
-   *     fairness minimum without dragging to the hard fallback.
-   *   - At least one seat still pending: arm for the hard fallback
-   *     (`hardDeadlineMs`). Connected players get the full ladder to
-   *     deliberate; the alarm steps in only if they go silent.
-   *   - When `hardDeadlineMs` is undefined (solo / a configurator that
-   *     opts out of the ladder), fall back to the soft floor.
+   * Push a targeted `state` message carrying `matchSummary` to every live
+   * participant and spectator when a structured (`east` / `full`) match
+   * completes — on a result, or when the host shortens `matchLength` between
+   * hands — so clients can present the match-end podium immediately.
    */
-  private maybeScheduleAlarm(): Outbound[] {
+  private matchCompleteStateBroadcast(): Outbound[] {
+    const out: Outbound[] = [];
+    for (const seat of SEATS) {
+      const connId = this.seats[seat].connectionId;
+      if (connId === null) continue;
+      out.push({
+        kind: 'sendTo',
+        connectionId: connId,
+        msg: this.stateMsgFor(seat),
+      });
+    }
+    if (this.spectators.size > 0) {
+      const specMsg = this.stateMsgFor('spectator');
+      for (const connId of this.spectators) {
+        out.push({ kind: 'sendTo', connectionId: connId, msg: specMsg });
+      }
+    }
+    return out;
+  }
+
+  private markDirty(): void {
+    this.stateRevision++;
+  }
+
+  private computeSoonestAlarmDeadline(): number | null {
     let soonest: number | null = null;
     if (this.state.phase === 'awaitingClaims' && this.state.pendingClaims) {
       const pending = this.state.pendingClaims;
-      if (this.allHumansSubmittedFor(pending)) {
-        soonest = pending.deadlineMs;
-      } else {
-        soonest = pending.hardDeadlineMs ?? pending.deadlineMs;
+      const awaited = SEATS.filter(
+        (s) => s !== pending.discard.from && pending.submitted[s] === undefined,
+      );
+      soonest = pending.hardDeadlineMs ?? pending.deadlineMs;
+      if (awaited.every((s) => this.seats[s].bot !== null)) {
+        const standInsFrom = Math.max(0, ...awaited.map((s) => this.standInFromMs(s)));
+        soonest = Math.min(soonest, Math.max(pending.deadlineMs, standInsFrom));
       }
     }
-    // Per-turn timeout — only when the active seat is a connected
-    // human (bots run synchronously through `runBots`; disconnected
-    // humans fall through to the auto-bot installed in
-    // `detachConnection`). The engine sets `turnDeadlineMs` when
-    // `rules.turnTimeoutMs > 0`; solo strips the rule so the field
-    // stays undefined and this branch is inert there.
     if (
       this.state.phase === 'turn' &&
       this.state.turnDeadlineMs !== undefined &&
@@ -809,7 +1674,11 @@ export class MatchSession {
       const deadline = this.state.turnDeadlineMs;
       if (soonest === null || deadline < soonest) soonest = deadline;
     }
-    if (this.botActionDeadline !== null) {
+    if (
+      this.botActionDeadline !== null &&
+      this.state.phase === 'turn' &&
+      this.seats[this.state.turn].bot !== null
+    ) {
       if (soonest === null || this.botActionDeadline < soonest) {
         soonest = this.botActionDeadline;
       }
@@ -820,47 +1689,48 @@ export class MatchSession {
       const deadline = slot.disconnectedSinceMs + this.reconnectGraceMs;
       if (soonest === null || deadline < soonest) soonest = deadline;
     }
-    if (soonest === this.lastEmittedDeadline) return [];
-    this.lastEmittedDeadline = soonest;
-    return soonest !== null ? [{ kind: 'scheduleAlarm', deadlineMs: soonest }] : [];
+    if (this.abandonedSinceMs !== null && this.abandonedRoomTtlMs > 0) {
+      const deadline = this.abandonedSinceMs + this.abandonedRoomTtlMs;
+      if (soonest === null || deadline < soonest) soonest = deadline;
+    }
+    return soonest;
   }
 
-  /** True iff phase is `turn` and the seat owes an action — connected
-   *  human player, no auto-bot stand-in, the deadline applies. */
+  private maybeScheduleAlarm(): Outbound[] {
+    const soonest = this.computeSoonestAlarmDeadline();
+    if (soonest === this.lastEmittedDeadline) return [];
+    const hadAlarm = this.lastEmittedDeadline !== null;
+    this.lastEmittedDeadline = soonest;
+    if (soonest !== null) return [{ kind: 'scheduleAlarm', deadlineMs: soonest }];
+    return hadAlarm ? [{ kind: 'clearAlarm' }] : [];
+  }
+
   private isActiveSeatStalledHuman(): boolean {
     if (this.state.phase !== 'turn') return false;
     const slot = this.seats[this.state.turn];
     return slot.bot === null && slot.connectionId !== null;
   }
 
-  /**
-   * Step bot-controlled seats forward through the engine. The draw fires
-   * immediately; the discard is paced — once `botActionDeadline` is armed
-   * the loop returns and the DO alarm wakes us at the deadline to emit
-   * the discard. Tests construct with `botPaceMs: 0` to short-circuit
-   * pacing and drive a full hand in one synchronous call.
-   */
+  private safeBotDiscard(bot: Bot<AnyBotKind>, seat: Seat): Tile | null {
+    try {
+      const picked = bot.pickDiscard({ state: this.state, seat });
+      if (picked) return picked;
+    } catch (e) {
+      console.error('bot pickDiscard threw', e);
+    }
+    try {
+      const fallback = passiveBot.pickDiscard({ state: this.state, seat });
+      if (fallback) return fallback;
+    } catch (e) {
+      console.error('passiveBot pickDiscard threw', e);
+    }
+    return this.state.hands[seat][0] ?? null;
+  }
+
   private runBots(nowMs: number): Outbound[] {
     const out: Outbound[] = [];
-    // Cap the per-call iteration count so a buggy bot can't pin a DO
-    // request indefinitely. The cap was 16 back when every discard
-    // yielded via `phase: 'awaitingClaims'` (one bot turn per call —
-    // the alarm re-entered for the next). The claim-window auto-
-    // resolve now folds an uncontested discard back into `phase:
-    // 'turn'` in the same reduce, so a `botPaceMs: 0` session can
-    // chain many bot turns through one call. 256 is comfortably
-    // above the ~100 turns in a typical hand, so a full all-bots
-    // hand finishes in a single fireAlarm without losing the safety
-    // net against runaway loops.
     for (let i = 0; i < 256; i++) {
       const state = this.state;
-      // Synchronously drain a bot claim if one's pending. This is
-      // what lets a host-vs-bots match advance off a discard the
-      // moment a bot is the only seat with a meaningful claim —
-      // pre-fix the bot's claim was deferred to the soft-floor
-      // alarm 3s later (and an `easy`-mode bot's `pickClaim` returns
-      // `pass`, so the round was just sitting on a guaranteed
-      // outcome). Mirrors the solo transport's claim-drain loop.
       if (state.phase === 'awaitingClaims' && state.pendingClaims) {
         const pending = state.pendingClaims;
         let polledBot = false;
@@ -868,7 +1738,7 @@ export class MatchSession {
           if (seat === pending.discard.from) continue;
           if (pending.submitted[seat] !== undefined) continue;
           const bot = this.seats[seat].bot;
-          if (!bot) continue;
+          if (!bot || nowMs < this.standInFromMs(seat)) continue;
           let claim: Claim;
           try {
             claim = bot.pickClaim({ state: this.state, seat });
@@ -877,10 +1747,10 @@ export class MatchSession {
             claim = { kind: 'pass' };
           }
           try {
-            out.push(this.apply({ t: 'declareClaim', seat, claim }));
+            out.push(...this.apply({ t: 'declareClaim', seat, claim }, nowMs));
           } catch (e) {
             if (e instanceof IllegalActionError) {
-              out.push(this.apply({ t: 'declareClaim', seat, claim: { kind: 'pass' } }));
+              out.push(...this.apply({ t: 'declareClaim', seat, claim: { kind: 'pass' } }, nowMs));
             } else {
               throw e;
             }
@@ -889,24 +1759,31 @@ export class MatchSession {
           break;
         }
         if (polledBot) continue;
-        // Window still open with only humans pending — bail out
-        // and let the alarm / human action drive the next step.
-        this.botActionDeadline = null;
+        if (this.botActionDeadline !== null) {
+          this.botActionDeadline = null;
+          this.markDirty();
+        }
         return out;
       }
       if (state.phase !== 'turn') {
-        this.botActionDeadline = null;
+        if (this.botActionDeadline !== null) {
+          this.botActionDeadline = null;
+          this.markDirty();
+        }
         return out;
       }
       const seat = state.turn;
       const bot = this.seats[seat].bot;
       if (!bot) {
-        this.botActionDeadline = null;
+        if (this.botActionDeadline !== null) {
+          this.botActionDeadline = null;
+          this.markDirty();
+        }
         return out;
       }
       if (!state.hasDrawn) {
         try {
-          out.push(this.apply({ t: 'draw', seat }));
+          out.push(...this.apply({ t: 'draw', seat }, nowMs));
         } catch (e) {
           if (e instanceof IllegalActionError) return out;
           throw e;
@@ -914,36 +1791,104 @@ export class MatchSession {
         if (this.state.phase !== 'turn') continue;
       }
       if (this.botActionDeadline === null) {
-        this.botActionDeadline = nowMs + this.botPaceMs;
+        this.botActionDeadline = Math.max(nowMs + this.botPaceMs, this.standInFromMs(seat));
+        this.markDirty();
       }
       if (nowMs < this.botActionDeadline) return out;
       this.botActionDeadline = null;
+      this.markDirty();
       try {
-        out.push(this.apply({ t: 'declareWin', seat, selfDraw: true }));
+        out.push(...this.apply({ t: 'declareWin', seat, selfDraw: true }, nowMs));
         continue;
       } catch (e) {
         if (!(e instanceof IllegalActionError)) throw e;
       }
-      const tile = bot.pickDiscard({ state: this.state, seat });
-      out.push(this.apply({ t: 'discard', seat, tile }));
+      if (bot.pickTurnAction && this.state.deadWall.length > 0) {
+        let turnAction: BotTurnAction | null = null;
+        try {
+          turnAction = bot.pickTurnAction({ state: this.state, seat });
+        } catch (e) {
+          console.error('bot pickTurnAction threw', e);
+        }
+        if (turnAction !== null) {
+          try {
+            out.push(...this.apply(turnAction, nowMs));
+            continue;
+          } catch (e) {
+            if (!(e instanceof IllegalActionError)) throw e;
+          }
+        }
+      }
+      const tile = this.safeBotDiscard(bot, seat);
+      if (!tile) return out;
+      try {
+        out.push(...this.apply({ t: 'discard', seat, tile }, nowMs));
+      } catch (e) {
+        if (e instanceof IllegalActionError) {
+          const fallback = this.state.hands[seat][0];
+          if (!fallback) return out;
+          out.push(...this.apply({ t: 'discard', seat, tile: fallback }, nowMs));
+        } else {
+          throw e;
+        }
+      }
     }
     return out;
   }
 
-  private deltaBroadcast(events: Event[]): Outbound {
-    return { kind: 'broadcast', msg: { t: 'delta', events, state: this.state } };
+  /**
+   * Emit per-connection projected `delta` messages to every seated player
+   * and every connected spectator so no hidden hands, wall order, deadWall,
+   * PRNG seed, pending claims, or opponent drawn tiles leak over the wire.
+   */
+  private deltaBroadcast(events: Event[], cachedSpecState: GameState | null = null): Outbound[] {
+    const out: Outbound[] = [];
+    for (const seat of SEATS) {
+      const connId = this.seats[seat].connectionId;
+      if (connId === null) continue;
+      out.push({
+        kind: 'sendTo',
+        connectionId: connId,
+        msg: {
+          t: 'delta',
+          events: redactEventsFor(events, seat, this.publicHandSeed),
+          state: projectStateFor(this.state, seat, this.publicHandSeed),
+        },
+      });
+    }
+    if (this.spectators.size > 0) {
+      const specMsg: ServerMessage = {
+        t: 'delta',
+        events: redactEventsFor(events, 'spectator', this.publicHandSeed),
+        state: cachedSpecState ?? projectStateFor(this.state, 'spectator', this.publicHandSeed),
+      };
+      for (const connId of this.spectators) {
+        out.push({ kind: 'sendTo', connectionId: connId, msg: specMsg });
+      }
+    }
+    return out;
   }
 
+  /**
+   * Seat roster for everyone in the room. A player's real id lets them reclaim
+   * their seat after a drop, so others only ever see a per-seat stand-in.
+   */
   private lobbyBroadcast(): Outbound {
+    const publicIdOf = (seat: Seat) =>
+      this.seats[seat].playerId === null ? `bot-${seat}` : `seat-${seat}`;
+    const hostSeat =
+      this.hostPlayerId === null
+        ? undefined
+        : SEATS.find((seat) => this.seats[seat].playerId === this.hostPlayerId);
     const players: PublicPlayer[] = SEATS.map((seat) => {
       const slot = this.seats[seat];
       return {
-        playerId: slot.playerId ?? `bot-${seat}`,
-        displayName: slot.displayName ?? (slot.bot ? botDisplayName(slot.bot) : `Seat ${seat}`),
+        playerId: publicIdOf(seat),
+        displayName: slot.displayName ?? (slot.bot ? botDisplayName(slot.bot) : `Seat ${seat + 1}`),
         seat,
         connected: slot.connectionId !== null,
         isBot: slot.bot !== null,
-        ...(slot.bot ? { botKind: slot.bot.kind } : {}),
+        ...(slot.bot ? { botKind: slot.bot.kind as BotKind } : {}),
       };
     });
     return {
@@ -951,7 +1896,7 @@ export class MatchSession {
       msg: {
         t: 'lobby',
         players,
-        host: this.hostPlayerId,
+        host: hostSeat === undefined ? null : publicIdOf(hostSeat),
         rules: this.state.rules,
         viewers: this.spectators.size,
       },
@@ -965,6 +1910,16 @@ function errMsg(connectionId: string, code: string, detail?: string): Outbound {
   return { kind: 'sendTo', connectionId, msg };
 }
 
+function cloneMatchStats(stats: MatchStats): MatchStats {
+  return {
+    totalHands: stats.totalHands,
+    draws: stats.draws,
+    wins: { ...stats.wins },
+    selfDrawWins: { ...stats.selfDrawWins },
+    highestFaan: { ...stats.highestFaan },
+  };
+}
+
 function emptySeat(): SeatState {
   return {
     playerId: null,
@@ -974,20 +1929,193 @@ function emptySeat(): SeatState {
     disconnectedSinceMs: null,
     botAutoInstalled: false,
     formerPlayerId: null,
+    reconnectToken: null,
   };
 }
 
-function botDisplayName(bot: Bot): string {
+function defaultTokenGenerator(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `tok-${Math.random().toString(36).slice(2)}-${Date.now().toString(36)}`;
+}
+
+/**
+ * A deal no player can work out: the seed behind the dice everyone sees says
+ * nothing about the wall, which has far more randomness than a seed could hold.
+ */
+function dealRandomHand(): { seed: number; wall: Tile[] } {
+  return {
+    seed: 1 + Math.floor(randomUnit() * 0x7ffffffe),
+    wall: shuffleWith(buildWall(), randomUnit),
+  };
+}
+
+/** Uniform in `[0, 1)`. Hermes has no `crypto`, but there the host's own device is the server. */
+function randomUnit(): number {
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    return crypto.getRandomValues(new Uint32Array(1))[0]! / 2 ** 32;
+  }
+  return Math.random();
+}
+
+function botDisplayName(bot: Bot<AnyBotKind>): string {
   return protocolBotDisplayName(bot.kind);
 }
 
-export function botByKind(kind: BotKind): Bot {
+function isPlainRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function asNullableString(v: unknown): string | null {
+  return typeof v === 'string' && v.length > 0 ? v : null;
+}
+
+function asNullableFiniteNumber(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
+function asNonNegInt(v: unknown): number {
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.trunc(v) : 0;
+}
+
+function sanitizeSeatNumbers(raw: unknown): Record<Seat, number> {
+  const rec = isPlainRecord(raw) ? raw : {};
+  return {
+    0: asNonNegInt(rec[0]),
+    1: asNonNegInt(rec[1]),
+    2: asNonNegInt(rec[2]),
+    3: asNonNegInt(rec[3]),
+  };
+}
+
+function sanitizeMatchStats(raw: unknown): MatchStats {
+  if (!isPlainRecord(raw)) return emptyMatchStats();
+  return {
+    totalHands: asNonNegInt(raw.totalHands),
+    draws: asNonNegInt(raw.draws),
+    wins: sanitizeSeatNumbers(raw.wins),
+    selfDrawWins: sanitizeSeatNumbers(raw.selfDrawWins),
+    highestFaan: sanitizeSeatNumbers(raw.highestFaan),
+  };
+}
+
+function hasValidSeatMap(raw: unknown, expectArrays: boolean): boolean {
+  if (!isPlainRecord(raw)) return false;
+  for (const s of SEATS) {
+    const val = raw[s];
+    if (expectArrays ? !Array.isArray(val) : typeof val !== 'number' || !Number.isFinite(val)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Defensively validates and migrates a persisted DO snapshot (including
+ * pre-versioned snapshots missing `snapshotVersion` or newer optional fields)
+ * into a clean v1 `MatchSessionSnapshot`. Returns `null` if the snapshot is
+ * structurally unusable or from an unsupported future version so `MatchRoom.onStart`
+ * never crashes on corrupted storage.
+ */
+export function migrateMatchSessionSnapshot(raw: unknown): MatchSessionSnapshot | null {
+  if (!isPlainRecord(raw)) return null;
+
+  // Reject unknown future versions while accepting legacy pre-versioned snapshots
+  // (where `snapshotVersion` and/or `version` may be absent).
+  if (raw.snapshotVersion !== undefined && raw.snapshotVersion !== CURRENT_SNAPSHOT_VERSION) {
+    return null;
+  }
+  if (raw.version !== undefined && raw.version !== 1) {
+    return null;
+  }
+
+  const rawState = raw.state;
+  if (!isPlainRecord(rawState)) return null;
+  if (typeof rawState.phase !== 'string' || !VALID_PHASES.has(rawState.phase)) return null;
+  if (!isPlainRecord(rawState.rules)) return null;
+  if (
+    !hasValidSeatMap(rawState.hands, true) ||
+    !hasValidSeatMap(rawState.melds, true) ||
+    !hasValidSeatMap(rawState.discards, true) ||
+    !hasValidSeatMap(rawState.scoreboard, false)
+  ) {
+    return null;
+  }
+
+  const state: GameState = {
+    ...(rawState as unknown as GameState),
+    rules: { ...DEFAULT_RULES, ...(rawState.rules as Partial<GameState['rules']>) },
+    seed: typeof rawState.seed === 'number' && Number.isFinite(rawState.seed) ? rawState.seed : 0,
+    wall: Array.isArray(rawState.wall) ? (rawState.wall as Tile[]) : [],
+    deadWall: Array.isArray(rawState.deadWall) ? (rawState.deadWall as Tile[]) : [],
+    discardOrder: Array.isArray(rawState.discardOrder)
+      ? (rawState.discardOrder as GameState['discardOrder'])
+      : [],
+    hasDrawn: Boolean(rawState.hasDrawn),
+    drewThisTurn: Boolean(rawState.drewThisTurn),
+    gangReplacementCount: asNonNegInt(rawState.gangReplacementCount),
+  };
+
+  const rawSeats = isPlainRecord(raw.seats) ? raw.seats : {};
+  const seats = {} as Record<Seat, SerializableSeat>;
+  for (const seat of SEATS) {
+    const entry = isPlainRecord(rawSeats[seat]) ? rawSeats[seat] : null;
+    const rawBotKind = entry?.botKind;
+    const botKind: SessionBotKind | null =
+      typeof rawBotKind === 'string' && VALID_BOT_KINDS.has(rawBotKind)
+        ? (rawBotKind as SessionBotKind)
+        : null;
+    const botAutoInstalled = Boolean(entry?.botAutoInstalled);
+    seats[seat] = {
+      playerId: asNullableString(entry?.playerId),
+      displayName: asNullableString(entry?.displayName),
+      botKind: botKind ?? (botAutoInstalled ? 'passive' : null),
+      disconnectedSinceMs: asNullableFiniteNumber(entry?.disconnectedSinceMs),
+      botAutoInstalled,
+      formerPlayerId: asNullableString(entry?.formerPlayerId),
+      reconnectToken: asNullableString(entry?.reconnectToken),
+    };
+  }
+
+  const revokedTokens = Array.isArray(raw.revokedTokens)
+    ? raw.revokedTokens
+        .filter((t): t is string => typeof t === 'string' && t.length > 0 && t.length <= 128)
+        .slice(-MAX_REVOKED_TOKENS)
+    : undefined;
+
+  const kickedPlayerIds = Array.isArray(raw.kickedPlayerIds)
+    ? raw.kickedPlayerIds
+        .filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 128)
+        .slice(-MAX_KICKED_PLAYER_IDS)
+    : undefined;
+
+  return {
+    version: 1,
+    snapshotVersion: CURRENT_SNAPSHOT_VERSION,
+    state,
+    hostPlayerId: asNullableString(raw.hostPlayerId),
+    seats,
+    botActionDeadline: asNullableFiniteNumber(raw.botActionDeadline),
+    publicHandSeed: asNullableFiniteNumber(raw.publicHandSeed) ?? state.seed,
+    handNo: asNonNegInt(raw.handNo),
+    handStartedAtMs: asNullableFiniteNumber(raw.handStartedAtMs),
+    abandonedSinceMs: asNullableFiniteNumber(raw.abandonedSinceMs),
+    matchStats: sanitizeMatchStats(raw.matchStats),
+    ...(revokedTokens && revokedTokens.length > 0 ? { revokedTokens } : {}),
+    ...(kickedPlayerIds && kickedPlayerIds.length > 0 ? { kickedPlayerIds } : {}),
+  };
+}
+
+export function botByKind(kind: SessionBotKind): Bot<AnyBotKind> {
   switch (kind) {
     case 'simple':
       return simpleBot;
     case 'heuristic':
       return heuristicBot;
     case 'passive':
-      return passiveBot;
+      return easyBot;
+    case 'strong':
+      return strongBot;
   }
 }

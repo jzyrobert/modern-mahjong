@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'vitest';
-import { publishDriftDebug, resetMenuDebugForTests, setHeroDebugProvider } from './menuDebug';
+import { resetMenuDebugForTests, setHeroDebugProvider } from './menuDebug';
 
 describe('menu debug seam', () => {
   afterEach(() => resetMenuDebugForTests());
@@ -36,20 +36,7 @@ describe('menu debug seam', () => {
     expect(JSON.parse(JSON.stringify(d)).rack.y).toBe(200);
   });
 
-  test('drift values merge with the hero getters; either half alone still publishes', () => {
-    publishDriftDebug({
-      occluders: 3,
-      occluderRects: [],
-      reseeded: true,
-      visible: 14,
-      parked: 2,
-      fades: [1, 0.5],
-      tiles: [],
-      driftRelayouts: 0,
-    });
-    expect(globalThis.__MAHJONG_MENU_DEBUG__?.occluders).toBe(3);
-    expect(globalThis.__MAHJONG_MENU_DEBUG__?.band).toBeNull();
-    expect(globalThis.__MAHJONG_MENU_DEBUG__?.dice).toEqual([]);
+  test('withdrawing the hero provider clears __MAHJONG_MENU_DEBUG__', () => {
     setHeroDebugProvider({
       canvasRect: () => ({ x: 0, y: 0, w: 1, h: 1 }),
       rack: () => ({ x: 0, y: 0, w: 1, h: 1 }),
@@ -63,10 +50,6 @@ describe('menu debug seam', () => {
       relayouts: () => 0,
       heroBuilds: () => 1,
     });
-    expect(globalThis.__MAHJONG_MENU_DEBUG__?.reseeded).toBe(true);
-    expect(globalThis.__MAHJONG_MENU_DEBUG__?.dice).toEqual([1, 1]);
-    publishDriftDebug(null);
-    expect(globalThis.__MAHJONG_MENU_DEBUG__?.occluders).toBe(0);
     expect(globalThis.__MAHJONG_MENU_DEBUG__?.dice).toEqual([1, 1]);
     setHeroDebugProvider(null);
     expect(globalThis.__MAHJONG_MENU_DEBUG__).toBeUndefined();

@@ -30,6 +30,8 @@ export class CameraRig {
    */
   parallaxHalfLife = 0.15;
   halfLife = 0.22;
+  /** Optional wakeup hook wired by `SceneHost` so camera edits wake an idle `Loop`. */
+  onWake?: (() => void) | undefined;
   private lastNow = 0;
 
   constructor(initial: CameraPreset, aspect: number) {
@@ -49,11 +51,13 @@ export class CameraRig {
     this.tgt.z.value = p.target[2];
     this.fov.value = p.fov;
     this.apply();
+    this.onWake?.();
   }
 
   setPreset(p: CameraPreset): void {
     if (!presetIsFinite(p)) return;
     this.goal = p;
+    this.onWake?.();
   }
 
   /** The preset the rig is easing toward (what `goalCamera` is parked at). */
@@ -85,6 +89,7 @@ export class CameraRig {
   /** Pointer in normalised device coords (-1..1). */
   setPointer(nx: number, ny: number): void {
     this.parallaxGoal.set(nx * this.parallaxStrength, ny * this.parallaxStrength * 0.5, 0);
+    if (this.parallaxEnabled) this.onWake?.();
   }
 
   setAspect(aspect: number): void {

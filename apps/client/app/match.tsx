@@ -1,10 +1,27 @@
-import { isLanOrigin } from '@/src/net/transport';
+import {
+  type PendingRouteJoin,
+  isSameActiveMatchTarget,
+  isSpectateParam,
+  matchRouteAddress,
+  matchRouteParamsForJoin,
+  normalizeSpectateParam,
+} from '@/src/net/match-route';
+import { isLanOrigin } from '@/src/net/origin';
 import { useTransport } from '@/src/net/transport-context';
 import { readSoloSnapshot } from '@/src/state/solo-persist';
+import { Main } from '@/src/ui/Main';
 import { Match } from '@/src/ui/Match';
-import { useLocalSearchParams } from 'expo-router';
-import { useEffect, useRef } from 'react';
+import { TableAnnouncer } from '@/src/ui/match/TableAnnouncer';
+import { hasActiveMatchToConfirm } from '@/src/ui/menu/activeMatch';
+import { router, useLocalSearchParams } from 'expo-router';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
+
+const LazyConfirmLeaveMatchModal = lazy(() =>
+  import('@/src/ui/menu/ConfirmLeaveMatchModal').then((m) => ({
+    default: m.ConfirmLeaveMatchModal,
+  })),
+);
 
 /**
  * `/match` route entry. Wraps `<Match />` with reload-survival glue:
@@ -13,7 +30,7 @@ import { Platform } from 'react-native';
  * `joinOnline` / `joinLan` / `joinSoloResume` so the user lands back
  * in their match without having to re-navigate from the lobby.
  *
- * URL contracts (mirrored on every push from `app/index.tsx`):
+ * URL contracts (built by `matchUrlFor` in `src/net/join-info.ts`):
  *   /match?code=ABCDE         → online (server rebinds by playerId).
  *                               EXCEPT when the page itself is served
  *                               from a LAN origin (the host's
@@ -28,6 +45,8 @@ import { Platform } from 'react-native';
  *                               button) work for browser guests on
  *                               the same Wi-Fi without needing the
  *                               app installed.
+ *   /match?code=ABCDE&spectate=1
+ *                             → online, watching: never takes a seat
  *   /match?code=ABCDE&host=…  → LAN (host URL must still be reachable)
  *   /match?solo=1             → solo (rebuild from localStorage
  *                               snapshot in `solo-persist.ts`)
@@ -39,35 +58,47 @@ import { Platform } from 'react-native';
  * mirrored to `mj.activeMatch.solo.v1` on every state delta and the
  * resume seeds a fresh in-process bot loop with that snapshot.
  *
- * The auto-rejoin only fires once per mount and only when there's
- * no live transport, so re-renders during the connecting phase
- * don't kick off duplicate joins.
+ * Each address is acted on once, so re-renders during the connecting
+ * phase don't kick off duplicate joins. A mounted screen gets a second
+ * address when the player taps the app link of another match.
  */
 export default function MatchRoute() {
-  const params = useLocalSearchParams<{ code?: string; host?: string; solo?: string }>();
+  const params = useLocalSearchParams<{
+    code?: string;
+    host?: string;
+    solo?: string;
+    spectate?: string;
+  }>();
   const transport = useTransport();
+  const [pendingJoin, setPendingJoin] = useState<PendingRouteJoin | null>(null);
 
-  // Track whether this MatchRoute instance has ever seen a live
-  // transport. The reload-survival effect below only fires the
-  // auto-rejoin when `hasTransport` is false; without this guard,
-  // an explicit `transport.leave()` (e.g. from the pregame lobby's
-  // Leave button) flips `hasTransport` to false before the route
-  // change to `/` settles, and the effect re-fires with the URL's
-  // `params.code` still set — yanking the user right back into the
-  // match they just left. Once we've held a transport on this route,
-  // any subsequent `hasTransport=false` means the user explicitly
-  // left (or got disconnected); we should NOT auto-rejoin.
-  const everHadTransport = useRef(false);
+  // The address the effect below last acted on. It re-runs whenever the
+  // transport changes, and an explicit `transport.leave()` (e.g. from the
+  // pregame lobby's Leave button) drops the transport before the route
+  // change to `/` settles. Acting on `params.code` again at that point
+  // would yank the user right back into the match they just left. The same
+  // goes for a dropped connection, and for a LAN join whose socket the
+  // browser refused to open.
+  const lastAddress = useRef<string | null>(null);
 
-  useEffect(() => {
-    if (transport.hasTransport) {
-      everHadTransport.current = true;
-      return;
-    }
-    if (everHadTransport.current) return;
-    if (typeof params.code === 'string' && params.code.length > 0) {
-      if (typeof params.host === 'string' && params.host.length > 0) {
-        transport.joinLan(params.host, params.code);
+  const isSameTarget = useCallback(
+    (req: PendingRouteJoin) => {
+      const lanOrigin = Platform.OS === 'web' && isLanOrigin() && typeof window !== 'undefined';
+      return isSameActiveMatchTarget(transport.joinInfo, req, {
+        isLanOrigin: lanOrigin,
+        currentOrigin: lanOrigin ? window.location.origin : undefined,
+      });
+    },
+    [transport.joinInfo],
+  );
+
+  const executeJoin = useCallback(
+    (req: PendingRouteJoin) => {
+      if (transport.matchCode !== null && !isSameTarget(req)) {
+        transport.leave();
+      }
+      if (typeof req.host === 'string' && req.host.length > 0) {
+        transport.joinLan(req.host, req.code);
         return;
       }
       // Web browser served from a LAN origin (e.g. the host's
@@ -77,13 +108,56 @@ export default function MatchRoute() {
       // `window.location.origin` so a host can share a single URL
       // that works in any browser on the same Wi-Fi.
       if (Platform.OS === 'web' && isLanOrigin() && typeof window !== 'undefined') {
-        transport.joinLan(window.location.origin, params.code);
+        transport.joinLan(window.location.origin, req.code);
         return;
       }
-      transport.joinOnline(params.code);
+      transport.joinOnline(req.code, { asSpectator: isSpectateParam(req.spectate) });
+    },
+    [transport, isSameTarget],
+  );
+
+  const stayInCurrentMatch = useCallback(() => {
+    setPendingJoin(null);
+    const info = transport.joinInfo;
+    if (!info) return;
+    const nextParams = matchRouteParamsForJoin(info);
+    lastAddress.current = matchRouteAddress(nextParams);
+    router.setParams(nextParams);
+  }, [transport.joinInfo]);
+
+  const confirmLeaveAndJoin = useCallback(() => {
+    const req = pendingJoin;
+    setPendingJoin(null);
+    if (!req) return;
+    executeJoin(req);
+  }, [executeJoin, pendingJoin]);
+
+  useEffect(() => {
+    const spectate = normalizeSpectateParam(params.spectate);
+    const address = matchRouteAddress({
+      code: params.code,
+      host: params.host,
+      solo: params.solo,
+      spectate,
+    });
+    if (address === lastAddress.current) return;
+    lastAddress.current = address;
+    if (typeof params.code === 'string' && params.code.length > 0) {
+      const req: PendingRouteJoin = {
+        code: params.code,
+        host: params.host,
+        spectate,
+      };
+      if (isSameTarget(req)) {
+        if (transport.hasTransport) return;
+      } else if (transport.matchCode !== null && hasActiveMatchToConfirm()) {
+        setPendingJoin(req);
+        return;
+      }
+      executeJoin(req);
       return;
     }
-    if (params.solo === '1') {
+    if (params.solo === '1' && !transport.hasTransport) {
       const snap = readSoloSnapshot();
       if (snap) transport.joinSoloResume(snap);
       // Snapshot missing/stale (private mode, manual localStorage
@@ -94,7 +168,31 @@ export default function MatchRoute() {
     // No params + no transport → leave to Match.tsx's "No active
     // match" recovery screen. We deliberately don't redirect to /
     // here so a deep link with a typo is debuggable.
-  }, [transport, params.code, params.host, params.solo]);
+  }, [
+    transport,
+    params.code,
+    params.host,
+    params.solo,
+    params.spectate,
+    executeJoin,
+    isSameTarget,
+  ]);
 
-  return <Match />;
+  return (
+    <>
+      <Main style={{ flex: 1 }}>
+        <Match />
+      </Main>
+      <TableAnnouncer />
+      {pendingJoin !== null ? (
+        <Suspense fallback={null}>
+          <LazyConfirmLeaveMatchModal
+            open
+            onStay={stayInCurrentMatch}
+            onConfirm={confirmLeaveAndJoin}
+          />
+        </Suspense>
+      ) : null}
+    </>
+  );
 }

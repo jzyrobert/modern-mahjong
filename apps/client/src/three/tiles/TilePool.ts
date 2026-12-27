@@ -47,6 +47,8 @@ export interface TilePoolOptions {
   atlasScale?: number | undefined;
   /** Anisotropic filtering for the face atlas. */
   anisotropy?: number | undefined;
+  /** Render corner indices + high-contrast face ground on the atlas. */
+  tileAssist?: boolean | undefined;
 }
 
 const _obj = new Object3D();
@@ -61,9 +63,22 @@ export class TilePool {
   private highlightAttr: InstancedBufferAttribute;
   private backVariantAttr: InstancedBufferAttribute;
   private dirty = true;
+  private committed = false;
+  private readonly atlasScale: number | undefined;
+  private readonly anisotropy: number | undefined;
+  private tileAssist: boolean;
+  private readonly prevTransform = new Float64Array(TOTAL_TILES * 8);
+  private readonly prevFaceCell = new Int16Array(TOTAL_TILES).fill(-2);
 
   constructor(backSkin: TileBackSkin, opts: TilePoolOptions = {}) {
-    const atlas = buildFaceAtlas({ scale: opts.atlasScale, anisotropy: opts.anisotropy });
+    this.atlasScale = opts.atlasScale;
+    this.anisotropy = opts.anisotropy;
+    this.tileAssist = opts.tileAssist ?? false;
+    const atlas = buildFaceAtlas({
+      scale: this.atlasScale,
+      anisotropy: this.anisotropy,
+      tileAssist: this.tileAssist,
+    });
     this.material = createTileMaterial(atlas.texture, backSkin);
     // Per-pool clone of the shared rounded-box: the instanced
     // attributes below are attached to the geometry, so two live
@@ -135,44 +150,106 @@ export class TilePool {
     setTileBackSkin(this.material, skin);
   }
 
-  /** Write every pose into the GPU buffers. Cheap when nothing changed. */
+  /** Swap the face atlas between standard and corner-index high-contrast mode. */
+  setFaceAssist(tileAssist: boolean): void {
+    if (this.tileAssist === tileAssist) return;
+    this.tileAssist = tileAssist;
+    const atlas = buildFaceAtlas({
+      scale: this.atlasScale,
+      anisotropy: this.anisotropy,
+      tileAssist,
+    });
+    this.material.tileUniforms.uAtlas.value = atlas.texture;
+    this.material.needsUpdate = true;
+  }
+
+  /** Write changed poses into the GPU buffers. Cheap when nothing changed. */
   commit(force = false): boolean {
     if (!this.dirty && !force) return false;
     const fc = this.faceCellAttr.array as Float32Array;
     const tn = this.tintAttr.array as Float32Array;
     const hl = this.highlightAttr.array as Float32Array;
     const bv = this.backVariantAttr.array as Float32Array;
+    const all = force || !this.committed;
+    let matrixChanged = false;
+    let faceCellChanged = false;
+    let tintChanged = false;
+    let highlightChanged = false;
+    let backVariantChanged = false;
     for (let id = 0; id < TOTAL_TILES; id++) {
       const p = this.poses[id]!;
       const s = p.visible ? p.scale : 0;
-      _obj.position.copy(p.position);
-      _obj.quaternion.copy(p.quaternion);
-      _obj.scale.setScalar(s);
-      _obj.updateMatrix();
-      this.mesh.setMatrixAt(id, _obj.matrix);
-      if (p.faceCell === BACK_CELL) {
-        // Sentinel: the material swaps the atlas sample for the skin
-        // gradient on the +Z side (see `materials.ts`).
-        fc[id * 2] = -1;
-        fc[id * 2 + 1] = -1;
-      } else {
-        const [ox, oy] = cellOffset(p.faceCell);
-        fc[id * 2] = ox;
-        fc[id * 2 + 1] = oy;
+      const tBase = id * 8;
+      if (
+        all ||
+        this.prevTransform[tBase] !== p.position.x ||
+        this.prevTransform[tBase + 1] !== p.position.y ||
+        this.prevTransform[tBase + 2] !== p.position.z ||
+        this.prevTransform[tBase + 3] !== p.quaternion.x ||
+        this.prevTransform[tBase + 4] !== p.quaternion.y ||
+        this.prevTransform[tBase + 5] !== p.quaternion.z ||
+        this.prevTransform[tBase + 6] !== p.quaternion.w ||
+        this.prevTransform[tBase + 7] !== s
+      ) {
+        this.prevTransform[tBase] = p.position.x;
+        this.prevTransform[tBase + 1] = p.position.y;
+        this.prevTransform[tBase + 2] = p.position.z;
+        this.prevTransform[tBase + 3] = p.quaternion.x;
+        this.prevTransform[tBase + 4] = p.quaternion.y;
+        this.prevTransform[tBase + 5] = p.quaternion.z;
+        this.prevTransform[tBase + 6] = p.quaternion.w;
+        this.prevTransform[tBase + 7] = s;
+        _obj.position.copy(p.position);
+        _obj.quaternion.copy(p.quaternion);
+        _obj.scale.setScalar(s);
+        _obj.updateMatrix();
+        this.mesh.setMatrixAt(id, _obj.matrix);
+        matrixChanged = true;
       }
-      tn[id * 3] = p.tint.r;
-      tn[id * 3 + 1] = p.tint.g;
-      tn[id * 3 + 2] = p.tint.b;
-      hl[id] = p.highlight;
-      bv[id] = p.backVariant;
+      if (all || this.prevFaceCell[id] !== p.faceCell) {
+        this.prevFaceCell[id] = p.faceCell;
+        if (p.faceCell === BACK_CELL) {
+          // Sentinel: the material swaps the atlas sample for the skin
+          // gradient on the +Z side (see `materials.ts`).
+          fc[id * 2] = -1;
+          fc[id * 2 + 1] = -1;
+        } else {
+          const [ox, oy] = cellOffset(p.faceCell);
+          fc[id * 2] = ox;
+          fc[id * 2 + 1] = oy;
+        }
+        faceCellChanged = true;
+      }
+      const r = Math.fround(p.tint.r);
+      const g = Math.fround(p.tint.g);
+      const b = Math.fround(p.tint.b);
+      if (all || tn[id * 3] !== r || tn[id * 3 + 1] !== g || tn[id * 3 + 2] !== b) {
+        tn[id * 3] = r;
+        tn[id * 3 + 1] = g;
+        tn[id * 3 + 2] = b;
+        tintChanged = true;
+      }
+      const highlight = Math.fround(p.highlight);
+      if (all || hl[id] !== highlight) {
+        hl[id] = highlight;
+        highlightChanged = true;
+      }
+      const backVariant = Math.fround(p.backVariant);
+      if (all || bv[id] !== backVariant) {
+        bv[id] = backVariant;
+        backVariantChanged = true;
+      }
     }
-    this.mesh.instanceMatrix.needsUpdate = true;
-    this.faceCellAttr.needsUpdate = true;
-    this.tintAttr.needsUpdate = true;
-    this.highlightAttr.needsUpdate = true;
-    this.backVariantAttr.needsUpdate = true;
+    if (matrixChanged) this.mesh.instanceMatrix.needsUpdate = true;
+    if (faceCellChanged) this.faceCellAttr.needsUpdate = true;
+    if (tintChanged) this.tintAttr.needsUpdate = true;
+    if (highlightChanged) this.highlightAttr.needsUpdate = true;
+    if (backVariantChanged) this.backVariantAttr.needsUpdate = true;
+    this.committed = true;
     this.dirty = false;
-    return true;
+    return (
+      matrixChanged || faceCellChanged || tintChanged || highlightChanged || backVariantChanged
+    );
   }
 
   /** World matrix of one instance (for projection to screen / picking). */

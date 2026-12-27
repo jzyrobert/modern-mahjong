@@ -16,7 +16,6 @@ import type { Lobby3DViewProps } from './table/hud/LobbyGlass';
  * Consumers must null-check every export.
  */
 export const Table3DShell: ComponentType<Table3DShellProps> | null = null;
-export const Menu3DBackdrop: ComponentType<Record<string, never>> | null = null;
 /** The menu hero (rack + dice) canvas the lobby mounts inside its hero band. */
 export const Menu3DHero: ComponentType<Record<string, never>> | null = null;
 export const SettingsPreview3D: ComponentType<SettingsPreview3DProps> | null = null;
@@ -25,6 +24,8 @@ export const Lobby3DView: ComponentType<Lobby3DViewProps> | null = null;
 export const ReplayShelf3D: ComponentType<ReplayShelf3DProps> | null = null;
 /** Read-only 3D table for the replay player (`replay/ReplayTable3D`). */
 export const ReplayTable3D: ComponentType<ReplayTable3DProps> | null = null;
+/** Warm the lazy 3D chunk ahead of route transition (no-op on native). */
+export function preload3DScenes(): void {}
 /**
  * HUD bands + seat-badge docks for the glass replay chrome
  * (`replay/layout`): the chrome row, portrait seat strip, the dock under
@@ -53,6 +54,9 @@ export const replayHudLayout: ReplayHudLayout | null = null;
 export interface TutorialSceneRects {
   subscribe(cb: () => void): () => void;
   getRiverInterior(): ScreenBounds | null;
+  /** Secondary desktop soft keep-outs (remaining near/left wall runs & dealer chip). */
+  subscribeSoftKeepOuts(cb: () => void): () => void;
+  getSoftKeepOuts(): readonly ScreenBounds[];
   /** Camera rig motion (`core/sceneRects`): the overlay holds a lesson's
    *  first coach card until the rig has come to rest. */
   subscribeCamera(cb: () => void): () => void;
@@ -80,8 +84,9 @@ export const portraitStripBottom: ((width: number, height: number) => number | n
  * spotlights the dice, the 3D shell parks the hand below the viewport
  * so the lesson card docks on free scrim. `null` off portrait / off web.
  */
-export const portraitDiceBandShort: ((width: number, height: number) => boolean | null) | null =
-  null;
+export const portraitDiceBandShort:
+  | ((width: number, height: number, topInset?: number) => boolean | null)
+  | null = null;
 /**
  * Top edge (CSS px) of the dice card while a lesson spotlights it on a
  * short portrait phone: the dice card + docked caption pair is centred in

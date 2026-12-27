@@ -1,5 +1,4 @@
-import type { OpeningRolls, Seat } from '@mahjong/game-logic';
-import { SEATS } from '@mahjong/game-logic';
+import { SEATS, type Seat, seatWindFor } from '@mahjong/game-logic';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Animated,
@@ -11,6 +10,8 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useI18n } from '../i18n';
+import { safeStorage } from '../safeStorage';
 import { nameForSeat, useGame } from '../state/game';
 import { LESSONS, useActiveTutorialStep, useTutorial } from '../state/tutorial';
 import {
@@ -19,13 +20,14 @@ import {
   portraitHeldHandTop,
   portraitStripBottom,
 } from '../three/entry';
-import { resolveRenderer } from '../three/renderer';
+import { useRenderer } from '../three/renderer';
 import { useFadeInOut } from './animations';
 import { COLORS } from './colors';
 import { webStyle } from './menu/theme';
 import { DISMISS_MS } from './timing';
 import { useTargetRegistry } from './tutorial/TargetRegistry';
-import { SEAT_WIND_GLYPH } from './winds';
+import { useReducedMotion } from './tutorial/useReducedMotion';
+import { WIND_GLYPH } from './winds';
 
 const PIPS: Record<number, [number, number][]> = {
   1: [[2, 2]],
@@ -65,8 +67,8 @@ const PIPS: Record<number, [number, number][]> = {
  * Over the Three.js table the ceremony wears the HUD's glass language
  * (dark glass + gold hairline, uppercase micro-label, ivory chunky dice
  * with the traditional red 1 / 4 pips, gold totals). The classic shells
- * keep the cream paper card. Picked per render from `resolveRenderer`,
- * the same switch `Match.tsx` uses to mount the shell.
+ * keep the cream paper card. Picked by `useRenderer`, the same switch
+ * `Match.tsx` uses to mount the shell.
  */
 const GLASS_DICE = {
   scrim: 'rgba(6,10,8,0.56)',
@@ -100,25 +102,14 @@ declare global {
 }
 
 function readDismissedSeed(): number | null {
-  if (typeof localStorage === 'undefined') return null;
-  try {
-    const raw = localStorage.getItem(DISMISSED_STORAGE_KEY);
-    if (raw === null) return null;
-    const n = Number(raw);
-    return Number.isFinite(n) ? n : null;
-  } catch {
-    return null;
-  }
+  const raw = safeStorage.getItem(DISMISSED_STORAGE_KEY);
+  if (raw === null) return null;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : null;
 }
 
 function writeDismissedSeed(seed: number): void {
-  if (typeof localStorage === 'undefined') return;
-  try {
-    localStorage.setItem(DISMISSED_STORAGE_KEY, String(seed));
-  } catch {
-    /* storage full / disabled — silent skip; worst case the overlay
-       reappears on the next reload. */
-  }
+  safeStorage.setItem(DISMISSED_STORAGE_KEY, String(seed));
 }
 
 /**
@@ -129,11 +120,11 @@ function writeDismissedSeed(seed: number): void {
  */
 export function DiceCeremony() {
   const seed = useGame((s) => s.state?.seed);
+  const { m } = useI18n();
   const rolls = useGame((s) => s.state?.openingRolls);
   const dealer = useGame((s) => s.state?.dealer);
   const lobby = useGame((s) => s.lobby);
-  const rendererSetting = useGame((s) => s.settings.renderer);
-  const glass = resolveRenderer(rendererSetting) === '3d';
+  const glass = useRenderer() === '3d';
   // Glass layout variants. Wide (landscape phone, desktop): the four
   // seats sit in one row so the panel never wraps into a 2×2 block that
   // would cover the chrome; short (landscape phone): a compact card —
@@ -159,7 +150,8 @@ export function DiceCeremony() {
   // come to ~200 px, so the card sits in the band instead of running
   // under the strip and over the hand's first row (round-5 feedback).
   // The predicate is shared with the 3D shell (`portraitDiceBandShort`).
-  const bandShort = glass && portraitDiceBandShort ? portraitDiceBandShort(vw, vh) === true : false;
+  const bandShort =
+    glass && portraitDiceBandShort ? portraitDiceBandShort(vw, vh, insets.top) === true : false;
   const short = glass && (vh < 600 || bandShort);
   const dieSize = short ? 40 : 48;
   // Short + wide enough (a 412 px phone, any landscape): the dealer line
@@ -208,9 +200,8 @@ export function DiceCeremony() {
     tutorialAllowsDice &&
     seed !== dismissedSeed &&
     seed !== dismissedTutorialSeed;
-  // `useFadeInOut` honours `useGame.settings.animations` — when the
-  // user has reduced-motion on the overlay snaps in / out instead of
-  // fading. The dismiss timer is unchanged so on-screen duration is
+  // Under reduced motion `useFadeInOut` snaps the overlay in / out
+  // instead of fading. The dismiss timer is unchanged so on-screen duration is
   // the same either way.
   const { fade, fadeOut } = useFadeInOut({ visible: open });
   // Seed whose dismissal is fading out: the panel is tagged so the
@@ -223,8 +214,17 @@ export function DiceCeremony() {
   // it persists to localStorage so a reload (solo / online / LAN)
   // honours it. Shared between the auto-dismiss timer and the
   // tap-to-dismiss handler.
+  const dismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearDismissTimer = useCallback(() => {
+    if (dismissTimerRef.current !== null) {
+      clearTimeout(dismissTimerRef.current);
+      dismissTimerRef.current = null;
+    }
+  }, []);
+
   const dismiss = useCallback(
     (s: number) => {
+      clearDismissTimer();
       setDismissingSeed(s);
       fadeOut(() => {
         if (tutorialLessonId) {
@@ -235,7 +235,7 @@ export function DiceCeremony() {
         }
       });
     },
-    [fadeOut, tutorialLessonId, setDismissedTutorialSeed],
+    [clearDismissTimer, fadeOut, tutorialLessonId, setDismissedTutorialSeed],
   );
 
   // While a lesson step targets the dice ceremony, suspend the
@@ -261,9 +261,12 @@ export function DiceCeremony() {
     // Test seam: the screenshot verifier pins the modal open so the
     // opening-rolls state can be captured after the scene has settled.
     if (globalThis.__MAHJONG_TEST_HOLD_DICE__ === true) return;
-    const timer = setTimeout(() => dismiss(seed), DISMISS_MS);
-    return () => clearTimeout(timer);
-  }, [open, seed, dismiss, tutorialTargetsDice]);
+    dismissTimerRef.current = setTimeout(() => {
+      dismissTimerRef.current = null;
+      dismiss(seed);
+    }, DISMISS_MS);
+    return clearDismissTimer;
+  }, [open, seed, dismiss, tutorialTargetsDice, clearDismissTimer]);
   // Auto-retire the modal when a tutorial that surfaced it advances
   // past the dice step. Without this the dice card would linger
   // under the welcome caption on the next step.
@@ -297,7 +300,13 @@ export function DiceCeremony() {
   // phone) can hold for hundreds of ms — the user sat behind a blank
   // full-screen dim meanwhile. Native has no DOM and keeps `onLayout`.
   useLayoutEffect(() => {
-    if (Platform.OS !== 'web' || !visible) return;
+    // Re-run when lessonTop shifts the card's y so dice-ceremony registers its final top before paint.
+    void lessonTop;
+    if (!visible) {
+      registry.set('dice-ceremony', null);
+      return;
+    }
+    if (Platform.OS !== 'web') return;
     const rootEl = registry.rootRef.current as unknown as {
       getBoundingClientRect?: () => { left: number; top: number };
     } | null;
@@ -308,17 +317,21 @@ export function DiceCeremony() {
     const r = rootEl.getBoundingClientRect();
     const t = el.getBoundingClientRect();
     if (t.width <= 0 || t.height <= 0) return;
+    setCardH((prev) =>
+      prev !== null && Math.abs(prev - t.height) < 1 ? prev : Math.round(t.height),
+    );
     registry.set('dice-ceremony', {
       x: t.left - r.left,
       y: t.top - r.top,
       w: t.width,
       h: t.height,
     });
-  }, [registry, visible]);
+  }, [registry, visible, lessonTop]);
   if (!visible) return null;
   const rolling = SEATS.filter((s) => rolls.dice[s]);
-  const title = rolls.fullRoll ? 'Opening rolls' : 'Dealer rolls';
-  const dealerName = nameForSeat(lobby, dealer as Seat);
+  const title = rolls.fullRoll ? m.openingRolls : m.dealerRolls;
+  const labelFor = (seat: Seat) =>
+    `${WIND_GLYPH[seatWindFor(dealer, seat)]} ${nameForSeat(lobby, seat, m.seat)}`;
 
   return (
     <Pressable
@@ -382,6 +395,7 @@ export function DiceCeremony() {
           });
         }}
         testID={glass ? 'dice-ceremony-glass' : 'dice-ceremony-paper'}
+        {...(tutorialTargetsDice ? { dataSet: { tutorialTarget: 'dice-ceremony' } } : null)}
         style={
           glass
             ? {
@@ -484,7 +498,7 @@ export function DiceCeremony() {
                       }}
                       numberOfLines={short ? 1 : 2}
                     >
-                      {`${SEAT_WIND_GLYPH[seat]} ${nameForSeat(lobby, seat as Seat)}`}
+                      {labelFor(seat)}
                     </Text>
                   </View>
                 ) : (
@@ -492,7 +506,7 @@ export function DiceCeremony() {
                     style={{ fontSize: 11, fontWeight: '700', color: COLORS.ink3 }}
                     numberOfLines={1}
                   >
-                    {nameForSeat(lobby, seat as Seat)}
+                    {labelFor(seat)}
                   </Text>
                 )}
                 <View style={{ flexDirection: 'row', gap: glass ? 8 : 6, alignItems: 'center' }}>
@@ -559,10 +573,8 @@ export function DiceCeremony() {
             }}
           >
             <Text style={{ fontSize: 13, color: GLASS_DICE.text, fontFamily: GLASS_DICE.font }}>
-              Dealer{' '}
-              <Text style={{ color: GLASS_DICE.gold, fontWeight: '800' }}>
-                {SEAT_WIND_GLYPH[dealer as Seat]} {dealerName}
-              </Text>
+              {m.dealer}{' '}
+              <Text style={{ color: GLASS_DICE.gold, fontWeight: '800' }}>{labelFor(dealer)}</Text>
             </Text>
             {footerInline ? (
               <Text
@@ -580,18 +592,16 @@ export function DiceCeremony() {
                 fontFamily: GLASS_DICE.font,
               }}
             >
-              Tap anywhere to dismiss
+              {m.tapToDismiss}
             </Text>
           </View>
         ) : (
           <>
             <Text style={{ marginTop: 18, fontSize: 13, color: COLORS.ink }}>
-              Dealer: seat <Text style={{ color: COLORS.red, fontWeight: '700' }}>{dealer}</Text> (
-              {dealerName})
+              {m.dealer}{' '}
+              <Text style={{ color: COLORS.red, fontWeight: '700' }}>{labelFor(dealer)}</Text>
             </Text>
-            <Text style={{ marginTop: 6, fontSize: 11, color: COLORS.ink3 }}>
-              Tap anywhere to dismiss
-            </Text>
+            <Text style={{ marginTop: 6, fontSize: 11, color: COLORS.ink3 }}>{m.tapToDismiss}</Text>
           </>
         )}
       </Animated.View>
@@ -611,10 +621,10 @@ function Die({
   /** Glass only: die edge in px (48 default; short viewports pass 40). */
   size?: number | undefined;
 }) {
-  const animsEnabled = useGame((s) => s.settings.animations);
+  const reducedMotion = useReducedMotion();
   const t = useRef(new Animated.Value(0)).current;
   useEffect(() => {
-    if (!animsEnabled) {
+    if (reducedMotion) {
       t.setValue(1);
       return;
     }
@@ -622,7 +632,7 @@ function Die({
       Animated.delay(delay),
       Animated.spring(t, { toValue: 1, friction: 6, tension: 100, useNativeDriver: true }),
     ]).start();
-  }, [delay, t, animsEnabled]);
+  }, [delay, t, reducedMotion]);
   const scale = t.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] });
   const rotate = t.interpolate({ inputRange: [0, 1], outputRange: ['-90deg', '0deg'] });
   // Traditional mahjong dice: the 1 and the 4 are red, the rest ink.

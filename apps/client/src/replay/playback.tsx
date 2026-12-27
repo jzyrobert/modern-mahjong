@@ -1,9 +1,12 @@
 import {
   type Event as EngineEvent,
   type GameState,
+  type ReplayAnalysisContext,
   SEATS,
   type Seat,
+  createReplayAnalysisContext,
   hasMeaningfulClaim,
+  shownSeatsByFrame,
 } from '@mahjong/game-logic';
 import {
   type ReactNode,
@@ -14,6 +17,9 @@ import {
   useMemo,
   useState,
 } from 'react';
+import { useI18n } from '../i18n';
+import { deriveBookmarks } from './bookmarks';
+import { samePosition } from './samePosition';
 import type { ReplayBookmark, ReplayFrame, ReplayHeader, ReplayRecord } from './types';
 
 /**
@@ -44,9 +50,17 @@ export type PlaybackPov = Seat | 'all';
 interface PlaybackContextValue {
   header: ReplayHeader;
   bookmarks: readonly ReplayBookmark[];
+  /** Full recorded frame sequence (for decision / trajectory analysis). */
+  rawFrames: readonly ReplayFrame[];
+  /** Single shared single-pass analysis context cached for the lifetime of `record.frames`. */
+  analysisContext: ReplayAnalysisContext;
+  /** Mapping from visible cursor index -> raw frame index. */
+  visibleSeqs: readonly number[];
   totalFrames: number;
   cursor: number;
   state: GameState;
+  /** Seats whose real hand `state` holds; an online recording hides the others in play. */
+  shownSeats: readonly Seat[];
   events: readonly EngineEvent[];
   isPlaying: boolean;
   speed: 0.5 | 1 | 2 | 4;
@@ -100,8 +114,9 @@ function anyMeaningfulClaimInState(state: GameState): boolean {
  * see. Always keep frame 0. Otherwise keep a frame if any of its
  * events describe a tangible action (draw / discard / gang / win /
  * hand-start / rules / drawn game), a contested claim window, or a
- * claim that landed on a non-pass. Drop empty/`waiting`-only frames
- * and dead claim windows.
+ * claim that landed on a non-pass, or if play moved on unrecorded
+ * during a disconnect. Drop other empty/`waiting`-only frames and dead
+ * claim windows.
  */
 export function computeVisibleSeqs(frames: readonly ReplayFrame[]): readonly number[] {
   if (frames.length === 0) return [];
@@ -114,7 +129,13 @@ export function computeVisibleSeqs(frames: readonly ReplayFrame[]): readonly num
 }
 
 function isVisibleFrame(frame: ReplayFrame, prev: ReplayFrame | undefined): boolean {
-  if (frame.events.length === 0) return false;
+  if (frame.events.length === 0) {
+    return (
+      prev !== undefined &&
+      frame.state.phase !== 'waiting' &&
+      !samePosition(prev.state, frame.state)
+    );
+  }
   for (const e of frame.events) {
     switch (e.t) {
       case 'handStarted':
@@ -159,6 +180,11 @@ export function PlaybackProvider({ record, children, initialCursor }: PlaybackPr
   // Visible-frame projection: index into `record.frames`, in order.
   // `cursor` always indexes into this list (length === totalFrames).
   const visibleSeqs = useMemo(() => computeVisibleSeqs(record.frames), [record.frames]);
+  const shownByFrame = useMemo(() => shownSeatsByFrame(record.frames), [record.frames]);
+  const analysisContext = useMemo(
+    () => createReplayAnalysisContext(record.frames),
+    [record.frames],
+  );
   const totalFrames = visibleSeqs.length;
   const [cursor, setCursor] = useState(() => clampCursor(initialCursor, totalFrames));
   const [isPlaying, setIsPlaying] = useState(false);
@@ -167,12 +193,13 @@ export function PlaybackProvider({ record, children, initialCursor }: PlaybackPr
 
   // Bookmarks remapped onto the visible space so the scrubber pips
   // line up with where the user will actually land when they tap.
+  const { locale } = useI18n();
   const visibleBookmarks = useMemo<readonly ReplayBookmark[]>(() => {
-    return record.bookmarks.map((b) => ({
+    return deriveBookmarks(record.frames, record.header.players, locale).map((b) => ({
       ...b,
       seq: bookmarkVisibleIndex(b.seq, visibleSeqs),
     }));
-  }, [record.bookmarks, visibleSeqs]);
+  }, [record.frames, record.header.players, locale, visibleSeqs]);
 
   const goto = useCallback(
     (idx: number) => {
@@ -189,9 +216,21 @@ export function PlaybackProvider({ record, children, initialCursor }: PlaybackPr
     [totalFrames],
   );
 
-  const play = useCallback(() => setIsPlaying(true), []);
+  const play = useCallback(() => {
+    if (totalFrames <= 1) return;
+    setCursor((c) => (c >= totalFrames - 1 ? 0 : c));
+    setIsPlaying(true);
+  }, [totalFrames]);
   const pause = useCallback(() => setIsPlaying(false), []);
-  const togglePlay = useCallback(() => setIsPlaying((p) => !p), []);
+  const togglePlay = useCallback(() => {
+    if (isPlaying) {
+      setIsPlaying(false);
+      return;
+    }
+    if (totalFrames <= 1) return;
+    setCursor((c) => (c >= totalFrames - 1 ? 0 : c));
+    setIsPlaying(true);
+  }, [isPlaying, totalFrames]);
 
   const jumpPrevBookmark = useCallback(() => {
     const cur = cursor;
@@ -216,7 +255,7 @@ export function PlaybackProvider({ record, children, initialCursor }: PlaybackPr
 
   // Auto-pause when we reach the end.
   useEffect(() => {
-    if (cursor === totalFrames - 1) setIsPlaying(false);
+    if (cursor >= totalFrames - 1) setIsPlaying(false);
   }, [cursor, totalFrames]);
 
   // Auto-advance loop. Uses the wall-clock gap between the two
@@ -254,9 +293,13 @@ export function PlaybackProvider({ record, children, initialCursor }: PlaybackPr
     return {
       header: record.header,
       bookmarks: visibleBookmarks,
+      rawFrames: record.frames,
+      analysisContext,
+      visibleSeqs,
       totalFrames,
       cursor,
       state: frame.state,
+      shownSeats: shownByFrame[rawSeq]!,
       events: filterEvents(frame.events, frame, record.frames[rawSeq - 1]),
       isPlaying,
       speed,
@@ -274,8 +317,10 @@ export function PlaybackProvider({ record, children, initialCursor }: PlaybackPr
   }, [
     record.frames,
     record.header,
+    analysisContext,
     visibleBookmarks,
     visibleSeqs,
+    shownByFrame,
     cursor,
     totalFrames,
     isPlaying,

@@ -1,7 +1,8 @@
 import type { CSSProperties, ReactNode } from 'react';
+import { useI18n } from '../../../i18n';
 import { WALL_LOW_THRESHOLD } from '../../../ui/match/GameStatusBar';
 import { TutorialTarget } from '../../../ui/tutorial/TargetRegistry';
-import { GLASS, glassStyle, labelStyle } from './glass';
+import { GLASS, glassStyle } from './glass';
 
 interface StatusPillProps {
   windGlyph: string;
@@ -61,11 +62,12 @@ export function StatusPill({
   turnTarget = true,
   style,
 }: StatusPillProps) {
+  const { m } = useI18n();
   const low = wallCount <= WALL_LOW_THRESHOLD;
   return (
     <button
       type="button"
-      aria-label="Open players panel"
+      aria-label={m.openPlayersWith(wallCount, isMyTurn)}
       onClick={onPress}
       className="mj-glass-btn"
       style={glassStyle({
@@ -108,8 +110,9 @@ export function StatusPill({
         <>
           <span
             style={{
-              fontWeight: 800,
-              fontSize: 13,
+              fontFamily: GLASS.font,
+              fontWeight: 500,
+              fontSize: 14,
               color: GLASS.text,
               // The pill has 460 px on desktop; 160 truncated most
               // generated names ("Quick…") with 300 px to spare.
@@ -124,35 +127,39 @@ export function StatusPill({
             {name}
           </span>
           <span
-            style={{ width: 1, height: 18, background: 'rgba(255,255,255,0.14)', flexShrink: 0 }}
+            style={{ width: 1, height: 18, background: 'rgba(244,238,225,0.16)', flexShrink: 0 }}
           />
         </>
       )}
       <span
-        aria-label={`${wallCount} tiles remaining in wall`}
+        aria-label={m.tilesInWall(wallCount)}
         style={{
-          ...labelStyle,
-          letterSpacing: 1,
+          fontFamily: GLASS.font,
+          fontSize: compact ? 11 : 12,
+          fontWeight: 600,
+          letterSpacing: 0.2,
           color: low ? '#f0a08e' : GLASS.text2,
           whiteSpace: 'nowrap',
           flexShrink: 0,
         }}
       >
-        {wallCount} left
+        {m.tilesLeft(wallCount)}
       </span>
       {deadCount !== undefined && deadCount > 0 && (!compact || low || deadAlways) ? (
         <span
-          aria-label={`${deadCount} tiles in the dead wall`}
+          aria-label={m.tilesInDeadWall(deadCount)}
           style={{
-            ...labelStyle,
-            letterSpacing: 1,
+            fontFamily: GLASS.font,
+            fontSize: compact ? 11 : 12,
+            fontWeight: 600,
+            letterSpacing: 0.2,
             color: GLASS.gold,
-            opacity: 0.85,
+            opacity: 0.88,
             whiteSpace: 'nowrap',
             flexShrink: 0,
           }}
         >
-          · {deadCount} dead
+          · {m.deadTiles(deadCount)}
         </span>
       ) : null}
       {isMyTurn && showTurn ? (
@@ -171,7 +178,7 @@ export function StatusPill({
             }}
           >
             <span
-              aria-label="Your turn"
+              aria-label={m.yourTurn}
               className="mj-pulse"
               style={{
                 width: 7,
@@ -182,21 +189,23 @@ export function StatusPill({
               }}
             />
             <span
-              aria-label={
-                turnCountdown !== null
-                  ? `${turnCountdown} seconds left in your turn`
-                  : 'No turn timer'
-              }
-              style={{ ...labelStyle, letterSpacing: 1, color: GLASS.gold }}
+              aria-label={turnCountdown !== null ? m.secondsLeft(turnCountdown) : m.noTurnTimer}
+              style={{
+                fontFamily: GLASS.font,
+                fontSize: compact ? 11 : 12,
+                fontWeight: 600,
+                letterSpacing: 0.2,
+                color: GLASS.gold,
+              }}
             >
               {compact
                 ? needsDraw
-                  ? 'Draw'
-                  : 'Discard'
+                  ? m.draw
+                  : m.discard
                 : needsDraw
-                  ? 'Your turn · draw'
-                  : 'Your turn · discard'}
-              {turnCountdown !== null ? ` · ${turnCountdown}s` : ''}
+                  ? m.yourTurnDraw
+                  : m.yourTurnDiscard}
+              {turnCountdown !== null ? ` · ${m.countdown(turnCountdown)}` : ''}
             </span>
           </span>
         </MaybeTarget>

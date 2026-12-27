@@ -1,6 +1,7 @@
 import { Matrix4, PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { describe, expect, test } from 'vitest';
 import type { CameraPreset } from '../core/camera';
+import { portraitDiceBandShort as entryPortraitDiceBandShort } from '../entryHelpers.web';
 import { TILE_D, TILE_H, TILE_W } from '../tiles/geometry';
 import {
   DICE_LESSON_GAP,
@@ -525,6 +526,42 @@ describe('short phones (a phone in a browser)', () => {
     expect(Number.isInteger(mid.trayH)).toBe(true);
     expect(portraitMetrics(Number.NaN)).toEqual(tall);
   });
+  test('bottomInset raises heldBottom, heldHandTopPx, and heldHandFrameFor strictly above the notched-phone action tray', () => {
+    const bottomInset = 34;
+    for (const [w, h] of [
+      [390, 844],
+      [412, 915],
+      [412, 700],
+    ] as const) {
+      const base = portraitMetrics(h);
+      const notched = portraitMetrics(h, bottomInset);
+      expect(notched.trayH).toBe(base.trayH);
+      expect(notched.trayGap).toBe(base.trayGap);
+      expect(notched.rowGap).toBeCloseTo(base.rowGap, 9);
+      expect(notched.tileMax).toBe(base.tileMax);
+      expect(notched.heldBottom).toBe(base.heldBottom + bottomInset);
+
+      // Action tray top edge (measured from viewport top) in Table3DShell:
+      // bottom = 12 + insets.bottom + 44 + trayGap, height = trayH.
+      const trayTopY = h - (12 + bottomInset + 44 + notched.trayGap + notched.trayH);
+      const heldBaselineY = h - notched.heldBottom;
+      expect(heldBaselineY).toBe(trayTopY - notched.trayGap);
+      expect(heldBaselineY).toBeLessThan(trayTopY);
+
+      expect(heldHandTopPx(w, h, bottomInset)).toBeCloseTo(heldHandTopPx(w, h) - bottomInset, 6);
+
+      // Projected baseline of heldHandFrameFor stays strictly above the action tray.
+      const preset = cameraFor(w, h, 47, undefined, bottomInset);
+      const frame = heldHandFrameFor(preset, w, h, undefined, bottomInset);
+      const p = px(preset, w, h);
+      const projectedBaseY = p(...frame.origin).y;
+      expect(projectedBaseY).toBeCloseTo(heldBaselineY, 1);
+      expect(projectedBaseY).toBeLessThan(trayTopY);
+    }
+    // Negative and NaN bottomInset clamp safely to 0.
+    expect(portraitMetrics(915, -10)).toEqual(portraitMetrics(915, 0));
+    expect(portraitMetrics(915, Number.NaN)).toEqual(portraitMetrics(915, 0));
+  });
   test('the camera pitches down instead of shrinking the table: rails flush, no void column', () => {
     for (const [w, h] of [
       [412, 700],
@@ -858,6 +895,12 @@ describe('short-phone opening-dice step', () => {
     // The predicate is the band test the dice card uses for its dense layout.
     const band = heldHandTopPx(412, 915) - (PORTRAIT_STRIP_TOP + PORTRAIT_STRIP_H);
     expect(band).toBeGreaterThanOrEqual(PORTRAIT_DICE_REGULAR_H + 16);
+    // Large topInset / bottomInset shrinks the available band and flips the predicate.
+    expect(portraitDiceBandShort(412, 915, 59, 34)).toBe(true);
+    // entryHelpers.web forwards optional topInset to portraitDiceBandShort.
+    expect(entryPortraitDiceBandShort?.(412, 915)).toBe(false);
+    expect(entryPortraitDiceBandShort?.(412, 915, 60)).toBe(true);
+    expect(entryPortraitDiceBandShort?.(1280, 720, 60)).toBeNull();
   });
   test('the dice card + lesson card pair is centred in the band under the strip', () => {
     const strip = PORTRAIT_STRIP_TOP + PORTRAIT_STRIP_H;

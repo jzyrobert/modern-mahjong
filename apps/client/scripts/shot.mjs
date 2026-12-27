@@ -495,10 +495,12 @@ function judgeBudget(perf, budget, renderer, recipe) {
       pass: false,
       violations: ['__MAHJONG_PERF__ never published — is the 3D scene mounted?'],
     };
-  if (perf.drawCalls > budget.drawCalls)
-    violations.push(`drawCalls ${perf.drawCalls} > ${budget.drawCalls}`);
-  if (perf.triangles > budget.triangles)
-    violations.push(`triangles ${perf.triangles} > ${budget.triangles}`);
+  const drawCalls = perf.peakDrawCalls ?? perf.drawCalls;
+  const triangles = perf.peakTriangles ?? perf.triangles;
+  if (drawCalls > budget.drawCalls)
+    violations.push(`peakDrawCalls ${drawCalls} > ${budget.drawCalls}`);
+  if (triangles > budget.triangles)
+    violations.push(`peakTriangles ${triangles} > ${budget.triangles}`);
   if (perf.programs > budget.programs)
     violations.push(`programs ${perf.programs} > ${budget.programs}`);
   if (perf.textures > budget.textures)
@@ -656,7 +658,7 @@ async function main() {
       results.push(log);
       const flag = log.pass ? 'PASS' : 'FAIL';
       const perf = log.perf
-        ? `calls=${log.perf.drawCalls} tris=${log.perf.triangles} prog=${log.perf.programs} p95=${log.perf.frameMsP95}ms fps=${log.perf.fps}`
+        ? `calls=${log.perf.peakDrawCalls ?? log.perf.drawCalls} tris=${log.perf.peakTriangles ?? log.perf.triangles} prog=${log.perf.programs} p95=${log.perf.frameMsP95}ms fps=${log.perf.fps}`
         : 'perf=n/a';
       console.log(
         `${flag} ${name} [${opts.viewport}/${opts.renderer}] ${perf} errors=${log.consoleErrors.length + log.pageErrors.length}${log.driveError ? ` drive: ${log.driveError}` : ''}${log.budget.violations.length ? ` budget: ${log.budget.violations.join('; ')}` : ''} → ${log.png}`,
@@ -680,6 +682,8 @@ async function main() {
       perf: r.perf && {
         drawCalls: r.perf.drawCalls,
         triangles: r.perf.triangles,
+        peakDrawCalls: r.perf.peakDrawCalls,
+        peakTriangles: r.perf.peakTriangles,
         programs: r.perf.programs,
         frameMsP95: r.perf.frameMsP95,
         fps: r.perf.fps,

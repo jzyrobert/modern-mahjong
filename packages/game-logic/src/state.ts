@@ -10,13 +10,46 @@ export type Phase = 'waiting' | 'dealing' | 'turn' | 'awaitingClaims' | 'resolve
 
 export type { Wind };
 
+export type PayoutMode = 'linear' | 'hk-exponential';
+export type MatchLength = 'endless' | 'east' | 'full';
+
 export interface RuleConfig {
   /** Minimum faan to declare a win. */
   faanMin: 0 | 1 | 3 | 5;
+  /**
+   * Optional maximum faan cap (e.g. 8, 10, or 13 limit). Unset or
+   * `>= FAAN_UNCAPPED` means no cap; read it through `faanCapOf`.
+   */
+  faanMax?: number;
   /** Allow seven-pairs winning shape. */
   allowSevenPairs: boolean;
   /** Allow thirteen-orphans winning shape. */
   allowThirteenOrphans: boolean;
+  /**
+   * Opt-in extended HK yaku patterns (`三暗刻` +2, `一條龍` +2).
+   * Defaults to `false` (unset) so classic rulesets and tutorial scores stay unchanged.
+   */
+  extendedYaku?: boolean;
+  /**
+   * Scoreboard payout formula:
+   *  - `'linear'` (default when unset): winner gains `+faan` directly.
+   *  - `'hk-exponential'`: zero-sum HK exponential table (`2^faan`, capped at
+   *    `faanCapOf(rules) ?? HK_LIMIT_FAAN`) with loser deductions.
+   */
+  payoutMode?: PayoutMode;
+  /**
+   * Under `'hk-exponential'` payout on a discard win (ron): when `true`
+   * (default), the discarder pays the full `2 * base` liability; when `false`,
+   * the discarder pays `2 * base` and the other two non-winners each pay `base`.
+   */
+  discarderPaysAll?: boolean;
+  /**
+   * Multi-hand match length policy:
+   *  - `'endless'` (default when unset): open-ended hands.
+   *  - `'east'`: one wind round (East only).
+   *  - `'full'`: four wind rounds (East → South → West → North).
+   */
+  matchLength?: MatchLength;
   /** Soft per-turn timeout in ms; the server will auto-discard the just-drawn tile if exceeded. */
   turnTimeoutMs: number;
   /** Soft floor — earliest moment a claim window can resolve. Even
@@ -75,6 +108,20 @@ export function soloRulesFrom(base: RuleConfig = DEFAULT_RULES): RuleConfig {
 
 export const FAAN_OPTIONS: readonly RuleConfig['faanMin'][] = [0, 1, 3, 5] as const;
 
+/**
+ * Explicit "No cap" value for `faanMax`. Clearing an optional field cannot
+ * travel over the wire, so the lobby sends the protocol's ceiling instead.
+ */
+export const FAAN_UNCAPPED = 100;
+
+/** Limit-hand faan of the HK exponential payout table when the table sets no cap. */
+export const HK_LIMIT_FAAN = 13;
+
+/** The table's faan cap, or `null` when it plays uncapped. */
+export function faanCapOf(rules: Pick<RuleConfig, 'faanMax'>): number | null {
+  return rules.faanMax === undefined || rules.faanMax >= FAAN_UNCAPPED ? null : rules.faanMax;
+}
+
 export type Claim =
   | { kind: 'pass' }
   | { kind: 'chi'; with: [Tile, Tile] } // the two tiles already in hand that complete the run
@@ -86,13 +133,14 @@ export type DiePair = [number, number];
 
 export interface OpeningRolls {
   /**
-   * One pair of dice per seat that rolled. On the first hand of a session
-   * all four seats roll; on subsequent hands, only the previous winner does.
+   * One pair of dice per seat that rolled: all four seats for the first deal
+   * of a match, the dealer alone on later hands. Recordings from older
+   * versions can hold other seats' rolls.
    */
   dice: Partial<Record<Seat, DiePair>>;
   /** Wall break position (purely decorative in the simplified model). */
   breakPosition: number;
-  /** Whether all four seats rolled (first hand of the session). */
+  /** Whether all four seats rolled (first hand of the match). */
   fullRoll: boolean;
 }
 
@@ -120,18 +168,27 @@ export interface GameState {
   seed: number;
   prevailingWind: Wind;
   dealer: Seat;
+  /**
+   * Seat that served as East dealer at the start of the match/wind cycle.
+   * Set on the first `startHand` and preserved across hands so dealer rotation
+   * wrapping back to `roundStartDealer` advances `prevailingWind` (`E → S → W → N`).
+   */
+  roundStartDealer?: Seat | undefined;
   /** The seat whose turn it is to act (draw or discard, depending on phase). */
   turn: Seat;
   /** Whether the current `turn` seat has already drawn this turn. */
   hasDrawn: boolean;
   /**
    * Whether the current `hasDrawn: true` state was reached via a real
-   * wall/dead-wall draw (vs. via a chi or peng claim, which sets
-   * `hasDrawn: true` so the claimer must discard but where no tile was
-   * actually drawn). Required for `declareWin(selfDraw: true)` —
-   * winning via the chi/peng-claimed tile is not a self-draw and must
-   * not pick up the 自摸 +1 faan bonus. Reset to `false` when the
-   * turn ends (discard) or claim window opens.
+   * wall/dead-wall draw (or the dealer's initial 14-tile hand), vs. via
+   * a chi or peng claim, which sets `hasDrawn: true` so the claimer must
+   * discard but where no tile was actually drawn. Required for
+   * `declareWin(selfDraw: true)` (winning via a chi/peng-claimed tile is
+   * not a self-draw and must not pick up the 自摸 +1 faan bonus) and for
+   * `declareGangConcealed` / `declareGangPromoted` (under HK rules,
+   * claiming chi or peng requires an immediate discard without declaring
+   * a kong first). Reset to `false` when the turn ends (discard) or
+   * claim window opens.
    */
   drewThisTurn: boolean;
   wall: Tile[];
@@ -291,6 +348,11 @@ export function seatWindFor(dealer: Seat, seat: Seat): Wind {
   return WINDS[(seat - dealer + 4) % 4] as Wind;
 }
 
+/** Advance prevailing round wind: E → S → W → N → E. */
+export function nextWind(wind: Wind): Wind {
+  return WINDS[(WINDS.indexOf(wind) + 1) % 4] as Wind;
+}
+
 /**
  * HK dealer rotation: the dealer keeps the seat if they won or the hand
  * was drawn; otherwise rotation advances counter-clockwise. Returns the
@@ -301,4 +363,73 @@ export function nextDealer(state: GameState): Seat {
   if (!r) return state.dealer;
   if (r.kind === 'win' && r.winner !== state.dealer) return nextSeat(state.dealer);
   return state.dealer;
+}
+
+export interface NextRoundInfo {
+  dealer: Seat;
+  prevailingWind: Wind;
+  /** True when the configured `rules.matchLength` (`'east'` or `'full'`) has finished. */
+  matchComplete: boolean;
+}
+
+/**
+ * Compute the dealer, prevailing wind, and match-completion status for the
+ * hand following `state`. When dealer rotation wraps back to `roundStartDealer`
+ * (completing all 4 dealers of the current wind), `prevailingWind` advances
+ * `E → S → W → N → E`.
+ */
+export function nextRoundState(state: GameState): NextRoundInfo {
+  const dealer = nextDealer(state);
+  const rotated = dealer !== state.dealer;
+  const origin: Seat = state.roundStartDealer ?? 0;
+  const wrappedRound = rotated && dealer === origin;
+  const prevailingWind = wrappedRound ? nextWind(state.prevailingWind) : state.prevailingWind;
+  const matchLength = state.rules.matchLength ?? 'endless';
+  // The host can pick 'east' between hands of a later round, once East is already over.
+  const matchComplete =
+    (matchLength === 'east' && (wrappedRound || state.prevailingWind !== 'E')) ||
+    (matchLength === 'full' && wrappedRound && state.prevailingWind === 'N');
+  return { dealer, prevailingWind, matchComplete };
+}
+
+/**
+ * Compute per-seat scoreboard deltas for a completed win under `rules`.
+ * - `'linear'` (default): winner receives `+faan`, others `0`.
+ * - `'hk-exponential'`: zero-sum transfer using
+ *   `base = 2^min(faan, faanCapOf(rules) ?? HK_LIMIT_FAAN)`.
+ *   - self-draw: each opponent pays `-base`, winner gets `+3 * base`.
+ *   - discard win (`discarderPaysAll !== false`): discarder pays `-2 * base`, winner gets `+2 * base`.
+ *   - discard win (`discarderPaysAll === false`): discarder pays `-2 * base`, other two pay `-base`, winner gets `+4 * base`.
+ */
+export function computeHandPayout(
+  win: { winner: Seat; from: Seat; selfDraw: boolean; faan: number },
+  rules: Pick<RuleConfig, 'payoutMode' | 'discarderPaysAll' | 'faanMax'>,
+): Record<Seat, number> {
+  const deltas: Record<Seat, number> = { 0: 0, 1: 0, 2: 0, 3: 0 };
+  const mode = rules.payoutMode ?? 'linear';
+  if (mode === 'linear') {
+    deltas[win.winner] = win.faan;
+    return deltas;
+  }
+  const cap = faanCapOf(rules) ?? HK_LIMIT_FAAN;
+  const effectiveFaan = Math.max(0, Math.min(win.faan, cap));
+  const base = 2 ** effectiveFaan;
+  if (win.selfDraw) {
+    for (const s of SEATS) {
+      deltas[s] = s === win.winner ? 3 * base : -base;
+    }
+    return deltas;
+  }
+  const discarderPaysAll = rules.discarderPaysAll ?? true;
+  if (discarderPaysAll) {
+    deltas[win.winner] = 2 * base;
+    deltas[win.from] = -2 * base;
+    return deltas;
+  }
+  for (const s of SEATS) {
+    if (s === win.winner) deltas[s] = 4 * base;
+    else if (s === win.from) deltas[s] = -2 * base;
+    else deltas[s] = -base;
+  }
+  return deltas;
 }

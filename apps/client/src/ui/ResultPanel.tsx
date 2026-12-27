@@ -1,16 +1,28 @@
 import type { Action, Tile as MTile, Seat } from '@mahjong/game-logic';
-import { nextDealer, sameTile, sortHand, tileId } from '@mahjong/game-logic';
-import { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { nextDealer, sameTile, seatWindFor, tileId } from '@mahjong/game-logic';
+import { isMatchComplete } from '@mahjong/match-session';
+import { type Href, useRouter } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
+import { Platform, Pressable, Text, View } from 'react-native';
+import { useI18n } from '../i18n';
+import { buildRematchAction } from '../net/rematch';
+import { useTransport } from '../net/transport-context';
 import { useRecorder } from '../replay/recorder';
 import { nameForSeat, useGame } from '../state/game';
+import { useTutorial } from '../state/tutorial';
 import { randomSeed } from '../util';
 import { RulePanel } from './RulePanel';
 import { ScoringBreakdownModal } from './ScoringBreakdownModal';
 import { Tile } from './Tile';
 import { GhostButton, PrimaryButton } from './buttons';
+import { buildCalculatorPathFromState } from './calculator/calculatorHelpers';
 import { COLORS } from './colors';
+import { MatchSummaryModal } from './match/MatchSummaryModal';
 import { MeldStrip } from './match/MeldStrip';
+import { webStyle } from './menu/theme';
+import { focusPanel } from './modalFocus';
+import { groupWinningConcealedTiles } from './resultGrouping';
+import { DISMISS_MS } from './timing';
 
 interface ResultPanelProps {
   onAction: (a: Action) => void;
@@ -44,6 +56,9 @@ const GLASS = {
   surface: 'rgba(255,255,255,0.06)',
 } as const;
 
+/** The panel takes focus so that Tab goes on from it. It has nothing to press. */
+const NO_FOCUS_RING = webStyle({ outlineStyle: 'none' });
+
 /**
  * End-of-hand result.
  * Wins show a one-line summary + a "View breakdown" button that opens
@@ -60,24 +75,77 @@ export function ResultPanel({
 }: ResultPanelProps) {
   const state = useGame((s) => s.state);
   const lobby = useGame((s) => s.lobby);
+  const matchSummary = useGame((s) => s.matchSummary);
+  const tutorialActive = useTutorial((s) => s.active !== null);
+  const transport = useTransport();
+  const router = useRouter();
+  const { t, m } = useI18n();
   const [breakdownOpen, setBreakdownOpen] = useState(false);
+  const [summary, setSummary] = useState<'waiting' | 'open' | 'closed'>('waiting');
+  // The standings open by themselves once the winning hand has had its moment.
+  useEffect(() => {
+    setSummary('waiting');
+    if (!matchSummary) return;
+    const timer = setTimeout(() => setSummary((s) => (s === 'waiting' ? 'open' : s)), DISMISS_MS);
+    return () => clearTimeout(timer);
+  }, [matchSummary]);
+  const panelRef = useRef<View>(null);
+  useEffect(() => {
+    if (Platform.OS === 'web' && panelRef.current) {
+      focusPanel(panelRef.current as unknown as HTMLElement);
+    }
+  }, []);
   if (!state || !state.lastResult) return null;
   const r = state.lastResult;
   const dealerForNext = nextDealer(state);
   const glass = theme === 'glass';
-  const startNext = () => onAction({ t: 'startHand', seed: randomSeed(), dealer: dealerForNext });
+  const matchOver = isMatchComplete(state);
+  const rematch = () => {
+    setSummary('closed');
+    transport.send(buildRematchAction(randomSeed()));
+  };
+  const primary = matchOver
+    ? { label: t.podiumRematch, onPress: rematch }
+    : {
+        label: t.startNextHand,
+        onPress: () => onAction({ t: 'startHand', seed: randomSeed(), dealer: dealerForNext }),
+      };
+  const openWinInCalculator =
+    r.kind === 'win' && !tutorialActive
+      ? () => {
+          router.push(buildCalculatorPathFromState(state, r.winner) as Href);
+        }
+      : undefined;
+  const onRematch = isHost ? rematch : undefined;
+
+  /** `null` stands for the player looking at the panel. */
+  const nameOf = (seat: Seat) => (seat === mySeat ? null : nameForSeat(lobby, seat, m.seat));
+  const winnerName = r.kind === 'win' ? nameOf(r.winner) : null;
+  const winnerTitle = winnerName === null ? t.youWin : `${winnerName} ${t.winsSuffix}`;
+  const wonBy =
+    r.kind === 'win'
+      ? m.wonBy(r.faan, { selfDraw: r.selfDraw, from: nameOf(r.from) }, theme)
+      : null;
+
+  const panelProps = {
+    ref: panelRef,
+    ...(Platform.OS === 'web' && {
+      role: 'region' as const,
+      tabIndex: -1 as const,
+      'aria-label': wonBy ? `${winnerTitle} · ${wonBy}` : m.drawnGameWallEmpty,
+    }),
+  };
 
   if (glass) {
-    const winnerName =
-      r.kind === 'win' ? (r.winner === mySeat ? 'You' : nameForSeat(lobby, r.winner)) : '';
-    const fromName =
-      r.kind === 'win' && !r.selfDraw
-        ? r.from === mySeat
-          ? 'you'
-          : nameForSeat(lobby, r.from)
-        : null;
     return (
-      <View style={{ padding: compact ? 10 : 14, gap: compact ? 10 : 12 }}>
+      <View
+        {...panelProps}
+        style={{
+          padding: compact ? 10 : 14,
+          gap: compact ? 10 : 12,
+          ...NO_FOCUS_RING,
+        }}
+      >
         {r.kind === 'win' ? (
           <View style={{ gap: 6 }}>
             <Text
@@ -89,7 +157,7 @@ export function ResultPanel({
                 color: GLASS.gold,
               }}
             >
-              {r.faan} faan · {r.selfDraw ? 'self-draw 自摸' : `ron from ${fromName}`}
+              {wonBy}
             </Text>
             <Text
               style={{
@@ -100,17 +168,29 @@ export function ResultPanel({
                 paddingRight: 72,
               }}
             >
-              {winnerName === 'You' ? 'You win!' : `${winnerName} wins!`}
+              {winnerTitle}
             </Text>
             <WinningHand
               winner={r.winner}
               winningTile={r.tile}
+              selfDraw={r.selfDraw}
               glass
               compact={compact}
               tileWidth={handTileWidth}
             />
             <View style={{ flexDirection: 'row', gap: 8, marginTop: 2, flexWrap: 'wrap' }}>
-              <GlassChip onPress={() => setBreakdownOpen(true)} label="View breakdown" />
+              <GlassChip
+                testID="view-breakdown"
+                onPress={() => setBreakdownOpen(true)}
+                label={t.viewBreakdown}
+              />
+              {openWinInCalculator ? (
+                <GlassChip
+                  testID="open-in-calculator"
+                  onPress={openWinInCalculator}
+                  label={t.openInCalculator}
+                />
+              ) : null}
               {/* Inline, not the card's corner: the gold 和 seal owns that
                   corner in the win veil (round-FB3 feedback: the seal sat
                   on top of the SAVE control). */}
@@ -128,7 +208,7 @@ export function ResultPanel({
                 color: GLASS.text2,
               }}
             >
-              Wall empty
+              {m.wallEmpty}
             </Text>
             <Text
               style={{
@@ -138,7 +218,7 @@ export function ResultPanel({
                 color: GLASS.text,
               }}
             >
-              Drawn game
+              {m.drawnGame}
             </Text>
             <View style={{ flexDirection: 'row', gap: 8, marginTop: 2 }}>
               <SaveReplayButton theme="glass" inline />
@@ -155,20 +235,25 @@ export function ResultPanel({
         />
 
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <GlassCta disabled={!isHost} onPress={startNext} label="Start next hand" />
-          <GlassChip onPress={onLeave} label="Leave match" />
-          <Text
-            style={{
-              fontSize: 11,
-              fontWeight: '800',
-              letterSpacing: 1.5,
-              textTransform: 'uppercase',
-              color: GLASS.text2,
-              marginLeft: 'auto',
-            }}
-          >
-            Next dealer · {dealerForNext === mySeat ? 'you' : nameForSeat(lobby, dealerForNext)}
-          </Text>
+          <GlassCta disabled={!isHost} onPress={primary.onPress} label={primary.label} />
+          {matchSummary ? (
+            <GlassChip onPress={() => setSummary('open')} label={t.matchSummaryTitle} />
+          ) : null}
+          <GlassChip onPress={onLeave} label={t.menuLeaveMatch} />
+          {matchOver ? null : (
+            <Text
+              style={{
+                fontSize: 11,
+                fontWeight: '800',
+                letterSpacing: 1.5,
+                textTransform: 'uppercase',
+                color: GLASS.text2,
+                marginLeft: 'auto',
+              }}
+            >
+              {m.nextDealer(nameOf(dealerForNext), theme)}
+            </Text>
+          )}
         </View>
 
         {r.kind === 'win' ? (
@@ -178,16 +263,24 @@ export function ResultPanel({
             result={r}
             faanMin={state.rules.faanMin}
             theme="glass"
-            winnerLabel={winnerName === 'You' ? 'You win' : `${winnerName} wins`}
-            fromName={fromName ?? undefined}
+            nameOf={nameOf}
           />
         ) : null}
+        <MatchSummaryModal
+          open={summary === 'open'}
+          summary={matchSummary}
+          mySeat={mySeat}
+          onClose={() => setSummary('closed')}
+          onLeave={onLeave}
+          onRematch={onRematch}
+        />
       </View>
     );
   }
 
   return (
     <View
+      {...panelProps}
       style={{
         marginTop: 16,
         padding: 14,
@@ -196,38 +289,47 @@ export function ResultPanel({
         borderWidth: 1,
         borderRadius: 8,
         gap: 10,
+        ...NO_FOCUS_RING,
       }}
     >
       <SaveReplayButton />
       {r.kind === 'win' ? (
         <View style={{ gap: 6 }}>
-          <Text style={{ fontSize: 18, fontWeight: '900', color: COLORS.ink }}>
-            Seat {r.winner} wins!
-          </Text>
-          <Text style={{ fontSize: 13, color: COLORS.ink3 }}>
-            {r.faan} faan ({r.selfDraw ? 'self-draw 自摸' : `from seat ${r.from}`})
-          </Text>
-          <WinningHand winner={r.winner} winningTile={r.tile} />
-          <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
-            <GhostButton onPress={() => setBreakdownOpen(true)}>View breakdown</GhostButton>
+          <Text style={{ fontSize: 18, fontWeight: '900', color: COLORS.ink }}>{winnerTitle}</Text>
+          <Text style={{ fontSize: 13, color: COLORS.ink3 }}>{wonBy}</Text>
+          <WinningHand winner={r.winner} winningTile={r.tile} selfDraw={r.selfDraw} />
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 4, flexWrap: 'wrap' }}>
+            <GhostButton testID="view-breakdown" onPress={() => setBreakdownOpen(true)}>
+              {t.viewBreakdown}
+            </GhostButton>
+            {openWinInCalculator ? (
+              <GhostButton testID="open-in-calculator" onPress={openWinInCalculator}>
+                {t.openInCalculator}
+              </GhostButton>
+            ) : null}
           </View>
         </View>
       ) : (
         <Text style={{ fontSize: 18, fontWeight: '900', color: COLORS.ink }}>
-          Drawn game (wall empty)
+          {m.drawnGameWallEmpty}
         </Text>
       )}
 
       <RulePanel rules={state.rules} isHost={isHost} onAction={onAction} />
 
       <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-        <PrimaryButton disabled={!isHost} onPress={startNext}>
-          Start next hand
+        <PrimaryButton disabled={!isHost} onPress={primary.onPress}>
+          {primary.label}
         </PrimaryButton>
-        <GhostButton onPress={onLeave}>Leave match</GhostButton>
-        <Text style={{ fontSize: 12, color: COLORS.ink3 }}>
-          (seat {mySeat}; next dealer: seat {dealerForNext})
-        </Text>
+        {matchSummary ? (
+          <GhostButton onPress={() => setSummary('open')}>{t.matchSummaryTitle}</GhostButton>
+        ) : null}
+        <GhostButton onPress={onLeave}>{t.menuLeaveMatch}</GhostButton>
+        {matchOver ? null : (
+          <Text style={{ fontSize: 12, color: COLORS.ink3 }}>
+            {m.nextDealer(nameOf(dealerForNext), theme)}
+          </Text>
+        )}
       </View>
 
       {r.kind === 'win' ? (
@@ -236,10 +338,17 @@ export function ResultPanel({
           onClose={() => setBreakdownOpen(false)}
           result={r}
           faanMin={state.rules.faanMin}
-          winnerLabel={r.winner === mySeat ? 'You win' : `${nameForSeat(lobby, r.winner)} wins`}
-          fromName={r.selfDraw ? undefined : r.from === mySeat ? 'you' : nameForSeat(lobby, r.from)}
+          nameOf={nameOf}
         />
       ) : null}
+      <MatchSummaryModal
+        open={summary === 'open'}
+        summary={matchSummary}
+        mySeat={mySeat}
+        onClose={() => setSummary('closed')}
+        onLeave={onLeave}
+        onRematch={onRematch}
+      />
     </View>
   );
 }
@@ -257,26 +366,42 @@ export function ResultPanel({
 function WinningHand({
   winner,
   winningTile,
+  selfDraw,
   glass = false,
   compact = false,
   tileWidth,
 }: {
   winner: Seat;
   winningTile: MTile;
+  selfDraw: boolean;
   glass?: boolean;
   compact?: boolean;
   tileWidth?: number | undefined;
 }) {
   const state = useGame((s) => s.state);
   if (!state) return null;
-  const concealed = sortHand(state.hands[winner]);
   const melds = state.melds[winner];
-  // Compact glass (phone): 14 tiles + 13 gaps + the winning tile's
-  // frame must fit the 356 px card interior at 412 px, so 22 × 30.
+  const clusters = groupWinningConcealedTiles(state.hands[winner], melds, state.rules, {
+    winningTile,
+    selfDraw,
+    seatWind: seatWindFor(state.dealer, winner),
+    prevailingWind: state.prevailingWind,
+  });
+  const groupedTiles = clusters.flatMap((cluster, clusterIdx) =>
+    cluster.tiles.map((tile, tileIdx) => ({
+      tile,
+      groupStart: clusterIdx > 0 && tileIdx === 0,
+    })),
+  );
+  // Keep every tile a direct child of the row (14 children for a full
+  // concealed hand) and separate sets/pair with a tight `marginLeft` on
+  // each group's leading tile so both 360px compact glass and 852×393
+  // paper landscape stay strictly within a single row.
   const tw = tileWidth ?? (glass && compact ? 22 : 26);
   const th =
     tileWidth !== undefined ? Math.round(tileWidth * (36 / 26)) : glass && compact ? 30 : 36;
-  const gap = glass && compact ? 2 : 3;
+  const gap = glass && compact ? 1 : 2;
+  const groupMargin = clusters.length > 5 ? 2 : 3;
   return (
     <View
       // `testID` so the scoring-intro / yaku-gallery regression
@@ -285,13 +410,16 @@ function WinningHand({
       testID="winning-hand"
       style={{ gap: 6, marginTop: 4 }}
     >
-      {melds.length > 0 ? <MeldStrip melds={melds} tileWidth={22} tileHeight={30} /> : null}
+      {melds.length > 0 ? (
+        <MeldStrip melds={melds} tileWidth={22} tileHeight={30} revealConcealed />
+      ) : null}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap, alignItems: 'center' }}>
-        {concealed.map((t) => {
+        {groupedTiles.map(({ tile: t, groupStart }) => {
           // `sameTile` matches by id (suit/rank + copy), so only the
           // exact physical winning tile gets the gold frame even when
           // the winner holds another copy of the same face.
           const isWin = sameTile(t, winningTile);
+          const marginStyle = groupStart ? { marginLeft: groupMargin } : undefined;
           if (isWin) {
             return (
               <View
@@ -303,13 +431,22 @@ function WinningHand({
                   borderColor: glass ? GLASS.gold : '#d4a73a',
                   borderWidth: 1,
                   boxShadow: glass ? '0 0 12px rgba(216,168,90,0.55)' : undefined,
+                  ...(marginStyle ?? {}),
                 }}
               >
                 <Tile tile={t} width={tw} height={th} />
               </View>
             );
           }
-          return <Tile key={tileId(t)} tile={t} width={tw} height={th} />;
+          return (
+            <Tile
+              key={tileId(t)}
+              tile={t}
+              width={tw}
+              height={th}
+              {...(marginStyle ? { style: marginStyle } : {})}
+            />
+          );
         })}
       </View>
     </View>
@@ -340,6 +477,7 @@ function SaveReplayButton({
   /** Glass: sit in the action row as a chip instead of the card's corner. */
   inline?: boolean;
 }) {
+  const { m } = useI18n();
   const glass = theme === 'glass';
   const draftActive = useRecorder((s) => s.draft !== null);
   const savedThisMatch = useRecorder((s) => s.savedThisMatch);
@@ -347,16 +485,24 @@ function SaveReplayButton({
   const discardThisMatch = useRecorder((s) => s.discardThisMatch);
   const replayQuota = useGame((s) => s.settings.replayQuota);
   const autoRecord = useGame((s) => s.settings.autoRecordReplays);
+  const [saveFailed, setSaveFailed] = useState(false);
   if (!draftActive || autoRecord) return null;
   const onPress = () => {
-    if (savedThisMatch) discardThisMatch();
-    else saveExplicit(replayQuota);
+    if (savedThisMatch) {
+      setSaveFailed(false);
+      discardThisMatch();
+    } else {
+      const ok = saveExplicit(replayQuota);
+      setSaveFailed(!ok);
+    }
   };
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={savedThisMatch ? 'Replay saved — tap to discard' : 'Save replay'}
+      accessibilityLabel={
+        saveFailed ? m.storageFullHint : savedThisMatch ? m.replaySavedHint : m.saveReplay
+      }
       style={({ pressed }) => ({
         ...(inline
           ? { minHeight: 44, paddingHorizontal: 16, borderRadius: 12, justifyContent: 'center' }
@@ -379,23 +525,33 @@ function SaveReplayButton({
           : pressed
             ? COLORS.cream
             : 'white',
-        borderColor: glass ? GLASS.borderGold : COLORS.hairline,
+        borderColor: saveFailed ? COLORS.red : glass ? GLASS.borderGold : COLORS.hairline,
         borderWidth: 1,
         flexDirection: 'row',
         alignItems: 'center',
         gap: 5,
       })}
     >
-      {inline ? null : <Text style={{ fontSize: 13 }}>{savedThisMatch ? '✓' : '💾'}</Text>}
+      {inline ? null : (
+        <Text style={{ fontSize: 13 }}>{saveFailed ? '!' : savedThisMatch ? '✓' : '💾'}</Text>
+      )}
       <Text
         style={{
           fontSize: inline ? 13 : 11,
           fontWeight: '800',
-          color: glass ? GLASS.text : COLORS.ink2,
+          color: saveFailed ? (glass ? '#e59a8b' : COLORS.red) : glass ? GLASS.text : COLORS.ink2,
           letterSpacing: inline ? 0.3 : glass ? 1.5 : 0.4,
         }}
       >
-        {inline ? (savedThisMatch ? 'Saved ✓' : 'Save replay') : savedThisMatch ? 'SAVED' : 'SAVE'}
+        {saveFailed
+          ? m.storageFull
+          : inline
+            ? savedThisMatch
+              ? m.replaySaved
+              : m.saveReplay
+            : savedThisMatch
+              ? m.saved
+              : m.save}
       </Text>
     </Pressable>
   );
@@ -438,10 +594,19 @@ function GlassCta({
 }
 
 /** Glass secondary button (translucent fill, gold-tinted hairline). */
-function GlassChip({ label, onPress }: { label: string; onPress: () => void }) {
+function GlassChip({
+  label,
+  onPress,
+  testID,
+}: {
+  label: string;
+  onPress: () => void;
+  testID?: string;
+}) {
   return (
     <Pressable
       onPress={onPress}
+      testID={testID}
       accessibilityRole="button"
       style={({ pressed }) => ({
         minHeight: 44,

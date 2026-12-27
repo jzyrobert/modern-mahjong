@@ -1,10 +1,12 @@
 import { type Tile as MTile, type Seat, tileId } from '@mahjong/game-logic';
 import { useCallback, useEffect, useRef } from 'react';
 import { Animated, Easing, type LayoutChangeEvent, Pressable, Text, View } from 'react-native';
+import { useI18n } from '../../i18n';
 import { useGame } from '../../state/game';
 import { Tile } from '../Tile';
 import { PULSE_TEMPO, usePulse } from '../animations';
 import { TutorialTarget } from '../tutorial/TargetRegistry';
+import { useReducedMotion } from '../tutorial/useReducedMotion';
 import type { Position } from './seatColor';
 import { TILE_BACK_SKINS } from './skins';
 import type { WallSlot } from './wallLayout';
@@ -121,6 +123,7 @@ export function WallEdge({
   enableDrawTestId,
   seatKey,
 }: WallEdgeProps) {
+  const { m } = useI18n();
   const ordered = reverse ? [...slots].reverse() : slots;
   const stackDir = orient === 'row' ? 'column' : 'row';
   // Single subscription per wall so the lid surface tracks the user's
@@ -129,6 +132,7 @@ export function WallEdge({
   // re-subscribe to the store.
   const tileBackId = useGame((s) => s.settings.tileBack);
   const backSurface = TILE_BACK_SKINS[tileBackId].top;
+  const reducedMotion = useReducedMotion();
   return (
     <View style={{ alignItems: 'center', gap: 4 }}>
       <View
@@ -155,6 +159,7 @@ export function WallEdge({
             onPress={slot.isNextDraw ? onDrawNext : undefined}
             enableDrawTestId={enableDrawTestId === true && slot.isNextDraw}
             backSurface={backSurface}
+            reducedMotion={reducedMotion}
           />
         ))}
       </View>
@@ -168,7 +173,7 @@ export function WallEdge({
           }}
         >
           <Text style={{ color: COLORS.countFg, fontSize: 10, fontWeight: '700' }}>
-            {liveCount} left
+            {m.tilesLeft(liveCount)}
           </Text>
         </View>
       ) : null}
@@ -195,6 +200,7 @@ interface SlotCellProps {
    *  Threaded down from `WallEdge` so all 17 cells share a single
    *  store subscription. */
   backSurface: string;
+  reducedMotion: boolean;
 }
 
 function SlotCell({
@@ -207,6 +213,7 @@ function SlotCell({
   onPress,
   enableDrawTestId,
   backSurface,
+  reducedMotion,
 }: SlotCellProps) {
   const isEmpty = slot.tiles === 0;
   const isFull = slot.tiles === 2;
@@ -227,6 +234,11 @@ function SlotCell({
   const halfProgress = useRef(new Animated.Value(isFull ? 0 : 1)).current;
   useEffect(() => {
     if (isEmpty) return;
+    if (reducedMotion) {
+      halfProgress.stopAnimation();
+      halfProgress.setValue(isFull ? 0 : 1);
+      return;
+    }
     // Layout properties (width/height) can't run on the native driver,
     // so the timing runs on JS. Only one stack animates at a time in
     // practice (the next-to-draw stack as a tile is pulled), so the
@@ -238,8 +250,10 @@ function SlotCell({
       useNativeDriver: false,
     });
     anim.start();
-    return () => anim.stop();
-  }, [isFull, isEmpty, halfProgress]);
+    return () => {
+      if (typeof anim?.stop === 'function') anim.stop();
+    };
+  }, [isFull, isEmpty, halfProgress, reducedMotion]);
 
   // Cell reserves the FULL side-face thickness so 1- and 2-tile stacks
   // share an outer baseline — their footprints on the felt are
@@ -410,6 +424,7 @@ function NextDrawSlot({
   enableDrawTestId,
   backSurface,
 }: NextDrawSlotProps) {
+  const { m } = useI18n();
   const setWallSourceContext = useGame((s) => s.setWallSourceContext);
   const lidRef = useRef<View>(null);
   const onLayout = useCallback(
@@ -433,6 +448,9 @@ function NextDrawSlot({
   const pressable = (
     <Pressable
       onPress={onPress}
+      disabled={!onPress}
+      accessibilityRole="button"
+      accessibilityLabel={m.drawNextTile}
       testID={enableDrawTestId ? 'wall-draw-next' : undefined}
       style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1 })}
     >

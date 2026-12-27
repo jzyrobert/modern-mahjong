@@ -1,7 +1,10 @@
 name = "modern-mahjong-server"
 main = "src/index.ts"
-compatibility_date = "2024-12-01"
+compatibility_date = "2025-12-01"
 compatibility_flags = ["nodejs_compat"]
+
+[observability]
+enabled = true
 
 [[durable_objects.bindings]]
 name = "MatchRoom"
@@ -27,3 +30,7 @@ binding = "STATS"
 database_name = "modern-mahjong-stats"
 database_id = "d6023ad8-3156-4dd5-a881-b5fe78d46277"
 migrations_dir = "migrations"
+
+# Daily retention pruning (`scheduled()` in `src/index.ts` -> `pruneOldStats`).
+[triggers]
+crons = ["17 4 * * *"]

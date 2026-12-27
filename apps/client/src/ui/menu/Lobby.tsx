@@ -1,30 +1,58 @@
+import { parseInviteFromLocation } from '@/src/net/invite-url';
+import { fetchLobbySummary, formatLiveActivityLabel } from '@/src/net/lobby-filters';
+import type { QuickMatchFailure } from '@/src/net/quick-match';
+import { fetchRoomPreview, formatRoomPreviewLabel } from '@/src/net/room-preview';
+import { resolveServerHost } from '@/src/net/server-host';
 import { useTransport } from '@/src/net/transport-context';
-import { BOT_LABELS, generateMatchCode } from '@mahjong/protocol';
-import { useRouter } from 'expo-router';
-import { type ReactNode, useEffect, useState } from 'react';
+import { listHeaders } from '@/src/replay/headers';
+import {
+  type LobbyAggregateSummary,
+  type LobbySummary,
+  normalizeMatchCode,
+} from '@mahjong/protocol';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { quickMatchErrorText, useI18n } from '../../i18n';
+import { useTutorialMessages } from '../../i18n/tutorial';
 import { getDisplayName, setDisplayName } from '../../identity';
-import { listHeaders } from '../../replay/storage';
 import { useGame } from '../../state/game';
 import { LESSON_ORDER } from '../../state/tutorial';
 import { BrowseLobbyModal } from '../BrowseLobbyModal';
 import { FullscreenPrompt } from '../FullscreenPrompt';
 import { JoinLanModal } from '../JoinLanModal';
+import { Main } from '../Main';
+import { SettingsPanel } from '../match/SettingsPanel';
+import { PersonalStatsModal } from '../stats/PersonalStatsModal';
+import { useRefusal } from '../useRefusal';
 import { useStableViewportHeight } from '../useStableViewportHeight';
+import { ConfirmLeaveMatchModal, hasActiveMatchToConfirm } from './ConfirmLeaveMatchModal';
 import { HeroBandSlot } from './HeroBandSlot';
-import { LessonGrid, LessonProgress, lessonProgressLabel, useLessonItems } from './LessonPicker';
+import { AppBarTilesButton, LearnMahjongCta, TileReferenceButton } from './LearnCtas';
+import { LessonGrid, LessonProgress, useLessonItems, useLessonProgressLabel } from './LessonPicker';
 import { LobbyBackdrop } from './LobbyBackdrop';
 import { BrandMark, IdentityPill, TitleBlock } from './LobbyHeader';
 import { LobbyPreview } from './LobbyPreview';
 import { GlassButton, GoldButton, MenuTextField, Pill } from './MenuButtons';
-import { MobileLobby, useIsPhoneViewport } from './MobileLobby';
+import { AppBarIconButtons, MobileLobby, useIsPhoneViewport } from './MobileLobby';
 import { Columns, ModeCard } from './ModeCard';
 import { Reveal } from './Reveal';
-import { BotIcon, BoxIcon, GlobeIcon, PlayIcon, TutorialIcon, WifiIcon } from './icons';
+import {
+  BotIcon,
+  BoxIcon,
+  GlobeIcon,
+  PlayIcon,
+  SettingsIcon,
+  TrophyIcon,
+  TutorialIcon,
+  WifiIcon,
+} from './icons';
 import { MENU, TYPE } from './theme';
+import { useConfirmLeaveMatch } from './useConfirmLeaveMatch';
 import { useLanHost } from './useLanHost';
 import { useMenuOccluder } from './useMenuOccluder';
+import { useResumeMatch } from './useResumeMatch';
 
 /**
  * Top-level menu screen (route `/`). Phone-class viewports (either
@@ -47,24 +75,127 @@ export function Lobby() {
 function DesktopLobby() {
   const router = useRouter();
   const transport = useTransport();
+  const { locale, t, m } = useI18n();
   const { width } = useWindowDimensions();
   // Width-latched: a tablet's URL bar retracting mid-scroll must not
   // resize the hero column (and with it the hero canvas).
   const height = useStableViewportHeight();
   const lobby = useGame((s) => s.lobby);
+  const roomNotice = useGame((s) => s.roomNotice);
+  const setRoomNotice = useGame((s) => s.setRoomNotice);
   const lessons = useLessonItems();
   const completedCount = lessons.filter((l) => l.done).length;
+  const lessonProgressLabel = useLessonProgressLabel(completedCount, LESSON_ORDER.length);
+  const { guidedLessons } = useTutorialMessages();
   // Lazy initialiser — `getDisplayName()` reads from preferences.
   const [name, setName] = useState(() => getDisplayName());
   const [code, setCode] = useState('');
+  const [invitedRoom, setInvitedRoom] = useState<string | null>(null);
   const [joinLanOpen, setJoinLanOpen] = useState(false);
   const [browseLobbiesOpen, setBrowseLobbiesOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [statsOpen, setStatsOpen] = useState(false);
+  const [quickMatching, setQuickMatching] = useState(false);
+  const [quickMatchError, setQuickMatchError] = useState<QuickMatchFailure | null>(null);
   const [replayCount, setReplayCount] = useState(0);
+  const [liveSummary, setLiveSummary] = useState<LobbyAggregateSummary | null>(null);
+  const [roomPreview, setRoomPreview] = useState<LobbySummary | null>(null);
+  const lobbyFaanMin = useGame((s) => s.settings.lobbyRulePrefs.faanMin);
+  const inviteHandledRef = useRef(false);
   const { canHostLan, hostStatus, hostError, onHostLan } = useLanHost(transport);
+  const resumeMatch = useResumeMatch();
+  const PlayButton = resumeMatch ? GlassButton : GoldButton;
+
+  const onQuickMatch = async () => {
+    if (quickMatching) return;
+    setQuickMatching(true);
+    setQuickMatchError(null);
+    const res = await transport.quickMatch(lobbyFaanMin);
+    setQuickMatching(false);
+    if (res.ok) {
+      setCode(res.matchCode);
+    } else if (res.errorCode !== 'aborted') {
+      setQuickMatchError(res);
+    }
+  };
+
+  const {
+    confirmLeaveOpen,
+    runOrConfirmLeave,
+    promptLeaveForInvite,
+    stayInCurrentMatch,
+    confirmLeaveAndProceed,
+  } = useConfirmLeaveMatch({
+    setCode,
+    onStartQuickMatch: () => void onQuickMatch(),
+    onStartHostLan: () => void onHostLan(),
+  });
+
+  useFocusEffect(useCallback(() => setReplayCount(listHeaders().length), []));
+
+  useFocusEffect(
+    useCallback(() => {
+      let cancelled = false;
+      void fetchLobbySummary(resolveServerHost()).then((summary) => {
+        if (!cancelled) setLiveSummary(summary);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }, []),
+  );
 
   useEffect(() => {
-    setReplayCount(listHeaders().length);
-  }, []);
+    const normalized = normalizeMatchCode(code);
+    if (!normalized) {
+      setRoomPreview(null);
+      return;
+    }
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    let active = true;
+    const timer = setTimeout(() => {
+      void fetchRoomPreview(resolveServerHost(), normalized, {
+        ...(controller ? { signal: controller.signal } : {}),
+      }).then((res) => {
+        if (!active) return;
+        setRoomPreview(res.status === 'found' ? res.lobby : null);
+      });
+    }, 250);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      controller?.abort();
+    };
+  }, [code]);
+
+  const roomPreviewLabel = roomPreview ? formatRoomPreviewLabel(roomPreview, { t, m }) : null;
+
+  const liveActivityLabel = formatLiveActivityLabel(liveSummary, {
+    open: t.lobbyLiveOpen,
+    playing: t.lobbyLivePlaying,
+    watching: t.lobbyLiveWatching,
+  });
+
+  // Parse ?join=<CODE> or ?spectate=<CODE> on web mount to prefill/open
+  // the online join flow from a shared invite URL.
+  useEffect(() => {
+    if (inviteHandledRef.current || Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const parsed = parseInviteFromLocation(window.location.search, window.location.hash);
+    if (!parsed) return;
+    inviteHandledRef.current = true;
+    setCode(parsed.code);
+    if (parsed.kind === 'spectate') {
+      runOrConfirmLeave({ kind: 'join', code: parsed.code, asSpectator: true });
+    } else {
+      setInvitedRoom(parsed.code);
+      if (
+        parsed.code !== transport.matchCode &&
+        hasActiveMatchToConfirm({ includeSavedSolo: true })
+      ) {
+        promptLeaveForInvite({ code: parsed.code });
+      }
+    }
+  }, [transport, runOrConfirmLeave, promptLeaveForInvite]);
 
   const columns = width >= 960 ? 3 : 2;
   // A landscape phone whose URL bar has retracted (915 × 512) lands
@@ -73,6 +204,8 @@ function DesktopLobby() {
   // scrolled, on the LAN card's copy — host it in this header instead
   // (it claims the root instance while mounted).
   const inlinePrompt = Platform.OS === 'web' && height < 600;
+  // Below this the labels of the header buttons don't fit beside the name.
+  const compactHeader = width < (inlinePrompt ? 960 : 760);
   // Reserve the upper ~38 % for the hero: the title block sits at the
   // top of this band and the fan renders in the measured slot below it
   // (`HeroBandSlot` — the 3D rack is fitted into that slot). Together
@@ -82,14 +215,13 @@ function DesktopLobby() {
 
   const onlineCard = (
     <ModeCard
-      accent
-      title="Online match"
-      subtitle="Play with friends over the internet"
-      icon={<GlobeIcon color={MENU.goldHi} />}
+      title={t.onlineMatch}
+      subtitle={t.onlineSubtitle}
+      icon={<GlobeIcon color={MENU.text} />}
       testID="mode-online"
     >
       <MenuTextField
-        label="Match code"
+        label={t.matchCode}
         value={code}
         onChangeText={(v) => setCode(v.toUpperCase())}
         placeholder="ABCDE"
@@ -99,90 +231,143 @@ function DesktopLobby() {
       />
       <GoldButton
         full
-        onPress={() => code && transport.joinOnline(code)}
+        onPress={() => code && runOrConfirmLeave({ kind: 'join', code })}
         disabled={code.length !== 5}
         occlude
       >
-        Join match
+        {t.joinMatch}
       </GoldButton>
+      {roomPreviewLabel ? (
+        <View
+          testID="invite-room-preview"
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}
+        >
+          <Pill tone="gold">{roomPreviewLabel}</Pill>
+        </View>
+      ) : null}
+      {invitedRoom ? (
+        <Text style={[TYPE.small, { color: MENU.goldHi }]} testID="invite-query-hint">
+          {t.inviteReady(invitedRoom)}
+        </Text>
+      ) : null}
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <GlassButton
           style={{ flex: 1 }}
+          testID="quick-match-button"
+          disabled={quickMatching}
           onPress={() => {
-            const fresh = generateMatchCode();
-            setCode(fresh);
-            transport.joinOnline(fresh);
+            if (!quickMatching) runOrConfirmLeave({ kind: 'quickMatch' });
           }}
         >
-          Create new match
+          {quickMatching ? t.findingMatch : t.quickMatch}
+        </GlassButton>
+        <GlassButton style={{ flex: 1 }} onPress={() => runOrConfirmLeave({ kind: 'create' })}>
+          {t.createNewMatch}
         </GlassButton>
         <GlassButton style={{ flex: 1 }} onPress={() => setBrowseLobbiesOpen(true)}>
-          Browse open lobbies
+          {t.browseOpenLobbies}
         </GlassButton>
       </View>
+      {quickMatchError ? (
+        <Text style={{ fontSize: 12, color: '#e59a8b', fontWeight: '700', lineHeight: 16 }}>
+          {quickMatchErrorText(quickMatchError.errorCode, locale, quickMatchError.status)}
+        </Text>
+      ) : null}
+      {liveActivityLabel ? (
+        <View
+          testID="lobby-live-activity"
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
+        >
+          <Pill tone="gold">{liveActivityLabel}</Pill>
+        </View>
+      ) : null}
       <OnlineConnectionStatus />
     </ModeCard>
   );
 
   const practiceCard = (
     <ModeCard
-      title="Practice vs bots"
-      subtitle="Single device · no connection"
-      icon={<BotIcon color={MENU.text} />}
+      accent
+      title={t.practiceVsBots}
+      subtitle={t.practiceSubtitle}
+      icon={<BotIcon color={MENU.goldHi} />}
       testID="mode-practice"
     >
-      <Text style={TYPE.body}>
-        Three opponents at varying skill. Runs entirely on this device — pick their skill in the
-        lobby.
-      </Text>
+      <Text style={TYPE.body}>{t.practiceIntro}</Text>
       <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
-        <Pill tone="gold">{BOT_LABELS.heuristic}</Pill>
-        <Pill>{BOT_LABELS.simple}</Pill>
-        <Pill>{BOT_LABELS.passive}</Pill>
+        <Pill tone="gold">{m.botName.heuristic}</Pill>
+        <Pill>{m.botName.simple}</Pill>
+        <Pill>{m.botName.passive}</Pill>
       </View>
-      <GoldButton full onPress={transport.joinSolo} occlude>
-        Play vs bots
-      </GoldButton>
+      {resumeMatch ? (
+        <GoldButton full testID="resume-match-button" onPress={resumeMatch} occlude>
+          {t.resumeMatch}
+        </GoldButton>
+      ) : null}
+      <PlayButton full onPress={() => runOrConfirmLeave({ kind: 'solo' })} occlude>
+        {t.playVsBots}
+      </PlayButton>
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <GlassButton
+          style={{ flex: 1 }}
+          testID="daily-puzzle-button"
+          onPress={() => router.push('/puzzle')}
+        >
+          {t.dailyPuzzle}
+        </GlassButton>
+        <GlassButton
+          style={{ flex: 1 }}
+          testID="hand-calculator-button"
+          onPress={() => router.push('/calculator')}
+        >
+          {t.handCalculator}
+        </GlassButton>
+      </View>
     </ModeCard>
   );
 
   const tutorialCard = (
     <ModeCard
-      title="Tutorial"
-      subtitle={lessonProgressLabel(completedCount, LESSON_ORDER.length)}
+      title={t.tutorial}
+      subtitle={lessonProgressLabel}
       icon={<TutorialIcon color={MENU.text} />}
       style={GROW}
       testID="mode-tutorial"
     >
-      <LessonProgress done={completedCount} total={LESSON_ORDER.length} />
-      <LessonGrid items={lessons} onStart={(id) => transport.joinSoloTutorial(id)} columns={2} />
+      <LearnMahjongCta />
+      <View style={{ gap: 8, marginTop: 2 }}>
+        <Text style={TYPE.label}>{guidedLessons}</Text>
+        <LessonProgress done={completedCount} total={LESSON_ORDER.length} />
+        <LessonGrid
+          items={lessons}
+          onStart={(id) => runOrConfirmLeave({ kind: 'tutorial', lessonId: id })}
+          columns={2}
+        />
+      </View>
     </ModeCard>
   );
 
   const lanCard = (
     <ModeCard
       quiet
-      title="LAN / offline"
-      subtitle="Same-Wi-Fi matches"
+      title={t.lanOffline}
+      subtitle={t.lanSubtitle}
       icon={<WifiIcon color={MENU.text} />}
       style={columns === 3 ? GROW : undefined}
       testID="mode-lan"
     >
-      <Text style={TYPE.body}>
-        {canHostLan
-          ? 'Four-player matches over local Wi-Fi. Host shares the URL; guests paste it into any browser on the same network.'
-          : 'Paste the host’s URL to join a match on your Wi-Fi. Hosting needs the Android app.'}
-      </Text>
-      <InlineHint icon={<BoxIcon color={MENU.text2} />}>
-        Works offline. No accounts. No data leaves your network.
-      </InlineHint>
+      <Text style={TYPE.body}>{canHostLan ? t.lanIntro : t.lanIntroGuest}</Text>
+      <InlineHint icon={<BoxIcon color={MENU.text2} />}>{t.lanOfflineHint}</InlineHint>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {canHostLan ? (
-          <GoldButton onPress={onHostLan} disabled={hostStatus === 'starting'}>
-            {hostStatus === 'starting' ? 'Starting host…' : 'Host LAN match'}
+          <GoldButton
+            onPress={() => runOrConfirmLeave({ kind: 'hostLan' })}
+            disabled={hostStatus === 'starting'}
+          >
+            {hostStatus === 'starting' ? t.startingHost : t.hostLanMatch}
           </GoldButton>
         ) : null}
-        <GlassButton onPress={() => setJoinLanOpen(true)}>Join LAN match</GlassButton>
+        <GlassButton onPress={() => setJoinLanOpen(true)}>{t.joinLanMatch}</GlassButton>
       </View>
       {hostError ? (
         <Text style={{ fontSize: 12, color: '#e59a8b', fontWeight: '700', lineHeight: 16 }}>
@@ -195,18 +380,14 @@ function DesktopLobby() {
   const replaysCard = (
     <ModeCard
       quiet
-      title="Replays"
-      subtitle="Watch saved matches with the scrubber"
+      title={t.replays}
+      subtitle={t.replaysSubtitle}
       icon={<PlayIcon color={MENU.text} />}
       style={GROW}
       testID="mode-replays"
     >
-      <Text style={TYPE.body}>
-        {replayCount > 0
-          ? `${replayCount} saved replay${replayCount === 1 ? '' : 's'}. Step through any past hand and see every player's tiles.`
-          : 'No replays yet. Hit "Save this match" from the in-match menu, or flip on auto-record.'}
-      </Text>
-      <GlassButton onPress={() => router.push('/replays')}>Open library</GlassButton>
+      <Text style={TYPE.body}>{t.savedReplays(replayCount)}</Text>
+      <GlassButton onPress={() => router.push('/replays')}>{t.openLibrary}</GlassButton>
     </ModeCard>
   );
 
@@ -220,19 +401,19 @@ function DesktopLobby() {
     columns === 3
       ? [
           [
-            <Reveal key="online" index={0}>
-              {onlineCard}
-            </Reveal>,
-            <Reveal key="replays" index={1} style={GROW}>
-              {replaysCard}
-            </Reveal>,
-          ],
-          [
             <Reveal key="practice" index={0}>
               {practiceCard}
             </Reveal>,
             <Reveal key="lan" index={1} style={GROW}>
               {lanCard}
+            </Reveal>,
+          ],
+          [
+            <Reveal key="online" index={0}>
+              {onlineCard}
+            </Reveal>,
+            <Reveal key="replays" index={1} style={GROW}>
+              {replaysCard}
             </Reveal>,
           ],
           [
@@ -243,16 +424,16 @@ function DesktopLobby() {
         ]
       : [
           [
-            <Reveal key="online" index={0}>
-              {onlineCard}
+            <Reveal key="practice" index={0}>
+              {practiceCard}
             </Reveal>,
             <Reveal key="tutorial" index={1} style={GROW}>
               {tutorialCard}
             </Reveal>,
           ],
           [
-            <Reveal key="practice" index={0}>
-              {practiceCard}
+            <Reveal key="online" index={0}>
+              {onlineCard}
             </Reveal>,
             <Reveal key="lan" index={1}>
               {lanCard}
@@ -266,7 +447,7 @@ function DesktopLobby() {
   return (
     <View style={{ flex: 1, backgroundColor: MENU.void0 }}>
       <LobbyBackdrop />
-      <SafeAreaView style={{ flex: 1, backgroundColor: 'transparent' }} edges={['top', 'bottom']}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: 'transparent' }}>
         <ScrollView
           style={{ flex: 1, backgroundColor: 'transparent' }}
           contentContainerStyle={{ paddingBottom: 24 }}
@@ -289,16 +470,69 @@ function DesktopLobby() {
                 gap: 12,
               }}
             >
-              <BrandMark size={26} />
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minWidth: 0 }}>
+              {compactHeader ? null : <BrandMark size={26} />}
+              <View
+                testID="lobby-header"
+                style={{
+                  flex: 1,
+                  flexDirection: 'row',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'flex-end',
+                  gap: 10,
+                }}
+              >
                 {inlinePrompt ? <FullscreenPrompt inline /> : null}
-                <IdentityPill
-                  name={name}
-                  onChangeName={(v) => {
-                    setName(v);
-                    setDisplayName(v);
-                  }}
-                />
+                {compactHeader ? (
+                  <>
+                    <AppBarTilesButton />
+                    <AppBarIconButtons
+                      onOpenStats={() => setStatsOpen(true)}
+                      onOpenSettings={() => setSettingsOpen(true)}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <TileReferenceButton />
+                    <GlassButton
+                      size="md"
+                      testID="lobby-stats-button"
+                      accessibilityLabel={t.personalStatsTitle}
+                      icon={<TrophyIcon size={15} color={MENU.goldHi} />}
+                      onPress={() => setStatsOpen(true)}
+                      style={{ paddingHorizontal: 12 }}
+                    >
+                      {t.stats}
+                    </GlassButton>
+                    <GlassButton
+                      size="md"
+                      testID="lobby-settings-button"
+                      accessibilityLabel={t.settings}
+                      icon={<SettingsIcon size={15} color={MENU.text2} />}
+                      onPress={() => setSettingsOpen(true)}
+                      style={{ paddingHorizontal: 12 }}
+                    >
+                      {t.settings}
+                    </GlassButton>
+                  </>
+                )}
+                <View
+                  style={
+                    compactHeader
+                      ? { flexDirection: 'row', flexGrow: 1, flexBasis: 180, maxWidth: 280 }
+                      : null
+                  }
+                >
+                  <IdentityPill
+                    compact={compactHeader}
+                    grow={compactHeader}
+                    name={name}
+                    onChangeName={(v) => {
+                      setName(v);
+                      setDisplayName(v);
+                    }}
+                  />
+                </View>
               </View>
             </View>
             <View style={{ alignItems: 'center', marginTop: 26 }}>
@@ -307,15 +541,57 @@ function DesktopLobby() {
             <HeroBandSlot style={{ flex: 1, minHeight: 120 }} />
           </View>
 
-          <Columns columns={stacks} gap={14} />
+          <Main>
+            {roomNotice ? (
+              <View
+                testID="room-notice-banner"
+                style={{
+                  maxWidth: 1120,
+                  width: '100%',
+                  alignSelf: 'center',
+                  paddingHorizontal: 24,
+                  marginBottom: 12,
+                }}
+              >
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 12,
+                    paddingHorizontal: 14,
+                    paddingVertical: 10,
+                    borderRadius: 12,
+                    backgroundColor: MENU.redTint,
+                    borderWidth: 1,
+                    borderColor: MENU.redEdge,
+                  }}
+                >
+                  <Text style={{ fontSize: 13, fontWeight: '700', color: MENU.text, flex: 1 }}>
+                    {roomNotice}
+                  </Text>
+                  <GlassButton size="sm" onPress={() => setRoomNotice(null)}>
+                    {t.dismiss}
+                  </GlassButton>
+                </View>
+              </View>
+            ) : null}
 
-          {lobby ? (
-            <View
-              style={{ maxWidth: 1120, width: '100%', alignSelf: 'center', paddingHorizontal: 24 }}
-            >
-              <LobbyPreview lobby={lobby} matchCode={null} />
-            </View>
-          ) : null}
+            <Columns columns={stacks} gap={14} />
+
+            {lobby ? (
+              <View
+                style={{
+                  maxWidth: 1120,
+                  width: '100%',
+                  alignSelf: 'center',
+                  paddingHorizontal: 24,
+                }}
+              >
+                <LobbyPreview lobby={lobby} matchCode={null} />
+              </View>
+            ) : null}
+          </Main>
           <Footer inline={inlineFooter} />
         </ScrollView>
         <JoinLanModal
@@ -323,15 +599,27 @@ function DesktopLobby() {
           onClose={() => setJoinLanOpen(false)}
           onJoin={(hostUrl, matchCode) => {
             setJoinLanOpen(false);
-            transport.joinLan(hostUrl, matchCode);
+            runOrConfirmLeave({ kind: 'lan', hostUrl, code: matchCode });
           }}
         />
         <BrowseLobbyModal
           open={browseLobbiesOpen}
           onClose={() => setBrowseLobbiesOpen(false)}
           onJoin={(matchCode, opts) => {
-            transport.joinOnline(matchCode, opts);
+            setBrowseLobbiesOpen(false);
+            runOrConfirmLeave({
+              kind: 'join',
+              code: matchCode,
+              ...(opts?.asSpectator ? { asSpectator: true } : {}),
+            });
           }}
+        />
+        <SettingsPanel open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+        <PersonalStatsModal open={statsOpen} onClose={() => setStatsOpen(false)} />
+        <ConfirmLeaveMatchModal
+          open={confirmLeaveOpen}
+          onStay={stayInCurrentMatch}
+          onConfirm={confirmLeaveAndProceed}
         />
       </SafeAreaView>
     </View>
@@ -341,8 +629,7 @@ function DesktopLobby() {
 /** Grow-to-fill style for the last card of a desktop column. */
 const GROW = { flex: 1 } as const;
 
-const CREDIT_SOUND = 'Sound by みんなの創作支援サイトＴスタ';
-const CREDIT_ASSETS = 'Procedural tiles & felt · CC0 assets only · open source';
+const SOUND_SITE = 'みんなの創作支援サイトＴスタ';
 
 /** Credit lines under the cards — sound licence + the CC0 asset policy.
  *  Registers as a `solid` occluder so no drift tile crosses the copy. */
@@ -351,6 +638,7 @@ export function Footer({
   align = 'center',
   inline = false,
 }: { compact?: boolean; align?: 'center' | 'left' | 'right'; inline?: boolean }) {
+  const { t } = useI18n();
   const items = align === 'center' ? 'center' : align === 'left' ? 'flex-start' : 'flex-end';
   const occluder = useMenuOccluder('solid');
   return (
@@ -367,12 +655,12 @@ export function Footer({
     >
       {inline ? (
         <Text style={[TYPE.small, { textAlign: align }]}>
-          {CREDIT_SOUND} · {CREDIT_ASSETS}
+          {t.soundCredit(SOUND_SITE)} · {t.assetCredit}
         </Text>
       ) : (
         <>
-          <Text style={[TYPE.small, { textAlign: align }]}>{CREDIT_SOUND}</Text>
-          <Text style={[TYPE.small, { textAlign: align }]}>{CREDIT_ASSETS}</Text>
+          <Text style={[TYPE.small, { textAlign: align }]}>{t.soundCredit(SOUND_SITE)}</Text>
+          <Text style={[TYPE.small, { textAlign: align }]}>{t.assetCredit}</Text>
         </>
       )}
     </View>
@@ -381,36 +669,73 @@ export function Footer({
 
 /**
  * Inline status line under the Online match buttons: "Connecting…"
- * while the WebSocket opens, and a "Couldn't reach server" hint once it
- * closes without delivering a state.
+ * while the WebSocket opens, the server's reason when it turns the join
+ * down, and a "Couldn't reach server" hint once the socket closes without
+ * delivering a state.
  */
 export function OnlineConnectionStatus({ compact = false }: { compact?: boolean }) {
   const transport = useTransport();
+  const refusal = useRefusal();
+  const { t } = useI18n();
   const state = useGame((s) => s.state);
+  if (refusal) {
+    return (
+      <View
+        testID="join-refused"
+        accessibilityRole="alert"
+        style={{
+          gap: 6,
+          backgroundColor: 'rgba(216,168,90,0.14)',
+          borderColor: MENU.goldEdge,
+          borderWidth: 1,
+          borderRadius: 10,
+          padding: 10,
+        }}
+      >
+        <Text style={{ fontSize: compact ? 11 : 12, color: MENU.goldHi, fontWeight: '800' }}>
+          {refusal.message}
+        </Text>
+        {refusal.action ? (
+          <View style={{ flexDirection: 'row' }}>
+            <GlassButton size="sm" onPress={refusal.action.onPress}>
+              {refusal.action.label}
+            </GlassButton>
+          </View>
+        ) : null}
+      </View>
+    );
+  }
   if (transport.status === 'idle' || state) return null;
   if (transport.status === 'connecting') {
     return (
       <Text style={[TYPE.small, { color: MENU.text2 }]}>
-        Connecting to {transport.resolvedHost}…
+        {t.connectingTo} {transport.resolvedHost}…
       </Text>
     );
   }
   if (transport.status === 'closed') {
+    const isDev = typeof __DEV__ !== 'undefined' && __DEV__;
     return (
       <View style={{ gap: 2 }}>
         <Text style={{ fontSize: compact ? 11 : 12, color: '#e59a8b', fontWeight: '800' }}>
-          Couldn't reach the match server.
+          {t.serverUnreachable}
         </Text>
         <Text style={TYPE.small}>
-          Tried {transport.resolvedHost || '(no host)'}.{' '}
-          {compact ? null : (
+          {isDev ? (
             <>
-              Make sure{' '}
-              <Text style={[TYPE.mono, { color: MENU.text2 }]}>
-                pnpm --filter @mahjong/server dev
-              </Text>{' '}
-              is running, or set EXPO_PUBLIC_SERVER_URL.
+              Tried {transport.resolvedHost || '(no host)'}.{' '}
+              {compact ? null : (
+                <>
+                  Make sure{' '}
+                  <Text style={[TYPE.mono, { color: MENU.text2 }]}>
+                    pnpm --filter @mahjong/server dev
+                  </Text>{' '}
+                  is running, or set EXPO_PUBLIC_SERVER_URL.
+                </>
+              )}
             </>
+          ) : (
+            t.serverUnreachableHint
           )}
         </Text>
       </View>

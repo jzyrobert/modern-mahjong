@@ -1,8 +1,9 @@
 name: deploy
 
 on:
-  push:
-    branches: [main]
+  # The `deploy` job in ci.yml calls this once a commit on main has passed.
+  workflow_call:
+  # Deploys the chosen branch without waiting for CI.
   workflow_dispatch:
 
 # Don't interrupt an in-flight deploy — wait for it to finish before queuing the next.
@@ -15,7 +16,20 @@ jobs:
     runs-on: ubuntu-latest
     environment: cloudflare
     steps:
-      - uses: actions/checkout@v4
+      # Re-running an older commit's CI run reaches this workflow too.
+      - &refuse-rollback
+        name: Refuse to replace a newer commit
+        if: github.event_name == 'push' && github.run_attempt > 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$tip" != "$GITHUB_SHA" ]; then
+            echo "::error::main has moved on to $tip. Its own ci run deploys it; to deploy main right now, run the deploy workflow by hand."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v7
       # Wrangler bundles the worker entry by walking workspace imports
       # (`@mahjong/game-logic`, `@mahjong/protocol`, `@mahjong/bots`), so
       # the workspace symlinks must exist before `wrangler deploy` runs.
@@ -23,7 +37,7 @@ jobs:
       - uses: ./.github/actions/setup
 
       - name: Deploy Worker (partyserver / Durable Objects)
-        uses: cloudflare/wrangler-action@v3
+        uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -36,7 +50,8 @@ jobs:
     needs: deploy-server
     environment: cloudflare
     steps:
-      - uses: actions/checkout@v4
+      - *refuse-rollback
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
 
       # Surface the silent-fallback footgun: EXPO_PUBLIC_SERVER_URL not
@@ -87,7 +102,7 @@ jobs:
       # workflow_dispatch — sidesteps the detection bug entirely; the
       # SHA is what the Pages dashboard links back to GitHub with anyway.
       - name: Deploy Pages
-        uses: cloudflare/wrangler-action@v3
+        uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

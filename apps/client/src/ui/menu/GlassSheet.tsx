@@ -1,6 +1,10 @@
 import type { ReactNode } from 'react';
 import { Pressable, Modal as RNModal, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useI18n } from '../../i18n';
+import { DialogCard, DialogScrim } from '../DialogScrim';
+import { useReducedMotion } from '../tutorial/useReducedMotion';
+import { useDismissLayer } from '../useDismissLayer';
 import { MENU, glass } from './theme';
 
 interface GlassSheetProps {
@@ -15,8 +19,8 @@ interface GlassSheetProps {
 /**
  * Dark-glass dialog for the menu + replay surfaces (the shared
  * `ui/Modal` stays cream for the match). Same contract: scrim tap and
- * the × button (accessibilityLabel "Close") dismiss; Android back
- * dismisses via `onRequestClose`.
+ * the × button (accessibilityLabel "Close") dismiss, as do Android back
+ * and Escape on web (`useDismissLayer`).
  */
 export function GlassSheet({
   open,
@@ -26,29 +30,35 @@ export function GlassSheet({
   maxWidth = 480,
   placement = 'center',
 }: GlassSheetProps) {
+  const { m } = useI18n();
+  const reducedMotion = useReducedMotion();
   const isBottom = placement === 'bottom';
   const insets = useSafeAreaInsets();
+  const onRequestClose = useDismissLayer(open, onClose);
   return (
     <RNModal
+      aria-label={title}
       visible={open}
       transparent
-      animationType={isBottom ? 'slide' : 'fade'}
-      onRequestClose={onClose}
+      animationType={reducedMotion ? 'none' : isBottom ? 'slide' : 'fade'}
+      onRequestClose={onRequestClose}
       statusBarTranslucent
       navigationBarTranslucent
     >
-      <Pressable
+      <DialogScrim
         style={{
           flex: 1,
           backgroundColor: 'rgba(4,8,6,0.6)',
           justifyContent: isBottom ? 'flex-end' : 'center',
           alignItems: 'center',
-          padding: isBottom ? 0 : 20,
+          paddingTop: isBottom ? insets.top : Math.max(20, insets.top),
+          paddingRight: isBottom ? insets.right : Math.max(20, insets.right),
+          paddingBottom: isBottom ? 0 : Math.max(20, insets.bottom),
+          paddingLeft: isBottom ? insets.left : Math.max(20, insets.left),
         }}
         onPress={onClose}
       >
-        <Pressable
-          onPress={() => {}}
+        <DialogCard
           style={{
             ...glass({ radius: 20 }),
             backgroundColor: MENU.glassSolid,
@@ -76,7 +86,7 @@ export function GlassSheet({
             <Pressable
               onPress={onClose}
               accessibilityRole="button"
-              accessibilityLabel="Close"
+              accessibilityLabel={m.close}
               style={({ pressed }) => ({
                 width: 32,
                 height: 32,
@@ -95,8 +105,8 @@ export function GlassSheet({
           </View>
           {children}
           {isBottom && insets.bottom > 0 ? <View style={{ height: insets.bottom }} /> : null}
-        </Pressable>
-      </Pressable>
+        </DialogCard>
+      </DialogScrim>
     </RNModal>
   );
 }

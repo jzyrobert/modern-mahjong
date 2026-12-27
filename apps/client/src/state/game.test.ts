@@ -1,7 +1,23 @@
-import type { Event as EngineEvent, OpeningRolls, Tile } from '@mahjong/game-logic';
-import { tileId } from '@mahjong/game-logic';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { loadSettings, useGame } from './game';
+import type {
+  Event as EngineEvent,
+  GameState,
+  OpeningRolls,
+  RuleConfig,
+  Seat,
+  Tile,
+} from '@mahjong/game-logic';
+import { DEFAULT_RULES, emptyState, tileId } from '@mahjong/game-logic';
+import type { MatchSummary } from '@mahjong/protocol';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  type LobbyState,
+  defaultTerminologyForLocale,
+  isActiveMatchState,
+  loadSettings,
+  nameForSeat,
+  seatLabel,
+  useGame,
+} from './game';
 
 // Re-derivation of LOG_CAPACITY from the module under test — kept
 // here so the tests double-check the value rather than coupling to a
@@ -46,6 +62,18 @@ beforeEach(() => {
     drawnTileId: null,
     manualOrder: [],
     you: null,
+  });
+});
+
+describe('nameForSeat', () => {
+  it('names a seat nobody sits in with the label of the language', () => {
+    const label = (seat: number) => `座位 ${seat}`;
+    const lobby = { players: [{ seat: 1, displayName: 'Amy' }] } as unknown as LobbyState;
+    expect([1, 2].map((seat) => nameForSeat(lobby, seat as Seat, label))).toEqual([
+      'Amy',
+      '座位 2',
+    ]);
+    expect(nameForSeat(null, 3, label)).toBe('座位 3');
   });
 });
 
@@ -313,6 +341,60 @@ describe('useGame.flashDrawAnimation', () => {
   });
 });
 
+describe('useGame.setState and the final standings', () => {
+  const SUMMARY: MatchSummary = {
+    matchLength: 'east',
+    totalHands: 4,
+    draws: 0,
+    windsCompleted: 1,
+    standings: [],
+  };
+
+  /** The dealer of the last East hand just lost, which ends an East match. */
+  function lastEastHand(rules: Partial<RuleConfig> = {}): GameState {
+    return {
+      ...emptyState({ ...DEFAULT_RULES, matchLength: 'east', ...rules }),
+      phase: 'resolved',
+      dealer: 3,
+      roundStartDealer: 0,
+      lastResult: {
+        kind: 'win',
+        winner: 1,
+        from: 3,
+        tile: TILE_1M,
+        selfDraw: false,
+        faan: 3,
+        breakdown: [],
+      },
+    };
+  }
+
+  beforeEach(() => {
+    useGame.getState().reset();
+    useGame.getState().setState(lastEastHand(), 1, SUMMARY);
+  });
+
+  it('keeps them while the match stays over', () => {
+    useGame.getState().setState(lastEastHand({ faanMin: 1 }));
+    expect(useGame.getState().matchSummary).toEqual(SUMMARY);
+  });
+
+  it('drops them when a rematch deals its first hand', () => {
+    useGame.getState().setState({ ...emptyState(lastEastHand().rules), phase: 'turn' });
+    expect(useGame.getState().matchSummary).toBeNull();
+  });
+
+  it('drops them for a player who returns between two hands of the rematch', () => {
+    useGame.getState().setState({ ...lastEastHand(), dealer: 0 }, 1);
+    expect(useGame.getState().matchSummary).toBeNull();
+  });
+
+  it('drops them when the host makes the match longer', () => {
+    useGame.getState().setState(lastEastHand({ matchLength: 'full' }));
+    expect(useGame.getState().matchSummary).toBeNull();
+  });
+});
+
 describe('useGame.discardSortMode', () => {
   beforeEach(() => {
     useGame.setState({ discardSortMode: 'order' });
@@ -373,7 +455,41 @@ describe('loadSettings (persisted-shape migration)', () => {
   it('returns DEFAULT_SETTINGS when no value is persisted', () => {
     const s = loadSettings();
     expect(s.lobbyRulePrefs).toEqual({ faanMin: 0, turnTimeoutMs: 0 });
-    expect(s.felt).toBe('sage');
+    expect(s.felt).toBe('jade');
+    expect(s.tileBack).toBe('mint');
+  });
+
+  it('defaults classic renderer and non-web environments to sage/blue when skins are omitted, while preserving explicit overrides', () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ renderer: 'classic' }));
+    const classic = loadSettings();
+    expect(classic.felt).toBe('sage');
+    expect(classic.tileBack).toBe('blue');
+
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ renderer: 'classic', felt: 'jade', tileBack: 'mint' }),
+    );
+    const classicExplicit = loadSettings();
+    expect(classicExplicit.felt).toBe('jade');
+    expect(classicExplicit.tileBack).toBe('mint');
+
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ renderer: '3d', felt: 'sage', tileBack: 'blue' }),
+    );
+    const explicit = loadSettings();
+    expect(explicit.felt).toBe('sage');
+    expect(explicit.tileBack).toBe('blue');
+
+    localStorage.removeItem(STORAGE_KEY);
+    vi.stubGlobal('document', undefined);
+    try {
+      const nativeFresh = loadSettings();
+      expect(nativeFresh.felt).toBe('sage');
+      expect(nativeFresh.tileBack).toBe('blue');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('backfills lobbyRulePrefs when the persisted shape is pre-#372 (key absent)', () => {
@@ -445,17 +561,32 @@ describe('loadSettings (persisted-shape migration)', () => {
     expect(s.lobbyRulePrefs).toEqual({ faanMin: 1, turnTimeoutMs: 0 });
   });
 
+  it('falls back to default locale when persisted locale is corrupted or invalid', () => {
+    for (const bogus of ['fr-FR', '', 42, null, '__proto__', 'toString', ['en']]) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ locale: bogus, sound: false }));
+      const s = loadSettings();
+      expect(s.locale).toBe('en');
+      expect(s.terminology).toBe('mandarin');
+      expect(s.sound).toBe(false);
+    }
+  });
+
   it('falls back to DEFAULT_SETTINGS on JSON parse error', () => {
     localStorage.setItem(STORAGE_KEY, '}{ not json');
     const s = loadSettings();
     expect(s).toEqual({
       renderer: 'auto',
       quality: 'auto',
-      felt: 'sage',
-      tileBack: 'blue',
+      felt: 'jade',
+      tileBack: 'mint',
       animations: true,
       sound: true,
       discardHint: false,
+      practiceHints: false,
+      confirmDiscard: false,
+      tileAssist: false,
+      locale: 'en',
+      terminology: 'mandarin',
       botSkills: ['heuristic', 'simple', 'passive'],
       autoRecordReplays: false,
       replayQuota: 50,
@@ -463,5 +594,187 @@ describe('loadSettings (persisted-shape migration)', () => {
       lobbyRulePrefs: { faanMin: 0, turnTimeoutMs: 0 },
       lobbyAccordionOpen: ['bots'],
     });
+  });
+});
+
+describe('zh-HK default Cantonese claim terminology', () => {
+  const STORAGE_KEY = 'mj.settings.v1';
+
+  beforeEach(() => {
+    if (typeof localStorage !== 'undefined') localStorage.removeItem(STORAGE_KEY);
+    useGame.getState().setSettings({
+      locale: 'en',
+      terminology: 'mandarin',
+      terminologyOverridden: false,
+    });
+  });
+
+  afterEach(() => {
+    if (typeof localStorage !== 'undefined') localStorage.removeItem(STORAGE_KEY);
+    useGame.getState().setSettings({
+      locale: 'en',
+      terminology: 'mandarin',
+      terminologyOverridden: false,
+    });
+  });
+
+  it('maps zh-HK to cantonese and en/zh-Hans to mandarin by default', () => {
+    expect(defaultTerminologyForLocale('zh-HK')).toBe('cantonese');
+    expect(defaultTerminologyForLocale('en')).toBe('mandarin');
+    expect(defaultTerminologyForLocale('zh-Hans')).toBe('mandarin');
+  });
+
+  it('defaults to cantonese when initialized with zh-HK and no terminology override', () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ locale: 'zh-HK' }));
+    const s = loadSettings();
+    expect(s.locale).toBe('zh-HK');
+    expect(s.terminology).toBe('cantonese');
+    expect(s.terminologyOverridden).toBeUndefined();
+  });
+
+  it('auto-switches terminology across locale changes until explicitly overridden', () => {
+    useGame.getState().setSettings({ locale: 'zh-HK' });
+    expect(useGame.getState().settings.terminology).toBe('cantonese');
+
+    useGame.getState().setSettings({ locale: 'zh-Hans' });
+    expect(useGame.getState().settings.terminology).toBe('mandarin');
+
+    useGame.getState().setSettings({ locale: 'zh-HK' });
+    expect(useGame.getState().settings.terminology).toBe('cantonese');
+
+    useGame.getState().setSettings({ locale: 'en' });
+    expect(useGame.getState().settings.terminology).toBe('mandarin');
+  });
+
+  it('respects an explicit mandarin override across locale switches and reloads', () => {
+    useGame.getState().setSettings({ terminology: 'mandarin' });
+    expect(useGame.getState().settings.terminologyOverridden).toBe(true);
+
+    useGame.getState().setSettings({ locale: 'zh-HK' });
+    expect(useGame.getState().settings.terminology).toBe('mandarin');
+    expect(useGame.getState().settings.terminologyOverridden).toBe(true);
+
+    const reloaded = loadSettings();
+    expect(reloaded.locale).toBe('zh-HK');
+    expect(reloaded.terminology).toBe('mandarin');
+    expect(reloaded.terminologyOverridden).toBe(true);
+  });
+
+  it('respects an explicit cantonese override across locale switches and reloads', () => {
+    useGame.getState().setSettings({ locale: 'zh-HK' });
+    useGame.getState().setSettings({ terminology: 'cantonese' });
+    expect(useGame.getState().settings.terminologyOverridden).toBe(true);
+
+    useGame.getState().setSettings({ locale: 'en' });
+    expect(useGame.getState().settings.terminology).toBe('cantonese');
+
+    useGame.getState().setSettings({ locale: 'zh-Hans' });
+    expect(useGame.getState().settings.terminology).toBe('cantonese');
+
+    const reloaded = loadSettings();
+    expect(reloaded.locale).toBe('zh-Hans');
+    expect(reloaded.terminology).toBe('cantonese');
+    expect(reloaded.terminologyOverridden).toBe(true);
+  });
+
+  it('stays backwards-compatible with legacy mj.settings.v1 blobs', () => {
+    // Legacy full blob written when user never touched terminology on English default.
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ locale: 'en', terminology: 'mandarin', sound: false }),
+    );
+    const legacyDefault = loadSettings();
+    expect(legacyDefault.terminology).toBe('mandarin');
+    expect(legacyDefault.terminologyOverridden).toBeUndefined();
+    useGame.setState({ settings: legacyDefault });
+    useGame.getState().setSettings({ locale: 'zh-HK' });
+    expect(useGame.getState().settings.terminology).toBe('cantonese');
+
+    // Legacy explicit override: zh-HK saved with mandarin (or en saved with cantonese).
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ locale: 'zh-HK', terminology: 'mandarin' }));
+    const legacyHkMandarin = loadSettings();
+    expect(legacyHkMandarin.terminology).toBe('mandarin');
+    expect(legacyHkMandarin.terminologyOverridden).toBe(true);
+
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ locale: 'en', terminology: 'cantonese' }));
+    const legacyEnCantonese = loadSettings();
+    expect(legacyEnCantonese.terminology).toBe('cantonese');
+    expect(legacyEnCantonese.terminologyOverridden).toBe(true);
+
+    // Explicit false flag clears override and falls back to locale default.
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        locale: 'zh-HK',
+        terminology: 'mandarin',
+        terminologyOverridden: false,
+      }),
+    );
+    const cleared = loadSettings();
+    expect(cleared.terminology).toBe('cantonese');
+    expect(cleared.terminologyOverridden).toBe(false);
+  });
+});
+
+describe('isActiveMatchState', () => {
+  it('returns true only for live non-waiting, non-complete match states', () => {
+    expect(isActiveMatchState(null)).toBe(false);
+    expect(isActiveMatchState(emptyState())).toBe(false);
+    expect(isActiveMatchState({ ...emptyState(), phase: 'dealing' })).toBe(true);
+    expect(isActiveMatchState({ ...emptyState(), phase: 'turn' })).toBe(true);
+    expect(isActiveMatchState({ ...emptyState(), phase: 'awaitingClaims' })).toBe(true);
+
+    const eastRules = { ...emptyState().rules, matchLength: 'east' as const };
+    const midHandResolved = {
+      ...emptyState(eastRules),
+      phase: 'resolved' as const,
+      prevailingWind: 'E' as const,
+      dealer: 0 as const,
+      roundStartDealer: 0 as const,
+    };
+    expect(isActiveMatchState(midHandResolved)).toBe(true);
+
+    const completedEast = {
+      ...emptyState(eastRules),
+      phase: 'resolved' as const,
+      prevailingWind: 'E' as const,
+      dealer: 3 as const,
+      roundStartDealer: 0 as const,
+      lastResult: {
+        kind: 'win' as const,
+        winner: 1 as const,
+        from: 3 as const,
+        tile: { kind: 'suit' as const, suit: 'man' as const, rank: 1 as const, copy: 0 as const },
+        selfDraw: false,
+        faan: 3,
+        breakdown: [],
+      },
+    };
+    expect(isActiveMatchState(completedEast)).toBe(false);
+  });
+});
+
+describe('seatLabel', () => {
+  it('numbers seats from 1, in the user’s language', () => {
+    expect(seatLabel(0)).toBe('Seat 1');
+    useGame.getState().setSettings({ locale: 'zh-HK' });
+    expect(seatLabel(3)).toBe('座位 4');
+    useGame.getState().setSettings({ locale: 'en' });
+  });
+
+  it('falls back to English when settings.locale is corrupted at runtime', () => {
+    const prev = useGame.getState().settings;
+    try {
+      useGame.setState({
+        settings: { ...prev, locale: 'bogus-locale' as unknown as typeof prev.locale },
+      });
+      expect(seatLabel(0)).toBe('Seat 1');
+      useGame.setState({
+        settings: { ...prev, locale: 'toString' as unknown as typeof prev.locale },
+      });
+      expect(seatLabel(2)).toBe('Seat 3');
+    } finally {
+      useGame.setState({ settings: prev });
+    }
   });
 });

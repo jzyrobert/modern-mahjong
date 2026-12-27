@@ -2,6 +2,8 @@ import type { Tile as MTile } from '@mahjong/game-logic';
 import { tileId } from '@mahjong/game-logic';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { Animated, PanResponder, Platform, View } from 'react-native';
+import { useI18n } from '../i18n';
+import { tileName } from '../i18n/tiles';
 import { useGame } from '../state/game';
 import { FlipBagContext } from './FlipBag';
 import { TILE_CORNER_RADIUS_RATIO, Tile } from './Tile';
@@ -70,6 +72,8 @@ interface HandTileProps {
    *  but not always, and showing both signals is cleaner than
    *  collapsing them into one). */
   recommended?: boolean;
+  /** True when the tile is raised as the first tap of confirm-discard. */
+  selected?: boolean;
   width: number;
   height: number;
 }
@@ -114,9 +118,11 @@ export function HandTile({
   onReorder,
   drawnTileId,
   recommended = false,
+  selected = false,
   width,
   height,
 }: HandTileProps) {
+  const { m, locale } = useI18n();
   const id = tileId(tile);
   const isDrawn = drawnTileId === id;
   // True while the draw-popup overlay is animating *this* tile. The
@@ -275,7 +281,11 @@ export function HandTile({
       onStartShouldSetPanResponderCapture: () => false,
       onMoveShouldSetPanResponder: () => draggingRef.current,
       onMoveShouldSetPanResponderCapture: () => draggingRef.current,
-      onPanResponderTerminationRequest: () => !draggingRef.current,
+      // A browser also asks when the page scrolls under a finger that keeps
+      // still, as it can when the claim buttons close: that tap still counts.
+      // A finger that scrolls the page itself cancels the touch without asking.
+      onPanResponderTerminationRequest: (e) =>
+        !draggingRef.current && (e.nativeEvent as { type?: string }).type !== 'scroll',
 
       onPanResponderGrant: () => {
         movedRef.current = false;
@@ -363,9 +373,37 @@ export function HandTile({
   const haloScale = hintPulse.interpolate({ inputRange: [0, 1], outputRange: [1.05, 1.35] });
   const haloOpacity = hintPulse.interpolate({ inputRange: [0, 1], outputRange: [0.85, 0.35] });
 
+  const interactive = !!(onTap || onReorder);
+  const webKeyboardProps =
+    Platform.OS === 'web' && interactive
+      ? ({
+          tabIndex: 0,
+          onKeyDown: (e: { key: string; preventDefault: () => void }) => {
+            if ((e.key === 'Enter' || e.key === ' ') && onTapRef.current) {
+              e.preventDefault();
+              onTapRef.current();
+            }
+          },
+        } as Record<string, unknown>)
+      : {};
+
   return (
     <Animated.View
       {...responder.panHandlers}
+      {...webKeyboardProps}
+      accessible={interactive}
+      accessibilityRole={interactive ? 'button' : undefined}
+      accessibilityState={selected ? { selected: true } : undefined}
+      accessibilityLabel={
+        interactive
+          ? m.handTile(tileName(tile, locale), {
+              drawn: isDrawn,
+              selected,
+              canDiscard: onTap !== undefined,
+              canReorder: draggable,
+            })
+          : undefined
+      }
       // The interactive surface lives on this outer Animated.View (the
       // PanResponder catches both tap and drag and routes through
       // `onTapRef` / `onReorderRef`). The inner Tile has no `onPress`,
@@ -376,7 +414,7 @@ export function HandTile({
       // (tap to discard OR drag to reorder), so the e2e suite can
       // find own-hand tiles even when the discard window is closed
       // (e.g. during bots' turns, when only manual reorder is live).
-      testID={onTap || onReorder ? 'own-hand-tile' : undefined}
+      testID={interactive ? 'own-hand-tile' : undefined}
       style={{
         transform: [{ translateX }, { translateY }, { scale: liftedScale }],
         zIndex: dragging ? 10 : 0,
@@ -433,7 +471,7 @@ export function HandTile({
         <Tile
           tile={tile}
           flipId={`tile-${id}`}
-          raised={isDrawn || dragging}
+          raised={isDrawn || dragging || selected}
           elevation="hand"
           width={width}
           height={height}

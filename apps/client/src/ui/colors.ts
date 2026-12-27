@@ -19,7 +19,7 @@ export const COLORS = {
   /** Mid-tone text — used for secondary labels and table separators. */
   ink2: '#65594c',
   /** Tertiary / hint text — muted brown-grey for captions, help text. */
-  ink3: '#918275',
+  ink3: '#6f6253',
   /** Lightest paper background tone — goes under sheets and panels. */
   paperHi: '#fbf8f0',
   /** Default paper background. */
@@ -62,15 +62,29 @@ export const COLORS = {
   /** Soft gold — used for win badges, dealer ribbons, and "about to
    *  draw" cues. */
   gold: '#d8a85a',
+  /** Purple text that marks a bot, on any of the creams or `botSwatch`. */
+  bot: '#654c94',
+  botSwatch: '#e1d3ed',
   /** Salmon highlight bg — paired with `red` text for active /
    *  selected chip-style controls (mode-card RECOMMENDED badge,
    *  bot-skill active chip, sort-picker active option, win-banner
    *  body, destructive menu items). */
-  accentSalmonSwatch: '#fbe5d9',
+  accentSalmonSwatch: '#fdeee6',
   /** Salmon edge — border tone for `accentSalmonSwatch` surfaces
    *  (RECOMMENDED badge, destructive Leave item in MenuSheet). */
   accentSalmonEdge: '#d8b09f',
 };
+
+/** Small text straight on the felt, in every skin. */
+export const CAPTION_ON_FELT = 'rgba(255,255,255,0.9)';
+
+/** The paper theme's claim buttons. Gold stands for the most valuable call. */
+export const CLAIM_BUTTON = {
+  chi: { bg: '#58c280', pressed: '#48b270', fg: '#3a2c0d' },
+  peng: { bg: '#69a5e0', pressed: '#5b9ad9', fg: '#3a2c0d' },
+  gang: { bg: '#8a5bb8', pressed: '#7446a0', fg: '#ffffff' },
+  hu: { bg: '#dc9f4f', pressed: '#c88e3e', fg: '#3a2c0d' },
+} as const;
 
 /**
  * Pill recipe for status / state badges that mean "success" or

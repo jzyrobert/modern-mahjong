@@ -1,20 +1,29 @@
-import { type AudioPlayer, createAudioPlayer } from 'expo-audio';
+import { type AudioPlayer, createAudioPlayer, setAudioModeAsync } from 'expo-audio';
+import { Platform } from 'react-native';
 import { useGame } from './state/game';
 
 /**
- * Tiny SFX layer over `expo-audio`. We expose three cue families plus a
- * shuffle controller:
+ * Tiny SFX layer over `expo-audio` (with Web Audio API synthesis for the
+ * lighter UI cues when an `AudioContext` is available). We expose six
+ * cues:
  *
- *   - `playTileClick()`  — random `mahjong_tile_*.mp3`. Fired on every
+ *   - `playTileClick()`   — random `mahjong_tile_*.mp3`. Fired on every
  *     discard and on a successful chi/peng/gang claim (the wooden
  *     "clack" of a tile landing).
- *   - `playDiceRoll()`   — random `roll_two_dice_*.mp3`. Fired when the
+ *   - `playDiceRoll()`    — random `roll_two_dice_*.mp3`. Fired when the
  *     opening-rolls dice ceremony surfaces at the start of a hand.
- *   - `startShuffle()`   — random 2 s slice of
+ *   - `startShuffle()`    — random 2 s slice of
  *     `shuffle_the_mahjong_tiles.mp3` with a short fade in + fade out,
  *     for the between-hand shuffle ceremony. Returns a `stop()` that
  *     fades out the slice early (e.g. if the overlay unmounts before
  *     the 2 s elapses).
+ *   - `playWinFanfare()`  — Web Audio pentatonic arpeggio, falling back
+ *     to bundled `sfx_win_fanfare.wav` via `oneShotPool` when Web Audio
+ *     is unavailable (e.g. Android / native).
+ *   - `playClaimChime()`  — Web Audio two-note bell alert, falling back
+ *     to bundled `sfx_claim_chime.wav` via `oneShotPool`.
+ *   - `playTimerTick()`   — Web Audio woodblock countdown tick, falling
+ *     back to bundled `sfx_timer_tick.wav` via `oneShotPool`.
  *
  * Every call gates on `useGame.settings.sound` and swallows playback
  * errors — autoplay can block before a user gesture, and unit-test
@@ -45,6 +54,19 @@ const DICE_SOURCES: number[] = [
 
 const SHUFFLE_SOURCE: number = require('../assets/sounds/shuffle_the_mahjong_tiles.mp3');
 
+// Bundled native fallback WAVs for synthesized Web Audio cues (used when
+// `getWebAudioContext()` returns null, e.g. Android / native runtimes).
+// Named with `sfx_` so `mahjong_tile_1.mp3` stays first in asset listings.
+const WIN_FANFARE_SOURCES: number[] = [require('../assets/sounds/sfx_win_fanfare.wav')];
+const CLAIM_CHIME_SOURCES: number[] = [require('../assets/sounds/sfx_claim_chime.wav')];
+const TIMER_TICK_SOURCES: number[] = [require('../assets/sounds/sfx_timer_tick.wav')];
+
+// Calibrated 5:4:3 to mirror the Web Audio cue gains (0.10 / 0.08 / 0.06)
+// while sitting cleanly under tile clicks (1.0) and dice rolls (0.7).
+const WIN_FANFARE_VOLUME = 0.5;
+const CLAIM_CHIME_VOLUME = 0.4;
+const TIMER_TICK_VOLUME = 0.3;
+
 const SHUFFLE_SLICE_MS = 2000;
 const SHUFFLE_FADE_MS = 200;
 const SHUFFLE_VOLUME = 0.6;
@@ -61,10 +83,28 @@ function safePause(player: AudioPlayer): void {
   }
 }
 
+let mixesWithOtherApps = Platform.OS === 'web';
+
+/**
+ * By default Android pauses whatever else is playing for as long as a clip
+ * lasts, so every tile click would interrupt the player's music or podcast.
+ */
+function mixWithOtherApps(): void {
+  if (mixesWithOtherApps) return;
+  mixesWithOtherApps = true;
+  setAudioModeAsync({ interruptionMode: 'mixWithOthers', shouldPlayInBackground: false }).catch(
+    (err) => {
+      mixesWithOtherApps = false;
+      console.warn('sound: setAudioModeAsync failed', err);
+    },
+  );
+}
+
 function getOrCreatePlayer(pool: Map<number, AudioPlayer>, source: number): AudioPlayer | null {
-  const existing = pool.get(source);
-  if (existing) return existing;
   try {
+    mixWithOtherApps();
+    const existing = pool.get(source);
+    if (existing) return existing;
     const player = createAudioPlayer(source);
     pool.set(source, player);
     return player;
@@ -77,25 +117,28 @@ function getOrCreatePlayer(pool: Map<number, AudioPlayer>, source: number): Audi
 
 const oneShotPool = new Map<number, AudioPlayer>();
 
-// Eagerly warm up the tile-clack players. Discard is the latency-
-// sensitive cue — paying the native player construction + decode on
-// the first user tap reads as a stutter. The other pools (dice,
-// shuffle) stay lazy because they only fire at hand boundaries.
-for (const src of TILE_SOURCES) getOrCreatePlayer(oneShotPool, src);
-
+// Players are created lazily on first unmuted cue so importing `sound.ts`
+// on the lobby or while `settings.sound === false` never allocates native
+// audio players eagerly.
 function playOneShot(sources: number[], volume = 1): void {
   if (!soundEnabled()) return;
   const pick = sources[Math.floor(Math.random() * sources.length)];
   if (pick === undefined) return;
   const player = getOrCreatePlayer(oneShotPool, pick);
   if (!player) return;
+  const startPlayback = () => {
+    try {
+      player.volume = volume;
+      player.play();
+    } catch {
+      /* autoplay block / disposed player — silent skip */
+    }
+  };
   try {
     player.volume = volume;
-    // Seeking restarts the clip even when the previous play() hasn't
-    // finished — important for rapid back-to-back discards or a
-    // chi/peng claim that fires inside the same tick as the discard.
-    player.seekTo(0).catch(() => {});
-    player.play();
+    // Await seekTo(0) before play() so rapid back-to-back cues don't race
+    // and start playing from the end of the clip before the seek lands.
+    void player.seekTo(0).then(startPlayback, startPlayback);
   } catch {
     /* autoplay block / disposed player — silent skip */
   }
@@ -155,16 +198,18 @@ function rampVolume(
  */
 export function startShuffle(): () => void {
   if (!soundEnabled()) return () => {};
-  if (!shufflePlayer) {
-    try {
+  try {
+    mixWithOtherApps();
+    if (!shufflePlayer) {
       shufflePlayer = createAudioPlayer(SHUFFLE_SOURCE);
-    } catch {
-      return () => {};
     }
+  } catch {
+    return () => {};
   }
   const player = shufflePlayer;
   const gen = ++shuffleGen;
   const timers: ReturnType<typeof setTimeout>[] = [];
+  let stopped = false;
 
   // The clip is ~10 s in the pack we shipped, but `player.duration`
   // is 0 until the metadata loads. Fall back to a known-safe slice
@@ -175,10 +220,19 @@ export function startShuffle(): () => void {
   const maxOffset = Math.max(0, duration - sliceSec);
   const offset = Math.random() * maxOffset;
 
+  const startPlayback = () => {
+    if (gen !== shuffleGen || stopped) return;
+    try {
+      player.play();
+    } catch {
+      /* autoplay block / disposed player — silent skip */
+    }
+  };
   try {
     player.volume = 0;
-    player.seekTo(offset).catch(() => {});
-    player.play();
+    // Chain play() after seekTo(offset) resolves so the clip never starts
+    // playing from a stale playhead or after stop()/supersede already fired.
+    void player.seekTo(offset).then(startPlayback, () => {});
   } catch {
     return () => {};
   }
@@ -187,18 +241,18 @@ export function startShuffle(): () => void {
   const fadeOutAt = SHUFFLE_SLICE_MS - SHUFFLE_FADE_MS;
   timers.push(
     setTimeout(() => {
-      if (gen !== shuffleGen) return;
+      if (gen !== shuffleGen || stopped) return;
       rampVolume(player, SHUFFLE_VOLUME, 0, SHUFFLE_FADE_MS, gen, timers);
     }, fadeOutAt),
   );
   timers.push(
     setTimeout(() => {
-      if (gen !== shuffleGen) return;
+      if (gen !== shuffleGen || stopped) return;
+      stopped = true;
       safePause(player);
     }, SHUFFLE_SLICE_MS),
   );
 
-  let stopped = false;
   return () => {
     if (stopped || gen !== shuffleGen) return;
     stopped = true;
@@ -211,4 +265,174 @@ export function startShuffle(): () => void {
       }, SHUFFLE_FADE_MS),
     );
   };
+}
+
+// ─── Web Audio API cues (with pooled WAV fallback on native) ────
+
+let webAudioCtx: AudioContext | null = null;
+let webAudioUnlockInstalled = false;
+
+function getAudioContextCtor(): typeof AudioContext | null {
+  if (typeof globalThis === 'undefined') return null;
+  const g = globalThis as {
+    AudioContext?: typeof AudioContext;
+    webkitAudioContext?: typeof AudioContext;
+  };
+  return g.AudioContext ?? g.webkitAudioContext ?? null;
+}
+
+function resumeWebAudio(ctx: AudioContext): Promise<void> | null {
+  if (ctx.state !== 'suspended') return null;
+  try {
+    return ctx.resume().catch(() => {});
+  } catch {
+    return null;
+  }
+}
+
+function installWebAudioUnlock(): void {
+  if (webAudioUnlockInstalled || Platform.OS !== 'web') return;
+  if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+  if (!getAudioContextCtor()) return;
+  webAudioUnlockInstalled = true;
+  const onGesture = () => {
+    window.removeEventListener('pointerdown', onGesture, true);
+    window.removeEventListener('keydown', onGesture, true);
+    const ctx = getWebAudioContext();
+    if (ctx) void resumeWebAudio(ctx);
+  };
+  window.addEventListener('pointerdown', onGesture, { capture: true, passive: true });
+  window.addEventListener('keydown', onGesture, { capture: true, passive: true });
+}
+
+function getWebAudioContext(): AudioContext | null {
+  const Ctor = getAudioContextCtor();
+  if (!Ctor) return null;
+  try {
+    installWebAudioUnlock();
+    if (!webAudioCtx) webAudioCtx = new Ctor();
+    return webAudioCtx;
+  } catch {
+    return null;
+  }
+}
+
+installWebAudioUnlock();
+
+function scheduleTone(
+  ctx: AudioContext,
+  opts: {
+    freq: number;
+    startOffsetS: number;
+    durationS: number;
+    gain: number;
+    type: OscillatorType;
+  },
+): void {
+  const start = ctx.currentTime + opts.startOffsetS;
+  const end = start + opts.durationS;
+  const osc = ctx.createOscillator();
+  const amp = ctx.createGain();
+  osc.type = opts.type;
+  osc.frequency.setValueAtTime(opts.freq, start);
+  amp.gain.setValueAtTime(0.0001, start);
+  amp.gain.exponentialRampToValueAtTime(Math.max(0.0002, opts.gain), start + 0.012);
+  amp.gain.exponentialRampToValueAtTime(0.0001, end);
+  osc.connect(amp);
+  amp.connect(ctx.destination);
+  osc.start(start);
+  osc.stop(end + 0.01);
+}
+
+/**
+ * Warm pentatonic triad arpeggio played when a hand resolves with a win.
+ * Respects `settings.sound`, synthesizes via Web Audio when available, and
+ * falls back to the bundled WAV via `oneShotPool` on native runtimes.
+ */
+export function playWinFanfare(): void {
+  if (!soundEnabled()) return;
+  const ctx = getWebAudioContext();
+  if (!ctx) {
+    playOneShot(WIN_FANFARE_SOURCES, WIN_FANFARE_VOLUME);
+    return;
+  }
+  const schedule = () => {
+    if (!soundEnabled() || ctx.state !== 'running') return;
+    try {
+      const notes = [523.25, 659.25, 783.99, 1046.5]; // C5, E5, G5, C6
+      notes.forEach((freq, i) => {
+        scheduleTone(ctx, {
+          freq,
+          startOffsetS: i * 0.085,
+          durationS: i === notes.length - 1 ? 0.32 : 0.16,
+          gain: 0.1,
+          type: 'triangle',
+        });
+      });
+    } catch {
+      /* autoplay / audio graph failure — silent skip */
+    }
+  };
+  if (ctx.state === 'running') {
+    schedule();
+    return;
+  }
+  // Do not queue oscillators at frozen ctx.currentTime while suspended; wait
+  // for resume() to settle and only schedule if the context is now running.
+  const resuming = resumeWebAudio(ctx);
+  if (resuming) {
+    void resuming.then(schedule);
+  }
+}
+
+/**
+ * Subtle two-note bell chime when a meaningful claim window opens for the
+ * local player. Falls back to the bundled WAV via `oneShotPool` when Web Audio
+ * is unavailable.
+ */
+export function playClaimChime(): void {
+  if (!soundEnabled()) return;
+  const ctx = getWebAudioContext();
+  if (!ctx) {
+    playOneShot(CLAIM_CHIME_SOURCES, CLAIM_CHIME_VOLUME);
+    return;
+  }
+  if (ctx.state !== 'running') return;
+  try {
+    scheduleTone(ctx, { freq: 659.25, startOffsetS: 0, durationS: 0.1, gain: 0.08, type: 'sine' });
+    scheduleTone(ctx, {
+      freq: 880,
+      startOffsetS: 0.075,
+      durationS: 0.14,
+      gain: 0.08,
+      type: 'sine',
+    });
+  } catch {
+    /* silent skip */
+  }
+}
+
+/**
+ * Soft woodblock tick during the final 5 seconds of a turn or claim countdown.
+ * Falls back to the bundled WAV via `oneShotPool` when Web Audio is unavailable.
+ */
+export function playTimerTick(): void {
+  if (!soundEnabled()) return;
+  const ctx = getWebAudioContext();
+  if (!ctx) {
+    playOneShot(TIMER_TICK_SOURCES, TIMER_TICK_VOLUME);
+    return;
+  }
+  if (ctx.state !== 'running') return;
+  try {
+    scheduleTone(ctx, {
+      freq: 920,
+      startOffsetS: 0,
+      durationS: 0.045,
+      gain: 0.06,
+      type: 'triangle',
+    });
+  } catch {
+    /* silent skip */
+  }
 }

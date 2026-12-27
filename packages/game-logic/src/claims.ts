@@ -1,6 +1,6 @@
 import type { Meld } from './hand.js';
 import { scoreHand } from './scoring.js';
-import { isWinning } from './shanten.js';
+import { isWinning, specialShapeOptionsFromRules } from './shanten.js';
 import type { Claim, ClaimRound, GameState, Seat } from './state.js';
 import { computeTurnDeadline, nextSeat } from './state.js';
 import { sameFace } from './tiles.js';
@@ -89,7 +89,7 @@ export function legalClaimsFor(state: GameState, seat: Seat): Claim['kind'][] {
   const hand = state.hands[seat];
   const same = hand.filter((t) => sameFace(t, tile));
   if (same.length >= 2) out.push('peng');
-  if (same.length >= 3) out.push('gang');
+  if (same.length >= 3 && state.deadWall.length > 0) out.push('gang');
   if (seat === nextSeat(state.lastDiscard.from)) {
     if (canChi(hand, tile)) out.push('chi');
   }
@@ -117,33 +117,79 @@ export function legalClaimsFor(state: GameState, seat: Seat): Claim['kind'][] {
 export function hasMeaningfulClaim(state: GameState, seat: Seat, discard: Tile): boolean {
   if (state.phase !== 'awaitingClaims' || !state.lastDiscard) return false;
   if (state.lastDiscard.from === seat) return false;
-  const allowSpecial = state.rules.allowSevenPairs || state.rules.allowThirteenOrphans;
   // Promoted-gang rob window: the only meaningful action is hu —
   // legalClaimsFor returns just ['pass'] above, so the standard
   // "legal includes a non-pass" branch never fires here.
   if (state.pendingPromotedGang) {
-    return canScoredHu(state, seat, discard, allowSpecial);
+    return canScoredHu(state, seat, discard, true);
   }
   const legal = legalClaimsFor(state, seat);
   if (legal.some((k) => k !== 'pass')) return true;
-  return canScoredHu(state, seat, discard, allowSpecial);
+  return canScoredHu(state, seat, discard, false);
 }
 
-function canScoredHu(state: GameState, seat: Seat, discard: Tile, allowSpecial: boolean): boolean {
+/**
+ * Project the faan score for `seat` claiming `hu` on `tile`. Returns the
+ * faan total if the hand is a legal winning shape under `state.rules` and
+ * meets `state.rules.faanMin`, or `null` otherwise.
+ */
+export function scoredHuFaan(
+  state: GameState,
+  seat: Seat,
+  tile: Tile,
+  robbingKong = state.pendingPromotedGang !== undefined,
+): number | null {
   const winnable = isWinning({
-    hand: [...state.hands[seat], discard],
+    hand: [...state.hands[seat], tile],
     exposedMelds: state.melds[seat].length,
-    allowSpecial,
+    ...specialShapeOptionsFromRules(state.rules),
   });
-  if (!winnable) return false;
+  if (!winnable) return null;
   const score = scoreHand({
     state,
     winner: seat,
-    winningTile: discard,
+    winningTile: tile,
     selfDraw: false,
-    robbingKong: state.pendingPromotedGang !== undefined,
+    robbingKong,
   });
-  return score.faan >= state.rules.faanMin;
+  return score.faan >= state.rules.faanMin ? score.faan : null;
+}
+
+export function canScoredHu(
+  state: GameState,
+  seat: Seat,
+  tile: Tile,
+  robbingKong = state.pendingPromotedGang !== undefined,
+): boolean {
+  return scoredHuFaan(state, seat, tile, robbingKong) !== null;
+}
+
+/**
+ * Project the faan score for `seat` declaring a self-draw win (`tsumo`).
+ * Returns the faan total if `seat` is in a real-draw turn, holds a winning
+ * shape under `state.rules`, and meets `state.rules.faanMin`, or `null`
+ * otherwise.
+ */
+export function scoredTsumoFaan(state: GameState, seat: Seat): number | null {
+  if (state.phase !== 'turn' || state.turn !== seat || !state.hasDrawn || !state.drewThisTurn) {
+    return null;
+  }
+  const hand = state.hands[seat];
+  const winningTile = hand[hand.length - 1];
+  if (!winningTile) return null;
+  const winnable = isWinning({
+    hand,
+    exposedMelds: state.melds[seat].length,
+    ...specialShapeOptionsFromRules(state.rules),
+  });
+  if (!winnable) return null;
+  const score = scoreHand({
+    state,
+    winner: seat,
+    winningTile,
+    selfDraw: true,
+  });
+  return score.faan >= state.rules.faanMin ? score.faan : null;
 }
 
 export function canChi(hand: readonly Tile[], discard: Tile): boolean {
@@ -199,6 +245,7 @@ export function chiOptions(hand: readonly Tile[], discard: Tile): [Tile, Tile][]
 export function applyClaim(
   state: GameState,
   resolution: Extract<ClaimResolution, { kind: 'win' }>,
+  nowMs?: number,
 ): GameState {
   if (!state.lastDiscard) throw new Error('applyClaim: no lastDiscard');
   const { seat, claim } = resolution;
@@ -218,12 +265,12 @@ export function applyClaim(
       turn: seat,
       // declareWin chains immediately; this turn deadline is
       // transient. Set it anyway so the field stays consistent.
-      turnDeadlineMs: computeTurnDeadline(state.rules),
+      turnDeadlineMs: computeTurnDeadline(state.rules, nowMs),
     };
   }
 
   let meld: Meld;
-  let newHand = [...state.hands[seat]];
+  const newHand = [...state.hands[seat]];
   let newDeadWall = state.deadWall;
   let gangChained = false;
   if (claim.kind === 'peng') {
@@ -260,10 +307,8 @@ export function applyClaim(
     // the discard came in as the middle or high tile. Without this,
     // a chi where the player held [4,6] and called the 5 displayed
     // as [5,4,6] in `MeldStrip`, which reads as out-of-order.
-    const [a, b] = claim.with;
-    newHand = removeOne(newHand, a);
-    newHand = removeOne(newHand, b);
-    const ordered = [tile, a, b].sort((x, y) => {
+    const used = claim.with.map((wanted) => takeFace(newHand, wanted));
+    const ordered = [tile, ...used].sort((x, y) => {
       // chi is suit-only by construction (canChi rejects honors).
       const xr = x.kind === 'suit' ? x.rank : 0;
       const yr = y.kind === 'suit' ? y.rank : 0;
@@ -294,10 +339,10 @@ export function applyClaim(
     turn: seat,
     hasDrawn: true, // claimed seat must discard next, no draw
     // chi / peng forced the seat into "must discard" without actually
-    // drawing a tile, so a subsequent `declareWin(selfDraw: true)` on
-    // the resulting shape would incorrectly pick up the 自摸 +1 faan
-    // bonus. Only exposed-gang (which pulls a replacement from the
-    // dead wall) qualifies as a real draw for tsumo purposes.
+    // drawing a tile, so neither `declareWin(selfDraw: true)` nor
+    // `declareGangConcealed` / `declareGangPromoted` is legal on this
+    // turn. Only exposed-gang (which pulls a replacement from the dead
+    // wall) qualifies as a real draw.
     drewThisTurn: gangChained,
     hands: newHands,
     melds: newMelds,
@@ -309,7 +354,7 @@ export function applyClaim(
     // discard. An exposed gang on this discard restarts the chain at
     // 1 (the replacement draw); chi/peng start fresh at 0.
     gangReplacementCount: gangChained ? 1 : 0,
-    turnDeadlineMs: computeTurnDeadline(state.rules),
+    turnDeadlineMs: computeTurnDeadline(state.rules, nowMs),
   };
 }
 
@@ -318,10 +363,9 @@ function lastIndex<T>(arr: readonly T[], pred: (t: T) => boolean): number {
   return -1;
 }
 
-function removeOne(hand: Tile[], target: Tile): Tile[] {
+/** Remove the first tile matching `target`'s face from `hand` in place and return it. */
+function takeFace(hand: Tile[], target: Tile): Tile {
   const idx = hand.findIndex((t) => sameFace(t, target));
-  if (idx < 0) throw new Error('removeOne: tile not in hand');
-  const out = [...hand];
-  out.splice(idx, 1);
-  return out;
+  if (idx < 0) throw new Error('takeFace: tile not in hand');
+  return hand.splice(idx, 1)[0]!;
 }

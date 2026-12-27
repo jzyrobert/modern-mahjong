@@ -23,6 +23,8 @@ import type { PropsWithChildren } from 'react';
  *
  * `ScrollViewStyleReset` is the Expo-recommended <style> that lets
  * `<ScrollView>` work correctly on web (overflow: hidden on body, etc).
+ *
+ * The <title> comes from `DocumentHead` in `app/_layout.tsx`.
  */
 export default function Root({ children }: PropsWithChildren) {
   return (
@@ -32,12 +34,15 @@ export default function Root({ children }: PropsWithChildren) {
         <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
         <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
         <meta name="theme-color" content={MENU.void0} />
-        <title>{SITE_TITLE}</title>
         <meta name="description" content={SITE_DESCRIPTION} />
         <link rel="canonical" href={`${SITE_URL}/`} />
-        <link rel="icon" href="/favicon.png" />
-        <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+        <link rel="icon" type="image/png" href="/favicon.png" />
+        <meta name="apple-mobile-web-app-capable" content="yes" />
+        <meta name="mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+        <meta name="apple-mobile-web-app-title" content="Modern Mahjong" />
         <link rel="manifest" href="/manifest.webmanifest" />
+        <link rel="apple-touch-icon" href="/icons/icon-192.png" />
         <meta property="og:type" content="website" />
         <meta property="og:site_name" content="Modern Mahjong" />
         <meta property="og:title" content={SITE_TITLE} />
@@ -45,6 +50,9 @@ export default function Root({ children }: PropsWithChildren) {
         <meta property="og:url" content={`${SITE_URL}/`} />
         <meta property="og:image" content={`${SITE_URL}/og-image.png`} />
         <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content={SITE_TITLE} />
+        <meta name="twitter:description" content={SITE_DESCRIPTION} />
+        <meta name="twitter:image" content={`${SITE_URL}/og-image.png`} />
         {/* biome-ignore lint/security/noDangerouslySetInnerHtml: static JSON-LD built from literal constants. */}
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON_LD }} />
         <ScrollViewStyleReset />

@@ -1,3 +1,4 @@
+import { type GameState, emptyState, soloRulesFrom } from '@mahjong/game-logic';
 import type { Page } from '@playwright/test';
 import { expect, test, waitForUserDrawCue } from './_helpers';
 
@@ -30,7 +31,12 @@ test('solo match: lobby → match, user discards, bots take over', async ({ page
   // The dealer (user, seat 0) is dealt 14 tiles, holding the turn until they
   // discard. Click any tile to hand the turn off to the bots, then verify
   // they actually play (wall count drops further).
+  // Screen readers are told whose move it is, then what was thrown.
+  const news = page.getByTestId('table-news');
+  await expect(news).toHaveAttribute('aria-live', 'polite');
+  await expect(news).toContainText('Your turn · discard.');
   await page.getByTestId('own-hand-tile').first().click();
+  await expect(news).toContainText('You discarded');
 
   await expect
     .poll(() => readWallCount(page), {
@@ -38,6 +44,29 @@ test('solo match: lobby → match, user discards, bots take over', async ({ page
       message: 'Wall count never decreased after user discard — bots may be stuck',
     })
     .toBeLessThan(initial);
+});
+
+test('a tap still discards when the page scrolls a little under it', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Play vs bots' }).click();
+  await page.getByRole('button', { name: 'Start match' }).click();
+
+  const tile = page.getByTestId('own-hand-tile').first();
+  await tile.hover();
+  await page.mouse.down();
+  await tile.evaluate(async (el) => {
+    const scrolled = new Promise((done) =>
+      window.addEventListener('scroll', done, { once: true, capture: true }),
+    );
+    for (let box: Element | null = el; box; box = box.parentElement) {
+      const before = box.scrollTop;
+      box.scrollTop = before > 0 ? before - 4 : 4;
+      if (box.scrollTop !== before) return scrolled.then(() => undefined);
+    }
+    throw new Error('nothing around the hand scrolls');
+  });
+  await page.mouse.up();
+  await expect(page.getByTestId('table-news')).toContainText('You discarded');
 });
 
 test('after the first round-trip, the highlighted draw-tile pulls a new tile', async ({ page }) => {
@@ -91,6 +120,51 @@ test('after the first round-trip, the highlighted draw-tile pulls a new tile', a
         'A second-draw hand tile stayed invisible — flashDrawAnimation seq counter regressed',
     })
     .toBe(true);
+});
+
+test('an East match ends with its standings, and a rematch starts from zero', async ({ page }) => {
+  // The fourth and last dealer has just lost the deal.
+  const state: GameState = {
+    ...emptyState({ ...soloRulesFrom(), matchLength: 'east' }),
+    phase: 'resolved',
+    dealer: 3,
+    roundStartDealer: 0,
+    scoreboard: { 0: 4, 1: 9, 2: 0, 3: 2 },
+    lastResult: {
+      kind: 'win',
+      winner: 1,
+      from: 3,
+      tile: { kind: 'suit', suit: 'man', rank: 1, copy: 0 },
+      selfDraw: false,
+      faan: 3,
+      breakdown: [],
+    },
+  };
+  const lobby = { players: [], host: null, rules: state.rules };
+  await page.addInitScript(
+    (snapshot) => localStorage.setItem('mj.activeMatch.solo.v1', snapshot),
+    JSON.stringify({ version: 1, state, lobby, you: 0 }),
+  );
+  await page.goto('/match?solo=1');
+
+  const standings = page.getByTestId('match-summary-modal');
+  await expect(standings).toContainText('+9', { timeout: 10_000 });
+  await page.getByRole('button', { name: 'Back to table' }).click();
+  await expect(standings).toBeHidden();
+
+  await expect(page.getByRole('button', { name: 'Start next hand' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Rematch' }).click();
+  await expect(page.getByTestId('own-hand-tile').first()).toBeVisible();
+  const rematch = await page.evaluate(
+    () =>
+      (
+        globalThis as unknown as { __MAHJONG_TEST_GET_STATE__: () => { state: GameState } }
+      ).__MAHJONG_TEST_GET_STATE__().state,
+  );
+  expect(rematch).toMatchObject({
+    prevailingWind: 'E',
+    scoreboard: { 0: 0, 1: 0, 2: 0, 3: 0 },
+  });
 });
 
 async function allOwnTilesVisible(page: Page): Promise<boolean> {

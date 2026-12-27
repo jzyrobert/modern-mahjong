@@ -15,7 +15,7 @@ import {
 } from 'three';
 import type { FeltSkin, TileBackSkin } from '../../state/game';
 import type { SceneContext, SceneHandle } from '../core/SceneHost';
-import { type LightRig, buildLights, buildStudioEnv } from '../core/lights';
+import { type LightRig, type StudioEnv, buildLights, buildStudioEnv } from '../core/lights';
 import { type SpringState, springStep } from '../core/tween';
 import { TilePool } from '../tiles/TilePool';
 import { TILE_D } from '../tiles/geometry';
@@ -52,6 +52,7 @@ import { buildClothNormal, buildFeltVignette, buildWoodGrain } from './textures'
 export interface PreviewSkins {
   felt: FeltSkin;
   tileBack: TileBackSkin;
+  tileAssist?: boolean | undefined;
 }
 
 const _flatUp = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI / 2);
@@ -67,7 +68,7 @@ export class PreviewScene implements SceneHandle {
   private readonly railMat: MeshPhysicalMaterial;
   private readonly pool: TilePool;
   private readonly lights: LightRig;
-  private ownEnv: Texture | null = null;
+  private ownEnv: StudioEnv | null = null;
   private readonly textures: Texture[] = [];
 
   private readonly feltTarget = new Color();
@@ -107,7 +108,7 @@ export class PreviewScene implements SceneHandle {
       // The preview is three tiles; reflections are what sell the
       // clearcoat, so build the studio env even on the low tier.
       this.ownEnv = buildStudioEnv(renderer);
-      scene.environment = this.ownEnv;
+      scene.environment = this.ownEnv.texture;
     }
     scene.environmentIntensity = PREVIEW_LIGHTS.envIntensity;
 
@@ -151,7 +152,7 @@ export class PreviewScene implements SceneHandle {
     this.stage.add(this.rail);
 
     // Tiles.
-    this.pool = new TilePool(skins.tileBack);
+    this.pool = new TilePool(skins.tileBack, { tileAssist: skins.tileAssist });
     // Matte back so the skin colour reads true instead of washing out
     // under the clearcoat's env reflection.
     setTileBackFinish(this.pool.material, PREVIEW_BACK_FINISH);
@@ -213,10 +214,11 @@ export class PreviewScene implements SceneHandle {
     this.ctx.loop.requestRender();
   }
 
-  /** Re-tint felt + tile backs. Uniform writes only — no rebuild. */
+  /** Re-tint felt + tile backs (+ swap face atlas for tile assist). Uniform writes only — no rebuild. */
   setSkins(skins: PreviewSkins): void {
     this.feltTarget.copy(feltColors(skins.felt).top);
     this.setBackTargets(skins.tileBack);
+    if (skins.tileAssist !== undefined) this.pool.setFaceAssist(skins.tileAssist);
     if (this.reducedMotion) this.snapTints();
     this.wake();
   }
@@ -288,12 +290,19 @@ export class PreviewScene implements SceneHandle {
     this.pool.dispose();
     this.felt.geometry.dispose();
     this.rail.geometry.dispose();
+    this.feltMat.map = null;
+    this.feltMat.normalMap = null;
     this.feltMat.dispose();
+    this.railMat.map = null;
     this.railMat.dispose();
     for (const t of this.textures) t.dispose();
+    this.textures.length = 0;
     if (this.ownEnv) {
-      this.ctx.scene.environment = null;
+      if (this.ctx.scene.environment === this.ownEnv.texture) {
+        this.ctx.scene.environment = null;
+      }
       this.ownEnv.dispose();
+      this.ownEnv = null;
     }
     this.lights.dispose();
   }

@@ -1,8 +1,9 @@
 import type { Event as EngineEvent, Tile } from '@mahjong/game-logic';
 import { describe, expect, it } from 'vitest';
-import { detectAutoDiscardSeats } from './auto-discard';
+import { detectAutoDiscardSeats, shouldClearDrawAnimationOnDiscard } from './auto-discard';
 
 const TILE_1M: Tile = { kind: 'suit', suit: 'man', rank: 1, copy: 0 };
+const TILE_1M_COPY1: Tile = { kind: 'suit', suit: 'man', rank: 1, copy: 1 };
 const TILE_2M: Tile = { kind: 'suit', suit: 'man', rank: 2, copy: 0 };
 
 function drew(seat: 0 | 1 | 2 | 3, tile: Tile = TILE_1M): EngineEvent {
@@ -76,5 +77,29 @@ describe('detectAutoDiscardSeats', () => {
         OPENED, // unrelated event after — doesn't break the flag.
       ]),
     ).toEqual(new Set([0]));
+  });
+});
+
+describe('shouldClearDrawAnimationOnDiscard', () => {
+  it('returns true when the local seat discards the exact tile in drawAnimation', () => {
+    expect(shouldClearDrawAnimationOnDiscard(TILE_1M, 0, discarded(0, TILE_1M))).toBe(true);
+    expect(shouldClearDrawAnimationOnDiscard(TILE_2M, 2, discarded(2, TILE_2M))).toBe(true);
+  });
+
+  it('returns false when no drawAnimation is active or local seat is not seated', () => {
+    expect(shouldClearDrawAnimationOnDiscard(null, 0, discarded(0, TILE_1M))).toBe(false);
+    expect(shouldClearDrawAnimationOnDiscard(undefined, 0, discarded(0, TILE_1M))).toBe(false);
+    expect(shouldClearDrawAnimationOnDiscard(TILE_1M, null, discarded(0, TILE_1M))).toBe(false);
+    expect(shouldClearDrawAnimationOnDiscard(TILE_1M, 'spectator', discarded(0, TILE_1M))).toBe(
+      false,
+    );
+  });
+
+  it('returns false for non-discarded events, other seats, or different tile copies', () => {
+    expect(shouldClearDrawAnimationOnDiscard(TILE_1M, 0, drew(0, TILE_1M))).toBe(false);
+    expect(shouldClearDrawAnimationOnDiscard(TILE_1M, 0, OPENED)).toBe(false);
+    expect(shouldClearDrawAnimationOnDiscard(TILE_1M, 0, discarded(1, TILE_1M))).toBe(false);
+    expect(shouldClearDrawAnimationOnDiscard(TILE_1M, 0, discarded(0, TILE_2M))).toBe(false);
+    expect(shouldClearDrawAnimationOnDiscard(TILE_1M, 0, discarded(0, TILE_1M_COPY1))).toBe(false);
   });
 });

@@ -587,10 +587,9 @@ describe('computeLayout', () => {
     expect(peng.map((sl) => sl!.id)).toEqual(s.hands[0].slice(0, 3).map((t) => tileId(t)));
     for (let i = 1; i < peng.length; i++)
       expect(peng[i]!.x - peng[i - 1]!.x).toBeCloseTo(HAND_PITCH, 6);
-    // The concealed gang shows its backs.
-    const gang = up.filter((sl) => sl!.index >= 4);
-    expect(gang).toHaveLength(4);
-    expect(gang.every((sl) => sl!.back)).toBe(true);
+    // The concealed gang shows its owner the tile between two backs.
+    const gang = up.filter((sl) => sl!.index >= 4).sort((a, b) => a!.index - b!.index);
+    expect(gang.map((sl) => sl!.back)).toEqual([true, false, false, true]);
     // Row stays inside the felt.
     for (const sl of [...hand, ...up]) expect(Math.abs(sl!.x) + TILE_W / 2).toBeLessThan(FELT_HALF);
     // The flat layout is what the held (portrait) hand still gets.
@@ -618,6 +617,49 @@ describe('computeLayout', () => {
     const own = layoutMeldStanding({ kind: 'gang-concealed', tiles });
     expect(own.tiles.every((t) => t.faceDown)).toBe(true);
   });
+  test('a concealed gang stays hidden from everyone but its owner until the hand is over', () => {
+    const s = dealt();
+    const st = {
+      ...s,
+      hands: Object.fromEntries(
+        ([0, 1, 2, 3] as Seat[]).map((seat) => [seat, s.hands[seat].slice(4)]),
+      ),
+      melds: Object.fromEntries(
+        ([0, 1, 2, 3] as Seat[]).map((seat) => [
+          seat,
+          [{ kind: 'gang-concealed', tiles: s.hands[seat].slice(0, 4) }],
+        ]),
+      ),
+    } as unknown as GameState;
+    /** Which of each seat's four gang tiles show their faces, in meld order. */
+    const facesShown = (me: Seat, opts: Partial<LayoutOptions>) => {
+      const layout = computeLayout(st, me, { ...OPTS, ...opts });
+      return ([0, 1, 2, 3] as Seat[]).map((seat) =>
+        st.melds[seat][0]!.tiles.map((t) => {
+          const slot = layout[tileId(t)]!;
+          expect(slot.zone).toBe('meld');
+          expect(slot.base === 'flatDown').toBe(slot.back && slot.base !== 'standing');
+          return !slot.back;
+        }),
+      );
+    };
+    const none = [false, false, false, false];
+    const all = [true, true, true, true];
+    const top = [false, false, false, true];
+    const middle = [false, true, true, false];
+    for (const [table, own] of [
+      [{}, top],
+      [{ heldHand: FRAME }, top],
+      [{ heldHand: FRAME, heldMeldsShelf: true }, top],
+      [{ ownMeldsStanding: true }, middle],
+      [{ ownMeldsStanding: true, farMeldsOnRail: true, sideMeldsNear: true }, middle],
+    ] as const) {
+      expect(facesShown(0, table)).toEqual([own, none, none, none]);
+      expect(facesShown(2, table)).toEqual([none, none, own, none]);
+      expect(facesShown(0, { ...table, concealOwn: true })).toEqual([none, none, none, none]);
+      expect(facesShown(0, { ...table, reveal: true })).toEqual([all, all, all, all]);
+    }
+  });
   test("the user's hand stands in a centred row at the near edge", () => {
     const st = dealt();
     const layout = computeLayout(st, 0, OPTS);
@@ -631,6 +673,15 @@ describe('computeLayout', () => {
     const xs = hand.map((s) => s!.x).sort((a, b) => a - b);
     expect(xs[0]! + xs[xs.length - 1]!).toBeCloseTo(0, 5);
     expect(xs[1]! - xs[0]!).toBeCloseTo(TILE_W + 0.06);
+  });
+  test('a concealed own hand shows its backs, standing or held', () => {
+    const st = dealt();
+    for (const heldHand of [null, FRAME]) {
+      const layout = computeLayout(st, 0, { ...OPTS, heldHand, concealOwn: true });
+      const hand = layout.filter((s) => s?.zone === 'hand');
+      expect(hand).toHaveLength(st.hands[0].length);
+      expect(hand.every((s) => s!.back)).toBe(true);
+    }
   });
   test('opponent hands stand face-away (back shown) at their edges', () => {
     const st = dealt();

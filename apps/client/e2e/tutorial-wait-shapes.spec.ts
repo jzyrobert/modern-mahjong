@@ -154,7 +154,7 @@ test.describe('tutorial: wait-shapes', () => {
     // the lesson copy directs the user to the W tile. We can't
     // address the W tile by aria label reliably in this spec, so we
     // tap the last own-hand tile (sortHand puts W at the end).
-    await expect(page.getByText('Drop the white-dragon')).toBeVisible();
+    await expect(page.getByText('Drop the West wind')).toBeVisible();
     await page.getByTestId('own-hand-tile').last().click();
 
     // Step 3 — kanchan. The post-discard hand IS the kanchan example
@@ -319,7 +319,7 @@ test.describe('tutorial: wait-shapes', () => {
     await expect(page.getByText('Reading your waits')).toBeVisible();
     await page.getByRole('button', { name: 'Got it' }).click();
 
-    await expect(page.getByText('Drop the white-dragon')).toBeVisible();
+    await expect(page.getByText('Drop the West wind')).toBeVisible();
     await page.getByTestId('own-hand-tile').last().click();
 
     // Walk all four shape steps and confirm the staged hand at each

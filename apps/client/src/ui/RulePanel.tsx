@@ -1,9 +1,24 @@
-import { FAAN_OPTIONS } from '@mahjong/game-logic';
+import {
+  FAAN_OPTIONS,
+  FAAN_UNCAPPED,
+  type MatchLength,
+  type PayoutMode,
+  faanCapOf,
+} from '@mahjong/game-logic';
 import type { Action, RuleConfig } from '@mahjong/protocol';
 import { createContext, useContext, useState } from 'react';
-import { Pressable, Switch, Text, TextInput, View } from 'react-native';
+import { Pressable, Text, TextInput, View } from 'react-native';
+import { useI18n } from '../i18n';
 import { useGame } from '../state/game';
+import { TouchSwitch, TouchTarget } from './TouchTarget';
 import { COLORS, SWITCH_TRACK } from './colors';
+import {
+  RULE_PRESETS,
+  type RulePresetId,
+  matchingPresetId,
+  presetLabel,
+  presetRulePatch,
+} from './match/rulePresets';
 import { GLASS_SWITCH, glassSwitchProps } from './match/sheetTheme';
 
 interface RulePanelProps {
@@ -16,6 +31,12 @@ interface RulePanelProps {
   /** Glass only: start collapsed to a one-line summary with a
    *  disclosure (keeps the between-hand result card short on phones). */
   collapsible?: boolean;
+  /** Glass lobby: omit outer card box so it sits inside a shared GlassPanel. */
+  flat?: boolean;
+  /** Glass lobby: tighten vertical row gap. */
+  compact?: boolean;
+  /** Glass lobby (phone landscape): hide disabled timeout input when unlimited. */
+  hideDisabledTimeout?: boolean;
 }
 
 export type RulePanelTheme = 'paper' | 'glass';
@@ -87,6 +108,10 @@ const PaletteContext = createContext<RulePalette>(PALETTES.paper);
 const TURN_TIMER_OFF = 0;
 const TURN_TIMER_DEFAULT_MS = 20_000;
 
+const MATCH_LENGTHS: readonly MatchLength[] = ['endless', 'east', 'full'];
+const PAYOUT_MODES: readonly PayoutMode[] = ['linear', 'hk-exponential'];
+const FAAN_CAPS: readonly number[] = [FAAN_UNCAPPED, 8, 10, 13];
+
 /**
  * Match-rules editor.
  * Faan-min becomes a row of selectable chips and turn-timer surfaces
@@ -107,9 +132,21 @@ export function RulePanel({
   onAction,
   theme = 'paper',
   collapsible = false,
+  flat = false,
+  compact = false,
+  hideDisabledTimeout = false,
 }: RulePanelProps) {
   const pal = PALETTES[theme];
+  const { t, m } = useI18n();
   const [open, setOpen] = useState(!collapsible);
+  // In compact 3D phone-landscape/sideScene layouts, keep advanced scoring &
+  // match-length options tucked behind a lightweight disclosure so the panel
+  // height stays identical unless expanded.
+  const [advancedOpen, setAdvancedOpen] = useState(!compact);
+  // In the 3D glass lobby (`flat`), keep the 4 preset chips tucked behind a
+  // zero-extra-height toggle on the Rules header row so the 412×915 portrait
+  // panel never overflows its vertical budget at rest.
+  const [presetsOpen, setPresetsOpen] = useState(!flat && !compact);
   const setSettings = useGame((s) => s.setSettings);
   const set = (patch: Partial<RuleConfig>) => {
     onAction({ t: 'setRules', rules: patch });
@@ -134,11 +171,27 @@ export function RulePanel({
   };
   const disabled = !isHost;
   const turnTimerOff = rules.turnTimeoutMs === TURN_TIMER_OFF;
+  const activeLength: MatchLength = rules.matchLength ?? 'endless';
+  const activePayout: PayoutMode = rules.payoutMode ?? 'linear';
+  const faanCap = faanCapOf(rules);
+  const activeExtendedYaku = rules.extendedYaku === true;
+  const activePreset = matchingPresetId(rules);
+  const presetOptions: ReadonlyArray<{ value: RulePresetId; label: string }> = RULE_PRESETS.map(
+    (p) => ({ value: p.id, label: presetLabel(p.id, t) }),
+  );
 
   const glass = theme === 'glass';
-  const summary = `Min ${rules.faanMin} faan · ${
-    turnTimerOff ? 'no timer' : `${Math.round(rules.turnTimeoutMs / 1000)} s turns`
-  }`;
+  const extraParts: string[] = [];
+  if (activeLength !== 'endless') {
+    extraParts.push(m.matchLengths[activeLength]);
+  }
+  if (activePayout === 'hk-exponential') extraParts.push(m.payoutModes[activePayout]);
+  if (faanCap !== null) extraParts.push(m.cap(faanCap).toLowerCase());
+  if (activeExtendedYaku) extraParts.push(m.extendedYaku);
+  const summary = [
+    m.rulesSummary(rules.faanMin, turnTimerOff ? null : Math.round(rules.turnTimeoutMs / 1000)),
+    ...extraParts,
+  ].join(' · ');
   const heading = glass ? (
     <Text
       style={{
@@ -149,11 +202,11 @@ export function RulePanel({
         color: pal.heading,
       }}
     >
-      Rules
+      {m.rules}
     </Text>
   ) : (
     <Text style={{ fontSize: 13, fontWeight: '700', color: pal.heading, opacity: 0.85 }}>
-      Rules
+      {m.rules}
     </Text>
   );
 
@@ -161,21 +214,23 @@ export function RulePanel({
     <PaletteContext.Provider value={pal}>
       <View
         style={{
-          backgroundColor: pal.bg,
-          borderColor: pal.border,
-          borderWidth: 1,
-          borderRadius: glass ? 14 : 8,
-          padding: glass ? 12 : 14,
-          marginVertical: glass ? 8 : 12,
-          gap: 12,
+          backgroundColor: flat ? 'transparent' : pal.bg,
+          borderColor: flat ? 'transparent' : pal.border,
+          borderWidth: flat ? 0 : 1,
+          borderRadius: flat ? 0 : glass ? 14 : 8,
+          padding: flat ? 0 : glass ? 12 : 14,
+          marginVertical: flat ? 0 : glass ? 8 : 12,
+          gap: compact ? 8 : 12,
         }}
       >
         {collapsible ? (
-          <Pressable
+          <TouchTarget
+            slop={{ top: 12, bottom: 12 }}
             onPress={() => setOpen((v) => !v)}
             accessibilityRole="button"
-            accessibilityLabel={open ? 'Hide rules' : 'Show rules'}
+            accessibilityLabel={open ? m.hideRules : m.showRules}
             accessibilityState={{ expanded: open }}
+            aria-expanded={open}
             style={{
               flexDirection: 'row',
               alignItems: 'center',
@@ -192,17 +247,90 @@ export function RulePanel({
             <Text style={{ fontSize: 12, fontWeight: '800', color: pal.hint }}>
               {open ? '▴' : '▾'}
             </Text>
-          </Pressable>
+          </TouchTarget>
+        ) : flat || compact ? (
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+            }}
+          >
+            {heading}
+            <TouchTarget
+              slop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              onPress={() => setPresetsOpen((v) => !v)}
+              testID="toggle-rule-presets"
+              accessibilityRole="button"
+              accessibilityLabel={(presetsOpen ? m.hide : m.show)(t.rulePresetsLabel)}
+              accessibilityState={{ expanded: presetsOpen }}
+              aria-expanded={presetsOpen}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
+            >
+              <Text style={{ fontSize: 11, fontWeight: '700', color: pal.hint }}>
+                {`${t.rulePresetsLabel} ${presetsOpen ? '▴' : '▾'}`}
+              </Text>
+            </TouchTarget>
+          </View>
         ) : (
           heading
         )}
 
         {open ? (
           <>
-            <Row label="Minimum faan">
+            {presetsOpen ? (
+              <Row label={t.rulePresetsLabel}>
+                <View
+                  accessibilityRole="radiogroup"
+                  accessibilityLabel={t.rulePresetsLabel}
+                  style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}
+                >
+                  {presetOptions.map((opt) => {
+                    const active = activePreset === opt.value;
+                    return (
+                      <Pressable
+                        key={opt.value}
+                        disabled={disabled}
+                        testID={`rule-preset-${opt.value}`}
+                        onPress={() => set(presetRulePatch(opt.value))}
+                        accessibilityRole="radio"
+                        accessibilityLabel={m.labelled(t.rulePresetsLabel, opt.label)}
+                        accessibilityState={{ selected: active, checked: active, disabled }}
+                        aria-checked={active}
+                        style={({ pressed }) => ({
+                          borderWidth: 1,
+                          borderColor: active ? pal.chipActiveBorder : pal.chipBorder,
+                          backgroundColor: active
+                            ? pal.chipActiveBg
+                            : pressed && !disabled
+                              ? pal.chipPressedBg
+                              : pal.chipBg,
+                          borderRadius: 8,
+                          paddingHorizontal: 10,
+                          paddingVertical: 6,
+                          opacity: disabled ? 0.6 : 1,
+                        })}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 12,
+                            fontWeight: active ? '800' : '600',
+                            color: active ? pal.chipActiveFg : pal.chipFg,
+                          }}
+                        >
+                          {opt.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </Row>
+            ) : null}
+            <Row label={m.minFaan}>
               <View
                 accessibilityRole="radiogroup"
-                accessibilityLabel="Minimum faan"
+                accessibilityLabel={m.minFaan}
                 style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}
               >
                 {FAAN_OPTIONS.map((n) => {
@@ -213,8 +341,9 @@ export function RulePanel({
                       disabled={disabled}
                       onPress={() => set({ faanMin: n })}
                       accessibilityRole="radio"
-                      accessibilityLabel={`Minimum faan: ${n}`}
-                      accessibilityState={{ selected: active, disabled }}
+                      accessibilityLabel={m.labelled(m.minFaan, n)}
+                      accessibilityState={{ selected: active, checked: active, disabled }}
+                      aria-checked={active}
                       style={({ pressed }) => ({
                         borderWidth: 1,
                         borderColor: active ? pal.chipActiveBorder : pal.chipBorder,
@@ -245,31 +374,168 @@ export function RulePanel({
             </Row>
 
             <ToggleRow
-              label="No turn timer (∞)"
+              label={m.noTurnTimer + m.note('∞')}
               value={turnTimerOff}
               onChange={(v) => set({ turnTimeoutMs: v ? TURN_TIMER_OFF : TURN_TIMER_DEFAULT_MS })}
               disabled={disabled}
             />
 
-            <SecondsInput
-              key={turnTimerOff ? TURN_TIMER_DEFAULT_MS : rules.turnTimeoutMs}
-              label="Turn timeout"
-              disabled={disabled || turnTimerOff}
-              ms={turnTimerOff ? TURN_TIMER_DEFAULT_MS : rules.turnTimeoutMs}
-              min={5}
-              max={120}
-              onCommit={(ms) => set({ turnTimeoutMs: ms })}
-            />
+            {hideDisabledTimeout && turnTimerOff ? null : (
+              <SecondsInput
+                key={turnTimerOff ? TURN_TIMER_DEFAULT_MS : rules.turnTimeoutMs}
+                label={m.turnTimeout}
+                disabled={disabled || turnTimerOff}
+                ms={turnTimerOff ? TURN_TIMER_DEFAULT_MS : rules.turnTimeoutMs}
+                min={5}
+                max={120}
+                onCommit={(ms) => set({ turnTimeoutMs: ms })}
+              />
+            )}
+
+            {compact ? (
+              <TouchTarget
+                slop={{ top: 5, bottom: 5 }}
+                onPress={() => setAdvancedOpen((v) => !v)}
+                accessibilityRole="button"
+                accessibilityLabel={advancedOpen ? m.hideLengthAndPayout : m.lengthAndPayout}
+                accessibilityState={{ expanded: advancedOpen }}
+                aria-expanded={advancedOpen}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  paddingVertical: 2,
+                }}
+              >
+                <Text style={{ fontSize: 12, fontWeight: '700', color: pal.hint }}>
+                  {m.matchLengths[activeLength]} · {m.payoutModes[activePayout]} ·{' '}
+                  {faanCap === null ? m.noCap : m.cap(faanCap)}
+                </Text>
+                <Text style={{ fontSize: 11, fontWeight: '800', color: pal.hint }}>
+                  {advancedOpen ? '▴' : '▾'}
+                </Text>
+              </TouchTarget>
+            ) : null}
+
+            {advancedOpen ? (
+              <>
+                <Row label={m.matchLength}>
+                  <ChipRadioGroup
+                    groupLabel={m.matchLength}
+                    options={MATCH_LENGTHS.map((value) => ({
+                      value,
+                      label: m.matchLengths[value],
+                    }))}
+                    value={activeLength}
+                    disabled={disabled}
+                    onSelect={(matchLength) => set({ matchLength })}
+                  />
+                </Row>
+
+                <Row label={m.payout}>
+                  <ChipRadioGroup
+                    groupLabel={m.payoutMode}
+                    options={PAYOUT_MODES.map((value) => ({ value, label: m.payoutModes[value] }))}
+                    value={activePayout}
+                    disabled={disabled}
+                    onSelect={(payoutMode) => set({ payoutMode })}
+                  />
+                </Row>
+
+                <Row label={m.faanCap}>
+                  <ChipRadioGroup
+                    groupLabel={m.faanCap}
+                    options={FAAN_CAPS.map((value) => ({
+                      value,
+                      label: value === FAAN_UNCAPPED ? m.noCap : String(value),
+                    }))}
+                    value={faanCap ?? FAAN_UNCAPPED}
+                    disabled={disabled}
+                    onSelect={(faanMax) => set({ faanMax })}
+                  />
+                </Row>
+
+                <ToggleRow
+                  label={t.extendedYakuLabel}
+                  value={activeExtendedYaku}
+                  onChange={(extendedYaku) => set({ extendedYaku })}
+                  disabled={disabled}
+                />
+              </>
+            ) : null}
 
             {!isHost && (
               <Text style={{ fontSize: 11, color: pal.hint, opacity: 0.8, marginTop: 4 }}>
-                Only the lobby host can change rules.
+                {m.onlyHostRules}
               </Text>
             )}
           </>
         ) : null}
       </View>
     </PaletteContext.Provider>
+  );
+}
+
+function ChipRadioGroup<T extends string | number>({
+  groupLabel,
+  options,
+  value,
+  disabled,
+  onSelect,
+}: {
+  groupLabel: string;
+  options: ReadonlyArray<{ value: T; label: string }>;
+  value: T;
+  disabled: boolean;
+  onSelect: (v: T) => void;
+}) {
+  const { m } = useI18n();
+  const pal = useContext(PaletteContext);
+  return (
+    <View
+      accessibilityRole="radiogroup"
+      accessibilityLabel={groupLabel}
+      style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}
+    >
+      {options.map((opt) => {
+        const active = opt.value === value;
+        return (
+          <Pressable
+            key={String(opt.value)}
+            disabled={disabled}
+            onPress={() => onSelect(opt.value)}
+            accessibilityRole="radio"
+            accessibilityLabel={m.labelled(groupLabel, opt.label)}
+            accessibilityState={{ selected: active, checked: active, disabled }}
+            aria-checked={active}
+            style={({ pressed }) => ({
+              borderWidth: 1,
+              borderColor: active ? pal.chipActiveBorder : pal.chipBorder,
+              backgroundColor: active
+                ? pal.chipActiveBg
+                : pressed && !disabled
+                  ? pal.chipPressedBg
+                  : pal.chipBg,
+              borderRadius: 8,
+              paddingHorizontal: 10,
+              paddingVertical: 6,
+              opacity: disabled ? 0.6 : 1,
+            })}
+          >
+            <Text
+              style={{
+                fontSize: 12,
+                fontWeight: active ? '800' : '600',
+                color: active ? pal.chipActiveFg : pal.chipFg,
+              }}
+            >
+              {opt.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
   );
 }
 
@@ -298,9 +564,9 @@ function ToggleRow({
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
       <Text style={{ flex: 1, fontSize: 13, color: pal.label }}>{label}</Text>
-      <Switch
+      <TouchSwitch
         value={value}
-        onValueChange={onChange}
+        onChange={onChange}
         disabled={disabled}
         accessibilityLabel={label}
         accessibilityState={{ checked: value, disabled }}
@@ -322,14 +588,16 @@ interface SecondsInputProps {
 }
 
 function SecondsInput({ label, disabled, ms, min, max, onCommit }: SecondsInputProps) {
+  const { m } = useI18n();
   const pal = useContext(PaletteContext);
   const [draft, setDraft] = useState(() => String(Math.round(ms / 1000)));
 
   const commit = () => {
     const parsed = Number(draft);
     const clamped = Number.isFinite(parsed) ? Math.min(max, Math.max(min, parsed)) : min;
-    setDraft(String(clamped));
-    if (clamped * 1000 !== ms) onCommit(clamped * 1000);
+    const roundedMs = Math.round(clamped * 1000);
+    setDraft(String(roundedMs / 1000));
+    if (roundedMs !== ms) onCommit(roundedMs);
   };
 
   return (
@@ -348,7 +616,7 @@ function SecondsInput({ label, disabled, ms, min, max, onCommit }: SecondsInputP
           // positional selectors (`nth(0)`) which break when the
           // panel grows new fields. The label gets the unit suffix
           // ("seconds") to disambiguate from any future ms-input.
-          accessibilityLabel={`${label} (seconds)`}
+          accessibilityLabel={label + m.note(m.seconds)}
           testID="turn-timeout-seconds"
           style={{
             width: 64,
@@ -363,7 +631,7 @@ function SecondsInput({ label, disabled, ms, min, max, onCommit }: SecondsInputP
             opacity: disabled ? 0.5 : 1,
           }}
         />
-        <Text style={{ fontSize: 13, color: pal.hint }}>seconds</Text>
+        <Text style={{ fontSize: 13, color: pal.hint }}>{m.seconds}</Text>
       </View>
     </Row>
   );

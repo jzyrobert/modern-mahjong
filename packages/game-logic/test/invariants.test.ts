@@ -2,14 +2,18 @@ import * as fc from 'fast-check';
 import { describe, it } from 'vitest';
 import {
   type Action,
+  FAAN_OPTIONS,
   type GameState,
   IllegalActionError,
+  type RuleConfig,
+  SEATS,
   type Tile,
   reduce,
 } from '../src/index.js';
 import { mulberry32 } from '../src/rng.js';
 import {
   MAX_STEPS,
+  SOLO_RULES,
   checkInvariants,
   legalActions,
   pickAction,
@@ -191,6 +195,64 @@ describe('engine — invariants under random legal play', () => {
               );
             }
             driver = { state: next, steps: driver.steps + 1, trace: driver.trace };
+          }
+          return true;
+        },
+      ),
+      { numRuns: 80 },
+    );
+  });
+
+  it('invariants + zero-sum HK payout hold across faanMin, special-shape toggles, and faanMax', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 0xffffffff }),
+        fc.integer({ min: 0, max: 0xffffffff }),
+        fc.constantFrom(...FAAN_OPTIONS),
+        fc.boolean(),
+        fc.boolean(),
+        fc.constantFrom<number | undefined>(undefined, 8, 13),
+        fc.constantFrom<'linear' | 'hk-exponential'>('linear', 'hk-exponential'),
+        (
+          handSeed,
+          choiceSeed,
+          faanMin,
+          allowSevenPairs,
+          allowThirteenOrphans,
+          faanMax,
+          payoutMode,
+        ) => {
+          const rules: RuleConfig = {
+            ...SOLO_RULES,
+            faanMin,
+            allowSevenPairs,
+            allowThirteenOrphans,
+            payoutMode,
+            ...(faanMax !== undefined ? { faanMax } : {}),
+          };
+          let driver = startDriver(handSeed, 0, rules);
+          const rand = mulberry32(choiceSeed);
+          while (driver.steps < 220) {
+            if (driver.state.phase !== 'turn' && driver.state.phase !== 'awaitingClaims') break;
+            const candidates = legalActions(driver.state);
+            if (candidates.length === 0) break;
+            const action = pickAction(candidates, rand);
+            const next = reduce(
+              driver.state,
+              action,
+              1_700_000_000_000 + driver.steps * 1000,
+            ).state;
+            const v = checkInvariants(next);
+            if (v) {
+              throw new Error(`${v.invariant}: ${v.detail} (seed=${handSeed}, faanMin=${faanMin})`);
+            }
+            driver = { state: next, steps: driver.steps + 1, trace: driver.trace };
+          }
+          if (payoutMode === 'hk-exponential') {
+            const sum = SEATS.reduce((acc: number, s) => acc + driver.state.scoreboard[s], 0);
+            if (sum !== 0) {
+              throw new Error(`hk-exponential scoreboard not zero-sum: ${sum}`);
+            }
           }
           return true;
         },

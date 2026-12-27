@@ -4,16 +4,21 @@ import {
   Easing,
   Platform,
   Pressable,
+  Modal as RNModal,
   ScrollView,
   Text,
   View,
   type ViewStyle,
+  useWindowDimensions,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useI18n } from '../../i18n';
+import { DialogCard, DialogScrim } from '../DialogScrim';
 import { COLORS } from '../colors';
-// `EmoteRow` import removed while the reaction system is being reworked
-// (the emote panel is commented out below). Re-add when the new
-// reaction surface lands.
-import { MenuRowsList, type MenuSheetProps } from './MenuSheet';
+import { ConfirmLeaveMatchModal } from '../menu/ConfirmLeaveMatchModal';
+import { useReducedMotion } from '../tutorial/useReducedMotion';
+import { useDismissLayer } from '../useDismissLayer';
+import { MenuRowsList, type MenuSheetProps, useConfirmTutorial } from './MenuSheet';
 import { type SheetTheme, sheetPalette } from './sheetTheme';
 
 const PANEL_WIDTH = 450;
@@ -49,12 +54,13 @@ const WEB_BLUR: ViewStyle | null =
  *   - 300-px wide panel anchored to the right edge, full viewport
  *     height. Slides in/out via `translateX` ±300 over 260 ms with
  *     the design-spec bezier curve.
- *   - Header (Menu label + ✕ button), then the `<EmoteRow>` block,
- *     then a `<ScrollView>` of `<MenuRowsList>` rows.
+ *   - Header (Menu label + ✕ button), then a `<ScrollView>` of
+ *     `<MenuRowsList>` rows.
  *
- * The panel mounts when `open` flips true and unmounts only after
- * the close animation finishes — so the slide-out is visible AND
- * the menu rows aren't in the DOM while the menu is closed.
+ * The panel sits in a React Native `Modal`, which keeps keyboard focus
+ * inside it while it is open. It mounts when `open` flips true and
+ * unmounts only after the close animation finishes — so the slide-out
+ * is visible AND the menu rows aren't in the DOM while the menu is closed.
  * The latter matters because the row hints include strings like
  * "All 136 tiles…" that would otherwise collide with selectors
  * (`getByText(/\d+ tiles/)`) used to find the live wall count in
@@ -67,39 +73,53 @@ export function MenuSidePanel({
   onOpenLog,
   onOpenReference,
   onOpenScoring,
+  onOpenShortcuts,
   onLeave,
-  onSendChat,
   theme = 'paper',
 }: MenuSheetProps) {
+  const { m } = useI18n();
   const glass = theme === 'glass';
-  const [rendered, setRendered] = useState(open);
+  const reduce = useReducedMotion();
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const panelLeftPad = Math.max(0, insets.left - Math.max(0, width - PANEL_WIDTH));
+  const tutorialConfirm = useConfirmTutorial(open, onClose);
+  const panelOpen = open && !tutorialConfirm.confirming;
+  const [rendered, setRendered] = useState(panelOpen);
   // Both `Animated.Value`s start in the closed state so the open
   // animation runs from off-screen → on-screen on first mount.
   const scrim = useRef(new Animated.Value(0)).current;
   const slide = useRef(new Animated.Value(1)).current;
 
-  // Mount as soon as `open` flips true so the open animation can run.
-  // Unmount happens via the animation-finish callback below, not here,
-  // because we need the slide-out to play before the rows leave the
-  // DOM.
+  const onRequestClose = useDismissLayer(panelOpen, onClose);
+
+  // Mount as soon as `panelOpen` flips true so the open animation can run.
+  // Unmount immediately while handing off to ConfirmLeaveMatchModal so the
+  // two dialogs never stack or leave duplicate controls in the DOM. Otherwise
+  // unmount happens via the animation-finish callback below, because we need
+  // the slide-out to play before the rows leave the DOM.
   useEffect(() => {
-    if (open) {
+    if (tutorialConfirm.confirming) {
+      setRendered(false);
+      scrim.setValue(0);
+      slide.setValue(1);
+    } else if (panelOpen) {
       setRendered(true);
     }
-  }, [open]);
+  }, [panelOpen, tutorialConfirm.confirming, scrim, slide]);
 
   useEffect(() => {
-    if (!rendered) return;
+    if (!rendered || tutorialConfirm.confirming) return;
     const anim = Animated.parallel([
       Animated.timing(scrim, {
-        toValue: open ? 1 : 0,
-        duration: SCRIM_MS,
+        toValue: panelOpen ? 1 : 0,
+        duration: reduce ? 90 : SCRIM_MS,
         easing: Easing.out(Easing.ease),
         useNativeDriver: true,
       }),
       Animated.timing(slide, {
-        toValue: open ? 0 : 1,
-        duration: SLIDE_MS,
+        toValue: panelOpen ? 0 : 1,
+        duration: reduce ? 120 : SLIDE_MS,
         easing: Easing.bezier(0.32, 0.72, 0, 1),
         useNativeDriver: true,
       }),
@@ -109,12 +129,10 @@ export function MenuSidePanel({
       // (e.g. user re-opening before the close finishes) hits the
       // `finished: false` branch and leaves `rendered` alone so the
       // next open effect can take over.
-      if (finished && !open) setRendered(false);
+      if (finished && !panelOpen) setRendered(false);
     });
     return () => anim.stop();
-  }, [open, rendered, scrim, slide]);
-
-  if (!rendered) return null;
+  }, [panelOpen, rendered, tutorialConfirm.confirming, reduce, scrim, slide]);
 
   const translateX = slide.interpolate({
     inputRange: [0, 1],
@@ -122,103 +140,98 @@ export function MenuSidePanel({
   });
 
   return (
-    <View
-      // Full-viewport container; positioned absolutely so it overlays
-      // the shell. `pointerEvents` flips with `open` so the slide-out
-      // animation doesn't keep the felt unclickable while the panel
-      // is on its way off-screen.
-      pointerEvents={open ? 'auto' : 'none'}
-      style={{
-        position: 'absolute',
-        left: 0,
-        right: 0,
-        top: 0,
-        bottom: 0,
-        zIndex: 30,
-      }}
-    >
-      <Animated.View
-        style={{
-          position: 'absolute',
-          left: 0,
-          right: 0,
-          top: 0,
-          bottom: 0,
-          backgroundColor: glass ? GLASS_PANEL.scrim : 'rgba(0,0,0,0.25)',
-          opacity: scrim,
-          zIndex: 10,
-        }}
-      >
-        <Pressable
-          onPress={onClose}
-          accessibilityLabel="Close menu"
-          style={{ width: '100%', height: '100%' }}
-        />
-      </Animated.View>
-      <Animated.View
-        style={{
-          position: 'absolute',
-          top: 0,
-          right: 0,
-          bottom: 0,
-          width: PANEL_WIDTH,
-          backgroundColor: glass ? GLASS_PANEL.bg : COLORS.paper,
-          ...(glass && WEB_BLUR),
-          borderLeftWidth: 1,
-          borderLeftColor: glass ? GLASS_PANEL.border : COLORS.hairline,
-          boxShadow: glass ? '-12px 0 40px rgba(0,0,0,0.35)' : '-8px 0 32px rgba(0,0,0,0.13)',
-          transform: [{ translateX }],
-          zIndex: 20,
-          // The panel column owns its own flex stack: header
-          // (fixed), emote (fixed), scroll area (flex 1).
-          display: 'flex',
-          flexDirection: 'column',
-          overflow: 'hidden',
-        }}
-      >
-        <PanelHeader onClose={onClose} theme={theme} />
-        {/* Emote row temporarily disabled — the reaction system is being
-            reworked. Re-enable (or replace with the new reaction surface)
-            once the redesign lands. */}
-        {/*
-        {onSendChat ? (
-          <View style={{ paddingTop: 10, paddingHorizontal: 11, paddingBottom: 4 }}>
-            <EmoteRow
-              onSendChat={(emote) => {
-                onSendChat(emote);
-                onClose();
-              }}
-            />
-          </View>
-        ) : null}
-        */}
-        <ScrollView
-          style={{ flex: 1 }}
-          contentContainerStyle={{
-            paddingTop: glass ? 12 : 7,
-            paddingHorizontal: glass ? 14 : 11,
-            paddingBottom: 14,
-            gap: glass ? 6 : 5,
-          }}
+    <>
+      {tutorialConfirm.confirming ? null : (
+        <RNModal
+          aria-label={m.menu}
+          visible={rendered}
+          transparent
+          animationType="none"
+          onRequestClose={onRequestClose}
+          statusBarTranslucent
+          navigationBarTranslucent
         >
-          <MenuRowsList
-            onClose={onClose}
-            onOpenSettings={onOpenSettings}
-            onOpenLog={onOpenLog}
-            onOpenReference={onOpenReference}
-            onOpenScoring={onOpenScoring}
-            onLeave={onLeave}
-            theme={theme}
+          <Animated.View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              left: 0,
+              right: 0,
+              top: 0,
+              bottom: 0,
+              backgroundColor: glass ? GLASS_PANEL.scrim : 'rgba(0,0,0,0.25)',
+              opacity: scrim,
+            }}
           />
-        </ScrollView>
-      </Animated.View>
-    </View>
+          <DialogScrim onPress={onClose} style={{ flex: 1, alignItems: 'flex-end' }}>
+            <Animated.View
+              accessibilityViewIsModal
+              style={{
+                flex: 1,
+                width: PANEL_WIDTH,
+                maxWidth: '100%',
+                transform: [{ translateX }],
+              }}
+            >
+              <DialogCard
+                // The panel column owns its own flex stack: header (fixed) +
+                // scroll area (flex 1).
+                style={{
+                  flex: 1,
+                  backgroundColor: glass ? GLASS_PANEL.bg : COLORS.paper,
+                  ...(glass && WEB_BLUR),
+                  borderLeftWidth: 1,
+                  borderLeftColor: glass ? GLASS_PANEL.border : COLORS.hairline,
+                  boxShadow: glass
+                    ? '-12px 0 40px rgba(0,0,0,0.35)'
+                    : '-8px 0 32px rgba(0,0,0,0.13)',
+                  overflow: 'hidden',
+                  paddingTop: insets.top,
+                  paddingBottom: insets.bottom,
+                  paddingLeft: panelLeftPad,
+                  paddingRight: insets.right,
+                }}
+              >
+                <PanelHeader onClose={onClose} theme={theme} />
+                <ScrollView
+                  style={{ flex: 1 }}
+                  contentContainerStyle={{
+                    paddingTop: glass ? 12 : 7,
+                    paddingHorizontal: glass ? 14 : 11,
+                    paddingBottom: 14,
+                    gap: glass ? 6 : 5,
+                  }}
+                >
+                  <MenuRowsList
+                    onClose={onClose}
+                    onOpenSettings={onOpenSettings}
+                    onOpenLog={onOpenLog}
+                    onOpenReference={onOpenReference}
+                    onOpenScoring={onOpenScoring}
+                    onOpenShortcuts={onOpenShortcuts}
+                    onLeave={onLeave}
+                    onRequestConfirmTutorial={tutorialConfirm.requestConfirm}
+                    theme={theme}
+                  />
+                </ScrollView>
+              </DialogCard>
+            </Animated.View>
+          </DialogScrim>
+        </RNModal>
+      )}
+      <ConfirmLeaveMatchModal
+        open={tutorialConfirm.confirming}
+        onStay={tutorialConfirm.stay}
+        onConfirm={tutorialConfirm.confirm}
+      />
+    </>
   );
 }
 
 function PanelHeader({ onClose, theme }: { onClose: () => void; theme: SheetTheme }) {
   const glass = theme === 'glass';
   const P = sheetPalette(theme);
+  const { t, m } = useI18n();
   return (
     <View
       style={{
@@ -240,43 +253,70 @@ function PanelHeader({ onClose, theme }: { onClose: () => void; theme: SheetThem
           color: P.text,
         }}
       >
-        Menu
+        {t.menuTitle}
       </Text>
       <Pressable
         onPress={onClose}
-        accessibilityLabel="Close menu"
+        accessibilityLabel={m.closeMenu}
+        accessibilityRole="button"
+        hitSlop={6}
         style={({ pressed }) =>
           glass
             ? {
-                width: 32,
-                height: 32,
-                borderRadius: 16,
+                width: 44,
+                height: 44,
+                margin: -6,
+                borderRadius: 22,
                 alignItems: 'center',
                 justifyContent: 'center',
-                backgroundColor: pressed ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.08)',
-                borderWidth: 1,
-                borderColor: GLASS_PANEL.border,
+                backgroundColor: pressed ? 'rgba(255,255,255,0.12)' : 'transparent',
               }
             : {
-                paddingVertical: 3,
-                paddingHorizontal: 9,
+                minWidth: 44,
+                minHeight: 44,
+                margin: -8,
+                alignItems: 'center',
+                justifyContent: 'center',
                 borderRadius: 7,
-                borderWidth: 1,
-                borderColor: COLORS.hairline,
-                backgroundColor: pressed ? COLORS.creamLow : COLORS.paperHi,
+                backgroundColor: pressed ? COLORS.creamLow : 'transparent',
               }
         }
       >
-        <Text
-          style={{
-            fontSize: glass ? 18 : 13,
-            lineHeight: glass ? 20 : undefined,
-            fontWeight: '700',
-            color: glass ? 'rgba(255,255,255,0.85)' : COLORS.ink3,
-          }}
-        >
-          {glass ? '×' : '✕'}
-        </Text>
+        {glass ? (
+          <View
+            style={{
+              width: 32,
+              height: 32,
+              borderRadius: 16,
+              alignItems: 'center',
+              justifyContent: 'center',
+              backgroundColor: 'rgba(255,255,255,0.08)',
+              borderWidth: 1,
+              borderColor: GLASS_PANEL.border,
+            }}
+          >
+            <Text
+              style={{
+                fontSize: 18,
+                lineHeight: 20,
+                fontWeight: '700',
+                color: 'rgba(255,255,255,0.85)',
+              }}
+            >
+              ×
+            </Text>
+          </View>
+        ) : (
+          <Text
+            style={{
+              fontSize: 13,
+              fontWeight: '700',
+              color: COLORS.ink3,
+            }}
+          >
+            ✕
+          </Text>
+        )}
       </Pressable>
     </View>
   );

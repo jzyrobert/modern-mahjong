@@ -93,4 +93,54 @@ describe('Loop.renderNow', () => {
     expect(render).toHaveBeenCalledTimes(3);
     loop.stop();
   });
+
+  test('pauses requestAnimationFrame when idle and wakes on requestRender / add', () => {
+    const render = vi.fn();
+    const { perf } = fakePerf();
+    const loop = new Loop({ renderer: {} as never, render, perf });
+    loop.add(() => false);
+    loop.start();
+    expect(queue).toHaveLength(1);
+    frame(16); // initial dirty frame renders, then enters idle
+    expect(render).toHaveBeenCalledTimes(1);
+    expect(queue).toHaveLength(0); // no rAF scheduled while idle
+
+    loop.requestRender();
+    expect(queue).toHaveLength(1); // wakes rAF immediately
+    frame(32);
+    expect(render).toHaveBeenCalledTimes(2);
+    expect(queue).toHaveLength(0); // returns to idle
+
+    loop.add(() => false);
+    expect(queue).toHaveLength(1); // adding an updater wakes rAF
+    frame(48);
+    expect(render).toHaveBeenCalledTimes(3);
+    expect(queue).toHaveLength(0);
+    loop.stop();
+  });
+
+  test('re-entrant requestRender inside an updater never duplicates rAF callbacks', () => {
+    const render = vi.fn();
+    const { perf } = fakePerf();
+    const loop = new Loop({ renderer: {} as never, render, perf });
+    let remaining = 4;
+    loop.add(() => {
+      if (remaining > 0) {
+        remaining--;
+        loop.requestRender();
+        return true;
+      }
+      return false;
+    });
+    loop.start();
+    expect(queue).toHaveLength(1);
+    for (let i = 1; i <= 4; i++) {
+      frame(i * 16);
+      expect(render).toHaveBeenCalledTimes(i);
+      expect(queue).toHaveLength(1);
+    }
+    frame(80); // remaining === 0 → updater returns false, loop idles
+    expect(queue).toHaveLength(0);
+    loop.stop();
+  });
 });

@@ -19,6 +19,11 @@ import type { QualityProfile } from './quality';
  * No external HDRI (asset policy §5) — the "studio" is painted onto a
  * 256×128 canvas.
  */
+export interface StudioEnv {
+  texture: Texture;
+  dispose(): void;
+}
+
 export interface LightRig {
   key: DirectionalLight;
   hemi: HemisphereLight;
@@ -57,33 +62,34 @@ export function buildLights(
   const ambient = new AmbientLight(0xffffff, 0.15);
   scene.add(ambient);
 
-  let env: Texture | null = null;
+  let studioEnv: StudioEnv | null = null;
   if (quality.envReflections) {
-    env = buildStudioEnv(renderer);
-    scene.environment = env;
-    scene.environmentIntensity = 0.6;
+    studioEnv = buildStudioEnv(renderer);
+    scene.environment = studioEnv.texture;
+    scene.environmentIntensity = 0.55;
   }
 
   return {
     key,
     hemi,
     ambient,
-    env,
+    env: studioEnv?.texture ?? null,
     dispose() {
       scene.remove(key, key.target, hemi, ambient);
       key.dispose();
       hemi.dispose();
       ambient.dispose();
-      if (env) {
-        scene.environment = null;
-        env.dispose();
+      if (studioEnv) {
+        if (scene.environment === studioEnv.texture) scene.environment = null;
+        studioEnv.dispose();
+        studioEnv = null;
       }
     },
   };
 }
 
 /** Procedural "soft box studio" equirect → PMREM. */
-export function buildStudioEnv(renderer: WebGLRenderer): Texture {
+export function buildStudioEnv(renderer: WebGLRenderer): StudioEnv {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 128;
@@ -96,10 +102,11 @@ export function buildStudioEnv(renderer: WebGLRenderer): Texture {
   g.addColorStop(1, '#1b221d');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 256, 128);
-  // Two soft "light panels" above the table for crisp tile speculars.
-  ctx.fillStyle = 'rgba(255,250,235,0.85)';
-  roundRect(ctx, 40, 10, 60, 26, 10);
-  roundRect(ctx, 150, 14, 70, 22, 10);
+  // Two narrow "light panels" above the table for crisp bevel highlights
+  // without washing out flat tile faces.
+  ctx.fillStyle = 'rgba(255,250,235,0.8)';
+  roundRect(ctx, 40, 12, 60, 18, 9);
+  roundRect(ctx, 150, 16, 70, 16, 8);
   const tex = new CanvasTexture(canvas);
   tex.mapping = EquirectangularReflectionMapping;
   tex.colorSpace = SRGBColorSpace;
@@ -107,7 +114,15 @@ export function buildStudioEnv(renderer: WebGLRenderer): Texture {
   const target = pmrem.fromEquirectangular(tex);
   tex.dispose();
   pmrem.dispose();
-  return target.texture;
+  let disposed = false;
+  return {
+    texture: target.texture,
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      target.dispose();
+    },
+  };
 }
 
 function roundRect(

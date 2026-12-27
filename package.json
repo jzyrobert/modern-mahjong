@@ -4,17 +4,22 @@
   "private": true,
   "description": "Modern Hong Kong Mahjong — cross-platform web/mobile game",
   "packageManager": "pnpm@10.33.0",
+  "engines": {
+    "node": ">=22.13.0"
+  },
   "scripts": {
-    "build": "pnpm -r --filter='./packages/*' build",
-    "test": "pnpm -r --filter='./packages/*' test && pnpm --filter @mahjong/client test",
+    "build": "pnpm -r --filter=\"./packages/*\" --fail-if-no-match build",
+    "build:all": "pnpm build && pnpm --filter @mahjong/server build && pnpm --filter @mahjong/client export-web",
+    "check": "pnpm -r typecheck && pnpm lint && pnpm test",
+    "test": "pnpm -r --filter=\"./packages/*\" --fail-if-no-match test && pnpm --filter @mahjong/server test && pnpm --filter @mahjong/client test",
     "typecheck": "pnpm -r typecheck",
     "lint": "biome check .",
     "format": "biome format --write ."
   },
   "devDependencies": {
     "@biomejs/biome": "1.9.4",
-    "typescript": "~5.9.2",
-    "vitest": "2.1.8"
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   },
   "pnpm": {
     "overrides": {

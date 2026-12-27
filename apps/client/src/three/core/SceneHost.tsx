@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ACESFilmicToneMapping, PCFShadowMap, SRGBColorSpace, Scene, WebGLRenderer } from 'three';
+import { useI18n } from '../../i18n';
 import { useGame } from '../../state/game';
 import { type CameraPreset, CameraRig } from './camera';
 import { Loop } from './loop';
@@ -41,7 +42,8 @@ export interface SceneContext {
    * on `dispose()` (leaving them in `scene`) for the next host with the
    * same key to pick up already compiled and uploaded. Anything parked
    * must register its final disposer in `onDestroy`, which runs when
-   * the pooled runtime is eventually torn down.
+   * the pooled runtime is eventually torn down, or when its context comes
+   * back from a loss and the scene has to be built from nothing.
    */
   pooled: boolean;
   onDestroy: Set<() => void>;
@@ -67,19 +69,11 @@ export interface SceneHostProps {
   style?: React.CSSProperties;
   /** Fires once the first frame has rendered. */
   onReady?: () => void;
-  /** Fires when WebGL gives up twice — caller falls back to classic. */
+  /** Fires when WebGL can't start, or its context is lost for the third time — caller falls back to classic. */
   onFatal?: (reason: string) => void;
   /** Stable key — bumping it rebuilds the scene (e.g. skin change). */
   rebuildKey?: string;
   testID?: string;
-  /**
-   * Explicitly lose the WebGL context on unmount (after `dispose()`).
-   * Browsers cap live contexts at ~16 and only reclaim them on GC, so
-   * a canvas that mounts/unmounts often (the settings preview inside
-   * a modal) should release eagerly. Off by default — a full-screen
-   * scene that remounts rarely doesn't need it.
-   */
-  releaseContextOnUnmount?: boolean;
   /**
    * Override the quality tier's device-pixel-ratio clamp. The tier cap
    * protects a full-screen table; a small canvas (the settings preview
@@ -144,6 +138,7 @@ interface Runtime {
   setVeil: ((v: 'loading' | 'restoring' | null) => void) | null;
   sizedOnce: boolean;
   parkTimer: ReturnType<typeof setTimeout> | null;
+  destroyed: boolean;
 }
 
 const POOL = new Map<string, Runtime>();
@@ -222,6 +217,7 @@ function createRuntime(
     setVeil: null,
     sizedOnce: false,
     parkTimer: null,
+    destroyed: false,
   };
 
   const loop = new Loop({
@@ -247,6 +243,7 @@ function createRuntime(
     onOverBudget: () => {
       if (rt.quality.tier === 'low') return;
       rt.quality = QUALITY_PROFILES[downgrade(rt.quality.tier)];
+      rt.ctx.quality = rt.quality;
       perf.quality = rt.quality.tier;
       renderer.shadowMap.enabled = rt.quality.shadowMapSize > 0;
       rig.parallaxEnabled = rt.quality.parallax && !reducedMotion;
@@ -255,6 +252,7 @@ function createRuntime(
     },
   });
   rt.loop = loop;
+  rig.onWake = () => loop.requestRender();
   rt.ctx = {
     renderer,
     scene,
@@ -278,6 +276,12 @@ function createRuntime(
 
   canvas.addEventListener('webglcontextlost', (e: Event) => {
     e.preventDefault();
+    rt.loop.stop();
+    if (!rt.host) {
+      // Nobody is looking at a parked table: the next host builds its own.
+      if (rt.parkTimer !== null) destroyRuntime(rt);
+      return;
+    }
     rt.losses++;
     if (rt.losses > MAX_CONTEXT_LOSSES) {
       rt.onFatal?.('WebGL context lost repeatedly');
@@ -286,16 +290,40 @@ function createRuntime(
     rt.setVeil?.('restoring');
   });
   canvas.addEventListener('webglcontextrestored', () => {
-    // Rebuild only while a host is attached; a parked runtime's next
-    // attach builds afresh anyway.
-    if (!rt.host || !rt.build) return;
-    rt.handle?.dispose();
-    rt.handle = null;
-    scene.clear();
-    rt.handle = rt.build(rt.ctx);
-    rt.setVeil?.(null);
+    if (!rt.host || !rt.build) {
+      // The browser revived the context of a runtime that is gone.
+      releaseContext(rt);
+      return;
+    }
+    disposeScene(rt);
+    expectFirstFrame(rt);
+    rt.sizedOnce = false;
+    presize(rt);
+    try {
+      rt.handle = rt.build(rt.ctx);
+    } catch (e) {
+      const onFatal = rt.onFatal;
+      rt.host = null;
+      rt.build = null;
+      rt.onReady = null;
+      rt.onFatal = null;
+      rt.setVeil = null;
+      destroyRuntime(rt);
+      onFatal?.(`Scene build failed: ${String(e)}`);
+      return;
+    }
+    applySize(rt);
+    rt.loop.start();
+    rt.loop.requestRender();
   });
   return rt;
+}
+
+/** The next frame is a scene's first: it lifts the veil, and its warm-up
+ *  stays out of the frame times that lower the quality. */
+function expectFirstFrame(rt: Runtime): void {
+  rt.perf.reset();
+  rt.awaitingFirstFrame = true;
 }
 
 /** Give `ctx.size` and the rig's aspect the attached host's size ahead
@@ -315,22 +343,39 @@ function presize(rt: Runtime): void {
  *  is `applyHostSize` (core/sizing.ts). */
 function applySize(rt: Runtime): void {
   const host = rt.host;
-  if (!host) return;
+  if (!host || rt.renderer.getContext().isContextLost()) return;
   applyHostSize(rt, host.clientWidth || 1, host.clientHeight || 1, window.devicePixelRatio || 1);
 }
 
-function destroyRuntime(rt: Runtime, releaseContext: boolean): void {
-  if (rt.parkTimer !== null) clearTimeout(rt.parkTimer);
-  rt.parkTimer = null;
-  rt.loop.stop();
+/** Dispose the attached scene and whatever a subsystem parked in the runtime. */
+function disposeScene(rt: Runtime): void {
   rt.handle?.dispose();
   rt.handle = null;
   for (const fn of rt.ctx.onDestroy) fn();
   rt.ctx.onDestroy.clear();
   rt.scene.clear();
+}
+
+/**
+ * Give the context's graphics memory back. Garbage collection never does: the
+ * face atlas outlives every renderer, and three's dispose listener on it holds
+ * on to the context.
+ */
+function releaseContext(rt: Runtime): void {
+  rt.renderer.getContext().getExtension('WEBGL_lose_context')?.loseContext();
+}
+
+function destroyRuntime(rt: Runtime): void {
+  if (rt.destroyed) return;
+  rt.destroyed = true;
+  for (const [key, pooled] of POOL) if (pooled === rt) POOL.delete(key);
+  if (rt.parkTimer !== null) clearTimeout(rt.parkTimer);
+  rt.parkTimer = null;
+  rt.loop.stop();
+  disposeScene(rt);
   rt.perf.dispose();
   rt.renderer.dispose();
-  if (releaseContext) rt.renderer.forceContextLoss();
+  releaseContext(rt);
   rt.canvas.remove();
 }
 
@@ -344,19 +389,24 @@ export function SceneHost({
   onFatal,
   rebuildKey,
   testID,
-  releaseContextOnUnmount = false,
   maxDpr,
   minDpr,
   poolKey,
 }: SceneHostProps) {
   const hostRef = useRef<HTMLDivElement>(null);
+  const runtimeRef = useRef<Runtime | null>(null);
   const buildRef = useRef(build);
   buildRef.current = build;
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
   const onFatalRef = useRef(onFatal);
   onFatalRef.current = onFatal;
+  const maxDprRef = useRef(maxDpr);
+  maxDprRef.current = maxDpr;
+  const minDprRef = useRef(minDpr);
+  minDprRef.current = minDpr;
   const [veil, setVeil] = useState<'loading' | 'restoring' | null>('loading');
+  const { m } = useI18n();
   const qualitySetting = useGame((s) => s.settings.quality);
   const animations = useGame((s) => s.settings.animations);
 
@@ -380,14 +430,12 @@ export function SceneHost({
           // Another host holds it — this mount runs unpooled.
           key = undefined;
         } else if (parked.signature !== signature) {
-          POOL.delete(key);
-          destroyRuntime(parked, false);
+          destroyRuntime(parked);
         } else {
           rt = parked;
           if (rt.parkTimer !== null) clearTimeout(rt.parkTimer);
           rt.parkTimer = null;
-          rt.perf.reset();
-          rt.awaitingFirstFrame = true;
+          expectFirstFrame(rt);
           rt.sizedOnce = false;
         }
       }
@@ -411,9 +459,10 @@ export function SceneHost({
     const runtime = rt;
     let disposed = false;
 
+    runtimeRef.current = runtime;
     runtime.host = host;
-    runtime.maxDpr = maxDpr;
-    runtime.minDpr = minDpr;
+    runtime.maxDpr = maxDprRef.current;
+    runtime.minDpr = minDprRef.current;
     runtime.build = (ctx) => buildRef.current(ctx);
     runtime.onReady = () => {
       if (!disposed) onReadyRef.current?.();
@@ -434,7 +483,19 @@ export function SceneHost({
     // when the first `applySize` lands — the table's opening dolly. The
     // full `applySize` below still runs (renderer size, dpr, `resize`).
     presize(runtime);
-    runtime.handle = runtime.build(runtime.ctx);
+    try {
+      runtime.handle = runtime.build(runtime.ctx);
+    } catch (e) {
+      if (runtimeRef.current === runtime) runtimeRef.current = null;
+      runtime.host = null;
+      runtime.build = null;
+      runtime.onReady = null;
+      runtime.onFatal = null;
+      runtime.setVeil = null;
+      destroyRuntime(runtime);
+      onFatalRef.current?.(`Scene build failed: ${String(e)}`);
+      return;
+    }
     applySize(runtime);
     runtime.loop.requestRender();
     runtime.loop.start();
@@ -446,6 +507,7 @@ export function SceneHost({
 
     return () => {
       disposed = true;
+      if (runtimeRef.current === runtime) runtimeRef.current = null;
       ro.disconnect();
       window.removeEventListener('resize', onResize);
       runtime.loop.stop();
@@ -456,33 +518,29 @@ export function SceneHost({
       runtime.onReady = null;
       runtime.onFatal = null;
       runtime.setVeil = null;
-      if (key && POOL.get(key) === runtime) {
+      if (key && !runtime.destroyed && !runtime.renderer.getContext().isContextLost()) {
         // Park: keep the context, programs and whatever the subsystem
         // left in the scene; drop the stale perf snapshot so nothing
         // reads the previous host's numbers while nothing renders.
         runtime.canvas.remove();
         runtime.perf.dispose();
-        runtime.parkTimer = setTimeout(() => {
-          if (POOL.get(key) === runtime && runtime.host === null) {
-            POOL.delete(key);
-            destroyRuntime(runtime, releaseContextOnUnmount);
-          }
-        }, POOL_PARK_MS);
+        runtime.parkTimer = setTimeout(() => destroyRuntime(runtime), POOL_PARK_MS);
       } else {
-        destroyRuntime(runtime, releaseContextOnUnmount);
+        destroyRuntime(runtime);
       }
     };
-  }, [
-    rebuildKey,
-    qualitySetting,
-    animations,
-    transparent,
-    clearColor,
-    releaseContextOnUnmount,
-    maxDpr,
-    minDpr,
-    poolKey,
-  ]);
+  }, [rebuildKey, qualitySetting, animations, transparent, clearColor, poolKey]);
+
+  // Update DPR clamps in place when viewport orientation changes so rotating
+  // a phone adjusts pixel ratio without tearing down and re-dealing the scene.
+  useEffect(() => {
+    const runtime = runtimeRef.current;
+    if (!runtime || runtime.destroyed) return;
+    if (runtime.maxDpr === maxDpr && runtime.minDpr === minDpr) return;
+    runtime.maxDpr = maxDpr;
+    runtime.minDpr = minDpr;
+    applySize(runtime);
+  }, [maxDpr, minDpr]);
 
   return (
     <div
@@ -513,7 +571,7 @@ export function SceneHost({
             pointerEvents: 'none',
           }}
         >
-          {veil === 'restoring' ? 'Restoring table…' : ''}
+          {veil === 'restoring' ? m.restoringTable : ''}
         </div>
       ) : null}
     </div>

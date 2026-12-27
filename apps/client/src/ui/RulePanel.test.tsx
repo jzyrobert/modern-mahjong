@@ -1,0 +1,187 @@
+import { DEFAULT_RULES } from '@mahjong/game-logic';
+import { type Action, rulePatchSchema } from '@mahjong/protocol';
+import { type ReactNode, act } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useGame } from '../state/game';
+import { RulePanel } from './RulePanel';
+
+vi.mock('react-native', () => ({
+  Platform: { OS: 'web' },
+  Pressable: ({
+    children,
+    onPress,
+    disabled,
+    testID,
+    accessibilityRole,
+    accessibilityLabel,
+    'aria-checked': ariaChecked,
+    'aria-expanded': ariaExpanded,
+  }: {
+    children?: ReactNode | ((state: { pressed: boolean }) => ReactNode);
+    onPress?: () => void;
+    disabled?: boolean;
+    testID?: string;
+    accessibilityRole?: string;
+    accessibilityLabel?: string;
+    'aria-checked'?: boolean;
+    'aria-expanded'?: boolean;
+  }) => (
+    <button
+      type="button"
+      disabled={disabled}
+      data-testid={testID}
+      role={accessibilityRole}
+      aria-label={accessibilityLabel}
+      aria-checked={ariaChecked}
+      aria-expanded={ariaExpanded}
+      onClick={onPress}
+    >
+      {typeof children === 'function' ? children({ pressed: false }) : children}
+    </button>
+  ),
+  Switch: ({
+    value,
+    disabled,
+    onValueChange,
+    accessibilityLabel,
+  }: {
+    value?: boolean;
+    disabled?: boolean;
+    onValueChange?: (v: boolean) => void;
+    accessibilityLabel?: string;
+  }) => (
+    <input
+      type="checkbox"
+      role="switch"
+      aria-label={accessibilityLabel}
+      aria-checked={Boolean(value)}
+      checked={Boolean(value)}
+      disabled={disabled}
+      onChange={(e) => onValueChange?.(e.target.checked)}
+    />
+  ),
+  Text: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
+  TextInput: ({
+    value,
+    onChangeText,
+    onBlur,
+    editable,
+    accessibilityLabel,
+    testID,
+  }: {
+    value?: string;
+    onChangeText?: (text: string) => void;
+    onBlur?: () => void;
+    editable?: boolean;
+    accessibilityLabel?: string;
+    testID?: string;
+  }) => (
+    <input
+      type="text"
+      value={value ?? ''}
+      disabled={editable === false}
+      aria-label={accessibilityLabel}
+      data-testid={testID}
+      onChange={(e) => onChangeText?.(e.target.value)}
+      onBlur={onBlur}
+    />
+  ),
+  View: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+}));
+
+interface DomRoot {
+  render(children: ReactNode): void;
+  unmount(): void;
+}
+
+function setInputValueAndBlur(input: HTMLInputElement, value: string): void {
+  input.focus();
+  const valueSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+  valueSetter?.call(input, value);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  input.blur();
+}
+
+describe('RulePanel SecondsInput integer turnTimeoutMs', () => {
+  let host: HTMLDivElement;
+  let root: DomRoot;
+
+  beforeEach(async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    useGame.getState().setSettings({ lobbyRulePrefs: { faanMin: 0, turnTimeoutMs: 20_000 } });
+    const { createRoot } = (await import('react-dom/client' as string)) as {
+      createRoot: (container: Element) => DomRoot;
+    };
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    host.remove();
+    useGame.getState().setSettings({ lobbyRulePrefs: { faanMin: 0, turnTimeoutMs: 20_000 } });
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ['10.1234', 10_123],
+    ['19.99', 19_990],
+    ['12.6', 12_600],
+    ['1', 5_000],
+    ['999', 120_000],
+    ['abc', 5_000],
+  ])(
+    'rounds %s seconds to integer %d ms matching rulePatchSchema and lobbyRulePrefs',
+    async (raw, expectedMs) => {
+      const onAction = vi.fn<(a: Action) => void>();
+      await act(async () => {
+        root.render(
+          <RulePanel
+            rules={{ ...DEFAULT_RULES, turnTimeoutMs: 20_000 }}
+            isHost
+            onAction={onAction}
+          />,
+        );
+      });
+
+      const input = host.querySelector('[data-testid="turn-timeout-seconds"]') as HTMLInputElement;
+      expect(input).not.toBeNull();
+
+      await act(async () => {
+        setInputValueAndBlur(input, raw);
+      });
+
+      expect(onAction).toHaveBeenCalledTimes(1);
+      const emitted = onAction.mock.calls[0]?.[0];
+      expect(emitted).toEqual({ t: 'setRules', rules: { turnTimeoutMs: expectedMs } });
+      if (emitted?.t === 'setRules') {
+        expect(Number.isInteger(emitted.rules.turnTimeoutMs)).toBe(true);
+        expect(rulePatchSchema.safeParse(emitted.rules).success).toBe(true);
+      }
+      expect(useGame.getState().settings.lobbyRulePrefs.turnTimeoutMs).toBe(expectedMs);
+      expect(Number.isInteger(useGame.getState().settings.lobbyRulePrefs.turnTimeoutMs)).toBe(true);
+    },
+  );
+
+  it('does not emit when rounded ms equals the current turnTimeoutMs', async () => {
+    const onAction = vi.fn<(a: Action) => void>();
+    await act(async () => {
+      root.render(
+        <RulePanel
+          rules={{ ...DEFAULT_RULES, turnTimeoutMs: 10_123 }}
+          isHost
+          onAction={onAction}
+        />,
+      );
+    });
+
+    const input = host.querySelector('[data-testid="turn-timeout-seconds"]') as HTMLInputElement;
+    await act(async () => {
+      setInputValueAndBlur(input, '10.1234');
+    });
+
+    expect(onAction).not.toHaveBeenCalled();
+    expect(input.value).toBe('10.123');
+  });
+});

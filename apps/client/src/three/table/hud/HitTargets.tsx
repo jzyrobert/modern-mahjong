@@ -1,5 +1,7 @@
 import { type Tile as MTile, tileId } from '@mahjong/game-logic';
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef } from 'react';
+import { useI18n } from '../../../i18n';
+import { tileName } from '../../../i18n/tiles';
 import type { SortMode } from '../../../ui/match/SortPicker';
 import { TutorialTarget } from '../../../ui/tutorial/TargetRegistry';
 import {
@@ -57,17 +59,23 @@ export interface HitTargetsHandle {
 }
 
 interface HitTargetsProps {
+  /** The table is covered: nothing on it can take focus. */
+  inert: boolean;
   hand: readonly MTile[];
+  /** Current hand seed: cancels any in-flight drag on a new hand even if tile IDs overlap. */
+  handSeed?: number | undefined;
   hintTileId: number | null;
   drawnTileId: number | null;
+  /** Engine `tileId` selected for two-tap confirm-discard (raised in 3D). */
+  selectedTileId?: number | null | undefined;
   canDiscard: boolean;
   onTileTap: (t: MTile) => void;
   onHover: (id: number | null) => void;
   /**
    * Drag-to-reorder. `onReorder` receives the full display order (every
    * hand tile id) — the classic `Hand.onReorder` → `setManualOrder`
-   * contract. A drag started in SUIT / NUMBER mode first flips the
-   * segment to MANUAL through `onSortModeChange`, then reorders.
+   * contract. In SUIT / NUMBER mode the first tile that changes places
+   * flips the segment to MANUAL through `onSortModeChange`.
    * `onDrag` mirrors the carried tile into the scene (canvas CSS px;
    * `null` ends the drag).
    */
@@ -99,50 +107,60 @@ interface HitTargetsProps {
   wallHidden?: boolean | undefined;
 }
 
-export function tileName(t: MTile): string {
-  if (t.kind === 'suit') {
-    const suit = t.suit === 'man' ? 'man' : t.suit === 'pin' ? 'pin' : 'sou';
-    return `${t.rank} ${suit}`;
-  }
-  switch (t.honor) {
-    case 'E':
-      return 'East wind';
-    case 'S':
-      return 'South wind';
-    case 'W':
-      return 'West wind';
-    case 'N':
-      return 'North wind';
-    case 'Z':
-      return 'Red dragon';
-    case 'F':
-      return 'Green dragon';
-    default:
-      return 'White dragon';
-  }
-}
-
 const MIN_TOUCH = 44;
 
-function applyRect(
+interface AppliedRectStyle {
+  display: 'none' | 'block';
+  transform: string;
+  width: string;
+  height: string;
+}
+
+const appliedRectStyles = new WeakMap<HTMLElement, AppliedRectStyle>();
+
+export function applyRect(
   el: HTMLElement | null,
   rect: ScreenRect | null,
   minH = MIN_TOUCH,
   minW = 0,
 ): ScreenRect | null {
   if (!el) return null;
+  const prev = appliedRectStyles.get(el);
   if (!rect) {
-    el.style.display = 'none';
+    if (prev?.display !== 'none') {
+      if (el.style.display !== 'none') el.style.display = 'none';
+      appliedRectStyles.set(el, {
+        display: 'none',
+        transform: prev?.transform ?? '',
+        width: prev?.width ?? '',
+        height: prev?.height ?? '',
+      });
+    }
     return null;
   }
   const h = Math.max(minH, rect.height);
   const w = Math.max(minW, rect.width);
   const top = rect.top + rect.height - h;
   const left = rect.left - (w - rect.width) / 2;
-  el.style.display = 'block';
-  el.style.transform = `translate(${left.toFixed(1)}px, ${top.toFixed(1)}px)`;
-  el.style.width = `${w.toFixed(1)}px`;
-  el.style.height = `${h.toFixed(1)}px`;
+  const transform = `translate(${left.toFixed(1)}px, ${top.toFixed(1)}px)`;
+  const width = `${w.toFixed(1)}px`;
+  const height = `${h.toFixed(1)}px`;
+  if (
+    prev &&
+    prev.display === 'block' &&
+    prev.transform === transform &&
+    prev.width === width &&
+    prev.height === height
+  ) {
+    return { left, top, width: w, height: h };
+  }
+  if (!prev || prev.display !== 'block') {
+    if (el.style.display !== 'block') el.style.display = 'block';
+  }
+  if (!prev || prev.transform !== transform) el.style.transform = transform;
+  if (!prev || prev.width !== width) el.style.width = width;
+  if (!prev || prev.height !== height) el.style.height = height;
+  appliedRectStyles.set(el, { display: 'block', transform, width, height });
   return { left, top, width: w, height: h };
 }
 
@@ -154,9 +172,10 @@ function rectStyle(r: ScreenRect | null) {
 
 /**
  * One press on a hand tile. Armed on pointerdown; `active` once the
- * pointer has travelled `DRAG_START_PX` (or a touch has held for
- * `DRAG_HOLD_MS`), from which point the click that follows the release
- * is swallowed so a drag never discards. `order` / `centres` are the
+ * pointer has travelled `DRAG_START_PX`, from which point the click that
+ * follows the release is swallowed so a drag never discards. `held` once a
+ * finger has rested for `DRAG_HOLD_MS`: the tile lifts, and a release
+ * without travel still taps it. `order` / `centres` are the
  * slots as they stood when the drag started — the set of slot positions
  * does not change while a tile is carried (same tile count), so the
  * pointer is resolved against a stable grid while the tiles re-flow.
@@ -172,6 +191,7 @@ interface DragState {
   startX: number;
   startY: number;
   active: boolean;
+  held: boolean;
   order: readonly number[];
   centres: Pt[];
   holdTimer: ReturnType<typeof setTimeout> | null;
@@ -182,9 +202,12 @@ interface DragState {
 
 export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function HitTargets(
   {
+    inert,
     hand,
+    handSeed,
     hintTileId,
     drawnTileId,
+    selectedTileId = null,
     canDiscard,
     onTileTap,
     onHover,
@@ -203,6 +226,7 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
   },
   ref,
 ) {
+  const { m, locale } = useI18n();
   const rootEl = useRef<HTMLDivElement | null>(null);
   const tileEls = useRef(new Map<number, HTMLButtonElement>());
   const settledRects = useRef(new Map<number, ScreenRect>());
@@ -214,6 +238,7 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
   const live = useRef({
     hand,
     drawnTileId,
+    onTileTap,
     sortMode,
     onSortModeChange,
     onReorder,
@@ -223,6 +248,7 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
   live.current = {
     hand,
     drawnTileId,
+    onTileTap,
     sortMode,
     onSortModeChange,
     onReorder,
@@ -236,7 +262,17 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
         // Tiles project ≥ 44 px wide on every preset; the floor only
         // kicks in on very narrow phones, where neighbours may overlap
         // by a few px rather than leave a sub-44 px target.
-        applyRect(tileEls.current.get(id) ?? null, rect, MIN_TOUCH, MIN_TOUCH);
+        // Keep the hit-target covering the settled bottom edge while
+        // lifted vertically so hovering near the bottom edge cannot
+        // bounce between lifted and settled rects in a hover loop.
+        const stableRect =
+          rect && settled && Math.abs(rect.left - settled.left) < 4 && settled.top >= rect.top
+            ? {
+                ...rect,
+                height: Math.max(rect.height, settled.top + settled.height - rect.top),
+              }
+            : rect;
+        applyRect(tileEls.current.get(id) ?? null, stableRect, MIN_TOUCH, MIN_TOUCH);
         const s = settled ?? rect;
         if (s) settledRects.current.set(id, s);
         else settledRects.current.delete(id);
@@ -254,11 +290,12 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
     return { x: clientX - (r?.left ?? 0), y: clientY - (r?.top ?? 0) };
   }, []);
 
-  /** Slots of the current hand from their settled rects, display order. */
+  /** Slots of the current hand from their settled rects, display order (excluding the fixed drawn tile). */
   const currentSlots = useCallback(() => {
     const entries: { id: number; rect: ScreenRect }[] = [];
     for (const t of live.current.hand) {
       const id = tileId(t);
+      if (id === live.current.drawnTileId) continue;
       const rect = settledRects.current.get(id);
       if (rect) entries.push({ id, rect });
     }
@@ -277,25 +314,22 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
     } catch {
       // Capture already gone (pointercancel / element detached).
     }
-    if (d.active) live.current.onDrag(null, 0, 0);
+    if (d.active || d.held) live.current.onDrag(null, 0, 0);
   }, []);
 
-  /** Enter drag mode: MANUAL sort first, then carry the tile. */
+  /** Turn the press into a drag. */
   const activate = useCallback(
-    (d: DragState, p: Pt) => {
-      if (d.active) return;
+    (d: DragState) => {
       d.active = true;
       suppressClick.current = true;
       if (d.holdTimer !== null) {
         clearTimeout(d.holdTimer);
         d.holdTimer = null;
       }
-      if (live.current.sortMode !== 'manual') live.current.onSortModeChange('manual');
       const slots = currentSlots();
       d.order = slots.order;
       d.centres = slots.centres;
       d.el.style.cursor = 'grabbing';
-      live.current.onDrag(d.id, p.x, p.y);
     },
     [currentSlots],
   );
@@ -308,24 +342,45 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
     const next = moveIndex(d.order, from, to);
     if (next !== d.order) {
       d.order = next;
+      if (live.current.sortMode !== 'manual') live.current.onSortModeChange('manual');
       live.current.onReorder(next);
     }
   }, []);
 
-  // The carried tile left the hand (claim / hand end) — drop the drag.
+  // Canonical hand composition (order-invariant so drag reorders don't cancel
+  // themselves, while draws/discards/claims/gangs/new hands do).
+  const handCompositionKey = useMemo(() => {
+    const ids = hand.map((t) => tileId(t)).sort((a, b) => a - b);
+    return `${drawnTileId ?? ''}:${ids.join(',')}`;
+  }, [hand, drawnTileId]);
+
+  // Cancel any active drag when the hand composition or hand seed changes.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: handCompositionKey and handSeed trigger drag cancellation on hand changes
   useEffect(() => {
-    const d = drag.current;
-    if (d && !hand.some((t) => tileId(t) === d.id)) endDrag();
-  }, [hand, endDrag]);
+    endDrag();
+  }, [handCompositionKey, handSeed, endDrag]);
+  useEffect(() => {
+    if (inert) {
+      endDrag();
+      suppressClick.current = false;
+      live.current.onHover(null);
+    }
+  }, [inert, endDrag]);
+  useEffect(() => {
+    if (!canDiscard) live.current.onHover(null);
+  }, [canDiscard]);
   useEffect(() => endDrag, [endDrag]);
 
-  const onTilePointerDown = (e: React.PointerEvent<HTMLButtonElement>, id: number) => {
+  const onTilePointerDown = (e: React.PointerEvent<HTMLButtonElement>, t: MTile) => {
+    if (inert) return;
+    const id = tileId(t);
     if (e.pointerType === 'mouse' && e.button !== 0) return;
+    live.current.onHover(null);
     if (drag.current) endDrag();
     suppressClick.current = false;
     // The drawn tile always sits last (with its gap) in the 3D row, so it
     // has no other slot to be carried to; a press on it stays a tap.
-    if (live.current.hand.length < 2 || id === live.current.drawnTileId) return;
+    const movable = live.current.hand.length > 1 && id !== live.current.drawnTileId;
     const el = e.currentTarget;
     const p = toLocal(e.clientX, e.clientY);
     const onMove = (ev: PointerEvent) => {
@@ -334,14 +389,25 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
       const q = toLocal(ev.clientX, ev.clientY);
       if (!d.active) {
         if (!exceedsDragThreshold(q.x - d.startX, q.y - d.startY)) return;
-        activate(d, q);
+        if (!movable) {
+          endDrag();
+          return;
+        }
+        activate(d);
       }
       carry(d, q);
     };
     const onEnd = (ev: PointerEvent) => {
       const d = drag.current;
       if (!d || ev.pointerId !== d.pointerId) return;
+      if (ev.type === 'pointercancel') live.current.onHover(null);
       endDrag();
+      // A phone sends no click after a long press, so a finger that rested on
+      // the tile taps it here; a click that does follow is dropped.
+      if (ev.type === 'pointerup' && d.held && !d.active) {
+        suppressClick.current = true;
+        live.current.onTileTap(t);
+      }
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onEnd);
@@ -352,6 +418,7 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
       startX: p.x,
       startY: p.y,
       active: false,
+      held: false,
       order: [],
       centres: [],
       holdTimer: null,
@@ -373,19 +440,28 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
     if (e.pointerType === 'touch') {
       d.holdTimer = setTimeout(() => {
         d.holdTimer = null;
-        if (drag.current === d) activate(d, { x: d.startX, y: d.startY });
+        d.held = true;
+        if (movable) live.current.onDrag(d.id, d.startX, d.startY);
       }, DRAG_HOLD_MS);
     }
   };
-  const onTileClick = (t: MTile) => {
+  const onTileClick = (e: React.MouseEvent<HTMLButtonElement>, t: MTile) => {
+    live.current.onHover(null);
     if (suppressClick.current) {
       suppressClick.current = false;
-      return;
+      // Only swallow pointer-generated clicks (detail > 0); keyboard Enter/Space
+      // activation has detail === 0 and must never be swallowed by a prior
+      // off-button drag release or touch long-press.
+      if (e.detail > 0) return;
     }
     onTileTap(t);
   };
   /** Keyboard fallback: Alt / Shift + Arrow moves the focused tile one slot. */
   const onTileKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, id: number) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      suppressClick.current = false;
+      return;
+    }
     if (!(e.altKey || e.shiftKey)) return;
     const key = e.key;
     if (key !== 'ArrowLeft' && key !== 'ArrowRight' && key !== 'ArrowUp' && key !== 'ArrowDown')
@@ -401,7 +477,11 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
   };
 
   return (
-    <div ref={rootEl} style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
+    <div
+      ref={rootEl}
+      inert={inert}
+      style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}
+    >
       {/* Tutorial anchors (measured by the registry). */}
       <TutorialTarget id="own-hand" style={rectStyle(rects.ownHand)}>
         <div style={{ width: '100%', height: '100%' }} />
@@ -412,7 +492,7 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
             <button
               type="button"
               data-testid="shared-discards-region"
-              aria-label={riverZoomed ? 'Show the full table' : 'Zoom into the discards'}
+              aria-label={riverZoomed ? m.showFullTable : m.zoomDiscards}
               aria-pressed={riverZoomed}
               onClick={onRiverTap}
               className="mj-hit"
@@ -444,6 +524,7 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
       {hand.map((t) => {
         const id = tileId(t);
         const hinted = hintTileId === id;
+        const selected = selectedTileId === id;
         return (
           <button
             key={id}
@@ -454,21 +535,28 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
             }}
             data-testid="own-hand-tile"
             data-tile-id={id}
-            aria-label={`${tileName(t)}${id === drawnTileId ? ', just drawn' : ''}${canDiscard ? ', tap to discard' : ''}${id === drawnTileId ? '' : ', drag to reorder'}`}
+            aria-pressed={selected || undefined}
+            aria-label={m.handTile(tileName(t, locale), {
+              drawn: id === drawnTileId,
+              selected,
+              canDiscard,
+              canReorder: id !== drawnTileId,
+            })}
             aria-keyshortcuts={id === drawnTileId ? undefined : 'Shift+ArrowLeft Shift+ArrowRight'}
             className="mj-hit"
-            onClick={() => onTileClick(t)}
-            onPointerDown={(e) => onTilePointerDown(e, id)}
+            onClick={(e) => onTileClick(e, t)}
+            onPointerDown={(e) => onTilePointerDown(e, t)}
             onContextMenu={(e) => {
               if (drag.current) e.preventDefault();
             }}
             onKeyDown={(e) => onTileKeyDown(e, id)}
-            onPointerEnter={() => {
-              if (!drag.current?.active) onHover(id);
+            onPointerEnter={(e) => {
+              if (e.pointerType !== 'touch' && !drag.current?.active && canDiscard) onHover(id);
             }}
             onPointerLeave={() => {
               if (!drag.current?.active) onHover(null);
             }}
+            onPointerCancel={() => onHover(null)}
             onFocus={() => onHover(id)}
             onBlur={() => onHover(null)}
             style={{
@@ -513,7 +601,7 @@ export const HitTargets = forwardRef<HitTargetsHandle, HitTargetsProps>(function
           type="button"
           ref={wallEl}
           data-testid="wall-draw-next"
-          aria-label="Draw next tile"
+          aria-label={m.drawNextTile}
           className="mj-hit"
           onClick={onDraw}
           style={{

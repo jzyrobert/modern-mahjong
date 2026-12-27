@@ -1,17 +1,17 @@
-import { type Action, type GameState, IllegalActionError, type Seat } from '@mahjong/game-logic';
-import type { Bot } from './index.js';
+import { type Action, type GameState, type Seat, scoredTsumoFaan } from '@mahjong/game-logic';
+import type { AnyBotKind, Bot } from './index.js';
 
 const TICK_LIMIT = 16;
 
 /**
  * Drive bot-controlled seats forward while it's their turn (draw, try a
- * self-draw win, otherwise discard). Claim-window submissions are handled
- * by callers — server holds bots until humans submit; solo fires them
- * synchronously.
+ * self-draw win, try an optional turn action such as concealed/promoted kong,
+ * otherwise discard). Claim-window submissions are handled by callers —
+ * server holds bots until humans submit; solo fires them synchronously.
  */
 export function runBotTurns(
   getState: () => GameState,
-  bots: Record<Seat, Bot | null>,
+  bots: Record<Seat, Bot<AnyBotKind> | null>,
   apply: (action: Action) => void,
 ): void {
   for (let i = 0; i < TICK_LIMIT; i++) {
@@ -21,7 +21,7 @@ export function runBotTurns(
 
 function tickOnce(
   getState: () => GameState,
-  bots: Record<Seat, Bot | null>,
+  bots: Record<Seat, Bot<AnyBotKind> | null>,
   apply: (action: Action) => void,
 ): boolean {
   const state = getState();
@@ -33,17 +33,19 @@ function tickOnce(
     apply({ t: 'draw', seat });
     if (getState().phase !== 'turn') return true;
   }
-  // Try a self-draw win first; the engine throws SHAPE/FAAN if illegal,
-  // which we treat as "fall through to a normal discard". A predicate
-  // would be cleaner but `declareWin` does both shape + faan-min + score
-  // in one place and we'd otherwise duplicate that here.
-  try {
+  const latest = getState();
+  if (scoredTsumoFaan(latest, seat) !== null) {
     apply({ t: 'declareWin', seat, selfDraw: true });
     return true;
-  } catch (e) {
-    if (!(e instanceof IllegalActionError)) throw e;
   }
-  const tile = bot.pickDiscard({ state: getState(), seat });
+  if (bot.pickTurnAction && latest.drewThisTurn && latest.deadWall.length > 0) {
+    const turnAction = bot.pickTurnAction({ state: latest, seat });
+    if (turnAction !== null) {
+      apply(turnAction);
+      return true;
+    }
+  }
+  const tile = bot.pickDiscard({ state: latest, seat });
   apply({ t: 'discard', seat, tile });
   return true;
 }

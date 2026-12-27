@@ -20,8 +20,8 @@
     "@xstate/graph": "^3.0.4",
     "fast-check": "3.23.2",
     "tsx": "^4.21.0",
-    "typescript": "~5.9.2",
-    "vitest": "2.1.8"
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   },
   "dependencies": {
     "xstate": "^5.31.0"

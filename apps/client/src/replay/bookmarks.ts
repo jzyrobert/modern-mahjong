@@ -1,25 +1,8 @@
 import type { Seat } from '@mahjong/game-logic';
+import type { Locale } from '../i18n';
+import { MATCH_MESSAGES } from '../i18n/match';
+import { REPLAY_MESSAGES } from '../i18n/replay';
 import type { ReplayBookmark, ReplayFrame, ReplayPlayerMeta } from './types';
-
-const SEAT_LABEL: Record<Seat, string> = {
-  0: 'East',
-  1: 'South',
-  2: 'West',
-  3: 'North',
-};
-
-// Inlined from ui/winds.ts so bookmark derivation can be exercised
-// without dragging in the React-Native UI module graph (e.g. tests
-// that import bookmarks shouldn't have to mock RN).
-const SEAT_GLYPH = ['東', '南', '西', '北'] as const;
-
-function nameFor(seat: Seat, players: Record<Seat, ReplayPlayerMeta | null>): string {
-  return players[seat]?.displayName ?? SEAT_LABEL[seat];
-}
-
-function seatGlyph(seat: Seat): string {
-  return SEAT_GLYPH[seat];
-}
 
 /**
  * Walk a finalised frame list and surface key moments as bookmarks for
@@ -29,11 +12,17 @@ function seatGlyph(seat: Seat): string {
  * preceding state had `pendingPromotedGang` set indicates 搶槓. We
  * special-case the bookmark label so the scrubber pip reads as the
  * dramatic moment it is rather than a plain win.
+ *
+ * A recording keeps its labels in English; the player derives them again in
+ * the language of the app.
  */
 export function deriveBookmarks(
-  frames: ReplayFrame[],
+  frames: readonly ReplayFrame[],
   players: Record<Seat, ReplayPlayerMeta | null>,
+  locale: Locale = 'en',
 ): ReplayBookmark[] {
+  const words = REPLAY_MESSAGES[locale].bookmark;
+  const nameFor = (seat: Seat) => players[seat]?.displayName ?? MATCH_MESSAGES[locale].seat(seat);
   const bookmarks: ReplayBookmark[] = [];
   let handIndex = 0;
   for (let i = 0; i < frames.length; i++) {
@@ -43,11 +32,10 @@ export function deriveBookmarks(
       switch (event.t) {
         case 'handStarted': {
           handIndex++;
-          const dealer = frame.state.dealer;
           bookmarks.push({
             seq: i,
             kind: 'hand-start',
-            label: `Hand ${handIndex} — ${nameFor(dealer, players)} ${seatGlyph(dealer)} dealing`,
+            label: words['hand-start'](handIndex, nameFor(frame.state.dealer)),
           });
           break;
         }
@@ -55,7 +43,7 @@ export function deriveBookmarks(
           bookmarks.push({
             seq: i,
             kind: 'gang',
-            label: `${nameFor(event.seat, players)} declares ${event.kind} gang (槓)`,
+            label: words.gang(nameFor(event.seat), event.kind),
           });
           break;
         }
@@ -65,13 +53,17 @@ export function deriveBookmarks(
             bookmarks.push({
               seq: i,
               kind: 'robbed-gang',
-              label: `${nameFor(event.seat, players)} robs the gang off ${nameFor(prevState.pendingPromotedGang!.seat, players)} for ${event.faan} faan (搶槓)`,
+              label: words['robbed-gang'](
+                nameFor(event.seat),
+                nameFor(prevState.pendingPromotedGang!.seat),
+                event.faan,
+              ),
             });
           } else {
             bookmarks.push({
               seq: i,
               kind: 'win',
-              label: `${nameFor(event.seat, players)} wins ${event.faan} faan${event.selfDraw ? ' (self-draw)' : ''}`,
+              label: words.win(nameFor(event.seat), event.faan, event.selfDraw),
             });
           }
           break;
@@ -80,7 +72,7 @@ export function deriveBookmarks(
           bookmarks.push({
             seq: i,
             kind: 'draw',
-            label: 'Wall empty — drawn hand',
+            label: words.draw,
           });
           break;
         }

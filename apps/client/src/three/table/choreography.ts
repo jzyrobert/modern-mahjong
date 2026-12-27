@@ -3,6 +3,7 @@ import type { GameState, Seat } from '@mahjong/game-logic';
 import { Quaternion, Vector3 } from 'three';
 import { type Ease, clamp01, easeInCubic, easeInOutCubic, easeOutCubic } from '../core/tween';
 import { TILE_D, TILE_H, TILE_W } from '../tiles/geometry';
+import type { SettledTiles } from './hiddenTiles';
 import { type Layout, type TileSlot, type Zone, fullWallLayout } from './layout';
 
 /**
@@ -168,19 +169,19 @@ export function flightFor(
   const d = (ms: number) => (rm ? Math.min(ms, 120) : ms);
   if (prev === null) return { kind: 'rise', duration: d(320), arc: 0, spin: 0, ease: easeOutCubic };
   if ((prev === 'wall' || prev === 'deadWall') && (next === 'hand' || next === 'oppHand')) {
-    return { kind: 'draw', duration: d(560), arc: rm ? 0 : 1.8, spin: 0, ease: easeInOutCubic };
+    return { kind: 'draw', duration: d(340), arc: rm ? 0 : 0.85, spin: 0, ease: easeInOutCubic };
   }
   if ((prev === 'hand' || prev === 'oppHand') && next === 'discard') {
     return {
       kind: 'discard',
-      duration: d(520),
-      arc: rm ? 0 : 1.4,
-      spin: rm ? 0 : 0.9,
+      duration: d(320),
+      arc: rm ? 0 : 0.7,
+      spin: rm ? 0 : 0.25,
       ease: easeInOutCubic,
     };
   }
   if (prev === 'discard' && next === 'meld') {
-    return { kind: 'claim', duration: d(520), arc: rm ? 0 : 0.7, spin: 0, ease: easeInOutCubic };
+    return { kind: 'claim', duration: d(360), arc: rm ? 0 : 0.4, spin: 0, ease: easeInOutCubic };
   }
   if (prev === 'oppHand' && (next === 'oppHand' || next === 'meld') && next !== prev) {
     return { kind: 'reveal', duration: d(480), arc: rm ? 0 : 0.5, spin: 0, ease: easeInOutCubic };
@@ -277,16 +278,25 @@ export class Choreographer {
    * Apply a new layout. `state` drives the new-hand detection (seed
    * change) and the dispense order, `me` the dispense origin (tiles
    * fly out of the physical wall as seen from the viewer's seat);
-   * `now` is `performance.now()`.
+   * `now` is `performance.now()`. `swaps` are pairs of ids whose tiles
+   * trade places first (`hiddenTiles.settleHiddenTiles`).
    */
   setLayout(
     next: Layout,
     state: GameState | null,
     me: Seat,
     now: number,
-    opts: { shuffling?: boolean | undefined; snap?: boolean | undefined } = {},
+    opts: {
+      shuffling?: boolean | undefined;
+      snap?: boolean | undefined;
+      swaps?: SettledTiles['swaps'] | undefined;
+    } = {},
   ): void {
     const prev = this.prevLayout;
+    for (const [a, b] of opts.swaps ?? []) {
+      [this.tiles[a], this.tiles[b]] = [this.tiles[b]!, this.tiles[a]!];
+      if (prev) [prev[a], prev[b]] = [prev[b] ?? null, prev[a] ?? null];
+    }
     const newHand =
       state !== null &&
       ((this.prevSeed !== null && this.prevSeed !== state.seed) ||

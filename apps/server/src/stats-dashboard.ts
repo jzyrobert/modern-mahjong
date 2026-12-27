@@ -77,6 +77,8 @@ td.barcell { width: 40%; }
 (function () {
   var app = document.getElementById('app');
   var state = { days: 30, metric: 'hands', data: null };
+  var loadSeq = 0;
+  var loadController = null;
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -97,20 +99,43 @@ td.barcell { width: 40%; }
   }
 
   function load() {
-    fetch('/stats/summary?days=' + state.days)
+    var seq = ++loadSeq;
+    if (loadController) {
+      loadController.abort();
+      loadController = null;
+    }
+    var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    loadController = controller;
+    var url = '/stats/summary?days=' + state.days;
+    var req = controller ? fetch(url, { signal: controller.signal }) : fetch(url);
+    req
       .then(function (r) {
+        if (seq !== loadSeq || (controller && controller.signal.aborted)) return;
         if (!r.ok) throw new Error('Summary failed (' + r.status + ').');
         return r.json();
       })
-      .then(function (d) { state.data = d; render(); })
-      .catch(function (e) { app.innerHTML = '<p class="err">' + esc(e.message) + '</p>'; });
+      .then(function (d) {
+        if (seq !== loadSeq || (controller && controller.signal.aborted) || d === undefined) return;
+        loadController = null;
+        state.data = d;
+        render();
+      })
+      .catch(function (e) {
+        if (seq !== loadSeq || (controller && controller.signal.aborted)) return;
+        if (e && e.name === 'AbortError') return;
+        loadController = null;
+        var p = document.createElement('p');
+        p.className = 'err';
+        p.textContent = e && e.message ? e.message : 'Summary failed.';
+        app.replaceChildren(p);
+      });
   }
 
   function sum(rows, key) { return rows.reduce(function (a, r) { return a + Number(r[key] || 0); }, 0); }
 
   function barTable(rows, cols, valueKey, empty) {
     var withBar = valueKey !== null;
-    if (!rows.length) return '<div class="empty">' + (empty || 'No data yet') + '</div>';
+    if (!rows.length) return '<div class="empty">' + esc(empty || 'No data yet') + '</div>';
     var max = withBar ? Math.max.apply(null, rows.map(function (r) { return Number(r[valueKey] || 0); })) || 1 : 1;
     var head = '<tr>' + cols.map(function (c) { return '<th>' + esc(c.label) + '</th>'; }).join('') + (withBar ? '<th></th>' : '') + '</tr>';
     var body = rows.map(function (r) {
@@ -120,9 +145,7 @@ td.barcell { width: 40%; }
     return '<table>' + head + body + '</table>';
   }
 
-  // Single-series column chart with hover tooltip. rows: [{label, value, tip}].
-  // Drawn after insertion at the container's real pixel width so text
-  // never stretches; \`render\` re-draws on resize.
+  // Single-series column chart with hover tooltip. rows: [{label, value, tipTitle, tipDetail}].
   var charts = [];
   function columns(id, rows, opts) {
     if (!rows.length) return '<div class="empty">No data yet</div>';
@@ -162,7 +185,10 @@ td.barcell { width: 40%; }
       g.addEventListener('mouseenter', function () {
         var r = rows[Number(g.getAttribute('data-i'))];
         var box = g.getBoundingClientRect(), host = el.getBoundingClientRect();
-        tip.innerHTML = r.tip; tip.style.display = 'block';
+        var titleEl = document.createElement('b');
+        titleEl.textContent = r.tipTitle;
+        tip.replaceChildren(titleEl, document.createElement('br'), document.createTextNode(r.tipDetail));
+        tip.style.display = 'block';
         var half = tip.offsetWidth / 2, cx = box.left - host.left + box.width / 2;
         tip.style.left = Math.min(Math.max(cx, half), host.width - half) + 'px';
         tip.style.top = Math.max(0, (box.top - host.top) - 4) + 'px';
@@ -180,10 +206,124 @@ td.barcell { width: 40%; }
       var r = byDay[day] || {};
       out.push({
         label: day.slice(5), value: Number(r[state.metric] || 0),
-        tip: '<b>' + day + '</b><br>' + fmt(r.players || 0) + ' players · ' + fmt(r.matches || 0) + ' matches · ' + fmt(r.hands || 0) + ' hands',
+        tipTitle: day,
+        tipDetail: fmt(r.players || 0) + ' players · ' + fmt(r.matches || 0) + ' matches · ' + fmt(r.hands || 0) + ' hands',
       });
     }
     return out;
+  }
+
+  function fmtBytes(bytes) {
+    var n = Number(bytes || 0);
+    if (!isFinite(n) || n <= 0) return '0 B';
+    if (n < 1024) return Math.round(n) + ' B';
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+    return (n / (1024 * 1024)).toFixed(2) + ' MB';
+  }
+
+  function buildReplaysCard(d) {
+    var card = document.createElement('div');
+    card.className = 'card';
+    card.setAttribute('data-card', 'replays');
+    var heading = document.createElement('h2');
+    heading.textContent = 'Shared replays';
+    card.appendChild(heading);
+
+    var table = document.createElement('table');
+    var headRow = document.createElement('tr');
+    var thMetric = document.createElement('th');
+    thMetric.textContent = 'Metric';
+    var thValue = document.createElement('th');
+    thValue.textContent = 'Count';
+    headRow.appendChild(thMetric);
+    headRow.appendChild(thValue);
+    table.appendChild(headRow);
+
+    var totalRep = Number(d.totalReplays || 0);
+    var deltaRep = Number(d.deltaReplays || 0);
+    var rows = [
+      ['Total shared replays', fmt(totalRep)],
+      ['Shared in window', fmt(d.recentReplays || 0)],
+      ['Shared (last 7d)', fmt(d.replaysLast7d || 0)],
+      [
+        'Compact (delta-v1)',
+        fmt(deltaRep) + (totalRep > 0 ? ' (' + pct(deltaRep, totalRep) + ')' : ''),
+      ],
+      ['Total views', fmt(d.totalReplayViews || 0)],
+      ['Storage used', fmtBytes(d.totalReplayBytes || 0)],
+      ['Avg replay size', fmtBytes(d.avgReplayBytes || 0)],
+    ];
+    rows.forEach(function (pair) {
+      var tr = document.createElement('tr');
+      var tdLabel = document.createElement('td');
+      tdLabel.textContent = pair[0];
+      var tdVal = document.createElement('td');
+      tdVal.textContent = pair[1];
+      tr.appendChild(tdLabel);
+      tr.appendChild(tdVal);
+      table.appendChild(tr);
+    });
+    card.appendChild(table);
+    return card;
+  }
+
+  function buildWinBreakdownCard(d) {
+    var card = document.createElement('div');
+    card.className = 'card';
+    card.setAttribute('data-card', 'win-breakdown');
+    var heading = document.createElement('h2');
+    heading.textContent = 'Win breakdown';
+    card.appendChild(heading);
+
+    var wb = d.winBreakdown || {};
+    var tsumo = Number(wb.tsumo || 0);
+    var ron = Number(wb.ron || 0);
+    var draw = Number(wb.draw || 0);
+    var total = Number(wb.total || (tsumo + ron + draw));
+    if (!total) {
+      var empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = 'No data yet';
+      card.appendChild(empty);
+      return card;
+    }
+
+    var table = document.createElement('table');
+    var headRow = document.createElement('tr');
+    ['Type', 'Hands', 'Share', ''].forEach(function (label) {
+      var th = document.createElement('th');
+      th.textContent = label;
+      headRow.appendChild(th);
+    });
+    table.appendChild(headRow);
+
+    var max = Math.max(tsumo, ron, draw, 1);
+    [
+      ['Self-draw (Tsumo)', tsumo],
+      ['Discard win (Ron)', ron],
+      ['Drawn game', draw],
+    ].forEach(function (item) {
+      var tr = document.createElement('tr');
+      var tdLabel = document.createElement('td');
+      tdLabel.textContent = item[0];
+      var tdCount = document.createElement('td');
+      tdCount.textContent = fmt(item[1]);
+      var tdShare = document.createElement('td');
+      tdShare.textContent = pct(item[1], total);
+      var tdBar = document.createElement('td');
+      tdBar.className = 'barcell';
+      var bar = document.createElement('div');
+      bar.className = 'bar';
+      bar.style.width = (100 * item[1]) / max + '%';
+      tdBar.appendChild(bar);
+      tr.appendChild(tdLabel);
+      tr.appendChild(tdCount);
+      tr.appendChild(tdShare);
+      tr.appendChild(tdBar);
+      table.appendChild(tr);
+    });
+    card.appendChild(table);
+    return card;
   }
 
   function render() {
@@ -193,8 +333,8 @@ td.barcell { width: 40%; }
     var solo = d.soloOutcomes, soloTotal = sum(solo, 'n');
     var me = solo.filter(function (r) { return r.winner === 'me'; })[0] || {};
     var drawn = solo.filter(function (r) { return r.winner === 'draw'; })[0] || {};
-    var durRows = d.hands.filter(function (r) { return r.avgDurationMs; });
-    var avgDur = durRows.length ? sum(durRows.map(function (r) { return { v: r.avgDurationMs * r.reports }; }), 'v') / sum(durRows, 'reports') : 0;
+    var durRows = d.hands.filter(function (r) { return r.avgDurationMs != null && r.timedHands; });
+    var avgDur = durRows.length ? sum(durRows.map(function (r) { return { v: r.avgDurationMs * r.timedHands }; }), 'v') / sum(durRows, 'timedHands') : 0;
     var abandoned = sum(d.modes, 'abandoned');
     var rangeBtns = [7, 30, 90, 365].map(function (n) {
       return '<button data-days="' + n + '" aria-pressed="' + (state.days === n) + '">' + (n === 365 ? '1y' : n + 'd') + '</button>';
@@ -202,7 +342,7 @@ td.barcell { width: 40%; }
     var metricBtns = ['players', 'matches', 'hands'].map(function (m) {
       return '<button data-metric="' + m + '" aria-pressed="' + (state.metric === m) + '">' + m[0].toUpperCase() + m.slice(1) + '</button>';
     }).join('');
-    var tile = function (v, l, s) { return '<div class="card tile"><div class="v">' + v + '</div><div class="l">' + l + '</div>' + (s ? '<div class="s">' + s + '</div>' : '') + '</div>'; };
+    var tile = function (v, l, s) { return '<div class="card tile"><div class="v">' + esc(v) + '</div><div class="l">' + esc(l) + '</div>' + (s ? '<div class="s">' + esc(s) + '</div>' : '') + '</div>'; };
     var countries = d.countries.slice().sort(function (a, b) { return (b.players || 0) - (a.players || 0) || (b.hands || 0) - (a.hands || 0); }).slice(0, 25);
 
     app.innerHTML =
@@ -211,7 +351,7 @@ td.barcell { width: 40%; }
       '<section class="tiles">' +
         tile(fmt(d.players), 'Active players', fmt(d.newPlayers) + ' new') +
         tile(fmt(matches), 'Matches started', pct(abandoned, matches) + ' left before a hand finished') +
-        tile(fmt(hands), 'Hands played', 'online hands counted once per table') +
+        tile(fmt(hands), 'Hands played', 'online play is counted once per table') +
         tile(soloTotal ? pct(me.n || 0, soloTotal) : '–', 'Player win rate vs bots', pct(drawn.n || 0, soloTotal) + ' drawn games') +
         tile(mins(avgDur), 'Average hand length') +
       '</section>' +
@@ -241,7 +381,7 @@ td.barcell { width: 40%; }
           { label: 'Players', key: 'n' },
         ], 'n') + '</div>' +
         '<div class="card"><h2>Winning hand size (faan)</h2>' + columns('faan', d.faan.map(function (r) {
-          return { label: String(r.faan), value: Number(r.n), tip: '<b>' + r.faan + ' faan</b><br>' + fmt(r.n) + ' wins' };
+          return { label: String(r.faan), value: Number(r.n), tipTitle: r.faan + ' faan', tipDetail: fmt(r.n) + ' wins' };
         }), { maxLabels: 14 }) + '</div>' +
         '<div class="card"><h2>Most common scoring patterns</h2>' + barTable(d.patterns, [
           { label: 'Pattern', key: 'pattern', fmt: function (r) { return r.pattern; } }, { label: 'Wins', key: 'n' },
@@ -261,6 +401,12 @@ td.barcell { width: 40%; }
         ], 'n') + '</div>' +
       '</section>' +
       '<p class="note">Geography comes from Cloudflare at request time; no IP addresses are stored. Players are counted by an anonymous per-device id.</p>';
+
+    var gridEl = app.querySelector('.grid');
+    if (gridEl) {
+      gridEl.appendChild(buildWinBreakdownCard(d));
+      gridEl.appendChild(buildReplaysCard(d));
+    }
 
     charts.forEach(drawChart);
     app.querySelectorAll('[data-days]').forEach(function (b) {

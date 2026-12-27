@@ -1,5 +1,6 @@
 import { HONORS, type Tile, tileId } from '@mahjong/game-logic';
 import { CanvasTexture, LinearMipmapLinearFilter, SRGBColorSpace, type Texture } from 'three';
+import { CORNER_TONE_HEX, tileCornerIndexForCell } from '../../ui/tileAssist';
 
 /**
  * 136-tile face atlas drawn on a canvas at mount. 34 distinct faces +
@@ -25,14 +26,14 @@ export const CELL_H = 352;
 export const BACK_CELL = 34;
 export const FACE_COUNT = 34;
 
-export const INK_BLACK = '#2a2418';
-export const INK_RED = '#b03220';
-export const INK_GREEN = '#266c40';
-export const INK_DEEP_GREEN = '#1a4f2c';
-export const INK_HIGHLIGHT = '#f7f1e3';
+export const INK_BLACK = '#1e1912';
+export const INK_RED = '#b52818';
+export const INK_GREEN = '#195c34';
+export const INK_DEEP_GREEN = '#103e22';
+export const INK_HIGHLIGHT = '#f5efe0';
 export const INK_LOTUS_LITE = '#efe7c8';
-export const IVORY = '#f6f0e1';
-export const IVORY_EDGE = '#e6dcc6';
+export const IVORY = '#f5efe0';
+export const IVORY_EDGE = '#e7dec9';
 
 const SERIF =
   "'Noto Serif TC', 'Noto Serif CJK TC', 'Songti TC', 'PMingLiU', 'WenQuanYi Zen Hei', serif";
@@ -67,7 +68,7 @@ export interface AtlasResult {
   scale: number;
 }
 
-const cache = new Map<number, AtlasResult>();
+const cache = new Map<string, AtlasResult>();
 
 export interface AtlasOptions {
   backColor?: string | undefined;
@@ -75,11 +76,15 @@ export interface AtlasOptions {
   scale?: number | undefined;
   /** Anisotropic filtering level for the texture. */
   anisotropy?: number | undefined;
+  /** High-contrast ivory + Western corner index (`1M`–`9S`, `E/S/W/N`, `C/F/B`). */
+  tileAssist?: boolean | undefined;
 }
 
 export function buildFaceAtlas(opts: AtlasOptions = {}): AtlasResult {
   const scale = Math.min(1.25, Math.max(0.5, opts.scale ?? 1));
-  const hit = cache.get(scale);
+  const tileAssist = opts.tileAssist === true;
+  const cacheKey = `${scale}:${tileAssist ? 1 : 0}`;
+  const hit = cache.get(cacheKey);
   if (hit) {
     if (opts.anisotropy && opts.anisotropy > hit.texture.anisotropy) {
       hit.texture.anisotropy = opts.anisotropy;
@@ -100,7 +105,7 @@ export function buildFaceAtlas(opts: AtlasOptions = {}): AtlasResult {
     ctx.save();
     ctx.translate(col * cw, row * ch);
     ctx.scale(scale, scale);
-    drawFaceCell(ctx, cell);
+    drawFaceCell(ctx, cell, tileAssist);
     ctx.restore();
   }
   // Back cell — a neutral placeholder. The tile material swaps in the
@@ -121,8 +126,16 @@ export function buildFaceAtlas(opts: AtlasOptions = {}): AtlasResult {
   texture.minFilter = LinearMipmapLinearFilter;
   texture.anisotropy = opts.anisotropy ?? 4;
   const result = { texture, canvas, scale };
-  cache.set(scale, result);
+  cache.set(cacheKey, result);
   return result;
+}
+
+/** Clear cached face atlas textures (e.g. on disposal or tests). */
+export function invalidateFaceAtlas(): void {
+  for (const entry of cache.values()) {
+    entry.texture.dispose();
+  }
+  cache.clear();
 }
 
 /**
@@ -130,10 +143,15 @@ export function buildFaceAtlas(opts: AtlasOptions = {}): AtlasResult {
  * caller applies any raster scale). Exported so the debug tile-sheet
  * and unit tests can rasterise a single cell.
  */
-export function drawFaceCell(ctx: CanvasRenderingContext2D, cell: number): void {
+export function drawFaceCell(
+  ctx: CanvasRenderingContext2D,
+  cell: number,
+  tileAssist = false,
+): void {
   // Ivory face with a faint warm vignette so the printed face reads as
-  // an inlaid slab against the body colour in `materials.ts`.
-  ctx.fillStyle = IVORY;
+  // an inlaid slab against the body colour in `materials.ts`. High-contrast
+  // assist brightens the face ground and adds a crisp inner border + corner index.
+  ctx.fillStyle = tileAssist ? '#fdfbf5' : IVORY;
   ctx.fillRect(0, 0, CELL_W, CELL_H);
   const vg = ctx.createRadialGradient(
     CELL_W / 2,
@@ -144,9 +162,14 @@ export function drawFaceCell(ctx: CanvasRenderingContext2D, cell: number): void 
     CELL_W * 0.95,
   );
   vg.addColorStop(0, 'rgba(0,0,0,0)');
-  vg.addColorStop(1, 'rgba(90,70,40,0.12)');
+  vg.addColorStop(1, tileAssist ? 'rgba(30,25,18,0.05)' : 'rgba(85,68,42,0.09)');
   ctx.fillStyle = vg;
   ctx.fillRect(0, 0, CELL_W, CELL_H);
+  if (tileAssist) {
+    ctx.strokeStyle = 'rgba(30,25,18,0.22)';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(8, 8, CELL_W - 16, CELL_H - 16);
+  }
 
   // Map the 36×50 reference space onto the cell.
   const s = CELL_W / W;
@@ -165,6 +188,33 @@ export function drawFaceCell(ctx: CanvasRenderingContext2D, cell: number): void 
     drawHonor(ctx, honor);
   }
   ctx.restore();
+
+  if (tileAssist) {
+    const corner = tileCornerIndexForCell(cell);
+    if (corner) {
+      ctx.save();
+      ctx.font = '800 40px system-ui, -apple-system, sans-serif';
+      const label = corner.text;
+      const metrics = ctx.measureText(label);
+      const padX = 10;
+      const boxW = Math.max(46, Math.ceil(metrics.width) + padX * 2);
+      const boxH = 50;
+      const bx = 14;
+      const by = 14;
+      ctx.fillStyle = 'rgba(253, 251, 245, 0.94)';
+      ctx.strokeStyle = 'rgba(30, 25, 18, 0.25)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, boxW, boxH, 10);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = CORNER_TONE_HEX[corner.tone];
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, bx + boxW / 2, by + boxH / 2 + 2);
+      ctx.restore();
+    }
+  }
 }
 
 function text(
@@ -320,10 +370,10 @@ function pinDot(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, 
   circle(ctx, x, y, r);
   ctx.fill();
   ctx.fillStyle = INK_HIGHLIGHT;
-  circle(ctx, x, y, r * 0.55);
+  circle(ctx, x, y, r * 0.5);
   ctx.fill();
   ctx.fillStyle = color;
-  circle(ctx, x, y, r * 0.25);
+  circle(ctx, x, y, r * 0.28);
   ctx.fill();
 }
 
@@ -333,14 +383,14 @@ function drawPinOne(ctx: CanvasRenderingContext2D): void {
   ctx.translate(CX, CY);
   ctx.scale(SC, SC);
   ctx.strokeStyle = INK_GREEN;
-  ctx.lineWidth = 1;
+  ctx.lineWidth = 1.15;
   circle(ctx, 0, 0, 15);
   ctx.stroke();
   for (let i = 0; i < 8; i++) {
     const a = i * 45;
     ctx.save();
     ctx.rotate((a * Math.PI) / 180);
-    ctx.globalAlpha = a % 90 === 0 ? 1 : 0.65;
+    ctx.globalAlpha = a % 90 === 0 ? 1 : 0.75;
     ctx.fillStyle = INK_GREEN;
     ctx.beginPath();
     ctx.moveTo(0, -16);
@@ -371,7 +421,7 @@ function drawPin(ctx: CanvasRenderingContext2D, rank: number): void {
   const layout = PIN_LAYOUTS[rank] ?? [];
   const reds = PIN_RED[rank] ?? [];
   const blacks = PIN_BLACK[rank] ?? [];
-  const r = rank <= 4 ? 5.5 : rank <= 6 ? 4.6 : 3.8;
+  const r = rank <= 4 ? 5.6 : rank <= 6 ? 4.75 : 3.95;
   ctx.save();
   ctx.translate(CX, CY);
   ctx.scale(SC, SC);
@@ -457,11 +507,11 @@ const SOU_RED: Record<number, ReadonlyArray<number>> = {
 /** One hourglass-pinch bamboo segment from `y0` to `y1` (TileGlyph `BAMBOO_PATH`). */
 function bambooSegment(ctx: CanvasRenderingContext2D, y0: number, y1: number): void {
   const ym = (y0 + y1) / 2;
-  ctx.moveTo(-2.4, y0);
-  ctx.quadraticCurveTo(0, y0 + 0.6, 2.4, y0);
-  ctx.quadraticCurveTo(0.9, ym, 2.4, y1);
-  ctx.quadraticCurveTo(0, y1 - 0.6, -2.4, y1);
-  ctx.quadraticCurveTo(-0.9, ym, -2.4, y0);
+  ctx.moveTo(-2.55, y0);
+  ctx.quadraticCurveTo(0, y0 + 0.6, 2.55, y0);
+  ctx.quadraticCurveTo(1.15, ym, 2.55, y1);
+  ctx.quadraticCurveTo(0, y1 - 0.6, -2.55, y1);
+  ctx.quadraticCurveTo(-1.15, ym, -2.55, y0);
   ctx.closePath();
 }
 
@@ -575,7 +625,7 @@ function drawSou(ctx: CanvasRenderingContext2D, rank: number): void {
   }
   const layout = SOU_LAYOUTS[rank] ?? [];
   const reds = SOU_RED[rank] ?? [];
-  const stickScale = rank <= 3 ? 1.0 : rank <= 6 ? 0.88 : 0.7;
+  const stickScale = rank <= 3 ? 1.0 : rank <= 6 ? 0.9 : 0.75;
   ctx.save();
   ctx.translate(CX, CY);
   ctx.scale(SC, SC);

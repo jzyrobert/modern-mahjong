@@ -43,3 +43,6 @@ Thumbs.db
 apps/client/lan-host-smoke/
 dist-*
 shots/
+
+# PR comparison screenshots belong on short-lived sidecar branches, not main
+.github/screenshots/

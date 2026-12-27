@@ -1,13 +1,18 @@
 import type { Action, Seat } from '@mahjong/game-logic';
 import { SEATS } from '@mahjong/game-logic';
-import { BOT_LABELS, type BotKind, type PublicPlayer, type RuleConfig } from '@mahjong/protocol';
+import type { PublicPlayer, RuleConfig, SessionBotKind } from '@mahjong/protocol';
 import * as Clipboard from 'expo-clipboard';
 import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useI18n } from '../../../i18n';
+import { canModerateGuestSeat } from '../../../net/host-controls';
+import { buildInviteUrl, buildLanInviteUrl } from '../../../net/invite-url';
 import type { JoinInfo } from '../../../net/join-info';
 import type { LobbyState } from '../../../state/game';
 import { RulePanel } from '../../../ui/RulePanel';
+import { BOT_KINDS } from '../../../ui/match/botOptions';
+import { useReducedMotion } from '../../../ui/tutorial/useReducedMotion';
 import { SEAT_WIND_GLYPH } from '../../../ui/winds';
 import { randomSeed } from '../../../util';
 import {
@@ -33,41 +38,29 @@ export interface Lobby3DViewProps {
   joinInfo: JoinInfo | null;
   onAction: (action: Action) => void;
   onLeave: () => void;
-  onSeatBot: (seat: Seat, kind: BotKind) => void;
+  onSeatBot: (seat: Seat, kind: SessionBotKind) => void;
   onUnseatBot: (seat: Seat) => void;
+  onTransferHost?: ((seat: Seat) => void) | undefined;
+  onKickSeat?: ((seat: Seat) => void) | undefined;
 }
 
-/** Same lamp-lit void as the match shell (`Table3DShell.VOID_BG`). */
+/** Deep jade void gradient matching the menu backdrop. */
 const VOID_BG =
-  'radial-gradient(ellipse 70% 45% at 50% 0%, rgba(216,168,90,0.15) 0%, rgba(216,168,90,0.06) 55%, rgba(216,168,90,0) 100%), ' +
-  'radial-gradient(ellipse 95% 70% at 50% 45%, rgba(216,168,90,0.1) 0%, rgba(216,168,90,0.065) 50%, rgba(216,168,90,0) 90%), ' +
-  'radial-gradient(ellipse 70% 40% at 50% 28%, rgba(58,74,58,0.3), rgba(58,74,58,0) 70%), linear-gradient(180deg, #0b120f 0%, #16241d 100%)';
-
-const BOT_KIND_OPTIONS: ReadonlyArray<{ kind: BotKind; label: string; hint: string }> = [
-  {
-    kind: 'passive',
-    label: BOT_LABELS.passive,
-    hint: 'Discards the last drawn tile, never claims.',
-  },
-  { kind: 'simple', label: BOT_LABELS.simple, hint: 'Drops the most isolated tile.' },
-  {
-    kind: 'heuristic',
-    label: BOT_LABELS.heuristic,
-    hint: 'Minimises shanten + claims to improve.',
-  },
-];
+  'radial-gradient(ellipse 72% 42% at 50% 42%, rgba(28,66,51,0.72) 0%, rgba(18,44,34,0.42) 48%, rgba(11,21,18,0) 100%), ' +
+  'radial-gradient(ellipse 42% 24% at 50% 42%, rgba(216,168,90,0.08) 0%, rgba(216,168,90,0) 100%), ' +
+  'linear-gradient(180deg, #0b120f 0%, #0B1512 36%, #0B1512 72%, #0b120f 100%)';
 
 /** Height of the scroll cue fade at the bottom of an overflowing panel. */
-const PANEL_FADE_H = 44;
+const PANEL_FADE_H = 22;
 /**
  * Phone landscape: the header row is at least this tall so the merged
  * panel starts under the root `FullscreenPrompt` (its FULLSCREEN pill
  * runs y 8–38 and the DISMISS pill under it to y ≈ 62 at the top-right)
  * — round-6: the panel's top-right corner sat under the DISMISS pill.
- * 12 px pad + 46 + 10 px gap puts the panel's top edge at y = 68.
+ * 12 px pad + 47 + 10 px gap puts the panel's top edge at y = 69 (>= 68).
  */
-const LANDSCAPE_HEADER_MIN_H = 44;
-/** Phone panels (landscape three-column, portrait stack) use a tighter inset than desktop's 18. */
+const LANDSCAPE_HEADER_MIN_H = 47;
+/** Phone panels (landscape three-column, portrait stack) use a tighter inset than desktop's 16. */
 const PHONE_PANEL_PAD = 10;
 
 /**
@@ -195,6 +188,8 @@ function useCopied(): [boolean, (text: string) => void] {
 }
 
 export function LobbyGlass(props: Lobby3DViewProps) {
+  const { m } = useI18n();
+  const reducedMotion = useReducedMotion();
   const { rules, lobby, seat, isHost, matchCode, joinInfo, onAction, onLeave } = props;
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -206,7 +201,9 @@ export function LobbyGlass(props: Lobby3DViewProps) {
   // collapsed Rules), the Start / Leave row, a felt band below — the
   // page itself never scrolls (`LOBBY_PORTRAIT_FELT_BAND`).
   const phonePortrait = compact && !twoCol;
-  const pad = compact ? 12 : 24;
+  const sideScene = !compact && width >= 1100;
+  const merged = twoCol && !sideScene;
+  const pad = compact ? 12 : sideScene ? 16 : 24;
   const panelRef = useRef<HTMLDivElement | null>(null);
   const moreBelow = useOverflowBelow(panelRef, shortWide || phonePortrait);
   const rulesCollapsed = usePortraitRulesCollapse(panelRef, phonePortrait, width, height, insets);
@@ -221,10 +218,12 @@ export function LobbyGlass(props: Lobby3DViewProps) {
   const isLanHost = !!(isHost && joinInfo?.kind === 'lan' && joinInfo.hostUrl && matchCode);
   const joinUrl =
     isLanHost && joinInfo?.kind === 'lan'
-      ? `${joinInfo.hostUrl.trim().replace(/\/$/, '')}/match?code=${encodeURIComponent(matchCode ?? '')}`
+      ? buildLanInviteUrl(joinInfo.hostUrl, matchCode ?? '')
       : '';
+  const inviteUrl = matchCode && !isSolo && !isLanHost ? buildInviteUrl(joinInfo, matchCode) : '';
   const [codeCopied, copyCode] = useCopied();
   const [urlCopied, copyUrl] = useCopied();
+  const [inviteCopied, copyInvite] = useCopied();
   const filled = allSeatsFilled(lobby);
   const humans = lobby?.players.filter((p) => !p.isBot && p.connected).length ?? 0;
 
@@ -247,10 +246,17 @@ export function LobbyGlass(props: Lobby3DViewProps) {
               boxShadow: '0 0 8px rgba(58,160,102,0.8)',
             }}
           />
-          <span style={labelStyle}>Seats</span>
+          <span style={labelStyle}>{m.seats}</span>
         </span>
-        <span style={{ ...labelStyle, letterSpacing: 1 }}>
-          {humans} {humans === 1 ? 'player' : 'players'} · {filled ? 'ready' : 'waiting'}
+        <span
+          style={{
+            fontSize: 11,
+            fontWeight: 600,
+            letterSpacing: 0.2,
+            color: GLASS.text2,
+          }}
+        >
+          {m.playerCount(humans)} · {filled ? m.ready : m.waiting}
         </span>
       </div>
       <div
@@ -259,20 +265,24 @@ export function LobbyGlass(props: Lobby3DViewProps) {
           // 2×2 everywhere: four cards in one row squeeze a 14-char name
           // + 'Bot · Standard' into ~120 px on desktop's half-width column.
           gridTemplateColumns: '1fr 1fr',
-          gap: 8,
+          gap: shortWide ? 6 : 8,
         }}
       >
         {players.map((p, i) => {
           const s = i as Seat;
           const you = s === seat;
-          const status = !p
-            ? 'Empty'
+          // Server projects inert `bot-*` placeholders for empty online seats so
+          // the lobby array stays length 4 (matching `LobbyPreview`); treat them
+          // as open seats instead of disconnected human players.
+          const isOpen = !p || (!p.isBot && !p.connected && p.playerId.startsWith('bot-'));
+          const status = isOpen
+            ? m.empty
             : p.isBot
-              ? `Bot · ${BOT_LABELS[p.botKind ?? 'simple']}`
+              ? `${m.bot} · ${m.botName[p.botKind ?? 'simple']}`
               : p.connected
-                ? 'Online'
-                : 'Disconnected';
-          const statusColor = !p
+                ? m.online
+                : m.disconnected;
+          const statusColor = isOpen
             ? GLASS.text2
             : p.isBot
               ? '#c9b3e6'
@@ -284,20 +294,20 @@ export function LobbyGlass(props: Lobby3DViewProps) {
               key={s}
               data-lobby-row=""
               style={{
-                borderRadius: 14,
-                padding: compact ? '8px 10px' : '10px 12px',
-                background: you ? 'rgba(216,168,90,0.12)' : 'rgba(255,255,255,0.045)',
+                borderRadius: 10,
+                padding: shortWide ? '5px 8px' : compact ? '8px 10px' : '7px 10px',
+                background: you ? 'rgba(216,168,90,0.13)' : 'rgba(255,255,255,0.04)',
                 border: you ? GLASS.borderGold : GLASS.border,
                 display: 'grid',
-                gap: 4,
+                gap: shortWide || !compact ? 2 : 4,
                 minWidth: 0,
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
                 <span
                   style={{
                     fontFamily: GLASS.serif,
-                    fontSize: 20,
+                    fontSize: shortWide ? 16 : 18,
                     fontWeight: 700,
                     color: GLASS.gold,
                     lineHeight: 1,
@@ -305,38 +315,77 @@ export function LobbyGlass(props: Lobby3DViewProps) {
                 >
                   {SEAT_WIND_GLYPH[s]}
                 </span>
-                <span style={{ ...labelStyle, letterSpacing: 1.2, whiteSpace: 'nowrap' }}>
-                  Seat {s}
-                </span>
+                <span style={{ ...labelStyle, whiteSpace: 'nowrap' }}>{m.seat(s)}</span>
               </div>
               <span
                 style={{
-                  fontWeight: 800,
-                  fontSize: 14,
-                  color: p ? GLASS.text : GLASS.text2,
+                  fontWeight: 500,
+                  fontSize: shortWide ? 13 : 14,
+                  color: isOpen ? GLASS.text2 : GLASS.text,
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
                   whiteSpace: 'nowrap',
                 }}
               >
-                {p ? p.displayName : 'Open seat'}
+                {isOpen ? m.openSeat : p.displayName}
               </span>
               <span
-                style={{ fontSize: 11, fontWeight: 700, letterSpacing: 0.6, color: statusColor }}
+                style={{ fontSize: 11, fontWeight: 600, letterSpacing: 0.2, color: statusColor }}
               >
-                {you ? <span style={{ color: GLASS.gold }}>You · </span> : null}
+                {you ? <span style={{ color: GLASS.gold }}>{m.you} · </span> : null}
                 {status}
               </span>
+              {canModerateGuestSeat({ isHost, isSolo, mySeat: seat, player: p }) ? (
+                <div style={{ display: 'flex', gap: 10, marginTop: 4, flexWrap: 'wrap' }}>
+                  {props.onTransferHost ? (
+                    <button
+                      type="button"
+                      data-testid={`make-host-seat-${s}`}
+                      aria-label={m.makeNameHost(p!.displayName)}
+                      onClick={() => props.onTransferHost?.(s)}
+                      style={{
+                        fontSize: 10,
+                        fontWeight: 700,
+                        color: GLASS.gold,
+                        background: 'rgba(216,168,90,0.14)',
+                        border: GLASS.borderGold,
+                        borderRadius: 6,
+                        minHeight: 28,
+                        padding: '3px 9px',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {m.makeHost}
+                    </button>
+                  ) : null}
+                  {props.onKickSeat ? (
+                    <button
+                      type="button"
+                      data-testid={`kick-seat-${s}`}
+                      aria-label={m.kickName(p!.displayName)}
+                      onClick={() => props.onKickSeat?.(s)}
+                      style={{
+                        fontSize: 10,
+                        fontWeight: 700,
+                        color: '#f0a08e',
+                        background: 'rgba(177,77,58,0.18)',
+                        border: '1px solid rgba(240,160,142,0.45)',
+                        borderRadius: 6,
+                        minHeight: 28,
+                        padding: '3px 9px',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {m.kick}
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
           );
         })}
       </div>
     </>
-  );
-  const seatsCard = (
-    <GlassPanel style={{ padding: compact ? 14 : 18, display: 'grid', gap: 12 }}>
-      {seatsBody}
-    </GlassPanel>
   );
 
   const hasBots = isHost && seat !== null && editable.length > 0;
@@ -352,12 +401,10 @@ export function LobbyGlass(props: Lobby3DViewProps) {
     hasBots ? (
       <>
         <div>
-          <div style={labelStyle}>Bot skill</div>
+          <div style={labelStyle}>{m.botSkill}</div>
           {compact ? null : (
-            <div style={{ fontSize: 12, color: GLASS.text2, marginTop: 4 }}>
-              {isSolo
-                ? "Tune each opponent's strategy. Saved across sessions."
-                : 'Fill empty seats with bots, or swap a bot’s strategy.'}
+            <div style={{ fontSize: 12, fontWeight: 500, color: GLASS.text2, marginTop: 3 }}>
+              {isSolo ? m.botSkillSolo : m.botSkillOnline}
             </div>
           )}
         </div>
@@ -370,7 +417,7 @@ export function LobbyGlass(props: Lobby3DViewProps) {
               data-lobby-row=""
               style={
                 stacked
-                  ? { display: 'grid', gap: 6 }
+                  ? { display: 'grid', gap: shortWide ? 2 : 5 }
                   : { display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }
               }
             >
@@ -380,37 +427,45 @@ export function LobbyGlass(props: Lobby3DViewProps) {
                   alignItems: 'baseline',
                   gap: 6,
                   minWidth: 64,
+                  lineHeight: 1.1,
                 }}
               >
-                <span style={{ fontFamily: GLASS.serif, fontSize: 16, color: GLASS.gold }}>
+                <span
+                  style={{
+                    fontFamily: GLASS.serif,
+                    fontSize: shortWide ? 13 : 16,
+                    color: GLASS.gold,
+                    lineHeight: 1.1,
+                  }}
+                >
                   {SEAT_WIND_GLYPH[s]}
                 </span>
-                <span style={{ ...labelStyle, letterSpacing: 1.2 }}>Seat {s}</span>
+                <span style={{ ...labelStyle, lineHeight: 1.1 }}>{m.seat(s)}</span>
               </span>
               <fieldset
-                aria-label={`Seat ${s} bot skill`}
+                aria-label={m.seatBotSkill(s)}
                 style={{
                   display: 'flex',
                   flex: 1,
                   minWidth: stacked ? 0 : 220,
                   background: 'rgba(0,0,0,0.28)',
                   borderRadius: 10,
-                  padding: 3,
+                  padding: shortWide ? 2 : 3,
                   margin: 0,
-                  border: 0,
+                  border: GLASS.border,
                   gap: 2,
                 }}
               >
-                {BOT_KIND_OPTIONS.map((opt) => {
-                  const active = p.botKind === opt.kind;
+                {BOT_KINDS.map((kind) => {
+                  const active = p.botKind === kind;
                   return (
                     <button
-                      key={opt.kind}
+                      key={kind}
                       type="button"
                       aria-pressed={active}
-                      aria-label={`Set seat ${s} to ${opt.label}`}
-                      title={opt.hint}
-                      onClick={() => props.onSeatBot(s, opt.kind)}
+                      aria-label={m.setSeatTo(s, m.botName[kind])}
+                      title={m.botHint[kind]}
+                      onClick={() => props.onSeatBot(s, kind)}
                       className="mj-glass-btn"
                       style={{
                         appearance: 'none',
@@ -418,18 +473,17 @@ export function LobbyGlass(props: Lobby3DViewProps) {
                         border: 0,
                         cursor: 'pointer',
                         borderRadius: 8,
-                        minHeight: 36,
+                        minHeight: shortWide ? 28 : 36,
                         fontFamily: GLASS.font,
-                        fontSize: 11,
-                        fontWeight: 800,
-                        letterSpacing: 1.2,
-                        textTransform: 'uppercase',
+                        fontSize: shortWide ? 12 : 13,
+                        fontWeight: 650,
+                        letterSpacing: 0,
                         color: active ? GLASS.goldInk : GLASS.text2,
                         background: active ? GLASS.gold : 'transparent',
                         transition: 'background 160ms ease-out, color 160ms ease-out',
                       }}
                     >
-                      {opt.label}
+                      {m.botName[kind]}
                     </button>
                   );
                 })}
@@ -437,12 +491,12 @@ export function LobbyGlass(props: Lobby3DViewProps) {
               {!isSolo && p.isBot ? (
                 <GlassButton
                   kind="ghost"
-                  minHeight={36}
-                  ariaLabel={`Remove bot from seat ${s}`}
+                  minHeight={shortWide ? 32 : 36}
+                  ariaLabel={m.removeBot(s)}
                   onClick={() => props.onUnseatBot(s)}
-                  style={{ fontSize: 11, letterSpacing: 1.2, textTransform: 'uppercase' }}
+                  style={{ fontSize: 13, fontWeight: 650, letterSpacing: 0 }}
                 >
-                  Remove
+                  {m.remove}
                 </GlassButton>
               ) : null}
             </div>
@@ -451,15 +505,10 @@ export function LobbyGlass(props: Lobby3DViewProps) {
       </>
     ) : null;
   const botsBody = botsBodyFor(false);
-  const botsCard = botsBody ? (
-    <GlassPanel style={{ padding: compact ? 14 : 18, display: 'grid', gap: 12 }}>
-      {botsBody}
-    </GlassPanel>
-  ) : null;
 
-  const inviteCard = isLanHost ? (
-    <GlassPanel style={{ padding: compact ? 14 : 18, display: 'grid', gap: 10 }}>
-      <div style={labelStyle}>Invite · same Wi-Fi</div>
+  const inviteBody = isLanHost ? (
+    <div style={{ display: 'grid', gap: 8 }}>
+      <div style={labelStyle}>{m.inviteSameWifi}</div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         <code
           style={{
@@ -470,7 +519,7 @@ export function LobbyGlass(props: Lobby3DViewProps) {
             background: 'rgba(0,0,0,0.3)',
             border: GLASS.border,
             borderRadius: 10,
-            padding: '8px 10px',
+            padding: '7px 10px',
             overflow: 'hidden',
             textOverflow: 'ellipsis',
             whiteSpace: 'nowrap',
@@ -481,14 +530,18 @@ export function LobbyGlass(props: Lobby3DViewProps) {
         <GlassButton
           kind={urlCopied ? 'primary' : 'secondary'}
           minHeight={36}
-          ariaLabel={urlCopied ? 'Join URL copied' : 'Copy join URL'}
+          ariaLabel={urlCopied ? m.joinUrlCopied : m.copyJoinUrl}
           onClick={() => copyUrl(joinUrl)}
-          style={{ fontSize: 11, letterSpacing: 1.2, textTransform: 'uppercase' }}
+          style={{ fontSize: 13, fontWeight: 650, letterSpacing: 0 }}
         >
-          {urlCopied ? 'Copied' : 'Copy join URL'}
+          {urlCopied ? m.copied : m.copyJoinUrl}
         </GlassButton>
       </div>
-    </GlassPanel>
+    </div>
+  ) : null;
+
+  const inviteCard = inviteBody ? (
+    <GlassPanel style={{ padding: compact ? 12 : 14 }}>{inviteBody}</GlassPanel>
   ) : null;
 
   // Phone portrait: the rules collapse to their one-line summary
@@ -505,48 +558,67 @@ export function LobbyGlass(props: Lobby3DViewProps) {
       onAction={onAction}
       theme="glass"
       collapsible={rulesCollapsed}
+      flat
+      compact={shortWide || sideScene}
+      hideDisabledTimeout={shortWide}
     />
   );
-  const rulesCard = <div style={glassStyle({ padding: compact ? 6 : 8 })}>{rulesBody}</div>;
 
   const actions = (
-    <div style={{ display: 'grid', gap: 8 }}>
+    <div style={{ display: 'grid', gap: 6 }}>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
         <GlassButton
           kind="primary"
           disabled={!isHost || !filled}
           onClick={() => onAction({ t: 'startHand', seed: randomSeed() })}
-          style={{ flex: compact ? 1 : undefined, minWidth: 160 }}
+          style={{
+            flex: 1,
+            minWidth: 160,
+            fontSize: 14,
+            fontWeight: 650,
+            letterSpacing: 0.2,
+          }}
         >
-          Start match
+          {m.startMatch}
         </GlassButton>
-        <GlassButton kind="secondary" onClick={onLeave}>
-          Leave
+        <GlassButton
+          kind="secondary"
+          onClick={onLeave}
+          style={{
+            border: GLASS.borderGold,
+            fontSize: 14,
+            fontWeight: 650,
+            letterSpacing: 0.2,
+          }}
+        >
+          {m.leave}
         </GlassButton>
       </div>
       {isHost && !filled ? (
-        <span style={{ fontSize: 12, color: GLASS.text2 }}>
-          Fill every seat with a player or a bot before starting.
-        </span>
+        <span style={{ fontSize: 12, fontWeight: 500, color: GLASS.text2 }}>{m.fillSeats}</span>
       ) : null}
     </div>
   );
 
-  const column: CSSProperties = { display: 'grid', gap: 12, alignContent: 'start', minWidth: 0 };
+  const column: CSSProperties = {
+    display: 'grid',
+    gap: shortWide ? 4 : compact ? 10 : 9,
+    alignContent: 'start',
+    minWidth: 0,
+  };
   // Wide viewports: one 560 px content column at a 48 px inset on the
   // left, the whole waiting table framed in the free area right of it
   // (`LobbyTableBackdrop`, `lobbyCameraFor`).
-  const sideScene = !compact && width >= 1100;
   // Two-column viewports without a side scene (phone landscape, small
   // desktops): Seats, Rules and the Bot skill rows share one glass panel
   // split by hairlines instead of three panels with gutters — round-4 #4
   // found the 12 px slot between Seats and Rules showing a slice of plate
   // and wall, and round-4 #7 the one above Bot skill showing the rail.
-  const merged = twoCol && !sideScene;
 
   return (
     <div
       data-testid="lobby-3d"
+      data-reduced-motion={reducedMotion ? 'true' : undefined}
       style={{
         position: 'absolute',
         inset: 0,
@@ -569,9 +641,9 @@ export function LobbyGlass(props: Lobby3DViewProps) {
         style={{
           position: 'absolute',
           inset: 0,
-          // Phones: the page itself never scrolls — the panel does,
-          // above a band of felt (`LOBBY_*_FELT_BAND`).
-          overflowY: shortWide || phonePortrait ? 'hidden' : 'auto',
+          // Phones and desktop sideScene: the page itself never scrolls —
+          // the panel scrolls internally so Start match stays pinned.
+          overflowY: shortWide || phonePortrait || sideScene ? 'hidden' : 'auto',
           boxSizing: 'border-box',
           padding: `${pad + insets.top}px ${pad + insets.right}px ${
             shortWide
@@ -587,8 +659,14 @@ export function LobbyGlass(props: Lobby3DViewProps) {
             maxWidth: sideScene ? 560 : twoCol ? 1040 : 720,
             margin: sideScene ? '0 0 0 24px' : '0 auto',
             minHeight: compact ? undefined : '100%',
-            ...(shortWide || phonePortrait
-              ? { height: '100%', display: 'flex', flexDirection: 'column', gap: 10 }
+            ...(shortWide || phonePortrait || sideScene
+              ? {
+                  height: '100%',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: sideScene ? 'center' : undefined,
+                  gap: 10,
+                }
               : { display: 'grid', alignContent: 'center', gap: 14 }),
           }}
         >
@@ -611,23 +689,25 @@ export function LobbyGlass(props: Lobby3DViewProps) {
               }
             >
               <span style={{ ...labelStyle, whiteSpace: 'nowrap' }}>
-                {isSolo ? 'Solo · vs bots' : 'Online match'}
+                {isSolo ? m.soloVsBots : m.onlineMatch}
               </span>
               <h1
                 style={{
                   margin: 0,
-                  fontSize: shortWide ? 22 : compact ? 24 : 34,
-                  fontWeight: 800,
-                  letterSpacing: -0.5,
+                  fontFamily: GLASS.serif,
+                  fontSize: shortWide ? 20 : compact ? 24 : 28,
+                  fontWeight: 700,
+                  letterSpacing: -0.3,
                   lineHeight: 1.05,
                   color: GLASS.text,
                 }}
               >
-                Lobby
+                {m.lobby}
               </h1>
               <span
                 style={{
-                  fontSize: 13,
+                  fontSize: shortWide ? 12 : 13,
+                  fontWeight: 500,
                   color: GLASS.text2,
                   ...(shortWide
                     ? {
@@ -640,44 +720,57 @@ export function LobbyGlass(props: Lobby3DViewProps) {
                 }}
               >
                 {isLanHost
-                  ? 'Share the join URL with friends on the same Wi-Fi. Start when everyone is ready.'
+                  ? m.shareLanUrl
                   : isHost
                     ? isSolo
-                      ? 'Pick your opponents and rules, then start.'
-                      : 'Share the match code with friends. Start when everyone is ready.'
-                    : 'Waiting for the host to start the match.'}
+                      ? m.soloIntro
+                      : m.shareCode
+                    : m.waitingForHost}
               </span>
             </div>
             {matchCode && !isSolo ? (
-              <button
-                type="button"
-                aria-label={codeCopied ? 'Match code copied' : `Copy match code ${matchCode}`}
-                onClick={() => copyCode(matchCode)}
-                className="mj-glass-btn"
-                style={glassStyle({
-                  borderRadius: 999,
-                  padding: '0 14px 0 8px',
-                  height: 44,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 10,
-                  cursor: 'pointer',
-                  border: codeCopied ? '1px solid rgba(58,160,102,0.7)' : GLASS.borderGold,
-                })}
-              >
-                <span style={{ ...labelStyle, letterSpacing: 1.2 }}>Code</span>
-                <span
-                  style={{
-                    fontFamily: "'JetBrains Mono', ui-monospace, monospace",
-                    fontSize: 15,
-                    fontWeight: 800,
-                    letterSpacing: 3,
-                    color: codeCopied ? GLASS.success : GLASS.gold,
-                  }}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  aria-label={codeCopied ? m.codeCopied : m.copyMatchCode(matchCode)}
+                  onClick={() => copyCode(matchCode)}
+                  className="mj-glass-btn"
+                  style={glassStyle({
+                    borderRadius: 999,
+                    padding: '0 14px 0 8px',
+                    height: 44,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 10,
+                    cursor: 'pointer',
+                    border: codeCopied ? '1px solid rgba(58,160,102,0.7)' : GLASS.borderGold,
+                  })}
                 >
-                  {codeCopied ? 'COPIED' : matchCode}
-                </span>
-              </button>
+                  <span style={labelStyle}>{m.code}</span>
+                  <span
+                    style={{
+                      fontFamily: "'JetBrains Mono', ui-monospace, monospace",
+                      fontSize: 15,
+                      fontWeight: 700,
+                      letterSpacing: 3,
+                      color: codeCopied ? GLASS.success : GLASS.gold,
+                    }}
+                  >
+                    {codeCopied ? m.copied.toUpperCase() : matchCode}
+                  </span>
+                </button>
+                {inviteUrl ? (
+                  <GlassButton
+                    kind={inviteCopied ? 'primary' : 'secondary'}
+                    minHeight={44}
+                    ariaLabel={inviteCopied ? m.inviteLinkCopied : m.copyInviteLink}
+                    onClick={() => copyInvite(inviteUrl)}
+                    style={{ fontSize: 13, fontWeight: 650, letterSpacing: 0 }}
+                  >
+                    {inviteCopied ? m.linkCopied : m.copyInviteLink}
+                  </GlassButton>
+                ) : null}
+              </div>
             ) : null}
           </header>
           {merged ? (
@@ -700,75 +793,99 @@ export function LobbyGlass(props: Lobby3DViewProps) {
                 }}
               >
                 <div
-                  ref={panelRef}
-                  data-testid="lobby-merged-scroll"
                   style={{
-                    padding: compact ? PHONE_PANEL_PAD : 18,
-                    display: 'grid',
-                    gridTemplateColumns: shortWide && botsBody ? '1fr 1fr 1fr' : '1fr 1fr',
-                    gap: 0,
+                    position: 'relative',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    flex: '1 1 auto',
                     minHeight: 0,
-                    overflowY: shortWide ? 'auto' : 'visible',
                   }}
                 >
-                  <div style={{ ...column, paddingRight: compact ? PHONE_PANEL_PAD : 18 }}>
-                    {seatsBody}
-                  </div>
                   <div
+                    ref={panelRef}
+                    data-testid="lobby-merged-scroll"
                     style={{
-                      ...column,
-                      paddingLeft: compact ? PHONE_PANEL_PAD : 18,
-                      paddingRight: shortWide && botsBody ? PHONE_PANEL_PAD : 0,
-                      borderLeft: '1px solid rgba(255,255,255,0.1)',
+                      padding: shortWide ? '6px 8px' : compact ? PHONE_PANEL_PAD : 18,
+                      display: 'grid',
+                      gridTemplateColumns: shortWide && botsBody ? '1fr 1fr 1fr' : '1fr 1fr',
+                      gap: 0,
+                      minHeight: 0,
+                      overflowY: shortWide ? 'auto' : 'visible',
                     }}
                   >
-                    {rulesBody}
-                    {actions}
+                    <div
+                      style={{
+                        ...column,
+                        paddingRight: shortWide ? 8 : compact ? PHONE_PANEL_PAD : 18,
+                      }}
+                    >
+                      {seatsBody}
+                    </div>
+                    <div
+                      style={{
+                        ...column,
+                        paddingLeft: shortWide ? 8 : compact ? PHONE_PANEL_PAD : 18,
+                        paddingRight: shortWide && botsBody ? 8 : 0,
+                        borderLeft: GLASS.border,
+                      }}
+                    >
+                      {rulesBody}
+                    </div>
+                    {botsBody ? (
+                      shortWide ? (
+                        <div
+                          data-testid="lobby-merged-bots"
+                          style={{
+                            ...column,
+                            paddingLeft: 8,
+                            borderLeft: GLASS.border,
+                          }}
+                        >
+                          {botsBodyFor(true)}
+                        </div>
+                      ) : (
+                        <div
+                          data-testid="lobby-merged-bots"
+                          style={{
+                            ...column,
+                            gridColumn: '1 / -1',
+                            marginTop: compact ? 12 : 16,
+                            paddingTop: compact ? 12 : 16,
+                            borderTop: GLASS.border,
+                          }}
+                        >
+                          {botsBody}
+                        </div>
+                      )
+                    ) : null}
                   </div>
-                  {botsBody ? (
-                    shortWide ? (
-                      <div
-                        data-testid="lobby-merged-bots"
-                        style={{
-                          ...column,
-                          paddingLeft: PHONE_PANEL_PAD,
-                          borderLeft: '1px solid rgba(255,255,255,0.1)',
-                        }}
-                      >
-                        {botsBodyFor(true)}
-                      </div>
-                    ) : (
-                      <div
-                        data-testid="lobby-merged-bots"
-                        style={{
-                          ...column,
-                          gridColumn: '1 / -1',
-                          marginTop: compact ? 14 : 18,
-                          paddingTop: compact ? 14 : 18,
-                          borderTop: '1px solid rgba(255,255,255,0.1)',
-                        }}
-                      >
-                        {botsBody}
-                      </div>
-                    )
+                  {moreBelow ? (
+                    <div
+                      data-testid="lobby-panel-fade"
+                      aria-hidden="true"
+                      style={{
+                        position: 'absolute',
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        height: PANEL_FADE_H,
+                        pointerEvents: 'none',
+                        background:
+                          'linear-gradient(180deg, rgba(12,25,21,0) 0%, rgba(12,25,21,0.52) 100%)',
+                      }}
+                    />
                   ) : null}
                 </div>
-                {moreBelow ? (
-                  <div
-                    data-testid="lobby-panel-fade"
-                    aria-hidden="true"
-                    style={{
-                      position: 'absolute',
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      height: PANEL_FADE_H,
-                      pointerEvents: 'none',
-                      background:
-                        'linear-gradient(180deg, rgba(14,20,17,0) 0%, rgba(14,20,17,0.92) 100%)',
-                    }}
-                  />
-                ) : null}
+                <div
+                  data-testid="lobby-merged-actions"
+                  style={{
+                    flex: 'none',
+                    padding: shortWide ? '5px 8px' : '10px 18px',
+                    borderTop: GLASS.border,
+                  }}
+                >
+                  {actions}
+                </div>
               </GlassPanel>
             </div>
           ) : phonePortrait ? (
@@ -827,16 +944,14 @@ export function LobbyGlass(props: Lobby3DViewProps) {
                         style={{
                           ...column,
                           paddingTop: 12,
-                          borderTop: '1px solid rgba(255,255,255,0.1)',
+                          borderTop: GLASS.border,
                         }}
                       >
                         {botsBody}
                       </div>
                     ) : null}
                     {rulesCollapsed ? null : (
-                      <div style={{ paddingTop: 12, borderTop: '1px solid rgba(255,255,255,0.1)' }}>
-                        {rulesBody}
-                      </div>
+                      <div style={{ paddingTop: 12, borderTop: GLASS.border }}>{rulesBody}</div>
                     )}
                   </div>
                   {moreBelow ? (
@@ -851,7 +966,7 @@ export function LobbyGlass(props: Lobby3DViewProps) {
                         height: PANEL_FADE_H,
                         pointerEvents: 'none',
                         background:
-                          'linear-gradient(180deg, rgba(14,20,17,0) 0%, rgba(14,20,17,0.92) 100%)',
+                          'linear-gradient(180deg, rgba(12,25,21,0) 0%, rgba(12,25,21,0.52) 100%)',
                       }}
                     />
                   ) : null}
@@ -863,28 +978,46 @@ export function LobbyGlass(props: Lobby3DViewProps) {
                       flex: '0 0 auto',
                       maxHeight: '75%',
                       overflowY: 'auto',
-                      padding: `0 ${PHONE_PANEL_PAD + 2}px 4px`,
-                      borderTop: '1px solid rgba(255,255,255,0.1)',
+                      padding: `4px ${PHONE_PANEL_PAD + 2}px 6px`,
+                      borderTop: GLASS.border,
                     }}
                   >
                     {rulesBody}
                   </div>
                 ) : null}
               </GlassPanel>
-              <div data-testid="lobby-portrait-actions" style={{ flex: 'none' }}>
+              <div data-testid="lobby-portrait-actions" style={{ flex: 'none', marginTop: 'auto' }}>
                 {actions}
               </div>
             </>
           ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 12 }}>
-              <div style={column}>
-                {inviteCard}
-                {seatsCard}
-                {botsCard}
-                {rulesCard}
+            <>
+              <GlassPanel
+                testID="lobby-desktop-panel"
+                style={{
+                  padding: 14,
+                  display: 'grid',
+                  gap: 10,
+                  flex: '0 1 auto',
+                  minHeight: 0,
+                  overflowY: 'auto',
+                }}
+              >
+                {inviteBody ? (
+                  <div style={{ paddingBottom: 10, borderBottom: GLASS.border }}>{inviteBody}</div>
+                ) : null}
+                <div style={column}>{seatsBody}</div>
+                {botsBody ? (
+                  <div style={{ ...column, paddingTop: 10, borderTop: GLASS.border }}>
+                    {botsBody}
+                  </div>
+                ) : null}
+                <div style={{ paddingTop: 10, borderTop: GLASS.border }}>{rulesBody}</div>
+              </GlassPanel>
+              <div data-testid="lobby-desktop-actions" style={{ flex: 'none' }}>
                 {actions}
               </div>
-            </div>
+            </>
           )}
         </div>
       </div>

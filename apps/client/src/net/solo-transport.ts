@@ -1,4 +1,4 @@
-import { type Bot, type BotKind, bots as botRegistry, passiveBot } from '@mahjong/bots';
+import { type AnyBotKind, type Bot, allBots, passiveBot } from '@mahjong/bots';
 import {
   type Action,
   type Claim,
@@ -12,7 +12,19 @@ import {
   sameFace,
   soloRulesFrom,
 } from '@mahjong/game-logic';
-import { type ServerMessage, pickRandomBotName } from '@mahjong/protocol';
+import {
+  type MatchStats,
+  addHandResult,
+  buildMatchSummary,
+  emptyMatchStats,
+  isMatchComplete,
+} from '@mahjong/match-session';
+import {
+  type BotKind,
+  type ServerMessage,
+  type SessionBotKind,
+  pickRandomBotName,
+} from '@mahjong/protocol';
 import type { Transport, TransportStatus } from './transport';
 
 /**
@@ -94,7 +106,7 @@ interface SoloOptions {
   /** Per-seat bot kind for seats 1..3. Defaults to the historical
    *  mix `[heuristic, simple, passive]` so callers that haven't
    *  opted into custom skills get the same behaviour as before. */
-  botSkills?: [BotKind, BotKind, BotKind];
+  botSkills?: [SessionBotKind, SessionBotKind, SessionBotKind];
   /** Optional pre-built engine state to start the loop from — used
    *  by the solo reload-survival path (see
    *  `apps/client/src/state/solo-persist.ts`). When provided, the
@@ -104,6 +116,10 @@ interface SoloOptions {
    *  back up where it left off. Defaults to the empty waiting-room
    *  state for fresh "Play vs bots" launches. */
   seedState?: GameState;
+  /** Hand results so far, for the final standings of a resumed match. */
+  matchStats?: MatchStats | undefined;
+  /** What the bots of a resumed match are called. A seat left out gets a random name. */
+  botNames?: Partial<Record<1 | 2 | 3, string>>;
 }
 
 /** Surface the live solo transport supports — extends the base
@@ -112,11 +128,19 @@ interface SoloOptions {
  *  (online, LAN) don't expose this — bot skill selection only makes
  *  sense for the in-process solo loop. */
 export interface SoloTransportControls {
-  setBotSkill: (seat: 1 | 2 | 3, kind: BotKind) => void;
+  setBotSkill: (seat: 1 | 2 | 3, kind: SessionBotKind) => void;
+  /** The hand as it stands, which a lesson's staged example can hide. */
+  state: () => GameState;
+  /** Hand results so far — saved with the match so a reload keeps them. */
+  matchStats: () => MatchStats;
 }
 
 const BOT_PLAYER_IDS = ['bot-1', 'bot-2', 'bot-3'] as const;
-const DEFAULT_BOT_SKILLS: [BotKind, BotKind, BotKind] = ['heuristic', 'simple', 'passive'];
+const DEFAULT_BOT_SKILLS: [SessionBotKind, SessionBotKind, SessionBotKind] = [
+  'heuristic',
+  'simple',
+  'passive',
+];
 
 /** Production defaults for the per-bot claim-submission delay. Read
  *  via `botClaimDelayMs()` so the `__MAHJONG_TEST_*` override applies
@@ -183,30 +207,27 @@ export function createSoloTransport(opts: SoloOptions): Transport & SoloTranspor
     ...(typeof turnOverride === 'number' ? { turnTimeoutMs: turnOverride } : {}),
   };
   let state: GameState = opts.seedState ?? emptyState(soloRules);
+  let matchStats = opts.matchStats ?? emptyMatchStats();
   const initialSkills = opts.botSkills ?? DEFAULT_BOT_SKILLS;
-  const botKinds: Record<1 | 2 | 3, BotKind> = {
+  const botKinds: Record<1 | 2 | 3, SessionBotKind> = {
     1: initialSkills[0],
     2: initialSkills[1],
     3: initialSkills[2],
   };
-  // Random first-name per bot seat, chosen once at transport creation
+  // Random first-name per bot seat, chosen once per match
   // and held stable across `setBotSkill` calls — the seat keeps the
   // same character even when the host swaps its difficulty between
   // hands. The user's own displayName is fed into the taken-set so
   // the bot pool never collides with the seated human's name.
-  const botName1 = pickRandomBotName([opts.displayName]);
-  const botName2 = pickRandomBotName([opts.displayName, botName1]);
-  const botName3 = pickRandomBotName([opts.displayName, botName1, botName2]);
-  const botNames: Record<1 | 2 | 3, string> = {
-    1: botName1,
-    2: botName2,
-    3: botName3,
-  };
-  const bots: Record<Seat, Bot | null> = {
+  const botNames = { 1: '', 2: '', 3: '', ...opts.botNames };
+  for (const seat of [1, 2, 3] as const) {
+    botNames[seat] ||= pickRandomBotName([opts.displayName, ...Object.values(botNames)]);
+  }
+  const bots: Record<Seat, Bot<AnyBotKind> | null> = {
     0: null,
-    1: withTestScript(1, botRegistry[botKinds[1]]),
-    2: withTestScript(2, botRegistry[botKinds[2]]),
-    3: withTestScript(3, botRegistry[botKinds[3]]),
+    1: withTestScript(1, allBots[botKinds[1]]),
+    2: withTestScript(2, allBots[botKinds[2]]),
+    3: withTestScript(3, allBots[botKinds[3]]),
   };
   const messageListeners = new Set<(m: ServerMessage) => void>();
   const statusListeners = new Set<(s: TransportStatus) => void>();
@@ -242,13 +263,34 @@ export function createSoloTransport(opts: SoloOptions): Transport & SoloTranspor
   // the read window for the user's just-thrown tile.
 
   function emit(m: ServerMessage) {
-    for (const cb of messageListeners) cb(m);
+    if (closed) return;
+    for (const cb of messageListeners) {
+      if (closed) break;
+      cb(m);
+    }
+  }
+
+  /** Full state, plus the final standings once a match of set length is over. */
+  function emitState() {
+    const bot = (seat: 1 | 2 | 3) => ({ displayName: botNames[seat], isBot: true });
+    const matchSummary = buildMatchSummary(state, matchStats, {
+      0: { displayName: opts.displayName, isBot: false },
+      1: bot(1),
+      2: bot(2),
+      3: bot(3),
+    });
+    emit({ t: 'state', state, you: 0, ...(matchSummary ? { matchSummary } : {}) });
   }
 
   function applyAction(action: Action) {
     const { state: next, events } = reduce(state, action);
+    if (state.phase !== 'resolved' && next.phase === 'resolved' && next.lastResult) {
+      matchStats = addHandResult(matchStats, next.lastResult);
+    }
+    const wasComplete = isMatchComplete(state);
     state = next;
     emit({ t: 'delta', events, state });
+    if (!wasComplete && isMatchComplete(state)) emitState();
     rescheduleTurnTimeout();
     // Drop any per-bot claim timers as soon as the claim window
     // closes — otherwise a stale timer from a previous round would
@@ -416,12 +458,25 @@ export function createSoloTransport(opts: SoloOptions): Transport & SoloTranspor
             // but a throw from inside a setTimeout callback becomes an
             // uncaught exception — the round would stall in
             // `awaitingClaims` with no UI signal and the user couldn't
-            // continue without a reload. Log + treat as if the bot
-            // passed; the engine resolves the round once the remaining
-            // submissions are in (or the seat is forced to pass via the
-            // next driveBots cycle).
+            // continue without a reload. Log and force a pass so the
+            // seat is marked submitted and cannot re-enter this timer
+            // in an infinite retry loop.
             if (!(e instanceof IllegalActionError)) {
               console.error('solo bot claim error', e);
+            }
+            if (
+              !closed &&
+              state.phase === 'awaitingClaims' &&
+              state.pendingClaims &&
+              !state.pendingClaims.submitted[seat]
+            ) {
+              try {
+                applyAction({ t: 'declareClaim', seat, claim: { kind: 'pass' } });
+              } catch (passErr) {
+                if (!(passErr instanceof IllegalActionError)) {
+                  console.error('solo bot fallback pass error', passErr);
+                }
+              }
             }
           }
           driveBots();
@@ -513,6 +568,20 @@ export function createSoloTransport(opts: SoloOptions): Transport & SoloTranspor
             }
           }
         }
+        // Optional bot kong action (e.g. `strongBot` declaring concealed or
+        // promoted kongs when dead-wall replacements remain).
+        if (turnBot.pickTurnAction && state.deadWall.length > 0) {
+          const turnAction = turnBot.pickTurnAction({ state, seat: turnSeat });
+          if (turnAction) {
+            try {
+              applyAction(turnAction);
+              driveBots();
+              return;
+            } catch (e) {
+              if (!(e instanceof IllegalActionError)) throw e;
+            }
+          }
+        }
         const tile = turnBot.pickDiscard({ state, seat: turnSeat });
         applyAction({ t: 'discard', seat: turnSeat, tile });
         driveBots();
@@ -538,7 +607,8 @@ export function createSoloTransport(opts: SoloOptions): Transport & SoloTranspor
           seat: 1,
           connected: true,
           isBot: true,
-          botKind: botKinds[1],
+          // `PublicPlayer.botKind` is typed as `BotKind` while `botKindSchema` already accepts `SessionBotKind`.
+          botKind: botKinds[1] as BotKind,
         },
         {
           playerId: BOT_PLAYER_IDS[1],
@@ -546,7 +616,7 @@ export function createSoloTransport(opts: SoloOptions): Transport & SoloTranspor
           seat: 2,
           connected: true,
           isBot: true,
-          botKind: botKinds[2],
+          botKind: botKinds[2] as BotKind,
         },
         {
           playerId: BOT_PLAYER_IDS[2],
@@ -554,7 +624,7 @@ export function createSoloTransport(opts: SoloOptions): Transport & SoloTranspor
           seat: 3,
           connected: true,
           isBot: true,
-          botKind: botKinds[3],
+          botKind: botKinds[3] as BotKind,
         },
       ],
       host: opts.playerId,
@@ -571,7 +641,7 @@ export function createSoloTransport(opts: SoloOptions): Transport & SoloTranspor
   let initHandle: ReturnType<typeof setTimeout> | null = setTimeout(() => {
     initHandle = null;
     if (closed) return;
-    emit({ t: 'state', state, you: 0 });
+    emitState();
     emitLobby();
     // Resume case: if the seed state says it's already a bot's turn (or
     // a claim window is open with bots to submit), kick the loop so the
@@ -599,7 +669,27 @@ export function createSoloTransport(opts: SoloOptions): Transport & SoloTranspor
       }
       if (msg.t !== 'action') return;
       try {
-        applyAction(msg.action);
+        if (msg.action.t === 'startHand') {
+          const { resetMatch, ...handAction } = msg.action;
+          if (resetMatch) {
+            if (state.phase !== 'waiting' && state.phase !== 'resolved') {
+              emit({
+                t: 'error',
+                code: 'PHASE',
+                detail: 'resetMatch is only allowed between hands',
+              });
+              return;
+            }
+            state = emptyState(state.rules);
+            matchStats = emptyMatchStats();
+          } else if (isMatchComplete(state)) {
+            emit({ t: 'error', code: 'MATCH_COMPLETE' });
+            return;
+          }
+          applyAction(handAction);
+        } else {
+          applyAction(msg.action);
+        }
         // When the user's discard had no bot claim contest, the
         // engine's `allIn` fast path put state back into `phase:
         // 'turn'` for the next seat — drive the bot loop immediately.
@@ -616,10 +706,15 @@ export function createSoloTransport(opts: SoloOptions): Transport & SoloTranspor
       }
     },
     onMessage(cb) {
+      if (closed) return () => {};
       messageListeners.add(cb);
       return () => messageListeners.delete(cb);
     },
     onStatus(cb) {
+      if (closed) {
+        cb(_status);
+        return () => {};
+      }
       statusListeners.add(cb);
       cb(_status);
       return () => statusListeners.delete(cb);
@@ -628,6 +723,7 @@ export function createSoloTransport(opts: SoloOptions): Transport & SoloTranspor
       return _status;
     },
     close() {
+      if (closed) return;
       closed = true;
       if (initHandle !== null) {
         clearTimeout(initHandle);
@@ -636,38 +732,32 @@ export function createSoloTransport(opts: SoloOptions): Transport & SoloTranspor
       clearPacing();
       clearTurnTimeout();
       clearClaimHandles();
+      messageListeners.clear();
+      statusListeners.clear();
       _status = 'closed';
-      for (const cb of statusListeners) cb(_status);
     },
     /** Live-update one bot seat's strategy. The lobby waiting room
      *  uses this to let the user dial each bot's skill before the
      *  hand starts. Re-emits the lobby message so the LobbyPreview
-     *  picks up the new bot name. Only takes effect for new
-     *  decisions — a hand already in flight keeps using the bot
-     *  whose closure is in-flight, but we only allow this between
-     *  hands so that's a non-issue in practice. */
-    setBotSkill(seat: 1 | 2 | 3, kind: BotKind) {
+     *  picks up the new bot name. A hand in play hands the seat over at
+     *  its next decision: a claim or discard already on a timer stands. */
+    setBotSkill(seat: 1 | 2 | 3, kind: SessionBotKind) {
       if (closed) return;
       botKinds[seat] = kind;
-      bots[seat] = withTestScript(seat, botRegistry[kind]);
+      bots[seat] = withTestScript(seat, allBots[kind]);
       emitLobby();
     },
+    state: () => state,
+    matchStats: () => matchStats,
   };
 }
 
-/**
- * Wrap a bot so that — when the e2e test override
- * `globalThis.__MAHJONG_TEST_BOT_SCRIPTS__[seat]` is set — its next
- * `pickDiscard` / `pickClaim` calls are pulled from the script and
- * the wrapped bot is only consulted as a fallback. The script is
- * read on every call so a test can mutate it via
- * `page.evaluate(() => globalThis.__MAHJONG_TEST_BOT_SCRIPTS__[1] = …)`
- * mid-match (e.g. after reading the dealt hand). In production the
- * global is undefined and this is a thin pass-through.
- */
-function withTestScript(seat: Seat, fallback: Bot): Bot {
+function withTestScript(seat: Seat, fallback: Bot<AnyBotKind>): Bot<AnyBotKind> {
   return {
     kind: fallback.kind,
+    ...(fallback.pickTurnAction
+      ? { pickTurnAction: (view) => fallback.pickTurnAction!(view) }
+      : {}),
     pickDiscard(view) {
       const script = globalThis.__MAHJONG_TEST_BOT_SCRIPTS__?.[seat];
       const target = script?.discards?.shift();
@@ -675,6 +765,8 @@ function withTestScript(seat: Seat, fallback: Bot): Bot {
         const found = view.state.hands[view.seat].find((t) => sameFace(t, target));
         if (found) return found;
       }
+      // Lessons count on an unscripted seat throwing the tile it just drew.
+      if (globalThis.__MAHJONG_TUTORIAL_FORCE_PASS__) return passiveBot.pickDiscard(view);
       return fallback.pickDiscard(view);
     },
     pickClaim(view) {
@@ -682,9 +774,9 @@ function withTestScript(seat: Seat, fallback: Bot): Bot {
       const target = script?.claims?.shift();
       if (target) return target;
       // Tutorials default every bot to "pass" on unscripted claim
-      // windows. `passiveBot.pickClaim` flips a coin and will peng /
-      // gang / hu if it can — fine for live solo play, fatal for a
-      // walkthrough whose state predicates assume the engineered
+      // windows. An Easy bot flips a coin and will peng / gang if it
+      // can, and takes any win — fine for live solo play, fatal for
+      // a walkthrough whose state predicates assume the engineered
       // discard is the next thing that lands. The lesson explicitly
       // scripts every claim that should fire; everything else is a
       // pass.

@@ -9,11 +9,10 @@ import type { CameraPreset } from '../core/camera';
 import { TILE_D, TILE_H, TILE_W } from '../tiles/geometry';
 
 /**
- * Pure layout maths for the menu backdrop — no three.js objects so it
+ * Pure layout maths for the menu hero — no three.js objects so it
  * can be unit-tested. Everything is derived from the viewport aspect:
- * the fanned hero hand, the camera preset that frames it, the depth
- * field of drifting tiles behind it, and the fog density that keeps
- * the hero crisp while the field fades into the void.
+ * the fanned hero hand, the camera preset that frames it, and the fog
+ * density that keeps the hero crisp.
  */
 
 /** Atlas cells for the hero hand — a clean Hong Kong "mixed one suit"
@@ -27,12 +26,8 @@ export const HERO_COUNT = HERO_HAND_CELLS.length;
 /** Edge length of a die (world units). Lives here, not in `dice.ts`,
  *  so the footprint maths below stays free of three imports. */
 export const DIE_SIZE = 0.52;
-/** Keep-out disc radius of a die (`MenuScene` uses the same value). */
+/** Keep-out disc radius of a die (`HeroScene` uses the same value). */
 export const DIE_R = DIE_SIZE * 0.87;
-export const DRIFT_COUNT = 26;
-/** Pool instances the menu draws (hero + drift). Everything else is
- *  collapsed so the InstancedMesh stays one draw call at ~24 k tris. */
-export const MENU_TILE_COUNT = HERO_COUNT + DRIFT_COUNT;
 
 export interface Slot {
   x: number;
@@ -82,17 +77,6 @@ export interface MenuLayout {
    *  fractions of the viewport — `setViewOffset` shifts the frustum. */
   viewCenter: { x: number; y: number };
   fogDensity: number;
-  /** Half-extents of the drift field at the hero depth; grows with
-   *  depth in `driftField`. `near` / `far` are the field plane's depth
-   *  range behind the hero (`driftDepthRange`); `fog` is the drift
-   *  canvas's own density (`driftFogDensity`). */
-  drift: { halfW: number; halfH: number; near: number; far: number; fog: number };
-  /** Normalised drift-field rect the tiles must stay out of (the DOM
-   *  title block) — see `driftKeepOut`. */
-  keepOut: DriftKeepOut;
-  /** How many of the `DRIFT_COUNT` field tiles are shown — narrow
-   *  viewports get fewer so the field stays sparse (`driftVisible`). */
-  driftVisible: number;
   dice: [Slot, Slot];
   /** The measured hero band the layout was fitted to (`heroBand.ts`),
    *  or `null` when the viewport-fraction anchor placed the hero. */
@@ -107,155 +91,6 @@ export interface MenuView {
   width: number;
   height: number;
   band: HeroBand | null;
-}
-
-/**
- * The field is seeded for a wide frame; a phone shows the same tiles
- * across a quarter of the area, and the title keep-out squeezes them
- * into the lower two thirds. Cap the visible count per class so the
- * field reads as a few tiles adrift in fog, not a shower behind the
- * cards. Portrait's open ground is two narrow columns beside the rack
- * (`DriftScene.reseedForOccluders` parks whatever finds no spot), so
- * its cap is the pool the re-seed packs from — the phone's count is
- * what fits, not the cap.
- */
-export function driftVisible(cls: ViewportClass): number {
-  if (cls === 'portrait' || cls === 'landscape-phone') return 18;
-  return DRIFT_COUNT;
-}
-
-/**
- * Region of the normalised drift field (`ux`, `uy` ∈ −1.15..1.15, y
- * down — screen x ≈ (ux + 1) / 2, screen y ≈ (uy + 1) / 2) that sits
- * under the DOM title block. Tiles are kept out of it so no tile-back
- * ever drifts behind the heading or tagline: seeds inside are remapped
- * below it and the vertical wrap re-enters below it while the tile's
- * `ux` is within the band (`wrapDriftY`).
- */
-export interface DriftKeepOut {
-  x0: number;
-  x1: number;
-  /** Lower edge of the band (tiles must have uy ≥ y1 while inside x0..x1). */
-  y1: number;
-  /** Floor of the open rows (tiles must have uy ≤ y2 while inside
-   *  x0..x1): the field's whole padded height unless the class confines
-   *  the field — portrait keeps it in the hero band's rows
-   *  (`driftKeepOutFor`), so a wrap re-enters at the band's top and the
-   *  tiles keep cycling through the only open ground a phone has. */
-  y2: number;
-}
-
-export const DRIFT_LIMIT = 1.15;
-
-export function driftKeepOut(cls: ViewportClass): DriftKeepOut {
-  // Screen fraction ≈ viewCenter + (u + 1 − 2·viewCenter) · 0.54 (see
-  // `writeDrift`), so with the anchors from `heroAnchor`:
-  // Portrait (vc 0.5 / 0.3): app bar + left-aligned title block span
-  // the full width down to y ≈ 0.16 → band to y1 −0.62 (≈ 0.18). The
-  // hero band below it stays open so the field has somewhere visible
-  // to live (the card stack covers everything from y ≈ 0.37).
-  const y2 = DRIFT_LIMIT;
-  if (cls === 'portrait') return { x0: -DRIFT_LIMIT, x1: DRIFT_LIMIT, y1: -0.62, y2 };
-  // Landscape phone (vc 0.16 / 0.58): identity pill + title column,
-  // x < 0.36, down to y ≈ 0.31 → x1 −0.3, y1 −0.25 (≈ 0.36).
-  if (cls === 'landscape-phone') return { x0: -DRIFT_LIMIT, x1: -0.3, y1: -0.25, y2 };
-  // Wide (vc 0.5 / 0.33): centred title block, x 0.26..0.74, tagline
-  // ends y ≈ 0.21 → y1 −0.5 (≈ 0.28).
-  return { x0: -0.44, x1: 0.44, y1: -0.5, y2 };
-}
-
-/**
- * Field coordinate of a screen fraction along one axis for a given view
- * centre — the inverse of the mapping in `MenuScene.writeDrift`:
- * screen ≈ vc + (u + 1 − 2·vc) · 0.54.
- */
-export function screenToField(frac: number, vc: number): number {
-  return (frac - vc) / 0.54 - 1 + 2 * vc;
-}
-
-/**
- * Keep-out for a hero placed by the *measured* title block: the band
- * stretches from the top of the field to `titleBottom` (a screen
- * fraction) across the same columns `driftKeepOut` uses, but mapped
- * through the actual view centre instead of the class's default anchor.
- * Portrait also floors the field at `bandBottom` (the hero band's lower
- * edge as a screen fraction): everything below it is the card column,
- * where the field is always faded out, so the tiles cycle through the
- * band's rows — the rack's side margins — instead of spending most of a
- * lap hidden under glass (round-6 menu critic: 1 of 14 tiles visible).
- */
-export function driftKeepOutFor(
-  cls: ViewportClass,
-  vc: { x: number; y: number },
-  titleBottom: number,
-  bandBottom = 1,
-): DriftKeepOut {
-  const y1 = Math.max(-DRIFT_LIMIT + 0.05, Math.min(0, screenToField(titleBottom, vc.y)));
-  if (cls === 'portrait') {
-    const y2 = Math.min(DRIFT_LIMIT, Math.max(y1 + 0.1, screenToField(bandBottom, vc.y)));
-    return { x0: -DRIFT_LIMIT, x1: DRIFT_LIMIT, y1, y2 };
-  }
-  const y2 = DRIFT_LIMIT;
-  if (cls === 'landscape-phone') return { x0: -DRIFT_LIMIT, x1: screenToField(0.36, vc.x), y1, y2 };
-  return { x0: screenToField(0.26, vc.x), x1: screenToField(0.74, vc.x), y1, y2 };
-}
-
-export function inKeepOut(ux: number, uy: number, k: DriftKeepOut): boolean {
-  return ux >= k.x0 && ux <= k.x1 && (uy < k.y1 || uy > k.y2);
-}
-
-/** Remap a seed that starts inside the keep-out (above the band's
- *  floor `y1`, or below its ceiling `y2`) to the same relative position
- *  in the open rows between them. */
-export function placeOutsideKeepOut<T extends { ux: number; uy: number }>(
-  t: T,
-  k: DriftKeepOut,
-): T {
-  if (!inKeepOut(t.ux, t.uy, k)) return t;
-  const rel =
-    t.uy < k.y1
-      ? (t.uy + DRIFT_LIMIT) / (k.y1 + DRIFT_LIMIT)
-      : (t.uy - k.y2) / Math.max(1e-6, DRIFT_LIMIT - k.y2);
-  return { ...t, uy: k.y1 + rel * (k.y2 - k.y1) };
-}
-
-/** Vertical wrap for a drifting tile: past the bottom it re-enters at
- *  the top — or just below the keep-out band when its `ux` is inside
- *  the band, so the title never gains a tile behind it; a class that
- *  floors the field (`y2`) wraps at the floor. */
-export function wrapDriftY(uy: number, ux: number, k: DriftKeepOut, limit = DRIFT_LIMIT): number {
-  const inCols = ux >= k.x0 && ux <= k.x1;
-  const hi = inCols ? Math.min(k.y2, limit) : limit;
-  if (uy > hi) {
-    const lo = inCols ? k.y1 : -limit;
-    return lo + (uy - hi);
-  }
-  if (uy < -limit) return limit - (-limit - uy);
-  return uy;
-}
-
-/**
- * Depth range of the drift plane behind the hero, world units. Portrait
- * sits the field ~5× deeper than the wide viewports: its only open
- * ground is the hero band's two side margins (≈ 36 and 16 px on a 412 px
- * phone beside a rack that fills the band), where a tile projected at the
- * wide field's depth (r ≈ 14–26 px) parks; at 34–66 units it projects
- * to r ≈ 8–12 px and a column of five or six fits the left margin, with
- * one or two above and below the dice on the right.
- */
-export function driftDepthRange(cls: ViewportClass): { near: number; far: number } {
-  return cls === 'portrait' ? { near: 34, far: 66 } : { near: 6, far: 28 };
-}
-
-/**
- * Fog density for the drift canvas. The hero's density
- * (`fogDensityFor`) leaves a tile 28 units back ~45 % fogged, which at
- * portrait's 60-unit far plane would be ~75 % — a ghost on the void — so
- * portrait thins the fog to keep its far tiles about as present as the
- * wide field's (≈ 20–42 % across its depth range).
- */
-export function driftFogDensity(cls: ViewportClass, distance: number): number {
-  return fogDensityFor(distance) * (cls === 'portrait' ? 0.6 : 1);
 }
 
 /** Default camera elevation (wide viewports). Two-tier racks look down
@@ -403,7 +238,6 @@ export function menuLayout(aspect: number, view?: MenuView): MenuLayout {
       target[2] + distance * Math.cos(elevation),
     ];
     const frameWidth = frameWidthAt(distance, fov, aspect);
-    const frameHeight = frameWidth / aspect;
     return {
       aspect,
       cls,
@@ -414,14 +248,6 @@ export function menuLayout(aspect: number, view?: MenuView): MenuLayout {
       frameWidth,
       viewCenter,
       fogDensity: fogDensityFor(distance),
-      drift: {
-        halfW: frameWidth * 0.55,
-        halfH: frameHeight * 0.7,
-        ...driftDepthRange(cls),
-        fog: driftFogDensity(cls, distance),
-      },
-      keepOut: driftKeepOut(cls),
-      driftVisible: driftVisible(cls),
       dice,
       band: null,
       footprint: null,
@@ -440,8 +266,7 @@ export function menuLayout(aspect: number, view?: MenuView): MenuLayout {
  * horizontally and the whole footprint is centred vertically. The
  * view offset is a pure image shift, so the footprint's size does not
  * depend on the centre and two dolly passes converge to well under a
- * pixel. The drift keep-out follows the real title bottom (the band's
- * top edge) instead of the class's assumed one.
+ * pixel.
  */
 function fitLayoutToBox(
   base: MenuLayout,
@@ -474,7 +299,6 @@ function fitLayoutToBox(
   const band = view.band as HeroBand;
   return {
     ...fitted,
-    keepOut: driftKeepOutFor(fitted.cls, viewCenter, band.y / H + 0.02, (band.y + band.h) / H),
     band: { ...band },
     footprint: rackFootprint(fitted, W, H, viewCenter),
   };
@@ -510,92 +334,13 @@ export function diceSlots(cls: ViewportClass, fanWidthUnits: number): [Slot, Slo
   ];
 }
 
-/** Deterministic drift-field seeds so the field looks the same every
- *  visit (and in the screenshot verifier). */
-export interface DriftTile {
-  /** Normalised base position (−1..1) — scaled by the frustum at
-   *  its depth every frame so resizes keep the field filling the view. */
-  ux: number;
-  uy: number;
-  /** Depth behind the hero plane, in world units (positive). */
-  depth: number;
-  rx: number;
-  ry: number;
-  rz: number;
-  /** Angular velocity, rad/s. */
-  wx: number;
-  wy: number;
-  /** Drift velocity in normalised units/s. */
-  vx: number;
-  vy: number;
-  /** Atlas cell; −1 = show the tile back. */
-  cell: number;
-  /** 0..1 stagger for the intro. */
-  stagger: number;
-}
-
-/** Small LCG so the field is reproducible without pulling in a lib. */
+/** Small LCG so the hero intro drop-in is reproducible without pulling in a lib. */
 export function seededRandom(seed: number): () => number {
   let s = seed >>> 0 || 1;
   return () => {
     s = (s * 1664525 + 1013904223) >>> 0;
     return s / 4294967296;
   };
-}
-
-export function driftField(count: number, seed = 7): DriftTile[] {
-  const rnd = seededRandom(seed);
-  const out: DriftTile[] = [];
-  for (let i = 0; i < count; i++) {
-    // Golden-angle spread on x so the field doesn't clump, jittered.
-    const gx = ((i * 0.618034) % 1) * 2 - 1;
-    const ux = Math.max(-1, Math.min(1, gx + (rnd() - 0.5) * 0.35));
-    const uy = rnd() * 2 - 1;
-    const depth = 0.15 + rnd() * 0.85;
-    const faceUp = rnd() < 0.55;
-    out.push({
-      ux,
-      uy,
-      depth,
-      rx: rnd() * Math.PI * 2,
-      ry: rnd() * Math.PI * 2,
-      rz: rnd() * Math.PI * 2,
-      wx: (rnd() - 0.5) * 0.12,
-      wy: (rnd() - 0.5) * 0.12,
-      vx: (rnd() - 0.5) * 0.012,
-      vy: 0.004 + rnd() * 0.008,
-      cell: faceUp ? Math.floor(rnd() * 34) : -1,
-      stagger: rnd(),
-    });
-  }
-  return out;
-}
-
-/**
- * Deterministic, stratified candidate spots for re-seeding the drift
- * field around the DOM occluders (`MenuScene.reseedForOccluders`): a
- * `cols` × `rows` lattice over the normalised field with a seeded
- * jitter inside every cell. A lattice finds the narrow open bands a
- * portrait phone has (the hero band's side margins) that 40 random
- * probes usually miss, so the frozen reduced-motion field still shows
- * tiles instead of parking them all behind glass.
- */
-export function driftCandidates(
-  cols = 14,
-  rows = 20,
-  seed = 131,
-  limit = DRIFT_LIMIT,
-): { ux: number; uy: number }[] {
-  const rnd = seededRandom(seed);
-  const out: { ux: number; uy: number }[] = [];
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      const ux = -1 + ((c + 0.2 + rnd() * 0.6) / cols) * 2;
-      const uy = -limit + ((r + 0.2 + rnd() * 0.6) / rows) * 2 * limit;
-      out.push({ ux, uy });
-    }
-  }
-  return out;
 }
 
 export interface DiceOffset {
@@ -635,13 +380,6 @@ export function diceCandidateOffsets(cls: ViewportClass, steps = 7): DiceOffset[
       return true;
     })
     .map(({ dx, dz }) => ({ dx, dz }));
-}
-
-/** Wrap a normalised coordinate back into −1.15..1.15. */
-export function wrapUnit(v: number, limit = 1.15): number {
-  if (v > limit) return -limit + (v - limit);
-  if (v < -limit) return limit - (-limit - v);
-  return v;
 }
 
 // ─── Hero legibility maths ───────────────────────────────────────────
@@ -733,7 +471,7 @@ export interface ScreenPoint {
 /**
  * Where a world point lands on a `width` × `height` canvas through the
  * layout's camera with its frustum shifted so the projection centre
- * sits at `vc` (the `setViewOffset` MenuScene applies): screen =
+ * sits at `vc` (the `setViewOffset` `HeroScene` applies): screen =
  * (vc.x·W + ndc.x·W/2, vc.y·H − ndc.y·H/2). Pure counterpart of the
  * scene's live `projectPoint`, exact for the settled camera.
  */
@@ -770,16 +508,14 @@ export interface RackFootprint {
   tiles: ScreenRect;
   /** Tiles plus the dice pair's discs — everything the hero covers. */
   all: ScreenRect;
-  /** The dice pair's projected discs (`DIE_R`), CSS px. The drift field
-   *  keeps out of `tiles` and of each disc — not of the joint `all` box,
-   *  whose corners beside the dice are open ground on a phone. */
+  /** The dice pair's projected discs (`DIE_R`), CSS px. */
   dice: { x: number; y: number; r: number }[];
 }
 
 /**
  * The settled rack's projected footprint in CSS px: the hero tiles'
  * eight corners each, plus the dice as discs of `DIE_R`. Same maths as
- * `MenuScene.rackRect` (which projects through the live camera) so the
+ * `HeroScene.rackRect` (which projects through the live camera) so the
  * layout can be fitted to the DOM before the scene exists.
  */
 export function rackFootprint(

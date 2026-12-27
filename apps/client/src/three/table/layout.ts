@@ -2,7 +2,7 @@ import type { GameState, Meld, Seat, Tile } from '@mahjong/game-logic';
 import { TOTAL_TILES, acrossSeat, nextSeat, prevSeat, tileId } from '@mahjong/game-logic';
 import { manualOrderHand, orderHand } from '../../ui/handSort';
 import type { SortMode } from '../../ui/match/SortPicker';
-import { TILE_D, TILE_H, TILE_W } from '../tiles/geometry';
+import { TILE_D, TILE_H, TILE_W } from '../tiles/dimensions';
 
 /**
  * World-space slots for every tile given a `GameState` and the user's
@@ -190,6 +190,28 @@ export const OWN_ROW_OVERHANG_GAP = 0.6;
  */
 export function rowLeftLimit(own = false, gap?: number, tipIn = 0): number {
   return -(WALL_OVERHANG_INNER - tipIn) + (gap ?? (own ? OWN_ROW_OVERHANG_GAP : ROW_OVERHANG_GAP));
+}
+/** Where the user's row of hand + standing melds begins and ends, world x. */
+export interface RowSpan {
+  left: number;
+  right: number;
+}
+/**
+ * The user's row at its widest for these melds: just after a draw, with the
+ * drawn tile's gap. It does not change as they draw and discard, so a camera
+ * fitted to it (`cameraPresets.cameraFor`) only moves when a meld lands.
+ * `gap` and `tipIn` as for `rowLeftLimit`.
+ */
+export function ownRowSpan(melds: readonly Meld[], gap?: number, tipIn = 0): RowSpan {
+  const hand = 14 - 3 * melds.length;
+  const groups = melds.map((m) => layoutMeldStanding(m));
+  const width =
+    hand * HAND_PITCH -
+    (HAND_PITCH - TILE_W) +
+    DRAWN_GAP +
+    (groups.length > 0 ? MELD_GAP + meldGroupsWidth(groups) : 0);
+  const left = Math.max(-width / 2, rowLeftLimit(true, gap, tipIn));
+  return { left, right: left + width };
 }
 /**
  * Per-camera row tuning (`LayoutOptions.rows`, from `rowTuningFor`).
@@ -635,19 +657,31 @@ export interface MeldSlotInfo {
 }
 
 /**
+ * Who a concealed gang is laid out for. Other players see four backs
+ * until the hand is over, then four faces. The owner sees the tile it is
+ * made of between backs, so it still reads as concealed.
+ */
+export type ConcealedGangView = 'others' | 'owner' | 'handOver';
+
+/**
  * Lays one meld out left→right in the owner's frame. The claimed
  * tile is rotated 90° at the end that points to the seat it came
  * from (left = previous seat, middle = across, right = next seat);
  * a gang's 4th tile stacks on top of the rotated tile (or the middle
- * tile when there is none). Concealed gangs lie face down.
+ * tile when there is none). A concealed gang shows its owner that 4th
+ * tile's face.
  */
-export function layoutMeld(meld: Meld, owner: Seat): { tiles: MeldSlotInfo[]; width: number } {
+export function layoutMeld(
+  meld: Meld,
+  owner: Seat,
+  view: ConcealedGangView = 'others',
+): { tiles: MeldSlotInfo[]; width: number } {
   const tiles = meld.tiles;
   const base = tiles.slice(0, 3);
   const extra = tiles.slice(3);
-  const faceDown = meld.kind === 'gang-concealed';
+  const concealed = meld.kind === 'gang-concealed';
   let rotatedIdx = -1;
-  if (meld.from !== undefined && meld.from !== owner && !faceDown) {
+  if (meld.from !== undefined && meld.from !== owner && !concealed) {
     if (meld.from === prevSeat(owner)) rotatedIdx = 0;
     else if (meld.from === acrossSeat(owner)) rotatedIdx = 1;
     else if (meld.from === nextSeat(owner)) rotatedIdx = 2;
@@ -660,7 +694,13 @@ export function layoutMeld(meld: Meld, owner: Seat): { tiles: MeldSlotInfo[]; wi
     const w = rotated ? TILE_H : TILE_W;
     const cx = x + w / 2;
     centres.push(cx);
-    out.push({ tile: t, dx: cx, rotated, stacked: false, faceDown });
+    out.push({
+      tile: t,
+      dx: cx,
+      rotated,
+      stacked: false,
+      faceDown: concealed && view !== 'handOver',
+    });
     x += w + (MELD_PITCH - TILE_W);
   });
   const width = x - (MELD_PITCH - TILE_W);
@@ -671,7 +711,7 @@ export function layoutMeld(meld: Meld, owner: Seat): { tiles: MeldSlotInfo[]; wi
       dx: centres[stackOn] ?? width / 2,
       rotated: rotatedIdx >= 0,
       stacked: true,
-      faceDown,
+      faceDown: concealed && view === 'others',
     });
   }
   return { tiles: out, width };
@@ -688,20 +728,24 @@ export interface StandingMeldSlotInfo {
  * Lays one meld out as a row of standing tiles at `HAND_PITCH` (the
  * user's own melds — see `LayoutOptions.ownMeldsStanding`): every tile
  * in the meld's own order, none turned or stepped out of the row (a
- * gang's fourth tile stands at the end). Concealed gangs show backs.
+ * gang's fourth tile stands at the end). A concealed gang shows its owner
+ * the two middle faces.
  * The claimed tile is not marked — under the 44° desktop camera a tile
  * stepped toward the camera read as misplaced (round-4 feedback), and
  * the flat opponents' melds keep the turned-tile rule for provenance.
  */
-export function layoutMeldStanding(meld: Meld): {
+export function layoutMeldStanding(
+  meld: Meld,
+  view: ConcealedGangView = 'others',
+): {
   tiles: StandingMeldSlotInfo[];
   width: number;
 } {
-  const faceDown = meld.kind === 'gang-concealed';
+  const concealed = meld.kind === 'gang-concealed';
   const tiles = meld.tiles.map((tile, i) => ({
     tile,
     dx: i * HAND_PITCH + TILE_W / 2,
-    faceDown,
+    faceDown: concealed && (view === 'others' || (view === 'owner' && (i === 0 || i === 3))),
   }));
   return { tiles, width: meld.tiles.length * HAND_PITCH - (HAND_PITCH - TILE_W) };
 }
@@ -729,7 +773,7 @@ export function orderOwnHand(hand: readonly Tile[], opts: HandOrderOptions): Til
 
 // ─── Full layout ───────────────────────────────────────────────────
 export interface LayoutOptions extends HandOrderOptions {
-  /** Hand end: opponents' concealed tiles lie face up in their row. */
+  /** Hand end: opponents' concealed tiles lie face up in their row, concealed gangs included. */
   reveal: boolean;
   /**
    * Phone portrait: lay the user's hand out in this near-camera frame
@@ -773,8 +817,8 @@ export interface LayoutOptions extends HandOrderOptions {
    */
   hideWalls?: boolean | undefined;
   /**
-   * Show the user's own concealed hand backs-out (the pre-game waiting
-   * table deals every filled seat a rack, the user's included).
+   * Show the user's own concealed hand and gangs backs-out (the pre-game
+   * waiting table deals every filled seat a rack, the user's included).
    */
   concealOwn?: boolean | undefined;
   /**
@@ -1153,10 +1197,19 @@ export function computeLayout(state: GameState, me: Seat, opts: LayoutOptions): 
     const meldZ = MELD_Z + sideOut;
 
     // Hand + melds share one row centred on the seat.
-    const hand = isMe ? orderOwnHand(state.hands[seat], opts) : state.hands[seat];
+    // Placeholders are left as they stand: sorting them would shuffle the backs.
+    const hand =
+      isMe && opts.concealOwn !== true ? orderOwnHand(state.hands[seat], opts) : state.hands[seat];
     const standingOwn = isMe && opts.ownMeldsStanding === true && !opts.heldHand;
-    const standingMelds = standingOwn ? state.melds[seat].map((m) => layoutMeldStanding(m)) : [];
-    const melds = standingOwn ? [] : state.melds[seat].map((m) => layoutMeld(m, seat));
+    const view: ConcealedGangView = opts.reveal
+      ? 'handOver'
+      : isMe && opts.concealOwn !== true
+        ? 'owner'
+        : 'others';
+    const standingMelds = standingOwn
+      ? state.melds[seat].map((m) => layoutMeldStanding(m, view))
+      : [];
+    const melds = standingOwn ? [] : state.melds[seat].map((m) => layoutMeld(m, seat, view));
     const drawnIdx =
       isMe && opts.drawnTileId !== null
         ? hand.findIndex((t) => tileId(t) === opts.drawnTileId)
@@ -1165,7 +1218,8 @@ export function computeLayout(state: GameState, me: Seat, opts: LayoutOptions): 
       // Phone portrait: the concealed hand is held near the camera and
       // the exposed melds lie flat on the felt, right-aligned in the
       // row the hand would otherwise occupy.
-      for (const slot of heldHandSlots(hand, drawnIdx, opts.heldHand, seat)) put(layout, slot);
+      for (const slot of heldHandSlots(hand, drawnIdx, opts.heldHand, seat))
+        put(layout, { ...slot, back: opts.concealOwn === true });
       const widthAt1 = meldGroupsWidth(melds);
       if (opts.heldMeldsShelf === true) {
         // River zoom: the melds move to the shelf past the river, where
@@ -1489,8 +1543,7 @@ export const RAIL_MELD_TILT = 0.2;
  * farMeldsOnRail`), faces toward the table centre, running from `left`
  * (the rack's right end) toward the owner's right at `MELD_PITCH`. A
  * claimed tile is not turned (a 90° yaw would stand it edge-on); a
- * gang's fourth tile stands beside the third. Concealed gangs show
- * their backs.
+ * gang's fourth tile stands beside the third.
  */
 function placeRailMelds(
   layout: Layout,

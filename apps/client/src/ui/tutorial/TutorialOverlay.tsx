@@ -1,5 +1,7 @@
-import { useRouter } from 'expo-router';
+import { usePathname, useRouter } from 'expo-router';
 import {
+  Component,
+  type ErrorInfo,
   type ReactNode,
   useCallback,
   useEffect,
@@ -15,6 +17,7 @@ import {
   Platform,
   Pressable,
   type PressableStateCallbackType,
+  Modal as RNModal,
   ScrollView,
   StyleSheet,
   Text,
@@ -24,6 +27,8 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
+import { useI18n } from '../../i18n';
+import { useLessonText, useTutorialMessages } from '../../i18n/tutorial';
 import { useTransport } from '../../net/transport-context';
 import { useGame } from '../../state/game';
 import {
@@ -34,8 +39,10 @@ import {
   useTutorial,
 } from '../../state/tutorial';
 import { Tutorial3D, tutorialSceneRects } from '../../three/entry';
-import { resolveRenderer } from '../../three/renderer';
+import { useRenderer } from '../../three/renderer';
+import { DialogCard, DialogScrim } from '../DialogScrim';
 import { COLORS } from '../colors';
+import { useDismissLayer } from '../useDismissLayer';
 import { HaloRing, PulseRing, SCRIM_ALPHA, SCRIM_RGB, SpotlightScrim } from './SpotlightScrim';
 import {
   type TargetRect,
@@ -50,12 +57,16 @@ import {
   MIN_STRIP_LINES,
   STACKED_HEADER_MAX_WIDTH,
   STRIP_BREATHING,
+  TIGHT_RELAXED_GAP,
+  TIGHT_RELAXED_PAD_V,
+  TIGHT_RELAX_SAVINGS,
   TIGHT_ROOM,
   bodyCap,
   chooseFrame,
   fitBody,
+  shouldTightRelaxPadding,
 } from './bodyCap';
-import { OVERLAY_ATTR, isChromeCandidate } from './chromeRects';
+import { IGNORE_ATTR, OVERLAY_ATTR, TARGET_ATTR, isChromeCandidate } from './chromeRects';
 import { focusFor } from './focus';
 import {
   CARD_MAX_WIDTH,
@@ -72,12 +83,14 @@ import {
   featherFor,
   haloFor,
   noSideSlot,
-  placeCaption,
+  placeMeasured,
   safeInset,
   sideDockRoom,
   slotRoom,
   trimStraddlers,
+  untrimmedCardHeight,
 } from './placement';
+import { type TutorialSessionRef, nextTutorialSessionId } from './session';
 import type { Lesson, LessonStep } from './types';
 import { useChromeRects } from './useChromeRects';
 import { useReducedMotion } from './useReducedMotion';
@@ -89,8 +102,16 @@ import { useTutorialController } from './useTutorialController';
 const CARD_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
 const noopSubscribe = () => () => {};
+const EMPTY_SOFT_KEEP_OUTS: readonly {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}[] = [];
 const getRiverInterior = () => tutorialSceneRects?.getRiverInterior() ?? null;
+const getSoftKeepOuts = () => tutorialSceneRects?.getSoftKeepOuts() ?? EMPTY_SOFT_KEEP_OUTS;
 const getNull = () => null;
+const getEmptySoft = () => EMPTY_SOFT_KEEP_OUTS;
 
 /**
  * Web card entrance: a short fade as a compiled CSS keyframe class
@@ -153,27 +174,56 @@ const webEntrance =
  * After a lesson's last step the overlay flips to `<CompletionPrompt>`
  * (drained by `useTutorial.justCompleted`).
  */
+class Tutorial3DErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean }> {
+  override state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  override componentDidCatch(error: Error, info: ErrorInfo): void {
+    console.warn('Tutorial3D failed; continuing with 2D overlay:', error, info.componentStack);
+  }
+
+  override render(): ReactNode {
+    if (this.state.hasError) return null;
+    return this.props.children;
+  }
+}
+
 export function TutorialOverlay() {
   // Drive the controller while the overlay is mounted. Its effect is
   // gated on `active`, so this is a no-op between lessons.
   useTutorialController();
+  const pathname = usePathname();
+  const rawActive = useTutorial((s) => s.active);
   const active = useActiveTutorialStep();
   const justCompleted = useTutorial((s) => s.justCompleted);
 
-  // The 3D table eases its camera in as the lesson opens; hold the
-  // lesson's first card (and the scrim) until the rig has come to rest so
-  // the opening coach-mark never sits over a table caught mid-dolly.
-  const is3d = resolveRenderer(useGame((s) => s.settings.renderer)) === '3d';
-  const sceneSettled = useCameraSettled(
-    active ? active.lesson.id : null,
-    is3d && (active?.stepIndex ?? 0) === 0,
-  );
+  const sessionRef = useRef<TutorialSessionRef>({ prev: null, id: 0 });
+  const sessionId = nextTutorialSessionId(sessionRef.current, rawActive);
+  const sessionKey = active ? `${active.lesson.id}#${sessionId}` : null;
 
-  if (!active && justCompleted) return <CompletionPrompt lessonId={justCompleted} />;
+  // The 3D table eases its camera in as the lesson opens (and resets on
+  // restart); hold the lesson's first card (and the scrim) until the rig
+  // has come to rest so the opening coach-mark never sits over a table
+  // caught mid-dolly or mid-restart.
+  const is3d = useRenderer() === '3d';
+  const sceneSettled = useCameraSettled(sessionKey, is3d && (active?.stepIndex ?? 0) === 0);
+
+  // Tutorials live on `/match`; navigating away via browser/Android Back or
+  // deep link must never drop a tap-blocking scrim over `/calculator`,
+  // `/puzzle`, or `/`. Keep the internal `_stub` smoke-test lesson exempt so
+  // `tutorial-framework.spec.ts` can exercise centered captions on `/`.
+  if (pathname !== '/match' && active?.lesson.id !== '_stub') return null;
+
+  const finished = justCompleted === null ? undefined : LESSONS[justCompleted];
+  if (!active && finished) return <CompletionPrompt lesson={finished} />;
   if (!active) return null;
   if (!sceneSettled) return null;
   return (
     <ActiveStep
+      key={sessionKey}
       lesson={active.lesson}
       step={active.step}
       stepIndex={active.stepIndex}
@@ -192,18 +242,25 @@ const CLASSIC_HAND_LIFT = 8;
 
 /** Quiet the rig must hold before its motion counts as over. */
 const CAMERA_QUIET_MS = 160;
-/** Longest the first card waits for the rig — a stuck camera never hides a lesson. */
-const CAMERA_WAIT_MAX_MS = 3500;
+/** Longest the first card waits for the 3D table chunk + camera rig to settle. */
+const CAMERA_WAIT_MAX_MS = 10_000;
 /** Grace for a rig that has not stepped yet: the shell can retarget the
  *  camera a beat after mount (inset / size settle), so an idle rig at
  *  mount is not yet proof it will stay put. */
 const CAMERA_FIRST_TICK_GRACE_MS = 240;
 
 /**
- * True once the 3D camera rig has been at rest for `CAMERA_QUIET_MS`
- * (or `CAMERA_WAIT_MAX_MS` has elapsed) since `lessonId` changed. Opens
+ * True once the 3D table has mounted and published its river interior
+ * AND its camera rig has been at rest for `CAMERA_QUIET_MS` (or
+ * `CAMERA_WAIT_MAX_MS` has elapsed) since `lessonId` changed. Opens
  * once per lesson and stays open; always true when `enabled` is false
  * (classic renderer, later steps) or no scene publishes camera motion.
+ *
+ * Waiting for `getRiverInterior() !== null` is essential when the 3D
+ * table loads lazily via `React.lazy`: the menu backdrop may already
+ * have bumped `cameraMotion.ticks > 0`, so without checking that the
+ * table itself has published its interior, the first coach card would
+ * reveal before the table mounted and before soft keep-outs exist.
  */
 function useCameraSettled(lessonId: string | null, enabled: boolean): boolean {
   const rects = tutorialSceneRects;
@@ -211,6 +268,7 @@ function useCameraSettled(lessonId: string | null, enabled: boolean): boolean {
   useEffect(() => {
     if (!enabled || !rects || lessonId === null || openFor === lessonId) return;
     const startedAt = performance.now();
+    let riverSeenAt: number | null = rects.getRiverInterior() !== null ? startedAt : null;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let done = false;
     const open = () => {
@@ -221,24 +279,33 @@ function useCameraSettled(lessonId: string | null, enabled: boolean): boolean {
     const check = () => {
       if (done) return;
       const now = performance.now();
-      const m = rects.getCameraMotion();
       if (now - startedAt >= CAMERA_WAIT_MAX_MS) return open();
       if (timer !== null) clearTimeout(timer);
+      // Wait for TableScene to mount and publish its river interior
+      // (keep-out + settled first frame) before revealing the card.
+      if (rects.getRiverInterior() === null) {
+        timer = setTimeout(check, CAMERA_QUIET_MS);
+        return;
+      }
+      if (riverSeenAt === null) riverSeenAt = now;
+      const m = rects.getCameraMotion();
       if (m.live) {
         timer = setTimeout(check, CAMERA_QUIET_MS);
         return;
       }
-      const quietSince = m.ticks === 0 ? startedAt : Math.max(m.lastLiveAt, startedAt);
+      const quietSince = m.ticks === 0 ? riverSeenAt : Math.max(m.lastLiveAt, riverSeenAt);
       const need = m.ticks === 0 ? CAMERA_FIRST_TICK_GRACE_MS : CAMERA_QUIET_MS;
       const wait = need - (now - quietSince);
       if (wait <= 0) return open();
       timer = setTimeout(check, wait);
     };
-    const unsub = rects.subscribeCamera(check);
+    const unsubCam = rects.subscribeCamera(check);
+    const unsubRiver = rects.subscribe(check);
     check();
     return () => {
       done = true;
-      unsub();
+      unsubCam();
+      unsubRiver();
       if (timer !== null) clearTimeout(timer);
     };
   }, [enabled, rects, lessonId, openFor]);
@@ -305,13 +372,22 @@ const BODY_FONT = Platform.select({
 });
 
 function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
-  const dismiss = useTutorial((s) => s.dismiss);
   const advance = useTutorial((s) => s.advance);
+  const missed = useTutorial((s) => s.active?.missed);
   const transport = useTransport();
+  // Escape (web) / hardware Back (Android) skips the active lesson cleanly,
+  // matching the "Skip lesson" action and `<CompletionPrompt>`.
+  useDismissLayer(true, transport.playOnAfterLesson);
   const window = useWindowDimensions();
   const reducedMotion = useReducedMotion();
   const registry = useTargetRegistry();
   const stepKey = `${lesson.id}:${step.id}:${stepIndex}`;
+  const wrongDiscard = useTutorial((s) => s.wrongDiscard);
+  const { t } = useI18n();
+  const tm = useTutorialMessages();
+  const read = useLessonText();
+  const title = read(step.caption.title);
+  const body = read((wrongDiscard && step.onlyDiscard?.otherwise) || step.caption.body);
   const targetId = step.targetId ?? null;
 
   const rootRef = useRef<View | null>(null);
@@ -364,16 +440,33 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
     getRiverInterior,
     getNull,
   );
+  const sceneSoftKeepOutsRaw = useSyncExternalStore(
+    tutorialSceneRects?.subscribeSoftKeepOuts ?? noopSubscribe,
+    getSoftKeepOuts,
+    getEmptySoft,
+  );
+  const overlayOrigin =
+    riverInterior || sceneSoftKeepOutsRaw.length > 0 ? originNode()?.getBoundingClientRect() : null;
   let riverBlock: HaloRect | null = null;
   if (riverInterior) {
-    const o = originNode()?.getBoundingClientRect();
     riverBlock = {
-      left: riverInterior.left - (o?.left ?? 0),
-      top: riverInterior.top - (o?.top ?? 0),
+      left: riverInterior.left - (overlayOrigin?.left ?? 0),
+      top: riverInterior.top - (overlayOrigin?.top ?? 0),
       width: riverInterior.right - riverInterior.left,
       height: riverInterior.bottom - riverInterior.top,
     };
   }
+  const sceneSoftBlocks: HaloRect[] =
+    window.width >= 960 && sceneSoftKeepOutsRaw.length > 0
+      ? sceneSoftKeepOutsRaw
+          .map((b) => ({
+            left: b.left - (overlayOrigin?.left ?? 0),
+            top: b.top - (overlayOrigin?.top ?? 0),
+            width: b.right - b.left,
+            height: b.bottom - b.top,
+          }))
+          .filter((b) => b.width > 0 && b.height > 0)
+      : [];
   // A step that asks the player to watch the other seats (the river
   // filling, the wall running out) keeps its card off their badges
   // outright — their turn state is the point; any other card keeps off
@@ -402,7 +495,7 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
   // The card frame (regular / dense, see `bodyCap.chooseFrame`) is part
   // of the key too: its chrome differs by ~30 px, so a regular
   // measurement must never size a dense body.
-  const frameKey = `${stepKey}|${window.width}x${window.height}`;
+  const frameKey = `${stepKey}${wrongDiscard ? '|wrong' : ''}|${window.width}x${window.height}`;
   const [frameState, setFrameState] = useState<{
     key: string;
     frame: CardFrame;
@@ -516,15 +609,24 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
     key: string;
     card: number | null;
     strip: number | null;
+    /** The card's width (whole px) when `card` was taken. */
+    width: number;
+    /** The card's last height at each width it has had. */
+    cardAt: Readonly<Record<number, number>>;
   } | null>(null);
   const cardHeight = measured?.key === measureKey ? measured.card : null;
   const stripHeight = measured?.key === measureKey ? measured.strip : null;
   const recordMeasure = useCallback(
-    (mode: 'card' | 'strip', height: number) => {
+    (mode: 'card' | 'strip', height: number, width: number) => {
       setMeasured((prev) => {
-        const base = prev?.key === measureKey ? prev : { key: measureKey, card: null, strip: null };
-        if (base[mode] === height) return base;
-        return { ...base, [mode]: height };
+        const base =
+          prev?.key === measureKey
+            ? prev
+            : { key: measureKey, card: null, strip: null, width: 0, cardAt: {} };
+        if (mode === 'strip') return base.strip === height ? base : { ...base, strip: height };
+        const at = Math.round(width);
+        if (base.card === height && base.width === at) return base;
+        return { ...base, card: height, width: at, cardAt: { ...base.cardAt, [at]: height } };
       });
     },
     [measureKey],
@@ -536,6 +638,47 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
   const stripRef = useRef<View | null>(null);
   /** Layout the card is currently rendered in (read by the measurers). */
   const modeRef = useRef<'card' | 'strip'>('card');
+
+  // Web Tab focus containment: keep keyboard traversal inside the tutorial
+  // card and the active spotlight target so Tab cannot escape into dimmed
+  // background controls behind the scrim. Yields whenever a modal dialog
+  // (`[aria-modal="true"]`, e.g. ScoringBreakdownModal) is open above us.
+  const focusBandRef = useRef<HaloRect | null>(null);
+  focusBandRef.current = focused ? toHalo(liveRect) : null;
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    const win = globalThis.window;
+    if (!win?.addEventListener) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab' || e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
+      if (document.querySelector('[aria-modal="true"]') !== null) return;
+      const cardNode = cardRef.current as unknown as HTMLElement | null;
+      const rootEl = rootRef.current as unknown as {
+        getBoundingClientRect?: () => DOMRect;
+      } | null;
+      const origin = rootEl?.getBoundingClientRect?.();
+      const allowed = collectTutorialFocusables(
+        document,
+        cardNode,
+        targetId,
+        focusBandRef.current,
+        origin ? { x: origin.left, y: origin.top } : { x: 0, y: 0 },
+      );
+      e.preventDefault();
+      if (allowed.length === 0) return;
+      const current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      const idx = current ? allowed.indexOf(current) : -1;
+      const next =
+        idx === -1
+          ? e.shiftKey
+            ? allowed[allowed.length - 1]
+            : allowed[0]
+          : allowed[(idx + (e.shiftKey ? -1 : 1) + allowed.length) % allowed.length];
+      next?.focus();
+    };
+    win.addEventListener('keydown', onKeyDown, true);
+    return () => win.removeEventListener('keydown', onKeyDown, true);
+  }, [targetId]);
   // Body (ScrollView) height, same keying — `cardHeight - bodyHeight` is
   // the card's real chrome, which sizes the body cap below.
   const [bodyMeasured, setBodyMeasured] = useState<{ key: string; height: number } | null>(null);
@@ -550,6 +693,9 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
   /** The card's measured chrome (everything but the body) per step +
    *  viewport + frame (see below). */
   const chromeRef = useRef<{ key: string; chrome: number }>({ key: '', chrome: 0 });
+  /** The same at the card's present width: a card that moves to a narrower
+   *  spot wraps its title and stacks its buttons. */
+  const chromeAtWidthRef = useRef<{ key: string; chrome: number }>({ key: '', chrome: 0 });
   /** Same for the strip layout, whose chrome is its own (title row,
    *  step label, frame) — a card's chrome must never size a strip body. */
   const stripChromeRef = useRef<{ key: string; chrome: number }>({ key: '', chrome: 0 });
@@ -563,10 +709,11 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
     if (Platform.OS !== 'web') return;
     if ((modeRef.current === 'strip' ? stripHeight : cardHeight) !== null) return;
     const node = (modeRef.current === 'strip' ? stripRef.current : cardRef.current) as unknown as {
-      getBoundingClientRect?: () => { height: number };
+      getBoundingClientRect?: () => { height: number; width: number };
     } | null;
-    const h = node?.getBoundingClientRect?.().height ?? 0;
-    if (h > 0) recordMeasure(modeRef.current, h + (modeRef.current === 'strip' ? STRIP_FRAME : 0));
+    const { height: h, width: w } = node?.getBoundingClientRect?.() ?? { height: 0, width: 0 };
+    if (h > 0)
+      recordMeasure(modeRef.current, h + (modeRef.current === 'strip' ? STRIP_FRAME : 0), w);
   }, [cardHeight, stripHeight, recordMeasure]);
 
   // …and the ones it keeps off when it can, most important first: the
@@ -581,6 +728,9 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
   const settledTarget = targetId === null || cardHalo !== null;
   if (targetId === null && riverBlock && !panelRect) cardKeepOutSoft.push([riverBlock]);
   if (!watchesOthers && settledTarget && badgeRects.length > 0) cardKeepOutSoft.push(badgeRects);
+  if (settledTarget && !panelRect && sceneSoftBlocks.length > 0) {
+    cardKeepOutSoft.push(sceneSoftBlocks);
+  }
   // Real chrome (everything but the body), taken once per step from the
   // first pair of measurements — before any cap has moved the body, so
   // the two agree. Later pairs can be a render apart (the body reports
@@ -588,13 +738,13 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
   // by exactly the amount the body just shrank. `modeRef` still holds
   // the layout those measurements came from; a strip's chrome must never
   // size a card's body.
-  if (
-    cardHeight !== null &&
-    bodyHeight !== null &&
-    modeRef.current === 'card' &&
-    chromeRef.current.key !== measureKey
-  )
-    chromeRef.current = { key: measureKey, chrome: cardHeight - bodyHeight };
+  if (cardHeight !== null && bodyHeight !== null && modeRef.current === 'card') {
+    const chrome = cardHeight - bodyHeight;
+    const widthKey = `${measureKey}|${measured?.width}`;
+    if (chromeRef.current.key !== measureKey) chromeRef.current = { key: measureKey, chrome };
+    if (chromeAtWidthRef.current.key !== widthKey)
+      chromeAtWidthRef.current = { key: widthKey, chrome };
+  }
   const chromeKnown = chromeRef.current.key === measureKey;
   if (
     stripHeight !== null &&
@@ -628,25 +778,40 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
       slotBodyCap = room - chromeRef.current.chrome;
     }
   }
-  const placedCardHeight =
-    cardHeight !== null && chromeKnown
-      ? Math.min(cardHeight, chromeRef.current.chrome + slotBodyCap)
-      : cardHeight;
-  const placement = placeCaption({
-    viewport: { width: window.width, height: window.height },
-    halo: cardHalo,
-    cardHeight: placedCardHeight,
-    stripHeight,
-    avoid: avoidForCard,
-    keepClear,
-    keepOut: cardKeepOut,
-    keepOutSoft: cardKeepOutSoft,
-  });
+  const capped = (height?: number) =>
+    chromeKnown && height !== undefined
+      ? Math.min(height, chromeRef.current.chrome + slotBodyCap)
+      : untrimmedCardHeight(cardHalo, window, height);
+  const placedCardHeight = capped(cardHeight ?? undefined);
+  const placement = placeMeasured(
+    {
+      viewport: { width: window.width, height: window.height },
+      halo: cardHalo,
+      cardHeight: placedCardHeight,
+      stripHeight,
+      avoid: avoidForCard,
+      keepClear,
+      keepOut: cardKeepOut,
+      keepOutSoft: cardKeepOutSoft,
+    },
+    (width) => {
+      const height = measured?.key === measureKey ? measured.cardAt[Math.round(width)] : undefined;
+      return height === undefined ? undefined : capped(height);
+    },
+  );
   const strip = placement.kind === 'strip';
   const narrowStrip = strip && placement.width < NARROW_STRIP_MAX_WIDTH;
   modeRef.current = strip ? 'strip' : 'card';
   const solid = placement.overlapsChrome;
   const glassBg = solid ? GLASS_BG_SOLID : GLASS_BG;
+  const isPortraitBottomStrip =
+    strip && window.height > window.width && placement.top > window.height * 0.5;
+  useEffect(() => {
+    useTutorial.getState().setBottomStripActive(isPortraitBottomStrip);
+    return () => {
+      useTutorial.getState().setBottomStripActive(false);
+    };
+  }, [isPortraitBottomStrip]);
 
   // Step transition: fade + 8 px slide once the new card is measured.
   // `ready` drops to false on every step change (the measurement is
@@ -686,7 +851,7 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
 
   const lessonIndex = LESSON_ORDER.indexOf(lesson.id);
   const lessonLabel =
-    lessonIndex >= 0 ? `Lesson ${lessonIndex + 1}/${LESSON_ORDER.length}` : 'Tutorial';
+    lessonIndex >= 0 ? tm.lessonOf(lessonIndex + 1, LESSON_ORDER.length) : t.tutorial;
   const compact = placement.width < 260;
   // Room the card really has, from geometry alone (never from the card's
   // own height or dock, so it follows the 3D camera easing in without
@@ -756,9 +921,21 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
       ? stripChromeRef.current.chrome
       : chromeEstimate
     : chromeKnown
-      ? chromeRef.current.chrome
+      ? chromeAtWidthRef.current.chrome
       : chromeEstimate;
   const lineHeight = strip ? STRIP_LINE_HEIGHT : compact ? 17 : 21;
+  // Tight landscape cards whose last line misses by <= 1 line height drop
+  // vertical padding/gap to fit the whole paragraph without a scroll cue.
+  const tightRelaxed =
+    !strip &&
+    shouldTightRelaxPadding({
+      tight,
+      room,
+      chrome: chromeKnown ? chromeNow : null,
+      contentHeight,
+      lineHeight,
+    });
+  const effectiveChrome = tightRelaxed ? chromeNow - TIGHT_RELAX_SAVINGS : chromeNow;
   // The body gets the room less the chrome (floored at three lines plus
   // the cue gutter); `ScrollBody` snaps it to whole lines once it knows
   // the text height, so a text that fits shows whole with no cue. A
@@ -769,7 +946,7 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
   const stripBreathing = placement.bandEndsAtRegion === false ? 0 : STRIP_BREATHING;
   const bodyMaxHeight = bodyCap(
     strip ? room - stripBreathing : room,
-    chromeNow,
+    effectiveChrome,
     lineHeight,
     strip ? MIN_STRIP_LINES : MIN_SCROLL_LINES,
   );
@@ -793,9 +970,27 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
   // rendered frames of the 3D shell still saw the tiles' hit targets in
   // flight and read a 30 px room.)
   const pageSettled = Platform.OS !== 'web' || (chromeScans >= 3 && handInPlace);
+  // Opening dice parks the hand on short phones; wait for placement to settle before reveal.
+  const placementSig = `${placement.kind}|${placement.top}|${placement.left}|${placement.width}|${placedCardHeight ?? 'null'}|${Math.round(room)}|${chosenFrame}`;
+  const [settledPlacement, setSettledPlacement] = useState<{ stepKey: string; sig: string } | null>(
+    null,
+  );
+  useEffect(() => {
+    if (Platform.OS !== 'web' || targetId !== 'dice-ceremony' || revealed) return;
+    const id = setTimeout(() => setSettledPlacement({ stepKey, sig: placementSig }), 140);
+    return () => clearTimeout(id);
+  }, [placementSig, stepKey, targetId, revealed]);
+  const placementAtRest =
+    Platform.OS !== 'web' ||
+    targetId !== 'dice-ceremony' ||
+    (settledPlacement?.stepKey === stepKey && settledPlacement.sig === placementSig);
+  const targetAtRest =
+    Platform.OS !== 'web' || targetId !== 'dice-ceremony' || sameTargetRect(cardRect, liveRect);
   const layoutSettled =
     measurementsSettled &&
     pageSettled &&
+    targetAtRest &&
+    placementAtRest &&
     chosenFrame === frame &&
     (handRect === null || handAtRest);
   useLayoutEffect(() => {
@@ -835,9 +1030,16 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
     };
   }, [revealed, stepKey]);
   useLayoutEffect(() => {
-    if (!revealed && waived === stepKey && measurementsSettled && pageSettled)
+    if (
+      !revealed &&
+      waived === stepKey &&
+      measurementsSettled &&
+      pageSettled &&
+      targetAtRest &&
+      placementAtRest
+    )
       setRevealedFor(stepKey);
-  }, [revealed, waived, stepKey, measurementsSettled, pageSettled]);
+  }, [revealed, waived, stepKey, measurementsSettled, pageSettled, targetAtRest, placementAtRest]);
   publishLayout({
     stepKey,
     placement,
@@ -868,8 +1070,11 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
       settled: layoutSettled,
     },
   });
-  const ctaLabel = step.ctaLabel ?? 'Got it';
-  const canRestart = stepIndex > 0 && lesson.id !== '_stub';
+  const restart = () => transport.joinSoloTutorial(lesson.id);
+  const cta = missed
+    ? { label: tm.restartLesson, onPress: restart }
+    : { label: stepIndex === lesson.steps.length - 1 ? tm.done : tm.gotIt, onPress: advance };
+  const canRestart = stepIndex > 0 && lesson.id !== '_stub' && !missed;
 
   const tapPanels: ReadonlyArray<Panel & { key: string }> = halo
     ? scrimAround(halo)
@@ -906,7 +1111,11 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
     >
       {/* World-space accent on the 3D table: the targeted tiles take the
           gold highlight while this step is active (no-op under classic). */}
-      {Tutorial3D ? <Tutorial3D /> : null}
+      {Tutorial3D ? (
+        <Tutorial3DErrorBoundary>
+          <Tutorial3D />
+        </Tutorial3DErrorBoundary>
+      ) : null}
       <SpotlightScrim
         width={overlaySize.w}
         height={overlaySize.h}
@@ -973,7 +1182,8 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
           testID="tutorial-card"
           pointerEvents="auto"
           onLayout={(e) => {
-            if (!strip) recordMeasure('card', e.nativeEvent.layout.height);
+            const { height, width } = e.nativeEvent.layout;
+            if (!strip) recordMeasure('card', height, width);
           }}
           style={[
             {
@@ -991,16 +1201,19 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
                     : dense
                       ? DENSE_CARD_PAD
                       : 18,
+              paddingVertical: tightRelaxed ? TIGHT_RELAXED_PAD_V : undefined,
               paddingHorizontal: strip ? 14 : undefined,
               gap: strip
                 ? STRIP_GAP
                 : compact
                   ? 6
-                  : tight
-                    ? TIGHT_CARD_GAP
-                    : dense
-                      ? DENSE_CARD_GAP
-                      : 10,
+                  : tightRelaxed
+                    ? TIGHT_RELAXED_GAP
+                    : tight
+                      ? TIGHT_CARD_GAP
+                      : dense
+                        ? DENSE_CARD_GAP
+                        : 10,
               boxShadow: '0 12px 40px rgba(0,0,0,0.35)',
               // A stretched strip covers the chrome beneath it whole; the
               // content sits centred in the extra height.
@@ -1014,15 +1227,17 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
             <View
               ref={stripRef}
               style={{ gap: STRIP_GAP }}
-              onLayout={(e) => recordMeasure('strip', e.nativeEvent.layout.height + STRIP_FRAME)}
+              onLayout={({ nativeEvent: { layout } }) =>
+                recordMeasure('strip', layout.height + STRIP_FRAME, layout.width)
+              }
             >
               <StripBody
                 narrow={narrowStrip}
                 lessonLabel={lessonLabel}
                 ids={lesson.steps.map((st) => st.id)}
                 index={stepIndex}
-                title={step.caption.title}
-                body={step.caption.body}
+                title={title}
+                body={body}
                 bodyMaxHeight={bodyMaxHeight}
                 onBodyLayout={(height) =>
                   setBodyMeasured((prev) =>
@@ -1038,29 +1253,25 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
                       : { key: contentKey, height },
                   )
                 }
-                cta={
-                  step.completedWhen ? null : (
-                    <PrimaryButton label={ctaLabel} onPress={advance} testID="tutorial-next" />
-                  )
-                }
+                cta={step.completedWhen ? null : <PrimaryButton {...cta} testID="tutorial-next" />}
                 skip={
                   <QuietButton
                     // The narrow strip's header row shares its width with
                     // the title: short labels (the accessible names stay
                     // whole) leave "Now watch the bots" room on a 360 px
                     // phone instead of "Now watch t…" (round-5 critic).
-                    label={narrowStrip ? 'Skip' : 'Skip lesson'}
-                    accessibilityLabel="Skip lesson"
-                    onPress={dismiss}
+                    label={narrowStrip ? tm.skip : tm.skipLesson}
+                    accessibilityLabel={tm.skipLesson}
+                    onPress={transport.playOnAfterLesson}
                     compact
                   />
                 }
                 restart={
                   canRestart ? (
                     <QuietButton
-                      label="Restart"
-                      accessibilityLabel="Restart lesson"
-                      onPress={() => transport.joinSoloTutorial(lesson.id)}
+                      label={tm.restart}
+                      accessibilityLabel={tm.restartLesson}
+                      onPress={restart}
                       compact
                     />
                   ) : null
@@ -1081,7 +1292,7 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
               )}
               <Text
                 accessibilityRole="header"
-                accessibilityLabel={`Tutorial step: ${step.caption.title}`}
+                accessibilityLabel={tm.stepTitle(title)}
                 style={{
                   fontSize: compact ? 15 : dense ? 18 : 20,
                   lineHeight: compact ? 19 : dense ? 22 : 26,
@@ -1091,10 +1302,10 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
                   fontFamily: TITLE_FONT,
                 }}
               >
-                {step.caption.title}
+                {title}
               </Text>
               <ScrollBody
-                text={step.caption.body}
+                text={body}
                 maxHeight={bodyMaxHeight}
                 fontSize={compact ? 12.5 : 14}
                 lineHeight={compact ? 17 : 21}
@@ -1131,22 +1342,21 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
                     flexShrink: 1,
                   }}
                 >
-                  <QuietButton label="Skip lesson" onPress={dismiss} compact={compact} />
+                  <QuietButton
+                    label={tm.skipLesson}
+                    onPress={transport.playOnAfterLesson}
+                    compact={compact}
+                  />
                   {canRestart ? (
                     <QuietButton
-                      label="Restart"
-                      accessibilityLabel="Restart lesson"
-                      onPress={() => transport.joinSoloTutorial(lesson.id)}
+                      label={tm.restart}
+                      accessibilityLabel={tm.restartLesson}
+                      onPress={restart}
                     />
                   ) : null}
                 </View>
                 {step.completedWhen ? null : (
-                  <PrimaryButton
-                    label={ctaLabel}
-                    onPress={advance}
-                    testID="tutorial-next"
-                    stretch={compact}
-                  />
+                  <PrimaryButton {...cta} testID="tutorial-next" stretch={compact} />
                 )}
               </View>
             </>
@@ -1155,6 +1365,17 @@ function ActiveStep({ lesson, step, stepIndex, classic }: ActiveStepProps) {
         {placement.notch !== null ? <Notch placement={placement} fill={glassBg} /> : null}
       </Animated.View>
     </View>
+  );
+}
+
+function sameTargetRect(a: TargetRect | null, b: TargetRect | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    Math.abs(a.x - b.x) < 0.5 &&
+    Math.abs(a.y - b.y) < 0.5 &&
+    Math.abs(a.w - b.w) < 0.5 &&
+    Math.abs(a.h - b.h) < 0.5
   );
 }
 
@@ -1213,6 +1434,94 @@ function publishLayout(snapshot: TutorialLayoutSnapshot): void {
 
 function toHalo(r: TargetRect | null): HaloRect | null {
   return r ? { left: r.x, top: r.y, width: r.w, height: r.h } : null;
+}
+
+const FOCUSABLE_SELECTOR = [
+  'a[href]',
+  'button:not([disabled])',
+  'input:not([disabled])',
+  'select:not([disabled])',
+  'textarea:not([disabled])',
+  '[tabindex]:not([tabindex="-1"])',
+].join(', ');
+
+function isElementFocusable(el: HTMLElement): boolean {
+  if (el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true') return false;
+  if (el.getAttribute('tabindex') === '-1') return false;
+  if (el.closest('[aria-hidden="true"], [hidden], [inert]') !== null) return false;
+  const checkVis = (el as { checkVisibility?: () => boolean }).checkVisibility;
+  if (typeof checkVis === 'function') {
+    if (!checkVis.call(el)) return false;
+  } else {
+    const view = el.ownerDocument.defaultView;
+    if (view) {
+      const cs = view.getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+    }
+  }
+  return true;
+}
+
+function rectsIntersect(a: HaloRect, b: HaloRect): boolean {
+  return (
+    a.left < b.left + b.width &&
+    a.left + a.width > b.left &&
+    a.top < b.top + b.height &&
+    a.top + a.height > b.top
+  );
+}
+
+/**
+ * Collect focusable controls allowed during an active tutorial step on web:
+ * controls inside the coach-mark card plus any focusable descendants of the
+ * currently spotlit `<TutorialTarget>` (clipped to `focusBand` when a step
+ * spotlights only part of the target).
+ */
+function collectTutorialFocusables(
+  doc: Document,
+  cardEl: HTMLElement | null,
+  targetId: string | null,
+  focusBand: HaloRect | null,
+  origin: { x: number; y: number },
+): HTMLElement[] {
+  const out: HTMLElement[] = [];
+  const seen = new Set<HTMLElement>();
+  const add = (el: HTMLElement) => {
+    if (seen.has(el) || !isElementFocusable(el)) return;
+    seen.add(el);
+    out.push(el);
+  };
+  if (cardEl) {
+    for (const el of Array.from(cardEl.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))) {
+      add(el);
+    }
+  }
+  if (targetId) {
+    const roots = Array.from(doc.querySelectorAll<HTMLElement>(`[${TARGET_ATTR}="${targetId}"]`));
+    for (const root of roots) {
+      if (root.closest(`[${OVERLAY_ATTR}], [${IGNORE_ATTR}]`) !== null) continue;
+      const candidates = root.matches(FOCUSABLE_SELECTOR)
+        ? [root, ...Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))]
+        : Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+      for (const el of candidates) {
+        if (el.closest(`[${OVERLAY_ATTR}], [${IGNORE_ATTR}]`) !== null) continue;
+        if (focusBand) {
+          const b = el.getBoundingClientRect();
+          if (b.width > 0 && b.height > 0) {
+            const rect: HaloRect = {
+              left: b.left - origin.x,
+              top: b.top - origin.y,
+              width: b.width,
+              height: b.height,
+            };
+            if (!rectsIntersect(rect, focusBand)) continue;
+          }
+        }
+        add(el);
+      }
+    }
+  }
+  return out;
 }
 
 /** Tag the overlay root on web so the chrome scan skips its own DOM. */
@@ -1308,6 +1617,7 @@ function ScrollBody({
         }}
       >
         <Text
+          accessibilityLiveRegion="polite"
           style={{
             fontSize,
             lineHeight,
@@ -1383,10 +1693,11 @@ function StripBody({
   skip: ReactNode;
   restart: ReactNode;
 }) {
+  const tm = useTutorialMessages();
   const titleText = (
     <Text
       accessibilityRole="header"
-      accessibilityLabel={`Tutorial step: ${title}`}
+      accessibilityLabel={tm.stepTitle(title)}
       // Narrow: a step down in size and a second line as the last
       // resort, so the title is read whole beside the buttons.
       numberOfLines={narrow ? 2 : 1}
@@ -1408,10 +1719,10 @@ function StripBody({
       <Text
         testID="tutorial-step-label"
         numberOfLines={1}
-        accessibilityLabel={`Step ${index + 1} of ${ids.length}`}
+        accessibilityLabel={tm.stepOf(index + 1, ids.length)}
         style={[MICRO_LABEL, { color: TEXT_SECONDARY }]}
       >
-        {`Step ${index + 1} of ${ids.length}`}
+        {tm.stepOf(index + 1, ids.length)}
       </Text>
     ) : null;
   const buttons = (
@@ -1520,6 +1831,7 @@ function CardHeader({
    *  already carries the count — the row the dots took goes to the body. */
   dots?: boolean;
 }) {
+  const tm = useTutorialMessages();
   const count = ids.length;
   const lesson = (
     <Text numberOfLines={1} style={[MICRO_LABEL, { color: COLORS.gold }]}>
@@ -1531,10 +1843,10 @@ function CardHeader({
     <Text
       testID="tutorial-step-label"
       numberOfLines={1}
-      accessibilityLabel={`Step ${index + 1} of ${count}`}
+      accessibilityLabel={tm.stepOf(index + 1, count)}
       style={[MICRO_LABEL, { color: TEXT_SECONDARY }]}
     >
-      {compact ? `Step ${index + 1}/${count}` : `Step ${index + 1} of ${count}`}
+      {compact ? tm.stepOfShort(index + 1, count) : tm.stepOf(index + 1, count)}
     </Text>
   );
   if (!stacked) {
@@ -1791,16 +2103,19 @@ function scrimAround(halo: HaloRect): Array<Panel & { key: string }> {
  * step gate because `advance()` already cleared the step when the
  * lesson finished.
  */
-function CompletionPrompt({ lessonId }: { lessonId: string }) {
+function CompletionPrompt({ lesson }: { lesson: Lesson }) {
   const router = useRouter();
   const transport = useTransport();
   const dismissCompletion = useTutorial((s) => s.dismissCompletion);
   const tutorialsCompleted = useGame((s) => s.settings.tutorialsCompleted);
   const window = useWindowDimensions();
   const reducedMotion = useReducedMotion();
-  const lesson = LESSONS[lessonId];
+  const tm = useTutorialMessages();
+  const read = useLessonText();
   const next = nextLesson(tutorialsCompleted);
+  const nextTitle = next && read(next.title);
   const done = LESSON_ORDER.filter((id) => tutorialsCompleted.includes(id)).length;
+  const onRequestClose = useDismissLayer(true, transport.playOnAfterLesson);
 
   const opacity = useRef(new Animated.Value(0)).current;
   const slide = useRef(new Animated.Value(8)).current;
@@ -1825,123 +2140,131 @@ function CompletionPrompt({ lessonId }: { lessonId: string }) {
   const onLeaveToLobby = () => {
     dismissCompletion();
     transport.leave();
-    router.replace('/');
+    router.dismissTo('/');
   };
 
   return (
-    <View
-      style={{
-        position: 'absolute',
-        left: 0,
-        top: 0,
-        right: 0,
-        bottom: 0,
-        zIndex: 1000,
-        backgroundColor: `rgba(${SCRIM_RGB},${SCRIM_ALPHA})`,
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 20,
-      }}
+    <RNModal
+      aria-label={tm.niceWork}
+      visible
+      transparent
+      animationType="none"
+      onRequestClose={onRequestClose}
+      statusBarTranslucent
+      navigationBarTranslucent
     >
-      <Animated.View
-        style={[
-          {
-            width: Math.min(440, window.width - 40),
-            backgroundColor: GLASS_BG,
-            borderRadius: 16,
-            borderWidth: 1,
-            borderColor: GLASS_BORDER,
-            padding: 22,
-            gap: 12,
-            boxShadow: '0 12px 40px rgba(0,0,0,0.35)',
+      <DialogScrim
+        onPress={transport.playOnAfterLesson}
+        style={{
+          flex: 1,
+          backgroundColor: `rgba(${SCRIM_RGB},${SCRIM_ALPHA})`,
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: 20,
+        }}
+      >
+        <Animated.View
+          accessibilityViewIsModal
+          style={{
             opacity,
             transform: [{ translateY: slide }],
-          },
-          webOnly({ backdropFilter: `blur(${GLASS_BLUR_PX}px) saturate(140%)` }),
-        ]}
-      >
-        <Text
-          style={{
-            fontSize: 11,
-            fontWeight: '700',
-            letterSpacing: 2,
-            textTransform: 'uppercase',
-            color: COLORS.gold,
-            fontFamily: BODY_FONT,
           }}
         >
-          {`Curriculum · ${done}/${LESSON_ORDER.length} done`}
-        </Text>
-        <Text
-          accessibilityRole="header"
-          style={{
-            fontSize: 24,
-            lineHeight: 30,
-            fontWeight: '800',
-            letterSpacing: -0.4,
-            color: TEXT_PRIMARY,
-            fontFamily: TITLE_FONT,
-          }}
-        >
-          Nice work!
-        </Text>
-        <Text
-          style={{
-            fontSize: 14,
-            lineHeight: 21,
-            color: 'rgba(255,255,255,0.78)',
-            fontFamily: BODY_FONT,
-          }}
-        >
-          {next
-            ? `You finished "${lesson?.title ?? 'the lesson'}". Want to keep going with the next lesson, or keep playing this hand?`
-            : `That's every lesson done. Keep playing this hand, or head back to the lobby for a real match.`}
-        </Text>
-        <View style={{ gap: 8, marginTop: 4 }}>
-          {next ? (
-            <PrimaryButton
-              label={`Next lesson: ${next.title}`}
-              accessibilityLabel={`Start next lesson: ${next.title}`}
-              onPress={onNextLesson}
-              stretch
-            />
-          ) : null}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Continue playing"
-            onPress={dismissCompletion}
-            style={(s: HoverState) => ({
-              minHeight: 44,
-              paddingHorizontal: 18,
-              borderRadius: 12,
-              alignItems: 'center',
-              justifyContent: 'center',
+          <DialogCard
+            style={{
+              width: Math.min(440, window.width - 40),
+              backgroundColor: GLASS_BG,
+              borderRadius: 16,
               borderWidth: 1,
-              borderColor: 'rgba(216,168,90,0.45)',
-              backgroundColor: s.pressed
-                ? 'rgba(255,255,255,0.12)'
-                : s.hovered
-                  ? 'rgba(255,255,255,0.08)'
-                  : 'rgba(255,255,255,0.05)',
-            })}
+              borderColor: GLASS_BORDER,
+              padding: 22,
+              gap: 12,
+              boxShadow: '0 12px 40px rgba(0,0,0,0.35)',
+              ...webOnly({ backdropFilter: `blur(${GLASS_BLUR_PX}px) saturate(140%)` }),
+            }}
           >
             <Text
               style={{
-                fontSize: 14,
-                fontWeight: '800',
-                color: TEXT_PRIMARY,
+                fontSize: 11,
+                fontWeight: '700',
+                letterSpacing: 2,
+                textTransform: 'uppercase',
+                color: COLORS.gold,
                 fontFamily: BODY_FONT,
               }}
             >
-              Continue playing
+              {tm.curriculumDone(done, LESSON_ORDER.length)}
             </Text>
-          </Pressable>
-          <View style={{ alignItems: 'center' }}>
-            <QuietButton label="Back to lobby" onPress={onLeaveToLobby} />
-          </View>
-        </View>
-      </Animated.View>
-    </View>
+            <Text
+              accessibilityRole="header"
+              style={{
+                fontSize: 24,
+                lineHeight: 30,
+                fontWeight: '800',
+                letterSpacing: -0.4,
+                color: TEXT_PRIMARY,
+                fontFamily: TITLE_FONT,
+              }}
+            >
+              {tm.niceWork}
+            </Text>
+            <Text
+              style={{
+                fontSize: 14,
+                lineHeight: 21,
+                color: 'rgba(255,255,255,0.78)',
+                fontFamily: BODY_FONT,
+              }}
+            >
+              {next ? tm.finished(read(lesson.title)) : tm.finishedAll}
+            </Text>
+            <View style={{ gap: 8, marginTop: 4 }}>
+              {nextTitle ? (
+                <PrimaryButton
+                  label={tm.nextLesson(nextTitle)}
+                  accessibilityLabel={tm.startNextLesson(nextTitle)}
+                  onPress={onNextLesson}
+                  stretch
+                />
+              ) : null}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={tm.continuePlaying}
+                onPress={transport.playOnAfterLesson}
+                style={(s: HoverState) => ({
+                  minHeight: 44,
+                  paddingHorizontal: 18,
+                  borderRadius: 12,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  borderWidth: 1,
+                  borderColor: 'rgba(216,168,90,0.45)',
+                  backgroundColor: s.pressed
+                    ? 'rgba(255,255,255,0.12)'
+                    : s.hovered
+                      ? 'rgba(255,255,255,0.08)'
+                      : 'rgba(255,255,255,0.05)',
+                })}
+              >
+                <Text
+                  style={{
+                    fontSize: 14,
+                    fontWeight: '800',
+                    color: TEXT_PRIMARY,
+                    fontFamily: BODY_FONT,
+                  }}
+                >
+                  {tm.continuePlaying}
+                </Text>
+              </Pressable>
+              <View style={{ alignItems: 'center' }}>
+                <QuietButton label={tm.backToLobby} onPress={onLeaveToLobby} />
+              </View>
+            </View>
+          </DialogCard>
+        </Animated.View>
+      </DialogScrim>
+    </RNModal>
   );
 }
 

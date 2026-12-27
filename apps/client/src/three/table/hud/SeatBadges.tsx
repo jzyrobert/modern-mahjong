@@ -1,5 +1,6 @@
 import type { Seat, Wind } from '@mahjong/game-logic';
 import type { CSSProperties } from 'react';
+import { useI18n } from '../../../i18n';
 import { type LobbyState, nameForSeat } from '../../../state/game';
 import { oppIdentity } from '../../../ui/match/oppIdentity';
 import { type Position, SEAT_COLOR } from '../../../ui/match/seatColor';
@@ -69,18 +70,19 @@ export function SeatBadge({
   glyphOnly = false,
   style,
 }: SeatBadgeProps) {
-  const { name, botLabel } = oppIdentity(lobby, model.seat);
-  const fullName = model.isYou ? nameForSeat(lobby, model.seat) : name;
+  const { m } = useI18n();
+  const { name, botLabel } = oppIdentity(lobby, model.seat, m);
+  const fullName = model.isYou ? nameForSeat(lobby, model.seat, m.seat) : name;
   const initials = computeInitials(fullName);
   const displayName = shortName ? (fullName.split(/\s+/)[0] ?? fullName) : fullName;
   const colour = SEAT_COLOR[model.position];
   const cue = !model.isActive && model.aboutToDraw;
   const sub =
     cue && model.drawCountdown !== null
-      ? `drawing in ${model.drawCountdown}s`
+      ? m.drawingIn(model.drawCountdown)
       : model.isActive && model.turnCountdown !== null
-        ? `${model.turnCountdown}s left`
-        : `${model.score} pt`;
+        ? m.shortSecondsLeft(model.turnCountdown)
+        : m.points(model.score);
   return (
     <div
       className="mj-hud-fade"
@@ -88,7 +90,7 @@ export function SeatBadge({
       // state is what a "watch the bots" step points at); the user's own
       // badge is ordinary chrome a card may cover whole.
       data-seat-badge={model.isYou ? 'you' : 'opponent'}
-      aria-label={`${fullName}, ${model.seatWind} seat, ${model.score} points${model.isDealer ? ', dealer' : ''}${model.isActive ? ', active turn' : ''}`}
+      aria-label={m.seatBadge({ ...model, wind: model.seatWind, name: fullName })}
       style={glassStyle({
         position: 'relative',
         display: 'inline-flex',
@@ -97,7 +99,7 @@ export function SeatBadge({
         padding: glyphOnly
           ? 3
           : dense
-            ? '4px 9px 4px 4px'
+            ? '2px 9px 2px 4px'
             : compact
               ? '5px 10px 5px 5px'
               : '6px 12px 6px 6px',
@@ -105,30 +107,16 @@ export function SeatBadge({
         minWidth: 0,
         maxWidth: fluid ? '100%' : dense ? (model.isDealer ? 150 : 132) : undefined,
         border: model.isActive
-          ? '1px solid rgba(216,168,90,0.95)'
+          ? '1px solid #D8A85A'
           : cue
-            ? '1px solid rgba(216,168,90,0.55)'
+            ? '1px solid rgba(216,168,90,0.48)'
             : GLASS.border,
-        boxShadow: model.isActive
-          ? '0 0 0 3px rgba(216,168,90,0.22), 0 12px 32px rgba(0,0,0,0.35)'
-          : GLASS.shadow,
+        boxShadow: GLASS.shadow,
         transition: 'border-color 240ms ease-out, box-shadow 240ms ease-out',
         pointerEvents: 'none',
         ...style,
       })}
     >
-      {model.isActive ? (
-        <span
-          className="mj-pulse"
-          style={{
-            position: 'absolute',
-            inset: -4,
-            borderRadius: 999,
-            border: '2px solid rgba(216,168,90,0.75)',
-            pointerEvents: 'none',
-          }}
-        />
-      ) : null}
       <span
         style={{
           position: 'relative',
@@ -136,14 +124,16 @@ export function SeatBadge({
           height: dense ? 24 : compact ? 26 : 30,
           borderRadius: 999,
           background: colour,
+          filter: 'saturate(0.68)',
           color: 'white',
-          fontWeight: 800,
-          fontSize: compact ? 10 : 12,
+          fontFamily: glyphOnly ? GLASS.serif : GLASS.font,
+          fontWeight: 700,
+          fontSize: compact ? 11 : 12,
           display: 'inline-flex',
           alignItems: 'center',
           justifyContent: 'center',
           flexShrink: 0,
-          boxShadow: 'inset 0 -2px 0 rgba(0,0,0,0.18)',
+          boxShadow: 'inset 0 -1px 0 rgba(0,0,0,0.2)',
         }}
       >
         {glyphOnly ? WIND_GLYPH[model.seatWind] : initials}
@@ -153,7 +143,7 @@ export function SeatBadge({
           style={{
             display: 'flex',
             flexDirection: 'column',
-            lineHeight: 1.15,
+            lineHeight: dense ? 1.08 : 1.15,
             minWidth: 0,
             flex: fluid ? '1 1 auto' : undefined,
           }}
@@ -161,8 +151,9 @@ export function SeatBadge({
           <span style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
             <span
               style={{
-                fontWeight: 800,
-                fontSize: compact ? 11 : 12,
+                fontFamily: GLASS.font,
+                fontWeight: 600,
+                fontSize: dense ? 12 : compact ? 12.5 : 13.5,
                 color: GLASS.text,
                 maxWidth: fluid ? undefined : dense ? 56 : compact ? 96 : 110,
                 minWidth: 0,
@@ -177,8 +168,9 @@ export function SeatBadge({
             <span
               style={{
                 fontFamily: GLASS.serif,
-                fontSize: compact ? 11 : 13,
+                fontSize: compact ? 12 : 14,
                 fontWeight: 700,
+                ...(dense ? { lineHeight: 1 } : {}),
                 color: model.isDealer ? '#f0a08e' : GLASS.gold,
                 flexShrink: 0,
               }}
@@ -190,7 +182,7 @@ export function SeatBadge({
               // size down, at the end of the name line — a dot on the
               // avatar read as a rendering glitch at this size.
               <span
-                aria-label="Dealer"
+                aria-label={m.dealer}
                 style={{
                   flexShrink: 0,
                   padding: '1px 4px',
@@ -209,7 +201,13 @@ export function SeatBadge({
             ) : null}
             {botLabel && !compact ? (
               <span
-                style={{ fontSize: 9, fontWeight: 700, color: GLASS.text2, letterSpacing: 0.4 }}
+                style={{
+                  fontFamily: GLASS.font,
+                  fontSize: 11,
+                  fontWeight: 600,
+                  color: GLASS.text2,
+                  letterSpacing: 0.2,
+                }}
               >
                 {botLabel}
               </span>
@@ -217,11 +215,14 @@ export function SeatBadge({
           </span>
           <span
             style={{
-              fontSize: compact ? 9.5 : 10,
-              fontWeight: 700,
-              letterSpacing: 0.6,
+              fontFamily: GLASS.font,
+              fontSize: compact ? 11 : 12,
+              fontWeight: 600,
+              letterSpacing: 0.2,
               color:
-                cue || (model.isActive && model.turnCountdown !== null) ? GLASS.gold : GLASS.text2,
+                cue || (model.isActive && model.turnCountdown !== null)
+                  ? GLASS.gold
+                  : 'rgba(244,238,225,0.78)',
               whiteSpace: 'nowrap',
             }}
           >
@@ -231,7 +232,7 @@ export function SeatBadge({
       )}
       {model.isDealer && !dense && !glyphOnly ? (
         <span
-          aria-label="Dealer"
+          aria-label={m.dealer}
           style={{
             marginLeft: 2,
             flexShrink: 0,

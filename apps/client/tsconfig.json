@@ -4,6 +4,11 @@
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "useUnknownInCatchVariables": true,
+    "verbatimModuleSyntax": true,
+    "forceConsistentCasingInFileNames": true,
     "paths": {
       "@/*": ["./*"]
     }
@@ -19,6 +24,7 @@
     "test-results",
     "babel.config.js",
     "metro.config.js",
-    "modules"
+    "modules/expo-lan-server/android",
+    "modules/expo-lan-server/ios"
   ]
 }

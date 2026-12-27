@@ -16,7 +16,11 @@ export function mulberry32(seed: number): () => number {
 
 /** In-place Fisher–Yates shuffle driven by a seeded PRNG. Returns the array for chaining. */
 export function shuffle<T>(arr: T[], seed: number): T[] {
-  const rand = mulberry32(seed);
+  return shuffleWith(arr, mulberry32(seed));
+}
+
+/** In-place Fisher–Yates shuffle drawing from `rand` (uniform in `[0, 1)`). Returns the array. */
+export function shuffleWith<T>(arr: T[], rand: () => number): T[] {
   for (let i = arr.length - 1; i > 0; i--) {
     const j = Math.floor(rand() * (i + 1));
     const tmp = arr[i] as T;

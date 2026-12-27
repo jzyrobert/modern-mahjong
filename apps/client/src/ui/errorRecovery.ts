@@ -1,0 +1,25 @@
+import { safeStorage } from '../safeStorage';
+import { clearSoloSnapshot } from '../state/solo-persist';
+
+const CACHE_KEYS_TO_CLEAR = ['mj.settings.v1', 'mj.activeMatch.solo.v1'] as const;
+
+/**
+ * Wipe persisted client cache keys that can cause a broken boot or
+ * unrecoverable render state (saved settings, solo match snapshot),
+ * leaving the user's device identity and saved replays intact.
+ */
+export function resetClientLocalCache(): void {
+  clearSoloSnapshot();
+  for (const key of CACHE_KEYS_TO_CLEAR) safeStorage.removeItem(key);
+}
+
+/** The message of an arbitrary thrown value, or `fallback` when it carries none. */
+export function formatRecoveryError(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message.trim().length > 0) {
+    return error.message.trim();
+  }
+  if (typeof error === 'string' && error.trim().length > 0) {
+    return error.trim();
+  }
+  return fallback;
+}

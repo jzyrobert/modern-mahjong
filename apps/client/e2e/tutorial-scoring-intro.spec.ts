@@ -235,11 +235,10 @@ test.describe('tutorial: scoring-intro', () => {
       // Regression guard (Fix 2): the ResultPanel is visible on every
       // example step — the caption is anchored to the panel rect via
       // `targetId: 'result-panel'` rather than centered on top of it.
-      // The "Seat 0 wins!" text only renders inside ResultPanel, so
+      // The "You win!" text only renders inside ResultPanel, so
       // its visibility is a stable proxy for "the panel is mounted
-      // and on screen". `.first()` because the live screen may also
-      // surface "Seat 0" in seat labels.
-      await expect(page.getByText('Seat 0 wins!').first()).toBeVisible();
+      // and on screen".
+      await expect(page.getByText('You win!').first()).toBeVisible();
 
       // Regression guard (Fix 1): the full-screen 和 celebration is
       // suppressed during this lesson. The celebration would

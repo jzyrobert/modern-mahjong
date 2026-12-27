@@ -1,4 +1,5 @@
 import { Text, View } from 'react-native';
+import { useI18n } from '../../i18n';
 import { GlassSheet } from '../menu/GlassSheet';
 import { DangerButton, GlassButton } from '../menu/MenuButtons';
 import { TYPE } from '../menu/theme';
@@ -18,19 +19,17 @@ export function ConfirmDeleteSheet({
   onCancel: () => void;
   onConfirm: () => void;
 }) {
+  const { t, r } = useI18n();
   return (
-    <GlassSheet open={open} title="Delete replay?" onClose={onCancel} maxWidth={420}>
+    <GlassSheet open={open} title={r.deleteTitle} onClose={onCancel} maxWidth={420}>
       <View style={{ padding: 16, gap: 14 }}>
-        <Text style={TYPE.body}>
-          This removes the recording from your library. There is no undo — export it first if you
-          want to keep a copy.
-        </Text>
+        <Text style={TYPE.body}>{r.deleteBody}</Text>
         <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }}>
           <GlassButton size="sm" onPress={onCancel}>
-            Cancel
+            {t.cancel}
           </GlassButton>
-          <DangerButton size="sm" onPress={onConfirm} accessibilityLabel="Delete">
-            Delete
+          <DangerButton size="sm" onPress={onConfirm} accessibilityLabel={r.delete}>
+            {r.delete}
           </DangerButton>
         </View>
       </View>

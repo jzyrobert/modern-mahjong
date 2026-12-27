@@ -1,12 +1,6 @@
-import type { Action, Seat } from '@mahjong/game-logic';
-import { FAAN_OPTIONS, SEATS } from '@mahjong/game-logic';
-import {
-  BOT_LABELS,
-  type BotKind,
-  type PublicPlayer,
-  type RuleConfig,
-  botDisplayName,
-} from '@mahjong/protocol';
+import type { Action, MatchLength, PayoutMode, Seat } from '@mahjong/game-logic';
+import { FAAN_OPTIONS, FAAN_UNCAPPED, SEATS, faanCapOf } from '@mahjong/game-logic';
+import type { PublicPlayer, RuleConfig, SessionBotKind } from '@mahjong/protocol';
 import * as Clipboard from 'expo-clipboard';
 import * as Linking from 'expo-linking';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -20,13 +14,19 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useI18n } from '../../i18n';
+import { canModerateGuestSeat } from '../../net/host-controls';
+import { buildInviteUrl, buildLanInviteUrl } from '../../net/invite-url';
 import type { JoinInfo } from '../../net/join-info';
 import { type LobbyState, useGame } from '../../state/game';
 import { randomSeed } from '../../util';
 import { GhostButton, PrimaryButton } from '../buttons';
 import { COLORS, SUCCESS_PILL } from '../colors';
+import { LanHostNote } from '../menu/LanInviteCard';
 import { useIsLandscape } from '../useOrientation';
 import { SEAT_WIND_GLYPH } from '../winds';
+import { BOT_KINDS } from './botOptions';
+import { RULE_PRESETS, matchingPresetId, presetLabel, presetRulePatch } from './rulePresets';
 
 /**
  * Phone-class redesign of the pre-game waiting room. Replaces the
@@ -53,18 +53,8 @@ import { SEAT_WIND_GLYPH } from '../winds';
  * notes at each call site.
  */
 
-const TURN_TIMER_OPTIONS: ReadonlyArray<{ key: 0 | 10 | 20 | 45; label: string }> = [
-  { key: 0, label: '∞' },
-  { key: 10, label: '10s' },
-  { key: 20, label: '20s' },
-  { key: 45, label: '45s' },
-];
-
-const BOT_KIND_OPTIONS: ReadonlyArray<{ kind: BotKind; label: string }> = [
-  { kind: 'passive', label: BOT_LABELS.passive },
-  { kind: 'simple', label: BOT_LABELS.simple },
-  { kind: 'heuristic', label: BOT_LABELS.heuristic },
-];
+/** Seconds per turn; 0 is no limit. */
+const TURN_TIMER_OPTIONS = [0, 10, 20, 45] as const;
 
 type AccordionSection = 'bots' | 'rules' | 'invite';
 
@@ -77,8 +67,10 @@ interface LobbyAccordionProps {
   joinInfo: JoinInfo | null;
   onAction: (action: Action) => void;
   onLeave: () => void;
-  onSeatBot: (seat: Seat, kind: BotKind) => void;
+  onSeatBot: (seat: Seat, kind: SessionBotKind) => void;
   onUnseatBot: (seat: Seat) => void;
+  onTransferHost?: ((seat: Seat) => void) | undefined;
+  onKickSeat?: ((seat: Seat) => void) | undefined;
 }
 
 export function LobbyAccordion(props: LobbyAccordionProps) {
@@ -128,6 +120,7 @@ function useLobbyAccordionState(props: LobbyAccordionProps) {
 // ─── Portrait layout ────────────────────────────────────────────────
 
 function PortraitBody(props: LobbyAccordionProps) {
+  const { m } = useI18n();
   const {
     rules,
     lobby,
@@ -155,14 +148,29 @@ function PortraitBody(props: LobbyAccordionProps) {
 
   return (
     <View style={{ flex: 1, backgroundColor: COLORS.cream }}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.cream }} edges={['top', 'bottom']}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.cream }}>
         <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 10 }}>
           <HeaderRow humanCount={humanCount} compact={false} />
           {/* SOLO matches don't have a server-side code worth sharing —
               the legacy LobbyView already hid the share affordance for
               this case, so keep parity here. */}
-          {matchCode && !isSolo ? <MatchCodeChip matchCode={matchCode} compact={false} /> : null}
-          <SeatGrid players={players} compact={false} />
+          {matchCode && !isSolo ? (
+            <MatchCodeChip
+              matchCode={matchCode}
+              inviteUrl={isLanHost ? null : buildInviteUrl(joinInfo, matchCode)}
+              compact={false}
+            />
+          ) : null}
+          <LanHostNote />
+          <SeatGrid
+            players={players}
+            compact={false}
+            isHost={isHost}
+            isSolo={isSolo}
+            mySeat={mySeat}
+            onTransferHost={props.onTransferHost}
+            onKickSeat={props.onKickSeat}
+          />
           {/* The handoff puts Bots above Rules unconditionally. For
               non-hosts there's nothing actionable in Bots (skill
               picker requires host privileges); hide the row entirely
@@ -171,8 +179,8 @@ function PortraitBody(props: LobbyAccordionProps) {
           {isHost && lobby && mySeat !== null ? (
             <AccordionRow
               sectionKey="bots"
-              title="Bots"
-              summary={`${botCount} bot${botCount === 1 ? '' : 's'} · tap to tune`}
+              title={m.bots}
+              summary={`${m.botCount(botCount)} · ${m.tapToTune}`}
               open={isOpen('bots')}
               onToggle={toggleSection}
               compact={false}
@@ -189,8 +197,8 @@ function PortraitBody(props: LobbyAccordionProps) {
           ) : null}
           <AccordionRow
             sectionKey="rules"
-            title="Rules"
-            summary={`${rules.faanMin} faan min · ${timerSecs ? `${timerSecs}s timer` : 'no timer'}`}
+            title={m.rules}
+            summary={m.rulesRow(rules.faanMin, timerSecs)}
             open={isOpen('rules')}
             onToggle={toggleSection}
             compact={false}
@@ -198,15 +206,15 @@ function PortraitBody(props: LobbyAccordionProps) {
             <RulesBody rules={rules} disabled={!isHost} onSet={set} />
             {!isHost ? (
               <Text style={{ marginTop: 6, fontSize: 11, color: COLORS.ink3 }}>
-                Only the lobby host can change rules.
+                {m.onlyHostRules}
               </Text>
             ) : null}
           </AccordionRow>
           {isLanHost && joinInfo?.kind === 'lan' ? (
             <AccordionRow
               sectionKey="invite"
-              title="Invite"
-              summary="Share LAN URL"
+              title={m.invite}
+              summary={m.shareLan}
               open={isOpen('invite')}
               onToggle={toggleSection}
               compact={false}
@@ -230,6 +238,7 @@ function PortraitBody(props: LobbyAccordionProps) {
 // ─── Landscape layout ───────────────────────────────────────────────
 
 function LandscapeBody(props: LobbyAccordionProps) {
+  const { m } = useI18n();
   const {
     rules,
     lobby,
@@ -258,7 +267,7 @@ function LandscapeBody(props: LobbyAccordionProps) {
 
   return (
     <View style={{ flex: 1, backgroundColor: COLORS.cream }}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.cream }} edges={['top', 'bottom']}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.cream }}>
         <View style={{ flex: 1, flexDirection: 'row', minHeight: 0 }}>
           {/* Left column: title + match-code + compact seat grid */}
           <ScrollView
@@ -277,24 +286,39 @@ function LandscapeBody(props: LobbyAccordionProps) {
                 accessibilityRole="header"
                 style={{ fontSize: 18, fontWeight: '900', color: COLORS.ink }}
               >
-                Lobby
+                {m.lobby}
               </Text>
               <Text
                 style={{ fontSize: 9, fontWeight: '800', color: COLORS.ink3, letterSpacing: 0.5 }}
               >
-                {isSolo ? 'SOLO' : isLanHost ? 'LAN' : `${humanCount}/4`}
+                {isSolo ? m.solo.toUpperCase() : isLanHost ? m.lan : `${humanCount}/4`}
               </Text>
             </View>
-            {matchCode && !isSolo ? <MatchCodeChip matchCode={matchCode} compact /> : null}
-            <SeatGrid players={players} compact />
+            {matchCode && !isSolo ? (
+              <MatchCodeChip
+                matchCode={matchCode}
+                inviteUrl={isLanHost ? null : buildInviteUrl(joinInfo, matchCode)}
+                compact
+              />
+            ) : null}
+            <LanHostNote />
+            <SeatGrid
+              players={players}
+              compact
+              isHost={isHost}
+              isSolo={isSolo}
+              mySeat={mySeat}
+              onTransferHost={props.onTransferHost}
+              onKickSeat={props.onKickSeat}
+            />
           </ScrollView>
           {/* Right column: accordion rows */}
           <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 10, gap: 6 }}>
             {isHost && lobby && mySeat !== null ? (
               <AccordionRow
                 sectionKey="bots"
-                title="Bots"
-                summary={`${botCount} bot${botCount === 1 ? '' : 's'}`}
+                title={m.bots}
+                summary={m.botCount(botCount)}
                 open={isOpen('bots')}
                 onToggle={toggleSection}
                 compact
@@ -311,8 +335,8 @@ function LandscapeBody(props: LobbyAccordionProps) {
             ) : null}
             <AccordionRow
               sectionKey="rules"
-              title="Rules"
-              summary={`${rules.faanMin} faan · ${timerSecs ? `${timerSecs}s` : '∞'}`}
+              title={m.rules}
+              summary={m.rulesRowShort(rules.faanMin, timerSecs)}
               open={isOpen('rules')}
               onToggle={toggleSection}
               compact
@@ -322,8 +346,8 @@ function LandscapeBody(props: LobbyAccordionProps) {
             {isLanHost && joinInfo?.kind === 'lan' ? (
               <AccordionRow
                 sectionKey="invite"
-                title="Invite"
-                summary="Share LAN URL"
+                title={m.invite}
+                summary={m.shareLan}
                 open={isOpen('invite')}
                 onToggle={toggleSection}
                 compact
@@ -348,6 +372,7 @@ function LandscapeBody(props: LobbyAccordionProps) {
 // ─── Shared sub-components ──────────────────────────────────────────
 
 function HeaderRow({ humanCount, compact }: { humanCount: number; compact: boolean }) {
+  const { m } = useI18n();
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
       <Text
@@ -358,7 +383,7 @@ function HeaderRow({ humanCount, compact }: { humanCount: number; compact: boole
           color: COLORS.ink,
         }}
       >
-        Lobby
+        {m.lobby}
       </Text>
       <Text
         style={{
@@ -368,19 +393,35 @@ function HeaderRow({ humanCount, compact }: { humanCount: number; compact: boole
           letterSpacing: 0.4,
         }}
       >
-        {humanCount}/4 PLAYERS
+        {m.playersOfFour(humanCount).toUpperCase()}
       </Text>
     </View>
   );
 }
 
-function MatchCodeChip({ matchCode, compact }: { matchCode: string; compact: boolean }) {
+function MatchCodeChip({
+  matchCode,
+  compact,
+  inviteUrl,
+}: {
+  matchCode: string;
+  compact: boolean;
+  /** `null` when the link has its own card, as it does for the LAN host. */
+  inviteUrl: string | null;
+}) {
+  const { m } = useI18n();
   const [copied, setCopied] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
     const t = setTimeout(() => setCopied(false), 1500);
     return () => clearTimeout(t);
   }, [copied]);
+  useEffect(() => {
+    if (!linkCopied) return;
+    const t = setTimeout(() => setLinkCopied(false), 1500);
+    return () => clearTimeout(t);
+  }, [linkCopied]);
   const onCopy = async () => {
     try {
       await Clipboard.setStringAsync(matchCode);
@@ -390,69 +431,132 @@ function MatchCodeChip({ matchCode, compact }: { matchCode: string; compact: boo
       // visible code text. Same fallback pattern as `LobbyPreview`.
     }
   };
+  const onCopyLink = async () => {
+    if (!inviteUrl) return;
+    try {
+      await Clipboard.setStringAsync(inviteUrl);
+      setLinkCopied(true);
+    } catch {
+      /* silent */
+    }
+  };
   return (
-    <Pressable
-      onPress={onCopy}
-      accessibilityRole="button"
-      accessibilityLabel={copied ? 'Match code copied' : `Copy match code ${matchCode}`}
-      style={({ pressed }) => ({
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: compact ? 6 : 10,
-        backgroundColor: copied ? SUCCESS_PILL.bg : pressed ? COLORS.creamPressed : COLORS.paperHi,
-        borderColor: copied ? SUCCESS_PILL.border : COLORS.hairline,
-        borderWidth: 1,
-        borderRadius: compact ? 8 : 10,
-        paddingVertical: compact ? 6 : 8,
-        paddingHorizontal: compact ? 8 : 12,
-      })}
-    >
-      <View
-        style={{
-          width: compact ? 7 : 8,
-          height: compact ? 7 : 8,
-          borderRadius: 4,
-          backgroundColor: COLORS.success,
-        }}
-      />
-      <Text
-        style={{
-          fontFamily: 'JetBrains Mono',
-          fontSize: compact ? 13 : 16,
-          fontWeight: '800',
-          letterSpacing: compact ? 2 : 3,
-          color: COLORS.ink,
-        }}
-      >
-        {matchCode}
-      </Text>
-      <View style={{ flex: 1 }} />
-      <View
-        style={{
-          backgroundColor: copied ? SUCCESS_PILL.bg : COLORS.creamLow,
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: compact ? 6 : 8 }}>
+      <Pressable
+        onPress={onCopy}
+        accessibilityRole="button"
+        accessibilityLabel={copied ? m.codeCopied : m.copyMatchCode(matchCode)}
+        style={({ pressed }) => ({
+          flex: 1,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: compact ? 6 : 10,
+          backgroundColor: copied
+            ? SUCCESS_PILL.bg
+            : pressed
+              ? COLORS.creamPressed
+              : COLORS.paperHi,
           borderColor: copied ? SUCCESS_PILL.border : COLORS.hairline,
           borderWidth: 1,
-          borderRadius: compact ? 5 : 6,
-          paddingVertical: compact ? 3 : 4,
-          paddingHorizontal: compact ? 7 : 10,
-        }}
+          borderRadius: compact ? 8 : 10,
+          paddingVertical: compact ? 6 : 8,
+          paddingHorizontal: compact ? 8 : 12,
+        })}
       >
+        <View
+          style={{
+            width: compact ? 7 : 8,
+            height: compact ? 7 : 8,
+            borderRadius: 4,
+            backgroundColor: COLORS.success,
+          }}
+        />
         <Text
           style={{
-            fontSize: compact ? 9 : 11,
+            fontFamily: 'JetBrains Mono',
+            fontSize: compact ? 13 : 16,
             fontWeight: '800',
-            letterSpacing: 0.6,
-            color: copied ? SUCCESS_PILL.fg : COLORS.ink,
+            letterSpacing: compact ? 2 : 3,
+            color: COLORS.ink,
           }}
         >
-          {copied ? 'COPIED' : 'COPY'}
+          {matchCode}
         </Text>
-      </View>
-    </Pressable>
+        <View style={{ flex: 1 }} />
+        <View
+          style={{
+            backgroundColor: copied ? SUCCESS_PILL.bg : COLORS.creamLow,
+            borderColor: copied ? SUCCESS_PILL.border : COLORS.hairline,
+            borderWidth: 1,
+            borderRadius: compact ? 5 : 6,
+            paddingVertical: compact ? 3 : 4,
+            paddingHorizontal: compact ? 7 : 10,
+          }}
+        >
+          <Text
+            style={{
+              fontSize: compact ? 9 : 11,
+              fontWeight: '800',
+              letterSpacing: 0.6,
+              color: copied ? SUCCESS_PILL.fg : COLORS.ink,
+            }}
+          >
+            {(copied ? m.copied : m.copy).toUpperCase()}
+          </Text>
+        </View>
+      </Pressable>
+      {inviteUrl ? (
+        <Pressable
+          onPress={onCopyLink}
+          accessibilityRole="button"
+          accessibilityLabel={linkCopied ? m.inviteLinkCopied : m.copyInviteLink}
+          style={({ pressed }) => ({
+            backgroundColor: linkCopied
+              ? SUCCESS_PILL.bg
+              : pressed
+                ? COLORS.creamPressed
+                : COLORS.paperHi,
+            borderColor: linkCopied ? SUCCESS_PILL.border : COLORS.hairline,
+            borderWidth: 1,
+            borderRadius: compact ? 8 : 10,
+            paddingVertical: compact ? 6 : 8,
+            paddingHorizontal: compact ? 8 : 10,
+          })}
+        >
+          <Text
+            style={{
+              fontSize: compact ? 10 : 11,
+              fontWeight: '800',
+              letterSpacing: 0.5,
+              color: linkCopied ? SUCCESS_PILL.fg : COLORS.ink,
+            }}
+          >
+            {(linkCopied ? m.linkCopied : m.copyLink).toUpperCase()}
+          </Text>
+        </Pressable>
+      ) : null}
+    </View>
   );
 }
 
-function SeatGrid({ players, compact }: { players: readonly PublicPlayer[]; compact: boolean }) {
+function SeatGrid({
+  players,
+  compact,
+  isHost = false,
+  isSolo = true,
+  mySeat = null,
+  onTransferHost,
+  onKickSeat,
+}: {
+  players: readonly PublicPlayer[];
+  compact: boolean;
+  isHost?: boolean;
+  isSolo?: boolean;
+  mySeat?: Seat | null;
+  onTransferHost?: ((seat: Seat) => void) | undefined;
+  onKickSeat?: ((seat: Seat) => void) | undefined;
+}) {
+  const { m } = useI18n();
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: compact ? 4 : 8 }}>
       {SEATS.map((seat) => {
@@ -502,7 +606,7 @@ function SeatGrid({ players, compact }: { players: readonly PublicPlayer[]; comp
                   letterSpacing: 0.6,
                 }}
               >
-                SEAT {seat}
+                {m.seat(seat).toUpperCase()}
               </Text>
             </View>
             <Text
@@ -515,7 +619,7 @@ function SeatGrid({ players, compact }: { players: readonly PublicPlayer[]; comp
                 fontStyle: filled ? 'normal' : 'italic',
               }}
             >
-              {filled && p ? p.displayName : 'Open seat…'}
+              {filled && p ? p.displayName : `${m.openSeat}…`}
             </Text>
             {filled && p ? (
               <Text
@@ -523,7 +627,7 @@ function SeatGrid({ players, compact }: { players: readonly PublicPlayer[]; comp
                   marginTop: 2,
                   fontSize: 9,
                   fontWeight: '800',
-                  color: p.isBot ? '#735aa3' : SUCCESS_PILL.fg,
+                  color: p.isBot ? COLORS.bot : SUCCESS_PILL.fg,
                   letterSpacing: 0.4,
                 }}
               >
@@ -531,15 +635,59 @@ function SeatGrid({ players, compact }: { players: readonly PublicPlayer[]; comp
                     all bot seats, which would have dropped the kind
                     info the legacy `LobbyPreview.StatusPill` surfaces
                     as "Bot (Smart)" / "Bot (Standard)" / "Bot (Easy)".
-                    Use `botDisplayName` so the badge stays an at-a-
+                    Use `botLabel` so the badge stays an at-a-
                     glance difficulty cue and the existing solo-bot-
                     skills e2e test continues to find it. */}
                 {p.isBot
-                  ? botDisplayName(p.botKind ?? 'simple')
-                  : p.connected
-                    ? 'ONLINE'
-                    : 'OFFLINE'}
+                  ? m.botLabel(p.botKind ?? 'simple')
+                  : (p.connected ? m.online : m.offline).toUpperCase()}
               </Text>
+            ) : null}
+            {p && canModerateGuestSeat({ isHost, isSolo, mySeat, player: p }) ? (
+              <View style={{ flexDirection: 'row', gap: 10, marginTop: 4, flexWrap: 'wrap' }}>
+                {onTransferHost ? (
+                  <Pressable
+                    testID={`make-host-seat-${seat}`}
+                    onPress={() => onTransferHost(seat)}
+                    accessibilityRole="button"
+                    accessibilityLabel={m.makeNameHost(p.displayName)}
+                    style={{
+                      minHeight: 28,
+                      justifyContent: 'center',
+                      paddingHorizontal: 8,
+                      borderRadius: 5,
+                      borderWidth: 1,
+                      borderColor: COLORS.hairline,
+                      backgroundColor: 'white',
+                    }}
+                  >
+                    <Text style={{ fontSize: 9, fontWeight: '800', color: COLORS.ink }}>
+                      {m.makeHost}
+                    </Text>
+                  </Pressable>
+                ) : null}
+                {onKickSeat ? (
+                  <Pressable
+                    testID={`kick-seat-${seat}`}
+                    onPress={() => onKickSeat(seat)}
+                    accessibilityRole="button"
+                    accessibilityLabel={m.kickName(p.displayName)}
+                    style={{
+                      minHeight: 28,
+                      justifyContent: 'center',
+                      paddingHorizontal: 8,
+                      borderRadius: 5,
+                      borderWidth: 1,
+                      borderColor: COLORS.red,
+                      backgroundColor: COLORS.accentSalmonSwatch,
+                    }}
+                  >
+                    <Text style={{ fontSize: 9, fontWeight: '800', color: COLORS.red }}>
+                      {m.kick}
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
             ) : null}
           </View>
         );
@@ -567,6 +715,7 @@ function AccordionRow<K extends string>({
   compact,
   children,
 }: AccordionRowProps<K>) {
+  const { m } = useI18n();
   const vp = compact ? 8 : 10;
   const hp = compact ? 10 : 12;
   return (
@@ -582,8 +731,9 @@ function AccordionRow<K extends string>({
       <Pressable
         onPress={() => onToggle(sectionKey)}
         accessibilityRole="button"
-        accessibilityLabel={open ? `Collapse ${title}` : `Expand ${title}`}
+        accessibilityLabel={(open ? m.collapse : m.expand)(title)}
         accessibilityState={{ expanded: open }}
+        aria-expanded={open}
         style={({ pressed }) => ({
           flexDirection: 'row',
           alignItems: 'center',
@@ -628,12 +778,13 @@ interface BotsBodyProps {
   players: readonly PublicPlayer[];
   mySeat: Seat;
   isSolo: boolean;
-  onSeat: (seat: Seat, kind: BotKind) => void;
+  onSeat: (seat: Seat, kind: SessionBotKind) => void;
   onUnseat: (seat: Seat) => void;
   compact: boolean;
 }
 
 function BotsBody({ players, mySeat, isSolo, onSeat, onUnseat, compact }: BotsBodyProps) {
+  const { m } = useI18n();
   // Same predicate the legacy `LobbySeatControls` uses: my seat is
   // never editable, human-connected seats stay frozen so the host
   // can't kick a guest, but bot or open seats are tunable. The
@@ -644,7 +795,7 @@ function BotsBody({ players, mySeat, isSolo, onSeat, onUnseat, compact }: BotsBo
       p.seat !== null && p.seat !== mySeat && (p.isBot || !p.connected),
   );
   if (editable.length === 0) {
-    return <Text style={{ fontSize: 11, color: COLORS.ink3 }}>No bot seats.</Text>;
+    return <Text style={{ fontSize: 11, color: COLORS.ink3 }}>{m.noBotSeats}</Text>;
   }
   return (
     <View style={{ gap: compact ? 6 : 8 }}>
@@ -672,10 +823,12 @@ function BotsBody({ players, mySeat, isSolo, onSeat, onUnseat, compact }: BotsBo
                 {SEAT_WIND_GLYPH[seat]}
               </Text>
               <Text style={{ fontSize: 10, fontWeight: '800', color: COLORS.ink3 }}>
-                SEAT {seat}
+                {m.seat(seat).toUpperCase()}
               </Text>
             </View>
             <View
+              accessibilityRole="radiogroup"
+              accessibilityLabel={m.seatBotSkill(seat)}
               style={{
                 flexDirection: 'row',
                 flex: 1,
@@ -685,17 +838,21 @@ function BotsBody({ players, mySeat, isSolo, onSeat, onUnseat, compact }: BotsBo
                 padding: 2,
               }}
             >
-              {BOT_KIND_OPTIONS.map((opt) => {
-                const active = p.botKind === opt.kind;
+              {BOT_KINDS.map((kind) => {
+                const active = p.botKind === kind;
                 return (
                   <Pressable
-                    key={opt.kind}
-                    onPress={() => onSeat(seat, opt.kind)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Set seat ${seat} to ${opt.label}`}
+                    key={kind}
+                    onPress={() => onSeat(seat, kind)}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: active }}
+                    aria-checked={active}
+                    accessibilityLabel={m.setSeatTo(seat, m.botName[kind])}
                     style={({ pressed }) => ({
-                      flex: 1,
+                      flexGrow: 1,
                       paddingVertical: compact ? 4 : 6,
+                      minHeight: 32,
+                      justifyContent: 'center',
                       borderRadius: 4,
                       alignItems: 'center',
                       backgroundColor: active
@@ -713,7 +870,7 @@ function BotsBody({ players, mySeat, isSolo, onSeat, onUnseat, compact }: BotsBo
                         letterSpacing: 0.3,
                       }}
                     >
-                      {opt.label.toUpperCase()}
+                      {m.botName[kind].toUpperCase()}
                     </Text>
                   </Pressable>
                 );
@@ -727,7 +884,7 @@ function BotsBody({ players, mySeat, isSolo, onSeat, onUnseat, compact }: BotsBo
               <Pressable
                 onPress={() => onUnseat(seat)}
                 accessibilityRole="button"
-                accessibilityLabel={`Remove bot from seat ${seat}`}
+                accessibilityLabel={m.removeBot(seat)}
                 hitSlop={6}
                 style={({ pressed }) => ({
                   paddingVertical: compact ? 4 : 6,
@@ -746,7 +903,7 @@ function BotsBody({ players, mySeat, isSolo, onSeat, onUnseat, compact }: BotsBo
                     letterSpacing: 0.3,
                   }}
                 >
-                  REMOVE
+                  {m.remove.toUpperCase()}
                 </Text>
               </Pressable>
             ) : null}
@@ -764,8 +921,13 @@ interface RulesBodyProps {
 }
 
 function RulesBody({ rules, disabled, onSet }: RulesBodyProps) {
+  const { t, m } = useI18n();
   const timerOff = rules.turnTimeoutMs === 0;
   const secs = timerOff ? 0 : Math.round(rules.turnTimeoutMs / 1000);
+  const activeLength: MatchLength = rules.matchLength ?? 'endless';
+  const activePayout: PayoutMode = rules.payoutMode ?? 'linear';
+  const activeFaanCap = faanCapOf(rules) ?? FAAN_UNCAPPED;
+  const activePreset = matchingPresetId(rules);
   return (
     <View style={{ gap: 8 }}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, alignItems: 'center' }}>
@@ -779,7 +941,61 @@ function RulesBody({ rules, disabled, onSet }: RulesBodyProps) {
             marginBottom: 2,
           }}
         >
-          FAAN MIN
+          {t.rulePresetsLabel.toUpperCase()}
+        </Text>
+        {RULE_PRESETS.map((preset) => {
+          const active = activePreset === preset.id;
+          return (
+            <Pressable
+              key={preset.id}
+              disabled={disabled}
+              testID={`rule-preset-${preset.id}`}
+              onPress={() => onSet(presetRulePatch(preset.id))}
+              accessibilityRole="radio"
+              accessibilityLabel={m.labelled(t.rulePresetsLabel, presetLabel(preset.id, t))}
+              accessibilityState={{ selected: active, checked: active, disabled }}
+              aria-checked={active}
+              style={({ pressed }) => ({
+                borderWidth: 1,
+                borderColor: active ? COLORS.red : COLORS.hairline,
+                backgroundColor: active
+                  ? COLORS.accentSalmonSwatch
+                  : pressed && !disabled
+                    ? COLORS.creamPressed
+                    : '#fff',
+                borderRadius: 6,
+                paddingHorizontal: 9,
+                paddingVertical: 5,
+                minHeight: 32,
+                justifyContent: 'center',
+                opacity: disabled ? 0.6 : 1,
+              })}
+            >
+              <Text
+                style={{
+                  fontSize: 11,
+                  fontWeight: active ? '900' : '600',
+                  color: active ? COLORS.red : COLORS.ink,
+                }}
+              >
+                {presetLabel(preset.id, t)}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, alignItems: 'center' }}>
+        <Text
+          style={{
+            fontSize: 10,
+            fontWeight: '800',
+            color: COLORS.ink3,
+            letterSpacing: 0.6,
+            width: '100%',
+            marginBottom: 2,
+          }}
+        >
+          {m.faanMin.toUpperCase()}
         </Text>
         {FAAN_OPTIONS.map((n) => {
           const active = rules.faanMin === n;
@@ -789,8 +1005,9 @@ function RulesBody({ rules, disabled, onSet }: RulesBodyProps) {
               disabled={disabled}
               onPress={() => onSet({ faanMin: n })}
               accessibilityRole="radio"
-              accessibilityLabel={`Minimum faan: ${n}`}
-              accessibilityState={{ selected: active, disabled }}
+              accessibilityLabel={m.labelled(m.minFaan, n)}
+              accessibilityState={{ selected: active, checked: active, disabled }}
+              aria-checked={active}
               style={({ pressed }) => ({
                 borderWidth: 1,
                 borderColor: active ? COLORS.red : COLORS.hairline,
@@ -802,6 +1019,8 @@ function RulesBody({ rules, disabled, onSet }: RulesBodyProps) {
                 borderRadius: 6,
                 paddingHorizontal: 10,
                 paddingVertical: 5,
+                minHeight: 32,
+                justifyContent: 'center',
                 opacity: disabled ? 0.6 : 1,
               })}
             >
@@ -829,18 +1048,20 @@ function RulesBody({ rules, disabled, onSet }: RulesBodyProps) {
             marginRight: 4,
           }}
         >
-          TIMER
+          {m.timer.toUpperCase()}
         </Text>
-        {TURN_TIMER_OPTIONS.map((opt) => {
-          const active = opt.key === 0 ? timerOff : !timerOff && secs === opt.key;
+        {TURN_TIMER_OPTIONS.map((seconds) => {
+          const active = seconds === 0 ? timerOff : !timerOff && secs === seconds;
+          const label = seconds === 0 ? '∞' : m.countdown(seconds);
           return (
             <Pressable
-              key={opt.key}
+              key={seconds}
               disabled={disabled}
-              onPress={() => onSet({ turnTimeoutMs: opt.key * 1000 })}
+              onPress={() => onSet({ turnTimeoutMs: seconds * 1000 })}
               accessibilityRole="radio"
-              accessibilityLabel={`Turn timer: ${opt.label}`}
-              accessibilityState={{ selected: active, disabled }}
+              accessibilityLabel={m.labelled(m.turnTimer, label)}
+              accessibilityState={{ selected: active, checked: active, disabled }}
+              aria-checked={active}
               style={({ pressed }) => ({
                 flex: 1,
                 borderWidth: 1,
@@ -852,6 +1073,8 @@ function RulesBody({ rules, disabled, onSet }: RulesBodyProps) {
                     : '#fff',
                 borderRadius: 6,
                 paddingVertical: 5,
+                minHeight: 32,
+                justifyContent: 'center',
                 alignItems: 'center',
                 opacity: disabled ? 0.6 : 1,
               })}
@@ -863,11 +1086,194 @@ function RulesBody({ rules, disabled, onSet }: RulesBodyProps) {
                   color: active ? COLORS.red : COLORS.ink,
                 }}
               >
-                {opt.label}
+                {label}
               </Text>
             </Pressable>
           );
         })}
+      </View>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, alignItems: 'center' }}>
+        <Text
+          style={{
+            fontSize: 10,
+            fontWeight: '800',
+            color: COLORS.ink3,
+            letterSpacing: 0.6,
+            width: '100%',
+            marginBottom: 2,
+          }}
+        >
+          {m.matchLength.toUpperCase()}
+        </Text>
+        {(['endless', 'east', 'full'] as const).map((value) => {
+          const active = activeLength === value;
+          const label = m.matchLengths[value];
+          return (
+            <Pressable
+              key={value}
+              disabled={disabled}
+              onPress={() => onSet({ matchLength: value })}
+              accessibilityRole="radio"
+              accessibilityLabel={m.labelled(m.matchLength, label)}
+              accessibilityState={{ selected: active, checked: active, disabled }}
+              aria-checked={active}
+              style={({ pressed }) => ({
+                borderWidth: 1,
+                borderColor: active ? COLORS.red : COLORS.hairline,
+                backgroundColor: active
+                  ? COLORS.accentSalmonSwatch
+                  : pressed && !disabled
+                    ? COLORS.creamPressed
+                    : '#fff',
+                borderRadius: 6,
+                paddingHorizontal: 10,
+                paddingVertical: 5,
+                minHeight: 32,
+                justifyContent: 'center',
+                opacity: disabled ? 0.6 : 1,
+              })}
+            >
+              <Text
+                style={{
+                  fontSize: 11,
+                  fontWeight: active ? '900' : '600',
+                  color: active ? COLORS.red : COLORS.ink,
+                }}
+              >
+                {label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, alignItems: 'center' }}>
+        <Text
+          style={{
+            fontSize: 10,
+            fontWeight: '800',
+            color: COLORS.ink3,
+            letterSpacing: 0.6,
+            width: '100%',
+            marginBottom: 2,
+          }}
+        >
+          {m.payoutAndCap.toUpperCase()}
+        </Text>
+        {(['linear', 'hk-exponential'] as const).map((value) => {
+          const active = activePayout === value;
+          const label = m.payoutModes[value];
+          return (
+            <Pressable
+              key={value}
+              disabled={disabled}
+              onPress={() => onSet({ payoutMode: value })}
+              accessibilityRole="radio"
+              accessibilityLabel={m.labelled(m.payoutMode, label)}
+              accessibilityState={{ selected: active, checked: active, disabled }}
+              aria-checked={active}
+              style={({ pressed }) => ({
+                borderWidth: 1,
+                borderColor: active ? COLORS.red : COLORS.hairline,
+                backgroundColor: active
+                  ? COLORS.accentSalmonSwatch
+                  : pressed && !disabled
+                    ? COLORS.creamPressed
+                    : '#fff',
+                borderRadius: 6,
+                paddingHorizontal: 10,
+                paddingVertical: 5,
+                minHeight: 32,
+                justifyContent: 'center',
+                opacity: disabled ? 0.6 : 1,
+              })}
+            >
+              <Text
+                style={{
+                  fontSize: 11,
+                  fontWeight: active ? '900' : '600',
+                  color: active ? COLORS.red : COLORS.ink,
+                }}
+              >
+                {label}
+              </Text>
+            </Pressable>
+          );
+        })}
+        {[FAAN_UNCAPPED, 8, 10, 13].map((value) => {
+          const active = activeFaanCap === value;
+          const label = value === FAAN_UNCAPPED ? m.noCap : m.cap(value);
+          return (
+            <Pressable
+              key={value}
+              disabled={disabled}
+              onPress={() => onSet({ faanMax: value })}
+              accessibilityRole="radio"
+              accessibilityLabel={m.labelled(m.faanCap, label)}
+              accessibilityState={{ selected: active, checked: active, disabled }}
+              aria-checked={active}
+              style={({ pressed }) => ({
+                borderWidth: 1,
+                borderColor: active ? COLORS.red : COLORS.hairline,
+                backgroundColor: active
+                  ? COLORS.accentSalmonSwatch
+                  : pressed && !disabled
+                    ? COLORS.creamPressed
+                    : '#fff',
+                borderRadius: 6,
+                paddingHorizontal: 8,
+                paddingVertical: 5,
+                minHeight: 32,
+                justifyContent: 'center',
+                opacity: disabled ? 0.6 : 1,
+              })}
+            >
+              <Text
+                style={{
+                  fontSize: 11,
+                  fontWeight: active ? '900' : '600',
+                  color: active ? COLORS.red : COLORS.ink,
+                }}
+              >
+                {label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, alignItems: 'center' }}>
+        <Pressable
+          disabled={disabled}
+          onPress={() => onSet({ extendedYaku: !(rules.extendedYaku === true) })}
+          accessibilityRole="switch"
+          accessibilityLabel={t.extendedYakuLabel}
+          accessibilityState={{ checked: rules.extendedYaku === true, disabled }}
+          aria-checked={rules.extendedYaku === true}
+          style={({ pressed }) => ({
+            borderWidth: 1,
+            borderColor: rules.extendedYaku ? COLORS.red : COLORS.hairline,
+            backgroundColor: rules.extendedYaku
+              ? COLORS.accentSalmonSwatch
+              : pressed && !disabled
+                ? COLORS.creamPressed
+                : '#fff',
+            borderRadius: 6,
+            paddingHorizontal: 10,
+            paddingVertical: 5,
+            minHeight: 32,
+            justifyContent: 'center',
+            opacity: disabled ? 0.6 : 1,
+          })}
+        >
+          <Text
+            style={{
+              fontSize: 11,
+              fontWeight: rules.extendedYaku ? '900' : '600',
+              color: rules.extendedYaku ? COLORS.red : COLORS.ink,
+            }}
+          >
+            {m.labelled(t.extendedYakuLabel, rules.extendedYaku ? m.on : m.off)}
+          </Text>
+        </Pressable>
       </View>
     </View>
   );
@@ -880,16 +1286,11 @@ interface InviteBodyProps {
 }
 
 function InviteBody({ hostUrl, matchCode, compact }: InviteBodyProps) {
-  // Mirror `LanInviteCard`'s URL construction — guests pasting either
-  // URL hit the same join surface, and the deep-link prefix needs to
-  // match the binary the host is running (Expo Go injects
-  // `exp://…/--/`, production uses `modernmahjong://`). The design's
-  // hardcoded `modernmahjong://` would break Expo Go testers.
-  const browserUrl = useMemo(() => {
-    const trimmed = hostUrl.trim().replace(/\/$/, '');
-    if (!trimmed) return '';
-    return `${trimmed}/match?code=${encodeURIComponent(matchCode)}`;
-  }, [hostUrl, matchCode]);
+  const { m } = useI18n();
+  // The deep-link prefix needs to match the binary the host is running
+  // (Expo Go injects `exp://…/--/`, production uses `modernmahjong://`).
+  // The design's hardcoded `modernmahjong://` would break Expo Go testers.
+  const browserUrl = buildLanInviteUrl(hostUrl, matchCode);
   const deepLinkUrl = useMemo(
     () => Linking.createURL('/match', { queryParams: { code: matchCode, host: hostUrl } }),
     [hostUrl, matchCode],
@@ -904,16 +1305,16 @@ function InviteBody({ hostUrl, matchCode, compact }: InviteBodyProps) {
     <View style={{ gap: compact ? 6 : 8 }}>
       {browserUrl ? (
         <InviteLink
-          title="BROWSER LINK"
-          hint="No app · same Wi-Fi"
+          title={m.browserLink.toUpperCase()}
+          hint={m.browserLinkHint}
           url={browserUrl}
           canShare={canShare}
           compact={compact}
         />
       ) : null}
       <InviteLink
-        title="APP DEEP LINK"
-        hint="Needs app installed"
+        title={m.appLink.toUpperCase()}
+        hint={m.appLinkHint}
         url={deepLinkUrl}
         canShare={canShare}
         compact={compact}
@@ -931,6 +1332,7 @@ interface InviteLinkProps {
 }
 
 function InviteLink({ title, hint, url, canShare, compact }: InviteLinkProps) {
+  const { m } = useI18n();
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -947,7 +1349,7 @@ function InviteLink({ title, hint, url, canShare, compact }: InviteLinkProps) {
   };
   const onShare = async () => {
     try {
-      await Share.share({ message: `Join my mahjong match: ${url}`, url });
+      await Share.share({ message: m.joinMyMatch(url), url });
     } catch {
       // User dismissed the share sheet, or no share intent registered.
     }
@@ -995,7 +1397,7 @@ function InviteLink({ title, hint, url, canShare, compact }: InviteLinkProps) {
         <Pressable
           onPress={onCopy}
           accessibilityRole="button"
-          accessibilityLabel={copied ? `${title} copied` : `Copy ${title.toLowerCase()}`}
+          accessibilityLabel={(copied ? m.whatCopied : m.copyWhat)(title)}
           style={({ pressed }) => ({
             backgroundColor: copied
               ? SUCCESS_PILL.bg
@@ -1017,14 +1419,14 @@ function InviteLink({ title, hint, url, canShare, compact }: InviteLinkProps) {
               letterSpacing: 0.3,
             }}
           >
-            {copied ? 'COPIED' : 'COPY'}
+            {(copied ? m.copied : m.copy).toUpperCase()}
           </Text>
         </Pressable>
         {canShare ? (
           <Pressable
             onPress={onShare}
             accessibilityRole="button"
-            accessibilityLabel={`Share ${title.toLowerCase()}`}
+            accessibilityLabel={m.shareWhat(title)}
             style={({ pressed }) => ({
               backgroundColor: pressed ? COLORS.creamPressed : COLORS.creamLow,
               borderColor: COLORS.hairline,
@@ -1035,7 +1437,7 @@ function InviteLink({ title, hint, url, canShare, compact }: InviteLinkProps) {
             })}
           >
             <Text style={{ fontSize: 9, fontWeight: '800', color: COLORS.ink, letterSpacing: 0.3 }}>
-              SHARE
+              {m.share.toUpperCase()}
             </Text>
           </Pressable>
         ) : null}
@@ -1058,6 +1460,7 @@ interface ActionBarProps {
 }
 
 function ActionBar({ isHost, allFilled, onStart, onLeave, compact }: ActionBarProps) {
+  const { m } = useI18n();
   return (
     <View
       style={{
@@ -1074,10 +1477,10 @@ function ActionBar({ isHost, allFilled, onStart, onLeave, compact }: ActionBarPr
     >
       <View style={{ flex: 1 }}>
         <PrimaryButton disabled={!isHost || !allFilled} full onPress={onStart}>
-          Start match
+          {m.startMatch}
         </PrimaryButton>
       </View>
-      <GhostButton onPress={onLeave}>Leave</GhostButton>
+      <GhostButton onPress={onLeave}>{m.leave}</GhostButton>
       {isHost && !allFilled ? (
         <Text
           style={{
@@ -1091,7 +1494,7 @@ function ActionBar({ isHost, allFilled, onStart, onLeave, compact }: ActionBarPr
             fontWeight: '700',
           }}
         >
-          Fill every seat with a player or a bot before starting.
+          {m.fillSeats}
         </Text>
       ) : null}
     </View>

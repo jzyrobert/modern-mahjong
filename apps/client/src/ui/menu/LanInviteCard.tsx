@@ -2,7 +2,11 @@ import * as Clipboard from 'expo-clipboard';
 import * as Linking from 'expo-linking';
 import { useEffect, useMemo, useState } from 'react';
 import { Platform, Pressable, Share, Text, View } from 'react-native';
+import { useI18n } from '../../i18n';
+import { buildLanInviteUrl } from '../../net/invite-url';
+import { getActiveLanHostBridge } from '../../net/lan-host-bridge';
 import { COLORS, SUCCESS_PILL } from '../colors';
+import { QrCodeSvg } from '../qr/QrCodeSvg';
 
 interface LanInviteCardProps {
   /** LAN host URL the embedded NanoHTTPD server is bound to, e.g.
@@ -21,7 +25,6 @@ interface CopyableLinkProps {
   hint: string;
   url: string;
   canShare: boolean;
-  shareLabel?: string;
 }
 
 /**
@@ -55,11 +58,8 @@ interface CopyableLinkProps {
  * from and don't need to re-share.
  */
 export function LanInviteCard({ hostUrl, matchCode }: LanInviteCardProps) {
-  const browserUrl = useMemo(() => {
-    const trimmed = hostUrl.trim().replace(/\/$/, '');
-    if (!trimmed) return '';
-    return `${trimmed}/match?code=${encodeURIComponent(matchCode)}`;
-  }, [hostUrl, matchCode]);
+  const { m } = useI18n();
+  const browserUrl = buildLanInviteUrl(hostUrl, matchCode);
   const deepLinkUrl = useMemo(
     () => Linking.createURL('/match', { queryParams: { code: matchCode, host: hostUrl } }),
     [hostUrl, matchCode],
@@ -80,31 +80,39 @@ export function LanInviteCard({ hostUrl, matchCode }: LanInviteCardProps) {
       }}
     >
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <Text style={{ fontSize: 14, fontWeight: '900', color: COLORS.ink }}>Invite guests</Text>
+        <Text style={{ fontSize: 14, fontWeight: '900', color: COLORS.ink }}>{m.inviteGuests}</Text>
         <Text style={{ fontSize: 11, color: COLORS.ink3, fontWeight: '700' }}>
-          · share either link with anyone on the same Wi-Fi
+          · {m.inviteGuestsHint}
         </Text>
       </View>
 
       {browserUrl ? (
-        <CopyableLink
-          title="Browser link"
-          hint="No app install needed — opens in any browser on the same Wi-Fi."
-          url={browserUrl}
-          canShare={canShare}
-          shareLabel="Share browser link"
-        />
+        <View style={{ flexDirection: 'row', gap: 14, alignItems: 'center', flexWrap: 'wrap' }}>
+          <QrCodeSvg value={browserUrl} size={136} accessibilityLabel={m.joinQr} />
+          <View style={{ flex: 1, minWidth: 200 }}>
+            <CopyableLink
+              title={m.browserLink}
+              hint={m.scanOrOpen}
+              url={browserUrl}
+              canShare={canShare}
+            />
+          </View>
+        </View>
       ) : null}
 
-      <CopyableLink
-        title="App deep link"
-        hint="For guests who already have the Modern Mahjong app installed."
-        url={deepLinkUrl}
-        canShare={canShare}
-        shareLabel="Share deep link"
-      />
+      <CopyableLink title={m.appLink} hint={m.forAppUsers} url={deepLinkUrl} canShare={canShare} />
     </View>
   );
+}
+
+/**
+ * For the phone that runs a LAN match. Android pauses the app's timers in the
+ * background, which stops the bots and clocks for every guest.
+ */
+export function LanHostNote() {
+  const { m } = useI18n();
+  if (getActiveLanHostBridge() === null) return null;
+  return <Text style={{ fontSize: 12, fontWeight: '600', color: COLORS.ink3 }}>{m.hostNote}</Text>;
 }
 
 /**
@@ -113,7 +121,8 @@ export function LanInviteCard({ hostUrl, matchCode }: LanInviteCardProps) {
  * Local copy-confirmation state so each row's "COPIED" pulse is
  * independent of the other.
  */
-function CopyableLink({ title, hint, url, canShare, shareLabel }: CopyableLinkProps) {
+function CopyableLink({ title, hint, url, canShare }: CopyableLinkProps) {
+  const { m } = useI18n();
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -135,7 +144,7 @@ function CopyableLink({ title, hint, url, canShare, shareLabel }: CopyableLinkPr
 
   const onShare = async () => {
     try {
-      await Share.share({ message: `Join my mahjong match: ${url}`, url });
+      await Share.share({ message: m.joinMyMatch(url), url });
     } catch {
       // User dismissed the share sheet, or the OS surfaced a transient
       // intent-resolution failure. The URL remains in the on-screen
@@ -175,7 +184,7 @@ function CopyableLink({ title, hint, url, canShare, shareLabel }: CopyableLinkPr
         <Pressable
           onPress={onCopy}
           accessibilityRole="button"
-          accessibilityLabel={copied ? `${title} copied` : `Copy ${title.toLowerCase()}`}
+          accessibilityLabel={(copied ? m.whatCopied : m.copyWhat)(title)}
           style={({ pressed }) => ({
             backgroundColor: copied
               ? SUCCESS_PILL.bg
@@ -197,7 +206,7 @@ function CopyableLink({ title, hint, url, canShare, shareLabel }: CopyableLinkPr
               color: copied ? SUCCESS_PILL.fg : COLORS.ink,
             }}
           >
-            {copied ? 'COPIED' : 'COPY'}
+            {(copied ? m.copied : m.copy).toUpperCase()}
           </Text>
         </Pressable>
 
@@ -205,7 +214,7 @@ function CopyableLink({ title, hint, url, canShare, shareLabel }: CopyableLinkPr
           <Pressable
             onPress={onShare}
             accessibilityRole="button"
-            accessibilityLabel={shareLabel ?? `Share ${title.toLowerCase()}`}
+            accessibilityLabel={m.shareWhat(title)}
             style={({ pressed }) => ({
               backgroundColor: pressed ? COLORS.creamPressed : COLORS.creamLow,
               borderColor: COLORS.hairline,
@@ -223,7 +232,7 @@ function CopyableLink({ title, hint, url, canShare, shareLabel }: CopyableLinkPr
                 color: COLORS.ink,
               }}
             >
-              SHARE
+              {m.share.toUpperCase()}
             </Text>
           </Pressable>
         ) : null}

@@ -11,7 +11,7 @@
  */
 
 import type { MeldKind } from './hand.js';
-import type { Tile } from './tiles.js';
+import { DRAGONS, type Tile, WINDS } from './tiles.js';
 
 export type ScoringRuleCategory =
   | 'win-condition' // self-draw, concealed, kong-replacement, last-tile, robbing-the-kong
@@ -153,7 +153,6 @@ export const SCORING_RULES: ScoringRule[] = [
         s('sou', 8),
         s('sou', 9),
         s('pin', 2),
-        s('pin', 2),
       ],
       melds: [gangConcealed(s('man', 5))],
       winningTile: s('pin', 2),
@@ -175,7 +174,6 @@ export const SCORING_RULES: ScoringRule[] = [
         s('pin', 4),
         s('pin', 5),
         s('pin', 6),
-        s('pin', 2),
         s('pin', 2),
       ],
       melds: [gangConcealed(s('man', 5)), gangConcealed(s('sou', 7))],
@@ -216,9 +214,9 @@ export const SCORING_RULES: ScoringRule[] = [
         s('sou', 9),
         s('man', 5),
         s('man', 5),
+        s('man', 5),
         s('pin', 2),
         s('pin', 2),
-        h('S'),
       ],
       melds: [],
       winningTile: s('pin', 5),
@@ -354,6 +352,33 @@ export const SCORING_RULES: ScoringRule[] = [
       ],
       melds: [],
       winningTile: h('Z'),
+    },
+  },
+  {
+    name: '全帶么',
+    english: 'Mixed outside hand',
+    faan: 2,
+    category: 'composition',
+    description:
+      'Every set (including 1-2-3 and 7-8-9 runs) and the pair contains at least one terminal (1/9) or honor.',
+    example: {
+      concealed: [
+        s('man', 1),
+        s('man', 2),
+        s('man', 3),
+        s('man', 7),
+        s('man', 8),
+        s('man', 9),
+        s('pin', 1),
+        s('pin', 2),
+        s('pin', 3),
+        s('sou', 9),
+        s('sou', 9),
+        s('sou', 9),
+        h('E'),
+      ],
+      melds: [],
+      winningTile: h('E'),
     },
   },
   {
@@ -644,7 +669,7 @@ export const SCORING_RULES: ScoringRule[] = [
     faan: 8,
     category: 'shape',
     description:
-      'Four concealed triplets plus a pair. No exposed melds, and on a ron win the discard must complete the pair (otherwise only 三暗刻).',
+      'Four concealed triplets plus a pair. No exposed melds, and on a ron win the discard must complete the pair (otherwise it scores 對對和, plus 三暗刻 when extended yaku is on).',
     example: {
       concealed: [
         s('man', 1),
@@ -667,13 +692,111 @@ export const SCORING_RULES: ScoringRule[] = [
     },
   },
   {
+    name: '三暗刻',
+    english: 'Three concealed triplets',
+    faan: 2,
+    category: 'shape',
+    description:
+      'Three concealed triplets (or concealed gangs) in a standard winning hand. Enabled with extended yaku rules.',
+    example: {
+      concealed: [
+        s('man', 1),
+        s('man', 1),
+        s('man', 1),
+        s('pin', 4),
+        s('pin', 4),
+        s('pin', 4),
+        s('sou', 7),
+        s('sou', 7),
+        s('sou', 7),
+        s('man', 2),
+        s('man', 3),
+        s('pin', 9),
+        s('pin', 9),
+      ],
+      melds: [],
+      winningTile: s('man', 4),
+      note: 'Extended yaku option.',
+    },
+  },
+  {
+    name: '一條龍',
+    english: 'Pure straight',
+    faan: 2,
+    category: 'shape',
+    description:
+      'Complete 1-2-3, 4-5-6, and 7-8-9 sequences in the same suit. Enabled with extended yaku rules.',
+    example: {
+      concealed: [
+        s('man', 1),
+        s('man', 2),
+        s('man', 3),
+        s('man', 4),
+        s('man', 5),
+        s('man', 6),
+        s('man', 7),
+        s('man', 8),
+        s('man', 9),
+        s('pin', 2),
+        s('pin', 3),
+        s('pin', 4),
+        s('sou', 5),
+      ],
+      melds: [],
+      winningTile: s('sou', 5),
+      note: 'Extended yaku option.',
+    },
+  },
+  {
+    name: '全求人',
+    english: 'All melded',
+    faan: 1,
+    category: 'shape',
+    description:
+      'All four sets are claimed melds (chi, peng, or open/promoted gang) and the final pair is completed by winning off a discard. Enabled with extended yaku rules.',
+    example: {
+      concealed: [s('man', 5)],
+      melds: [chi('man', 1), chi('pin', 4), chi('sou', 7), peng(h('E'))],
+      winningTile: s('man', 5),
+      note: 'Extended yaku option; won by ron.',
+    },
+  },
+  {
+    name: '無字',
+    english: 'No honors',
+    faan: 1,
+    category: 'composition',
+    description:
+      'Hand and melds contain only suited tiles — zero winds or dragons. Enabled with extended yaku rules.',
+    example: {
+      concealed: [
+        s('man', 1),
+        s('man', 2),
+        s('man', 3),
+        s('pin', 4),
+        s('pin', 5),
+        s('pin', 6),
+        s('sou', 7),
+        s('sou', 8),
+        s('sou', 9),
+        s('pin', 2),
+        s('pin', 3),
+        s('sou', 8),
+        s('sou', 8),
+      ],
+      melds: [],
+      winningTile: s('pin', 4),
+      note: 'Extended yaku option.',
+    },
+  },
+  {
     name: '四槓子',
     english: 'All gangs',
     faan: 13,
     category: 'shape',
     description: 'Four gangs (any mix of concealed / exposed / promoted) plus a pair.',
     example: {
-      concealed: [s('pin', 9), s('pin', 9)],
+      concealed: [s('pin', 9)],
       melds: [
         gangConcealed(s('man', 1)),
         gangExposed(s('pin', 4)),
@@ -690,7 +813,8 @@ export const SCORING_RULES: ScoringRule[] = [
     english: 'Blessing of heaven',
     faan: 13,
     category: 'blessing',
-    description: 'Dealer wins on the opening 14-tile self-draw — before anyone has discarded.',
+    description:
+      'Dealer wins on the opening 14-tile self-draw — before anyone has discarded or declared a meld.',
     example: {
       concealed: VANILLA_CONCEALED,
       melds: [],
@@ -703,7 +827,7 @@ export const SCORING_RULES: ScoringRule[] = [
     faan: 13,
     category: 'blessing',
     description:
-      'Non-dealer wins on the dealer’s very first discard — before any other tile has been pitched.',
+      'Non-dealer wins on the dealer’s very first discard — before anyone has declared a meld.',
     example: {
       concealed: VANILLA_CONCEALED,
       melds: [],
@@ -716,7 +840,7 @@ export const SCORING_RULES: ScoringRule[] = [
     faan: 13,
     category: 'blessing',
     description:
-      'Non-dealer wins on their own first self-draw — before they’ve discarded anything.',
+      'Non-dealer wins on their own first self-draw — before they’ve discarded, and before anyone has declared a meld.',
     example: {
       concealed: VANILLA_CONCEALED,
       melds: [],
@@ -724,3 +848,137 @@ export const SCORING_RULES: ScoringRule[] = [
     },
   },
 ];
+
+export const EXTENDED_YAKU_RULE_NAMES: ReadonlySet<string> = new Set([
+  '三暗刻',
+  '一條龍',
+  '全求人',
+  '無字',
+]);
+
+export interface SearchScoringRulesOptions {
+  category?: ScoringRuleCategory;
+  minFaan?: number;
+  maxFaan?: number;
+  /** When `false`, excludes the 4 opt-in `extendedYaku` rules (三暗刻, 一條龍, 全求人, 無字). Defaults to `true`. */
+  includeExtended?: boolean;
+}
+
+const SCORING_RULE_KEYWORDS: Readonly<Record<string, readonly string[]>> = {
+  自摸: ['zimo', 'tsumo', 'self draw', 'ji moh', '自摸'],
+  門前清: ['menqing', 'menzen', 'closed', 'concealed', 'mun chin ching', '门前清'],
+  槓上開花: ['gangshangkaihua', 'rinshan', 'kong bloom', 'replacement', 'kong draw', '杠上开花'],
+  槓上槓: ['gangshanggang', 'double kong', 'two kongs', '杠上杠'],
+  海底撈月: ['haidi', 'haitei', 'houtei', 'last tile', 'river bottom', 'sea bottom', '海底捞月'],
+  搶槓: ['qianggang', 'chankan', 'rob kong', 'robbing', '抢杠'],
+  平和: ['pinghu', 'pinfu', 'ping wu', 'all chows', 'all runs', 'sequences', '平糊'],
+  混一色: ['hunyise', 'honitsu', 'wan yat sik', 'half flush', 'mixed flush'],
+  清一色: ['qingyise', 'chinitsu', 'ching yat sik', 'full flush', 'pure flush'],
+  九蓮寶燈: ['jiulian', 'chuuren', 'nine gates', 'nine lanterns', '九莲宝灯'],
+  混么九: ['hunyaojiu', 'honroutou', 'mixed terminals', 'terminals honors', '混幺九'],
+  全帶么: ['quandaiyao', 'chanta', 'outside hand', 'mixed outside', '全带幺'],
+  清么九: ['qingyaojiu', 'chinroutou', 'all terminals', 'pure terminals', '清幺九'],
+  字一色: ['ziyise', 'tsuuiisou', 'all honors', 'all honours', 'honors only'],
+  三元牌: ['sanyuan', 'yakuhai', 'dragon', 'zhong', 'fa', 'bai', '中', '發', '白'],
+  小三元: ['xiaosanyuan', 'shousangen', 'small three dragons', 'little dragons'],
+  大三元: ['dasanyuan', 'daisangen', 'big three dragons', 'great dragons'],
+  圈風: ['quanfeng', 'bakaze', 'prevailing wind', 'round wind', 'yakuhai', '圈风'],
+  門風: ['menfeng', 'jikaze', 'seat wind', 'own wind', 'yakuhai', '门风'],
+  小四喜: ['xiaosixi', 'shousuushii', 'small four winds', 'little winds'],
+  大四喜: ['dasixi', 'daisuushii', 'big four winds', 'great winds'],
+  對對和: ['duiduihu', 'toitoi', 'all pungs', 'all triplets', 'pong', '对对和', '對對糊'],
+  七對子: ['qiduizi', 'chiitoi', 'chiitoitsu', 'seven pairs', '7 pairs', '七对子'],
+  十三幺: ['shisanyao', 'kokushi', 'thirteen orphans', '13 orphans', '十三么'],
+  四暗刻: ['sianke', 'suuankou', 'four concealed', '4 concealed triplets'],
+  三暗刻: ['sananke', 'sanankou', 'three concealed', '3 concealed triplets', 'extended'],
+  一條龍: [
+    'yitiaolong',
+    'ittsu',
+    'ikkitsuukan',
+    'pure straight',
+    'dragon straight',
+    '一条龙',
+    'extended',
+  ],
+  全求人: ['quanqiuren', 'all melded', 'fully melded', 'open hand', 'extended'],
+  無字: ['wuzi', 'no honors', 'no honours', 'suited only', '无字', 'extended'],
+  四槓子: ['sigangzi', 'suukantsu', 'four kongs', 'all gangs', '4 gangs', '四杠子'],
+  天糊: ['tianhu', 'tenhou', 'blessing of heaven', 'heavenly hand', '天和'],
+  地糊: ['dihu', 'chiihou', 'blessing of earth', 'earthly hand', '地和'],
+  人糊: ['renhu', 'renhou', 'blessing of man', 'human hand', '人和'],
+};
+
+/**
+ * Search and filter `SCORING_RULES` case-insensitively across Traditional/Simplified
+ * Chinese names, English glosses, pinyin/Cantonese keywords, and descriptions,
+ * with optional category, faan range, and `includeExtended` filters.
+ */
+export function searchScoringRules(
+  query: string,
+  options?: SearchScoringRulesOptions,
+): ScoringRule[] {
+  const category = options?.category;
+  const minFaan = options?.minFaan;
+  const maxFaan = options?.maxFaan;
+  const includeExtended = options?.includeExtended ?? true;
+
+  const tokens = query
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((t) => t.length > 0);
+
+  return SCORING_RULES.filter((rule) => {
+    if (!includeExtended && EXTENDED_YAKU_RULE_NAMES.has(rule.name)) return false;
+    if (category !== undefined && rule.category !== category) return false;
+    if (minFaan !== undefined && rule.faan < minFaan) return false;
+    if (maxFaan !== undefined && rule.faan > maxFaan) return false;
+    if (tokens.length === 0) return true;
+
+    const keywords = SCORING_RULE_KEYWORDS[rule.name] ?? [];
+    const haystack = [rule.name, rule.english, rule.category, rule.description, ...keywords]
+      .join(' ')
+      .toLowerCase();
+
+    return tokens.every((tok) => haystack.includes(tok));
+  });
+}
+
+const SCORING_RULE_LOOKUP: ReadonlyMap<string, ScoringRule> = (() => {
+  const map = new Map<string, ScoringRule>();
+  for (const rule of SCORING_RULES) {
+    map.set(rule.name, rule);
+  }
+  const dragonRule = map.get('三元牌');
+  if (dragonRule) {
+    for (const d of DRAGONS) {
+      map.set(`三元牌 ${d}`, dragonRule);
+    }
+  }
+  const prevailingRule = map.get('圈風');
+  if (prevailingRule) {
+    for (const w of WINDS) {
+      map.set(`圈風 ${w}`, prevailingRule);
+    }
+  }
+  const seatRule = map.get('門風');
+  if (seatRule) {
+    for (const w of WINDS) {
+      map.set(`門風 ${w}`, seatRule);
+    }
+  }
+  return map;
+})();
+
+/**
+ * Look up the catalog `ScoringRule` for any runtime `FaanBreakdown.name`
+ * emitted by `scoreHand` — including dynamic honor-suffixed entries such as
+ * `'三元牌 Z'`, `'三元牌 F'`, `'三元牌 B'`, `'圈風 E'`, `'圈風 S'`, `'門風 W'`,
+ * as well as all base and `extendedYaku` pattern names. Returns `null` for
+ * unknown or unrecognized entry names.
+ */
+export function findScoringRule(entryName: string): ScoringRule | null {
+  const normalized = entryName.trim().replace(/\s+/g, ' ');
+  if (normalized.length === 0) return null;
+  return SCORING_RULE_LOOKUP.get(normalized) ?? null;
+}

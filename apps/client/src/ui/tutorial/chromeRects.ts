@@ -101,9 +101,12 @@ export function collectChromeRects({
 }: CollectOptions): HaloRect[] {
   const out: HaloRect[] = [];
   const targetSel = activeTargetId ? `[${TARGET_ATTR}="${activeTargetId}"]` : null;
+  const handParked =
+    activeTargetId === 'dice-ceremony' && doc.querySelector('[data-hand-parked="true"]') !== null;
   const nodes = Array.from(doc.querySelectorAll<HTMLElement>(SELECTOR));
   for (const el of nodes) {
     if (el.closest(`[${OVERLAY_ATTR}], [${IGNORE_ATTR}]`)) continue;
+    if (handParked && el.dataset.testid === 'own-hand-tile') continue;
     const inTarget = targetSel !== null && el.closest(targetSel) !== null;
     if (inTarget && !focusBand) continue;
     // An element that *contains* the spotlit target is the slot it sits
@@ -191,21 +194,8 @@ export function findFocusRect(
     return { left: b.left - origin.x, top: b.top - origin.y, width: b.width, height: b.height };
   };
   let through: HaloRect | null = null;
-  for (const c of focus.through) {
-    let el: HTMLElement | null = null;
-    if ('testId' in c) {
-      el = root.querySelector<HTMLElement>(`[data-testid="${c.testId}"]`);
-    } else {
-      for (const cand of Array.from(
-        root.querySelectorAll<HTMLElement>('[role="button"], div[dir="auto"]'),
-      )) {
-        if ((cand.textContent ?? '').trim() === c.text) {
-          el = cand;
-          break;
-        }
-      }
-    }
-    through = toRect(el);
+  for (const testId of focus.through) {
+    through = toRect(root.querySelector(`[data-testid="${testId}"]`));
     if (through) break;
   }
   return { through, from: toRect(root.firstElementChild) };
@@ -285,4 +275,28 @@ export function handTilesInPlace(doc: Document): boolean {
       return false;
   }
   return true;
+}
+
+/**
+ * True when any non-overlay HUD element currently has a running finite
+ * CSS animation (such as `.mj-hud-fade`'s 200 ms `translateY(8px)` slide
+ * when HUD chrome mounts or remounts after a lesson restart). Infinite
+ * ambient loops (e.g. `.mj-pulse`) and non-keyframe color transitions are
+ * ignored so they never hold the tutorial reveal gate.
+ */
+export function hasRunningChromeAnimation(doc: Document): boolean {
+  const nodes = Array.from(doc.querySelectorAll<HTMLElement>(`${SELECTOR}, .mj-hud-fade`));
+  for (const el of nodes) {
+    if (el.closest(`[${OVERLAY_ATTR}], [${IGNORE_ATTR}]`)) continue;
+    const getAnims = (el as { getAnimations?: () => readonly Animation[] }).getAnimations;
+    if (typeof getAnims !== 'function') continue;
+    for (const anim of getAnims.call(el)) {
+      if (anim.playState !== 'running') continue;
+      if (!('animationName' in anim)) continue;
+      const iterations = anim.effect?.getTiming?.()?.iterations;
+      if (iterations !== undefined && !Number.isFinite(iterations)) continue;
+      return true;
+    }
+  }
+  return false;
 }

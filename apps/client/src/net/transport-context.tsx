@@ -1,6 +1,13 @@
-import type { Action, Seat } from '@mahjong/game-logic';
+import type { Seat } from '@mahjong/game-logic';
 import { emptyState, soloRulesFrom, startHand } from '@mahjong/game-logic';
-import type { BotKind, ListLobbiesResponse } from '@mahjong/protocol';
+import {
+  type ListLobbiesResponse,
+  type RuleConfig,
+  type SessionBotKind,
+  type WireAction,
+  isValidMatchCode,
+} from '@mahjong/protocol';
+import { router } from 'expo-router';
 import {
   type ReactNode,
   createContext,
@@ -13,13 +20,21 @@ import {
 } from 'react';
 import { AppState } from 'react-native';
 import { getDisplayName, getPlayerId } from '../identity';
-import { stop as lanStop, unadvertise as lanUnadvertise } from '../native/lan-server';
-import { useRecorder } from '../replay/recorder';
+import { forgetOpenRecording, useRecorder } from '../replay/recorder';
 import { useGame } from '../state/game';
+import { resolvedHandKey, usePersonalStats } from '../state/personal-stats';
 import { type SoloSnapshot, clearSoloSnapshot } from '../state/solo-persist';
-import { LESSONS, useTutorial } from '../state/tutorial';
+import { LESSONS, isLessonHand, useTutorial } from '../state/tutorial';
+import { preload3DScenes } from '../three/entry';
+import { resolveRenderer } from '../three/renderer';
+import { buildKickSeatMessage, buildTransferHostMessage } from './host-controls';
 import type { JoinInfo } from './join-info';
-import { getActiveLanHostBridge, stopLanHostBridge } from './lan-host-bridge';
+import { getActiveLanHostBridge, stopLanHosting } from './lan-host-bridge';
+import type { LobbyListFilters } from './lobby-filters';
+import { normalizeLanHostUrl } from './match-route';
+import { type QuickMatchResult, requestQuickMatch } from './quick-match';
+import { computeBackoffMs, shouldRetry } from './reconnect-backoff';
+import { clearReconnectToken, getReconnectToken } from './reconnect-token';
 import { resolveServerHost } from './server-host';
 import {
   type SoloTransportControls,
@@ -42,6 +57,15 @@ interface TransportContextValue {
   hasTransport: boolean;
   /** 'idle' before any join, otherwise the underlying transport's status. */
   status: 'idle' | TransportStatus;
+  /** Current automatic reconnect attempt (0 when connected or idle). */
+  reconnectAttempt: number;
+  /** True once automatic reconnect retries have been exhausted. */
+  reconnectExhausted: boolean;
+  /** Error code with which the server turned this client away, or null.
+   *  Nothing reconnects on its own then; see `useRefusal` for the UI side. */
+  refusal: string | null;
+  /** Immediately reset backoff and attempt to reconnect the current online/LAN match. */
+  reconnectNow: () => void;
   /** Resolved server host string for the most recent online join, for diagnostics. */
   resolvedHost: string;
   /** Last successful join descriptor — null before any join + after `leave`. */
@@ -52,6 +76,8 @@ interface TransportContextValue {
    * lobby-browser "Watch" path.
    */
   joinOnline: (code: string, opts?: { asSpectator?: boolean }) => void;
+  /** Request an open matching room (or create one) via `POST /quick-match` and join immediately. */
+  quickMatch: (faanMin?: RuleConfig['faanMin']) => Promise<QuickMatchResult>;
   joinLan: (hostUrl: string, code: string) => void;
   joinSolo: () => void;
   /** Tutorial entry point. Forces all bots to `passive`, seeds the
@@ -59,27 +85,47 @@ interface TransportContextValue {
    *  and kicks the lesson controller into step 0 so the welcome
    *  overlay surfaces as soon as `<Match>` mounts. */
   joinSoloTutorial: (lessonId: string) => void;
+  /** End the lesson, finished or not, but stay in its hand: the user's own bots
+   *  take over from the lesson's, which never call or win on a discard. */
+  playOnAfterLesson: () => void;
   /** Reload-survival entry point: seed a fresh solo transport with the
    *  persisted engine snapshot read from `mj.activeMatch.solo.v1`.
-   *  See `apps/client/app/match.tsx`. */
+   *  See `apps/client/app/match.tsx` and the lobby's "Resume match". */
   joinSoloResume: (snap: SoloSnapshot) => void;
   leave: () => void;
-  send: (action: Action) => void;
+  send: (action: WireAction) => void;
   sendChat: (text: string) => void;
   /** Solo: live-update + persist `settings.botSkills`. Online/LAN: send to host. */
-  seatBot: (seat: Seat, kind: BotKind) => void;
+  seatBot: (seat: Seat, kind: SessionBotKind) => void;
   /** No-op for solo (the user always holds seat 0). Online/LAN: send to host. */
   unseatBot: (seat: Seat) => void;
+  /** Host-only (online/LAN): transfer room host privileges to another connected human seat. */
+  transferHost: (seat: Seat) => void;
+  /** Host-only (online/LAN waiting room): kick a guest or bot from a seat. */
+  kickSeat: (seat: Seat) => void;
   /** Fetch the public lobby list from the configured online server.
    *  Returns null on any error (offline, server doesn't support it,
    *  parse failure). The lobby-browser modal calls this on open + on
    *  manual refresh. */
-  fetchOpenLobbies: () => Promise<ListLobbiesResponse | null>;
+  fetchOpenLobbies: (filters?: LobbyListFilters) => Promise<ListLobbiesResponse | null>;
 }
 
 const TransportContext = createContext<TransportContextValue | null>(null);
 
 const CLAIM_RACE_WINDOW_MS = 5_000;
+
+/** Let every bot choose its own moves again. */
+function clearLessonBotRules(): void {
+  globalThis.__MAHJONG_TEST_BOT_SCRIPTS__ = undefined;
+  globalThis.__MAHJONG_TUTORIAL_FORCE_PASS__ = undefined;
+}
+
+function statsScopeFor(join: JoinInfo | null): string | undefined {
+  if (!join) return undefined;
+  if (join.kind === 'solo') return 'solo';
+  if (join.kind === 'lan') return `lan:${join.hostUrl}:${join.code}`;
+  return `online:${join.host}:${join.code}`;
+}
 
 /**
  * Single source of truth for the live transport. Owns the WebSocket /
@@ -102,8 +148,12 @@ const CLAIM_RACE_WINDOW_MS = 5_000;
  */
 export function TransportProvider({ children }: { children: ReactNode }) {
   const [transport, setTransport] = useState<Transport | null>(null);
+  const transportRef = useRef<Transport | null>(null);
   const [matchCode, setMatchCode] = useState<string | null>(null);
   const [status, setStatus] = useState<'idle' | TransportStatus>('idle');
+  const [reconnectAttempt, setReconnectAttempt] = useState(0);
+  const [reconnectExhausted, setReconnectExhausted] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
   const [resolvedHost, setResolvedHost] = useState<string>('');
   /** Re-create info captured the last time we joined, exposed via the
    *  context so route components can rebuild the URL on reload. The
@@ -113,6 +163,70 @@ export function TransportProvider({ children }: { children: ReactNode }) {
    *  handler). */
   const [joinInfo, setJoinInfo] = useState<JoinInfo | null>(null);
   const reconnectInfoRef = useRef<JoinInfo | null>(null);
+  const refusalRef = useRef<string | null>(null);
+  const reconnectAttemptRef = useRef(0);
+  const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const joinSeqRef = useRef(0);
+  const quickMatchAbortRef = useRef<AbortController | null>(null);
+  const hostedLanRef = useRef<{ bridge: object; hostUrl: string; code: string } | null>(null);
+
+  const stopLeakedLanHost = useCallback((nextLan?: { hostUrl: string; code: string }) => {
+    const activeBridge = getActiveLanHostBridge();
+    if (activeBridge === null) {
+      hostedLanRef.current = null;
+      return;
+    }
+    if (!nextLan) {
+      hostedLanRef.current = null;
+      void stopLanHosting();
+      return;
+    }
+    const prev = hostedLanRef.current;
+    if (prev === null || prev.bridge !== activeBridge) {
+      // Fresh bridge created by `useLanHost` right before calling `joinLan`.
+      hostedLanRef.current = { bridge: activeBridge, hostUrl: nextLan.hostUrl, code: nextLan.code };
+      return;
+    }
+    const sameHostedTarget =
+      prev.code === nextLan.code &&
+      normalizeLanHostUrl(prev.hostUrl) === normalizeLanHostUrl(nextLan.hostUrl);
+    if (!sameHostedTarget) {
+      hostedLanRef.current = null;
+      void stopLanHosting();
+    }
+  }, []);
+
+  const cancelPendingQuickMatch = useCallback(() => {
+    joinSeqRef.current += 1;
+    const controller = quickMatchAbortRef.current;
+    quickMatchAbortRef.current = null;
+    controller?.abort();
+  }, []);
+
+  const clearReconnectTimer = useCallback(() => {
+    if (reconnectTimerRef.current !== null) {
+      clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+    }
+  }, []);
+
+  const resetReconnectState = useCallback(() => {
+    clearReconnectTimer();
+    reconnectAttemptRef.current = 0;
+    setReconnectAttempt(0);
+    setReconnectExhausted(false);
+  }, [clearReconnectTimer]);
+
+  useEffect(
+    () => () => {
+      clearReconnectTimer();
+      cancelPendingQuickMatch();
+      const current = transportRef.current;
+      transportRef.current = null;
+      current?.close();
+    },
+    [clearReconnectTimer, cancelPendingQuickMatch],
+  );
 
   const reset = useGame((s) => s.reset);
   const recorderFinalizeMatch = useRecorder((s) => s.finalizeMatch);
@@ -126,32 +240,55 @@ export function TransportProvider({ children }: { children: ReactNode }) {
   // landed too late.
   const lastMeaningfulClaimRef = useRef<number>(0);
 
-  const swap = useCallback((next: Transport, code: string | null) => {
-    setTransport((prev) => {
-      prev?.close();
-      return next;
-    });
-    setMatchCode(code);
-    setStatus(next.status());
+  /** Put `next` on the wire; null stands for a connection that never started. */
+  const swap = useCallback(
+    (next: Transport | null, code: string | null) => {
+      cancelPendingQuickMatch();
+      if (resolveRenderer(useGame.getState().settings.renderer) === '3d') {
+        preload3DScenes();
+      }
+      const prev = transportRef.current;
+      transportRef.current = next;
+      if (prev !== next) prev?.close();
+      setTransport(next);
+      setMatchCode(code);
+      setStatus(next?.status() ?? 'closed');
+    },
+    [cancelPendingQuickMatch],
+  );
+
+  const recordRefusal = useCallback((code: string | null) => {
+    refusalRef.current = code;
+    setRefusal(code);
   }, []);
 
   // Mirror the join descriptor into the React state (for URL
   // reconstruction on reload) and the parallel ref (for callbacks that
   // need the latest value without a useCallback dep churn).
-  const recordJoin = useCallback((info: JoinInfo) => {
-    reconnectInfoRef.current = info;
-    setJoinInfo(info);
-  }, []);
+  const recordJoin = useCallback(
+    (info: JoinInfo) => {
+      reconnectInfoRef.current = info;
+      setJoinInfo(info);
+      recordRefusal(null);
+      useGame.getState().setRoomNotice(null);
+    },
+    [recordRefusal],
+  );
 
-  const joinOnline = useCallback(
-    (code: string, opts?: { asSpectator?: boolean }) => {
-      const spectate = opts?.asSpectator === true;
-      recordJoin({ kind: 'online', code, ...(spectate ? { spectate: true } : {}) });
+  const openOnline = useCallback(
+    (code: string, opts: { asSpectator?: boolean; resetBackoff?: boolean } = {}) => {
+      stopLeakedLanHost();
+      const spectate = opts.asSpectator === true;
+      if (opts.resetBackoff !== false) resetReconnectState();
+      else clearReconnectTimer();
+      const host = resolveServerHost();
+      const join = { kind: 'online', host, code } as const;
+      recordJoin(spectate ? { ...join, spectate } : join);
       // Switching transports invalidates any prior solo snapshot — the
       // engine state about to arrive belongs to a different match.
       clearSoloSnapshot();
-      const host = resolveServerHost();
       setResolvedHost(host);
+      const reconnectToken = spectate ? undefined : getReconnectToken(join);
       swap(
         createOnlineTransport({
           host,
@@ -159,36 +296,167 @@ export function TransportProvider({ children }: { children: ReactNode }) {
           playerId: getPlayerId(),
           displayName: getDisplayName(),
           ...(spectate ? { spectate: true } : {}),
+          ...(reconnectToken ? { reconnectToken } : {}),
         }),
         code,
       );
     },
-    [swap, recordJoin],
+    [swap, recordJoin, resetReconnectState, clearReconnectTimer, stopLeakedLanHost],
   );
 
-  const joinLan = useCallback(
-    (hostUrl: string, code: string) => {
-      recordJoin({ kind: 'lan', hostUrl, code });
+  const joinOnline = useCallback(
+    (code: string, opts?: { asSpectator?: boolean }) => {
+      openOnline(code, { ...opts, resetBackoff: true });
+    },
+    [openOnline],
+  );
+
+  const quickMatch = useCallback(
+    async (faanMin?: RuleConfig['faanMin']): Promise<QuickMatchResult> => {
+      cancelPendingQuickMatch();
+      const seq = joinSeqRef.current;
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      quickMatchAbortRef.current = controller;
+      const host = resolveServerHost();
+      setResolvedHost(host);
+      try {
+        const result = await requestQuickMatch(host, {
+          faanMin,
+          ...(controller ? { signal: controller.signal } : {}),
+        });
+        if (joinSeqRef.current !== seq) {
+          return { ok: false, errorCode: 'aborted' };
+        }
+        if (result.ok) {
+          openOnline(result.matchCode, { resetBackoff: true });
+        }
+        return result;
+      } finally {
+        if (quickMatchAbortRef.current === controller) {
+          quickMatchAbortRef.current = null;
+        }
+      }
+    },
+    [cancelPendingQuickMatch, openOnline],
+  );
+
+  const openLan = useCallback(
+    (hostUrl: string, code: string, resetBackoff = true) => {
+      stopLeakedLanHost({ hostUrl, code });
+      if (resetBackoff) resetReconnectState();
+      else clearReconnectTimer();
+      const join = { kind: 'lan', hostUrl, code } as const;
+      recordJoin(join);
       clearSoloSnapshot();
       // Mirror `joinOnline`: tell the lobby's connection-status line
       // which host we're trying so a failed connection surfaces the
       // actual URL ("Tried http://192.168.1.42:7777") instead of the
       // useless "Tried (no host)" fallback.
       setResolvedHost(hostUrl);
-      swap(
-        createLanTransport({
+      const reconnectToken = getReconnectToken(join);
+      let next: Transport | null = null;
+      try {
+        next = createLanTransport({
           hostUrl,
           matchCode: code,
           playerId: getPlayerId(),
           displayName: getDisplayName(),
-        }),
-        code,
-      );
+          ...(reconnectToken ? { reconnectToken } : {}),
+        });
+      } catch (err) {
+        // What was typed is no address, or an https page asked for a plain
+        // `ws://` socket, which browsers forbid.
+        console.warn('joinLan: could not open a socket', err);
+      }
+      swap(next, code);
     },
-    [swap, recordJoin],
+    [swap, recordJoin, resetReconnectState, clearReconnectTimer, stopLeakedLanHost],
   );
 
+  const joinLan = useCallback(
+    (hostUrl: string, code: string) => {
+      openLan(hostUrl, code, true);
+    },
+    [openLan],
+  );
+
+  const reconnectNow = useCallback(() => {
+    const info = reconnectInfoRef.current;
+    if (!info || info.kind === 'solo') return;
+    if (info.kind === 'online') {
+      openOnline(info.code, {
+        ...(info.spectate ? { asSpectator: true } : {}),
+        resetBackoff: true,
+      });
+    } else if (info.kind === 'lan') {
+      openLan(info.hostUrl, info.code, true);
+    }
+  }, [openOnline, openLan]);
+
+  // Tear down all local transport / match state. Used by both an
+  // explicit `leave()` and room-closing server messages (HOST_LEFT,
+  // KICKED, ROOM_EXPIRED — handled inside `useWireRouter`), which all
+  // need to reset the same fields, stop any active LAN host bridge,
+  // and reset the engine store.
+  const teardown = useCallback(() => {
+    cancelPendingQuickMatch();
+    statsLeaveMatch();
+    // Persist the in-memory replay draft (auto or explicit) before the
+    // store gets cleared. Reads the live settings off the zustand
+    // store so teardowns triggered by HOST_LEFT respect the user's
+    // current toggles even if they flipped them mid-match.
+    const settings = useGame.getState().settings;
+    recorderFinalizeMatch(settings.autoRecordReplays, settings.replayQuota);
+    // Tear down any in-flight tutorial too — leaving the match
+    // mid-lesson should drop the lesson, same as the Skip button.
+    useTutorial.getState().dismiss();
+    // Clear any lesson-installed bot scripts unconditionally on
+    // match teardown, so a follow-up regular solo match doesn't
+    // inherit them (e.g. bot 3 stuck pre-discarding a specific
+    // tile). Existing e2e specs that set scripts via page.evaluate
+    // do so per-test and never trigger teardown mid-test, so this
+    // is safe to wipe.
+    clearLessonBotRules();
+    // The `drawn-game` lesson pins the wall to a small depth via this
+    // global; clear unconditionally on teardown so a follow-up regular
+    // solo match doesn't inherit the tiny wall and end after a couple
+    // of turns. Mirrors the bot-scripts cleanup just above.
+    globalThis.__MAHJONG_TEST_WALL_DEPTH__ = undefined;
+    resetReconnectState();
+    const activeJoin = reconnectInfoRef.current;
+    if (activeJoin && activeJoin.kind !== 'solo') {
+      clearReconnectToken(activeJoin);
+    }
+    const prev = transportRef.current;
+    transportRef.current = null;
+    prev?.close();
+    // Only the LAN host has a bridge. Leaving or losing the room (e.g.
+    // ROOM_EXPIRED) ends the match for every guest because the server lives
+    // in this app: tell them, then free the port, mDNS advertisement, and
+    // keep-awake lock for the next `Host LAN match` (which waits for this).
+    hostedLanRef.current = null;
+    if (getActiveLanHostBridge() !== null) void stopLanHosting();
+    setTransport(null);
+    setMatchCode(null);
+    setStatus('idle');
+    reconnectInfoRef.current = null;
+    setJoinInfo(null);
+    recordRefusal(null);
+    reset();
+  }, [cancelPendingQuickMatch, reset, recorderFinalizeMatch, resetReconnectState, recordRefusal]);
+
+  const leave = useCallback(() => {
+    cancelPendingQuickMatch();
+    const current = transportRef.current;
+    current?.send({ t: 'leave' });
+    transportRef.current = null;
+    current?.close();
+    clearSoloSnapshot();
+    teardown();
+  }, [cancelPendingQuickMatch, teardown]);
+
   const joinSolo = useCallback(() => {
+    stopLeakedLanHost();
     recordJoin({ kind: 'solo' });
     // Fresh solo launch wipes any stale snapshot from a previous run —
     // the new transport will overwrite it on its first `setState` /
@@ -205,7 +473,7 @@ export function TransportProvider({ children }: { children: ReactNode }) {
       }),
       'SOLO',
     );
-  }, [swap, recordJoin]);
+  }, [swap, recordJoin, stopLeakedLanHost]);
 
   const joinSoloTutorial = useCallback(
     (lessonId: string) => {
@@ -214,8 +482,6 @@ export function TransportProvider({ children }: { children: ReactNode }) {
         console.warn(`joinSoloTutorial: unknown lesson "${lessonId}"`);
         return;
       }
-      recordJoin({ kind: 'solo' });
-      clearSoloSnapshot();
       // Pre-build the engine state at the lesson's deterministic seed
       // so the wall is identical every run. `seedState` lands the
       // transport straight in `phase: 'turn'`, skipping the dice
@@ -259,6 +525,23 @@ export function TransportProvider({ children }: { children: ReactNode }) {
       // owns the rest of the engine-state mutation; see
       // `applyTestWallDepth` for the slice contract.
       const tutorialState = applyTestWallDepth(preparedState);
+      const { active, justCompleted } = useTutorial.getState();
+      const inMatch =
+        useGame.getState().state !== null && active === null && justCompleted === null;
+      if (inMatch) {
+        // The lesson replaces a real match, so end that one properly: close
+        // its recording and tell the others at the table. The next state
+        // goes in at once, or the table on screen would unmount in between.
+        leave();
+        useGame.getState().setState(tutorialState, 0);
+        // The route stays too, with the address of the match just left.
+        router.setParams({ solo: '1', code: undefined, host: undefined, spectate: undefined });
+      } else {
+        stopLeakedLanHost();
+      }
+      recordJoin({ kind: 'solo', lesson: true });
+      clearSoloSnapshot();
+      forgetOpenRecording();
       // Force every bot to `passive` for the duration of the lesson —
       // a heuristic bot might claim or self-draw mid-walkthrough,
       // which would invalidate the script's predicates. The user's
@@ -277,7 +560,8 @@ export function TransportProvider({ children }: { children: ReactNode }) {
         __MAHJONG_TEST_BOT_SCRIPTS__?: unknown;
         __MAHJONG_TUTORIAL_FORCE_PASS__?: boolean;
       };
-      w.__MAHJONG_TEST_BOT_SCRIPTS__ = lesson.botScripts;
+      // A copy, because the bots use their script up.
+      w.__MAHJONG_TEST_BOT_SCRIPTS__ = structuredClone(lesson.botScripts);
       // Force every bot to pass on unscripted claim windows for the
       // duration of the lesson — without this, `passiveBot.pickClaim`
       // flips a coin and will peng/gang/hu if it can. A passive bot
@@ -298,18 +582,42 @@ export function TransportProvider({ children }: { children: ReactNode }) {
       useTutorial.getState().begin(lessonId);
       reportTutorial(lessonId);
     },
-    [swap, recordJoin],
+    [swap, recordJoin, leave, stopLeakedLanHost],
   );
+
+  const playOnAfterLesson = useCallback(() => {
+    const { lessonSeed, dismiss, setDismissedTutorialSeed } = useTutorial.getState();
+    dismiss();
+    // The lesson chose the dealer, not the dice, so their card stays closed.
+    if (lessonSeed !== null) setDismissedTutorialSeed(lessonSeed);
+    clearLessonBotRules();
+    recordJoin({ kind: 'solo' });
+    const solo = transport as (Transport & Partial<SoloTransportControls>) | null;
+    const [first, second, third] = useGame.getState().settings.botSkills;
+    solo?.setBotSkill?.(1, first);
+    solo?.setBotSkill?.(2, second);
+    solo?.setBotSkill?.(3, third);
+    // Some lessons end on an example that exists only on screen.
+    if (solo?.state) useGame.getState().setState(solo.state());
+  }, [transport, recordJoin]);
 
   const joinSoloResume = useCallback(
     (snap: SoloSnapshot) => {
+      stopLeakedLanHost();
       recordJoin({ kind: 'solo' });
+      const { rules, phase, turnDeadlineMs } = snap.state;
+      // A turn in progress starts over: its deadline may be long gone, and the
+      // player should see the hand before a tile is thrown for them.
+      const state =
+        phase === 'turn' && turnDeadlineMs !== undefined
+          ? { ...snap.state, turnDeadlineMs: Date.now() + rules.turnTimeoutMs }
+          : snap.state;
       // Hydrate the zustand store BEFORE creating the transport so the
       // first render after route mount already has the engine + lobby
       // wired up. Without this, the brief gap between transport creation
       // and the deferred `setTimeout(() => emit(state), 0)` flashes the
       // "stranded" recovery screen.
-      useGame.getState().setState(snap.state, snap.you);
+      useGame.getState().setState(state, snap.you);
       useGame.getState().setLobby(snap.lobby);
       const skills = useGame.getState().settings.botSkills;
       swap(
@@ -317,21 +625,25 @@ export function TransportProvider({ children }: { children: ReactNode }) {
           playerId: getPlayerId(),
           displayName: getDisplayName(),
           botSkills: skills,
-          seedState: snap.state,
+          seedState: state,
+          matchStats: snap.matchStats,
+          botNames: Object.fromEntries(
+            snap.lobby.players.flatMap((p) => (p.isBot ? [[p.seat, p.displayName]] : [])),
+          ),
         }),
         'SOLO',
       );
     },
-    [swap, recordJoin],
+    [swap, recordJoin, stopLeakedLanHost],
   );
 
   const seatBot = useCallback(
-    (seat: Seat, kind: BotKind) => {
+    (seat: Seat, kind: SessionBotKind) => {
       if (reconnectInfoRef.current?.kind === 'solo' && seat >= 1 && seat <= 3) {
         const solo = transport as (Transport & Partial<SoloTransportControls>) | null;
         solo?.setBotSkill?.(seat as 1 | 2 | 3, kind);
         const cur = useGame.getState().settings.botSkills;
-        const next: [BotKind, BotKind, BotKind] = [...cur];
+        const next: [SessionBotKind, SessionBotKind, SessionBotKind] = [...cur];
         next[seat - 1] = kind;
         useGame.getState().setSettings({ botSkills: next });
         return;
@@ -349,79 +661,29 @@ export function TransportProvider({ children }: { children: ReactNode }) {
     [transport],
   );
 
-  const fetchOpenLobbies = useCallback(async () => {
+  const transferHost = useCallback(
+    (seat: Seat) => {
+      if (reconnectInfoRef.current?.kind === 'solo') return;
+      transport?.send(buildTransferHostMessage(seat));
+    },
+    [transport],
+  );
+
+  const kickSeat = useCallback(
+    (seat: Seat) => {
+      if (reconnectInfoRef.current?.kind === 'solo') return;
+      transport?.send(buildKickSeatMessage(seat));
+    },
+    [transport],
+  );
+
+  const fetchOpenLobbies = useCallback(async (filters?: LobbyListFilters) => {
     const host = resolveServerHost();
-    return fetchLobbyList(host);
+    return fetchLobbyList(host, filters);
   }, []);
 
-  // Tear down all local transport / match state. Used by both an
-  // explicit `leave()` and the HOST_LEFT server message (handled
-  // inside `useWireRouter`), which both need to reset the same
-  // fields plus reset the engine store.
-  const teardown = useCallback(() => {
-    statsLeaveMatch();
-    // Persist the in-memory replay draft (auto or explicit) before the
-    // store gets cleared. Reads the live settings off the zustand
-    // store so teardowns triggered by HOST_LEFT respect the user's
-    // current toggles even if they flipped them mid-match.
-    const settings = useGame.getState().settings;
-    recorderFinalizeMatch(settings.autoRecordReplays, settings.replayQuota);
-    // Tear down any in-flight tutorial too — leaving the match
-    // mid-lesson should drop the lesson, same as the Skip button.
-    useTutorial.getState().dismiss();
-    // Clear any lesson-installed bot scripts unconditionally on
-    // match teardown, so a follow-up regular solo match doesn't
-    // inherit them (e.g. bot 3 stuck pre-discarding a specific
-    // tile). Existing e2e specs that set scripts via page.evaluate
-    // do so per-test and never trigger teardown mid-test, so this
-    // is safe to wipe.
-    const w = globalThis as {
-      __MAHJONG_TEST_BOT_SCRIPTS__?: unknown;
-      __MAHJONG_TUTORIAL_FORCE_PASS__?: boolean | undefined;
-      __MAHJONG_TEST_WALL_DEPTH__?: number | undefined;
-    };
-    w.__MAHJONG_TEST_BOT_SCRIPTS__ = undefined;
-    w.__MAHJONG_TUTORIAL_FORCE_PASS__ = undefined;
-    // The `drawn-game` lesson pins the wall to a small depth via this
-    // global; clear unconditionally on teardown so a follow-up regular
-    // solo match doesn't inherit the tiny wall and end after a couple
-    // of turns. Mirrors the bot-scripts cleanup just above.
-    w.__MAHJONG_TEST_WALL_DEPTH__ = undefined;
-    setTransport(null);
-    setMatchCode(null);
-    setStatus('idle');
-    reconnectInfoRef.current = null;
-    setJoinInfo(null);
-    reset();
-  }, [reset, recorderFinalizeMatch]);
-
-  const leave = useCallback(() => {
-    transport?.send({ t: 'leave' });
-    transport?.close();
-    clearSoloSnapshot();
-    // If we're the LAN host (the in-process bridge is wired), tear
-    // down the embedded NanoHTTPD server + mDNS advertisement here.
-    // Without this, the server keeps running after the host leaves
-    // and the next `Host LAN match` either rebinds onto another port
-    // (orphaning the old one) or fails with EADDRINUSE on 7777. The
-    // bridge check is cheap and only true when this client started a
-    // server in `Lobby.tsx`'s `onHostLan`, so it's a no-op for guests
-    // and for online/solo matches.
-    if (getActiveLanHostBridge() !== null) {
-      stopLanHostBridge();
-      // Fire-and-forget teardown: both calls are best-effort cleanup,
-      // and the next `lanStart` defensively re-runs them anyway
-      // (`Lobby.onHostLan`). A native-side error here would only
-      // delay the next host attempt by one EADDRINUSE retry, so we
-      // log to surface real regressions but don't await/abort.
-      lanUnadvertise().catch((err) => console.warn('leave: lanUnadvertise failed', err));
-      lanStop().catch((err) => console.warn('leave: lanStop failed', err));
-    }
-    teardown();
-  }, [transport, teardown]);
-
   const send = useCallback(
-    (action: Action) => {
+    (action: WireAction) => {
       if (action.t === 'declareClaim' && action.claim.kind !== 'pass') {
         lastMeaningfulClaimRef.current = Date.now();
       }
@@ -438,33 +700,72 @@ export function TransportProvider({ children }: { children: ReactNode }) {
   );
 
   // Surface "Connecting…" / "Couldn't reach server" feedback to the
-  // lobby. On an online/LAN `closed` flip, also null the transport so
-  // the AppState foreground handler (or a user retry) can rejoin via
-  // the server's reconnect-grace window. Solo never closes unexpectedly.
-  //
-  // When the close arrives while the app is already foregrounded — the
-  // most common shape of "screen-lock blip" on Android, where the WS
-  // close fires *after* the AppState transition has settled — we also
-  // proactively re-join here. Without this, the AppState listener sees
-  // `transport` still non-null at the moment foreground fires and bails
-  // out, then the close lands a tick later but there's no subsequent
-  // foreground edge to retrigger it, so the user stays stuck on a dead
-  // transport until they manually retry.
+  // lobby and drive bounded exponential-backoff reconnection during an
+  // active online/LAN match. On a `closed` flip while foregrounded with
+  // an established match state, schedule a jittered backoff retry up to
+  // `BACKOFF_MAX_RETRIES`, then surface a manual Reconnect CTA instead
+  // of spinning in a tight loop. Initial lobby joins that fail before
+  // any state arrives stay `'closed'` immediately so the user sees the
+  // error line without waiting on retries. A refused join waits for the
+  // player: the server would only turn it down again.
   useEffect(() => {
     if (!transport) return;
     return transport.onStatus((s) => {
+      if (transportRef.current !== transport) return;
       setStatus(s);
       if (s !== 'closed') return;
       const info = reconnectInfoRef.current;
       if (!info || info.kind === 'solo') return;
-      setTransport(null);
-      if (AppState.currentState === 'active') {
-        if (info.kind === 'online') {
-          joinOnline(info.code, info.spectate ? { asSpectator: true } : undefined);
-        } else if (info.kind === 'lan') joinLan(info.hostUrl, info.code);
+      transportRef.current = null;
+      setTransport((cur) => (cur === transport ? null : cur));
+      if (refusalRef.current !== null) return;
+      if (useGame.getState().state === null) {
+        // The server turns down a malformed code before the socket opens.
+        if (info.kind === 'online' && !isValidMatchCode(info.code)) recordRefusal('MATCH_CODE');
+        return;
       }
+      if (AppState.currentState !== 'active') return;
+      const attempt = reconnectAttemptRef.current;
+      if (!shouldRetry(attempt)) {
+        setReconnectExhausted(true);
+        return;
+      }
+      const delayMs = computeBackoffMs(attempt);
+      reconnectAttemptRef.current = attempt + 1;
+      setReconnectAttempt(attempt + 1);
+      clearReconnectTimer();
+      reconnectTimerRef.current = setTimeout(() => {
+        reconnectTimerRef.current = null;
+        if (transportRef.current !== null) return;
+        const latest = reconnectInfoRef.current;
+        if (!latest || latest.kind === 'solo') return;
+        if (refusalRef.current !== null) return;
+        if (AppState.currentState !== 'active') return;
+        if (latest.kind === 'online') {
+          openOnline(latest.code, {
+            ...(latest.spectate ? { asSpectator: true } : {}),
+            resetBackoff: false,
+          });
+        } else if (latest.kind === 'lan') {
+          openLan(latest.hostUrl, latest.code, false);
+        }
+      }, delayMs);
     });
-  }, [transport, joinOnline, joinLan]);
+  }, [transport, openOnline, openLan, recordRefusal, clearReconnectTimer]);
+
+  const onRefused = useCallback(
+    (code: string) => {
+      const join = reconnectInfoRef.current;
+      // Asking again with the seat token the server just rejected can't work.
+      if (code === 'AUTH' && join && join.kind !== 'solo') clearReconnectToken(join);
+      clearReconnectTimer();
+      recordRefusal(code);
+      transportRef.current = null;
+      setTransport(null);
+      setStatus('closed');
+    },
+    [recordRefusal, clearReconnectTimer],
+  );
 
   useWireRouter({
     transport,
@@ -472,9 +773,34 @@ export function TransportProvider({ children }: { children: ReactNode }) {
     lastMeaningfulClaimRef,
     claimRaceWindowMs: CLAIM_RACE_WINDOW_MS,
     teardown,
+    onRefused,
   });
 
-  useReconnectOnForeground({ reconnectInfoRef, joinOnline, joinLan });
+  // Side-channel listener on the live transport for:
+  //   1. `state` → the server took us in, so the connection works. An open
+  //      socket alone doesn't show that: it may close again right away. Also
+  //      recovers resolved hand endings missed while briefly disconnected
+  //      (deduped against `delta` recordings by hand identity).
+  //   2. `delta` hand endings, except for a lesson's hand → update local personal stats.
+  useEffect(() => {
+    if (!transport) return;
+    return transport.onMessage((m) => {
+      if (m.t === 'state') {
+        resetReconnectState();
+        if (!isLessonHand(m.state)) {
+          usePersonalStats
+            .getState()
+            .recordResolvedState(m.state, m.you, statsScopeFor(reconnectInfoRef.current));
+        }
+      }
+      if (m.t === 'delta' && !isLessonHand(m.state)) {
+        const handKey = resolvedHandKey(m.state, statsScopeFor(reconnectInfoRef.current));
+        usePersonalStats.getState().recordEvents(m.events, useGame.getState().you, handKey);
+      }
+    });
+  }, [transport, resetReconnectState]);
+
+  useReconnectOnForeground({ reconnectInfoRef, refusalRef, joinOnline, joinLan });
 
   // Daily-active beacon (deduped per UTC day inside `reportVisit`).
   useEffect(() => {
@@ -499,36 +825,52 @@ export function TransportProvider({ children }: { children: ReactNode }) {
       matchCode,
       hasTransport: transport !== null,
       status,
+      reconnectAttempt,
+      reconnectExhausted,
+      refusal,
+      reconnectNow,
       resolvedHost,
       joinInfo,
       joinOnline,
+      quickMatch,
       joinLan,
       joinSolo,
       joinSoloTutorial,
+      playOnAfterLesson,
       joinSoloResume,
       leave,
       send,
       sendChat,
       seatBot,
       unseatBot,
+      transferHost,
+      kickSeat,
       fetchOpenLobbies,
     }),
     [
       matchCode,
       transport,
       status,
+      reconnectAttempt,
+      reconnectExhausted,
+      refusal,
+      reconnectNow,
       resolvedHost,
       joinInfo,
       joinOnline,
+      quickMatch,
       joinLan,
       joinSolo,
       joinSoloTutorial,
+      playOnAfterLesson,
       joinSoloResume,
       leave,
       send,
       sendChat,
       seatBot,
       unseatBot,
+      transferHost,
+      kickSeat,
       fetchOpenLobbies,
     ],
   );

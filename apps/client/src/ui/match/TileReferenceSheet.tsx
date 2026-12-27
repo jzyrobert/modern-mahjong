@@ -1,4 +1,5 @@
 import { Text, View } from 'react-native';
+import { useI18n } from '../../i18n';
 import { Modal } from '../Modal';
 import { COLORS } from '../colors';
 import { SheetBody } from './SheetBody';
@@ -24,13 +25,14 @@ interface TileReferenceSheetProps {
  * overflows the sheet's `maxHeight`, with a fold cue while it does.
  */
 export function TileReferenceSheet({ open, onClose, theme = 'paper' }: TileReferenceSheetProps) {
+  const { t, m } = useI18n();
   const glass = theme === 'glass';
   const P = sheetPalette(theme);
   const placement = useSheetPlacement();
   return (
     <Modal
       open={open}
-      title="Tile reference"
+      title={t.tileReference}
       onClose={onClose}
       placement={glass ? placement : 'bottom'}
       maxWidth={560}
@@ -38,20 +40,29 @@ export function TileReferenceSheet({ open, onClose, theme = 'paper' }: TileRefer
     >
       <SheetBody
         theme={theme}
-        contentContainerStyle={{ padding: glass ? 14 : 18, paddingBottom: 28, gap: 18 }}
+        contentContainerStyle={{ padding: glass ? 14 : 18, paddingBottom: 28, gap: 14 }}
       >
         <Text
           style={{
             fontSize: glass ? 13 : 12,
-            color: glass ? P.text2 : COLORS.ink3,
-            fontWeight: glass ? '500' : '600',
+            color: glass ? P.text : COLORS.ink2,
+            fontWeight: '600',
             lineHeight: 18,
           }}
         >
-          Hong Kong mahjong uses 136 tiles total — 3 suits × 9 ranks × 4 plus 7 honors × 4. Every
-          tile shown below has 3 invisible siblings of the same face.
+          {t.tilesPhysicalSummary}
         </Text>
         <TileReference theme={theme} />
+        <Text
+          style={{
+            fontSize: glass ? 12 : 11,
+            color: glass ? P.text2 : COLORS.ink3,
+            fontWeight: '500',
+            lineHeight: 16,
+          }}
+        >
+          {m.tileSetNotes}
+        </Text>
       </SheetBody>
       <View style={{ height: 8 }} />
     </Modal>

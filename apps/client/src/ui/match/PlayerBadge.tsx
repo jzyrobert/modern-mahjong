@@ -1,6 +1,7 @@
 import type { Seat, Wind } from '@mahjong/game-logic';
 import { useState } from 'react';
 import { Animated, Text, View } from 'react-native';
+import { useI18n } from '../../i18n';
 import type { LobbyState } from '../../state/game';
 import { nameForSeat } from '../../state/game';
 import { computeInitials } from '../../util';
@@ -71,7 +72,8 @@ export function PlayerBadge({
   drawCountdown = null,
   turnCountdown = null,
 }: PlayerBadgeProps) {
-  const name = nameForSeat(lobby, seat);
+  const { m } = useI18n();
+  const name = nameForSeat(lobby, seat, m.seat);
   const initials = computeInitials(name);
   const avatarBg = SEAT_COLOR[position];
 
@@ -150,10 +152,10 @@ export function PlayerBadge({
           }}
         >
           {drawCountdown !== null && cueBorder
-            ? `drawing in ${drawCountdown}s`
+            ? m.drawingIn(drawCountdown)
             : isActive && turnCountdown !== null
-              ? `${turnCountdown}s left`
-              : `${score} pt`}
+              ? m.shortSecondsLeft(turnCountdown)
+              : m.points(score)}
         </Text>
       </View>
     </View>

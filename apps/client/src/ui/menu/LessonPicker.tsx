@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
+import { useLessonText, useTutorialMessages } from '../../i18n/tutorial';
 import { useGame } from '../../state/game';
 import { LESSONS, LESSON_ORDER } from '../../state/tutorial';
 import { CheckIcon } from './icons';
@@ -23,14 +24,15 @@ export interface LessonItem {
 
 export function useLessonItems(): LessonItem[] {
   const completed = useGame((s) => s.settings.tutorialsCompleted);
+  const read = useLessonText();
   const items: LessonItem[] = [];
   LESSON_ORDER.forEach((id, i) => {
     const lesson = LESSONS[id];
     if (!lesson) return;
     items.push({
       id,
-      title: lesson.title,
-      blurb: lesson.blurb,
+      title: read(lesson.title),
+      blurb: read(lesson.blurb),
       done: completed.includes(id),
       index: i + 1,
     });
@@ -38,10 +40,11 @@ export function useLessonItems(): LessonItem[] {
   return items;
 }
 
-export function lessonProgressLabel(done: number, total: number): string {
-  if (done === 0) return 'New here? Pick any lesson to begin';
-  if (done >= total) return `All ${total} lessons complete`;
-  return `${done}/${total} lessons done`;
+export function useLessonProgressLabel(done: number, total: number): string {
+  const tm = useTutorialMessages();
+  if (done === 0) return tm.noneDone;
+  if (done >= total) return tm.allDone(total);
+  return tm.someDone(done, total);
 }
 
 function TickBadge({ done, size = 20 }: { done: boolean; size?: number }) {
@@ -69,9 +72,10 @@ interface LessonPressableProps {
 }
 
 function useLessonA11y(item: LessonItem) {
+  const tm = useTutorialMessages();
   return {
     accessibilityRole: 'button' as const,
-    accessibilityLabel: `${item.done ? 'Replay' : 'Start'} ${item.title}`,
+    accessibilityLabel: item.done ? tm.replayLesson(item.title) : tm.startLesson(item.title),
     testID: `lesson-${item.id}`,
   };
 }
@@ -103,13 +107,13 @@ export function LessonCard({
       })}
     >
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-        <Text style={[TYPE.label, { fontSize: 10, letterSpacing: 1.6, color: MENU.goldMuted }]}>
+        <Text style={[TYPE.sans, { fontSize: 11, fontWeight: '600', color: MENU.goldMuted }]}>
           {String(item.index).padStart(2, '0')}
         </Text>
         <TickBadge done={item.done} size={18} />
       </View>
       <Text
-        style={{ fontSize: 13, lineHeight: 16, fontWeight: '800', color: MENU.text }}
+        style={[TYPE.sans, { fontSize: 13, lineHeight: 17, fontWeight: '700', color: MENU.text }]}
         numberOfLines={2}
       >
         {item.title}
@@ -121,7 +125,7 @@ export function LessonCard({
   );
 }
 
-/** Grid chip (desktop card): tick + title on one compact row. */
+/** Quiet, lightly divided row (desktop card): tick + title + compact index. */
 export function LessonChip({ item, onPress }: LessonPressableProps) {
   const [hovered, setHovered] = useState(false);
   return (
@@ -134,32 +138,43 @@ export function LessonChip({ item, onPress }: LessonPressableProps) {
         flexDirection: 'row',
         alignItems: 'center',
         gap: 8,
-        paddingVertical: 8,
-        paddingHorizontal: 10,
-        minHeight: 40,
-        borderRadius: 10,
-        backgroundColor: pressed ? MENU.fillHi : hovered ? MENU.fillHi : MENU.fill,
-        borderWidth: 1,
-        borderColor: item.done ? MENU.goldEdge : MENU.hairlineSoft,
+        paddingVertical: 7,
+        paddingHorizontal: 6,
+        minHeight: 36,
+        borderRadius: 6,
+        backgroundColor: pressed ? MENU.fillHi : hovered ? MENU.fill : 'transparent',
+        borderBottomWidth: 1,
+        borderBottomColor: MENU.hairlineSoft,
         ...HOVER_TRANSITION,
-        transform: [{ scale: pressed ? 0.97 : 1 }],
       })}
     >
-      <TickBadge done={item.done} size={18} />
+      <TickBadge done={item.done} size={16} />
       <Text
-        style={{
-          flex: 1,
-          minWidth: 0,
-          fontSize: 12.5,
-          lineHeight: 15,
-          fontWeight: '700',
-          color: MENU.text,
-        }}
+        style={[
+          TYPE.sans,
+          {
+            flex: 1,
+            minWidth: 0,
+            fontSize: 13,
+            lineHeight: 17,
+            fontWeight: '500',
+            color: MENU.text,
+          },
+        ]}
         numberOfLines={2}
       >
         {item.title}
       </Text>
-      <Text style={{ fontSize: 10, fontWeight: '700', color: MENU.goldMuted, letterSpacing: 1 }}>
+      <Text
+        style={[
+          TYPE.sans,
+          {
+            fontSize: 11,
+            fontWeight: '600',
+            color: item.done ? MENU.goldMuted : MENU.text3,
+          },
+        ]}
+      >
         {String(item.index).padStart(2, '0')}
       </Text>
     </Pressable>
@@ -206,11 +221,11 @@ export function LessonRail({ items, onStart, gutter = 12 }: PickerProps & { gutt
   );
 }
 
-/** Two-column chip grid — desktop card body. */
+/** Two-column divided row list — desktop card body. */
 export function LessonGrid({ items, onStart, columns = 2 }: PickerProps & { columns?: number }) {
-  const basis = `${Math.floor(100 / columns) - 1}%` as `${number}%`;
+  const basis = `${Math.floor(100 / columns) - 2}%` as `${number}%`;
   return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 14, rowGap: 0 }}>
       {items.map((item) => (
         <View key={item.id} style={{ flexBasis: basis, flexGrow: 1 }}>
           <LessonChip item={item} onPress={() => onStart(item.id)} />
@@ -222,11 +237,16 @@ export function LessonGrid({ items, onStart, columns = 2 }: PickerProps & { colu
 
 /** Thin gold progress bar under the tutorial card header. */
 export function LessonProgress({ done, total }: { done: number; total: number }) {
+  const tm = useTutorialMessages();
   const pct = total === 0 ? 0 : Math.round((done / total) * 100);
   return (
     <View
       accessibilityRole="progressbar"
+      accessibilityLabel={tm.lessonCount(done, total)}
       accessibilityValue={{ min: 0, max: total, now: done }}
+      aria-valuemin={0}
+      aria-valuemax={total}
+      aria-valuenow={done}
       style={{ height: 4, borderRadius: 999, backgroundColor: MENU.fill, overflow: 'hidden' }}
     >
       <View

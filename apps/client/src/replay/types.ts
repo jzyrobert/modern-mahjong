@@ -17,7 +17,6 @@ import type { Event as EngineEvent, GameState, RuleConfig, Seat } from '@mahjong
 export type ReplayJoinKind = 'online' | 'solo' | 'lan';
 
 export interface ReplayPlayerMeta {
-  playerId: string;
   displayName: string;
   isBot: boolean;
 }
@@ -33,8 +32,6 @@ export interface ReplayHeader {
   /** Wall-clock ms when the recorder finalised the record. */
   endedAt: number;
   durationMs: number;
-  /** identity.getPlayerId() captured at record time. */
-  localPlayerId: string;
   /** The seat the local player occupied — or 'spectator' if they were watching. */
   localSeat: Seat | 'spectator';
   /** identity.getDisplayName() captured at record time. */
@@ -58,7 +55,10 @@ export interface ReplayFrame {
   ts: number;
   /** Full engine state AFTER the events were applied. */
   state: GameState;
-  /** Events that produced this state from the previous frame. Empty for frame 0. */
+  /**
+   * Events that produced this state from the previous frame. Empty for frame 0.
+   * After a disconnect, only those the state itself gives away.
+   */
   events: EngineEvent[];
 }
 
@@ -79,10 +79,9 @@ export interface ReplayRecord {
 }
 
 /**
- * The serialised form on disk. Identical to `ReplayRecord` for now; the
- * indirection is a hook for future versions to migrate (e.g. compressing
- * `frames` into a delta-of-deltas blob without changing the in-memory
- * shape).
+ * A replay serialised with its frames in full. Older builds saved and exported
+ * nothing else; `serializeReplayEnvelope` writes the far smaller `delta-v1`
+ * form unless its codec can't hold the replay.
  */
 export interface ReplayEnvelope {
   /** Bumped on schema changes; on mismatch the record is dropped. */

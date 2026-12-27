@@ -292,13 +292,17 @@ export function LobbyTableBackdrop({ side = false }: LobbyTableBackdropProps) {
     if (scene) project(scene, false, state);
   }, [state, project]);
 
+  useEffect(() => {
+    sceneRef.current?.setSkins(felt, tileBack);
+  }, [felt, tileBack]);
+
   if (failed || !mount) return null;
   return (
     <SceneHost
       build={build}
       initialCamera={initialCamera}
       transparent
-      rebuildKey={`${felt}:${tileBack}:${side}`}
+      rebuildKey={String(side)}
       poolKey={TABLE_POOL_KEY}
       onReady={() => setReady(true)}
       onFatal={() => setFailed(true)}

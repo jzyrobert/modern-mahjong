@@ -1,4 +1,4 @@
-import type { GameState, Seat, Wind } from '@mahjong/game-logic';
+import { type GameState, SEATS, type Seat, type Wind } from '@mahjong/game-logic';
 import {
   BoxGeometry,
   BufferGeometry,
@@ -30,8 +30,13 @@ import type { SortMode } from '../../ui/match/SortPicker';
 import type { SceneContext } from '../core/SceneHost';
 import { type LightRig, buildLights } from '../core/lights';
 import type { QualityProfile } from '../core/quality';
-import { publishRiverInterior } from '../core/sceneRects';
-import { getSpotlightTiles, spotlightPulse, spotlightVersion } from '../core/spotlight';
+import { type ScreenBounds, publishRiverInterior, publishSoftKeepOuts } from '../core/sceneRects';
+import {
+  getSpotlightTiles,
+  spotlightPulse,
+  spotlightVersion,
+  subscribeSpotlightTiles,
+} from '../core/spotlight';
 import { TilePool, type TilePose } from '../tiles/TilePool';
 import { TILE_D, TILE_H, TILE_RADIUS, TILE_W } from '../tiles/geometry';
 import {
@@ -49,6 +54,7 @@ import {
   slotPose,
 } from './choreography';
 import { DRAG_LIFT, DRAG_TILT } from './dragReorder';
+import { type TableView, settleHiddenTiles } from './hiddenTiles';
 import {
   CENTRE_PLATE_RADIUS,
   FELT_HALF,
@@ -76,6 +82,7 @@ import {
 } from './picking';
 import { buildRailGeometry } from './rail';
 import {
+  type PlateInfo,
   buildCueBandTexture,
   buildCueHaloTexture,
   buildDealerMarkerTexture,
@@ -113,6 +120,8 @@ export interface SyncInput {
   /** The user has drawn and must discard (lights the hand row). */
   canDiscard?: boolean | undefined;
   shuffling: boolean;
+  /** The dead wall's count as the centre plate shows it. */
+  deadText?: string | undefined;
   /** Phone portrait: the near-camera frame the user's hand is held in. */
   heldHand?: HeldHandFrame | null | undefined;
   /** River tile scale (portrait draws discards 1.36×). */
@@ -176,6 +185,8 @@ export interface SyncInput {
 export interface TableDebugTile {
   id: number;
   zone: string | null;
+  /** Shows a tile-back where its face would be. */
+  back: boolean;
   x: number;
   y: number;
   z: number;
@@ -220,6 +231,8 @@ export interface TableSceneOptions {
   felt: FeltSkin;
   tileBack: TileBackSkin;
   reducedMotion: boolean;
+  /** High-contrast corner indices on tile faces. */
+  tileAssist?: boolean | undefined;
   /** Debug: show every face standing in rows instead of the table. */
   tileSheet?: boolean | undefined;
 }
@@ -347,7 +360,7 @@ const HINT_QUAD_H = TILE_H + 2 * HINT_PAD;
  * feet legible along the whole row without turning back into the bar
  * on the felt round-FB4 rejected: the quad still ends at the rail's foot.
  */
-const CUE_HALO_BAND_OPACITY = 0.75;
+const CUE_HALO_BAND_OPACITY = 0.22;
 /**
  * The glow atlas: the cue halo's disc, its hand-row band and the
  * discard-hint frame drawn into one canvas (`buildGlowAtlas`), so the
@@ -407,11 +420,7 @@ export class TableScene {
   private plate: Mesh;
   private plateTopMesh: Mesh;
   private plateTex: { texture: Texture; ctx: CanvasRenderingContext2D; size: number };
-  private plateInfo: { wind: Wind | null; count: number | null; dead: number } = {
-    wind: null,
-    count: -1,
-    dead: -1,
-  };
+  private plateInfo: PlateInfo | null = null;
   private marker: Mesh;
   private markerRel: Rel | null = null;
   private markerScale = 1;
@@ -485,14 +494,14 @@ export class TableScene {
    *  mask rebuilt when the published set's version changes. */
   private readonly spotMask = new Uint8Array(136);
   private spotSeq = -1;
+  private unsubSpotlight: (() => void) | null = null;
   /** Tutorial river clip (additive publish to `core/sceneRects`): the
    *  camera matrix at the last publish, so the eight projections run
    *  only while the camera moves. */
   private readonly interiorCam = new Matrix4();
   private interiorPublished = false;
-  /** Camera matrix at the last frame — a moving camera re-renders the shadow pass too. */
-  private readonly frameCam = new Matrix4();
-  private lift = new Float32Array(136);
+  private softKeepOutsDirty = true;
+  private lift = new Float64Array(136);
   /**
    * Drag-to-reorder (`hud/HitTargets`): the tile the pointer is carrying,
    * the world point under the pointer on a view-parallel plane through
@@ -513,7 +522,15 @@ export class TableScene {
   /** Side walls' inward step the layout was built with (`SyncInput.sideWallIn`). */
   private sideWallIn = 0;
   private lastLayout: Layout | null = null;
+  /** The last state laid out, its hidden tiles as `settleHiddenTiles` numbered them. */
+  private lastView: TableView | null = null;
   private lastWaiting = false;
+  private posesDirty = true;
+  private pendingTransformsDirty = true;
+  private lastTransformsDirty = true;
+  private wasLive = false;
+  private cueHaloDirty = true;
+  private readonly glowCollapsed = [false, false];
   /** Stable disposer for `SceneContext.onDestroy` while parked. */
   readonly destroyHook = (): void => this.dispose();
 
@@ -524,35 +541,21 @@ export class TableScene {
     this.choreo = new Choreographer({ reducedMotion: opts.reducedMotion });
 
     // Lights — one shadow-casting key, refreshed only when tiles move.
-    this.lights = buildLights(scene, renderer, quality, { shadowExtent: 14.5 });
-    this.lights.key.position.set(7, 18, 9);
-    this.lights.key.intensity = 2.4;
-    this.lights.hemi.intensity = 0.75;
-    this.lights.hemi.color.set(0xcfd9e8);
-    this.lights.hemi.groundColor.set(0x2f3a30);
-    if (this.lights.key.castShadow) {
-      this.lights.key.shadow.camera.near = 4;
-      this.lights.key.shadow.camera.far = 50;
-      this.lights.key.shadow.bias = -0.0008;
-      this.lights.key.shadow.normalBias = 0.03;
-      this.lights.key.shadow.camera.updateProjectionMatrix();
-    }
-    renderer.shadowMap.autoUpdate = false;
-    renderer.shadowMap.needsUpdate = true;
+    this.lights = this.setupLights(quality);
 
     // Felt.
     const fc = feltColors(opts.felt);
-    const feltNormal = buildFeltNormalMap(256, quality.tier === 'low' ? 0.7 : 1);
+    const feltNormal = buildFeltNormalMap(256, quality.tier === 'low' ? 0.75 : 1);
     const feltShade = buildFeltShadeMap();
     this.textures.push(feltNormal, feltShade);
     this.feltMat = new MeshStandardMaterial({
       color: fc.top,
-      roughness: 0.96,
+      roughness: 0.94,
       metalness: 0,
       map: feltShade,
       normalMap: feltNormal,
     });
-    this.feltMat.normalScale.set(0.45, 0.45);
+    this.feltMat.normalScale.set(0.55, 0.55);
     const feltGeo = new PlaneGeometry((FELT_HALF + 0.3) * 2, (FELT_HALF + 0.3) * 2);
     this.geometries.push(feltGeo);
     this.feltMesh = new Mesh(feltGeo, this.feltMat);
@@ -566,13 +569,17 @@ export class TableScene {
     // slabs to z-fight or rounded ends showing through the neighbour.
     const wood = buildWoodMap();
     wood.repeat.set(4, 1);
+    wood.anisotropy = Math.max(
+      1,
+      Math.min(renderer.capabilities.getMaxAnisotropy(), quality.tier === 'low' ? 2 : 8),
+    );
     this.textures.push(wood);
     const railMat = new MeshPhysicalMaterial({
       map: wood,
-      roughness: 0.45,
+      roughness: 0.42,
       metalness: 0,
-      clearcoat: 0.3,
-      clearcoatRoughness: 0.35,
+      clearcoat: 0.35,
+      clearcoatRoughness: 0.3,
     });
     const railGeo = buildRailGeometry();
     this.geometries.push(railGeo);
@@ -582,10 +589,10 @@ export class TableScene {
     this.railMesh.name = 'rail';
     scene.add(this.railMesh);
 
-    // Centre plate — lacquer disc + a flat canvas-textured top. The top
-    // is a CircleGeometry lying in the XZ plane (not the cylinder's cap,
-    // whose UVs run u↔z / v↔x and rotate the glyph) so the canvas reads
-    // upright from the user's seat.
+    // Centre plate — dark jade lacquer disc + a flat canvas-textured top.
+    // The top is a CircleGeometry lying in the XZ plane (not the cylinder's
+    // cap, whose UVs run u↔z / v↔x and rotate the glyph) so the canvas
+    // reads upright from the user's seat.
     this.plateTex = buildPlateTexture(512);
     this.textures.push(this.plateTex.texture);
     const plateGeo = new CylinderGeometry(
@@ -596,10 +603,10 @@ export class TableScene {
     );
     this.geometries.push(plateGeo);
     const lacquer = new MeshPhysicalMaterial({
-      color: 0x1a1613,
-      roughness: 0.35,
-      clearcoat: 0.6,
-      clearcoatRoughness: 0.2,
+      color: 0x0f221b,
+      roughness: 0.32,
+      clearcoat: 0.65,
+      clearcoatRoughness: 0.18,
     });
     this.plate = new Mesh(plateGeo, lacquer);
     this.plate.position.y = 0.07;
@@ -611,9 +618,9 @@ export class TableScene {
     this.geometries.push(topGeo);
     const plateTop = new MeshPhysicalMaterial({
       map: this.plateTex.texture,
-      roughness: 0.3,
-      clearcoat: 0.7,
-      clearcoatRoughness: 0.18,
+      roughness: 0.26,
+      clearcoat: 0.75,
+      clearcoatRoughness: 0.16,
     });
     this.plateTopMesh = new Mesh(topGeo, plateTop);
     this.plateTopMesh.rotation.x = -Math.PI / 2;
@@ -622,7 +629,7 @@ export class TableScene {
     this.plateTopMesh.name = 'plate-top';
     scene.add(this.plateTopMesh);
 
-    // Dealer chip — a thick red-lacquer disc with a white 莊 on top.
+    // Dealer chip — a vermilion lacquer seal with a porcelain 莊 on top.
     // One merged geometry (open cylinder side + flat top disc) under a
     // single textured material, so it stays one draw call; the side's
     // UVs collapse onto the texture's plain lacquer corner.
@@ -632,9 +639,9 @@ export class TableScene {
     this.geometries.push(markerGeo);
     const markerMat = new MeshPhysicalMaterial({
       map: markerTex,
-      roughness: 0.32,
-      clearcoat: 0.75,
-      clearcoatRoughness: 0.18,
+      roughness: 0.28,
+      clearcoat: 0.78,
+      clearcoatRoughness: 0.16,
     });
     this.marker = new Mesh(markerGeo, markerMat);
     this.marker.castShadow = true;
@@ -705,6 +712,7 @@ export class TableScene {
     this.collapseGlow(GLOW_HALO);
     this.collapseGlow(GLOW_HINT);
     scene.add(this.glow);
+    this.unsubSpotlight = subscribeSpotlightTiles(() => this.ctx.loop.requestRender());
 
     // Tiles. River glyphs are minified 3–4× and seen at 30–45° on the
     // wide presets, so the atlas takes the strongest anisotropy the GPU
@@ -714,6 +722,7 @@ export class TableScene {
     this.pool = new TilePool(opts.tileBack, {
       anisotropy: Math.max(1, Math.min(maxAniso, quality.tier === 'low' ? quality.anisotropy : 16)),
       atlasScale: quality.tier === 'high' ? 1.25 : 1,
+      tileAssist: opts.tileAssist,
     });
     setTileBackFinish(this.pool.material, TABLE_BACK_FINISH);
     setTileBackGradient(this.pool.material, TABLE_BACK_GRADIENT);
@@ -746,6 +755,7 @@ export class TableScene {
     this.choreo.reset();
     this.choreo.reducedMotion = opts.reducedMotion;
     this.lastLayout = null;
+    this.lastView = null;
     this.latestDiscardId = null;
     this.cueDiscardId = null;
     this.drawnTileId = null;
@@ -761,13 +771,24 @@ export class TableScene {
     this.lastNow = 0;
     this.nearWallDim = 1;
     this.sideWallIn = 0;
-    this.plateInfo = { wind: null, count: -1, dead: -1 };
+    this.plateInfo = null;
     this.marker.visible = false;
     this.markerRel = null;
     this.markerScale = 1;
+    this.zoomTarget = 0;
+    this.applyZoomBlend(0);
+    this.interiorPublished = false;
+    this.interiorCam.identity();
+    this.softKeepOutsDirty = true;
     this.cueHaloOpacity = 0;
     this.cueHaloTarget = { x: 0, z: 0, sx: 0, sz: 0, on: false, band: false };
+    this.cueHaloDirty = true;
     this.hintOpacity = 0;
+    this.posesDirty = true;
+    this.pendingTransformsDirty = true;
+    this.lastTransformsDirty = true;
+    this.wasLive = false;
+    this.glowCollapsed.fill(false);
     this.writeGlowColor(GLOW_HALO, CUE_HALO_COLOR, 0);
     this.writeGlowColor(GLOW_HINT, HINT_COLOR, 0);
     this.collapseGlow(GLOW_HALO);
@@ -781,6 +802,7 @@ export class TableScene {
     this.pool.hideAll();
     this.pool.commit();
     this.setSkins(opts.felt, opts.tileBack);
+    this.setFaceAssist(opts.tileAssist ?? false);
     this.ctx.renderer.shadowMap.autoUpdate = false;
     this.ctx.renderer.shadowMap.needsUpdate = true;
   }
@@ -793,24 +815,60 @@ export class TableScene {
     return this.tileSheet;
   }
 
+  /** Whether the most recent `update()` changed any tile or table geometry (excluding glow/highlight breaths). */
+  get transformsDirty(): boolean {
+    return this.lastTransformsDirty;
+  }
+
+  private setupLights(q: QualityProfile): LightRig {
+    const lights = buildLights(this.ctx.scene, this.ctx.renderer, q, {
+      shadowExtent: 14.5,
+      keyColor: 0xfff0d6,
+      skyColor: 0xd6e4f7,
+      groundColor: 0x455c50,
+    });
+    const hasEnv = q.envReflections;
+    lights.key.position.set(6, 21, 8);
+    lights.key.intensity = hasEnv ? 2.05 : 2.1;
+    lights.hemi.intensity = hasEnv ? 1.0 : 1.05;
+    lights.ambient.intensity = hasEnv ? 0.34 : 0.42;
+    if (lights.key.castShadow) {
+      lights.key.shadow.camera.near = 4;
+      lights.key.shadow.camera.far = 50;
+      lights.key.shadow.bias = -0.0005;
+      lights.key.shadow.normalBias = 0.025;
+      lights.key.shadow.radius = q.tier === 'low' ? 3.5 : 5.5;
+      lights.key.shadow.camera.updateProjectionMatrix();
+    }
+    this.ctx.renderer.shadowMap.autoUpdate = false;
+    this.ctx.renderer.shadowMap.needsUpdate = true;
+    return lights;
+  }
+
   setQuality(q: QualityProfile): void {
     this.lights.dispose();
-    this.lights = buildLights(this.ctx.scene, this.ctx.renderer, q, { shadowExtent: 14.5 });
-    this.lights.key.position.set(7, 18, 9);
-    this.ctx.renderer.shadowMap.needsUpdate = true;
+    this.lights = this.setupLights(q);
   }
 
   /** Live skin change — re-tint, no rebuild. */
   setSkins(felt: FeltSkin, tileBack: TileBackSkin): void {
     this.feltMat.color.copy(feltColors(felt).top);
     this.pool.setBackSkin(tileBack);
-    this.requestFullFrame();
+    this.ctx.loop.requestRender();
+  }
+
+  /** Live tile-assist atlas swap — uniform update, no rebuild. */
+  setFaceAssist(tileAssist: boolean): void {
+    this.pool.setFaceAssist(tileAssist);
+    this.ctx.loop.requestRender();
   }
 
   setHover(id: number | null): void {
     if (this.hoverId === id) return;
     this.hoverId = id;
-    this.requestFullFrame();
+    this.posesDirty = true;
+    this.pendingTransformsDirty = true;
+    this.ctx.loop.requestRender();
   }
 
   /**
@@ -838,6 +896,8 @@ export class TableScene {
       }
       this.dragId = null;
       this.dragLift = 0;
+      this.posesDirty = true;
+      this.pendingTransformsDirty = true;
       this.requestFullFrame();
       return;
     }
@@ -861,6 +921,8 @@ export class TableScene {
     if (Math.abs(denom) < 1e-6) return;
     const dist = _lift.copy(anchor).sub(cam.position).dot(_dragNormal) / denom;
     this.dragPos.copy(cam.position).addScaledVector(_dragDir, Math.max(0, dist));
+    this.posesDirty = true;
+    this.pendingTransformsDirty = true;
     this.requestFullFrame();
   }
 
@@ -880,13 +942,10 @@ export class TableScene {
   }
 
   /**
-   * Every frame the table renders is a *full* frame — shadow pass
-   * included — so the perf sampler's numbers describe one consistent
-   * frame (round-4 #7: a hover-only or camera-only re-render skipped the
-   * shadow pass and reported 8 calls / 42k triangles against the 12 /
-   * 83k of every other still). The pass costs a fraction of a
-   * millisecond on the reference phone and only runs when something
-   * re-renders anyway.
+   * Request a render with a shadow-map refresh for moving casters or
+   * lights. Camera-only or non-moving highlight changes skip the shadow
+   * pass; `PerfMonitor.peakDrawCalls` / `peakTriangles` record the
+   * full-frame high-water mark for budget checks.
    */
   private requestFullFrame(): void {
     this.ctx.renderer.shadowMap.needsUpdate = true;
@@ -896,12 +955,16 @@ export class TableScene {
   /** Project a `GameState` into the scene. Call on every store change. */
   sync(input: SyncInput, now: number): void {
     if (this.tileSheet) return;
-    const { state, me } = input;
+    const { me } = input;
+    const reveal = input.state.phase === 'resolved' || input.revealAll === true;
+    const shownHands = SEATS.filter((s) => (s === me ? input.concealOwn !== true : reveal));
+    const { state, swaps } = settleHiddenTiles(this.lastView, { state: input.state, shownHands });
+    this.lastView = { state, shownHands };
     const layout = computeLayout(state, me, {
       sortMode: input.sortMode,
       manualOrder: input.manualOrder,
       drawnTileId: input.drawnTileId,
-      reveal: state.phase === 'resolved' || input.revealAll === true,
+      reveal,
       heldHand: input.heldHand ?? null,
       riverScale: input.riverScale ?? 1,
       hideWalls: input.hideWalls,
@@ -925,10 +988,12 @@ export class TableScene {
     const prevLayout = this.lastLayout;
     this.lastLayout = layout;
     const waiting = input.waiting === true;
+    const snap = input.snap ?? waiting;
     this.lastWaiting = waiting;
     this.choreo.setLayout(layout, state, me, now, {
       shuffling: input.shuffling,
-      snap: input.snap ?? waiting,
+      snap,
+      swaps,
     });
     // Newest discard: a tile whose zone just became `discard`. A claimed
     // (or otherwise moved) cue tile drops the cue.
@@ -978,7 +1043,7 @@ export class TableScene {
     this.updatePlate(
       state.prevailingWind,
       waiting ? null : state.wall.length,
-      state.deadWall.length,
+      state.deadWall.length > 0 ? input.deadText : undefined,
     );
     const rel = relOf(state.dealer, me);
     const riverScale = input.riverScale ?? 1;
@@ -1021,9 +1086,11 @@ export class TableScene {
     this.zoomTarget = input.hideWalls === true ? 1 : 0;
     // The chip's visibility follows the blend (re-applied here so a chip
     // that just appeared, or moved seats, takes the current blend).
-    this.applyZoomBlend(this.choreo.reducedMotion ? this.zoomTarget : this.zoomBlend);
-    this.ctx.renderer.shadowMap.needsUpdate = true;
-    this.ctx.loop.requestRender();
+    this.applyZoomBlend(this.choreo.reducedMotion || snap ? this.zoomTarget : this.zoomBlend);
+    this.posesDirty = true;
+    this.pendingTransformsDirty = true;
+    this.softKeepOutsDirty = true;
+    this.requestFullFrame();
   }
 
   /**
@@ -1036,7 +1103,7 @@ export class TableScene {
   private applyZoomBlend(blend: number): void {
     this.zoomBlend = blend;
     this.feltMesh.scale.setScalar(1 + (ZOOM_FELT_SCALE - 1) * blend);
-    this.railMesh.position.y = -RAIL_SINK * blend;
+    this.railMesh.position.y = blend === 0 ? 0 : -RAIL_SINK * blend;
     this.railMesh.visible = blend < 1;
     this.marker.position.y = CHIP_H / 2 - CHIP_SINK * blend;
     this.marker.visible = this.markerRel !== null && blend < 1;
@@ -1052,6 +1119,7 @@ export class TableScene {
    * `update()`.
    */
   private syncCueHalo(layout: Layout, canDiscard: boolean): void {
+    this.cueHaloDirty = true;
     const t = this.cueHaloTarget;
     const draw = this.needsDraw && this.nextDrawId !== null ? layout[this.nextDrawId] : null;
     if (draw) {
@@ -1090,15 +1158,22 @@ export class TableScene {
     t.on = false;
   }
 
-  private updatePlate(wind: Wind, count: number | null, dead: number): void {
+  private updatePlate(
+    prevailingWind: Wind,
+    wallCount: number | null,
+    deadText: string | undefined,
+  ): void {
+    const hideCounts = this.ctx.size.width < this.ctx.size.height;
     const p = this.plateInfo;
-    if (p.wind === wind && p.count === count && p.dead === dead) return;
-    this.plateInfo = { wind, count, dead };
-    drawPlate(this.plateTex.ctx, this.plateTex.size, {
-      prevailingWind: wind,
-      wallCount: count,
-      deadCount: dead,
-    });
+    if (
+      p?.prevailingWind === prevailingWind &&
+      p.wallCount === wallCount &&
+      p.deadText === deadText &&
+      p.hideCounts === hideCounts
+    )
+      return;
+    this.plateInfo = { prevailingWind, wallCount, deadText, hideCounts };
+    drawPlate(this.plateTex.ctx, this.plateTex.size, this.plateInfo);
     this.plateTex.texture.needsUpdate = true;
   }
 
@@ -1126,7 +1201,19 @@ export class TableScene {
     // slide still completes in wall-clock time instead of 4× slower.
     const dt = this.lastNow === 0 ? _dt : Math.min(0.5, Math.max(0, (now - this.lastNow) / 1000));
     this.lastNow = now;
-    let live = this.choreo.update(dt, now);
+    const choreoLive = this.choreo.update(dt, now);
+    let live = choreoLive;
+    let shadowDirty = false;
+    let transformsDirty = this.pendingTransformsDirty;
+    this.pendingTransformsDirty = false;
+    if (choreoLive || this.wasLive) {
+      live = true;
+      this.posesDirty = true;
+      transformsDirty = true;
+      shadowDirty = true;
+      this.softKeepOutsDirty = true;
+    }
+    this.wasLive = choreoLive;
     // Zoom blend: the rail sinks under the spreading felt while the
     // walls sink through it (`choreography` `vanish`, ~0.36 s).
     if (this.zoomBlend !== this.zoomTarget) {
@@ -1135,6 +1222,9 @@ export class TableScene {
       if (Math.abs(next - this.zoomTarget) < 0.004) next = this.zoomTarget;
       this.applyZoomBlend(next);
       live = true;
+      transformsDirty = true;
+      shadowDirty = true;
+      this.softKeepOutsDirty = true;
     }
     const pulsing =
       !this.choreo.reducedMotion &&
@@ -1145,10 +1235,20 @@ export class TableScene {
     if (pulsing) {
       this.pulseT += dt;
       live = true;
+      this.posesDirty = true;
+      if (this.needsDraw && this.nextDrawId !== null) {
+        shadowDirty = true;
+        transformsDirty = true;
+      }
     } else if (this.pulseT !== 0) {
       // Settle on the pulse's mid-point so the glow doesn't jump.
       this.pulseT = 0;
       live = true;
+      this.posesDirty = true;
+      if (this.needsDraw && this.nextDrawId !== null) {
+        shadowDirty = true;
+        transformsDirty = true;
+      }
     }
     // Drag lift eases in (the release springs through the choreographer).
     if (this.dragId !== null && this.dragLift < DRAG_LIFT) {
@@ -1158,6 +1258,9 @@ export class TableScene {
       );
       if (DRAG_LIFT - this.dragLift < 0.002) this.dragLift = DRAG_LIFT;
       live = true;
+      this.posesDirty = true;
+      transformsDirty = true;
+      shadowDirty = true;
     }
     // Hover lift eases in/out; the hinted tile holds a small steady lift.
     for (let id = 0; id < 136; id++) {
@@ -1166,8 +1269,15 @@ export class TableScene {
       if (Math.abs(cur - target) > 0.001) {
         this.lift[id] = cur + (target - cur) * Math.min(1, dt * 14);
         live = true;
+        this.posesDirty = true;
+        transformsDirty = true;
+        shadowDirty = true;
       } else if (cur !== target) {
         this.lift[id] = target;
+        live = true;
+        this.posesDirty = true;
+        transformsDirty = true;
+        shadowDirty = true;
       }
     }
     // Cue halo: ease opacity toward its target, breathe while pulsing.
@@ -1181,18 +1291,24 @@ export class TableScene {
         const k = this.choreo.reducedMotion ? 1 : Math.min(1, dt * 9);
         this.cueHaloOpacity = cur + (want - cur) * k;
         live = true;
-      } else if (cur !== want) this.cueHaloOpacity = want;
+      } else if (cur !== want) {
+        this.cueHaloOpacity = want;
+        live = true;
+      }
       const shown = this.cueHaloOpacity > 0.004;
       if (t.on && shown) {
-        // Flat on the felt: a unit XY quad turned to lie in XZ.
-        _obj.position.set(t.x, 0.015, t.z);
-        _obj.quaternion.setFromAxisAngle(X_AXIS, -Math.PI / 2);
-        _obj.scale.set(t.sx, t.sz, 1);
-        _obj.updateMatrix();
-        this.writeGlowQuad(GLOW_HALO, _obj.matrix, 1, 1);
-        if (this.glowBandOn !== t.band) {
-          this.glowBandOn = t.band;
-          this.writeGlowUv(GLOW_HALO, t.band ? this.glowRegions.band : this.glowRegions.disc);
+        if (this.cueHaloDirty || this.cueHaloOpacity !== cur) {
+          this.cueHaloDirty = false;
+          // Flat on the felt: a unit XY quad turned to lie in XZ.
+          _obj.position.set(t.x, 0.015, t.z);
+          _obj.quaternion.setFromAxisAngle(X_AXIS, -Math.PI / 2);
+          _obj.scale.set(t.sx, t.sz, 1);
+          _obj.updateMatrix();
+          this.writeGlowQuad(GLOW_HALO, _obj.matrix, 1, 1);
+          if (this.glowBandOn !== t.band) {
+            this.glowBandOn = t.band;
+            this.writeGlowUv(GLOW_HALO, t.band ? this.glowRegions.band : this.glowRegions.disc);
+          }
         }
       } else if (!shown) this.collapseGlow(GLOW_HALO);
       this.writeGlowColor(GLOW_HALO, CUE_HALO_COLOR, shown ? this.cueHaloOpacity : 0);
@@ -1216,8 +1332,12 @@ export class TableScene {
         const k = this.choreo.reducedMotion ? 1 : Math.min(1, dt * 10);
         this.hintOpacity = cur + (want - cur) * k;
         live = true;
-      } else if (cur !== want) this.hintOpacity = want;
+      } else if (cur !== want) {
+        this.hintOpacity = want;
+        live = true;
+      }
       const shown = this.hintOpacity > 0.004;
+      if (this.hintOpacity !== cur && shown) this.posesDirty = true;
       if (!shown) this.collapseGlow(GLOW_HINT);
       this.writeGlowColor(GLOW_HINT, HINT_COLOR, shown ? this.hintOpacity : 0);
       this.glow.visible = shown || this.cueHaloOpacity > 0.004;
@@ -1227,17 +1347,18 @@ export class TableScene {
     // breathe gold while the set is non-empty, and a change of set
     // renders one frame even when it just cleared.
     const spotIds = getSpotlightTiles();
-    if (spotlightVersion() !== this.spotSeq || (spotIds.length > 0 && !this.choreo.reducedMotion))
+    if (spotlightVersion() !== this.spotSeq || (spotIds.length > 0 && !this.choreo.reducedMotion)) {
       live = true;
-    this.writePoses(now);
-    // A camera move (rig ease, parallax) re-renders without any tile
-    // moving; render it as a full frame too (see `requestFullFrame`).
-    const cam = this.ctx.rig.camera;
-    cam.updateMatrixWorld();
-    const camMoved = !cam.matrixWorld.equals(this.frameCam);
-    if (camMoved) this.frameCam.copy(cam.matrixWorld);
-    if (live || camMoved) this.ctx.renderer.shadowMap.needsUpdate = true;
+      this.posesDirty = true;
+    }
+    this.lastTransformsDirty = transformsDirty;
+    if (this.posesDirty) this.writePoses(now);
+    if (shadowDirty) this.ctx.renderer.shadowMap.needsUpdate = true;
+    this.ctx.rig.camera.updateMatrixWorld();
     this.publishInterior();
+    if (this.softKeepOutsDirty && !choreoLive) {
+      this.publishSceneSoftKeepOuts();
+    }
     return live;
   }
 
@@ -1278,6 +1399,87 @@ export class TableScene {
       right: r.left + right,
       bottom: r.top + bottom,
     });
+    this.softKeepOutsDirty = true;
+  }
+
+  /**
+   * Publish projected screen bounds of the remaining near-wall & left-wall
+   * runs plus the dealer chip as secondary desktop tutorial soft keep-outs
+   * so side-docked and left-column coach cards nudge clear of them when room
+   * exists.
+   */
+  private publishSceneSoftKeepOuts(): void {
+    const r = this.ctx.renderer.domElement.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return;
+    this.softKeepOutsDirty = false;
+    const out: ScreenBounds[] = [];
+
+    const nearWall = {
+      left: Number.POSITIVE_INFINITY,
+      top: Number.POSITIVE_INFINITY,
+      right: Number.NEGATIVE_INFINITY,
+      bottom: Number.NEGATIVE_INFINITY,
+      count: 0,
+    };
+    const leftWall = {
+      left: Number.POSITIVE_INFINITY,
+      top: Number.POSITIVE_INFINITY,
+      right: Number.NEGATIVE_INFINITY,
+      bottom: Number.NEGATIVE_INFINITY,
+      count: 0,
+    };
+    const padPx = 12;
+    for (let id = 0; id < 136; id++) {
+      const t = this.choreo.tiles[id]!;
+      if (
+        !t.visible ||
+        t.scale <= 0.001 ||
+        (t.slot?.zone !== 'wall' && t.slot?.zone !== 'deadWall')
+      ) {
+        continue;
+      }
+      // Classify by authoritative slot side (`rel`: 0 = near wall, 3 = left wall)
+      // rather than |x| vs |z|, which drops pinwheel-staggered overhang stacks on
+      // the near wall and misclassifies the far wall's left overhang as left wall.
+      const isNear = t.slot.rel === 0;
+      const isLeft = t.slot.rel === 3;
+      if (!isNear && !isLeft) continue;
+      const pt = this.projectPoint(t.pos.x, t.pos.y + TILE_D * 0.5, t.pos.z);
+      const bucket = isNear ? nearWall : leftWall;
+      bucket.left = Math.min(bucket.left, r.left + pt.x - padPx);
+      bucket.right = Math.max(bucket.right, r.left + pt.x + padPx);
+      bucket.top = Math.min(bucket.top, r.top + pt.y - padPx);
+      bucket.bottom = Math.max(bucket.bottom, r.top + pt.y + padPx);
+      bucket.count++;
+    }
+    if (nearWall.count > 0) {
+      out.push({
+        left: nearWall.left,
+        top: nearWall.top,
+        right: nearWall.right,
+        bottom: nearWall.bottom,
+      });
+    }
+    if (leftWall.count > 0) {
+      out.push({
+        left: leftWall.left,
+        top: leftWall.top,
+        right: leftWall.right,
+        bottom: leftWall.bottom,
+      });
+    }
+    if (this.marker.visible) {
+      const chip = this.chipRect();
+      if (chip && chip.width > 0 && chip.height > 0) {
+        out.push({
+          left: r.left + chip.left,
+          top: r.top + chip.top,
+          right: r.left + chip.left + chip.width,
+          bottom: r.top + chip.top + chip.height,
+        });
+      }
+    }
+    publishSoftKeepOuts(out);
   }
 
   private writePoses(now: number): void {
@@ -1361,6 +1563,7 @@ export class TableScene {
     }
     this.pool.markDirty();
     this.pool.commit();
+    this.posesDirty = false;
   }
 
   /** The hint has a tile to frame: in the user's hand, landed, visible. */
@@ -1403,6 +1606,7 @@ export class TableScene {
    * of `m` (the `PlaneGeometry` corner order the index buffer expects).
    */
   private writeGlowQuad(slot: number, m: Matrix4, w: number, h: number): void {
+    this.glowCollapsed[slot] = false;
     const a = this.glowPos.array as Float32Array;
     const base = slot * 4;
     GLOW_CORNERS.forEach((c, i) => {
@@ -1417,6 +1621,8 @@ export class TableScene {
 
   /** A faded quad collapses to a point: no fill, no depth test. */
   private collapseGlow(slot: number): void {
+    if (this.glowCollapsed[slot]) return;
+    this.glowCollapsed[slot] = true;
     const a = this.glowPos.array as Float32Array;
     a.fill(0, slot * 12, slot * 12 + 12);
     this.glowPos.needsUpdate = true;
@@ -1518,6 +1724,7 @@ export class TableScene {
       tiles.push({
         id,
         zone: t.slot?.zone ?? null,
+        back: t.slot?.back ?? false,
         x: round2(t.pos.x),
         y: round2(t.pos.y),
         z: round2(t.pos.z),
@@ -1583,7 +1790,10 @@ export class TableScene {
   }
 
   dispose(): void {
+    this.unsubSpotlight?.();
+    this.unsubSpotlight = null;
     publishRiverInterior(null);
+    publishSoftKeepOuts([]);
     if (this.disposed) return;
     this.disposed = true;
     const { scene } = this.ctx;
@@ -1686,6 +1896,8 @@ export function acquireTableScene(ctx: SceneContext, opts: TableSceneOptions): T
 
 /** Park the scene in a pooled runtime, or dispose it in an unpooled one. */
 export function releaseTableScene(ctx: SceneContext, scene: TableScene): void {
+  publishRiverInterior(null);
+  publishSoftKeepOuts([]);
   if (!ctx.pooled || scene.isDisposed) {
     scene.dispose();
     return;

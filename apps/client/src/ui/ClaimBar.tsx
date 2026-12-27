@@ -1,10 +1,13 @@
 import type { Action, Tile as MTile, Seat } from '@mahjong/game-logic';
-import { chiOptions, isWinning, legalClaimsFor, scoreHand } from '@mahjong/game-logic';
-import { type ReactNode, useEffect, useRef } from 'react';
-import { Animated, Pressable, Text, View } from 'react-native';
+import { type ReactNode, type Ref, useEffect, useRef } from 'react';
+import { Animated, Platform, Pressable, Text, View } from 'react-native';
+import { useI18n } from '../i18n';
 import { useGame } from '../state/game';
 import { TILE_CORNER_RADIUS_RATIO, Tile } from './Tile';
-import { COLORS } from './colors';
+import { CLAIM_BUTTON, COLORS } from './colors';
+import { claimOffer } from './match/claimOffer';
+import { CLAIM_KEYS, claimForKey } from './match/keyboardShortcuts';
+import { isDialogOpen } from './useDismissLayer';
 
 interface ClaimBarProps {
   onAction: (a: Action) => void;
@@ -109,11 +112,8 @@ type CallKind = 'chi' | 'peng' | 'gang' | 'hu' | 'pass';
 // their own claim-kind hues, and Pass is intentionally treated as a
 // ghost outline to de-emphasise the safe-default.
 const KIND = {
-  chi: { glyph: '吃', en: 'Chi', bg: '#58c280', pressed: '#48b270', fg: 'white' },
-  peng: { glyph: '碰', en: 'Peng', bg: '#5b9ad9', pressed: '#4a8bc9', fg: 'white' },
-  gang: { glyph: '槓', en: 'Gang', bg: '#9d6dc7', pressed: '#7e54a8', fg: 'white' },
-  hu: { glyph: '糊', en: 'Win', bg: '#dc9f4f', pressed: '#c88e3e', fg: '#3a2c0d' },
-  pass: { glyph: '過', en: 'Pass', bg: 'transparent', pressed: COLORS.creamLow, fg: COLORS.ink3 },
+  ...CLAIM_BUTTON,
+  pass: { bg: 'transparent', pressed: COLORS.creamLow, fg: COLORS.ink3 },
 } as const;
 
 /**
@@ -137,17 +137,6 @@ const KIND = {
  *     claim window via `pendingClaims.deadlineMs` (soft floor) or
  *     `hardDeadlineMs` (hard fallback) when present; absent in solo
  *     (no deadline) → bar hidden.
- *
- * `legalClaimsFor` doesn't include `hu` (depends on shanten + scoring),
- * so we project the win in-place and only add it when the projected
- * score meets `rules.faanMin` — without the gate, a low-faan shape
- * would surface a Win button the engine then silently demotes.
- *
- * Picking a lesser claim (chi/peng/gang) on a tile we could hu on
- * leaves the seat unable to declare the win on the resulting forced-
- * discard turn (`applyClaim` clears `lastDiscard` and zeros
- * `drewThisTurn`). In HK rules you'd always declare hu when you can,
- * so we collapse the visible options to WIN + PASS in that case.
  */
 export function ClaimBar({
   onAction,
@@ -157,51 +146,42 @@ export function ClaimBar({
   dense = false,
   size = 'default',
 }: ClaimBarProps) {
+  const { m } = useI18n();
   const pal = PALETTES[theme];
   const state = useGame((s) => s.state);
-  const legal = new Set<CallKind>(state ? legalClaimsFor(state, seat) : []);
-  let huFaan: number | null = null;
-  if (state?.lastDiscard && state.lastDiscard.from !== seat) {
-    const allowSpecial = state.rules.allowSevenPairs || state.rules.allowThirteenOrphans;
-    const winnable = isWinning({
-      hand: [...state.hands[seat], state.lastDiscard.tile],
-      exposedMelds: state.melds[seat].length,
-      allowSpecial,
-    });
-    if (winnable) {
-      // Promoted-gang rob windows boost the score by +1 faan (搶槓);
-      // `state.pendingPromotedGang` being set is the engine signal
-      // that we're in a robWindow. Without this, the user's hu CTA
-      // hides on rob-only-viable hands (the regular ron score falls
-      // below `faanMin` but the rob clears the floor) — see
-      // `apps/client/src/ui/tutorial/lessons/robbing-kong.ts` for the
-      // case that surfaced this gap. Mirrors `canScoredHu` in
-      // `packages/game-logic/src/claims.ts` so the engine's pre-pass
-      // gate (`hasMeaningfulClaim`) and the UI's CTA gate use the
-      // same score.
-      const robbingKong = state.pendingPromotedGang !== undefined;
-      const score = scoreHand({
-        state,
-        winner: seat,
-        winningTile: state.lastDiscard.tile,
-        selfDraw: false,
-        robbingKong,
-      });
-      if (score.faan >= state.rules.faanMin) {
-        legal.add('hu');
-        huFaan = score.faan;
-      }
-    }
-  }
-  const collapseToWin = legal.has('hu');
+  const offer = state && claimOffer(state, seat);
+  const huFaan = offer?.huFaan ?? null;
   const discard = state?.lastDiscard?.tile ?? state?.pendingClaims?.discard.tile ?? null;
-  const chiOpts = state && discard && !collapseToWin ? chiOptions(state.hands[seat], discard) : [];
+  const chiOpts = offer?.chi ?? [];
 
-  const showChi = legal.has('chi') && chiOpts.length > 0 && !collapseToWin;
-  const showPeng = legal.has('peng') && !collapseToWin;
-  const showGang = legal.has('gang') && !collapseToWin;
-  const showHu = legal.has('hu');
-  const showPass = legal.has('pass');
+  const showChi = chiOpts.length > 0;
+  const showPeng = offer?.peng ?? false;
+  const showGang = offer?.gang ?? false;
+  const showHu = huFaan !== null;
+  const showPass = offer?.pass ?? false;
+  const firstChiOption = useRef<View>(null);
+  const answer = (call: CallKind) => {
+    if (call === 'chi') {
+      if (!showChi) return;
+      // With several runs to choose from, the key goes to the first of them.
+      if (chiOpts.length > 1) firstChiOption.current?.focus();
+      else onAction({ t: 'declareClaim', seat, claim: { kind: 'chi', with: chiOpts[0]! } });
+    } else if ({ peng: showPeng, gang: showGang, hu: showHu, pass: showPass }[call]) {
+      onAction({ t: 'declareClaim', seat, claim: { kind: call } });
+    }
+  };
+  const latestAnswer = useRef(answer);
+  latestAnswer.current = answer;
+  // The strip is a long way from the hand by Tab, and online the offer runs out.
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const call = e.repeat || isDialogOpen() ? null : claimForKey(e);
+      if (call) latestAnswer.current(call);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
   // Glass theme: the one option that takes the gold fill.
   const primaryKind: CallKind | null = showHu
     ? 'hu'
@@ -277,13 +257,13 @@ export function ClaimBar({
       </View>
       {dense ? null : (
         <Text style={{ fontSize: 9, fontWeight: '800', color: pal.label, letterSpacing: 0.4 }}>
-          CLAIM?
+          {m.claimPrompt}
         </Text>
       )}
     </View>
   ) : (
     <Text style={{ fontSize: 11, fontWeight: '800', color: pal.label, letterSpacing: 0.5 }}>
-      CLAIM?
+      {m.claimPrompt}
     </Text>
   );
 
@@ -307,7 +287,7 @@ export function ClaimBar({
         fullWidth={isVertical}
         sizing={actionSizing}
         pal={pal}
-        onPress={() => onAction({ t: 'declareClaim', seat, claim: { kind: 'peng' } })}
+        onPress={() => answer('peng')}
       />,
     );
   }
@@ -324,13 +304,14 @@ export function ClaimBar({
           fullWidth={isVertical}
           sizing={actionSizing}
           pal={pal}
-          onPress={() => onAction({ t: 'declareClaim', seat, claim: { kind: 'chi', with: opt } })}
+          onPress={() => answer('chi')}
         />,
       );
     } else {
       buttons.push(
         <ChiChipGroup
           key="chi"
+          firstOptionRef={firstChiOption}
           discard={discard}
           options={chiOpts}
           fullWidth={isVertical}
@@ -351,7 +332,7 @@ export function ClaimBar({
         fullWidth={isVertical}
         sizing={actionSizing}
         pal={pal}
-        onPress={() => onAction({ t: 'declareClaim', seat, claim: { kind: 'gang' } })}
+        onPress={() => answer('gang')}
       />,
     );
   }
@@ -367,7 +348,7 @@ export function ClaimBar({
         fullWidth={isVertical}
         sizing={actionSizing}
         pal={pal}
-        onPress={() => onAction({ t: 'declareClaim', seat, claim: { kind: 'hu' } })}
+        onPress={() => answer('hu')}
       />,
     );
   }
@@ -381,7 +362,7 @@ export function ClaimBar({
         fullWidth={isVertical}
         sizing={actionSizing}
         pal={pal}
-        onPress={() => onAction({ t: 'declareClaim', seat, claim: { kind: 'pass' } })}
+        onPress={() => answer('pass')}
       />,
     );
   }
@@ -451,6 +432,11 @@ export function ClaimBar({
   );
 }
 
+/** Tells a screen reader which key gives this answer. */
+function keyHint(call: CallKind): object {
+  return Platform.OS === 'web' ? { 'aria-keyshortcuts': CLAIM_KEYS[call] } : {};
+}
+
 interface ClaimActionSizing {
   padV: number;
   padH: number;
@@ -490,7 +476,13 @@ function ClaimAction({
   pal,
   onPress,
 }: ClaimActionProps) {
+  const { claims, m, locale } = useI18n();
   const meta = KIND[kind];
+  const term = claims[kind];
+  // In Chinese the glyph is already the word.
+  const label = [locale === 'en' && term.label, faan !== null && m.faanCount(faan)]
+    .filter(Boolean)
+    .join(' · ');
   const glassKind = pal.glassButtons && !ghost ? (primary ? 'primary' : 'secondary') : null;
   const surface = glassKind ? GLASS_BTN[glassKind] : null;
   const fg = ghost ? pal.ghostFg : surface ? surface.fg : meta.fg;
@@ -506,7 +498,8 @@ function ClaimAction({
       <Pressable
         onPress={onPress}
         accessibilityRole="button"
-        accessibilityLabel={meta.en}
+        accessibilityLabel={term.label}
+        {...keyHint(kind)}
         style={({ pressed }) => ({
           flexDirection: 'row',
           alignItems: 'center',
@@ -514,6 +507,7 @@ function ClaimAction({
           gap: 5,
           paddingVertical: sizing.padV,
           paddingHorizontal: sizing.padH,
+          minWidth: 44,
           borderRadius: 9,
           width: fullWidth ? '100%' : undefined,
           backgroundColor: surface
@@ -544,19 +538,21 @@ function ClaimAction({
             color: fg,
           }}
         >
-          {meta.glyph}
+          {term.glyph}
         </Text>
-        <Text
-          style={{
-            fontSize: sizing.labelSize,
-            fontWeight: '900',
-            color: fg,
-            letterSpacing: sizing.labelSize >= 14 ? 1.2 : 0.4,
-            textTransform: 'uppercase',
-          }}
-        >
-          {faan != null ? `${meta.en} · ${faan} faan` : meta.en}
-        </Text>
+        {label ? (
+          <Text
+            style={{
+              fontSize: sizing.labelSize,
+              fontWeight: '900',
+              color: fg,
+              letterSpacing: sizing.labelSize >= 14 ? 1.2 : 0.4,
+              textTransform: 'uppercase',
+            }}
+          >
+            {label}
+          </Text>
+        ) : null}
       </Pressable>
       {meldTiles && meldTiles.length > 0 ? (
         <View style={{ flexDirection: 'row', gap: 2 }}>
@@ -579,13 +575,14 @@ function ClaimAction({
  *  feel even when RN can't render a true filter-blur. Ghost/amplified
  *  paths short-circuit before this is read. */
 function shadowFor(kind: CallKind): string {
-  if (kind === 'peng') return 'rgba(91,154,217,0.4)';
+  if (kind === 'peng') return 'rgba(105,165,224,0.4)';
   if (kind === 'chi') return 'rgba(88,194,128,0.4)';
-  if (kind === 'gang') return 'rgba(157,109,199,0.4)';
+  if (kind === 'gang') return 'rgba(138,91,184,0.4)';
   return 'rgba(0,0,0,0.18)';
 }
 
 interface ChiChipGroupProps {
+  firstOptionRef: Ref<View>;
   discard: MTile;
   options: [MTile, MTile][];
   fullWidth: boolean;
@@ -600,7 +597,16 @@ interface ChiChipGroupProps {
  *  label so the player can pick from the visible options without
  *  uncovering anything. Portrait flexes into a wrap row; landscape /
  *  desktop stack full-width chips inside the vertical column. */
-function ChiChipGroup({ discard, options, fullWidth, sizing, pal, onPick }: ChiChipGroupProps) {
+function ChiChipGroup({
+  firstOptionRef,
+  discard,
+  options,
+  fullWidth,
+  sizing,
+  pal,
+  onPick,
+}: ChiChipGroupProps) {
+  const { claims, locale } = useI18n();
   // Chi chip tiles ride a hair smaller than the main meld preview so
   // the chip itself stays compact even at desktop sizing — the chip
   // is already showing 3 tiles + a numeric label inside a Pressable.
@@ -632,18 +638,20 @@ function ChiChipGroup({ discard, options, fullWidth, sizing, pal, onPick }: ChiC
             color: pal.chiFg,
           }}
         >
-          吃
+          {claims.chi.glyph}
         </Text>
-        <Text
-          style={{
-            fontSize: 9,
-            fontWeight: '800',
-            color: pal.chiFg,
-            letterSpacing: 0.5,
-          }}
-        >
-          CHI
-        </Text>
+        {locale === 'en' ? (
+          <Text
+            style={{
+              fontSize: 9,
+              fontWeight: '800',
+              color: pal.chiFg,
+              letterSpacing: 0.5,
+            }}
+          >
+            {claims.chi.label.toUpperCase()}
+          </Text>
+        ) : null}
         <View style={{ flex: 1, height: 1, backgroundColor: pal.divider, opacity: 0.6 }} />
       </View>
       {options.map((opt, i) => {
@@ -652,7 +660,11 @@ function ChiChipGroup({ discard, options, fullWidth, sizing, pal, onPick }: ChiC
           <Pressable
             // biome-ignore lint/suspicious/noArrayIndexKey: position-stable per discard
             key={i}
+            ref={i === 0 ? firstOptionRef : null}
             testID="chi-option"
+            accessibilityRole="button"
+            accessibilityLabel={`${claims.chi.label} ${sequenceLabel(run)}`}
+            {...(i === 0 ? keyHint('chi') : {})}
             onPress={() => onPick([opt[0], opt[1]])}
             style={({ pressed }) => ({
               flexDirection: fullWidth ? 'row' : 'column',
@@ -770,18 +782,20 @@ function CountdownBar({ hardDeadlineMs, totalWindowMs, track }: CountdownBarProp
     const anim = Animated.timing(fraction, {
       toValue: 0,
       duration: remaining,
-      useNativeDriver: false,
+      useNativeDriver: true,
     });
     anim.start();
     return () => anim.stop();
   }, [hardDeadlineMs, totalWindowMs, fraction]);
   if (hardDeadlineMs === null || totalWindowMs === null) return null;
   return (
-    <View style={{ height: 3, backgroundColor: track, width: '100%' }}>
+    <View style={{ height: 3, backgroundColor: track, width: '100%', overflow: 'hidden' }}>
       <Animated.View
         style={{
           height: '100%',
-          width: fraction.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }),
+          width: '100%',
+          transformOrigin: 'left center',
+          transform: [{ scaleX: fraction }],
           backgroundColor: COLORS.redHot,
           opacity: 0.85,
         }}

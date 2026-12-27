@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react';
-import { Platform, Pressable, Text, TextInput, View } from 'react-native';
+import { Platform, Text, TextInput, View } from 'react-native';
+import { useI18n } from '../../i18n';
+import { TouchTarget } from '../TouchTarget';
 import { MENU, TYPE, glass, heading } from './theme';
 import { useMenuOccluder } from './useMenuOccluder';
 
@@ -29,12 +31,13 @@ const MARK_SIZE = { lg: 34, md: 24, sm: 18 } as const;
  * desktop and darkened the rack's top rows on phones (round-2 critic).
  */
 const TITLE_SHADOW = {
-  textShadowColor: 'rgba(11,18,15,0.55)',
+  textShadowColor: 'rgba(11,21,18,0.55)',
   textShadowOffset: { width: 0, height: 1 },
-  textShadowRadius: 12,
+  textShadowRadius: 10,
 } as const;
 
 export function TitleBlock({ size = 'lg', align = 'center', tagline = true }: TitleBlockProps) {
+  const { t } = useI18n();
   const h = HEADING_SIZE[size];
   const center = align === 'center';
   // Solid occluder: the 3D drift field fades out under the heading.
@@ -49,7 +52,7 @@ export function TitleBlock({ size = 'lg', align = 'center', tagline = true }: Ti
         gap: size === 'lg' ? 10 : 6,
       }}
     >
-      <Text style={[TYPE.label, TITLE_SHADOW, { color: MENU.gold }]}>Hong Kong Mahjong</Text>
+      <Text style={[TYPE.label, TITLE_SHADOW, { color: MENU.gold }]}>{t.appEyebrow}</Text>
       <View
         style={{
           flexDirection: 'row',
@@ -74,7 +77,7 @@ export function TitleBlock({ size = 'lg', align = 'center', tagline = true }: Ti
             {
               fontSize: MARK_SIZE[size],
               lineHeight: MARK_SIZE[size] + 4,
-              color: 'rgba(239,230,210,0.82)',
+              color: 'rgba(245,239,224,0.82)',
             },
           ]}
         >
@@ -87,14 +90,14 @@ export function TitleBlock({ size = 'lg', align = 'center', tagline = true }: Ti
             TYPE.body,
             TITLE_SHADOW,
             {
-              fontSize: size === 'lg' ? 14 : 12,
-              lineHeight: size === 'lg' ? 20 : 17,
+              fontSize: size === 'lg' ? 14 : 12.5,
+              lineHeight: size === 'lg' ? 20 : 18,
               maxWidth: 520,
               textAlign: center ? 'center' : 'left',
             },
           ]}
         >
-          136 tiles · play online with friends, on the same Wi-Fi, or against bots.
+          {t.appTagline}
         </Text>
       ) : null}
     </View>
@@ -121,6 +124,7 @@ export function IdentityPill({
   compact = false,
   grow = false,
 }: IdentityPillProps) {
+  const { t } = useI18n();
   const initials = (name || '?').slice(0, 2).toUpperCase();
   const inputRef = useRef<TextInput>(null);
   const [focused, setFocused] = useState(false);
@@ -162,7 +166,12 @@ export function IdentityPill({
           justifyContent: 'center',
         }}
       >
-        <Text style={{ color: MENU.goldHi, fontWeight: '800', fontSize: compact ? 10 : 11 }}>
+        <Text
+          style={[
+            TYPE.sans,
+            { color: MENU.goldHi, fontWeight: '700', fontSize: compact ? 10 : 11 },
+          ]}
+        >
           {initials}
         </Text>
       </View>
@@ -172,24 +181,27 @@ export function IdentityPill({
         onChangeText={onChangeName}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
-        placeholder="Display name"
+        placeholder={t.displayName}
         placeholderTextColor={MENU.text3}
-        accessibilityLabel="Display name"
-        style={{
-          fontFamily: 'Nunito',
-          fontSize: 13,
-          fontWeight: '700',
-          color: MENU.text,
-          flex: 1,
-          minWidth: 0,
-          padding: 0,
-        }}
+        accessibilityLabel={t.displayName}
+        style={[
+          TYPE.sans,
+          {
+            fontSize: 13,
+            fontWeight: '600',
+            color: MENU.text,
+            flex: 1,
+            minWidth: 0,
+            padding: 0,
+          },
+        ]}
       />
-      <Pressable
+      <TouchTarget
+        slop={{ top: 8, bottom: 8, right: 6 }}
         {...webBlurGuard}
         onPress={onToggle}
         accessibilityRole="button"
-        accessibilityLabel={focused ? 'Done editing display name' : 'Edit display name'}
+        accessibilityLabel={focused ? t.doneEditingName : t.editDisplayName}
         style={({ pressed }) => ({
           backgroundColor: focused ? MENU.gold : pressed ? MENU.fillHi : MENU.fill,
           borderRadius: 999,
@@ -200,16 +212,19 @@ export function IdentityPill({
         })}
       >
         <Text
-          style={{
-            fontSize: 10,
-            fontWeight: '800',
-            color: focused ? MENU.goldInk : MENU.text2,
-            letterSpacing: 1.2,
-          }}
+          style={[
+            TYPE.sans,
+            {
+              fontSize: 10,
+              fontWeight: '700',
+              color: focused ? MENU.goldInk : MENU.text2,
+              letterSpacing: 1.0,
+            },
+          ]}
         >
-          {focused ? 'DONE' : 'EDIT'}
+          {focused ? t.done : t.edit}
         </Text>
-      </Pressable>
+      </TouchTarget>
     </View>
   );
 }
@@ -228,7 +243,7 @@ export function BrandMark({ size = 30 }: { size?: number }) {
         backgroundColor: MENU.ivory,
         alignItems: 'center',
         justifyContent: 'center',
-        boxShadow: '0px 4px 12px rgba(0,0,0,0.35)',
+        boxShadow: '0px 3px 10px rgba(0,0,0,0.26)',
       }}
     >
       <Text

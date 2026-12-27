@@ -9,6 +9,7 @@ import {
   collectSeatBadgeRects,
   findFocusRect,
   handTilesInPlace,
+  hasRunningChromeAnimation,
   isChromeCandidate,
 } from './chromeRects';
 
@@ -152,7 +153,7 @@ describe('findFocusRect', () => {
       <div ${TARGET_ATTR}="result-panel">
         <div dir="auto">Seat 0 wins!</div>
         <div data-testid="winning-hand"></div>
-        <div role="button"><div dir="auto">View breakdown</div></div>
+        <div role="button" data-testid="view-breakdown"><div dir="auto">檢視番種明細</div></div>
         <div role="button"><div dir="auto">Start next hand</div></div>
       </div>`;
     const root = document.querySelector<HTMLElement>(`[${TARGET_ATTR}]`)!;
@@ -167,12 +168,12 @@ describe('findFocusRect', () => {
     stubRect(buttons[1]!, { left: 40, top: 700, width: 140, height: 44 });
   }
 
-  test('matches a button by its exact label, in overlay coordinates', () => {
+  test('finds the button by test id whatever its label says, in overlay coordinates', () => {
     panel();
     const r = findFocusRect(
       document,
       'result-panel',
-      { through: [{ text: 'View breakdown' }, { testId: 'winning-hand' }] },
+      { through: ['view-breakdown', 'winning-hand'] },
       { x: 10, y: 20 },
     );
     // `from` is the target's first child; jsdom gives it no layout here.
@@ -185,20 +186,16 @@ describe('findFocusRect', () => {
       findFocusRect(
         document,
         'result-panel',
-        { through: [{ text: 'Nope' }, { testId: 'winning-hand' }] },
+        { through: ['nope', 'winning-hand'] },
         { x: 0, y: 0 },
       ),
     ).toEqual({ through: { left: 40, top: 300, width: 300, height: 60 }, from: null });
+    expect(findFocusRect(document, 'result-panel', { through: ['nope'] }, { x: 0, y: 0 })).toEqual({
+      through: null,
+      from: null,
+    });
     expect(
-      findFocusRect(document, 'result-panel', { through: [{ text: 'Nope' }] }, { x: 0, y: 0 }),
-    ).toEqual({ through: null, from: null });
-    expect(
-      findFocusRect(
-        document,
-        'own-hand',
-        { through: [{ testId: 'winning-hand' }] },
-        { x: 0, y: 0 },
-      ),
+      findFocusRect(document, 'own-hand', { through: ['winning-hand'] }, { x: 0, y: 0 }),
     ).toBeNull();
   });
 });
@@ -287,5 +284,83 @@ describe('collectSeatBadgeRects', () => {
     ]);
     document.body.innerHTML = '';
     expect(collectSeatBadgeRects(document, { x: 0, y: 0 })).toEqual([]);
+  });
+});
+
+describe('hasRunningChromeAnimation', () => {
+  interface StubAnim {
+    playState: AnimationPlayState;
+    animationName?: string;
+    effect?: { getTiming: () => { iterations?: number } };
+  }
+
+  function withAnims(node: HTMLElement, anims: StubAnim[]): HTMLElement {
+    Object.defineProperty(node, 'getAnimations', {
+      configurable: true,
+      value: () => anims,
+    });
+    return node;
+  }
+
+  test('detects running finite CSS keyframe animations on HUD chrome (e.g. .mj-hud-fade)', () => {
+    document.body.innerHTML = '';
+    const badge = document.createElement('div');
+    badge.className = 'mj-hud-fade';
+    badge.setAttribute('aria-label', 'North seat');
+    withAnims(badge, [
+      {
+        playState: 'running',
+        animationName: 'mjFade',
+        effect: { getTiming: () => ({ iterations: 1 }) },
+      },
+    ]);
+    document.body.appendChild(badge);
+    expect(hasRunningChromeAnimation(document)).toBe(true);
+  });
+
+  test('ignores infinite loops, finished animations, plain transitions, and overlay/ignored subtrees', () => {
+    document.body.innerHTML = '';
+    const pulsing = document.createElement('div');
+    pulsing.setAttribute('data-testid', 'pulse-chip');
+    withAnims(pulsing, [
+      {
+        playState: 'running',
+        animationName: 'mjPulse',
+        effect: { getTiming: () => ({ iterations: Number.POSITIVE_INFINITY }) },
+      },
+    ]);
+    const finished = document.createElement('div');
+    finished.className = 'mj-hud-fade';
+    withAnims(finished, [
+      {
+        playState: 'finished',
+        animationName: 'mjFade',
+        effect: { getTiming: () => ({ iterations: 1 }) },
+      },
+    ]);
+    const colorTransition = document.createElement('div');
+    colorTransition.setAttribute('role', 'button');
+    withAnims(colorTransition, [
+      {
+        playState: 'running',
+        // Plain CSSTransition has no `animationName`
+        effect: { getTiming: () => ({ iterations: 1 }) },
+      },
+    ]);
+    const overlay = document.createElement('div');
+    overlay.setAttribute(OVERLAY_ATTR, '1');
+    const overlayChild = document.createElement('div');
+    overlayChild.className = 'mj-hud-fade';
+    withAnims(overlayChild, [
+      {
+        playState: 'running',
+        animationName: 'mjFade',
+        effect: { getTiming: () => ({ iterations: 1 }) },
+      },
+    ]);
+    overlay.appendChild(overlayChild);
+    document.body.append(pulsing, finished, colorTransition, overlay);
+
+    expect(hasRunningChromeAnimation(document)).toBe(false);
   });
 });

@@ -11,14 +11,19 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useI18n } from '../i18n';
+import { DialogCard, DialogScrim } from './DialogScrim';
 import { COLORS as SHARED_COLORS } from './colors';
 import { SHEET_MAX_FRAC, sheetMaxHeightFrac } from './match/sheetLayout';
 import { useReducedMotion } from './tutorial/useReducedMotion';
+import { useDismissLayer } from './useDismissLayer';
 
 interface ModalProps {
   open: boolean;
   title: string;
   onClose: () => void;
+  /** Called once a glass dialog has arrived: work that blocks before then holds it still. */
+  onOpened?: () => void;
   children: ReactNode;
   /** Optional max-width for the dialog content (default 460). */
   maxWidth?: number;
@@ -83,34 +88,54 @@ const GLASS_SETTLE_SCALE = 0.96;
  * Drives the glass sheet's presence: `visible` keeps the RN modal
  * mounted through the leave tween; `progress` is 0 (hidden) → 1 (shown).
  */
-function useGlassPresence(open: boolean, enabled: boolean, reduce: boolean) {
+function useGlassPresence(
+  open: boolean,
+  enabled: boolean,
+  reduce: boolean,
+  onOpened: (() => void) | undefined,
+) {
   const [visible, setVisible] = useState(open);
   const progress = useRef(new Animated.Value(open ? 1 : 0)).current;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `visible` is read, never a trigger — a change of `open` is the only transition
+  const wasOpenRef = useRef(false);
+  const openedRef = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `visible` and `onOpened` are read, never a trigger — `open` drives transitions while `reduce` only adjusts an in-flight tween
   useEffect(() => {
+    const wasOpen = wasOpenRef.current;
+    wasOpenRef.current = open;
     if (!enabled) {
+      openedRef.current = open;
       setVisible(open);
       progress.setValue(open ? 1 : 0);
       return;
     }
     if (open) {
       setVisible(true);
-      progress.setValue(0);
+      if (wasOpen && openedRef.current) return;
+      if (!wasOpen) {
+        openedRef.current = false;
+        progress.setValue(0);
+      }
       const anim = Animated.timing(progress, {
         toValue: 1,
         duration: reduce ? GLASS_REDUCED_MS : GLASS_ENTER_MS,
         easing: Easing.out(Easing.cubic),
-        useNativeDriver: false,
+        useNativeDriver: true,
       });
-      anim.start();
+      anim.start(({ finished }) => {
+        if (finished && !openedRef.current) {
+          openedRef.current = true;
+          onOpened?.();
+        }
+      });
       return () => anim.stop();
     }
+    openedRef.current = false;
     if (!visible) return;
     const anim = Animated.timing(progress, {
       toValue: 0,
       duration: reduce ? GLASS_REDUCED_MS / 2 : GLASS_LEAVE_MS,
       easing: Easing.in(Easing.cubic),
-      useNativeDriver: false,
+      useNativeDriver: true,
     });
     anim.start(({ finished }) => {
       if (finished) setVisible(false);
@@ -132,8 +157,8 @@ const WEB_BLUR: ViewStyle | null =
 
 /**
  * Cream-paper (or dark-glass) dialog over an ink scrim, title row with
- * × close button, click-outside to dismiss, back-button to dismiss on
- * Android (via `onRequestClose`), Escape on web. The legacy
+ * × close button, click-outside to dismiss, back-button on Android and
+ * Escape on web to dismiss (`useDismissLayer`). The legacy
  * `backdrop-filter: blur` only exists on web — the paper scrim alpha is
  * tuned a bit darker to compensate elsewhere.
  *
@@ -144,21 +169,33 @@ export function Modal({
   open,
   title,
   onClose,
+  onOpened,
   children,
   maxWidth = 460,
   placement = 'center',
   variant = 'paper',
 }: ModalProps) {
+  const { m } = useI18n();
   const isBottom = placement === 'bottom';
   const isRight = placement === 'right';
   const glass = variant === 'glass';
   const insets = useSafeAreaInsets();
   const reduce = useReducedMotion();
-  const { visible, progress } = useGlassPresence(open, glass, reduce);
+  const { visible, progress } = useGlassPresence(open, glass, reduce, onOpened);
+  // A dialog on its way out keeps its content, which its owner may already have dropped.
+  const lastShown = useRef(children);
+  if (open) lastShown.current = children;
   const { width, height } = useWindowDimensions();
+  const onRequestClose = useDismissLayer(open, onClose);
+
   // Glass bottom sheets stop at 78 % on portrait phones (`sheetLayout`);
   // the paper sheets of the classic shells keep their 90 %.
   const maxFrac = glass && isBottom ? sheetMaxHeightFrac(width, height) : SHEET_MAX_FRAC;
+  // Only add horizontal card padding where the viewport edge actually reaches a cutout.
+  const rightLeftPad = isRight ? Math.max(0, insets.left - Math.max(0, width - maxWidth)) : 0;
+  const bottomSideSlack = isBottom ? Math.max(0, (width - maxWidth) / 2) : 0;
+  const bottomLeftPad = isBottom ? Math.max(0, insets.left - bottomSideSlack) : 0;
+  const bottomRightPad = isBottom ? Math.max(0, insets.right - bottomSideSlack) : 0;
   const motion = glass
     ? {
         opacity: progress,
@@ -186,15 +223,16 @@ export function Modal({
     : null;
   return (
     <RNModal
+      aria-label={title}
       visible={glass ? visible : open}
       transparent
-      animationType={glass ? 'none' : isBottom ? 'slide' : 'fade'}
-      onRequestClose={onClose}
+      animationType={glass || reduce ? 'none' : isBottom ? 'slide' : 'fade'}
+      onRequestClose={onRequestClose}
       statusBarTranslucent
       navigationBarTranslucent
     >
       {glass ? (
-        // The scrim fades with the card (the Pressable below stays
+        // The scrim fades with the card (the `DialogScrim` below stays
         // transparent so the tap-to-dismiss surface is unchanged).
         <Animated.View
           pointerEvents="none"
@@ -209,23 +247,27 @@ export function Modal({
           }}
         />
       ) : null}
-      <Pressable
+      <DialogScrim
         style={{
           flex: 1,
           backgroundColor: glass ? 'transparent' : COLORS.scrim,
           flexDirection: isRight ? 'row' : 'column',
           justifyContent: isBottom || isRight ? 'flex-end' : 'center',
           alignItems: isRight ? 'stretch' : 'center',
-          // The scrim deliberately ignores insets — it covers the nav
-          // bar / status bar strip too so the whole screen dims. The
-          // sheet card below handles its own bottom inset.
-          paddingTop: isBottom || isRight ? 0 : 20,
-          paddingHorizontal: isBottom || isRight ? 0 : 20,
-          paddingBottom: isBottom || isRight ? 0 : 20,
+          // The scrim background covers the full screen (status bar / nav bar
+          // strips included). Centered dialogs inset the scrim padding to stay
+          // clear of notches and landscape cutouts; edge-docked sheets let the
+          // card extend behind the system strips and apply their own safe pads.
+          paddingTop: isBottom ? insets.top : isRight ? 0 : Math.max(20, insets.top),
+          paddingRight: isBottom || isRight ? 0 : Math.max(20, insets.right),
+          paddingBottom: isBottom || isRight ? 0 : Math.max(20, insets.bottom),
+          paddingLeft: isBottom || isRight ? 0 : Math.max(20, insets.left),
         }}
         onPress={onClose}
       >
         <Animated.View
+          testID="dialog-card"
+          accessibilityViewIsModal
           style={{
             width: '100%',
             maxWidth,
@@ -234,9 +276,7 @@ export function Modal({
             ...motion,
           }}
         >
-          <Pressable
-            // Eat the backdrop's onPress when the user taps inside.
-            onPress={() => {}}
+          <DialogCard
             style={{
               // The animated wrapper carries the width / height caps; the
               // card shrinks to fit inside them.
@@ -253,8 +293,18 @@ export function Modal({
               borderColor: glass ? COLORS.glassBorder : COLORS.hairline,
               // Sheets sit flush with a viewport edge — drop the border
               // on that edge so it doesn't paint a hairline above it.
-              ...(isBottom && { borderBottomWidth: 0 }),
-              ...(isRight && { borderRightWidth: 0, borderTopWidth: 0, borderBottomWidth: 0 }),
+              ...(isBottom && {
+                borderBottomWidth: 0,
+                paddingLeft: bottomLeftPad,
+                paddingRight: bottomRightPad,
+              }),
+              ...(isRight && {
+                borderRightWidth: 0,
+                borderTopWidth: 0,
+                borderBottomWidth: 0,
+                paddingLeft: rightLeftPad,
+                paddingRight: insets.right,
+              }),
               overflow: 'hidden',
               boxShadow: glass
                 ? '0px 12px 40px rgba(0,0,0,0.35)'
@@ -270,7 +320,7 @@ export function Modal({
                 justifyContent: 'space-between',
                 paddingHorizontal: 18,
                 paddingVertical: glass ? 12 : 14,
-                paddingTop: isRight && glass ? Math.max(12, insets.top) : glass ? 12 : 14,
+                paddingTop: isRight ? Math.max(glass ? 12 : 14, insets.top) : glass ? 12 : 14,
                 borderBottomWidth: 1,
                 borderColor: glass ? 'rgba(255,255,255,0.08)' : COLORS.hairline,
               }}
@@ -287,43 +337,69 @@ export function Modal({
               </Text>
               <Pressable
                 onPress={onClose}
-                accessibilityLabel="Close"
+                accessibilityLabel={m.close}
                 accessibilityRole="button"
+                hitSlop={6}
                 style={({ pressed }) =>
                   glass
                     ? {
-                        width: 32,
-                        height: 32,
-                        borderRadius: 16,
+                        width: 44,
+                        height: 44,
+                        margin: -6,
+                        borderRadius: 22,
                         alignItems: 'center',
                         justifyContent: 'center',
-                        backgroundColor: pressed
-                          ? 'rgba(255,255,255,0.16)'
-                          : 'rgba(255,255,255,0.08)',
-                        borderWidth: 1,
-                        borderColor: COLORS.glassBorder,
+                        backgroundColor: pressed ? 'rgba(255,255,255,0.12)' : 'transparent',
                       }
                     : {
-                        paddingHorizontal: 10,
-                        paddingVertical: 4,
+                        minWidth: 44,
+                        minHeight: 44,
+                        margin: -8,
+                        alignItems: 'center',
+                        justifyContent: 'center',
                         borderRadius: 8,
                         backgroundColor: pressed ? COLORS.cream : 'transparent',
                       }
                 }
               >
-                <Text
-                  style={{
-                    fontSize: 18,
-                    lineHeight: glass ? 20 : undefined,
-                    color: glass ? 'rgba(255,255,255,0.85)' : COLORS.ink3,
-                    fontWeight: '700',
-                  }}
-                >
-                  ×
-                </Text>
+                {glass ? (
+                  <View
+                    style={{
+                      width: 32,
+                      height: 32,
+                      borderRadius: 16,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      backgroundColor: 'rgba(255,255,255,0.08)',
+                      borderWidth: 1,
+                      borderColor: COLORS.glassBorder,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 18,
+                        lineHeight: 20,
+                        color: 'rgba(255,255,255,0.85)',
+                        fontWeight: '700',
+                      }}
+                    >
+                      ×
+                    </Text>
+                  </View>
+                ) : (
+                  <Text
+                    style={{
+                      fontSize: 18,
+                      color: COLORS.ink3,
+                      fontWeight: '700',
+                    }}
+                  >
+                    ×
+                  </Text>
+                )}
               </Pressable>
             </View>
-            {children}
+            {open ? children : lastShown.current}
             {/* `navigationBarTranslucent` lets the modal extend behind
               the system nav bar so the scrim dims that strip too —
               the trade is that the sheet's tail end would sit under
@@ -335,9 +411,9 @@ export function Modal({
             {(isBottom || isRight) && insets.bottom > 0 ? (
               <View style={{ height: insets.bottom }} />
             ) : null}
-          </Pressable>
+          </DialogCard>
         </Animated.View>
-      </Pressable>
+      </DialogScrim>
     </RNModal>
   );
 }

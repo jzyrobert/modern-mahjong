@@ -256,6 +256,27 @@ describe('waitTiles', () => {
     ];
     expect(waitTiles({ hand })).toEqual([]);
   });
+
+  it('handles exposed-meld tenpai hands even when synthetic tiles omit copy', () => {
+    const suitNoCopy = (suit: 'man' | 'pin' | 'sou', rank: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9) =>
+      ({ kind: 'suit', suit, rank }) as unknown as ReturnType<typeof SUIT_TILE>;
+    // 10 concealed tiles + 1 exposed meld waiting on 3s/6s (4s-5s ryanmen).
+    const hand = [
+      suitNoCopy('man', 1),
+      suitNoCopy('man', 2),
+      suitNoCopy('man', 3),
+      suitNoCopy('pin', 4),
+      suitNoCopy('pin', 5),
+      suitNoCopy('pin', 6),
+      suitNoCopy('pin', 8),
+      suitNoCopy('pin', 8),
+      suitNoCopy('sou', 4),
+      suitNoCopy('sou', 5),
+    ];
+    const waits = waitTiles({ hand, exposedMelds: 1 });
+    expect(waits).toHaveLength(2);
+    expect(ukeire({ hand, exposedMelds: 1 })).toBe(8);
+  });
 });
 
 describe('rankDiscards', () => {
@@ -320,5 +341,198 @@ describe('rankDiscards', () => {
     const ranked = rankDiscards({ hand, yakuhai: ctx });
     // Top pick must not be a Z; the pair has yakuhai value worth preserving.
     expect(ranked[0]?.tile.kind === 'honor' && ranked[0].tile.honor === 'Z').toBe(false);
+  });
+
+  it('waitTiles, ukeire, and rankDiscards respect independent allowSevenPairs / allowThirteenOrphans', () => {
+    const spTenpai = [
+      SUIT_TILE('man', 1),
+      SUIT_TILE('man', 1),
+      SUIT_TILE('man', 4),
+      SUIT_TILE('man', 4),
+      SUIT_TILE('pin', 7),
+      SUIT_TILE('pin', 7),
+      SUIT_TILE('pin', 9),
+      SUIT_TILE('pin', 9),
+      SUIT_TILE('sou', 2),
+      SUIT_TILE('sou', 2),
+      SUIT_TILE('sou', 5),
+      SUIT_TILE('sou', 5),
+      HONOR('E'),
+    ];
+    expect(
+      waitTiles({ hand: spTenpai, allowSevenPairs: true, allowThirteenOrphans: false }),
+    ).toHaveLength(1);
+    expect(
+      waitTiles({ hand: spTenpai, allowSevenPairs: false, allowThirteenOrphans: true }),
+    ).toEqual([]);
+    expect(
+      ukeire({ hand: spTenpai, allowSevenPairs: true, allowThirteenOrphans: false }),
+    ).toBeGreaterThan(0);
+    expect(ukeire({ hand: spTenpai, allowSevenPairs: false, allowThirteenOrphans: true })).not.toBe(
+      ukeire({ hand: spTenpai, allowSevenPairs: true, allowThirteenOrphans: false }),
+    );
+
+    const toTenpai = [
+      SUIT_TILE('man', 1),
+      SUIT_TILE('man', 9),
+      SUIT_TILE('pin', 1),
+      SUIT_TILE('pin', 9),
+      SUIT_TILE('sou', 1),
+      SUIT_TILE('sou', 9),
+      HONOR('E'),
+      HONOR('E'),
+      HONOR('S'),
+      HONOR('W'),
+      HONOR('N'),
+      HONOR('Z'),
+      HONOR('F'),
+    ];
+    expect(
+      waitTiles({ hand: toTenpai, allowSevenPairs: false, allowThirteenOrphans: true }),
+    ).toHaveLength(1);
+    expect(
+      waitTiles({ hand: toTenpai, allowSevenPairs: true, allowThirteenOrphans: false }),
+    ).toEqual([]);
+
+    // 14-tile hand in seven-pairs tenpai + 1 extra tile (3s):
+    // When allowSevenPairs=true, discarding 3s reaches 0-shanten; when false, it does not.
+    const sp14 = [...spTenpai, SUIT_TILE('sou', 3)];
+    const rankedSpOn = rankDiscards({
+      hand: sp14,
+      yakuhai: ctx,
+      allowSevenPairs: true,
+      allowThirteenOrphans: false,
+    });
+    const rankedSpOff = rankDiscards({
+      hand: sp14,
+      yakuhai: ctx,
+      allowSevenPairs: false,
+      allowThirteenOrphans: true,
+    });
+    expect(rankedSpOn[0]?.shanten).toBe(0);
+    expect(rankedSpOff[0]?.shanten).toBeGreaterThan(0);
+  });
+
+  it('ukeire weights accepting faces by remaining live copies and discounts visible tiles', () => {
+    // 1m1m1m 4m5m6m 1p2p3p 7p8p9p 5s -> tanki wait on 5s (3 remaining copies out of 4).
+    const tanki5s = [
+      SUIT_TILE('man', 1),
+      SUIT_TILE('man', 1),
+      SUIT_TILE('man', 1),
+      SUIT_TILE('man', 4),
+      SUIT_TILE('man', 5),
+      SUIT_TILE('man', 6),
+      SUIT_TILE('pin', 1),
+      SUIT_TILE('pin', 2),
+      SUIT_TILE('pin', 3),
+      SUIT_TILE('pin', 7),
+      SUIT_TILE('pin', 8),
+      SUIT_TILE('pin', 9),
+      SUIT_TILE('sou', 5),
+    ];
+    expect(ukeire({ hand: tanki5s, allowSpecial: false })).toBe(3);
+    // Two 5s already discarded -> only 1 live copy remains.
+    expect(
+      ukeire({
+        hand: tanki5s,
+        allowSpecial: false,
+        visible: [SUIT_TILE('sou', 5), SUIT_TILE('sou', 5)],
+      }),
+    ).toBe(1);
+    // All 3 other 5s discarded -> dead wait (0 live copies).
+    expect(
+      ukeire({
+        hand: tanki5s,
+        allowSpecial: false,
+        visible: [SUIT_TILE('sou', 5), SUIT_TILE('sou', 5), SUIT_TILE('sou', 5)],
+      }),
+    ).toBe(0);
+  });
+
+  it('rankDiscards avoids 4-copy dead tenpai in favor of a live 1-shanten discard', () => {
+    // 1m1m1m1m 2m3m4m 5p6p7p 1s2s3s 9p (14 tiles):
+    // Discarding 9p leaves 1111m + 3 sets (standard shanten 0, waitTiles [] -> dead 0 live copies).
+    // Discarding 1m leaves 111m + 3 sets + 9p (shanten 0, tanki wait on 9p with 3 live copies).
+    const hand = [
+      SUIT_TILE('man', 1),
+      SUIT_TILE('man', 1),
+      SUIT_TILE('man', 1),
+      SUIT_TILE('man', 1),
+      SUIT_TILE('man', 2),
+      SUIT_TILE('man', 3),
+      SUIT_TILE('man', 4),
+      SUIT_TILE('pin', 5),
+      SUIT_TILE('pin', 6),
+      SUIT_TILE('pin', 7),
+      SUIT_TILE('sou', 1),
+      SUIT_TILE('sou', 2),
+      SUIT_TILE('sou', 3),
+      SUIT_TILE('pin', 9),
+    ];
+    // Even if all 3 other 9p are visible (making BOTH shanten-0 waits dead),
+    // rankDiscards must pick a live wait rather than a 0-ukeire dead tenpai.
+    const rankedAllDeadTenpai = rankDiscards({
+      hand,
+      yakuhai: ctx,
+      allowSpecial: false,
+      visible: [SUIT_TILE('pin', 9), SUIT_TILE('pin', 9), SUIT_TILE('pin', 9)],
+    });
+    expect(rankedAllDeadTenpai[0]!.ukeire).toBeGreaterThan(0);
+
+    // Without visible 9p, discarding 1m keeps live tenpai on 9p (3 copies) instead of dead 1111m.
+    const rankedLive = rankDiscards({ hand, yakuhai: ctx, allowSpecial: false });
+    expect(rankedLive[0]!.tile).toEqual(SUIT_TILE('man', 1));
+    expect(rankedLive[0]!.ukeire).toBeGreaterThan(0);
+  });
+
+  it('rankDiscards includes the candidate discarded tile in visible so it never phantom-counts +1 live copy', () => {
+    // 1111m 23m 456p 789s 88p (14 tiles; e.g. forced discard from a non-tsumo shape):
+    // Discarding 1m leaves 111m 23m 456p 789s 88p (tenpai on 1m and 4m).
+    // Because 3 copies of 1m stay in hand and the 4th copy was just discarded, 1m has 0 live copies!
+    const hand = [
+      SUIT_TILE('man', 1),
+      SUIT_TILE('man', 1),
+      SUIT_TILE('man', 1),
+      SUIT_TILE('man', 1),
+      SUIT_TILE('man', 2),
+      SUIT_TILE('man', 3),
+      SUIT_TILE('pin', 4),
+      SUIT_TILE('pin', 5),
+      SUIT_TILE('pin', 6),
+      SUIT_TILE('sou', 7),
+      SUIT_TILE('sou', 8),
+      SUIT_TILE('sou', 9),
+      SUIT_TILE('pin', 8),
+      SUIT_TILE('pin', 8),
+    ];
+
+    // Without external visible tiles: discarding 1m leaves 111m 23m 456p 789s 88p waiting on
+    // 4m (4 copies), 8p (2 copies — shanpon via 11m + 123m + 888p), and 1m (0 live copies, NOT 1!) = 6.
+    const rankedNoVisible = rankDiscards({ hand, yakuhai: ctx, allowSpecial: false });
+    const discard1mNoVis = rankedNoVisible.find((r) => sameFace(r.tile, SUIT_TILE('man', 1)))!;
+    expect(discard1mNoVis.shanten).toBe(0);
+    expect(discard1mNoVis.ukeire).toBe(6);
+
+    // With all 4 copies of 4m and the remaining 2 copies of 8p already visible:
+    // discarding 1m leaves 0 live copies (dead wait), so rankDiscards must NOT recommend 1m.
+    const deadOtherWaits = [
+      SUIT_TILE('man', 4),
+      SUIT_TILE('man', 4),
+      SUIT_TILE('man', 4),
+      SUIT_TILE('man', 4),
+      SUIT_TILE('pin', 8),
+      SUIT_TILE('pin', 8),
+    ];
+    const rankedAllDead = rankDiscards({
+      hand,
+      yakuhai: ctx,
+      allowSpecial: false,
+      visible: deadOtherWaits,
+    });
+    const discard1mDead = rankedAllDead.find((r) => sameFace(r.tile, SUIT_TILE('man', 1)))!;
+    expect(discard1mDead.shanten).toBe(0);
+    expect(discard1mDead.ukeire).toBe(0);
+    expect(sameFace(rankedAllDead[0]!.tile, SUIT_TILE('man', 1))).toBe(false);
+    expect(rankedAllDead[0]!.ukeire).toBeGreaterThan(0);
   });
 });

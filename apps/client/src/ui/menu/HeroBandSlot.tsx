@@ -40,12 +40,10 @@ function ensureListeners(): void {
  * DOM fan in the backdrop centres itself in it.
  *
  * On web it also measures itself and publishes its live window rect
- * through `heroBand.ts`: the classic fan reads it, and the fixed drift
- * field behind the page (`DriftScene`) reads it for its scale (band
- * size) and for the rack keep-out that must keep following the rack
- * as it scrolls. Re-measured on layout, on scroll, on resize, once the
- * web fonts have landed (the heading reflows) and once more after the
- * entrance choreography.
+ * through `heroBand.ts` so the classic fan can centre itself in it.
+ * Re-measured on layout, on scroll, on resize, once the web fonts have
+ * landed (the heading reflows) and once more after the entrance
+ * choreography.
  */
 export function HeroBandSlot({
   style,

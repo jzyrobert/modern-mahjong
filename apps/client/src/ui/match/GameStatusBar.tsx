@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View, type ViewStyle } from 'react-native';
+import { useI18n } from '../../i18n';
+import { TouchTarget } from '../TouchTarget';
 import { COLORS, PANEL_ON_FELT } from '../colors';
 
 interface GameStatusBarProps {
@@ -81,8 +83,8 @@ export function GameStatusBar({
   trailing,
   inlineScores,
 }: GameStatusBarProps) {
+  const { m } = useI18n();
   const low = wallCount <= WALL_LOW_THRESHOLD;
-  const Container = onPress ? Pressable : View;
   // Press surface is the status content itself, NOT the outer pill —
   // when `trailing` contains nested Pressables (the mobile chrome's ☰
   // button), nesting them inside an outer Pressable would fire both
@@ -90,20 +92,16 @@ export function GameStatusBar({
   // automatically), so the players sheet would open behind the menu
   // sheet. Splitting the press surface from the trailing slot keeps
   // each tap target isolated.
-  const status = (
-    <Container
-      onPress={onPress}
-      accessibilityRole={onPress ? 'button' : undefined}
-      accessibilityLabel={onPress ? 'Open players panel' : undefined}
-      style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        flexWrap: 'wrap',
-        flexShrink: 1,
-        gap: 8,
-        rowGap: 4,
-      }}
-    >
+  const statusStyle: ViewStyle = {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    flexShrink: 1,
+    gap: 8,
+    rowGap: 4,
+  };
+  const content = (
+    <>
       <View
         style={{
           width: 22,
@@ -140,7 +138,7 @@ export function GameStatusBar({
       </Text>
       <Text style={{ opacity: 0.3, color: COLORS.ink, fontSize: 10 }}>│</Text>
       <Text
-        accessibilityLabel={`${wallCount} tiles remaining in wall`}
+        accessibilityLabel={m.tilesInWall(wallCount)}
         style={{
           fontSize: 10,
           letterSpacing: 0.4,
@@ -148,11 +146,11 @@ export function GameStatusBar({
           fontWeight: '700',
         }}
       >
-        {wallCount} tiles
+        {m.tileCount(wallCount)}
       </Text>
       {isMyTurn ? (
         <View
-          accessibilityLabel="Your turn"
+          accessibilityLabel={m.yourTurn}
           style={{
             width: 8,
             height: 8,
@@ -170,14 +168,25 @@ export function GameStatusBar({
             color: COLORS.red,
             letterSpacing: 0.4,
           }}
-          accessibilityLabel={
-            turnCountdown !== null ? `${turnCountdown} seconds left in your turn` : 'No turn timer'
-          }
+          accessibilityLabel={turnCountdown !== null ? m.secondsLeft(turnCountdown) : m.noTurnTimer}
         >
-          {turnCountdown !== null ? `${turnCountdown}s left` : '∞'}
+          {turnCountdown !== null ? m.shortSecondsLeft(turnCountdown) : '∞'}
         </Text>
       ) : null}
-    </Container>
+    </>
+  );
+  const status = onPress ? (
+    <TouchTarget
+      slop={{ top: 12, bottom: 12, left: 8 }}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={m.openPlayersWith(wallCount, isMyTurn)}
+      style={statusStyle}
+    >
+      {content}
+    </TouchTarget>
+  ) : (
+    <View style={statusStyle}>{content}</View>
   );
   return (
     <View

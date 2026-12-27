@@ -26,7 +26,7 @@ const PW_PORT = Number(process.env.PW_PORT ?? 4173);
  *     origin (`isLanOrigin()`), and calls
  *     `transport.joinLan(window.location.origin, params.code)`.
  *  3. The LAN transport opens a WebSocket to
- *     `ws://<lan-origin>/ws?matchCode=…&playerId=…&name=…`.
+ *     `ws://<lan-origin>/ws?matchCode=…`.
  *
  * We assert on the WS URL (step 3) — that's the strongest signal
  * the inference picked the LAN branch rather than the `joinOnline`
@@ -64,7 +64,7 @@ test('LAN-origin browser at /match?code=… infers host and opens LAN WS', async
     const wsUrl = await wsUrlPromise;
 
     // The LAN transport (`createLanTransport`) upgrades the host
-    // URL to ws:// and appends `/ws?matchCode=…&playerId=…&name=…`.
+    // URL to ws:// and appends `/ws?matchCode=…`.
     // We assert on the origin (proves the inference chose
     // `joinLan(window.location.origin, …)` rather than the online
     // fallback) and the match-code query param (proves the URL's

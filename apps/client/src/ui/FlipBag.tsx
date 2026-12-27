@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { Animated, Easing } from 'react-native';
 import { useGame } from '../state/game';
+import { useReducedMotion } from './tutorial/useReducedMotion';
 
 interface Rect {
   x: number;
@@ -25,8 +26,7 @@ interface FlipBagApi {
   /** Drop everything — used between hands so old positions don't animate
    *  the next hand's tiles. */
   clear: () => void;
-  /** Whether animations are enabled (false honours the
-   *  `settings.animations: false` toggle). */
+  /** Whether tiles may move (false under reduced motion). */
   enabled: boolean;
 }
 
@@ -59,13 +59,13 @@ interface FlipBagProviderProps {
  *     in the previous hand doesn't pull the new hand's tiles into stale
  *     positions during the between-hand dispense (the dispense itself is
  *     a separate animation that runs against a reset cache).
- *   - When `settings.animations === false`, `enabled` is false and
+ *   - Under reduced motion `enabled` is false and
  *     `<FlipView>` skips the snap-back so the visual is unchanged from
  *     the no-animation state.
  */
 export function FlipBagProvider({ children }: FlipBagProviderProps) {
   const cacheRef = useRef<Map<string, Rect>>(new Map());
-  const animationsEnabled = useGame((s) => s.settings.animations);
+  const reducedMotion = useReducedMotion();
   const shuffling = useGame((s) => s.shuffling);
 
   // Drop the cache on the rising edge of `shuffling`. Without this, the
@@ -84,9 +84,9 @@ export function FlipBagProvider({ children }: FlipBagProviderProps) {
         cacheRef.current.set(flipId, rect);
       },
       clear: () => cacheRef.current.clear(),
-      enabled: animationsEnabled,
+      enabled: !reducedMotion,
     }),
-    [animationsEnabled],
+    [reducedMotion],
   );
 
   return <FlipBagContext.Provider value={api}>{children}</FlipBagContext.Provider>;

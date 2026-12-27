@@ -1,27 +1,43 @@
+import { parseInviteFromLocation } from '@/src/net/invite-url';
+import { fetchLobbySummary, formatLiveActivityLabel } from '@/src/net/lobby-filters';
+import type { QuickMatchFailure } from '@/src/net/quick-match';
+import { fetchRoomPreview, formatRoomPreviewLabel } from '@/src/net/room-preview';
+import { resolveServerHost } from '@/src/net/server-host';
 import { useTransport } from '@/src/net/transport-context';
-import { BOT_LABELS, generateMatchCode } from '@mahjong/protocol';
-import { useRouter } from 'expo-router';
-import { type ReactNode, useEffect, useState } from 'react';
-import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { listHeaders } from '@/src/replay/headers';
+import {
+  type LobbyAggregateSummary,
+  type LobbySummary,
+  normalizeMatchCode,
+} from '@mahjong/protocol';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { Platform, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { quickMatchErrorText, useI18n } from '../../i18n';
+import { useTutorialMessages } from '../../i18n/tutorial';
 import { getDisplayName, setDisplayName } from '../../identity';
-import { listHeaders } from '../../replay/storage';
 import type { ReplayHeader } from '../../replay/types';
 import { useGame } from '../../state/game';
 import { LESSON_ORDER } from '../../state/tutorial';
 import { BrowseLobbyModal } from '../BrowseLobbyModal';
 import { JoinLanModal } from '../JoinLanModal';
+import { Main } from '../Main';
+import { SettingsPanel } from '../match/SettingsPanel';
+import { PersonalStatsModal } from '../stats/PersonalStatsModal';
 import { useIsLandscape } from '../useOrientation';
 import { useStableViewportHeight } from '../useStableViewportHeight';
+import { ConfirmLeaveMatchModal, hasActiveMatchToConfirm } from './ConfirmLeaveMatchModal';
 import { GlassCard } from './GlassCard';
 import { GlassSheet } from './GlassSheet';
 import { HeroBandSlot } from './HeroBandSlot';
+import { AppBarTilesButton, LearnMahjongCta, TileReferenceButton } from './LearnCtas';
 import { LessonProgress, LessonRail, useLessonItems } from './LessonPicker';
 import { Footer, InlineHint, OnlineConnectionStatus } from './Lobby';
 import { LobbyBackdrop } from './LobbyBackdrop';
-import { BrandMark, IdentityPill, TitleBlock } from './LobbyHeader';
+import { IdentityPill, TitleBlock } from './LobbyHeader';
 import { LobbyPreview } from './LobbyPreview';
-import { GlassButton, GoldButton, MenuTextField } from './MenuButtons';
+import { GlassButton, GoldButton, MenuTextField, Pill } from './MenuButtons';
 import { CardHeader, IconSwatch, ModeCard } from './ModeCard';
 import { Reveal } from './Reveal';
 import { PHONE_SHORT_EDGE_MAX } from './heroAnchor';
@@ -31,13 +47,17 @@ import {
   ChevronRightIcon,
   GlobeIcon,
   PlayIcon,
+  SettingsIcon,
+  TrophyIcon,
   TutorialIcon,
   WifiIcon,
 } from './icons';
 import { replaySubtitleFor, summariseReplays } from './replaySubtitle';
 import { HOVER_TRANSITION, MENU, TYPE, glass } from './theme';
+import { useConfirmLeaveMatch } from './useConfirmLeaveMatch';
 import { useLanHost } from './useLanHost';
 import { useMenuOccluder } from './useMenuOccluder';
+import { useResumeMatch } from './useResumeMatch';
 
 /**
  * Phone-class lobby. Portrait: sticky glass app bar (identity pill +
@@ -59,6 +79,8 @@ const PHONE_RADIUS = 12;
 const LANDSCAPE_HEADER_H = 44;
 /** Width of the top-right strip reserved for that chip. */
 const LANDSCAPE_CHIP_W = 220;
+/** Narrower than this, the labels on Stats and Settings would reach that chip. */
+const LANDSCAPE_LABELS_MIN_W = 740;
 /**
  * Landscape secondary rows (Tutorial / LAN / Replays) share one line
  * only while each gets at least this: icon swatch + gaps + chevron take
@@ -91,24 +113,124 @@ interface MobileLobbyProps {
 export function MobileLobby({ isLandscape }: MobileLobbyProps) {
   const router = useRouter();
   const transport = useTransport();
+  const { locale, t, m, r } = useI18n();
   // Width-latched: the URL bar retracting mid-scroll must not resize
   // the hero band (and with it the hero canvas and the card stack).
+  const { width } = useWindowDimensions();
   const height = useStableViewportHeight();
   const lobby = useGame((s) => s.lobby);
+  const roomNotice = useGame((s) => s.roomNotice);
+  const setRoomNotice = useGame((s) => s.setRoomNotice);
   const lessons = useLessonItems();
   const completedCount = lessons.filter((l) => l.done).length;
+  const tm = useTutorialMessages();
   const [name, setName] = useState(() => getDisplayName());
   const [code, setCode] = useState('');
+  const [invitedRoom, setInvitedRoom] = useState<string | null>(null);
   const [joinLanOpen, setJoinLanOpen] = useState(false);
   const [browseLobbiesOpen, setBrowseLobbiesOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [statsOpen, setStatsOpen] = useState(false);
+  const [quickMatching, setQuickMatching] = useState(false);
+  const [quickMatchError, setQuickMatchError] = useState<QuickMatchFailure | null>(null);
   const [headers, setHeaders] = useState<readonly ReplayHeader[]>([]);
+  const [liveSummary, setLiveSummary] = useState<LobbyAggregateSummary | null>(null);
+  const [roomPreview, setRoomPreview] = useState<LobbySummary | null>(null);
   const [expandedRow, setExpandedRow] = useState<'tutorial' | 'lan' | null>(null);
   const [openSheet, setOpenSheet] = useState<'tutorial' | 'lan' | null>(null);
+  const lobbyFaanMin = useGame((s) => s.settings.lobbyRulePrefs.faanMin);
+  const inviteHandledRef = useRef(false);
   const { canHostLan, hostStatus, hostError, onHostLan } = useLanHost(transport);
+  const resumeMatch = useResumeMatch();
+
+  const onQuickMatch = async () => {
+    if (quickMatching) return;
+    setQuickMatching(true);
+    setQuickMatchError(null);
+    const res = await transport.quickMatch(lobbyFaanMin);
+    setQuickMatching(false);
+    if (res.ok) {
+      setCode(res.matchCode);
+    } else if (res.errorCode !== 'aborted') {
+      setQuickMatchError(res);
+    }
+  };
+
+  const {
+    confirmLeaveOpen,
+    runOrConfirmLeave,
+    promptLeaveForInvite,
+    stayInCurrentMatch,
+    confirmLeaveAndProceed,
+  } = useConfirmLeaveMatch({
+    setCode,
+    onStartQuickMatch: () => void onQuickMatch(),
+    onStartHostLan: () => void onHostLan(),
+  });
+
+  useFocusEffect(useCallback(() => setHeaders(listHeaders()), []));
+
+  useFocusEffect(
+    useCallback(() => {
+      let cancelled = false;
+      void fetchLobbySummary(resolveServerHost()).then((summary) => {
+        if (!cancelled) setLiveSummary(summary);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }, []),
+  );
 
   useEffect(() => {
-    setHeaders(listHeaders());
-  }, []);
+    const normalized = normalizeMatchCode(code);
+    if (!normalized) {
+      setRoomPreview(null);
+      return;
+    }
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    let active = true;
+    const timer = setTimeout(() => {
+      void fetchRoomPreview(resolveServerHost(), normalized, {
+        ...(controller ? { signal: controller.signal } : {}),
+      }).then((res) => {
+        if (!active) return;
+        setRoomPreview(res.status === 'found' ? res.lobby : null);
+      });
+    }, 250);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      controller?.abort();
+    };
+  }, [code]);
+
+  const roomPreviewLabel = roomPreview ? formatRoomPreviewLabel(roomPreview, { t, m }) : null;
+
+  const liveActivityLabel = formatLiveActivityLabel(liveSummary, {
+    open: t.lobbyLiveOpen,
+    playing: t.lobbyLivePlaying,
+    watching: t.lobbyLiveWatching,
+  });
+
+  useEffect(() => {
+    if (inviteHandledRef.current || Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const parsed = parseInviteFromLocation(window.location.search, window.location.hash);
+    if (!parsed) return;
+    inviteHandledRef.current = true;
+    setCode(parsed.code);
+    if (parsed.kind === 'spectate') {
+      runOrConfirmLeave({ kind: 'join', code: parsed.code, asSpectator: true });
+    } else {
+      setInvitedRoom(parsed.code);
+      if (
+        parsed.code !== transport.matchCode &&
+        hasActiveMatchToConfirm({ includeSavedSolo: true })
+      ) {
+        promptLeaveForInvite({ code: parsed.code });
+      }
+    }
+  }, [transport, runOrConfirmLeave, promptLeaveForInvite]);
 
   const toggle = (row: 'tutorial' | 'lan') => {
     if (isLandscape) setOpenSheet((s) => (s === row ? null : row));
@@ -121,20 +243,22 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
     replaySummary.wins,
     replaySummary.streak,
     isLandscape,
+    r,
   );
   const tutorialSubtitle = isLandscape
-    ? `${completedCount}/${LESSON_ORDER.length} lessons`
-    : `${completedCount}/${LESSON_ORDER.length} lessons · tap to pick one`;
-  const lanSubtitle = isLandscape ? 'Same Wi-Fi' : 'Same Wi-Fi · no accounts';
+    ? tm.lessonCount(completedCount, LESSON_ORDER.length)
+    : tm.lessonCountPick(completedCount, LESSON_ORDER.length);
+  const lanSubtitle = isLandscape ? t.sameWifi : t.sameWifiNoAccounts;
 
   const startLesson = (id: string) => {
     setOpenSheet(null);
     setExpandedRow(null);
-    transport.joinSoloTutorial(id);
+    runOrConfirmLeave({ kind: 'tutorial', lessonId: id });
   };
 
   const tutorialBody = (
     <View style={{ gap: 10 }}>
+      <Text style={TYPE.label}>{tm.guidedLessons}</Text>
       <LessonProgress done={completedCount} total={LESSON_ORDER.length} />
       <LessonRail items={lessons} onStart={startLesson} gutter={14} />
     </View>
@@ -142,21 +266,20 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
 
   const lanBody = (
     <>
-      <Text style={TYPE.body}>
-        Four-player matches over local Wi-Fi. Host shares a URL; guests paste it into any browser on
-        the same network.
-      </Text>
-      <InlineHint icon={<BoxIcon color={MENU.text2} />}>
-        Works offline. No accounts. No data leaves your network.
-      </InlineHint>
+      <Text style={TYPE.body}>{t.lanIntroPhone}</Text>
+      <InlineHint icon={<BoxIcon color={MENU.text2} />}>{t.lanOfflineHint}</InlineHint>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {canHostLan ? (
-          <GoldButton size="sm" onPress={onHostLan} disabled={hostStatus === 'starting'}>
-            {hostStatus === 'starting' ? 'Starting host…' : 'Host LAN match'}
+          <GoldButton
+            size="sm"
+            onPress={() => runOrConfirmLeave({ kind: 'hostLan' })}
+            disabled={hostStatus === 'starting'}
+          >
+            {hostStatus === 'starting' ? t.startingHost : t.hostLanMatch}
           </GoldButton>
         ) : null}
         <GlassButton size="sm" onPress={() => setJoinLanOpen(true)}>
-          Join LAN match
+          {t.joinLanMatch}
         </GlassButton>
       </View>
       {hostError ? (
@@ -169,17 +292,16 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
 
   const onlineCard = (
     <ModeCard
-      accent
       compact
       radius={PHONE_RADIUS}
-      title="Online match"
-      subtitle="Play with friends over the internet"
-      icon={<GlobeIcon color={MENU.goldHi} size={18} />}
+      title={t.onlineMatch}
+      subtitle={t.onlineSubtitle}
+      icon={<GlobeIcon color={MENU.text} size={18} />}
       style={isLandscape ? { flex: 1 } : undefined}
       testID="mode-online"
     >
       <MenuTextField
-        label="Match code"
+        label={t.matchCode}
         value={code}
         onChangeText={(v) => setCode(v.toUpperCase())}
         placeholder="ABCDE"
@@ -190,60 +312,142 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
       />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
         <GoldButton
-          size="sm"
-          onPress={() => code && transport.joinOnline(code)}
+          size={isLandscape ? 'sm' : 'md'}
+          onPress={() => code && runOrConfirmLeave({ kind: 'join', code })}
           disabled={code.length !== 5}
-          style={{ flexGrow: 1 }}
+          style={{ flexGrow: 1, ...(isLandscape ? { minHeight: 40 } : {}) }}
           occlude
         >
-          Join match
+          {t.joinMatch}
         </GoldButton>
         <GlassButton
-          size="sm"
+          size={isLandscape ? 'sm' : 'md'}
+          testID="quick-match-button"
+          disabled={quickMatching}
+          style={{ paddingHorizontal: 12, ...(isLandscape ? { minHeight: 40 } : {}) }}
           onPress={() => {
-            const fresh = generateMatchCode();
-            setCode(fresh);
-            transport.joinOnline(fresh);
+            if (!quickMatching) runOrConfirmLeave({ kind: 'quickMatch' });
           }}
         >
-          Create
+          {quickMatching ? t.findingMatch : t.quickMatch}
         </GlassButton>
-        <GlassButton size="sm" onPress={() => setBrowseLobbiesOpen(true)}>
-          Browse
+        <GlassButton
+          size={isLandscape ? 'sm' : 'md'}
+          style={{ paddingHorizontal: 12, ...(isLandscape ? { minHeight: 40 } : {}) }}
+          onPress={() => runOrConfirmLeave({ kind: 'create' })}
+        >
+          {t.create}
+        </GlassButton>
+        <GlassButton
+          size={isLandscape ? 'sm' : 'md'}
+          style={{ paddingHorizontal: 12, ...(isLandscape ? { minHeight: 40 } : {}) }}
+          onPress={() => setBrowseLobbiesOpen(true)}
+        >
+          {t.browse}
         </GlassButton>
       </View>
+      {quickMatchError ? (
+        <Text style={{ fontSize: 11, color: '#e59a8b', fontWeight: '700', lineHeight: 15 }}>
+          {quickMatchErrorText(quickMatchError.errorCode, locale, quickMatchError.status)}
+        </Text>
+      ) : null}
+      {roomPreviewLabel ? (
+        <View
+          testID="invite-room-preview"
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}
+        >
+          <Pill tone="gold">{roomPreviewLabel}</Pill>
+        </View>
+      ) : null}
+      {invitedRoom ? (
+        <Text style={[TYPE.small, { color: MENU.goldHi }]} testID="invite-query-hint">
+          {t.inviteReadyShort(invitedRoom)}
+        </Text>
+      ) : null}
+      {liveActivityLabel ? (
+        <View
+          testID="lobby-live-activity"
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
+        >
+          <Pill tone="gold">{liveActivityLabel}</Pill>
+        </View>
+      ) : null}
       <OnlineConnectionStatus compact />
     </ModeCard>
   );
 
+  const PlayButton = resumeMatch ? GlassButton : GoldButton;
+  const mainButton = {
+    size: isLandscape ? 'sm' : 'md',
+    full: !isLandscape,
+    style: isLandscape ? { flex: 1, minHeight: 40 } : undefined,
+    occlude: true,
+  } as const;
+
   const practiceCard = (
     <ModeCard
+      accent
       compact
       radius={PHONE_RADIUS}
-      title="Practice vs bots"
-      subtitle={isLandscape ? 'vs bots · offline' : 'Single device · no connection'}
-      icon={<BotIcon color={MENU.text} size={18} />}
+      title={t.practiceVsBots}
+      subtitle={isLandscape ? t.vsBotsOffline : t.practiceSubtitle}
+      icon={<BotIcon color={MENU.goldHi} size={18} />}
       style={isLandscape ? { flex: 1 } : undefined}
       testID="mode-practice"
     >
-      <Text style={[TYPE.small, { lineHeight: 16 }]}>
-        Three bots —{' '}
-        <Text style={{ color: MENU.text2, fontWeight: '800' }}>{BOT_LABELS.heuristic}</Text>,{' '}
-        <Text style={{ color: MENU.text2, fontWeight: '800' }}>{BOT_LABELS.simple}</Text>, and{' '}
-        <Text style={{ color: MENU.text2, fontWeight: '800' }}>{BOT_LABELS.passive}</Text>. Runs
-        offline.
+      <Text style={[TYPE.small, { lineHeight: 17 }]}>
+        {t.threeBots.lead}
+        <Text style={{ color: MENU.text2, fontWeight: '600' }}>{m.botName.heuristic}</Text>
+        {t.threeBots.comma}
+        <Text style={{ color: MENU.text2, fontWeight: '600' }}>{m.botName.simple}</Text>
+        {t.threeBots.and}
+        <Text style={{ color: MENU.text2, fontWeight: '600' }}>{m.botName.passive}</Text>
+        {t.threeBots.end}
       </Text>
       {isLandscape ? <View style={{ flex: 1 }} /> : null}
-      <GoldButton size="sm" onPress={transport.joinSolo} full={!isLandscape} occlude>
-        Play vs bots
-      </GoldButton>
+      <View style={{ gap: 6 }}>
+        <View style={{ flexDirection: isLandscape ? 'row' : 'column', gap: 6 }}>
+          {resumeMatch ? (
+            <GoldButton {...mainButton} testID="resume-match-button" onPress={resumeMatch}>
+              {t.resumeMatch}
+            </GoldButton>
+          ) : null}
+          <PlayButton {...mainButton} onPress={() => runOrConfirmLeave({ kind: 'solo' })}>
+            {t.playVsBots}
+          </PlayButton>
+        </View>
+        <View style={{ flexDirection: 'row', gap: 6 }}>
+          <GlassButton
+            size={isLandscape ? 'sm' : 'md'}
+            testID="daily-puzzle-button"
+            onPress={() => router.push('/puzzle')}
+            style={{
+              flex: 1,
+              ...(isLandscape ? { minHeight: 40, paddingHorizontal: 10 } : {}),
+            }}
+          >
+            {t.dailyPuzzle}
+          </GlassButton>
+          <GlassButton
+            size={isLandscape ? 'sm' : 'md'}
+            testID="hand-calculator-button"
+            onPress={() => router.push('/calculator')}
+            style={{
+              flex: 1,
+              ...(isLandscape ? { minHeight: 40, paddingHorizontal: 4 } : {}),
+            }}
+          >
+            {t.handCalculator}
+          </GlassButton>
+        </View>
+      </View>
     </ModeCard>
   );
 
   const tutorialRow = (
     <SecondaryRow
       icon={<TutorialIcon color={MENU.text} size={18} />}
-      title="Tutorial"
+      title={t.tutorial}
       subtitle={tutorialSubtitle}
       onPress={() => toggle('tutorial')}
       testID="mode-tutorial"
@@ -252,7 +456,7 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
   const lanRow = (
     <SecondaryRow
       icon={<WifiIcon color={MENU.text} size={18} />}
-      title="LAN / offline"
+      title={t.lanOffline}
       subtitle={lanSubtitle}
       onPress={() => toggle('lan')}
       testID="mode-lan"
@@ -261,7 +465,7 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
   const replaysRow = (
     <SecondaryRow
       icon={<PlayIcon color={MENU.text} size={18} />}
-      title="Replays"
+      title={t.replays}
       subtitle={replaySubtitle}
       onPress={() => router.push('/replays')}
       testID="mode-replays"
@@ -272,19 +476,19 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
     <>
       <GlassSheet
         open={openSheet === 'tutorial'}
-        title="Tutorial"
+        title={t.tutorial}
         onClose={() => setOpenSheet(null)}
       >
         <View style={{ padding: 14, gap: 10 }}>
           <Text style={TYPE.cardSubtitle}>
-            {completedCount}/{LESSON_ORDER.length} lessons complete · tap a lesson to start
+            {tm.lessonCountStart(completedCount, LESSON_ORDER.length)}
           </Text>
           {tutorialBody}
         </View>
       </GlassSheet>
       <GlassSheet
         open={openSheet === 'lan'}
-        title="LAN / offline"
+        title={t.lanOffline}
         onClose={() => setOpenSheet(null)}
       >
         <ScrollView contentContainerStyle={{ padding: 14, gap: 10 }}>{lanBody}</ScrollView>
@@ -294,13 +498,27 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
         onClose={() => setJoinLanOpen(false)}
         onJoin={(hostUrl, matchCode) => {
           setJoinLanOpen(false);
-          transport.joinLan(hostUrl, matchCode);
+          runOrConfirmLeave({ kind: 'lan', hostUrl, code: matchCode });
         }}
       />
       <BrowseLobbyModal
         open={browseLobbiesOpen}
         onClose={() => setBrowseLobbiesOpen(false)}
-        onJoin={(matchCode, opts) => transport.joinOnline(matchCode, opts)}
+        onJoin={(matchCode, opts) => {
+          setBrowseLobbiesOpen(false);
+          runOrConfirmLeave({
+            kind: 'join',
+            code: matchCode,
+            ...(opts?.asSpectator ? { asSpectator: true } : {}),
+          });
+        }}
+      />
+      <SettingsPanel open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <PersonalStatsModal open={statsOpen} onClose={() => setStatsOpen(false)} />
+      <ConfirmLeaveMatchModal
+        open={confirmLeaveOpen}
+        onStay={stayInCurrentMatch}
+        onConfirm={confirmLeaveAndProceed}
       />
     </>
   );
@@ -310,11 +528,36 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
     setDisplayName(v);
   };
 
+  const noticeBanner = roomNotice ? (
+    <View
+      testID="room-notice-banner"
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 8,
+        paddingHorizontal: 12,
+        paddingVertical: 9,
+        borderRadius: PHONE_RADIUS,
+        backgroundColor: MENU.redTint,
+        borderWidth: 1,
+        borderColor: MENU.redEdge,
+      }}
+    >
+      <Text style={{ fontSize: 12, fontWeight: '700', color: MENU.text, flex: 1 }}>
+        {roomNotice}
+      </Text>
+      <GlassButton size="sm" onPress={() => setRoomNotice(null)}>
+        {t.dismiss}
+      </GlassButton>
+    </View>
+  ) : null;
+
   if (isLandscape) {
     return (
       <View style={{ flex: 1, backgroundColor: MENU.void0 }}>
         <LobbyBackdrop />
-        <SafeAreaView style={{ flex: 1, backgroundColor: 'transparent' }} edges={['top', 'bottom']}>
+        <SafeAreaView style={{ flex: 1, backgroundColor: 'transparent' }}>
           <ScrollView
             style={{ flex: 1 }}
             // `flexGrow: 1` + the spacer below pin the credit line to the
@@ -330,27 +573,61 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
               style={{
                 flexDirection: 'row',
                 alignItems: 'center',
+                gap: 10,
                 minHeight: LANDSCAPE_HEADER_H,
                 paddingRight: LANDSCAPE_CHIP_W,
               }}
             >
-              <View style={{ width: '30%', minWidth: 220 }}>
+              <View style={{ width: '30%', minWidth: 200, maxWidth: 280 }}>
                 <IdentityPill name={name} onChangeName={onChangeName} compact grow />
               </View>
+              <TileReferenceButton />
+              {width < LANDSCAPE_LABELS_MIN_W ? (
+                <AppBarIconButtons
+                  onOpenStats={() => setStatsOpen(true)}
+                  onOpenSettings={() => setSettingsOpen(true)}
+                />
+              ) : (
+                <>
+                  <GlassButton
+                    size="md"
+                    testID="lobby-stats-button"
+                    accessibilityLabel={t.personalStatsTitle}
+                    icon={<TrophyIcon size={15} color={MENU.goldHi} />}
+                    onPress={() => setStatsOpen(true)}
+                    style={{ paddingHorizontal: 10 }}
+                  >
+                    {t.stats}
+                  </GlassButton>
+                  <GlassButton
+                    size="md"
+                    testID="lobby-settings-button"
+                    accessibilityLabel={t.settings}
+                    icon={<SettingsIcon size={15} color={MENU.text2} />}
+                    onPress={() => setSettingsOpen(true)}
+                    style={{ paddingHorizontal: 10 }}
+                  >
+                    {t.settings}
+                  </GlassButton>
+                </>
+              )}
             </View>
-            <View style={{ flexDirection: 'row', gap: 12, alignItems: 'stretch', marginTop: 10 }}>
+            <Main style={{ flexDirection: 'row', gap: 12, alignItems: 'stretch', marginTop: 10 }}>
               {/* Title column stretches to the card stack's height; the
                   slot under the title is the hero band the 3D rack +
                   dice (or the classic fan) are fitted into. */}
-              <View style={{ width: '30%', minWidth: 220, paddingLeft: 4, paddingTop: 6 }}>
+              <View style={{ width: '30%', minWidth: 220, paddingLeft: 4, paddingTop: 6, gap: 8 }}>
                 <TitleBlock size="sm" align="left" tagline={false} />
-                <HeroBandSlot style={{ flex: 1, minHeight: 120 }} />
+                <LearnMahjongCta compact />
+                {/* Bounds unused vertical space when the rack is width-limited on landscape phones. */}
+                <HeroBandSlot style={{ flex: 1, minHeight: 120, maxHeight: 236 }} />
               </View>
               <View style={{ flex: 1, minWidth: 0, gap: 10 }}>
+                {noticeBanner}
                 <Reveal index={0}>
                   <View style={{ flexDirection: 'row', gap: 10, alignItems: 'stretch' }}>
-                    {onlineCard}
                     {practiceCard}
+                    {onlineCard}
                   </View>
                 </Reveal>
                 <Reveal index={1}>
@@ -362,7 +639,7 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
                 </Reveal>
                 {lobby ? <LobbyPreview lobby={lobby} matchCode={null} /> : null}
               </View>
-            </View>
+            </Main>
             <View style={{ flex: 1 }} />
             <Footer compact align="right" />
           </ScrollView>
@@ -378,52 +655,61 @@ export function MobileLobby({ isLandscape }: MobileLobbyProps) {
   return (
     <View style={{ flex: 1, backgroundColor: MENU.void0 }}>
       <LobbyBackdrop />
-      <SafeAreaView style={{ flex: 1, backgroundColor: 'transparent' }} edges={['top', 'bottom']}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: 'transparent' }}>
         <ScrollView
           style={{ flex: 1 }}
           contentContainerStyle={{ paddingBottom: 24 }}
           stickyHeaderIndices={[0]}
         >
-          <AppBar name={name} onChangeName={onChangeName} />
-          <View style={{ paddingHorizontal: 16, paddingTop: 18 }}>
-            <TitleBlock size="md" align="left" />
-            <HeroBandSlot style={{ height: heroBandHeight }} />
-          </View>
-          <View style={{ padding: 12, gap: 10 }}>
-            <Reveal index={0}>{onlineCard}</Reveal>
-            <Reveal index={1}>{practiceCard}</Reveal>
-            <Reveal index={2}>
-              {expandedRow === 'tutorial' ? (
-                <ExpandedCard
-                  icon={<TutorialIcon color={MENU.text} size={18} />}
-                  title="Tutorial"
-                  subtitle={`${completedCount}/${LESSON_ORDER.length} complete · swipe for more`}
-                  onCollapse={() => toggle('tutorial')}
-                >
-                  {tutorialBody}
-                </ExpandedCard>
-              ) : (
-                tutorialRow
-              )}
-            </Reveal>
-            <Reveal index={3}>
-              {expandedRow === 'lan' ? (
-                <ExpandedCard
-                  icon={<WifiIcon color={MENU.text} size={18} />}
-                  title="LAN / offline"
-                  subtitle={lanSubtitle}
-                  onCollapse={() => toggle('lan')}
-                >
-                  {lanBody}
-                </ExpandedCard>
-              ) : (
-                lanRow
-              )}
-            </Reveal>
-            <Reveal index={4}>{replaysRow}</Reveal>
-            {lobby ? <LobbyPreview lobby={lobby} matchCode={null} /> : null}
-            <Footer compact />
-          </View>
+          <AppBar
+            name={name}
+            onChangeName={onChangeName}
+            onOpenStats={() => setStatsOpen(true)}
+            onOpenSettings={() => setSettingsOpen(true)}
+          />
+          <Main>
+            <View style={{ paddingHorizontal: 16, paddingTop: 18 }}>
+              <TitleBlock size="md" align="left" />
+              <HeroBandSlot style={{ height: heroBandHeight }} />
+            </View>
+            <View style={{ padding: 12, gap: 10 }}>
+              <LearnMahjongCta compact />
+              {noticeBanner}
+              <Reveal index={0}>{practiceCard}</Reveal>
+              <Reveal index={1}>{onlineCard}</Reveal>
+              <Reveal index={2}>
+                {expandedRow === 'tutorial' ? (
+                  <ExpandedCard
+                    icon={<TutorialIcon color={MENU.text} size={18} />}
+                    title={t.tutorial}
+                    subtitle={tm.lessonCountSwipe(completedCount, LESSON_ORDER.length)}
+                    onCollapse={() => toggle('tutorial')}
+                  >
+                    {tutorialBody}
+                  </ExpandedCard>
+                ) : (
+                  tutorialRow
+                )}
+              </Reveal>
+              <Reveal index={3}>
+                {expandedRow === 'lan' ? (
+                  <ExpandedCard
+                    icon={<WifiIcon color={MENU.text} size={18} />}
+                    title={t.lanOffline}
+                    subtitle={lanSubtitle}
+                    onCollapse={() => toggle('lan')}
+                  >
+                    {lanBody}
+                  </ExpandedCard>
+                ) : (
+                  lanRow
+                )}
+              </Reveal>
+              <Reveal index={4}>{replaysRow}</Reveal>
+              {lobby ? <LobbyPreview lobby={lobby} matchCode={null} /> : null}
+              <Footer compact />
+            </View>
+          </Main>
         </ScrollView>
         {modals}
       </SafeAreaView>
@@ -445,7 +731,17 @@ const LANDSCAPE_ROW_CELL = { flexGrow: 1, flexBasis: LANDSCAPE_ROW_MIN_W, minWid
  * bar stays inside the void family whatever passes beneath — the 6 %
  * leak of the blur reads as a faint warmth, not a colour.
  */
-function AppBar({ name, onChangeName }: { name: string; onChangeName: (v: string) => void }) {
+function AppBar({
+  name,
+  onChangeName,
+  onOpenStats,
+  onOpenSettings,
+}: {
+  name: string;
+  onChangeName: (v: string) => void;
+  onOpenStats: () => void;
+  onOpenSettings: () => void;
+}) {
   const occluder = useMenuOccluder('glass');
   return (
     <View
@@ -455,8 +751,8 @@ function AppBar({ name, onChangeName }: { name: string; onChangeName: (v: string
       style={{
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 10,
-        paddingHorizontal: 12,
+        gap: 6,
+        paddingHorizontal: 10,
         paddingVertical: 8,
         ...glass({ quiet: true, radius: 0, flat: true }),
         backgroundColor: MENU.glassSolid,
@@ -466,8 +762,74 @@ function AppBar({ name, onChangeName }: { name: string; onChangeName: (v: string
       }}
     >
       <IdentityPill name={name} onChangeName={onChangeName} compact grow />
-      <BrandMark size={22} />
+      <AppBarTilesButton />
+      <AppBarIconButtons onOpenStats={onOpenStats} onOpenSettings={onOpenSettings} />
     </View>
+  );
+}
+
+/** Stats and Settings as bare icons, where the bar has no room for labels. */
+export function AppBarIconButtons({
+  onOpenStats,
+  onOpenSettings,
+}: {
+  onOpenStats: () => void;
+  onOpenSettings: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <>
+      <AppBarIconButton
+        testID="lobby-stats-button"
+        label={t.personalStatsTitle}
+        onPress={onOpenStats}
+        icon={<TrophyIcon size={17} color={MENU.goldHi} />}
+      />
+      <AppBarIconButton
+        testID="lobby-settings-button"
+        label={t.settings}
+        onPress={onOpenSettings}
+        icon={<SettingsIcon size={18} color={MENU.text} />}
+      />
+    </>
+  );
+}
+
+function AppBarIconButton({
+  testID,
+  label,
+  onPress,
+  icon,
+}: {
+  testID: string;
+  label: string;
+  onPress: () => void;
+  icon: ReactNode;
+}) {
+  const [hovered, setHovered] = useState(false);
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      onHoverIn={() => setHovered(true)}
+      onHoverOut={() => setHovered(false)}
+      style={({ pressed }) => ({
+        width: 44,
+        height: 44,
+        borderRadius: 12,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: pressed ? MENU.fillHi : MENU.fill,
+        borderWidth: 1,
+        borderColor: hovered ? MENU.goldEdge : MENU.hairline,
+        ...HOVER_TRANSITION,
+        transform: [{ scale: pressed ? 0.97 : 1 }],
+      })}
+    >
+      {icon}
+    </Pressable>
   );
 }
 
@@ -510,11 +872,13 @@ function SecondaryRow({ icon, title, subtitle, onPress, testID }: SecondaryRowPr
     >
       <IconSwatch icon={icon} size={34} />
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Text style={{ fontSize: 14, fontWeight: '800', color: MENU.text, lineHeight: 17 }}>
+        <Text
+          style={[TYPE.sans, { fontSize: 14, fontWeight: '700', color: MENU.text, lineHeight: 18 }]}
+        >
           {title}
         </Text>
         <Text
-          style={[TYPE.cardSubtitle, { fontSize: 11, lineHeight: 14, marginTop: 1 }]}
+          style={[TYPE.cardSubtitle, { fontSize: 12, lineHeight: 16, marginTop: 1 }]}
           numberOfLines={1}
         >
           {subtitle}
@@ -536,6 +900,7 @@ interface ExpandedCardProps {
 }
 
 function ExpandedCard({ icon, title, subtitle, onCollapse, children }: ExpandedCardProps) {
+  const { m } = useI18n();
   return (
     <GlassCard
       radius={PHONE_RADIUS}
@@ -544,7 +909,7 @@ function ExpandedCard({ icon, title, subtitle, onCollapse, children }: ExpandedC
       <Pressable
         onPress={onCollapse}
         accessibilityRole="button"
-        accessibilityLabel={`Collapse ${title}`}
+        accessibilityLabel={m.collapse(title)}
       >
         <CardHeader
           icon={icon}

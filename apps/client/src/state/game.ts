@@ -1,8 +1,17 @@
-import type { BotKind } from '@mahjong/bots';
 import type { Claim, Event as EngineEvent, GameState, Seat, Tile } from '@mahjong/game-logic';
 import { tileId } from '@mahjong/game-logic';
-import type { PublicPlayer, RuleConfig } from '@mahjong/protocol';
+import { isMatchComplete } from '@mahjong/match-session';
+import type {
+  MatchSummary,
+  PublicPlayer,
+  RuleConfig,
+  SessionBotKind,
+  SpectatorFrame,
+} from '@mahjong/protocol';
 import { create } from 'zustand';
+import type { Locale, Terminology } from '../i18n';
+import { MATCH_MESSAGES } from '../i18n/match';
+import { safeStorage } from '../safeStorage';
 
 export interface LobbyState {
   players: PublicPlayer[];
@@ -37,17 +46,30 @@ export interface UserSettings {
    *  fade-in/fade-out during the between-hand ceremony. */
   sound: boolean;
   /** When true, on the user's discard turn (after they've drawn) the
-   *  tile the heuristic ranker recommends discarding is highlighted in
-   *  the hand. Reads from the same `rankDiscards` ranker the
-   *  `heuristicBot` uses, so the hint matches what a smart bot in the
-   *  same seat would discard. Off by default so the user's first
-   *  match isn't pre-coached. */
+   *  tile `discardHintTileId` recommends is highlighted in the hand.
+   *  Off by default so the user's first match isn't pre-coached. */
   discardHint: boolean;
+  /** Opt-in solo-only coaching banner showing recommended discard, shanten,
+   *  and live ukeire via `getTurnCoachingHint`. Never shown in multiplayer. */
+  practiceHints: boolean;
+  /** When true, discarding takes two taps: first tap raises/selects the
+   *  tile, second tap on the same tile discards it. Off by default so
+   *  single-tap discard remains the fast default. */
+  confirmDiscard: boolean;
+  /** High-contrast / Western corner-index tile faces (`1M`–`9S`, `E/S/W/N`, `C/F/B`). */
+  tileAssist: boolean;
+  /** UI display language (`en` default so existing English selectors stay intact). */
+  locale: Locale;
+  /** Claim terminology (`mandarin` default for `en`/`zh-Hans`; `cantonese` default for `zh-HK`). */
+  terminology: Terminology;
+  /** True once the user explicitly picked Mandarin or Cantonese in Settings.
+   *  Optional for backwards compatibility with existing `mj.settings.v1` blobs. */
+  terminologyOverridden?: boolean;
   /** Per-seat bot kind for solo / practice matches. Indexed by seat
    *  1..3 (seat 0 is the user). The default mirrors the historical
    *  hard-coded mix in `createSoloTransport`. Persisted across
    *  sessions so the user's last-picked skill set survives reloads. */
-  botSkills: [BotKind, BotKind, BotKind];
+  botSkills: [SessionBotKind, SessionBotKind, SessionBotKind];
   /** When true, every match auto-saves to the replay library on
    *  teardown. Default off — the user opts in either by flipping this
    *  setting once, or by hitting "Save this match" from the in-match
@@ -83,14 +105,26 @@ export interface UserSettings {
   lobbyAccordionOpen: ReadonlyArray<'bots' | 'rules' | 'invite'>;
 }
 
+function defaultSkins(renderer?: RendererChoice): { felt: FeltSkin; tileBack: TileBackSkin } {
+  const isWeb = typeof document !== 'undefined';
+  if (!isWeb || renderer === 'classic') {
+    return { felt: 'sage', tileBack: 'blue' };
+  }
+  return { felt: 'jade', tileBack: 'mint' };
+}
+
 const DEFAULT_SETTINGS: UserSettings = {
   renderer: 'auto',
   quality: 'auto',
-  felt: 'sage',
-  tileBack: 'blue',
+  ...defaultSkins(),
   animations: true,
   sound: true,
   discardHint: false,
+  practiceHints: false,
+  confirmDiscard: false,
+  tileAssist: false,
+  locale: 'en',
+  terminology: 'mandarin',
   botSkills: ['heuristic', 'simple', 'passive'],
   autoRecordReplays: false,
   replayQuota: 50,
@@ -109,6 +143,24 @@ const DEFAULT_SETTINGS: UserSettings = {
 };
 
 const SETTINGS_STORAGE_KEY = 'mj.settings.v1';
+
+const VALID_LOCALES: readonly Locale[] = ['en', 'zh-HK', 'zh-Hans'];
+
+function sanitizeLocale(value: unknown): Locale {
+  return typeof value === 'string' && (VALID_LOCALES as readonly string[]).includes(value)
+    ? (value as Locale)
+    : DEFAULT_SETTINGS.locale;
+}
+
+/** Default claim terminology for a UI locale when the user hasn't explicitly overridden it. */
+export function defaultTerminologyForLocale(locale: Locale): Terminology {
+  return locale === 'zh-HK' ? 'cantonese' : 'mandarin';
+}
+
+/** True when `state` represents a live match in progress (not idle, lobby, or match-over). */
+export function isActiveMatchState(state: GameState | null): boolean {
+  return state !== null && state.phase !== 'waiting' && !isMatchComplete(state);
+}
 
 /**
  * Read the persisted UserSettings out of localStorage, with each
@@ -133,33 +185,48 @@ const SETTINGS_STORAGE_KEY = 'mj.settings.v1';
  * round-tripping through the zustand factory.
  */
 export function loadSettings(): UserSettings {
-  if (typeof localStorage === 'undefined') return DEFAULT_SETTINGS;
+  const fallback = (): UserSettings => ({ ...DEFAULT_SETTINGS, ...defaultSkins() });
   try {
-    const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
-    if (!raw) return DEFAULT_SETTINGS;
+    const raw = safeStorage.getItem(SETTINGS_STORAGE_KEY);
+    if (!raw) return fallback();
     const parsed = JSON.parse(raw) as Partial<UserSettings>;
-    return {
+    const skins = defaultSkins(parsed.renderer);
+    const locale: Locale = sanitizeLocale(parsed.locale);
+    const defaultTerminology = defaultTerminologyForLocale(locale);
+    const hasExplicitOverride =
+      typeof parsed.terminologyOverridden === 'boolean'
+        ? parsed.terminologyOverridden
+        : parsed.terminology !== undefined && parsed.terminology !== defaultTerminology;
+    const terminology: Terminology =
+      parsed.terminology !== undefined &&
+      (hasExplicitOverride || parsed.terminologyOverridden === undefined)
+        ? parsed.terminology
+        : defaultTerminology;
+    const loaded: UserSettings = {
       ...DEFAULT_SETTINGS,
       ...parsed,
+      felt: parsed.felt ?? skins.felt,
+      tileBack: parsed.tileBack ?? skins.tileBack,
+      locale,
+      terminology,
       lobbyRulePrefs: {
         ...DEFAULT_SETTINGS.lobbyRulePrefs,
         ...parsed.lobbyRulePrefs,
       },
     };
+    if (parsed.terminologyOverridden !== undefined) {
+      loaded.terminologyOverridden = parsed.terminologyOverridden;
+    } else if (hasExplicitOverride) {
+      loaded.terminologyOverridden = true;
+    }
+    return loaded;
   } catch {
-    return DEFAULT_SETTINGS;
+    return fallback();
   }
 }
 
 function persistSettings(s: UserSettings): void {
-  const json = JSON.stringify(s);
-  if (typeof localStorage !== 'undefined') {
-    try {
-      localStorage.setItem(SETTINGS_STORAGE_KEY, json);
-    } catch {
-      /* storage might be full or disabled in private mode — silent skip */
-    }
-  }
+  safeStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(s));
 }
 
 /**
@@ -311,7 +378,15 @@ interface ClientGameStore {
    * Cleared on `reset`; persists across hands inside one match.
    */
   discardSortMode: 'order' | 'player';
-  setState: (state: GameState, you?: Seat | 'spectator') => void;
+  /** Structured standings summary sent when an East / 4-Wind match completes. */
+  matchSummary: MatchSummary | null;
+  /** Transient notice shown on the Lobby: why the room closed, or that its replay was not saved. */
+  roomNotice: string | null;
+  /** Optional projected recent hand frames sent on mid-hand spectator join for DVR rewind. */
+  spectatorRecentFrames: SpectatorFrame[] | null;
+  setState: (state: GameState, you?: Seat | 'spectator', matchSummary?: MatchSummary) => void;
+  setRoomNotice: (notice: string | null) => void;
+  setSpectatorRecentFrames: (frames: SpectatorFrame[] | null) => void;
   setLobby: (l: LobbyState) => void;
   setShuffling: (shuffling: boolean) => void;
   setSettings: (patch: Partial<UserSettings>) => void;
@@ -380,12 +455,40 @@ export const useGame = create<ClientGameStore>((set) => ({
   drawAnimationLastSeq: 0,
   wallSourceContext: null,
   discardSortMode: 'order',
-  setState: (state, you) => set((prev) => ({ state, you: you ?? prev.you })),
+  matchSummary: null,
+  roomNotice: null,
+  spectatorRecentFrames: null,
+  setRoomNotice: (roomNotice) => set({ roomNotice }),
+  setSpectatorRecentFrames: (spectatorRecentFrames) => set({ spectatorRecentFrames }),
+  setState: (state, you, matchSummary) =>
+    set((prev) => ({
+      state,
+      you: you ?? prev.you,
+      // Only the message that ends a match carries its standings. They stay up
+      // until play goes on: a rematch, or a host who makes the match longer.
+      matchSummary: matchSummary ?? (state && isMatchComplete(state) ? prev.matchSummary : null),
+    })),
   setLobby: (lobby) => set({ lobby }),
   setShuffling: (shuffling) => set({ shuffling }),
   setSettings: (patch) =>
     set((prev) => {
-      const next = { ...prev.settings, ...patch };
+      const next: UserSettings = {
+        ...prev.settings,
+        ...patch,
+        ...(patch.locale !== undefined ? { locale: sanitizeLocale(patch.locale) } : {}),
+      };
+      const defaultTerminology = defaultTerminologyForLocale(next.locale);
+      if (patch.terminologyOverridden !== undefined) {
+        if (patch.terminology === undefined && !patch.terminologyOverridden) {
+          next.terminology = defaultTerminology;
+        }
+      } else if (patch.terminology !== undefined) {
+        if (patch.locale === undefined || patch.terminology !== defaultTerminology) {
+          next.terminologyOverridden = true;
+        }
+      } else if (patch.locale !== undefined && !prev.settings.terminologyOverridden) {
+        next.terminology = defaultTerminology;
+      }
       persistSettings(next);
       return { settings: next };
     }),
@@ -522,6 +625,8 @@ export const useGame = create<ClientGameStore>((set) => ({
       drawAnimationLastSeq: 0,
       wallSourceContext: null,
       discardSortMode: 'order',
+      matchSummary: null,
+      spectatorRecentFrames: null,
     }),
 }));
 
@@ -536,8 +641,19 @@ export function isSeatHost(lobby: LobbyState | null, seat: Seat | null): boolean
   return p !== null && p.playerId === lobby.host;
 }
 
-export function nameForSeat(lobby: LobbyState | null, seat: Seat): string {
-  return playerForSeat(lobby, seat)?.displayName ?? `Seat ${seat}`;
+/** "Seat 1" to "Seat 4" in the user's language, for a seat without a name. */
+export function seatLabel(seat: Seat): string {
+  const locale = sanitizeLocale(useGame.getState().settings.locale);
+  return (MATCH_MESSAGES[locale] ?? MATCH_MESSAGES.en).seat(seat);
+}
+
+/** `emptySeat` names a seat nobody sits in: `m.seat` from `useI18n()`. */
+export function nameForSeat(
+  lobby: LobbyState | null,
+  seat: Seat,
+  emptySeat: (seat: number) => string,
+): string {
+  return playerForSeat(lobby, seat)?.displayName ?? emptySeat(seat);
 }
 
 // Test-only hatch: expose the zustand store getter on `globalThis` so
