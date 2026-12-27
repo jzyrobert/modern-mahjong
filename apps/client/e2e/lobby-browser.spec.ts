@@ -125,6 +125,34 @@ test('lobby browser: lists active rooms and supports Watch into a spectator view
   }
 });
 
+test('rotating into the landscape lobby keeps Join LAN above the chooser', async ({ page }) => {
+  // The landscape chooser mounts later than the lobby's persistent dialogs.
+  // Checking the bounding box or filling an obscured input misses a reversed stack.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Play vs bots' }).waitFor();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByTestId('lobby-stats-button').click();
+  await page.getByTestId('stats-yaku-mastery').waitFor();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('stats-yaku-mastery')).toBeHidden();
+  await page.setViewportSize({ width: 740, height: 360 });
+  await page.getByTestId('mode-lan').click();
+  await page.getByRole('button', { name: 'Join LAN match' }).click();
+  const form = page.getByRole('dialog', { name: 'Join LAN match' });
+  const url = form.getByLabel('Host URL');
+  await url.click({ timeout: 5_000 });
+  await url.fill('http://192.168.1.42:7777');
+  await page.setViewportSize({ width: 740, height: 280 });
+  await form.getByLabel('Match code').click();
+  await page.keyboard.type('abcde');
+  // Check pointer access without connecting to a host.
+  await form.getByRole('button', { name: 'Join match' }).click({ trial: true });
+  await form.getByRole('button', { name: 'Cancel' }).click();
+  await expect(form).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Join LAN match' })).toBeVisible();
+});
+
 test('LAN actions stay reachable above the keyboard and a resize keeps the entered address', async ({
   page,
 }) => {
