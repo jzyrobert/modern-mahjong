@@ -2,9 +2,6 @@
 // PNGs Expo's `app.json` references:
 //
 //   - assets/icon.png            1024 × 1024 — iOS / fallback / web
-//   - assets/adaptive-icon.png   1024 × 1024 — Android adaptive foreground
-//                                              (tile + glyph only,
-//                                              transparent background)
 //   - assets/favicon.png         192 × 192   — web favicon
 //   - assets/splash.png          1242 × 1242 — splash hero (uses cover)
 //
@@ -24,14 +21,6 @@ const ASSETS = resolve(here, '..', 'assets');
 const SOURCE = resolve(ASSETS, 'icon-source.svg');
 
 const fullSvg = readFileSync(SOURCE, 'utf8');
-
-// Adaptive icon foreground = original SVG minus the felt background
-// rect + gold ring (the ring at r=380 lies outside the 432-radius safe
-// zone, so any device mask would clip it inconsistently). The tile +
-// glyph fits inside the 66% safe area as designed.
-const fgSvg = fullSvg
-  .replace(/<rect[^>]*fill="url\(#bg\)"[^>]*><\/rect>/, '')
-  .replace(/<circle[^>]*stroke="oklch\(0\.78[^>]*><\/circle>/, '');
 
 async function rasterise(svg, { width, height, out }) {
   const browser = await chromium.launch();
@@ -61,6 +50,5 @@ async function rasterise(svg, { width, height, out }) {
 }
 
 await rasterise(fullSvg, { width: 1024, height: 1024, out: resolve(ASSETS, 'icon.png') });
-await rasterise(fgSvg, { width: 1024, height: 1024, out: resolve(ASSETS, 'adaptive-icon.png') });
 await rasterise(fullSvg, { width: 192, height: 192, out: resolve(ASSETS, 'favicon.png') });
 await rasterise(fullSvg, { width: 1242, height: 1242, out: resolve(ASSETS, 'splash.png') });

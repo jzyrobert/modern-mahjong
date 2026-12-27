@@ -7,6 +7,7 @@ import {
 } from '../src/ui/match/sheetLayout';
 import { GLASS_SWITCH } from '../src/ui/match/sheetTheme';
 import { TILE_BACK_SKINS } from '../src/ui/match/skins';
+import { MENU } from '../src/ui/menu/palette';
 import { expect, test } from './_helpers';
 
 /**
@@ -479,8 +480,9 @@ test.describe('3D in-match sheets', () => {
     });
   });
 
-  const GLASS_ROW = 'rgba(255, 255, 255, 0.06)';
-  const GLASS_TEXT = 'rgba(255, 255, 255, 0.92)';
+  const toRgb = (hex: string) => `rgb(${hexToRgb(hex).join(', ')})`;
+  const GLASS_ROW = MENU.fill.replace(/,\s*/g, ', ');
+  const GLASS_TEXT = toRgb(MENU.text);
 
   async function openMenuRow(page: import('@playwright/test').Page, row: string) {
     for (let attempt = 0; attempt < 6; attempt++) {
@@ -692,8 +694,12 @@ test.describe('3D in-match sheets', () => {
     const chevron = await page.getByTestId('sheet-scroll-chevron').boundingBox();
     if (!cueBox || !chevron) throw new Error('missing cue boxes');
     const gradient = await cue.evaluate((el) => getComputedStyle(el).backgroundImage);
-    expect(gradient).toContain(`rgba(14, 20, 17, ${SHEET_CUE_STRIP_ALPHA}) 100%`);
-    expect(gradient).toContain(`rgba(14, 20, 17, ${SHEET_CUE_STRIP_ALPHA}) 60%`);
+    expect(gradient).toContain(
+      `rgba(${hexToRgb(MENU.voidMid).join(', ')}, ${SHEET_CUE_STRIP_ALPHA}) 100%`,
+    );
+    expect(gradient).toContain(
+      `rgba(${hexToRgb(MENU.voidMid).join(', ')}, ${SHEET_CUE_STRIP_ALPHA}) 60%`,
+    );
     const stripTop = cueBox.y + cueBox.height - SHEET_CUE_STRIP_PX;
     // The 9 px box turns 45°, so its glyph spans ~13 px around its centre.
     const chevronCy = chevron.y + chevron.height / 2;
@@ -752,10 +758,6 @@ test.describe('3D in-match sheets', () => {
           thumb: getComputedStyle(thumb).backgroundColor,
         };
       });
-    const toRgb = (hex: string) => {
-      const [r, g, b] = hexToRgb(hex);
-      return `rgb(${r}, ${g}, ${b})`;
-    };
     const rgbaOf = (rgba: string) =>
       rgba
         .replace(/^rgba\(/, '')
@@ -852,7 +854,7 @@ test.describe('3D in-match sheets', () => {
     await expect(page.getByText('Total', { exact: true })).toBeVisible();
     // Faan deltas read in gold on glass.
     const total = page.getByText(/^\+\d+$/).last();
-    expect(await total.evaluate((el) => getComputedStyle(el).color)).toBe('rgb(216, 168, 90)');
+    expect(await total.evaluate((el) => getComputedStyle(el).color)).toBe(toRgb(MENU.gold));
     await closeSheet(page);
     expect(errors).toEqual([]);
   });
