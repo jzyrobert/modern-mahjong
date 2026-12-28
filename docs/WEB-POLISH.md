@@ -28,9 +28,13 @@ At 568 × 320 the fullscreen prompt covered Stop watching, and the 2D player lis
 
 The 3D prompt invited a draw but originally ignored input. At 1440 × 900 the tile targets also overlapped by up to nine pixels. Eight edge probes selected an adjacent tile. All eight selected the intended tile after the change. Starting a draw with the keyboard transfers focus into the hand. The 2D view keeps tile selection available without WebGL and balances long hands across two rows on narrow phones. A failed waiting-room scene frees its space for the 2D controls. Reloading still respects the player’s saved table preference.
 
+At the end of a hand, a small gold seal marks a win in the score panel. You can check the scoring breakdown or start another hand right away. The shuffle indicator shares the next dice roll’s heading. If you dismiss the roll early, it stays over the open felt, clear of player names.
+
 ### Learn a move and practice it
 
 During the guided hand the Done button could move 249 pixels between pressing and releasing it. The tutorial now measures the discard’s landing space while the tile is moving. A 600 ms press missed four times in four attempts before the fix. Afterward, all 15 held presses and four ordinary clicks completed the lesson across desktop and phone layouts. The course progress bar tracks completed steps, including when the player jumps to the summary.
+
+On a 320 × 568 phone, the opening lesson used to cover two players’ rolls. It now fits four pairs of dice above the instructions. In landscape, the scoring lesson places its caption beside the hand. We rotated both lessons with the 2D and 3D tables and checked that the dice, winning tiles, breakdown button and lesson controls stayed in view.
 
 The puzzle screen separates Daily, Practice and Skill Drills. Switching from a daily hand to practice keeps the same challenge type. Selecting the active practice mode again keeps the hand. The Next button moves keyboard focus to the new challenge. In a replay, arrow keys on speed or seat choices change that setting without seeking through the hand.
 
@@ -48,12 +52,14 @@ An early-game hint showed **75 live** while the wall showed **68 left**. The use
 
 ### Review the same hand
 
-Open a saved match, change seats and rotate the screen. Recordings stay on the device until the player exports or shares them. The latest discard remains visible and the dealer stays marked. Both views have the same controls for playback, speed, point of view, analysis and files. On a wide 2D table, selecting a recent event seeks to its frame. The danger map occupies the same column and closing it restores the list. On a phone, file actions move into the options menu. Clipboard denial offers selectable text.
+Choose **Save replay** in the menu or on the score panel. The game saves progress up to that point and adds each completed hand. **Stop saving** leaves the existing copy in the library. We checked that a failed update preserved the previous copy and that a later hand saved after storage became available again. Sharing or exporting a recording is a separate action.
+
+Open a saved match, change seats and rotate the screen. The latest discard remains visible and the dealer stays marked. Both views have the same controls for playback, speed, point of view, analysis and files. On a wide 2D table, selecting a recent event seeks to its frame. The danger map occupies the same column and closing it restores the list. On a phone, file actions move into the options menu. Clipboard denial offers selectable text.
 
 ## Keeping one visual language
 
 - Use the shared [palette](../apps/client/src/ui/menu/palette.ts) for dark jade surfaces, ivory lettering and gold actions. Keep ivory tile faces, colored suits and seat indicators legible on every felt. Reserve red for warnings, destructive actions and the dealer seal.
-- Use the shared [web controls](../apps/client/src/ui/match/tableGlass.tsx) in the waiting room and on the table. Choose a filled gold button for the primary action, an outlined button for secondary actions and a highlight with a checked state for a selection. Use a separate label for each filter group.
+- Use the shared [table controls](../apps/client/src/ui/match/tableGlass.tsx) and [menu buttons](../apps/client/src/ui/menu/MenuButtons.tsx) in the waiting room and on the table. Choose a filled gold button for the primary action, an outlined button for secondary actions and a highlight with a checked state for a selection. Use a separate label for each filter group.
 - Give each view a clear next action. Use text or an icon with an accessible name, visible keyboard focus and an explicit selected or expanded state. Place dismiss and confirm actions outside scrolling forms when space is tight.
 - Treat 2D and 3D as ways to draw the table. Keep the same player vocabulary, back navigation, menus, dialogs, results and replay actions. Preserve the stored `classic` value and existing links for people who prefer the lightweight view.
 - Ship for browsers and the installable web app. New Android APK builds and releases are retired. Mobile browser users can join a compatible LAN host by address and code.
