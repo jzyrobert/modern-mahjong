@@ -49,7 +49,7 @@ test.describe('tutorial: ron', () => {
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Modern Mahjong' })).toBeVisible();
 
-    await page.getByLabel('Start Winning off a discard').click();
+    await page.getByLabel('Start 02 Winning off a discard').click();
 
     // Step 1 — intro caption.
     await expect(page.getByText('Winning off a discard')).toBeVisible();

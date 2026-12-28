@@ -9,6 +9,30 @@ import { buildSampleReplayAndOpenPlayer, setupReplayPage } from './_helpers-repl
  * where focus goes when a dialog, a claim or a result covers the table.
  */
 
+test('portrait disclosures keep focus and lead directly to the first action', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('/');
+  for (const [row, first] of [
+    ['mode-tutorial', page.getByTestId('lesson-basics')],
+    ['mode-lan', page.getByRole('button', { name: 'Join LAN match' })],
+  ] as const) {
+    const button = page.getByTestId(row);
+    await expect(button).toHaveAttribute('aria-expanded', 'false');
+    await button.focus();
+    await page.keyboard.press('Enter');
+    await expect(button).toBeFocused();
+    await expect(button).toHaveAttribute('aria-expanded', 'true');
+    await page.keyboard.press('Tab');
+    await expect(first).toBeFocused();
+    await expect(first).toBeInViewport();
+    await page.keyboard.press('Shift+Tab');
+    await expect(button).toBeFocused();
+    await page.keyboard.press('Space');
+    await expect(button).toHaveAttribute('aria-expanded', 'false');
+    await expect(button).toBeFocused();
+  }
+});
+
 async function pressSpaceOn(page: Page, testId: string): Promise<void> {
   await page.getByTestId(testId).focus();
   await page.keyboard.press('Space');

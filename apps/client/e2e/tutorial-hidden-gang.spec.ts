@@ -44,7 +44,7 @@ test.describe('tutorial: hidden-gang', () => {
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Modern Mahjong' })).toBeVisible();
 
-    await page.getByLabel('Start Concealed gang').click();
+    await page.getByLabel('Start 10 Concealed gang').click();
 
     // Step 1 — intro.
     await expect(page.getByText('Concealed gang').first()).toBeVisible();

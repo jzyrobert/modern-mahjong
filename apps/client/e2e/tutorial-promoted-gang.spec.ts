@@ -74,7 +74,7 @@ test.describe('tutorial: promoted-gang', () => {
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Modern Mahjong' })).toBeVisible();
 
-    await page.getByLabel('Start Promoting a gang').click();
+    await page.getByLabel('Start 09 Promoting a gang').click();
 
     // Step 1 — intro caption.
     await expect(page.getByText('Promoting a gang')).toBeVisible();
@@ -224,8 +224,8 @@ test.describe('tutorial: promoted-gang', () => {
       // promoted-gang Start button. The row's accessibilityLabel
       // is exactly "Tutorial" (`SecondaryRow` forwards `title` as
       // `accessibilityLabel`).
-      await page.getByLabel('Tutorial', { exact: true }).click();
-      await page.getByLabel('Start Promoting a gang').click();
+      await page.getByTestId('mode-tutorial').click();
+      await page.getByLabel('Start 09 Promoting a gang').click();
 
       // Drive to the promote step (mirrors the happy-path test).
       await expect(page.getByText('Promoting a gang')).toBeVisible();

@@ -38,6 +38,12 @@ At the end of a hand, a small gold seal marks a win in the score panel. You can 
 
 During the guided hand the Done button could move 249 pixels between pressing and releasing it. The tutorial now measures the discard’s landing space while the tile is moving. A 600 ms press missed four times in four attempts before the fix. Afterward, all 15 held presses and four ordinary clicks completed the lesson across desktop and phone layouts. The course progress bar tracks completed steps, including when the player jumps to the summary.
 
+Opening Tutorial or LAN on a portrait phone used to drop keyboard focus from the page controls. The same button now stays focused through expansion and collapse. Tab leads to the first lesson or the LAN join button. We checked both paths at 320 × 568 and 390 × 844.
+
+Lighthouse gave the desktop lobby and course full accessibility scores even when the names of lesson buttons omitted their visible numbers. We checked label matching separately with axe across the two screens, three languages and three viewport sizes. The 148 reported instances fell to zero after we included the numbers and visible descriptions and separated adjacent words in the markup. These are repeated observations across 18 views.
+
+Four of the 14 English lesson cards cut off their descriptions. After shortening the copy, all 14 titles and descriptions fit at 320 × 568 and 740 × 360 in each language. We measured all cards, including those outside the initial view, in Chromium with two font setups, Firefox and WebKit.
+
 On a 320 × 568 phone, the opening lesson used to cover two players’ rolls. It now fits four pairs of dice above the instructions. In landscape, the scoring lesson places its caption beside the hand. We rotated both lessons with the 2D and 3D tables and checked that the dice, winning tiles, breakdown button and lesson controls stayed in view.
 
 The puzzle screen separates Daily, Practice and Skill Drills. Switching from a daily hand to practice keeps the same challenge type. Selecting the active practice mode again keeps the hand. The Next button moves keyboard focus to the new challenge. In a replay, arrow keys on speed or seat choices change that setting without seeking through the hand.

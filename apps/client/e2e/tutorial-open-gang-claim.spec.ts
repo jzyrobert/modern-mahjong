@@ -53,7 +53,7 @@ test.describe('tutorial: open-gang-claim', () => {
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Modern Mahjong' })).toBeVisible();
 
-    await page.getByLabel('Start Claiming an open gang').click();
+    await page.getByLabel('Start 08 Claiming an open gang').click();
 
     // Step 1 — intro caption.
     await expect(page.getByText('Claiming an open gang')).toBeVisible();
@@ -142,7 +142,7 @@ test.describe('tutorial: open-gang-claim', () => {
     page,
   }) => {
     await page.goto('/');
-    await page.getByLabel('Start Claiming an open gang').click();
+    await page.getByLabel('Start 08 Claiming an open gang').click();
     const reachTheClaim = async () => {
       await page.getByRole('button', { name: 'Got it' }).click();
       await page.getByTestId('own-hand-tile').last().click();

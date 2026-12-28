@@ -54,7 +54,7 @@ test.describe('tutorial: robbing-kong', () => {
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Modern Mahjong' })).toBeVisible();
 
-    await page.getByLabel('Start Robbing the kong').click();
+    await page.getByLabel('Start 07 Robbing the kong').click();
 
     // Step 1 — intro caption.
     await expect(page.getByText('Robbing the kong (搶槓)')).toBeVisible();

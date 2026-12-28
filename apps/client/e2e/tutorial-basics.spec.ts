@@ -34,8 +34,8 @@ test.describe('tutorial: basics', () => {
     // Lobby Tutorial card lists every lesson; "Basics: a guided
     // hand" is the first row. Pre-completion the row shows "Start"
     // (vs "Replay"); same accessibility label drives both.
-    await expect(page.getByLabel('Start Basics: a guided hand')).toBeVisible();
-    await page.getByLabel('Start Basics: a guided hand').click();
+    await expect(page.getByLabel('Start 01 Basics: a guided hand')).toBeVisible();
+    await page.getByLabel('Start 01 Basics: a guided hand').click();
 
     // Step 1 — opening dice intro. Basics is the only lesson that
     // surfaces the dice ceremony; subsequent lessons suppress it.
@@ -128,7 +128,7 @@ test.describe('tutorial: basics', () => {
     });
 
     await page.goto('/');
-    await page.getByLabel('Start Reading the table').click();
+    await page.getByLabel('Start 03 Reading the table').click();
 
     // Walk through safety to the final step. The flow matches
     // tutorial-safety.spec.ts — kept inline here so this test
@@ -158,7 +158,7 @@ test.describe('tutorial: basics', () => {
     // — too late for the first render's `open` predicate, so the
     // modal stayed hidden on the second run.
     await page.goto('/');
-    await page.getByLabel('Start Basics: a guided hand').click();
+    await page.getByLabel('Start 01 Basics: a guided hand').click();
 
     // Walk through the full lesson once.
     await expect(page.getByText('Opening dice')).toBeVisible();
@@ -180,8 +180,8 @@ test.describe('tutorial: basics', () => {
     // regression depends on.
     await expect(page.getByLabel('Back to lobby')).toBeVisible();
     await page.getByLabel('Back to lobby').click();
-    await expect(page.getByLabel('Replay Basics: a guided hand')).toBeVisible();
-    await page.getByLabel('Replay Basics: a guided hand').click();
+    await expect(page.getByLabel('Replay 01 Basics: a guided hand')).toBeVisible();
+    await page.getByLabel('Replay 01 Basics: a guided hand').click();
 
     // The dice modal must re-open on replay. Pre-fix, the stale
     // in-memory `dismissedSeed` (5, pinned during the first run)
@@ -193,7 +193,7 @@ test.describe('tutorial: basics', () => {
   test('skip mid-lesson does not mark complete', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Modern Mahjong' })).toBeVisible();
-    await page.getByLabel('Start Basics: a guided hand').click();
+    await page.getByLabel('Start 01 Basics: a guided hand').click();
 
     // Step through dice → welcome → your-hand, then skip.
     await expect(page.getByText('Opening dice')).toBeVisible();
@@ -252,8 +252,8 @@ test.describe('tutorial: basics', () => {
 
     // Both rows render; basics shows ✓ via its accessibilityLabel
     // ("Replay …"), and "Reading the table" stays "Start …".
-    await expect(page.getByLabel('Replay Basics: a guided hand')).toBeVisible();
-    await expect(page.getByLabel('Start Reading the table')).toBeVisible();
+    await expect(page.getByLabel('Replay 01 Basics: a guided hand')).toBeVisible();
+    await expect(page.getByLabel('Start 03 Reading the table')).toBeVisible();
   });
 
   test('once every lesson is complete, every row shows the Replay label', async ({ page }) => {
@@ -288,18 +288,18 @@ test.describe('tutorial: basics', () => {
     });
 
     await page.goto('/');
-    await expect(page.getByLabel('Replay Basics: a guided hand')).toBeVisible();
-    await expect(page.getByLabel('Replay Winning off a discard')).toBeVisible();
-    await expect(page.getByLabel('Replay Reading the table')).toBeVisible();
-    await expect(page.getByLabel('Replay Claiming a chi')).toBeVisible();
-    await expect(page.getByLabel('Replay Claiming a peng')).toBeVisible();
-    await expect(page.getByLabel('Replay Robbing the kong')).toBeVisible();
-    await expect(page.getByLabel('Replay Claiming an open gang')).toBeVisible();
-    await expect(page.getByLabel('Replay Promoting a gang')).toBeVisible();
-    await expect(page.getByLabel('Replay Winning a hand')).toBeVisible();
-    await expect(page.getByLabel('Replay Concealed gang')).toBeVisible();
-    await expect(page.getByLabel('Replay Drawn game')).toBeVisible();
-    await expect(page.getByLabel('Replay Wait shapes')).toBeVisible();
+    await expect(page.getByLabel('Replay 01 Basics: a guided hand')).toBeVisible();
+    await expect(page.getByLabel('Replay 02 Winning off a discard')).toBeVisible();
+    await expect(page.getByLabel('Replay 03 Reading the table')).toBeVisible();
+    await expect(page.getByLabel('Replay 04 Claiming a chi')).toBeVisible();
+    await expect(page.getByLabel('Replay 06 Claiming a peng')).toBeVisible();
+    await expect(page.getByLabel('Replay 07 Robbing the kong')).toBeVisible();
+    await expect(page.getByLabel('Replay 08 Claiming an open gang')).toBeVisible();
+    await expect(page.getByLabel('Replay 09 Promoting a gang')).toBeVisible();
+    await expect(page.getByLabel('Replay 05 Winning a hand')).toBeVisible();
+    await expect(page.getByLabel('Replay 10 Concealed gang')).toBeVisible();
+    await expect(page.getByLabel('Replay 11 Drawn game')).toBeVisible();
+    await expect(page.getByLabel('Replay 12 Wait shapes')).toBeVisible();
   });
 
   test('"Tutorial" row appears in the in-match menu once basics is complete', async ({ page }) => {

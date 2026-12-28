@@ -53,7 +53,7 @@ for (const [terminology, label] of [
       await page.goto('/');
       await expect(page.getByRole('heading', { name: 'Modern Mahjong' })).toBeVisible();
 
-      await page.getByLabel(`Start Claiming a ${label.toLowerCase()}`).click();
+      await page.getByLabel(`Start 04 Claiming a ${label.toLowerCase()}`).click();
 
       // Step 1 — intro.
       await expect(page.getByText('Claiming a tile')).toBeVisible();

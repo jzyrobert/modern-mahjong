@@ -28,7 +28,7 @@ import { Footer } from './Lobby';
 import { IdentityPill, TitleBlock } from './LobbyHeader';
 import { LobbyPreview } from './LobbyPreview';
 import { GlassButton } from './MenuButtons';
-import { CardHeader, IconSwatch } from './ModeCard';
+import { IconSwatch } from './ModeCard';
 import { Reveal } from './Reveal';
 import { replaySubtitleFor, summariseReplays } from './replaySubtitle';
 import { glass, HOVER_TRANSITION, MENU, TYPE } from './theme';
@@ -128,9 +128,13 @@ export function MobileLobby({
     isLandscape,
     r,
   );
+  const tutorialExpanded = !isLandscape && expandedRow === 'tutorial';
+  const lanExpanded = !isLandscape && expandedRow === 'lan';
   const tutorialSubtitle = isLandscape
     ? tm.lessonCount(completedCount, LESSON_ORDER.length)
-    : tm.lessonCountPick(completedCount, LESSON_ORDER.length);
+    : tutorialExpanded
+      ? tm.lessonCountSwipe(completedCount, LESSON_ORDER.length)
+      : tm.lessonCountPick(completedCount, LESSON_ORDER.length);
   const lanSubtitle = isLandscape ? t.sameWifi : t.sameWifiNoAccounts;
 
   const startLesson = (id: string) => {
@@ -153,8 +157,11 @@ export function MobileLobby({
       title={t.tutorial}
       subtitle={tutorialSubtitle}
       onPress={() => toggle('tutorial')}
+      expanded={isLandscape ? undefined : tutorialExpanded}
       testID="mode-tutorial"
-    />
+    >
+      {tutorialBody}
+    </SecondaryRow>
   );
   const lanRow = (
     <SecondaryRow
@@ -162,8 +169,11 @@ export function MobileLobby({
       title={t.lanOffline}
       subtitle={lanSubtitle}
       onPress={() => toggle('lan')}
+      expanded={isLandscape ? undefined : lanExpanded}
       testID="mode-lan"
-    />
+    >
+      {lanBody}
+    </SecondaryRow>
   );
   const replaysRow = (
     <SecondaryRow
@@ -325,34 +335,8 @@ export function MobileLobby({
             {noticeBanner}
             <Reveal index={0}>{practiceCard}</Reveal>
             <Reveal index={1}>{onlineCard}</Reveal>
-            <Reveal index={2}>
-              {expandedRow === 'tutorial' ? (
-                <ExpandedCard
-                  icon={<TutorialIcon color={MENU.text} size={18} />}
-                  title={t.tutorial}
-                  subtitle={tm.lessonCountSwipe(completedCount, LESSON_ORDER.length)}
-                  onCollapse={() => toggle('tutorial')}
-                >
-                  {tutorialBody}
-                </ExpandedCard>
-              ) : (
-                tutorialRow
-              )}
-            </Reveal>
-            <Reveal index={3}>
-              {expandedRow === 'lan' ? (
-                <ExpandedCard
-                  icon={<WifiIcon color={MENU.text} size={18} />}
-                  title={t.lanOffline}
-                  subtitle={lanSubtitle}
-                  onCollapse={() => toggle('lan')}
-                >
-                  {lanBody}
-                </ExpandedCard>
-              ) : (
-                lanRow
-              )}
-            </Reveal>
+            <Reveal index={2}>{tutorialRow}</Reveal>
+            <Reveal index={3}>{lanRow}</Reveal>
             <Reveal index={4}>{replaysRow}</Reveal>
             {lobby ? <LobbyPreview lobby={lobby} matchCode={null} /> : null}
           </View>
@@ -488,90 +472,71 @@ interface SecondaryRowProps {
   title: string;
   subtitle: string;
   onPress: () => void;
-  testID?: string;
+  testID: string;
+  expanded?: boolean | undefined;
+  children?: ReactNode;
 }
 
-/** Tappable quiet-glass row (Tutorial / LAN collapsed, Replays). */
-function SecondaryRow({ icon, title, subtitle, onPress, testID }: SecondaryRowProps) {
-  const [hovered, setHovered] = useState(false);
-  const occluder = useMenuOccluder('glass');
-  return (
-    <Pressable
-      ref={occluder.ref}
-      onLayout={occluder.onLayout}
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={title}
-      testID={testID}
-      onHoverIn={() => setHovered(true)}
-      onHoverOut={() => setHovered(false)}
-      style={({ pressed }) => ({
-        ...glass({ quiet: true, radius: PHONE_RADIUS }),
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 10,
-        paddingHorizontal: 12,
-        paddingVertical: 10,
-        minHeight: 56,
-        ...(pressed ? { backgroundColor: 'rgba(24,34,28,0.7)' } : {}),
-        ...HOVER_TRANSITION,
-        transform: [{ translateY: hovered && !pressed ? -1 : 0 }, { scale: pressed ? 0.98 : 1 }],
-      })}
-    >
-      <IconSwatch icon={icon} size={34} />
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <Text
-          style={[TYPE.sans, { fontSize: 14, fontWeight: '700', color: MENU.text, lineHeight: 18 }]}
-        >
-          {title}
-        </Text>
-        <Text
-          style={[TYPE.cardSubtitle, { fontSize: 12, lineHeight: 16, marginTop: 1 }]}
-          numberOfLines={1}
-        >
-          {subtitle}
-        </Text>
-      </View>
-      <ChevronRightIcon size={11} color={MENU.text4} />
-    </Pressable>
-  );
-}
-
-// ─── Inline-expanded card (portrait only) ───────────────────────────
-
-interface ExpandedCardProps {
-  icon: ReactNode;
-  title: string;
-  subtitle: string;
-  onCollapse: () => void;
-  children: ReactNode;
-}
-
-function ExpandedCard({ icon, title, subtitle, onCollapse, children }: ExpandedCardProps) {
+/** Keep the disclosure button mounted. Tab can then move directly from
+ * the expanded header to the lesson or LAN controls, including after a
+ * different section was open. Landscape rows open separate dialogs. */
+function SecondaryRow({
+  icon,
+  title,
+  subtitle,
+  onPress,
+  testID,
+  expanded,
+  children,
+}: SecondaryRowProps) {
   const { m } = useI18n();
   return (
-    <GlassCard
-      radius={PHONE_RADIUS}
-      style={{ paddingHorizontal: 14, paddingVertical: 12, gap: 12 }}
-    >
+    <GlassCard radius={PHONE_RADIUS} quiet={!expanded}>
       <Pressable
-        onPress={onCollapse}
+        onPress={onPress}
         accessibilityRole="button"
-        accessibilityLabel={m.collapse(title)}
+        accessibilityLabel={`${expanded ? m.collapse(title) : title} · ${subtitle}`}
+        aria-expanded={expanded}
+        testID={testID}
+        style={({ pressed }) => ({
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 10,
+          paddingHorizontal: 12,
+          paddingVertical: 10,
+          minHeight: 56,
+          borderRadius: PHONE_RADIUS,
+          backgroundColor: pressed ? MENU.fillHi : 'transparent',
+          ...HOVER_TRANSITION,
+          transform: [{ scale: pressed ? 0.98 : 1 }],
+        })}
       >
-        <CardHeader
-          icon={icon}
-          title={title}
-          subtitle={subtitle}
-          compact
-          trailing={
-            <View style={{ transform: [{ rotate: '90deg' }] }}>
-              <ChevronRightIcon size={11} color={MENU.text4} />
-            </View>
-          }
-        />
+        <IconSwatch icon={icon} size={34} />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text
+            style={[
+              TYPE.sans,
+              { fontSize: 14, fontWeight: '700', color: MENU.text, lineHeight: 18 },
+            ]}
+          >
+            {title}{' '}
+          </Text>
+          <Text
+            style={[TYPE.cardSubtitle, { fontSize: 12, lineHeight: 16, marginTop: 1 }]}
+            numberOfLines={expanded ? 2 : 1}
+          >
+            {subtitle}
+          </Text>
+        </View>
+        <View style={{ transform: [{ rotate: expanded ? '90deg' : '0deg' }] }}>
+          <ChevronRightIcon size={11} color={MENU.text4} />
+        </View>
       </Pressable>
-      {children}
+      {expanded ? (
+        <View style={{ paddingHorizontal: 14, paddingTop: 2, paddingBottom: 12, gap: 12 }}>
+          {children}
+        </View>
+      ) : null}
     </GlassCard>
   );
 }
