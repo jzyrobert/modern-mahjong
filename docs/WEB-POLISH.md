@@ -40,7 +40,9 @@ The puzzle screen separates Daily, Practice and Skill Drills. Switching from a d
 
 ### Check a recommendation
 
-The original calculator displayed a zero for some options it had never evaluated. We compared the calculations behind each recommendation with a direct count of useful tiles for each daily puzzle from 28 December 2025 through 27 December 2026. Across 365 daily discard hands, 780 of 1,825 rows in the first five recommendations had incorrect counts. That affected 339 hands. The updated calculator and the puzzle engine agreed on the distance from ready and the useful tile count for all 3,764 candidates. Tied options can appear in a different order. We also checked 1,096 waits across 365 daily wait puzzles. These checks establish consistency with the implemented rules. A different table can use different scoring rules.
+The original calculator displayed a zero for some options it had never evaluated. We compared the calculations behind each recommendation with a direct count of useful tiles for each daily puzzle from 28 December 2025 through 27 December 2026. Across 365 daily discard hands, 780 of 1,825 rows in the first five recommendations had incorrect counts. That affected 339 hands. The updated calculator and the puzzle engine agreed on the distance from ready and the useful tile count for all 3,764 candidates. Tied options can appear in a different order. We also checked 1,096 waits across 365 daily wait puzzles.
+
+We then entered all 730 hands into the browser calculator in each of the three languages. Across 2,190 entries, the displayed counts and accessible labels matched the expected values. The first five discards appeared in the right order by distance and count, and each hand opened on its top choice. We cycled through 320, 390, 740 and 1,280 pixel widths and found no options cut off horizontally. These checks establish consistency with this game’s rules. Other tables can use different scoring rules.
 
 | Example hand | What to check |
 | --- | --- |
@@ -49,6 +51,8 @@ The original calculator displayed a zero for some options it had never evaluated
 | [Mixed waits](https://mahjong.robertj.in/calculator?h=123m456p789sEE88p9p&min=3) | After discarding 9 pin, two of four copies qualify. The self-draw estimate is 2 out of 122. |
 
 An early-game hint showed **75 live** while the wall showed **68 left**. The useful copies could include tiles hidden in other hands or the dead wall. We simulated 64 hands using seeds 61520–61583. Each seat used a different bot strategy. We varied the dealer and the minimum of 0, 1, 3 or 5 faan. The useful count exceeded the wall count in 587 of 3,522 discard decisions after a draw. Coaching now says **unseen** and explains what the estimate includes. The detail view distinguishes exhausted waits and wins that need a particular scoring method.
+
+A tie can hide a useful difference. In 47 decisions that left the hand ready, the coach suggested more than one discard. In 21 of those decisions, the first two choices left different sets of useful tiles. Players can compare the alternatives in the explanation without committing a discard.
 
 ### Review the same hand
 
