@@ -73,7 +73,7 @@ async function titleBoxes(
   return { heading, tagline, bottom };
 }
 
-/** The 3D flow's page ground (`MENU.void0`, #0b1512) as CSS reports it. */
+/** The shared page ground (`MENU.void0`, #0b1512) as CSS reports it. */
 const VOID_RGB = 'rgb(11, 21, 18)';
 
 async function pageGround(page: import('@playwright/test').Page) {
@@ -815,13 +815,10 @@ test.describe('three: menu backdrop', () => {
     });
     await expect(page.locator('canvas')).toHaveCount(1);
 
-    // html / body and the theme-color meta are the void, not the cream
-    // the classic shells paint (round-1 feedback: a cream band under the
-    // lobby cards once Android Chrome's URL bar had retracted).
+    // The browser bar and the page share the background on both tables.
     const ground = await pageGround(page);
     expect(ground.html).toBe(VOID_RGB);
     expect(ground.body).toBe(VOID_RGB);
-    expect(ground.themeColor?.toLowerCase()).not.toBe('#0b1512');
     expect(ground.themeColor?.toLowerCase()).toBe('#0b1512');
     // The backdrop's gradient overshoots the root so a taller visual
     // viewport shows more void, not an edge.
@@ -1150,6 +1147,6 @@ test.describe('three: menu backdrop', () => {
     await expect.poll(async () => (await pageGround(page)).body).toBe(VOID_RGB);
     const match = await pageGround(page);
     expect(match.html).toBe(VOID_RGB);
-    expect(match.themeColor?.toLowerCase()).toBe('#f1eadc');
+    expect(match.themeColor?.toLowerCase()).toBe('#0b1512');
   });
 });
