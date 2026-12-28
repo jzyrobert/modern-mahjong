@@ -26,6 +26,12 @@ test('2D desktop keeps lobby controls pinned and draws menu icons without emoji 
   await expect(page.getByTestId('lobby-glass')).toBeVisible();
   await expect(start).toHaveCSS('color', 'rgb(36, 30, 20)');
   await expect(header).toBeInViewport({ ratio: 1 });
+  // The last bot and all its choices fit above the fixed footer without scrolling.
+  const lastBot = page.getByTestId('lobby-bot-row').last();
+  await expect(lastBot).toBeInViewport({ ratio: 1 });
+  const botBox = (await lastBot.boundingBox())!;
+  expect(botBox.y + botBox.height).toBeLessThanOrEqual(before!.y);
+  await expect(page.getByTestId('lobby-panel-fade')).toHaveCount(0);
   await scroll.evaluate((pane) => {
     pane.scrollTop = pane.scrollHeight;
   });
@@ -51,4 +57,61 @@ test('2D desktop keeps lobby controls pinned and draws menu icons without emoji 
     await expect(row.locator('svg')).toBeVisible();
   }
   await expect(page.getByRole('button', { name: 'Scoring rules' })).toContainText('faan');
+});
+
+test('short landscape keeps every table view choice above the Settings fade', async ({ page }) => {
+  await page.setViewportSize({ width: 740, height: 360 });
+  await page.goto('/');
+  await page.getByTestId('lobby-settings-button').click();
+  const sheet = page.getByRole('dialog', { name: 'Settings' });
+  const cue = sheet.getByTestId('sheet-scroll-cue');
+  await expect(cue).toBeVisible();
+  for (const size of [
+    { width: 740, height: 360 },
+    { width: 568, height: 320 },
+  ]) {
+    await page.setViewportSize(size);
+    await expect
+      .poll(async () => {
+        const [stage, first, last, fade] = await Promise.all([
+          sheet.getByTestId('settings-preview-static').boundingBox(),
+          sheet.getByTestId('renderer-auto').boundingBox(),
+          sheet.getByTestId('renderer-classic').boundingBox(),
+          cue.boundingBox(),
+        ]);
+        return !!(
+          stage &&
+          first &&
+          last &&
+          fade &&
+          stage.x + stage.width <= first.x &&
+          last.y + last.height <= fade.y &&
+          last.x + last.width <= size.width &&
+          first.y >= 0
+        );
+      })
+      .toBe(true);
+  }
+});
+
+test('Tab keeps the entire focused menu row clear of the scroll cue', async ({ page }) => {
+  await page.setViewportSize({ width: 740, height: 360 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Play vs bots' }).click();
+  await page.getByRole('button', { name: 'Start match' }).click();
+  await page.getByRole('button', { name: 'Open menu' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Menu' });
+  const cue = dialog.getByTestId('sheet-scroll-cue');
+  await expect(cue).toBeVisible();
+  const scoring = dialog.getByRole('button', { name: 'Scoring rules' });
+  await dialog.getByTestId('open-settings').focus();
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Tab');
+  await expect(scoring).toBeFocused();
+  await expect
+    .poll(async () => {
+      const box = (await scoring.boundingBox())!;
+      const fade = (await cue.boundingBox())!;
+      return fade.y - box.y - box.height;
+    })
+    .toBeGreaterThanOrEqual(4);
 });

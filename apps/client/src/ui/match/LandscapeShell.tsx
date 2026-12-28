@@ -429,8 +429,24 @@ function LandscapeInfoRail({
   const hasViewers = viewers !== null && viewers > 0;
   const lowWall = state.wall.length <= WALL_LOW_THRESHOLD;
   const ownMelds = state.melds[seat];
+  // A full set of opponent melds can use two lines above this rail.
+  // Share a line between the round and wall count so the player's own
+  // exposed tiles remain visible on a short phone.
+  const { height } = useWindowDimensions();
+  const tight = height < 400 && ownMelds.length > 0;
   const prevailingGlyph = WIND_GLYPH[state.prevailingWind];
   const userSeatWind = seatWindFor(state.dealer, seat);
+  const wallCount = (
+    <Text
+      style={{
+        fontSize: 10,
+        fontWeight: '800',
+        color: lowWall ? MENU.redHi : MENU.text,
+      }}
+    >
+      {m.tileCount(state.wall.length)}
+    </Text>
+  );
   return (
     <ScrollView
       style={{
@@ -439,8 +455,8 @@ function LandscapeInfoRail({
         minHeight: 0,
       }}
       contentContainerStyle={{
-        padding: 8,
-        gap: 8,
+        padding: tight ? 6 : 8,
+        gap: tight ? 5 : 8,
       }}
       showsVerticalScrollIndicator={false}
     >
@@ -454,7 +470,7 @@ function LandscapeInfoRail({
           flexDirection: 'row',
           alignItems: 'center',
           gap: 6,
-          paddingVertical: 6,
+          paddingVertical: tight ? 4 : 6,
           paddingHorizontal: 8,
           backgroundColor: pressed ? MENU.fillHi : MENU.fill,
           borderRadius: 8,
@@ -538,8 +554,10 @@ function LandscapeInfoRail({
       </Pressable>
 
       {/* ROUND section */}
-      <View style={{ gap: 4 }}>
-        <Text style={RAIL_SECTION_LABEL_STYLE}>{m.roundHeading.toUpperCase()}</Text>
+      <View style={{ gap: tight ? 2 : 4 }}>
+        {tight ? null : (
+          <Text style={RAIL_SECTION_LABEL_STYLE}>{m.roundHeading.toUpperCase()}</Text>
+        )}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           <View
             style={{
@@ -567,19 +585,19 @@ function LandscapeInfoRail({
           <Text style={{ fontSize: 10, fontWeight: '700', color: MENU.text }}>
             {m.windRound(state.prevailingWind)}
           </Text>
+          {tight ? (
+            <>
+              <View style={{ flex: 1 }} />
+              {wallCount}
+            </>
+          ) : null}
         </View>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-          <Text style={{ fontSize: 10, fontWeight: '700', color: MENU.text3 }}>{m.wall}</Text>
-          <Text
-            style={{
-              fontSize: 10,
-              fontWeight: '800',
-              color: lowWall ? MENU.redHi : MENU.text,
-            }}
-          >
-            {m.tileCount(state.wall.length)}
-          </Text>
-        </View>
+        {tight ? null : (
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+            <Text style={{ fontSize: 10, fontWeight: '700', color: MENU.text3 }}>{m.wall}</Text>
+            {wallCount}
+          </View>
+        )}
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
           <Text style={{ fontSize: 10, fontWeight: '700', color: MENU.text3 }}>{m.dealer}</Text>
           <Text

@@ -269,6 +269,7 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
   const height = useStableViewportHeight();
   const insets = useSafeAreaInsets();
   const is3D = backdrop !== undefined;
+  const isSolo = matchCode === 'SOLO';
   const compact = width < 768 || height < 600;
   const twoCol = width > height && width >= 700;
   const shortWide = compact && twoCol;
@@ -276,6 +277,9 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
   const stacked = compact && !twoCol;
   const sideScene = is3D && !compact && width >= 1100;
   const merged = twoCol && !sideScene;
+  // On a laptop the space below the seats fits all three bot controls.
+  // A separate full-width row would put the last choice behind the footer.
+  const botsUnderSeats = merged && isSolo && !is3D && !compact && width >= 960;
   // Landscape phones below 700px can fit a row of seats, but reserving
   // space for the decorative table would leave only a sliver to scroll.
   const shortStack = stacked && width > height;
@@ -306,7 +310,6 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
       lobby?.players.length ?? 0
     }|${matchCode ?? ''}`,
   );
-  const isSolo = matchCode === 'SOLO';
   const isLanHost = !!(isHost && joinInfo?.kind === 'lan' && joinInfo.hostUrl && matchCode);
   const joinUrl =
     isLanHost && joinInfo?.kind === 'lan'
@@ -916,6 +919,7 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
                       gap: 0,
                       minHeight: 0,
                       overflowY: shortWide || !is3D ? 'auto' : 'visible',
+                      scrollPaddingBottom: PANEL_FADE_H + 6,
                     }}
                   >
                     {!is3D && inviteBody ? (
@@ -937,6 +941,19 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
                       }}
                     >
                       {seatsBody}
+                      {botsUnderSeats && botsBody ? (
+                        <div
+                          data-testid="lobby-merged-bots"
+                          style={{
+                            ...column,
+                            marginTop: 7,
+                            paddingTop: 16,
+                            borderTop: GLASS.border,
+                          }}
+                        >
+                          {botsBody}
+                        </div>
+                      ) : null}
                     </div>
                     <div
                       style={{
@@ -960,7 +977,7 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
                         rulesBody
                       )}
                     </div>
-                    {botsBody ? (
+                    {botsBody && !botsUnderSeats ? (
                       shortWide ? (
                         <div
                           data-testid="lobby-merged-bots"
@@ -1062,6 +1079,7 @@ export function LobbyGlassView(props: LobbyGlassViewProps) {
                       gap: 12,
                       minHeight: 0,
                       overflowY: 'auto',
+                      scrollPaddingBottom: PANEL_FADE_H + 6,
                       boxSizing: 'border-box',
                       ...(foldMaxHeight !== undefined ? { maxHeight: foldMaxHeight } : null),
                     }}

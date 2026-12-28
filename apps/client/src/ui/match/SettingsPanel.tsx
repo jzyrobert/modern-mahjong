@@ -55,7 +55,7 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
   // Mirrors `Match.tsx`'s shell breakpoint so the sheet placement follows the shell.
   const isDesktop = isWideSheetViewport(width, height);
   const webgl2 = Platform.OS === 'web' && hasWebGL2();
-  // Respect an explicit Classic choice in the preview too. Auto and 3D
+  // Respect an explicit 2D choice in the preview too. Auto and 3D
   // still demonstrate the live scene on capable devices.
   const live3D = settings.renderer !== 'classic' && webgl2 && SettingsPreview3D !== null;
   const resolved = resolveRenderer(settings.renderer);
@@ -63,6 +63,10 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
   // Landscape phones: the sheet is short, so the stage trades section
   // gap for height (170 px + a 2.3:1 fov cap in `previewConfig`).
   const shortSheet = height < 520;
+  // In a short viewport the scroll fade would obscure the table selector
+  // below the preview. Keep the choice in view even at 320 px high.
+  const lowSheet = height < 400;
+  const besidePreview = lowSheet && width >= 520;
   const previewHeight = shortSheet ? 170 : isDesktop ? 236 : 206;
   const staticPreview = <StaticPreview felt={settings.felt} tileBack={settings.tileBack} />;
 
@@ -82,41 +86,50 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
           gap: shortSheet ? 16 : 22,
         }}
       >
-        {live3D && SettingsPreview3D ? (
-          <Preview3DErrorBoundary fallback={staticPreview}>
-            <SettingsPreview3D
-              felt={settings.felt}
-              tileBack={settings.tileBack}
-              tileAssist={settings.tileAssist}
-              height={previewHeight}
-              fallback={staticPreview}
-            />
-          </Preview3DErrorBoundary>
-        ) : (
-          staticPreview
-        )}
-
-        <Section
-          label={t.sectionRenderer}
-          trailing={
-            <StatusPill
-              tone={resolved === '3d' ? 'gold' : 'neutral'}
-              label={m.rendererActive[resolved]}
-            />
-          }
+        <View
+          style={{
+            flexDirection: besidePreview ? 'row' : lowSheet ? 'column-reverse' : 'column',
+            gap: shortSheet ? 16 : 22,
+          }}
         >
-          <Segmented<RendererChoice>
-            options={segmentOptions(RENDERER_CHOICES, m.rendererLabels)}
-            value={settings.renderer}
-            onChange={(renderer) => setSettings({ renderer })}
-            testIDPrefix="renderer"
-            groupLabel={t.sectionRenderer}
-            compact={isDesktop}
-          />
-          <Hint>{m.rendererHint}</Hint>
-          <Hint muted>{rendererDetail(settings.renderer, webgl2, m, override)}</Hint>
-        </Section>
-
+          <View style={besidePreview ? { width: '43%', justifyContent: 'center' } : undefined}>
+            {live3D && SettingsPreview3D ? (
+              <Preview3DErrorBoundary fallback={staticPreview}>
+                <SettingsPreview3D
+                  felt={settings.felt}
+                  tileBack={settings.tileBack}
+                  tileAssist={settings.tileAssist}
+                  height={previewHeight}
+                  fallback={staticPreview}
+                />
+              </Preview3DErrorBoundary>
+            ) : (
+              staticPreview
+            )}
+          </View>
+          <View style={besidePreview ? { flex: 1, minWidth: 0 } : undefined}>
+            <Section
+              label={t.sectionRenderer}
+              trailing={
+                <StatusPill
+                  tone={resolved === '3d' ? 'gold' : 'neutral'}
+                  label={m.rendererActive[resolved]}
+                />
+              }
+            >
+              <Segmented<RendererChoice>
+                options={segmentOptions(RENDERER_CHOICES, m.rendererLabels)}
+                value={settings.renderer}
+                onChange={(renderer) => setSettings({ renderer })}
+                testIDPrefix="renderer"
+                groupLabel={t.sectionRenderer}
+                compact={isDesktop}
+              />
+              <Hint>{m.rendererHint}</Hint>
+              <Hint muted>{rendererDetail(settings.renderer, webgl2, m, override)}</Hint>
+            </Section>
+          </View>
+        </View>
         {live3D ? (
           <Section label={t.sectionQuality}>
             <Segmented<QualityChoice>

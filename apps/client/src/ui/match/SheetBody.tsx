@@ -8,7 +8,7 @@ import {
   View,
   type ViewStyle,
 } from 'react-native';
-import { MENU } from '../menu/theme';
+import { MENU, webStyle } from '../menu/theme';
 import {
   SHEET_CUE_STRIP_PX,
   SHEET_FADE_PX,
@@ -63,6 +63,8 @@ export function SheetBody({ children, contentContainerStyle, footer, testID }: S
       <View style={{ flexShrink: 1 }}>
         <ScrollView
           testID={testID}
+          // Keep the focused row and its outline clear of the scroll cue.
+          style={webStyle({ scrollPaddingTop: 6, scrollPaddingBottom: SHEET_FADE_PX + 6 })}
           onLayout={onLayout}
           onContentSizeChange={(_w, h) => setContentH(h)}
           onScroll={onScroll}

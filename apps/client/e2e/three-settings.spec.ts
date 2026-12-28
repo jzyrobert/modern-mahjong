@@ -430,6 +430,17 @@ test.describe('3D settings panel', () => {
       Math.round(box.y + box.height * 0.62),
     );
     expect(mid[1], `felt rgb(${mid.join(',')})`).toBeGreaterThan(mid[0]);
+
+    // In a shorter window the selector moves beside the preview.
+    await page.setViewportSize({ width: 568, height: 320 });
+    const narrow = await settledPreviewBox(page);
+    const selector = page.getByTestId('renderer-3d');
+    await expect(selector).toBeInViewport({ ratio: 1 });
+    const active = (await selector.boundingBox())!;
+    const fade = (await page.getByTestId('sheet-scroll-cue').boundingBox())!;
+    expect(narrow.x + narrow.width).toBeLessThanOrEqual(active.x);
+    expect(active.y + active.height).toBeLessThanOrEqual(fade.y);
+    await expect(preview.locator('canvas')).toBeVisible();
     expect(errors).toEqual([]);
   });
 

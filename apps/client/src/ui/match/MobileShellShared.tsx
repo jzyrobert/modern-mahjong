@@ -218,25 +218,9 @@ interface DenseOppRowProps {
   compact?: boolean;
 }
 
-/**
- * Transparent, single-line opponent row used by both `PortraitShell`
- * (three vertical rows above the shared discard pool) and
- * `LandscapeShell`'s top chrome (three equal-flex strips alongside the
- * ☰ menu, using `compact` for a two-line fit inside the 44 px header).
- * Drops the cream `OppHandStrip` card to ~22 px tall so the
- * shared discard pool's `flex: 1` recovers ~60 px of vertical space
- * across the three opp rows.
- *
- * Active state: subtle gold-tinted background + matching border + soft
- * glow. Border stays 1 px in both states so the row doesn't shift by
- * a pixel when the turn rotates. The 3-px seat-colour bar on the left
- * stays in the seat palette (jade / mauve / sky) in every state — the
- * gold halo + tint carry the "this seat is on the move" cue.
- *
- * Bot label sits LEFT of the flex spacer next to the name (not
- * right-aligned), so countdowns stay anchored at the right edge
- * without competing with the player identity.
- */
+/** Portrait stacks three 22 px rows. Landscape gives each seat a narrow
+ * column with a second line for its bot skill and melds. Both need a
+ * dark backing for small labels on the lighter felt skins. */
 export function DenseOppRow({
   placement,
   state,
@@ -247,242 +231,110 @@ export function DenseOppRow({
   compact = false,
 }: DenseOppRowProps) {
   const { m } = useI18n();
-  const { name, botLabel } = oppIdentity(lobby, placement.seat, m);
+  const { name, botKind, botLabel } = oppIdentity(lobby, placement.seat, m);
   const seatColor = SEAT_COLOR[placement.position];
   const isActive = state.turn === placement.seat && state.phase === 'turn';
   const meldsForSeat = state.melds[placement.seat];
 
-  if (compact) {
-    const showTurnTimer = isActive && turnCountdown !== null;
-    const showDrawTimer = !isActive && aboutToDraw && drawCountdown !== null;
-    return (
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          minHeight: 38,
-          minWidth: 0,
-          gap: 5,
-          paddingHorizontal: 5,
-          paddingVertical: 2,
-          overflow: 'hidden',
-          backgroundColor: isActive ? MENU.goldTint : 'transparent',
-          borderWidth: 1,
-          borderColor: isActive ? MENU.goldEdge : 'transparent',
-          borderRadius: 8,
-          boxShadow: isActive ? '0px 0px 10px rgba(216,168,90,0.22)' : 'none',
-        }}
-      >
-        <View
-          style={{
-            width: 3,
-            alignSelf: 'stretch',
-            borderRadius: 2,
-            backgroundColor: seatColor,
-            flexShrink: 0,
-          }}
-        />
-        <View style={{ flex: 1, minWidth: 0, gap: 1, justifyContent: 'center' }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, minWidth: 0 }}>
-            <Text
-              style={{
-                fontFamily: 'Noto Serif TC',
-                fontSize: 11,
-                fontWeight: '700',
-                color: isActive ? MENU.gold : MENU.text,
-                flexShrink: 0,
-              }}
-            >
-              {WIND_GLYPH[placement.seatWind]}
-            </Text>
-            <Text
-              style={{
-                fontSize: 11,
-                fontWeight: '800',
-                color: MENU.text,
-                flex: 1,
-                minWidth: 0,
-              }}
-              numberOfLines={1}
-            >
-              {name}
-            </Text>
-            {showTurnTimer ? (
-              <Text
-                numberOfLines={1}
-                style={{
-                  fontSize: 9,
-                  fontWeight: '900',
-                  color: MENU.gold,
-                  flexShrink: 0,
-                }}
-              >
-                {m.shortSecondsLeft(turnCountdown)}
-              </Text>
-            ) : null}
-            {showDrawTimer ? (
-              <Text
-                numberOfLines={1}
-                style={{
-                  fontSize: 9,
-                  fontWeight: '800',
-                  color: MENU.goldHi,
-                  flexShrink: 0,
-                }}
-              >
-                {m.drawingIn(drawCountdown)}
-              </Text>
-            ) : null}
-          </View>
-          {botLabel || meldsForSeat.length > 0 ? (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, minWidth: 0 }}>
-              {botLabel ? (
-                <Text
-                  numberOfLines={1}
-                  style={{
-                    fontSize: 9,
-                    fontWeight: '700',
-                    color: isActive ? MENU.gold : MENU.text2,
-                    flexShrink: 1,
-                    minWidth: 0,
-                  }}
-                >
-                  {botLabel}
-                </Text>
-              ) : null}
-              <View style={{ flex: 1, minWidth: 0 }} />
-              {meldsForSeat.length > 0 ? (
-                <View style={{ flexShrink: 1, minWidth: 0, overflow: 'hidden' }}>
-                  <MeldStrip
-                    melds={meldsForSeat}
-                    tileWidth={9}
-                    tileHeight={13}
-                    showKindLabel={false}
-                    revealConcealed={state.phase === 'resolved'}
-                  />
-                </View>
-              ) : null}
-            </View>
-          ) : null}
-        </View>
-      </View>
-    );
-  }
+  // A constant border width keeps the table still as turns change.
+  const surface = {
+    backgroundColor: isActive ? MENU.glassBg : MENU.glassQuiet,
+    borderWidth: 1,
+    borderColor: isActive ? MENU.gold : 'transparent',
+    borderRadius: 8,
+    boxShadow: isActive ? '0px 0px 10px rgba(216,168,90,0.22)' : 'none',
+  };
 
+  const timer =
+    isActive && turnCountdown !== null
+      ? m.shortSecondsLeft(turnCountdown)
+      : !isActive && aboutToDraw && drawCountdown !== null
+        ? m.drawingIn(drawCountdown)
+        : null;
+  // In landscape, use the entire second line for exposed sets. In
+  // portrait, a single set fits alongside the seat and countdown.
+  const separateMelds = compact || meldsForSeat.length > 1;
+  const melds =
+    meldsForSeat.length > 0 ? (
+      <MeldStrip
+        melds={meldsForSeat}
+        tileWidth={compact ? 9 : 10}
+        tileHeight={compact ? 13 : 15}
+        showKindLabel={false}
+        revealConcealed={state.phase === 'resolved'}
+      />
+    ) : null;
+  const skill = botLabel ? (
+    <Text
+      numberOfLines={1}
+      accessibilityLabel={botLabel}
+      style={{
+        fontSize: 10,
+        fontWeight: '700',
+        color: isActive ? MENU.goldHi : MENU.text2,
+        flexShrink: 1,
+        minWidth: 0,
+      }}
+    >
+      {compact && melds && botKind ? m.botName[botKind] : botLabel}
+    </Text>
+  ) : null;
   return (
     <View
+      testID="opponent-strip"
       style={{
+        ...surface,
         flexDirection: 'row',
         alignItems: 'center',
-        minHeight: 22,
-        gap: 8,
-        // Padding stays constant so the row doesn't grow when active —
-        // toggling it would shift every neighbour by 12 × 4 px on each
-        // turn rotation. The inactive row keeps the same inset; the
-        // active visual is carried entirely by background + border colour
-        // + box-shadow.
-        paddingHorizontal: 6,
+        minHeight: compact ? 38 : 22,
+        minWidth: 0,
+        gap: compact ? 5 : 8,
+        paddingHorizontal: compact ? 5 : 6,
         paddingVertical: 2,
-        backgroundColor: isActive ? MENU.goldTint : 'transparent',
-        borderWidth: 1,
-        borderColor: isActive ? MENU.goldEdge : 'transparent',
-        borderRadius: 8,
-        boxShadow: isActive ? '0px 0px 10px rgba(216,168,90,0.22)' : 'none',
       }}
     >
       <View
-        style={{
-          width: 3,
-          alignSelf: 'stretch',
-          borderRadius: 2,
-          backgroundColor: seatColor,
-        }}
+        style={{ width: 3, alignSelf: 'stretch', borderRadius: 2, backgroundColor: seatColor }}
       />
-      <Text
-        style={{
-          fontFamily: 'Noto Serif TC',
-          fontSize: 11,
-          fontWeight: '700',
-          color: isActive ? MENU.gold : MENU.text,
-        }}
-      >
-        {WIND_GLYPH[placement.seatWind]}
-      </Text>
-      {/* Bot rows pin the name to a fixed-width slot so the
-          (Easy)/(Passive) chip aligns vertically across the three
-          rows — "Yu" and "Haru" would otherwise put the chip at
-          different x-positions and read as a ragged column. Human
-          rows skip the slot entirely so a long display name doesn't
-          get cropped; humans don't carry a chip, so there's nothing
-          to align against. Slot width is sized to the widest
-          `BOT_NAME_POOL` entry — pool is capped at <= 4 chars by
-          design, so "Haru" / "Vera" / "Niko" (~28-30 px at 12-px
-          bold Inter) fit at 34 px with a small breathing margin.
-          Bump this and the pool's length-cap comment together if a
-          longer bot name joins. */}
-      {botLabel ? (
-        <View style={{ width: 34 }}>
-          {/* Defensive truncation — the 34-px slot is sized to the
-              4-char BOT_NAME_POOL cap, but a hibernated DO restoring
-              an older lobby snapshot could emit a longer bot name
-              (e.g. "Casey") that would overflow the slot's clip box
-              under numberOfLines={1}. Slice + ellipsis at render
-              keeps the row from breaking even when the pool drifts. */}
+      <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+        <View
+          style={{ flexDirection: 'row', alignItems: 'center', gap: compact ? 4 : 8, minWidth: 0 }}
+        >
           <Text
+            style={{
+              fontFamily: 'Noto Serif TC',
+              fontSize: 11,
+              fontWeight: '700',
+              color: isActive ? MENU.goldHi : MENU.text,
+            }}
+          >
+            {WIND_GLYPH[placement.seatWind]}
+          </Text>
+          <Text
+            numberOfLines={1}
             style={{
               fontSize: 12,
               fontWeight: '800',
               color: MENU.text,
+              flexShrink: 1,
+              minWidth: 0,
+              width: botLabel && !compact ? 38 : undefined,
             }}
-            numberOfLines={1}
           >
-            {name.length > 4 ? `${name.slice(0, 4)}…` : name}
+            {name}
           </Text>
+          {!compact || (melds && !timer) ? skill : null}
+          <View style={{ flex: 1 }} />
+          {timer ? (
+            <Text numberOfLines={1} style={{ fontSize: 10, fontWeight: '900', color: MENU.goldHi }}>
+              {timer}
+            </Text>
+          ) : null}
+          {separateMelds ? null : melds}
         </View>
-      ) : (
-        <Text
-          style={{
-            fontSize: 12,
-            fontWeight: '800',
-            color: MENU.text,
-            flexShrink: 1,
-          }}
-          numberOfLines={1}
-        >
-          {name}
-        </Text>
-      )}
-      {botLabel ? (
-        <Text
-          style={{
-            fontSize: 9,
-            fontWeight: '700',
-            color: isActive ? MENU.gold : MENU.text2,
-          }}
-        >
-          {botLabel}
-        </Text>
-      ) : null}
-      <View style={{ flex: 1 }} />
-      {isActive && turnCountdown !== null ? (
-        <Text style={{ fontSize: 9, fontWeight: '900', color: MENU.gold }}>
-          {m.shortSecondsLeft(turnCountdown)}
-        </Text>
-      ) : null}
-      {!isActive && aboutToDraw && drawCountdown !== null ? (
-        <Text style={{ fontSize: 9, fontWeight: '800', color: MENU.goldHi }}>
-          {m.drawingIn(drawCountdown)}
-        </Text>
-      ) : null}
-      {meldsForSeat.length > 0 ? (
-        <MeldStrip
-          melds={meldsForSeat}
-          tileWidth={10}
-          tileHeight={15}
-          showKindLabel={false}
-          revealConcealed={state.phase === 'resolved'}
-        />
-      ) : null}
+        {compact && !melds ? skill : null}
+        {separateMelds ? melds : null}
+      </View>
     </View>
   );
 }
